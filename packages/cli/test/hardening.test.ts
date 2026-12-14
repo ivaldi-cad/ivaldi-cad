@@ -12,8 +12,8 @@ import { spawnSync } from "node:child_process";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const BIN = path.join(ROOT, "packages/cli/src/ivaldi.ts");
-const KING = path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json");
-const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params as Record<string, unknown>;
+const KING = path.join(ROOT, "fixtures/beds/king.design.json");
+const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params as Record<string, unknown>;
 const EM = String.fromCharCode(0x2014);
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-harden-"));
 

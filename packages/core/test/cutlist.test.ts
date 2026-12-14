@@ -8,7 +8,7 @@ import { buildDesign } from "../src/build.ts";
 import { cutList } from "../src/cutlist.ts";
 import { build as platform } from "../src/templates/bed-platform.ts";
 
-const king = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/beds/codey-king-v1r2.design.json"), "utf8"));
+const king = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/beds/king.design.json"), "utf8"));
 for (const [name, parts] of [["picket king", buildDesign(king).parts], ["platform queen", platform({ size: "queen", finish: "raw-permalac" }).parts]] as const) {
   test(`${name}: every part on exactly one cut-list line, and quantities match the ids`, () => {
     const cl = cutList(parts);
@@ -19,8 +19,8 @@ for (const [name, parts] of [["picket king", buildDesign(king).parts], ["platfor
   });
 }
 
-// Client D's console (goldens/consoles/client-d-v3r7.case.json) as a design.
-const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+// Client D's console (fixtures/consoles/console.case.json) as a design.
+const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.case.json"), "utf8")).params;
 const consoleOf = (params: Record<string, unknown>) => buildDesign({ schema: "gerarden-cad/design@1", customer: "T", job: "J", item: "Console", version: "v1", qty: 1, template: "case.console@1", params, overrides: [] });
 
 test("Client D's console: the two end-bay floors are one laser line, qty 2, also when the bay widths leave float noise in their sizes (QA M9)", () => {

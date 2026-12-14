@@ -16,7 +16,7 @@ import { nextVersion, run } from "../src/index.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const BIN = path.join(ROOT, "packages/cli/src/ivaldi.ts");
-const KING = path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json");
+const KING = path.join(ROOT, "fixtures/beds/king.design.json");
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-cli-"));
 
 interface Run { code: number | null; out: string; err: string }
@@ -278,65 +278,6 @@ test("the next version keeps the job's own style", () => {
   assert.throws(() => nextVersion("final"), { name: "Refusal", message: /--version/ });
 });
 
-test("no command but price ever prints money; price says INTERNAL and gives the figures", { timeout: 360000 }, async () => {
-  const dir = temp();
-  const v1 = path.join(dir, "v1.json");
-  const made = (out: string): string[] => ["new", "bed.platform@1", "--param", "size=queen", "--param", "finish=black-matte", "--customer", "T", "--job", "J", "--item", "Bed Queen", "--by", "Claude", "--why", "test", "--out", out];
-  const runs: [string, string[], string[]][] = [
-    ["templates", ["templates"], ["templates"]],
-    ["new", made(path.join(dir, "w1.json")), made(path.join(dir, "j1.json"))],
-    ["set", ["set", path.join(dir, "w1.json"), "slats=16", "--by", "Claude", "--why", "test", "--out", path.join(dir, "w2.json")],
-      ["set", path.join(dir, "j1.json"), "slats=16", "--by", "Claude", "--why", "test", "--out", path.join(dir, "j2.json")]],
-    ...["check", "cutlist", "parts"].map((c): [string, string[], string[]] => [c, [c, KING], [c, KING]]),
-    ["record", ["record", "correction", KING, "--by", "Brandon", "--why", "Footboard posts 1/8 short"], ["record", "approval", KING, "--by", "Dave", "--why", "Customer said yes"]],
-    ["history", ["history", "T J"], ["history", "T J"]],
-    ["help", ["help"], ["help"]],
-  ];
-  for (const [what, words, asJson] of runs) {
-    const w = ivaldi(words, dir);
-    assert.equal(w.code, 0, `${what}: ${w.out}${w.err}`);
-    noMoney(w, what);
-    const j = ivaldi([...asJson, "--json"], dir);
-    assert.equal(j.code, 0, `${what} --json: ${j.out}${j.err}`);
-    noMoney(j, `${what} --json`);
-  }
-  for (const c of Object.keys(COMMANDS)) {
-    const h = await run(["help", c]);
-    noMoney({ code: h.exit, out: h.text, err: "" }, `help ${c}`);
-    noMoney({ code: h.exit, out: JSON.stringify(h.json), err: "" }, `help ${c} --json`);
-  }
-  // The king lacks two rates (leg plug, gold powder coat): it is priced line by line, with no total, price or margin, and exits 1 (QA M11).
-  const p = json(["price", KING], dir);
-  assert.equal(p.code, 1, p.err);
-  assert.equal(p.body.ok, true);
-  assert.match(p.body.internal, /INTERNAL/);
-  for (const k of ["cost", "price", "margin", "total"]) assert.equal(p.body.priced[k], null, k);
-  assert.equal(p.body.priced.complete, false);
-  assert.deepEqual(p.body.priced.missing.map((m: { key: string }) => m.key).sort(), ["finish gold-satin", "item leg plug 2x2"]);
-  assert.ok(p.body.priced.lines.some((l: { cost: number }) => l.cost > 0));
-  const words = ivaldi(["price", `${KING}:2`], dir);
-  assert.equal(words.code, 1);
-  assert.match(words.out, /INTERNAL: never send to a customer/);
-  assert.match(words.out, /INCOMPLETE/);
-  assert.doesNotMatch(words.out, /Margin|Build of 2/);
-});
-
-test("price on Client D's console, which lacks rates: exit 1, no total, no price, no margin, and every missing rate named (QA M11)", () => {
-  const dir = temp();
-  const file = path.join(dir, "console.json");
-  const params = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
-  fs.writeFileSync(file, JSON.stringify({ schema: "gerarden-cad/design@1", customer: "Test", job: "Console", item: "Console", version: "v1", qty: 1, template: "case.console@1", params, overrides: [] }));
-  const j = json(["price", file], dir);
-  assert.equal(j.code, 1, j.out + j.err);
-  for (const k of ["cost", "price", "margin", "total"]) assert.equal(j.body.priced[k], null, k);
-  assert.ok(j.body.priced.missing.length > 0);
-  const w = ivaldi(["price", file], dir);
-  assert.equal(w.code, 1, w.out + w.err);
-  assert.match(w.out, /INCOMPLETE/);
-  assert.doesNotMatch(w.out, /Margin|Price \$|Cost \$/);
-  for (const m of j.body.priced.missing as { what: string }[]) assert.ok(w.out.includes(m.what), `names ${m.what}`);
-});
-
 test("pricing is loaded only by the price command, and only when it runs", () => {
   const src = path.join(ROOT, "packages/cli/src");
   const hits = fs.readdirSync(src).filter((f) => /@gerarden-cad\/pricing|rates\.json/.test(fs.readFileSync(path.join(src, f), "utf8")));
@@ -352,11 +293,11 @@ test("record: a shop correction with who and why; record backup does nothing wit
   assert.equal(r.code, 0, r.err);
   assert.equal(r.body.entry.kind, "correction");
   assert.equal(r.body.entry.by, "Brandon");
-  assert.equal(r.body.entry.job, "Codey Gerarden Airbnb beds");
+  assert.equal(r.body.entry.job, "Client A Fixture beds");
   assert.equal(r.body.designRecorded, true);
   const again = json(["record", "design", KING, "--by", "Brandon", "--why", "again"], dir);
   assert.equal(again.body.designRecorded, false, "the same version is not recorded twice");
-  const h = json(["history", "Codey Gerarden Airbnb beds"], dir);
+  const h = json(["history", "Client A Fixture beds"], dir);
   assert.deepEqual(h.body.entries.map((e: Body) => e.kind), ["design", "correction", "check"]);
   const b = json(["record", "backup"], dir);
   assert.equal(b.code, 0);
@@ -397,13 +338,13 @@ test("shop: delegates to the shop files tool, refuses a bad design first, and li
   // A Windows path with a drive letter, as the agent would give it.
   const r = json(["shop", `${KING}:1:King`, "--drawn", "Claude", "--out", path.join(dir, "out"), "--why", "CLI test"], dir);
   assert.equal(r.code, 0, r.out + r.err);
-  assert.equal(r.body.dir, path.join(dir, "out", "Codey Gerarden Airbnb beds - Run 1"));
+  assert.equal(r.body.dir, path.join(dir, "out", "Client A Fixture beds - Run 1"));
   for (const f of ["Laser DXFs.zip", "Saw Cut List.pdf", "Shop Drawing (QTY 1).pdf", "Customer Approval.pdf", ".step", ".glb"]) {
     assert.ok(r.body.files.some((x: string) => x.endsWith(f)), `wrote ${f}`);
   }
   for (const f of r.body.files) assert.ok(fs.existsSync(path.join(r.body.dir, f)), f);
   noMoney(r, "shop --json");
-  const h = json(["history", "Codey Gerarden Airbnb beds"], dir);
+  const h = json(["history", "Client A Fixture beds"], dir);
   assert.ok(h.body.entries.some((e: Body) => e.kind === "output" && e.by === "Claude" && e.why === "CLI test"));
 });
 

@@ -11,11 +11,11 @@ import { bedPlatform, buildDesign, caseGoods, placement, stock, v, weight, world
 import { isSolid, mesh, meshVolume } from "@gerarden-cad/geom";
 import { boxOf, initKernel, solids, step, volumeOf } from "../src/index.ts";
 
-const GOLDENS = path.resolve(import.meta.dirname, "../../../goldens/beds");
+const GOLDENS = path.resolve(import.meta.dirname, "../../../fixtures/beds");
 const picket = (f: string) => buildDesign(JSON.parse(fs.readFileSync(path.join(GOLDENS, f), "utf8"))).parts;
 const BEDS: [string, () => Part[]][] = [
-  ["picket king (Codey v1 r2)", () => picket("codey-king-v1r2.design.json")],
-  ["picket queen (Codey v1 r2)", () => picket("codey-queen-v1r2.design.json")],
+  ["picket king (Codey v1 r2)", () => picket("king.design.json")],
+  ["picket queen (Codey v1 r2)", () => picket("queen.design.json")],
   ["platform king", () => bedPlatform.build({ size: "king", finish: "black-matte" }).parts],
   ["platform queen", () => bedPlatform.build({ size: "queen", finish: "gold-satin" }).parts],
   // Chunk 5a: the gussets are drawn from the shop's outline, true arcs and a slot.
@@ -37,7 +37,7 @@ const BEDS: [string, () => Part[]][] = [
     orderedBy: "Kyle or Tone", where: "Backer", w: 33.5, h: 91, r: 0.25, place: placement([4.25, 22, 3.25], [1, 0, 0], [0, 0, 1]),
     holes: [{ x: 1.75, y: 3.75, d: 2 }, { x: 0.25, y: 0.25, d: 0.1875 }], notches: [], slots: [{ x: 16.75, y: 3.75, w: 15, h: 5, r: 0.5 }],
   }]],
-  ["case carcass (Client D v3 r7)",() => caseGoods.carcass(JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/consoles/client-d-v3r7.carcass.json"), "utf8")).params).parts],
+  ["case carcass (Client D v3 r7)",() => caseGoods.carcass(JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.carcass.json"), "utf8")).params).parts],
 ];
 
 before(() => initKernel());

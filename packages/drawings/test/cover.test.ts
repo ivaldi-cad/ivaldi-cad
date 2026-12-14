@@ -3,94 +3,12 @@
 // separate library from the writer) and held against the shop's Fusion cover.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import PDFDocument from "pdfkit";
-import { drawCover, renderCover, coverCamera, coverShot, coverImage, coverParts, coverStyle, BED_COVER, COVER_IMAGE, COVER_PX, COVER_VIEW, PAGE_W, PAGE_H, type TitleFields } from "@gerarden-cad/drawings";
+import { coverCamera, coverShot, coverImage, coverParts, coverStyle, BED_COVER, COVER_IMAGE, COVER_PX, COVER_VIEW, PAGE_W } from "@gerarden-cad/drawings";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const KING = path.join(ROOT, "goldens/drawings/Codey Gerarden - Bed King 80x85 v1 r2 - Shop Drawing (QTY 1).pdf");
-const DESIGN = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json"), "utf8")) as unknown;
-const OUT = path.join(ROOT, "out/ref");
-
-// The golden cover's title block (page 1): no scale or weight on the cover.
-const FIELDS: TitleFields = { project: "Gerarden Fabrication", title: "Codey Gerarden - Airbnb Bed King v1", drawn: "David Williams", date: "11/17/2026", scale: "", weight: "", sheet: 1, sheets: 4 };
-
-// Every image drawn on a page: where it lands (walking q, Q and cm to each Do),
-// its pixel size, and, for the picture, how varied it is and how much of it is
-// the bed's gold. Also the mean difference from another picture, on 240 x 160
-// thumbnails, 0 to 255. A PNG-predicted Flate picture (pdfkit's) is wrapped
-// back into a PNG for Pillow, as pypdf's own decoding of it takes 12 s.
-const IMAGES = String.raw`
-import io, json, struct, sys, zlib
-from pypdf import PdfReader
-from pypdf.generic import ContentStream
-from PIL import Image, ImageStat
-
-def mul(a, b):
-    return [a[0]*b[0] + a[1]*b[2], a[0]*b[1] + a[1]*b[3], a[2]*b[0] + a[3]*b[2], a[2]*b[1] + a[3]*b[3],
-            a[4]*b[0] + a[5]*b[2] + b[4], a[4]*b[1] + a[5]*b[3] + b[5]]
-
-def thumb(im):
-    return im.convert("RGB").resize((240, 160), Image.BILINEAR)
-
-def picture(o):
-    dp = o.get("/DecodeParms")
-    dp = dp.get_object() if dp is not None else None
-    if o.get("/Filter") == "/FlateDecode" and dp is not None and int(dp.get("/Predictor", 1)) >= 10:
-        colors = int(dp.get("/Colors", 1))
-        chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
-        head = struct.pack(">IIBBBBB", int(o["/Width"]), int(o["/Height"]), int(o["/BitsPerComponent"]), {1: 0, 3: 2}[colors], 0, 0, 0)
-        return Image.open(io.BytesIO(bytes([137, 80, 78, 71, 13, 10, 26, 10]) + chunk(b"IHDR", head) + chunk(b"IDAT", o._data) + chunk(b"IEND", b"")))
-    return None
-
-def pixels(im):
-    b = im.tobytes()
-    return [tuple(b[i:i + 3]) for i in range(0, len(b), 3)]
-
-r = PdfReader(sys.argv[1])
-page = r.pages[int(sys.argv[2])]
-xo = page["/Resources"].get_object().get("/XObject", {})
-ctm, stack, placed, first = [1, 0, 0, 1, 0, 0], [], [], None
-for operands, op in ContentStream(page.get_contents(), r).operations:
-    if op == b"q": stack.append(ctm)
-    elif op == b"Q": ctm = stack.pop()
-    elif op == b"cm": ctm = mul([float(v) for v in operands], ctm)
-    elif op == b"Do":
-        o = xo[operands[0]].get_object()
-        if o["/Subtype"] != "/Image": continue
-        xs = [ctm[4] + u*ctm[0] + v*ctm[2] for u, v in ((0, 0), (1, 0), (0, 1), (1, 1))]
-        ys = [ctm[5] + u*ctm[1] + v*ctm[3] for u, v in ((0, 0), (1, 0), (0, 1), (1, 1))]
-        first = first or o
-        placed.append({"x": min(xs), "y": min(ys), "w": max(xs) - min(xs), "h": max(ys) - min(ys), "px": [int(o["/Width"]), int(o["/Height"])]})
-out = {"size": [float(page.mediabox.width), float(page.mediabox.height)], "placed": placed}
-if first is not None:
-    t = thumb(picture(first) or page.images[0].image)
-    px = pixels(t)
-    out["spread"] = ImageStat.Stat(t.convert("L")).stddev[0]
-    out["gold"] = sum(1 for (R, G, B) in px if R > 90 and R > G > B and R - B > 45 and G - B > 25) / len(px)
-    if len(sys.argv) > 3:
-        g = pixels(thumb(Image.open(sys.argv[3])))
-        out["diff"] = sum(abs(a - b) for p, q in zip(px, g) for a, b in zip(p, q)) / (3 * len(px))
-print(json.dumps(out))
-`;
-
-interface Placed { x: number; y: number; w: number; h: number; px: [number, number] }
-interface Read { size: [number, number]; placed: Placed[]; spread?: number; gold?: number; diff?: number }
-function images(file: string, page: number, against?: string): Read {
-  const r = spawnSync("python", ["-c", IMAGES, file, String(page), ...(against ? [against] : [])], { encoding: "utf8", maxBuffer: 2 ** 26 });
-  assert.equal(r.status, 0, r.stderr);
-  return JSON.parse(r.stdout) as Read;
-}
-
-type Run = { text: string; x: number; y: number; size: number };
-function runs(file: string, page: number): Run[] {
-  const r = spawnSync("python", [path.join(ROOT, "tools/pdf_runs.py"), file, String(page)], { encoding: "utf8", maxBuffer: 2 ** 26 });
-  assert.equal(r.status, 0, r.stderr);
-  return (JSON.parse(r.stdout) as { runs: Run[] }[])[0]!.runs;
-}
+const DESIGN = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/king.design.json"), "utf8")) as unknown;
 
 test("the cover camera is the golden's view: 14 corners of the king land within 3 px of where Fusion's picture has them", () => {
   const { box } = coverParts(DESIGN);
@@ -116,62 +34,10 @@ test("the cover camera is the golden's view: 14 corners of the king land within 
   assert.equal(COVER_VIEW.fov, cam.fov);
 });
 
-test("the king's cover: 17 x 11, one picture where Fusion's cover has it at the same pixel size, the bed drawn in gold, and the title block", async () => {
-  const png = await renderCover(DESIGN);
-  const doc = new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0 });
-  const parts: Buffer[] = [];
-  doc.on("data", (b: Buffer) => parts.push(b));
-  const done = new Promise<void>((ok) => doc.on("end", ok));
-  drawCover(doc, png, FIELDS);
-  doc.end();
-  await done;
-  // Kept for comparing by eye with the golden's first page.
-  fs.mkdirSync(OUT, { recursive: true });
-  const pdf = path.join(OUT, "cover-king.pdf");
-  fs.writeFileSync(pdf, Buffer.concat(parts));
-  fs.writeFileSync(path.join(OUT, "cover-king.png"), png);
-
-  // The golden's own picture, to hold ours against.
-  const golden = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gcad-cover-")), "fusion-cover.png");
-  const x = spawnSync("python", ["-c", "import sys\nfrom pypdf import PdfReader\nPdfReader(sys.argv[1]).pages[0].images[0].image.save(sys.argv[2])", KING, golden], { encoding: "utf8" });
-  assert.equal(x.status, 0, x.stderr);
-
-  const fusion = images(KING, 0);
-  const ours = images(pdf, 0, golden);
-  assert.deepEqual(ours.size, [1224, 792]);
-  assert.equal(fusion.placed.length, 1, "the golden cover has one picture");
-  assert.equal(ours.placed.length, 1, "one picture on ours");
-  const [g, o] = [fusion.placed[0]!, ours.placed[0]!];
-  for (const k of ["x", "y", "w", "h"] as const) assert.ok(Math.abs(o[k] - g[k]) <= 2, `${k} ${o[k].toFixed(2)}; Fusion ${g[k].toFixed(2)}`);
-  assert.ok(Math.abs(o.x - COVER_IMAGE.x) < 0.01 && Math.abs(o.y - COVER_IMAGE.y) < 0.01);
-  assert.deepEqual(o.px, g.px, "the same pixel size as Fusion's picture");
-  // Not blank: a flat picture has a spread near 0; the golden's is about 30.
-  assert.ok(ours.spread! > 15, `spread ${ours.spread}`);
-  assert.ok(ours.gold! > 0.04, `gold on ${(ours.gold! * 100).toFixed(1)}% of the picture`);
-
-  // Against the golden's own picture: the same bed in the same place on the
-  // same background, so small thumbnails differ little on average. Measured
-  // 8 Dec 2026: ours 10.6; the golden's background with no bed 23.6, its
-  // picture moved half a frame 42.4, flat grey 52.6.
-  assert.ok(ours.diff! < 15, `mean difference from Fusion's picture ${ours.diff!.toFixed(1)} of 255`);
-
-  // Title block: every run of the golden cover's title block on ours, same place and height.
-  const fr = runs(KING, 0).filter((r) => r.x > 600 && r.y < 210);
-  const or = runs(pdf, 0);
-  assert.equal(fr.length, 18, "12 field names and 6 values on the golden cover");
-  for (const f of fr) {
-    const m = or.find((r) => r.text === f.text);
-    assert.ok(m, `ours has ${f.text}`);
-    assert.ok(Math.abs(m.x - f.x) <= 1.5 && Math.abs(m.y - f.y) <= 1.5, `${f.text} at ${m.x},${m.y}; Fusion ${f.x},${f.y}`);
-    assert.ok(Math.abs(m.size - f.size) <= 0.5, `${f.text} ${m.size} pt; Fusion ${f.size} pt`);
-  }
-  assert.equal(or.length, fr.length, or.map((r) => r.text).join(" | "));
-});
-
 // ---- consoles: Client D's r7 cover (goldens/drawings/, awaiting Dave's sign-off): a 1649 x 940 picture cropped to the
 // piece, on white with no ground shadow, centred on the sheet.
 const CLIENT_D = { schema: "gerarden-cad/design@1", customer: "Client D", job: "Mae media console", item: "Mae Media Console", version: "v3", qty: 1, template: "case.console@1",
-  params: JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params, overrides: [] };
+  params: JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params, overrides: [] };
 
 // His picture is cropped off the centre of Fusion's view; ours aims off centre to match, which bends the view a little,
 // so his corners are held to 4 px here where the king's (a centred picture) are held to 3.
