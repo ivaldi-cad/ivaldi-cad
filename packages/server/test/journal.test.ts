@@ -260,9 +260,12 @@ const withEnv = (vars: Record<string, string | undefined>, fn: () => void) => {
 };
 
 test("the backup goes to the company Drive only for the real data folder; IVALDI_BACKUP overrides it, and off turns it off", () => {
-  assert.equal(DRIVE_BACKUP, path.join("G:", "My Drive", "Gerarden Fabrication", "Metadata", "Ivaldi CAD", "Job record"));
+  assert.equal(DRIVE_BACKUP, "G:\\My Drive\\Gerarden Fabrication\\Metadata\\Ivaldi CAD\\Job record");
   withEnv({ IVALDI_DATA: undefined, IVALDI_BACKUP: undefined }, () => {
-    assert.equal(backupDir(path.join(ROOT, "data")), DRIVE_BACKUP);
+    assert.equal(backupDir(path.join(ROOT, "data"), "win32"), DRIVE_BACKUP);
+    // Audit 2026-12-14 finding 1: elsewhere "G:" is no drive, and the path would be made as a folder in the working folder.
+    assert.equal(backupDir(path.join(ROOT, "data"), "linux"), undefined, "no Drive path off Windows");
+    assert.equal(backupDir(path.join(ROOT, "data"), "darwin"), undefined);
     assert.equal(backupDir(temp()), undefined, "a temp or test folder is never backed up to the Drive");
   });
   withEnv({ IVALDI_DATA: temp(), IVALDI_BACKUP: undefined }, () => assert.equal(backupDir(dataDir()), undefined));
