@@ -360,3 +360,6 @@ header .icon svg { width: 18px; height: 18px; }
 .sketch-card .locks li.fights { color: var(--bad); }
 .sketch-card .lock-add { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
 .sketch-card .lock-add input { width: 80px; }
+.sizes-table { margin-top: 14px; }
+.sizes-table input { width: 100%; box-sizing: border-box; }
+.sizes-table .refusal { color: var(--bad); background: var(--badbg); border-radius: 6px; padding: 6px 9px; font-weight: 600; }

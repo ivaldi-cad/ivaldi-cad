@@ -40,7 +40,8 @@ export function buildDesign(input: unknown): Build & { design: Design } {
 export function buildAround(input: unknown): Build & { design: Design; steps: StepInfo[] } {
   const design = checkDesign(input, true);
   const { infos, drawn } = walk(design);
-  return { ...buildFrom(design.drawn ? { ...design, drawn } : design), steps: infos };
+  const { params } = resolveSizes({ ...design, drawn: [] }).design; // a setting typed as a formula
+  return { ...buildFrom({ ...design, params, ...(design.drawn ? { drawn } : {}) }), steps: infos };
 }
 
 function buildFrom(design: Design): Build & { design: Design } {

@@ -203,3 +203,13 @@ test("ivaldi shop on a design with nothing drawn yet refuses in plain words and 
     assert.ok(!fs.existsSync(path.join(dir, "journal")) || fs.readdirSync(path.join(dir, "journal")).length === 0, "nothing in the job record");
   });
 });
+
+test("saveVersion saves the named sizes, and says what changed (D5)", async () => {
+  await inTemp(async (dir) => {
+    const v1 = { ...scratch([PAD]), sizes: [{ name: "leg", value: 2 }] } as Design;
+    const saved = saveVersion(v1, {}, { by: "Dave", why: "wider leg" }, { folder: dir }, undefined, [{ name: "leg", value: "2 + 1/2" }]);
+    assert.match(saved.text ?? "", /sizes|leg/i);
+    const file = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith("v2.json"))!), "utf8")) as Design;
+    assert.deepEqual(file.sizes, [{ name: "leg", value: "2 + 1/2" }]);
+  });
+});

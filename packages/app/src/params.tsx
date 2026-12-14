@@ -36,7 +36,11 @@ function read(p: ParamInfo, text: string): unknown {
   const t = text.trim();
   if (p.kind === "inches") {
     if (/^-?\d*\.\d+$|^-?\d+\.?$/.test(t)) return Number(t);
-    try { return parseInches(t); } catch { throw new Error(`${p.label}: "${t}" is not inches. Write 50, 50.5 or 50-1/2.`); }
+    try { return parseInches(t); } catch {
+      // A formula in named sizes (D5, sizes.ts): kept as typed, worked out when the piece is built, which says why in words if it cannot be.
+      if (/[A-Za-z]/.test(t) && /^[\w\s.+\-*/()'"]+$/.test(t)) return t;
+      throw new Error(`${p.label}: "${t}" is not inches. Write 50, 50.5, 50-1/2 or a formula such as width - 2 * leg.`);
+    }
   }
   if (p.kind === "count") {
     if (!/^\d+$/.test(t)) throw new Error(`${p.label}: "${t}" is not a whole number.`);

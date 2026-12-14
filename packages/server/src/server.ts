@@ -253,7 +253,7 @@ function fromThisApp(req: http.IncomingMessage, res: http.ServerResponse, what: 
 async function save(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   try {
     if (!fromThisApp(req, res, "Saving")) return;
-    let o: { from?: unknown; params?: unknown; drawn?: unknown; by?: unknown; why?: unknown; first?: unknown; as?: unknown };
+    let o: { from?: unknown; params?: unknown; drawn?: unknown; sizes?: unknown; by?: unknown; why?: unknown; first?: unknown; as?: unknown };
     try { o = JSON.parse(await body(req, 1 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a design to save (it is not JSON)."); }
     const by = typeof o.by === "string" ? o.by.trim() : "", why = typeof o.why === "string" ? o.why.trim() : "";
     if (!by || !why) throw new Refusal("Say who is saving and why, in a few words: every version goes in the job record with both.");
@@ -285,7 +285,7 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse): Promis
     for (const k of Object.keys(o.params)) if (!t.params.some((p) => p.name === k)) throw new Refusal(`The ${t.title.toLowerCase()} has no setting called "${k}".`);
     // A plate made from a sketch is saved only when the sketch is fully sized (the WASM loads only if there is such a plate).
     if (Array.isArray(o.drawn) && o.drawn.some((d) => d && typeof d === "object" && "sketch" in d)) await (await import("@gerarden-cad/solver")).checkSketchesSized(o.drawn as DrawnStep[]);
-    const a = cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, { folder: cli.designFolder(old), ...(first ? { first } : {}) }, o.drawn);
+    const a = cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, { folder: cli.designFolder(old), ...(first ? { first } : {}) }, o.drawn, o.sizes as never);
     const { file, ...rest } = a.json;
     json(res, 200, { ok: true, ...rest, saved: path.relative(dataDir(), String(file)).split(path.sep).join("/"), text: a.text });
   } catch (e) {

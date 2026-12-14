@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  buildDesign, checkDesign, checkDrawn, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type Part,
+  buildDesign, checkDesign, checkDrawn, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRun, shopRunText } from "@gerarden-cad/shop";
@@ -435,7 +435,7 @@ function set(a: Args): Answer {
  * new design starts at v1"): a design started from scratch, or a house template given its customer, job and item. Nothing
  * is recorded before it, and an item that already has a version in the job record is refused with nothing written.
  */
-export function saveVersion(old: Design, given: Record<string, unknown>, w: { by: string; why: string }, where: { folder: string; out?: string; version?: string; first?: boolean }, drawn?: unknown): Answer {
+export function saveVersion(old: Design, given: Record<string, unknown>, w: { by: string; why: string }, where: { folder: string; out?: string; version?: string; first?: boolean }, drawn?: unknown, sizes?: NamedSize[]): Answer {
   const changes: { param: string; from?: unknown; to: unknown }[] = [];
   const same: string[] = [];
   for (const [k, v] of Object.entries(given)) {
@@ -458,6 +458,12 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
       nextDrawn = list;
     }
   }
+  let nextSizes = old.sizes;
+  if (sizes !== undefined) {
+    if (!Array.isArray(sizes) || !sizes.every((x) => x && typeof x === "object")) throw new Refusal(`"sizes" must be a list of named sizes.`);
+    if (JSON.stringify(old.sizes ?? []) === JSON.stringify(sizes)) same.push("the named sizes are the same");
+    else { drawnSaid.push(`named sizes now ${sizes.map((x) => `${x.name} = ${x.value}`).join(", ") || "none"}`); changes.push({ param: "sizes", from: old.sizes ?? [], to: sizes }); nextSizes = sizes; }
+  }
   if (changes.length === 0) throw new Refusal(`Nothing changes: ${same.join(", ")}.`);
   const first = where.first === true;
   const version = first ? old.version : where.version || freeVersion(old, where.folder);
@@ -466,8 +472,8 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
     const had = versions(jobName(old), old.item);
     if (had.length) throw new Refusal(`${old.item} already has ${had.map((e) => e.version).join(", ")} in the job record for "${jobName(old)}", so this cannot be its first version. Nothing was written. Open the latest, or give the new one its own item name.`);
   }
-  const { drawn: _old, ...rest } = old;
-  const next: Design = { ...rest, version, params: { ...old.params, ...given }, ...(nextDrawn?.length ? { drawn: nextDrawn } : {}) };
+  const { drawn: _old, sizes: _sizes, ...rest } = old;
+  const next: Design = { ...rest, version, params: { ...old.params, ...given }, ...(nextDrawn?.length ? { drawn: nextDrawn } : {}), ...(nextSizes?.length ? { sizes: nextSizes } : {}) };
   const c = checked(next); // a change the template refuses writes nothing
   const out = path.resolve(where.out ?? path.join(where.folder, fileName(next)));
   if (!first) fromFree(old);

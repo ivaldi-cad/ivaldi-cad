@@ -312,3 +312,26 @@ test("Approval renders: a saved version's pictures, shown in the app; not for a 
   assert.deepEqual(errors, []);
   await p.close();
 });
+
+test("the Sizes table: a named size drives a template setting through a formula, and changing it rebuilds the piece (D5)", async () => {
+  const p = await open();
+  const weight = async () => (await p.locator(".meta").textContent())!.match(/([\d.]+) lb/)![1];
+  await p.getByRole("button", { name: "Add a size" }).click();
+  await p.getByLabel("Value of size1").fill("40");
+  await p.getByLabel("Value of size1").press("Enter");
+  await p.getByLabel("Length", { exact: true }).fill("size1 + 10");
+  await p.getByLabel("Length", { exact: true }).press("Enter");
+  await p.locator(".params .param.changed[data-name=L]").waitFor();
+  await p.waitForFunction(() => document.querySelector(".sizes-table tr[data-name=size1] td:nth-child(5)")?.textContent === "1");
+  const w1 = await weight();
+  await p.getByLabel("Value of size1").fill("45");
+  await p.getByLabel("Value of size1").press("Enter");
+  await p.waitForFunction((w) => !document.querySelector(".meta")?.textContent?.includes(`${w} lb`), w1).catch(async (e) => {
+    throw new Error(`${e.message} meta=${await p.locator(".meta").textContent()} said=${await p.locator("[role=alert]").allTextContents()} comes=${await p.locator(".sizes-table td:nth-child(3)").allTextContents()}`);
+  });
+  // A size in use is not deleted: the table says what uses it.
+  await p.getByRole("button", { name: "Delete size1" }).click();
+  assert.match((await p.locator(".sizes-table .refusal").textContent()) ?? "", /used by setting L/);
+  assert.deepEqual(errors, []);
+  await p.close();
+});
