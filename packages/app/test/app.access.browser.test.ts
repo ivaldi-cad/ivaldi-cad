@@ -330,7 +330,8 @@ test("Ctrl+K, the header button or the spacebar in the 3D view finds a tool by n
   const dlg = p.getByRole("dialog", { name: "Find a tool" });
   await p.keyboard.press("Control+k");
   await dlg.waitFor();
-  await p.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find a tool"); // the box has focus
+  // The box has focus as soon as it shows (not a frame later), so a key typed at once is not lost.
+  assert.equal(await dlg.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Find a tool");
   await p.keyboard.type("meas");
   assert.deepEqual(await dlg.getByRole("option").allTextContents(), ["Measure"], "filtered as you type");
   await p.keyboard.press("Enter");
