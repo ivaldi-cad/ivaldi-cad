@@ -814,6 +814,7 @@ test("M19: a design that fails to build, with nothing unsaved, does not leave th
 // side tab, not a toolbar button too), and the side tabs sit on one row.
 test("on a wide screen the header is one row and the side tabs do not wrap", async () => {
   const p = await open(1440, 900);
+  await p.evaluate(() => document.fonts.ready); // widths settle once the UI face loads (slow CI)
   const m = await p.evaluate(() => {
     const tops = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)]
       .filter((e) => e.offsetParent !== null).map((e) => Math.round(e.getBoundingClientRect().top));
