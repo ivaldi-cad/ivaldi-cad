@@ -444,6 +444,7 @@ test("Explode plays the piece apart, Assemble plays it back to exactly where it 
 
 test("the E key plays the explode; ? shows the keys and Esc closes them; typing in a box never triggers a key", async () => {
   const p = await open();
+  await p.locator("button.xbtn").waitFor(); // the keys act only once the tools are drawn (slow CI)
   await p.keyboard.press("?");
   await p.getByRole("dialog", { name: "Keyboard keys" }).waitFor();
   await p.keyboard.press("Escape");
