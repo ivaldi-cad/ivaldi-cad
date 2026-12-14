@@ -213,3 +213,13 @@ test("saveVersion saves the named sizes, and says what changed (D5)", async () =
     assert.deepEqual(file.sizes, [{ name: "leg", value: "2 + 1/2" }]);
   });
 });
+
+test("ivaldi check names a step that is turned off, so nobody wonders where the part went (D6)", async () => {
+  await inTemp(async (dir) => {
+    const file = path.join(dir, "off.json");
+    fs.writeFileSync(file, JSON.stringify(scratch([{ ...PAD, at: [0, 0, 0], toward: true }, { ...PAD, name: "Spare Pad", at: [0, 0, 0], toward: true, off: true }])));
+    const r = await run(["check", file]);
+    assert.equal(r.exit, 0, r.text);
+    assert.match(r.text, /STEP.*Step "Spare Pad".*turned off/);
+  });
+});

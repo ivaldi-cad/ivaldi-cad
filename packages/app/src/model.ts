@@ -1,7 +1,7 @@
 // A design file in, everything the screen shows out: parts, meshes, cut list
 // and checks, all from the one part list. Runs in the browser; no costs here.
 import { buildAround, cutList, intentOf, type CutList, type Part, type StepInfo } from "@gerarden-cad/core";
-import { isSolid, look, mesh, runChecks, type Check } from "@gerarden-cad/geom";
+import { isSolid, look, mesh, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import type { Shown } from "./viewer.ts";
 
 export { properties } from "./properties.ts";
@@ -18,16 +18,6 @@ export const sideOf = (template: string): Side => (template.startsWith("bed.") ?
 export interface Model { parts: Part[]; shown: Shown[]; cut: CutList; checks: Check[]; side: Side; ms: number;
   /** What became of each drawn step (core steps.ts): the timeline is drawn from this, and a broken step is left out of the piece. */
   steps: StepInfo[] }
-
-/**
- * One checks row for each step that did not build (D6): a broken or waiting step FAILS and says why, a turned-off one is
- * N/A (it is on the list so nobody wonders where the part went; it is not a fault).
- */
-export function stepChecks(steps: readonly StepInfo[]): Check[] {
-  return steps.filter((s) => s.state !== "built").map((s) => s.state === "off"
-    ? { rule: "STEP", name: `Step "${s.name}"`, state: "N/A", measured: "turned off", expected: "" }
-    : { rule: "STEP", name: `Step "${s.name}"`, state: "FAIL", measured: s.state === "broken" ? s.why! : `${s.why}`, expected: "the step builds" });
-}
 
 export function buildModel(design: unknown): Model {
   const t = performance.now();

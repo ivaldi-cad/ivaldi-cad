@@ -18,6 +18,7 @@
 // keyhole plates 16 o.c. with their pads); the carcass rules are N/A on it.
 import { cutCode, toWorld, worldBox, type Box, type ItemBody, type ItemPart, type Part, type PanelPart, type SheetPart, type Vec3 } from "@gerarden-cad/core/part";
 import { decimal, fraction as fmtInches } from "@gerarden-cad/core/units";
+import type { StepInfo } from "@gerarden-cad/core/steps";
 import { SLIDE_BLANKS, v } from "@gerarden-cad/core/constants";
 import { templateKind } from "@gerarden-cad/core/kind";
 import { stickLength, stock } from "@gerarden-cad/core/stock";
@@ -1610,3 +1611,13 @@ function frontChecks(solids: Solid[], items: ItemPart[], kitchen?: "base" | "upp
 }
 
 export const failed = (cs: Check[]) => cs.filter((c) => c.state === "FAIL" || c.state === "SKIP");
+
+/**
+ * One checks row for each step that did not build (D6): a broken or waiting step FAILS and says why, a turned-off one is
+ * N/A (it is on the list so nobody wonders where the part went; it is not a fault).
+ */
+export function stepChecks(steps: readonly StepInfo[]): Check[] {
+  return steps.filter((s) => s.state !== "built").map((s) => s.state === "off"
+    ? { rule: "STEP", name: `Step "${s.name}"`, state: "N/A", measured: "turned off", expected: "" }
+    : { rule: "STEP", name: `Step "${s.name}"`, state: "FAIL", measured: s.state === "broken" ? s.why! : `${s.why}`, expected: "the step builds" });
+}

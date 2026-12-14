@@ -8,9 +8,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  buildDesign, checkDesign, checkDrawn, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
+  buildDesign, walk, checkDesign, checkDrawn, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
-import { failed, isSolid, runChecks, type Check } from "@gerarden-cad/geom";
+import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRun, shopRunText } from "@gerarden-cad/shop";
 import {
   backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, readJournal, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
@@ -328,7 +328,7 @@ const ident = (d: Design) => ({ customer: d.customer, job: d.job, item: d.item, 
 
 function checked(design: Design) {
   const b = buildDesign(design);
-  const checks = runChecks(b.parts, intentOf(b.design));
+  const checks = [...runChecks(b.parts, intentOf(b.design)), ...stepChecks(walk(b.design).infos)]; // a turned-off step is named (D6)
   const bad = failed(checks);
   return { b, checks, bad, result: bad.length ? "fail" as const : "pass" as const };
 }
