@@ -814,6 +814,7 @@ test("M19: a design that fails to build, with nothing unsaved, does not leave th
 // side tab, not a toolbar button too), and the side tabs sit on one row.
 test("on a wide screen the header is one row and the side tabs do not wrap", async () => {
   const p = await open(1440, 900);
+  await p.evaluate(() => document.fonts.ready); // widths settle once the UI face loads (slow CI)
   const m = await p.evaluate(() => {
     const tops = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)]
       .filter((e) => e.offsetParent !== null).map((e) => Math.round(e.getBoundingClientRect().top));
@@ -917,6 +918,22 @@ test("after Make it a part a note shows over the view, then goes after about 4 s
   });
   assert.ok(shown.w > 40 && shown.h > 16, `the note is ${shown.w} x ${shown.h}`);
   assert.ok(shown.inView, "the note sits over the 3D view");
+  await p.waitForFunction(() => !document.querySelector("[data-news]")!.textContent, undefined, { timeout: 6000 });
+  await p.close();
+});
+
+// 14 Dec 2026, red on GitHub runners (four note tests in three runs waited 30 s for words that never showed): the timer
+// that clears the note was set when the note was said, so on a computer busy for 4 s after the click the words were set
+// and cleared together. The 4 s now start when the words show.
+test("the note stays for its 4 s when the computer is busy for 4 s after the click (slow computers)", async () => {
+  const p = await open(1400, 900);
+  await p.locator("[data-draw-plate]").click();
+  await p.evaluate(() => {
+    ([...document.querySelectorAll("button")].find((b) => b.textContent === "Make it a part") as HTMLElement).click();
+    const t = performance.now(); while (performance.now() - t < 4200) { /* a busy computer */ }
+  });
+  await p.waitForTimeout(1000);
+  assert.match((await p.locator("[role=status][data-news]").textContent())!, /is now a part/, "the note went before anyone could read it");
   await p.waitForFunction(() => !document.querySelector("[data-news]")!.textContent, undefined, { timeout: 6000 });
   await p.close();
 });

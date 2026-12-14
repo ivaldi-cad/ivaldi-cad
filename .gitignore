@@ -23,3 +23,8 @@ packages/app/dist-preview/
 /tests/fixtures/rs3/
 /packages/pricing/rates.json
 /packages/pricing/test/pricing.test.ts
+
+# Shop-data tests and helpers (kept in the private repo overlay/, put in place by npm run private:pull)
+*.private.test.ts
+*.private.test.mjs
+*.private.ts

@@ -1,10 +1,9 @@
 // The console's view sheets against the shop's Fusion set of Client D's Mae
-// media console r7 (goldens/drawings/, awaiting Dave's sign-off): the same
+// media console r7 (typed from it, awaiting Dave's sign-off): the same
 // dimensions, the same values, on the same sides of the same views, at the
 // same scales; never a dimension to a shelf (R78).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { caseGoods, toSixteenths, type Design, type Part } from "@gerarden-cad/core";
@@ -12,8 +11,7 @@ import { initKernel, solids } from "@gerarden-cad/brep";
 import { caseFrontSheet, caseShapes, caseSideBackSheet, type Dim, type ViewSheet } from "@gerarden-cad/drawings";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const GOLDEN = path.join(ROOT, "goldens/drawings/Client D - Mae Media Console v3 - Shop Drawing r7.pdf");
-const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params;
 
 await initKernel();
 const sheets = (params: Record<string, unknown>) => {
@@ -25,7 +23,7 @@ const sheets = (params: Record<string, unknown>) => {
 const clientD = sheets(CLIENT_D);
 
 // Client D's r7 sheet 2, typed from its dimension lines (tools/pdf_svg.py, the 0.72 pt lines): the value, the axis, where the
-// dimension line runs, and the two ends along it, PDF points. The first test proves its text says the same.
+// dimension line runs, and the two ends along it, PDF points. The private test file proves the golden's text says the same.
 type G = { value: number; axis: "h" | "v"; at: number; lo: number; hi: number };
 const FRONT: G[] = [
   { value: 57, axis: "h", at: 646.9, lo: 201.5, hi: 1022.3 },
@@ -53,18 +51,6 @@ const SIDE: G[] = [
 ];
 const span = (d: Dim) => (d.axis === "h" ? [d.a[0], d.b[0]] : [d.a[1], d.b[1]]).sort((x, y) => x - y) as [number, number];
 const words = (d: { value: number }) => { const s = toSixteenths(d.value); return s % 16 ? `${Math.floor(s / 16)} ${s % 16}/16` : String(s / 16); };
-
-function runs(page: number): { text: string; x: number; y: number }[] {
-  const r = spawnSync("python", [path.join(ROOT, "tools/pdf_runs.py"), GOLDEN, String(page)], { encoding: "utf8", maxBuffer: 2 ** 26 });
-  assert.equal(r.status, 0, r.stderr);
-  return (JSON.parse(r.stdout) as { runs: { text: string; x: number; y: number }[] }[])[0]!.runs;
-}
-
-test("the golden's sheet 2 says what the typed table says: its whole inches as text, at 1:5", () => {
-  const texts = runs(1).filter((r) => r.y > 210).map((r) => r.text);
-  for (const g of FRONT) assert.ok(texts.includes(String(Math.floor(g.value))), `${g.value} on the golden`);
-  assert.ok(runs(1).some((r) => r.text === "1:5"));
-});
 
 test("sheet 2, Client D's console: every dimension of his front at 1:5, the same values on the same sides, each within a few points of his", () => {
   assert.equal(clientD.front.scale, "1:5");
