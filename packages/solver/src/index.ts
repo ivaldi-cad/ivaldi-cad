@@ -276,12 +276,12 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
 /**
  * A design file's rule (sketcher spec section 5): a plate made from a sketch needs that sketch fully sized, so a loose
  * plate never reaches the laser. Core is plain and synchronous and cannot solve, so the server, the worker and the command
- * line call this before they build. Throws a Refusal naming the plate and its sketch; a sketch no plate names may stay half drawn.
+ * line call this before they build. Returns the list with each used sketch replaced by its solved points. Throws a Refusal naming the plate and its sketch; a sketch no plate names may stay half drawn.
  */
-export async function checkSketchesSized(drawn: readonly DrawnStep[] | undefined): Promise<void> {
+export async function checkSketchesSized(drawn: readonly DrawnStep[] | undefined): Promise<DrawnStep[]> {
   const list = drawn ?? [];
   const asked = list.filter(isFromSketch);
-  if (!asked.length) return;
+  if (!asked.length) return [...list];
   const sketches = new Map(sketchesOf(list).map((k) => [k.name, k] as const));
   const said = new Map<string, Awaited<ReturnType<typeof solveSketch>>>();
   for (const plate of asked) {
@@ -293,4 +293,6 @@ export async function checkSketchesSized(drawn: readonly DrawnStep[] | undefined
     const advice = r.status === "solved" ? " Size it, then make the plate." : "";
     throw new Refusal(`"${plate.name}" is made from "${sk.name}", which is not fully sized: ${r.message}${advice}`);
   }
+  // The points a plate is cut from are the solved ones, so a sketch edited by hand or by a connector cannot drift from its locks.
+  return list.map((d) => (d.kind === "sketch" && said.get((d as DrawnSketch).name)?.status === "solved" ? said.get((d as DrawnSketch).name)!.sketch : d));
 }
