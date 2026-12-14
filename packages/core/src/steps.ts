@@ -65,3 +65,14 @@ export function canMove(list: readonly DrawnStep[], from: number, to: number): v
   const user = rest.findIndex((s, i) => i < at && needs(s) === moved.name);
   if (user >= 0) throw new Refusal(`${rest[user]!.name} is made from ${moved.name}, so ${moved.name} stays before ${rest[user]!.name}.`);
 }
+
+/**
+ * The design as it was after its first `marker` steps (the timeline's end marker): later steps are off in the copy, so the
+ * build, the parts tree, the cut list and the checks all see the earlier piece. Screen only; the marker is never saved,
+ * and a save or a shop file is made from the design itself.
+ */
+export function rollBack(design: Design, marker: number): Design {
+  const n = design.drawn?.length ?? 0;
+  if (!Number.isInteger(marker) || marker < 0 || marker > n) throw new Refusal(`The marker goes from 0 to ${n}, not ${marker}.`);
+  return marker === n ? design : { ...design, drawn: design.drawn!.map((s, i) => (i < marker ? s : ({ ...s, off: true } as DrawnStep))) };
+}

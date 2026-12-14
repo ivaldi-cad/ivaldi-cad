@@ -2,7 +2,7 @@
 // each step of the drawn list came to (built, broken, off, or waiting on another), and canMove says where a step may go.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildAround, buildDesign, canMove, checkDesign, Refusal, SCHEMA, sketchTools as T, stepList, type Design } from "../src/index.ts";
+import { buildAround, buildDesign, canMove, checkDesign, Refusal, rollBack, SCHEMA, sketchTools as T, stepList, type Design } from "../src/index.ts";
 
 const SK = T.rectangle(T.newSketch("Sketch 1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch;
 const OPEN = T.newSketch("Sketch 2", "front", [0, 0, 0]); // a sketch with no outline: it builds, a plate cut from it does not
@@ -90,4 +90,14 @@ test("a turned-off step is not checked beyond its name; turning it on checks it"
 
 test("a drawn list that is not a list of named steps is refused at the door, not with a crash", () => {
   for (const drawn of [null, [null], [{ kind: "plate" }], "x"]) assert.throws(() => checkDesign({ ...blank([]), drawn }, true), (e: unknown) => e instanceof Refusal);
+});
+
+test("rollBack: the steps from the marker on are off in a copy, the design itself is untouched", () => {
+  const d = blank([SK, FROM_SK, RAIL]);
+  const back = rollBack(d, 2);
+  assert.deepEqual(stepList(back).map((s) => s.state), ["built", "built", "off"]);
+  assert.deepEqual(buildAround(back).parts.map((p) => p.where), ["Base"]);
+  assert.equal(JSON.stringify(d).includes('"off"'), false, "the marker is never written into the design");
+  assert.equal(rollBack(d, 3), d, "a marker after the last step changes nothing");
+  assert.throws(() => rollBack(d, -1), Refusal);
 });
