@@ -16,10 +16,12 @@ export type SketchLock = { [K in LockKind]?: string | string[] } & { value?: num
 export interface DrawnSketch {
   kind: "sketch"; name: string; plane: SketchPlane; at: [number, number, number]; toward?: boolean;
   points: Record<string, [number, number]>; items: Record<string, SketchItem>; locks?: Record<string, SketchLock>;
+  /** Turned off (WORKLIST D6): the step stays in the file but makes nothing, and a plate made from it waits. */
+  off?: boolean;
 }
 
 /** The keys a sketch may have (QA BUG-09): anything else is refused by name. */
-export const SKETCH_KEYS = ["kind", "name", "plane", "at", "toward", "points", "items", "locks"] as const;
+export const SKETCH_KEYS = ["kind", "name", "plane", "at", "toward", "points", "items", "locks", "off"] as const;
 /** Words other CAD programs use for a sketch's keys (QA F6). */
 const SKETCH_SAID: Said = { constraints: ["locks"], dimensions: ["locks", "a size is a lock"], origin: ["at"], entities: ["items"], curves: ["items"] };
 

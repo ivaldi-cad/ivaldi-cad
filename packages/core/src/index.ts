@@ -6,6 +6,7 @@ export * from "./part.ts";
 export * from "./design.ts";
 export * from "./sizes.ts";
 export * from "./build.ts";
+export * from "./steps.ts";
 export * from "./drawn.ts";
 export * from "./sketch.ts";
 export * from "./sketch-face.ts";

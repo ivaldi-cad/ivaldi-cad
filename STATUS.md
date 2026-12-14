@@ -23,6 +23,13 @@
 3. H0 (screen first-rate), then D3 and D4 (sketch solver and sizes), E1 extrude, F2 and F3 sheet metal
 4. Waiting on Dave: repo rename to `ivaldi-cad` (Settings, General on github.com), sign-in and host choice for security fixes 1 and 2
 
+## Cloud session, 14 Dec 2026 (steps): the step list with broken and turned-off steps (D5/D6, plan 2)
+
+- `packages/core/src/steps.ts`: `stepList(design)` gives one line per drawn step (built, broken with its reason, off, or waits on the step it needs); each step builds on its own, so one bad step does not hide the rest. `canMove(list, from, to)` refuses a plate above its sketch, or a sketch below its plate, naming both.
+- A step may carry `"off": true`: kept in the file, makes no part, keeps its role number; a plate made from an off sketch is refused by `buildDesign` ("turned off"), so shop files cannot go out with a hole in them.
+- Test first: `packages/core/test/steps.test.ts`, 7 of 7. Same two core failures as plain main (private shop data missing).
+- Not yet: the FAIL and INFO check rows, the roll-back marker and the screen (plan 4); `platesOf` and `sketchesOf` still list off steps.
+
 ## Cloud session, 14 Dec 2026 (sizes): named sizes and formulas in core (D5, plan 1)
 
 - `packages/core/src/sizes.ts`: the design file's `sizes` list, a formula reader (numbers, fractions, `1 1/2`, inch and foot marks, names, four operations, brackets; `1-1/2` refused), `resolveSizes`, `renameSize`, `deleteSize`. `checkDesign` checks the resolved numbers and keeps what was typed; `buildDesign` returns numbers. Template settings are readable by name.

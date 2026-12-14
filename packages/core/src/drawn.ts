@@ -30,6 +30,8 @@ export interface DrawnPlate {
   kind: "plate"; name: string; stock: string; plane: SketchPlane; at: [number, number, number];
   w: number; h: number; r?: number; holes?: DrawnHole[]; slots?: DrawnSlot[];
   finish?: Finish; color?: string; assembly?: string;
+  /** Turned off (WORKLIST D6): kept in the file, makes no part. */
+  off?: boolean;
   /** The thickness comes toward the viewer instead of going away, so the plate sits on the face it is drawn against. */
   toward?: boolean;
   /** Each corner cut off at 45 degrees, this far along each edge (END-RESULT B9); instead of a corner radius. */
@@ -46,7 +48,7 @@ export interface DrawnPlate {
 }
 export type Drawn = DrawnPlate | DrawnMember;
 /** A plate made from a sketch (spec section 4): its outline, holes and place are the sketch's. */
-export interface PlateFromSketch { kind: "plate"; name: string; stock: string; sketch: string; finish?: Finish; color?: string; assembly?: string }
+export interface PlateFromSketch { kind: "plate"; name: string; stock: string; sketch: string; finish?: Finish; color?: string; assembly?: string; off?: boolean }
 /**
  * A step of the drawn list: a part (a plate or a member), a plate made from a sketch, or a sketch (WORKLIST D2), which
  * makes no part of its own.
@@ -73,8 +75,8 @@ const GRAINS: Grain[] = ["lengthwise", "vertical", "chevron", "diagonal"];
 
 // QA BUG-09: the keys each entry may have. Anything else is a misspelling (a "hole" for "holes" would send a plate to
 // the laser without its holes), refused by name with the key it most likely means.
-const PLATE_KEYS = ["kind", "name", "stock", "plane", "at", "w", "h", "r", "holes", "slots", "finish", "color", "assembly", "toward", "chamfer", "notches", "shape", "grain", "sketch"] as const;
-const MEMBER_KEYS = ["kind", "name", "stock", "from", "to", "turn", "finish", "color", "assembly", "ends"] as const;
+const PLATE_KEYS = ["kind", "name", "stock", "plane", "at", "w", "h", "r", "holes", "slots", "finish", "color", "assembly", "toward", "chamfer", "notches", "shape", "grain", "sketch", "off"] as const;
+const MEMBER_KEYS = ["kind", "name", "stock", "from", "to", "turn", "finish", "color", "assembly", "ends", "off"] as const;
 const HOLE_KEYS = ["x", "y", "d"] as const, SLOT_KEYS = ["x", "y", "w", "h", "r"] as const;
 const NOTCH_KEYS = ["edge", "at", "w", "depth"] as const, CORNER_KEYS = ["x", "y", "r"] as const;
 /** Words a person may write for a key on each kind of entry (QA F6; drawn-common.ts, Said). */
@@ -134,6 +136,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
     }
     names.set(d.name.toLowerCase(), { name: d.name, kind });
     const what = `"${d.name}"`;
+    if (d.off !== undefined && typeof d.off !== "boolean") throw new Refusal(`${what}: "off" is yes or no (true or false).`);
     if (kind === "sketch") { checkSketch(what, d); return; }
     if (d.kind === "member") { checkMember(what, d); return; }
     knownKeys(what, "a drawn plate", d, PLATE_KEYS, PLATE_SAID);
@@ -319,7 +322,10 @@ function checkFromSketch(what: string, d: Record<string, unknown>, before: reado
 function sketchBefore(what: string, name: string, before: readonly DrawnStep[], after: readonly unknown[]): DrawnSketch {
   const sk = `"${name}"`;
   const hit = before.find((x) => x.name === name);
-  if (hit?.kind === "sketch") return hit;
+  if (hit?.kind === "sketch") {
+    if ((hit as { off?: boolean }).off === true) throw new Refusal(`${what} is made from ${sk}, which is turned off; turn it on, or turn this off too.`);
+    return hit;
+  }
   if (hit) throw new Refusal(`${what} is made from ${sk}, which is a ${hit.kind}, not a sketch.`);
   if (after.some((x) => isObject(x) && x.kind === "sketch" && x.name === name)) throw new Refusal(`${what} is made from ${sk}, which comes after it in the drawn list; put the sketch first.`);
   const there = sketchesOf(before).map((x) => `"${x.name}"`);
@@ -355,7 +361,7 @@ export function drawnName(d: Pick<DrawnPlate, "name" | "w" | "h">): string {
  */
 export function drawnParts(list: readonly DrawnStep[], firstId: number): (SheetPart | PanelPart | LinearPart)[] {
   return list.flatMap((d, i): (SheetPart | PanelPart | LinearPart)[] => {
-    if (d.kind === "sketch") return [];
+    if (d.kind === "sketch" || (d as { off?: boolean }).off === true) return [];
     const id = `d${firstId + i}`, role = `drawn.${i + 1}`;
     if (d.kind === "member") return [memberPart(d, id, role)];
     if (isFromSketch(d)) return [sketchPlatePart(d, list, id, role)];
@@ -720,7 +726,7 @@ function plateEdge(d: DrawnPlate): Seg[] {
 export type Turn = 0 | 90 | 180 | 270;
 export interface DrawnMember {
   kind: "member"; name: string; stock: string; from: [number, number, number]; to: [number, number, number];
-  turn?: Turn; finish?: Finish; color?: string; assembly?: string;
+  turn?: Turn; finish?: Finish; color?: string; assembly?: string; off?: boolean;
   /**
    * How each end is cut (WORKLIST C2), from then to: square, or a 45 mitre with its long point on the profile's top,
    * bottom, left or right (left and right as seen looking along the member from its "from" end, before any turn).
