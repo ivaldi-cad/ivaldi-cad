@@ -95,6 +95,7 @@ test("rename rewrites every formula that uses the size; delete of a size in use 
   assert.throws(() => deleteSize(d, "leg"), /leg is used by size top_w, Top at/);
   assert.equal(deleteSize({ ...d, sizes: [...d.sizes!, { name: "spare", value: 1 }] }, "spare").sizes!.length, 2);
   assert.throws(() => renameSize(d, "leg", "top_w"), /twice/);
+  assert.throws(() => renameSize(d, "leg", "$&x"), /name/);
 });
 
 test("checkDesign accepts formulas in drawn parts and keeps them as typed; a negative result is refused with where it came from", () => {

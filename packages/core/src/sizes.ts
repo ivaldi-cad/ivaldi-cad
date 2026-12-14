@@ -193,7 +193,7 @@ export function resolveSizes(design: Design): Resolved {
 /** Rewrites every formula that names `from`, in the sizes and the drawn size boxes. */
 function rewrite(design: Design, from: string, to: string): Design {
   const re = new RegExp(String.raw`(?<![A-Za-z0-9_])${from}(?![A-Za-z0-9_])`, "gi");
-  const fix = (v: unknown) => (typeof v === "string" ? v.replace(re, to) : v);
+  const fix = (v: unknown) => (typeof v === "string" ? v.replace(re, () => to) : v);
   return {
     ...design,
     sizes: design.sizes?.map((s) => (s.name.toLowerCase() === from.toLowerCase() ? { ...s, name: to } : { ...s, value: fix(s.value) as string | number })),
@@ -203,6 +203,7 @@ function rewrite(design: Design, from: string, to: string): Design {
 
 /** Renames a named size and every formula that uses it, in one change. */
 export function renameSize(design: Design, from: string, to: string): Design {
+  resolveSizes(design); // the names are checked before one goes into a pattern
   const found = design.sizes?.find((s) => s.name.toLowerCase() === from.toLowerCase());
   if (!found) throw new Refusal(`There is no named size "${from}".`);
   const out = rewrite(design, found.name, to);
