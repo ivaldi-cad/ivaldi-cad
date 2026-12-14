@@ -67,7 +67,8 @@ function App() {
   const say = (text: string) => {
     newsTimer.current.forEach(clearTimeout);
     setNews("");
-    newsTimer.current = [setTimeout(() => setNews(text), 50), setTimeout(() => setNews(""), 4000)];
+    // The 4 s start when the words show, not when they are said: set together, a computer busy for 4 s ran both at once.
+    newsTimer.current = [setTimeout(() => { setNews(text); newsTimer.current = [setTimeout(() => setNews(""), 4000)]; }, 50)];
   };
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("checks");
