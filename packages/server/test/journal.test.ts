@@ -14,8 +14,8 @@ import {
 } from "../src/journal.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const golden = (f: string): Design => JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds", f), "utf8")) as Design;
-const king = () => golden("codey-king-v1r2.design.json");
+const golden = (f: string): Design => JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds", f), "utf8")) as Design;
+const king = () => golden("king.design.json");
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-journal-"));
 const base = { job: "Test job", item: "Bed King", version: "v1", by: "Dave", why: "testing", data: {} };
 const lines = (dir: string, job: string) => fs.readFileSync(journalFile(job, dir), "utf8").split("\n").filter(Boolean);
@@ -89,7 +89,7 @@ test("a design is stored whole with its sha256, and the same design is not writt
   assert.equal(r1.recorded, true);
   assert.equal(r1.entry.kind, "design");
   assert.equal(r1.entry.job, jobName(d));
-  assert.equal(r1.entry.job, "Codey Gerarden Airbnb beds");
+  assert.equal(r1.entry.job, "Client A Fixture beds");
   assert.equal(r1.entry.item, d.item);
   assert.equal(r1.entry.version, d.version);
   const data = r1.entry.data as { sha256: string; design: Design; changes?: unknown };
@@ -237,7 +237,7 @@ test("an approval records the version, the approval set and the design hash", ()
 test("history gives every entry of the job in the order written, and versions only the design entries", () => {
   const dir = temp();
   const d = king();
-  const q = golden("codey-queen-v1r2.design.json");
+  const q = golden("queen.design.json");
   recordDesign(d, { by: "Dave", why: "one" }, dir);
   recordCheck(d, "Dave", dir);
   recordDesign(q, { by: "Dave", why: "two" }, dir);

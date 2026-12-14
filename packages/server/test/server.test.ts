@@ -63,7 +63,7 @@ test("the design list has Codey's king and queen, the platform king and queen an
     assert.deepEqual(failed(m.checks).map((c) => `${c.rule} ${c.state}`), STILL_OPEN[d.name] ?? [], d.name);
   }
   // The console is Client D's own parameters, as the golden holds them.
-  const clientD = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+  const clientD = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.case.json"), "utf8")).params;
   assert.deepEqual(list[4]!.design.params, clientD);
   assert.equal(buildModel(list[4]!.design).parts.length, caseGoods.build(clientD).parts.length);
   // Client C's bar is her own parameters, as core's rebuild of her v8 holds them.

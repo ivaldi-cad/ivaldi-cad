@@ -8,7 +8,7 @@ import path from "node:path";
 import { buildDesign } from "@gerarden-cad/core";
 import { initKernel, solids, solidsMade } from "../src/index.ts";
 
-const KING = path.resolve(import.meta.dirname, "../../../goldens/beds/codey-king-v1r2.design.json");
+const KING = path.resolve(import.meta.dirname, "../../../fixtures/beds/king.design.json");
 const parts = (over: (d: Record<string, any>) => void = () => {}) => {
   const d = JSON.parse(fs.readFileSync(KING, "utf8"));
   over(d);

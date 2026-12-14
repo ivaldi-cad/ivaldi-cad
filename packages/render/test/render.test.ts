@@ -17,7 +17,7 @@ import {
 } from "@gerarden-cad/render";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const design = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `goldens/beds/codey-${k}-v1r2.design.json`), "utf8")) as Design;
+const design = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/${k}.design.json`), "utf8")) as Design;
 const corners = (b: Box): Vec3[] => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [
   i & 1 ? b.max[0] : b.min[0], i & 2 ? b.max[1] : b.min[1], i & 4 ? b.max[2] : b.min[2]]);
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -276,7 +276,7 @@ test("one Blender at a time on this PC: a second render waits its turn and says 
     assert.ok(fs.existsSync(a.out) && fs.existsSync(b.out), "both pictures written");
     assert.equal(a.waitedSeconds, undefined, "the first did not wait for the second");
     assert.ok((b.waitedSeconds ?? 0) > 0, `the second waited ${b.waitedSeconds} s`);
-    assert.match(notes[0] ?? "", /^Waiting for another render to finish: Codey Gerarden - Bed King 80x85 v1 r2, front \(rendering since \d\d:\d\d\)\. One Blender at a time on this PC/);
+    assert.match(notes[0] ?? "", /^Waiting for another render to finish: Client A - Bed King 80x85 v1 r2, front \(rendering since \d\d:\d\d\)\. One Blender at a time on this PC/);
     assert.equal(b.waitNote, notes.at(-1));
     // The two Blenders ran one after the other, never side by side.
     const runs = fs.readFileSync(log, "utf8").trim().split(/\r?\n/).map((l) => l.split(" ")).filter((r) => r[0] !== "version");

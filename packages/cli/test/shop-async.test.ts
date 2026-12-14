@@ -11,7 +11,7 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-shop-async-"));
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const cli = await import("../src/index.ts");
-const KING = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json"), "utf8")) as Record<string, unknown>;
+const KING = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/king.design.json"), "utf8")) as Record<string, unknown>;
 after(() => fs.rmSync(data, { recursive: true, force: true }));
 const write = (name: string, d: unknown) => { const f = path.join(data, name); fs.writeFileSync(f, JSON.stringify(d, null, 2)); return f; };
 const said = async (run: () => unknown): Promise<{ kind: string; message: string }> => {

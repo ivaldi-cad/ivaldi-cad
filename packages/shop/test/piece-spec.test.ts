@@ -12,7 +12,7 @@ test("a Windows path with a drive letter keeps its colon", () => {
 });
 
 test("relative paths, quantity and tag read as before", () => {
-  assert.deepEqual(pieceSpec("goldens/beds/codey-king-v1r2.design.json:1:King"), { file: "goldens/beds/codey-king-v1r2.design.json", qty: 1, tag: "King" });
+  assert.deepEqual(pieceSpec("fixtures/beds/king.design.json:1:King"), { file: "fixtures/beds/king.design.json", qty: 1, tag: "King" });
   assert.deepEqual(pieceSpec("a.json"), { file: "a.json" });
   assert.deepEqual(pieceSpec("a.json::Tag"), { file: "a.json", tag: "Tag" });
 });
