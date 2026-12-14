@@ -129,6 +129,7 @@ try {
     const e = await exportsOf(pc.design);
     put(path.join("Exports", `${e.base}.step`), Buffer.from(e.step), pc);
     put(path.join("Exports", `${e.base}.glb`), Buffer.from(e.glb), pc);
+    put(path.join("Exports", `${e.base}.stl`), Buffer.from(e.stl), pc);
     put(path.join("Exports", `${e.base}.design.json`), e.json, pc);
   }
   for (const pc of pieces) {

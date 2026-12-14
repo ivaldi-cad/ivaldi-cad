@@ -339,7 +339,7 @@ test("shop: delegates to the shop files tool, refuses a bad design first, and li
   const r = json(["shop", `${KING}:1:King`, "--drawn", "Claude", "--out", path.join(dir, "out"), "--why", "CLI test"], dir);
   assert.equal(r.code, 0, r.out + r.err);
   assert.equal(r.body.dir, path.join(dir, "out", "Client A Fixture beds - Run 1"));
-  for (const f of ["Laser DXFs.zip", "Saw Cut List.pdf", "Shop Drawing (QTY 1).pdf", "Customer Approval.pdf", ".step", ".glb"]) {
+  for (const f of ["Laser DXFs.zip", "Saw Cut List.pdf", "Shop Drawing (QTY 1).pdf", "Customer Approval.pdf", ".step", ".glb", ".stl"]) {
     assert.ok(r.body.files.some((x: string) => x.endsWith(f)), `wrote ${f}`);
   }
   for (const f of r.body.files) assert.ok(fs.existsSync(path.join(r.body.dir, f)), f);
