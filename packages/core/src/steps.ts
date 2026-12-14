@@ -1,0 +1,78 @@
+// WORKLIST D5/D6 plan 2 (docs/superpowers/specs/2026-12-13-sizes-timeline-design.md, section 5): what each step of the
+// drawn list came to, so the timeline is drawn from the build's own words, and where a step may be moved to.
+import { checkDrawn, type DrawnStep } from "./drawn.ts";
+import { Refusal, type Design } from "./design.ts";
+import { resolveSizes } from "./sizes.ts";
+
+export type StepState = "built" | "broken" | "off" | "waits";
+/** One line of the timeline: why is set for a broken step (its refusal) and a waiting one; waitsOn names the step it needs. */
+export interface StepInfo { name: string; kind: DrawnStep["kind"]; state: StepState; why?: string; waitsOn?: string }
+
+/** The step a step is made from, if it names one (a plate made from a sketch); a later kind adds its own here. */
+const needs = (s: DrawnStep): string | undefined => (s as { sketch?: unknown }).sketch as string | undefined;
+const isOff = (s: DrawnStep) => (s as { off?: boolean }).off === true;
+
+/**
+ * One line per step of the design's drawn list, in order. Each step builds on its own: a refusal breaks that step only, a
+ * step that needs a broken or turned-off step waits on it, and every other step builds. Throws a Refusal only for the
+ * design's own named sizes (no step to blame). Each step is checked with the steps built before it (shortcut: checking
+ * the built steps again for each one is quadratic, fine for a hundred steps; keep a running check if lists grow).
+ */
+export const stepList = (design: Design): StepInfo[] => walk(design).infos;
+
+/** Every step's line, and the drawn list as a build can take it: sizes worked out, each step that did not build turned off (so it keeps its place and role). */
+export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } {
+  const drawn = design.drawn ?? [];
+  resolveSizes({ ...design, drawn: [] });
+  const done = new Map<string, StepInfo>();
+  const built: DrawnStep[] = [];
+  const out: DrawnStep[] = [];
+  const infos = drawn.map((raw) => {
+    const info = (state: StepState, extra: Partial<StepInfo> = {}): StepInfo => {
+      const i: StepInfo = { name: raw.name, kind: raw.kind, state, ...extra };
+      if (!done.has(raw.name)) done.set(raw.name, i); // a repeated name is its own refusal; it must not hide the first step
+      return i;
+    };
+    out.push({ ...raw, off: true } as DrawnStep); // replaced below when the step builds
+    if (isOff(raw)) return info("off");
+    const need = needs(raw), was = need === undefined ? undefined : done.get(need);
+    if (was && was.state !== "built") return info("waits", { waitsOn: need!, why: `waits on ${need}, which is ${was.state === "off" ? "turned off" : was.state === "waits" ? "waiting" : "broken"}` });
+    try {
+      const step = resolveSizes({ ...design, drawn: [raw] }).design.drawn![0]!;
+      checkDrawn([...built, step]);
+      built.push(step);
+      out[out.length - 1] = step;
+      return info("built");
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      return info("broken", { why: e.message });
+    }
+  });
+  return { infos, drawn: out };
+}
+
+/**
+ * May the step at `from` go to place `to` (0 is first; length is after the last)? A free move is allowed. A plate does not
+ * go above the sketch it is made from, and that sketch does not go below it. Throws a Refusal naming both steps.
+ */
+export function canMove(list: readonly DrawnStep[], from: number, to: number): void {
+  if (!Number.isInteger(from) || from < 0 || from >= list.length) throw new Refusal(`There is no step at place ${from}.`);
+  if (!Number.isInteger(to) || to < 0 || to > list.length) throw new Refusal(`There is no place ${to} to move it to.`);
+  const moved = list[from]!, rest = list.filter((_, i) => i !== from);
+  const at = to > from ? to - 1 : to; // its place among the others
+  const need = needs(moved);
+  if (need !== undefined && rest.findIndex((s) => s.name === need) >= at) throw new Refusal(`${moved.name} is made from ${need}, so it stays after ${need}.`);
+  const user = rest.findIndex((s, i) => i < at && needs(s) === moved.name);
+  if (user >= 0) throw new Refusal(`${rest[user]!.name} is made from ${moved.name}, so ${moved.name} stays before ${rest[user]!.name}.`);
+}
+
+/**
+ * The design as it was after its first `marker` steps (the timeline's end marker): later steps are off in the copy, so the
+ * build, the parts tree, the cut list and the checks all see the earlier piece. Screen only; the marker is never saved,
+ * and a save or a shop file is made from the design itself.
+ */
+export function rollBack(design: Design, marker: number): Design {
+  const n = design.drawn?.length ?? 0;
+  if (!Number.isInteger(marker) || marker < 0 || marker > n) throw new Refusal(`The marker goes from 0 to ${n}, not ${marker}.`);
+  return marker === n ? design : { ...design, drawn: design.drawn!.map((s, i) => (i < marker ? s : ({ ...s, off: true } as DrawnStep))) };
+}

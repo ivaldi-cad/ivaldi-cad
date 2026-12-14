@@ -30,6 +30,31 @@
 3. H0 (screen first-rate), then D3 and D4 (sketch solver and sizes), E1 extrude, F2 and F3 sheet metal
 4. Waiting on Dave: repo rename to `ivaldi-cad` (Settings, General on github.com), sign-in and host choice for security fixes 1 and 2
 
+## Cloud session, 14 Dec 2026 (check rows): a step that did not build shows in the checks (D6)
+
+- `stepChecks` in `packages/app/src/model.ts`: a broken or waiting step is a FAIL row (rule STEP, the reason in its words), a turned-off step an N/A row ("turned off"). The shop-file gate is `buildDesign` staying strict (tested in `packages/core/test/steps.test.ts`); the exports themselves could not be run in the cloud (brep package missing here).
+- Not yet: roll-back marker, the timeline screen.
+
+## Cloud session, 14 Dec 2026 (open broken): the app opens a design with a broken step (D6)
+
+- `checkDesign(d, true)` leaves each drawn step's insides to `stepList`; `buildAround(design)` builds every step that builds (each keeps its `drawn.N` role) and returns `steps`. The app's model and Open file use it. `buildDesign` stays strict, so shop files still refuse a broken or waiting step.
+- A turned-off step is checked only by name until it is turned on.
+- Tests: `packages/core/test/steps.test.ts` 11 of 11, `packages/app/test/model.test.ts`. Browser tests cannot run in the cloud here (playwright not found, same on main).
+- Not yet: FAIL and INFO check rows, roll-back marker, the timeline screen.
+
+## Cloud session, 14 Dec 2026 (steps): the step list with broken and turned-off steps (D5/D6, plan 2)
+
+- `packages/core/src/steps.ts`: `stepList(design)` gives one line per drawn step (built, broken with its reason, off, or waits on the step it needs); each step builds on its own, so one bad step does not hide the rest. `canMove(list, from, to)` refuses a plate above its sketch, or a sketch below its plate, naming both.
+- A step may carry `"off": true`: kept in the file, makes no part, keeps its role number; a plate made from an off sketch is refused by `buildDesign` ("turned off"), so shop files cannot go out with a hole in them.
+- Test first: `packages/core/test/steps.test.ts`, 7 of 7. Same two core failures as plain main (private shop data missing).
+- Not yet: the FAIL and INFO check rows, the roll-back marker and the screen (plan 4); `platesOf` and `sketchesOf` still list off steps.
+
+## Cloud session, 14 Dec 2026 (sizes): named sizes and formulas in core (D5, plan 1)
+
+- `packages/core/src/sizes.ts`: the design file's `sizes` list, a formula reader (numbers, fractions, `1 1/2`, inch and foot marks, names, four operations, brackets; `1-1/2` refused), `resolveSizes`, `renameSize`, `deleteSize`. `checkDesign` checks the resolved numbers and keeps what was typed; `buildDesign` returns numbers. Template settings are readable by name.
+- Test first: `packages/core/test/sizes.test.ts`, 10 of 10. Core and repo tests fail the same 77 as plain main here (private shop data missing); type checks clean.
+- Not yet: formulas in sketch locks, extrude distance and template settings; the step list and broken steps (plan 2); the Sizes table and formula boxes on screen (plans 3 and 4, the screen lane).
+
 ## Cloud session, 14 Dec 2026 (night): the repo works from any computer
 
 - `SETUP.md`, `tools/setup-windows.ps1` (one command on Windows), `.env.example` (read by `npm test`, the app and the preflight), `tools/fetch-private.mjs` (clones the private shop data repo when a token is there). The design agent folder default is now the user's own `Documents/codeBase`, not one user's folder.
@@ -610,3 +635,6 @@ POST /api/solve: a sketch (and optionally a point being dragged) goes in; the so
 
 ## 14 Dec 2026: V1 item 3, the sketcher screen (first part)
 The Sketch tab has a Sketches section: New sketch (a 6 by 4 rectangle), each sketch drawn to scale with its points to drag, the solver's plain words under it (what is loose, which locks fight), Take out. Dragging a point goes through the server's solver, so it moves only where the locks allow. A sketch shows on the timeline as a step and counts as an unsaved change until saved. 171 app tests and the 5 speed limits pass, 0 skipped. Next: locks and sizes from the screen, then lines, arcs and circles drawn by hand.
+
+## 14 Dec 2026: V1 item 3, a plate's sketch must be fully sized (save)
+Saving a design from the app refuses a plate made from a sketch that is loose or whose locks fight, naming the plate and the sketch, and writes nothing. The WASM loads only when such a plate is saved. The command line already did this. Checked by packages/server/test/sized-save.test.ts (2 tests); solver, solve and drawn-save tests still pass, 0 skipped. Not wired: the page's live 3D still builds a sketch plate without the solver (core is synchronous).
