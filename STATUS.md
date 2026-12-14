@@ -22,7 +22,7 @@
 **One repo, one queue, one coordinator.**
 - Work happens here, in `SafetyDav3/ivaldi-cad` (public). Shop data lives in `gerarden-private-data` (private). `gerarden-cad` is the archive: no new work there.
 - One coordinator thread takes one work list item per run. A branch named `claude/<item id>-<slug>` claims the item, so nothing is done twice.
-- A pull request shows its test counts (passed, failed, skipped). Dave merges. Nothing merges on a red run.
+- A pull request shows its test counts (passed, failed, skipped). Nothing merges on a red run. Dave, 14 Dec: never wait on him to merge; the thread that owns a PR merges it. Before any merge, update the PR with the latest main and wait for a fresh green CI on that exact head: a green run older than main's latest commit proves nothing (PRs 13 and 33 each passed alone and broke main together).
 - Restore point: tag `baseline-2026-12-14` on be31bf8 (main, tests green, 14 Dec 2026). The cloud is refused tag pushes, so it waits on Dave: `git tag baseline-2026-12-14 be31bf8 && git push origin baseline-2026-12-14`.
 
 **Open pull requests at the reset** (each waits its turn; none is lost):
