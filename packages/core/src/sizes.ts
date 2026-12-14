@@ -1,0 +1,220 @@
+// Named sizes and formulas (WORKLIST D5, docs/superpowers/specs/2026-12-13-sizes-timeline-design.md, plans 1).
+// The design file keeps what was typed; resolveSizes gives the design every size box as a number, so templates,
+// checkDrawn and every output see numbers only. Our own small reader: no eval, no library.
+import type { Design } from "./design.ts";
+import type { DrawnStep } from "./drawn.ts";
+import { Refusal } from "./refusal.ts";
+
+export interface NamedSize { name: string; value: number | string; note?: string }
+
+const NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+const IDENT = /[A-Za-z][A-Za-z0-9_]*/g;
+const MIXED = String.raw`\d+\/\d+|\d+(?:\.\d+)?(?:\s+\d+\/\d+)?`;
+const FEET = new RegExp(String.raw`^(\d+(?:\.\d+)?)'(?:\s*(${MIXED})"?)?`);
+const INCHES = new RegExp(String.raw`^(${MIXED})"?`);
+
+/** Every name a formula uses, as typed. */
+export const formulaNames = (text: string): string[] => [...new Set(text.match(IDENT) ?? [])];
+
+function mixed(s: string, text: string): number {
+  const [w, f] = s.trim().split(/\s+/);
+  const frac = (x: string) => { const [n, d] = x.split("/").map(Number) as [number, number]; if (d === 0) throw new Refusal(`The formula "${text}" divides by zero.`); return n / d; };
+  return w!.includes("/") ? frac(w!) : Number(w) + (f ? frac(f) : 0);
+}
+
+/**
+ * Works out a formula in inches: numbers (2, 0.75, 3/4, 1 1/2, each with an optional inch mark), feet (6' or 6' 8"),
+ * names (any case, looked up in `names`, keys lower case), + - * /, brackets and a leading minus. Throws a Refusal.
+ */
+export function evalFormula(text: string, names: Readonly<Record<string, number>>): number {
+  let i = 0;
+  const skip = () => { while (text[i] === " ") i++; };
+  const stuck = (want: string): never => {
+    const seen = text.slice(0, i).trim();
+    throw new Refusal(`${seen ? `After "${seen}"` : "At the start"}, ${want} was expected in "${text}".`.replace(/^After/, "after").replace(/^At/, "at"));
+  };
+  const number = (): number | undefined => {
+    const r = text.slice(i);
+    const f = FEET.exec(r);
+    if (f) { i += f[0].length; return Number(f[1]) * 12 + (f[2] ? mixed(f[2], text) : 0); }
+    const m = INCHES.exec(r);
+    if (!m) return undefined;
+    const after = r.slice(m[0].length);
+    const trap = /^\d+$/.test(m[1]!) && /^-(\d+)\/(\d+)/.exec(after);
+    if (trap) {
+      const a = Number(m[1]), n = Number(trap[1]), d = Number(trap[2]);
+      throw new Refusal(`Did you mean ${a} ${n}/${d} (${a + n / d}) or ${a} - ${n}/${d} (${a - n / d})? Write it with a space.`);
+    }
+    i += m[0].length;
+    return mixed(m[1]!, text);
+  };
+  function primary(): number {
+    skip();
+    if (text[i] === "(") {
+      i++;
+      const v = expr();
+      skip();
+      if (text[i] !== ")") stuck("a closing bracket");
+      i++;
+      return v;
+    }
+    const n = number();
+    if (n !== undefined) return n;
+    const id = /^[A-Za-z][A-Za-z0-9_]*/.exec(text.slice(i));
+    if (!id) return stuck("a number or a name");
+    i += id[0].length;
+    const v = names[id[0].toLowerCase()];
+    if (v === undefined) throw new Refusal(`"${id[0]}" is not a named size or a setting.`);
+    return v;
+  }
+  function unary(): number {
+    skip();
+    if (text[i] === "-") { i++; return -unary(); }
+    return primary();
+  }
+  function term(): number {
+    let v = unary();
+    for (skip(); text[i] === "*" || text[i] === "/"; skip()) {
+      const op = text[i++];
+      const x = unary();
+      if (op === "/" && x === 0) throw new Refusal(`The formula "${text}" divides by zero.`);
+      v = op === "*" ? v * x : v / x;
+    }
+    return v;
+  }
+  function expr(): number {
+    let v = term();
+    for (skip(); text[i] === "+" || text[i] === "-"; skip()) v = text[i++] === "+" ? v + term() : v - term();
+    return v;
+  }
+  if (text.trim() === "") throw new Refusal("A size box is empty: type a number, a fraction or a formula.");
+  const v = expr();
+  skip();
+  if (i < text.length) stuck("an operator or the end");
+  return v;
+}
+
+export interface Resolved {
+  /** The design with every size box a number; the same object when nothing needed working out. */
+  design: Design;
+  /** What each named size comes to, in inches. */
+  values: Record<string, number>;
+  /** For each named size, where it is used (a size's own formula reads "size top_w"; a box reads "Plate w"). */
+  usedBy: Record<string, string[]>;
+}
+
+type Visit = (v: unknown, where: string) => unknown;
+
+/** Every size box of the drawn steps, in one place: a later kind adds its fields here. */
+function mapDrawn(steps: readonly DrawnStep[], f: Visit): DrawnStep[] {
+  return steps.map((s) => {
+    const o = { ...(s as unknown as Record<string, unknown>) };
+    const nm = String(o.name);
+    const one = (t: Record<string, unknown>, k: string, label: string) => { if (k in t) t[k] = f(t[k], `${label} ${k}`); };
+    const vec = (t: Record<string, unknown>, k: string, label: string) => {
+      if (Array.isArray(t[k])) t[k] = (t[k] as unknown[]).map((x) => f(x, `${label} ${k}`));
+    };
+    const list = (k: string, fields: string[]) => {
+      if (!Array.isArray(o[k])) return;
+      o[k] = (o[k] as Record<string, unknown>[]).map((it, n) => {
+        const c = { ...it };
+        for (const fld of fields) one(c, fld, `${nm} ${k.replace(/s$/, "")} ${n + 1}`);
+        return c;
+      });
+    };
+    if (o.kind === "member") { vec(o, "from", nm); vec(o, "to", nm); }
+    else if (o.kind === "plate" && !("sketch" in o)) {
+      for (const k of ["w", "h", "r", "chamfer"]) one(o, k, nm);
+      vec(o, "at", nm);
+      list("holes", ["x", "y", "d"]);
+      list("slots", ["x", "y", "w", "h", "r"]);
+      list("notches", ["at", "w", "depth"]);
+      list("shape", ["x", "y", "r"]);
+    }
+    return o as unknown as DrawnStep;
+  });
+}
+
+/** Checks the named sizes list and works every size box out. Throws a Refusal in plain words. */
+export function resolveSizes(design: Design): Resolved {
+  const sizes = design.sizes ?? [];
+  if (!Array.isArray(sizes)) throw new Refusal(`"sizes" must be a list of named sizes.`);
+  const byName = new Map<string, NamedSize>();
+  const settings = new Map<string, number>();
+  for (const [k, v] of Object.entries(design.params)) if (typeof v === "number" && Number.isFinite(v)) settings.set(k.toLowerCase(), v);
+  for (const s of sizes) {
+    if (typeof s !== "object" || s === null || typeof s.name !== "string" || !NAME.test(s.name)) {
+      throw new Refusal(`A named size needs a name of letters, digits and underscores, starting with a letter, 32 characters at most: ${JSON.stringify((s as { name?: unknown } | null)?.name)}.`);
+    }
+    if (typeof s.value === "number" ? !Number.isFinite(s.value) : typeof s.value !== "string") throw new Refusal(`The named size "${s.name}" must be a number or a formula.`);
+    const k = s.name.toLowerCase();
+    if (byName.has(k)) throw new Refusal(`The name "${s.name}" is used twice; a name may be used once, in any case.`);
+    if (settings.has(k) || Object.hasOwn(design.params, s.name)) throw new Refusal(`"${s.name}" is a setting of the template already, so it cannot be a named size too.`);
+    byName.set(k, s);
+  }
+  const values: Record<string, number> = {};
+  const usedBy: Record<string, string[]> = Object.fromEntries(sizes.map((s) => [s.name, [] as string[]]));
+  const stack: string[] = [];
+  const valueOf = (s: NamedSize): number => {
+    if (Object.hasOwn(values, s.name)) return values[s.name]!;
+    if (typeof s.value === "number") return (values[s.name] = s.value);
+    const at = stack.indexOf(s.name);
+    if (at >= 0) {
+      const loop = stack.slice(at);
+      const says = loop.map((n, j) => `${n} uses ${loop[(j + 1) % loop.length]}`);
+      throw new Refusal(`${loop.length === 2 ? `${says[0]}, and ${says[1]}, so neither` : `${says.slice(0, -1).join(", ")}, and ${says.at(-1)}, so none of them`} has a value.`);
+    }
+    stack.push(s.name);
+    const v = work(s.value, `size ${s.name}`);
+    stack.pop();
+    return (values[s.name] = v);
+  };
+  const work = (text: string, where: string): number => {
+    const scope: Record<string, number> = Object.fromEntries(settings);
+    for (const n of formulaNames(text)) {
+      const k = n.toLowerCase();
+      const s = byName.get(k);
+      if (s) { if (!usedBy[s.name]!.includes(where)) usedBy[s.name]!.push(where); scope[k] = valueOf(s); }
+      else if (!settings.has(k)) throw new Refusal(`${where}: "${n}" is not a named size or a setting. The named sizes are ${sizes.map((x) => x.name).join(", ") || "none yet"}.`);
+    }
+    try { return evalFormula(text, scope); }
+    catch (e) { throw e instanceof Refusal ? new Refusal(`${where}: ${e.message}`) : e; }
+  };
+  for (const s of sizes) valueOf(s);
+  let changed = false;
+  const numbers = design.drawn && mapDrawn(design.drawn, (v, where) => {
+    if (typeof v !== "string") return v;
+    changed = true;
+    return work(v, where);
+  });
+  return { design: changed ? { ...design, drawn: numbers } : design, values, usedBy };
+}
+
+/** Rewrites every formula that names `from`, in the sizes and the drawn size boxes. */
+function rewrite(design: Design, from: string, to: string): Design {
+  const re = new RegExp(String.raw`(?<![A-Za-z0-9_])${from}(?![A-Za-z0-9_])`, "gi");
+  const fix = (v: unknown) => (typeof v === "string" ? v.replace(re, to) : v);
+  return {
+    ...design,
+    sizes: design.sizes?.map((s) => (s.name.toLowerCase() === from.toLowerCase() ? { ...s, name: to } : { ...s, value: fix(s.value) as string | number })),
+    ...(design.drawn ? { drawn: mapDrawn(design.drawn, fix) } : {}),
+  };
+}
+
+/** Renames a named size and every formula that uses it, in one change. */
+export function renameSize(design: Design, from: string, to: string): Design {
+  const found = design.sizes?.find((s) => s.name.toLowerCase() === from.toLowerCase());
+  if (!found) throw new Refusal(`There is no named size "${from}".`);
+  const out = rewrite(design, found.name, to);
+  resolveSizes(out); // refuses a bad or repeated name before anything is kept
+  return out;
+}
+
+/** Deletes a named size nothing uses; refuses one in use, listing what uses it. */
+export function deleteSize(design: Design, name: string): Design {
+  const found = design.sizes?.find((s) => s.name.toLowerCase() === name.toLowerCase());
+  if (!found) throw new Refusal(`There is no named size "${name}".`);
+  const users = resolveSizes(design).usedBy[found.name]!;
+  if (users.length) throw new Refusal(`${found.name} is used by ${users.join(", ")}; change those first.`);
+  return { ...design, sizes: design.sizes!.filter((s) => s !== found) };
+}
