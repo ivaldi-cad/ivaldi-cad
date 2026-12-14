@@ -82,3 +82,13 @@ test("core, the app and the shop never import the solver at load time, so no pag
   assert.deepEqual(bad, [], "a static import pulls the WASM into the bundle; use import() when a sketch is solved");
 });
 
+
+test("a sized sketch whose stored points drifted comes back with points that hold its locks", async () => {
+  const drifted = sized();
+  drifted.points.p3 = [5, 4]; // the 6 inch lock says p3 is at x = 6
+  const out = await checkSketchesSized([drifted, PLATE]);
+  const s = out.find((d) => d.kind === "sketch") as typeof drifted;
+  assert.ok(Math.abs(s.points.p3![0] - 6) < 1e-6 || Math.abs(s.points.p2![0] - 6) < 1e-6, "a side is 6 wide again");
+  assert.equal(out.length, 2);
+  assert.equal(out[1], PLATE);
+});

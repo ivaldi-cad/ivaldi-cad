@@ -284,7 +284,7 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse): Promis
     const t = cli.describeTemplate(old.template);
     for (const k of Object.keys(o.params)) if (!t.params.some((p) => p.name === k)) throw new Refusal(`The ${t.title.toLowerCase()} has no setting called "${k}".`);
     // A plate made from a sketch is saved only when the sketch is fully sized (the WASM loads only if there is such a plate).
-    if (Array.isArray(o.drawn) && o.drawn.some((d) => d && typeof d === "object" && "sketch" in d)) await (await import("@gerarden-cad/solver")).checkSketchesSized(o.drawn as DrawnStep[]);
+    if (Array.isArray(o.drawn) && o.drawn.some((d) => d && typeof d === "object" && "sketch" in d)) o.drawn = await (await import("@gerarden-cad/solver")).checkSketchesSized(o.drawn as DrawnStep[]);
     const a = cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, { folder: cli.designFolder(old), ...(first ? { first } : {}) }, o.drawn);
     const { file, ...rest } = a.json;
     json(res, 200, { ok: true, ...rest, saved: path.relative(dataDir(), String(file)).split(path.sep).join("/"), text: a.text });
