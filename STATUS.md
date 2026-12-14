@@ -638,3 +638,6 @@ The Sketch tab has a Sketches section: New sketch (a 6 by 4 rectangle), each ske
 
 ## 14 Dec 2026: V1 item 3, a plate's sketch must be fully sized (save)
 Saving a design from the app refuses a plate made from a sketch that is loose or whose locks fight, naming the plate and the sketch, and writes nothing. The WASM loads only when such a plate is saved. The command line already did this. Checked by packages/server/test/sized-save.test.ts (2 tests); solver, solve and drawn-save tests still pass, 0 skipped. Not wired: the page's live 3D still builds a sketch plate without the solver (core is synchronous).
+
+## 14 Dec 2026: drawn-step tests follow the new "off" key
+The key lists in core refusals now end with "off" (turned-off steps, D6); three tests still expected the old lists. A design whose "drawn" is not a list now reaches the plain "must be a list" refusal again (resolveSizes tried to map it first). Still red on main, not wording: golden-bar saw list test (private data).
