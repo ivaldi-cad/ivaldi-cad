@@ -85,6 +85,10 @@
 
 
 
+## Cloud session, 14 Dec 2026 (night): E4 measure, section, interference on modelled solids
+
+- `packages/brep/src/measure.ts`: `measure` (volume, surface area, box, centre), `sectionAt` (area and box of the cut on an XY, XZ or YZ plane, null when it misses) and `interference` (overlap volume and box; touching counts as none). Replicad's own measuring and booleans. Test first, `packages/brep/test/measure.test.ts`, 5 of 5, 0 skipped; type checks clean. The other 11 brep tests fail here only because the private goldens are not pulled. Not yet: the screen, and the house checks using these. Pattern along a path is not in V1.md, so not built.
+
 ## Cloud session, 14 Dec 2026 (later still): STEP out of feature-built bodies
 
 - `stepOfBodies` exports free bodies (from a feature list) as named, inch STEP; `step()` now uses it. Test first (round trip through `stepIn`). brep 42 of 42, 0 skipped; four type checks clean. Multi-body and pattern along a path are not in docs/V1.md (assemblies are after v1), so not built.

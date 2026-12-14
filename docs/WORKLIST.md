@@ -94,7 +94,7 @@ Dave: "Remember a flushed out CAD and Sheet metal program is our goal here. We j
 | E1 | Extrude a sketch (new part, join, cut) | STEP export opens with the right solid; mass right | done in `packages/brep/src/features.ts`, 14 Dec 2026 (replicad's own operations, a test per feature) |
 | E2 | Revolve, fillet, chamfer, combine (join, cut, intersect), hole feature | A test per feature | done in `packages/brep/src/features.ts`, 14 Dec 2026 (replicad's own operations, a test per feature) |
 | E3 | Sweep, loft, shell, pattern (row, circle, along a path), mirror | A test per feature | done in `packages/brep/src/features.ts`, 14 Dec 2026 (replicad's own operations, a test per feature) |
-| E4 | Measure, section, interference on modelled solids | Same checks as template parts | open |
+| E4 | Measure, section, interference on modelled solids | Same checks as template parts | engine done in `packages/brep/src/measure.ts`, 14 Dec 2026 (volume, area, box, centre; a section's area and box on any plane; overlap volume and box; a test each against a hand-worked number). The screen and the template checks using them are open |
 | E5 | Parts written as code with selectors ("all vertical edges"), for the command line and the connector (build123d and CadQuery ideas) | The connector builds a modelled part from words | open |
 
 ## F. Step 5: sheet metal
