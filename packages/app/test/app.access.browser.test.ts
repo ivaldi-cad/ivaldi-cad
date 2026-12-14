@@ -1007,6 +1007,7 @@ test("Open up into steps: the part's steps show on the timeline, and a click on 
   await p.getByRole("menu").getByRole("menuitem", { name: "Open up into steps" }).click();
   const panel = p.getByRole("region", { name: `Steps of ${partName}` });
   await panel.waitFor();
+  await panel.locator("li").nth(2).waitFor(); // the panel opens before the server's answer fills it
   assert.equal((asked[0] as { part: string }).part, partName, "it asked for this part");
   assert.deepEqual(await panel.locator("li .words").allTextContents(), ["Push out 1 in", "Hole 0.25 in, through", "Round edges 0.5 in"]);
   assert.match(await panel.locator("li").nth(2).innerText(), /broken.*That round is too big/is, "a broken step says why in words");
