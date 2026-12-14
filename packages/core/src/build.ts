@@ -5,6 +5,7 @@ import type { Part } from "./part.ts";
 import { resolveSizes } from "./sizes.ts";
 import { templateKind } from "./kind.ts";
 import { drawnParts } from "./drawn.ts";
+import { walk, type StepInfo } from "./steps.ts";
 import * as picket from "./templates/bed-picket.ts";
 import * as platform from "./templates/bed-platform.ts";
 import * as consoleCase from "./templates/console.ts";
@@ -28,7 +29,21 @@ export const TEMPLATES: Record<string, (params: Record<string, unknown>) => Buil
 };
 
 export function buildDesign(input: unknown): Build & { design: Design } {
-  const design = resolveSizes(checkDesign(input)).design;
+  return buildFrom(resolveSizes(checkDesign(input)).design);
+}
+
+/**
+ * Builds a design that may have broken or turned-off steps: every step that builds is in the piece, with the role of its
+ * place in the list, and `steps` says what became of each (steps.ts). For the screen only; shop files use buildDesign,
+ * which refuses a broken step.
+ */
+export function buildAround(input: unknown): Build & { design: Design; steps: StepInfo[] } {
+  const design = checkDesign(input, true);
+  const { infos, drawn } = walk(design);
+  return { ...buildFrom(design.drawn ? { ...design, drawn } : design), steps: infos };
+}
+
+function buildFrom(design: Design): Build & { design: Design } {
   const t = TEMPLATES[design.template];
   if (!t) throw new Refusal(`There is no template called "${design.template}". Known: ${Object.keys(TEMPLATES).join(", ")}.`);
   const out = t(design.params);

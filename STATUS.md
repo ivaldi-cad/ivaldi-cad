@@ -23,6 +23,13 @@
 3. H0 (screen first-rate), then D3 and D4 (sketch solver and sizes), E1 extrude, F2 and F3 sheet metal
 4. Waiting on Dave: repo rename to `ivaldi-cad` (Settings, General on github.com), sign-in and host choice for security fixes 1 and 2
 
+## Cloud session, 14 Dec 2026 (open broken): the app opens a design with a broken step (D6)
+
+- `checkDesign(d, true)` leaves each drawn step's insides to `stepList`; `buildAround(design)` builds every step that builds (each keeps its `drawn.N` role) and returns `steps`. The app's model and Open file use it. `buildDesign` stays strict, so shop files still refuse a broken or waiting step.
+- A turned-off step is checked only by name until it is turned on.
+- Tests: `packages/core/test/steps.test.ts` 11 of 11, `packages/app/test/model.test.ts`. Browser tests cannot run in the cloud here (playwright not found, same on main).
+- Not yet: FAIL and INFO check rows, roll-back marker, the timeline screen.
+
 ## Cloud session, 14 Dec 2026 (steps): the step list with broken and turned-off steps (D5/D6, plan 2)
 
 - `packages/core/src/steps.ts`: `stepList(design)` gives one line per drawn step (built, broken with its reason, off, or waits on the step it needs); each step builds on its own, so one bad step does not hide the rest. `canMove(list, from, to)` refuses a plate above its sketch, or a sketch below its plate, naming both.

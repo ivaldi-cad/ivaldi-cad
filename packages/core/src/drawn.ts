@@ -137,6 +137,8 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
     names.set(d.name.toLowerCase(), { name: d.name, kind });
     const what = `"${d.name}"`;
     if (d.off !== undefined && typeof d.off !== "boolean") throw new Refusal(`${what}: "off" is yes or no (true or false).`);
+    // A turned-off step builds nothing, so it is checked when it is turned on (a plate that names it says so, sketchBefore).
+    if (d.off === true) return;
     if (kind === "sketch") { checkSketch(what, d); return; }
     if (d.kind === "member") { checkMember(what, d); return; }
     knownKeys(what, "a drawn plate", d, PLATE_KEYS, PLATE_SAID);

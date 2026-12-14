@@ -469,7 +469,7 @@ function App() {
   async function openFile(f: File | undefined) {
     if (!f) return;
     try {
-      const d = checkDesign(JSON.parse(await f.text()));
+      const d = checkDesign(JSON.parse(await f.text()), true); // a broken step opens as broken, and says why
       setOpenedFile("");
       if (!mayLeave()) return;
       const all = [...designs, { name: `${f.name} (opened)`, design: d }];

@@ -81,8 +81,11 @@ export const safeName = (s: string): string =>
 
 const REQUIRED: (keyof Design)[] = ["schema", "customer", "job", "item", "version", "qty", "template", "params", "overrides"];
 
-/** Checks the shape of a design file; throws a Refusal naming what is wrong. */
-export function checkDesign(d: unknown): Design {
+/**
+ * Checks the shape of a design file; throws a Refusal naming what is wrong. `around`: leave the drawn steps' own insides
+ * to stepList (steps.ts), so a design with a broken step can still be opened; shop files never use it.
+ */
+export function checkDesign(d: unknown, around = false): Design {
   if (typeof d !== "object" || d === null) throw new Refusal("A design must be a JSON object.");
   const o = d as Record<string, unknown>;
   for (const k of REQUIRED) if (!(k in o)) throw new Refusal(`The design is missing "${k}".`);
@@ -102,8 +105,11 @@ export function checkDesign(d: unknown): Design {
   }
   if (o.sizes !== undefined || o.drawn !== undefined) {
     // Checked as numbers, kept as typed (the file holds formulas; sizes.ts).
-    const r = resolveSizes(o as unknown as Design);
-    try { if (o.drawn !== undefined) checkDrawn(r.design.drawn); }
+    const r = resolveSizes(around ? { ...(o as unknown as Design), drawn: [] } : (o as unknown as Design));
+    if (around && o.drawn !== undefined && !(Array.isArray(o.drawn) && o.drawn.every((x) => typeof x === "object" && x !== null && typeof x.name === "string"))) {
+      throw new Refusal(`"drawn" must be a list of drawn plates, members and sketches, each with a name.`);
+    }
+    try { if (o.drawn !== undefined && !around) checkDrawn(r.design.drawn); }
     catch (e) {
       const used = Object.entries(r.usedBy).filter(([, w]) => w.length).map(([n]) => `${n} = ${r.values[n]}`);
       throw e instanceof Refusal && used.length ? new Refusal(`${e.message} (Named sizes in use: ${used.join(", ")}.)`) : e;

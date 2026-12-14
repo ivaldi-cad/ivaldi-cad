@@ -18,17 +18,22 @@ const isOff = (s: DrawnStep) => (s as { off?: boolean }).off === true;
  * design's own named sizes (no step to blame). Each step is checked with the steps built before it (shortcut: checking
  * the built steps again for each one is quadratic, fine for a hundred steps; keep a running check if lists grow).
  */
-export function stepList(design: Design): StepInfo[] {
+export const stepList = (design: Design): StepInfo[] => walk(design).infos;
+
+/** Every step's line, and the drawn list as a build can take it: sizes worked out, each step that did not build turned off (so it keeps its place and role). */
+export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } {
   const drawn = design.drawn ?? [];
   resolveSizes({ ...design, drawn: [] });
   const done = new Map<string, StepInfo>();
   const built: DrawnStep[] = [];
-  return drawn.map((raw) => {
+  const out: DrawnStep[] = [];
+  const infos = drawn.map((raw) => {
     const info = (state: StepState, extra: Partial<StepInfo> = {}): StepInfo => {
       const i: StepInfo = { name: raw.name, kind: raw.kind, state, ...extra };
       if (!done.has(raw.name)) done.set(raw.name, i); // a repeated name is its own refusal; it must not hide the first step
       return i;
     };
+    out.push({ ...raw, off: true } as DrawnStep); // replaced below when the step builds
     if (isOff(raw)) return info("off");
     const need = needs(raw), was = need === undefined ? undefined : done.get(need);
     if (was && was.state !== "built") return info("waits", { waitsOn: need!, why: `waits on ${need}, which is ${was.state === "off" ? "turned off" : was.state === "waits" ? "waiting" : "broken"}` });
@@ -36,12 +41,14 @@ export function stepList(design: Design): StepInfo[] {
       const step = resolveSizes({ ...design, drawn: [raw] }).design.drawn![0]!;
       checkDrawn([...built, step]);
       built.push(step);
+      out[out.length - 1] = step;
       return info("built");
     } catch (e) {
       if (!(e instanceof Refusal)) throw e;
       return info("broken", { why: e.message });
     }
   });
+  return { infos, drawn: out };
 }
 
 /**

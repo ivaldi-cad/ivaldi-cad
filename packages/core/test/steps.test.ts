@@ -2,7 +2,7 @@
 // each step of the drawn list came to (built, broken, off, or waiting on another), and canMove says where a step may go.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDesign, canMove, Refusal, SCHEMA, sketchTools as T, stepList, type Design } from "../src/index.ts";
+import { buildAround, buildDesign, canMove, checkDesign, Refusal, SCHEMA, sketchTools as T, stepList, type Design } from "../src/index.ts";
 
 const SK = T.rectangle(T.newSketch("Sketch 1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch;
 const OPEN = T.newSketch("Sketch 2", "front", [0, 0, 0]); // a sketch with no outline: it builds, a plate cut from it does not
@@ -66,4 +66,28 @@ test("canMove: a free move is allowed; a plate above its sketch, or a sketch bel
 
 test("a repeated name breaks the second step and leaves the first, and the plate that names it, built", () => {
   assert.deepEqual(states(blank([SK, { ...SK }, FROM_SK])), ["Sketch 1:built", "Sketch 1:broken", "Base:built"]);
+});
+
+test("buildAround: a design with a broken step opens, builds every step that builds, and keeps each part's role", () => {
+  const d = blank([BAD, FROM_OPEN, SK, FROM_SK, { ...RAIL, from: ["nope", 30, 10] }, RAIL]) as unknown;
+  assert.throws(() => checkDesign(d), Refusal, "the strict check still refuses it");
+  assert.throws(() => buildDesign(d), Refusal, "and so does the build that shop files use");
+  const b = buildAround(d);
+  assert.deepEqual(b.parts.map((p) => `${p.where}:${p.role}`), ["Base:drawn.4", "Rail:drawn.6"]);
+  assert.deepEqual(b.steps.map((s) => s.state), ["broken", "waits", "built", "built", "broken", "built"]);
+});
+
+test("buildAround on a good design builds what buildDesign builds", () => {
+  const d = blank([SK, FROM_SK, { ...RAIL, off: true }]);
+  assert.deepEqual(buildAround(d).parts, buildDesign(d).parts);
+});
+
+test("a turned-off step is not checked beyond its name; turning it on checks it", () => {
+  const sloppy = { ...RAIL, from: "nowhere", off: true };
+  assert.doesNotThrow(() => checkDesign(blank([sloppy])));
+  assert.throws(() => checkDesign(blank([{ ...sloppy, off: false }])), Refusal);
+});
+
+test("a drawn list that is not a list of named steps is refused at the door, not with a crash", () => {
+  for (const drawn of [null, [null], [{ kind: "plate" }], "x"]) assert.throws(() => checkDesign({ ...blank([]), drawn }, true), (e: unknown) => e instanceof Refusal);
 });
