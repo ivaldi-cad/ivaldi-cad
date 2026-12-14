@@ -133,7 +133,7 @@ Dave: "Remember a flushed out CAD and Sheet metal program is our goal here. We j
 | --- | --- | --- | --- |
 | I1 | Accounts, roles, each customer's designs private | Security review passes for hosting | open (late) |
 | I2 | Help, short guides, a feedback button that attaches the design | | open (late) |
-| I3 | Import from other CAD (STEP in, DXF in) | A STEP part comes in as a solid | STEP half done (`stepIn`, brep); DXF in open |
+| I3 | Import from other CAD (STEP in, DXF in) | A STEP part comes in as a solid | STEP half done (`stepIn`, brep); DXF half done (`dxfIn`, brep: lines, arcs, circles, bulge polylines) |
 | I4 | Pricing models workshopped with Dave (pay once with updates; usage plans for developers) | Dave decides near launch | Dave (later) |
 | I5 | Trademark clearance before customers see the name | Dave's call | Dave |
 
