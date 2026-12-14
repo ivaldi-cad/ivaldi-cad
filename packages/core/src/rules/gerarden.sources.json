@@ -108,6 +108,7 @@
     "GROMMET_HOLE_D": { "source": "design-standards R63 (Dave, 2026-11-20): 1/2\" grommeted wire holes along the route; Dave 2026-12-11: wherever the wire crosses steel, given per job", "date": "2026-12-11", "dated": "sourced" },
     "DRAWER_ROW_RAIL_H": { "source": "DECISIONS 2026-12-10, Client A 3: a drawer row over the bays sits on a 2x1 rail, front and back, 2 tall (Client A china base, 2x1 Front Drawer Rail under long drawers)", "date": "2026-12-11", "dated": "sourced" },
     "DRAWER_RAIL_H": { "source": "design-standards R16: the slide plates sit on the 1x1 rails, front and back; Client E coffee bar v1 (1x1 Drawer Rail Front/Back); DECISIONS 2026-12-08 (5c Q4: 1x1)", "date": "2026-12-08", "dated": "sourced" },
+    "CASTER_PLATE_T": { "source": "design-standards R56 and R57: locking plate casters on 1/4 steel mount plates (the caster plate note in case-goods.ts); rule-sets.md D-10 moves the caster check's typed 1/4 here", "date": "2026-12-14", "dated": "entered" },
     "SLIDE_PLATE_T": { "source": "design-standards R16: 1/8 mild steel plates made in-house", "date": "2026-11-05", "dated": "sourced" },
     "SLIDE_PLATE_H": { "source": "design-standards R16: 1.625 tall, the height of the slide mount", "date": "2026-11-05", "dated": "sourced" },
     "SLIDE_PLATE_SHORT": { "source": "design-standards R16: plate length = outside depth across the face frames - 1/2; Client E coffee bar v1: 12.5 on a 13 frame, 1/4 in from each face", "date": "2026-11-05", "dated": "sourced" },

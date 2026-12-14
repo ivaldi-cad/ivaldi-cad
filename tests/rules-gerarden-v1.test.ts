@@ -1,6 +1,7 @@
 // The v1 tool (tools/rules-gerarden-v1.ts) made Gerarden's rule set once, from the shop table at 070426e. After v1
 // the two files are the record: a dated edit makes version 2, and a re-run of the tool must then refuse and write
 // nothing, never quietly put version 1 back (RS2 final review). RULES_V1_OUT points the tool at a scratch folder.
+// Version 2 (14 Dec 2026, RS3 D-10: CASTER_PLATE_T) is live, so version 1's bytes are kept in tests/fixtures/rules-gerarden-v1.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -13,9 +14,10 @@ const TOOL = path.join(ROOT, "tools", "rules-gerarden-v1.ts");
 const RULES = path.join(ROOT, "packages", "core", "src", "rules");
 const FILES = ["gerarden.json", "gerarden.sources.json"];
 const read = (dir: string) => FILES.map((f) => fs.readFileSync(path.join(dir, f), "utf8"));
-const scratch = (change?: (set: string) => string) => {
+const V1 = path.join(ROOT, "tests", "fixtures", "rules-gerarden-v1");
+const scratch = (from: string, change?: (set: string) => string) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rules-v1-"));
-  for (const f of FILES) fs.copyFileSync(path.join(RULES, f), path.join(dir, f));
+  for (const f of FILES) fs.copyFileSync(path.join(from, f), path.join(dir, f));
   if (change) fs.writeFileSync(path.join(dir, FILES[0]!), change(fs.readFileSync(path.join(dir, FILES[0]!), "utf8")));
   return dir;
 };
@@ -33,13 +35,14 @@ test("the rule set files are checked out byte for byte as the tool writes them, 
   }
 });
 test("a re-run over version 1 writes the same bytes into the folder it is pointed at", () => {
-  const dir = scratch((s) => s.replace('"name": "Gerarden Fabrication"', '"name": "Gerarden Fabrication, to be rewritten"'));
+  const dir = scratch(V1, (s) => s.replace('"name": "Gerarden Fabrication"', '"name": "Gerarden Fabrication, to be rewritten"'));
   const r = run(dir);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(read(dir), read(RULES));
+  assert.deepEqual(read(dir), read(V1));
 });
 test("a re-run over a later version refuses, says why, and writes nothing", () => {
-  const dir = scratch((s) => s.replace('"version": 1,', '"version": 2,'));
+  const dir = scratch(RULES); // the live set, version 2
+  assert.match(read(dir)[0]!, /"version": 2,/);
   const before = read(dir);
   const r = run(dir);
   assert.equal(r.status, 2, r.stdout + r.stderr);

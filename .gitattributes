@@ -4,3 +4,4 @@ tests/fixtures/d2/** -text
 precedents/** -text
 tools/fonts/** -text
 packages/core/src/rules/*.json -text
+tests/fixtures/rules-gerarden-v1/** -text

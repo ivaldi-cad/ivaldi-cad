@@ -98,14 +98,14 @@ test("no source or note of Gerarden's set reaches the browser bundle (RS2; F-8)"
   for (const f of ["packages/core/src/rules/gerarden.sources.json", "packages/core/src/rules/provenance.ts"]) assert.ok(!inputs.map(norm).includes(f), f);
   const dist = path.resolve(import.meta.dirname, "../../app/dist");
   const text = ["app.js", "worker.js"].map((f) => fs.readFileSync(path.join(dist, f), "utf8")).join("\n");
-  // Every source (141), and every note over 10 characters (6), of numbers, machines.laser and machines.saw in
+  // Every source (142), and every note over 10 characters (6), of numbers, machines.laser and machines.saw in
   // gerarden.sources.json, read from disk. A short note such as "estimate" could match by chance.
   type Src = Record<string, { source: string; note?: string }>;
   const sources = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../core/src/rules/gerarden.sources.json"), "utf8")) as { numbers: Src; machines: { laser: Src; saw: Src } };
   const strings = [sources.numbers, sources.machines.laser, sources.machines.saw].flatMap((s) => Object.values(s))
     .flatMap((e) => (e.note !== undefined && e.note.length > 10 ? [e.source, e.note] : [e.source]));
-  // 141 sources, one per number; 6 notes over 10 characters (PINE, RED_OAK and MAPLE_DENSITY, CASTER_H, CORD_HOLE_UP, CABLE_SLOT_R).
-  assert.equal(strings.length, 141 + 6);
+  // 142 sources, one per number; 6 notes over 10 characters (PINE, RED_OAK and MAPLE_DENSITY, CASTER_H, CORD_HOLE_UP, CABLE_SLOT_R).
+  assert.equal(strings.length, 142 + 6);
   // Printable ASCII only, so the three forms below are every way esbuild can write them (it escapes other text with a backslash and u).
   for (const s of strings) assert.match(s, /^[\x20-\x7e]*$/, `a source or note with text esbuild would escape: ${s.slice(0, 60)}`);
   // A string as esbuild may write it: as it is, escaped for double quotes, or with its backslashes doubled in single

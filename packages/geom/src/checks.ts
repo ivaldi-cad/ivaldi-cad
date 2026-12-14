@@ -363,7 +363,7 @@ function casterCheck(legs: Solid[], solids: Solid[], casters: CasterBody[]): Che
     const pl = casterPlateUnder(leg, solids);
     if (!pl) { bad.push(`${leg.name}: no 1/4 mount plate on its foot`); continue; }
     const s = stock(pl.stock);
-    if (s.kind !== "sheet" || Math.abs(s.t - 0.25) > 1e-9) { bad.push(`${pl.name}: ${s.label}, R56 wants 1/4`); continue; }
+    if (s.kind !== "sheet" || Math.abs(s.t - v("CASTER_PLATE_T")) > 1e-9) { bad.push(`${pl.name}: ${s.label}, R56 wants ${fmtInches(v("CASTER_PLATE_T"))}`); continue; }
     const c = casterBodyUnder(pl, casters);
     if (!c) { bad.push(`${leg.name}: no caster under its plate`); continue; }
     if (Math.abs(c.b.box[4]) > TOL) { bad.push(`${leg.name}: its caster stops ${n3(c.b.box[4])} off the floor`); continue; }
