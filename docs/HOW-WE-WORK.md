@@ -19,6 +19,7 @@ One page. It exists so the last three days do not happen again. Dave, 14 Dec: "I
 5. **Flaky means a root cause.** Find what the test races (a timer, a focus, a load), make the test wait on state, or fix the app. Never skip, disable or re-bless; the skip gate fails a run on any skip but the design-agent folder.
 6. **At most three lanes**, each on files no other lane touches. New CSS and WORKLIST rows go in separate places per lane; no stacked PRs (branch from main).
 7. **Open PRs are ready PRs.** Not ready means draft. A stale or duplicate PR is closed with a reason, and its branch deleted when it merges or closes.
+8. **Merge latest main before every push to a PR branch.** A stale base fails again on bugs already fixed on main, and every red run emails Dave. Also run `node --test tests/rules-hardcoded.test.mjs` before a PR is ready: it caught four of the last six reds (a new number in a pinned file needs a `// CAD:` reason or a rule set value).
 
 ## How each rule is kept
 
