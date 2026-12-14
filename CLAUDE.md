@@ -21,6 +21,17 @@ Dave Williams (COO) owns this. Codey Gerarden owns the company. Kyle Milligan ru
 - **Read-only:** `gfd-design-agent` and `gorilla-tables`. Gorilla Tables code may be reused. **Woodgrid code may not, ever.**
 - **Do not invent construction.** If the house docs do not decide something, ask Dave with a recommendation.
 
+## The smallest complete change (14 Dec 2026, Dave: Ponytail and Superpowers both)
+
+Superpowers sets the process: a written design, a plan, tests before code, a review. Ponytail sets the size. Where the Ponytail plugin is not loaded (a scheduled cloud run may not have it), these lines are it:
+
+- One work list item per run, from the current stage in `STATUS.md`. No extras, no "while I am here".
+- Before writing: does it need to exist, is it already in this codebase, does the standard library or an installed package do it? Take the first yes.
+- The shortest change that fully does the item, with every caller, test and fixture it touches. No options, wrappers or "for later" code nobody asked for.
+- New logic leaves one test. A known shortcut gets a comment: `shortcut: <the limit>, <when to upgrade>`.
+- Never cut: checks at a trust boundary, error handling that prevents data loss, security, anything Dave asked for.
+- Superpowers' parallel helpers stay at two, each on its own test files (below).
+
 ## Keep the laptop usable (9 Dec 2026, Dave)
 
 This laptop has 16 GB of memory that cannot be upgraded, and Fusion often runs alongside. Three full test runs at once slowed it to a crawl.
