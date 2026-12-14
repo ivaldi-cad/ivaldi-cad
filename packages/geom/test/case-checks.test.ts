@@ -8,7 +8,7 @@ import path from "node:path";
 import { caseGoods, placement, type Part, type SheetPart } from "@gerarden-cad/core";
 import { failed, runChecks, type Check } from "../src/index.ts";
 
-const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/consoles/client-d-v3r7.carcass.json"), "utf8")).params;
+const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.carcass.json"), "utf8")).params;
 const T = "case.console@1";
 const clientD = () => caseGoods.carcass(CLIENT_D).parts;
 const state = (cs: Check[], rule: string, name?: string) => {

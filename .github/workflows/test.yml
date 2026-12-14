@@ -1,11 +1,11 @@
 # Runs the whole test suite (npm test) on every pull request and every push to main,
 # on a GitHub Linux runner, with nothing from Dave's PC (WORKLIST A11).
 # tools/setup-cloud.sh brings Blender 4.5.10 (as the bpy module), Pillow, ezdxf and pypdf.
-# Gerarden's shop data comes from the private repo (step below). The one thing a runner
-# cannot have is the original design agent folder (gfd-design-agent, on Dave's PC): the
-# tests that read it skip with that reason. npm test fails on any skip,
-# so this job accepts exactly EXPECTED_SKIPS of them and no other: a new skip, or a failure,
-# fails the job. When the folder reaches the cloud, set EXPECTED_SKIPS to 0.
+# This job needs no secret and no private repo: every test here runs on the public neutral
+# fixtures (14 Dec 2026). The shop-data tests live in gerarden-private-data (overlay/) and run
+# on a computer that has it. The one thing a runner cannot have is the original design agent
+# folder (gfd-design-agent, on Dave's PC): tests that read it may skip with that reason and
+# no other. Any failure, or any other skip, fails the job.
 name: tests
 on:
   pull_request:
@@ -15,13 +15,17 @@ permissions:
   contents: read
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
-env:
-  EXPECTED_SKIPS: "1"
+  # A newer push cancels an older pull request run, never a run on main (five lanes merge into it).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Three jobs, each a third of the test files (tools/test.mjs IVALDI_SHARD), so a run takes a third of the time.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,22 +39,15 @@ jobs:
         run: sudo mkdir -p /opt/blender /opt/blender-bpy && sudo chown -R "$USER" /opt/blender /opt/blender-bpy
       - name: Browser for the app tests
         run: npm ci && npx playwright install --with-deps chromium-headless-shell
-      - name: Private shop data (gerarden-private-data, tools/private-data.mjs)
-        # The goldens, job fixtures and rates live in a private repo. PRIVATE_DATA_SSH_KEY is
-        # a read-only deploy key for it, kept as an Actions secret. Without it (a fork's pull
-        # request) the tests that need the data are named as skipped, and the job fails.
-        env:
-          PRIVATE_DATA_SSH_KEY: ${{ secrets.PRIVATE_DATA_SSH_KEY }}
-        run: |
-          if [ -z "$PRIVATE_DATA_SSH_KEY" ]; then echo "No PRIVATE_DATA_SSH_KEY: private data not here"; exit 0; fi
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$PRIVATE_DATA_SSH_KEY" > ~/.ssh/private_data && chmod 600 ~/.ssh/private_data
-          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
-          GIT_SSH_COMMAND="ssh -i ~/.ssh/private_data -o IdentitiesOnly=yes" IVALDI_PRIVATE_REPO=git@github.com:SafetyDav3/gerarden-private-data.git npm run private:pull
-          rm -f ~/.ssh/private_data
       - name: Blender, Python libraries (tools/setup-cloud.sh)
         run: bash tools/setup-cloud.sh
       - name: Test suite
+        env:
+          IVALDI_SHARD: ${{ matrix.shard }}/3
+          # One test file at a time on a runner (14 Dec 2026). Three at once, each drawing the 3D view in software,
+          # held the page busy for over 4 s after a click, and a different status-note test failed in each of five
+          # runs (the note lives 4 s). shortcut: slower shards, the price of a steady gate; raise it when runners draw on a GPU.
+          IVALDI_TEST_CONCURRENCY: "1"
         run: |
           export BLENDER=/opt/blender/blender
           set +e
@@ -59,9 +56,7 @@ jobs:
           line=$(grep -E '^RESULT passed' run.log | tail -1)
           echo "$line"
           if [ -z "$line" ]; then echo "no RESULT line: the run did not finish"; exit 1; fi
-          if ! echo "$line" | grep -qE "failed 0, skipped ${EXPECTED_SKIPS}\$"; then
-            echo "Expected failed 0 and exactly ${EXPECTED_SKIPS} skips (the precedent.py comparison)."; exit 1
-          fi
+          if ! echo "$line" | grep -qE "failed 0,"; then echo "Expected failed 0."; exit 1; fi
           # Every skip must be a design agent one.
           if grep -E '^﹣' run.log | grep -vq 'design agent folder'; then
             echo "A skip that is not the design agent folder:"; grep -E '^﹣' run.log | grep -v 'design agent folder'; exit 1

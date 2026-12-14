@@ -7,11 +7,11 @@ import path from "node:path";
 import { bedPlatform, buildDesign, type Part } from "@gerarden-cad/core";
 import { analyse, boxPoly, contact, overlap, planesOf, OVERLAP_IN3, PENETRATION_IN, TOUCH_IN, type Piece } from "../src/index.ts";
 
-const GOLDENS = path.resolve(import.meta.dirname, "../../../goldens/beds");
+const GOLDENS = path.resolve(import.meta.dirname, "../../../fixtures/beds");
 const picket = (f: string) => () => buildDesign(JSON.parse(fs.readFileSync(path.join(GOLDENS, f), "utf8"))).parts;
 const BEDS: [string, () => Part[]][] = [
-  ["picket king (Codey v1 r2)", picket("codey-king-v1r2.design.json")],
-  ["picket queen (Codey v1 r2)", picket("codey-queen-v1r2.design.json")],
+  ["picket king (Codey v1 r2)", picket("king.design.json")],
+  ["picket queen (Codey v1 r2)", picket("queen.design.json")],
   ["platform king", () => bedPlatform.build({ size: "king", finish: "black-matte" }).parts],
   ["platform queen", () => bedPlatform.build({ size: "queen", finish: "gold-satin" }).parts],
 ];

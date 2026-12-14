@@ -13,7 +13,7 @@ process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { start } = await import("../src/server.ts");
 
-const king = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/beds/codey-king-v1r2.design.json"), "utf8"));
+const king = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/beds/king.design.json"), "utf8"));
 const PLATE = {
   kind: "plate", name: "Mounting Plate 4x4", stock: "sheet 11ga", plane: "front", at: [10, 2, 6], w: 4, h: 4, r: 0.25,
   holes: [{ x: 0.5, y: 0.5, d: 0.375 }], slots: [{ x: 2, y: 2, w: 1.5, h: 0.375, r: 0.1875 }],

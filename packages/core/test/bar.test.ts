@@ -143,7 +143,7 @@ test("HRPO side panels: one 16 ga laser sheet at angle OD - 5/8, behind the flan
 
 test("a console takes HRPO sides too (R43 is every case good's); a low case is refused as for wood, for the straps", () => {
   refuses({ ...HOUSE, side_panels: "steel" }, /^Pick the side panels: wood, mesh or hrpo\.$/);
-  const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+  const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.case.json"), "utf8")).params;
   const c = consoleCase.build({ ...CLIENT_D, side_panels: "hrpo" });
   assert.deepEqual(c.parts.filter((p) => /^sidepanel\.[LR]\.hrpo$/.test(p.role)).map((p) => p.name), ["16ga HRPO Panel - Side L 13.375x10.125", "16ga HRPO Panel - Side R 13.375x10.125"]);
   // Client D's side frames are 14 x 10-3/4 (OD - 5/8 each way). Too low a case: two 1-1/2 straps + 5/8 need 3-5/8 between the side rails.

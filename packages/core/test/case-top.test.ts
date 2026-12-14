@@ -10,7 +10,7 @@ import path from "node:path";
 import { bar, buildDesign, caseGoods, consoleCase, cutList, Refusal, SCHEMA, stock, type Design, type Part } from "../src/index.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params as Record<string, unknown>;
+const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params as Record<string, unknown>;
 /** Client D's console with no top named: the standard top. */
 const { top_wood: _his, ...STANDARD } = CLIENT_D;
 const top = (ps: Part[]) => ps.find((p) => p.role === "top.slab")!;

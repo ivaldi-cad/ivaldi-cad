@@ -182,11 +182,11 @@ export function resolveSizes(design: Design): Resolved {
   };
   for (const s of sizes) valueOf(s);
   let changed = false;
-  const numbers = design.drawn && mapDrawn(design.drawn, (v, where) => {
+  const numbers = design.drawn && Array.isArray(design.drawn) ? mapDrawn(design.drawn, (v, where) => {
     if (typeof v !== "string") return v;
     changed = true;
     return work(v, where);
-  });
+  }) : undefined;
   return { design: changed ? { ...design, drawn: numbers } : design, values, usedBy };
 }
 
@@ -197,7 +197,7 @@ function rewrite(design: Design, from: string, to: string): Design {
   return {
     ...design,
     sizes: design.sizes?.map((s) => (s.name.toLowerCase() === from.toLowerCase() ? { ...s, name: to } : { ...s, value: fix(s.value) as string | number })),
-    ...(design.drawn ? { drawn: mapDrawn(design.drawn, fix) } : {}),
+    ...(Array.isArray(design.drawn) ? { drawn: mapDrawn(design.drawn, fix) } : {}),
   };
 }
 
