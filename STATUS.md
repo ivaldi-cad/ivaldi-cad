@@ -26,7 +26,7 @@
 - Restore point: tag `baseline-2026-12-14` on be31bf8 (main, tests green, 14 Dec 2026). The cloud is refused tag pushes, so it waits on Dave: `git tag baseline-2026-12-14 be31bf8 && git push origin baseline-2026-12-14`.
 
 **Open pull requests at the reset** (each waits its turn; none is lost):
-- Stage 1: 14 and 15 (timeline on screen, D6), 17 (solved sketch points), 12 (Workshop screen)
+- Stage 1: D3 locks on screen (branch D3-locks-on-screen), 14 and 15 (timeline on screen, D6), 17 (solved sketch points), 12 (Workshop screen)
 - Stage 2: 13 (measure, section, interference, E4)
 - Parked: 18 (pain points), 19 (autosave), 21 (old files), 27 (files promise), 28 (STL export)
 

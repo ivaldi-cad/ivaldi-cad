@@ -1093,3 +1093,33 @@ test("Sketcher: dragging a loose corner moves it through the solver", async () =
   assert.notDeepEqual([await corner.getAttribute("data-x"), await corner.getAttribute("data-y")], before);
   await p.close();
 });
+
+// WORKLIST D3 on screen (14 Dec 2026): every lock is listed in words with a remove button, a lock can be added, and
+// locks that fight are named in an alert; taking one off clears it.
+test("Sketcher: locks are listed in words, added, named when they fight, and taken off", async () => {
+  const p = await open();
+  await p.getByRole("tab", { name: /^Sketch/ }).click();
+  const sk = p.getByRole("region", { name: "Sketches" });
+  await sk.getByRole("button", { name: "New sketch" }).click();
+  const list = sk.getByRole("list", { name: "Locks" });
+  await list.getByText("l1 is level").waitFor();
+  assert.equal(await list.locator("li").count(), 4);
+  const add = async (kind: string, on: string, value: string) => {
+    await sk.getByLabel("Lock kind").selectOption(kind);
+    await sk.getByLabel("Lock on").fill(on);
+    await sk.getByLabel("Lock value").fill(value);
+    await sk.getByRole("button", { name: "Add lock" }).click();
+  };
+  await add("size", "l1", "6");
+  await list.getByText("l1 is 6").waitFor();
+  await sk.locator(".solved").filter({ hasText: "3 sizes to go" }).waitFor({ timeout: 60000 });
+  await add("size", "l1", "8");
+  const alert = sk.getByRole("alert");
+  await alert.filter({ hasText: "These locks fight" }).waitFor({ timeout: 60000 });
+  await add("size", "l9", "2");
+  await sk.getByRole("alert").filter({ hasText: "no l9" }).waitFor();
+  await list.getByRole("button", { name: "Remove lock k6" }).click();
+  await sk.locator(".solved").filter({ hasText: "3 sizes to go" }).waitFor({ timeout: 60000 });
+  assert.equal(await list.locator("li").count(), 5);
+  await p.close();
+});
