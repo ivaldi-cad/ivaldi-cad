@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-07 19:01",
+  "fusion_version": "2707.1.23",
+  "method": "importManager.importToNewDocument on the spike STEP; each imported part matched one to one by exact name to its nearest golden body of that name; box compared in inches; document closed unsaved",
+  "king": {
+    "golden": "codey_king_v1r2.json",
+    "step_import_seconds": 1.3,
+    "golden_bodies": 68,
+    "imported_parts": 68,
+    "matched_one_to_one_by_name": 68,
+    "imported_with_no_golden_name": [],
+    "golden_bodies_left_unmatched": 0,
+    "worst_box_difference_in": 0.0004
+  },
+  "vanity": {
+    "golden": "Client_E_-_Master_Vanity_Wall_77x36_v2.json",
+    "step_import_seconds": 5.3,
+    "golden_bodies": 305,
+    "imported_parts": 305,
+    "matched_one_to_one_by_name": 284,
+    "imported_with_no_golden_name": [
+      "Stainless Handle / Body1 (1)",
+      "Stainless Handle / Body2 (1)",
+      "Stainless Handle / Body3 (1)",
+      "Stainless Handle / Body1 (2)",
+      "Stainless Handle / Body2 (2)"
+    ],
+    "golden_bodies_left_unmatched": 21,
+    "worst_box_difference_in": 0.0004
+  }
+}

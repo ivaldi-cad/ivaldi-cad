@@ -1,0 +1,79 @@
+// The view sheets of the standard conference table (table.conference@1, DECISIONS 2026-12-09):
+//   sheet 2: the whole table from the front; the top's length and the height, the subframe's length,
+//            the archway's length and how high its ends stand, and the clear span between the pedestals;
+//   sheet 3: the table from the end, beside the base seen from above with the top off; the top's width,
+//            the pedestal's width and height, the subframe's length and width, and where the stringers sit.
+// The threaded hex feet are bought: they are in the parts list, not drawn; the floor is Z = 0.
+import { fraction } from "@gerarden-cad/core";
+import { boxOf, type Built } from "@gerarden-cad/brep";
+import { DIM, type Dim } from "./dims.ts";
+import { layout, pickScale, type ViewSheet } from "./beds.ts";
+import { at, boxInView, project, type Box2, type ViewDir } from "./views.ts";
+
+interface Seen { role: string; box: Box2 }
+const seen = (built: Built[], dir: ViewDir): Seen[] => built.map((b) => ({ role: b.part.role, box: boxInView(dir, boxOf(b.shape)) }));
+const one = (ps: Seen[], role: string): Box2 => {
+  const p = ps.find((q) => q.role === role);
+  if (!p) throw new Error(`no part with role ${role}`);
+  return p.box;
+};
+const FLOOR = 0;
+
+/** Sheet 2: the whole table from the front. */
+export function tableFrontSheet(built: Built[]): ViewSheet {
+  const dir: ViewDir = "front";
+  const lines = project(built.map((b) => b.shape), dir);
+  const n = pickScale([lines.box]);
+  const [P] = layout([lines.box], n);
+  const pt = (u: number, v: number) => at(P!, u, v);
+  const ps = seen(built, dir);
+  const top = one(ps, "top.slab"), sub = one(ps, "subframe.channel.front"), arch = one(ps, "archway.front");
+  const in1 = one(ps, "pedestal.1.face.inner"), in2 = one(ps, "pedestal.2.face.inner");
+  const dims: Dim[] = [
+    { a: pt(top.u0, top.v1), b: pt(top.u1, top.v1), axis: "h", at: pt(0, top.v1)[1] + 2 * DIM.off, value: top.u1 - top.u0 },
+    { a: pt(sub.u0, sub.v1), b: pt(sub.u1, sub.v1), axis: "h", at: pt(0, top.v1)[1] + DIM.off, value: sub.u1 - sub.u0 },
+    { a: pt(top.u0, FLOOR), b: pt(top.u0, top.v1), axis: "v", at: pt(top.u0, 0)[0] - DIM.off, value: top.v1 - FLOOR },
+    { a: pt(arch.u0, arch.v0), b: pt(arch.u1, arch.v0), axis: "h", at: pt(0, arch.v0)[1] - DIM.off, value: arch.u1 - arch.u0 },
+    // How high the archway's ends stand, off the right end, clear of its length.
+    { a: pt(arch.u1, FLOOR), b: pt(arch.u1, arch.v0), axis: "v", at: pt(top.u1, 0)[0] + DIM.off, value: arch.v0 - FLOOR },
+    { a: pt(in1.u1, FLOOR), b: pt(in2.u0, FLOOR), axis: "h", at: pt(0, FLOOR)[1] - DIM.off, value: in2.u0 - in1.u1 },
+  ];
+  return { views: [{ lines, place: P! }], dims, scale: `1:${n}` };
+}
+
+/** Sheet 3: the table from the end, and the base from above with the top off. */
+export function tableEndSheet(built: Built[]): ViewSheet {
+  const base = built.filter((b) => !b.part.role.startsWith("top."));
+  const end = project(built.map((b) => b.shape), "left"), plan = project(base.map((b) => b.shape), "top");
+  const n = pickScale([end.box, plan.box]);
+  const [E, T] = layout([end.box, plan.box], n);
+  const pe = (u: number, v: number) => at(E!, u, v), pp = (u: number, v: number) => at(T!, u, v);
+  const es = seen(built, "left"), ts = seen(base, "top");
+  const top = one(es, "top.slab"), face = one(es, "pedestal.1.face.outer");
+  const front = one(ts, "subframe.channel.front"), back = one(ts, "subframe.channel.back");
+  const sf = one(ts, "subframe.stringer.front"), sb = one(ts, "subframe.stringer.back");
+  const u = (sf.u0 + sf.u1) / 2;
+  // The plan has the front at the top (toView), so work with the gap between two parts whichever is above.
+  const gap = (a: Box2, b: Box2): [number, number] => (a.v1 <= b.v0 ? [a.v1, b.v0] : [b.v1, a.v0]);
+  const g1 = gap(front, sf), g2 = gap(sb, back);
+  const vlo = Math.min(front.v0, back.v0), vhi = Math.max(front.v1, back.v1);
+  const dims: Dim[] = [
+    { a: pe(top.u0, top.v1), b: pe(top.u1, top.v1), axis: "h", at: pe(0, top.v1)[1] + DIM.off, value: top.u1 - top.u0 },
+    { a: pe(face.u0, FLOOR), b: pe(face.u1, FLOOR), axis: "h", at: pe(0, FLOOR)[1] - DIM.off, value: face.u1 - face.u0 },
+    { a: pe(face.u0, FLOOR), b: pe(face.u0, face.v1), axis: "v", at: pe(face.u0, 0)[0] - DIM.off, value: face.v1 - FLOOR },
+    { a: pp(front.u0, vlo), b: pp(front.u1, vlo), axis: "h", at: pp(0, Math.min(...ts.map((q) => q.box.v0)))[1] - DIM.off, value: front.u1 - front.u0 },
+    { a: pp(front.u0, vlo), b: pp(front.u0, vhi), axis: "v", at: pp(front.u0, 0)[0] - DIM.off, value: vhi - vlo },
+    { a: pp(u, g1[0]), b: pp(u, g1[1]), axis: "v", at: pp(u, 0)[0], value: g1[1] - g1[0] },
+    { a: pp(u, g2[0]), b: pp(u, g2[1]), axis: "v", at: pp(u, 0)[0], value: g2[1] - g2[0] },
+  ];
+  return { views: [{ lines: end, place: E! }, { lines: plan, place: T! }], dims, scale: `1:${n}` };
+}
+
+/** The notes: the table, its overall size and how many to build, then the template's notes. */
+export function tableNotes(item: string, qty: number, built: Built[], notes: string[]): string[][] {
+  const bs = built.map((b) => boxOf(b.shape));
+  const span = (i: number) => Math.max(...bs.map((b) => b[i + 1]!)) - Math.min(...bs.map((b) => b[i]!));
+  const first = `${item}: ${fraction(span(0))} L x ${fraction(span(2))} W x ${fraction(Math.max(...bs.map((b) => b[5])))} H overall. BUILD QTY ${qty}.`;
+  const feet = "Threaded hex feet are bought (parts list), not drawn: the floor is under their 1/4 pads.";
+  return [[first, ...notes, feet], [first, feet, "Cut list on sheet 4."]];
+}

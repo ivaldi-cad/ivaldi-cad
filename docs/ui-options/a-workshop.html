@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+:root{--bg:#14191e;--panel:#1b2229;--panel2:#212a32;--line:#2c3740;--ink:#e6edf2;--muted:#8c9aa6;--blue:#15B0DE;--deep:#0B7FA3;--good:#7ed38a;
+--disp:"IBM Plex Sans Condensed","Roboto Condensed","Arial Narrow",sans-serif;--mono:"IBM Plex Mono","DejaVu Sans Mono",monospace}
+*{box-sizing:border-box}body{margin:0;width:1600px;height:950px;background:var(--bg);color:var(--ink);font:13px/1.35 "Inter","Segoe UI",system-ui,sans-serif;display:grid;grid-template-rows:38px 74px 1fr 64px;overflow:hidden}
+.top{display:flex;align-items:center;gap:14px;padding:0 14px;background:#0f1418;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:8px;font:600 16px/1 var(--disp);letter-spacing:.08em}
+.brand b{font:500 12px var(--mono);color:var(--blue);border-left:1.5px solid var(--blue);padding-left:6px;letter-spacing:.02em}
+.crumb{font:12.5px var(--mono);color:var(--muted)}.crumb em{color:var(--ink);font-style:normal}
+.sp{flex:1}.pill{font:600 11.5px var(--disp);letter-spacing:.05em;text-transform:uppercase;padding:4px 9px;border-radius:20px}
+.ok{background:#18321d;color:var(--good)}.save{background:var(--blue);color:#06222c;border-radius:5px;padding:6px 14px;font:600 12px var(--disp);letter-spacing:.05em;text-transform:uppercase}
+.ghost{color:var(--muted);font:12px var(--mono)}
+.ribbon{display:flex;background:var(--panel);border-bottom:1px solid var(--line);padding:6px 8px 0}
+.grp{display:flex;flex-direction:column;padding:0 10px;border-right:1px solid var(--line)}
+.grp .tools{display:flex;gap:2px}
+.t{width:58px;height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:5px;color:var(--ink);font-size:10.5px}
+.t svg{width:20px;height:20px;stroke:var(--ink);fill:none;stroke-width:1.6}
+.t.on{background:#12303c}.t.on svg{stroke:var(--blue)}.t.big{background:var(--deep)}.t.big svg{stroke:#fff}
+.grp label{font:600 9.5px var(--disp);letter-spacing:.14em;color:var(--muted);text-align:center;padding:3px 0 5px;text-transform:uppercase}
+main{display:grid;grid-template-columns:270px 1fr 330px;min-height:0}
+.browser,.insp{background:var(--panel);overflow:hidden}.browser{border-right:1px solid var(--line)}.insp{border-left:1px solid var(--line)}
+h3{margin:0;padding:10px 12px;font:600 10.5px var(--disp);letter-spacing:.14em;color:var(--muted);text-transform:uppercase;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+.row{display:flex;align-items:center;gap:7px;padding:5px 12px;font-size:13px}.row .n{margin-left:auto;font:11.5px var(--mono);color:var(--muted)}
+.row.sel{background:#12303c;box-shadow:inset 2px 0 var(--blue)}.row.kid{padding-left:34px;color:#c7d1d8}
+.eye{width:14px;height:14px;stroke:var(--blue);fill:none;stroke-width:1.6}.car{color:var(--muted);width:10px;font-size:9px}
+.stage{position:relative;background:radial-gradient(circle at 50% 42%,#38424b,#151b20 75%);overflow:hidden}
+.stage img{position:absolute;left:50%;top:50%;width:900px;transform:translate(-50%,-52%)}
+.grid{position:absolute;inset:0;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:40px 40px;mask:radial-gradient(circle at 50% 70%,#000,transparent 70%)}
+.cube{position:absolute;right:16px;top:14px;width:74px;height:74px}
+.nav{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:2px;background:#1b2229e6;border:1px solid var(--line);border-radius:7px;padding:4px}
+.nav span{padding:5px 10px;border-radius:4px;font-size:11.5px;color:#c7d1d8}.nav .on{background:#12303c;color:var(--blue)}
+.tipbox{position:absolute;left:250px;top:640px;background:#0f1418f2;border:1px solid var(--line);border-left:2px solid var(--blue);border-radius:5px;padding:7px 10px;font:12px var(--mono)}
+.tipbox b{font:600 12.5px var(--disp);letter-spacing:.03em;display:block;color:var(--ink)}
+.tabs{display:flex;border-bottom:1px solid var(--line)}.tabs span{flex:1;text-align:center;padding:9px 0;font:600 11px var(--disp);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.tabs .on{color:var(--ink);box-shadow:inset 0 -2px var(--blue)}
+.sec{padding:8px 14px 2px;font:600 10px var(--disp);letter-spacing:.14em;color:var(--blue);text-transform:uppercase}
+.f{display:flex;align-items:center;justify-content:space-between;padding:5px 14px}.f span{color:#c7d1d8}
+.in{width:170px;white-space:nowrap;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:5px 8px;font:12.5px var(--mono);color:var(--ink);text-align:right}
+.in.sel{text-align:left}.in.edit{border-color:var(--blue);box-shadow:0 0 0 2px #15b0de33}
+.bays{display:flex;gap:4px;padding:6px 14px}.bay{flex:1;border:1px solid var(--line);border-radius:4px;padding:6px;text-align:center;font:11px var(--mono);color:#c7d1d8;background:var(--panel2)}.bay b{display:block;color:var(--ink);font:600 13px var(--mono)}
+.bay.on{border-color:var(--blue)}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;border-top:1px solid var(--line);margin-top:10px}.stats div{padding:10px 14px;border-right:1px solid var(--line)}.stats b{display:block;font:600 18px var(--mono)}.stats small{color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.08em}
+.tl{display:flex;align-items:center;gap:0;background:var(--panel);border-top:1px solid var(--line);padding:0 14px}
+.tl .lab{font:600 10px var(--disp);letter-spacing:.14em;color:var(--muted);text-transform:uppercase;margin-right:14px}
+.node{display:flex;flex-direction:column;align-items:center;gap:4px;width:118px;position:relative;font:11px var(--mono);color:var(--muted)}
+.node i{width:12px;height:12px;border-radius:50%;border:2px solid var(--muted);background:var(--panel);z-index:1}
+.node::before{content:"";position:absolute;top:5px;left:-50%;right:50%;height:2px;background:var(--line)}.node:first-of-type::before{display:none}
+.node.cur{color:var(--ink)}.node.cur i{border-color:var(--blue);background:var(--blue);box-shadow:0 0 0 4px #15b0de33}
+.node.new i{border-style:dashed;border-color:var(--blue)}
+.cmp{margin-left:18px;border:1px solid var(--line);border-radius:5px;padding:6px 12px;font-size:12px}
+.feat{display:flex;gap:6px;margin-left:auto}.chip{font:11px var(--mono);padding:4px 8px;border:1px solid var(--line);border-radius:4px;color:#c7d1d8}
+.tag{position:absolute;left:18px;bottom:16px;font:600 11px var(--disp);letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
+</style></head><body>
+<div class="top">
+  <div class="brand"><svg width="22" height="22" viewBox="0 0 26 26" fill="none" stroke="#e6edf2" stroke-width="1.8"><path d="M3 8V3h5M23 8V3h-5M3 18v5h5M23 18v5h-5"/><path d="M9 7h8M13 7v12M9 19h8" stroke="#15B0DE"/></svg>IVALDI<b>CAD</b></div>
+  <div class="crumb">Client D &rsaquo; Mae Media Console &rsaquo; <em>Console v3 r7</em></div>
+  <div class="sp"></div>
+  <span class="pill ok">&#10003; Every check passes</span>
+  <span class="ghost">104 parts &middot; 136.0 lb &middot; built 0.2 s</span>
+  <span class="ghost">Unsaved: 1 change</span>
+  <span class="save">Save version</span>
+</div>
+<div class="ribbon">
+  <div class="grp"><div class="tools">
+    <div class="t"><svg viewBox="0 0 24 24"><path d="M4 4h10l6 6v10H4z"/><path d="M14 4v6h6"/></svg>New</div>
+    <div class="t"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg>Open</div>
+    <div class="t on"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="7" cy="18" r="2"/></svg>Settings</div>
+  </div><label>Design</label></div>
+  <div class="grp"><div class="tools">
+    <div class="t"><svg viewBox="0 0 24 24"><path d="M4 20L20 4M4 20v-5M4 20h5M20 4v5M20 4h-5"/></svg>Measure</div>
+    <div class="t"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/><path d="M4 12h16" stroke-dasharray="2 2"/></svg>Section</div>
+    <div class="t"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="6" height="6"/><path d="M4 4l4 4M20 4l-4 4M4 20l4-4M20 20l-4-4"/></svg>Explode</div>
+    <div class="t"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2"/><rect x="8" y="8" width="8" height="8"/></svg>X-ray</div>
+    <div class="t"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg>Checks</div>
+  </div><label>Inspect</label></div>
+  <div class="grp"><div class="tools">
+    <div class="t"><svg viewBox="0 0 24 24"><path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>Cut list</div>
+    <div class="t"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M8 4v16M4 9h4"/></svg>Drawings</div>
+    <div class="t big"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>Shop files</div>
+  </div><label>Shop</label></div>
+  <div class="grp"><div class="tools">
+    <div class="t"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 010 16" fill="#e6edf2"/></svg>Look</div>
+    <div class="t"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg>Renders</div>
+  </div><label>Present</label></div>
+  </div>
+<main>
+  <div class="browser">
+    <h3>Browser <span>7 groups</span></h3>
+    <div class="row" style="font-weight:600"><span class="car">&#9660;</span>Console v3 r7</div>
+    <div class="row"><span class="car">&#9654;</span><svg class="eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Frame<span class="n">26</span></div>
+    <div class="row"><span class="car">&#9654;</span><svg class="eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Top<span class="n">1</span></div>
+    <div class="row"><span class="car">&#9660;</span><svg class="eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Doors<span class="n">38</span></div>
+    <div class="row kid sel">Door L, 12-1/2 x 10-1/4<span class="n">19</span></div>
+    <div class="row kid">Door R, 12-1/2 x 10-1/4<span class="n">19</span></div>
+    <div class="row"><span class="car">&#9654;</span><svg class="eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Door Catches<span class="n">2</span></div>
+    <div class="row"><span class="car">&#9654;</span><svg class="eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Side Panels<span class="n">20</span></div>
+    <div class="row"><span class="car">&#9654;</span><svg class="eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Interior<span class="n">5</span></div>
+    <div class="row"><span class="car">&#9654;</span><svg class="eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Backer<span class="n">1</span></div>
+    <h3 style="margin-top:14px;border-top:1px solid var(--line)">Checks <span style="color:var(--good)">all pass</span></h3>
+    <div class="row" style="color:#c7d1d8">R17 gussets spaced<span class="n" style="color:var(--good)">PASS</span></div>
+    <div class="row" style="color:#c7d1d8">R43 side panels<span class="n" style="color:var(--good)">PASS</span></div>
+    <div class="row" style="color:#c7d1d8">R68 door travel<span class="n" style="color:var(--good)">PASS</span></div>
+    <div class="row" style="color:#c7d1d8">No parts overlap<span class="n" style="color:var(--good)">PASS</span></div>
+  </div>
+  <div class="stage"><div class="grid"></div><img src="console.png">
+    <svg class="cube" viewBox="0 0 74 74"><path d="M37 8l26 13v30L37 66 11 51V21z" fill="#212a32" stroke="#3a4752"/><path d="M11 21l26 13 26-13M37 34v32" stroke="#3a4752" fill="none"/><path d="M11 21l26 13v32L11 51z" fill="#12303c" stroke="#15B0DE"/><text x="20" y="46" fill="#15B0DE" font-size="8" font-family="monospace">FRONT</text><text x="40" y="24" fill="#8c9aa6" font-size="7" font-family="monospace">TOP</text></svg>
+    <div class="tipbox"><b>Door L, 12-1/2 x 10-1/4</b>1x1x1/8 angle frame &middot; walnut + #9 mesh<br>hinge L &middot; stainless pull</div>
+    <div class="nav"><span class="on">Orbit</span><span>Pan</span><span>Zoom</span><span>Fit</span><span>Iso</span><span>Front</span><span>Top</span><span>Side</span></div>
+    <div class="tag">A &middot; Workshop</div>
+  </div>
+  <div class="insp">
+    <div class="tabs"><span class="on">Settings</span><span>Cut list</span><span>Checks</span><span>Notes</span></div>
+    <div class="sec">Size</div>
+    <div class="f"><span>Width</span><div class="in edit">57</div></div>
+    <div class="f"><span>Depth</span><div class="in">20</div></div>
+    <div class="f"><span>Height</span><div class="in">17-1/4</div></div>
+    <div class="sec">Finish</div>
+    <div class="f"><span>Steel</span><div class="in sel">Raw, Permalac &#9662;</div></div>
+    <div class="f"><span>Top</span><div class="in sel">Walnut block 1-1/2 &#9662;</div></div>
+    <div class="f"><span>Stain</span><div class="in sel">Jacobean Oak &#9662;</div></div>
+    <div class="f"><span>Side panels</span><div class="in sel">Walnut 3/4 &#9662;</div></div>
+    <div class="sec">Bays</div>
+    <div class="bays"><div class="bay on"><b>12-1/2</b>door L</div><div class="bay"><b>18</b>open</div><div class="bay"><b>12-1/2</b>door R</div></div>
+    <div class="f"><span>Back</span><div class="in sel">Closed &#9662;</div></div>
+    <div class="f"><span>Cord holes</span><div class="in sel">Every bay &#9662;</div></div>
+    <div class="stats"><div><b>104</b><small>Parts</small></div><div><b>136.0</b><small>lb</small></div><div style="border:0"><b>0.2 s</b><small>To rebuild</small></div></div>
+  </div>
+</main>
+<div class="tl"><span class="lab">Versions</span>
+    <div class="node"><i></i>v3 r5</div>
+  <div class="node"><i></i>v3 r6</div>
+  <div class="node cur"><i></i>v3 r7</div>
+  <div class="node new"><i></i>unsaved</div>
+  <span class="cmp">What changed vs r6</span>
+  
+</div>
+</body></html>

@@ -1,0 +1,1 @@
+{"name":"gcad-brep-spike","private":true,"type":"module","license":"UNLICENSED","dependencies":{"replicad":"^1.2.1","replicad-opencascadejs":"^1.2.1"}}

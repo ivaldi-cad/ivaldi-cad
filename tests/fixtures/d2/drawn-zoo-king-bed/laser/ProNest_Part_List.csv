@@ -1,0 +1,8 @@
+Part Name,File,Quantity,Material,Thickness (in),Thickness (mm),Customer,Order,Etch Layer,Width (in),Length (in)
+Front Plate,Front Plate 4 x 4 - 11ga - QTY 1.dxf,1,Mild steel HRPO,0.1196,3.04,Codey Gerarden,Airbnb beds v1 r2,,4.000,4.000
+Red Plate,Red Plate 3 x 3 - 0.25in - QTY 1.dxf,1,Mild steel HRPO,0.2500,6.35,Codey Gerarden,Airbnb beds v1 r2,,3.000,3.000
+Side Plate,Side Plate 5 x 3 - 11ga - QTY 1.dxf,1,Mild steel HRPO,0.1196,3.04,Codey Gerarden,Airbnb beds v1 r2,,3.000,5.000
+Std Bed Plate Center Spine,Std Bed Plate Center Spine 4.5 x 1 - 7ga - QTY 2.dxf,2,Mild steel HRPO,0.1793,4.55,Codey Gerarden,Airbnb beds v1 r2,,1.000,4.500
+Std Bed Plate Side Rail,Std Bed Plate Side Rail 4.5 x 2 - 7ga - QTY 4.dxf,4,Mild steel HRPO,0.1793,4.55,Codey Gerarden,Airbnb beds v1 r2,,2.000,4.500
+Tab,Tab 3 x 2 - 11ga - QTY 1.dxf,1,Mild steel HRPO,0.1196,3.04,Codey Gerarden,Airbnb beds v1 r2,,2.000,3.000
+Top Plate,Top Plate 6 x 4 - 11ga - QTY 1.dxf,1,Mild steel HRPO,0.1196,3.04,Codey Gerarden,Airbnb beds v1 r2,,4.000,6.000

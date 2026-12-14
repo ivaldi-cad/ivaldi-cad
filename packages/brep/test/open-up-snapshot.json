@@ -1,0 +1,5620 @@
+{
+ "bed.picket@1, Codey's king v1 r2": [
+  {
+   "name": "2x2 Post L Headboard - 45 miter at top, 44 LP",
+   "volume": 19.956121,
+   "box": [
+    0,
+    2,
+    0,
+    2,
+    0,
+    44
+   ]
+  },
+  {
+   "name": "2x2 Post R Headboard - 45 miter at top, 44 LP",
+   "volume": 19.956121,
+   "box": [
+    78,
+    80,
+    0,
+    2,
+    0,
+    44
+   ]
+  },
+  {
+   "name": "2x2 Top Rail Headboard - 45 miter both ends, 80 LP",
+   "volume": 36.199476,
+   "box": [
+    0,
+    80,
+    0,
+    2,
+    42,
+    44
+   ]
+  },
+  {
+   "name": "2x2 Bottom Rail Headboard 76",
+   "volume": 35.271284,
+   "box": [
+    2,
+    78,
+    0,
+    2,
+    12,
+    14
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    5.52941,
+    6.52941,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    10.05882,
+    11.05882,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    14.58824,
+    15.58824,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    19.11765,
+    20.11765,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    23.64706,
+    24.64706,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    28.17647,
+    29.17647,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    32.70588,
+    33.70588,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    37.23529,
+    38.23529,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    41.76471,
+    42.76471,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    46.29412,
+    47.29412,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    50.82353,
+    51.82353,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    55.35294,
+    56.35294,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    59.88235,
+    60.88235,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    64.41176,
+    65.41176,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    68.94118,
+    69.94118,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "1x1 Picket Headboard 28",
+   "volume": 6.297084,
+   "box": [
+    73.47059,
+    74.47059,
+    0.5,
+    1.5,
+    14,
+    42
+   ]
+  },
+  {
+   "name": "2x2 Post L Footboard - 45 miter at top, 24 LP",
+   "volume": 10.674204,
+   "box": [
+    0,
+    2,
+    83,
+    85,
+    0,
+    24
+   ]
+  },
+  {
+   "name": "2x2 Post R Footboard - 45 miter at top, 24 LP",
+   "volume": 10.674204,
+   "box": [
+    78,
+    80,
+    83,
+    85,
+    0,
+    24
+   ]
+  },
+  {
+   "name": "2x2 Top Rail Footboard - 45 miter both ends, 80 LP",
+   "volume": 36.199476,
+   "box": [
+    0,
+    80,
+    83,
+    85,
+    22,
+    24
+   ]
+  },
+  {
+   "name": "2x2 Bottom Rail Footboard 76",
+   "volume": 35.271284,
+   "box": [
+    2,
+    78,
+    83,
+    85,
+    12,
+    14
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    5.52941,
+    6.52941,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    10.05882,
+    11.05882,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    14.58824,
+    15.58824,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    19.11765,
+    20.11765,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    23.64706,
+    24.64706,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    28.17647,
+    29.17647,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    32.70588,
+    33.70588,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    37.23529,
+    38.23529,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    41.76471,
+    42.76471,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    46.29412,
+    47.29412,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    50.82353,
+    51.82353,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    55.35294,
+    56.35294,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    59.88235,
+    60.88235,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    64.41176,
+    65.41176,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    68.94118,
+    69.94118,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "1x1 Picket Footboard 8",
+   "volume": 1.799167,
+   "box": [
+    73.47059,
+    74.47059,
+    83.5,
+    84.5,
+    14,
+    22
+   ]
+  },
+  {
+   "name": "2x2 Side Rail L 80.6414",
+   "volume": 37.425338,
+   "box": [
+    0,
+    2,
+    2.1793,
+    82.8207,
+    12,
+    14
+   ]
+  },
+  {
+   "name": "7ga Std Bed Plate - Side Rail 2x4.5 (4 holes 5/16) - Side L head",
+   "volume": 1.544671,
+   "box": [
+    0,
+    2,
+    2,
+    2.1793,
+    10.75,
+    15.25
+   ]
+  },
+  {
+   "name": "7ga Std Bed Plate - Side Rail 2x4.5 (4 holes 5/16) - Side L foot",
+   "volume": 1.544671,
+   "box": [
+    0,
+    2,
+    82.8207,
+    83,
+    10.75,
+    15.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Slat Ledger L 80.6414",
+   "volume": 18.900328,
+   "box": [
+    2,
+    3,
+    2.1793,
+    82.8207,
+    12,
+    13
+   ]
+  },
+  {
+   "name": "2x2 Side Rail R 80.6414",
+   "volume": 37.425338,
+   "box": [
+    78,
+    80,
+    2.1793,
+    82.8207,
+    12,
+    14
+   ]
+  },
+  {
+   "name": "7ga Std Bed Plate - Side Rail 2x4.5 (4 holes 5/16) - Side R head",
+   "volume": 1.544671,
+   "box": [
+    78,
+    80,
+    2,
+    2.1793,
+    10.75,
+    15.25
+   ]
+  },
+  {
+   "name": "7ga Std Bed Plate - Side Rail 2x4.5 (4 holes 5/16) - Side R foot",
+   "volume": 1.544671,
+   "box": [
+    78,
+    80,
+    82.8207,
+    83,
+    10.75,
+    15.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Slat Ledger R 80.6414",
+   "volume": 18.900328,
+   "box": [
+    77,
+    78,
+    2.1793,
+    82.8207,
+    12,
+    13
+   ]
+  },
+  {
+   "name": "2x1 Center Spine (flat) 80.6414",
+   "volume": 27.780627,
+   "box": [
+    39,
+    41,
+    2.1793,
+    82.8207,
+    12,
+    13
+   ]
+  },
+  {
+   "name": "7ga Std Bed Plate - Center Spine 4.5x1 (2 holes 5/16) - head",
+   "volume": 0.765326,
+   "box": [
+    37.75,
+    42.25,
+    2,
+    2.1793,
+    12,
+    13
+   ]
+  },
+  {
+   "name": "7ga Std Bed Plate - Center Spine 4.5x1 (2 holes 5/16) - foot",
+   "volume": 0.765326,
+   "box": [
+    37.75,
+    42.25,
+    82.8207,
+    83,
+    12,
+    13
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    2.1793,
+    5.1793,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    7.72511,
+    10.72511,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    13.27093,
+    16.27093,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    18.81674,
+    21.81674,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    24.36256,
+    27.36256,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    29.90837,
+    32.90837,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    35.45419,
+    38.45419,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    41,
+    44,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    46.54581,
+    49.54581,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    52.09163,
+    55.09163,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    57.63744,
+    60.63744,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    63.18326,
+    66.18326,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    68.72907,
+    71.72907,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    74.27489,
+    77.27489,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 75.75",
+   "volume": 227.25,
+   "box": [
+    2.125,
+    77.875,
+    79.8207,
+    82.8207,
+    13,
+    14
+   ]
+  }
+ ],
+ "bed.platform@1, cal-king": [
+  {
+   "name": "2x2 Leg L Headboard 43",
+   "volume": 19.956121,
+   "box": [
+    1,
+    3,
+    0,
+    2,
+    0,
+    43
+   ]
+  },
+  {
+   "name": "2x2 Leg R Headboard 43",
+   "volume": 19.956121,
+   "box": [
+    73,
+    75,
+    0,
+    2,
+    0,
+    43
+   ]
+  },
+  {
+   "name": "2x1 Cap Headboard 75.75 (1/8 end caps both ends)",
+   "volume": 26.09556,
+   "box": [
+    0.125,
+    75.875,
+    0,
+    2,
+    43,
+    44
+   ]
+  },
+  {
+   "name": "End Cap 2x1 1/8 Laser - Headboard L",
+   "volume": 0.25,
+   "box": [
+    0,
+    0.125,
+    0,
+    2,
+    43,
+    44
+   ]
+  },
+  {
+   "name": "End Cap 2x1 1/8 Laser - Headboard R",
+   "volume": 0.25,
+   "box": [
+    75.875,
+    76,
+    0,
+    2,
+    43,
+    44
+   ]
+  },
+  {
+   "name": "2x2 Rail Headboard Bottom 70",
+   "volume": 32.486709,
+   "box": [
+    3,
+    73,
+    0,
+    2,
+    6,
+    8
+   ]
+  },
+  {
+   "name": "2x2 Rail Headboard Mid 70",
+   "volume": 32.486709,
+   "box": [
+    3,
+    73,
+    0,
+    2,
+    16,
+    18
+   ]
+  },
+  {
+   "name": "2x2 Rail Headboard Top 70",
+   "volume": 32.486709,
+   "box": [
+    3,
+    73,
+    0,
+    2,
+    39,
+    41
+   ]
+  },
+  {
+   "name": "2x2 Center Post Headboard 21",
+   "volume": 9.746013,
+   "box": [
+    37,
+    39,
+    0,
+    2,
+    18,
+    39
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Headboard L Bottom - 45 miter both ends, 34 LP",
+   "volume": 7.830078,
+   "box": [
+    3,
+    37,
+    0,
+    1,
+    18,
+    19
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Headboard L Top - 45 miter both ends, 34 LP",
+   "volume": 7.830078,
+   "box": [
+    3,
+    37,
+    0,
+    1,
+    38,
+    39
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Headboard L Left - 45 miter both ends, 21 LP",
+   "volume": 4.783203,
+   "box": [
+    3,
+    4,
+    0,
+    1,
+    18,
+    39
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Headboard L Right - 45 miter both ends, 21 LP",
+   "volume": 4.783203,
+   "box": [
+    36,
+    37,
+    0,
+    1,
+    18,
+    39
+   ]
+  },
+  {
+   "name": "Black walnut 3/4 Panel Headboard L 33.375 x 20.375",
+   "volume": 510.011719,
+   "box": [
+    3.3125,
+    36.6875,
+    0.125,
+    0.875,
+    18.3125,
+    38.6875
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Headboard L Bottom 33.625",
+   "volume": 6.304688,
+   "box": [
+    3.1875,
+    36.8125,
+    0,
+    0.125,
+    18.3125,
+    19.8125
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Headboard L Top 33.625",
+   "volume": 6.304688,
+   "box": [
+    3.1875,
+    36.8125,
+    0,
+    0.125,
+    37.1875,
+    38.6875
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Headboard R Bottom - 45 miter both ends, 34 LP",
+   "volume": 7.830078,
+   "box": [
+    39,
+    73,
+    0,
+    1,
+    18,
+    19
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Headboard R Top - 45 miter both ends, 34 LP",
+   "volume": 7.830078,
+   "box": [
+    39,
+    73,
+    0,
+    1,
+    38,
+    39
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Headboard R Left - 45 miter both ends, 21 LP",
+   "volume": 4.783203,
+   "box": [
+    39,
+    40,
+    0,
+    1,
+    18,
+    39
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Headboard R Right - 45 miter both ends, 21 LP",
+   "volume": 4.783203,
+   "box": [
+    72,
+    73,
+    0,
+    1,
+    18,
+    39
+   ]
+  },
+  {
+   "name": "Black walnut 3/4 Panel Headboard R 33.375 x 20.375",
+   "volume": 510.011719,
+   "box": [
+    39.3125,
+    72.6875,
+    0.125,
+    0.875,
+    18.3125,
+    38.6875
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Headboard R Bottom 33.625",
+   "volume": 6.304688,
+   "box": [
+    39.1875,
+    72.8125,
+    0,
+    0.125,
+    18.3125,
+    19.8125
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Headboard R Top 33.625",
+   "volume": 6.304688,
+   "box": [
+    39.1875,
+    72.8125,
+    0,
+    0.125,
+    37.1875,
+    38.6875
+   ]
+  },
+  {
+   "name": "2x2 Leg L Footboard 21",
+   "volume": 9.746013,
+   "box": [
+    1,
+    3,
+    87,
+    89,
+    0,
+    21
+   ]
+  },
+  {
+   "name": "2x2 Leg R Footboard 21",
+   "volume": 9.746013,
+   "box": [
+    73,
+    75,
+    87,
+    89,
+    0,
+    21
+   ]
+  },
+  {
+   "name": "2x1 Cap Footboard 75.75 (1/8 end caps both ends)",
+   "volume": 26.09556,
+   "box": [
+    0.125,
+    75.875,
+    87,
+    89,
+    21,
+    22
+   ]
+  },
+  {
+   "name": "End Cap 2x1 1/8 Laser - Footboard L",
+   "volume": 0.25,
+   "box": [
+    0,
+    0.125,
+    87,
+    89,
+    21,
+    22
+   ]
+  },
+  {
+   "name": "End Cap 2x1 1/8 Laser - Footboard R",
+   "volume": 0.25,
+   "box": [
+    75.875,
+    76,
+    87,
+    89,
+    21,
+    22
+   ]
+  },
+  {
+   "name": "2x2 Rail Footboard Bottom 70",
+   "volume": 32.486709,
+   "box": [
+    3,
+    73,
+    87,
+    89,
+    6,
+    8
+   ]
+  },
+  {
+   "name": "2x2 Rail Footboard Top 70",
+   "volume": 32.486709,
+   "box": [
+    3,
+    73,
+    87,
+    89,
+    17,
+    19
+   ]
+  },
+  {
+   "name": "2x2 Center Post Footboard 9",
+   "volume": 4.176863,
+   "box": [
+    37,
+    39,
+    87,
+    89,
+    8,
+    17
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Footboard L Bottom - 45 miter both ends, 34 LP",
+   "volume": 7.830078,
+   "box": [
+    3,
+    37,
+    87,
+    88,
+    8,
+    9
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Footboard L Top - 45 miter both ends, 34 LP",
+   "volume": 7.830078,
+   "box": [
+    3,
+    37,
+    87,
+    88,
+    16,
+    17
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Footboard L Left - 45 miter both ends, 9 LP",
+   "volume": 1.970703,
+   "box": [
+    3,
+    4,
+    87,
+    88,
+    8,
+    17
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Footboard L Right - 45 miter both ends, 9 LP",
+   "volume": 1.970703,
+   "box": [
+    36,
+    37,
+    87,
+    88,
+    8,
+    17
+   ]
+  },
+  {
+   "name": "Black walnut 3/4 Panel Footboard L 33.375 x 8.375",
+   "volume": 209.636719,
+   "box": [
+    3.3125,
+    36.6875,
+    87.125,
+    87.875,
+    8.3125,
+    16.6875
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Footboard L Bottom 33.625",
+   "volume": 6.304688,
+   "box": [
+    3.1875,
+    36.8125,
+    87,
+    87.125,
+    8.3125,
+    9.8125
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Footboard L Top 33.625",
+   "volume": 6.304688,
+   "box": [
+    3.1875,
+    36.8125,
+    87,
+    87.125,
+    15.1875,
+    16.6875
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Footboard R Bottom - 45 miter both ends, 34 LP",
+   "volume": 7.830078,
+   "box": [
+    39,
+    73,
+    87,
+    88,
+    8,
+    9
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Footboard R Top - 45 miter both ends, 34 LP",
+   "volume": 7.830078,
+   "box": [
+    39,
+    73,
+    87,
+    88,
+    16,
+    17
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Footboard R Left - 45 miter both ends, 9 LP",
+   "volume": 1.970703,
+   "box": [
+    39,
+    40,
+    87,
+    88,
+    8,
+    17
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Frame Footboard R Right - 45 miter both ends, 9 LP",
+   "volume": 1.970703,
+   "box": [
+    72,
+    73,
+    87,
+    88,
+    8,
+    17
+   ]
+  },
+  {
+   "name": "Black walnut 3/4 Panel Footboard R 33.375 x 8.375",
+   "volume": 209.636719,
+   "box": [
+    39.3125,
+    72.6875,
+    87.125,
+    87.875,
+    8.3125,
+    16.6875
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Footboard R Bottom 33.625",
+   "volume": 6.304688,
+   "box": [
+    39.1875,
+    72.8125,
+    87,
+    87.125,
+    8.3125,
+    9.8125
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Footboard R Top 33.625",
+   "volume": 6.304688,
+   "box": [
+    39.1875,
+    72.8125,
+    87,
+    87.125,
+    15.1875,
+    16.6875
+   ]
+  },
+  {
+   "name": "2x2 Side Rail L 84.6414",
+   "volume": 39.281722,
+   "box": [
+    1,
+    3,
+    2.1793,
+    86.8207,
+    6,
+    8
+   ]
+  },
+  {
+   "name": "7ga Std Bed Plate - Side Rail 2x4.5 (4 holes 5/16) - Side L head",
+   "volume": 1.544671,
+   "box": [
+    1,
+    3,
+    2,
+    2.1793,
+    4.75,
+    9.25
+   ]
+  },
+  {
+   "name": "7ga Std Bed Plate - Side Rail 2x4.5 (4 holes 5/16) - Side L foot",
+   "volume": 1.544671,
+   "box": [
+    1,
+    3,
+    86.8207,
+    87,
+    4.75,
+    9.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Slat Ledger L 84.6414",
+   "volume": 19.837828,
+   "box": [
+    3,
+    4,
+    2.1793,
+    86.8207,
+    6,
+    7
+   ]
+  },
+  {
+   "name": "2x2 Side Rail R 84.6414",
+   "volume": 39.281722,
+   "box": [
+    73,
+    75,
+    2.1793,
+    86.8207,
+    6,
+    8
+   ]
+  },
+  {
+   "name": "7ga Std Bed Plate - Side Rail 2x4.5 (4 holes 5/16) - Side R head",
+   "volume": 1.544671,
+   "box": [
+    73,
+    75,
+    2,
+    2.1793,
+    4.75,
+    9.25
+   ]
+  },
+  {
+   "name": "7ga Std Bed Plate - Side Rail 2x4.5 (4 holes 5/16) - Side R foot",
+   "volume": 1.544671,
+   "box": [
+    73,
+    75,
+    86.8207,
+    87,
+    4.75,
+    9.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Slat Ledger R 84.6414",
+   "volume": 19.837828,
+   "box": [
+    72,
+    73,
+    2.1793,
+    86.8207,
+    6,
+    7
+   ]
+  },
+  {
+   "name": "2x1 Center Spine (flat) 84.6414",
+   "volume": 29.15861,
+   "box": [
+    37,
+    39,
+    2.1793,
+    86.8207,
+    6,
+    7
+   ]
+  },
+  {
+   "name": "7ga Std Bed Plate - Center Spine 4.5x1 (2 holes 5/16) - head",
+   "volume": 0.765326,
+   "box": [
+    35.75,
+    40.25,
+    2,
+    2.1793,
+    6,
+    7
+   ]
+  },
+  {
+   "name": "7ga Std Bed Plate - Center Spine 4.5x1 (2 holes 5/16) - foot",
+   "volume": 0.765326,
+   "box": [
+    35.75,
+    40.25,
+    86.8207,
+    87,
+    6,
+    7
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    2.1793,
+    5.1793,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    8.01083,
+    11.01083,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    13.84236,
+    16.84236,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    19.67389,
+    22.67389,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    25.50541,
+    28.50541,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    31.33694,
+    34.33694,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    37.16847,
+    40.16847,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    43,
+    46,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    48.83153,
+    51.83153,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    54.66306,
+    57.66306,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    60.49459,
+    63.49459,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    66.32611,
+    69.32611,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    72.15764,
+    75.15764,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    77.98917,
+    80.98917,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "Pine Slat 3x1 x 70",
+   "volume": 210,
+   "box": [
+    3,
+    73,
+    83.8207,
+    86.8207,
+    7,
+    8
+   ]
+  }
+ ],
+ "case.console@1, Client D v3 r7": [
+  {
+   "name": "2x2 Leg FL 15.75",
+   "volume": 7.309509,
+   "box": [
+    1,
+    3,
+    1,
+    3,
+    0,
+    15.75
+   ]
+  },
+  {
+   "name": "2x2 Leg FR 15.75",
+   "volume": 7.309509,
+   "box": [
+    54,
+    56,
+    1,
+    3,
+    0,
+    15.75
+   ]
+  },
+  {
+   "name": "2x2 Leg BL 15.75",
+   "volume": 7.309509,
+   "box": [
+    1,
+    3,
+    17,
+    19,
+    0,
+    15.75
+   ]
+  },
+  {
+   "name": "2x2 Leg BR 15.75",
+   "volume": 7.309509,
+   "box": [
+    54,
+    56,
+    17,
+    19,
+    0,
+    15.75
+   ]
+  },
+  {
+   "name": "1x1 Front Top Rail 51",
+   "volume": 11.469688,
+   "box": [
+    3,
+    54,
+    2,
+    3,
+    14.75,
+    15.75
+   ]
+  },
+  {
+   "name": "2x1 Front Bottom Rail 51",
+   "volume": 17.569288,
+   "box": [
+    3,
+    54,
+    2,
+    3,
+    2,
+    4
+   ]
+  },
+  {
+   "name": "2x1 Stile L 10.75",
+   "volume": 3.70333,
+   "box": [
+    3,
+    5,
+    2,
+    3,
+    4,
+    14.75
+   ]
+  },
+  {
+   "name": "2x1 Stile R 10.75",
+   "volume": 3.70333,
+   "box": [
+    52,
+    54,
+    2,
+    3,
+    4,
+    14.75
+   ]
+  },
+  {
+   "name": "1x1 Back Top Rail 51",
+   "volume": 11.469688,
+   "box": [
+    3,
+    54,
+    17,
+    18,
+    14.75,
+    15.75
+   ]
+  },
+  {
+   "name": "2x1 Back Bottom Rail 51",
+   "volume": 17.569288,
+   "box": [
+    3,
+    54,
+    17,
+    18,
+    2,
+    4
+   ]
+  },
+  {
+   "name": "2x1 Back Stile L 10.75",
+   "volume": 3.70333,
+   "box": [
+    3,
+    5,
+    17,
+    18,
+    4,
+    14.75
+   ]
+  },
+  {
+   "name": "2x1 Back Stile R 10.75",
+   "volume": 3.70333,
+   "box": [
+    52,
+    54,
+    17,
+    18,
+    4,
+    14.75
+   ]
+  },
+  {
+   "name": "2x1 Side L Top Rail 14",
+   "volume": 4.822942,
+   "box": [
+    1,
+    3,
+    3,
+    17,
+    14.75,
+    15.75
+   ]
+  },
+  {
+   "name": "2x2 Side L Bottom Rail 14",
+   "volume": 6.497342,
+   "box": [
+    1,
+    3,
+    3,
+    17,
+    2,
+    4
+   ]
+  },
+  {
+   "name": "2x1 Side R Top Rail 14",
+   "volume": 4.822942,
+   "box": [
+    54,
+    56,
+    3,
+    17,
+    14.75,
+    15.75
+   ]
+  },
+  {
+   "name": "2x2 Side R Bottom Rail 14",
+   "volume": 6.497342,
+   "box": [
+    54,
+    56,
+    3,
+    17,
+    2,
+    4
+   ]
+  },
+  {
+   "name": "Black Walnut Butcher Block Top 57x20x1.5 (Jacobean Oak stain)",
+   "volume": 1710,
+   "box": [
+    0,
+    57,
+    0,
+    20,
+    15.75,
+    17.25
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Front",
+   "volume": 0.331797,
+   "box": [
+    9.39142,
+    13.10858,
+    3,
+    4,
+    15.6304,
+    15.75
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Front",
+   "volume": 0.331797,
+   "box": [
+    26.64142,
+    30.35858,
+    3,
+    4,
+    15.6304,
+    15.75
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Front",
+   "volume": 0.331797,
+   "box": [
+    43.89142,
+    47.60858,
+    3,
+    4,
+    15.6304,
+    15.75
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Back",
+   "volume": 0.331797,
+   "box": [
+    9.39142,
+    13.10858,
+    16,
+    17,
+    15.6304,
+    15.75
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Back",
+   "volume": 0.331797,
+   "box": [
+    26.64142,
+    30.35858,
+    16,
+    17,
+    15.6304,
+    15.75
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Back",
+   "volume": 0.331797,
+   "box": [
+    43.89142,
+    47.60858,
+    16,
+    17,
+    15.6304,
+    15.75
+   ]
+  },
+  {
+   "name": "2x1 Stile 2 10.75",
+   "volume": 3.70333,
+   "box": [
+    17.5,
+    19.5,
+    2,
+    3,
+    4,
+    14.75
+   ]
+  },
+  {
+   "name": "2x1 Back Stile 2 10.75",
+   "volume": 3.70333,
+   "box": [
+    17.5,
+    19.5,
+    17,
+    18,
+    4,
+    14.75
+   ]
+  },
+  {
+   "name": "2x1 Stile 3 10.75",
+   "volume": 3.70333,
+   "box": [
+    37.5,
+    39.5,
+    2,
+    3,
+    4,
+    14.75
+   ]
+  },
+  {
+   "name": "2x1 Back Stile 3 10.75",
+   "volume": 3.70333,
+   "box": [
+    37.5,
+    39.5,
+    17,
+    18,
+    4,
+    14.75
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door L Bottom 13 LP",
+   "volume": 2.69875,
+   "box": [
+    4.75,
+    17.75,
+    1,
+    2,
+    3.75,
+    4.75
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door L Top 13 LP",
+   "volume": 2.69875,
+   "box": [
+    4.75,
+    17.75,
+    1,
+    2,
+    14,
+    15
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door L Left 11.25 LP",
+   "volume": 2.305182,
+   "box": [
+    4.75,
+    5.75,
+    1,
+    2,
+    3.75,
+    15
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door L Right 11.25 LP",
+   "volume": 2.305182,
+   "box": [
+    16.75,
+    17.75,
+    1,
+    2,
+    3.75,
+    15
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door L Walnut Box Bottom 11 LP",
+   "volume": 2.439453,
+   "box": [
+    5.75,
+    16.75,
+    1,
+    2,
+    4.75,
+    5.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door L Walnut Box Top 11 LP",
+   "volume": 2.439453,
+   "box": [
+    5.75,
+    16.75,
+    1,
+    2,
+    8.5,
+    9.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door L Walnut Box Left 4.75 LP",
+   "volume": 0.974609,
+   "box": [
+    5.75,
+    6.75,
+    1,
+    2,
+    4.75,
+    9.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door L Walnut Box Right 4.75 LP",
+   "volume": 0.974609,
+   "box": [
+    15.75,
+    16.75,
+    1,
+    2,
+    4.75,
+    9.5
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Door L 0.1875x4.125",
+   "volume": 0.580078,
+   "box": [
+    6.0625,
+    6.25,
+    1.125,
+    1.875,
+    5.0625,
+    9.1875
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Door L 5x4.125",
+   "volume": 15.46875,
+   "box": [
+    6.25,
+    11.25,
+    1.125,
+    1.875,
+    5.0625,
+    9.1875
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Door L 5x4.125",
+   "volume": 15.46875,
+   "box": [
+    11.25,
+    16.25,
+    1.125,
+    1.875,
+    5.0625,
+    9.1875
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Door L 0.1875x4.125",
+   "volume": 0.580078,
+   "box": [
+    16.25,
+    16.4375,
+    1.125,
+    1.875,
+    5.0625,
+    9.1875
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Bottom - Door L Walnut 10.625",
+   "volume": 1.992188,
+   "box": [
+    5.9375,
+    16.5625,
+    1.875,
+    2,
+    5.0625,
+    6.5625
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Top - Door L Walnut 10.625",
+   "volume": 1.992188,
+   "box": [
+    5.9375,
+    16.5625,
+    1.875,
+    2,
+    7.6875,
+    9.1875
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door L Mesh Box Bottom 11 LP",
+   "volume": 2.439453,
+   "box": [
+    5.75,
+    16.75,
+    1,
+    2,
+    9.5,
+    10.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door L Mesh Box Top 11 LP",
+   "volume": 2.439453,
+   "box": [
+    5.75,
+    16.75,
+    1,
+    2,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door L Mesh Box Left 4.5 LP",
+   "volume": 0.916016,
+   "box": [
+    5.75,
+    6.75,
+    1,
+    2,
+    9.5,
+    14
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door L Mesh Box Right 4.5 LP",
+   "volume": 0.916016,
+   "box": [
+    15.75,
+    16.75,
+    1,
+    2,
+    9.5,
+    14
+   ]
+  },
+  {
+   "name": "#9 Expanded Mesh 1/8 - Door L 10.375x3.875",
+   "volume": 5.025391,
+   "box": [
+    6.0625,
+    16.4375,
+    1.125,
+    1.25,
+    9.8125,
+    13.6875
+   ]
+  },
+  {
+   "name": "11ga Magnet Tab 1.25x1.5 - Door L",
+   "volume": 0.22425,
+   "box": [
+    16.25,
+    17.5,
+    2.125,
+    2.2446,
+    8.625,
+    10.125
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door R Bottom 13 LP",
+   "volume": 2.69875,
+   "box": [
+    39.25,
+    52.25,
+    1,
+    2,
+    3.75,
+    4.75
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door R Top 13 LP",
+   "volume": 2.69875,
+   "box": [
+    39.25,
+    52.25,
+    1,
+    2,
+    14,
+    15
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door R Left 11.25 LP",
+   "volume": 2.305182,
+   "box": [
+    39.25,
+    40.25,
+    1,
+    2,
+    3.75,
+    15
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door R Right 11.25 LP",
+   "volume": 2.305182,
+   "box": [
+    51.25,
+    52.25,
+    1,
+    2,
+    3.75,
+    15
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door R Walnut Box Bottom 11 LP",
+   "volume": 2.439453,
+   "box": [
+    40.25,
+    51.25,
+    1,
+    2,
+    4.75,
+    5.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door R Walnut Box Top 11 LP",
+   "volume": 2.439453,
+   "box": [
+    40.25,
+    51.25,
+    1,
+    2,
+    8.5,
+    9.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door R Walnut Box Left 4.75 LP",
+   "volume": 0.974609,
+   "box": [
+    40.25,
+    41.25,
+    1,
+    2,
+    4.75,
+    9.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door R Walnut Box Right 4.75 LP",
+   "volume": 0.974609,
+   "box": [
+    50.25,
+    51.25,
+    1,
+    2,
+    4.75,
+    9.5
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Door R 0.1875x4.125",
+   "volume": 0.580078,
+   "box": [
+    40.5625,
+    40.75,
+    1.125,
+    1.875,
+    5.0625,
+    9.1875
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Door R 5x4.125",
+   "volume": 15.46875,
+   "box": [
+    40.75,
+    45.75,
+    1.125,
+    1.875,
+    5.0625,
+    9.1875
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Door R 5x4.125",
+   "volume": 15.46875,
+   "box": [
+    45.75,
+    50.75,
+    1.125,
+    1.875,
+    5.0625,
+    9.1875
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Door R 0.1875x4.125",
+   "volume": 0.580078,
+   "box": [
+    50.75,
+    50.9375,
+    1.125,
+    1.875,
+    5.0625,
+    9.1875
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Bottom - Door R Walnut 10.625",
+   "volume": 1.992188,
+   "box": [
+    40.4375,
+    51.0625,
+    1.875,
+    2,
+    5.0625,
+    6.5625
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Top - Door R Walnut 10.625",
+   "volume": 1.992188,
+   "box": [
+    40.4375,
+    51.0625,
+    1.875,
+    2,
+    7.6875,
+    9.1875
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door R Mesh Box Bottom 11 LP",
+   "volume": 2.439453,
+   "box": [
+    40.25,
+    51.25,
+    1,
+    2,
+    9.5,
+    10.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door R Mesh Box Top 11 LP",
+   "volume": 2.439453,
+   "box": [
+    40.25,
+    51.25,
+    1,
+    2,
+    13,
+    14
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door R Mesh Box Left 4.5 LP",
+   "volume": 0.916016,
+   "box": [
+    40.25,
+    41.25,
+    1,
+    2,
+    9.5,
+    14
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door R Mesh Box Right 4.5 LP",
+   "volume": 0.916016,
+   "box": [
+    50.25,
+    51.25,
+    1,
+    2,
+    9.5,
+    14
+   ]
+  },
+  {
+   "name": "#9 Expanded Mesh 1/8 - Door R 10.375x3.875",
+   "volume": 5.025391,
+   "box": [
+    40.5625,
+    50.9375,
+    1.125,
+    1.25,
+    9.8125,
+    13.6875
+   ]
+  },
+  {
+   "name": "11ga Magnet Tab 1.25x1.5 - Door R",
+   "volume": 0.22425,
+   "box": [
+    39.5,
+    40.75,
+    2.125,
+    2.2446,
+    8.625,
+    10.125
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side L Bottom 14 LP",
+   "volume": 3.142578,
+   "box": [
+    2,
+    3,
+    3,
+    17,
+    4,
+    5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side L Top 14 LP",
+   "volume": 3.142578,
+   "box": [
+    2,
+    3,
+    3,
+    17,
+    13.75,
+    14.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side L Left 10.75 LP",
+   "volume": 2.380859,
+   "box": [
+    2,
+    3,
+    3,
+    4,
+    4,
+    14.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side L Right 10.75 LP",
+   "volume": 2.380859,
+   "box": [
+    2,
+    3,
+    16,
+    17,
+    4,
+    14.75
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Side L 1.6875x10.125",
+   "volume": 12.814453,
+   "box": [
+    2.125,
+    2.875,
+    3.3125,
+    5,
+    4.3125,
+    14.4375
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Side L 5x10.125",
+   "volume": 37.96875,
+   "box": [
+    2.125,
+    2.875,
+    5,
+    10,
+    4.3125,
+    14.4375
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Side L 5x10.125",
+   "volume": 37.96875,
+   "box": [
+    2.125,
+    2.875,
+    10,
+    15,
+    4.3125,
+    14.4375
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Side L 1.6875x10.125",
+   "volume": 12.814453,
+   "box": [
+    2.125,
+    2.875,
+    15,
+    16.6875,
+    4.3125,
+    14.4375
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Bottom - Side L 13.625",
+   "volume": 2.554688,
+   "box": [
+    2.875,
+    3,
+    3.1875,
+    16.8125,
+    4.3125,
+    5.8125
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Top - Side L 13.625",
+   "volume": 2.554688,
+   "box": [
+    2.875,
+    3,
+    3.1875,
+    16.8125,
+    12.9375,
+    14.4375
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side R Bottom 14 LP",
+   "volume": 3.142578,
+   "box": [
+    54,
+    55,
+    3,
+    17,
+    4,
+    5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side R Top 14 LP",
+   "volume": 3.142578,
+   "box": [
+    54,
+    55,
+    3,
+    17,
+    13.75,
+    14.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side R Left 10.75 LP",
+   "volume": 2.380859,
+   "box": [
+    54,
+    55,
+    3,
+    4,
+    4,
+    14.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side R Right 10.75 LP",
+   "volume": 2.380859,
+   "box": [
+    54,
+    55,
+    16,
+    17,
+    4,
+    14.75
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Side R 1.6875x10.125",
+   "volume": 12.814453,
+   "box": [
+    54.125,
+    54.875,
+    3.3125,
+    5,
+    4.3125,
+    14.4375
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Side R 5x10.125",
+   "volume": 37.96875,
+   "box": [
+    54.125,
+    54.875,
+    5,
+    10,
+    4.3125,
+    14.4375
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Side R 5x10.125",
+   "volume": 37.96875,
+   "box": [
+    54.125,
+    54.875,
+    10,
+    15,
+    4.3125,
+    14.4375
+   ]
+  },
+  {
+   "name": "Walnut Plank 3/4 - Side R 1.6875x10.125",
+   "volume": 12.814453,
+   "box": [
+    54.125,
+    54.875,
+    15,
+    16.6875,
+    4.3125,
+    14.4375
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Bottom - Side R 13.625",
+   "volume": 2.554688,
+   "box": [
+    54,
+    54.125,
+    3.1875,
+    16.8125,
+    4.3125,
+    5.8125
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Top - Side R 13.625",
+   "volume": 2.554688,
+   "box": [
+    54,
+    54.125,
+    3.1875,
+    16.8125,
+    12.9375,
+    14.4375
+   ]
+  },
+  {
+   "name": "16ga Floor L 15.2188x13.875",
+   "volume": 12.627377,
+   "box": [
+    3.25,
+    18.46875,
+    3,
+    16.875,
+    3.9402,
+    4
+   ]
+  },
+  {
+   "name": "16ga Floor C 19.9375x13.875",
+   "volume": 16.542642,
+   "box": [
+    18.53125,
+    38.46875,
+    3,
+    16.875,
+    3.9402,
+    4
+   ]
+  },
+  {
+   "name": "16ga Floor R 15.2188x13.875",
+   "volume": 12.627377,
+   "box": [
+    38.53125,
+    53.75,
+    3,
+    16.875,
+    3.9402,
+    4
+   ]
+  },
+  {
+   "name": "16ga Divider L 13.9375x9.75",
+   "volume": 8.126259,
+   "box": [
+    18.4701,
+    18.5299,
+    3,
+    16.9375,
+    5,
+    14.75
+   ]
+  },
+  {
+   "name": "16ga Divider R 13.9375x9.75",
+   "volume": 8.126259,
+   "box": [
+    38.4701,
+    38.5299,
+    3,
+    16.9375,
+    5,
+    14.75
+   ]
+  },
+  {
+   "name": "16ga Backer 48.5x12.25 (10 screw holes, 3 x 2in cord holes)",
+   "volume": 34.945353,
+   "box": [
+    4.25,
+    52.75,
+    18,
+    18.0598,
+    3.25,
+    15.5
+   ]
+  }
+ ],
+ "case.cabinet@1, Client A tower": [
+  {
+   "name": "2x2 Leg FL 94.5",
+   "volume": 43.857057,
+   "box": [
+    1,
+    3,
+    1,
+    3,
+    0,
+    94.5
+   ]
+  },
+  {
+   "name": "2x2 Leg FR 94.5",
+   "volume": 43.857057,
+   "box": [
+    39,
+    41,
+    1,
+    3,
+    0,
+    94.5
+   ]
+  },
+  {
+   "name": "2x2 Leg BL 94.5",
+   "volume": 43.857057,
+   "box": [
+    1,
+    3,
+    21,
+    23,
+    0,
+    94.5
+   ]
+  },
+  {
+   "name": "2x2 Leg BR 94.5",
+   "volume": 43.857057,
+   "box": [
+    39,
+    41,
+    21,
+    23,
+    0,
+    94.5
+   ]
+  },
+  {
+   "name": "1x1 Front Top Rail 36",
+   "volume": 8.09625,
+   "box": [
+    3,
+    39,
+    2,
+    3,
+    93.5,
+    94.5
+   ]
+  },
+  {
+   "name": "2x1 Front Bottom Rail 36",
+   "volume": 12.40185,
+   "box": [
+    3,
+    39,
+    2,
+    3,
+    2,
+    4
+   ]
+  },
+  {
+   "name": "2x1 Stile L 26",
+   "volume": 8.956892,
+   "box": [
+    3,
+    5,
+    2,
+    3,
+    4,
+    30
+   ]
+  },
+  {
+   "name": "2x1 Stile R 26",
+   "volume": 8.956892,
+   "box": [
+    37,
+    39,
+    2,
+    3,
+    4,
+    30
+   ]
+  },
+  {
+   "name": "1x1 Front Mid Rail (top of door bay) 36",
+   "volume": 8.09625,
+   "box": [
+    3,
+    39,
+    2,
+    3,
+    30,
+    31
+   ]
+  },
+  {
+   "name": "1x1 Back Top Rail 36",
+   "volume": 8.09625,
+   "box": [
+    3,
+    39,
+    21,
+    22,
+    93.5,
+    94.5
+   ]
+  },
+  {
+   "name": "2x1 Back Bottom Rail 36",
+   "volume": 12.40185,
+   "box": [
+    3,
+    39,
+    21,
+    22,
+    2,
+    4
+   ]
+  },
+  {
+   "name": "2x1 Back Stile L 26",
+   "volume": 8.956892,
+   "box": [
+    3,
+    5,
+    21,
+    22,
+    4,
+    30
+   ]
+  },
+  {
+   "name": "2x1 Back Stile L (open bays) 62.5",
+   "volume": 21.53099,
+   "box": [
+    3,
+    5,
+    21,
+    22,
+    31,
+    93.5
+   ]
+  },
+  {
+   "name": "2x1 Back Stile R 26",
+   "volume": 8.956892,
+   "box": [
+    37,
+    39,
+    21,
+    22,
+    4,
+    30
+   ]
+  },
+  {
+   "name": "2x1 Back Stile R (open bays) 62.5",
+   "volume": 21.53099,
+   "box": [
+    37,
+    39,
+    21,
+    22,
+    31,
+    93.5
+   ]
+  },
+  {
+   "name": "1x1 Back Mid Rail (top of door bay) 36",
+   "volume": 8.09625,
+   "box": [
+    3,
+    39,
+    21,
+    22,
+    30,
+    31
+   ]
+  },
+  {
+   "name": "2x1 Side L Top Rail 18",
+   "volume": 6.200925,
+   "box": [
+    1,
+    3,
+    3,
+    21,
+    93.5,
+    94.5
+   ]
+  },
+  {
+   "name": "2x2 Side L Bottom Rail 18",
+   "volume": 8.353725,
+   "box": [
+    1,
+    3,
+    3,
+    21,
+    2,
+    4
+   ]
+  },
+  {
+   "name": "2x1 Side R Top Rail 18",
+   "volume": 6.200925,
+   "box": [
+    39,
+    41,
+    3,
+    21,
+    93.5,
+    94.5
+   ]
+  },
+  {
+   "name": "2x2 Side R Bottom Rail 18",
+   "volume": 8.353725,
+   "box": [
+    39,
+    41,
+    3,
+    21,
+    2,
+    4
+   ]
+  },
+  {
+   "name": "Ebony Oak Butcher Block Top 42x24x1.5",
+   "volume": 1512,
+   "box": [
+    0,
+    42,
+    0,
+    24,
+    94.5,
+    96
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Front",
+   "volume": 0.331797,
+   "box": [
+    7.14142,
+    10.85858,
+    3,
+    4,
+    94.3804,
+    94.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Front",
+   "volume": 0.331797,
+   "box": [
+    19.14142,
+    22.85858,
+    3,
+    4,
+    94.3804,
+    94.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Front",
+   "volume": 0.331797,
+   "box": [
+    31.14142,
+    34.85858,
+    3,
+    4,
+    94.3804,
+    94.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Back",
+   "volume": 0.331797,
+   "box": [
+    7.14142,
+    10.85858,
+    20,
+    21,
+    94.3804,
+    94.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Back",
+   "volume": 0.331797,
+   "box": [
+    19.14142,
+    22.85858,
+    20,
+    21,
+    94.3804,
+    94.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Back",
+   "volume": 0.331797,
+   "box": [
+    31.14142,
+    34.85858,
+    20,
+    21,
+    94.3804,
+    94.5
+   ]
+  },
+  {
+   "name": "1/8 Flange 1x25 - Door L",
+   "volume": 3.125,
+   "box": [
+    20.5625,
+    21.5625,
+    2,
+    2.125,
+    4.25,
+    29.25
+   ]
+  },
+  {
+   "name": "11ga Magnet Tab 2.5x1.25 under the Rail (both doors) - Door L and R",
+   "volume": 0.37375,
+   "box": [
+    19.75,
+    22.25,
+    2.125,
+    2.2446,
+    28.75,
+    30
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door L Bottom 16.1875 LP",
+   "volume": 3.415606,
+   "box": [
+    4.75,
+    20.9375,
+    1,
+    2,
+    3.75,
+    4.75
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door L Top 16.1875 LP",
+   "volume": 3.415606,
+   "box": [
+    4.75,
+    20.9375,
+    1,
+    2,
+    29.25,
+    30.25
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door L Left 26.5 LP",
+   "volume": 5.734844,
+   "box": [
+    4.75,
+    5.75,
+    1,
+    2,
+    3.75,
+    30.25
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door L Right 26.5 LP",
+   "volume": 5.734844,
+   "box": [
+    19.9375,
+    20.9375,
+    1,
+    2,
+    3.75,
+    30.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door L Bottom 14.1875 LP",
+   "volume": 3.186523,
+   "box": [
+    5.75,
+    19.9375,
+    1,
+    2,
+    4.75,
+    5.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door L Top 14.1875 LP",
+   "volume": 3.186523,
+   "box": [
+    5.75,
+    19.9375,
+    1,
+    2,
+    28.25,
+    29.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door L Left 24.5 LP",
+   "volume": 5.603516,
+   "box": [
+    5.75,
+    6.75,
+    1,
+    2,
+    4.75,
+    29.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door L Right 24.5 LP",
+   "volume": 5.603516,
+   "box": [
+    18.9375,
+    19.9375,
+    1,
+    2,
+    4.75,
+    29.25
+   ]
+  },
+  {
+   "name": "#9 Expanded Mesh 1/8 - Door L 13.5625x23.875",
+   "volume": 40.475586,
+   "box": [
+    6.0625,
+    19.625,
+    1.125,
+    1.25,
+    5.0625,
+    28.9375
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door R Bottom 16.1875 LP",
+   "volume": 3.415606,
+   "box": [
+    21.0625,
+    37.25,
+    1,
+    2,
+    3.75,
+    4.75
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door R Top 16.1875 LP",
+   "volume": 3.415606,
+   "box": [
+    21.0625,
+    37.25,
+    1,
+    2,
+    29.25,
+    30.25
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door R Left 26.5 LP",
+   "volume": 5.734844,
+   "box": [
+    21.0625,
+    22.0625,
+    1,
+    2,
+    3.75,
+    30.25
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door R Right 26.5 LP",
+   "volume": 5.734844,
+   "box": [
+    36.25,
+    37.25,
+    1,
+    2,
+    3.75,
+    30.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door R Bottom 14.1875 LP",
+   "volume": 3.186523,
+   "box": [
+    22.0625,
+    36.25,
+    1,
+    2,
+    4.75,
+    5.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door R Top 14.1875 LP",
+   "volume": 3.186523,
+   "box": [
+    22.0625,
+    36.25,
+    1,
+    2,
+    28.25,
+    29.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door R Left 24.5 LP",
+   "volume": 5.603516,
+   "box": [
+    22.0625,
+    23.0625,
+    1,
+    2,
+    4.75,
+    29.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door R Right 24.5 LP",
+   "volume": 5.603516,
+   "box": [
+    35.25,
+    36.25,
+    1,
+    2,
+    4.75,
+    29.25
+   ]
+  },
+  {
+   "name": "#9 Expanded Mesh 1/8 - Door R 13.5625x23.875",
+   "volume": 40.475586,
+   "box": [
+    22.375,
+    35.9375,
+    1.125,
+    1.25,
+    5.0625,
+    28.9375
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side L Bottom 18 LP",
+   "volume": 4.080078,
+   "box": [
+    2,
+    3,
+    3,
+    21,
+    4,
+    5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side L Top 18 LP",
+   "volume": 4.080078,
+   "box": [
+    2,
+    3,
+    3,
+    21,
+    92.5,
+    93.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side L Left 89.5 LP",
+   "volume": 20.837891,
+   "box": [
+    2,
+    3,
+    3,
+    4,
+    4,
+    93.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side L Right 89.5 LP",
+   "volume": 20.837891,
+   "box": [
+    2,
+    3,
+    20,
+    21,
+    4,
+    93.5
+   ]
+  },
+  {
+   "name": "Ebony Oak Plank 3/4 - Side L 1.1875x88.875",
+   "volume": 79.154297,
+   "box": [
+    2.125,
+    2.875,
+    3.3125,
+    4.5,
+    4.3125,
+    93.1875
+   ]
+  },
+  {
+   "name": "Ebony Oak Plank 3/4 - Side L 5x88.875",
+   "volume": 333.28125,
+   "box": [
+    2.125,
+    2.875,
+    4.5,
+    9.5,
+    4.3125,
+    93.1875
+   ]
+  },
+  {
+   "name": "Ebony Oak Plank 3/4 - Side L 5x88.875",
+   "volume": 333.28125,
+   "box": [
+    2.125,
+    2.875,
+    9.5,
+    14.5,
+    4.3125,
+    93.1875
+   ]
+  },
+  {
+   "name": "Ebony Oak Plank 3/4 - Side L 5x88.875",
+   "volume": 333.28125,
+   "box": [
+    2.125,
+    2.875,
+    14.5,
+    19.5,
+    4.3125,
+    93.1875
+   ]
+  },
+  {
+   "name": "Ebony Oak Plank 3/4 - Side L 1.1875x88.875",
+   "volume": 79.154297,
+   "box": [
+    2.125,
+    2.875,
+    19.5,
+    20.6875,
+    4.3125,
+    93.1875
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Bottom - Side L 17.625",
+   "volume": 3.304688,
+   "box": [
+    2.875,
+    3,
+    3.1875,
+    20.8125,
+    4.3125,
+    5.8125
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Top - Side L 17.625",
+   "volume": 3.304688,
+   "box": [
+    2.875,
+    3,
+    3.1875,
+    20.8125,
+    91.6875,
+    93.1875
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side R Bottom 18 LP",
+   "volume": 4.080078,
+   "box": [
+    39,
+    40,
+    3,
+    21,
+    4,
+    5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side R Top 18 LP",
+   "volume": 4.080078,
+   "box": [
+    39,
+    40,
+    3,
+    21,
+    92.5,
+    93.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side R Left 89.5 LP",
+   "volume": 20.837891,
+   "box": [
+    39,
+    40,
+    3,
+    4,
+    4,
+    93.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side R Right 89.5 LP",
+   "volume": 20.837891,
+   "box": [
+    39,
+    40,
+    20,
+    21,
+    4,
+    93.5
+   ]
+  },
+  {
+   "name": "Ebony Oak Plank 3/4 - Side R 1.1875x88.875",
+   "volume": 79.154297,
+   "box": [
+    39.125,
+    39.875,
+    3.3125,
+    4.5,
+    4.3125,
+    93.1875
+   ]
+  },
+  {
+   "name": "Ebony Oak Plank 3/4 - Side R 5x88.875",
+   "volume": 333.28125,
+   "box": [
+    39.125,
+    39.875,
+    4.5,
+    9.5,
+    4.3125,
+    93.1875
+   ]
+  },
+  {
+   "name": "Ebony Oak Plank 3/4 - Side R 5x88.875",
+   "volume": 333.28125,
+   "box": [
+    39.125,
+    39.875,
+    9.5,
+    14.5,
+    4.3125,
+    93.1875
+   ]
+  },
+  {
+   "name": "Ebony Oak Plank 3/4 - Side R 5x88.875",
+   "volume": 333.28125,
+   "box": [
+    39.125,
+    39.875,
+    14.5,
+    19.5,
+    4.3125,
+    93.1875
+   ]
+  },
+  {
+   "name": "Ebony Oak Plank 3/4 - Side R 1.1875x88.875",
+   "volume": 79.154297,
+   "box": [
+    39.125,
+    39.875,
+    19.5,
+    20.6875,
+    4.3125,
+    93.1875
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Bottom - Side R 17.625",
+   "volume": 3.304688,
+   "box": [
+    39,
+    39.125,
+    3.1875,
+    20.8125,
+    4.3125,
+    5.8125
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Top - Side R 17.625",
+   "volume": 3.304688,
+   "box": [
+    39,
+    39.125,
+    3.1875,
+    20.8125,
+    91.6875,
+    93.1875
+   ]
+  },
+  {
+   "name": "16ga Floor 35.5x17.875",
+   "volume": 37.946838,
+   "box": [
+    3.25,
+    38.75,
+    3,
+    20.875,
+    3.9402,
+    4
+   ]
+  },
+  {
+   "name": "Ebony Oak Shelf 3/4 Shelf 1 35.5x17.6875",
+   "volume": 470.929688,
+   "box": [
+    3.25,
+    38.75,
+    3,
+    20.6875,
+    16.5,
+    17.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Left 16",
+   "volume": 3.75,
+   "box": [
+    3,
+    4,
+    4,
+    20,
+    15.5,
+    16.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Right 16",
+   "volume": 3.75,
+   "box": [
+    38,
+    39,
+    4,
+    20,
+    15.5,
+    16.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Front 34",
+   "volume": 7.96875,
+   "box": [
+    4,
+    38,
+    3,
+    4,
+    15.5,
+    16.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Back 34",
+   "volume": 7.96875,
+   "box": [
+    4,
+    38,
+    20,
+    21,
+    15.5,
+    16.5
+   ]
+  },
+  {
+   "name": "Ebony Oak Shelf 3/4 Open Shelf 1 35.5x17.6875",
+   "volume": 470.929688,
+   "box": [
+    3.25,
+    38.75,
+    3,
+    20.6875,
+    31,
+    31.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 1 Left 16",
+   "volume": 3.75,
+   "box": [
+    3,
+    4,
+    4,
+    20,
+    30,
+    31
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 1 Right 16",
+   "volume": 3.75,
+   "box": [
+    38,
+    39,
+    4,
+    20,
+    30,
+    31
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 1 Front 34",
+   "volume": 7.96875,
+   "box": [
+    4,
+    38,
+    3,
+    4,
+    30,
+    31
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 1 Back 34",
+   "volume": 7.96875,
+   "box": [
+    4,
+    38,
+    20,
+    21,
+    30,
+    31
+   ]
+  },
+  {
+   "name": "Ebony Oak Shelf 3/4 Open Shelf 2 35.5x17.6875",
+   "volume": 470.929688,
+   "box": [
+    3.25,
+    38.75,
+    3,
+    20.6875,
+    42.75,
+    43.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 2 Left 16",
+   "volume": 3.75,
+   "box": [
+    3,
+    4,
+    4,
+    20,
+    41.75,
+    42.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 2 Right 16",
+   "volume": 3.75,
+   "box": [
+    38,
+    39,
+    4,
+    20,
+    41.75,
+    42.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 2 Front 34",
+   "volume": 7.96875,
+   "box": [
+    4,
+    38,
+    3,
+    4,
+    41.75,
+    42.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 2 Back 34",
+   "volume": 7.96875,
+   "box": [
+    4,
+    38,
+    20,
+    21,
+    41.75,
+    42.75
+   ]
+  },
+  {
+   "name": "Ebony Oak Shelf 3/4 Open Shelf 3 35.5x17.6875",
+   "volume": 470.929688,
+   "box": [
+    3.25,
+    38.75,
+    3,
+    20.6875,
+    68.75,
+    69.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 3 Left 16",
+   "volume": 3.75,
+   "box": [
+    3,
+    4,
+    4,
+    20,
+    67.75,
+    68.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 3 Right 16",
+   "volume": 3.75,
+   "box": [
+    38,
+    39,
+    4,
+    20,
+    67.75,
+    68.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 3 Front 34",
+   "volume": 7.96875,
+   "box": [
+    4,
+    38,
+    3,
+    4,
+    67.75,
+    68.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 3 Back 34",
+   "volume": 7.96875,
+   "box": [
+    4,
+    38,
+    20,
+    21,
+    67.75,
+    68.75
+   ]
+  },
+  {
+   "name": "Ebony Oak Shelf 3/4 Open Shelf 4 35.5x17.6875",
+   "volume": 470.929688,
+   "box": [
+    3.25,
+    38.75,
+    3,
+    20.6875,
+    81.25,
+    82
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 4 Left 16",
+   "volume": 3.75,
+   "box": [
+    3,
+    4,
+    4,
+    20,
+    80.25,
+    81.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 4 Right 16",
+   "volume": 3.75,
+   "box": [
+    38,
+    39,
+    4,
+    20,
+    80.25,
+    81.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 4 Front 34",
+   "volume": 7.96875,
+   "box": [
+    4,
+    38,
+    3,
+    4,
+    80.25,
+    81.25
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Open 4 Back 34",
+   "volume": 7.96875,
+   "box": [
+    4,
+    38,
+    20,
+    21,
+    80.25,
+    81.25
+   ]
+  },
+  {
+   "name": "16ga Backer 33.5x91 (20 screw holes, 7 x 2in cord holes, 15x5 cable slot behind the receiver)",
+   "volume": 176.476831,
+   "box": [
+    4.25,
+    37.75,
+    22,
+    22.0598,
+    3.25,
+    94.25
+   ]
+  }
+ ],
+ "case.bar@1, Client C v8": [
+  {
+   "name": "2x2 Leg FL 34.5",
+   "volume": 16.011306,
+   "box": [
+    0,
+    2,
+    1,
+    3,
+    0,
+    34.5
+   ]
+  },
+  {
+   "name": "2x2 Leg FR 34.5",
+   "volume": 16.011306,
+   "box": [
+    80,
+    82,
+    1,
+    3,
+    0,
+    34.5
+   ]
+  },
+  {
+   "name": "2x2 Leg BL 34.5",
+   "volume": 16.011306,
+   "box": [
+    0,
+    2,
+    27,
+    29,
+    0,
+    34.5
+   ]
+  },
+  {
+   "name": "2x2 Leg BR 34.5",
+   "volume": 16.011306,
+   "box": [
+    80,
+    82,
+    27,
+    29,
+    0,
+    34.5
+   ]
+  },
+  {
+   "name": "1x1 Back Top Rail 78",
+   "volume": 17.541876,
+   "box": [
+    2,
+    80,
+    27,
+    28,
+    33.5,
+    34.5
+   ]
+  },
+  {
+   "name": "2x1 Back Bottom Rail 78",
+   "volume": 26.870676,
+   "box": [
+    2,
+    80,
+    27,
+    28,
+    0,
+    2
+   ]
+  },
+  {
+   "name": "2x1 Back Stile L 31.5",
+   "volume": 10.851619,
+   "box": [
+    2,
+    4,
+    27,
+    28,
+    2,
+    33.5
+   ]
+  },
+  {
+   "name": "2x1 Back Stile R 31.5",
+   "volume": 10.851619,
+   "box": [
+    78,
+    80,
+    27,
+    28,
+    2,
+    33.5
+   ]
+  },
+  {
+   "name": "2x1 Side L Top Rail 24",
+   "volume": 8.2679,
+   "box": [
+    0,
+    2,
+    3,
+    27,
+    33.5,
+    34.5
+   ]
+  },
+  {
+   "name": "2x2 Side L Bottom Rail 24",
+   "volume": 11.1383,
+   "box": [
+    0,
+    2,
+    3,
+    27,
+    0,
+    2
+   ]
+  },
+  {
+   "name": "2x1 Side R Top Rail 24",
+   "volume": 8.2679,
+   "box": [
+    80,
+    82,
+    3,
+    27,
+    33.5,
+    34.5
+   ]
+  },
+  {
+   "name": "2x2 Side R Bottom Rail 24",
+   "volume": 11.1383,
+   "box": [
+    80,
+    82,
+    3,
+    27,
+    0,
+    2
+   ]
+  },
+  {
+   "name": "Black Walnut Slab Top 82x30x1.5",
+   "volume": 3690,
+   "box": [
+    0,
+    82,
+    0,
+    30,
+    34.5,
+    36
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Back",
+   "volume": 0.331797,
+   "box": [
+    9.89142,
+    13.60858,
+    26,
+    27,
+    34.3804,
+    34.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Back",
+   "volume": 0.331797,
+   "box": [
+    29.39142,
+    33.10858,
+    26,
+    27,
+    34.3804,
+    34.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Back",
+   "volume": 0.331797,
+   "box": [
+    48.89142,
+    52.60858,
+    26,
+    27,
+    34.3804,
+    34.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Back",
+   "volume": 0.331797,
+   "box": [
+    68.39142,
+    72.10858,
+    26,
+    27,
+    34.3804,
+    34.5
+   ]
+  },
+  {
+   "name": "2x1 Back Stile 2 31.5",
+   "volume": 10.851619,
+   "box": [
+    26.5,
+    28.5,
+    27,
+    28,
+    2,
+    33.5
+   ]
+  },
+  {
+   "name": "2x1 Back Stile 3 31.5",
+   "volume": 10.851619,
+   "box": [
+    53.5,
+    55.5,
+    27,
+    28,
+    2,
+    33.5
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door Bottom 25.5 LP",
+   "volume": 5.509948,
+   "box": [
+    28.25,
+    53.75,
+    1,
+    2,
+    1.75,
+    2.75
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door Top 25.5 LP",
+   "volume": 5.509948,
+   "box": [
+    28.25,
+    53.75,
+    1,
+    2,
+    32.75,
+    33.75
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door Left 32 LP",
+   "volume": 6.971771,
+   "box": [
+    28.25,
+    29.25,
+    1,
+    2,
+    1.75,
+    33.75
+   ]
+  },
+  {
+   "name": "1x1 Tube - Door Right 32 LP",
+   "volume": 6.971771,
+   "box": [
+    52.75,
+    53.75,
+    1,
+    2,
+    1.75,
+    33.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door Bottom 23.5 LP",
+   "volume": 5.369141,
+   "box": [
+    29.25,
+    52.75,
+    1,
+    2,
+    2.75,
+    3.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door Top 23.5 LP",
+   "volume": 5.369141,
+   "box": [
+    29.25,
+    52.75,
+    1,
+    2,
+    31.75,
+    32.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door Left 30 LP",
+   "volume": 6.892578,
+   "box": [
+    29.25,
+    30.25,
+    1,
+    2,
+    2.75,
+    32.75
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Door Right 30 LP",
+   "volume": 6.892578,
+   "box": [
+    51.75,
+    52.75,
+    1,
+    2,
+    2.75,
+    32.75
+   ]
+  },
+  {
+   "name": "#9 Expanded Mesh 1/8 - Door 22.875x29.375",
+   "volume": 83.994141,
+   "box": [
+    29.5625,
+    52.4375,
+    1.125,
+    1.25,
+    3.0625,
+    32.4375
+   ]
+  },
+  {
+   "name": "11ga Magnet Tab 1.25x1.5 - Door",
+   "volume": 0.22425,
+   "box": [
+    28.5,
+    29.75,
+    2.125,
+    2.2446,
+    17,
+    18.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side L Bottom 24 LP",
+   "volume": 5.486328,
+   "box": [
+    1,
+    2,
+    3,
+    27,
+    2,
+    3
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side L Top 24 LP",
+   "volume": 5.486328,
+   "box": [
+    1,
+    2,
+    3,
+    27,
+    32.5,
+    33.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side L Left 31.5 LP",
+   "volume": 7.244141,
+   "box": [
+    1,
+    2,
+    3,
+    4,
+    2,
+    33.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side L Right 31.5 LP",
+   "volume": 7.244141,
+   "box": [
+    1,
+    2,
+    26,
+    27,
+    2,
+    33.5
+   ]
+  },
+  {
+   "name": "16ga HRPO Panel - Side L 23.375x30.875",
+   "volume": 43.157847,
+   "box": [
+    1.125,
+    1.1848,
+    3.3125,
+    26.6875,
+    2.3125,
+    33.1875
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Bottom - Side L 23.625",
+   "volume": 4.429688,
+   "box": [
+    1.1848,
+    1.3098,
+    3.1875,
+    26.8125,
+    2.3125,
+    3.8125
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Top - Side L 23.625",
+   "volume": 4.429688,
+   "box": [
+    1.1848,
+    1.3098,
+    3.1875,
+    26.8125,
+    31.6875,
+    33.1875
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side R Bottom 24 LP",
+   "volume": 5.486328,
+   "box": [
+    80,
+    81,
+    3,
+    27,
+    2,
+    3
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side R Top 24 LP",
+   "volume": 5.486328,
+   "box": [
+    80,
+    81,
+    3,
+    27,
+    32.5,
+    33.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side R Left 31.5 LP",
+   "volume": 7.244141,
+   "box": [
+    80,
+    81,
+    3,
+    4,
+    2,
+    33.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle - Side R Right 31.5 LP",
+   "volume": 7.244141,
+   "box": [
+    80,
+    81,
+    26,
+    27,
+    2,
+    33.5
+   ]
+  },
+  {
+   "name": "16ga HRPO Panel - Side R 23.375x30.875",
+   "volume": 43.157847,
+   "box": [
+    80.8152,
+    80.875,
+    3.3125,
+    26.6875,
+    2.3125,
+    33.1875
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Bottom - Side R 23.625",
+   "volume": 4.429688,
+   "box": [
+    80.6902,
+    80.8152,
+    3.1875,
+    26.8125,
+    2.3125,
+    3.8125
+   ]
+  },
+  {
+   "name": "1/8x1.5 Strap Top - Side R 23.625",
+   "volume": 4.429688,
+   "box": [
+    80.6902,
+    80.8152,
+    3.1875,
+    26.8125,
+    31.6875,
+    33.1875
+   ]
+  },
+  {
+   "name": "16ga Floor C 26.4402x23.875",
+   "volume": 37.749335,
+   "box": [
+    27.7799,
+    54.2201,
+    3,
+    26.875,
+    1.9402,
+    2
+   ]
+  },
+  {
+   "name": "16ga Divider L 23.9375x30.5",
+   "volume": 43.659606,
+   "box": [
+    27.4701,
+    27.5299,
+    3,
+    26.9375,
+    3,
+    33.5
+   ]
+  },
+  {
+   "name": "16ga Divider R 23.9375x30.5",
+   "volume": 43.659606,
+   "box": [
+    54.4701,
+    54.5299,
+    3,
+    26.9375,
+    3,
+    33.5
+   ]
+  },
+  {
+   "name": "16ga Backer 75.5x33 (20 screw holes)",
+   "volume": 148.955468,
+   "box": [
+    3.25,
+    78.75,
+    28,
+    28.0598,
+    1.25,
+    34.25
+   ]
+  },
+  {
+   "name": "1x1 Front Top Rail 25",
+   "volume": 5.622396,
+   "box": [
+    28.5,
+    53.5,
+    2,
+    3,
+    33.5,
+    34.5
+   ]
+  },
+  {
+   "name": "2x1 Front Bottom Rail 25",
+   "volume": 8.612396,
+   "box": [
+    28.5,
+    53.5,
+    2,
+    3,
+    0,
+    2
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Front",
+   "volume": 0.331797,
+   "box": [
+    30.80809,
+    34.52525,
+    3,
+    4,
+    34.3804,
+    34.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Front",
+   "volume": 0.331797,
+   "box": [
+    39.14142,
+    42.85858,
+    3,
+    4,
+    34.3804,
+    34.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Front",
+   "volume": 0.331797,
+   "box": [
+    47.47475,
+    51.19191,
+    3,
+    4,
+    34.3804,
+    34.5
+   ]
+  },
+  {
+   "name": "2x1 Stile 2 34.5",
+   "volume": 11.885106,
+   "box": [
+    26.5,
+    28.5,
+    2,
+    3,
+    0,
+    34.5
+   ]
+  },
+  {
+   "name": "2x1 Top Depth Rail 2 24",
+   "volume": 8.2679,
+   "box": [
+    26.5,
+    28.5,
+    3,
+    27,
+    33.5,
+    34.5
+   ]
+  },
+  {
+   "name": "2x1 Bottom Depth Rail 2 24",
+   "volume": 8.2679,
+   "box": [
+    26.5,
+    28.5,
+    3,
+    27,
+    0,
+    1
+   ]
+  },
+  {
+   "name": "2x1 Stile 3 34.5",
+   "volume": 11.885106,
+   "box": [
+    53.5,
+    55.5,
+    2,
+    3,
+    0,
+    34.5
+   ]
+  },
+  {
+   "name": "2x1 Top Depth Rail 3 24",
+   "volume": 8.2679,
+   "box": [
+    53.5,
+    55.5,
+    3,
+    27,
+    33.5,
+    34.5
+   ]
+  },
+  {
+   "name": "2x1 Bottom Depth Rail 3 24",
+   "volume": 8.2679,
+   "box": [
+    53.5,
+    55.5,
+    3,
+    27,
+    0,
+    1
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Side L",
+   "volume": 0.331797,
+   "box": [
+    2,
+    3,
+    6.14142,
+    9.85858,
+    34.3804,
+    34.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Depth Rail 2",
+   "volume": 0.331797,
+   "box": [
+    25.5,
+    26.5,
+    6.14142,
+    9.85858,
+    34.3804,
+    34.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Depth Rail 3",
+   "volume": 0.331797,
+   "box": [
+    55.5,
+    56.5,
+    6.14142,
+    9.85858,
+    34.3804,
+    34.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Side R",
+   "volume": 0.331797,
+   "box": [
+    79,
+    80,
+    6.14142,
+    9.85858,
+    34.3804,
+    34.5
+   ]
+  }
+ ],
+ "table.conference@1, house defaults": [
+  {
+   "name": "1/4 Pedestal Face Outside 36x27",
+   "volume": 67.912587,
+   "box": [
+    15.60052,
+    15.85052,
+    3,
+    39,
+    0.5,
+    27.5
+   ]
+  },
+  {
+   "name": "1/4 Pedestal Face Inside 36x27",
+   "volume": 67.912587,
+   "box": [
+    19.35052,
+    19.60052,
+    3,
+    39,
+    0.5,
+    27.5
+   ]
+  },
+  {
+   "name": "1/4 Pedestal Foot Plate 3.752x3.5",
+   "volume": 3.282966,
+   "box": [
+    15.85052,
+    19.35052,
+    35.24804,
+    39,
+    0.5,
+    0.75
+   ]
+  },
+  {
+   "name": "1/4 Pedestal Top Plate 3.752x3.5",
+   "volume": 3.233878,
+   "box": [
+    15.85052,
+    19.35052,
+    26.24804,
+    30,
+    27.25,
+    27.5
+   ]
+  },
+  {
+   "name": "1/4 Pedestal Top Plate 3.752x3.5",
+   "volume": 3.233879,
+   "box": [
+    15.85052,
+    19.35052,
+    12,
+    15.75196,
+    27.25,
+    27.5
+   ]
+  },
+  {
+   "name": "1/4 Pedestal Foot Plate 3.752x3.5",
+   "volume": 3.282967,
+   "box": [
+    15.85052,
+    19.35052,
+    3,
+    6.75196,
+    0.5,
+    0.75
+   ]
+  },
+  {
+   "name": "1/8 Pedestal Side Wrap right 34.5534x3.5",
+   "volume": 15.117116,
+   "box": [
+    15.85052,
+    19.35052,
+    25.83373,
+    39,
+    0.75,
+    27.25
+   ]
+  },
+  {
+   "name": "1/8 Pedestal Side Wrap top 11.2461x3.5",
+   "volume": 4.920159,
+   "box": [
+    15.85052,
+    19.35052,
+    15.62696,
+    26.37304,
+    26.875,
+    27.25
+   ]
+  },
+  {
+   "name": "1/8 Pedestal Side Wrap left 34.5534x3.5",
+   "volume": 15.117116,
+   "box": [
+    15.85052,
+    19.35052,
+    3,
+    16.16627,
+    0.75,
+    27.25
+   ]
+  },
+  {
+   "name": "1/8 Pedestal Side Wrap bottom 29.2461x3.5",
+   "volume": 12.795159,
+   "box": [
+    15.85052,
+    19.35052,
+    6.62696,
+    35.37304,
+    0.75,
+    1.125
+   ]
+  },
+  {
+   "name": "1/8 Pedestal Side Wrap window 55.9068x3.5",
+   "volume": 24.459239,
+   "box": [
+    15.85052,
+    19.35052,
+    15.08797,
+    26.91204,
+    4.13029,
+    23.01912
+   ]
+  },
+  {
+   "name": "3/16 Archway Bracket Base Plate 11.5112x18.6388",
+   "volume": 23.133234,
+   "box": [
+    19.60052,
+    19.78802,
+    15.24441,
+    26.75559,
+    4.2553,
+    22.89412
+   ]
+  },
+  {
+   "name": "3/16 Archway Bracket Arm 6x18.6388",
+   "volume": 12.888573,
+   "box": [
+    19.78802,
+    25.78802,
+    20.5625,
+    20.75,
+    4.2553,
+    22.89412
+   ]
+  },
+  {
+   "name": "3/16 Archway Bracket Arm 6x18.6388",
+   "volume": 12.888573,
+   "box": [
+    19.78802,
+    25.78802,
+    21.25,
+    21.4375,
+    4.2553,
+    22.89412
+   ]
+  },
+  {
+   "name": "1/4 Pedestal Outer Plate 11.5112x18.6388",
+   "volume": 30.844312,
+   "box": [
+    15.35052,
+    15.60052,
+    15.24441,
+    26.75559,
+    4.2553,
+    22.89412
+   ]
+  },
+  {
+   "name": "1/4 Pedestal Face Outside 36x27",
+   "volume": 67.912587,
+   "box": [
+    104.14948,
+    104.39948,
+    3,
+    39,
+    0.5,
+    27.5
+   ]
+  },
+  {
+   "name": "1/4 Pedestal Face Inside 36x27",
+   "volume": 67.912587,
+   "box": [
+    100.39948,
+    100.64948,
+    3,
+    39,
+    0.5,
+    27.5
+   ]
+  },
+  {
+   "name": "1/4 Pedestal Foot Plate 3.752x3.5",
+   "volume": 3.282966,
+   "box": [
+    100.64948,
+    104.14948,
+    3,
+    6.75196,
+    0.5,
+    0.75
+   ]
+  },
+  {
+   "name": "1/4 Pedestal Top Plate 3.752x3.5",
+   "volume": 3.233878,
+   "box": [
+    100.64948,
+    104.14948,
+    12,
+    15.75196,
+    27.25,
+    27.5
+   ]
+  },
+  {
+   "name": "1/4 Pedestal Top Plate 3.752x3.5",
+   "volume": 3.233879,
+   "box": [
+    100.64948,
+    104.14948,
+    26.24804,
+    30,
+    27.25,
+    27.5
+   ]
+  },
+  {
+   "name": "1/4 Pedestal Foot Plate 3.752x3.5",
+   "volume": 3.282967,
+   "box": [
+    100.64948,
+    104.14948,
+    35.24804,
+    39,
+    0.5,
+    0.75
+   ]
+  },
+  {
+   "name": "1/8 Pedestal Side Wrap right 34.5534x3.5",
+   "volume": 15.117116,
+   "box": [
+    100.64948,
+    104.14948,
+    3,
+    16.16627,
+    0.75,
+    27.25
+   ]
+  },
+  {
+   "name": "1/8 Pedestal Side Wrap top 11.2461x3.5",
+   "volume": 4.920159,
+   "box": [
+    100.64948,
+    104.14948,
+    15.62696,
+    26.37304,
+    26.875,
+    27.25
+   ]
+  },
+  {
+   "name": "1/8 Pedestal Side Wrap left 34.5534x3.5",
+   "volume": 15.117116,
+   "box": [
+    100.64948,
+    104.14948,
+    25.83373,
+    39,
+    0.75,
+    27.25
+   ]
+  },
+  {
+   "name": "1/8 Pedestal Side Wrap bottom 29.2461x3.5",
+   "volume": 12.795159,
+   "box": [
+    100.64948,
+    104.14948,
+    6.62696,
+    35.37304,
+    0.75,
+    1.125
+   ]
+  },
+  {
+   "name": "1/8 Pedestal Side Wrap window 55.9068x3.5",
+   "volume": 24.459239,
+   "box": [
+    100.64948,
+    104.14948,
+    15.08796,
+    26.91203,
+    4.13029,
+    23.01912
+   ]
+  },
+  {
+   "name": "3/16 Archway Bracket Base Plate 11.5112x18.6388",
+   "volume": 23.133234,
+   "box": [
+    100.21198,
+    100.39948,
+    15.24441,
+    26.75559,
+    4.2553,
+    22.89412
+   ]
+  },
+  {
+   "name": "3/16 Archway Bracket Arm 6x18.6388",
+   "volume": 12.888573,
+   "box": [
+    94.21198,
+    100.21198,
+    21.25,
+    21.4375,
+    4.2553,
+    22.89412
+   ]
+  },
+  {
+   "name": "3/16 Archway Bracket Arm 6x18.6388",
+   "volume": 12.888573,
+   "box": [
+    94.21198,
+    100.21198,
+    20.5625,
+    20.75,
+    4.2553,
+    22.89412
+   ]
+  },
+  {
+   "name": "1/4 Pedestal Outer Plate 11.5112x18.6388",
+   "volume": 30.844312,
+   "box": [
+    104.39948,
+    104.64948,
+    15.24441,
+    26.75559,
+    4.2553,
+    22.89412
+   ]
+  },
+  {
+   "name": "1/4 Archway 10 and 12 ft 77.3204x18.0978",
+   "volume": 178.117598,
+   "box": [
+    21.33982,
+    98.66018,
+    20.3125,
+    20.5625,
+    4.7963,
+    22.89412
+   ]
+  },
+  {
+   "name": "1/4 Archway 10 and 12 ft 77.3204x18.0978",
+   "volume": 178.117598,
+   "box": [
+    21.33982,
+    98.66018,
+    21.4375,
+    21.6875,
+    4.7963,
+    22.89412
+   ]
+  },
+  {
+   "name": "2x1x1/8 Channel Front - 45 miter both ends, 96 LP",
+   "volume": 44.339844,
+   "box": [
+    12,
+    108,
+    8,
+    9,
+    27.5,
+    29.5
+   ]
+  },
+  {
+   "name": "2x1x1/8 Channel Back - 45 miter both ends, 96 LP",
+   "volume": 44.339844,
+   "box": [
+    12,
+    108,
+    33,
+    34,
+    27.5,
+    29.5
+   ]
+  },
+  {
+   "name": "2x1x1/8 Channel Left - 45 miter both ends, 26 LP",
+   "volume": 11.527344,
+   "box": [
+    12,
+    13,
+    8,
+    34,
+    27.5,
+    29.5
+   ]
+  },
+  {
+   "name": "2x1x1/8 Channel Right - 45 miter both ends, 26 LP",
+   "volume": 11.527344,
+   "box": [
+    107,
+    108,
+    8,
+    34,
+    27.5,
+    29.5
+   ]
+  },
+  {
+   "name": "1/4 Mounting Plate 24x4 (2x 3/4 x 1-1/4 slots)",
+   "volume": 23.591607,
+   "box": [
+    15.60052,
+    19.60052,
+    9,
+    33,
+    27.5,
+    27.75
+   ]
+  },
+  {
+   "name": "1/4 Mounting Plate 24x4 (2x 3/4 x 1-1/4 slots)",
+   "volume": 23.591607,
+   "box": [
+    100.39948,
+    104.39948,
+    9,
+    33,
+    27.5,
+    27.75
+   ]
+  },
+  {
+   "name": "2x1 Stringer Front 94, notched over the 2 mounting plates",
+   "volume": 31.722226,
+   "box": [
+    13,
+    107,
+    16,
+    17,
+    27.5,
+    29.5
+   ]
+  },
+  {
+   "name": "2x1 Stringer Back 94, notched over the 2 mounting plates",
+   "volume": 31.722226,
+   "box": [
+    13,
+    107,
+    25,
+    26,
+    27.5,
+    29.5
+   ]
+  },
+  {
+   "name": "2x1 Cross 7",
+   "volume": 2.411471,
+   "box": [
+    19.60052,
+    20.60052,
+    9,
+    16,
+    27.5,
+    29.5
+   ]
+  },
+  {
+   "name": "2x1 Cross 8",
+   "volume": 2.755967,
+   "box": [
+    19.60052,
+    20.60052,
+    17,
+    25,
+    27.5,
+    29.5
+   ]
+  },
+  {
+   "name": "2x1 Cross 7",
+   "volume": 2.411471,
+   "box": [
+    19.60052,
+    20.60052,
+    26,
+    33,
+    27.5,
+    29.5
+   ]
+  },
+  {
+   "name": "2x1 Cross 7",
+   "volume": 2.411471,
+   "box": [
+    99.39948,
+    100.39948,
+    9,
+    16,
+    27.5,
+    29.5
+   ]
+  },
+  {
+   "name": "2x1 Cross 8",
+   "volume": 2.755967,
+   "box": [
+    99.39948,
+    100.39948,
+    17,
+    25,
+    27.5,
+    29.5
+   ]
+  },
+  {
+   "name": "2x1 Cross 7",
+   "volume": 2.411471,
+   "box": [
+    99.39948,
+    100.39948,
+    26,
+    33,
+    27.5,
+    29.5
+   ]
+  },
+  {
+   "name": "Black Walnut Slab Top 117x39x1.5",
+   "volume": 6844.5,
+   "box": [
+    1.5,
+    118.5,
+    1.5,
+    40.5,
+    29.5,
+    31
+   ]
+  }
+ ],
+ "table.leg@1, house defaults": [
+  {
+   "name": "2x2 Leg FL 14.375",
+   "volume": 6.671378,
+   "box": [
+    1,
+    3,
+    1,
+    3,
+    0,
+    14.375
+   ]
+  },
+  {
+   "name": "1/8 End Cap 2x2 FL (top of leg, R32)",
+   "volume": 0.5,
+   "box": [
+    1,
+    3,
+    1,
+    3,
+    14.375,
+    14.5
+   ]
+  },
+  {
+   "name": "2x2 Leg FR 14.375",
+   "volume": 6.671378,
+   "box": [
+    45,
+    47,
+    1,
+    3,
+    0,
+    14.375
+   ]
+  },
+  {
+   "name": "1/8 End Cap 2x2 FR (top of leg, R32)",
+   "volume": 0.5,
+   "box": [
+    45,
+    47,
+    1,
+    3,
+    14.375,
+    14.5
+   ]
+  },
+  {
+   "name": "2x2 Leg BL 14.375",
+   "volume": 6.671378,
+   "box": [
+    1,
+    3,
+    21,
+    23,
+    0,
+    14.375
+   ]
+  },
+  {
+   "name": "1/8 End Cap 2x2 BL (top of leg, R32)",
+   "volume": 0.5,
+   "box": [
+    1,
+    3,
+    21,
+    23,
+    14.375,
+    14.5
+   ]
+  },
+  {
+   "name": "2x2 Leg BR 14.375",
+   "volume": 6.671378,
+   "box": [
+    45,
+    47,
+    21,
+    23,
+    0,
+    14.375
+   ]
+  },
+  {
+   "name": "1/8 End Cap 2x2 BR (top of leg, R32)",
+   "volume": 0.5,
+   "box": [
+    45,
+    47,
+    21,
+    23,
+    14.375,
+    14.5
+   ]
+  },
+  {
+   "name": "2x1 Frame Front - 45 miter both ends, 46 LP",
+   "volume": 15.502313,
+   "box": [
+    1,
+    47,
+    1,
+    2,
+    14.5,
+    16.5
+   ]
+  },
+  {
+   "name": "2x1 Frame Back - 45 miter both ends, 46 LP",
+   "volume": 15.502313,
+   "box": [
+    1,
+    47,
+    22,
+    23,
+    14.5,
+    16.5
+   ]
+  },
+  {
+   "name": "2x1 Frame Left - 45 miter both ends, 22 LP",
+   "volume": 7.234413,
+   "box": [
+    1,
+    2,
+    1,
+    23,
+    14.5,
+    16.5
+   ]
+  },
+  {
+   "name": "2x1 Frame Right - 45 miter both ends, 22 LP",
+   "volume": 7.234413,
+   "box": [
+    46,
+    47,
+    1,
+    23,
+    14.5,
+    16.5
+   ]
+  },
+  {
+   "name": "Black Walnut Butcher Block Top 48x24x1.5",
+   "volume": 1728,
+   "box": [
+    0,
+    48,
+    0,
+    24,
+    16.5,
+    18
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Front",
+   "volume": 0.331797,
+   "box": [
+    7.47475,
+    11.19191,
+    2,
+    3,
+    16.3804,
+    16.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Back",
+   "volume": 0.331797,
+   "box": [
+    7.47475,
+    11.19191,
+    21,
+    22,
+    16.3804,
+    16.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Front",
+   "volume": 0.331797,
+   "box": [
+    22.14142,
+    25.85858,
+    2,
+    3,
+    16.3804,
+    16.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Back",
+   "volume": 0.331797,
+   "box": [
+    22.14142,
+    25.85858,
+    21,
+    22,
+    16.3804,
+    16.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Front",
+   "volume": 0.331797,
+   "box": [
+    36.80809,
+    40.52525,
+    2,
+    3,
+    16.3804,
+    16.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Back",
+   "volume": 0.331797,
+   "box": [
+    36.80809,
+    40.52525,
+    21,
+    22,
+    16.3804,
+    16.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Left",
+   "volume": 0.331797,
+   "box": [
+    2,
+    3,
+    5.14142,
+    8.85858,
+    16.3804,
+    16.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Right",
+   "volume": 0.331797,
+   "box": [
+    45,
+    46,
+    5.14142,
+    8.85858,
+    16.3804,
+    16.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Left",
+   "volume": 0.331797,
+   "box": [
+    2,
+    3,
+    15.14142,
+    18.85858,
+    16.3804,
+    16.5
+   ]
+  },
+  {
+   "name": "11ga Top Gusset 3.72x1 Right",
+   "volume": 0.331797,
+   "box": [
+    45,
+    46,
+    15.14142,
+    18.85858,
+    16.3804,
+    16.5
+   ]
+  },
+  {
+   "name": "2x1 Low Rail Front 42",
+   "volume": 14.468825,
+   "box": [
+    3,
+    45,
+    1,
+    3,
+    1.5,
+    2.5
+   ]
+  },
+  {
+   "name": "2x1 Low Rail Back 42",
+   "volume": 14.468825,
+   "box": [
+    3,
+    45,
+    21,
+    23,
+    1.5,
+    2.5
+   ]
+  },
+  {
+   "name": "2x1 Low Rail Left 18",
+   "volume": 6.200925,
+   "box": [
+    1,
+    3,
+    3,
+    21,
+    1.5,
+    2.5
+   ]
+  },
+  {
+   "name": "2x1 Low Rail Right 18",
+   "volume": 6.200925,
+   "box": [
+    45,
+    47,
+    3,
+    21,
+    1.5,
+    2.5
+   ]
+  },
+  {
+   "name": "Black Walnut Butcher Block Shelf 41.5x17.875x1.5",
+   "volume": 1112.71875,
+   "box": [
+    3.25,
+    44.75,
+    3,
+    20.875,
+    2.5,
+    4
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Left 16",
+   "volume": 3.75,
+   "box": [
+    3,
+    4,
+    4,
+    20,
+    1.5,
+    2.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Right 16",
+   "volume": 3.75,
+   "box": [
+    44,
+    45,
+    4,
+    20,
+    1.5,
+    2.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Front 40",
+   "volume": 9.375,
+   "box": [
+    4,
+    44,
+    3,
+    4,
+    1.5,
+    2.5
+   ]
+  },
+  {
+   "name": "1x1x1/8 Angle Shelf Ledger Back 40",
+   "volume": 9.375,
+   "box": [
+    4,
+    44,
+    20,
+    21,
+    1.5,
+    2.5
+   ]
+  }
+ ]
+}

@@ -1,0 +1,114 @@
+// V1 item 3 (14 Dec 2026): the sketcher screen. A design's sketches (lines, arcs and circles on points, held by locks) are
+// drawn to scale; the server's solver (the planegcs WASM, loaded on its first solve, never in the page) says what can still
+// move and which locks fight; a point is dragged through the locks, so it goes only where they let it.
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { DrawnSketch } from "@gerarden-cad/core/sketch";
+import { newSketch, rectangle } from "@gerarden-cad/core/sketch-tools";
+
+interface Solved { status: string; message: string; loose: string[]; fights: string[] }
+const NO_SOLVER = "The app could not get an answer from its server. Try again.";
+const q = (n: number) => Math.round(n * 1e4) / 1e4;
+
+/** A new sketch's name: Sketch 1, Sketch 2 and on, the first not in use. */
+export const nextSketchName = (names: readonly string[]) => { let n = 1; while (names.includes(`Sketch ${n}`)) n++; return `Sketch ${n}`; };
+/** A new sketch: a 6 by 4 inch rectangle on the front, nothing locked yet. */
+export const startSketch = (name: string): DrawnSketch => rectangle(newSketch(name, "front", [0, 0, 0]), [0, 0], [6, 4]).sketch;
+
+async function solve(sketch: DrawnSketch, drag?: { point: string; to: [number, number] }): Promise<(Solved & { sketch: DrawnSketch }) | string> {
+  try {
+    const r = await fetch("/api/solve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sketch, ...(drag ? { drag } : {}) }) });
+    const a = (await r.json()) as { ok: boolean; refusal?: string } & Solved & { sketch: DrawnSketch };
+    return a.ok ? a : `The sketch was refused: ${a.refusal}`;
+  } catch { return NO_SOLVER; }
+}
+
+/** The design's sketches, each drawn to scale with its points to drag and the solver's words under it. */
+export function Sketcher({ sketches, onPut, onNew, onTakeOut }: {
+  sketches: DrawnSketch[];
+  /** A sketch changed (a point dragged): the old one and the new one. */
+  onPut: (was: DrawnSketch, now: DrawnSketch) => void;
+  onNew: () => void; onTakeOut: (s: DrawnSketch) => void;
+}) {
+  return (
+    <section class="sketcher" aria-label="Sketches">
+      <div class="sketcher-head"><b>Sketches</b><button onClick={onNew}>New sketch</button></div>
+      {sketches.length === 0 && <p class="hint">A sketch is lines, arcs and circles held by locks. Start one, then drag its corners.</p>}
+      {sketches.map((s) => <SketchCard key={s.name} s={s} onPut={onPut} onTakeOut={() => onTakeOut(s)} />)}
+    </section>
+  );
+}
+
+function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: DrawnSketch, now: DrawnSketch) => void; onTakeOut: () => void }) {
+  const [said, setSaid] = useState<Solved | null>(null);
+  const [error, setError] = useState("");
+  const drag = useRef<{ point: string; busy: boolean; last: [number, number] | null } | null>(null);
+  const svg = useRef<SVGSVGElement>(null);
+  const key = JSON.stringify(s);
+  // What the solver says about the sketch as it is, asked again whenever it changes.
+  useEffect(() => {
+    let live = true;
+    void solve(s).then((a) => { if (!live) return; if (typeof a === "string") { setError(a); setSaid(null); } else { setError(""); setSaid(a); } });
+    return () => { live = false; };
+  }, [key]);
+
+  const pts = Object.values(s.points);
+  const circles = Object.values(s.items).flatMap((i) => ("circle" in i ? [{ c: s.points[i.circle]!, r: i.d / 2 }] : []));
+  const xs = [...pts.map((p) => p[0]), ...circles.flatMap(({ c, r }) => [c[0] - r, c[0] + r])], ys = [...pts.map((p) => p[1]), ...circles.flatMap(({ c, r }) => [c[1] - r, c[1] + r])];
+  const pad = 0.6, x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
+  const w = x1 - x0, h = y1 - y0, X = (x: number) => x - x0, Y = (y: number) => y1 - y;
+  const loose = new Set(said?.loose ?? []);
+
+  /** The pointer's place in the sketch's inches. */
+  const at = (e: PointerEvent): [number, number] => {
+    const r = svg.current!.getBoundingClientRect();
+    return [x0 + ((e.clientX - r.left) / r.width) * w, y1 - ((e.clientY - r.top) / r.height) * h];
+  };
+  // One solve at a time while dragging: the last place the pointer reached is asked for when the one before is back.
+  const pull = async (d: NonNullable<typeof drag.current>, last: [number, number]) => {
+    d.last = last;
+    if (d.busy) return;
+    d.busy = true;
+    while (d.last) {
+      const to = d.last; d.last = null;
+      const a = await solve(s, { point: d.point, to: [q(to[0]), q(to[1])] });
+      if (typeof a === "string") { setError(a); break; }
+      setError(""); setSaid(a);
+      onPut(s, a.sketch);
+      s = a.sketch;
+    }
+    d.busy = false;
+  };
+
+  const arcPath = (c: [number, number], a: [number, number], b: [number, number]) => {
+    const r = Math.hypot(a[0] - c[0], a[1] - c[1]);
+    const ta = Math.atan2(a[1] - c[1], a[0] - c[0]);
+    let span = Math.atan2(b[1] - c[1], b[0] - c[0]) - ta;
+    if (span <= 0) span += 2 * Math.PI;
+    return `M${X(a[0])},${Y(a[1])} A${r},${r} 0 ${span > Math.PI ? 1 : 0} 0 ${X(b[0])},${Y(b[1])}`;
+  };
+  const ratio = Math.max(w / 300, h / 220);
+  const dot = 5 * ratio;
+  return (
+    <div class="sketch-card">
+      <div class="sketch-card-head"><b>{s.name}</b><span class="plane">on the {s.plane}</span><button onClick={onTakeOut}>Take out</button></div>
+      <svg ref={svg} class="sketch-view sketcher-view" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${s.name}: ${Object.keys(s.points).length} points, ${Object.keys(s.items).length} lines, arcs and circles`}
+        style={{ width: "100%", maxHeight: "260px", touchAction: "none" }}>
+        {Object.entries(s.items).map(([id, i]) => {
+          const cls = i.construction ? "item construction" : "item";
+          if ("line" in i) return <line key={id} class={cls} x1={X(s.points[i.line[0]]![0])} y1={Y(s.points[i.line[0]]![1])} x2={X(s.points[i.line[1]]![0])} y2={Y(s.points[i.line[1]]![1])} />;
+          if ("arc" in i) return <path key={id} class={`${cls} arc`} fill="none" d={arcPath(s.points[i.arc[0]]!, s.points[i.arc[1]]!, s.points[i.arc[2]]!)} />;
+          const c = s.points[i.circle]!;
+          return <circle key={id} class={`${cls} round`} fill="none" cx={X(c[0])} cy={Y(c[1])} r={i.d / 2} />;
+        })}
+        {Object.entries(s.points).map(([id, p]) => (
+          <circle key={id} class={loose.has(id) ? "pt loose" : "pt"} data-point={id} data-x={q(p[0])} data-y={q(p[1])} cx={X(p[0])} cy={Y(p[1])} r={dot}
+            tabIndex={0} aria-label={`Point ${id} at ${q(p[0])}, ${q(p[1])}`}
+            onPointerDown={(e) => { (e.target as Element).setPointerCapture(e.pointerId); drag.current = { point: id, busy: false, last: null }; e.preventDefault(); }}
+            onPointerMove={(e) => { if (drag.current?.point === id) void pull(drag.current, at(e)); }}
+            onPointerUp={() => { drag.current = null; }} />
+        ))}
+      </svg>
+      {error ? <p class="error" role="alert">{error}</p> : <p class={said?.status === "solved" ? "solved" : said ? "solved bad" : "solved"} role="status">{said ? said.message : "Solving..."}</p>}
+    </div>
+  );
+}

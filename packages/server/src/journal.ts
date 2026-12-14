@@ -1,0 +1,556 @@
+// The job journal ("capture data now", Dave 2026-12-08). A permanent record of
+// every design version, check result, set of files made, shop correction,
+// customer change and approval, each with who and why, so the golden jobs can
+// later become the exam and the training data for our own model.
+//
+// Kept on this computer only: <data>/journal/<job>.jsonl, where <data> is
+// IVALDI_DATA if set, else data/ in the repo (git ignores it: customer designs
+// never go in the repo). One JSON object per line, append only: a line is
+// never rewritten or deleted. Each entry carries the sha256 of the line
+// before it (prev), so a line changed or taken out after the fact is found
+// (verify). Money is never kept here (it lives on the
+// pricing side, server-only), so a cost, rate, margin, price, markup or labour
+// key anywhere in an entry is refused. Node only: the app never imports this.
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { buildDesign, checkDesign, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
+import { failed, runChecks } from "@gerarden-cad/geom";
+
+const ROOT = path.resolve(import.meta.dirname, "../../..");
+
+export const KINDS = ["design", "check", "output", "correction", "customer-change", "approval"] as const;
+export type Kind = (typeof KINDS)[number];
+
+export interface Entry {
+  /** When, ISO 8601 in UTC. */
+  at: string;
+  kind: Kind;
+  job: string;
+  item: string;
+  version: string;
+  /** Who did it or asked for it. */
+  by: string;
+  /** Why, in a few plain words. */
+  why: string;
+  data: unknown;
+  /**
+   * The sha256 of the line before this one in the job's journal file (of the
+   * empty text for the first line), so an edit after the fact breaks the chain.
+   * Entries written before 9 Dec 2026 have none; the chain starts at the first that does.
+   */
+  prev?: string;
+}
+
+/** Whether a journal was copied to its backup folder, in plain words. */
+export interface Backup { ok: boolean; message: string }
+
+export interface Who { by: string; why: string }
+
+/** One difference between two design versions. "from" is missing when the value was added, "to" when it was taken out. */
+export interface Change { path: string; from?: unknown; to?: unknown }
+
+/** The data folder: IVALDI_DATA when set, else data/ in the repo. */
+export function dataDir(): string {
+  const env = process.env.IVALDI_DATA;
+  return env && env.trim() ? path.resolve(env) : path.join(ROOT, "data");
+}
+
+/** The company Google Drive copy of the journal (Dave 2026-12-08, "PC, backed up to Drive"). */
+export const DRIVE_BACKUP = path.join("G:", "My Drive", "Gerarden Fabrication", "Metadata", "Ivaldi CAD", "Job record");
+
+/**
+ * Where a journal folder is backed up: IVALDI_BACKUP when set ("off" turns it
+ * off), else the company Drive, but only for the real data folder (data/ in the
+ * repo, IVALDI_DATA unset). Test and temp folders are never backed up to the Drive.
+ */
+export function backupDir(dir: string): string | undefined {
+  const env = process.env.IVALDI_BACKUP?.trim();
+  if (env) return env.toLowerCase() === "off" ? undefined : path.resolve(env);
+  if (process.env.IVALDI_DATA?.trim()) return undefined;
+  return path.resolve(dir) === path.join(ROOT, "data") ? DRIVE_BACKUP : undefined;
+}
+
+/**
+ * Copies one job's journal to the backup folder. The journal only ever grows,
+ * so the backup is only ever written over when its copy is an exact start of
+ * this PC's file: a backup that is longer, or differs, may hold entries this
+ * PC lost or show an edit made here after the fact, and is never overwritten.
+ */
+export function backupJob(job: string, dir = dataDir(), backup = backupDir(dir)): Backup {
+  if (!backup) return { ok: true, message: NO_BACKUP };
+  const file = journalFile(job, dir);
+  return backupFile(file, backup);
+}
+
+const NO_BACKUP = "No backup folder for this data folder (IVALDI_BACKUP is off, or IVALDI_DATA points elsewhere), so nothing was copied.";
+
+/**
+ * Copies a journal file to the backup folder (QA 2026-12-09, M3): only when
+ * the backup's copy is an exact start of this PC's file; written under a new
+ * name, renamed into place, then read back and compared byte for byte.
+ */
+function backupFile(file: string, backup: string): Backup {
+  const name = path.basename(file);
+  const copy = path.join(backup, name);
+  let tmp: string | undefined;
+  try {
+    if (!fs.existsSync(file)) return { ok: true, message: "Nothing recorded yet." };
+    const local = fs.readFileSync(file);
+    if (fs.existsSync(copy)) {
+      const there = fs.readFileSync(copy);
+      if (there.length > local.length) {
+        return { ok: false, message: `The backup of ${name} is longer than this PC's copy, so it was not overwritten. It may hold entries this PC lost: tell Dave.` };
+      }
+      if (!local.subarray(0, there.length).equals(there)) {
+        return { ok: false, message: `The backup of ${name} does not match the start of this PC's copy, so it was not overwritten: a line was changed on one of them after it was written. Tell Dave.` };
+      }
+      if (there.length === local.length) return { ok: true, message: `The backup at ${copy} is already up to date.` };
+    }
+    fs.mkdirSync(backup, { recursive: true });
+    tmp = path.join(backup, `${name}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`);
+    fs.writeFileSync(tmp, local, { flag: "wx" });
+    fs.renameSync(tmp, copy);
+    tmp = undefined;
+    if (!fs.readFileSync(copy).equals(local)) {
+      return { ok: false, message: `The backup of ${name} was written to ${copy}, but reading it back does not give the same bytes. Tell Dave.` };
+    }
+    return { ok: true, message: `Backed up to ${copy} and read back: it matches.` };
+  } catch (err) {
+    return { ok: false, message: `Could not reach the backup folder ${backup} (${(err as Error).message}).` };
+  } finally {
+    if (tmp) fs.rmSync(tmp, { force: true });
+  }
+}
+
+/** Backs up every job's journal; says how many were copied and which failed. */
+export function backupAll(dir = dataDir(), backup = backupDir(dir)): { copied: number; failed: string[] } {
+  const folder = path.join(dir, "journal");
+  const out = { copied: 0, failed: [] as string[] };
+  if (!backup || !fs.existsSync(folder)) return out;
+  for (const f of fs.readdirSync(folder).filter((n) => n.endsWith(".jsonl")).sort()) {
+    const r = backupFile(path.join(folder, f), backup);
+    if (r.ok) out.copied++; else out.failed.push(r.message);
+  }
+  return out;
+}
+
+/** The job name the journal files a design under: customer and job, as the shop files folder is named. */
+export const jobName = (d: Pick<Design, "customer" | "job">): string => `${d.customer} ${d.job}`;
+
+/** The journal file for a job. The name keeps letters, digits, spaces, dots, dashes and underscores only. */
+export function journalFile(job: string, dir = dataDir()): string {
+  let safe = job.replace(/[^A-Za-z0-9 ._-]+/g, "_").replace(/^[ .]+|[ .]+$/g, "").slice(0, 120);
+  if (!safe) throw new Refusal(`"${job}" cannot be used as a job name: give it some letters or numbers.`);
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(safe)) safe = "_" + safe;
+  return path.join(dir, "journal", `${safe}.jsonl`);
+}
+
+/** JSON with every object's keys sorted, so the same design always reads the same. */
+export function stableJSON(v: unknown): string {
+  if (v === undefined) return "undefined";
+  if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? "null" : stableJSON(x))).join(",")}]`;
+  if (v !== null && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stableJSON(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+
+const sha256 = (b: string | Buffer) => crypto.createHash("sha256").update(b).digest("hex");
+
+/** The sha256 of a design (of its sorted-key JSON). */
+export const hashOf = (design: unknown): string => sha256(stableJSON(design));
+
+const EM_DASH = String.fromCharCode(0x2014);
+const MONEY_WORD = /^(cost|pric|markup|margin|labou?r)|^rates?$/i;
+
+/** The first key, anywhere inside v, whose name is about money; or undefined. */
+function moneyKey(v: unknown, at: string): string | undefined {
+  if (Array.isArray(v)) {
+    for (let i = 0; i < v.length; i++) { const hit = moneyKey(v[i], `${at}[${i}]`); if (hit) return hit; }
+  } else if (v !== null && typeof v === "object") {
+    for (const [k, x] of Object.entries(v)) {
+      const words = k.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean);
+      if (words.some((w) => MONEY_WORD.test(w))) return `${at}.${k}`;
+      const hit = moneyKey(x, `${at}.${k}`);
+      if (hit) return hit;
+    }
+  }
+  return undefined;
+}
+
+/** While recording() runs: the journal files written, each with its backup folder (or false for none). */
+let held: Map<string, string | false> | undefined;
+
+/**
+ * Runs fn, holding back the backups of what it records, then backs up each
+ * journal it wrote once and says how that went (QA 2026-12-09, M4). A failed
+ * backup never loses an entry: it is kept on this PC, and the miss is in the
+ * answer, not a stray warning. fn must not wait (no await): the backups are
+ * made as soon as it returns, or throws.
+ */
+export function recording<T>(fn: () => T): { value: T; backup: Backup } {
+  const outer = held;
+  const mine = new Map<string, string | false>();
+  held = mine;
+  let value: T;
+  let made: Backup = { ok: true, message: "Nothing new was written, so nothing needed backing up." };
+  try {
+    value = fn();
+  } finally {
+    // Even when fn throws, what it did record is backed up.
+    held = outer;
+    if (outer) { for (const [f, b] of mine) if (!outer.has(f) || b) outer.set(f, b); }
+    else if (mine.size) made = backupHeld(mine);
+  }
+  if (outer) return { value, backup: { ok: true, message: "Backed up with the rest of this command." } };
+  return { value, backup: made };
+}
+
+function backupHeld(files: Map<string, string | false>): Backup {
+  const results = [...files].flatMap(([f, b]) => (b ? [backupFile(f, b)] : []));
+  if (results.length === 0) return { ok: true, message: NO_BACKUP };
+  const missed = results.filter((r) => !r.ok);
+  return missed.length ? { ok: false, message: missed.map((r) => r.message).join(" ") } : { ok: true, message: results.map((r) => r.message).join(" ") };
+}
+
+/** The non-blank lines of a journal file's text, each with its line number (from 1). */
+const linesOf = (text: string) => text.split("\n").map((l, n) => ({ l, n: n + 1 })).filter((x) => x.l.trim());
+
+/**
+ * Adds one entry to the job's journal on this PC, then copies the journal to
+ * the backup folder (backup: a folder, false for none, default backupDir).
+ * A failed backup never loses the entry: it is kept here and the miss is
+ * reported (inside recording(), in its answer; else as a warning).
+ * Refuses, in plain words, anything the journal must not keep.
+ */
+export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: string | false | undefined = backupDir(dir)): Entry {
+  if (!KINDS.includes(e.kind)) throw new Refusal(`"${String(e.kind)}" is not something the journal keeps. Kinds: ${KINDS.join(", ")}.`);
+  if (typeof e.by !== "string" || !e.by.trim()) throw new Refusal(`Say who: "by" must name the person (for example "Brandon").`);
+  if (typeof e.why !== "string" || !e.why.trim()) throw new Refusal(`Say why: "why" must give the reason in a few words.`);
+  for (const k of ["job", "item", "version"] as const) {
+    if (typeof e[k] !== "string" || !e[k].trim()) throw new Refusal(`"${k}" must be a non-empty text.`);
+  }
+  const hit = moneyKey(e.data, "data");
+  if (hit) throw new Refusal(`The journal never keeps money: "${hit}" looks like a cost, rate, margin, price, markup or labour figure. Money is kept on the pricing side only.`);
+  const file = journalFile(e.job, dir);
+  const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  const entry: Entry = {
+    at: new Date().toISOString(), kind: e.kind, job: e.job, item: e.item, version: e.version, by: e.by.trim(), why: e.why.trim(), data: e.data ?? {},
+    prev: sha256(linesOf(before).at(-1)?.l ?? ""),
+  };
+  const line = JSON.stringify(entry);
+  if (line.includes(EM_DASH)) throw new Refusal(`The journal follows the house rule: no em dash. Use a plain hyphen instead.`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  // A last line cut short (the power went mid-write) is closed first, so the new entry is a line of its own (M2).
+  const guard = before && !before.endsWith("\n") ? "\n" : "";
+  fs.appendFileSync(file, guard + line + "\n", { encoding: "utf8", flag: "a" });
+  if (held) {
+    if (!held.has(file) || backup) held.set(file, backup || false);
+  } else if (backup) {
+    const r = backupFile(file, backup);
+    if (!r.ok) console.warn(`The entry is kept on this PC, but the Drive backup missed: ${r.message} Run "node tools/record.ts backup" once the Drive is back.`);
+  }
+  return entry;
+}
+
+/** Whether a job's journal is as it was written; if not, the first line that is not. */
+export interface Chain {
+  ok: boolean;
+  /** The line (from 1) that is not as it was written, or that has lost its link to the line before it. */
+  line?: number;
+  message: string;
+}
+
+function chainOf(job: string, text: string): Chain {
+  let before: { l: string; n: number } | undefined;
+  let started = false;
+  for (const x of linesOf(text)) {
+    let prev: unknown;
+    let parsed = true;
+    try { prev = (JSON.parse(x.l) as { prev?: unknown } | null)?.prev; } catch { parsed = false; }
+    if (parsed && typeof prev === "string") {
+      started = true;
+      if (prev !== sha256(before?.l ?? "")) {
+        const line = before?.n ?? x.n;
+        return {
+          ok: false, line, message: before
+            ? `Line ${line} of the job record for "${job}" is not as it was written: line ${x.n} no longer matches it, so it was changed, or a line was taken out, after the fact. Do not edit the record by hand; tell Dave.`
+            : `Line ${line} of the job record for "${job}" is not the start it was written after: a line before it was taken out after the fact. Tell Dave.`,
+        };
+      }
+    } else if (parsed && started) {
+      return { ok: false, line: x.n, message: `Line ${x.n} of the job record for "${job}" has lost its link to the line before it, so it was changed after the fact. Tell Dave.` };
+    }
+    before = x;
+  }
+  return started
+    ? { ok: true, message: `The job record for "${job}" is as it was written.` }
+    : { ok: true, message: `The job record for "${job}" has no chained entries yet (written before 9 Dec 2026, or empty), so it cannot be checked line by line.` };
+}
+
+/** Checks a job's journal line by line: the first line that is not as it was written, with its line number (QA 2026-12-09, M3). */
+export function verify(job: string, dir = dataDir()): Chain {
+  const file = journalFile(job, dir);
+  return chainOf(job, fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+}
+
+/** A line of the journal that does not read, skipped (QA 2026-12-09, M2). */
+export interface BadLine { line: number; message: string }
+
+/**
+ * Everything in a job's journal: every entry that reads, in the order
+ * written; each line that does not (cut short, or edited by hand), named and
+ * skipped, never thrown; and whether the chain holds (verify).
+ */
+export function readJournal(job: string, dir = dataDir()): { entries: Entry[]; bad: BadLine[]; chain: Chain } {
+  const file = journalFile(job, dir);
+  const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  const entries: Entry[] = [], bad: BadLine[] = [];
+  for (const { l, n } of linesOf(text)) {
+    let e: Entry | null;
+    try { e = JSON.parse(l) as Entry | null; } catch { e = null; }
+    if (e === null || typeof e !== "object") {
+      bad.push({ line: n, message: `Line ${n} of ${file} does not read (cut short, or edited by hand), so it was skipped. Do not edit the journal by hand; tell Dave.` });
+      continue;
+    }
+    if (e.job === job) entries.push(e);
+  }
+  return { entries, bad, chain: chainOf(job, text) };
+}
+
+/** Every entry for a job, in the order written. A line that does not read is skipped (readJournal names it). */
+export function history(job: string, dir = dataDir()): Entry[] {
+  return readJournal(job, dir).entries;
+}
+
+/** The design entries for one piece of a job, oldest first. */
+export const versions = (job: string, item: string, dir = dataDir()): Entry[] =>
+  history(job, dir).filter((e) => e.kind === "design" && e.item === item);
+
+const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+
+function diff(at: string, a: unknown, b: unknown, out: Change[]): void {
+  if (stableJSON(a) === stableJSON(b)) return;
+  if (isObject(a) && isObject(b)) {
+    for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) diff(`${at}.${k}`, a[k], b[k], out);
+    return;
+  }
+  if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
+    a.forEach((x, i) => diff(`${at}[${i}]`, x, b[i], out));
+    return;
+  }
+  const c: Change = { path: at };
+  if (a !== undefined) c.from = a;
+  if (b !== undefined) c.to = b;
+  out.push(c);
+}
+
+/** What changed from design a to design b: params, overrides, qty, drawing, the drawn parts and version. */
+export function designChanges(a: Design, b: Design): Change[] {
+  const out: Change[] = [];
+  for (const k of ["params", "overrides", "qty", "drawing"] as const) diff(k, a[k], b[k], out);
+  drawnChanges(a.drawn ?? [], b.drawn ?? [], out);
+  diff("version", a.version, b.version, out);
+  return out;
+}
+
+/**
+ * A drawn part's places, each a whole x, y, z said as one move rather than three numbers, and a member's ends, said as
+ * how both are cut (QA R-05: a member always has two ends, so a mitre is not "2 ends (had none)").
+ */
+const WHOLE = new Set(["at", "from", "to", "ends"]);
+
+/**
+ * A drawn part with what is not written read as what it builds as (QA R-05): no corner radius or chamfer is 0, no
+ * holes, slots or notches is none, toward is no, a member is upright with square ends, and the finish is the one it
+ * is made with (raw steel, or stained to match for wood). An empty list and no list, a 0 radius and none, are then the
+ * same and no change. A plate drawn corner by corner (corners) has no corner radius, chamfer or notches of its own (its
+ * corners carry their own), so those are left out of both versions when the new one is drawn that way.
+ */
+function asBuilt(d: Record<string, unknown>, corners: boolean): Record<string, unknown> {
+  const n: Record<string, unknown> = { ...d };
+  const fill = (k: string, v: unknown) => { if (n[k] === undefined) n[k] = v; };
+  if (d.kind === "member") {
+    fill("turn", 0);
+    fill("ends", ["square", "square"]);
+    fill("finish", "raw");
+    return n;
+  }
+  for (const k of ["holes", "slots"]) fill(k, []);
+  fill("toward", false);
+  fill("finish", STOCK.get(String(d.stock))?.kind === "wood" ? "stain per job" : "raw");
+  if (corners) { delete n.r; delete n.chamfer; delete n.notches; } else { fill("r", 0); fill("chamfer", 0); fill("notches", []); }
+  return n;
+}
+
+/**
+ * The drawn parts that changed, by name (QA NEW-03), each name unique in a design: drawn["Foot Pad"] added (to) or taken
+ * out (from), drawn["Foot Pad"].at moved, drawn["Foot Pad"].holes[0].d and so on, and "drawn" with the names in their old
+ * and new order when the same parts were put in a new order (their roles, drawn.1 and on, follow the order).
+ */
+function drawnChanges(a: readonly DrawnStep[], b: readonly DrawnStep[], out: Change[]): void {
+  const at = (name: string) => `drawn[${JSON.stringify(name)}]`;
+  const was = new Map(a.map((d) => [d.name, d as unknown as Record<string, unknown>]));
+  const now = new Set(b.map((d) => d.name));
+  for (const d of b) {
+    const was1 = was.get(d.name);
+    if (!was1) { out.push({ path: at(d.name), to: d }); continue; }
+    const corners = (d as { shape?: unknown }).shape !== undefined;
+    const o = asBuilt(was1, corners), n = asBuilt(d as unknown as Record<string, unknown>, corners);
+    for (const k of [...new Set([...Object.keys(o), ...Object.keys(n)])].sort()) {
+      if (!WHOLE.has(k)) { diff(`${at(d.name)}.${k}`, o[k], n[k], out); continue; }
+      if (stableJSON(o[k]) === stableJSON(n[k])) continue;
+      out.push({ path: `${at(d.name)}.${k}`, ...(o[k] !== undefined ? { from: o[k] } : {}), ...(n[k] !== undefined ? { to: n[k] } : {}) });
+    }
+  }
+  for (const d of a) if (!now.has(d.name)) out.push({ path: at(d.name), from: d });
+  const kept = (list: readonly DrawnStep[], other: Set<string>) => list.map((d) => d.name).filter((x) => other.has(x));
+  const before = kept(a, now), after = kept(b, new Set(was.keys()));
+  if (before.join("\n") !== after.join("\n")) out.push({ path: "drawn", from: before, to: after });
+}
+
+/**
+ * One change in words, as "ivaldi history", compare, the app's What changed and node tools/record.ts history all say it
+ * (QA R-06: one place, so the job record's own reader says the same): a drawn part's change in plain words, by its name,
+ * and any other change as its path, "params.w: 76 -> 80".
+ */
+export function changeText(c: Change): string {
+  return drawnText(c) ?? `${c.path}: ${"from" in c ? show(c.from) : "(none)"} -> ${"to" in c ? show(c.to) : "(removed)"}`;
+}
+const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+
+// A drawn part's change in plain words (QA NEW-03, R-05): "drawn: Foot Pad moved from 0, 0, 1/4 to 6, 0, 1/4", by its
+// name, in the sketch's own words (across and up, length and width, thickness toward you), never a code word.
+const FIELD: Record<string, string> = {
+  w: "width", h: "height", r: "radius", d: "size", x: "across", y: "up", plane: "sketch plane", color: "colour", depth: "depth",
+};
+/** A slot's w and h are its length and width, as the sketch says them. */
+const SLOT_FIELD: Record<string, string> = { w: "length", h: "width", r: "end radius" };
+/** One of each list, as the sketch numbers them: hole 1, slot 2, corner 3. */
+const ONE: Record<string, string> = { holes: "hole", slots: "slot", notches: "notch", shape: "corner", ends: "end" };
+const COUNTED = new Set(["holes", "slots", "notches", "shape"]);
+const TURNS: Record<string, string> = { 0: "upright", 90: "a quarter turn", 180: "a half turn", 270: "a three quarter turn" };
+const inches = (v: unknown): string => typeof v === "number" ? fractionWithDecimal(v)
+  : Array.isArray(v) && v.every((x) => typeof x === "number") ? v.map((x) => fractionWithDecimal(x as number)).join(", ")
+    : typeof v === "boolean" ? (v ? "yes" : "no") : v === undefined ? "not given" : show(v);
+const finishWords = (v: unknown) => v === undefined ? "not given" : FINISH_WORDS[v as keyof typeof FINISH_WORDS] ?? show(v);
+const endsWords = (v: unknown) => (Array.isArray(v) ? v : ["square", "square"]).join(", ");
+
+function drawnText(c: Change): string | undefined {
+  if (c.path === "drawn") return `drawn: the order is now ${(c.to as string[]).join(", ")} (was ${(c.from as string[]).join(", ")})`;
+  const m = /^drawn\[("(?:[^"\\]|\\.)*")\](.*)$/.exec(c.path);
+  if (!m) return undefined;
+  const name = JSON.parse(m[1]!) as string, rest = m[2]!;
+  if (rest === "") return `drawn: ${name} ${"from" in c ? "taken out" : "added"}`;
+  const place = { ".at": "", ".from": "'s start", ".to": "'s end" }[rest];
+  if (place !== undefined) return `drawn: ${name}${place} moved from ${inches(c.from)} to ${inches(c.to)}`;
+  if (rest === ".ends") return `drawn: ${name}'s ends cut ${endsWords(c.to)} (were ${endsWords(c.from)})`;
+  if (rest === ".toward") return `drawn: ${name} thickness toward you: ${c.to === true ? "yes" : "no"} (was ${c.from === true ? "yes" : "no"})`;
+  if (rest === ".finish") return `drawn: ${name} finish ${finishWords(c.to)} (was ${finishWords(c.from)})`;
+  if (rest === ".turn") {
+    const turn = (v: unknown) => TURNS[String(v ?? 0)] ?? `${show(v)} degrees`;
+    return `drawn: ${name} turned ${turn(c.to)} (was ${turn(c.from)})`;
+  }
+  // A plate drawn corner by corner, or a rectangle again: said as that, not as a count of corners it always had.
+  if (rest === ".shape" && !Array.isArray(c.from) && Array.isArray(c.to)) return `drawn: ${name} drawn corner by corner (${c.to.length} corners)`;
+  if (rest === ".shape" && Array.isArray(c.from) && !Array.isArray(c.to)) return `drawn: ${name} drawn as a rectangle again (was ${c.from.length} corners)`;
+  // A list that grew or shrank: how many it has now.
+  const list = /^\.(\w+)$/.exec(rest)?.[1];
+  if (list && COUNTED.has(list) && (Array.isArray(c.from) || Array.isArray(c.to))) {
+    const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+    const many = (k: number) => k === 0 ? "none" : `${k} ${ONE[list]}${k === 1 ? "" : list === "notches" ? "es" : "s"}`;
+    return `drawn: ${name} has ${many(n(c.to))} (had ${many(n(c.from))})`;
+  }
+  // Each step of the path in words: .holes[0].d is "hole 1 size", .r on the plate itself its corner radius.
+  const words: string[] = [];
+  let last = "";
+  for (const [, key, i] of rest.matchAll(/\.(\w+)|\[(\d+)\]/g)) {
+    if (key !== undefined) { words.push(rest === ".r" ? "corner radius" : (last === "slots" ? SLOT_FIELD[key] : undefined) ?? FIELD[key] ?? key); last = key; }
+    else { words[words.length - 1] = `${ONE[last] ?? last} ${Number(i) + 1}`; }
+  }
+  return `drawn: ${name} ${words.join(" ")} ${inches(c.from)} -> ${inches(c.to)}`;
+}
+
+/**
+ * Records a design version: the whole design and its sha256, and what
+ * changed since the version it came from (from), or else since the piece's
+ * last recorded version. The same design as the last version is not written
+ * again (recorded is false); a version already recorded as a different
+ * design is refused, so one version is one design (QA 2026-12-09, H4).
+ */
+export function recordDesign(input: unknown, who: Who, dir = dataDir(), from?: Design): { entry: Entry; recorded: boolean } {
+  const design = checkDesign(input);
+  const job = jobName(design), h = hashOf(design);
+  const all = versions(job, design.item, dir);
+  const shaOf = (e: Entry) => (e.data as { sha256?: string }).sha256;
+  const last = all.at(-1);
+  const lastData = last?.data as { sha256: string; design: Design } | undefined;
+  if (last && lastData?.sha256 === h) return { entry: last, recorded: false };
+  const clash = all.find((e) => e.version === design.version && shaOf(e) !== h);
+  if (clash) throw new Refusal(`${design.item} ${design.version} is already in the job record for "${job}" (${clash.at}, by ${clash.by}) as a different design. A version is one design: give this one a new version.`);
+  const data: Record<string, unknown> = { sha256: h, design };
+  if (from) {
+    data.from = { version: from.version, sha256: hashOf(from) };
+    data.changes = designChanges(from, design);
+  } else if (lastData) data.changes = designChanges(lastData.design, design);
+  return { entry: record({ kind: "design", job, item: design.item, version: design.version, by: who.by, why: who.why, data }, dir), recorded: true };
+}
+
+/**
+ * Builds the design and runs every house-rule check on it (geom's
+ * runChecks, about 30 ms on a bed), and records the result: pass, or fail
+ * with the refusal or the failing checks.
+ */
+export function recordCheck(input: unknown, by: string, dir = dataDir()): Entry {
+  const o = (isObject(input) ? input : {}) as Record<string, unknown>;
+  const text = (k: string) => (typeof o[k] === "string" && (o[k] as string).trim() ? (o[k] as string) : undefined);
+  const base = { kind: "check" as const, by, why: "Built it and ran the house-rule checks" };
+  let data: Record<string, unknown>;
+  try {
+    const b = buildDesign(input);
+    const checks = runChecks(b.parts, intentOf(b.design));
+    const bad = failed(checks);
+    data = { sha256: hashOf(input), result: bad.length ? "fail" : "pass", parts: b.parts.length, notes: b.notes, checks, failed: bad };
+  } catch (err) {
+    if (!(err instanceof Refusal)) throw err;
+    const [customer, job, item, version] = [text("customer"), text("job"), text("item"), text("version")];
+    if (!customer || !job || !item || !version) throw err;
+    return record({ ...base, job: jobName({ customer, job }), item, version, data: { sha256: hashOf(input), result: "fail", refusal: err.message } }, dir);
+  }
+  const d = input as Design;
+  return record({ ...base, job: jobName(d), item: d.item, version: d.version, data }, dir);
+}
+
+/** Records the files made for a piece: each file's name (relative to root), sha256 and size. shared marks a file made for the whole job. */
+export function recordOutput(input: unknown, root: string, files: { name: string; shared?: boolean }[], who: Who, dir = dataDir()): Entry {
+  const design = checkDesign(input);
+  const list = files.map((f) => {
+    const buf = fs.readFileSync(path.join(root, f.name));
+    return { name: f.name.split(path.sep).join("/"), sha256: sha256(buf), bytes: buf.length, ...(f.shared ? { shared: true } : {}) };
+  });
+  return record({ kind: "output", job: jobName(design), item: design.item, version: design.version, by: who.by, why: who.why, data: { sha256: hashOf(design), files: list } }, dir);
+}
+
+/**
+ * Records a shop correction, a customer change or a customer approval for a
+ * design version. The design is recorded first (once), and the entry lists
+ * what changed since the version before it. An approval may name the
+ * approval set (the PDF file) the customer confirmed.
+ */
+export function recordChange(kind: "correction" | "customer-change" | "approval", input: unknown, who: Who & { set?: string }, dir = dataDir()): Entry {
+  if (!["correction", "customer-change", "approval"].includes(kind)) throw new Refusal(`recordChange keeps corrections, customer changes and approvals, not "${String(kind)}".`);
+  const design = checkDesign(input);
+  recordDesign(design, who, dir);
+  const h = hashOf(design), job = jobName(design);
+  const vs = versions(job, design.item, dir);
+  let i = vs.length - 1;
+  while (i >= 0 && (vs[i]!.data as { sha256: string }).sha256 !== h) i--;
+  while (i >= 0 && (vs[i]!.data as { sha256: string }).sha256 === h) i--;
+  const before = i >= 0 ? vs[i]! : undefined;
+  // since: the version the changes are measured from (none on the first recorded version).
+  const data: Record<string, unknown> = { sha256: h, ...(before ? { since: before.version } : {}), changes: before ? designChanges((before.data as { design: Design }).design, design) : [] };
+  if (kind === "approval" && who.set) data.set = who.set;
+  return record({ kind, job, item: design.item, version: design.version, by: who.by, why: who.why, data }, dir);
+}

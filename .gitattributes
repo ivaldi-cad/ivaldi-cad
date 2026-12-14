@@ -1,0 +1,6 @@
+goldens/** -text
+tests/fixtures/rs3/** -text
+tests/fixtures/d2/** -text
+precedents/** -text
+tools/fonts/** -text
+packages/core/src/rules/*.json -text

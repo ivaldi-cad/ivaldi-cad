@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ivaldi CAD: Phase 5 prep</title>
+<style>
+/* One Letter landscape page: white paper, black ink, thin brand-blue (#15B0DE, R30, never
+   orange) lines, pale tints only. System fonts only, so it renders with no download. */
+@page{size:11in 8.5in;margin:0}
+:root{--ink:#16181b;--mute:#5b6168;--faint:#8b9199;--rule:#d9dde2;--blue:#15b0de;--blued:#0b7fa3;--tint:#eaf7fc;--tint2:#f4f6f8}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:#e9ebee}
+body{color:var(--ink);font:12px/1.4 "Segoe UI",Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{width:11in;height:8.5in;margin:18px auto;background:#fff;padding:.4in .48in .32in;display:flex;flex-direction:column;overflow:hidden}
+@media print{html,body{background:#fff}.page{margin:0}}
+.cond{font-family:Bahnschrift,"Arial Narrow",sans-serif;font-stretch:75%;font-weight:700;letter-spacing:.01em}
+.bar{display:flex;justify-content:space-between;align-items:center;border-bottom:1.5px solid var(--blue);padding-bottom:6px;font:600 10.5px "Segoe UI",sans-serif;letter-spacing:.16em;text-transform:uppercase;color:var(--mute)}
+.bar b{color:var(--ink)}
+.head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;align-items:center;margin-top:12px}
+.head img{height:74px;display:block}
+.head h1{margin:0;font-size:38px;line-height:.95;text-transform:uppercase}
+.head h1 em{font-style:normal;color:var(--blued)}
+.head p{margin:4px 0 0;color:var(--mute);font-size:13px;max-width:78ch}
+.figs{display:flex;gap:20px}
+.fig{border-left:1.5px solid var(--blue);padding-left:9px}
+.fig b{display:block;font-size:30px;line-height:1;color:var(--blued)}
+.fig span{font-size:10.5px;color:var(--mute)}
+.lab{font:700 9.5px "Segoe UI",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--blued)}
+.strip{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;margin-top:8px}
+.cell{border-radius:3px;padding:6px 6px 7px;display:flex;flex-direction:column;gap:4px;min-height:262px}
+.cell .n{font-size:24px;line-height:.9;color:var(--faint)}
+.cell h3{margin:0;font-size:13.5px;line-height:1;text-transform:uppercase;min-height:28px;hyphens:manual}
+.cell ul{margin:0;padding:0;list-style:none;font-size:10.2px;line-height:1.25;color:var(--ink)}
+.cell li{margin-bottom:2px}
+.cell .note{font-size:9.3px;line-height:1.2;color:var(--mute);margin-top:auto}
+.pips{display:flex;gap:2px;align-items:center;flex-wrap:wrap}
+.pips i{width:8px;height:8px;border:1px solid var(--blue);border-radius:1px;display:inline-block}
+.pips i.h{background:linear-gradient(90deg,var(--tint) 50%,transparent 50%)}
+.pips em{font-style:normal;font-size:9.3px;color:var(--mute);margin-left:3px}
+.ready{border:1.5px solid var(--blue);background:var(--tint)}
+.caveat{border:1.5px dashed var(--blue);background:#f6fbfd}
+.none{border:1px dashed var(--faint);background:#fff}
+.base{border:1.5px solid var(--blue);background:repeating-linear-gradient(135deg,#fff 0 6px,var(--tint) 6px 7px)}
+.chip{display:inline-block;font:700 8.2px/1.15 "Segoe UI",sans-serif;letter-spacing:.03em;text-transform:uppercase;padding:3px 5px;border-radius:8px;align-self:flex-start;max-width:100%}
+.chip.ready{background:#fff;border:1px solid var(--blue);color:var(--blued)}
+.chip.caveat{background:#fff;border:1px dashed var(--blue);color:var(--blued)}
+.chip.none{border:1px dashed var(--faint);color:var(--mute)}
+.chip.base{background:#fff;border:1px solid var(--ink);color:var(--ink)}
+.key{display:flex;gap:16px;font-size:10.5px;color:var(--mute);margin-top:6px;align-items:center}
+.key span::before{content:"";display:inline-block;width:14px;height:9px;margin-right:5px;vertical-align:-1px;border-radius:1px}
+.key .k0::before{border:1.5px solid var(--blue);background:repeating-linear-gradient(135deg,#fff 0 3px,var(--tint) 3px 4px)}
+.key .k1::before{border:1.5px solid var(--blue);background:var(--tint)}
+.key .k2::before{border:1.5px dashed var(--blue);background:#f6fbfd}
+.key .k3::before{border:1px dashed var(--faint)}
+.arrow{position:relative;height:16px;margin-top:4px}
+.arrow svg{position:absolute;inset:0;width:100%;height:16px}
+.cols{display:grid;grid-template-columns:1.15fr 1fr 1fr;gap:14px;margin-top:10px;flex:1 1 auto}
+.box{border-top:1.5px solid var(--blue);padding-top:6px}
+.box h4{margin:0 0 4px;font-size:17px;text-transform:uppercase;line-height:1}
+.box ol,.box ul{margin:0;padding-left:16px;font-size:11.2px;line-height:1.3}
+.box li{margin-bottom:3px}
+.box li b{color:var(--ink)}
+.box p{margin:0;font-size:11.2px;line-height:1.3;color:var(--mute)}
+.foot{margin-top:auto;padding-top:6px;border-top:1px solid var(--rule);display:flex;justify-content:space-between;font-size:9.8px;color:var(--faint)}
+</style>
+</head>
+<body>
+<section class="page">
+ <div class="bar"><span><b>Ivaldi CAD</b> &middot; Phase 5 prep</span><span>Every furniture type &middot; 8 Dec 2026</span></div>
+
+ <div class="head">
+  <img src="../roadmap-assets/gerarden-logo.png" alt="Gerarden logo">
+  <div>
+   <h1 class="cond">Phase 5: <em>ready to start</em></h1>
+   <p>Case goods can begin the day Phase 4 is signed off. Fifteen Fusion jobs are ready as goldens. Six types have none yet, which is question 1 for Dave.</p>
+  </div>
+  <div class="figs">
+   <div class="fig"><b class="cond">15</b><span>Fusion goldens ready</span></div>
+   <div class="fig"><b class="cond">6</b><span>types with none</span></div>
+   <div class="fig"><b class="cond">~19</b><span>sessions (roadmap: 12)</span></div>
+   <div class="fig"><b class="cond">11</b><span>questions, one batch</span></div>
+  </div>
+ </div>
+
+ <div class="lab" style="margin-top:12px">Phase 5 in build order &middot; each square is one work session</div>
+ <div class="strip">
+  <div class="cell base"><div class="n cond">1</div><h3 class="cond">Case goods common</h3><span class="chip base">Shared base</span>
+   <ul><li>Frames, bays, doors, drawers, panels, shelves, top</li><li>Proved by every box-piece golden</li></ul>
+   <div class="note">Six checks that say SKIP today become real</div>
+   <div class="pips"><i></i><i></i><i></i><i></i><em>4</em></div></div>
+  <div class="cell caveat"><div class="n cond">2</div><h3 class="cond">Consoles</h3><span class="chip caveat">2 ready, Q5</span>
+   <ul><li>Client D Mae v3 r7</li><li>Client Y media v2.8</li></ul>
+   <div class="note">One job: thin legs, inset fronts (Q5)</div>
+   <div class="pips"><i></i><i></i><em>2</em></div></div>
+  <div class="cell caveat"><div class="n cond">3</div><h3 class="cond">Bars</h3><span class="chip caveat">2 ready, Q5 Q6</span>
+   <ul><li>Client C wet bar v8</li><li>Client Y bar v2.3</li></ul>
+   <div class="note">Client C: back flush, 2 gussets (Q6)</div>
+   <div class="pips"><i></i><em>1</em></div></div>
+  <div class="cell caveat"><div class="n cond">4</div><h3 class="cond">Kitchens, built-ins</h3><span class="chip caveat">5 ready, Q2</span>
+   <ul><li>Client B base, upper, island</li><li>Client E coffee bar, vanity wall</li></ul>
+   <div class="note">Client E never released (Q2)</div>
+   <div class="pips"><i></i><i></i><i></i><em>3</em></div></div>
+  <div class="cell ready"><div class="n cond">5</div><h3 class="cond">Cabinets</h3><span class="chip ready">4 ready</span>
+   <ul><li>Client A china base, hutch, tower, display</li></ul>
+   <div class="note">Not on the roadmap list (Q10); glass 1/4 and 1/8</div>
+   <div class="pips"><i></i><i class="h"></i><em>1.5</em></div></div>
+  <div class="cell none"><div class="n cond">6</div><h3 class="cond">Dressers, night&shy;stands</h3><span class="chip none">None yet, Q1</span>
+   <ul><li>Stand-in: Client U nightstand, tall dresser (SolidWorks)</li></ul>
+   <div class="note">Client Z's pair: never approved</div>
+   <div class="pips"><i></i><em>1</em></div></div>
+  <div class="cell none"><div class="n cond">7</div><h3 class="cond">Desks</h3><span class="chip none">None yet, Q1</span>
+   <ul><li>Stand-in: Client U telework desk (SolidWorks)</li></ul>
+   <div class="note">Client AB: solid tube, left out</div>
+   <div class="pips"><i></i><em>1</em></div></div>
+  <div class="cell none"><div class="n cond">8</div><h3 class="cond">Tables</h3><span class="chip none">None yet, Q1</span>
+   <ul><li>Stand-in: Client U coffee table (SolidWorks)</li></ul>
+   <div class="note">Client AC: solid tube, left out</div>
+   <div class="pips"><i></i><i class="h"></i><em>1.5</em></div></div>
+  <div class="cell none"><div class="n cond">9</div><h3 class="cond">Seating</h3><span class="chip none">None yet, Q1</span>
+   <ul><li>Stand-in: Client I bench (SolidWorks)</li></ul>
+   <div class="note">Benches: left out</div>
+   <div class="pips"><i class="h"></i><em>0.5</em></div></div>
+  <div class="cell ready"><div class="n cond">10</div><h3 class="cond">Shelving</h3><span class="chip ready">1 ready</span>
+   <ul><li>Client C pipe shelves, bookcase, drink rail v7</li></ul>
+   <div class="note">Pipe fittings: bought parts</div>
+   <div class="pips"><i></i><em>1</em></div></div>
+  <div class="cell caveat"><div class="n cond">11</div><h3 class="cond">Wall panels</h3><span class="chip caveat">1, model only</span>
+   <ul><li>Client C dart panel v2</li></ul>
+   <div class="note">Not sold or built; no drawing</div>
+   <div class="pips"><i class="h"></i><em>0.5</em></div></div>
+  <div class="cell none"><div class="n cond">12</div><h3 class="cond">Beds: Sigfrid, platform</h3><span class="chip none">None yet, Q1</span>
+   <ul><li>Stand-in: Standard King Sigfrid, Standard Queen (SolidWorks)</li></ul>
+   <div class="note">Client G's bed, once released</div>
+   <div class="pips"><i></i><em>1</em></div></div>
+ </div>
+ <div class="arrow"><svg viewBox="0 0 1000 16" preserveAspectRatio="none" aria-hidden="true">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#15b0de"/></marker></defs>
+  <path d="M42 2 L42 9 L540 9" stroke="#15b0de" stroke-width="1.2" fill="none" stroke-dasharray="3 3" marker-end="url(#ar)"/>
+ </svg></div>
+ <div class="key" style="margin-top:0">
+  <span class="k0">Shared base</span><span class="k1">Golden ready</span><span class="k2">Ready, with a caveat for Dave</span><span class="k3">No Fusion golden yet</span>
+  <span style="margin-left:auto">Plus 1 session to run the whole suite and re-time the vanity wall</span>
+ </div>
+
+ <div class="cols">
+  <div class="box">
+   <h4 class="cond">Dave's first three questions</h4>
+   <ol>
+    <li><b>Goldens for types 6 to 9 and 12.</b> My pick: built SolidWorks pieces stand in now; a Fusion job replaces each one the day one is released.</li>
+    <li><b>Client E coffee bar and vanity wall.</b> My pick: keep as goldens; their pre-18 Nov fit sizes go on the known-differences list.</li>
+    <li><b>45/90 on cut lists.</b> My pick: 45/45, then 45/90, then 90/90 everywhere, as kept for the beds on 8 Dec.</li>
+   </ol>
+   <p style="margin-top:4px">Eight more in <b>docs/phase5/prep.md</b>: the four case-goods conflicts, one job's off-standard pieces, Client C's back frame, gusset count, short ledgers, hatches, scope, dresser sides.</p>
+  </div>
+  <div class="box">
+   <h4 class="cond">Why the PLAN Q7 picks fail</h4>
+   <ul>
+    <li><b>Client Z</b> console and nightstands: never approved, no drawing, no geometry file. His bed: never approved.</li>
+    <li><b>Client AD</b> console: the model was deleted on 3 Dec.</li>
+    <li><b>Platform bed:</b> none released in Fusion yet. Client G's waits on his yes (ships by 12 Jan).</li>
+    <li>Tube proved hollow by volume on 4 golden files; the rest were built by the hollow-tube helper and need one re-export to prove it.</li>
+   </ul>
+  </div>
+  <div class="box">
+   <h4 class="cond">First week, before any answer</h4>
+   <ul>
+    <li><b>5a</b> carcass: legs, frames, top, gussets</li>
+    <li><b>5b</b> doors, hinges, catches, framed panels, mesh, glass</li>
+    <li><b>5c</b> drawers: slides, plates, boxes, faces</li>
+    <li><b>5d</b> interior: floors, dividers, shelves, backer</li>
+    <li><b>5e</b> cut list sections, laser parts, drawing dimensions, door and drawer travel</li>
+   </ul>
+   <p style="margin-top:4px">Then Client D's console is the first golden to turn green.</p>
+  </div>
+ </div>
+
+ <div class="foot"><span>Ivaldi CAD &middot; Phase 5 prep &middot; detail in docs/phase5/prep.md</span><span>Nothing deploys until every golden passes and Dave signs off</span></div>
+</section>
+</body>
+</html>

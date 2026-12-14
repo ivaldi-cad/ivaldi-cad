@@ -1,0 +1,27 @@
+#!/bin/bash
+# Blender for cloud sessions (WORKLIST A11): the pinned Blender 4.5.10 LTS, run
+# as Blender's own Python module (bpy 4.5.10 from PyPI, the same build and the
+# same Cycles), because cloud sessions cannot reach download.blender.org.
+# It takes the two command lines the render package uses (blender.ts):
+#   blender --factory-startup --version
+#   blender -b --factory-startup -noaudio -P <script.py> -- <script args>
+# bpy always runs in the background with factory settings, so -b,
+# --factory-startup and -noaudio need nothing more. tools/setup-cloud.sh
+# installs it as /opt/blender/blender, with bpy in /opt/blender-bpy.
+set -euo pipefail
+PY="${IVALDI_BPY_PYTHON:-/opt/blender-bpy/bin/python}"
+script=""
+rest=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --version|-v)
+      exec "$PY" -c 'import bpy; print("Blender " + bpy.app.version_string); print("\tbuild: bpy module (Linux cloud)")' ;;
+    -b|--background|--factory-startup|-noaudio) shift ;;
+    -P|--python) script="$2"; shift 2 ;;
+    --) rest=("$@"); break ;;
+    *) echo "tools/cloud/blender: unknown option $1" >&2; exit 2 ;;
+  esac
+done
+if [ -z "$script" ]; then echo "tools/cloud/blender: no -P script given" >&2; exit 2; fi
+# The script reads its words after "--" from sys.argv, as it does in Blender.
+exec "$PY" -c 'import runpy, sys; s = sys.argv[1]; sys.argv = [s] + sys.argv[2:]; runpy.run_path(s, run_name="__main__")' "$script" "${rest[@]}"

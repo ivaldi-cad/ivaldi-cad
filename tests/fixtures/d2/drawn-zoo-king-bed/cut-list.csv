@@ -1,0 +1,29 @@
+Section,Qty,Member or part,Size or length,Cut,Where it goes
+Steel,2,2x2 tube,80,45/45,"Top rail, headboard + footboard (long point)"
+Steel,2,2x2 tube,44,45/90,"Headboard post (45 at the top, square at the floor)"
+Steel,2,2x2 tube,24,45/90,"Footboard post (45 at the top, square at the floor)"
+Steel,2,2x2 tube,80-5/8 [80.6414],90/90,Side rail L + R (7ga std side rail plate welded on both ends)
+Steel,2,2x2 tube,76,90/90,"Bottom rail, headboard + footboard (between the posts)"
+Steel,1,2x1 tube,80-5/8 [80.6414],90/90,"Center spine, laid flat (2"" wide), 7ga std spine plate welded on both ends"
+Steel,1,1x1 tube,20,45/45,Frame Bottom
+Steel,1,1x1 tube,20,45/45,Frame Top
+Steel,1,1x1 tube,16,45/45,Frame Left
+Steel,1,1x1 tube,16,45/45,Frame Right
+Steel,16,1x1 tube,28,90/90,Headboard picket
+Steel,1,1x1 tube,24,90/90,Leg
+Steel,16,1x1 tube,8,90/90,Footboard picket
+Steel,1,1x1x1/8 angle,24,45/45,Rail
+Steel,2,1x1x1/8 angle,80-5/8 [80.6414],90/90,"Slat ledger, inside each side rail"
+Laser,4,7 ga,2 x 4-1/2,4 holes,"STD side rail plate (shop file), 4 x 5/16 holes"
+Laser,2,7 ga,4-1/2 x 1,2 holes,"STD center spine plate (shop file), 2 x 5/16 holes"
+Laser,1,11 ga,4 x 4,4 holes,Front Plate
+Laser,1,11 ga,6 x 4,1 holes,Top Plate
+Laser,1,11 ga,5 x 3,0 holes,Side Plate
+Laser,1,11 ga,2 x 3,1 holes,Tab
+Laser,1,1/4 plate,3 x 3,0 holes,Red Plate
+Wood,15,Pine furring strip 3x1,3 x 1 x 75-3/4,,"raw, loose on the ledgers"
+Wood,1,"Black walnut 3/4 panel, lengthwise",24 x 12 x 3/4,,Shelf
+Hardware,20,1/4-20 x 3/4 bolt + lock washer,,,16 rail plates to posts + 4 spine plates to bottom rails (ordered by Kyle or Tone)
+Hardware,4,"Leg plug, 2x2",,,posts (ordered by Brandon)
+
+Weight (lb),203.4

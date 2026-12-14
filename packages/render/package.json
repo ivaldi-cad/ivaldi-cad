@@ -1,0 +1,16 @@
+{
+  "name": "@gerarden-cad/render",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Approval renders of a design in Blender, headless (HANDOFF 4.5e, D3). Node only: calls Blender as a separate program.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gerarden-cad/core": "0.1.0",
+    "@gerarden-cad/geom": "0.1.0",
+    "@gerarden-cad/shop": "0.1.0"
+  }
+}

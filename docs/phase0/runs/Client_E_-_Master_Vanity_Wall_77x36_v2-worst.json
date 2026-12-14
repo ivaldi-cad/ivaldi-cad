@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-08T00:59:30.769Z",
+  "golden": "Client_E_-_Master_Vanity_Wall_77x36_v2.json",
+  "machine": {
+    "cpu": "Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz",
+    "threads": 12,
+    "memGB": 15.7,
+    "node": "v26.14.0"
+  },
+  "parts": 305,
+  "kinds": {
+    "tube": 62,
+    "angle": 68,
+    "solid": 125,
+    "strap": 28,
+    "sheet": 22,
+    "holes": 768,
+    "mitredEnds": 124,
+    "mode": "worst"
+  },
+  "serial": {
+    "seconds": 40.95,
+    "peakMB": 813
+  },
+  "parallel": {
+    "seconds": 24.85,
+    "peakMBTotal": 1671,
+    "perJobSeconds": {
+      "step": 8.9,
+      "front": 19.78,
+      "side": 24.54,
+      "back": 19.91,
+      "section": 13.22
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "gerarden-cad-app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "app"
+      ],
+      "port": 5178
+    }
+  ]
+}

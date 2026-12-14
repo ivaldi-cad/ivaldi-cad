@@ -1,0 +1,54 @@
+// A shop run's answer (architecture review 13 Dec 2026, weak spot 1). tools/shop-files.ts makes a job's shop files in a
+// process of its own (so the app's server goes on answering meanwhile), then hands back this one record of what it made.
+// "ivaldi shop" and the app's Shop button read the record; the words a person reads are laid out from it here, and only
+// here. They used to be guessed from the tool's printed lines: an indented line was a file, the line before the first
+// one the folder, so a note with an indent in it, or any change of wording, gave the shop a wrong list.
+
+/** Whether one job record reached its backup folder (the job record's backupJob). */
+export interface ShopRunBackup { ok: boolean; message: string }
+
+/** What one run of the shop files tool made. */
+export interface ShopRun {
+  /** The run's folder, "<job> - Run <n>". */
+  dir: string;
+  /** Every file written, relative to dir, in the order written. */
+  files: string[];
+  /** The job record file of each job in the run. */
+  journals: string[];
+  /** What was not made, and why, in plain words ("No approval set for ..."). */
+  notes: string[];
+  /** Whether each job record was backed up. */
+  backups: ShopRunBackup[];
+}
+
+/** The run in words, laid out as the shop files tool has always printed it. */
+export function shopRunText(r: ShopRun): string {
+  return [
+    ...r.notes,
+    r.dir,
+    ...r.files.map((f) => `  ${f}`),
+    `Journal: ${r.journals.join(", ")}`,
+    ...r.backups.map((b) => `${b.ok ? "Backup" : "BACKUP MISSED"}: ${b.message}`),
+  ].join("\n");
+}
+
+/** The tool's record read back; anything else is an error, never half read. */
+export function readShopRun(text: string): ShopRun {
+  const no = (why: string): never => { throw new Error(`The shop files tool did not hand back a record of its run (${why}).`); };
+  let v: unknown;
+  try { v = JSON.parse(text); } catch { return no("it is not JSON"); }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return no("it is not a record");
+  const o = v as Record<string, unknown>;
+  const strings = (k: string): string[] => {
+    const a = o[k];
+    if (!Array.isArray(a) || !a.every((x) => typeof x === "string")) return no(`${k} is not a list of words`);
+    return a as string[];
+  };
+  if (typeof o.dir !== "string" || !o.dir) return no("it names no folder");
+  const backups = o.backups;
+  if (!Array.isArray(backups) || !backups.every((b) => b && typeof b === "object" && typeof b.ok === "boolean" && typeof b.message === "string")) return no("backups is not a list of backups");
+  return {
+    dir: o.dir, files: strings("files"), journals: strings("journals"), notes: strings("notes"),
+    backups: (backups as ShopRunBackup[]).map((b) => ({ ok: b.ok, message: b.message })),
+  };
+}

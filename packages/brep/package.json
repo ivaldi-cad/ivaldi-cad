@@ -1,0 +1,17 @@
+{
+  "name": "@gerarden-cad/brep",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Exact solids (OCCT through replicad, WASM) made from the part model, for STEP and drawings. Node only.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gerarden-cad/core": "0.1.0",
+    "@gerarden-cad/geom": "0.1.0",
+    "replicad": "1.2.1",
+    "replicad-opencascadejs": "1.2.1"
+  }
+}

@@ -1,0 +1,149 @@
+// WORKLIST D2 (docs/superpowers/specs/2026-12-13-sketcher-design.md, section 3): a sketch is a step of the design file's
+// "drawn" list, beside the plates and members. Its points are kept by id on one of the three sketch planes, and its lines,
+// arcs and circles name the points they run between, so two lines that meet share a point. Locks (D3) hold what the
+// person meant: a line kept level, a size kept. A sketch makes no part of its own; a plate made from it will (section 4).
+// No solver here: a sketch in a file is taken as drawn.
+import { Refusal } from "./refusal.ts";
+import { EPS, either, isObject, knownKeys, nearOrigin, num, planeFrame, type Said, type SketchPlane } from "./drawn-common.ts";
+import { toWorld, type Vec3 } from "./part.ts";
+
+/** A line between two points, an arc (its centre, start and end, counter-clockwise) or a circle (its centre and diameter), by point id. */
+export type SketchItem = ({ line: [string, string] } | { arc: [string, string, string] } | { circle: string; d: number }) & { construction?: boolean };
+export type LockKind = "horizontal" | "vertical" | "fixed" | "coincident" | "on" | "parallel" | "square" | "equal" | "tangent" | "symmetric" | "midpoint" | "size" | "distance" | "across" | "up" | "angle";
+/** A lock on the points and items it names by id; a size lock's value is inches (degrees for an angle). */
+export type SketchLock = { [K in LockKind]?: string | string[] } & { value?: number };
+/** A sketch on a plane (spec section 3): its (0, 0) is at, across and up as planeFrame says. */
+export interface DrawnSketch {
+  kind: "sketch"; name: string; plane: SketchPlane; at: [number, number, number]; toward?: boolean;
+  points: Record<string, [number, number]>; items: Record<string, SketchItem>; locks?: Record<string, SketchLock>;
+}
+
+/** The keys a sketch may have (QA BUG-09): anything else is refused by name. */
+export const SKETCH_KEYS = ["kind", "name", "plane", "at", "toward", "points", "items", "locks"] as const;
+/** Words other CAD programs use for a sketch's keys (QA F6). */
+const SKETCH_SAID: Said = { constraints: ["locks"], dimensions: ["locks", "a size is a lock"], origin: ["at"], entities: ["items"], curves: ["items"] };
+
+/** Checks a sketch step's own keys and insides; what is "Sketch 1" quoted. Throws a Refusal. */
+export function checkSketch(what: string, d: Record<string, unknown>): void {
+  knownKeys(what, "a sketch", d, SKETCH_KEYS, SKETCH_SAID);
+  // Where it sits, in a plate's words.
+  if (d.plane !== "front" && d.plane !== "top" && d.plane !== "side") throw new Refusal(`${what}: draw it on the front, top or side, not "${String(d.plane)}".`);
+  if (!Array.isArray(d.at) || d.at.length !== 3 || !d.at.every(num)) throw new Refusal(`${what}: "at" must be the sketch's origin as [x, y, z] inches.`);
+  nearOrigin(what, "its origin", d.at as number[]);
+  if (d.toward !== undefined && typeof d.toward !== "boolean") throw new Refusal(`${what}: "toward" is yes or no (true or false).`);
+  if (!isObject(d.points)) throw new Refusal(`${what}: "points" must be an object of points by id, such as { "p1": [0, 0] }.`);
+  if (!isObject(d.items)) throw new Refusal(`${what}: "items" must be an object of lines, arcs and circles by id, such as { "l1": { "line": ["p1", "p2"] } }.`);
+  if (d.locks !== undefined && !isObject(d.locks)) throw new Refusal(`${what}: "locks" must be an object of locks by id, such as { "k1": { "horizontal": "l1" } }.`);
+  const points = d.points as Record<string, unknown>, items = d.items as Record<string, unknown>, locks = (d.locks ?? {}) as Record<string, unknown>;
+  for (const [id, p] of Object.entries(points)) {
+    if (!/^p[1-9]\d*$/.test(id)) throw new Refusal(`${what}: "${id}" is not a point id; points are p1, p2 and on.`);
+    if (!Array.isArray(p) || p.length !== 2 || !p.every(num)) throw new Refusal(`${what}: point ${id} must be [across, up] in inches.`);
+  }
+  for (const [id, o] of Object.entries(items)) checkItem(what, id, o, points as Record<string, [number, number]>);
+  for (const [id, k] of Object.entries(locks)) checkLock(what, id, k, points, items);
+  // Where each point lands in the world: the sketch's origin plus across and up.
+  const frame = planeFrame(d.plane, d.at as unknown as Vec3, 0);
+  for (const [id, p] of Object.entries(points)) nearOrigin(what, `point ${id}`, toWorld(frame, [(p as number[])[0]!, (p as number[])[1]!, 0]));
+}
+
+const ITEM_WORD = { line: "l", arc: "a", circle: "o" } as const;
+const ITEM_KEYS = ["line", "arc", "circle", "d", "construction"] as const;
+const ITEM_SAID: Said = { diameter: ["d", "the circle's diameter"], dia: ["d", "the circle's diameter"], guide: ["construction"], reference: ["construction"] };
+const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!);
+
+/** One line, arc or circle: its id, its keys, and the points it names. */
+function checkItem(what: string, id: string, o: unknown, points: Record<string, [number, number]>): void {
+  if (!/^[lao][1-9]\d*$/.test(id)) throw new Refusal(`${what}: "${id}" is not an item id; lines are l1, l2 and on, arcs a1, a2 and on, circles o1, o2 and on.`);
+  if (!isObject(o)) throw new Refusal(`${what}: item ${id} must be an object, such as { "line": ["p1", "p2"] }.`);
+  knownKeys(what, `item ${id}`, o, ITEM_KEYS, ITEM_SAID);
+  const kinds = (["line", "arc", "circle"] as const).filter((k) => o[k] !== undefined);
+  if (kinds.length !== 1) throw new Refusal(`${what}: item ${id} is a line, an arc or a circle: give it one of "line", "arc" or "circle".`);
+  const kind = kinds[0]!, letter = ITEM_WORD[kind];
+  if (id[0] !== letter) throw new Refusal(`${what}: item ${id} is ${kind === "arc" ? "an" : "a"} ${kind}, so its id starts with "${letter}" (${letter}1, ${letter}2 and on), not "${id[0]}".`);
+  if (o.construction !== undefined && typeof o.construction !== "boolean") throw new Refusal(`${what}: item ${id}'s "construction" is yes or no (true or false).`);
+  if (kind !== "circle" && o.d !== undefined) throw new Refusal(`${what}: ${kind} ${id} takes no "d"; only a circle has a diameter.`);
+  const named = (ids: string[]) => {
+    for (const p of ids) if (!Object.hasOwn(points, p)) throw new Refusal(`${what}: ${kind} ${id} names ${p}, and there is no point ${p}.`);
+  };
+  const strings = (x: unknown, n: number): x is string[] => Array.isArray(x) && x.length === n && x.every((s) => typeof s === "string");
+  if (kind === "line") {
+    const l = o.line;
+    if (!strings(l, 2)) throw new Refusal(`${what}: line ${id} must name its two end points, such as ["p1", "p2"].`);
+    named(l);
+    if (l[0] === l[1]) throw new Refusal(`${what}: line ${id} runs from ${l[0]} to ${l[1]}; give it two different points.`);
+    if (dist(points[l[0]!]!, points[l[1]!]!) <= EPS) throw new Refusal(`${what}: line ${id} has no length: ${l[0]!} and ${l[1]!} are in the same place.`);
+  } else if (kind === "arc") {
+    const a = o.arc;
+    if (!strings(a, 3)) throw new Refusal(`${what}: arc ${id} must name its centre, start and end points, such as ["p8", "p9", "p10"].`);
+    named(a);
+    const twice = a.find((p, i) => a.indexOf(p) !== i);
+    if (twice) throw new Refusal(`${what}: arc ${id} names ${twice} twice; its centre, start and end are three points.`);
+    const [c, s, e] = a as [string, string, string], rs = dist(points[c]!, points[s]!), re = dist(points[c]!, points[e]!);
+    if (rs <= EPS) throw new Refusal(`${what}: arc ${id} has no radius: its start ${s} is at its centre ${c}.`);
+    if (Math.abs(rs - re) > 1e-6) throw new Refusal(`${what}: arc ${id}'s start ${s} and end ${e} are not the same distance from its centre ${c}; move one onto the arc's circle.`);
+    if (dist(points[s]!, points[e]!) <= EPS) throw new Refusal(`${what}: arc ${id} starts and ends in the same place; draw a circle instead.`);
+  } else {
+    if (typeof o.circle !== "string") throw new Refusal(`${what}: circle ${id} must name its centre point, such as "p5".`);
+    named([o.circle]);
+    if (!num(o.d) || (o.d as number) <= 0) throw new Refusal(`${what}: circle ${id} needs a diameter d above 0.`);
+  }
+}
+
+/** Every kind of lock, in the order a person meets them. */
+export const LOCK_KINDS: readonly LockKind[] = ["horizontal", "vertical", "fixed", "coincident", "on", "parallel", "square", "equal", "tangent", "symmetric", "midpoint", "size", "distance", "across", "up", "angle"];
+const LOCK_SAID: Said = { level: ["horizontal"], plumb: ["vertical"], perpendicular: ["square"], length: ["size"], diameter: ["size"], radius: ["size"], dimension: ["size"] };
+/** What each lock takes: how many things (0 is one bare id), which letters they may start with, and the refusal's words. */
+const LOCK_TAKES: Record<LockKind, { n: number; shapes: RegExp; says: string }> = {
+  horizontal: { n: 0, shapes: /^l$/, says: "a line" }, vertical: { n: 0, shapes: /^l$/, says: "a line" },
+  fixed: { n: 0, shapes: /^p$/, says: "a point" }, coincident: { n: 2, shapes: /^pp$/, says: "two points" },
+  on: { n: 2, shapes: /^p[lao]$/, says: "a point, then a line, an arc or a circle" },
+  parallel: { n: 2, shapes: /^ll$/, says: "two lines" }, square: { n: 2, shapes: /^ll$/, says: "two lines" },
+  equal: { n: 2, shapes: /^(ll|[ao][ao])$/, says: "two lines, or two arcs or circles" },
+  tangent: { n: 2, shapes: /^(la|al|aa)$/, says: "a line and an arc, or two arcs, that share an end point" },
+  symmetric: { n: 3, shapes: /^ppl$/, says: "two points, then a line" }, midpoint: { n: 2, shapes: /^pl$/, says: "a point, then a line" },
+  size: { n: 0, shapes: /^[lao]$/, says: "a line, an arc or a circle" }, distance: { n: 2, shapes: /^(pp|pl)$/, says: "two points, or a point then a line" },
+  across: { n: 2, shapes: /^pp$/, says: "two points" }, up: { n: 2, shapes: /^pp$/, says: "two points" }, angle: { n: 2, shapes: /^ll$/, says: "two lines" },
+};
+
+/** The end points a line or an arc touches, for tangent: a line's two, an arc's start and end. */
+function endsOf(o: unknown): string[] {
+  if (!isObject(o)) return [];
+  if (Array.isArray(o.line)) return o.line as string[];
+  return Array.isArray(o.arc) ? (o.arc as string[]).slice(1) : [];
+}
+
+/** One lock: its id, its one kind, the things it names (there, once each, of the right sort) and its value. */
+function checkLock(what: string, id: string, k: unknown, points: Record<string, unknown>, items: Record<string, unknown>): void {
+  if (!/^k[1-9]\d*$/.test(id)) throw new Refusal(`${what}: "${id}" is not a lock id; locks are k1, k2 and on.`);
+  if (!isObject(k)) throw new Refusal(`${what}: lock ${id} must be an object, such as { "horizontal": "l1" }.`);
+  knownKeys(what, `lock ${id}`, k, [...LOCK_KINDS, "value"], LOCK_SAID);
+  const kinds = LOCK_KINDS.filter((x) => k[x] !== undefined);
+  if (kinds.length !== 1) throw new Refusal(`${what}: lock ${id} holds one thing: give it one of ${either(LOCK_KINDS)}.`);
+  const kind = kinds[0]!, take = LOCK_TAKES[kind], takes = new Refusal(`${what}: lock ${id} (${kind}) takes ${take.says}.`);
+  const v = k[kind];
+  const ids = take.n === 0 ? (typeof v === "string" ? [v] : null) : Array.isArray(v) && v.length === take.n && v.every((s) => typeof s === "string") ? (v as string[]) : null;
+  if (!ids) throw takes;
+  for (const x of ids) {
+    if (!(x[0] === "p" ? Object.hasOwn(points, x) : Object.hasOwn(items, x))) throw new Refusal(`${what}: lock ${id} names ${x}, and there is no ${x}.`);
+  }
+  const twice = ids.find((x, i) => ids.indexOf(x) !== i);
+  if (twice) throw new Refusal(`${what}: lock ${id} names ${twice} twice.`);
+  if (!take.shapes.test(ids.map((x) => x[0]).join(""))) throw takes;
+  if (kind === "tangent" && !endsOf(items[ids[0]!]).some((p) => endsOf(items[ids[1]!]).includes(p))) throw takes;
+  const value = k.value;
+  if (kind === "size" || kind === "distance") {
+    if (!num(value) || (value as number) <= 0) throw new Refusal(`${what}: lock ${id} (${kind}) needs a value above 0.`);
+  } else if (kind === "across" || kind === "up") {
+    if (!num(value)) throw new Refusal(`${what}: lock ${id} (${kind}) needs a value, a number of inches.`);
+  } else if (kind === "angle") {
+    if (!num(value) || (value as number) <= 0 || (value as number) >= 180) throw new Refusal(`${what}: lock ${id} (angle) needs a value in degrees, above 0 and under 180.`);
+  } else if (value !== undefined) throw new Refusal(`${what}: lock ${id} (${kind}) takes no value.`);
+}
+
+export type IdLetter = "p" | "l" | "a" | "o" | "k";
+/** The next free id of a letter: one above the highest in use, so a deleted id never returns below the highest. */
+export function nextId(s: Pick<DrawnSketch, "points" | "items" | "locks">, letter: IdLetter): string {
+  const ids = Object.keys(letter === "p" ? s.points : letter === "k" ? (s.locks ?? {}) : s.items);
+  const top = ids.filter((id) => id[0] === letter).reduce((m, id) => Math.max(m, Number(id.slice(1)) || 0), 0);
+  return `${letter}${top + 1}`;
+}

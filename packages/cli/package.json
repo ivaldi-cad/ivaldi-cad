@@ -1,0 +1,23 @@
+{
+  "name": "@gerarden-cad/cli",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "The ivaldi command: the agent interface with no screen (HANDOFF 4.6, Phase 6). Node only. Plain words or --json; a refusal exits 2.",
+  "bin": {
+    "ivaldi": "./src/ivaldi.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gerarden-cad/core": "0.1.0",
+    "@gerarden-cad/geom": "0.1.0",
+    "@gerarden-cad/pricing": "0.1.0",
+    "@gerarden-cad/render": "0.1.0",
+    "@gerarden-cad/server": "0.1.0",
+    "@gerarden-cad/shop": "0.1.0",
+    "@gerarden-cad/solver": "0.1.0"
+  }
+}

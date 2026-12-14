@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "packages/server/src/**/*.ts",
+    "packages/brep/src/**/*.ts",
+    "packages/shop/src/**/*.ts",
+    "packages/pricing/src/**/*.ts",
+    "packages/drawings/src/**/*.ts",
+    "packages/render/src/**/*.ts",
+    "packages/cli/src/**/*.ts",
+    "packages/mcp/src/**/*.ts"
+  ],
+  "exclude": []
+}

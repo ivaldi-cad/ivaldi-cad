@@ -1,0 +1,32 @@
+// Speed (UI step 5, 12 Dec 2026): the piece is built here, off the page, so a slow build (the conference table, about
+// 2 s the first time) never freezes the app. The page sends each design with a number; the answer carries the number
+// back, and the page keeps only the newest. The interference check keeps its pairs between builds in this worker, so a
+// change of one setting works out only what it changed.
+// QA UX-01 (12 Dec 2026): the parts being drawn are made here too, each alone, as the view's ghosts: never in the piece,
+// so never on its parts count, cut list or checks.
+import { checkDrawn, drawnParts } from "@gerarden-cad/core";
+import { look, mesh } from "@gerarden-cad/geom";
+import { buildModel } from "./model.ts";
+import type { Shown } from "./viewer.ts";
+
+type Ask = { seq: number; design: unknown } | { ghost: number; drawn: unknown[] };
+
+self.onmessage = (e: MessageEvent<Ask>) => {
+  const m = e.data;
+  if ("ghost" in m) { postMessage({ ghost: m.ghost, shown: ghosts(m.drawn) }); return; }
+  const { seq, design } = m;
+  try {
+    postMessage({ seq, ok: true, model: buildModel(design) });
+  } catch (err) {
+    postMessage({ seq, ok: false, err: err instanceof Error ? err.message : String(err) });
+  }
+};
+
+/** Each part being drawn as it would be made; one that cannot be made yet (its editor says why) shows nothing. */
+function ghosts(list: unknown[]): Shown[] {
+  return list.flatMap((d, i) => {
+    try {
+      return drawnParts(checkDrawn([d]), 0).map((p) => ({ mesh: mesh({ ...p, id: `ghost${i + 1}` }), look: look(p), assembly: p.assembly }));
+    } catch { return []; }
+  });
+}

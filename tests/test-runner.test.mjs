@@ -1,0 +1,136 @@
+// The test run itself (tools/test.mjs). One full run on 8 Dec 2026 ended
+// "passed 330, failed 3" and the rerun of the same files passed 333 of 333.
+// Nothing was edited during that run but a line appended to DECISIONS.md, so
+// the run was slow, not wrong: it took about 4 minutes against the usual 3.
+// Many tests give themselves no time limit and so get the run's own default.
+// On a quiet machine some of them already take up to a minute (the king's
+// cover, the app opening every design), and with every core busy the app test
+// took 137 s, past the old 120 s default. A test that is only slow must not
+// fail; the default is there to stop a hang.
+//
+// 13 Dec 2026: node (the cloud's) applies --test-timeout to each whole test
+// file, never to one test inside it, so the 10 minutes were each file's,
+// shared by all its tests. (Node 26 limits each test instead; the limits below
+// hold either way.) The first full run in the cloud cut off two render files at 10
+// minutes with every test in them passing. Each file now runs under at least
+// the sum of its tests' own limits, plus 10 minutes for those that set none.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { HANG, fileLimit, runsOf, tally } from "../tools/test-run.mjs";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const runner = fs.readFileSync(path.join(ROOT, "tools/test.mjs"), "utf8");
+
+const testFiles = () => {
+  const out = [];
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (e.name === "node_modules" || e.name.startsWith(".")) continue;
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.test\.(mjs|ts)$/.test(e.name)) out.push(path.relative(ROOT, p));
+    }
+  };
+  walk(path.join(ROOT, "tests"));
+  walk(path.join(ROOT, "packages"));
+  return out;
+};
+const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+
+// 13 Dec 2026, Dave's PC: node 26 applies --test-timeout to each test that sets no limit of its own, not to the whole
+// file, and the test that held node to the older way failed there. The run's limits are sound either way: a file gets
+// at least the sum of its tests' own limits, and 10 minutes for those that set none, so no healthy test is cut off
+// whichever way node counts, and a hang still ends.
+test("the run's limits hold whichever way node applies --test-timeout: to each whole file (older node) or to each test (node 26)", () => {
+  // 13 Dec 2026, the first full run in the cloud: two render files whose
+  // renders each take 2 to 4 minutes on the processor were cut off at the
+  // 10 minute limit with every test in them still passing.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-limit-"));
+  try {
+    const nap = "const nap = (ms) => new Promise((r) => setTimeout(r, ms));";
+    const two = path.join(dir, "two.test.mjs"), plain = path.join(dir, "plain.test.mjs"), hang = path.join(dir, "hang.test.mjs");
+    const twoSource = `import { test } from "node:test"; ${nap}\ntest("a", { timeout: 5000 }, () => nap(1500));\ntest("b", { timeout: 5000 }, () => nap(1500));\n`;
+    fs.writeFileSync(two, twoSource);
+    fs.writeFileSync(plain, `import { test } from "node:test"; ${nap}\ntest("a", () => nap(1500));\n`);
+    fs.writeFileSync(hang, `import { test } from "node:test";\ntest("hang", () => new Promise(() => { setInterval(() => {}, 1000); }));\n`);
+    // Started as plain programs, not as children of this test run (which would report to it).
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    const run = (limit, file) => spawnSync(process.execPath, ["--test", `--test-timeout=${limit}`, file], { encoding: "utf8", env, timeout: 60000 });
+    // Which way this node counts: two 1.5 s tests that allow themselves 5 s each, in a file run with a 2 s limit.
+    const whole = run(2000, two);
+    const perFile = /test timed out after 2000ms/.test(whole.stdout);
+    if (!perFile) {
+      assert.equal(whole.status, 0, `node limits each test: two 1.5 s tests that allow 5 s each must pass\n${whole.stdout}`);
+      const each = run(1000, plain);
+      assert.match(each.stdout, /test timed out after 1000ms/, `node limits each test: a 1.5 s test that sets no limit is cut off at 1 s\n${each.stdout}`);
+    }
+    // Either way, the limit the run gives a file never cuts off its healthy tests,
+    const ok = run(fileLimit(twoSource), two);
+    assert.equal(ok.status, 0, `${perFile ? "per file" : "per test"}: two healthy tests under the run's limit for their file were cut off\n${ok.stdout}`);
+    // and a hang still ends.
+    // (Read from the spec reporter, as the full run reads its files: node 22 prints TAP, not that, when piped. Its timer keeps the child alive after the cut, so the child is stopped at 8 s and the cut read from its line.)
+    const stuck = spawnSync(process.execPath, ["--test", "--test-reporter=spec", "--test-timeout=2000", hang], { encoding: "utf8", env, timeout: 8000 });
+    // The line names the test where node limits each test, and the file where it limits each whole file.
+    const cut = Number(/\u2716 (?:hang|\S+hang\.test\.mjs) \((\d+)/.exec(stuck.stdout)?.[1]);
+    assert.ok(cut >= 2000 && cut < 5000, `${perFile ? "per file" : "per test"}: a hang did not end at the 2 s limit\n${stuck.stdout}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("every test file has time for all its tests: their own limits one after another, and 10 minutes for those that set none", () => {
+  const files = testFiles();
+  const runs = runsOf(files, read);
+  assert.deepEqual(runs.flatMap((r) => r.files).sort(), [...files].sort(), "every test file runs, once");
+  for (const r of runs) for (const f of r.files) {
+    assert.ok(r.limit >= fileLimit(read(f)), `${f} may take ${fileLimit(read(f)) / 60000} min by its own tests' limits but runs under ${r.limit / 60000} min`);
+  }
+  const long = files.find((f) => f.endsWith("case-goods-render.test.ts"));
+  assert.ok(long && fileLimit(read(long)) > HANG, "the case goods renders, several at 9 minutes each, need more than 10 minutes");
+});
+
+test("a hang still ends the run: a file whose tests set no limit of their own runs under 10 minutes, and every run has a limit", () => {
+  const runs = runsOf(testFiles(), read);
+  for (const r of runs) assert.ok(Number.isFinite(r.limit) && r.limit >= HANG, `a run with no limit, or under 10 minutes: ${r.limit}`);
+  const plain = runs.find((r) => r.files.some((f) => !/\{\s*timeout:/.test(read(f))));
+  assert.equal(plain?.limit, HANG, "files whose tests set no limit of their own get more than 10 minutes");
+  assert.equal(HANG, 600000, "10 minutes: the app test alone took 137 s with every core busy (8 Dec 2026)");
+  assert.match(runner, /runsOf\(files/, "tools/test.mjs runs the files by runsOf");
+  assert.match(runner, /--test-timeout=\$\{run\.limit\}/, "each run under its own limit");
+});
+
+test("the counts add up across runs, and a file cut off on time counts once, as failed, never as an empty file", () => {
+  const first = [
+    "\u2714 tests/a.test.mjs (5.1ms)",
+    "\u2714 a test that passed (1.0ms)",
+    "\u2139 tests 3", "\u2139 pass 2", "\u2139 fail 0", "\u2139 cancelled 0", "\u2139 skipped 0", "\u2139 todo 0", "",
+  ].join("\n");
+  const second = [
+    "\u2714 a slow test that passed (300000.0ms)",
+    "\u2716 packages/render/test/slow.test.ts (3480006.1ms)",
+    "\u2139 tests 2", "\u2139 pass 1", "\u2139 fail 0", "\u2139 cancelled 1", "\u2139 skipped 0", "\u2139 todo 1", "",
+    "\u2716 failing tests:", "", "\u2716 packages/render/test/slow.test.ts (3480006.1ms)", "  'test timed out after 3480000ms'", "",
+  ].join("\n");
+  const t = tally([first, second], ["tests/a.test.mjs", "packages/render/test/slow.test.ts"]);
+  // Failed: the file cut off on time, once, and the empty file. (The old count read the
+  // cut-off file's line as an empty file too: failed 3, passed 1.)
+  assert.deepEqual(t, { passed: 2, failed: 2, skipped: 1, empty: ["tests/a.test.mjs"] });
+  assert.ok(Number.isNaN(tally(["no counts here"], []).passed), "counts that cannot be read are not a number, so the run refuses");
+  assert.match(runner, /tally\(out, files\)/, "tools/test.mjs counts with tally");
+});
+
+test("a run keeps the laptop usable: a few test files at a time, one full run at a time on this computer, its temporary files removed (9 Dec 2026)", () => {
+  // Three full runs at once (the main folder and two helpers' worktrees), each with one test
+  // file per processor thread, used about 7 GB of the laptop's 16 and slowed it to a crawl.
+  assert.match(runner, /--test-concurrency=\$\{CONCURRENCY\}/, "the run limits how many test files go at once");
+  const m = runner.match(/IVALDI_TEST_CONCURRENCY[^\n]*\|\| (\d+)\)/);
+  assert.ok(m && Number(m[1]) >= 1 && Number(m[1]) <= 4, "a few test files at a time by default, not one per processor thread");
+  assert.match(runner, /await waitForTurn\(\)/, "a second full run waits for the first");
+  assert.match(runner, /TEMP: runTmp, TMP: runTmp, TMPDIR: runTmp/, "tests write temporary files to the run's own folder");
+  assert.match(runner, /process\.on\("exit", tidy\)/, "the folder and the turn are given back when the run ends");
+});

@@ -1,0 +1,177 @@
+// The shop drawing set of one design, as one PDF in the order of the shop's
+// Fusion sets: 1 cover picture, 2 end views with dimensions, 3 side view, 4 the
+// cut list (a console: 2 the front, 3 the side and the back, as Client D's r7). ASME B landscape with the title block on every sheet. SCALE is
+// filled on the view sheets and WEIGHT on all (DECISIONS 2026-12-08, Q4). Every
+// sheet carries the small Ivaldi CAD by Ergane Group mark (mark.ts); the approval set does not.
+import PDFDocument from "pdfkit";
+import { buildDesign, cutList, isFromSketch, platesOf, Refusal, type Design, type Part } from "@gerarden-cad/core";
+import { initKernel, solids, type Built } from "@gerarden-cad/brep";
+import { exportName } from "@gerarden-cad/shop";
+import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
+import { bedNotes, boardsSheet, drawViewSheet, sideSheet, type ViewSheet } from "./beds.ts";
+import { caseFrontSheet, barFrontSheet, caseNotes, caseShapes, caseSideBackSheet } from "./cases.ts";
+import { drawNotes, spillNotes } from "./notes.ts";
+import { drawCutSheet } from "./cutsheet.ts";
+import { coverImage, drawCover } from "./cover.ts";
+import { tableEndSheet, tableFrontSheet, tableNotes } from "./tables.ts";
+import { legTableEndSheet, legTableFrontSheet, legTableNotes } from "./legtables.ts";
+import { drawPlateLabels, plateGroups, plateNotes, plateSheet } from "./plates.ts";
+import { renderCover } from "./render.ts";
+import { drawMark } from "./mark.ts";
+
+export interface SetOptions {
+  /** Who drew it, for DRAWN (the Fusion sets say "David Williams"). */
+  drawn: string;
+  /** DRAWN date as the shop writes it, e.g. 11/17/2026. */
+  date: string;
+  /** PROJECT; the shop's sets say "Gerarden Fabrication". */
+  project?: string;
+  /** The cover picture, if already made (tests pass one to skip the renderer). */
+  cover?: Uint8Array;
+}
+
+/** The set's file name as the shop names them: "<customer> - <item> <version> - Shop Drawing (QTY n).pdf". */
+export const setName = (d: Design) => `${exportName(d)} - Shop Drawing (QTY ${d.qty}).pdf`;
+
+/** The console's notes that go on sheet 3, with the side and back views (Client D's r7). */
+const BACK_NOTES = /^(Interior|Shelves|Shelf ledgers|Back|Floor|Finish)\b/;
+
+/**
+ * A bar's notes as its sheets carry them (Client C v8's set, goldens/drawings/): each appliance bay's hold and the
+ * "nothing above it" line merged into one note, every word kept, so the notes fit the two sheets' blocks.
+ */
+export function barNotes(notes: string[]): string[] {
+  const bays = notes.filter((n) => /^Bay \d+, /.test(n));
+  const above = notes.find((n) => n.startsWith("No header, false front or filler above an appliance"));
+  if (!bays.length) return notes;
+  const merged = [...bays.map((n) => n.replace(/\.$/, "")), ...(above ? [above.replace(/\.$/, "")] : [])].join("; ") + ".";
+  const at = notes.indexOf(bays[0]!);
+  const out = notes.filter((n) => n !== above && !bays.includes(n));
+  out.splice(at, 0, merged);
+  return out;
+}
+
+/**
+ * How one template's set is laid out: sheets 2 and 3 (the view sheets) with the notes on each, and the word after PER on
+ * the cut list. Each template with a shop drawing set says it here, once (architecture review 13 Dec 2026, weak spot 2).
+ */
+export interface SetLayout {
+  per: string;
+  views(design: Design, parts: Part[], notes: string[], built: Built[]): { sheets: ViewSheet[]; notes: string[][] };
+}
+
+/** A console's or a bar's sheets, as Client D's r7: the frame, top, doors and drawers on the front's sheet; the inside, shelves
+ * and back on the side and back's, which names the back's scale (its title block gives the side's) and where the cut list is. */
+const caseLayout = (bar: boolean, per: string): SetLayout => ({
+  per,
+  views(design, parts, notes, built) {
+    const c = caseShapes(built, parts);
+    const front = bar ? barFrontSheet(c) : caseFrontSheet(c);
+    const side = caseSideBackSheet(c, parts, front);
+    const [first, ...rest] = caseNotes(design.item, design.qty, built, bar ? barNotes(notes) : notes);
+    const back = (s: string) => BACK_NOTES.test(s);
+    const n3 = [first!, ...rest.filter(back), ...(side.backScale === side.scale ? [] : [`Back view drawn at ${side.backScale} (side view ${side.scale}).`]), "Cut list on sheet 4."];
+    return { sheets: [front, side], notes: [[first!, ...rest.filter((s) => !back(s))], n3] };
+  },
+});
+
+const LAYOUTS: Readonly<Record<string, SetLayout>> = {
+  "bed.picket@1": {
+    per: "BED",
+    views(design, _parts, notes, built) {
+      const n = bedNotes(design.item, design.qty, built, notes);
+      return { sheets: [boardsSheet(built), sideSheet(built)], notes: [n, n] };
+    },
+  },
+  "case.console@1": caseLayout(false, "CONSOLE"),
+  "case.bar@1": caseLayout(true, "BAR"),
+  "table.conference@1": {
+    per: "TABLE",
+    views: (design, _parts, notes, built) => ({ sheets: [tableFrontSheet(built), tableEndSheet(built)], notes: tableNotes(design.item, design.qty, built, notes) }),
+  },
+  "table.leg@1": {
+    per: "TABLE",
+    views: (design, _parts, notes, built) => ({ sheets: [legTableFrontSheet(built), legTableEndSheet(built)], notes: legTableNotes(design.item, design.qty, built, notes) }),
+  },
+};
+
+/** The layout of a template's shop drawing set; none for a template whose set is not laid out yet. */
+export const setLayout = (template: string): SetLayout | undefined => (Object.hasOwn(LAYOUTS, template) ? LAYOUTS[template] : undefined);
+
+/** The templates the sets are laid out for. */
+export const SET_TEMPLATES = Object.keys(LAYOUTS);
+
+/**
+ * A design drawn from scratch (END-RESULT B7) gets a short shop set, built as the template sets are: the cover, the cut
+ * list, then its plate sheets, PER PIECE, and a customer approval set as well (QA NEW-05, Dave 12 Dec 2026: "Yes to all
+ * 4"; approval.ts). No view sheets of drawn members yet.
+ */
+export const SCRATCH_TEMPLATE = "blank@1";
+/** Whether a design gets a shop drawing set: a template set, or the short set of a design drawn from scratch. */
+export const hasShopSet = (template: string) => setLayout(template) !== undefined || template === SCRATCH_TEMPLATE;
+
+/**
+ * Sheets 2 and 3 of a design, the notes on each and the word after PER on the
+ * cut list. what names the set in the refusal ("Shop drawing sets").
+ */
+export function viewSheets(design: Design, parts: Part[], notes: string[], built: Built[], what: string): { sheets: ViewSheet[]; notes: string[][]; per: string } {
+  const layout = setLayout(design.template);
+  if (!layout) throw new Error(`${what} are only laid out for picket beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
+  return { ...layout.views(design, parts, notes, built), per: layout.per };
+}
+
+export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uint8Array> {
+  const scratch = design.template === SCRATCH_TEMPLATE;
+  if (!scratch && !setLayout(design.template)) throw new Error(`Shop drawing sets are only laid out for picket beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
+  // A plate made from a sketch has no plate sheet yet (the sheets draw the form plate's holes and slots), so say so plainly.
+  const fromSketch = (design.drawn ?? []).find(isFromSketch);
+  if (fromSketch) throw new Refusal(`"${fromSketch.name}" is made from "${fromSketch.sketch}", and the shop drawing set cannot draw a plate made from a sketch yet; draw it with the plate form for now. The cut list and laser files take it as it is.`);
+  await initKernel();
+  const b = buildDesign(design);
+  if (scratch && b.parts.length === 0) throw new Refusal(`${design.item} has nothing drawn yet: draw its parts, then make its drawing set.`);
+  // Every part's exact solid is made, as for a template set, so a part that cannot be made stops the set here.
+  const built = solids(b.parts);
+  const { sheets, notes, per } = scratch ? { sheets: [], notes: [[], []], per: "PIECE" } : viewSheets(design, b.parts, b.notes, built, "Shop drawing sets");
+  const png = o.cover ?? await renderCover(design);
+  // Drawn plates (END-RESULT B5) get sheets of their own after the cut list, so "Cut list on sheet 4" stays true.
+  const plates = plateGroups(platesOf(design.drawn));
+  // The cut list follows the cover and the view sheets: sheet 4 of a template set, sheet 2 of a design from scratch.
+  const cutAt = 2 + sheets.length;
+  const field = (sheet: number, scale: string): TitleFields => ({
+    project: o.project ?? "Gerarden Fabrication", title: exportName(design), drawn: o.drawn, date: o.date,
+    // What the weight covers, in the cell (Dave, 9 Dec 2026): bought parts have no sourced weight (core WEIGHT_NOTE).
+    scale, weight: `${cutList(b.parts).weightLb.toFixed(1)} lb steel+wood`, sheet, sheets: cutAt + plates.length,
+  });
+
+  const doc = new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, info: { Title: `${exportName(design)} - Shop Drawing`, Author: o.drawn, Creator: "Ivaldi CAD" } });
+  const parts: Buffer[] = [];
+  doc.on("data", (x: Buffer) => parts.push(x));
+  const done = new Promise<void>((ok) => doc.on("end", ok));
+  const [n2, n3] = sheets.length ? spillNotes(doc, notes[0]!, notes[1]!) : [[], []];
+  doc.addPage();
+  drawCover(doc, png, field(1, ""), coverImage(design.template));
+  drawMark(doc);
+  sheets.forEach((s, i) => {
+    doc.addPage();
+    drawSheet(doc, field(i + 2, s.scale));
+    drawMark(doc);
+    drawViewSheet(doc, s);
+    drawNotes(doc, i === 0 ? n2 : n3);
+  });
+  doc.addPage();
+  drawSheet(doc, field(cutAt, ""));
+  drawMark(doc);
+  drawCutSheet(doc, b.parts, { build: design.qty, per });
+  plates.forEach((group, i) => {
+    const s = plateSheet(group);
+    doc.addPage();
+    drawSheet(doc, field(cutAt + 1 + i, s.scale));
+    drawMark(doc);
+    drawViewSheet(doc, s);
+    drawPlateLabels(doc, s.labels);
+    drawNotes(doc, plateNotes(group, design.qty, per));
+  });
+  doc.end();
+  await done;
+  return new Uint8Array(Buffer.concat(parts));
+}

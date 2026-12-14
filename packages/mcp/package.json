@@ -1,0 +1,18 @@
+{
+  "name": "@gerarden-cad/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "The Claude connector (MCP server, Phase 6): one tool per ivaldi command, calling the command's own run(). Node only, stdio only: no port, no web server, no account. price, record, shop and render are offered only with --internal.",
+  "bin": {
+    "ivaldi-mcp": "./src/server.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gerarden-cad/cli": "0.1.0",
+    "@modelcontextprotocol/sdk": "1.32.2"
+  }
+}

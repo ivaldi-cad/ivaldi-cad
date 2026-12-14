@@ -1,0 +1,181 @@
+// Writes a job's shop files to out/<job> - Run <n>/: the laser folder (DXFs, ProNest_Part_List.csv)
+// and its zip, the saw cut list (printable page and CSV), each piece's cut list,
+// the steel list for Kyle and Tone, the buy list for Brandon, each piece's
+// STEP, GLB and design JSON in Exports/, and each piece's shop drawing set and
+// customer approval set in Drawings/ (picket beds, consoles, bars, tables and designs drawn
+// from scratch so far; --drawn names who drew it).
+// Each piece's design, its check result and the files made for it go in the job
+// journal (data/journal/, or IVALDI_DATA; --why says why the files were made).
+//
+// Nothing is made for a design whose checks FAIL or SKIP: "skips are failures"
+// (QA 2026-12-09, C2). Each run is made in a folder of its own and named
+// "<job> - Run <n>" only once every file is written, so a run never changes a
+// byte of an earlier one and no folder mixes two versions' laser files (C1).
+// Every option is checked before anything is made (M6), and every file is
+// written inside the run's folder (H2).
+// --json prints one record of the run (packages/shop/src/run.ts) in place of the words: "ivaldi shop" and the app read it.
+// Usage: node tools/shop-files.ts <design.json>[:qty[:tag]] ... --drawn "Name" [--name "Job"] [--subtitle "..."] [--date 12/8/2026] [--saw Dennis] [--out dir] [--why "..."] [--json]
+// Example: node tools/shop-files.ts goldens/beds/codey-queen-v1r2.design.json:2:Queens goldens/beds/codey-king-v1r2.design.json:1:King --name "Codey Gerarden Beds r2"
+import fs from "node:fs";
+import path from "node:path";
+import { buildDesign, cutList, intentOf, nameText, Refusal, safeName } from "@gerarden-cad/core";
+import { failed, runChecks } from "@gerarden-cad/geom";
+import { SCRATCH_TEMPLATE, approvalName, approvalSet, hasShopSet, renderCover, setName, shopDrawingSet } from "@gerarden-cad/drawings";
+import { renameSettled } from "./rename-settled.ts";
+import { backupJob, journalFile, jobName, recordCheck, recordDesign, recordOutput } from "../packages/server/src/journal.ts";
+import { cutListCSV, exportsOf, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, zip, shopRunText, type Piece, type ShopRun } from "@gerarden-cad/shop";
+
+const refuse = (msg: string): never => { console.error(msg); process.exit(2); };
+const EM = String.fromCharCode(0x2014);
+
+const args = process.argv.slice(2);
+const asJson = args.includes("--json");
+if (asJson) args.splice(args.indexOf("--json"), 1);
+const opt = (k: string) => { const i = args.indexOf(k); if (i < 0) return undefined; const v = args[i + 1]; args.splice(i, 2); return v; };
+const name = opt("--name"), subtitle = opt("--subtitle") ?? "", saw = opt("--saw") ?? "";
+const date = opt("--date") ?? new Date().toLocaleDateString("en-US");
+const drawn = opt("--drawn");
+const why = opt("--why") ?? "Shop files made";
+const out = path.resolve(opt("--out") ?? path.resolve(import.meta.dirname, "../out"));
+if (args.length === 0) refuse("Give one or more design files, as file[:qty[:tag]].");
+if (!drawn) refuse('Give --drawn "Name" for DRAWN in the drawing title block.');
+
+// Every option, before anything is made.
+for (const [k, v] of [["--drawn", drawn], ["--name", name], ["--subtitle", subtitle], ["--saw", saw], ["--date", date], ["--why", why]] as const) {
+  if (v?.includes(EM)) refuse(`${k} has an em dash in it; the house rule is never to use one. Use a plain hyphen instead. Nothing was written.`);
+  if (v !== undefined && /[\u0000-\u001f\u007f]/.test(v)) refuse(`${k} has a line break or other control character in it. Nothing was written.`);
+}
+{
+  const m = date.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  const d = m ? new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])) : undefined;
+  if (!m || !d || d.getMonth() !== Number(m[1]) - 1 || d.getDate() !== Number(m[2])) refuse(`--date must be a date, as 12/9/2026, not "${date}". Nothing was written.`);
+}
+if (name !== undefined) {
+  try { nameText("--name", name); } catch (e) { if (e instanceof Refusal) refuse(`${e.message} Nothing was written.`); throw e; }
+}
+
+const who = { by: drawn!, why };
+const specs = args.map((a) => {
+  try {
+    const s = pieceSpec(a);
+    if (s.tag !== undefined) nameText("the tag", s.tag);
+    return s;
+  } catch (e) { if (e instanceof Refusal) return refuse(e.message); throw e; }
+});
+
+// Build and check every piece first: a design that fails, or a check that is skipped, makes nothing.
+const pieces: Piece[] = [];
+const bad: string[] = [];
+for (const { file, qty, tag } of specs) {
+  let raw: unknown;
+  try { raw = JSON.parse(fs.readFileSync(file!, "utf8")); } catch { refuse(`"${file}" is not a readable design file.`); }
+  let b: ReturnType<typeof buildDesign> | undefined, no: unknown;
+  try { b = buildDesign(raw); } catch (e) { no = e; }
+  // A design drawn from scratch with nothing drawn yet has nothing to make, so nothing is recorded either (QA R-08).
+  if (b && b.parts.length === 0) refuse(`${path.basename(file!)}: ${b.design.item} has nothing drawn yet: draw its parts, then make its shop files. Nothing was written.`);
+  try {
+    // Recorded, with its check, before a refusal is said: a design that will not build is in the job record too.
+    recordDesign(raw, who);
+    recordCheck(raw, who.by);
+    if (no !== undefined) throw no;
+  } catch (e) { if (e instanceof Refusal) refuse(`${path.basename(file!)}: ${e.message}`); throw e; }
+  const fails = failed(runChecks(b!.parts, intentOf(b!.design)));
+  if (fails.length) bad.push(`${b!.design.item} ${b!.design.version}: ${fails.map((c) => `${c.rule} ${c.name} (${c.state})`).join(", ")}`);
+  pieces.push({ design: b!.design, parts: b!.parts, ...(qty ? { qty: Number(qty) } : {}), ...(tag ? { tag } : {}) });
+}
+if (bad.length) {
+  refuse([`No shop files were made: ${bad.length === 1 ? "a design does" : `${bad.length} designs do`} not pass every house-rule check, and a skipped check counts as a failure.`,
+    ...bad.map((l) => `  ${l}`), `Fix the design (ivaldi check names what each rule measured and expected), or ask Dave.`].join("\n"));
+}
+
+const first = pieces[0]!.design;
+const job = safeName(name ?? `${first.customer} ${first.job}`);
+// The run is made in a folder of its own, then named "<job> - Run <n>" once every file is in it.
+fs.mkdirSync(out, { recursive: true });
+const making = fs.mkdtempSync(path.join(out, `${job} - partial `));
+const root = path.resolve(making) + path.sep;
+const written: string[] = [];
+// What was not made, and why, in plain words: part of the run's record.
+const notes: string[] = [];
+// Which piece each file was made for; a file for the whole job has none.
+const owner = new Map<string, Piece | undefined>();
+const put = (rel: string, data: string | Buffer, piece?: Piece) => {
+  const p = path.resolve(making, rel);
+  if (!p.startsWith(root)) throw new Refusal(`"${rel}" would be written outside the job folder. Nothing was kept.`);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, data, { flag: "wx" });
+  written.push(rel); owner.set(rel, piece);
+};
+
+let dir: string;
+try {
+  const pack = laserPack(pieces, job);
+  const laser = [...pack.files.map((f) => ({ name: f.name, data: f.text })), { name: "ProNest_Part_List.csv", data: pack.csv }];
+  for (const f of laser) put(path.join("Laser", f.name), f.data);
+  put(path.join("Laser", `${job} - Laser DXFs.zip`), zip(laser));
+
+  const s = sawList(pieces);
+  put(`${job} - Saw Cut List.html`, sawListHTML(s, { title: job, subtitle, date, saw }));
+  put(`${job} - Saw Cut List.csv`, sawListCSV(s));
+  put(`${job} - Saw Cut List.pdf`, Buffer.from(await sawListPDF(s, { title: job, subtitle, date, saw })));
+  for (const pc of pieces) {
+    const d = pc.design, n = pc.qty ?? d.qty;
+    put(`${d.customer} - ${d.item} ${d.version} - Cut List${n > 1 ? ` (QTY ${n})` : ""}.csv`, cutListCSV(cutList(pc.parts)), pc);
+  }
+  const o = orderLists(pieces);
+  put(`${job} - Steel list (Kyle and Tone).csv`, orderCSV(o.kyleTone));
+  put(`${job} - Buy list (Brandon).csv`, orderCSV(o.brandon));
+  for (const pc of pieces) {
+    const e = await exportsOf(pc.design);
+    put(path.join("Exports", `${e.base}.step`), Buffer.from(e.step), pc);
+    put(path.join("Exports", `${e.base}.glb`), Buffer.from(e.glb), pc);
+    put(path.join("Exports", `${e.base}.design.json`), e.json, pc);
+  }
+  for (const pc of pieces) {
+    if (!hasShopSet(pc.design.template)) {
+      notes.push(`No drawing set for ${pc.design.item}: sets are only laid out for picket beds, consoles, bars, tables and designs drawn from scratch so far.`);
+      continue;
+    }
+    const d = { ...pc.design, qty: pc.qty ?? pc.design.qty };
+    const cover = await renderCover(d);
+    put(path.join("Drawings", setName(d)), Buffer.from(await shopDrawingSet(d, { drawn: drawn!, date, cover })), pc);
+    // The customer's set needs the words the customer reads (drawing.customer); leg tables have none yet (WORKLIST A9). A
+    // design drawn from scratch has its words made from what is drawn (QA NEW-05, Dave 12 Dec 2026), so it always has one.
+    if (!(d.template === SCRATCH_TEMPLATE || buildDesign(d).customer)) {
+      notes.push(`No approval set for ${d.item}: it has no customer notes yet; the shop drawing set is made.`);
+      continue;
+    }
+    // A customer set that cannot be made (shop words in a name a person typed, "Welding Table") is said in plain words and
+    // the shop's own files are kept: they need no customer words (QA R2-02; main kept them when scratch designs had no set).
+    let approval: Uint8Array;
+    try { approval = await approvalSet(d, { drawn: drawn!, date, cover }); } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      notes.push(`No approval set for ${d.item}. ${e.message} The shop files are made.`);
+      continue;
+    }
+    put(path.join("Drawings", approvalName(d)), Buffer.from(approval), pc);
+  }
+  // Every file is in: the run takes the next free number.
+  const runs = fs.readdirSync(out).map((f) => f.startsWith(`${job} - Run `) ? Number(f.slice(job.length + 7)) : NaN).filter((n) => Number.isInteger(n));
+  let n = Math.max(0, ...runs) + 1;
+  while (fs.existsSync(path.join(out, `${job} - Run ${n}`))) n++;
+  dir = path.join(out, `${job} - Run ${n}`);
+  renameSettled(making, dir); // a scanner holding a new file for a moment would otherwise lose the run
+} catch (e) {
+  // A run that stops part way leaves nothing behind: the folder it was made in is its own.
+  fs.rmSync(making, { recursive: true, force: true });
+  if (e instanceof Refusal) refuse(`${e.message}${/Nothing was/.test(e.message) ? "" : " Nothing was kept."}`);
+  throw e;
+}
+// One output entry per piece in the journal: its own files, then the files made for the whole job (marked shared).
+for (const pc of pieces) {
+  const files = written.filter((w) => owner.get(w) === pc || owner.get(w) === undefined).map((w) => ({ name: w, ...(owner.get(w) ? {} : { shared: true }) }));
+  recordOutput(pc.design, dir!, files, who);
+}
+// Whether each job record reached its backup folder, said every time (QA 2026-12-09, M4).
+const record: ShopRun = {
+  dir: dir!, files: written, notes,
+  journals: [...new Set(pieces.map((pc) => journalFile(jobName(pc.design))))],
+  backups: [...new Set(pieces.map((pc) => jobName(pc.design)))].map((j) => { const b = backupJob(j); return { ok: b.ok, message: b.message }; }),
+};
+console.log(asJson ? JSON.stringify(record) : shopRunText(record));

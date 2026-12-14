@@ -1,0 +1,127 @@
+Drawn zoo king bed (bed.picket@1)
+R83 | PASS | Z up, base at Z = 0
+  measured: base at z 0.000; overall 120-1/2 x 85 x 44 (X x Y x Z)
+  expected: base at z 0.000
+R32 | PASS | Legs to the floor
+  measured: 4 of 4 legs at z 0; lowest point off the floor 0.000
+  expected: every leg at z 0.000, or on a 1/8 end cap welded on its bottom at z 0 where the case hangs (R32, Dave 2026-12-11)
+R50 | PASS | Every part named with its size and length
+  measured: 81 of 81 parts; 81 distinct roles
+  expected: 81 of 81; one role per part
+R82 | PASS | Every part has a material and finish
+  measured: 81 of 81
+  expected: 81 of 81
+R16 | PASS | No part longer than its stock
+  measured: all within their stock
+  expected: steel within 288 (24 ft), channel within its 20 ft stick, straps within their 58 blank, slide plates within their Blum mount blank (18, 20, 24 or 26)
+R64 | PASS | Cut list lengths to 1/16 (rounding from the model)
+  measured: largest rounding 0.0164 (2x2 Side Rail L 80.6414 cut at 80-5/8)
+  expected: under 1/32 between the model and the cut list
+R67 | FAIL | Sheet parts 1/2 off the floor
+  measured: lowest sheet at z 0.000
+  expected: 0.500 or more
+  parts: Side Plate 5 x 3; Tab 2 x 3; Screen 20 x 30; Red Plate 3 x 3
+R48 | PASS | Grain on every wood panel
+  measured: lengthwise on 1 panels
+  expected: bed panels diagonal or chevron, left and right mirrored (R20)
+R43 | N/A | Panel = angle OD - 5/8
+  measured: no framed panels
+  expected: 
+R36 | N/A | Straps flush with the panel's top and bottom edges
+  measured: no framed panels
+  expected: 
+R48a | N/A | Panel boards: full 5" boards centred, equal fillers
+  measured: no framed panels
+  expected: 
+4.3 | FAIL | No two parts overlap
+  measured: largest overlap 2.54796 in3, 0.0598 deep (2x2 Bottom Rail Headboard 76 x Screen 20 x 30)
+  expected: under 0.001 in3 and 0.002 deep
+  parts: 2x2 Post L Headboard - 45 miter at top, 44 LP x Top Plate 6 x 4; 2x2 Bottom Rail Headboard 76 x Screen 20 x 30; 1x1 Picket Headboard 28 x Top Plate 6 x 4; 2x2 Side Rail L 80.6414 x Leg 24
+4.3 | FAIL | Nothing floats
+  measured: 7 connected groups, 150 joints
+  expected: 1 group
+  parts: Frame Bottom 20 LP; Frame Top 20 LP; Frame Left 16 LP; Frame Right 16 LP; Front Plate 4 x 4; Side Plate 5 x 3; Tab 2 x 3; Shelf 24 x 12; Rail 24 LP
+R6 | N/A | Face frame recessed 1 behind the legs
+  measured: a bed has no face frame
+  expected: 
+CG 1 | N/A | Back frame recessed 1 in from the back legs
+  measured: a bed has no back frame
+  expected: 
+R32 | N/A | Toe 2: bottom face-frame rail 2 off the floor
+  measured: a bed has no face frame
+  expected: 
+R31 | N/A | Top overhang 1 each side
+  measured: a bed has no case top on legs
+  expected: 
+R17 | N/A | Top gussets
+  measured: a bed has no case top on legs
+  expected: 
+R8 | N/A | Doors flush with the legs (full overlay)
+  measured: a bed has no door
+  expected: 
+R9 | N/A | Doors overlap their opening 1/4 on every side
+  measured: a bed has no door
+  expected: 
+R10 | N/A | Reveal 1-3/4 from the leg to the door edge
+  measured: a bed has no door
+  expected: 
+R58 | N/A | No single door wider than 30
+  measured: a bed has no door
+  expected: 
+R52 | N/A | Hinges: 2 a door (3 over 60), 2-1/2 from the ends
+  measured: a bed has no door
+  expected: 
+R3 | N/A | Hinges only on a 2x1 stile
+  measured: a bed has no door
+  expected: 
+R59 | N/A | A catch on every door
+  measured: a bed has no door
+  expected: 
+R13 | N/A | No handle on a mesh door
+  measured: a bed has no door
+  expected: 
+R38 | N/A | Handle on the latch tube at mid-height, vertical
+  measured: a bed has no door
+  expected: 
+R34 | N/A | Side panels: one angle frame, 1 in from the legs
+  measured: a bed has no side panel
+  expected: 
+R12 | N/A | No mesh on drawer faces or shelves
+  measured: a bed has no mesh
+  expected: 
+4.3 | N/A | Mesh diamonds tall
+  measured: a bed has no mesh
+  expected: 
+R9 | N/A | Drawer faces overlap their opening 1/4 on every side
+  measured: a bed has no case drawers
+  expected: 
+R16 | N/A | Slide plates: 1/8 x 1-5/8, the face-frame depth - 1/2, on the rails
+  measured: a bed has no case drawers
+  expected: 
+R53 | N/A | Drawer boxes: plate opening - 13/32 by the opening - 1; box and slide inside the carcass
+  measured: a bed has no case drawers
+  expected: 
+R37 | N/A | Drawer faces graduated, the top 6-1/2 to 7-1/2
+  measured: a bed has no case drawers
+  expected: 
+R38 | N/A | Drawer handles centred on the face at mid-height, horizontal
+  measured: a bed has no case drawers
+  expected: 
+CG 3 | N/A | A 1-1/2 strap under every drawer box
+  measured: a bed has no case drawers
+  expected: 
+R42 | N/A | Floor and dividers fit the case
+  measured: a bed has no floor or dividers
+  expected: 
+R42 | N/A | Shelves fit the case
+  measured: a bed has no shelves
+  expected: 
+R42 | N/A | Shelf ledgers
+  measured: a bed has no shelves
+  expected: 
+R57 | N/A | Backer laps 3/4
+  measured: a bed has no backer
+  expected: 
+R68 | N/A | Doors and drawers clear their travel
+  measured: a bed has no door or drawer
+  expected: 

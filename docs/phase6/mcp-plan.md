@@ -1,0 +1,117 @@
+# The Claude connector (MCP server): the plan, for Dave's yes or no
+
+_Phase 6, 8 Dec 2026. Dave said yes to (a) the same day (DECISIONS.md, "Connector kit"). Built: `packages/mcp`, tested in `packages/mcp/test/mcp.test.ts`. How to add it to the Claude app: `docs/phase6/connector.md`. The plan below is kept as it was decided; the rows marked "Checked" say what the install found._
+
+## What it is, in plain words
+
+The connector lets Claude (the design agent, in the Claude app or Claude Code) use Ivaldi CAD directly, the same way it already uses Fusion through the Fusion bridge, but with no screen and no bridge. Each `ivaldi` command becomes one tool Claude can call. The tool does exactly what the command does, and gives back the same answer: the plain words, and the same JSON as `--json`.
+
+It runs on this PC only, started by the Claude app when it needs it ("stdio": no network port, no web server, no account, no hosting). Nothing leaves the PC.
+
+## The one decision for Dave
+
+**Q1. Install the official MCP library so the connector can be built?**
+
+- **a) Yes: install `@modelcontextprotocol/sdk` (recommended).** It is the library Anthropic publishes for exactly this. About a day of work after the yes: the server, one test per tool, and the setup line for the Claude app.
+- b) Not now: the agent keeps using the `ivaldi` command line through Claude Code, which already works end to end with no screen. The Claude app (without Claude Code) cannot use Ivaldi until (a).
+- c) Write our own small connector with no library. Not recommended: the protocol still changes, and we would have to keep up with it ourselves instead of taking the published library's updates.
+
+### What (a) installs, exactly
+
+| What | Detail |
+|---|---|
+| Package | `@modelcontextprotocol/sdk` (the official TypeScript MCP SDK, from the Model Context Protocol project) |
+| Version | **Checked, 8 Dec 2026**: 1.32.2, pinned exactly in `packages/mcp/package.json`. |
+| Licence | **Checked, 8 Dec 2026**: MIT, on the registry and in the package's LICENSE file. |
+| Pulled in with it | **Checked, 8 Dec 2026**: 91 packages, every one MIT, ISC, BSD-2-Clause or BSD-3-Clause, each listed in `THIRD_PARTY.md`. Most are the SDK's HTTP transport (express, hono), which the connector never loads. Before the install this row said: it brings its own dependencies (it has used `zod` for input schemas, and a web server library for its HTTP transport, which we would not use). Every one of them must go in `THIRD_PARTY.md` with its licence; the existing licence test fails on any that is missing or not MIT, BSD, Apache-2.0 or ISC. If the list is long or has a licence we do not allow, the lead comes back to Dave before going on. |
+| Where it is used | A new package, `packages/mcp` (Node only, on this PC). It imports the `ivaldi` command's `run()` and nothing else. |
+| What the lead runs | `npm view @modelcontextprotocol/sdk version license dependencies` (read only), then, with Dave's yes, `npm install @modelcontextprotocol/sdk@<that exact version> -w packages/mcp`, then `npm test`. |
+
+## How it works
+
+- One tool per command, named `ivaldi_<command>`. Each tool's description is the command's words from `packages/cli/src/guide.ts` (summary, details and examples), so the guide, `ivaldi help`, `docs/phase6/agent-guide.md` and the tools can never say different things. A test will check that every command has a tool and every tool a command.
+- A tool call builds the same argument list the command line would get and calls `run()` from `packages/cli/src/index.ts`. No second copy of any logic.
+- The answer goes back as the plain words (text) and the JSON (structured content). Exit code 2 (a refusal) comes back as a tool error with the plain-words reason, so Claude reads why and fixes it. Exit code 1 (a check failed, or no precedent found) is a normal answer with the result in it.
+- Files: designs are paths on this PC, as on the command line. The job record, the Drive backup and the "never write over a version" rule all behave exactly as they do from the command line.
+
+## Which tools are internal
+
+| Tool | Internal? | Why |
+|---|---|---|
+| `ivaldi_price` | **internal: money** | Cost, price and margin. It is only offered when the server is started with `--internal` (Dave's own Claude, on this PC). A customer-facing connector (the bed configurator later) never has it. Its answer always carries the INTERNAL line. |
+| `ivaldi_record` | internal: job record | Writes the job record (and copies it to the company Drive). Fine for the design agent; never for a customer-facing connector. |
+| `ivaldi_shop`, `ivaldi_render` | internal: shop files | Make shop drawings, laser files and pictures on this PC. Long jobs (a minute or more). |
+| every other tool | no | Read or write design files only; no money anywhere in their answers (tested). |
+
+## The tools and their inputs
+
+Every input below is what the command already takes; the JSON names drop the `--`. Lengths are in inches and may be written as text (`"24-1/2"`) or a number. **Changed 8 Dec 2026 after the end-to-end walk** (`docs/phase6/end-to-end.md`): a parameter may also be a JSON array (a list, as a console's bays) or true or false (yes or no); the connector hands them to the command as JSON text and yes or no. Before, only a number or a text was taken, and an agent that wrote the bays as an array was refused. Every tool also accepts nothing else: an unknown input is a refusal, as an unknown option is on the command line.
+
+| Tool | Command | Inputs (required in bold) |
+|---|---|---|
+| `ivaldi_help` | `ivaldi help [command]` | command |
+| `ivaldi_templates` | `ivaldi templates [template]` | template |
+| `ivaldi_precedents` | `ivaldi precedents` | type, text, size, near (a design file), all (true or false). At least one of type, text or near. |
+| `ivaldi_new` | `ivaldi new` | **template**, **params** (name to value), **customer**, **job**, **item**, **by**, **why**, version, qty, source, out |
+| `ivaldi_set` | `ivaldi set` | **design**, **params** (name to value), **by**, **why**, version, out |
+| `ivaldi_override` | `ivaldi override` | **design**, **action** (add, remove or list), part (for add and remove), move ([x, y, z], for add), why and by (for add and remove), force, version, out |
+| `ivaldi_check` | `ivaldi check` | **design** |
+| `ivaldi_cutlist` | `ivaldi cutlist` | **design** |
+| `ivaldi_parts` | `ivaldi parts` | **design** |
+| `ivaldi_shop` | `ivaldi shop` | **pieces** (list of { design, qty, tag }), **drawn**, name, subtitle, date, saw, out, why |
+| `ivaldi_render` | `ivaldi render` | **design**, view, width, samples, device, out |
+| `ivaldi_price` | `ivaldi price` (internal) | **design**, qty |
+| `ivaldi_record` | `ivaldi record` | **kind** (design, correction, customer-change, approval or backup), design (all but backup), by and why (all but backup), set |
+| `ivaldi_compare` | `ivaldi compare` | **a**, **b** (the before and after design files) |
+| `ivaldi_history` | `ivaldi history` | **job** (a job name or a design file) |
+
+The input schemas, as the SDK will be given them (JSON Schema; `length` is a number or a text like `"24-1/2"`):
+
+```json
+{
+  "length": { "oneOf": [{ "type": "number" }, { "type": "string" }] },
+  "ivaldi_help": { "type": "object", "properties": { "command": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_templates": { "type": "object", "properties": { "template": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_precedents": { "type": "object", "properties": {
+    "type": { "type": "string" }, "text": { "type": "string" }, "size": { "$ref": "#/length" },
+    "near": { "type": "string", "description": "a design file" }, "all": { "type": "boolean" } }, "additionalProperties": false },
+  "ivaldi_new": { "type": "object", "required": ["template", "params", "customer", "job", "item", "by", "why"], "properties": {
+    "template": { "type": "string" }, "params": { "type": "object", "additionalProperties": { "oneOf": [{ "type": "number" }, { "type": "string" }, { "type": "boolean" }, { "type": "array" }, { "type": "object" }] } },
+    "customer": { "type": "string" }, "job": { "type": "string" }, "item": { "type": "string" }, "by": { "type": "string" }, "why": { "type": "string" },
+    "version": { "type": "string" }, "qty": { "type": "integer", "minimum": 1 }, "source": { "type": "string" }, "out": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_set": { "type": "object", "required": ["design", "params", "by", "why"], "properties": {
+    "design": { "type": "string" }, "params": { "type": "object", "additionalProperties": { "oneOf": [{ "type": "number" }, { "type": "string" }, { "type": "boolean" }, { "type": "array" }, { "type": "object" }] } },
+    "by": { "type": "string" }, "why": { "type": "string" }, "version": { "type": "string" }, "out": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_override": { "type": "object", "required": ["design", "action"], "properties": {
+    "design": { "type": "string" }, "action": { "enum": ["add", "remove", "list"] }, "part": { "type": "string" },
+    "move": { "type": "array", "items": { "$ref": "#/length" }, "minItems": 3, "maxItems": 3 },
+    "why": { "type": "string" }, "by": { "type": "string" }, "force": { "type": "boolean" }, "version": { "type": "string" }, "out": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_check": { "type": "object", "required": ["design"], "properties": { "design": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_cutlist": { "type": "object", "required": ["design"], "properties": { "design": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_parts": { "type": "object", "required": ["design"], "properties": { "design": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_shop": { "type": "object", "required": ["pieces", "drawn"], "properties": {
+    "pieces": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["design"], "properties": {
+      "design": { "type": "string" }, "qty": { "type": "integer", "minimum": 1 }, "tag": { "type": "string" } }, "additionalProperties": false } },
+    "drawn": { "type": "string" }, "name": { "type": "string" }, "subtitle": { "type": "string" }, "date": { "type": "string" },
+    "saw": { "type": "string" }, "out": { "type": "string" }, "why": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_render": { "type": "object", "required": ["design"], "properties": {
+    "design": { "type": "string" }, "preset": { "enum": ["approval", "lit", "staged"] }, "view": { "enum": ["iso-left", "front", "iso-right", "back", "all"] },
+    "frame": { "type": "string" }, "look": { "type": "string" }, "mattress": { "type": "boolean" }, "keep": { "type": "boolean" }, "width": { "type": "integer" },
+    "samples": { "type": "integer" }, "device": { "enum": ["auto", "gpu", "cpu"] }, "out": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_price": { "type": "object", "required": ["design"], "properties": { "design": { "type": "string" }, "qty": { "type": "integer", "minimum": 1 } }, "additionalProperties": false },
+  "ivaldi_record": { "type": "object", "required": ["kind"], "properties": {
+    "kind": { "enum": ["design", "correction", "customer-change", "approval", "backup"] }, "design": { "type": "string" },
+    "by": { "type": "string" }, "why": { "type": "string" }, "set": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_compare": { "type": "object", "required": ["a", "b"], "properties": { "a": { "type": "string" }, "b": { "type": "string" } }, "additionalProperties": false },
+  "ivaldi_history": { "type": "object", "required": ["job"], "properties": { "job": { "type": "string" } }, "additionalProperties": false }
+}
+```
+
+## Done when (HANDOFF Phase 6)
+
+The design agent builds a new piece end to end through the connector with no screen: looks up precedents, makes the design, changes it, checks it, reads the cut list, makes the shop files and the approval set, and records each step with who and why. The same run already passes through the command line (`packages/cli/test`).
+
+## Not in this plan
+
+- The Shop System link (HANDOFF section 9) and any hosted connector: those come after deploy and Dave's sign-off.
+- A connector for customers (the bed configurator): it would offer only the read tools, never price, record, shop or render, and is a separate decision.

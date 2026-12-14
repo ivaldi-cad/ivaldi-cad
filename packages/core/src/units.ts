@@ -1,0 +1,67 @@
+// Inches everywhere inside the program. Drawings and cut lists show fractions
+// to the nearest 1/16, with the model decimal in brackets where the value is
+// not an exact sixteenth (case-goods-common.md section 8, R64).
+
+/** Tolerance for "the same length" inside the program (inches). */
+export const EPS = 1e-6;
+
+/** Nearest whole number of sixteenths. */
+export function toSixteenths(inches: number): number {
+  return Math.round(inches * 16);
+}
+
+/** True when the value sits on a sixteenth (to 1e-4"). */
+export function isSixteenth(inches: number): boolean {
+  return Math.abs(inches * 16 - Math.round(inches * 16)) < 16e-4;
+}
+
+function gcd(a: number, b: number): number {
+  return b === 0 ? a : gcd(b, a % b);
+}
+
+/** 80.6414 -> "80-5/8", 0.5 -> "1/2", 44 -> "44", -1.25 -> "-1-1/4". */
+export function fraction(inches: number): string {
+  const s = toSixteenths(inches);
+  const sign = s < 0 ? "-" : "";
+  const a = Math.abs(s);
+  const whole = Math.floor(a / 16);
+  const num = a % 16;
+  if (num === 0) return sign + String(whole);
+  const g = gcd(num, 16);
+  const frac = `${num / g}/${16 / g}`;
+  return sign + (whole === 0 ? frac : `${whole}-${frac}`);
+}
+
+/** Model decimal, up to 4 places, no trailing zeros: 80.64140 -> "80.6414". */
+export function decimal(inches: number): string {
+  const v = Math.round(inches * 1e4) / 1e4;
+  return String(Object.is(v, -0) ? 0 : v);
+}
+
+/** Cut-list form: "80-5/8 [80.6414]" when not a sixteenth, else "80-5/8". */
+export function fractionWithDecimal(inches: number): string {
+  return isSixteenth(inches) ? fraction(inches) : `${fraction(inches)} [${decimal(inches)}]`;
+}
+
+/**
+ * Parses "80-5/8", "80 5/8", "5/16", "44", "80.6414", and the cut-list form "80-5/8 [80.6414]" (fractionWithDecimal) as
+ * its exact decimal, so a size shown that way reads back unchanged (QA BUG-08); its two halves must agree to 1/32.
+ */
+export function parseInches(text: string): number {
+  const b = text.trim().match(/^(.+?)\s*\[\s*(-?\d+(?:\.\d+)?)\s*\]$/);
+  if (b) {
+    const exact = Number(b[2]);
+    if (Math.abs(parseInches(b[1]!) - exact) > 1 / 32) throw new Error(`not a length in inches: "${text}"`);
+    return exact;
+  }
+  const t = text.trim();
+  const m = t.match(/^(-?)(\d+)(?:[- ](\d+)\/(\d+))?$/) ?? null;
+  if (m) {
+    const v = Number(m[2]) + (m[3] ? Number(m[3]) / Number(m[4]) : 0);
+    return m[1] ? -v : v;
+  }
+  const f = t.match(/^(-?)(\d+)\/(\d+)$/);
+  if (f) return (f[1] ? -1 : 1) * Number(f[2]) / Number(f[3]);
+  if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+  throw new Error(`not a length in inches: "${text}"`);
+}

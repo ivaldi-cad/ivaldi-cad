@@ -1,0 +1,13 @@
+{
+  "name": "@gerarden-cad/solver",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "The sketch solver: Ivaldi's own interface over planegcs (FreeCAD's 2D constraint solver, LGPL, a separate WASM library). Solves a core sketch, says what is loose, names locks that fight.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@gerarden-cad/core": "0.1.0",
+    "@salusoft89/planegcs": "1.3.0"
+  }
+}

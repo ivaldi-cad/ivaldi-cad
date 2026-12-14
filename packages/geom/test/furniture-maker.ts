@@ -1,0 +1,113 @@
+// Test furniture made on purpose (the sweep, Dave 10 Dec 2026): designs each template should take, from a seed, so a run can
+// be repeated exactly. Used by tools/sweep.ts (thousands, on demand) and template-limits.test.ts (a few dozen, every test run).
+// Each maker builds a design to be accepted: bays that fill the width, drawer faces that fill their opening shortest on top
+// (R37), doors no wider than 30 (R58), shelves only where a shelf may go (R42), and one value in five on an end of its range.
+import { caseGoods, tableConference, v } from "@gerarden-cad/core";
+
+export function makers(seed: number) {
+  let s = seed;
+  const rnd = () => ((s = (s * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!;
+  const chance = (p: number) => rnd() < p;
+  const snap = (x: number) => Math.round(x * 16) / 16;
+  /** Mostly inside the range; one time in five, right on an end of it (where the faults hide). */
+  const between = (lo: number, hi: number) => snap(chance(0.2) ? pick([lo, hi]) : lo + (hi - lo) * rnd());
+  /** Splits a total into n parts of at least min each, to the 1/16, adding back up exactly. */
+  function split(total: number, n: number, min: number): number[] | undefined {
+    const spare = total - n * min;
+    if (spare < 0) return undefined;
+    const cuts = Array.from({ length: n - 1 }, () => snap(spare * rnd())).sort((a, b) => a - b);
+    const parts = [...cuts, spare].map((c, i) => min + c - (i ? cuts[i - 1]! : 0));
+    parts[n - 1] = snap(total - parts.slice(0, -1).reduce((a, b) => a + b, 0));
+    return parts.every((p) => p >= min - 1e-9) ? parts : undefined;
+  }
+
+  // ---- the designs
+
+  const CASE = caseGoods as unknown as {
+    frameMath: (W: number, D: number, H: number) => { ix0: number; ix1: number; zb: number; zt: number };
+    MAX_DRAWER_BAY: number; MAX_D_STRAPPED_SIDES: number; MIN_DRAWER_D: number; MAX_DRAWER_D: number;
+    FINISHES: readonly string[]; PANEL_WOODS: readonly string[]; TOP_WOODS: readonly string[];
+  };
+  const SINK = { w: 21.1, d: 13.75, h: 7.25, cutout: [17.75, 12.75], y: 10.5, faucet: { holes: 3, d: 1.375, spread: 8 }, about: "front overflow, no faucet hole" };
+
+  /** A case built to be accepted: bays that fill the width, drawer faces that fill their opening, doors no wider than 30. */
+  function aCase(): Record<string, unknown> {
+    const W = between(18, 96), H = between(16, 72);
+    const drawersWanted = chance(0.6);
+    const D = drawersWanted ? between(Math.ceil(CASE.MIN_DRAWER_D * 16) / 16, Math.floor(CASE.MAX_DRAWER_D * 16) / 16) : between(10, 30);
+    let f; try { f = CASE.frameMath(W, D, H); } catch { return { W, D, H, back: "closed", bays: [{ w: 1 }] }; }
+    const span = f.ix1 - f.ix0, open = f.zt - f.zb;
+    const n = 1 + Math.floor(rnd() * Math.min(4, Math.max(1, Math.floor(span / 12))));
+    const ws = split(span - 2 * (n + 1), n, 6) ?? [snap(span - 4)];
+    const back = pick(["closed", "open"] as const);
+    const bays = ws.map((w) => {
+      const bay: Record<string, unknown> = { w };
+      const kind = pick(drawersWanted ? ["drawers", "drawers", "door", "open"] : ["door", "door", "open", "sink"]);
+      if (kind === "drawers" && w <= CASE.MAX_DRAWER_BAY) {
+        const k = 1 + Math.floor(rnd() * Math.max(1, Math.min(5, Math.floor(open / 6))));
+        const need = open + 0.5 * k - 1 * (k - 1);
+        // R37: the top face 6-1/2 to 7-1/2, the rest no shorter than the one above (shortest on top).
+        const top = between(6.5, 7.5);
+        const rest = k === 1 ? (Math.abs(need - top) < 1e-9 ? [] : undefined) : split(need - top, k - 1, top)?.sort((a, b) => a - b);
+        const faces = k === 1 && need >= 6.5 && need <= 7.5 ? [snap(need)] : rest && k > 1 ? [top, ...rest] : undefined;
+        if (faces && Math.abs(faces.reduce((a, b) => a + b, 0) - need) < 1e-9) bay.drawers = { faces, ...(chance(0.2) ? { fill: "hrpo" } : {}) };
+      } else if ((kind === "door" || kind === "sink") && w + 0.5 <= 30) {
+        const door: Record<string, unknown> = { hinge: pick(["L", "R"]) };
+        if (chance(0.3)) {
+          const inside = open + 0.5 - 2 * v("DOOR_FRAME");
+          const hs = split(inside, 2, 6);
+          if (hs) door.boxes = hs.map((h) => ({ fill: pick(["wood", "mesh", "hrpo", "glass"]), h }));
+        }
+        bay.door = door;
+        if (kind === "sink" && w >= 22 && D >= 20) bay.sink = SINK;
+      }
+      if (!bay.drawers && back === "closed" && chance(0.15)) bay.cord_hole = true;
+      return bay;
+    });
+    const p: Record<string, unknown> = {
+      W, D, H, back, bays, finish: pick(CASE.FINISHES), panel_wood: pick(CASE.PANEL_WOODS),
+      side_panels: D > CASE.MAX_D_STRAPPED_SIDES ? "mesh" : pick(["wood", "wood", "mesh", "hrpo"]),
+    };
+    // A top of the panel wood (R17): its ids start with the wood's ("red oak 3/4", "red oak butcher block 1.5").
+    if (chance(0.5)) p.top_wood = pick(CASE.TOP_WOODS.filter((t) => t.startsWith(String(p.panel_wood).replace(/ 3\/4$/, " "))));
+    if (n > 1) p.dividers = bays.some((b) => b.drawers) ? true : chance(0.5);
+    if (H >= 36 && chance(0.4)) p.side_split = true;
+    // Shelves where a shelf may go: a door or open bay (with dividers), or across a case open through.
+    const shelfAt = () => [snap(f.zb + 2 + (open - 4) * rnd())];
+    if (chance(0.25)) {
+      if (n === 1 && !bays[0]!.drawers) p.shelves = shelfAt();
+      else if (p.dividers) bays.filter((b) => !b.drawers && !b.sink).slice(0, 1).forEach((b) => { b.shelves = shelfAt(); });
+    }
+    if (chance(0.1) && W > D) p.hutch = { d: between(5, 10), h: snap(H + between(18, 40)), shelves: [snap(H + 10)] };
+    return p;
+  }
+
+  const SIZES = ["queen", "king", "cal-king"] as const, FINISH = ["gold-satin", "black-matte", "raw-permalac"] as const;
+  function aPicket(): Record<string, unknown> {
+    const rail_z = between(1.75, 29.75);
+    return { size: pick(SIZES), finish: pick(FINISH), rail_z, head_h: between(rail_z + 4.0625, 288), foot_h: between(rail_z + 4.0625, 288), pickets: 1 + Math.floor(40 * rnd()), slats: 2 + Math.floor(25 * rnd()) };
+  }
+  function aPlatform(): Record<string, unknown> {
+    const rail_z = between(1.75, 19.75), head_mid_z = between(rail_z + 2, rail_z + 22);
+    return { size: pick(SIZES), finish: pick(FINISH), grain: pick(["chevron", "diagonal"]), rail_z, head_mid_z,
+      head_h: between(head_mid_z + 10.625, 289), foot_h: between(rail_z + 10.625, 289), slats: 2 + Math.floor(25 * rnd()) };
+  }
+  /** The conference table has only choices: every one of them, once. */
+  function allTables(): Record<string, unknown>[] {
+    const t = tableConference as unknown as { SIZES: Record<string, unknown>; FINISHES: readonly string[]; TOP_WOODS: readonly string[]; FEET: readonly string[] };
+    return Object.keys(t.SIZES).flatMap((size) => t.FINISHES.flatMap((finish) => t.TOP_WOODS.flatMap((top_wood) => t.FEET.map((feet) => ({ size, finish, top_wood, feet })))));
+  }
+  /** A leg table (table.leg@1): a kind, its size about that kind's, its legs, top and lower level. */
+  function aLegTable(): Record<string, unknown> {
+    const kind = pick(["coffee", "end", "sofa"] as const);
+    const lower = pick(["none", "shelf", "stretcher", "steel"] as const);
+    const L = kind === "sofa" ? between(40, 240) : between(20, 64), D = between(14, Math.min(L, 36)), H = between(14, 42);
+    return {
+      kind, L, D, H, lower, legs: kind === "sofa" ? "2x2" : pick(["2x2", "1.5x1.5"]), top_t: pick([1.5, 2, 3]),
+      top_wood: pick(["walnut butcher block 1.5", "white oak butcher block 1.5", "maple butcher block 1.5"]), finish: pick(FINISH),
+      ...(lower === "shelf" || lower === "steel" ? { low_z: between(0, 8) } : {}), ...(lower === "stretcher" ? { stretcher_z: between(0, 12) } : {}),
+    };
+  }
+  return { aCase, aPicket, aPlatform, allTables, aLegTable };
+}

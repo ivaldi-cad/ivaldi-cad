@@ -1,0 +1,160 @@
+// Cut list per R64 and case-goods-common section 8: steel by member size,
+// grouped by cut angle (45/45, then 45/90, then 90/90; PLAN question 5 picks
+// three groups), longest first, long-point lengths to 1/16 with the model
+// decimal in brackets where it is not exact. Then laser sheet parts, wood and
+// hardware. Straps get their own section after the laser parts (R36: they are
+// cut from the 58" strap blank, not sawn from sticks). The cut list is made
+// from the part list and nothing else.
+import { cutCode, weight, type Part, type LinearPart, type SheetPart, type BoardPart, type PanelPart, type ItemPart } from "./part.ts";
+import { stock, type Stock } from "./stock.ts";
+import { fractionWithDecimal, fraction, toSixteenths } from "./units.ts";
+import { v } from "./constants.ts";
+
+/** Every line names the parts it counts (ids), so the app can show them. */
+export interface SteelLine { ids: string[]; qty: number; member: string; length: number; lengthText: string; cut: string; where: string }
+export interface LaserLine { ids: string[]; qty: number; material: string; w: number; h: number; sizeText: string; holes: number; where: string }
+export interface WoodLine { ids: string[]; qty: number; part: string; sizeText: string; length: number; where: string }
+export interface ItemLine { ids: string[]; qty: number; item: string; orderedBy: string; where: string }
+/** Expanded mesh, cut by hand from a sheet (R72): never a laser line, never a DXF. */
+export interface MeshLine { ids: string[]; qty: number; sheet: string; w: number; h: number; sizeText: string; where: string }
+/** A drawer box as Brandon orders it (R53, R64): "(x1) 34.34w x 12d x 5h", the width to two decimals (KNOWN-DIFFERENCES, Brandon 2 Dec). */
+export interface BoxLine { ids: string[]; qty: number; size: string; line: string; orderedBy: string; where: string }
+/**
+ * R64's sections: steel by member, straps, slide plate lengths, laser parts, mesh by hand, wood with grain, drawer boxes, hardware.
+ * Slide plates (saw cut from the Blum mount blank, R16) are not straps, and drawer boxes are not hardware.
+ */
+export interface CutList { steel: SteelLine[]; laser: LaserLine[]; straps: SteelLine[]; slidePlates: SteelLine[]; mesh: MeshLine[]; wood: WoodLine[]; drawerBoxes: BoxLine[]; hardware: ItemLine[]; weightLb: number }
+
+export const CUT_ORDER = ["45/45", "45/90", "90/90"];
+
+/** Bigger members first: tubes by section size, then channel, then angle, then strap. */
+export function memberRank(s: Stock): number[] {
+  if (s.kind === "tube") return [0, -s.w * s.h, -s.w];
+  if (s.kind === "channel") return [1, -s.w * s.h];
+  if (s.kind === "angle") return [2, -s.a * s.b];
+  if (s.kind === "strap") return [3, -s.w];
+  return [4];
+}
+export const cmp = (a: number[], b: number[]) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] ?? 0) - (b[i] ?? 0); if (d) return d; } return 0; };
+
+export function cutList(parts: Part[]): CutList {
+  const linear = parts.filter((x): x is LinearPart => x.shape === "linear");
+  const isStrap = (p: LinearPart) => stock(p.stock).kind === "strap";
+  const isPlate = (p: LinearPart) => p.stock.startsWith("slide plate");
+  return {
+    steel: steelLines(linear.filter((p) => !isStrap(p))),
+    ...rest(parts),
+    straps: steelLines(linear.filter((p) => isStrap(p) && !isPlate(p))),
+    slidePlates: steelLines(linear.filter(isPlate)),
+    weightLb: parts.reduce((n, p) => n + weight(p), 0),
+  };
+}
+
+/**
+ * The stick plan, as saw_cutlist.py plan(): first fit, longest first, each cut on the first
+ * stick it fits with one kerf per cut already on it. The saw list (shop) and the steel bought
+ * for a design both use this one, so the sticks bought are the sticks Kyle pulls.
+ */
+export function planSticks(cuts: number[], stick: number, kerf = v("SAW_KERF")): number[][] {
+  const sticks: number[][] = [];
+  for (const c of [...cuts].sort((a, b) => b - a)) {
+    if (c > stick + 1e-9) throw new Error(`a ${fraction(c)} cut is longer than the ${fraction(stick)} stock`);
+    const s = sticks.find((x) => x.reduce((n, y) => n + y, 0) + kerf * x.length + c <= stick + 1e-9);
+    if (s) s.push(c); else sticks.push([c]);
+  }
+  return sticks;
+}
+
+/** The length the saw cuts: the cut list's sixteenth. */
+export const sawnLength = (l: number) => toSixteenths(l) / 16;
+
+function steelLines(linear: LinearPart[]): SteelLine[] {
+  const steel = new Map<string, SteelLine & { rank: number[] }>();
+  for (const p of linear) {
+    const s = stock(p.stock);
+    const cut = cutCode(p);
+    const key = [s.id, cut, toSixteenths(p.length), p.where].join("|");
+    const line = steel.get(key);
+    if (line) { line.qty++; line.ids.push(p.id); }
+    else steel.set(key, { ids: [p.id], qty: 1, member: s.label, length: p.length, lengthText: fractionWithDecimal(p.length), cut, where: p.where, rank: memberRank(s) });
+  }
+  return [...steel.values()]
+    .sort((a, b) => cmp(a.rank, b.rank) || CUT_ORDER.indexOf(a.cut) - CUT_ORDER.indexOf(b.cut) || b.length - a.length)
+    .map(({ rank: _r, ...l }) => l);
+}
+
+/** To 1e-5 in: far under any size the shop draws (1/64 is 0.0156) and far over float noise. */
+const r5 = (x: number) => String(Math.round(x * 1e5) / 1e5);
+
+function rest(parts: Part[]): Pick<CutList, "laser" | "mesh" | "wood" | "drawerBoxes" | "hardware"> {
+  const handCut = (p: SheetPart) => { const s = stock(p.stock); return s.kind === "sheet" && s.handCut === true; };
+  const mesh = new Map<string, MeshLine>();
+  for (const p of parts.filter((x): x is SheetPart => x.shape === "sheet" && handCut(x))) {
+    const s = stock(p.stock);
+    const key = [s.id, toSixteenths(p.w), toSixteenths(p.h), p.where].join("|");
+    const line = mesh.get(key);
+    if (line) { line.qty++; line.ids.push(p.id); }
+    else mesh.set(key, { ids: [p.id], qty: 1, sheet: s.label, w: p.w, h: p.h, sizeText: `${fractionWithDecimal(p.w)} x ${fractionWithDecimal(p.h)}`, where: p.where });
+  }
+  const laser = new Map<string, LaserLine>();
+  for (const p of parts.filter((x): x is SheetPart => x.shape === "sheet" && !handCut(x))) {
+    const s = stock(p.stock);
+    // One line per laser part: sizes and holes to 1e-5 in, as the laser pack groups its files, so float noise
+    // (15.01875 and 15.018749999999997) is one part, and the same size with its holes in other places is two.
+    const holes = p.holes.map((o) => [o.x, o.y, o.d].map(r5).join(",")).sort().join(";");
+    const slots = (p.slots ?? []).map((o) => [o.x, o.y, o.w, o.h, o.r].map(r5).join(",")).sort().join(";");
+    const key = [s.id, r5(p.w), r5(p.h), holes, slots, p.where].join("|");
+    const line = laser.get(key);
+    if (line) { line.qty++; line.ids.push(p.id); }
+    else laser.set(key, { ids: [p.id], qty: 1, material: s.label, w: p.w, h: p.h, sizeText: `${fractionWithDecimal(p.w)} x ${fractionWithDecimal(p.h)}`, holes: p.holes.length, where: p.where });
+  }
+
+  const wood = new Map<string, WoodLine>();
+  for (const p of parts.filter((x): x is BoardPart => x.shape === "board")) {
+    const s = stock(p.stock);
+    if (s.kind !== "wood") continue;
+    const key = [s.id, toSixteenths(p.length), p.where].join("|");
+    const line = wood.get(key);
+    if (line) { line.qty++; line.ids.push(p.id); }
+    else wood.set(key, { ids: [p.id], qty: 1, part: s.label, length: p.length, sizeText: `${fraction(s.w)} x ${fraction(s.t)} x ${fractionWithDecimal(p.length)}`, where: p.where });
+  }
+  for (const p of parts.filter((x): x is PanelPart => x.shape === "panel")) {
+    const s = stock(p.stock);
+    if (s.kind !== "wood") continue;
+    const key = [s.id, "panel", toSixteenths(p.w), toSixteenths(p.h), p.grain, p.where].join("|");
+    const line = wood.get(key);
+    if (line) { line.qty++; line.ids.push(p.id); }
+    else wood.set(key, { ids: [p.id], qty: 1, part: `${s.label} panel, ${p.grain}`, length: Math.max(p.w, p.h), sizeText: `${fractionWithDecimal(p.w)} x ${fractionWithDecimal(p.h)} x ${fraction(s.t)}`, where: p.where });
+  }
+
+  // Drawer boxes (R53, R64): W x D x H off the box's own bodies, to two decimals, one line per size.
+  const boxes = new Map<string, BoxLine>();
+  const two = (x: number) => String(Number(x.toFixed(2)));
+  for (const p of parts.filter((x): x is ItemPart => x.shape === "item" && x.stock === "drawer box")) {
+    const b = p.bodies ?? [];
+    if (!b.length) throw new Error(`${p.name}: a drawer box with no bodies has no size to order`);
+    const ext = (i: number) => Math.max(...b.map((q) => q.box[i + 1]!)) - Math.min(...b.map((q) => q.box[i]!));
+    const size = `${two(ext(0))}w x ${two(ext(2))}d x ${two(ext(4))}h`;
+    const line = boxes.get(`${size}|${p.where}`);
+    if (line) { line.qty += p.qty; line.ids.push(p.id); }
+    else boxes.set(`${size}|${p.where}`, { ids: [p.id], qty: p.qty, size, line: "", orderedBy: p.orderedBy, where: p.where });
+  }
+  for (const l of boxes.values()) l.line = `(x${l.qty}) ${l.size}`;
+
+  const hardware = new Map<string, ItemLine>();
+  for (const p of parts.filter((x): x is ItemPart => x.shape === "item" && x.stock !== "drawer box")) {
+    // One line per item, name and where it goes: door handles and drawer handles are two lines.
+    const key = [p.stock, p.name, p.where].join("\n");
+    const line = hardware.get(key);
+    if (line) { line.qty += p.qty; line.ids.push(p.id); }
+    else hardware.set(key, { ids: [p.id], qty: p.qty, item: p.name, orderedBy: p.orderedBy, where: p.where });
+  }
+
+  return {
+    laser: [...laser.values()],
+    mesh: [...mesh.values()].sort((a, b) => b.w * b.h - a.w * a.h),
+    wood: [...wood.values()].sort((a, b) => b.length - a.length),
+    drawerBoxes: [...boxes.values()],
+    hardware: [...hardware.values()],
+  };
+}

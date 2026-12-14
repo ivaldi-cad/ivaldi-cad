@@ -1,0 +1,135 @@
+// Dimensions drawn the way the shop's Fusion drawings draw them, measured from
+// "Codey Gerarden - Bed King 80x85 v1 r2 - Shop Drawing": 0.72 pt lines, filled
+// arrows 8.64 long and 2.88 wide, extension lines starting 5.04 off the part and
+// running 5.04 past the dimension line, text 12.07 pt upright in a break of the
+// line, fractions stacked to the nearest 1/16. A dimension too short for its
+// arrows and text puts the arrows outside, pointing in.
+import type PDFDocument from "pdfkit";
+import { toSixteenths } from "@gerarden-cad/core";
+import { PAGE_H } from "./sheet.ts";
+
+type Doc = InstanceType<typeof PDFDocument>;
+type Pt = readonly [number, number];
+
+export const DIM = {
+  line: 0.72, arrow: 8.64, half: 1.44, gap: 5.04, over: 5.04,
+  /** Dimension line distance from the part, as Fusion places them. */
+  off: 25.92,
+  size: 12.07, padX: 3.07, padY: 3.6,
+};
+
+const Y = (y: number) => PAGE_H - y;
+
+/** 3.5294 -> { whole: "3", num: "1", den: "2" }; 80 -> { whole: "80" }. */
+export function dimText(inches: number): { whole: string; num?: string; den?: string } {
+  const s = toSixteenths(inches);
+  const whole = Math.floor(s / 16), n = s % 16;
+  if (n === 0) return { whole: String(whole) };
+  let num = n, den = 16;
+  while (num % 2 === 0) { num /= 2; den /= 2; }
+  return { whole: whole === 0 ? "" : String(whole), num: String(num), den: String(den) };
+}
+
+/** A dimension between two points on the sheet (PDF points, y up). */
+export interface Dim {
+  a: Pt;
+  b: Pt;
+  /** h measures along x with a horizontal line at y = at; v measures along y with a vertical line at x = at. */
+  axis: "h" | "v";
+  at: number;
+  /** The value in inches (the points are only where it is drawn). */
+  value: number;
+}
+
+function arrow(doc: Doc, tip: Pt, dx: number, dy: number): void {
+  // Pointing along (dx, dy), a unit axis direction.
+  const bx = tip[0] - dx * DIM.arrow, by = tip[1] - dy * DIM.arrow;
+  doc.lineWidth(0.25).polygon([tip[0], Y(tip[1])], [bx - dy * DIM.half, Y(by + dx * DIM.half)], [bx + dy * DIM.half, Y(by - dx * DIM.half)]).fillAndStroke();
+}
+
+function seg(doc: Doc, x0: number, y0: number, x1: number, y1: number, w = DIM.line): void {
+  doc.lineWidth(w).moveTo(x0, Y(y0)).lineTo(x1, Y(y1)).stroke();
+}
+
+/** Width of the dimension text, and a function drawing it centred on (cx, cy). */
+function text(doc: Doc, inches: number): { w: number; draw: (cx: number, cy: number) => void } {
+  const t = dimText(inches);
+  doc.font("Helvetica").fontSize(DIM.size);
+  const cap = 0.716 * DIM.size;
+  const ww = t.whole ? doc.widthOfString(t.whole) : 0;
+  const fw = t.num ? Math.max(doc.widthOfString(t.num), doc.widthOfString(t.den!)) : 0;
+  const bar = fw * 0.85;
+  const w = ww + bar;
+  return {
+    w,
+    draw: (cx, cy) => {
+      const x0 = cx - w / 2, base = cy - cap / 2;
+      const put = (s: string, x: number, y: number) => doc.text(s, x, Y(y), { baseline: "alphabetic", lineBreak: false });
+      if (t.whole) put(t.whole, x0, base);
+      if (t.num) {
+        const bx = x0 + ww, mid = bx + bar / 2;
+        put(t.num, mid - doc.widthOfString(t.num) / 2, base + 5.7);
+        put(t.den!, mid - doc.widthOfString(t.den!) / 2, base - 5.9);
+        seg(doc, bx, base + 4.28, bx + bar, base + 4.28);
+      }
+    },
+  };
+}
+
+/**
+ * A leader, as Client D's r7 sheet 3 calls out his cord hole: a thin line from a point on the part (an arrow there) up to
+ * an elbow, a short shoulder to the right, and the text after it, upright, centred on the shoulder.
+ */
+export interface Leader { from: Pt; to: Pt; text: string }
+export const LEADER = { shoulder: 8.7, gap: 3.1 };
+
+export function drawLeader(doc: Doc, l: Leader): void {
+  doc.save().strokeColor("#000000").fillColor("#000000").lineCap("butt");
+  const dx = l.from[0] - l.to[0], dy = l.from[1] - l.to[1], n = Math.hypot(dx, dy);
+  arrowAlong(doc, l.from, dx / n, dy / n);
+  seg(doc, l.from[0], l.from[1], l.to[0], l.to[1]);
+  seg(doc, l.to[0], l.to[1], l.to[0] + LEADER.shoulder, l.to[1]);
+  doc.font("Helvetica").fontSize(DIM.size);
+  doc.text(l.text, l.to[0] + LEADER.shoulder + LEADER.gap, Y(l.to[1] - 0.716 * DIM.size / 2), { baseline: "alphabetic", lineBreak: false });
+  doc.restore();
+}
+
+/** An arrow whose tip is at tip, pointing along any unit direction. */
+function arrowAlong(doc: Doc, tip: Pt, dx: number, dy: number): void {
+  const bx = tip[0] - dx * DIM.arrow, by = tip[1] - dy * DIM.arrow;
+  doc.lineWidth(0.25).polygon([tip[0], Y(tip[1])], [bx - dy * DIM.half, Y(by + dx * DIM.half)], [bx + dy * DIM.half, Y(by - dx * DIM.half)]).fillAndStroke();
+}
+
+export function drawDim(doc: Doc, d: Dim): void {
+  doc.save().strokeColor("#000000").fillColor("#000000").lineCap("butt");
+  const h = d.axis === "h";
+  // Extension lines: from each point, square to the dimension line, starting off the part.
+  for (const p of [d.a, d.b]) {
+    const from = h ? p[1] : p[0];
+    const dist = d.at - from;
+    if (Math.abs(dist) <= DIM.gap) continue; // the dimension line runs on the part itself
+    const sg = Math.sign(dist);
+    if (h) seg(doc, p[0], from + sg * DIM.gap, p[0], d.at + sg * DIM.over);
+    else seg(doc, from + sg * DIM.gap, p[1], d.at + sg * DIM.over, p[1]);
+  }
+  const lo = Math.min(h ? d.a[0] : d.a[1], h ? d.b[0] : d.b[1]);
+  const hi = Math.max(h ? d.a[0] : d.a[1], h ? d.b[0] : d.b[1]);
+  const t = text(doc, d.value);
+  const cap = 0.716 * DIM.size;
+  const room = h ? t.w + 2 * DIM.padX : cap + 2 * DIM.padY;
+  const mid = (lo + hi) / 2;
+  const P = (along: number): Pt => (h ? [along, d.at] : [d.at, along]);
+  const line = (a: number, b: number) => { const [x0, y0] = P(a), [x1, y1] = P(b); seg(doc, x0, y0, x1, y1); };
+  const [ux, uy] = h ? [1, 0] : [0, 1];
+  if (hi - lo >= room + 2 * DIM.arrow) {
+    arrow(doc, P(lo), -ux, -uy); arrow(doc, P(hi), ux, uy);
+    line(lo + DIM.arrow, mid - room / 2); line(mid + room / 2, hi - DIM.arrow);
+  } else {
+    // Too short: arrows outside pointing in, with a tail as long as an arrow.
+    arrow(doc, P(lo), ux, uy); arrow(doc, P(hi), -ux, -uy);
+    line(lo - DIM.arrow, lo - 2 * DIM.arrow); line(hi + DIM.arrow, hi + 2 * DIM.arrow);
+  }
+  const [cx, cy] = P(mid);
+  t.draw(cx, cy);
+  doc.restore();
+}

@@ -1,0 +1,451 @@
+// Local server for the app (HANDOFF 5.2). Serves the bundled app and the design
+// files. Listens on 127.0.0.1 only: nothing here is reachable from another
+// computer, and nothing is hosted anywhere (D4).
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { timeline } from "./timeline.ts";
+import { SCHEMA, checkSketch, type DrawnSketch, bar, bedPlatform, checkDesign, consoleCase, Refusal, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
+import { dataDir, history, journalFile } from "./journal.ts";
+
+const ROOT = path.resolve(import.meta.dirname, "../../..");
+const DIST = path.join(ROOT, "packages/app/dist");
+const GOLDENS = path.join(ROOT, "goldens/beds");
+const CONSOLES = path.join(ROOT, "goldens/consoles");
+
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml" };
+
+const sample = (item: string, params: Record<string, unknown>): Design => ({
+  schema: SCHEMA, customer: "House template", job: "Sample", item, version: "v1", qty: 1, template: bedPlatform.ID, params, overrides: [],
+});
+
+/** Every design the app can open: the golden bed design files, the platform bed samples, then the golden consoles (case.console@1, Dave 8 Dec 2026), then the conference table. */
+export function designs(): { name: string; design: unknown; saved?: string }[] {
+  const out = fs.readdirSync(GOLDENS).filter((f) => f.endsWith(".design.json")).sort().map((f) => {
+    const d = JSON.parse(fs.readFileSync(path.join(GOLDENS, f), "utf8")) as Design;
+    return { name: `${d.customer}: ${d.item} ${d.version} (picket)`, design: d };
+  });
+  for (const size of ["king", "queen"]) out.push({ name: `Platform bed, ${size} (house template)`, design: sample(`Platform ${size}`, { size, finish: "black-matte" }) });
+  // The console golden holds the case parameters and where each came from; the design is made from them here.
+  const CLIENT_D: Design = {
+    schema: SCHEMA, customer: "Client D", job: "Mae Media Console", item: "Console", version: "v3 r7", qty: 1, template: consoleCase.ID,
+    params: (JSON.parse(fs.readFileSync(path.join(CONSOLES, "client-d-v3r7.case.json"), "utf8")) as { params: Record<string, unknown> }).params, overrides: [],
+  };
+  out.push({ name: `${CLIENT_D.customer}: ${CLIENT_D.item} ${CLIENT_D.version} (console)`, design: CLIENT_D });
+  // The conference table (table.conference@1, DECISIONS 2026-12-09), 10 ft in black.
+  out.push({ name: "Conference table, 10 ft (house template)", design: { ...sample("Conference 10ft", { size: "10ft", finish: "black-matte" }), template: tableConference.ID } });
+  // Client E's master vanity wall v2 (signed 8 Dec), as Dave picked it on 8 and 9 Dec: the vanity with the client's sinks and
+  // its drawers to R37, and the wall unit behind it (mirror doors, cubbies, the plain crown as drawn).
+  const sink = { w: 21.1, d: 13.75, h: 7.25, cutout: [17.75, 12.75], y: 10.5, faucet: { holes: 3, d: 1.375, spread: 8 }, about: "front overflow, no faucet hole" };
+  const CLIENT_E: Design = {
+    schema: SCHEMA, customer: "Client E", job: "Master Vanity Wall", item: "Vanity Wall", version: "v2", qty: 1, template: consoleCase.ID, overrides: [],
+    params: {
+      W: 77, D: 24, H: 36, gusset_x: [5, 38.5, 72], finish: "black-matte", panel_wood: "walnut 3/4", top_wood: "walnut butcher block 1.5", side_panels: "wood", back: "open", dividers: true,
+      bays: [{ w: 23, door: { hinge: "L" }, sink }, { w: 17, drawers: { faces: [6.5, 6.5, 7, 8.5] } }, { w: 23, door: { hinge: "R" }, sink }],
+      wall_unit: { d: 12, h: 104, mid: 90, bays: [{ w: 26, door: { hinge: "L" }, shelves: [51.06, 64.06, 77.06] }, { w: 11, wood_shelves: [55.5, 73.5] }, { w: 26, door: { hinge: "R" }, shelves: [51.06, 64.06, 77.06] }] },
+    },
+  };
+  out.push({ name: `${CLIENT_E.customer}: ${CLIENT_E.item} ${CLIENT_E.version} (vanity and wall unit)`, design: CLIENT_E });
+  // Client C's wet bar v8 (case.bar@1, switched on 12 Dec 2026), her three choices on, her fridge and freezer on the room
+  // floor (core test client-c-bar.ts holds the same; the server test checks they agree).
+  const CLIENT_C: Design = {
+    schema: SCHEMA, customer: "Client C", job: "Wet Bar", item: "Wet Bar 82x30x36", version: "v8", qty: 1, template: bar.ID, overrides: [],
+    params: {
+      W: 82, D: 30, H: 36, finish: "raw-permalac", panel_wood: "walnut 3/4", side_panels: "hrpo", back: "closed", dividers: true, top_flush_ends: true, no_toe: true,
+      bays: [
+        { w: 24.5, appliance: { kind: "fridge", model: "XO XOU24BCGSX", w: 24, h: 34.25, on_floor: true } },
+        { w: 25, door: { hinge: "R", boxes: [{ fill: "mesh", h: 30 }], handle: "none" } },
+        { w: 24.5, appliance: { kind: "freezer", model: "Summit", w: 23.625, h: 34, on_floor: true } },
+      ],
+    },
+  };
+  out.push({ name: `${CLIENT_C.customer}: ${CLIENT_C.item} ${CLIENT_C.version} (bar)`, design: CLIENT_C });
+  // The house nightstand and low dresser (Dave's pick 5, provisional, 9 Dec night), at the house sizes and drawers of
+  // dressers-and-nightstands.md and the showroom prints: 24 x 18 x 24 with drawers 6-1/2 over 11 (faces 14-1/2 wide), and
+  // 60 x 18 x 30 with two columns of 6-1/2, 6-1/2, 10 (faces 24-1/2 wide). The back is per job; these show it closed.
+  const house = (item: string, params: Record<string, unknown>): Design => ({ ...sample(item, params), template: consoleCase.ID });
+  out.push({ name: "Nightstand, 24 x 18 x 24 (house design)", design: house("Nightstand", { W: 24, D: 18, H: 24, side_panels: "wood", back: "closed", bays: [{ w: 14, drawers: { faces: [6.5, 11] } }] }) });
+  out.push({ name: "Low dresser, 60 x 18 x 30 (house design)", design: house("Low Dresser", {
+    W: 60, D: 18, H: 30, side_panels: "wood", back: "closed", dividers: true, bays: [{ w: 24, drawers: { faces: [6.5, 6.5, 10] } }, { w: 24, drawers: { faces: [6.5, 6.5, 10] } }],
+  }) });
+  // The house tall dresser, 36 x 18 x 55 (earlier and showroom prints), split sides, and five drawers grown to fill the
+  // opening under the house 1x1 rails, shortest on top (R37): 7, 7-1/2, 8-1/2, 10, 14. Dave picked this on 10 Dec ("Grow the
+  // drawers") over an earlier model's 2" drawer rails with drawers 7, 7, 7, 8-1/2, 12-1/2.
+  out.push({ name: "Tall dresser, 36 x 18 x 55 (house design)", design: house("Tall Dresser", {
+    W: 36, D: 18, H: 55, side_panels: "wood", back: "closed", side_split: true, bays: [{ w: 26, drawers: { faces: [7, 7.5, 8.5, 10, 14] } }],
+  }) });
+  // The leg tables (table.leg@1, DECISIONS 2026-12-11, Leg tables 1 to 7) at each kind's house size and lower level.
+  for (const [kind, words] of [["coffee", "Coffee table, 48 x 24 x 18"], ["end", "End table, 24 x 24 x 21-1/2"], ["sofa", "Sofa table, 120 x 16 x 35"]] as const) {
+    out.push({ name: `${words} (house template)`, design: { ...sample(`${words.split(",")[0]}`, { kind }), template: tableLeg.ID } });
+  }
+  return [...out, ...saved()];
+}
+
+/**
+ * The designs saved in the data folder (designs/<customer>/<job>/*.json: the app's Save and "ivaldi new" and "set"
+ * write there), oldest job first and each job's versions in order. saved is the file's place in the data folder.
+ * A file that is not a design is left out, never a fault.
+ */
+function saved(): { name: string; design: Design; saved: string }[] {
+  const root = path.join(dataDir(), "designs");
+  if (!fs.existsSync(root)) return [];
+  const out: { name: string; design: Design; saved: string; at: number }[] = [];
+  const walk = (dir: string, depth: number) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const f = path.join(dir, e.name);
+      if (e.isDirectory() && depth < 3) walk(f, depth + 1);
+      else if (e.isFile() && e.name.toLowerCase().endsWith(".json")) {
+        try {
+          const d = checkDesign(JSON.parse(fs.readFileSync(f, "utf8")));
+          out.push({ name: `${d.customer}: ${d.item} ${d.version} (saved)`, design: d, saved: path.relative(dataDir(), f).split(path.sep).join("/"), at: fs.statSync(f).mtimeMs });
+        } catch { /* not a design */ }
+      }
+    }
+  };
+  walk(root, 0);
+  return out.sort((a, b) => a.at - b.at).map(({ at: _, ...x }) => x);
+}
+
+const HOUSE = "House template";
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Every version one customer, job and item already has (QA 12 Dec 2026, BUG-10): in the design list (the house templates
+ * and the designs saved in the data folder) and in the job record, case ignored, oldest first. A new design from scratch,
+ * or a house template saved for a customer, starts at v1, so it may not take a customer, job and item that has one.
+ */
+export function versionsOf(customer: string, job: string, item: string): string[] {
+  if (!customer.trim() || !job.trim() || !item.trim()) return [];
+  const found = new Set<string>();
+  for (const e of designs()) {
+    const d = e.design as Partial<Design>;
+    if (same(String(d.customer ?? ""), customer) && same(String(d.job ?? ""), job) && same(String(d.item ?? ""), item) && d.version) found.add(d.version);
+  }
+  let want = "";
+  try { want = path.basename(journalFile(`${customer.trim()} ${job.trim()}`)).toLowerCase(); } catch { /* no job record can have that name */ }
+  const records = path.join(dataDir(), "journal");
+  if (want && fs.existsSync(records)) {
+    for (const f of fs.readdirSync(records)) {
+      if (f.toLowerCase() !== want) continue;
+      for (const e of history(f.slice(0, -".jsonl".length))) if (e.kind === "design" && same(e.item, item)) found.add(e.version);
+    }
+  }
+  return [...found].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+}
+
+/** "Coffee table already has v1 to v3 for this job; open the latest, or give the new one its own item name." */
+export function alreadyHas(item: string, list: string[]): string {
+  const said = list.length === 1 ? list[0] : list.length === 2 ? `${list[0]} and ${list[1]}` : `${list[0]} to ${list[list.length - 1]}`;
+  return `${item.trim()} already has ${said} for this job; ${list.length === 1 ? "open it" : "open the latest"}, or give the new one its own item name.`;
+}
+
+/** Answers in plain words, unless an answer has already started. */
+function fail(res: http.ServerResponse, status: number, words: string): void {
+  if (res.headersSent) { res.destroy(); return; }
+  res.writeHead(status, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end(words);
+}
+
+const ON_THIS_COMPUTER = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
+const SECURITY_HEADERS: [string, string][] = [
+  ["content-security-policy", "default-src 'self'; img-src 'self' data: blob:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"],
+  ["x-content-type-options", "nosniff"],
+  ["referrer-policy", "no-referrer"],
+  ["x-frame-options", "DENY"],
+];
+
+/**
+ * Answers one request. A fault in one request is answered (400 for an address
+ * that cannot be read, 500 otherwise) and never stops the server (QA 2026-12-09, M1).
+ */
+export function handler(req: http.IncomingMessage, res: http.ServerResponse): void {
+  // Every answer carries the security headers (security review 2026-12-12, finding 5): the page may load only its own
+  // files, may not be shown inside another site's page, and sends no address to other sites.
+  for (const [k, v] of SECURITY_HEADERS) res.setHeader(k, v);
+  // Every request, GET included, must be addressed to this computer (finding 3): a web page elsewhere that re-points its
+  // own name at 127.0.0.1 ("DNS rebinding") is refused before it can read the design list or a picture.
+  if (!ON_THIS_COMPUTER.test(req.headers.host ?? "")) { fail(res, 403, "Ivaldi CAD answers only the app on this computer."); return; }
+  try {
+    answer(req, res);
+  } catch (err) {
+    if (err instanceof URIError) fail(res, 400, "That web address cannot be read (it has a broken % code in it). Check the address and try again.");
+    else {
+      console.error(`Ivaldi CAD server: a request for ${req.url} failed: ${(err as Error)?.message ?? String(err)}`);
+      fail(res, 500, "Something went wrong answering that request. Try again; if it keeps happening, tell Dave.");
+    }
+  }
+}
+
+function answer(req: http.IncomingMessage, res: http.ServerResponse): void {
+  const url = new URL(req.url ?? "/", "http://localhost");
+  if (req.method === "POST" && url.pathname === "/api/save") { save(req, res); return; }
+  if (req.method === "POST" && url.pathname === "/api/compare") { compare(req, res); return; }
+  if (req.method === "POST" && url.pathname === "/api/solve") { solveReq(req, res); return; }
+  if (req.method === "POST" && url.pathname === "/api/timeline") { timelineReq(req, res); return; }
+  if (req.method === "POST" && url.pathname === "/api/shop") { shop(req, res); return; }
+  if (req.method === "POST" && url.pathname === "/api/render") { render(req, res); return; }
+  if (req.method !== "GET") { res.writeHead(405).end(); return; }
+  if (url.pathname === "/api/versions") {
+    // The versions a customer, job and item already has, and the refusal in words if it has any (BUG-10).
+    const q = (k: string) => url.searchParams.get(k) ?? "";
+    const list = versionsOf(q("customer"), q("job"), q("item"));
+    json(res, 200, { versions: list, said: list.length ? alreadyHas(q("item"), list) : "" });
+    return;
+  }
+  if (url.pathname === "/api/templates") {
+    // Every template's settings, with their kinds, defaults, choices and words, for the Parameters panel (UI step 2).
+    void import("@gerarden-cad/cli").then((cli) => json(res, 200, cli.describeTemplates()), (e) => { console.error(`Ivaldi CAD server: the template list could not be read: ${(e as Error)?.message ?? String(e)}`); fail(res, 500, "The template list could not be read. Try again; if it keeps happening, tell Dave."); });
+    return;
+  }
+  if (url.pathname === "/api/picture") {
+    // A rendered picture (UI step 4): a .png in the data folder's renders folder, and nothing else.
+    const renders = path.join(dataDir(), "renders");
+    const f = path.resolve(dataDir(), url.searchParams.get("f") ?? "");
+    if (!f.startsWith(renders + path.sep) || path.extname(f).toLowerCase() !== ".png" || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404).end("not found"); return; }
+    res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+    fs.createReadStream(f).on("error", () => fail(res, 500, "That picture could not be read. Try again.")).pipe(res);
+    return;
+  }
+  if (url.pathname === "/api/designs") {
+    res.writeHead(200, { "content-type": TYPES[".json"]!, "cache-control": "no-store" }).end(JSON.stringify(designs()));
+    return;
+  }
+  const rel = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname.slice(1));
+  const file = path.resolve(DIST, rel);
+  if (!file.startsWith(DIST + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404).end("not found"); return; }
+  res.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+  const stream = fs.createReadStream(file);
+  stream.on("error", (err) => { console.error(`Ivaldi CAD server: could not read ${rel}: ${err.message}`); fail(res, 500, "That file could not be read. Try again."); });
+  stream.pipe(res);
+}
+
+/** One request body, up to max bytes; more is refused. */
+function body(req: http.IncomingMessage, max: number): Promise<string> {
+  return new Promise((ok, no) => {
+    let n = 0;
+    const parts: Buffer[] = [];
+    req.on("data", (c: Buffer) => { n += c.length; if (n > max) { no(new Refusal(`That is too big to send to Ivaldi CAD (over ${max >> 20} MB).`)); req.destroy(); } else parts.push(c); });
+    req.on("end", () => ok(Buffer.concat(parts).toString("utf8")));
+    req.on("error", no);
+  });
+}
+
+const json = (res: http.ServerResponse, status: number, o: unknown) => {
+  if (res.headersSent) { res.destroy(); return; }
+  res.writeHead(status, { "content-type": TYPES[".json"]!, "cache-control": "no-store" }).end(JSON.stringify(o));
+};
+
+/**
+ * The app's Save (UI step 2, 11 Dec 2026): the design it came from, its changed settings, who and why, written as the
+ * next version in the data folder and recorded in the job record, by the very code "ivaldi set" runs. Only this app on
+ * this computer may save: the request must come from the page this server served (its Origin and Host), as JSON, so a
+ * web page elsewhere cannot write here (no form or link can send it). The answer is JSON: ok, or the refusal in words.
+ */
+/** True for a request from the page this server served, on this computer, as JSON (Save and Compare): else answered 403. */
+function fromThisApp(req: http.IncomingMessage, res: http.ServerResponse, what: string): boolean {
+  const host = req.headers.host ?? "";
+  if (!ON_THIS_COMPUTER.test(host) || (req.headers.origin && req.headers.origin !== `http://${host}`) || !/^application\/json\b/.test(req.headers["content-type"] ?? "")) {
+    json(res, 403, { ok: false, refusal: `${what} is only for the Ivaldi CAD app on this computer.` });
+    return false;
+  }
+  return true;
+}
+
+async function save(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  try {
+    if (!fromThisApp(req, res, "Saving")) return;
+    let o: { from?: unknown; params?: unknown; drawn?: unknown; by?: unknown; why?: unknown; first?: unknown; as?: unknown };
+    try { o = JSON.parse(await body(req, 1 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a design to save (it is not JSON)."); }
+    const by = typeof o.by === "string" ? o.by.trim() : "", why = typeof o.why === "string" ? o.why.trim() : "";
+    if (!by || !why) throw new Refusal("Say who is saving and why, in a few words: every version goes in the job record with both.");
+    if (!o.params || typeof o.params !== "object" || Array.isArray(o.params)) throw new Refusal("There are no changed settings to save.");
+    let old = checkDesign(o.from);
+    // A design started from scratch is first saved as its own v1; a house template is never changed by a save: it is
+    // saved for the customer, job and item it is for, as that job's v1 (QA 12 Dec 2026, BUG-10, Dave the same day).
+    let first = o.first === true;
+    if (o.as !== undefined) {
+      if (old.customer !== HOUSE) throw new Refusal("Only a house template is saved for a customer: this design already has its own customer and job.");
+      const as = (o.as && typeof o.as === "object" ? o.as : {}) as Record<string, unknown>;
+      const text = (k: string) => (typeof as[k] === "string" ? (as[k] as string).trim() : "");
+      const customer = text("customer"), job = text("job"), item = text("item");
+      if (!customer || !job || !item) throw new Refusal("Say who the house template is for: the customer, the job and the item. Nothing was written.");
+      if (same(customer, HOUSE)) throw new Refusal(`Give the customer's own name: "${HOUSE}" is where the house designs are kept. Nothing was written.`);
+      const { drawn: _drawn, ...rest } = old;
+      old = checkDesign({ ...rest, ...(old.drawn ? { drawn: old.drawn } : {}), customer, job, item, version: "v1" });
+      first = true;
+    } else if (old.customer === HOUSE && !first) {
+      throw new Refusal("This is a house template, and a save never changes one: say who it is for (the customer, the job and the item) and it is saved as their v1. Nothing was written.");
+    }
+    if (first) {
+      const had = versionsOf(old.customer, old.job, old.item);
+      if (had.length) throw new Refusal(`${alreadyHas(old.item, had)} Nothing was written.`);
+    }
+    // Loaded here, not at the top: the command line pulls in more than serving the app needs.
+    const cli = await import("@gerarden-cad/cli");
+    const t = cli.describeTemplate(old.template);
+    for (const k of Object.keys(o.params)) if (!t.params.some((p) => p.name === k)) throw new Refusal(`The ${t.title.toLowerCase()} has no setting called "${k}".`);
+    const a = cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, { folder: cli.designFolder(old), ...(first ? { first } : {}) }, o.drawn);
+    const { file, ...rest } = a.json;
+    json(res, 200, { ok: true, ...rest, saved: path.relative(dataDir(), String(file)).split(path.sep).join("/"), text: a.text });
+  } catch (e) {
+    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
+    else { console.error(`Ivaldi CAD server: a save failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The save failed on this computer; nothing was written. Try again; if it keeps happening, tell Dave." }); }
+  }
+}
+
+/**
+ * The timeline's "what changed" (UI step 3, 12 Dec 2026): two versions in, the answer "ivaldi compare" gives out, by the
+ * same code (compareDesigns). Nothing is read from or written to the data folder: both designs come in the request.
+ */
+async function compare(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  try {
+    if (!fromThisApp(req, res, "Comparing")) return;
+    let o: { a?: unknown; b?: unknown; names?: unknown };
+    try { o = JSON.parse(await body(req, 2 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not two versions to compare (it is not JSON)."); }
+    if (!o.a || !o.b) throw new Refusal("Give two versions to compare.");
+    const a = checkDesign(o.a), b = checkDesign(o.b);
+    const names = Array.isArray(o.names) && o.names.length === 2 && o.names.every((n) => typeof n === "string") ? o.names as [string, string] : undefined;
+    const cli = await import("@gerarden-cad/cli");
+    const r = cli.compareDesigns(a, b, names);
+    json(res, 200, { ok: true, ...r.json, text: r.text });
+  } catch (e) {
+    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
+    else { console.error(`Ivaldi CAD server: a compare failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The compare failed on this computer. Try again; if it keeps happening, tell Dave." }); }
+  }
+}
+
+/**
+ * The sketcher screen's question (V1 item 3): solve this sketch, optionally with a point dragged. The solver is the
+ * planegcs WASM behind packages/solver; it loads on the first solve, so a server that is never asked never pays for it.
+ */
+async function solveReq(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  try {
+    if (!fromThisApp(req, res, "Solving a sketch")) return;
+    let o: { sketch?: unknown; drag?: { point?: unknown; to?: unknown } };
+    try { o = JSON.parse(await body(req, 256 << 10)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a sketch (it is not JSON)."); }
+    if (!o || typeof o.sketch !== "object" || o.sketch === null) throw new Refusal("Give a sketch to solve.");
+    checkSketch("The sketch", o.sketch as Record<string, unknown>);
+    const sk = o.sketch as DrawnSketch;
+    let drag: { point: string; to: [number, number] } | undefined;
+    if (o.drag !== undefined) {
+      const { point, to } = o.drag ?? {};
+      if (typeof point !== "string" || !Object.hasOwn(sk.points, point)) throw new Refusal(`There is no point ${String(point)} to drag.`);
+      if (!Array.isArray(to) || to.length !== 2 || !to.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 1e4)) throw new Refusal("Drag a point to [across, up] in inches.");
+      drag = { point, to: [to[0], to[1]] };
+    }
+    const { solveSketch } = await import("@gerarden-cad/solver");
+    json(res, 200, { ok: true, ...(await solveSketch(sk, drag ? { drag } : {})) });
+  } catch (e) {
+    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
+    else { console.error(`Ivaldi CAD server: a solve failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The sketch could not be solved on this computer. Try again; if it keeps happening, tell Dave." }); }
+  }
+}
+
+/** The timeline screen's questions (V1 item 5): open a part up into steps, or replay a list of steps (timeline.ts). */
+async function timelineReq(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  try {
+    if (!fromThisApp(req, res, "The timeline")) return;
+    let o: Parameters<typeof timeline>[0];
+    try { o = JSON.parse(await body(req, 2 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a design or a list of steps (it is not JSON)."); }
+    if (busy.timeline) { refuseBusy(res, "The timeline is already being built on this computer: wait for it to finish, then try again."); return; }
+    busy.timeline = true;
+    try { json(res, 200, { ok: true, ...(await timeline(o ?? {})) }); } finally { busy.timeline = false; }
+  } catch (e) {
+    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
+    else { console.error(`Ivaldi CAD server: the timeline failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The timeline could not be built on this computer. Try again; if it keeps happening, tell Dave." }); }
+  }
+}
+
+/**
+ * Shop files and renders are made one at a time on this server (security review 2026-12-12, finding 6): each takes
+ * seconds to minutes, so a second asked for while one is being made is refused in plain words, never piled up behind
+ * it. Until there is a sign-in (finding 1) this server has one person, so the turn is the server's; with sign-in it
+ * becomes each person's. The turn is taken after the request is read and checked, so a slow or bad request never holds it.
+ */
+const busy = { shop: false, render: false, timeline: false };
+function refuseBusy(res: http.ServerResponse, refusal: string): void {
+  json(res, 429, { ok: false, refusal });
+}
+
+/**
+ * The app's Shop button (UI step 4, 12 Dec 2026): a saved version's shop files, by the code "ivaldi shop" runs, into the
+ * data folder's shop folder, with who and why in the job record. The request names the version as the design list does
+ * (its place in the data folder), and only a version the list holds is made: no path from the request is ever opened.
+ */
+async function shop(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  try {
+    if (!fromThisApp(req, res, "Making shop files")) return;
+    let o: { saved?: unknown; by?: unknown; why?: unknown };
+    try { o = JSON.parse(await body(req, 1 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a version to make shop files for (it is not JSON)."); }
+    const entry = saved().find((d) => d.saved === o.saved);
+    if (!entry) throw new Refusal("Save it first: shop files are made from a saved version, so the job record says which one they came from.");
+    const by = typeof o.by === "string" ? o.by.trim() : "", why = typeof o.why === "string" ? o.why.trim() : "";
+    if (!by || !why) throw new Refusal("Say who is making the shop files (it goes in the drawings' title block as DRAWN) and why, in a few words.");
+    if (busy.shop) { refuseBusy(res, "Shop files are already being made on this computer: wait for them to finish, then try again."); return; }
+    busy.shop = true;
+    try {
+      const cli = await import("@gerarden-cad/cli");
+      const shopDir = path.join(dataDir(), "shop");
+      // Made by the shop tool in its own process and waited for, so the server answers everyone else meanwhile.
+      const a = await cli.shopFilesAsync([path.join(dataDir(), ...entry.saved.split("/")), "--drawn", by, "--why", why, "--out", shopDir]);
+      const j = a.json as { dir: string; files: string[]; backup: { ok: boolean; message: string } };
+      json(res, 200, { ok: true, dir: path.relative(dataDir(), j.dir).split(path.sep).join("/"), files: j.files, backup: j.backup, text: a.text });
+    } finally { busy.shop = false; }
+  } catch (e) {
+    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
+    else { console.error(`Ivaldi CAD server: shop files failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The shop files could not be made on this computer. Try again; if it keeps happening, tell Dave." }); }
+  }
+}
+
+/**
+ * The app's Render button (UI step 4, 12 Dec 2026): a saved version's approval pictures in Blender, by the code
+ * "ivaldi render" runs (its turn on the graphics card included), into the data folder's renders folder. As for Shop, only
+ * a version the design list holds is rendered. If the app's page goes away mid-render, Blender is stopped.
+ */
+async function render(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const stop = new AbortController();
+  res.on("close", () => { if (!res.writableEnded) stop.abort(); });
+  try {
+    if (!fromThisApp(req, res, "Rendering")) return;
+    let o: { saved?: unknown; view?: unknown };
+    try { o = JSON.parse(await body(req, 1 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a version to render (it is not JSON)."); }
+    const entry = saved().find((d) => d.saved === o.saved);
+    if (!entry) throw new Refusal("Save it first: renders are made from a saved version, so each picture says which one it shows.");
+    const view = typeof o.view === "string" && o.view ? o.view : "all";
+    if (busy.render) { refuseBusy(res, "A render is already running on this computer: wait for it to finish, then try again."); return; }
+    busy.render = true;
+    try {
+      const cli = await import("@gerarden-cad/cli");
+      const file = path.join(dataDir(), ...entry.saved.split("/"));
+      const out = path.join(dataDir(), "renders", path.basename(file).replace(/\.json$/i, ""));
+      const a = await cli.renderPictures([file, "--out", out, "--view", view], { signal: stop.signal });
+      const j = a.json as { pictures: { view: string; file: string; width: number; height: number; seconds: number }[] };
+      const rel = (f: string) => path.relative(dataDir(), f).split(path.sep).join("/");
+      json(res, 200, { ok: true, pictures: j.pictures.map((x) => ({ view: x.view, file: rel(x.file), width: x.width, height: x.height, seconds: x.seconds })), text: a.text });
+    } finally { busy.render = false; }
+  } catch (e) {
+    if (stop.signal.aborted) return; // the page went away: nobody to answer
+    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
+    // Blender missing or failing is said as it is: this is the app on this computer, and the words say what to do.
+    else { console.error(`Ivaldi CAD server: a render failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The render failed on this computer. Try again; if it keeps happening, tell Dave (the details are in the server window)." }); }
+  }
+}
+
+export function start(port = 5178): Promise<http.Server> {
+  const s = http.createServer(handler);
+  // A fault on the server or on one connection is reported, never a crash.
+  s.on("clientError", (err, socket) => { if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); else socket.destroy(err); });
+  return new Promise((ok, no) => {
+    s.once("error", no);
+    s.listen(port, "127.0.0.1", () => {
+      s.off("error", no);
+      s.on("error", (err) => console.error(`Ivaldi CAD server: ${err.message}`));
+      ok(s);
+    });
+  });
+}
+
+if (process.argv[1] === import.meta.filename) {
+  const port = Number(process.env.PORT ?? 5178);
+  await start(port);
+  console.log(`Ivaldi CAD: http://127.0.0.1:${port}`);
+}

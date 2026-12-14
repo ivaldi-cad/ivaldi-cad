@@ -1,0 +1,179 @@
+// Sheet 4 of the shop drawing set: the cut list as real tables (HANDOFF 3a),
+// laid out as sheet 4 of "Codey Gerarden - Bed King 80x85 v1 r2 - Shop
+// Drawing". There the tables are two pictures, not text, so every position and
+// size here was measured off those pictures and turned into PDF points (origin
+// bottom left; pdfkit draws from the top, so y flips). Steel, laser, straps
+// and slide plates sit in the left column; wood, drawer boxes and hardware in
+// the right column, above the title block (R64). The frame and title block are drawSheet's: call it first.
+import type PDFDocument from "pdfkit";
+import { cutList, stock, type CutList, type Part } from "@gerarden-cad/core";
+import { FRAME, PAGE_H, TITLE_BLOCK } from "./sheet.ts";
+
+type Doc = InstanceType<typeof PDFDocument>;
+
+const Y = (y: number) => PAGE_H - y;
+
+// Text heights from the Fusion sheet (cap heights measured, over Helvetica's
+// 0.718 cap ratio): section titles 8.5 pt bold, column heads 6.8 pt bold,
+// rows 7.5 pt.
+export const CUT_TEXT = { title: 8.5, head: 6.8, body: 7.5 };
+
+// Vertical rhythm, points: title baseline to the table's top line, header row,
+// body row, the baseline above a row's bottom line, and table bottom to the
+// next title's baseline.
+const TITLE_DROP = 6.6, HEAD_H = 12.9, ROW_H = 13.23, BASE_UP = 4.0, NEXT_TITLE = 12.4;
+const INK = "#111111", HEAD_FILL = "#EAEEF7", RULE = "#9C9C9C";
+/** Least space between the end of one column's longest text and the next column. */
+const COL_GAP = 6;
+
+/** The two columns, PDF points. The Fusion picture starts the left tables at
+ * x 43.1, 1.5 pt over the frame line; ours start inside the frame. */
+export const CUT_COLUMNS = {
+  left: { x0: FRAME.x0 + 5.4, x1: 615.5, top: 713.0 },
+  right: { x0: 651.4, x1: 1170.0, top: 711.4, floor: TITLE_BLOCK.y1 + 6 },
+};
+
+interface Table { title: string; head: string[]; at: number[]; rows: string[][] }
+
+/** 2x2 -> 2×2 and 4 x 5/16 -> 4 × 5/16, as the shop's sheet prints them. */
+export const times = (s: string) => s.replace(/(\d)( ?)x( ?)(?=\d)/g, "$1$2×$3");
+
+export interface CutSheetOptions {
+  /** How many of the piece are built (the design's qty). */
+  build: number;
+  /** The piece, in capitals for the titles: "BED". */
+  per: string;
+}
+
+/** The tables of sheet 4, as text, in the order they are drawn. */
+export function cutSheetTables(parts: Part[], o: CutSheetOptions): { left: Table[]; right: Table[]; cut: CutList } {
+  const cut = cutList(parts);
+  const byId = new Map(parts.map((p) => [p.id, p]));
+  const gaugeOf = (ids: string[]) => {
+    const s = stock(byId.get(ids[0]!)!.stock);
+    return s.kind === "tube" ? s.gauge : undefined;
+  };
+  // The tube gauge most of the steel is: named once in the title; any other
+  // gauge is named on its own line.
+  const count = new Map<string, number>();
+  for (const l of cut.steel) { const g = gaugeOf(l.ids); if (g) count.set(g, (count.get(g) ?? 0) + l.qty); }
+  const main = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const ga = (g: string) => g.replace("ga", " ga");
+  const member = (m: string, ids: string[]) => { const g = gaugeOf(ids); return times(g && g !== main ? `${m} ${ga(g)}` : m); };
+  const steelHead = ["Qty", "Member", "Length", "Cut", "Where"], steelAt = [4.0, 29.5, 103.0, 150.8, 191.0];
+  const per = `, PER ${o.per}`;
+  const left: Table[] = [
+    {
+      title: `STEEL${per}  (build ${o.build}; ${main ? `${ga(main)} tube; ` : ""}long-point lengths)`,
+      head: steelHead, at: steelAt,
+      rows: cut.steel.map((l) => [String(l.qty), member(l.member, l.ids), l.lengthText, l.cut, times(l.where)]),
+    },
+    {
+      title: `LASER${per}`, head: ["Qty", "Material", "Size", "Use"], at: [4.0, 29.5, 103.0, 176.1],
+      rows: cut.laser.map((l) => [String(l.qty), times(l.material), times(l.sizeText), times(l.where)]),
+    },
+    {
+      title: `STRAPS${per}`, head: steelHead, at: steelAt,
+      rows: cut.straps.map((l) => [String(l.qty), times(l.member), l.lengthText, l.cut, times(l.where)]),
+    },
+    {
+      // R64: the slide plate lengths, each saw cut from its own Blum mount blank (R16).
+      title: `SLIDE PLATES${per}  (one to a Blum mount blank)`, head: steelHead, at: steelAt,
+      rows: cut.slidePlates.map((l) => [String(l.qty), times(l.member), l.lengthText, l.cut, times(l.where)]),
+    },
+  ];
+  const right: Table[] = [
+    {
+      title: `WOOD${per}`, head: ["Qty", "Part", "Size", "Notes"], at: [4.0, 29.0, 163.3, 279.2],
+      rows: cut.wood.map((l) => [String(l.qty), times(l.part), times(l.sizeText), times(l.where)]),
+    },
+    {
+      // R64: the drawer boxes as Brandon orders them, "(x1) 34.34w x 12d x 5h" (KNOWN-DIFFERENCES, Brandon 2 Dec).
+      title: `DRAWER BOXES${per}  (W x D x H)`, head: ["Box", "Where"], at: [4.0, 246.8],
+      rows: cut.drawerBoxes.map((l) => [l.line, times(l.where)]),
+    },
+    {
+      title: `HARDWARE${per}`, head: ["Qty", "Item", "Where"], at: [4.0, 36.0, 246.8],
+      rows: cut.hardware.map((l) => [String(l.qty), times(l.item), times(l.where)]),
+    },
+  ];
+  const some = (t: Table[]) => t.filter((x) => x.rows.length > 0);
+  return { left: some(left), right: some(right), cut };
+}
+
+/** Text with its baseline at PDF point (x, y), squeezed sideways to maxW if
+ * it is longer, keeping its height (as sheet.ts does). */
+function put(doc: Doc, s: string, x: number, y: number, maxW: number): void {
+  const w = doc.widthOfString(s);
+  // pdfkit 0.21 supports horizontalScaling (the PDF Tz operator); @types/pdfkit does not list it yet.
+  const opts: PDFKit.Mixins.TextOptions & { horizontalScaling: number } = { baseline: "alphabetic", lineBreak: false, horizontalScaling: w > maxW ? 100 * maxW / w : 100 };
+  doc.text(s, x, Y(y), opts);
+}
+
+/** Text x of each column: the Fusion place, moved right only where the column
+ * before it holds something too long to clear it. */
+function columnsX(doc: Doc, t: Table, x0: number): number[] {
+  const xs: number[] = [];
+  t.at.forEach((a, i) => {
+    let x = x0 + a;
+    if (i > 0) {
+      const prev = xs[i - 1]!;
+      doc.font("Helvetica-Bold").fontSize(CUT_TEXT.head);
+      let w = doc.widthOfString(t.head[i - 1]!);
+      doc.font("Helvetica").fontSize(CUT_TEXT.body);
+      for (const r of t.rows) w = Math.max(w, doc.widthOfString(r[i - 1]!));
+      x = Math.max(x, prev + w + COL_GAP);
+    }
+    xs.push(x);
+  });
+  return xs;
+}
+
+const tableHeight = (t: Table) => TITLE_DROP + HEAD_H + t.rows.length * ROW_H;
+
+/** One titled table with its title baseline at y; returns the table's bottom. */
+function drawTable(doc: Doc, t: Table, x0: number, x1: number, y: number): number {
+  const xs = columnsX(doc, t, x0);
+  const room = (i: number) => (i + 1 < xs.length ? xs[i + 1]! - COL_GAP : x1 - 3) - xs[i]!;
+  doc.fillColor(INK).font("Helvetica-Bold").fontSize(CUT_TEXT.title);
+  put(doc, t.title, x0, y, x1 - x0);
+  const top = y - TITLE_DROP, hb = top - HEAD_H;
+  const bottom = hb - t.rows.length * ROW_H;
+  // Body rules first, so the dark header box sits on top of them.
+  doc.lineWidth(0.4).strokeColor(RULE);
+  for (let k = 1; k <= t.rows.length; k++) doc.moveTo(x0, Y(hb - k * ROW_H)).lineTo(x1, Y(hb - k * ROW_H)).stroke();
+  doc.moveTo(x0, Y(hb)).lineTo(x0, Y(bottom)).stroke();
+  doc.moveTo(x1, Y(hb)).lineTo(x1, Y(bottom)).stroke();
+  doc.rect(x0, Y(top), x1 - x0, HEAD_H).fill(HEAD_FILL);
+  doc.lineWidth(0.8).strokeColor(INK).rect(x0, Y(top), x1 - x0, HEAD_H).stroke();
+  doc.fillColor(INK).font("Helvetica-Bold").fontSize(CUT_TEXT.head);
+  t.head.forEach((h, i) => put(doc, h, xs[i]!, hb + BASE_UP, room(i)));
+  doc.font("Helvetica").fontSize(CUT_TEXT.body);
+  t.rows.forEach((r, k) => r.forEach((c, i) => put(doc, c, xs[i]!, hb - (k + 1) * ROW_H + BASE_UP, room(i))));
+  return bottom;
+}
+
+/**
+ * Draws the cut list tables of sheet 4 on the current page. It does not draw
+ * the frame or title block: call drawSheet(doc, fields) for those. Throws, in
+ * plain words, when a column of tables would run past the frame or into the
+ * title block, rather than clip a line the shop needs.
+ */
+export function drawCutSheet(doc: Doc, parts: Part[], o: CutSheetOptions): void {
+  const { left, right } = cutSheetTables(parts, o);
+  const cols = [
+    { tables: left, c: CUT_COLUMNS.left, floor: FRAME.y0 + 6, name: "left" },
+    { tables: right, c: CUT_COLUMNS.right, floor: CUT_COLUMNS.right.floor, name: "right" },
+  ];
+  // Check both columns before drawing anything.
+  for (const { tables, c, floor, name } of cols) {
+    const need = tables.reduce((n, t, i) => n + tableHeight(t) + (i ? NEXT_TITLE : 0), 0);
+    if (c.top - need < floor) throw new Error(`The cut list's ${name} column (${tables.map((t) => t.title.split(",")[0]).join(", ")}) is too long for sheet 4; it needs a second cut list sheet, which is not made yet.`);
+  }
+  doc.save().lineCap("butt");
+  for (const { tables, c } of cols) {
+    let y = c.top;
+    for (const t of tables) y = drawTable(doc, t, c.x0, c.x1, y) - NEXT_TITLE;
+  }
+  doc.restore();
+}

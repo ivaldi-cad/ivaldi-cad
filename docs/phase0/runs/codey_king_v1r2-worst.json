@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-08T00:57:14.695Z",
+  "golden": "codey_king_v1r2.json",
+  "machine": {
+    "cpu": "Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz",
+    "threads": 12,
+    "memGB": 15.7,
+    "node": "v26.14.0"
+  },
+  "parts": 68,
+  "kinds": {
+    "tube": 43,
+    "sheet": 6,
+    "angle": 4,
+    "solid": 15,
+    "holes": 16,
+    "mitredEnds": 86,
+    "mode": "worst"
+  },
+  "serial": {
+    "seconds": 3.16,
+    "peakMB": 243
+  },
+  "parallel": {
+    "seconds": 5.22,
+    "peakMBTotal": 1098,
+    "perJobSeconds": {
+      "step": 4.7,
+      "front": 4.79,
+      "side": 5.05,
+      "back": 4.62,
+      "section": 4.67
+    }
+  }
+}

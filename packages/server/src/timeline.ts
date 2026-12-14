@@ -1,0 +1,56 @@
+// V1 item 5 (docs/V1.md): what the timeline screen asks of the exact-solid kernel. OpenCascade runs here, on this
+// computer, not in the page, so the page sends a design and a part (to open it up into features) or a feature list
+// (to replay it) and gets each step's status and its plain words back. Nothing is read from or written to disk.
+import { buildDesign, checkDesign, Refusal } from "@gerarden-cad/core";
+import { isSolid } from "@gerarden-cad/geom";
+
+type Feature = import("@gerarden-cad/brep").Feature;
+export interface StepOut { words: string; status: string; message?: string; volume?: number }
+export interface TimelineAnswer { part?: string; features: Feature[]; steps: StepOut[] }
+
+const OPS = new Set(["extrude", "revolve", "hole", "loft", "sweep", "fillet", "chamfer", "shell"]);
+/** Most steps one list may have: a part is a handful, so a list this long is a mistake or an attack. */
+export const MOST_STEPS = 200;
+
+const inches = (n: number) => `${Math.round(n * 10000) / 10000} in`;
+/** One step in plain words, for its chip on the timeline. */
+export function stepWords(f: Feature): string {
+  switch (f.op) {
+    case "extrude": return f.mode === "cut" ? `Cut ${inches(f.depth)} deep` : f.mode === "join" ? `Add ${inches(f.depth)}` : f.mode === "intersect" ? `Keep only the overlap, ${inches(f.depth)}` : `Push out ${inches(f.depth)}`;
+    case "revolve": return f.mode === "cut" ? "Cut by turning" : "Turn into a solid";
+    case "hole": return `Hole ${inches(f.d)}${f.depth === "through" ? ", through" : `, ${inches(f.depth)} deep`}`;
+    case "loft": return "Loft between sections";
+    case "sweep": return "Sweep along a path";
+    case "fillet": return `Round edges ${inches(f.r)}`;
+    case "chamfer": return `Chamfer edges ${inches(f.d)}`;
+    case "shell": return `Hollow out, wall ${inches(f.thickness)}`;
+  }
+}
+
+function checkList(list: unknown): Feature[] {
+  if (!Array.isArray(list)) throw new Refusal("Give a list of steps to build.");
+  if (list.length > MOST_STEPS) throw new Refusal(`That list has ${list.length} steps; the most this builds is ${MOST_STEPS}.`);
+  list.forEach((f, i) => {
+    if (!f || typeof f !== "object" || !OPS.has((f as { op?: unknown }).op as string)) throw new Refusal(`Step ${i + 1} is not a step this program knows.`);
+  });
+  return list as Feature[];
+}
+
+/** Opens a part of a design up into its steps, or replays a list given; `upTo` is the roll-back marker. */
+export async function timeline(o: { design?: unknown; part?: unknown; features?: unknown; upTo?: unknown }): Promise<TimelineAnswer> {
+  const brep = await import("@gerarden-cad/brep");
+  let part: string | undefined, list: Feature[];
+  if (o.features !== undefined) list = checkList(o.features);
+  else if (o.design && typeof o.part === "string" && o.part) {
+    const found = buildDesign(checkDesign(o.design)).parts.filter(isSolid).find((p) => p.name === o.part);
+    if (!found) throw new Refusal(`There is no part called ${o.part} in this design.`);
+    part = found.name;
+    list = brep.openUp(found);
+  } else throw new Refusal("Give a design and a part to open up, or a list of steps to build.");
+  if (list.length === 0) throw new Refusal("A list of steps needs at least one step.");
+  const upTo = o.upTo === undefined ? undefined : Number(o.upTo);
+  if (upTo !== undefined && (!Number.isInteger(upTo) || upTo < 0 || upTo >= list.length)) throw new Refusal(`There is no step ${Number(o.upTo) + 1} in this list of ${list.length}.`);
+  await brep.initKernel();
+  const r = brep.replay(list, upTo === undefined ? {} : { upTo });
+  return { ...(part ? { part } : {}), features: list, steps: r.steps.map((s) => ({ words: stepWords(s.feature), status: s.status, ...(s.message ? { message: s.message } : {}), ...(s.volume !== undefined ? { volume: s.volume } : {}) })) };
+}

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+:root{--ink:#1F2933;--muted:#5F6B78;--line:#d5dde3;--blue:#15B0DE;--deep:#0B7FA3;--good:#2e7d32;--paper:#f6f5f1;
+--disp:"IBM Plex Sans Condensed","Roboto Condensed","Arial Narrow",sans-serif;--mono:"IBM Plex Mono","DejaVu Sans Mono",monospace}
+*{box-sizing:border-box}body{margin:0;width:1600px;height:950px;overflow:hidden;color:var(--ink);font:15px/1.4 "Inter","Segoe UI",system-ui,sans-serif;background:var(--paper);display:grid;grid-template-columns:104px 1fr 420px;grid-template-rows:70px 1fr 112px}
+.rail{grid-row:1/4;background:var(--ink);display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:6px}
+.rail .logo{margin-bottom:14px}
+.rb{width:84px;height:76px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#c9d3da;font:600 12px var(--disp);letter-spacing:.06em;text-transform:uppercase}
+.rb svg{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:1.7}.rb.on{background:var(--blue);color:#06222c}
+.rail .sp{flex:1}
+.head{grid-column:2/4;display:flex;align-items:center;gap:18px;padding:0 22px;border-bottom:2px solid var(--ink);background:#fff}
+.head h1{margin:0;font:700 26px/1 var(--disp);letter-spacing:.02em}.head small{font:14px var(--mono);color:var(--muted)}
+.head .sp{flex:1}
+.ok{display:flex;align-items:center;gap:10px;background:#e3f1e4;color:var(--good);border-radius:10px;padding:10px 16px;font:700 15px var(--disp);letter-spacing:.04em;text-transform:uppercase}
+.big{padding:14px 22px;border-radius:10px;font:700 15px var(--disp);letter-spacing:.06em;text-transform:uppercase;border:2px solid var(--ink)}
+.big.pri{background:var(--ink);color:#fff}
+.stage{position:relative;background:linear-gradient(#ffffff,#ecebe6);overflow:hidden}
+.stage::before{content:"";position:absolute;inset:0;background-image:linear-gradient(#1f293310 1px,transparent 1px),linear-gradient(90deg,#1f293310 1px,transparent 1px);background-size:32px 32px}
+.stage img{position:absolute;left:50%;top:50%;width:800px;transform:translate(-50%,-50%)}
+.dimx{position:absolute;font:700 20px var(--mono);background:#fff;border:2px solid var(--ink);border-radius:8px;padding:3px 10px}
+.views{position:absolute;right:16px;top:16px;display:flex;flex-direction:column;gap:8px}
+.views span{width:72px;height:48px;border-radius:10px;background:#fff;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font:700 13px var(--disp);letter-spacing:.05em;text-transform:uppercase}
+.views .on{border-color:var(--ink)}
+.zoom{position:absolute;left:16px;bottom:16px;display:flex;gap:8px}.zoom span{width:56px;height:56px;border-radius:12px;background:#fff;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font:700 26px var(--mono)}
+.tag{position:absolute;left:20px;top:16px;font:700 13px var(--disp);letter-spacing:.12em;color:#8a96a1;text-transform:uppercase}
+.side{background:#fff;border-left:2px solid var(--ink);display:flex;flex-direction:column;overflow:hidden}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:2px solid var(--line)}
+.tabs span{padding:16px 0;text-align:center;font:700 14px var(--disp);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.tabs .on{color:var(--ink);box-shadow:inset 0 -4px var(--blue)}
+.cl{flex:1;overflow:hidden}
+.li{display:grid;grid-template-columns:48px 1fr auto;align-items:center;padding:11px 18px;border-bottom:1px solid #eceff1}
+.li .q{font:700 22px var(--mono);color:var(--deep)}.li b{font:600 15px var(--disp);letter-spacing:.02em;display:block}.li small{font:13px var(--mono);color:var(--muted)}
+.li .len{font:700 20px var(--mono)}
+.li.hi{background:#eaf7fc;box-shadow:inset 4px 0 var(--blue)}
+.foot{padding:14px 18px;border-top:2px solid var(--line);display:flex;gap:10px}
+.foot span{flex:1;text-align:center;padding:14px 0;border-radius:10px;font:700 14px var(--disp);letter-spacing:.06em;text-transform:uppercase;border:2px solid var(--ink)}
+.foot .pri{background:var(--blue);border-color:var(--blue);color:#06222c}
+.tl{grid-column:2/4;background:#fff;border-top:2px solid var(--ink);display:flex;align-items:center;gap:14px;padding:0 22px}
+.tl .lab{font:700 13px var(--disp);letter-spacing:.12em;color:var(--muted);text-transform:uppercase;writing-mode:vertical-rl;transform:rotate(180deg)}
+.vc{width:190px;height:78px;border:2px solid var(--line);border-radius:12px;padding:10px 14px;display:flex;flex-direction:column;justify-content:center}
+.vc b{font:700 20px var(--disp)}.vc small{font:13px var(--mono);color:var(--muted)}
+.vc.cur{border-color:var(--blue);background:#eaf7fc}.vc.new{border-style:dashed;border-color:var(--deep)}
+.arrow{font:700 22px var(--mono);color:#b8c2ca}
+.cmp{margin-left:auto;padding:16px 22px;border-radius:12px;border:2px solid var(--ink);font:700 15px var(--disp);letter-spacing:.05em;text-transform:uppercase}
+</style></head><body>
+<div class="rail">
+  <svg class="logo" width="40" height="40" viewBox="0 0 26 26" fill="none" stroke="#fff" stroke-width="1.8"><path d="M3 8V3h5M23 8V3h-5M3 18v5h5M23 18v5h-5"/><path d="M9 7h8M13 7v12M9 19h8" stroke="#15B0DE"/></svg>
+  <div class="rb"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="7" cy="18" r="2"/></svg>Settings</div>
+  <div class="rb"><svg viewBox="0 0 24 24"><path d="M4 20L20 4M4 20v-5M4 20h5M20 4v5M20 4h-5"/></svg>Measure</div>
+  <div class="rb"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="6" height="6"/><path d="M4 4l4 4M20 4l-4 4M4 20l4-4M20 20l-4-4"/></svg>Explode</div>
+  <div class="rb"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg>Checks</div>
+  <div class="rb on"><svg viewBox="0 0 24 24"><path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>Cut list</div>
+  <div class="rb"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/></svg>Renders</div>
+  <div class="sp"></div>
+  <div class="rb"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>More</div>
+</div>
+<div class="head"><div><h1>Console v3 r7</h1><small>Client D &middot; Mae Media Console &middot; 57 x 20 x 17-1/4 &middot; 104 parts &middot; 136.0 lb</small></div>
+  <div class="sp"></div><div class="ok">&#10003; Every check passes</div><span class="big">Save</span><span class="big pri">Make shop files</span></div>
+<div class="stage"><span class="tag">C &middot; Shop floor</span><img src="console.png">
+  <span class="dimx" style="left:300px;top:190px">57</span>
+  <span class="dimx" style="left:860px;top:190px">20</span>
+  <span class="dimx" style="left:175px;top:470px">17-1/4</span>
+  <div class="views"><span class="on">Iso</span><span>Front</span><span>Top</span><span>Side</span><span>Fit</span></div>
+  <div class="zoom"><span>+</span><span>&minus;</span></div>
+</div>
+<div class="side">
+  <div class="tabs"><span class="on">Saw</span><span>Laser</span><span>Wood + hardware</span></div>
+  <div class="cl">
+<div class="li"><span class="q">4</span><div><b>Leg</b><small>2x2 tube &middot; 90/90</small></div><span class="len">15-3/4</span></div>
+<div class="li"><span class="q">2</span><div><b>Side bottom rail</b><small>2x2 tube &middot; 90/90</small></div><span class="len">14</span></div>
+<div class="li"><span class="q">2</span><div><b>Bottom rail, front + back</b><small>2x1 tube &middot; 90/90</small></div><span class="len">51</span></div>
+<div class="li"><span class="q">2</span><div><b>Side top rail</b><small>2x1 tube &middot; 90/90</small></div><span class="len">14</span></div>
+<div class="li hi"><span class="q">8</span><div><b>Stile, front + back</b><small>2x1 tube &middot; 90/90</small></div><span class="len">10-3/4</span></div>
+<div class="li"><span class="q">4</span><div><b>Door frame</b><small>1x1 tube &middot; 45/45</small></div><span class="len">13</span></div>
+<div class="li"><span class="q">4</span><div><b>Door frame</b><small>1x1 tube &middot; 45/45</small></div><span class="len">11-1/4</span></div>
+<div class="li"><span class="q">2</span><div><b>Top rail, front + back</b><small>1x1 tube &middot; 90/90</small></div><span class="len">51</span></div>
+  </div>
+  <div class="foot"><span>Print</span><span class="pri">Laser files</span></div>
+</div>
+<div class="tl"><span class="lab">Versions</span>
+  <div class="vc"><b>v3 r5</b><small>saved</small></div><span class="arrow">&rsaquo;</span>
+  <div class="vc"><b>v3 r6</b><small>saved</small></div><span class="arrow">&rsaquo;</span>
+  <div class="vc cur"><b>v3 r7</b><small>open now</small></div><span class="arrow">&rsaquo;</span>
+  <div class="vc new"><b>Unsaved</b><small>width 57</small></div>
+  <span class="cmp">What changed</span>
+</div>
+</body></html>

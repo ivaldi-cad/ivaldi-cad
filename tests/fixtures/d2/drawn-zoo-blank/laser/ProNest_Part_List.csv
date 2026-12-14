@@ -1,0 +1,6 @@
+Part Name,File,Quantity,Material,Thickness (in),Thickness (mm),Customer,Order,Etch Layer,Width (in),Length (in)
+Front Plate,Front Plate 4 x 4 - 11ga - QTY 1.dxf,1,Mild steel HRPO,0.1196,3.04,Baseline,Drawn zoo v1,,4.000,4.000
+Red Plate,Red Plate 3 x 3 - 0.25in - QTY 1.dxf,1,Mild steel HRPO,0.2500,6.35,Baseline,Drawn zoo v1,,3.000,3.000
+Side Plate,Side Plate 5 x 3 - 11ga - QTY 1.dxf,1,Mild steel HRPO,0.1196,3.04,Baseline,Drawn zoo v1,,3.000,5.000
+Tab,Tab 3 x 2 - 11ga - QTY 1.dxf,1,Mild steel HRPO,0.1196,3.04,Baseline,Drawn zoo v1,,2.000,3.000
+Top Plate,Top Plate 6 x 4 - 11ga - QTY 1.dxf,1,Mild steel HRPO,0.1196,3.04,Baseline,Drawn zoo v1,,4.000,6.000

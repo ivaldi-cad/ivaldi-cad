@@ -1,0 +1,188 @@
+// The shop's numbers, in one place, each with its rule, source and date
+// (HANDOFF 4.2). Tests pin these as literals in the test files, never by
+// reading this file (HANDOFF 8.3).
+
+export interface Constant {
+  readonly value: number;
+  readonly unit: string;
+  readonly rule: string;
+  readonly source: string;
+  readonly date: string;
+  readonly note?: string;
+}
+
+const c = (value: number, unit: string, rule: string, source: string, date: string, note?: string): Constant =>
+  note === undefined ? { value, unit, rule, source, date } : { value, unit, rule, source, date, note };
+
+export const C = {
+  STEEL_DENSITY: c(0.2836, "lb/in3", "Std 13", "gfd-quote-gate SKILL.md:84; HANDOFF 4.1", "2026-12-07"),
+  WALL_16GA: c(0.0598, "in", "R1, R2", "design-standards R50; HANDOFF 4.1", "2026-12-07"),
+  WALL_14GA: c(0.0747, "in", "", "Gorilla Tables plan (14 ga test pan)", "2026-11-05"),
+  WALL_11GA: c(0.1196, "in", "", "Gorilla Tables plan (11 ga test pan)", "2026-11-05"),
+  WALL_7GA: c(0.1793, "in", "", "codey-beds-std-plates-nov18.py (Brandon's standard bed plates)", "2026-11-18"),
+  ANGLE_T: c(0.125, "in", "R50", "design-standards R50 (1x1x1/8 angle)", "2026-11-04"),
+  SAW_KERF: c(0.125, "in", "R16", "HANDOFF 4.1; shop-drawings/README.md", "2026-12-07"),
+  STICK_LENGTH: c(288, "in", "R16", "HANDOFF 4.1 (24 ft sticks)", "2026-12-07"),
+  STRAP_BLANK: c(58, "in", "R36", "design-standards (Strap UPDATED Nov.5 2026.DXF)", "2026-11-05"),
+  // The largest sheet the laser takes (DECISIONS 2026-12-12, "The largest drawn plate", Dave: "You have our laser size info").
+  LASER_SHEET_W: c(60, "in", "", "DECISIONS 2026-12-12: the Mitsubishi ML3015LVP Plus (Daisy) 3015 bed takes a 5 x 10 ft sheet; the shop's largest sheet is 60 x 120 (gfd-fab-qc references/gerarden-shop.md, materials.md)", "2026-12-12"),
+  LASER_SHEET_L: c(120, "in", "", "DECISIONS 2026-12-12: the Mitsubishi ML3015LVP Plus (Daisy) 3015 bed takes a 5 x 10 ft sheet; the shop's largest sheet is 60 x 120 (gfd-fab-qc references/gerarden-shop.md, materials.md)", "2026-12-12"),
+  SHEET_OFF_FLOOR: c(0.5, "in", "R67", "design-standards R67 (Dave, 2026-11-23): sheet parts never sit on the floor; they start 1/2 up", "2026-11-23"),
+  PINE_DENSITY: c(0.0142, "lb/in3", "", "USDA Wood Handbook FPL-GTR-282, eastern white pine, SG 0.35 at 12% MC", "2026-12-08",
+    "estimate: the species of the furring-strip slats is not recorded"),
+  // Walnut was 0.0206, the green SG 0.51 though its source said 12% MC; Dave fixed it to the dried value from the
+  // same table (DECISIONS 2026-12-11, "Walnut density"), made as the woods below.
+  WALNUT_DENSITY: c(0.0223, "lb/in3", "", "USDA Wood Handbook FPL-GTR-282 (2021), Table 5-3b, walnut, black, SG 0.55 at 12% MC (0.55 x 1.12 x 0.036127); Dave 2026-12-11", "2026-12-11", "estimate"),
+  // The woods offered beside walnut (DECISIONS 2026-12-10, "Client A 14: Ebony Oak"): specific gravity at 12% MC (ovendry
+  // weight, volume at 12%) x 1.12 for the water in the wood x water 0.036127 lb/in3 (62.43 lb/ft3), as PINE_DENSITY.
+  // Ebony and Jacobean are stains on red oak and weigh as red oak.
+  RED_OAK_DENSITY: c(0.0255, "lb/in3", "", "USDA Wood Handbook FPL-GTR-282 (2021), Table 5-3b, oak, red: northern red, SG 0.63 at 12% MC (0.63 x 1.12 x 0.036127)", "2026-12-10",
+    "estimate: the red oak species is not recorded; northern red, the common commercial red oak"),
+  WHITE_OAK_DENSITY: c(0.0275, "lb/in3", "", "USDA Wood Handbook FPL-GTR-282 (2021), Table 5-3b, oak, white: white, SG 0.68 at 12% MC (0.68 x 1.12 x 0.036127)", "2026-12-10", "estimate"),
+  MAPLE_DENSITY: c(0.0255, "lb/in3", "", "USDA Wood Handbook FPL-GTR-282 (2021), Table 5-3b, maple, sugar, SG 0.63 at 12% MC (0.63 x 1.12 x 0.036127)", "2026-12-10",
+    "estimate: the maple species is not recorded; sugar (hard) maple"),
+  PANEL_UNDER: c(0.625, "in", "R34, R43", "design-standards R34 (Brandon, 2026-11-18): panel = angle OD - 5/8 each way", "2026-11-18"),
+  STRAP_UNDER: c(0.375, "in", "R64, R36", "design-standards R64: strap = angle OD - 3/8", "2026-11-08"),
+  STRAP_W: c(1.5, "in", "R36", "design-standards R36: 1.5 wide 1/8 strap", "2026-11-09"),
+  PANEL_T: c(0.75, "in", "R36", "design-standards R36: wood panels 3/4 thick", "2026-11-05"),
+  BOARD_W: c(5, "in", "R48a", "design-standards R48a: full 5\" boards, equal fillers", "2026-11-08"),
+  // Beds
+  BED_PLATE_SIDE_W: c(2, "in", "", "codey-beds-std-plates-nov18.py (Brandon, Nov 17)", "2026-11-18"),
+  BED_PLATE_SIDE_H: c(4.5, "in", "", "codey-beds-std-plates-nov18.py", "2026-11-18"),
+  BED_PLATE_SPINE_W: c(4.5, "in", "", "codey-beds-std-plates-nov18.py", "2026-11-18"),
+  BED_PLATE_SPINE_H: c(1, "in", "", "codey-beds-std-plates-nov18.py", "2026-11-18"),
+  BED_PLATE_CORNER_R: c(0.25, "in", "", "codey-beds-std-plates-nov18.py", "2026-11-18"),
+  BED_PLATE_HOLE_D: c(0.3125, "in", "", "codey-beds-std-plates-nov18.py (5/16 holes)", "2026-11-18"),
+  BED_PLATE_NOTCH_R: c(0.0625, "in", "", "codey-beds-std-plates-nov18.py (1/16 R relief notches)", "2026-11-18"),
+  BED_SLAT_END_GAP: c(0.125, "in", "", "codey-airbnb-bed-v1.py (slat = between rails - 1/4)", "2026-11-14"),
+  // Case goods, the shared carcass (furniture-types/case-goods-common.md sections 1 and 7)
+  LEG: c(2, "in", "R1", "design-standards R1: legs and skeleton 2x2 tube, 16 ga", "2026-11-04"),
+  TOP_T: c(1.5, "in", "R17", "design-standards R17: tops 1.5 thick by default", "2026-11-04"),
+  TOP_EDGE_EASE: c(0.125, "in", "R17", "design-standards R17 (shop): edge eased 1/8; DECISIONS 2026-12-08 (slab top: edges): straight, eased 1/8", "2026-12-08"),
+  TOP_OVERHANG: c(1, "in", "R31", "design-standards R31: top 1 past the outside face of the legs on all four sides", "2026-11-04"),
+  TOE: c(2, "in", "R32", "design-standards R32: bottom face-frame rail starts 2 above the floor", "2026-11-04"),
+  FACE_RECESS: c(1, "in", "R6", "design-standards R6: face frame exactly 1 behind the front plane of the legs", "2026-11-04"),
+  BACK_RECESS: c(1, "in", "", "case-goods-common.md section 1 (back frame 1 in from the back leg face, measured on past builds); DECISIONS 2026-12-08 (Client C v8: house way)", "2026-12-08"),
+  GUSSET_PER_RAIL: c(3, "each", "R17", "DECISIONS 2026-12-08 (top gusset count b): 3 per long rail up to 60", "2026-12-08"),
+  GUSSET_BASE_W: c(60, "in", "R17", "DECISIONS 2026-12-08 (top gusset count b): 3 per long rail up to 60", "2026-12-08"),
+  GUSSET_STEP_W: c(16, "in", "R17", "DECISIONS 2026-12-08 (top gusset count b): plus one per rail for each 16 beyond", "2026-12-08"),
+  GUSSET_SCREWS: c(2, "each", "R17", "design-standards R17 (Brandon 2026-11-18): 2 GRK screws each gusset", "2026-11-18"),
+  BUTCHER_STAVE_W: c(1.5, "in", "R79a", "design-standards R79a: staves about 1-1/2 across the width", "2026-11-25"),
+  // Case goods, bays, doors and side panels (chunk 5b: case-goods-common sections 2, 4, 5)
+  STILE_W: c(2, "in", "R33", "case-goods-common section 2: end and bay stiles 2x1, the 2 face forward", "2026-11-04"),
+  DOOR_OVERLAP: c(0.25, "in", "R9", "design-standards R9: doors overlap their opening 0.25 on every side", "2026-11-04"),
+  DOOR_REVEAL: c(1.75, "in", "R10", "design-standards R10: reveal from the outer leg to the door edge exactly 1.75", "2026-11-04"),
+  DOOR_MAX_W: c(30, "in", "R58", "design-standards R58 (shop): the widest single door is 30", "2026-11-05"),
+  DOOR_CENTRE_TUBE: c(1, "in", "R58", "A pair of doors meets on a 1x1 tube in the face frame, rail to rail at the bay's centre, each door 1/4 over it (R9), as Client B's base v8 r2 r3 builds his 48 bay (Dave 2026-12-10, kitchen question 4: pairs only where one door would be over 30)", "2026-12-10"),
+  DOOR_PAIR_GAP: c(0.125, "in", "R58", "A pair with no centre member (DECISIONS 2026-12-10, Client A 8: allowed) meets 1/8 apart at the opening's centre, as Client A's fireplace tower (goldens/cabinets/client_a_tower.json: Door L 4.75 to 20.9375, Door R 21.0625 to 37.25 over the 5 to 37 opening)", "2026-12-10"),
+  PAIR_FLANGE_W: c(1, "in", "R58", "DECISIONS 2026-12-10, Client A 8 (Dave, in a popup and chat: \"1\\\" wide\"; \"that flange is cut from 1/8\\\" steel\"); 2026-12-11 \"Laser from 1/8 plate\"", "2026-12-10"),
+  PAIR_FLANGE_LAP: c(0.5, "in", "R58", "DECISIONS 2026-12-11, Client A tower flange: lap, cut, catch (\"Lap a full 1/2\"): the 1 flange welds 3/8 onto the left door so a full 1/2 laps the right door past the 1/8 gap", "2026-12-11"),
+  PAIR_FLANGE_BOTTOM: c(0.25, "in", "R58", "DECISIONS 2026-12-10, Client A 8: the flange runs 1/4 clear of the opening at the bottom", "2026-12-10"),
+  PAIR_FLANGE_TOP: c(0.75, "in", "R58", "DECISIONS 2026-12-11, Client A tower: pair catch and flange (\"Stop the flange short\"): the flange stops 3/4 under the opening top, clear of the magnets on the shared tab", "2026-12-11"),
+  PAIR_TAB_W: c(2.5, "in", "R59", "DECISIONS 2026-12-11, Client A tower: pair catch and flange: keep his shared 2-1/2 x 1-1/4 11 ga magnet tab at the top of the opening (client_a_tower.json: 19.75 to 22.25 under the rail)", "2026-12-11"),
+  PAIR_TAB_H: c(1.25, "in", "R59", "DECISIONS 2026-12-11, Client A tower: pair catch and flange: his shared tab 1-1/4 down from the rail (client_a_tower.json: z 28.75 to 30 under the 30 rail)", "2026-12-11"),
+  DOOR_FRAME: c(1, "in", "R36", "design-standards R36: door tube frame 1x1, the angle frame inside it at door size - 2", "2026-11-04"),
+  SIDE_RECESS: c(1, "in", "R34", "design-standards R34: side angle frame recessed 1 from the outside face of the legs", "2026-11-07"),
+  SIDE_MID_RAIL: c(2, "in", "dressers-and-nightstands.md", "tall dressers: two stacked side panels split at a mid rail; earlier and showroom tall dresser prints draw a 2x2 side rail, 2 tall, centred in the 47-1/2 side opening (panels 22-3/4 each); Dave pick 5 provisional", "2026-12-09"),
+  SHELF_CATCH_MIN_BAY: c(10.875, "in", "R68", "the narrowest bay opening whose door can catch on a steel shelf behind it (R59): under it the magnet's bolt, run back from the latch tube to the shelf's front edge, swings into the latch stile as the door opens; measured by the R68 travel check, the test furniture sweep", "2026-12-10"),
+  LEDGER_UNDER: c(2, "in", "R42", "a shelf ledger is the inside less 2 (R42), front to back, centred: 1x1x1/8 angle under each end of the shelf, its top at the shelf's underside, welded to the divider or side, as Client B base v8r2 r3 (16 in an 18 depth), Client V and the walnut console built them; Dave 2026-12-10, prep question 8: copy the earlier builds", "2026-12-10"),
+  LEDGER_LONG_SHORT: c(2, "in", "R42", "design-standards R42 (shop) MUST: the long shelf ledgers are 2 shorter than the space between the legs (Client X's console: 82 for 84; the shop had to grind full-length ones); a shelf's front and back ledgers stop 1 short at each end, as Client A's four files (30.97 for 32.97); DECISIONS 2026-12-11 (Dave, in a popup: \"2 short, as R42\")", "2026-12-11"),
+  HINGE_FROM_END: c(2.5, "in", "R52", "design-standards R52 (Dave, 2026-11-05): hinges 2.5 from the top and bottom of the door", "2026-11-05"),
+  HINGE_THIRD_OVER: c(60, "in", "R52", "design-standards R52: 3 hinges when the door is taller than 60", "2026-11-05"),
+  HINGE_L: c(3.15, "in", "R52", "design-standards R52 (Dave, 2026-11-12): Fusion part Gerarden Weld-On Bullet Hinge 80mm, 3.15 long", "2026-11-12"),
+  HINGE_BARREL: c(0.51, "in", "R52", "design-standards R52: 0.51 barrel", "2026-11-12"),
+  HINGE_RIDGE: c(0.61, "in", "R52", "design-standards R52: 0.61 from the round side to the ridge tip", "2026-11-12"),
+  HINGE_BUSHING: c(0.06, "in", "R52", "Client_D_v3_r7.json hinge bodies (the Fusion hinge part): brass bushing 0.06 thick on the joint", "2026-11-19"),
+  HINGE_PIN_UP: c(1, "in", "R52", "Client_D_v3_r7.json hinge bodies (the Fusion hinge part): the frame half's pin stands 1.00 above the joint", "2026-11-19"),
+  MAGNET_D: c(0.5, "in", "R59", "design-standards R59 (shop): 1/2 neodymium magnet on a 1/4-20 bolt", "2026-11-05"),
+  MAGNET_T: c(0.125, "in", "R59", "Client_D_v3_r7.json and client-d-mae-media-console-v2.py catch(): magnet 1/8 thick", "2026-11-13"),
+  MAGNET_TAB_W: c(1.25, "in", "R59", "DECISIONS 2026-12-08 (Dave, \"Use what we have\"): Client D's 11 ga tab 1.25 x 1.5 (client-d-mae-media-console-v2.py catch()) is the standard, in place of R59's 3.87 x 1.56 shop file", "2026-12-08"),
+  MAGNET_TAB_H: c(1.5, "in", "R59", "DECISIONS 2026-12-08 (Dave, \"Use what we have\"): Client D's 11 ga tab 1.25 x 1.5 is the standard", "2026-12-08"),
+  HANDLE_BAR_L: c(6, "in", "R38", "design-standards R38: the Stainless Handle is a 6 bar on posts at 4 centres, about 1.5 off the face; Client_D_v3_r7.json Body3 (the Fusion part) 6 long", "2026-11-10"),
+  HANDLE_POST_CTRS: c(4, "in", "R38", "design-standards R38: posts at 4 centres; Client_D_v3_r7.json Body1 and Body2 at -2 and +2", "2026-11-10"),
+  HANDLE_D: c(0.5, "in", "R38", "Client_D_v3_r7.json Stainless Handle bodies (the Fusion part): bar and posts 0.5 across", "2026-11-19"),
+  HANDLE_POST_H: c(1.25, "in", "R38", "Client_D_v3_r7.json Stainless Handle bodies (the Fusion part): posts 1.25 off the face", "2026-11-19"),
+  HANDLE_BAR_UP: c(1.01, "in", "R38", "Client_D_v3_r7.json Stainless Handle bodies (the Fusion part): the bar from 1.01 to 1.51 off the face", "2026-11-19"),
+  HANDLE_KITCHEN_END: c(1.75, "in", "R38", "Kitchens (Dave 2026-12-10, Client B kitchen question 5, \"His way for kitchens\"): the handle bar's end 1-3/4 from the door's end, near the top on a base, near the bottom on an upper; Client B base v8 r2 r3 (bar 26 to 32 on a door 3.75 to 33.75) and upper (bar 57.5 to 63.5 on a door 55.75 to 89.25)", "2026-12-10"),
+  DRAWER_TWO_HANDLES_OVER: c(30, "in", "R38", "DECISIONS 2026-12-11 (Dave, in a popup: \"Two handles over 30\"): a drawer face wider than 30 gets two handles at the quarter points, 30 or under one centred; Client A china base v2 (24 Nov), his 42-1/2 long drawers, and Dave's 11 Nov fix on that job (knowledge base changelog)", "2026-12-11"),
+  HANG_RAIL: c(2, "in", "hanging", "A kitchen upper's back top rail is a 2x2 tube flush with the back legs' backs, its keyhole plates on its back (Dave 2026-12-10, in popups: \"2x2 back top rail\", \"Flush with leg backs\"; an earlier console and the dart panel v2 hang on a 2x2 tube)", "2026-12-10"),
+  // Casters (design-standards R56: "Casters: locking on all four, plate mount, on 1/4" steel mount plates (R57)"; DECISIONS 2026-12-10,
+  // Client B kitchen 9: "No toe on casters (R56 lifts it)"). Islands and heavy pieces take the WBD WEIBIDA 3" plate swivel caster (R56).
+  CASTER_H: c(3.955, "in", "R56", "design-standards R56: the house's Casters Rev1 part (Fusion Parts folder) is \"a 3\" wheel about 4\" tall\"; 3.955 floor to its top plate as Client B's island v5 places it (Casters Rev1 bodies z 0 to 3.955, under his 1/4 plates at 3.955 to 4.205)", "2026-12-10",
+    "the WEIBIDA's own mounted height is not in the house docs: Rev1's, as Client B's island, until one is measured"),
+  CASTER_PLATE: c(3, "in", "R56", "Client B island v5: \"1/4 Caster Mount Plate 3x3\" bodies centred under the 2x2 legs, and its laser file \"Caster Mount Plate 3 x 3 - 1-4in - QTY 4\" (a plain 3 x 3 square, no holes)", "2026-12-10"),
+  MESH_T: c(0.125, "in", "R49b", "design-standards R49b: model mesh as one 1/8 sheet body per opening", "2026-11-08"),
+  GLASS_T: c(0.1875, "in", "R61", "design-standards R61 (shop): 3/16 regular plate glass; DECISIONS 2026-12-08 (PLAN Q6): glass 3/16, sized like panels (angle OD - 5/8)", "2026-12-08"),
+  MIRROR_T: c(0.25, "in", "R61", "Client E vanity wall v2 (Fusion: \"Mirror 1/4\"); KNOWN-DIFFERENCES 2026-12-08: 1/4 mirror kept as this job's choice, sized like glass (angle OD - 5/8)", "2026-12-08"),
+  // The wall unit behind a case (Client E master vanity wall v2): sizes the job drew that no house rule sets.
+  WALL_SIDE_RAIL_UP: c(2, "in", "drawn", "Client E master vanity wall v2 (Fusion, 14 Nov; signed 8 Dec): the wall unit as drawn: its bottom side rails 2 up off the floor", "2026-12-08"),
+  CROWN_H: c(3, "in", "drawn", "Client E master vanity wall v2 (Fusion, 14 Nov; signed 8 Dec): the wall unit as drawn; Dave 2026-12-09 \"Plain box as drawn\": the fascias 3 tall over the posts", "2026-12-09"),
+  CROWN_FASCIA_IN: c(0.25, "in", "drawn", "Client E master vanity wall v2 (Fusion, 14 Nov; signed 8 Dec): the wall unit as drawn; Dave 2026-12-09 \"Plain box as drawn\": the fascias 1/4 in from the case's top's ends", "2026-12-09"),
+  CROWN_CAP_OVER: c(0.75, "in", "drawn", "Client E master vanity wall v2 (Fusion, 14 Nov; signed 8 Dec): the wall unit as drawn; Dave 2026-12-09 \"Plain box as drawn\": the cap 3/4 past the fascias at the sides and front, flush at the back", "2026-12-09"),
+  MESH_LB_SQFT: c(0.86, "lb/sq ft", "R57", "trade catalogue figure for 3/4 #9 standard expanded carbon steel; DECISIONS 2026-12-08 (Dave, \"Use what we have\"): this figure stands", "2026-12-08"),
+  // Case goods, the interior (chunk 5d: design-standards R42, R57, R62; Brandon's fit rules of 18 Nov)
+  PLANK_FLOOR_UNDER: c(0.0625, "in", "R42", "design-standards R42 (shop): bottom shelf planks 1/16 under the front-to-back inside dimension; a 3/4 plank floor only if the client asks (R57); Client A's display and tower floors", "2026-12-11"),
+  PLANK_SHELF_UNDER: c(0.3125, "in", "R42", "design-standards R42 (shop): middle shelf planks 5/16 under the front-to-back inside dimension; wood shelves a per-job choice (DECISIONS 2026-12-10, Client A 9)", "2026-12-11"),
+  FLOOR_DEPTH_UNDER: c(0.125, "in", "R42", "design-standards R42 and R57 (Brandon, 2026-11-18): floor and shelf panels 1/8 under the depth ID; DECISIONS 2026-12-08 (PLAN Q6 a)", "2026-11-18"),
+  FLOOR_END_PLAY: c(0.25, "in", "R42", "design-standards R42 (Brandon, 2026-11-18): 1/4 play at each end, off the inside of the sides", "2026-11-18"),
+  FLOOR_SPLIT_GAP: c(0.0625, "in", "R42", "design-standards R42 (Brandon, 2026-11-18): 1/16 between floor panels under each divider", "2026-11-18"),
+  DIVIDER_DEPTH_UNDER: c(0.0625, "in", "R57", "design-standards R57 (shop; Brandon, 2026-11-18): dividers 1/16 under the front-to-back inside dimension", "2026-11-18"),
+  DIVIDER_UP: c(1, "in", "R57", "design-standards R57 (Brandon, 2026-11-18): with no drawers either side, the divider is spaced 1 up off the floor; its top at the stile top", "2026-11-18"),
+  BACKER_LAP: c(0.75, "in", "R57", "design-standards R57 (Brandon, 2026-11-18): the backer laps 3/4 onto every back-frame member around the opening", "2026-11-18"),
+  BACKER_R: c(0.25, "in", "R57", "design-standards R57: backer laser cut with R0.25 corners", "2026-11-18"),
+  BACKER_HOLE_D: c(0.1875, "in", "R57", "design-standards R57: 3/16 screw holes", "2026-11-18"),
+  BACKER_HOLE_EDGE: c(0.25, "in", "R57", "design-standards R57: screw holes 1/4 in from the backer edge", "2026-11-18"),
+  BACKER_HOLE_MAX: c(16, "in", "R57", "design-standards R57: holes spaced evenly at 16 max; Client D's count (5 a row on a 48 row, 12 apart) is right, so 16 itself is not reached", "2026-11-18"),
+  CORD_HOLE_D: c(2, "in", "R62", "design-standards R57 and R62: cord holes are 2 (ask per job)", "2026-11-18"),
+  CORD_HOLE_UP: c(1.5, "in", "R62", "client-d-mae-media-console-v2.py and client-d-v3-fit-r6.py: each cord hole on its bay's centre line, 1-1/2 above the floor (z 5.5 on a 4 floor)", "2026-11-18",
+    "the house rules give no height; Client D's is the one built"),
+  CABLE_SLOT_R: c(0.5, "in", "R62", "goldens/laser/client-a-v2/tower, 16ga Backer Tower L (15x5 cable slot behind the receiver): R0.5 corners; DECISIONS 2026-12-10, Client A 15 (cord holes and slots by position, per job)", "2026-12-10",
+    "the slot's corner radius when the job gives none"),
+  // Lights (design-standards R63, Dave 2026-11-20; DECISIONS 2026-12-10, Client A 11; Dave 2026-12-11 in popups: runs as Client A's hutch).
+  LED_CHANNEL_W: c(0.5, "in", "R63", "Client A china hutch v2 (24 Nov): Alu LED Channel 1/2x5/16, 1/2 front to back, behind the front shelf ledger; Dave 2026-12-11: runs as Client A's hutch", "2026-12-11"),
+  LED_CHANNEL_H: c(0.3125, "in", "R63", "Client A china hutch v2 (24 Nov): Alu LED Channel 1/2x5/16, 5/16 deep under the shelf or the top; Dave 2026-12-11: runs as Client A's hutch", "2026-12-11"),
+  LED_STRIP_W: c(0.375, "in", "R63", "Client A china hutch v2 (24 Nov): LED Strip 24V, 3/8 wide, centred in its channel's mouth", "2026-12-11"),
+  LED_STRIP_T: c(0.0625, "in", "R63", "Client A china hutch v2 (24 Nov): LED Strip 24V, 1/16 thick, in the mouth of its channel", "2026-12-11"),
+  GROMMET_HOLE_D: c(0.5, "in", "R63", "design-standards R63 (Dave, 2026-11-20): 1/2\" grommeted wire holes along the route; Dave 2026-12-11: wherever the wire crosses steel, given per job", "2026-12-11"),
+  // Drawers (chunk 5c): case-goods-common section 3, R14, R15, R16, R37, R53; the Client E coffee bar v1 golden; DECISIONS 2026-12-08 (5c Q1 to Q4).
+  DRAWER_ROW_RAIL_H: c(2, "in", "R33", "DECISIONS 2026-12-10, Client A 3: a drawer row over the bays sits on a 2x1 rail, front and back, 2 tall (Client A china base, 2x1 Front Drawer Rail under long drawers)", "2026-12-11"),
+  DRAWER_RAIL_H: c(1, "in", "R16, R33", "design-standards R16: the slide plates sit on the 1x1 rails, front and back; Client E coffee bar v1 (1x1 Drawer Rail Front/Back); DECISIONS 2026-12-08 (5c Q4: 1x1)", "2026-12-08"),
+  SLIDE_PLATE_T: c(0.125, "in", "R16", "design-standards R16: 1/8 mild steel plates made in-house", "2026-11-05"),
+  SLIDE_PLATE_H: c(1.625, "in", "R16", "design-standards R16: 1.625 tall, the height of the slide mount", "2026-11-05"),
+  SLIDE_PLATE_SHORT: c(0.5, "in", "R16", "design-standards R16: plate length = outside depth across the face frames - 1/2; Client E coffee bar v1: 12.5 on a 13 frame, 1/4 in from each face", "2026-11-05"),
+  // The Blum mount blank each slide plate is saw cut from, by the slide it carries (R16 table, read from the shop DXFs updated 2026-11-05).
+  SLIDE_BLANK_12: c(18, "in", "R16", "design-standards R16 table: the 12in slide's blank (12inBLUM mount) is 18.00 long", "2026-11-05"),
+  SLIDE_BLANK_15: c(20, "in", "R16", "design-standards R16 table: the 15in slide's blank (15inBLUM mount) is 20.00 long", "2026-11-05"),
+  SLIDE_BLANK_18: c(24, "in", "R16", "design-standards R16 table: the 18in slide's blank (18inBLUM mount) is 24.00 long", "2026-11-05"),
+  SLIDE_BLANK_21: c(26, "in", "R16", "design-standards R16 table: the 21in slide's blank (21inBLUM mount UPDATED Nov.5 2026.dxf) is 26.00 long", "2026-11-05"),
+  BOX_W_UNDER: c(0.40625, "in", "R53", "design-standards R53: box width = opening between the plates - 13/32", "2026-11-05"),
+  BOX_H_UNDER: c(1, "in", "R53", "design-standards R53: box height = opening - 1", "2026-11-05"),
+  BOX_UP: c(0.5, "in", "R53", "Client E coffee bar v1: every box sits 1/2 above its rail (half of R53's opening - 1)", "2026-11-14"),
+  BOX_SIDE_T: c(0.625, "in", "R53", "design-standards R53: sides 5/8; Client E coffee bar v1 maple sides, front and back 5/8", "2026-11-05"),
+  BOX_BOTTOM_T: c(0.5, "in", "R14, R53", "design-standards R14 and R53: 1/2 maple bottom", "2026-11-05"),
+  BOX_BOTTOM_UP: c(0.5, "in", "R14", "design-standards R14: bottom set up 1/2 from the bottom of the sides (Blum standard)", "2026-11-05"),
+  SLIDE_OVER_BOX: c(0.5, "in", "R53", "design-standards R53 (Brandon, 2026-12-02): a Blum undermount slide runs about 1/2 longer than the box; DECISIONS 2026-12-08 (5c Q1: counted from the front of the face frame)", "2026-12-02"),
+  DRAWER_TOP_MIN: c(6.5, "in", "R37", "design-standards R37: the top drawer is 6.5 to 7.5", "2026-11-04"),
+  DRAWER_TOP_MAX: c(7.5, "in", "R37", "design-standards R37: the top drawer is 6.5 to 7.5", "2026-11-04"),
+  DOOR_SWING: c(90, "deg", "R68", "design-standards R68: every door through its swing; checked out to 90 degrees, square to the front (the least a door must open; Dave to confirm if a door must open further)", "2026-12-08"),
+  SWING_STEP: c(5, "deg", "R68", "R68 is checked at sampled positions (prep.md); a door is tried every 5 degrees", "2026-12-08"),
+  TRAVEL_STEP: c(0.5, "in", "R68", "R68 is checked at sampled positions (prep.md); a drawer is tried every 1/2 in out to the length of its slide (Blum Tandem: full extension)", "2026-12-08"),
+  // Bars (case.bar@1): gfd-design-agent/furniture-types/bars.md, "Rules and defaults specific to bars".
+  APPLIANCE_HOLD_W: c(25, "in", "bars.md", "furniture-types/bars.md (Dave 2026-11-10): hold a 25 wide x 35 tall clear opening for an under-counter fridge unless the client gives the appliance; a freezer bay the same (Dave 2026-11-11)", "2026-11-10"),
+  APPLIANCE_HOLD_H: c(35, "in", "bars.md", "furniture-types/bars.md (Dave 2026-11-10): hold a 25 wide x 35 tall clear opening, from the bay's 16 ga floor to the top rail", "2026-11-10"),
+  ENCLOSURE_INSET: c(0.125, "in", "bars: enclosure", "An appliance enclosure's 1x1x1/8 angle surround stands 1/8 into the opening each side, and each 16 ga HRPO liner's face is on its inner edge (Client B base v8 r2 r3, the fridge bay (Dave 2026-12-10, in a popup: \"His bay as built\"))", "2026-12-10"),
+  ENCLOSURE_HEADER: c(0.5, "in", "bars: enclosure", "An appliance enclosure's header is a 1/8 x 1/2 flat across the top of the surround, its top at the top's underside (Client B base v8 r2 r3, the fridge bay (Dave 2026-12-10, in a popup: \"His bay as built\"))", "2026-12-10"),
+  VENT_SLOT_W: c(6, "in", "bars: enclosure", "An enclosure's back panel vents through 6 x 1/2 slots, two side by side 1-1/2 apart and centred (Client B base v8 r2 r3, the fridge bay (Dave 2026-12-10, in a popup: \"His bay as built\"), the laser file)", "2026-12-10"),
+  VENT_SLOT_H: c(0.5, "in", "bars: enclosure", "An enclosure's vent slot is 1/2 tall (Client B base v8 r2 r3, the fridge bay (Dave 2026-12-10, in a popup: \"His bay as built\"), the laser file)", "2026-12-10"),
+  VENT_COL_GAP: c(1.5, "in", "bars: enclosure", "The two columns of vent slots are 1-1/2 apart (Client B base v8 r2 r3, the fridge bay (Dave 2026-12-10, in a popup: \"His bay as built\"), the laser file)", "2026-12-10"),
+  VENT_ROWS: c(4, "each", "bars: enclosure", "Four rows of vent slots at the bottom of an enclosure's back panel and four at its top (Client B base v8 r2 r3, the fridge bay (Dave 2026-12-10, in a popup: \"His bay as built\"), the laser file)", "2026-12-10"),
+  VENT_ROW_PITCH: c(1.25, "in", "bars: enclosure", "Vent slot rows 1-1/4 apart (Client B base v8 r2 r3, the fridge bay (Dave 2026-12-10, in a popup: \"His bay as built\"), the laser file)", "2026-12-10"),
+  VENT_EDGE: c(1.5, "in", "bars: enclosure", "The first row of vent slots 1-1/2 in from the back panel's bottom and top edges (Client B base v8 r2 r3, the fridge bay (Dave 2026-12-10, in a popup: \"His bay as built\"), the laser file)", "2026-12-10"),
+  ON_FLOOR_GUSSET_Y: c(8, "in", "Client C v7 job note", "Over an appliance on the room floor (no front rail), the top's front is held by a gusset on each rail beside the bay, centred 8 back from the top's front edge, as Client C's v7 and v8 built it (Dave 2026-12-10: her choices become settings)", "2026-12-10"),
+} as const satisfies Record<string, Constant>;
+
+/** Shorthand for a constant's value. */
+export const v = (k: keyof typeof C): number => C[k].value;
+
+/** The Blum slides the shop buys (R15), each with the length of the mount blank its slide plates are cut from (R16). */
+export const SLIDE_BLANKS: Readonly<Record<number, number>> = { 12: v("SLIDE_BLANK_12"), 15: v("SLIDE_BLANK_15"), 18: v("SLIDE_BLANK_18"), 21: v("SLIDE_BLANK_21") };

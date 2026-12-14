@@ -1,0 +1,241 @@
+// The connector's tools (docs/phase6/mcp-plan.md): one per ivaldi command,
+// named ivaldi_<command>, each with the input schema the plan gives. A tool
+// call only turns its inputs into the argument list the command line would
+// get; the command's own run() does the rest, so the two cannot drift.
+// Nothing here touches money: price is one of the internal tools, offered only
+// when the server starts with --internal, and its answer comes from run().
+import { COMMANDS } from "@gerarden-cad/cli";
+
+export type Schema = {
+  type?: "object" | "string" | "number" | "integer" | "boolean" | "array";
+  description?: string;
+  properties?: Record<string, Schema>;
+  required?: string[];
+  additionalProperties?: boolean | Schema;
+  items?: Schema;
+  minItems?: number;
+  maxItems?: number;
+  minimum?: number;
+  enum?: string[];
+  oneOf?: Schema[];
+};
+type Input = Record<string, unknown>;
+
+export interface ToolDef {
+  /** ivaldi_<command> */
+  name: string;
+  command: string;
+  /** Offered only when the server starts with --internal. */
+  internal: boolean;
+  why?: string;
+  inputSchema: Schema & { type: "object" };
+  /** The argument list the command line would get (without "ivaldi"). */
+  argv(input: Input): string[];
+}
+
+// ---- schema pieces, as the plan writes them
+
+const length = (description?: string): Schema => ({ oneOf: [{ type: "number" }, { type: "string" }], ...(description ? { description } : {}) });
+const str = (description?: string): Schema => ({ type: "string", ...(description ? { description } : {}) });
+const DESIGN = str("a design file (.json), as a full path");
+// A list parameter (a console's bays, gusset_x) may come as a JSON array or as
+// JSON text, and a yes/no one as true or false or as text: an agent writes them
+// either way (docs/phase6/end-to-end.md). The command line gets them as text.
+const PARAMS: Schema = {
+  type: "object", additionalProperties: { oneOf: [{ type: "number" }, { type: "string" }, { type: "boolean" }, { type: "array" }, { type: "object" }] },
+  description: 'parameter name to value, as { "size": "king", "foot_h": "26-1/2" }; lengths in inches as a number or a text; a list as a JSON array, as { "bays": [{ "w": 12.5 }, { "w": 18 }] }; yes or no as true or false',
+};
+const BY = str("who, by name");
+const WHY = str("the reason, in a few words");
+const obj = (properties: Record<string, Schema>, required: string[] = []): Schema & { type: "object" } =>
+  ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
+
+// ---- inputs to the argument list
+
+/** A positional value: never one that the command line would read as an option. */
+function word(input: Input, key: string): string[] {
+  const v = input[key];
+  if (v === undefined) return [];
+  const s = String(v);
+  if (s.startsWith("--")) throw new InputRefusal(`${key} "${s}" starts with --, so the command would read it as an option. Give the ${key} itself.`);
+  return [s];
+}
+/** --key value, when given. */
+const opt = (input: Input, key: string, flag = `--${key}`): string[] => (input[key] === undefined ? [] : [flag, String(input[key])]);
+/** --key, when true. */
+const flag = (input: Input, key: string): string[] => (input[key] === true ? [`--${key}`] : []);
+/** One parameter value as the command line writes it: a list as JSON text, true or false as yes or no. */
+const paramText = (v: unknown): string => (typeof v === "boolean" ? (v ? "yes" : "no") : typeof v === "object" && v !== null ? JSON.stringify(v) : String(v));
+const params = (input: Input): string[] =>
+  Object.entries((input.params as Record<string, unknown> | undefined) ?? {}).flatMap(([k, v]) => ["--param", `${k}=${paramText(v)}`]);
+
+/** A refusal in plain words about the inputs, before the command runs. */
+export class InputRefusal extends Error {
+  override name = "Refusal";
+}
+
+export const TOOLS: ToolDef[] = [
+  {
+    name: "ivaldi_help", command: "help", internal: false,
+    inputSchema: obj({ command: str("one command, to see it in full") }),
+    argv: (i) => ["help", ...word(i, "command")],
+  },
+  {
+    name: "ivaldi_templates", command: "templates", internal: false,
+    inputSchema: obj({ template: str("one template, as bed.platform@1") }),
+    argv: (i) => ["templates", ...word(i, "template")],
+  },
+  {
+    name: "ivaldi_precedents", command: "precedents", internal: false,
+    inputSchema: obj({
+      type: str("a furniture type, as console or bed"), text: str("words every match must have"), size: length("overall size in inches, nearest first"),
+      near: str("a design file: its type, and the builds nearest its overall size first"), all: { type: "boolean", description: "every match, not the best 12" },
+    }),
+    argv: (i) => ["precedents", ...opt(i, "type"), ...opt(i, "text"), ...opt(i, "size"), ...opt(i, "near"), ...flag(i, "all")],
+  },
+  {
+    name: "ivaldi_new", command: "new", internal: false,
+    inputSchema: obj({
+      template: str("as bed.picket@1"), params: PARAMS, customer: str(), job: str(), item: str(), by: BY, why: WHY,
+      version: str("default v1"), qty: { type: "integer", minimum: 1 }, source: str("where the sizes came from"), out: str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place"),
+    }, ["template", "params", "customer", "job", "item", "by", "why"]),
+    argv: (i) => ["new", ...word(i, "template"), ...params(i), ...["customer", "job", "item", "by", "why", "version", "qty", "source", "out"].flatMap((k) => opt(i, k))],
+  },
+  {
+    name: "ivaldi_set", command: "set", internal: false,
+    inputSchema: obj({ design: DESIGN, params: PARAMS, by: BY, why: WHY, version: str("the new version's name"), out: str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place") },
+      ["design", "params", "by", "why"]),
+    argv: (i) => ["set", ...word(i, "design"), ...params(i), ...["by", "why", "version", "out"].flatMap((k) => opt(i, k))],
+  },
+  {
+    name: "ivaldi_override", command: "override", internal: false,
+    inputSchema: obj({
+      design: DESIGN, action: { enum: ["add", "remove", "list"] }, part: str("the part's role (slat.2) or full name; for add and remove"),
+      move: { type: "array", items: length(), minItems: 3, maxItems: 3, description: "[x, y, z] in inches, for add" },
+      why: WHY, by: BY, force: { type: "boolean", description: "write it even though a check that passed now fails" },
+      version: str("the new version's name"), out: str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place"),
+    }, ["design", "action"]),
+    argv: (i) => ["override", ...word(i, "design"), ...word(i, "action"), ...word(i, "part"),
+      ...(i.move === undefined ? [] : ["--move", (i.move as unknown[]).map(String).join(",")]),
+      ...["why", "by", "version", "out"].flatMap((k) => opt(i, k)), ...flag(i, "force")],
+  },
+  {
+    name: "ivaldi_check", command: "check", internal: false,
+    inputSchema: obj({ design: DESIGN }, ["design"]),
+    argv: (i) => ["check", ...word(i, "design")],
+  },
+  {
+    name: "ivaldi_cutlist", command: "cutlist", internal: false,
+    inputSchema: obj({ design: DESIGN }, ["design"]),
+    argv: (i) => ["cutlist", ...word(i, "design")],
+  },
+  {
+    name: "ivaldi_parts", command: "parts", internal: false,
+    inputSchema: obj({ design: DESIGN }, ["design"]),
+    argv: (i) => ["parts", ...word(i, "design")],
+  },
+  {
+    name: "ivaldi_shop", command: "shop", internal: true, why: "shop files: makes shop drawings and laser files on this PC",
+    inputSchema: obj({
+      pieces: { type: "array", minItems: 1, items: obj({ design: DESIGN, qty: { type: "integer", minimum: 1 }, tag: str("a short name for the piece, as Queens; give qty with it") }, ["design"]) },
+      drawn: str("who drew it, for the title block"), name: str("the job name"), subtitle: str(), date: str("as 12/8/2026"), saw: str("who saws"),
+      out: str("the folder to write into, as a full path"), why: WHY,
+    }, ["pieces", "drawn"]),
+    argv: (i) => ["shop", ...(i.pieces as Input[]).map((p, n) => piece(p, n)), ...["drawn", "name", "subtitle", "date", "saw", "out", "why"].flatMap((k) => opt(i, k))],
+  },
+  {
+    name: "ivaldi_render", command: "render", internal: true, why: "shop files: renders pictures in Blender on this PC",
+    // Every option the command takes (QA 2026-12-09 M21: preset, frame, look, mattress and keep were refused).
+    inputSchema: obj({
+      design: DESIGN, preset: { enum: ["approval", "lit", "staged"] }, view: { enum: ["iso-left", "front", "iso-right", "back", "all"] },
+      frame: str("the framing box, as 80x85x44 (inches)"), look: str("render one wood as another, as walnut=oak (render only)"),
+      mattress: { type: "boolean" }, keep: { type: "boolean" }, width: { type: "integer" }, samples: { type: "integer" },
+      device: { enum: ["auto", "gpu", "cpu"] }, out: str("the folder to write into, as a full path"),
+    }, ["design"]),
+    argv: (i) => ["render", ...word(i, "design"), ...["preset", "view", "frame", "look", "width", "samples", "device", "out"].flatMap((k) => opt(i, k)), ...flag(i, "mattress"), ...flag(i, "keep")],
+  },
+  {
+    name: "ivaldi_price", command: "price", internal: true, why: "money: cost, price and margin",
+    inputSchema: obj({ design: DESIGN, qty: { type: "integer", minimum: 1 } }, ["design"]),
+    argv: (i) => ["price", ...word(i, "design").map((d) => (i.qty === undefined ? d : `${d}:${String(i.qty)}`))],
+  },
+  {
+    name: "ivaldi_record", command: "record", internal: true, why: "job record: writes it, and copies it to the company Drive",
+    inputSchema: obj({
+      kind: { enum: ["design", "correction", "customer-change", "approval", "backup"] }, design: str("a design file, as a full path (all but backup)"),
+      by: BY, why: WHY, set: str("the approval PDF's name"),
+    }, ["kind"]),
+    argv: (i) => ["record", ...word(i, "kind"), ...word(i, "design"), ...["by", "why", "set"].flatMap((k) => opt(i, k))],
+  },
+  {
+    name: "ivaldi_compare", command: "compare", internal: false,
+    inputSchema: obj({ a: str("the before design file"), b: str("the after design file") }, ["a", "b"]),
+    argv: (i) => ["compare", ...word(i, "a"), ...word(i, "b")],
+  },
+  {
+    name: "ivaldi_history", command: "history", internal: false,
+    inputSchema: obj({ job: str('a job name, as "Codey Gerarden Airbnb beds", or a design file') }, ["job"]),
+    argv: (i) => ["history", ...word(i, "job")],
+  },
+];
+
+/** One shop piece as the command line writes it: design.json[:qty[:tag]]. */
+function piece(p: Input, n: number): string {
+  const [design] = word(p, "design");
+  const qty = p.qty === undefined ? undefined : String(p.qty);
+  const tag = p.tag === undefined ? undefined : String(p.tag);
+  // The command takes design.json[:qty[:tag]]: a tag only after a quantity ("file.json:King" is refused by the shop tool).
+  if (tag !== undefined && qty === undefined) {
+    throw new InputRefusal(`pieces[${n}]: a tag goes after the qty (the command takes design.json:qty:tag). Give qty too (1 for one piece), or leave the tag out.`);
+  }
+  return [design!, ...(qty !== undefined ? [qty] : []), ...(tag !== undefined ? [tag] : [])].join(":");
+}
+
+/** The tool's description: the command's own words from guide.ts, so the guide, "ivaldi help" and the tools say the same. */
+export function description(t: ToolDef): string {
+  const i = COMMANDS[t.command]!;
+  return [
+    i.summary,
+    ...(i.details.length ? ["", ...i.details] : []),
+    "",
+    `Command line: ${i.usage}`,
+    `Example${i.examples.length > 1 ? "s" : ""} (command line): ${i.examples.join("   ")}`,
+    "",
+    "The inputs are the command's options without the --. The answer is the command's plain words, with its --json object as the structured content. A refusal comes back as an error with the reason in plain words: fix what it names and call again.",
+  ].join("\n");
+}
+
+// ---- checking the inputs against the schema, in plain words
+
+const kind = (v: unknown): string => (Array.isArray(v) ? "array" : v === null ? "null" : Number.isInteger(v) ? "integer" : typeof v);
+const fits = (s: Schema, v: unknown): boolean => {
+  if (s.oneOf) return s.oneOf.filter((x) => fits(x, v)).length === 1;
+  if (s.enum) return typeof v === "string" && s.enum.includes(v);
+  if (!s.type) return true;
+  const k = kind(v);
+  return s.type === k || (s.type === "number" && k === "integer");
+};
+const said = (s: Schema): string => (s.enum ? `one of ${s.enum.join(", ")}` : s.oneOf ? s.oneOf.map(said).join(" or ") : s.type === "integer" ? "a whole number" : `${/^[aeiou]/.test(s.type ?? "") ? "an" : "a"} ${s.type}`);
+
+/** Every problem with the inputs, in plain words (none when they fit). */
+export function inputProblems(s: Schema, v: unknown, at: string): string[] {
+  if (!fits(s, v)) return [`${at} must be ${said(s)}, not ${JSON.stringify(v)}.`];
+  const out: string[] = [];
+  if (typeof v === "number" && s.minimum !== undefined && v < s.minimum) out.push(`${at} must be ${s.minimum} or more, not ${v}.`);
+  if (Array.isArray(v)) {
+    if (s.minItems !== undefined && v.length < s.minItems) out.push(`${at} needs at least ${s.minItems} item${s.minItems === 1 ? "" : "s"}.`);
+    if (s.maxItems !== undefined && v.length > s.maxItems) out.push(`${at} takes at most ${s.maxItems} items.`);
+    if (s.items) v.forEach((x, i) => out.push(...inputProblems(s.items!, x, `${at}[${i}]`)));
+  }
+  if (s.type === "object" && v && typeof v === "object" && !Array.isArray(v)) {
+    const o = v as Input, props = s.properties ?? {};
+    for (const k of s.required ?? []) if (o[k] === undefined) out.push(`${at === "" ? "" : `${at}.`}${k} is required.`);
+    for (const [k, x] of Object.entries(o)) {
+      const name = at === "" ? k : `${at}.${k}`;
+      if (k in props) out.push(...inputProblems(props[k]!, x, name));
+      else if (s.additionalProperties === false) out.push(`"${name}" is not an input here. The inputs: ${Object.keys(props).join(", ") || "none"}.`);
+      else if (typeof s.additionalProperties === "object") out.push(...inputProblems(s.additionalProperties, x, name));
+    }
+  }
+  return out;
+}

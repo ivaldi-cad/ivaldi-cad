@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+:root{--ink:#1F2933;--muted:#5F6B78;--line:#e1e6ea;--blue:#15B0DE;--deep:#0B7FA3;--good:#2e7d32;
+--disp:"IBM Plex Sans Condensed","Roboto Condensed","Arial Narrow",sans-serif;--mono:"IBM Plex Mono","DejaVu Sans Mono",monospace}
+*{box-sizing:border-box}body{margin:0;width:1600px;height:950px;overflow:hidden;color:var(--ink);font:13.5px/1.4 "Inter","Segoe UI",system-ui,sans-serif;
+background:radial-gradient(ellipse at 55% 45%,#ffffff 0%,#f1f3f5 45%,#dde2e6 100%);position:relative}
+img.piece{position:absolute;left:50%;top:49%;width:980px;transform:translate(-50%,-50%)}
+.floor{position:absolute;left:50%;top:69%;width:900px;height:90px;transform:translate(-50%,-50%);background:radial-gradient(ellipse,#1d212533,transparent 65%)}
+.card{position:absolute;background:rgba(255,255,255,.86);backdrop-filter:blur(10px);border:1px solid #ffffffcc;border-radius:14px;box-shadow:0 1px 2px #1018200f,0 10px 30px #10182014}
+.bar{left:20px;right:20px;top:16px;height:56px;display:flex;align-items:center;gap:16px;padding:0 10px 0 18px}
+.brand{display:flex;align-items:center;gap:9px;font:600 18px/1 var(--disp);letter-spacing:.08em}
+.brand b{font:500 12.5px var(--mono);color:var(--deep);border-left:1.5px solid var(--blue);padding-left:6px}
+.job{display:flex;flex-direction:column;line-height:1.2;padding-left:16px;border-left:1px solid var(--line)}
+.job small{font:11.5px var(--mono);color:var(--muted)}.job span{font:600 15px var(--disp);letter-spacing:.02em}
+.sp{flex:1}
+.seg{display:flex;background:#eef1f3;border-radius:9px;padding:3px}.seg span{padding:6px 13px;border-radius:7px;font-size:12.5px;color:var(--muted)}
+.seg .on{background:#fff;color:var(--ink);box-shadow:0 1px 3px #10182022;font-weight:600}
+.ok{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--good);font-weight:600}.ok i{width:8px;height:8px;border-radius:50%;background:#43a047;box-shadow:0 0 0 3px #43a04733}
+.btn{padding:9px 16px;border-radius:9px;font:600 12.5px var(--disp);letter-spacing:.05em;text-transform:uppercase;border:1px solid var(--line);background:#fff}
+.btn.pri{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tree{left:20px;top:88px;width:250px;padding:14px 0 10px}
+h4{margin:0 16px 8px;font:600 10.5px var(--disp);letter-spacing:.15em;color:var(--muted);text-transform:uppercase}
+.r{display:flex;align-items:center;gap:9px;padding:6px 16px;font-size:13.5px}.r .n{margin-left:auto;font:11.5px var(--mono);color:var(--muted)}
+.dot{width:9px;height:9px;border-radius:3px}.r.sel{background:#eaf7fc;color:var(--deep);font-weight:600}
+.props{right:20px;top:88px;width:320px;padding:16px 0 8px}
+.big{display:flex;gap:8px;padding:0 16px 12px}.dim{flex:1;min-width:0;background:#f5f7f8;border-radius:10px;padding:9px 10px}
+.dim small{display:block;font:600 10px var(--disp);letter-spacing:.12em;color:var(--muted);text-transform:uppercase}.dim b{font:600 19px var(--mono);white-space:nowrap}
+.dim.on{background:#eaf7fc;box-shadow:inset 0 0 0 1.5px var(--blue)}
+.f{display:flex;justify-content:space-between;align-items:center;padding:8px 16px;border-top:1px solid #eef1f3;font-size:13px}.f span:first-child{color:var(--muted)}
+.sw{display:flex;gap:6px;align-items:center}.sw i{width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 1px #0002}
+.bays{display:flex;gap:5px;padding:8px 16px 12px}.bay{flex:1;height:54px;border-radius:8px;background:#f5f7f8;display:flex;flex-direction:column;align-items:center;justify-content:center;font:11px var(--mono);color:var(--muted)}
+.bay b{font:600 13px var(--mono);color:var(--ink)}.bay.on{background:#eaf7fc;box-shadow:inset 0 0 0 1.5px var(--blue)}
+.dock{left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:7px}
+.tool{width:46px;height:46px;border-radius:10px;display:flex;align-items:center;justify-content:center}.tool svg{width:21px;height:21px;stroke:var(--ink);fill:none;stroke-width:1.6}
+.tool.on{background:var(--ink)}.tool.on svg{stroke:#fff}.div{width:1px;height:30px;background:var(--line);margin:0 4px}
+.tip{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);font:11.5px var(--mono);color:var(--muted)}
+.vers{left:20px;bottom:18px;width:250px;padding:12px 0 10px}
+.v{display:flex;align-items:center;gap:10px;padding:5px 16px;font-size:13px}.v i{width:10px;height:10px;border-radius:50%;border:2px solid #b8c2ca}
+.v.cur i{border-color:var(--blue);background:var(--blue)}.v.cur{font-weight:600}.v small{margin-left:auto;color:var(--muted);font:11px var(--mono)}
+.v.new{color:var(--deep)}.v.new i{border-style:dashed;border-color:var(--blue)}
+.cmp{margin:8px 16px 0;padding:7px;text-align:center;border:1px dashed #b8c2ca;border-radius:8px;font-size:12px;color:var(--muted)}
+.shop{right:20px;bottom:18px;width:320px;padding:14px 16px;display:flex;align-items:center;gap:12px}
+.shop .ico{width:40px;height:40px;border-radius:10px;background:#eaf7fc;display:flex;align-items:center;justify-content:center}.shop svg{width:20px;stroke:var(--deep);fill:none;stroke-width:1.7}
+.shop b{display:block;font:600 13.5px var(--disp);letter-spacing:.03em}.shop small{color:var(--muted);font-size:11.5px}
+.label{position:absolute;left:300px;top:96px;font:600 11px var(--disp);letter-spacing:.12em;color:#8a96a1;text-transform:uppercase}
+.callout{position:absolute;left:1010px;top:330px;display:flex;align-items:center;gap:8px}
+.callout i{width:10px;height:10px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 5px #15b0de33}
+.callout span{background:#fff;border-radius:8px;padding:6px 10px;font-size:12px;box-shadow:0 4px 14px #10182022}
+</style></head><body>
+<div class="floor"></div><img class="piece" src="console.png">
+<div class="label">B &middot; Studio</div>
+<div class="card bar">
+  <div class="brand"><svg width="24" height="24" viewBox="0 0 26 26" fill="none" stroke="#1F2933" stroke-width="1.8"><path d="M3 8V3h5M23 8V3h-5M3 18v5h5M23 18v5h-5"/><path d="M9 7h8M13 7v12M9 19h8" stroke="#15B0DE"/></svg>IVALDI<b>CAD</b></div>
+  <div class="job"><small>Client D &middot; Mae Media Console</small><span>Console v3 r7</span></div>
+  <div class="sp"></div>
+  <div class="seg"><span class="on">Design</span><span>Inspect</span><span>Shop</span><span>Present</span></div>
+  <div class="sp"></div>
+  <div class="ok"><i></i>Every check passes</div>
+  <span class="btn">Renders</span><span class="btn pri">Save version</span>
+</div>
+<div class="card tree"><h4>Parts &middot; 104</h4>
+  <div class="r"><i class="dot" style="background:#4a4f55"></i>Frame<span class="n">26</span></div>
+  <div class="r"><i class="dot" style="background:#8f6f58"></i>Top<span class="n">1</span></div>
+  <div class="r sel"><i class="dot" style="background:#15B0DE"></i>Doors<span class="n">38</span></div>
+  <div class="r"><i class="dot" style="background:#9aa3ab"></i>Door Catches<span class="n">2</span></div>
+  <div class="r"><i class="dot" style="background:#6d4c3a"></i>Side Panels<span class="n">20</span></div>
+  <div class="r"><i class="dot" style="background:#7b8288"></i>Interior<span class="n">5</span></div>
+  <div class="r"><i class="dot" style="background:#5c6268"></i>Backer<span class="n">1</span></div>
+</div>
+<div class="card vers"><h4>Versions</h4>
+  <div class="v"><i></i>v3 r5<small>saved</small></div>
+  <div class="v"><i></i>v3 r6<small>saved</small></div>
+  <div class="v cur"><i></i>v3 r7<small>open</small></div>
+  <div class="v new"><i></i>Unsaved change<small>W 57</small></div>
+  <div class="cmp">Compare two versions</div>
+</div>
+<div class="card props"><h4>Size</h4>
+  <div class="big"><div class="dim on"><small>Width</small><b>57</b></div><div class="dim"><small>Depth</small><b>20</b></div><div class="dim"><small>Height</small><b>17-1/4</b></div></div>
+  <div class="f"><span>Steel</span><span class="sw"><i style="background:#3d4146"></i>Raw, Permalac</span></div>
+  <div class="f"><span>Top</span><span class="sw"><i style="background:#8f6f58"></i>Walnut block 1-1/2</span></div>
+  <div class="f"><span>Stain</span><span>Jacobean Oak</span></div>
+  <div class="f"><span>Side panels</span><span class="sw"><i style="background:#6d4c3a"></i>Walnut 3/4</span></div>
+  <div class="f"><span>Back</span><span>Closed</span></div>
+  <h4 style="margin-top:12px">Bays</h4>
+  <div class="bays"><div class="bay on"><b>12-1/2</b>door</div><div class="bay"><b>18</b>open</div><div class="bay"><b>12-1/2</b>door</div></div>
+</div>
+<div class="card shop"><div class="ico"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg></div><div><b>Shop files ready to make</b><small>Drawings, cut list, laser files</small></div></div>
+<div class="callout"><i></i><span>Door L &middot; hinge left &middot; walnut + mesh</span></div>
+<div class="tip">Drag to turn &middot; right-click a part for more</div>
+<div class="card dock">
+  <div class="tool on"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1014 0 7 7 0 00-14 0M12 5c-3 3-3 11 0 14"/></svg></div>
+  <div class="tool"><svg viewBox="0 0 24 24"><path d="M4 20L20 4M4 20v-5M4 20h5M20 4v5M20 4h-5"/></svg></div>
+  <div class="tool"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/><path d="M4 12h16" stroke-dasharray="2 2"/></svg></div>
+  <div class="tool"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="6" height="6"/><path d="M4 4l4 4M20 4l-4 4M4 20l4-4M20 20l-4-4"/></svg></div>
+  <div class="tool"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2"/><rect x="8" y="8" width="8" height="8"/></svg></div>
+  <div class="div"></div>
+  <div class="tool"><svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4-8 4zM4 8v8l8 4V12M20 8v8l-8 4"/></svg></div>
+  <div class="tool"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14"/></svg></div>
+  <div class="tool"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 4l16 16" /></svg></div>
+</div>
+</body></html>

@@ -1,0 +1,17 @@
+{
+  "name": "@gerarden-cad/server",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Local HTTP server for the app: serves the bundle and the design files. Listens on this computer only.",
+  "dependencies": {
+    "@gerarden-cad/brep": "0.1.0",
+    "@gerarden-cad/core": "0.1.0",
+    "@gerarden-cad/geom": "0.1.0",
+    "@gerarden-cad/solver": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11"
+  }
+}

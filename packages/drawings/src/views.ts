@@ -1,0 +1,97 @@
+// True views: the exact solids projected by OCCT's hidden-line removal
+// (through replicad), so a part behind another is not drawn, as on the
+// shop's Fusion drawings. Only visible sharp edges and outlines are drawn:
+// Fusion's sets show no hidden lines and no tangent lines (where a round meets
+// a flat), so the smooth-edge set OCCT also offers is left out.
+import { GCWithScope, cast, getOC, lookFromPlane, makeCompound, type Edge, type Shape3D } from "replicad";
+import type PDFDocument from "pdfkit";
+import { PAGE_H } from "./sheet.ts";
+
+type Doc = InstanceType<typeof PDFDocument>;
+
+/** Looking from: front (-Y), back (+Y), left (-X), right (+X), top (+Z). */
+export type ViewDir = "front" | "back" | "left" | "right" | "top";
+
+/** World point (inches, Z up) to view coordinates (u right, v up), as replicad lays each view out. */
+export function toView(dir: ViewDir, [x, y, z]: readonly [number, number, number]): [number, number] {
+  switch (dir) {
+    case "front": return [x, z];
+    case "back": return [-x, z];
+    case "left": return [y, z];
+    case "right": return [-y, z];
+    case "top": return [x, -y]; // looking down, the front (Y = 0) at the top of the view, as replicad projects it
+  }
+}
+
+export interface Box2 { u0: number; v0: number; u1: number; v1: number }
+
+/** A world box [x0,x1,y0,y1,z0,z1] seen in a view. */
+export function boxInView(dir: ViewDir, b: readonly [number, number, number, number, number, number]): Box2 {
+  const us: number[] = [], vs: number[] = [];
+  for (const x of [b[0], b[1]]) for (const y of [b[2], b[3]]) for (const z of [b[4], b[5]]) {
+    const [u, v] = toView(dir, [x, y, z]); us.push(u); vs.push(v);
+  }
+  return { u0: Math.min(...us), v0: Math.min(...vs), u1: Math.max(...us), v1: Math.max(...vs) };
+}
+
+export interface ViewLines {
+  dir: ViewDir;
+  /** SVG path data in inches, x = u and y = -v (SVG's y runs down). */
+  paths: string[];
+  box: Box2;
+}
+
+/** One projected edge as SVG path data: a line exactly, a curve as a fine polyline (chords of 0.02 in at most). */
+function edgePath(e: Edge): string {
+  const p = (t: number) => { const v = e.pointAt(t); return `${+v.x.toFixed(5)} ${+(-v.y).toFixed(5)}`; };
+  if (e.geomType === "LINE") return `M ${p(0)} L ${p(1)}`;
+  const n = Math.max(8, Math.ceil(e.length / 0.02));
+  return `M ${p(0)}` + Array.from({ length: n }, (_, i) => ` L ${p((i + 1) / n)}`).join("");
+}
+
+/** The visible edges of these solids seen from one side, hidden lines removed across all of them. */
+export function project(shapes: Shape3D[], dir: ViewDir): ViewLines {
+  const oc = getOC();
+  const r = GCWithScope();
+  // makeCompound takes ownership of (and later frees) what it is given: hand it copies.
+  const all = makeCompound(shapes.map((x) => x.clone()));
+  const algo = r(new oc.HLRBRep_Algo());
+  algo.Add(all.wrapped, 0);
+  const camera = lookFromPlane(dir);
+  algo.Projector(r(new oc.HLRAlgo_Projector(camera.wrapped)));
+  algo.Update();
+  algo.Hide();
+  const out = r(new oc.HLRBRep_HLRToShape(algo));
+  const edges = [out.VCompound(), out.OutLineVCompound()].flatMap((c) => (c.IsNull() ? [] : (cast(c) as unknown as { edges: Edge[] }).edges));
+  const paths = edges.map(edgePath);
+  let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
+  for (const e of edges) {
+    const n = e.geomType === "LINE" ? 1 : 16;
+    for (let i = 0; i <= n; i++) {
+      const v = e.pointAt(i / n);
+      u0 = Math.min(u0, v.x); u1 = Math.max(u1, v.x); v0 = Math.min(v0, v.y); v1 = Math.max(v1, v.y);
+    }
+  }
+  for (const e of edges) e.delete();
+  camera.delete(); all.delete();
+  return { dir, paths, box: { u0, v0, u1, v1 } };
+}
+
+/** Line weights of the Fusion drawings, read from their PDF (points). */
+export const WEIGHT = { object: 1.44, thin: 0.72 };
+
+/** Where a view sits on the sheet: PDF point (x, y from the bottom) of view (0, 0), and points per inch. */
+export interface Placed { x: number; y: number; s: number }
+
+export const at = (p: Placed, u: number, v: number): [number, number] => [p.x + p.s * u, p.y + p.s * v];
+
+export function drawView(doc: Doc, view: ViewLines, p: Placed): void {
+  doc.save().translate(p.x, PAGE_H - p.y).scale(p.s).lineWidth(WEIGHT.object / p.s)
+    .strokeColor("#000000").lineCap("butt").lineJoin("miter");
+  for (const d of view.paths) doc.path(d).stroke();
+  doc.restore();
+}
+
+/** Standard drawing scales, largest first: points per inch for 1:n. */
+export const SCALES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 48]; // 1:5: Client D's console (r7)
+export const ptPerInch = (n: number) => 72 / n;

@@ -1,0 +1,55 @@
+// How long a test run gives each test file. The cloud's node applies
+// --test-timeout to a whole test file, never to one test inside it, so a file's
+// limit is shared by all its tests; node 26 (Dave's PC) limits each test that
+// sets none of its own instead. The limits here hold either way (13 Dec 2026,
+// shown by tests/test-runner.test.mjs).
+// On 13 Dec the first full run in the cloud cut off two render files at 10
+// minutes with every test in them passing: their renders take 2 to 4 minutes
+// each on the processor, and each test allows itself 9.
+
+/** A test that sets no limit of its own gets 10 minutes: the app test took 137 s with every core busy (8 Dec 2026). */
+export const HANG = 600_000;
+
+/** Every limit the tests in a test file's source set themselves: test("name", { timeout: n }, ...), in ms. */
+export function ownLimits(source) {
+  return [...source.matchAll(/^test\([^\n]*?\{\s*timeout:\s*(\d+)\s*\}/gm)].map((m) => Number(m[1]));
+}
+
+/** How long a test file may take: its tests' own limits one after another, and HANG for those that set none. */
+export function fileLimit(source) {
+  return ownLimits(source).reduce((a, b) => a + b, 0) + HANG;
+}
+
+/**
+ * The test files in runs of one limit each: the files whose tests set no limit
+ * of their own under HANG, so a hang there still ends in 10 minutes; the rest
+ * under the longest of their file limits.
+ */
+export function runsOf(files, read) {
+  const plain = [], timed = [];
+  for (const f of files) (ownLimits(read(f)).length ? timed : plain).push(f);
+  return [
+    { files: plain, limit: HANG },
+    { files: timed, limit: Math.max(HANG, ...timed.map((f) => fileLimit(read(f)))) },
+  ].filter((r) => r.files.length);
+}
+
+const escape = (s) => s.replace(/[\\.^$|?*+()[\]{}]/g, (c) => "\\" + c);
+
+/**
+ * The counts of a run, from each part's spec output: passed, failed (failed,
+ * cancelled or cut off on time, and empty files) and skipped (skipped or todo).
+ * node reports a test file with no test() calls as one passing "test" named
+ * after the file: an empty suite, not a pass. A count that cannot be read is
+ * NaN, so the run refuses.
+ */
+export function tally(outputs, files) {
+  const count = (k) => outputs.reduce((n, o) => { const m = o.match(new RegExp(`^\\S* ?${k} (\\d+)\\s*$`, "m")); return n + (m ? +m[1] : NaN); }, 0);
+  const empty = files.filter((f) => outputs.some((o) => new RegExp(`^✔ ${escape(f)} \\(`, "m").test(o)));
+  return {
+    passed: count("pass") - empty.length,
+    failed: count("fail") + count("cancelled") + empty.length,
+    skipped: count("skipped") + count("todo"),
+    empty,
+  };
+}

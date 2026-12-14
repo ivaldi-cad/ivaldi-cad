@@ -1,0 +1,65 @@
+// The shop files tool hands back one exact record of its run (architecture review 13 Dec 2026, weak spot 1), and
+// "ivaldi shop" (the app's Shop button too) answers from that record, not from a reading of the printed lines.
+// Each test works in its own temp data folder with the Drive backup off.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { SCHEMA } from "@gerarden-cad/core";
+import { readShopRun, shopRunText } from "@gerarden-cad/shop";
+import { run } from "../src/index.ts";
+
+const ROOT = path.resolve(import.meta.dirname, "../../..");
+const TOOL = path.join(ROOT, "tools", "shop-files.ts");
+
+// Shop stock drawn from scratch, named so its customer set is refused: the run carries a note as well as its files.
+const PLATE = { kind: "plate", name: "Top", stock: "plate 1/4", plane: "top", toward: true, at: [0, 0, 0], w: 24, h: 18, r: 0.5 };
+const DESIGN = { schema: SCHEMA, customer: "Shop Stock", job: "Tables", item: "Welding Table", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [PLATE] };
+
+function setUp(): { dir: string; file: string; env: NodeJS.ProcessEnv } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-shop-run-"));
+  const file = path.join(dir, "Shop Stock - Welding Table v1.json");
+  fs.writeFileSync(file, JSON.stringify(DESIGN, null, 2));
+  return { dir, file, env: { ...process.env, IVALDI_DATA: dir, IVALDI_BACKUP: "off" } };
+}
+
+/** Every file under dir, as the run names them (its own separators). */
+const tree = (dir: string) => (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort();
+
+test("the shop files tool, asked with --json, prints one record of its run: the folder, every file in it, the job record, its notes and the backup", { timeout: 240000 }, () => {
+  const { dir, file, env } = setUp();
+  const r = spawnSync(process.execPath, [TOOL, file, "--drawn", "Verify", "--out", path.join(dir, "out"), "--why", "record", "--json"], { encoding: "utf8", env });
+  assert.equal(r.status, 0, r.stderr);
+  const rec = readShopRun(r.stdout);
+  assert.equal(path.dirname(rec.dir), path.join(dir, "out"));
+  assert.deepEqual([...rec.files].sort(), tree(rec.dir), "the record names exactly the files in the run's folder");
+  assert.equal(rec.notes.length, 1);
+  assert.match(rec.notes[0]!, /^No approval set for Welding Table\. .* The shop files are made\.$/);
+  assert.equal(rec.journals.length, 1);
+  assert.ok(fs.existsSync(rec.journals[0]!), "the job record it names is there");
+  assert.equal(rec.backups.length, 1);
+  assert.equal(rec.backups[0]!.ok, true);
+});
+
+test("ivaldi shop answers from the tool's record: the same files, notes and words a person reads", { timeout: 240000 }, async () => {
+  const { dir, file } = setUp();
+  const was = { data: process.env.IVALDI_DATA, backup: process.env.IVALDI_BACKUP };
+  process.env.IVALDI_DATA = dir;
+  process.env.IVALDI_BACKUP = "off";
+  try {
+    const r = await run(["shop", file, "--drawn", "Verify", "--out", path.join(dir, "out"), "--why", "answer"]);
+    assert.equal(r.exit, 0, r.text);
+    const j = r.json as { dir: string; files: string[]; journal: string; notes: string[]; backup: { ok: boolean; message: string } };
+    assert.deepEqual([...j.files].sort(), tree(j.dir));
+    assert.equal(j.notes.length, 1);
+    assert.match(j.notes[0]!, /^No approval set for Welding Table\./);
+    assert.ok(fs.existsSync(j.journal));
+    assert.equal(j.backup.ok, true);
+    // The words are the record's words, laid out in the one place that lays them out.
+    assert.equal(r.text, shopRunText({ dir: j.dir, files: j.files, journals: [j.journal], notes: j.notes, backups: [j.backup] }));
+  } finally {
+    for (const [k, v] of [["IVALDI_DATA", was.data], ["IVALDI_BACKUP", was.backup]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});

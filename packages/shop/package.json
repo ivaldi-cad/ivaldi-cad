@@ -1,0 +1,17 @@
+{
+  "name": "@gerarden-cad/shop",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Files for the shop: laser DXFs, the ProNest part list, cut and saw lists, the zip. Node only.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gerarden-cad/brep": "0.1.0",
+    "@gerarden-cad/core": "0.1.0",
+    "@gerarden-cad/geom": "0.1.0",
+    "pdfkit": "0.21.0"
+  }
+}

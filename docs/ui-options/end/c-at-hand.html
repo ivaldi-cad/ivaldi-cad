@@ -1,0 +1,71 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+:root{--bg:#14191e;--panel:#1b2229;--panel2:#212a32;--line:#2c3740;--ink:#e6edf2;--muted:#8c9aa6;--blue:#15B0DE;--deep:#0B7FA3;--good:#7ed38a;--sk:#e6edf2;
+--disp:"IBM Plex Sans Condensed","Roboto Condensed","Arial Narrow",sans-serif;--mono:"IBM Plex Mono","DejaVu Sans Mono",monospace}
+*{box-sizing:border-box}body{margin:0;width:1600px;height:950px;background:var(--bg);color:var(--ink);font:13px/1.35 "Inter","Segoe UI",system-ui,sans-serif;overflow:hidden}
+.sk{fill:none;stroke:var(--sk);stroke-width:2}.sk.live{stroke:var(--blue);stroke-dasharray:5 4}.cl{stroke:#8c9aa6;stroke-width:1}
+.dm{stroke:#8fd9f0;stroke-width:1.2}.ext{stroke:#8fd9f055;stroke-width:1}.dl{fill:#0f1418;stroke:#8fd9f0}
+.dt{fill:#e6edf2;font:600 13px var(--mono);text-anchor:middle}.nt{fill:#8fd9f0;font:12px var(--mono)}
+.lk rect{fill:#12303c;stroke:var(--blue)}.lk text{fill:var(--blue);font:700 12px var(--mono);text-anchor:middle}
+.typ rect{fill:#0f1418;stroke:var(--blue);stroke-width:1.5}.typ text{fill:#fff;font:600 14px var(--mono)}
+.stage{position:absolute;overflow:hidden;background:radial-gradient(circle at 50% 45%,#2a333b,#12181d 80%)}
+.stage .grid{position:absolute;inset:0;background-image:linear-gradient(#ffffff0c 1px,transparent 1px),linear-gradient(90deg,#ffffff0c 1px,transparent 1px);background-size:16px 16px}
+.stage .grid2{position:absolute;inset:0;background-image:linear-gradient(#ffffff14 1px,transparent 1px),linear-gradient(90deg,#ffffff14 1px,transparent 1px);background-size:64px 64px}
+.stage svg.k{position:absolute;inset:0}
+.tag{position:absolute;font:600 11px var(--disp);letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
+.brand{display:flex;align-items:center;gap:8px;font:600 16px/1 var(--disp);letter-spacing:.08em}
+.brand b{font:500 12px var(--mono);color:var(--blue);border-left:1.5px solid var(--blue);padding-left:6px}
+.pill{font:600 11.5px var(--disp);letter-spacing:.05em;text-transform:uppercase;padding:4px 9px;border-radius:20px;background:#18321d;color:var(--good)}
+.save{background:var(--blue);color:#06222c;border-radius:5px;padding:6px 14px;font:600 12px var(--disp);letter-spacing:.05em;text-transform:uppercase}
+.mode{background:#12303c;color:var(--blue);border:1px solid var(--blue);border-radius:5px;padding:4px 10px;font:600 11.5px var(--disp);letter-spacing:.06em;text-transform:uppercase}
+h3{margin:0;padding:10px 14px;font:600 10.5px var(--disp);letter-spacing:.14em;color:var(--muted);text-transform:uppercase;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+.f{display:flex;align-items:center;justify-content:space-between;padding:6px 14px}.f span{color:#c7d1d8}
+.in{min-width:150px;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:5px 8px;font:12.5px var(--mono);color:var(--ink);white-space:nowrap}
+.in.on{border-color:var(--blue)}
+.seg{display:flex;gap:4px;padding:6px 14px}.seg span{flex:1;text-align:center;padding:8px 4px;border:1px solid var(--line);border-radius:5px;font-size:12px;color:#c7d1d8;background:var(--panel2)}
+.seg .on{border-color:var(--blue);color:var(--ink);background:#12303c}
+.okline{margin:8px 14px;padding:8px 10px;border-radius:5px;background:#18321d;color:var(--good);font-size:12px}
+.ico{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.6}
+.preview{position:absolute;width:200px;height:150px;border:1px solid var(--line);border-radius:6px;background:#0f1418cc}
+.preview span{position:absolute;left:8px;top:6px;font:600 10px var(--disp);letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+
+.stage{inset:0}
+.hud{position:absolute;display:flex;align-items:center;gap:12px;background:#1b2229e6;border:1px solid var(--line);border-radius:10px;padding:8px 12px;box-shadow:0 8px 24px #0006}
+.crumb{font:12.5px var(--mono);color:var(--muted)}.crumb em{color:var(--ink);font-style:normal}
+.ctx{position:absolute;display:flex;gap:2px;background:#1b2229f2;border:1px solid var(--blue);border-radius:10px;padding:5px;box-shadow:0 8px 24px #0008}
+.ctx div{width:40px;height:38px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:#c7d1d8}.ctx .on{background:var(--blue);color:#06222c}
+.ctx hr{width:1px;border:0;background:var(--line);margin:4px 3px}
+.radial{position:absolute;width:300px;height:300px}
+.radial .c{position:absolute;left:125px;top:125px;width:50px;height:50px;border-radius:50%;background:#0f1418;border:1px solid var(--blue)}
+.radial .o{position:absolute;width:128px;white-space:nowrap;padding:7px 9px;background:#1b2229f2;border:1px solid var(--line);border-radius:7px;font-size:12px;display:flex;gap:7px;align-items:center;color:#c7d1d8}
+.radial .o .ico{width:16px;height:16px;color:var(--blue)}.radial .o.on{border-color:var(--blue);color:var(--ink);background:#12303c}
+.card{position:absolute;background:#1b2229ee;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0006;overflow:hidden}
+.scrub{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;background:#1b2229e6;border:1px solid var(--line);border-radius:22px;padding:6px 14px;font:12px var(--mono);color:var(--muted)}
+.scrub .bar{width:300px;height:4px;background:var(--line);border-radius:2px;position:relative}
+.scrub .bar i{position:absolute;left:0;top:0;height:4px;width:62%;background:var(--blue);border-radius:2px}
+.scrub .bar b{position:absolute;left:62%;top:-6px;width:4px;height:16px;background:#fff;border-radius:2px}
+.dots{display:flex;gap:4px}.dots i{width:8px;height:8px;border-radius:50%;background:var(--muted)}.dots .on{background:var(--blue)}
+</style></head><body>
+<div class="stage"><div class="grid"></div><div class="grid2"></div>
+ <svg class="k" viewBox="0 0 1600 950"><defs><marker id="ar" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L9 5L0 9z" fill="#8fd9f0"/></marker></defs><rect x="632.0" y="342.0" width="256" height="256" rx="16.0" class="sk"/><circle cx="664.0" cy="374.0" r="12.0" class="sk"/><path d="M658.0 374.0h12M664.0 368.0v12" class="cl"/><circle cx="856.0" cy="374.0" r="12.0" class="sk"/><path d="M850.0 374.0h12M856.0 368.0v12" class="cl"/><circle cx="664.0" cy="566.0" r="12.0" class="sk"/><path d="M658.0 566.0h12M664.0 560.0v12" class="cl"/><circle cx="856.0" cy="566.0" r="12.0" class="sk live"/><path d="M850.0 566.0h12M856.0 560.0v12" class="cl"/><rect x="712.0" y="458.0" width="96.0" height="24.0" rx="12.0" class="sk"/><path d="M632.0 334.0V296.0M888.0 334.0V296.0M624.0 342.0H586.0M624.0 598.0H586.0" class="ext"/><path d="M632.0 306.0H888.0" class="dm" marker-start="url(#ar)" marker-end="url(#ar)"/><rect x="730.0" y="295.0" width="60" height="22" rx="4" class="dl"/><text x="760.0" y="311.0" class="dt">4</text><path d="M596.0 342.0V598.0" class="dm" marker-start="url(#ar)" marker-end="url(#ar)"/><rect x="566.0" y="459.0" width="60" height="22" rx="4" class="dl"/><text x="596.0" y="475.0" class="dt">4</text><path d="M632.0 606.0V638.0M664.0 606.0V638.0" class="ext"/><path d="M632.0 628.0H664.0" class="dm" marker-start="url(#ar)" marker-end="url(#ar)"/><rect x="674.0" y="617.0" width="46" height="22" rx="4" class="dl"/><text x="697.0" y="633.0" class="dt">1/2</text><path d="M712.0 512H808.0" class="dm" marker-start="url(#ar)" marker-end="url(#ar)"/><rect x="730.0" y="501" width="60" height="22" rx="4" class="dl"/><text x="760.0" y="517" class="dt">1-1/2</text><text x="684.0" y="360.0" class="nt">4x &#8960; 3/8</text><text x="874.0" y="354.0" class="nt">R 1/4</text><g class="lk"><rect x="751.0" y="327.0" width="18" height="18" rx="3"/><text x="760.0" y="340.0">=</text></g><g class="lk"><rect x="617.0" y="461.0" width="18" height="18" rx="3"/><text x="626.0" y="474.0">&#8869;</text></g><g class="lk"><rect x="751" y="441" width="18" height="18" rx="3"/><text x="760" y="454">&#8853;</text></g><g class="typ"><rect x="876.0" y="580.0" width="104" height="30" rx="5"/><text x="886.0" y="600.0">&#8960; 3/8|</text></g></svg></div>
+<div class="hud" style="left:16px;top:14px"><div class="brand"><svg width="22" height="22" viewBox="0 0 26 26" fill="none" stroke="#e6edf2" stroke-width="1.8"><path d="M3 8V3h5M23 8V3h-5M3 18v5h5M23 18v5h-5"/><path d="M9 7h8M13 7v12M9 19h8" stroke="#15B0DE"/></svg>IVALDI<b>CAD</b></div><div class="crumb">Shop parts &rsaquo; <em>Leg mounting plate</em></div><span class="mode">Sketch on Top</span></div>
+<div class="hud" style="right:16px;top:14px"><span class="pill">&#10003; Every check passes</span><span class="save">Save version</span></div>
+<div class="ctx" style="left:540px;top:208px">
+ <div><svg class="ico" viewBox="0 0 24 24"><path d="M4 20L20 4"/><circle cx="4" cy="20" r="1.6"/><circle cx="20" cy="4" r="1.6"/></svg></div><div><svg class="ico" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12"/></svg></div><div class="on"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12h8"/></svg></div><div><svg class="ico" viewBox="0 0 24 24"><path d="M4 18a10 10 0 0116 -10"/></svg></div><div><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="6" rx="3"/></svg></div><hr>
+ <div><svg class="ico" viewBox="0 0 24 24"><path d="M6 4l12 16M18 4L6 20"/></svg></div><div><svg class="ico" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/><rect x="8" y="8" width="8" height="8"/></svg></div><div><svg class="ico" viewBox="0 0 24 24"><path d="M4 8v8M20 8v8M4 12h16"/></svg></div><div><svg class="ico" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></div><hr><div style="color:var(--good)"><svg class="ico" viewBox="0 0 24 24"><path d="M5 12l5 5L19 7"/></svg></div></div>
+<div class="radial" style="left:1000px;top:520px"><div class="c"></div><svg style="position:absolute;left:146px;top:146px" width="22" height="26" viewBox="0 0 22 26"><path d="M2 2l16 10-7 2 4 8-3 2-4-8-6 5z" fill="#fff" stroke="#0f1418" stroke-width="1.5"/></svg><span style="position:absolute;left:100px;top:290px;width:110px;text-align:center;font:11px var(--mono);color:var(--muted)">right-click</span>
+ <div class="o on" style="left:91px;top:40px"><svg class="ico" viewBox="0 0 24 24"><path d="M3 9l9-5 9 5-9 5z"/><path d="M3 9v3l9 5 9-5V9"/></svg>Make plate</div>
+ <div class="o" style="left:182px;top:100px"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="6"/><rect x="5" y="11" width="14" height="2"/></svg>Make member</div>
+ <div class="o" style="left:182px;top:160px"><svg class="ico" viewBox="0 0 24 24"><rect x="5" y="12" width="14" height="8"/><path d="M12 10V3M9 6l3-3 3 3"/></svg>Extrude</div>
+ <div class="o" style="left:91px;top:222px"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3v18" stroke-dasharray="2 2"/><path d="M4 7l5 5-5 5zM20 7l-5 5 5 5z"/></svg>Mirror</div>
+ <div class="o" style="left:0px;top:160px"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="6" height="6"/><rect x="15" y="3" width="6" height="6"/><rect x="3" y="15" width="6" height="6"/><rect x="15" y="15" width="6" height="6"/></svg>Pattern</div>
+ <div class="o" style="left:0px;top:100px"><svg class="ico" viewBox="0 0 24 24"><path d="M4 8v8M20 8v8M4 12h16"/></svg>Size it</div></div>
+<div class="card" style="left:16px;top:84px;width:230px"><h3>Parts <span>1</span></h3>
+ <div class="f"><span>Leg mounting plate</span></div><div class="f" style="color:var(--blue)"><span style="color:var(--blue)">Plate outline</span><span style="font:11px var(--mono)">editing</span></div></div>
+<div class="card" style="right:16px;top:84px;width:290px"><h3>Plate <span style="color:var(--blue)">from this sketch</span></h3>
+ <div class="f"><span>Stock</span><div class="in on">11 ga steel &#9662;</div></div>
+ <div class="f"><span>Goes to</span><div class="in">Laser DXF</div></div>
+ <div class="f" style="padding-bottom:12px"><span>Qty</span><div class="in">4</div></div></div>
+<div class="preview" style="left:1384px;top:250px"><span>Preview, 11 ga</span><svg viewBox="0 0 200 150" style="position:absolute;inset:0"><path d="M100 40L170 75L100 110L30 75Z" fill="#5d646b" stroke="#9aa3ab"/><path d="M30 75v6l70 35v-6zM170 75v6l-70 35v-6z" fill="#3d4247" stroke="#9aa3ab"/><ellipse cx="100" cy="50" rx="6" ry="3" fill="#0f1418"/><ellipse cx="45" cy="75" rx="6" ry="3" fill="#0f1418"/><ellipse cx="155" cy="75" rx="6" ry="3" fill="#0f1418"/><ellipse cx="100" cy="100" rx="6" ry="3" fill="#0f1418"/><path d="M86 68l28 14" stroke="#0f1418" stroke-width="7" stroke-linecap="round"/></svg></div>
+<div class="scrub"><span>Timeline</span><div class="bar"><i></i><b></b></div><span style="color:var(--ink)">Sketch</span><div class="dots"><i></i><i class="on"></i></div><span>v1 &middot; unsaved</span></div>
+<span class="tag" style="left:18px;bottom:22px">C &middot; Tools at hand</span>
+</body></html>

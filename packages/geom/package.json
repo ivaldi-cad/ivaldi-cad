@@ -1,0 +1,14 @@
+{
+  "name": "@gerarden-cad/geom",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Meshes made straight from the part model, interference and the connection graph. Runs in the browser and Node.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gerarden-cad/core": "0.1.0"
+  }
+}

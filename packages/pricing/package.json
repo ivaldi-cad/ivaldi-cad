@@ -1,0 +1,14 @@
+{
+  "name": "@gerarden-cad/pricing",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Cost, price and margin from a dated, sourced rates file. Node only: never bundled for a browser (HANDOFF 4.5g, 5.1).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gerarden-cad/core": "0.1.0"
+  }
+}

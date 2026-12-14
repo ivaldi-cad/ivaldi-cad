@@ -1,0 +1,26 @@
+{
+  "name": "gerarden-cad",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "test": "node tools/test.mjs",
+    "app": "node packages/app/build.mjs && node --env-file-if-exists=.env packages/server/src/server.ts",
+    "mcp": "node packages/mcp/src/server.ts",
+    "mcp:internal": "node packages/mcp/src/server.ts --internal",
+    "private:pull": "node tools/private-data.mjs pull",
+    "private:push": "node tools/private-data.mjs push",
+    "private:status": "node tools/private-data.mjs status"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "devDependencies": {
+    "@types/pdfkit": "0.17.7",
+    "playwright": "1.65.2",
+    "typescript": "7.0.2"
+  }
+}

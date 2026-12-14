@@ -1,0 +1,266 @@
+// The short guide for an agent (Phase 6): what each ivaldi command does, how
+// to call it and an example. "ivaldi help" prints it; the MCP server (packages/mcp)
+// gives the same words as its tool descriptions; docs/phase6/agent-guide.md is
+// written from it (node packages/cli/src/write-guide.ts) and a test keeps the
+// two the same.
+
+export interface CommandInfo {
+  summary: string;
+  usage: string;
+  /** Options that take a value (repeatable ones are in repeat). */
+  options: string[];
+  repeat?: string[];
+  /** Options that take no value (on when given). */
+  flags?: string[];
+  details: string[];
+  examples: string[];
+}
+
+const WHO = 'It records the new version in the job record with --by (who) and --why (the reason, in a few words); both are required.';
+
+export const COMMANDS: Record<string, CommandInfo> = {
+  help: {
+    summary: "This guide, or one command in full.",
+    usage: "ivaldi help [command]",
+    options: [],
+    details: [],
+    examples: ["ivaldi help", "ivaldi help set"],
+  },
+  templates: {
+    summary: "List the templates and every parameter: kind, default and allowed values.",
+    usage: "ivaldi templates [template]",
+    options: [],
+    details: [
+      "Kinds: inches (24, 24-1/2 or 24.5), count (a whole number), choice (one of the allowed values), list (JSON text, as bays=[{\"w\":12.5},{\"w\":18}]), yes/no (yes or no), yes/no/list (yes, no or a list as JSON, as dividers=[3,4]) and text.",
+      "A bed needs size and finish; a console needs W, D, H, bays and back. Every other parameter falls back to its default.",
+      "Some bed defaults depend on the size (shown per size). What a template does not build yet is listed and refused in plain words.",
+    ],
+    examples: ["ivaldi templates", "ivaldi templates bed.platform@1 --json"],
+  },
+  precedents: {
+    summary: "What Gerarden has already built of a type: name, type, size, date, status and where its files are. Run it before designing anything new.",
+    usage: 'ivaldi precedents [type words] [--type "type"] [--text "words"] [--size 82 | --near design.json] [--all]',
+    options: ["--type", "--text", "--size", "--near"],
+    flags: ["--all"],
+    details: [
+      "Reads the design agent's precedent index, shop drawing library and geometry digest where they live (the folder in IVALDI_PRECEDENTS, else Documents/codeBase/gfd-design-agent in the user's own folder, else the private copy kept in the repo). Nothing is copied into Ivaldi.",
+      "Search by furniture type, not by customer name: the customer is rarely what you know. Words in the piece name or its type count most, then the features and size, then the customer.",
+      "--text keeps only the pieces with every one of those words somewhere in their entry (a customer, a wood, a feature).",
+      "--size 82 lists the builds nearest 82 inches overall first. --near design.json takes the type from the design's template and lists the builds nearest its overall size first. Type always comes before size.",
+      "Shows the best 12; --all shows every match. The status says whether a piece is a house standard, a client piece or a document.",
+      "Exit code 1 when nothing is found. That is an answer, not a dead end: say you checked and found none, then use the house design for the type.",
+      "The index is a pointer, not the spec: open the full entry before drawing.",
+    ],
+    examples: ["ivaldi precedents console --size 82", 'ivaldi precedents --near "Bed King 80x85 v1.json" --json', 'ivaldi precedents --type bed --text "Client H"'],
+  },
+  new: {
+    summary: "Make a new design from a template and write it as a design file (version v1 unless --version).",
+    usage: 'ivaldi new <template> --param name=value ... --customer "..." --job "..." --item "..." --by "Name" --why "..." [--version v1] [--qty 1] [--source "where the sizes came from"] [--out file.json]',
+    options: ["--customer", "--job", "--item", "--by", "--why", "--version", "--qty", "--source", "--out"],
+    repeat: ["--param"],
+    details: [
+      "Only the parameters given are stored; the template fills in the rest from its defaults.",
+      "The design is built and checked before anything is written; a design the template refuses is never written.",
+      "Without --out the file goes to <data>/designs/<customer>/<job>/<item> <version>.json (data is IVALDI_DATA, else data/ in the repo).",
+      "A file that already exists is never written over. --out must be a .json file inside the data folder or the folder the command runs in.",
+      "Customer, job, item and version become file names: no / \ : * ? \" < > |, no line break, no em dash, and no space or dot at either end.",
+      WHO.replace("the new version", "the first version"),
+    ],
+    examples: ['ivaldi new bed.picket@1 --param size=king --param finish=gold-satin --customer "Codey Gerarden" --job "Airbnb beds" --item "Bed King 80x85" --by Claude --why "From Codey\'s sketch"'],
+  },
+  set: {
+    summary: "Change parameters of a design and write the result as the next version, beside the old one.",
+    usage: 'ivaldi set <design.json> name=value ... --by "Name" --why "..." [--version v2] [--out file.json]',
+    options: ["--by", "--why", "--version", "--out"],
+    repeat: ["--param"],
+    details: [
+      "The next version keeps the job's own style: v1 becomes v2, v1 r2 becomes v1 r3, Rev5 becomes Rev6, and goes on past any version already in the job record, so two changes from v1 make v2 and v3. --version names it yourself; a name already recorded as a different design is refused.",
+      "The old file is never changed. Without --out the new one is written beside it as <item> <version>.json.",
+      "The new version is built first; a change the template refuses writes nothing. Changing nothing is refused.",
+      WHO,
+    ],
+    examples: ['ivaldi set "Bed King 80x85 v1.json" foot_h=26 --by Dave --why "Customer wants a taller footboard"'],
+  },
+  override: {
+    summary: "Move one part from where the template puts it, as a named edit with a reason; take one back out; or list them. Each edit is a new version and goes through every check.",
+    usage: 'ivaldi override <design.json> add <part> --move x,y,z --why "..." --by "Name" [--force] [--version v2] [--out file.json]   or   ivaldi override <design.json> remove <part> --why "..." --by "Name"   or   ivaldi override <design.json> list',
+    options: ["--move", "--why", "--by", "--version", "--out"],
+    flags: ["--force"],
+    details: [
+      "<part> is the part's role (slat.2, footboard.post.L) or its full name: see ivaldi parts --json.",
+      "--move is how far to move it, in inches along X (length), Y (depth: 0 at the front, which is the headboard on a bed) and Z (up), as 0,1,0 or 0,0,-1/8.",
+      "One override per part. To change one, remove it, then add the new one.",
+      "The overrides are stored in the design file, each with its why. The parts are still built from the template first, then moved.",
+      "The new version is built and checked before anything is written. An edit that makes a check fail that passed before is refused and nothing is written. --force writes it anyway (exit code 1), and the failed check goes in the job record with it.",
+      "The old file is never changed. The next version is named as set names it.",
+      WHO,
+    ],
+    examples: ['ivaldi override "Bed King 80x85 v2.json" add slat.2 --move 0,1,0 --why "Clear the headboard bolt" --by Brandon', 'ivaldi override "Bed King 80x85 v3.json" list'],
+  },
+  check: {
+    summary: "Build a design and run every house-rule check: PASS, FAIL, N/A (with why) or SKIP, each with what it measured and expected.",
+    usage: "ivaldi check <design.json>",
+    options: [],
+    details: [
+      "Exit code 0 when every check passes, 1 when any check fails or skips (SKIP fails a release), 2 when the design cannot be built (a refusal).",
+      "It reads only: nothing is recorded.",
+    ],
+    examples: ['ivaldi check "Bed King 80x85 v2.json" --json'],
+  },
+  cutlist: {
+    summary: "The cut list: steel by member and cut, laser parts, straps, wood, hardware and the weight.",
+    usage: "ivaldi cutlist <design.json>",
+    options: [],
+    details: ["Lengths are to the long point, in fractions to 1/16 with the exact decimal in brackets when it is not a sixteenth.", "Every line lists the ids of the parts it counts (see ivaldi parts)."],
+    examples: ['ivaldi cutlist "Bed King 80x85 v2.json"'],
+  },
+  parts: {
+    summary: "Part count, weight and overall size (X x Y x Z), then every part with its stock and weight.",
+    usage: "ivaldi parts <design.json>",
+    options: [],
+    details: ["X is the length across, Y the depth (0 at the headboard on a bed), Z the height, floor at 0."],
+    examples: ['ivaldi parts "Bed King 80x85 v2.json" --json'],
+  },
+  shop: {
+    summary: "Make every shop file for a job: laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket beds, consoles, bars and tables so far).",
+    usage: 'ivaldi shop <design.json>[:qty[:tag]] ... --drawn "Name" [--name "Job"] [--subtitle "..."] [--date 12/8/2026] [--saw Name] [--out dir] [--why "..."]',
+    options: [],
+    details: [
+      "Runs tools/shop-files.ts. Each design is built and checked first: a design with any FAIL or SKIP makes nothing, and the answer names the rules (a skip is a failure). Every option is checked first too.",
+      "Each run goes to a new folder, <out>/<job> - Run <n>/ (out/ in the repo by default), named only once every file is in it: a run never changes an earlier one, and a run that stops part way leaves nothing. Each design, its check and its files are recorded in the job record.",
+      "It takes about a minute or more per job (exact solids, drawings).",
+    ],
+    examples: ['ivaldi shop "Bed Queen v1.json:2:Queens" "Bed King v1.json:1:King" --drawn Claude --name "Codey Gerarden Beds r2"'],
+  },
+  render: {
+    summary: "Approval pictures of a design, rendered in Blender with no window (transparent PNGs, same scale for every design).",
+    usage: "ivaldi render <design.json> [--view iso-left|front|iso-right|back|all] [--width 2400] [--samples N] [--device auto|gpu|cpu] [--out dir]",
+    options: [],
+    details: [
+      "Takes tools/render.ts's options, also --preset approval|lit|staged, --frame WxDxH, --look walnut=oak, --mattress and --keep. About 20 seconds a picture at a small size, longer at full size.",
+      "One Blender at a time on this PC: a render that has to wait says what it is waiting for, as it waits, and each picture's line says how long it waited and when the CPU rendered it because the graphics card could not. Ctrl+C stops it and ends Blender.",
+    ],
+    examples: ['ivaldi render "Bed King 80x85 v2.json" --view iso-right'],
+  },
+  price: {
+    summary: "INTERNAL: cost, price and margin of a design from the dated rates file. Never send it to a customer.",
+    usage: "ivaldi price <design.json>[:qty]",
+    options: [],
+    details: [
+      "The only command that shows money. It says PLACEHOLDER where a rate is not real yet. Where a rate is missing it says INCOMPLETE, names each one, gives no total, price or margin, and exits 1.",
+      "Steel is priced on the whole sticks (and strap blanks) the saw list pulls for one piece, not on the length of the cuts.",
+      "Anything with a price on it that leaves the company goes through the quote gate first.",
+    ],
+    examples: ['ivaldi price "Bed King 80x85 v2.json"'],
+  },
+  record: {
+    summary: "Record a design version, a shop correction, a customer change or a customer approval in the job record, with who and why.",
+    usage: 'ivaldi record <design|correction|customer-change|approval> <design.json> --by "Name" --why "..." [--set "approval PDF name"]   or   ivaldi record backup',
+    options: ["--by", "--why", "--set"],
+    details: [
+      "The design version is recorded first (once); a new version also gets its check result recorded.",
+      "backup copies every job record to the company Drive (each entry is also copied as it is made).",
+      "The job record never keeps money.",
+    ],
+    examples: ['ivaldi record correction "Bed King 80x85 v1 r2.json" --by Brandon --why "Footboard posts 1/8 short"'],
+  },
+  compare: {
+    summary: "What changed between two versions of a design (parameters, overrides, qty, drawing) and what it did: part count, weight, overall size, checks and the cut-list lines added, removed or changed.",
+    usage: "ivaldi compare <a.json> <b.json>",
+    options: [],
+    details: [
+      "a is before, b is after. Both are built and checked. It reads only: nothing is written or recorded.",
+      "Cut-list lines are matched by what they are, how they are cut and where they go: a line whose length or quantity moved is changed; the others are added or removed.",
+    ],
+    examples: ['ivaldi compare "Bed King 80x85 v1.json" "Bed King 80x85 v2.json" --json'],
+  },
+  history: {
+    summary: "Everything recorded for a job: each version, check, file set, correction and approval, with who, why and what changed.",
+    usage: 'ivaldi history <job name | design.json>',
+    options: [],
+    details: ['The job name is the customer and the job together, as "Codey Gerarden Airbnb beds".'],
+    examples: ['ivaldi history "Codey Gerarden Airbnb beds"'],
+  },
+};
+
+/** The whole guide, as "ivaldi help" prints it. */
+export function guide(): string {
+  const w = Math.max(...Object.keys(COMMANDS).map((c) => c.length));
+  return [
+    "Ivaldi CAD: parametric furniture CAD for Gerarden Fabrication, driven by commands with no screen.",
+    "",
+    "How it works",
+    "  A design is a small JSON file: a template, its parameters, the customer, job, item and version.",
+    "  The parts, cut list and checks are built from it every time, never stored in it.",
+    "  Inches everywhere (decimal; fractions to 1/16 on cut lists). Z is up, floor at Z = 0.",
+    "  Every version is a new file; no file is ever written over.",
+    "",
+    "Answers",
+    "  Plain words by default; add --json to any command for one JSON object on stdout ({ ok, command, ... }).",
+    "  Exit code 0: done. Exit code 1: done, but a check failed (or a tool failed, or precedents found nothing).",
+    "  Exit code 2: refused, with the reason in plain words (in JSON: ok false and refusal). Fix what it names and run again.",
+    "  No command shows money except price, which is INTERNAL and never goes to a customer.",
+    "",
+    "Commands",
+    ...Object.entries(COMMANDS).map(([c, i]) => `  ${c.padEnd(w)}  ${i.summary}`),
+    "",
+    "A design, start to finish",
+    "  ivaldi precedents bed --size 80                    what we have already built of the type: read it first",
+    "  ivaldi templates                                   what can be made, and its parameters",
+    '  ivaldi new bed.picket@1 --param size=king --param finish=gold-satin --customer "Test" --job "King bed" --item "Bed King" --by Claude --why "From the sketch" --out "Bed King v1.json"',
+    '  ivaldi set "Bed King v1.json" foot_h=26 --by Dave --why "Taller footboard"     writes Bed King v2.json',
+    '  ivaldi check "Bed King v2.json"                    every house-rule check with its numbers',
+    '  ivaldi cutlist "Bed King v2.json"',
+    '  ivaldi override "Bed King v2.json" add slat.2 --move 0,1,0 --by Dave --why "Clear the bolt"     writes Bed King v3.json',
+    '  ivaldi compare "Bed King v1.json" "Bed King v3.json"   what changed, and what it did to the bed',
+    '  ivaldi history "Test King bed"                     every version, who and why',
+    "",
+    'Run "ivaldi help <command>" for one command in full.',
+  ].join("\n");
+}
+
+/** One command in full. */
+export function commandGuide(name: string): string {
+  const i = COMMANDS[name]!;
+  return [
+    `ivaldi ${name}: ${i.summary}`,
+    "",
+    `Usage: ${i.usage}`,
+    ...(i.details.length ? ["", ...i.details.map((d) => `  ${d}`)] : []),
+    "",
+    "Example" + (i.examples.length > 1 ? "s" : ""),
+    ...i.examples.map((e) => `  ${e}`),
+    "",
+    "Add --json for one JSON object on stdout. Exit code 2 is a refusal in plain words.",
+  ].join("\n");
+}
+
+/** The short guide as a document (docs/phase6/agent-guide.md): the whole guide, then every command in full. */
+export function markdownGuide(): string {
+  const fence = (body: string) => ["```text", body, "```"].join("\n");
+  return [
+    "# Ivaldi CAD: the short guide for an agent (Phase 6)",
+    "",
+    "_Written from `packages/cli/src/guide.ts` by `node packages/cli/src/write-guide.ts`. A test fails when the two differ, so change guide.ts, never this file. The same words are what `ivaldi help` prints and what the Claude connector (`packages/mcp`) gives as its tool descriptions; how to add the connector to the Claude app is in `docs/phase6/connector.md`._",
+    "",
+    "For an AI agent: everything below can be done with no screen. For Dave: this is the whole of what the agent can do, in the words it reads.",
+    "",
+    fence(guide()),
+    "",
+    ...Object.entries(COMMANDS).flatMap(([name, i]) => [
+      `## ivaldi ${name}`,
+      "",
+      i.summary,
+      "",
+      fence(i.usage),
+      "",
+      ...(i.details.length ? [...i.details.map((d) => `- ${d}`), ""] : []),
+      `Example${i.examples.length > 1 ? "s" : ""}:`,
+      "",
+      fence(i.examples.join("\n")),
+      "",
+    ]),
+    "Add `--json` to any command for one JSON object on stdout. Exit code 2 is a refusal in plain words.",
+    "",
+  ].join("\n");
+}

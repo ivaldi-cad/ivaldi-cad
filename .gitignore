@@ -1,0 +1,25 @@
+node_modules
+spike/out/
+*.log
+.env
+.env.*
+packages/app/dist/
+out/
+data/
+
+# Helpers' git worktrees (Claude Code workflows): never committed
+.claude/worktrees/
+
+# Private shop data, fetched by tools/fetch-private.mjs
+private-data/
+!.env.example
+packages/app/dist-preview/
+
+# Gerarden's shop data: private repo SafetyDav3/gerarden-private-data, brought in by
+# npm run private:pull (tools/fetch-private.mjs, tools/private-data.mjs). Never commit these here.
+/goldens/
+/design-agent-data/
+/precedents/
+/tests/fixtures/rs3/
+/packages/pricing/rates.json
+/packages/pricing/test/pricing.test.ts

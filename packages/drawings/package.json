@@ -1,0 +1,22 @@
+{
+  "name": "@gerarden-cad/drawings",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Shop and approval drawing sets (PDF, ASME B 11 x 17): sheet frame, title block, true views, dimensions. Node only.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gerarden-cad/brep": "0.1.0",
+    "@gerarden-cad/core": "0.1.0",
+    "@gerarden-cad/geom": "0.1.0",
+    "@gerarden-cad/shop": "0.1.0",
+    "esbuild": "0.28.2",
+    "pdfkit": "0.21.0",
+    "playwright": "1.65.2",
+    "replicad": "1.2.1",
+    "three": "0.187.0"
+  }
+}

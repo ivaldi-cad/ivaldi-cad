@@ -1,0 +1,9 @@
+{
+  "name": "@gerarden-cad/core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Units, stock catalogue, part model, design schema, templates and cut lists. Runs in the browser and Node. No DOM, no kernel, no costs.",
+  "exports": { ".": "./src/index.ts", "./*": "./src/*.ts" }
+}

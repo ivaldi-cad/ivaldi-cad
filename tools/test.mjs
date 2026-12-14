@@ -1,0 +1,167 @@
+// Runs every test and ends with passed, failed and skipped counts.
+// Skips are failures (HANDOFF 8.3): the run exits non-zero on any skip, todo,
+// cancelled or timed-out test, on a test file with no tests in it, on a type
+// error, and when the counts cannot be read.
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { runsOf, tally } from "./test-run.mjs";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+// A .env in the repo (see .env.example) sets this computer's own paths; real environment variables win.
+try { process.loadEnvFile(path.join(ROOT, ".env")); } catch (e) { if (e.code !== "ENOENT") throw e; }
+
+// Keep the laptop usable (9 Dec 2026, Dave). It has 16 GB that cannot be upgraded, and
+// three full runs at once (the main folder and two helpers' worktrees) used about 7 GB and
+// slowed it to a crawl. Left alone, node runs one test file per processor thread (11 here),
+// and each can start Python (about 400 MB) or Blender (about 1 GB). So: a few test files at
+// a time (IVALDI_TEST_CONCURRENCY changes it), one full run at a time on this computer, and
+// each run's temporary files kept in one folder that is removed when the run ends.
+const CONCURRENCY = Math.max(1, Number.parseInt(process.env.IVALDI_TEST_CONCURRENCY ?? "", 10) || 3);
+const LOCK = path.join(os.tmpdir(), "ivaldi-cad-test-run.lock");
+const LOCK_STALE_MS = 45 * 60 * 1000; // a full run takes minutes; a lock this old was left by a run that died
+const WAIT_LIMIT_MS = 30 * 60 * 1000;
+
+const alive = (pid) => {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
+};
+let ownLock = false;
+async function waitForTurn() {
+  const t0 = Date.now();
+  let told = false;
+  for (;;) {
+    try {
+      fs.writeFileSync(LOCK, JSON.stringify({ pid: process.pid, root: ROOT, since: new Date().toISOString() }), { flag: "wx" });
+      ownLock = true;
+      return;
+    } catch (e) { if (e.code !== "EEXIST") throw e; }
+    let holder = null;
+    let age = 0;
+    try { age = Date.now() - fs.statSync(LOCK).mtimeMs; holder = JSON.parse(fs.readFileSync(LOCK, "utf8")); } catch { /* being written, or just removed */ }
+    const stale = age > LOCK_STALE_MS || (holder ? !alive(holder.pid) : age > 60000);
+    if (stale) { fs.rmSync(LOCK, { force: true }); continue; }
+    if (Date.now() - t0 > WAIT_LIMIT_MS) { console.log("Waited 30 minutes for the other test run; running anyway."); return; }
+    if (!told) {
+      console.log(`Waiting: another full test run is going on this computer (${holder?.root ?? "unknown folder"}, pid ${holder?.pid ?? "?"}). This one starts when it ends.`);
+      told = true;
+    }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+}
+let runTmp = null;
+const tidy = () => {
+  if (runTmp) { try { fs.rmSync(runTmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* a file still open: next run removes it */ } runTmp = null; }
+  if (ownLock) { try { if (JSON.parse(fs.readFileSync(LOCK, "utf8")).pid === process.pid) fs.rmSync(LOCK, { force: true }); } catch { /* gone already */ } ownLock = false; }
+};
+process.on("exit", tidy);
+process.on("SIGINT", () => process.exit(130));
+process.on("SIGTERM", () => process.exit(143));
+
+// 0. What the tests need beyond npm (Blender, the design agent folder, Python with pypdf,
+// ezdxf and Pillow): a missing one stops the run here, by name (tools/preflight.mjs). The
+// design agent folder alone does not (a cloud session has no copy, 13 Dec 2026): the tests
+// that read it skip and say why, and the skips fail the run below.
+const { missing, agentMissing } = await import("./preflight.mjs");
+const lacking = missing().filter((x) => x !== agentMissing());
+if (agentMissing()) console.log(`NOT HERE (its tests skip, and skips fail this run): ${agentMissing()}\n`);
+if (lacking.length) {
+  console.log(`MISSING before the tests can run:\n${lacking.map((x) => `  - ${x}`).join("\n")}\n\nRESULT passed 0, failed ${lacking.length}, skipped 0`);
+  process.exit(1);
+}
+
+// One full run at a time on this computer (the type check below is heavy too). Then a
+// temporary folder for this run only; folders left by runs that were killed are removed.
+await waitForTurn();
+for (const e of ownLock ? fs.readdirSync(os.tmpdir(), { withFileTypes: true }) : []) {
+  if (e.isDirectory() && e.name.startsWith("ivaldi-test-run-")) {
+    try { fs.rmSync(path.join(os.tmpdir(), e.name), { recursive: true, force: true }); } catch { /* in use */ }
+  }
+}
+runTmp = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-test-run-"));
+
+// 1. Type check (TypeScript, strict): shared code (no DOM, no Node), the browser
+// app (DOM and JSX), the local server and exact solids (Node), and the tests and tools themselves (QA M23).
+// A type error counts as one failed test.
+let typeErrors = false;
+for (const cfg of ["tsconfig.json", "tsconfig.app.json", "tsconfig.server.json", "tsconfig.tests.json"]) {
+  const tsc = spawnSync(process.execPath, [path.join(ROOT, "node_modules/typescript/bin/tsc"), "-p", cfg], {
+    cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 2 ** 20,
+  });
+  if (tsc.status !== 0) { typeErrors = true; process.stdout.write(`TYPE CHECK FAILED (${cfg})\n${tsc.stdout}${tsc.stderr}\n`); }
+  else console.log(`type check: clean (${cfg})`);
+}
+
+// 2. Every test file: repo rules (tests/) and each package's tests.
+const files = [];
+const walk = (d) => {
+  for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+    if (e.name === "node_modules" || e.name.startsWith(".")) continue;
+    const p = path.join(d, e.name);
+    if (e.isDirectory()) walk(p);
+    else if (/\.test\.(mjs|ts)$/.test(e.name)) files.push(path.relative(ROOT, p));
+  }
+};
+walk(path.join(ROOT, "tests"));
+if (fs.existsSync(path.join(ROOT, "packages"))) walk(path.join(ROOT, "packages"));
+
+// Gerarden's shop data (goldens, job fixtures, rates) comes from a private repo
+// (tools/private-data.mjs, 14 Dec 2026). Without it, the test files that read it, or
+// import a local file that does, are not run: each is named and counts as one skip,
+// and skips fail the run.
+const { privateDataMissing, needsPrivate } = await import("./private-data.mjs");
+const noPrivate = [];
+if (privateDataMissing()) {
+  for (const f of needsPrivate(files, ROOT)) { noPrivate.push(f); files.splice(files.indexOf(f), 1); }
+  console.log(`NOT HERE (${noPrivate.length} test files skip, and skips fail this run): ${privateDataMissing()}\n${noPrivate.map((f) => `  ﹣ ${f}: private shop data not here`).join("\n")}\n`);
+}
+
+// IVALDI_BACKUP=off: no test run ever writes to the company Drive. TEMP, TMP and TMPDIR
+// point every test, and the Python and Blender they start, at this run's own folder.
+// --test-timeout limits each whole test file (tools/test-run.mjs): a file whose
+// tests set no limit of their own gets 10 minutes, so a hang still ends the run; a
+// file whose tests do gets them all, one after another (13 Dec 2026). At 120 s a
+// loaded run once failed 3 tests that pass (8 Dec 2026, tests/test-runner.test.mjs).
+// Speed (13 Dec 2026): every node the run starts keeps the TypeScript it strips
+// (tools/ts-cache.mjs) and the code V8 compiles (NODE_COMPILE_CACHE), in folders
+// that outlast the run, so the next node and the next run reuse them. Both are
+// keyed by the file's contents; entries not used for two weeks are removed.
+const TS_CACHE = path.join(os.tmpdir(), "ivaldi-ts-cache");
+const JS_CACHE = path.join(os.tmpdir(), "ivaldi-node-cache");
+const TWO_WEEKS = 14 * 24 * 3600 * 1000;
+for (const dir of [TS_CACHE, JS_CACHE]) {
+  try {
+    for (const e of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      const p = path.join(e.parentPath, e.name);
+      if (e.isFile() && Date.now() - Math.max(fs.statSync(p).atimeMs, fs.statSync(p).mtimeMs) > TWO_WEEKS) fs.rmSync(p, { force: true });
+    }
+  } catch { /* none yet */ }
+}
+const nodeOptions = [process.env.NODE_OPTIONS, `--import=${pathToFileURL(path.join(ROOT, "tools/ts-cache.mjs")).href}`].filter(Boolean).join(" ");
+const out = [];
+let status = 0;
+for (const run of runsOf(files, (f) => fs.readFileSync(path.join(ROOT, f), "utf8"))) {
+  const r = spawnSync(process.execPath, ["--test", "--test-reporter=spec", `--test-timeout=${run.limit}`, `--test-concurrency=${CONCURRENCY}`, ...run.files], {
+    cwd: ROOT, env: { ...process.env, IVALDI_BACKUP: "off", TEMP: runTmp, TMP: runTmp, TMPDIR: runTmp, NODE_OPTIONS: nodeOptions, IVALDI_TS_CACHE: TS_CACHE, NODE_COMPILE_CACHE: JS_CACHE }, encoding: "utf8", maxBuffer: 64 * 2 ** 20,
+  });
+  process.stdout.write(r.stdout); process.stderr.write(r.stderr);
+  out.push(r.stdout);
+  if (r.status !== 0) status = r.status ?? 1;
+}
+
+// Each run ends with its own counts: they add up (a type error counts as one failed test).
+const { passed, failed: testsFailed, skipped: testsSkipped, empty } = tally(out, files);
+const skipped = testsSkipped + noPrivate.length;
+const failed = testsFailed + (typeErrors ? 1 : 0);
+
+if (empty.length) console.log(`\nEMPTY test files (count as failed): ${empty.join(", ")}`);
+console.log(`\nRESULT passed ${passed}, failed ${failed}, skipped ${skipped}`);
+// Which goldens a template rebuilds (goldens/MANIFEST.json): a release refuses until every one is (tools/release-check.mjs).
+try {
+  const { goldenCount, pendingGoldens } = await import("./goldens-manifest.mjs");
+  const pending = pendingGoldens();
+  console.log(`GOLDENS ${goldenCount()}${pending.length ? `; not yet: ${pending.map((x) => `${x.id} (${x.state})`).join(", ")}` : ""}`);
+} catch { console.log("GOLDENS: goldens/MANIFEST.json could not be read"); }
+const ok = status === 0 && failed === 0 && skipped === 0 && passed > 0;
+process.exit(ok ? 0 : 1);

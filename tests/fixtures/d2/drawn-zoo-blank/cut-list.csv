@@ -1,0 +1,15 @@
+Section,Qty,Member or part,Size or length,Cut,Where it goes
+Steel,1,1x1 tube,20,45/45,Frame Bottom
+Steel,1,1x1 tube,20,45/45,Frame Top
+Steel,1,1x1 tube,16,45/45,Frame Left
+Steel,1,1x1 tube,16,45/45,Frame Right
+Steel,1,1x1 tube,24,90/90,Leg
+Steel,1,1x1x1/8 angle,24,45/45,Rail
+Laser,1,11 ga,4 x 4,4 holes,Front Plate
+Laser,1,11 ga,6 x 4,1 holes,Top Plate
+Laser,1,11 ga,5 x 3,0 holes,Side Plate
+Laser,1,11 ga,2 x 3,1 holes,Tab
+Laser,1,1/4 plate,3 x 3,0 holes,Red Plate
+Wood,1,"Black walnut 3/4 panel, lengthwise",24 x 12 x 3/4,,Shelf
+
+Weight (lb),18.4

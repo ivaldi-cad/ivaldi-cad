@@ -1,0 +1,115 @@
+// The design file (HANDOFF 4.6): readable, diffable JSON. Parts, cut lists
+// and geometry are built from it, never stored in it.
+import type { Part } from "./part.ts";
+import { checkDrawn, type DrawnStep } from "./drawn.ts";
+import { Refusal } from "./refusal.ts";
+
+export { Refusal } from "./refusal.ts";
+
+export const SCHEMA = "gerarden-cad/design@1";
+
+export interface Override { part: string; move: [number, number, number]; why: string }
+
+export interface Design {
+  schema: typeof SCHEMA;
+  customer: string;
+  job: string;
+  item: string;
+  version: string;
+  /** How many of this piece get built (R75: one drawing set per piece, QTY in the name). */
+  qty: number;
+  template: string;
+  params: Record<string, unknown>;
+  overrides: Override[];
+  /** Parts drawn from scratch and their sketches, replayed after the template and its overrides (drawn.ts; END-RESULT step 1). */
+  drawn?: DrawnStep[];
+  source?: Record<string, string>;
+  /** customer: what the approval set says to the customer; each list given here replaces the template's. */
+  drawing?: { dims?: unknown[]; notes?: string[]; customer?: Partial<CustomerNotes> };
+}
+
+/**
+ * The customer's notes on an approval set (HANDOFF 4.5b): what we are
+ * building, in the customer's words, and what we need them to confirm. Never
+ * rule codes, gauges, cut methods, brands, internal holds or money.
+ */
+export interface CustomerNotes { spec: string[]; confirm: string[] }
+
+export interface Build { parts: Part[]; notes: string[]; customer?: CustomerNotes }
+
+// The em dash is found by its code point, 0x2014, so no spelling of it is in
+// the source or in a bundle built from it (the repo rule finds every one).
+const EM_CODE = 0x2014;
+const isControl = (code: number) => code < 0x20 || code === 0x7f;
+const WINDOWS_REFUSES = '<>:"/\\|?*';
+/** The first character a name may not hold, or undefined. */
+const notInAName = (s: string): string | undefined => [...s].find((ch) => {
+  const code = ch.codePointAt(0)!;
+  return isControl(code) || code === EM_CODE || WINDOWS_REFUSES.includes(ch);
+});
+/** Each control character as a space and each em dash as a hyphen, for showing a name back. */
+const shown = (s: string) => [...s].map((ch) => { const code = ch.codePointAt(0)!; return isControl(code) ? " " : code === EM_CODE ? "-" : ch; }).join("");
+
+/**
+ * What a name may hold. Customer, job, item and version become folder and file
+ * names, a line in every laser file and the title of every drawing, so none may
+ * hold a path, a character Windows refuses in a file name, a line break or other
+ * control character, or an em dash, nor start or end with a space or a dot
+ * (QA 2026-12-09, H2 and H3). Throws a Refusal naming the field; returns the text.
+ */
+export function nameText(field: string, s: string): string {
+  const c = notInAName(s);
+  if (c !== undefined) {
+    const code = c.codePointAt(0)!;
+    const what = code === EM_CODE ? "an em dash (the house rule is never to use one; use a plain hyphen)"
+      : isControl(code) ? "a line break or other control character"
+      : c === "/" || c === "\\" ? `a "${c}", which would make it a folder path`
+      : `a "${c}", which Windows does not allow in a file name`;
+    throw new Refusal(`"${field}" has ${what}: "${shown(s)}". Names become folder and file names; take it out.`);
+  }
+  if (/^[ .]|[ .]$/.test(s)) throw new Refusal(`"${field}" must not start or end with a space or a dot: "${s}".`);
+  return s;
+}
+
+/** A text made safe as one file or folder name: no path, no character Windows refuses, never empty. */
+export const safeName = (s: string): string =>
+  [...s].map((ch) => { const code = ch.codePointAt(0)!; return code === EM_CODE ? "-" : isControl(code) || WINDOWS_REFUSES.includes(ch) ? "_" : ch; }).join("")
+    .replace(/^[ .]+|[ .]+$/g, "") || "_";
+
+const REQUIRED: (keyof Design)[] = ["schema", "customer", "job", "item", "version", "qty", "template", "params", "overrides"];
+
+/** Checks the shape of a design file; throws a Refusal naming what is wrong. */
+export function checkDesign(d: unknown): Design {
+  if (typeof d !== "object" || d === null) throw new Refusal("A design must be a JSON object.");
+  const o = d as Record<string, unknown>;
+  for (const k of REQUIRED) if (!(k in o)) throw new Refusal(`The design is missing "${k}".`);
+  if (o.schema !== SCHEMA) throw new Refusal(`This program reads ${SCHEMA} designs, not "${String(o.schema)}".`);
+  for (const k of ["customer", "job", "item", "version", "template"] as const) {
+    if (typeof o[k] !== "string" || o[k] === "") throw new Refusal(`"${k}" must be a non-empty text.`);
+  }
+  for (const k of ["customer", "job", "item", "version"] as const) nameText(k, o[k] as string);
+  if (!Number.isInteger(o.qty) || (o.qty as number) < 1) throw new Refusal(`"qty" must be a whole number, 1 or more.`);
+  if (typeof o.params !== "object" || o.params === null || Array.isArray(o.params)) throw new Refusal(`"params" must be an object.`);
+  if (!Array.isArray(o.overrides)) throw new Refusal(`"overrides" must be a list.`);
+  for (const ov of o.overrides as unknown[]) {
+    const x = ov as Record<string, unknown>;
+    if (typeof x?.part !== "string" || typeof x.why !== "string" || !Array.isArray(x.move) || x.move.length !== 3 || !x.move.every((n) => typeof n === "number")) {
+      throw new Refusal(`Each override needs "part" (a part name), "move" ([x, y, z] inches) and "why".`);
+    }
+  }
+  if (o.drawn !== undefined) checkDrawn(o.drawn);
+  if (o.drawing !== undefined) {
+    const dr = o.drawing as Record<string, unknown>;
+    if (typeof dr !== "object" || dr === null || Array.isArray(dr)) throw new Refusal(`"drawing" must be an object.`);
+    const c = dr.customer as Record<string, unknown> | undefined;
+    if (c !== undefined) {
+      if (typeof c !== "object" || c === null || Array.isArray(c)) throw new Refusal(`"drawing.customer" must be an object with "spec" and/or "confirm" lists.`);
+      for (const k of Object.keys(c)) if (k !== "spec" && k !== "confirm") throw new Refusal(`"drawing.customer" has "spec" and "confirm" only, not "${k}".`);
+      for (const k of ["spec", "confirm"] as const) {
+        const l = c[k];
+        if (l !== undefined && (!Array.isArray(l) || !l.every((x) => typeof x === "string" && x.trim() !== ""))) throw new Refusal(`"drawing.customer.${k}" must be a list of lines of text.`);
+      }
+    }
+  }
+  return o as unknown as Design;
+}

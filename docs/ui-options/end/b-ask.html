@@ -1,0 +1,83 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+:root{--bg:#14191e;--panel:#1b2229;--panel2:#212a32;--line:#2c3740;--ink:#e6edf2;--muted:#8c9aa6;--blue:#15B0DE;--deep:#0B7FA3;--good:#7ed38a;--sk:#e6edf2;
+--disp:"IBM Plex Sans Condensed","Roboto Condensed","Arial Narrow",sans-serif;--mono:"IBM Plex Mono","DejaVu Sans Mono",monospace}
+*{box-sizing:border-box}body{margin:0;width:1600px;height:950px;background:var(--bg);color:var(--ink);font:13px/1.35 "Inter","Segoe UI",system-ui,sans-serif;overflow:hidden}
+.sk{fill:none;stroke:var(--sk);stroke-width:2}.sk.live{stroke:var(--blue);stroke-dasharray:5 4}.cl{stroke:#8c9aa6;stroke-width:1}
+.dm{stroke:#8fd9f0;stroke-width:1.2}.ext{stroke:#8fd9f055;stroke-width:1}.dl{fill:#0f1418;stroke:#8fd9f0}
+.dt{fill:#e6edf2;font:600 13px var(--mono);text-anchor:middle}.nt{fill:#8fd9f0;font:12px var(--mono)}
+.lk rect{fill:#12303c;stroke:var(--blue)}.lk text{fill:var(--blue);font:700 12px var(--mono);text-anchor:middle}
+.typ rect{fill:#0f1418;stroke:var(--blue);stroke-width:1.5}.typ text{fill:#fff;font:600 14px var(--mono)}
+.stage{position:absolute;overflow:hidden;background:radial-gradient(circle at 50% 45%,#2a333b,#12181d 80%)}
+.stage .grid{position:absolute;inset:0;background-image:linear-gradient(#ffffff0c 1px,transparent 1px),linear-gradient(90deg,#ffffff0c 1px,transparent 1px);background-size:16px 16px}
+.stage .grid2{position:absolute;inset:0;background-image:linear-gradient(#ffffff14 1px,transparent 1px),linear-gradient(90deg,#ffffff14 1px,transparent 1px);background-size:64px 64px}
+.stage svg.k{position:absolute;inset:0}
+.tag{position:absolute;font:600 11px var(--disp);letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
+.brand{display:flex;align-items:center;gap:8px;font:600 16px/1 var(--disp);letter-spacing:.08em}
+.brand b{font:500 12px var(--mono);color:var(--blue);border-left:1.5px solid var(--blue);padding-left:6px}
+.pill{font:600 11.5px var(--disp);letter-spacing:.05em;text-transform:uppercase;padding:4px 9px;border-radius:20px;background:#18321d;color:var(--good)}
+.save{background:var(--blue);color:#06222c;border-radius:5px;padding:6px 14px;font:600 12px var(--disp);letter-spacing:.05em;text-transform:uppercase}
+.mode{background:#12303c;color:var(--blue);border:1px solid var(--blue);border-radius:5px;padding:4px 10px;font:600 11.5px var(--disp);letter-spacing:.06em;text-transform:uppercase}
+h3{margin:0;padding:10px 14px;font:600 10.5px var(--disp);letter-spacing:.14em;color:var(--muted);text-transform:uppercase;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+.f{display:flex;align-items:center;justify-content:space-between;padding:6px 14px}.f span{color:#c7d1d8}
+.in{min-width:150px;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:5px 8px;font:12.5px var(--mono);color:var(--ink);white-space:nowrap}
+.in.on{border-color:var(--blue)}
+.seg{display:flex;gap:4px;padding:6px 14px}.seg span{flex:1;text-align:center;padding:8px 4px;border:1px solid var(--line);border-radius:5px;font-size:12px;color:#c7d1d8;background:var(--panel2)}
+.seg .on{border-color:var(--blue);color:var(--ink);background:#12303c}
+.okline{margin:8px 14px;padding:8px 10px;border-radius:5px;background:#18321d;color:var(--good);font-size:12px}
+.ico{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.6}
+.preview{position:absolute;width:200px;height:150px;border:1px solid var(--line);border-radius:6px;background:#0f1418cc}
+.preview span{position:absolute;left:8px;top:6px;font:600 10px var(--disp);letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+
+.top{position:absolute;left:0;right:0;top:0;height:46px;display:flex;align-items:center;gap:14px;padding:0 14px;background:#0f1418;border-bottom:1px solid var(--line)}
+.crumb{font:12.5px var(--mono);color:var(--muted)}.crumb em{color:var(--ink);font-style:normal}.sp{flex:1}
+.rail{position:absolute;left:0;top:46px;bottom:0;width:56px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding-top:8px;gap:3px}
+.rail div{width:42px;height:40px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:#c7d1d8}.rail .on{background:#12303c;color:var(--blue)}
+.rail hr{width:30px;border:0;border-top:1px solid var(--line);margin:4px 0}
+.cmd{position:absolute;left:276px;right:420px;bottom:20px;background:#0f1418f2;border:1px solid var(--blue);border-radius:10px;box-shadow:0 10px 30px #0008,0 0 0 4px #15b0de1f}
+.cmd .q{display:flex;align-items:center;gap:10px;padding:12px 14px;font:15px var(--mono)}.cmd .q .ico{color:var(--blue)}
+.cmd .q em{font-style:normal;color:#fff}.cmd .q kbd{margin-left:auto;font:11px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:2px 6px}
+.sug{border-top:1px solid var(--line);padding:6px}
+.sug div{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:6px;font-size:13px;color:#c7d1d8}.sug div .ico{width:17px;height:17px}
+.sug .on{background:#12303c;color:var(--ink)}.sug small{margin-left:auto;font:11px var(--mono);color:var(--muted)}
+.ai{position:absolute;right:0;top:46px;bottom:0;width:400px;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column}
+.msg{margin:10px 14px 0;padding:10px 12px;border-radius:8px;font-size:13px;line-height:1.45}
+.me{background:#12303c;align-self:flex-end;max-width:300px;margin-left:auto}
+.ivy{background:var(--panel2);border:1px solid var(--line)}
+.ivy b{color:var(--blue);font:600 11px var(--disp);letter-spacing:.1em;text-transform:uppercase;display:block;margin-bottom:4px}
+.step{display:flex;gap:8px;align-items:center;padding:3px 0;font:12px var(--mono);color:#c7d1d8}.step i{width:16px;height:16px;border-radius:50%;background:#18321d;color:var(--good);font:700 10px/16px var(--mono);text-align:center;font-style:normal}
+.btns{display:flex;gap:6px;margin-top:8px}.btns span{padding:6px 10px;border-radius:5px;border:1px solid var(--line);font-size:12px}.btns .ok{background:var(--blue);color:#06222c;border-color:var(--blue);font-weight:600}
+.tlb{position:absolute;left:56px;right:400px;top:46px;height:40px;display:flex;align-items:center;gap:8px;padding:0 14px;background:#1b2229cc;border-bottom:1px solid var(--line);font:12px var(--mono);color:var(--muted)}
+.tlb span{border:1px solid var(--line);border-radius:4px;padding:3px 8px}.tlb .on{border-color:var(--blue);color:var(--ink)}
+</style></head><body>
+<div class="top"><div class="brand"><svg width="22" height="22" viewBox="0 0 26 26" fill="none" stroke="#e6edf2" stroke-width="1.8"><path d="M3 8V3h5M23 8V3h-5M3 18v5h5M23 18v5h-5"/><path d="M9 7h8M13 7v12M9 19h8" stroke="#15B0DE"/></svg>IVALDI<b>CAD</b></div><div class="crumb">Shop parts &rsaquo; <em>Leg mounting plate</em></div><span class="mode">Sketch on Top</span><div class="sp"></div>
+<span class="pill">&#10003; Every check passes</span><span class="save">Save version</span></div>
+<div class="rail">
+ <div class="on"><svg class="ico" viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg></div><div><svg class="ico" viewBox="0 0 24 24"><rect x="5" y="12" width="14" height="8"/><path d="M12 10V3M9 6l3-3 3 3"/></svg></div><div><svg class="ico" viewBox="0 0 24 24"><path d="M3 9l9-5 9 5-9 5z"/><path d="M3 9v3l9 5 9-5V9"/></svg></div><div><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="6"/><rect x="5" y="11" width="14" height="2"/></svg></div><div><svg class="ico" viewBox="0 0 24 24"><path d="M4 20V10a6 6 0 016-6h10"/></svg></div><hr>
+ <div><svg class="ico" viewBox="0 0 24 24"><path d="M4 20V12a6 6 0 016-6h10"/></svg></div><div><svg class="ico" viewBox="0 0 24 24"><path d="M3 16c5-8 13 4 18-4M3 16l3 4h15l-3-4"/></svg></div><hr><div><svg class="ico" viewBox="0 0 24 24"><path d="M4 20L20 4M4 20v-5M4 20h5M20 4v5M20 4h-5"/></svg></div><div><svg class="ico" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></div><hr><div><svg class="ico" viewBox="0 0 24 24"><path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></div><div><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/></svg></div></div>
+<div class="tlb">Timeline <span class="on">Sketch: plate outline</span><span style="opacity:.45">Plate, 11 ga</span><span style="margin-left:auto">v1</span><span class="on">unsaved</span><span>What changed</span></div>
+<div class="stage" style="left:56px;right:400px;top:86px;bottom:0"><div class="grid"></div><div class="grid2"></div>
+ <svg class="k" viewBox="0 0 1144 864"><defs><marker id="ar" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L9 5L0 9z" fill="#8fd9f0"/></marker></defs><rect x="444.0" y="202.0" width="256" height="256" rx="16.0" class="sk"/><circle cx="476.0" cy="234.0" r="12.0" class="sk live"/><path d="M470.0 234.0h12M476.0 228.0v12" class="cl"/><circle cx="668.0" cy="234.0" r="12.0" class="sk live"/><path d="M662.0 234.0h12M668.0 228.0v12" class="cl"/><circle cx="476.0" cy="426.0" r="12.0" class="sk live"/><path d="M470.0 426.0h12M476.0 420.0v12" class="cl"/><circle cx="668.0" cy="426.0" r="12.0" class="sk live"/><path d="M662.0 426.0h12M668.0 420.0v12" class="cl"/><rect x="524.0" y="318.0" width="96.0" height="24.0" rx="12.0" class="sk live"/><path d="M444.0 194.0V156.0M700.0 194.0V156.0M436.0 202.0H398.0M436.0 458.0H398.0" class="ext"/><path d="M444.0 166.0H700.0" class="dm" marker-start="url(#ar)" marker-end="url(#ar)"/><rect x="542.0" y="155.0" width="60" height="22" rx="4" class="dl"/><text x="572.0" y="171.0" class="dt">4</text><path d="M408.0 202.0V458.0" class="dm" marker-start="url(#ar)" marker-end="url(#ar)"/><rect x="378.0" y="319.0" width="60" height="22" rx="4" class="dl"/><text x="408.0" y="335.0" class="dt">4</text><path d="M444.0 466.0V498.0M476.0 466.0V498.0" class="ext"/><path d="M444.0 488.0H476.0" class="dm" marker-start="url(#ar)" marker-end="url(#ar)"/><rect x="486.0" y="477.0" width="46" height="22" rx="4" class="dl"/><text x="509.0" y="493.0" class="dt">1/2</text><path d="M524.0 372H620.0" class="dm" marker-start="url(#ar)" marker-end="url(#ar)"/><rect x="542.0" y="361" width="60" height="22" rx="4" class="dl"/><text x="572.0" y="377" class="dt">1-1/2</text><text x="496.0" y="220.0" class="nt">4x &#8960; 3/8</text><text x="686.0" y="214.0" class="nt">R 1/4</text><g class="lk"><rect x="563.0" y="187.0" width="18" height="18" rx="3"/><text x="572.0" y="200.0">=</text></g><g class="lk"><rect x="429.0" y="321.0" width="18" height="18" rx="3"/><text x="438.0" y="334.0">&#8869;</text></g><g class="lk"><rect x="563" y="301" width="18" height="18" rx="3"/><text x="572" y="314">&#8853;</text></g></svg>
+ <div class="preview" style="left:920px;top:20px"><span>Preview, 11 ga</span><svg viewBox="0 0 200 150" style="position:absolute;inset:0"><path d="M100 40L170 75L100 110L30 75Z" fill="#5d646b" stroke="#9aa3ab"/><path d="M30 75v6l70 35v-6zM170 75v6l-70 35v-6z" fill="#3d4247" stroke="#9aa3ab"/><ellipse cx="100" cy="50" rx="6" ry="3" fill="#0f1418"/><ellipse cx="45" cy="75" rx="6" ry="3" fill="#0f1418"/><ellipse cx="155" cy="75" rx="6" ry="3" fill="#0f1418"/><ellipse cx="100" cy="100" rx="6" ry="3" fill="#0f1418"/><path d="M86 68l28 14" stroke="#0f1418" stroke-width="7" stroke-linecap="round"/></svg></div><span class="tag" style="left:16px;top:14px">B &middot; Ask and type</span><span class="tag" style="left:16px;top:34px;color:#8fd9f0">Dashed: what Ivaldi will add if you say yes</span></div>
+<div class="cmd"><div class="q"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></svg><em>4 holes 3/8, 1/2 in from the edges, and a slot in the middle</em><kbd>Enter</kbd></div>
+ <div class="sug"><div class="on"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><rect x="4" y="4" width="16" height="16"/></svg>Hole pattern: 4 x 3/8, 1/2 from each edge<small>H</small></div>
+ <div><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="6" rx="3"/></svg>Slot: 1-1/2 x 3/8, centred<small>S</small></div>
+ <div><svg class="ico" viewBox="0 0 24 24"><path d="M3 9l9-5 9 5-9 5z"/><path d="M3 9v3l9 5 9-5V9"/></svg>Make it a plate: 11 ga steel, to the laser<small>P</small></div></div></div>
+<div class="ai"><h3>Ivaldi <span>plain words in, real sizes out</span></h3>
+ <div class="msg me">A 4 x 4 leg mounting plate, 11 ga, corners rounded 1/4</div>
+ <div class="msg ivy"><b>Done</b>
+  <div class="step"><i>&#10003;</i>Sketch on Top: square 4 x 4, centred</div>
+  <div class="step"><i>&#10003;</i>Corners R 1/4, all four locked equal</div>
+  <div class="step"><i>&#10003;</i>Stock set: 11 ga steel (0.1196)</div></div>
+ <div class="msg me">4 holes 3/8, 1/2 in from the edges, and a slot in the middle</div>
+ <div class="msg ivy"><b>Ready to add</b>
+  <div class="step"><i>+</i>4 holes &#8960; 3/8, 1/2 from each edge</div>
+  <div class="step"><i>+</i>Slot 1-1/2 x 3/8, centred both ways</div>
+  The sketch is then fully sized. The laser file will show 5 cut-outs.
+  <div class="btns"><span class="ok">Add them</span><span>Show me first</span><span>Change</span></div></div>
+ <div style="flex:1"></div>
+ <h3 style="border-top:1px solid var(--line)">Make it a part</h3>
+ <div class="seg"><span class="on">Plate</span><span>Member</span><span>Solid</span></div>
+ <div class="f"><span>Stock</span><div class="in on">11 ga steel &#9662;</div></div>
+ <div class="f" style="margin-bottom:10px"><span>Qty</span><div class="in">4</div></div>
+</div>
+</body></html>
