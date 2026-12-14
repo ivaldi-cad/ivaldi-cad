@@ -44,6 +44,10 @@ jobs:
       - name: Test suite
         env:
           IVALDI_SHARD: ${{ matrix.shard }}/3
+          # One test file at a time on a runner (14 Dec 2026). Three at once, each drawing the 3D view in software,
+          # held the page busy for over 4 s after a click, and a different status-note test failed in each of five
+          # runs (the note lives 4 s). shortcut: slower shards, the price of a steady gate; raise it when runners draw on a GPU.
+          IVALDI_TEST_CONCURRENCY: "1"
         run: |
           export BLENDER=/opt/blender/blender
           set +e
