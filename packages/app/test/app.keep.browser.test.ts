@@ -14,7 +14,7 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { worldBox, type Design } from "@gerarden-cad/core";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-keep-"));
@@ -41,8 +41,9 @@ const CONFERENCE = designs().findIndex((d) => /^Conference table, 10 ft/.test(d.
 const END = designs().findIndex((d) => /^End table/.test(d.name));
 const parts = async (p: Page) => Number((await p.locator(".meta").textContent())!.match(/^(\d+) parts/)![1]);
 
-async function open(width = 1400): Promise<Page> {
-  const p = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+async function open(width = 1400, ctx?: BrowserContext): Promise<Page> {
+  // ctx: one browser profile, so the browser's own storage is shared (a tab that comes back after a crash).
+  const p = ctx ? await ctx.newPage() : await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
   await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
   p.on("console", (m) => {
     if ((m.type() === "error" || m.type() === "warning") && !/GL Driver Message .*Performance/.test(m.text())
@@ -773,4 +774,28 @@ test("review R11: Draw a plate right after a design is picked starts past that d
   assert.equal(await value(p, "Corner X"), String(Math.ceil(right) + 6));
   assert.deepEqual(errors, []);
   await p.close();
+});
+
+// Autosave (pain points row 2, 14 Dec 2026): the page dies with unsaved changes; the next open offers them back.
+test("a crashed tab loses nothing: the unsaved change comes back with Restore, and Discard drops it", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  const p = await open(1400, ctx);
+  await p.locator("[data-draw-plate]").click();
+  await type(p, "Name", "Kept");
+  await p.getByRole("button", { name: "Make it a part" }).click();
+  await p.locator(".timeline .step.drawn").getByText("Plate: Kept").waitFor();
+  await p.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("ivaldi.rescue.")));
+  const q = await open(1400, ctx);
+  await p.close({ runBeforeUnload: false });
+  assert.match(await q.locator("[role=status].note").first().textContent() ?? "", /Unsaved changes from before the app closed/);
+  await q.getByRole("button", { name: "Restore" }).click();
+  assert.equal(await q.locator(".timeline .step.draft").textContent(), "1 unsaved change");
+  await q.locator(".timeline .step.drawn").getByText("Plate: Kept").waitFor();
+  const r = await open(1400, ctx);
+  await q.close({ runBeforeUnload: false });
+  await r.getByRole("button", { name: "Discard" }).click();
+  const t = await open(1400, ctx);
+  await r.close({ runBeforeUnload: false });
+  assert.equal(await t.getByRole("button", { name: "Restore" }).count(), 0);
+  await ctx.close();
 });
