@@ -341,8 +341,9 @@ function App() {
    */
   function commit(orig: Drawn | null, items: Drawn[], news?: string) {
     const at = orig ? drawn.indexOf(orig) : -1, next = [...drawn];
-    const from = at >= 0 ? at : next.length;
-    if (at >= 0) next.splice(at, 1, ...items); else next.push(...items);
+    // A new step goes in at the timeline's end marker when it is rolled back (D6); the marker then goes back to the end.
+    const from = at >= 0 ? at : rolled ?? next.length;
+    next.splice(from, at >= 0 ? 1 : 0, ...items);
     setDrawnDraft(next);
     say(news ?? (items.length === 1 ? `${items[0]!.name} ${at >= 0 ? "updated" : "is now a part"}` : `${items.length} parts made`));
     if (at >= 0 && items.length === 1) updated.current.set(items[0]!, orig!);
