@@ -37,6 +37,15 @@ jobs:
           python-version: "3.11"
       - name: Where Blender goes
         run: sudo mkdir -p /opt/blender /opt/blender-bpy && sudo chown -R "$USER" /opt/blender /opt/blender-bpy
+      # Blender comes from PyPI as bpy (about 370 MB); a slow download once held a job for 13 minutes. tools/setup-cloud.sh
+      # skips the install when the right bpy is already in /opt/blender-bpy, so a cache hit makes that step seconds.
+      - name: Blender cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /opt/blender-bpy
+            /opt/blender
+          key: blender-${{ runner.os }}-${{ hashFiles('tools/setup-cloud.sh', 'tools/cloud/blender') }}
       - name: Browser for the app tests
         run: npm ci && npx playwright install --with-deps chromium-headless-shell
       - name: Blender, Python libraries (tools/setup-cloud.sh)
