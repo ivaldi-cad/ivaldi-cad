@@ -57,18 +57,19 @@ export function dataDir(): string {
 }
 
 /** The company Google Drive copy of the journal (Dave 2026-12-08, "PC, backed up to Drive"). */
-export const DRIVE_BACKUP = path.join("G:", "My Drive", "Gerarden Fabrication", "Metadata", "Ivaldi CAD", "Job record");
+// shortcut: the company Drive is G: on the shop PC, so this default is Windows only; other computers set IVALDI_BACKUP.
+export const DRIVE_BACKUP = path.win32.join("G:\\", "My Drive", "Gerarden Fabrication", "Metadata", "Ivaldi CAD", "Job record");
 
 /**
  * Where a journal folder is backed up: IVALDI_BACKUP when set ("off" turns it
  * off), else the company Drive, but only for the real data folder (data/ in the
  * repo, IVALDI_DATA unset). Test and temp folders are never backed up to the Drive.
  */
-export function backupDir(dir: string): string | undefined {
+export function backupDir(dir: string, platform: string = process.platform): string | undefined {
   const env = process.env.IVALDI_BACKUP?.trim();
   if (env) return env.toLowerCase() === "off" ? undefined : path.resolve(env);
   if (process.env.IVALDI_DATA?.trim()) return undefined;
-  return path.resolve(dir) === path.join(ROOT, "data") ? DRIVE_BACKUP : undefined;
+  return platform === "win32" && path.resolve(dir) === path.join(ROOT, "data") ? DRIVE_BACKUP : undefined;
 }
 
 /**
