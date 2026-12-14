@@ -354,3 +354,12 @@ header .icon svg { width: 18px; height: 18px; }
 .sketcher-view .pt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sketch-card .solved { margin: 4px 0 0; font-size: 12.5px; }
 .sketch-card .solved.bad { color: var(--bad); }
+
+/* H0 search: a box over the 3D view that lists the tools by their word. */
+.finder { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 6; width: min(360px, calc(100% - 24px)); background: var(--glass); border: 1px solid var(--line); border-top: 2px solid var(--blue); border-radius: 10px; box-shadow: var(--shade); padding: 8px; backdrop-filter: blur(8px); }
+.finder input { width: 100%; box-sizing: border-box; font-size: 13px; padding: 6px 8px; }
+.finder ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 280px; overflow-y: auto; }
+.finder li { display: flex; justify-content: space-between; align-items: center; min-height: 28px; padding: 0 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.finder li.on { background: var(--tint); box-shadow: inset 3px 0 var(--accent); }
+.finder li kbd { font: 500 11.5px/1 var(--mono); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; background: var(--panel); color: var(--ink); }
+.finder .note { margin: 8px 4px 2px; }
