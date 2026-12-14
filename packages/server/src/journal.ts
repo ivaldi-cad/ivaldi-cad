@@ -220,6 +220,24 @@ function backupHeld(files: Map<string, string | false>): Backup {
 const linesOf = (text: string) => text.split("\n").map((l, n) => ({ l, n: n + 1 })).filter((x) => x.l.trim());
 
 /**
+ * Takes the journal's lock file, so a second writer (the app's Save and a command at the same moment) waits instead of
+ * reading the same last line (audit 2026-12-14, finding 2). shortcut: a lock older than 10 s was left by a crash and is
+ * taken over; upgrade if one entry ever takes that long.
+ */
+function lockJournal(file: string): () => void {
+  const lock = `${file}.lock`;
+  const t0 = Date.now();
+  for (;;) {
+    try { fs.closeSync(fs.openSync(lock, "wx")); return () => fs.rmSync(lock, { force: true }); } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+    try { if (Date.now() - fs.statSync(lock).mtimeMs > 10000) fs.rmSync(lock, { force: true }); } catch { /* gone already */ } // CAD: a lock left more than 10 s ago is stale
+    if (Date.now() - t0 > 30000) throw new Error(`The journal ${file} stayed locked for 30 seconds.`); // CAD: give up on the lock after 30 s
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); // CAD: wait 5 ms between tries on a 4-byte shared cell
+  }
+}
+
+/**
  * Adds one entry to the job's journal on this PC, then copies the journal to
  * the backup folder (backup: a folder, false for none, default backupDir).
  * A failed backup never loses the entry: it is kept here and the miss is
@@ -236,17 +254,21 @@ export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: s
   const hit = moneyKey(e.data, "data");
   if (hit) throw new Refusal(`The journal never keeps money: "${hit}" looks like a cost, rate, margin, price, markup or labour figure. Money is kept on the pricing side only.`);
   const file = journalFile(e.job, dir);
-  const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-  const entry: Entry = {
-    at: new Date().toISOString(), kind: e.kind, job: e.job, item: e.item, version: e.version, by: e.by.trim(), why: e.why.trim(), data: e.data ?? {},
-    prev: sha256(linesOf(before).at(-1)?.l ?? ""),
-  };
-  const line = JSON.stringify(entry);
-  if (line.includes(EM_DASH)) throw new Refusal(`The journal follows the house rule: no em dash. Use a plain hyphen instead.`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  // A last line cut short (the power went mid-write) is closed first, so the new entry is a line of its own (M2).
-  const guard = before && !before.endsWith("\n") ? "\n" : "";
-  fs.appendFileSync(file, guard + line + "\n", { encoding: "utf8", flag: "a" });
+  const unlock = lockJournal(file);
+  let entry: Entry;
+  try {
+    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+    entry = {
+      at: new Date().toISOString(), kind: e.kind, job: e.job, item: e.item, version: e.version, by: e.by.trim(), why: e.why.trim(), data: e.data ?? {},
+      prev: sha256(linesOf(before).at(-1)?.l ?? ""),
+    };
+    const line = JSON.stringify(entry);
+    if (line.includes(EM_DASH)) throw new Refusal(`The journal follows the house rule: no em dash. Use a plain hyphen instead.`);
+    // A last line cut short (the power went mid-write) is closed first, so the new entry is a line of its own (M2).
+    const guard = before && !before.endsWith("\n") ? "\n" : "";
+    fs.appendFileSync(file, guard + line + "\n", { encoding: "utf8", flag: "a" });
+  } finally { unlock(); }
   if (held) {
     if (!held.has(file) || backup) held.set(file, backup || false);
   } else if (backup) {
