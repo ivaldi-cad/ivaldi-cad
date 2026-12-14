@@ -11,7 +11,7 @@
 | 0 Reset | this page, one coordinator, tests green on main | main green (yes, be31bf8); restore point tagged (not yet: the cloud cannot push tags) | Dave: push the tag |
 | 1 Finish the half-built (now) | RS3 (step 1 in review), D3 to D6 on screen, A1 | sketch, size, extrude and edit a plate from the timeline | nothing |
 | 2 Solids on screen | E1 to E3 in the app, E4, I3 | a part from scratch weighs the same as in Fusion | nothing |
-| 3 Sheet metal | F1 to F5 | Kyle bends a part from an Ivaldi flat | Kyle: bend table (F1) |
+| 3 Sheet metal | F1 to F5 | Kyle bends a part from an Ivaldi flat | nothing (Dave, 14 Dec: Kyle has no bend table; F1 starts from published K-factors, editable) |
 | 4 v1 | H0, H3, A3, A4, A9 | Fusion and Ivaldi files match per type; Dave signs off | Dave: hatches, locks, shelving |
 | 5 Headless and the bed site | H5, H4, A10 | bed site live, quotes match the shop | Dave: host, sign-in, rates |
 | 6 Whole-room builder | H6 | two pieces build, check and price in one cart | stage 5 |

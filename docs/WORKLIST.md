@@ -103,11 +103,11 @@ Dave: "Remember a flushed out CAD and Sheet metal program is our goal here. We j
 
 | # | Item | Done when | Status |
 | --- | --- | --- | --- |
-| F1 | The shop's bend rules: inside radius and allowance per material and thickness | Kyle's numbers, dated, in a bend table | Dave (from Kyle) |
+| F1 | The shop's bend rules: inside radius and allowance per material and thickness | A bend table in the rule set: standard published K-factor and bend allowance per material and thickness (inches), each dated and sourced, every value editable by the shop; an optional "calibrate from a test bend" note for when the shop bends a test part and types the measured flat | next (14 Dec 2026, Dave: Kyle has no bend table, so Claude starts from published defaults; not blocked) |
 | F2 | Flange, bend, hem, jog, relief and corner treatments | A test per feature against the bend table | open, design ready (`docs/superpowers/specs/2026-12-13-sheet-metal-design.md`, core after E1): the engine is built and tested against the made-up RS4 test shop table; Gerarden sheet metal parts are refused in plain words until Kyle's table (F1) is in (Claude's call, 13 Dec 2026) |
 | F3 | Flat pattern, live beside the folded part and the bend table (Onshape idea) | The flat size matches a part the shop has bent | open with F2 on the test table; the check against a bent part waits for F1 |
-| F4 | Bend lines, bend angles and up or down on the laser DXF (FreeCAD SheetMetal idea) | Kyle reads one and says it is right | blocked (F1) |
-| F5 | Every flat pattern of a design laid out for nesting | ProNest takes it | blocked (F1) |
+| F4 | Bend lines, bend angles and up or down on the laser DXF (FreeCAD SheetMetal idea) | Kyle reads one and says it is right | open (after F1) |
+| F5 | Every flat pattern of a design laid out for nesting | ProNest takes it | open (after F1) |
 
 ## G. Step 6: surfaces
 
