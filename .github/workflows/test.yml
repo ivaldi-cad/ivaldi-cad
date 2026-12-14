@@ -21,12 +21,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # Eight jobs, each an eighth of the test files (tools/test.mjs IVALDI_SHARD). The six browser app test files sort next to each
-    # other, so every eighth file puts each in a different job: a run takes the longest one (about 4 min) plus setup, not 14 min.
+    # Twelve jobs (tools/test.mjs IVALDI_SHARD): the six browser app test files get a job each, the other files share six.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,7 +43,7 @@ jobs:
         run: bash tools/setup-cloud.sh
       - name: Test suite
         env:
-          IVALDI_SHARD: ${{ matrix.shard }}/8
+          IVALDI_SHARD: ${{ matrix.shard }}/12
           # One test file at a time on a runner (14 Dec 2026). Three at once, each drawing the 3D view in software,
           # held the page busy for over 4 s after a click, and a different status-note test failed in each of five
           # runs (the note lives 4 s). shortcut: slower shards, the price of a steady gate; raise it when runners draw on a GPU.
