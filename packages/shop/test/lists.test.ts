@@ -7,11 +7,11 @@ import { cutListCSV, drop, orderLists, planSticks, sawList, sawListCSV, sawListH
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const bed = (file: string, qty: number, tag: string): Piece => {
-  const b = buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds", file), "utf8")));
+  const b = buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds", file), "utf8")));
   return { design: b.design, parts: b.parts, qty, tag };
 };
 // The order codey_beds_saw.py added them in: queens, then the king.
-const codey = () => [bed("codey-queen-v1r2.design.json", 2, "Queens"), bed("codey-king-v1r2.design.json", 1, "King")];
+const codey = () => [bed("queen.design.json", 2, "Queens"), bed("king.design.json", 1, "King")];
 const platform = (size: string): Piece => {
   const d: Design = { schema: SCHEMA, customer: "House template", job: "Sample", item: `Platform ${size}`, version: "v1", qty: 1, template: bedPlatform.ID, params: { size, finish: "black-matte" }, overrides: [] };
   const b = buildDesign(d);

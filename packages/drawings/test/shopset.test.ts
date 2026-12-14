@@ -9,7 +9,7 @@ import { Refusal, SCHEMA, sketchTools, type Design } from "@gerarden-cad/core";
 import { setName, shopDrawingSet } from "@gerarden-cad/drawings";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const design = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `goldens/beds/codey-${k}-v1r2.design.json`), "utf8")) as Design;
+const design = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/${k}.design.json`), "utf8")) as Design;
 
 /** A small solid-grey PNG, so this test does not need the renderer (the cover test covers it). */
 function png(w = 30, h = 20): Uint8Array {
@@ -69,7 +69,7 @@ test("a design the sets are not yet laid out for is refused in plain words", asy
 const GOLDEN_CLIENT_D = path.join(ROOT, "goldens/drawings/Client D - Mae Media Console v3 - Shop Drawing r7.pdf");
 const console_ = (params: Record<string, unknown>, item = "Mae Media Console") =>
   ({ schema: SCHEMA, customer: "Client D", job: "Mae media console", item, version: "v3", qty: 1, template: "case.console@1", params, overrides: [] }) as Design;
-const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params;
 type Run = { text: string; x: number; y: number; size: number };
 const pdfRuns = (p: string) => {
   const r = spawnSync("python", [path.join(ROOT, "tools/pdf_runs.py"), p], { encoding: "utf8", maxBuffer: 2 ** 26 });

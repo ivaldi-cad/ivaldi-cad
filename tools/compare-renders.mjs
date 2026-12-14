@@ -46,10 +46,10 @@ export const JOBS = {
     name: "Codey Gerarden - Airbnb Bed v1 (queen)",
     fusionDir: `${DRIVE_RENDERS}/codey airbnb bed v1`,
     rendersDir: "out/renders/codey-queen-v1r2",
-    design: "goldens/beds/codey-queen-v1r2.design.json",
+    design: "fixtures/beds/queen.design.json",
     note: "The Fusion pictures are the queen (62-1/2 wide) of v1. Ours is built from the golden v1 r2 design, which has the 24 in footboard (DECISIONS 2026-12-07 Q7), so the footboard height may differ on purpose.",
     differences: [],
-    render: "node tools/render.ts goldens/beds/codey-queen-v1r2.design.json",
+    render: "node tools/render.ts fixtures/beds/queen.design.json",
     views: {
       "iso-left": null,
       front: { file: "Codey-Airbnb-Bed-v1-3-Footboard.png", fusionName: "Footboard" },

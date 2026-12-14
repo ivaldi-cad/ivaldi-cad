@@ -20,11 +20,11 @@ function readBack(files: string[]): Read[] {
 }
 
 const piece = (file: string, qty: number): JobPiece => {
-  const b = buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds", file), "utf8")));
+  const b = buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds", file), "utf8")));
   return { design: b.design, parts: b.parts, qty };
 };
 // The job Kyle was sent: 1 king and 2 queens (Dave, 2026-11-17).
-const codey = () => laserPack([piece("codey-king-v1r2.design.json", 1), piece("codey-queen-v1r2.design.json", 2)], "Codey Gerarden Beds r2");
+const codey = () => laserPack([piece("king.design.json", 1), piece("queen.design.json", 2)], "Codey Gerarden Beds r2");
 
 const tmp = (files: { name: string; text: string }[]) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "gcad-laser-"));
@@ -62,7 +62,7 @@ test("every Codey bed plate DXF has the same lines, arcs and circles as the Fusi
 });
 
 test("every laser DXF is closed profiles of exact lines, arcs and circles on layer 0, with no etch and no short segments", () => {
-  const pieces = [piece("codey-king-v1r2.design.json", 1), piece("codey-queen-v1r2.design.json", 1)];
+  const pieces = [piece("king.design.json", 1), piece("queen.design.json", 1)];
   for (const size of ["king", "queen"]) {
     const d: Design = { schema: SCHEMA, customer: "House template", job: "Sample", item: size, version: "v1", qty: 1, template: bedPlatform.ID, params: { size, finish: "black-matte" }, overrides: [] };
     const b = buildDesign(d);
@@ -133,7 +133,7 @@ test("the case-goods top gusset is the shop's own file, line for line and arc fo
 });
 
 test("Client D's interior comes out as his r6 laser pack: the same file names and quantities, the same lines, arcs and circles", () => {
-  const params = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+  const params = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params;
   const parts = caseGoods.build(params).parts;
   const pack = laserPack([{ design: { schema: SCHEMA, customer: "Client D", job: "Mae Media Console", item: "Console", version: "v3", qty: 1, template: caseGoods.ID, params, overrides: [] }, parts }]);
   const dir = path.join(ROOT, "goldens/laser/client-d-v3r6");

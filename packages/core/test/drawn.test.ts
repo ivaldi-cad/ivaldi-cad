@@ -10,7 +10,7 @@ import { Refusal } from "../src/design.ts";
 import { stock } from "../src/stock.ts";
 import { weight, worldBox, type SheetPart } from "../src/part.ts";
 
-const king = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/beds/codey-king-v1r2.design.json"), "utf8"));
+const king = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/beds/king.design.json"), "utf8"));
 
 /** The plate in the end-result mock-ups: 4 x 4, 11 ga, four 3/8 holes 1/2 in from the edges, a 1-1/2 x 3/8 slot. */
 const PLATE = {

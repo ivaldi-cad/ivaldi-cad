@@ -12,7 +12,7 @@ import { drawCover, renderCover, coverCamera, coverShot, coverImage, coverParts,
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const KING = path.join(ROOT, "goldens/drawings/Codey Gerarden - Bed King 80x85 v1 r2 - Shop Drawing (QTY 1).pdf");
-const DESIGN = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json"), "utf8")) as unknown;
+const DESIGN = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/king.design.json"), "utf8")) as unknown;
 const OUT = path.join(ROOT, "out/ref");
 
 // The golden cover's title block (page 1): no scale or weight on the cover.
@@ -171,7 +171,7 @@ test("the king's cover: 17 x 11, one picture where Fusion's cover has it at the 
 // ---- consoles: Client D's r7 cover (goldens/drawings/, awaiting Dave's sign-off): a 1649 x 940 picture cropped to the
 // piece, on white with no ground shadow, centred on the sheet.
 const CLIENT_D = { schema: "gerarden-cad/design@1", customer: "Client D", job: "Mae media console", item: "Mae Media Console", version: "v3", qty: 1, template: "case.console@1",
-  params: JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params, overrides: [] };
+  params: JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params, overrides: [] };
 
 // His picture is cropped off the centre of Fusion's view; ours aims off centre to match, which bends the view a little,
 // so his corners are held to 4 px here where the king's (a centred picture) are held to 3.

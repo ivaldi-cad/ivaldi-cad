@@ -19,7 +19,7 @@ import {
 } from "@gerarden-cad/render";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const king = () => JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json"), "utf8")) as Design;
+const king = () => JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/king.design.json"), "utf8")) as Design;
 const close = (a: number[], b: number[], eps = 1e-6) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) < eps);
 const HOUSE = Object.keys(LOOKS);
 

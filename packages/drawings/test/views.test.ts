@@ -29,7 +29,7 @@ function runs(file: string, page: number): Run[] {
 }
 
 await initKernel();
-const bed = (k: string) => solids(buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, `goldens/beds/codey-${k}-v1r2.design.json`), "utf8"))).parts);
+const bed = (k: string) => solids(buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/${k}.design.json`), "utf8"))).parts);
 const BEDS = [{ k: "king" as const, built: bed("king"), scales: ["1:12", "1:8"] }, { k: "queen" as const, built: bed("queen"), scales: ["1:10", "1:8"] }];
 
 async function pdf(sheets: ViewSheet[]): Promise<string> {

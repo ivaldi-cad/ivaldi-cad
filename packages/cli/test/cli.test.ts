@@ -16,7 +16,7 @@ import { nextVersion, run } from "../src/index.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const BIN = path.join(ROOT, "packages/cli/src/ivaldi.ts");
-const KING = path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json");
+const KING = path.join(ROOT, "fixtures/beds/king.design.json");
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-cli-"));
 
 interface Run { code: number | null; out: string; err: string }
@@ -324,7 +324,7 @@ test("no command but price ever prints money; price says INTERNAL and gives the 
 test("price on Client D's console, which lacks rates: exit 1, no total, no price, no margin, and every missing rate named (QA M11)", () => {
   const dir = temp();
   const file = path.join(dir, "console.json");
-  const params = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+  const params = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params;
   fs.writeFileSync(file, JSON.stringify({ schema: "gerarden-cad/design@1", customer: "Test", job: "Console", item: "Console", version: "v1", qty: 1, template: "case.console@1", params, overrides: [] }));
   const j = json(["price", file], dir);
   assert.equal(j.code, 1, j.out + j.err);

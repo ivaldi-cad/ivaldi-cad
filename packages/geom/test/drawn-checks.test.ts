@@ -7,7 +7,7 @@ import path from "node:path";
 import { buildDesign, caseGoods, intentOf } from "@gerarden-cad/core";
 import { runChecks } from "@gerarden-cad/geom";
 
-const king = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/beds/codey-king-v1r2.design.json"), "utf8"));
+const king = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/beds/king.design.json"), "utf8"));
 const checks = (plate: object) => {
   const b = buildDesign({ ...structuredClone(king), drawn: [{ kind: "plate", name: "Spacer", stock: "sheet 11ga", plane: "front", w: 2, h: 3, r: 0, ...plate }] });
   return runChecks(b.parts, intentOf(b.design));

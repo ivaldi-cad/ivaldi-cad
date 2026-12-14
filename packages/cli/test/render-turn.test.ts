@@ -24,7 +24,7 @@ import { pictureLines, run } from "../src/index.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const BIN = path.join(ROOT, "packages/cli/src/ivaldi.ts");
-const KING = path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json");
+const KING = path.join(ROOT, "fixtures/beds/king.design.json");
 const EM_DASH = String.fromCharCode(0x2014);
 const HOLDER = "A test holding the card";
 /** The stand-in Blender, rendering for ten minutes unless it is stopped. */
