@@ -19,7 +19,7 @@ const platform = (size: string): Piece => {
 };
 
 type Gold = { members: { member: string; pcs: number; rows: [number, string, string, string, string][]; sticks: string[] }[]; total: number };
-const gold = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/codey-beds-r2.saw.json"), "utf8")) as Gold;
+const gold = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds/codey-beds-r2.saw.json"), "utf8")) as Gold;
 
 test("the saw list for Codey's 2 queens and 1 king matches the shop's saw list line for line", () => {
   const s = sawList(codey());

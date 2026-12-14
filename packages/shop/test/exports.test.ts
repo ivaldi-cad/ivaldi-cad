@@ -10,7 +10,7 @@ import { exportsOf, glb, INCH } from "@gerarden-cad/shop";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const designs: unknown[] = [
-  ...["codey-king-v1r2", "codey-queen-v1r2"].map((f) => JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds", `${f}.design.json`), "utf8"))),
+  ...["king", "queen"].map((f) => JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds", `${f}.design.json`), "utf8"))),
   ...["king", "queen"].map((size): Design => ({ schema: SCHEMA, customer: "House template", job: "Sample", item: `Platform ${size}`, version: "v1", qty: 1, template: bedPlatform.ID, params: { size, finish: "black-matte" }, overrides: [] })),
 ];
 

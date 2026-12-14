@@ -9,7 +9,7 @@ import { Refusal, SCHEMA, sketchTools, type Design } from "@gerarden-cad/core";
 import { setName, shopDrawingSet } from "@gerarden-cad/drawings";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const design = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/codey-${k}-v1r2.design.json`), "utf8")) as Design;
+const design = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/${k}.design.json`), "utf8")) as Design;
 
 /** A small solid-grey PNG, so this test does not need the renderer (the cover test covers it). */
 function png(w = 30, h = 20): Uint8Array {

@@ -16,7 +16,7 @@ import {
 } from "@gerarden-cad/render";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const codey = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/codey-${k}-v1r2.design.json`), "utf8")) as Design;
+const codey = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/${k}.design.json`), "utf8")) as Design;
 const platformKing = (): Design => ({
   schema: "gerarden-cad/design@1", customer: "Test", job: "Render test", item: "Platform King", version: "v1", qty: 1,
   template: "bed.platform@1", params: { size: "king", finish: "raw-permalac" }, overrides: [],

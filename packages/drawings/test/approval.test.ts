@@ -9,7 +9,7 @@ import { Refusal, SCHEMA, type Design } from "@gerarden-cad/core";
 import { APPROVAL_BLOCK, CUSTOMER_BOX, NOT_FOR_CUSTOMERS, approvalName, approvalSet } from "@gerarden-cad/drawings";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const design = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/codey-${k}-v1r2.design.json`), "utf8")) as Design;
+const design = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/${k}.design.json`), "utf8")) as Design;
 const CLIENT_E = ["Coffee Bar v1", "Master Vanity Wall v2"].map((n) => path.join(ROOT, `goldens/drawings/Client E - ${n} - Customer Approval.pdf`));
 
 /** A small solid-grey PNG, so this test does not need the renderer. */
