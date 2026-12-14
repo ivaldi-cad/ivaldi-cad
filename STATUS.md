@@ -23,6 +23,11 @@
 3. H0 (screen first-rate), then D3 and D4 (sketch solver and sizes), E1 extrude, F2 and F3 sheet metal
 4. Waiting on Dave: repo rename to `ivaldi-cad` (Settings, General on github.com), sign-in and host choice for security fixes 1 and 2
 
+## Cloud session, 14 Dec 2026 (check rows): a step that did not build shows in the checks (D6)
+
+- `stepChecks` in `packages/app/src/model.ts`: a broken or waiting step is a FAIL row (rule STEP, the reason in its words), a turned-off step an N/A row ("turned off"). The shop-file gate is `buildDesign` staying strict (tested in `packages/core/test/steps.test.ts`); the exports themselves could not be run in the cloud (brep package missing here).
+- Not yet: roll-back marker, the timeline screen.
+
 ## Cloud session, 14 Dec 2026 (open broken): the app opens a design with a broken step (D6)
 
 - `checkDesign(d, true)` leaves each drawn step's insides to `stepList`; `buildAround(design)` builds every step that builds (each keeps its `drawn.N` role) and returns `steps`. The app's model and Open file use it. `buildDesign` stays strict, so shop files still refuse a broken or waiting step.

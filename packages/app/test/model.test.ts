@@ -10,4 +10,13 @@ test("a design with a broken step still makes a model, with the step list", () =
   const m = buildModel({ schema: SCHEMA, customer: "Shop Stock", job: "Steps", item: "Steps", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [bad, good] });
   assert.deepEqual(m.parts.map((p) => p.where), ["Rail"]);
   assert.deepEqual(m.steps.map((s) => `${s.name}:${s.state}`), ["Bad rail:broken", "Rail:built"]);
+  const row = m.checks.find((c) => c.name === 'Step "Bad rail"')!;
+  assert.equal(row.state, "FAIL");
+  assert.match(row.measured, /"nope" is not a named size/);
+});
+
+test("a turned-off step is one N/A row, not a fault", () => {
+  const rail = { kind: "member", name: "Rail", stock: "tube 1x1 16ga", from: [0, 30, 10], to: [24, 30, 10], off: true };
+  const m = buildModel({ schema: SCHEMA, customer: "Shop Stock", job: "Steps", item: "Steps", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [rail] });
+  assert.deepEqual(m.checks.filter((c) => c.rule === "STEP").map((c) => [c.state, c.measured]), [["N/A", "turned off"]]);
 });
