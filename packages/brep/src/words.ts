@@ -9,7 +9,7 @@ const XY = (z: number): PlaneSpec => ({ origin: [0, 0, z], x: [1, 0, 0], normal:
 
 export function partFromWords(text: string): Feature[] {
   const steps = text.split(/\n|;/).map((t, i) => ({ t: t.trim().toLowerCase(), line: i + 1 })).filter((s) => s.t);
-  if (!steps.length) throw new Error("There is nothing to build: write a step such as \"box 2 x 3 x 4\".");
+  if (!steps.length) throw new Error("There is nothing to build: write a step such as \"box 2 x 3 x 4\"."); // CAD: an example in a message, not a size
   const out: Feature[] = [];
   let h = 0;
   for (const { t, line } of steps) {
@@ -17,7 +17,7 @@ export function partFromWords(text: string): Feature[] {
     const edges = (w: string): EdgeSel => w === "all" ? "all" : w === "vertical" ? { dir: "Z" } : w === "top" ? { plane: "XY", at: h } : w === "bottom" ? { plane: "XY", at: 0 } : fail("edges are all, vertical, top or bottom.");
     let m: RegExpMatchArray | null;
     if ((m = t.match(new RegExp(`^box ${N} x ${N} x ${N}$`)))) {
-      h = num(m[3]!);
+      h = num(m[3]!); // CAD: a regex group number
       if (out.length) fail("the part already has a body.");
       out.push({ op: "extrude", plane: XY(0), region: { outer: { rect: [0, 0, num(m[1]!), num(m[2]!)] } }, depth: h, mode: "new" });
     } else if ((m = t.match(new RegExp(`^cylinder ${N} x ${N}$`)))) {
@@ -27,7 +27,7 @@ export function partFromWords(text: string): Feature[] {
     } else if (/^(box|cylinder)\b/.test(t)) fail("write it as box W x D x H or cylinder D x H.");
     else if (!out.length) fail("start with a box or a cylinder.");
     else if ((m = t.match(new RegExp(`^hole ${N} (through|deep ${N}) at ${N}\\s*,\\s*${N}$`)))) {
-      out.push({ op: "hole", plane: XY(h), x: num(m[4]!), y: num(m[5]!), d: num(m[1]!), depth: m[2] === "through" ? "through" : num(m[3]!) });
+      out.push({ op: "hole", plane: XY(h), x: num(m[4]!), y: num(m[5]!), d: num(m[1]!), depth: m[2] === "through" ? "through" : num(m[3]!) }); // CAD: regex group numbers
     } else if ((m = t.match(new RegExp(`^fillet ${N} on (\\w+) edges$`)))) out.push({ op: "fillet", r: num(m[1]!), edges: edges(m[2]!) });
     else if ((m = t.match(new RegExp(`^chamfer ${N} on (\\w+) edges$`)))) out.push({ op: "chamfer", d: num(m[1]!), edges: edges(m[2]!) });
     else if ((m = t.match(new RegExp(`^shell ${N} open top$`)))) out.push({ op: "shell", thickness: num(m[1]!), open: { plane: "XY", at: h } });
