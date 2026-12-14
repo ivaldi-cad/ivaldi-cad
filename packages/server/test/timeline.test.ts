@@ -34,6 +34,21 @@ test("open up: a part of a design comes back as its feature list, built, each st
   assert.ok(o.steps.every((s) => s.status === "ok" && s.words.length > 0 && s.volume! > 0));
 });
 
+test("measure and section: the built part comes back with its volume, area, box and centre, and a cut face on request", async () => {
+  const opened = (await (await ask({ design: coffee, part: first })).json()) as Answer & { measure: { volume: number; area: number; box: number[]; centre: number[] }; section?: { area: number } | null };
+  const m = opened.measure;
+  assert.ok(m.volume > 0 && m.area > 0 && m.box.length === 6 && m.centre.length === 3);
+  assert.equal(Math.abs(m.volume - opened.steps.at(-1)!.volume!) < 1e-6, true);
+  assert.equal(opened.section, undefined);
+  const mid = (m.box[4]! + m.box[5]!) / 2;
+  const cut = (await (await ask({ features: opened.features, section: { plane: "XY", at: mid } })).json()) as typeof opened;
+  assert.ok(cut.section!.area > 0 && cut.section!.area < m.area);
+  const miss = (await (await ask({ features: opened.features, section: { plane: "XY", at: m.box[5]! + 100 } })).json()) as typeof opened;
+  assert.equal(miss.section, null);
+  const bad = await ask({ features: opened.features, section: { plane: "Q", at: 1 } });
+  assert.equal(bad.status, 400);
+});
+
 test("replay: an edited list is built again; a step that cannot be built says why and the ones after it say they were not built", async () => {
   const opened = (await (await ask({ design: coffee, part: first })).json()) as Answer;
   const list = [...opened.features, { op: "fillet", r: 500, edges: "all" }, { op: "chamfer", d: 0.01, edges: "all" }];

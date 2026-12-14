@@ -136,7 +136,7 @@ function App() {
   // UI step 3: what changed between two versions, as the server's compare answers it (or its refusal), while shown.
   const [changed, setChanged] = useState<{ from: string; to: string; text: string } | null>(null);
   // A part opened up into steps (V1 item 5): the server builds them; a click on a step rolls the part back to it.
-  const [steps, setSteps] = useState<{ part: string; features: unknown[]; steps: StepOut[]; upTo?: number; error?: string } | null>(null);
+  const [steps, setSteps] = useState<{ part: string; features: unknown[]; steps: StepOut[]; upTo?: number; error?: string; measure?: SolidMeasure | null; section?: { area: number } | null } | null>(null);
   // One panel at a time in the timeline's place: What changed, Shop files or Renders.
   const [shopping, setShopping] = useState(false);
   const [rendering, setRendering] = useState(false);
@@ -434,12 +434,12 @@ function App() {
    * "ivaldi compare"'s own words.
    */
   /** Asks the server for a part's steps (opened up from the design) or for a list of steps built again up to a marker. */
-  async function askSteps(part: string, ask: { design: unknown; part: string } | { features: unknown[]; upTo?: number }) {
+  async function askSteps(part: string, ask: { design: unknown; part: string } | { features: unknown[]; upTo?: number; section?: { plane: "XY"; at: number } }) {
     try {
       const r = await fetch("/api/timeline", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ask) });
-      const a = (await r.json()) as { ok: boolean; features?: unknown[]; steps?: StepOut[]; refusal?: string };
+      const a = (await r.json()) as { ok: boolean; features?: unknown[]; steps?: StepOut[]; refusal?: string; measure?: SolidMeasure | null; section?: { area: number } | null };
       if (!a.ok) setSteps({ part, features: [], steps: [], error: `The steps were refused: ${a.refusal}` });
-      else setSteps({ part, features: a.features ?? [], steps: a.steps ?? [], upTo: "upTo" in ask ? ask.upTo : undefined });
+      else setSteps({ part, features: a.features ?? [], steps: a.steps ?? [], upTo: "upTo" in ask ? ask.upTo : undefined, measure: a.measure, section: a.section });
     } catch {
       setSteps({ part, features: [], steps: [], error: NO_ANSWER });
     }
@@ -895,7 +895,7 @@ function App() {
         </ol>
         {rendering && shopFrom && <RenderPanel saved={shopFrom} name={designs[pick]!.name} onClose={() => setRendering(false)} />}
         {shopping && shopFrom && <ShopPanel saved={shopFrom} name={designs[pick]!.name} onClose={() => setShopping(false)} />}
-        {steps && <StepsPanel s={steps} onRollBack={(i) => void askSteps(steps.part, { features: steps.features, upTo: i })} onClose={() => setSteps(null)} />}
+        {steps && <StepsPanel s={steps} onRollBack={(i) => void askSteps(steps.part, { features: steps.features, upTo: i })} onSection={(at) => void askSteps(steps.part, { features: steps.features, ...(steps.upTo !== undefined ? { upTo: steps.upTo } : {}), section: { plane: "XY", at } })} onClose={() => setSteps(null)} />}
         {changed && <section class="changes" aria-label="What changed">
           <header><span>From {changed.from} to {changed.to}</span><button onClick={() => setChanged(null)}>Close</button></header>
           <pre>{changed.text}</pre>
@@ -906,10 +906,12 @@ function App() {
 }
 
 interface StepOut { words: string; status: string; message?: string; volume?: number }
+/** What the server measured of a part as built to the marker (brep measure.ts): inches, box as [x0, x1, y0, y1, z0, z1]. */
+interface SolidMeasure { volume: number; area: number; box: number[] }
 const STEP_STATE: Record<string, string> = { ok: "built", broken: "broken", skipped: "not built", "rolled back": "rolled back" };
 
 /** A part's steps along the timeline: each in words with its state; a click on a step rolls the part back to it. */
-function StepsPanel({ s, onRollBack, onClose }: { s: { part: string; steps: StepOut[]; upTo?: number; error?: string }; onRollBack: (i: number) => void; onClose: () => void }) {
+function StepsPanel({ s, onRollBack, onSection, onClose }: { s: { part: string; steps: StepOut[]; upTo?: number; error?: string; measure?: SolidMeasure | null; section?: { area: number } | null }; onRollBack: (i: number) => void; onSection: (at: number) => void; onClose: () => void }) {
   return (
     <section class="changes steps" aria-label={`Steps of ${s.part}`}>
       <header><span>Steps of {s.part}</span><button onClick={onClose}>Close</button></header>
@@ -922,6 +924,12 @@ function StepsPanel({ s, onRollBack, onClose }: { s: { part: string; steps: Step
             {t.message && <span class="why">{t.message}</span>}
           </li>))}
         </ol>}
+      {s.measure && (
+        <p class="measure" role="status">
+          Volume {s.measure.volume.toFixed(2)} in3, area {s.measure.area.toFixed(2)} in2, box {[0, 1, 2].map((a) => fraction((s.measure!.box[2 * a + 1] ?? 0) - (s.measure!.box[2 * a] ?? 0))).join(" x ")}
+          <label> Cut at height <input type="number" step="0.0625" aria-label="Section height in inches" onChange={(e) => { const v = Number(e.currentTarget.value); if (e.currentTarget.value !== "" && Number.isFinite(v)) onSection(v); }} /></label>
+          {s.section !== undefined && (s.section === null ? " The cut misses the part." : ` Cut face ${s.section.area.toFixed(2)} in2.`)}
+        </p>)}
     </section>
   );
 }
