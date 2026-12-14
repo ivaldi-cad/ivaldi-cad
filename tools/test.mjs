@@ -106,16 +106,11 @@ const walk = (d) => {
 walk(path.join(ROOT, "tests"));
 if (fs.existsSync(path.join(ROOT, "packages"))) walk(path.join(ROOT, "packages"));
 
-// Gerarden's shop data (goldens, job fixtures, rates) comes from a private repo
-// (tools/private-data.mjs, 14 Dec 2026). Without it, the test files that read it, or
-// import a local file that does, are not run: each is named and counts as one skip,
-// and skips fail the run.
-const { privateDataMissing, needsPrivate } = await import("./private-data.mjs");
+// Gerarden's shop data (goldens, job fixtures, rates) lives in a private repo
+// (tools/private-data.mjs, 14 Dec 2026). Its tests are *.private.test.* files that npm run
+// private:pull places here; without the pull they are simply absent. Every test in the public
+// tree reads the neutral fixtures/, so nothing is skipped for want of private data.
 const noPrivate = [];
-if (privateDataMissing()) {
-  for (const f of needsPrivate(files, ROOT)) { noPrivate.push(f); files.splice(files.indexOf(f), 1); }
-  console.log(`NOT HERE (${noPrivate.length} test files skip, and skips fail this run): ${privateDataMissing()}\n${noPrivate.map((f) => `  ﹣ ${f}: private shop data not here`).join("\n")}\n`);
-}
 
 // IVALDI_SHARD="2/3": run every third test file starting at the second, so CI can run the suite as parallel
 // jobs (the type check runs in shard 1 only). Files are sorted first so every job cuts the same list.
