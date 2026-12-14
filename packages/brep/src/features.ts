@@ -94,17 +94,18 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
         if (f.bore && f.bore.d <= f.d) throw new Error(`${name}: a counterbore must be wider than the hole (${f.bore.d} against ${f.d}).`);
         if (f.bore && typeof f.depth === "number" && f.bore.depth >= f.depth) throw new Error(`${name}: a counterbore must not be deeper than the hole (${f.bore.depth} against ${f.depth}).`);
         // The plane's normal points out of the part, so a hole goes along minus normal; "through" starts far outside.
+        // Sketched on the flipped plane, local y runs the other way: negate it so y is the given plane's own y.
         const n = f.plane.normal;
         const shift = (o: Vec3, k: number): Vec3 => o.map((v, j) => v + k * n[j]!) as unknown as Vec3;
         const down: Vec3 = n.map((v) => -v) as unknown as Vec3;
-        const at = (k: number, depth: number, d: number) => drawCircle(d / 2).translate(f.x, f.y).sketchOnPlane(plane({ ...f.plane, normal: down, origin: shift(f.plane.origin, k) })).extrude(depth) as Shape3D;
+        const at = (k: number, depth: number, d: number) => drawCircle(d / 2).translate(f.x, -f.y).sketchOnPlane(plane({ ...f.plane, normal: down, origin: shift(f.plane.origin, k) })).extrude(depth) as Shape3D;
         let t = through ? at(BIG, 2 * BIG, f.d) : at(0, f.depth as number, f.d);
         if (f.bore) t = t.fuse(at(0, f.bore.depth, f.bore.d));
         if (f.sink) {
           // A cone as wide as the sink at the face, narrowing to the hole at the depth its angle gives.
           const run = (f.sink.d - f.d) / 2 / Math.tan((f.sink.angle * Math.PI) / 360);
           if (!(f.sink.d > f.d)) throw new Error(`${name}: a countersink must be wider than the hole (${f.sink.d} against ${f.d}).`);
-          const ring = (k: number, d: number) => drawCircle(d / 2).translate(f.x, f.y).sketchOnPlane(plane({ ...f.plane, normal: down, origin: shift(f.plane.origin, k) })) as Sketch;
+          const ring = (k: number, d: number) => drawCircle(d / 2).translate(f.x, -f.y).sketchOnPlane(plane({ ...f.plane, normal: down, origin: shift(f.plane.origin, k) })) as Sketch;
           t = t.fuse(ring(0, f.sink.d).loftWith([ring(-run, f.d)], { ruled: true }) as Shape3D);
         }
         combine(copiesOf(t, f), "cut");
