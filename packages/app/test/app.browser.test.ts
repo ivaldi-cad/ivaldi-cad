@@ -453,16 +453,36 @@ test("the E key plays the explode; ? shows the keys and Esc closes them; typing 
   await p.keyboard.press("e");
   await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Assemble", undefined, { timeout: 45000 });
   await p.keyboard.press("e");
-  // On CI's software graphics the press right after the first run ends is sometimes lost; press once more if nothing started.
-  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent !== "Assemble", undefined, { timeout: 3000 })
-    .catch(() => p.keyboard.press("e"));
-  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Explode", undefined, { timeout: 45000 })
-    .catch(async (e) => { throw new Error(`${e.message}; the button says ${await p.locator("button.xbtn").textContent()} at ${await p.locator(".xpct").textContent()}`); });
+  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Explode", undefined, { timeout: 45000 });
   // A select has the focus: the key goes to it, not to the tools.
   await p.getByLabel("Section", { exact: true }).focus();
   await p.keyboard.press("e");
   await p.waitForTimeout(200);
   assert.equal(await p.locator("button.xbtn").textContent(), "Explode");
+  await p.close();
+  noErrors();
+});
+
+// 14 Dec 2026, red on every GitHub run: on a slow computer the explode ends in a frame or two, and E pressed the moment
+// the button says Assemble played the explode again, because play() read where the piece was a frame earlier.
+test("E pressed the moment the explode ends puts the piece back together (slow computers)", async () => {
+  const p = await open();
+  await p.locator("button.xbtn").waitFor();
+  await p.locator("body").click({ position: { x: 5, y: 5 } });
+  await p.evaluate(() => {
+    // A slow computer: the piece has only just started to move, and the next frame is already past the end of the play.
+    const frame = window.requestAnimationFrame.bind(window);
+    const slider = document.querySelector<HTMLInputElement>('input[aria-label="Explode amount"]')!;
+    let late = 0, pressed = false;
+    window.requestAnimationFrame = (f) => frame((t) => { if (Number(slider.value) > 0) late = 60000; f(t + late); });
+    const btn = document.querySelector("button.xbtn")!;
+    new MutationObserver(() => {
+      if (btn.textContent === "Assemble" && !pressed) { pressed = true; window.dispatchEvent(new KeyboardEvent("keydown", { key: "e" })); }
+    }).observe(btn, { childList: true, subtree: true, characterData: true });
+  });
+  await p.keyboard.press("e");
+  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Explode", undefined, { timeout: 10000 });
+  assert.equal(await p.getByLabel("Explode amount").inputValue(), "0");
   await p.close();
   noErrors();
 });
