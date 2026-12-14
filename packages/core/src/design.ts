@@ -75,9 +75,12 @@ export function nameText(field: string, s: string): string {
 }
 
 /** A text made safe as one file or folder name: no path, no character Windows refuses, never empty. */
-export const safeName = (s: string): string =>
-  [...s].map((ch) => { const code = ch.codePointAt(0)!; return code === EM_CODE ? "-" : isControl(code) || WINDOWS_REFUSES.includes(ch) ? "_" : ch; }).join("")
+export const safeName = (s: string): string => {
+  const name = [...s].map((ch) => { const code = ch.codePointAt(0)!; return code === EM_CODE ? "-" : isControl(code) || WINDOWS_REFUSES.includes(ch) ? "_" : ch; }).join("")
     .replace(/^[ .]+|[ .]+$/g, "") || "_";
+  // Windows will not make a file or folder called CON, PRN, AUX, NUL, COM1 to COM9 or LPT1 to LPT9, with or without an extension.
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name) ? `_${name}` : name;
+};
 
 const REQUIRED: (keyof Design)[] = ["schema", "customer", "job", "item", "version", "qty", "template", "params", "overrides"];
 
