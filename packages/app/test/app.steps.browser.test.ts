@@ -126,3 +126,24 @@ test("a new step goes in at the marker when the timeline is rolled back", async 
   assert.deepEqual(await p.locator(".timeline [data-step]").evaluateAll((els) => els.map((e) => e.getAttribute("data-step"))), ["Rail A", "Middle Rail", "Rail B"]);
   await p.close();
 });
+
+test("the step buttons also roll back to a step and take one out", async () => {
+  const rail = (name: string, y: number) => ({ kind: "member", name, stock: "tube 1x1 16ga", from: [0, y, 10], to: [24, y, 10] });
+  const f = path.join(data, "Step buttons.json");
+  fs.writeFileSync(f, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Steps", item: "Buttons", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [rail("Rail A", 10), rail("Rail B", 20), rail("Rail C", 30)] }));
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+  await p.goto(url);
+  await p.waitForSelector(".badge");
+  await p.waitForFunction(() => /\d+ parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  await p.locator("input[type=file]").setInputFiles(f);
+  await p.waitForFunction(() => /^3 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  await p.getByLabel("Step to change").selectOption("Rail B");
+  await p.getByRole("button", { name: "Roll back to here" }).click();
+  await p.waitForFunction(() => /^2 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  await p.getByLabel("Roll back to").selectOption({ label: "every step" });
+  await p.getByRole("button", { name: "Take out" }).click();
+  await p.waitForFunction(() => /^2 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  assert.deepEqual(await p.locator(".timeline [data-step]").evaluateAll((els) => els.map((e) => e.getAttribute("data-step"))), ["Rail A", "Rail C"]);
+  await p.close();
+});

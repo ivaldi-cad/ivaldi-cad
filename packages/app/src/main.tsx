@@ -350,9 +350,11 @@ function App() {
     inSight.current = items.map((_, k) => `drawn.${from + k + 1}`);
   }
   /** Move the step called `name` one place earlier or later, or turn it off or on (D6); what core refuses is said in words. */
-  function stepAct(name: string, act: "earlier" | "later" | "off") {
+  function stepAct(name: string, act: "earlier" | "later" | "off" | "here" | "out") {
     const i = drawn.findIndex((x) => x.name === name);
     if (i < 0) return;
+    if (act === "here") { setMarker(i + 1 >= drawn.length ? null : i + 1); say(i + 1 >= drawn.length ? "Showing every step" : `Showing the piece after ${name}`); return; }
+    if (act === "out") { setDrawnDraft(drawn.filter((_, k) => k !== i)); say(`${name} taken out`); return; }
     if (act === "off") {
       const { off: _, ...rest } = drawn[i] as DrawnStep & { off?: boolean };
       const was = (drawn[i] as { off?: boolean }).off === true;
@@ -876,7 +878,7 @@ function App() {
           {drawn.length > 0 && <li class="step-actions" role="group" aria-label="Change a step"><label>Step <select aria-label="Step to change" value={stepPick && drawn.some((x) => x.name === stepPick) ? stepPick : drawn[0]!.name} onChange={(e) => setStepPick((e.target as HTMLSelectElement).value)}>
             {drawn.map((d) => <option value={d.name}>{d.name}</option>)}
           </select></label>
-            {(["earlier", "later", "off"] as const).map((a) => <button class="step" onClick={() => stepAct(stepPick && drawn.some((x) => x.name === stepPick) ? stepPick : drawn[0]!.name, a)}><Icon name="move" />{a === "off" ? "Turn off or on" : `Move ${a}`}</button>)}</li>}
+            {(["earlier", "later", "off", "here", "out"] as const).map((a) => <button class="step" onClick={() => stepAct(stepPick && drawn.some((x) => x.name === stepPick) ? stepPick : drawn[0]!.name, a)}><Icon name="move" />{{ earlier: "Move earlier", later: "Move later", off: "Turn off or on", here: "Roll back to here", out: "Take out" }[a]}</button>)}</li>}
           {versions.length > 0 && <li class="versions"><ol aria-label="Versions">
             {versions.map((v) => <li><button class={v.i === pick ? "step version on" : "step version"} aria-current={v.i === pick ? "step" : undefined}
               title={`Open ${designs[v.i]!.name}`} onClick={() => { if (v.i !== pick && mayLeave()) setPick(v.i); }}><Icon name="version" />{v.version}</button></li>)}
