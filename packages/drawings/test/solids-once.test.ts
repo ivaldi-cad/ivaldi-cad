@@ -9,7 +9,7 @@ import { exportsOf } from "@gerarden-cad/shop";
 import { initKernel, solids, solidsMade } from "@gerarden-cad/brep";
 import { approvalSet, shopDrawingSet } from "@gerarden-cad/drawings";
 
-const KING = path.resolve(import.meta.dirname, "../../../goldens/beds/codey-king-v1r2.design.json");
+const KING = path.resolve(import.meta.dirname, "../../../fixtures/beds/king.design.json");
 // A small solid-grey PNG in place of the renderer's cover (the cover test covers that).
 const COVER = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64"));
 

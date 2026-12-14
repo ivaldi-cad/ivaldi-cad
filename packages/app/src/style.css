@@ -86,7 +86,8 @@ th, td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line
 .views select { padding: 4px 6px; }
 /* One row of tabs (UI critique 13 Dec 2026, finding 4): tighter padding, and a scroll, never a second row, if the panel is narrow. */
 .tabs { display: flex; gap: 0; margin-bottom: 10px; flex-wrap: nowrap; overflow-x: auto; border: 1px solid var(--line); border-radius: 7px; max-width: 100%; width: fit-content; }
-.tabs button { flex: none; padding-left: 7px; padding-right: 7px; font-size: 14px; white-space: nowrap; }
+/* shortcut: 5 px sides fit the seven plain tab names in the 470 px panel up to DejaVu Sans, Linux's wide system face (7 px cut the last tab off by 14 px there); a wider face or counted names scroll the row. Upgrade when the UI ships its own face. */
+.tabs button { flex: none; padding-left: 5px; padding-right: 5px; font-size: 14px; white-space: nowrap; }
 .tabs button { border: 0; border-radius: 0; border-right: 1px solid var(--line); }
 .tabs button:last-child { border-right: 0; }
 .tabs button { border-bottom: 3px solid transparent; }

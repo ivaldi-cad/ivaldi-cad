@@ -10,6 +10,9 @@
 /** A test that sets no limit of its own gets 10 minutes: the app test took 137 s with every core busy (8 Dec 2026). */
 export const HANG = 600_000;
 
+/** The browser app test files (about 60 tests each, 10 to 18 s each on a 2 core runner) get 30 minutes: at 10 they were cut off with every test passing (CI, 14 Dec 2026). */
+export const BROWSER = 1_800_000;
+
 /** Every limit the tests in a test file's source set themselves: test("name", { timeout: n }, ...), in ms. */
 export function ownLimits(source) {
   return [...source.matchAll(/^test\([^\n]*?\{\s*timeout:\s*(\d+)\s*\}/gm)].map((m) => Number(m[1]));
@@ -26,10 +29,11 @@ export function fileLimit(source) {
  * under the longest of their file limits.
  */
 export function runsOf(files, read) {
-  const plain = [], timed = [];
-  for (const f of files) (ownLimits(read(f)).length ? timed : plain).push(f);
+  const plain = [], timed = [], browser = [];
+  for (const f of files) (/\.browser\.test\.ts$/.test(f) ? browser : ownLimits(read(f)).length ? timed : plain).push(f);
   return [
     { files: plain, limit: HANG },
+    { files: browser, limit: Math.max(BROWSER, ...browser.map((f) => fileLimit(read(f)))) },
     { files: timed, limit: Math.max(HANG, ...timed.map((f) => fileLimit(read(f)))) },
   ].filter((r) => r.files.length);
 }

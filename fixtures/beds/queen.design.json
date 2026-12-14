@@ -1,0 +1,15 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Client A",
+  "job": "Fixture beds",
+  "item": "Bed Queen 62.5x85",
+  "version": "v1 r2",
+  "qty": 2,
+  "template": "bed.picket@1",
+  "params": {
+    "size": "queen",
+    "foot_h": 24,
+    "finish": "gold-satin"
+  },
+  "overrides": []
+}

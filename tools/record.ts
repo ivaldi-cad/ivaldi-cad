@@ -5,7 +5,7 @@
 // Usage: node tools/record.ts <design|correction|customer-change|approval> <design.json> --by "Name" --why "..." [--set "<approval PDF file name>"]
 //        node tools/record.ts history <job name | design.json>
 //        node tools/record.ts backup   (copies every job record to the company Drive; each entry is also copied as it is made)
-// Example: node tools/record.ts correction goldens/beds/codey-king-v1r2.design.json --by Brandon --why "Footboard posts 1/8 short"
+// Example: node tools/record.ts correction fixtures/beds/king.design.json --by Brandon --why "Footboard posts 1/8 short"
 import fs from "node:fs";
 import { Refusal, type Design } from "@gerarden-cad/core";
 import { backupAll, backupDir, changeText, dataDir, history, jobName, recordChange, recordCheck, recordDesign, type Change, type Entry } from "../packages/server/src/journal.ts";

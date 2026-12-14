@@ -19,10 +19,10 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const SERVER = path.join(ROOT, "packages/mcp/src/server.ts");
-const KING = path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json");
+const KING = path.join(ROOT, "fixtures/beds/king.design.json");
 const EM_DASH = String.fromCharCode(0x2014);
 const HOLDER = "A test holding the card";
-const PREFIX = "Rendering the front view of codey-king-v1r2.design.json in Blender: ";
+const PREFIX = "Rendering the front view of king.design.json in Blender: ";
 
 const ROOT_TMP = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-mcp-turn-"));
 const temp = () => fs.mkdtempSync(path.join(ROOT_TMP, "t-"));

@@ -9,7 +9,7 @@ import { csv, dxfText, laserPack, profile } from "@gerarden-cad/shop";
 import { csvCell } from "../src/csvcell.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const KING = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json"), "utf8"));
+const KING = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/king.design.json"), "utf8"));
 
 test("H3: a DXF comment with line breaks stays one 999 line, and the file keeps only its own entities", () => {
   const { parts } = buildDesign(KING);

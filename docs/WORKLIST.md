@@ -13,6 +13,8 @@ Dave (screenshots) before the next step starts; while waiting, work the shop ite
 The house rules in `CLAUDE.md` hold for every item: tests before fixes, no skips, no re-blessed goldens, no invented
 construction, costs on the server only, no outside accounts or installs without Dave's yes.
 
+> **14 Dec 2026, the reset.** The order of work is the stage table in `STATUS.md` (the map). Take items only from the current stage; one item per run; a branch named `claude/<item id>-<slug>` claims it.
+
 Status words: `done`, `next` (take this first), `open`, `blocked` (says on what), `Dave` (needs his answer).
 
 ---
@@ -123,6 +125,7 @@ Dave: "Remember a flushed out CAD and Sheet metal program is our goal here. We j
 | H3 | Desktop app for Windows and Linux (a wrapper around the same app) | Needs Dave's yes (outside software) | Dave |
 | H4 | Headless and the web service: build, check and export over an API, for the bed configurator | The configurator's calls answered; no cost leaks | Dave (hosting) |
 | H5 | Security fixes 1, 2 and 6 from `docs/security-review-2026-12-12.md` (sign-in, host checks, queue limits) | Before anything is hosted | fix 6 done (13 Dec): one shop and one render at a time, the server answers while shop files are made; fixes 1 and 2 wait on Dave (a host and a sign-in service), before H4 |
+| H6 | Whole-room builder on the furniture site (Dave, 14 Dec 2026): pick a starting card per piece (bed, media center, end tables, cabinets and the rest we offer), change it inside the house rules, put the whole room in one cart; pieces in a room share wood, steel and finish | Two pieces in one cart build, check and price through H4; a change outside the rules is refused and points the customer to a custom quote | after H4 and the bed site |
 
 ## I. Step 8: ready for others (only after Gerarden's own use is proven)
 
