@@ -9,7 +9,7 @@ import path from "node:path";
 import { buildDesign, caseGoods, consoleCase, SCHEMA, TEMPLATES, type Design } from "../src/index.ts";
 import { Refusal } from "../src/design.ts";
 
-const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.case.json"), "utf8")).params;
 const design = (params: Record<string, unknown>): Design => ({ schema: SCHEMA, customer: "Client D", job: "Mae Media Console", item: "Console", version: "v3 r7", qty: 1, template: consoleCase.ID, params, overrides: [] });
 
 test("the console is a template: case.console@1 builds Client D's console from a design file, part for part as the case builder does", () => {

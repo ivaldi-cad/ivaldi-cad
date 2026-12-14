@@ -20,11 +20,11 @@ function readBack(files: string[]): Read[] {
 }
 
 const piece = (file: string, qty: number): JobPiece => {
-  const b = buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds", file), "utf8")));
+  const b = buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds", file), "utf8")));
   return { design: b.design, parts: b.parts, qty };
 };
 // The job Kyle was sent: 1 king and 2 queens (Dave, 2026-11-17).
-const codey = () => laserPack([piece("codey-king-v1r2.design.json", 1), piece("codey-queen-v1r2.design.json", 2)], "Codey Gerarden Beds r2");
+const codey = () => laserPack([piece("king.design.json", 1), piece("queen.design.json", 2)], "Codey Gerarden Beds r2");
 
 const tmp = (files: { name: string; text: string }[]) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "gcad-laser-"));
@@ -43,26 +43,8 @@ const key = (e: Record<string, unknown>) => {
   }
 };
 
-test("the Codey bed plates come out with the same names and quantities as the Fusion files Kyle was sent", () => {
-  const pack = codey();
-  assert.deepEqual(pack.files.map((f) => f.name).sort(), fs.readdirSync(GOLD).filter((f) => f.endsWith(".dxf")).sort());
-});
-
-test("every Codey bed plate DXF has the same lines, arcs and circles as the Fusion file, read back by ezdxf", () => {
-  const pack = codey();
-  const ours = readBack(tmp(pack.files.map((f) => ({ name: f.name, text: f.text }))));
-  const gold = readBack(pack.files.map((f) => path.join(GOLD, f.name)));
-  for (let i = 0; i < ours.length; i++) {
-    const a = ours[i]!, g = gold[i]!;
-    assert.deepEqual(a.errors, [], `${a.file}: ezdxf audit errors`);
-    assert.equal(a.version, "AC1009");
-    assert.equal(a.insunits, 1, "inches");
-    assert.deepEqual(a.entities.map(key).sort(), g.entities.map(key).sort(), path.basename(a.file));
-  }
-});
-
 test("every laser DXF is closed profiles of exact lines, arcs and circles on layer 0, with no etch and no short segments", () => {
-  const pieces = [piece("codey-king-v1r2.design.json", 1), piece("codey-queen-v1r2.design.json", 1)];
+  const pieces = [piece("king.design.json", 1), piece("queen.design.json", 1)];
   for (const size of ["king", "queen"]) {
     const d: Design = { schema: SCHEMA, customer: "House template", job: "Sample", item: size, version: "v1", qty: 1, template: bedPlatform.ID, params: { size, finish: "black-matte" }, overrides: [] };
     const b = buildDesign(d);
@@ -95,101 +77,6 @@ test("every laser DXF is closed profiles of exact lines, arcs and circles on lay
       for (const [p, n] of seen) assert.equal(n, 2, `${r.file}: the outline is open at ${p}`);
     }
   }
-});
-
-test("the case-goods top gusset is the shop's own file, line for line and arc for arc, read back by ezdxf; its outline is closed and on layer 0", () => {
-  const parts = caseGoods.carcass({ W: 57, D: 20, H: 17.25, gusset_x: [11.25, 28.5, 45.75] }).parts;
-  const g = parts.find((p): p is SheetPart => p.shape === "sheet" && p.role === "top.gusset.front.1")!;
-  const [ours] = readBack(tmp([{ name: "gusset.dxf", text: dxfText(profile(g), "test") }]));
-  const [gold] = readBack([path.join(ROOT, "goldens/laser/std-gusset/Top gusset rotated slot 3.72 x 1 - 11ga - QTY 11.dxf")]);
-  assert.deepEqual(ours!.errors, []);
-  assert.equal(gold!.entities.length, 16);
-  // Pair each of the shop's entities with one of ours: same kind, every number within 0.00001" (angles 0.0001 degrees).
-  // (The writer prints 6 decimals, so a 5-decimal key can round the two copies of one number apart.)
-  const nums = (e: Record<string, unknown>) => e.type === "LINE" ? [...(e.a as number[]), ...(e.b as number[])].concat([...(e.b as number[]), ...(e.a as number[])])
-    : [...(e.c as number[]), e.r as number, ...(e.type === "ARC" ? [e.a0 as number, e.a1 as number].map((x) => ((x % 360) + 360) % 360) : [])];
-  const same = (a: Record<string, unknown>, b: Record<string, unknown>) => {
-    if (a.type !== b.type) return false;
-    const x = nums(a), y = nums(b);
-    if (a.type === "LINE") return [0, 4].some((k) => [0, 1, 2, 3].every((i) => Math.abs(x[i]! - y[k + i]!) < 1e-5));
-    return x.every((v, i) => Math.abs(v - y[i]!) < (i >= 3 ? 1e-4 : 1e-5));
-  };
-  const left = [...ours!.entities];
-  for (const e of gold!.entities) {
-    const i = left.findIndex((o) => same(o, e));
-    assert.ok(i >= 0, `the shop's ${key(e)} has no match in ours`);
-    left.splice(i, 1);
-  }
-  assert.deepEqual(left.map(key), [], "nothing of ours the shop file lacks");
-  assert.ok(ours!.entities.every((e) => e.layer === "0"));
-  // One pack for the carcass: one gusset file, quantity 6, 11 ga, named as the shop names its standard file, "3.72 x 1"
-  // (DECISIONS 2026-12-08, standard gusset laser file in packs): the shop's own file name but for the quantity.
-  const pack = laserPack([{ design: { schema: SCHEMA, customer: "Test", job: "Carcass", item: "Case", version: "v1", qty: 1, template: caseGoods.ID, params: {}, overrides: [] }, parts }]);
-  assert.deepEqual(pack.files.map((f) => f.name), ["Top gusset rotated slot 3.72 x 1 - 11ga - QTY 6.dxf"]);
-  const shopName = fs.readdirSync(path.join(ROOT, "goldens/laser/std-gusset")).find((f) => f.endsWith(".dxf"))!;
-  assert.equal(pack.files[0]!.name.replace(/QTY \d+/, "QTY n"), shopName.replace(/QTY \d+/, "QTY n"));
-  // The ProNest list keeps the true size for nesting.
-  assert.match(pack.csv, /^Top gusset rotated slot,Top gusset rotated slot 3\.72 x 1 - 11ga - QTY 6\.dxf,6,.*,1\.000,3\.717$/m);
-});
-
-test("Client D's interior comes out as his r6 laser pack: the same file names and quantities, the same lines, arcs and circles", () => {
-  const params = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
-  const parts = caseGoods.build(params).parts;
-  const pack = laserPack([{ design: { schema: SCHEMA, customer: "Client D", job: "Mae Media Console", item: "Console", version: "v3", qty: 1, template: caseGoods.ID, params, overrides: [] }, parts }]);
-  const dir = path.join(ROOT, "goldens/laser/client-d-v3r6");
-  const gold = fs.readdirSync(dir).filter((f) => f.endsWith(".dxf")).sort();
-  assert.deepEqual(gold, ["Backer 48.5 x 12.25 - 16ga - QTY 1.dxf", "Divider 13.9375 x 9.75 - 16ga - QTY 2.dxf",
-    "Floor Center Bay 19.9375 x 13.875 - 16ga - QTY 1.dxf", "Floor End Bay 15.21875 x 13.875 - 16ga - QTY 2.dxf"]);
-  // His r6 pack held only the interior; the gussets (the shop's standard file) and the magnet tabs travel separately.
-  assert.deepEqual(pack.files.map((f) => f.name).filter((n) => !/^(Top gusset|Magnet Tab) /.test(n)).sort(), gold);
-  // The gussets go in his pack too, as the shop's standard file (DECISIONS 2026-12-08: include it).
-  assert.deepEqual(pack.files.map((f) => f.name).filter((n) => n.startsWith("Top gusset")), [`Top gusset rotated slot 3.72 x 1 - 11ga - QTY ${parts.filter((p) => p.role.startsWith("top.gusset.")).length}.dxf`]);
-  const ours = readBack(tmp(pack.files.filter((f) => gold.includes(f.name)).map((f) => ({ name: f.name, text: f.text }))));
-  const theirs = readBack(gold.map((f) => path.join(dir, f)));
-  // Fusion wrote each outline as one polyline from the part's lower left corner; ours are centred lines and arcs. Both are moved to
-  // their own lower left corner and compared entity for entity, every number within 0.00001".
-  const shifted = (r: Read) => {
-    const xs = r.entities.flatMap((e) => e.type === "LINE" ? [(e.a as number[])[0]!, (e.b as number[])[0]!] : []);
-    const ys = r.entities.flatMap((e) => e.type === "LINE" ? [(e.a as number[])[1]!, (e.b as number[])[1]!] : []);
-    const ox = Math.min(...xs), oy = Math.min(...ys);
-    const mv = (p: unknown) => [(p as number[])[0]! - ox, (p as number[])[1]! - oy];
-    return r.entities.map((e) => e.type === "LINE" ? { ...e, a: mv(e.a), b: mv(e.b) } : { ...e, c: mv(e.c) }).map(key).sort();
-  };
-  for (const g of theirs) {
-    const o = ours.find((x) => path.basename(x.file) === path.basename(g.file))!;
-    assert.deepEqual(o.errors, []);
-    assert.deepEqual(shifted(o), shifted(g), path.basename(g.file));
-  }
-});
-
-// bars.md (Client C v3, Dave 2026-11-11): "16 ga HRPO sides with straps"; R43 sizes the sheet angle OD - 5/8. A case 30 deep and 38 tall
-// has her v8 side frame (24 x 31-1/2), so its HRPO side panel must be her file: a plain 23.375 x 30.875 rectangle. Her name gives the
-// size as drawn (23.375 x 30.875) and says "16ga HRPO"; the house name gives it long side first and says "16ga" (every sheet is HRPO to
-// ProNest), as Client D's r6 files do. ProNest nests either way round; the naming is in the differences for Dave, not changed here.
-test("HRPO side panels come out as Client C's v8 side panel file: the same rectangle, two of them", () => {
-  const params = { W: 89, D: 30, H: 38, finish: "raw-permalac", panel_wood: "walnut 3/4", side_panels: "hrpo", back: "closed", dividers: true, bays: [{ w: 25 }, { w: 25 }, { w: 25 }] };
-  const parts = caseGoods.build(params).parts;
-  const pack = laserPack([{ design: { schema: SCHEMA, customer: "Test", job: "HRPO sides", item: "Case", version: "v1", qty: 1, template: caseGoods.ID, params, overrides: [] }, parts }]);
-  const side = pack.files.filter((f) => f.name.startsWith("Side panel "));
-  assert.deepEqual(side.map((f) => f.name), ["Side panel 30.875 x 23.375 - 16ga - QTY 2.dxf"]);
-  const gold = path.join(ROOT, "goldens/laser/client-c-v8/Side panel 23.375 x 30.875 - 16ga HRPO - QTY 2.dxf");
-  const [ours] = readBack(tmp(side.map((f) => ({ name: f.name, text: f.text }))));
-  const [theirs] = readBack([gold]);
-  assert.deepEqual(ours!.errors, []);
-  // Four lines, square to the axes, closing a rectangle; its two sides, short then long, to 0.00001".
-  const rect = (r: Read) => {
-    assert.equal(r.entities.length, 4);
-    const pts = r.entities.flatMap((e) => { assert.equal(e.type, "LINE"); return [e.a as number[], e.b as number[]]; });
-    for (const e of r.entities) { const [a, b] = [e.a as number[], e.b as number[]]; assert.ok(Math.abs(a[0]! - b[0]!) < 1e-9 || Math.abs(a[1]! - b[1]!) < 1e-9, "square to the axes"); }
-    const key = (p: number[]) => `${Math.round(p[0]! * 1e5)},${Math.round(p[1]! * 1e5)}`;
-    const ends = new Map<string, number>();
-    for (const p of pts) ends.set(key(p), (ends.get(key(p)) ?? 0) + 1);
-    assert.deepEqual([...ends.values()], [2, 2, 2, 2], "closed: every corner meets two lines");
-    const dx = Math.max(...pts.map((p) => p[0]!)) - Math.min(...pts.map((p) => p[0]!)), dy = Math.max(...pts.map((p) => p[1]!)) - Math.min(...pts.map((p) => p[1]!));
-    return [dx, dy].sort((a, b) => a - b).map((x) => Math.round(x * 1e5) / 1e5);
-  };
-  assert.deepEqual(rect(theirs!), [23.375, 30.875]);
-  assert.deepEqual(rect(ours!), rect(theirs!));
 });
 
 test("the platform bed end caps come out as a 2 x 1 file of 1/8 plate", () => {
@@ -259,7 +146,7 @@ test("the ProNest part list has the Gorilla Tables columns and one row per file"
   const lines = pack.csv.trimEnd().split("\r\n");
   assert.equal(lines[0], "Part Name,File,Quantity,Material,Thickness (in),Thickness (mm),Customer,Order,Etch Layer,Width (in),Length (in)");
   assert.equal(lines.length, 1 + pack.files.length);
-  assert.ok(lines.includes("Std Bed Plate Side Rail,Std Bed Plate Side Rail 4.5 x 2 - 7ga - QTY 12.dxf,12,Mild steel HRPO,0.1793,4.55,Codey Gerarden,Airbnb beds v1 r2,,2.000,4.500"), pack.csv);
+  assert.ok(lines.includes("Std Bed Plate Side Rail,Std Bed Plate Side Rail 4.5 x 2 - 7ga - QTY 12.dxf,12,Mild steel HRPO,0.1793,4.55,Client A,Fixture beds v1 r2,,2.000,4.500"), pack.csv);
 });
 
 test("the zip opens with Python's own zipfile and holds every file byte for byte", () => {

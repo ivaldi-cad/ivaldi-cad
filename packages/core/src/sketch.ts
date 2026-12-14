@@ -91,6 +91,31 @@ function checkItem(what: string, id: string, o: unknown, points: Record<string, 
   }
 }
 
+/** The lock's words, for the status line ("l1 is level"). */
+export function lockWords(k: SketchLock): string {
+  const kind = (Object.keys(k) as (LockKind | "value")[]).find((x) => x !== "value") as LockKind;
+  const v = k[kind], list = Array.isArray(v) ? v : [v], v1 = list[0], value = k.value;
+  const [a, b, c] = list;
+  switch (kind) {
+    case "horizontal": return `${v1} is level`;
+    case "vertical": return `${v1} is plumb`;
+    case "fixed": return `${v1} is fixed`;
+    case "coincident": return `${a} and ${b} are together`;
+    case "on": return `${a} is on ${b}`;
+    case "parallel": return `${a} and ${b} are parallel`;
+    case "square": return `${a} is square to ${b}`;
+    case "equal": return `${a} and ${b} are equal`;
+    case "tangent": return `${a} and ${b} are tangent`;
+    case "symmetric": return `${a} and ${b} mirror each other about ${c}`;
+    case "midpoint": return `${a} is the middle of ${b}`;
+    case "size": return `${v1} is ${value}`;
+    case "distance": return `${a} is ${value} from ${b}`;
+    case "across": return `${b} is ${value} across from ${a}`;
+    case "up": return `${b} is ${value} up from ${a}`;
+    case "angle": return `${a} is at ${value} degrees to ${b}`;
+  }
+}
+
 /** Every kind of lock, in the order a person meets them. */
 export const LOCK_KINDS: readonly LockKind[] = ["horizontal", "vertical", "fixed", "coincident", "on", "parallel", "square", "equal", "tangent", "symmetric", "midpoint", "size", "distance", "across", "up", "angle"];
 const LOCK_SAID: Said = { level: ["horizontal"], plumb: ["vertical"], perpendicular: ["square"], length: ["size"], diameter: ["size"], radius: ["size"], dimension: ["size"] };

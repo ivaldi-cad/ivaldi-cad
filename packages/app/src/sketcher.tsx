@@ -3,7 +3,8 @@
 // move and which locks fight; a point is dragged through the locks, so it goes only where they let it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
-import { newSketch, rectangle } from "@gerarden-cad/core/sketch-tools";
+import { newSketch, rectangle, addLock, removeLock } from "@gerarden-cad/core/sketch-tools";
+import { lockWords, LOCK_KINDS, type LockKind } from "@gerarden-cad/core/sketch";
 
 interface Solved { status: string; message: string; loose: string[]; fights: string[] }
 const NO_SOLVER = "The app could not get an answer from its server. Try again.";
@@ -41,6 +42,10 @@ export function Sketcher({ sketches, onPut, onNew, onTakeOut }: {
 function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: DrawnSketch, now: DrawnSketch) => void; onTakeOut: () => void }) {
   const [said, setSaid] = useState<Solved | null>(null);
   const [error, setError] = useState("");
+  const [lockMsg, setLockMsg] = useState("");
+  const [kind, setKind] = useState<LockKind>("horizontal");
+  const [on, setOn] = useState("");
+  const [value, setValue] = useState("");
   const drag = useRef<{ point: string; busy: boolean; last: [number, number] | null } | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   const key = JSON.stringify(s);
@@ -86,6 +91,14 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
     if (span <= 0) span += 2 * Math.PI;
     return `M${X(a[0])},${Y(a[1])} A${r},${r} 0 ${span > Math.PI ? 1 : 0} 0 ${X(b[0])},${Y(b[1])}`;
   };
+  // shortcut: locks are added by typing the ids they name (l1, or p1 p2); picking them on the drawing comes with the drawing tools (plan 3).
+  const put = (f: () => DrawnSketch) => { try { const now = f(); setLockMsg(""); onPut(s, now); } catch (e) { setLockMsg(e instanceof Error ? e.message : String(e)); } };
+  const addOne = () => {
+    const ids = on.trim().split(/[\s,]+/).filter(Boolean), n = Number(value);
+    put(() => addLock(s, { [kind]: ["horizontal", "vertical", "fixed", "size"].includes(kind) ? ids[0] ?? "" : ids, ...(value.trim() !== "" && Number.isFinite(n) ? { value: n } : {}) }).sketch);
+    setOn(""); setValue("");
+  };
+  const fights = new Set(said?.fights ?? []);
   const ratio = Math.max(w / 300, h / 220);
   const dot = 5 * ratio;
   return (
@@ -108,7 +121,19 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
             onPointerUp={() => { drag.current = null; }} />
         ))}
       </svg>
-      {error ? <p class="error" role="alert">{error}</p> : <p class={said?.status === "solved" ? "solved" : said ? "solved bad" : "solved"} role="status">{said ? said.message : "Solving..."}</p>}
+      {error ? <p class="error" role="alert">{error}</p> : said && said.status !== "solved" ? <p class="solved bad" role="alert">{said.message}</p> : <p class="solved" role="status">{said ? said.message : "Solving..."}</p>}
+      <ul class="locks" aria-label="Locks">
+        {Object.entries(s.locks ?? {}).map(([id, k]) => (
+          <li key={id} class={fights.has(id) ? "fights" : ""}><span>{lockWords(k)}</span><button aria-label={`Remove lock ${id}`} onClick={() => put(() => removeLock(s, id))}>Remove</button></li>
+        ))}
+      </ul>
+      <div class="lock-add">
+        <select aria-label="Lock kind" value={kind} onChange={(e) => setKind((e.target as HTMLSelectElement).value as LockKind)}>{LOCK_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}</select>
+        <input aria-label="Lock on" placeholder="l1 or p1 p2" value={on} onInput={(e) => setOn((e.target as HTMLInputElement).value)} />
+        <input aria-label="Lock value" placeholder="size" inputMode="decimal" value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} />
+        <button onClick={addOne}>Add lock</button>
+      </div>
+      {lockMsg && <p class="error" role="alert">{lockMsg}</p>}
     </div>
   );
 }

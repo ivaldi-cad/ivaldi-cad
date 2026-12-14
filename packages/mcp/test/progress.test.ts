@@ -27,8 +27,8 @@ const ROOT = path.resolve(import.meta.dirname, "../../..");
 const SERVER = path.join(ROOT, "packages/mcp/src/server.ts");
 // A picket bed: its shop files (with its drawing set) take about 14 s on a busy PC, the smallest
 // shop job that is still well past the limit. A platform bed's (no drawing set yet) take about 5 s.
-const KING = path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json");
-const QUEEN = path.join(ROOT, "goldens/beds/codey-queen-v1r2.design.json");
+const KING = path.join(ROOT, "fixtures/beds/king.design.json");
+const QUEEN = path.join(ROOT, "fixtures/beds/queen.design.json");
 const EM_DASH = String.fromCharCode(0x2014);
 /** The client's time limit in these tests: short, but 20 beats long. */
 const LIMIT = 5000;

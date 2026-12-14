@@ -31,6 +31,7 @@ import { PartMenu } from "./menu.tsx";
 import { Members, newFrame, newMember } from "./member.tsx";
 import { newPlate, PATTERN, Sketch, type PickedOn, type PlateEd } from "./sketch.tsx";
 import { differs, editor, HELD, type Ed, type Update } from "./boxes.tsx";
+import { dropWork, findWork, keepWork, type Work } from "./rescue.ts";
 import { ask, checkLine, failingFirst, plainNames, serverWords, UNREACHABLE, WHO } from "./words.ts";
 
 /** saved: the design's place in the data folder, for one the app or ivaldi saved. */
@@ -67,7 +68,8 @@ function App() {
   const say = (text: string) => {
     newsTimer.current.forEach(clearTimeout);
     setNews("");
-    newsTimer.current = [setTimeout(() => setNews(text), 50), setTimeout(() => setNews(""), 4000)];
+    // The 4 s start when the words show, not when they are said: set together, a computer busy for 4 s ran both at once.
+    newsTimer.current = [setTimeout(() => { setNews(text); newsTimer.current = [setTimeout(() => setNews(""), 4000)]; }, 50)];
   };
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("checks");
@@ -176,6 +178,11 @@ function App() {
 
   // The design as changed: built at once; a change the template refuses keeps the last good piece on screen.
   const base = designs[pick]?.design as { customer?: string; item?: string; template?: string; params?: Record<string, unknown>; drawn?: Drawn[] } | undefined;
+  // Autosave (pain points row 2): unsaved changes are kept in this browser as they are made; after a crash the next open offers them back.
+  const rescueKey = `${designs[pick]?.name ?? ""}|${designs[pick]?.saved ?? ""}`;
+  const [rescue, setRescue] = useState<Work | null>(null);
+  useEffect(() => { setRescue(designs[pick] ? findWork(localStorage, rescueKey) : null); }, [rescueKey]);
+  useEffect(() => { keepWork(localStorage, rescueKey, { draft, drawn: drawnDraft }); }, [draft, drawnDraft]);
   // The template's settings, each with the words on its box: a refusal names a setting as its box does (UX-04, final review).
   const info = templates.find((t) => t.id === base?.template);
   const settings = info?.params ?? [];
@@ -350,7 +357,7 @@ function App() {
       return o === e.orig ? e : { ...e, orig: o ?? null };
     };
     setPlateEd((e) => back(e)); setMemberEd((e) => back(e));
-    setDraft({}); setDrawnDraft(null);
+    setDraft({}); setDrawnDraft(null); dropWork(localStorage, rescueKey);
   };
   // The parts being drawn, shown in the view as ghosts (QA UX-01), made by the worker; the newest ask is the one kept.
   const ghostList = useMemo(() => [...(plateEd ? [plateEd.item] : []), ...(memberEd ? [memberEd.item] : []), ...frameMade.ms], [plateEd?.item, memberEd?.item, frameMade]);
@@ -395,6 +402,7 @@ function App() {
       setError(`Saved as ${a.version ?? "the next version"}, but the app could not get the list of designs back from its server. Reload the page to open it.`);
       return a;
     }
+    dropWork(localStorage, rescueKey);
     carry.current = sent;
     const extra = designs.filter((x) => x.name.endsWith("(opened)"));
     const all = [...d, ...extra];
@@ -518,7 +526,7 @@ function App() {
   // takes them in its own effect above, after it is shown.
   useLayoutEffect(() => { viewer.current?.hide(hidden); }, [hidden, model]);
   useEffect(() => { viewer.current?.section(axis || null, at); }, [axis, at, model]);
-  useEffect(() => { viewer.current?.explode(apart); apartRef.current = apart; if (apart > 0 && fresh) { setFresh(false); store("ivaldi.explodeUsed", "yes"); } }, [apart, model]);
+  useEffect(() => { viewer.current?.explode(apart); if (apart > 0 && fresh) { setFresh(false); store("ivaldi.explodeUsed", "yes"); } }, [apart, model]);
   useEffect(() => { viewer.current?.measure(measuring); setMeasured(null); if (measuring) setFacing(false); }, [measuring]);
   // The saved copy of the plate being edited sits where the plate is drawn: a face is picked through it (D1 review R1). Found
   // by its name, as the part menu finds a drawn part (QA review R5).
@@ -542,7 +550,9 @@ function App() {
     const dur = 250 + 3200 * Math.abs(to - from), t0 = performance.now();
     const step = (now: number) => {
       const k = Math.min(1, (now - t0) / dur);
-      setApart(from + (to - from) * k);
+      // The ref is written here and at the slider, never from an effect: an effect runs after the paint, or at the
+      // start of the next render, so on a slow computer it put back where the piece was a frame ago.
+      setApart(apartRef.current = from + (to - from) * k);
       if (k >= 1) { playRef.current = null; setPlaying(null); return; }
       playRef.current = { to, raf: requestAnimationFrame(step) };
     };
@@ -661,7 +671,7 @@ function App() {
             <button class={`tool xbtn${fresh ? " fresh" : ""}${playing ? " on" : ""}`} aria-pressed={!!playing}
               title={playing ? "Stop here (E)" : xTo ? "Take the piece apart (E)" : "Put the piece back together (E)"} onClick={play}><Icon name={playing ? "stop" : xTo ? "explode" : "assemble"} /><span>{xLabel}</span></button>
             <input type="range" aria-label="Explode amount" min={0} max={1} step={0.01} value={apart} aria-valuetext={`${Math.round(apart * 100)}%`}
-              onInput={(e) => { stopPlay(); setApart(Number((e.target as HTMLInputElement).value)); }} />
+              onInput={(e) => { stopPlay(); setApart(apartRef.current = Number((e.target as HTMLInputElement).value)); }} />
             <span class="xpct">{Math.round(apart * 100)}%</span>
           </div>
           <span class="label">Design</span>
@@ -764,6 +774,11 @@ function App() {
         <aside>
           <nav class="tabs" role="tablist" aria-label="Side panel">{tabs.map(([t, label]) => <button role="tab" aria-selected={tab === t} class={tab === t ? "on" : ""} onClick={() => setTab(t)}>{label}</button>)}</nav>
           <h2 class="sr-only">{tabs.find(([t]) => t === tab)![1].replace(/ \(.*\)$/, "")}</h2>
+          {rescue && changes === 0 && (
+            <p class="note" role="status">Unsaved changes from before the app closed.{" "}
+              <button onClick={() => { setDraft(rescue.draft as Draft); setDrawnDraft(rescue.drawn as Drawn[] | null); setRescue(null); }}>Restore</button>{" "}
+              <button onClick={() => { dropWork(localStorage, rescueKey); setRescue(null); }}>Discard</button></p>
+          )}
           {(error || buildError || workerErr) && <p class="error" role="alert">{error || workerErr || buildError}</p>}
           {base && tab === "params" && <Params info={info} params={base.params ?? {}}
             draft={draft} setDraft={setDraft} refused={refused} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave} form={form} setForm={setForm}
