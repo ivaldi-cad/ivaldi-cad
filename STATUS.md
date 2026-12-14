@@ -8,8 +8,8 @@
 
 | Stage | Work list items | Gate | Waiting on |
 | --- | --- | --- | --- |
-| 0 Reset (now) | this page, one coordinator, tests green on main | main green, restore point tagged | nothing |
-| 1 Finish the half-built | RS3, D3 to D6 on screen, A1 | sketch, size, extrude and edit a plate from the timeline | nothing |
+| 0 Reset | this page, one coordinator, tests green on main | main green (yes, be31bf8); restore point tagged (not yet: the cloud cannot push tags) | Dave: push the tag |
+| 1 Finish the half-built (now) | RS3 (step 1 in review), D3 to D6 on screen, A1 | sketch, size, extrude and edit a plate from the timeline | nothing |
 | 2 Solids on screen | E1 to E3 in the app, E4, I3 | a part from scratch weighs the same as in Fusion | nothing |
 | 3 Sheet metal | F1 to F5 | Kyle bends a part from an Ivaldi flat | Kyle: bend table (F1) |
 | 4 v1 | H0, H3, A3, A4, A9 | Fusion and Ivaldi files match per type; Dave signs off | Dave: hatches, locks, shelving |
@@ -23,7 +23,7 @@
 - Work happens here, in `SafetyDav3/ivaldi-cad` (public). Shop data lives in `gerarden-private-data` (private). `gerarden-cad` is the archive: no new work there.
 - One coordinator thread takes one work list item per run. A branch named `claude/<item id>-<slug>` claims the item, so nothing is done twice.
 - A pull request shows its test counts (passed, failed, skipped). Dave merges. Nothing merges on a red run.
-- Restore point: tag `baseline-2026-12-14` (main, tests green, 14 Dec 2026).
+- Restore point: tag `baseline-2026-12-14` on be31bf8 (main, tests green, 14 Dec 2026). The cloud is refused tag pushes, so it waits on Dave: `git tag baseline-2026-12-14 be31bf8 && git push origin baseline-2026-12-14`.
 
 **Open pull requests at the reset** (each waits its turn; none is lost):
 - Stage 1: 14 and 15 (timeline on screen, D6), 17 (solved sketch points), 12 (Workshop screen)

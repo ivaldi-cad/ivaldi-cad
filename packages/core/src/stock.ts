@@ -75,14 +75,14 @@ const LIST: Stock[] = [
     (["16ga", "14ga", "11ga", "7ga"] as Gauge[]).map((g) => tube(w!, h!, g))),
   { kind: "angle", id: "angle 1x1x1/8", label: "1x1x1/8 angle", a: 1, b: 1, t: v("ANGLE_T") },
   { kind: "angle", id: "angle 1.5x1.5x1/8", label: "1.5x1.5x1/8 angle", a: 1.5, b: 1.5, t: v("ANGLE_T") },
-  { kind: "strap", id: "strap 1/8x1.5", label: "1/8 x 1-1/2 strap", w: 1.5, t: 0.125 },
+  { kind: "strap", id: "strap 1/8x1.5", label: "1/8 x 1-1/2 strap", w: v("STRAP_W"), t: 0.125 },
   { kind: "strap", id: "strap 1/8x1", label: "1/8 x 1 strap", w: 1, t: 0.125 },
   // The conference table's subframe (Codey's standard print; DECISIONS 2026-12-09). Bought on 20 ft sticks
   // (the supplier's 2x1x1/8 A36 channel, 20 ft sticks, 1.590 lb/ft; source named in the server-side notes).
   { kind: "channel", id: "channel 2x1x1/8", label: "2x1x1/8 channel", w: 2, h: 1, t: 0.125, stick: 240 },
   { kind: "strap", id: "strap 1/8x1/2", label: "1/8 x 1/2 strap", w: 0.5, t: 0.125 },
   // R16: the slide plate, saw-cut to length from the shop's stock blank (18, 20, 24 or 26 long, tapped for its slide).
-  { kind: "strap", id: "slide plate 1/8x1-5/8", label: "1/8 x 1-5/8 slide plate", w: 1.625, t: 0.125 },
+  { kind: "strap", id: "slide plate 1/8x1-5/8", label: "1/8 x 1-5/8 slide plate", w: v("SLIDE_PLATE_H"), t: v("SLIDE_PLATE_T") },
   sheet("16ga"), sheet("14ga"), sheet("11ga"), sheet("7ga"),
   // #9 expanded steel mesh, modelled as a 1/8 sheet (HANDOFF 4.1, R49b), hand cut (R72), weighed per square foot.
   { kind: "sheet", id: "mesh #9 1/8", label: "#9 expanded mesh 1/8", t: v("MESH_T"), lbPerSqFt: v("MESH_LB_SQFT"), handCut: true },
@@ -96,7 +96,7 @@ const LIST: Stock[] = [
   { kind: "sheet", id: "plate 3/16", label: "3/16 plate", t: 0.1875 },
   { kind: "wood", id: "pine 3x1", label: "Pine furring strip 3x1", species: "pine", w: 3, t: 1, density: v("PINE_DENSITY") },
   // Panel planks: 3/4 thick (R36), 5" boards (R48a).
-  { kind: "wood", id: "walnut 3/4", label: "Black walnut 3/4", species: "black walnut", w: 5, t: 0.75, density: v("WALNUT_DENSITY") },
+  { kind: "wood", id: "walnut 3/4", label: "Black walnut 3/4", species: "black walnut", w: v("BOARD_W"), t: v("PANEL_T"), density: v("WALNUT_DENSITY") },
   // The standard top (DECISIONS 2026-12-08): a solid slab of the panel wood, 1-1/2 thick, straight edges eased 1/8, cut to size
   // here. One piece the top's size, never cut into boards, so it has no board width (w 0, unused for a panel).
   { kind: "wood", id: "walnut slab 1.5", label: "Black Walnut Slab", species: "black walnut", w: 0, t: v("TOP_T"), density: v("WALNUT_DENSITY") },
