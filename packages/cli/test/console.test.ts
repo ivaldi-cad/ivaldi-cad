@@ -15,7 +15,7 @@ import { describeTemplate } from "../src/templates.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const BIN = path.join(ROOT, "packages/cli/src/ivaldi.ts");
-const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params as Record<string, unknown>;
+const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params as Record<string, unknown>;
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-console-"));
 
 interface Run { code: number | null; out: string; err: string }

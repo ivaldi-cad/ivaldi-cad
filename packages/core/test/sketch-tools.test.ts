@@ -1,7 +1,7 @@
 // WORKLIST D2: the shape tools write lines, arcs, circles and locks and nothing else (spec section 3), as pure functions.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkDrawn, nextId, Refusal, sketchTools as T, type DrawnSketch } from "../src/index.ts";
+import { checkDrawn, lockWords, nextId, Refusal, sketchTools as T, type DrawnSketch } from "../src/index.ts";
 
 const S0 = T.newSketch("Sketch 1", "front", [0, 0, 0]);
 const refused = (fn: () => unknown, why: RegExp) => assert.throws(fn, (e: unknown) => e instanceof Refusal && why.test((e as Error).message), String(why));
@@ -132,4 +132,22 @@ test("a fillet is refused where it cannot round a corner of the outline", () => 
   refused(() => T.fillet(guide, "p1", 1), /^"Sketch 1": line l4 is construction; a fillet rounds a corner of the outline\.$/);
   const straight = T.line(T.line(S0, [0, 0], [2, 0]).sketch, "p2", [5, 0]).sketch;
   refused(() => T.fillet(straight, "p2", 1), /^"Sketch 1": lines l1 and l2 run straight on at p2, so there is no corner to round\.$/);
+});
+
+test("addLock puts one lock on a sketch and checks it; removeLock takes one off; neither changes the sketch given", () => {
+  const r = T.rectangle(S0, [0, 0], [6, 4]).sketch;
+  const a = kept(r, (s) => T.addLock(s, { size: "l1", value: 6 }));
+  assert.deepEqual(a.sketch.locks!.k5, { size: "l1", value: 6 });
+  refused(() => T.addLock(r, { size: "l9", value: 6 }), /no l9/);
+  refused(() => T.addLock(r, { size: "l1", value: -1 }), /above 0/);
+  const b = kept(a.sketch, (s) => T.removeLock(s, "k1"));
+  assert.equal("k1" in b.locks!, false);
+  assert.equal(Object.keys(b.locks!).length, 4);
+  refused(() => T.removeLock(r, "k9"), /no lock k9/);
+});
+
+test("lockWords says a lock in plain words", () => {
+  assert.equal(lockWords({ horizontal: "l1" }), "l1 is level");
+  assert.equal(lockWords({ size: "l2", value: 4 }), "l2 is 4");
+  assert.equal(lockWords({ across: ["p1", "p2"], value: 3 }), "p2 is 3 across from p1");
 });

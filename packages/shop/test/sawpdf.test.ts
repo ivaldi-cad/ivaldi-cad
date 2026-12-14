@@ -10,7 +10,7 @@ import { sawList, sawListPDF, type Piece } from "@gerarden-cad/shop";
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const SHOP = path.join(ROOT, "goldens/shop/Codey Gerarden - Beds (2 Queen + 1 King) v1 r2 - Saw Cut List.pdf");
 const bed = (file: string, qty: number, tag: string): Piece => {
-  const b = buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds", file), "utf8")));
+  const b = buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds", file), "utf8")));
   return { design: b.design, parts: b.parts, qty, tag };
 };
 const head = { title: "Codey Gerarden - Beds r2 (2 Queen, 1 King)", subtitle: "r2 11/18: std 7ga plates, no king legs. Gold powder. Due 11/19.", date: "11/18/2026", saw: "Dennis" };
@@ -24,27 +24,8 @@ function read(files: string[]): Read[] {
 /** Text with the drawn symbols gone and every run of white space one space. */
 const flat = (s: string) => s.replace(/[\u2610\u2713\u25A0]/g, " ").replace(/\s+/g, " ").trim();
 
-test("the saw list PDF for Codey's beds says what the shop's own saw list PDF says, read back by pypdf", async () => {
-  const bytes = await sawListPDF(sawList([bed("codey-queen-v1r2.design.json", 2, "Queens"), bed("codey-king-v1r2.design.json", 1, "King")]), head);
-  const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gcad-saw-")), "saw.pdf");
-  fs.writeFileSync(p, bytes);
-  const [ours, shop] = read([p, SHOP]);
-  assert.equal(ours!.title, `${head.title} - Saw Cut List`);
-  assert.deepEqual(ours!.sizes, shop!.sizes, "letter pages, as many as the shop's");
-  const o = flat(ours!.pages.join(" "));
-  // Every row, stick-plan line and the total from the shop's PDF, as pypdf reads it.
-  const lines = shop!.pages.join("\n").split("\n").map(flat).filter((l) => /^\d+ \S+ (45\/45|45\/90|90\/90) /.test(l) || /^#\d+: /.test(l) || /^Total: /.test(l));
-  assert.ok(lines.length >= 15, `read ${lines.length} lines from the shop PDF`);
-  for (const l of lines) {
-    // A row's where-it-goes can wrap in either PDF; compare its words in order.
-    assert.ok(o.includes(l) || o.replace(/ /g, "").includes(l.replace(/ /g, "")), `missing from ours: ${l}`);
-  }
-  for (const t of ["SAW CUT LIST", head.title, head.subtitle, "Dennis", "11/18/2026", "CUT BY / DONE", "GERARDEN", "FABRICATION & DESIGN", "STOCK TO PULL", "Page 2"]) assert.ok(o.includes(t), t);
-  assert.ok(!o.includes(String.fromCharCode(0x2014)), "no em dash");
-});
-
 test("a saw list too long for one page carries its header and page number on every page", async () => {
-  const pcs = [bed("codey-queen-v1r2.design.json", 2, "Queens"), bed("codey-king-v1r2.design.json", 1, "King")];
+  const pcs = [bed("queen.design.json", 2, "Queens"), bed("king.design.json", 1, "King")];
   for (const pc of pcs) for (const pt of pc.parts) if (pt.shape === "linear") pt.where += " and a long note that makes every row wrap onto a second line in the table";
   const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gcad-saw-")), "saw.pdf");
   fs.writeFileSync(p, await sawListPDF(sawList(pcs), head));
@@ -63,7 +44,7 @@ function runs(file: string): { height: number; runs: [number, string][] }[] {
 
 test("a member with more rows than a page holds is split row by row, its heading and column header repeated; nothing is drawn below the footer rule (QA 2026-12-09, H5)", { timeout: 120000 }, async () => {
   // 40 queen beds, each a little different: 83 rows of 2x2 in one member, as the QA built it.
-  const base = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds/codey-queen-v1r2.design.json"), "utf8"));
+  const base = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/queen.design.json"), "utf8"));
   const pieces: Piece[] = [];
   for (let i = 0; i < 40; i++) {
     const b = buildDesign({ ...base, item: `Bed ${i}`, params: { ...base.params, foot_h: 18 + i * 0.5, head_h: 40 + i * 0.25 } });

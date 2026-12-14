@@ -9,7 +9,7 @@ import { buildDesign, type ItemPart, type Part } from "@gerarden-cad/core";
 import { analyse, forgetPairs, pairsUsed } from "../src/interference.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const king = buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json"), "utf8"))).parts;
+const king = buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/king.design.json"), "utf8"))).parts;
 
 test("a second check of the same parts reuses every pair and gives the same report", () => {
   forgetPairs();

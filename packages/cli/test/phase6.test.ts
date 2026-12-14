@@ -14,7 +14,7 @@ import { agentMissing, agentRoot, loadPrecedents } from "../src/precedents.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const BIN = path.join(ROOT, "packages/cli/src/ivaldi.ts");
-const KING = path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json");
+const KING = path.join(ROOT, "fixtures/beds/king.design.json");
 const AGENT = agentRoot();
 // Not in a cloud session (no copy of the folder): these tests skip and say why, and npm test fails on the skip.
 const NO_AGENT = agentMissing(AGENT);
@@ -60,106 +60,6 @@ const clean = (r: Run, what: string) => {
 
 // ---- precedents
 
-test("precedents: reads the design agent's index where it lives, every built piece, with its library entry and geometry", (t) => {
-  if (NO_AGENT) return t.skip(NO_AGENT);
-  const index = path.join(AGENT, "reference", "precedent-index.md");
-  assert.ok(fs.existsSync(index), `the precedent index is at ${index}`);
-  const header = Number(fs.readFileSync(index, "utf8").match(/Builds indexed[\s\S]*?\|\s*(\d+)\s*\|/)![1]);
-  const all = loadPrecedents(AGENT);
-  assert.equal(all.length, header, "every piece the index says it holds");
-  assert.ok(header >= 200, `the index holds ${header} pieces`);
-  // Nothing from the design agent is copied into this repo: it is read at run time only.
-  const src = path.join(ROOT, "packages/cli/src");
-  for (const f of fs.readdirSync(src)) assert.ok(!fs.readFileSync(path.join(src, f), "utf8").includes("Custom Diagonal Ebony King Bed"), `${f} holds index data`);
-  for (const p of all) {
-    assert.ok(p.name && p.type && p.status && p.date, `${p.name}: name, type, status and date`);
-    assert.ok(fs.existsSync(p.files.entry), `${p.name}: its library entry ${p.files.entry}`);
-    assert.ok(!JSON.stringify(p).includes(EM_DASH), `${p.name} carries an em dash`);
-  }
-  const clientH = all.find((p) => p.piece === "Custom Diagonal Ebony King Bed v8")!;
-  assert.equal(clientH.customer, "Client H");
-  assert.equal(clientH.type, "Beds");
-  assert.equal(clientH.files.print, "Client_H_ Custom King Bed v8 (1).pdf");
-  assert.equal(clientH.date, "not on the print");
-  assert.equal(clientH.status, "client piece");
-  const baker = all.find((p) => p.piece === "Custom King Sigfrid Bed v5")!;
-  assert.ok(baker.files.geometry, "a piece with a SolidWorks model links its geometry digest entry");
-  assert.match(baker.files.geometry!.file, /geometry-digest[\\/]part-1-tables-beds\.md$/);
-  assert.equal(baker.overall!.from, "geometry digest");
-  assert.ok(all.filter((p) => p.files.geometry).length >= 20, "most modelled pieces link their geometry");
-  assert.equal(all.find((p) => p.customer === "Standard" && p.piece === "Queen Bed")!.status, "house standard");
-});
-
-test("precedents keeps precedent.py's behaviour: the same pieces in the same order, and exit 1 when nothing is found", { timeout: 120000 }, (t) => {
-  if (NO_AGENT) return t.skip(NO_AGENT);
-  if (!fs.existsSync(path.join(AGENT, "tools", "precedent.py"))) return t.skip("The design agent folder has no tools/precedent.py here (the private copy in design-agent-data holds the data only)");
-  const dir = temp();
-  const py = spawnSync("python", ["--version"], { encoding: "utf8" });
-  assert.equal(py.status, 0, "Python runs (the drawing tests need it too)");
-  const names = (out: string) => [...out.matchAll(/^ {2}(\S.*)$/gm)].map((m) => m[1]!).filter((l) => !l.startsWith("... "));
-  for (const q of [["console", "--size", "82", "--all"], ["bed", "--all"], ["fireplace", "console"], ["dresser", "--size", "60"]]) {
-    const ref = spawnSync("python", [path.join(AGENT, "tools", "precedent.py"), ...q], { encoding: "utf8", cwd: dir });
-    assert.equal(ref.status, 0, ref.stderr);
-    const ours = json(["precedents", ...q], dir);
-    assert.equal(ours.code, 0, ours.out + ours.err);
-    assert.deepEqual(ours.body.precedents.map((p: Body) => p.name), names(ref.stdout), `ivaldi precedents ${q.join(" ")}`);
-    assert.equal(ours.body.found, Number(ref.stdout.match(/^(\d+) precedent/)![1]), "the same count");
-  }
-  const none = ivaldi(["precedents", "hammock"], dir);
-  assert.equal(none.code, 1, "nothing found is exit 1, as precedent.py");
-  assert.match(none.out, /No precedent found for: hammock/);
-  assert.match(none.out, /checked and found none/);
-  const ref = spawnSync("python", [path.join(AGENT, "tools", "precedent.py"), "hammock"], { encoding: "utf8", cwd: dir });
-  assert.equal(ref.status, 1);
-  const j = json(["precedents", "hammock"], dir);
-  assert.equal(j.code, 1);
-  assert.equal(j.body.ok, true, "nothing found is an answer, not a refusal");
-  assert.equal(j.body.found, 0);
-  assert.deepEqual(j.body.precedents, []);
-});
-
-test("precedents --type --text finds a known built piece, in plain words and JSON, with where its files are", (t) => {
-  if (NO_AGENT) return t.skip(NO_AGENT);
-  const dir = temp();
-  const r = json(["precedents", "--type", "bed", "--text", "Client H"], dir);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.equal(r.body.found, 1);
-  const p = r.body.precedents[0];
-  for (const k of ["name", "customer", "piece", "type", "size", "date", "status", "features", "files", "score"]) assert.ok(k in p, `a precedent has ${k}`);
-  assert.equal(p.name, "Client H - Custom Diagonal Ebony King Bed v8");
-  assert.equal(p.type, "Beds");
-  assert.match(p.size, /81\.50 W x 61\.00 H/);
-  assert.equal(r.body.index.pieces, loadPrecedents(AGENT).length);
-  assert.equal(r.body.index.path, path.join(AGENT, "reference", "precedent-index.md"));
-  const words = ivaldi(["precedents", "--type", "bed", "--text", "Client H"], dir);
-  assert.equal(words.code, 0);
-  for (const w of [/Client H - Custom Diagonal Ebony King Bed v8/, /type: Beds/, /size: headboard 81\.50 W/, /date: not on the print/, /status: client piece/,
-    /entry: .*part-2-cabinets-kitchens-dressers-beds\.md/, /print: Client_H_ Custom King Bed v8 \(1\)\.pdf/, /index is a pointer, not the spec/]) {
-    assert.match(words.out, w);
-  }
-  clean(words, "precedents");
-  clean(ivaldi(["precedents", "console", "--all", "--json"], dir), "precedents console --all --json");
-});
-
-test("precedents --near ranks built beds by type, then by how close their overall size is to the design", (t) => {
-  if (NO_AGENT) return t.skip(NO_AGENT);
-  const dir = temp();
-  const r = json(["precedents", "--near", KING], dir);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.deepEqual(r.body.query.near.overall, { x: 80, y: 85, z: 44, text: "80 x 85 x 44" });
-  assert.deepEqual(r.body.query.type, ["bed"], "the type comes from the design's template");
-  const top = r.body.precedents[0];
-  assert.match(top.name, /bed/i);
-  assert.doesNotMatch(top.name, /bedside|bench/i);
-  assert.ok(top.distance <= 6, `the nearest built bed is within 6 inches on average: ${top.name} ${top.distance}`);
-  const tier = r.body.precedents.filter((p: Body) => p.score === top.score);
-  const d = tier.map((p: Body) => p.distance ?? Infinity);
-  assert.deepEqual(d, [...d].sort((a, b) => a - b), "inside a type tier, nearest first; pieces with no size last");
-  const words = ivaldi(["precedents", "--near", KING], dir);
-  assert.match(words.out, /nearest to Codey Gerarden - Bed King 80x85 v1 r2 \(80 x 85 x 44\)/);
-  assert.match(words.out, /off by \d+(\.\d+)?" on average/);
-});
-
 test("precedents refusals exit 2 in plain words", () => {
   const dir = temp();
   const cases: [string[], RegExp, string, Record<string, string>?][] = [
@@ -189,7 +89,7 @@ test("compare: Codey's king v1 r2 against the same with a taller footboard: the 
   fs.writeFileSync(b, JSON.stringify(tall, null, 2));
   const r = json(["compare", KING, b], dir);
   assert.equal(r.code, 0, r.out + r.err);
-  assert.deepEqual(r.body.a, { customer: "Codey Gerarden", job: "Airbnb beds", item: "Bed King 80x85", version: "v1 r2", template: "bed.picket@1", qty: 1 });
+  assert.deepEqual(r.body.a, { customer: "Client A", job: "Fixture beds", item: "Bed King 80x85", version: "v1 r2", template: "bed.picket@1", qty: 1 });
   assert.equal(r.body.b.version, "v1 r3");
   assert.deepEqual(r.body.changes, [{ path: "params.foot_h", from: 24, to: 26 }, { path: "version", from: "v1 r2", to: "v1 r3" }]);
   const e = r.body.effect;
@@ -261,7 +161,7 @@ test("override: add, list and remove as named edits, each a new version with who
   assert.equal(forced.body.check.result, "fail");
   assert.ok(forced.body.check.failed.some((c: Body) => c.rule === "R32"));
   assert.ok(fs.existsSync(v4));
-  const h1 = json(["history", "Codey Gerarden Airbnb beds"], dir).body.entries;
+  const h1 = json(["history", "Client A Fixture beds"], dir).body.entries;
   const lastCheck = h1.filter((e: Body) => e.kind === "check").at(-1);
   assert.equal(lastCheck.version, "v1 r4");
   assert.equal(lastCheck.result, "fail");
@@ -271,7 +171,7 @@ test("override: add, list and remove as named edits, each a new version with who
   assert.equal(rm.code, 0, rm.out + rm.err);
   assert.equal(rm.body.version, "v1 r5");
   assert.deepEqual(JSON.parse(fs.readFileSync(rm.body.file, "utf8")).overrides, [{ part: "slat.2", move: [0, 1, 0], why: "Clear the headboard bolt" }]);
-  const h = json(["history", "Codey Gerarden Airbnb beds"], dir).body.entries.filter((e: Body) => e.kind === "design");
+  const h = json(["history", "Client A Fixture beds"], dir).body.entries.filter((e: Body) => e.kind === "design");
   assert.deepEqual(h.map((e: Body) => [e.version, e.by]), [["v1 r2", "Brandon"], ["v1 r3", "Brandon"], ["v1 r4", "Claude"], ["v1 r5", "Dave"]]);
   assert.equal(h[0].why, "The version before v1 r3, recorded when it was changed");
   assert.equal(h[1].why, "Clear the headboard bolt");

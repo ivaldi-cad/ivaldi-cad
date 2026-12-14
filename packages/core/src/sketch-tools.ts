@@ -4,7 +4,7 @@
 import { Refusal } from "./refusal.ts";
 import type { P2 } from "./outlines.ts";
 import type { SketchPlane } from "./drawn-common.ts";
-import { nextId, type DrawnSketch, type IdLetter, type SketchItem, type SketchLock } from "./sketch.ts";
+import { checkSketch, nextId, type DrawnSketch, type IdLetter, type SketchItem, type SketchLock } from "./sketch.ts";
 
 /** A place for a tool: an id shares that existing point; a pair of numbers makes a new one (snapping is the screen's, plan 3). */
 export type At = P2 | string;
@@ -217,4 +217,20 @@ export function fillet(s: DrawnSketch, corner: string, r: number): Made {
   w.lock({ size: a, value: r });
   delete w.sketch.points[corner];
   return w.done();
+}
+
+/** One more lock on the sketch, checked the way a saved file is (it must name things that are there, of the right sort). */
+export function addLock(s: DrawnSketch, k: SketchLock): Made {
+  const w = new Work(s);
+  w.lock(k);
+  checkSketch(`"${s.name}"`, w.sketch as unknown as Record<string, unknown>);
+  return w.done();
+}
+
+/** The sketch without one lock. */
+export function removeLock(s: DrawnSketch, id: string): DrawnSketch {
+  const w = new Work(s);
+  if (!Object.hasOwn(w.sketch.locks!, id)) w.refuse(`there is no lock ${id}.`);
+  delete w.sketch.locks![id];
+  return w.sketch;
 }

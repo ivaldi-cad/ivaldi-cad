@@ -1,0 +1,44 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Shop Stock",
+  "job": "Old file",
+  "item": "Step off",
+  "version": "v1",
+  "qty": 1,
+  "template": "blank@1",
+  "params": {},
+  "overrides": [],
+  "drawn": [
+    {
+      "kind": "member",
+      "name": "Rail",
+      "stock": "tube 1x1 16ga",
+      "from": [
+        0,
+        30,
+        10
+      ],
+      "to": [
+        24,
+        30,
+        10
+      ]
+    },
+    {
+      "kind": "member",
+      "name": "Spare",
+      "stock": "tube 1x1 16ga",
+      "from": [
+        0,
+        30,
+        10
+      ],
+      "to": [
+        24,
+        30,
+        10
+      ],
+      "off": true
+    }
+  ]
+}

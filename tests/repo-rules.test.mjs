@@ -11,7 +11,9 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 // Only these are exempt: installed packages, git's own store, and spike
 // scratch output (regenerated, never shipped). Any other folder is checked.
 // .claude/worktrees: helpers' worktrees, each a copy of the repo, checked in their own runs.
-const SKIP = new Set(["node_modules", ".git", path.join("spike", "out"), path.join(".claude", "worktrees")]);
+// private-data and design-agent-data: the private repo's clone and the design agent's own
+// text, copied in as written (tools/private-data.mjs), never edited or shipped from here.
+const SKIP = new Set(["node_modules", ".git", path.join("spike", "out"), path.join(".claude", "worktrees"), "private-data", "design-agent-data"]);
 // Files that cannot hold text.
 const BINARY = /\.(png|jpe?g|gif|webp|wasm|pdf|zip|ico|woff2?|ttf|blend|glb)$/i;
 
@@ -44,7 +46,8 @@ test("no em dash in any commit message", () => {
 });
 
 test("no secrets files anywhere in the project", () => {
-  const bad = allFiles().filter((f) => /^\.env(\..*)?$|credentials\.json$|\.(pem|key|p12|pfx)$/i.test(path.basename(f)));
+  // .env.example holds names and comments only, never a value (SETUP.md).
+  const bad = allFiles().filter((f) => path.basename(f) !== ".env.example" && /^\.env(\..*)?$|credentials\.json$|\.(pem|key|p12|pfx)$/i.test(path.basename(f)));
   assert.deepEqual(bad.map(rel), []);
 });
 

@@ -11,7 +11,7 @@ import { NOTES_BOX, PAGE_W, PAGE_H, bedNotes, drawNotes, layoutNotes } from "@ge
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 await initKernel();
-const b = buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json"), "utf8")));
+const b = buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/king.design.json"), "utf8")));
 const notes = bedNotes(b.design.item, b.design.qty, solids(b.parts), b.notes);
 
 test("the king's notes start with the piece, its overall size and the build quantity, then the template's notes", () => {
