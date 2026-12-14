@@ -297,23 +297,23 @@ test("a build error is an alert", async () => {
   await p.close();
 });
 
+/** Wait until the status line says exactly this, read in the page in one step (the line clears itself after 4 s). */
+const said = (p: Page, text: string) => p.waitForFunction((t) => document.querySelector("[role=status][data-news]")?.textContent === t, text, { timeout: 30000 });
+
 test("the news after Make it a part, Update the part and Take out is in one status line", async () => {
   const p = await open();
   const news = p.locator("[role=status][data-news]");
   await p.locator("[data-draw-plate]").click();
   await p.getByRole("button", { name: "Make it a part" }).click();
   await p.locator(".sketch .drawn").waitFor();
-  await news.filter({ hasText: "is now a part" }).waitFor();
-  assert.equal(await p.getByRole("status").filter({ hasText: "is now a part" }).textContent(), "Plate 1 is now a part");
+  await said(p, "Plate 1 is now a part");
   await p.locator(".sketch .drawn").getByRole("button", { name: "Edit" }).click();
   await p.getByRole("button", { name: "Update the part" }).click();
   await p.locator(".sketch .drawn").waitFor();
-  await news.filter({ hasText: "Plate 1 updated" }).waitFor();
-  assert.equal(await news.textContent(), "Plate 1 updated");
+  await said(p, "Plate 1 updated");
   await p.locator(".sketch .drawn").getByRole("button", { name: "Take out" }).click();
   await p.waitForFunction(() => !document.querySelector(".sketch .drawn"));
-  await news.filter({ hasText: "Plate 1 taken out" }).waitFor();
-  assert.equal(await news.textContent(), "Plate 1 taken out");
+  await said(p, "Plate 1 taken out");
   await p.close();
 });
 
@@ -910,12 +910,13 @@ test("after Make it a part a note shows over the view, then goes after about 4 s
   const p = await open(1400, 900);
   await p.locator("[data-draw-plate]").click();
   await p.getByRole("button", { name: "Make it a part" }).click();
-  const note = p.locator("[role=status][data-news]");
-  await note.filter({ hasText: "is now a part" }).waitFor();
-  const shown = await note.evaluate((e) => {
+  // The note clears itself after 4 s, so its size is read in the same step that sees its words (a busy runner can take 4 s between two steps).
+  const shown = await (await p.waitForFunction(() => {
+    const e = document.querySelector("[role=status][data-news]")!;
+    if (!e.textContent?.includes("is now a part")) return null;
     const r = e.getBoundingClientRect(), v = document.querySelector(".view")!.getBoundingClientRect();
-    return { w: r.width, h: r.height, inView: r.left >= v.left && r.bottom <= v.bottom && r.top >= v.top, clip: getComputedStyle(e).clipPath + getComputedStyle(e).clip };
-  });
+    return { w: r.width, h: r.height, inView: r.left >= v.left && r.bottom <= v.bottom && r.top >= v.top };
+  }, undefined, { timeout: 30000 })).jsonValue() as { w: number; h: number; inView: boolean };
   assert.ok(shown.w > 40 && shown.h > 16, `the note is ${shown.w} x ${shown.h}`);
   assert.ok(shown.inView, "the note sits over the 3D view");
   await p.waitForFunction(() => !document.querySelector("[data-news]")!.textContent, undefined, { timeout: 6000 });
