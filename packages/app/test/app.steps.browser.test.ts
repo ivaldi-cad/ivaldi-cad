@@ -72,3 +72,33 @@ test("roll back: the piece shows as it was after a step, later steps leave the v
   await p.waitForFunction(() => /^3 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
   await p.close();
 });
+
+test("move a step earlier or later, turn it off and on; a plate cannot go above its sketch, and the move counts as an unsaved change", async () => {
+  const rail = (name: string, y: number) => ({ kind: "member", name, stock: "tube 1x1 16ga", from: [0, y, 10], to: [24, y, 10] });
+  const sk = T.rectangle(T.newSketch("Sketch 1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch;
+  const f = path.join(data, "Movable steps.json");
+  fs.writeFileSync(f, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Steps", item: "Move", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [rail("Rail A", 10), sk, { kind: "plate", name: "Base", stock: "sheet 11ga", sketch: "Sketch 1" }] }));
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+  await p.goto(url);
+  await p.waitForSelector(".badge");
+  await p.waitForFunction(() => /\d+ parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  await p.locator("input[type=file]").setInputFiles(f);
+  await p.waitForFunction(() => /^2 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  const order = () => p.locator(".timeline [data-step]").evaluateAll((els) => els.map((e) => e.getAttribute("data-step")));
+  await p.getByLabel("Step to change").selectOption("Base");
+  await p.getByRole("button", { name: "Move earlier" }).click();
+  await p.getByText(/Base is made from Sketch 1, so it stays after Sketch 1/).waitFor();
+  assert.deepEqual(await order(), ["Rail A", "Sketch 1", "Base"]);
+  await p.getByLabel("Step to change").selectOption("Rail A");
+  await p.getByRole("button", { name: "Move later" }).click();
+  await p.waitForFunction(() => document.querySelector(".timeline [data-step]")?.getAttribute("data-step") === "Sketch 1");
+  assert.deepEqual(await order(), ["Sketch 1", "Rail A", "Base"]);
+  await p.getByRole("button", { name: "Turn off or on" }).click();
+  await p.waitForFunction(() => /^1 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  assert.equal(await p.locator('.timeline [data-step="Rail A"]').getAttribute("data-state"), "off");
+  await p.getByRole("button", { name: "Turn off or on" }).click();
+  await p.waitForFunction(() => /^2 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  assert.ok(await p.getByText(/unsaved change/).count() > 0, "the move is an unsaved change");
+  await p.close();
+});

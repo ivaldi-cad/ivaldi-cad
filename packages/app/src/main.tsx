@@ -15,6 +15,8 @@ import { Sketcher, nextSketchName, startSketch } from "./sketcher.tsx";
 import { sketchesOf, type DrawnStep } from "@gerarden-cad/core/drawn";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { checkDrawn, drawnParts, rectFrame, type Drawn, type DrawnMember, type DrawnPlate, platesOf, type RectFrame } from "@gerarden-cad/core/drawn";
+import { canMove } from "@gerarden-cad/core/steps";
+import { Refusal } from "@gerarden-cad/core/refusal";
 import { fraction } from "@gerarden-cad/core/units";
 import { shownName } from "@gerarden-cad/core/catalogue";
 import { worldBox } from "@gerarden-cad/core/part";
@@ -196,7 +198,11 @@ function App() {
   const savedMembers = useMemo(() => membersOf(savedDrawn), [savedDrawn]);
   const sketches = useMemo(() => sketchesOf(drawn), [drawn]);
   const sketchesChanged = drawnDraft !== null && JSON.stringify(sketches) !== JSON.stringify(sketchesOf(savedDrawn));
-  const drawnChanged = drawnDraft !== null && JSON.stringify(plates) !== JSON.stringify(savedPlates);
+  // A step moved to another place changes none of the three lists above, so the order is compared too (D6).
+  // (Only the same steps in another order: a step added or taken out is counted by its own list.)
+  const names = (l: readonly DrawnStep[]) => l.map((x) => x.name);
+  const orderChanged = drawnDraft !== null && names(drawnDraft).join("\n") !== names(savedDrawn).join("\n") && [...names(drawnDraft)].sort().join("\n") === [...names(savedDrawn)].sort().join("\n");
+  const drawnChanged = drawnDraft !== null && (orderChanged || JSON.stringify(plates) !== JSON.stringify(savedPlates));
   const membersChanged = drawnDraft !== null && JSON.stringify(members) !== JSON.stringify(savedMembers);
   const changes = Object.keys(draft).length + (drawnChanged ? 1 : 0) + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0);
   const shownDesign = useMemo(() => {
@@ -212,6 +218,7 @@ function App() {
   // The timeline's end marker (D6): the piece as it was after this many drawn steps. Screen only: it is never saved, and an
   // edit to the drawn steps or another design puts it back at the end.
   const [marker, setMarker] = useState<number | null>(null);
+  const [stepPick, setStepPick] = useState("");
   const rolled = marker !== null && marker < drawn.length ? marker : undefined;
   useEffect(() => { setMarker(null); }, [pick, drawnDraft]);
   const [workerErr, setWorkerErr] = useState("");
@@ -340,6 +347,27 @@ function App() {
     say(news ?? (items.length === 1 ? `${items[0]!.name} ${at >= 0 ? "updated" : "is now a part"}` : `${items.length} parts made`));
     if (at >= 0 && items.length === 1) updated.current.set(items[0]!, orig!);
     inSight.current = items.map((_, k) => `drawn.${from + k + 1}`);
+  }
+  /** Move the step called `name` one place earlier or later, or turn it off or on (D6); what core refuses is said in words. */
+  function stepAct(name: string, act: "earlier" | "later" | "off") {
+    const i = drawn.findIndex((x) => x.name === name);
+    if (i < 0) return;
+    if (act === "off") {
+      const { off: _, ...rest } = drawn[i] as DrawnStep & { off?: boolean };
+      const was = (drawn[i] as { off?: boolean }).off === true;
+      setDrawnDraft(drawn.map((x, k) => (k === i ? ({ ...rest, ...(was ? {} : { off: true }) } as DrawnStep) : x)) as typeof drawn);
+      say(`${name} turned ${was ? "on" : "off"}`);
+      return;
+    }
+    const to = act === "earlier" ? i - 1 : i + 2;
+    try {
+      if (to < 0 || to > drawn.length) { say(`${name} is already ${act === "earlier" ? "first" : "last"}`); return; }
+      canMove(drawn as DrawnStep[], i, to);
+    } catch (e) { say(e instanceof Refusal ? e.message : String(e)); return; }
+    const next = [...drawn];
+    next.splice(act === "earlier" ? i - 1 : i + 1, 0, ...next.splice(i, 1));
+    setDrawnDraft(next);
+    say(`${name} moved ${act}`);
   }
   const takeOut = (d: Drawn) => { say(`${d.name} taken out`); setDrawnDraft(drawn.filter((x) => x !== d)); focusLater(drawButton(d.kind === "member" ? "member" : "plate")); };
   /**
@@ -844,6 +872,10 @@ function App() {
             <option value={drawn.length}>every step</option>
             {drawn.slice(0, -1).map((d, i) => <option value={i + 1}>step {i + 1}: {d.name}</option>)}
           </select></label>{rolled !== undefined && <span class="rolled-note"> Steps after it are out of the view; saving keeps every step.</span>}</li>}
+          {drawn.length > 0 && <li class="step-actions" role="group" aria-label="Change a step"><label>Step <select aria-label="Step to change" value={stepPick && drawn.some((x) => x.name === stepPick) ? stepPick : drawn[0]!.name} onChange={(e) => setStepPick((e.target as HTMLSelectElement).value)}>
+            {drawn.map((d) => <option value={d.name}>{d.name}</option>)}
+          </select></label>
+            {(["earlier", "later", "off"] as const).map((a) => <button class="step" onClick={() => stepAct(stepPick && drawn.some((x) => x.name === stepPick) ? stepPick : drawn[0]!.name, a)}><Icon name="move" />{a === "off" ? "Turn off or on" : `Move ${a}`}</button>)}</li>}
           {versions.length > 0 && <li class="versions"><ol aria-label="Versions">
             {versions.map((v) => <li><button class={v.i === pick ? "step version on" : "step version"} aria-current={v.i === pick ? "step" : undefined}
               title={`Open ${designs[v.i]!.name}`} onClick={() => { if (v.i !== pick && mayLeave()) setPick(v.i); }}><Icon name="version" />{v.version}</button></li>)}
