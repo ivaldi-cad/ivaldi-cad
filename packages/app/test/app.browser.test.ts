@@ -463,6 +463,30 @@ test("the E key plays the explode; ? shows the keys and Esc closes them; typing 
   noErrors();
 });
 
+// 14 Dec 2026, red on every GitHub run: on a slow computer the explode ends in a frame or two, and E pressed the moment
+// the button says Assemble played the explode again, because play() read where the piece was a frame earlier.
+test("E pressed the moment the explode ends puts the piece back together (slow computers)", async () => {
+  const p = await open();
+  await p.locator("button.xbtn").waitFor();
+  await p.locator("body").click({ position: { x: 5, y: 5 } });
+  await p.evaluate(() => {
+    // A slow computer: once the play has started, its next frame is already past its end.
+    const frame = window.requestAnimationFrame.bind(window);
+    let late = 0, pressed = false;
+    window.requestAnimationFrame = (f) => frame((t) => f(t + late));
+    const btn = document.querySelector("button.xbtn")!;
+    new MutationObserver(() => {
+      if (btn.textContent === "Stop") late = 60000;
+      if (btn.textContent === "Assemble" && !pressed) { pressed = true; window.dispatchEvent(new KeyboardEvent("keydown", { key: "e" })); }
+    }).observe(btn, { childList: true, subtree: true, characterData: true });
+  });
+  await p.keyboard.press("e");
+  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Explode", undefined, { timeout: 10000 });
+  assert.equal(await p.getByLabel("Explode amount").inputValue(), "0");
+  await p.close();
+  noErrors();
+});
+
 test("Dark turns the whole app dark, is remembered on this computer, and turns back", async () => {
   const p = await open();
   const bg = () => p.evaluate(() => getComputedStyle(document.querySelector("header")!).backgroundColor);

@@ -542,7 +542,8 @@ function App() {
     const dur = 250 + 3200 * Math.abs(to - from), t0 = performance.now();
     const step = (now: number) => {
       const k = Math.min(1, (now - t0) / dur);
-      setApart(from + (to - from) * k);
+      // The ref too, now: the effect that copies apart into it runs after the paint, a frame late on a slow computer.
+      setApart(apartRef.current = from + (to - from) * k);
       if (k >= 1) { playRef.current = null; setPlaying(null); return; }
       playRef.current = { to, raf: requestAnimationFrame(step) };
     };
