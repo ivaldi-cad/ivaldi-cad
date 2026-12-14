@@ -33,6 +33,7 @@ import { newPlate, PATTERN, Sketch, type PickedOn, type PlateEd } from "./sketch
 import { differs, editor, HELD, type Ed, type Update } from "./boxes.tsx";
 import { dropWork, findWork, keepWork, type Work } from "./rescue.ts";
 import { ask, checkLine, failingFirst, plainNames, serverWords, UNREACHABLE, WHO } from "./words.ts";
+import { Search } from "./search.tsx";
 
 /** saved: the design's place in the data folder, for one the app or ivaldi saved. */
 /** fresh: a design started from scratch and not saved yet; its first save is its v1 (BUG-10, Dave 12 Dec 2026). */
@@ -88,8 +89,9 @@ function App() {
   const [xray, setXray] = useState(false);
   const [sizes, setSizes] = useState(false);
   const [keys, setKeys] = useState(false);
-  // A11Y-04 (WCAG 2.1.4): single-letter keys can be turned off; on by default, kept like Dark. "?" and Esc stay (they
-  // are how the switch is reached and the sheet closed). A ref, as the window handler is set up once.
+  const [finding, setFinding] = useState(false);
+  // A11Y-04 (WCAG 2.1.4): single-letter keys can be turned off; on by default, kept like Dark. "?" goes off with the
+  // letters (it is a character key too); the Keys button reaches the switch, and Esc stays to close the sheet. A ref, as the window handler is set up once.
   const [letters, setLetters] = useState(() => store("ivaldi.letterKeys") !== "off");
   const lettersRef = useRef(letters);
   lettersRef.current = letters;
@@ -107,6 +109,11 @@ function App() {
 
   // UI step 2: the template settings, the changes made to the open design (not saved yet), and a save under way.
   const [templates, setTemplates] = useState<TemplateInfo[]>([]);
+  const [templatesErr, setTemplatesErr] = useState(false);
+  const loadTemplates = () => {
+    setTemplatesErr(false);
+    fetch("/api/templates").then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(setTemplates).catch(() => setTemplatesErr(true));
+  };
   const [draft, setDraft] = useState<Draft>({});
   // END-RESULT steps 1 and 2: the drawn plates and members as changed, one list in the order drawn, as the design file
   // keeps it (null: as the open version has them). A drawn part's place in it is its place in the view, so a plate drawn
@@ -139,7 +146,7 @@ function App() {
   useEffect(() => {
     fetch("/api/designs").then(async (r) => { if (!r.ok) throw new Error(await serverWords(r)); return r.json(); }).then((d: Entry[]) => { setDesigns(d); setListed(true); })
       .catch((e) => setError(e instanceof TypeError ? UNREACHABLE : e instanceof SyntaxError ? "The server's list of designs could not be read. Reload the page to try again." : String((e as Error).message)));
-    fetch("/api/templates").then((r) => r.json()).then(setTemplates).catch(() => {});
+    loadTemplates();
   }, []);
   // A design just started from scratch opens on its first plate (firstPlate), once the reset has run. A save keeps the
   // parts being drawn (carry, the drawn list as saved): each stays on its part, now the saved version's, by its place in
@@ -568,9 +575,12 @@ function App() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (e.key === "Escape" && !(e.ctrlKey || e.metaKey || e.altKey)) { setMeasuring(false); setFacing(false); }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setFinding(true); return; }
       if (e.ctrlKey || e.metaKey || e.altKey || (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))) return;
-      if (!lettersRef.current && e.key !== "?" && e.key !== "Escape") return;
+      if (!lettersRef.current && e.key !== "Escape") return;
       const v = viewer.current;
+      // The spacebar opens the search only with the 3D view in focus (it presses buttons everywhere else).
+      if (e.key === " " && t?.tagName === "CANVAS") { setFinding(true); e.preventDefault(); return; }
       const act: Record<string, () => void> = {
         e: () => play(), q: () => look(!quickRef.current), x: () => setXray((o) => !o), s: () => setSizes((o) => !o), d: () => setDark((o) => !o),
         m: () => setMeasuring((o) => !o), i: () => v?.view("iso"), f: () => v?.view("front"), b: () => v?.view("back"),
@@ -658,6 +668,7 @@ function App() {
         {model && <span class={bad ? "badge bad" : model.parts.length ? "badge good" : "badge"}>{bad ? `${bad} check${bad === 1 ? "" : "s"} failing` : model.parts.length ? "every check passes" : "nothing to check yet"}</span>}
         <span class="spacer" />
         <button class={dark ? "icon on" : "icon"} aria-label="Dark" aria-pressed={dark} title="Dark look (D)" onClick={() => setDark(!dark)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z" /></svg></button>
+        <button class="icon" aria-label="Find a tool" title="Find a tool (Ctrl+K)" onClick={() => setFinding(true)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg></button>
         <button class={keys ? "icon on" : "icon"} aria-label="Keys" aria-pressed={keys} title="Keys: the keyboard keys (?)" onClick={() => setKeys(!keys)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></svg></button>
       </header>
       <div class="toolbar" role="toolbar" aria-label="Tools">
@@ -769,10 +780,18 @@ function App() {
           {tipPart && !measuring && !menu && <div class="tip" role="tooltip" style={{ left: `${tip!.x + 14}px`, top: `${tip!.y + 14}px` }}>
             <b>{tipPart.name}</b><span>{tipPart.assembly}; {properties(tipPart).filter(([k]) => /Size|Length|Stock/.test(k)).map(([k, v]) => `${k.toLowerCase()} ${v}`).join("; ")}</span>
           </div>}
+          {finding && <Search onClose={() => setFinding(false)} />}
           {keys && <Keys letters={letters} onLetters={(on) => { setLetters(on); store("ivaldi.letterKeys", on ? "on" : "off"); }} />}
         </div>
         <aside>
-          <nav class="tabs" role="tablist" aria-label="Side panel">{tabs.map(([t, label]) => <button role="tab" aria-selected={tab === t} class={tab === t ? "on" : ""} onClick={() => setTab(t)}>{label}</button>)}</nav>
+          <nav class="tabs" role="tablist" aria-label="Side panel" onKeyDown={(e) => {
+            // WAI-ARIA tabs: Left and Right (wrapping), Home and End move between tabs; only the open tab is in the Tab order.
+            const i = tabs.findIndex(([t]) => t === tab), n = tabs.length;
+            const to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i + n - 1) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+            if (to < 0) return;
+            e.preventDefault(); setTab(tabs[to]![0]);
+            (e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[to])?.focus();
+          }}>{tabs.map(([t, label]) => <button role="tab" aria-selected={tab === t} tabIndex={tab === t ? 0 : -1} class={tab === t ? "on" : ""} onClick={() => setTab(t)}>{label}</button>)}</nav>
           <h2 class="sr-only">{tabs.find(([t]) => t === tab)![1].replace(/ \(.*\)$/, "")}</h2>
           {rescue && changes === 0 && (
             <p class="note" role="status">Unsaved changes from before the app closed.{" "}
@@ -780,6 +799,7 @@ function App() {
               <button onClick={() => { dropWork(localStorage, rescueKey); setRescue(null); }}>Discard</button></p>
           )}
           {(error || buildError || workerErr) && <p class="error" role="alert">{error || workerErr || buildError}</p>}
+          {templatesErr && <p class="error" role="alert">The list of templates could not be loaded, so settings are missing. <button onClick={loadTemplates}>Try again</button></p>}
           {base && tab === "params" && <Params info={info} params={base.params ?? {}}
             draft={draft} setDraft={setDraft} refused={refused} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave} form={form} setForm={setForm}
             others={(drawnChanged ? 1 : 0) + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0)} onUndo={undoAll} />}
@@ -977,7 +997,7 @@ function onCutList(cut: CutList, id: string): string | null {
 /** The keys for every tool ("?" or the Keys button). */
 function Keys({ letters, onLetters }: { letters: boolean; onLetters: (on: boolean) => void }) {
   const rows: [string, string][] = [["E", "Explode or assemble (again to stop)"], ["Q", "Quick view or working view"], ["X", "X-ray: show-only keeps the rest as glass"],
-    ["S", "Overall sizes on the model"], ["M", "Measure"], ["I F B L R T", "Iso, front, back, left, right, top"], ["D", "Dark look"], ["?", "These keys"], ["Esc", "Close this, stop measuring"]];
+    ["S", "Overall sizes on the model"], ["M", "Measure"], ["I F B L R T", "Iso, front, back, left, right, top"], ["D", "Dark look"], ["Ctrl K", "Find a tool (the spacebar in the 3D view too)"], ["?", "These keys"], ["Esc", "Close this, stop measuring"]];
   return (
     <div class="keys" role="dialog" aria-label="Keyboard keys">
       <h2>Keys</h2>

@@ -274,6 +274,91 @@ test("single-letter keys can be turned off in the Keys sheet, and the choice is 
   await p.close();
 });
 
+test('"?" obeys the single-letter keys switch (Round B carry 1, WCAG 2.1.4)', async () => {
+  const p = await open();
+  await p.getByRole("button", { name: "Keys" }).click();
+  await p.getByRole("checkbox", { name: "Single-letter keys" }).uncheck();
+  await p.getByRole("button", { name: "Keys" }).click();
+  await p.getByRole("button", { name: "Measure" }).focus();
+  await p.keyboard.press("?");
+  assert.equal(await p.getByRole("checkbox", { name: "Single-letter keys" }).count(), 0, "? must not open the keys list while the switch is off");
+  await p.getByRole("button", { name: "Keys" }).click();
+  assert.equal(await p.getByRole("checkbox", { name: "Single-letter keys" }).count(), 1, "the Keys button still opens it");
+  await p.close();
+});
+
+test("the side panel's tabs move with the arrow keys, and only the open tab is in the Tab order (Round B carry 2)", async () => {
+  const p = await open();
+  const tabs = p.getByRole("tab");
+  const names = await tabs.allTextContents();
+  assert.ok(names.length >= 3);
+  await p.getByRole("tab", { name: /^Checks/ }).click();
+  const open_ = () => p.locator('[role="tab"][aria-selected="true"]').textContent();
+  assert.match((await open_())!, /^Checks/);
+  assert.equal(await p.locator('[role="tab"][tabindex="0"]').count(), 1);
+  assert.equal(await p.locator('[role="tab"][tabindex="-1"]').count(), names.length - 1);
+  await p.keyboard.press("ArrowLeft");
+  assert.equal((await open_())!.replace(/ \(.*/, ""), "Cut list", "Left goes to the tab before");
+  assert.equal(await p.evaluate(() => document.activeElement?.getAttribute("role")), "tab", "focus moves with it");
+  await p.keyboard.press("Home");
+  assert.match((await open_())!, /^Parameters/);
+  await p.keyboard.press("End");
+  assert.match((await open_())!, /^Checks/);
+  await p.keyboard.press("ArrowRight");
+  assert.match((await open_())!, /^Parameters/, "Right after the last tab wraps to the first");
+  await p.close();
+});
+
+test("a template list that fails to load says so in plain words, with Try again (Round B carry 3)", async () => {
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+  let fail = true;
+  await p.route("**/api/templates", (r) => fail ? r.fulfill({ status: 500, body: "boom" }) : r.continue());
+  await p.goto(url);
+  await p.waitForSelector(".badge");
+  const alert = p.getByRole("alert").filter({ hasText: "templates" });
+  await alert.waitFor();
+  assert.match((await alert.textContent())!, /could not be loaded/);
+  fail = false;
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await alert.waitFor({ state: "detached" });
+  await p.close();
+});
+
+test("Ctrl+K, the header button or the spacebar in the 3D view finds a tool by name; Enter runs it, Escape closes (H0 search)", async () => {
+  const p = await open();
+  const dlg = p.getByRole("dialog", { name: "Find a tool" });
+  await p.keyboard.press("Control+k");
+  await dlg.waitFor();
+  await p.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find a tool"); // the box has focus
+  await p.keyboard.type("meas");
+  assert.deepEqual(await dlg.getByRole("option").allTextContents(), ["Measure"], "filtered as you type");
+  await p.keyboard.press("Enter");
+  await dlg.waitFor({ state: "detached" });
+  assert.equal(await p.getByRole("button", { name: "Measure", pressed: true }).count(), 1, "Enter turned Measure on");
+  await p.getByRole("button", { name: "Find a tool" }).click();
+  await dlg.waitFor();
+  assert.ok((await dlg.getByRole("option").count()) >= 8, "every tool is listed when the box is empty");
+  await p.keyboard.type("zzz");
+  assert.equal(await dlg.getByRole("option").count(), 0);
+  assert.match((await dlg.textContent())!, /No tool called/);
+  await p.keyboard.press("Escape");
+  await dlg.waitFor({ state: "detached" });
+  await p.locator("canvas").first().focus();
+  await p.keyboard.press("Space");
+  await dlg.waitFor();
+  await p.keyboard.press("Escape");
+  await p.getByRole("button", { name: "Keys" }).click();
+  await p.getByRole("checkbox", { name: "Single-letter keys" }).uncheck();
+  await p.getByRole("button", { name: "Keys" }).click();
+  await p.locator("canvas").first().focus();
+  await p.keyboard.press("Space");
+  assert.equal(await dlg.count(), 0, "the spacebar obeys the letter-keys switch");
+  await p.keyboard.press("Control+k");
+  await dlg.waitFor();
+  await p.close();
+});
+
 test("one h1 names the app and every panel has an h2", async () => {
   const p = await open();
   assert.equal(await p.getByRole("heading", { level: 1 }).count(), 1);
