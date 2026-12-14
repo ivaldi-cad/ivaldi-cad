@@ -470,13 +470,13 @@ test("E pressed the moment the explode ends puts the piece back together (slow c
   await p.locator("button.xbtn").waitFor();
   await p.locator("body").click({ position: { x: 5, y: 5 } });
   await p.evaluate(() => {
-    // A slow computer: once the play has started, its next frame is already past its end.
+    // A slow computer: the piece has only just started to move, and the next frame is already past the end of the play.
     const frame = window.requestAnimationFrame.bind(window);
+    const slider = document.querySelector<HTMLInputElement>('input[aria-label="Explode amount"]')!;
     let late = 0, pressed = false;
-    window.requestAnimationFrame = (f) => frame((t) => f(t + late));
+    window.requestAnimationFrame = (f) => frame((t) => { if (Number(slider.value) > 0) late = 60000; f(t + late); });
     const btn = document.querySelector("button.xbtn")!;
     new MutationObserver(() => {
-      if (btn.textContent === "Stop") late = 60000;
       if (btn.textContent === "Assemble" && !pressed) { pressed = true; window.dispatchEvent(new KeyboardEvent("keydown", { key: "e" })); }
     }).observe(btn, { childList: true, subtree: true, characterData: true });
   });

@@ -518,7 +518,7 @@ function App() {
   // takes them in its own effect above, after it is shown.
   useLayoutEffect(() => { viewer.current?.hide(hidden); }, [hidden, model]);
   useEffect(() => { viewer.current?.section(axis || null, at); }, [axis, at, model]);
-  useEffect(() => { viewer.current?.explode(apart); apartRef.current = apart; if (apart > 0 && fresh) { setFresh(false); store("ivaldi.explodeUsed", "yes"); } }, [apart, model]);
+  useEffect(() => { viewer.current?.explode(apart); if (apart > 0 && fresh) { setFresh(false); store("ivaldi.explodeUsed", "yes"); } }, [apart, model]);
   useEffect(() => { viewer.current?.measure(measuring); setMeasured(null); if (measuring) setFacing(false); }, [measuring]);
   // The saved copy of the plate being edited sits where the plate is drawn: a face is picked through it (D1 review R1). Found
   // by its name, as the part menu finds a drawn part (QA review R5).
@@ -542,7 +542,8 @@ function App() {
     const dur = 250 + 3200 * Math.abs(to - from), t0 = performance.now();
     const step = (now: number) => {
       const k = Math.min(1, (now - t0) / dur);
-      // The ref too, now: the effect that copies apart into it runs after the paint, a frame late on a slow computer.
+      // The ref is written here and at the slider, never from an effect: an effect runs after the paint, or at the
+      // start of the next render, so on a slow computer it put back where the piece was a frame ago.
       setApart(apartRef.current = from + (to - from) * k);
       if (k >= 1) { playRef.current = null; setPlaying(null); return; }
       playRef.current = { to, raf: requestAnimationFrame(step) };
@@ -662,7 +663,7 @@ function App() {
             <button class={`tool xbtn${fresh ? " fresh" : ""}${playing ? " on" : ""}`} aria-pressed={!!playing}
               title={playing ? "Stop here (E)" : xTo ? "Take the piece apart (E)" : "Put the piece back together (E)"} onClick={play}><Icon name={playing ? "stop" : xTo ? "explode" : "assemble"} /><span>{xLabel}</span></button>
             <input type="range" aria-label="Explode amount" min={0} max={1} step={0.01} value={apart} aria-valuetext={`${Math.round(apart * 100)}%`}
-              onInput={(e) => { stopPlay(); setApart(Number((e.target as HTMLInputElement).value)); }} />
+              onInput={(e) => { stopPlay(); setApart(apartRef.current = Number((e.target as HTMLInputElement).value)); }} />
             <span class="xpct">{Math.round(apart * 100)}%</span>
           </div>
           <span class="label">Design</span>
