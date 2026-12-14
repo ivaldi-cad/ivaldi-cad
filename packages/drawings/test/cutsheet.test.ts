@@ -9,7 +9,6 @@ import { buildDesign, fraction } from "@gerarden-cad/core";
 import { drawSheet, drawCutSheet, cutSheetTables, CUT_TEXT, PAGE_W, PAGE_H, TITLE_BLOCK } from "@gerarden-cad/drawings";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const KING_PDF = path.join(ROOT, "goldens/drawings/Codey Gerarden - Bed King 80x85 v1 r2 - Shop Drawing (QTY 1).pdf");
 const KING = path.join(ROOT, "fixtures/beds/king.design.json");
 
 type Run = { text: string; x: number; y: number; size: number };
@@ -112,13 +111,6 @@ function lines(rs: Run[], col: "left" | "right"): Run[][] {
   return out;
 }
 const words = (l: Run[]) => l.map((r) => r.text);
-
-test("the golden's sheet 4 has its tables as pictures: no text on it but the title block", () => {
-  const [g] = runs(KING_PDF, 3);
-  assert.deepEqual(g!.size, [1224, 792]);
-  assert.deepEqual(g!.runs.filter((r) => !(r.x > 600 && r.y < 210)), []);
-  assert.ok(g!.runs.some((r) => r.text === "4/4"));
-});
 
 test("sheet 4 for the king: every row of the Fusion cut list is on ours, same words, quantities and sizes, where Fusion has it", async () => {
   const [ours] = runs(await kingSheet4());

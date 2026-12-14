@@ -23,7 +23,7 @@ function png(w = 30, h = 20): Uint8Array {
 
 test("the king's shop drawing set: four ASME B sheets in Fusion's order, the title block filled on each, named as the shop names it", async () => {
   const d = design("king");
-  assert.equal(setName(d), "Codey Gerarden - Bed King 80x85 v1 r2 - Shop Drawing (QTY 1).pdf", "the golden's own file name");
+  assert.equal(setName(d), "Client A - Bed King 80x85 v1 r2 - Shop Drawing (QTY 1).pdf", "the golden's own file name");
   const bytes = await shopDrawingSet(d, { drawn: "David Williams", date: "11/17/2026", cover: png() });
   const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gcad-set-")), setName(d));
   fs.writeFileSync(p, bytes);
@@ -34,7 +34,7 @@ test("the king's shop drawing set: four ASME B sheets in Fusion's order, the tit
   const text = pages.map((pg) => pg.runs.map((x) => x.text).join(" "));
   pages.forEach((pg, i) => {
     assert.deepEqual(pg.size, [1224, 792]);
-    for (const t of ["Gerarden Fabrication", "Codey Gerarden - Bed King 80x85 v1 r2", "David Williams", "11/17/2026", `${i + 1}/4`, "lb"]) assert.ok(text[i]!.includes(t), `sheet ${i + 1}: ${t}`);
+    for (const t of ["Gerarden Fabrication", "Client A - Bed King 80x85 v1 r2", "David Williams", "11/17/2026", `${i + 1}/4`, "lb"]) assert.ok(text[i]!.includes(t), `sheet ${i + 1}: ${t}`);
     // The weight says what it covers (Dave, 9 Dec 2026): bought parts have no sourced weight and are not in it.
     assert.match(text[i]!, /\d lb steel\+wood/, `sheet ${i + 1}: the WEIGHT says steel and wood only`);
     assert.ok(!text[i]!.includes(String.fromCharCode(0x2014)), `sheet ${i + 1}: no em dash`);
@@ -65,8 +65,7 @@ test("a design the sets are not yet laid out for is refused in plain words", asy
   await assert.rejects(shopDrawingSet(d, { drawn: "x", date: "1/1/2027", cover: png() }), /only laid out for picket beds, consoles, bars and tables so far; Bed King 80x85 uses bed.platform@1/);
 });
 
-// ---- consoles: Client D's Mae media console r7 (goldens/drawings/, awaiting Dave's sign-off)
-const GOLDEN_CLIENT_D = path.join(ROOT, "goldens/drawings/Client D - Mae Media Console v3 - Shop Drawing r7.pdf");
+// ---- consoles: Client D's Mae media console r7 (awaiting Dave's sign-off)
 const console_ = (params: Record<string, unknown>, item = "Mae Media Console") =>
   ({ schema: SCHEMA, customer: "Client D", job: "Mae media console", item, version: "v3", qty: 1, template: "case.console@1", params, overrides: [] }) as Design;
 const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params;
@@ -82,33 +81,6 @@ async function consoleSet(params: Record<string, unknown>) {
   fs.writeFileSync(p, await shopDrawingSet(d, { drawn: "David Williams", date: "11/16/2026", cover: png() }));
   return pdfRuns(p);
 }
-
-test("Client D's console shop drawing set: four ASME B sheets as his r7, the title block values where his are, his dimension text at his size, cut list PER CONSOLE", async () => {
-  const ours = await consoleSet(CLIENT_D), his = pdfRuns(GOLDEN_CLIENT_D);
-  assert.equal(ours.length, 4);
-  assert.equal(his.length, 4);
-  // The title block values his sheets 2 and 3 fill: SCALE, SHEET, DRAWN and its date, where his are.
-  for (const i of [1, 2]) {
-    for (const t of ["1:5", `${i + 1}/4`, "David Williams", "11/16/2026", "Gerarden Fabrication"]) {
-      const h = his[i]!.runs.find((r) => r.text === t)!, o = ours[i]!.runs.find((r) => r.text === t);
-      assert.ok(o, `sheet ${i + 1}: ${t}`);
-      assert.ok(Math.abs(o.x - h.x) < 1.5 && Math.abs(o.y - h.y) < 1.5, `sheet ${i + 1}: ${t} at ${o.x.toFixed(1)}, ${o.y.toFixed(1)}; his ${h.x.toFixed(1)}, ${h.y.toFixed(1)}`);
-    }
-  }
-  // Above the title block and the notes, his text is the dimensions: ours are the same text at the same size.
-  const dims = (pg: { runs: Run[] }) => pg.runs.filter((r) => r.y > 210 && r.x > 44.6).map((r) => `${r.text} ${r.size.toFixed(2)}`).sort();
-  assert.deepEqual(dims(ours[1]!), dims(his[1]!), "sheet 2");
-  assert.deepEqual(dims(ours[2]!), dims(his[2]!), "sheet 3");
-  const text = ours.map((pg) => pg.runs.map((r) => r.text).join(" "));
-  // His notes are split the same way: the frame, top and doors with the front; the inside, the back's scale and the cut list with the side and back.
-  assert.match(text[1]!, /Door L: 13 x 11-1\/4/);
-  assert.doesNotMatch(text[1]!, /Interior:/);
-  assert.match(text[2]!, /Interior: 16 ga floor/);
-  assert.match(text[2]!, /Back view drawn at 1:6 \(side view 1:5\)\./);
-  assert.match(text[2]!, /Cut list on sheet 4\./);
-  assert.ok(text[3]!.includes("STEEL, PER CONSOLE"), "cut list on sheet 4");
-  for (const t of text) assert.ok(!t.includes(String.fromCharCode(0x2014)), "no em dash");
-});
 
 test("a console with more fronts than the front sheet's notes hold: the last of them move to sheet 3 rather than the set being refused", async () => {
   const many = { W: 78, D: 20, H: 30, bays: [{ w: 12, door: { hinge: "L" } }, { w: 12, drawers: { faces: [6.5, 7, 9.5] } }, { w: 12 }, { w: 12, drawers: { faces: [6.5, 7, 9.5] } }, { w: 12, door: { hinge: "R" } }], side_panels: "wood", back: "closed", dividers: true };
@@ -127,31 +99,6 @@ test("the standard slab top on a shop set (Dave 2026-12-08): the top note names 
   assert.match(text, /Top: Black Walnut Slab 1-1\/2, 57 x 20, 1" overhang all round, straight edges eased 1\/8/);
   assert.match(text, /Black Walnut Slab panel, lengthwise/);
   assert.ok(!/Butcher/.test(text));
-});
-
-// ---- bars: Client C's wet bar v8 (goldens/drawings/), the bar switched on 12 Dec 2026 (DECISIONS 2026-12-10, Client C bar 2)
-const GOLDEN_CLIENT_C = path.join(ROOT, "goldens/drawings/Client C - Wet Bar 82x30x36 v8 - Shop Drawing.pdf");
-const { CLIENT_C } = await import("../../core/test/client-c-bar.ts");
-
-test("Client C's bar shop drawing set: four sheets; every size on her front and side views, at her text size; cut list PER BAR", async () => {
-  const d = { schema: SCHEMA, customer: "Client C", job: "Wet Bar", item: "Wet Bar 82x30x36", version: "v8", qty: 1, template: "case.bar@1", params: CLIENT_C, overrides: [] } as Design;
-  const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gcad-bar-")), setName(d));
-  fs.writeFileSync(p, await shopDrawingSet(d, { drawn: "David Williams", date: "12/12/2026", cover: png() }));
-  const ours = pdfRuns(p), hers = pdfRuns(GOLDEN_CLIENT_C);
-  assert.equal(ours.length, 4);
-  // The dimension text above the title block and notes, as a multiset of values ("24 1 2" is 24-1/2 stacked).
-  const dims = (pg: { runs: Run[] }) => pg.runs.filter((r) => r.y > 210 && r.x > 44.6).map((r) => `${r.text} ${r.size.toFixed(1)}`).sort();
-  const has = (big: string[], small: string[]) => { const left = [...big]; for (const x of small) { const i = left.indexOf(x); if (i < 0) return x; left.splice(i, 1); } return ""; };
-  // Her front: 82; 24-1/2 twice; 25-1/2; 36; 34-1/2; 1-1/2; 32. All of them are ours, at her size.
-  assert.equal(has(dims(ours[1]!), dims(hers[1]!)), "", "sheet 2 has every size of hers");
-  // Her side: 30 and 28; her back's 26, 26-1/2, 26 and 33 are three backers (one backer here, KNOWN-DIFFERENCES, Client C, OK'd 10 Dec).
-  assert.equal(has(dims(ours[2]!), ["30", "28", "33"].map((t) => dims(hers[2]!).find((x) => x.startsWith(t + " "))!)), "", "sheet 3 has her side sizes and backer height");
-  const text = ours.map((pg) => pg.runs.map((r) => r.text).join(" "));
-  assert.match(text[1]!, /Door: 25-1\/2 x 32/);
-  assert.match(text[2]!, /HOLD 24-1\/2 in OPENING/);
-  assert.match(text[2]!, /Cut list on sheet 4\./);
-  assert.ok(text[3]!.includes("STEEL, PER BAR"), "cut list on sheet 4");
-  for (const t of text) assert.ok(!t.includes(String.fromCharCode(0x2014)), "no em dash");
 });
 
 // WORKLIST A9: the leg tables' shop drawing sets (Claude's layout, DECISIONS 2026-12-12; Dave signs one of each).

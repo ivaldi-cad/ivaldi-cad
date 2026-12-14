@@ -89,7 +89,7 @@ test("a design is stored whole with its sha256, and the same design is not writt
   assert.equal(r1.recorded, true);
   assert.equal(r1.entry.kind, "design");
   assert.equal(r1.entry.job, jobName(d));
-  assert.equal(r1.entry.job, "Codey Gerarden Airbnb beds");
+  assert.equal(r1.entry.job, "Client A Fixture beds");
   assert.equal(r1.entry.item, d.item);
   assert.equal(r1.entry.version, d.version);
   const data = r1.entry.data as { sha256: string; design: Design; changes?: unknown };

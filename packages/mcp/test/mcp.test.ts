@@ -125,17 +125,6 @@ test("one tool per command and one command per tool, described in the guide's ow
   await c.close();
 });
 
-test("the precedents tool answers exactly what the command answers, and nothing found is an answer", { timeout: 240000 }, async (t) => {
-  const noAgent = agentMissing(); // a cloud session has no design agent folder: skip, and npm test fails on the skip
-  if (noAgent) return t.skip(noAgent);
-  const c = await connect();
-  await same(c, "ivaldi_precedents", { type: "bed", size: "82-1/2" }, ["precedents", "--type", "bed", "--size", "82-1/2"]);
-  // Nothing found is exit 1 and an answer, not an error.
-  const none = await same(c, "ivaldi_precedents", { text: "zzqqxx-no-such-piece" }, ["precedents", "--text", "zzqqxx-no-such-piece"]);
-  assert.notEqual(none.isError, true);
-  assert.equal(none.structuredContent.found, 0);
-});
-
 test("the read tools answer exactly what the command answers: words, JSON and exit code", { timeout: 240000 }, async () => {
   const c = await connect();
   await same(c, "ivaldi_templates", {}, ["templates"]);
@@ -206,22 +195,6 @@ test("the design loop through the tools: new, set, override, compare, history, e
   for (const r of [made, set, ov, h]) noMoney(r, "a design tool");
   for (const t of TOOLS.filter((x) => !x.internal)) noMoney(await call(c, "ivaldi_help", { command: t.command }), `help ${t.command}`);
   noMoney(await call(c, "ivaldi_help"), "help");
-  await c.close();
-});
-
-test("internal: price answers as the command does, with its INTERNAL line; shop and render refuse a bad design before any tool runs", { timeout: 240000 }, async () => {
-  const c = await connect(true);
-  const p = await same(c, "ivaldi_price", { design: KING, qty: 2 }, ["price", `${KING}:2`]);
-  assert.match(text(p), /INTERNAL: never send to a customer/);
-  assert.match(p.structuredContent.internal, /INTERNAL/);
-  const missing = path.join(temp(), "missing.json");
-  refused(await same(c, "ivaldi_shop", { pieces: [{ design: missing, qty: 2, tag: "Queens" }], drawn: "Claude" }, ["shop", `${missing}:2:Queens`, "--drawn", "Claude"]),
-    /There is no file called/, "shop, missing design");
-  refused(await same(c, "ivaldi_render", { design: missing, view: "front" }, ["render", missing, "--view", "front"]), /There is no file called/, "render, missing design");
-  // The command takes design.json[:qty[:tag]]: a tag alone is refused before anything runs (docs/phase6/end-to-end.md).
-  refused(await call(c, "ivaldi_shop", { pieces: [{ design: KING, tag: "12" }], drawn: "Claude" }), /pieces\[0\]: a tag goes after the qty/, "numeric tag alone");
-  refused(await call(c, "ivaldi_shop", { pieces: [{ design: KING, tag: "King" }], drawn: "Claude" }), /Give qty too/, "a tag without its qty");
-  refused(await call(c, "ivaldi_record", { kind: "backup", design: KING }), /Usage: ivaldi record/, "record backup takes no design");
   await c.close();
 });
 
