@@ -102,3 +102,27 @@ test("move a step earlier or later, turn it off and on; a plate cannot go above 
   assert.ok(await p.getByText(/unsaved change/).count() > 0, "the move is an unsaved change");
   await p.close();
 });
+
+test("a new step goes in at the marker when the timeline is rolled back", async () => {
+  const rail = (name: string, y: number) => ({ kind: "member", name, stock: "tube 1x1 16ga", from: [0, y, 10], to: [24, y, 10] });
+  const f = path.join(data, "Insert at marker.json");
+  fs.writeFileSync(f, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Steps", item: "Insert", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [rail("Rail A", 10), rail("Rail B", 20)] }));
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+  await p.goto(url);
+  await p.waitForSelector(".badge");
+  await p.waitForFunction(() => /\d+ parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  await p.locator("input[type=file]").setInputFiles(f);
+  await p.waitForFunction(() => /^2 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  await p.getByLabel("Roll back to").selectOption({ label: "step 1: Rail A" });
+  await p.waitForFunction(() => /^1 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  await p.locator("[data-draw-member]").click();
+  const type = async (label: string, text: string) => { const i = p.getByLabel(label, { exact: true }); await i.fill(text); await i.press("Enter"); };
+  await type("Name", "Middle Rail");
+  await p.getByLabel("Material").selectOption("tube 1x1 16ga");
+  for (const [k, v] of [["From X", "0"], ["From Y", "15"], ["From Z", "10"], ["To X", "24"], ["To Y", "15"], ["To Z", "10"]]) await type(k!, v!);
+  await p.locator(".sketch.members").getByRole("button", { name: "Make it a part" }).click();
+  await p.waitForFunction(() => /^3 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  assert.deepEqual(await p.locator(".timeline [data-step]").evaluateAll((els) => els.map((e) => e.getAttribute("data-step"))), ["Rail A", "Middle Rail", "Rail B"]);
+  await p.close();
+});
