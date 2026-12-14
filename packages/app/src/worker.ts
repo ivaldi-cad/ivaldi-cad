@@ -4,19 +4,19 @@
 // change of one setting works out only what it changed.
 // QA UX-01 (12 Dec 2026): the parts being drawn are made here too, each alone, as the view's ghosts: never in the piece,
 // so never on its parts count, cut list or checks.
-import { checkDrawn, drawnParts } from "@gerarden-cad/core";
+import { checkDrawn, drawnParts, rollBack, type Design } from "@gerarden-cad/core";
 import { look, mesh } from "@gerarden-cad/geom";
 import { buildModel } from "./model.ts";
 import type { Shown } from "./viewer.ts";
 
-type Ask = { seq: number; design: unknown } | { ghost: number; drawn: unknown[] };
+type Ask = { seq: number; design: unknown; marker?: number } | { ghost: number; drawn: unknown[] };
 
 self.onmessage = (e: MessageEvent<Ask>) => {
   const m = e.data;
   if ("ghost" in m) { postMessage({ ghost: m.ghost, shown: ghosts(m.drawn) }); return; }
-  const { seq, design } = m;
+  const { seq, design, marker } = m;
   try {
-    postMessage({ seq, ok: true, model: buildModel(design) });
+    postMessage({ seq, ok: true, model: buildModel(marker === undefined ? design : rollBack(design as Design, marker)) });
   } catch (err) {
     postMessage({ seq, ok: false, err: err instanceof Error ? err.message : String(err) });
   }

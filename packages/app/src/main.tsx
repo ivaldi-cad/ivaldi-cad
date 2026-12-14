@@ -228,6 +228,11 @@ function App() {
   // pick: the design the model was built for, so a part is never placed beside the design open before.
   const [built, setBuilt] = useState<{ model: Model | null; err: string; pick: number }>({ model: null, err: "", pick: -1 });
   const [building, setBuilding] = useState(false);
+  // The timeline's end marker (D6): the piece as it was after this many drawn steps. Screen only: it is never saved, and an
+  // edit to the drawn steps or another design puts it back at the end.
+  const [marker, setMarker] = useState<number | null>(null);
+  const rolled = marker !== null && marker < drawn.length ? marker : undefined;
+  useEffect(() => { setMarker(null); }, [pick, drawnDraft]);
   const [workerErr, setWorkerErr] = useState("");
   const worker = useRef<Worker | null>(null);
   const seq = useRef(0);
@@ -261,9 +266,9 @@ function App() {
       setBuilt(e.data.ok ? { model: e.data.model!, err: "", pick: forPick } : { model: null, err: e.data.err ?? "", pick: forPick });
     };
     w.addEventListener("message", answer);
-    w.postMessage({ seq: n, design: shownDesign });
+    w.postMessage({ seq: n, design: shownDesign, ...(rolled === undefined ? {} : { marker: rolled }) });
     return () => w.removeEventListener("message", answer);
-  }, [shownDesign]);
+  }, [shownDesign, rolled]);
   if (built.model) lastGood.current = { model: built.model, pick: built.pick };
   const refused = changes && built.err ? plainNames(built.err, settings) : "";
   const model = built.model ?? (refused ? lastGood.current?.model ?? null : null);
@@ -866,16 +871,20 @@ function App() {
         <ol>
           {template && <li class="step template" title={`${template}: ${JSON.stringify(params ?? {})}`}><Icon name="template" />Template: {shownName(template, params)}</li>}
           {(design.overrides ?? []).map((o, i) => <li class="step move" title={o.why}><Icon name="move" />Move {i + 1}: {o.part}</li>)}
-          {(drawn as (Drawn | DrawnSketch)[]).map((d) => {
+          {(drawn as (Drawn | DrawnSketch)[]).map((d, i) => {
             // What became of this step (core steps.ts): broken ones are red with the reason, waiting ones say what they wait on, off ones are struck through.
-            const st = model?.steps.find((x) => x.name === d.name), state = st?.state ?? "built";
+            const st = model?.steps.find((x) => x.name === d.name), state = st?.state ?? "built", later = rolled !== undefined && i >= rolled;
             const mark = { "data-step": d.name, "data-state": state } as const, why = st?.why ? `${st.why}. ` : state === "off" ? "Turned off. " : "";
             return d.kind === "sketch"
-              ? <li {...mark} class={`step drawn sketch-step ${state}`} title={`${why}Sketch on the ${d.plane}: ${Object.keys(d.points).length} points; open the Sketch tab to edit`}><Icon name="sketch" />Sketch: {d.name}</li>
+              ? <li {...mark} class={`step drawn sketch-step ${state}${later ? " later" : ""}`} title={`${why}Sketch on the ${d.plane}: ${Object.keys(d.points).length} points; open the Sketch tab to edit`}><Icon name="sketch" />Sketch: {d.name}</li>
               : d.kind === "plate"
-              ? <li><button {...mark} class={`step drawn ${state}`} title={`${why}${"sketch" in d ? `Made from ${d.sketch}` : `Drawn on the ${d.plane}: ${fraction(d.w)} x ${fraction(d.h)}`}; click to edit`} onClick={() => openPlate(d)}><Icon name="plate" />Plate: {d.name}</button></li>
-              : <li><button {...mark} class={`step drawn member ${state}`} title={`${why}${d.stock} from ${d.from.map(fraction).join(", ")} to ${d.to.map(fraction).join(", ")}; click to edit`} onClick={() => openMember(d)}><Icon name="member" />Member: {d.name}</button></li>;
+              ? <li><button {...mark} class={`step drawn ${state}${later ? " later" : ""}`} title={`${why}${"sketch" in d ? `Made from ${d.sketch}` : `Drawn on the ${d.plane}: ${fraction(d.w)} x ${fraction(d.h)}`}; click to edit`} onClick={() => openPlate(d)}><Icon name="plate" />Plate: {d.name}</button></li>
+              : <li><button {...mark} class={`step drawn member ${state}${later ? " later" : ""}`} title={`${why}${d.stock} from ${d.from.map(fraction).join(", ")} to ${d.to.map(fraction).join(", ")}; click to edit`} onClick={() => openMember(d)}><Icon name="member" />Member: {d.name}</button></li>;
           })}
+          {drawn.length > 0 && <li class="rollback"><label>Show the piece after <select aria-label="Roll back to" value={rolled ?? drawn.length} onChange={(e) => { const n = Number((e.target as HTMLSelectElement).value); setMarker(n >= drawn.length ? null : n); }}>
+            <option value={drawn.length}>every step</option>
+            {drawn.slice(0, -1).map((d, i) => <option value={i + 1}>step {i + 1}: {d.name}</option>)}
+          </select></label>{rolled !== undefined && <span class="rolled-note"> Steps after it are out of the view; saving keeps every step.</span>}</li>}
           {versions.length > 0 && <li class="versions"><ol aria-label="Versions">
             {versions.map((v) => <li><button class={v.i === pick ? "step version on" : "step version"} aria-current={v.i === pick ? "step" : undefined}
               title={`Open ${designs[v.i]!.name}`} onClick={() => { if (v.i !== pick && mayLeave()) setPick(v.i); }}><Icon name="version" />{v.version}</button></li>)}
