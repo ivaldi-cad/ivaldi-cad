@@ -83,5 +83,6 @@ test("the exports of a design: a STEP with every part named, a GLB, and the desi
   const { parts } = buildDesign(d);
   for (const p of parts.filter(isSolid)) assert.ok(text.includes(`${p.assembly} / ${p.name}`.replace(/'/g, "''")), p.name);
   assert.equal(new TextDecoder().decode(e.glb.slice(0, 4)), "glTF");
+  assert.ok(e.stl.length > 84 && e.stl.length === 84 + 50 * new DataView(e.stl.buffer, e.stl.byteOffset).getUint32(80, true), "an STL whose size matches its triangle count");
   assert.deepEqual(buildDesign(JSON.parse(e.json)).parts, parts);
 });

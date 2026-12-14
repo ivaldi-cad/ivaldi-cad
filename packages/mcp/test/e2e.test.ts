@@ -176,7 +176,7 @@ test("a king platform bed from the house template to shop files, a render, its p
   const dir = shop.structuredContent.dir as string;
   assert.equal(dir, path.join(OUT, `${CUSTOMER} King platform - Run 1`));
   const files = shop.structuredContent.files as string[];
-  for (const f of ["Saw Cut List.pdf", "Saw Cut List.csv", "Laser DXFs.zip", "Buy list (Brandon).csv", ".step", ".glb"]) {
+  for (const f of ["Saw Cut List.pdf", "Saw Cut List.csv", "Laser DXFs.zip", "Buy list (Brandon).csv", ".step", ".glb", ".stl"]) {
     assert.ok(files.some((x) => x.endsWith(f)), `shop made a ${f}: ${files.join(", ")}`);
   }
   for (const f of files) assert.ok(fs.existsSync(path.join(dir, f)), `${f} is on disk`);
