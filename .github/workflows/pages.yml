@@ -1,5 +1,5 @@
 # Publishes the Ivaldi CAD preview (the app with no server, house templates only) to GitHub Pages on every push to main.
-# Needs: repository public, and Settings > Pages > Source set to "GitHub Actions". The deploy job runs only when the repository variable PAGES_ENABLED is "true" (set it once Pages is on), so a private repo stays green.
+# Needs: repository public, and Settings > Pages > Source set to "GitHub Actions". If Pages is not on yet, the deploy job fails harmlessly.
 name: pages
 on:
   push:
@@ -28,7 +28,6 @@ jobs:
           path: packages/app/dist-preview
   deploy:
     needs: build
-    if: vars.PAGES_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

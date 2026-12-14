@@ -38,8 +38,8 @@
 
 ## Cloud session, 14 Dec 2026 (preview): a public preview for GitHub Pages
 
-- `node packages/app/preview/build.mjs` builds the app with no server into `packages/app/dist-preview`: a page shim answers the app's requests, opens house templates only, and says saving, shop files, renders and the sketch solver are in the desktop version. `.github/workflows/pages.yml` deploys it on every push to main once Pages is on and the repository variable PAGES_ENABLED is true. Test first: `packages/app/test/preview.test.ts`. Checked in a browser from a sub folder.
-- Waiting on the new public repo (scrub lane): turn on Settings, Pages, Source GitHub Actions, set PAGES_ENABLED. Template help text still names two customers in source; the preview build blanks them.
+- `node packages/app/preview/build.mjs` builds the app with no server into `packages/app/dist-preview`: a page shim answers the app's requests, opens house templates only, and says saving, shop files, renders and the sketch solver are in the desktop version. `.github/workflows/pages.yml` deploys it on every push to main (Pages source: GitHub Actions, on 14 Dec). Test first: `packages/app/test/preview.test.ts`. Checked in a browser from a sub folder.
+- Live at https://safetydav3.github.io/ivaldi-cad/ once the deploy run finishes.
 
 ## Cloud session, 14 Dec 2026 (later): open up a template into features
 
