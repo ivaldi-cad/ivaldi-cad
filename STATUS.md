@@ -641,3 +641,5 @@ Saving a design from the app refuses a plate made from a sketch that is loose or
 
 ## 14 Dec 2026: V1 item 3, saved sketch points always hold their locks
 Saving solves each sketch a plate is made from and stores the solved points, so a sketch edited by hand or by a connector cannot drift from its locks, and the live 3D (which reads stored points) draws what the locks say. Core stays synchronous. Test: packages/solver/test/sized.test.ts. Not done: a lock or size edited on screen still waits for the next solve (locks from the screen is the next step).
+
+**Next steps (sketcher, 14 Dec 2026):** (1) locks and sizes editable on screen, each edit re-solved through /api/solve so the stored points follow at once; (2) lines, arcs and circles drawn by hand; (3) the preview build (no server) says the solver is in the desktop version: decide whether to ship the WASM there. Main CI was red when this was written (app browser tests time out at 600 s; golden-bar saw list), not from the solver work. PRs 17 and 23 merge only on green.
