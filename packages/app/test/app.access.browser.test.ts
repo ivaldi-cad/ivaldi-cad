@@ -190,13 +190,13 @@ test("Draw a frame puts focus in Frame name; Cancel leaves it on Draw a frame; M
   await p.getByLabel("Frame name", { exact: true }).fill("Focus Frame");
   await p.getByRole("button", { name: "Make the frame" }).focus();
   await p.keyboard.press("Enter");
+  // The note clears itself after 4 s, so it is read in the same step that waits for it (CI run 49376624946, shard 1).
+  await p.waitForFunction(() => document.querySelector("[role=status][data-news]")?.textContent === "Focus Frame is now 4 parts");
   await p.locator(".members .drawn").waitFor();
   a = await active(p);
   assert.equal(a.tag, "BUTTON", "focus fell to the page");
   assert.equal(a.text, "Edit");
   assert.match(a.rowText, /^Focus Frame Bottom/);
-  await p.locator("[role=status][data-news]").filter({ hasText: "Focus Frame" }).waitFor();
-  assert.equal(await p.locator("[role=status][data-news]").textContent(), "Focus Frame is now 4 parts");
   await p.close();
 });
 
