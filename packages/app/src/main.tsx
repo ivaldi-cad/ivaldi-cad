@@ -121,7 +121,7 @@ function App() {
   // keeps it (null: as the open version has them). A drawn part's place in it is its place in the view, so a plate drawn
   // after a member never takes the member's place (QA CODE-03).
   const [drawnDraft, setDrawnDraft] = useState<Drawn[] | null>(null);
-  // Named sizes changed in the Sizes table and not saved yet (D5). shortcut: not in the crash-rescue copy, add with the next rescue change.
+  // Named sizes changed in the Sizes table and not saved yet (D5).
   const [sizesDraft, setSizesDraft] = useState<NamedSize[] | null>(null);
   // The plate, member and frame being drawn, with what was typed for each (QA BUG-04): kept here, so a tab change, a pick
   // in the 3D view, a menu jump or a timeline step never drops one; anything that would is asked first.
@@ -193,7 +193,7 @@ function App() {
   const rescueKey = `${designs[pick]?.name ?? ""}|${designs[pick]?.saved ?? ""}`;
   const [rescue, setRescue] = useState<Work | null>(null);
   useEffect(() => { setRescue(designs[pick] ? findWork(localStorage, rescueKey) : null); }, [rescueKey]);
-  useEffect(() => { keepWork(localStorage, rescueKey, { draft, drawn: drawnDraft }); }, [draft, drawnDraft]);
+  useEffect(() => { keepWork(localStorage, rescueKey, { draft, drawn: drawnDraft, sizes: sizesDraft }); }, [draft, drawnDraft, sizesDraft]);
   // The template's settings, each with the words on its box: a refusal names a setting as its box does (UX-04, final review).
   const info = templates.find((t) => t.id === base?.template);
   const settings = info?.params ?? [];
@@ -805,7 +805,7 @@ function App() {
           <h2 class="sr-only">{tabs.find(([t]) => t === tab)![1].replace(/ \(.*\)$/, "")}</h2>
           {rescue && changes === 0 && (
             <p class="note" role="status">Unsaved changes from before the app closed.{" "}
-              <button onClick={() => { setDraft(rescue.draft as Draft); setDrawnDraft(rescue.drawn as Drawn[] | null); setRescue(null); }}>Restore</button>{" "}
+              <button onClick={() => { setDraft(rescue.draft as Draft); setDrawnDraft(rescue.drawn as Drawn[] | null); setSizesDraft((rescue.sizes ?? null) as NamedSize[] | null); setRescue(null); }}>Restore</button>{" "}
               <button onClick={() => { dropWork(localStorage, rescueKey); setRescue(null); }}>Discard</button></p>
           )}
           {(error || buildError || workerErr) && <p class="error" role="alert">{error || workerErr || buildError}</p>}
