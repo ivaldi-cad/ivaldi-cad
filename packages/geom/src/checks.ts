@@ -208,12 +208,12 @@ function pieceChecks(parts: Part[], piece: Subject): Check[] {
     for (const g of groups) {
       if (g.frame.length !== 4) { bad.push(`${g.label}: ${g.frame.length} frame members, expected 4`); continue; }
       const od = extentAlong(g.frame, g.axes), fill = extentOf([...g.fill.map((p) => worldBox(p)), ...g.boxes], g.axes);
-      const fit = [Math.abs(fill[0] - (od[0] - 0.625)), Math.abs(fill[1] - (od[1] - 0.625))];
+      const fit = [Math.abs(fill[0] - (od[0] - v("PANEL_UNDER"))), Math.abs(fill[1] - (od[1] - v("PANEL_UNDER")))];
       worstFit = Math.max(worstFit, ...fit);
       if (Math.max(...fit) > 1 / 64) bad.push(`${g.label}: ${fmtInches(fill[0])} x ${fmtInches(fill[1])} in a ${fmtInches(od[0])} x ${fmtInches(od[1])} frame`);
       const wantStraps = g.kind === "mesh" || g.kind === "glass" ? 0 : 2;
       if (g.straps.length !== wantStraps) bad.push(`${g.label}: ${g.straps.length} straps, expected ${wantStraps}`);
-      for (const st of g.straps) if (st.shape === "linear" && Math.abs(st.length - (od[0] - 0.375)) > 1 / 64) bad.push(`${st.name}: expected ${fmtInches(od[0] - 0.375)}`);
+      for (const st of g.straps) if (st.shape === "linear" && Math.abs(st.length - (od[0] - v("STRAP_UNDER"))) > 1 / 64) bad.push(`${st.name}: expected ${fmtInches(od[0] - v("STRAP_UNDER"))}`);
     }
     add({ rule: "R43", name: "Panel = angle OD - 5/8; straps = OD - 3/8, two per panel (R36)", state: bad.length ? "FAIL" : "PASS",
       measured: `${groups.length} panels; largest fit error ${worstFit.toFixed(4)}`, expected: "under 1/64", parts: bad });
@@ -242,8 +242,8 @@ function pieceChecks(parts: Part[], piece: Subject): Check[] {
       for (const g of boarded) {
         const rs = g.fill.map((p) => rangeAlong([p], g.axes[0])).sort((a, b) => a[0] - b[0]);
         const W = rs[rs.length - 1]![1] - rs[0]![0];
-        const n = Math.floor(W / 5 + 1e-9), fl = (W - 5 * n) / 2;
-        const want = [...(fl > 1e-6 ? [fl] : []), ...Array.from({ length: n }, () => 5), ...(fl > 1e-6 ? [fl] : [])];
+        const B = v("BOARD_W"), n = Math.floor(W / B + 1e-9), fl = (W - B * n) / 2;
+        const want = [...(fl > 1e-6 ? [fl] : []), ...Array.from({ length: n }, () => B), ...(fl > 1e-6 ? [fl] : [])];
         const got = rs.map((r) => r[1] - r[0]);
         const gaps = rs.slice(1).some((r, i) => Math.abs(r[0] - rs[i]![1]) > TOL);
         if (gaps || got.length !== want.length || got.some((w, i) => Math.abs(w - want[i]!) > TOL)) {
@@ -400,7 +400,7 @@ function lightCheck(parts: Part[]): Check {
   for (const p of parts) {
     const named = p.name.match(/\((\d+) x 1\/2 grommet holes?\)/);
     const has = p.shape === "linear" ? p.features.filter((f) => f.kind === "grommet hole").length
-      : p.shape === "sheet" && named ? p.holes.filter((h) => Math.abs(h.d - 0.5) < 1e-9).length : 0;
+      : p.shape === "sheet" && named ? p.holes.filter((h) => Math.abs(h.d - v("GROMMET_HOLE_D")) < 1e-9).length : 0;
     if (named && Number(named[1]) !== has) bad.push(`${p.name}: named with ${named[1]} grommet hole${named[1] === "1" ? "" : "s"}, has ${has}`);
     holes += has;
   }
