@@ -59,6 +59,17 @@ jobs:
           line=$(grep -E '^RESULT passed' run.log | tail -1)
           echo "$line"
           if [ -z "$line" ]; then echo "no RESULT line: the run did not finish"; exit 1; fi
+          # shortcut: with no private shop data (no deploy key yet, or a fork's pull request) the test files that need it
+          # skip. Accept exactly those skips, named, with a warning (Dave, 14 Dec 2026); any failure or any other skip
+          # still fails. With the data here the strict check below applies. Drop this block once the key is set.
+          if [ ! -f goldens/MANIFEST.json ]; then
+            echo "::warning::Private shop data not here: its test files were skipped, not run."
+            echo "$line" | grep -qE "failed 0, skipped [0-9]+\$" || { echo "A test failed."; exit 1; }
+            if grep -E '^﹣' run.log | grep -vqE 'private shop data not here|design agent folder'; then
+              echo "A skip that is neither the private shop data nor the design agent folder:"; grep -E '^﹣' run.log | grep -vE 'private shop data not here|design agent folder'; exit 1
+            fi
+            exit 0
+          fi
           if ! echo "$line" | grep -qE "failed 0, skipped ${EXPECTED_SKIPS}\$"; then
             echo "Expected failed 0 and exactly ${EXPECTED_SKIPS} skips (the precedent.py comparison)."; exit 1
           fi
