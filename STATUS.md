@@ -609,3 +609,6 @@ POST /api/solve: a sketch (and optionally a point being dragged) goes in; the so
 
 ## 14 Dec 2026: V1 item 3, the sketcher screen (first part)
 The Sketch tab has a Sketches section: New sketch (a 6 by 4 rectangle), each sketch drawn to scale with its points to drag, the solver's plain words under it (what is loose, which locks fight), Take out. Dragging a point goes through the server's solver, so it moves only where the locks allow. A sketch shows on the timeline as a step and counts as an unsaved change until saved. 171 app tests and the 5 speed limits pass, 0 skipped. Next: locks and sizes from the screen, then lines, arcs and circles drawn by hand.
+
+## 14 Dec 2026: V1 item 3, a plate's sketch must be fully sized (save)
+Saving a design from the app refuses a plate made from a sketch that is loose or whose locks fight, naming the plate and the sketch, and writes nothing. The WASM loads only when such a plate is saved. The command line already did this. Checked by packages/server/test/sized-save.test.ts (2 tests); solver, solve and drawn-save tests still pass, 0 skipped. Not wired: the page's live 3D still builds a sketch plate without the solver (core is synchronous).
