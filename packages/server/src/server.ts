@@ -4,7 +4,8 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { timeline } from "./timeline.ts";
+import type { timeline } from "./timeline.ts";
+import { runTimeline } from "./timeline-run.ts";
 import { SCHEMA, checkSketch, type DrawnSketch, type DrawnStep, bar, bedPlatform, checkDesign, consoleCase, Refusal, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
 import { dataDir, history, journalFile } from "./journal.ts";
 
@@ -350,7 +351,7 @@ async function timelineReq(req: http.IncomingMessage, res: http.ServerResponse):
     try { o = JSON.parse(await body(req, 2 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a design or a list of steps (it is not JSON)."); }
     if (busy.timeline) { refuseBusy(res, "The timeline is already being built on this computer: wait for it to finish, then try again."); return; }
     busy.timeline = true;
-    try { json(res, 200, { ok: true, ...(await timeline(o ?? {})) }); } finally { busy.timeline = false; }
+    try { json(res, 200, { ok: true, ...(await runTimeline(o ?? {})) }); } finally { busy.timeline = false; }
   } catch (e) {
     if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
     else { console.error(`Ivaldi CAD server: the timeline failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The timeline could not be built on this computer. Try again; if it keeps happening, tell Dave." }); }

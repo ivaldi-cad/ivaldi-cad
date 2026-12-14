@@ -23,6 +23,19 @@ type Answer = { ok: boolean; part?: string; features: { op: string }[]; steps: S
 const coffee = designs().find((d) => /^Coffee table/.test(d.name))!.design as { params: Record<string, unknown> };
 const first = buildDesign(checkDesign(coffee)).parts.filter(isSolid)[0]!.name;
 
+test("the kernel works off the main thread: the server keeps answering while the kernel starts and a part is opened up (first, so the kernel is cold)", async () => {
+  let last = performance.now(), worst = 0;
+  const tick = setInterval(() => { const t = performance.now(); worst = Math.max(worst, t - last); last = t; }, 5);
+  try {
+    const opened = (await (await ask({ design: coffee, part: first })).json()) as Answer;
+    assert.equal(opened.ok, true);
+    // The part's own steps said again, so the replay is long enough to be felt (a few hundred ms) if it runs on the main thread.
+    const o = (await (await ask({ features: Array.from({ length: 40 }, () => opened.features).flat().slice(0, 200) })).json()) as Answer;
+    assert.equal(o.ok, true);
+  } finally { clearInterval(tick); }
+  assert.ok(worst < 100, `the main thread was stuck for ${Math.round(worst)} ms`);
+});
+
 test("open up: a part of a design comes back as its feature list, built, each step in words", async () => {
   const r = await ask({ design: coffee, part: first });
   assert.equal(r.status, 200);
