@@ -29,3 +29,14 @@ One page. It exists so the last three days do not happen again. Dave, 14 Dec: "I
 | 1, 6 | Working rules in `STATUS.md`; the coordinator names the lanes and their files. |
 | 4, 5 | The repo's own tests: a note test that reads state in one step, the focus assertion in the Ctrl+K test, the no-skip gate in the workflow. |
 | 7 | Cleanup pass at the end of each stage: `gh api` list of open PRs and branches. |
+
+## Going fast without errors (14 Dec 2026, from the research in `docs/PLAYBOOK.md`)
+
+The wait is CI, not typing. A lane that waits 10 minutes on a red run costs more than the code took.
+
+9. **Lane brief first.** Every lane starts with five lines: goal, not doing, files it must not touch, done means, the test command. No brief, no lane.
+10. **Stall rule.** Stuck for 15 minutes, or two red CI runs on one PR: stop, say what failed, re-plan. Do not push a third guess.
+11. **Run what you changed, locally, first.** `node --test <your files>` plus `node --test tests/rules-hardcoded.test.mjs` before every push. CI is the second check, not the first.
+12. **PR packet.** Every PR body lists summary, files touched, tests run with counts, and risks.
+13. **CI shards are balanced by time** (`tools/shard-weights.json`, `shardOf` in `tools/test-run.mjs`). A file that gets slow, or a new heavy file, goes into that json with its seconds.
+14. **Retro after each batch.** One line per lesson into this file or CLAUDE.md, so the next lane starts with it.

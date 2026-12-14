@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { runsOf, tally } from "./test-run.mjs";
+import { runsOf, shardOf, tally } from "./test-run.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 // A .env in the repo (see .env.example) sets this computer's own paths; real environment variables win.
@@ -112,19 +112,13 @@ if (fs.existsSync(path.join(ROOT, "packages"))) walk(path.join(ROOT, "packages")
 // tree reads the neutral fixtures/, so nothing is skipped for want of private data.
 const noPrivate = [];
 
-// IVALDI_SHARD="2/3": run every third test file starting at the second, so CI can run the suite as parallel
+// IVALDI_SHARD="2/3": run the second of three time-balanced cuts of the files, so CI can run the suite as parallel
 // jobs (the type check runs in the last shard only). Files are sorted first so every job cuts the same list.
 const shard = (process.env.IVALDI_SHARD ?? "1/1").split("/").map(Number);
 if (shard[1] > 1) {
-  files.sort();
-  // Each browser app test file (the slowest, 4 to 8 min alone, one at a time) gets a job of its own when there are enough jobs;
-  // the other files share the remaining jobs round robin (14 Dec 2026, CI under 10 min).
-  const isBrowser = (f) => /\.browser\.test\.ts$/.test(f);
-  const heavy = files.filter(isBrowser), rest = files.filter((f) => !isBrowser(f));
-  const own = shard[1] > heavy.length;
-  const mine = own
-    ? shard[0] <= heavy.length ? [heavy[shard[0] - 1]] : rest.filter((_, i) => i % (shard[1] - heavy.length) === shard[0] - heavy.length - 1)
-    : files.filter((_, i) => i % shard[1] === shard[0] - 1);
+  // Balanced by time (tools/shard-weights.json, 14 Dec 2026): the slowest files first, each onto the lightest job.
+  const weights = JSON.parse(fs.readFileSync(path.join(ROOT, "tools/shard-weights.json"), "utf8"));
+  const mine = shardOf(files, shard[0], shard[1], weights);
   files.splice(0, files.length, ...mine);
 }
 

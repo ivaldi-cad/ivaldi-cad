@@ -42,6 +42,10 @@ This laptop has 16 GB of memory that cannot be upgraded, and Fusion often runs a
 - Close any Blender, watcher or loop you started once it has done its job.
 - The Superpowers plugin (11 Dec 2026) follows these limits too: its parallel-agent and subagent skills run at most two helpers, each on its own test files only.
 
+## Going fast (14 Dec 2026)
+
+Brief before a lane, stall rule (15 minutes or two red runs: stop and re-plan), run your own tests before every push, a PR packet. `docs/HOW-WE-WORK.md` rules 9 to 14.
+
 ## How to talk to Dave
 
 **Since 13 Dec 2026 (Dave: "harder, faster, stronger, and without my input"; "keep following the roadmap") do not wait on him:** take the recommended option yourself, log it in DECISIONS as Claude's call, keep going. Stop only for what the rules above reserve to him. Plain words; he is not a programmer. Lead with the result. Visual over prose. Decisions as multiple choice, recommendation first. Questions batched, one message per phase. Post progress to Fleet (project id `gerarden-cad`) with an honest ETA.

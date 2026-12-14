@@ -57,3 +57,20 @@ export function tally(outputs, files) {
     empty,
   };
 }
+
+/**
+ * The test files of one CI job when the suite is cut into `jobs` jobs: longest file first onto the
+ * lightest job (weights are seconds from tools/shard-weights.json, a file not listed counts 2).
+ * Every job computes the same cut, so each file lands in exactly one job.
+ * shortcut: weights are read off one CI run, so refresh the file when a file's time changes a lot.
+ */
+export function shardOf(files, job, jobs, weights = {}) {
+  const w = (f) => weights[f] ?? 2;
+  const load = Array(jobs).fill(0), mine = [];
+  for (const f of [...files].sort((a, b) => w(b) - w(a) || (a < b ? -1 : 1))) {
+    const j = load.indexOf(Math.min(...load));
+    load[j] += w(f);
+    if (j === job - 1) mine.push(f);
+  }
+  return mine.sort();
+}

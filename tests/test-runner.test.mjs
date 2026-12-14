@@ -20,7 +20,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BROWSER, HANG, fileLimit, runsOf, tally } from "../tools/test-run.mjs";
+import { BROWSER, HANG, fileLimit, runsOf, shardOf, tally } from "../tools/test-run.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const runner = fs.readFileSync(path.join(ROOT, "tools/test.mjs"), "utf8");
@@ -141,4 +141,12 @@ test("the browser app test files get 30 minutes: on a 2 core runner their 60 tes
   assert.equal(BROWSER, 1_800_000);
   assert.equal(runs.find((r) => r.files.includes(files[0])).limit, BROWSER);
   assert.equal(runs.find((r) => r.files.includes(files[1])).limit, HANG);
+});
+
+test("shardOf: every file lands in exactly one job, and the heavy files are spread out", () => {
+  const files = ["a", "b", "c", "d", "e", "f", "g"], weights = { a: 100, b: 90, c: 10 };
+  const cuts = [1, 2, 3].map((j) => shardOf(files, j, 3, weights));
+  assert.deepEqual(cuts.flat().sort(), files);
+  assert.ok(cuts.every((c) => c.length > 0));
+  assert.notEqual(cuts.findIndex((c) => c.includes("a")), cuts.findIndex((c) => c.includes("b")));
 });
