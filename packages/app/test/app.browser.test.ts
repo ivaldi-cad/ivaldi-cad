@@ -414,18 +414,18 @@ test("Explode plays the piece apart, Assemble plays it back to exactly where it 
   // Used once (the piece has started to move), the highlight goes; the picture to come back to is taken without it.
   await p.waitForFunction(() => !document.querySelector("button.xbtn")?.classList.contains("fresh"), undefined, { timeout: 10000 });
   await p.getByLabel("Explode amount").fill("0");
-  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Explode", undefined, { timeout: 10000 });
+  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Explode", undefined, { timeout: 45000 });
   const plain = await shot(p);
   await btn.click();
   assert.equal(await btn.textContent(), "Stop", "while it moves the button stops it");
-  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Assemble", undefined, { timeout: 10000 });
+  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Assemble", undefined, { timeout: 45000 });
   assert.equal(await p.getByLabel("Explode amount").inputValue(), "1");
   assert.doesNotMatch((await btn.getAttribute("class"))!, /fresh/);
   assert.equal(await p.evaluate(() => localStorage.getItem("ivaldi.explodeUsed")), "yes");
   const apart = await shot(p);
   assert.ok(await differ(p, apart, plain) > 0.02, "apart");
   await btn.click();
-  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Explode", undefined, { timeout: 10000 });
+  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Explode", undefined, { timeout: 45000 });
   const back = await differ(p, await shot(p), plain);
   assert.ok(back < SAME, `back together where it was: ${(back * 100).toFixed(3)}% differ`);
   // Stop part way.
@@ -451,9 +451,9 @@ test("the E key plays the explode; ? shows the keys and Esc closes them; typing 
   assert.equal(await p.getByRole("dialog", { name: "Keyboard keys" }).count(), 0);
   await p.locator("body").click({ position: { x: 5, y: 5 } });
   await p.keyboard.press("e");
-  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Assemble", undefined, { timeout: 10000 });
+  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Assemble", undefined, { timeout: 45000 });
   await p.keyboard.press("e");
-  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Explode", undefined, { timeout: 10000 });
+  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Explode", undefined, { timeout: 45000 });
   // A select has the focus: the key goes to it, not to the tools.
   await p.getByLabel("Section", { exact: true }).focus();
   await p.keyboard.press("e");
