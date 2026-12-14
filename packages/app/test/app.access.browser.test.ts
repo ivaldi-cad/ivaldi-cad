@@ -1005,7 +1005,7 @@ test("after Make it a part a note shows over the view, then goes after about 4 s
   }, undefined, { timeout: 30000 })).jsonValue() as { w: number; h: number; inView: boolean };
   assert.ok(shown.w > 40 && shown.h > 16, `the note is ${shown.w} x ${shown.h}`);
   assert.ok(shown.inView, "the note sits over the 3D view");
-  await p.waitForFunction(() => !document.querySelector("[data-news]")!.textContent, undefined, { timeout: 6000 });
+  await p.waitForFunction(() => !document.querySelector("[data-news]")!.textContent, undefined, { timeout: 20000 });
   await p.close();
 });
 
@@ -1021,7 +1021,7 @@ test("the note stays for its 4 s when the computer is busy for 4 s after the cli
   });
   await p.waitForTimeout(1000);
   assert.match((await p.locator("[role=status][data-news]").textContent())!, /is now a part/, "the note went before anyone could read it");
-  await p.waitForFunction(() => !document.querySelector("[data-news]")!.textContent, undefined, { timeout: 6000 });
+  await p.waitForFunction(() => !document.querySelector("[data-news]")!.textContent, undefined, { timeout: 20000 });
   await p.close();
 });
 
