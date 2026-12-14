@@ -348,6 +348,7 @@ test("Ctrl+K, the header button or the spacebar in the 3D view finds a tool by n
   await p.locator("canvas").first().focus();
   await p.keyboard.press("Space");
   await dlg.waitFor();
+  await p.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find a tool"); // keys pressed before the box has focus are lost
   await p.keyboard.press("Escape");
   await dlg.waitFor({ state: "detached" }); // else the box can still be closing when the count below is read
   await p.getByRole("button", { name: "Keys" }).click();
