@@ -825,11 +825,16 @@ function App() {
         <ol>
           {template && <li class="step template" title={`${template}: ${JSON.stringify(params ?? {})}`}><Icon name="template" />Template: {shownName(template, params)}</li>}
           {(design.overrides ?? []).map((o, i) => <li class="step move" title={o.why}><Icon name="move" />Move {i + 1}: {o.part}</li>)}
-          {(drawn as (Drawn | DrawnSketch)[]).map((d) => d.kind === "sketch"
-            ? <li class="step drawn sketch-step" title={`Sketch on the ${d.plane}: ${Object.keys(d.points).length} points; open the Sketch tab to edit`}><Icon name="sketch" />Sketch: {d.name}</li>
-            : d.kind === "plate"
-            ? <li><button class="step drawn" title={`Drawn on the ${d.plane}: ${fraction(d.w)} x ${fraction(d.h)}; click to edit`} onClick={() => openPlate(d)}><Icon name="plate" />Plate: {d.name}</button></li>
-            : <li><button class="step drawn member" title={`${d.stock} from ${d.from.map(fraction).join(", ")} to ${d.to.map(fraction).join(", ")}; click to edit`} onClick={() => openMember(d)}><Icon name="member" />Member: {d.name}</button></li>)}
+          {(drawn as (Drawn | DrawnSketch)[]).map((d) => {
+            // What became of this step (core steps.ts): broken ones are red with the reason, waiting ones say what they wait on, off ones are struck through.
+            const st = model?.steps.find((x) => x.name === d.name), state = st?.state ?? "built";
+            const mark = { "data-step": d.name, "data-state": state } as const, why = st?.why ? `${st.why}. ` : state === "off" ? "Turned off. " : "";
+            return d.kind === "sketch"
+              ? <li {...mark} class={`step drawn sketch-step ${state}`} title={`${why}Sketch on the ${d.plane}: ${Object.keys(d.points).length} points; open the Sketch tab to edit`}><Icon name="sketch" />Sketch: {d.name}</li>
+              : d.kind === "plate"
+              ? <li><button {...mark} class={`step drawn ${state}`} title={`${why}${"sketch" in d ? `Made from ${d.sketch}` : `Drawn on the ${d.plane}: ${fraction(d.w)} x ${fraction(d.h)}`}; click to edit`} onClick={() => openPlate(d)}><Icon name="plate" />Plate: {d.name}</button></li>
+              : <li><button {...mark} class={`step drawn member ${state}`} title={`${why}${d.stock} from ${d.from.map(fraction).join(", ")} to ${d.to.map(fraction).join(", ")}; click to edit`} onClick={() => openMember(d)}><Icon name="member" />Member: {d.name}</button></li>;
+          })}
           {versions.length > 0 && <li class="versions"><ol aria-label="Versions">
             {versions.map((v) => <li><button class={v.i === pick ? "step version on" : "step version"} aria-current={v.i === pick ? "step" : undefined}
               title={`Open ${designs[v.i]!.name}`} onClick={() => { if (v.i !== pick && mayLeave()) setPick(v.i); }}><Icon name="version" />{v.version}</button></li>)}
