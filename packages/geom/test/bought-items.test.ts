@@ -9,7 +9,7 @@ import { caseGoods, type Box, type ItemPart, type Part } from "@gerarden-cad/cor
 import { analyse, failed, runChecks, type Check } from "../src/index.ts";
 
 const T = "case.console@1";
-const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.case.json"), "utf8")).params;
 const MIXED = { W: 57, D: 20, H: 30, bays: [{ w: 14.5, door: { hinge: "L" } }, { w: 14, drawers: { faces: [6.5, 7, 9.5] } }, { w: 14.5, door: { hinge: "R" } }], side_panels: "wood", back: "closed", dividers: true };
 const GLASS = { W: 36, D: 18, H: 36, bays: [{ w: 26, door: { hinge: "L", boxes: [{ fill: "glass", h: 28 }] } }], side_panels: "mesh", back: "closed" };
 const find = (cs: Check[], rule: string, name: RegExp) => { const c = cs.find((x) => x.rule === rule && name.test(x.name)); assert.ok(c, `${rule} ${name}`); return c; };

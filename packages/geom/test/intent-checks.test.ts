@@ -10,7 +10,7 @@ import { buildDesign, intentOf, wallPanel, type Design } from "@gerarden-cad/cor
 import { runChecks } from "../src/index.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params;
 const design = (template: string, params: Record<string, unknown>): Design => ({
   schema: "gerarden-cad/design@1", customer: "QA", job: "Intent", item: "Piece", version: "v1", qty: 1, template, params, overrides: [],
 });

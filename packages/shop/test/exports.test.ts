@@ -10,7 +10,7 @@ import { exportsOf, glb, INCH } from "@gerarden-cad/shop";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const designs: unknown[] = [
-  ...["codey-king-v1r2", "codey-queen-v1r2"].map((f) => JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/beds", `${f}.design.json`), "utf8"))),
+  ...["king", "queen"].map((f) => JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds", `${f}.design.json`), "utf8"))),
   ...["king", "queen"].map((size): Design => ({ schema: SCHEMA, customer: "House template", job: "Sample", item: `Platform ${size}`, version: "v1", qty: 1, template: bedPlatform.ID, params: { size, finish: "black-matte" }, overrides: [] })),
 ];
 
@@ -77,11 +77,12 @@ test("a GLB part wears its house look: Codey's beds gold satin, the platform bed
 test("the exports of a design: a STEP with every part named, a GLB, and the design JSON that builds the same parts", async () => {
   const d = designs[0];
   const e = await exportsOf(d);
-  assert.equal(e.base, "Codey Gerarden - Bed King 80x85 v1 r2");
+  assert.equal(e.base, "Client A - Bed King 80x85 v1 r2");
   const text = new TextDecoder().decode(e.step).split(String.fromCharCode(13)).join("").split(String.fromCharCode(10)).join("");
   assert.match(text, /^ISO-10303-21;/);
   const { parts } = buildDesign(d);
   for (const p of parts.filter(isSolid)) assert.ok(text.includes(`${p.assembly} / ${p.name}`.replace(/'/g, "''")), p.name);
   assert.equal(new TextDecoder().decode(e.glb.slice(0, 4)), "glTF");
+  assert.ok(e.stl.length > 84 && e.stl.length === 84 + 50 * new DataView(e.stl.buffer, e.stl.byteOffset).getUint32(80, true), "an STL whose size matches its triangle count");
   assert.deepEqual(buildDesign(JSON.parse(e.json)).parts, parts);
 });

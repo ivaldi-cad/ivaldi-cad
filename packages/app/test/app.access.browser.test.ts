@@ -814,6 +814,7 @@ test("M19: a design that fails to build, with nothing unsaved, does not leave th
 // side tab, not a toolbar button too), and the side tabs sit on one row.
 test("on a wide screen the header is one row and the side tabs do not wrap", async () => {
   const p = await open(1440, 900);
+  await p.evaluate(() => document.fonts.ready); // widths settle once the UI face loads (slow CI)
   const m = await p.evaluate(() => {
     const tops = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)]
       .filter((e) => e.offsetParent !== null).map((e) => Math.round(e.getBoundingClientRect().top));
@@ -917,6 +918,22 @@ test("after Make it a part a note shows over the view, then goes after about 4 s
   });
   assert.ok(shown.w > 40 && shown.h > 16, `the note is ${shown.w} x ${shown.h}`);
   assert.ok(shown.inView, "the note sits over the 3D view");
+  await p.waitForFunction(() => !document.querySelector("[data-news]")!.textContent, undefined, { timeout: 6000 });
+  await p.close();
+});
+
+// 14 Dec 2026, red on GitHub runners (four note tests in three runs waited 30 s for words that never showed): the timer
+// that clears the note was set when the note was said, so on a computer busy for 4 s after the click the words were set
+// and cleared together. The 4 s now start when the words show.
+test("the note stays for its 4 s when the computer is busy for 4 s after the click (slow computers)", async () => {
+  const p = await open(1400, 900);
+  await p.locator("[data-draw-plate]").click();
+  await p.evaluate(() => {
+    ([...document.querySelectorAll("button")].find((b) => b.textContent === "Make it a part") as HTMLElement).click();
+    const t = performance.now(); while (performance.now() - t < 4200) { /* a busy computer */ }
+  });
+  await p.waitForTimeout(1000);
+  assert.match((await p.locator("[role=status][data-news]").textContent())!, /is now a part/, "the note went before anyone could read it");
   await p.waitForFunction(() => !document.querySelector("[data-news]")!.textContent, undefined, { timeout: 6000 });
   await p.close();
 });
@@ -1074,5 +1091,35 @@ test("Sketcher: dragging a loose corner moves it through the solver", async () =
   await p.mouse.up();
   await p.waitForFunction(([x, y]) => { const c = document.querySelector("[data-point=p3]"); return c && (c.getAttribute("data-x") !== x || c.getAttribute("data-y") !== y); }, before);
   assert.notDeepEqual([await corner.getAttribute("data-x"), await corner.getAttribute("data-y")], before);
+  await p.close();
+});
+
+// WORKLIST D3 on screen (14 Dec 2026): every lock is listed in words with a remove button, a lock can be added, and
+// locks that fight are named in an alert; taking one off clears it.
+test("Sketcher: locks are listed in words, added, named when they fight, and taken off", async () => {
+  const p = await open();
+  await p.getByRole("tab", { name: /^Sketch/ }).click();
+  const sk = p.getByRole("region", { name: "Sketches" });
+  await sk.getByRole("button", { name: "New sketch" }).click();
+  const list = sk.getByRole("list", { name: "Locks" });
+  await list.getByText("l1 is level").waitFor();
+  assert.equal(await list.locator("li").count(), 4);
+  const add = async (kind: string, on: string, value: string) => {
+    await sk.getByLabel("Lock kind").selectOption(kind);
+    await sk.getByLabel("Lock on").fill(on);
+    await sk.getByLabel("Lock value").fill(value);
+    await sk.getByRole("button", { name: "Add lock" }).click();
+  };
+  await add("size", "l1", "6");
+  await list.getByText("l1 is 6").waitFor();
+  await sk.locator(".solved").filter({ hasText: "3 sizes to go" }).waitFor({ timeout: 60000 });
+  await add("size", "l1", "8");
+  const alert = sk.getByRole("alert");
+  await alert.filter({ hasText: "These locks fight" }).waitFor({ timeout: 60000 });
+  await add("size", "l9", "2");
+  await sk.getByRole("alert").filter({ hasText: "no l9" }).waitFor();
+  await list.getByRole("button", { name: "Remove lock k6" }).click();
+  await sk.locator(".solved").filter({ hasText: "3 sizes to go" }).waitFor({ timeout: 60000 });
+  assert.equal(await list.locator("li").count(), 5);
   await p.close();
 });

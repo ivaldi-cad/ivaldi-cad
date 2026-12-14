@@ -1,0 +1,61 @@
+{
+  "params": {
+    "W": 57,
+    "D": 20,
+    "H": 17.25,
+    "finish": "raw-permalac",
+    "panel_wood": "walnut 3/4",
+    "top_wood": "walnut butcher block 1.5",
+    "top_stain": "Jacobean Oak",
+    "gusset_x": [
+      11.25,
+      28.5,
+      45.75
+    ],
+    "bays": [
+      {
+        "w": 12.5,
+        "door": {
+          "hinge": "L",
+          "boxes": [
+            {
+              "fill": "wood",
+              "h": 4.75
+            },
+            {
+              "fill": "mesh",
+              "h": 4.5
+            }
+          ],
+          "handle": "stainless"
+        },
+        "cord_hole": true
+      },
+      {
+        "w": 18,
+        "cord_hole": true
+      },
+      {
+        "w": 12.5,
+        "door": {
+          "hinge": "R",
+          "boxes": [
+            {
+              "fill": "wood",
+              "h": 4.75
+            },
+            {
+              "fill": "mesh",
+              "h": 4.5
+            }
+          ],
+          "handle": "stainless"
+        },
+        "cord_hole": true
+      }
+    ],
+    "side_panels": "wood",
+    "back": "closed",
+    "dividers": true
+  }
+}

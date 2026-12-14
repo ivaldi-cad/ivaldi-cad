@@ -14,7 +14,7 @@ import { C } from "../src/constants.ts";
 import { PROVENANCE } from "../src/rules/provenance.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params as Record<string, unknown>;
+const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params as Record<string, unknown>;
 /** Client D's console, no top or stain named: his doors carry a wood box and his sides are wood, so every wood part is here. */
 const { top_wood: _t, top_stain: _s, ...CASE } = CLIENT_D;
 const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`);

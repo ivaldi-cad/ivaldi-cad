@@ -12,7 +12,7 @@ import { agentMissing } from "../src/precedents.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const BIN = path.join(ROOT, "packages/cli/src/ivaldi.ts");
-const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params as Record<string, any>;
+const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params as Record<string, any>;
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-walk-"));
 
 interface Run { code: number | null; out: string; err: string }
@@ -52,7 +52,7 @@ test("C: precedents --near a console looks for consoles, not every case", (t) =>
   assert.deepEqual(body.query.type, ["console"]);
   assert.ok(body.found >= 10, `${body.found} found`);
   // A bed design still looks for beds.
-  const bed = JSON.parse(ivaldi(["precedents", "--near", path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json"), "--json"], dir).out);
+  const bed = JSON.parse(ivaldi(["precedents", "--near", path.join(ROOT, "fixtures/beds/king.design.json"), "--json"], dir).out);
   assert.deepEqual(bed.query.type, ["bed"]);
 });
 

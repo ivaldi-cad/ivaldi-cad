@@ -12,7 +12,7 @@ import { caseGoods, cutList, worldBox, type Part, type SheetPart } from "../src/
 import { Refusal } from "../src/design.ts";
 import { C } from "../src/constants.ts";
 
-const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.case.json"), "utf8")).params;
 const r4 = (b: readonly number[]) => b.map((x) => +x.toFixed(4));
 const sheets = (ps: Part[], re: RegExp) => ps.filter((p): p is SheetPart => p.shape === "sheet" && re.test(p.role));
 const refuses = (p: Record<string, unknown>, re: RegExp) => assert.throws(() => caseGoods.build(p), (e: unknown) => e instanceof Refusal && re.test(e.message), String(re));
