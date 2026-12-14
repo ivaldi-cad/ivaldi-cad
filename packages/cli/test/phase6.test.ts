@@ -14,7 +14,7 @@ import { agentMissing, agentRoot, loadPrecedents } from "../src/precedents.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const BIN = path.join(ROOT, "packages/cli/src/ivaldi.ts");
-const KING = path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json");
+const KING = path.join(ROOT, "fixtures/beds/king.design.json");
 const AGENT = agentRoot();
 // Not in a cloud session (no copy of the folder): these tests skip and say why, and npm test fails on the skip.
 const NO_AGENT = agentMissing(AGENT);

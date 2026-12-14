@@ -16,7 +16,7 @@ import {
 } from "@gerarden-cad/render";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const codey = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `goldens/beds/codey-${k}-v1r2.design.json`), "utf8")) as Design;
+const codey = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/codey-${k}-v1r2.design.json`), "utf8")) as Design;
 const platformKing = (): Design => ({
   schema: "gerarden-cad/design@1", customer: "Test", job: "Render test", item: "Platform King", version: "v1", qty: 1,
   template: "bed.platform@1", params: { size: "king", finish: "raw-permalac" }, overrides: [],
@@ -228,7 +228,7 @@ test("Staged preset (R27 to R29): a dark room built by script, Iron Ore walls, o
 test("tools/render.ts takes --look walnut=oak and the new presets, and refuses a bad swap before Blender starts", async () => {
   const { spawnSync } = await import("node:child_process");
   const run = (...a: string[]) => spawnSync(process.execPath, [path.join(ROOT, "tools/render.ts"), ...a], { cwd: ROOT, encoding: "utf8", timeout: 60000 });
-  const king = path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json");
+  const king = path.join(ROOT, "fixtures/beds/king.design.json");
   const bad = run(king, "--look", "walnut=teak");
   assert.equal(bad.status, 2, bad.stderr);
   assert.match(bad.stderr, /"teak" is not a house look/);

@@ -13,7 +13,7 @@ import { caseFrontSheet, caseShapes, caseSideBackSheet, type Dim, type ViewSheet
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const GOLDEN = path.join(ROOT, "goldens/drawings/Client D - Mae Media Console v3 - Shop Drawing r7.pdf");
-const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params;
 
 await initKernel();
 const sheets = (params: Record<string, unknown>) => {

@@ -218,7 +218,7 @@ test("a king platform bed from the house template to shop files, a render, its p
 });
 
 test("a console with Client-D-like settings from the console template to shop files, its price and its history, through the tools only", { timeout: 600000 }, async () => {
-  const clientD = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params as Body;
+  const clientD = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params as Body;
   const tpl = await call("ivaldi_templates", { template: "case.console@1" });
   ok(tpl, "templates");
 
@@ -227,7 +227,7 @@ test("a console with Client-D-like settings from the console template to shop fi
   const v1 = path.join(DESIGNS, "Console v1.json");
   const made = await call("ivaldi_new", {
     template: "case.console@1", params: clientD, customer: CUSTOMER, job: "Media console", item: "Console 57",
-    by: "Claude", why: "Client-D-like: 57 x 20 x 17-1/4, three bays", source: "goldens/consoles/client-d-v3r7.case.json", out: v1,
+    by: "Claude", why: "Client-D-like: 57 x 20 x 17-1/4, three bays", source: "fixtures/consoles/console.case.json", out: v1,
   });
   ok(made, "new console");
   assert.ok(fs.existsSync(v1));

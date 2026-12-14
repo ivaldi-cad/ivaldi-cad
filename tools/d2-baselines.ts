@@ -11,7 +11,7 @@ import { runChecks } from "@gerarden-cad/geom";
 import { cutListCSV, laserPack, orderCSV, orderLists, sawList, sawListCSV } from "@gerarden-cad/shop";
 
 export const D2_DIR = path.resolve(import.meta.dirname, "../tests/fixtures/d2");
-const KING_BED = path.resolve(import.meta.dirname, "../goldens/beds/codey-king-v1r2.design.json");
+const KING_BED = path.resolve(import.meta.dirname, "../fixtures/beds/king.design.json");
 
 /** The drawn list every sample carries: each plate feature, member option and a rectFrame, 13 parts in all. */
 export const ZOO: readonly unknown[] = [
@@ -55,7 +55,7 @@ const README = [
   "`tests/d2-baselines.test.ts` compares them.",
   "",
   "Two samples, each carrying the same drawn list of 13 parts (every plate feature, member option and a rectFrame): the zoo on blank@1 and the",
-  "zoo on the king bed (goldens/beds/codey-king-v1r2.design.json).",
+  "zoo on the king bed (fixtures/beds/king.design.json).",
   "",
   "Each folder holds:",
   "",

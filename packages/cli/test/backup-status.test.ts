@@ -13,7 +13,7 @@ import { run } from "../src/index.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const BIN = path.join(ROOT, "packages/cli/src/ivaldi.ts");
-const KING = path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json");
+const KING = path.join(ROOT, "fixtures/beds/king.design.json");
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-backup-"));
 /** A backup folder that cannot be made: it sits under a file. */
 function unwritable(): string {

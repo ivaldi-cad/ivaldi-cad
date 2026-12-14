@@ -9,7 +9,7 @@ import { Refusal, SCHEMA, type Design } from "@gerarden-cad/core";
 import { APPROVAL_BLOCK, CUSTOMER_BOX, NOT_FOR_CUSTOMERS, approvalName, approvalSet } from "@gerarden-cad/drawings";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const design = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `goldens/beds/codey-${k}-v1r2.design.json`), "utf8")) as Design;
+const design = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/codey-${k}-v1r2.design.json`), "utf8")) as Design;
 const CLIENT_E = ["Coffee Bar v1", "Master Vanity Wall v2"].map((n) => path.join(ROOT, `goldens/drawings/Client E - ${n} - Customer Approval.pdf`));
 
 /** A small solid-grey PNG, so this test does not need the renderer. */
@@ -114,7 +114,7 @@ test("approval sets for other templates are refused in plain words", async () =>
 });
 
 test("Client D's console approval set: cover and his two view sheets, the console's own customer notes and the approval block on sheet 2, nothing only the shop should see", async () => {
-  const params = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+  const params = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params;
   const d = { schema: SCHEMA, customer: "Client D", job: "Mae media console", item: "Mae Media Console", version: "v3", qty: 1, template: "case.console@1", params, overrides: [] } as Design;
   assert.equal(approvalName(d), "Client D - Mae Media Console v3 - Customer Approval.pdf");
   const pages = runs(await approvalSet(d, { drawn: "David Williams", date: "12/8/2026", cover: png() }), approvalName(d));
@@ -133,7 +133,7 @@ test("Client D's console approval set: cover and his two view sheets, the consol
 });
 
 test("the standard slab top on an approval set (Dave 2026-12-08): a console with no top named reads solid slab and its eased edges; Client D's reads butcher block", async () => {
-  const { top_wood: _his, ...params } = JSON.parse(fs.readFileSync(path.join(ROOT, "goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+  const { top_wood: _his, ...params } = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params;
   assert.equal(_his, "walnut butcher block 1.5");
   const d = { schema: SCHEMA, customer: "Client D", job: "Mae media console", item: "Mae Media Console", version: "v3", qty: 1, template: "case.console@1", params, overrides: [] } as Design;
   const sheet2 = runs(await approvalSet(d, { drawn: "David Williams", date: "12/8/2026", cover: png() }), approvalName(d))[1]!.runs.map((r) => r.text).join(" ");

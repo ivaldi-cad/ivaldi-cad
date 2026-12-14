@@ -22,7 +22,7 @@ import { inputProblems } from "../src/tools.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const SERVER = path.join(ROOT, "packages/mcp/src/server.ts");
-const KING = path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json");
+const KING = path.join(ROOT, "fixtures/beds/king.design.json");
 const INTERNAL = ["ivaldi_price", "ivaldi_record", "ivaldi_shop", "ivaldi_render"];
 const EM_DASH = String.fromCharCode(0x2014);
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-mcp-"));

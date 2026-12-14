@@ -8,18 +8,18 @@ import path from "node:path";
 import { bedPlatform, buildDesign, caseGoods, stock, weight, worldBox, placement, v, type Part, type SheetPart } from "@gerarden-cad/core";
 import { area, boxPoly, clip, isSolid, mesh, meshBox, meshVolume, pieces, plane, sheetLoops, triangulate, volume, type P2, type Solid } from "../src/index.ts";
 
-const GOLDENS = path.resolve(import.meta.dirname, "../../../goldens/beds");
+const GOLDENS = path.resolve(import.meta.dirname, "../../../fixtures/beds");
 const design = (f: string) => JSON.parse(fs.readFileSync(path.join(GOLDENS, f), "utf8"));
 
 export const BEDS: [string, Part[]][] = [
-  ["picket king (Codey v1 r2)", buildDesign(design("codey-king-v1r2.design.json")).parts],
-  ["picket queen (Codey v1 r2)", buildDesign(design("codey-queen-v1r2.design.json")).parts],
+  ["picket king (Codey v1 r2)", buildDesign(design("king.design.json")).parts],
+  ["picket queen (Codey v1 r2)", buildDesign(design("queen.design.json")).parts],
   ["platform king", bedPlatform.build({ size: "king", finish: "black-matte" }).parts],
   ["platform queen", bedPlatform.build({ size: "queen", finish: "black-matte" }).parts],
   // Chunk 5a: Client D's carcass, with the shop's gusset outline (true arcs and a slot).
-  ["case carcass (Client D v3 r7)", caseGoods.carcass(JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/consoles/client-d-v3r7.carcass.json"), "utf8")).params).parts],
+  ["case carcass (Client D v3 r7)", caseGoods.carcass(JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.carcass.json"), "utf8")).params).parts],
   // The whole console (chunks 5b and 5d): doors, mesh, floors, dividers and the backer with its screw and cord holes.
-  ["case console (Client D v3 r7)", caseGoods.build(JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/consoles/client-d-v3r7.case.json"), "utf8")).params).parts],
+  ["case console (Client D v3 r7)", caseGoods.build(JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.case.json"), "utf8")).params).parts],
 ];
 
 const density = (p: Solid) => { const s = stock(p.stock); return s.kind === "wood" ? s.density : v("STEEL_DENSITY"); };

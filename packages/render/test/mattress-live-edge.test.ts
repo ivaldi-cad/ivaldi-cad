@@ -18,7 +18,7 @@ import {
 } from "@gerarden-cad/render";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const codey = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `goldens/beds/codey-${k}-v1r2.design.json`), "utf8")) as Design;
+const codey = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/codey-${k}-v1r2.design.json`), "utf8")) as Design;
 const close = (a: number[], b: number[], eps = 1e-6) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) < eps);
 const HOUSE = Object.keys(LOOKS);
 const rgb = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255] as const;
@@ -118,7 +118,7 @@ test("the mattress is never in a Staged render (R27 to R29: no props), and a mod
   // Turned 180 degrees into our frame with the rest of the bed.
   assert.ok(c.mattress && close(c.mattress.min, [3, 4.5, 18]) && close(c.mattress.max, [79, 84.5, 28]), JSON.stringify(c.mattress));
   // tools/render.ts refuses it too, in plain words.
-  const run = spawnSync(process.execPath, [path.join(ROOT, "tools/render.ts"), path.join(ROOT, "goldens/beds/codey-king-v1r2.design.json"), "--preset", "staged", "--mattress"], { cwd: ROOT, encoding: "utf8", timeout: 60000 });
+  const run = spawnSync(process.execPath, [path.join(ROOT, "tools/render.ts"), path.join(ROOT, "fixtures/beds/king.design.json"), "--preset", "staged", "--mattress"], { cwd: ROOT, encoding: "utf8", timeout: 60000 });
   assert.equal(run.status, 2, run.stderr);
   assert.match(run.stderr, /Staged renders have no props/);
 });
