@@ -85,7 +85,7 @@ runTmp = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-test-run-"));
 // app (DOM and JSX), the local server and exact solids (Node), and the tests and tools themselves (QA M23).
 // A type error counts as one failed test.
 let typeErrors = false;
-for (const cfg of ["tsconfig.json", "tsconfig.app.json", "tsconfig.server.json", "tsconfig.tests.json"]) {
+for (const cfg of /^1\//.test(process.env.IVALDI_SHARD ?? "1/1") ? ["tsconfig.json", "tsconfig.app.json", "tsconfig.server.json", "tsconfig.tests.json"] : []) {
   const tsc = spawnSync(process.execPath, [path.join(ROOT, "node_modules/typescript/bin/tsc"), "-p", cfg], {
     cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 2 ** 20,
   });
@@ -115,6 +115,15 @@ const noPrivate = [];
 if (privateDataMissing()) {
   for (const f of needsPrivate(files, ROOT)) { noPrivate.push(f); files.splice(files.indexOf(f), 1); }
   console.log(`NOT HERE (${noPrivate.length} test files skip, and skips fail this run): ${privateDataMissing()}\n${noPrivate.map((f) => `  ﹣ ${f}: private shop data not here`).join("\n")}\n`);
+}
+
+// IVALDI_SHARD="2/3": run every third test file starting at the second, so CI can run the suite as parallel
+// jobs (the type check runs in shard 1 only). Files are sorted first so every job cuts the same list.
+const shard = (process.env.IVALDI_SHARD ?? "1/1").split("/").map(Number);
+if (shard[1] > 1) {
+  files.sort();
+  const mine = files.filter((_, i) => i % shard[1] === shard[0] - 1);
+  files.splice(0, files.length, ...mine);
 }
 
 // IVALDI_BACKUP=off: no test run ever writes to the company Drive. TEMP, TMP and TMPDIR
