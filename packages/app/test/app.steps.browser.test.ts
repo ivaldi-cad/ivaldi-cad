@@ -52,3 +52,23 @@ test("broken, waiting and turned-off steps show on the timeline and in the check
   await p.getByText('Step "Spare"').waitFor();
   await p.close();
 });
+
+test("roll back: the piece shows as it was after a step, later steps leave the view, and every step comes back", async () => {
+  const rail = (name: string, y: number) => ({ kind: "member", name, stock: "tube 1x1 16ga", from: [0, y, 10], to: [24, y, 10] });
+  const f = path.join(data, "Three rails.json");
+  fs.writeFileSync(f, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Steps", item: "Rails", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [rail("Rail A", 10), rail("Rail B", 20), rail("Rail C", 30)] }));
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+  await p.goto(url);
+  await p.waitForSelector(".badge");
+  await p.waitForFunction(() => /\d+ parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  await p.locator("input[type=file]").setInputFiles(f);
+  await p.waitForFunction(() => /^3 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  await p.getByLabel("Roll back to").selectOption({ label: "step 2: Rail B" });
+  await p.waitForFunction(() => /^2 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  assert.match((await p.locator(".timeline .rolled-note").textContent())!, /saving keeps every step/);
+  assert.equal(await p.locator('.timeline [data-step="Rail C"]').getAttribute("data-state"), "off");
+  await p.getByLabel("Roll back to").selectOption({ label: "every step" });
+  await p.waitForFunction(() => /^3 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  await p.close();
+});
