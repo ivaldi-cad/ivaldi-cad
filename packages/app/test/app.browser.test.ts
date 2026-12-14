@@ -453,7 +453,8 @@ test("the E key plays the explode; ? shows the keys and Esc closes them; typing 
   await p.keyboard.press("e");
   await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Assemble", undefined, { timeout: 45000 });
   await p.keyboard.press("e");
-  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Explode", undefined, { timeout: 45000 });
+  await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Explode", undefined, { timeout: 45000 })
+    .catch(async (e) => { throw new Error(`${e.message}; the button says ${await p.locator("button.xbtn").textContent()} at ${await p.locator(".xpct").textContent()}`); });
   // A select has the focus: the key goes to it, not to the tools.
   await p.getByLabel("Section", { exact: true }).focus();
   await p.keyboard.press("e");
