@@ -109,3 +109,11 @@ test("features made from a stored list build the same twice (data, not closures)
   const list: Feature[] = JSON.parse(JSON.stringify([slab(), { op: "fillet", r: 0.25, edges: { dir: "Z" } }]));
   close(volumeOf(runFeatures(list)), volumeOf(runFeatures(list)));
 });
+
+test("a hole's y is the plane's own y, like every other feature (it was mirrored)", () => {
+  const top = { origin: [0, 0, 2], x: [1, 0, 0], normal: [0, 0, 1] } as const;
+  const plate = runFeatures([{ op: "extrude", plane: XY, region: { outer: { rect: [0, 0, 4, 4] } }, depth: 2, mode: "new" }, { op: "hole", plane: top, x: 3, y: 1, d: 1, depth: "through" }]);
+  close(volumeOf(plate), 32 - Math.PI * 0.25 * 2, 1e-6, "the hole lies inside the plate");
+  const [x0, x1, y0, y1] = boxOf(plate);
+  assert.ok(x0 === 0 && x1 === 4 && y0 === 0 && y1 === 4);
+});
