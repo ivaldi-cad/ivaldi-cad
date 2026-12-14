@@ -104,9 +104,11 @@ export function checkDesign(d: unknown, around = false): Design {
     }
   }
   if (o.sizes !== undefined || o.drawn !== undefined) {
+    // The list is checked first: the sizes reader walks it (a text where the list belongs must be a refusal, not a TypeError).
+    if (o.drawn !== undefined && !Array.isArray(o.drawn)) throw new Refusal(`"drawn" must be a list of drawn plates, members and sketches, each with a name.`);
     // Checked as numbers, kept as typed (the file holds formulas; sizes.ts).
     const r = resolveSizes(around ? { ...(o as unknown as Design), drawn: [] } : (o as unknown as Design));
-    if (around && o.drawn !== undefined && !(Array.isArray(o.drawn) && o.drawn.every((x) => typeof x === "object" && x !== null && typeof x.name === "string"))) {
+    if (around && o.drawn !== undefined && !(o.drawn as unknown[]).every((x) => typeof x === "object" && x !== null && typeof (x as { name?: unknown }).name === "string")) {
       throw new Refusal(`"drawn" must be a list of drawn plates, members and sketches, each with a name.`);
     }
     try { if (o.drawn !== undefined && !around) checkDrawn(r.design.drawn); }

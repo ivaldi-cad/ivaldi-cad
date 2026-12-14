@@ -7,8 +7,8 @@
 // minutes with every test in them passing: their renders take 2 to 4 minutes
 // each on the processor, and each test allows itself 9.
 
-/** A test that sets no limit of its own gets 10 minutes: the app test took 137 s with every core busy (8 Dec 2026). */
-export const HANG = 600_000;
+/** A test that sets no limit of its own gets 10 minutes (IVALDI_TEST_HANG, in ms, changes it; the CI runner has 2 cores and the browser files ran past 10 minutes there): the app test took 137 s with every core busy (8 Dec 2026). */
+export const HANG = Number.parseInt(process.env.IVALDI_TEST_HANG ?? "", 10) || 600_000;
 
 /** Every limit the tests in a test file's source set themselves: test("name", { timeout: n }, ...), in ms. */
 export function ownLimits(source) {

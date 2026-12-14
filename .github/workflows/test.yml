@@ -18,10 +18,13 @@ concurrency:
   cancel-in-progress: true
 env:
   EXPECTED_SKIPS: "1"
+  # A runner has 2 cores: two files at a time, and 30 minutes a file (the browser files took over 10 on 14 Dec 2026).
+  IVALDI_TEST_CONCURRENCY: "2"
+  IVALDI_TEST_HANG: "1800000"
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
