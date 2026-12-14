@@ -338,6 +338,7 @@ test("Ctrl+K, the header button or the spacebar in the 3D view finds a tool by n
   assert.equal(await p.getByRole("button", { name: "Measure", pressed: true }).count(), 1, "Enter turned Measure on");
   await p.getByRole("button", { name: "Find a tool" }).click();
   await dlg.waitFor();
+  await p.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find a tool"); // typed keys are lost until the box has focus
   assert.ok((await dlg.getByRole("option").count()) >= 8, "every tool is listed when the box is empty");
   await p.keyboard.type("zzz");
   assert.equal(await dlg.getByRole("option").count(), 0);
