@@ -12,11 +12,11 @@ export const measure = (s: Shape3D): Measure => ({ volume: measureVolume(s), are
 export function interference(a: Shape3D, b: Shape3D): { volume: number; box: Box | null } {
   const common = a.clone().intersect(b.clone());
   const volume = measureVolume(common);
-  return volume > 1e-9 ? { volume, box: boxOf(common) } : { volume: 0, box: null };
+  return volume > 1e-9 ? { volume, box: boxOf(common) } : { volume: 0, box: null }; // CAD: a volume under a billionth of a cubic inch is no overlap
 }
 
 const AXIS = { XY: 2, XZ: 1, YZ: 0 } as const;
-const BIG = 1000;
+const BIG = 1000; // CAD: a cutting plane bigger than any part
 
 /** The cut face of the solid on a plane (XY at a height, XZ at a depth, YZ at a length): its area and box, or null if the plane misses. */
 export function sectionAt(s: Shape3D, plane: keyof typeof AXIS, at: number): { area: number; box: Box } | null {
@@ -29,7 +29,7 @@ export function sectionAt(s: Shape3D, plane: keyof typeof AXIS, at: number): { a
   const low = s.clone().cut(above);
   const cut = low.faces.filter((f) => {
     const c = f.center, n = f.normalAt();
-    return f.geomType === "PLANE" && Math.abs(Math.abs([n.x, n.y, n.z][k]!) - 1) < 1e-9 && Math.abs([c.x, c.y, c.z][k]! - at) < 1e-6;
+    return f.geomType === "PLANE" && Math.abs(Math.abs([n.x, n.y, n.z][k]!) - 1) < 1e-9 && Math.abs([c.x, c.y, c.z][k]! - at) < 1e-6; // CAD: face-on-plane tolerances
   });
   if (!cut.length) return null;
   const boxes = cut.map((f) => f.boundingBox.bounds as [[number, number, number], [number, number, number]]);
