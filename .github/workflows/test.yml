@@ -47,7 +47,21 @@ jobs:
             /opt/blender
           key: blender-${{ runner.os }}-${{ hashFiles('tools/setup-cloud.sh', 'tools/cloud/blender') }}
       - name: Browser for the app tests
-        run: npm ci && npx playwright install --with-deps chromium-headless-shell
+        # The apt step inside "playwright install --with-deps" is the one slow thing here: 6 of 120 recent jobs took
+        # 2 to 19 min (a download that stalls on the mirror) against a median of 23 s. apt now gives up on a stalled
+        # download after 20 s and retries it; each try also gets 3 min, three tries, then the job fails. A killed try
+        # leaves its root apt-get holding the dpkg lock (run 49375728890), so it is cleared before the next try.
+        run: |
+          npm ci
+          printf 'Acquire::http::Timeout "20";\nAcquire::Retries "3";\n' | sudo tee /etc/apt/apt.conf.d/99ci-timeouts
+          for try in 1 2 3; do
+            timeout 180 npx playwright install --with-deps chromium-headless-shell && exit 0
+            echo "browser install try $try failed or timed out"
+            sudo pkill -9 -x apt-get || true
+            sudo pkill -9 -x dpkg || true
+            sudo dpkg --configure -a
+          done
+          exit 1
       - name: Blender, Python libraries (tools/setup-cloud.sh)
         run: bash tools/setup-cloud.sh
       - name: Test suite
