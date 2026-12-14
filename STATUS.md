@@ -30,6 +30,12 @@
 3. H0 (screen first-rate), then D3 and D4 (sketch solver and sizes), E1 extrude, F2 and F3 sheet metal
 4. Waiting on Dave: repo rename to `ivaldi-cad` (Settings, General on github.com), sign-in and host choice for security fixes 1 and 2
 
+## Cloud session, 14 Dec 2026 (Workshop UI, H0 last pieces)
+
+- Ctrl+K tool search (also a header button, and the spacebar in the 3D view): `packages/app/src/search.tsx` reads the ribbon's buttons, so a new tool is found with no second list. Side tabs move with Left, Right, Home, End (one tab in the Tab order); "?" obeys the single-letter keys switch; a template list that fails to load says so with Try again. Tests first in `app.access.browser.test.ts`; 180 app tests pass, 0 skipped.
+- App tests need the private shop data (`IVALDI_PRIVATE_REPO=https://github.com/safetydav3/gerarden-private-data.git npm run private:pull`) and, in the cloud, a `chromium_headless_shell-1255` link to the installed `-1243`. Without the data most browser tests time out on `.badge` (no designs to list): that was the "30 failures".
+- Next: the `waitForTimeout` calls in the app tests (Round B carry 4: mostly settling waits that need a "view is idle" signal from the viewer, so wait for the viewer lane); ribbon workspace tabs when the tools no longer fit one row; screenshots in `docs/ui/2026-12-13/`. The timeline chips belong to the step-list lane.
+
 ## Cloud session, 14 Dec 2026 (check rows): a step that did not build shows in the checks (D6)
 
 - `stepChecks` in `packages/app/src/model.ts`: a broken or waiting step is a FAIL row (rule STEP, the reason in its words), a turned-off step an N/A row ("turned off"). The shop-file gate is `buildDesign` staying strict (tested in `packages/core/test/steps.test.ts`); the exports themselves could not be run in the cloud (brep package missing here).
