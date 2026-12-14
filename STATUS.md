@@ -638,3 +638,6 @@ The Sketch tab has a Sketches section: New sketch (a 6 by 4 rectangle), each ske
 
 ## 14 Dec 2026: V1 item 3, a plate's sketch must be fully sized (save)
 Saving a design from the app refuses a plate made from a sketch that is loose or whose locks fight, naming the plate and the sketch, and writes nothing. The WASM loads only when such a plate is saved. The command line already did this. Checked by packages/server/test/sized-save.test.ts (2 tests); solver, solve and drawn-save tests still pass, 0 skipped. Not wired: the page's live 3D still builds a sketch plate without the solver (core is synchronous).
+
+## 14 Dec 2026: V1 item 3, saved sketch points always hold their locks
+Saving solves each sketch a plate is made from and stores the solved points, so a sketch edited by hand or by a connector cannot drift from its locks, and the live 3D (which reads stored points) draws what the locks say. Core stays synchronous. Test: packages/solver/test/sized.test.ts. Not done: a lock or size edited on screen still waits for the next solve (locks from the screen is the next step).
