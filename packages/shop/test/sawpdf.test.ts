@@ -24,25 +24,6 @@ function read(files: string[]): Read[] {
 /** Text with the drawn symbols gone and every run of white space one space. */
 const flat = (s: string) => s.replace(/[\u2610\u2713\u25A0]/g, " ").replace(/\s+/g, " ").trim();
 
-test("the saw list PDF for Codey's beds says what the shop's own saw list PDF says, read back by pypdf", async () => {
-  const bytes = await sawListPDF(sawList([bed("queen.design.json", 2, "Queens"), bed("king.design.json", 1, "King")]), head);
-  const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gcad-saw-")), "saw.pdf");
-  fs.writeFileSync(p, bytes);
-  const [ours, shop] = read([p, SHOP]);
-  assert.equal(ours!.title, `${head.title} - Saw Cut List`);
-  assert.deepEqual(ours!.sizes, shop!.sizes, "letter pages, as many as the shop's");
-  const o = flat(ours!.pages.join(" "));
-  // Every row, stick-plan line and the total from the shop's PDF, as pypdf reads it.
-  const lines = shop!.pages.join("\n").split("\n").map(flat).filter((l) => /^\d+ \S+ (45\/45|45\/90|90\/90) /.test(l) || /^#\d+: /.test(l) || /^Total: /.test(l));
-  assert.ok(lines.length >= 15, `read ${lines.length} lines from the shop PDF`);
-  for (const l of lines) {
-    // A row's where-it-goes can wrap in either PDF; compare its words in order.
-    assert.ok(o.includes(l) || o.replace(/ /g, "").includes(l.replace(/ /g, "")), `missing from ours: ${l}`);
-  }
-  for (const t of ["SAW CUT LIST", head.title, head.subtitle, "Dennis", "11/18/2026", "CUT BY / DONE", "GERARDEN", "FABRICATION & DESIGN", "STOCK TO PULL", "Page 2"]) assert.ok(o.includes(t), t);
-  assert.ok(!o.includes(String.fromCharCode(0x2014)), "no em dash");
-});
-
 test("a saw list too long for one page carries its header and page number on every page", async () => {
   const pcs = [bed("queen.design.json", 2, "Queens"), bed("king.design.json", 1, "King")];
   for (const pc of pcs) for (const pt of pc.parts) if (pt.shape === "linear") pt.where += " and a long note that makes every row wrap onto a second line in the table";

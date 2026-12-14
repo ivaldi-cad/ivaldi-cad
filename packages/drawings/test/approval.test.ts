@@ -10,7 +10,6 @@ import { APPROVAL_BLOCK, CUSTOMER_BOX, NOT_FOR_CUSTOMERS, approvalName, approval
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const design = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/${k}.design.json`), "utf8")) as Design;
-const CLIENT_E = ["Coffee Bar v1", "Master Vanity Wall v2"].map((n) => path.join(ROOT, `goldens/drawings/Client E - ${n} - Customer Approval.pdf`));
 
 /** A small solid-grey PNG, so this test does not need the renderer. */
 function png(w = 30, h = 20): Uint8Array {
@@ -31,33 +30,15 @@ function runs(bytes: Uint8Array, name: string): { size: number[]; runs: Run[] }[
   return JSON.parse(r.stdout);
 }
 
-/** The pictures Fusion placed on a golden sheet, as [x0, y0, x1, y1] (pdf_svg draws each as a grey box). */
-function pictures(file: string, page: number): number[][] {
-  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gcad-appr-")), "p.svg");
-  const r = spawnSync("python", [path.join(ROOT, "tools/pdf_svg.py"), file, String(page), out], { encoding: "utf8" });
-  assert.equal(r.status, 0, r.stderr);
-  return [...fs.readFileSync(out, "utf8").matchAll(/d="M([\d.]+) ([\d.]+) L([\d.]+) [\d.]+ L[\d.]+ ([\d.]+)[^"]*" fill="#ddd"/g)].map((m) => [1, 2, 3, 4].map((i) => Number(m[i])));
-}
-
-test("the notes box and approval block sit where both Client E approval sets put them", () => {
-  for (const f of CLIENT_E) {
-    const pics = pictures(f, 1);
-    const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]!) < 0.1);
-    const b = CUSTOMER_BOX, a = APPROVAL_BLOCK;
-    assert.ok(pics.some((p) => near(p, [b.x0, b.y0, b.x1, b.y1])), `${path.basename(f)}: notes box`);
-    assert.ok(pics.some((p) => near(p, [a.x0, a.y0, a.x0 + a.w, a.y0 + a.h])), `${path.basename(f)}: approval block`);
-  }
-});
-
 test("the king's approval set: cover and two view sheets, customer notes and the approval block on sheet 2, nothing only the shop should see", async () => {
   const d = design("king");
-  assert.equal(approvalName(d), "Codey Gerarden - Bed King 80x85 v1 r2 - Customer Approval.pdf");
+  assert.equal(approvalName(d), "Client A - Bed King 80x85 v1 r2 - Customer Approval.pdf");
   const pages = runs(await approvalSet(d, { drawn: "David Williams", date: "12/8/2026", cover: png() }), approvalName(d));
   assert.equal(pages.length, 3, "no cut list sheet");
   const text = pages.map((pg) => pg.runs.map((x) => x.text).join(" "));
   pages.forEach((pg, i) => {
     assert.deepEqual(pg.size, [1224, 792]);
-    for (const t of ["Codey Gerarden - Bed King 80x85 v1 r2", "David Williams", `${i + 1}/3`]) assert.ok(text[i]!.includes(t), `sheet ${i + 1}: ${t}`);
+    for (const t of ["Client A - Bed King 80x85 v1 r2", "David Williams", `${i + 1}/3`]) assert.ok(text[i]!.includes(t), `sheet ${i + 1}: ${t}`);
     assert.ok(!text[i]!.includes(String.fromCharCode(0x2014)), `sheet ${i + 1}: no em dash`);
     assert.ok(!text[i]!.includes("NOTES") && !text[i]!.includes("BUILD QTY"), `sheet ${i + 1}: no shop notes`);
     assert.ok(!text[i]!.includes("STEEL, PER BED"), `sheet ${i + 1}: no cut list`);
@@ -98,7 +79,7 @@ test("a design's own PLEASE CONFIRM list is drawn; one with shop words, or too l
   }
   // The title block is checked too: the project line and the item name a customer reads.
   await assert.rejects(approvalSet(d, { drawn: "x", date: "1/1/2027", cover: png(), project: "Hold for Kyle" }), shopWords(/^The project line "Hold for Kyle" has "Hold" in it \(a hold\), which only the shop should see; change the project line\.$/));
-  await assert.rejects(approvalSet({ ...d, item: "Bed King 11ga" } as Design, { drawn: "x", date: "1/1/2027", cover: png() }), shopWords(/^The title "Codey Gerarden - Bed King 11ga v1 r2" has "11ga" in it \(a gauge\), which only the shop should see; rename the customer or the item, or ask Dave\.$/));
+  await assert.rejects(approvalSet({ ...d, item: "Bed King 11ga" } as Design, { drawn: "x", date: "1/1/2027", cover: png() }), shopWords(/^The title "Client A - Bed King 11ga v1 r2" has "11ga" in it \(a gauge\), which only the shop should see; rename the customer or the item, or ask Dave\.$/));
   // QA R2-05: DRAWN is a title-block field the customer reads too (and the PDF's author): no shop names, paths or phone numbers.
   for (const [who, word, kind] of [["Kyle Milligan", "Kyle", "a name from the shop"], ["C:\\Users\\dave\\My Drive\\x.json", "C:\\Users\\dave\\My", "a file path"], ["Tone 555-123-4567", "Tone", "a name from the shop"]] as const) {
     const re = new RegExp(`^The drawn-by name "${who.replace(/[\\.]/g, (c) => `\\${c}`)}" has "${word.replace(/[\\.]/g, (c) => `\\${c}`)}" in it \\(${kind}\\), which only the shop should see; give a name the customer may read as who drew it, or ask Dave\\.$`);

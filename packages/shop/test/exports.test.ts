@@ -77,7 +77,7 @@ test("a GLB part wears its house look: Codey's beds gold satin, the platform bed
 test("the exports of a design: a STEP with every part named, a GLB, and the design JSON that builds the same parts", async () => {
   const d = designs[0];
   const e = await exportsOf(d);
-  assert.equal(e.base, "Codey Gerarden - Bed King 80x85 v1 r2");
+  assert.equal(e.base, "Client A - Bed King 80x85 v1 r2");
   const text = new TextDecoder().decode(e.step).split(String.fromCharCode(13)).join("").split(String.fromCharCode(10)).join("");
   assert.match(text, /^ISO-10303-21;/);
   const { parts } = buildDesign(d);
