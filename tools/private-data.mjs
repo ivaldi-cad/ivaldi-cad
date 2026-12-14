@@ -76,10 +76,24 @@ function copyTree(from, to, rel) {
   return n;
 }
 
+/** The shop-data tests and their helpers: `*.private.test.ts` and `*.private.ts` beside the public ones, kept in the private repo's overlay/ (same path). */
+export const isOverlay = (name) => /\.private\.(test\.)?(ts|mjs)$/.test(name);
+function overlayFiles(dir, out = []) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === "node_modules" || e.name === ".git" || e.name === "private-data") continue;
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) overlayFiles(p, out);
+    else if (isOverlay(e.name)) out.push(p);
+  }
+  return out;
+}
+
 /** Copy the private repo's files from private-data/ into place; how many. */
 export function place() {
   let n = 0;
   for (const p of PRIVATE_PATHS) n += copyTree(STORE, ROOT, p);
+  const over = path.join(STORE, "overlay");
+  if (fs.existsSync(over)) for (const f of overlayFiles(over)) { const to = path.join(ROOT, path.relative(over, f)); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(f, to); n++; }
   return n;
 }
 
@@ -93,6 +107,7 @@ function git(args) {
 export function push(message = "Update shop data from Ivaldi") {
   if (!fs.existsSync(path.join(STORE, ".git"))) throw new Error("No private-data/ clone: run npm run private:pull first.");
   for (const p of PRIVATE_PATHS) copyTree(ROOT, STORE, p);
+  for (const f of overlayFiles(ROOT)) { const to = path.join(STORE, "overlay", path.relative(ROOT, f)); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(f, to); }
   git(["add", "-A"]);
   if (!git(["status", "--porcelain"]).trim()) { console.log("private data: nothing changed"); return; }
   git(["commit", "-q", "-m", message]);

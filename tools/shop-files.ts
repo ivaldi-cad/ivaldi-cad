@@ -15,7 +15,7 @@
 // written inside the run's folder (H2).
 // --json prints one record of the run (packages/shop/src/run.ts) in place of the words: "ivaldi shop" and the app read it.
 // Usage: node tools/shop-files.ts <design.json>[:qty[:tag]] ... --drawn "Name" [--name "Job"] [--subtitle "..."] [--date 12/8/2026] [--saw Dennis] [--out dir] [--why "..."] [--json]
-// Example: node tools/shop-files.ts goldens/beds/codey-queen-v1r2.design.json:2:Queens goldens/beds/codey-king-v1r2.design.json:1:King --name "Codey Gerarden Beds r2"
+// Example: node tools/shop-files.ts fixtures/beds/queen.design.json:2:Queens fixtures/beds/king.design.json:1:King --name "Codey Gerarden Beds r2"
 import fs from "node:fs";
 import path from "node:path";
 import { buildDesign, cutList, intentOf, nameText, Refusal, safeName } from "@gerarden-cad/core";

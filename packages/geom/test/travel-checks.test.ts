@@ -12,7 +12,7 @@ import { caseGoods, type ItemPart, type Part, type SheetPart } from "@gerarden-c
 import { failed, runChecks, type Check } from "../src/index.ts";
 
 const T = "case.console@1";
-const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../goldens/consoles/client-d-v3r7.case.json"), "utf8")).params;
+const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.case.json"), "utf8")).params;
 const CLIENT_E = { W: 45, D: 17, H: 36, finish: "black-matte", panel_wood: "walnut 3/4", bays: [{ w: 35, drawers: { faces: [6.5, 9.5, 13] } }], side_panels: "wood", back: "open" };
 const MIXED = { W: 57, D: 20, H: 30, bays: [{ w: 14.5, door: { hinge: "L" } }, { w: 14, drawers: { faces: [6.5, 7, 9.5] } }, { w: 14.5, door: { hinge: "R" } }], side_panels: "wood", back: "closed", dividers: true };
 const r68 = (cs: Check[]) => { const c = cs.find((x) => x.rule === "R68"); assert.ok(c); return c; };

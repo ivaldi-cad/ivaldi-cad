@@ -20,7 +20,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { HANG, fileLimit, runsOf, tally } from "../tools/test-run.mjs";
+import { BROWSER, HANG, fileLimit, runsOf, tally } from "../tools/test-run.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const runner = fs.readFileSync(path.join(ROOT, "tools/test.mjs"), "utf8");
@@ -133,4 +133,12 @@ test("a run keeps the laptop usable: a few test files at a time, one full run at
   assert.match(runner, /await waitForTurn\(\)/, "a second full run waits for the first");
   assert.match(runner, /TEMP: runTmp, TMP: runTmp, TMPDIR: runTmp/, "tests write temporary files to the run's own folder");
   assert.match(runner, /process\.on\("exit", tidy\)/, "the folder and the turn are given back when the run ends");
+});
+
+test("the browser app test files get 30 minutes: on a 2 core runner their 60 tests take over 10", () => {
+  const files = ["packages/app/test/app.browser.test.ts", "packages/core/test/part.test.ts"];
+  const runs = runsOf(files, () => "");
+  assert.equal(BROWSER, 1_800_000);
+  assert.equal(runs.find((r) => r.files.includes(files[0])).limit, BROWSER);
+  assert.equal(runs.find((r) => r.files.includes(files[1])).limit, HANG);
 });
