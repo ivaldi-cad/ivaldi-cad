@@ -121,7 +121,7 @@ test("precedents keeps precedent.py's behaviour: the same pieces in the same ord
 test("precedents --type --text finds a known built piece, in plain words and JSON, with where its files are", (t) => {
   if (NO_AGENT) return t.skip(NO_AGENT);
   const dir = temp();
-  const r = json(["precedents", "--type", "bed", "--text", "Client H"], dir);
+  const r = json(["precedents", "--type", "bed", "--text", "Ebony King Bed v8"], dir);
   assert.equal(r.code, 0, r.out + r.err);
   assert.equal(r.body.found, 1);
   const p = r.body.precedents[0];
@@ -131,7 +131,7 @@ test("precedents --type --text finds a known built piece, in plain words and JSO
   assert.match(p.size, /81\.50 W x 61\.00 H/);
   assert.equal(r.body.index.pieces, loadPrecedents(AGENT).length);
   assert.equal(r.body.index.path, path.join(AGENT, "reference", "precedent-index.md"));
-  const words = ivaldi(["precedents", "--type", "bed", "--text", "Client H"], dir);
+  const words = ivaldi(["precedents", "--type", "bed", "--text", "Ebony King Bed v8"], dir);
   assert.equal(words.code, 0);
   for (const w of [/Client H - Custom Diagonal Ebony King Bed v8/, /type: Beds/, /size: headboard 81\.50 W/, /date: not on the print/, /status: client piece/,
     /entry: .*part-2-cabinets-kitchens-dressers-beds\.md/, /print: Client_H_ Custom King Bed v8 \(1\)\.pdf/, /index is a pointer, not the spec/]) {
