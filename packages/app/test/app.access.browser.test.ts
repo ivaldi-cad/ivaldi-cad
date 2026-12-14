@@ -349,6 +349,7 @@ test("Ctrl+K, the header button or the spacebar in the 3D view finds a tool by n
   await p.keyboard.press("Space");
   await dlg.waitFor();
   await p.keyboard.press("Escape");
+  await dlg.waitFor({ state: "detached" }); // else the box can still be closing when the count below is read
   await p.getByRole("button", { name: "Keys" }).click();
   await p.getByRole("checkbox", { name: "Single-letter keys" }).uncheck();
   await p.getByRole("button", { name: "Keys" }).click();
