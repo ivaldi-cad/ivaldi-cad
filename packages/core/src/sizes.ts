@@ -187,7 +187,17 @@ export function resolveSizes(design: Design): Resolved {
     changed = true;
     return work(v, where);
   }) : undefined;
-  return { design: changed ? { ...design, drawn: numbers } : design, values, usedBy };
+  // A template setting typed as a formula: text made only of named sizes, numbers and operators. Any other text (a
+  // choice such as "queen") stays as it is. shortcut: a plain number typed as text stays text, the app sends numbers.
+  let params = design.params;
+  for (const [k, v] of Object.entries(design.params)) {
+    if (typeof v !== "string") continue;
+    const names = formulaNames(v);
+    if (names.length ? !names.every((n) => byName.has(n.toLowerCase())) : !/[-+*/()'"]/.test(v) || !/\d/.test(v)) continue;
+    if (params === design.params) params = { ...params };
+    params[k] = work(v, `setting ${k}`);
+  }
+  return { design: changed || params !== design.params ? { ...design, params, ...(numbers ? { drawn: numbers } : {}) } : design, values, usedBy };
 }
 
 /** Rewrites every formula that names `from`, in the sizes and the drawn size boxes. */
@@ -218,4 +228,23 @@ export function deleteSize(design: Design, name: string): Design {
   const users = resolveSizes(design).usedBy[found.name]!;
   if (users.length) throw new Refusal(`${found.name} is used by ${users.join(", ")}; change those first.`);
   return { ...design, sizes: design.sizes!.filter((s) => s !== found) };
+}
+
+/** What the Sizes table shows: one row per named size. `error` says why there are no values when the list cannot be worked out. */
+export function sizeRows(design: Design): { rows: { name: string; value: number | string; note?: string; comes?: number; usedBy: string[] }[]; error?: string } {
+  const list = design.sizes ?? [];
+  try {
+    const r = resolveSizes(design);
+    return { rows: list.map((s) => ({ ...s, comes: r.values[s.name]!, usedBy: r.usedBy[s.name]! })) };
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    return { rows: list.map((s) => ({ ...s, usedBy: [] })), error: e.message };
+  }
+}
+
+/** A size box's text as the file keeps it: a plain number or fraction becomes its number, a formula stays as typed. */
+export function readSizeText(text: string): number | string {
+  const t = text.trim();
+  if (t === "") throw new Refusal("A size box is empty: type a number, a fraction or a formula.");
+  return /^-?(\d+(\.\d+)?(\s+\d+\/\d+)?|\d+\/\d+|\.\d+)"?$/.test(t) ? evalFormula(t, {}) : t;
 }

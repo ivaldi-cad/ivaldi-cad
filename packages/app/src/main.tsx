@@ -11,6 +11,7 @@
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { checkDesign, SCHEMA, type Design } from "@gerarden-cad/core/design";
+import type { NamedSize } from "@gerarden-cad/core/sizes";
 import { Sketcher, nextSketchName, startSketch } from "./sketcher.tsx";
 import { sketchesOf, type DrawnStep } from "@gerarden-cad/core/drawn";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
@@ -24,6 +25,7 @@ import { Icon } from "./icons.tsx";
 import { properties } from "./properties.ts";
 import type { Model } from "./model.ts";
 import { Viewer, type Axis, type FaceHit, type Measured, type Shown, type View } from "./viewer.ts";
+import { SizesTable } from "./sizes.tsx";
 import { Params, type Draft, type SaveAnswer, type SaveFor, type SaveForm, type TemplateInfo } from "./params.tsx";
 import { ShopPanel } from "./shop.tsx";
 import { RenderPanel } from "./renders.tsx";
@@ -119,6 +121,8 @@ function App() {
   // keeps it (null: as the open version has them). A drawn part's place in it is its place in the view, so a plate drawn
   // after a member never takes the member's place (QA CODE-03).
   const [drawnDraft, setDrawnDraft] = useState<Drawn[] | null>(null);
+  // Named sizes changed in the Sizes table and not saved yet (D5). shortcut: not in the crash-rescue copy, add with the next rescue change.
+  const [sizesDraft, setSizesDraft] = useState<NamedSize[] | null>(null);
   // The plate, member and frame being drawn, with what was typed for each (QA BUG-04): kept here, so a tab change, a pick
   // in the 3D view, a menu jump or a timeline step never drops one; anything that would is asked first.
   const [plateEd, setPlateEd] = useState<PlateEd | null>(null);
@@ -170,7 +174,7 @@ function App() {
   }, [focusTick]);
   const carry = useRef<Drawn[] | null>(null);
   useEffect(() => {
-    setDraft({}); setDrawnDraft(null); setChanged(null); setShopping(false); setRendering(false); setMenu(null);
+    setDraft({}); setDrawnDraft(null); setSizesDraft(null); setChanged(null); setShopping(false); setRendering(false); setMenu(null);
     const sent = carry.current, now = (designs[pick]?.design as { drawn?: Drawn[] } | undefined)?.drawn ?? [];
     carry.current = null;
     const on = <E extends Ed<Drawn>,>(e: E | null): E | null => {
@@ -184,7 +188,7 @@ function App() {
   }, [pick, designs]);
 
   // The design as changed: built at once; a change the template refuses keeps the last good piece on screen.
-  const base = designs[pick]?.design as { customer?: string; item?: string; template?: string; params?: Record<string, unknown>; drawn?: Drawn[] } | undefined;
+  const base = designs[pick]?.design as { customer?: string; item?: string; template?: string; params?: Record<string, unknown>; drawn?: Drawn[]; sizes?: NamedSize[] } | undefined;
   // Autosave (pain points row 2): unsaved changes are kept in this browser as they are made; after a crash the next open offers them back.
   const rescueKey = `${designs[pick]?.name ?? ""}|${designs[pick]?.saved ?? ""}`;
   const [rescue, setRescue] = useState<Work | null>(null);
@@ -212,12 +216,13 @@ function App() {
   const sketchesChanged = drawnDraft !== null && JSON.stringify(sketches) !== JSON.stringify(sketchesOf(savedDrawn));
   const drawnChanged = drawnDraft !== null && JSON.stringify(plates) !== JSON.stringify(savedPlates);
   const membersChanged = drawnDraft !== null && JSON.stringify(members) !== JSON.stringify(savedMembers);
-  const changes = Object.keys(draft).length + (drawnChanged ? 1 : 0) + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0);
+  const sizesChanged = sizesDraft !== null && JSON.stringify(sizesDraft) !== JSON.stringify(base?.sizes ?? []);
+  const changes = Object.keys(draft).length + (drawnChanged ? 1 : 0) + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0) + (sizesChanged ? 1 : 0);
   const shownDesign = useMemo(() => {
     if (!base || !changes) return base;
     const { drawn: _, ...rest } = base;
-    return { ...rest, params: { ...base.params, ...draft }, ...(drawn.length ? { drawn } : {}) };
-  }, [base, draft, drawnDraft]);
+    return { ...rest, params: { ...base.params, ...draft }, ...(drawn.length ? { drawn } : {}), ...(sizesDraft ? { sizes: sizesDraft } : {}) };
+  }, [base, draft, drawnDraft, sizesDraft]);
   // Built off the page, in a worker (speed, UI step 5): the newest design sent is the one kept. The page itself carries
   // none of the build code or the templates (its bundle stays small; tests/speed-limits.test.ts checks); a browser that cannot start the worker is told so in plain words.
   // pick: the design the model was built for, so a part is never placed beside the design open before.
@@ -364,7 +369,7 @@ function App() {
       return o === e.orig ? e : { ...e, orig: o ?? null };
     };
     setPlateEd((e) => back(e)); setMemberEd((e) => back(e));
-    setDraft({}); setDrawnDraft(null); dropWork(localStorage, rescueKey);
+    setDraft({}); setDrawnDraft(null); setSizesDraft(null); dropWork(localStorage, rescueKey);
   };
   // The parts being drawn, shown in the view as ghosts (QA UX-01), made by the worker; the newest ask is the one kept.
   const ghostList = useMemo(() => [...(plateEd ? [plateEd.item] : []), ...(memberEd ? [memberEd.item] : []), ...frameMade.ms], [plateEd?.item, memberEd?.item, frameMade]);
@@ -395,7 +400,7 @@ function App() {
     const sent = drawn;
     // The server's answer, or its refusal in plain words (QA M19): unreachable, a page of markup, plain text.
     const a: SaveAnswer = await ask<SaveAnswer>("/api/save", {
-      from: base, params: draft, ...(drawnChanged || membersChanged || sketchesChanged ? { drawn: sent } : {}), by, why, ...(firstSave ? { first: true } : {}), ...(as ? { as } : {}),
+      from: base, params: draft, ...(drawnChanged || membersChanged || sketchesChanged ? { drawn: sent } : {}), ...(sizesChanged ? { sizes: sizesDraft } : {}), by, why, ...(firstSave ? { first: true } : {}), ...(as ? { as } : {}),
     });
     // A refusal names a setting, or who it is for, as its box does (UX-04, final review).
     if (!a.ok) { setSaving(false); return { ...a, refusal: plainNames(a.refusal ?? "", [...settings, ...WHO]) }; }
@@ -802,7 +807,8 @@ function App() {
           {templatesErr && <p class="error" role="alert">The list of templates could not be loaded, so settings are missing. <button onClick={loadTemplates}>Try again</button></p>}
           {base && tab === "params" && <Params info={info} params={base.params ?? {}}
             draft={draft} setDraft={setDraft} refused={refused} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave} form={form} setForm={setForm}
-            others={(drawnChanged ? 1 : 0) + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0)} onUndo={undoAll} />}
+            others={(drawnChanged ? 1 : 0) + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0) + (sizesChanged ? 1 : 0)} onUndo={undoAll} />}
+          {base && tab === "params" && shownDesign && <SizesTable design={shownDesign as Design} onChange={(n) => { setSizesDraft(n.sizes ?? []); if (n.drawn !== shownDesign.drawn) setDrawnDraft((n.drawn ?? []) as Drawn[]); }} />}
           {tab === "sketch" && starting && <form class="sketch new-scratch" aria-label="New design from scratch" onSubmit={(e) => { e.preventDefault(); void startScratch(starting); }}>
             <p class="hint">A design with no template under it: every part is drawn. Who is it for, and what is it?</p>
             <table class="props"><tbody>

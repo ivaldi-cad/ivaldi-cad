@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { evalFormula, resolveSizes, renameSize, deleteSize } from "../src/sizes.ts";
-import { buildDesign, checkDesign, Refusal, SCHEMA, type Design } from "../src/index.ts";
+import { evalFormula, resolveSizes, renameSize, deleteSize, sizeRows, readSizeText } from "../src/sizes.ts";
+import { buildAround, buildDesign, checkDesign, Refusal, SCHEMA, type Design } from "../src/index.ts";
 
 const ev = (t: string, names: Record<string, number> = {}) => evalFormula(t, names);
 
@@ -103,4 +103,37 @@ test("checkDesign accepts formulas in drawn parts and keeps them as typed; a neg
   assert.throws(() => checkDesign(d), (e: Error) => e instanceof Refusal && /-2/.test(e.message));
   const ok = base({ sizes: [{ name: "w", value: "12" }], drawn: [plate("w")] });
   assert.equal(checkDesign(ok), ok);
+});
+
+test("a template setting can be a formula in named sizes; a word that is not a formula is left alone (D5)", () => {
+  const d = base({ template: "table-conference@1", params: { L: "span + 12", kind: "queen" }, sizes: [{ name: "span", value: 60 }] });
+  const r = resolveSizes(d);
+  assert.equal(r.design.params.L, 72);
+  assert.equal(r.design.params.kind, "queen"); // not a named size: stays text
+  assert.deepEqual(r.usedBy.span, ["setting L"]);
+  assert.equal((d.params as { L: unknown }).L, "span + 12"); // the file keeps what was typed
+  assert.throws(() => resolveSizes({ ...d, params: { L: "span / 0" } }), /divide|zero/i);
+});
+
+test("sizeRows lists each named size with what it comes to and where it is used; a bad list is said once (D5 table)", () => {
+  const d = base({ sizes: [{ name: "leg", value: 2, note: "leg stock" }, { name: "top_w", value: "40 - 2 * leg" }], drawn: [plate("top_w")] });
+  const t = sizeRows(d);
+  assert.equal(t.error, undefined);
+  assert.deepEqual(t.rows.map((r) => [r.name, r.comes, r.usedBy]), [["leg", 2, ["size top_w"]], ["top_w", 36, ["Top w"]]]);
+  assert.equal(sizeRows({ ...d, sizes: [{ name: "a", value: "b" }] }).error?.includes('"b" is not a named size'), true);
+});
+
+test("readSizeText keeps a plain number or fraction as a number and anything else as the formula typed", () => {
+  assert.equal(readSizeText(" 1 1/2 "), 1.5);
+  assert.equal(readSizeText("3/4"), 0.75);
+  assert.equal(readSizeText("12.5"), 12.5);
+  assert.equal(readSizeText("width - 2"), "width - 2");
+  assert.equal(readSizeText("2 + 3"), "2 + 3");
+  assert.throws(() => readSizeText(""), /empty/);
+});
+
+test("buildAround, which the screen builds with, works out a setting typed as a formula too", () => {
+  const d = base({ template: "case.console@1", params: { W: "span + 12", D: 16, H: 30, back: "closed", finish: "raw-permalac", bays: [{ w: 62 }] }, sizes: [{ name: "span", value: 60 }] });
+  const a = buildAround(d), b = buildDesign(d);
+  assert.deepEqual(a.parts, b.parts);
 });
