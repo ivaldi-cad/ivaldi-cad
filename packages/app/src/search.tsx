@@ -1,6 +1,6 @@
 // H0 search (Ctrl+K, the header button, or the spacebar in the 3D view): finds a tool by its word. The tools are read from
 // the ribbon as it stands, so a tool added there is found here with no second list to keep.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
 /** The ribbon buttons that can be pressed now, with the key their tooltip names, if any. */
 function tools(): { name: string; key: string; run: () => void }[] {
@@ -14,7 +14,7 @@ export function Search({ onClose }: { onClose: () => void }) {
   const [at, setAt] = useState(0);
   const [all] = useState(tools);
   const box = useRef<HTMLInputElement>(null);
-  useEffect(() => { box.current?.focus(); }, []);
+  useLayoutEffect(() => { box.current?.focus(); }, []); // before the first paint: keys typed at once after Ctrl+K reach the box
   const hits = all.filter((t) => t.name.toLowerCase().includes(q.trim().toLowerCase()));
   const run = (i: number) => { const t = hits[i]; if (!t) return; onClose(); t.run(); };
   return (

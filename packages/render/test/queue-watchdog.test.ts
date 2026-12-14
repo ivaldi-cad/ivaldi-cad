@@ -192,7 +192,8 @@ test("another program's render holds the card: this one waits, and says so; stop
     assert.match(r.notes[0]!, /Waiting for another render to finish: Codey Gerarden - Bed King 80x85 v1 r2, front \(rendering since/);
     holder.stdin!.write("go\n");
     const turn = await r.p;
-    assert.ok(said.includes("RELEASED"), "its turn came only once the other program gave the card back");
+    // The holder frees the ticket, then prints RELEASED: the turn can arrive before that line does (CI run 49376624946).
+    await until(() => said.includes("RELEASED"), 10000, "its turn came only once the other program gave the card back");
     assert.ok(turn.waitedSeconds > 0, `waited ${turn.waitedSeconds} s for the other program`);
     assert.equal(turn.note, r.notes.at(-1));
     turn.release();

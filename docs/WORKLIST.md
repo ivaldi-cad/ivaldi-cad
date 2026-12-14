@@ -84,9 +84,9 @@ Dave: "Remember a flushed out CAD and Sheet metal program is our goal here. We j
 | D1 | Sketch on any flat face of a part (pick the face) | The plate sits on that face without typed coordinates | done 13 Dec 2026: Pick a face in the sketch panel, faces square to the room; reviewed, 9 review faults fixed test first (merge 1d45786). A leaning face is refused in plain words; it waits for sketches on any plane |
 | D2 | Lines, arcs, circles, rectangles, slots, polygons, fillets in a sketch | Each a test | core in (plan 1, 13 Dec 2026); on screen in plan 3 |
 | D3 | Locks (constraints): horizontal, vertical, equal, parallel, square, coincident, tangent, symmetric, fixed; sizes as locks | A solver; the sketch says which points are still loose and names locks that fight (SolveSpace and Dune 3D ideas, `docs/best-of-cad.md`) | solver done (PR 17); on screen 14 Dec 2026: locks listed in words, add and remove, fights named in an alert (picking ids on the drawing waits for the drawing tools) |
-| D4 | One size tool that guesses the size you want; type sizes while drawing (FreeCAD 1.0 ideas) | Browser test | open |
-| D5 | Named sizes (parameters) and a table of them, usable in any size box | A changed named size rebuilds every feature that uses it | core done 14 Dec 2026 (`packages/core/src/sizes.ts`: formula reader, named sizes, rename, delete, plates and members; template settings as formulas and the Sizes table on screen (add, rename, delete, edit, saved with the version) done 14 Dec 2026, `packages/app/src/sizes.tsx`; sketch locks and extrude distance as formulas wait for the sketcher lane, and the crash-rescue copy does not hold sizes yet). Design: `docs/superpowers/specs/2026-12-13-sizes-timeline-design.md` |
-| D6 | The feature timeline: every step listed, roll back, edit an early step, reorder | Editing an early sketch rebuilds the rest; a broken later step says why in plain words | core step list done 14 Dec 2026 (`packages/core/src/steps.ts`: broken, off, waits, `canMove`); check rows, roll-back marker and the screen still open. Design ready (same file as D5) |
+| D4 | One size tool that guesses the size you want; type sizes while drawing (FreeCAD 1.0 ideas) | Browser test | Size tool on screen 14 Dec 2026 (click a line, circle or two points; it offers the size; Enter locks it, and the drawing moves to meet it); typing sizes while drawing waits for the drawing tools |
+| D5 | Named sizes (parameters) and a table of them, usable in any size box | A changed named size rebuilds every feature that uses it | core done 14 Dec 2026 (`packages/core/src/sizes.ts`: formula reader, named sizes, rename, delete, plates and members; template settings as formulas and the Sizes table on screen (add, rename, delete, edit, saved with the version) done 14 Dec 2026, `packages/app/src/sizes.tsx`; sketch locks and extrude distance as formulas wait for the sketcher lane, the crash-rescue copy holds sizes too). Design: `docs/superpowers/specs/2026-12-13-sizes-timeline-design.md` |
+| D6 | The feature timeline: every step listed, roll back, edit an early step, reorder | Editing an early sketch rebuilds the rest; a broken later step says why in plain words | core step list done 14 Dec 2026 (`packages/core/src/steps.ts`: broken, off, waits, `canMove`); check rows done 14 Dec 2026 (a broken or waiting step FAILs and a turned-off one is N/A, on the screen's Checks tab and in `ivaldi check`; shop files refuse a broken step by name); roll-back marker and the timeline screen still open. Design ready (same file as D5) |
 | D7 | Outside sketch-solver library | Only with Dave's yes (outside software) | Dave |
 
 ## E. Step 4: solids
@@ -103,11 +103,11 @@ Dave: "Remember a flushed out CAD and Sheet metal program is our goal here. We j
 
 | # | Item | Done when | Status |
 | --- | --- | --- | --- |
-| F1 | The shop's bend rules: inside radius and allowance per material and thickness | Kyle's numbers, dated, in a bend table | Dave (from Kyle) |
+| F1 | The shop's bend rules: inside radius and allowance per material and thickness | A bend table in the rule set: standard published K-factor and bend allowance per material and thickness (inches), each dated and sourced, every value editable by the shop; an optional "calibrate from a test bend" note for when the shop bends a test part and types the measured flat | next (14 Dec 2026, Dave: Kyle has no bend table, so Claude starts from published defaults; not blocked) |
 | F2 | Flange, bend, hem, jog, relief and corner treatments | A test per feature against the bend table | open, design ready (`docs/superpowers/specs/2026-12-13-sheet-metal-design.md`, core after E1): the engine is built and tested against the made-up RS4 test shop table; Gerarden sheet metal parts are refused in plain words until Kyle's table (F1) is in (Claude's call, 13 Dec 2026) |
 | F3 | Flat pattern, live beside the folded part and the bend table (Onshape idea) | The flat size matches a part the shop has bent | open with F2 on the test table; the check against a bent part waits for F1 |
-| F4 | Bend lines, bend angles and up or down on the laser DXF (FreeCAD SheetMetal idea) | Kyle reads one and says it is right | blocked (F1) |
-| F5 | Every flat pattern of a design laid out for nesting | ProNest takes it | blocked (F1) |
+| F4 | Bend lines, bend angles and up or down on the laser DXF (FreeCAD SheetMetal idea) | Kyle reads one and says it is right | open (after F1) |
+| F5 | Every flat pattern of a design laid out for nesting | ProNest takes it | open (after F1) |
 
 ## G. Step 6: surfaces
 
@@ -133,7 +133,7 @@ Dave: "Remember a flushed out CAD and Sheet metal program is our goal here. We j
 | --- | --- | --- | --- |
 | I1 | Accounts, roles, each customer's designs private | Security review passes for hosting | open (late) |
 | I2 | Help, short guides, a feedback button that attaches the design | | open (late) |
-| I3 | Import from other CAD (STEP in, DXF in) | A STEP part comes in as a solid | STEP half done (`stepIn`, brep); DXF in open |
+| I3 | Import from other CAD (STEP in, DXF in) | A STEP part comes in as a solid | STEP half done (`stepIn`, brep); DXF half done (`dxfIn`, brep: lines, arcs, circles, bulge polylines) |
 | I4 | Pricing models workshopped with Dave (pay once with updates; usage plans for developers) | Dave decides near launch | Dave (later) |
 | I5 | Trademark clearance before customers see the name | Dave's call | Dave |
 

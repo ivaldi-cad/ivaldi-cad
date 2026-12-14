@@ -1,0 +1,19 @@
+{
+  "format": "ivaldi-bends@1",
+  "date": "2026-12-14",
+  "name": "Published bend defaults",
+  "status": "published-default",
+  "source": "DurmaPress, K Factor in Sheet Metal Bending: Chart, Table, Formula & Values, 12 Mar 2026 (starting K by material and inside radius to thickness ratio; the middle of a printed range is used); The Fabricator, Calculating k-factors for the press brake, 24 Aug 2023 (K capped at 0.50). Inside radius is one thickness (R/T = 1), the usual air-bend start. These are starting numbers, not the shop's: change a row, or replace it with a test bend (calibrateFromTestBend in bend.ts).",
+  "rows": [
+    { "material": "steel", "t": 0.0598, "inside_r": 0.0598, "k": 0.4 },
+    { "material": "steel", "t": 0.0747, "inside_r": 0.0747, "k": 0.4 },
+    { "material": "steel", "t": 0.1196, "inside_r": 0.1196, "k": 0.4 },
+    { "material": "steel", "t": 0.1793, "inside_r": 0.1793, "k": 0.4 },
+    { "material": "stainless", "t": 0.0598, "inside_r": 0.0598, "k": 0.42 },
+    { "material": "stainless", "t": 0.0747, "inside_r": 0.0747, "k": 0.42 },
+    { "material": "stainless", "t": 0.1196, "inside_r": 0.1196, "k": 0.42 },
+    { "material": "aluminum", "t": 0.0625, "inside_r": 0.0625, "k": 0.33 },
+    { "material": "aluminum", "t": 0.125, "inside_r": 0.125, "k": 0.33 },
+    { "material": "aluminum", "t": 0.1875, "inside_r": 0.1875, "k": 0.33 }
+  ]
+}

@@ -33,3 +33,9 @@ test("a damaged or unwritable store says nothing and breaks nothing", () => {
   const full = { ...s, setItem() { throw new Error("quota"); } } as Storage;
   assert.doesNotThrow(() => keepWork(full, key, { draft: { a: 1 }, drawn: null }));
 });
+
+test("changed named sizes are kept too, and alone they are enough to keep (D5)", () => {
+  const s = store();
+  keepWork(s, key, { draft: {}, drawn: null, sizes: [{ name: "leg", value: "2 + 1/2" }] });
+  assert.deepEqual(findWork(s, key)?.sizes, [{ name: "leg", value: "2 + 1/2" }]);
+});

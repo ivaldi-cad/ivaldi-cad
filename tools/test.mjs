@@ -85,7 +85,7 @@ runTmp = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-test-run-"));
 // app (DOM and JSX), the local server and exact solids (Node), and the tests and tools themselves (QA M23).
 // A type error counts as one failed test.
 let typeErrors = false;
-for (const cfg of /^1\//.test(process.env.IVALDI_SHARD ?? "1/1") ? ["tsconfig.json", "tsconfig.app.json", "tsconfig.server.json", "tsconfig.tests.json"] : []) {
+for (const cfg of /^(\d+)\/\1$/.test(process.env.IVALDI_SHARD ?? "1/1") ? ["tsconfig.json", "tsconfig.app.json", "tsconfig.server.json", "tsconfig.tests.json"] : []) {
   const tsc = spawnSync(process.execPath, [path.join(ROOT, "node_modules/typescript/bin/tsc"), "-p", cfg], {
     cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 2 ** 20,
   });
@@ -113,11 +113,18 @@ if (fs.existsSync(path.join(ROOT, "packages"))) walk(path.join(ROOT, "packages")
 const noPrivate = [];
 
 // IVALDI_SHARD="2/3": run every third test file starting at the second, so CI can run the suite as parallel
-// jobs (the type check runs in shard 1 only). Files are sorted first so every job cuts the same list.
+// jobs (the type check runs in the last shard only). Files are sorted first so every job cuts the same list.
 const shard = (process.env.IVALDI_SHARD ?? "1/1").split("/").map(Number);
 if (shard[1] > 1) {
   files.sort();
-  const mine = files.filter((_, i) => i % shard[1] === shard[0] - 1);
+  // Each browser app test file (the slowest, 4 to 8 min alone, one at a time) gets a job of its own when there are enough jobs;
+  // the other files share the remaining jobs round robin (14 Dec 2026, CI under 10 min).
+  const isBrowser = (f) => /\.browser\.test\.ts$/.test(f);
+  const heavy = files.filter(isBrowser), rest = files.filter((f) => !isBrowser(f));
+  const own = shard[1] > heavy.length;
+  const mine = own
+    ? shard[0] <= heavy.length ? [heavy[shard[0] - 1]] : rest.filter((_, i) => i % (shard[1] - heavy.length) === shard[0] - heavy.length - 1)
+    : files.filter((_, i) => i % shard[1] === shard[0] - 1);
   files.splice(0, files.length, ...mine);
 }
 

@@ -11,7 +11,7 @@
 | 0 Reset | this page, one coordinator, tests green on main | main green (yes, be31bf8); restore point tagged (not yet: the cloud cannot push tags) | Dave: push the tag |
 | 1 Finish the half-built (now) | RS3 (step 1 in review), D3 to D6 on screen, A1 | sketch, size, extrude and edit a plate from the timeline | nothing |
 | 2 Solids on screen | E1 to E3 in the app, E4, I3 | a part from scratch weighs the same as in Fusion | nothing |
-| 3 Sheet metal | F1 to F5 | Kyle bends a part from an Ivaldi flat | Kyle: bend table (F1) |
+| 3 Sheet metal | F1 to F5 | Kyle bends a part from an Ivaldi flat | nothing (Dave, 14 Dec: Kyle has no bend table; F1 starts from published K-factors, editable) |
 | 4 v1 | H0, H3, A3, A4, A9 | Fusion and Ivaldi files match per type; Dave signs off | Dave: hatches, locks, shelving |
 | 5 Headless and the bed site | H5, H4, A10 | bed site live, quotes match the shop | Dave: host, sign-in, rates |
 | 6 Whole-room builder | H6 | two pieces build, check and price in one cart | stage 5 |
@@ -22,7 +22,7 @@
 **One repo, one queue, one coordinator.**
 - Work happens here, in `SafetyDav3/ivaldi-cad` (public). Shop data lives in `gerarden-private-data` (private). `gerarden-cad` is the archive: no new work there.
 - One coordinator thread takes one work list item per run. A branch named `claude/<item id>-<slug>` claims the item, so nothing is done twice.
-- A pull request shows its test counts (passed, failed, skipped). Nothing merges on a red run. Dave, 14 Dec: never wait on him to merge; the thread that owns a PR merges it. Before any merge, update the PR with the latest main and wait for a fresh green CI on that exact head: a green run older than main's latest commit proves nothing (PRs 13 and 33 each passed alone and broke main together).
+- The rules are in `docs/HOW-WE-WORK.md` (14 Dec 2026): one merger, one PR at a time, a fresh green run on the exact head with latest main in it, no pushes while main is red, browser tests three times locally, flaky tests fixed at the root and never skipped, at most three lanes on separate files, open PRs are ready PRs. Dave never merges and is never waited on. A pull request shows its test counts (passed, failed, skipped).
 - Restore point: tag `baseline-2026-12-14` on be31bf8 (main, tests green, 14 Dec 2026). The cloud is refused tag pushes, so it waits on Dave: `git tag baseline-2026-12-14 be31bf8 && git push origin baseline-2026-12-14`.
 
 **Open pull requests at the reset** (each waits its turn; none is lost):

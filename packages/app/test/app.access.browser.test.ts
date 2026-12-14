@@ -190,13 +190,13 @@ test("Draw a frame puts focus in Frame name; Cancel leaves it on Draw a frame; M
   await p.getByLabel("Frame name", { exact: true }).fill("Focus Frame");
   await p.getByRole("button", { name: "Make the frame" }).focus();
   await p.keyboard.press("Enter");
+  // The note clears itself after 4 s, so it is read in the same step that waits for it (CI run 49376624946, shard 1).
+  await p.waitForFunction(() => document.querySelector("[role=status][data-news]")?.textContent === "Focus Frame is now 4 parts");
   await p.locator(".members .drawn").waitFor();
   a = await active(p);
   assert.equal(a.tag, "BUTTON", "focus fell to the page");
   assert.equal(a.text, "Edit");
   assert.match(a.rowText, /^Focus Frame Bottom/);
-  await p.locator("[role=status][data-news]").filter({ hasText: "Focus Frame" }).waitFor();
-  assert.equal(await p.locator("[role=status][data-news]").textContent(), "Focus Frame is now 4 parts");
   await p.close();
 });
 
@@ -330,7 +330,8 @@ test("Ctrl+K, the header button or the spacebar in the 3D view finds a tool by n
   const dlg = p.getByRole("dialog", { name: "Find a tool" });
   await p.keyboard.press("Control+k");
   await dlg.waitFor();
-  await p.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find a tool"); // the box has focus
+  // The box has focus as soon as it shows (not a frame later), so a key typed at once is not lost.
+  assert.equal(await dlg.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Find a tool");
   await p.keyboard.type("meas");
   assert.deepEqual(await dlg.getByRole("option").allTextContents(), ["Measure"], "filtered as you type");
   await p.keyboard.press("Enter");
@@ -348,7 +349,9 @@ test("Ctrl+K, the header button or the spacebar in the 3D view finds a tool by n
   await p.locator("canvas").first().focus();
   await p.keyboard.press("Space");
   await dlg.waitFor();
+  await p.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find a tool"); // keys pressed before the box has focus are lost
   await p.keyboard.press("Escape");
+  await dlg.waitFor({ state: "detached" }); // else the box can still be closing when the count below is read
   await p.getByRole("button", { name: "Keys" }).click();
   await p.getByRole("checkbox", { name: "Single-letter keys" }).uncheck();
   await p.getByRole("button", { name: "Keys" }).click();
@@ -1208,5 +1211,27 @@ test("Sketcher: locks are listed in words, added, named when they fight, and tak
   await list.getByRole("button", { name: "Remove lock k6" }).click();
   await sk.locator(".solved").filter({ hasText: "3 sizes to go" }).waitFor({ timeout: 60000 });
   assert.equal(await list.locator("li").count(), 5);
+  await p.close();
+});
+
+// WORKLIST D4 (14 Dec 2026): one Size tool. Click a line and it offers the line's length; click two points and it offers their
+// distance; type the value and press Enter, and a size lock is added.
+test("Sketcher: the Size tool offers the likely size of what is clicked and locks it", async () => {
+  const p = await open();
+  await p.getByRole("tab", { name: /^Sketch/ }).click();
+  const sk = p.getByRole("region", { name: "Sketches" });
+  await sk.getByRole("button", { name: "New sketch" }).click();
+  await sk.locator(".solved").filter({ hasText: "4 sizes to go" }).waitFor({ timeout: 60000 });
+  await sk.getByRole("button", { name: "Size" }).click();
+  await sk.locator("line.hit[data-item=l1]").dispatchEvent("click"); // a level line has no height, so Playwright cannot aim at it
+  const box = sk.getByLabel("Size value");
+  assert.equal(await box.inputValue(), "6", "a line offers its length");
+  await box.fill("5");
+  await box.press("Enter");
+  await sk.getByRole("list", { name: "Locks" }).getByText("l1 is 5").waitFor();
+  await sk.locator(".solved").filter({ hasText: "3 sizes to go" }).waitFor({ timeout: 60000 });
+  await sk.locator("[data-point=p1]").click();
+  await sk.locator("[data-point=p3]").click();
+  assert.equal(await sk.getByLabel("Size value").inputValue(), "6.4031", "two points offer their distance, with the line pulled to its new size");
   await p.close();
 });
