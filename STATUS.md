@@ -25,9 +25,7 @@
 - The rules are in `docs/HOW-WE-WORK.md` (14 Dec 2026): one merger, one PR at a time, a fresh green run on the exact head with latest main in it, no pushes while main is red, browser tests three times locally, flaky tests fixed at the root and never skipped, at most three lanes on separate files, open PRs are ready PRs. Dave never merges and is never waited on. A pull request shows its test counts (passed, failed, skipped).
 - Restore point: tag `baseline-2026-12-14` on be31bf8 (main, tests green, 14 Dec 2026). The cloud is refused tag pushes, so it waits on Dave: `git tag baseline-2026-12-14 be31bf8 && git push origin baseline-2026-12-14`.
 
-**Open pull requests at the reset** (each waits its turn; none is lost):
-- Stage 1: D3 locks on screen (branch D3-locks-on-screen), 14 and 15 (timeline on screen, D6), 17 (solved sketch points), 12 (Workshop screen)
-- Stage 2: 13 (measure, section, interference, E4)
-- Parked: 18 (pain points), 19 (autosave), 21 (old files), 27 (files promise), 28 (STL export)
+**Pull requests (14 Dec 2026, evening):** every pull request from the reset is merged: D3 to D6 (locks, Size tool, roll-back marker, step checks), I3 (DXF in), E4 (measure and section on the steps panel), F1 (published bend defaults), the named-size rescue copy, the audit report and its four fixes, and the CI and test-race fixes. Open now: only what the coordinator queue adds. Main CI is green on all 12 shards. Branch protection and auto-delete of merged branches are on.
+- Old merged branches still sit on the remote (the cloud cannot delete branches). Dave: delete them on GitHub's Branches page, or run `git push origin --delete <name>` on any computer.
 
 **Why the reset** (14 Dec 2026): several threads each took "the next item" at once, main's tests went red in the public and private split, and fifteen pull requests piled up behind them. Five fixes were merged, the threads were stopped, and this page replaced 640 lines of dated notes, which are kept in `docs/status-history.md`.
