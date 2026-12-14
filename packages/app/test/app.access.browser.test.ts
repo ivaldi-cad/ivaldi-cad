@@ -330,7 +330,8 @@ test("Ctrl+K, the header button or the spacebar in the 3D view finds a tool by n
   const dlg = p.getByRole("dialog", { name: "Find a tool" });
   await p.keyboard.press("Control+k");
   await dlg.waitFor();
-  await p.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find a tool"); // the box has focus
+  // The box has focus as soon as it shows (not a frame later), so a key typed at once is not lost.
+  assert.equal(await dlg.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Find a tool");
   await p.keyboard.type("meas");
   assert.deepEqual(await dlg.getByRole("option").allTextContents(), ["Measure"], "filtered as you type");
   await p.keyboard.press("Enter");
@@ -348,7 +349,9 @@ test("Ctrl+K, the header button or the spacebar in the 3D view finds a tool by n
   await p.locator("canvas").first().focus();
   await p.keyboard.press("Space");
   await dlg.waitFor();
+  await p.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find a tool"); // keys pressed before the box has focus are lost
   await p.keyboard.press("Escape");
+  await dlg.waitFor({ state: "detached" }); // else the box can still be closing when the count below is read
   await p.getByRole("button", { name: "Keys" }).click();
   await p.getByRole("checkbox", { name: "Single-letter keys" }).uncheck();
   await p.getByRole("button", { name: "Keys" }).click();
