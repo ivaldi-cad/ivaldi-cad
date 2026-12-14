@@ -1141,6 +1141,12 @@ test("Open up into steps on a real part: the server's steps are shown as built",
   await panel.locator("li").first().waitFor({ timeout: 60000 });
   assert.equal(await panel.locator("li").first().getAttribute("data-status"), "ok");
   assert.ok((await panel.locator("li .words").first().textContent())!.length > 3);
+  // E4 on screen: what the part measures, and a cut face at a height in its box
+  const m = panel.locator(".measure");
+  await m.waitFor();
+  assert.match(await m.innerText(), /Volume [\d.]+ in3, area [\d.]+ in2, box/);
+  await panel.getByLabel("Section height in inches").fill("9999"); await p.keyboard.press("Tab");
+  await m.getByText("The cut misses the part.").waitFor({ timeout: 60000 }); // a cut face itself is checked in the server's timeline test
   await p.close();
 });
 

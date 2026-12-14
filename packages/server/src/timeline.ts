@@ -6,7 +6,10 @@ import { isSolid } from "@gerarden-cad/geom";
 
 type Feature = import("@gerarden-cad/brep").Feature;
 export interface StepOut { words: string; status: string; message?: string; volume?: number }
-export interface TimelineAnswer { part?: string; features: Feature[]; steps: StepOut[] }
+type Measure = import("@gerarden-cad/brep").Measure;
+type Section = { area: number; box: Measure["box"] } | null;
+/** `measure` is the part as built to the marker (null when no step built); `section` is there only when one was asked for. */
+export interface TimelineAnswer { part?: string; features: Feature[]; steps: StepOut[]; measure: Measure | null; section?: Section }
 
 const OPS = new Set(["extrude", "revolve", "hole", "loft", "sweep", "fillet", "chamfer", "shell"]);
 /** Most steps one list may have: a part is a handful, so a list this long is a mistake or an attack. */
@@ -37,7 +40,7 @@ function checkList(list: unknown): Feature[] {
 }
 
 /** Opens a part of a design up into its steps, or replays a list given; `upTo` is the roll-back marker. */
-export async function timeline(o: { design?: unknown; part?: unknown; features?: unknown; upTo?: unknown }): Promise<TimelineAnswer> {
+export async function timeline(o: { design?: unknown; part?: unknown; features?: unknown; upTo?: unknown; section?: unknown }): Promise<TimelineAnswer> {
   const brep = await import("@gerarden-cad/brep");
   let part: string | undefined, list: Feature[];
   if (o.features !== undefined) list = checkList(o.features);
@@ -50,7 +53,10 @@ export async function timeline(o: { design?: unknown; part?: unknown; features?:
   if (list.length === 0) throw new Refusal("A list of steps needs at least one step.");
   const upTo = o.upTo === undefined ? undefined : Number(o.upTo);
   if (upTo !== undefined && (!Number.isInteger(upTo) || upTo < 0 || upTo >= list.length)) throw new Refusal(`There is no step ${Number(o.upTo) + 1} in this list of ${list.length}.`);
+  const cut = o.section as { plane?: unknown; at?: unknown } | undefined;
+  if (cut !== undefined && (!cut || !["XY", "XZ", "YZ"].includes(cut.plane as string) || typeof cut.at !== "number" || !Number.isFinite(cut.at))) throw new Refusal("A section needs a plane (XY, XZ or YZ) and a position in inches.");
   await brep.initKernel();
   const r = brep.replay(list, upTo === undefined ? {} : { upTo });
-  return { ...(part ? { part } : {}), features: list, steps: r.steps.map((s) => ({ words: stepWords(s.feature), status: s.status, ...(s.message ? { message: s.message } : {}), ...(s.volume !== undefined ? { volume: s.volume } : {}) })) };
+  const section = cut && r.body ? brep.sectionAt(r.body, cut.plane as "XY" | "XZ" | "YZ", cut.at as number) : undefined;
+  return { ...(part ? { part } : {}), features: list, measure: r.body ? brep.measure(r.body) : null, ...(section !== undefined ? { section } : {}), steps: r.steps.map((s) => ({ words: stepWords(s.feature), status: s.status, ...(s.message ? { message: s.message } : {}), ...(s.volume !== undefined ? { volume: s.volume } : {}) })) };
 }
