@@ -91,6 +91,13 @@
 - **Fault found and fixed, test first:** a hole feature's `y` was mirrored (sketched on the flipped plane), so any hole off the centre line landed outside the part and cut nothing. All stored holes so far had y = 0. Test: `features.test.ts`, last test.
 - brep tests that run here: 34 of 34, 0 skipped; type checks clean. Not yet: the `ivaldi` command and connector tool that call it.
 
+## Next steps for the solids lane (14 Dec 2026, paused to save usage)
+
+1. Merge PR 13 (E4 and E5 engine) once main CI is green.
+2. The `ivaldi` command and connector tool that call `partFromWords` (E5), then the checks and screen that use `measure`, `sectionAt` and `interference` (E4).
+3. Richer edge selectors for words (longest, parallel to an axis) if the connector needs them. Pattern along a path stays out (not in V1.md).
+4. DXF in (I3's other half).
+
 ## Cloud session, 14 Dec 2026 (night): E4 measure, section, interference on modelled solids
 
 - `packages/brep/src/measure.ts`: `measure` (volume, surface area, box, centre), `sectionAt` (area and box of the cut on an XY, XZ or YZ plane, null when it misses) and `interference` (overlap volume and box; touching counts as none). Replicad's own measuring and booleans. Test first, `packages/brep/test/measure.test.ts`, 5 of 5, 0 skipped; type checks clean. The other 11 brep tests fail here only because the private goldens are not pulled. Not yet: the screen, and the house checks using these. Pattern along a path is not in V1.md, so not built.
