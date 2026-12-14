@@ -15,6 +15,7 @@ export * from "./golden.ts";
 export * from "./outlines.ts";
 export * from "./profile.ts";
 export * from "./band.ts";
+export * from "./bend.ts";
 export * as bedPicket from "./templates/bed-picket.ts";
 export * as bedPlatform from "./templates/bed-platform.ts";
 export * as caseGoods from "./templates/case-goods.ts";
