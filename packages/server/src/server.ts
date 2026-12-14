@@ -218,12 +218,12 @@ function answer(req: http.IncomingMessage, res: http.ServerResponse): void {
   stream.pipe(res);
 }
 
-/** One request body, up to max bytes; more is refused. */
+/** One request body, up to max bytes; more is refused in words, and the rest of it is read and thrown away so the answer can reach the page (audit 2026-12-14, finding 3). */
 function body(req: http.IncomingMessage, max: number): Promise<string> {
   return new Promise((ok, no) => {
     let n = 0;
     const parts: Buffer[] = [];
-    req.on("data", (c: Buffer) => { n += c.length; if (n > max) { no(new Refusal(`That is too big to send to Ivaldi CAD (over ${max >> 20} MB).`)); req.destroy(); } else parts.push(c); });
+    req.on("data", (c: Buffer) => { n += c.length; if (n > max) { parts.length = 0; no(new Refusal(`That is too big to send to Ivaldi CAD (over ${max >> 20} MB).`)); } else parts.push(c); }); // a promise settles once, so later chunks are read and dropped
     req.on("end", () => ok(Buffer.concat(parts).toString("utf8")));
     req.on("error", no);
   });

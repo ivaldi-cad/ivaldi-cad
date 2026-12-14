@@ -46,3 +46,19 @@ test("the server has an error listener, so a fault on the socket is reported, no
   assert.ok(server.listenerCount("error") > 0);
   assert.ok(server.listenerCount("clientError") > 0);
 });
+
+test("a save over the 1 MB cap is answered 400 in plain words, not a dropped connection (audit 2026-12-14, finding 3)", async () => {
+  const big = JSON.stringify({ pad: "x".repeat(3 << 20) });
+  const r = await new Promise<{ status: number; body: string }>((ok, fail) => {
+    const req = http.request({ host: "127.0.0.1", port, path: "/api/save", method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(big) } }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => { body += c; });
+      res.on("end", () => ok({ status: res.statusCode ?? 0, body }));
+    });
+    req.on("error", fail);
+    req.end(big);
+  });
+  assert.equal(r.status, 400);
+  assert.match(r.body, /too big/i);
+});
