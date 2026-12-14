@@ -2,6 +2,13 @@
 
 > The product is **Ivaldi CAD** (Dave, 8 Dec 2026), after the Sons of Ivaldi, the Norse smiths who made the gods' finest tools. It was Gerarden CAD until then; the code name `gerarden-cad` (folders, packages, repo) stays for now.
 
+## Going public, 14 Dec 2026 (night): where it stopped
+
+- `SafetyDav3/ivaldi-cad` is the public engine repo (Dave's yes, 8:54 PM CT): one clean commit, customer and supplier names as labels (Client A...), 0 secrets, 0 names (30-name map plus an independent sweep), no prices. `gerarden-cad` stays private as the archive; `gerarden-private-data` (private) holds goldens, job fixtures, design agent data, the rates file, the pricing test and the name map with `scrub/scrub.mjs`.
+- `npm run private:pull` (tools/fetch-private.mjs then tools/private-data.mjs) puts the private files in place; CI reads them with the read-only deploy key secret `PRIVATE_DATA_SSH_KEY`. Without them, the test files that need them are named and counted as skips.
+- Rule and guard: CLAUDE.md "No customer data in this repo, ever"; `tests/no-shop-data.test.mjs`.
+- **Left to do:** (1) a full run in the cloud had about 30 failures after the split; fixed so far: repo rules (private-data skipped, `.env.example` allowed). Still failing: `cli precedents` (2), the RS3 baseline tests, goldens manifest tests, mattress/render tests, the price and walk tests in cli (they read the rates file or goldens by a path the partition may miss), and several Blender renders that timed out at 540 s under load (rerun alone first). (2) Get CI green on ivaldi-cad. (3) Move the other lanes and the project to ivaldi-cad; open branches on gerarden-cad need the scrub tool run on their diff first. (4) Rename the PDF/PNG check into a test (OCR is manual today).
+
 ## At a glance (13 Dec 2026, the short version; the dated sessions below are the long one)
 
 **Merged on main**

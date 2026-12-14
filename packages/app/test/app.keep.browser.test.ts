@@ -701,6 +701,8 @@ test("review R8: when the server cannot be reached or answers badly, the words a
     await p.getByRole("button", { name: "Save as v1" }).click();
     const no = p.locator(".params .refusal", { hasText: /^Not saved/ });
     await no.waitFor();
+    // The first answer's words are still on the page until the second one arrives: wait for the words, not the box.
+    await p.waitForFunction((w) => document.querySelector(".params .refusal")?.textContent === w, `Not saved: ${words}`);
     assert.equal(await no.textContent(), `Not saved: ${words}`);
     await p.unroute("**/api/save");
   }
