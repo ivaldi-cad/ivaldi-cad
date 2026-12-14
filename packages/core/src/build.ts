@@ -2,6 +2,7 @@
 // listed as edits; the rule checks (Phase 2) still run on the result.
 import { checkDesign, Refusal, type Build, type Design } from "./design.ts";
 import type { Part } from "./part.ts";
+import { resolveSizes } from "./sizes.ts";
 import { templateKind } from "./kind.ts";
 import { drawnParts } from "./drawn.ts";
 import * as picket from "./templates/bed-picket.ts";
@@ -27,7 +28,7 @@ export const TEMPLATES: Record<string, (params: Record<string, unknown>) => Buil
 };
 
 export function buildDesign(input: unknown): Build & { design: Design } {
-  const design = checkDesign(input);
+  const design = resolveSizes(checkDesign(input)).design;
   const t = TEMPLATES[design.template];
   if (!t) throw new Refusal(`There is no template called "${design.template}". Known: ${Object.keys(TEMPLATES).join(", ")}.`);
   const out = t(design.params);

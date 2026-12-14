@@ -23,6 +23,12 @@
 3. H0 (screen first-rate), then D3 and D4 (sketch solver and sizes), E1 extrude, F2 and F3 sheet metal
 4. Waiting on Dave: repo rename to `ivaldi-cad` (Settings, General on github.com), sign-in and host choice for security fixes 1 and 2
 
+## Cloud session, 14 Dec 2026 (sizes): named sizes and formulas in core (D5, plan 1)
+
+- `packages/core/src/sizes.ts`: the design file's `sizes` list, a formula reader (numbers, fractions, `1 1/2`, inch and foot marks, names, four operations, brackets; `1-1/2` refused), `resolveSizes`, `renameSize`, `deleteSize`. `checkDesign` checks the resolved numbers and keeps what was typed; `buildDesign` returns numbers. Template settings are readable by name.
+- Test first: `packages/core/test/sizes.test.ts`, 10 of 10. Core and repo tests fail the same 77 as plain main here (private shop data missing); type checks clean.
+- Not yet: formulas in sketch locks, extrude distance and template settings; the step list and broken steps (plan 2); the Sizes table and formula boxes on screen (plans 3 and 4, the screen lane).
+
 ## Cloud session, 14 Dec 2026 (night): the repo works from any computer
 
 - `SETUP.md`, `tools/setup-windows.ps1` (one command on Windows), `.env.example` (read by `npm test`, the app and the preflight), `tools/fetch-private.mjs` (clones the private shop data repo when a token is there). The design agent folder default is now the user's own `Documents/codeBase`, not one user's folder.

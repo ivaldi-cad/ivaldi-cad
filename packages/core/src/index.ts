@@ -4,6 +4,7 @@ export * from "./rules/gerarden.ts";
 export * from "./stock.ts";
 export * from "./part.ts";
 export * from "./design.ts";
+export * from "./sizes.ts";
 export * from "./build.ts";
 export * from "./drawn.ts";
 export * from "./sketch.ts";

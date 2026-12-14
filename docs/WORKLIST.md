@@ -83,7 +83,7 @@ Dave: "Remember a flushed out CAD and Sheet metal program is our goal here. We j
 | D2 | Lines, arcs, circles, rectangles, slots, polygons, fillets in a sketch | Each a test | core in (plan 1, 13 Dec 2026); on screen in plan 3 |
 | D3 | Locks (constraints): horizontal, vertical, equal, parallel, square, coincident, tangent, symmetric, fixed; sizes as locks | A solver; the sketch says which points are still loose and names locks that fight (SolveSpace and Dune 3D ideas, `docs/best-of-cad.md`) | open |
 | D4 | One size tool that guesses the size you want; type sizes while drawing (FreeCAD 1.0 ideas) | Browser test | open |
-| D5 | Named sizes (parameters) and a table of them, usable in any size box | A changed named size rebuilds every feature that uses it | open: design ready (`docs/superpowers/specs/2026-12-13-sizes-timeline-design.md`), core after the sketcher's solver |
+| D5 | Named sizes (parameters) and a table of them, usable in any size box | A changed named size rebuilds every feature that uses it | core done 14 Dec 2026 (`packages/core/src/sizes.ts`: formula reader, named sizes, rename, delete, plates and members; sketch locks, extrude distance and template settings as formulas, and the Sizes table on screen are still open). Design: `docs/superpowers/specs/2026-12-13-sizes-timeline-design.md` |
 | D6 | The feature timeline: every step listed, roll back, edit an early step, reorder | Editing an early sketch rebuilds the rest; a broken later step says why in plain words | open: design ready (same file as D5) |
 | D7 | Outside sketch-solver library | Only with Dave's yes (outside software) | Dave |
 

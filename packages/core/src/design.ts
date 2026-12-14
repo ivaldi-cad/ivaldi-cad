@@ -3,6 +3,7 @@
 import type { Part } from "./part.ts";
 import { checkDrawn, type DrawnStep } from "./drawn.ts";
 import { Refusal } from "./refusal.ts";
+import { resolveSizes, type NamedSize } from "./sizes.ts";
 
 export { Refusal } from "./refusal.ts";
 
@@ -23,6 +24,8 @@ export interface Design {
   overrides: Override[];
   /** Parts drawn from scratch and their sketches, replayed after the template and its overrides (drawn.ts; END-RESULT step 1). */
   drawn?: DrawnStep[];
+  /** Named sizes (WORKLIST D5): any size box may name one or hold a formula; resolveSizes works them out (sizes.ts). */
+  sizes?: NamedSize[];
   source?: Record<string, string>;
   /** customer: what the approval set says to the customer; each list given here replaces the template's. */
   drawing?: { dims?: unknown[]; notes?: string[]; customer?: Partial<CustomerNotes> };
@@ -97,7 +100,15 @@ export function checkDesign(d: unknown): Design {
       throw new Refusal(`Each override needs "part" (a part name), "move" ([x, y, z] inches) and "why".`);
     }
   }
-  if (o.drawn !== undefined) checkDrawn(o.drawn);
+  if (o.sizes !== undefined || o.drawn !== undefined) {
+    // Checked as numbers, kept as typed (the file holds formulas; sizes.ts).
+    const r = resolveSizes(o as unknown as Design);
+    try { if (o.drawn !== undefined) checkDrawn(r.design.drawn); }
+    catch (e) {
+      const used = Object.entries(r.usedBy).filter(([, w]) => w.length).map(([n]) => `${n} = ${r.values[n]}`);
+      throw e instanceof Refusal && used.length ? new Refusal(`${e.message} (Named sizes in use: ${used.join(", ")}.)`) : e;
+    }
+  }
   if (o.drawing !== undefined) {
     const dr = o.drawing as Record<string, unknown>;
     if (typeof dr !== "object" || dr === null || Array.isArray(dr)) throw new Refusal(`"drawing" must be an object.`);
