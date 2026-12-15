@@ -5,6 +5,7 @@ import { Icon } from "../icons.tsx";
 import { type Axis } from "../viewer.ts";
 import { Sketch } from "../sketch.tsx";
 import { HELD } from "../boxes.tsx";
+import { ExtrudeTool } from "../solids/solids.tsx";
 import type { Ctx } from "../state.tsx";
 
 export function Toolbar({ c }: { c: Ctx }) {
@@ -31,6 +32,7 @@ export function Toolbar({ c }: { c: Ctx }) {
             <button class="tool" data-new-scratch title="A new design with no template under it: every part drawn" onClick={() => { setTab("sketch"); setStarting({ customer: "", job: "", item: "", refusal: "" }); focusLater(() => document.getElementById("new-customer")); }}><Icon name="scratch" /><span>New from scratch</span></button>
             <button class="tool" data-draw-plate disabled={drawHeld} title={drawHeld ? HELD : "Draw a plate on the front, top or side: outline, holes and slots, out to the laser"} onClick={() => openPlate(null)}><Icon name="plate" /><span>Draw a plate</span></button>
             <button class="tool" data-draw-member disabled={drawHeld} title={drawHeld ? HELD : "Draw a tube, angle, channel or strap from one point to another, out to the saw list"} onClick={() => openMember(null)}><Icon name="member" /><span>Draw a member</span></button>
+            <ExtrudeTool c={c} />
           </div>
           <span class="label">Sketch</span>
         </div>

@@ -5,6 +5,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { timeline } from "./timeline.ts";
+import { solidsOf } from "./solids.ts";
 import { SCHEMA, checkSketch, type DrawnSketch, type DrawnStep, bar, bedPlatform, checkDesign, consoleCase, Refusal, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
 import { dataDir, history, journalFile } from "./journal.ts";
 
@@ -181,6 +182,7 @@ function answer(req: http.IncomingMessage, res: http.ServerResponse): void {
   if (req.method === "POST" && url.pathname === "/api/compare") { compare(req, res); return; }
   if (req.method === "POST" && url.pathname === "/api/solve") { solveReq(req, res); return; }
   if (req.method === "POST" && url.pathname === "/api/timeline") { timelineReq(req, res); return; }
+  if (req.method === "POST" && url.pathname === "/api/solids") { solidsReq(req, res); return; }
   if (req.method === "POST" && url.pathname === "/api/shop") { shop(req, res); return; }
   if (req.method === "POST" && url.pathname === "/api/render") { render(req, res); return; }
   if (req.method !== "GET") { res.writeHead(405).end(); return; }
@@ -339,6 +341,21 @@ async function solveReq(req: http.IncomingMessage, res: http.ServerResponse): Pr
   } catch (e) {
     if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
     else { console.error(`Ivaldi CAD server: a solve failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The sketch could not be solved on this computer. Try again; if it keeps happening, tell Dave." }); }
+  }
+}
+
+/** The 3D view's modelled parts (WORKLIST C1, solids.ts): the design in, each extrude part as a mesh with its weight out. */
+async function solidsReq(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  try {
+    if (!fromThisApp(req, res, "The solids")) return;
+    let o: Parameters<typeof solidsOf>[0];
+    try { o = JSON.parse(await body(req, 2 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a design (it is not JSON)."); } // CAD: HTTP status and request size
+    if (busy.timeline) { refuseBusy(res, "The solids are already being built on this computer: wait for them to finish, then try again."); return; }
+    busy.timeline = true;
+    try { json(res, 200, { ok: true, ...(await solidsOf(o ?? {})) }); } finally { busy.timeline = false; } // CAD: HTTP status and request size
+  } catch (e) {
+    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message }); // CAD: HTTP status and request size
+    else { console.error(`Ivaldi CAD server: the solids failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The solids could not be built on this computer. Try again; if it keeps happening, tell Dave." }); } // CAD: HTTP status and request size
   }
 }
 
