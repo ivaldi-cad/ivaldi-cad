@@ -9,6 +9,7 @@ import { cutCode, weight, type Part, type LinearPart, type SheetPart, type Board
 import { stock, type Stock } from "./stock.ts";
 import { fractionWithDecimal, fraction, toSixteenths } from "./units.ts";
 import { v } from "./constants.ts";
+import type { FlatPattern } from "./flat.ts";
 
 /** Every line names the parts it counts (ids), so the app can show them. */
 export interface SteelLine { ids: string[]; qty: number; member: string; length: number; lengthText: string; cut: string; where: string }
@@ -157,4 +158,26 @@ function rest(parts: Part[]): Pick<CutList, "laser" | "mesh" | "wood" | "drawerB
     drawerBoxes: [...boxes.values()],
     hardware: [...hardware.values()],
   };
+}
+
+// ---- sheet metal (D7): a bent part is cut flat, so it is listed at its flat size and weighed by its flat's steel.
+export interface BentItem { id: string; stock: string; flat: FlatPattern; where: string }
+export interface BentLine extends LaserLine { bends: number }
+
+// Same cut and same folds: the outline and each bend line to 1e-5 in, with the outline's own id left out.
+const shapeKey = (f: FlatPattern) => JSON.stringify([f.outline.outer, f.outline.holes, f.bends.map((b) => [b.edge, b.a, b.b, b.angle, b.way])], (_k, x) => typeof x === "number" ? Math.round(x * 1e5) / 1e5 : x); // CAD: 1e5 rounds float noise away, as r5 above
+
+export function bentList(items: BentItem[]): { lines: BentLine[]; weightLb: number } {
+  const lines = new Map<string, BentLine>();
+  let weightLb = 0;
+  for (const it of items) {
+    const s = stock(it.stock);
+    if (s.kind !== "sheet" || s.lbPerSqFt !== undefined) throw new Error(`${it.id}: ${it.stock} is not solid sheet stock`);
+    weightLb += it.flat.area * s.t * v("STEEL_DENSITY");
+    const key = [s.id, r5(it.flat.w), r5(it.flat.h), shapeKey(it.flat), it.where].join("|");
+    const line = lines.get(key);
+    if (line) { line.qty++; line.ids.push(it.id); }
+    else lines.set(key, { ids: [it.id], qty: 1, material: s.label, w: it.flat.w, h: it.flat.h, sizeText: `${fractionWithDecimal(it.flat.w)} x ${fractionWithDecimal(it.flat.h)}`, holes: 0, where: it.where, bends: it.flat.bends.length });
+  }
+  return { lines: [...lines.values()], weightLb };
 }
