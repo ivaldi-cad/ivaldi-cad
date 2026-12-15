@@ -1,0 +1,11 @@
+# Lane C: Solids on screen
+
+Status file for this lane (15 Dec 2026, from the V1 plan). Only this lane writes here; the coordinator reads it and keeps `STATUS.md` and `docs/WORKLIST.md`.
+
+**Owns:** new `packages/app/src/solids/*.tsx`, `server/src/timeline.ts`, `core/src/steps.ts`
+
+| Item | PR | State | Note |
+| --- | --- | --- | --- |
+| LC1 extrude (new part, join, cut) | | waiting on LA1 | |
+
+Item ids here are V1-plan ids with an L in front (LA1 is V1-PLAN item A1), so they never match a WORKLIST.md id. Update the row in the same PR that changes it.
