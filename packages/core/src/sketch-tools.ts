@@ -117,11 +117,14 @@ export function arcThrough(s: DrawnSketch, start: At, mid: P2, end: At): Made {
   return w.done();
 }
 
-export function rectangle(s: DrawnSketch, a: P2, b: P2): Made {
+export function rectangle(s: DrawnSketch, ca: At, cb: At): Made {
   const w = new Work(s);
+  const a = w.where(ca), b = w.where(cb);
   const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
   if (x1 - x0 < SAME || y1 - y0 < SAME) w.refuse("a rectangle needs two corners apart both ways.");
-  const p = [w.point([x0, y0]), w.point([x1, y0]), w.point([x1, y1]), w.point([x0, y1])] as const;
+  // A corner given as a point id stays that point; the other two corners are new points.
+  const corner = (x: number, y: number): At => (typeof ca === "string" && a[0] === x && a[1] === y ? ca : typeof cb === "string" && b[0] === x && b[1] === y ? cb : [x, y]);
+  const p = [w.point(corner(x0, y0)), w.point(corner(x1, y0)), w.point(corner(x1, y1)), w.point(corner(x0, y1))] as const;
   const l = p.map((id, i) => w.item("l", { line: [id, p[(i + 1) % 4]!] }));
   l.forEach((id, i) => w.lock(i % 2 === 0 ? { horizontal: id } : { vertical: id }));
   return w.done();

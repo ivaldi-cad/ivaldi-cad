@@ -32,6 +32,15 @@ test("rectangle: four lines on four shared points, two horizontal and two vertic
   refused(() => T.rectangle(S0, [0, 0], [6, 0]), /^"Sketch 1": a rectangle needs two corners apart both ways\.$/);
 });
 
+test("rectangle: a corner given as a point id stays that point, so the two stay together", () => {
+  const one = T.line(S0, [0, 0], [3, 0]).sketch; // p1 at 0,0 and p2 at 3,0
+  const r = T.rectangle(one, "p1", [6, 4]);
+  assert.deepEqual(r.sketch.points["p1"], [0, 0]);
+  assert.equal(Object.keys(r.sketch.points).length, 5, "p1 and p2 from the line plus three new corners, not four");
+  const sides = r.items.map((k): readonly string[] => { const i = r.sketch.items[k]!; return "line" in i ? i.line : []; });
+  assert.equal(sides.filter((l) => l.includes("p1")).length, 2, "two sides of the rectangle meet at p1");
+});
+
 test("polygon: a construction circle, its sides on it, all equal; 3 to 12 sides", () => {
   const h = kept(S0, (s) => T.polygon(s, [0, 0], [2, 0], 6));
   assert.deepEqual(h.points, ["p1", "p2", "p3", "p4", "p5", "p6", "p7"]);
