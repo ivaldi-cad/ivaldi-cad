@@ -1268,5 +1268,16 @@ test("Sketcher: the Line and Rectangle tools draw from two clicks", async () => 
   await view.click({ position: { x: 8, y: 8 } });
   await view.click({ position: { x: 60, y: 50 } });
   await p.getByLabel("Sketch 1: 8 points, 9 lines, arcs and circles").waitFor();
+  await sk.getByRole("button", { name: "Circle", exact: true }).click();
+  await view.click({ position: { x: 20, y: 200 } });
+  await view.click({ position: { x: 50, y: 200 } });
+  await p.getByLabel("Sketch 1: 9 points, 10 lines, arcs and circles").waitFor();
+  // A Size lock on the circle changes its stored diameter, though no point moves.
+  await sk.getByRole("button", { name: "Size", exact: true }).click();
+  await sk.locator("[data-item]").last().dispatchEvent("click");
+  await sk.getByLabel("Size value").fill("3");
+  await sk.getByLabel("Size value").press("Enter");
+  await sk.locator("circle.round").waitFor();
+  await p.waitForFunction(() => Number(document.querySelector("circle.round")?.getAttribute("r")) === 1.5);
   await p.close();
 });
