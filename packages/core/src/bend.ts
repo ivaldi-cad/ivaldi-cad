@@ -1,4 +1,4 @@
-// Bend defaults for sheet metal (WORKLIST F1). Kyle has no bend table (Dave, 14 Dec 2026), so the
+// Bend defaults for sheet metal (WORKLIST F1). The shop has no bend table and forms at an outside shop (Dave, 14-15 Dec 2026), so the
 // engine starts from published K factors (bends.json, dated and sourced) and the shop
 // replaces a row from a test bend (calibrateFromTestBend). Lengths in inches, angles in degrees
 // from flat (90 is square). Sizes are outside sizes. Pure: safe in a browser.
@@ -82,4 +82,26 @@ export function calibrateFromTestBend(row: BendRow, bend: TestBend, today: strin
   const ba = 2 * ossb - (bend.legA + bend.legB - bend.flat);
   const k = checkK((ba / rad(angle) - r) / row.t, `Test bend on ${row.material} ${row.t}`);
   return Object.freeze({ material: row.material, t: row.t, inside_r: r, k, source: `test bend, ${today}` });
+}
+
+/** The line every flat pattern, DXF and test card carries until a bend is calibrated: where its numbers came from and that they are not the shop's. */
+export const bendNote = (t: Pick<BendTable, "name" | "date" | "status">, calibrated = false): string =>
+  calibrated ? `Bend table "${t.name}", ${t.date}: calibrated from a test bend.` : `Bend table "${t.name}", ${t.date}: ${t.status}, published numbers, not calibrated. Check the first part against a test bend.`;
+
+export interface ChartRow { readonly material: string; readonly t: number; readonly inside_r: number; /** K factor, or the 90 degree bend deduction: a forming shop's chart gives one or the other. */ readonly k?: number; readonly deduction90?: number }
+
+/**
+ * A bend table from a forming shop's chart: each row gives the inside radius and either K or the 90 degree bend deduction (K is
+ * worked back from the deduction). Every row is checked as any bend row is, and the table says whose chart it is and from when.
+ */
+export function bendTableFromChart(meta: { name: string; date: string; source: string }, rows: readonly ChartRow[]): BendTable {
+  return loadBendTable({
+    format: FORMAT, ...meta, status: "forming shop chart",
+    rows: rows.map((r, i) => {
+      if ((r.k === undefined) === (r.deduction90 === undefined)) throw new Refusal(`Chart row ${i + 1} (${r.material} ${r.t}) needs a K factor or a bend deduction, not both and not neither.`);
+      if (r.k !== undefined) return { material: r.material, t: r.t, inside_r: r.inside_r, k: r.k };
+      const ossb = (r.inside_r + r.t) * Math.tan(Math.PI / 4); // CAD: a 90 degree bend, half angle 45
+      return { material: r.material, t: r.t, inside_r: r.inside_r, k: (((2 * ossb - r.deduction90!) / (Math.PI / 2)) - r.inside_r) / r.t }; // CAD: BD = 2 x setback less allowance, solved for K at 90 degrees
+    }),
+  });
 }

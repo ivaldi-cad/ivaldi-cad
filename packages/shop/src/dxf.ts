@@ -7,7 +7,7 @@
 // (AC1009), $INSUNITS 1 (inches), entities only. Kyle nests those files today.
 // Parts are laid out the way the Fusion exports are: centred on the origin,
 // long side along X.
-import { sweep, type Seg, type SheetPart } from "@gerarden-cad/core";
+import { sweep, type FlatPattern, type Seg, type SheetPart } from "@gerarden-cad/core";
 
 export type P2 = readonly [number, number];
 export type Entity =
@@ -23,7 +23,8 @@ export interface Loop { what: string; from: number; to: number }
  * plate: the part as drawn (its width, its height, and whether its file turns it a quarter), so a place on the cut can be
  * said from the plate's lower left corner.
  */
-export interface Profile { entities: Entity[]; long: number; short: number; loops: Loop[]; plate?: { w: number; h: number; turned: boolean } }
+export interface Profile { entities: Entity[]; long: number; short: number; loops: Loop[]; plate?: { w: number; h: number; turned: boolean }; /** Bend lines of a flat pattern (F4), drawn on layer BEND with a text each; never cut. */ marks?: Mark[]; /** Where the bend numbers came from (core bendNote); written into the file's comment. */ note?: string }
+export interface Mark { a: P2; b: P2; label: string }
 
 type Sheet = Pick<SheetPart, "w" | "h" | "r" | "holes" | "notches" | "outline" | "slots">;
 
@@ -125,6 +126,17 @@ function centred(out: Entity[], w: number, h: number, loops: Loop[]): Profile {
     }
   });
   return { entities, long: Math.max(w, h), short: Math.min(w, h), loops, plate: { w, h, turned: turn } };
+}
+
+/**
+ * The laser profile of a flat pattern (F3) with its bend lines (F4): the outline is cut as any outline is, and each bend is a
+ * mark on its own layer reading "UP 90" or "DOWN 45", centred and turned with the plate so it stays on its bend.
+ */
+export function flatProfile(f: FlatPattern, note: string): Profile {
+  const pr = profile({ w: f.w, h: f.h, r: 0, holes: [], notches: [], outline: f.outline });
+  const g = pr.plate!;
+  const map = (p: P2): P2 => { const x = p[0] - g.w / 2, y = p[1] - g.h / 2; return g.turned ? [-y, x] : [x, y]; };
+  return { ...pr, note, marks: f.bends.map((b) => ({ a: map(b.a), b: map(b.b), label: `${b.way.toUpperCase()} ${+b.angle.toFixed(1)}` })) };
 }
 
 /** A place on the centred cut, said on the plate as drawn: from its lower left corner, its width across and its height up. */
@@ -462,7 +474,7 @@ const f = (v: number) => (Math.abs(v) < 5e-7 ? 0 : v).toFixed(6);
 export function dxfText(pr: Profile, comment: string): string {
   const xs = pr.entities.flatMap((e) => e.kind === "line" ? [e.a[0], e.b[0]] : [e.c[0] - e.r, e.c[0] + e.r]);
   const ys = pr.entities.flatMap((e) => e.kind === "line" ? [e.a[1], e.b[1]] : [e.c[1] - e.r, e.c[1] + e.r]);
-  const o = ["999", comment.replace(/[\u0000-\u001f\u007f]+/g, " "), "0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "9", "$INSUNITS", "70", "1",
+  const o = ["999", (pr.note ? `${comment} ${pr.note}` : comment).replace(/[\u0000-\u001f\u007f]+/g, " "), "0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "9", "$INSUNITS", "70", "1",
     "9", "$EXTMIN", "10", f(Math.min(...xs)), "20", f(Math.min(...ys)), "30", f(0),
     "9", "$EXTMAX", "10", f(Math.max(...xs)), "20", f(Math.max(...ys)), "30", f(0),
     "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"];
@@ -470,6 +482,11 @@ export function dxfText(pr: Profile, comment: string): string {
     if (e.kind === "line") o.push("0", "LINE", "8", "0", "10", f(e.a[0]), "20", f(e.a[1]), "30", f(0), "11", f(e.b[0]), "21", f(e.b[1]), "31", f(0));
     else if (e.kind === "arc") o.push("0", "ARC", "8", "0", "10", f(e.c[0]), "20", f(e.c[1]), "30", f(0), "40", f(e.r), "50", f(e.a0), "51", f(e.a1));
     else o.push("0", "CIRCLE", "8", "0", "10", f(e.c[0]), "20", f(e.c[1]), "30", f(0), "40", f(e.r));
+  }
+  // Bend lines are layer BEND, apart from the cut on layer 0, so the laser never cuts them (F4). TEXT sits at each line's middle.
+  for (const m of pr.marks ?? []) {
+    o.push("0", "LINE", "8", "BEND", "10", f(m.a[0]), "20", f(m.a[1]), "30", f(0), "11", f(m.b[0]), "21", f(m.b[1]), "31", f(0));
+    o.push("0", "TEXT", "8", "BEND", "10", f((m.a[0] + m.b[0]) / 2), "20", f((m.a[1] + m.b[1]) / 2 + 0.1), "30", f(0), "40", f(0.15), "1", m.label.replace(/[\u0000-\u001f\u007f]+/g, " ")); // CAD: bend line label height and lift on the drawing, not a shop number
   }
   o.push("0", "ENDSEC", "0", "EOF");
   return o.join("\r\n") + "\r\n";

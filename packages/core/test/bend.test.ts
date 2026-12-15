@@ -46,3 +46,13 @@ test("refusals name the row: no row, bad K, twice, unknown key, em dash, bad ang
   refused(() => bendAllowance(table.rows[0]!, 0), /above 0 and under 180/);
   refused(() => calibrateFromTestBend(table.rows[0]!, { flat: 3.99, legA: 2, legB: 2 }, "2026-12-20"), /outside 0 to 0.5/);
 });
+
+test("a forming shop's chart loads by K or by 90 degree bend deduction, and one that gives both or neither is refused", async () => {
+  const { bendTableFromChart, bendDeduction, bendRow } = await import("../src/index.ts");
+  const meta = { name: "Forming shop chart", date: "2026-12-15", source: "outside forming shop" };
+  const t = bendTableFromChart(meta, [{ material: "steel", t: 0.0598, inside_r: 0.0598, k: 0.4 }, { material: "steel", t: 0.0747, inside_r: 0.0747, deduction90: 0.14 }]);
+  assert.equal(t.rows[0]!.k, 0.4);
+  assert.ok(Math.abs(bendDeduction(bendRow(t, "steel", 0.0747), 90) - 0.14) < 1e-9); // the chart's deduction comes back out
+  assert.throws(() => bendTableFromChart(meta, [{ material: "steel", t: 0.06, inside_r: 0.06, k: 0.4, deduction90: 0.1 }]), /not both and not neither/);
+  assert.throws(() => bendTableFromChart(meta, [{ material: "steel", t: 0.06, inside_r: 0.06 }]), /not both and not neither/);
+});

@@ -9,3 +9,4 @@ export * from "./exports.ts";
 export * from "./sawpdf.ts";
 export * from "./piecespec.ts";
 export * from "./run.ts";
+export * from "./testcard.ts";
