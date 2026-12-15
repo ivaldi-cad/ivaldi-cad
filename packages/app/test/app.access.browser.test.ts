@@ -1251,3 +1251,21 @@ test("Sketcher: the Size tool offers the likely size of what is clicked and lock
   assert.equal(await sk.getByLabel("Size value").inputValue(), "6.4031", "two points offer their distance, with the line pulled to its new size");
   await p.close();
 });
+
+test("Sketcher: the Line and Rectangle tools draw from two clicks", async () => {
+  const p = await open();
+  await p.getByRole("tab", { name: /^Sketch/ }).click();
+  const sk = p.getByRole("region", { name: "Sketches" });
+  await sk.getByRole("button", { name: "New sketch" }).click();
+  await sk.locator(".solved").filter({ hasText: "4 sizes to go" }).waitFor({ timeout: 60000 });
+  const view = sk.getByRole("img", { name: /^Sketch 1:/ });
+  await sk.getByRole("button", { name: "Line", exact: true }).click();
+  await sk.locator("[data-point=p1]").click();
+  await sk.locator("[data-point=p3]").click();
+  await view.and(p.getByLabel("Sketch 1: 4 points, 5 lines, arcs and circles")).waitFor();
+  await sk.getByRole("button", { name: "Rectangle", exact: true }).click();
+  await view.click({ position: { x: 8, y: 8 } });
+  await view.click({ position: { x: 60, y: 50 } });
+  await p.getByLabel("Sketch 1: 8 points, 9 lines, arcs and circles").waitFor();
+  await p.close();
+});

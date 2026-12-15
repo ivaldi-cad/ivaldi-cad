@@ -3,12 +3,14 @@
 // move and which locks fight; a point is dragged through the locks, so it goes only where they let it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
-import { newSketch, rectangle, addLock, removeLock } from "@gerarden-cad/core/sketch-tools";
+import { newSketch, rectangle, line as drawLine, addLock, removeLock, type At } from "@gerarden-cad/core/sketch-tools";
 import { lockWords, LOCK_KINDS, type LockKind } from "@gerarden-cad/core/sketch";
 
 interface Solved { status: string; message: string; loose: string[]; fights: string[] }
 const NO_SOLVER = "The app could not get an answer from its server. Try again.";
 const HIT = 12; // CAD: a click target 12 screen units wide
+const SNAP = 16; // CAD: a drawn point lands on a sixteenth of an inch
+const PAD_DRAW = 3; // CAD: inches of empty page around the drawing while a drawing tool is on
 const q = (n: number) => Math.round(n * 1e4) / 1e4;
 
 /** A new sketch's name: Sketch 1, Sketch 2 and on, the first not in use. */
@@ -48,6 +50,8 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
   const [error, setError] = useState("");
   const [lockMsg, setLockMsg] = useState("");
   const [sizing, setSizing] = useState(false);
+  const [tool, setTool] = useState<"" | "line" | "rectangle">("");
+  const [start, setStart] = useState<At | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [sizeVal, setSizeVal] = useState("");
   const [kind, setKind] = useState<LockKind>("horizontal");
@@ -66,14 +70,15 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
   const pts = Object.values(s.points);
   const circles = Object.values(s.items).flatMap((i) => ("circle" in i ? [{ c: s.points[i.circle]!, r: i.d / 2 }] : []));
   const xs = [...pts.map((p) => p[0]), ...circles.flatMap(({ c, r }) => [c[0] - r, c[0] + r])], ys = [...pts.map((p) => p[1]), ...circles.flatMap(({ c, r }) => [c[1] - r, c[1] + r])];
-  const pad = 0.6, x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
+  const pad = tool ? PAD_DRAW : 0.6, x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
   const w = x1 - x0, h = y1 - y0, X = (x: number) => x - x0, Y = (y: number) => y1 - y;
   const loose = new Set(said?.loose ?? []);
 
   /** The pointer's place in the sketch's inches. */
-  const at = (e: PointerEvent): [number, number] => {
-    const r = svg.current!.getBoundingClientRect();
-    return [x0 + ((e.clientX - r.left) / r.width) * w, y1 - ((e.clientY - r.top) / r.height) * h];
+  const at = (e: MouseEvent | PointerEvent): [number, number] => {
+    // Through the svg's own transform: the drawing is centred with margins when the panel and the sketch differ in shape.
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.current!.getScreenCTM()!.inverse());
+    return [x0 + p.x, y1 - p.y];
   };
   // One solve at a time while dragging: the last place the pointer reached is asked for when the one before is back.
   const pull = async (d: NonNullable<typeof drag.current>, last: [number, number]) => {
@@ -116,7 +121,15 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
     }
     return ids.length === 2 && a!.startsWith("p") && b!.startsWith("p") ? Math.hypot(s.points[a!]![0] - s.points[b!]![0], s.points[a!]![1] - s.points[b!]![1]) : null;
   };
+  // The Line and Rectangle tools (D2): two clicks, on a point already there or on the page (snapped to a sixteenth of an inch).
+  const draw = (a: At) => {
+    if (start === null) { setStart(a); return; }
+    const from = start;
+    setStart(null);
+    put(() => (tool === "line" ? drawLine(s, from, a) : rectangle(s, from, a)).sketch);
+  };
   const pick = (id: string) => {
+    if (tool) { draw(id); return; }
     if (!sizing) return;
     const next = id.startsWith("p") && picked.length === 1 && picked[0]!.startsWith("p") && picked[0] !== id ? [picked[0]!, id] : [id];
     setPicked(next);
@@ -134,9 +147,10 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
   const dot = 5 * ratio;
   return (
     <div class="sketch-card">
-      <div class="sketch-card-head"><b>{s.name}</b><span class="plane">on the {s.plane}</span><button aria-pressed={sizing} onClick={() => { setSizing(!sizing); setPicked([]); setSizeVal(""); }}>Size</button><button onClick={onTakeOut}>Take out</button></div>
+      <div class="sketch-card-head"><b>{s.name}</b><span class="plane">on the {s.plane}</span><button aria-pressed={tool === "line"} onClick={() => { setTool(tool === "line" ? "" : "line"); setStart(null); setSizing(false); }}>Line</button><button aria-pressed={tool === "rectangle"} onClick={() => { setTool(tool === "rectangle" ? "" : "rectangle"); setStart(null); setSizing(false); }}>Rectangle</button><button aria-pressed={sizing} onClick={() => { setSizing(!sizing); setPicked([]); setSizeVal(""); setTool(""); setStart(null); }}>Size</button><button onClick={onTakeOut}>Take out</button></div>
       <svg ref={svg} class="sketch-view sketcher-view" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${s.name}: ${Object.keys(s.points).length} points, ${Object.keys(s.items).length} lines, arcs and circles`}
-        style={{ width: "100%", maxHeight: "260px", touchAction: "none" }}>
+        style={{ width: "100%", maxHeight: "260px", touchAction: "none" }}
+        onClick={(e) => { if (tool && !(e.target as Element).closest("[data-point]")) { const [x, y] = at(e); draw([Math.round(x * SNAP) / SNAP, Math.round(y * SNAP) / SNAP]); } }}>
         {Object.entries(s.items).map(([id, i]) => {
           const cls = i.construction ? "item construction" : "item";
           if ("line" in i) return <line key={id} class={cls} x1={X(s.points[i.line[0]]![0])} y1={Y(s.points[i.line[0]]![1])} x2={X(s.points[i.line[1]]![0])} y2={Y(s.points[i.line[1]]![1])} />;
@@ -152,7 +166,7 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
         {Object.entries(s.points).map(([id, p]) => (
           <circle key={id} class={loose.has(id) ? "pt loose" : "pt"} data-point={id} data-x={q(p[0])} data-y={q(p[1])} cx={X(p[0])} cy={Y(p[1])} r={dot}
             tabIndex={0} aria-label={`Point ${id} at ${q(p[0])}, ${q(p[1])}`}
-            onPointerDown={(e) => { (e.target as Element).setPointerCapture(e.pointerId); drag.current = { point: id, busy: false, last: null }; e.preventDefault(); }}
+            onPointerDown={(e) => { if (tool) return; (e.target as Element).setPointerCapture(e.pointerId); drag.current = { point: id, busy: false, last: null }; e.preventDefault(); }}
             onPointerMove={(e) => { if (drag.current?.point === id) void pull(drag.current, at(e)); }}
             onPointerUp={() => { drag.current = null; }} onClick={() => pick(id)} onKeyDown={(e) => { if (e.key === "Enter") pick(id); }} />
         ))}
@@ -169,6 +183,7 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
         <input aria-label="Lock value" placeholder="size" inputMode="decimal" value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} />
         <button onClick={addOne}>Add lock</button>
       </div>
+      {tool && <p class="hint" role="status">{start === null ? `Click where the ${tool} starts (a point, or anywhere on the page).` : `Click where the ${tool} ends.`}</p>}
       {sizing && <div class="lock-add">{picked.length === 0 || measure(picked) === null ? <span class="hint">Click a line, a circle, or two points.</span> : <input aria-label="Size value" inputMode="decimal" value={sizeVal} onInput={(e) => setSizeVal((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") sizeIt(); }} />}</div>}
       {lockMsg && <p class="error" role="alert">{lockMsg}</p>}
     </div>
