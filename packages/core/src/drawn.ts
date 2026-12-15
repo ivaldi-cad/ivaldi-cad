@@ -53,7 +53,7 @@ export interface PlateFromSketch { kind: "plate"; name: string; stock: string; s
  * A step of the drawn list: a part (a plate or a member), a plate made from a sketch, or a sketch (WORKLIST D2), which
  * makes no part of its own.
  */
-export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch | DrawnExtrude | DrawnRevolve;
+export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch | DrawnExtrude | DrawnRevolve | DrawnHoleStep;
 /**
  * A sketch pushed into a solid (WORKLIST C1, docs/superpowers/specs/2026-12-13-extrude-design.md section 3): `distance` inches
  * away from the viewer, toward, or half each way. "new" starts a modelled part; "join" and "cut" change the "new" extrude
@@ -65,6 +65,12 @@ export interface DrawnExtrude { kind: "extrude"; name: string; sketch: string; d
  * (360 when left out). "new", "join" and "cut" are as for an extrude, and a join or cut may name a new extrude or revolve.
  */
 export interface DrawnRevolve { kind: "revolve"; name: string; sketch: string; axis: "x" | "y"; angle?: number; op?: "new" | "join" | "cut"; into?: string; off?: boolean }
+/**
+ * Holes drilled into a modelled part (WORKLIST C3): every circle of the named sketch, at its centre and diameter, goes `depth`
+ * inches in from the sketch's plane against the way the sketch faces (the way a plate's thickness goes), or through. `into`
+ * names the new extrude or revolve it drills.
+ */
+export interface DrawnHoleStep { kind: "hole"; name: string; sketch: string; into: string; depth: number | "through"; off?: boolean }
 /** Is this step a plate made from a sketch (it names one), rather than one drawn by the plate form? */
 export const isFromSketch = (d: DrawnStep): d is PlateFromSketch => d.kind === "plate" && Object.hasOwn(d, "sketch");
 /** Only the plates of a drawn list drawn by the plate form (the sketch and the plate sheet draw these), none made from a sketch. */
@@ -88,6 +94,7 @@ const GRAINS: Grain[] = ["lengthwise", "vertical", "chevron", "diagonal"];
 // the laser without its holes), refused by name with the key it most likely means.
 const PLATE_KEYS = ["kind", "name", "stock", "plane", "at", "w", "h", "r", "holes", "slots", "finish", "color", "assembly", "toward", "chamfer", "notches", "shape", "grain", "sketch", "off"] as const;
 const EXTRUDE_KEYS = ["kind", "name", "sketch", "distance", "way", "op", "into", "off"] as const;
+const HOLE_STEP_KEYS = ["kind", "name", "sketch", "into", "depth", "off"] as const;
 const REVOLVE_KEYS = ["kind", "name", "sketch", "axis", "angle", "op", "into", "off"] as const;
 const MEMBER_KEYS = ["kind", "name", "stock", "from", "to", "turn", "finish", "color", "assembly", "ends", "off"] as const;
 const HOLE_KEYS = ["x", "y", "d"] as const, SLOT_KEYS = ["x", "y", "w", "h", "r"] as const;
@@ -108,7 +115,7 @@ const SLOT_SAID: Said = {
 const NOTCH_SAID: Said = { deep: ["depth"], wide: ["w"], width: ["w"] };
 const CORNER_SAID: Said = { radius: ["r"], rad: ["r"] };
 /** Every key a drawn plate, member or sketch may have, for a step whose kind is missing or wrong. */
-const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS, ...REVOLVE_KEYS])];
+const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS, ...REVOLVE_KEYS, ...HOLE_STEP_KEYS])];
 
 /**
  * Checks the "drawn" list of a design file against a rule set (the laser sheet), Gerarden's by default; throws a Refusal
@@ -120,12 +127,12 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
   // sketch shares the name space (a plate made from it names it), so each name keeps the kind of step it came from.
   const names = new Map<string, { name: string; kind: DrawnStep["kind"] }>();
   // QA CODE-06: each kind counted on its own, so the first member is member 1 wherever it sits in the list.
-  const count = { plate: 0, member: 0, sketch: 0, extrude: 0, revolve: 0 };
+  const count = { plate: 0, member: 0, sketch: 0, extrude: 0, revolve: 0, hole: 0 };
   list.forEach((x, i) => {
     const d = x as Record<string, unknown>;
     const at = `Drawn part ${i + 1}`;
     if (!isObject(d)) throw new Refusal(`${at} must be an object.`);
-    if (d.kind !== "plate" && d.kind !== "member" && d.kind !== "sketch" && d.kind !== "extrude" && d.kind !== "revolve") {
+    if (d.kind !== "plate" && d.kind !== "member" && d.kind !== "sketch" && d.kind !== "extrude" && d.kind !== "revolve" && d.kind !== "hole") {
       // QA F7: a misspelt "kind" is named as any misspelt key is; a part with none is told what it can be.
       knownKeys(at, "it", d, PART_KEYS);
       if (d.kind === undefined || d.kind === null) throw new Refusal(`${at} has no kind; it is a "plate", a "member" or a "sketch".`);
@@ -153,6 +160,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
     // A turned-off step builds nothing, so it is checked when it is turned on (a plate that names it says so, sketchBefore).
     if (d.off === true) return;
     if (kind === "sketch") { checkSketch(what, d); return; }
+    if (kind === "hole") { checkHoleStep(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
     if (kind === "extrude" || kind === "revolve") { checkExtrude(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
     if (d.kind === "member") { checkMember(what, d); return; }
     knownKeys(what, "a drawn plate", d, PLATE_KEYS, PLATE_SAID);
@@ -334,6 +342,23 @@ function checkFromSketch(what: string, d: Record<string, unknown>, before: reado
   }
 }
 
+/** The new extrude or revolve before a step that a join, cut or hole changes: `why` is the sentence start of the refusal. */
+function intoPart(what: string, d: Record<string, unknown>, before: readonly DrawnStep[], why: string): void {
+  const into = before.find((x) => x.name === d.into);
+  if (typeof d.into !== "string" || !into || (into.kind !== "extrude" && into.kind !== "revolve") || (into.op ?? "new") !== "new") throw new Refusal(`${what}: ${why}; "into" is ${d.into === undefined ? "missing" : JSON.stringify(d.into)}.`);
+  if (into.off === true) throw new Refusal(`${what} goes into ${JSON.stringify(into.name)}, which is turned off; turn it on, or turn this off too.`);
+}
+
+/** Holes: the sketch before it has a circle, the depth is a size or "through", and the part is a new extrude or revolve. */
+function checkHoleStep(what: string, d: Record<string, unknown>, before: readonly DrawnStep[], after: readonly unknown[]): void {
+  knownKeys(what, "a hole step", d, HOLE_STEP_KEYS, { part: ["into"], target: ["into"], length: ["depth"], deep: ["depth"] });
+  const sketch = sketchBefore(what, d.sketch as string, before, after);
+  if (!Object.values(sketch.items).some((it) => "circle" in it && !it.construction)) throw new Refusal(`${what}: "${sketch.name}" has no circle; each circle of the sketch is a hole, at its centre and size.`);
+  if (d.depth !== "through" && !(typeof d.depth === "number" && d.depth > 0)) throw new Refusal(`${what}: "depth" is how deep the hole goes, in inches, more than 0, or "through".`);
+  if (typeof d.depth === "number" && d.depth > FARTHEST) throw new Refusal(`${what}: deeper than ${FARTHEST} in; keep every drawn part within ${FARTHEST} in of the origin.`);
+  intoPart(what, d, before, "a hole drills a new extrude or revolve before it");
+}
+
 /** An extrude or a revolve: its sketch is a closed one before it, a join or cut names a new extrude or revolve it changes. */
 function checkExtrude(what: string, d: Record<string, unknown>, before: readonly DrawnStep[], after: readonly unknown[]): void {
   const turn = d.kind === "revolve";
@@ -353,9 +378,7 @@ function checkExtrude(what: string, d: Record<string, unknown>, before: readonly
   const op = d.op ?? "new";
   if (op !== "new" && op !== "join" && op !== "cut") throw new Refusal(`${what}: "op" is "new", "join" or "cut", not ${JSON.stringify(d.op)}.`);
   if (op === "new") { if (d.into !== undefined) throw new Refusal(`${what} starts a new part, so it has no "into"; use "join" or "cut" to change one.`); return; }
-  const into = before.find((x) => x.name === d.into);
-  if (typeof d.into !== "string" || !into || (into.kind !== "extrude" && into.kind !== "revolve") || (into.op ?? "new") !== "new") throw new Refusal(`${what}: a ${op} changes a new ${turn ? "extrude or revolve" : "extrude"} before it; "into" is ${d.into === undefined ? "missing" : JSON.stringify(d.into)}.`);
-  if (into.off === true) throw new Refusal(`${what} is a ${op} into ${JSON.stringify(into.name)}, which is turned off; turn it on, or turn this off too.`);
+  intoPart(what, d, before, `a ${op} changes a new ${turn ? "extrude or revolve" : "extrude"} before it`);
 }
 
 /** The sketch a plate is made from: the step before it with exactly that name. Throws a Refusal saying why there is none. */
@@ -401,7 +424,7 @@ export function drawnName(d: Pick<DrawnPlate, "name" | "w" | "h">): string {
  */
 export function drawnParts(list: readonly DrawnStep[], firstId: number): (SheetPart | PanelPart | LinearPart)[] {
   return list.flatMap((d, i): (SheetPart | PanelPart | LinearPart)[] => {
-    if (d.kind === "sketch" || d.kind === "extrude" || d.kind === "revolve" || (d as { off?: boolean }).off === true) return [];
+    if (d.kind === "sketch" || d.kind === "extrude" || d.kind === "revolve" || d.kind === "hole" || (d as { off?: boolean }).off === true) return [];
     const id = `d${firstId + i}`, role = `drawn.${i + 1}`;
     if (d.kind === "member") return [memberPart(d, id, role)];
     if (isFromSketch(d)) return [sketchPlatePart(d, list, id, role)];

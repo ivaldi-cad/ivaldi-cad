@@ -34,6 +34,7 @@ export function Toolbar({ c }: { c: Ctx }) {
             <button class="tool" data-draw-member disabled={drawHeld} title={drawHeld ? HELD : "Draw a tube, angle, channel or strap from one point to another, out to the saw list"} onClick={() => openMember(null)}><Icon name="member" /><span>Draw a member</span></button>
             <ExtrudeTool c={c} />
             <ExtrudeTool c={c} kind="revolve" />
+            <ExtrudeTool c={c} kind="hole" />
           </div>
           <span class="label">Sketch</span>
         </div>

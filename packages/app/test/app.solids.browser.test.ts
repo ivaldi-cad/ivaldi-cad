@@ -98,3 +98,25 @@ test("revolve a sketch about its y axis: a 2 x 3 rectangle 1 in out makes a ring
   await p.locator('.timeline [data-step="Revolve 1"][data-state="built"]').waitFor();
   await p.close();
 });
+
+test("drill a 1 in hole through a 4 x 4 x 1 plate: 16 - pi/4 = 15.21 cubic inches", async () => {
+  const plate = T.rectangle(T.newSketch("S1", "front", [0, 0, 0]), [0, 0], [4, 4]).sketch;
+  const dot = T.circle(T.newSketch("S2", "front", [0, 0, 0]), [2, 2], [2.5, 2]).sketch;
+  const f = path.join(data, "Drilled.json");
+  fs.writeFileSync(f, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Drilled", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [plate, dot, { kind: "extrude", name: "Plate", sketch: "S1", distance: 1 }] }));
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+  await p.goto(url);
+  await p.waitForSelector(".badge");
+  await p.waitForFunction(() => /\d+ parts/.test(document.querySelector(".meta")?.textContent ?? ""));
+  await p.locator("input[type=file]").setInputFiles(f);
+  await p.waitForFunction(() => /Plate: 16\.00 cu in/.test(document.querySelector("[data-modelled]")?.textContent ?? ""));
+  await p.locator("[data-hole]").click();
+  await p.waitForFunction(() => /Plate: 15\.21 cu in, 4\.31 lb steel/.test(document.querySelector("[data-modelled]")?.textContent ?? ""));
+  await p.getByLabel("Depth").fill("0");
+  await p.getByText("or through").waitFor();
+  await p.getByLabel("Depth").fill("through");
+  await p.locator("[data-solid-ok]").click();
+  await p.locator('.timeline [data-step="Hole 1"][data-state="built"]').waitFor();
+  await p.close();
+});

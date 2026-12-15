@@ -13,7 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { checkDesign, SCHEMA, type Design } from "@gerarden-cad/core/design";
 import type { NamedSize } from "@gerarden-cad/core/sizes";
 import { sketchesOf } from "@gerarden-cad/core/drawn";
-import type { DrawnExtrude, DrawnRevolve } from "@gerarden-cad/core/drawn";
+import type { DrawnExtrude, DrawnHoleStep, DrawnRevolve } from "@gerarden-cad/core/drawn";
 import { useSolids } from "./solids/solids.tsx";
 import { checkDrawn, drawnParts, rectFrame, type Drawn, type DrawnMember, type DrawnPlate, platesOf, type RectFrame } from "@gerarden-cad/core/drawn";
 import { fraction } from "@gerarden-cad/core/units";
@@ -209,7 +209,7 @@ export function useApp() {
   const savedMembers = useMemo(() => membersOf(savedDrawn), [savedDrawn]);
   const sketches = useMemo(() => sketchesOf(drawn), [drawn]);
   // The extrudes (C1) are counted with the sketches they push, so every Save button and count already sees them.
-  const extrudesOf = (l: readonly { kind: string }[]) => l.filter((d) => d.kind === "extrude" || d.kind === "revolve");
+  const extrudesOf = (l: readonly { kind: string }[]) => l.filter((d) => d.kind === "extrude" || d.kind === "revolve" || d.kind === "hole");
   const sketchesChanged = drawnDraft !== null && (JSON.stringify(sketches) !== JSON.stringify(sketchesOf(savedDrawn)) || JSON.stringify(extrudesOf(drawn)) !== JSON.stringify(extrudesOf(savedDrawn)));
   const drawnChanged = drawnDraft !== null && JSON.stringify(plates) !== JSON.stringify(savedPlates);
   const membersChanged = drawnDraft !== null && JSON.stringify(members) !== JSON.stringify(savedMembers);
@@ -230,7 +230,7 @@ export function useApp() {
   const [marker, setMarker] = useState<number | null>(null);
   const rolled = marker !== null && marker < drawn.length ? marker : undefined;
   useEffect(() => { setMarker(null); }, [pick, drawnDraft]);
-  const [preview, setPreview] = useState<DrawnExtrude | DrawnRevolve | null>(null);
+  const [preview, setPreview] = useState<DrawnExtrude | DrawnRevolve | DrawnHoleStep | null>(null);
   const modelled = useSolids(shownDesign as { drawn?: unknown[] } | undefined, rolled, preview);
   const [workerErr, setWorkerErr] = useState("");
   const worker = useRef<Worker | null>(null);

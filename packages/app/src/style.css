@@ -308,7 +308,7 @@ header .icon svg { width: 18px; height: 18px; }
 .toolbar .pair button.tool { border-radius: 6px; border-left: 1px solid transparent; }
 .toolbar .pair { margin-left: 0; gap: 2px; }
 .toolbar select[aria-label="Show"] { max-width: 150px; }
-.toolbar input[type=range] { width: 90px; }
+.toolbar input[type=range] { width: 68px; }
 /* The Measure readout floats over the view's top left, so a long reading never grows the ribbon. */
 .toolbar .readout { position: absolute; left: 252px; top: calc(100% + 8px); margin: 0; padding: 5px 10px; white-space: nowrap; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--raised); font-variant-numeric: tabular-nums; }
 /* Narrow windows (RESP-01): the ribbon's tools sit icon beside word in one scrolling row, so the side panel keeps its room. */
@@ -383,3 +383,4 @@ header .icon svg { width: 18px; height: 18px; }
 .solid-dialog header { font-weight: 700; }
 .solid-dialog label { display: grid; grid-template-columns: 80px 1fr; align-items: center; gap: 6px; }
 .solid-dialog footer { display: flex; gap: 8px; justify-content: flex-end; }
+.toolbar button.tool.solid { min-width: 44px; padding-left: 2px; padding-right: 2px; } /* three solid tools: the ribbon stays one row at 1400 */

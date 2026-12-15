@@ -1,6 +1,6 @@
 // WORKLIST C1: the extrude steps of a drawn list, as the features the kernel builds. A sketch's closed loops (core
 // profileOf) are the region; the sketch's own place and plane say where it sits, so a solid is exactly where it was drawn.
-import { planeFrame, profileOf, type DrawnExtrude, type DrawnRevolve, type DrawnSketch, type DrawnStep, type Seg } from "@gerarden-cad/core";
+import { planeFrame, profileOf, type DrawnExtrude, type DrawnHoleStep, type DrawnRevolve, type DrawnSketch, type DrawnStep, type Seg } from "@gerarden-cad/core";
 import type { Feature } from "./features.ts";
 
 /**
@@ -12,10 +12,19 @@ import type { Feature } from "./features.ts";
 export function extrudeFeatures(drawn: readonly DrawnStep[]): Record<string, Feature[]> {
   const sketches = new Map(drawn.filter((s): s is DrawnSketch => s.kind === "sketch").map((s) => [s.name, s]));
   const parts: Record<string, Feature[]> = {};
-  for (const e of drawn.filter((s): s is DrawnExtrude | DrawnRevolve => (s.kind === "extrude" || s.kind === "revolve") && s.off !== true)) {
-    const sk = sketches.get(e.sketch)!, P = planeFrame(sk.plane, sk.at, 0), pr = profileOf(sk);
-    const [a, b] = pr.shift, x = P.x, y = P.y;
+  for (const e of drawn.filter((s): s is DrawnExtrude | DrawnRevolve | DrawnHoleStep => (s.kind === "extrude" || s.kind === "revolve" || s.kind === "hole") && s.off !== true)) {
+    const sk = sketches.get(e.sketch)!, P = planeFrame(sk.plane, sk.at, 0), x = P.x, y = P.y;
     const n = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]] as const;
+    if (e.kind === "hole") {
+      // A hole goes along minus the plane's normal, into the part the sketch faces away from; each circle is one hole.
+      for (const it of Object.values(sk.items)) {
+        if (!("circle" in it) || it.construction) continue;
+        const [hx, hy] = sk.points[it.circle]!;
+        (parts[e.into] ??= []).push({ op: "hole", plane: { origin: [...sk.at], x: [...x], normal: [...n] }, x: hx, y: hy, d: it.d, depth: e.depth });
+      }
+      continue;
+    }
+    const pr = profileOf(sk), [a, b] = pr.shift;
     const loop = (l: readonly Seg[]) => ({ loop: l });
     const region = { outer: loop(pr.outline.outer), holes: [...pr.outline.holes.map(loop), ...pr.holes.map((h) => ({ circle: { x: h.x, y: h.y, r: h.d / 2 } }))] }; // round holes are kept apart from cut-out loops
     const into = e.op === undefined || e.op === "new" ? e.name : e.into!;
