@@ -1,0 +1,50 @@
+import type { DrawnSketch } from "@gerarden-cad/core/sketch";
+import { type Drawn } from "@gerarden-cad/core/drawn";
+import { fraction } from "@gerarden-cad/core/units";
+import { shownName } from "@gerarden-cad/core/catalogue";
+import { Icon } from "../icons.tsx";
+import { ShopPanel } from "../shop.tsx";
+import { RenderPanel } from "../renders.tsx";
+import { Sketch } from "../sketch.tsx";
+import { StepsPanel } from "../panels/steps.tsx";
+import type { Ctx } from "../state.tsx";
+
+export function Timeline({ c }: { c: Ctx }) {
+  const { askSteps, canCompare, changed, changes, design, designs, draft, drawn, mayLeave, model, openMember, openPlate, params, pick, rendering, rolled, setChanged, setMarker, setPick, setRendering, setShopping, setSteps, shopFrom, shopping, steps, template, versions, whatChanged } = c;
+  return (
+      <footer class="timeline" aria-label="Timeline">
+        <ol>
+          {template && <li class="step template" title={`${template}: ${JSON.stringify(params ?? {})}`}><Icon name="template" />Template: {shownName(template, params)}</li>}
+          {(design.overrides ?? []).map((o, i) => <li class="step move" title={o.why}><Icon name="move" />Move {i + 1}: {o.part}</li>)}
+          {(drawn as (Drawn | DrawnSketch)[]).map((d, i) => {
+            // What became of this step (core steps.ts): broken ones are red with the reason, waiting ones say what they wait on, off ones are struck through.
+            const st = model?.steps.find((x) => x.name === d.name), state = st?.state ?? "built", later = rolled !== undefined && i >= rolled;
+            const mark = { "data-step": d.name, "data-state": state } as const, why = st?.why ? `${st.why}. ` : state === "off" ? "Turned off. " : "";
+            return d.kind === "sketch"
+              ? <li {...mark} class={`step drawn sketch-step ${state}${later ? " later" : ""}`} title={`${why}Sketch on the ${d.plane}: ${Object.keys(d.points).length} points; open the Sketch tab to edit`}><Icon name="sketch" />Sketch: {d.name}</li>
+              : d.kind === "plate"
+              ? <li><button {...mark} class={`step drawn ${state}${later ? " later" : ""}`} title={`${why}${"sketch" in d ? `Made from ${d.sketch}` : `Drawn on the ${d.plane}: ${fraction(d.w)} x ${fraction(d.h)}`}; click to edit`} onClick={() => openPlate(d)}><Icon name="plate" />Plate: {d.name}</button></li>
+              : <li><button {...mark} class={`step drawn member ${state}${later ? " later" : ""}`} title={`${why}${d.stock} from ${d.from.map(fraction).join(", ")} to ${d.to.map(fraction).join(", ")}; click to edit`} onClick={() => openMember(d)}><Icon name="member" />Member: {d.name}</button></li>;
+          })}
+          {drawn.length > 0 && <li class="rollback"><label>Show the piece after <select aria-label="Roll back to" value={rolled ?? drawn.length} onChange={(e) => { const n = Number((e.target as HTMLSelectElement).value); setMarker(n >= drawn.length ? null : n); }}>
+            <option value={drawn.length}>every step</option>
+            {drawn.slice(0, -1).map((d, i) => <option value={i + 1}>step {i + 1}: {d.name}</option>)}
+          </select></label>{rolled !== undefined && <span class="rolled-note"> Steps after it are out of the view; saving keeps every step.</span>}</li>}
+          {versions.length > 0 && <li class="versions"><ol aria-label="Versions">
+            {versions.map((v) => <li><button class={v.i === pick ? "step version on" : "step version"} aria-current={v.i === pick ? "step" : undefined}
+              title={`Open ${designs[v.i]!.name}`} onClick={() => { if (v.i !== pick && mayLeave()) setPick(v.i); }}><Icon name="version" />{v.version}</button></li>)}
+          </ol></li>}
+          {changes > 0 && <li class="step draft" title={Object.entries(draft).map(([k, v]) => `${k} ${JSON.stringify(v)}`).join("; ")}><Icon name="draft" />{changes} unsaved change{changes === 1 ? "" : "s"}</li>}
+          <li><button class="step compare" disabled={!canCompare} onClick={() => { setShopping(false); setRendering(false); void whatChanged(); }}
+            title={canCompare ? "What changed from the version before, and what it did" : "There is no version before this one and nothing changed yet"}>What changed</button></li>
+        </ol>
+        {rendering && shopFrom && <RenderPanel saved={shopFrom} name={designs[pick]!.name} onClose={() => setRendering(false)} />}
+        {shopping && shopFrom && <ShopPanel saved={shopFrom} name={designs[pick]!.name} onClose={() => setShopping(false)} />}
+        {steps && <StepsPanel s={steps} onRollBack={(i) => void askSteps(steps.part, { features: steps.features, upTo: i })} onSection={(at) => void askSteps(steps.part, { features: steps.features, ...(steps.upTo !== undefined ? { upTo: steps.upTo } : {}), section: { plane: "XY", at } })} onClose={() => setSteps(null)} />}
+        {changed && <section class="changes" aria-label="What changed">
+          <header><span>From {changed.from} to {changed.to}</span><button onClick={() => setChanged(null)}>Close</button></header>
+          <pre>{changed.text}</pre>
+        </section>}
+      </footer>
+  );
+}
