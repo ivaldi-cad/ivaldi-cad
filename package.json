@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "node tools/test.mjs",
+    "desktop": "node packages/desktop/launch.mjs",
     "app": "node packages/app/build.mjs && node --env-file-if-exists=.env packages/server/src/server.ts",
     "mcp": "node packages/mcp/src/server.ts",
     "mcp:internal": "node packages/mcp/src/server.ts --internal",
