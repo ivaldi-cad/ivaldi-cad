@@ -1,0 +1,53 @@
+// D9: the STEP files a forming shop gets with the flat DXF: the flat pattern as a plate, and the folded part, in inches.
+// The folded part is the plate (pulled back by each bend's setback) plus each flange cut as its true cross-section: the bend arc
+// at the row's inside radius, then the straight leg, extruded along the edge.
+// shortcut: reliefs (corner arcs, partial-flange slots) are in the flat, not cut into the folded solid, and a partial flange is
+// refused; upgrade when a real part needs its folded relief.
+import { Plane, draw, type Drawing, type Shape3D } from "replicad";
+import { Refusal, edgeLength, edgePoint, type FlatPattern, type SheetGeom } from "@gerarden-cad/core";
+import { loop, rect } from "./draw2d.ts";
+import { stepOfBodies } from "./solid.ts";
+
+const rad = (d: number) => (d * Math.PI) / 180; // CAD: degrees to radians
+
+/** The flat pattern as a solid plate t thick, base at Z 0. */
+export function flatSolid(f: FlatPattern, t: number): Shape3D {
+  let body = loop(f.outline.outer).sketchOnPlane("XY").extrude(t) as unknown as Shape3D;
+  for (const h of f.outline.holes) body = body.cut(loop(h).sketchOnPlane("XY").extrude(t) as unknown as Shape3D);
+  return body;
+}
+
+/** One flange's cross-section in (n outward from the virtual sharp, z up): the bend arc, then the leg. */
+function crossSection(g: SheetGeom, i: number): Drawing {
+  const f = g.flanges[i]!, t = g.row.t, R = g.row.inside_r, A = rad(f.flange.angle), up = f.flange.way === "up";
+  const nc = -f.setback, zc = t + R, L = f.flange.height - f.setback; // arc centre, and the straight leg past the arc
+  const at = (r: number, th: number): [number, number] => { const z = zc - r * Math.cos(th); return [nc + r * Math.sin(th), up ? z : t - z]; };
+  const dir: [number, number] = [Math.cos(A), up ? Math.sin(A) : -Math.sin(A)];
+  const out = (p: [number, number]): [number, number] => [p[0] + L * dir[0], p[1] + L * dir[1]];
+  const q0 = at(R + t, 0), q1 = at(R + t, A), p0 = at(R, 0), p1 = at(R, A);
+  return draw(q0).threePointsArcTo(q1, at(R + t, A / 2)).lineTo(out(q1)).lineTo(out(p1)).lineTo(p1).threePointsArcTo(p0, at(R, A / 2)).close();
+}
+
+/** The folded part as one solid: base at Z 0 and plate thickness t, flanges rising (up) or dropping (down) at their angle. */
+export function foldedSolid(g: SheetGeom): Shape3D {
+  const { w, h } = g.plate, t = g.row.t;
+  const cut = { bottom: 0, right: 0, top: 0, left: 0 };
+  for (const f of g.flanges) {
+    if (f.a !== 0 || Math.abs(f.b - edgeLength(g.plate, f.flange.edge)) > 1e-9) throw new Refusal("A folded STEP of a flange that does not run the whole edge is not built yet."); // CAD: 1e-9 in, float noise on the edge length
+    cut[f.flange.edge] = f.setback;
+  }
+  let body = rect(cut.left, cut.bottom, w - cut.right, h - cut.top).sketchOnPlane("XY").extrude(t) as unknown as Shape3D;
+  g.flanges.forEach((f, i) => {
+    const e = f.flange.edge;
+    const [ox, oy] = edgePoint(g.plate, e, f.b, 0), [sx, sy] = edgePoint(g.plate, e, f.b + 1, 0), [nx, ny] = edgePoint(g.plate, e, f.b, 1);
+    const along: [number, number, number] = [sx - ox, sy - oy, 0]; // the plane faces back toward the flange's start, so its up is Z
+    const plane = new Plane([ox, oy, 0], [nx - ox, ny - oy, 0], [-along[0], -along[1], 0]);
+    body = body.fuse(crossSection(g, i).sketchOnPlane(plane).extrude(f.b - f.a) as unknown as Shape3D);
+  });
+  return body;
+}
+
+/** The STEP the forming shop gets: the folded part and, beside it, the flat pattern, one named product each. */
+export function sheetStep(g: SheetGeom, f: FlatPattern, name: string): Blob {
+  return stepOfBodies([{ name: `${name} / folded`, shape: foldedSolid(g) }, { name: `${name} / flat`, shape: flatSolid(f, g.row.t) }]);
+}
