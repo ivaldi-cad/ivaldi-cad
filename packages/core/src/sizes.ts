@@ -131,6 +131,7 @@ function mapDrawn(steps: readonly DrawnStep[], f: Visit): DrawnStep[] {
       list("notches", ["at", "w", "depth"]);
       list("shape", ["x", "y", "r"]);
     }
+    else if (o.kind === "extrude") one(o, "distance", nm);
     return o as unknown as DrawnStep;
   });
 }
