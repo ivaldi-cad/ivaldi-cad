@@ -274,13 +274,13 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
 }
 
 /**
- * A design file's rule (sketcher spec section 5): a plate made from a sketch needs that sketch fully sized, so a loose
+ * A design file's rule (sketcher spec section 5): a plate made from a sketch (or an extrude of one) needs that sketch fully sized, so a loose
  * plate never reaches the laser. Core is plain and synchronous and cannot solve, so the server, the worker and the command
  * line call this before they build. Returns the list with each used sketch replaced by its solved points. Throws a Refusal naming the plate and its sketch; a sketch no plate names may stay half drawn.
  */
 export async function checkSketchesSized(drawn: readonly DrawnStep[] | undefined): Promise<DrawnStep[]> {
   const list = drawn ?? [];
-  const asked = list.filter(isFromSketch);
+  const asked = list.filter((d): d is Extract<DrawnStep, { sketch: string }> => isFromSketch(d) || d.kind === "extrude");
   if (!asked.length) return [...list];
   const sketches = new Map(sketchesOf(list).map((k) => [k.name, k] as const));
   const said = new Map<string, Awaited<ReturnType<typeof solveSketch>>>();

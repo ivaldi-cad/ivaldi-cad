@@ -8,7 +8,7 @@ before(() => initKernel());
 
 const rect = (plane: "front" | "top" | "side", at: [number, number, number] = [0, 0, 0]) => T.rectangle(T.newSketch("S1", plane, at), [0, 0], [2, 3]).sketch;
 const ex = (o: object) => ({ kind: "extrude", name: "Foot", sketch: "S1", distance: 1.5, ...o });
-const solidOf = (...list: unknown[]) => runFeatures(extrudeFeatures(checkDrawn(list)));
+const solidOf = (...list: unknown[]) => runFeatures(Object.values(extrudeFeatures(checkDrawn(list)))[0]!);
 const r6 = (b: readonly number[]) => b.map((v) => Math.round(v * 1e6) / 1e6);
 
 test("a 2 x 3 sketch pushed 1.5 away is 9 cubic inches, where its plate would sit", () => {
@@ -31,6 +31,22 @@ test("a circle inside the outline is a hole through it, a cut takes its volume o
   const s2 = { ...cutter, name: "S2" };
   assert.ok(Math.abs(volumeOf(solidOf(rect("front"), s2, ex({}), ex({ name: "Slot", sketch: "S2", distance: 0.5, op: "cut", into: "Foot" }))) - 8.5) < 1e-6);
   assert.ok(Math.abs(volumeOf(solidOf(rect("front"), s2, ex({}), ex({ name: "Rib", sketch: "S2", distance: 0.5, op: "join", into: "Foot" }))) - 9) < 1e-6); // inside the foot already
+});
+
+test("two new extrudes are two parts, and a cut goes to the one it names", () => {
+  const cutter = { ...T.rectangle(T.newSketch("S2", "front", [0, 0, 0]), [0, 0], [1, 1]).sketch, name: "S2" };
+  const parts = extrudeFeatures(checkDrawn([rect("front"), cutter, ex({}), ex({ name: "Other", sketch: "S2", distance: 2 }), ex({ name: "Slot", sketch: "S2", distance: 0.5, op: "cut", into: "Foot" })]));
+  assert.deepEqual(Object.keys(parts), ["Foot", "Other"]);
+  assert.ok(Math.abs(volumeOf(runFeatures(parts.Foot!)) - 8.5) < 1e-6);
+  assert.ok(Math.abs(volumeOf(runFeatures(parts.Other!)) - 2) < 1e-6);
+});
+
+test("a join or cut waits on a turned-off extrude, and a named size sets the distance", () => {
+  const off = { ...ex({}), off: true }, cut = ex({ name: "Slot", distance: 0.5, op: "cut", into: "Foot" });
+  const d = (drawn: unknown[], sizes: unknown[] = []) => ({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], sizes, drawn }) as unknown as Design;
+  const w = walk(d([rect("front"), off, cut])).infos[2]!;
+  assert.deepEqual([w.state, w.waitsOn], ["waits", "Foot"]);
+  assert.equal(walk(d([rect("front"), ex({ distance: "Depth" })], [{ name: "Depth", value: 1.5 }])).infos[1]!.state, "built");
 });
 
 test("checkDrawn refuses an extrude with no sketch, no size, a bad way or op, or a join with nothing to join", () => {

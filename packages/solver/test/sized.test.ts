@@ -92,3 +92,9 @@ test("a sized sketch whose stored points drifted comes back with points that hol
   assert.equal(out.length, 2);
   assert.equal(out[1], PLATE);
 });
+
+test("an extrude of a sketch needs it fully sized, as a plate does", async () => {
+  const EX = { kind: "extrude", name: "Foot", sketch: "Sketch 1", distance: 1 } as DrawnStep;
+  await checkSketchesSized([sized(), EX]);
+  await refusedWith([T.rectangle(S0, [0, 0], [6, 4]).sketch, EX], /"Foot" is made from "Sketch 1", which is not fully sized/);
+});

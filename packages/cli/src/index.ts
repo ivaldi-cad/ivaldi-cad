@@ -90,7 +90,7 @@ async function sizedFirst(rest: string[]): Promise<void> {
     const file = splitPiece(arg).file;
     let drawn: unknown;
     try { drawn = (JSON.parse(fs.readFileSync(file, "utf8")) as { drawn?: unknown }).drawn; } catch { continue; }
-    if (!Array.isArray(drawn) || !drawn.some((d) => d && typeof d === "object" && (d as { kind?: unknown }).kind === "plate" && Object.hasOwn(d, "sketch"))) continue;
+    if (!Array.isArray(drawn) || !drawn.some((d) => d && typeof d === "object" && ((d as { kind?: unknown }).kind === "extrude" || ((d as { kind?: unknown }).kind === "plate" && Object.hasOwn(d, "sketch"))))) continue;
     const { checkSketchesSized } = await import("@gerarden-cad/solver");
     await checkSketchesSized(drawn as DrawnStep[]);
   }

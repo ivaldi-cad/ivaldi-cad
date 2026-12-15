@@ -35,8 +35,10 @@ export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } 
     };
     out.push({ ...raw, off: true } as DrawnStep); // replaced below when the step builds
     if (isOff(raw)) return info("off");
-    const need = needs(raw), was = need === undefined ? undefined : done.get(need);
-    if (was && was.state !== "built") return info("waits", { waitsOn: need!, why: `waits on ${need}, which is ${was.state === "off" ? "turned off" : was.state === "waits" ? "waiting" : "broken"}` });
+    // The sketch it is made from, then the extrude a join or cut changes: the first that did not build is what it waits on.
+    const into = (raw as { into?: unknown }).into;
+    const need = [needs(raw), typeof into === "string" ? into : undefined].find((n) => n !== undefined && done.get(n) && done.get(n)!.state !== "built"), was = need === undefined ? undefined : done.get(need);
+    if (was) return info("waits", { waitsOn: need!, why: `waits on ${need}, which is ${was.state === "off" ? "turned off" : was.state === "waits" ? "waiting" : "broken"}` });
     try {
       const step = resolveSizes({ ...design, drawn: [raw] }).design.drawn![0]!;
       checkDrawn([...built, step]);
