@@ -21,7 +21,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # Twelve jobs (tools/test.mjs IVALDI_SHARD): the six browser app test files get a job each, the other files share six.
+    # Twelve jobs (tools/test.mjs IVALDI_SHARD): test files are dealt out by measured duration (tools/test-weights.json).
     strategy:
       fail-fast: false
       matrix:

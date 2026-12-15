@@ -57,3 +57,24 @@ export function tally(outputs, files) {
     empty,
   };
 }
+
+/** Seconds one test file takes on a CI runner (tools/test-weights.json, measured from CI run 49416847196, 14 Dec 2026); a file not listed counts as UNKNOWN_WEIGHT. */
+export const UNKNOWN_WEIGHT = 3;
+
+/**
+ * Test files for job `index` of `count` (1-based): the heaviest file first onto the lightest job, so the
+ * jobs finish together instead of the six browser files each owning a job (633 s against 90 s, CI 14 Dec 2026).
+ * The last job also runs the type check, so it starts with `reserve` seconds already taken.
+ * shortcut: weights are measured once and go stale; refresh them from a CI run's log when a job runs long.
+ */
+export function shardFiles(files, index, count, weights, reserve = 60) {
+  const w = (f) => weights[f] ?? UNKNOWN_WEIGHT;
+  const load = Array.from({ length: count }, (_, i) => (i === count - 1 ? reserve : 0));
+  const bins = load.map(() => []);
+  for (const f of [...files].sort((a, b) => w(b) - w(a) || (a < b ? -1 : 1))) {
+    const k = load.indexOf(Math.min(...load));
+    bins[k].push(f);
+    load[k] += w(f);
+  }
+  return bins[index - 1].sort();
+}
