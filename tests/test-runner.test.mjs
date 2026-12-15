@@ -20,7 +20,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BROWSER, HANG, fileLimit, runsOf, shardFiles, tally } from "../tools/test-run.mjs";
+import { BROWSER, HANG, brief, fileLimit, runsOf, shardFiles, tally } from "../tools/test-run.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const runner = fs.readFileSync(path.join(ROOT, "tools/test.mjs"), "utf8");
@@ -152,4 +152,14 @@ test("the 12 CI jobs together run every test file once, and none takes much long
   const mean = load.reduce((a, b) => a + b, 0) / 12;
   assert.ok(Math.max(...load) <= Math.max(...Object.values(weights) , mean) * 1.15 + 60, `jobs are balanced: ${load.join(", ")}`);
   assert.match(runner, /shardFiles\(files, shard\[0\], shard\[1\], weights\)/, "tools/test.mjs deals files out by weight");
+});
+
+test("brief: keeps counts, failures and skips, drops passes and stack frames", () => {
+  const spec = ["✔ fine (1ms)", "✖ bad (2ms)", "﹣ parked (0ms) # why", "ℹ tests 3", "ℹ suites 0", "ℹ pass 1", "ℹ fail 1", "ℹ skipped 1", "", "✖ failing tests:", "", "✖ bad (2ms)", "  AssertionError: 1 !== 2", "      at Test.run (node:x:1:1)"].join("\n");
+  const out = brief(spec);
+  assert.match(out, /✖ bad/);
+  assert.match(out, /﹣ parked/);
+  assert.match(out, /ℹ fail 1/);
+  assert.match(out, /AssertionError/);
+  assert.doesNotMatch(out, /fine|ℹ suites|at Test\.run/);
 });

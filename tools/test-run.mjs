@@ -78,3 +78,16 @@ export function shardFiles(files, index, count, weights, reserve = 60) {
   }
   return bins[index - 1].sort();
 }
+
+/**
+ * A spec run cut down to what a lane must read (IVALDI_TEST_BRIEF=1): the counts, each failed or skipped test, and
+ * the failing-tests section without its stack frames. A passing test costs no line. The full output is kept in a file.
+ */
+export function brief(stdout) {
+  let failing = false;
+  return stdout.split("\n").filter((l) => {
+    if (/^✖ failing tests:/.test(l)) failing = true;
+    if (/^\s+at /.test(l)) return false;
+    return failing || /^\s*[✖﹣]/.test(l) || /^ℹ (tests|pass|fail|cancelled|skipped|todo) /.test(l);
+  }).join("\n") + "\n";
+}

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { runsOf, shardFiles, tally } from "./test-run.mjs";
+import { brief, runsOf, shardFiles, tally } from "./test-run.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 // A .env in the repo (see .env.example) sets this computer's own paths; real environment variables win.
@@ -143,13 +143,18 @@ for (const dir of [TS_CACHE, JS_CACHE]) {
   } catch { /* none yet */ }
 }
 const nodeOptions = [process.env.NODE_OPTIONS, `--import=${pathToFileURL(path.join(ROOT, "tools/ts-cache.mjs")).href}`].filter(Boolean).join(" ");
+// IVALDI_TEST_BRIEF=1 (lanes): print only counts, failures and skips; the whole output goes to FULL_LOG (15 Dec 2026, less for Claude to read).
+const BRIEF = process.env.IVALDI_TEST_BRIEF === "1";
+const FULL_LOG = path.join(os.tmpdir(), "ivaldi-test-full.log");
+if (BRIEF) { fs.writeFileSync(FULL_LOG, ""); console.log(`Brief output; the full log is ${FULL_LOG}`); }
 const out = [];
 let status = 0;
 for (const run of runsOf(files, (f) => fs.readFileSync(path.join(ROOT, f), "utf8"))) {
   const r = spawnSync(process.execPath, ["--test", "--test-reporter=spec", `--test-timeout=${run.limit}`, `--test-concurrency=${CONCURRENCY}`, ...run.files], {
     cwd: ROOT, env: { ...process.env, IVALDI_BACKUP: "off", TEMP: runTmp, TMP: runTmp, TMPDIR: runTmp, NODE_OPTIONS: nodeOptions, IVALDI_TS_CACHE: TS_CACHE, NODE_COMPILE_CACHE: JS_CACHE }, encoding: "utf8", maxBuffer: 64 * 2 ** 20,
   });
-  process.stdout.write(r.stdout); process.stderr.write(r.stderr);
+  process.stdout.write(BRIEF ? brief(r.stdout) : r.stdout); process.stderr.write(r.stderr);
+  if (BRIEF) fs.appendFileSync(FULL_LOG, r.stdout);
   out.push(r.stdout);
   if (r.status !== 0) status = r.status ?? 1;
 }
