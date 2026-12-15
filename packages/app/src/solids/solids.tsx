@@ -63,7 +63,7 @@ export function ExtrudeTool({ c, kind = "extrude" }: { c: Ctx; kind?: "extrude" 
     setDrawnDraft([...steps, preview!] as never); setPreview(null);
   };
   return <>
-    <button class="tool solid" data-extrude={kind === "extrude" ? "" : undefined} data-revolve={turn ? "" : undefined} data-hole={hole ? "" : undefined} disabled={sketches.length === 0} title={sketches.length ? (hole ? "Drill every circle of a sketch into a part, to a depth or through" : turn ? "Turn a sketch about its own axis into a solid: new part, join or cut" : "Push a sketch into a solid: new part, join or cut") : "Draw a sketch first"} onClick={open}><Icon name="plate" /><span>{Kind}</span></button>
+    <button class="tool" data-extrude={kind === "extrude" ? "" : undefined} data-revolve={turn ? "" : undefined} data-hole={hole ? "" : undefined} disabled={sketches.length === 0} title={sketches.length ? (hole ? "Drill every circle of a sketch into a part, to a depth or through" : turn ? "Turn a sketch about its own axis into a solid: new part, join or cut" : "Push a sketch into a solid: new part, join or cut") : "Draw a sketch first"} onClick={open}><Icon name="plate" /><span>{Kind}</span></button>
     {kind === "extrude" && modelled.parts.length > 0 && <span class="readout" data-modelled>{modelled.parts.map((p) => `${p.name}: ${p.volume.toFixed(2)} cu in, ${p.weightLb.toFixed(2)} lb steel`).join("; ")}</span>}
     {preview?.kind === kind && <section class="solid-dialog" role="dialog" aria-label={Kind}>
       <header>{Kind}</header>
