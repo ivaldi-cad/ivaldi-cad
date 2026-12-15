@@ -3,7 +3,7 @@
 // move and which locks fight; a point is dragged through the locks, so it goes only where they let it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
-import { newSketch, rectangle, circle as drawCircle, arcThrough, line as drawLine, addLock, removeLock, type At } from "@gerarden-cad/core/sketch-tools";
+import { newSketch, rectangle, circle as drawCircle, arcThrough, slot as drawSlot, line as drawLine, addLock, removeLock, type At } from "@gerarden-cad/core/sketch-tools";
 import { lockWords, LOCK_KINDS, type LockKind } from "@gerarden-cad/core/sketch";
 type P2 = Exclude<At, string>; // a place on the page, in inches
 
@@ -52,7 +52,7 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
   const [error, setError] = useState("");
   const [lockMsg, setLockMsg] = useState("");
   const [sizing, setSizing] = useState(false);
-  const [tool, setTool] = useState<"" | "line" | "rectangle" | "circle" | "arc">("");
+  const [tool, setTool] = useState<"" | "line" | "rectangle" | "circle" | "arc" | "slot">("");
   const [start, setStart] = useState<At | null>(null);
   const [mid, setMid] = useState<P2 | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
@@ -139,9 +139,16 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
     if (start === null) { setStart(a); return; }
     const from = start;
     // An arc takes three clicks: its start, a place along it, its end.
-    if (tool === "arc" && mid === null) { setMid(typeof a === "string" ? s.points[a]! : a); return; }
+    if ((tool === "arc" || tool === "slot") && mid === null) { setMid(typeof a === "string" ? s.points[a]! : a); return; }
     const along = mid;
     setStart(null); setMid(null);
+    // A slot: two end centres, then a third click as wide from the centre line as half the slot is (the width is twice that, a Fusion centre-to-centre slot).
+    if (tool === "slot") {
+      const c1 = typeof from === "string" ? s.points[from]! : from, c2 = along!, p = typeof a === "string" ? s.points[a]! : a;
+      const width = (2 * Math.abs((c2[0] - c1[0]) * (p[1] - c1[1]) - (c2[1] - c1[1]) * (p[0] - c1[0]))) / (Math.hypot(c2[0] - c1[0], c2[1] - c1[1]) || 1); // CAD: twice the click's distance from the centre line
+      put(() => drawSlot(s, c1, c2, width).sketch);
+      return;
+    }
     if (tool === "arc") { put(() => arcThrough(s, from, along!, a).sketch); return; }
     // A circle: the first click is its centre, the second a place on its edge (a point there gives its place).
     put(() => (tool === "line" ? drawLine(s, from, a) : tool === "circle" ? drawCircle(s, from, typeof a === "string" ? s.points[a]! : a) : rectangle(s, from, a)).sketch);
@@ -165,7 +172,7 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
   const dot = 5 * ratio;
   return (
     <div class="sketch-card">
-      <div class="sketch-card-head"><b>{s.name}</b><span class="plane">on the {s.plane}</span><button aria-pressed={tool === "line"} onClick={() => { setTool(tool === "line" ? "" : "line"); setStart(null); setSizing(false); }}>Line</button><button aria-pressed={tool === "rectangle"} onClick={() => { setTool(tool === "rectangle" ? "" : "rectangle"); setStart(null); setSizing(false); }}>Rectangle</button><button aria-pressed={tool === "circle"} onClick={() => { setTool(tool === "circle" ? "" : "circle"); setStart(null); setSizing(false); }}>Circle</button><button aria-pressed={tool === "arc"} onClick={() => { setTool(tool === "arc" ? "" : "arc"); setStart(null); setMid(null); setSizing(false); }}>Arc</button><button aria-pressed={sizing} onClick={() => { setSizing(!sizing); setPicked([]); setSizeVal(""); setTool(""); setStart(null); }}>Size</button><button onClick={onTakeOut}>Take out</button></div>
+      <div class="sketch-card-head"><b>{s.name}</b><span class="plane">on the {s.plane}</span><button aria-pressed={tool === "line"} onClick={() => { setTool(tool === "line" ? "" : "line"); setStart(null); setSizing(false); }}>Line</button><button aria-pressed={tool === "rectangle"} onClick={() => { setTool(tool === "rectangle" ? "" : "rectangle"); setStart(null); setSizing(false); }}>Rectangle</button><button aria-pressed={tool === "circle"} onClick={() => { setTool(tool === "circle" ? "" : "circle"); setStart(null); setSizing(false); }}>Circle</button><button aria-pressed={tool === "arc"} onClick={() => { setTool(tool === "arc" ? "" : "arc"); setStart(null); setMid(null); setSizing(false); }}>Arc</button><button aria-pressed={tool === "slot"} onClick={() => { setTool(tool === "slot" ? "" : "slot"); setStart(null); setMid(null); setSizing(false); }}>Slot</button><button aria-pressed={sizing} onClick={() => { setSizing(!sizing); setPicked([]); setSizeVal(""); setTool(""); setStart(null); }}>Size</button><button onClick={onTakeOut}>Take out</button></div>
       <svg ref={svg} class="sketch-view sketcher-view" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${s.name}: ${Object.keys(s.points).length} points, ${Object.keys(s.items).length} lines, arcs and circles`}
         style={{ width: "100%", maxHeight: "260px", touchAction: "none" }}
         onClick={(e) => { if (tool && !(e.target as Element).closest("[data-point]")) { const [x, y] = at(e); draw([Math.round(x * SNAP) / SNAP, Math.round(y * SNAP) / SNAP]); } }}>
@@ -201,7 +208,7 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
         <input aria-label="Lock value" placeholder="size" inputMode="decimal" value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} />
         <button onClick={addOne}>Add lock</button>
       </div>
-      {tool && <p class="hint" role="status">{start === null ? tool === "arc" ? "Click where the arc starts (a point, or anywhere on the page)." : tool === "circle" ? "Click the circle's centre (a point, or anywhere on the page)." : `Click where the ${tool} starts (a point, or anywhere on the page).` : tool === "circle" ? "Click a place on the circle's edge." : tool === "arc" ? (mid === null ? "Click a place along the arc." : "Click where the arc ends.") : `Click where the ${tool} ends.`}</p>}
+      {tool && <p class="hint" role="status">{start === null ? tool === "slot" ? "Click the first end centre of the slot." : tool === "arc" ? "Click where the arc starts (a point, or anywhere on the page)." : tool === "circle" ? "Click the circle's centre (a point, or anywhere on the page)." : `Click where the ${tool} starts (a point, or anywhere on the page).` : tool === "circle" ? "Click a place on the circle's edge." : tool === "slot" ? (mid === null ? "Click the second end centre." : "Click how wide the slot is: as far from the centre line as half its width.") : tool === "arc" ? (mid === null ? "Click a place along the arc." : "Click where the arc ends.") : `Click where the ${tool} ends.`}</p>}
       {sizing && <div class="lock-add">{picked.length === 0 || measure(picked) === null ? <span class="hint">Click a line, a circle, or two points.</span> : <input aria-label="Size value" inputMode="decimal" value={sizeVal} onInput={(e) => setSizeVal((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") sizeIt(); }} />}</div>}
       {lockMsg && <p class="error" role="alert">{lockMsg}</p>}
     </div>
