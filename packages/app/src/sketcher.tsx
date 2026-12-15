@@ -3,14 +3,16 @@
 // move and which locks fight; a point is dragged through the locks, so it goes only where they let it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
-import { newSketch, rectangle, circle as drawCircle, line as drawLine, addLock, removeLock, type At } from "@gerarden-cad/core/sketch-tools";
+import { newSketch, rectangle, circle as drawCircle, arcThrough, line as drawLine, addLock, removeLock, type At } from "@gerarden-cad/core/sketch-tools";
 import { lockWords, LOCK_KINDS, type LockKind } from "@gerarden-cad/core/sketch";
+type P2 = Exclude<At, string>; // a place on the page, in inches
 
 interface Solved { status: string; message: string; loose: string[]; fights: string[] }
 const NO_SOLVER = "The app could not get an answer from its server. Try again.";
 const HIT = 12; // CAD: a click target 12 screen units wide
 const SNAP = 16; // CAD: a drawn point lands on a sixteenth of an inch
 const PAD_DRAW = 3; // CAD: inches of empty page around the drawing while a drawing tool is on
+const ARC_STEPS = 16; // CAD: places along an arc that frame it on screen
 const q = (n: number) => Math.round(n * 1e4) / 1e4;
 
 /** A new sketch's name: Sketch 1, Sketch 2 and on, the first not in use. */
@@ -50,8 +52,9 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
   const [error, setError] = useState("");
   const [lockMsg, setLockMsg] = useState("");
   const [sizing, setSizing] = useState(false);
-  const [tool, setTool] = useState<"" | "line" | "rectangle" | "circle">("");
+  const [tool, setTool] = useState<"" | "line" | "rectangle" | "circle" | "arc">("");
   const [start, setStart] = useState<At | null>(null);
+  const [mid, setMid] = useState<P2 | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [sizeVal, setSizeVal] = useState("");
   const [kind, setKind] = useState<LockKind>("horizontal");
@@ -67,7 +70,17 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
     return () => { live = false; };
   }, [key]);
 
-  const pts = Object.values(s.points);
+  // An arc's centre can be far from the arc, so the view frames the arc itself (its ends and 16 places along its sweep), not its centre.
+  const centres = new Set(Object.values(s.items).flatMap((i) => ("arc" in i ? [i.arc[0]] : [])));
+  const swept = Object.values(s.items).flatMap((i) => {
+    if (!("arc" in i)) return [];
+    const [c, a, b] = [s.points[i.arc[0]]!, s.points[i.arc[1]]!, s.points[i.arc[2]]!];
+    const r = Math.hypot(a[0] - c[0], a[1] - c[1]), ta = Math.atan2(a[1] - c[1], a[0] - c[0]);
+    let span = Math.atan2(b[1] - c[1], b[0] - c[0]) - ta;
+    if (span <= 0) span += Math.PI * 2;
+    return Array.from({ length: ARC_STEPS + 1 }, (_, k): [number, number] => [c[0] + r * Math.cos(ta + (span * k) / ARC_STEPS), c[1] + r * Math.sin(ta + (span * k) / ARC_STEPS)]);
+  });
+  const pts = [...Object.entries(s.points).filter(([id]) => !centres.has(id)).map(([, p]) => p), ...swept];
   const circles = Object.values(s.items).flatMap((i) => ("circle" in i ? [{ c: s.points[i.circle]!, r: i.d / 2 }] : []));
   const xs = [...pts.map((p) => p[0]), ...circles.flatMap(({ c, r }) => [c[0] - r, c[0] + r])], ys = [...pts.map((p) => p[1]), ...circles.flatMap(({ c, r }) => [c[1] - r, c[1] + r])];
   const pad = tool ? PAD_DRAW : 0.6, x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
@@ -125,7 +138,11 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
   const draw = (a: At) => {
     if (start === null) { setStart(a); return; }
     const from = start;
-    setStart(null);
+    // An arc takes three clicks: its start, a place along it, its end.
+    if (tool === "arc" && mid === null) { setMid(typeof a === "string" ? s.points[a]! : a); return; }
+    const along = mid;
+    setStart(null); setMid(null);
+    if (tool === "arc") { put(() => arcThrough(s, from, along!, a).sketch); return; }
     // A circle: the first click is its centre, the second a place on its edge (a point there gives its place).
     put(() => (tool === "line" ? drawLine(s, from, a) : tool === "circle" ? drawCircle(s, from, typeof a === "string" ? s.points[a]! : a) : rectangle(s, from, a)).sketch);
   };
@@ -148,7 +165,7 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
   const dot = 5 * ratio;
   return (
     <div class="sketch-card">
-      <div class="sketch-card-head"><b>{s.name}</b><span class="plane">on the {s.plane}</span><button aria-pressed={tool === "line"} onClick={() => { setTool(tool === "line" ? "" : "line"); setStart(null); setSizing(false); }}>Line</button><button aria-pressed={tool === "rectangle"} onClick={() => { setTool(tool === "rectangle" ? "" : "rectangle"); setStart(null); setSizing(false); }}>Rectangle</button><button aria-pressed={tool === "circle"} onClick={() => { setTool(tool === "circle" ? "" : "circle"); setStart(null); setSizing(false); }}>Circle</button><button aria-pressed={sizing} onClick={() => { setSizing(!sizing); setPicked([]); setSizeVal(""); setTool(""); setStart(null); }}>Size</button><button onClick={onTakeOut}>Take out</button></div>
+      <div class="sketch-card-head"><b>{s.name}</b><span class="plane">on the {s.plane}</span><button aria-pressed={tool === "line"} onClick={() => { setTool(tool === "line" ? "" : "line"); setStart(null); setSizing(false); }}>Line</button><button aria-pressed={tool === "rectangle"} onClick={() => { setTool(tool === "rectangle" ? "" : "rectangle"); setStart(null); setSizing(false); }}>Rectangle</button><button aria-pressed={tool === "circle"} onClick={() => { setTool(tool === "circle" ? "" : "circle"); setStart(null); setSizing(false); }}>Circle</button><button aria-pressed={tool === "arc"} onClick={() => { setTool(tool === "arc" ? "" : "arc"); setStart(null); setMid(null); setSizing(false); }}>Arc</button><button aria-pressed={sizing} onClick={() => { setSizing(!sizing); setPicked([]); setSizeVal(""); setTool(""); setStart(null); }}>Size</button><button onClick={onTakeOut}>Take out</button></div>
       <svg ref={svg} class="sketch-view sketcher-view" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${s.name}: ${Object.keys(s.points).length} points, ${Object.keys(s.items).length} lines, arcs and circles`}
         style={{ width: "100%", maxHeight: "260px", touchAction: "none" }}
         onClick={(e) => { if (tool && !(e.target as Element).closest("[data-point]")) { const [x, y] = at(e); draw([Math.round(x * SNAP) / SNAP, Math.round(y * SNAP) / SNAP]); } }}>
@@ -184,7 +201,7 @@ function SketchCard({ s, onPut, onTakeOut }: { s: DrawnSketch; onPut: (was: Draw
         <input aria-label="Lock value" placeholder="size" inputMode="decimal" value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} />
         <button onClick={addOne}>Add lock</button>
       </div>
-      {tool && <p class="hint" role="status">{start === null ? tool === "circle" ? "Click the circle's centre (a point, or anywhere on the page)." : `Click where the ${tool} starts (a point, or anywhere on the page).` : tool === "circle" ? "Click a place on the circle's edge." : `Click where the ${tool} ends.`}</p>}
+      {tool && <p class="hint" role="status">{start === null ? tool === "arc" ? "Click where the arc starts (a point, or anywhere on the page)." : tool === "circle" ? "Click the circle's centre (a point, or anywhere on the page)." : `Click where the ${tool} starts (a point, or anywhere on the page).` : tool === "circle" ? "Click a place on the circle's edge." : tool === "arc" ? (mid === null ? "Click a place along the arc." : "Click where the arc ends.") : `Click where the ${tool} ends.`}</p>}
       {sizing && <div class="lock-add">{picked.length === 0 || measure(picked) === null ? <span class="hint">Click a line, a circle, or two points.</span> : <input aria-label="Size value" inputMode="decimal" value={sizeVal} onInput={(e) => setSizeVal((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") sizeIt(); }} />}</div>}
       {lockMsg && <p class="error" role="alert">{lockMsg}</p>}
     </div>
