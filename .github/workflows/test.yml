@@ -46,13 +46,21 @@ jobs:
             /opt/blender-bpy
             /opt/blender
           key: blender-${{ runner.os }}-${{ hashFiles('tools/setup-cloud.sh', 'tools/cloud/blender') }}
+      - name: Browser cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: Browser for the app tests
-        # The apt step inside "playwright install --with-deps" is the one slow thing here: 6 of 120 recent jobs took
-        # 2 to 19 min (a download that stalls on the mirror) against a median of 23 s. apt now gives up on a stalled
-        # download after 20 s and retries it; each try also gets 3 min, three tries, then the job fails. A killed try
-        # leaves its root apt-get holding the dpkg lock (run 49375728890), so it is cleared before the next try.
+        # The apt step inside "playwright install --with-deps" was the one slow thing here: 6 of 120 recent jobs took
+        # 2 to 19 min (a download that stalls on the mirror) against a median of 23 s. The runner image already holds
+        # the libraries, so the browser is installed without apt and launched once; only when that launch fails does the
+        # apt route run (each try 3 min, three tries; a killed try leaves its apt-get holding the dpkg lock, so it is cleared).
         run: |
           npm ci
+          npx playwright install chromium-headless-shell
+          node -e "const {chromium}=require('playwright');chromium.launch().then(b=>b.close())" && exit 0
+          echo "browser would not start without its libraries: installing them with apt"
           printf 'Acquire::http::Timeout "20";\nAcquire::Retries "3";\n' | sudo tee /etc/apt/apt.conf.d/99ci-timeouts
           for try in 1 2 3; do
             timeout 180 npx playwright install --with-deps chromium-headless-shell && exit 0
