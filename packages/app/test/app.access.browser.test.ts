@@ -93,14 +93,19 @@ test("the piece still fits after the window narrows, without touching the camera
   await p.close();
 });
 
-test("the style sheet has balanced braces, so rules added later cannot land inside a media query", () => {
-  const css = fs.readFileSync(new URL("../src/style.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  let depth = 0;
-  for (const ch of css) {
-    if (ch === "{") depth++;
-    if (ch === "}") { depth--; assert.ok(depth >= 0, "stray closing brace in style.css"); }
+test("every style file has balanced braces, so rules added later cannot land inside a media query", () => {
+  const dir = new URL("../src/styles/", import.meta.url);
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".css"));
+  assert.ok(files.length > 0, "src/styles has css files");
+  for (const f of files) {
+    const css = fs.readFileSync(new URL(f, dir), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    let depth = 0;
+    for (const ch of css) {
+      if (ch === "{") depth++;
+      if (ch === "}") { depth--; assert.ok(depth >= 0, `stray closing brace in ${f}`); }
+    }
+    assert.equal(depth, 0, `unclosed brace in ${f}`);
   }
-  assert.equal(depth, 0, "unclosed brace in style.css");
 });
 
 // A11Y-01: focus goes into an editor when it opens and comes back out to the part (or the button) when it closes.

@@ -1,0 +1,14 @@
+/* D6: a step that did not build (core steps.ts). Colour is never the only sign: broken and waiting steps say so in their title and the Checks list, an off step is struck through. */
+.timeline .step.broken { border-color: var(--bad); background: var(--badbg); color: var(--bad); }
+.timeline .step.waits { border-color: var(--bad); border-style: dashed; color: var(--muted); }
+.timeline .step.off { text-decoration: line-through; color: var(--muted); opacity: 0.7; }
+.sketch-card .locks { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12.5px; }
+.sketch-card .locks li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 0; }
+.sketch-card .locks li.fights { color: var(--bad); }
+.sketch-card .lock-add { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
+.sketch-card .lock-add input { width: 80px; }
+.timeline .step.later { opacity: 0.45; }
+.timeline .rollback { font: 12px/1.2 var(--ui); display: inline-flex; align-items: center; gap: 6px; }
+.sizes-table { margin-top: 14px; }
+.sizes-table input { width: 100%; box-sizing: border-box; }
+.sizes-table .refusal { color: var(--bad); background: var(--badbg); border-radius: 6px; padding: 6px 9px; font-weight: 600; }

@@ -23,6 +23,11 @@ function put(file, bytes) {
     }
   }
 }
+/** style.css is the files of src/styles in name order (a later file beats an earlier one); a lane adds its own file, never lines to another's. */
+export const styleText = () => {
+  const dir = path.join(here, "src/styles");
+  return fs.readdirSync(dir).filter((f) => f.endsWith(".css")).sort().map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("");
+};
 export async function buildApp({ minify = true, out = defaultOut } = {}) {
   fs.mkdirSync(out, { recursive: true });
   const r = await esbuild.build({
@@ -36,7 +41,8 @@ export async function buildApp({ minify = true, out = defaultOut } = {}) {
     outfile: path.join(out, "worker.js"), minify, sourcemap: false, metafile: true, logLevel: "warning", write: false,
   });
   for (const o of [...r.outputFiles, ...w.outputFiles]) put(o.path, Buffer.from(o.contents));
-  for (const f of ["index.html", "style.css", "favicon.svg"]) put(path.join(out, f), fs.readFileSync(path.join(here, "src", f)));
+  for (const f of ["index.html", "favicon.svg"]) put(path.join(out, f), fs.readFileSync(path.join(here, "src", f)));
+  put(path.join(out, "style.css"), Buffer.from(styleText()));
   return { bytes: fs.statSync(path.join(out, "app.js")).size, workerBytes: fs.statSync(path.join(out, "worker.js")).size, appInputs: Object.keys(r.metafile.inputs), inputs: [...new Set([...Object.keys(r.metafile.inputs), ...Object.keys(w.metafile.inputs)])] };
 }
 if (process.argv[1] === import.meta.filename) {

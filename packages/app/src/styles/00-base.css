@@ -1,0 +1,127 @@
+/* Brand B, Instrument (DECISIONS 2026-12-08; docs/brand/brand-sheet.html): graphite, Gerarden blue for
+   lines and the mark, deep blue for blue words. The fonts are the brand's when this PC has them and fall
+   back to fonts every Windows PC has: nothing is fetched, so the app works with no internet.
+   9 Dec (Dave: "Slicker, same brand"): floating glass tool bars, one accent, quick motion, and a dark look
+   (the Dark button, remembered on this computer). */
+:root { --bg: #eef0f2; --panel: #ffffff; --ink: #1F2933; --muted: #5F6B78; --line: #D5DEE5; --accent: #0B7FA3; --blue: #15B0DE; --tint: #EAF7FC; --bad: #b3261e; --good: #286c2c;
+  --glass: rgba(255,255,255,0.82); --shade: 0 1px 2px rgba(16,24,32,0.08), 0 4px 14px rgba(16,24,32,0.08); --stage: radial-gradient(circle at 50% 40%, #fbfcfd, #dfe3e7);
+  --goodbg: #e3f1e4; --badbg: #f8e1df; --nabg: #eceff1; --read: #a8381a;
+  --display: "IBM Plex Sans Condensed", Bahnschrift, "Arial Narrow", system-ui, sans-serif; --mono: "IBM Plex Mono", Consolas, "Cascadia Mono", ui-monospace, monospace;
+  /* Look A tokens (H0, 13 Dec 2026): one UI face for all words people read, one spacing scale, two radii, two shadows. */
+  --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --r: 6px; --r-lg: 10px;
+  --raised: 0 1px 2px rgba(16,24,32,0.08); --floating: 0 2px 6px rgba(16,24,32,0.08), 0 12px 28px rgba(16,24,32,0.10); }
+:root[data-theme="dark"] { --bg: #0f1418; --panel: #161d23; --ink: #e6edf2; --muted: #93a1ad; --line: #2a343d; --accent: #2bb8e4; --blue: #15B0DE; --tint: #12303c;
+  --bad: #ff8a80; --good: #7ed38a; --glass: rgba(22,29,35,0.84); --shade: 0 1px 2px rgba(0,0,0,0.4), 0 6px 18px rgba(0,0,0,0.35);
+  --stage: radial-gradient(circle at 50% 40%, #2a333b, #12181d); --goodbg: #18321d; --badbg: #3a1c1a; --nabg: #222b33; --read: #ffb08a; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { font: 14px/1.4 var(--ui); color: var(--ink); background: var(--bg); transition: background-color 0.2s, color 0.2s; }
+.app { display: flex; flex-direction: column; height: 100%; }
+header { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--panel); border-bottom: 2px solid var(--blue); flex-wrap: wrap; box-shadow: var(--shade); position: relative; z-index: 2; }
+header .spacer { flex: 1; }
+/* One header row on a wide screen (UI critique 13 Dec 2026, finding 1): the design list and the facts give way, not the buttons. */
+@media (min-width: 1100px) {
+  header { flex-wrap: nowrap; }
+  header > * { flex: none; }
+  header > select { flex: 0 1 auto; min-width: 180px; max-width: 360px; text-overflow: ellipsis; }
+  header .meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header .spacer { flex: 1; }
+}
+.brand { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.brand .mark { width: 26px; height: 26px; flex: none; display: block; }
+.mark .ink { stroke: var(--ink); }
+.brand .word { font: 600 19px/1 var(--display); font-stretch: semi-condensed; text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink); }
+.brand .cad { font: 500 13px/1 var(--ui); color: var(--accent); border-left: 1.5px solid var(--blue); padding-left: 6px; letter-spacing: 0.02em; vertical-align: 2px; }
+.brand .by { font: 400 11px/1 var(--ui); color: var(--muted); letter-spacing: 0.04em; margin-left: 2px; }
+.meta { color: var(--muted); font: 12.5px/1.4 var(--ui); }
+.kind { font: 600 12px/1 var(--display); letter-spacing: 0.05em; text-transform: uppercase; color: var(--accent); }
+/* The splash card (brand B): centred in the view while the first design loads, above nothing a person can click. */
+.splash { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 300px; padding: 22px 32px 16px; background: var(--glass); border: 1px solid var(--line); border-top: 2px solid var(--blue); border-radius: 8px; pointer-events: none; text-align: center; box-shadow: var(--shade); }
+.splash .mark { width: 52px; height: 52px; display: block; }
+.splash .word { font: 600 32px/1 var(--display); font-stretch: semi-condensed; text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink); margin-top: 4px; }
+.splash .cad { font: 500 20px/1 var(--ui); color: var(--accent); border-left: 2px solid var(--blue); padding-left: 8px; letter-spacing: 0.02em; vertical-align: 3px; }
+.splash .by { font: 400 11.5px/1 var(--ui); color: var(--muted); letter-spacing: 0.04em; }
+.splash .ruler { position: relative; display: block; width: 210px; height: 7px; margin-top: 8px; overflow: hidden; border-top: 1px solid var(--ink); background: repeating-linear-gradient(90deg, var(--blue) 0 1px, transparent 1px 10.5px); }
+.splash .ruler i { position: absolute; top: 0; left: 0; width: 30%; height: 3px; background: var(--accent); animation: sweep 1.1s ease-in-out infinite alternate; }
+@keyframes sweep { to { left: 70%; } }
+@media (prefers-reduced-motion: reduce) { .splash .ruler i { animation: none; left: 35%; } }
+.splash .line { margin: 2px 0 0; font: 12px/1.3 var(--ui); color: var(--muted); }
+select, button { font: inherit; padding: 4px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; transition: background-color 0.12s, border-color 0.12s, color 0.12s, box-shadow 0.12s; }
+button:hover, select:hover { border-color: var(--accent); }
+button:active { transform: translateY(1px); }
+button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+button kbd { font: 500 10.5px/1 var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 1px 3px; margin-left: 5px; }
+button.on kbd { color: #fff; border-color: rgba(255,255,255,0.5); }
+main { flex: 1; display: flex; min-height: 0; }
+.view { flex: 1; position: relative; min-width: 0; background: var(--stage); }
+.view canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.views, .nav { background: var(--glass); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shade); backdrop-filter: blur(6px); }
+.views { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 5px; }
+.views .named { display: grid; grid-template-columns: repeat(3, auto); gap: 3px; }
+.views .named button { padding: 2px 6px; font-size: 12px; min-height: 24px; min-width: 24px; }
+.view.quick { background: radial-gradient(ellipse at 50% 38%, #f7f7f6 0%, #e4e4e2 55%, #c9cacb 100%); }
+:root[data-theme="dark"] .view.quick { background: radial-gradient(ellipse at 50% 38%, #3a3d40 0%, #26292c 55%, #15171a 100%); }
+.pair { display: flex; margin-left: 8px; }
+.pair button:first-child { border-radius: 6px 0 0 6px; }
+.pair button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+aside { width: 470px; max-width: 50%; overflow: auto; background: var(--panel); border-left: 1px solid var(--line); padding: 10px 12px; }
+.hint, .note { color: var(--muted); }
+.note { position: absolute; inset: 40% 0 auto; text-align: center; }
+.error { color: var(--bad); font-weight: 600; }
+table { border-collapse: collapse; width: 100%; }
+caption { text-align: left; font-weight: 700; padding: 4px 0 6px; }
+th, td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.props th { color: var(--muted); font-weight: 500; width: 34%; }
+@media (max-width: 760px) {
+  main { flex-direction: column; }
+  .browser { display: none; }
+  .view { min-height: 0; }
+  aside { width: auto; max-width: none; flex: 0 0 42%; border-left: 0; border-top: 1px solid var(--line); }
+}
+.badge { padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+.badge.good { background: var(--goodbg); color: var(--good); }
+.badge.bad { background: var(--badbg); color: var(--bad); }
+.views select { padding: 4px 6px; }
+/* One row of tabs (UI critique 13 Dec 2026, finding 4): tighter padding, and a scroll, never a second row, if the panel is narrow. */
+.tabs { display: flex; gap: 0; margin-bottom: 10px; flex-wrap: nowrap; overflow-x: auto; border: 1px solid var(--line); border-radius: 7px; max-width: 100%; width: fit-content; }
+/* shortcut: 5 px sides fit the seven plain tab names in the 470 px panel up to DejaVu Sans, Linux's wide system face (7 px cut the last tab off by 14 px there); a wider face or counted names scroll the row. Upgrade when the UI ships its own face. */
+.tabs button { flex: none; padding-left: 5px; padding-right: 5px; font-size: 14px; white-space: nowrap; }
+.tabs button { border: 0; border-radius: 0; border-right: 1px solid var(--line); }
+.tabs button:last-child { border-right: 0; }
+.tabs button { border-bottom: 3px solid transparent; }
+.tabs button[aria-selected="true"] { border-bottom-color: var(--ink); }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.list { font-size: 13px; margin-bottom: 14px; }
+.list thead th { color: var(--muted); font-weight: 600; font-size: 12px; position: sticky; top: -10px; background: var(--panel); }
+.list tbody tr { transition: background-color 0.1s; }
+.list tbody tr:hover, .list tr.sel { background: var(--tint); cursor: pointer; }
+.list tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.checks .state { font-size: 11px; font-weight: 700; padding: 1px 5px; border-radius: 3px; }
+.checks .pass .state { background: var(--goodbg); color: var(--good); }
+.checks .fail .state, .checks .skip .state { background: var(--badbg); color: var(--bad); }
+.checks .na .state { background: var(--nabg); color: var(--muted); }
+.checks .na td { color: var(--muted); }
+.checks .parts { color: var(--bad); font-size: 12px; margin-top: 2px; }
+.toolbar label { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+.toolbar input[type=range] { width: 120px; accent-color: var(--accent); }
+.readout { font-weight: 600; color: var(--read); }
+/* Explode (Gorilla Tables, Dave 9 Dec): the button pulses gently until it is first used. */
+.xbtn { min-width: 86px; font-weight: 600; }
+.xbtn.fresh { border-color: var(--blue); box-shadow: 0 0 0 0 rgba(21,176,222,0.55); animation: nudge 1.8s ease-out infinite; }
+@keyframes nudge { 70% { box-shadow: 0 0 0 9px rgba(21,176,222,0); } 100% { box-shadow: 0 0 0 0 rgba(21,176,222,0); } }
+.xpct { font: 600 12px/1 var(--ui); color: var(--muted); min-width: 3.2em; text-align: right; }
+/* Pointing at a part in the view: its name and size, beside the pointer. */
+.tip { position: absolute; pointer-events: none; z-index: 3; padding: 5px 8px; background: var(--glass); border: 1px solid var(--line); border-left: 3px solid var(--blue); border-radius: 6px; box-shadow: var(--shade); font-size: 12.5px; max-width: 340px; backdrop-filter: blur(6px); }
+.tip b { display: block; font-weight: 600; }
+.tip span { color: var(--muted); font: 11.5px/1.35 var(--ui); }
+/* Overall sizes drawn on the model. */
+.dim { position: absolute; pointer-events: none; transform: translate(-50%, -50%); font: 600 12px/1 var(--mono); color: var(--ink); background: var(--glass); border: 1px solid var(--blue); border-radius: 4px; padding: 2px 5px; white-space: nowrap; }
+/* The keyboard sheet ("?"). */
+.keys { position: absolute; right: 130px; top: 8px; z-index: 4; background: var(--glass); border: 1px solid var(--line); border-top: 2px solid var(--blue); border-radius: 8px; box-shadow: var(--shade); padding: 10px 14px; backdrop-filter: blur(8px); }
+.keys h2 { font: 600 13px/1 var(--display); text-transform: uppercase; letter-spacing: 0.06em; margin: 2px 0 8px; }
+.keys td { border: 0; padding: 2px 8px 2px 0; }
+.keys kbd { font: 500 11.5px/1 var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 2px 6px; background: var(--panel); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .xbtn.fresh { animation: none; } }
+button.link { padding: 1px 7px; font-size: 12px; margin-left: 6px; color: var(--accent); }

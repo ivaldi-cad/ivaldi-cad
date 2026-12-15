@@ -1,0 +1,51 @@
+/* Draw a plate (END-RESULT step 1): the sketch on top, to scale, its sizes in the drawing's ink; the sizes typed below. */
+.sketch .sketch-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.sketch .planes { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.sketch .planes button { border: 0; border-radius: 0; border-right: 1px solid var(--line); padding: 3px 10px; }
+.sketch .planes button:last-child { border-right: 0; }
+/* WORKLIST D1: picking a face for the plate, and where the plate sits once picked. */
+.sketch .picking, .sketch .on-face { border-radius: 6px; padding: 6px 9px; margin: 0 0 6px; }
+.sketch .picking { color: var(--accent); background: var(--tint); border: 1px dashed var(--accent); }
+.sketch .on-face { color: var(--good); background: var(--goodbg); font-weight: 600; }
+.sketch-view { display: block; width: 100%; height: 250px; background: var(--stage); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; }
+.sk-outline { fill: color-mix(in srgb, var(--blue) 14%, transparent); stroke: var(--ink); stroke-width: 0.03; vector-effect: non-scaling-stroke; stroke-width: 1.6px; }
+.sk-cut { fill: var(--panel); stroke: var(--accent); stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
+.sketch-view .sk-dim { stroke: var(--read); stroke-width: 1px; vector-effect: non-scaling-stroke; fill: none; }
+.sketch-view .sk-dim.ext { stroke: var(--muted); stroke-dasharray: none; opacity: 0.7; }
+.sketch-view .sk-dim-ink { fill: var(--read); }
+.sketch-view .sk-dim-text { fill: var(--read); font-family: var(--mono); }
+.sketch-view .sk-dim-text.small { fill: var(--muted); }
+.sketch .props td.row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.sketch td.row span, .sketch .cut-row span { color: var(--muted); font: 11.5px/1 var(--ui); }
+.sketch input.num { width: 68px; text-align: right; }
+.sketch .cutouts { margin-top: 8px; }
+.sketch .cut-head { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; }
+.sketch .cut-head .hint { font-size: 11.5px; flex: 1; }
+.sketch .cut-row { display: flex; align-items: center; gap: 5px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.sketch .cut-row.pattern { flex-wrap: wrap; }
+.sketch .cut-row .n { width: 16px; color: var(--accent); font-weight: 600; }
+.sketch .cut-row button { padding: 1px 7px; }
+.sketch .drawn { margin-top: 10px; }
+.sketch .drawn .acts { white-space: nowrap; text-align: right; }
+.sketch .drawn .acts button { padding: 2px 8px; margin-left: 4px; }
+.sketch .unsaved { color: var(--read); font-size: 12px; }
+.timeline .step.drawn i { background: var(--read); border-radius: 50%; }
+.timeline button.step.drawn { cursor: pointer; background: var(--panel); }
+.sketch label.check { display: flex; gap: 7px; align-items: center; color: var(--muted); font-size: 12.5px; }
+.sketch label.check input { width: auto; }
+/* A size box holding text that is not inches stays red until it is fixed (QA CODE-02; review R9), in both looks. */
+.sketch input.bad, .sketch input[aria-invalid="true"] { border-color: var(--bad); background: var(--badbg); color: var(--ink); }
+/* RESP-01 (12 Dec QA): last in the file so it beats the rules above it. */
+@media (max-width: 760px) {
+  /* RESP-01: the header's maker line and counts give way, the tools stay in one row that scrolls inside itself,
+     and the design list never reaches past the window. */
+  header .by, header .meta, header .kind { display: none; }
+  header { gap: 6px 8px; padding: 6px 8px; }
+  header select { max-width: 100%; }
+  .toolbar { flex-wrap: nowrap; overflow-x: auto; }
+  .toolbar .group { flex: none; }
+  .toolbar .group .items { flex-wrap: nowrap; }
+}
+/* A11Y-03 (Dave, 12 Dec, "Button lettering in the dark look"): dark lettering on the same blue; white on it is only 2.31:1. */
+:root[data-theme="dark"] button.on:not(.step), :root[data-theme="dark"] button.primary { color: #0f1418; }
+:root[data-theme="dark"] button.on:not(.step) kbd { color: #0f1418; border-color: rgba(15,20,24,0.55); }

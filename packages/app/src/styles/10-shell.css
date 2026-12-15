@@ -1,0 +1,105 @@
+/* UI step 1 (11 Dec 2026, PLAN.md "UI direction"): Fusion's layout ideas, Ivaldi's own look. A toolbar of named
+   groups under the header, the browser tree on the left, the view cube top right, Home and Fit bottom centre and the
+   timeline along the bottom. Brand B colours and type only; no Fusion icons, colours or names. */
+.toolbar { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0; padding: 4px 6px; background: var(--panel); border-bottom: 1px solid var(--line); position: relative; z-index: 1; }
+.toolbar .group { display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 2px 12px; border-right: 1px solid var(--line); }
+.toolbar .group .items { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
+.toolbar .group > .label { font: 500 10.5px/1 var(--ui); text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); margin-top: 4px; }
+.toolbar .readout { align-self: center; margin-left: 12px; }
+.soon { font: 11.5px/1.3 var(--ui); color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; padding: 3px 7px; cursor: help; }
+.browser { width: 240px; flex: none; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); font-size: 13px; }
+.browser .head { font: 600 11.5px/1 var(--display); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); padding: 10px 12px 6px; border-bottom: 1px solid var(--line); }
+.browser ul { list-style: none; margin: 0; padding: 0 0 0 14px; }
+.browser [role=tree] { padding: 4px 0; }
+.browser .row { display: flex; align-items: center; gap: 3px; padding: 2px 8px 2px 4px; border-radius: 4px; }
+.browser .row:hover { background: var(--tint); }
+.browser .root .name { font-weight: 600; }
+.browser .caret, .browser .eye { min-width: 24px; min-height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0 3px; border: 0; background: transparent; color: var(--muted); line-height: 1; }
+.browser .eye { color: var(--accent); }
+.browser .eye.off { color: var(--muted); opacity: 0.55; }
+.browser .eye svg { display: block; }
+.browser .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.browser .count { font: 11px/1 var(--ui); color: var(--muted); }
+.browser .part .row { padding-left: 12px; }
+.browser .part.sel > .row { background: var(--tint); box-shadow: inset 3px 0 0 var(--accent); }
+.cube svg { display: block; overflow: visible; }
+.cube .face { cursor: pointer; }
+.cube .face polygon { fill: var(--panel); stroke: var(--accent); stroke-width: 1; stroke-linejoin: round; transition: fill 0.12s; }
+.cube .face:hover polygon { fill: var(--tint); }
+.cube .face[data-face=bottom] { cursor: default; }
+.cube .face text { font: 600 10px/1 var(--ui); letter-spacing: 0.02em; fill: var(--ink); pointer-events: none; }
+.cube { width: 92px; height: 92px; }
+.nav { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--floating); backdrop-filter: blur(8px); }
+.nav button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; }
+.nav .ico { width: 16px; height: 16px; }
+.timeline { background: var(--panel); border-top: 1px solid var(--line); padding: 5px 12px; }
+.timeline ol { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+.timeline .step { display: inline-flex; align-items: center; gap: 6px; font: 12px/1.2 var(--ui); border: 1px solid var(--line); border-radius: 5px; padding: 3px 8px; }
+.timeline .step i { width: 8px; height: 8px; border-radius: 2px; background: var(--blue); }
+.timeline .move i { background: var(--read); }
+.timeline .version i { background: var(--accent); }
+/* UI step 2: the Parameters panel, Open, Save. */
+.timeline .draft { border-style: dashed; }
+.timeline .draft i { background: transparent; border: 1.5px solid var(--read); }
+header .open { position: relative; overflow: hidden; padding: 4px 11px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; font-weight: 600; }
+header .open:hover { border-color: var(--accent); }
+header .open:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+header .open input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+header .opened-error { color: var(--bad); font-size: 12.5px; max-width: 420px; }
+.params .props th { width: 38%; }
+.params .props label { font: 600 12.5px/1.2 var(--ui); color: var(--ink); }
+.params .about { font-size: 11.5px; color: var(--muted); font-weight: 400; margin-top: 2px; }
+.params .more { font-size: 11.5px; background: none; border: 0; padding: 2px 0; color: var(--muted); text-decoration: underline; cursor: pointer; min-height: 24px; }
+.params .in-use { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.params input:not([type=checkbox]), .params select, .sketch input, .sketch select { width: 100%; font: 13px/1.3 var(--ui); padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+.params input.json { font-size: 11.5px; }
+.params tr.changed { background: var(--tint); }
+.params tr.changed th { box-shadow: inset 3px 0 0 var(--read); }
+.params .was { font: 11px/1.3 var(--ui); color: var(--read); margin-top: 3px; }
+.params .refusal, .sketch .refusal, .sketch .warn { color: var(--bad); background: var(--badbg); border-radius: 6px; padding: 6px 9px; font-weight: 600; }
+.params .saved, .sketch .saved { color: var(--good); background: var(--goodbg); border-radius: 6px; padding: 6px 9px; font-weight: 600; }
+.savebar { position: sticky; bottom: -10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 0; background: var(--panel); border-top: 1px solid var(--line); margin-top: 8px; }
+.savebar label { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12.5px; }
+.savebar label input { width: 120px; }
+.savebar label.why { flex: 1 1 260px; }
+.savebar label.why input { width: 100%; }
+.savebar .save-for { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.savebar .save-for .hint { flex: 1 1 100%; margin: 0; }
+.savebar .count { font: 12px/1 var(--ui); color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button:disabled { opacity: 0.45; cursor: default; transform: none; }
+/* UI step 3: the timeline's versions (click to open) and What changed between two. */
+.timeline .versions ol { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.timeline button.step { cursor: pointer; background: var(--panel); color: var(--ink); }
+.timeline button.step.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--tint); color: var(--ink); }
+.timeline button.step:disabled { opacity: 0.5; cursor: default; }
+.timeline .changes { margin-top: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg, var(--panel)); max-height: 34vh; display: flex; flex-direction: column; }
+.timeline .changes header { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 5px 9px; border-bottom: 1px solid var(--line); font: 600 12px/1.3 var(--ui); box-shadow: none; position: static; }
+.timeline .changes pre { margin: 0; padding: 8px 10px; overflow: auto; font: 12px/1.45 var(--mono); white-space: pre-wrap; }
+/* UI step 4 (QA H10): parts and cut lines by keyboard. Names are buttons that read as text; focus shows as the accent. */
+.list button.pick, .browser button.name { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; text-align: left; border-radius: 3px; }
+.list button.pick { width: 100%; }
+.list tbody tr:focus-visible, .list tbody tr:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--tint); }
+.list button.pick:focus-visible, .browser button.name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.browser .root button.name { font-weight: 600; }
+canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* UI step 4: the Shop files panel, in the place What changed uses. */
+.timeline .shop .ask { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 10px; font-size: 13px; }
+.timeline .shop .ask input { font: 13px/1.3 var(--ui); padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); margin-left: 6px; }
+.timeline .shop .ask .why input { width: 280px; }
+.timeline .shop .made p, .timeline .shop .refusal { margin: 0; padding: 4px 10px; font-size: 13px; }
+.timeline .shop .refusal, .timeline .shop .warn { color: var(--bad); }
+/* UI step 4: the Renders panel. */
+.timeline .renders .ask { display: flex; gap: 12px; align-items: center; padding: 8px 10px; font-size: 13px; }
+.timeline .renders .pictures { display: flex; gap: 10px; padding: 8px 10px; overflow-x: auto; }
+.timeline .renders figure { margin: 0; text-align: center; }
+.timeline .renders img { height: 150px; display: block; border: 1px solid var(--line); border-radius: 4px; background: repeating-conic-gradient(var(--tint) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.timeline .renders figcaption { font: 12px/1.4 var(--ui); color: var(--muted); }
+.timeline .renders .refusal { margin: 0; padding: 4px 10px; color: var(--bad); font-size: 13px; }
+/* UI step 4: a part's menu (right-click). */
+.menu { position: fixed; z-index: 20; min-width: 210px; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; box-shadow: var(--shade), 0 6px 22px rgba(0,0,0,0.18); padding: 4px; display: flex; flex-direction: column; }
+.menu .menu-title { font: 600 11.5px/1.3 var(--ui); color: var(--muted); padding: 4px 8px 5px; border-bottom: 1px solid var(--line); margin-bottom: 3px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu button { border: 0; text-align: left; padding: 5px 8px; border-radius: 4px; background: transparent; }
+.menu button:hover, .menu button:focus { background: var(--tint); outline: none; box-shadow: inset 3px 0 0 var(--accent); }
+/* Speed (UI step 5): the note while the piece builds off the page. */
+.building { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); font: 600 12.5px/1 var(--ui); color: var(--accent); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 6px 12px; box-shadow: var(--shade); pointer-events: none; z-index: 3; }
