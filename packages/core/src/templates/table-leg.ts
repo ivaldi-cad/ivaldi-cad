@@ -48,8 +48,8 @@ export const KIND_DEFAULTS: Readonly<Record<Kind, { L: number; D: number; H: num
 };
 const LOW_Z = 1.5; // Leg tables 6: the low frame's bottom 1-1/2 off the floor, as an earlier table
 const STRETCHER_Z = 6; // Leg tables 7: 6 off the floor
-const MAX_SPAN = 60; // Leg tables 2: no open span along a sofa table's frame over 60 (an earlier 114 took one middle cross rail)
-const GUSSET_PITCH = 24; // Leg tables 3: about one gusset per 2 ft of rail on a sofa table
+const MAX_SPAN = v("LT_MAX_SPAN"); // Leg tables 2: no open span along a sofa table's frame over 60 (an earlier 114 took one middle cross rail)
+const GUSSET_PITCH = v("LT_GUSSET_PITCH"); // Leg tables 3: about one gusset per 2 ft of rail on a sofa table
 const PLAY = v("FLOOR_END_PLAY"); // R42 (Brandon 18 Nov): 1/4 off the walls at each end
 const UNDER = v("FLOOR_DEPTH_UNDER"); // R42 (Brandon 18 Nov): 1/8 under the depth between the walls
 
