@@ -1292,5 +1292,12 @@ test("Sketcher: the Line and Rectangle tools draw from two clicks", async () => 
   await view.click({ position: { x: 120, y: 120 } });
   await view.click({ position: { x: 70, y: 140 } });
   await p.getByLabel("Sketch 1: 18 points, 15 lines, arcs and circles").waitFor();
+  // Typing a size while drawing: a rectangle from one click, 2 wide and 1 high toward the pointer.
+  await sk.getByRole("button", { name: "Rectangle", exact: true }).click();
+  await view.click({ position: { x: 30, y: 30 } });
+  await view.hover({ position: { x: 90, y: 90 } });
+  await sk.getByLabel("Size while drawing").fill("2 1");
+  await sk.getByLabel("Size while drawing").press("Enter");
+  await p.getByLabel("Sketch 1: 22 points, 19 lines, arcs and circles").waitFor();
   await p.close();
 });
