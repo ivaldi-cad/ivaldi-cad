@@ -614,7 +614,8 @@ test("UX-04: the Parameters panel's refusals name each setting as its box does",
     const box = p.getByLabel(label, { exact: true });
     await box.fill(v);
     await box.press("Enter");
-    await said.waitFor();
+    // Wait for this box's own refusal: a bare waitFor met the previous box's message still on screen (CI, 15 Dec 2026).
+    await said.filter({ hasText: want }).waitFor({ timeout: 10000 });
     const t = (await said.textContent())!;
     assert.match(t, want, t);
     noSettingCodes(t);
