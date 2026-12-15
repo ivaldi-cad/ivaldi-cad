@@ -7,7 +7,7 @@
 // its outline, round holes and place are the sketch's (profile.ts), and it goes down
 // the same road as any plate with an outline.
 import { nameText, Refusal } from "./design.ts";
-import { EPS, either, isObject, knownKeys, listed, nearOrigin, num, planeFrame, readable, SMALLEST, type Said, type SketchPlane } from "./drawn-common.ts";
+import { EPS, FARTHEST, either, isObject, knownKeys, listed, nearOrigin, num, planeFrame, readable, SMALLEST, type Said, type SketchPlane } from "./drawn-common.ts";
 import { FINISH_WORDS, placement, type EndCut, type Finish, type Grain, type LinearPart, type PanelPart, type Placement, type SheetPart, type Vec3 } from "./part.ts";
 import { checkOutline, pointInPolygon, segPoints, type Outline, type P2, type Seg } from "./outlines.ts";
 import { sectionRects, STOCK, type Stock } from "./stock.ts";
@@ -53,7 +53,13 @@ export interface PlateFromSketch { kind: "plate"; name: string; stock: string; s
  * A step of the drawn list: a part (a plate or a member), a plate made from a sketch, or a sketch (WORKLIST D2), which
  * makes no part of its own.
  */
-export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch;
+export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch | DrawnExtrude;
+/**
+ * A sketch pushed into a solid (WORKLIST C1, docs/superpowers/specs/2026-12-13-extrude-design.md section 3): `distance` inches
+ * away from the viewer, toward, or half each way. "new" starts a modelled part; "join" and "cut" change the "new" extrude
+ * named by `into`, which comes earlier. No part of its own yet: the server builds the solid (brep extrudeFeatures).
+ */
+export interface DrawnExtrude { kind: "extrude"; name: string; sketch: string; distance: number; way?: "away" | "toward" | "both"; op?: "new" | "join" | "cut"; into?: string; off?: boolean }
 /** Is this step a plate made from a sketch (it names one), rather than one drawn by the plate form? */
 export const isFromSketch = (d: DrawnStep): d is PlateFromSketch => d.kind === "plate" && Object.hasOwn(d, "sketch");
 /** Only the plates of a drawn list drawn by the plate form (the sketch and the plate sheet draw these), none made from a sketch. */
@@ -76,6 +82,7 @@ const GRAINS: Grain[] = ["lengthwise", "vertical", "chevron", "diagonal"];
 // QA BUG-09: the keys each entry may have. Anything else is a misspelling (a "hole" for "holes" would send a plate to
 // the laser without its holes), refused by name with the key it most likely means.
 const PLATE_KEYS = ["kind", "name", "stock", "plane", "at", "w", "h", "r", "holes", "slots", "finish", "color", "assembly", "toward", "chamfer", "notches", "shape", "grain", "sketch", "off"] as const;
+const EXTRUDE_KEYS = ["kind", "name", "sketch", "distance", "way", "op", "into", "off"] as const;
 const MEMBER_KEYS = ["kind", "name", "stock", "from", "to", "turn", "finish", "color", "assembly", "ends", "off"] as const;
 const HOLE_KEYS = ["x", "y", "d"] as const, SLOT_KEYS = ["x", "y", "w", "h", "r"] as const;
 const NOTCH_KEYS = ["edge", "at", "w", "depth"] as const, CORNER_KEYS = ["x", "y", "r"] as const;
@@ -95,7 +102,7 @@ const SLOT_SAID: Said = {
 const NOTCH_SAID: Said = { deep: ["depth"], wide: ["w"], width: ["w"] };
 const CORNER_SAID: Said = { radius: ["r"], rad: ["r"] };
 /** Every key a drawn plate, member or sketch may have, for a step whose kind is missing or wrong. */
-const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS])];
+const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS])];
 
 /**
  * Checks the "drawn" list of a design file against a rule set (the laser sheet), Gerarden's by default; throws a Refusal
@@ -107,12 +114,12 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
   // sketch shares the name space (a plate made from it names it), so each name keeps the kind of step it came from.
   const names = new Map<string, { name: string; kind: DrawnStep["kind"] }>();
   // QA CODE-06: each kind counted on its own, so the first member is member 1 wherever it sits in the list.
-  const count = { plate: 0, member: 0, sketch: 0 };
+  const count = { plate: 0, member: 0, sketch: 0, extrude: 0 };
   list.forEach((x, i) => {
     const d = x as Record<string, unknown>;
     const at = `Drawn part ${i + 1}`;
     if (!isObject(d)) throw new Refusal(`${at} must be an object.`);
-    if (d.kind !== "plate" && d.kind !== "member" && d.kind !== "sketch") {
+    if (d.kind !== "plate" && d.kind !== "member" && d.kind !== "sketch" && d.kind !== "extrude") {
       // QA F7: a misspelt "kind" is named as any misspelt key is; a part with none is told what it can be.
       knownKeys(at, "it", d, PART_KEYS);
       if (d.kind === undefined || d.kind === null) throw new Refusal(`${at} has no kind; it is a "plate", a "member" or a "sketch".`);
@@ -140,6 +147,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
     // A turned-off step builds nothing, so it is checked when it is turned on (a plate that names it says so, sketchBefore).
     if (d.off === true) return;
     if (kind === "sketch") { checkSketch(what, d); return; }
+    if (kind === "extrude") { checkExtrude(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
     if (d.kind === "member") { checkMember(what, d); return; }
     knownKeys(what, "a drawn plate", d, PLATE_KEYS, PLATE_SAID);
     // The steps before it are checked; a plate made from a sketch finds its sketch among them.
@@ -320,6 +328,23 @@ function checkFromSketch(what: string, d: Record<string, unknown>, before: reado
   }
 }
 
+/** An extrude: its sketch is a closed one before it, its distance a size, and a join or cut names the new extrude it changes. */
+function checkExtrude(what: string, d: Record<string, unknown>, before: readonly DrawnStep[], after: readonly unknown[]): void {
+  knownKeys(what, "an extrude", d, EXTRUDE_KEYS, { depth: ["distance"], length: ["distance"], thickness: ["distance"], mode: ["op"], direction: ["way"], target: ["into"] });
+  const sketch = sketchBefore(what, d.sketch as string, before, after);
+  profileOf(sketch); // a sketch that is not closed steel is refused by name, as a plate made from it is
+  const dist = d.distance;
+  if (typeof dist !== "number" || !(dist > 0)) throw new Refusal(`${what}: "distance" is how far it is pushed, in inches, more than 0.`);
+  if (dist > FARTHEST) throw new Refusal(`${what}: pushed more than ${FARTHEST} in; keep every drawn part within ${FARTHEST} in of the origin.`);
+  if (d.way !== undefined && d.way !== "away" && d.way !== "toward" && d.way !== "both") throw new Refusal(`${what}: "way" is "away", "toward" or "both", not ${JSON.stringify(d.way)}.`);
+  const op = d.op ?? "new";
+  if (op !== "new" && op !== "join" && op !== "cut") throw new Refusal(`${what}: "op" is "new", "join" or "cut", not ${JSON.stringify(d.op)}.`);
+  if (op === "new") { if (d.into !== undefined) throw new Refusal(`${what} starts a new part, so it has no "into"; use "join" or "cut" to change one.`); return; }
+  const into = before.find((x) => x.name === d.into);
+  if (typeof d.into !== "string" || !into || into.kind !== "extrude" || (into.op ?? "new") !== "new") throw new Refusal(`${what}: a ${op} changes a new extrude before it; "into" is ${d.into === undefined ? "missing" : JSON.stringify(d.into)}.`);
+  if (into.off === true) throw new Refusal(`${what} is a ${op} into ${JSON.stringify(into.name)}, which is turned off; turn it on, or turn this off too.`);
+}
+
 /** The sketch a plate is made from: the step before it with exactly that name. Throws a Refusal saying why there is none. */
 function sketchBefore(what: string, name: string, before: readonly DrawnStep[], after: readonly unknown[]): DrawnSketch {
   const sk = `"${name}"`;
@@ -363,7 +388,7 @@ export function drawnName(d: Pick<DrawnPlate, "name" | "w" | "h">): string {
  */
 export function drawnParts(list: readonly DrawnStep[], firstId: number): (SheetPart | PanelPart | LinearPart)[] {
   return list.flatMap((d, i): (SheetPart | PanelPart | LinearPart)[] => {
-    if (d.kind === "sketch" || (d as { off?: boolean }).off === true) return [];
+    if (d.kind === "sketch" || d.kind === "extrude" || (d as { off?: boolean }).off === true) return [];
     const id = `d${firstId + i}`, role = `drawn.${i + 1}`;
     if (d.kind === "member") return [memberPart(d, id, role)];
     if (isFromSketch(d)) return [sketchPlatePart(d, list, id, role)];
