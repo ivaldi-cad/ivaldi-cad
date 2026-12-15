@@ -386,12 +386,22 @@ test("a build error is an alert", async () => {
   await p.close();
 });
 
-/** Wait until the status line says exactly this, read in the page in one step (the line clears itself after 4 s). */
-const said = (p: Page, text: string) => p.waitForFunction((t) => document.querySelector("[role=status][data-news]")?.textContent === t, text, { timeout: 30000 });
+/**
+ * Record every text the status line shows, as it is set. The line clears itself 4 s after it shows, and a page busy drawing 3D in software
+ * can go over 4 s between two polls, so a wait on "the line says this now" missed it and timed out (CI test (3), 15 Dec 2026).
+ * The observer runs right after each change, so the history cannot miss a text.
+ */
+const watchNews = (p: Page) => p.evaluate(() => {
+  const el = document.querySelector("[role=status][data-news]")!, seen: string[] = [];
+  (window as unknown as { __news: string[] }).__news = seen;
+  new MutationObserver(() => { if (el.textContent) seen.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
+});
+/** Wait until the status line has said exactly this (it is in the history, whether or not it is still showing). */
+const said = (p: Page, text: string) => p.waitForFunction((t) => (window as unknown as { __news?: string[] }).__news?.includes(t), text, { timeout: 30000 });
 
 test("the news after Make it a part, Update the part and Take out is in one status line", async () => {
   const p = await open();
-  const news = p.locator("[role=status][data-news]");
+  await watchNews(p);
   await p.locator("[data-draw-plate]").click();
   await p.getByRole("button", { name: "Make it a part" }).click();
   await p.locator(".sketch .drawn").waitFor();
