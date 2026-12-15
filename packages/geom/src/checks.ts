@@ -1220,7 +1220,7 @@ function drawerChecks(solids: Solid[], items: ItemPart[], rules: readonly (reado
   // R53: the box from the plates and the opening; its depth one Brandon orders, on a slide of the same length, the deepest that fits.
   const r53: string[] = [];
   const sizes: string[] = [];
-  const DEPTHS = [12, 15, 18, 21];
+  const DEPTHS = Object.keys(SLIDE_BLANKS).map(Number);
   for (const d of faces) {
     const box = items.find((i) => i.role === `drawer.${d.key}.box`), slide = items.find((i) => i.role === `drawer.${d.key}.slides`);
     const pl = solids.find((q) => q.role === `drawer.${d.key}.plate.L`), pr = solids.find((q) => q.role === `drawer.${d.key}.plate.R`);

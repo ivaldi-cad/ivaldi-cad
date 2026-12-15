@@ -1044,7 +1044,7 @@ function readDoor(x: unknown, bay: number, w: number, open: number): DoorSpec {
 }
 
 /** The drawer box depths Brandon orders, each with its Blum slide of the same length (R15, R53). */
-export const BOX_DEPTHS = [12, 15, 18, 21] as const;
+export const BOX_DEPTHS: readonly number[] = Object.keys(SLIDE_BLANKS).map(Number).sort((a, b) => a - b);
 /**
  * The drawer box depth for a case (R53; Dave, 2026-12-08, 5c Q1 a): the deepest of 12, 15, 18, 21 whose box fits
  * from the back of the face frame to the back of the back frame (D - 5; it runs between the back drawer rails, as
