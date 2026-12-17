@@ -35,4 +35,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:npm_config_offline = 'true'
           node --test tests/desktop-launch.test.mjs
+      - name: Build the internal installer
+        run: node packages/desktop/package-installer.mjs
+      - name: Install, launch and uninstall
+        env:
+          IVALDI_SMOKE_BROWSER: msedge
+        run: node packages/desktop/smoke-installer.mjs
       # Public artifact upload waits for the release and redistribution decision.

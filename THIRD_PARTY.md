@@ -189,6 +189,8 @@ lightningcss, which is MPL-2.0, a licence the brief does not allow (8 Dec 2026).
 
 | Program | Version | Licence | Where | Why |
 |---|---|---|---|---|
+| Node.js | 24.24.0 LTS | MIT and bundled third-party notices | Windows internal-test installer, `runtime/LICENSE.txt` | runs the offline app |
+| Inno Setup | 7.1.1 | Inno Setup License (BSD-style) | Windows internal-test installer, `Inno Setup License.txt` | portable build compiler and generated setup/uninstaller |
 | Blender | 4.5.10 LTS, pinned in winget | GPL | office PC; cloud sessions (`/opt/blender`, installed by the cloud setup, checksum checked) | approval renders (D3) |
 | Microsoft Edge | as installed | Microsoft | office PC | Phase 0 PDF and picture tests only |
 | Python | 3.10.6, already installed | PSF | office PC | runs the DXF and zip read-back in the tests |

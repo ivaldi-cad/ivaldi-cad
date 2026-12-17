@@ -8,6 +8,7 @@ const ENTRY = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(ENTRY), "../..");
 const DIST = path.join(ROOT, "packages/app/dist");
 const OFFLINE = path.join(ROOT, ".ivaldi-offline");
+const INSTALLED = path.join(ROOT, ".ivaldi-installed");
 // The same .env that npm run app reads (IVALDI_DATA, IVALDI_BACKUP, PORT); a value already in the environment wins.
 try { process.loadEnvFile(path.join(ROOT, ".env")); } catch (e) { if (e?.code !== "ENOENT") throw e; }
 
@@ -59,7 +60,9 @@ function prepareOfflinePackage() {
 export async function launch({ port = Number(process.env.PORT ?? 5178), open = true, rebuild = false } = {}) {
   if (fs.existsSync(OFFLINE)) {
     for (const file of ["index.html", "app.js", "style.css", "favicon.svg", "worker.js"]) {
-      if (!fs.existsSync(path.join(DIST, file))) throw new Error("The offline package is incomplete. Extract the whole ZIP again.");
+      if (!fs.existsSync(path.join(DIST, file))) {
+        throw new Error(fs.existsSync(INSTALLED) ? "The installed app is incomplete. Run Ivaldi CAD Setup again." : "The offline package is incomplete. Extract the whole ZIP again.");
+      }
     }
     prepareOfflinePackage();
   } else {
@@ -82,6 +85,9 @@ if (process.argv[1] === ENTRY) {
   try {
     const [major, minor] = process.versions.node.split(".").map(Number);
     if (major < 22 || (major === 22 && minor < 18)) throw new Error("Install Node.js 22.18 or newer from nodejs.org.");
+    if (fs.existsSync(INSTALLED) && !process.env.IVALDI_DATA?.trim()) {
+      process.env.IVALDI_DATA = path.join(process.env.LOCALAPPDATA, "Ivaldi CAD", "data");
+    }
     const { server, url } = await launch({ rebuild: true, open: !process.argv.includes("--no-browser") });
     console.log(server ? `Ivaldi CAD is running at ${url}\nKeep this window open while you work. Close it to stop.` : `Ivaldi CAD is already running at ${url}. Opened it; this window can close.`);
   } catch (e) { console.error(`Ivaldi CAD could not start: ${e.message}`); process.exitCode = 1; }
