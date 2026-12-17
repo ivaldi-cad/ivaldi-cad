@@ -307,8 +307,8 @@ header .icon svg { width: 18px; height: 18px; }
 .toolbar .xbtn { min-width: 64px; }
 .toolbar .pair button.tool { border-radius: 6px; border-left: 1px solid transparent; }
 .toolbar .pair { margin-left: 0; gap: 2px; }
-.toolbar select[aria-label="Show"] { max-width: 150px; }
-.toolbar input[type=range] { width: 90px; }
+.toolbar select[aria-label="Show"] { max-width: 120px; }
+.toolbar input[type=range] { width: 56px; }
 /* The Measure readout floats over the view's top left, so a long reading never grows the ribbon. */
 .toolbar .readout { position: absolute; left: 252px; top: calc(100% + 8px); margin: 0; padding: 5px 10px; white-space: nowrap; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--raised); font-variant-numeric: tabular-nums; }
 /* Narrow windows (RESP-01): the ribbon's tools sit icon beside word in one scrolling row, so the side panel keeps its room. */
