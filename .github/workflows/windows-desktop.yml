@@ -1,0 +1,36 @@
+name: Windows desktop
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Test the Windows launcher from a clean checkout
+        run: |
+          npm.cmd ci --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test tests/desktop-launch.test.mjs
+      - name: Build the offline ZIP
+        run: node packages/desktop/package-windows.mjs
+      - name: Extract and smoke test the ZIP
+        run: |
+          $env:IVALDI_WINDOWS_PACKAGE = Join-Path $env:RUNNER_TEMP 'Ivaldi CAD offline'
+          Expand-Archive -LiteralPath out/desktop/ivaldi-cad-windows.zip -DestinationPath $env:IVALDI_WINDOWS_PACKAGE
+          $env:npm_config_offline = 'true'
+          node --test tests/desktop-launch.test.mjs
+      # Public artifact upload waits for the release and redistribution decision.
