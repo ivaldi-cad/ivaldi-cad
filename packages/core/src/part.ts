@@ -14,6 +14,7 @@ import { v } from "./constants.ts";
 import { outlineArea, type Outline } from "./outlines.ts";
 import type { FlatPattern } from "./flat.ts";
 import type { SheetGeom } from "./sheet.ts";
+import { Refusal } from "./refusal.ts";
 
 export type Vec3 = readonly [number, number, number];
 export interface Placement { o: Vec3; x: Vec3; y: Vec3 }
@@ -195,6 +196,12 @@ export const WEIGHT_NOTE = `${WEIGHT_COVERS}: bought items (glass, drawer boxes,
 /** Whether weight() knows a part's weight: steel and wood yes, a bought item no (it has no sourced weight). */
 export const isWeighed = (part: Part): boolean => part.shape !== "item";
 
+/** A developed blank alone cannot stand in for the folded shape in an export. */
+export function requireFoldedGeometry(parts: readonly Part[]): void {
+  const bent = parts.find((p) => p.shape === "sheet" && p.sheetMetal);
+  if (bent) throw new Refusal(`Folded geometry for ${bent.name} is unavailable. Use the Shop laser DXF for the developed flat.`);
+}
+
 /** Weight in lb from the true section (sharp corners). A bought item counts 0: it has no sourced weight (see WEIGHT_NOTE). */
 export function weight(part: Part): number {
   if (part.shape === "item") return 0; // no sourced weight: not counted, and every total says "steel and wood only"
@@ -220,6 +227,7 @@ export function weight(part: Part): number {
     return (sectionArea(s) * (part.length - lost) - notched) * density(s);
   }
   if (part.shape === "sheet") {
+    if (part.sheetMetal && s.kind === "sheet") return part.sheetMetal.flat.area * s.t * density(s);
     // The steel that is there: its outline, or its rectangle less the round corners and half-round notches, less its
     // holes and slots. A drawn plate's shaped outline (END-RESULT B9) keeps its round holes and slots as holes and slots.
     const cut = part.holes.reduce((n, o) => n + Math.PI * o.d ** 2 / 4, 0) + (part.slots ?? []).reduce((n, o) => n + o.w * o.h - (4 - Math.PI) * o.r ** 2, 0);

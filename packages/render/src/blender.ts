@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { bedPicket, buildDesign, checkDesign, templateKind, type Design, type PanelPart, type Part } from "@gerarden-cad/core";
+import { bedPicket, buildDesign, checkDesign, requireFoldedGeometry, templateKind, type Design, type PanelPart, type Part } from "@gerarden-cad/core";
 import { LOOKS, isSolid, mesh } from "@gerarden-cad/geom";
 import { INCH } from "@gerarden-cad/shop";
 import { checkFits, FRAME_SIZE, frameSizeFor, framingBox, SENSOR_MM, showSide, viewCamera, type Box, type Side, type Vec3, type View } from "./framing.ts";
@@ -320,6 +320,7 @@ export function boughtLeftOut(parts: readonly Part[]): string[] {
 
 /** The render model of a design's parts, the GLB Blender reads: the solids and the bought parts that show (model.ts). */
 export function partsGlb(parts: readonly Part[], name: string): Uint8Array {
+  requireFoldedGeometry(parts);
   return meshGlb(renderMeshes(parts).meshes, name, LOOKS);
 }
 

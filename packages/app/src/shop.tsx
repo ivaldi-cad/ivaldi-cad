@@ -4,7 +4,7 @@
 import { useState } from "preact/hooks";
 import { ask } from "./words.ts";
 
-interface Made { ok: boolean; dir?: string; files?: string[]; backup?: { ok: boolean; message: string }; refusal?: string }
+interface Made { ok: boolean; dir?: string; files?: string[]; notes?: string[]; backup?: { ok: boolean; message: string }; refusal?: string }
 
 export function ShopPanel({ saved, name, onClose }: { saved: string; name: string; onClose: () => void }) {
   const [by, setBy] = useState(() => { try { return localStorage.getItem("ivaldi.by") ?? ""; } catch { return ""; } });
@@ -28,6 +28,7 @@ export function ShopPanel({ saved, name, onClose }: { saved: string; name: strin
       {made && (made.ok
         ? <div class="made">
             <p>Made in the data folder, in <b>{made.dir}</b>{made.backup && !made.backup.ok ? <span class="warn"> (backup missed: {made.backup.message})</span> : null}:</p>
+            {made.notes?.map((note) => <p key={note}>{note}</p>)}
             <pre>{(made.files ?? []).join("\n")}</pre>
           </div>
         : <p class="refusal" role="alert">Not made: {made.refusal}</p>)}

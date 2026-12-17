@@ -2,8 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import bends from "../../core/src/bends.json" with { type: "json" };
-import { bendNote, bendRow, flatPattern, loadBendTable, sheetGeom } from "@gerarden-cad/core";
+import { bendNote, bendRow, buildDesign, flangePart, flatPattern, loadBendTable, SCHEMA, sheetGeom } from "@gerarden-cad/core";
 import { dxfText, flatProfile } from "../src/dxf.ts";
+import { laserPack } from "../src/laser.ts";
+import { glb } from "../src/glb.ts";
+import { stl } from "../src/stl.ts";
 
 const table = loadBendTable(bends);
 const row = bendRow(table, "steel", 0.0598);
@@ -33,4 +36,23 @@ test("a tall flat is turned with its bend lines, so each line stays on its bend"
 test("the bend note says published numbers, not calibrated, and a calibrated row says so", () => {
   assert.match(bendNote(table), /published numbers, not calibrated/);
   assert.match(bendNote(table, true), /calibrated from a test bend/);
+});
+
+test("the laser pack groups identical bent parts and refuses conflicting bend instructions or provenance", () => {
+  const { design, parts: [base] } = buildDesign({ schema: SCHEMA, template: "blank@1", customer: "Test", job: "Bends", item: "Tray", version: "v1", qty: 1, params: {}, overrides: [],
+    drawn: [{ kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, row.t], w: 12, h: 6 }] });
+  const bottom = { edge: "bottom", height: 2, angle: 90, way: "up" } as const;
+  const make = (part: ReturnType<typeof flangePart>, qty = 1) => ({ design, parts: [part], qty });
+  const up = flangePart(base!, [bottom], table);
+  const down = flangePart(base!, [{ ...bottom, way: "down" }], table);
+  const source = flangePart(base!, [bottom], { ...table, name: "Synthetic alternative table" });
+  const back = { edge: "top", height: 1, angle: 45, way: "down" } as const;
+  const [file] = laserPack([make(up), make(up)]).files;
+  assert.equal(file!.qty, 2);
+  assert.match(file!.text, /\r\nUP 90\r\n/);
+  assert.throws(() => laserPack([make(up, 2), make(down)]), /Two different laser parts/);
+  assert.throws(() => laserPack([make(up), make(source)]), /Two different laser parts/);
+  assert.equal(laserPack([make(flangePart(base!, [bottom, back], table)), make(flangePart(base!, [back, bottom], table))]).files[0]!.qty, 2);
+  assert.throws(() => glb([up], "Tray"), /Folded geometry/);
+  assert.throws(() => stl([up], "Tray"), /Folded geometry/);
 });

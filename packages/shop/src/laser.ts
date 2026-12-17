@@ -3,7 +3,7 @@
 // a ProNest_Part_List.csv with the Gorilla Tables columns, and a zip of it all.
 // Nothing is written if any part has a web of steel too thin to cut.
 import { decimal, Refusal, stock, type Design, type Part, type SheetPart } from "@gerarden-cad/core";
-import { dxfText, MIN_WEB, profile, thinnestWeb, type Profile, type Web } from "./dxf.ts";
+import { dxfText, flatProfile, MIN_WEB, profile, thinnestWeb, type Profile, type Web } from "./dxf.ts";
 import { csvCell } from "./csvcell.ts";
 
 export interface JobPiece { design: Design; parts: Part[]; qty?: number }
@@ -53,10 +53,15 @@ export function laserPack(pieces: JobPiece[], folder?: string): LaserPack {
       if (/[\\/:*?"<>|]/.test(p.laser)) {
         throw new Refusal(`The laser name "${p.laser}" (${p.name}) has a character a file name cannot hold (a slash, backslash, colon, ?, *, <, >, | or quote): give it a name without one. No laser files were written.`);
       }
-      const pr = profile(p);
+      const bent = p.sheetMetal;
+      const pr = bent ? flatProfile(bent.flat, bent.bendNote) : profile(p);
       const web = thinnestWeb(pr);
       if (web.web < MIN_WEB - 1e-9) throw new Refusal(thinText(p.name, web));
-      const key = `${p.laser}|${p.stock}|${sig(pr)}`;
+      const bendKey = bent ? JSON.stringify([
+        bent.flat.bends.map((b, i) => JSON.stringify([pr.marks![i], b.angle])).sort(),
+        bent.bendNote, bent.geom.row,
+      ]) : "";
+      const key = JSON.stringify([p.laser, p.stock, sig(pr), bendKey]);
       const g = groups.get(key);
       if (g) { g.qty += n; continue; }
       const s = stock(p.stock);
@@ -66,9 +71,16 @@ export function laserPack(pieces: JobPiece[], folder?: string): LaserPack {
   const files = [...groups.values()];
   // One line, whatever the names hold: a line break in a name could otherwise write DXF sections of its own (QA 2026-12-09, H3).
   const comment = `Ivaldi CAD. ${first.customer}, ${first.job}. Inches, layer 0 is cut.`.replace(/[\u0000-\u001f\u007f]+/g, " ");
+  const stems = new Map<string, boolean>();
   for (const g of files) {
     // A shop standard part keeps the size its own file is named with (the gusset's "3.72 x 1"); the CSV keeps the true size.
-    g.name = `${g.part} ${g.fileSize ?? `${nameSize(g.profile.long)} x ${nameSize(g.profile.short)}`} - ${gaugeText(g.stock)} - QTY ${g.qty}.dxf`;
+    const stem = `${g.part} ${g.fileSize ?? `${nameSize(g.profile.long)} x ${nameSize(g.profile.short)}`} - ${gaugeText(g.stock)}`;
+    const key = stem.toLowerCase();
+    const bent = g.profile.marks !== undefined;
+    // A different quantity cannot distinguish two bend instructions for the same named blank.
+    if (stems.has(key) && (bent || stems.get(key))) throw new Refusal(`Two different laser parts would both be called "${stem}": give one of them its own name.`);
+    stems.set(key, bent);
+    g.name = `${stem} - QTY ${g.qty}.dxf`;
     g.text = dxfText(g.profile, comment);
   }
   const names = new Set<string>();

@@ -16,6 +16,10 @@ import { checkSketch, SKETCH_KEYS, type DrawnSketch } from "./sketch.ts";
 import { profileOf } from "./profile.ts";
 import { GERARDEN } from "./rules/gerarden.ts";
 import type { RuleSet } from "./rules/load.ts";
+import bends from "./bends.json" with { type: "json" };
+import { loadBendTable } from "./bend.ts";
+import { flangePart } from "./flange-part.ts";
+import type { Flange } from "./sheet.ts";
 
 export { planeFrame, type SketchPlane } from "./drawn-common.ts";
 export interface DrawnHole { x: number; y: number; d: number }
@@ -53,7 +57,10 @@ export interface PlateFromSketch { kind: "plate"; name: string; stock: string; s
  * A step of the drawn list: a part (a plate or a member), a plate made from a sketch, or a sketch (WORKLIST D2), which
  * makes no part of its own.
  */
-export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch | DrawnExtrude | DrawnRevolve;
+export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch | DrawnExtrude | DrawnRevolve | DrawnFlange;
+/** A bend added to an earlier plate. The developed flat is derived at build time. */
+export interface DrawnFlange extends Flange { kind: "flange"; name: string; plate: string; off?: boolean }
+const publishedBends = loadBendTable(bends);
 /**
  * A sketch pushed into a solid (WORKLIST C1, docs/superpowers/specs/2026-12-13-extrude-design.md section 3): `distance` inches
  * away from the viewer, toward, or half each way. "new" starts a modelled part; "join" and "cut" change the "new" extrude
@@ -89,6 +96,7 @@ const GRAINS: Grain[] = ["lengthwise", "vertical", "chevron", "diagonal"];
 const PLATE_KEYS = ["kind", "name", "stock", "plane", "at", "w", "h", "r", "holes", "slots", "finish", "color", "assembly", "toward", "chamfer", "notches", "shape", "grain", "sketch", "off"] as const;
 const EXTRUDE_KEYS = ["kind", "name", "sketch", "distance", "way", "op", "into", "off"] as const;
 const REVOLVE_KEYS = ["kind", "name", "sketch", "axis", "angle", "op", "into", "off"] as const;
+const FLANGE_KEYS = ["kind", "name", "plate", "edge", "height", "angle", "way", "from", "to", "off"] as const;
 const MEMBER_KEYS = ["kind", "name", "stock", "from", "to", "turn", "finish", "color", "assembly", "ends", "off"] as const;
 const HOLE_KEYS = ["x", "y", "d"] as const, SLOT_KEYS = ["x", "y", "w", "h", "r"] as const;
 const NOTCH_KEYS = ["edge", "at", "w", "depth"] as const, CORNER_KEYS = ["x", "y", "r"] as const;
@@ -108,7 +116,7 @@ const SLOT_SAID: Said = {
 const NOTCH_SAID: Said = { deep: ["depth"], wide: ["w"], width: ["w"] };
 const CORNER_SAID: Said = { radius: ["r"], rad: ["r"] };
 /** Every key a drawn plate, member or sketch may have, for a step whose kind is missing or wrong. */
-const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS, ...REVOLVE_KEYS])];
+const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS, ...REVOLVE_KEYS, ...FLANGE_KEYS])];
 
 /**
  * Checks the "drawn" list of a design file against a rule set (the laser sheet), Gerarden's by default; throws a Refusal
@@ -120,12 +128,12 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
   // sketch shares the name space (a plate made from it names it), so each name keeps the kind of step it came from.
   const names = new Map<string, { name: string; kind: DrawnStep["kind"] }>();
   // QA CODE-06: each kind counted on its own, so the first member is member 1 wherever it sits in the list.
-  const count = { plate: 0, member: 0, sketch: 0, extrude: 0, revolve: 0 };
+  const count = { plate: 0, member: 0, sketch: 0, extrude: 0, revolve: 0, flange: 0 };
   list.forEach((x, i) => {
     const d = x as Record<string, unknown>;
     const at = `Drawn part ${i + 1}`;
     if (!isObject(d)) throw new Refusal(`${at} must be an object.`);
-    if (d.kind !== "plate" && d.kind !== "member" && d.kind !== "sketch" && d.kind !== "extrude" && d.kind !== "revolve") {
+    if (d.kind !== "plate" && d.kind !== "member" && d.kind !== "sketch" && d.kind !== "extrude" && d.kind !== "revolve" && d.kind !== "flange") {
       // QA F7: a misspelt "kind" is named as any misspelt key is; a part with none is told what it can be.
       knownKeys(at, "it", d, PART_KEYS);
       if (d.kind === undefined || d.kind === null) throw new Refusal(`${at} has no kind; it is a "plate", a "member" or a "sketch".`);
@@ -154,6 +162,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
     if (d.off === true) return;
     if (kind === "sketch") { checkSketch(what, d); return; }
     if (kind === "extrude" || kind === "revolve") { checkExtrude(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
+    if (kind === "flange") { checkFlange(what, d, list.slice(0, i) as DrawnStep[], rules); return; }
     if (d.kind === "member") { checkMember(what, d); return; }
     knownKeys(what, "a drawn plate", d, PLATE_KEYS, PLATE_SAID);
     // The steps before it are checked; a plate made from a sketch finds its sketch among them.
@@ -400,8 +409,14 @@ export function drawnName(d: Pick<DrawnPlate, "name" | "w" | "h">): string {
  * and role of its place in the list (spec section 10, call 5), so a sketch put in or taken out moves no part's name.
  */
 export function drawnParts(list: readonly DrawnStep[], firstId: number): (SheetPart | PanelPart | LinearPart)[] {
+  const flanges = new Map<string, DrawnFlange[]>();
+  for (const d of list) if (d.kind === "flange" && d.off !== true) {
+    const group = flanges.get(d.plate) ?? [];
+    group.push(d);
+    flanges.set(d.plate, group);
+  }
   return list.flatMap((d, i): (SheetPart | PanelPart | LinearPart)[] => {
-    if (d.kind === "sketch" || d.kind === "extrude" || d.kind === "revolve" || (d as { off?: boolean }).off === true) return [];
+    if (d.kind === "sketch" || d.kind === "extrude" || d.kind === "revolve" || d.kind === "flange" || d.off === true) return [];
     const id = `d${firstId + i}`, role = `drawn.${i + 1}`;
     if (d.kind === "member") return [memberPart(d, id, role)];
     if (isFromSketch(d)) return [sketchPlatePart(d, list, id, role)];
@@ -411,12 +426,35 @@ export function drawnParts(list: readonly DrawnStep[], firstId: number): (SheetP
       return [{ ...plateBase(d, id, role, d.w, d.h), shape: "panel", finish: d.finish ?? "stain per job", ...(d.color ? { color: d.color } : {}), process: "wood shop", orderedBy: "Brandon",
         place: planeFrame(d.plane, d.at, s.t, d.toward === true), grain: d.grain!, mirrored: false }];
     }
-    const t = s.kind === "sheet" ? s.t : 0;
-    const outline = drawnOutline(d);
-    return [sheetPart(d, id, role, {
-      w: d.w, h: d.h, r: outline ? 0 : d.r ?? 0, place: planeFrame(d.plane, d.at, t, d.toward === true),
-      holes: (d.holes ?? []).map((o) => ({ ...o })), slots: (d.slots ?? []).map((o) => ({ ...o })), ...(outline ? { outline } : {}),
-    })];
+    const base = formPlatePart(d, id, role);
+    const group = flanges.get(d.name);
+    return [group ? flangePart(base, group.map(flangeSpec), publishedBends) : base];
+  });
+}
+
+const flangeSpec = ({ edge, height, angle, way, from, to }: Flange): Flange => ({ edge, height, angle, way, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) });
+
+function checkFlange(what: string, d: Record<string, unknown>, before: readonly DrawnStep[], rules: RuleSet): void {
+  knownKeys(what, "a flange", d, FLANGE_KEYS);
+  const target = before.find((s) => s.name === d.plate);
+  if (target?.kind !== "plate" || target.off || isFromSketch(target)) {
+    throw new Refusal(`${what}: a flange needs an earlier active plate drawn as a plain rectangle. Its plate is ${d.plate === undefined ? "missing" : JSON.stringify(d.plate)}.`);
+  }
+  if (STOCK.get(target.stock)?.kind !== "sheet") throw new Refusal(`${what}: flanges need a plate made of solid laser-cut steel.`);
+  for (const k of ["from", "to"] as const) if (d[k] !== undefined && !num(d[k])) throw new Refusal(`${what}: "${k}" must be a number.`);
+  const prior = before.filter((s): s is DrawnFlange => s.kind === "flange" && !s.off && s.plate === target.name);
+  const sameEdge = prior.find((s) => s.edge === d.edge);
+  if (sameEdge) throw new Refusal(`${what}: the ${sameEdge.edge} edge already has the flange "${sameEdge.name}".`);
+  flangePart(formPlatePart(target, target.name, target.name), [...prior, d as unknown as DrawnFlange].map(flangeSpec), publishedBends, rules);
+}
+
+function formPlatePart(d: DrawnPlate, id: string, role: string): SheetPart {
+  const s = STOCK.get(d.stock);
+  const t = s?.kind === "sheet" ? s.t : 0;
+  const outline = drawnOutline(d);
+  return sheetPart(d, id, role, {
+    w: d.w, h: d.h, r: outline ? 0 : d.r ?? 0, place: planeFrame(d.plane, d.at, t, d.toward === true),
+    holes: (d.holes ?? []).map((o) => ({ ...o })), slots: (d.slots ?? []).map((o) => ({ ...o })), ...(outline ? { outline } : {}),
   });
 }
 

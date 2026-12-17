@@ -23,7 +23,7 @@ import { failed, runChecks } from "@gerarden-cad/geom";
 import { SCRATCH_TEMPLATE, approvalName, approvalSet, hasShopSet, renderCover, setName, shopDrawingSet } from "@gerarden-cad/drawings";
 import { renameSettled } from "./rename-settled.ts";
 import { backupJob, journalFile, jobName, recordCheck, recordDesign, recordOutput } from "../packages/server/src/journal.ts";
-import { cutListCSV, exportsOf, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, zip, shopRunText, type Piece, type ShopRun } from "@gerarden-cad/shop";
+import { cutListCSV, exportName, exportsOf, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, zip, shopRunText, type Piece, type ShopRun } from "@gerarden-cad/shop";
 
 const refuse = (msg: string): never => { console.error(msg); process.exit(2); };
 const EM = String.fromCharCode(0x2014);
@@ -125,7 +125,14 @@ try {
   const o = orderLists(pieces);
   put(`${job} - Steel list (Kyle and Tone).csv`, orderCSV(o.kyleTone));
   put(`${job} - Buy list (Brandon).csv`, orderCSV(o.brandon));
+  const flatOnly = new Set(pieces.filter((pc) => pc.parts.some((p) => p.shape === "sheet" && p.sheetMetal)));
   for (const pc of pieces) {
+    if (flatOnly.has(pc)) {
+      const d = pc.design;
+      put(path.join("Exports", `${exportName(d)}.design.json`), JSON.stringify(d, null, 2) + "\n", pc);
+      notes.push(`Folded geometry is unavailable for ${d.item}, so this run omits its 3D exports and drawing sets. It includes the developed laser DXF.`);
+      continue;
+    }
     const e = await exportsOf(pc.design);
     put(path.join("Exports", `${e.base}.step`), Buffer.from(e.step), pc);
     put(path.join("Exports", `${e.base}.glb`), Buffer.from(e.glb), pc);
@@ -133,6 +140,7 @@ try {
     put(path.join("Exports", `${e.base}.design.json`), e.json, pc);
   }
   for (const pc of pieces) {
+    if (flatOnly.has(pc)) continue;
     if (!hasShopSet(pc.design.template)) {
       notes.push(`No drawing set for ${pc.design.item}: sets are only laid out for picket beds, consoles, bars, tables and designs drawn from scratch so far.`);
       continue;

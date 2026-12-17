@@ -1,5 +1,5 @@
+import type { Drawn, DrawnExtrude, DrawnFlange, DrawnRevolve } from "@gerarden-cad/core/drawn";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
-import { type Drawn, type DrawnExtrude, type DrawnRevolve } from "@gerarden-cad/core/drawn";
 import { fraction } from "@gerarden-cad/core/units";
 import { shownName } from "@gerarden-cad/core/catalogue";
 import { Icon } from "../icons.tsx";
@@ -17,7 +17,7 @@ export function Timeline({ c }: { c: Ctx }) {
         <ol>
           {template && <li class="step template" title={`${template}: ${JSON.stringify(params ?? {})}`}><Icon name="template" />Template: {shownName(template, params)}</li>}
           {(design.overrides ?? []).map((o, i) => <li class="step move" title={o.why}><Icon name="move" />Move {i + 1}: {o.part}</li>)}
-          {(drawn as (Drawn | DrawnSketch | DrawnExtrude | DrawnRevolve)[]).map((d, i) => {
+          {(drawn as (Drawn | DrawnSketch | DrawnExtrude | DrawnRevolve | DrawnFlange)[]).map((d, i) => {
             // What became of this step (core steps.ts): broken ones are red with the reason, waiting ones say what they wait on, off ones are struck through.
             const st = model?.steps.find((x) => x.name === d.name), state = st?.state ?? "built", later = rolled !== undefined && i >= rolled;
             const mark = { "data-step": d.name, "data-state": state } as const, why = st?.why ? `${st.why}. ` : state === "off" ? "Turned off. " : "";
@@ -27,6 +27,8 @@ export function Timeline({ c }: { c: Ctx }) {
               ? <li><button {...mark} class={`step drawn extrude-step ${state}${later ? " later" : ""}`} disabled={drawHeld || d.off} title={`${why}${extrudeTitle(d)}; click to edit`} onClick={() => { setMarker(null); setPreview(d); }}><Icon name="plate" />{d.kind === "revolve" ? "Revolve" : "Extrude"}: {d.name}</button></li>
               : d.kind === "plate"
               ? <li><button {...mark} class={`step drawn ${state}${later ? " later" : ""}`} title={`${why}${"sketch" in d ? `Made from ${d.sketch}` : `Drawn on the ${d.plane}: ${fraction(d.w)} x ${fraction(d.h)}`}; click to edit`} onClick={() => openPlate(d)}><Icon name="plate" />Plate: {d.name}</button></li>
+              : d.kind === "flange"
+              ? <li {...mark} class={`step drawn ${state}${later ? " later" : ""}`} title={`${why}Bends ${d.plate}. The folded shape is unavailable in the preview.`}><Icon name="plate" />Flange: {d.name}</li>
               : <li><button {...mark} class={`step drawn member ${state}${later ? " later" : ""}`} title={`${why}${d.stock} from ${d.from.map(fraction).join(", ")} to ${d.to.map(fraction).join(", ")}; click to edit`} onClick={() => openMember(d)}><Icon name="member" />Member: {d.name}</button></li>;
           })}
           {drawn.length > 0 && <li class="rollback"><label>Show the piece after <select aria-label="Roll back to" value={rolled ?? drawn.length} onChange={(e) => { const n = Number((e.target as HTMLSelectElement).value); setMarker(n >= drawn.length ? null : n); }}>

@@ -10,7 +10,8 @@ export interface BendTable { readonly format: "ivaldi-bends@1"; readonly date: s
 const FORMAT = "ivaldi-bends@1";
 const KEYS = ["material", "t", "inside_r", "k", "source"];
 const TOP = ["format", "date", "name", "status", "source", "rows"];
-const EM = String.fromCharCode(0x2014);
+// Compare code points so minification cannot embed the forbidden character in the browser bundle.
+const EM_CODE = 0x2014;
 const pos = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0 && n <= 2; // CAD: sanity bound, a sheet is never over 2 in thick
 
 const checkK = (k: number, who: string): number => {
@@ -37,7 +38,7 @@ export function loadBendTable(raw: unknown): BendTable {
   const o = raw as Record<string, unknown>;
   for (const key of Object.keys(o)) if (!TOP.includes(key)) throw new Refusal(`The bend table has "${key}", which it does not have.`);
   if (o.format !== FORMAT) throw new Refusal(`The bend table's format must be "${FORMAT}".`);
-  if (JSON.stringify(o).includes(EM)) throw new Refusal("The bend table holds a long dash; write a plain hyphen or a comma.");
+  if ([...JSON.stringify(o)].some((ch) => ch.codePointAt(0) === EM_CODE)) throw new Refusal("The bend table holds a long dash; write a plain hyphen or a comma.");
   for (const key of ["date", "name", "status", "source"]) if (typeof o[key] !== "string" || !o[key]) throw new Refusal(`The bend table needs a "${key}" so every number says where it came from and when.`);
   if (!Array.isArray(o.rows) || !o.rows.length) throw new Refusal("The bend table has no rows.");
   const rows = o.rows.map(checkRow);

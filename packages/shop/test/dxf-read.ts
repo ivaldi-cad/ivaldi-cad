@@ -1,10 +1,11 @@
 /** The ends of the file's LINEs and ARCs that meet no other end (none, when the edge is one closed loop). */
-export function looseEnds(dxf: string): string[] {
+export function looseEnds(dxf: string, layer?: string): string[] {
   const t = dxf.split(/\r?\n/).map((x) => x.trim());
   const ends: string[] = [];
   const val = (i: number, code: string) => { for (let k = i + 1; k < t.length && t[k] !== "0"; k += 2) if (t[k] === code) return Number(t[k + 1]); return NaN; };
   const key = (x: number, y: number) => `${x.toFixed(4)},${y.toFixed(4)}`;
   t.forEach((x, i) => {
+    if (layer !== undefined && t[i - 1] === "0" && (t[i + 1] !== "8" || t[i + 2] !== layer)) return;
     if (x === "LINE" && t[i - 1] === "0") ends.push(key(val(i, "10"), val(i, "20")), key(val(i, "11"), val(i, "21")));
     if (x === "ARC" && t[i - 1] === "0") {
       const [cx, cy, r, a0, a1] = ["10", "20", "40", "50", "51"].map((c) => val(i, c)) as number[];

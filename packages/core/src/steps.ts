@@ -9,7 +9,7 @@ export type StepState = "built" | "broken" | "off" | "waits";
 export interface StepInfo { name: string; kind: DrawnStep["kind"]; state: StepState; why?: string; waitsOn?: string }
 
 /** The step a step is made from, if it names one (a plate made from a sketch); a later kind adds its own here. */
-const needs = (s: DrawnStep): string | undefined => (s as { sketch?: unknown }).sketch as string | undefined;
+const needs = (s: DrawnStep): string | undefined => s.kind === "flange" ? s.plate : (s as { sketch?: string }).sketch;
 const isOff = (s: DrawnStep) => (s as { off?: boolean }).off === true;
 
 /**

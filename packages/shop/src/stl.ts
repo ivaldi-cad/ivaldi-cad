@@ -1,11 +1,12 @@
 // STL (binary) of a design, for 3D printing and other CAD. The meshes are the 3D view's own; millimetres (what every
 // slicer assumes), Z up as in the model. Each triangle carries its own flat normal.
 import { isSolid, mesh } from "@gerarden-cad/geom";
-import type { Part } from "@gerarden-cad/core";
+import { requireFoldedGeometry, type Part } from "@gerarden-cad/core";
 
 const MM = 25.4;
 
 export function stl(parts: Part[], name: string): Uint8Array {
+  requireFoldedGeometry(parts);
   const meshes = parts.filter(isSolid).map(mesh);
   const n = meshes.reduce((a, m) => a + m.indices.length / 3, 0);
   const out = new Uint8Array(84 + 50 * n), v = new DataView(out.buffer);

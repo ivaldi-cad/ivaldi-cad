@@ -72,3 +72,28 @@ test("roll back: the piece shows as it was after a step, later steps leave the v
   await p.waitForFunction(() => /^3 parts/.test(document.querySelector(".meta")?.textContent ?? ""));
   await p.close();
 });
+
+test("a saved flange version reopens on the timeline and makes its Shop flat pattern", async () => {
+  const d = { schema: SCHEMA, customer: "Test", job: "Bends", item: "Flange Control", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [
+    { kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 },
+    { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: 2, angle: 90, way: "up" },
+  ] };
+  fs.mkdirSync(path.join(data, "designs"), { recursive: true });
+  fs.writeFileSync(path.join(data, "designs", "Flange Control.json"), JSON.stringify(d));
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  try {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.goto(url);
+    await p.getByLabel("Design").selectOption({ label: "Test: Flange Control v1 (saved)" });
+    const lip = p.locator('.timeline [data-step="Lip"][data-state="built"]');
+    await lip.waitFor();
+    assert.match((await lip.getAttribute("title"))!, /folded shape is unavailable/);
+    await p.getByRole("button", { name: "Make shop files" }).click();
+    const panel = p.getByRole("region", { name: "Shop files" });
+    await panel.getByLabel("Your name").fill("Test");
+    await panel.getByLabel("Why").fill("Test the developed blank");
+    await panel.getByRole("button", { name: "Make them" }).click();
+    await panel.getByText(/omits its 3D exports and drawing sets/).waitFor({ timeout: 120000 });
+    assert.match((await panel.locator("pre").textContent())!, /Tray 12 x 7\.89\d+ - 16ga - QTY 1\.dxf/);
+  } finally { await p.close(); }
+});

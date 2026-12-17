@@ -6,13 +6,14 @@
 // No normals are written: glTF viewers then shade flat, which is right for
 // flat-faced steel and wood.
 import { isSolid, look, LOOKS, mesh, type Look } from "@gerarden-cad/geom";
-import type { Part } from "@gerarden-cad/core";
+import { requireFoldedGeometry, type Part } from "@gerarden-cad/core";
 
 export const INCH = 0.0254;
 
 const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
 export function glb(parts: Part[], name: string): Uint8Array {
+  requireFoldedGeometry(parts);
   const solids = parts.filter(isSolid);
   const looks = [...new Set(solids.map(look))] as Look[];
   const chunks: Uint8Array[] = [];

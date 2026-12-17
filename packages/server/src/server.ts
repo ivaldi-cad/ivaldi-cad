@@ -406,8 +406,8 @@ async function shop(req: http.IncomingMessage, res: http.ServerResponse): Promis
       const shopDir = path.join(dataDir(), "shop");
       // Made by the shop tool in its own process and waited for, so the server answers everyone else meanwhile.
       const a = await cli.shopFilesAsync([path.join(dataDir(), ...entry.saved.split("/")), "--drawn", by, "--why", why, "--out", shopDir]);
-      const j = a.json as { dir: string; files: string[]; backup: { ok: boolean; message: string } };
-      json(res, 200, { ok: true, dir: path.relative(dataDir(), j.dir).split(path.sep).join("/"), files: j.files, backup: j.backup, text: a.text });
+      const j = a.json as { dir: string; files: string[]; notes: string[]; backup: { ok: boolean; message: string } };
+      json(res, 200, { ok: true, dir: path.relative(dataDir(), j.dir).split(path.sep).join("/"), files: j.files, notes: j.notes, backup: j.backup, text: a.text });
     } finally { busy.shop = false; }
   } catch (e) {
     if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });

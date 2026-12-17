@@ -98,7 +98,12 @@ function rest(parts: Part[]): Pick<CutList, "laser" | "mesh" | "wood" | "drawerB
     else mesh.set(key, { ids: [p.id], qty: 1, sheet: s.label, w: p.w, h: p.h, sizeText: `${fractionWithDecimal(p.w)} x ${fractionWithDecimal(p.h)}`, where: p.where });
   }
   const laser = new Map<string, LaserLine>();
+  const bent: BentItem[] = [];
   for (const p of parts.filter((x): x is SheetPart => x.shape === "sheet" && !handCut(x))) {
+    if (p.sheetMetal) {
+      bent.push({ id: p.id, stock: p.stock, flat: p.sheetMetal.flat, where: `${p.where} (bent)` });
+      continue;
+    }
     const s = stock(p.stock);
     // One line per laser part: sizes and holes to 1e-5 in, as the laser pack groups its files, so float noise
     // (15.01875 and 15.018749999999997) is one part, and the same size with its holes in other places is two.
@@ -152,7 +157,7 @@ function rest(parts: Part[]): Pick<CutList, "laser" | "mesh" | "wood" | "drawerB
   }
 
   return {
-    laser: [...laser.values()],
+    laser: [...laser.values(), ...bentList(bent).lines],
     mesh: [...mesh.values()].sort((a, b) => b.w * b.h - a.w * a.h),
     wood: [...wood.values()].sort((a, b) => b.length - a.length),
     drawerBoxes: [...boxes.values()],

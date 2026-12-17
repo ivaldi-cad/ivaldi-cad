@@ -13,6 +13,28 @@ const RAIL = { kind: "member", name: "Rail", stock: "tube 1x1 16ga", from: [0, 3
 const blank = (drawn: unknown[], sizes?: Design["sizes"]): Design => ({ schema: SCHEMA, customer: "Shop Stock", job: "Steps", item: "Steps", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: drawn as Design["drawn"], ...(sizes ? { sizes } : {}) });
 const states = (d: Design) => stepList(d).map((s) => `${s.name}:${s.state}`);
 
+test("saved flanges follow their plate, resolve named sizes, and respect suppression and rollback", () => {
+  const plate = { kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 };
+  const lip = { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: "lip_height", angle: 90, way: "up" };
+  const d = blank([plate, lip], [{ name: "lip_height", value: 2 }]);
+  const [part] = buildDesign(d).parts;
+  assert.ok(part?.shape === "sheet" && part.sheetMetal);
+  assert.equal(part.sheetMetal.geom.flanges[0]!.flange.height, 2);
+  assert.equal(part.role, "drawn.1");
+  assert.deepEqual(states(d), ["Tray:built", "Lip:built"]);
+  assert.throws(() => canMove(d.drawn!, 1, 0), /stays after Tray/);
+  const [before] = buildAround(rollBack(d, 1)).parts;
+  assert.ok(before?.shape === "sheet" && !before.sheetMetal);
+  const disabled = blank([{ ...plate, off: true }, lip], d.sizes);
+  assert.deepEqual(states(disabled), ["Tray:off", "Lip:waits"]);
+  assert.throws(() => buildDesign(disabled), /earlier active plate/);
+  assert.throws(() => buildDesign(blank([plate, lip, { ...lip, name: "Other lip" }], d.sizes)), /already has the flange "Lip"/);
+  assert.throws(() => buildDesign(blank([{ ...plate, holes: [{ x: 2, y: 2, d: 0.5 }] }, lip], d.sizes)), /holes, slots or notches/);
+  assert.throws(() => buildDesign(blank([plate, { ...lip, height: 200 }])), /developed flat.*will not fit/);
+  const off = buildDesign(blank([plate, { ...lip, off: true }]));
+  assert.ok(off.parts[0]?.shape === "sheet" && !off.parts[0].sheetMetal);
+});
+
 test("every step built: each says built, in file order", () => {
   assert.deepEqual(stepList(blank([SK, FROM_SK, RAIL])), [
     { name: "Sketch 1", kind: "sketch", state: "built" }, { name: "Base", kind: "plate", state: "built" }, { name: "Rail", kind: "member", state: "built" },

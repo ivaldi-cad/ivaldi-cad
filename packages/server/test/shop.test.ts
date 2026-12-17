@@ -6,8 +6,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { inflateRawSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
+import { checkDesign, SCHEMA } from "@gerarden-cad/core";
+import { looseEnds } from "../../shop/test/dxf-read.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-shop-"));
 process.env.IVALDI_DATA = data;
@@ -25,6 +28,61 @@ after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true });
 
 const ask = (o: unknown, headers: Record<string, string> = {}) =>
   fetch(`${base}/api/shop`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(o) });
+
+test("Shop writes the developed blank from a saved and reopened flange design", async () => {
+  const from = { schema: SCHEMA, template: "blank@1", customer: "Test", job: "Tray Control", item: "Tray", version: "v1", qty: 1, params: {}, overrides: [] };
+  const plate = { kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 };
+  const up = { kind: "flange", name: "Front lip", plate: "Tray", edge: "bottom", height: 2, angle: 90, way: "up" };
+  const down = { kind: "flange", name: "Back lip", plate: "Tray", edge: "top", height: 1, angle: 45, way: "down" };
+  const drawn = [plate, up, down];
+  const save = async (input: unknown, steps: unknown[], first: boolean) => {
+    const r = await fetch(`${base}/api/save`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: input, drawn: steps, first, params: {}, by: "Test", why: "Tray control" }) });
+    return { status: r.status, ...await r.json() } as { status: number; saved: string; refusal?: string };
+  };
+  const bad = await save(from, [up, plate], true);
+  assert.equal(bad.status, 400);
+  assert.match(bad.refusal!, /earlier active plate/);
+
+  const saved = await save(from, drawn, true);
+  assert.equal(saved.status, 200, saved.refusal);
+  const reopened = (await (await fetch(`${base}/api/designs`)).json() as ReturnType<typeof designs>).find((d) => d.saved === saved.saved)!;
+  assert.deepEqual(checkDesign(reopened.design).drawn, drawn);
+
+  const run = async (file: string) => {
+    const r = await ask({ saved: file, by: "Test", why: "Tray control" });
+    const result = await r.json() as { dir: string; files: string[]; notes: string[]; refusal?: string };
+    assert.equal(r.status, 200, result.refusal);
+    const read = (f: string) => fs.readFileSync(path.join(data, result.dir, f), "utf8");
+    const dxfs = result.files.filter((f) => f.endsWith(".dxf"));
+    assert.equal(dxfs.length, 1);
+    return { ...result, dxf: read(dxfs[0]!), name: dxfs[0]!, read };
+  };
+  const bent = await run(reopened.saved!);
+  assert.match(bent.name, /Tray 12 x 8\.859 - 16ga - QTY 1\.dxf$/);
+  assert.match(bent.dxf, /published numbers, not calibrated/);
+  assert.match(bent.dxf, /\r\nUP 90\r\n/);
+  assert.match(bent.dxf, /\r\nDOWN 45\r\n/);
+  assert.equal((bent.dxf.match(/\r\nLINE\r\n8\r\nBEND\r\n/g) ?? []).length, 2);
+  assert.deepEqual(looseEnds(bent.dxf, "0"), []);
+  const csv = bent.files.find((f) => f.endsWith("ProNest_Part_List.csv"))!;
+  assert.match(bent.read(csv), /,8\.859,12\.000\r\n$/);
+  const zipFile = bent.files.find((f) => f.endsWith("Laser DXFs.zip"))!;
+  const zip = fs.readFileSync(path.join(data, bent.dir, zipFile));
+  const nameEnd = 30 + zip.readUInt16LE(26);
+  const bodyStart = nameEnd + zip.readUInt16LE(28);
+  assert.equal(zip.subarray(30, nameEnd).toString(), path.basename(bent.name));
+  assert.equal(inflateRawSync(zip.subarray(bodyStart, bodyStart + zip.readUInt32LE(18))).toString(), bent.dxf);
+  assert.ok(bent.files.some((f) => f.endsWith(".design.json")));
+  assert.ok(bent.files.every((f) => !/\.(step|glb|stl)$|^Drawings[/\\]/i.test(f)));
+  assert.match(bent.notes.join("\n"), /folded geometry/i);
+
+  const suppressed = await save(reopened.design, [plate, { ...up, off: true }, { ...down, off: true }], false);
+  assert.equal(suppressed.status, 200, suppressed.refusal);
+  const plain = await run(suppressed.saved);
+  assert.match(plain.name, /Tray 12 x 6 - 16ga - QTY 1\.dxf$/);
+  assert.doesNotMatch(plain.dxf, /BEND|published numbers/);
+  assert.ok(plain.files.some((f) => f.endsWith(".step")));
+});
 
 test("Shop makes a saved version's shop files in the data folder, with who and why in the job record", async () => {
   const coffee = designs().find((d) => /^Coffee table/.test(d.name))!.design;
