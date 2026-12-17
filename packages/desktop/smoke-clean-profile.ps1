@@ -144,30 +144,38 @@ try {
     $script = Join-Path $stage (Split-Path -Leaf $PSCommandPath)
     $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Installer "{1}" -ExpectedSid {2} -ExpectedProfile "{3}"' -f $script,$exe,$user.SID.Value,$profile
     if ($ProbeAddress) { $arguments += " -ProbeAddress $ProbeAddress" }
-    $launch = @{
-        FilePath = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
-        ArgumentList = $arguments
-        Credential = [pscredential]::new("$env:COMPUTERNAME\$name", $password)
-        WorkingDirectory = $stage
-        LoadUserProfile = $true
-        PassThru = $true
-        RedirectStandardOutput = Join-Path $stage "stdout.log"
-        RedirectStandardError = Join-Path $stage "stderr.log"
-    }
+    # Start-Process with redirection copies the runner's environment. Leave ProcessStartInfo.Environment
+    # untouched so Windows supplies the credentialed user's environment together with the profile.
+    $launch = [Diagnostics.ProcessStartInfo]::new()
+    $launch.FileName = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+    $launch.Arguments = $arguments
+    $launch.Domain = $env:COMPUTERNAME
+    $launch.UserName = $name
+    $launch.Password = $password
+    $launch.WorkingDirectory = $stage
+    $launch.LoadUserProfile = $true
+    $launch.UseShellExecute = $false
+    $launch.CreateNoWindow = $true
+    $launch.RedirectStandardOutput = $true
+    $launch.RedirectStandardError = $true
     "Starting the clean-profile child directly as $($user.SID.Value), with its Windows profile loaded."
-    $child = Start-Process @launch
+    $child = [Diagnostics.Process]::Start($launch)
+    $stdout = $child.StandardOutput.ReadToEndAsync()
+    $stderr = $child.StandardError.ReadToEndAsync()
     "Clean-profile process ID: $($child.Id)"
     if (-not $child.WaitForExit(300000)) {
         Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
         throw "Clean-profile process exceeded five minutes (PID $($child.Id))"
     }
-    if (Test-Path $launch.RedirectStandardOutput) { Get-Content -LiteralPath $launch.RedirectStandardOutput }
+    $stdout.GetAwaiter().GetResult()
+    $childErrors = $stderr.GetAwaiter().GetResult()
+    if ($childErrors) { $childErrors }
     if ($child.ExitCode -ne 0 -or -not (Test-Path (Join-Path $stage "passed"))) {
         throw "Clean-profile child did not pass (exit $($child.ExitCode))"
     }
 }
 catch {
-    foreach ($log in "smoke.log","stderr.log","setup.log","uninstall.log") {
+    foreach ($log in "smoke.log","setup.log","uninstall.log") {
         $logPath = Join-Path $stage $log
         if (Test-Path -LiteralPath $logPath) {
             "Tail of ${log}:"
