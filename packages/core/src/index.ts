@@ -18,6 +18,7 @@ export * from "./band.ts";
 export * from "./bend.ts";
 export * from "./sheet.ts";
 export * from "./flat.ts";
+export * from "./flange-part.ts";
 export * as bedPicket from "./templates/bed-picket.ts";
 export * as bedPlatform from "./templates/bed-platform.ts";
 export * as caseGoods from "./templates/case-goods.ts";

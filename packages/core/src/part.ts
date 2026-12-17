@@ -12,6 +12,8 @@
 import { stock, sectionArea, sectionCentroid, sectionRects, type Orderer, type Stock } from "./stock.ts";
 import { v } from "./constants.ts";
 import { outlineArea, type Outline } from "./outlines.ts";
+import type { FlatPattern } from "./flat.ts";
+import type { SheetGeom } from "./sheet.ts";
 
 export type Vec3 = readonly [number, number, number];
 export interface Placement { o: Vec3; x: Vec3; y: Vec3 }
@@ -103,6 +105,8 @@ export interface SheetPart extends Base {
    * local x-y plane, `depth` deep along local z. The mesh, box and overlap check use this shape.
    */
   formed?: { outline: Outline; depth: number };
+  /** Built flange data. The plate dimensions and placement still describe the base in the folded part's frame. */
+  sheetMetal?: { readonly flat: FlatPattern; readonly geom: SheetGeom; readonly bendNote: string };
 }
 export interface BoardPart extends Base { shape: "board"; length: number; place: Placement }
 export interface PanelPart extends Base { shape: "panel"; w: number; h: number; place: Placement; grain: Grain; mirrored: boolean }
