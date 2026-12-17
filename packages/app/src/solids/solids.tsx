@@ -1,4 +1,4 @@
-// WORKLIST C1 slices 2 and 3: the modelled parts in the 3D view and the Extrude tool. OpenCascade runs on the server, so the
+// WORKLIST C1 and C2: the modelled parts in the 3D view and the Extrude and Revolve tools. OpenCascade runs on the server, so the
 // page sends the design (with the step being set up as a preview) and gets each part back as a mesh; every edit to a
 // sketch or a step asks again, so the solid follows the sketch. A newer ask replaces an older one.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -65,16 +65,20 @@ const AXES = [["y", "Its up axis (y)"], ["x", "Its across axis (x)"]] as const;
 const OPS = [["new", "New part"], ["join", "Join to a part"], ["cut", "Cut from a part"]] as const;
 
 const DIST = "The distance is how far it is pushed, in inches, more than 0.", TURN = "The angle is how far it turns, in degrees, more than 0 and at most 360.";
-export function ExtrudeTool({ c }: { c: Ctx }) {
-  const { drawn, drawHeld, preview, setPreview, sketches } = c;
+export function SolidTool({ c, kind }: { c: Ctx; kind: SolidStep["kind"] }) {
+  const { drawn, drawHeld, openSolid, preview, sketches } = c;
+  const turn = kind === "revolve";
+  const label = turn ? "Revolve" : "Extrude";
+  const title = turn ? "Turn a sketch about its axis: new part, join or cut" : "Push a sketch into a solid: new part, join or cut";
+  const sketch = sketches.filter((s) => !s.off).at(-1);
   const open = () => {
-    const sketch = sketches.filter((s) => !s.off).at(-1);
     if (!sketch) return;
     let n = 1;
-    while (drawn.some((s) => s.name.toLowerCase() === `extrude ${n}`)) n++;
-    setPreview({ kind: "extrude", name: `Extrude ${n}`, sketch: sketch.name, distance: 1 });
+    while (drawn.some((s) => s.name.toLowerCase() === `${kind} ${n}`)) n++;
+    const step = { name: `${label} ${n}`, sketch: sketch.name };
+    openSolid(turn ? { ...step, kind, axis: "y" } : { ...step, kind, distance: 1 });
   };
-  return <button class="tool" data-extrude disabled={drawHeld || !sketches.some((s) => !s.off)} aria-expanded={preview?.kind === "extrude"} title="Push a sketch into a solid: new part, join or cut" onClick={open}><Icon name="plate" /><span>Extrude</span></button>;
+  return <button class="tool" data-extrude={turn ? undefined : true} data-revolve={turn ? true : undefined} disabled={drawHeld || !sketch} aria-expanded={preview?.kind === kind} title={title} onClick={open}><Icon name="plate" /><span>{label}</span></button>;
 }
 
 export function SolidDialog({ c, preview }: { c: Ctx; preview: SolidStep }) {
@@ -89,7 +93,10 @@ export function SolidDialog({ c, preview }: { c: Ctx; preview: SolidStep }) {
   const [bad, setBad] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { input.current?.focus(); }, []);
-  const read = (t: string): number | null => { try { const d = inches(t); return d > 0 && (!turn || d <= 360) ? d : null; } catch { return null; } };
+  const read = (t: string): number | null => {
+    if (turn && t.includes('"')) return null;
+    try { const d = inches(t); return d > 0 && (!turn || d <= 360) ? d : null; } catch { return null; }
+  };
   const edit = (o: Partial<DrawnExtrude> | Partial<DrawnRevolve>) => setPreview({ ...preview, ...o } as SolidStep);
   const next = applyPreview(steps, preview);
   const target = preview.into ?? preview.name;
@@ -99,7 +106,7 @@ export function SolidDialog({ c, preview }: { c: Ctx; preview: SolidStep }) {
   const error = modelled.error || (result && result.status !== "ok" ? result.message || result.words : "");
   const close = () => {
     setPreview(null);
-    c.focusLater(() => at < 0 ? document.querySelector("[data-extrude]") : [...document.querySelectorAll<HTMLButtonElement>(".timeline button[data-step]")].find((b) => b.dataset.step === preview.name) ?? null);
+    c.focusLater(() => at < 0 ? document.querySelector(`[data-${preview.kind}]`) : [...document.querySelectorAll<HTMLButtonElement>(".timeline button[data-step]")].find((b) => b.dataset.step === preview.name) ?? null);
   };
   const ok = () => { setDrawnDraft(next as Drawn[]); close(); };
   return <section class="solid-dialog" role="dialog" aria-label={Kind} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>

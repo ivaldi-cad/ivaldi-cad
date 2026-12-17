@@ -24,7 +24,7 @@ function App() {
         <View c={c} />
         <Side c={c} />
       </main>
-      {c.preview && <SolidDialog key={c.preview.name} c={c} preview={c.preview} />}
+      {c.preview && <SolidDialog key={c.solidDialogKey} c={c} preview={c.preview} />}
       {menu && menuPart && <PartMenu title={menuPart.name} x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />}
       <Timeline c={c} />
     </div>

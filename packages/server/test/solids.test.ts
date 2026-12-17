@@ -36,3 +36,17 @@ test("a design that is not a design is refused in words", async () => {
   const r = await ask({ design: 5 });
   assert.equal(r.status, 400);
 });
+
+test("a partial revolve returns a mesh and respects the rollback marker", async () => {
+  const profile = T.rectangle(T.newSketch("S1", "front", [0, 0, 0]), [1, 1], [3, 4]).sketch;
+  const ring = { kind: "revolve", name: "Ring", sketch: "S1", axis: "x", angle: 90 };
+  const d = design([profile, ring]);
+  const r = await ask({ design: d });
+  assert.equal(r.status, 200);
+  const { solids: [s] } = await r.json();
+  assert.equal(s.name, "Ring");
+  assert.ok(Math.abs(s.volume - 7.5 * Math.PI) < 1e-3);
+  assert.ok(s.mesh.indices.length > 0);
+  assert.equal(s.steps[0].status, "ok");
+  assert.deepEqual((await (await ask({ design: d, marker: 1 })).json()).solids, []);
+});

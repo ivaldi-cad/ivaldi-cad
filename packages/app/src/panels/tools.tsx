@@ -4,7 +4,7 @@ import { Icon } from "../icons.tsx";
 import { type Axis } from "../viewer.ts";
 import { HELD } from "../boxes.tsx";
 import type { Ctx } from "../state.tsx";
-import { ExtrudeTool } from "../solids/solids.tsx";
+import { SolidTool } from "../solids/solids.tsx";
 
 /** The toolbar's groups, left to right. A tool names one of these; the group label sits under its tools. */
 export const GROUPS = ["Design", "Sketch", "Inspect", "Shop", "Render"] as const;
@@ -35,7 +35,8 @@ export const TOOLS: ToolDef[] = [
     <button class="tool" data-draw-plate disabled={drawHeld} title={drawHeld ? HELD : "Draw a plate on the front, top or side: outline, holes and slots, out to the laser"} onClick={() => openPlate(null)}><Icon name="plate" /><span>Draw a plate</span></button>) },
   { id: "draw-member", group: "Sketch", view: ({ drawHeld, openMember }) => (
     <button class="tool" data-draw-member disabled={drawHeld} title={drawHeld ? HELD : "Draw a tube, angle, channel or strap from one point to another, out to the saw list"} onClick={() => openMember(null)}><Icon name="member" /><span>Draw a member</span></button>) },
-  { id: "extrude", group: "Sketch", view: (c) => <ExtrudeTool c={c} /> },
+  { id: "extrude", group: "Sketch", view: (c) => <SolidTool c={c} kind="extrude" /> },
+  { id: "revolve", group: "Sketch", view: (c) => <SolidTool c={c} kind="revolve" /> },
 
   { id: "measure", group: "Inspect", view: ({ measuring, setMeasuring }) => (
     <button class={measuring ? "tool on" : "tool"} aria-pressed={measuring} onClick={() => setMeasuring(!measuring)}><Icon name="measure" /><span>Measure</span></button>) },

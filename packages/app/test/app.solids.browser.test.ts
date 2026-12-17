@@ -139,7 +139,7 @@ test("extrude a sketch: preview, OK, the step on the timeline, roll back, and sa
   assert.equal(await shown(p), 1); // the preview is in the view before OK
   await p.getByLabel("Distance").fill("0");
   await p.getByText("more than 0").waitFor();
-  await p.getByLabel("Distance").fill("1.5");
+    await p.getByLabel("Distance").fill('1.5"');
   await p.locator("[data-solid-ok]").click();
   await p.locator('.timeline [data-step="Extrude 1"][data-state="built"]').waitFor();
   await p.waitForFunction(() => document.querySelector(".view")?.getAttribute("data-shown") === "1"); // the timeline settles (its marker resets on an edit) before it is rolled back
@@ -162,7 +162,7 @@ test("extrude a sketch: preview, OK, the step on the timeline, roll back, and sa
   await p.close();
 });
 
-test("a revolve step in a design file shows as a ring of 24 pi cubic inches (its toolbar button waits for the tool registry)", async () => {
+test("a revolve step without an angle opens as a full ring of 24 pi cubic inches", async () => {
   const sk = structuredClone(T.rectangle(T.newSketch("S1", "front", [0, 0, 0]), [1, 0], [3, 3]).sketch);
   const f = path.join(data, "Ring.json");
   fs.writeFileSync(f, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Ring", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [sk, { kind: "revolve", name: "Revolve 1", sketch: "S1", axis: "y" }] }));
@@ -176,4 +176,104 @@ test("a revolve step in a design file shows as a ring of 24 pi cubic inches (its
   await p.locator('.timeline [data-step="Revolve 1"][data-state="built"]').waitFor();
   await p.waitForFunction(() => document.querySelector(".view")?.getAttribute("data-shown") === "1");
   await p.close();
+});
+
+test("Revolve creates and edits a solid, restores it after cancel and rollback, and reopens the saved step", async () => {
+  const sk = structuredClone(T.rectangle(T.newSketch("Profile", "front", [0, 0, 0]), [1, 1], [3, 4]).sketch);
+  Object.assign(sk.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } });
+  const f = path.join(data, "Turn blank.json");
+  fs.writeFileSync(f, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Turn blank", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [sk] }));
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  try {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.goto(url);
+    await p.locator("input[type=file]").setInputFiles(f);
+    const tool = p.getByRole("button", { name: "Revolve", exact: true });
+    const dialog = p.getByRole("dialog", { name: "Revolve" });
+    const axis = dialog.getByLabel("Axis");
+    const angle = dialog.getByLabel("Angle");
+    const ok = dialog.getByRole("button", { name: "OK" });
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    const feature = p.locator(".timeline").getByRole("button", { name: "Revolve: Revolve 1" });
+    const volume = (n: string) => p.locator("[data-modelled]").filter({ hasText: `Revolve 1: ${n} cu in` }).waitFor({ timeout: 15000 });
+    const focused = (target: string) => p.waitForFunction((selector) => document.activeElement?.matches(selector), target);
+    const visibleParts = (count: string) => p.waitForFunction((n) => document.querySelector(".view")?.getAttribute("data-shown") === n, count);
+
+    await tool.click({ timeout: 10000 });
+    assert.equal(await dialog.getByLabel("Profile").inputValue(), "Profile");
+    assert.equal(await axis.inputValue(), "y");
+    assert.equal(await angle.inputValue(), "360");
+    await volume("75.40"); // 24 pi about y
+    await visibleParts("1");
+    await cancel.click();
+    await focused("[data-revolve]");
+    await visibleParts("0");
+    assert.equal(await feature.count(), 0);
+
+    await tool.click();
+    await angle.fill("90");
+    await volume("18.85"); // a quarter turn about y
+    await tool.click();
+    await volume("75.40");
+    assert.equal(await angle.inputValue(), "360", "reopening the tool resets both the displayed angle and the preview");
+    await angle.fill('90"');
+    await dialog.getByRole("alert").filter({ hasText: "degrees" }).waitFor({ timeout: 5000 });
+    assert.ok(await ok.isDisabled());
+    await tool.click();
+    assert.equal(await angle.inputValue(), "360");
+    await ok.click();
+    assert.match((await feature.getAttribute("title"))!, /360 degrees/);
+    await feature.click();
+    await axis.selectOption("x");
+    await angle.fill("361");
+    await dialog.getByRole("alert").filter({ hasText: "at most 360" }).waitFor();
+    assert.ok(await ok.isDisabled());
+    await angle.fill("180");
+    await volume("47.12"); // 15 pi about x
+    await ok.click();
+    await feature.click();
+    assert.equal(await axis.inputValue(), "x");
+    assert.equal(await angle.inputValue(), "180");
+    await angle.fill("90");
+    await volume("23.56");
+    await angle.press("Escape");
+    await focused('.timeline button[data-step="Revolve 1"]');
+    await volume("47.12");
+    await feature.click();
+    await angle.fill("90");
+    await volume("23.56");
+    await feature.click();
+    await volume("47.12");
+    assert.equal(await angle.inputValue(), "180", "reopening the timeline step resets the draft to its saved angle");
+    await angle.fill("90");
+    await volume("23.56");
+    await ok.click();
+    await p.locator('.timeline [data-step="Revolve 1"][data-state="built"]').waitFor();
+    assert.equal(await feature.count(), 1);
+
+    await p.getByLabel("Roll back to").selectOption({ label: "step 1: Profile" });
+    await visibleParts("0");
+    await p.getByLabel("Roll back to").selectOption({ label: "every step" });
+    await volume("23.56");
+    await visibleParts("1");
+
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Set the arc of the solid");
+    await p.getByRole("button", { name: /^Save as/ }).click();
+    await p.locator(".sketch .saved").waitFor();
+    const saved = (server_.designs() as { name: string; saved?: string; design: { item: string; drawn?: { kind: string; angle?: number }[] } }[])
+      .find((d) => d.saved && d.design.item === "Turn blank");
+    assert.ok(saved?.saved);
+    assert.equal(saved.design.drawn?.find((d) => d.kind === "revolve")?.angle, 90);
+    await p.reload();
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: saved.name });
+    await volume("23.56");
+    await visibleParts("1");
+    await feature.click();
+    assert.equal(await axis.inputValue(), "x");
+    assert.equal(await angle.inputValue(), "90");
+  } finally {
+    await p.close();
+  }
 });
