@@ -280,7 +280,7 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
  */
 export async function checkSketchesSized(drawn: readonly DrawnStep[] | undefined): Promise<DrawnStep[]> {
   const list = drawn ?? [];
-  const asked = list.filter((d): d is Extract<DrawnStep, { sketch: string }> => isFromSketch(d) || d.kind === "extrude");
+  const asked = list.filter((d): d is Extract<DrawnStep, { sketch: string }> => isFromSketch(d) || d.kind === "extrude" || d.kind === "revolve");
   if (!asked.length) return [...list];
   const sketches = new Map(sketchesOf(list).map((k) => [k.name, k] as const));
   const said = new Map<string, Awaited<ReturnType<typeof solveSketch>>>();

@@ -1,5 +1,5 @@
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
-import { type Drawn } from "@gerarden-cad/core/drawn";
+import { type Drawn, type DrawnExtrude, type DrawnRevolve } from "@gerarden-cad/core/drawn";
 import { fraction } from "@gerarden-cad/core/units";
 import { shownName } from "@gerarden-cad/core/catalogue";
 import { Icon } from "../icons.tsx";
@@ -7,21 +7,24 @@ import { ShopPanel } from "../shop.tsx";
 import { RenderPanel } from "../renders.tsx";
 import { Sketch } from "../sketch.tsx";
 import { StepsPanel } from "../panels/steps.tsx";
+import { extrudeTitle } from "../solids/solids.tsx";
 import type { Ctx } from "../state.tsx";
 
 export function Timeline({ c }: { c: Ctx }) {
-  const { askSteps, canCompare, changed, changes, design, designs, draft, drawn, mayLeave, model, openMember, openPlate, params, pick, rendering, rolled, setChanged, setMarker, setPick, setRendering, setShopping, setSteps, shopFrom, shopping, steps, template, versions, whatChanged } = c;
+  const { askSteps, canCompare, changed, changes, design, designs, draft, drawHeld, drawn, mayLeave, model, openMember, openPlate, params, pick, rendering, rolled, setChanged, setMarker, setPick, setPreview, setRendering, setShopping, setSteps, shopFrom, shopping, steps, template, versions, whatChanged } = c;
   return (
       <footer class="timeline" aria-label="Timeline">
         <ol>
           {template && <li class="step template" title={`${template}: ${JSON.stringify(params ?? {})}`}><Icon name="template" />Template: {shownName(template, params)}</li>}
           {(design.overrides ?? []).map((o, i) => <li class="step move" title={o.why}><Icon name="move" />Move {i + 1}: {o.part}</li>)}
-          {(drawn as (Drawn | DrawnSketch)[]).map((d, i) => {
+          {(drawn as (Drawn | DrawnSketch | DrawnExtrude | DrawnRevolve)[]).map((d, i) => {
             // What became of this step (core steps.ts): broken ones are red with the reason, waiting ones say what they wait on, off ones are struck through.
             const st = model?.steps.find((x) => x.name === d.name), state = st?.state ?? "built", later = rolled !== undefined && i >= rolled;
             const mark = { "data-step": d.name, "data-state": state } as const, why = st?.why ? `${st.why}. ` : state === "off" ? "Turned off. " : "";
             return d.kind === "sketch"
               ? <li {...mark} class={`step drawn sketch-step ${state}${later ? " later" : ""}`} title={`${why}Sketch on the ${d.plane}: ${Object.keys(d.points).length} points; open the Sketch tab to edit`}><Icon name="sketch" />Sketch: {d.name}</li>
+              : (d.kind === "extrude" || d.kind === "revolve")
+              ? <li><button {...mark} class={`step drawn extrude-step ${state}${later ? " later" : ""}`} disabled={drawHeld || d.off} title={`${why}${extrudeTitle(d)}; click to edit`} onClick={() => { setMarker(null); setPreview(d); }}><Icon name="plate" />{d.kind === "revolve" ? "Revolve" : "Extrude"}: {d.name}</button></li>
               : d.kind === "plate"
               ? <li><button {...mark} class={`step drawn ${state}${later ? " later" : ""}`} title={`${why}${"sketch" in d ? `Made from ${d.sketch}` : `Drawn on the ${d.plane}: ${fraction(d.w)} x ${fraction(d.h)}`}; click to edit`} onClick={() => openPlate(d)}><Icon name="plate" />Plate: {d.name}</button></li>
               : <li><button {...mark} class={`step drawn member ${state}${later ? " later" : ""}`} title={`${why}${d.stock} from ${d.from.map(fraction).join(", ")} to ${d.to.map(fraction).join(", ")}; click to edit`} onClick={() => openMember(d)}><Icon name="member" />Member: {d.name}</button></li>;

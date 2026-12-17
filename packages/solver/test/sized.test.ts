@@ -52,7 +52,7 @@ test("the solver loads only when something is solved, and the page can say where
   const wasm = path.resolve(import.meta.dirname, "../../../node_modules/@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm");
   assert.ok(fs.existsSync(wasm));
   const src = `
-    import { configureSolver, solverLoaded, solveSketch } from ${JSON.stringify(path.resolve(import.meta.dirname, "../src/index.ts"))};
+    import { configureSolver, solverLoaded, solveSketch } from ${JSON.stringify(new URL("../src/index.ts", import.meta.url).href)};
     import { sketchTools as T } from "@gerarden-cad/core";
     const before = solverLoaded();
     configureSolver({ wasmFile: ${JSON.stringify(wasm)} });

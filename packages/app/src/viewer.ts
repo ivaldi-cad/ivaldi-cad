@@ -351,6 +351,7 @@ export class Viewer {
       this.meshes.set(mesh.id, m);
     }
     this.shownStamp++;
+    this.el.dataset.shown = String(this.meshes.size); // how many parts are in the view (tests, C1)
     this.box.setFromObject(this.group);
     const wasEmpty = this.framedNothing;
     this.framedNothing = this.box.isEmpty();

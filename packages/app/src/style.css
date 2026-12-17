@@ -378,3 +378,9 @@ header .icon svg { width: 18px; height: 18px; }
 .sizes-table { margin-top: 14px; }
 .sizes-table input { width: 100%; box-sizing: border-box; }
 .sizes-table .refusal { color: var(--bad); background: var(--badbg); border-radius: 6px; padding: 6px 9px; font-weight: 600; }
+/* C1: the Extrude dialog floats over the view while it is open, so its preview stays in sight. */
+.solid-readout { position: absolute; left: 8px; top: 8px; padding: 5px 10px; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r); font-variant-numeric: tabular-nums; pointer-events: none; }
+.solid-dialog { position: fixed; top: 150px; left: 16px; z-index: 20; display: grid; gap: 8px; width: 250px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel, #fff); box-shadow: 0 6px 24px #0003; }
+.solid-dialog header { font-weight: 700; }
+.solid-dialog label { display: grid; grid-template-columns: 80px 1fr; align-items: center; gap: 6px; }
+.solid-dialog footer { display: flex; gap: 8px; justify-content: flex-end; }

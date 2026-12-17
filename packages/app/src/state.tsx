@@ -13,6 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { checkDesign, SCHEMA, type Design } from "@gerarden-cad/core/design";
 import type { NamedSize } from "@gerarden-cad/core/sizes";
 import { sketchesOf } from "@gerarden-cad/core/drawn";
+import { useSolids, type SolidStep } from "./solids/solids.tsx";
 import { checkDrawn, drawnParts, rectFrame, type Drawn, type DrawnMember, type DrawnPlate, platesOf, type RectFrame } from "@gerarden-cad/core/drawn";
 import { fraction } from "@gerarden-cad/core/units";
 import { worldBox } from "@gerarden-cad/core/part";
@@ -167,7 +168,7 @@ export function useApp() {
   }, [focusTick]);
   const carry = useRef<Drawn[] | null>(null);
   useEffect(() => {
-    setDraft({}); setDrawnDraft(null); setSizesDraft(null); setChanged(null); setShopping(false); setRendering(false); setMenu(null);
+    setDraft({}); setDrawnDraft(null); setSizesDraft(null); setChanged(null); setShopping(false); setRendering(false); setMenu(null); setPreview(null);
     const sent = carry.current, now = (designs[pick]?.design as { drawn?: Drawn[] } | undefined)?.drawn ?? [];
     carry.current = null;
     const on = <E extends Ed<Drawn>,>(e: E | null): E | null => {
@@ -206,7 +207,9 @@ export function useApp() {
   const savedPlates = useMemo(() => platesOf(savedDrawn), [savedDrawn]);
   const savedMembers = useMemo(() => membersOf(savedDrawn), [savedDrawn]);
   const sketches = useMemo(() => sketchesOf(drawn), [drawn]);
-  const sketchesChanged = drawnDraft !== null && JSON.stringify(sketches) !== JSON.stringify(sketchesOf(savedDrawn));
+  // The extrudes (C1) are counted with the sketches they push, so every Save button and count already sees them.
+  const extrudesOf = (l: readonly { kind: string }[]) => l.filter((d) => d.kind === "extrude" || d.kind === "revolve");
+  const sketchesChanged = drawnDraft !== null && (JSON.stringify(sketches) !== JSON.stringify(sketchesOf(savedDrawn)) || JSON.stringify(extrudesOf(drawn)) !== JSON.stringify(extrudesOf(savedDrawn)));
   const drawnChanged = drawnDraft !== null && JSON.stringify(plates) !== JSON.stringify(savedPlates);
   const membersChanged = drawnDraft !== null && JSON.stringify(members) !== JSON.stringify(savedMembers);
   const sizesChanged = sizesDraft !== null && JSON.stringify(sizesDraft) !== JSON.stringify(base?.sizes ?? []);
@@ -223,9 +226,13 @@ export function useApp() {
   const [building, setBuilding] = useState(false);
   // The timeline's end marker (D6): the piece as it was after this many drawn steps. Screen only: it is never saved, and an
   // edit to the drawn steps or another design puts it back at the end.
-  const [marker, setMarker] = useState<number | null>(null);
+  // The marker belongs to the draft and design it was set on, so an edit puts it back at once; an effect that reset it ran up to a second late on a busy PC and wiped a marker picked just after an edit.
+  const [markerAt, setMarkerAt] = useState<{ m: number; draft: unknown; pick: number } | null>(null);
+  const marker = markerAt && markerAt.draft === drawnDraft && markerAt.pick === pick ? markerAt.m : null;
+  const setMarker = (m: number | null) => setMarkerAt(m === null ? null : { m, draft: drawnDraft, pick });
   const rolled = marker !== null && marker < drawn.length ? marker : undefined;
-  useEffect(() => { setMarker(null); }, [pick, drawnDraft]);
+  const [preview, setPreview] = useState<SolidStep | null>(null);
+  const modelled = useSolids(shownDesign, rolled, preview);
   const [workerErr, setWorkerErr] = useState("");
   const worker = useRef<Worker | null>(null);
   const seq = useRef(0);
@@ -524,13 +531,13 @@ export function useApp() {
     const fresh = shownPick.current !== pick;
     shownPick.current = pick;
     stopPlay(); setApart(0); apartRef.current = 0; setMeasured(null); setTip(null);
-    viewer.current?.show(model.shown, !fresh, model.side);
+    viewer.current?.show([...model.shown, ...modelled.shown], !fresh, model.side);
     if (fresh) { setSelected(null); setOnly(""); setOpened(new Set()); setHidden(new Set()); inSight.current = null; }
     else { viewer.current?.select(selected); viewer.current?.hide(hidden); viewer.current?.isolate(only || null, xray); }
     // A part just made: in sight, or the view frames it (QA UX-01).
     const roles = inSight.current, ids = roles ? model.parts.filter((p) => roles.includes(p.role)).map((p) => p.id) : [];
     if (ids.length) { inSight.current = null; viewer.current?.keepInSight(ids); }
-  }, [model]);
+  }, [model, modelled.shown]);
   // Hidden, picked and show-only reach the view as the click is handled, not after the next frame: on a busy PC that frame
   // is late and the view lagged the tree's eyes and the X-ray button (found on Dave's PC, 13 Dec 2026). A new model
   // takes them in its own effect above, after it is shown.
@@ -649,7 +656,7 @@ export function useApp() {
     { label: "Show everything", run: () => { setOnly(""); setHidden(new Set()); } },
   ] : [];
 
-  return { apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changed, changes, commit, cutLine, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plateOthers, plates, play, playing, quick, refused, rendering, rescue, rescueKey, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setRescue, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, toggle, undoAll, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
+  return { apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changed, changes, commit, cutLine, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plateOthers, plates, play, playing, quick, refused, rendering, rescue, rescueKey, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setRescue, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, modelled, preview, setPreview, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, toggle, undoAll, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
 }
 
 export type Ctx = ReturnType<typeof useApp>;

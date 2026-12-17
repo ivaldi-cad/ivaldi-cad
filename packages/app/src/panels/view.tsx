@@ -7,10 +7,12 @@ import { store } from "../store.ts";
 import type { Ctx } from "../state.tsx";
 
 export function View({ c }: { c: Ctx }) {
-  const { buildError, building, designs, error, finding, host, keys, letters, listed, measuring, menu, model, news, setFinding, setLetters, tip, tipPart, viewer, views, workerErr } = c;
+  const { buildError, building, designs, error, finding, host, keys, letters, listed, measuring, menu, model, modelled, news, preview, setFinding, setLetters, tip, tipPart, viewer, views, workerErr } = c;
   return (
         <div class="view" ref={host}>
           <span class={news ? "said on" : "said"} role="status" data-news>{news}</span>
+          {modelled.parts.length > 0 && <div class="solid-readout" data-modelled>{modelled.parts.map((p) => <div key={p.name}>{p.name}: {p.volume.toFixed(2)} cu in, {p.weightLb.toFixed(2)} lb steel</div>)}</div>}
+          {!preview && modelled.error && <p class="note" role="alert">{modelled.error}</p>}
           <div class="views">
             <ViewCube viewer={viewer} />
             <div class="named">{views.map(([v, label]) => <button onClick={() => viewer.current?.view(v)}>{label}</button>)}</div>

@@ -1,6 +1,6 @@
 // The app shell (Ivaldi CAD by Ergane Group): the state lives in state.tsx (useApp) and each part of the screen in
 // panels/: the top bar, the toolbar, the browser tree, the 3D view, the side panel and the timeline. A new tool is a
-// line in panels/toolbar.tsx; this file only puts the panels in place.
+// line in panels/tools.tsx; this file only puts the panels in place.
 import { render } from "preact";
 import { PartMenu } from "./menu.tsx";
 import { useApp } from "./state.tsx";
@@ -10,6 +10,7 @@ import { Browser } from "./panels/browser.tsx";
 import { View } from "./panels/view.tsx";
 import { Side } from "./panels/side.tsx";
 import { Timeline } from "./panels/timeline.tsx";
+import { SolidDialog } from "./solids/solids.tsx";
 
 function App() {
   const c = useApp();
@@ -23,6 +24,7 @@ function App() {
         <View c={c} />
         <Side c={c} />
       </main>
+      {c.preview && <SolidDialog key={c.preview.name} c={c} preview={c.preview} />}
       {menu && menuPart && <PartMenu title={menuPart.name} x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />}
       <Timeline c={c} />
     </div>
