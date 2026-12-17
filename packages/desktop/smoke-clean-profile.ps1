@@ -14,7 +14,7 @@ if ($ExpectedSid) {
         $principal = [Security.Principal.WindowsPrincipal]::new($identity)
         if ($identity.User.Value -ne $ExpectedSid -or $env:USERPROFILE -ne $ExpectedProfile -or
             $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-            throw "Task did not start in the requested standard-user profile"
+            throw "Child did not start in the requested standard-user profile (actual SID $($identity.User.Value), profile $env:USERPROFILE)"
         }
         "New standard-user profile: $env:USERPROFILE ($ExpectedSid)"
         $local = [Environment]::GetFolderPath("LocalApplicationData")
@@ -31,7 +31,9 @@ if ($ExpectedSid) {
 
         Remove-Item Env:IVALDI_DATA,Env:IVALDI_BACKUP,Env:NODE_OPTIONS,Env:NODE_PATH -ErrorAction SilentlyContinue
         $silent = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
-        $setup = Start-Process -FilePath $Installer -ArgumentList $silent -Wait -PassThru
+        "Installing the EXE in $app"
+        $setupLog = '/LOG="{0}"' -f (Join-Path $PSScriptRoot "setup.log")
+        $setup = Start-Process -FilePath $Installer -ArgumentList ($silent + $setupLog) -Wait -PassThru
         if ($setup.ExitCode -ne 0 -or -not (Test-Path $uninstallKey)) { throw "Install failed with exit $($setup.ExitCode)" }
         $shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Ivaldi CAD\Ivaldi CAD.lnk"
         if (-not (Test-Path -LiteralPath $shortcut)) { throw "The per-user Start menu shortcut is missing" }
@@ -42,7 +44,8 @@ if ($ExpectedSid) {
         $saved = @(Get-ChildItem -LiteralPath (Join-Path $data "designs") -File -Recurse -Filter "*.json")
         if ($saved.Count -ne 1) { throw "Expected one design in the new user's data directory" }
         $before = (Get-FileHash -LiteralPath $saved[0].FullName).Hash
-        $uninstall = Start-Process -FilePath (Join-Path $app "unins000.exe") -ArgumentList $silent -Wait -PassThru
+        $uninstallLog = '/LOG="{0}"' -f (Join-Path $PSScriptRoot "uninstall.log")
+        $uninstall = Start-Process -FilePath (Join-Path $app "unins000.exe") -ArgumentList ($silent + $uninstallLog) -Wait -PassThru
         if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed with exit $($uninstall.ExitCode)" }
         for ($i = 0; $i -lt 30 -and (Test-Path $app); $i++) { Start-Sleep -Seconds 1 }
         if ((Test-Path $app) -or (Test-Path $uninstallKey) -or (Test-Path $shortcut)) { throw "Uninstall left program files, Windows registration or shortcut" }
@@ -58,7 +61,6 @@ if ($ExpectedSid) {
 if ($env:GITHUB_ACTIONS -ne "true" -or $env:RUNNER_ENVIRONMENT -ne "github-hosted") { throw "This test needs a GitHub-hosted runner." }
 $name = "Ivaldi_" + [guid]::NewGuid().ToString("N").Substring(0, 10)
 $stage = Join-Path $env:PUBLIC $name
-$task = $null
 $user = $null
 $restrictedFolders = @()
 $ruleGroup = "$name smoke"
@@ -86,8 +88,8 @@ try {
     $modules = New-Item -ItemType Directory -Path (Join-Path $stage "node_modules")
     Copy-Item -LiteralPath "node_modules/playwright","node_modules/playwright-core" -Destination $modules.FullName -Recurse
 
-    $password = [guid]::NewGuid().ToString("N") + "a!A5"
-    $user = New-LocalUser -Name $name -Password (ConvertTo-SecureString -String $password -AsPlainText -Force)
+    $password = ConvertTo-SecureString -String ([guid]::NewGuid().ToString("N") + "a!A5") -AsPlainText -Force
+    $user = New-LocalUser -Name $name -Password $password
     $users = Get-LocalGroup -SID "S-1-5-32-545"
     if (-not (Get-LocalGroupMember -Group $users | Where-Object SID -eq $user.SID)) {
         Add-LocalGroupMember -Group $users -Member $user
@@ -142,22 +144,39 @@ try {
     $script = Join-Path $stage (Split-Path -Leaf $PSCommandPath)
     $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Installer "{1}" -ExpectedSid {2} -ExpectedProfile "{3}"' -f $script,$exe,$user.SID.Value,$profile
     if ($ProbeAddress) { $arguments += " -ProbeAddress $ProbeAddress" }
-    $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $arguments
-    $task = Register-ScheduledTask -TaskName $name -Action $action -User "$env:COMPUTERNAME\$name" -Password $password -RunLevel Limited
-    Start-ScheduledTask -InputObject $task
-    $deadline = (Get-Date).AddMinutes(5)
-    do {
-        Start-Sleep -Seconds 2
-        $taskState = (Get-ScheduledTask -TaskName $name).State
-        $result = Get-ScheduledTaskInfo -TaskName $name
-    } while ((Get-Date) -lt $deadline -and ($taskState -in "Running","Queued" -or $result.LastRunTime.Year -lt 2000))
-    if (Test-Path (Join-Path $stage "smoke.log")) { Get-Content -LiteralPath (Join-Path $stage "smoke.log") }
-    if ($result.LastTaskResult -ne 0 -or -not (Test-Path (Join-Path $stage "passed"))) {
-        throw "Clean-profile test failed (task state $taskState, exit $($result.LastTaskResult))"
+    $launch = @{
+        FilePath = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+        ArgumentList = $arguments
+        Credential = [pscredential]::new("$env:COMPUTERNAME\$name", $password)
+        WorkingDirectory = $stage
+        LoadUserProfile = $true
+        PassThru = $true
+        RedirectStandardOutput = Join-Path $stage "stdout.log"
+        RedirectStandardError = Join-Path $stage "stderr.log"
+    }
+    "Starting the clean-profile child directly as $($user.SID.Value), with its Windows profile loaded."
+    $child = Start-Process @launch
+    "Clean-profile process ID: $($child.Id)"
+    if (-not $child.WaitForExit(300000)) {
+        Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
+        throw "Clean-profile process exceeded five minutes (PID $($child.Id))"
+    }
+    if (Test-Path $launch.RedirectStandardOutput) { Get-Content -LiteralPath $launch.RedirectStandardOutput }
+    if ($child.ExitCode -ne 0 -or -not (Test-Path (Join-Path $stage "passed"))) {
+        throw "Clean-profile child did not pass (exit $($child.ExitCode))"
     }
 }
+catch {
+    foreach ($log in "smoke.log","stderr.log","setup.log","uninstall.log") {
+        $logPath = Join-Path $stage $log
+        if (Test-Path -LiteralPath $logPath) {
+            "Tail of ${log}:"
+            Get-Content -LiteralPath $logPath -Tail 28 -ErrorAction Continue
+        }
+    }
+    throw
+}
 finally {
-    if ($task) { Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue }
     Remove-NetFirewallRule -Group $ruleGroup -ErrorAction SilentlyContinue
     foreach ($folder in $restrictedFolders) { Invoke-Acl @($folder, "/remove:d", $aclSid) }
     if ($user) { Remove-LocalUser -SID $user.SID }
