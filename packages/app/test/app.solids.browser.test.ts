@@ -839,3 +839,78 @@ test("Hole switches operations, rebuilds from its circle diameter and reopens th
     await p.close();
   }
 });
+
+// C5: two 9 cu in boxes with 4.5 cu in in common. The consumed Pad keeps its own Timeline button.
+async function openCombine(p: Page, changes: Record<string, unknown> = {}) {
+  const box = (name: string, x: number) => [
+    T.rectangle(T.newSketch(name + " sketch", "front", [x, 0, 0]), [0, 0], [2, 3]).sketch,
+    { kind: "extrude", name, sketch: name + " sketch", distance: 1.5 },
+  ];
+  const design = { schema: SCHEMA, customer: "Synthetic", job: "Solids", item: "Combine probe", version: "v1",
+    qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [
+      ...box("Foot", 0), ...box("Pad", 1),
+      { kind: "combine", name: "Union", op: "join", into: "Foot", tool: "Pad", ...changes },
+    ],
+  };
+  await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+  await p.goto(url);
+  await p.locator('select[aria-label="Design"] option:checked').waitFor({ state: "attached" });
+  await p.locator("input[type=file]").setInputFiles({
+    name: "Combine probe.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(design)),
+  });
+}
+
+test("Combine consumes Pad once, restores both boxes on rollback and rejoins on forward replay", async () => {
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  const timeline = p.getByRole("contentinfo", { name: "Timeline" });
+  const marker = timeline.getByRole("combobox", { name: "Roll back to" });
+  const check = async (joined: boolean) => {
+    const name = joined ? "Join Pad into Foot" : "Turned off. Join Pad into Foot";
+    const row = timeline.getByRole("listitem", { name, exact: true });
+    await row.and(p.locator(joined ? '[data-state="built"]' : '[data-state="off"]')).waitFor();
+    assert.equal(await row.textContent(), "Combine: Union");
+    for (const part of ["Foot", "Pad"]) {
+      const button = timeline.getByRole("button", { name: "Extrude: " + part, exact: true });
+      await button.and(p.locator('[data-state="built"]')).waitFor();
+      assert.equal(await button.getAttribute("data-step"), part);
+    }
+    await p.locator(joined ? '.view[data-shown="1"]' : '.view[data-shown="2"]').waitFor();
+    assert.deepEqual(await p.locator("[data-modelled] > div").allTextContents(), joined
+      ? ["Foot: 13.50 cu in, 3.83 lb steel"]
+      : ["Foot: 9.00 cu in, 2.55 lb steel", "Pad: 9.00 cu in, 2.55 lb steel"]);
+  };
+  try {
+    await openCombine(p);
+    await check(true);
+    await marker.selectOption({ label: "step 4: Pad" });
+    await check(false);
+    await marker.selectOption({ label: "every step" });
+    await check(true);
+  } finally { await p.close(); }
+});
+
+for (const state of ["off", "broken"]) {
+  test(`Combine tolerantly opens malformed tool and target references (${state})`, async () => {
+    const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+    const errors: string[] = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    try {
+      // A JSON object with a shadowed toString throws if the title coerces it to text.
+      const off = state === "off";
+      const [response] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/api/solids") && r.request().postDataJSON().design.item === "Combine probe"),
+        openCombine(p, { into: null, tool: { toString: null }, off }),
+      ]);
+      assert.equal(response.status(), off ? 200 : 400);
+      const name = off ? "Turned off. Join (missing part) into (missing part)"
+        : /"Union": choose an earlier active new extrude for "into".*Join \(missing part\) into \(missing part\)$/;
+      const row = p.getByRole("listitem", { name, exact: true });
+      await row.waitFor();
+      assert.equal(await row.textContent(), "Combine: Union");
+      assert.equal(await row.getAttribute("data-state"), state);
+      if (off) await p.locator('.view[data-shown="2"]').waitFor();
+      else await p.getByRole("button", { name: "Extrude: Pad (result unavailable)", exact: true }).waitFor();
+      assert.deepEqual(errors, []);
+    } finally { await p.close(); }
+  });
+}
