@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  buildDesign, walk, checkDesign, checkDrawn, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
+  buildDesign, walk, checkDesign, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRun, shopRunText } from "@gerarden-cad/shop";
@@ -443,9 +443,11 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
     else changes.push({ param: k, ...(k in old.params ? { from: old.params[k] } : {}), to: v });
   }
   const drawnSaid: string[] = [];
+  const params = { ...old.params, ...given };
   let nextDrawn = old.drawn;
   if (drawn !== undefined) {
-    const list = checkDrawn(drawn);
+    // Check dimensions with the proposed settings and named sizes, and keep the expressions as entered.
+    const list = checkDesign({ ...old, params, drawn, sizes: sizes === undefined ? old.sizes : sizes }).drawn!;
     const was = old.drawn ?? [];
     if (JSON.stringify(was) === JSON.stringify(list)) same.push(list.length ? `the ${list.length} drawn part${list.length === 1 ? " is" : "s are"} the same` : "nothing is drawn");
     else {
@@ -473,7 +475,7 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
     if (had.length) throw new Refusal(`${old.item} already has ${had.map((e) => e.version).join(", ")} in the job record for "${jobName(old)}", so this cannot be its first version. Nothing was written. Open the latest, or give the new one its own item name.`);
   }
   const { drawn: _old, sizes: _sizes, ...rest } = old;
-  const next: Design = { ...rest, version, params: { ...old.params, ...given }, ...(nextDrawn?.length ? { drawn: nextDrawn } : {}), ...(nextSizes?.length ? { sizes: nextSizes } : {}) };
+  const next: Design = { ...rest, version, params, ...(nextDrawn?.length ? { drawn: nextDrawn } : {}), ...(nextSizes?.length ? { sizes: nextSizes } : {}) };
   const c = checked(next); // a change the template refuses writes nothing
   const out = path.resolve(where.out ?? path.join(where.folder, fileName(next)));
   if (!first) fromFree(old);

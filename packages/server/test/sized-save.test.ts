@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
-import { SCHEMA, sketchTools as T, type SketchLock } from "@gerarden-cad/core";
+import { buildDesign, SCHEMA, sketchTools as T, type SketchLock } from "@gerarden-cad/core";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-sized-"));
 process.env.IVALDI_DATA = data;
@@ -19,10 +19,10 @@ let port = 0;
 before(async () => { server = await start(0); port = (server.address() as AddressInfo).port; });
 after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
-const save = async (drawn: unknown[], from = scratch) => {
+const save = async (drawn: unknown[] | undefined, changes: Record<string, unknown> = {}) => {
   const r = await fetch(`http://127.0.0.1:${port}/api/save`, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ from, params: {}, drawn, first: true, by: "Claude test", why: "sized check" }) });
-  return { status: r.status, o: (await r.json()) as { ok: boolean; refusal?: string } };
+    body: JSON.stringify({ from: scratch, params: {}, drawn, first: true, by: "Claude test", why: "sized check", ...changes }) });
+  return { status: r.status, o: (await r.json()) as { ok: boolean; refusal?: string; saved?: string; design?: { drawn?: unknown[]; sizes?: unknown[]; version: string } } };
 };
 const scratch = { schema: SCHEMA, customer: "Scratch Co", job: "Brackets", item: "Wall Bracket", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [] };
 const rect = () => T.rectangle(T.newSketch("Sketch 1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch;
@@ -33,6 +33,8 @@ const sized = () => {
   return s;
 };
 const PLATE = { kind: "plate", name: "Base", stock: "sheet 11ga", sketch: "Sketch 1" };
+const FORMULA_PLATE = { kind: "plate", name: "Formula plate", stock: "sheet 11ga", plane: "front", at: [0, 0, 0], w: "span + 1", h: 4 };
+const FORMULA_SIZES = [{ name: "span", value: 5 }];
 
 test("a plate made from a loose sketch is refused and nothing is written", async () => {
   const { status, o } = await save([rect(), PLATE]);
@@ -52,10 +54,67 @@ test("Save still requires both the extrude profile and Hole placement sketch to 
   const locked = { ...placement, locks: { k1: { fixed: "p1" }, k2: { size: "o1", value: 1 } } };
   const hole = { kind: "hole", name: "Drill", sketch: placement.name, into: body.name, depth: 0.5 };
   const from = { ...scratch, item: "Drill blank" };
-  const target = await save([rect(), body, locked, hole], from);
+  const target = await save([rect(), body, locked, hole], { from });
   assert.equal(target.status, 400);
   assert.match(target.o.refusal!, /"Blank" is made from "Sketch 1", which is not fully sized/);
-  const circles = await save([sized(), body, placement, hole], from);
+  const circles = await save([sized(), body, placement, hole], { from });
   assert.equal(circles.status, 400);
   assert.match(circles.o.refusal!, /"Drill" is made from "Centres", which is not fully sized/);
+});
+
+test("a drawn plate keeps its named-size expression when saved", async () => {
+  const drawn = [FORMULA_PLATE];
+  const { status, o } = await save(drawn, { from: { ...scratch, item: "Formula plate" }, sizes: FORMULA_SIZES });
+  assert.equal(status, 200, o.refusal);
+  assert.deepEqual(o.design?.drawn, drawn);
+  const file = JSON.parse(fs.readFileSync(path.join(data, o.saved!), "utf8"));
+  assert.deepEqual(file.drawn, drawn);
+  assert.deepEqual(file.sizes, FORMULA_SIZES);
+
+  const savedWidth = (design: unknown) => {
+    const [part] = buildDesign(design).parts;
+    assert.equal(part?.shape, "sheet");
+    return part.w;
+  };
+  assert.equal(savedWidth(file), 6);
+  const r = await fetch(`http://127.0.0.1:${port}/api/designs`);
+  assert.equal(r.status, 200);
+  const entries = (await r.json()) as { saved?: string; design: unknown }[];
+  const reopened = entries.find((entry) => entry.saved === o.saved);
+  assert.deepEqual(reopened?.design, file);
+
+  const updatedSizes = [{ name: "span", value: "6 + 1/2" }];
+  const updated = await save(undefined, { from: reopened!.design, first: false, sizes: updatedSizes });
+  assert.equal(updated.status, 200, updated.o.refusal);
+  assert.equal(updated.o.design?.version, "v2");
+  assert.deepEqual(updated.o.design?.drawn, drawn);
+  assert.deepEqual(updated.o.design?.sizes, updatedSizes);
+  const updatedFile = JSON.parse(fs.readFileSync(path.join(data, updated.o.saved!), "utf8"));
+  assert.deepEqual(updatedFile, updated.o.design);
+  assert.equal(savedWidth(updatedFile), 7.5);
+});
+
+test("invalid drawn formulas and invalid resolved widths write nothing", async () => {
+  const before = fs.readdirSync(data, { recursive: true });
+  for (const [w, refusal] of [
+    ["spna + 1", /"spna" is not a named size or a setting/],
+    ["span - 6", /width and height must be sizes above 0/],
+  ] as const) {
+    const { status, o } = await save([{ ...FORMULA_PLATE, w }], {
+      from: { ...scratch, item: "Rejected formula" }, sizes: FORMULA_SIZES,
+    });
+    assert.equal(status, 400);
+    assert.match(o.refusal!, refusal);
+    assert.deepEqual(fs.readdirSync(data, { recursive: true }), before);
+  }
+});
+
+test("a valid formula does not let an unsized sketch save", async () => {
+  const before = fs.readdirSync(data, { recursive: true });
+  const { status, o } = await save([FORMULA_PLATE, rect(), PLATE], {
+    from: { ...scratch, item: "Rejected loose sketch" }, sizes: FORMULA_SIZES,
+  });
+  assert.equal(status, 400);
+  assert.match(o.refusal!, /"Base" is made from "Sketch 1", which is not fully sized/);
+  assert.deepEqual(fs.readdirSync(data, { recursive: true }), before);
 });
