@@ -24,6 +24,7 @@ export type EdgeSel = LegacyEdgeSel | { straightAxis: Axis };
 export type PathStep = { line: Pt } | { arc: { via: Pt; to: Pt } };
 
 export type Feature =
+  | { op: "combine"; tool: string }
   | ({ op: "extrude"; plane: PlaneSpec; region: Region; depth: number; mode: Mode } & Pattern)
   | ({ op: "revolve"; plane: PlaneSpec; region: Region; axis: { origin: Pt; dir: Pt }; angle?: number; mode: Mode } & Pattern)
   | ({ op: "hole"; plane: PlaneSpec; x: number; y: number; d: number; depth: number | "through"; bore?: { d: number; depth: number }; sink?: { d: number; angle: number } } & Pattern)
@@ -78,12 +79,9 @@ function isValid(shape: Shape3D): boolean {
   }
 }
 
-function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selector: EdgeSel): Shape3D {
-  if (selector === "all" || !("straightAxis" in selector)) return body[op](size, edgesOf(selector));
-
+function boxEdges(body: Shape3D, unsupported: string) {
   // Six rectangular faces and twelve right-angle edges on one valid solid.
   // Checking distinct incident faces excludes seams and coplanar splits.
-  const unsupported = "Straight axis groups require a rectangular box solid.";
   if (!(body instanceof Solid) || !isValid(body)) throw new Error(unsupported);
   const edges = body.edges;
   const faces = body.faces.map((face) => ({ face, edges: face.edges }));
@@ -97,6 +95,14 @@ function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selec
         Math.abs(a.normal.dot(b.normal)) > angleTolerance) throw new Error(unsupported);
   }
 
+  return edges;
+}
+
+function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selector: EdgeSel): Shape3D {
+  if (selector === "all" || !("straightAxis" in selector)) return body[op](size, edgesOf(selector));
+
+  const unsupported = "Straight axis groups require a rectangular box solid.";
+  const edges = boxEdges(body, unsupported);
   const axis = selector.straightAxis;
   const direction = new Vector([...axes[axis]]);
   const selected = edges.filter((edge) => edge.tangentAt(EDGE_MIDPOINT).normalized().cross(direction).Length <= angleTolerance);
@@ -127,7 +133,7 @@ function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selec
 }
 
 /** Applies one feature to the part so far (null before the first). A refusal names the step and says what to change. */
-function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
+function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D): Shape3D {
   const name = `Step ${i + 1} (${f.op})`;
   let body = prior;
   const need = (): Shape3D => {
@@ -146,6 +152,23 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
   };
   try {
     switch (f.op) {
+      case "combine": {
+        if (!tool) throw new Error(name + ": " + f.tool + " is unavailable, broken or already consumed.");
+        const target = need();
+        const unsupported = name + ": Combine needs two rectangular box solids.";
+        boxEdges(target, unsupported);
+        boxEdges(tool, unsupported);
+        const overlap = measureVolume(target.intersect(tool));
+        if (!(overlap > 1e-9)) throw new Error(name + ": the boxes must overlap by positive volume."); // CAD: cubic inch noise
+        const expected = measureVolume(target) + measureVolume(tool) - overlap;
+        const tolerance = 1e-9 * expected; // CAD: relative error in the union volume
+        combine([tool], "join");
+        const joined = need();
+        if (joined.solids.length !== 1 || !isValid(joined) || !(Math.abs(measureVolume(joined) - expected) <= tolerance)) {
+          throw new Error(name + ": the union did not produce one valid solid of the expected volume.");
+        }
+        break;
+      }
       case "extrude":
         combine(copiesOf(region(f.region).sketchOnPlane(plane(f.plane)).extrude(f.depth) as Shape3D, f), f.mode);
         break;
@@ -228,6 +251,7 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
     }
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
+    if (f.op === "combine") throw new Error(why.startsWith(name) ? why : `${name}: could not join ${f.tool} (${why}).`);
     throw new Error(why.startsWith("Step ") ? why : `${name}: the modeller refused it (${why}). Try a smaller size or a different edge.`);
   }
   return body!;
@@ -252,21 +276,30 @@ export interface Replay<F extends Feature = Feature> { steps: StepResult<F>[]; /
 export function replay<F extends Feature>(list: readonly F[], opts: { upTo?: number } = {}): Replay<F> {
   const last = opts.upTo ?? list.length - 1;
   if (list.length > 0 && (last < 0 || last >= list.length)) throw new Error(`There is no step ${last + 1} in this list of ${list.length}.`);
-  const steps: StepResult<F>[] = [];
-  let body: Shape3D | null = null;
-  let broke = -1;
+  const result: Replay<F> = { steps: [], body: null };
   list.forEach((feature, i) => {
-    if (i > last) return void steps.push({ feature, status: "rolled back" });
-    if (broke >= 0) return void steps.push({ feature, status: "skipped", message: `Not built: step ${broke + 1} failed first.` });
-    try {
-      body = applyStep(body, feature, i);
-      steps.push({ feature, status: "ok", volume: measureVolume(body) });
-    } catch (e) {
-      broke = i;
-      steps.push({ feature, status: "broken", message: e instanceof Error ? e.message : String(e) });
-    }
+    if (i > last) result.steps.push({ feature, status: "rolled back" });
+    else replayStep(result, feature);
   });
-  return { steps, body };
+  return result;
+}
+
+/** Advance one part, committing only after the kernel has returned a measurable body. */
+export function replayStep<F extends Feature>(result: Replay<F>, feature: F, tool?: Shape3D): void {
+  const { steps } = result;
+  const previous = steps.at(-1);
+  if (previous?.status === "broken" || previous?.status === "skipped") {
+    const message = previous.status === "skipped" ? previous.message : "Not built: step " + steps.length + " failed first.";
+    steps.push({ feature, status: "skipped", message });
+    return;
+  }
+  try {
+    const body = applyStep(result.body, feature, steps.length, tool);
+    steps.push({ feature, status: "ok", volume: measureVolume(body) });
+    result.body = body;
+  } catch (e) {
+    steps.push({ feature, status: "broken", message: e instanceof Error ? e.message : String(e) });
+  }
 }
 
 const checkStep = (list: readonly Feature[], i: number) => {

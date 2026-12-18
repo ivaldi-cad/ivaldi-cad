@@ -57,7 +57,8 @@ export interface PlateFromSketch { kind: "plate"; name: string; stock: string; s
  * A step of the drawn list: a part (a plate or a member), a plate made from a sketch, or a sketch (WORKLIST D2), which
  * makes no part of its own.
  */
-export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch | DrawnExtrude | DrawnRevolve | DrawnHoleStep | DrawnFlange | DrawnFillet | DrawnChamfer;
+export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch | DrawnExtrude | DrawnRevolve | DrawnHoleStep | DrawnFlange | DrawnFillet | DrawnChamfer | DrawnCombine;
+export interface DrawnCombine { kind: "combine"; name: string; into: string; tool: string; op: "join"; off?: boolean }
 /** A bend added to an earlier plate. The developed flat is derived at build time. */
 export interface DrawnFlange extends Flange { kind: "flange"; name: string; plate: string; off?: boolean }
 const publishedBends = loadBendTable(bends);
@@ -136,12 +137,12 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
   // sketch shares the name space (a plate made from it names it), so each name keeps the kind of step it came from.
   const names = new Map<string, { name: string; kind: DrawnStep["kind"] }>();
   // QA CODE-06: each kind counted on its own, so the first member is member 1 wherever it sits in the list.
-  const count = { plate: 0, member: 0, sketch: 0, extrude: 0, revolve: 0, hole: 0, flange: 0, fillet: 0, chamfer: 0 };
+  const count = { plate: 0, member: 0, sketch: 0, extrude: 0, revolve: 0, hole: 0, flange: 0, fillet: 0, chamfer: 0, combine: 0 };
   list.forEach((x, i) => {
     const d = x as Record<string, unknown>;
     const at = `Drawn part ${i + 1}`;
     if (!isObject(d)) throw new Refusal(`${at} must be an object.`);
-    if (d.kind !== "plate" && d.kind !== "member" && d.kind !== "sketch" && d.kind !== "extrude" && d.kind !== "revolve" && d.kind !== "hole" && d.kind !== "flange" && d.kind !== "fillet" && d.kind !== "chamfer") {
+    if (d.kind !== "plate" && d.kind !== "member" && d.kind !== "sketch" && d.kind !== "extrude" && d.kind !== "revolve" && d.kind !== "hole" && d.kind !== "flange" && d.kind !== "fillet" && d.kind !== "chamfer" && d.kind !== "combine") {
       // QA F7: a misspelt "kind" is named as any misspelt key is; a part with none is told what it can be.
       knownKeys(at, "it", d, PART_KEYS);
       if (d.kind === undefined || d.kind === null) throw new Refusal(`${at} has no kind; it is a "plate", a "member" or a "sketch".`);
@@ -171,6 +172,18 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
     if (kind === "sketch") { checkSketch(what, d); return; }
     if (kind === "extrude" || kind === "revolve") { checkExtrude(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
     if (kind === "hole") { checkHoleStep(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
+    if (kind === "combine") {
+      knownKeys(what, "a combine", d, ["kind", "name", "into", "tool", "op", "off"]);
+      if (d.op !== "join") throw new Refusal(what + ': Combine requires "op" set to "join".');
+      for (const key of ["into", "tool"]) {
+        const part = (list.slice(0, i) as DrawnStep[]).find((s) => s.name === d[key]);
+        if (!part || part.kind !== "extrude" || (part.op ?? "new") !== "new" || part.off) {
+          throw new Refusal(what + ': choose an earlier active new extrude for "' + key + '" (got ' + JSON.stringify(d[key]) + ').');
+        }
+      }
+      if (d.into === d.tool) throw new Refusal(what + ": Combine needs two distinct parts.");
+      return;
+    }
     if (kind === "fillet" || kind === "chamfer") { checkBoxEdges(what, kind, d, list.slice(0, i) as DrawnStep[]); return; }
     if (kind === "flange") { checkFlange(what, d, list.slice(0, i) as DrawnStep[], rules); return; }
     if (d.kind === "member") { checkMember(what, d); return; }
@@ -462,7 +475,7 @@ export function drawnParts(list: readonly DrawnStep[], firstId: number): (SheetP
     flanges.set(d.plate, group);
   }
   return list.flatMap((d, i): (SheetPart | PanelPart | LinearPart)[] => {
-    if (d.kind === "sketch" || d.kind === "extrude" || d.kind === "revolve" || d.kind === "hole" || d.kind === "flange" || d.kind === "fillet" || d.kind === "chamfer" || d.off === true) return [];
+    if (d.kind === "sketch" || d.kind === "extrude" || d.kind === "revolve" || d.kind === "hole" || d.kind === "flange" || d.kind === "fillet" || d.kind === "chamfer" || d.kind === "combine" || d.off === true) return [];
     const id = `d${firstId + i}`, role = `drawn.${i + 1}`;
     if (d.kind === "member") return [memberPart(d, id, role)];
     if (isFromSketch(d)) return [sketchPlatePart(d, list, id, role)];

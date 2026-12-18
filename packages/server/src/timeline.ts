@@ -25,6 +25,7 @@ export function stepWords(f: Feature): string {
     case "drill": return `Drill ${f.circles.length} ${f.circles.length === 1 ? "hole" : "holes"}${f.depth === "through" ? " through" : ` ${inches(f.depth)} deep`}`;
     case "loft": return "Loft between sections";
     case "sweep": return "Sweep along a path";
+    case "combine": return `Join ${f.tool}`;
     case "fillet": return `Round edges ${inches(f.r)}`;
     case "chamfer": return `Chamfer edges ${inches(f.d)}`;
     case "shell": return `Hollow out, wall ${inches(f.thickness)}`;

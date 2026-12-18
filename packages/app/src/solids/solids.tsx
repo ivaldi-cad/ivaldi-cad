@@ -11,7 +11,8 @@ import { inches } from "../boxes.tsx";
 import type { Shown } from "../viewer.ts";
 import type { Ctx } from "../state.tsx";
 
-export interface Modelled { name: string; volume: number; weightLb: number; mesh: Shown["mesh"]; steps: { sourceName: string; words: string; status: string; message?: string }[] }
+export interface Modelled extends History { volume: number; weightLb: number; mesh: Shown["mesh"]; consumed?: History[] }
+interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string }[] }
 const ASSEMBLY = "Modelled";
 const SOLIDS_BUSY_STATUS = 429; // CAD: HTTP status returned while the server is building another solid
 const SOLIDS_RETRY_LIMIT = 7; // CAD: cap on retries for one preview request
@@ -20,21 +21,22 @@ const SOLIDS_RETRY_MAX_MS = 1000; // CAD: maximum delay between retries in milli
 export type SolidStep = DrawnExtrude | DrawnRevolve | DrawnHoleStep;
 type EdgeStep = DrawnFillet | DrawnChamfer;
 export type ReplayStep = SolidStep | EdgeStep;
-export const solidLabel = { extrude: "Extrude", revolve: "Revolve", hole: "Hole", fillet: "Fillet", chamfer: "Chamfer" } as const;
+type TimelineStep = ReplayStep | Extract<DrawnStep, { kind: "combine" }>;
+export const solidLabel = { combine: "Combine", extrude: "Extrude", revolve: "Revolve", hole: "Hole", fillet: "Fillet", chamfer: "Chamfer" } as const;
 export const isSolid = (step: DrawnStep): step is SolidStep => step.kind === "extrude" || step.kind === "revolve" || step.kind === "hole";
 export const isEdgeStep = (step: DrawnStep): step is EdgeStep => step.kind === "fillet" || step.kind === "chamfer";
-export const isReplayStep = (step: DrawnStep): step is ReplayStep => isSolid(step) || isEdgeStep(step);
+export const isReplayStep = (step: DrawnStep): step is TimelineStep => isSolid(step) || isEdgeStep(step) || step.kind === "combine";
 const isNewPart = (step: DrawnStep): step is DrawnExtrude | DrawnRevolve =>
   (step.kind === "extrude" || step.kind === "revolve") && !step.off && (step.op ?? "new") === "new";
 const hasCircles = (sketch: DrawnSketch) => Object.values(sketch.items).some((item) => "circle" in item && !item.construction);
 
-const targetOf = (s: ReplayStep) =>
+const targetOf = (s: TimelineStep) =>
   (s.kind === "extrude" || s.kind === "revolve") && (s.op ?? "new") === "new" ? s.name : s.into;
 
-export function solidResult(steps: readonly DrawnStep[], parts: readonly Modelled[], step: ReplayStep) {
+export function solidResult(steps: readonly DrawnStep[], parts: readonly Modelled[], step: TimelineStep) {
   if (step.off || !steps.includes(step)) return undefined;
   const target = targetOf(step);
-  const matches = parts.filter((part) => part.name === target);
+  const matches = parts.flatMap((part) => [part, ...(part.consumed ?? [])]).filter((part) => part.name === target);
   const rows = matches[0]?.steps;
   if (matches.length !== 1 || !Array.isArray(rows)) return undefined;
   // Confirm the complete set for this target before using any of its statuses.

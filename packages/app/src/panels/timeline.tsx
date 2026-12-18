@@ -53,6 +53,8 @@ export function Timeline({ c }: { c: Ctx }) {
             const solidClass = `step drawn extrude-step ${state}${later ? " later" : ""}`;
             return d.kind === "sketch"
               ? <li {...mark} class={`step drawn sketch-step ${state}${later ? " later" : ""}`} title={`${why}Sketch on the ${d.plane}: ${Object.keys(d.points).length} points; open the Sketch tab to edit`}><Icon name="sketch" />Sketch: {d.name}</li>
+              : d.kind === "combine"
+              ? <li {...mark} class={solidClass} title={why + "Join " + d.tool + " into " + d.into}>{solidText}</li>
               : solid
               ? <li><button {...mark} class={solidClass} disabled={drawHeld || d.off} title={`${why}${solidTitle(d)}; click to edit`} onClick={() => { setMarker(null); openSolid(d); }}><Icon name="plate" />{solidText}</button></li>
               : d.kind === "plate"
