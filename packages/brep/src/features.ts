@@ -3,7 +3,7 @@
 // so the timeline (D6) can keep, edit and replay it, and says in plain words when OCCT refuses a step.
 import { Plane, Vector, Solid, draw, drawCircle, getOC, importSTEP, isShape3D, measureVolume, type EdgeFinder, type Sketch, type Drawing, type Shape3D } from "replicad";
 import type { Seg, Vec3 } from "@gerarden-cad/core";
-import { cross } from "@gerarden-cad/core";
+import { BOX_CLEARANCE, cross, shellCavity, type DrawnShell } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
 
 type Pt = [number, number];
@@ -32,7 +32,7 @@ export type Feature =
   | { op: "sweep"; plane: PlaneSpec; from: Pt; path: PathStep[]; profile: Region; mode: Mode }
   | { op: "fillet"; r: number; edges: EdgeSel }
   | { op: "chamfer"; d: number; edges: EdgeSel }
-  | { op: "shell"; thickness: number; open: { plane: "XY" | "XZ" | "YZ"; at: number } };
+  | { op: "shell"; thickness: number; open: { plane: "XY" | "XZ" | "YZ"; at: number } | DrawnShell["open"] };
 
 const profile = (p: Profile): Drawing => {
   if ("rect" in p) return rect(...p.rect);
@@ -62,7 +62,7 @@ const edgesOf = (s: LegacyEdgeSel) => (s === "all" ? undefined : "dir" in s ? (e
 
 const axes = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] } as const;
 const angleTolerance = 1e-7; // CAD: unit-vector tolerance for parallel and perpendicular directions
-const distanceTolerance = 1e-7; // CAD: edge collinearity and minimum setback tolerance in inches
+const distanceTolerance = BOX_CLEARANCE;
 const BOX_EDGE_COUNT = 12; // CAD: topology of a rectangular box
 const BOX_FACE_COUNT = 6; // CAD: topology of a rectangular box
 const RECTANGLE_EDGE_COUNT = 4; // CAD: four sides on each box face
@@ -78,12 +78,9 @@ function isValid(shape: Shape3D): boolean {
   }
 }
 
-function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selector: EdgeSel): Shape3D {
-  if (selector === "all" || !("straightAxis" in selector)) return body[op](size, edgesOf(selector));
-
+function boxTopology(body: Shape3D, unsupported: string) {
   // Six rectangular faces and twelve right-angle edges on one valid solid.
   // Checking distinct incident faces excludes seams and coplanar splits.
-  const unsupported = "Straight axis groups require a rectangular box solid.";
   if (!(body instanceof Solid) || !isValid(body)) throw new Error(unsupported);
   const edges = body.edges;
   const faces = body.faces.map((face) => ({ face, edges: face.edges }));
@@ -97,6 +94,41 @@ function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selec
         Math.abs(a.normal.dot(b.normal)) > angleTolerance) throw new Error(unsupported);
   }
 
+  return { edges, faces };
+}
+
+function shellBox(body: Shape3D, open: DrawnShell["open"], thickness: number): Shape3D {
+  const unsupported = "Shell needs a world-axis rectangular box with one matching face.";
+  const { faces } = boxTopology(body, unsupported);
+  const dimensions = (["X", "Y", "Z"] as const).map((axis, i) => {
+    const direction = new Vector([...axes[axis]]);
+    const pair = faces.map(f => f.face).filter(f => f.normalAt().cross(direction).Length <= angleTolerance);
+    if (pair.length !== 2) throw new Error(unsupported);
+    const coordinate = (face: typeof pair[number]) => face.center.toTuple()[i]!;
+    pair.sort((a, b) => coordinate(a) - coordinate(b));
+    return { axis, length: coordinate(pair[1]!) - coordinate(pair[0]!), pair };
+  });
+  const end = dimensions.find(d => d.axis === open.axis);
+  if (!end || (open.side !== "min" && open.side !== "max")) throw new Error(unsupported);
+  const [w, h] = dimensions.filter(d => d !== end).map(d => d.length);
+  const cavity = shellCavity("Shell", thickness, w!, h!, end.length);
+  const face = end.pair[open.side === "max" ? 1 : 0]!;
+  const original = measureVolume(body);
+  const expected = original - cavity;
+  const result = body.shell(thickness, finder => finder.inList([face]));
+  const volume = measureVolume(result);
+  // Six outer faces (including the rim) and five interior faces.
+  if (result.solids.length !== 1 || result.faces.length !== 11 || !isValid(result) || !(volume > 0 && volume < original) ||
+      Math.abs(volume - expected) > 1e-7 * Math.max(1, expected)) {
+    throw new Error("Shell did not produce one valid solid with the requested wall thickness.");
+  }
+  return result;
+}
+
+function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selector: EdgeSel): Shape3D {
+  if (selector === "all" || !("straightAxis" in selector)) return body[op](size, edgesOf(selector));
+  const unsupported = "Straight axis groups require a rectangular box solid.";
+  const { edges } = boxTopology(body, unsupported);
   const axis = selector.straightAxis;
   const direction = new Vector([...axes[axis]]);
   const selected = edges.filter((edge) => edge.tangentAt(EDGE_MIDPOINT).normalized().cross(direction).Length <= angleTolerance);
@@ -222,7 +254,7 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
         break;
       case "shell": {
         const o = f.open;
-        body = need().shell(f.thickness, (fc) => fc.inPlane(o.plane, o.at));
+        body = "axis" in o ? shellBox(need(), o, f.thickness) : need().shell(f.thickness, (fc) => fc.inPlane(o.plane, o.at));
         break;
       }
     }

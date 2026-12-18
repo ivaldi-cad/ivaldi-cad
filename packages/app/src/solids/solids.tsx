@@ -20,18 +20,20 @@ const SOLIDS_RETRY_MAX_MS = 1000; // CAD: maximum delay between retries in milli
 export type SolidStep = DrawnExtrude | DrawnRevolve | DrawnHoleStep;
 type EdgeStep = DrawnFillet | DrawnChamfer;
 export type ReplayStep = SolidStep | EdgeStep;
+// Saved shells take part in replay and draft tracking without opening an editor.
+type ModelStep = ReplayStep | Extract<DrawnStep, { kind: "shell" }>;
 export const solidLabel = { extrude: "Extrude", revolve: "Revolve", hole: "Hole", fillet: "Fillet", chamfer: "Chamfer" } as const;
 export const isSolid = (step: DrawnStep): step is SolidStep => step.kind === "extrude" || step.kind === "revolve" || step.kind === "hole";
 export const isEdgeStep = (step: DrawnStep): step is EdgeStep => step.kind === "fillet" || step.kind === "chamfer";
-export const isReplayStep = (step: DrawnStep): step is ReplayStep => isSolid(step) || isEdgeStep(step);
+export const isReplayStep = (step: DrawnStep): step is ModelStep => isSolid(step) || isEdgeStep(step) || step.kind === "shell";
 const isNewPart = (step: DrawnStep): step is DrawnExtrude | DrawnRevolve =>
   (step.kind === "extrude" || step.kind === "revolve") && !step.off && (step.op ?? "new") === "new";
 const hasCircles = (sketch: DrawnSketch) => Object.values(sketch.items).some((item) => "circle" in item && !item.construction);
 
-const targetOf = (s: ReplayStep) =>
+const targetOf = (s: ModelStep) =>
   (s.kind === "extrude" || s.kind === "revolve") && (s.op ?? "new") === "new" ? s.name : s.into;
 
-export function solidResult(steps: readonly DrawnStep[], parts: readonly Modelled[], step: ReplayStep) {
+export function solidResult(steps: readonly DrawnStep[], parts: readonly Modelled[], step: ModelStep) {
   if (step.off || !steps.includes(step)) return undefined;
   const target = targetOf(step);
   const matches = parts.filter((part) => part.name === target);

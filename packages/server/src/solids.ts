@@ -12,8 +12,8 @@ export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promi
   const source = checkDesign(o.design);
   const design = o.marker === undefined ? source : rollBack(source, Number(o.marker));
   let { drawn } = walk(design);
-  // Keep Hole preview sizing across rollback, with only active consumers at the marker driving the solve.
-  if (source.drawn?.some((step) => step.kind === "hole" && !step.off)) {
+  // Keep preview sizing across rollback, with only active consumers at the marker driving the solve.
+  if (source.drawn?.some((step) => (step.kind === "hole" || step.kind === "shell") && !step.off)) {
     const { solveSolidPreviewSketches } = await import("@gerarden-cad/solver");
     drawn = await solveSolidPreviewSketches(drawn);
   }

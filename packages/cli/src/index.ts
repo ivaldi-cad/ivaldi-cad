@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  buildDesign, walk, checkDesign, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
+  buildDesign, walk, checkDesign, checkSavedShells, resolveSizes, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRun, shopRunText } from "@gerarden-cad/shop";
@@ -476,6 +476,7 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
   }
   const { drawn: _old, sizes: _sizes, ...rest } = old;
   const next: Design = { ...rest, version, params, ...(nextDrawn?.length ? { drawn: nextDrawn } : {}), ...(nextSizes?.length ? { sizes: nextSizes } : {}) };
+  if (next.drawn?.some(s => s.kind === "shell" && !s.off)) checkSavedShells(resolveSizes(checkDesign(next)).design.drawn!);
   const c = checked(next); // a change the template refuses writes nothing
   const out = path.resolve(where.out ?? path.join(where.folder, fileName(next)));
   if (!first) fromFree(old);

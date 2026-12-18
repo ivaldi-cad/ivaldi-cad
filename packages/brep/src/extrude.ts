@@ -16,6 +16,12 @@ export function extrudeFeatures(drawn: readonly DrawnStep[]): Record<string, Dra
   const parts: Record<string, DrawnFeature[]> = Object.create(null);
   for (const e of drawn) {
     if (e.off === true) continue;
+    if (e.kind === "shell") {
+      const target = parts[e.into];
+      if (!target || target.length !== 1 || target[0]?.op !== "extrude") throw new Error(`${e.name}: shell needs an unmodified extrusion.`);
+      target.push({ sourceName: e.name, op: "shell", open: e.open, thickness: e.thickness });
+      continue;
+    }
     if (e.kind === "fillet" || e.kind === "chamfer") {
       const target = parts[e.into];
       if (!target) throw new Error(`${e.name}: "${e.into}" is not an earlier active modelled part.`);
