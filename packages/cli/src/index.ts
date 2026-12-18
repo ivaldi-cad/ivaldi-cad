@@ -339,9 +339,10 @@ const checkSummary = (checks: Check[], bad: Check[]) => {
 };
 const totalWeight = (ps: Part[]) => ps.reduce((n, p) => n + weight(p), 0);
 
-/** The overall size of the solid parts: X length, Y depth, Z height. */
-function overallOf(ps: Part[]): { x: number; y: number; z: number; text: string } {
+/** The overall size of the stock geometry: X length, Y depth, Z height. */
+function overallOf(ps: Part[]): { x: number; y: number; z: number; text: string } | null {
   const boxes = ps.filter(isSolid).map((p) => worldBox(p));
+  if (!boxes.length) return null;
   const [x, y, z] = [0, 2, 4].map((i) => r4(Math.max(...boxes.map((b) => b[i + 1]!)) - Math.min(...boxes.map((b) => b[i]!)))) as [number, number, number];
   return { x, y, z, text: `${fraction(x)} x ${fraction(y)} x ${fraction(z)}` };
 }
@@ -525,8 +526,10 @@ function table(rows: string[][]): string[] {
 function cutlistCmd(a: Args): Answer {
   const [file] = positional(a, 1, 1);
   const d = readDesign(file!);
-  const cl = cutList(buildDesign(d).parts);
+  const ps = buildDesign(d).parts;
+  const cl = cutList(ps);
   const out: string[] = [`${label(d)}: cut list for one piece (build qty ${d.qty})`];
+  if (!ps.length) out.push("", "No stock parts to list.");
   const section = (title: string, head: string[], rows: string[][]) => { if (rows.length) out.push("", title, ...table([head, ...rows])); };
   const steel = (l: typeof cl.steel) => l.map((x) => [String(x.qty), x.member, x.lengthText, x.cut, x.where]);
   section("Steel (saw)", ["QTY", "MEMBER", "LENGTH (LP)", "CUT", "WHERE"], steel(cl.steel));
@@ -552,10 +555,10 @@ function parts(a: Args): Answer {
     // A bought item has no sourced weight (M17): null, never a guessed 0.
     orderedBy: p.orderedBy, where: p.where, weightLb: isWeighed(p) ? r4(weight(p)) : null, ...(isSolid(p) ? { box: worldBox(p).map(r4) } : { qty: p.qty }),
   }));
-  const w = Math.max(...list.map((p) => p.name.length));
+  const w = Math.max(0, ...list.map((p) => p.name.length));
   return {
     json: { design: ident(d), count: ps.length, weightLb: lb, weightNote: WEIGHT_NOTE, overall, parts: list },
-    text: [`${label(d)}: ${ps.length} parts, ${lb.toFixed(1)} lb (${WEIGHT_COVERS}), overall ${overall.text} (X x Y x Z)`,
+    text: [`${label(d)}: ${ps.length} parts, ${lb.toFixed(1)} lb (${WEIGHT_COVERS}), ${overall ? `overall ${overall.text} (X x Y x Z)` : "no stock dimensions available"}`,
       ...list.map((p) => `  ${p.id.padEnd(5)} ${p.name.padEnd(w)}  ${p.stock}, ${p.weightLb === null ? "not weighed (bought)" : `${p.weightLb.toFixed(2)} lb`}`)].join("\n"),
   };
 }
@@ -846,10 +849,12 @@ function precedents(a: Args): Answer {
   if (a.opt["--size"] !== undefined) {
     try { size = parseInches(a.opt["--size"]); } catch { throw new Refusal(`--size must be a length in inches, like 82 or 82-1/2, not "${a.opt["--size"]}".`); }
   }
-  let near: { file: string; design: Design; overall: ReturnType<typeof overallOf> } | undefined;
+  let near: { file: string; design: Design; overall: NonNullable<ReturnType<typeof overallOf>> } | undefined;
   if (a.opt["--near"] !== undefined) {
     const design = readDesign(a.opt["--near"]);
-    near = { file: path.resolve(a.opt["--near"]), design, overall: overallOf(buildDesign(design).parts) };
+    const overall = overallOf(buildDesign(design).parts);
+    if (!overall) throw new Refusal(`"${a.opt["--near"]}" has no stock dimensions for --near to compare.`);
+    near = { file: path.resolve(a.opt["--near"]), design, overall };
     // The furniture type the library files it under: a case good by what it is (case.console@1 is a console), a bed by its family.
     if (type.length === 0) { const [fam, kind] = design.template.toLowerCase().split(/[.@]/); type.push(fam === "case" && kind ? kind : fam!); }
   }
@@ -981,7 +986,7 @@ export function compareDesigns(a: Design, b: Design, names: [string, string] = [
     : [head, "", "What changed in the design file:", ...changes.map((c) => `  ${changeText(c)}`), "", "What it did:",
       `  Parts: ${effect.parts.before} -> ${effect.parts.after}`,
       `  Weight (${WEIGHT_COVERS}): ${lb.before.toFixed(1)} lb -> ${lb.after.toFixed(1)} lb${lb.before === lb.after ? " (same)" : ` (${lb.after > lb.before ? "+" : ""}${(lb.after - lb.before).toFixed(1)} lb)`}`,
-      `  Overall: ${ow.before.text} -> ${ow.after.text}${ow.before.text === ow.after.text ? " (same)" : ""} (X x Y x Z)`,
+      `  Overall: ${ow.before?.text ?? "unavailable"} -> ${ow.after?.text ?? "unavailable"}${ow.before?.text === ow.after?.text ? " (same)" : ""} (X x Y x Z)`,
       `  Checks: ${check.before.toUpperCase()} -> ${check.after.toUpperCase()}${B.bad.length ? ` (${B.bad.map((c) => `${c.rule} ${c.name}`).join(", ")})` : ""}`,
       "", "Cut list:",
       ...(cl.added.length + cl.removed.length + cl.changed.length === 0 ? ["  no line changes"] : []),

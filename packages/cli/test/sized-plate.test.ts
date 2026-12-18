@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SCHEMA, sketchTools as T, type SketchLock } from "@gerarden-cad/core";
+import { SCHEMA, sketchTools as T, type CutList, type SketchLock } from "@gerarden-cad/core";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-sized-"));
 process.env.IVALDI_DATA = data;
@@ -51,4 +51,44 @@ test("a loose sketch no plate is made from does not stop a command", async () =>
   const f = write("plain.json", { ...design(rect), drawn: [rect, form] });
   const r = await cli.run(["parts", f]);
   assert.equal(r.exit, 0, r.text);
+});
+
+const block = { kind: "extrude", name: "Block", sketch: "Sketch 1", distance: 2 };
+const solidOnly = { ...design(sized), drawn: [sized, block] };
+
+test("an extruded solid with no stock passes check and reports empty parts and cut lists", async () => {
+  const f = write("solid-only.json", solidOnly);
+  const check = await cli.run(["check", f]);
+  assert.equal(check.exit, 0, check.text);
+  const parts = await cli.run(["parts", f]);
+  assert.equal(parts.exit, 0, parts.text);
+  assert.match(parts.text, /0 parts, 0\.0 lb .*no stock dimensions available/);
+  assert.equal(parts.json.count, 0);
+  assert.equal(parts.json.weightLb, 0);
+  assert.equal(parts.json.overall, null);
+  assert.deepEqual(parts.json.parts, []);
+  const cut = await cli.run(["cutlist", f]);
+  assert.equal(cut.exit, 0, cut.text);
+  assert.match(cut.text, /No stock parts to list/);
+  assert.deepEqual(cut.json.cutList as CutList, {
+    steel: [], laser: [], straps: [], slidePlates: [], mesh: [], wood: [], drawerBoxes: [], hardware: [], weightLb: 0,
+  });
+});
+
+test("adding a modeled solid preserves stock listings and dimensions", async () => {
+  const stock = write("stock.json", design(sized));
+  const mixed = write("mixed.json", { ...design(sized), drawn: [...design(sized).drawn, block] });
+  for (const command of ["parts", "cutlist"]) {
+    const expected = await cli.run([command, stock]);
+    const actual = await cli.run([command, mixed]);
+    assert.equal(expected.exit, 0, expected.text);
+    assert.deepEqual(actual, expected);
+    assert.doesNotMatch(actual.text, /no stock/i);
+  }
+  const empty = write("no-stock.json", solidOnly);
+  const compare = await cli.run(["compare", empty, mixed]);
+  assert.match(compare.text, /Overall: unavailable -> /);
+  const near = await cli.run(["precedents", "--near", empty]);
+  assert.equal(near.exit, 2, near.text);
+  assert.match(near.text, /has no stock dimensions/);
 });
