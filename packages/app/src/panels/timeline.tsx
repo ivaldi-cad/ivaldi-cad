@@ -51,12 +51,14 @@ export function Timeline({ c }: { c: Ctx }) {
               : state === "unavailable" ? committed?.error ? `Could not confirm this solid. ${committed.error} `
                 : unverified ? "No build result for this revision. " : "No build result for this solid. "
               : result?.message ? `${result.message} ` : st?.why ? `${st.why}. ` : state === "off" ? "Turned off. " : "";
-            const solidText = solid ? `${solidLabel[d.kind]}: ${d.name}${state === "pending" ? " (checking)" : state === "unavailable" ? " (result unavailable)" : ""}` : "";
+            const solidText = solid ? `${d.kind === "shell" ? "Shell" : solidLabel[d.kind]}: ${d.name}${state === "pending" ? " (checking)" : state === "unavailable" ? " (result unavailable)" : ""}` : "";
             const solidClass = `step drawn extrude-step ${state}${later ? " later" : ""}`;
             return d.kind === "sketch"
               ? <li {...mark} class={`step drawn sketch-step ${state}${later ? " later" : ""}`} title={`${why}Sketch on the ${d.plane}: ${Object.keys(d.points).length} points; open the Sketch tab to edit`}><Icon name="sketch" />Sketch: {d.name}</li>
               : d.kind === "combine"
               ? <li {...mark} class={solidClass} title={why + "Join " + partName(d.tool) + " into " + partName(d.into)}><Icon name="plate" />{solidText}</li>
+              : d.kind === "shell"
+              ? <li {...mark} class={solidClass} title={why || `Hollows ${d.into} inward by ${d.thickness} in, opening the ${d.open?.side} ${d.open?.axis} face`}><Icon name="plate" />{solidText}</li>
               : solid
               ? <li><button {...mark} class={solidClass} disabled={drawHeld || d.off} title={`${why}${solidTitle(d)}; click to edit`} onClick={() => { setMarker(null); openSolid(d); }}><Icon name="plate" />{solidText}</button></li>
               : d.kind === "plate"

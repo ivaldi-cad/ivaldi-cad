@@ -67,3 +67,53 @@ test("drawn must be a list", async () => {
   assert.equal(status, 400);
   assert.match(o.refusal!, /"drawn" must be a list/);
 });
+
+test("Shell saves and reopens one named solid, rolls back and refuses a collapsed cavity atomically", async () => {
+  const { SCHEMA, sketchTools: T } = await import("@gerarden-cad/core");
+  const { solidsOf } = await import("../src/solids.ts");
+  const from = { schema: SCHEMA, customer: "Synthetic", job: "Test", item: "Tray", version: "v1", template: "blank@1", params: {}, overrides: [], qty: 1 };
+  const profile = T.rectangle(T.newSketch("Profile", "top", [0, 0, 0]), [0, 0], [8, 6]).sketch;
+  Object.assign(profile.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 8 }, k7: { size: "l2", value: 6 } });
+  const box = { kind: "extrude", name: "Tray", sketch: profile.name, distance: 4, way: "toward" };
+  const shell = { kind: "shell", name: "Hollow", into: box.name, open: { axis: "Z", side: "max" }, thickness: 0.5 };
+  const request = { from, drawn: [profile, box, shell], params: {}, by: "Test", why: "Open tray" };
+  const saved = await save({ ...request, first: true });
+  assert.equal(saved.status, 200, saved.o.refusal);
+  const file = path.join(data, saved.o.saved!);
+  const bytes = fs.readFileSync(file, "utf8");
+  const design = JSON.parse(bytes);
+  assert.deepEqual(design.drawn[2], shell);
+  for (const marker of [3, 2, 3]) {
+    const { solids } = await solidsOf({ design, marker });
+    assert.deepEqual(solids.map(s => s.name), ["Tray"]);
+    assert.deepEqual(solids[0]!.steps.map(s => s.sourceName), marker === 2 ? ["Tray"] : ["Tray", "Hollow"]);
+    assert.ok(Math.abs(solids[0]!.volume - (marker === 2 ? 192 : 69.5)) < 1e-6);
+  }
+  const files = () => fs.readdirSync(data, { recursive: true }).sort();
+  const before = files();
+  for (const [distance, thickness] of [[4, 3], [4, 3.1], [4, 3 - 4e-8], [0.5, 0.5], [0.50000005, 0.5], [4, 0], [4, -1]] as const) {
+    const drawn = [profile, { ...box, distance }, { ...shell, thickness }];
+    const rejected = await save({ ...request, from: design, drawn });
+    assert.equal(rejected.status, 400);
+    assert.match(rejected.o.refusal!, /Hollow.*thickness/);
+    assert.deepEqual(files(), before);
+    assert.equal(fs.readFileSync(file, "utf8"), bytes);
+    const { solids } = await solidsOf({ design: { ...design, drawn } });
+    assert.equal(solids[0]!.steps[1]!.status, "broken");
+    assert.match(solids[0]!.steps[1]!.message!, /thickness/);
+    assert.ok(Math.abs(solids[0]!.volume - 48 * distance) < 1e-6);
+  }
+  const resized = { ...profile, locks: { ...profile.locks, k7: { size: "l2", value: 1 } } };
+  const drawn = [resized, box, shell];
+  const rejected = await save({ ...request, from: design, drawn });
+  assert.equal(rejected.status, 400);
+  assert.deepEqual(files(), before);
+  const preview = (drawn: unknown[]) => solidsOf({ design: { ...design, drawn } });
+  const broken = (await preview(drawn)).solids[0]!;
+  assert.equal(broken.steps[1]!.status, "broken");
+  assert.ok(Math.abs(broken.volume - 32) < 1e-6);
+  assert.ok(Math.abs((await preview(request.drawn)).solids[0]!.volume - 69.5) < 1e-6);
+  const suppressed = await save({ ...request, from: design, drawn: [resized, box, { ...shell, off: true }] });
+  assert.equal(suppressed.status, 200, suppressed.o.refusal);
+  assert.equal(suppressed.o.version, "v2");
+});

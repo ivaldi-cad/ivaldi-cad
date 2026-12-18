@@ -21,11 +21,11 @@ const SOLIDS_RETRY_MAX_MS = 1000; // CAD: maximum delay between retries in milli
 export type SolidStep = DrawnExtrude | DrawnRevolve | DrawnHoleStep;
 type EdgeStep = DrawnFillet | DrawnChamfer;
 export type ReplayStep = SolidStep | EdgeStep;
-type TimelineStep = ReplayStep | Extract<DrawnStep, { kind: "combine" }>;
+type TimelineStep = ReplayStep | Extract<DrawnStep, { kind: "combine" | "shell" }>;
 export const solidLabel = { combine: "Combine", extrude: "Extrude", revolve: "Revolve", hole: "Hole", fillet: "Fillet", chamfer: "Chamfer" } as const;
 export const isSolid = (step: DrawnStep): step is SolidStep => step.kind === "extrude" || step.kind === "revolve" || step.kind === "hole";
 export const isEdgeStep = (step: DrawnStep): step is EdgeStep => step.kind === "fillet" || step.kind === "chamfer";
-export const isReplayStep = (step: DrawnStep): step is TimelineStep => isSolid(step) || isEdgeStep(step) || step.kind === "combine";
+export const isReplayStep = (step: DrawnStep): step is TimelineStep => isSolid(step) || isEdgeStep(step) || step.kind === "combine" || step.kind === "shell";
 const isNewPart = (step: DrawnStep): step is DrawnExtrude | DrawnRevolve =>
   (step.kind === "extrude" || step.kind === "revolve") && !step.off && (step.op ?? "new") === "new";
 const hasCircles = (sketch: DrawnSketch) => Object.values(sketch.items).some((item) => "circle" in item && !item.construction);
