@@ -104,6 +104,7 @@ const PLATE_KEYS = ["kind", "name", "stock", "plane", "at", "w", "h", "r", "hole
 const EXTRUDE_KEYS = ["kind", "name", "sketch", "distance", "way", "op", "into", "off"] as const;
 const REVOLVE_KEYS = ["kind", "name", "sketch", "axis", "angle", "op", "into", "off"] as const;
 const HOLE_STEP_KEYS = ["kind", "name", "sketch", "into", "depth", "off"] as const;
+const COMBINE_KEYS = ["kind", "name", "into", "tool", "op", "off"] as const;
 const BOX_EDGE_KEYS = ["kind", "name", "into", "edges", "off"] as const;
 const FLANGE_KEYS = ["kind", "name", "plate", "edge", "height", "angle", "way", "from", "to", "off"] as const;
 const MEMBER_KEYS = ["kind", "name", "stock", "from", "to", "turn", "finish", "color", "assembly", "ends", "off"] as const;
@@ -125,7 +126,7 @@ const SLOT_SAID: Said = {
 const NOTCH_SAID: Said = { deep: ["depth"], wide: ["w"], width: ["w"] };
 const CORNER_SAID: Said = { radius: ["r"], rad: ["r"] };
 /** Every key a drawn plate, member or sketch may have, for a step whose kind is missing or wrong. */
-const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS, ...REVOLVE_KEYS, ...HOLE_STEP_KEYS, ...FLANGE_KEYS, ...BOX_EDGE_KEYS, "d"])];
+const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS, ...REVOLVE_KEYS, ...HOLE_STEP_KEYS, ...FLANGE_KEYS, ...BOX_EDGE_KEYS, ...COMBINE_KEYS, "d"])];
 
 /**
  * Checks the "drawn" list of a design file against a rule set (the laser sheet), Gerarden's by default; throws a Refusal
@@ -173,7 +174,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
     if (kind === "extrude" || kind === "revolve") { checkExtrude(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
     if (kind === "hole") { checkHoleStep(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
     if (kind === "combine") {
-      knownKeys(what, "a combine", d, ["kind", "name", "into", "tool", "op", "off"]);
+      knownKeys(what, "a combine", d, COMBINE_KEYS);
       if (d.op !== "join") throw new Refusal(what + ': Combine requires "op" set to "join".');
       for (const key of ["into", "tool"]) {
         const part = (list.slice(0, i) as DrawnStep[]).find((s) => s.name === d[key]);

@@ -30,7 +30,7 @@ const foot = { kind: "extrude", name: "Foot", sketch: "S1", distance: 1.5 };
 
 const offsetBox = (x: number) => rectangle("S2", x);
 const tool = { ...foot, name: "Pad", sketch: "S2" };
-const join = { kind: "combine", name: "Union", into: "Foot", tool: "Pad", op: "join" };
+const join = { kind: "combine", name: "Union", into: "Foot", tool: "Pad", op: "join" } as const;
 const boxes = (x = 1) => [sk, foot, offsetBox(x), tool];
 
 async function replay(drawn: unknown[], marker?: number): Promise<SolidOut[]> {
@@ -148,4 +148,9 @@ test("Combine rejects a kernel result that silently drops the tool", async (t) =
   const solids = await replay([...boxes(), join]);
   both(solids);
   assert.equal(solids[0]!.steps.at(-1)!.status, "broken");
+});
+
+test("Combine conversion names the orphan step and missing target even before validation", async () => {
+  const { extrudeFeatures } = await import("@gerarden-cad/brep");
+  assert.throws(() => extrudeFeatures([join]), /Union: "Foot" is not an earlier active modelled part/);
 });

@@ -16,14 +16,11 @@ export function extrudeFeatures(drawn: readonly DrawnStep[]): Record<string, Dra
   const parts: Record<string, DrawnFeature[]> = Object.create(null);
   for (const e of drawn) {
     if (e.off === true) continue;
-    if (e.kind === "combine") {
-      parts[e.into]!.push({ sourceName: e.name, op: "combine", tool: e.tool });
-      continue;
-    }
-    if (e.kind === "fillet" || e.kind === "chamfer") {
+    if (e.kind === "combine" || e.kind === "fillet" || e.kind === "chamfer") {
       const target = parts[e.into];
       if (!target) throw new Error(`${e.name}: "${e.into}" is not an earlier active modelled part.`);
-      target.push(e.kind === "fillet"
+      if (e.kind === "combine") target.push({ sourceName: e.name, op: "combine", tool: e.tool });
+      else target.push(e.kind === "fillet"
         ? { sourceName: e.name, op: "fillet", edges: e.edges, r: e.r }
         : { sourceName: e.name, op: "chamfer", edges: e.edges, d: e.d });
       continue;

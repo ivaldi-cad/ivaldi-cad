@@ -26,7 +26,7 @@ export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promi
     if (!r.body) return { name, mesh: { id: `solid:${name}`, positions: [], indices: [] }, volume: 0, weightLb: 0, box: [], steps };
     const m = brep.measure(r.body), mesh = r.body.mesh({ tolerance: 0.005, angularTolerance: 0.2 }); // CAD: screen mesh fineness, inches and radians
     // shortcut: every modelled part is steel until an extrude names its material, then the rule set's density for it
-    return { name, mesh: { id: `solid:${name}`, positions: mesh.vertices, indices: mesh.triangles }, volume: m.volume, weightLb: m.volume * v("STEEL_DENSITY"), box: [...m.box], steps, consumed };
+    return { name, mesh: { id: `solid:${name}`, positions: mesh.vertices, indices: mesh.triangles }, volume: m.volume, weightLb: m.volume * v("STEEL_DENSITY"), box: [...m.box], steps, ...(consumed ? { consumed } : {}) };
   });
   return { solids };
 }
