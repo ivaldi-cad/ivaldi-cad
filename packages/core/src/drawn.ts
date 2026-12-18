@@ -409,9 +409,13 @@ export function checkDrillRow(what: string, copies: unknown, circleCount: number
   if (typeof n !== "number" || !Number.isInteger(n) || n < 2 || n > max) {
     throw new Refusal(`${what}: row count "n" must be a whole number from 2 to ${max}, including the original hole.`);
   }
-  if (!Array.isArray(step) || step.length !== 3 || ![...step].every(num) || // CAD: three world coordinates
-      normal.reduce((sum, v, j) => sum + v * step[j], 0) !== 0 || !step.some((v) => v !== 0)) {
-    throw new Refusal(`${what}: row "step" must be a nonzero [X, Y, Z] of finite distances in the sketch plane.`);
+  const axis = Array.isArray(normal) ? normal.findIndex((v) => v === 1 || v === -1) : -1;
+  if (axis < 0 || normal.length !== 3 || [...normal].some((v, i) => i !== axis && v !== 0)) { // CAD: three world coordinates
+    throw new Refusal(`${what}: a row needs a principal unit normal (+X, -X, +Y, -Y, +Z or -Z).`);
+  }
+  if (!Array.isArray(step) || step.length !== normal.length || ![...step].every(num) ||
+      step[axis] !== 0 || !step.some((v) => v !== 0) || step.some((v) => Math.abs(v) > FARTHEST)) {
+    throw new Refusal(`${what}: row "step" must be a nonzero [X, Y, Z] in the sketch plane, each distance finite and at most ${FARTHEST} in either direction.`);
   }
 }
 

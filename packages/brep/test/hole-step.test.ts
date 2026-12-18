@@ -123,13 +123,83 @@ test("a touching, overlapping, clipped or missed row keeps the whole previous so
   assert.ok(Math.abs(volumeOf(modified.body!) - (16 - Math.PI / 4)) < 1e-6);
 });
 
-test("direct drill replay also rejects a blind or out-of-plane row", () => {
+function directRow() {
   const [blank, drill] = extrudeFeatures(checkDrawn([plate, body, circles([1, 2]), row(2, [2, 0, 0])])).Plate!;
-  assert.ok(blank && drill?.op === "drill");
+  assert.ok(blank?.op === "extrude" && drill?.op === "drill");
+  return { blank, drill };
+}
+
+test("direct drill replay also rejects a blind or out-of-plane row", () => {
+  const { blank, drill } = directRow();
   const invalidRows: Feature[] = [{ ...drill, depth: 0.5 }, { ...drill, copies: { row: { n: 2, step: [2, 1, 0] } } }];
   invalidRows.forEach((invalid) => {
     const built = replay<Feature>([blank, invalid]);
     assert.equal(built.steps[1]!.status, "broken");
     assert.ok(Math.abs(volumeOf(built.body!) - 16) < 1e-6);
   });
+});
+
+test("direct rows refuse invalid diameters before cutting the box", () => {
+  const { blank, drill } = directRow();
+  for (const d of [-1, 0, NaN, Infinity, -Infinity]) {
+    const bad: Feature = { ...drill, circles: [{ ...drill.circles[0]!, d }] };
+    const built = replay<Feature>([blank, bad]);
+    assert.equal(built.steps[1]!.status, "broken");
+    assert.match(built.steps[1]!.message!, /diameter/);
+    assert.ok(Math.abs(volumeOf(built.body!) - 16) < 1e-6);
+  }
+});
+
+test("direct rows work on both signs of every principal axis and require exactly in-plane steps", () => {
+  const { blank, drill } = directRow();
+  for (const normal of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
+    const x = normal[0] ? [0, 1, 0] as const : [1, 0, 0] as const;
+    const plane = { ...drill.plane, normal, x };
+    const step: [number, number, number] = [2 * x[0], 2 * x[1], 0];
+    const build = () => replay<Feature>([{ ...blank, plane }, { ...drill, plane, copies: { row: { n: 2, step } } }]);
+    const built = build();
+    assert.equal(built.steps[1]!.status, "ok", built.steps[1]!.message);
+    assert.ok(Math.abs(volumeOf(built.body!) - (16 - Math.PI / 2)) < 1e-6);
+    step[normal.findIndex((v) => v !== 0)] = 1e-15;
+    assert.match(build().steps[1]!.message!, /sketch plane/);
+  }
+});
+
+test("direct rows require principal unit normals but allow an in-plane rotated box", () => {
+  const { blank, drill } = directRow();
+  for (const normal of [[0, -0.6, 0.8], [0, -2, 0], [0, -1, 1e-12]] as const) {
+    const plane = { ...drill.plane, normal };
+    const built = replay<Feature>([{ ...blank, plane }, { ...drill, plane }]);
+    assert.equal(built.steps[1]!.status, "broken");
+    assert.match(built.steps[1]!.message!, /principal/);
+    assert.ok(Math.abs(volumeOf(built.body!) - 16) < 1e-6);
+  }
+  const tilted = { ...drill.plane, normal: [0, -0.6, 0.8] as const };
+  // The old dot product rejected this mathematically in-plane step on floating-point roundoff.
+  const rounded = replay<Feature>([{ ...blank, plane: tilted }, { ...drill, plane: tilted, copies: { row: { n: 2, step: [0, 1.2, 0.9] } } }]);
+  assert.match(rounded.steps[1]!.message!, /principal/);
+  const ordinary = replay<Feature>([{ ...blank, plane: tilted }, { ...drill, plane: tilted, copies: undefined }]);
+  assert.ok(Math.abs(volumeOf(ordinary.body!) - (16 - Math.PI / 4)) < 1e-6);
+  const legacy = replay<Feature>([{ ...blank, plane: tilted }, { op: "hole", plane: tilted, x: 1, y: 2, d: 1, depth: "through", copies: drill.copies }]);
+  assert.ok(Math.abs(volumeOf(legacy.body!) - (16 - Math.PI / 2)) < 1e-6);
+  const plane = { origin: [0, 0, 0], normal: [0, 0, 1], x: [0.6, 0.8, 0] } as const;
+  const rotated = replay<Feature>([{ ...blank, plane }, { ...drill, plane, copies: { row: { n: 2, step: [1.2, 1.6, 0] } } }]);
+  assert.equal(rotated.steps[1]!.status, "ok", rotated.steps[1]!.message);
+  assert.ok(Math.abs(volumeOf(rotated.body!) - (16 - Math.PI / 2)) < 1e-6);
+});
+
+test("row step components respect the design distance limit, undefined copies keep an ordinary Hole", () => {
+  const check = (step: number[]) => checkDrawn([plate, body, circles([1, 2]), row(2, step)]);
+  check([1000, 0, -1000]);
+  for (const step of [[1001, 0, 0], [0, 0, -1001], [1e308, 0, 0]]) assert.throws(() => check(step), /step.*1000/);
+  const { blank, drill } = directRow();
+  const huge = replay<Feature>([blank, { ...drill, copies: { row: { n: 2, step: [1e308, 0, 0] } } }]);
+  assert.match(huge.steps[1]!.message!, /step.*1000/);
+  const ordinary = checkDrawn([plate, body, circles([1, 2]), { ...hole, copies: undefined }]);
+  assert.deepEqual(extrudeFeatures(ordinary).Plate, features());
+  // A malformed copies value passed straight to the adapter must not silently drill just the seed.
+  Object.assign(ordinary[3]!, { copies: null });
+  const built = replay(extrudeFeatures(ordinary).Plate!);
+  assert.equal(built.steps[1]!.status, "broken");
+  assert.ok(Math.abs(volumeOf(built.body!) - 16) < 1e-6);
 });
