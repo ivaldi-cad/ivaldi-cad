@@ -34,7 +34,7 @@ export function extrudeFeatures(drawn: readonly DrawnStep[]): Record<string, Dra
         const [x, y] = sk.points[item.circle]!;
         return [{ id, x, y, d: item.d }];
       });
-      parts[e.into]!.push({ sourceName: e.name, op: "drill", plane: { origin: sk.at, x, normal: n }, depth: e.depth, circles });
+      parts[e.into]!.push({ sourceName: e.name, op: "drill", plane: { origin: sk.at, x, normal: n }, depth: e.depth, circles, ...(e.copies !== undefined && { copies: e.copies }) });
       continue;
     }
     const pr = profileOf(sk), [a, b] = pr.shift;

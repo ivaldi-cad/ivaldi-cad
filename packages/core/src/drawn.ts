@@ -74,7 +74,11 @@ export interface DrawnExtrude { kind: "extrude"; name: string; sketch: string; d
  */
 export interface DrawnRevolve { kind: "revolve"; name: string; sketch: string; axis: "x" | "y"; angle?: number; op?: "new" | "join" | "cut"; into?: string; off?: boolean }
 /** Drill the non-construction circles at their sketched centres and diameters, against the sketch normal or through the part. */
-export interface DrawnHoleStep { kind: "hole"; name: string; sketch: string; into: string; depth: number | "through"; off?: boolean }
+export interface DrawnHoleStep {
+  kind: "hole"; name: string; sketch: string; into: string; depth: number | "through"; off?: boolean;
+  /** One through circle on a box. Count includes the seed, step is in world inches in the sketch plane. */
+  copies?: { row: { n: number; step: Vec3 } };
+}
 /** Dress the straight edges parallel to a world axis on an earlier modelled box. */
 interface DrawnBoxEdges { name: string; into: string; edges: { straightAxis: "X" | "Y" | "Z" }; off?: boolean }
 export interface DrawnFillet extends DrawnBoxEdges { kind: "fillet"; r: number }
@@ -103,7 +107,7 @@ const GRAINS: Grain[] = ["lengthwise", "vertical", "chevron", "diagonal"];
 const PLATE_KEYS = ["kind", "name", "stock", "plane", "at", "w", "h", "r", "holes", "slots", "finish", "color", "assembly", "toward", "chamfer", "notches", "shape", "grain", "sketch", "off"] as const;
 const EXTRUDE_KEYS = ["kind", "name", "sketch", "distance", "way", "op", "into", "off"] as const;
 const REVOLVE_KEYS = ["kind", "name", "sketch", "axis", "angle", "op", "into", "off"] as const;
-const HOLE_STEP_KEYS = ["kind", "name", "sketch", "into", "depth", "off"] as const;
+const HOLE_STEP_KEYS = ["kind", "name", "sketch", "into", "depth", "off", "copies"] as const;
 const COMBINE_KEYS = ["kind", "name", "into", "tool", "op", "off"] as const;
 const BOX_EDGE_KEYS = ["kind", "name", "into", "edges", "off"] as const;
 const FLANGE_KEYS = ["kind", "name", "plate", "edge", "height", "angle", "way", "from", "to", "off"] as const;
@@ -390,7 +394,8 @@ function checkBoxEdges(what: string, kind: "fillet" | "chamfer", d: Record<strin
 function checkHoleStep(what: string, d: Record<string, unknown>, before: readonly DrawnStep[], after: readonly unknown[]): void {
   knownKeys(what, "a hole step", d, HOLE_STEP_KEYS, { diameter: ["sketch", "which sets each circle's diameter"], part: ["into"], target: ["into"] });
   const sketch = sketchBefore(what, d.sketch as string, before, after);
-  if (!Object.values(sketch.items).some((item) => "circle" in item && !item.construction)) {
+  const circles = Object.values(sketch.items).filter((item) => "circle" in item && !item.construction);
+  if (!circles.length) {
     throw new Refusal(`${what}: ${JSON.stringify(sketch.name)} has no non-construction circles. Draw a circle for each hole.`);
   }
   if (d.depth !== "through" && !(typeof d.depth === "number" && d.depth > 0 && d.depth <= FARTHEST)) {
@@ -401,6 +406,31 @@ function checkHoleStep(what: string, d: Record<string, unknown>, before: readonl
     throw new Refusal(`${what}: choose an earlier new extrude or revolve for the part to drill ("into" is ${d.into === undefined ? "missing" : JSON.stringify(d.into)}).`);
   }
   if (target.off) throw new Refusal(`${what} drills ${JSON.stringify(target.name)}, which is turned off; turn it on, or turn this off too.`);
+  if (d.copies !== undefined) {
+    const { x, y } = planeFrame(sketch.plane, sketch.at, 0);
+    checkDrillRow(what, d.copies, circles.length, d.depth, cross3(x, y));
+  }
+}
+
+/** Both saved Hole steps and direct drill replay use the same bounded row on a principal sketch plane. */
+export function checkDrillRow(what: string, copies: unknown, circleCount: number, depth: unknown, normal: Vec3): void {
+  if (circleCount !== 1 || depth !== "through") throw new Refusal(`${what}: a row requires one non-construction circle and "through" depth.`);
+  if (!isObject(copies) || !isObject(copies.row)) throw new Refusal(`${what}: "copies" must specify a row.`);
+  knownKeys(what, "copies", copies, ["row"]);
+  knownKeys(what, "a row", copies.row, ["n", "step"]);
+  const { n, step } = copies.row;
+  const max = 32; // CAD: bound the number of through cuts per row
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 2 || n > max) {
+    throw new Refusal(`${what}: row count "n" must be a whole number from 2 to ${max}, including the original hole.`);
+  }
+  const axis = Array.isArray(normal) ? normal.findIndex((v) => v === 1 || v === -1) : -1;
+  if (axis < 0 || normal.length !== 3 || [...normal].some((v, i) => i !== axis && v !== 0)) { // CAD: three world coordinates
+    throw new Refusal(`${what}: a row needs a principal unit normal (+X, -X, +Y, -Y, +Z or -Z).`);
+  }
+  if (!Array.isArray(step) || step.length !== normal.length || ![...step].every(num) ||
+      step[axis] !== 0 || !step.some((v) => v !== 0) || step.some((v) => Math.abs(v) > FARTHEST)) {
+    throw new Refusal(`${what}: row "step" must be a nonzero [X, Y, Z] in the sketch plane, each distance finite and at most ${FARTHEST} in either direction.`);
+  }
 }
 
 /** An extrude or a revolve: its sketch is a closed one before it, a join or cut names a new extrude or revolve it changes. */
