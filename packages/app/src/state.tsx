@@ -13,7 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { checkDesign, SCHEMA, type Design } from "@gerarden-cad/core/design";
 import type { NamedSize } from "@gerarden-cad/core/sizes";
 import { isFromSketch, sketchesOf, type PlateFromSketch } from "@gerarden-cad/core/drawn";
-import { useSolids, type SolidStep } from "./solids/solids.tsx";
+import { isEdgeStep, isReplayStep, useSolids, type ReplayStep } from "./solids/solids.tsx";
 import { checkDrawn, drawnParts, rectFrame, type Drawn, type DrawnMember, type DrawnPlate, platesOf, type RectFrame } from "@gerarden-cad/core/drawn";
 import { fraction } from "@gerarden-cad/core/units";
 import { worldBox } from "@gerarden-cad/core/part";
@@ -214,8 +214,7 @@ export function useApp() {
   const savedMembers = useMemo(() => membersOf(savedDrawn), [savedDrawn]);
   const sketches = useMemo(() => sketchesOf(drawn), [drawn]);
   // Solid steps count with sketches so their edits use the same Save flow.
-  const solidsOf = (l: readonly { kind: string }[]) => l.filter((d) => d.kind === "extrude" || d.kind === "revolve" || d.kind === "hole");
-  const sketchesChanged = drawnDraft !== null && (JSON.stringify(sketches) !== JSON.stringify(sketchesOf(savedDrawn)) || JSON.stringify(solidsOf(drawn)) !== JSON.stringify(solidsOf(savedDrawn)));
+  const sketchesChanged = drawnDraft !== null && (JSON.stringify(sketches) !== JSON.stringify(sketchesOf(savedDrawn)) || JSON.stringify(drawn.filter(isReplayStep)) !== JSON.stringify(savedDrawn.filter(isReplayStep)));
   const drawnChanged = drawnDraft !== null && JSON.stringify(plates) !== JSON.stringify(savedPlates);
   const membersChanged = drawnDraft !== null && JSON.stringify(members) !== JSON.stringify(savedMembers);
   const sizesChanged = sizesDraft !== null && JSON.stringify(sizesDraft) !== JSON.stringify(base?.sizes ?? []);
@@ -229,7 +228,7 @@ export function useApp() {
   // Built off the page, in a worker (speed, UI step 5): the newest design sent is the one kept. The page itself carries
   // none of the build code or the templates (its bundle stays small; tests/speed-limits.test.ts checks); a browser that cannot start the worker is told so in plain words.
   // pick: the design the model was built for, so a part is never placed beside the design open before.
-  const [built, setBuilt] = useState<{ model: Model | null; err: string; pick: number }>({ model: null, err: "", pick: -1 });
+  const [built, setBuilt] = useState<{ model: Model | null; err: string; pick: number; revision?: object }>({ model: null, err: "", pick: -1 });
   const [building, setBuilding] = useState(false);
   // The timeline's end marker (D6): the piece as it was after this many drawn steps. Screen only: it is never saved, and an
   // edit to the drawn steps or another design puts it back at the end.
@@ -238,11 +237,27 @@ export function useApp() {
   const marker = markerAt && markerAt.draft === drawnDraft && markerAt.pick === pick ? markerAt.m : null;
   const setMarker = (m: number | null) => setMarkerAt(m === null ? null : { m, draft: drawnDraft, pick });
   const rolled = marker !== null && marker < drawn.length ? marker : undefined;
-  const [preview, setPreview] = useState<SolidStep | null>(null);
+  const [preview, setPreview] = useState<ReplayStep | null>(null);
   // Reopening the same step starts a new dialog, while typing only updates its preview.
   const [solidDialogKey, setSolidDialogKey] = useState(0);
-  const openSolid = (step: SolidStep) => { setSolidDialogKey((key) => key + 1); setPreview(step); };
-  const modelled = useSolids(shownDesign, rolled, preview);
+  const edgeView = useRef<Drawn[] | null>(null);
+  const openSolid = (step: ReplayStep) => {
+    edgeView.current = isEdgeStep(step) ? drawn : null;
+    setSolidDialogKey((key) => key + 1);
+    setPreview(step);
+  };
+  const source = useMemo(() => ({}), [shownDesign, pick]);
+  const revision = useMemo(() => ({}), [source, rolled]);
+  const modelled = useSolids(shownDesign, rolled, preview, source, drawn);
+  const acceptSolid = (next: Drawn[]) => {
+    // A no-op edit can keep the worker model and the viewport interaction state.
+    const unchanged = rolled === undefined && JSON.stringify(next) === JSON.stringify(drawn);
+    modelled.acceptPreview(unchanged ? drawn : next);
+    if (!unchanged) {
+      if (preview && isEdgeStep(preview)) edgeView.current = next;
+      setDrawnDraft(next);
+    }
+  };
   const [workerErr, setWorkerErr] = useState("");
   const worker = useRef<Worker | null>(null);
   const seq = useRef(0);
@@ -273,12 +288,13 @@ export function useApp() {
         setSelected((s) => (s ? move(s) : s));
         setMenu((m) => { const id = m && move(m.id); return m && id ? { ...m, id } : null; });
       }
-      setBuilt(e.data.ok ? { model: e.data.model!, err: "", pick: forPick } : { model: null, err: e.data.err ?? "", pick: forPick });
+      setBuilt({ model: e.data.ok ? e.data.model! : null, err: e.data.ok ? "" : e.data.err ?? "", pick: forPick, revision });
     };
     w.addEventListener("message", answer);
     w.postMessage({ seq: n, design: shownDesign, ...(rolled === undefined ? {} : { marker: rolled }) });
     return () => w.removeEventListener("message", answer);
-  }, [shownDesign, rolled]);
+  }, [revision]);
+  const currentSteps = built.revision === revision ? built.model?.steps : undefined;
   if (built.model) lastGood.current = { model: built.model, pick: built.pick };
   const refused = changes && built.err ? plainNames(built.err, settings) : "";
   const model = built.model ?? (refused ? lastGood.current?.model ?? null : null);
@@ -545,15 +561,22 @@ export function useApp() {
     // A design that cannot be built leaves nothing of the piece before it on screen.
     if (!model) { viewer.current?.show([]); return; }
     const fresh = shownPick.current !== pick;
+    const keepExplode = !fresh && edgeView.current === drawn;
     shownPick.current = pick;
-    stopPlay(); setApart(0); apartRef.current = 0; setMeasured(null); setTip(null);
+    stopPlay();
+    if (!keepExplode) { setApart(0); apartRef.current = 0; }
+    setMeasured(null); setTip(null);
     viewer.current?.show([...model.shown, ...modelled.shown], !fresh, model.side);
+    if (keepExplode) viewer.current?.explode(apartRef.current);
     if (fresh) { setSelected(null); setOnly(""); setOpened(new Set()); setHidden(new Set()); inSight.current = null; }
     else { viewer.current?.select(selected); viewer.current?.hide(hidden); viewer.current?.isolate(only || null, xray); }
     // A part just made: in sight, or the view frames it (QA UX-01).
     const roles = inSight.current, ids = roles ? model.parts.filter((p) => roles.includes(p.role)).map((p) => p.id) : [];
     if (ids.length) { inSight.current = null; viewer.current?.keepInSight(ids); }
   }, [model, modelled.shown]);
+  useEffect(() => {
+    if (!preview && !modelled.pending && built.revision === revision) edgeView.current = null;
+  }, [preview, modelled.pending, built.revision, revision]);
   // Hidden, picked and show-only reach the view as the click is handled, not after the next frame: on a busy PC that frame
   // is late and the view lagged the tree's eyes and the X-ray button (found on Dave's PC, 13 Dec 2026). A new model
   // takes them in its own effect above, after it is shown.
@@ -672,7 +695,7 @@ export function useApp() {
     { label: "Show everything", run: () => { setOnly(""); setHidden(new Set()); } },
   ] : [];
 
-  return { apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changed, changes, commit, cutLine, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plateOthers, plates, play, playing, quick, refused, rendering, rescue, rescueKey, resolveDrawing, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setRescue, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, modelled, openSolid, preview, setPreview, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, toggle, undoAll, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
+  return { acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changed, changes, commit, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plateOthers, plates, play, playing, quick, refused, rendering, rescue, rescueKey, resolveDrawing, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setRescue, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, modelled, openSolid, preview, setPreview, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, toggle, undoAll, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
 }
 
 export type Ctx = ReturnType<typeof useApp>;

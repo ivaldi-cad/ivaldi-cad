@@ -6,7 +6,7 @@ import { ShopPanel } from "../shop.tsx";
 import { RenderPanel } from "../renders.tsx";
 import { drawnInches, sizedStep, type ResolveDrawing } from "../boxes.tsx";
 import { StepsPanel } from "../panels/steps.tsx";
-import { solidLabel, solidResult, solidTitle } from "../solids/solids.tsx";
+import { isReplayStep, solidLabel, solidResult, solidTitle } from "../solids/solids.tsx";
 import type { Ctx } from "../state.tsx";
 
 function drawnTitle(step: Extract<DrawnStep, { kind: "plate" | "member" }>, resolve: ResolveDrawing): string {
@@ -19,24 +19,42 @@ function drawnTitle(step: Extract<DrawnStep, { kind: "plate" | "member" }>, reso
 
 export function Timeline({ c }: { c: Ctx }) {
   const { askSteps, canCompare, changed, changes, design, designs, draft, drawHeld, drawn, mayLeave, model, openMember, openPlate, openSolid, params, pick, rendering, resolveDrawing, rolled, setChanged, setMarker, setPick, setRendering, setShopping, setSteps, shopFrom, shopping, steps, template, versions, whatChanged } = c;
-  const titles = useMemo(() => (drawn as DrawnStep[]).map((step) =>
+  const rows: DrawnStep[] = drawn;
+  const titles = useMemo(() => rows.map((step) =>
     step.kind === "plate" || step.kind === "member" ? drawnTitle(step, resolveDrawing) : ""), [drawn, resolveDrawing]);
+  const activePrefix = (rolled === undefined ? rows : rows.slice(0, rolled))
+    .filter((_, i) => c.currentSteps?.[i]?.state === "built");
+  const { committed, unverified } = c.modelled;
   return (
       <footer class="timeline" aria-label="Timeline">
         <ol>
           {template && <li class="step template" title={`${template}: ${JSON.stringify(params ?? {})}`}><Icon name="template" />Template: {shownName(template, params)}</li>}
           {(design.overrides ?? []).map((o, i) => <li class="step move" title={o.why}><Icon name="move" />Move {i + 1}: {o.part}</li>)}
-          {(drawn as DrawnStep[]).map((d, i) => {
+          {rows.map((d, i) => {
             // What became of this step (core steps.ts): broken ones are red with the reason, waiting ones say what they wait on, off ones are struck through.
-            const st = model?.steps.find((x) => x.name === d.name), later = rolled !== undefined && i >= rolled;
-            const holeResult = d.kind === "hole" && !c.preview ? solidResult(drawn, c.modelled.parts, d) : undefined;
-            const state = holeResult?.status === "broken" ? "broken" : holeResult?.status === "skipped" ? "waits" : st?.state ?? "built";
+            const solid = isReplayStep(d), later = rolled !== undefined && i >= rolled;
+            const st = solid ? c.currentSteps?.[i] : model?.steps.find((x) => x.name === d.name);
+            const needsReplay = solid && !later && !d.off && (!st || st.state === "built");
+            const result = needsReplay && committed ? solidResult(activePrefix, committed.parts, d) : undefined;
+            const state = solid && (later || d.off) ? "off"
+              : !needsReplay ? st?.state ?? "built"
+              : committed?.error || unverified ? "unavailable"
+              : !c.currentSteps ? "pending"
+              : result?.status === "ok" ? "built"
+              : result?.status === "broken" ? "broken"
+              : result?.status === "skipped" ? "waits"
+              : committed ? "unavailable" : "pending";
             const mark = { "data-step": d.name, "data-state": state } as const;
-            const why = holeResult?.message ? `${holeResult.message} ` : st?.why ? `${st.why}. ` : state === "off" ? "Turned off. " : "";
+            const why = state === "pending" ? "Checking this solid. "
+              : state === "unavailable" ? committed?.error ? `Could not confirm this solid. ${committed.error} `
+                : unverified ? "No build result for this revision. " : "No build result for this solid. "
+              : result?.message ? `${result.message} ` : st?.why ? `${st.why}. ` : state === "off" ? "Turned off. " : "";
+            const solidText = solid ? `${solidLabel[d.kind]}: ${d.name}${state === "pending" ? " (checking)" : state === "unavailable" ? " (result unavailable)" : ""}` : "";
+            const solidClass = `step drawn extrude-step ${state}${later ? " later" : ""}`;
             return d.kind === "sketch"
               ? <li {...mark} class={`step drawn sketch-step ${state}${later ? " later" : ""}`} title={`${why}Sketch on the ${d.plane}: ${Object.keys(d.points).length} points; open the Sketch tab to edit`}><Icon name="sketch" />Sketch: {d.name}</li>
-              : (d.kind === "extrude" || d.kind === "revolve" || d.kind === "hole")
-              ? <li><button {...mark} class={`step drawn extrude-step ${state}${later ? " later" : ""}`} disabled={drawHeld || d.off} title={`${why}${solidTitle(d)}; click to edit`} onClick={() => { setMarker(null); openSolid(d); }}><Icon name="plate" />{solidLabel[d.kind]}: {d.name}</button></li>
+              : solid
+              ? <li><button {...mark} class={solidClass} disabled={drawHeld || d.off} title={`${why}${solidTitle(d)}; click to edit`} onClick={() => { setMarker(null); openSolid(d); }}><Icon name="plate" />{solidText}</button></li>
               : d.kind === "plate"
               ? <li><button {...mark} class={`step drawn ${state}${later ? " later" : ""}`} title={why + titles[i]} onClick={() => openPlate(d)}><Icon name="plate" />Plate: {d.name}</button></li>
               : d.kind === "flange"

@@ -75,7 +75,7 @@ test("Hole previews the locked diameter, returns a useful miss, and respects rol
   assert.match(missed.steps[1].message, /does not cut the target part/);
   assert.ok(Math.abs(missed.volume - 9) < 1e-6);
 
-  const refused = await ask({ design: design([profile, foot, placement, { ...hole, depth: 0 }]) });
+  const refused = await ask({ design: design([profile, foot, placement, { ...hole, depth: 0 }]), marker: 3 });
   assert.equal(refused.status, 400);
   assert.match((await refused.json()).refusal, /depth.*more than 0/);
 });
@@ -99,6 +99,40 @@ test("a locked Hole keeps both its unsized target and an unrelated unsized extru
   assert.deepEqual(unchanged, otherBlank);
 });
 
+test("rolling back before an active Hole keeps the earlier solid preview sized", async () => {
+  const profile = T.rectangle(T.newSketch("S1", "front", [0, 0, 0]), [0, 0], [4, 4]).sketch;
+  Object.assign(profile.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 4 } });
+  const otherProfile = { ...sk, name: "Loose", at: [6, 0, 0], locks: { ...sk.locks, k5: { size: "l1", value: 1 } } };
+  const other = { ...foot, name: "Other", sketch: otherProfile.name };
+  const placement = T.circle(T.newSketch("Centres", "front", [0, 0, 0]), [1, 1], [1.25, 1]).sketch;
+  placement.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 1 } };
+  const hole = { kind: "hole", name: "Drill", sketch: placement.name, into: foot.name, depth: 0.5 };
+  const prefix = [profile, { ...foot, distance: 1 }, otherProfile, other, placement];
+  const active = design([...prefix, hole]);
+  const preview = async (d: ReturnType<typeof design>, marker?: number) => {
+    const r = await ask({ design: d, marker });
+    const body = await r.json();
+    assert.equal(r.status, 200, body.refusal);
+    assert.deepEqual(body.solids.map((s: { name: string }) => s.name), ["Foot", "Other"]);
+    return body.solids;
+  };
+
+  const [raw, independent] = await preview(design(prefix));
+  assert.ok(Math.abs(raw.volume - 16) < 1e-6);
+  assert.ok(Math.abs(independent.volume - 9) < 1e-6);
+  const [suppressed, suppressedOther] = await preview(design([...prefix, { ...hole, off: true }]), prefix.length);
+  assert.deepEqual([suppressed, suppressedOther], [raw, independent]);
+
+  const [drilled, drilledOther] = await preview(active, active.drawn.length);
+  assert.deepEqual(drilled.steps.map((s: { status: string }) => s.status), ["ok", "ok"]);
+  assert.ok(Math.abs(drilled.volume - (8 - Math.PI / 8)) < 1e-6, `drilled volume: ${drilled.volume}`);
+  assert.deepEqual(drilledOther, independent);
+  const [rolled, rolledOther] = await preview(active, prefix.length);
+  assert.deepEqual(rolled.steps.map((s: { status: string }) => s.status), ["ok"]);
+  assert.ok(Math.abs(rolled.volume - 8) < 1e-6, `rolled volume: expected 8, got ${rolled.volume}`);
+  assert.deepEqual(rolledOther, independent);
+});
+
 test("an earlier cut waiting on an off sketch is rejected before solids replay", async () => {
   const cutter = { ...sk, name: "Cutter", off: true };
   const cut = { ...foot, name: "Cut", sketch: cutter.name, op: "cut", into: foot.name };
@@ -116,4 +150,45 @@ test("an earlier cut waiting on an off sketch is rejected before solids replay",
   const { solids: [drilled] } = await inactive.json();
   assert.deepEqual(drilled.steps.map((s: { status: string }) => s.status), ["ok", "ok"]);
   assert.ok(Math.abs(drilled.volume - (9 - Math.PI / 8)) < 1e-6);
+});
+
+test("solids replay returns exact drawn source names for each target and status", async () => {
+  const profile = T.rectangle(T.newSketch("Profile", "top", [0, 0, 0]), [0, 0], [2, 3]).sketch;
+  const block = { ...foot, sketch: profile.name, distance: 4 };
+  const round = { kind: "fillet", name: "Round Foot", into: block.name, edges: { straightAxis: "Z" }, r: 0.5 };
+  const other = { ...block, name: "Other", distance: 2 };
+  const holes = T.circle(T.newSketch("Centres", "top", [0, 0, 0]), [5, 1], [5.25, 1]).sketch;
+  const drill = { kind: "hole", name: "Missed Hole", sketch: holes.name, into: block.name, depth: "through" };
+  const cutter = T.rectangle(T.newSketch("Cutter", "top", [0, 0, 0]), [0.75, 1], [1.25, 2]).sketch;
+  const cut = { ...block, name: "Later Cut", sketch: cutter.name, into: block.name, op: "cut", distance: 1 };
+  const bevel = { kind: "chamfer", name: "Bevel Other", into: other.name, edges: { straightAxis: "Z" }, d: 0.25 };
+  const prefix = [profile, block, other, bevel, round];
+  const drawn = [...prefix, holes, drill, cutter, cut, { ...cut, name: "Off Cut", off: true }];
+  const replay = async (steps: unknown[], marker?: number) => {
+    const r = await ask({ design: design(steps), marker });
+    const body = await r.json();
+    assert.equal(r.status, 200, body.refusal);
+    return body.solids as import("../src/solids.ts").SolidOut[];
+  };
+  const results = (s: import("../src/solids.ts").SolidOut) => s.steps.map(({ sourceName, status }) => [sourceName, status]);
+  const [primary, independent] = await replay(drawn);
+  assert.equal(primary!.name, block.name);
+  assert.equal(independent!.name, other.name);
+  assert.deepEqual(results(primary!), [[block.name, "ok"], [round.name, "ok"], [drill.name, "broken"], [cut.name, "skipped"]]);
+  assert.match(primary!.steps[2]!.message!, /does not cut the target part/);
+  assert.match(primary!.steps[3]!.message!, /step 3 failed first/);
+  assert.ok(Math.abs(primary!.volume - (20 + Math.PI)) < 1e-6);
+  assert.deepEqual(results(independent!), [[other.name, "ok"], [bevel.name, "ok"]]);
+
+  const [rolled, rolledOther] = await replay(drawn, prefix.length);
+  assert.deepEqual(rolled!.steps, primary!.steps.slice(0, 2));
+  assert.equal(rolled!.volume, primary!.volume);
+  assert.deepEqual(rolledOther, independent);
+  const [recovered, recoveredOther] = await replay(drawn.map((s) => s === drill || s === round ? { ...s, off: true } : s));
+  assert.deepEqual(results(recovered!), [[block.name, "ok"], [cut.name, "ok"]]);
+  assert.deepEqual(recoveredOther, independent);
+
+  const refused = await ask({ design: design(drawn.map((s) => s === round ? { ...s, r: 0 } : s)), marker: 3 });
+  assert.equal(refused.status, 400);
+  assert.match((await refused.json()).refusal, /Round Foot.*more than 0/);
 });

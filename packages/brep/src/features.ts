@@ -1,7 +1,7 @@
 // Solid features as data (E1 to E3, docs/V1.md): every operation is replicad's own (extrude, revolve, loft, sweep,
 // fillet, chamfer, shell, fuse, cut, intersect, rotate, mirror). This file only turns a stored feature list into calls,
 // so the timeline (D6) can keep, edit and replay it, and says in plain words when OCCT refuses a step.
-import { Plane, draw, drawCircle, getOC, importSTEP, isShape3D, measureVolume, type Sketch, type Drawing, type Shape3D } from "replicad";
+import { Plane, Vector, Solid, draw, drawCircle, getOC, importSTEP, isShape3D, measureVolume, type EdgeFinder, type Sketch, type Drawing, type Shape3D } from "replicad";
 import type { Seg, Vec3 } from "@gerarden-cad/core";
 import { cross } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
@@ -17,7 +17,10 @@ export type Mode = "new" | "join" | "cut" | "intersect";
 /** Copies of the tool body: a row (n copies, each one step on from the last) or a turn about an axis (default all the way round). */
 export type Copies = { row: { n: number; step: Vec3 } } | { circle: { n: number; origin: Vec3; axis: Vec3; angle?: number } };
 export interface Pattern { copies?: Copies; mirror?: { origin: Vec3; normal: Vec3 } }
-export type EdgeSel = "all" | { dir: "X" | "Y" | "Z" } | { plane: "XY" | "XZ" | "YZ"; at: number };
+type Axis = "X" | "Y" | "Z";
+type LegacyEdgeSel = "all" | { dir: Axis } | { plane: "XY" | "XZ" | "YZ"; at: number };
+/** straightAxis is a world-axis group supported on rectangular box solids. */
+export type EdgeSel = LegacyEdgeSel | { straightAxis: Axis };
 export type PathStep = { line: Pt } | { arc: { via: Pt; to: Pt } };
 
 export type Feature =
@@ -55,7 +58,73 @@ function copiesOf(tool: Shape3D, f: Pattern): Shape3D[] {
   return out;
 }
 
-const edgesOf = (s: EdgeSel) => (s === "all" ? undefined : "dir" in s ? (e: any) => e.inDirection(s.dir) : (e: any) => e.inPlane(s.plane, s.at));
+const edgesOf = (s: LegacyEdgeSel) => (s === "all" ? undefined : "dir" in s ? (e: EdgeFinder) => e.inDirection(s.dir) : (e: EdgeFinder) => e.inPlane(s.plane, s.at));
+
+const axes = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] } as const;
+const angleTolerance = 1e-7; // CAD: unit-vector tolerance for parallel and perpendicular directions
+const distanceTolerance = 1e-7; // CAD: edge collinearity and minimum setback tolerance in inches
+const BOX_EDGE_COUNT = 12; // CAD: topology of a rectangular box
+const BOX_FACE_COUNT = 6; // CAD: topology of a rectangular box
+const RECTANGLE_EDGE_COUNT = 4; // CAD: four sides on each box face
+const BOX_AXIS_EDGE_COUNT = 4; // CAD: four parallel box edges per axis
+const EDGE_MIDPOINT = 0.5; // CAD: midpoint parameter on a normalized edge
+
+function isValid(shape: Shape3D): boolean {
+  const check = new (getOC().BRepCheck_Analyzer)(shape.wrapped);
+  try {
+    return check.IsValid();
+  } finally {
+    check.delete();
+  }
+}
+
+function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selector: EdgeSel): Shape3D {
+  if (selector === "all" || !("straightAxis" in selector)) return body[op](size, edgesOf(selector));
+
+  // Six rectangular faces and twelve right-angle edges on one valid solid.
+  // Checking distinct incident faces excludes seams and coplanar splits.
+  const unsupported = "Straight axis groups require a rectangular box solid.";
+  if (!(body instanceof Solid) || !isValid(body)) throw new Error(unsupported);
+  const edges = body.edges;
+  const faces = body.faces.map((face) => ({ face, edges: face.edges }));
+  if (edges.length !== BOX_EDGE_COUNT || faces.length !== BOX_FACE_COUNT ||
+      faces.some(({ face, edges }) => face.geomType !== "PLANE" || edges.length !== RECTANGLE_EDGE_COUNT)) throw new Error(unsupported);
+  const sides = faces.map(({ face, edges }) => ({ edges, normal: face.normalAt().normalized() }));
+  for (const edge of edges) {
+    const adjacent = sides.filter((side) => side.edges.some((boundary) => boundary.isSame(edge)));
+    const [a, b] = adjacent;
+    if (edge.geomType !== "LINE" || adjacent.length !== 2 || !a || !b ||
+        Math.abs(a.normal.dot(b.normal)) > angleTolerance) throw new Error(unsupported);
+  }
+
+  const axis = selector.straightAxis;
+  const direction = new Vector([...axes[axis]]);
+  const selected = edges.filter((edge) => edge.tangentAt(EDGE_MIDPOINT).normalized().cross(direction).Length <= angleTolerance);
+  if (!selected.length) throw new Error(`No eligible straight edges parallel to ${axis}.`);
+  if (selected.length !== BOX_AXIS_EDGE_COUNT) throw new Error(unsupported);
+
+  // Dressing both ends of each transverse edge needs room for two setbacks.
+  const transverse = edges.filter((edge) => !selected.includes(edge));
+  const maxSize = Math.min(...transverse.map((edge) => edge.length)) / 2;
+  if (!Number.isFinite(size) || size <= distanceTolerance || size >= maxSize - distanceTolerance) {
+    throw new Error(`Use a positive size above ${distanceTolerance} inches and smaller than half the shortest transverse edge (${maxSize} inches before tolerance).`);
+  }
+
+  // Save each supporting line before the finder takes ownership of the selected edges.
+  const lines = selected.map((edge) => ({ point: edge.startPoint, tangent: edge.tangentAt(EDGE_MIDPOINT).normalized() }));
+  const result = body[op](size, (finder) => finder.inList(selected));
+  // Replicad can return the one dressed solid wrapped in a compound.
+  if (result.solids.length !== 1 || !isValid(result)) throw new Error("The straight axis group did not produce a valid solid.");
+  const retained = result.edges.some((edge) => {
+    if (edge.geomType !== "LINE") return false;
+    const start = edge.startPoint, end = edge.endPoint;
+    return lines.some(({ point, tangent }) =>
+      start.sub(point).cross(tangent).Length <= distanceTolerance &&
+      end.sub(point).cross(tangent).Length <= distanceTolerance);
+  });
+  if (retained) throw new Error("The modeller did not replace every edge in the straight axis group.");
+  return result;
+}
 
 /** Applies one feature to the part so far (null before the first). A refusal names the step and says what to change. */
 function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
@@ -146,10 +215,10 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
         break;
       }
       case "fillet":
-        body = need().fillet(f.r, edgesOf(f.edges));
+        body = dressEdges(need(), f.op, f.r, f.edges);
         break;
       case "chamfer":
-        body = need().chamfer(f.d, edgesOf(f.edges));
+        body = dressEdges(need(), f.op, f.d, f.edges);
         break;
       case "shell": {
         const o = f.open;
@@ -172,18 +241,18 @@ export function runFeatures(list: readonly Feature[]): Shape3D {
 }
 
 export type StepStatus = "ok" | "broken" | "skipped" | "rolled back";
-export interface StepResult { feature: Feature; status: StepStatus; message?: string; volume?: number }
-export interface Replay { steps: StepResult[]; /** The part after the last good step at or before the marker; null if none built. */ body: Shape3D | null }
+export interface StepResult<F extends Feature = Feature> { feature: F; status: StepStatus; message?: string; volume?: number }
+export interface Replay<F extends Feature = Feature> { steps: StepResult<F>[]; /** The part after the last good step at or before the marker; null if none built. */ body: Shape3D | null }
 
 /**
  * The timeline's engine (D6): builds the list step by step. `upTo` is the roll-back marker (index of the last step
  * to build; later ones show as "rolled back" and stay in the list). The first step that fails is "broken" with its
  * plain-words reason; the part stays as the step before it left it, and every later step is "skipped" and names it.
  */
-export function replay(list: readonly Feature[], opts: { upTo?: number } = {}): Replay {
+export function replay<F extends Feature>(list: readonly F[], opts: { upTo?: number } = {}): Replay<F> {
   const last = opts.upTo ?? list.length - 1;
   if (list.length > 0 && (last < 0 || last >= list.length)) throw new Error(`There is no step ${last + 1} in this list of ${list.length}.`);
-  const steps: StepResult[] = [];
+  const steps: StepResult<F>[] = [];
   let body: Shape3D | null = null;
   let broke = -1;
   list.forEach((feature, i) => {

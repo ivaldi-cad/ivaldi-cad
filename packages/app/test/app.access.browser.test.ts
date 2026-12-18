@@ -996,7 +996,7 @@ test("the ribbon is one row, and each tool shows an icon over its word", async (
   assert.ok(m.h <= 90, `the ribbon is ${m.h} px tall (Measure on)`);
   assert.ok(m.over <= 0, `the ribbon is ${m.over} px wider than the window at 1400`);
   const names = m.tools.map((t) => t.name);
-  for (const n of ["X-ray", "Explode", "New from scratch", "Draw a plate", "Draw a member", "Measure", "Sizes", "Make shop files", "Approval renders"])
+  for (const n of ["X-ray", "Explode", "New from scratch", "Draw a plate", "Draw a member", "Fillet", "Chamfer", "Measure", "Sizes", "Make shop files", "Approval renders"])
     assert.ok(names.includes(n), `${n} is a ribbon tool (has ${names.join(", ")})`);
   for (const t of m.tools) {
     assert.ok(t.over, `${t.name} shows its icon over its word`);

@@ -25,7 +25,6 @@ header .spacer { flex: 1; }
   header { flex-wrap: nowrap; }
   header > * { flex: none; }
   header > select { flex: 0 1 auto; min-width: 180px; max-width: 360px; text-overflow: ellipsis; }
-  header .meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   header .spacer { flex: 1; }
 }
 .brand { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
@@ -291,9 +290,12 @@ header .icon svg { width: 18px; height: 18px; }
   header { flex-wrap: nowrap; }
   header > * { flex: none; }
   header > select { flex: 0 1 auto; min-width: 120px; max-width: 360px; text-overflow: ellipsis; }
+  header .meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   header .spacer { flex: 1; }
 }
 @media (max-width: 760px) { header .icon { width: 28px; height: 28px; } }
+/* Let the app header wrap before its controls can force a page-wide scroll. */
+@media (761px <= width < 1024px) { .app > header { flex-wrap: wrap; } }
 /* H0 step 3 (look A, the ribbon): one row of tools, each an icon over its word, at least 44 px wide; groups keep their
    names underneath. Every tool stays visible (no ribbon tabs to open first): Claude's call, DECISIONS 13 Dec. */
 .toolbar { flex-wrap: nowrap; overflow-x: auto; align-items: stretch; }
@@ -311,6 +313,13 @@ header .icon svg { width: 18px; height: 18px; }
 .toolbar input[type=range] { width: 56px; }
 /* The Measure readout floats over the view's top left, so a long reading never grows the ribbon. */
 .toolbar .readout { position: absolute; left: 252px; top: calc(100% + 8px); margin: 0; padding: 5px 10px; white-space: nowrap; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--raised); font-variant-numeric: tabular-nums; }
+/* Fit the full ribbon at desktop widths where the controls would otherwise scroll. */
+@media (761px <= width <= 1500px) {
+  .toolbar .group { padding-inline: 4px; }
+  .toolbar button.tool { width: max-content; max-width: 68px; padding-inline: 2px; font-size: 11px; text-wrap: balance; }
+  .toolbar .xbtn { min-width: max-content; }
+  .toolbar select[aria-label="Show"] { max-width: 104px; }
+}
 /* Narrow windows (RESP-01): the ribbon's tools sit icon beside word in one scrolling row, so the side panel keeps its room. */
 @media (max-width: 760px) {
   .toolbar button.tool { flex-direction: row; min-height: 0; max-width: none; white-space: nowrap; gap: 5px; padding: 3px 7px; }

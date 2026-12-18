@@ -22,12 +22,485 @@ let server: http.Server, browser: Browser, url = "";
 before(async () => {
   await buildApp();
   server = await start(0);
+  // Keep the one-time WASM startup outside browser assertions about replay.
+  const { initKernel } = await import("@gerarden-cad/brep");
+  await initKernel();
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
   browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
 });
 after(async () => { await browser?.close(); server?.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
 const shown = (p: Page) => p.locator(".view").getAttribute("data-shown").then(Number);
+
+for (const transition of ["cancel after opening from rollback", "move rollback with an open dialog"] as const) {
+  test(`C4 rollback: ${transition}`, async () => {
+    const profile = T.rectangle(T.newSketch("Profile", "top", [0, 0, 0]), [0, 0], [2, 3]).sketch;
+    const design = { schema: SCHEMA, customer: "Synthetic", job: "Solids", item: "Rollback probe", version: "v1",
+      qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [
+        profile, { kind: "extrude", name: "Block", sketch: profile.name, distance: 4 },
+        { kind: "fillet", name: "Rounded", into: "Block", edges: { straightAxis: "Z" }, r: 0.5 },
+      ],
+    };
+    const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(5000);
+    const markers: (number | undefined)[] = [];
+    try {
+      await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+      p.on("request", (r) => {
+        if (r.url().endsWith("/api/solids")) markers.push(r.postDataJSON().marker);
+      });
+      await p.goto(url);
+      // Wait for the initial design list so a late response cannot replace the uploaded fixture.
+      const selectedDesign = p.locator('select[aria-label="Design"] option:checked');
+      await selectedDesign.waitFor({ state: "attached" });
+      const [initialReplay] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/api/solids") && r.request().postDataJSON().design.item === design.item),
+        p.locator("input[type=file]").setInputFiles({
+          name: "Rollback probe.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(design)),
+        }),
+      ]);
+      const initial = await initialReplay.json();
+      assert.ok(initialReplay.ok() && initial.ok, initial.refusal ?? `Initial replay HTTP ${initialReplay.status()}`);
+      assert.deepEqual(initial.solids[0].steps.map(({ sourceName, status }: { sourceName: string; status: string }) =>
+        [sourceName, status]), [["Block", "ok"], ["Rounded", "ok"]]);
+      const row = p.locator('.timeline button[data-step="Rounded"]');
+      const marker = p.getByLabel("Roll back to"), view = p.locator(".view");
+      const volume = (value: string) => p.locator("[data-modelled]").filter({ hasText: `Block: ${value} cu in` }).waitFor();
+      const dialog = p.getByRole("dialog", { name: "Fillet" }), ok = dialog.getByRole("button", { name: "OK" });
+      await row.and(p.locator(".built")).waitFor();
+      if (transition === "cancel after opening from rollback") {
+        await marker.selectOption("2");
+        await volume("24.00");
+        await row.click();
+        await ok.waitFor();
+        await volume("23.14");
+      } else {
+        await row.click();
+      }
+      const apart = p.getByLabel("Explode amount");
+      await apart.fill("0.47");
+      const losses = await view.evaluateHandle((el) => {
+        const counts: (string | null)[] = [];
+        new MutationObserver((records) => {
+          counts.push(...records.map((r) => r.oldValue), el.getAttribute("data-shown"));
+        }).observe(el, { attributes: true, attributeFilter: ["data-shown"], attributeOldValue: true });
+        return counts;
+      });
+      if (transition === "move rollback with an open dialog") {
+        await marker.selectOption("2");
+        // Let the worker apply rollback while the full-design dialog preview stays visible.
+        await row.and(p.locator(".off")).waitFor();
+        await volume("23.14");
+        assert.ok(await ok.isEnabled(), await dialog.textContent() ?? "");
+        assert.equal(await apart.inputValue(), "0.47");
+        assert.deepEqual(markers, [undefined]);
+      }
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await p.waitForFunction(() => document.activeElement?.matches('.timeline button[data-step="Rounded"]'));
+      const startedRolled = transition === "cancel after opening from rollback";
+      assert.equal(await row.getAttribute("data-state"), startedRolled ? "built" : "off");
+      await volume(startedRolled ? "23.14" : "24.00");
+      await p.waitForTimeout(350); // Beyond the request debounce.
+      assert.deepEqual(markers, startedRolled ? [undefined, 2, undefined] : [undefined, 2]);
+      assert.equal(await shown(p), 1);
+      assert.equal(await apart.inputValue(), "0.47");
+      assert.ok((await losses.jsonValue()).every((count) => count === "1"));
+      assert.equal(await selectedDesign.textContent(), "Rollback probe.json (opened)");
+    } finally {
+      await p.close();
+    }
+  });
+}
+
+test("C4 edge finishes preview, edit, roll back and reopen through Save", async () => {
+  const profile = T.rectangle(T.newSketch("Box Profile", "top", [0, 0, 0]), [0, 0], [2, 3]).sketch;
+  Object.assign(profile.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } });
+  const round = T.circle(T.newSketch("Round Profile", "top", [8, 0, 0]), [0, 0], [1, 0]).sketch;
+  round.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 2 } };
+  const drawn = [
+    profile, { kind: "extrude", name: "Block", sketch: profile.name, distance: 4 },
+    { kind: "extrude", name: "Other Block", sketch: profile.name, distance: 2 },
+    round, { kind: "extrude", name: "Cylinder", sketch: round.name, distance: 2 },
+    { kind: "chamfer", name: "Suppressed bevel", into: "Block", edges: { straightAxis: "Y" }, d: 0.125, off: true },
+  ];
+  const design = { schema: SCHEMA, customer: "Synthetic", job: "Solids", item: "Edge finishes", version: "v1",
+    qty: 1, template: "blank@1", params: {}, overrides: [], drawn };
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  const row = (name: string, state?: string) => p.locator(`.timeline [data-step="${name}"]${state ? `[data-state="${state}"]` : ""}`);
+  const volume = (part: string, n: string) => p.locator("[data-modelled]").filter({ hasText: `${part}: ${n} cu in` }).waitFor();
+  const tool = (kind: string) => p.getByRole("button", { name: kind, exact: true });
+  const dialog = (kind: string) => p.getByRole("dialog", { name: kind, exact: true });
+  const ok = (kind: string) => dialog(kind).getByRole("button", { name: "OK" });
+  const posts: string[] = [];
+  try {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    p.on("request", (request) => {
+      if (request.url().endsWith("/api/solids")) posts.push(request.postData()!);
+    });
+    await p.goto(url);
+    await p.locator("input[type=file]").setInputFiles({
+      name: "Edge finishes.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(design)),
+    });
+    await row("Block", "built").waitFor();
+    await volume("Block", "24.00");
+    assert.ok(await row("Suppressed bevel", "off").isDisabled());
+    await tool("Fillet").click();
+    const fillet = dialog("Fillet");
+    const part = fillet.getByLabel("Part"), group = fillet.getByLabel("Edge group"), radius = fillet.getByLabel("Radius");
+    await fillet.getByRole("alert").filter({ hasText: "rectangular box solid" }).waitFor();
+    assert.ok(await ok("Fillet").isDisabled());
+    await part.selectOption("Block");
+    await group.selectOption({ label: "All straight edges parallel to Z" });
+    await radius.fill("1/0");
+    await fillet.getByRole("alert").filter({ hasText: "Enter a radius greater than 0" }).waitFor();
+    assert.ok(await ok("Fillet").isDisabled());
+    await radius.fill("1.01");
+    await fillet.getByRole("alert").filter({ hasText: "half the shortest transverse edge" }).waitFor();
+    assert.ok(await ok("Fillet").isDisabled());
+    await volume("Block", "24.00");
+
+    // The mesh and the source's successful extrude cannot substitute for the finish's own result.
+    await p.route("**/api/solids", async (route) => {
+      const response = await route.fetch();
+      const answer = await response.json();
+      answer.solids.find((solid: { name: string }) => solid.name === "Block").steps[1].sourceName = "Other Block";
+      await route.fulfill({ response, json: answer });
+    }, { times: 1 });
+    await radius.fill("1/2");
+    assert.ok(await ok("Fillet").isDisabled());
+    await fillet.getByRole("alert").filter({ hasText: "build result for this edge finish is unavailable" }).waitFor();
+    assert.ok(await ok("Fillet").isDisabled());
+    await radius.fill("1/4");
+    await volume("Block", "23.79");
+    assert.equal(await row("Fillet 1").count(), 0);
+    await fillet.getByRole("button", { name: "Cancel" }).click();
+    await volume("Block", "24.00");
+    assert.equal(await row("Fillet 1").count(), 0);
+
+    await tool("Fillet").click();
+    await part.selectOption("Block");
+    await group.selectOption("Z");
+    await radius.fill("1/2");
+    await volume("Block", "23.14");
+    const apart = p.getByLabel("Explode amount");
+    await apart.fill("0.47");
+    const beforeOK = posts.length;
+    await ok("Fillet").click();
+    await row("Fillet 1", "built").waitFor();
+    await p.waitForFunction(() => document.activeElement?.matches("[data-fillet]"));
+    await p.waitForTimeout(300); // Beyond the solids request debounce.
+    assert.equal(posts.length, beforeOK);
+    assert.equal(await apart.inputValue(), "0.47");
+    assert.equal(await shown(p), 3);
+    await row("Fillet 1", "built").click();
+    await ok("Fillet").click();
+    await fillet.waitFor({ state: "hidden" });
+    assert.equal(posts.length, beforeOK);
+
+    await tool("Chamfer").click();
+    const chamfer = dialog("Chamfer"), distance = chamfer.getByLabel("Distance");
+    await chamfer.getByLabel("Part").selectOption("Other Block");
+    await chamfer.getByLabel("Edge group").selectOption("Z");
+    await distance.fill("1/4");
+    await volume("Other Block", "11.75");
+    await ok("Chamfer").click();
+    await row("Chamfer 1", "built").click();
+    await distance.fill("1/2");
+    await volume("Other Block", "11.00");
+    assert.match((await row("Chamfer 1", "built").getAttribute("title"))!, /0.25 in distance/);
+    await distance.press("Escape");
+    await volume("Other Block", "11.75");
+    await p.waitForFunction(() => document.activeElement?.matches('.timeline button[data-step="Chamfer 1"]'));
+    await row("Chamfer 1", "built").click();
+    assert.equal(await distance.inputValue(), "0.25");
+    await distance.fill("1/2");
+    await ok("Chamfer").click();
+    await row("Chamfer 1", "built").waitFor();
+    assert.equal(await row("Chamfer 1").count(), 1);
+
+    const marker = p.getByLabel("Roll back to");
+    await marker.selectOption(String(drawn.length));
+    await row("Fillet 1", "off").waitFor();
+    await row("Chamfer 1", "off").waitFor();
+    await volume("Block", "24.00");
+    await volume("Other Block", "12.00");
+    await marker.selectOption({ label: "every step" });
+    await volume("Block", "23.14");
+    await volume("Other Block", "11.00");
+
+    await p.getByText("1 unsaved change", { exact: true }).waitFor();
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Finish the box edges");
+    const [save] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/save")),
+      p.getByRole("button", { name: /^Save as/ }).click(),
+    ]);
+    const saveAnswer = await save.json();
+    assert.ok(saveAnswer.ok, saveAnswer.refusal);
+    await p.locator(".sketch .saved").waitFor();
+    const saved = (server_.designs() as { name: string; saved?: string; design: { item: string; drawn: unknown[] } }[])
+      .find((entry) => entry.saved && entry.design.item === design.item);
+    assert.ok(saved?.saved);
+    assert.deepEqual(saved.design.drawn, [...drawn,
+      { kind: "fillet", name: "Fillet 1", into: "Block", edges: { straightAxis: "Z" }, r: 0.5 },
+      { kind: "chamfer", name: "Chamfer 1", into: "Other Block", edges: { straightAxis: "Z" }, d: 0.5 },
+    ]);
+    await p.reload();
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: saved.name });
+    await volume("Block", "23.14");
+    await volume("Other Block", "11.00");
+    await row("Fillet 1", "built").waitFor();
+    await row("Chamfer 1", "built").click();
+    assert.equal(await distance.inputValue(), "0.5");
+    assert.equal(await chamfer.getByLabel("Edge group").inputValue(), "Z");
+    assert.equal(await chamfer.getByLabel("Part").inputValue(), "Other Block");
+  } finally {
+    await p.close();
+  }
+});
+
+test("Timeline keys a working fillet, a failed Hole and its skipped cut to their own rows", async () => {
+  const rectangle = (name: string, at: [number, number, number], w: number, h: number) => {
+    const sketch = T.rectangle(T.newSketch(name, "front", at), [0, 0], [w, h]).sketch;
+    Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: w }, k7: { size: "l2", value: h } });
+    return sketch;
+  };
+  const circles = T.circle(T.newSketch("Hole Sketch", "front", [0, 0, 0]), [3, 2], [3.5, 2]).sketch;
+  circles.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 1 } };
+  const drawn = [
+    rectangle("Base Profile", [0, 0, 0], 2, 4),
+    { kind: "extrude", name: "Primary Block", sketch: "Base Profile", distance: 1 },
+    rectangle("Aux Profile", [10, 0, 0], 2, 3),
+    { kind: "extrude", name: "Independent Block", sketch: "Aux Profile", distance: 2 },
+    { kind: "fillet", name: "Rounded Edges", into: "Primary Block", edges: { straightAxis: "Y" }, r: 0.25 },
+    circles,
+    { kind: "hole", name: "Active Hole", sketch: circles.name, into: "Primary Block", depth: "through" },
+    rectangle("Cut Sketch", [0.25, 0, 0.25], 0.5, 0.5),
+    { kind: "extrude", name: "Later Cut", sketch: "Cut Sketch", into: "Primary Block", op: "cut", distance: 0.5 },
+    { kind: "extrude", name: "Suppressed Join", sketch: "Cut Sketch", into: "Primary Block", op: "join", distance: 0.25, off: true },
+  ];
+  const file = path.join(data, "Timeline probe.json");
+  fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Timeline probe", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }));
+
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  try {
+    await p.goto(url);
+    const replay = p.waitForResponse((r) => r.url().endsWith("/api/solids") && r.ok()
+      && r.request().postDataJSON().design.item === "Timeline probe");
+    await p.locator("input[type=file]").setInputFiles(file);
+    const { solids } = await (await replay).json();
+    assert.deepEqual(solids.map((part: { name: string; steps: { sourceName: string; status: string }[] }) =>
+      [part.name, part.steps.map(({ sourceName, status }) => [sourceName, status])]), [
+      ["Primary Block", [["Primary Block", "ok"], ["Rounded Edges", "ok"], ["Active Hole", "broken"], ["Later Cut", "skipped"]]],
+      ["Independent Block", [["Independent Block", "ok"]]],
+    ]);
+    const row = (name: string) => p.locator(`.timeline [data-step="${name}"]`);
+    await p.locator("[data-modelled]").filter({ hasText: "Primary Block: 7.95 cu in" }).waitFor();
+    await p.locator("[data-modelled]").filter({ hasText: "Independent Block: 12.00 cu in" }).waitFor();
+    await row("Active Hole").and(p.locator(".broken")).waitFor();
+    assert.equal(await row("Rounded Edges").getAttribute("data-state"), "built");
+    assert.ok(await row("Rounded Edges").isEnabled());
+    assert.match((await row("Rounded Edges").getAttribute("title"))!, /straight edges parallel to Y on Primary Block, 0.25 in radius/);
+    assert.match((await row("Active Hole").getAttribute("title"))!, /circle o1 does not cut the target part/);
+    assert.equal(await row("Later Cut").getAttribute("data-state"), "waits");
+    assert.match((await row("Later Cut").getAttribute("title"))!, /^Not built: step 3 failed first\./);
+    assert.equal(await row("Independent Block").getAttribute("data-state"), "built");
+    assert.doesNotMatch((await row("Independent Block").getAttribute("title"))!, /failed|does not cut/);
+    assert.equal(await row("Suppressed Join").getAttribute("data-state"), "off");
+    assert.match((await row("Suppressed Join").getAttribute("title"))!, /^Turned off\./);
+    assert.ok(await row("Suppressed Join").isDisabled());
+
+    const marker = p.getByLabel("Roll back to");
+    await marker.selectOption("4");
+    await p.locator('.timeline [data-step="Later Cut"].later.off').waitFor();
+    assert.ok(await row("Later Cut").isEnabled());
+    assert.doesNotMatch((await row("Later Cut").getAttribute("title"))!, /failed first/);
+    assert.ok(await row("Suppressed Join").isDisabled());
+    await marker.selectOption(String(drawn.length));
+    await p.locator('.timeline [data-step="Later Cut"].waits').waitFor();
+    assert.match((await row("Later Cut").getAttribute("title"))!, /^Not built: step 3 failed first\./);
+
+    // Change the marker while keeping all the active operations in range.
+    // Each request gets the same parts, with a different set of source keys.
+    const variants = [
+      solids[0].steps.slice(0, -1),
+      solids[0].steps.map((s: object, i: number) => i === 1 ? { ...s, sourceName: "Primary Block" } : s),
+      solids[0].steps.map((s: object, i: number) => i === 1 ? { ...s, sourceName: "Independent Block" } : s),
+      solids[0].steps.map((s: object, i: number) => i === 1 ? { ...s, sourceName: undefined } : s),
+      [...solids[0].steps].reverse(),
+    ];
+    let variant = 0;
+    await p.route("**/api/solids", async (route) => {
+      const steps = variants[variant];
+      assert.ok(steps);
+      await route.fulfill({ json: { ok: true, solids: [{ ...solids[0], steps }, solids[1]] } });
+    });
+    for (; variant < variants.length; variant++) {
+      await marker.selectOption(String(drawn.length - (variant % 2 === 0 ? 1 : 0)));
+      if (variant < variants.length - 1) {
+        await row("Active Hole").and(p.locator(".unavailable")).waitFor();
+        assert.doesNotMatch((await row("Active Hole").getAttribute("title"))!, /does not cut/);
+        assert.equal(await row("Later Cut").getAttribute("data-state"), "unavailable");
+      } else {
+        await row("Active Hole").and(p.locator(".broken")).waitFor();
+        assert.equal(await row("Rounded Edges").getAttribute("data-state"), "built");
+        assert.equal(await row("Later Cut").getAttribute("data-state"), "waits");
+      }
+      assert.equal(await row("Independent Block").getAttribute("data-state"), "built");
+    }
+  } finally {
+    await p.close();
+  }
+});
+
+test("Timeline waits for current committed replay and recovers after unavailable results", async () => {
+  const profile = T.rectangle(T.newSketch("Profile", "front", [0, 0, 0]), [0, 0], [2, 3]).sketch;
+  const spare = T.newSketch("Spare", "front", [0, 0, 0]);
+  const design = { schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Replay probe", version: "v1", qty: 1,
+    template: "blank@1", params: {}, overrides: [], drawn: [
+      profile, { kind: "extrude", name: "Block", sketch: profile.name, distance: 1 }, spare,
+    ] };
+  const result = (volume: number) => ({ ok: true, solids: [{ name: "Block", volume, weightLb: 3,
+    mesh: { id: "solid:Block", positions: [0, 0, 0, 2, 0, 0, 0, 0, 3], indices: [0, 1, 2] },
+    steps: [{ sourceName: "Block", words: "Extrude the profile", status: "ok" }] }] });
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  const hold = () => {
+    let release = () => {};
+    const promise = new Promise<void>((resolve) => { release = resolve; });
+    return { promise, release };
+  };
+  const network = hold(), missing = hold(), stale = hold();
+  const posts: string[] = [];
+  try {
+    await page.addInitScript(() => {
+      localStorage.setItem("ivaldi.explodeUsed", "yes");
+      const fetchWithSignal = window.fetch.bind(window);
+      // Let the obsolete response actually arrive after the newer preview,
+      // even though the app aborts obsolete requests.
+      window.fetch = (input, init) => input === "/api/solids"
+        ? fetchWithSignal(input, { ...init, signal: undefined }) : fetchWithSignal(input, init);
+    });
+    await page.route("**/api/solids", async (route) => {
+      const request = route.request();
+      posts.push(request.postData()!);
+      const payload = request.postDataJSON();
+      const distance = payload.design.drawn[1].distance;
+      if (payload.marker === 2) {
+        await missing.promise;
+        await route.fulfill({ json: { ok: true, solids: [] } });
+      } else if (posts.length === 1) {
+        await network.promise;
+        await route.abort();
+      } else if (distance === 2) {
+        await stale.promise;
+        await route.fulfill({ json: result(12) });
+      } else await route.fulfill({ json: result(6 * distance) });
+    });
+    await page.goto(url);
+    const post = () => page.waitForRequest((r) => r.url().endsWith("/api/solids") && r.method() === "POST");
+    const row = page.locator('.timeline [data-step="Block"]');
+    const readout = page.locator("[data-modelled]");
+    const view = page.locator(".view");
+    await Promise.all([post(), page.locator("input[type=file]").setInputFiles({
+      name: "Replay probe.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(design)),
+    })]);
+    assert.equal(await row.getAttribute("data-state"), "pending");
+    network.release();
+    await row.and(page.locator(".unavailable")).waitFor();
+    assert.match((await row.getAttribute("title"))!, /server did not answer/);
+
+    const marker = page.getByLabel("Roll back to");
+    const [marked] = await Promise.all([post(), marker.selectOption("2")]);
+    assert.equal(marked.postDataJSON().marker, 2);
+    assert.equal(await row.getAttribute("data-state"), "pending");
+    missing.release();
+    await row.and(page.locator(".unavailable")).waitFor();
+    assert.match((await row.getAttribute("title"))!, /No build result/);
+
+    await Promise.all([post(), marker.selectOption("3")]);
+    await row.and(page.locator(".built")).waitFor();
+    await row.click();
+    const dialog = page.getByRole("dialog", { name: "Extrude" });
+    const distance = dialog.getByLabel("Distance");
+    const ok = dialog.getByRole("button", { name: "OK" });
+    const [obsolete] = await Promise.all([post(), distance.fill("2")]);
+    const [preview] = await Promise.all([post(), distance.fill("3")]);
+    assert.equal(preview.postDataJSON().design.drawn[1].distance, 3);
+    await readout.filter({ hasText: "18.00 cu in" }).waitFor();
+    assert.equal(await row.getAttribute("data-state"), "built"); // still the committed 1-inch step
+    assert.match((await row.getAttribute("title"))!, /Profile 1 away/);
+    assert.equal(await shown(page), 1);
+
+    const losses = await view.evaluateHandle((el) => {
+      const changes: string[] = [];
+      new MutationObserver((records) => {
+        if (records.some((r) => r.type === "attributes" && r.oldValue !== "1") || el.getAttribute("data-shown") !== "1") changes.push("mesh");
+        if (records.some((r) => [...r.removedNodes].some((n) => n instanceof Element && n.matches("[data-modelled]")))) changes.push("readout");
+      }).observe(el, { attributes: true, attributeFilter: ["data-shown"], attributeOldValue: true, childList: true });
+      return changes;
+    });
+    const beforeOK = posts.length;
+    await ok.click();
+    await row.and(page.locator(".built")).waitFor();
+    assert.match((await row.getAttribute("title"))!, /Profile 3 away/);
+
+    const late = page.waitForResponse((r) => r.request() === obsolete);
+    stale.release();
+    await (await late).finished();
+    await row.click();
+    const apart = page.getByLabel("Explode amount");
+    await apart.fill("0.47");
+    await ok.click(); // byte-identical edit of the already committed step
+    await page.waitForFunction(() => document.activeElement?.matches('.timeline button[data-step="Block"]'));
+    // Leave the route armed past the app's 200 ms debounce to detect an extra POST.
+    await page.waitForTimeout(450);
+    assert.equal(posts.length, beforeOK);
+    assert.equal(await apart.inputValue(), "0.47");
+    assert.equal(await shown(page), 1);
+    assert.deepEqual(await losses.jsonValue(), []);
+    assert.match((await readout.textContent())!, /18.00 cu in/);
+    assert.equal(await row.getAttribute("data-state"), "built");
+
+    // An already-opened, byte-identical file is a new source revision.
+    // Switch twice so the pending request's bytes stay identical on the
+    // second switch, then finish the first file's request.
+    page.once("dialog", (d) => void d.accept());
+    let releaseReopen = () => {};
+    const reopened = new Promise<void>((resolve) => { releaseReopen = resolve; });
+    let reopenPosts = 0;
+    await page.route("**/api/solids", async (route) => {
+      reopenPosts++;
+      await reopened;
+      await route.fulfill({ json: result(6) });
+    });
+    const file = (name: string) => ({ name, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(design)) });
+    const upload = page.locator("input[type=file]");
+    try {
+      const [first] = await Promise.all([post(), upload.setInputFiles(file("First copy.json"))]);
+      await upload.setInputFiles(file("Second copy.json"));
+      await page.locator("select[aria-label=Design] option:checked").filter({ hasText: "Second copy.json" }).waitFor({ state: "attached" });
+      assert.equal(await row.getAttribute("data-state"), "pending");
+      const staleReopen = page.waitForResponse((r) => r.request() === first);
+      releaseReopen();
+      await (await staleReopen).finished();
+      await row.and(page.locator(".unavailable")).waitFor();
+      await row.click();
+      await ok.click();
+      await dialog.waitFor({ state: "hidden" });
+      await row.and(page.locator(".unavailable")).waitFor();
+      await page.waitForTimeout(450);
+      assert.equal(reopenPosts, 1);
+    } finally {
+      releaseReopen();
+    }
+  } finally {
+    network.release();
+    missing.release();
+    stale.release();
+    await page.close();
+  }
+});
 
 test("size a plate from scratch, recover a busy extrusion preview, and edit it from the timeline", async () => {
   const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
@@ -139,7 +612,7 @@ test("extrude a sketch: preview, OK, the step on the timeline, roll back, and sa
   assert.equal(await shown(p), 1); // the preview is in the view before OK
   await p.getByLabel("Distance").fill("0");
   await p.getByText("more than 0").waitFor();
-    await p.getByLabel("Distance").fill('1.5"');
+  await p.getByLabel("Distance").fill('1.5"');
   await p.locator("[data-solid-ok]").click();
   await p.locator('.timeline [data-step="Extrude 1"][data-state="built"]').waitFor();
   await p.waitForFunction(() => document.querySelector(".view")?.getAttribute("data-shown") === "1"); // the timeline settles (its marker resets on an edit) before it is rolled back
@@ -270,6 +743,7 @@ test("Revolve creates and edits a solid, restores it after cancel and rollback, 
     await p.getByLabel("Design", { exact: true }).selectOption({ label: saved.name });
     await volume("23.56");
     await visibleParts("1");
+    await p.locator('.timeline [data-step="Revolve 1"][data-state="built"]').waitFor();
     await feature.click();
     assert.equal(await axis.inputValue(), "x");
     assert.equal(await angle.inputValue(), "90");

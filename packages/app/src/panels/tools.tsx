@@ -38,6 +38,8 @@ export const TOOLS: ToolDef[] = [
   { id: "extrude", group: "Sketch", view: (c) => <SolidTool c={c} kind="extrude" /> },
   { id: "revolve", group: "Sketch", view: (c) => <SolidTool c={c} kind="revolve" /> },
   { id: "hole", group: "Sketch", view: (c) => <SolidTool c={c} kind="hole" /> },
+  { id: "fillet", group: "Sketch", view: (c) => <SolidTool c={c} kind="fillet" /> },
+  { id: "chamfer", group: "Sketch", view: (c) => <SolidTool c={c} kind="chamfer" /> },
 
   { id: "measure", group: "Inspect", view: ({ measuring, setMeasuring }) => (
     <button class={measuring ? "tool on" : "tool"} aria-pressed={measuring} onClick={() => setMeasuring(!measuring)}><Icon name="measure" /><span>Measure</span></button>) },
