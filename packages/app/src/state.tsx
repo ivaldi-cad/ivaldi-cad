@@ -54,10 +54,10 @@ function follow(from: Model, to: Model): (id: string) => string | null {
 export type Tab = "params" | "sketch" | "members" | "part" | "parts" | "cut" | "checks";
 
 export function useApp() {
-  const [designs, setDesigns] = useState<Entry[]>([]);
-  const [listed, setListed] = useState(false);
-  const [pick, setPick] = useState(0);
-  const [error, setError] = useState("");
+  const [{ designs, listed, pick, error }, setList] = useState({ designs: [] as Entry[], listed: false, pick: 0, error: "" });
+  const setPick = (pick: number) => setList((s) => ({ ...s, pick }));
+  // File reads and version checks can finish on either side of the startup response.
+  const addDesign = (entry: Entry) => setList((s) => ({ ...s, designs: [...s.designs, entry], pick: s.designs.length }));
   /** What is read out after a part is made, updated or taken out (QA A11Y-02): one status line, said once. */
   const [news, setNews] = useState("");
   const newsTimer = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -142,8 +142,13 @@ export function useApp() {
   const shownPick = useRef(-1);
 
   useEffect(() => {
-    fetch("/api/designs").then(async (r) => { if (!r.ok) throw new Error(await serverWords(r)); return r.json(); }).then((d: Entry[]) => { setDesigns(d); setListed(true); })
-      .catch((e) => setError(e instanceof TypeError ? UNREACHABLE : e instanceof SyntaxError ? "The server's list of designs could not be read. Reload the page to try again." : String((e as Error).message)));
+    // Append behind anything already opened. A Save refresh supersedes this request, even if it failed.
+    fetch("/api/designs").then(async (r) => { if (!r.ok) throw new Error(await serverWords(r)); return r.json(); })
+      .then((d: Entry[]) => setList((s) => s.listed || s.error ? s : { ...s, designs: [...s.designs, ...d], listed: true }))
+      .catch((e) => {
+        const error = e instanceof TypeError ? UNREACHABLE : e instanceof SyntaxError ? "The server's list of designs could not be read. Reload the page to try again." : String((e as Error).message);
+        setList((s) => s.listed || s.error ? s : { ...s, error });
+      });
     loadTemplates();
   }, []);
   // A design just started from scratch opens on its first plate (firstPlate), once the reset has run. A save keeps the
@@ -167,9 +172,10 @@ export function useApp() {
     if (el && !(el as HTMLButtonElement).disabled) el.focus();
   }, [focusTick]);
   const carry = useRef<Drawn[] | null>(null);
+  const active = designs[pick];
   useEffect(() => {
     setDraft({}); setDrawnDraft(null); setSizesDraft(null); setChanged(null); setShopping(false); setRendering(false); setMenu(null); setPreview(null);
-    const sent = carry.current, now = (designs[pick]?.design as { drawn?: Drawn[] } | undefined)?.drawn ?? [];
+    const sent = carry.current, now = (active?.design as { drawn?: Drawn[] } | undefined)?.drawn ?? [];
     carry.current = null;
     const on = <E extends Ed<Drawn>,>(e: E | null): E | null => {
       if (!e || !sent) return null;
@@ -179,7 +185,7 @@ export function useApp() {
     setPlateEd((e) => on(e as PlateEd | null) as PlateEd | null); setMemberEd((e) => on(e as Ed<Drawn> | null) as Ed<DrawnMember> | null); setFrameEd((e) => (sent ? e : null));
     if (sent) setSaving(false);
     if (firstPlate.current) { firstPlate.current = false; setTab("sketch"); setPlateEd({ ...editor(null, () => newPlate(1, 0)), pat: PATTERN }); focusLater(nameBox); }
-  }, [pick, designs]);
+  }, [active]);
 
   // The design as changed: built at once; a change the template refuses keeps the last good piece on screen.
   const base = designs[pick]?.design as { customer?: string; item?: string; template?: string; params?: Record<string, unknown>; drawn?: Drawn[]; sizes?: NamedSize[] } | undefined;
@@ -420,22 +426,23 @@ export function useApp() {
     });
     // A refusal names a setting, or who it is for, as its box does (UX-04, final review).
     if (!a.ok) { setSaving(false); return { ...a, refusal: plainNames(a.refusal ?? "", [...settings, ...WHO]) }; }
-    let d: Entry[];
+    let d: Entry[], savedIndex: number;
     try {
       const r = await fetch("/api/designs");
       if (!r.ok) throw new Error("not the list");
       d = (await r.json()) as Entry[];
+      savedIndex = d.findIndex((x) => x.saved === a.saved);
+      if (!a.saved || savedIndex < 0) throw new Error("saved version missing from list");
     } catch {
       setSaving(false);
-      setError(`Saved as ${a.version ?? "the next version"}, but the app could not get the list of designs back from its server. Reload the page to open it.`);
+      setList((s) => ({ ...s, error: `Saved as ${a.version ?? "the next version"}, but the app could not get the list of designs back from its server. Reload the page to open it.` }));
       return a;
     }
     dropWork(localStorage, rescueKey);
     carry.current = sent;
     const extra = designs.filter((x) => x.name.endsWith("(opened)"));
     const all = [...d, ...extra];
-    setDesigns(all);
-    setPick(Math.max(0, all.findIndex((x) => x.saved === a.saved)));
+    setList({ designs: all, pick: savedIndex, listed: true, error: "" });
     return a;
   }
 
@@ -496,9 +503,9 @@ export function useApp() {
       if (had.said) { refuse(had.said); return; }
     } catch { refuse("The app could not check with its server which versions this item already has. Try again."); return; }
     if (!mayLeave()) return;
-    const all = [...designs, { name: `${ok.customer}: ${ok.item} ${ok.version} (new, not saved)`, design: ok, fresh: true }];
     firstPlate.current = true;
-    setDesigns(all); setPick(all.length - 1); setStarting(null);
+    addDesign({ name: `${ok.customer}: ${ok.item} ${ok.version} (new, not saved)`, design: ok, fresh: true });
+    setStarting(null);
   }
 
   /** Open a design file from anywhere on this computer: read in the browser, checked, added to the list and shown. */
@@ -508,9 +515,7 @@ export function useApp() {
       const d = checkDesign(JSON.parse(await f.text()), true); // a broken step opens as broken, and says why
       setOpenedFile("");
       if (!mayLeave()) return;
-      const all = [...designs, { name: `${f.name} (opened)`, design: d }];
-      setDesigns(all);
-      setPick(all.length - 1);
+      addDesign({ name: `${f.name} (opened)`, design: d });
     } catch (e) {
       setOpenedFile(`${f.name} is not a design Ivaldi CAD can open: ${e instanceof SyntaxError ? "it is not JSON" : e instanceof Error ? e.message : String(e)}`);
     }

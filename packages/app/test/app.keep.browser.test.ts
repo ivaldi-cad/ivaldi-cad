@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
-import { worldBox, type Design } from "@gerarden-cad/core";
+import { SCHEMA, tableLeg, worldBox, type Design } from "@gerarden-cad/core";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-keep-"));
 process.env.IVALDI_DATA = data;
@@ -66,6 +66,42 @@ function questions(p: Page) {
   p.on("dialog", (d) => { said.push(d.message()); void (yes ? d.accept() : d.dismiss()); });
   return { said, answer: (y: boolean) => { yes = y; } };
 }
+test("a late startup list keeps an early upload, its edits, unfinished plate and Save target", async () => {
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  const upload = { schema: SCHEMA, customer: "Synthetic", job: "Startup", item: "Uploaded A", version: "v1",
+    qty: 1, template: tableLeg.ID, params: { kind: "coffee", lower: "shelf" }, overrides: [] };
+  let release!: () => void;
+  const gate = new Promise<void>((ok) => { release = ok; });
+  await p.route("**/api/designs", async (r) => {
+    await gate;
+    await r.fulfill({ json: [{ name: "Listed B", design: { ...upload, item: "Listed B" } }] });
+  });
+  await p.route("**/api/save", (r) => r.fulfill({ json: { ok: false, refusal: "Test only" } }));
+  try {
+    await p.goto(url);
+    await p.locator("input[type=file]").setInputFiles({ name: "A.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(upload)) });
+    const selected = p.locator('select[aria-label="Design"] option:checked');
+    await selected.filter({ hasText: "A.json (opened)" }).waitFor({ state: "attached" });
+    await tab(p, /^Parameters/);
+    await p.getByLabel("Lower level", { exact: true }).selectOption("stretcher");
+    await p.getByRole("button", { name: "Draw a plate", exact: true }).click();
+    await p.getByLabel("Name", { exact: true }).fill("Unfinished C");
+    release();
+    await p.locator('select[aria-label="Design"] option', { hasText: "Listed B" }).waitFor({ state: "attached" });
+    assert.equal(await selected.textContent(), "A.json (opened)");
+    assert.equal(await value(p, "Name"), "Unfinished C");
+    assert.ok(await warns(p));
+    await tab(p, /^Parameters/);
+    assert.equal(await value(p, "Lower level"), "stretcher");
+    await p.getByLabel("Your name").fill("Operator");
+    await p.getByLabel("Why").fill("Change the lower level");
+    const [request] = await Promise.all([p.waitForRequest("**/api/save"), p.getByRole("button", { name: "Save as next version" }).click()]);
+    const body = request.postDataJSON();
+    assert.equal(body.from.item, upload.item);
+    assert.equal(body.params.lower, "stretcher");
+  } finally { release(); await p.close(); }
+});
+
 /** Waits (up to 10 s) until the test's own condition holds: a question is answered outside the page. */
 async function until(ok: () => boolean, what: string) {
   for (let t = Date.now(); !ok(); await new Promise((r) => setTimeout(r, 50))) if (Date.now() - t > 10000) assert.fail(`waited for ${what}`);
