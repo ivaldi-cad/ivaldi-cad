@@ -3,8 +3,10 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
-import { SCHEMA, sketchTools as T, v, walk, type Design } from "@gerarden-cad/core";
+import { Refusal, SCHEMA, sketchTools as T, v, walk, type Design } from "@gerarden-cad/core";
+import { Shape } from "replicad";
 import { start } from "../src/server.ts";
+import { partialSolids } from "./partial-solids.ts";
 
 let server: http.Server, base = "";
 before(async () => { server = await start(0); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
@@ -14,6 +16,156 @@ const ask = (o: unknown, headers: Record<string, string> = {}) => fetch(`${base}
 const sk = T.rectangle(T.newSketch("S1", "front", [0, 0, 0]), [0, 0], [2, 3]).sketch;
 const design = (drawn: unknown[]) => ({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn });
 const foot = { kind: "extrude", name: "Foot", sketch: "S1", distance: 1.5 };
+
+const missingOther = { ...foot, name: "Other", sketch: "Gone" };
+test("the default solids route refuses a missing sketch even beyond the marker", async () => {
+  const d = design([sk, foot, missingOther]);
+  for (const request of [{ design: d }, { design: d, marker: 2 }]) {
+    const r = await ask(request);
+    assert.equal(r.status, 400);
+    const body = await r.json();
+    assert.match(body.refusal, /Other.*Gone.*no sketch/);
+    assert.ok(!("solids" in body));
+  }
+});
+
+test("opt-in preview keeps Foot at full history and before a broken Other without changing the design", async () => {
+  const d = design([sk, foot, missingOther]);
+  const saved = structuredClone(d);
+  const previous = await partialSolids(design([sk, foot, { ...missingOther, sketch: "S1" }]));
+  assert.deepEqual(previous.solids.map(s => s.name), ["Foot", "Other"]);
+  const full = await partialSolids(d);
+  assert.deepEqual(full.solids.map(s => s.name), ["Foot"]);
+  const [solid] = full.solids;
+  assert.ok(solid && Math.abs(solid.volume - 9) < 1e-6 && solid.mesh.indices.length);
+  assert.deepEqual(solid.steps.map(s => s.sourceName), ["Foot"]);
+  assert.deepEqual(full.issues.map(i => [i.sourceName, i.status]), [["Other", "broken"]]);
+  assert.match(full.issues[0]!.reason, /Gone/);
+  assert.deepEqual(await partialSolids(d, 2), { solids: full.solids, issues: [] });
+  assert.deepEqual(await partialSolids(d, 1), { solids: [], issues: [] });
+  assert.deepEqual(d, saved);
+});
+
+test("a suppressed body blocks its active Hole and recovers without disturbing Foot", async () => {
+  const centres = T.circle(T.newSketch("Centres", "front", [0, 0, 0]), [1, 1], [1.25, 1]).sketch;
+  const drill = { kind: "hole", name: "Drill", sketch: centres.name, into: "Other", depth: 0.5 };
+  const make = (off: boolean) => design([sk, foot, { ...foot, name: "Other", off }, centres, drill]);
+  const before = await partialSolids(make(false));
+  assert.deepEqual(before.issues, []);
+  assert.deepEqual(before.solids.map(s => s.name), ["Foot", "Other"]);
+  assert.deepEqual(before.solids[1]!.steps.map(s => s.sourceName), ["Other", "Drill"]);
+  assert.ok(before.solids[1]!.volume < 9);
+  const d = make(true);
+  const saved = structuredClone(d);
+  const strict = await ask({ design: d });
+  assert.equal(strict.status, 400);
+  assert.match((await strict.json()).refusal, /Other.*turned off/);
+  const blocked = await partialSolids(d);
+  assert.deepEqual(blocked.solids, [before.solids[0]]);
+  assert.deepEqual(blocked.issues.map(i => [i.sourceName, i.target, i.status]), [["Other", "Other", "off"], ["Drill", "Other", "waits"]]);
+  assert.match(blocked.issues[1]!.reason, /Other.*turned off/);
+  assert.deepEqual(await partialSolids(d, 4), { solids: blocked.solids, issues: [] });
+  assert.deepEqual(d, saved);
+  assert.deepEqual(await partialSolids(make(false)), before);
+});
+
+test("a duplicate sketch beyond rollback cannot shadow Foot, and active duplicates are refused", async () => {
+  const shadow = T.rectangle(T.newSketch("S1", "front", [0, 0, 0]), [0, 0], [8, 9]).sketch;
+  const d = design([sk, foot, shadow, { ...foot, name: "Other" }]);
+  const baseline = await partialSolids(design([sk, foot]));
+  assert.ok(Math.abs(baseline.solids[0]!.volume - 9) < 1e-6);
+  assert.equal((await ask({ design: d, marker: 2 })).status, 400);
+  assert.deepEqual(await partialSolids(d, 2), baseline);
+  await assert.rejects(partialSolids(d, 3), /Ambiguous source "S1"/);
+  await assert.rejects(partialSolids(d), /Ambiguous source "S1"/);
+  await assert.rejects(partialSolids(design([sk, { ...shadow, off: true }, foot])), /Ambiguous source "S1"/);
+  assert.deepEqual(await partialSolids(d, 2), baseline);
+});
+
+test("a broken or waiting Cut blocks Foot and its later Hole, leaving an independent body", async () => {
+  const cutter = { ...sk, name: "Cutter", off: true };
+  const cut = { ...foot, name: "Cut", op: "cut", into: "Foot" };
+  const placement = T.circle(T.newSketch("Centres", "front", [0, 0, 0]), [1, 1], [1.25, 1]).sketch;
+  const hole = { kind: "hole", name: "Drill", sketch: placement.name, into: "Foot", depth: 0.5 };
+  const other = { ...foot, name: "Other", distance: 2 };
+  const make = (edit: unknown) => design([sk, foot, cutter, edit, placement, hole, other]);
+  const good = await partialSolids(make({ ...cut, off: true }));
+  assert.deepEqual(good.solids[0]!.steps.map(s => s.sourceName), ["Foot", "Drill"]);
+  assert.ok(good.solids[0]!.volume < 9);
+  assert.equal(good.solids[1]!.name, "Other");
+  for (const [sketch, status] of [["Gone", "broken"], ["Cutter", "waits"]] as const) {
+    const d = make({ ...cut, sketch });
+    const full = await partialSolids(d);
+    assert.deepEqual(full.solids, [good.solids[1]]);
+    const origins = status === "waits" ? [["Cutter", undefined, "off"]] : [];
+    assert.deepEqual(full.issues.map(i => [i.sourceName, i.target, i.status]), [...origins, ["Cut", "Foot", status], ["Drill", "Foot", "skipped"]]);
+    assert.match(full.issues.at(-1)!.reason, /Cut/);
+    const rolled = await partialSolids(d, 3);
+    assert.deepEqual(rolled.issues, []);
+    assert.ok(Math.abs(rolled.solids[0]!.volume - 9) < 1e-6);
+  }
+});
+
+// Other is meshed first so the failure must leave the subsequent Foot build intact.
+const pair = design([sk, { ...foot, name: "Other", distance: 2 }, foot]);
+for (const mode of ["empty triangles", "invalid index", "mesh refusal"] as const) {
+  test(`partial preview isolates ${mode} after replay and recovers`, async t => {
+    const baseline = await partialSolids(pair);
+    assert.deepEqual(baseline.solids.map(s => s.name), ["Other", "Foot"]);
+    assert.ok(baseline.solids.every(s => s.mesh.indices.length > 0));
+    const original = Shape.prototype.mesh;
+    const mesh = t.mock.method(Shape.prototype, "mesh");
+    mesh.mock.mockImplementationOnce(function (this: typeof Shape.prototype, options) {
+      if (mode === "mesh refusal") throw new Refusal("Synthetic tessellation refusal");
+      const result = original.call(this, options);
+      return { ...result, triangles: mode === "empty triangles" ? [] : [0, 1, result.vertices.length / 3] };
+    });
+    const result = await partialSolids(pair);
+    assert.deepEqual(result.solids.map(s => s.name), ["Foot"]);
+    assert.deepEqual(result.solids[0], baseline.solids[1]);
+    assert.deepEqual(result.issues.map(i => [i.sourceName, i.target, i.status]), [["Other", "Other", "broken"]]);
+    assert.match(result.issues[0]!.reason, mode === "mesh refusal" ? /Synthetic tessellation refusal/ : /triangles/);
+    assert.deepEqual(await partialSolids(pair), baseline);
+  });
+}
+
+test("unassigned refusals and unexpected mesh errors propagate while the default route stays strict", async t => {
+  const unassigned = new Refusal("Shared design failure");
+  await assert.rejects(partialSolids({ ...pair, get qty() { throw unassigned; } }), e => e === unassigned);
+  const mesh = t.mock.method(Shape.prototype, "mesh");
+  const fault = new Error("Synthetic unexpected mesh error");
+  mesh.mock.mockImplementationOnce(() => { throw fault; });
+  await assert.rejects(partialSolids(pair), e => e === fault);
+  mesh.mock.mockImplementationOnce(() => { throw new Refusal("Synthetic strict refusal"); });
+  const strict = await ask({ design: pair });
+  assert.equal(strict.status, 400);
+  const body = await strict.json();
+  assert.match(body.refusal, /Synthetic strict refusal/);
+  assert.ok(!("solids" in body));
+  const recovered = await ask({ design: pair });
+  assert.equal(recovered.status, 200);
+  assert.deepEqual((await recovered.json()).solids, JSON.parse(JSON.stringify((await partialSolids(pair)).solids)));
+});
+
+test("a missed Hole never exposes the kernel's last good mesh", async () => {
+  const miss = T.circle(T.newSketch("Miss", "front", [0, 0, 0]), [5, 1], [5.25, 1]).sketch;
+  const hole = { kind: "hole", name: "Drill", sketch: miss.name, into: "Foot", depth: 0.5 };
+  const d = design([sk, foot, miss, hole]);
+  assert.ok((await partialSolids(d, 3)).solids[0]!.mesh.indices.length);
+  const full = await partialSolids(d);
+  assert.deepEqual(full.solids, []);
+  assert.equal(full.issues[0]!.sourceName, "Drill");
+  assert.match(full.issues[0]!.reason, /does not cut/);
+});
+
+test("partial preview rejects ambiguous sources, invalid requests and unexpected exceptions", async () => {
+  await assert.rejects(partialSolids(design([sk, foot, { ...missingOther, name: "foot" }])), /Ambiguous source/);
+  await assert.rejects(partialSolids(design([sk, foot, { ...missingOther, op: "cut" }])), /identify the target/);
+  await assert.rejects(partialSolids(design([sk, foot]), -1), /marker/);
+  await assert.rejects(partialSolids(5), /JSON object/);
+  const fault = new Error("unexpected read failure");
+  await assert.rejects(partialSolids(design([sk, foot, { ...missingOther, get sketch() { throw fault; } }])), e => e === fault);
+});
 
 test("an extrude comes back as a mesh with its volume and steel weight", async () => {
   const o = (await (await ask({ design: design([sk, foot]) })).json()) as { ok: boolean; solids: { name: string; volume: number; weightLb: number; mesh: { positions: number[]; indices: number[] }; steps: { status: string }[] }[] };
@@ -131,6 +283,10 @@ test("rolling back before an active Hole keeps the earlier solid preview sized",
   assert.deepEqual(rolled.steps.map((s: { status: string }) => s.status), ["ok"]);
   assert.ok(Math.abs(rolled.volume - 8) < 1e-6, `rolled volume: expected 8, got ${rolled.volume}`);
   assert.deepEqual(rolledOther, independent);
+  const partial = await partialSolids(design([...prefix, hole, { ...missingOther, name: "Broken" }]), prefix.length);
+  assert.deepEqual(partial.issues, []);
+  assert.ok(Math.abs(partial.solids[0]!.volume - 8) < 1e-6);
+  assert.ok(Math.abs(partial.solids[1]!.volume - 9) < 1e-6);
 });
 
 test("an earlier cut waiting on an off sketch is rejected before solids replay", async () => {
@@ -191,4 +347,76 @@ test("solids replay returns exact drawn source names for each target and status"
   const refused = await ask({ design: design(drawn.map((s) => s === round ? { ...s, r: 0 } : s)), marker: 3 });
   assert.equal(refused.status, 400);
   assert.match((await refused.json()).refusal, /Round Foot.*more than 0/);
+});
+
+// Item 136 fixtures: keep an unrelated Foot first in each replay.
+function boxSteps(name: string, x: number, distance: number) {
+  const profile = T.rectangle(T.newSketch(name + " profile", "top", [x, 0, 0]), [0, 0], [2, 3]).sketch;
+  return [profile, { kind: "extrude", name, sketch: profile.name, distance }];
+}
+const independent = boxSteps("Foot", -10, 1.5);
+const union = { kind: "combine", name: "Union", op: "join", into: "Block", tool: "Pad" };
+const hollow = { kind: "shell", name: "Hollow", into: "Tray", open: { axis: "Z", side: "max" }, thickness: 1 };
+const joinSteps = (x: number) => [...independent, ...boxSteps("Block", 0, 2), ...boxSteps("Pad", x, 1), union];
+const traySteps = [...independent, ...boxSteps("Tray", 0, 4), hollow];
+
+for (const [steps, edit, reason, retained] of [
+  [joinSteps(3), union, /overlap by positive volume/, 12],
+  [traySteps, hollow, /shell thickness/, 24],
+] as const) {
+  test("item 136 partial preview attributes " + edit.name + " without changing strict replay", async () => {
+    const d = design(steps);
+    const strict = await ask({ design: d });
+    assert.equal(strict.status, 200);
+    const response = await strict.json();
+    assert.ok(!("issues" in response));
+    const affected = response.solids[1];
+    assert.equal(affected.name, edit.into);
+    assert.equal(affected.volume, retained);
+    const failure = affected.steps.at(-1);
+    assert.equal(failure.sourceName, edit.name);
+    assert.equal(failure.status, "broken");
+    assert.match(failure.message, reason);
+    const rolled = await partialSolids(d, steps.length - 1);
+    assert.deepEqual(rolled.issues, []);
+    const result = await partialSolids(d);
+    assert.deepEqual(result.issues, [{ sourceName: edit.name, target: edit.into, status: "broken", reason: failure.message }]);
+    assert.deepEqual(result.solids, rolled.solids.filter(s => s.name !== edit.into));
+    assert.deepEqual(result.solids.map(s => [s.name, s.volume]), edit === union ? [["Foot", 9], ["Pad", 6]] : [["Foot", 9]]);
+    assert.ok(result.solids.every(s => !s.consumed));
+    assert.deepEqual(await partialSolids(d, steps.length - 1), rolled);
+    assert.deepEqual(await (await ask({ design: d })).json(), response);
+    await assert.rejects(partialSolids(design([...steps.slice(0, -1), { ...edit, into: "Missing" }])), /Cannot identify the target/);
+  });
+}
+
+test("item 136 partial preview consumes Pad exactly once and restores both boxes on rollback", async () => {
+  const d = design(joinSteps(1));
+  const joined = await partialSolids(d);
+  assert.deepEqual(joined.issues, []);
+  assert.deepEqual(joined.solids.map(s => s.name), ["Foot", "Block"]);
+  const block = joined.solids[1]!;
+  assert.ok(Math.abs(block.volume - (12 + 6 - 3)) < 1e-7);
+  assert.deepEqual(block.steps.map(s => [s.sourceName, s.status]), [["Block", "ok"], ["Union", "ok"]]);
+  assert.deepEqual(block.consumed?.map(c => [c.name, c.steps.map(s => [s.sourceName, s.status])]), [["Pad", [["Pad", "ok"]]]]);
+  const strict = await (await ask({ design: d })).json();
+  assert.deepEqual(JSON.parse(JSON.stringify(joined.solids)), strict.solids);
+  const rolled = await partialSolids(d, d.drawn.length - 1);
+  assert.deepEqual(rolled.issues, []);
+  assert.deepEqual(rolled.solids.map(s => [s.name, s.volume]), [["Foot", 9], ["Block", 12], ["Pad", 6]]);
+  assert.ok(rolled.solids.every(s => !s.consumed));
+  assert.deepEqual(await partialSolids(d), joined);
+});
+
+test("partial preview reports an edit of consumed Pad against Pad without duplicating it", async () => {
+  const d = design([...joinSteps(1), { ...hollow, into: "Pad", thickness: 0.25 }]);
+  const result = await partialSolids(d);
+  assert.deepEqual(result.issues, [{
+    sourceName: "Hollow", target: "Pad", status: "broken", reason: "Pad was consumed by a join into Block.",
+  }]);
+  assert.deepEqual(result.solids.map(s => s.name), ["Foot", "Block"]);
+  const history = result.solids[1]!.consumed!;
+  assert.deepEqual(history.map(h => h.name), ["Pad"]);
+  assert.deepEqual(history[0]!.steps.map(s => [s.sourceName, s.status]), [["Pad", "ok"], ["Hollow", "broken"]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.solids)), (await (await ask({ design: d })).json()).solids);
 });
