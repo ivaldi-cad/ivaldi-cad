@@ -17,7 +17,7 @@ import { segPoints } from "@gerarden-cad/core/outlines";
 import { fraction } from "@gerarden-cad/core/units";
 import { STOCK } from "@gerarden-cad/core/stock";
 import { SaveBar, type SaveAnswer, type SaveFor, type SaveForm, type SetSaveForm } from "./params.tsx";
-import { drop, HELD, howToFix, readTyped, refusals, SAVING, sizeBox, type Boxes, type Ed, type Update } from "./boxes.tsx";
+import { drawnInches, drop, HELD, howToFix, readTyped, refusals, SAVING, sizeBox, sizedStep, type Boxes, type Ed, type ResolveDrawing, type Update } from "./boxes.tsx";
 
 export { inches } from "./boxes.tsx";
 
@@ -59,6 +59,8 @@ export interface PutOn { words: string; plane: SketchPlane; at: [number, number,
  */
 export type PlateEd = Ed<DrawnPlate> & { pat: Pattern; onFace?: PutOn; faceBad?: string };
 
+const midpoint = (a: DrawnCorner, b: DrawnCorner): DrawnCorner => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
 /**
  * The boxes a plate's editor shows, by key. A refusal or text for a box no longer shown (a hole taken out, a shape turned
  * back to a rectangle, a pattern of another kind) goes with it, so it can never hold the part.
@@ -79,10 +81,10 @@ const prune = (e: PlateEd, family?: RegExp): PlateEd => { const keep = shownKeys
  * the face was clicked, when a plate on the face's corner would not touch the part: geom plateOnFace), the corner boxes'
  * text and refusals gone with the corner they were for; or, for a face that is refused, the plate as it was and why.
  */
-export function putOnFace(e: PlateEd, f: PickedOn): PlateEd {
+export function putOnFace(e: PlateEd, f: PickedOn, sized = e.item): PlateEd {
   const { onFace: _o, faceBad: _b, ...was } = e;
   let o: ReturnType<typeof plateOnFace>;
-  try { o = plateOnFace(f, e.item, f.part, f.name); } catch (err) {
+  try { o = plateOnFace(f, sized, f.part, f.name); } catch (err) {
     if (!(err instanceof Refusal)) throw err;
     return { ...was, faceBad: err.message };
   }
@@ -93,7 +95,7 @@ export function putOnFace(e: PlateEd, f: PickedOn): PlateEd {
     onFace: { words: faceWords(o.side, f.name, o.corner), plane: o.plane, at: o.at, toward: o.toward, name: f.name, part: f.part } });
 }
 
-export function Sketch({ plates, saved, ed, setEd, others, isNew, onOpen, onTakeOut, onCancel, onCommit, refused, elsewhere, onUndo, onSave, saving, saveFor, first, form, setForm, drawHeld, facing = false, pickFace }: {
+export function Sketch({ plates, saved, ed, setEd, others, resolveDrawing, isNew, onOpen, onTakeOut, onCancel, onCommit, refused, elsewhere, onUndo, onSave, saving, saveFor, first, form, setForm, drawHeld, facing = false, pickFace }: {
   /** The plates as they are now (saved, with any unsaved change). */
   plates: DrawnPlate[];
   /** The plates the open version has, to tell an unsaved plate. */
@@ -102,6 +104,7 @@ export function Sketch({ plates, saved, ed, setEd, others, isNew, onOpen, onTake
   ed: PlateEd | null; setEd: Update<PlateEd>;
   /** The design's other drawn parts, plates and members, so a name is checked against every one (QA CODE-01). */
   others: Drawn[];
+  resolveDrawing: ResolveDrawing;
   /** The plate being drawn is a new one (not one of the design's plates). */
   isNew: boolean;
   onOpen: (p: DrawnPlate | null) => void; onTakeOut: (p: DrawnPlate) => void; onCancel: () => void; onCommit: () => void;
@@ -119,17 +122,21 @@ export function Sketch({ plates, saved, ed, setEd, others, isNew, onOpen, onTake
   // While a version is being saved, nothing that changes the design's list is clicked (QA review R3): it would be lost
   // when the saved version opens.
   const plate = ed?.item ?? null;
+  const sized = useMemo(() => plate && sizedStep(plate, resolveDrawing), [plate, resolveDrawing]);
   /** A face picked: the plate goes on it (or the refusal is said, and nothing moves), on the editor as it is then. */
-  const picked = (f: PickedOn) => setEd((e) => putOnFace(e, f));
+  const picked = (f: PickedOn) => setEd((e) => {
+    const current = sizedStep(e.item, resolveDrawing);
+    return current ? putOnFace(e, f, current) : e;
+  });
   const problem = useMemo(() => {
     if (!plate) return "";
-    try { checkDrawn([...others, plate]); return ""; } catch (e) { return (e as Error).message; }
-  }, [plate, others]);
+    try { checkDrawn(resolveDrawing([...others, plate])); return ""; } catch (e) { return (e as Error).message; }
+  }, [plate, others, resolveDrawing]);
   // The plate still on the face it was put on, and whether, as sized now, it runs into that part (D1 review R5). It is
   // never resized to fit: that would be choosing its size for the person.
   const faced = ed?.onFace;
-  const sits = !!faced && !!plate && plate.plane === faced.plane && plate.at.every((x, k) => x === faced.at[k]) && (plate.toward === true) === faced.toward;
-  const into = useMemo(() => sits && !!faced?.part && runsInto(plate!, faced.part), [sits, plate, faced]);
+  const sits = !!faced && !!sized && sized.plane === faced.plane && sized.at.every((x, k) => x === faced.at[k]) && (sized.toward === true) === faced.toward;
+  const into = useMemo(() => sits && !!sized && !!faced?.part && runsInto(sized, faced.part), [sits, sized, faced]);
   const changes = JSON.stringify(plates) === JSON.stringify(saved) ? 0 : 1;
 
   if (!ed || !plate) {
@@ -138,13 +145,15 @@ export function Sketch({ plates, saved, ed, setEd, others, isNew, onOpen, onTake
         <p class="hint">Draw a plate on the front, top or side: its outline, holes and slots, sizes typed in inches or fractions. It goes to the cut list, the weight and the laser files like any part.</p>
         <button class="primary" data-panel-draw="plate" disabled={drawHeld} title={drawHeld ? HELD : undefined} onClick={() => onOpen(null)}>Draw a plate</button>
         {plates.length > 0 && <table class="list drawn"><thead><tr><th>Drawn</th><th>Size</th><th /></tr></thead><tbody>
-          {plates.map((p) => (
-            <tr>
+          {plates.map((p) => {
+            const shown = sizedStep(p, resolveDrawing) ?? p;
+            return <tr>
               <td>{p.name}{!saved.some((s) => JSON.stringify(s) === JSON.stringify(p)) && <span class="unsaved"> (not saved)</span>}</td>
-              <td>{fr(p.w)} x {fr(p.h)}, {SHEETS.find((s) => s.id === p.stock)?.label ?? p.stock}</td>
+              <td>{drawnInches(shown.w)} x {drawnInches(shown.h)}, {SHEETS.find((s) => s.id === p.stock)?.label ?? p.stock}</td>
               <td class="acts"><button onClick={() => onOpen(p)}>Edit</button>
                 <button disabled={saving} onClick={() => onTakeOut(p)}>Take out</button></td>
-            </tr>))}
+            </tr>;
+          })}
         </tbody></table>}
         {refused && <p class="refusal" role="alert">{refused}</p>}
         <SaveBar count={changes + elsewhere} held={!!refused} onUndo={onUndo} onSave={onSave} saving={saving} saveFor={saveFor} first={first} form={form} setForm={setForm} />
@@ -162,7 +171,16 @@ export function Sketch({ plates, saved, ed, setEd, others, isNew, onOpen, onTake
   const isWood = STOCK.get(plate.stock)?.kind === "wood";
   // A plate drawn corner by corner (END-RESULT B9): its width and height are how far its corners reach.
   const corners = plate.shape;
-  const putCorners = (shape: DrawnCorner[], family?: RegExp) => put({ ...plate, shape, w: Math.max(...shape.map((p) => p.x)), h: Math.max(...shape.map((p) => p.y)) }, family);
+  const putCorners = (shape: DrawnCorner[], family?: RegExp) => {
+    const next = { ...plate, shape };
+    const points = sizedStep(next, resolveDrawing)?.shape;
+    if (points) {
+      if (typeof next.w === "number") next.w = Math.max(...points.map((p) => p.x));
+      if (typeof next.h === "number") next.h = Math.max(...points.map((p) => p.y));
+    }
+    put(next, family);
+  };
+  const chamfered = sized ? (sized.chamfer ?? 0) > 0 : !!plate.chamfer;
   const ok = !problem && said.length === 0;
   return (
     <div class="sketch">
@@ -171,14 +189,14 @@ export function Sketch({ plates, saved, ed, setEd, others, isNew, onOpen, onTake
         <span class="planes" role="group" aria-label="Sketch plane">
           {PLANES.map(([k, label, about]) => <button class={plate.plane === k ? "on" : ""} aria-pressed={plate.plane === k} title={about} onClick={() => put({ ...plate, plane: k })}>{label}</button>)}
         </span>
-        {pickFace && <button class={facing ? "on" : ""} aria-pressed={facing} title="Click a face of a part in the 3D view: the plate goes on it, flat, its corner on the face's corner (Escape stops)"
+        {pickFace && <button class={facing ? "on" : ""} disabled={!sized && !facing} aria-pressed={facing} title="Click a face of a part in the 3D view: the plate goes on it, flat, its corner on the face's corner (Escape stops)"
           onClick={() => { setEd(({ faceBad: _, ...e }) => e); pickFace(facing ? null : picked); }}>Pick a face</button>}
       </div>
       {facing && <p class="hint picking" data-picking role="status">Click a face of a part in the 3D view; Escape stops.</p>}
       {sits && <p class="on-face" data-on-face role="status">{faced!.words}</p>}
-      {into && <p class="warn" data-runs-into role="alert">As drawn, {fr(plate.w)} x {fr(plate.h)}, it runs into {faced!.name}: the plate is bigger than the face it sits on. Make it smaller or pick another face.</p>}
+      {into && sized && <p class="warn" data-runs-into role="alert">As drawn, {fr(sized.w)} x {fr(sized.h)}, it runs into {faced!.name}: the plate is bigger than the face it sits on. Make it smaller or pick another face.</p>}
       {ed.faceBad && <p class="refusal" role="alert">{ed.faceBad}</p>}
-      <SketchView plate={plate} />
+      {sized && <SketchView plate={sized} />}
       {said.map((t) => <p class="refusal" role="alert">{t}</p>)}
       {problem && <p class="refusal" role="alert">{howToFix(problem)}</p>}
       <table class="props"><tbody>
@@ -203,19 +221,19 @@ export function Sketch({ plates, saved, ed, setEd, others, isNew, onOpen, onTake
           const { shape: _s, chamfer: _c, notches: _n, ...rest } = plate;
           if ((e.target as HTMLSelectElement).value === "corners") {
             // From the rectangle as it is: its four corners, each rounded as its corners were.
-            const r = plate.r ?? 0, at = (x: number, y: number) => (r > 0 ? { x, y, r } : { x, y });
+            const r = plate.r ?? 0, at = (x: number, y: number) => (typeof r === "string" || r > 0 ? { x, y, r } : { x, y });
             put({ ...rest, r: 0, shape: [at(0, 0), at(plate.w, 0), at(plate.w, plate.h), at(0, plate.h)] });
           } else put({ ...rest, r: plate.shape?.[0]?.r ?? 0 });
         }}><option value="rectangle">a rectangle</option><option value="corners">corner by corner</option></select></td></tr>}
         {plate.shape
-          ? <tr><th>Size</th><td class="row"><span data-size>{fr(plate.w)} x {fr(plate.h)}</span><span class="hint">as far as its corners reach</span></td></tr>
+          ? <tr><th>Size</th><td class="row"><span data-size>{drawnInches(sized?.w ?? plate.w)} x {drawnInches(sized?.h ?? plate.h)}</span><span class="hint">as far as its corners reach</span></td></tr>
           : <tr><th>Size</th><td class="row">{box("w", plate.w, (w) => put({ ...plate, w }), "Width")}<span>x</span>{box("h", plate.h, (h) => put({ ...plate, h }), "Height")}
           {!isWood && <><span>corners</span>
-          <select aria-label="Corners" value={(plate.chamfer ?? 0) > 0 ? "chamfer" : "round"} onChange={(e) => {
+          <select aria-label="Corners" value={chamfered ? "chamfer" : "round"} onChange={(e) => {
             const { chamfer: _c, ...rest } = plate;
-            put((e.target as HTMLSelectElement).value === "chamfer" ? { ...rest, r: 0, chamfer: Math.max(plate.r ?? 0, 0.25) } : { ...rest, r: plate.chamfer ?? plate.r ?? 0 });
+            put((e.target as HTMLSelectElement).value === "chamfer" ? { ...rest, r: 0, chamfer: typeof plate.r === "string" ? plate.r : Math.max(plate.r ?? 0, 0.25) } : { ...rest, r: plate.chamfer ?? plate.r ?? 0 });
           }}><option value="round">round</option><option value="chamfer">chamfered</option></select>
-          {(plate.chamfer ?? 0) > 0 ? box("c", plate.chamfer!, (chamfer) => put({ ...plate, chamfer }), "Chamfer") : box("r", plate.r ?? 0, (r) => put({ ...plate, r }), "Corner radius")}</>}</td></tr>}
+          {chamfered ? box("c", plate.chamfer!, (chamfer) => put({ ...plate, chamfer }), "Chamfer") : box("r", plate.r ?? 0, (r) => put({ ...plate, r }), "Corner radius")}</>}</td></tr>}
         <tr><th>Thickness</th><td><label class="check"><input type="checkbox" aria-label="Thickness toward you" checked={plate.toward === true}
           onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const { toward: _, ...rest } = plate; put(on ? { ...rest, toward: true } : rest); }} />
           toward you (the plate sits on the face it is drawn against)</label></td></tr>
@@ -227,7 +245,7 @@ export function Sketch({ plates, saved, ed, setEd, others, isNew, onOpen, onTake
       <div class="cutouts">
         {corners && <>
           <div class="cut-head"><b>Corners</b><span class="hint">in order round the plate, from its lower-left corner; a radius rounds a corner</span>
-            <button onClick={() => { const a = corners[corners.length - 1]!, b = corners[0]!; putCorners([...corners, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }]); }}>Add a corner</button>
+            <button disabled={!sized} onClick={() => { const points = sized?.shape; if (points) putCorners([...corners, midpoint(points.at(-1)!, points[0]!)]); }}>Add a corner</button>
           </div>
           {corners.map((o, i) => {
             const set = (c: Partial<DrawnCorner>) => putCorners(corners.map((p, k) => { if (k !== i) return p; const n = { ...p, ...c }; if (!n.r) delete n.r; return n; }));
@@ -236,17 +254,22 @@ export function Sketch({ plates, saved, ed, setEd, others, isNew, onOpen, onTake
                 <span class="n">{i + 1}</span><span>x</span>{box(`cx${i}`, o.x, (x) => set({ x }), `Corner ${i + 1} x`)}
                 <span>y</span>{box(`cy${i}`, o.y, (y) => set({ y }), `Corner ${i + 1} y`)}
                 <span>radius</span>{box(`cr${i}`, o.r ?? 0, (r) => set({ r }), `Corner ${i + 1} radius`)}
-                <button aria-label={`Add a corner after ${i + 1}`} title="A new corner halfway to the next one"
-                  onClick={() => { const b = corners[(i + 1) % corners.length]!; putCorners([...corners.slice(0, i + 1), { x: (o.x + b.x) / 2, y: (o.y + b.y) / 2 }, ...corners.slice(i + 1)], /^c[xyr]\d+$/); }}>+</button>
+                <button aria-label={`Add a corner after ${i + 1}`} title="A new corner halfway to the next one" disabled={!sized}
+                  onClick={() => { const points = sized?.shape; if (points) putCorners([...corners.slice(0, i + 1), midpoint(points[i]!, points[(i + 1) % points.length]!), ...corners.slice(i + 1)], /^c[xyr]\d+$/); }}>+</button>
                 <button aria-label={`Take out corner ${i + 1}`} disabled={corners.length <= 3} title={corners.length <= 3 ? "A plate needs at least 3 corners" : undefined}
                   onClick={() => putCorners(corners.filter((_, k) => k !== i), /^c[xyr]\d+$/)}>x</button>
               </div>);
           })}
         </>}
         <div class="cut-head"><b>Holes</b><span class="hint">from the lower-left corner</span>
-          <button onClick={() => put({ ...plate, holes: [...holes, { x: plate.w / 2, y: plate.h / 2, d: 0.375 }] })}>Add a hole</button>
-          {holes.length === 1 && <button title="Copy the hole to the other three corners, the same distance in from each edge"
-            onClick={() => { const o = holes[0]!; put({ ...plate, holes: [o, { ...o, x: plate.w - o.x }, { ...o, y: plate.h - o.y }, { ...o, x: plate.w - o.x, y: plate.h - o.y }] }); }}>Copy to four corners</button>}
+          <button disabled={!sized} onClick={() => { if (sized) put({ ...plate, holes: [...holes, { x: sized.w / 2, y: sized.h / 2, d: 0.375 }] }); }}>Add a hole</button>
+          {holes.length === 1 && <button disabled={!sized} title="Copy the hole to the other three corners, the same distance in from each edge"
+            onClick={() => {
+              const centre = sized?.holes?.[0];
+              if (!sized || !centre) return;
+              const o = holes[0]!, x = sized.w - centre.x, y = sized.h - centre.y;
+              put({ ...plate, holes: [o, { ...o, x }, { ...o, y }, { ...o, x, y }] });
+            }}>Copy to four corners</button>}
         </div>
         {holes.length >= 1 && <div class="cut-row pattern" role="group" aria-label="Hole pattern">
           <span>pattern from hole 1</span>
@@ -260,12 +283,14 @@ export function Sketch({ plates, saved, ed, setEd, others, isNew, onOpen, onTake
             : <><span>every</span>{box("ps", pat.s, (s) => setPat({ ...pat, s }), "Spacing")}</>}
           {pat.kind === "grid" && <><span>rows every</span>{box("pt", pat.t, (t) => setPat({ ...pat, t }), "Row spacing")}</>}
           {/* A box that could not be read holds the pattern too (QA CODE-02): it would be made from the old value. */}
-          <button disabled={said.length > (ed.bad.pattern ? 1 : 0)} title="Put the holes in the pattern from hole 1 (a bolt circle is centred on it); the other holes are replaced" onClick={() => {
-            const o = holes[0]!;
+          <button disabled={!sized || said.length > (ed.bad.pattern ? 1 : 0)} title="Put the holes in the pattern from hole 1 (a bolt circle is centred on it); the other holes are replaced" onClick={() => {
+            const o = sized?.holes?.[0];
+            if (!o) return;
             try {
               const made = pat.kind === "across" ? holeRow(o, pat.n, pat.s) : pat.kind === "up" ? holeRow(o, pat.n, 0, pat.s)
                 : pat.kind === "grid" ? holeGrid(o, pat.n, pat.m, pat.s, pat.t) : boltCircle(o, pat.n, pat.dia);
-              put({ ...plate, holes: made }, /^h[xyd]\d+$/);
+              const seed = holes[0]!;
+              put({ ...plate, holes: made.map((h, i) => i === 0 && pat.kind !== "circle" ? seed : { ...h, d: seed.d }) }, /^h[xyd]\d+$/);
             } catch (e) { const t = (e as Error).message; setEd((x) => ({ ...x, bad: { ...x.bad, pattern: t } })); }
           }}>Make the pattern</button>
         </div>}
@@ -277,10 +302,17 @@ export function Sketch({ plates, saved, ed, setEd, others, isNew, onOpen, onTake
             <button aria-label={`Take out hole ${i + 1}`} onClick={() => put({ ...plate, holes: holes.filter((_, k) => k !== i) }, /^h[xyd]\d+$/)}>x</button>
           </div>))}
         <div class="cut-head"><b>Slots</b><span class="hint">by their centre; round ends</span>
-          <button onClick={() => put({ ...plate, slots: [...slots, { x: plate.w / 2, y: plate.h / 2, w: 1.5, h: 0.375, r: 0.1875 }] })}>Add a slot</button>
+          <button disabled={!sized} onClick={() => { if (sized) put({ ...plate, slots: [...slots, { x: sized.w / 2, y: sized.h / 2, w: 1.5, h: 0.375, r: 0.1875 }] }); }}>Add a slot</button>
         </div>
         {slots.map((o, i) => {
-          const set = (c: Partial<typeof o>) => put({ ...plate, slots: slots.map((s, k) => { if (k !== i) return s; const n = { ...s, ...c }; return { ...n, r: Math.min(n.w, n.h) / 2 }; }) });
+          const set = (c: Partial<typeof o>) => {
+            const next = { ...plate, slots: slots.map((s, k) => k === i ? { ...s, ...c } : s) };
+            if (c.w !== undefined || c.h !== undefined) {
+              const size = sizedStep(next, resolveDrawing)?.slots?.[i];
+              if (size && typeof next.slots[i]?.r !== "string") next.slots[i] = { ...next.slots[i]!, r: Math.min(size.w, size.h) / 2 };
+            }
+            put(next);
+          };
           return (
             <div class="cut-row" data-slot={i + 1}>
               <span class="n">{i + 1}</span><span>x</span>{box(`sx${i}`, o.x, (x) => set({ x }), `Slot ${i + 1} x`)}
@@ -291,7 +323,7 @@ export function Sketch({ plates, saved, ed, setEd, others, isNew, onOpen, onTake
             </div>);
         })}
         {!corners && <><div class="cut-head"><b>Notches</b><span class="hint">square, into an edge; placed by their middle from the lower-left corner</span>
-          <button onClick={() => put({ ...plate, notches: [...notches, { edge: "top", at: plate.w / 2, w: 1, depth: 0.5 }] })}>Add a notch</button>
+          <button disabled={!sized} onClick={() => { if (sized) put({ ...plate, notches: [...notches, { edge: "top", at: sized.w / 2, w: 1, depth: 0.5 }] }); }}>Add a notch</button>
         </div>
         {notches.map((o, i) => {
           const set = (c: Partial<DrawnNotch>) => put({ ...plate, notches: notches.map((n, k) => k === i ? { ...n, ...c } : n) });

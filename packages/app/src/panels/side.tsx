@@ -51,13 +51,13 @@ export function Side({ c }: { c: Ctx }) {
             onNew={() => setDrawnDraft((cur) => { const l = cur ?? savedDrawn; return [...l, startSketch(nextSketchName(sketchesOf(l).map((k) => k.name)))] as unknown as Drawn[]; })}
             onPut={(was, now) => setDrawnDraft((cur) => ((cur ?? savedDrawn) as DrawnStep[]).map((d) => (d.kind === "sketch" && d.name === was.name ? now : d)) as unknown as Drawn[])}
             onTakeOut={(k) => setDrawnDraft((cur) => (cur ?? savedDrawn).filter((d) => !((d as DrawnStep).kind === "sketch" && d.name === k.name)))} />}
-          {base && tab === "sketch" && !starting && <Sketch plates={plates} saved={savedPlates} ed={plateEd} setEd={upPlate} others={plateOthers} isNew={isNewEd(plateEd)}
+          {base && tab === "sketch" && !starting && <Sketch plates={plates} saved={savedPlates} ed={plateEd} setEd={upPlate} others={plateOthers} resolveDrawing={c.resolveDrawing} isNew={isNewEd(plateEd)}
             onOpen={openPlate} onTakeOut={takeOut} onCancel={() => { if (mayDrop(plateEd, "plate", isNewEd(plateEd))) { setPlateEd(null); backTo(plateEd, "plate"); } }}
             onCommit={() => { if (plateEd) { commit(isNewEd(plateEd) ? null : plateEd.orig, [plateEd.item]); setPlateEd(null); focusLater(rowOf(plateEd.item.name)); } }}
             refused={refused} elsewhere={Object.keys(draft).length + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0)} onUndo={undoAll} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave}
             form={form} setForm={setForm} drawHeld={drawHeld} facing={facing}
             pickFace={(then) => { faceThen.current = then; setFacing(!!then); if (then) setMeasuring(false); }} />}
-          {base && tab === "members" && <Members members={members} saved={savedMembers} ed={memberEd} setEd={upMember} others={memberOthers} isNew={isNewEd(memberEd)}
+          {base && tab === "members" && <Members members={members} saved={savedMembers} ed={memberEd} setEd={upMember} others={memberOthers} resolveDrawing={c.resolveDrawing} isNew={isNewEd(memberEd)}
             frame={frameEd} setFrame={upFrame} frameMade={frameMade}
             onOpen={openMember} onTakeOut={takeOut} onCancel={() => { if (mayDrop(memberEd, "member", isNewEd(memberEd))) { setMemberEd(null); backTo(memberEd, "member"); } }}
             onCommit={() => { if (memberEd) { commit(isNewEd(memberEd) ? null : memberEd.orig, [memberEd.item]); setMemberEd(null); focusLater(rowOf(memberEd.item.name)); } }}

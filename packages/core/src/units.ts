@@ -21,7 +21,9 @@ function gcd(a: number, b: number): number {
 
 /** 80.6414 -> "80-5/8", 0.5 -> "1/2", 44 -> "44", -1.25 -> "-1-1/4". */
 export function fraction(inches: number): string {
+  if (!Number.isFinite(inches)) return "?";
   const s = toSixteenths(inches);
+  if (!Number.isFinite(s)) return "?";
   const sign = s < 0 ? "-" : "";
   const a = Math.abs(s);
   const whole = Math.floor(a / 16);
@@ -40,7 +42,8 @@ export function decimal(inches: number): string {
 
 /** Cut-list form: "80-5/8 [80.6414]" when not a sixteenth, else "80-5/8". */
 export function fractionWithDecimal(inches: number): string {
-  return isSixteenth(inches) ? fraction(inches) : `${fraction(inches)} [${decimal(inches)}]`;
+  const rounded = fraction(inches);
+  return rounded === "?" || isSixteenth(inches) ? rounded : `${rounded} [${decimal(inches)}]`;
 }
 
 /**

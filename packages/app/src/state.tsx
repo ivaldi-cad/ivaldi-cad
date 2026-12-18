@@ -12,7 +12,7 @@ import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { checkDesign, SCHEMA, type Design } from "@gerarden-cad/core/design";
 import type { NamedSize } from "@gerarden-cad/core/sizes";
-import { sketchesOf } from "@gerarden-cad/core/drawn";
+import { isFromSketch, sketchesOf, type PlateFromSketch } from "@gerarden-cad/core/drawn";
 import { useSolids, type SolidStep } from "./solids/solids.tsx";
 import { checkDrawn, drawnParts, rectFrame, type Drawn, type DrawnMember, type DrawnPlate, platesOf, type RectFrame } from "@gerarden-cad/core/drawn";
 import { fraction } from "@gerarden-cad/core/units";
@@ -23,7 +23,7 @@ import { Viewer, type Axis, type FaceHit, type Measured, type Shown, type View }
 import { type Draft, type SaveAnswer, type SaveFor, type SaveForm, type TemplateInfo } from "./params.tsx";
 import { Members, newMember } from "./member.tsx";
 import { newPlate, PATTERN, Sketch, type PickedOn, type PlateEd } from "./sketch.tsx";
-import { differs, editor, type Ed, type Update } from "./boxes.tsx";
+import { differs, drawingSizes, editor, sizedStep, type Ed, type Update } from "./boxes.tsx";
 import { dropWork, findWork, keepWork, type Work } from "./rescue.ts";
 import { ask, plainNames, serverWords, UNREACHABLE, WHO } from "./words.ts";
 import { type SolidMeasure, type StepOut } from "./panels/steps.tsx";
@@ -219,6 +219,7 @@ export function useApp() {
     const { drawn: _, ...rest } = base;
     return { ...rest, params: { ...base.params, ...draft }, ...(drawn.length ? { drawn } : {}), ...(sizesDraft ? { sizes: sizesDraft } : {}) };
   }, [base, draft, drawnDraft, sizesDraft]);
+  const resolveDrawing = useMemo(() => drawingSizes(shownDesign as Design | undefined), [shownDesign]);
   // Built off the page, in a worker (speed, UI step 5): the newest design sent is the one kept. The page itself carries
   // none of the build code or the templates (its bundle stays small; tests/speed-limits.test.ts checks); a browser that cannot start the worker is told so in plain words.
   // pick: the design the model was built for, so a part is never placed beside the design open before.
@@ -282,7 +283,7 @@ export function useApp() {
   // placed here from the list itself, so one made a moment ago counts before the piece is rebuilt.
   const templateRight = useMemo(() => !model || modelPick !== pick || (base as { template?: string } | undefined)?.template === "blank@1" ? 0
     : Math.max(0, ...model.parts.filter((p) => p.shape !== "item" && !p.role.startsWith("drawn.")).map((p) => worldBox(p as never)[1])), [model, modelPick, pick, base]);
-  const drawnRight = useMemo(() => rightOf(drawn), [drawn]);
+  const drawnRight = useMemo(() => rightOf(drawn.flatMap((step) => sizedStep(step, resolveDrawing) ?? [])), [drawn, resolveDrawing]);
   const buildError = !changes ? plainNames(built.err, settings) : "";
   // A new part waits until the design just picked is built: its template's parts are not known before (QA review R11).
   const drawHeld = built.pick !== pick;
@@ -334,7 +335,14 @@ export function useApp() {
   /** After an editor closes without making a part: the row it was opened from, else the button that draws that kind of part. */
   const backTo = (e: Ed<Drawn> | null, kind: "plate" | "member") => focusLater(() => (e?.orig ? rowOf(e.orig.name)() : null) ?? drawButton(kind)());
   /** Open the plate editor on a plate, or on a new one (null); a new one already open stays. */
-  function openPlate(orig: DrawnPlate | null) {
+  function openPlate(orig: DrawnPlate | PlateFromSketch | null) {
+    if (orig && isFromSketch(orig)) {
+      if (!mayDrop(plateEd, "plate", isNewEd(plateEd))) return;
+      setStarting(null); setTab("sketch"); setPlateEd(null);
+      focusLater(() => [...document.querySelectorAll<HTMLElement>("[data-source-sketch]")]
+        .find((card) => card.dataset.sourceSketch === orig.sketch)?.querySelector("button") ?? null);
+      return;
+    }
     setStarting(null); setTab("sketch");
     if (plateEd && (orig ? plateEd.orig === orig : isNewEd(plateEd))) return;
     if (!mayDrop(plateEd, "plate", isNewEd(plateEd))) return;
@@ -659,7 +667,7 @@ export function useApp() {
     { label: "Show everything", run: () => { setOnly(""); setHidden(new Set()); } },
   ] : [];
 
-  return { apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changed, changes, commit, cutLine, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plateOthers, plates, play, playing, quick, refused, rendering, rescue, rescueKey, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setRescue, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, modelled, openSolid, preview, setPreview, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, toggle, undoAll, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
+  return { apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changed, changes, commit, cutLine, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plateOthers, plates, play, playing, quick, refused, rendering, rescue, rescueKey, resolveDrawing, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setRescue, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, modelled, openSolid, preview, setPreview, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, toggle, undoAll, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
 }
 
 export type Ctx = ReturnType<typeof useApp>;

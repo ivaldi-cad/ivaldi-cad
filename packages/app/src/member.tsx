@@ -8,7 +8,7 @@ import { FINISH_WORDS, type Finish } from "@gerarden-cad/core/part";
 import { fractionWithDecimal } from "@gerarden-cad/core/units";
 import { STOCK } from "@gerarden-cad/core/stock";
 import { SaveBar, type SaveAnswer, type SaveFor, type SaveForm, type SetSaveForm } from "./params.tsx";
-import { drop, HELD, howToFix, readTyped, refusals, SAVING, sizeBox, type Ed, type Update } from "./boxes.tsx";
+import { drop, HELD, howToFix, readTyped, refusals, SAVING, sizeBox, sizedStep, type Ed, type ResolveDrawing, type Update } from "./boxes.tsx";
 
 /** The profiles a member can be sawn from, by kind, as the stock list names them; the slide plate is not one (QA CODE-05). */
 const PROFILES = (["tube", "angle", "channel", "strap"] as const).map((k) => [k, [...STOCK.values()].filter((s) => s.kind === k && isMemberStock(s)).map((s) => ({ id: s.id, label: s.label }))] as const);
@@ -35,12 +35,13 @@ export function newFrame(n: number, right: number): RectFrame {
   return { name: `Frame ${n}`, stock: "tube 1x1 16ga", plane: "front", at: [Math.ceil(right) + 6, 0, 0], w: 24, h: 24 };
 }
 
-export function Members({ members, saved, ed, setEd, others, isNew, frame, setFrame, frameMade, onOpen, onTakeOut, onCancel, onCommit, onFrame, onFrameCancel, onFrameMake, refused, elsewhere, onUndo, onSave, saving, saveFor, first, form, setForm, drawHeld }: {
+export function Members({ members, saved, ed, setEd, others, resolveDrawing, isNew, frame, setFrame, frameMade, onOpen, onTakeOut, onCancel, onCommit, onFrame, onFrameCancel, onFrameMake, refused, elsewhere, onUndo, onSave, saving, saveFor, first, form, setForm, drawHeld }: {
   members: DrawnMember[]; saved: DrawnMember[];
   /** The member being drawn, kept by the app; null when none is. */
   ed: Ed<DrawnMember> | null; setEd: Update<Ed<DrawnMember>>;
   /** The design's other drawn parts, plates and members, so a member's name is checked against theirs too. */
   others: Drawn[];
+  resolveDrawing: ResolveDrawing;
   isNew: boolean;
   /** A frame from a rectangle (WORKLIST C4) being drawn, kept by the app, and the four tubes it makes (or why not). */
   frame: Ed<RectFrame> | null; setFrame: Update<Ed<RectFrame>>; frameMade: { ms: DrawnMember[]; why: string };
@@ -55,11 +56,11 @@ export function Members({ members, saved, ed, setEd, others, isNew, frame, setFr
   const m = ed?.item ?? null;
   const problem = useMemo(() => {
     if (!m) return "";
-    try { checkDrawn([...others, m]); return ""; } catch (e) { return (e as Error).message; }
-  }, [m, others]);
+    try { checkDrawn(resolveDrawing([...others, m])); return ""; } catch (e) { return (e as Error).message; }
+  }, [m, others, resolveDrawing]);
   const changes = JSON.stringify(members) === JSON.stringify(saved) ? 0 : 1;
   const label = (id: string) => STOCK.get(id)?.label ?? id;
-  const len = (x: DrawnMember) => { try { return said(memberFrame(x).length); } catch { return "?"; } };
+  const len = (x: DrawnMember) => { try { return said(memberFrame(resolveDrawing([x])[0]!).length); } catch { return "?"; } };
 
   if (!ed || !m) {
     const fb = (key: string, now: number, set: (x: number) => void, words: string) => sizeBox(frame!, setFrame, key, now, set, words);
@@ -114,7 +115,10 @@ export function Members({ members, saved, ed, setEd, others, isNew, frame, setFr
     const target = targets[Number(i)];
     if (!target) return;
     let p: [number, number, number];
-    try { p = snapEnd(m, k, target, how as SnapTo); } catch (e) { const t = (e as Error).message; setEd((x) => ({ ...x, bad: { ...x.bad, snap: t } })); return; }
+    try {
+      const [current, other] = resolveDrawing([m, target]);
+      p = snapEnd(current!, k, other!, how as SnapTo);
+    } catch (e) { const t = (e as Error).message; setEd((x) => ({ ...x, bad: { ...x.bad, snap: t } })); return; }
     setEd((x) => drop({ ...x, item: { ...m, [k]: p } }, (key) => key === "snap" || key.startsWith(k)));
   };
   const end = (k: "from" | "to", word: string) => (

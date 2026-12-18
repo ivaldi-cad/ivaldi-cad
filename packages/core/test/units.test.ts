@@ -26,6 +26,13 @@ test("the model decimal goes in brackets only where the value is not a sixteenth
   assert.equal(toSixteenths(80.6414), 1290);
 });
 
+test("non-finite measurements display as unknown", () => {
+  for (const size of [NaN, Infinity, -Infinity, undefined as unknown as number]) {
+    assert.equal(fraction(size), "?");
+    assert.equal(fractionWithDecimal(size), "?");
+  }
+});
+
 test("lengths typed by people read back", () => {
   assert.equal(parseInches("80-5/8"), 80.625);
   assert.equal(parseInches("80 5/8"), 80.625);

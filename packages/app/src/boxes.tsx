@@ -1,7 +1,25 @@
 // The part being drawn and what was typed for it (QA 12 Dec 2026, BUG-04 and CODE-02). The plate, member or frame being
 // drawn lives in the app's own state, not in its panel, so a tab change, a pick in the 3D view, a menu jump or a timeline
 // step never drops it; each size box keeps its own text until it is read, and its own refusal until it is fixed.
-import { fractionWithDecimal, parseInches } from "@gerarden-cad/core/units";
+import type { Design } from "@gerarden-cad/core/design";
+import type { DrawnStep } from "@gerarden-cad/core/drawn";
+import { resolveSizes } from "@gerarden-cad/core/sizes";
+import { fraction, fractionWithDecimal, parseInches } from "@gerarden-cad/core/units";
+
+export type ResolveDrawing = <T extends DrawnStep>(steps: T[]) => T[];
+
+/** Resolve display and geometry copies with the current design's named sizes and settings. */
+export function drawingSizes(design: Design | undefined): ResolveDrawing {
+  return <T extends DrawnStep,>(drawn: T[]) =>
+    design ? resolveSizes({ ...design, drawn }).design.drawn as T[] : drawn;
+}
+
+/** A broken step can still be opened to correct its source values. */
+export function sizedStep<T extends DrawnStep>(step: T, resolve: ResolveDrawing): T | undefined {
+  try { return resolve([step])[0]; } catch { return undefined; }
+}
+
+export const drawnInches = (value: number | string): string => typeof value === "string" ? value : fraction(value);
 
 /** Inches from what was typed: 4, 4.5, 4-1/2, 3/8; also a sum or difference such as 4-1/2 + 1/16. */
 export function inches(text: string): number {
@@ -52,13 +70,18 @@ export const drop = <T extends Boxes>(b: T, keys: (k: string) => boolean): T => 
  * its refusal away until the box is read again (on Enter, or when it is left), so the button it held is free for the
  * click that reads it (QA review R10: the first click on a held button was lost).
  */
-export function sizeBox<T extends Boxes>(b: T, update: Update<T>, key: string, now: number, set: (x: number) => void, label: string) {
+export function sizeBox<T extends Boxes>(b: T, update: Update<T>, key: string, now: number | string, set: (x: number) => void, label: string) {
   const bad = b.bad[key];
+  const shown = typeof now === "string" ? now : fractionWithDecimal(now);
   return (
-    <input aria-label={label} class={bad ? "num bad" : "num"} aria-invalid={bad ? "true" : undefined} value={b.typed[key] ?? fractionWithDecimal(now)}
+    <input aria-label={label} class={bad ? "num bad" : "num"} aria-invalid={bad ? "true" : undefined} value={b.typed[key] ?? shown}
       onInput={(e) => { const t = (e.target as HTMLInputElement).value; update((x) => ({ ...x, typed: { ...x.typed, [key]: t }, bad: without(x.bad, (k) => k === key) })); }}
       onChange={(e) => {
         const t = (e.target as HTMLInputElement).value;
+        if (typeof now === "string" && t === now) {
+          update((x) => drop(x, (k) => k === key));
+          return;
+        }
         let v: number;
         try { v = inches(t); } catch {
           update((x) => ({ ...x, typed: { ...x.typed, [key]: t }, bad: { ...x.bad, [key]: `${label}: "${t}" is not inches. Write 4, 4.5, 4-1/2 or 3/8; a sum such as 4-1/2 + 1/16 works too.` } }));
