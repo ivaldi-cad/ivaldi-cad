@@ -2,8 +2,8 @@
 // fillet, chamfer, shell, fuse, cut, intersect, rotate, mirror). This file only turns a stored feature list into calls,
 // so the timeline (D6) can keep, edit and replay it, and says in plain words when OCCT refuses a step.
 import { Plane, Vector, Solid, draw, drawCircle, getOC, importSTEP, isShape3D, measureVolume, type EdgeFinder, type Sketch, type Drawing, type Shape3D } from "replicad";
-import type { Seg, Vec3 } from "@gerarden-cad/core";
-import { cross } from "@gerarden-cad/core";
+import type { DrawnHoleStep, Seg, Vec3 } from "@gerarden-cad/core";
+import { checkDrillRow, cross } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
 
 type Pt = [number, number];
@@ -27,7 +27,7 @@ export type Feature =
   | ({ op: "extrude"; plane: PlaneSpec; region: Region; depth: number; mode: Mode } & Pattern)
   | ({ op: "revolve"; plane: PlaneSpec; region: Region; axis: { origin: Pt; dir: Pt }; angle?: number; mode: Mode } & Pattern)
   | ({ op: "hole"; plane: PlaneSpec; x: number; y: number; d: number; depth: number | "through"; bore?: { d: number; depth: number }; sink?: { d: number; angle: number } } & Pattern)
-  | { op: "drill"; plane: PlaneSpec; depth: number | "through"; circles: { id: string; x: number; y: number; d: number }[] }
+  | { op: "drill"; plane: PlaneSpec; depth: number | "through"; circles: { id: string; x: number; y: number; d: number }[]; copies?: DrawnHoleStep["copies"] }
   | { op: "loft"; sections: { plane: PlaneSpec; region: Region }[]; ruled?: boolean; mode: Mode }
   | { op: "sweep"; plane: PlaneSpec; from: Pt; path: PathStep[]; profile: Region; mode: Mode }
   | { op: "fillet"; r: number; edges: EdgeSel }
@@ -78,18 +78,15 @@ function isValid(shape: Shape3D): boolean {
   }
 }
 
-function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selector: EdgeSel): Shape3D {
-  if (selector === "all" || !("straightAxis" in selector)) return body[op](size, edgesOf(selector));
-
+function boxGeometry(body: Shape3D, unsupported: string) {
   // Six rectangular faces and twelve right-angle edges on one valid solid.
   // Checking distinct incident faces excludes seams and coplanar splits.
-  const unsupported = "Straight axis groups require a rectangular box solid.";
   if (!(body instanceof Solid) || !isValid(body)) throw new Error(unsupported);
   const edges = body.edges;
   const faces = body.faces.map((face) => ({ face, edges: face.edges }));
   if (edges.length !== BOX_EDGE_COUNT || faces.length !== BOX_FACE_COUNT ||
       faces.some(({ face, edges }) => face.geomType !== "PLANE" || edges.length !== RECTANGLE_EDGE_COUNT)) throw new Error(unsupported);
-  const sides = faces.map(({ face, edges }) => ({ edges, normal: face.normalAt().normalized() }));
+  const sides = faces.map(({ face, edges }) => ({ face, edges, normal: face.normalAt().normalized() }));
   for (const edge of edges) {
     const adjacent = sides.filter((side) => side.edges.some((boundary) => boundary.isSame(edge)));
     const [a, b] = adjacent;
@@ -97,6 +94,13 @@ function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selec
         Math.abs(a.normal.dot(b.normal)) > angleTolerance) throw new Error(unsupported);
   }
 
+  return { edges, sides };
+}
+
+function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selector: EdgeSel): Shape3D {
+  if (selector === "all" || !("straightAxis" in selector)) return body[op](size, edgesOf(selector));
+  const unsupported = "Straight axis groups require a rectangular box solid.";
+  const { edges } = boxGeometry(body, unsupported);
   const axis = selector.straightAxis;
   const direction = new Vector([...axes[axis]]);
   const selected = edges.filter((edge) => edge.tangentAt(EDGE_MIDPOINT).normalized().cross(direction).Length <= angleTolerance);
@@ -123,6 +127,35 @@ function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selec
       end.sub(point).cross(tangent).Length <= distanceTolerance);
   });
   if (retained) throw new Error("The modeller did not replace every edge in the straight axis group.");
+  return result;
+}
+
+function drillRow(body: Shape3D, f: Extract<Feature, { op: "drill" }>, i: number): Shape3D {
+  checkDrillRow("Hole row", f.copies, f.circles.length, f.depth, f.plane.normal);
+  const { sides } = boxGeometry(body, "A hole row requires a rectangular box solid.");
+  const { n, step } = f.copies!.row;
+  const { x, y, d } = f.circles[0]!;
+  if (Math.hypot(...step) <= d + distanceTolerance) throw new Error("Holes in a row must not touch or overlap.");
+  const axis = new Vector([...f.plane.normal]), across = new Vector([...f.plane.x]);
+  const first = new Vector([...f.plane.origin]).add(across.multiply(x)).add(axis.cross(across).multiply(y));
+  const pitch = new Vector([...step]);
+  // Check the whole circle against each side plane. A tangent cut still removes the full volume.
+  const ends = sides.filter(({ normal }) => normal.cross(axis).Length <= angleTolerance);
+  if (ends.length !== 2) throw new Error("Drill a row perpendicular to a rectangular box face.");
+  for (const side of sides) {
+    if (ends.includes(side)) continue;
+    const offset = side.face.center.sub(first).dot(side.normal), advance = pitch.dot(side.normal);
+    for (let j = 0; j < n; j++) {
+      if (!(offset - j * advance > d / 2 + distanceTolerance)) throw new Error(`Hole row instance ${j + 1} touches an edge, clips or misses the target.`);
+    }
+  }
+  const result = applyStep(body, { op: "hole", plane: f.plane, x, y, d, depth: "through", copies: f.copies }, i);
+  const thickness = Math.abs(ends[0]!.face.center.sub(ends[1]!.face.center).dot(axis));
+  const expected = n * Math.PI * (d / 2) ** 2 * thickness;
+  const removed = measureVolume(body) - measureVolume(result);
+  if (result.solids.length !== 1 || !isValid(result) || !(Math.abs(removed - expected) <= expected * 1e-7)) { // CAD: relative cut volume tolerance
+    throw new Error("The hole row did not cut every through hole in one valid solid.");
+  }
   return result;
 }
 
@@ -186,6 +219,7 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
         break;
       }
       case "drill": {
+        if (f.copies !== undefined) return drillRow(need(), f, i);
         // Keep the entire drawn step together so a missed circle leaves the prior body intact.
         let result = need(), volume = measureVolume(result);
         for (const { id, x, y, d } of f.circles) {

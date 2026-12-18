@@ -7,7 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
-import { buildDesign, SCHEMA, sketchTools as T, type SketchLock } from "@gerarden-cad/core";
+import { buildDesign, SCHEMA, sketchTools as T, v, type SketchLock } from "@gerarden-cad/core";
+import { solidsOf } from "../src/solids.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-sized-"));
 process.env.IVALDI_DATA = data;
@@ -60,6 +61,29 @@ test("Save still requires both the extrude profile and Hole placement sketch to 
   const circles = await save([sized(), body, placement, hole], { from });
   assert.equal(circles.status, 400);
   assert.match(circles.o.refusal!, /"Drill" is made from "Centres", which is not fully sized/);
+});
+
+test("Save and reopen keep a through-hole row as one named operation across rollback and forward", async () => {
+  const block = { kind: "extrude", name: "Block", sketch: "Sketch 1", distance: 2 };
+  const seed = T.circle(T.newSketch("Centre", "front", [0, 0, 0]), [1, 2], [1.25, 2]).sketch;
+  seed.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 1 } };
+  const row = { kind: "hole", name: "Bolts", sketch: seed.name, into: block.name, depth: "through", copies: { row: { n: 3, step: [2, 0, 0] } } };
+  const drawn = [sized(), block, seed, row];
+  const { status, o } = await save(drawn, { from: { ...scratch, item: "Bolt row" } });
+  assert.equal(status, 200, o.refusal);
+  const entries = await (await fetch(`http://127.0.0.1:${port}/api/designs`)).json() as { saved?: string; design: { drawn: unknown[] } }[];
+  const design = entries.find((entry) => entry.saved === o.saved)!.design;
+  assert.deepEqual(design.drawn.at(-1), row);
+  for (const marker of [undefined, 3, 4]) {
+    const { solids } = await solidsOf({ design, marker });
+    assert.deepEqual(solids.map((s) => [s.name, s.mesh.id]), [["Block", "solid:Block"]]);
+    const solid = solids[0]!, active = marker !== 3;
+    assert.deepEqual(solid.steps.map((s) => [s.sourceName, s.status]), active ? [["Block", "ok"], ["Bolts", "ok"]] : [["Block", "ok"]]);
+    if (active) assert.equal(solid.steps[1]!.words, "Drill 3 holes through");
+    const volume = 48 - (active ? 3 * Math.PI * 0.5 ** 2 * 2 : 0);
+    assert.ok(Math.abs(solid.volume - volume) < 1e-6);
+    assert.ok(Math.abs(solid.weightLb - volume * v("STEEL_DENSITY")) < 1e-6);
+  }
 });
 
 test("a drawn plate keeps its named-size expression when saved", async () => {

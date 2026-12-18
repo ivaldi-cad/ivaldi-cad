@@ -22,7 +22,10 @@ export function stepWords(f: Feature): string {
     case "extrude": return f.mode === "cut" ? `Cut ${inches(f.depth)} deep` : f.mode === "join" ? `Add ${inches(f.depth)}` : f.mode === "intersect" ? `Keep only the overlap, ${inches(f.depth)}` : `Push out ${inches(f.depth)}`;
     case "revolve": return f.mode === "cut" ? "Cut by turning" : "Turn into a solid";
     case "hole": return `Hole ${inches(f.d)}${f.depth === "through" ? ", through" : `, ${inches(f.depth)} deep`}`;
-    case "drill": return `Drill ${f.circles.length} ${f.circles.length === 1 ? "hole" : "holes"}${f.depth === "through" ? " through" : ` ${inches(f.depth)} deep`}`;
+    case "drill": {
+      const count = f.copies?.row.n ?? f.circles.length;
+      return `Drill ${count} ${count === 1 ? "hole" : "holes"}${f.depth === "through" ? " through" : ` ${inches(f.depth)} deep`}`;
+    }
     case "loft": return "Loft between sections";
     case "sweep": return "Sweep along a path";
     case "fillet": return `Round edges ${inches(f.r)}`;
