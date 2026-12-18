@@ -11,7 +11,13 @@ export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promi
   const { stepWords } = await import("./timeline.ts");
   let design = checkDesign(o.design);
   if (o.marker !== undefined) design = rollBack(design, Number(o.marker));
-  const lists = brep.extrudeFeatures(walk(design).drawn);
+  let { drawn } = walk(design);
+  // Honor locks on fully sized Hole and profile sketches while still showing draft geometry.
+  if (drawn.some((step) => step.kind === "hole" && !step.off)) {
+    const { solveSolidPreviewSketches } = await import("@gerarden-cad/solver");
+    drawn = await solveSolidPreviewSketches(drawn);
+  }
+  const lists = brep.extrudeFeatures(drawn);
   await brep.initKernel();
   const solids = Object.entries(lists).map(([name, list]) => {
     const r = brep.replay(list);

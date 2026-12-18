@@ -22,7 +22,7 @@
 "packages/app/src/words.ts":{"numbers":1,"words":0,"units":0},
 "packages/app/src/worker.ts":{"numbers":0,"words":0,"units":0},
 "packages/brep/src/draw2d.ts":{"numbers":2,"words":0,"units":0},
-"packages/brep/src/features.ts":{"numbers":2,"words":0,"units":0},
+"packages/brep/src/features.ts":{"numbers":1,"words":0,"units":0},
 "packages/brep/src/index.ts":{"numbers":0,"words":0,"units":0},
 "packages/brep/src/open-up.ts":{"numbers":2,"words":0,"units":0},
 "packages/brep/src/solid.ts":{"numbers":1,"words":0,"units":0},

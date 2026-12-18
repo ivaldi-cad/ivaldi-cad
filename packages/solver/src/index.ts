@@ -279,8 +279,17 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
  * line call this before they build. Returns the list with each used sketch replaced by its solved points. Throws a Refusal naming the plate and its sketch; a sketch no plate names may stay half drawn.
  */
 export async function checkSketchesSized(drawn: readonly DrawnStep[] | undefined): Promise<DrawnStep[]> {
-  const list = drawn ?? [];
-  const asked = list.filter((d): d is Extract<DrawnStep, { sketch: string }> => isFromSketch(d) || d.kind === "extrude" || d.kind === "revolve");
+  return resolveSketches(drawn ?? [], false);
+}
+
+/** Use fully sized solid sketches where available, and keep draft geometry for the rest. */
+export async function solveSolidPreviewSketches(drawn: readonly DrawnStep[]): Promise<DrawnStep[]> {
+  return resolveSketches(drawn, true);
+}
+
+async function resolveSketches(list: readonly DrawnStep[], preview: boolean): Promise<DrawnStep[]> {
+  const asked = list.filter((d): d is Extract<DrawnStep, { sketch: string }> =>
+    !d.off && ((!preview && isFromSketch(d)) || d.kind === "extrude" || d.kind === "revolve" || d.kind === "hole"));
   if (!asked.length) return [...list];
   const sketches = new Map(sketchesOf(list).map((k) => [k.name, k] as const));
   const said = new Map<string, Awaited<ReturnType<typeof solveSketch>>>();
@@ -289,10 +298,13 @@ export async function checkSketchesSized(drawn: readonly DrawnStep[] | undefined
     if (!sk) continue; // core's checkDrawn refuses a missing sketch in its own words
     if (!said.has(sk.name)) said.set(sk.name, await solveSketch(sk));
     const r = said.get(sk.name)!;
-    if (r.status === "solved" && r.dof === 0) continue;
+    if (preview || (r.status === "solved" && r.dof === 0)) continue;
     const advice = r.status === "solved" ? " Size it, then make the plate." : "";
     throw new Refusal(`"${plate.name}" is made from "${sk.name}", which is not fully sized: ${r.message}${advice}`);
   }
   // The points a plate is cut from are the solved ones, so a sketch edited by hand or by a connector cannot drift from its locks.
-  return list.map((d) => (d.kind === "sketch" && said.get((d as DrawnSketch).name)?.status === "solved" ? said.get((d as DrawnSketch).name)!.sketch : d));
+  return list.map((d) => {
+    const r = d.kind === "sketch" ? said.get(d.name) : undefined;
+    return r?.status === "solved" && r.dof === 0 ? r.sketch : d;
+  });
 }

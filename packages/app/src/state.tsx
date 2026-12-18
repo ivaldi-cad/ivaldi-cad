@@ -207,9 +207,9 @@ export function useApp() {
   const savedPlates = useMemo(() => platesOf(savedDrawn), [savedDrawn]);
   const savedMembers = useMemo(() => membersOf(savedDrawn), [savedDrawn]);
   const sketches = useMemo(() => sketchesOf(drawn), [drawn]);
-  // The extrudes (C1) are counted with the sketches they push, so every Save button and count already sees them.
-  const extrudesOf = (l: readonly { kind: string }[]) => l.filter((d) => d.kind === "extrude" || d.kind === "revolve");
-  const sketchesChanged = drawnDraft !== null && (JSON.stringify(sketches) !== JSON.stringify(sketchesOf(savedDrawn)) || JSON.stringify(extrudesOf(drawn)) !== JSON.stringify(extrudesOf(savedDrawn)));
+  // Solid steps count with sketches so their edits use the same Save flow.
+  const solidsOf = (l: readonly { kind: string }[]) => l.filter((d) => d.kind === "extrude" || d.kind === "revolve" || d.kind === "hole");
+  const sketchesChanged = drawnDraft !== null && (JSON.stringify(sketches) !== JSON.stringify(sketchesOf(savedDrawn)) || JSON.stringify(solidsOf(drawn)) !== JSON.stringify(solidsOf(savedDrawn)));
   const drawnChanged = drawnDraft !== null && JSON.stringify(plates) !== JSON.stringify(savedPlates);
   const membersChanged = drawnDraft !== null && JSON.stringify(members) !== JSON.stringify(savedMembers);
   const sizesChanged = sizesDraft !== null && JSON.stringify(sizesDraft) !== JSON.stringify(base?.sizes ?? []);

@@ -1,8 +1,10 @@
-// WORKLIST C1 and C2: the modelled parts in the 3D view and the Extrude and Revolve tools. OpenCascade runs on the server, so the
+// WORKLIST C1 to C3: the modelled parts in the 3D view and the Extrude, Revolve and Hole tools. OpenCascade runs on the server, so the
 // page sends the design (with the step being set up as a preview) and gets each part back as a mesh; every edit to a
 // sketch or a step asks again, so the solid follows the sketch. A newer ask replaces an older one.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { Drawn, DrawnExtrude, DrawnRevolve, DrawnStep } from "@gerarden-cad/core/drawn";
+import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnRevolve, DrawnStep } from "@gerarden-cad/core/drawn";
+import { FARTHEST } from "@gerarden-cad/core/drawn-common";
+import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { fraction } from "@gerarden-cad/core/units";
 import { Icon } from "../icons.tsx";
 import { inches } from "../boxes.tsx";
@@ -15,8 +17,18 @@ const SOLIDS_BUSY_STATUS = 429; // CAD: HTTP status returned while the server is
 const SOLIDS_RETRY_LIMIT = 7; // CAD: cap on retries for one preview request
 const SOLIDS_RETRY_INITIAL_MS = 250; // CAD: first retry delay in milliseconds
 const SOLIDS_RETRY_MAX_MS = 1000; // CAD: maximum delay between retries in milliseconds
-export type SolidStep = DrawnExtrude | DrawnRevolve;
-const isSolid = (step: DrawnStep): step is SolidStep => step.kind === "extrude" || step.kind === "revolve";
+export type SolidStep = DrawnExtrude | DrawnRevolve | DrawnHoleStep;
+export const solidLabel = { extrude: "Extrude", revolve: "Revolve", hole: "Hole" } as const;
+const isSolid = (step: DrawnStep): step is SolidStep => step.kind === "extrude" || step.kind === "revolve" || step.kind === "hole";
+const isNewPart = (step: DrawnStep): step is DrawnExtrude | DrawnRevolve =>
+  (step.kind === "extrude" || step.kind === "revolve") && !step.off && (step.op ?? "new") === "new";
+const hasCircles = (sketch: DrawnSketch) => Object.values(sketch.items).some((item) => "circle" in item && !item.construction);
+
+export function solidResult(steps: readonly DrawnStep[], parts: readonly Modelled[], step: SolidStep) {
+  const target = step.into ?? step.name;
+  const index = steps.filter((s) => isSolid(s) && !s.off && (s.into ?? s.name) === target).findIndex((s) => s.name === step.name);
+  return parts.find((part) => part.name === target)?.steps[index];
+}
 
 /** Put an edited feature back in the same place so the steps that depend on it still follow it. */
 function applyPreview(drawn: readonly DrawnStep[], step: SolidStep): DrawnStep[] {
@@ -65,31 +77,38 @@ const AXES = [["y", "Its up axis (y)"], ["x", "Its across axis (x)"]] as const;
 const OPS = [["new", "New part"], ["join", "Join to a part"], ["cut", "Cut from a part"]] as const;
 
 const DIST = "The distance is how far it is pushed, in inches, more than 0.", TURN = "The angle is how far it turns, in degrees, more than 0 and at most 360.";
+const DEPTH = `Enter a depth greater than 0 and at most ${FARTHEST} inches, or type through.`;
 export function SolidTool({ c, kind }: { c: Ctx; kind: SolidStep["kind"] }) {
   const { drawn, drawHeld, openSolid, preview, sketches } = c;
-  const turn = kind === "revolve";
-  const label = turn ? "Revolve" : "Extrude";
-  const title = turn ? "Turn a sketch about its axis: new part, join or cut" : "Push a sketch into a solid: new part, join or cut";
-  const sketch = sketches.filter((s) => !s.off).at(-1);
+  const hole = kind === "hole";
+  const target = hole ? drawn.filter(isNewPart).at(-1) : undefined;
+  const label = solidLabel[kind];
+  const sketch = sketches.filter((s) => !s.off && (!hole || hasCircles(s))).at(-1);
+  const title = hole ? (!target ? "Make a new extrude or revolve to drill" : !sketch ? "Draw circles in a sketch to place and size the holes" : "Drill the sketch circles into a part")
+    : kind === "revolve" ? "Turn a sketch about its axis: new part, join or cut" : "Push a sketch into a solid: new part, join or cut";
   const open = () => {
     if (!sketch) return;
     let n = 1;
     while (drawn.some((s) => s.name.toLowerCase() === `${kind} ${n}`)) n++;
     const step = { name: `${label} ${n}`, sketch: sketch.name };
-    openSolid(turn ? { ...step, kind, axis: "y" } : { ...step, kind, distance: 1 });
+    if (kind === "hole") {
+      if (target) openSolid({ ...step, kind, into: target.name, depth: "through" });
+    } else if (kind === "revolve") openSolid({ ...step, kind, axis: "y" });
+    else openSolid({ ...step, kind, distance: 1 });
   };
-  return <button class="tool" data-extrude={turn ? undefined : true} data-revolve={turn ? true : undefined} disabled={drawHeld || !sketch} aria-expanded={preview?.kind === kind} title={title} onClick={open}><Icon name="plate" /><span>{label}</span></button>;
+  return <button class="tool" {...{ [`data-${kind}`]: true }} disabled={drawHeld || !sketch || (hole && !target)} aria-expanded={preview?.kind === kind} title={title} onClick={open}><Icon name="plate" /><span>{label}</span></button>;
 }
 
 export function SolidDialog({ c, preview }: { c: Ctx; preview: SolidStep }) {
-  const turn = preview.kind === "revolve", Kind = turn ? "Revolve" : "Extrude", dist = turn ? TURN : DIST;
+  const hole = preview.kind === "hole", turn = preview.kind === "revolve", Kind = solidLabel[preview.kind];
+  const unitsLabel = hole ? "Depth" : turn ? "Angle" : "Distance";
   const { drawn, modelled, setPreview, setDrawnDraft, sketches } = c;
   const steps = drawn as DrawnStep[];
   const at = steps.findIndex((step) => step.name === preview.name);
   const before = at < 0 ? steps : steps.slice(0, at);
-  const profiles = sketches.filter((s) => !s.off && before.includes(s));
-  const news = before.filter((s) => isSolid(s) && !s.off && (s.op ?? "new") === "new");
-  const [text, setText] = useState(String(turn ? preview.angle ?? 360 : preview.distance));
+  const profiles = sketches.filter((s) => !s.off && before.includes(s) && (!hole || hasCircles(s)));
+  const news = before.filter(isNewPart);
+  const [text, setText] = useState(String(hole ? preview.depth : turn ? preview.angle ?? 360 : preview.distance));
   const [bad, setBad] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { input.current?.focus(); }, []);
@@ -97,12 +116,21 @@ export function SolidDialog({ c, preview }: { c: Ctx; preview: SolidStep }) {
     if (turn && t.includes('"')) return null;
     try { const d = inches(t); return d > 0 && (!turn || d <= 360) ? d : null; } catch { return null; }
   };
-  const edit = (o: Partial<DrawnExtrude> | Partial<DrawnRevolve>) => setPreview({ ...preview, ...o } as SolidStep);
+  const changeUnits = (value: string) => {
+    setText(value);
+    const n = read(value);
+    if (hole && value.trim().toLowerCase() === "through") {
+      setBad("");
+      setPreview({ ...preview, depth: "through" });
+    } else if (n === null || (hole && n > FARTHEST)) {
+      setBad(hole ? DEPTH : turn ? TURN : DIST);
+    } else {
+      setBad("");
+      setPreview(hole ? { ...preview, depth: n } : turn ? { ...preview, angle: n } : { ...preview, distance: n });
+    }
+  };
   const next = applyPreview(steps, preview);
-  const target = preview.into ?? preview.name;
-  const part = modelled.parts.find((p) => p.name === target);
-  const index = next.filter((s) => isSolid(s) && !s.off && (s.into ?? s.name) === target).findIndex((s) => s.name === preview.name);
-  const result = part?.steps[index];
+  const result = solidResult(next, modelled.parts, preview);
   const error = modelled.error || (result && result.status !== "ok" ? result.message || result.words : "");
   const close = () => {
     setPreview(null);
@@ -111,12 +139,13 @@ export function SolidDialog({ c, preview }: { c: Ctx; preview: SolidStep }) {
   const ok = () => { setDrawnDraft(next as Drawn[]); close(); };
   return <section class="solid-dialog" role="dialog" aria-label={Kind} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
       <header>{Kind}</header>
-      <label>Profile <select aria-label="Profile" value={preview.sketch} onChange={(e) => edit({ sketch: (e.target as HTMLSelectElement).value })}>{profiles.map((s) => <option value={s.name}>{s.name}</option>)}</select></label>
-      {turn ? <label>Axis <select aria-label="Axis" value={(preview as DrawnRevolve).axis} onChange={(e) => edit({ axis: (e.target as HTMLSelectElement).value as "x" | "y" })}>{AXES.map(([v, l]) => <option value={v}>{l}</option>)}</select></label> : null}
-      <label>{turn ? "Angle" : "Distance"} <input ref={input} aria-label={turn ? "Angle" : "Distance"} class={bad ? "num bad" : "num"} value={text} onInput={(e) => { const t = (e.target as HTMLInputElement).value; setText(t); const d = read(t); setBad(d === null ? dist : ""); if (d !== null) edit(turn ? { angle: d } : { distance: d }); }} /></label>
-      {!turn && <label>Direction <select aria-label="Direction" value={(preview as DrawnExtrude).way ?? "away"} onChange={(e) => edit({ way: (e.target as HTMLSelectElement).value as never })}>{WAYS.map(([v, l]) => <option value={v}>{l}</option>)}</select></label>}
-      <label>Operation <select aria-label="Operation" value={preview.op ?? "new"} onChange={(e) => { const op = (e.target as HTMLSelectElement).value as "new" | "join" | "cut"; const { into: _, ...rest } = preview; setPreview(op === "new" ? { ...rest, op } : { ...rest, op, into: news[0]?.name }); }}>{OPS.map(([v, l]) => <option value={v} disabled={v !== "new" && !news.length}>{l}</option>)}</select></label>
-      {(preview.op ?? "new") !== "new" && <label>Part <select aria-label="Part" value={preview.into ?? ""} onChange={(e) => edit({ into: (e.target as HTMLSelectElement).value })}>{news.map((s) => <option value={s.name}>{s.name}</option>)}</select></label>}
+      <label>{hole ? "Circle sketch" : "Profile"} <select value={preview.sketch} onChange={(e) => setPreview({ ...preview, sketch: e.currentTarget.value })}>{profiles.map((s) => <option value={s.name}>{s.name}</option>)}</select></label>
+      {hole && <p id="hole-depth-help">The sketch sets the centres and diameters. A depth in inches starts at the sketch plane and drills away from you in the sketch view. Through cuts across the full part along the same axis.</p>}
+      {turn && <label>Axis <select aria-label="Axis" value={preview.axis} onChange={(e) => setPreview({ ...preview, axis: e.currentTarget.value as DrawnRevolve["axis"] })}>{AXES.map(([v, l]) => <option value={v}>{l}</option>)}</select></label>}
+      <label>{unitsLabel} <input ref={input} aria-label={unitsLabel} aria-describedby={hole ? "hole-depth-help" : undefined} class={bad ? "num bad" : "num"} value={text} onInput={(e) => changeUnits(e.currentTarget.value)} /></label>
+      {preview.kind === "extrude" && <label>Direction <select aria-label="Direction" value={preview.way ?? "away"} onChange={(e) => setPreview({ ...preview, way: e.currentTarget.value as DrawnExtrude["way"] })}>{WAYS.map(([v, l]) => <option value={v}>{l}</option>)}</select></label>}
+      {!hole && <label>Operation <select aria-label="Operation" value={preview.op ?? "new"} onChange={(e) => { const op = e.currentTarget.value as "new" | "join" | "cut"; const { into: _, ...rest } = preview; setPreview(op === "new" ? { ...rest, op } : { ...rest, op, into: news[0]?.name }); }}>{OPS.map(([v, l]) => <option value={v} disabled={v !== "new" && !news.length}>{l}</option>)}</select></label>}
+      {(hole || (preview.op ?? "new") !== "new") && <label>Part <select aria-label="Part" value={preview.into ?? ""} onChange={(e) => setPreview({ ...preview, into: e.currentTarget.value })}>{news.map((s) => <option value={s.name}>{s.name}</option>)}</select></label>}
       {(bad || error) && <p class="refusal" role="alert">{bad || error}</p>}
       {modelled.pending && <span role="status">Building preview...</span>}
       <footer><button data-solid-ok disabled={!!bad || !!error || result?.status !== "ok"} onClick={ok}>OK</button><button data-solid-cancel onClick={close}>Cancel</button></footer>
@@ -124,4 +153,8 @@ export function SolidDialog({ c, preview }: { c: Ctx; preview: SolidStep }) {
 }
 
 /** One line for the timeline: what an extrude step comes to. */
-export const extrudeTitle = (d: DrawnExtrude | DrawnRevolve): string => d.kind === "revolve" ? `Turns ${d.sketch} ${d.angle ?? 360} degrees about its ${d.axis} axis${d.op === "join" ? ", joined" : d.op === "cut" ? ", cut" : ""}${d.into ? ` into ${d.into}` : ""}` : `${d.op === "join" ? "Joins" : d.op === "cut" ? "Cuts" : "Pushes out"} ${d.sketch} ${typeof d.distance === "number" ? fraction(d.distance) : d.distance} ${d.way === "toward" ? "toward you" : d.way === "both" ? "both ways" : "away from you"}${d.into ? ` into ${d.into}` : ""}`;
+export const solidTitle = (d: SolidStep): string => {
+  if (d.kind === "hole") return `Drills circles from ${d.sketch} into ${d.into}, ${d.depth === "through" ? "through" : `${d.depth} in deep`}`;
+  if (d.kind === "revolve") return `Turns ${d.sketch} ${d.angle ?? 360} degrees about its ${d.axis} axis${d.op === "join" ? ", joined" : d.op === "cut" ? ", cut" : ""}${d.into ? ` into ${d.into}` : ""}`;
+  return `${d.op === "join" ? "Joins" : d.op === "cut" ? "Cuts" : "Pushes out"} ${d.sketch} ${typeof d.distance === "number" ? fraction(d.distance) : d.distance} ${d.way === "toward" ? "toward you" : d.way === "both" ? "both ways" : "away from you"}${d.into ? ` into ${d.into}` : ""}`;
+};

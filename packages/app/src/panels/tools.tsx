@@ -37,6 +37,7 @@ export const TOOLS: ToolDef[] = [
     <button class="tool" data-draw-member disabled={drawHeld} title={drawHeld ? HELD : "Draw a tube, angle, channel or strap from one point to another, out to the saw list"} onClick={() => openMember(null)}><Icon name="member" /><span>Draw a member</span></button>) },
   { id: "extrude", group: "Sketch", view: (c) => <SolidTool c={c} kind="extrude" /> },
   { id: "revolve", group: "Sketch", view: (c) => <SolidTool c={c} kind="revolve" /> },
+  { id: "hole", group: "Sketch", view: (c) => <SolidTool c={c} kind="hole" /> },
 
   { id: "measure", group: "Inspect", view: ({ measuring, setMeasuring }) => (
     <button class={measuring ? "tool on" : "tool"} aria-pressed={measuring} onClick={() => setMeasuring(!measuring)}><Icon name="measure" /><span>Measure</span></button>) },

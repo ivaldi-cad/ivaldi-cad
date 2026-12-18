@@ -277,3 +277,91 @@ test("Revolve creates and edits a solid, restores it after cancel and rollback, 
     await p.close();
   }
 });
+
+test("Hole switches operations, rebuilds from its circle diameter and reopens the saved depth", async () => {
+  const profile = T.rectangle(T.newSketch("Blank profile", "front", [0, 0, 0]), [0, 0], [4, 4]).sketch;
+  Object.assign(profile.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 4 }, k7: { size: "l2", value: 4 } });
+  const placement = T.circle(T.newSketch("Hole centres", "front", [0, 0, 0]), [1, 2], [1.5, 2]).sketch;
+  placement.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 1 } };
+  const blank = { kind: "extrude", name: "Blank", sketch: profile.name, distance: 1 };
+  const f = path.join(data, "Drill blank.json");
+  fs.writeFileSync(f, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Drill blank", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [profile, blank, placement] }));
+
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  try {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.goto(url);
+    await p.locator("input[type=file]").setInputFiles(f);
+    const tool = p.getByRole("button", { name: "Hole", exact: true });
+    const dialog = p.getByRole("dialog", { name: "Hole" });
+    const depth = dialog.getByLabel("Depth");
+    const ok = dialog.getByRole("button", { name: "OK" });
+    const feature = p.locator('.timeline button[data-step="Hole 1"]');
+    const volume = (n: string) => p.locator("[data-modelled]").filter({ hasText: `Blank: ${n} cu in` }).waitFor();
+
+    await volume("16.00");
+    await tool.click();
+    assert.equal(await dialog.getByLabel("Circle sketch").inputValue(), placement.name);
+    assert.equal(await dialog.getByLabel("Part").inputValue(), blank.name);
+    assert.equal(await depth.inputValue(), "through");
+    assert.match((await dialog.locator("#hole-depth-help").textContent())!, /starts at the sketch plane and drills away from you/);
+    await volume("15.21");
+    await depth.fill("0");
+    await dialog.getByRole("alert").filter({ hasText: "greater than 0" }).waitFor();
+    assert.ok(await ok.isDisabled());
+    await depth.fill("1/2");
+    await volume("15.61");
+
+    await p.getByRole("button", { name: "Extrude", exact: true }).click();
+    await p.getByRole("dialog", { name: "Extrude" }).getByLabel("Distance").fill("2");
+    await tool.click();
+    assert.equal(await depth.inputValue(), "through");
+    await volume("15.21");
+    await ok.click();
+    assert.match((await feature.getAttribute("title"))!, /through/);
+
+    await feature.click();
+    await depth.fill("1/2");
+    await volume("15.61");
+    await feature.click();
+    assert.equal(await depth.inputValue(), "through");
+    await volume("15.21");
+    await depth.fill("1/2");
+    await volume("15.61");
+    await ok.click();
+    assert.match((await feature.getAttribute("title"))!, /0.5 in deep/);
+    await p.getByLabel("Roll back to").selectOption({ label: "step 3: Hole centres" });
+    await volume("16.00");
+    await p.getByLabel("Roll back to").selectOption({ label: "every step" });
+    await volume("15.61");
+
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    const sketches = p.getByRole("region", { name: "Sketches" });
+    const circle = sketches.locator(".sketch-card").filter({ hasText: "Hole centres" });
+    await circle.getByRole("listitem").filter({ hasText: "o1 is 1" }).getByRole("button", { name: /Remove lock/ }).click();
+    await circle.getByLabel("Lock kind").selectOption("size");
+    await circle.getByLabel("Lock on").fill("o1");
+    await circle.getByLabel("Lock value").fill("2");
+    await circle.getByRole("button", { name: "Add lock" }).click();
+    await volume("14.43");
+
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Drill the blank");
+    await p.getByRole("button", { name: /^Save as/ }).click();
+    await p.locator(".sketch .saved").waitFor();
+    const saved = (server_.designs() as { name: string; saved?: string; design: { item: string; drawn?: unknown[] } }[])
+      .find((d) => d.saved && d.design.item === "Drill blank");
+    assert.ok(saved?.saved);
+    assert.deepEqual(saved.design.drawn?.at(-1), { kind: "hole", name: "Hole 1", sketch: placement.name, into: blank.name, depth: 0.5 });
+    await p.reload();
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: saved.name });
+    await volume("14.43");
+    await feature.click();
+    assert.equal(await depth.inputValue(), "0.5");
+    assert.equal(await dialog.getByLabel("Circle sketch").inputValue(), placement.name);
+    assert.equal(await dialog.getByLabel("Part").inputValue(), blank.name);
+    await volume("14.43");
+  } finally {
+    await p.close();
+  }
+});

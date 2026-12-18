@@ -24,13 +24,12 @@ export type Feature =
   | ({ op: "extrude"; plane: PlaneSpec; region: Region; depth: number; mode: Mode } & Pattern)
   | ({ op: "revolve"; plane: PlaneSpec; region: Region; axis: { origin: Pt; dir: Pt }; angle?: number; mode: Mode } & Pattern)
   | ({ op: "hole"; plane: PlaneSpec; x: number; y: number; d: number; depth: number | "through"; bore?: { d: number; depth: number }; sink?: { d: number; angle: number } } & Pattern)
+  | { op: "drill"; plane: PlaneSpec; depth: number | "through"; circles: { id: string; x: number; y: number; d: number }[] }
   | { op: "loft"; sections: { plane: PlaneSpec; region: Region }[]; ruled?: boolean; mode: Mode }
   | { op: "sweep"; plane: PlaneSpec; from: Pt; path: PathStep[]; profile: Region; mode: Mode }
   | { op: "fillet"; r: number; edges: EdgeSel }
   | { op: "chamfer"; d: number; edges: EdgeSel }
   | { op: "shell"; thickness: number; open: { plane: "XY" | "XZ" | "YZ"; at: number } };
-
-const BIG = 1000;
 
 const profile = (p: Profile): Drawing => {
   if ("rect" in p) return rect(...p.rect);
@@ -90,16 +89,22 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
         break;
       }
       case "hole": {
-        const through = f.depth === "through";
         if (f.bore && f.bore.d <= f.d) throw new Error(`${name}: a counterbore must be wider than the hole (${f.bore.d} against ${f.d}).`);
         if (f.bore && typeof f.depth === "number" && f.bore.depth >= f.depth) throw new Error(`${name}: a counterbore must not be deeper than the hole (${f.bore.depth} against ${f.depth}).`);
-        // The plane's normal points out of the part, so a hole goes along minus normal; "through" starts far outside.
+        // The plane's normal points out of the part, so a hole goes along minus normal.
         // Sketched on the flipped plane, local y runs the other way: negate it so y is the given plane's own y.
         const n = f.plane.normal;
         const shift = (o: Vec3, k: number): Vec3 => o.map((v, j) => v + k * n[j]!) as unknown as Vec3;
         const down: Vec3 = n.map((v) => -v) as unknown as Vec3;
         const at = (k: number, depth: number, d: number) => drawCircle(d / 2).translate(f.x, -f.y).sketchOnPlane(plane({ ...f.plane, normal: down, origin: shift(f.plane.origin, k) })).extrude(depth) as Shape3D;
-        let t = through ? at(BIG, 2 * BIG, f.d) : at(0, f.depth as number, f.d);
+        let t: Shape3D;
+        if (f.depth === "through") {
+          const [lo, hi] = need().boundingBox.bounds;
+          const projection = (high: boolean) => n.reduce((sum, v, j) =>
+            sum + v * (((v >= 0) === high ? hi : lo)[j]! - f.plane.origin[j]!), 0);
+          const start = projection(true) + 1; // CAD: extend one inch past each bound to clear both sides
+          t = at(start, start - projection(false) + 1, f.d);
+        } else t = at(0, f.depth, f.d);
         if (f.bore) t = t.fuse(at(0, f.bore.depth, f.bore.d));
         if (f.sink) {
           // A cone as wide as the sink at the face, narrowing to the hole at the depth its angle gives.
@@ -109,6 +114,22 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
           t = t.fuse(ring(0, f.sink.d).loftWith([ring(-run, f.d)], { ruled: true }) as Shape3D);
         }
         combine(copiesOf(t, f), "cut");
+        break;
+      }
+      case "drill": {
+        // Keep the entire drawn step together so a missed circle leaves the prior body intact.
+        let result = need(), volume = measureVolume(result);
+        for (const { id, x, y, d } of f.circles) {
+          const cut = applyStep(result, { op: "hole", plane: f.plane, depth: f.depth, x, y, d }, i);
+          const remaining = measureVolume(cut);
+          if (remaining <= 0) throw new Error(`${name}: circle ${id} removes the whole target part. Use a smaller diameter or depth.`);
+          if (volume - remaining <= 1e-9) { // CAD: ignore volume noise in a non-intersecting cut (cubic inches)
+            throw new Error(`${name}: circle ${id} does not cut the target part. Check its centre, sketch plane, and depth.`);
+          }
+          result = cut;
+          volume = remaining;
+        }
+        body = result;
         break;
       }
       case "loft": {
