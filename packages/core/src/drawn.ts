@@ -110,6 +110,7 @@ const EXTRUDE_KEYS = ["kind", "name", "sketch", "distance", "way", "op", "into",
 const REVOLVE_KEYS = ["kind", "name", "sketch", "axis", "angle", "op", "into", "off"] as const;
 const HOLE_STEP_KEYS = ["kind", "name", "sketch", "into", "depth", "off"] as const;
 const BOX_EDGE_KEYS = ["kind", "name", "into", "edges", "off"] as const;
+const SHELL_KEYS = ["kind", "name", "into", "open", "thickness", "off"] as const;
 const FLANGE_KEYS = ["kind", "name", "plate", "edge", "height", "angle", "way", "from", "to", "off"] as const;
 const MEMBER_KEYS = ["kind", "name", "stock", "from", "to", "turn", "finish", "color", "assembly", "ends", "off"] as const;
 const HOLE_KEYS = ["x", "y", "d"] as const, SLOT_KEYS = ["x", "y", "w", "h", "r"] as const;
@@ -130,7 +131,7 @@ const SLOT_SAID: Said = {
 const NOTCH_SAID: Said = { deep: ["depth"], wide: ["w"], width: ["w"] };
 const CORNER_SAID: Said = { radius: ["r"], rad: ["r"] };
 /** Every key a drawn plate, member or sketch may have, for a step whose kind is missing or wrong. */
-const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS, ...REVOLVE_KEYS, ...HOLE_STEP_KEYS, ...FLANGE_KEYS, ...BOX_EDGE_KEYS, "d"])];
+const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS, ...REVOLVE_KEYS, ...HOLE_STEP_KEYS, ...FLANGE_KEYS, ...BOX_EDGE_KEYS, ...SHELL_KEYS, "d"])];
 
 /**
  * Checks the "drawn" list of a design file against a rule set (the laser sheet), Gerarden's by default; throws a Refusal
@@ -178,7 +179,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
     if (kind === "extrude" || kind === "revolve") { checkExtrude(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
     if (kind === "hole") { checkHoleStep(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
     if (kind === "shell") {
-      knownKeys(what, "a shell", d, ["kind", "name", "into", "open", "thickness", "off"]);
+      knownKeys(what, "a shell", d, SHELL_KEYS);
       const open = d.open;
       if (!isObject(open) || (open.axis !== "X" && open.axis !== "Y" && open.axis !== "Z") ||
           (open.side !== "min" && open.side !== "max")) throw new Refusal(`${what}: open needs one axis (X, Y or Z) and side (min or max).`);
@@ -374,15 +375,14 @@ function checkFromSketch(what: string, d: Record<string, unknown>, before: reado
   }
 }
 
-/** Same linear clearance as the BREP box edge checks, in inches. */
-export const BOX_CLEARANCE = 1e-7;
+export const BOX_CLEARANCE = 1e-7; // CAD: minimum linear clearance for box operations in inches
+export const RECTANGLE_EDGE_COUNT = 4; // CAD: four straight sides of a rectangle
+const SHELL_ROUNDOFF = 4 * Number.EPSILON * FARTHEST; // CAD: allow four rounding errors at the coordinate limit when subtracting translated faces and walls
 
 /** The opening loses two walls in each direction, the depth only the bottom wall. */
 export function shellCavity(what: string, thickness: number, width: number, height: number, depth: number): number {
   const w = width - 2 * thickness, h = height - 2 * thickness, d = depth - thickness;
-  // Allow for subtraction of two translated face coordinates at the clearance boundary.
-  const roundoff = 4 * Number.EPSILON * FARTHEST;
-  if (!Number.isFinite(thickness) || thickness <= BOX_CLEARANCE || Math.min(w, h, d) <= BOX_CLEARANCE + roundoff) {
+  if (!Number.isFinite(thickness) || thickness <= BOX_CLEARANCE || Math.min(w, h, d) <= BOX_CLEARANCE + SHELL_ROUNDOFF) {
     throw new Refusal(`${what}: shell thickness must exceed ${BOX_CLEARANCE} in and leave more than ${BOX_CLEARANCE} in of cavity in each direction (opening ${width} by ${height}, depth ${depth}).`);
   }
   return w * h * d;
@@ -396,7 +396,7 @@ export function checkSavedShells(drawn: readonly DrawnStep[]): void {
     if (target?.kind !== "extrude") throw new Refusal(`${step.name}: shell needs an extrusion.`);
     const sketch = sketchBefore(step.name, target.sketch, drawn, []);
     const { outline: { outer, holes, w, h }, holes: circles } = profileOf(sketch);
-    if (holes.length || circles.length || outer.length !== 4 || outer.some(s => s.kind !== "line" ||
+    if (holes.length || circles.length || outer.length !== RECTANGLE_EDGE_COUNT || outer.some(s => s.kind !== "line" ||
         Math.min(Math.abs(s.a[0] - s.b[0]), Math.abs(s.a[1] - s.b[1])) > BOX_CLEARANCE)) {
       throw new Refusal(`${step.name}: shell needs a world-axis rectangular box.`);
     }

@@ -3,7 +3,7 @@
 // so the timeline (D6) can keep, edit and replay it, and says in plain words when OCCT refuses a step.
 import { Plane, Vector, Solid, draw, drawCircle, getOC, importSTEP, isShape3D, measureVolume, type EdgeFinder, type Sketch, type Drawing, type Shape3D } from "replicad";
 import type { Seg, Vec3 } from "@gerarden-cad/core";
-import { BOX_CLEARANCE, cross, shellCavity, type DrawnShell } from "@gerarden-cad/core";
+import { BOX_CLEARANCE, RECTANGLE_EDGE_COUNT, cross, shellCavity, type DrawnShell } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
 
 type Pt = [number, number];
@@ -65,7 +65,8 @@ const angleTolerance = 1e-7; // CAD: unit-vector tolerance for parallel and perp
 const distanceTolerance = BOX_CLEARANCE;
 const BOX_EDGE_COUNT = 12; // CAD: topology of a rectangular box
 const BOX_FACE_COUNT = 6; // CAD: topology of a rectangular box
-const RECTANGLE_EDGE_COUNT = 4; // CAD: four sides on each box face
+const SHELL_FACE_COUNT = BOX_FACE_COUNT + (BOX_FACE_COUNT - 1); // outer faces including the rim, plus all but one inside
+const SHELL_VOLUME_TOLERANCE = 1e-7; // CAD: relative error for BREP volume against the analytic shell, absolute in cubic inches below one
 const BOX_AXIS_EDGE_COUNT = 4; // CAD: four parallel box edges per axis
 const EDGE_MIDPOINT = 0.5; // CAD: midpoint parameter on a normalized edge
 
@@ -117,9 +118,8 @@ function shellBox(body: Shape3D, open: DrawnShell["open"], thickness: number): S
   const expected = original - cavity;
   const result = body.shell(thickness, finder => finder.inList([face]));
   const volume = measureVolume(result);
-  // Six outer faces (including the rim) and five interior faces.
-  if (result.solids.length !== 1 || result.faces.length !== 11 || !isValid(result) || !(volume > 0 && volume < original) ||
-      Math.abs(volume - expected) > 1e-7 * Math.max(1, expected)) {
+  if (result.solids.length !== 1 || result.faces.length !== SHELL_FACE_COUNT || !isValid(result) || !(volume > 0 && volume < original) ||
+      Math.abs(volume - expected) > SHELL_VOLUME_TOLERANCE * Math.max(1, expected)) {
     throw new Error("Shell did not produce one valid solid with the requested wall thickness.");
   }
   return result;

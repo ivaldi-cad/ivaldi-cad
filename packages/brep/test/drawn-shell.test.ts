@@ -50,6 +50,7 @@ test("Shell opening follows a resized extrusion and a broken wall skips subseque
 });
 
 test("Shell refuses malformed selectors, modified targets and non-boxes", () => {
+  assert.throws(() => checkDrawn([profile, box, { ...shell, kind: "shel" }]), /"shel"/);
   for (const open of [null, [], { axis: "X" }, { axis: "x", side: "min" }, { ...shell.open, at: 15 }]) {
     assert.throws(() => checkDrawn([profile, box, { ...shell, open }]), /open|at/);
   }
