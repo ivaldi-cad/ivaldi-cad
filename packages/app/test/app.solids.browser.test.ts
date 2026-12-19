@@ -447,7 +447,14 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
       const marker = p.getByLabel("Roll back to"), view = p.locator(".view");
       const volume = (value: string) => {
         trace.step(`wait for Block: ${value} cu in`);
-        return p.locator("[data-modelled]").filter({ hasText: `Block: ${value} cu in` }).waitFor();
+        // Observe the visible readout on rendering frames, within the existing timeout.
+        return p.waitForFunction((expected) => {
+          const readout = document.querySelector("[data-modelled]");
+          if (!readout?.textContent?.replace(/\s+/g, " ").toLowerCase().includes(expected.toLowerCase()) ||
+              !readout.checkVisibility() || getComputedStyle(readout).visibility !== "visible") return false;
+          const { width, height } = readout.getBoundingClientRect();
+          return width > 0 && height > 0;
+        }, `Block: ${value} cu in`);
       };
       const dialog = p.getByRole("dialog", { name: "Fillet" }), ok = dialog.getByRole("button", { name: "OK" });
       trace.step("wait for selected probe and built Timeline row");
