@@ -38,7 +38,7 @@ export async function draftScope(entry: { name: string; saved?: string; design: 
   const saved = !!entry.saved;
   const prefix = (saved ? "saved-base:" : "working-base:") + JSON.stringify(entry.saved ?? entry.name) + ":";
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(entry.design)));
-  const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""); // CAD: hexadecimal encoding of digest bytes
   return { slot: prefix + fingerprint, prefix, unbound: entry.name + "|" + (entry.saved ?? ""), saved };
 }
 

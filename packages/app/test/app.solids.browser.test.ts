@@ -242,7 +242,9 @@ for (const [width, height, deviceScaleFactor] of [[1536, 864, 1.25], [1280, 720,
       assert.ok(await ok.isDisabled());
 
       // Exercise the real validation and controls with dialog content that exceeds each viewport.
-      await dialog.locator("#edge-box-help").evaluate((help) => {
+      await radius.evaluate((input) => {
+        const help = input.ownerDocument.getElementById(input.getAttribute("aria-describedby") ?? "");
+        if (!help || !input.closest('[role="dialog"]')?.contains(help)) throw new Error("Radius input has no help in its dialog");
         help.textContent = `${help.textContent} `.repeat(9);
       });
       await dialog.getByLabel("Edge group").locator("option").first().evaluate((option) => {

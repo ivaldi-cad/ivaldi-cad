@@ -209,7 +209,7 @@ export function useApp() {
   const [readFailed, setReadFailed] = useState<symbol>();
   const [cleanupError, setCleanupError] = useState<{ entry?: Entry; message: string }>();
   const rescue = loaded?.initial === edits ? loaded.offer : null;
-  const writer = useMemo(() => Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"), [empty]);
+  const writer = useMemo(() => Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"), [empty]); // CAD: four words form a 128-bit draft writer ID
   const generation = useRef(0);
   const capture = (work: typeof edits): Checkpoint | null => {
     if (!scope || !work.entry || work.imported || !hasWork(work)) return null;

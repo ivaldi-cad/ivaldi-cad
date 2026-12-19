@@ -3,6 +3,7 @@
 // cannot be cut refused as it is typed; "Make it a part" puts the plate in the piece, the cut list and the timeline;
 // Save writes it in the next version's design file with who and why. In a real browser against a data folder of its own.
 import { test, before, after } from "node:test";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -112,6 +113,7 @@ test("draw a 4 x 4 plate with four 3/8 holes and a slot, make it a part, and sav
   // The saved version is open, with the plate in it and nothing unsaved.
   await p.waitForFunction(() => /Mounting Plate/.test(document.querySelector(".timeline")?.textContent ?? "") && !/unsaved/.test(document.querySelector(".timeline")?.textContent ?? ""));
   await p.getByRole("tab", { name: "Cut list", exact: true }).click();
+  await p.getByRole("table", { name: "Laser", exact: true }).getByRole("row").filter({ hasText: /Mounting Plate/ }).waitFor();
   assert.match((await p.locator("aside").textContent())!, /Mounting Plate/);
   assert.deepEqual(errors, []);
   await p.close();
@@ -566,7 +568,8 @@ test("B7 a circle on an offset face keeps its sketch coordinates after edit, Sav
       const { width, height } = svg.viewBox.baseVal;
       return [1, 0.5].map((left) => {
         const point = new DOMPoint(width / 2 - left, height / 2).matrixTransform(svg.getScreenCTM()!);
-        return [point.x, point.y] as const;
+        // Match the integer client coordinates used by the sketch click handler.
+        return [Math.round(point.x), Math.round(point.y)] as const;
       });
     });
     await p.mouse.click(...centre!);
@@ -1175,6 +1178,12 @@ test("A4 discarding one typed sketch draft keeps the other across profile restar
 });
 
 test("A4 a typed v1 draft stays separate from saved v2 across profile relaunch", async () => {
+  const snapshot = () => fs.readdirSync(data, { recursive: true, withFileTypes: true })
+    .map((entry) => {
+      const name = path.join(entry.parentPath, entry.name);
+      return [path.relative(data, name), entry.isDirectory() ? null : fs.readFileSync(name)] as const;
+    }).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  const prior = new Map(snapshot());
   const item = "Revision recovery";
   const fixture: Design = { schema: SCHEMA, customer: "Synthetic", job: "Revision recovery", item, version: "v1", qty: 1,
     template: "blank@1", params: {}, overrides: [], drawn: [
@@ -1184,15 +1193,12 @@ test("A4 a typed v1 draft stays separate from saved v2 across profile relaunch",
   fs.mkdirSync(dir, { recursive: true });
   const original = Buffer.from(JSON.stringify(fixture));
   const file = path.join(dir, "Revision recovery.json");
-  fs.writeFileSync(file, original);
+  fs.writeFileSync(file, original, { flag: "wx" });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-revision-draft-profile-"));
   const launch = () => chromium.launchPersistentContext(profile, {
     viewport: { width: 1400, height: 900 }, reducedMotion: "reduce",
     args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
   });
-  const snapshot = () => fs.readdirSync(data, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
-    .map((entry) => path.join(entry.parentPath, entry.name)).sort()
-    .map((name) => [path.relative(data, name), fs.readFileSync(name)] as const);
   const catalogue = async (p: Page) => {
     const response = await p.request.get(new URL("api/designs", url).href);
     assert.ok(response.ok());
@@ -1268,8 +1274,18 @@ test("A4 a typed v1 draft stays separate from saved v2 across profile relaunch",
       await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
       assert.deepEqual(fs.readFileSync(file), original);
       baseline = snapshot();
-      assert.deepEqual(baseline.map(([name]) => name), [path.relative(data, file), path.normalize(saved.saved),
-        path.join("journal", "Synthetic Revision recovery.jsonl")].sort());
+      const addedFiles = [path.relative(data, file), path.normalize(saved.saved),
+        path.normalize("journal/Synthetic Revision recovery.jsonl")];
+      const expected = new Set(prior.keys());
+      for (const name of addedFiles) {
+        assert.ok(!prior.has(name), `expected a new file: ${name}`);
+        expected.add(name);
+        for (let parent = path.dirname(name); parent !== "."; parent = path.dirname(parent)) expected.add(parent);
+      }
+      assert.deepEqual(baseline.map(([name]) => name), [...expected].sort());
+      const afterSave = new Map(baseline);
+      for (const [name, bytes] of prior) assert.deepEqual(afterSave.get(name), bytes, `prior entry changed: ${name}`);
+      for (const name of addedFiles) assert.ok(Buffer.isBuffer(afterSave.get(name)), `expected file: ${name}`);
       beforeCatalogue = await catalogue(p);
 
       track(p);
@@ -1489,7 +1505,7 @@ test("A4 a restored typed draft survives a blocked Save and can be saved after r
       await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
       assert.equal(await stored(p, target.key), null);
       assert.equal(await stored(p, other.key), other.value);
-      const journal = path.join("journal", "Synthetic Recovery retry.jsonl");
+      const journal = path.normalize("journal/Synthetic Recovery retry.jsonl");
       assert.deepEqual(inventory(), [...initial, path.normalize(answer.saved), journal].sort());
       const entries = fs.readFileSync(path.join(data, journal), "utf8").trim().split("\n").map((line) => JSON.parse(line));
       assert.deepEqual(entries.map(({ kind, item, version }) => ({ kind, item, version })), [
@@ -1625,7 +1641,7 @@ test("A4 saving restored v1 preserves the same design's independent v2 draft", a
   };
   let old: Awaited<ReturnType<typeof record>>, newer: Awaited<ReturnType<typeof record>>;
   let v2File: string, v2Bytes: Buffer, v2Sketch: DrawnSketch;
-  const journal = path.join("journal", "Synthetic Sibling recovery.jsonl");
+  const journal = path.normalize("journal/Synthetic Sibling recovery.jsonl");
   let beforeSave: string[], journalBefore: Buffer;
   let journalAfter: Buffer, successor: string;
   try {
@@ -1678,10 +1694,22 @@ test("A4 saving restored v1 preserves the same design's independent v2 draft", a
       assert.deepEqual(journalAfter.subarray(0, journalBefore.length), journalBefore);
       const added = journalAfter.subarray(journalBefore.length).toString("utf8").trim().split("\n").map((line) => JSON.parse(line));
       assert.deepEqual(added.map(({ kind, item, version }) => [kind, item, version]), [["design", item, "v3"], ["check", item, "v3"]]);
-      const { hashOf } = await import("../../server/src/journal.ts");
-      assert.deepEqual(added[0].data.from, { version: "v1", sha256: hashOf(JSON.parse(fs.readFileSync(v1File, "utf8"))) });
+      // Verify the saved JSON protocol independently of the server journal implementation.
+      const sortedJSON = (value: unknown): string => {
+        if (Array.isArray(value)) return "[" + value.map(sortedJSON).join(",") + "]";
+        if (value !== null && typeof value === "object") {
+          return "{" + Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+            .map(([key, field]) => JSON.stringify(key) + ":" + sortedJSON(field)).join(",") + "}";
+        }
+        return JSON.stringify(value);
+      };
+      const savedHash = (bytes: Buffer) => createHash("sha256").update(sortedJSON(JSON.parse(bytes.toString("utf8")))).digest("hex");
+      assert.deepEqual(added[0].data.from, { version: "v1", sha256: savedHash(v1Bytes) });
+      assert.notEqual(added[0].data.from.sha256, savedHash(v2Bytes));
       assert.deepEqual(added[0].data.design, answer.design);
-      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data, answer.saved), "utf8")), answer.design);
+      const v3Bytes = fs.readFileSync(path.join(data, answer.saved));
+      assert.deepEqual(JSON.parse(v3Bytes.toString("utf8")), answer.design);
+      assert.equal(added[0].data.sha256, savedHash(v3Bytes));
     });
     await withProfile(async (open) => {
       const sibling = await open("v2");
