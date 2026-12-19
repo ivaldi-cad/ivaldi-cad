@@ -1040,6 +1040,17 @@ async function savedDraftKey(page: Page, label: string) {
   return "ivaldi.rescue." + (await draftScope(row)).slot;
 }
 
+async function waitForDraftTombstone(page: Page, key: string) {
+  // Save can be visible before the strict draft transaction finishes.
+  const slot = key.slice("ivaldi.rescue.".length);
+  await page.waitForFunction(({ key, slot }) => {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return false;
+    const record = JSON.parse(raw);
+    return record?.slot === slot && typeof record.id === "string" && record.id.length > 0 && record.bytes === null;
+  }, { key, slot });
+}
+
 test("A4 discarding one typed sketch draft keeps the other across profile restart", async () => {
   const dir = path.join(data, "designs");
   fs.mkdirSync(dir, { recursive: true });
@@ -1503,7 +1514,7 @@ test("A4 a restored typed draft survives a blocked Save and can be saved after r
       assert.deepEqual(response.request().postDataJSON().drawn, [sketch]);
       assert.deepEqual([answer.design.item, answer.design.version, answer.design.drawn], [item, "v2", [sketch]]);
       await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
-      assert.equal(await stored(p, target.key), null);
+      await waitForDraftTombstone(p, target.key);
       assert.equal(await stored(p, other.key), other.value);
       const journal = path.normalize("journal/Synthetic Recovery retry.jsonl");
       assert.deepEqual(inventory(), [...initial, path.normalize(answer.saved), journal].sort());
@@ -1684,7 +1695,7 @@ test("A4 saving restored v1 preserves the same design's independent v2 draft", a
       assert.deepEqual([answer.from, answer.intervening, answer.design.version, answer.design.drawn],
         ["v1", "v2", "v3", [old.sketch]]);
       await source.locator(".sketch .saved").filter({ hasText: /This version is based on v1\. Changes from v2 were not merged\./ }).waitFor();
-      assert.equal(await stored(source, old.key), null);
+      await waitForDraftTombstone(source, old.key);
       assert.equal(await stored(source, newer.key), newer.value);
       successor = path.normalize(answer.saved);
       assert.deepEqual(inventory(), [...beforeSave, successor].sort());
