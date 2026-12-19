@@ -2,12 +2,14 @@
 // refused in plain words and nothing is written; a sized one saves.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
-import { buildDesign, SCHEMA, sketchTools as T, type SketchLock } from "@gerarden-cad/core";
+import { buildDesign, SCHEMA, sketchTools as T, v, type SketchLock } from "@gerarden-cad/core";
+import { solidsOf } from "../src/solids.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-sized-"));
 process.env.IVALDI_DATA = data;
@@ -60,6 +62,29 @@ test("Save still requires both the extrude profile and Hole placement sketch to 
   const circles = await save([sized(), body, placement, hole], { from });
   assert.equal(circles.status, 400);
   assert.match(circles.o.refusal!, /"Drill" is made from "Centres", which is not fully sized/);
+});
+
+test("Save and reopen keep a through-hole row as one named operation across rollback and forward", async () => {
+  const block = { kind: "extrude", name: "Block", sketch: "Sketch 1", distance: 2 };
+  const seed = T.circle(T.newSketch("Centre", "front", [0, 0, 0]), [1, 2], [1.25, 2]).sketch;
+  seed.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 1 } };
+  const row = { kind: "hole", name: "Bolts", sketch: seed.name, into: block.name, depth: "through", copies: { row: { n: 3, step: [2, 0, 0] } } };
+  const drawn = [sized(), block, seed, row];
+  const { status, o } = await save(drawn, { from: { ...scratch, item: "Bolt row" } });
+  assert.equal(status, 200, o.refusal);
+  const entries = await (await fetch(`http://127.0.0.1:${port}/api/designs`)).json() as { saved?: string; design: { drawn: unknown[] } }[];
+  const design = entries.find((entry) => entry.saved === o.saved)!.design;
+  assert.deepEqual(design.drawn.at(-1), row);
+  for (const marker of [undefined, 3, 4]) {
+    const { solids } = await solidsOf({ design, marker });
+    assert.deepEqual(solids.map((s) => [s.name, s.mesh.id]), [["Block", "solid:Block"]]);
+    const solid = solids[0]!, active = marker !== 3;
+    assert.deepEqual(solid.steps.map((s) => [s.sourceName, s.status]), active ? [["Block", "ok"], ["Bolts", "ok"]] : [["Block", "ok"]]);
+    if (active) assert.equal(solid.steps[1]!.words, "Drill 3 holes through (row)");
+    const volume = 48 - (active ? 3 * Math.PI * 0.5 ** 2 * 2 : 0);
+    assert.ok(Math.abs(solid.volume - volume) < 1e-6);
+    assert.ok(Math.abs(solid.weightLb - volume * v("STEEL_DENSITY")) < 1e-6);
+  }
 });
 
 test("a drawn plate keeps its named-size expression when saved", async () => {
@@ -117,4 +142,76 @@ test("a valid formula does not let an unsized sketch save", async () => {
   assert.equal(status, 400);
   assert.match(o.refusal!, /"Base" is made from "Sketch 1", which is not fully sized/);
   assert.deepEqual(fs.readdirSync(data, { recursive: true }), before);
+});
+
+test("Save refuses malformed sketches used by active steps without changing the saved version", async (t) => {
+  const first = await save([FORMULA_PLATE], { from: { ...scratch, item: "Malformed profile" }, sizes: FORMULA_SIZES });
+  assert.equal(first.status, 200, first.o.refusal);
+  assert.ok(first.o.saved && first.o.design);
+  const originalPath = path.join(data, first.o.saved);
+  const original = fs.readFileSync(originalPath);
+  const v1Sha256 = createHash("sha256").update(original).digest("hex");
+  const files = () => fs.readdirSync(data, { recursive: true, withFileTypes: true })
+    .map((entry) => path.join(entry.parentPath, entry.name)).sort()
+    .map((file) => [file, fs.statSync(file).isFile() ? fs.readFileSync(file) : null]);
+  const before = files();
+  const collapsedTangent = sized();
+  Object.assign(collapsedTangent.points, { p5: [8, 0], p6: [9, 0], p7: [8, 1], p8: [9, -0.99e-6] });
+  collapsedTangent.items.a1 = { arc: ["p5", "p6", "p7"], construction: true };
+  collapsedTangent.items.l5 = { line: ["p8", "p6"], construction: true };
+  collapsedTangent.locks!.k8 = { tangent: ["l5", "a1"] };
+  const cases: { label: string; sketch: unknown; reason: RegExp }[] = [
+    { label: "null points", sketch: { ...sized(), points: null }, reason: /"Sketch 1": "points" must be an object/ },
+    { label: "missing lock item", sketch: { ...sized(), locks: { k1: { horizontal: "l9" } } }, reason: /lock k1 names l9, and there is no l9/ },
+    { label: "malformed suppressed profile", sketch: { ...sized(), off: true, items: { l1: null } }, reason: /"Base".*"Sketch 1".*turned off/ },
+    { label: "collapsed tangent line", sketch: collapsedTangent, reason: /"Base".*which is not fully sized: These locks fight: k8/ },
+  ];
+  const malformedPoints = [
+    ["string", "p1,p2,p3"],
+    ["number", 42],
+    ["null", null],
+    ["object", { 0: "p1", 1: "p2", 2: "p3" }],
+    ["short array", ["p1"]],
+  ] as const;
+  for (const kind of ["line", "arc"] as const) {
+    const id = kind === "line" ? "l1" : "a1";
+    const badPoint = kind === "line" ? ["p1", 2] : ["p1", 2, "p3"];
+    for (const [variant, value] of [...malformedPoints, ["array with a non-string endpoint", badPoint] as const]) {
+      const items = { ...sized().items, [id]: { [kind]: value } };
+      cases.push({ label: `${kind} with ${variant} points`, sketch: { ...sized(), items },
+        reason: new RegExp(`"Sketch 1": ${kind} ${id} must name`) });
+    }
+  }
+  for (const { label, sketch, reason } of cases) {
+    await t.test(label, async (t) => {
+      const result = await save([FORMULA_PLATE, sketch, PLATE], { from: first.o.design, first: false });
+      const unchanged = files();
+      assert.deepEqual(unchanged, before);
+      t.diagnostic(JSON.stringify({ status: result.status, refusal: result.o.refusal, v1Bytes: original.length, v1Sha256, unchanged: true }));
+      assert.equal(result.status, 400);
+      assert.match(result.o.refusal!, reason);
+    });
+  }
+
+  const correctedSketch = sized();
+  Object.assign(correctedSketch.points, { p5: [8, 2], p6: [9, 2], p7: [8, 3] });
+  correctedSketch.items.a1 = { arc: ["p5", "p6", "p7"], construction: true };
+  Object.assign(correctedSketch.locks!, { k8: { fixed: "p5" }, k9: { fixed: "p6" }, k10: { fixed: "p7" } });
+  const corrected = await save([FORMULA_PLATE, correctedSketch, PLATE], { from: first.o.design, first: false });
+  assert.equal(corrected.status, 200, corrected.o.refusal);
+  assert.equal(corrected.o.design?.version, "v2");
+  assert.deepEqual(corrected.o.design?.drawn?.[0], FORMULA_PLATE);
+  assert.deepEqual(corrected.o.design?.drawn?.[1], correctedSketch);
+  assert.deepEqual(corrected.o.design?.sizes, FORMULA_SIZES);
+  assert.equal(buildDesign(corrected.o.design).parts.length, 2);
+  assert.deepEqual(fs.readFileSync(originalPath), original);
+});
+
+test("Save preserves a malformed suppressed sketch when its consumer is also suppressed", async () => {
+  const profile = { ...sized(), off: true, items: { l1: null, l2: { line: "p1,p2" }, a1: { arc: 42 } } };
+  const drawn = [profile, { ...PLATE, off: true }, { ...rect(), name: "Loose draft" }, FORMULA_PLATE];
+  const result = await save(drawn, { from: { ...scratch, item: "Suppressed profile" }, sizes: FORMULA_SIZES });
+  assert.equal(result.status, 200, result.o.refusal);
+  assert.deepEqual(result.o.design?.drawn, drawn);
+  assert.deepEqual(buildDesign(result.o.design).parts.map((part) => part.where), ["Formula plate"]);
 });

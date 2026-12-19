@@ -9,8 +9,12 @@ import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
-import { checkDesign, SCHEMA } from "@gerarden-cad/core";
+import { buildDesign, checkDesign, SCHEMA, sketchTools as T, walk, type Design } from "@gerarden-cad/core";
+import { replayDrawn, sheetStep, stepOfBodies } from "@gerarden-cad/brep";
+import { exportsOf } from "@gerarden-cad/shop";
+import { readStep } from "../../brep/test/step-file.ts";
 import { looseEnds } from "../../shop/test/dxf-read.ts";
+import type { SolidsAnswer } from "../src/solids.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-shop-"));
 process.env.IVALDI_DATA = data;
@@ -74,7 +78,7 @@ test("Shop writes the developed blank from a saved and reopened flange design", 
   assert.equal(inflateRawSync(zip.subarray(bodyStart, bodyStart + zip.readUInt32LE(18))).toString(), bent.dxf);
   assert.ok(bent.files.some((f) => f.endsWith(".design.json")));
   assert.ok(bent.files.every((f) => !/\.(step|glb|stl)$|^Drawings[/\\]/i.test(f)));
-  assert.match(bent.notes.join("\n"), /folded geometry/i);
+  assert.ok(bent.notes.includes("This Shop run includes the developed laser DXF for Tray and omits its 3D exports and drawing sets."));
 
   const suppressed = await save(reopened.design, [plate, { ...up, off: true }, { ...down, off: true }], false);
   assert.equal(suppressed.status, 200, suppressed.refusal);
@@ -82,6 +86,61 @@ test("Shop writes the developed blank from a saved and reopened flange design", 
   assert.match(plain.name, /Tray 12 x 6 - 16ga - QTY 1\.dxf$/);
   assert.doesNotMatch(plain.dxf, /BEND|published numbers/);
   assert.ok(plain.files.some((f) => f.endsWith(".step")));
+});
+
+test("a saved mixed design previews the fold and exports only the named modelled body through free-body STEP", async () => {
+  const from = { schema: SCHEMA, template: "blank@1", customer: "Synthetic", job: "Mixed export", item: "Tray and block", version: "v1", qty: 1, params: {}, overrides: [] };
+  const profile = T.rectangle(T.newSketch("Block profile", "top", [20, 0, 0]), [0, 0], [2, 3]).sketch;
+  profile.locks = { ...profile.locks, k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } };
+  const drawn: NonNullable<Design["drawn"]> = [
+    { kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 },
+    { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: 2, angle: 90, way: "up" },
+    profile,
+    { kind: "extrude", name: "Block", sketch: profile.name, distance: 1.5 },
+  ];
+  const save = await fetch(`${base}/api/save`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ from, drawn, first: true, params: {}, by: "Test", why: "Mixed export control" }),
+  });
+  const saved = await save.json() as { saved: string; refusal?: string };
+  assert.equal(save.status, 200, saved.refusal);
+  const reopened = designs().find((d) => d.saved === saved.saved);
+  assert.ok(reopened);
+  const design = checkDesign(reopened.design);
+  assert.deepEqual(design.drawn, drawn);
+
+  const response = await fetch(`${base}/api/solids`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ design }),
+  });
+  const preview = await response.json() as SolidsAnswer & { refusal?: string };
+  assert.equal(response.status, 200, preview.refusal);
+  const { parts: [tray] } = buildDesign(design);
+  assert.ok(tray?.shape === "sheet" && tray.sheetMetal);
+  assert.deepEqual(preview.solids.map((s) => s.mesh.id).sort(), ["solid:Block", tray.id].sort());
+  for (const solid of preview.solids) assert.ok(solid.mesh.indices.length > 0, solid.name);
+  const foldedPreview = preview.solids.find((s) => s.mesh.id === tray.id)!;
+  assert.ok(foldedPreview.box[5]! - foldedPreview.box[4]! > 1, "the preview contains the upright lip");
+
+  const bodies = [...replayDrawn(walk(design).drawn)].flatMap(([name, { body }]) => body ? [{ name, shape: body }] : []);
+  const ordinary = readStep(await stepOfBodies(bodies).text()).products;
+  assert.deepEqual(ordinary.map((p) => p.name), ["Block"]);
+  assert.deepEqual(ordinary[0]!.box, [20, 22, 0, 3, -1.5, 0]);
+  const { geom, flat } = tray.sheetMetal;
+  const forming = readStep(await sheetStep(geom, flat, tray.name).text()).products;
+  assert.deepEqual(forming.map((p) => p.name).sort(), [`${tray.name} / flat`, `${tray.name} / folded`]);
+  await assert.rejects(exportsOf(design), /Folded geometry/);
+
+  const shop = await ask({ saved: saved.saved, by: "Test", why: "Mixed export control" });
+  const result = await shop.json() as { dir: string; files: string[]; notes: string[]; refusal?: string };
+  assert.equal(shop.status, 200, result.refusal);
+  const dxfs = result.files.filter((f) => f.endsWith(".dxf"));
+  assert.deepEqual(dxfs.map((f) => path.basename(f)), ["Tray 12 x 7.8923 - 16ga - QTY 1.dxf"]);
+  const output = fs.readFileSync(path.join(data, result.dir, dxfs[0]!), "utf8");
+  assert.match(output, /\r\nLINE\r\n8\r\nBEND\r\n/);
+  assert.match(output, /\r\nUP 90\r\n/);
+  assert.deepEqual(looseEnds(output, "0"), []);
+  assert.ok(result.files.every((f) => !/\.(step|glb|stl)$|^Drawings[/\\]/i.test(f)));
+  assert.ok(result.notes.includes("This Shop run includes the developed laser DXF for Tray and block and omits its 3D exports and drawing sets."));
 });
 
 test("Shop makes a saved version's shop files in the data folder, with who and why in the job record", async () => {

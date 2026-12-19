@@ -37,7 +37,7 @@ export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } 
     if (isOff(raw)) return info("off");
     // The sketch it is made from, then the extrude a join or cut changes: the first that did not build is what it waits on.
     const into = (raw as { into?: unknown }).into;
-    const need = [needs(raw), typeof into === "string" ? into : undefined].find((n) => n !== undefined && done.get(n) && done.get(n)!.state !== "built"), was = need === undefined ? undefined : done.get(need);
+    const need = [needs(raw), typeof into === "string" ? into : undefined, raw.kind === "combine" ? raw.tool : undefined].find((n) => n !== undefined && done.get(n) && done.get(n)!.state !== "built"), was = need === undefined ? undefined : done.get(need);
     if (was) return info("waits", { waitsOn: need!, why: `waits on ${need}, which is ${was.state === "off" ? "turned off" : was.state === "waits" ? "waiting" : "broken"}` });
     try {
       const step = resolveSizes({ ...design, drawn: [raw] }).design.drawn![0]!;
@@ -62,9 +62,11 @@ export function canMove(list: readonly DrawnStep[], from: number, to: number): v
   if (!Number.isInteger(to) || to < 0 || to > list.length) throw new Refusal(`There is no place ${to} to move it to.`);
   const moved = list[from]!, rest = list.filter((_, i) => i !== from);
   const at = to > from ? to - 1 : to; // its place among the others
-  const need = needs(moved);
-  if (need !== undefined && rest.findIndex((s) => s.name === need) >= at) throw new Refusal(`${moved.name} is made from ${need}, so it stays after ${need}.`);
-  const user = rest.findIndex((s, i) => i < at && needs(s) === moved.name);
+  const inputs = (s: DrawnStep) => s.kind === "combine" ? [s.into, s.tool] : [needs(s)];
+  for (const need of inputs(moved)) {
+    if (need !== undefined && rest.findIndex((s) => s.name === need) >= at) throw new Refusal(`${moved.name} is made from ${need}, so it stays after ${need}.`);
+  }
+  const user = rest.findIndex((s, i) => i < at && inputs(s).includes(moved.name));
   if (user >= 0) throw new Refusal(`${rest[user]!.name} is made from ${moved.name}, so ${moved.name} stays before ${rest[user]!.name}.`);
 }
 

@@ -1,21 +1,25 @@
 import { type Design } from "@gerarden-cad/core/design";
-import type { NamedSize } from "@gerarden-cad/core/sizes";
 import { Sketcher, nextSketchName, startSketch } from "../sketcher.tsx";
 import { sketchesOf, type DrawnStep } from "@gerarden-cad/core/drawn";
 import { type Drawn } from "@gerarden-cad/core/drawn";
+import { newSketch } from "@gerarden-cad/core/sketch-tools";
 import { properties } from "../properties.ts";
 import { SizesTable } from "../sizes.tsx";
-import { Params, type Draft } from "../params.tsx";
+import { Params } from "../params.tsx";
 import { Members, newFrame } from "../member.tsx";
-import { Sketch } from "../sketch.tsx";
+import { Sketch, type PickedOn } from "../sketch.tsx";
 import { editor } from "../boxes.tsx";
-import { dropWork } from "../rescue.ts";
 import { Checks, Cut } from "../panels/lists.tsx";
 import type { Ctx } from "../state.tsx";
 import { FILL_IN } from "../state.tsx";
 
 export function Side({ c }: { c: Ctx }) {
-  const { backTo, base, buildError, changes, commit, cutLine, draft, drawButton, drawHeld, drawnChanged, error, faceThen, facing, firstSave, focusLater, form, frameEd, frameMade, hover, info, isNewEd, loadTemplates, mayDrop, memberEd, memberOthers, members, membersChanged, model, openMember, openPlate, part, plateEd, plateOthers, plates, refused, rescue, rescueKey, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setDraft, setDrawnDraft, setFacing, setForm, setFrameEd, setMeasuring, setMemberEd, setPlateEd, setRescue, setSelected, setSizesDraft, setStarting, setTab, shownDesign, sizesChanged, sketches, sketchesChanged, startFor, startScratch, starting, tab, tabs, takeOut, templatesErr, undoAll, upFrame, upMember, upPlate, workerErr } = c;
+  const { backTo, base, buildError, changes, commit, cutLine, draft, drawButton, drawHeld, drawnChanged, error, faceThen, facing, firstSave, focusLater, form, frameEd, frameMade, hover, info, isNewEd, loadTemplates, mayDrop, memberEd, memberOthers, members, membersChanged, model, openMember, openPlate, part, plateEd, plates, refused, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setDraft, setDrawnDraft, setFacing, setForm, setFrameEd, setMeasuring, setMemberEd, setPlateEd, setSelected, setSizesDraft, setStarting, setTab, shownDesign, sizesChanged, sketches, sketchesChanged, startFor, startScratch, starting, tab, tabs, takeOut, templatesErr, undoAll, upFrame, upMember, upPlate, workerErr } = c;
+  const pickFace = (then: ((f: PickedOn) => void) | null) => {
+    faceThen.current = then;
+    setFacing(!!then);
+    if (then) setMeasuring(false);
+  };
   return (
         <aside>
           <nav class="tabs" role="tablist" aria-label="Side panel" onKeyDown={(e) => {
@@ -27,11 +31,18 @@ export function Side({ c }: { c: Ctx }) {
             (e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[to])?.focus();
           }}>{tabs.map(([t, label]) => <button role="tab" aria-selected={tab === t} tabIndex={tab === t ? 0 : -1} class={tab === t ? "on" : ""} onClick={() => setTab(t)}>{label}</button>)}</nav>
           <h2 class="sr-only">{tabs.find(([t]) => t === tab)![1].replace(/ \(.*\)$/, "")}</h2>
-          {rescue && changes === 0 && (
-            <p class="note" role="status">Unsaved changes from before the app closed.{" "}
-              <button onClick={() => { setDraft(rescue.draft as Draft); setDrawnDraft(rescue.drawn as Drawn[] | null); setSizesDraft((rescue.sizes ?? null) as NamedSize[] | null); setRescue(null); }}>Restore</button>{" "}
-              <button onClick={() => { dropWork(localStorage, rescueKey); setRescue(null); }}>Discard</button></p>
+          {rescue?.kind === "unbound" && changes === 0 && (
+            <p class="note" role="status">An older draft is available. Its source revision cannot be verified.{" "}
+              <button onClick={restoreRescue}>Review older draft</button></p>
           )}
+          {rescue?.kind === "verified" && changes === 0 && (
+            <p class="note" role="status">Unsaved changes from before the app closed.{" "}
+              <button onClick={restoreRescue}>Restore</button>{" "}
+              <button onClick={discardRescue}>Discard</button></p>
+          )}
+          {durableDraft && <p role="status" data-draft-checkpoint={durableDraft}>Draft checkpoint saved in this browser.</p>}
+          {draftUnavailable && <p role="status">Durable draft protection is unavailable in this browser.</p>}
+          {draftCleanupError && <p class="error" role="alert">{draftCleanupError}</p>}
           {(error || buildError || workerErr) && <p class="error" role="alert">{error || workerErr || buildError}</p>}
           {templatesErr && <p class="error" role="alert">The list of templates could not be loaded, so settings are missing. <button onClick={loadTemplates}>Try again</button></p>}
           {base && tab === "params" && <Params info={info} params={base.params ?? {}}
@@ -47,16 +58,22 @@ export function Side({ c }: { c: Ctx }) {
             {starting.refusal && <p class="refusal" role="alert">{starting.refusal}</p>}
             <div class="savebar"><button type="button" onClick={() => { setStarting(null); focusLater(() => drawButton("plate")() ?? document.querySelector<HTMLElement>("[data-new-scratch]")); }}>Cancel</button><span class="count" /><button class="primary" type="submit">Start drawing</button></div>
           </form>}
-          {base && tab === "sketch" && !starting && !plateEd && <Sketcher sketches={sketches}
-            onNew={() => setDrawnDraft((cur) => { const l = cur ?? savedDrawn; return [...l, startSketch(nextSketchName(sketchesOf(l).map((k) => k.name)))] as unknown as Drawn[]; })}
+          {base && tab === "sketch" && !starting && !plateEd && <Sketcher sketches={sketches} facing={facing} drawHeld={drawHeld || !!c.preview} pickFace={pickFace}
+            viewportHost={c.host} escapeScope={rescueKey}
+            onNew={(face) => setDrawnDraft((cur) => {
+              const steps = cur ?? savedDrawn;
+              const name = nextSketchName(sketchesOf(steps).map((sketch) => sketch.name));
+              const sketch = face ? newSketch(name, face.plane, face.at, face.toward) : startSketch(name);
+              return [...steps, sketch] as unknown as Drawn[];
+            })}
             onPut={(was, now) => setDrawnDraft((cur) => ((cur ?? savedDrawn) as DrawnStep[]).map((d) => (d.kind === "sketch" && d.name === was.name ? now : d)) as unknown as Drawn[])}
             onTakeOut={(k) => setDrawnDraft((cur) => (cur ?? savedDrawn).filter((d) => !((d as DrawnStep).kind === "sketch" && d.name === k.name)))} />}
-          {base && tab === "sketch" && !starting && <Sketch plates={plates} saved={savedPlates} ed={plateEd} setEd={upPlate} others={plateOthers} resolveDrawing={c.resolveDrawing} isNew={isNewEd(plateEd)}
+          {base && tab === "sketch" && !starting && <Sketch plates={plates} saved={savedPlates} ed={plateEd} setEd={upPlate} drawn={c.drawn} resolveDrawing={c.resolveDrawing} isNew={isNewEd(plateEd)}
             onOpen={openPlate} onTakeOut={takeOut} onCancel={() => { if (mayDrop(plateEd, "plate", isNewEd(plateEd))) { setPlateEd(null); backTo(plateEd, "plate"); } }}
             onCommit={() => { if (plateEd) { commit(isNewEd(plateEd) ? null : plateEd.orig, [plateEd.item]); setPlateEd(null); focusLater(rowOf(plateEd.item.name)); } }}
             refused={refused} elsewhere={Object.keys(draft).length + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0)} onUndo={undoAll} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave}
             form={form} setForm={setForm} drawHeld={drawHeld} facing={facing}
-            pickFace={(then) => { faceThen.current = then; setFacing(!!then); if (then) setMeasuring(false); }} />}
+            pickFace={pickFace} />}
           {base && tab === "members" && <Members members={members} saved={savedMembers} ed={memberEd} setEd={upMember} others={memberOthers} resolveDrawing={c.resolveDrawing} isNew={isNewEd(memberEd)}
             frame={frameEd} setFrame={upFrame} frameMade={frameMade}
             onOpen={openMember} onTakeOut={takeOut} onCancel={() => { if (mayDrop(memberEd, "member", isNewEd(memberEd))) { setMemberEd(null); backTo(memberEd, "member"); } }}
@@ -87,7 +104,7 @@ export function Side({ c }: { c: Ctx }) {
             </tbody></table>
           )}
           {model && tab === "cut" && <Cut cut={model.cut} hover={hover} selected={selected} />}
-          {model && tab === "checks" && <Checks checks={model.checks} />}
+          {model && tab === "checks" && <Checks checks={model.checks} hasFlangedPlate={model.parts.some((p) => p.shape === "sheet" && !!p.sheetMetal)} />}
         </aside>
   );
 }

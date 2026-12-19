@@ -139,7 +139,7 @@ test("M4: recording returns the backup status; a backup folder that cannot be wr
 test("two processes recording at the same moment keep one unbroken chain (audit 2026-12-14, finding 2)", async () => {
   const { spawn } = await import("node:child_process");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-journal-race-"));
-  const src = path.resolve(import.meta.dirname, "../src/journal.ts");
+  const src = new URL("../src/journal.ts", import.meta.url).href;
   const code = `import { record } from ${JSON.stringify(src)}; for (let i = 0; i < 25; i++) record({ kind: "design", job: "Race", item: "Bed", version: "v1", by: "t", why: "race " + i, data: {} }, ${JSON.stringify(dir)}, false);`;
   await Promise.all([1, 2, 3, 4].map((n) => new Promise<void>((ok, no) => {
     const p = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: "inherit" });

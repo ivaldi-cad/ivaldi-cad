@@ -1,13 +1,13 @@
 // WORKLIST C1: the extrude steps of a drawn list, as the features the kernel builds. A sketch's closed loops (core
 // profileOf) are the region; the sketch's own place and plane say where it sits, so a solid is exactly where it was drawn.
 import { planeFrame, profileOf, type DrawnSketch, type DrawnStep, type Seg } from "@gerarden-cad/core";
-import type { Feature } from "./features.ts";
+import { replayStep, type Feature, type Replay } from "./features.ts";
 
 type DrawnFeature = Feature & { sourceName: string };
 
 /**
  * The features of each modelled part, by the name of the "new" extrude or revolve that starts it (a revolve turns about the sketch's x or y axis); a join or cut goes to the part its
- * "into" names (the list is as core steps.ts walk built it, so that part is there). Build each list with runFeatures.
+ * "into" names (the list is as core steps.ts walk built it, so that part is there). Use replayDrawn for cross-part joins.
  * "away" goes the way a plate's thickness goes (-n, n being the sketch's own normal, x cross y), "toward" the other way,
  * "both" half each way.
  */
@@ -16,10 +16,17 @@ export function extrudeFeatures(drawn: readonly DrawnStep[]): Record<string, Dra
   const parts: Record<string, DrawnFeature[]> = Object.create(null);
   for (const e of drawn) {
     if (e.off === true) continue;
-    if (e.kind === "fillet" || e.kind === "chamfer") {
+    if (e.kind === "shell") {
+      const target = parts[e.into];
+      if (!target || target.length !== 1 || target[0]?.op !== "extrude") throw new Error(`${e.name}: shell needs an unmodified extrusion.`);
+      target.push({ sourceName: e.name, op: "shell", open: e.open, thickness: e.thickness });
+      continue;
+    }
+    if (e.kind === "combine" || e.kind === "fillet" || e.kind === "chamfer") {
       const target = parts[e.into];
       if (!target) throw new Error(`${e.name}: "${e.into}" is not an earlier active modelled part.`);
-      target.push(e.kind === "fillet"
+      if (e.kind === "combine") target.push({ sourceName: e.name, op: "combine", tool: e.tool });
+      else target.push(e.kind === "fillet"
         ? { sourceName: e.name, op: "fillet", edges: e.edges, r: e.r }
         : { sourceName: e.name, op: "chamfer", edges: e.edges, d: e.d });
       continue;
@@ -33,7 +40,10 @@ export function extrudeFeatures(drawn: readonly DrawnStep[]): Record<string, Dra
         const [x, y] = sk.points[item.circle]!;
         return [{ id, x, y, d: item.d }];
       });
-      parts[e.into]!.push({ sourceName: e.name, op: "drill", plane: { origin: sk.at, x, normal: n }, depth: e.depth, circles });
+      // Preserve both keys for replay to reject conflicts, even when an unchecked caller supplied undefined.
+      const hasCopies = e.copies !== undefined || ("mirror" in e && "copies" in e);
+      parts[e.into]!.push({ sourceName: e.name, op: "drill", plane: { origin: sk.at, x, normal: n }, depth: e.depth, circles,
+        ...(hasCopies && { copies: e.copies }), ...("mirror" in e && { mirror: e.mirror }) });
       continue;
     }
     const pr = profileOf(sk), [a, b] = pr.shift;
@@ -54,6 +64,40 @@ export function extrudeFeatures(drawn: readonly DrawnStep[]): Record<string, Dra
       region,
     };
     (parts[into] ??= []).push(feature);
+  }
+  return parts;
+}
+
+/** A Combine sees both parts at its place in the drawn list. Keep consumed history for the Timeline. */
+export function replayDrawn(drawn: readonly DrawnStep[]) {
+  const lists = extrudeFeatures(drawn);
+  const bySource = new Map(Object.entries(lists).flatMap(([name, list]) => list.map((f) => [f.sourceName, { name, f }] as const)));
+  type Part = Replay<DrawnFeature> & { consumed?: { name: string; steps: Replay<DrawnFeature>["steps"] }[] };
+  const parts = new Map<string, Part>();
+  const consumed = new Map<string, string>();
+  for (const step of drawn) {
+    if (step.off) continue;
+    const entry = bySource.get(step.name);
+    if (!entry) continue;
+    const { name, f } = entry;
+    const part = parts.get(name) ?? { steps: [], body: null };
+    parts.set(name, part);
+    const owner = consumed.get(name);
+    if (owner) {
+      part.steps.push({ feature: f, status: "broken", message: name + " was consumed by a join into " + owner + "." });
+      continue;
+    }
+    const tool = f.op === "combine" ? parts.get(f.tool) : undefined;
+    replayStep(part, f, tool?.steps.at(-1)?.status === "ok" ? tool.body ?? undefined : undefined);
+    if (f.op === "combine" && part.steps.at(-1)?.status === "ok") {
+      consumed.set(f.tool, name);
+      tool!.body = null;
+    }
+  }
+  for (const [tool, owner] of consumed) {
+    const history = parts.get(tool)!;
+    (parts.get(owner)!.consumed ??= []).push({ name: tool, steps: history.steps }, ...(history.consumed ?? []));
+    parts.delete(tool);
   }
   return parts;
 }

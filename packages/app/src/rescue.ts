@@ -1,4 +1,4 @@
-// Autosave: unsaved changes kept in this browser's own storage (never sent anywhere), so a crash loses nothing.
+// Autosave: unsaved changes are kept in this browser's own storage.
 // shortcut: only the settings, drawn parts and named sizes are kept, not a part still open in its editor; one slot per design version.
 export type Work = { draft: Record<string, unknown>; drawn: unknown[] | null; sizes?: unknown[] | null };
 const at = (key: string) => `ivaldi.rescue.${key}`;
@@ -17,3 +17,203 @@ export function findWork(s: Storage, key: string): Work | null {
 }
 
 export function dropWork(s: Storage, key: string): void { try { s.removeItem(at(key)); } catch { /* nothing kept */ } }
+
+// The legacy mirror is best effort. Only a completed strict transaction earns a receipt.
+export type Checkpoint = { slot: string; id: string; bytes: string | null };
+export type RescueOffer = { work: Work } & ({ kind: "verified"; checkpoint: Checkpoint } | { kind: "unbound" });
+export const hasWork = (w: Work) => Object.keys(w.draft).length > 0 || w.drawn !== null || !!w.sizes;
+
+
+/** Identical saved content at the same origin and catalogue path shares recovery, even in a different data folder. */
+export async function draftScope(entry: { name: string; saved?: string; design: unknown }): Promise<DraftScope> {
+  const canonical = (value: unknown): string => {
+    if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+    if (value !== null && typeof value === "object") {
+      const fields = value as Record<string, unknown>;
+      return "{" + Object.keys(fields).sort().filter((key) => fields[key] !== undefined)
+        .map((key) => JSON.stringify(key) + ":" + canonical(fields[key])).join(",") + "}";
+    }
+    return JSON.stringify(value) ?? "null";
+  };
+  const saved = !!entry.saved;
+  const prefix = (saved ? "saved-base:" : "working-base:") + JSON.stringify(entry.saved ?? entry.name) + ":";
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(entry.design)));
+  const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""); // CAD: hexadecimal encoding of digest bytes
+  return { slot: prefix + fingerprint, prefix, unbound: entry.name + "|" + (entry.saved ?? ""), saved };
+}
+
+export type DraftScope = { slot: string; prefix: string; unbound: string; saved: boolean };
+function decode(bytes: string): Work | null {
+  try {
+    const w = JSON.parse(bytes) as Work | null;
+    return w && w.draft && typeof w.draft === "object" && !Array.isArray(w.draft) &&
+      (w.drawn === null || Array.isArray(w.drawn)) &&
+      (w.sizes == null || Array.isArray(w.sizes)) && hasWork(w) ? w : null;
+  } catch { return null; }
+}
+
+
+function mirror(slot: string): string | null {
+  return localStorage.getItem(at(slot));
+}
+
+function decodeRecord(value: unknown, slot: string): Checkpoint | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Checkpoint;
+  return record.slot === slot && typeof record.id === "string" &&
+    (typeof record.bytes === "string" || record.bytes === null) ? record : null;
+}
+
+function mirrorRecord(raw: string | null, slot: string): Checkpoint | null {
+  if (raw === null) return null;
+  try { return decodeRecord(JSON.parse(raw), slot); } catch { return null; }
+}
+
+const sameRecord = (a: Checkpoint | null | undefined, b: Checkpoint) => !!a &&
+  a.slot === b.slot && a.id === b.id && a.bytes === b.bytes;
+
+function readFamily(db: IDBDatabase, scope: DraftScope) {
+  return new Promise<{ known: boolean; unbound: unknown }>((resolve, reject) => {
+    const tx = db.transaction("drafts");
+    const store = tx.objectStore("drafts");
+    const family = store.getKey(IDBKeyRange.bound(scope.prefix, scope.prefix + "\uffff"));
+    const old = store.get(scope.unbound);
+    tx.oncomplete = () => resolve({ known: family.result !== undefined, unbound: old.result });
+    tx.onabort = () => reject(tx.error ?? new Error("The draft read was aborted"));
+  });
+}
+function openDrafts(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("ivaldi-rescue", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("drafts");
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error("The draft database is blocked"));
+    request.onsuccess = () => resolve(request.result);
+  });
+}
+
+function access(db: IDBDatabase, slot: string, update?: (record: Checkpoint | undefined) => Checkpoint | undefined) {
+  return new Promise<{ record: Checkpoint | undefined; strict: boolean }>((resolve, reject) => {
+    let tx: IDBTransaction;
+    try { tx = update ? db.transaction("drafts", "readwrite", { durability: "strict" }) : db.transaction("drafts"); }
+    catch (error) {
+      if (update && error instanceof TypeError) { resolve({ record: undefined, strict: false }); return; }
+      reject(error); return;
+    }
+    let record: Checkpoint | undefined;
+    const strict = tx.durability === "strict";
+    tx.oncomplete = () => resolve({ record, strict });
+    tx.onabort = () => reject(tx.error ?? new Error("The draft transaction was aborted"));
+    const store = tx.objectStore("drafts");
+    const read = store.get(slot);
+    read.onsuccess = () => {
+      record = read.result as Checkpoint | undefined;
+      if (update && strict) {
+        const next = update(record);
+        if (next) store.put(next, slot);
+      }
+    };
+  });
+}
+
+export class DraftStorage {
+  private tail: Promise<unknown> = Promise.resolve();
+  private db?: Promise<IDBDatabase>;
+  private latest = new Map<string, string>();
+
+  private ordered<T>(run: () => Promise<T>): Promise<T> {
+    const result = this.tail.then(run);
+    this.tail = result.catch(() => {});
+    return result;
+  }
+
+  private database() {
+    return this.db ??= openDrafts();
+  }
+
+
+  read(scope: DraftScope): Promise<RescueOffer | null> {
+    return this.ordered(async () => {
+      const { slot, prefix, unbound, saved } = scope;
+      const db = saved && typeof indexedDB !== "undefined" ? await this.database() : undefined;
+      const exact = db ? (await access(db, slot)).record : undefined;
+      const raw = exact === undefined ? mirror(slot) : null;
+      if (exact !== undefined || raw !== null) {
+        const record = exact === undefined ? mirrorRecord(raw, slot) : decodeRecord(exact, slot);
+        const work = typeof record?.bytes === "string" ? decode(record.bytes) : null;
+        return work && record ? { work, kind: "verified", checkpoint: record } : null;
+      }
+      if (Object.keys(localStorage).some((key) => key.startsWith(at(prefix)))) return null;
+      const family = db ? await readFamily(db, scope) : undefined;
+      if (family?.known) return null;
+      const old = family?.unbound;
+      const bytes = old === undefined ? mirror(unbound) : decodeRecord(old, unbound)?.bytes;
+      const work = typeof bytes === "string" ? decode(bytes) : null;
+      return work ? { work, kind: "unbound" } : null;
+    });
+  }
+  write(checkpoint: Checkpoint, saved = true): Promise<boolean> {
+    this.latest.set(checkpoint.slot, checkpoint.id);
+    return this.ordered(async () => {
+      const { slot, bytes } = checkpoint;
+      if (bytes === null) return false;
+      const writeMirror = () => {
+        try {
+          const raw = mirror(slot);
+          if (raw === null || mirrorRecord(raw, slot)) localStorage.setItem(at(slot), JSON.stringify(checkpoint));
+        } catch { /* best effort */ }
+      };
+      if (!saved || typeof indexedDB === "undefined") { writeMirror(); return false; }
+      let incompatible = false;
+      try {
+        const result = await access(await this.database(), slot, (raw) => {
+          incompatible = raw !== undefined && !decodeRecord(raw, slot);
+          return incompatible ? undefined : checkpoint;
+        });
+        return result.strict && !incompatible;
+      } finally {
+        if (!incompatible) writeMirror();
+      }
+    });
+  }
+
+
+  clear(expected: Checkpoint, restored?: Checkpoint, saved = true): Promise<boolean> {
+    return this.ordered(async () => {
+      const { slot, id } = expected;
+      const [writer, generation] = id.split(":");
+      const [latestWriter, latestGeneration] = this.latest.get(slot)?.split(":") ?? [];
+      if (writer === latestWriter && Number(latestGeneration) > Number(generation)) return false;
+      const tombstone = { slot, id, bytes: null };
+      const matchesMirror = () => {
+        try { return sameRecord(mirrorRecord(mirror(slot), slot), expected); } catch { return false; }
+      };
+      const clearMirror = () => {
+        try {
+          const current = mirrorRecord(mirror(slot), slot);
+          if (!sameRecord(current, expected) && !(restored && sameRecord(current, restored))) return false;
+          localStorage.setItem(at(slot), JSON.stringify(tombstone));
+          return true;
+        } catch { return false; }
+      };
+      if (!saved || typeof indexedDB === "undefined") return clearMirror();
+      let matched = false;
+      const result = await access(await this.database(), slot, (raw) => {
+        const current = decodeRecord(raw, slot);
+        const [priorWriter, priorGeneration] = current?.id.split(":") ?? [];
+        // A failed latest write can leave an earlier snapshot from this same editing session.
+        const earlier = !!generation && writer === priorWriter && Number(priorGeneration) < Number(generation);
+        const acceptedRestore = restored && sameRecord(current, restored);
+        matched = raw === undefined ? matchesMirror() :
+          sameRecord(current, expected) || earlier || !!acceptedRestore;
+        return matched ? tombstone : undefined;
+      });
+      if (!result.strict) {
+        const { record } = await access(await this.database(), slot);
+        return record === undefined && clearMirror();
+      }
+      if (matched) clearMirror(); // The strict tombstone is authoritative if the mirror cannot be changed.
+      return matched;
+    });
+  }
+}

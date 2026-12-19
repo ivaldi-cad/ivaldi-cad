@@ -2,8 +2,8 @@
 // fillet, chamfer, shell, fuse, cut, intersect, rotate, mirror). This file only turns a stored feature list into calls,
 // so the timeline (D6) can keep, edit and replay it, and says in plain words when OCCT refuses a step.
 import { Plane, Vector, Solid, draw, drawCircle, getOC, importSTEP, isShape3D, measureVolume, type EdgeFinder, type Sketch, type Drawing, type Shape3D } from "replicad";
-import type { Seg, Vec3 } from "@gerarden-cad/core";
-import { cross } from "@gerarden-cad/core";
+import type { DrawnHoleStep, Seg, Vec3 } from "@gerarden-cad/core";
+import { BOX_CLEARANCE, RECTANGLE_EDGE_COUNT, checkDrillRow, checkHoleMirror, cross, shellCavity, type DrawnShell } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
 
 type Pt = [number, number];
@@ -24,15 +24,16 @@ export type EdgeSel = LegacyEdgeSel | { straightAxis: Axis };
 export type PathStep = { line: Pt } | { arc: { via: Pt; to: Pt } };
 
 export type Feature =
+  | { op: "combine"; tool: string }
   | ({ op: "extrude"; plane: PlaneSpec; region: Region; depth: number; mode: Mode } & Pattern)
   | ({ op: "revolve"; plane: PlaneSpec; region: Region; axis: { origin: Pt; dir: Pt }; angle?: number; mode: Mode } & Pattern)
   | ({ op: "hole"; plane: PlaneSpec; x: number; y: number; d: number; depth: number | "through"; bore?: { d: number; depth: number }; sink?: { d: number; angle: number } } & Pattern)
-  | { op: "drill"; plane: PlaneSpec; depth: number | "through"; circles: { id: string; x: number; y: number; d: number }[] }
+  | { op: "drill"; plane: PlaneSpec; depth: number | "through"; circles: { id: string; x: number; y: number; d: number }[]; copies?: DrawnHoleStep["copies"]; mirror?: DrawnHoleStep["mirror"] }
   | { op: "loft"; sections: { plane: PlaneSpec; region: Region }[]; ruled?: boolean; mode: Mode }
   | { op: "sweep"; plane: PlaneSpec; from: Pt; path: PathStep[]; profile: Region; mode: Mode }
   | { op: "fillet"; r: number; edges: EdgeSel }
   | { op: "chamfer"; d: number; edges: EdgeSel }
-  | { op: "shell"; thickness: number; open: { plane: "XY" | "XZ" | "YZ"; at: number } };
+  | { op: "shell"; thickness: number; open: { plane: "XY" | "XZ" | "YZ"; at: number } | DrawnShell["open"] };
 
 const profile = (p: Profile): Drawing => {
   if ("rect" in p) return rect(...p.rect);
@@ -62,10 +63,11 @@ const edgesOf = (s: LegacyEdgeSel) => (s === "all" ? undefined : "dir" in s ? (e
 
 const axes = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] } as const;
 const angleTolerance = 1e-7; // CAD: unit-vector tolerance for parallel and perpendicular directions
-const distanceTolerance = 1e-7; // CAD: edge collinearity and minimum setback tolerance in inches
+const distanceTolerance = BOX_CLEARANCE;
 const BOX_EDGE_COUNT = 12; // CAD: topology of a rectangular box
 const BOX_FACE_COUNT = 6; // CAD: topology of a rectangular box
-const RECTANGLE_EDGE_COUNT = 4; // CAD: four sides on each box face
+const SHELL_FACE_COUNT = BOX_FACE_COUNT + (BOX_FACE_COUNT - 1); // outer faces including the rim, plus all but one inside
+const SHELL_VOLUME_TOLERANCE = 1e-7; // CAD: relative error for BREP volume against the analytic shell, absolute in cubic inches below one
 const BOX_AXIS_EDGE_COUNT = 4; // CAD: four parallel box edges per axis
 const EDGE_MIDPOINT = 0.5; // CAD: midpoint parameter on a normalized edge
 
@@ -78,18 +80,15 @@ function isValid(shape: Shape3D): boolean {
   }
 }
 
-function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selector: EdgeSel): Shape3D {
-  if (selector === "all" || !("straightAxis" in selector)) return body[op](size, edgesOf(selector));
-
+function boxGeometry(body: Shape3D, unsupported: string) {
   // Six rectangular faces and twelve right-angle edges on one valid solid.
   // Checking distinct incident faces excludes seams and coplanar splits.
-  const unsupported = "Straight axis groups require a rectangular box solid.";
   if (!(body instanceof Solid) || !isValid(body)) throw new Error(unsupported);
   const edges = body.edges;
   const faces = body.faces.map((face) => ({ face, edges: face.edges }));
   if (edges.length !== BOX_EDGE_COUNT || faces.length !== BOX_FACE_COUNT ||
       faces.some(({ face, edges }) => face.geomType !== "PLANE" || edges.length !== RECTANGLE_EDGE_COUNT)) throw new Error(unsupported);
-  const sides = faces.map(({ face, edges }) => ({ edges, normal: face.normalAt().normalized() }));
+  const sides = faces.map(({ face, edges }) => ({ face, edges, normal: face.normalAt().normalized() }));
   for (const edge of edges) {
     const adjacent = sides.filter((side) => side.edges.some((boundary) => boundary.isSame(edge)));
     const [a, b] = adjacent;
@@ -97,6 +96,40 @@ function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selec
         Math.abs(a.normal.dot(b.normal)) > angleTolerance) throw new Error(unsupported);
   }
 
+  return { edges, sides, faces };
+}
+
+function shellBox(body: Shape3D, open: DrawnShell["open"], thickness: number): Shape3D {
+  const unsupported = "Shell needs a world-axis rectangular box with one matching face.";
+  const { faces } = boxGeometry(body, unsupported);
+  const dimensions = (["X", "Y", "Z"] as const).map((axis, i) => {
+    const direction = new Vector([...axes[axis]]);
+    const pair = faces.map(f => f.face).filter(f => f.normalAt().cross(direction).Length <= angleTolerance);
+    if (pair.length !== 2) throw new Error(unsupported);
+    const coordinate = (face: typeof pair[number]) => face.center.toTuple()[i]!;
+    pair.sort((a, b) => coordinate(a) - coordinate(b));
+    return { axis, length: coordinate(pair[1]!) - coordinate(pair[0]!), pair };
+  });
+  const end = dimensions.find(d => d.axis === open.axis);
+  if (!end || (open.side !== "min" && open.side !== "max")) throw new Error(unsupported);
+  const [w, h] = dimensions.filter(d => d !== end).map(d => d.length);
+  const cavity = shellCavity("Shell", thickness, w!, h!, end.length);
+  const face = end.pair[open.side === "max" ? 1 : 0]!;
+  const original = measureVolume(body);
+  const expected = original - cavity;
+  const result = body.shell(thickness, finder => finder.inList([face]));
+  const volume = measureVolume(result);
+  if (result.solids.length !== 1 || result.faces.length !== SHELL_FACE_COUNT || !isValid(result) || !(volume > 0 && volume < original) ||
+      Math.abs(volume - expected) > SHELL_VOLUME_TOLERANCE * Math.max(1, expected)) {
+    throw new Error("Shell did not produce one valid solid with the requested wall thickness.");
+  }
+  return result;
+}
+
+function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selector: EdgeSel): Shape3D {
+  if (selector === "all" || !("straightAxis" in selector)) return body[op](size, edgesOf(selector));
+  const unsupported = "Straight axis groups require a rectangular box solid.";
+  const { edges } = boxGeometry(body, unsupported);
   const axis = selector.straightAxis;
   const direction = new Vector([...axes[axis]]);
   const selected = edges.filter((edge) => edge.tangentAt(EDGE_MIDPOINT).normalized().cross(direction).Length <= angleTolerance);
@@ -126,8 +159,69 @@ function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selec
   return result;
 }
 
+function drillRow(body: Shape3D, f: Extract<Feature, { op: "drill" }>, i: number): Shape3D {
+  checkDrillRow("Hole row", f.copies, f.circles.length, f.depth, f.plane.normal);
+  const { x, y, d } = f.circles[0]!;
+  if (!Number.isFinite(d) || d <= 0) throw new Error("A hole row needs a finite diameter above 0.");
+  const { sides } = boxGeometry(body, "A hole row requires a rectangular box solid.");
+  const { n, step } = f.copies!.row;
+  if (Math.hypot(...step) <= d + distanceTolerance) throw new Error("Holes in a row must not touch or overlap.");
+  const axis = new Vector([...f.plane.normal]), across = new Vector([...f.plane.x]);
+  const first = new Vector([...f.plane.origin]).add(across.multiply(x)).add(axis.cross(across).multiply(y));
+  const pitch = new Vector([...step]);
+  // Check the whole circle against each side plane. A tangent cut still removes the full volume.
+  const ends = sides.filter(({ normal }) => normal.cross(axis).Length <= angleTolerance);
+  if (ends.length !== 2) throw new Error("Drill a row perpendicular to a rectangular box face.");
+  for (const side of sides) {
+    if (ends.includes(side)) continue;
+    const offset = side.face.center.sub(first).dot(side.normal), advance = pitch.dot(side.normal);
+    for (let j = 0; j < n; j++) {
+      if (!(offset - j * advance > d / 2 + distanceTolerance)) throw new Error(`Hole row instance ${j + 1} touches an edge, clips or misses the target.`);
+    }
+  }
+  const result = applyStep(body, { op: "hole", plane: f.plane, x, y, d, depth: "through", copies: f.copies }, i);
+  const thickness = Math.abs(ends[0]!.face.center.sub(ends[1]!.face.center).dot(axis));
+  const expected = n * Math.PI * (d / 2) ** 2 * thickness;
+  const removed = measureVolume(body) - measureVolume(result);
+  if (result.solids.length !== 1 || !isValid(result) || !(Math.abs(removed - expected) <= expected * 1e-7)) { // CAD: relative cut volume tolerance
+    throw new Error("The hole row did not cut every through hole in one valid solid.");
+  }
+  return result;
+}
+
+/** Project the uncut box into the Hole sketch. Both circles must clear all four sides before either cut. */
+function mirroredCircles(body: Shape3D, drill: Extract<Feature, { op: "drill" }>, base?: Feature) {
+  const { plane, circles, mirror } = drill;
+  checkHoleMirror("Hole", mirror);
+  const seed = circles[0];
+  if (!seed || circles.length !== 1 || drill.depth !== "through" || "row" in drill || "copies" in drill) {
+    throw new Error("Mirror needs one through circle without a pattern.");
+  }
+  const unsupported = "Mirror needs a plain rectangular extrude aligned with the Hole sketch.";
+  if (base?.op !== "extrude" || base.mode !== "new" || base.copies || base.mirror ||
+      base.plane.normal.some((v, k) => v !== plane.normal[k])) throw new Error(unsupported);
+  const { edges } = boxGeometry(body, unsupported);
+  const copy = { ...seed, [mirror.axis]: 2 * mirror.at - seed[mirror.axis] };
+  if (Math.abs(copy[mirror.axis] - seed[mirror.axis]) <= seed.d + distanceTolerance) {
+    throw new Error("Mirror holes must not overlap or touch.");
+  }
+  const pair = [seed, copy];
+  const origin = new Vector([...plane.origin]);
+  for (const axis of ["x", "y"] as const) {
+    const direction = new Vector([...(axis === "x" ? plane.x : cross(plane.normal, plane.x))]);
+    const parallel = edges.filter((edge) => edge.tangentAt(EDGE_MIDPOINT).normalized().cross(direction).Length <= angleTolerance);
+    if (parallel.length !== BOX_AXIS_EDGE_COUNT) throw new Error(unsupported);
+    const ends = edges.flatMap((edge) => [edge.startPoint, edge.endPoint]).map((point) => point.sub(origin).dot(direction));
+    const clearance = seed.d / 2 + distanceTolerance;
+    if (!pair.every((c) => c[axis] > Math.min(...ends) + clearance && c[axis] < Math.max(...ends) - clearance)) {
+      throw new Error("Keep both Mirror holes strictly inside the rectangular part, clear of its edges.");
+    }
+  }
+  return pair;
+}
+
 /** Applies one feature to the part so far (null before the first). A refusal names the step and says what to change. */
-function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
+function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D, base?: Feature): Shape3D {
   const name = `Step ${i + 1} (${f.op})`;
   let body = prior;
   const need = (): Shape3D => {
@@ -146,6 +240,23 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
   };
   try {
     switch (f.op) {
+      case "combine": {
+        if (!tool) throw new Error(name + ": " + f.tool + " is unavailable, broken or already consumed.");
+        const target = need();
+        const unsupported = name + ": Combine needs two rectangular box solids.";
+        boxGeometry(target, unsupported);
+        boxGeometry(tool, unsupported);
+        const overlap = measureVolume(target.intersect(tool));
+        if (!(overlap > 1e-9)) throw new Error(name + ": the boxes must overlap by positive volume."); // CAD: cubic inch noise
+        const expected = measureVolume(target) + measureVolume(tool) - overlap;
+        const tolerance = 1e-9 * expected; // CAD: relative error in the union volume
+        combine([tool], "join");
+        const joined = need();
+        if (joined.solids.length !== 1 || !isValid(joined) || !(Math.abs(measureVolume(joined) - expected) <= tolerance)) {
+          throw new Error(name + ": the union did not produce one valid solid of the expected volume.");
+        }
+        break;
+      }
       case "extrude":
         combine(copiesOf(region(f.region).sketchOnPlane(plane(f.plane)).extrude(f.depth) as Shape3D, f), f.mode);
         break;
@@ -186,9 +297,12 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
         break;
       }
       case "drill": {
+        if ("copies" in f && "mirror" in f) throw new Error("Choose either copies (Row) or Mirror, never both.");
+        if (f.copies !== undefined) return drillRow(need(), f, i);
         // Keep the entire drawn step together so a missed circle leaves the prior body intact.
         let result = need(), volume = measureVolume(result);
-        for (const { id, x, y, d } of f.circles) {
+        const circles = "mirror" in f ? mirroredCircles(result, f, i === 1 ? base : undefined) : f.circles;
+        for (const { id, x, y, d } of circles) {
           const cut = applyStep(result, { op: "hole", plane: f.plane, depth: f.depth, x, y, d }, i);
           const remaining = measureVolume(cut);
           if (remaining <= 0) throw new Error(`${name}: circle ${id} removes the whole target part. Use a smaller diameter or depth.`);
@@ -197,6 +311,9 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
           }
           result = cut;
           volume = remaining;
+        }
+        if (f.mirror && (result.solids.length !== 1 || !isValid(result))) {
+          throw new Error("Mirror did not produce one valid solid.");
         }
         body = result;
         break;
@@ -222,12 +339,13 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
         break;
       case "shell": {
         const o = f.open;
-        body = need().shell(f.thickness, (fc) => fc.inPlane(o.plane, o.at));
+        body = "axis" in o ? shellBox(need(), o, f.thickness) : need().shell(f.thickness, (fc) => fc.inPlane(o.plane, o.at));
         break;
       }
     }
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
+    if (f.op === "combine") throw new Error(why.startsWith(name) ? why : `${name}: could not join ${f.tool} (${why}).`);
     throw new Error(why.startsWith("Step ") ? why : `${name}: the modeller refused it (${why}). Try a smaller size or a different edge.`);
   }
   return body!;
@@ -235,7 +353,7 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number): Shape3D {
 
 /** Builds a feature list into one solid, in inches. The first step that fails throws, naming itself. */
 export function runFeatures(list: readonly Feature[]): Shape3D {
-  const body = list.reduce<Shape3D | null>((b, f, i) => applyStep(b, f, i), null);
+  const body = list.reduce<Shape3D | null>((b, f, i) => applyStep(b, f, i, undefined, list[0]), null);
   if (!body) throw new Error("No features: start with a new part.");
   return body;
 }
@@ -252,21 +370,30 @@ export interface Replay<F extends Feature = Feature> { steps: StepResult<F>[]; /
 export function replay<F extends Feature>(list: readonly F[], opts: { upTo?: number } = {}): Replay<F> {
   const last = opts.upTo ?? list.length - 1;
   if (list.length > 0 && (last < 0 || last >= list.length)) throw new Error(`There is no step ${last + 1} in this list of ${list.length}.`);
-  const steps: StepResult<F>[] = [];
-  let body: Shape3D | null = null;
-  let broke = -1;
+  const result: Replay<F> = { steps: [], body: null };
   list.forEach((feature, i) => {
-    if (i > last) return void steps.push({ feature, status: "rolled back" });
-    if (broke >= 0) return void steps.push({ feature, status: "skipped", message: `Not built: step ${broke + 1} failed first.` });
-    try {
-      body = applyStep(body, feature, i);
-      steps.push({ feature, status: "ok", volume: measureVolume(body) });
-    } catch (e) {
-      broke = i;
-      steps.push({ feature, status: "broken", message: e instanceof Error ? e.message : String(e) });
-    }
+    if (i > last) result.steps.push({ feature, status: "rolled back" });
+    else replayStep(result, feature);
   });
-  return { steps, body };
+  return result;
+}
+
+/** Advance one part, committing only after the kernel has returned a measurable body. */
+export function replayStep<F extends Feature>(result: Replay<F>, feature: F, tool?: Shape3D): void {
+  const { steps } = result;
+  const previous = steps.at(-1);
+  if (previous?.status === "broken" || previous?.status === "skipped") {
+    const message = previous.status === "skipped" ? previous.message : "Not built: step " + steps.length + " failed first.";
+    steps.push({ feature, status: "skipped", message });
+    return;
+  }
+  try {
+    const body = applyStep(result.body, feature, steps.length, tool, steps[0]?.feature);
+    steps.push({ feature, status: "ok", volume: measureVolume(body) });
+    result.body = body;
+  } catch (e) {
+    steps.push({ feature, status: "broken", message: e instanceof Error ? e.message : String(e) });
+  }
 }
 
 const checkStep = (list: readonly Feature[], i: number) => {

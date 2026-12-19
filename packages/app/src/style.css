@@ -53,6 +53,29 @@ button.on { background: var(--accent); border-color: var(--accent); color: #fff;
 button kbd { font: 500 10.5px/1 var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 1px 3px; margin-left: 5px; }
 button.on kbd { color: #fff; border-color: rgba(255,255,255,0.5); }
 main { flex: 1; display: flex; min-height: 0; }
+.view-layout { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.view-columns { display: flex; flex: 1; position: relative; min-height: 0; }
+.flat-tools { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); background: var(--panel); }
+.flat-tools button[aria-pressed="true"] { background: var(--tint); border-color: var(--accent); }
+.flat-switch { display: none; gap: var(--s1); }
+.flat-panel { flex: 0 0 44%; min-width: 0; overflow: auto; padding: var(--s3); background: var(--panel); border-left: 1px solid var(--line); }
+.flat-panel h2 { margin: 0; font-size: 1rem; }
+.flat-panel p { margin: var(--s2) 0; }
+.flat-size { font-variant-numeric: tabular-nums; }
+.flat-panel svg { display: block; width: 100%; height: auto; max-height: min(36vh, 300px); margin: var(--s3) 0; overflow: visible; }
+.flat-panel svg path { fill: var(--tint); stroke: var(--ink); }
+.flat-panel svg line { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
+.flat-panel svg .down { stroke: var(--bad); stroke-dasharray: 2 4; }
+.flat-bends { margin: var(--s2) 0; padding: 0; list-style: none; color: var(--accent); }
+.flat-bends .down { color: var(--bad); }
+@media (max-width: 900px) {
+  .flat-switch { display: flex; }
+  .view-columns[data-narrow-flat="true"] .view { position: absolute; inset: 0; visibility: hidden; }
+  .flat-panel { flex: 1; display: flex; flex-direction: column; gap: var(--s2); border-left: 0; }
+  .flat-panel.narrow-hidden { display: none; }
+  .flat-panel > :not(svg) { flex: none; margin: 0; }
+  .flat-panel svg { min-height: 48px; max-height: min(15vh, 112px); margin: 0; }
+}
 .view { flex: 1; position: relative; min-width: 0; background: var(--stage); }
 .view canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .views, .nav { background: var(--glass); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shade); backdrop-filter: blur(6px); }
@@ -214,6 +237,7 @@ canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .timeline .shop .ask input { font: 13px/1.3 var(--ui); padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); margin-left: 6px; }
 .timeline .shop .ask .why input { width: 280px; }
 .timeline .shop .made p, .timeline .shop .refusal { margin: 0; padding: 4px 10px; font-size: 13px; }
+.timeline .shop .made:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .timeline .shop .refusal, .timeline .shop .warn { color: var(--bad); }
 /* UI step 4: the Renders panel. */
 .timeline .renders .ask { display: flex; gap: 12px; align-items: center; padding: 8px 10px; font-size: 13px; }
@@ -309,22 +333,29 @@ header .icon svg { width: 18px; height: 18px; }
 .toolbar .xbtn { min-width: 64px; }
 .toolbar .pair button.tool { border-radius: 6px; border-left: 1px solid transparent; }
 .toolbar .pair { margin-left: 0; gap: 2px; }
-.toolbar select[aria-label="Show"] { max-width: 120px; }
+.toolbar select[aria-label="Show"] { max-width: 160px; }
 .toolbar input[type=range] { width: 56px; }
 /* The Measure readout floats over the view's top left, so a long reading never grows the ribbon. */
 .toolbar .readout { position: absolute; left: 252px; top: calc(100% + 8px); margin: 0; padding: 5px 10px; white-space: nowrap; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--raised); font-variant-numeric: tabular-nums; }
 /* Fit the full ribbon at desktop widths where the controls would otherwise scroll. */
 @media (761px <= width <= 1500px) {
-  .toolbar .group { padding-inline: 4px; }
-  .toolbar button.tool { width: max-content; max-width: 68px; padding-inline: 2px; font-size: 11px; text-wrap: balance; }
-  .toolbar .xbtn { min-width: max-content; }
-  .toolbar select[aria-label="Show"] { max-width: 104px; }
+  .toolbar .group { padding-inline: 2px; }
+  .toolbar .group .items { gap: 1px; }
+  .toolbar button.tool { width: min-content; min-width: 44px; padding-inline: 1px; font-size: 11px; text-wrap: balance; }
+  /* Keep the three-word labels on two lines even in wider system fonts. */
+  .toolbar button[data-new-scratch], .toolbar button[data-shop] { width: 64px; }
+  .toolbar button[data-draw-plate] { width: 50px; }
+  .toolbar label { gap: 3px; font-size: 12px; }
+  .toolbar select { padding-inline: 3px; font-size: 12px; }
+  .toolbar select[aria-label="Show"] { max-width: 132px; }
 }
 /* Narrow windows (RESP-01): the ribbon's tools sit icon beside word in one scrolling row, so the side panel keeps its room. */
 @media (max-width: 760px) {
   .toolbar button.tool { flex-direction: row; min-height: 0; max-width: none; white-space: nowrap; gap: 5px; padding: 3px 7px; }
   .toolbar .group > .label { display: none; }
   .toolbar .readout { left: 8px; }
+  .timeline .shop .made { overflow: auto; overflow-wrap: anywhere; }
+  .timeline .shop .made pre { overflow: visible; }
 }
 /* Look A feedback (H0): the status line is a note over the view's bottom left, shown while it has words (4 s). */
 /* The live region stays in place and empty between notes, so screen readers keep following it; only a note with words is drawn. */
@@ -361,6 +392,8 @@ header .icon svg { width: 18px; height: 18px; }
 .sketcher-view .item.construction { stroke-dasharray: 0.15 0.1; stroke: var(--muted); }
 .sketcher-view .pt { fill: var(--panel); stroke: var(--accent); stroke-width: 0.04; cursor: grab; }
 .sketcher-view .pt.loose { fill: var(--accent); }
+.sketcher-view .item.fights, .sketcher-view .pt.fights { stroke: var(--bad); stroke-width: 0.075; }
+.sketcher-view .pt.fights { fill: var(--bad); }
 .sketcher-view .pt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sketch-card .solved { margin: 4px 0 0; font-size: 12.5px; }
 .sketch-card .solved.bad { color: var(--bad); }
@@ -389,7 +422,26 @@ header .icon svg { width: 18px; height: 18px; }
 .sizes-table .refusal { color: var(--bad); background: var(--badbg); border-radius: 6px; padding: 6px 9px; font-weight: 600; }
 /* C1: the Extrude dialog floats over the view while it is open, so its preview stays in sight. */
 .solid-readout { position: absolute; left: 8px; top: 8px; padding: 5px 10px; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r); font-variant-numeric: tabular-nums; pointer-events: none; }
-.solid-dialog { position: fixed; top: 150px; left: 16px; z-index: 20; display: grid; gap: 8px; width: 250px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel, #fff); box-shadow: 0 6px 24px #0003; }
+.solid-dialog {
+  --dialog-top: min(150px, 25dvh);
+  position: fixed;
+  top: var(--dialog-top);
+  left: var(--s4);
+  z-index: 20;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: min(250px, calc(100dvw - var(--s6)));
+  max-height: calc(100dvh - var(--dialog-top) - var(--s4));
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel, #fff);
+  box-shadow: 0 6px 24px #0003;
+}
 .solid-dialog header { font-weight: 700; }
-.solid-dialog label { display: grid; grid-template-columns: 80px 1fr; align-items: center; gap: 6px; }
+.solid-dialog label { display: grid; grid-template-columns: 80px minmax(0, 1fr); align-items: center; gap: 6px; }
+.solid-dialog label :is(input, select) { min-width: 0; }
 .solid-dialog footer { display: flex; gap: 8px; justify-content: flex-end; }

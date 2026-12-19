@@ -12,8 +12,8 @@ import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { checkDesign, SCHEMA, type Design } from "@gerarden-cad/core/design";
 import type { NamedSize } from "@gerarden-cad/core/sizes";
-import { isFromSketch, sketchesOf, type PlateFromSketch } from "@gerarden-cad/core/drawn";
-import { isEdgeStep, isReplayStep, useSolids, type ReplayStep } from "./solids/solids.tsx";
+import { isFromSketch, sketchesOf, type DrawnFlange, type DrawnStep, type PlateFromSketch } from "@gerarden-cad/core/drawn";
+import { isBoxStep, isReplayStep, useSolids, type ReplayStep } from "./solids/solids.tsx";
 import { checkDrawn, drawnParts, rectFrame, type Drawn, type DrawnMember, type DrawnPlate, platesOf, type RectFrame } from "@gerarden-cad/core/drawn";
 import { fraction } from "@gerarden-cad/core/units";
 import { worldBox } from "@gerarden-cad/core/part";
@@ -24,7 +24,7 @@ import { type Draft, type SaveAnswer, type SaveFor, type SaveForm, type Template
 import { Members, newMember } from "./member.tsx";
 import { newPlate, PATTERN, Sketch, type PickedOn, type PlateEd } from "./sketch.tsx";
 import { differs, drawingSizes, editor, sizedStep, type Ed, type Update } from "./boxes.tsx";
-import { dropWork, findWork, keepWork, type Work } from "./rescue.ts";
+import { DraftStorage, draftScope, hasWork, type Checkpoint, type DraftScope, type RescueOffer } from "./rescue.ts";
 import { ask, plainNames, serverWords, UNREACHABLE, WHO } from "./words.ts";
 import { type SolidMeasure, type StepOut } from "./panels/steps.tsx";
 import { Keys } from "./panels/chrome.tsx";
@@ -110,13 +110,25 @@ export function useApp() {
     setTemplatesErr(false);
     fetch("/api/templates").then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(setTemplates).catch(() => setTemplatesErr(true));
   };
-  const [draft, setDraft] = useState<Draft>({});
-  // END-RESULT steps 1 and 2: the drawn plates and members as changed, one list in the order drawn, as the design file
-  // keeps it (null: as the open version has them). A drawn part's place in it is its place in the view, so a plate drawn
-  // after a member never takes the member's place (QA CODE-03).
-  const [drawnDraft, setDrawnDraft] = useState<Drawn[] | null>(null);
-  // Named sizes changed in the Sizes table and not saved yet (D5).
-  const [sizesDraft, setSizesDraft] = useState<NamedSize[] | null>(null);
+  const active = designs[pick];
+  const empty = useMemo(() => ({ entry: active, scope: Symbol(), draft: {} as Draft, drawn: null as Drawn[] | null, sizes: null as NamedSize[] | null, restored: undefined as Checkpoint | undefined, imported: false }), [active]);
+  const [edited, setEdited] = useState(empty);
+  // A render after selection already sees the new design's empty draft, even before effects run.
+  const edits = edited.scope === empty.scope ? edited : empty;
+  const { draft, drawn: drawnDraft, sizes: sizesDraft } = edits;
+  const latestEdits = useRef(edits);
+  latestEdits.current = edits;
+  const updateEdits = (update: (work: typeof edits) => typeof edits) => {
+    const current = latestEdits.current;
+    if (current.scope !== empty.scope) return;
+    const next = update(current);
+    latestEdits.current = next;
+    setEdited(next);
+  };
+  const setDraft = (next: Draft) => updateEdits((w) => ({ ...w, draft: next, imported: false }));
+  const setDrawnDraft = (next: Drawn[] | null | ((cur: Drawn[] | null) => Drawn[] | null)) =>
+    updateEdits((w) => ({ ...w, imported: false, drawn: typeof next === "function" ? next(w.drawn) : next }));
+  const setSizesDraft = (next: NamedSize[] | null) => updateEdits((w) => ({ ...w, sizes: next, imported: false }));
   // The plate, member and frame being drawn, with what was typed for each (QA BUG-04): kept here, so a tab change, a pick
   // in the 3D view, a menu jump or a timeline step never drops one; anything that would is asked first.
   const [plateEd, setPlateEd] = useState<PlateEd | null>(null);
@@ -172,9 +184,8 @@ export function useApp() {
     if (el && !(el as HTMLButtonElement).disabled) el.focus();
   }, [focusTick]);
   const carry = useRef<Drawn[] | null>(null);
-  const active = designs[pick];
   useEffect(() => {
-    setDraft({}); setDrawnDraft(null); setSizesDraft(null); setChanged(null); setShopping(false); setRendering(false); setMenu(null); setPreview(null);
+    setChanged(null); setShopping(false); setRendering(false); setMenu(null); setPreview(null);
     const sent = carry.current, now = (active?.design as { drawn?: Drawn[] } | undefined)?.drawn ?? [];
     carry.current = null;
     const on = <E extends Ed<Drawn>,>(e: E | null): E | null => {
@@ -191,9 +202,87 @@ export function useApp() {
   const base = designs[pick]?.design as { customer?: string; item?: string; template?: string; params?: Record<string, unknown>; drawn?: Drawn[]; sizes?: NamedSize[] } | undefined;
   // Autosave (pain points row 2): unsaved changes are kept in this browser as they are made; after a crash the next open offers them back.
   const rescueKey = `${designs[pick]?.name ?? ""}|${designs[pick]?.saved ?? ""}`;
-  const [rescue, setRescue] = useState<Work | null>(null);
-  useEffect(() => { setRescue(designs[pick] ? findWork(localStorage, rescueKey) : null); }, [rescueKey]);
-  useEffect(() => { keepWork(localStorage, rescueKey, { draft, drawn: drawnDraft, sizes: sizesDraft }); }, [draft, drawnDraft, sizesDraft]);
+  const [storage] = useState(() => new DraftStorage());
+  const [identified, setIdentified] = useState<{ selection: symbol; scope: DraftScope }>();
+  const scope = identified?.selection === empty.scope ? identified.scope : undefined;
+  const [loaded, setLoaded] = useState<{ initial: typeof edits; offer: RescueOffer | null }>();
+  const [readFailed, setReadFailed] = useState<symbol>();
+  const [cleanupError, setCleanupError] = useState<{ entry?: Entry; message: string }>();
+  const rescue = loaded?.initial === edits ? loaded.offer : null;
+  const writer = useMemo(() => Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"), [empty]); // CAD: four words form a 128-bit draft writer ID
+  const generation = useRef(0);
+  const capture = (work: typeof edits): Checkpoint | null => {
+    if (!scope || !work.entry || work.imported || !hasWork(work)) return null;
+    const { slot } = scope;
+    return { slot, id: writer + ":" + ++generation.current,
+      bytes: JSON.stringify({ draft: work.draft, drawn: work.drawn, sizes: work.sizes }) };
+  };
+  const checkpoint = useMemo(() => capture(edits), [edits, scope]);
+  const captures = useRef(new WeakMap<typeof edits, Checkpoint>());
+  const acceptedDraft = useRef<typeof edits | undefined>(undefined);
+  if (checkpoint) captures.current.set(edits, checkpoint);
+  const [receipt, setReceipt] = useState<{ checkpoint: Checkpoint; strict: boolean }>();
+  const durableDraft = !saving && ![plateEd, memberEd, frameEd].some((editor) => differs(editor)) && receipt?.checkpoint === checkpoint && receipt.strict ? checkpoint.id : undefined;
+  const draftUnavailable = !durableDraft && ((receipt?.checkpoint === checkpoint && !receipt.strict) || readFailed === empty.scope);
+  useLayoutEffect(() => {
+    if (!active) return;
+    let current = true;
+    const initial = latestEdits.current;
+    void draftScope(active).then((scope) => {
+      if (!current) return null;
+      setIdentified({ selection: empty.scope, scope });
+      return storage.read(scope);
+    }).then((offer) => {
+      if (current && latestEdits.current === initial && !hasWork(initial)) setLoaded({ initial, offer });
+    }, () => { if (current) setReadFailed(empty.scope); });
+    return () => { current = false; };
+  }, [active]);
+  useLayoutEffect(() => {
+    if (!checkpoint || acceptedDraft.current === edits) return;
+    let current = true;
+    const acknowledge = (strict: boolean) => {
+      if (current && latestEdits.current === edits) setReceipt({ checkpoint, strict });
+    };
+    void storage.write(checkpoint, !!edits.entry?.saved).then(acknowledge, () => acknowledge(false));
+    return () => { current = false; };
+  }, [checkpoint]);
+  function clearRescue(expected: Checkpoint, message: string, afterSave = false, restored?: Checkpoint) {
+    const entry = afterSave ? undefined : active;
+    const failed = () => setCleanupError({ entry, message });
+    void storage.clear(expected, restored, !!active?.saved).then((done) => { if (!done) failed(); }, failed);
+  }
+
+  async function restoreRescue() {
+    if (!rescue || !scope || latestEdits.current !== edits) return;
+    if (rescue.kind === "unbound") {
+      if (!window.confirm("This older draft's source revision cannot be verified. Apply it as unsaved changes to the open design?")) return;
+      // Recheck eligibility in case another tab saved a checkpoint while the warning was open.
+      let current: RescueOffer | null;
+      try { current = await storage.read(scope); } catch {
+        if (latestEdits.current === edits) {
+          setLoaded({ initial: edits, offer: null });
+          setReadFailed(empty.scope);
+        }
+        return;
+      }
+      if (latestEdits.current !== edits) return;
+      if (current?.kind !== "unbound" || JSON.stringify(current.work) !== JSON.stringify(rescue.work)) {
+        setLoaded({ initial: edits, offer: current });
+        return;
+      }
+    }
+    if (latestEdits.current !== edits) return;
+    const { draft, drawn, sizes } = rescue.work;
+    updateEdits(() => ({ ...empty, draft: draft as Draft, drawn: drawn as Drawn[] | null,
+      sizes: (sizes ?? null) as NamedSize[] | null, restored: rescue.kind === "verified" ? rescue.checkpoint : undefined,
+      imported: rescue.kind === "unbound" }));
+  }
+  function discardRescue() {
+    if (rescue?.kind !== "verified" || latestEdits.current !== edits) return;
+    // A new empty identity invalidates the offer and any late read for it.
+    updateEdits(() => ({ ...empty }));
+    clearRescue(rescue.checkpoint, "The browser could not confirm that the draft was discarded.");
+  }
   // The template's settings, each with the words on its box: a refusal names a setting as its box does (UX-04, final review).
   const info = templates.find((t) => t.id === base?.template);
   const settings = info?.params ?? [];
@@ -213,8 +302,9 @@ export function useApp() {
   const savedPlates = useMemo(() => platesOf(savedDrawn), [savedDrawn]);
   const savedMembers = useMemo(() => membersOf(savedDrawn), [savedDrawn]);
   const sketches = useMemo(() => sketchesOf(drawn), [drawn]);
-  // Solid steps count with sketches so their edits use the same Save flow.
-  const sketchesChanged = drawnDraft !== null && (JSON.stringify(sketches) !== JSON.stringify(sketchesOf(savedDrawn)) || JSON.stringify(drawn.filter(isReplayStep)) !== JSON.stringify(savedDrawn.filter(isReplayStep)));
+  // Timeline features count with sketches so their edits use the same Save flow.
+  const timelineFeature = (step: DrawnStep) => step.kind === "flange" || isReplayStep(step);
+  const sketchesChanged = drawnDraft !== null && (JSON.stringify(sketches) !== JSON.stringify(sketchesOf(savedDrawn)) || JSON.stringify(drawn.filter(timelineFeature)) !== JSON.stringify(savedDrawn.filter(timelineFeature)));
   const drawnChanged = drawnDraft !== null && JSON.stringify(plates) !== JSON.stringify(savedPlates);
   const membersChanged = drawnDraft !== null && JSON.stringify(members) !== JSON.stringify(savedMembers);
   const sizesChanged = sizesDraft !== null && JSON.stringify(sizesDraft) !== JSON.stringify(base?.sizes ?? []);
@@ -235,14 +325,17 @@ export function useApp() {
   // The marker belongs to the draft and design it was set on, so an edit puts it back at once; an effect that reset it ran up to a second late on a busy PC and wiped a marker picked just after an edit.
   const [markerAt, setMarkerAt] = useState<{ m: number; draft: unknown; pick: number } | null>(null);
   const marker = markerAt && markerAt.draft === drawnDraft && markerAt.pick === pick ? markerAt.m : null;
-  const setMarker = (m: number | null) => setMarkerAt(m === null ? null : { m, draft: drawnDraft, pick });
+  const setMarker = (m: number | null) => {
+    if (preview?.kind === "combine") setPreview(null);
+    setMarkerAt(m === null ? null : { m, draft: drawnDraft, pick });
+  };
   const rolled = marker !== null && marker < drawn.length ? marker : undefined;
   const [preview, setPreview] = useState<ReplayStep | null>(null);
   // Reopening the same step starts a new dialog, while typing only updates its preview.
   const [solidDialogKey, setSolidDialogKey] = useState(0);
-  const edgeView = useRef<Drawn[] | null>(null);
+  const boxView = useRef<Drawn[] | null>(null);
   const openSolid = (step: ReplayStep) => {
-    edgeView.current = isEdgeStep(step) ? drawn : null;
+    boxView.current = isBoxStep(step) ? drawn : null;
     setSolidDialogKey((key) => key + 1);
     setPreview(step);
   };
@@ -254,7 +347,7 @@ export function useApp() {
     const unchanged = rolled === undefined && JSON.stringify(next) === JSON.stringify(drawn);
     modelled.acceptPreview(unchanged ? drawn : next);
     if (!unchanged) {
-      if (preview && isEdgeStep(preview)) edgeView.current = next;
+      if (preview && isBoxStep(preview)) boxView.current = next;
       setDrawnDraft(next);
     }
   };
@@ -295,10 +388,11 @@ export function useApp() {
     return () => w.removeEventListener("message", answer);
   }, [revision]);
   const currentSteps = built.revision === revision ? built.model?.steps : undefined;
+  const folded = currentSteps ? modelled.folded : undefined;
   if (built.model) lastGood.current = { model: built.model, pick: built.pick };
   const refused = changes && built.err ? plainNames(built.err, settings) : "";
-  const model = built.model ?? (refused ? lastGood.current?.model ?? null : null);
   const modelPick = built.model ? built.pick : lastGood.current?.pick;
+  const model = modelPick === pick ? built.model ?? (refused ? lastGood.current?.model ?? null : null) : null;
   // Where a new plate or member starts (QA UX-03): 6 in past the right-hand end of every part built, the drawn ones
   // included, so it runs into nothing. The template's parts come from the model built for this design (a design from
   // scratch has none: the model on hand can still be the design open before, X 86 after a bed); the drawn parts are
@@ -325,7 +419,6 @@ export function useApp() {
     rightOf([...(kind !== "plate" && plateEd ? [plateEd.item] : []), ...(kind !== "member" && memberEd ? [memberEd.item] : []), ...(kind !== "frame" ? frameTubes : [])]));
   /** The design's drawn parts without the one an editor started from: what its part is checked beside. */
   const besides = (e: Ed<Drawn> | null) => (e?.orig ? drawn.filter((d) => d !== e.orig) : drawn);
-  const plateOthers = useMemo(() => besides(plateEd), [drawn, plateEd?.orig]);
   const memberOthers = useMemo(() => besides(memberEd), [drawn, memberEd?.orig]);
   // A frame from a rectangle (WORKLIST C4): its four tubes, checked beside the rest, or why they cannot be made.
   const frameMade = useMemo(() => {
@@ -336,6 +429,7 @@ export function useApp() {
   const pending = changes + [plateEd, memberEd, frameEd].filter((e) => differs(e)).length;
   /** Before the open design is left (another design, a version, a file, a new design): asked when anything would be lost. */
   function mayLeave(): boolean {
+    if (saving) return false;
     return pending === 0 || window.confirm(`Leave without saving? ${pending} unsaved change${pending === 1 ? "" : "s"} will be lost.`);
   }
   /** Before a part being drawn is closed or replaced: asked when something was done to it. */
@@ -393,6 +487,13 @@ export function useApp() {
     if (at >= 0 && items.length === 1) updated.current.set(items[0]!, orig!);
     inSight.current = items.map((_, k) => `drawn.${from + k + 1}`);
   }
+  const reverseFlange = (flange: DrawnFlange) => {
+    const steps: DrawnStep[] = drawn;
+    if (drawHeld || saving || !steps.includes(flange)) return;
+    const way = flange.way === "up" ? "down" : "up";
+    setDrawnDraft(steps.map((step) => step === flange ? { ...flange, way } : step) as Drawn[]);
+    say(`${flange.name} bends ${way}`);
+  };
   const takeOut = (d: Drawn) => { say(`${d.name} taken out`); setDrawnDraft(drawn.filter((x) => x !== d)); focusLater(drawButton(d.kind === "member" ? "member" : "plate")); };
   /**
    * Undo every unsaved change. An editor on a part updated since the version opened stays an edit of that part as the
@@ -400,6 +501,7 @@ export function useApp() {
    * not have draws a new part (QA BUG-05).
    */
   const undoAll = () => {
+    if (preview?.kind === "combine") setPreview(null);
     const back = <E extends Ed<Drawn>,>(e: E | null): E | null => {
       if (!e?.orig) return e;
       let o: Drawn | undefined = e.orig;
@@ -407,7 +509,8 @@ export function useApp() {
       return o === e.orig ? e : { ...e, orig: o ?? null };
     };
     setPlateEd((e) => back(e)); setMemberEd((e) => back(e));
-    setDraft({}); setDrawnDraft(null); setSizesDraft(null); dropWork(localStorage, rescueKey);
+    updateEdits(() => ({ ...empty }));
+    if (checkpoint) clearRescue(checkpoint, "The browser could not confirm that the draft was discarded.", false, edits.restored);
   };
   // The parts being drawn, shown in the view as ghosts (QA UX-01), made by the worker; the newest ask is the one kept.
   const ghostList = useMemo(() => [...(plateEd ? [plateEd.item] : []), ...(memberEd ? [memberEd.item] : []), ...frameMade.ms], [plateEd?.item, memberEd?.item, frameMade]);
@@ -436,12 +539,18 @@ export function useApp() {
   async function saveVersion(by: string, why: string, as?: SaveFor): Promise<SaveAnswer> {
     setSaving(true);
     const sent = drawn;
+    const submitted = edits;
+
     // The server's answer, or its refusal in plain words (QA M19): unreachable, a page of markup, plain text.
     const a: SaveAnswer = await ask<SaveAnswer>("/api/save", {
       from: base, params: draft, ...(drawnChanged || membersChanged || sketchesChanged ? { drawn: sent } : {}), ...(sizesChanged ? { sizes: sizesDraft } : {}), by, why, ...(firstSave ? { first: true } : {}), ...(as ? { as } : {}),
     });
     // A refusal names a setting, or who it is for, as its box does (UX-04, final review).
     if (!a.ok) { setSaving(false); return { ...a, refusal: plainNames(a.refusal ?? "", [...settings, ...WHO]) }; }
+    acceptedDraft.current = submitted;
+    const acceptedCheckpoint = captures.current.get(submitted);
+    if (acceptedCheckpoint) clearRescue(acceptedCheckpoint, "The design was saved, but the browser could not confirm draft cleanup.", true, submitted.restored);
+    const sameSubmission = () => latestEdits.current === submitted;
     let d: Entry[], savedIndex: number;
     try {
       const r = await fetch("/api/designs");
@@ -450,11 +559,16 @@ export function useApp() {
       savedIndex = d.findIndex((x) => x.saved === a.saved);
       if (!a.saved || savedIndex < 0) throw new Error("saved version missing from list");
     } catch {
+      if (sameSubmission()) updateEdits(() => ({ ...empty }));
       setSaving(false);
       setList((s) => ({ ...s, error: `Saved as ${a.version ?? "the next version"}, but the app could not get the list of designs back from its server. Reload the page to open it.` }));
       return a;
     }
-    dropWork(localStorage, rescueKey);
+    if (!sameSubmission()) {
+      setSaving(false);
+      setList((s) => ({ ...s, error: `Saved as ${a.version ?? "the next version"}. Newer unsaved changes are still on the source design.` }));
+      return a;
+    }
     carry.current = sent;
     const extra = designs.filter((x) => x.name.endsWith("(opened)"));
     const all = [...d, ...extra];
@@ -561,21 +675,25 @@ export function useApp() {
     // A design that cannot be built leaves nothing of the piece before it on screen.
     if (!model) { viewer.current?.show([]); return; }
     const fresh = shownPick.current !== pick;
-    const keepExplode = !fresh && edgeView.current === drawn;
+    const keepExplode = !fresh && boxView.current === drawn;
     shownPick.current = pick;
     stopPlay();
     if (!keepExplode) { setApart(0); apartRef.current = 0; }
     setMeasured(null); setTip(null);
-    viewer.current?.show([...model.shown, ...modelled.shown], !fresh, model.side);
+    const shown = model.shown.map((part) => {
+      const replacement = folded?.find(({ mesh }) => mesh.id === part.mesh.id);
+      return replacement ? { ...part, mesh: replacement.mesh } : part;
+    });
+    viewer.current?.show([...shown, ...modelled.shown], !fresh, model.side);
     if (keepExplode) viewer.current?.explode(apartRef.current);
     if (fresh) { setSelected(null); setOnly(""); setOpened(new Set()); setHidden(new Set()); inSight.current = null; }
     else { viewer.current?.select(selected); viewer.current?.hide(hidden); viewer.current?.isolate(only || null, xray); }
     // A part just made: in sight, or the view frames it (QA UX-01).
     const roles = inSight.current, ids = roles ? model.parts.filter((p) => roles.includes(p.role)).map((p) => p.id) : [];
     if (ids.length) { inSight.current = null; viewer.current?.keepInSight(ids); }
-  }, [model, modelled.shown]);
+  }, [model, modelled.shown, folded]);
   useEffect(() => {
-    if (!preview && !modelled.pending && built.revision === revision) edgeView.current = null;
+    if (!preview && !modelled.pending && built.revision === revision) boxView.current = null;
   }, [preview, modelled.pending, built.revision, revision]);
   // Hidden, picked and show-only reach the view as the click is handled, not after the next frame: on a busy PC that frame
   // is late and the view lagged the tree's eyes and the X-ray button (found on Dave's PC, 13 Dec 2026). A new model
@@ -588,10 +706,8 @@ export function useApp() {
   // by its name, as the part menu finds a drawn part (QA review R5).
   const ownCopy = plateEd?.orig && !isNewEd(plateEd) ? model?.parts.find((p) => /^drawn\.\d+$/.test(p.role) && p.where === plateEd.orig!.name)?.id ?? null : null;
   useLayoutEffect(() => { viewer.current?.pickFace(facing, ownCopy); if (!facing) faceThen.current = null; }, [facing, ownCopy]);
-  // Picking a face is for the plate on show: it stops when another tab opens, the sketch closes or New from scratch covers
-  // it, or another plate's editor takes its place (D1 review R3: a hidden click moved the plate, and picking carried over
-  // to the plate of the next design).
-  useLayoutEffect(() => { setFacing(false); }, [tab, starting !== null, plateEd?.start]);
+  // Face picking ends when the design, panel or editor changes. A solid preview can show geometry that is not committed.
+  useLayoutEffect(() => { setFacing(false); }, [active, tab, starting !== null, plateEd?.start, preview !== null]);
   useLayoutEffect(() => { viewer.current?.select(selected); }, [selected]);
   useLayoutEffect(() => { viewer.current?.isolate(only || null, xray); }, [only, xray, model]);
   useEffect(() => { viewer.current?.dims(sizes); }, [sizes, model]);
@@ -695,7 +811,7 @@ export function useApp() {
     { label: "Show everything", run: () => { setOnly(""); setHidden(new Set()); } },
   ] : [];
 
-  return { acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changed, changes, commit, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plateOthers, plates, play, playing, quick, refused, rendering, rescue, rescueKey, resolveDrawing, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setRescue, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, modelled, openSolid, preview, setPreview, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, toggle, undoAll, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
+  return { acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changed, changes, commit, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, modelled, openSolid, preview, setPreview, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, toggle, undoAll, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
 }
 
 export type Ctx = ReturnType<typeof useApp>;

@@ -4,7 +4,7 @@ import { Keys, Mark } from "../panels/chrome.tsx";
 import type { Ctx } from "../state.tsx";
 
 export function TopBar({ c }: { c: Ctx }) {
-  const { bad, dark, designs, keys, mayLeave, model, openErr, openFile, params, pick, setDark, setFinding, setKeys, setPick, template } = c;
+  const { bad, dark, designs, keys, mayLeave, model, openErr, openFile, params, pick, saving, setDark, setFinding, setKeys, setPick, template } = c;
   return (
       <header>
         <h1 class="sr-only">Ivaldi CAD</h1>
@@ -13,7 +13,7 @@ export function TopBar({ c }: { c: Ctx }) {
           <span class="word">Ivaldi <span class="cad">CAD</span></span>
           <span class="by">by Ergane Group</span>
         </span>
-        <select aria-label="Design" value={pick} onChange={(e) => {
+        <select aria-label="Design" disabled={saving} value={pick} onChange={(e) => {
           const el = e.target as HTMLSelectElement, i = Number(el.value);
           if (i !== pick && mayLeave()) setPick(i); else el.value = String(pick);
         }}>

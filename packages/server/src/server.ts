@@ -7,7 +7,7 @@ import path from "node:path";
 import { timeline } from "./timeline.ts";
 import { solidsOf } from "./solids.ts";
 import { SCHEMA, checkSketch, type DrawnSketch, type DrawnStep, bar, bedPlatform, checkDesign, consoleCase, Refusal, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
-import { dataDir, history, journalFile } from "./journal.ts";
+import { dataDir, hashOf, history, jobName, journalFile, readJournal, type Entry } from "./journal.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const DIST = path.join(ROOT, "packages/app/dist");
@@ -108,6 +108,62 @@ function saved(): { name: string; design: Design; saved: string }[] {
 }
 
 const HOUSE = "House template";
+
+type DesignRecord = { design?: Design; sha256?: string; from?: { version?: string; sha256?: string } };
+
+/** This evidence is optional. An unreadable, incomplete or legacy record cannot change the Save outcome. */
+function linkedJobRecord(design: Design): Entry[] {
+  try {
+    const { entries, bad, chain } = readJournal(jobName(design));
+    return chain.ok && !bad.length ? entries : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Prove the latest recorded revision descends from the exact source, without trusting version labels or file dates. */
+function interveningRevision(source: Design): { latest: string; cursor: number; tail: string } | undefined {
+  const entries = linkedJobRecord(source);
+  const tail = entries.at(-1);
+  if (!tail?.prev) return;
+  const sourceHash = hashOf(source);
+  const lineage = new Map<string, string>();
+  const recorded = new Set<string>();
+  let latest: { version: string; sha256: string } | undefined;
+  for (const entry of entries) {
+    if (entry.kind !== "design" || entry.item !== source.item) continue;
+    const record = entry.data as DesignRecord | null;
+    const d = record?.design;
+    if (d?.customer !== source.customer || d?.job !== source.job || d?.item !== source.item) continue;
+    if (!entry.prev || !record?.sha256 || entry.version !== d.version || record.sha256 !== hashOf(d)) return;
+    const { sha256, from } = record;
+    recorded.add(sha256);
+    const hasParent = from?.version && from.sha256 && lineage.get(from.sha256) === from.version;
+    latest = hasParent ? { version: entry.version, sha256 } : undefined;
+    if (hasParent || (sha256 === sourceHash && entry.version === source.version)) lineage.set(sha256, entry.version);
+  }
+  if (!latest || latest.version === source.version) return;
+  try {
+    const available = saved().filter(({ design: d }) =>
+      same(d.customer, source.customer) && same(d.job, source.job) && same(d.item, source.item))
+      .map(({ design }) => hashOf(design));
+    // A hand-copied file or a missing latest file makes the catalogue's order uncertain.
+    if (available.includes(latest.sha256) && available.every((hash) => recorded.has(hash))) {
+      return { latest: latest.version, cursor: entries.length, tail: hashOf(tail) };
+    }
+  } catch {
+    // The notice is optional even if the catalogue cannot be read.
+  }
+}
+
+/** The new design must immediately follow the snapshot, with the same source and actual saved contents. */
+function confirmedSave(source: Design, saved: unknown, prior: { cursor: number; tail: string }): boolean {
+  const entries = linkedJobRecord(source);
+  const entry = entries[prior.cursor];
+  const record = entry?.data as DesignRecord | null | undefined;
+  return entry?.kind === "design" && entry.item === source.item && hashOf(entries[prior.cursor - 1]) === prior.tail
+    && record?.from?.version === source.version && record.from.sha256 === hashOf(source) && record.sha256 === hashOf(saved);
+}
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
@@ -287,9 +343,12 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse): Promis
     for (const k of Object.keys(o.params)) if (!t.params.some((p) => p.name === k)) throw new Refusal(`The ${t.title.toLowerCase()} has no setting called "${k}".`);
     // A plate made from a sketch is saved only when the sketch is fully sized (the WASM loads only if there is such a plate).
     if (Array.isArray(o.drawn) && o.drawn.some((d) => d && typeof d === "object" && "sketch" in d)) o.drawn = await (await import("@gerarden-cad/solver")).checkSketchesSized(o.drawn as DrawnStep[]);
+    const prior = first ? undefined : interveningRevision(old);
     const a = cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, { folder: cli.designFolder(old), ...(first ? { first } : {}) }, o.drawn, o.sizes as never);
     const { file, ...rest } = a.json;
-    json(res, 200, { ok: true, ...rest, saved: path.relative(dataDir(), String(file)).split(path.sep).join("/"), text: a.text });
+    const intervening = prior && a.json.from === old.version && confirmedSave(old, a.json.design, prior)
+      ? prior.latest : undefined;
+    json(res, 200, { ok: true, ...rest, ...(intervening ? { intervening } : {}), saved: path.relative(dataDir(), String(file)).split(path.sep).join("/"), text: a.text });
   } catch (e) {
     if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
     else { console.error(`Ivaldi CAD server: a save failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The save failed on this computer; nothing was written. Try again; if it keeps happening, tell Dave." }); }

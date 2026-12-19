@@ -17,6 +17,8 @@ function drawnTitle(step: Extract<DrawnStep, { kind: "plate" | "member" }>, reso
     : `${shown.stock} from ${shown.from.map(drawnInches).join(", ")} to ${shown.to.map(drawnInches).join(", ")}; click to edit`;
 }
 
+const partName = (value: unknown) => typeof value === "string" && value.trim() ? value : "(missing part)";
+
 export function Timeline({ c }: { c: Ctx }) {
   const { askSteps, canCompare, changed, changes, design, designs, draft, drawHeld, drawn, mayLeave, model, openMember, openPlate, openSolid, params, pick, rendering, resolveDrawing, rolled, setChanged, setMarker, setPick, setRendering, setShopping, setSteps, shopFrom, shopping, steps, template, versions, whatChanged } = c;
   const rows: DrawnStep[] = drawn;
@@ -51,14 +53,28 @@ export function Timeline({ c }: { c: Ctx }) {
               : result?.message ? `${result.message} ` : st?.why ? `${st.why}. ` : state === "off" ? "Turned off. " : "";
             const solidText = solid ? `${solidLabel[d.kind]}: ${d.name}${state === "pending" ? " (checking)" : state === "unavailable" ? " (result unavailable)" : ""}` : "";
             const solidClass = `step drawn extrude-step ${state}${later ? " later" : ""}`;
+            const currentFlange = d.kind === "flange" && c.currentSteps?.[i]?.state === "built" ? d : undefined;
+            const sheet = currentFlange && model?.parts.find((part) => part.where === currentFlange.plate);
+            const bend = sheet?.shape === "sheet" ? sheet.sheetMetal?.flat.bends.find(({ edge }) => edge === currentFlange?.edge) : undefined;
+            const folded = sheet && c.modelled.folded?.some((part) => part.mesh.id === sheet.id);
+            const bendNote = sheet?.shape === "sheet" ? sheet.sheetMetal?.bendNote : undefined;
+            const foldStatus = folded ? `Folded preview. ${bendNote ?? ""}`
+              : c.modelled.pending ? "Building folded preview."
+              : "The folded shape is unavailable in the preview. Use the timeline marker to inspect the part before the bend.";
             return d.kind === "sketch"
               ? <li {...mark} class={`step drawn sketch-step ${state}${later ? " later" : ""}`} title={`${why}Sketch on the ${d.plane}: ${Object.keys(d.points).length} points; open the Sketch tab to edit`}><Icon name="sketch" />Sketch: {d.name}</li>
+              : d.kind === "combine"
+              ? <li {...mark} class={solidClass} title={why + "Join " + partName(d.tool) + " into " + partName(d.into)}><Icon name="plate" />{solidText}</li>
               : solid
               ? <li><button {...mark} class={solidClass} disabled={drawHeld || d.off} title={`${why}${solidTitle(d)}; click to edit`} onClick={() => { setMarker(null); openSolid(d); }}><Icon name="plate" />{solidText}</button></li>
               : d.kind === "plate"
               ? <li><button {...mark} class={`step drawn ${state}${later ? " later" : ""}`} title={why + titles[i]} onClick={() => openPlate(d)}><Icon name="plate" />Plate: {d.name}</button></li>
               : d.kind === "flange"
-              ? <li {...mark} class={`step drawn ${state}${later ? " later" : ""}`} title={`${why}Bends ${d.plate}. The folded shape is unavailable in the preview.`}><Icon name="plate" />Flange: {d.name}</li>
+              ? <li {...mark} class={`step drawn ${state}${later ? " later" : ""}`} title={`${why}Bends ${d.plate}.${state === "built" ? ` ${foldStatus}` : ""}`}>
+                  <Icon name="plate" />Flange: {d.name}{bend ? ` · ${bend.way} ${bend.angle}°` : ""}
+                  {!d.off && !later && <button aria-label={`Reverse ${d.name}`} title="Reverse the bend direction"
+                    disabled={drawHeld || c.saving || state !== "built"} onClick={() => c.reverseFlange(d)}>Reverse</button>}
+                </li>
               : <li><button {...mark} class={`step drawn member ${state}${later ? " later" : ""}`} title={why + titles[i]} onClick={() => openMember(d)}><Icon name="member" />Member: {d.name}</button></li>;
           })}
           {drawn.length > 0 && <li class="rollback"><label>Show the piece after <select aria-label="Roll back to" value={rolled ?? drawn.length} onChange={(e) => { const n = Number((e.target as HTMLSelectElement).value); setMarker(n >= drawn.length ? null : n); }}>
