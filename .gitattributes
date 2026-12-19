@@ -4,4 +4,5 @@ tests/fixtures/d2/** -text
 precedents/** -text
 tools/fonts/** -text
 packages/core/src/rules/*.json -text
+packages/core/test/old-files/6-flanges.json -text
 tests/fixtures/rules-gerarden-v1/** -text

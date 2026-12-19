@@ -1,0 +1,156 @@
+// C5: two 9 cubic inch boxes sharing 4.5 cubic inches.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
+import type http from "node:http";
+import { SCHEMA, sketchTools as T, canMove, v, walk, type Design } from "@gerarden-cad/core";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Solid } from "replicad";
+import type { SolidOut } from "../src/solids.ts";
+
+const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-combine-"));
+process.env.IVALDI_DATA = data;
+process.env.IVALDI_BACKUP = "off";
+const { start } = await import("../src/server.ts");
+let server: http.Server, base = "";
+before(async () => { server = await start(0); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
+after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true }); });
+
+const ask = (o: unknown, route = "solids") => fetch(`${base}/api/${route}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(o) });
+function rectangle(name: string, x: number) {
+  const profile = T.rectangle(T.newSketch(name, "front", [x, 0, 0]), [0, 0], [2, 3]).sketch;
+  Object.assign(profile.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } });
+  return profile;
+}
+const sk = rectangle("S1", 0);
+const design = (drawn: unknown[]) => ({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn });
+const foot = { kind: "extrude", name: "Foot", sketch: "S1", distance: 1.5 };
+
+const offsetBox = (x: number) => rectangle("S2", x);
+const tool = { ...foot, name: "Pad", sketch: "S2" };
+const join = { kind: "combine", name: "Union", into: "Foot", tool: "Pad", op: "join" } as const;
+const boxes = (x = 1) => [sk, foot, offsetBox(x), tool];
+
+async function replay(drawn: unknown[], marker?: number): Promise<SolidOut[]> {
+  const r = await ask({ design: design(drawn), marker });
+  const body = await r.json();
+  assert.equal(r.status, 200, body.refusal);
+  return body.solids;
+}
+
+function both(solids: SolidOut[]) {
+  assert.deepEqual(solids.map((s) => s.name), ["Foot", "Pad"]);
+  for (const s of solids) {
+    assert.ok(Math.abs(s.volume - 9) < 1e-6);
+    assert.ok(Math.abs(s.weightLb - 9 * v("STEEL_DENSITY")) < 1e-6);
+    assert.ok(s.mesh.indices.length);
+    assert.equal(s.consumed, undefined);
+  }
+}
+
+test("Combine joins overlapping boxes under the target name and counts their union once", async () => {
+  const solids = await replay([...boxes(), join]);
+  assert.deepEqual(solids.map((s) => s.name), ["Foot"]);
+  assert.ok(Math.abs(solids[0]!.volume - 13.5) < 1e-6);
+  assert.ok(Math.abs(solids[0]!.weightLb - 13.5 * v("STEEL_DENSITY")) < 1e-6);
+  assert.deepEqual(solids[0]!.steps.map((s) => s.sourceName), ["Foot", "Union"]);
+  assert.equal(solids[0]!.steps[1]!.status, "ok");
+});
+
+test("Combine restores both bodies when suppressed or rolled back, then consumes once", async () => {
+  const steps = [...boxes(), join];
+  const list = walk(design(steps) as Design).drawn;
+  assert.throws(() => canMove(list, 4, 3), /Union.*after Pad/);
+  assert.throws(() => canMove(list, 1, 5), /Foot.*before Union/);
+  const built = await replay(steps);
+  both(await replay(steps, 4));
+  both(await replay([...boxes(), { ...join, off: true }]));
+  assert.deepEqual(await replay(steps), built);
+  assert.equal(built[0]!.consumed?.[0]?.steps[0]?.sourceName, "Pad");
+  const waiting = walk(design([sk, foot, offsetBox(1), { ...tool, off: true }, join]) as Design);
+  assert.equal(waiting.infos.at(-1)?.waitsOn, "Pad");
+});
+
+test("Combine refuses bad names and unsupported operations while walk retains the valid prefix", async () => {
+  for (const change of [{ tool: "Missing" }, { into: "S1" }, { tool: "Foot" }, { op: "cut" }, { op: undefined }, { keepTool: true }]) {
+    const invalid = design([...boxes(), { ...join, ...change }]);
+    const r = await ask({ design: invalid });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).refusal, /Union/);
+    const result = walk(invalid as Design);
+    assert.equal(result.infos.at(-1)?.state, "broken");
+    assert.match(result.infos.at(-1)!.why!, /Union/);
+    both(await replay(result.drawn));
+  }
+});
+
+test("Combine refuses touching or separate boxes and skips later target edits", async () => {
+  for (const x of [2, 3]) {
+    const solids = await replay([...boxes(x), join, { ...foot, name: "Later", op: "cut", into: foot.name }]);
+    both(solids);
+    const steps = solids[0]!.steps;
+    assert.deepEqual(steps.map((s) => s.status), ["ok", "broken", "skipped"]);
+    assert.match(steps[1]!.message!, /positive volume/);
+  }
+});
+
+test("Combine cannot use the last good shape of a broken tool", async () => {
+  const bad = { kind: "fillet", into: "Pad", name: "Oversize", edges: { straightAxis: "Z" }, r: 5 };
+  const solids = await replay([...boxes(), bad, join]);
+  both(solids);
+  assert.equal(solids[1]!.steps.at(-1)!.status, "broken");
+  assert.equal(solids[0]!.steps.at(-1)!.status, "broken");
+  assert.match(solids[0]!.steps.at(-1)!.message!, /Pad.*broken/);
+});
+
+test("Combine preserves both prior bodies on kernel refusal", async (t) => {
+  t.mock.method(Solid.prototype, "fuse", () => { throw new Error("synthetic fuse refusal"); });
+  const solids = await replay([...boxes(), join]);
+  both(solids);
+  const failure = solids[0]!.steps.at(-1)!;
+  assert.equal(failure.sourceName, "Union");
+  assert.equal(failure.status, "broken");
+  assert.match(failure.message!, /synthetic fuse refusal/);
+});
+
+test("Combine permits later target edits and explicitly refuses reuse of the consumed tool", async () => {
+  const cut = { ...foot, name: "Trim", distance: 0.5, op: "cut", into: foot.name };
+  const solids = await replay([...boxes(), join, cut, { ...cut, name: "Lost", into: tool.name }, { ...join, name: "Again" }]);
+  assert.equal(solids.length, 1);
+  const s = solids[0]!;
+  assert.ok(Math.abs(s.volume - 10.5) < 1e-6);
+  assert.deepEqual(s.steps.map((row) => [row.sourceName, row.status]), [["Foot", "ok"], ["Union", "ok"], ["Trim", "ok"], ["Again", "broken"]]);
+  assert.match(s.steps.at(-1)!.message!, /Pad.*consumed/);
+  const lost = s.consumed![0]!.steps.at(-1)!;
+  assert.equal(lost.sourceName, "Lost");
+  assert.equal(lost.status, "broken");
+  assert.match(lost.message!, /Pad.*consumed/);
+});
+
+test("Save and reopen the two definitions and Combine through the design catalogue", async () => {
+  const drawn = [...boxes(), join];
+  const r = await ask({ from: design([]), drawn, params: {}, first: true, by: "Test", why: "Join boxes" }, "save");
+  const body = await r.json();
+  assert.equal(r.status, 200, body.refusal);
+  const stored = JSON.parse(fs.readFileSync(path.join(data, body.saved), "utf8"));
+  assert.deepEqual(stored.drawn, JSON.parse(JSON.stringify(drawn)));
+  const catalogue = await (await fetch(base + "/api/designs")).json();
+  const reopened = catalogue.find((d: { saved?: string }) => d.saved === body.saved).design;
+  assert.deepEqual(reopened, stored);
+  const answer = await (await ask({ design: reopened })).json();
+  assert.deepEqual(answer.solids, await replay(drawn));
+});
+
+test("Combine rejects a kernel result that silently drops the tool", async (t) => {
+  t.mock.method(Solid.prototype, "fuse", function (this: Solid) { return this.clone(); });
+  const solids = await replay([...boxes(), join]);
+  both(solids);
+  assert.equal(solids[0]!.steps.at(-1)!.status, "broken");
+});
+
+test("Combine conversion names the orphan step and missing target even before validation", async () => {
+  const { extrudeFeatures } = await import("@gerarden-cad/brep");
+  assert.throws(() => extrudeFeatures([join]), /Union: "Foot" is not an earlier active modelled part/);
+});

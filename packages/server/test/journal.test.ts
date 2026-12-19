@@ -10,7 +10,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import type { Design } from "@gerarden-cad/core";
 import {
-  backupAll, backupDir, backupJob, DRIVE_BACKUP, dataDir, designChanges, hashOf, history, jobName, journalFile, record, recordChange, recordCheck, recordDesign, recordOutput, versions,
+  backupAll, backupDir, backupJob, changeText, DRIVE_BACKUP, dataDir, designChanges, hashOf, history, jobName, journalFile, record, recordChange, recordCheck, recordDesign, recordOutput, versions, type Change,
 } from "../src/journal.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -328,6 +328,33 @@ const PAD = { kind: "plate", name: "Foot Pad", stock: "sheet 11ga", plane: "top"
 const RAIL = { kind: "member", name: "Rail", stock: "tube 1x1 16ga", from: [0, 0.5, 0.5], to: [24, 0.5, 0.5] };
 const scratch = (drawn: unknown[], version = "v1") =>
   ({ schema: king().schema, customer: "Shop Stock", job: "Pads", item: "Foot Pad", version, qty: 4, template: "blank@1", params: {}, overrides: [], drawn }) as Design;
+
+test("the journal summarizes a saved named-size value edit against its source revision", (t) => {
+  const dir = temp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const who = { by: "Test", why: "Testing a named size edit" };
+  const span = { name: "span", value: 4 };
+  const halfSpan = { name: "halfSpan", value: "span / 2" };
+  const source = { ...scratch([]), sizes: [span, halfSpan] };
+  recordDesign(source, who, dir);
+  recordDesign({ ...source, version: "v2", sizes: [{ ...span, value: 8 }, halfSpan] }, who, dir, source);
+  const file = journalFile(jobName(source), dir);
+  const prior = fs.readFileSync(file);
+  const saved = { ...source, version: "v3", sizes: [halfSpan, { ...span, value: 6 }] };
+  const { entry, recorded } = recordDesign(saved, who, dir, source);
+  assert.equal(recorded, true);
+  assert.deepEqual(fs.readFileSync(file).subarray(0, prior.length), prior);
+  const persisted = JSON.parse(lines(dir, jobName(source)).at(-1)!);
+  assert.deepEqual(persisted, entry);
+  const { design, from, changes } = persisted.data as { design: Design; from: unknown; changes: Change[] };
+  assert.deepEqual(design, saved);
+  assert.deepEqual(from, { version: "v1", sha256: hashOf(source) });
+  assert.deepEqual(changes, [
+    { path: 'sizes["span"].value', from: 4, to: 6 },
+    { path: "version", from: "v1", to: "v3" },
+  ]);
+  assert.equal(changeText(changes[0]!), 'sizes["span"].value: 4 -> 6');
+});
 
 test("a drawn part moved is recorded in the job record with the version, by its name", () => {
   const dir = temp();

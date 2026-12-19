@@ -370,11 +370,17 @@ function diff(at: string, a: unknown, b: unknown, out: Change[]): void {
   out.push(c);
 }
 
-/** What changed from design a to design b: params, overrides, qty, drawing, the drawn parts and version. */
+/** What changed from design a to design b: params, overrides, qty, drawing, drawn parts, saved named-size values and version. */
 export function designChanges(a: Design, b: Design): Change[] {
   const out: Change[] = [];
   for (const k of ["params", "overrides", "qty", "drawing"] as const) diff(k, a[k], b[k], out);
   drawnChanges(a.drawn ?? [], b.drawn ?? [], out);
+  // Match the same name as the size resolver and compare the saved value, which may be formula text.
+  const previousSizes = new Map((a.sizes ?? []).map(({ name, value }) => [name.toLowerCase(), value]));
+  for (const { name, value } of b.sizes ?? []) {
+    const previous = previousSizes.get(name.toLowerCase());
+    if (previous !== undefined) diff(`sizes[${JSON.stringify(name)}].value`, previous, value, out);
+  }
   diff("version", a.version, b.version, out);
   return out;
 }

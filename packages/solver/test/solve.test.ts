@@ -2,7 +2,8 @@
 // person means by a lock; none reads planegcs's own words, so the library can be swapped without touching them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sketchTools as T, type DrawnSketch, type SketchLock } from "@gerarden-cad/core";
+import { checkSketch, sketchTools as T, type DrawnSketch, type SketchLock } from "@gerarden-cad/core";
+import { GcsWrapper } from "@salusoft89/planegcs";
 import { solveSketch } from "../src/index.ts";
 
 const S0 = T.newSketch("Sketch 1", "front", [0, 0, 0]);
@@ -126,6 +127,152 @@ test("a slot keeps its tangents: its ends are arcs that meet the sides squarely,
   }
 });
 
+function checkSlot(s: DrawnSketch, length: number, radius?: number) {
+  const delta = (from: string, to: string) => {
+    const a = s.points[from]!, b = s.points[to]!;
+    return [b[0] - a[0], b[1] - a[1]] as const;
+  };
+  const unit = ([x, y]: readonly [number, number]) => {
+    const n = Math.hypot(x, y);
+    return [x / n, y / n] as const;
+  };
+  const ccw = ([x, y]: readonly [number, number]) => [-y, x] as const;
+  const dot = (a: readonly [number, number], b: readonly [number, number]) => a[0] * b[0] + a[1] * b[1];
+  const axis = unit(delta("p1", "p2"));
+  const lower = unit(delta("p3", "p4")), upper = unit(delta("p5", "p6"));
+  const capRadius = radius ?? Math.hypot(...delta("p1", "p3"));
+  near(len(s, "l1"), length);
+  near(len(s, "l2"), length);
+  near(dot(lower, axis), 1);
+  near(dot(upper, axis), -1);
+  for (const [arcId, incoming, outgoing, sign] of [["a1", lower, upper, 1], ["a2", upper, lower, -1]] as const) {
+    const { arc: [centre, start, end] } = s.items[arcId] as { arc: [string, string, string] };
+    const startRadius = delta(centre, start), endRadius = delta(centre, end);
+    near(Math.hypot(...startRadius), capRadius);
+    near(Math.hypot(...endRadius), capRadius);
+    near(dot(unit(startRadius), unit(endRadius)), -1);
+    // CCW travel agrees with both straight sides and bows away from the opposite cap.
+    near(dot(ccw(unit(startRadius)), incoming), 1);
+    near(dot(ccw(unit(endRadius)), outgoing), 1);
+    near(dot(ccw(unit(startRadius)), axis), sign);
+  }
+}
+
+test("a slot accepts its straight length and radial size without changing branch", async () => {
+  let sketch = T.slot(S0, [0, 0], [4, 0], 1).sketch;
+  const solve = async (dof: number, length: number, radius?: number, lock?: SketchLock) => {
+    const input = lock ? withLocks(sketch, lock) : sketch;
+    const result = await solveSketch(input);
+    assert.equal(result.status, "solved", result.message);
+    assert.deepEqual(result.fights, []);
+    assert.deepEqual(result.redundant, []);
+    assert.equal(result.dof, dof);
+    checkSlot(result.sketch, length, radius);
+    sketch = result.sketch;
+  };
+  await solve(5, 4, 0.5);
+  await solve(3, 4, 0.5, { fixed: "p1" });
+  await solve(2, 4, 0.5, { horizontal: "l1" });
+  await solve(1, 6, undefined, { size: "l1", value: 6 });
+  await solve(0, 6, 2.25, { distance: ["p1", "p3"], value: 2.25 });
+  near(sketch.points.p1![0], 0);
+  near(sketch.points.p1![1], 0);
+  near(sketch.points.p3![1], sketch.points.p4![1]);
+});
+
+test("a rotated legacy Slot with arc-first tangents and reversed line endpoints keeps both semicircles", async () => {
+  const sketch = withLocks(T.slot(S0, [2, 3], [5, 7], 1).sketch,
+    { fixed: "p1" }, { size: "l1", value: 6 }, { distance: ["p1", "p3"], value: 2.25 });
+  for (const id of ["l1", "l2"]) {
+    const line = sketch.items[id];
+    assert.ok(line && "line" in line);
+    line.line.reverse();
+  }
+  for (const lock of Object.values(sketch.locks!)) {
+    if (Array.isArray(lock.tangent)) lock.tangent.reverse();
+  }
+  const legacy = JSON.parse(JSON.stringify(sketch)) as DrawnSketch;
+  const result = await solveSketch(legacy);
+  assert.equal(result.status, "solved", result.message);
+  assert.equal(result.dof, 1);
+  assert.deepEqual(result.fights, []);
+  assert.deepEqual(result.redundant, []);
+  assert.deepEqual(result.sketch.items, legacy.items);
+  assert.deepEqual(result.sketch.locks, legacy.locks);
+  checkSlot(result.sketch, 6, 2.25);
+  const from = result.sketch.points.p1!, to = result.sketch.points.p2!;
+  assert.ok(to[0] > from[0] && to[1] > from[1], "the rotated slot stays pointed up and right");
+});
+
+test("shared-endpoint tangent keeps its guard at one millionth of an inch", async (t) => {
+  const below = 0.99e-6, boundary = 1e-6, above = 1.01e-6;
+  const cases = [
+    { label: "line below", line: below, fallback: true },
+    { label: "line at threshold", line: boundary },
+    { label: "line above", line: above },
+    { label: "radius below", radius: below, fallback: true },
+    { label: "radius above", radius: above },
+    { label: "chord below", angle: below, fallback: true },
+    { label: "chord above", angle: above },
+    { label: "opposite radius below", radius: above, opposite: below, fallback: true, repaired: true },
+    { label: "opposite radius above", radius: above, opposite: above },
+  ];
+  for (const { label, line = 1, radius = 1, angle, opposite = radius, fallback = false, repaired = false } of cases) {
+    await t.test(label, async (t) => {
+      const sketch: DrawnSketch = {
+        ...S0,
+        points: { p1: [0, 0], p2: [radius, 0], p3: angle === undefined ? [0, opposite] : [Math.cos(angle), Math.sin(angle)],
+          p4: [radius, -line] },
+        items: { a1: { arc: ["p1", "p2", "p3"] }, l1: { line: ["p4", "p2"] } },
+        locks: { k1: { tangent: ["l1", "a1"] } },
+      };
+      checkSketch("Guard sketch", { ...sketch });
+      const original = structuredClone(sketch);
+      const push = t.mock.method(GcsWrapper.prototype, "push_primitives_and_params");
+      const result = await solveSketch(sketch);
+      const [primitives] = push.mock.calls[0]!.arguments;
+      assert.deepEqual(primitives.filter((primitive) => "id" in primitive && primitive.id === "k1"),
+        fallback ? [{ id: "k1", type: "tangent_la", l_id: "l1", a_id: "a1" }] :
+          [{ id: "k1", type: "perpendicular_pppp", l1p1_id: "p4", l1p2_id: "p2", l2p1_id: "p1", l2p2_id: "p2" }]);
+      assert.deepEqual(sketch, original);
+      assert.deepEqual(result.sketch.locks, original.locks);
+      if (fallback && !repaired) {
+        assert.equal(result.status, "fight");
+        assert.deepEqual(result.fights, ["k1"]);
+        assert.deepEqual(result.sketch, original);
+        return;
+      }
+      assert.equal(result.status, "solved", result.message);
+      assert.deepEqual(result.fights, []);
+      if (fallback) return; // The preexisting fallback can also solve a recoverable input.
+      assert.equal(result.dof, 6);
+      assert.deepEqual(result.redundant, []);
+      const [c, a, b, d] = ["p1", "p2", "p3", "p4"].map((id) => result.sketch.points[id]!);
+      const vx = a![0] - c![0], vy = a![1] - c![1];
+      const tx = a![0] - d![0], ty = a![1] - d![1];
+      const wx = b![0] - c![0], wy = b![1] - c![1];
+      const scale = Math.hypot(vx, vy) * Math.hypot(tx, ty);
+      near((vx * tx + vy * ty) / scale, 0);
+      near((vx * ty - vy * tx) / scale, 1);
+      const sweep = Math.atan2(vx * wy - vy * wx, vx * wx + vy * wy);
+      near(sweep, angle ?? Math.PI / 2, 1e-10);
+    });
+  }
+});
+
+test("Slot lock diagnostics still name a duplicate tangent and conflicting lengths", async () => {
+  const slot = T.slot(S0, [0, 0], [4, 0], 1).sketch;
+  const duplicate = await solveSketch(withLocks(slot, { tangent: ["a1", "l1"] }));
+  assert.equal(duplicate.status, "solved");
+  assert.deepEqual(duplicate.redundant, ["k6"]);
+
+  const conflicting = withLocks(slot, { size: "l1", value: 4 }, { size: "l1", value: 6 });
+  const result = await solveSketch(conflicting);
+  assert.equal(result.status, "fight");
+  assert.deepEqual([...result.fights].sort(), ["k6", "k7"]);
+  assert.deepEqual(result.sketch, conflicting);
+});
+
 test("a polygon holds its sides equal after one corner is dragged", async () => {
   const hex = T.polygon(S0, [0, 0], [1, 0], 6).sketch;
   const r = await solveSketch(withLocks(hex, { fixed: "p1" }), { drag: { point: "p2", to: [3, 0.2] } });
@@ -177,8 +324,30 @@ test("a tangent line and arc stay tangent", async () => {
   const P = r.sketch.points;
   // The line's direction is square to the radius at the shared end p3.
   const dx = P.p4![0] - P.p3![0], dy = P.p4![1] - P.p3![1];
-  // Tangency is held to about 1e-5 radian (its error grows with the square of the angle, so the solver's 1e-10 stop leaves that much).
-  near((dx * (P.p3![0] - P.p1![0]) + dy * (P.p3![1] - P.p1![1])) / (Math.hypot(dx, dy) * Math.hypot(P.p3![0] - P.p1![0], P.p3![1] - P.p1![1])), 0, 1e-4);
+  near((dx * (P.p3![0] - P.p1![0]) + dy * (P.p3![1] - P.p1![1])) / (Math.hypot(dx, dy) * Math.hypot(P.p3![0] - P.p1![0], P.p3![1] - P.p1![1])), 0);
+});
+
+test("a line tangent to an arc without a shared endpoint can still move", async () => {
+  const arc = T.arc(S0, [0, 0], [2, 0], [0, 2]).sketch;
+  const sketch = T.line(arc, [3, 2], [-1, 1.8]).sketch;
+  const result = await solveSketch(withLocks(sketch,
+    { fixed: "p1" }, { fixed: "p2" }, { fixed: "p4" }, { tangent: ["l1", "a1"] }, { size: "l1", value: 4 }));
+  assert.equal(result.status, "solved", result.message);
+  near(len(result.sketch, "l1"), 4);
+  const [x, y] = result.sketch.points.p5!;
+  near(Math.abs(3 * y - 2 * x) / 4, 2, 1e-5);
+});
+
+test("dragging a filleted sketch keeps the quarter arc on the outside", async () => {
+  const sketch = withLocks(T.fillet(rect(), "p3", 1).sketch, { fixed: "p1" });
+  const result = await solveSketch(sketch, { drag: { point: "p2", to: [7, 0] } });
+  assert.equal(result.status, "solved", result.message);
+  const p = result.sketch.points;
+  near(p.p2![0], 7);
+  near(p.p5![0] - p.p7![0], 0.5);
+  near(p.p5![1] - p.p7![1], 0);
+  near(p.p6![0] - p.p7![0], 0);
+  near(p.p6![1] - p.p7![1], 0.5);
 });
 
 test("a lock on a point that sits in the wrong place fails loudly, not silently", async () => {

@@ -130,7 +130,7 @@ try {
     if (flatOnly.has(pc)) {
       const d = pc.design;
       put(path.join("Exports", `${exportName(d)}.design.json`), JSON.stringify(d, null, 2) + "\n", pc);
-      notes.push(`Folded geometry is unavailable for ${d.item}, so this run omits its 3D exports and drawing sets. It includes the developed laser DXF.`);
+      notes.push(`This Shop run includes the developed laser DXF for ${d.item} and omits its 3D exports and drawing sets.`);
       continue;
     }
     const e = await exportsOf(pc.design);

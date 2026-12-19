@@ -10,7 +10,7 @@ import { SAVING } from "./boxes.tsx";
 export interface ParamInfo { name: string; label: string; kind: string; required: boolean; default?: unknown; defaultBySize?: Record<string, unknown>; sizeBy?: string; allowed?: string[]; about: string }
 export interface TemplateInfo { id: string; title: string; params: ParamInfo[] }
 export type Draft = Record<string, unknown>;
-export interface SaveAnswer { ok: boolean; refusal?: string; version?: string; saved?: string; text?: string }
+export interface SaveAnswer { ok: boolean; refusal?: string; version?: string; saved?: string; text?: string; from?: string; intervening?: string }
 /** Who a changed house template is saved for (QA BUG-10, Dave 2026-12-12): its customer, job and item, as that job's v1. */
 export interface SaveFor { customer: string; job: string; item: string }
 /**
@@ -96,7 +96,9 @@ export function SaveBar({ count, held, onUndo, onSave, saving, saveFor, first, f
         <button class="primary" disabled={!!waits} title={waits} onClick={save}>{saving ? "Saving" : saveFor || first ? "Save as v1" : "Save as next version"}</button>
       </div>
       {answer && (answer.ok
-        ? <p class="saved" role="status">Saved {answer.version} as {answer.saved}, with who and why in the job record.</p>
+        ? <p class="saved" role="status">Saved {answer.version} as {answer.saved}, with who and why in the job record.
+          {answer.intervening && answer.from && <> This version is based on {answer.from}. Changes from {answer.intervening} were not merged.</>}
+        </p>
         : <p class="refusal" role="alert">Not saved: {answer.refusal}</p>)}
     </>
   );

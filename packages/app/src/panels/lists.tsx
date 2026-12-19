@@ -44,7 +44,9 @@ export function Cut({ cut, hover, selected }: { cut: CutList; hover: (ids: strin
   );
 }
 
-export function Checks({ checks }: { checks: Check[] }) {
+const FLANGED_ENVELOPE_NOTE = "R83 reports overall rule-check bounds in rounded inch fractions. For flanged plates, those bounds use the base plate before folding.";
+
+export function Checks({ checks, hasFlangedPlate }: { checks: Check[]; hasFlangedPlate: boolean }) {
   const nBad = checks.filter((c) => c.state === "FAIL" || c.state === "SKIP").length;
   return (<>
     <p class={nBad ? "checks-line bad" : "checks-line"}>{checkLine(checks)}</p>
@@ -53,7 +55,9 @@ export function Checks({ checks }: { checks: Check[] }) {
         <tr class={c.state.toLowerCase().replace("/", "")}>
           <td><span class="state">{c.state}</span></td>
           <td><b>{c.rule}</b> {c.name}</td>
-          <td>{c.measured}{c.parts && c.parts.length > 0 && <div class="parts">{c.parts.join("; ")}</div>}</td>
+          <td>{c.measured}
+            {hasFlangedPlate && c.rule === "R83" && <div class="hint">{FLANGED_ENVELOPE_NOTE}</div>}
+            {c.parts && c.parts.length > 0 && <div class="parts">{c.parts.join("; ")}</div>}</td>
           <td>{c.expected}</td>
         </tr>))}
     </tbody></table>

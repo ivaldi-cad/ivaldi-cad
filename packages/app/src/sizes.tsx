@@ -30,7 +30,8 @@ export function SizesTable({ design, onChange }: { design: Design; onChange: (ne
         {rows.map((r) => (
           <tr data-name={r.name}>
             <th><input aria-label={`Name of ${r.name}`} defaultValue={r.name} onChange={(e) => { const to = (e.target as HTMLInputElement).value.trim(); if (to !== r.name) run(() => renameSize(design, r.name, to)); }} /></th>
-            <td><input aria-label={`Value of ${r.name}`} defaultValue={typed(r.value)} onChange={(e) => run(() => ({ ...design, sizes: design.sizes!.map((s) => (s.name === r.name ? { ...s, value: readSizeText((e.target as HTMLInputElement).value) } : s)) }))} /></td>
+            {/* Reset the uncontrolled box when Undo or another model update changes the stored value. */}
+            <td><input key={r.value} aria-label={`Value of ${r.name}`} defaultValue={typed(r.value)} onChange={(e) => run(() => ({ ...design, sizes: design.sizes!.map((s) => (s.name === r.name ? { ...s, value: readSizeText((e.target as HTMLInputElement).value) } : s)) }))} /></td>
             <td title={r.comes === undefined ? "" : `${r.comes} in`}>{r.comes === undefined ? "" : fraction(r.comes)}</td>
             <td><input aria-label={`Note on ${r.name}`} defaultValue={r.note ?? ""} onChange={(e) => setAt(r.name, { note: (e.target as HTMLInputElement).value })} /></td>
             <td title={r.usedBy.join(", ")}>{r.usedBy.length}</td>

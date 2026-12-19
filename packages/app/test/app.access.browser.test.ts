@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
 import { chromium, type Browser, type Page } from "playwright";
-import { SCHEMA, tableLeg } from "@gerarden-cad/core";
+import { SCHEMA, sketchTools, tableLeg, type Design } from "@gerarden-cad/core";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-access-"));
 process.env.IVALDI_DATA = data;
@@ -835,6 +835,78 @@ test("M19: a save the server answers with a 400 in plain text shows the server's
   await p.close();
 });
 
+test("a saved table's Shop results fit and are reachable by keyboard at 683 x 728", async (t) => {
+  const { name, file } = savedTable();
+  const p = await open(683, 728);
+  try {
+    const design = p.getByLabel("Design", { exact: true });
+    await design.selectOption({ label: name });
+    await p.getByLabel(/^3D view of Panel Table v1\./).waitFor();
+    const make = p.getByRole("button", { name: "Make shop files" });
+    await make.click();
+
+    const panel = p.getByRole("region", { name: "Shop files" });
+    assert.equal(await panel.locator("header span").textContent(), `Shop files for ${name}`);
+    await panel.getByRole("button", { name: "Close", exact: true }).focus();
+    await p.keyboard.press("Tab");
+    assert.equal((await active(p)).label, "Your name");
+    await p.keyboard.type("Panel Tester");
+    await p.keyboard.press("Tab");
+    assert.equal((await active(p)).label, "Why");
+    await p.keyboard.type("Check compact Shop results");
+    await p.keyboard.press("Tab");
+    assert.equal((await active(p)).text, "Make them");
+    const reply = p.waitForResponse((r) => new URL(r.url()).pathname === "/api/shop", { timeout: 120000 });
+    await p.keyboard.press("Enter");
+    const response = await reply;
+    assert.equal(response.request().postDataJSON().saved, path.relative(data, file).split(path.sep).join("/"));
+    const result = await response.json() as { ok: boolean; dir: string; files: string[]; refusal?: string };
+    assert.equal(response.status(), 200, result.refusal);
+    assert.equal(result.ok, true);
+    assert.match(result.dir, /^shop\//);
+    assert.ok(result.files.some((f) => /\.dxf$/.test(f)));
+    assert.ok(result.files.some((f) => /Saw Cut List\.pdf$/.test(f)));
+    assert.ok(fs.existsSync(path.join(data, result.dir)));
+
+    const summary = panel.getByText("Made in the data folder, in", { exact: false });
+    await summary.waitFor();
+    assert.ok((await summary.textContent())?.includes(result.dir));
+    const results = panel.getByRole("region", { name: "Shop results" });
+    const files = results.locator("pre");
+    assert.equal(await files.textContent(), result.files.join("\n"));
+    assert.equal(await design.locator("option:checked").textContent(), name);
+
+    await panel.getByRole("button", { name: "Make them", exact: true }).focus();
+    await p.keyboard.press("Tab");
+    assert.equal((await active(p)).label, "Shop results");
+    const status = (await summary.boundingBox())!;
+    const resultBox = (await results.boundingBox())!;
+    assert.ok(status.y >= 0 && status.y + status.height <= resultBox.y + resultBox.height);
+    await p.keyboard.press("End");
+    await p.waitForFunction(() => {
+      const results = document.activeElement!;
+      return results.scrollTop > 0 && results.scrollTop + results.clientHeight >= results.scrollHeight - 1;
+    }, undefined, { timeout: 3000 });
+    const reach = await files.evaluate((list) => {
+      const range = document.createRange();
+      range.selectNodeContents(list);
+      const last = Array.from(range.getClientRects()).at(-1)!;
+      const panel = list.closest("section")!.getBoundingClientRect();
+      const box = list.parentElement!.getBoundingClientRect();
+      return { lastBottom: last.bottom, panelBottom: panel.bottom, resultBottom: box.bottom,
+        height: innerHeight, width: innerWidth, dpr: devicePixelRatio, lastLeft: last.left, lastRight: last.right,
+        pageWidth: document.documentElement.scrollWidth, resultScroll: list.parentElement!.scrollTop };
+    });
+    assert.ok(reach.lastBottom <= Math.min(reach.height, reach.panelBottom, reach.resultBottom) + 1, JSON.stringify(reach));
+    assert.ok(reach.lastLeft >= 0 && reach.lastRight <= reach.width, JSON.stringify(reach));
+    assert.ok(reach.pageWidth <= reach.width, JSON.stringify(reach));
+    t.diagnostic(`${result.files.length} files, ${reach.width} x ${reach.height} at DPR ${reach.dpr}, results scrolled ${reach.resultScroll}px`);
+  } finally {
+    await p.close();
+    fs.rmSync(file, { force: true });
+  }
+});
+
 // Final review fix 1: the picture (the Render panel) and the Shop files panel fail in plain words too.
 /** A saved version of the coffee table in this data folder, so Approval renders and Make shop files are on; its name in the list. */
 function savedTable(): { name: string; file: string } {
@@ -1201,6 +1273,161 @@ test("Sketcher: dragging a loose corner moves it through the solver", async () =
   await p.close();
 });
 
+for (const [tool, id, value, dragPoint, freedoms, height] of [
+  ["Line", "l1", 5.25, "p2", 3, undefined],
+  ["Circle", "o1", 4.5, "p1", 2, undefined],
+  ["Rectangle", "l1", 6, "p3", 2, 4],
+] as const) test(`B5 a typed ${tool} size is locked through drag, Undo and catalogue reopen`, async () => {
+  const item = `Typed ${tool}`;
+  const sketch = sketchTools.newSketch("Profile", "front", [0, 0, 0]);
+  const original = Buffer.from(JSON.stringify({
+    schema: SCHEMA, customer: "Synthetic", job: "Sketches", item, version: "v1",
+    qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [sketch],
+  }));
+  const savedDir = path.join(data, "designs");
+  fs.mkdirSync(savedDir, { recursive: true });
+  const file = path.join(savedDir, `${item}.json`);
+  fs.writeFileSync(file, original);
+
+  const selectVersion = async (p: Page, version: string) => {
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: `Synthetic: ${item} ${version} (saved)` });
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+  };
+  const card = (p: Page) => p.locator('[data-source-sketch="Profile"]');
+  const locks = (p: Page) => card(p).getByRole("list", { name: "Locks" });
+  const sizeLock = (p: Page) => locks(p).getByText(`${id} is ${value}`, { exact: true });
+  const heightLock = (p: Page) => locks(p).getByText(`l2 is ${height}`, { exact: true });
+  const sizeText = height === undefined ? String(value) : `${value} ${height}`;
+  const checkLength = (saved: typeof sketch, id: string, expected: number) => {
+    const line = saved.items[id];
+    assert.ok(line && "line" in line);
+    const [a, b] = line.line.map((point) => saved.points[point]!);
+    assert.ok(Math.abs(Math.hypot(b![0] - a![0], b![1] - a![1]) - expected) < 1e-6);
+  };
+  const checkSize = (saved: typeof sketch) => {
+    const shape = saved.items[id];
+    assert.ok(shape);
+    if ("circle" in shape) {
+      assert.ok(Math.abs(shape.d - value) < 1e-6);
+    } else {
+      checkLength(saved, id, value);
+      if (height !== undefined) checkLength(saved, "l2", height);
+    }
+  };
+  const p = await open();
+  try {
+    await selectVersion(p, "v1");
+    const view = card(p).getByRole("img");
+    const button = card(p).getByRole("button", { name: tool, exact: true });
+    const shape = view.locator(`[data-sketch-item="${id}"]`);
+    const size = card(p).getByLabel("Size while drawing");
+    const location = async (x: number, y: number) => view.evaluate((el, [x, y]) => {
+      const svg = el as SVGSVGElement;
+      const { width, height } = svg.viewBox.baseVal;
+      // The starter frame is centred at local (3, 2) until geometry is placed.
+      const point = new DOMPoint(width / 2 + x! - 3, height / 2 + 2 - y!).matrixTransform(svg.getScreenCTM()!);
+      return [point.x, point.y] as const;
+    }, [x, y]);
+    const begin = async () => {
+      await button.click();
+      await view.scrollIntoViewIfNeeded();
+      await p.mouse.click(...await location(0.5, 1));
+      await p.mouse.move(...await location(5, 3));
+    };
+    const typeSize = async (text: string) => {
+      await size.fill(text);
+      await size.press("Enter");
+    };
+    const undo = async () => {
+      await p.getByRole("button", { name: "Undo changes" }).click();
+      assert.equal(await shape.count(), 0);
+      assert.equal(await locks(p).getByRole("listitem").count(), 0);
+    };
+
+    await begin();
+    await typeSize(height === undefined ? "0" : "6 0");
+    await card(p).getByRole("alert").filter({ hasText: /Type a size above 0/ }).waitFor();
+    assert.equal(await shape.count(), 0);
+    assert.equal(await sizeLock(p).count(), 0);
+    await button.click();
+    assert.equal(await size.count(), 0);
+    assert.equal(await shape.count(), 0);
+    await begin();
+    await p.mouse.click(...await location(5, 3));
+    await shape.waitFor({ state: "attached" });
+    assert.equal(await locks(p).getByRole("listitem").count(), height === undefined ? 0 : 4);
+    await button.click();
+    await undo();
+
+    await begin();
+    await typeSize(sizeText);
+    await shape.waitFor({ state: "attached" });
+    assert.equal(await sizeLock(p).count(), 1, "typing a size must add its lock with the geometry");
+    if (height !== undefined) assert.equal(await heightLock(p).count(), 1);
+    if (tool === "Circle") assert.ok(Math.abs(Number(await shape.getAttribute("r")) - value / 2) < 1e-6);
+    assert.match(await p.locator(".timeline .step.draft").innerText(), /1 unsaved change/);
+    await button.click();
+    await undo();
+
+    await begin();
+    await typeSize(sizeText);
+    await sizeLock(p).waitFor();
+    await card(p).locator(".solved").filter({ hasText: new RegExp(`^${freedoms} sizes to go`) }).waitFor();
+    await button.click();
+    const endpoint = view.locator(`[data-point="${dragPoint}"]`);
+    const rect = await endpoint.boundingBox();
+    assert.ok(rect);
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    const [response] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/solve") && r.request().postDataJSON().drag?.point === dragPoint),
+      p.mouse.move(x + 38, y - 24),
+    ]);
+    await p.mouse.up();
+    const answer = await response.json();
+    assert.equal(answer.status, "solved");
+    checkSize(answer.sketch);
+    const [newX, newY] = answer.sketch.points[dragPoint];
+    const [oldX, oldY] = response.request().postDataJSON().sketch.points[dragPoint];
+    assert.ok(Math.hypot(newX - oldX, newY - oldY) > 0.25, "the dragged point actually moved");
+    const rendered = Math.round(newX * 1e4) / 1e4;
+    await view.locator(`[data-point="${dragPoint}"][data-x="${rendered}"]`).waitFor();
+    if (height !== undefined) {
+      await card(p).getByLabel("Lock kind").selectOption("fixed");
+      await card(p).getByLabel("Lock on").fill("p1");
+      await card(p).getByRole("button", { name: "Add lock" }).click();
+      await card(p).locator(".solved").filter({ hasText: /^Fully sized\.$/ }).waitFor();
+    }
+
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill(`Keep the typed ${tool} size`);
+    const [save] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/save")),
+      p.getByRole("button", { name: /^Save as/ }).click(),
+    ]);
+    const saved = await save.json();
+    assert.ok(save.ok() && saved.ok, saved.refusal);
+    await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
+  } finally { await p.close(); }
+
+  const fresh = await open();
+  try {
+    await selectVersion(fresh, "v2");
+    await sizeLock(fresh).waitFor();
+    if (height !== undefined) await heightLock(fresh).waitFor();
+    const version = (designs() as { design: Design }[]).find(({ design }) => design.item === item && design.version === "v2");
+    const persisted = version?.design.drawn?.[0] as unknown as typeof sketch | undefined;
+    assert.ok(persisted);
+    assert.deepEqual(persisted.locks, height === undefined ? { k1: { size: id, value } } : {
+      k1: { horizontal: "l1" }, k2: { vertical: "l2" }, k3: { horizontal: "l3" }, k4: { vertical: "l4" },
+      k5: { size: "l1", value }, k6: { size: "l2", value: height }, k7: { fixed: "p1" },
+    });
+    checkSize(persisted);
+    assert.deepEqual(fs.readFileSync(file), original);
+  } finally { await fresh.close(); }
+});
+
 // WORKLIST D3 on screen (14 Dec 2026): every lock is listed in words with a remove button, a lock can be added, and
 // locks that fight are named in an alert; taking one off clears it.
 test("Sketcher: locks are listed in words, added, named when they fight, and taken off", async () => {
@@ -1220,15 +1447,78 @@ test("Sketcher: locks are listed in words, added, named when they fight, and tak
   await add("size", "l1", "6");
   await list.getByText("l1 is 6").waitFor();
   await sk.locator(".solved").filter({ hasText: "3 sizes to go" }).waitFor({ timeout: 60000 });
+  const view = sk.getByRole("img", { name: /^Sketch 1:/ });
+  const geometry = () => view.locator("line.item").evaluateAll((lines) =>
+    lines.map((line) => ["x1", "y1", "x2", "y2"].map((coordinate) => line.getAttribute(coordinate))));
+  const original = await geometry();
   await add("size", "l1", "8");
   const alert = sk.getByRole("alert");
-  await alert.filter({ hasText: "These locks fight" }).waitFor({ timeout: 60000 });
+  const conflict = alert.filter({ hasText: "These locks fight" });
+  await conflict.waitFor({ timeout: 60000 });
+  assert.match(await conflict.innerText(), /k5/);
+  assert.match(await conflict.innerText(), /k6/);
+  assert.equal(await list.locator(".fights").count(), 2);
+  assert.deepEqual(await view.locator(".fights").evaluateAll((items) =>
+    items.map((item) => item.getAttribute("data-sketch-item"))), ["l1"]);
+  assert.deepEqual(await geometry(), original);
+
+  const highlight = view.locator('line.item[data-sketch-item="l1"]');
+  const other = view.locator('line.item[data-sketch-item="l2"]');
+  const stroke = () => highlight.evaluate((line) => getComputedStyle(line).stroke);
+  const checkTheme = async () => {
+    assert.equal(await stroke(), await conflict.evaluate((message) => getComputedStyle(message).color));
+    assert.notEqual(await stroke(), await other.evaluate((line) => getComputedStyle(line).stroke));
+  };
+  await checkTheme();
+  const lightStroke = await stroke();
+  await p.getByRole("button", { name: "Dark", exact: true }).click();
+  await p.locator('html[data-theme="dark"]').waitFor();
+  await checkTheme();
+  assert.notEqual(await stroke(), lightStroke);
+
+  const size = sk.getByRole("button", { name: "Size", exact: true });
+  await size.click();
+  await view.locator('line.hit[data-item="l1"]').dispatchEvent("click");
+  assert.equal(await sk.getByLabel("Size value").inputValue(), "6");
+  await size.click();
+  assert.equal(await sk.getByLabel("Size value").count(), 0);
+  assert.equal(await view.locator(".fights").count(), 1);
   await add("size", "l9", "2");
   await sk.getByRole("alert").filter({ hasText: "no l9" }).waitFor();
   await list.getByRole("button", { name: "Remove lock k6" }).click();
   await sk.locator(".solved").filter({ hasText: "3 sizes to go" }).waitFor({ timeout: 60000 });
+  assert.equal(await view.locator(".fights").count(), 0);
+  assert.equal(await list.locator(".fights").count(), 0);
+  assert.equal(await conflict.count(), 0);
+  assert.deepEqual(await geometry(), original);
   assert.equal(await list.locator("li").count(), 5);
   await p.close();
+});
+
+test("Sketcher: an intrinsic arc conflict marks the arc and the points named by its locks", async () => {
+  const arc = sketchTools.arc(sketchTools.newSketch("Arc conflict", "front", [0, 0, 0]), [0, 0], [2, 0], [0, 2]).sketch;
+  const sketch = sketchTools.line(arc, [4, 3], [5, 3]).sketch;
+  sketch.locks = { k1: { fixed: "p1" }, k2: { fixed: "p2" }, k3: { distance: ["p1", "p3"], value: 3 } };
+  const p = await open();
+  try {
+    await p.locator("input[type=file]").setInputFiles({
+      name: "Arc conflict.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
+        schema: SCHEMA, customer: "Synthetic", job: "Sketches", item: sketch.name, version: "v1",
+        qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [sketch],
+      })),
+    });
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    const card = p.locator('[data-source-sketch="Arc conflict"]');
+    const alert = card.getByRole("alert").filter({ hasText: /These locks fight:.*\ba1\b/ });
+    await alert.waitFor();
+    const view = card.getByRole("img");
+    assert.deepEqual(await view.locator(".fights").evaluateAll((marks) =>
+      marks.map((mark) => mark.getAttribute("data-sketch-item") ?? mark.getAttribute("data-point"))),
+    ["a1", "p1", "p2", "p3"]);
+    await card.getByRole("button", { name: "Remove lock k3" }).click();
+    await card.locator(".solved").filter({ hasText: /^5 sizes to go/ }).waitFor();
+    assert.equal(await view.locator(".fights").count(), 0);
+  } finally { await p.close(); }
 });
 
 // WORKLIST D4 (14 Dec 2026): one Size tool. Click a line and it offers the line's length; click two points and it offers their

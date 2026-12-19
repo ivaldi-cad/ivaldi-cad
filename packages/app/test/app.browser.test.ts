@@ -865,14 +865,31 @@ test("a slow piece builds off the page: the app keeps answering while the confer
   });
   // The page's own start (the first piece drawn, the 3D view's first frames) is not what is timed: only from the pick on.
   await p.waitForTimeout(1500);
-  await p.evaluate(() => { const w = window as unknown as { gap: number; last: number }; w.gap = 0; w.last = performance.now(); });
+  await p.evaluate(() => {
+    const w = window as unknown as { gap: number; last: number; sawBuildStatus: boolean };
+    w.gap = 0; w.last = performance.now(); w.sawBuildStatus = false;
+    // A different pick clears the previous model and uses the splash while the worker builds.
+    // Record its insertion before the selection so even a quick build must show the status.
+    new MutationObserver((records, observer) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node instanceof Element && node.matches('.splash[role="status"]') &&
+              node.textContent?.includes("Building the design and checking every house rule")) {
+            w.sawBuildStatus = true;
+            observer.disconnect();
+            return;
+          }
+        }
+      }
+    }).observe(document.querySelector(".view")!, { childList: true, subtree: true });
+  });
   await p.getByLabel("Design").selectOption(String(i));
-  await p.locator(".building").waitFor({ timeout: 5000 });
+  await p.waitForFunction(() => (window as unknown as { sawBuildStatus: boolean }).sawBuildStatus, undefined, { timeout: 5000 });
   await p.waitForFunction((t) => document.querySelector(".meta")?.textContent?.startsWith(t), ((m) => `${m.parts.length} parts, ${m.cut.weightLb.toFixed(1)} lb`)(buildModel(designs()[i]!.design)), { timeout: 60000 });
   await p.waitForTimeout(300);
   const gap = await p.evaluate(() => (window as unknown as { gap: number }).gap);
   assert.ok(gap < 1000, `the page stopped for ${gap.toFixed(0)} ms`);
-  assert.equal(await p.locator(".building").count(), 0, "the building note goes once it is built");
+  assert.equal(await p.locator(".building, .splash").count(), 0, "the building status goes once it is built");
   await p.close();
   noErrors();
 });

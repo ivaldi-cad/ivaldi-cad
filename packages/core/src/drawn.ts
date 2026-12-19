@@ -57,7 +57,8 @@ export interface PlateFromSketch { kind: "plate"; name: string; stock: string; s
  * A step of the drawn list: a part (a plate or a member), a plate made from a sketch, or a sketch (WORKLIST D2), which
  * makes no part of its own.
  */
-export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch | DrawnExtrude | DrawnRevolve | DrawnHoleStep | DrawnFlange | DrawnFillet | DrawnChamfer;
+export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch | DrawnExtrude | DrawnRevolve | DrawnHoleStep | DrawnFlange | DrawnFillet | DrawnChamfer | DrawnCombine | DrawnShell;
+export interface DrawnCombine { kind: "combine"; name: string; into: string; tool: string; op: "join"; off?: boolean }
 /** A bend added to an earlier plate. The developed flat is derived at build time. */
 export interface DrawnFlange extends Flange { kind: "flange"; name: string; plate: string; off?: boolean }
 const publishedBends = loadBendTable(bends);
@@ -72,12 +73,25 @@ export interface DrawnExtrude { kind: "extrude"; name: string; sketch: string; d
  * (360 when left out). "new", "join" and "cut" are as for an extrude, and a join or cut may name a new extrude or revolve.
  */
 export interface DrawnRevolve { kind: "revolve"; name: string; sketch: string; axis: "x" | "y"; angle?: number; op?: "new" | "join" | "cut"; into?: string; off?: boolean }
+/** Retain the seed and reflect the named sketch coordinate about at (inches). */
+export interface HoleMirror { axis: "x" | "y"; at: number }
 /** Drill the non-construction circles at their sketched centres and diameters, against the sketch normal or through the part. */
-export interface DrawnHoleStep { kind: "hole"; name: string; sketch: string; into: string; depth: number | "through"; off?: boolean }
+export interface DrawnHoleStep {
+  kind: "hole"; name: string; sketch: string; into: string; depth: number | "through"; off?: boolean;
+  mirror?: HoleMirror;
+  /** One through circle on a box. Count includes the seed, step is in world inches in the sketch plane. */
+  copies?: { row: { n: number; step: Vec3 } };
+}
 /** Dress the straight edges parallel to a world axis on an earlier modelled box. */
 interface DrawnBoxEdges { name: string; into: string; edges: { straightAxis: "X" | "Y" | "Z" }; off?: boolean }
 export interface DrawnFillet extends DrawnBoxEdges { kind: "fillet"; r: number }
 export interface DrawnChamfer extends DrawnBoxEdges { kind: "chamfer"; d: number }
+/** Open one world-axis end of a box. Its coordinate follows the extrusion on rebuild. */
+export interface DrawnShell {
+  kind: "shell"; name: string; into: string; off?: boolean;
+  open: { axis: "X" | "Y" | "Z"; side: "min" | "max" };
+  thickness: number;
+}
 /** Is this step a plate made from a sketch (it names one), rather than one drawn by the plate form? */
 export const isFromSketch = (d: DrawnStep): d is PlateFromSketch => d.kind === "plate" && Object.hasOwn(d, "sketch");
 /** Only the plates of a drawn list drawn by the plate form (the sketch and the plate sheet draw these), none made from a sketch. */
@@ -102,8 +116,10 @@ const GRAINS: Grain[] = ["lengthwise", "vertical", "chevron", "diagonal"];
 const PLATE_KEYS = ["kind", "name", "stock", "plane", "at", "w", "h", "r", "holes", "slots", "finish", "color", "assembly", "toward", "chamfer", "notches", "shape", "grain", "sketch", "off"] as const;
 const EXTRUDE_KEYS = ["kind", "name", "sketch", "distance", "way", "op", "into", "off"] as const;
 const REVOLVE_KEYS = ["kind", "name", "sketch", "axis", "angle", "op", "into", "off"] as const;
-const HOLE_STEP_KEYS = ["kind", "name", "sketch", "into", "depth", "off"] as const;
+const HOLE_STEP_KEYS = ["kind", "name", "sketch", "into", "depth", "off", "copies", "mirror"] as const;
+const COMBINE_KEYS = ["kind", "name", "into", "tool", "op", "off"] as const;
 const BOX_EDGE_KEYS = ["kind", "name", "into", "edges", "off"] as const;
+const SHELL_KEYS = ["kind", "name", "into", "open", "thickness", "off"] as const;
 const FLANGE_KEYS = ["kind", "name", "plate", "edge", "height", "angle", "way", "from", "to", "off"] as const;
 const MEMBER_KEYS = ["kind", "name", "stock", "from", "to", "turn", "finish", "color", "assembly", "ends", "off"] as const;
 const HOLE_KEYS = ["x", "y", "d"] as const, SLOT_KEYS = ["x", "y", "w", "h", "r"] as const;
@@ -124,7 +140,7 @@ const SLOT_SAID: Said = {
 const NOTCH_SAID: Said = { deep: ["depth"], wide: ["w"], width: ["w"] };
 const CORNER_SAID: Said = { radius: ["r"], rad: ["r"] };
 /** Every key a drawn plate, member or sketch may have, for a step whose kind is missing or wrong. */
-const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS, ...REVOLVE_KEYS, ...HOLE_STEP_KEYS, ...FLANGE_KEYS, ...BOX_EDGE_KEYS, "d"])];
+const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS, ...REVOLVE_KEYS, ...HOLE_STEP_KEYS, ...FLANGE_KEYS, ...BOX_EDGE_KEYS, ...COMBINE_KEYS, ...SHELL_KEYS, "d"])];
 
 /**
  * Checks the "drawn" list of a design file against a rule set (the laser sheet), Gerarden's by default; throws a Refusal
@@ -136,12 +152,12 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
   // sketch shares the name space (a plate made from it names it), so each name keeps the kind of step it came from.
   const names = new Map<string, { name: string; kind: DrawnStep["kind"] }>();
   // QA CODE-06: each kind counted on its own, so the first member is member 1 wherever it sits in the list.
-  const count = { plate: 0, member: 0, sketch: 0, extrude: 0, revolve: 0, hole: 0, flange: 0, fillet: 0, chamfer: 0 };
+  const count = { plate: 0, member: 0, sketch: 0, extrude: 0, revolve: 0, hole: 0, flange: 0, fillet: 0, chamfer: 0, combine: 0, shell: 0 };
   list.forEach((x, i) => {
     const d = x as Record<string, unknown>;
     const at = `Drawn part ${i + 1}`;
     if (!isObject(d)) throw new Refusal(`${at} must be an object.`);
-    if (d.kind !== "plate" && d.kind !== "member" && d.kind !== "sketch" && d.kind !== "extrude" && d.kind !== "revolve" && d.kind !== "hole" && d.kind !== "flange" && d.kind !== "fillet" && d.kind !== "chamfer") {
+    if (d.kind !== "plate" && d.kind !== "member" && d.kind !== "sketch" && d.kind !== "extrude" && d.kind !== "revolve" && d.kind !== "hole" && d.kind !== "flange" && d.kind !== "fillet" && d.kind !== "chamfer" && d.kind !== "combine" && d.kind !== "shell") {
       // QA F7: a misspelt "kind" is named as any misspelt key is; a part with none is told what it can be.
       knownKeys(at, "it", d, PART_KEYS);
       if (d.kind === undefined || d.kind === null) throw new Refusal(`${at} has no kind; it is a "plate", a "member" or a "sketch".`);
@@ -171,6 +187,33 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
     if (kind === "sketch") { checkSketch(what, d); return; }
     if (kind === "extrude" || kind === "revolve") { checkExtrude(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
     if (kind === "hole") { checkHoleStep(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
+    if (kind === "combine") {
+      knownKeys(what, "a combine", d, COMBINE_KEYS);
+      if (d.op !== "join") throw new Refusal(what + ': Combine requires "op" set to "join".');
+      for (const key of ["into", "tool"]) {
+        const part = (list.slice(0, i) as DrawnStep[]).find((s) => s.name === d[key]);
+        if (!part || part.kind !== "extrude" || (part.op ?? "new") !== "new" || part.off) {
+          throw new Refusal(what + ': choose an earlier active new extrude for "' + key + '" (got ' + JSON.stringify(d[key]) + ').');
+        }
+      }
+      if (d.into === d.tool) throw new Refusal(what + ": Combine needs two distinct parts.");
+      return;
+    }
+    if (kind === "shell") {
+      knownKeys(what, "a shell", d, SHELL_KEYS);
+      const open = d.open;
+      if (!isObject(open) || (open.axis !== "X" && open.axis !== "Y" && open.axis !== "Z") ||
+          (open.side !== "min" && open.side !== "max")) throw new Refusal(`${what}: open needs one axis (X, Y or Z) and side (min or max).`);
+      knownKeys(what, "its opening", open, ["axis", "side"]);
+      if (!num(d.thickness)) throw new Refusal(`${what}: shell thickness must be a finite number in inches.`);
+      const before = list.slice(0, i) as DrawnStep[];
+      const target = before.find(s => s.name === d.into);
+      if (target?.kind !== "extrude" || target.off || (target.op ?? "new") !== "new" ||
+          before.some(s => !s.off && "into" in s && s.into === target.name)) {
+        throw new Refusal(`${what}: choose an earlier active, unmodified new extrusion for the shell.`);
+      }
+      return;
+    }
     if (kind === "fillet" || kind === "chamfer") { checkBoxEdges(what, kind, d, list.slice(0, i) as DrawnStep[]); return; }
     if (kind === "flange") { checkFlange(what, d, list.slice(0, i) as DrawnStep[], rules); return; }
     if (d.kind === "member") { checkMember(what, d); return; }
@@ -353,6 +396,42 @@ function checkFromSketch(what: string, d: Record<string, unknown>, before: reado
   }
 }
 
+export const BOX_CLEARANCE = 1e-7; // CAD: minimum linear clearance for box operations in inches
+export const RECTANGLE_EDGE_COUNT = 4; // CAD: four straight sides of a rectangle
+const SHELL_ROUNDOFF = 4 * Number.EPSILON * FARTHEST; // CAD: allow four rounding errors at the coordinate limit when subtracting translated faces and walls
+
+/** The opening loses two walls in each direction, the depth only the bottom wall. */
+export function shellCavity(what: string, thickness: number, width: number, height: number, depth: number): number {
+  const w = width - 2 * thickness, h = height - 2 * thickness, d = depth - thickness;
+  if (!Number.isFinite(thickness) || thickness <= BOX_CLEARANCE || Math.min(w, h, d) <= BOX_CLEARANCE + SHELL_ROUNDOFF) {
+    throw new Refusal(`${what}: shell thickness must exceed ${BOX_CLEARANCE} in and leave more than ${BOX_CLEARANCE} in of cavity in each direction (opening ${width} by ${height}, depth ${depth}).`);
+  }
+  return w * h * d;
+}
+
+export function shellBoxLengths(what: string, target: DrawnExtrude, drawn: readonly DrawnStep[]): number[] {
+  const sketch = sketchBefore(what, target.sketch, drawn, []);
+  const { outline: { outer, holes, w, h }, holes: circles } = profileOf(sketch);
+  if (holes.length || circles.length || outer.length !== RECTANGLE_EDGE_COUNT || outer.some(s => s.kind !== "line" ||
+      Math.min(Math.abs(s.a[0] - s.b[0]), Math.abs(s.a[1] - s.b[1])) > BOX_CLEARANCE)) {
+    throw new Refusal(`${what}: shell needs a world-axis rectangular box.`);
+  }
+  const d = target.distance;
+  return sketch.plane === "top" ? [w, h, d] : sketch.plane === "front" ? [w, d, h] : [d, w, h];
+}
+
+/** Before writing a revision, use the solved profile. Drafts may still contain a broken shell. */
+export function checkSavedShells(drawn: readonly DrawnStep[]): void {
+  for (const step of drawn) {
+    if (step.kind !== "shell" || step.off) continue;
+    const target = drawn.find(s => s.name === step.into);
+    if (target?.kind !== "extrude") throw new Refusal(`${step.name}: shell needs an extrusion.`);
+    const lengths = shellBoxLengths(step.name, target, drawn);
+    const [depth] = lengths.splice("XYZ".indexOf(step.open.axis), 1);
+    shellCavity(step.name, step.thickness, lengths[0]!, lengths[1]!, depth!);
+  }
+}
+
 function checkBoxEdges(what: string, kind: "fillet" | "chamfer", d: Record<string, unknown>, before: readonly DrawnStep[]): void {
   const sizeKey = kind === "fillet" ? "r" : "d";
   knownKeys(what, `a drawn ${kind}`, d, [...BOX_EDGE_KEYS, sizeKey]);
@@ -373,10 +452,25 @@ function checkBoxEdges(what: string, kind: "fillet" | "chamfer", d: Record<strin
   if (target.off === true) throw new Refusal(`${what}: its target ${JSON.stringify(target.name)} is turned off.`);
 }
 
+export function checkHoleMirror(what: string, mirror: unknown): asserts mirror is HoleMirror {
+  if (!mirror || typeof mirror !== "object" || Array.isArray(mirror) ||
+      !("axis" in mirror) || (mirror.axis !== "x" && mirror.axis !== "y") ||
+      !("at" in mirror) || !Number.isFinite(mirror.at)) {
+    throw new Refusal(`${what}: mirror needs a sketch axis "x" or "y" and a finite "at" in inches.`);
+  }
+  knownKeys(what, "a hole mirror", mirror, ["axis", "at"]);
+}
+
 function checkHoleStep(what: string, d: Record<string, unknown>, before: readonly DrawnStep[], after: readonly unknown[]): void {
   knownKeys(what, "a hole step", d, HOLE_STEP_KEYS, { diameter: ["sketch", "which sets each circle's diameter"], part: ["into"], target: ["into"] });
   const sketch = sketchBefore(what, d.sketch as string, before, after);
-  if (!Object.values(sketch.items).some((item) => "circle" in item && !item.construction)) {
+  const circles = Object.values(sketch.items).filter((item) => "circle" in item && !item.construction);
+  if ("copies" in d && "mirror" in d) throw new Refusal(`${what}: choose either copies (Row) or Mirror, never both.`);
+  if ("mirror" in d) {
+    checkHoleMirror(what, d.mirror);
+    if (d.depth !== "through" || circles.length !== 1) throw new Refusal(`${what}: mirror needs one non-construction circle and a through Hole.`);
+  }
+  if (!circles.length) {
     throw new Refusal(`${what}: ${JSON.stringify(sketch.name)} has no non-construction circles. Draw a circle for each hole.`);
   }
   if (d.depth !== "through" && !(typeof d.depth === "number" && d.depth > 0 && d.depth <= FARTHEST)) {
@@ -387,6 +481,31 @@ function checkHoleStep(what: string, d: Record<string, unknown>, before: readonl
     throw new Refusal(`${what}: choose an earlier new extrude or revolve for the part to drill ("into" is ${d.into === undefined ? "missing" : JSON.stringify(d.into)}).`);
   }
   if (target.off) throw new Refusal(`${what} drills ${JSON.stringify(target.name)}, which is turned off; turn it on, or turn this off too.`);
+  if (d.copies !== undefined) {
+    const { x, y } = planeFrame(sketch.plane, sketch.at, 0);
+    checkDrillRow(what, d.copies, circles.length, d.depth, cross3(x, y));
+  }
+}
+
+/** Both saved Hole steps and direct drill replay use the same bounded row on a principal sketch plane. */
+export function checkDrillRow(what: string, copies: unknown, circleCount: number, depth: unknown, normal: Vec3): void {
+  if (circleCount !== 1 || depth !== "through") throw new Refusal(`${what}: a row requires one non-construction circle and "through" depth.`);
+  if (!isObject(copies) || !isObject(copies.row)) throw new Refusal(`${what}: "copies" must specify a row.`);
+  knownKeys(what, "copies", copies, ["row"]);
+  knownKeys(what, "a row", copies.row, ["n", "step"]);
+  const { n, step } = copies.row;
+  const max = 32; // CAD: bound the number of through cuts per row
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 2 || n > max) {
+    throw new Refusal(`${what}: row count "n" must be a whole number from 2 to ${max}, including the original hole.`);
+  }
+  const axis = Array.isArray(normal) ? normal.findIndex((v) => v === 1 || v === -1) : -1;
+  if (axis < 0 || normal.length !== 3 || [...normal].some((v, i) => i !== axis && v !== 0)) { // CAD: three world coordinates
+    throw new Refusal(`${what}: a row needs a principal unit normal (+X, -X, +Y, -Y, +Z or -Z).`);
+  }
+  if (!Array.isArray(step) || step.length !== normal.length || ![...step].every(num) ||
+      step[axis] !== 0 || !step.some((v) => v !== 0) || step.some((v) => Math.abs(v) > FARTHEST)) {
+    throw new Refusal(`${what}: row "step" must be a nonzero [X, Y, Z] in the sketch plane, each distance finite and at most ${FARTHEST} in either direction.`);
+  }
 }
 
 /** An extrude or a revolve: its sketch is a closed one before it, a join or cut names a new extrude or revolve it changes. */
@@ -462,7 +581,7 @@ export function drawnParts(list: readonly DrawnStep[], firstId: number): (SheetP
     flanges.set(d.plate, group);
   }
   return list.flatMap((d, i): (SheetPart | PanelPart | LinearPart)[] => {
-    if (d.kind === "sketch" || d.kind === "extrude" || d.kind === "revolve" || d.kind === "hole" || d.kind === "flange" || d.kind === "fillet" || d.kind === "chamfer" || d.off === true) return [];
+    if (d.kind === "sketch" || d.kind === "extrude" || d.kind === "revolve" || d.kind === "hole" || d.kind === "flange" || d.kind === "fillet" || d.kind === "chamfer" || d.kind === "combine" || d.kind === "shell" || d.off === true) return [];
     const id = `d${firstId + i}`, role = `drawn.${i + 1}`;
     if (d.kind === "member") return [memberPart(d, id, role)];
     if (isFromSketch(d)) return [sketchPlatePart(d, list, id, role)];
