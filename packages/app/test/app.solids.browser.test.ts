@@ -343,7 +343,11 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
       const marker = p.getByLabel("Roll back to"), view = p.locator(".view");
       const volume = (value: string) => p.locator("[data-modelled]").filter({ hasText: `Block: ${value} cu in` }).waitFor();
       const dialog = p.getByRole("dialog", { name: "Fillet" }), ok = dialog.getByRole("button", { name: "OK" });
+      await selectedDesign.filter({ hasText: /^Rollback probe\.json \(opened\)$/ }).waitFor({ state: "attached" });
       await row.and(p.locator(".built")).waitFor();
+      // A built Timeline row can arrive before its mesh and idle renderer warmup.
+      await volume("23.14");
+      await view.and(p.locator('[data-shown="1"][data-quick-ready="yes"]')).waitFor();
       if (transition === "cancel after opening from rollback") {
         await marker.selectOption("2");
         await volume("24.00");
