@@ -36,6 +36,10 @@ after(async () => { await browser?.close(); server?.close(); fs.rmSync(data, { r
 
 const shown = (p: Page) => p.locator(".view").getAttribute("data-shown").then(Number);
 
+// Geometry interaction tests need the desktop CSS layout, but not a full-resolution
+// framebuffer. Keep real WebGL and pointer hit testing while reducing SwiftShader work.
+const geometryView = { viewport: { width: 1400, height: 900 }, deviceScaleFactor: 0.5, reducedMotion: "reduce" } as const;
+
 test("B7 a semicircle drawn on a picked left face extrudes outward and reopens", async (t) => {
   let stage = "v1 fixture and browser page", lastReady = "none", lastSolve = "none";
   let reported = false;
@@ -63,7 +67,6 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
   const original = Buffer.from(JSON.stringify(fixture));
   fs.writeFileSync(file, original);
 
-  const viewport = { width: 1400, height: 900 };
   const open = async (p: Page, version: string) => {
     await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
     await p.goto(url);
@@ -71,7 +74,7 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
   };
   const card = (p: Page) => p.locator('[data-source-sketch="Sketch 1"]');
   const extruded = (p: Page) => p.locator('.timeline [data-step="Extrude 1"][data-state="built"]');
-  const p = await browser.newPage({ viewport, reducedMotion: "reduce" });
+  const p = await browser.newPage(geometryView);
   p.setDefaultTimeout(6000);
   p.on("response", observeSolve);
   try {
@@ -143,7 +146,7 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
   }
 
   stage = "fresh browser page";
-  const fresh = await browser.newPage({ viewport, reducedMotion: "reduce" });
+  const fresh = await browser.newPage(geometryView);
   fresh.setDefaultTimeout(6000);
   fresh.on("response", observeSolve);
   try {
@@ -314,7 +317,7 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
         { kind: "fillet", name: "Rounded", into: "Block", edges: { straightAxis: "Z" }, r: 0.5 },
       ],
     };
-    const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+    const p = await browser.newPage(geometryView);
     p.setDefaultTimeout(5000);
     const markers: (number | undefined)[] = [];
     try {
@@ -1958,7 +1961,7 @@ test("Combine controls preview only a verified Join, undo and reopen the saved t
   const drawn = [...box("Foot", 0), ...box("Pad", 1), ...box("Far", 8)];
   const design = { schema: SCHEMA, customer: "Synthetic", job: "Solids", item: "Join controls", version: "v1",
     qty: 1, template: "blank@1", params: {}, overrides: [], drawn };
-  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  const p = await browser.newPage(geometryView);
   p.setDefaultTimeout(6000);
   const combine = p.getByRole("button", { name: "Combine", exact: true });
   const dialog = p.getByRole("dialog", { name: "Combine" });
