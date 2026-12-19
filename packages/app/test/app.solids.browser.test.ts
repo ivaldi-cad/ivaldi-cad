@@ -150,6 +150,16 @@ function solidsTrace(t: TestContext, name: string) {
     watch: (page: Page, label: string) => watch(page, label).catch(() => push({ page: label, trace: "setup unavailable" })),
     report,
     step(next: string) { stage = next; since = ms(); push({ stage }); },
+    // These functional stages can span software-renderer stalls. Match the existing
+    // 10-second solids action/preview waits without changing the page defaults.
+    async functional<T>(formerTimeout: number, run: (options: { timeout: number }) => Promise<T>) {
+      const result = await run({ timeout: 10000 });
+      const durationMs = ms() - since;
+      if (durationMs >= formerTimeout) console.info("Solids slow functional wait " + JSON.stringify({
+        name, stage, durationMs, formerTimeout, ready: Object.fromEntries(ready), events,
+      }));
+      return result;
+    },
   };
 }
 
@@ -185,7 +195,7 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
     trace.step("select Left view");
     await p.locator(".views .named").getByRole("button", { name: "Left", exact: true }).click();
     trace.step("enable Sketch on face");
-    await p.getByRole("button", { name: "Sketch on face", exact: true }).click();
+    await trace.functional(6000, (options) => p.getByRole("button", { name: "Sketch on face", exact: true }).click(options));
     trace.step("pick left face on canvas");
     const box = await p.getByRole("img", { name: /^3D view/ }).boundingBox();
     assert.ok(box);
@@ -445,16 +455,17 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
         [sourceName, status]), [["Block", "ok"], ["Rounded", "ok"]]);
       const row = p.locator('.timeline button[data-step="Rounded"]');
       const marker = p.getByLabel("Roll back to"), view = p.locator(".view");
-      const volume = (value: string) => {
+      const volume = (value: string, stage?: "initial rollback") => {
         trace.step(`wait for Block: ${value} cu in`);
-        // Observe the visible readout on rendering frames, within the existing timeout.
-        return p.waitForFunction((expected) => {
+        // Observe the visible readout on rendering frames.
+        const wait = (options?: { timeout: number }) => p.waitForFunction((expected) => {
           const readout = document.querySelector("[data-modelled]");
           if (!readout?.textContent?.replace(/\s+/g, " ").toLowerCase().includes(expected.toLowerCase()) ||
               !readout.checkVisibility() || getComputedStyle(readout).visibility !== "visible") return false;
           const { width, height } = readout.getBoundingClientRect();
           return width > 0 && height > 0;
-        }, `Block: ${value} cu in`);
+        }, `Block: ${value} cu in`, options);
+        return stage === "initial rollback" ? trace.functional(5000, wait) : wait();
       };
       const dialog = p.getByRole("dialog", { name: "Fillet" }), ok = dialog.getByRole("button", { name: "OK" });
       trace.step("wait for selected probe and built Timeline row");
@@ -467,7 +478,7 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
       if (transition === "cancel after opening from rollback") {
         trace.step("move rollback marker to the extrusion");
         await marker.selectOption("2");
-        await volume("24.00");
+        await volume("24.00", "initial rollback");
         trace.step("open the Fillet dialog from Timeline");
         await row.click();
         await ok.waitFor();
@@ -495,7 +506,7 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
         await volume("23.14");
         trace.step("verify preview OK and Explode amount after marker move");
         assert.ok(await ok.isEnabled(), await dialog.textContent() ?? "");
-        assert.equal(await apart.inputValue(), "0.47");
+        assert.equal(await trace.functional(5000, (options) => apart.inputValue(options)), "0.47");
         assert.deepEqual(markers, [undefined]);
       }
       trace.step("cancel Fillet and restore Timeline focus");
@@ -2101,9 +2112,11 @@ test("Combine controls preview only a verified Join, undo and reopen the saved t
   const target = dialog.getByLabel(/Target.*keep/i), tool = dialog.getByLabel(/Tool.*consume/i);
   const ok = dialog.getByRole("button", { name: "OK" });
   const row = p.locator('.timeline [data-step="Combine 1"]');
-  const bodies = async (joined = false) => {
+  const bodies = async (joined = false, stage?: "reopen") => {
     trace.step(joined ? "wait for two joined bodies" : "wait for three original bodies");
-    await p.locator(joined ? '.view[data-shown="2"]' : '.view[data-shown="3"]').waitFor();
+    const view = p.locator(joined ? '.view[data-shown="2"]' : '.view[data-shown="3"]');
+    if (stage === "reopen") await trace.functional(6000, (options) => view.waitFor(options));
+    else await view.waitFor();
     const box = (name: string) => name + ": 9.00 cu in, 2.55 lb steel";
     assert.deepEqual(await p.locator("[data-modelled] > div").allTextContents(),
       joined ? ["Pad: 13.50 cu in, 3.83 lb steel", box("Far")] : [box("Foot"), box("Pad"), box("Far")]);
@@ -2183,7 +2196,7 @@ test("Combine controls preview only a verified Join, undo and reopen the saved t
     trace.step("reopen saved Join");
     await p.reload();
     await p.getByLabel("Design", { exact: true }).selectOption({ label: saved.name });
-    await bodies(true);
+    await bodies(true, "reopen");
     await row.and(p.locator('[data-state="built"]')).waitFor();
     assert.equal(await row.getAttribute("title"), "Join Foot into Pad");
     for (const name of ["Foot", "Pad"]) await p.locator(`.timeline [data-step="${name}"][data-state="built"]`).waitFor();
