@@ -2,14 +2,17 @@
 // weighs 9 x 0.2836 = 2.55 lb in steel. The solid is in the 3D view while the dialog is open (the preview), stays after OK,
 // is a step on the timeline, goes out of the view when the timeline is rolled back before it, and saves in the design file.
 import { test, before, after } from "node:test";
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
-import { chromium, type Browser, type Page } from "playwright";
-import { SCHEMA, sketchTools as T } from "@gerarden-cad/core";
+import { chromium, type Browser, type Page, type Response } from "playwright";
+import { SCHEMA, sketchTools as T, worldBox, type Design } from "@gerarden-cad/core";
+import type { SolidsAnswer } from "../../server/src/solids.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-solids-"));
 process.env.IVALDI_DATA = data;
@@ -17,6 +20,7 @@ process.env.IVALDI_BACKUP = "off";
 const server_ = await import("../../server/src/server.ts");
 const { start } = server_;
 const { buildApp } = await import("../build.mjs");
+const { buildModel } = await import("../src/model.ts");
 
 let server: http.Server, browser: Browser, url = "";
 before(async () => {
@@ -31,6 +35,273 @@ before(async () => {
 after(async () => { await browser?.close(); server?.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
 const shown = (p: Page) => p.locator(".view").getAttribute("data-shown").then(Number);
+
+test("B7 a semicircle drawn on a picked left face extrudes outward and reopens", async (t) => {
+  let stage = "v1 fixture and browser page", lastReady = "none", lastSolve = "none";
+  let reported = false;
+  const report = () => {
+    if (reported) return;
+    reported = true;
+    console.error(`Left-face Arc stage: ${stage}; last UI readiness: ${lastReady}; last completed solve: ${lastSolve}`);
+  };
+  t.signal.addEventListener("abort", report, { once: true });
+  t.after(() => t.signal.removeEventListener("abort", report));
+  const observeSolve = async (response: Response) => {
+    if (!response.url().endsWith("/api/solve")) return;
+    const locks = Object.keys(response.request().postDataJSON().sketch?.locks ?? {}).join(",") || "none";
+    const reply = await response.json().catch(() => null);
+    lastSolve = `locks [${locks}], HTTP ${response.status()}, ${reply?.message ?? reply?.refusal ?? "no diagnostic message"}`;
+  };
+  const item = "Left face arc";
+  const fixture: Design = { schema: SCHEMA, customer: "Synthetic", job: "Faces", item, version: "v1", qty: 1,
+    template: "blank@1", params: {}, overrides: [], drawn: [
+      { kind: "plate", name: "Support", stock: "sheet 16ga", plane: "side", at: [7, 11, 3], toward: true, w: 10, h: 8 },
+    ] };
+  const dir = path.join(data, "designs");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${item}.json`);
+  const original = Buffer.from(JSON.stringify(fixture));
+  fs.writeFileSync(file, original);
+
+  const viewport = { width: 1400, height: 900 };
+  const open = async (p: Page, version: string) => {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.goto(url);
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: `Synthetic: ${item} ${version} (saved)` });
+  };
+  const card = (p: Page) => p.locator('[data-source-sketch="Sketch 1"]');
+  const extruded = (p: Page) => p.locator('.timeline [data-step="Extrude 1"][data-state="built"]');
+  const p = await browser.newPage({ viewport, reducedMotion: "reduce" });
+  p.setDefaultTimeout(6000);
+  p.on("response", observeSolve);
+  try {
+    stage = "open v1 and wait for support view";
+    await open(p, "v1");
+    await p.locator('.view[data-shown="1"]').waitFor();
+    stage = "pick left face";
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    await p.locator(".views .named").getByRole("button", { name: "Left", exact: true }).click();
+    await p.getByRole("button", { name: "Sketch on face", exact: true }).click();
+    const box = await p.getByRole("img", { name: /^3D view/ }).boundingBox();
+    assert.ok(box);
+    await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+    const sketch = card(p), drawing = sketch.getByRole("img");
+    stage = "draw three-point Arc";
+    await sketch.getByRole("button", { name: "Arc", exact: true }).click();
+    await drawing.scrollIntoViewIfNeeded();
+    const points = await drawing.evaluate((el, local) => {
+      const svg = el as SVGSVGElement, { width, height } = svg.viewBox.baseVal;
+      // The blank sketch frame has its midpoint at local (3, 2).
+      return local.map(([x, y]) => {
+        const pt = new DOMPoint(width / 2 + x! - 3, height / 2 + 2 - y!).matrixTransform(svg.getScreenCTM()!);
+        return [Math.round(pt.x), Math.round(pt.y)] as const;
+      });
+    }, [[4, 2], [2.5, 3.5], [1, 2]]);
+    for (const point of points) await p.mouse.click(...point);
+    await drawing.locator("path.item.arc").waitFor();
+    stage = "snap the closing Line";
+    await sketch.getByRole("button", { name: "Line", exact: true }).click();
+    await drawing.locator('[data-point="p2"]').click();
+    await drawing.locator('[data-point="p1"]').click();
+    await drawing.locator("line.item").waitFor({ state: "attached" });
+    await sketch.getByRole("button", { name: "Line", exact: true }).click();
+    for (const [kind, target, status] of [
+      ["fixed", "p1", /^3 sizes to go/],
+      ["fixed", "p3", /^1 size to go/],
+      ["horizontal", "l1", /^Fully sized\.$/],
+    ] as const) {
+      stage = `apply ${kind} to ${target} and wait for ${status.source}`;
+      await sketch.getByLabel("Lock kind").selectOption(kind);
+      await sketch.getByLabel("Lock on").fill(target);
+      await sketch.getByRole("button", { name: "Add lock" }).click();
+      await sketch.locator(".solved").filter({ hasText: status }).waitFor();
+      lastReady = status.source;
+    }
+    stage = "build Away Extrude";
+    await p.getByRole("button", { name: "Extrude", exact: true }).click();
+    const dialog = p.getByRole("dialog", { name: "Extrude" });
+    await dialog.getByLabel("Direction").selectOption("away");
+    await dialog.getByRole("button", { name: "OK" }).click();
+    await extruded(p).waitFor();
+    stage = "Save v2";
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Extrude the semicircle from the left face");
+    const [response] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/save")),
+      p.getByRole("button", { name: /^Save as/ }).click(),
+    ]);
+    const saved = await response.json();
+    assert.ok(response.ok() && saved.ok, saved.refusal);
+    await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
+  } catch (error) {
+    report();
+    throw error;
+  } finally {
+    p.off("response", observeSolve);
+    await p.close();
+  }
+
+  stage = "fresh browser page";
+  const fresh = await browser.newPage({ viewport, reducedMotion: "reduce" });
+  fresh.setDefaultTimeout(6000);
+  fresh.on("response", observeSolve);
+  try {
+    stage = "reopen v2 and wait for solid replay";
+    const [built] = await Promise.all([
+      fresh.waitForResponse((r) => r.url().endsWith("/api/solids")
+        && r.ok() && r.request().postDataJSON().design?.version === "v2"
+        && r.request().postDataJSON().design?.item === item),
+      open(fresh, "v2"),
+    ]);
+    await extruded(fresh).waitFor();
+    stage = "verify replay geometry and saved catalogue entry";
+    const answer: SolidsAnswer = await built.json();
+    assert.equal(answer.solids.length, 1);
+    const solid = answer.solids[0]!;
+    assert.equal(solid.mesh.id, "solid:Extrude 1");
+    const radius = 1.5;
+    assert.ok(Math.abs(solid.volume - Math.PI * radius ** 2 / 2) < 1e-6, `volume: ${solid.volume}`);
+    // From the left of the support, "Away" follows -X from 7 to 6. Sketch x and y follow world Y and Z.
+    const expectedBounds = [6, 7, 12, 15, 5, 6.5];
+    assert.equal(solid.box.length, expectedBounds.length);
+    for (const [i, bound] of solid.box.entries()) assert.ok(Math.abs(bound - expectedBounds[i]!) < 1e-5, `bounds: ${solid.box}`);
+
+    const catalogue = await fresh.request.get(new URL("api/designs", url).href);
+    assert.ok(catalogue.ok());
+    const entries: { design: Design; saved?: string }[] = await catalogue.json();
+    const entry = entries.find(({ design }) => design.item === item && design.version === "v2");
+    assert.ok(entry?.saved);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data, entry.saved), "utf8")), entry.design);
+    const [support, sketch, extrude] = entry.design.drawn!;
+    assert.deepEqual(support, fixture.drawn?.[0]);
+    const [source] = buildModel(fixture).parts;
+    assert.ok(source?.shape === "sheet");
+    const actualSupport = buildModel(entry.design).parts.find(({ id }) => id === source.id);
+    assert.deepEqual(actualSupport, source);
+    assert.equal(worldBox(source)[0], 7);
+    assert.ok(sketch?.kind === "sketch");
+    assert.deepEqual([sketch.plane, sketch.at, sketch.toward ?? false], ["side", [7, 11, 3], false]);
+    assert.deepEqual(sketch.items, { a1: { arc: ["p3", "p1", "p2"] }, l1: { line: ["p2", "p1"] } });
+    assert.deepEqual(sketch.locks, { k1: { fixed: "p1" }, k2: { fixed: "p3" }, k3: { horizontal: "l1" } });
+    assert.deepEqual(sketch.points, { p1: [4, 2], p2: [1, 2], p3: [2.5, 2] });
+    const centre = sketch.points.p3!;
+    const cx = centre[0]!, cy = centre[1]!;
+    const angle = (point: string) => Math.atan2(sketch.points[point]![1] - cy, sketch.points[point]![0] - cx);
+    const start = angle("p1"), sweep = (angle("p2") - start + 2 * Math.PI) % (2 * Math.PI);
+    assert.ok(Math.abs(sweep - Math.PI) < 1e-6);
+    const mid = [cx + radius * Math.cos(start + sweep / 2), cy + radius * Math.sin(start + sweep / 2)];
+    assert.ok(Math.hypot(mid[0]! - 2.5, mid[1]! - 3.5) < 1e-6, `through point: ${mid}`);
+    assert.ok(extrude?.kind === "extrude");
+    assert.deepEqual([extrude.sketch, extrude.distance, extrude.way], [sketch.name, 1, "away"]);
+    stage = "wait for reopened sketch to be fully sized";
+    await fresh.getByRole("tab", { name: /^Sketch/ }).click();
+    await card(fresh).locator(".solved").filter({ hasText: /^Fully sized\.$/ }).waitFor();
+    lastReady = "reopened sketch fully sized";
+    stage = "verify original bytes";
+    assert.deepEqual(fs.readFileSync(file), original);
+  } catch (error) {
+    report();
+    throw error;
+  } finally {
+    fresh.off("response", observeSolve);
+    await fresh.close();
+  }
+});
+
+for (const [width, height, deviceScaleFactor] of [[1536, 864, 1.25], [1280, 720, 1.5], [375, 640, 1]] as const) {
+  test(`solid dialog keeps overflowing validation readable at ${width}×${height}, DPR ${deviceScaleFactor}`, async () => {
+    const profile = T.rectangle(T.newSketch("Profile", "top", [0, 0, 0]), [0, 0], [2, 3]).sketch;
+    Object.assign(profile.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } });
+    const item = `Dialog scroll ${width}`;
+    const design = { schema: SCHEMA, customer: "Synthetic", job: "Solids", item, version: "v1",
+      qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [
+        profile, { kind: "extrude", name: "Block", sketch: profile.name, distance: 4 },
+      ],
+    };
+    const savedDir = path.join(data, "designs");
+    fs.mkdirSync(savedDir, { recursive: true });
+    fs.writeFileSync(path.join(savedDir, `${item}.json`), JSON.stringify(design));
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor, reducedMotion: "reduce" });
+    const tool = page.getByRole("button", { name: "Fillet", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Fillet", exact: true });
+    const radius = dialog.getByLabel("Radius");
+    const ok = dialog.getByRole("button", { name: "OK" });
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    const step = page.locator('.timeline [data-step="Fillet 1"][data-state="built"]');
+    try {
+      await page.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+      await page.goto(url);
+      await page.getByLabel("Design", { exact: true }).selectOption({ label: `Synthetic: ${item} v1 (saved)` });
+      await page.locator('.timeline [data-step="Block"][data-state="built"]').waitFor();
+      assert.equal(await page.evaluate(() => devicePixelRatio), deviceScaleFactor);
+      await tool.press("Enter");
+      await radius.fill("0");
+      const alert = dialog.getByRole("alert").filter({ hasText: /^Enter a radius greater than 0/ });
+      await alert.waitFor();
+      assert.ok(await ok.isDisabled());
+
+      // Exercise the real validation and controls with dialog content that exceeds each viewport.
+      await dialog.locator("#edge-box-help").evaluate((help) => {
+        help.textContent = `${help.textContent} `.repeat(9);
+      });
+      await dialog.getByLabel("Edge group").locator("option").first().evaluate((option) => {
+        option.textContent = `${option.textContent} `.repeat(5);
+      });
+      const layout = await dialog.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return { bottom: box.bottom, clientHeight: element.clientHeight, scrollHeight: element.scrollHeight,
+          clientWidth: element.clientWidth, scrollWidth: element.scrollWidth };
+      });
+      assert.ok(layout.bottom <= height && layout.scrollHeight > layout.clientHeight, JSON.stringify(layout));
+      assert.equal(layout.scrollWidth, layout.clientWidth, JSON.stringify(layout));
+
+      for (const [target, beginning] of [[radius.locator(".."), "Radius"], [alert, "Enter a radius"]] as const) {
+        await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
+        const visible = await target.evaluate((element, expected) => {
+          const text = element.firstChild;
+          if (!text?.textContent?.startsWith(expected)) return false;
+          const range = document.createRange();
+          range.setStart(text, 0);
+          range.setEnd(text, 4);
+          const start = range.getBoundingClientRect();
+          return start.width >= 15 && [1, 14].every((offset) =>
+            element.contains(document.elementFromPoint(start.left + offset, start.top + start.height / 2)));
+        }, beginning);
+        assert.ok(visible, `${beginning} begins inside the scrolled dialog`);
+      }
+      assert.ok(await dialog.evaluate((element) => element.scrollTop > 0));
+      await radius.focus();
+      await page.keyboard.press("Tab");
+      assert.equal(await cancel.evaluate((button) => button === document.activeElement), true);
+      await page.keyboard.press("Enter");
+      await dialog.waitFor({ state: "hidden" });
+      await page.waitForFunction(() => document.activeElement?.matches("[data-fillet]"));
+      assert.equal(await step.count(), 0);
+
+      await tool.press("Enter");
+      await radius.fill("1/4");
+      await page.waitForFunction(() => !document.querySelector("[data-solid-ok]")?.matches(":disabled"));
+      await radius.focus();
+      await page.keyboard.press("Tab");
+      assert.equal(await ok.evaluate((button) => button === document.activeElement), true);
+      await page.keyboard.press("Enter");
+      await step.waitFor();
+      await page.getByRole("tab", { name: /^Sketch/ }).press("Enter");
+      await page.getByLabel("Your name").fill("Test");
+      await page.getByLabel("Why").fill("Save a valid edge finish");
+      const [save] = await Promise.all([
+        page.waitForResponse((response) => response.url().endsWith("/api/save")),
+        page.getByRole("button", { name: /^Save as/ }).press("Enter"),
+      ]);
+      const answer = await save.json();
+      assert.ok(save.ok() && answer.ok, answer.refusal);
+      await page.locator(".sketch .saved").waitFor();
+    } finally {
+      await page.close();
+    }
+  });
+}
 
 for (const transition of ["cancel after opening from rollback", "move rollback with an open dialog"] as const) {
   test(`C4 rollback: ${transition}`, async () => {
@@ -111,6 +382,293 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
     }
   });
 }
+
+async function shellJoinPage(steps: object[], testBody: (p: Page) => Promise<void>, padX = 1) {
+  const box = (name: string, x: number) => {
+    const s = T.rectangle(T.newSketch(name + " sketch", "top", [x, 0, 0]), [0, 0], [2, 3]).sketch;
+    Object.assign(s.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } });
+    return [s, { kind: "extrude", name, sketch: s.name, distance: 1.5 }];
+  };
+  const design = { schema: SCHEMA, customer: "Synthetic", job: "Solids", item: "Shell after Join", version: "v1",
+    qty: 1, template: "blank@1", params: {}, overrides: [],
+    drawn: [...box("Foot", 0), ...box("Pad", padX), ...box("Tray", 10), ...steps] };
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  p.setDefaultTimeout(7000);
+  try {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.goto(url);
+    await p.locator('select[aria-label="Design"] option:checked').waitFor({ state: "attached" });
+    await p.locator("input[type=file]").setInputFiles({
+      name: "Shell after Join.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(design)),
+    });
+    await p.locator('.timeline [data-step="Tray"][data-state="built"]').waitFor();
+    await testBody(p);
+  } finally { await p.close(); }
+}
+
+const union = { kind: "combine", name: "Union", op: "join", into: "Foot", tool: "Pad" };
+const shellPart = (p: Page) => p.getByRole("dialog", { name: "Shell" }).getByLabel("Part");
+
+test("Shell after Join excludes the consumed tool until Undo", () => shellJoinPage([], async p => {
+  await p.getByRole("tab", { name: /^Sketch/ }).click();
+  await p.locator("[data-combine]").click();
+  await p.locator("[data-solid-ok]").click();
+  await p.locator('.timeline [data-step="Combine 1"][data-state="built"]').waitFor();
+  await p.locator("[data-shell]").click();
+  assert.deepEqual(await shellPart(p).locator("option").allTextContents(), ["Tray"]);
+  await p.locator("[data-solid-cancel]").click();
+  await p.getByRole("button", { name: "Undo changes" }).click();
+  await p.locator('.view[data-shown="3"]').waitFor();
+  await p.locator("[data-shell]").click();
+  assert.deepEqual(await shellPart(p).locator("option").allTextContents(), ["Foot", "Pad", "Tray"]);
+  await shellPart(p).selectOption("Pad");
+  await p.locator("[data-solid-ok]").click();
+  await p.locator('.timeline [data-step="Shell 1"][data-state="built"]').waitFor();
+}));
+
+for (const suppressed of [true, false]) {
+  test(`Shell after Join offers the tool when Join is ${suppressed ? "suppressed" : "broken"}`, () =>
+    shellJoinPage([{ ...union, off: suppressed }], async p => {
+      await p.locator(`.timeline [data-step="Union"][data-state="${suppressed ? "off" : "broken"}"]`).waitFor();
+      await p.locator("[data-shell]").click();
+      await shellPart(p).selectOption("Pad");
+      await p.locator("[data-solid-ok]").click();
+      await p.locator('.timeline [data-step="Shell 1"][data-state="built"]').waitFor();
+    }, suppressed ? 1 : 5));
+}
+
+const hollow = { kind: "shell", name: "Hollow", into: "Pad", open: { axis: "Z", side: "max" }, thickness: 0.25 };
+
+test("Shell after Join keeps an unavailable saved target and its refusal until explicitly changed", () =>
+  shellJoinPage([union, hollow], async p => {
+    const row = p.locator('.timeline [data-step="Hollow"][data-state="broken"]');
+    await row.click();
+    const part = shellPart(p);
+    assert.equal(await part.inputValue(), "Pad");
+    assert.match(await part.locator("option:checked").innerText(), /Pad/);
+    assert.ok(await part.locator("option:checked").isDisabled());
+    await p.locator(".solid-dialog [role=alert]").filter({ hasText: /Pad.*consumed.*Foot/ }).waitFor();
+    assert.ok(await p.locator("[data-solid-ok]").isDisabled());
+    await p.locator("[data-solid-cancel]").click();
+    await row.click();
+    assert.equal(await part.inputValue(), "Pad");
+    await part.selectOption("Tray");
+    await p.locator("[data-solid-ok]").click();
+    await p.locator('.timeline [data-step="Hollow"][data-state="built"]').waitFor();
+  }));
+
+test("Shell after Join checks only earlier joins when editing a step", () =>
+  shellJoinPage([{ ...hollow, into: "Tray" }, union], async p => {
+    await p.locator('.timeline [data-step="Union"][data-state="built"]').waitFor();
+    await p.locator('.timeline [data-step="Hollow"]').click();
+    assert.deepEqual(await shellPart(p).locator("option").allTextContents(), ["Foot", "Pad", "Tray"]);
+  }));
+
+test("Shell after Join does not reuse a stale or incomplete replay for a tool", { timeout: 30000 }, () =>
+  shellJoinPage([union], async p => {
+    const marker = p.getByLabel("Roll back to");
+    const joinRow = p.locator('.timeline [data-step="Union"]');
+    await joinRow.and(p.locator(".broken")).waitFor();
+    // Deliver a superseded full replay even after the app aborts its request.
+    await p.evaluate(() => {
+      const send = window.fetch.bind(window);
+      window.fetch = (input, init) => input === "/api/solids" ? send(input, { ...init, signal: undefined }) : send(input, init);
+    });
+    await marker.selectOption("6");
+    await p.locator('.timeline [data-step="Pad"][data-state="built"]').waitFor();
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let ready = () => {};
+    const held = new Promise<void>(resolve => { ready = resolve; });
+    let full = 0;
+    await p.route("**/api/solids", async route => {
+      if (route.request().postDataJSON().marker !== undefined || ++full > 2) return route.continue();
+      const response = await route.fetch();
+      if (full === 1) {
+        ready();
+        await gate;
+        return route.fulfill({ response });
+      }
+      const answer = await response.json();
+      const foot = answer.solids.find((s: { name: string }) => s.name === "Foot");
+      foot.steps = foot.steps.filter((r: { sourceName: string }) => r.sourceName !== "Union");
+      await route.fulfill({ response, json: answer });
+    });
+    const [old] = await Promise.all([p.waitForRequest("**/api/solids"), marker.selectOption({ label: "every step" })]);
+    await held;
+    await marker.selectOption("5");
+    await p.locator('.timeline [data-step="Pad"][data-state="built"]').waitFor();
+    // The current replay lacks the Join row. Neither the live Pad at rollback
+    // nor the late broken Join proves that the tool is available now.
+    await marker.selectOption({ label: "every step" });
+    await joinRow.and(p.locator(".unavailable")).waitFor();
+    const delivered = p.waitForEvent("requestfinished", r => r === old);
+    release();
+    await delivered;
+    await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    assert.equal(await joinRow.getAttribute("data-state"), "unavailable");
+    await p.locator("[data-shell]").click();
+    await p.locator("[data-solid-ok]:enabled").waitFor();
+    assert.deepEqual(await shellPart(p).locator("option").allTextContents(), ["Tray"]);
+    await p.locator("[data-solid-cancel]").click();
+    await marker.selectOption("6");
+    await p.locator('.timeline [data-step="Pad"][data-state="built"]').waitFor();
+    await marker.selectOption({ label: "every step" });
+    await joinRow.and(p.locator(".broken")).waitFor();
+    await p.locator("[data-shell]").click();
+    assert.deepEqual(await shellPart(p).locator("option").allTextContents(), ["Pad", "Tray"]);
+  }, 5));
+
+test("Shell after Join is disabled when no independent box remains", async () => {
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  try {
+    await openCombine(p);
+    await p.locator('.timeline [data-step="Union"][data-state="built"]').waitFor();
+    assert.ok(await p.locator("[data-shell]").isDisabled());
+  } finally { await p.close(); }
+});
+
+test("C7 Shell limits targets to earlier untouched boxes and ignores late replies", async () => {
+  const base = T.rectangle(T.newSketch("Base", "top", [0, 0, 0]), [0, 0], [8, 6]).sketch;
+  const round = T.circle(T.newSketch("Round", "top", [10, 0, 0]), [0, 0], [1, 0]).sketch;
+  const box = { kind: "extrude", sketch: base.name, distance: 4 };
+  const drawn = [base, round, { ...box, name: "Tray" }, { ...box, name: "Bevelled" },
+    { kind: "chamfer", name: "Bevel", into: "Bevelled", edges: { straightAxis: "X" }, d: 0.25 },
+    { ...box, name: "Cylinder", sketch: round.name }, { ...box, name: "Hidden", off: true },
+    { kind: "shell", name: "Hollow", into: "Tray", open: { axis: "Z", side: "max" }, thickness: 0.5 },
+    { ...box, name: "Later" }];
+  const design = { schema: SCHEMA, customer: "Synthetic", job: "Solids", item: "Shell targets", version: "v1",
+    qty: 1, template: "blank@1", params: {}, overrides: [], drawn };
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  const dialog = p.getByRole("dialog", { name: "Shell" }), wall = dialog.getByLabel("Wall thickness");
+  const ok = dialog.getByRole("button", { name: "OK" });
+  const tray = p.locator("[data-modelled]").filter({ hasText: "Tray: 69.50 cu in" });
+  const gate = () => {
+    let resolve = () => {};
+    const promise = new Promise<void>(r => { resolve = r; });
+    return { promise, resolve };
+  };
+  const held = gate(), release = gate(), done = gate();
+  try {
+    await p.goto(url);
+    await p.locator("input[type=file]").setInputFiles({
+      name: "Targets.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(design)),
+    });
+    await tray.waitFor();
+    await p.locator('.timeline [data-step="Hollow"]').click();
+    assert.deepEqual(await dialog.getByLabel("Part").locator("option").allTextContents(), ["Tray"]);
+    await p.route("**/api/solids", async route => {
+      const response = await route.fetch();
+      held.resolve();
+      await release.promise;
+      await route.fulfill({ response });
+      done.resolve();
+    }, { times: 1 });
+    await wall.fill("0.25");
+    await held.promise;
+    assert.ok(await ok.isDisabled());
+    assert.ok(await tray.isVisible());
+    await wall.fill("3");
+    await dialog.getByRole("alert").waitFor();
+    release.resolve();
+    await done.promise;
+    assert.ok(await ok.isDisabled());
+    assert.ok(await tray.isVisible());
+    await wall.press("Escape");
+    await p.locator('.timeline [data-step="Hollow"]').click();
+    await dialog.getByLabel("Opening axis").selectOption("X");
+    await ok.click();
+    await p.locator("[data-modelled]").filter({ hasText: "Tray: 79.50 cu in" }).waitFor();
+    assert.deepEqual(await p.locator(".timeline [data-step]").evaluateAll(rows => rows.map(r => r.getAttribute("data-step"))), drawn.map(d => d.name));
+    await p.locator("[data-shell]").click();
+    assert.deepEqual(await dialog.getByLabel("Part").locator("option").allTextContents(), ["Later"]);
+  } finally { release.resolve(); await p.close(); }
+});
+
+test("C7 Shell previews, cancels, undoes and saves edits in place", async () => {
+  const profile = T.rectangle(T.newSketch("Base", "top", [0, 0, 0]), [0, 0], [8, 6]).sketch;
+  Object.assign(profile.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 8 }, k7: { size: "l2", value: 6 } });
+  const drawn = [profile, { kind: "extrude", name: "Tray", sketch: profile.name, distance: 4 }];
+  const design = { schema: SCHEMA, customer: "Synthetic", job: "Solids", item: "Open tray", version: "v1",
+    qty: 1, template: "blank@1", params: {}, overrides: [], drawn };
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  const tool = p.locator("[data-shell]"), row = p.locator('.timeline [data-step="Shell 1"]');
+  const dialog = p.getByRole("dialog", { name: "Shell" }), wall = dialog.getByLabel("Wall thickness");
+  const ok = dialog.getByRole("button", { name: "OK" });
+  const volume = (n: string) => p.locator("[data-modelled]").filter({ hasText: `Tray: ${n} cu in` }).waitFor();
+  const save = async () => {
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Open the tray");
+    const [response] = await Promise.all([p.waitForResponse(r => r.url().endsWith("/api/save")),
+      p.getByRole("button", { name: /^Save as/ }).click()]);
+    const answer = await response.json();
+    assert.ok(answer.ok, answer.refusal);
+    await p.locator(".sketch .saved").waitFor();
+    return path.join(data, answer.saved);
+  };
+  try {
+    await p.goto(url);
+    await p.locator("input[type=file]").setInputFiles({
+      name: "Tray.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(design)),
+    });
+    await volume("192.00");
+    assert.equal(await tool.count(), 1);
+    await tool.click();
+    await wall.fill("1/2");
+    await volume("69.50");
+    for (const invalid of ["0", "-1", "1/0", "3"]) {
+      await wall.fill(invalid);
+      assert.ok(await ok.isDisabled());
+      await dialog.getByRole("alert").waitFor();
+      await volume("192.00");
+    }
+    await wall.fill("0.5");
+    await volume("69.50");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await volume("192.00");
+    assert.equal(await row.count(), 0);
+    for (const undo of [true, false]) {
+      await tool.click();
+      await wall.fill("0.5");
+      await ok.click();
+      await volume("69.50");
+      assert.ok(await tool.isDisabled());
+      if (undo) {
+        await p.getByRole("tab", { name: /^Sketch/ }).click();
+        await p.getByRole("button", { name: "Undo changes" }).click();
+        await volume("192.00");
+        assert.equal(await row.count(), 0);
+      }
+    }
+    const marker = p.getByLabel("Roll back to");
+    await marker.selectOption("2");
+    await volume("192.00");
+    await marker.selectOption({ label: "every step" });
+    await volume("69.50");
+    const prior = await save(), bytes = fs.readFileSync(prior);
+    const shell = { kind: "shell", name: "Shell 1", into: "Tray", thickness: 0.5, open: { axis: "Z", side: "max" } };
+    assert.deepEqual(JSON.parse(bytes.toString()).drawn, [...drawn, shell]);
+    await row.click();
+    await dialog.getByLabel("Opening axis").selectOption("X");
+    await dialog.getByLabel("Opening side").selectOption("min");
+    assert.ok(await ok.isDisabled());
+    await volume("79.50");
+    await ok.click();
+    assert.equal(await row.count(), 1);
+    const latest = await save();
+    assert.deepEqual(fs.readFileSync(prior), bytes);
+    assert.deepEqual(JSON.parse(fs.readFileSync(latest, "utf8")).drawn, [...drawn, { ...shell, open: { axis: "X", side: "min" } }]);
+    const saved = (server_.designs() as { saved?: string; name: string }[]).find(d => d.saved && path.join(data, d.saved) === latest);
+    assert.ok(saved);
+    await p.reload();
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: saved.name });
+    await volume("79.50");
+    await row.click();
+    assert.equal(await dialog.getByLabel("Opening side").inputValue(), "min");
+    assert.equal(await wall.inputValue(), "0.5");
+  } finally { await p.close(); }
+});
 
 test("C4 edge finishes preview, edit, roll back and reopen through Save", async () => {
   const profile = T.rectangle(T.newSketch("Box Profile", "top", [0, 0, 0]), [0, 0], [2, 3]).sketch;
@@ -260,7 +818,7 @@ test("C4 edge finishes preview, edit, roll back and reopen through Save", async 
   }
 });
 
-test("Timeline keys a working fillet, a failed Hole and its skipped cut to their own rows", async () => {
+function timelineProbe(width: number) {
   const rectangle = (name: string, at: [number, number, number], w: number, h: number) => {
     const sketch = T.rectangle(T.newSketch(name, "front", at), [0, 0], [w, h]).sketch;
     Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: w }, k7: { size: "l2", value: h } });
@@ -268,8 +826,8 @@ test("Timeline keys a working fillet, a failed Hole and its skipped cut to their
   };
   const circles = T.circle(T.newSketch("Hole Sketch", "front", [0, 0, 0]), [3, 2], [3.5, 2]).sketch;
   circles.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 1 } };
-  const drawn = [
-    rectangle("Base Profile", [0, 0, 0], 2, 4),
+  return [
+    rectangle("Base Profile", [0, 0, 0], width, 4),
     { kind: "extrude", name: "Primary Block", sketch: "Base Profile", distance: 1 },
     rectangle("Aux Profile", [10, 0, 0], 2, 3),
     { kind: "extrude", name: "Independent Block", sketch: "Aux Profile", distance: 2 },
@@ -280,6 +838,10 @@ test("Timeline keys a working fillet, a failed Hole and its skipped cut to their
     { kind: "extrude", name: "Later Cut", sketch: "Cut Sketch", into: "Primary Block", op: "cut", distance: 0.5 },
     { kind: "extrude", name: "Suppressed Join", sketch: "Cut Sketch", into: "Primary Block", op: "join", distance: 0.25, off: true },
   ];
+}
+
+test("Timeline keys a working fillet, a failed Hole and its skipped cut to their own rows", async () => {
+  const drawn = timelineProbe(2);
   const file = path.join(data, "Timeline probe.json");
   fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Timeline probe", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }));
 
@@ -352,6 +914,150 @@ test("Timeline keys a working fillet, a failed Hole and its skipped cut to their
   } finally {
     await p.close();
   }
+});
+
+async function withRestartedServer(child: ChildProcess, use: (port: number) => Promise<void>, timeoutMs = 10_000) {
+  const closed = new Promise<number | null>((resolve) => child.once("close", resolve));
+  try {
+    const waiting = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Restarted test server did not announce a port within ${timeoutMs} ms`)), timeoutMs);
+    });
+    let port: unknown;
+    try {
+      port = await Promise.race([
+        once(child, "message", { signal: waiting.signal }).then(([message]) => message),
+        closed.then((code) => { throw new Error(`Restarted test server closed before listening (${code})`); }),
+        timeout,
+      ]);
+    } finally {
+      clearTimeout(timer);
+      waiting.abort();
+    }
+    assert.ok(typeof port === "number" && Number.isInteger(port) && port > 0 && port <= 65535,
+      "Restarted test server sent an invalid port");
+    await use(port);
+  } finally {
+    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await closed;
+  }
+}
+
+test("C8 upstream sketch edit breaks Hole, then repair survives Save and server restart", async (t) => {
+  const item = "Hole repair";
+  const original = Buffer.from(JSON.stringify({
+    schema: SCHEMA, customer: "Synthetic", job: "Solids", item, version: "v1",
+    qty: 1, template: "blank@1", params: {}, overrides: [], drawn: timelineProbe(5),
+  }));
+  const savedDir = path.join(data, "designs");
+  fs.mkdirSync(savedDir, { recursive: true });
+  const originalPath = path.join(savedDir, `${item}.json`);
+  fs.writeFileSync(originalPath, original);
+
+  const open = async (p: Page, origin: string, version: string) => {
+    await p.goto(origin);
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: `Synthetic: ${item} ${version} (saved)` });
+  };
+  const row = (p: Page, name: string, state: string) =>
+    p.locator(`.timeline [data-step="${name}"][data-state="${state}"]`);
+  const replay = (p: Page, width: number) => p.waitForResponse((response) => {
+    if (!response.url().endsWith("/api/solids")) return false;
+    const { design } = response.request().postDataJSON();
+    return design.item === item && design.drawn[0].locks &&
+      Object.values(design.drawn[0].locks).some((lock) => {
+        const size = lock as { size?: string; value?: number };
+        return size.size === "l1" && size.value === width;
+      });
+  }).then(async (response) => {
+    const answer = await response.json();
+    assert.ok(response.ok() && answer.ok, answer.refusal);
+    return answer.solids as import("../../server/src/solids.ts").SolidOut[];
+  });
+  const check = async (p: Page, volume: string, hole: string, cut: string) => {
+    await row(p, "Active Hole", hole).waitFor();
+    await row(p, "Later Cut", cut).waitFor();
+    await row(p, "Rounded Edges", "built").waitFor();
+    await row(p, "Independent Block", "built").waitFor();
+    await p.locator("[data-modelled]").filter({ hasText: `Primary Block: ${volume} cu in` }).waitFor();
+    await p.locator("[data-modelled]").filter({ hasText: "Independent Block: 12.00 cu in" }).waitFor();
+  };
+
+  const editingServer = await start(0);
+  const editingUrl = `http://127.0.0.1:${(editingServer.address() as AddressInfo).port}/`;
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  let repaired: Awaited<ReturnType<typeof replay>>;
+  try {
+    const [baseline] = await Promise.all([replay(p, 5), open(p, editingUrl, "v1")]);
+    await check(p, "19.04", "built", "built");
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    const sketch = p.locator('[data-source-sketch="Base Profile"]');
+    const resize = async (from: number, to: number) => {
+      await sketch.getByRole("listitem").filter({ hasText: `l1 is ${from}` })
+        .getByRole("button", { name: /Remove lock/ }).click();
+      await sketch.getByLabel("Lock kind").selectOption("size");
+      await sketch.getByLabel("Lock on").fill("l1");
+      await sketch.getByLabel("Lock value").fill(String(to));
+      await sketch.getByRole("button", { name: "Add lock" }).click();
+    };
+    const [broken] = await Promise.all([replay(p, 2), resize(5, 2)]);
+    await check(p, "7.95", "broken", "waits");
+    assert.match((await row(p, "Active Hole", "broken").getAttribute("title"))!, /circle o1 does not cut the target part/);
+    assert.match((await row(p, "Later Cut", "waits").getAttribute("title"))!, /^Not built: step 3 failed first\./);
+    assert.deepEqual(broken[1], baseline[1]);
+
+    [repaired] = await Promise.all([replay(p, 6), resize(2, 6)]);
+    await check(p, "23.04", "built", "built");
+    assert.deepEqual(repaired[1], baseline[1]);
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Restore material around the hole");
+    const [response] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/save")),
+      p.getByRole("button", { name: /^Save as/ }).click(),
+    ]);
+    const answer = await response.json();
+    assert.ok(response.ok() && answer.ok, answer.refusal);
+    await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
+  } finally {
+    await p.close();
+    await new Promise<void>((resolve, reject) => editingServer.close((error) => error ? reject(error) : resolve()));
+  }
+
+  const serverUrl = new URL("../../server/src/server.ts", import.meta.url).href;
+  const restarted = spawn(process.execPath, [...process.execArgv, "--input-type=module", "--eval", `
+    const { start } = await import(${JSON.stringify(serverUrl)});
+    const server = await start(0);
+    process.send(server.address().port);
+  `], { windowsHide: true, stdio: ["ignore", "ignore", "inherit", "ipc"] });
+  await withRestartedServer(restarted, async (port) => {
+    const fresh = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+    try {
+      const [reopened] = await Promise.all([replay(fresh, 6), open(fresh, `http://127.0.0.1:${port}/`, "v2")]);
+      await check(fresh, "23.04", "built", "built");
+      assert.deepEqual(reopened, repaired);
+      assert.deepEqual(fs.readFileSync(originalPath), original);
+    } finally {
+      await fresh.close();
+    }
+  });
+
+  await t.test("a non-ready restart times out and reaps its child", { timeout: 5_000 }, async (t) => {
+    const nonReady = spawn(process.execPath, ["--eval", "setInterval(() => {}, 1000)"], {
+      windowsHide: true, stdio: ["ignore", "ignore", "inherit", "ipc"],
+    });
+    const pid = nonReady.pid;
+    const started = performance.now();
+    const events = ["message", "error", "close"] as const;
+    const listeners = events.map((event) => nonReady.listenerCount(event));
+    await assert.rejects(withRestartedServer(nonReady, async () => {
+      assert.fail("A non-ready child cannot serve the browser");
+    }, 250), /did not announce a port within 250 ms/);
+    assert.ok(pid);
+    assert.equal(nonReady.signalCode, "SIGKILL");
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    assert.deepEqual(events.map((event) => nonReady.listenerCount(event)), listeners);
+    t.diagnostic(`Readiness timeout and cleanup took ${Math.round(performance.now() - started)} ms (PID ${pid})`);
+  });
 });
 
 test("Timeline waits for current committed replay and recovers after unavailable results", async () => {
@@ -588,6 +1294,86 @@ test("size a plate from scratch, recover a busy extrusion preview, and edit it f
     releaseOlder();
     await p.close();
   }
+});
+
+test("B4 a drawn Slot sizes, extrudes, saves, and reopens from the catalogue", async () => {
+  const item = "Sized Slot";
+  const original = Buffer.from(JSON.stringify({
+    schema: SCHEMA, customer: "Synthetic", job: "Solids", item, version: "v1", qty: 1,
+    template: "blank@1", params: {}, overrides: [], drawn: [T.newSketch("Slot Profile", "front", [0, 0, 0])],
+  }));
+  const dir = path.join(data, "designs");
+  fs.mkdirSync(dir, { recursive: true });
+  const originalPath = path.join(dir, `${item}.json`);
+  fs.writeFileSync(originalPath, original);
+
+  const open = async (p: Page, version: string) => {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.goto(url);
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: `Synthetic: ${item} ${version} (saved)` });
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+  };
+  const sketch = (p: Page) => p.locator('[data-source-sketch="Slot Profile"]');
+  const volume = (p: Page) => p.locator("[data-modelled]").filter({ hasText: "Extrude 1: 42.90 cu in" });
+  const extrude = (p: Page) => p.locator('.timeline [data-step="Extrude 1"][data-state="built"]');
+  const viewport = { width: 1400, height: 900 };
+  const p = await browser.newPage({ viewport, reducedMotion: "reduce" });
+  try {
+    await open(p, "v1");
+    const card = sketch(p);
+    const canvas = card.getByRole("img");
+    await card.getByRole("button", { name: "Slot", exact: true }).click();
+    await canvas.scrollIntoViewIfNeeded();
+    for (const local of [[1, 2], [5, 2], [3, 2.5]]) {
+      const screen = await canvas.evaluate((el, [x, y]) => {
+        const svg = el as SVGSVGElement;
+        const { width, height } = svg.viewBox.baseVal;
+        // The empty drawing is centred at local (3, 2).
+        const point = new DOMPoint(width / 2 + x! - 3, height / 2 + 2 - y!).matrixTransform(svg.getScreenCTM()!);
+        return [point.x, point.y] as const;
+      }, local);
+      await p.mouse.click(...screen);
+    }
+    await card.locator(".solved").filter({ hasText: /^5 sizes to go/ }).waitFor();
+    assert.equal(await canvas.locator("line.item").count(), 2);
+    assert.equal(await canvas.locator("path.item.arc").count(), 2);
+    await card.getByRole("button", { name: "Slot", exact: true }).click();
+    for (const [kind, targets, value, status] of [
+      ["fixed", "p1", "", /^3 sizes to go/],
+      ["horizontal", "l1", "", /^2 sizes to go/],
+      ["size", "l1", "6", /^1 size to go/],
+      ["distance", "p1 p3", "2.25", /^Fully sized\.$/],
+    ] as const) {
+      await card.getByLabel("Lock kind").selectOption(kind);
+      await card.getByLabel("Lock on").fill(targets);
+      await card.getByLabel("Lock value").fill(value);
+      await card.getByRole("button", { name: "Add lock" }).click();
+      await card.locator(".solved").filter({ hasText: status }).waitFor();
+    }
+    await p.getByRole("button", { name: "Extrude", exact: true }).click();
+    await p.getByRole("dialog", { name: "Extrude" }).getByRole("button", { name: "OK" }).click();
+    await extrude(p).waitFor();
+    await volume(p).waitFor();
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Size and extrude the Slot");
+    const [response] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/save")),
+      p.getByRole("button", { name: /^Save as/ }).click(),
+    ]);
+    const answer = await response.json();
+    assert.ok(response.ok() && answer.ok, answer.refusal);
+    await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
+  } finally { await p.close(); }
+
+  const fresh = await browser.newPage({ viewport, reducedMotion: "reduce" });
+  try {
+    await open(fresh, "v2");
+    await sketch(fresh).locator(".solved").filter({ hasText: /^Fully sized\.$/ }).waitFor();
+    assert.equal(await sketch(fresh).locator("path.item.arc").count(), 2);
+    await extrude(fresh).waitFor();
+    await volume(fresh).waitFor();
+    assert.deepEqual(fs.readFileSync(originalPath), original);
+  } finally { await fresh.close(); }
 });
 
 test("extrude a sketch: preview, OK, the step on the timeline, roll back, and save", async () => {
@@ -838,4 +1624,685 @@ test("Hole switches operations, rebuilds from its circle diameter and reopens th
   } finally {
     await p.close();
   }
+});
+
+// C5: two 9 cu in boxes with 4.5 cu in in common. The consumed Pad keeps its own Timeline button.
+async function openCombine(p: Page, changes: Record<string, unknown> | null = {}) {
+  const box = (name: string, x: number) => [
+    T.rectangle(T.newSketch(name + " sketch", "front", [x, 0, 0]), [0, 0], [2, 3]).sketch,
+    { kind: "extrude", name, sketch: name + " sketch", distance: 1.5 },
+  ];
+  const design = { schema: SCHEMA, customer: "Synthetic", job: "Solids", item: "Combine probe", version: "v1",
+    qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [
+      ...box("Foot", 0), ...box("Pad", 1),
+      ...(changes ? [{ kind: "combine", name: "Union", op: "join", into: "Foot", tool: "Pad", ...changes }] : []),
+    ],
+  };
+  await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+  await p.goto(url);
+  await p.locator('select[aria-label="Design"] option:checked').waitFor({ state: "attached" });
+  await p.locator("input[type=file]").setInputFiles({
+    name: "Combine probe.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(design)),
+  });
+}
+
+test("Combine consumes Pad once, restores both boxes on rollback and rejoins on forward replay", async () => {
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  const timeline = p.getByRole("contentinfo", { name: "Timeline" });
+  const marker = timeline.getByRole("combobox", { name: "Roll back to" });
+  const check = async (joined: boolean) => {
+    const name = joined ? "Join Pad into Foot" : "Turned off. Join Pad into Foot";
+    const row = timeline.getByRole("listitem", { name, exact: true });
+    await row.and(p.locator(joined ? '[data-state="built"]' : '[data-state="off"]')).waitFor();
+    assert.equal(await row.textContent(), "Combine: Union");
+    for (const part of ["Foot", "Pad"]) {
+      const button = timeline.getByRole("button", { name: "Extrude: " + part, exact: true });
+      await button.and(p.locator('[data-state="built"]')).waitFor();
+      assert.equal(await button.getAttribute("data-step"), part);
+    }
+    await p.locator(joined ? '.view[data-shown="1"]' : '.view[data-shown="2"]').waitFor();
+    assert.deepEqual(await p.locator("[data-modelled] > div").allTextContents(), joined
+      ? ["Foot: 13.50 cu in, 3.83 lb steel"]
+      : ["Foot: 9.00 cu in, 2.55 lb steel", "Pad: 9.00 cu in, 2.55 lb steel"]);
+  };
+  try {
+    await openCombine(p);
+    await check(true);
+    await marker.selectOption({ label: "step 4: Pad" });
+    await check(false);
+    await marker.selectOption({ label: "every step" });
+    await check(true);
+  } finally { await p.close(); }
+});
+
+for (const state of ["off", "broken"]) {
+  test(`Combine tolerantly opens malformed tool and target references (${state})`, async () => {
+    const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+    const errors: string[] = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    try {
+      // A JSON object with a shadowed toString throws if the title coerces it to text.
+      const off = state === "off";
+      const [response] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/api/solids") && r.request().postDataJSON().design.item === "Combine probe"),
+        openCombine(p, { into: null, tool: { toString: null }, off }),
+      ]);
+      assert.equal(response.status(), off ? 200 : 400);
+      const name = off ? "Turned off. Join (missing part) into (missing part)"
+        : /"Union": choose an earlier active new extrude for "into".*Join \(missing part\) into \(missing part\)$/;
+      const row = p.getByRole("listitem", { name, exact: true });
+      await row.waitFor();
+      assert.equal(await row.textContent(), "Combine: Union");
+      assert.equal(await row.getAttribute("data-state"), state);
+      if (off) await p.locator('.view[data-shown="2"]').waitFor();
+      else await p.getByRole("button", { name: "Extrude: Pad (result unavailable)", exact: true }).waitFor();
+      assert.deepEqual(errors, []);
+    } finally { await p.close(); }
+  });
+}
+
+async function saveHole(p: Page, reason: string) {
+  await p.getByRole("tab", { name: /^Sketch/ }).click();
+  await p.getByLabel("Your name").fill("Test operator");
+  await p.getByLabel("Why").fill(reason);
+  const [response] = await Promise.all([p.waitForResponse(r => r.url().endsWith("/api/save")), p.getByRole("button", { name: /^Save as/ }).click()]);
+  const answer = await response.json();
+  assert.ok(answer.ok, answer.refusal);
+  await p.locator(".sketch .saved").waitFor();
+  const entry = server_.designs().find(d => d.saved === answer.saved);
+  assert.ok(entry?.saved);
+  return entry;
+}
+
+test("Hole row previews only valid copies, edits in place and survives Save and Undo", async () => {
+  const profile = T.rectangle(T.newSketch("Row profile", "top", [0, 0, 0]), [0, 0], [8, 4]).sketch;
+  const blank = { kind: "extrude", name: "Block", sketch: profile.name, distance: 2 };
+  const seed = T.circle(T.newSketch("Seed", "top", [0, 0, 0]), [2, 2], [2.5, 2]).sketch;
+  Object.assign(profile.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 8 }, k7: { size: "l2", value: 4 } });
+  seed.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 1 } };
+  const drawn = [profile, blank, seed];
+  const file = path.join(data, "Row blank.json");
+  const source = JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Row blank", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn });
+  fs.writeFileSync(file, source);
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  p.setDefaultTimeout(8000);
+  try {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.goto(url);
+    await p.locator("input[type=file]").setInputFiles(file);
+    const dialog = p.getByRole("dialog", { name: "Hole" });
+    const row = dialog.getByLabel("Row", { exact: true });
+    const count = dialog.getByLabel("Count");
+    const spacing = dialog.getByLabel("Spacing");
+    const direction = dialog.getByLabel("Direction");
+    const ok = dialog.getByRole("button", { name: "OK" });
+    const feature = p.locator('.timeline button[data-step="Hole 1"]');
+    const volume = (n: number) => p.locator("[data-modelled]").filter({ hasText: `Block: ${(64 - n * Math.PI / 2).toFixed(2)} cu in` }).waitFor();
+    const exact = async (n: number) => {
+      const response = await p.waitForResponse(r => r.url().endsWith("/api/solids") && r.ok() && r.request().postDataJSON().design.drawn.at(-1)?.copies?.row.n === n);
+      const { solids } = await response.json();
+      assert.equal(solids.length, 1);
+      assert.ok(Math.abs(solids[0].volume - (64 - n * Math.PI / 2)) < 1e-7);
+      await volume(n);
+    };
+    const save = () => saveHole(p, "Drill row");
+    await volume(0);
+    await p.locator("[data-hole]").click();
+    await volume(1);
+    await dialog.getByLabel("Depth").fill("1");
+    assert.ok(await row.isDisabled());
+    await dialog.getByLabel("Depth").fill("through");
+    await row.check();
+    assert.deepEqual(await direction.locator("option").allTextContents(), ["+X", "-X", "+Y", "-Y"]);
+    await spacing.fill("2");
+    await count.fill("32");
+    await dialog.getByRole("alert").filter({ hasText: /clips/i }).waitFor();
+    assert.ok(await ok.isDisabled());
+    await volume(0);
+    await Promise.all([exact(3), count.fill("3")]);
+    await ok.click();
+    await feature.waitFor();
+    const first = await save();
+    const previous = path.join(data, first.saved!);
+    const bytes = fs.readFileSync(previous);
+    const hole = { kind: "hole", name: "Hole 1", sketch: seed.name, into: blank.name, depth: "through" };
+    assert.deepEqual(JSON.parse(bytes.toString()).drawn, [...drawn, { ...hole, copies: { row: { n: 3, step: [2, 0, 0] } } }]);
+    await p.reload();
+    await Promise.all([exact(3), p.getByLabel("Design", { exact: true }).selectOption({ label: first.name })]);
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    const undo = p.getByRole("button", { name: "Undo changes" });
+    await feature.click();
+    assert.ok(await row.isChecked());
+    assert.equal(await count.inputValue(), "3");
+    assert.equal(await spacing.inputValue(), "2");
+    for (const [value, reason] of [["", /spacing/i], ["0", /spacing/i], ["1", /overlap/i], ["3", /clips/i]] as const) {
+      await spacing.fill(value);
+      assert.ok(await ok.isDisabled());
+      await dialog.getByRole("alert").filter({ hasText: reason }).waitFor();
+      await volume(3);
+    }
+    await spacing.fill("1.5");
+    for (const value of ["1", "2.5", "33"]) {
+      await count.fill(value);
+      await dialog.getByRole("alert").filter({ hasText: /count/i }).waitFor();
+      assert.ok(await ok.isDisabled());
+    }
+    await count.fill("2");
+    await volume(2);
+    await feature.click();
+    assert.equal(await count.inputValue(), "3");
+    assert.equal(await spacing.inputValue(), "2");
+    await count.fill("2");
+    await volume(2);
+    await spacing.fill("bad");
+    await volume(3);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    assert.ok(await undo.isDisabled());
+    const edit = async () => {
+      await feature.click();
+      assert.equal(await count.inputValue(), "3");
+      await count.fill("2");
+      await spacing.fill("1 1/4");
+      await direction.selectOption("-Y");
+      await volume(2);
+      await ok.click();
+      assert.equal(await feature.count(), 1);
+    };
+    await edit();
+    await undo.click();
+    await volume(3);
+    await edit();
+    const second = await save();
+    assert.deepEqual((second.design as { drawn: unknown[] }).drawn, [...drawn, { ...hole, copies: { row: { n: 2, step: [0, -1.25, 0] } } }]);
+    assert.deepEqual(fs.readFileSync(previous), bytes);
+    assert.equal(fs.readFileSync(file, "utf8"), source);
+    await p.reload();
+    await Promise.all([exact(2), p.getByLabel("Design", { exact: true }).selectOption({ label: second.name })]);
+    await p.getByLabel("Roll back to").selectOption("3");
+    await volume(0);
+    await p.getByLabel("Roll back to").selectOption({ label: "every step" });
+    await volume(2);
+    await feature.click();
+    assert.equal(await count.inputValue(), "2");
+    assert.equal(await spacing.inputValue(), "1.25");
+    assert.equal(await direction.inputValue(), "-Y");
+    await row.uncheck();
+    await volume(1);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await volume(2);
+  } finally {
+    await p.close();
+  }
+});
+async function openRowBox(p: Page, plane: "top" | "front" | "side", step?: number[] | { axis: "x"; at: number }) {
+  const profile = T.rectangle(T.newSketch("Profile", plane, [0, 0, 0]), [0, 0], [8, 8]).sketch;
+  const blank = { kind: "extrude", name: "Block", sketch: profile.name, distance: 2 };
+  const seed = T.circle(T.newSketch("Seed", plane, [0, 0, 0]), [4, 4], [4.5, 4]).sketch;
+  const hole = { kind: "hole", name: "Hole 1", sketch: seed.name, into: blank.name, depth: "through", ...(Array.isArray(step) ? { copies: { row: { n: 2, step } } } : { mirror: step }) };
+  const alternate = T.circle(T.newSketch("Alternate", plane, [0, 0, 0]), [3, 2], [3.5, 2]).sketch;
+  const design = { schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Row probe", version: "v1", qty: 1,
+    template: "blank@1", params: {}, overrides: [], drawn: step ? [profile, blank, seed, ...(Array.isArray(step) ? [] : [alternate]), hole] : [profile, blank, seed] };
+  p.setDefaultTimeout(10000);
+  await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+  await p.goto(url);
+  await p.locator("input[type=file]").setInputFiles({
+    name: "Row probe.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(design)),
+  });
+  const volume = (n: number) => p.locator("[data-modelled]").filter({ hasText: `Block: ${(128 - n * Math.PI / 2).toFixed(2)} cu in` }).waitFor();
+  await volume(step ? 2 : 0);
+  const feature = p.locator('.timeline button[data-step="Hole 1"]');
+  if (step) await feature.click();
+  else await p.locator("[data-hole]").click();
+  const dialog = p.getByRole("dialog", { name: "Hole" });
+  const row = dialog.getByLabel("Row", { exact: true });
+  const ok = dialog.locator("[data-solid-ok]");
+  const post = () => p.waitForRequest(r => r.url().endsWith("/api/solids") && r.method() === "POST");
+  return { volume, feature, dialog, row, ok, post };
+}
+
+test("Hole row restores a saved diagonal exactly after toggling Row off and on", async () => {
+  const p = await browser.newPage();
+  try {
+    const step = [-1.5, 2, 0];
+    const { volume, dialog, row, ok } = await openRowBox(p, "top", step);
+    await row.uncheck();
+    await volume(1);
+    const requests: unknown[] = [];
+    p.on("request", r => { if (r.url().endsWith("/api/solids")) requests.push(r.postDataJSON().design.drawn.at(-1).copies?.row); });
+    await row.check();
+    assert.deepEqual(await dialog.getByRole("alert").allTextContents(), []);
+    assert.equal(await dialog.getByLabel("Spacing").inputValue(), "2.5");
+    // The committed mesh has the same volume while the restored preview is pending.
+    await dialog.locator("[data-solid-ok]:enabled").waitFor();
+    await volume(2);
+    assert.deepEqual(requests, [{ n: 2, step }]);
+    assert.deepEqual(await dialog.getByRole("alert").allTextContents(), []);
+    await ok.click();
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    assert.ok(await p.getByRole("button", { name: "Undo changes" }).isDisabled());
+  } finally { await p.close(); }
+});
+
+for (const plane of ["front", "side"] as const) {
+  test(`Hole row maps ${plane} directions to signed in-plane world steps`, async () => {
+    const p = await browser.newPage();
+    try {
+      const { volume, dialog, row, ok, post, feature } = await openRowBox(p, plane);
+      await volume(1);
+      const [first] = await Promise.all([post(), row.check()]);
+      const axis = plane === "front" ? "X" : "Y";
+      const direction = dialog.getByLabel("Direction");
+      assert.deepEqual(await direction.locator("option").allTextContents(), ["+" + axis, "-" + axis, "+Z", "-Z"]);
+      assert.deepEqual(first.postDataJSON().design.drawn.at(-1).copies.row.step, plane === "front" ? [2, 0, 0] : [0, 2, 0]);
+      await volume(2);
+      const [changed] = await Promise.all([post(), direction.selectOption("-Z")]);
+      assert.deepEqual(changed.postDataJSON().design.drawn.at(-1).copies.row.step, [0, 0, -2]);
+      await ok.click();
+      await feature.click();
+      assert.equal(await direction.inputValue(), "-Z");
+    } finally { await p.close(); }
+  });
+}
+
+function deferred() {
+  let resolve = () => {};
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+test("Hole row ignores a late valid preview after spacing clips the box", { timeout: 30000 }, async () => {
+  const p = await browser.newPage();
+  const release = deferred();
+  try {
+    await p.addInitScript(() => {
+      const send = window.fetch.bind(window);
+      window.fetch = (input, init) => input === "/api/solids" ? send(input, { ...init, signal: undefined }) : send(input, init);
+    });
+    const { volume, dialog, row, ok, feature } = await openRowBox(p, "top");
+    await volume(1);
+    const held = deferred();
+    await p.route("**/api/solids", async route => {
+      if (route.request().postDataJSON().design.drawn.at(-1)?.copies?.row.step[0] !== 2) return route.continue();
+      const response = await route.fetch();
+      assert.equal((await response.json()).solids[0].steps.at(-1).status, "ok");
+      held.resolve();
+      await release.promise;
+      await route.fulfill({ response });
+    });
+    await row.check();
+    await held.promise;
+    await dialog.getByLabel("Spacing").fill("4");
+    assert.ok(await ok.isDisabled());
+    await dialog.getByRole("alert").filter({ hasText: /clips/i }).waitFor();
+    await volume(0);
+    const delivered = p.waitForEvent("requestfinished", r => r.url().endsWith("/api/solids") && r.postDataJSON().design.drawn.at(-1)?.copies?.row.step[0] === 2);
+    release.resolve();
+    await delivered;
+    await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    assert.ok(await ok.isDisabled());
+    await ok.dispatchEvent("click");
+    assert.equal(await feature.count(), 0);
+    assert.match(await dialog.getByRole("alert").innerText(), /clips/i);
+    await volume(0);
+  } finally { release.resolve(); await p.close(); }
+});
+
+test("Combine controls preview only a verified Join, undo and reopen the saved target", async () => {
+  const box = (name: string, x: number) => {
+    const s = T.rectangle(T.newSketch(name + " sketch", "front", [x, 0, 0]), [0, 0], [2, 3]).sketch;
+    Object.assign(s.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } });
+    return [s, { kind: "extrude", name, sketch: s.name, distance: 1.5 }];
+  };
+  const drawn = [...box("Foot", 0), ...box("Pad", 1), ...box("Far", 8)];
+  const design = { schema: SCHEMA, customer: "Synthetic", job: "Solids", item: "Join controls", version: "v1",
+    qty: 1, template: "blank@1", params: {}, overrides: [], drawn };
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  p.setDefaultTimeout(6000);
+  const combine = p.getByRole("button", { name: "Combine", exact: true });
+  const dialog = p.getByRole("dialog", { name: "Combine" });
+  const target = dialog.getByLabel(/Target.*keep/i), tool = dialog.getByLabel(/Tool.*consume/i);
+  const ok = dialog.getByRole("button", { name: "OK" });
+  const row = p.locator('.timeline [data-step="Combine 1"]');
+  const bodies = async (joined = false) => {
+    await p.locator(joined ? '.view[data-shown="2"]' : '.view[data-shown="3"]').waitFor();
+    const box = (name: string) => name + ": 9.00 cu in, 2.55 lb steel";
+    assert.deepEqual(await p.locator("[data-modelled] > div").allTextContents(),
+      joined ? ["Pad: 13.50 cu in, 3.83 lb steel", box("Far")] : [box("Foot"), box("Pad"), box("Far")]);
+  };
+  const join = async () => {
+    await combine.click();
+    await target.selectOption("Pad");
+    await tool.selectOption("Foot");
+    await ok.click();
+    await row.and(p.locator('[data-state="built"]')).waitFor();
+    await bodies(true);
+  };
+  try {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.goto(url);
+    await p.locator('select[aria-label="Design"] option:checked').waitFor({ state: "attached" });
+    await p.locator("input[type=file]").setInputFiles({
+      name: "Join controls.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(design)),
+    });
+    await bodies();
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    await combine.click();
+    await dialog.getByText(/Join/).first().waitFor();
+    await target.selectOption("Pad");
+    await tool.selectOption("Foot");
+    await bodies(true);
+    assert.ok(await ok.isEnabled());
+    assert.equal(await row.count(), 0);
+    await tool.selectOption("Pad");
+    assert.ok(await ok.isDisabled());
+    await dialog.getByRole("alert").filter({ hasText: /distinct/ }).waitFor();
+    await bodies();
+    await tool.selectOption("Far");
+    await dialog.getByRole("alert").filter({ hasText: /overlap/ }).waitFor();
+    assert.ok(await ok.isDisabled());
+    await bodies();
+    await tool.selectOption("Foot");
+    await bodies(true);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await bodies();
+    assert.equal(await row.count(), 0);
+    await join();
+    await p.getByRole("button", { name: "Undo changes" }).click();
+    await bodies();
+    assert.equal(await row.count(), 0);
+    await join();
+    const marker = p.getByLabel("Roll back to");
+    await marker.selectOption("6");
+    await bodies();
+    await marker.selectOption({ label: "every step" });
+    await bodies(true);
+    await combine.click();
+    assert.deepEqual(await tool.locator("option").allTextContents(), ["Pad", "Far"]);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Join boxes");
+    await p.getByRole("button", { name: /^Save as/ }).click();
+    await p.locator(".sketch .saved").waitFor();
+    const saved = (server_.designs() as { name: string; saved?: string; design: { item: string; drawn: unknown[] } }[])
+      .find((entry) => entry.saved && entry.design.item === design.item);
+    assert.ok(saved?.saved);
+    assert.deepEqual(saved.design.drawn, [...drawn, { kind: "combine", name: "Combine 1", into: "Pad", tool: "Foot", op: "join" }]);
+    await p.reload();
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: saved.name });
+    await bodies(true);
+    await row.and(p.locator('[data-state="built"]')).waitFor();
+    assert.equal(await row.getAttribute("title"), "Join Foot into Pad");
+    for (const name of ["Foot", "Pad"]) await p.locator(`.timeline [data-step="${name}"][data-state="built"]`).waitFor();
+  } finally { await p.close(); }
+});
+
+test("Combine controls ignore a late success and reject missing consumed history", { timeout: 30000 }, async () => {
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  p.setDefaultTimeout(6000);
+  let release = () => {}, ready = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const built = new Promise<void>((resolve) => { ready = resolve; });
+  try {
+    await p.addInitScript(() => {
+      const send = window.fetch.bind(window);
+      window.fetch = (input, init) => input === "/api/solids"
+        ? send(input, { ...init, signal: undefined }) : send(input, init);
+    });
+    await openCombine(p, null);
+    await p.locator('.view[data-shown="2"]').waitFor();
+    let first = true;
+    await p.route("**/api/solids", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (first) {
+        first = false;
+        ready();
+        await held;
+      } else if (body.ok) delete body.solids[0].consumed;
+      await route.fulfill({ response, json: body });
+    });
+    await p.getByRole("button", { name: "Combine", exact: true }).click();
+    const dialog = p.getByRole("dialog", { name: "Combine" });
+    const tool = dialog.getByLabel(/Tool.*consume/i);
+    const ok = dialog.getByRole("button", { name: "OK" });
+    await built;
+    assert.ok(await ok.isDisabled());
+    await tool.selectOption("Foot");
+    await dialog.getByRole("alert").filter({ hasText: /distinct/ }).waitFor();
+    const late = p.waitForResponse((r) => r.url().endsWith("/api/solids"));
+    release();
+    await (await late).finished();
+    assert.ok(await ok.isDisabled());
+    assert.equal(await shown(p), 2);
+    await tool.selectOption("Pad");
+    await dialog.getByRole("alert").filter({ hasText: /verified/ }).waitFor();
+    assert.ok(await ok.isDisabled());
+    assert.equal(await shown(p), 2);
+    assert.equal(await p.locator('.timeline [data-step="Combine 1"]').count(), 0);
+    await p.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await shown(p), 2);
+  } finally { release(); await p.close(); }
+});
+
+test("Saved Mirror stays through on Cancel and unchanged OK and cannot switch to Row", async () => {
+  const p = await browser.newPage();
+  try {
+    const mirror = { axis: "x", at: 5 } as const;
+    const requests: { sketch: string }[] = [];
+    p.on("request", r => { if (r.url().endsWith("/api/solids")) requests.push(r.postDataJSON().design.drawn.at(-1)); });
+    const { volume, feature, dialog, row, ok } = await openRowBox(p, "top", mirror);
+    for (const cancel of [true, false]) {
+      await dialog.locator("[data-solid-ok]:enabled").waitFor();
+      assert.ok(await row.isDisabled());
+      assert.ok(await dialog.getByLabel("Depth").isDisabled());
+      if (cancel) {
+        await dialog.getByLabel("Circle sketch").selectOption("Alternate");
+        await dialog.locator("[data-solid-ok]:enabled").waitFor();
+        await dialog.locator("[data-solid-cancel]").click();
+      }
+      else await ok.click();
+      await volume(2);
+      await feature.click();
+    }
+    await dialog.locator("[data-solid-ok]:enabled").waitFor();
+    const sketch = dialog.getByLabel("Circle sketch");
+    assert.equal(await sketch.inputValue(), "Seed");
+    await sketch.selectOption("Alternate");
+    await ok.click();
+    await volume(2);
+    await feature.click();
+    await dialog.locator("[data-solid-ok]:enabled").waitFor();
+    assert.equal(await sketch.inputValue(), "Alternate");
+    assert.equal(requests.at(-1)?.sketch, "Alternate");
+    for (const step of requests) assert.deepEqual(step, { kind: "hole", name: "Hole 1", sketch: step.sketch, into: "Block", depth: "through", mirror });
+  } finally { await p.close(); }
+});
+
+test("Hole Mirror UI Save, catalogue reopen, edit, Undo and rollback preserve local centres", async () => {
+  const profile = T.rectangle(T.newSketch("Profile", "top", [0, 0, 0]), [0, 0], [8, 8]).sketch;
+  Object.assign(profile.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 8 }, k7: { size: "l2", value: 8 } });
+  const blank = { kind: "extrude", name: "Block", sketch: profile.name, distance: 2 };
+  const seed = T.circle(T.newSketch("Seed", "top", [4, 4, 0]), [-2, -2], [-1.5, -2]).sketch;
+  seed.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 1 } };
+  const pair = T.circle(T.circle(T.newSketch("Pair", "top", [0, 0, 0]), [1, 1], [1.5, 1]).sketch, [3, 3], [3.5, 3]).sketch;
+  pair.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 1 }, k3: { fixed: "p2" }, k4: { size: "o2", value: 1 } };
+  const drawn = [profile, blank, pair, seed];
+  const file = path.join(data, "Mirror blank.json");
+  const source = JSON.stringify({ schema: SCHEMA, customer: "Synthetic", job: "Solids", item: "Mirror blank", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn });
+  fs.writeFileSync(file, source);
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  p.setDefaultTimeout(10000);
+  try {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.goto(url);
+    await p.locator("input[type=file]").setInputFiles(file);
+    const dialog = p.getByRole("dialog", { name: "Hole" });
+    const mirror = dialog.getByLabel("Mirror", { exact: true });
+    const row = dialog.getByLabel("Row", { exact: true });
+    const axis = dialog.getByLabel("Sketch axis");
+    const offset = dialog.getByLabel("Offset (in)");
+    const ok = dialog.locator("[data-solid-ok]");
+    const feature = p.locator('.timeline button[data-step="Hole 1"]');
+    const volume = (n: number) => p.locator("[data-modelled]").filter({ hasText: `Block: ${(128 - n * Math.PI / 2).toFixed(2)} cu in` }).waitFor();
+    const hole = (axis: string, at: number) => ({ kind: "hole", name: "Hole 1", sketch: seed.name, into: blank.name, depth: "through", mirror: { axis, at } });
+    // Both edits remove the same volume. Check every bore vertex in the actual preview and reopened mesh.
+    const exact = async (axis: string, at: number, x: number, y: number) => {
+      const response = await p.waitForResponse(r => {
+        if (!r.url().endsWith("/api/solids") || !r.ok()) return false;
+        const req = r.request().postDataJSON();
+        const m = req.design.drawn.at(-1)?.mirror;
+        return req.marker === undefined && m?.axis === axis && m.at === at;
+      });
+      assert.deepEqual(response.request().postDataJSON().design.drawn.at(-1), hole(axis, at));
+      const { solids } = await response.json();
+      assert.equal(solids.length, 1);
+      const [solid] = solids;
+      assert.equal(solid.name, blank.name);
+      assert.deepEqual(solid.steps.map((s: { sourceName: string; status: string }) => [s.sourceName, s.status]), [["Block", "ok"], ["Hole 1", "ok"]]);
+      assert.ok(Math.abs(solid.volume - (128 - Math.PI)) < 1e-7);
+      const hits = [0, 0];
+      const positions: number[] = solid.mesh.positions;
+      for (let i = 0; i < positions.length; i += 3) {
+        const a = positions[i]!, b = positions[i + 1]!;
+        if (a === 0 || b === 0 || a === 8 || b === 8) continue;
+        const bore = [[2, 2], [x, y]].findIndex(([cx, cy]) => Math.abs(Math.hypot(a - cx!, b - cy!) - 0.5) < 1e-6);
+        assert.ok(bore >= 0, `Unexpected bore vertex at ${a}, ${b}`);
+        hits[bore] = hits[bore]! + 1;
+      }
+      assert.ok(hits.every(n => n > 3));
+      await volume(2);
+    };
+    const reopen = async (name: string, edited: boolean) => {
+      await p.reload();
+      await Promise.all([edited ? exact("y", -0.5, 2, 5) : exact("x", 0, 6, 2), p.getByLabel("Design", { exact: true }).selectOption({ label: name })]);
+      assert.equal(await feature.count(), 1);
+    };
+    await volume(0);
+    await p.locator("[data-hole]").click();
+    await volume(1);
+    assert.equal(await mirror.count(), 1);
+    await dialog.getByLabel("Circle sketch").selectOption(pair.name);
+    assert.ok(await mirror.isDisabled());
+    await dialog.getByLabel("Circle sketch").selectOption(seed.name);
+    await dialog.getByLabel("Depth").fill("1");
+    assert.ok(await mirror.isDisabled());
+    await dialog.getByLabel("Depth").fill("through");
+    await row.check();
+    assert.ok(await mirror.isDisabled());
+    await row.uncheck();
+    await mirror.check();
+    assert.ok(await row.isDisabled());
+    assert.ok(await dialog.getByLabel("Depth").isDisabled());
+    assert.ok(await ok.isDisabled());
+    await Promise.all([exact("x", 0, 6, 2), offset.fill("0")]);
+    await ok.click();
+    await feature.waitFor();
+    const first = await saveHole(p, "Mirror pair");
+    const previous = path.join(data, first.saved!);
+    const bytes = fs.readFileSync(previous);
+    assert.deepEqual(JSON.parse(bytes.toString()).drawn, [...drawn, hole("x", 0)]);
+    await reopen(first.name, false);
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    const undo = p.getByRole("button", { name: "Undo changes" });
+    const edit = async () => {
+      await feature.click();
+      assert.ok(await mirror.isChecked());
+      assert.equal(await axis.inputValue(), "x");
+      assert.equal(await offset.inputValue(), "0");
+      await axis.selectOption("y");
+      await Promise.all([exact("y", -0.5, 2, 5), offset.fill("-1/2")]);
+    };
+    await edit();
+    await dialog.locator("[data-solid-cancel]").click();
+    assert.ok(await undo.isDisabled());
+    await edit();
+    await ok.click();
+    await Promise.all([exact("x", 0, 6, 2), undo.click()]);
+    await edit();
+    await ok.click();
+    const second = await saveHole(p, "Move mirror");
+    assert.deepEqual((second.design as { drawn: unknown[] }).drawn, [...drawn, hole("y", -0.5)]);
+    assert.deepEqual(fs.readFileSync(previous), bytes);
+    assert.equal(fs.readFileSync(file, "utf8"), source);
+    await reopen(second.name, true);
+    await p.getByLabel("Roll back to").selectOption(String(drawn.length));
+    await volume(0);
+    await Promise.all([exact("y", -0.5, 2, 5), p.getByLabel("Roll back to").selectOption({ label: "every step" })]);
+    await feature.click();
+    await mirror.uncheck();
+    await volume(1);
+    await mirror.check();
+    assert.equal(await axis.inputValue(), "y");
+    assert.equal(await offset.inputValue(), "-0.5");
+    await volume(2);
+    await dialog.locator("[data-solid-cancel]").click();
+  } finally { await p.close(); }
+});
+
+test("Hole Mirror UI refusal ignores a late valid preview", { timeout: 30000 }, async () => {
+  const p = await browser.newPage();
+  const release = deferred();
+  try {
+    await p.addInitScript(() => {
+      const send = window.fetch.bind(window);
+      window.fetch = (input, init) => input === "/api/solids" ? send(input, { ...init, signal: undefined }) : send(input, init);
+    });
+    const { volume, dialog, row, ok, feature } = await openRowBox(p, "top");
+    await volume(1);
+    const held = deferred();
+    await p.route("**/api/solids", async route => {
+      const at = route.request().postDataJSON().design.drawn.at(-1)?.mirror?.at;
+      if (at === 3 || at === 3.25) {
+        const response = await route.fetch();
+        const json = await response.json();
+        if (at === 3) json.solids[0].name = "Wrong target";
+        else json.solids[0].steps.at(-1).sourceName = "Wrong source";
+        return route.fulfill({ response, json });
+      }
+      if (at !== 5) return route.continue();
+      const response = await route.fetch();
+      assert.equal((await response.json()).solids[0].steps.at(-1).status, "ok");
+      held.resolve();
+      await release.promise;
+      await route.fulfill({ response });
+    });
+    const mirror = dialog.getByLabel("Mirror", { exact: true });
+    assert.equal(await mirror.count(), 1);
+    await mirror.check();
+    assert.ok(await row.isDisabled());
+    const offset = dialog.getByLabel("Offset (in)");
+    for (const invalid of ["bad", "1/0", ""]) {
+      await offset.fill(invalid);
+      await dialog.getByRole("alert").filter({ hasText: /offset/i }).waitFor();
+      assert.ok(await ok.isDisabled());
+      await volume(0);
+    }
+    for (const value of ["3", "3.25"]) {
+      await offset.fill(value);
+      await dialog.getByRole("alert").filter({ hasText: /unavailable/i }).waitFor();
+      assert.ok(await ok.isDisabled());
+      await volume(0);
+    }
+    await offset.fill("4");
+    await dialog.getByRole("alert").filter({ hasText: /overlap/i }).waitFor();
+    assert.ok(await ok.isDisabled());
+    await offset.fill("5");
+    await held.promise;
+    assert.ok(await ok.isDisabled());
+    await volume(0);
+    await offset.fill("6");
+    assert.ok(await ok.isDisabled());
+    await dialog.getByRole("alert").filter({ hasText: /inside/i }).waitFor();
+    await volume(0);
+    const delivered = p.waitForEvent("requestfinished", r => r.url().endsWith("/api/solids") && r.postDataJSON().design.drawn.at(-1)?.mirror?.at === 5);
+    release.resolve();
+    await delivered;
+    await p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    assert.ok(await ok.isDisabled());
+    await ok.dispatchEvent("click");
+    assert.equal(await feature.count(), 0);
+    assert.match(await dialog.getByRole("alert").innerText(), /inside/i);
+    await volume(0);
+  } finally { release.resolve(); await p.close(); }
 });

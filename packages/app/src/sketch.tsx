@@ -95,15 +95,15 @@ export function putOnFace(e: PlateEd, f: PickedOn, sized = e.item): PlateEd {
     onFace: { words: faceWords(o.side, f.name, o.corner), plane: o.plane, at: o.at, toward: o.toward, name: f.name, part: f.part } });
 }
 
-export function Sketch({ plates, saved, ed, setEd, others, resolveDrawing, isNew, onOpen, onTakeOut, onCancel, onCommit, refused, elsewhere, onUndo, onSave, saving, saveFor, first, form, setForm, drawHeld, facing = false, pickFace }: {
+export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew, onOpen, onTakeOut, onCancel, onCommit, refused, elsewhere, onUndo, onSave, saving, saveFor, first, form, setForm, drawHeld, facing = false, pickFace }: {
   /** The plates as they are now (saved, with any unsaved change). */
   plates: DrawnPlate[];
   /** The plates the open version has, to tell an unsaved plate. */
   saved: DrawnPlate[];
   /** The plate being drawn, kept by the app; null when none is. */
   ed: PlateEd | null; setEd: Update<PlateEd>;
-  /** The design's other drawn parts, plates and members, so a name is checked against every one (QA CODE-01). */
-  others: Drawn[];
+  /** The design's drawn steps in timeline order, including the original plate when editing. */
+  drawn: Drawn[];
   resolveDrawing: ResolveDrawing;
   /** The plate being drawn is a new one (not one of the design's plates). */
   isNew: boolean;
@@ -122,6 +122,7 @@ export function Sketch({ plates, saved, ed, setEd, others, resolveDrawing, isNew
   // While a version is being saved, nothing that changes the design's list is clicked (QA review R3): it would be lost
   // when the saved version opens.
   const plate = ed?.item ?? null;
+  const original = ed?.orig;
   const sized = useMemo(() => plate && sizedStep(plate, resolveDrawing), [plate, resolveDrawing]);
   /** A face picked: the plate goes on it (or the refusal is said, and nothing moves), on the editor as it is then. */
   const picked = (f: PickedOn) => setEd((e) => {
@@ -130,8 +131,13 @@ export function Sketch({ plates, saved, ed, setEd, others, resolveDrawing, isNew
   });
   const problem = useMemo(() => {
     if (!plate) return "";
-    try { checkDrawn(resolveDrawing([...others, plate])); return ""; } catch (e) { return (e as Error).message; }
-  }, [plate, others, resolveDrawing]);
+    // Use the plate's commit position so later steps can still validate against it.
+    const at = original ? drawn.indexOf(original) : -1;
+    const next = [...drawn];
+    if (at < 0) next.push(plate);
+    else next[at] = plate;
+    try { checkDrawn(resolveDrawing(next)); return ""; } catch (e) { return (e as Error).message; }
+  }, [plate, original, drawn, resolveDrawing]);
   // The plate still on the face it was put on, and whether, as sized now, it runs into that part (D1 review R5). It is
   // never resized to fit: that would be choosing its size for the person.
   const faced = ed?.onFace;

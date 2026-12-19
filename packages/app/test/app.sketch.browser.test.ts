@@ -11,6 +11,9 @@ import type { AddressInfo } from "node:net";
 import type http from "node:http";
 import { chromium, type Browser, type Page } from "playwright";
 import { fraction, isFromSketch, parseInches, SCHEMA, worldBox, type Design, type Part } from "@gerarden-cad/core";
+import { planeFrame } from "@gerarden-cad/core/drawn-common";
+import { toWorld } from "@gerarden-cad/core/part";
+import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-sketch-"));
 process.env.IVALDI_DATA = data;
@@ -514,6 +517,1192 @@ test("From scratch: the empty view stays sound, the first plate starts at the or
   assert.equal((await p.locator(".cube svg").count()), 1, "the view cube is drawn");
   assert.deepEqual(errors, []);
   await p.close();
+});
+
+test("B7 a circle on an offset face keeps its sketch coordinates after edit, Save and catalogue reopen", async () => {
+  const item = "Face circle";
+  const fixture = { schema: SCHEMA, customer: "Synthetic", job: "Faces", item, version: "v1", qty: 1,
+    template: "blank@1", params: {}, overrides: [], drawn: [
+      { kind: "plate", name: "Support", stock: "sheet 16ga", plane: "top", at: [7, 11, 3], w: 8, h: 6 },
+    ] };
+  const dir = path.join(data, "designs");
+  fs.mkdirSync(dir, { recursive: true });
+  const originalPath = path.join(dir, `${item}.json`);
+  const original = Buffer.from(JSON.stringify(fixture));
+  fs.writeFileSync(originalPath, original);
+
+  const openVersion = async (p: Page, version: string) => {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.goto(url);
+    await p.getByLabel("Design").selectOption({ label: `Synthetic: ${item} ${version} (saved)` });
+    await p.locator('.view[data-shown="1"]').waitFor();
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+  };
+  const card = (p: Page) => p.locator('[data-source-sketch="Sketch 1"]');
+  const checkCircle = async (p: Page, radius: string) => {
+    await card(p).locator(`circle.item[r="${radius}"]`).waitFor();
+    assert.equal(await card(p).locator("circle.item").count(), 1);
+    assert.equal(await card(p).locator(".plane").innerText(), "on the top");
+    await card(p).locator('[data-point="p1"][data-x="2"][data-y="2"]').waitFor();
+  };
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  try {
+    await openVersion(p, "v1");
+    await p.locator(".views .named").getByRole("button", { name: "Top", exact: true }).click();
+    const pick = p.getByRole("button", { name: "Sketch on face", exact: true });
+    await pick.click();
+    await p.keyboard.press("Escape");
+    assert.equal(await pick.getAttribute("aria-pressed"), "false");
+    assert.equal(await card(p).count(), 0);
+    await pick.click();
+    const view = await p.getByRole("img", { name: /3D view/ }).boundingBox();
+    assert.ok(view);
+    await p.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
+    await card(p).getByRole("button", { name: "Circle", exact: true }).click();
+    const canvas = card(p).getByRole("img");
+    // The empty drawing spans 6 by 4 with equal padding. Its midpoint is local (3, 2).
+    const [centre, edge] = await canvas.evaluate((el) => {
+      const svg = el as SVGSVGElement;
+      const { width, height } = svg.viewBox.baseVal;
+      return [1, 0.5].map((left) => {
+        const point = new DOMPoint(width / 2 - left, height / 2).matrixTransform(svg.getScreenCTM()!);
+        return [point.x, point.y] as const;
+      });
+    });
+    await p.mouse.click(...centre!);
+    await p.mouse.click(...edge!);
+    await checkCircle(p, "0.5");
+    await card(p).getByRole("button", { name: "Circle", exact: true }).click();
+    await card(p).getByLabel("Lock kind").selectOption("size");
+    await card(p).getByLabel("Lock on").fill("o1");
+    await card(p).getByLabel("Lock value").fill("2");
+    await card(p).getByRole("button", { name: "Add lock" }).click();
+    await checkCircle(p, "1");
+
+    const circle = card(p).getByRole("button", { name: "Circle", exact: true });
+    const pending = card(p).getByLabel("Size while drawing");
+    const centrePoint = canvas.locator('[data-point="p1"]');
+    const viewport = p.getByRole("img", { name: /^3D view/ });
+    const viewportFocused = () => viewport.evaluate((el) => el === document.activeElement);
+    const changes = await p.locator(".timeline .step.draft").innerText();
+    const selectedVersion = await p.getByLabel("Design", { exact: true }).inputValue();
+    const writes: string[] = [];
+    p.on("request", (r) => {
+      if (/\/api\/(save|create)$/.test(r.url())) writes.push(r.url());
+    });
+    await circle.click();
+    await centrePoint.click();
+    await pending.waitFor();
+    await p.keyboard.press("Escape");
+    assert.equal(await circle.getAttribute("aria-pressed"), "false");
+    assert.equal(await pending.count(), 0);
+    await checkCircle(p, "1");
+    assert.equal(await canvas.locator("[data-point]").count(), 1);
+    assert.equal(await card(p).getByRole("list", { name: "Locks" }).getByText("o1 is 2", { exact: true }).count(), 1);
+    const lockTarget = card(p).getByLabel("Lock on");
+    await lockTarget.focus();
+    await p.keyboard.press("Escape");
+    assert.equal(await lockTarget.evaluate((el) => el === document.activeElement), true);
+    assert.equal(await viewportFocused(), false);
+
+    await circle.click();
+    assert.equal(await pending.count(), 0);
+    await centrePoint.click();
+    await pending.fill("3");
+    await pending.focus();
+    await p.keyboard.down("Escape");
+    assert.equal(await circle.getAttribute("aria-pressed"), "false");
+    assert.equal(await pending.count(), 0);
+    assert.equal(await viewportFocused(), false);
+    await p.keyboard.down("Escape"); // A held key is still the first Escape.
+    assert.equal(await viewportFocused(), false);
+    await p.keyboard.up("Escape");
+    await p.keyboard.press("Escape");
+    assert.equal(await viewportFocused(), true);
+    const eye = p.locator("[data-eye]");
+    const beforeOrbit = await eye.getAttribute("data-eye");
+    await p.keyboard.press("ArrowLeft");
+    await p.waitForFunction((before) => document.querySelector("[data-eye]")?.getAttribute("data-eye") !== before, beforeOrbit);
+
+    await circle.click();
+    await centrePoint.click();
+    await pending.waitFor();
+    await p.keyboard.press("Escape");
+    await p.keyboard.press("Shift+Escape");
+    await p.keyboard.press("Escape");
+    assert.equal(await viewportFocused(), false);
+
+    await circle.click();
+    await centrePoint.click();
+    await pending.waitFor();
+    await p.keyboard.press("Escape");
+    await viewport.evaluate((el) => { (el as HTMLCanvasElement).hidden = true; });
+    await p.keyboard.press("Escape");
+    await p.locator(".view canvas[hidden]").evaluate((el) => { (el as HTMLCanvasElement).hidden = false; });
+    await p.keyboard.press("Escape");
+    assert.equal(await viewportFocused(), false);
+
+    assert.deepEqual(writes, []);
+    assert.equal(await p.locator(".timeline .step.draft").innerText(), changes);
+    assert.equal(await p.getByLabel("Design", { exact: true }).inputValue(), selectedVersion);
+    await checkCircle(p, "1");
+
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Size the face circle");
+    const [response] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/save")),
+      p.getByRole("button", { name: /^Save as/ }).click(),
+    ]);
+    const saved = await response.json();
+    assert.ok(response.ok() && saved.ok, saved.refusal);
+    await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
+  } finally { await p.close(); }
+
+  const fresh = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  try {
+    await openVersion(fresh, "v2");
+    await checkCircle(fresh, "1");
+    const catalogue = await fresh.request.get(new URL("api/designs", url).href);
+    assert.ok(catalogue.ok());
+    const entry = (await catalogue.json() as ReturnType<typeof designs>)
+      .find(({ design }) => design.item === item && design.version === "v2");
+    assert.ok(entry);
+    const [support, sketch] = entry.design.drawn as unknown as [unknown, DrawnSketch];
+    assert.deepEqual(support, fixture.drawn[0]);
+    const [x, y] = sketch.points.p1!;
+    assert.deepEqual(sketch, {
+      kind: "sketch", name: "Sketch 1", plane: "top", at: [7, 11, 3], toward: true,
+      points: { p1: [2, 2] }, items: { o1: { circle: "p1", d: 2 } }, locks: { k1: { size: "o1", value: 2 } },
+    });
+    assert.deepEqual(toWorld(planeFrame(sketch.plane, sketch.at, 0, sketch.toward), [x, y, 0]), [9, 13, 3]);
+    assert.deepEqual(fs.readFileSync(originalPath), original);
+  } finally { await fresh.close(); }
+});
+
+test("B7 a Slot drawn on an offset vertical face survives Save and catalogue reopen", async () => {
+  const item = "Face Slot";
+  const fixture: Design = { schema: SCHEMA, customer: "Synthetic", job: "Faces", item, version: "v1", qty: 1,
+    template: "blank@1", params: {}, overrides: [], drawn: [
+      { kind: "plate", name: "Support", stock: "sheet 16ga", plane: "front", at: [7, 11, 3], w: 10, h: 8 },
+    ] };
+  const dir = path.join(data, "designs");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${item}.json`);
+  const original = Buffer.from(JSON.stringify(fixture));
+  fs.writeFileSync(file, original);
+  const card = (p: Page) => p.locator('[data-source-sketch="Sketch 1"]');
+  const openVersion = async (p: Page, version: string) => {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.goto(url);
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: `Synthetic: ${item} ${version} (saved)` });
+    await p.locator('.view[data-shown="1"]').waitFor();
+  };
+  const checkSlot = (sketch: DrawnSketch) => {
+    assert.equal(sketch.plane, "front");
+    assert.deepEqual(sketch.at, [7, 11, 3]);
+    assert.equal(sketch.toward, true);
+    assert.deepEqual(sketch.items, {
+      l1: { line: ["p3", "p4"] }, a1: { arc: ["p2", "p4", "p5"] },
+      l2: { line: ["p5", "p6"] }, a2: { arc: ["p1", "p6", "p3"] },
+    });
+    assert.deepEqual(sketch.locks, {
+      k1: { tangent: ["l1", "a1"] }, k2: { tangent: ["l2", "a1"] },
+      k3: { tangent: ["l2", "a2"] }, k4: { tangent: ["l1", "a2"] }, k5: { equal: ["a1", "a2"] },
+    });
+    assert.deepEqual(sketch.points, {
+      p1: [1, 2], p2: [5, 2], p3: [1, 1.5], p4: [5, 1.5], p5: [5, 2.5], p6: [1, 2.5],
+    });
+    const delta = (from: string, to: string) => {
+      const a = sketch.points[from]!, b = sketch.points[to]!;
+      return [b[0] - a[0], b[1] - a[1]] as const;
+    };
+    for (const [centre, start, end, incoming, outgoing, sign] of [
+      ["p2", "p4", "p5", delta("p3", "p4"), delta("p5", "p6"), 1],
+      ["p1", "p6", "p3", delta("p5", "p6"), delta("p3", "p4"), -1],
+    ] as const) {
+      const a = delta(centre, start), b = delta(centre, end);
+      assert.equal(Math.hypot(...a), 0.5);
+      assert.equal(Math.hypot(...b), 0.5);
+      assert.equal(incoming[0] * a[0] + incoming[1] * a[1], 0);
+      assert.equal(outgoing[0] * b[0] + outgoing[1] * b[1], 0);
+      assert.equal(a[0] * incoming[1] - a[1] * incoming[0], 2);
+      assert.equal(b[0] * outgoing[1] - b[1] * outgoing[0], 2);
+      const sweep = (Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]) + 2 * Math.PI) % (2 * Math.PI);
+      assert.equal(sweep, Math.PI);
+      assert.equal(-a[1], sign * 0.5, "the CCW cap midpoint lies outside the straight sides");
+    }
+    const frame = planeFrame(sketch.plane, sketch.at, 0, sketch.toward);
+    assert.deepEqual(Object.values(sketch.points).map(([x, y]) => toWorld(frame, [x, y, 0])), [
+      [8, 11, 5], [12, 11, 5], [8, 11, 4.5], [12, 11, 4.5], [12, 11, 5.5], [8, 11, 5.5],
+    ]);
+  };
+  const viewport = { width: 1400, height: 900 };
+  const p = await browser.newPage({ viewport, reducedMotion: "reduce" });
+  try {
+    await openVersion(p, "v1");
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    await p.locator(".views .named").getByRole("button", { name: "Front", exact: true }).click();
+    await p.getByRole("button", { name: "Sketch on face", exact: true }).click();
+    const box = await p.getByRole("img", { name: /^3D view/ }).boundingBox();
+    assert.ok(box);
+    await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await card(p).getByRole("button", { name: "Slot", exact: true }).click();
+    const drawing = card(p).getByRole("img");
+    await drawing.scrollIntoViewIfNeeded();
+    const points = await drawing.evaluate((el, local) => {
+      const svg = el as SVGSVGElement;
+      const { width, height } = svg.viewBox.baseVal;
+      // The blank sketch frame has its midpoint at local (3, 2).
+      return local.map(([x, y]) => {
+        const pt = new DOMPoint(width / 2 + x! - 3, height / 2 + 2 - y!).matrixTransform(svg.getScreenCTM()!);
+        return [Math.round(pt.x), Math.round(pt.y)] as const;
+      });
+    }, [[1, 2], [5, 2], [3, 2.5]]);
+    await p.mouse.click(...points[0]!);
+    await p.mouse.click(...points[1]!);
+    const [solved] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/solve") && r.request().postDataJSON().sketch?.items?.a2),
+      p.mouse.click(...points[2]!),
+    ]);
+    const answer = await solved.json();
+    assert.ok(solved.ok() && answer.ok, answer.refusal);
+    assert.equal(answer.status, "solved");
+    assert.deepEqual(answer.fights, []);
+    assert.deepEqual(answer.redundant, []);
+    checkSlot(answer.sketch);
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Draw a Slot on the front face");
+    const [response] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/save")),
+      p.getByRole("button", { name: /^Save as/ }).click(),
+    ]);
+    const saved = await response.json();
+    assert.ok(response.ok() && saved.ok, saved.refusal);
+    await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
+  } finally { await p.close(); }
+
+  const fresh = await browser.newPage({ viewport, reducedMotion: "reduce" });
+  try {
+    await openVersion(fresh, "v2");
+    await fresh.getByRole("tab", { name: /^Sketch/ }).click();
+    await card(fresh).locator(".solved").filter({ hasText: /^5 sizes to go/ }).waitFor();
+    assert.equal(await card(fresh).locator("path.item.arc").count(), 2);
+    const catalogue = await fresh.request.get(new URL("api/designs", url).href);
+    assert.ok(catalogue.ok());
+    const entry = (await catalogue.json() as ReturnType<typeof designs>)
+      .find(({ design }) => design.item === item && design.version === "v2");
+    assert.ok(entry?.saved);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data, entry.saved), "utf8")), entry.design);
+    assert.deepEqual(buildModel(entry.design).parts, buildModel(fixture).parts);
+    checkSlot(entry.design.drawn?.[1] as unknown as DrawnSketch);
+    assert.deepEqual(fs.readFileSync(file), original);
+  } finally { await fresh.close(); }
+});
+
+test("B7 typed Rectangle width and height keep their axes on a picked back face", async () => {
+  const item = "Face Rectangle";
+  const fixture: Design = { schema: SCHEMA, customer: "Synthetic", job: "Faces", item, version: "v1", qty: 1,
+    template: "blank@1", params: {}, overrides: [], drawn: [
+      { kind: "plate", name: "Support", stock: "sheet 16ga", plane: "front", at: [7, 11, 3], toward: true, w: 10, h: 8 },
+    ] };
+  const dir = path.join(data, "designs");
+  fs.mkdirSync(dir, { recursive: true });
+  const originalPath = path.join(dir, `${item}.json`);
+  const original = Buffer.from(JSON.stringify(fixture));
+  fs.writeFileSync(originalPath, original);
+
+  const card = (p: Page) => p.locator('[data-source-sketch="Sketch 1"]');
+  const openVersion = async (p: Page, version: string) => {
+    p.setDefaultTimeout(8000);
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.goto(url);
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: `Synthetic: ${item} ${version} (saved)` });
+    await p.locator('.view[data-shown="1"]').waitFor();
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+  };
+  const checkRectangle = (sketch: DrawnSketch) => {
+    assert.deepEqual([sketch.plane, sketch.at, sketch.toward ?? false], ["front", [7, 11, 3], false]);
+    assert.deepEqual(sketch.items, {
+      l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] },
+      l3: { line: ["p3", "p4"] }, l4: { line: ["p4", "p1"] },
+    });
+    assert.deepEqual(sketch.locks, {
+      k1: { horizontal: "l1" }, k2: { vertical: "l2" }, k3: { horizontal: "l3" }, k4: { vertical: "l4" },
+      k5: { size: "l1", value: 6.25 }, k6: { size: "l2", value: 3.5 },
+    });
+    assert.deepEqual(sketch.points, { p1: [1, 1.5], p2: [7.25, 1.5], p3: [7.25, 5], p4: [1, 5] });
+    const frame = planeFrame(sketch.plane, sketch.at, 0, sketch.toward);
+    // At the back face's y=11, local width is world X and local height is world Z.
+    assert.deepEqual(Object.values(sketch.points).map(([x, y]) => toWorld(frame, [x, y, 0])), [
+      [8, 11, 4.5], [14.25, 11, 4.5], [14.25, 11, 8], [8, 11, 8],
+    ]);
+  };
+  const viewport = { width: 1400, height: 900 };
+  const p = await browser.newPage({ viewport, reducedMotion: "reduce" });
+  try {
+    await openVersion(p, "v1");
+    await p.locator(".views .named").getByRole("button", { name: "Back", exact: true }).click();
+    await p.getByRole("button", { name: "Sketch on face", exact: true }).click();
+    const box = await p.getByRole("img", { name: /^3D view/ }).boundingBox();
+    assert.ok(box);
+    await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+    const sketch = card(p), drawing = sketch.getByRole("img");
+    await sketch.getByRole("button", { name: "Rectangle", exact: true }).click();
+    await drawing.scrollIntoViewIfNeeded();
+    const [corner, pointer] = await drawing.evaluate((el) => {
+      const svg = el as SVGSVGElement, { width, height } = svg.viewBox.baseVal;
+      // The blank sketch frame has its midpoint at local (3, 2).
+      return [[1, 1.5], [4, 3]].map(([x, y]) => {
+        const pt = new DOMPoint(width / 2 + x! - 3, height / 2 + 2 - y!).matrixTransform(svg.getScreenCTM()!);
+        return [Math.round(pt.x), Math.round(pt.y)] as const;
+      });
+    });
+    await p.mouse.click(...corner!);
+    await p.mouse.move(...pointer!);
+    const size = sketch.getByLabel("Size while drawing");
+    await size.fill("6.25 3.5");
+    const [solved] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/solve") && r.request().postDataJSON().sketch?.items?.l4),
+      size.press("Enter"),
+    ]);
+    const answer = await solved.json();
+    assert.ok(solved.ok() && answer.ok, answer.refusal);
+    assert.equal(answer.status, "solved");
+    assert.equal(answer.dof, 2);
+    checkRectangle(answer.sketch);
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Size a Rectangle on the back face");
+    const [response] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/save")),
+      p.getByRole("button", { name: /^Save as/ }).click(),
+    ]);
+    const saved = await response.json();
+    assert.ok(response.ok() && saved.ok, saved.refusal);
+    await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
+  } finally { await p.close(); }
+
+  const fresh = await browser.newPage({ viewport, reducedMotion: "reduce" });
+  try {
+    await openVersion(fresh, "v2");
+    await card(fresh).locator(".solved").filter({ hasText: /^2 sizes to go/ }).waitFor();
+    assert.equal(await card(fresh).locator("line.item").count(), 4);
+    const entry = designs().find(({ design }) => design.item === item && design.version === "v2");
+    assert.ok(entry?.saved);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data, entry.saved), "utf8")), entry.design);
+    assert.deepEqual(entry.design.drawn?.[0], fixture.drawn?.[0]);
+    const [support] = buildModel(fixture).parts;
+    assert.ok(support?.shape === "sheet");
+    assert.equal(worldBox(support)[3], 11);
+    assert.deepEqual(buildModel(entry.design).parts, [support]);
+    const sketch = entry.design.drawn?.[1];
+    assert.ok(sketch?.kind === "sketch");
+    checkRectangle(sketch);
+    assert.deepEqual(fs.readFileSync(originalPath), original);
+  } finally { await fresh.close(); }
+});
+
+test("B7 a typed Line keeps its length through a drag on a picked underside", async () => {
+  const item = "Underside Line";
+  const fixture: Design = { schema: SCHEMA, customer: "Synthetic", job: "Faces", item, version: "v1", qty: 1,
+    template: "blank@1", params: {}, overrides: [], drawn: [
+      { kind: "plate", name: "Support", stock: "sheet 16ga", plane: "top", at: [6, 9, 4], toward: true, w: 10, h: 8 },
+    ] };
+  const dir = path.join(data, "designs");
+  fs.mkdirSync(dir, { recursive: true });
+  const originalPath = path.join(dir, `${item}.json`);
+  const original = Buffer.from(JSON.stringify(fixture));
+  fs.writeFileSync(originalPath, original);
+
+  const card = (p: Page) => p.locator('[data-source-sketch="Sketch 1"]');
+  const openVersion = async (p: Page, version: string) => {
+    p.setDefaultTimeout(8000);
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.goto(url);
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: `Synthetic: ${item} ${version} (saved)` });
+    await p.locator('.view[data-shown="1"]').waitFor();
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+  };
+  const checkLine = (sketch: DrawnSketch) => {
+    assert.deepEqual([sketch.plane, sketch.at, sketch.toward ?? false], ["top", [6, 9, 4], false]);
+    assert.deepEqual(sketch.items, { l1: { line: ["p1", "p2"] } });
+    assert.deepEqual(sketch.locks, { k1: { size: "l1", value: 5 } });
+    const [a, b] = [sketch.points.p1!, sketch.points.p2!];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    assert.ok(Math.abs(dx) > 0.25 && Math.abs(dy) > 0.25, "the line is oblique");
+    assert.ok(Math.abs(Math.hypot(dx, dy) - 5) < 1e-6, "the measured length is five inches");
+    const frame = planeFrame(sketch.plane, sketch.at, 0, sketch.toward);
+    for (const [x, y] of [a, b]) assert.deepEqual(toWorld(frame, [x, y, 0]), [6 + x, 9 + y, 4]);
+  };
+  const viewport = { width: 1400, height: 900 };
+  const p = await browser.newPage({ viewport, reducedMotion: "reduce" });
+  let dragged: DrawnSketch;
+  try {
+    await openVersion(p, "v1");
+    await p.locator(".views .named").getByRole("button", { name: "Front", exact: true }).click();
+    const view = p.getByRole("img", { name: /^3D view/ });
+    // The viewer has no named Bottom action. Orbit down from level using its ordinary keyboard controls.
+    for (let i = 0; i < 6; i++) await view.press("ArrowDown");
+    assert.ok(Number((await p.locator("[data-eye]").getAttribute("data-eye"))?.split(",")[2]) < -0.99);
+    await p.getByRole("button", { name: "Sketch on face", exact: true }).click();
+    const box = await view.boundingBox();
+    assert.ok(box);
+    await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+    const sketch = card(p), drawing = sketch.getByRole("img");
+    const line = sketch.getByRole("button", { name: "Line", exact: true });
+    await line.click();
+    await drawing.scrollIntoViewIfNeeded();
+    const [start, pointer] = await drawing.evaluate((el) => {
+      const svg = el as SVGSVGElement, { width, height } = svg.viewBox.baseVal;
+      // The blank sketch frame has its midpoint at local (3, 2).
+      return [[1, 1], [5, 3]].map(([x, y]) => {
+        const pt = new DOMPoint(width / 2 + x! - 3, height / 2 + 2 - y!).matrixTransform(svg.getScreenCTM()!);
+        return [Math.round(pt.x), Math.round(pt.y)] as const;
+      });
+    });
+    await p.mouse.click(...start!);
+    await p.mouse.move(...pointer!);
+    const size = sketch.getByLabel("Size while drawing");
+    await size.fill("5");
+    const [placed] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/solve") && r.request().postDataJSON().sketch?.items?.l1),
+      size.press("Enter"),
+    ]);
+    const placement = await placed.json();
+    assert.ok(placed.ok() && placement.ok, placement.refusal);
+    assert.equal(placement.status, "solved");
+    checkLine(placement.sketch);
+    assert.deepEqual(placement.sketch.points.p1, [1, 1]);
+
+    await line.click();
+    const endpoint = drawing.locator('[data-point="p2"]');
+    const rect = await endpoint.boundingBox();
+    assert.ok(rect);
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    const [response] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/solve") && r.request().postDataJSON().drag?.point === "p2"),
+      p.mouse.move(x + 38, y - 24),
+    ]);
+    await p.mouse.up();
+    const moved = await response.json();
+    assert.ok(response.ok() && moved.ok, moved.refusal);
+    assert.equal(moved.status, "solved");
+    dragged = moved.sketch;
+    checkLine(dragged);
+    const [beforeX, beforeY] = response.request().postDataJSON().sketch.points.p2;
+    const [afterX, afterY] = dragged.points.p2!;
+    assert.ok(Math.hypot(afterX - beforeX, afterY - beforeY) > 0.25, "the endpoint actually moved");
+    const renderedX = Math.round(afterX * 1e4) / 1e4, renderedY = Math.round(afterY * 1e4) / 1e4;
+    await drawing.locator(`[data-point="p2"][data-x="${renderedX}"][data-y="${renderedY}"]`).waitFor();
+
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Size a Line on the underside");
+    const [save] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/save")),
+      p.getByRole("button", { name: /^Save as/ }).click(),
+    ]);
+    const saved = await save.json();
+    assert.ok(save.ok() && saved.ok, saved.refusal);
+    await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
+  } finally { await p.close(); }
+
+  const fresh = await browser.newPage({ viewport, reducedMotion: "reduce" });
+  try {
+    await openVersion(fresh, "v2");
+    await card(fresh).locator(".solved").filter({ hasText: /^3 sizes to go/ }).waitFor();
+    const entry = designs().find(({ design }) => design.item === item && design.version === "v2");
+    assert.ok(entry?.saved);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data, entry.saved), "utf8")), entry.design);
+    assert.deepEqual(entry.design.drawn?.[0], fixture.drawn?.[0]);
+    const [support] = buildModel(fixture).parts;
+    assert.ok(support?.shape === "sheet");
+    assert.equal(worldBox(support)[4], 4);
+    assert.deepEqual(buildModel(entry.design).parts, [support]);
+    const sketch = entry.design.drawn?.[1];
+    assert.ok(sketch?.kind === "sketch");
+    checkLine(sketch);
+    assert.deepEqual(sketch.points, dragged.points);
+    assert.deepEqual(fs.readFileSync(originalPath), original);
+  } finally { await fresh.close(); }
+});
+
+async function savedDraftKey(page: Page, label: string) {
+  const rows = (await (await page.request.get(new URL("/api/designs", page.url()).href)).json()) as { name: string; saved?: string; design: unknown }[];
+  const row = rows.find((entry) => entry.name === label);
+  assert.ok(row?.saved);
+  const { draftScope } = await import("../src/rescue.ts");
+  return "ivaldi.rescue." + (await draftScope(row)).slot;
+}
+
+test("A4 discarding one typed sketch draft keeps the other across profile restart", async () => {
+  const dir = path.join(data, "designs");
+  fs.mkdirSync(dir, { recursive: true });
+  const fixtures = ([
+    { item: "Draft Alpha", saved: 2, length: 5 },
+    { item: "Draft Beta", saved: 3, length: 7 },
+  ] as const).map((fixture) => {
+    const { item, saved } = fixture;
+    const sketch: DrawnSketch = { kind: "sketch", name: "Profile", plane: "top", at: [0, 0, 0],
+      points: { p1: [0, 0], p2: [saved, 0] }, items: { l1: { line: ["p1", "p2"] } }, locks: { k1: { size: "l1", value: saved } } };
+    const design: Design = { schema: SCHEMA, customer: "Synthetic", job: "Drafts", item, version: "v1", qty: 1,
+      template: "blank@1", params: {}, overrides: [], drawn: [sketch] };
+    const file = path.join(dir, `${item}.json`), bytes = Buffer.from(JSON.stringify(design));
+    fs.writeFileSync(file, bytes);
+    return { ...fixture, file, bytes };
+  });
+  const [alpha, beta] = [fixtures[0]!, fixtures[1]!];
+  type Fixture = typeof alpha;
+  const files = () => fs.readdirSync(data, { recursive: true }).map(String).sort();
+  const initialFiles = files(), writes: string[] = [];
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-typed-draft-profile-"));
+  const card = (p: Page) => p.locator('[data-source-sketch="Profile"]');
+  const prompt = (p: Page) => p.getByRole("button", { name: "Restore", exact: true });
+  const withProfile = async (work: (openDraft: (fixture: Fixture) => Promise<Page>) => Promise<void>) => {
+    const context = await chromium.launchPersistentContext(profile, {
+      viewport: { width: 1400, height: 900 }, reducedMotion: "reduce",
+      args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+    });
+    context.setDefaultTimeout(8000);
+    context.on("request", (r) => { if (/\/api\/(save|create)$/.test(r.url())) writes.push(r.url()); });
+    try {
+      await work(async ({ item }) => {
+        const p = await context.newPage();
+        await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+        await p.goto(url);
+        await p.getByLabel("Design", { exact: true }).selectOption({ label: `Synthetic: ${item} v1 (saved)` });
+        await p.getByRole("tab", { name: /^Sketch/ }).click();
+        return p;
+      });
+    } finally { await context.close(); }
+  };
+  const keys = (p: Page) => p.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("ivaldi.rescue.") && JSON.parse(localStorage.getItem(key)!).bytes !== null));
+  const checkSaved = async (p: Page, fixture: Fixture) => {
+    await card(p).locator(`[data-point="p2"][data-x="${fixture.saved}"][data-y="0"]`).waitFor();
+    await card(p).getByRole("list", { name: "Locks" }).getByText(`l1 is ${fixture.saved}`, { exact: true }).waitFor();
+    assert.equal(await card(p).locator("[data-sketch-item]").count(), 1);
+    assert.equal(await p.locator(".timeline .step.draft").count(), 0);
+    assert.equal(await p.getByLabel("Design", { exact: true }).locator("option:checked").textContent(),
+      `Synthetic: ${fixture.item} v1 (saved)`);
+  };
+  const readPoints = (p: Page) => card(p).locator("[data-point]").evaluateAll((pts) => Object.fromEntries(
+    pts.map((pt) => [pt.getAttribute("data-point"), [Number(pt.getAttribute("data-x")), Number(pt.getAttribute("data-y"))]])));
+  let betaPoints: Awaited<ReturnType<typeof readPoints>> | undefined;
+  try {
+    await withProfile(async (openDraft) => {
+      for (const fixture of fixtures) {
+        const p = await openDraft(fixture);
+        await checkSaved(p, fixture);
+        const sketch = card(p);
+        await sketch.getByRole("button", { name: "Line", exact: true }).click();
+        const start = sketch.locator('[data-point="p1"]');
+        await start.click();
+        const pointer = await start.evaluate((el) => {
+          const point = el as SVGCircleElement;
+          const at = new DOMPoint(point.cx.baseVal.value + 2, point.cy.baseVal.value - 2).matrixTransform(point.getScreenCTM()!);
+          return [Math.round(at.x), Math.round(at.y)] as const;
+        });
+        await p.mouse.move(...pointer);
+        const size = sketch.getByLabel("Size while drawing");
+        await size.fill(String(fixture.length));
+        await size.press("Enter");
+        await sketch.getByRole("list", { name: "Locks" }).getByText(`l2 is ${fixture.length}`, { exact: true }).waitFor();
+        await sketch.locator(".solved").filter({ hasText: /^4 sizes to go/ }).waitFor();
+        await p.waitForFunction((item) => Object.keys(localStorage).some((key) => key.startsWith("ivaldi.rescue.") && key.includes(item)), fixture.item);
+        const points = await readPoints(p);
+        assert.ok(Math.abs(Math.hypot(...points.p3!) - fixture.length) < 0.001);
+        if (fixture === beta) betaPoints = points;
+        await p.close();
+      }
+    });
+    await withProfile(async (openDraft) => {
+      const p = await openDraft(alpha);
+      await checkSaved(p, alpha);
+      await prompt(p).waitFor();
+      assert.equal((await keys(p)).length, 2);
+      await p.getByRole("button", { name: "Discard", exact: true }).click();
+      await prompt(p).waitFor({ state: "hidden" });
+      await p.waitForFunction((item) => !Object.keys(localStorage).some((key) => key.startsWith("ivaldi.rescue.") && key.includes(item) && JSON.parse(localStorage.getItem(key)!).bytes !== null), alpha.item);
+      assert.deepEqual((await keys(p)).map((key) => key.includes(beta.item)), [true]);
+    });
+    await withProfile(async (openDraft) => {
+      const p = await openDraft(alpha);
+      await checkSaved(p, alpha);
+      assert.equal(await prompt(p).count(), 0);
+      await p.close();
+      const other = await openDraft(beta);
+      await checkSaved(other, beta);
+      await prompt(other).click();
+      await card(other).getByRole("button", { name: "Remove lock k2" }).waitFor();
+      const locks = card(other).getByRole("list", { name: "Locks" });
+      assert.deepEqual(await locks.getByRole("listitem").evaluateAll((rows) => rows.map((row) =>
+        [row.querySelector("button")?.getAttribute("aria-label"), row.querySelector("span")?.textContent])),
+        [["Remove lock k1", "l1 is 3"], ["Remove lock k2", "l2 is 7"]]);
+      assert.deepEqual(await readPoints(other), betaPoints);
+      assert.deepEqual(await card(other).locator("[data-sketch-item]").evaluateAll((items) =>
+        items.map((item) => item.getAttribute("data-sketch-item"))), ["l1", "l2"]);
+      await other.locator(".timeline .step.draft").filter({ hasText: "1 unsaved change" }).waitFor();
+      assert.equal(await other.getByLabel("Design", { exact: true }).locator("option:checked").textContent(), "Synthetic: Draft Beta v1 (saved)");
+      const catalogue = await other.request.get(new URL("api/designs", url).href);
+      assert.ok(catalogue.ok());
+      const entries = (await catalogue.json() as ReturnType<typeof designs>).filter(({ design }) => fixtures.some(({ item }) => item === design.item));
+      assert.deepEqual(entries.map(({ design }) => [design.item, design.version]).sort(), [[alpha.item, "v1"], [beta.item, "v1"]]);
+    });
+
+    await withProfile(async (openDraft) => {
+      const p = await openDraft(beta);
+      await prompt(p).waitFor();
+      assert.equal(await p.locator("[data-draft-checkpoint]").count(), 0, "an offered draft is not a receipt for current edits");
+      await p.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore["put"]>) {
+          const request = Reflect.apply(put, this, args) as IDBRequest<IDBValidKey>;
+          if (this.name === "drafts" && this.transaction.db.name === "ivaldi-rescue") this.transaction.abort();
+          return request;
+        };
+      });
+      await prompt(p).click();
+      await p.getByText("Durable draft protection is unavailable in this browser.", { exact: true }).waitFor();
+      assert.equal(await p.locator("[data-draft-checkpoint]").count(), 0, "an aborted transaction cannot acknowledge a restored edit");
+      assert.deepEqual(await readPoints(p), betaPoints);
+    });
+    assert.deepEqual(writes, []);
+    assert.deepEqual(files(), initialFiles);
+    for (const { file, bytes } of fixtures) assert.deepEqual(fs.readFileSync(file), bytes);
+  } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+});
+
+test("A4 a typed v1 draft stays separate from saved v2 across profile relaunch", async () => {
+  const item = "Revision recovery";
+  const fixture: Design = { schema: SCHEMA, customer: "Synthetic", job: "Revision recovery", item, version: "v1", qty: 1,
+    template: "blank@1", params: {}, overrides: [], drawn: [
+      { kind: "sketch", name: "Profile", plane: "top", at: [0, 0, 0], points: {}, items: {} },
+    ] };
+  const dir = path.join(data, "designs");
+  fs.mkdirSync(dir, { recursive: true });
+  const original = Buffer.from(JSON.stringify(fixture));
+  const file = path.join(dir, "Revision recovery.json");
+  fs.writeFileSync(file, original);
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-revision-draft-profile-"));
+  const launch = () => chromium.launchPersistentContext(profile, {
+    viewport: { width: 1400, height: 900 }, reducedMotion: "reduce",
+    args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+  });
+  const snapshot = () => fs.readdirSync(data, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name)).sort()
+    .map((name) => [path.relative(data, name), fs.readFileSync(name)] as const);
+  const catalogue = async (p: Page) => {
+    const response = await p.request.get(new URL("api/designs", url).href);
+    assert.ok(response.ok());
+    return response.body();
+  };
+  const card = (p: Page) => p.locator('[data-source-sketch="Profile"]');
+  const design = (p: Page) => p.getByLabel("Design", { exact: true });
+  const label = (v: "v1" | "v2") => `Synthetic: ${item} ${v} (saved)`;
+  const select = async (p: Page, version: "v1" | "v2") => {
+    await design(p).selectOption({ label: label(version) });
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    assert.equal(await design(p).locator("option:checked").textContent(), label(version));
+  };
+  const typeLine = async (p: Page, length: number) => {
+    const sketch = card(p), drawing = sketch.getByRole("img");
+    const tool = sketch.getByRole("button", { name: "Line", exact: true });
+    if (await tool.getAttribute("aria-pressed") !== "true") await tool.click();
+    assert.equal(await tool.getAttribute("aria-pressed"), "true");
+    await drawing.scrollIntoViewIfNeeded();
+    const [start, pointer] = await drawing.evaluate((el) => {
+      const svg = el as SVGSVGElement, { width, height } = svg.viewBox.baseVal;
+      // The blank frame has its midpoint at local (3, 2).
+      return [[1, 1], [5, 3]].map(([x, y]) => {
+        const point = new DOMPoint(width / 2 + x! - 3, height / 2 + 2 - y!).matrixTransform(svg.getScreenCTM()!);
+        return [Math.round(point.x), Math.round(point.y)] as const;
+      });
+    });
+    await p.mouse.click(...start!);
+    await p.mouse.move(...pointer!);
+    const size = sketch.getByLabel("Size while drawing");
+    await size.fill(String(length));
+    await size.press("Enter");
+    await sketch.locator(".solved").filter({ hasText: /^3 sizes to go/ }).waitFor();
+  };
+  const readLine = async (p: Page, length: number) => {
+    const sketch = card(p);
+    await sketch.locator(".solved").filter({ hasText: /^3 sizes to go/ }).waitFor();
+    await sketch.getByRole("button", { name: "Remove lock k1" }).waitFor();
+    const locks = sketch.getByRole("list", { name: "Locks" });
+    await locks.getByText(`l1 is ${length}`, { exact: true }).waitFor();
+    assert.equal(await locks.getByRole("listitem").count(), 1);
+    assert.equal(await sketch.locator('[data-sketch-item="l1"]').count(), 1);
+    const points = await sketch.locator("[data-point]").evaluateAll((nodes) => Object.fromEntries(nodes.map((pt) =>
+      [pt.getAttribute("data-point"), [Number(pt.getAttribute("data-x")), Number(pt.getAttribute("data-y"))]])));
+    assert.deepEqual(Object.keys(points).sort(), ["p1", "p2"]);
+    const [a, b] = [points.p1!, points.p2!];
+    assert.ok(Math.abs(Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!) - length) < 0.001);
+    return points;
+  };
+  const writes: string[] = [];
+  const track = (p: Page) => p.on("request", (r) => { if (/\/api\/(save|create)$/.test(r.url())) writes.push(r.url()); });
+  let baseline: ReturnType<typeof snapshot> | undefined, beforeCatalogue: Buffer | undefined;
+  let savedPoints: Awaited<ReturnType<typeof readLine>>, draftPoints: Awaited<ReturnType<typeof readLine>>;
+  let rescue: { key: string; value: string };
+  try {
+    const setup = await launch();
+    try {
+      const p = setup.pages()[0] ?? await setup.newPage();
+      p.setDefaultTimeout(8000);
+      await p.goto(url);
+      await select(p, "v1");
+      await typeLine(p, 7);
+      savedPoints = await readLine(p, 7);
+      await p.getByLabel("Your name").fill("Test operator");
+      await p.getByLabel("Why").fill("Save distinct revision for recovery isolation");
+      const [response] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/api/save")),
+        p.getByRole("button", { name: /^Save as/ }).click(),
+      ]);
+      const saved = await response.json();
+      assert.ok(response.ok() && saved.ok, saved.refusal);
+      assert.equal(saved.design.version, "v2");
+      await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
+      assert.deepEqual(fs.readFileSync(file), original);
+      baseline = snapshot();
+      assert.deepEqual(baseline.map(([name]) => name), [path.relative(data, file), path.normalize(saved.saved),
+        path.join("journal", "Synthetic Revision recovery.jsonl")].sort());
+      beforeCatalogue = await catalogue(p);
+
+      track(p);
+      await select(p, "v1");
+      await card(p).getByRole("img").waitFor();
+      assert.equal(await card(p).locator("[data-sketch-item]").count(), 0);
+      await typeLine(p, 5);
+      draftPoints = await readLine(p, 5);
+      const record = await p.waitForFunction((key) => {
+        const value = JSON.parse(localStorage.getItem(key) ?? "null")?.bytes as string | null;
+        return key && value ? { key, value } : null;
+      }, await savedDraftKey(p, label("v1")));
+      const observed = await record.jsonValue();
+      assert.ok(observed);
+      rescue = observed;
+      assert.deepEqual(JSON.parse(rescue.value).drawn[0].locks, { k1: { size: "l1", value: 5 } });
+    } finally { await setup.close(); }
+
+    const relaunch = await launch();
+    try {
+      const p = relaunch.pages()[0] ?? await relaunch.newPage();
+      track(p);
+      p.setDefaultTimeout(8000);
+      await p.goto(url);
+      const prompt = p.getByRole("button", { name: "Restore", exact: true });
+      await select(p, "v2");
+      assert.deepEqual(await readLine(p, 7), savedPoints);
+      assert.equal(await prompt.count(), 0);
+      assert.equal(await p.locator(".timeline .step.draft").count(), 0);
+      assert.equal(await p.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null")?.bytes, rescue.key), rescue.value);
+
+      await select(p, "v1");
+      assert.equal(await card(p).locator("[data-sketch-item]").count(), 0);
+      await prompt.click();
+      assert.deepEqual(await readLine(p, 5), draftPoints);
+      await p.locator(".timeline .step.draft").filter({ hasText: "1 unsaved change" }).waitFor();
+      assert.equal(await design(p).locator("option:checked").textContent(), label("v1"));
+      assert.deepEqual(await catalogue(p), beforeCatalogue);
+    } finally { await relaunch.close(); }
+  } finally {
+    try {
+      assert.deepEqual(writes, []);
+      if (baseline) assert.deepEqual(snapshot(), baseline);
+      assert.deepEqual(fs.readFileSync(file), original);
+    } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+  }
+});
+
+test("A4 a restored typed draft survives a blocked Save and can be saved after relaunch", async () => {
+  const item = "Retry draft", control = "Other draft";
+  const dir = path.join(data, "designs");
+  fs.mkdirSync(dir, { recursive: true });
+  const originals = [item, control].map((name) => {
+    const design: Design = { schema: SCHEMA, customer: "Synthetic", job: "Recovery retry", item: name, version: "v1",
+      qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [
+        { kind: "sketch", name: "Profile", plane: "top", at: [0, 0, 0], points: {}, items: {} },
+      ] };
+    const file = path.join(dir, `${name}.json`), bytes = Buffer.from(JSON.stringify(design));
+    fs.writeFileSync(file, bytes);
+    return { file, bytes };
+  });
+  const inventory = () => fs.readdirSync(data, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+    .map((entry) => path.relative(data, path.join(entry.parentPath, entry.name))).sort();
+  const initial = inventory();
+  const checkOriginals = () => {
+    for (const { file, bytes } of originals) assert.deepEqual(fs.readFileSync(file), bytes);
+  };
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-retry-draft-profile-"));
+  const saveUrl = new URL("api/save", url).href;
+  const writes: string[] = [];
+  const withProfile = async (work: (open: (name: string, version: "v1" | "v2") => Promise<Page>) => Promise<void>) => {
+    const ctx = await chromium.launchPersistentContext(profile, {
+      viewport: { width: 1400, height: 900 }, reducedMotion: "reduce",
+      args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+    });
+    ctx.setDefaultTimeout(8000);
+    ctx.on("request", (r) => { if (/\/api\/(save|create)$/.test(r.url())) writes.push(r.url()); });
+    try {
+      await work(async (name, version) => {
+        const p = await ctx.newPage();
+        await p.goto(url);
+        await p.getByLabel("Design", { exact: true }).selectOption({ label: label(name, version) });
+        await p.getByRole("tab", { name: /^Sketch/ }).click();
+        await card(p).getByRole("img").waitFor();
+        return p;
+      });
+    } finally { await ctx.close(); }
+  };
+  const label = (name: string, version: string) => `Synthetic: ${name} ${version} (saved)`;
+  const card = (p: Page) => p.locator('[data-source-sketch="Profile"]');
+  const version = (p: Page) => p.getByLabel("Design", { exact: true }).locator("option:checked");
+  const restore = (p: Page) => p.getByRole("button", { name: "Restore", exact: true });
+  const checkLine = async (p: Page, expected: DrawnSketch) => {
+    const s = card(p);
+    await s.locator(".solved").filter({ hasText: /^3 sizes to go/ }).waitFor();
+    await s.getByRole("button", { name: "Remove lock k1" }).waitFor();
+    const locks = s.getByRole("list", { name: "Locks" });
+    await locks.getByText("l1 is 5", { exact: true }).waitFor();
+    assert.equal(await locks.getByRole("listitem").count(), 1);
+    assert.equal(await s.locator('[data-sketch-item="l1"]').count(), 1);
+    const actual = await s.locator("[data-point]").evaluateAll((points) => Object.fromEntries(points.map((pt) =>
+      [pt.getAttribute("data-point"), [Number(pt.getAttribute("data-x")), Number(pt.getAttribute("data-y"))]])));
+    assert.deepEqual(actual, Object.fromEntries(Object.entries(expected.points).map(([id, pt]) =>
+      [id, pt.map((n) => Math.round(n * 1e4) / 1e4)])));
+  };
+  const catalogue = async (p: Page) => {
+    const response = await p.request.get(new URL("api/designs", url).href);
+    assert.ok(response.ok());
+    return response.body();
+  };
+  const details = async (p: Page) => {
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Save the recovered typed draft");
+    return p.getByRole("button", { name: "Save as next version", exact: true });
+  };
+  const record = async (p: Page, name: string, length: number) => {
+    const found = await p.waitForFunction(({ key, length }) => {
+      const value = JSON.parse(localStorage.getItem(key) ?? "null")?.bytes as string | null;
+      return key && value && JSON.parse(value).drawn?.[0]?.locks?.k1?.value === length ? { key, value } : null;
+    }, { key: await savedDraftKey(p, label(name, "v1")), length });
+    const result = await found.jsonValue();
+    assert.ok(result);
+    return result;
+  };
+  const stored = (p: Page, key: string) => p.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null")?.bytes ?? null, key);
+  let target: Awaited<ReturnType<typeof record>>, other: Awaited<ReturnType<typeof record>>;
+  let originalCatalogue: Buffer;
+  try {
+    await withProfile(async (open) => {
+      for (const [name, length] of [[item, 5], [control, 3]] as const) {
+        const p = await open(name, "v1");
+        assert.equal(await restore(p).count(), 0);
+        assert.equal(await card(p).locator("[data-sketch-item], .locks li").count(), 0);
+        const drawing = card(p).getByRole("img");
+        await card(p).getByRole("button", { name: "Line", exact: true }).click();
+        await drawing.scrollIntoViewIfNeeded();
+        const points = await drawing.evaluate((el) => {
+          const svg = el as SVGSVGElement, { width, height } = svg.viewBox.baseVal;
+          // The blank frame is centred at local (3, 2).
+          return [[1, 1], [5, 3]].map(([x, y]) => {
+            const pt = new DOMPoint(width / 2 + x! - 3, height / 2 + 2 - y!).matrixTransform(svg.getScreenCTM()!);
+            return [Math.round(pt.x), Math.round(pt.y)] as const;
+          });
+        });
+        await p.mouse.click(...points[0]!);
+        await p.mouse.move(...points[1]!);
+        const size = card(p).getByLabel("Size while drawing");
+        await size.fill(String(length));
+        await size.press("Enter");
+        await card(p).locator(".solved").filter({ hasText: /^3 sizes to go/ }).waitFor();
+        if (name === item) {
+          target = await record(p, name, length);
+          originalCatalogue = await catalogue(p);
+        } else other = await record(p, name, length);
+        await p.close();
+      }
+    });
+    assert.ok(target! && other! && originalCatalogue!);
+    const sketch: DrawnSketch = JSON.parse(target.value).drawn[0];
+    assert.deepEqual(sketch.items, { l1: { line: ["p1", "p2"] } });
+    assert.deepEqual(sketch.locks, { k1: { size: "l1", value: 5 } });
+    assert.deepEqual(sketch.points.p1, [1, 1]);
+    const [x, y] = sketch.points.p2!;
+    assert.ok(Math.abs(Math.hypot(x - 1, y - 1) - 5) < 1e-6);
+    const reapply = async (p: Page) => {
+      assert.equal(await version(p).textContent(), label(item, "v1"));
+      assert.equal(await card(p).locator("[data-sketch-item]").count(), 0);
+      assert.equal(await stored(p, target.key), target.value);
+      await restore(p).click();
+      await checkLine(p, sketch);
+      await p.locator(".timeline .step.draft").filter({ hasText: "1 unsaved change" }).waitFor();
+    };
+
+    await withProfile(async (open) => {
+      const p = await open(item, "v1");
+      await reapply(p);
+      await p.route(saveUrl, (route) => route.abort("failed"), { times: 1 });
+      const save = await details(p);
+      const [blocked] = await Promise.all([
+        p.waitForEvent("requestfailed", (r) => r.url() === saveUrl && r.method() === "POST"),
+        save.click(),
+      ]);
+      assert.equal(blocked.postDataJSON().from.item, item);
+      assert.equal(blocked.postDataJSON().from.version, "v1");
+      assert.deepEqual(blocked.postDataJSON().drawn, [sketch]);
+      await p.getByRole("alert").filter({ hasText: /^Not saved: Ivaldi CAD cannot reach its server\./ }).waitFor();
+      assert.ok(await save.isEnabled());
+      assert.equal(await version(p).textContent(), label(item, "v1"));
+      await checkLine(p, sketch);
+      assert.equal(await stored(p, target.key), target.value);
+      assert.equal(await stored(p, other.key), other.value);
+      assert.deepEqual(writes, [saveUrl]);
+      assert.deepEqual(inventory(), initial);
+      assert.deepEqual(await catalogue(p), originalCatalogue);
+      checkOriginals();
+    });
+
+    await withProfile(async (open) => {
+      const p = await open(item, "v1");
+      await p.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore["put"]>) {
+          const request = Reflect.apply(put, this, args) as IDBRequest<IDBValidKey>;
+          if (this.name === "drafts" && this.transaction.db.name === "ivaldi-rescue" && args[0]?.bytes !== null) this.transaction.abort();
+          return request;
+        };
+      });
+      await reapply(p);
+      await p.getByText("Durable draft protection is unavailable in this browser.", { exact: true }).waitFor();
+      assert.equal(await p.locator("[data-draft-checkpoint]").count(), 0);
+      const save = await details(p);
+      const [response] = await Promise.all([p.waitForResponse((r) => r.url() === saveUrl), save.click()]);
+      const answer = await response.json();
+      assert.ok(response.ok() && answer.ok, answer.refusal);
+      assert.deepEqual(response.request().postDataJSON().drawn, [sketch]);
+      assert.deepEqual([answer.design.item, answer.design.version, answer.design.drawn], [item, "v2", [sketch]]);
+      await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
+      assert.equal(await stored(p, target.key), null);
+      assert.equal(await stored(p, other.key), other.value);
+      const journal = path.join("journal", "Synthetic Recovery retry.jsonl");
+      assert.deepEqual(inventory(), [...initial, path.normalize(answer.saved), journal].sort());
+      const entries = fs.readFileSync(path.join(data, journal), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+      assert.deepEqual(entries.map(({ kind, item, version }) => ({ kind, item, version })), [
+        { kind: "design", item, version: "v1" },
+        { kind: "design", item, version: "v2" },
+        { kind: "check", item, version: "v2" },
+      ]);
+      assert.equal(entries[1].data.from.version, "v1");
+      assert.deepEqual(entries[1].data.design, answer.design);
+      assert.equal(entries[2].data.sha256, entries[1].data.sha256);
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data, answer.saved), "utf8")), answer.design);
+      checkOriginals();
+
+      const old = await open(item, "v1");
+      assert.equal(await restore(old).count(), 0);
+      assert.equal(await card(old).locator("[data-sketch-item]").count(), 0);
+      const fresh = await open(item, "v2");
+      await checkLine(fresh, sketch);
+      assert.equal(await restore(fresh).count(), 0);
+      const rows = JSON.parse((await catalogue(fresh)).toString("utf8")) as ReturnType<typeof designs>;
+      assert.deepEqual(rows.filter(({ design }) => design.item === item || design.item === control)
+        .map(({ design }) => [design.item, design.version]).sort(), [[control, "v1"], [item, "v1"], [item, "v2"]]);
+      assert.deepEqual(writes, [saveUrl, saveUrl]);
+    });
+  } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+});
+
+test("A4 saving restored v1 preserves the same design's independent v2 draft", async () => {
+  const item = "Sibling draft";
+  const fixture: Design = { schema: SCHEMA, customer: "Synthetic", job: "Sibling recovery", item, version: "v1", qty: 1,
+    template: "blank@1", params: {}, overrides: [], drawn: [
+      { kind: "sketch", name: "Profile", plane: "top", at: [0, 0, 0], points: {}, items: {} },
+    ] };
+  const dir = path.join(data, "designs");
+  fs.mkdirSync(dir, { recursive: true });
+  const v1File = path.join(dir, "Sibling draft.json"), v1Bytes = Buffer.from(JSON.stringify(fixture));
+  fs.writeFileSync(v1File, v1Bytes);
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-sibling-draft-profile-"));
+  const writes: string[] = [];
+  const saveUrl = new URL("api/save", url).href;
+  const label = (version: string) => `Synthetic: ${item} ${version} (saved)`;
+  const card = (p: Page) => p.locator('[data-source-sketch="Profile"]');
+  const picker = (p: Page) => p.getByLabel("Design", { exact: true });
+  const active = (p: Page) => picker(p).locator("option:checked").textContent();
+  const prompt = (p: Page) => p.getByRole("button", { name: "Restore", exact: true });
+  const inventory = () => fs.readdirSync(data, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+    .map((entry) => path.relative(data, path.join(entry.parentPath, entry.name))).sort();
+  const withProfile = async (work: (open: (version: "v1" | "v2" | "v3") => Promise<Page>) => Promise<void>) => {
+    const ctx = await chromium.launchPersistentContext(profile, {
+      viewport: { width: 1400, height: 900 }, reducedMotion: "reduce",
+      args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+    });
+    ctx.setDefaultTimeout(8000);
+    ctx.on("request", (r) => { if (/\/api\/(save|create)$/.test(r.url())) writes.push(r.url()); });
+    try {
+      await work(async (version) => {
+        const p = await ctx.newPage();
+        await p.goto(url);
+        await picker(p).selectOption({ label: label(version) });
+        await p.getByRole("tab", { name: /^Sketch/ }).click();
+        await card(p).getByRole("img").waitFor();
+        assert.equal(await active(p), label(version));
+        return p;
+      });
+    } finally { await ctx.close(); }
+  };
+  const typeLine = async (p: Page, length: number, snap: boolean) => {
+    const s = card(p), drawing = s.getByRole("img");
+    const tool = s.getByRole("button", { name: "Line", exact: true });
+    if (await tool.getAttribute("aria-pressed") !== "true") await tool.click();
+    await drawing.scrollIntoViewIfNeeded();
+    if (snap) {
+      const start = drawing.locator('[data-point="p1"]');
+      await start.click();
+      const pointer = await start.evaluate((el) => {
+        const point = el as SVGCircleElement;
+        const pt = new DOMPoint(point.cx.baseVal.value + 2, point.cy.baseVal.value - 2).matrixTransform(point.getScreenCTM()!);
+        return [Math.round(pt.x), Math.round(pt.y)] as const;
+      });
+      await p.mouse.move(...pointer);
+    } else {
+      const [start, pointer] = await drawing.evaluate((el) => {
+        const svg = el as SVGSVGElement, { width, height } = svg.viewBox.baseVal;
+        // The blank frame has its midpoint at local (3, 2).
+        return [[1, 1], [5, 3]].map(([x, y]) => {
+          const pt = new DOMPoint(width / 2 + x! - 3, height / 2 + 2 - y!).matrixTransform(svg.getScreenCTM()!);
+          return [Math.round(pt.x), Math.round(pt.y)] as const;
+        });
+      });
+      await p.mouse.click(...start!);
+      await p.mouse.move(...pointer!);
+    }
+    const size = s.getByLabel("Size while drawing");
+    await size.fill(String(length));
+    await size.press("Enter");
+    await s.locator(".solved").filter({ hasText: snap ? /^4 sizes to go/ : /^3 sizes to go/ }).waitFor();
+  };
+  const record = async (p: Page, version: string, id: string, length: number) => {
+    const handle = await p.waitForFunction(({ key, id, length }) => {
+      const value = JSON.parse(localStorage.getItem(key) ?? "null")?.bytes as string | null;
+      return key && value && JSON.parse(value).drawn?.[0]?.locks?.[id]?.value === length ? { key, value } : null;
+    }, { key: await savedDraftKey(p, label(version)), id, length });
+    const result = await handle.jsonValue();
+    assert.ok(result);
+    return { ...result, sketch: JSON.parse(result.value).drawn[0] as DrawnSketch };
+  };
+  const stored = (p: Page, key: string) => p.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null")?.bytes ?? null, key);
+  const checkSketch = async (p: Page, sketch: DrawnSketch) => {
+    const s = card(p);
+    for (const [id, lock] of Object.entries(sketch.locks ?? {})) {
+      await s.getByRole("button", { name: `Remove lock ${id}` }).waitFor();
+      await s.getByRole("list", { name: "Locks" }).getByText(`${lock.size} is ${lock.value}`, { exact: true }).waitFor();
+    }
+    assert.equal(await s.locator(".locks li").count(), Object.keys(sketch.locks ?? {}).length);
+    assert.deepEqual(await s.locator("[data-sketch-item]").evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute("data-sketch-item")).sort()), Object.keys(sketch.items).sort());
+    const actual = await s.locator("[data-point]").evaluateAll((nodes) => Object.fromEntries(nodes.map((pt) =>
+      [pt.getAttribute("data-point"), [Number(pt.getAttribute("data-x")), Number(pt.getAttribute("data-y"))]])));
+    assert.deepEqual(actual, Object.fromEntries(Object.entries(sketch.points).map(([id, pt]) =>
+      [id, pt.map((n) => Math.round(n * 1e4) / 1e4)])));
+  };
+  const save = async (p: Page) => {
+    await p.getByLabel("Your name").fill("Test operator");
+    await p.getByLabel("Why").fill("Save from the selected source revision");
+    const [response] = await Promise.all([
+      p.waitForResponse((r) => r.url() === saveUrl),
+      p.getByRole("button", { name: "Save as next version", exact: true }).click(),
+    ]);
+    const answer = await response.json();
+    assert.ok(response.ok() && answer.ok, answer.refusal);
+    await p.locator(".sketch .saved").filter({ hasText: `Saved ${answer.design.version}` }).waitFor();
+    return { answer, sent: response.request().postDataJSON() };
+  };
+  let old: Awaited<ReturnType<typeof record>>, newer: Awaited<ReturnType<typeof record>>;
+  let v2File: string, v2Bytes: Buffer, v2Sketch: DrawnSketch;
+  const journal = path.join("journal", "Synthetic Sibling recovery.jsonl");
+  let beforeSave: string[], journalBefore: Buffer;
+  let journalAfter: Buffer, successor: string;
+  try {
+    await withProfile(async (open) => {
+      const setup = await open("v1");
+      await typeLine(setup, 7, false);
+      const { answer } = await save(setup);
+      assert.equal(answer.design.version, "v2");
+      v2Sketch = answer.design.drawn[0];
+      v2File = path.join(data, answer.saved);
+      v2Bytes = fs.readFileSync(v2File);
+      await setup.close();
+      beforeSave = inventory();
+      journalBefore = fs.readFileSync(path.join(data, journal));
+      const sibling = await open("v2");
+      await checkSketch(sibling, v2Sketch);
+      await typeLine(sibling, 3, true);
+      newer = await record(sibling, "v2", "k2", 3);
+      assert.deepEqual(newer.sketch.items, { l1: { line: ["p1", "p2"] }, l2: { line: ["p1", "p3"] } });
+      assert.deepEqual(newer.sketch.locks, { k1: { size: "l1", value: 7 }, k2: { size: "l2", value: 3 } });
+      await sibling.close();
+      const source = await open("v1");
+      assert.equal(await card(source).locator("[data-sketch-item]").count(), 0);
+      await typeLine(source, 5, false);
+      old = await record(source, "v1", "k1", 5);
+      assert.deepEqual(old.sketch.items, { l1: { line: ["p1", "p2"] } });
+      assert.deepEqual(old.sketch.locks, { k1: { size: "l1", value: 5 } });
+      assert.notEqual(old.key, newer.key);
+    });
+    assert.deepEqual(writes, [saveUrl]);
+    await withProfile(async (open) => {
+      const source = await open("v1");
+      assert.equal(await stored(source, old.key), old.value);
+      assert.equal(await stored(source, newer.key), newer.value);
+      await prompt(source).click();
+      await checkSketch(source, old.sketch);
+      assert.equal(await active(source), label("v1"));
+      const { answer, sent } = await save(source);
+      assert.deepEqual([sent.from.item, sent.from.version, sent.drawn], [item, "v1", [old.sketch]]);
+      assert.deepEqual([answer.from, answer.intervening, answer.design.version, answer.design.drawn],
+        ["v1", "v2", "v3", [old.sketch]]);
+      await source.locator(".sketch .saved").filter({ hasText: /This version is based on v1\. Changes from v2 were not merged\./ }).waitFor();
+      assert.equal(await stored(source, old.key), null);
+      assert.equal(await stored(source, newer.key), newer.value);
+      successor = path.normalize(answer.saved);
+      assert.deepEqual(inventory(), [...beforeSave, successor].sort());
+      assert.deepEqual(fs.readFileSync(v1File), v1Bytes);
+      assert.deepEqual(fs.readFileSync(v2File), v2Bytes);
+      journalAfter = fs.readFileSync(path.join(data, journal));
+      assert.deepEqual(journalAfter.subarray(0, journalBefore.length), journalBefore);
+      const added = journalAfter.subarray(journalBefore.length).toString("utf8").trim().split("\n").map((line) => JSON.parse(line));
+      assert.deepEqual(added.map(({ kind, item, version }) => [kind, item, version]), [["design", item, "v3"], ["check", item, "v3"]]);
+      const { hashOf } = await import("../../server/src/journal.ts");
+      assert.deepEqual(added[0].data.from, { version: "v1", sha256: hashOf(JSON.parse(fs.readFileSync(v1File, "utf8"))) });
+      assert.deepEqual(added[0].data.design, answer.design);
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data, answer.saved), "utf8")), answer.design);
+    });
+    await withProfile(async (open) => {
+      const sibling = await open("v2");
+      await checkSketch(sibling, v2Sketch);
+      assert.equal(await stored(sibling, newer.key), newer.value);
+      await prompt(sibling).click();
+      await checkSketch(sibling, newer.sketch);
+      await sibling.locator(".timeline .step.draft").filter({ hasText: "1 unsaved change" }).waitFor();
+      assert.equal(await active(sibling), label("v2"));
+      assert.equal(await stored(sibling, old.key), null);
+      const catalogue = await sibling.request.get(new URL("api/designs", url).href);
+      assert.ok(catalogue.ok());
+      const entries = (await catalogue.json() as ReturnType<typeof designs>).filter(({ design }) => design.item === item);
+      assert.deepEqual(entries.map(({ design }) => design.version).sort(), ["v1", "v2", "v3"]);
+      assert.deepEqual(writes, [saveUrl, saveUrl]);
+      assert.deepEqual(inventory(), [...beforeSave, successor].sort());
+      assert.deepEqual(fs.readFileSync(path.join(data, journal)), journalAfter);
+      assert.deepEqual(fs.readFileSync(v1File), v1Bytes);
+      assert.deepEqual(fs.readFileSync(v2File), v2Bytes);
+    });
+  } finally { fs.rmSync(profile, { recursive: true, force: true }); }
 });
 
 // WORKLIST D1: sketch on a face of a part. "Pick a face", then a click on the coffee table's walnut top in the 3D view:

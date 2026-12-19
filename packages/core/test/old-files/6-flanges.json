@@ -1,0 +1,16 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Flanges",
+  "version": "v1",
+  "qty": 1,
+  "template": "blank@1",
+  "params": {},
+  "overrides": [],
+  "drawn": [
+    { "kind": "plate", "name": "Base", "stock": "sheet 16ga", "plane": "front", "at": [0, 0, 0], "w": 12, "h": 6 },
+    { "kind": "flange", "name": "Lower bend", "plate": "Base", "edge": "bottom", "height": 1.5, "angle": 90, "way": "up" },
+    { "kind": "flange", "name": "Upper bend", "plate": "Base", "edge": "top", "height": 2, "angle": 90, "way": "down", "off": true }
+  ]
+}

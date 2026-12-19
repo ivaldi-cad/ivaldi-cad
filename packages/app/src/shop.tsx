@@ -26,7 +26,7 @@ export function ShopPanel({ saved, name, onClose }: { saved: string; name: strin
         <button class="on" disabled={busy || !by.trim() || !why.trim()} onClick={() => void make()}>{busy ? "Making them..." : "Make them"}</button>
       </div>
       {made && (made.ok
-        ? <div class="made">
+        ? <div class="made" role="region" aria-label="Shop results" tabIndex={0}>
             <p>Made in the data folder, in <b>{made.dir}</b>{made.backup && !made.backup.ok ? <span class="warn"> (backup missed: {made.backup.message})</span> : null}:</p>
             {made.notes?.map((note) => <p key={note}>{note}</p>)}
             <pre>{(made.files ?? []).join("\n")}</pre>

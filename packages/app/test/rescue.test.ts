@@ -1,12 +1,14 @@
-// Autosave (pain points row 2, 14 Dec 2026): unsaved changes are kept in the browser's own storage as they are made, so a
-// crashed tab or a dead battery costs nothing. A "crash" here is a new reader on the same storage.
+// Autosave (pain points row 2, 14 Dec 2026): unsaved changes are kept in the browser's own storage as they are made, including the legacy mirror.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keepWork, findWork, dropWork } from "../src/rescue.ts";
+import { DraftStorage, draftScope, keepWork, findWork, dropWork } from "../src/rescue.ts";
 
 const store = (): Storage => {
   const m = new Map<string, string>();
-  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } as Storage;
+  return new Proxy({ getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }, {
+    ownKeys: () => [...m.keys()],
+    getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+  }) as unknown as Storage;
 };
 const key = "Coffee table v2|2026-12-14";
 
@@ -38,4 +40,58 @@ test("changed named sizes are kept too, and alone they are enough to keep (D5)",
   const s = store();
   keepWork(s, key, { draft: {}, drawn: null, sizes: [{ name: "leg", value: "2 + 1/2" }] });
   assert.deepEqual(findWork(s, key)?.sizes, [{ name: "leg", value: "2 + 1/2" }]);
+});
+
+test("unsupported checkpoint storage keeps legacy drafts without a durable acknowledgment", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const s = store();
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: s });
+  try {
+    const storage = new DraftStorage();
+    const work = { draft: { width: 48 }, drawn: null };
+    const scope = await draftScope({ name: key, saved: "designs/test.json", design: { version: "v1" } });
+    const record = { slot: scope.slot, id: "session:1", bytes: JSON.stringify(work) };
+    assert.equal(await storage.write(record), false);
+    assert.deepEqual((await storage.read(scope))?.work, work);
+    const newer = { ...record, id: "session:2", bytes: JSON.stringify({ ...work, draft: { width: 50 } }) };
+    assert.equal(await storage.write(newer), false);
+    assert.equal(await storage.clear(record), false, "a stale clear must not drop a newer mirror");
+    assert.equal(await storage.clear(newer), true);
+    assert.equal(await storage.read(scope), null);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
+
+test("canonical saved content scopes verified fallback and isolates legacy and tombstones", async () => {
+  const oldStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const s = store();
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: s });
+  try {
+    const storage = new DraftStorage();
+    const entry = { name: "A v1 (saved)", saved: "designs/A v1.json", design: { version: "v1", params: { width: 2, height: 3 } } };
+    const first = await draftScope(entry);
+    assert.deepEqual(await draftScope({ ...entry, design: { params: { height: 3, width: 2 }, version: "v1" } }), first);
+    const changed = await draftScope({ ...entry, design: { ...entry.design, params: { width: 4, height: 3 } } });
+    assert.notEqual(first.slot, changed.slot);
+    assert.equal(first.prefix, changed.prefix);
+    const work = { draft: { width: 48 }, drawn: null };
+    keepWork(s, first.unbound, work);
+    const old = s.getItem("ivaldi.rescue." + first.unbound);
+    assert.deepEqual(await storage.read(first), { kind: "unbound", work });
+    const checkpoint = { slot: first.slot, id: "writer:1", bytes: JSON.stringify(work) };
+    assert.equal(await storage.write(checkpoint), false);
+    assert.deepEqual(await storage.read(first), { kind: "verified", work, checkpoint });
+    assert.equal(await storage.read(changed), null, "a known sibling base blocks the unbound offer");
+    const sibling = { ...checkpoint, slot: changed.slot, id: "sibling:1" };
+    await storage.write(sibling);
+    assert.equal(await storage.clear(checkpoint), true);
+    assert.equal(await storage.read(first), null, "a tombstone blocks the unbound offer");
+    assert.deepEqual(await storage.read(changed), { kind: "verified", work, checkpoint: sibling });
+    assert.equal(s.getItem("ivaldi.rescue." + first.unbound), old);
+  } finally {
+    if (oldStorage) Object.defineProperty(globalThis, "localStorage", oldStorage);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
 });

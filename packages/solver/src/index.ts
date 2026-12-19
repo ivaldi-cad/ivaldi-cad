@@ -2,7 +2,8 @@
 // LGPL-2.1+, a separate WASM library) is the engine behind it; nothing outside this file knows that, so it can be swapped.
 // A sketch goes in, a solved copy comes out with what is loose and which locks fight. The sketch given is never changed.
 import { init_planegcs_module, GcsWrapper, SolveStatus, type SketchPrimitive } from "@salusoft89/planegcs";
-import { isFromSketch, lockWords, Refusal, sketchesOf, type DrawnSketch, type DrawnStep, type LockKind, type SketchLock } from "@gerarden-cad/core";
+import { checkSketch, isFromSketch, LOCK_KINDS, lockWords, Refusal, sketchesOf, type DrawnSketch, type DrawnStep, type LockKind, type SketchLock } from "@gerarden-cad/core";
+import { isObject } from "@gerarden-cad/core/drawn-common";
 
 export interface SolveOptions {
   /** A point being dragged and where the pointer has it: pulled there as far as the locks allow. */
@@ -94,9 +95,28 @@ function lockPrims(s: DrawnSketch, id: string, k: SketchLock): Prim[] {
       if (isCircle(a!) && isCircle(b!)) return [{ id, type: "equal_radius_cc", c1_id: a!, c2_id: b! }];
       if (isArc(a!) && isArc(b!)) return [{ id, type: "equal_radius_aa", a1_id: a!, a2_id: b! }];
       return isCircle(a!) ? [{ id, type: "equal_radius_ca", c1_id: a!, a2_id: b! }] : [{ id, type: "equal_radius_ca", c1_id: b!, a2_id: a! }];
-    case "tangent":
+    case "tangent": {
       if (isArc(a!) && isArc(b!)) return [{ id, type: "tangent_aa", a1_id: a!, a2_id: b! }];
-      return isLine(a!) ? [{ id, type: "tangent_la", l_id: a!, a_id: b! }] : [{ id, type: "tangent_la", l_id: b!, a_id: a! }];
+      const [lineId, arcId] = isLine(a!) ? [a!, b!] : [b!, a!];
+      const line = it(lineId), arc = it(arcId);
+      if (lineId !== arcId && "line" in line && "arc" in arc) {
+        const [u, v] = line.line, [centre, start, end] = arc.arc;
+        const joins = [start, end].filter((p) => p === u || p === v);
+        const span = (p: string, q: string) => {
+          const from = s.points[p], to = s.points[q];
+          if (!from || !to) return false;
+          const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+          return Number.isFinite(length) && length >= SMALLEST;
+        };
+        if (joins.length === 1 && centre !== u && centre !== v &&
+          span(u, v) && span(centre, start) && span(centre, end) && span(start, end)) {
+          // The shared endpoint already lies on the arc. Constrain the tangent
+          // directly against its radius so the solver can size the joined edges.
+          return [{ id, type: "perpendicular_pppp", l1p1_id: u, l1p2_id: v, l2p1_id: centre, l2p2_id: joins[0]! }];
+        }
+      }
+      return [{ id, type: "tangent_la", l_id: lineId, a_id: arcId }];
+    }
     case "symmetric": return [{ id, type: "p2p_symmetric_ppl", p1_id: a!, p2_id: b!, l_id: c! }];
     case "midpoint": return [
       { id: sub(1), type: "point_on_line_pl", p_id: a!, l_id: b! },
@@ -287,6 +307,27 @@ export async function solveSolidPreviewSketches(drawn: readonly DrawnStep[]): Pr
   return resolveSketches(drawn, true);
 }
 
+/** Let core name malformed data the solver cannot read, without rejecting geometry it can repair. */
+function checkSaveSketchInput(sketch: DrawnSketch): void {
+  const { points, items, locks } = sketch;
+  const explain = () => checkSketch(JSON.stringify(sketch.name), { ...sketch });
+  if (!isObject(points) || !isObject(items) || (locks !== undefined && !isObject(locks))) {
+    explain();
+    return;
+  }
+  const missingPoint = (id: unknown) => typeof id === "string" && !Object.hasOwn(points, id);
+  const brokenEnds = (ids: unknown, count: number) => ids !== undefined &&
+    (!Array.isArray(ids) || ids.length !== count || ids.some((id) => typeof id !== "string" || missingPoint(id)));
+  const brokenItem = Object.values<unknown>(items).some((item) => !isObject(item) ||
+    brokenEnds(item.line, 2) || brokenEnds(item.arc, 3) || missingPoint(item.circle)); // CAD: line endpoint and arc point tuple lengths
+  const brokenLock = Object.values(locks ?? {}).some((lock) => !isObject(lock) || LOCK_KINDS.some((kind) => {
+    const names = lock[kind];
+    return (Array.isArray(names) ? names : [names]).some((id) =>
+      typeof id === "string" && !Object.hasOwn(id.startsWith("p") ? points : items, id));
+  }));
+  if (brokenItem || brokenLock) explain();
+}
+
 async function resolveSketches(list: readonly DrawnStep[], preview: boolean): Promise<DrawnStep[]> {
   const asked = list.filter((d): d is Extract<DrawnStep, { sketch: string }> =>
     !d.off && ((!preview && isFromSketch(d)) || d.kind === "extrude" || d.kind === "revolve" || d.kind === "hole"));
@@ -296,7 +337,11 @@ async function resolveSketches(list: readonly DrawnStep[], preview: boolean): Pr
   for (const plate of asked) {
     const sk = sketches.get(plate.sketch);
     if (!sk) continue; // core's checkDrawn refuses a missing sketch in its own words
-    if (!said.has(sk.name)) said.set(sk.name, await solveSketch(sk));
+    if (!preview && sk.off === true) continue; // core explains why an active step cannot use it
+    if (!said.has(sk.name)) {
+      if (!preview) checkSaveSketchInput(sk);
+      said.set(sk.name, await solveSketch(sk));
+    }
     const r = said.get(sk.name)!;
     if (preview || (r.status === "solved" && r.dof === 0)) continue;
     const advice = r.status === "solved" ? " Size it, then make the plate." : "";
