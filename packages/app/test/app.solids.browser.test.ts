@@ -1,7 +1,7 @@
 // WORKLIST C1 slices 2 and 3: the Extrude button on the toolbar. A 2 x 3 sketch pushed 1.5 in is 9 cubic inches, which
 // weighs 9 x 0.2836 = 2.55 lb in steel. The solid is in the 3D view while the dialog is open (the preview), stays after OK,
 // is a step on the timeline, goes out of the view when the timeline is rolled back before it, and saves in the design file.
-import { test, before, after } from "node:test";
+import { test, before, after, type TestContext } from "node:test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -10,7 +10,7 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
-import { chromium, type Browser, type Page, type Response } from "playwright";
+import { chromium, type Browser, type Page, type Request } from "playwright";
 import { SCHEMA, sketchTools as T, worldBox, type Design } from "@gerarden-cad/core";
 import type { SolidsAnswer } from "../../server/src/solids.ts";
 
@@ -40,22 +40,121 @@ const shown = (p: Page) => p.locator(".view").getAttribute("data-shown").then(Nu
 // framebuffer. Keep real WebGL and pointer hit testing while reducing SwiftShader work.
 const geometryView = { viewport: { width: 1400, height: 900 }, deviceScaleFactor: 0.5, reducedMotion: "reduce" } as const;
 
-test("B7 a semicircle drawn on a picked left face extrudes outward and reopens", async (t) => {
-  let stage = "v1 fixture and browser page", lastReady = "none", lastSolve = "none";
-  let reported = false;
+function solidsTrace(t: TestContext, name: string) {
+  const started = performance.now();
+  const ms = () => Math.round(performance.now() - started);
+  const events: object[] = [];
+  const ready = new Map<string, object>();
+  const pending = new Map<Request, { page: string; endpoint: string; id: number; start: number }>();
+  let stage = "fixture setup", since = 0, reported = false, requestId = 0;
+  const push = (event: object) => {
+    events.push({ at: ms(), ...event });
+    if (events.length > 40) events.shift();
+  };
+  // Reporting uses only already delivered observations. A stalled renderer cannot hold it up.
   const report = () => {
     if (reported) return;
     reported = true;
-    console.error(`Left-face Arc stage: ${stage}; last UI readiness: ${lastReady}; last completed solve: ${lastSolve}`);
+    console.error("Solids trace " + JSON.stringify({
+      name, stage, stageMs: ms() - since, ready: Object.fromEntries(ready), events,
+      pending: [...pending.values()].slice(-12).map(({ start, ...r }) => ({ ...r, ms: ms() - start })),
+    }));
   };
   t.signal.addEventListener("abort", report, { once: true });
   t.after(() => t.signal.removeEventListener("abort", report));
-  const observeSolve = async (response: Response) => {
-    if (!response.url().endsWith("/api/solve")) return;
-    const locks = Object.keys(response.request().postDataJSON().sketch?.locks ?? {}).join(",") || "none";
-    const reply = await response.json().catch(() => null);
-    lastSolve = `locks [${locks}], HTTP ${response.status()}, ${reply?.message ?? reply?.refusal ?? "no diagnostic message"}`;
+  const watch = async (page: Page, label: string) => {
+    page.on("request", (request) => {
+      const target = new URL(request.url());
+      if (target.origin !== new URL(url).origin ||
+          !["/api/designs", "/api/solve", "/api/solids", "/api/save"].includes(target.pathname)) return;
+      if (pending.size >= 12) pending.delete(pending.keys().next().value!);
+      const id = ++requestId;
+      pending.set(request, { page: label, endpoint: target.pathname, id, start: ms() });
+      push({ page: label, endpoint: target.pathname, id, result: "requested" });
+    });
+    page.on("response", (response) => {
+      const r = pending.get(response.request());
+      if (r) push({ page: label, endpoint: r.endpoint, id: r.id, status: response.status(), responseMs: ms() - r.start });
+    });
+    const finish = (request: Request, result: "finished" | "failed") => {
+      const r = pending.get(request);
+      if (!r) return;
+      pending.delete(request);
+      const timing = request.timing();
+      push({ page: label, endpoint: r.endpoint, id: r.id, result, durationMs: ms() - r.start,
+        browserResponseMs: timing.responseStart, browserEndMs: timing.responseEnd });
+    };
+    page.on("requestfinished", (r) => finish(r, "finished"));
+    page.on("requestfailed", (r) => finish(r, "failed"));
+    await page.exposeFunction("solidsTraceSample", (kind: "ready" | "input", sample: { maxFrameGapMs?: number }) => {
+      if (kind === "ready") {
+        ready.set(label, { at: ms(), ...sample });
+        if ((sample.maxFrameGapMs ?? 0) >= 100) push({ page: label, frame: sample });
+      } else push({ page: label, input: sample });
+    });
+    await page.addInitScript(() => {
+      const { solidsTraceSample: send } = window as unknown as {
+        solidsTraceSample(kind: "ready" | "input", sample: object): Promise<void>;
+      };
+      const namedTargets = ["Left", "Sketch on face", "Roll back to", "Fillet", "Cancel", "Explode amount", "Combine", "OK"];
+      const allowed = (value: string | null | undefined, choices: string[]) => value && choices.includes(value) ? value : null;
+      for (const kind of ["pointerdown", "click", "input", "change"]) {
+        document.addEventListener(kind, (event) => {
+          if (!(event.target instanceof Element)) return;
+          const el = event.target.closest("button, input, select, canvas");
+          if (!el) return;
+          const label = el.getAttribute("aria-label") ?? el.closest("label")?.textContent?.trim();
+          const target = allowed(label ?? el.textContent?.trim(), namedTargets)
+            ?? (el.matches('[role="tab"]') && /^Sketch\b/.test(el.textContent ?? "") ? "Sketch tab" : null)
+            ?? (label?.startsWith("Tool (") ? "Join tool" : label?.startsWith("Target (") ? "Join target" : null)
+            ?? (el.matches(".view canvas") ? "viewport" : null);
+          if (target) void send("input", { kind, target, trusted: event.isTrusted, frameMs: Math.round(performance.now()) }).catch(() => {});
+        }, true);
+      }
+      let previous = performance.now(), sampled = previous, maxGap = 0;
+      requestAnimationFrame(function frame() {
+        const now = performance.now();
+        maxGap = Math.max(maxGap, now - previous);
+        previous = now;
+        if (now - sampled >= 250) {
+          const view = document.querySelector(".view");
+          const number = (element: Element | null, attr: string) => {
+            const raw = element?.getAttribute(attr);
+            return raw && /^\d{1,5}$/.test(raw) ? Number(raw) : null;
+          };
+          const row = (step: string) => allowed(document.querySelector(`.timeline [data-step="${step}"]`)?.getAttribute("data-state"),
+            ["built", "pending", "off", "failed", "broken", "waiting"]);
+          const dialog = document.querySelector('[role="dialog"][aria-label="Fillet"], [role="dialog"][aria-label="Combine"]');
+          const text = view?.querySelector("[data-modelled]")?.textContent ?? "";
+          const volumes = ["Block", "Foot", "Pad", "Far"].map((part) => [
+            part, text.match(new RegExp(`${part}: (\\d+\\.\\d+) cu in`))?.[1] ?? null,
+          ]);
+          void send("ready", {
+            frameMs: Math.round(now), maxFrameGapMs: Math.round(maxGap),
+            shown: number(view, "data-shown"), programs: number(view, "data-programs"),
+            quickReady: view?.getAttribute("data-quick-ready") === "yes",
+            rounded: row("Rounded"), extrude: row("Extrude 1"), combine: row("Combine 1"), volumes,
+            marker: number(document.querySelector('select[aria-label="Roll back to"] option:checked'), "value"),
+            dialog: dialog?.getAttribute("aria-label") ?? null,
+            explode: !!document.querySelector('input[aria-label="Explode amount"]'),
+            sketchOnFace: Array.from(document.querySelectorAll("button")).some((b) => b.textContent?.trim() === "Sketch on face"),
+          }).catch(() => {});
+          sampled = now;
+          maxGap = 0;
+        }
+        requestAnimationFrame(frame);
+      });
+    });
   };
+  return {
+    watch: (page: Page, label: string) => watch(page, label).catch(() => push({ page: label, trace: "setup unavailable" })),
+    report,
+    step(next: string) { stage = next; since = ms(); push({ stage }); },
+  };
+}
+
+test("B7 a semicircle drawn on a picked left face extrudes outward and reopens", async (t) => {
+  const trace = solidsTrace(t, "B7 left-face Arc");
   const item = "Left face arc";
   const fixture: Design = { schema: SCHEMA, customer: "Synthetic", job: "Faces", item, version: "v1", qty: 1,
     template: "blank@1", params: {}, overrides: [], drawn: [
@@ -76,21 +175,24 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
   const extruded = (p: Page) => p.locator('.timeline [data-step="Extrude 1"][data-state="built"]');
   const p = await browser.newPage(geometryView);
   p.setDefaultTimeout(6000);
-  p.on("response", observeSolve);
   try {
-    stage = "open v1 and wait for support view";
+    await trace.watch(p, "v1");
+    trace.step("open v1 and wait for support view");
     await open(p, "v1");
     await p.locator('.view[data-shown="1"]').waitFor();
-    stage = "pick left face";
+    trace.step("open Sketch tab");
     await p.getByRole("tab", { name: /^Sketch/ }).click();
+    trace.step("select Left view");
     await p.locator(".views .named").getByRole("button", { name: "Left", exact: true }).click();
+    trace.step("enable Sketch on face");
     await p.getByRole("button", { name: "Sketch on face", exact: true }).click();
+    trace.step("pick left face on canvas");
     const box = await p.getByRole("img", { name: /^3D view/ }).boundingBox();
     assert.ok(box);
     await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 
     const sketch = card(p), drawing = sketch.getByRole("img");
-    stage = "draw three-point Arc";
+    trace.step("draw three-point Arc");
     await sketch.getByRole("button", { name: "Arc", exact: true }).click();
     await drawing.scrollIntoViewIfNeeded();
     const points = await drawing.evaluate((el, local) => {
@@ -103,7 +205,7 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
     }, [[4, 2], [2.5, 3.5], [1, 2]]);
     for (const point of points) await p.mouse.click(...point);
     await drawing.locator("path.item.arc").waitFor();
-    stage = "snap the closing Line";
+    trace.step("snap the closing Line");
     await sketch.getByRole("button", { name: "Line", exact: true }).click();
     await drawing.locator('[data-point="p2"]').click();
     await drawing.locator('[data-point="p1"]').click();
@@ -114,20 +216,20 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
       ["fixed", "p3", /^1 size to go/],
       ["horizontal", "l1", /^Fully sized\.$/],
     ] as const) {
-      stage = `apply ${kind} to ${target} and wait for ${status.source}`;
+      trace.step(`apply ${kind} to ${target} and wait for ${status.source}`);
       await sketch.getByLabel("Lock kind").selectOption(kind);
       await sketch.getByLabel("Lock on").fill(target);
       await sketch.getByRole("button", { name: "Add lock" }).click();
       await sketch.locator(".solved").filter({ hasText: status }).waitFor();
-      lastReady = status.source;
+      trace.step(`verified sketch readiness: ${status.source}`);
     }
-    stage = "build Away Extrude";
+    trace.step("build Away Extrude");
     await p.getByRole("button", { name: "Extrude", exact: true }).click();
     const dialog = p.getByRole("dialog", { name: "Extrude" });
     await dialog.getByLabel("Direction").selectOption("away");
     await dialog.getByRole("button", { name: "OK" }).click();
     await extruded(p).waitFor();
-    stage = "Save v2";
+    trace.step("Save v2");
     await p.getByLabel("Your name").fill("Test operator");
     await p.getByLabel("Why").fill("Extrude the semicircle from the left face");
     const [response] = await Promise.all([
@@ -138,19 +240,18 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
     assert.ok(response.ok() && saved.ok, saved.refusal);
     await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
   } catch (error) {
-    report();
+    trace.report();
     throw error;
   } finally {
-    p.off("response", observeSolve);
     await p.close();
   }
 
-  stage = "fresh browser page";
+  trace.step("fresh browser page");
   const fresh = await browser.newPage(geometryView);
   fresh.setDefaultTimeout(6000);
-  fresh.on("response", observeSolve);
   try {
-    stage = "reopen v2 and wait for solid replay";
+    await trace.watch(fresh, "v2");
+    trace.step("reopen v2 and wait for solid replay");
     const [built] = await Promise.all([
       fresh.waitForResponse((r) => r.url().endsWith("/api/solids")
         && r.ok() && r.request().postDataJSON().design?.version === "v2"
@@ -158,7 +259,7 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
       open(fresh, "v2"),
     ]);
     await extruded(fresh).waitFor();
-    stage = "verify replay geometry and saved catalogue entry";
+    trace.step("verify replay geometry and saved catalogue entry");
     const answer: SolidsAnswer = await built.json();
     assert.equal(answer.solids.length, 1);
     const solid = answer.solids[0]!;
@@ -197,17 +298,16 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
     assert.ok(Math.hypot(mid[0]! - 2.5, mid[1]! - 3.5) < 1e-6, `through point: ${mid}`);
     assert.ok(extrude?.kind === "extrude");
     assert.deepEqual([extrude.sketch, extrude.distance, extrude.way], [sketch.name, 1, "away"]);
-    stage = "wait for reopened sketch to be fully sized";
+    trace.step("wait for reopened sketch to be fully sized");
     await fresh.getByRole("tab", { name: /^Sketch/ }).click();
     await card(fresh).locator(".solved").filter({ hasText: /^Fully sized\.$/ }).waitFor();
-    lastReady = "reopened sketch fully sized";
-    stage = "verify original bytes";
+
+    trace.step("verify original bytes");
     assert.deepEqual(fs.readFileSync(file), original);
   } catch (error) {
-    report();
+    trace.report();
     throw error;
   } finally {
-    fresh.off("response", observeSolve);
     await fresh.close();
   }
 });
@@ -309,7 +409,8 @@ for (const [width, height, deviceScaleFactor] of [[1536, 864, 1.25], [1280, 720,
 }
 
 for (const transition of ["cancel after opening from rollback", "move rollback with an open dialog"] as const) {
-  test(`C4 rollback: ${transition}`, async () => {
+  test(`C4 rollback: ${transition}`, async (t) => {
+    const trace = solidsTrace(t, `C4 rollback: ${transition}`);
     const profile = T.rectangle(T.newSketch("Profile", "top", [0, 0, 0]), [0, 0], [2, 3]).sketch;
     const design = { schema: SCHEMA, customer: "Synthetic", job: "Solids", item: "Rollback probe", version: "v1",
       qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [
@@ -321,6 +422,8 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
     p.setDefaultTimeout(5000);
     const markers: (number | undefined)[] = [];
     try {
+      await trace.watch(p, "rollback");
+      trace.step("open initial catalogue");
       await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
       p.on("request", (r) => {
         if (r.url().endsWith("/api/solids")) markers.push(r.postDataJSON().marker);
@@ -329,6 +432,7 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
       // Wait for the initial design list so a late response cannot replace the uploaded fixture.
       const selectedDesign = p.locator('select[aria-label="Design"] option:checked');
       await selectedDesign.waitFor({ state: "attached" });
+      trace.step("upload rollback probe and wait for initial replay");
       const [initialReplay] = await Promise.all([
         p.waitForResponse((r) => r.url().endsWith("/api/solids") && r.request().postDataJSON().design.item === design.item),
         p.locator("input[type=file]").setInputFiles({
@@ -341,23 +445,32 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
         [sourceName, status]), [["Block", "ok"], ["Rounded", "ok"]]);
       const row = p.locator('.timeline button[data-step="Rounded"]');
       const marker = p.getByLabel("Roll back to"), view = p.locator(".view");
-      const volume = (value: string) => p.locator("[data-modelled]").filter({ hasText: `Block: ${value} cu in` }).waitFor();
+      const volume = (value: string) => {
+        trace.step(`wait for Block: ${value} cu in`);
+        return p.locator("[data-modelled]").filter({ hasText: `Block: ${value} cu in` }).waitFor();
+      };
       const dialog = p.getByRole("dialog", { name: "Fillet" }), ok = dialog.getByRole("button", { name: "OK" });
+      trace.step("wait for selected probe and built Timeline row");
       await selectedDesign.filter({ hasText: /^Rollback probe\.json \(opened\)$/ }).waitFor({ state: "attached" });
       await row.and(p.locator(".built")).waitFor();
       // A built Timeline row can arrive before its mesh and idle renderer warmup.
       await volume("23.14");
+      trace.step("wait for shown probe and renderer warmup");
       await view.and(p.locator('[data-shown="1"][data-quick-ready="yes"]')).waitFor();
       if (transition === "cancel after opening from rollback") {
+        trace.step("move rollback marker to the extrusion");
         await marker.selectOption("2");
         await volume("24.00");
+        trace.step("open the Fillet dialog from Timeline");
         await row.click();
         await ok.waitFor();
         await volume("23.14");
       } else {
+        trace.step("open the Fillet dialog from Timeline");
         await row.click();
       }
       const apart = p.getByLabel("Explode amount");
+      trace.step("set Explode amount");
       await apart.fill("0.47");
       const losses = await view.evaluateHandle((el) => {
         const counts: (string | null)[] = [];
@@ -367,25 +480,33 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
         return counts;
       });
       if (transition === "move rollback with an open dialog") {
+        trace.step("move rollback marker to the extrusion");
         await marker.selectOption("2");
         // Let the worker apply rollback while the full-design dialog preview stays visible.
+        trace.step("wait for Timeline Fillet off state");
         await row.and(p.locator(".off")).waitFor();
         await volume("23.14");
+        trace.step("verify preview OK and Explode amount after marker move");
         assert.ok(await ok.isEnabled(), await dialog.textContent() ?? "");
         assert.equal(await apart.inputValue(), "0.47");
         assert.deepEqual(markers, [undefined]);
       }
+      trace.step("cancel Fillet and restore Timeline focus");
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await p.waitForFunction(() => document.activeElement?.matches('.timeline button[data-step="Rounded"]'));
       const startedRolled = transition === "cancel after opening from rollback";
       assert.equal(await row.getAttribute("data-state"), startedRolled ? "built" : "off");
       await volume(startedRolled ? "23.14" : "24.00");
+      trace.step("verify settled rollback requests, viewport and Explode amount");
       await p.waitForTimeout(350); // Beyond the request debounce.
       assert.deepEqual(markers, startedRolled ? [undefined, 2, undefined] : [undefined, 2]);
       assert.equal(await shown(p), 1);
       assert.equal(await apart.inputValue(), "0.47");
       assert.ok((await losses.jsonValue()).every((count) => count === "1"));
       assert.equal(await selectedDesign.textContent(), "Rollback probe.json (opened)");
+    } catch (error) {
+      trace.report();
+      throw error;
     } finally {
       await p.close();
     }
@@ -1956,7 +2077,8 @@ test("Hole row ignores a late valid preview after spacing clips the box", { time
   } finally { release.resolve(); await p.close(); }
 });
 
-test("Combine controls preview only a verified Join, undo and reopen the saved target", async () => {
+test("Combine controls preview only a verified Join, undo and reopen the saved target", async (t) => {
+  const trace = solidsTrace(t, "Combine Join");
   const box = (name: string, x: number) => {
     const s = T.rectangle(T.newSketch(name + " sketch", "front", [x, 0, 0]), [0, 0], [2, 3]).sketch;
     Object.assign(s.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } });
@@ -1973,20 +2095,26 @@ test("Combine controls preview only a verified Join, undo and reopen the saved t
   const ok = dialog.getByRole("button", { name: "OK" });
   const row = p.locator('.timeline [data-step="Combine 1"]');
   const bodies = async (joined = false) => {
+    trace.step(joined ? "wait for two joined bodies" : "wait for three original bodies");
     await p.locator(joined ? '.view[data-shown="2"]' : '.view[data-shown="3"]').waitFor();
     const box = (name: string) => name + ": 9.00 cu in, 2.55 lb steel";
     assert.deepEqual(await p.locator("[data-modelled] > div").allTextContents(),
       joined ? ["Pad: 13.50 cu in, 3.83 lb steel", box("Far")] : [box("Foot"), box("Pad"), box("Far")]);
   };
   const join = async () => {
+    trace.step("open Combine dialog");
     await combine.click();
     await target.selectOption("Pad");
+    trace.step("select Foot as Join tool");
     await tool.selectOption("Foot");
+    trace.step("accept Join and wait for built Timeline row");
     await ok.click();
     await row.and(p.locator('[data-state="built"]')).waitFor();
     await bodies(true);
   };
   try {
+    await trace.watch(p, "combine");
+    trace.step("load and upload Join fixture");
     await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
     await p.goto(url);
     await p.locator('select[aria-label="Design"] option:checked').waitFor({ state: "attached" });
@@ -1995,21 +2123,26 @@ test("Combine controls preview only a verified Join, undo and reopen the saved t
     });
     await bodies();
     await p.getByRole("tab", { name: /^Sketch/ }).click();
+    trace.step("open Combine dialog");
     await combine.click();
     await dialog.getByText(/Join/).first().waitFor();
     await target.selectOption("Pad");
+    trace.step("select Foot as Join tool");
     await tool.selectOption("Foot");
     await bodies(true);
     assert.ok(await ok.isEnabled());
     assert.equal(await row.count(), 0);
+    trace.step("verify duplicate target refusal");
     await tool.selectOption("Pad");
     assert.ok(await ok.isDisabled());
     await dialog.getByRole("alert").filter({ hasText: /distinct/ }).waitFor();
     await bodies();
+    trace.step("verify nonoverlap refusal");
     await tool.selectOption("Far");
     await dialog.getByRole("alert").filter({ hasText: /overlap/ }).waitFor();
     assert.ok(await ok.isDisabled());
     await bodies();
+    trace.step("select Foot as Join tool");
     await tool.selectOption("Foot");
     await bodies(true);
     await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -2021,13 +2154,17 @@ test("Combine controls preview only a verified Join, undo and reopen the saved t
     assert.equal(await row.count(), 0);
     await join();
     const marker = p.getByLabel("Roll back to");
+    trace.step("change Join rollback marker");
     await marker.selectOption("6");
     await bodies();
+    trace.step("change Join rollback marker");
     await marker.selectOption({ label: "every step" });
     await bodies(true);
+    trace.step("open Combine dialog");
     await combine.click();
     assert.deepEqual(await tool.locator("option").allTextContents(), ["Pad", "Far"]);
     await dialog.getByRole("button", { name: "Cancel" }).click();
+    trace.step("save and verify Join history");
     await p.getByLabel("Your name").fill("Test operator");
     await p.getByLabel("Why").fill("Join boxes");
     await p.getByRole("button", { name: /^Save as/ }).click();
@@ -2036,12 +2173,16 @@ test("Combine controls preview only a verified Join, undo and reopen the saved t
       .find((entry) => entry.saved && entry.design.item === design.item);
     assert.ok(saved?.saved);
     assert.deepEqual(saved.design.drawn, [...drawn, { kind: "combine", name: "Combine 1", into: "Pad", tool: "Foot", op: "join" }]);
+    trace.step("reopen saved Join");
     await p.reload();
     await p.getByLabel("Design", { exact: true }).selectOption({ label: saved.name });
     await bodies(true);
     await row.and(p.locator('[data-state="built"]')).waitFor();
     assert.equal(await row.getAttribute("title"), "Join Foot into Pad");
     for (const name of ["Foot", "Pad"]) await p.locator(`.timeline [data-step="${name}"][data-state="built"]`).waitFor();
+  } catch (error) {
+    trace.report();
+    throw error;
   } finally { await p.close(); }
 });
 
