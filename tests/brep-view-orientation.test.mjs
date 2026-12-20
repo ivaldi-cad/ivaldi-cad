@@ -16,7 +16,7 @@ let R;
 before(async () => {
   const opencascade = (await import(pathToFileURL(req.resolve("replicad-opencascadejs")).href)).default;
   R = await import(pathToFileURL(req.resolve("replicad")).href);
-  const wasm = path.join(SPIKE, "node_modules/replicad-opencascadejs/dist/replicad_single.wasm");
+  const wasm = req.resolve("replicad-opencascadejs/wasm");
   R.setOC(await opencascade({ locateFile: () => wasm }));
 });
 

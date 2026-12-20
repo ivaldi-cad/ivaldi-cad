@@ -1,0 +1,124 @@
+import { safeName } from "@gerarden-cad/core/design";
+import { canonicalDesign } from "./rescue.ts";
+
+/** The customer, job and item selected for this Save. */
+export interface SaveFor { customer: string; job: string; item: string }
+
+interface SaveRequest {
+  from: (Partial<SaveFor> & { version?: string; params?: Record<string, unknown> }) | undefined;
+  params: Record<string, unknown>;
+  by: string;
+  why: string;
+  drawn?: unknown;
+  sizes?: unknown;
+  first?: boolean;
+  as?: SaveFor;
+}
+
+export type SaveAnswer =
+  | { ok: true; saved: string; version: string; from?: string; intervening?: string }
+  | { ok: false; refusal: string }
+  | null;
+
+const text = (value: unknown): value is string => typeof value === "string" && !!value.trim();
+
+async function digest(bytes: string): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(bytes));
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join(""); // CAD: two hexadecimal digits per digest byte
+}
+
+interface RemovalReply {
+  from?: unknown;
+  version: string;
+  saved: string;
+  design?: SaveRequest["from"];
+  changes?: unknown;
+  receipt?: { requestSha256?: unknown; sourceSha256?: unknown };
+}
+
+async function confirmsRemoval(request: SaveRequest, raw: string, keys: string[], reply: RemovalReply): Promise<boolean> {
+  const { from } = request;
+  const target = saveTarget(from);
+  const { design, version, saved, changes, receipt } = reply;
+  if (!target || !from?.params || !text(from.version) || request.first || request.as || reply.from !== from.version ||
+      version === from.version || design?.version !== version ||
+      design.customer !== target.customer || design.job !== target.job || design.item !== target.item ||
+      !design.params || typeof design.params !== "object" || Array.isArray(design.params) || !Array.isArray(changes)) return false;
+  const file = `designs/${safeName(target.customer)}/${safeName(target.job)}/${safeName(`${target.item} ${version}`)}.json`;
+  if (saved !== file) return false;
+  const expected = { ...from.params, ...request.params };
+  for (const key of keys) {
+    delete expected[key];
+    const edits = changes.filter((change) => change?.param === key);
+    if (!Object.hasOwn(from.params, key) || Object.hasOwn(design.params, key) || edits.length !== 1 || Object.hasOwn(edits[0], "to") ||
+        !Object.hasOwn(edits[0], "from") || canonicalDesign(edits[0].from) !== canonicalDesign(from.params[key])) return false;
+  }
+  if (canonicalDesign(design.params) !== canonicalDesign(expected)) return false;
+  const [requestSha256, sourceSha256] = await Promise.all([digest(raw), digest(canonicalDesign(from))]);
+  return receipt?.requestSha256 === requestSha256 && receipt?.sourceSha256 === sourceSha256;
+}
+
+/** A Save can reach disk before its reply reaches this page. Only the Save reply can acknowledge it. */
+export async function submitSave(body: SaveRequest): Promise<SaveAnswer> {
+  try {
+    const entries = Object.entries(body.params);
+    const removeParams = entries.filter(([, value]) => value === undefined).map(([key]) => key).sort();
+    const removing = removeParams.length > 0;
+    const raw = JSON.stringify(removing
+      ? { ...body, params: Object.fromEntries(entries.filter(([, value]) => value !== undefined)), removeParams }
+      : body);
+    const response = await fetch(removing ? "/api/save/v2" : "/api/save", {
+      method: "POST", redirect: "error", headers: { "content-type": "application/json" }, body: raw,
+    });
+    const reply = await response.json();
+    if (response.status === 200 && reply?.ok === true && text(reply.saved) && text(reply.version)) { // CAD: HTTP 200 is the exact Save acknowledgement status for a validated success body
+      if (removing && !await confirmsRemoval(body, raw, removeParams, reply)) return null;
+      return {
+        ok: true, saved: reply.saved, version: reply.version,
+        ...(text(reply.from) ? { from: reply.from } : {}),
+        ...(text(reply.intervening) ? { intervening: reply.intervening } : {}),
+      };
+    }
+    // A removal can reach disk before a later journal error, so a server fault is unconfirmed.
+    if ((response.status === 400 || response.status === 403 || (!removing && response.status === 500)) && // CAD: Save refusal status codes
+        reply?.ok === false && text(reply.refusal)) {
+      return { ok: false, refusal: reply.refusal.trim() };
+    }
+  } catch { /* No readable Save reply. */ }
+  return null;
+}
+
+export const RETRY_WARNING = "Saving again may create a duplicate version if the earlier Save went through.";
+
+export function saveTarget(design: Partial<SaveFor> | undefined): SaveFor | undefined {
+  const { customer, job, item } = design ?? {};
+  if (text(customer) && text(job) && text(item)) return { customer, job, item };
+}
+
+export function sameTarget(a: SaveFor | undefined, b: SaveFor | undefined): boolean {
+  const normal = (name: string) => name.trim().toLowerCase();
+  return !!a && !!b && normal(a.customer) === normal(b.customer) && normal(a.job) === normal(b.job) && normal(a.item) === normal(b.item);
+}
+
+export interface CatalogueVersion { version: string; saved: string }
+export interface UnconfirmedSave {
+  target: SaveFor | undefined;
+  sourceVersion: CatalogueVersion | undefined;
+}
+
+export function catalogueVersions(rows: unknown, target: SaveFor): CatalogueVersion[] {
+  if (!Array.isArray(rows)) throw new Error("Unreadable catalogue");
+  const versions: CatalogueVersion[] = [];
+  for (const row of rows) {
+    if (row && typeof row.name === "string" && row.design && typeof row.design === "object") {
+      if (row.saved === undefined) continue;
+      const identity = saveTarget(row.design);
+      if (identity && text(row.saved) && text(row.design.version)) {
+        if (sameTarget(identity, target)) versions.push({ version: row.design.version, saved: row.saved });
+        continue;
+      }
+    }
+    throw new Error("Unreadable catalogue entry");
+  }
+  return versions;
+}

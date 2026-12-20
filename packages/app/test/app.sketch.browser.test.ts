@@ -1482,7 +1482,9 @@ test("A4 a restored typed draft survives a blocked Save and can be saved after r
       assert.equal(blocked.postDataJSON().from.item, item);
       assert.equal(blocked.postDataJSON().from.version, "v1");
       assert.deepEqual(blocked.postDataJSON().drawn, [sketch]);
-      await p.getByRole("alert").filter({ hasText: /^Not saved: Ivaldi CAD cannot reach its server\./ }).waitFor();
+      await p.getByRole("region", { name: "Unconfirmed Save" }).getByRole("alert").filter({
+        hasText: "Save unconfirmed. The app did not receive a readable Save reply. Your edits and Save details were kept. Saving again may create a duplicate version if the earlier Save went through.",
+      }).waitFor();
       assert.ok(await save.isEnabled());
       assert.equal(await version(p).textContent(), label(item, "v1"));
       await checkLine(p, sketch);
@@ -1543,6 +1545,248 @@ test("A4 a restored typed draft survives a blocked Save and can be saved after r
     });
   } finally { fs.rmSync(profile, { recursive: true, force: true }); }
 });
+
+test("a committed Save with a lost reply keeps its exact retry guard across a catalogue refresh", async () => {
+  const job = "Save recovery refresh";
+  const fixture = JSON.parse(fs.readFileSync(new URL("../../core/test/old-files/6-flanges.json", import.meta.url), "utf8")) as Design;
+  const base = (item: string) => ({
+    ...fixture, item, job, drawn: [{ ...fixture.drawn![0], w: "span" }, ...fixture.drawn!.slice(1)],
+    sizes: [{ name: "span", value: 12 }],
+  });
+  const alpha = base("Alpha");
+  const beta = base("Beta");
+  const label = (item: string, version = "v1") => `${fixture.customer}: ${item} ${version} (saved)`;
+  const changedLabel = label("Alpha") + " with replaced content";
+  const dir = path.join(data, "designs");
+  fs.mkdirSync(dir, { recursive: true });
+  const originals = [alpha, beta].map((design) => {
+    const file = path.join(dir, design.item + ".json");
+    const bytes = Buffer.from(JSON.stringify(design) + "\n");
+    fs.writeFileSync(file, bytes, { flag: "wx" });
+    return { file, bytes };
+  });
+  const inventory = () => fs.readdirSync(data, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name)).sort()
+    .map((file) => [path.relative(data, file), fs.readFileSync(file)] as const);
+  const journal = path.join(data, "journal/Synthetic fixture Save recovery refresh.jsonl");
+  const entries = () => {
+    const text = fs.readFileSync(journal, "utf8");
+    assert.ok(text.endsWith("\n"));
+    const lines = text.slice(0, -1).split("\n");
+    return lines.map((line, index) => {
+      const entry = JSON.parse(line);
+      assert.equal(entry.job, `${fixture.customer} ${job}`);
+      assert.equal(entry.prev, createHash("sha256").update(lines[index - 1] ?? "").digest("hex"));
+      return [entry.kind, entry.item, entry.version];
+    });
+  };
+  const sequence = (item: string) => [["design", item, "v1"], ["design", item, "v2"], ["check", item, "v2"]];
+  const successor = (design: typeof alpha, value: number) => {
+    const row = designs().find((entry) => entry.name === label(design.item, "v2"));
+    assert.ok(row?.saved);
+    assert.deepEqual(row.design, { ...design, version: "v2", sizes: [{ name: "span", value }] });
+    assert.equal(fs.readFileSync(path.join(data, row.saved), "utf8"), JSON.stringify(row.design, null, 2) + "\n");
+  };
+
+  const p = await browser.newPage({ viewport: { width: 1440, height: 960 }, reducedMotion: "reduce" });
+  p.setDefaultTimeout(8000);
+  const writes = /\/api\/(save|create)(?:\?|$)/;
+  const browserPosts: string[] = [];
+  const serverPosts: string[] = [];
+  let failWrite!: (error: Error) => void;
+  const unexpected = new Promise<Error>((resolve) => { failWrite = resolve; });
+  const recordServerPost = (req: http.IncomingMessage) => {
+    if (req.method === "POST" && writes.test(req.url ?? "")) serverPosts.push(req.url!);
+  };
+  server.prependListener("request", recordServerPost);
+  p.on("request", (req) => {
+    if (req.method() === "POST" && writes.test(req.url())) browserPosts.push(new URL(req.url()).pathname);
+  });
+  let next: "Alpha" | "Beta" | undefined;
+  let refresh = false;
+  let routeError: Error | undefined;
+  try {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await p.route(writes, async (route) => {
+      const req = route.request();
+      try {
+        assert.ok(next && req.method() === "POST" && new URL(req.url()).pathname === "/api/save", `Unexpected write: ${req.method()} ${req.url()}`);
+        const item = next;
+        next = undefined;
+        const { from, sizes } = req.postDataJSON();
+        assert.deepEqual(from, item === "Alpha" ? alpha : beta);
+        assert.deepEqual(sizes, [{ name: "span", value: item === "Alpha" ? 13 : 15 }]);
+        if (item === "Beta") {
+          await route.continue();
+          return;
+        }
+        const reply = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+        try {
+          assert.equal(reply.status(), 200);
+          successor(alpha, 13);
+          assert.deepEqual(entries(), sequence("Alpha"));
+        } finally { await reply.dispose(); }
+        await route.abort("failed");
+      } catch (error) {
+        routeError = error as Error;
+        failWrite(routeError);
+        await route.abort("failed");
+      }
+    });
+    await p.route("**/api/designs", async (route) => {
+      if (!refresh) return route.continue();
+      refresh = false;
+      const reply = await route.fetch();
+      try {
+        const rows = await reply.json() as ReturnType<typeof designs>;
+        const original = rows.find((row) => row.name === label("Alpha"));
+        assert.equal(original?.saved, "designs/Alpha.json");
+        // Add a same-path replacement to the real refreshed rows for the isolation check in this session.
+        await route.fulfill({ response: reply, json: [...rows, {
+          ...original, name: changedLabel, design: { ...alpha, sizes: [{ name: "span", value: 14 }] },
+        }] });
+      } catch (error) {
+        routeError = error as Error;
+        failWrite(routeError);
+        await route.abort("failed");
+      } finally { await reply.dispose(); }
+    });
+
+    const select = p.getByLabel("Design", { exact: true });
+    const span = p.getByLabel("Value of span", { exact: true });
+    const warning = p.getByRole("region", { name: "Unconfirmed Save" });
+    const restore = p.getByRole("button", { name: "Restore", exact: true });
+    const save = p.getByRole("button", { name: "Save as next version", exact: true });
+    const reason = p.getByLabel("Why");
+    const choose = async (name: string) => {
+      await select.selectOption({ label: name });
+      await p.getByRole("tab", { name: /^Parameters/ }).press("Enter");
+    };
+    const geometry = async (value: number) => {
+      await p.locator(`.timeline [data-step="Base"][data-state="built"][title*="${value} x 6"]`).waitFor();
+      assert.equal(await span.inputValue(), String(value));
+    };
+    const checkpoint = async (key: string) => p.evaluate(async (key) => {
+      const slot = key.slice("ivaldi.rescue.".length);
+      const at = <T>(req: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      const db = await at(indexedDB.open("ivaldi-rescue", 1));
+      try {
+        const idb = await at(db.transaction("drafts").objectStore("drafts").get(slot));
+        return { idb, mirror: JSON.parse(localStorage.getItem(key) ?? "null") };
+      } finally { db.close(); }
+    }, key);
+
+    await p.goto(url);
+    await choose(label("Alpha"));
+    const alphaKey = await savedDraftKey(p, label("Alpha"));
+    const checkDraft = async (value: number) => {
+      await geometry(value);
+      await p.locator("[data-draft-checkpoint]").waitFor();
+      const { idb, mirror } = await checkpoint(alphaKey);
+      assert.deepEqual(idb, mirror);
+      assert.equal(idb.slot, alphaKey.slice("ivaldi.rescue.".length));
+      assert.deepEqual(JSON.parse(idb.bytes), { draft: {}, drawn: null, sizes: [{ name: "span", value }] });
+      return idb;
+    };
+    const edit = async (value: number) => {
+      await span.fill(String(value));
+      await span.press("Tab");
+      await geometry(value);
+      await p.locator("[data-draft-checkpoint]").waitFor();
+    };
+    const fill = async (why: string) => {
+      await p.getByLabel("Your name").fill("Recovery QA");
+      await reason.fill(why);
+    };
+
+    await edit(13);
+    const alphaDraft = await checkDraft(13);
+    await fill("Alpha committed before reply was dropped");
+    next = "Alpha";
+    await Promise.all([p.waitForEvent("requestfailed", (req) => writes.test(req.url())), save.click()]);
+    assert.ifError(routeError);
+    const submitted = warning.getByText(`Submitted for ${fixture.customer} / ${job} / Alpha.`, { exact: true });
+    await submitted.waitFor();
+    const warningText = await warning.innerText();
+    assert.match(warningText, /Saving again may create a duplicate version/);
+    assert.deepEqual(await checkDraft(13), alphaDraft);
+
+    const leaving = p.waitForEvent("dialog").then(async (dialog) => {
+      await dialog.accept();
+      assert.match(dialog.message(), /^Leave without saving\?/);
+    });
+    await Promise.all([leaving, choose(label("Beta"))]);
+    await geometry(12);
+    assert.equal(await warning.count(), 0);
+    await edit(15);
+    await fill("Ordinary acknowledged Beta Save");
+    refresh = true;
+    next = "Beta";
+    const [reply, catalogue] = await Promise.all([
+      p.waitForResponse((response) => new URL(response.url()).pathname === "/api/save"),
+      p.waitForResponse((response) => new URL(response.url()).pathname === "/api/designs"),
+      save.click(),
+    ]);
+    assert.equal(reply.status(), 200);
+    assert.equal(catalogue.status(), 200);
+    await select.locator("option:checked").filter({ hasText: label("Beta", "v2") }).waitFor({ state: "attached" });
+    successor(beta, 15);
+    assert.deepEqual(entries(), [...sequence("Alpha"), ...sequence("Beta")]);
+    assert.equal(await warning.count(), 0);
+    const afterBeta = inventory();
+
+    await choose(label("Alpha", "v2"));
+    await geometry(13);
+    assert.equal(await warning.count(), 0);
+    assert.equal(await restore.count(), 0);
+    await choose(changedLabel);
+    await geometry(14);
+    assert.equal(await warning.count(), 0);
+    assert.equal(await restore.count(), 0);
+
+    await choose(label("Alpha"));
+    await geometry(12);
+    await restore.click();
+    assert.equal((await checkDraft(13)).bytes, alphaDraft.bytes);
+    const restoredCheckpoint = await checkpoint(alphaKey);
+    await fill("Retry only as far as the confirmation");
+    assert.ok(await save.isEnabled());
+
+    // Both allowed writes have been consumed. The route aborts any further write and the race fails on the attempt.
+    assert.equal(next, undefined);
+    const cancelled = p.waitForEvent("dialog").then(async (dialog) => {
+      const result = { type: dialog.type(), message: dialog.message() };
+      await dialog.dismiss();
+      return result;
+    });
+    const [confirmation] = await Promise.race([
+      Promise.all([cancelled, save.click()]),
+      unexpected.then((error) => { throw error; }),
+    ]);
+    assert.deepEqual(confirmation, {
+      type: "confirm",
+      message: "Saving again may create a duplicate version if the earlier Save went through. Save again?",
+    });
+    assert.equal(await warning.innerText(), warningText);
+    assert.equal(await reason.inputValue(), "Retry only as far as the confirmation");
+    assert.ok(await save.isEnabled());
+    await checkDraft(13);
+    assert.deepEqual(await checkpoint(alphaKey), restoredCheckpoint);
+    assert.ifError(routeError);
+    assert.deepEqual(browserPosts, ["/api/save", "/api/save"]);
+    assert.deepEqual(serverPosts, ["/api/save", "/api/save"]);
+    assert.deepEqual(inventory(), afterBeta);
+    for (const { file, bytes } of originals) assert.deepEqual(fs.readFileSync(file), bytes);
+  } finally {
+    server.off("request", recordServerPost);
+    await p.close();
+  }
+});
+
 
 test("A4 saving restored v1 preserves the same design's independent v2 draft", async () => {
   const item = "Sibling draft";
@@ -2034,4 +2278,190 @@ test("D1 review R8: Escape stops picking a face also with the cursor in a size b
   assert.equal(await p.getByLabel("Width", { exact: true }).inputValue(), "4", "the box is as it was");
   assert.deepEqual(errors, []);
   await p.close();
+});
+
+test("a late catalogue inspection leaves the active design and both drafts intact", async () => {
+  const fixture = JSON.parse(fs.readFileSync(new URL("../../core/test/old-files/6-flanges.json", import.meta.url), "utf8")) as Design;
+  const job = "Late catalogue inspection";
+  const rows = ["Alpha", "Beta"].map((item) => {
+    const design = { ...fixture, customer: "Inspection QA", job, item,
+      drawn: [{ ...fixture.drawn![0], w: "span" }, ...fixture.drawn!.slice(1)],
+      sizes: [{ name: "span", value: 12 }] };
+    const saved = `designs/Late Inspection ${item}.json`;
+    return { name: `${design.customer}: ${item} v1 (saved)`, design, saved };
+  });
+  const [alpha, beta] = rows as [typeof rows[number], typeof rows[number]];
+  fs.mkdirSync(path.join(data, "designs"), { recursive: true });
+  for (const row of rows) fs.writeFileSync(path.join(data, row.saved), JSON.stringify(row.design), { flag: "wx" });
+  const inventory = () => fs.readdirSync(data, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name)).sort()
+    .map((file) => [path.relative(data, file), fs.readFileSync(file)] as const);
+  const originals = inventory();
+
+  const p = await browser.newPage({ viewport: { width: 1440, height: 960 }, reducedMotion: "reduce" });
+  p.setDefaultTimeout(8000);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const requests: string[] = [];
+  const readOnlyPosts = ["/api/timeline", "/api/solve", "/api/solids"];
+  const serverWrites: string[] = [];
+  const recordServerRequest = (req: http.IncomingMessage) => {
+    if (req.method !== "GET" && !readOnlyPosts.includes(req.url ?? "")) {
+      serverWrites.push(`${req.method} ${req.url}`);
+    }
+  };
+  server.prependListener("request", recordServerRequest);
+  try {
+    await p.addInitScript(() => {
+      const fetchOriginal = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await fetchOriginal(...args);
+        if (response.headers.get("x-inspection-test") === "alpha") {
+          const json = response.json.bind(response);
+          response.json = async () => {
+            const body = await json();
+            // Allow the inspection continuation and its render to run before reading Beta.
+            requestAnimationFrame(() => requestAnimationFrame(() => { document.body.dataset.inspectionConsumed = "alpha"; }));
+            return body;
+          };
+        }
+        return response;
+      };
+    });
+    const api = (name: string) => new URL("api/" + name, url).href;
+    p.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname === "/api/designs" || (request.method() !== "GET" && !readOnlyPosts.includes(pathname))) {
+        requests.push(`${request.method()} ${pathname}`);
+      }
+    });
+    await p.route(api("save"), (route) => route.abort("connectionreset"));
+    await p.goto(url);
+    const select = p.getByLabel("Design", { exact: true });
+    const picked = select.locator("option:checked");
+    const span = p.getByLabel("Value of span", { exact: true });
+    const why = p.getByLabel("Why", { exact: true });
+    const warning = p.getByRole("region", { name: "Unconfirmed Save" });
+    const checkpoint = p.locator("[data-draft-checkpoint]");
+    const choose = async (name: string) => {
+      await select.selectOption({ label: name });
+      assert.equal(await picked.textContent(), name);
+      await p.getByRole("tab", { name: /^Parameters/ }).click();
+    };
+    const geometry = async (value: number) => {
+      await p.locator(`.timeline [data-step="Base"][data-state="built"][title*="${value} x 6"]`).waitFor();
+      assert.equal(await span.inputValue(), String(value));
+    };
+    const edit = async (value: number) => {
+      await span.fill(String(value));
+      await span.press("Tab");
+      await geometry(value);
+      await checkpoint.waitFor();
+    };
+    const { draftScope } = await import("../src/rescue.ts");
+    const draftKeys = await Promise.all(rows.map(async (row) => "ivaldi.rescue." + (await draftScope(row)).slot));
+    const drafts = () => p.evaluate(async (keys) => {
+      const read = <T>(req: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      const db = await read(indexedDB.open("ivaldi-rescue", 1));
+      try {
+        const store = db.transaction("drafts").objectStore("drafts");
+        return await Promise.all(keys.map(async (key) => ({
+          idb: await read(store.get(key.slice("ivaldi.rescue.".length))),
+          mirror: JSON.parse(localStorage.getItem(key) ?? "null"),
+        })));
+      } finally { db.close(); }
+    }, draftKeys);
+
+    await choose(alpha.name);
+    await geometry(12);
+    await edit(13);
+    await p.getByLabel("Your name").fill("Inspection QA");
+    const reason = "Alpha needs a wider base";
+    await why.fill(reason);
+    const save = p.getByRole("button", { name: "Save as next version", exact: true });
+    const [submission] = await Promise.all([p.waitForRequest(api("save")), save.click()]);
+    assert.equal(submission.method(), "POST");
+    const payload = submission.postDataJSON();
+    assert.deepEqual(payload.from, alpha.design);
+    assert.deepEqual(payload.sizes, [{ name: "span", value: 13 }]);
+    assert.equal(payload.why, reason);
+    await warning.getByRole("alert").waitFor();
+    const warningText = await warning.innerText();
+    assert.match(warningText, /Saving again may create a duplicate version/);
+    assert.ok(warningText.includes(`Submitted for Inspection QA / ${job} / Alpha.`));
+    const [alphaDraft] = await drafts();
+    assert.deepEqual(alphaDraft!.idb, alphaDraft!.mirror);
+    assert.deepEqual(JSON.parse(alphaDraft!.idb.bytes), { draft: {}, drawn: null, sizes: [{ name: "span", value: 13 }] });
+
+    // Startup has settled. Only the exact GET initiated by Inspect uses this route.
+    await p.route(api("designs"), async (route) => {
+      await held;
+      const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+      try {
+        await route.fulfill({ response, headers: { ...response.headers(), "x-inspection-test": "alpha" } });
+      } finally { await response.dispose(); }
+    }, { times: 1 });
+    const [inspection] = await Promise.all([
+      p.waitForRequest((request) => request.url() === api("designs")),
+      warning.getByRole("button", { name: "Inspect catalogue" }).click(),
+    ]);
+    assert.equal(inspection.method(), "GET");
+    await warning.getByRole("status").getByText(/Checking the catalogue/).waitFor();
+    const leave = p.waitForEvent("dialog").then(async (dialog) => {
+      await dialog.accept();
+      assert.equal(dialog.message(), "Leave without saving? 1 unsaved change will be lost.");
+    });
+    await Promise.all([leave, choose(beta.name)]);
+    await geometry(12);
+    await edit(15);
+    const before = await drafts();
+    assert.deepEqual(before[0], alphaDraft);
+    assert.deepEqual(before[1]!.idb, before[1]!.mirror);
+    assert.deepEqual(JSON.parse(before[1]!.idb.bytes), { draft: {}, drawn: null, sizes: [{ name: "span", value: 15 }] });
+    const betaPanel = await p.locator("aside").innerText();
+    const betaCheckpoint = await checkpoint.getAttribute("data-draft-checkpoint");
+    assert.equal(await warning.count(), 0);
+
+    const received = p.waitForResponse((response) => response.request() === inspection);
+    release();
+    const response = await received;
+    assert.ok(response.ok());
+    const catalogue: ReturnType<typeof designs> = await response.json();
+    assert.ok(catalogue.some((row) => row.saved === alpha.saved));
+    await p.locator('body[data-inspection-consumed="alpha"]').waitFor({ state: "attached" });
+    assert.equal(await picked.textContent(), beta.name);
+    await geometry(15);
+    assert.equal(await p.locator("aside").innerText(), betaPanel);
+    assert.equal(await checkpoint.getAttribute("data-draft-checkpoint"), betaCheckpoint);
+    assert.equal(await warning.count(), 0);
+    assert.deepEqual(await drafts(), before);
+
+    const returnToAlpha = p.waitForEvent("dialog").then(async (dialog) => {
+      await dialog.accept();
+      assert.equal(dialog.message(), "Leave without saving? 1 unsaved change will be lost.");
+    });
+    await Promise.all([returnToAlpha, choose(alpha.name)]);
+    await geometry(12);
+    assert.equal(await warning.innerText(), warningText);
+    await p.getByRole("button", { name: "Restore", exact: true }).click();
+    await geometry(13);
+    await checkpoint.waitFor();
+    const restored = await drafts();
+    assert.equal(restored[0]!.idb.bytes, alphaDraft!.idb.bytes);
+    assert.deepEqual(restored[0]!.idb, restored[0]!.mirror);
+    assert.deepEqual(restored[1], before[1]);
+    assert.equal(await why.inputValue(), reason);
+    assert.equal(await picked.textContent(), alpha.name);
+    assert.deepEqual(requests, ["GET /api/designs", "POST /api/save", "GET /api/designs"]);
+    assert.deepEqual(serverWrites, []);
+    assert.deepEqual(inventory(), originals);
+  } finally {
+    release();
+    server.removeListener("request", recordServerRequest);
+    await p.close();
+    for (const row of rows) fs.unlinkSync(path.join(data, row.saved));
+  }
 });

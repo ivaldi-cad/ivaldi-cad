@@ -89,6 +89,10 @@ main { flex: 1; display: flex; min-height: 0; }
 .pair button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 aside { width: 470px; max-width: 50%; overflow: auto; background: var(--panel); border-left: 1px solid var(--line); padding: 10px 12px; }
+.save-unconfirmed { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; }
+.save-unconfirmed p { margin: 0 0 8px; }
+.save-unconfirmed [role="alert"] { font-weight: 600; }
+.save-unconfirmed [role="status"] { margin-top: 8px; }
 .hint, .note { color: var(--muted); }
 .note { position: absolute; inset: 40% 0 auto; text-align: center; }
 .error { color: var(--bad); font-weight: 600; }

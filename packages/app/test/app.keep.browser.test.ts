@@ -12,10 +12,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { SCHEMA, tableLeg, worldBox, type Design } from "@gerarden-cad/core";
+import { canonicalDesign, draftScope, type Checkpoint } from "../src/rescue.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-keep-"));
 process.env.IVALDI_DATA = data;
@@ -721,10 +723,7 @@ test("review R8: when the server cannot be reached or answers badly, the words a
   await p.waitForFunction(() => !!document.querySelector(".new-scratch .refusal"));
   assert.equal(await p.locator(".new-scratch .refusal").textContent(), plain);
   await p.getByRole("form", { name: "New design from scratch" }).getByRole("button", { name: "Cancel" }).click();
-  // A save that cannot reach the server, or gets an error page back, says so in plain words; What changed too.
-  // M19 reworded these: no connection says what to do; a page of markup says the server had a problem.
-  const unreachable = "Ivaldi CAD cannot reach its server. Start it again; your unsaved changes are still on this page.";
-  const problem = "Ivaldi CAD's server had a problem and gave no reason. Try again; if it keeps happening, tell Dave.";
+  // Save keeps its uncertainty and submitted target across tabs, even when the reply has an incomplete success body.
   await tab(p, /^Parameters/);
   await type(p, "Depth", "22");
   await p.locator(".params .param.changed").waitFor();
@@ -733,16 +732,33 @@ test("review R8: when the server cannot be reached or answers badly, the words a
   await forWhom.getByLabel("Job", { exact: true }).fill("Net Job");
   await p.getByLabel("Your name").fill("Claude test");
   await p.getByLabel("Why").fill("no server");
-  for (const [answer, words] of [[(r: import("playwright").Route) => r.abort(), unreachable], [(r: import("playwright").Route) => r.fulfill({ status: 502, body: "<html>Bad gateway</html>" }), problem]] as const) {
-    await p.route("**/api/save", answer);
-    await p.getByRole("button", { name: "Save as v1" }).click();
-    const no = p.locator(".params .refusal", { hasText: /^Not saved/ });
-    await no.waitFor();
-    // The first answer's words are still on the page until the second one arrives: wait for the words, not the box.
-    await p.waitForFunction((w) => document.querySelector(".params .refusal")?.textContent === w, `Not saved: ${words}`);
-    assert.equal(await no.textContent(), `Not saved: ${words}`);
-    await p.unroute("**/api/save");
-  }
+  let posts = 0;
+  await p.route("**/api/save", (r) => { posts++; return r.fulfill({ json: { ok: true, version: "v1" } }); });
+  const save = p.getByRole("button", { name: "Save as v1" });
+  await save.click();
+  const pending = p.getByRole("region", { name: "Unconfirmed Save" });
+  await pending.getByRole("alert").waitFor();
+  await tab(p, /^Cut list$/);
+  await pending.getByRole("alert").waitFor();
+  await tab(p, /^Parameters/);
+  await forWhom.getByLabel("Job", { exact: true }).fill("Edited after submission");
+  await pending.getByText(/Net Co \/ Net Job \//).waitFor();
+  const [source] = designs();
+  await p.route("**/api/designs", (r) => r.fulfill({ json: [
+    { name: "Match", saved: "match/v1.json", design: { ...source!.design, customer: "net co", job: "Net Job", item: "Coffee table", version: "v1" } },
+    { name: "Other", saved: "other/v1.json", design: { ...source!.design, customer: "net co", job: "Other", item: "Coffee table", version: "v1" } },
+  ] }), { times: 1 });
+  await pending.getByRole("button", { name: "Inspect catalogue" }).click();
+  await pending.getByText("v1 - match/v1.json").waitFor();
+  const warning = (await pending.boundingBox())!;
+  const side = (await p.locator("aside").boundingBox())!;
+  assert.ok(warning.x >= side.x && warning.x + warning.width <= side.x + side.width);
+  assert.equal(await pending.getByText(/other\/v1/).count(), 0);
+  assert.equal(await value(p, "Why"), "no server");
+  await save.click(); // Playwright dismisses the duplicate warning.
+  assert.equal(posts, 1);
+  assert.equal(await save.isEnabled(), true);
+  await p.unroute("**/api/save");
   await p.route("**/api/compare", (r) => r.abort());
   await p.getByRole("button", { name: "What changed" }).click();
   const changed = p.getByRole("region", { name: "What changed" }).locator("pre");
@@ -835,3 +851,489 @@ test("a crashed tab loses nothing: the unsaved change comes back with Restore, a
   assert.equal(await t.getByRole("button", { name: "Restore" }).count(), 0);
   await ctx.close();
 });
+
+test("Restore rechecks a draft when another page replaces it after the eligibility read", async () => {
+  const design: Design = { schema: SCHEMA, customer: "Synthetic", job: "Drafts", item: "Restore race",
+    version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [] };
+  const file = path.join(data, "designs", "Restore race.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(design), { flag: "wx" });
+  const inventory = () => fs.readdirSync(data, { recursive: true, withFileTypes: true })
+    .map((entry) => path.join(entry.parentPath, entry.name)).sort()
+    .map((entry) => [path.relative(data, entry), fs.statSync(entry).isFile() ? fs.readFileSync(entry) : null]);
+  const originals = inventory();
+  const entry = designs().find((row) => row.design.item === design.item && row.saved);
+  assert.ok(entry);
+  const { slot } = await draftScope(entry);
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  ctx.setDefaultTimeout(8000);
+  const writes: string[] = [], pageErrors: string[] = [];
+  ctx.on("page", (p) => p.on("pageerror", (error) => pageErrors.push(error.message)));
+  ctx.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (request.method() === "POST" && /^\/api\/(save|create)$/.test(pathname)) writes.push(pathname);
+  });
+  const select = async (p: Page) => {
+    await p.goto(url);
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: entry.name });
+  };
+  const restore = (p: Page) => p.getByRole("button", { name: "Restore", exact: true });
+  const drawn = (p: Page) => p.locator(".timeline .step.drawn");
+  const receipt = (p: Page) => p.locator("[data-draft-checkpoint]");
+  const read = (p: Page) => p.evaluate(async (slot) => {
+    const result = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const db = await result(indexedDB.open("ivaldi-rescue"));
+    try {
+      const idb = await result(db.transaction("drafts").objectStore("drafts").get(slot)) as Checkpoint | undefined;
+      return { idb, mirror: localStorage.getItem("ivaldi.rescue." + slot) };
+    } finally { db.close(); }
+  }, slot);
+  const draw = async (p: Page, name: string, width: string) => {
+    await p.locator("[data-draw-plate]").click();
+    await type(p, "Name", name);
+    await type(p, "Width", width);
+    await p.getByRole("button", { name: "Make it a part", exact: true }).click();
+    await drawn(p).getByText("Plate: " + name, { exact: true }).waitFor();
+    const id = await receipt(p).getAttribute("data-draft-checkpoint");
+    const stored = await read(p);
+    assert.ok(stored.idb?.bytes && stored.mirror);
+    assert.equal(stored.idb.slot, slot);
+    assert.equal(stored.idb.id, id);
+    assert.deepEqual(JSON.parse(stored.mirror), stored.idb);
+    assert.deepEqual(JSON.parse(stored.idb.bytes).drawn.map((plate: { name: string; w: number }) => [plate.name, plate.w]),
+      [[name, Number(width)]]);
+    return stored;
+  };
+  let resume!: () => void;
+  const readHeld = new Promise<void>((resolve) => { resume = resolve; });
+  try {
+    const b = await ctx.newPage();
+    await select(b);
+    const older = await draw(b, "Older plate", "5");
+    b.once("dialog", (dialog) => dialog.accept());
+    await select(b);
+    await restore(b).waitFor();
+    const a = await ctx.newPage();
+    await select(a);
+    await restore(a).waitFor();
+    assert.deepEqual(await read(a), older);
+
+    await a.exposeFunction("resumeDraftRead", () => readHeld);
+    await a.evaluate(() => {
+      const native = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (...args) {
+        const tx = native.apply(this, args);
+        if (this.name !== "ivaldi-rescue" || tx.mode !== "readonly") return tx;
+        IDBDatabase.prototype.transaction = native;
+        // Hold only delivery of the completed read to the app. IndexedDB releases its lock normally.
+        Object.defineProperty(tx, "oncomplete", {
+          set(callback: (event: Event) => void) {
+            tx.addEventListener("complete", async (event) => {
+              document.documentElement.dataset.draftReadHeld = "yes";
+              await (window as Window & { resumeDraftRead?: () => Promise<void> }).resumeDraftRead!();
+              callback.call(tx, event);
+            }, { once: true });
+          },
+        });
+        return tx;
+      };
+    });
+    await restore(a).click();
+    const held = a.locator("html[data-draft-read-held]");
+    const changes = a.locator(".timeline .step.draft");
+    await held.or(changes).waitFor();
+    assert.equal(await held.count(), 1, "Restore applied the older offered work without rechecking its eligibility");
+    assert.equal(await receipt(a).count(), 0);
+    const newer = await draw(b, "Newer plate", "8");
+    assert.notEqual(newer.idb?.id, older.idb?.id);
+    assert.notEqual(newer.idb?.bytes, older.idb?.bytes);
+    resume();
+
+    await a.getByRole("alert").getByText("The browser draft changed. Review the new offer before restoring.", { exact: true }).waitFor();
+    await restore(a).waitFor();
+    assert.equal(await receipt(a).count(), 0);
+    assert.equal(await changes.count(), 0);
+    assert.equal(await drawn(a).count(), 0);
+    assert.deepEqual(await read(a), newer);
+    assert.equal(await receipt(b).getAttribute("data-draft-checkpoint"), newer.idb?.id);
+    assert.deepEqual(await drawn(b).allTextContents(), ["Plate: Newer plate"]);
+
+    const reopened = await ctx.newPage();
+    await select(reopened);
+    await restore(reopened).waitFor();
+    assert.equal(await receipt(reopened).count(), 0);
+    assert.deepEqual(await read(reopened), newer);
+    await restore(reopened).click();
+    await drawn(reopened).getByText("Plate: Newer plate", { exact: true }).waitFor();
+    assert.equal(await receipt(reopened).getAttribute("data-draft-checkpoint"), newer.idb?.id);
+    assert.deepEqual(await read(reopened), newer);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(inventory(), originals);
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    resume();
+    await ctx.close();
+    fs.unlinkSync(file);
+  }
+});
+
+test("parameter no-ops after Restore preserve a newer browser checkpoint", async () => {
+  const design: Design = { schema: SCHEMA, customer: "Synthetic", job: "Drafts", item: "Parameter recovery",
+    version: "v1", qty: 1, template: "table.leg@1", params: { kind: "coffee", L: 48, H: 19 }, overrides: [] };
+  const file = path.join(data, "designs", "Parameter recovery.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(design), { flag: "wx" });
+  const inventory = () => fs.readdirSync(data, { recursive: true, withFileTypes: true })
+    .map((entry) => path.join(entry.parentPath, entry.name)).sort()
+    .map((entry) => [path.relative(data, entry), fs.statSync(entry).isFile() ? fs.readFileSync(entry) : null]);
+  const originals = inventory();
+  const entry = designs().find((row) => row.design.item === design.item && row.saved);
+  assert.ok(entry);
+  const { slot } = await draftScope(entry);
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  ctx.setDefaultTimeout(8000);
+  const posts: string[] = [], pageErrors: string[] = [];
+  const recordPost = (req: http.IncomingMessage) => { if (req.method === "POST") posts.push(req.url ?? ""); };
+  server.on("request", recordPost);
+  ctx.on("page", (p) => p.on("pageerror", (error) => pageErrors.push(error.message)));
+  const field = (p: Page, name: string) => p.locator("#param-" + name);
+  const receipt = (p: Page) => p.locator("[data-draft-checkpoint]");
+  const restore = (p: Page) => p.getByRole("button", { name: "Restore", exact: true });
+  const read = (p: Page) => p.evaluate(async (slot) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("ivaldi-rescue");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const records = await new Promise<Checkpoint[]>((resolve, reject) => {
+        const tx = db.transaction("drafts");
+        const request = tx.objectStore("drafts").getAll();
+        tx.oncomplete = () => resolve(request.result);
+        tx.onabort = () => reject(tx.error);
+      });
+      return { records, mirror: localStorage.getItem("ivaldi.rescue." + slot) };
+    } finally { db.close(); }
+  }, slot);
+  const select = async (p: Page) => {
+    await p.goto(url);
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: entry.name });
+    await tab(p, /^Parameters/);
+  };
+  const edit = async (p: Page, key: string, text: string) => {
+    await field(p, key).fill(text);
+    await field(p, key).press("Enter");
+  };
+  const geometry = async (p: Page, length: number, height = 19) => {
+    const model = buildModel({ ...design, params: { ...design.params, L: length, H: height } });
+    await p.locator(".meta").filter({ hasText: `${model.parts.length} parts, ${model.cut.weightLb.toFixed(1)} lb` }).waitFor();
+  };
+  const strict = async (p: Page, length: number, clearedParams?: string[]) => {
+    const id = await receipt(p).getAttribute("data-draft-checkpoint");
+    const stored = await read(p);
+    assert.ok(id);
+    assert.deepEqual(stored.records, [{ slot, id, bytes: JSON.stringify({ draft: { L: length }, drawn: null, sizes: null, ...(clearedParams && { clearedParams }) }) }]);
+    assert.equal(stored.mirror, JSON.stringify(stored.records[0]));
+    return stored;
+  };
+  try {
+    const b = await ctx.newPage();
+    await select(b);
+    await edit(b, "L", "50");
+    const inherited = await strict(b, 50);
+    b.once("dialog", (dialog) => dialog.accept());
+    await select(b);
+    await restore(b).waitFor();
+    const a = await ctx.newPage();
+    await select(a);
+    await restore(a).click();
+    await geometry(a, 50);
+    assert.deepEqual(await strict(a, 50), inherited);
+    await edit(b, "L", "52");
+    await geometry(b, 52);
+    const newest = await strict(b, 52);
+    assert.notEqual(newest.records[0]!.id, inherited.records[0]!.id);
+
+    for (const action of ["Enter", "blur", "equivalent blur"]) {
+      const length = field(a, "L");
+      if (action === "Enter") await length.press("Enter");
+      else {
+        if (action === "equivalent blur") await length.fill("50.0");
+        await length.press("Tab");
+      }
+      // Let the trusted event's render and layout effects settle before reading the stores.
+      await a.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      assert.equal(await length.inputValue(), "50", action);
+      assert.deepEqual(await a.getByRole("alert").allTextContents(), [], action);
+      assert.equal(await receipt(a).getAttribute("data-draft-checkpoint"), inherited.records[0]!.id, action);
+      assert.deepEqual(await read(a), newest, action);
+      await geometry(a, 50);
+    }
+    const reopened = await ctx.newPage();
+    await select(reopened);
+    await restore(reopened).click();
+    assert.deepEqual(await strict(reopened, 52), newest);
+    assert.equal(await field(reopened, "L").inputValue(), "52");
+    await geometry(reopened, 52);
+
+    await edit(reopened, "L", "52?");
+    await reopened.getByRole("alert").filter({ hasText: /is not inches/ }).waitFor();
+    assert.equal(await field(reopened, "L").inputValue(), "52?");
+    assert.deepEqual(await read(reopened), newest);
+    await edit(reopened, "L", "54");
+    await geometry(reopened, 54);
+    const edited = await strict(reopened, 54);
+    assert.notEqual(edited.records[0]!.id, newest.records[0]!.id);
+
+    await edit(reopened, "H", "");
+    await geometry(reopened, 54, 18);
+    await reopened.locator('tr[data-name="H"].changed .in-use').filter({ hasText: "18" }).waitFor();
+    assert.equal(await reopened.locator('tr[data-name="D"].changed').count(), 0);
+    const cleared = await strict(reopened, 54, ["H"]);
+    assert.notEqual(cleared.records[0]!.id, edited.records[0]!.id);
+    assert.deepEqual(await reopened.getByRole("alert").allTextContents(), []);
+    assert.deepEqual(posts, []);
+    assert.deepEqual(inventory(), originals);
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    server.off("request", recordPost);
+    await ctx.close();
+    fs.unlinkSync(file);
+  }
+});
+
+test("cleared optional parameter survives a browser relaunch alone and with another edit", async () => {
+  const design: Design = { schema: SCHEMA, customer: "Synthetic", job: "Drafts", item: "Cleared height",
+    version: "v1", qty: 1, template: "table.leg@1", params: { kind: "coffee", L: 48, H: 19 }, overrides: [] };
+  const file = path.join(data, "designs", "Cleared height.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(design), { flag: "wx" });
+  const inventory = () => fs.readdirSync(data, { recursive: true, withFileTypes: true })
+    .map((entry) => path.join(entry.parentPath, entry.name)).sort()
+    .map((entry) => [path.relative(data, entry), fs.statSync(entry).isFile() ? fs.readFileSync(entry) : null]);
+  const originals = inventory();
+  const posts: string[] = [], errors: string[] = [];
+  const track = (req: http.IncomingMessage) => { if (req.method !== "GET") posts.push(req.url ?? ""); };
+  server.on("request", track);
+  try {
+    const entry = designs().find((row) => row.design.item === design.item && row.saved);
+    assert.ok(entry);
+    const { slot } = await draftScope(entry);
+    for (const L of [48, 52]) {
+      const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-clear-profile-"));
+      let ctx: BrowserContext | undefined;
+      const openProfile = async () => {
+        ctx = await chromium.launchPersistentContext(profile, {
+          args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"], viewport: { width: 1400, height: 900 },
+        });
+        ctx.setDefaultTimeout(8000);
+        const p = ctx.pages()[0] ?? await ctx.newPage();
+        p.on("pageerror", (e) => errors.push(e.message));
+        await p.goto(url);
+        await p.getByLabel("Design", { exact: true }).selectOption({ label: entry.name });
+        await tab(p, /^Parameters/);
+        return p;
+      };
+      const geometry = async (p: Page, H: number, length: number) => {
+        const model = buildModel({ ...design, params: { ...design.params, L: length, H } });
+        await p.locator(".meta").filter({ hasText: `${model.parts.length} parts, ${model.cut.weightLb.toFixed(1)} lb` }).waitFor();
+      };
+      const stored = (p: Page) => p.evaluate(async (slot) => {
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const request = indexedDB.open("ivaldi-rescue");
+          request.onupgradeneeded = () => request.transaction!.abort();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        try {
+          const records = await new Promise<Checkpoint[]>((resolve, reject) => {
+            const tx = db.transaction("drafts"), request = tx.objectStore("drafts").getAll();
+            tx.oncomplete = () => resolve(request.result);
+            tx.onabort = () => reject(tx.error);
+          });
+          return { records, mirror: localStorage.getItem("ivaldi.rescue." + slot) };
+        } finally { db.close(); }
+      }, slot);
+      try {
+        const p = await openProfile();
+        await geometry(p, 19, 48);
+        if (L !== 48) {
+          await p.locator("#param-L").fill(String(L));
+          await p.locator("#param-L").press("Enter");
+          await geometry(p, 19, L);
+        }
+        await p.locator("#param-H").fill("");
+        await p.locator("#param-H").press("Enter");
+        await geometry(p, 18, L);
+        const id = await p.locator("[data-draft-checkpoint]").getAttribute("data-draft-checkpoint");
+        assert.ok(id);
+        const checkpoint = { slot, id, bytes: JSON.stringify({ draft: L === 48 ? {} : { L }, drawn: null, sizes: null, clearedParams: ["H"] }) };
+        const expected = { records: [checkpoint], mirror: JSON.stringify(checkpoint) };
+        assert.deepEqual(await stored(p), expected);
+        await ctx!.close();
+        ctx = undefined;
+
+        const reopened = await openProfile();
+        await geometry(reopened, 19, 48);
+        await reopened.getByRole("button", { name: "Restore", exact: true }).click();
+        await geometry(reopened, 18, L);
+        assert.equal(await reopened.locator("[data-draft-checkpoint]").getAttribute("data-draft-checkpoint"), id);
+        assert.deepEqual(await stored(reopened), expected);
+        assert.equal(await reopened.locator("#param-H").inputValue(), "");
+        assert.equal(await reopened.locator("#param-L").inputValue(), String(L));
+        assert.equal(await reopened.locator("#param-D").inputValue(), "");
+        assert.equal(await reopened.locator('tr[data-name="D"].changed').count(), 0);
+      } finally {
+        await ctx?.close();
+        fs.rmSync(profile, { recursive: true, force: true });
+      }
+    }
+    assert.deepEqual(posts, []);
+    assert.deepEqual(inventory(), originals);
+    assert.deepEqual(errors, []);
+  } finally {
+    server.off("request", track);
+    fs.unlinkSync(file);
+  }
+});
+
+for (const [label, later, dirty, newer] of [
+  ["with newer work", "46", true, true],
+  ["with no later edit", undefined, false, false],
+  ["with equivalent size text", "42.0", true, false],
+  ["with the source size restored", "38", false, false],
+] as const) {
+  test(`failed catalogue refresh reports the acknowledged Save ${label}`, async () => {
+    const design: Design = { schema: SCHEMA, customer: "Synthetic", job: `Failed refresh ${label}`, item: `Named driver ${label}`,
+      version: "v1", qty: 1, template: tableLeg.ID, params: { kind: "coffee", L: "span + 10" },
+      sizes: [{ name: "span", value: 38 }], overrides: [] };
+    const folder = path.join(data, "designs", design.customer, design.job);
+    fs.mkdirSync(folder, { recursive: true });
+    const original = path.join(folder, `${design.item} v1.json`);
+    const sourceBytes = Buffer.from(JSON.stringify(design));
+    fs.writeFileSync(original, sourceBytes, { flag: "wx" });
+    const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+    const sourceDigest = sha(canonicalDesign(design));
+    const job = `${design.customer} ${design.job}`;
+    const journal = path.join(data, `journal/${job}.jsonl`);
+    const sourceLine = JSON.stringify({ at: "2026-12-20T00:00:00.000Z", kind: "design", job, item: design.item,
+      version: "v1", by: "QA", why: "Source fixture", data: { design, sha256: sourceDigest }, prev: sha("") });
+    const prefix = Buffer.from(sourceLine + "\n");
+    fs.mkdirSync(path.dirname(journal), { recursive: true });
+    fs.writeFileSync(journal, prefix, { flag: "wx" });
+    const inventory = () => fs.readdirSync(data, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name)).sort()
+      .map((file) => [file, fs.readFileSync(file)] as const);
+    const originals = new Map(inventory());
+    const entry = designs().find((row) => row.saved && row.design.job === design.job)!;
+    const { slot } = await draftScope(entry);
+    const p = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    const posts: string[] = [];
+    const countPost = (req: http.IncomingMessage) => { if (req.method !== "GET") posts.push(req.url ?? ""); };
+    server.on("request", countPost);
+    let intercepted = false;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const receipt = p.locator("[data-draft-checkpoint]");
+    const read = () => p.evaluate(async (slot) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open("ivaldi-rescue");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        const record = await new Promise<Checkpoint>((resolve, reject) => {
+          const tx = db.transaction("drafts"), request = tx.objectStore("drafts").get(slot);
+          tx.oncomplete = () => resolve(request.result);
+          tx.onabort = () => reject(tx.error);
+        });
+        return { record, mirror: localStorage.getItem("ivaldi.rescue." + slot) };
+      } finally { db.close(); }
+    }, slot);
+    const geometry = async (L: number) => {
+      const model = buildModel({ ...design, params: { kind: "coffee", L } });
+      await p.locator(".meta").filter({ hasText: `${model.parts.length} parts, ${model.cut.weightLb.toFixed(1)} lb` }).waitFor();
+    };
+    try {
+      await p.goto(url);
+      const selector = p.getByLabel("Design", { exact: true });
+      await selector.selectOption({ label: entry.name });
+      await tab(p, /^Parameters/);
+      await geometry(48);
+      await type(p, "Value of span", "42");
+      await geometry(52);
+      const submittedId = await receipt.getAttribute("data-draft-checkpoint");
+      assert.ok(submittedId);
+      await p.getByLabel("Your name", { exact: true }).fill("QA");
+      await p.getByLabel("Why", { exact: true }).fill("Save the driver");
+      await p.route(url + "api/designs", async (route) => {
+        intercepted = true;
+        await gate;
+        await route.abort("failed");
+      }, { times: 1 });
+      const sent = p.waitForResponse((response) => response.url() === url + "api/save" && response.request().method() === "POST");
+      await p.getByRole("button", { name: "Save as next version", exact: true }).click();
+      const response = await sent;
+      assert.equal(response.status(), 200);
+      await until(() => intercepted, "the catalogue refresh after Save");
+      assert.deepEqual(response.request().postDataJSON(), { from: design, params: {}, sizes: [{ name: "span", value: 42 }], by: "QA", why: "Save the driver" });
+      const reply = await response.json();
+      const successor = { ...design, version: "v2", sizes: [{ name: "span", value: 42 }] };
+      assert.equal(reply.ok, true);
+      assert.deepEqual(reply.design, successor);
+      const tombstone = { slot, id: submittedId, bytes: null };
+      await p.waitForFunction(({ slot, tombstone }) => localStorage.getItem("ivaldi.rescue." + slot) === JSON.stringify(tombstone), { slot, tombstone });
+      assert.deepEqual(await read(), { record: tombstone, mirror: JSON.stringify(tombstone) });
+      let retained: Checkpoint = tombstone;
+      if (later !== undefined) {
+        assert.ok(await p.getByLabel("Value of span", { exact: true }).isEnabled());
+        await type(p, "Value of span", later);
+        await geometry(Number(later) + 10);
+        await p.waitForFunction(({ slot, submittedId }) => {
+          const raw = localStorage.getItem("ivaldi.rescue." + slot);
+          return raw && JSON.parse(raw).id !== submittedId;
+        }, { slot, submittedId });
+        retained = (await read()).record;
+        assert.equal(retained.bytes, JSON.stringify({ draft: {}, drawn: null, sizes: [{ name: "span", value: Number(later) }] }));
+        assert.notEqual(retained.id, submittedId);
+      }
+      release();
+      const notice = p.getByText(/^Saved as v2\b/);
+      await notice.waitFor();
+      assert.equal(await selector.locator("option:checked").textContent(), entry.name);
+      await geometry(later === undefined ? 48 : Number(later) + 10);
+      assert.equal(await warns(p), dirty);
+      if (later === undefined) assert.equal(await receipt.count(), 0);
+      else assert.equal(await receipt.getAttribute("data-draft-checkpoint"), retained.id);
+      assert.deepEqual(await read(), { record: retained, mirror: JSON.stringify(retained) });
+      assert.deepEqual(fs.readFileSync(original), sourceBytes);
+      const written = path.join(data, reply.saved);
+      assert.deepEqual(JSON.parse(fs.readFileSync(written, "utf8")), successor);
+      const after = new Map(inventory());
+      assert.deepEqual([...after.keys()].filter((file) => !originals.has(file)), [written]);
+      for (const [file, bytes] of originals) if (file !== journal) assert.deepEqual(after.get(file), bytes);
+      assert.deepEqual(fs.readFileSync(journal).subarray(0, prefix.length), prefix);
+      const lines = fs.readFileSync(journal, "utf8").trimEnd().split("\n");
+      const entries = lines.map((line, i) => {
+        const entry = JSON.parse(line);
+        assert.equal(entry.prev, sha(lines[i - 1] ?? ""));
+        return entry;
+      });
+      assert.deepEqual(entries.map((row) => [row.kind, row.version]), [["design", "v1"], ["design", "v2"], ["check", "v2"]]);
+      const record = entries[1]!.data as { from: unknown; sha256: string };
+      assert.deepEqual(record.from, { version: "v1", sha256: sourceDigest });
+      assert.equal(record.sha256, sha(canonicalDesign(successor)));
+      assert.equal(entries[2]!.data.sha256, record.sha256);
+      assert.deepEqual(posts, ["/api/save"]);
+      assert.equal(await notice.textContent(), "Saved as v2. The list of designs did not refresh."
+        + (newer ? " Newer unsaved changes are still on the source design." : ""));
+    } finally {
+      release();
+      server.off("request", countPost);
+      await p.close();
+    }
+  });
+}

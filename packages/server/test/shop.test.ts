@@ -143,6 +143,72 @@ test("a saved mixed design previews the fold and exports only the named modelled
   assert.ok(result.notes.includes("This Shop run includes the developed laser DXF for Tray and block and omits its 3D exports and drawing sets."));
 });
 
+test("Shop reports modelled-body scope while keeping a supported plate's files", async () => {
+  const from = { schema: SCHEMA, template: "blank@1", customer: "Synthetic", job: "Shop Scope", item: "Plain Plate", version: "v1", qty: 1, params: {}, overrides: [] };
+  const plate = { kind: "plate", name: "Plate", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 };
+  const profile = T.rectangle(T.newSketch("Block profile", "top", [20, 0, 0]), [0, 0], [2, 3]).sketch;
+  profile.locks = { ...profile.locks, k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } };
+  const centre = T.circle(T.newSketch("Hole centre", "top", [20, 0, 0]), [1, 1.5], [1.25, 1.5]).sketch;
+  centre.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 0.5 } };
+  const accessory = [
+    profile,
+    { kind: "extrude", name: "Block", sketch: profile.name, distance: 1.5 },
+    centre,
+    { kind: "hole", name: "Through Hole", sketch: centre.name, into: "Block", depth: "through" },
+  ];
+  const run = async (item: string, drawn: unknown[]) => {
+    const save = await fetch(`${base}/api/save`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ from: { ...from, item }, drawn, first: true, params: {}, by: "Test", why: "Shop scope" }),
+    });
+    const saved = await save.json() as { saved: string; refusal?: string };
+    assert.equal(save.status, 200, saved.refusal);
+    const source = path.join(data, saved.saved);
+    const original = fs.readFileSync(source);
+    const design = checkDesign(JSON.parse(original.toString()));
+    const preview = await fetch(`${base}/api/solids`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ design }),
+    });
+    const solids = await preview.json() as SolidsAnswer & { refusal?: string };
+    assert.equal(preview.status, 200, solids.refusal);
+    const response = await ask({ saved: saved.saved, by: "Test", why: "Shop scope" });
+    const result = await response.json() as { dir: string; files: string[]; notes: string[]; refusal?: string };
+    assert.equal(response.status, 200, result.refusal);
+    assert.deepEqual(fs.readFileSync(source), original);
+    const folder = path.join(data, result.dir);
+    const written = fs.readdirSync(folder, { recursive: true, encoding: "utf8" });
+    assert.deepEqual(written.filter((f) => fs.statSync(path.join(folder, f)).isFile()).sort(), [...result.files].sort());
+    const artifact = (suffix: RegExp) => {
+      const files = result.files.filter((f) => suffix.test(f));
+      assert.equal(files.length, 1, String(suffix));
+      return fs.readFileSync(path.join(folder, files[0]!));
+    };
+    assert.deepEqual(checkDesign(JSON.parse(artifact(/\.design\.json$/).toString())).drawn, design.drawn);
+    const products = readStep(artifact(/\.step$/).toString()).products;
+    assert.deepEqual(products.map((p) => p.name), ["Drawn / Plate 12 x 6"]);
+    const dxf = artifact(/\.dxf$/).toString();
+    assert.deepEqual(looseEnds(dxf, "0"), []);
+    for (const suffix of [/Shop Drawing.*\.pdf$/, /Customer Approval\.pdf$/]) {
+      assert.equal(artifact(suffix).subarray(0, 5).toString(), "%PDF-");
+    }
+    return { solids: solids.solids, notes: result.notes, products, dxf, cutList: artifact(/ - Cut List\.csv$/), laserList: artifact(/ProNest_Part_List\.csv$/) };
+  };
+
+  const plain = await run("Plain Plate", [plate]);
+  const mixed = await run("Plate and Block", [plate, ...accessory]);
+  assert.deepEqual(plain.solids, []);
+  assert.deepEqual(mixed.solids.map((s) => s.name), ["Block"]);
+  assert.deepEqual(mixed.solids[0]!.steps.map((s) => [s.sourceName, s.status]), [["Block", "ok"], ["Through Hole", "ok"]]);
+  assert.ok(Math.abs(mixed.solids[0]!.volume - (9 - Math.PI * 0.25 ** 2 * 1.5)) < 1e-6);
+  assert.deepEqual(mixed.products, plain.products);
+  assert.equal(mixed.dxf, plain.dxf);
+  assert.deepEqual(mixed.cutList, plain.cutList);
+  assert.deepEqual(mixed.laserList, plain.laserList);
+  const warning = /Shop files for Plate and Block exclude geometry from modelled-body steps/;
+  assert.ok(mixed.notes.some((note) => warning.test(note)), JSON.stringify(mixed.notes));
+  assert.ok(!plain.notes.some((note) => note.includes("modelled-body steps")), JSON.stringify(plain.notes));
+});
+
 test("Shop makes a saved version's shop files in the data folder, with who and why in the job record", async () => {
   const coffee = designs().find((d) => /^Coffee table/.test(d.name))!.design;
   cli.saveVersion(coffee as never, { lower: "none" }, { by: "Claude test", why: "No shelf" }, { folder: cli.designFolder(coffee as never) });

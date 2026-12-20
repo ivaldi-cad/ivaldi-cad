@@ -24,12 +24,13 @@ import { type Draft, type SaveAnswer, type SaveFor, type SaveForm, type Template
 import { Members, newMember } from "./member.tsx";
 import { newPlate, PATTERN, Sketch, type PickedOn, type PlateEd } from "./sketch.tsx";
 import { differs, drawingSizes, editor, sizedStep, type Ed, type Update } from "./boxes.tsx";
-import { DraftStorage, draftScope, hasWork, type Checkpoint, type DraftScope, type RescueOffer } from "./rescue.ts";
-import { ask, plainNames, serverWords, UNREACHABLE, WHO } from "./words.ts";
+import { canonicalDesign, DraftStorage, draftScope, encodeWork, hasWork, sameOffer, type Checkpoint, type DraftScope, type RescueOffer } from "./rescue.ts";
+import { plainNames, serverWords, UNREACHABLE, WHO } from "./words.ts";
 import { type SolidMeasure, type StepOut } from "./panels/steps.tsx";
 import { Keys } from "./panels/chrome.tsx";
 import { Checks, Cut, onCutList } from "./panels/lists.tsx";
 import { store } from "./store.ts";
+import { RETRY_WARNING, sameTarget, saveTarget, submitSave, type UnconfirmedSave } from "./save.ts";
 
 /** saved: the design's place in the data folder, for one the app or ivaldi saved. */
 /** fresh: a design started from scratch and not saved yet; its first save is its v1 (BUG-10, Dave 12 Dec 2026). */
@@ -135,6 +136,13 @@ export function useApp() {
   const [memberEd, setMemberEd] = useState<Ed<DrawnMember> | null>(null);
   const [frameEd, setFrameEd] = useState<Ed<RectFrame> | null>(null);
   const [saving, setSaving] = useState(false);
+  const saveSourceKey = useMemo(() => {
+    if (!active || active.fresh || active.name.endsWith("(opened)")) return active;
+    const kind = active.saved === undefined ? "starter" : "saved";
+    return `${kind}:${JSON.stringify(active.saved ?? active.name)}:${canonicalDesign(active.design)}`;
+  }, [active]);
+  const [unconfirmedSaves, setUnconfirmedSaves] = useState(() => new Map<string | Entry, UnconfirmedSave>());
+  const unconfirmedSave = saveSourceKey === undefined ? undefined : unconfirmedSaves.get(saveSourceKey);
   const [openErr, setOpenedFile] = useState("");
   // END-RESULT B7: a new design from scratch: who it is for and what it is, then the first plate.
   // bad: the box a refusal names, marked while it shows (UX-04, final review).
@@ -199,25 +207,34 @@ export function useApp() {
   }, [active]);
 
   // The design as changed: built at once; a change the template refuses keeps the last good piece on screen.
-  const base = designs[pick]?.design as { customer?: string; item?: string; template?: string; params?: Record<string, unknown>; drawn?: Drawn[]; sizes?: NamedSize[] } | undefined;
+  const base = active?.design as (Partial<SaveFor> & { version?: string; template?: string; params?: Record<string, unknown>; drawn?: Drawn[]; sizes?: NamedSize[] }) | undefined;
+  // Only optional settings actually present in this base can represent a recovered clear.
+  const info = templates.find((t) => t.id === base?.template);
+  const clearable = useMemo(() => {
+    const params = base?.params;
+    return info && params ? new Set(info.params.filter((p) => p.required === false && Object.hasOwn(params, p.name)).map((p) => p.name)) : undefined;
+  }, [info, base?.params]);
   // Autosave (pain points row 2): unsaved changes are kept in this browser as they are made; after a crash the next open offers them back.
   const rescueKey = `${designs[pick]?.name ?? ""}|${designs[pick]?.saved ?? ""}`;
   const [storage] = useState(() => new DraftStorage());
-  const [identified, setIdentified] = useState<{ selection: symbol; scope: DraftScope }>();
-  const scope = identified?.selection === empty.scope ? identified.scope : undefined;
-  const [loaded, setLoaded] = useState<{ initial: typeof edits; offer: RescueOffer | null }>();
+  const [identified, setIdentified] = useState<{ initial: typeof edits; scope: DraftScope }>();
+  const scope = identified?.initial.scope === empty.scope ? identified.scope : undefined;
+  const [loaded, setLoaded] = useState<{ initial: typeof edits; clearable: typeof clearable; offer: RescueOffer | null }>();
   const [readFailed, setReadFailed] = useState<symbol>();
   const [cleanupError, setCleanupError] = useState<{ entry?: Entry; message: string }>();
-  const rescue = loaded?.initial === edits ? loaded.offer : null;
+  const rescue = loaded?.initial === edits && loaded.clearable === clearable ? loaded.offer : null;
+  const liveOffer = useRef({ scope, rescue });
+  liveOffer.current = { scope, rescue };
+  const restoredEdits = useRef<typeof edits | undefined>(undefined);
   const writer = useMemo(() => Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"), [empty]); // CAD: four words form a 128-bit draft writer ID
   const generation = useRef(0);
   const capture = (work: typeof edits): Checkpoint | null => {
     if (!scope || !work.entry || work.imported || !hasWork(work)) return null;
     const { slot } = scope;
     return { slot, id: writer + ":" + ++generation.current,
-      bytes: JSON.stringify({ draft: work.draft, drawn: work.drawn, sizes: work.sizes }) };
+      bytes: encodeWork(work) };
   };
-  const checkpoint = useMemo(() => capture(edits), [edits, scope]);
+  const checkpoint = useMemo(() => restoredEdits.current === edits ? edits.restored ?? null : capture(edits), [edits, scope]);
   const captures = useRef(new WeakMap<typeof edits, Checkpoint>());
   const acceptedDraft = useRef<typeof edits | undefined>(undefined);
   if (checkpoint) captures.current.set(edits, checkpoint);
@@ -229,16 +246,21 @@ export function useApp() {
     let current = true;
     const initial = latestEdits.current;
     void draftScope(active).then((scope) => {
-      if (!current) return null;
-      setIdentified({ selection: empty.scope, scope });
-      return storage.read(scope);
-    }).then((offer) => {
-      if (current && latestEdits.current === initial && !hasWork(initial)) setLoaded({ initial, offer });
+      if (current) setIdentified({ initial, scope });
     }, () => { if (current) setReadFailed(empty.scope); });
     return () => { current = false; };
   }, [active]);
   useLayoutEffect(() => {
-    if (!checkpoint || acceptedDraft.current === edits) return;
+    if (!scope || !identified) return;
+    let current = true;
+    const { initial } = identified;
+    void storage.read(scope, clearable).then((offer) => {
+      if (current && latestEdits.current === initial && !hasWork(initial)) setLoaded({ initial, clearable, offer });
+    }, () => { if (current) setReadFailed(empty.scope); });
+    return () => { current = false; };
+  }, [scope, identified, clearable]);
+  useLayoutEffect(() => {
+    if (!checkpoint || acceptedDraft.current === edits || restoredEdits.current === edits) return;
     let current = true;
     const acknowledge = (strict: boolean) => {
       if (current && latestEdits.current === edits) setReceipt({ checkpoint, strict });
@@ -254,28 +276,44 @@ export function useApp() {
 
   async function restoreRescue() {
     if (!rescue || !scope || latestEdits.current !== edits) return;
-    if (rescue.kind === "unbound") {
-      if (!window.confirm("This older draft's source revision cannot be verified. Apply it as unsaved changes to the open design?")) return;
-      // Recheck eligibility in case another tab saved a checkpoint while the warning was open.
-      let current: RescueOffer | null;
-      try { current = await storage.read(scope); } catch {
-        if (latestEdits.current === edits) {
-          setLoaded({ initial: edits, offer: null });
-          setReadFailed(empty.scope);
-        }
-        return;
+    if (rescue.kind === "verified" && rescue.checkpoint.slot !== scope.slot) return;
+    if (rescue.kind === "unbound" &&
+        !window.confirm("This older draft's source revision cannot be verified. Apply it as unsaved changes to the open design?")) return;
+    const stillOffered = () => latestEdits.current === edits &&
+      liveOffer.current.scope === scope && liveOffer.current.rescue === rescue;
+    let current: RescueOffer | null;
+    let strict = false;
+    try {
+      current = await storage.read(scope, clearable);
+      if (!stillOffered()) return;
+      if (rescue.kind === "verified" && sameOffer(current, rescue)) {
+        strict = await storage.reaffirm(rescue.checkpoint, scope);
+        if (!stillOffered()) return;
+        if (!strict) current = await storage.read(scope, clearable);
       }
-      if (latestEdits.current !== edits) return;
-      if (current?.kind !== "unbound" || JSON.stringify(current.work) !== JSON.stringify(rescue.work)) {
-        setLoaded({ initial: edits, offer: current });
-        return;
+    } catch {
+      if (stillOffered()) {
+        setLoaded({ initial: edits, clearable, offer: null });
+        setReadFailed(empty.scope);
       }
+      return;
     }
-    if (latestEdits.current !== edits) return;
+    if (!stillOffered()) return;
+    if (!sameOffer(current, rescue)) {
+      setLoaded({ initial: edits, clearable, offer: current });
+      setCleanupError({ entry: active, message: current
+        ? "The browser draft changed. Review the new offer before restoring."
+        : "This browser draft is no longer available." });
+      return;
+    }
     const { draft, drawn, sizes } = rescue.work;
-    updateEdits(() => ({ ...empty, draft: draft as Draft, drawn: drawn as Drawn[] | null,
+    const restored = { ...empty, draft: draft as Draft, drawn: drawn as Drawn[] | null,
       sizes: (sizes ?? null) as NamedSize[] | null, restored: rescue.kind === "verified" ? rescue.checkpoint : undefined,
-      imported: rescue.kind === "unbound" }));
+      imported: rescue.kind === "unbound" };
+    restoredEdits.current = restored;
+    if (restored.restored) setReceipt({ checkpoint: restored.restored, strict });
+    setCleanupError((error) => error?.entry === active ? undefined : error);
+    updateEdits(() => restored);
   }
   function discardRescue() {
     if (rescue?.kind !== "verified" || latestEdits.current !== edits) return;
@@ -284,7 +322,6 @@ export function useApp() {
     clearRescue(rescue.checkpoint, "The browser could not confirm that the draft was discarded.");
   }
   // The template's settings, each with the words on its box: a refusal names a setting as its box does (UX-04, final review).
-  const info = templates.find((t) => t.id === base?.template);
   const settings = info?.params ?? [];
   // BUG-10 (Dave, 12 Dec 2026): a design from scratch is first saved as its v1; a house template is never changed by a
   // save: who it is for is asked, and it is saved as that job's v1.
@@ -309,6 +346,8 @@ export function useApp() {
   const membersChanged = drawnDraft !== null && JSON.stringify(members) !== JSON.stringify(savedMembers);
   const sizesChanged = sizesDraft !== null && JSON.stringify(sizesDraft) !== JSON.stringify(base?.sizes ?? []);
   const changes = Object.keys(draft).length + (drawnChanged ? 1 : 0) + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0) + (sizesChanged ? 1 : 0);
+  const latestChanges = useRef(changes);
+  latestChanges.current = changes;
   const shownDesign = useMemo(() => {
     if (!base || !changes) return base;
     const { drawn: _, ...rest } = base;
@@ -537,16 +576,35 @@ export function useApp() {
    * a part made then was dropped when the saved version opened); the parts being drawn stay open on the saved version.
    */
   async function saveVersion(by: string, why: string, as?: SaveFor): Promise<SaveAnswer> {
+    if (unconfirmedSave && !window.confirm(`${RETRY_WARNING} Save again?`)) return null;
     setSaving(true);
     const sent = drawn;
     const submitted = edits;
+    const sourceKey = saveSourceKey;
+    const source = saveTarget(base);
+    const target = as ?? source;
+    const sourceVersion = active?.saved && base?.version && sameTarget(source, target) ? { saved: active.saved, version: base.version } : undefined;
 
-    // The server's answer, or its refusal in plain words (QA M19): unreachable, a page of markup, plain text.
-    const a: SaveAnswer = await ask<SaveAnswer>("/api/save", {
+    const a = await submitSave({
       from: base, params: draft, ...(drawnChanged || membersChanged || sketchesChanged ? { drawn: sent } : {}), ...(sizesChanged ? { sizes: sizesDraft } : {}), by, why, ...(firstSave ? { first: true } : {}), ...(as ? { as } : {}),
     });
+    if (!a) {
+      if (sourceKey !== undefined) {
+        setUnconfirmedSaves((attempts) => new Map(attempts).set(sourceKey, { target, sourceVersion }));
+      }
+      setSaving(false);
+      return null;
+    }
     // A refusal names a setting, or who it is for, as its box does (UX-04, final review).
-    if (!a.ok) { setSaving(false); return { ...a, refusal: plainNames(a.refusal ?? "", [...settings, ...WHO]) }; }
+    if (!a.ok) { setSaving(false); return { ...a, refusal: plainNames(a.refusal, [...settings, ...WHO]) }; }
+    if (sourceKey !== undefined && unconfirmedSave && sameTarget(unconfirmedSave.target, target)) {
+      setUnconfirmedSaves((attempts) => {
+        if (attempts.get(sourceKey) !== unconfirmedSave) return attempts;
+        const remaining = new Map(attempts);
+        remaining.delete(sourceKey);
+        return remaining;
+      });
+    }
     acceptedDraft.current = submitted;
     const acceptedCheckpoint = captures.current.get(submitted);
     if (acceptedCheckpoint) clearRescue(acceptedCheckpoint, "The design was saved, but the browser could not confirm draft cleanup.", true, submitted.restored);
@@ -559,9 +617,16 @@ export function useApp() {
       savedIndex = d.findIndex((x) => x.saved === a.saved);
       if (!a.saved || savedIndex < 0) throw new Error("saved version missing from list");
     } catch {
+      const workContent = (work: typeof edits) => canonicalDesign(JSON.parse(encodeWork({
+        draft: Object.fromEntries(Object.keys(work.draft).sort().map((key) => [key, work.draft[key]])),
+        drawn: work.drawn ?? savedDrawn,
+        sizes: work.sizes ?? base?.sizes ?? [],
+      })));
+      const newerWork = !sameSubmission() && latestChanges.current > 0 && workContent(latestEdits.current) !== workContent(submitted);
       if (sameSubmission()) updateEdits(() => ({ ...empty }));
       setSaving(false);
-      setList((s) => ({ ...s, error: `Saved as ${a.version ?? "the next version"}, but the app could not get the list of designs back from its server. Reload the page to open it.` }));
+      setList((s) => ({ ...s, error: `Saved as ${a.version}. The list of designs did not refresh.`
+        + (newerWork ? " Newer unsaved changes are still on the source design." : "") }));
       return a;
     }
     if (!sameSubmission()) {
@@ -811,7 +876,7 @@ export function useApp() {
     { label: "Show everything", run: () => { setOnly(""); setHidden(new Set()); } },
   ] : [];
 
-  return { acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changed, changes, commit, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, modelled, openSolid, preview, setPreview, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, toggle, undoAll, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
+  return { acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changed, changes, commit, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, modelled, openSolid, preview, setPreview, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
 }
 
 export type Ctx = ReturnType<typeof useApp>;
