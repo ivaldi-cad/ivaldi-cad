@@ -185,7 +185,7 @@ body{color:var(--ink);font:12px/1.4 Barlow,"Segoe UI",Arial,sans-serif;-webkit-p
 .foot{margin-top:auto;padding-top:6px;border-top:1px solid var(--rule);display:flex;justify-content:space-between;font-size:9.5px;color:var(--faint)}
 h1{font-size:46px;margin-top:6px}
 h2{font-size:26px;color:var(--blued);margin-top:4px}
-.cols{display:flex;gap:.35in;margin-top:16px}
+.cols{display:flex;gap:.35in;margin-top:10px}
 .cols>div{flex:1 1 0;min-width:0}
 .sec{font:700 9.5px Barlow,"Segoe UI",Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:var(--blued);border-top:1.5px solid var(--blue);padding-top:6px;margin-bottom:6px}
 ol{margin:0;padding-left:18px}

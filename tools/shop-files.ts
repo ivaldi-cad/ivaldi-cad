@@ -23,7 +23,7 @@ import { failed, runChecks } from "@gerarden-cad/geom";
 import { SCRATCH_TEMPLATE, approvalName, approvalSet, hasShopSet, renderCover, setName, shopDrawingSet } from "@gerarden-cad/drawings";
 import { renameSettled } from "./rename-settled.ts";
 import { backupJob, journalFile, jobName, recordCheck, recordDesign, recordOutput } from "../packages/server/src/journal.ts";
-import { cutListCSV, exportName, exportsOf, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, zip, shopRunText, type Piece, type ShopRun } from "@gerarden-cad/shop";
+import { cutListCSV, exportName, exportsOf, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, zip, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Piece, type ShopRun } from "@gerarden-cad/shop";
 
 const refuse = (msg: string): never => { console.error(msg); process.exit(2); };
 const EM = String.fromCharCode(0x2014);
@@ -127,6 +127,12 @@ try {
   put(`${job} - Buy list (Brandon).csv`, orderCSV(o.brandon));
   const flatOnly = new Set(pieces.filter((pc) => pc.parts.some((p) => p.shape === "sheet" && p.sheetMetal)));
   for (const pc of pieces) {
+    // Shop builds its manufacturing files from parts, without replaying drawn modelled bodies.
+    if (pc.design.drawn?.some((step) =>
+      !step.off && (step.kind === "extrude" || step.kind === "revolve") && (step.op ?? "new") === "new"
+    )) {
+      notes.push(`Shop files for ${pc.design.item} exclude geometry from modelled-body steps. Those steps are kept in the design JSON.`);
+    }
     if (flatOnly.has(pc)) {
       const d = pc.design;
       put(path.join("Exports", `${exportName(d)}.design.json`), JSON.stringify(d, null, 2) + "\n", pc);
@@ -176,15 +182,27 @@ try {
   if (e instanceof Refusal) refuse(`${e.message}${/Nothing was/.test(e.message) ? "" : " Nothing was kept."}`);
   throw e;
 }
-// One output entry per piece in the journal: its own files, then the files made for the whole job (marked shared).
-for (const pc of pieces) {
-  const files = written.filter((w) => owner.get(w) === pc || owner.get(w) === undefined).map((w) => ({ name: w, ...(owner.get(w) ? {} : { shared: true }) }));
-  recordOutput(pc.design, dir!, files, who);
+function finishRun(dir: string): void {
+  try {
+    // One output entry per piece: its own files, then the files made for the whole job (marked shared).
+    for (const pc of pieces) {
+      const files = written.filter((w) => owner.get(w) === pc || owner.get(w) === undefined).map((w) => ({ name: w, ...(owner.get(w) ? {} : { shared: true }) }));
+      recordOutput(pc.design, dir, files, who);
+    }
+  } catch {
+    // The rename already placed all files. Keep the run and report only the folder name.
+    const folder = path.basename(dir);
+    if (asJson) console.log(JSON.stringify({ recordingFailedIn: folder }));
+    else console.error(shopRecordingFailureText(folder));
+    process.exitCode = asJson ? SHOP_RECORDING_FAILED : 1;
+    return;
+  }
+  // Whether each job record reached its backup folder, said every time (QA 2026-12-09, M4).
+  const record: ShopRun = {
+    dir, files: written, notes,
+    journals: [...new Set(pieces.map((pc) => journalFile(jobName(pc.design))))],
+    backups: [...new Set(pieces.map((pc) => jobName(pc.design)))].map((j) => { const b = backupJob(j); return { ok: b.ok, message: b.message }; }),
+  };
+  console.log(asJson ? JSON.stringify(record) : shopRunText(record));
 }
-// Whether each job record reached its backup folder, said every time (QA 2026-12-09, M4).
-const record: ShopRun = {
-  dir: dir!, files: written, notes,
-  journals: [...new Set(pieces.map((pc) => journalFile(jobName(pc.design))))],
-  backups: [...new Set(pieces.map((pc) => jobName(pc.design)))].map((j) => { const b = backupJob(j); return { ok: b.ok, message: b.message }; }),
-};
-console.log(asJson ? JSON.stringify(record) : shopRunText(record));
+finishRun(dir);

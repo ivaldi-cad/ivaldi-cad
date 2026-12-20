@@ -14,10 +14,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { buildDesign, checkDesign, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
 import { failed, runChecks } from "@gerarden-cad/geom";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
+
+export interface StorageFolders { data: string; backup: string | undefined }
+
+// The desktop listener supplies its own folders for the whole request, including async Save and Shop work.
+export const listenerFolders = new AsyncLocalStorage<StorageFolders>();
 
 export const KINDS = ["design", "check", "output", "correction", "customer-change", "approval"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -52,6 +58,8 @@ export interface Change { path: string; from?: unknown; to?: unknown }
 
 /** The data folder: IVALDI_DATA when set, else data/ in the repo. */
 export function dataDir(): string {
+  const folders = listenerFolders.getStore();
+  if (folders) return folders.data;
   const env = process.env.IVALDI_DATA;
   return env && env.trim() ? path.resolve(env) : path.join(ROOT, "data");
 }
@@ -66,6 +74,8 @@ export const DRIVE_BACKUP = path.win32.join("G:\\", "My Drive", "Gerarden Fabric
  * repo, IVALDI_DATA unset). Test and temp folders are never backed up to the Drive.
  */
 export function backupDir(dir: string, platform: string = process.platform): string | undefined {
+  const folders = listenerFolders.getStore();
+  if (folders) return folders.backup;
   const env = process.env.IVALDI_BACKUP?.trim();
   if (env) return env.toLowerCase() === "off" ? undefined : path.resolve(env);
   if (process.env.IVALDI_DATA?.trim()) return undefined;
@@ -237,14 +247,7 @@ function lockJournal(file: string): () => void {
   }
 }
 
-/**
- * Adds one entry to the job's journal on this PC, then copies the journal to
- * the backup folder (backup: a folder, false for none, default backupDir).
- * A failed backup never loses the entry: it is kept here and the miss is
- * reported (inside recording(), in its answer; else as a warning).
- * Refuses, in plain words, anything the journal must not keep.
- */
-export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: string | false | undefined = backupDir(dir)): Entry {
+function validateRecord(e: Omit<Entry, "at" | "prev">): void {
   if (!KINDS.includes(e.kind)) throw new Refusal(`"${String(e.kind)}" is not something the journal keeps. Kinds: ${KINDS.join(", ")}.`);
   if (typeof e.by !== "string" || !e.by.trim()) throw new Refusal(`Say who: "by" must name the person (for example "Brandon").`);
   if (typeof e.why !== "string" || !e.why.trim()) throw new Refusal(`Say why: "why" must give the reason in a few words.`);
@@ -253,21 +256,37 @@ export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: s
   }
   const hit = moneyKey(e.data, "data");
   if (hit) throw new Refusal(`The journal never keeps money: "${hit}" looks like a cost, rate, margin, price, markup or labour figure. Money is kept on the pricing side only.`);
+}
+
+function recordLine(e: Omit<Entry, "at" | "prev">, at: string, prev: string) {
+  const entry: Entry = {
+    at, kind: e.kind, job: e.job, item: e.item, version: e.version, by: e.by.trim(), why: e.why.trim(), data: e.data ?? {}, prev,
+  };
+  const line = JSON.stringify(entry);
+  if (line.includes(EM_DASH)) throw new Refusal(`The journal follows the house rule: no em dash. Use a plain hyphen instead.`);
+  return { entry, line };
+}
+
+/**
+ * Adds one entry to the job's journal on this PC, then copies the journal to
+ * the backup folder (backup: a folder, false for none, default backupDir).
+ * A failed backup never loses the entry: it is kept here and the miss is
+ * reported (inside recording(), in its answer; else as a warning).
+ * Refuses, in plain words, anything the journal must not keep.
+ */
+export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: string | false | undefined = backupDir(dir)): Entry {
+  validateRecord(e);
   const file = journalFile(e.job, dir);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const unlock = lockJournal(file);
   let entry: Entry;
   try {
     const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-    entry = {
-      at: new Date().toISOString(), kind: e.kind, job: e.job, item: e.item, version: e.version, by: e.by.trim(), why: e.why.trim(), data: e.data ?? {},
-      prev: sha256(linesOf(before).at(-1)?.l ?? ""),
-    };
-    const line = JSON.stringify(entry);
-    if (line.includes(EM_DASH)) throw new Refusal(`The journal follows the house rule: no em dash. Use a plain hyphen instead.`);
+    const prepared = recordLine(e, new Date().toISOString(), sha256(linesOf(before).at(-1)?.l ?? ""));
+    entry = prepared.entry;
     // A last line cut short (the power went mid-write) is closed first, so the new entry is a line of its own (M2).
     const guard = before && !before.endsWith("\n") ? "\n" : "";
-    fs.appendFileSync(file, guard + line + "\n", { encoding: "utf8", flag: "a" });
+    fs.appendFileSync(file, guard + prepared.line + "\n", { encoding: "utf8", flag: "a" });
   } finally { unlock(); }
   if (held) {
     if (!held.has(file) || backup) held.set(file, backup || false);
@@ -519,12 +538,33 @@ export function recordDesign(input: unknown, who: Who, dir = dataDir(), from?: D
   if (last && lastData?.sha256 === h) return { entry: last, recorded: false };
   const clash = all.find((e) => e.version === design.version && shaOf(e) !== h);
   if (clash) throw new Refusal(`${design.item} ${design.version} is already in the job record for "${job}" (${clash.at}, by ${clash.by}) as a different design. A version is one design: give this one a new version.`);
-  const data: Record<string, unknown> = { sha256: h, design };
+  return { entry: record(designRecord(design, who, h, from, lastData), dir), recorded: true };
+}
+
+function designRecord(design: Design, who: Who, sha256: string, from?: Design, last?: { design: Design }): Omit<Entry, "at" | "prev"> {
+  const data: Record<string, unknown> = { sha256, design };
   if (from) {
     data.from = { version: from.version, sha256: hashOf(from) };
     data.changes = designChanges(from, design);
-  } else if (lastData) data.changes = designChanges(lastData.design, design);
-  return { entry: record({ kind: "design", job, item: design.item, version: design.version, by: who.by, why: who.why, data }, dir), recorded: true };
+  } else if (last) data.changes = designChanges(last.design, design);
+  return { kind: "design", job: jobName(design), item: design.item, version: design.version, by: who.by, why: who.why, data };
+}
+
+/** Validate the deterministic journal payloads before a versioned override removal writes. */
+export function preflightVersionRecords(old: Design, next: Design, who: Who, sourceWho: Who): Omit<Entry, "at" | "prev"> {
+  const validate = (entry: Omit<Entry, "at" | "prev">) => {
+    validateRecord(entry);
+    recordLine(entry, "", "");
+  };
+  const oldHash = hashOf(old);
+  const recorded = versions(jobName(old), old.item).map((entry) => entry.data as { sha256: string; design: Design });
+  if (!recorded.some((data) => data.sha256 === oldHash)) {
+    validate(designRecord(old, sourceWho, oldHash, undefined, recorded.at(-1)));
+  }
+  validate(designRecord(next, who, hashOf(next), old));
+  const check = checkRecord(next, who.by);
+  validate(check);
+  return check;
 }
 
 /**
@@ -533,6 +573,10 @@ export function recordDesign(input: unknown, who: Who, dir = dataDir(), from?: D
  * with the refusal or the failing checks.
  */
 export function recordCheck(input: unknown, by: string, dir = dataDir()): Entry {
+  return record(checkRecord(input, by), dir);
+}
+
+function checkRecord(input: unknown, by: string): Omit<Entry, "at" | "prev"> {
   const o = (isObject(input) ? input : {}) as Record<string, unknown>;
   const text = (k: string) => (typeof o[k] === "string" && (o[k] as string).trim() ? (o[k] as string) : undefined);
   const base = { kind: "check" as const, by, why: "Built it and ran the house-rule checks" };
@@ -546,10 +590,10 @@ export function recordCheck(input: unknown, by: string, dir = dataDir()): Entry 
     if (!(err instanceof Refusal)) throw err;
     const [customer, job, item, version] = [text("customer"), text("job"), text("item"), text("version")];
     if (!customer || !job || !item || !version) throw err;
-    return record({ ...base, job: jobName({ customer, job }), item, version, data: { sha256: hashOf(input), result: "fail", refusal: err.message } }, dir);
+    return { ...base, job: jobName({ customer, job }), item, version, data: { sha256: hashOf(input), result: "fail", refusal: err.message } };
   }
   const d = input as Design;
-  return record({ ...base, job: jobName(d), item: d.item, version: d.version, data }, dir);
+  return { ...base, job: jobName(d), item: d.item, version: d.version, data };
 }
 
 /** Records the files made for a piece: each file's name (relative to root), sha256 and size. shared marks a file made for the whole job. */

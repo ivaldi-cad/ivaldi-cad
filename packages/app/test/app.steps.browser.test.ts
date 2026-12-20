@@ -5,14 +5,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
+import { pathToFileURL } from "node:url";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { buildAround, buildDesign, SCHEMA, sketchTools as T, type Design } from "@gerarden-cad/core";
 import { foldedBox } from "@gerarden-cad/core/sheet";
 import { meshBox } from "@gerarden-cad/geom";
+import { looseEnds } from "../../shop/test/dxf-read.ts";
+import { readStep } from "../../brep/test/step-file.ts";
 import type { SolidsAnswer } from "../../server/src/solids.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-steps-"));
@@ -29,6 +33,163 @@ before(async () => {
   browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
 });
 after(async () => { await browser?.close(); server?.close(); fs.rmSync(data, { recursive: true, force: true }); });
+
+test("Shop warns only after a finalized run's output append fails", { timeout: 240000 }, async (t) => {
+  const customer = "Synthetic", job = "Recording Control", item = "Recorded Plate", by = "QA 212";
+  const jobName = `${customer} ${job}`, out = path.join(data, "shop");
+  const final = (n: number) => path.join(out, `${jobName} - Run ${n}`);
+  const display = (n: number) => `shop/${jobName} - Run ${n}`;
+  const log = path.join(data, `journal/${jobName}.jsonl`);
+  const hash = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
+  const inventory = (dir: string) => Object.fromEntries(fs.readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile()).map((e) => {
+      const full = path.join(e.parentPath, e.name), bytes = fs.readFileSync(full);
+      return [path.relative(dir, full).split(path.sep).join("/"), { bytes: bytes.length, sha256: hash(bytes) }];
+    }));
+  const plate = { kind: "plate", name: "Plate", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 };
+  const v1 = { schema: SCHEMA, customer, job, item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [plate] };
+  const oldSaved = "designs/Recording Control.json";
+  fs.mkdirSync(path.join(data, "designs"), { recursive: true });
+  fs.writeFileSync(path.join(data, oldSaved), JSON.stringify(v1));
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  t.after(() => page.close());
+  await page.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+  await page.goto(url);
+  const panel = page.getByRole("region", { name: "Shop files" });
+  async function open(version: string) {
+    await page.getByLabel("Design").selectOption({ label: `${customer}: ${item} ${version} (saved)` });
+    await page.getByRole("button", { name: "Make shop files" }).click();
+    await panel.getByLabel("Your name").fill(by);
+  }
+  async function run(why: string) {
+    await panel.getByLabel("Why").fill(why);
+    const [res] = await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname === "/api/shop", { timeout: 120000 }),
+      panel.getByRole("button", { name: "Make them" }).click(),
+    ]);
+    return { status: res.status(), body: await res.json() };
+  }
+  await open("v1");
+  const first = await run("Ordinary run");
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.dir, display(1));
+  const firstFiles = inventory(final(1));
+  assert.equal(Object.keys(firstFiles).length, 15);
+  await panel.getByRole("region", { name: "Shop results" }).getByText(display(1), { exact: true }).waitFor();
+  assert.equal(await panel.getByRole("alert").count(), 0);
+  await panel.getByRole("button", { name: "Close" }).click();
+  const save = await page.request.post(new URL("api/save", url).href, {
+    data: { from: v1, drawn: [{ ...plate, w: 13 }], params: {}, by, why: "Widen the plate" },
+  });
+  assert.equal(save.status(), 200, await save.text());
+  const { saved } = await save.json() as { saved: string };
+  const original = [oldSaved, saved].map((file) => fs.readFileSync(path.join(data, file)));
+  await page.reload();
+  await open("v2");
+
+  const proof = path.join(data, "recording-fault.json"), preload = path.join(data, "recording-fault.mjs");
+  const tool = path.resolve(import.meta.dirname, "../../../tools/shop-files.ts");
+  fs.writeFileSync(preload, `
+    import assert from "node:assert/strict";
+    import fs from "node:fs";
+    import path from "node:path";
+    import { createHash } from "node:crypto";
+    const expected = ${JSON.stringify({ tool, source: path.join(data, saved), data, out, log, by, jobName, item, final: final(2), proof })};
+    const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
+    const why = arg("--why");
+    if (process.argv[2] && path.resolve(process.argv[1]) === expected.tool &&
+        path.resolve(process.argv[2]) === expected.source && process.env.IVALDI_DATA === expected.data &&
+        arg("--out") === expected.out && arg("--drawn") === expected.by &&
+        ["Before final placement", "Output append fails"].includes(why)) {
+      const rename = fs.renameSync, append = fs.appendFileSync;
+      let moved = false;
+      fs.renameSync = function(from, to) {
+        const result = rename.apply(this, arguments);
+        if (to === expected.final && path.dirname(from) === expected.out &&
+            path.basename(from).startsWith(expected.jobName + " - partial ")) {
+          assert.equal(fs.existsSync(from), false);
+          assert.equal(fs.realpathSync(to), path.join(fs.realpathSync(expected.out), path.basename(expected.final)));
+          moved = true;
+        }
+        return result;
+      };
+      fs.appendFileSync = function(file, line, opts) {
+        if (file === expected.log && opts?.flag === "a") {
+          const entry = JSON.parse(line);
+          if (entry.job === expected.jobName && entry.item === expected.item && entry.version === "v2" && entry.by === expected.by) {
+            if (why === "Before final placement" && entry.kind === "check") {
+              assert.equal(moved, false);
+              assert.equal(fs.existsSync(expected.final), false);
+              throw new Error("ITEM212_TEST_EXCEPTION_CHECK_APPEND");
+            }
+            if (why === "Output append fails" && entry.kind === "output" && entry.why === why) {
+              assert.equal(moved, true);
+              assert.equal(entry.data.files.length, 15);
+              for (const f of entry.data.files) {
+                const bytes = fs.readFileSync(path.join(expected.final, f.name));
+                assert.deepEqual([bytes.length, createHash("sha256").update(bytes).digest("hex")], [f.bytes, f.sha256]);
+              }
+              fs.writeFileSync(expected.proof, line, { flag: "wx" });
+              throw new Error("ITEM212_TEST_EXCEPTION_OUTPUT_APPEND");
+            }
+          }
+        }
+        return append.apply(this, arguments);
+      };
+    }
+  `);
+  const opts = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = `${opts ?? ""} --import=${pathToFileURL(preload).href}`.trim();
+  t.after(() => { if (opts === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = opts; });
+
+  const prefix = fs.readFileSync(log, "utf8");
+  const early = await run("Before final placement");
+  assert.equal(early.status, 500);
+  assert.deepEqual(Object.keys(early.body).sort(), ["ok", "refusal"]);
+  await panel.getByRole("alert").filter({ hasText: /^Not made:/ }).waitFor();
+  assert.deepEqual(fs.readdirSync(out), [path.basename(final(1))]);
+  assert.ok(fs.readFileSync(log, "utf8") === prefix, "the early failure leaves the journal bytes intact");
+  const late = await run("Output append fails");
+  assert.equal(late.status, 500);
+  const pending = JSON.parse(fs.readFileSync(proof, "utf8"));
+  const kept = inventory(final(2));
+  assert.equal(Object.keys(kept).length, 15);
+  assert.deepEqual(fs.readdirSync(out).sort(), [path.basename(final(1)), path.basename(final(2))]);
+  const afterFailure = fs.readFileSync(log, "utf8");
+  assert.ok(afterFailure.startsWith(prefix));
+  const check = JSON.parse(afterFailure.slice(prefix.length));
+  assert.deepEqual([check.kind, check.version, check.by], ["check", "v2", by]);
+  assert.equal(check.data.failed.length, 0);
+  assert.equal(pending.prev, hash(afterFailure.trimEnd().split("\n").at(-1)!));
+  assert.deepEqual(late.body, { ok: false, recordingFailedIn: display(2) });
+  const alert = panel.getByRole("alert");
+  await alert.getByText(display(2), { exact: true }).waitFor();
+  assert.equal(await alert.innerText(), `Shop files were written to ${display(2)}. The job history entry could not be confirmed. Retrying creates a new run.`);
+  assert.equal(await panel.getByRole("region", { name: "Shop results" }).count(), 0);
+  assert.equal(await panel.locator("a, [download]").count(), 0);
+
+  const retry = await run("Retry output");
+  assert.equal(retry.status, 200, JSON.stringify(retry.body));
+  assert.equal(retry.body.dir, display(3));
+  assert.deepEqual(fs.readdirSync(out).filter((name) => name.startsWith(jobName)).sort(),
+    [1, 2, 3].map((n) => path.basename(final(n))));
+  await panel.getByRole("region", { name: "Shop results" }).getByText(display(3), { exact: true }).waitFor();
+  assert.equal(await alert.count(), 0);
+  assert.deepEqual(inventory(final(1)), firstFiles);
+  assert.deepEqual(inventory(final(2)), kept);
+  assert.deepEqual([oldSaved, saved].map((file) => fs.readFileSync(path.join(data, file))), original);
+  const afterRetry = fs.readFileSync(log, "utf8");
+  assert.ok(afterRetry.startsWith(afterFailure));
+  const lines = afterRetry.trimEnd().split("\n");
+  const entries = lines.map((line) => JSON.parse(line));
+  for (let i = 1; i < lines.length; i++) assert.equal(entries[i].prev, hash(lines[i - 1]!));
+  const [retryCheck, output] = afterRetry.slice(afterFailure.length).trimEnd().split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual([retryCheck.kind, output.kind, output.version, output.by, output.why], ["check", "output", "v2", by, "Retry output"]);
+  assert.equal(output.data.sha256, pending.data.sha256);
+  assert.equal(output.data.sha256, retryCheck.data.sha256);
+  assert.deepEqual(Object.fromEntries(output.data.files.map(({ name, bytes, sha256 }: { name: string; bytes: number; sha256: string }) =>
+    [name, { bytes, sha256 }])), inventory(final(3)));
+});
 
 test("flange revisions with the same part ID cannot bleed across designs or an in-flight Save", async (t) => {
   const source = JSON.parse(fs.readFileSync(new URL("../../core/test/old-files/6-flanges.json", import.meta.url), "utf8"));
@@ -150,7 +311,7 @@ test("flange revisions with the same part ID cannot bleed across designs or an i
     const saveGate = new Promise<void>((resolve) => { releaseSave = resolve; });
     await page.route("**/api/save", async (route) => {
       await saveGate;
-      await route.fulfill({ status: 409, json: { ok: false, refusal: "Synthetic refusal before writing." } });
+      await route.fulfill({ status: 400, json: { ok: false, refusal: "Synthetic refusal before writing." } });
     }, { times: 1 });
     const refused = page.waitForResponse((response) => response.url().endsWith("/api/save"));
     try {
@@ -166,9 +327,9 @@ test("flange revisions with the same part ID cannot bleed across designs or an i
       releaseSave();
     }
     const rejection = await refused;
-    assert.equal(rejection.status(), 409);
+    assert.equal(rejection.status(), 400);
     assert.equal(rejection.request().postDataJSON().from.item, b.item);
-    await page.getByRole("alert").filter({ hasText: "Not saved: Synthetic refusal before writing." }).waitFor();
+    await page.getByRole("alert").and(page.getByText("Save refused. Synthetic refusal before writing.", { exact: true })).waitFor();
     assert.equal(await picker.isEnabled(), true);
     assert.match((await picker.locator("option:checked").textContent())!, /Flange Beta v2/);
     assert.equal(await widthBox.inputValue(), "18");
@@ -198,7 +359,7 @@ test("flange revisions with the same part ID cannot bleed across designs or an i
     assert.ok(checked.ok());
     const afterRetry = (await checked.json()) as { design: Design }[];
     assert.deepEqual(afterRetry.filter(({ design }) => design.item === b.item).map(({ design }) => design.version).sort(), ["v1", "v2", "v3"]);
-    t.diagnostic("Beta Save refused with HTTP 409 and no new files. Retry saved Beta v3 with HTTP 200.");
+    t.diagnostic("Beta Save refused with HTTP 400 and no new files. Retry saved Beta v3 with HTTP 200.");
     await picker.locator("option:checked").filter({ hasText: "Flange Beta v3" }).waitFor({ state: "attached" });
     await flat.getByRole("img", { name: /Base, 18 × 7.392 in/ }).waitFor();
     await page.close();
@@ -712,6 +873,472 @@ test("a saved flange version reopens on the timeline and makes its Shop flat pat
   } finally { await p.close(); }
 });
 
+test("Shop laser DXF matches the edited flange width after Save and fresh reopen", async (t) => {
+  const item = "Edited Flange Control", customer = "Synthetic", job = "Nominal Bend";
+  const by = "Test", saveWhy = "Widen the tray", shopWhy = "Check the developed laser blank";
+  const plate = { kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 } as const;
+  const lip = { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: 2, angle: 90, way: "up" } as const;
+  const initial = { schema: SCHEMA, customer, job, item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [plate, lip] };
+  const original = Buffer.from(JSON.stringify(initial));
+  const originalFile = path.join(data, "designs", `${item}.json`);
+  fs.mkdirSync(path.dirname(originalFile), { recursive: true });
+  fs.writeFileSync(originalFile, original);
+
+  async function open<T>(version: string, width: number, check: (page: Page) => Promise<T>) {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+    try {
+      await page.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+      await page.goto(url);
+      await page.getByLabel("Design").selectOption({ label: `${customer}: ${item} ${version} (saved)` });
+      await page.locator(`.timeline [data-step="Tray"][data-state="built"][title*="${width} x 6"]`).waitFor();
+      await page.locator('.timeline [data-step="Lip"][data-state="built"]').waitFor();
+      return await check(page);
+    } finally { await page.close(); }
+  }
+
+  const matches = (endpoint: string) => (response: { url(): string }) => new URL(response.url()).pathname === endpoint;
+  const saved = await open("v1", 12, async (page) => {
+    await page.locator('.timeline [data-step="Tray"]').press("Enter");
+    const width = page.getByLabel("Width", { exact: true });
+    assert.equal(await width.inputValue(), "12");
+    await width.fill("13");
+    await width.press("Enter");
+    await page.getByRole("button", { name: "Update the part" }).press("Enter");
+    await page.locator('.timeline [data-step="Tray"][data-state="built"][title*="13 x 6"]').waitFor();
+    await page.getByLabel("Your name").fill(by);
+    await page.getByLabel("Why").fill(saveWhy);
+    const [response] = await Promise.all([
+      page.waitForResponse(matches("/api/save")),
+      page.getByRole("button", { name: "Save as next version" }).press("Enter"),
+    ]);
+    assert.equal(response.status(), 200, await response.text());
+    const savedPath = (await response.json() as { saved: string }).saved;
+    assert.match(savedPath, /^designs\//);
+    await page.getByRole("status").filter({ hasText: /^Saved v2 / }).waitFor();
+    return savedPath;
+  });
+  assert.deepEqual(fs.readFileSync(originalFile), original);
+
+  await open("v2", 13, async (page) => {
+    const catalogue = async () => {
+      const response = await page.request.get(new URL("api/designs", url).href);
+      assert.ok(response.ok());
+      return (await response.json() as { saved?: string; design: Design }[]).filter(({ design }) => design.item === item);
+    };
+    const versions = await catalogue();
+    assert.deepEqual(versions.map(({ design }) => design.version).sort(), ["v1", "v2"]);
+    const successor = { ...initial, version: "v2", drawn: [{ ...plate, w: 13 }, lip] };
+    assert.deepEqual(versions.find((entry) => entry.saved === saved)?.design.drawn, successor.drawn);
+    const successorFile = path.join(data, saved);
+    const successorBytes = fs.readFileSync(successorFile);
+
+    await page.getByRole("button", { name: "Make shop files" }).click();
+    const panel = page.getByRole("region", { name: "Shop files" });
+    await panel.getByLabel("Your name").fill(by);
+    await panel.getByLabel("Why").fill(shopWhy);
+    const [response] = await Promise.all([
+      page.waitForResponse(matches("/api/shop"), { timeout: 120000 }),
+      panel.getByRole("button", { name: "Make them" }).click(),
+    ]);
+    assert.equal(response.status(), 200, await response.text());
+    assert.deepEqual(response.request().postDataJSON(), { saved, by, why: shopWhy });
+    const { dir, files } = await response.json() as { dir: string; files: string[] };
+    const note = `This Shop run includes the developed laser DXF for ${item} and omits its 3D exports and drawing sets.`;
+    await panel.getByText(note, { exact: true }).waitFor();
+    assert.equal(dir, `shop/${customer} ${job} - Run 1`);
+    const run = path.join(data, dir);
+    const diskFiles = fs.readdirSync(run, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+      .map((entry) => path.relative(run, path.join(entry.parentPath, entry.name)).split(path.sep).join("/")).sort();
+    assert.deepEqual(diskFiles, files.map((file) => file.replaceAll("\\", "/")).sort());
+    const laser = "Laser/Tray 13 x 7.8923 - 16ga - QTY 1.dxf";
+    assert.deepEqual(diskFiles.filter((file) => file.endsWith(".dxf")), [laser]);
+    assert.ok(diskFiles.includes("Laser/ProNest_Part_List.csv"));
+    assert.ok(diskFiles.some((file) => /^Laser\/.*Laser DXFs\.zip$/.test(file)));
+    const snapshot = diskFiles.find((file) => /^Exports\/.*\.design\.json$/.test(file));
+    assert.ok(snapshot);
+    const exported = JSON.parse(fs.readFileSync(path.join(run, snapshot), "utf8")) as Design;
+    assert.equal(exported.version, "v2");
+    assert.deepEqual(exported.drawn, successor.drawn);
+    assert.ok(diskFiles.every((file) => !/\.(svg|step|stp|glb|stl)$|^Drawings\//i.test(file)));
+
+    const bytes = fs.readFileSync(path.join(run, laser));
+    const dxf = bytes.toString("utf8");
+    assert.match(dxf, /\r\n9\r\n\$INSUNITS\r\n70\r\n1\r\n/);
+    assert.match(dxf, /Published bend defaults.*published numbers, not calibrated/);
+    const records = dxf.split("0\r\nSECTION\r\n2\r\nENTITIES\r\n")[1]!
+      .split("0\r\nENDSEC\r\n")[0]!.trimEnd().split("\r\n");
+    const entities: { type: string; groups: Map<string, string> }[] = [];
+    for (let i = 0; i < records.length; i += 2) {
+      const [code, value] = [records[i]!, records[i + 1]!];
+      if (code === "0") entities.push({ type: value, groups: new Map() });
+      else entities.at(-1)!.groups.set(code, value);
+    }
+    const cut = entities.filter(({ groups }) => groups.get("8") === "0");
+    const bend = entities.filter(({ groups }) => groups.get("8") === "BEND");
+    assert.equal(entities.length, cut.length + bend.length);
+    assert.ok(cut.length >= 4 && cut.every(({ type }) => type === "LINE"));
+    assert.deepEqual(looseEnds(dxf, "0"), []);
+    const endpoints = ({ groups }: (typeof entities)[number]) => ["10", "20", "11", "21"].map((code) => Number(groups.get(code)));
+    const xs = cut.flatMap((line) => [endpoints(line)[0]!, endpoints(line)[2]!]);
+    const ys = cut.flatMap((line) => [endpoints(line)[1]!, endpoints(line)[3]!]);
+    const [left, bottom, right, top] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+
+    // Published steel 16ga defaults, in inches. Physical shop calibration is still pending.
+    // At 90 degrees, outside setback is R + T and allowance is the neutral-axis quarter arc.
+    const thickness = 0.0598, radius = 0.0598, k = 0.4;
+    const deduction = 2 * (radius + thickness) - Math.PI / 2 * (radius + k * thickness);
+    const flatHeight = 6 + 2 - deduction;
+    const bendY = 2 - deduction / 2; // From the outer flange edge to the neutral-axis midpoint.
+    const near = (actual: number, expected: number) =>
+      assert.ok(Math.abs(actual - expected) < 0.000002, `${actual} in vs ${expected} in`);
+    near(left, -6.5);
+    near(right, 6.5);
+    near(bottom, -flatHeight / 2);
+    near(top, flatHeight / 2);
+    assert.deepEqual(bend.map(({ type }) => type).sort(), ["LINE", "TEXT"]);
+    const [ax, ay, bx, byEnd] = endpoints(bend.find(({ type }) => type === "LINE")!);
+    near(ax!, -6.5);
+    near(bx!, 6.5);
+    near(ay!, bendY - flatHeight / 2);
+    near(byEnd!, bendY - flatHeight / 2);
+    assert.equal(bend.find(({ type }) => type === "TEXT")!.groups.get("1"), "UP 90");
+
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const journal = fs.readFileSync(path.join(data, "journal/Synthetic Nominal Bend.jsonl"), "utf8").trim().split("\n")
+      .map((line) => JSON.parse(line) as { kind: string; item: string; version: string; by: string; why: string;
+        data: { from?: { version: string }; files?: { name: string; bytes: number; sha256: string }[] } });
+    assert.deepEqual(journal.map(({ kind, item: recordedItem, version }) => [kind, recordedItem, version]), [
+      ["design", item, "v1"], ["design", item, "v2"], ["check", item, "v2"],
+      ["check", item, "v2"], ["output", item, "v2"],
+    ]);
+    assert.equal(journal[1]!.data.from?.version, "v1");
+    assert.deepEqual([journal[1]!.by, journal[1]!.why], [by, saveWhy]);
+    const output = journal.at(-1)!;
+    assert.deepEqual([output.by, output.why], [by, shopWhy]);
+    const recorded = output.data.files?.find(({ name }) => name === laser);
+    assert.deepEqual([recorded?.bytes, recorded?.sha256], [bytes.length, sha256]);
+    assert.deepEqual(await catalogue(), versions);
+    assert.deepEqual(fs.readFileSync(originalFile), original);
+    assert.deepEqual(fs.readFileSync(successorFile), successorBytes);
+    t.diagnostic(JSON.stringify({ saved, dir, files: diskFiles, laser, sha256, envelope: [left, bottom, right, top], bend: [ax, ay, bx, byEnd] }));
+  });
+});
+
+test("Shop artifacts follow an ordinary plate width edit across Save and catalogue reopen", async (t) => {
+  const customer = "Synthetic", job = "Plate Parity", item = "Width Control";
+  const by = "Test", saveWhy = "Widen the plate", shopWhy = "Verify shop dimensions";
+  const plate = { kind: "plate", name: "Plate", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 } as const;
+  const initial = { schema: SCHEMA, customer, job, item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [plate] };
+  const original = Buffer.from(JSON.stringify(initial));
+  const originalPath = "designs/Width Control.json";
+  fs.mkdirSync(path.join(data, "designs"), { recursive: true });
+  fs.writeFileSync(path.join(data, originalPath), original);
+
+  async function open<T>(version: string, width: number, check: (page: Page) => Promise<T>) {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+    try {
+      await page.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+      await page.goto(url);
+      await page.getByLabel("Design").selectOption({ label: `${customer}: ${item} ${version} (saved)` });
+      await page.locator(`.timeline [data-step="Plate"][data-state="built"][title*="${width} x 6"]`).waitFor();
+      return await check(page);
+    } finally { await page.close(); }
+  }
+  const matches = (endpoint: string) => (response: { url(): string }) => new URL(response.url()).pathname === endpoint;
+  const jobName = `${customer} ${job}`;
+  const basename = (version: string) => `${customer} - ${item} ${version}`;
+  const laserName = (width: number) => `Plate ${width} x 6 - 16ga - QTY 1.dxf`;
+  const normalized = (f: string) => f.replaceAll("\\", "/");
+  const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+  const inventory = (dir: string) => fs.readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile()).map((entry) => normalized(path.relative(dir, path.join(entry.parentPath, entry.name)))).sort();
+
+  async function shop(page: Page, saved: string, version: string, width: number, number: number) {
+    await page.getByRole("button", { name: "Make shop files" }).click();
+    const panel = page.getByRole("region", { name: "Shop files" });
+    await panel.getByLabel("Your name").fill(by);
+    await panel.getByLabel("Why").fill(shopWhy);
+    const [response] = await Promise.all([
+      page.waitForResponse(matches("/api/shop"), { timeout: 120000 }),
+      panel.getByRole("button", { name: "Make them" }).click(),
+    ]);
+    assert.equal(response.status(), 200, await response.text());
+    assert.deepEqual(response.request().postDataJSON(), { saved, by, why: shopWhy });
+    const { dir, files, notes } = await response.json() as { dir: string; files: string[]; notes: string[] };
+    assert.deepEqual(notes, []);
+    assert.equal(dir, `shop/${jobName} - Run ${number}`);
+    await panel.getByRole("region", { name: "Shop results" }).getByText(dir, { exact: true }).waitFor();
+    const folder = path.join(data, dir), base = basename(version);
+    const expected = [
+      `Laser/${laserName(width)}`, "Laser/ProNest_Part_List.csv", `Laser/${jobName} - Laser DXFs.zip`,
+      ...["html", "csv", "pdf"].map((ext) => `${jobName} - Saw Cut List.${ext}`),
+      `${base} - Cut List.csv`, `${jobName} - Steel list (Kyle and Tone).csv`, `${jobName} - Buy list (Brandon).csv`,
+      ...["step", "glb", "stl", "design.json"].map((ext) => `Exports/${base}.${ext}`),
+      `Drawings/${base} - Shop Drawing (QTY 1).pdf`, `Drawings/${base} - Customer Approval.pdf`,
+    ].sort();
+    assert.deepEqual(files.map(normalized).sort(), expected);
+    assert.deepEqual(inventory(folder), expected);
+    const text = (name: string) => fs.readFileSync(path.join(folder, name), "utf8");
+    const exported = JSON.parse(text(`Exports/${base}.design.json`)) as Design;
+    assert.deepEqual([exported.customer, exported.job, exported.item, exported.version, exported.qty, exported.drawn],
+      [customer, job, item, version, 1, [{ ...plate, w: width }]]);
+    const pdfReader = path.resolve(import.meta.dirname, "../../../tools/pdf_text.py");
+    const pdfFiles = expected.filter((f) => f.startsWith("Drawings/"));
+    const [approval, drawing] = JSON.parse(execFileSync("python", [pdfReader, ...pdfFiles.map((f) => path.join(folder, f))],
+      { encoding: "utf8" })) as { title: string; sizes: number[][]; pages: string[] }[];
+    assert.ok(approval && drawing);
+    const dxf = text(`Laser/${laserName(width)}`);
+    const records = dxf.split("0\r\nSECTION\r\n2\r\nENTITIES\r\n")[1]!
+      .split("0\r\nENDSEC\r\n")[0]!.trimEnd().split("\r\n");
+    const entities: { type: string; groups: Map<string, string> }[] = [];
+    for (let i = 0; i < records.length; i += 2) {
+      const [code, value] = [records[i]!, records[i + 1]!];
+      if (code === "0") entities.push({ type: value, groups: new Map() });
+      else entities.at(-1)!.groups.set(code, value);
+    }
+    const contour = entities.map(({ type, groups }) => ({
+      type, layer: groups.get("8"),
+      ends: [["10", "20", "30"], ["11", "21", "31"]].map((codes) => codes.map((code) => Number(groups.get(code))).join(",")).sort().join(" -> "),
+    })).sort((a, b) => a.ends.localeCompare(b.ends));
+    const step = readStep(text(`Exports/${base}.step`));
+    const cut = text(`${base} - Cut List.csv`).trim().split(/\r?\n/).filter((line) => line.startsWith("Laser,"));
+    const parts = text("Laser/ProNest_Part_List.csv").trim().split(/\r?\n/);
+    const bytes = new Map(expected.map((f) => [f, fs.readFileSync(path.join(folder, f))]));
+    return { dir, folder, bytes, step, dxf, contour, cut, parts, approval, drawing };
+  }
+
+  const { v1, saved } = await open("v1", 12, async (page) => {
+    const v1 = await shop(page, originalPath, "v1", 12, 1);
+    await page.getByRole("region", { name: "Shop files" }).getByRole("button", { name: "Close" }).click();
+    await page.locator('.timeline [data-step="Plate"]').press("Enter");
+    const width = page.getByLabel("Width", { exact: true });
+    assert.equal(await width.inputValue(), "12");
+    await width.fill("13");
+    await width.press("Enter");
+    await page.getByRole("button", { name: "Update the part" }).press("Enter");
+    await page.locator('.timeline [data-step="Plate"][data-state="built"][title*="13 x 6"]').waitFor();
+    await page.getByLabel("Your name").fill(by);
+    await page.getByLabel("Why").fill(saveWhy);
+    const [response] = await Promise.all([
+      page.waitForResponse(matches("/api/save")),
+      page.getByRole("button", { name: "Save as next version" }).press("Enter"),
+    ]);
+    assert.equal(response.status(), 200, await response.text());
+    await page.getByRole("status").filter({ hasText: /^Saved v2 / }).waitFor();
+    const { saved } = await response.json() as { saved: string };
+    assert.equal(saved, `designs/${customer}/${job}/${item} v2.json`);
+    return { v1, saved };
+  });
+  const successor = fs.readFileSync(path.join(data, saved));
+  const v2 = await open("v2", 13, (page) => shop(page, saved, "v2", 13, 2));
+  assert.deepEqual(fs.readFileSync(path.join(data, originalPath)), original);
+  assert.deepEqual(fs.readFileSync(path.join(data, saved)), successor);
+  assert.deepEqual(inventory(v1.folder), [...v1.bytes.keys()]);
+  for (const [name, bytes] of v1.bytes) assert.deepEqual(fs.readFileSync(path.join(v1.folder, name)), bytes, name);
+
+  const journal = fs.readFileSync(path.join(data, "journal/Synthetic Plate Parity.jsonl"), "utf8").trim().split("\n")
+    .map((line) => JSON.parse(line) as { kind: string; item: string; version: string; by: string; why: string;
+      data: { from?: { version: string }; result?: string; files?: { name: string; bytes: number; sha256: string }[] } });
+  assert.deepEqual(journal.map((entry) => [entry.kind, entry.item, entry.version]), [
+    ["design", item, "v1"], ["check", item, "v1"], ["output", item, "v1"],
+    ["design", item, "v2"], ["check", item, "v2"], ["check", item, "v2"], ["output", item, "v2"],
+  ]);
+  assert.deepEqual([journal[3]!.data.from?.version, journal[3]!.by, journal[3]!.why], ["v1", by, saveWhy]);
+  for (const [run, output] of [[v1, journal[2]!], [v2, journal[6]!]] as const) {
+    assert.deepEqual([output.by, output.why], [by, shopWhy]);
+    assert.deepEqual(output.data.files?.map(({ name, bytes, sha256 }) => [name, bytes, sha256]).sort(),
+      [...run.bytes].map(([name, bytes]) => [name, bytes.length, sha256(bytes)]).sort());
+  }
+
+  // Read meaning from the produced files. The top plane starts at (0,0) with Z from 0 to the 16ga thickness.
+  const stepBox = (run: typeof v1) => {
+    assert.equal(run.step.transforms, 0);
+    assert.equal(run.step.products.length, 1);
+    const [solid] = run.step.products;
+    assert.deepEqual(solid!.unit, { name: "INCH", mm: 25.4 });
+    return solid!.box.map((n) => Number(n.toFixed(6)));
+  };
+  const contour = (width: number) => {
+    const x = width / 2;
+    const corners = [[-x, -3], [x, -3], [x, 3], [-x, 3]].map(([a, b]) => `${a},${b},0`);
+    return corners.map((a, i) => ({ type: "LINE", layer: "0",
+      ends: [a, corners[(i + 1) % 4]].sort().join(" -> ") })).sort((a, b) => a.ends.localeCompare(b.ends));
+  };
+  const fields = (run: typeof v1, version: string, width: number) => {
+    const title = basename(version);
+    return [
+      ["STEP geometry", stepBox(run), [0, width, 0, 6, 0, 0.0598]],
+      ["DXF contour", run.contour, contour(width)],
+      ["cut list", run.cut, [`Laser,1,16 ga,${width} x 6,0 holes,Plate`]],
+      ["ProNest parts list", run.parts.slice(1), [`Plate,${laserName(width)},1,Mild steel HRPO,0.0598,1.52,${customer},${job} ${version},,6.000,${width}.000`]],
+      ["drawing width", run.drawing.pages[2]?.split("\n").map((s) => s.trim()).includes(String(width)), true],
+      ["drawing note", run.drawing.pages[2]?.includes(`Plate ${width} x 6: 16ga, raw. QTY 1 PER PIECE, BUILD 1.`), true],
+      ["approval dimensions", run.approval.pages[0]?.includes(`Overall ${width}" W x 6" D x 1/16" H.`), true],
+      ["drawing revision", run.drawing.title, `${title} - Shop Drawing`],
+    ] as const;
+  };
+  for (const [run, version, width] of [[v1, "v1", 12], [v2, "v2", 13]] as const) {
+    t.diagnostic(JSON.stringify({ version, dir: run.dir, files: [...run.bytes.keys()], step: run.step,
+      dxf: run.contour, cut: run.cut, parts: run.parts, drawing: run.drawing.pages.slice(1), approval: run.approval.pages[0] }));
+    assert.match(run.dxf, /\r\n9\r\n\$INSUNITS\r\n70\r\n1\r\n/);
+    assert.deepEqual(looseEnds(run.dxf, "0"), []);
+    assert.equal(run.step.products[0]?.name, `Drawn / Plate ${width} x 6`);
+    assert.equal(run.parts[0], "Part Name,File,Quantity,Material,Thickness (in),Thickness (mm),Customer,Order,Etch Layer,Width (in),Length (in)");
+    assert.deepEqual(run.drawing.sizes, [[1224, 792], [1224, 792], [1224, 792]]);
+    assert.ok(run.drawing.pages.every((page) => page.includes(basename(version)) && page.includes(by)));
+    assert.equal(run.approval.title, `${basename(version)} - Customer Approval`);
+    for (const [name, actual, expected] of fields(run, version, width)) assert.deepEqual(actual, expected, `${version} ${name}`);
+  }
+  // Feed the actual first run to the same acceptance checks used for the successor.
+  for (const [name, actual, expected] of fields(v1, "v2", 13)) {
+    assert.throws(() => assert.deepEqual(actual, expected, name), { code: "ERR_ASSERTION" });
+  }
+});
+
+test("a saved width edit turns the Shop laser outline and its asymmetric bend together", async (t) => {
+  const customer = "Synthetic", job = "DXF Orientation", item = "Orientation Plate", by = "Test";
+  const plate = { kind: "plate", name: "Blank", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 9, h: 6 } as const;
+  const lip = { kind: "flange", name: "Lip", plate: "Blank", edge: "bottom", from: 1, to: 2, height: 2, angle: 90, way: "down" } as const;
+  const original = { schema: SCHEMA, customer, job, item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [plate, lip] };
+  const originalPath = "designs/Orientation Plate.json";
+  const originalBytes = Buffer.from(JSON.stringify(original));
+  fs.mkdirSync(path.join(data, "designs"), { recursive: true });
+  fs.writeFileSync(path.join(data, originalPath), originalBytes);
+
+  const matches = (endpoint: string) => (response: { url(): string }) => new URL(response.url()).pathname === endpoint;
+  async function open(version: string, width: number) {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+    t.after(() => page.close());
+    await page.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    await page.goto(url);
+    await page.getByLabel("Design").selectOption({ label: `${customer}: ${item} ${version} (saved)` });
+    await page.locator(`.timeline [data-step="Blank"][data-state="built"][title*="${width} x 6"]`).waitFor();
+    await page.locator('.timeline [data-step="Lip"][data-state="built"]').waitFor();
+    return page;
+  }
+  async function runShop(page: Page, saved: string, version: string, width: number, runNumber: number) {
+    const why = "Check the laser orientation";
+    await page.getByRole("button", { name: "Make shop files" }).click();
+    const panel = page.getByRole("region", { name: "Shop files" });
+    await panel.getByLabel("Your name").fill(by);
+    await panel.getByLabel("Why").fill(why);
+    const [response] = await Promise.all([
+      page.waitForResponse(matches("/api/shop"), { timeout: 120000 }),
+      panel.getByRole("button", { name: "Make them" }).click(),
+    ]);
+    assert.equal(response.status(), 200, await response.text());
+    assert.deepEqual(response.request().postDataJSON(), { saved, by, why });
+    const { dir, files } = await response.json() as { dir: string; files: string[] };
+    const run = path.join(data, dir);
+    assert.equal(dir, `shop/${customer} ${job} - Run ${runNumber}`);
+    await panel.getByRole("region", { name: "Shop results" }).getByText(dir, { exact: true }).waitFor();
+    const dxfs = files.filter((file) => file.endsWith(".dxf"));
+    assert.equal(dxfs.length, 1);
+    const snapshot = files.find((file) => file.endsWith(".design.json"));
+    assert.ok(snapshot);
+    const exported = JSON.parse(fs.readFileSync(path.join(run, snapshot), "utf8")) as Design;
+    assert.equal(exported.version, version);
+    assert.deepEqual(exported.drawn, [{ ...plate, w: width }, lip]);
+    return { run, dxf: dxfs[0]!, bytes: fs.readFileSync(path.join(run, dxfs[0]!)), files };
+  }
+
+  const first = await open("v1", 9);
+  const before = await runShop(first, originalPath, "v1", 9, 1);
+  const originalOutputs = before.files.map((file) => fs.readFileSync(path.join(before.run, file)));
+  await first.getByRole("region", { name: "Shop files" }).getByRole("button", { name: "Close" }).click();
+  await first.locator('.timeline [data-step="Blank"]').press("Enter");
+  const width = first.getByLabel("Width", { exact: true });
+  assert.equal(await width.inputValue(), "9");
+  await width.fill("7");
+  await width.press("Enter");
+  await first.getByRole("button", { name: "Update the part" }).press("Enter");
+  await first.locator('.timeline [data-step="Blank"][data-state="built"][title*="7 x 6"]').waitFor();
+  await first.getByLabel("Your name").fill(by);
+  await first.getByLabel("Why").fill("Narrow the blank across its developed height");
+  const [save] = await Promise.all([
+    first.waitForResponse(matches("/api/save")),
+    first.getByRole("button", { name: "Save as next version" }).press("Enter"),
+  ]);
+  assert.equal(save.status(), 200, await save.text());
+  const { saved } = await save.json() as { saved: string };
+  await first.getByRole("status").filter({ hasText: /^Saved v2 / }).waitFor();
+  await first.close();
+  const successorBytes = fs.readFileSync(path.join(data, saved));
+  const reopened = await open("v2", 7);
+  const after = await runShop(reopened, saved, "v2", 7, 2);
+
+  function read(bytes: Buffer) {
+    const dxf = bytes.toString("utf8");
+    assert.match(dxf, /\r\n9\r\n\$ACADVER\r\n1\r\nAC1009\r\n9\r\n\$INSUNITS\r\n70\r\n1\r\n/);
+    assert.match(dxf, /Published bend defaults.*published numbers, not calibrated/);
+    const records = dxf.split("0\r\nSECTION\r\n2\r\nENTITIES\r\n")[1]!
+      .split("0\r\nENDSEC\r\n")[0]!.trimEnd().split("\r\n");
+    const entities: { type: string; groups: Map<string, string> }[] = [];
+    for (let i = 0; i < records.length; i += 2) {
+      const [code, value] = [records[i]!, records[i + 1]!];
+      if (code === "0") entities.push({ type: value, groups: new Map() });
+      else entities.at(-1)!.groups.set(code, value);
+    }
+    const cut = entities.filter(({ groups }) => groups.get("8") === "0");
+    const bend = entities.filter(({ groups }) => groups.get("8") === "BEND");
+    const coordinates = ({ groups }: (typeof entities)[number]) =>
+      ["10", "20", "11", "21"].map((code) => Number(groups.get(code)));
+    assert.equal(entities.length, cut.length + bend.length);
+    assert.ok(cut.every(({ type }) => type === "LINE"));
+    assert.deepEqual(bend.map(({ type }) => type), ["LINE", "TEXT"]);
+    assert.equal(bend[1]!.groups.get("1"), "DOWN 90");
+    return { cut: cut.map(coordinates), bend: coordinates(bend[0]!) };
+  }
+
+  function expected(w: number, turn: boolean) {
+    // From the 90-degree virtual sharp, the outside setback is R + T.
+    // The neutral-axis quarter arc uses R + KT (published 16ga defaults).
+    const thickness = 0.0598, radius = 0.0598, k = 0.4;
+    const setback = radius + thickness;
+    const allowance = Math.PI / 2 * (radius + k * thickness);
+    const halfDeduction = setback - allowance / 2;
+    const extension = lip.height - 2 * halfDeduction;
+    const reliefDepth = setback + thickness;
+    const a = lip.from, b = w - lip.to;
+    // Use the drawn plate's lower left as datum. The edge extends away from
+    // the plate, the two reliefs run inward, and the bend bisects its allowance.
+    const perimeter = [
+      [0, 0], [a - thickness, 0], [a - thickness, reliefDepth], [a, reliefDepth],
+      [a, 0], [a, -extension], [b, -extension], [b, 0], [b, reliefDepth], [b + thickness, reliefDepth],
+      [b + thickness, 0], [w, 0], [w, plate.h], [0, plate.h],
+    ] as const;
+    const midY = (plate.h - extension) / 2;
+    const map = ([x, y]: readonly [number, number]) => turn ? [midY - y, x - w / 2] : [x - w / 2, y - midY];
+    const vertices = perimeter.map(map);
+    return {
+      cut: vertices.map((point, i) => [...point, ...vertices[(i + 1) % vertices.length]!]),
+      bend: [...map([a, halfDeduction]), ...map([b, halfDeduction])],
+    };
+  }
+  const near = (actual: number[], target: number[], label: string) => {
+    assert.equal(actual.length, target.length, label);
+    target.forEach((value, i) => assert.ok(Math.abs(actual[i]! - value) < 1e-6, `${label} coordinate ${i}: ${actual[i]} vs ${value} in`));
+  };
+  const check = (actual: ReturnType<typeof read>, target: ReturnType<typeof expected>) => {
+    near(actual.bend, target.bend, "Bend");
+    assert.equal(actual.cut.length, target.cut.length);
+    target.cut.forEach((line, i) => near(actual.cut[i]!, line, `Cut line ${i + 1}`));
+  };
+  const unturned = read(before.bytes);
+  const turned = read(after.bytes);
+  check(unturned, expected(9, false));
+  check(turned, expected(7, true));
+  assert.throws(() => check(unturned, expected(7, true)), /Bend coordinate/);
+  assert.throws(() => check(turned, expected(7, false)), /Bend coordinate/);
+  assert.deepEqual(fs.readFileSync(path.join(data, originalPath)), originalBytes);
+  assert.deepEqual(fs.readFileSync(path.join(data, saved)), successorBytes);
+  assert.deepEqual(before.files.map((file) => fs.readFileSync(path.join(before.run, file))), originalOutputs);
+  t.diagnostic(JSON.stringify({
+    saved, before: { dxf: before.dxf, ...unturned }, after: { dxf: after.dxf, ...turned },
+    originalOutputHashes: originalOutputs.map((bytes) => createHash("sha256").update(bytes).digest("hex")),
+  }));
+});
+
 test("editing a saved flanged plate keeps its dependencies in order across Save and reopen", async () => {
   const original = fs.readFileSync(new URL("../../core/test/old-files/6-flanges.json", import.meta.url));
   const savedDir = path.join(data, "designs");
@@ -982,7 +1609,9 @@ test("a named flange width refuses zero, saves its formula and rebuilds after se
       save.press("Enter"),
     ]);
     assert.equal(rejected.status(), 400);
-    const refusal = editing.getByRole("alert").filter({ hasText: /^Not saved:.*width and height must be sizes above 0/ });
+    const refusal = editing.getByRole("alert").and(editing.getByText(
+      'Save refused. "Base": the width and height must be sizes above 0. (Named sizes in use: span = 0.)', { exact: true },
+    ));
     await refusal.waitFor();
     t.diagnostic((await refusal.innerText()).trim());
     assert.deepEqual((await catalogue(editing)).map(({ version }) => version), ["v1"]);

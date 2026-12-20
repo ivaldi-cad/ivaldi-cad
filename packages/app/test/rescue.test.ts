@@ -1,7 +1,7 @@
 // Autosave (pain points row 2, 14 Dec 2026): unsaved changes are kept in the browser's own storage as they are made, including the legacy mirror.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DraftStorage, draftScope, keepWork, findWork, dropWork } from "../src/rescue.ts";
+import { DraftStorage, draftScope, encodeWork, keepWork, findWork, dropWork } from "../src/rescue.ts";
 
 const store = (): Storage => {
   const m = new Map<string, string>();
@@ -92,6 +92,55 @@ test("canonical saved content scopes verified fallback and isolates legacy and t
     assert.equal(s.getItem("ivaldi.rescue." + first.unbound), old);
   } finally {
     if (oldStorage) Object.defineProperty(globalThis, "localStorage", oldStorage);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
+
+test("the scoped mirror distinguishes a clear from an absent key and a null value", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const s = store();
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: s });
+  try {
+    const storage = new DraftStorage();
+    const entry = { name: key, saved: "designs/test.json", design: { params: { H: 19, L: 48 } } };
+    const scope = await draftScope(entry);
+    const sibling = await draftScope({ ...entry, design: { params: { H: 20, L: 48 } } });
+    const clearable = new Set(["H"]);
+    const ordinary = { draft: { L: null }, drawn: null };
+    assert.equal(encodeWork(ordinary), JSON.stringify(ordinary));
+    const work = { ...ordinary, draft: { ...ordinary.draft, H: undefined } };
+    const bytes = encodeWork(work);
+    assert.equal(bytes, '{"draft":{"L":null},"drawn":null,"clearedParams":["H"]}');
+    const checkpoint = { slot: scope.slot, id: "writer:1", bytes };
+    s.setItem("ivaldi.rescue." + scope.unbound, bytes);
+    assert.equal(await storage.read(scope, clearable), null, "a legacy slot cannot supply explicit clears");
+    keepWork(s, scope.unbound, ordinary);
+    assert.deepEqual(await storage.read(scope, clearable), { kind: "unbound", work: ordinary });
+
+    assert.equal(await storage.write(checkpoint), false);
+    assert.equal(await storage.reaffirm(checkpoint, scope), false);
+    assert.equal(await storage.read(scope), null, "metadata is required for a clear");
+    assert.equal(await storage.read(sibling, clearable), null);
+    assert.deepEqual(await storage.read(scope, clearable), { kind: "verified", checkpoint, work });
+    for (const clearedParams of [null, "H", [], [0], ["H", "H"], ["H", "D"], ["required"], ["__proto__"], ["constructor"], ["prototype"], ["toString"]]) {
+      const invalid = { ...checkpoint, bytes: JSON.stringify({ ...ordinary, clearedParams }) };
+      assert.equal(await storage.write(invalid), false);
+      assert.equal(await storage.read(scope, clearable), null, invalid.bytes);
+    }
+    for (const bytes of [
+      '{"draft":{"H":null},"drawn":null,"clearedParams":["H"]}',
+      '{"draft":{"H":18},"drawn":null,"clearedParams":["H"]}',
+      '{"draft":{"__proto__":{}},"drawn":null,"clearedParams":["H"]}',
+    ]) {
+      await storage.write({ ...checkpoint, bytes });
+      assert.equal(await storage.read(scope, clearable), null, bytes);
+    }
+    await storage.write(checkpoint);
+    assert.equal(await storage.clear(checkpoint), true);
+    assert.equal(await storage.read(scope, clearable), null, "Discard still blocks the legacy offer");
+    assert.equal(s.getItem("ivaldi.rescue." + scope.slot), JSON.stringify({ ...checkpoint, bytes: null }));
+  } finally {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
     else Reflect.deleteProperty(globalThis, "localStorage");
   }
 });

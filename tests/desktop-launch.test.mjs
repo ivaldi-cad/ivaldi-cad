@@ -1,18 +1,393 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { SCHEMA } from "@gerarden-cad/core";
 import { launch } from "../packages/desktop/launch.mjs";
+import { jobName, journalFile, recordDesign } from "../packages/server/src/journal.ts";
 
-test("the launcher serves the app, and a second launch opens the running one instead of starting another", async () => {
-  let first;
-  try {
-    first = await launch({ port: 0, open: false });
-    assert.match(first.url, /^http:\/\/127\.0\.0\.1:[1-9]\d*$/, "reports the port it really got");
-    const page = await fetch(first.url);
-    assert.equal(page.status, 200);
-    assert.match(await page.text(), /Ivaldi CAD/);
-    const port = Number(new URL(first.url).port);
-    const second = await launch({ port, open: false });
-    assert.equal(second.server, null, "did not start a second server");
-    assert.equal(second.url, first.url);
-  } finally { first?.server.close(); }
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-launch-"));
+  const servers = new Set();
+  const previous = { IVALDI_DATA: process.env.IVALDI_DATA, IVALDI_BACKUP: process.env.IVALDI_BACKUP, PORT: process.env.PORT };
+  t.after(async () => {
+    try {
+      await Promise.all([...servers].filter(server => server.listening).map(close));
+      fs.rmSync(root, { recursive: true, force: true });
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+  const use = (data, backup = "off") => {
+    process.env.IVALDI_DATA = data;
+    process.env.IVALDI_BACKUP = backup;
+  };
+  const folder = name => {
+    const dir = path.join(root, name);
+    fs.mkdirSync(dir);
+    return dir;
+  };
+  const open = async (port = 0, options = {}) => {
+    const result = await launch({ port, open: false, ...options });
+    if (result.server) servers.add(result.server);
+    return result;
+  };
+  return { root, folder, open, use, servers };
+}
+
+const close = server => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+const portOf = result => Number(new URL(result.url).port);
+const refused = /Port \d+ is in use and its data and backup folders could not be verified\. Set PORT in \.env to a free port and try again\./;
+
+test("same-listener reuse requires verified data and backup, and accepts safe aliases", async t => {
+  const { root, folder, open, use } = fixture(t);
+  const a = folder("A"), backup = folder("Backup");
+  use(a, backup);
+  const first = await open();
+  const port = portOf(first);
+  assert.match(first.url, /^http:\/\/127\.0\.0\.1:[1-9]\d*$/);
+  const page = await fetch(first.url);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Ivaldi CAD/);
+  assert.deepEqual(await open(port), { server: null, url: first.url });
+
+  const dataAlias = path.join(root, "Alias"), backupAlias = path.join(root, "BackupAlias");
+  fs.symlinkSync(a, dataAlias, "junction");
+  fs.symlinkSync(backup, backupAlias, "junction");
+  use(dataAlias, backupAlias);
+  assert.deepEqual(await open(port), { server: null, url: first.url });
+
+  use(a, folder("OtherBackup"));
+  await assert.rejects(open(port), refused);
+  use(a);
+  await assert.rejects(open(port), refused);
+  fs.renameSync(backup, path.join(root, "OldBackup"));
+  fs.mkdirSync(backup);
+  use(a, backup);
+  await assert.rejects(open(port), refused);
+  assert.deepEqual(fs.readdirSync(a), []);
+  assert.deepEqual(fs.readdirSync(backup), []);
+});
+
+test("concurrent bind attempts reuse one verified generation, and stale or unrelated listeners refuse", async t => {
+  const { root, folder, open, use, servers } = fixture(t);
+  const a = folder("A");
+  use(a);
+  const reservation = await open();
+  const port = portOf(reservation);
+  await close(reservation.server);
+  const [first, second] = await Promise.all([open(port), open(port)]);
+  const owner = first.server ?? second.server;
+  assert.equal(Number(!!first.server) + Number(!!second.server), 1);
+  assert.equal(first.url, second.url);
+  fs.renameSync(a, path.join(root, "OldA"));
+  fs.mkdirSync(a);
+  await assert.rejects(open(port), refused);
+  await close(owner);
+
+  let requests = 0;
+  const unrelated = http.createServer((_req, res) => { requests++; res.end("<title>Ivaldi CAD</title>"); });
+  servers.add(unrelated);
+  unrelated.listen(port, "127.0.0.1");
+  await once(unrelated, "listening");
+  await assert.rejects(open(port), refused);
+  // A stale Windows slot permits one challenge, never a page request or reuse.
+  assert.equal(requests, process.platform === "win32" ? 1 : 0);
+  await close(unrelated);
+
+  const restart = await open(port);
+  assert.ok(restart.server);
+  assert.deepEqual(await open(port), { server: null, url: restart.url });
+});
+
+test("a new binding allows missing data or backup, and those roots cannot prove reuse", async t => {
+  const { root, folder, open, use } = fixture(t);
+  const missingData = path.join(root, "NewData");
+  use(missingData);
+  const data = await open();
+  await assert.rejects(open(portOf(data)), refused);
+  fs.mkdirSync(missingData);
+  await assert.rejects(open(portOf(data)), refused);
+
+  use(folder("HasData"), path.join(root, "NewBackup"));
+  const backup = await open();
+  await assert.rejects(open(portOf(backup)), refused);
+});
+
+test("cross-process reopening requires both live storage identities", async t => {
+  const { folder, open, use } = fixture(t);
+  const a = folder("A"), b = folder("B"), backup = folder("Backup");
+  use(a, backup);
+  const owner = await open();
+  const program = [
+    "const { launch } = await import(process.env.QA_LAUNCH);",
+    "try { const result = await launch({port: Number(process.env.PORT), open:false});",
+    "console.log(result.url); result.server?.close(); }",
+    "catch (error) { console.error(error.message); process.exitCode = 1; }",
+  ].join("\n");
+  const run = (data, effectiveBackup = backup) => promisify(execFile)(process.execPath, ["--input-type=module", "-e", program], {
+    env: { ...process.env, IVALDI_DATA: data, IVALDI_BACKUP: effectiveBackup, PORT: String(portOf(owner)),
+      QA_LAUNCH: new URL("../packages/desktop/launch.mjs", import.meta.url).href },
+  });
+  const deny = (data, effectiveBackup = backup) => assert.rejects(run(data, effectiveBackup), error =>
+    error.code === 1 && error.stdout === "" && refused.test(error.stderr) &&
+    !error.stderr.includes(data) && !error.stderr.includes(effectiveBackup));
+  if (process.platform === "win32") {
+    assert.equal((await run(a)).stdout.trim(), owner.url);
+    const alias = path.join(path.dirname(a), "BackupAlias");
+    fs.symlinkSync(backup, alias, "junction");
+    assert.equal((await run(a, alias)).stdout.trim(), owner.url);
+  } else await deny(a);
+  await deny(b);
+  await deny(a, folder("WrongBackup"));
+  await deny(a, "OFF");
+  if (process.platform === "win32") {
+    use(a);
+    await close(owner.server);
+    const disabled = await open(portOf(owner));
+    assert.equal((await run(a, "off")).stdout.trim(), disabled.url);
+    await deny(a, backup);
+  }
+  for (const folder of [a, b, backup]) assert.deepEqual(fs.readdirSync(folder), []);
+});
+
+test("Windows owner checks refuse silently and live junctions must still match", async t => {
+  if (process.platform !== "win32") return;
+  const { root, folder, open, use } = fixture(t);
+  const data = folder("Data"), backup = folder("Backup");
+  const alternateData = folder("AlternateData"), alternateBackup = folder("AlternateBackup");
+  const folders = [data, backup, alternateData, alternateBackup];
+  const files = folders.map((dir, index) => {
+    const file = path.join(dir, "owned.txt");
+    fs.writeFileSync(file, `Synthetic fixture ${index}\n`);
+    return file;
+  });
+  const snapshot = () => [folders.map(dir => fs.readdirSync(dir)), files.map(file => fs.readFileSync(file))];
+  const before = snapshot();
+  const dataAlias = path.join(root, "DataAlias"), backupAlias = path.join(root, "BackupAlias");
+  fs.symlinkSync(data, dataAlias, "junction");
+  fs.symlinkSync(backup, backupAlias, "junction");
+  use(dataAlias, backupAlias);
+  const owner = await open();
+  const port = portOf(owner);
+  const program = `
+    import assert from "node:assert/strict";
+    import cp from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    import { promisify } from "node:util";
+    const phase = process.env.QA_OWNER_CHECK;
+    let probes = 0, failures = 0, openers = 0;
+    for (const method of ["execFile", "execFileSync", "spawn", "spawnSync"]) {
+      const original = cp[method];
+      cp[method] = (file, args, options, ...rest) => {
+        if (file === "cmd") {
+          openers++;
+          return { on() { return this; }, unref() {} };
+        }
+        if (options?.env?.IVALDI_DESKTOP_ACL_LEAF !== undefined) {
+          probes++;
+          const fail = phase === "initial" && probes === 1 || phase === "final" && probes === 2 ||
+            phase === "publish" && method.endsWith("Sync");
+          if (fail) {
+            failures++;
+            // Run the actual Get-Item against a nonexistent leaf in the verified directory.
+            const leaf = options.env.IVALDI_DESKTOP_ACL_LEAF + ".stage-" + "f".repeat(64);
+            options = { ...options, env: { ...options.env, IVALDI_DESKTOP_ACL_LEAF: leaf } };
+          }
+        }
+        return original(file, args, options, ...rest);
+      };
+    }
+    cp.execFile[promisify.custom] = (...args) => new Promise((resolve, reject) => {
+      cp.execFile(...args, (error, stdout) => error ? reject(error) : resolve({ stdout }));
+    });
+    syncBuiltinESMExports();
+    const { launch } = await import(process.env.QA_LAUNCH);
+    try {
+      const result = await launch({port: Number(process.env.PORT)});
+      result.server?.close();
+      assert.equal(openers, 1);
+      console.log(result.url);
+    } catch (error) {
+      assert.equal(openers, 0);
+      assert.equal(failures, Number(!!phase));
+      if (phase === "final") assert.equal(probes, 2);
+      console.error(error.message);
+      process.exitCode = 1;
+    }`;
+  const run = phase => promisify(execFile)(process.execPath, ["--input-type=module", "-e", program], {
+    env: { ...process.env, IVALDI_DATA: data, IVALDI_BACKUP: backup, PORT: String(port), QA_OWNER_CHECK: phase,
+      QA_LAUNCH: new URL("../packages/desktop/launch.mjs", import.meta.url).href },
+  });
+  const refusal = `Port ${port} is in use and its data and backup folders could not be verified. Set PORT in .env to a free port and try again.`;
+  const deny = async (phase, message = refusal) => {
+    await assert.rejects(run(phase), error => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stdout, "");
+      assert.equal(error.stderr, message + "\n");
+      return true;
+    });
+    assert.deepEqual(snapshot(), before);
+  };
+  assert.equal((await run("")).stdout.trim(), owner.url);
+  for (const [alias, original, alternate] of [[dataAlias, data, alternateData], [backupAlias, backup, alternateBackup]]) {
+    assert.equal(fs.realpathSync.native(alias), fs.realpathSync.native(original));
+    fs.unlinkSync(alias);
+    fs.symlinkSync(alternate, alias, "junction");
+    assert.equal(fs.realpathSync.native(alias), fs.realpathSync.native(alternate));
+    await deny("");
+    fs.unlinkSync(alias);
+    fs.symlinkSync(original, alias, "junction");
+    assert.equal((await run("")).stdout.trim(), owner.url);
+  }
+  await deny("initial");
+  await deny("final");
+  await close(owner.server);
+  await deny("publish", "The private Ivaldi CAD launcher record could not be verified.");
+});
+
+function seed(root, job, L) {
+  const source = {
+    schema: SCHEMA, customer: "Synthetic", job, item: "Coffee", version: "v1", qty: 1,
+    template: "table.leg@1", params: { kind: "coffee", L, H: 19 }, overrides: [],
+  };
+  const file = path.join(root, "designs", source.customer, job, "Coffee v1.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(source));
+  recordDesign(source, { by: "QA", why: "Synthetic source" });
+  return { source, file, journal: journalFile(jobName(source)) };
+}
+
+const bytes = file => fs.readFileSync(file);
+
+test("overlapping cold launches keep their entry port, data and backup", async t => {
+  const { folder, open, use } = fixture(t);
+  const a = folder("A"), b = folder("B"), aBackup = folder("ABackup"), bBackup = folder("BBackup");
+  use(a, aBackup);
+  const aDesign = seed(a, "Cold routing", 48);
+  const reservation = await open();
+  const port = portOf(reservation);
+  await close(reservation.server);
+  use(b, bBackup);
+  const bDesign = seed(b, "Cold routing", 50);
+  const files = [aDesign.file, bDesign.file, aDesign.journal, bDesign.journal,
+    path.join(aBackup, path.basename(aDesign.journal)), path.join(bBackup, path.basename(bDesign.journal))];
+  const before = files.map(bytes);
+
+  use(a, aBackup);
+  process.env.PORT = String(port);
+  const pendingA = open(0, { port: undefined, rebuild: true });
+  // Both calls capture their environment in the same JS turn, before either build can start.
+  use(b, bBackup);
+  process.env.PORT = "0";
+  const pendingB = open(0, { port: undefined, rebuild: true });
+  const [first, second] = await Promise.all([pendingA, pendingB]);
+
+  const readLength = async ({ url }) => {
+    const response = await fetch(url + "/api/designs");
+    assert.equal(response.status, 200);
+    const designs = await response.json();
+    return designs.find(({ design }) => design.job === "Cold routing")?.design.params.L;
+  };
+  const lengths = await Promise.all([readLength(first), readLength(second)]);
+  assert.deepEqual(files.map(bytes), before);
+  t.diagnostic(JSON.stringify({ requestedA: port, a: first.url, b: second.url, lengths, saveRequests: 0 }));
+  assert.equal(portOf(first), port);
+  assert.notEqual(first.url, second.url);
+  assert.deepEqual(lengths, [48, 50]);
+
+  use(a, bBackup);
+  await assert.rejects(open(port), refused);
+  use(a, aBackup);
+  assert.deepEqual(await open(port), { server: null, url: first.url });
+  use(b, bBackup);
+  assert.deepEqual(await open(portOf(second)), { server: null, url: second.url });
+});
+
+test("a known root replaced during cold start refuses before serving", async t => {
+  const { root, folder, open, use } = fixture(t);
+  const data = folder("Data"), backup = folder("Backup");
+  use(data, backup);
+  const pending = open(0, { rebuild: true });
+  fs.renameSync(backup, path.join(root, "OldBackup"));
+  fs.mkdirSync(backup);
+  await assert.rejects(pending, /The data or backup folder changed while Ivaldi CAD was starting/);
+  assert.deepEqual(fs.readdirSync(data), []);
+  assert.deepEqual(fs.readdirSync(backup), []);
+});
+
+async function save(url, source, L) {
+  const response = await fetch(url + "/api/save", {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: url },
+    body: JSON.stringify({ from: source, params: { L }, by: "QA", why: "Verify desktop routing" }),
+  });
+  const answer = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(answer));
+  assert.equal(answer.saved, `designs/Synthetic/${source.job}/Coffee v2.json`);
+  return answer.saved;
+}
+
+test("A-B-A saves on the intended ports and preserves the originals and other journals", async t => {
+  const { folder, open, use } = fixture(t);
+  const a = folder("A"), b = folder("B"), aBackup = folder("ABackup"), bBackup = folder("BBackup");
+  use(a, aBackup);
+  const aDesign = seed(a, "Desktop routing", 48);
+  const first = await open();
+  use(b, bBackup);
+  const bDesign = seed(b, "Desktop routing", 50);
+  const other = seed(b, "Other job", 48);
+  const originals = [aDesign.file, bDesign.file, other.file].map(bytes);
+  const aBefore = bytes(aDesign.journal), bBefore = bytes(bDesign.journal), otherBefore = bytes(other.journal);
+  const aCopy = path.join(aBackup, path.basename(aDesign.journal));
+  const bCopy = path.join(bBackup, path.basename(bDesign.journal));
+
+  use(a, bBackup);
+  await assert.rejects(open(portOf(first)), refused);
+  assert.deepEqual(bytes(aDesign.journal), aBefore);
+  assert.deepEqual(bytes(aCopy), aBefore);
+  assert.deepEqual(bytes(bDesign.journal), bBefore);
+  assert.deepEqual(bytes(bCopy), bBefore);
+  assert.deepEqual(bytes(other.journal), otherBefore);
+  assert.deepEqual([aDesign.file, bDesign.file, other.file].map(bytes), originals);
+
+  use(b, bBackup);
+  await assert.rejects(open(portOf(first)), refused);
+  const second = await open();
+  assert.notEqual(second.url, first.url);
+  use(a, aBackup);
+  const reopened = await open(portOf(first));
+  assert.deepEqual(reopened, { server: null, url: first.url });
+
+  // Even with the launch environment back on A, the ordinary Save on B uses B.
+  const saved = await save(second.url, bDesign.source, 52);
+  assert.equal(JSON.parse(bytes(path.join(b, saved))).params.L, 52);
+  assert.equal(fs.existsSync(path.join(a, saved)), false);
+  assert.deepEqual(bytes(aDesign.journal), aBefore);
+  assert.deepEqual(bytes(aCopy), aBefore);
+  const bAfter = bytes(bDesign.journal);
+  assert.ok(bAfter.length > bBefore.length);
+  assert.deepEqual(bAfter.subarray(0, bBefore.length), bBefore);
+  assert.deepEqual(bytes(bCopy), bAfter);
+
+  use(b, bBackup);
+  assert.equal(await save(reopened.url, aDesign.source, 54), saved);
+  assert.equal(JSON.parse(bytes(path.join(a, saved))).params.L, 54);
+  assert.equal(JSON.parse(bytes(path.join(b, saved))).params.L, 52);
+  assert.deepEqual(bytes(bDesign.journal), bAfter);
+  assert.deepEqual(bytes(bCopy), bAfter);
+  const aAfter = bytes(aDesign.journal);
+  assert.ok(aAfter.length > aBefore.length);
+  assert.deepEqual(aAfter.subarray(0, aBefore.length), aBefore);
+  assert.deepEqual(bytes(aCopy), aAfter);
+  assert.deepEqual(bytes(other.journal), otherBefore);
+  assert.deepEqual([aDesign.file, bDesign.file, other.file].map(bytes), originals);
+  t.diagnostic(JSON.stringify({ a: first.url, b: second.url, saved, aLength: 54, bLength: 52 }));
 });

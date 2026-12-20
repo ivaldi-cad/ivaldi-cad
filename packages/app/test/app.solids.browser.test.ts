@@ -3,6 +3,7 @@
 // is a step on the timeline, goes out of the view when the timeline is rolled back before it, and saves in the design file.
 import { test, before, after, type TestContext } from "node:test";
 import { spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
@@ -10,9 +11,10 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
-import { chromium, type Browser, type Page, type Request } from "playwright";
-import { SCHEMA, sketchTools as T, worldBox, type Design } from "@gerarden-cad/core";
+import { chromium, type Browser, type BrowserContext, type Page, type Request } from "playwright";
+import { SCHEMA, checkDesign, sketchTools as T, worldBox, type Design } from "@gerarden-cad/core";
 import type { SolidsAnswer } from "../../server/src/solids.ts";
+import { draftScope, type Checkpoint } from "../src/rescue.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-solids-"));
 process.env.IVALDI_DATA = data;
@@ -1206,6 +1208,234 @@ test("C8 upstream sketch edit breaks Hole, then repair survives Save and server 
     assert.deepEqual(events.map((event) => nonReady.listenerCount(event)), listeners);
     t.diagnostic(`Readiness timeout and cleanup took ${Math.round(performance.now() - started)} ms (PID ${pid})`);
   });
+});
+
+test("C8 restores the repair of a saved broken Hole revision and reopens its successor", async (t) => {
+  const customer = "Synthetic", job = "Saved Hole", item = "Saved Hole repair";
+  const by = "Test operator", why = "Restore clearance around the existing Hole";
+  const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+  const sortedJSON = (value: unknown): string => {
+    if (Array.isArray(value)) return "[" + value.map(sortedJSON).join(",") + "]";
+    if (value !== null && typeof value === "object") {
+      const fields = value as Record<string, unknown>;
+      return "{" + Object.keys(fields).sort()
+        .map((key) => JSON.stringify(key) + ":" + sortedJSON(fields[key])).join(",") + "}";
+    }
+    return JSON.stringify(value);
+  };
+  const hash = (design: unknown) => digest(sortedJSON(JSON.parse(JSON.stringify(design))));
+  const fixture = (version: string, width: number) => checkDesign({
+    schema: SCHEMA, customer, job, item, version, qty: 1, template: "blank@1",
+    params: {}, overrides: [], drawn: timelineProbe(width),
+  });
+  const v1 = fixture("v1", 5), v2 = fixture("v2", 2);
+  const folder = path.join("designs", customer, job);
+  const file = (version: string) => path.join(folder, `${item} ${version}.json`);
+  const log = path.normalize("journal/Synthetic Saved Hole.jsonl");
+  const saved = path.join(data, log);
+  fs.mkdirSync(path.join(data, folder), { recursive: true });
+  fs.mkdirSync(path.dirname(saved), { recursive: true });
+  for (const design of [v1, v2]) fs.writeFileSync(path.join(data, file(design.version)), JSON.stringify(design));
+  // Preexisting disk history for the synthetic fixture, with the same JSONL chain the app reads.
+  const historyBase = { kind: "design", job: `${customer} ${job}`, item, by: "Fixture",
+    why: "Synthetic history", at: "2026-01-01T00:00:00.000Z" };
+  const v1Line = JSON.stringify({ ...historyBase, version: "v1", prev: digest(""), data: { design: v1, sha256: hash(v1) } });
+  const v2Line = JSON.stringify({ ...historyBase, version: "v2", prev: digest(v1Line),
+    data: { design: v2, sha256: hash(v2), from: { version: "v1", sha256: hash(v1) } } });
+  const prefix = v1Line + "\n" + v2Line + "\n";
+  fs.writeFileSync(saved, prefix);
+  const snapshot = () => new Map(fs.readdirSync(data, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => {
+      const full = path.join(entry.parentPath, entry.name);
+      return [path.relative(data, full), fs.readFileSync(full)] as const;
+    }));
+  const before = snapshot();
+  const started = performance.now();
+  const phase = (message: string) => t.diagnostic(`${Math.round(performance.now() - started)} ms ${message}`);
+
+  let replayedDrawn: unknown;
+  const replay = async (p: Page, version: string, width: number, action: () => Promise<unknown>) => {
+    const [response] = await Promise.all([p.waitForResponse((r) => {
+      if (!r.url().endsWith("/api/solids")) return false;
+      const { design } = r.request().postDataJSON();
+      return design.item === item && design.version === version &&
+        Object.values(design.drawn[0].locks ?? {}).some((lock) => {
+          const size = lock as { size?: string; value?: number };
+          return size.size === "l1" && size.value === width;
+        });
+    }), action()]);
+    assert.ok(response.ok());
+    replayedDrawn = response.request().postDataJSON().design.drawn;
+    return (await response.json() as SolidsAnswer).solids;
+  };
+  const open = async (p: Page, origin: string, version: string) => {
+    await p.goto(origin);
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: `Synthetic: ${item} ${version} (saved)` });
+  };
+  const check = async (p: Page, solids: SolidsAnswer["solids"], width: number, broken: boolean) => {
+    const states = [
+      ["Primary Block", "built"], ["Independent Block", "built"], ["Rounded Edges", "built"],
+      ["Active Hole", broken ? "broken" : "built"], ["Later Cut", broken ? "waits" : "built"], ["Suppressed Join", "off"],
+    ];
+    for (const [name, state] of states) {
+      const row = p.locator(`.timeline [data-step="${name}"][data-state="${state}"]`);
+      await row.waitFor();
+      if (broken && name === "Active Hole") assert.match((await row.getAttribute("title"))!, /circle o1 does not cut the target part/);
+      if (broken && name === "Later Cut") assert.match((await row.getAttribute("title"))!, /^Not built: step 3 failed first\./);
+    }
+    assert.deepEqual(solids.map((solid) => solid.name).sort(), ["Independent Block", "Primary Block"]);
+    const primary = solids.find((solid) => solid.name === "Primary Block")!;
+    const independent = solids.find((solid) => solid.name === "Independent Block")!;
+    // One-inch extrusion, four rounded corners, one through circle, and a half-inch-deep square cut.
+    const roundedLoss = 4 * 0.25 ** 2 * (1 - Math.PI / 4);
+    const volume = width * 4 - roundedLoss - (broken ? 0 : Math.PI * 0.5 ** 2 + 0.5 ** 3);
+    const near = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-5, `${actual} vs ${expected}`);
+    near(primary.volume, volume);
+    near(independent.volume, 2 * 3 * 2);
+    assert.deepEqual(primary.steps.map(({ sourceName, status }) => [sourceName, status]), [
+      ["Primary Block", "ok"], ["Rounded Edges", "ok"], ["Active Hole", broken ? "broken" : "ok"],
+      ["Later Cut", broken ? "skipped" : "ok"],
+    ]);
+    const readout = p.locator("[data-modelled]");
+    await readout.getByText(`Primary Block: ${volume.toFixed(2)} cu in`, { exact: false }).waitFor();
+    await readout.getByText("Independent Block: 12.00 cu in", { exact: false }).waitFor();
+    phase(`${broken ? "broken" : "built"} width ${width}, volumes ${primary.volume}, ${independent.volume}`);
+    return independent;
+  };
+
+  const entry = server_.designs().find((row) => row.saved?.split("/").join(path.sep) === file("v2"));
+  assert.ok(entry);
+  const { slot } = await draftScope(entry);
+  const editingServer = await start(0);
+  const writes: string[] = [];
+  editingServer.on("request", (req) => {
+    if (req.method === "POST" && /^\/api\/(save|create)$/.test(req.url ?? "")) writes.push(req.url!);
+  });
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-hole-repair-profile-"));
+  const launch = () => chromium.launchPersistentContext(profile, {
+    ...geometryView, args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+  });
+  const readCheckpoint = (p: Page) => p.evaluate(async (slot) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("ivaldi-rescue");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const records = await new Promise<Checkpoint[]>((resolve, reject) => {
+        const tx = db.transaction("drafts"), request = tx.objectStore("drafts").getAll();
+        tx.oncomplete = () => resolve(request.result);
+        tx.onabort = () => reject(tx.error);
+      });
+      return { records, mirror: localStorage.getItem("ivaldi.rescue." + slot) };
+    } finally { db.close(); }
+  }, slot);
+  let context: BrowserContext | undefined;
+  let repaired: SolidsAnswer["solids"];
+  let expected: ReturnType<typeof snapshot>;
+  try {
+    context = await launch();
+    let p = context.pages()[0] ?? await context.newPage();
+    try {
+      const editingUrl = `http://127.0.0.1:${(editingServer.address() as AddressInfo).port}/`;
+      const broken = await replay(p, "v2", 2, () => open(p, editingUrl, "v2"));
+      const independent = await check(p, broken, 2, true);
+      await p.getByRole("tab", { name: /^Sketch/ }).click();
+      const sketch = p.locator('[data-source-sketch="Base Profile"]');
+      await sketch.getByRole("listitem").filter({ hasText: "l1 is 2" }).getByRole("button", { name: /Remove lock/ }).click();
+      await sketch.getByLabel("Lock kind").selectOption("size");
+      await sketch.getByLabel("Lock on").fill("l1");
+      await sketch.getByLabel("Lock value").fill("6");
+      repaired = await replay(p, "v2", 6, () => sketch.getByRole("button", { name: "Add lock" }).click());
+      assert.deepEqual(await check(p, repaired, 6, false), independent);
+      const repairedDrawn = replayedDrawn;
+      const receipt = (page: Page) => page.locator("[data-draft-checkpoint]");
+      const bytes = JSON.stringify({ draft: {}, drawn: repairedDrawn, sizes: null });
+      await p.waitForFunction(({ slot, bytes }) => JSON.parse(localStorage.getItem("ivaldi.rescue." + slot) ?? "null")?.bytes === bytes, { slot, bytes });
+      const id = await receipt(p).getAttribute("data-draft-checkpoint");
+      assert.ok(id);
+      const checkpoint = { slot, id, bytes };
+      const stored = { records: [checkpoint], mirror: JSON.stringify(checkpoint) };
+      assert.deepEqual(await readCheckpoint(p), stored);
+      assert.deepEqual(snapshot(), before);
+      await context.close();
+      context = undefined;
+      context = await launch();
+      p = context.pages()[0] ?? await context.newPage();
+      const stale = await replay(p, "v2", 2, () => open(p, editingUrl, "v2"));
+      assert.deepEqual(await check(p, stale, 2, true), independent);
+      assert.deepEqual(await readCheckpoint(p), stored);
+      const restored = await replay(p, "v2", 6, () => p.getByRole("button", { name: "Restore", exact: true }).click());
+      assert.deepEqual(await check(p, restored, 6, false), independent);
+      assert.deepEqual(restored, repaired);
+      assert.equal(await receipt(p).getAttribute("data-draft-checkpoint"), id);
+      assert.deepEqual(await readCheckpoint(p), stored);
+      assert.deepEqual(snapshot(), before);
+      await p.getByRole("tab", { name: /^Sketch/ }).click();
+      await p.getByLabel("Your name").fill(by);
+      await p.getByLabel("Why").fill(why);
+      const [response] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/api/save")),
+        p.getByRole("button", { name: /^Save as/ }).click(),
+      ]);
+      const answer = await response.json();
+      assert.ok(response.ok() && answer.ok, answer.refusal);
+      assert.deepEqual(response.request().postDataJSON(), { from: v2, params: {}, drawn: repairedDrawn, by, why });
+      assert.deepEqual([answer.from, answer.design.version, path.normalize(answer.saved)], ["v2", "v3", file("v3")]);
+      await p.locator(".sketch .saved").filter({ hasText: /Saved v3/ }).waitFor();
+      const tombstone = { slot, id, bytes: null };
+      const mirror = JSON.stringify(tombstone);
+      await p.waitForFunction(({ slot, mirror }) => localStorage.getItem("ivaldi.rescue." + slot) === mirror, { slot, mirror });
+      assert.deepEqual(await readCheckpoint(p), { records: [tombstone], mirror });
+
+      const savedBytes = fs.readFileSync(path.join(data, file("v3")));
+      assert.deepEqual(JSON.parse(savedBytes.toString()), answer.design);
+      const logBytes = fs.readFileSync(saved);
+      assert.deepEqual(logBytes.subarray(0, Buffer.byteLength(prefix)), Buffer.from(prefix));
+      const added = logBytes.toString().slice(prefix.length).trimEnd().split("\n");
+      assert.equal(added.length, 2);
+      const [revision, checked] = added.map((line) => JSON.parse(line));
+      assert.deepEqual([revision.kind, revision.job, revision.item, revision.version, revision.by, revision.why, revision.prev],
+        ["design", historyBase.job, item, "v3", by, why, digest(v2Line)]);
+      assert.deepEqual(revision.data.from, { version: "v2", sha256: hash(v2) });
+      assert.deepEqual(revision.data.design, answer.design);
+      assert.equal(revision.data.sha256, hash(answer.design));
+      assert.deepEqual([checked.kind, checked.job, checked.item, checked.version, checked.prev, checked.data.sha256],
+        ["check", historyBase.job, item, "v3", digest(added[0]!), revision.data.sha256]);
+      expected = new Map(before).set(file("v3"), savedBytes).set(log, logBytes);
+      assert.deepEqual(snapshot(), expected);
+      assert.deepEqual(writes, ["/api/save"]);
+      phase(`saved v3 from v2 ${revision.data.from.sha256}; successor ${revision.data.sha256}`);
+    } finally {
+      await context?.close();
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => editingServer.close((error) => error ? reject(error) : resolve()));
+    fs.rmSync(profile, { recursive: true, force: true });
+  }
+  assert.equal(editingServer.listening, false);
+  phase("editing listener closed");
+
+  const serverUrl = new URL("../../server/src/server.ts", import.meta.url).href;
+  const restarted = spawn(process.execPath, [...process.execArgv, "--input-type=module", "--eval", `
+    const { start } = await import(${JSON.stringify(serverUrl)});
+    const server = await start(0);
+    process.send(server.address().port);
+  `], { windowsHide: true, stdio: ["ignore", "ignore", "inherit", "ipc"] });
+  await withRestartedServer(restarted, async (port) => {
+    phase("restart listening");
+    const p = await browser.newPage(geometryView);
+    try {
+      const reopened = await replay(p, "v3", 6, () => open(p, `http://127.0.0.1:${port}/`, "v3"));
+      await check(p, reopened, 6, false);
+      assert.deepEqual(reopened, repaired);
+    } finally {
+      await p.close();
+    }
+  });
+  assert.deepEqual(snapshot(), expected);
+  phase("restart reaped; complete file snapshot verified");
 });
 
 test("Timeline waits for current committed replay and recovers after unavailable results", async () => {
