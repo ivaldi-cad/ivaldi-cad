@@ -42,6 +42,54 @@ const shown = (p: Page) => p.locator(".view").getAttribute("data-shown").then(Nu
 // framebuffer. Keep real WebGL and pointer hit testing while reducing SwiftShader work.
 const geometryView = { viewport: { width: 1400, height: 900 }, deviceScaleFactor: 0.5, reducedMotion: "reduce" } as const;
 
+type Control = "Sketch tab" | "rollback marker" | "Fillet OK";
+type ControlState = { exists: boolean; visible: boolean | null; enabled: boolean | null };
+type ControlSample = {
+  captured: number;
+  timerGapMs: number;
+  controls: Partial<Record<Control, ControlState>>;
+  markerAtExtrusion: boolean | null;
+  sketchSelected: boolean | null;
+};
+
+function projectControlSample(payload: unknown, targets: readonly Control[]): ControlSample | undefined {
+  // Read only own data properties. Ignore extras without evaluating accessors or toJSON.
+  const own = (value: unknown, key: string): unknown => {
+    if (!value || typeof value !== "object") return undefined;
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return undefined;
+    return Object.getOwnPropertyDescriptor(value, key)?.value;
+  };
+  const nonnegativeInteger = (value: unknown): value is number =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  const nullableBoolean = (value: unknown): value is boolean | null =>
+    value === null || typeof value === "boolean";
+  try {
+    const captured = own(payload, "captured"), timerGapMs = own(payload, "timerGapMs");
+    const markerAtExtrusion = own(payload, "markerAtExtrusion"), sketchSelected = own(payload, "sketchSelected");
+    if (!nonnegativeInteger(captured) || captured > Date.now() || !nonnegativeInteger(timerGapMs) ||
+        !nullableBoolean(markerAtExtrusion) || !nullableBoolean(sketchSelected)) return undefined;
+
+    const input = own(payload, "controls");
+    const controls: ControlSample["controls"] = {};
+    for (const target of targets) {
+      const state = own(input, target);
+      const exists = own(state, "exists"), visible = own(state, "visible"), enabled = own(state, "enabled");
+      if (exists === false && visible === null && enabled === null) {
+        controls[target] = { exists, visible, enabled };
+      } else if (exists === true && typeof visible === "boolean" && typeof enabled === "boolean") {
+        controls[target] = { exists, visible, enabled };
+      } else {
+        return undefined;
+      }
+    }
+    return { captured, timerGapMs, controls, markerAtExtrusion, sketchSelected };
+  } catch {
+    // A malformed observation cannot affect the action or reach the trace.
+    return undefined;
+  }
+}
+
 function solidsTrace(t: TestContext, name: string) {
   const started = performance.now();
   const ms = () => Math.round(performance.now() - started);
@@ -49,22 +97,41 @@ function solidsTrace(t: TestContext, name: string) {
   const ready = new Map<string, object>();
   const pending = new Map<Request, { page: string; endpoint: string; id: number; start: number }>();
   let stage = "fixture setup", since = 0, reported = false, requestId = 0;
+  let control: Control | undefined, sample: ControlSample | undefined;
+  let probeTimer: NodeJS.Timeout | undefined, nodeTicks = 0, lastNodeTick = 0, maxNodeGap = 0, controlStarted = 0;
+  let okResult: boolean | undefined, sampleRejected = false, actionFailed = false;
   const push = (event: object) => {
     events.push({ at: ms(), ...event });
     if (events.length > 40) events.shift();
   };
   // Reporting uses only already delivered observations. A stalled renderer cannot hold it up.
-  const report = () => {
+  const bestEffort = (run: () => void) => {
+    try { run(); } catch { /* Diagnostics must not change the test result. */ }
+  };
+  const report = () => bestEffort(() => {
     if (reported) return;
     reported = true;
+    const ageMs = sample ? Date.now() - sample.captured : null;
+    const snapshot = control && sample ? sample.controls[control] : undefined;
     console.error("Solids trace " + JSON.stringify({
       name, stage, stageMs: ms() - since, ready: Object.fromEntries(ready), events,
       pending: [...pending.values()].slice(-12).map(({ start, ...r }) => ({ ...r, ms: ms() - start })),
+      control: control && {
+        target: control, okResult,
+        observation: sampleRejected ? "rejected" : !snapshot || ageMs === null || ageMs < 0 ? "unknown" : ageMs > 500 ? "stale" : "recent",
+        sampledDuringAction: sample ? sample.captured >= controlStarted : null,
+        ageMs, snapshot, rendererTimerGapMs: sample?.timerGapMs,
+        sketchSelected: sample?.sketchSelected, markerAtExtrusion: sample?.markerAtExtrusion,
+        nodeTicks, maxNodeGapMs: Math.max(maxNodeGap, ms() - lastNodeTick),
+      },
     }));
-  };
+  });
   t.signal.addEventListener("abort", report, { once: true });
-  t.after(() => t.signal.removeEventListener("abort", report));
-  const watch = async (page: Page, label: string) => {
+  t.after(() => {
+    bestEffort(() => clearInterval(probeTimer));
+    bestEffort(() => t.signal.removeEventListener("abort", report));
+  });
+  const watch = async (page: Page, label: string, controls?: "sketch" | "rollback") => {
     page.on("request", (request) => {
       const target = new URL(request.url());
       if (target.origin !== new URL(url).origin ||
@@ -88,16 +155,53 @@ function solidsTrace(t: TestContext, name: string) {
     };
     page.on("requestfinished", (r) => finish(r, "finished"));
     page.on("requestfailed", (r) => finish(r, "failed"));
-    await page.exposeFunction("solidsTraceSample", (kind: "ready" | "input", sample: { maxFrameGapMs?: number }) => {
+    await page.exposeFunction("solidsTraceSample", (kind: "ready" | "input" | "controls", payload: object) => {
       if (kind === "ready") {
-        ready.set(label, { at: ms(), ...sample });
-        if ((sample.maxFrameGapMs ?? 0) >= 100) push({ page: label, frame: sample });
-      } else push({ page: label, input: sample });
+        ready.set(label, { at: ms(), ...payload });
+        if (((payload as { maxFrameGapMs?: number }).maxFrameGapMs ?? 0) >= 100) push({ page: label, frame: payload });
+      } else if (kind === "controls") {
+        if (controls) {
+          sample = projectControlSample(payload, controls === "sketch" ? ["Sketch tab"] : ["rollback marker", "Fillet OK"]);
+          sampleRejected = sample === undefined;
+        }
+      } else push({ page: label, input: payload });
     });
-    await page.addInitScript(() => {
+    await page.addInitScript((controls) => {
       const { solidsTraceSample: send } = window as unknown as {
-        solidsTraceSample(kind: "ready" | "input", sample: object): Promise<void>;
+        solidsTraceSample(kind: "ready" | "input" | "controls", sample: object): Promise<void>;
       };
+      if (controls && window === window.top) {
+        const state = (element?: Element | null): ControlState => {
+          if (!element) return { exists: false, visible: null, enabled: null };
+          const { width, height } = element.getBoundingClientRect();
+          return {
+            exists: true,
+            visible: width > 0 && height > 0 && getComputedStyle(element).visibility === "visible",
+            enabled: !element.matches(":disabled") && !element.closest('[aria-disabled="true"]'),
+          };
+        };
+        let previous = performance.now(), sending = false;
+        // This heartbeat runs independently of frames and never queues a second delivery.
+        setInterval(() => {
+          const now = performance.now();
+          const timerGapMs = Math.round(now - previous);
+          previous = now;
+          if (sending) return;
+          const sketch = controls === "sketch" ? [...document.querySelectorAll('.tabs [role="tab"]')]
+            .find((tab) => /^Sketch/.test(tab.textContent?.trim() ?? "")) : undefined;
+          const marker = controls === "rollback" ? document.querySelector<HTMLSelectElement>('select[aria-label="Roll back to"]') : null;
+          const ok = controls === "rollback" ? [...document.querySelectorAll('[role="dialog"][aria-label="Fillet"] button')]
+            .find((button) => button.textContent?.trim() === "OK") : undefined;
+          sending = true;
+          void send("controls", {
+            captured: Date.now(), timerGapMs,
+            controls: controls === "sketch" ? { "Sketch tab": state(sketch) } :
+              { "rollback marker": state(marker), "Fillet OK": state(ok) },
+            markerAtExtrusion: marker ? marker.value === "2" : null,
+            sketchSelected: sketch ? sketch.getAttribute("aria-selected") === "true" : null,
+          } satisfies ControlSample).catch(() => {}).finally(() => { sending = false; });
+        }, 250);
+      }
       const namedTargets = ["Left", "Sketch on face", "Roll back to", "Fillet", "Cancel", "Explode amount", "Combine", "OK"];
       const allowed = (value: string | null | undefined, choices: string[]) => value && choices.includes(value) ? value : null;
       for (const kind of ["pointerdown", "click", "input", "change"]) {
@@ -146,12 +250,41 @@ function solidsTrace(t: TestContext, name: string) {
         }
         requestAnimationFrame(frame);
       });
-    });
+    }, controls);
   };
   return {
-    watch: (page: Page, label: string) => watch(page, label).catch(() => push({ page: label, trace: "setup unavailable" })),
+    watch: (page: Page, label: string, controls?: "sketch" | "rollback") =>
+      watch(page, label, controls).catch(() => push({ page: label, trace: "setup unavailable" })),
     report,
-    step(next: string) { stage = next; since = ms(); push({ stage }); },
+    reportFailure() {
+      actionFailed = true;
+      report();
+    },
+    async close(page: Page) {
+      try { await page.close(); } catch (error) {
+        if (!actionFailed) throw error;
+      }
+    },
+    step(next: string, target?: Control) {
+      stage = next;
+      since = ms();
+      control = target;
+      clearInterval(probeTimer);
+      if (target) {
+        controlStarted = Date.now();
+        nodeTicks = maxNodeGap = 0;
+        lastNodeTick = since;
+        okResult = undefined;
+        probeTimer = setInterval(() => {
+          const now = ms();
+          nodeTicks++;
+          maxNodeGap = Math.max(maxNodeGap, now - lastNodeTick);
+          lastNodeTick = now;
+        }, 250).unref();
+      }
+      push({ stage });
+    },
+    okResolved(enabled: boolean) { okResult = enabled; },
     // These functional stages can span software-renderer stalls. Match the existing
     // 10-second solids action/preview waits without changing the page defaults.
     async functional<T>(formerTimeout: number, run: (options: { timeout: number }) => Promise<T>) {
@@ -188,11 +321,11 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
   const p = await browser.newPage(geometryView);
   p.setDefaultTimeout(6000);
   try {
-    await trace.watch(p, "v1");
+    await trace.watch(p, "v1", "sketch");
     trace.step("open v1 and wait for support view");
     await open(p, "v1");
     await p.locator('.view[data-shown="1"]').waitFor();
-    trace.step("open Sketch tab");
+    trace.step("open Sketch tab", "Sketch tab");
     await p.getByRole("tab", { name: /^Sketch/ }).click();
     trace.step("select Left view");
     await p.locator(".views .named").getByRole("button", { name: "Left", exact: true }).click();
@@ -252,10 +385,10 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
     assert.ok(response.ok() && saved.ok, saved.refusal);
     await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
   } catch (error) {
-    trace.report();
+    trace.reportFailure();
     throw error;
   } finally {
-    await p.close();
+    await trace.close(p);
   }
 
   trace.step("fresh browser page");
@@ -317,10 +450,10 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
     trace.step("verify original bytes");
     assert.deepEqual(fs.readFileSync(file), original);
   } catch (error) {
-    trace.report();
+    trace.reportFailure();
     throw error;
   } finally {
-    await fresh.close();
+    await trace.close(fresh);
   }
 });
 
@@ -434,7 +567,7 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
     p.setDefaultTimeout(5000);
     const markers: (number | undefined)[] = [];
     try {
-      await trace.watch(p, "rollback");
+      await trace.watch(p, "rollback", transition === "move rollback with an open dialog" ? "rollback" : undefined);
       trace.step("open initial catalogue");
       await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
       p.on("request", (r) => {
@@ -500,14 +633,17 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
         return counts;
       });
       if (transition === "move rollback with an open dialog") {
-        trace.step("move rollback marker to the extrusion");
+        trace.step("move rollback marker to the extrusion", "rollback marker");
         await marker.selectOption("2");
         // Let the worker apply rollback while the full-design dialog preview stays visible.
         trace.step("wait for Timeline Fillet off state");
         await row.and(p.locator(".off")).waitFor();
         await volume("23.14");
-        trace.step("verify preview OK and Explode amount after marker move");
-        assert.ok(await ok.isEnabled(), await dialog.textContent() ?? "");
+        trace.step("verify Fillet OK after marker move", "Fillet OK");
+        const enabled = await ok.isEnabled();
+        trace.okResolved(enabled);
+        assert.ok(enabled, await dialog.textContent() ?? "");
+        trace.step("verify Explode amount after marker move");
         assert.equal(await trace.functional(5000, (options) => apart.inputValue(options)), "0.47");
         assert.deepEqual(markers, [undefined]);
       }
@@ -525,10 +661,10 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
       assert.ok((await losses.jsonValue()).every((count) => count === "1"));
       assert.equal(await selectedDesign.textContent(), "Rollback probe.json (opened)");
     } catch (error) {
-      trace.report();
+      trace.reportFailure();
       throw error;
     } finally {
-      await p.close();
+      await trace.close(p);
     }
   });
 }
