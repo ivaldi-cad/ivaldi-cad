@@ -42,7 +42,7 @@ const shown = (p: Page) => p.locator(".view").getAttribute("data-shown").then(Nu
 // framebuffer. Keep real WebGL and pointer hit testing while reducing SwiftShader work.
 const geometryView = { viewport: { width: 1400, height: 900 }, deviceScaleFactor: 0.5, reducedMotion: "reduce" } as const;
 
-type Control = "Sketch tab" | "rollback marker" | "Fillet OK";
+type Control = "Sketch tab" | "Left" | "rollback marker" | "Fillet OK";
 type ControlState = { exists: boolean; visible: boolean | null; enabled: boolean | null };
 type ControlSample = {
   captured: number;
@@ -50,56 +50,124 @@ type ControlSample = {
   controls: Partial<Record<Control, ControlState>>;
   markerAtExtrusion: boolean | null;
   sketchSelected: boolean | null;
+  leftMatches: "none" | "one" | "multiple" | null;
 };
 
+// Read only own data properties. Ignore extras without evaluating accessors or toJSON.
+function own(value: unknown, key: string): unknown {
+  if (!value || typeof value !== "object") return undefined;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return undefined;
+  return Object.getOwnPropertyDescriptor(value, key)?.value;
+}
+const nonnegativeInteger = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
 function projectControlSample(payload: unknown, targets: readonly Control[]): ControlSample | undefined {
-  // Read only own data properties. Ignore extras without evaluating accessors or toJSON.
-  const own = (value: unknown, key: string): unknown => {
-    if (!value || typeof value !== "object") return undefined;
-    const prototype = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) return undefined;
-    return Object.getOwnPropertyDescriptor(value, key)?.value;
-  };
-  const nonnegativeInteger = (value: unknown): value is number =>
-    typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
   const nullableBoolean = (value: unknown): value is boolean | null =>
     value === null || typeof value === "boolean";
   try {
     const captured = own(payload, "captured"), timerGapMs = own(payload, "timerGapMs");
     const markerAtExtrusion = own(payload, "markerAtExtrusion"), sketchSelected = own(payload, "sketchSelected");
+    const leftMatches = own(payload, "leftMatches");
     if (!nonnegativeInteger(captured) || captured > Date.now() || !nonnegativeInteger(timerGapMs) ||
-        !nullableBoolean(markerAtExtrusion) || !nullableBoolean(sketchSelected)) return undefined;
+        !nullableBoolean(markerAtExtrusion) || !nullableBoolean(sketchSelected) ||
+        (leftMatches !== null && leftMatches !== "none" && leftMatches !== "one" && leftMatches !== "multiple") ||
+        targets.includes("Left") !== (leftMatches !== null)) return undefined;
 
     const input = own(payload, "controls");
     const controls: ControlSample["controls"] = {};
     for (const target of targets) {
       const state = own(input, target);
       const exists = own(state, "exists"), visible = own(state, "visible"), enabled = own(state, "enabled");
-      if (exists === false && visible === null && enabled === null) {
+      if (target === "Left" && leftMatches === "multiple" && state === undefined) continue;
+      if (exists === false && visible === null && enabled === null && (target !== "Left" || leftMatches === "none")) {
         controls[target] = { exists, visible, enabled };
-      } else if (exists === true && typeof visible === "boolean" && typeof enabled === "boolean") {
+      } else if (exists === true && typeof visible === "boolean" && typeof enabled === "boolean" &&
+                 (target !== "Left" || leftMatches === "one")) {
         controls[target] = { exists, visible, enabled };
       } else {
         return undefined;
       }
     }
-    return { captured, timerGapMs, controls, markerAtExtrusion, sketchSelected };
+    return { captured, timerGapMs, controls, markerAtExtrusion, sketchSelected, leftMatches };
   } catch {
     // A malformed observation cannot affect the action or reach the trace.
     return undefined;
   }
 }
 
+function projectTraceInput(payload: unknown) {
+  const kind = own(payload, "kind"), target = own(payload, "target"), trusted = own(payload, "trusted");
+  const frameMs = own(payload, "frameMs"), captured = own(payload, "captured");
+  if (typeof kind !== "string" || !["pointerdown", "click", "input", "change"].includes(kind) ||
+      typeof target !== "string" || !["Left", "Sketch on face", "Roll back to", "Fillet", "Cancel",
+        "Explode amount", "Combine", "OK", "Sketch tab", "Join tool", "Join target", "viewport"].includes(target) ||
+      typeof trusted !== "boolean" || !nonnegativeInteger(frameMs) ||
+      !nonnegativeInteger(captured) || captured > Date.now()) return undefined;
+  return { kind, target, trusted, frameMs, captured };
+}
+
+function projectTraceReady(payload: unknown) {
+  const frameMs = own(payload, "frameMs"), maxFrameGapMs = own(payload, "maxFrameGapMs"), captured = own(payload, "captured");
+  if (!nonnegativeInteger(frameMs) || !nonnegativeInteger(maxFrameGapMs) ||
+      !nonnegativeInteger(captured) || captured > Date.now()) return undefined;
+  const number = (key: string) => {
+    const value = own(payload, key);
+    return nonnegativeInteger(value) && value <= 99999 ? value : null;
+  };
+  const flag = (key: string) => {
+    const value = own(payload, key);
+    return typeof value === "boolean" ? value : null;
+  };
+  const choice = (key: string, allowed: string[]) => {
+    const value = own(payload, key);
+    return typeof value === "string" && allowed.includes(value) ? value : null;
+  };
+  const states = ["built", "pending", "off", "failed", "broken", "waiting"];
+  const volumes = Object.fromEntries(["Block", "Foot", "Pad", "Far"].map((part) => {
+    const value = own(own(payload, "volumes"), part);
+    return [part, typeof value === "string" && /^\d{1,8}\.\d{1,8}$/.test(value) ? value : null];
+  }));
+  return { frameMs, maxFrameGapMs, captured, volumes, shown: number("shown"), programs: number("programs"),
+    marker: number("marker"), quickReady: flag("quickReady"), rounded: choice("rounded", states),
+    extrude: choice("extrude", states), combine: choice("combine", states), dialog: choice("dialog", ["Fillet", "Combine"]),
+    explode: flag("explode"), sketchOnFace: flag("sketchOnFace") };
+}
+
+function leftClickEvidence(error: unknown) {
+  // Historical Playwright call-log lines describe particular attempts, not the final DOM.
+  const message = error instanceof Error ? Object.getOwnPropertyDescriptor(error, "message")?.value : undefined;
+  const header = "\nCall log:\n";
+  const log = typeof message === "string" && message.length <= 32000 && message.includes(header)
+    ? message.slice(message.indexOf(header) + header.length).split("\n").map((line: string) => line.trim()) : [];
+  const ready = log.includes("- element is visible, enabled and stable");
+  const waiting = log.includes("- waiting for element to be visible, enabled and stable");
+  return {
+    resolution: log.some((line: string) => line.startsWith("- locator resolved to ")) ? "observed" : "unknown",
+    actionability: ready ? "visible, enabled and stable observed" : waiting ? "waiting observed" : "unknown",
+    stability: ready ? "stable observed" : log.includes("- element is not stable") ? "unstable observed" : "unknown",
+  };
+}
+
+function traceAge(captured: number | undefined) {
+  if (captured === undefined) return { freshness: "missing", ageMs: null };
+  const ageMs = Date.now() - captured;
+  return ageMs < 0 ? { freshness: "unknown", ageMs: null } : { freshness: ageMs > 500 ? "stale" : "recent", ageMs };
+}
+
 function solidsTrace(t: TestContext, name: string) {
   const started = performance.now();
   const ms = () => Math.round(performance.now() - started);
   const events: object[] = [];
-  const ready = new Map<string, object>();
+  const ready = new Map<string, NonNullable<ReturnType<typeof projectTraceReady>>>();
   const pending = new Map<Request, { page: string; endpoint: string; id: number; start: number }>();
   let stage = "fixture setup", since = 0, reported = false, requestId = 0;
   let control: Control | undefined, sample: ControlSample | undefined;
   let probeTimer: NodeJS.Timeout | undefined, nodeTicks = 0, lastNodeTick = 0, maxNodeGap = 0, controlStarted = 0;
   let okResult: boolean | undefined, sampleRejected = false, actionFailed = false;
+  let leftEvidence: ReturnType<typeof leftClickEvidence> | undefined;
+  let leftPointer = false, leftClick = false;
   const push = (event: object) => {
     events.push({ at: ms(), ...event });
     if (events.length > 40) events.shift();
@@ -111,18 +179,28 @@ function solidsTrace(t: TestContext, name: string) {
   const report = () => bestEffort(() => {
     if (reported) return;
     reported = true;
-    const ageMs = sample ? Date.now() - sample.captured : null;
+    const { freshness, ageMs } = traceAge(sample?.captured);
     const snapshot = control && sample ? sample.controls[control] : undefined;
+    const frame = ready.get("v1");
     console.error("Solids trace " + JSON.stringify({
       name, stage, stageMs: ms() - since, ready: Object.fromEntries(ready), events,
       pending: [...pending.values()].slice(-12).map(({ start, ...r }) => ({ ...r, ms: ms() - start })),
       control: control && {
         target: control, okResult,
-        observation: sampleRejected ? "rejected" : !snapshot || ageMs === null || ageMs < 0 ? "unknown" : ageMs > 500 ? "stale" : "recent",
+        observation: sampleRejected ? "rejected" : freshness,
         sampledDuringAction: sample ? sample.captured >= controlStarted : null,
         ageMs, snapshot, rendererTimerGapMs: sample?.timerGapMs,
         sketchSelected: sample?.sketchSelected, markerAtExtrusion: sample?.markerAtExtrusion,
         nodeTicks, maxNodeGapMs: Math.max(maxNodeGap, ms() - lastNodeTick),
+        left: control === "Left" ? {
+          resolution: leftEvidence?.resolution ?? "unknown",
+          actionability: leftEvidence?.actionability ?? "unknown",
+          stability: leftEvidence?.stability ?? "unknown",
+          sampledMatches: freshness === "recent" && sample && sample.captured >= controlStarted ? sample.leftMatches : "unknown",
+          trustedPointerDown: leftPointer ? "observed" : "unknown",
+          trustedClick: leftClick ? "observed" : "unknown",
+          rendererFrame: { ...traceAge(frame?.captured), frameMs: frame?.frameMs, maxGapMs: frame?.maxFrameGapMs },
+        } : undefined,
       },
     }));
   });
@@ -132,7 +210,7 @@ function solidsTrace(t: TestContext, name: string) {
     bestEffort(() => t.signal.removeEventListener("abort", report));
   });
   const watch = async (page: Page, label: string, controls?: "sketch" | "rollback") => {
-    page.on("request", (request) => {
+    page.on("request", (request) => bestEffort(() => {
       const target = new URL(request.url());
       if (target.origin !== new URL(url).origin ||
           !["/api/designs", "/api/solve", "/api/solids", "/api/save"].includes(target.pathname)) return;
@@ -140,32 +218,42 @@ function solidsTrace(t: TestContext, name: string) {
       const id = ++requestId;
       pending.set(request, { page: label, endpoint: target.pathname, id, start: ms() });
       push({ page: label, endpoint: target.pathname, id, result: "requested" });
-    });
-    page.on("response", (response) => {
+    }));
+    page.on("response", (response) => bestEffort(() => {
       const r = pending.get(response.request());
       if (r) push({ page: label, endpoint: r.endpoint, id: r.id, status: response.status(), responseMs: ms() - r.start });
-    });
-    const finish = (request: Request, result: "finished" | "failed") => {
+    }));
+    const finish = (request: Request, result: "finished" | "failed") => bestEffort(() => {
       const r = pending.get(request);
       if (!r) return;
       pending.delete(request);
       const timing = request.timing();
       push({ page: label, endpoint: r.endpoint, id: r.id, result, durationMs: ms() - r.start,
         browserResponseMs: timing.responseStart, browserEndMs: timing.responseEnd });
-    };
+    });
     page.on("requestfinished", (r) => finish(r, "finished"));
     page.on("requestfailed", (r) => finish(r, "failed"));
-    await page.exposeFunction("solidsTraceSample", (kind: "ready" | "input" | "controls", payload: object) => {
+    await page.exposeFunction("solidsTraceSample", (kind: unknown, payload: unknown) => bestEffort(() => {
       if (kind === "ready") {
-        ready.set(label, { at: ms(), ...payload });
-        if (((payload as { maxFrameGapMs?: number }).maxFrameGapMs ?? 0) >= 100) push({ page: label, frame: payload });
+        const frame = projectTraceReady(payload);
+        if (!frame) return;
+        ready.set(label, frame);
+        if (frame.maxFrameGapMs >= 100) push({ page: label, frame });
       } else if (kind === "controls") {
         if (controls) {
-          sample = projectControlSample(payload, controls === "sketch" ? ["Sketch tab"] : ["rollback marker", "Fillet OK"]);
+          sample = projectControlSample(payload, controls === "sketch" ? ["Sketch tab", "Left"] : ["rollback marker", "Fillet OK"]);
           sampleRejected = sample === undefined;
         }
-      } else push({ page: label, input: payload });
-    });
+      } else if (kind === "input") {
+        const input = projectTraceInput(payload);
+        if (!input || (input.target === "Left" && controls !== "sketch")) return;
+        if (control === "Left" && input.target === "Left" && input.trusted && input.captured >= controlStarted) {
+          if (input.kind === "pointerdown") leftPointer = true;
+          if (input.kind === "click") leftClick = true;
+        }
+        push({ page: label, input });
+      }
+    }));
     await page.addInitScript((controls) => {
       const { solidsTraceSample: send } = window as unknown as {
         solidsTraceSample(kind: "ready" | "input" | "controls", sample: object): Promise<void>;
@@ -192,17 +280,21 @@ function solidsTrace(t: TestContext, name: string) {
           const marker = controls === "rollback" ? document.querySelector<HTMLSelectElement>('select[aria-label="Roll back to"]') : null;
           const ok = controls === "rollback" ? [...document.querySelectorAll('[role="dialog"][aria-label="Fillet"] button')]
             .find((button) => button.textContent?.trim() === "OK") : undefined;
+          const left = controls === "sketch" ? [...document.querySelectorAll(".views .named button")]
+            .filter((button) => button.textContent?.trim() === "Left") : [];
           sending = true;
           void send("controls", {
             captured: Date.now(), timerGapMs,
-            controls: controls === "sketch" ? { "Sketch tab": state(sketch) } :
+            controls: controls === "sketch" ? { "Sketch tab": state(sketch),
+              ...(left.length <= 1 ? { Left: state(left[0]) } : {}) } :
               { "rollback marker": state(marker), "Fillet OK": state(ok) },
             markerAtExtrusion: marker ? marker.value === "2" : null,
             sketchSelected: sketch ? sketch.getAttribute("aria-selected") === "true" : null,
+            leftMatches: controls !== "sketch" ? null : left.length === 0 ? "none" : left.length === 1 ? "one" : "multiple",
           } satisfies ControlSample).catch(() => {}).finally(() => { sending = false; });
         }, 250);
       }
-      const namedTargets = ["Left", "Sketch on face", "Roll back to", "Fillet", "Cancel", "Explode amount", "Combine", "OK"];
+      const namedTargets = ["Sketch on face", "Roll back to", "Fillet", "Cancel", "Explode amount", "Combine", "OK"];
       const allowed = (value: string | null | undefined, choices: string[]) => value && choices.includes(value) ? value : null;
       for (const kind of ["pointerdown", "click", "input", "change"]) {
         document.addEventListener(kind, (event) => {
@@ -210,19 +302,20 @@ function solidsTrace(t: TestContext, name: string) {
           const el = event.target.closest("button, input, select, canvas");
           if (!el) return;
           const label = el.getAttribute("aria-label") ?? el.closest("label")?.textContent?.trim();
-          const target = allowed(label ?? el.textContent?.trim(), namedTargets)
+          const target = (controls === "sketch" && el.matches(".views .named button") && el.textContent?.trim() === "Left" ? "Left" : null)
+            ?? allowed(label ?? el.textContent?.trim(), namedTargets)
             ?? (el.matches('[role="tab"]') && /^Sketch\b/.test(el.textContent ?? "") ? "Sketch tab" : null)
             ?? (label?.startsWith("Tool (") ? "Join tool" : label?.startsWith("Target (") ? "Join target" : null)
             ?? (el.matches(".view canvas") ? "viewport" : null);
-          if (target) void send("input", { kind, target, trusted: event.isTrusted, frameMs: Math.round(performance.now()) }).catch(() => {});
+          if (target) void send("input", { kind, target, trusted: event.isTrusted, frameMs: Math.round(performance.now()), captured: Date.now() }).catch(() => {});
         }, true);
       }
-      let previous = performance.now(), sampled = previous, maxGap = 0;
+      let previous = performance.now(), sampled = previous, maxGap = 0, sendingFrame = false;
       requestAnimationFrame(function frame() {
         const now = performance.now();
         maxGap = Math.max(maxGap, now - previous);
         previous = now;
-        if (now - sampled >= 250) {
+        if (!sendingFrame && now - sampled >= 250) {
           const view = document.querySelector(".view");
           const number = (element: Element | null, attr: string) => {
             const raw = element?.getAttribute(attr);
@@ -232,11 +325,12 @@ function solidsTrace(t: TestContext, name: string) {
             ["built", "pending", "off", "failed", "broken", "waiting"]);
           const dialog = document.querySelector('[role="dialog"][aria-label="Fillet"], [role="dialog"][aria-label="Combine"]');
           const text = view?.querySelector("[data-modelled]")?.textContent ?? "";
-          const volumes = ["Block", "Foot", "Pad", "Far"].map((part) => [
+          const volumes = Object.fromEntries(["Block", "Foot", "Pad", "Far"].map((part) => [
             part, text.match(new RegExp(`${part}: (\\d+\\.\\d+) cu in`))?.[1] ?? null,
-          ]);
+          ]));
+          sendingFrame = true;
           void send("ready", {
-            frameMs: Math.round(now), maxFrameGapMs: Math.round(maxGap),
+            frameMs: Math.round(now), maxFrameGapMs: Math.round(maxGap), captured: Date.now(),
             shown: number(view, "data-shown"), programs: number(view, "data-programs"),
             quickReady: view?.getAttribute("data-quick-ready") === "yes",
             rounded: row("Rounded"), extrude: row("Extrude 1"), combine: row("Combine 1"), volumes,
@@ -244,7 +338,7 @@ function solidsTrace(t: TestContext, name: string) {
             dialog: dialog?.getAttribute("aria-label") ?? null,
             explode: !!document.querySelector('input[aria-label="Explode amount"]'),
             sketchOnFace: Array.from(document.querySelectorAll("button")).some((b) => b.textContent?.trim() === "Sketch on face"),
-          }).catch(() => {});
+          }).catch(() => {}).finally(() => { sendingFrame = false; });
           sampled = now;
           maxGap = 0;
         }
@@ -254,8 +348,16 @@ function solidsTrace(t: TestContext, name: string) {
   };
   return {
     watch: (page: Page, label: string, controls?: "sketch" | "rollback") =>
-      watch(page, label, controls).catch(() => push({ page: label, trace: "setup unavailable" })),
+      watch(page, label, controls).catch(() => bestEffort(() => push({ page: label, trace: "setup unavailable" }))),
     report,
+    async observeLeft(click: () => Promise<void>) {
+      try {
+        await click();
+      } catch (error) {
+        bestEffort(() => { leftEvidence = leftClickEvidence(error); });
+        throw error;
+      }
+    },
     reportFailure() {
       actionFailed = true;
       report();
@@ -269,20 +371,22 @@ function solidsTrace(t: TestContext, name: string) {
       stage = next;
       since = ms();
       control = target;
-      clearInterval(probeTimer);
-      if (target) {
-        controlStarted = Date.now();
-        nodeTicks = maxNodeGap = 0;
-        lastNodeTick = since;
-        okResult = undefined;
-        probeTimer = setInterval(() => {
-          const now = ms();
-          nodeTicks++;
-          maxNodeGap = Math.max(maxNodeGap, now - lastNodeTick);
-          lastNodeTick = now;
-        }, 250).unref();
-      }
-      push({ stage });
+      bestEffort(() => {
+        clearInterval(probeTimer);
+        if (target) {
+          controlStarted = Date.now();
+          nodeTicks = maxNodeGap = 0;
+          lastNodeTick = since;
+          okResult = undefined;
+          probeTimer = setInterval(() => bestEffort(() => {
+            const now = ms();
+            nodeTicks++;
+            maxNodeGap = Math.max(maxNodeGap, now - lastNodeTick);
+            lastNodeTick = now;
+          }), 250).unref();
+        }
+        push({ stage });
+      });
     },
     okResolved(enabled: boolean) { okResult = enabled; },
     // These functional stages can span software-renderer stalls. Match the existing
@@ -327,8 +431,8 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
     await p.locator('.view[data-shown="1"]').waitFor();
     trace.step("open Sketch tab", "Sketch tab");
     await p.getByRole("tab", { name: /^Sketch/ }).click();
-    trace.step("select Left view");
-    await p.locator(".views .named").getByRole("button", { name: "Left", exact: true }).click();
+    trace.step("select Left view", "Left");
+    await trace.observeLeft(() => p.locator(".views .named").getByRole("button", { name: "Left", exact: true }).click());
     trace.step("enable Sketch on face");
     await trace.functional(6000, (options) => p.getByRole("button", { name: "Sketch on face", exact: true }).click(options));
     trace.step("pick left face on canvas");
@@ -642,7 +746,7 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
         trace.step("verify Fillet OK after marker move", "Fillet OK");
         const enabled = await ok.isEnabled();
         trace.okResolved(enabled);
-        assert.ok(enabled, await dialog.textContent() ?? "");
+        assert.ok(enabled, "Fillet OK should stay enabled after moving the rollback marker");
         trace.step("verify Explode amount after marker move");
         assert.equal(await trace.functional(5000, (options) => apart.inputValue(options)), "0.47");
         assert.deepEqual(markers, [undefined]);
