@@ -58,7 +58,7 @@ export function tally(outputs, files) {
   };
 }
 
-/** Seconds one test file takes on a CI runner (tools/test-weights.json, mean of CI runs 49416847196 and 49425996553, 14 Dec 2026; heavy Blender files vary 2x between runs); a file not listed counts as UNKNOWN_WEIGHT. */
+/** Seconds one test file takes on a CI runner (tools/test-weights.json, mean of CI runs 49416847196 and 49425996553, 14 Dec 2026; the app's browser files and the files PR 108 added or grew, mean of its five runs of 20 and 21 Dec 2026; heavy Blender files vary 2x between runs); a file not listed counts as UNKNOWN_WEIGHT. */
 export const UNKNOWN_WEIGHT = 3;
 
 /**
