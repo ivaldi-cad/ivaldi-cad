@@ -265,9 +265,11 @@ function freeVersion(old: Design, folder: string): string {
 }
 
 /** Writes a design as a new file and reads it back. A file that is already there is never written over (HANDOFF 4.7). */
-function writeNew(file: string, design: Design, onWrite?: () => void): void {
+function writeNew(file: string, design: Design, w: { by: string; why: string }, onWrite?: () => void): void {
   const text = JSON.stringify(design, null, 2) + "\n";
   if (text.includes(EM_DASH)) throw new Refusal(`The design has an em dash in it; the house rule is never to use one. Use a plain hyphen instead.`);
+  // The job record refuses one too, but only once this file is there: said first, so nothing is written.
+  if ((w.by + w.why).includes(EM_DASH)) throw new Refusal(`Who and why go in the job record, and the house rule there is no em dash. Use a plain hyphen instead. Nothing was written.`);
   allowedOut(file);
   if (fs.existsSync(file)) throw new Refusal(`"${file}" already exists. A version is never written over: give --out a new file name, or --version a new version.`);
   versionFree(design);
@@ -401,7 +403,7 @@ function newDesign(a: Args): Answer {
   };
   const c = checked(design); // a design the template refuses is never written
   const file = path.resolve(a.opt["--out"] ?? path.join(designFolder(design), fileName(design)));
-  writeNew(file, design);
+  writeNew(file, design, w);
   const { backup } = recording(() => { recordDesign(design, w); recordCheck(design, w.by); });
   const lb = totalWeight(c.b.parts);
   return {
@@ -451,9 +453,6 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
       if (Object.hasOwn(old, field) || Object.hasOwn(old.params, field)) {
         throw new Refusal(`"${field}" is reserved for override removal requests or browser drafts and cannot appear on the source design.`);
       }
-    }
-    if (w.by.trim().includes(EM_DASH) || w.why.trim().includes(EM_DASH)) {
-      throw new Refusal("The journal follows the house rule: no em dash. Use a plain hyphen instead.");
     }
     const template = describeTemplate(old.template);
     for (const key of keys) {
@@ -517,7 +516,7 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
   if (!first) fromFree(old);
   const sourceWho = { by: w.by, why: `The version before ${version}, recorded when it was changed` };
   const removalCheck = removal ? preflightVersionRecords(old, next, w, sourceWho) : undefined;
-  writeNew(out, next, removal?.onWrite);
+  writeNew(out, next, w, removal?.onWrite);
   // The version it came from goes in the record first, if it is not there yet (a first version comes from none).
   const job = jobName(old);
   const { backup } = recording(() => {
@@ -1132,7 +1131,7 @@ function override(a: Args): Answer {
   const why = broken.length ? `${w.why} (forced past a failed check${broken.length === 1 ? "" : "s"}: ${names})` : w.why;
   const out = path.resolve(a.opt["--out"] ?? path.join(path.dirname(path.resolve(file)), fileName(next)));
   fromFree(old);
-  writeNew(out, next);
+  writeNew(out, next, w);
   const job = jobName(old);
   const { backup } = recording(() => {
     if (!versions(job, old.item).some((e) => (e.data as { sha256?: string }).sha256 === hashOf(old))) {

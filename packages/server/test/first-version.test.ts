@@ -61,6 +61,24 @@ test("a second design from scratch with the same customer, job and item is refus
   assert.deepEqual(files(), before, "nothing written");
 });
 
+test("an em dash in who or why is refused before anything is written, so the same save goes through once it is taken out", async () => {
+  const from = { ...scratch, item: "Shelf Bracket" }, em = String.fromCharCode(0x2014);
+  const body = { from, params: {}, drawn: [PLATE], by: "Claude test", why: "a shelf bracket", first: true };
+  const next = { from: { ...from, drawn: [PLATE] }, params: {}, drawn: [{ ...PLATE, w: 5 }], by: "Claude test", why: "wider" };
+  for (const good of [body, next]) {
+    const before = files();
+    for (const bad of [{ why: `wider ${em} it sagged` }, { by: `Claude ${em} test` }]) {
+      const { status, o } = await save({ ...good, ...bad });
+      assert.equal(status, 400);
+      assert.match(o.refusal!, /no em dash/);
+      assert.deepEqual(files(), before, "nothing written");
+    }
+    const { status, o } = await save(good);
+    assert.equal(status, 200, o.refusal);
+  }
+  assert.deepEqual(await has("Scratch Co", "Brackets", "Shelf Bracket"), ["v1", "v2"]);
+});
+
 test("a changed house template is saved for a customer, job and item as that job's v1, not under House template", async () => {
   const from = house();
   assert.equal(from.customer, "House template");
