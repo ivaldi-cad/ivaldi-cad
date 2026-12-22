@@ -1,8 +1,9 @@
 {
- "packages/app/test/app.access.browser.test.ts": 374,
+ "packages/app/test/app.access.browser.test.ts": 401,
  "packages/app/test/app.browser.test.ts": 320,
- "packages/app/test/app.edit.browser.test.ts": 57,
+ "packages/app/test/app.edit.browser.test.ts": 78,
  "packages/app/test/app.keep.browser.test.ts": 225,
+ "packages/app/test/app.legacy.browser.test.ts": 15,
  "packages/app/test/app.remove-params.browser.test.ts": 69,
  "packages/app/test/app.sketch.browser.test.ts": 306,
  "packages/app/test/app.solids.browser.test.ts": 364,
