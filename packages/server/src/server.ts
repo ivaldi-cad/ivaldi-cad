@@ -532,6 +532,7 @@ async function render(req: http.IncomingMessage, res: http.ServerResponse): Prom
       const cli = await import("@gerarden-cad/cli");
       const file = path.join(dataDir(), ...entry.saved.split("/"));
       const out = path.join(dataDir(), "renders", path.basename(file).replace(/\.json$/i, ""));
+      listenerFolders.getStore()?.writing?.(out);
       const a = await cli.renderPictures([file, "--out", out, "--view", view], { signal: stop.signal });
       const j = a.json as { pictures: { view: string; file: string; width: number; height: number; seconds: number }[] };
       const rel = (f: string) => path.relative(dataDir(), f).split(path.sep).join("/");

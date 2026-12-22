@@ -20,10 +20,21 @@ import { failed, runChecks } from "@gerarden-cad/geom";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 
-export interface StorageFolders { data: string; backup: string | undefined }
+export interface StorageFolders {
+  data: string;
+  backup: string | undefined;
+  /** Told of work about to go in a folder, and the first folder just made for it, if this program had to make one. */
+  writing?: (dir: string, made?: string) => void;
+}
 
 // The desktop listener supplies its own folders for the whole request, including async Save and Shop work.
 export const listenerFolders = new AsyncLocalStorage<StorageFolders>();
+
+/** Makes the folder a file is about to be written in, and tells the desktop listener whether it was this program that made it. */
+export function makeFolder(dir: string): void {
+  const made = fs.mkdirSync(dir, { recursive: true });
+  listenerFolders.getStore()?.writing?.(dir, made);
+}
 
 export const KINDS = ["design", "check", "output", "correction", "customer-change", "approval"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -118,7 +129,7 @@ function backupFile(file: string, backup: string): Backup {
       }
       if (there.length === local.length) return { ok: true, message: `The backup at ${copy} is already up to date.` };
     }
-    fs.mkdirSync(backup, { recursive: true });
+    makeFolder(backup);
     tmp = path.join(backup, `${name}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`);
     fs.writeFileSync(tmp, local, { flag: "wx" });
     fs.renameSync(tmp, copy);
@@ -277,7 +288,7 @@ function recordLine(e: Omit<Entry, "at" | "prev">, at: string, prev: string) {
 export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: string | false | undefined = backupDir(dir)): Entry {
   validateRecord(e);
   const file = journalFile(e.job, dir);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  makeFolder(path.dirname(file));
   const unlock = lockJournal(file);
   let entry: Entry;
   try {

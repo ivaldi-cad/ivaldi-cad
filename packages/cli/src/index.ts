@@ -13,7 +13,7 @@ import {
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
 import {
-  backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
+  backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, makeFolder, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
 } from "@gerarden-cad/server/src/journal.ts";
 import { COMMANDS, commandGuide, guide } from "./guide.ts";
 // The connector (packages/mcp) reads the same words for its tool descriptions.
@@ -274,7 +274,7 @@ function writeNew(file: string, design: Design, w: { by: string; why: string }, 
   if (fs.existsSync(file)) throw new Refusal(`"${file}" already exists. A version is never written over: give --out a new file name, or --version a new version.`);
   versionFree(design);
   onWrite?.();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  makeFolder(path.dirname(file));
   fs.writeFileSync(file, text, { encoding: "utf8", flag: "wx" });
   if (fs.readFileSync(file, "utf8") !== text) throw new Error(`"${file}" did not read back as it was written. Check the drive before using it.`);
 }
@@ -749,6 +749,8 @@ export async function shopFilesAsync(rest: string[]): Promise<Answer> {
   await sizedFirst(rest);
   const folders = listenerFolders.getStore();
   const env = folders ? { ...process.env, IVALDI_DATA: folders.data, IVALDI_BACKUP: folders.backup ?? "off" } : process.env;
+  // The tool writes from a process of its own, which cannot say what it made: a folder still missing here is never proved.
+  for (const dir of [folders?.data, folders?.backup]) if (dir) folders?.writing?.(dir);
   return shopAnswer(await toolAsync("shop-files.ts", shopArgs(rest), env));
 }
 

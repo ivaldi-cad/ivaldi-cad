@@ -32,20 +32,29 @@ function sameDirectory(a, b) {
     a.inode === b.inode && a.created === b.created;
 }
 
+/** Whether a path is this folder or inside it (mkdir answers with the long form of a Windows path). */
+const within = (folder, inside) => {
+  const [a, b] = [folder, inside].map(p => path.toNamespacedPath(p).replace(/[\\/]+$/, "") + path.sep);
+  return b.startsWith(a);
+};
+
 /**
- * One storage folder, held to the first folder seen at its path. A fresh install has none yet: until it is made it is
- * known by its path, the one the server will write to. live() is what proves it to another copy, null when it cannot.
+ * One storage folder, held to the one there at launch. A fresh install has none yet: until something is written it is
+ * known by its path, then by the folder that very write made. A folder anybody else made first may not be the one the
+ * work went to, so it is never proved. live() is what proves it to another copy, null when it cannot.
  */
 function storageRoot(folder) {
   let bound = directoryIdentity(folder);
   const same = () => {
     const now = directoryIdentity(folder);
-    if (bound === undefined) bound = now;
     return bound ? sameDirectory(bound, now) && sameDirectory(bound, directoryIdentity(bound.canonical)) : bound === now;
   };
   return {
     folder: bound?.canonical ?? folder,
     same,
+    writing(dir, made) {
+      if (bound === undefined && within(folder, dir)) bound = made && within(made, folder) && directoryIdentity(folder) || null;
+    },
     live() {
       if (!same() || bound === null) return null;
       return bound ? [bound.canonical, String(bound.device), String(bound.inode), String(bound.created)] : ["missing", folder];
@@ -75,7 +84,8 @@ export async function launch({ port = portSetting(process.env.PORT), open = true
   record.settled = settled.promise;
   let server = null;
   try {
-    server = await start(port, { data: data.folder, backup: backup?.folder }, (req, res) => {
+    server = await start(port, { data: data.folder, backup: backup?.folder,
+      writing: (dir, made) => { data.writing(dir, made); backup?.writing(dir, made); } }, (req, res) => {
       if (!record.ready) {
         res.writeHead(503, { "Content-Length": 0, Connection: "close", ...STARTING });
         res.end();

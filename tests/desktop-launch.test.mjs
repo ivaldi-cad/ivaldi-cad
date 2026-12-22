@@ -119,7 +119,23 @@ test("concurrent bind attempts reuse one verified generation, and stale or unrel
   assert.deepEqual(await open(port), { server: null, url: restart.url });
 });
 
-test("folders missing at launch reopen before and after they are made, and only the same folders", async t => {
+/** The first Save of a design drawn from scratch, as the app sends it: it makes the data and backup folders if there are none. */
+async function firstSave(url, item = "Bracket") {
+  const from = { schema: SCHEMA, customer: "Synthetic", job: "Brackets", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [] };
+  const response = await fetch(url + "/api/save", {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: url },
+    body: JSON.stringify({ from, params: {}, first: true, by: "QA", why: "First save",
+      drawn: [{ kind: "plate", name: item, stock: "sheet 11ga", plane: "front", at: [6, 0, 0], w: 4, h: 4, r: 0.25 }] }),
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+}
+/** Reopening on these folders is refused, from this process and from one of its own. */
+async function neverReopens(open, port, data, backup) {
+  await assert.rejects(open(port), refused);
+  await assert.rejects(promisify(execFile)(...elsewhere(port, data, backup)), error => error.stderr === refusal(port) + "\n");
+}
+
+test("folders missing at launch reopen before and after the first Save makes them, and only the same folders", async t => {
   const { root, folder, open, use } = fixture(t);
   const data = path.join(root, "NewData"), backup = path.join(root, "NewBackup");
   use(data, backup);
@@ -139,16 +155,86 @@ test("folders missing at launch reopen before and after they are made, and only 
   };
   await same();
   await others();
-  fs.mkdirSync(data);
-  await same();
-  fs.mkdirSync(backup);
+  assert.equal(fs.existsSync(data) || fs.existsSync(backup), false, "reopening makes no folder");
+  await firstSave(first.url);
   await same();
   await others();
-  // Once seen, a folder is held to as one that was there from the start.
+  await firstSave(first.url, "Second bracket");
+  await same();
+  // From then on a folder is held to as one that was there from the start.
   fs.renameSync(data, path.join(root, "OldData"));
   await assert.rejects(open(port), refused);
   fs.mkdirSync(data);
   await assert.rejects(open(port), refused);
+});
+
+for (const swapped of ["data", "backup"]) for (const by of ["an empty folder", "a junction to another shop's folder"]) {
+  test(`a ${swapped} folder made by the first Save and then replaced by ${by} is never reopened`, async t => {
+    const { root, folder, open, use } = fixture(t);
+    const other = folder("Other"), dirs = { data: path.join(root, "NewData"), backup: path.join(root, "NewBackup") };
+    use(other);
+    seed(other, "Other shop", 48);
+    use(dirs.data, dirs.backup);
+    const first = await open();
+    await firstSave(first.url);
+    // Nothing has asked this copy to prove its folders since the Save.
+    fs.renameSync(dirs[swapped], path.join(root, "Original"));
+    if (by === "an empty folder") fs.mkdirSync(dirs[swapped]);
+    else fs.symlinkSync(other, dirs[swapped], "junction");
+    await neverReopens(open, portOf(first), dirs.data, dirs.backup);
+    fs.rmSync(dirs[swapped], { recursive: true });
+    await neverReopens(open, portOf(first), dirs.data, dirs.backup);
+  });
+}
+
+test("a folder somebody else made after launch is never proved, not by a Save into it and not once it is gone", async t => {
+  const { root, folder, open, use } = fixture(t);
+  const data = path.join(root, "NewData"), backup = path.join(root, "NewBackup");
+  use(data, backup);
+  const first = await open(), port = portOf(first);
+  folder("NewBackup");
+  await neverReopens(open, port, data, backup);
+  await firstSave(first.url);
+  await neverReopens(open, port, data, backup);
+  fs.renameSync(backup, path.join(root, "OldBackup"));
+  await neverReopens(open, port, data, backup);
+});
+
+test("a data folder somebody else made after launch is never proved once a render was sent into it", async t => {
+  const { root, open, use } = fixture(t);
+  const data = path.join(root, "NewData");
+  use(data);
+  const first = await open();
+  const { file } = seed(data, "Render run", 48);
+  // Refused for its view before Blender is looked for.
+  const answer = await fetch(first.url + "/api/render", {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: first.url },
+    body: JSON.stringify({ saved: path.relative(data, file).split(path.sep).join("/"), view: "no such view" }),
+  });
+  assert.equal(answer.status, 400, await answer.text());
+  fs.renameSync(data, path.join(root, "OldData"));
+  await neverReopens(open, portOf(first), data, "off");
+});
+
+test("a backup folder first made by the shop files tool, in its own process, is never proved", async t => {
+  const { root, folder, open, use } = fixture(t);
+  const data = folder("Data"), backup = path.join(root, "NewBackup");
+  use(data);
+  const { file } = seed(data, "Shop run", 48);
+  use(data, backup);
+  const first = await open(), port = portOf(first);
+  assert.deepEqual(await open(port), { server: null, url: first.url });
+  const made = fetch(first.url + "/api/shop", {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: first.url },
+    body: JSON.stringify({ saved: path.relative(data, file).split(path.sep).join("/"), by: "QA", why: "Shop run" }),
+  });
+  // The job record is copied to the backup folder first, long before the files are made and the request is answered.
+  while (!fs.existsSync(backup)) await new Promise(r => setTimeout(r, 20));
+  await neverReopens(open, port, data, backup);
+  await made;
+  await neverReopens(open, port, data, backup);
+  fs.renameSync(backup, path.join(root, "OldBackup"));
+  await neverReopens(open, port, data, backup);
 });
 
 test("a folder that cannot be told for sure still starts, and never proves reuse", async t => {
