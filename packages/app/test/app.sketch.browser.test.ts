@@ -10,7 +10,7 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
-import { chromium, type Browser, type ConsoleMessage, type Page } from "playwright";
+import { chromium, type Browser, type Page } from "playwright";
 import { fraction, isFromSketch, parseInches, SCHEMA, worldBox, type Design, type Part } from "@gerarden-cad/core";
 import { planeFrame } from "@gerarden-cad/core/drawn-common";
 import { toWorld } from "@gerarden-cad/core/part";
@@ -1051,188 +1051,6 @@ async function waitForDraftTombstone(page: Page, key: string) {
   }, { key, slot });
 }
 
-const a4DeadlineMs = 8000;
-const a4SampleLimit = 18;
-const a4Prefix = "a4-action-sample ";
-
-// Run in the page. Only the exact local control and option are inspected; no DOM data is emitted.
-function sampleA4Action({ label, prefix, limit, deadline }: {
-  label: string | null; prefix: string; limit: number; deadline: number;
-}) {
-  const started = performance.now();
-  const find = () => label !== null
-    ? document.querySelector<HTMLSelectElement>('select[aria-label="Design"]')
-    : Array.from(document.querySelectorAll<HTMLButtonElement>('nav.tabs button[role="tab"]'))
-      .find((button) => /^Sketch/.test(button.textContent ?? ""));
-  let frames = 0, longestFrameGap = 0, previousFrame = started, frame = 0;
-  let longTasks = 0, longestTask = 0, dispatched = false, count = 0;
-  const tasks = PerformanceObserver.supportedEntryTypes.includes("longtask")
-    ? new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        longTasks++;
-        longestTask = Math.max(longestTask, entry.duration);
-      }
-    }) : null;
-  const onFrame = (now: number) => {
-    longestFrameGap = Math.max(longestFrameGap, now - previousFrame);
-    previousFrame = now;
-    frames++;
-    frame = requestAnimationFrame(onFrame);
-  };
-  const bounded = (n: number) => Math.min(60000, Math.max(0, Math.round(n)));
-  const emit = () => {
-    if (count >= limit) return;
-    const control = find();
-    const select = control instanceof HTMLSelectElement ? control : null;
-    const options = select ? Array.from(select.options) : [];
-    const option = options.find((o) => o.label === label);
-    const box = control?.getBoundingClientRect();
-    const visible = control && box && box.width > 0 && box.height > 0
-      && getComputedStyle(control).visibility === "visible";
-    count++;
-    console.debug(prefix + JSON.stringify([
-      bounded(performance.now() - started), !!control, !!visible,
-      !!control && !control.matches(':disabled, [aria-disabled="true"]'),
-      select ? options.length > 0 : null, select ? !!option : null,
-      select ? !!option && !option.matches(":disabled") : null,
-      select ? !!option?.selected : null, dispatched,
-      bounded(frames), bounded(Math.max(longestFrameGap, performance.now() - previousFrame)),
-      tasks ? bounded(longTasks) : null, tasks ? bounded(longestTask) : null,
-    ]));
-  };
-  const event = label !== null ? "change" : "click";
-  const onAction = (e: Event) => {
-    const control = find();
-    if (!control || !(e.target instanceof Node) || !control.contains(e.target)) return;
-    if (control instanceof HTMLSelectElement && control.selectedOptions[0]?.label !== label) return;
-    dispatched = true;
-    setTimeout(emit, 0);
-  };
-  tasks?.observe({ type: "longtask", buffered: true });
-  frame = requestAnimationFrame(onFrame);
-  document.addEventListener(event, onAction, true);
-  emit();
-  const timer = setInterval(emit, 500);
-  setTimeout(() => {
-    clearInterval(timer);
-    cancelAnimationFrame(frame);
-    tasks?.disconnect();
-    document.removeEventListener(event, onAction, true);
-  }, deadline);
-}
-
-function projectA4Sample(value: unknown, design: boolean) {
-  if (!Array.isArray(value) || value.length !== 13) return null;
-  const [ms, present, visible, enabled, catalogue, option, optionEnabled, selected, dispatch,
-    frames, frameGap, longTasks, longestTask] = value as unknown[];
-  const count = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 60000;
-  if (!count(ms) || !count(frames) || !count(frameGap)
-    || !(longTasks === null ? longestTask === null : count(longTasks) && count(longestTask))
-    || [present, visible, enabled, dispatch].some((b) => typeof b !== "boolean")
-    || [catalogue, option, optionEnabled, selected].some((b) => design && present ? typeof b !== "boolean" : b !== null)) return null;
-  return { ms, present, visible, enabled, catalogue, option, optionEnabled, selected, dispatch, frames, frameGap, longTasks, longestTask };
-}
-
-function a4DriverPhase(error: unknown, design: boolean) {
-  if (!(error instanceof Error)) return "missing";
-  // Playwright 1.65.2 supplies compressed call-log lines on the original error.
-  const own = Object.getOwnPropertyDescriptor(error, "log");
-  const undim = (text: string) => text.startsWith("\x1b[2m") && text.endsWith("\x1b[22m") ? text.slice(4, -5) : text;
-  let log: unknown;
-  if (own) {
-    if (!("value" in own)) return "missing";
-    log = own.value;
-  } else {
-    const message = Object.getOwnPropertyDescriptor(error, "message")?.value;
-    if (typeof message !== "string" || message.length > 16384) return "missing";
-    const marker = "\nCall log:\n";
-    const at = message.indexOf(marker);
-    if (at < 0) return "missing";
-    log = undim(message.slice(at + marker.length).replace(/\r\n/g, "\n").replace(/\n$/, "")).split("\n");
-  }
-  if (!Array.isArray(log) || log.length > 128) return "missing";
-  const action = design ? "select option" : "click";
-  const locator = design ? "waiting for getByLabel('Design', { exact: true })" : "waiting for getByRole('tab', { name: /^Sketch/ })";
-  const phases = ["missing", "locator", "resolved", "attempt", "actionability", "options-missing"] as const;
-  let phase = 0, size = 0;
-  for (let index = 0; index < log.length; index++) {
-    const line = Object.getOwnPropertyDescriptor(log, String(index))?.value;
-    if (typeof line !== "string" || line.length > 2048 || (size += line.length) > 16384) return "missing";
-    const token = /^ {2,24}(?:- |(?:[2-9]|[1-9][0-9]{1,3}) × )([^\x00-\x1f\x7f]+)$/.exec(undim(line))?.[1];
-    if (!token) return "missing";
-    if (token === locator) phase = Math.max(phase, 1);
-    else if ((design ? /^locator resolved to (?:[1-9][0-9]* elements\. Proceeding with the first one: )?<select[ >]/ :
-      /^locator resolved to (?:[1-9][0-9]* elements\. Proceeding with the first one: )?<button[ >]/).test(token)) phase = Math.max(phase, 2);
-    else if (token === `attempting ${action} action` || token === `retrying ${action} action`) phase = Math.max(phase, 3);
-    else if (token === (design ? "waiting for element to be visible and enabled" : "waiting for element to be visible, enabled and stable")) phase = Math.max(phase, 4);
-    else if (design && token === "did not find some options") phase = 5;
-  }
-  return phases[phase]!;
-}
-
-async function observeA4Action(p: Page, ordinal: 1 | 2 | 3, label: string | null, action: () => Promise<unknown>) {
-  const started = performance.now();
-  const elapsed = () => Math.round(performance.now() - started);
-  let ticks = 0, tickGap = 0, previousTick = 0, received = -1, samples = 0;
-  let timer: ReturnType<typeof setInterval> | undefined;
-  const report = (row: object) => {
-    try { console.log("a4-action " + JSON.stringify({ action: label === null ? "sketch" : "design", ordinal, ...row })); }
-    catch { /* The diagnostic must not change the original result. */ }
-  };
-  const receive = (message: ConsoleMessage) => {
-    try {
-      if (samples >= a4SampleLimit || message.type() !== "debug") return;
-      const raw = message.text();
-      if (!raw.startsWith(a4Prefix) || raw.length > 200) return;
-      const sample = projectA4Sample(JSON.parse(raw.slice(a4Prefix.length)), label !== null);
-      if (!sample) return;
-      received = elapsed();
-      samples++;
-      report({ received, ticks, sample });
-    } catch { /* Ignore unavailable or invalid samples. */ }
-  };
-  const finish = (result: "returned" | "rejected", error?: unknown) => {
-    const ms = elapsed();
-    clearInterval(timer);
-    try { p.off("console", receive); } catch { /* Best effort. */ }
-    let driver = "missing";
-    try { if (result === "rejected") driver = a4DriverPhase(error, label !== null); } catch { /* Best effort. */ }
-    report({ result, ms, deadline: a4DeadlineMs, ticks, tickGap: Math.max(tickGap, ms - previousTick),
-      sampleState: received < 0 ? "missing" : ms - received > 1000 ? "stale" : "recent", driver });
-  };
-  try {
-    const pending = action();
-    try {
-      report({ result: "started", deadline: a4DeadlineMs });
-      p.on("console", receive);
-      timer = setInterval(() => {
-        const ms = elapsed();
-        ticks++;
-        tickGap = Math.max(tickGap, ms - previousTick);
-        previousTick = ms;
-        if (ticks % 20 === 0 && ticks <= 80) report({ heartbeat: ms, ticks, tickGap, lastSampleAt: received < 0 ? null : received });
-      }, 100);
-      timer.unref();
-      void p.evaluate(sampleA4Action, { label, prefix: a4Prefix, limit: a4SampleLimit, deadline: a4DeadlineMs }).catch(() => {});
-    } catch { /* The action is already in flight. */ }
-    await pending;
-  } catch (error) {
-    try { finish("rejected", error); } catch { /* Preserve the original error object. */ }
-    throw error;
-  }
-  try { finish("returned"); } catch { /* Preserve the original result. */ }
-}
-
-async function a4PreservingCleanup(work: () => Promise<void>, cleanup: () => void | Promise<void>) {
-  try {
-    await work();
-  } catch (error) {
-    try { await cleanup(); } catch { /* The original failure takes precedence. */ }
-    throw error;
-  }
-  await cleanup();
-}
-
 test("A4 discarding one typed sketch draft keeps the other across profile restart", async () => {
   const dir = path.join(data, "designs");
   fs.mkdirSync(dir, { recursive: true });
@@ -1263,18 +1081,16 @@ test("A4 discarding one typed sketch draft keeps the other across profile restar
     });
     context.setDefaultTimeout(8000);
     context.on("request", (r) => { if (/\/api\/(save|create)$/.test(r.url())) writes.push(r.url()); });
-    await a4PreservingCleanup(async () => {
+    try {
       await work(async ({ item }) => {
         const p = await context.newPage();
         await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
         await p.goto(url);
-        const label = `Synthetic: ${item} v1 (saved)`;
-        await observeA4Action(p, item === alpha.item ? 1 : 2, label,
-          () => p.getByLabel("Design", { exact: true }).selectOption({ label }));
+        await p.getByLabel("Design", { exact: true }).selectOption({ label: `Synthetic: ${item} v1 (saved)` });
         await p.getByRole("tab", { name: /^Sketch/ }).click();
         return p;
       });
-    }, () => context.close());
+    } finally { await context.close(); }
   };
   const keys = (p: Page) => p.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("ivaldi.rescue.") && JSON.parse(localStorage.getItem(key)!).bytes !== null));
   const checkSaved = async (p: Page, fixture: Fixture) => {
@@ -1288,7 +1104,7 @@ test("A4 discarding one typed sketch draft keeps the other across profile restar
   const readPoints = (p: Page) => card(p).locator("[data-point]").evaluateAll((pts) => Object.fromEntries(
     pts.map((pt) => [pt.getAttribute("data-point"), [Number(pt.getAttribute("data-x")), Number(pt.getAttribute("data-y"))]])));
   let betaPoints: Awaited<ReturnType<typeof readPoints>> | undefined;
-  await a4PreservingCleanup(async () => {
+  try {
     await withProfile(async (openDraft) => {
       for (const fixture of fixtures) {
         const p = await openDraft(fixture);
@@ -1369,7 +1185,7 @@ test("A4 discarding one typed sketch draft keeps the other across profile restar
     assert.deepEqual(writes, []);
     assert.deepEqual(files(), initialFiles);
     for (const { file, bytes } of fixtures) assert.deepEqual(fs.readFileSync(file), bytes);
-  }, () => fs.rmSync(profile, { recursive: true, force: true }));
+  } finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); }
 });
 
 test("A4 a typed v1 draft stays separate from saved v2 across profile relaunch", async () => {
@@ -1525,7 +1341,7 @@ test("A4 a typed v1 draft stays separate from saved v2 across profile relaunch",
       assert.deepEqual(writes, []);
       if (baseline) assert.deepEqual(snapshot(), baseline);
       assert.deepEqual(fs.readFileSync(file), original);
-    } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+    } finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); }
   }
 });
 
@@ -1558,17 +1374,16 @@ test("A4 a restored typed draft survives a blocked Save and can be saved after r
     });
     ctx.setDefaultTimeout(8000);
     ctx.on("request", (r) => { if (/\/api\/(save|create)$/.test(r.url())) writes.push(r.url()); });
-    await a4PreservingCleanup(async () => {
+    try {
       await work(async (name, version) => {
         const p = await ctx.newPage();
         await p.goto(url);
         await p.getByLabel("Design", { exact: true }).selectOption({ label: label(name, version) });
-        await observeA4Action(p, name === control ? 3 : version === "v1" ? 1 : 2, null,
-          () => p.getByRole("tab", { name: /^Sketch/ }).click());
+        await p.getByRole("tab", { name: /^Sketch/ }).click();
         await card(p).getByRole("img").waitFor();
         return p;
       });
-    }, () => ctx.close());
+    } finally { await ctx.close(); }
   };
   const label = (name: string, version: string) => `Synthetic: ${name} ${version} (saved)`;
   const card = (p: Page) => p.locator('[data-source-sketch="Profile"]');
@@ -1609,7 +1424,7 @@ test("A4 a restored typed draft survives a blocked Save and can be saved after r
   const stored = (p: Page, key: string) => p.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null")?.bytes ?? null, key);
   let target: Awaited<ReturnType<typeof record>>, other: Awaited<ReturnType<typeof record>>;
   let originalCatalogue: Buffer;
-  await a4PreservingCleanup(async () => {
+  try {
     await withProfile(async (open) => {
       for (const [name, length] of [[item, 5], [control, 3]] as const) {
         const p = await open(name, "v1");
@@ -1728,7 +1543,7 @@ test("A4 a restored typed draft survives a blocked Save and can be saved after r
         .map(({ design }) => [design.item, design.version]).sort(), [[control, "v1"], [item, "v1"], [item, "v2"]]);
       assert.deepEqual(writes, [saveUrl, saveUrl]);
     });
-  }, () => fs.rmSync(profile, { recursive: true, force: true }));
+  } finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); }
 });
 
 test("a committed Save with a lost reply keeps its exact retry guard across a catalogue refresh", async () => {
@@ -2170,7 +1985,7 @@ test("A4 saving restored v1 preserves the same design's independent v2 draft", a
       assert.deepEqual(fs.readFileSync(v1File), v1Bytes);
       assert.deepEqual(fs.readFileSync(v2File), v2Bytes);
     });
-  } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+  } finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); }
 });
 
 // WORKLIST D1: sketch on a face of a part. "Pick a face", then a click on the coffee table's walnut top in the 3D view:

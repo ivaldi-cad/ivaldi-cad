@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { chromium, type Browser, type BrowserContext, type Page, type Request, type Response } from "playwright";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { Refusal, SCHEMA, type Design } from "@gerarden-cad/core";
 import { canonicalDesign, draftScope, type Checkpoint } from "../src/rescue.ts";
 import { buildModel } from "../src/model.ts";
@@ -19,162 +19,6 @@ const { run } = await import("@gerarden-cad/cli");
 const { buildApp } = await import("../build.mjs");
 const browserOptions = { args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] };
 const viewport = { width: 1400, height: 900 };
-const precedingTeardown: { step: string; ms: number }[] = [];
-
-function projectParametersSample(payload: unknown) {
-  const own = (key: string): unknown => {
-    if (!payload || typeof payload !== "object") return undefined;
-    const prototype = Object.getPrototypeOf(payload);
-    if (prototype !== Object.prototype && prototype !== null) return undefined;
-    return Object.getOwnPropertyDescriptor(payload, key)?.value;
-  };
-  const integer = (value: unknown): value is number =>
-    typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-  const nullableBoolean = (value: unknown): value is boolean | null =>
-    value === null || typeof value === "boolean";
-  try {
-    const captured = own("captured"), timerGapMs = own("timerGapMs"), frames = own("frames");
-    const frameAgeMs = own("frameAgeMs"), present = own("present");
-    const visible = own("visible"), enabled = own("enabled"), selected = own("selected");
-    const model = own("model"), canvas = own("canvas"), meshes = own("meshes");
-    if (!integer(captured) || captured > Date.now() || !integer(timerGapMs) || !integer(frames) ||
-        !integer(frameAgeMs) || typeof present !== "boolean" ||
-        !(present ? typeof visible === "boolean" && typeof enabled === "boolean" : visible === null && enabled === null) ||
-        !nullableBoolean(selected) || typeof model !== "boolean" || typeof canvas !== "boolean" ||
-        !nullableBoolean(meshes)) return undefined;
-    return { captured, timerGapMs, frames, frameAgeMs, present, visible, enabled, selected, model, canvas, meshes };
-  } catch {
-    return undefined;
-  }
-}
-
-function observeParameters(expected: string) {
-  if (window !== window.top) return;
-  const { removeParametersSample: send } = window as unknown as {
-    removeParametersSample(kind: string, sample?: unknown): Promise<boolean>;
-  };
-  if (typeof send !== "function") return;
-  const control = () => [...document.querySelectorAll("nav.tabs button")]
-    .find((button) => /^Parameters/.test(button.textContent?.trim() ?? ""));
-  const listeners = new AbortController();
-  const inputSeen = new Set<string>();
-  for (const kind of ["pointerdown", "click"]) {
-    document.addEventListener(kind, (event) => {
-      if (!inputSeen.has(kind) && event.isTrusted && event.target instanceof Element &&
-          event.target.closest("nav.tabs button") === control()) {
-        inputSeen.add(kind);
-        void send(kind, snapshot()).then((active) => { if (!active || kind === "click") stop(); }, stop);
-      }
-    }, { capture: true, signal: listeners.signal });
-  }
-  let previous = performance.now(), lastFrame = previous, frames = 0, sending = false;
-  let frame = requestAnimationFrame(function tick(now) {
-    frames++;
-    lastFrame = now;
-    frame = requestAnimationFrame(tick);
-  });
-  const snapshot = (now = performance.now(), timerGapMs = Math.round(now - previous)) => {
-    const button = control();
-    const box = button?.getBoundingClientRect();
-    const select = document.querySelector<HTMLSelectElement>('select[aria-label="Design"]');
-    const view = document.querySelector(".view");
-    const shown = view?.getAttribute("data-shown");
-    return {
-      captured: Date.now(), timerGapMs, frames, frameAgeMs: Math.max(0, Math.round(now - lastFrame)),
-      present: !!button,
-      visible: button && box ? box.width > 0 && box.height > 0 && getComputedStyle(button).visibility === "visible" : null,
-      enabled: button ? !button.matches(":disabled") && !button.closest('[aria-disabled="true"]') : null,
-      selected: select ? select.selectedOptions[0]?.label === expected : null,
-      model: !!document.querySelector(".meta"), canvas: !!view?.querySelector("canvas"),
-      meshes: shown && /^\d{1,5}$/.test(shown) ? Number(shown) > 0 : null,
-    };
-  };
-  const timer = setInterval(() => {
-    const now = performance.now(), timerGapMs = Math.round(now - previous);
-    previous = now;
-    if (sending) return;
-    sending = true;
-    void send("sample", snapshot(now, timerGapMs))
-      .then((active) => { if (!active) stop(); }, stop).finally(() => { sending = false; });
-  }, 125);
-  const stop = () => { clearTimeout(limit); clearInterval(timer); cancelAnimationFrame(frame); listeners.abort(); };
-  const limit = setTimeout(stop, 30000);
-}
-
-function parametersTrace(page: Page, origin: string) {
-  const start = performance.now();
-  const ms = () => Math.round(performance.now() - start);
-  const events: { step: string; ms: number; category?: string }[] = [];
-  const mark = (step: string, category?: string) => {
-    events.push({ step, ms: ms(), category });
-    if (events.length > 32) events.shift();
-  };
-  const safe = (run: () => void) => {
-    try { run(); } catch { /* The original action and error take precedence. */ }
-  };
-  let active = true, clicking = false, rejected = false;
-  let sample: ReturnType<typeof projectParametersSample>;
-  let pointerdown = false, click = false, nodeTicks = 0, lastNodeTick = 0, maxNodeGapMs = 0;
-  const timer = setInterval(() => {
-    const now = ms();
-    maxNodeGapMs = Math.max(maxNodeGapMs, now - lastNodeTick);
-    lastNodeTick = now;
-    nodeTicks++;
-  }, 125).unref();
-  const category = (request: Request) => {
-    const target = new URL(request.url());
-    if (target.origin !== origin) return "other";
-    if (request.isNavigationRequest()) return "document";
-    if (target.pathname === "/api/designs") return "designs";
-    if (target.pathname === "/api/templates") return "templates";
-    if (target.pathname.startsWith("/api/")) return "api";
-    return "asset";
-  };
-  const failedRequest = (request: Request) => safe(() => mark("request failed", category(request)));
-  const response = (reply: Response) => safe(() => {
-    if (reply.status() >= 400) mark("HTTP failure", category(reply.request()));
-  });
-  const close = () => safe(() => mark("page closed"));
-  const crash = () => safe(() => mark("page crashed"));
-  const pageError = () => safe(() => mark("page error"));
-  page.on("requestfailed", failedRequest).on("response", response)
-    .on("close", close).on("crash", crash).on("pageerror", pageError);
-  return {
-    mark,
-    async install(expected: string) {
-      try {
-        await page.exposeFunction("removeParametersSample", (kind: unknown, payload: unknown) => {
-          if (!active) return false;
-          if (kind !== "sample" && !(clicking && (kind === "pointerdown" || kind === "click"))) return true;
-          const next = projectParametersSample(payload);
-          rejected = !next;
-          if (next && (!sample || next.captured >= sample.captured)) sample = next;
-          if (kind === "pointerdown") pointerdown = true;
-          if (kind === "click") click = true;
-          return true;
-        });
-        await page.addInitScript(observeParameters, expected);
-      } catch {
-        mark("probe unavailable");
-      }
-    },
-    beginClick() { clicking = true; mark("Parameters click started"); },
-    finish(outcome: "returned" | "threw") {
-      active = false;
-      clearInterval(timer);
-      safe(() => page.off("requestfailed", failedRequest).off("response", response)
-        .off("close", close).off("crash", crash).off("pageerror", pageError));
-      safe(() => {
-        const ageMs = sample ? Date.now() - sample.captured : null;
-        console.error("Remove Parameters trace " + JSON.stringify({
-          outcome, precedingTeardown, events, trustedPointerdown: pointerdown, trustedClick: click,
-          observation: ageMs === null || ageMs < 0 ? "missing" : ageMs > 500 ? "stale" : "recent",
-          rejected, ageMs, sample, nodeTicks, maxNodeGapMs: Math.max(maxNodeGapMs, ms() - lastNodeTick),
-        }));
-      });
-    },
-  };
-}
 let server: Server, browser: Browser, port: number;
 const closeServer = () => new Promise<void>((resolve) => server.close(() => resolve()));
 before(async () => {
@@ -291,10 +135,6 @@ for (const restored of [false, true]) for (const L of [48, 52]) {
     const entry = designs().find((row) => row.saved && (row.design as Design).item === item)!;
     const { slot } = await draftScope(entry);
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-removal-profile-"));
-    const teardownStart = performance.now();
-    const teardown = (step: string) => {
-      if (!restored && L === 48) precedingTeardown.push({ step, ms: Math.round(performance.now() - teardownStart) });
-    };
     const errors: string[] = [], posts: string[] = [], wire: string[] = [];
     const listener = server;
     const track = (req: import("node:http").IncomingMessage) => {
@@ -305,32 +145,18 @@ for (const restored of [false, true]) for (const L of [48, 52]) {
     };
     listener.on("request", track);
     let context: BrowserContext | undefined, fresh: BrowserContext | undefined;
-    const open = async (page: Page, name: string, traceFirstClick = false) => {
+    const open = async (page: Page, name: string) => {
       page.setDefaultTimeout(10000);
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("request", (request) => { if (request.method() === "POST") posts.push(new URL(request.url()).pathname); });
-      const origin = `http://127.0.0.1:${port}`;
-      const trace = traceFirstClick ? parametersTrace(page, origin) : undefined;
-      let outcome: "returned" | "threw" = "threw";
-      try {
-        if (trace) await trace.install(name);
-        trace?.mark("navigation started");
-        await page.goto(origin + "/");
-        trace?.mark("navigation returned");
-        trace?.mark("design selection started");
-        await page.getByLabel("Design", { exact: true }).selectOption({ label: name });
-        trace?.mark("design selection returned");
-        trace?.beginClick();
-        await page.locator("nav.tabs button", { hasText: /^Parameters/ }).click();
-        outcome = "returned";
-      } finally {
-        trace?.finish(outcome);
-      }
+      await page.goto(`http://127.0.0.1:${port}/`);
+      await page.getByLabel("Design", { exact: true }).selectOption({ label: name });
+      await page.locator("nav.tabs button", { hasText: /^Parameters/ }).click();
       return page;
     };
     const launch = async () => {
       context = await chromium.launchPersistentContext(profile, { ...browserOptions, viewport, reducedMotion: "reduce" });
-      return open(context.pages()[0] ?? await context.newPage(), entry.name, !restored && L === 52);
+      return open(context.pages()[0] ?? await context.newPage(), entry.name);
     };
     const geometry = async (p: Page, length: number, height: number) => {
       const model = buildModel({ ...source, params: { kind: "coffee", L: length, H: height } });
@@ -431,15 +257,10 @@ for (const restored of [false, true]) for (const L of [48, 52]) {
       assert.deepEqual(records.map(({ kind, version }) => [kind, version]), [["design", "v2"], ["check", "v2"]]);
       assert.deepEqual(records[0].data.from, { version: "v1", sha256: createHash("sha256").update(canonicalDesign(source)).digest("hex") });
 
-      teardown("persistent context close started");
       await context!.close();
-      teardown("persistent context closed");
       context = undefined;
-      teardown("server close started");
       await closeServer();
-      teardown("server closed");
       server = await start(port);
-      teardown("server restarted");
       const successor = designs().find((row) => row.saved === reply.saved)!;
       fresh = await browser.newContext({ viewport, reducedMotion: "reduce" });
       const reopened = await open(await fresh.newPage(), successor.name);
@@ -449,14 +270,10 @@ for (const restored of [false, true]) for (const L of [48, 52]) {
       assert.equal(await restore(reopened).count(), 0);
       assert.deepEqual(errors, []);
     } finally {
-      teardown("final cleanup started");
       listener.off("request", track);
       await context?.close();
-      teardown("final persistent context cleanup returned");
       await fresh?.close();
-      teardown("fresh context cleanup returned");
-      fs.rmSync(profile, { recursive: true, force: true });
-      teardown("profile removed");
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
     }
   });
 }
