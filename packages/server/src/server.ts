@@ -564,8 +564,11 @@ export function start(port = 5178, folders?: StorageFolders,
   });
 }
 
+/** The app's port from PORT in the environment or .env; left blank it is the usual one (Number("") is 0, a random port). */
+export const portSetting = (port: string | undefined): number => Number(port?.trim() || 5178);
+
 if (process.argv[1] === import.meta.filename) {
-  const port = Number(process.env.PORT ?? 5178);
+  const port = portSetting(process.env.PORT);
   await start(port);
   console.log(`Ivaldi CAD: http://127.0.0.1:${port}`);
 }

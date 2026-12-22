@@ -9,6 +9,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { SCHEMA } from "@gerarden-cad/core";
 import { launch } from "../packages/desktop/launch.mjs";
+import { portSetting } from "../packages/server/src/server.ts";
 import { jobName, journalFile, recordDesign } from "../packages/server/src/journal.ts";
 
 function fixture(t) {
@@ -45,7 +46,17 @@ function fixture(t) {
 
 const close = server => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 const portOf = result => Number(new URL(result.url).port);
-const refused = /Port \d+ is in use and its data and backup folders could not be verified\. Set PORT in \.env to a free port and try again\./;
+const refusal = port => `Port ${port} is already in use, and that could not be confirmed as Ivaldi CAD on the same data and backup folders. ` +
+  "Close every other Ivaldi CAD window, then open it again. Never run two copies on one data folder: change PORT in .env only when no Ivaldi CAD window is open and another program uses this port.";
+const refused = error => error.message === refusal(/^Port (\d+)/.exec(error.message)?.[1]);
+
+/** Another Ivaldi CAD process on these folders and this port: says its address, and whether it is a server of its own. */
+const elsewhere = (port, data, backup, before = "") => [process.execPath, ["--input-type=module", "-e", `${before}
+  const { launch } = await import(process.env.QA_LAUNCH);
+  try { const { server, url } = await launch({ port: ${port}, open: false }); console.log(server ? "started" : "reopened", url); }
+  catch (error) { console.error(error.message); process.exitCode = 1; }`], {
+  env: { ...process.env, IVALDI_DATA: data, IVALDI_BACKUP: backup, QA_LAUNCH: new URL("../packages/desktop/launch.mjs", import.meta.url).href },
+}];
 
 test("same-listener reuse requires verified data and backup, and accepts safe aliases", async t => {
   const { root, folder, open, use } = fixture(t);
@@ -108,18 +119,79 @@ test("concurrent bind attempts reuse one verified generation, and stale or unrel
   assert.deepEqual(await open(port), { server: null, url: restart.url });
 });
 
-test("a new binding allows missing data or backup, and those roots cannot prove reuse", async t => {
+test("folders missing at launch reopen before and after they are made, and only the same folders", async t => {
   const { root, folder, open, use } = fixture(t);
-  const missingData = path.join(root, "NewData");
-  use(missingData);
-  const data = await open();
-  await assert.rejects(open(portOf(data)), refused);
-  fs.mkdirSync(missingData);
-  await assert.rejects(open(portOf(data)), refused);
+  const data = path.join(root, "NewData"), backup = path.join(root, "NewBackup");
+  use(data, backup);
+  const first = await open();
+  const port = portOf(first), reopened = { server: null, url: first.url };
+  // From this process, and as a second double-click: a process of its own (Windows only, as before).
+  const same = async () => {
+    assert.deepEqual(await open(port), reopened);
+    if (process.platform === "win32") assert.equal((await promisify(execFile)(...elsewhere(port, data, backup))).stdout.trim(), `reopened ${first.url}`);
+  };
+  const others = async () => {
+    for (const [d, b] of [[path.join(root, "OtherData"), backup], [data, path.join(root, "OtherBackup")], [data, "off"], [folder(`Has${fs.readdirSync(root).length}`), backup]]) {
+      use(d, b);
+      await assert.rejects(open(port), refused);
+    }
+    use(data, backup);
+  };
+  await same();
+  await others();
+  fs.mkdirSync(data);
+  await same();
+  fs.mkdirSync(backup);
+  await same();
+  await others();
+  // Once seen, a folder is held to as one that was there from the start.
+  fs.renameSync(data, path.join(root, "OldData"));
+  await assert.rejects(open(port), refused);
+  fs.mkdirSync(data);
+  await assert.rejects(open(port), refused);
+});
 
-  use(folder("HasData"), path.join(root, "NewBackup"));
-  const backup = await open();
-  await assert.rejects(open(portOf(backup)), refused);
+test("a folder that cannot be told for sure still starts, and never proves reuse", async t => {
+  const { root, open, use } = fixture(t);
+  const data = path.join(root, "Data");
+  fs.writeFileSync(data, ""); // a file where the folder should be: something is there, and it has no folder identity
+  use(data);
+  const first = await open();
+  assert.ok(first.server);
+  await assert.rejects(open(portOf(first)), refused);
+});
+
+test("a second double-click while the first is still starting waits for it and starts nothing", async t => {
+  if (process.platform !== "win32") return;
+  const { folder, open, use } = fixture(t);
+  const data = folder("Data");
+  use(data);
+  const reservation = await open(), port = portOf(reservation);
+  await close(reservation.server);
+  // The first copy's start is held up for longer than one check of a running copy may take (5 s).
+  const first = spawn(...elsewhere(port, data, "off", `
+    import cp from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    const original = cp.spawn;
+    let held = false;
+    cp.spawn = (...args) => {
+      const child = original(...args), once = child.once.bind(child);
+      child.once = (event, done) => once(event, (...x) => { if (event === "close" && !held) { held = true; setTimeout(done, 7000, ...x); } else done(...x); });
+      return child;
+    };
+    syncBuiltinESMExports();`));
+  t.after(async () => { if (first.exitCode === null) { first.kill(); await once(first, "exit"); } });
+  let said = "";
+  first.stdout.on("data", chunk => { said += chunk; });
+  while (!await fetch(`http://127.0.0.1:${port}`).then(r => r.status === 503, () => false)) await new Promise(r => setTimeout(r, 50));
+  assert.equal(said, "", "the first copy is still starting");
+  const { stdout } = await promisify(execFile)(...elsewhere(port, data, "off"));
+  assert.equal(stdout, `Ivaldi CAD is still starting in another window. Waiting for it...\nreopened http://127.0.0.1:${port}\n`);
+  assert.equal(said.trim(), `started http://127.0.0.1:${port}`);
+});
+
+test("a PORT left blank is the usual port, not a random one", () => {
+  assert.deepEqual(["", "  ", undefined, "0", "6001"].map(portSetting), [5178, 5178, 5178, 0, 6001]);
 });
 
 test("cross-process reopening requires both live storage identities", async t => {
@@ -138,7 +210,7 @@ test("cross-process reopening requires both live storage identities", async t =>
       QA_LAUNCH: new URL("../packages/desktop/launch.mjs", import.meta.url).href },
   });
   const deny = (data, effectiveBackup = backup) => assert.rejects(run(data, effectiveBackup), error =>
-    error.code === 1 && error.stdout === "" && refused.test(error.stderr) &&
+    error.code === 1 && error.stdout === "" && error.stderr === refusal(portOf(owner)) + "\n" &&
     !error.stderr.includes(data) && !error.stderr.includes(effectiveBackup));
   if (process.platform === "win32") {
     assert.equal((await run(a)).stdout.trim(), owner.url);
@@ -227,8 +299,7 @@ test("Windows owner checks refuse silently and live junctions must still match",
     env: { ...process.env, IVALDI_DATA: data, IVALDI_BACKUP: backup, PORT: String(port), QA_OWNER_CHECK: phase,
       QA_LAUNCH: new URL("../packages/desktop/launch.mjs", import.meta.url).href },
   });
-  const refusal = `Port ${port} is in use and its data and backup folders could not be verified. Set PORT in .env to a free port and try again.`;
-  const deny = async (phase, message = refusal) => {
+  const deny = async (phase, message = refusal(port)) => {
     await assert.rejects(run(phase), error => {
       assert.equal(error.code, 1);
       assert.equal(error.stdout, "");
