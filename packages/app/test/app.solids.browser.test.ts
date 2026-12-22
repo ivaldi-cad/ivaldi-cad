@@ -37,6 +37,9 @@ before(async () => {
 after(async () => { await browser?.close(); server?.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
 const shown = (p: Page) => p.locator(".view").getAttribute("data-shown").then(Number);
+// The app opens on its first design. Until that is drawn the page cannot act on a choice or an upload, and with no
+// graphics card that takes seconds: waited for on its own, so the limit on the next step times that step only.
+const firstDesignDrawn = (p: Page) => p.locator('.view[data-shown]:not([data-shown="0"])').waitFor();
 
 // Geometry interaction tests need the desktop CSS layout, but not a full-resolution
 // framebuffer. Keep real WebGL and pointer hit testing while reducing SwiftShader work.
@@ -178,11 +181,12 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
   const original = Buffer.from(JSON.stringify(fixture));
   fs.writeFileSync(file, original);
 
-  const open = async (p: Page, version: string) => {
+  const load = async (p: Page) => {
     await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
     await p.goto(url);
-    await p.getByLabel("Design", { exact: true }).selectOption({ label: `Synthetic: ${item} ${version} (saved)` });
+    await firstDesignDrawn(p);
   };
+  const choose = (p: Page, version: string) => p.getByLabel("Design", { exact: true }).selectOption({ label: `Synthetic: ${item} ${version} (saved)` });
   const card = (p: Page) => p.locator('[data-source-sketch="Sketch 1"]');
   const extruded = (p: Page) => p.locator('.timeline [data-step="Extrude 1"][data-state="built"]');
   const p = await browser.newPage(geometryView);
@@ -190,7 +194,8 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
   try {
     await trace.watch(p, "v1");
     trace.step("open v1 and wait for support view");
-    await open(p, "v1");
+    await load(p);
+    await choose(p, "v1");
     await p.locator('.view[data-shown="1"]').waitFor();
     trace.step("open Sketch tab");
     await p.getByRole("tab", { name: /^Sketch/ }).click();
@@ -263,12 +268,14 @@ test("B7 a semicircle drawn on a picked left face extrudes outward and reopens",
   fresh.setDefaultTimeout(6000);
   try {
     await trace.watch(fresh, "v2");
+    trace.step("load the page and wait for its first design");
+    await load(fresh);
     trace.step("reopen v2 and wait for solid replay");
     const [built] = await Promise.all([
       fresh.waitForResponse((r) => r.url().endsWith("/api/solids")
         && r.ok() && r.request().postDataJSON().design?.version === "v2"
         && r.request().postDataJSON().design?.item === item),
-      open(fresh, "v2"),
+      choose(fresh, "v2"),
     ]);
     await extruded(fresh).waitFor();
     trace.step("verify replay geometry and saved catalogue entry");
@@ -444,6 +451,7 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
       // Wait for the initial design list so a late response cannot replace the uploaded fixture.
       const selectedDesign = p.locator('select[aria-label="Design"] option:checked');
       await selectedDesign.waitFor({ state: "attached" });
+      await firstDesignDrawn(p);
       trace.step("upload rollback probe and wait for initial replay");
       const [initialReplay] = await Promise.all([
         p.waitForResponse((r) => r.url().endsWith("/api/solids") && r.request().postDataJSON().design.item === design.item),
