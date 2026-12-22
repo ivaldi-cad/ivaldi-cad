@@ -329,6 +329,23 @@ test("the rooms the steel reflects are small maps: nothing holds the page up whi
   await p.close();
 });
 
+// The quick view's warm-up ran on the empty view while the design list was on its way, so the first design came up behind it:
+// four seconds instead of one with no graphics card.
+test("the quick view is made ready after the first design is up, never ahead of it", async () => {
+  const p = await browser.newPage();
+  let release = () => {};
+  const held = new Promise<void>((ok) => { release = ok; });
+  await p.route("**/api/designs", async (r) => { await held; await r.continue(); });
+  await Promise.all([p.waitForRequest("**/api/designs"), p.goto(url)]);
+  await p.locator('.view[data-shown="0"]').waitFor();
+  // Idle work is done in the order it was asked for, so a warm-up asked for by the empty view would be done by now.
+  await p.evaluate(() => new Promise((ok) => requestIdleCallback(ok)));
+  assert.equal(await p.locator(".view").getAttribute("data-quick-ready"), null, "nothing is made ready for an empty view");
+  release();
+  await p.locator('.view[data-quick-ready]:not([data-shown="0"])').waitFor();
+  await p.close();
+});
+
 test("Quick view keeps working: a new design, section and explode, then back", async () => {
   const p = await open();
   await p.getByRole("button", { name: "Quick view" }).click();

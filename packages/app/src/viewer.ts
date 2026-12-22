@@ -311,7 +311,9 @@ export class Viewer {
     const maker = new THREE.PMREMGenerator(this.renderer);
     // shortcut: a private method of three 0.187.0; if a later three renames it the map is 256 px again and the browser test says so.
     (maker as unknown as { _setSize: () => void })._setSize = function (this: { _cubeSize: number }) { this._cubeSize = 128; }; // CAD: pixels, not a shop size
-    return maker.fromScene(room, blur).texture;
+    const made = maker.fromScene(room, blur).texture;
+    maker.dispose(); // frees what it worked with; the map it made is ours
+    return made;
   }
 
   /** cameraKey() as view() or fit() left it (null before the first framing). */
@@ -395,9 +397,10 @@ export class Viewer {
     this.quick(this.quickOn); // also paints
     // A view framed on nothing (a design from scratch) frames the first parts drawn.
     if (!keepView || wasEmpty) this.view("iso");
-    // Make the quick view's light and materials while nothing else is going on, so the switch itself is quick.
+    // Make the quick view's light and materials while nothing else is going on, so the switch itself is quick. Not for an
+    // empty view: when the app opens, that would hold up the first design, which is still on its way.
     delete this.el.dataset.quickReady;
-    if (typeof requestIdleCallback === "function") requestIdleCallback(() => this.prepare(), { timeout: 1000 });
+    if (this.meshes.size && typeof requestIdleCallback === "function") requestIdleCallback(() => this.prepare(), { timeout: 1000 });
   }
 
   /**
