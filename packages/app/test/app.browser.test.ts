@@ -310,6 +310,25 @@ test("Quick view shows the piece in its finish, by keyboard too, and Working vie
   noErrors();
 });
 
+// The page froze for seconds after it opened on a PC with no graphics card, and on the test runners: three's default 256 px
+// reflection map is about 53 million texture reads, and the app makes two (docs/HOW-WE-WORK.md rule 5).
+test("the rooms the steel reflects are small maps: nothing holds the page up while a design opens", async () => {
+  const p = await browser.newPage();
+  await p.addInitScript(() => {
+    const sizes: number[] = [], gl = WebGL2RenderingContext.prototype, make = gl.texImage2D;
+    (window as unknown as { cubes: number[] }).cubes = sizes;
+    gl.texImage2D = function (this: WebGL2RenderingContext, ...a: unknown[]) {
+      if (a[0] === this.TEXTURE_CUBE_MAP_POSITIVE_X && a[1] === 0) sizes.push(a[3] as number);
+      Reflect.apply(make, this, a);
+    };
+  });
+  await p.goto(url);
+  await p.locator(".view[data-quick-ready]").waitFor(); // both rooms are made: the working view's and the quick view's
+  const cubes = await p.evaluate(() => (window as unknown as { cubes: number[] }).cubes);
+  assert.ok(cubes.length >= 4 && cubes.every((x) => x <= 128), `cube maps made: ${cubes.join(", ")} px`);
+  await p.close();
+});
+
 test("Quick view keeps working: a new design, section and explode, then back", async () => {
   const p = await open();
   await p.getByRole("button", { name: "Quick view" }).click();
