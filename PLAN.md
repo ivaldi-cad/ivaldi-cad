@@ -21,8 +21,8 @@ Updated 23 Dec 2026. **This page sets the order of work to finished software.** 
 | Area | Working | Missing |
 | --- | --- | --- |
 | Templates and checks | Beds, tables, case goods, consoles, bars, wall panels. The live king bed builds with every check passing | Shelving, hatches, locks |
-| Drawing | Plates, members, frames; line, rectangle, circle, arc and slot; locks and named sizes | Polygon, spline, trim, offset |
-| Solids | Extrude, revolve, hole, fillet, chamfer, shell, join | Cut and intersect in Combine; patterns beyond holes; sweep and loft on screen |
+| Drawing | Plates, members, frames; line, rectangle, circle, arc and slot; locks and named sizes | Polygon on screen (engine has it), spline, trim, offset |
+| Solids | Extrude, revolve, hole. Fillet, chamfer and shell on rectangular boxes only; Join on two overlapping boxes only | Those four on other shapes; cut and intersect in Combine; patterns beyond holes; sweep and loft on screen |
 | Timeline | Edit a step, roll back, plain words for a broken step | Move, turn off, add at the marker |
 | Sheet metal | Flange engine, reliefs, flat view, laser bend lines, test bend card | Adding a flange or editing the bend table on screen; a real test bend |
 | Shop files | Drawings, cut and saw lists, laser DXF, STEP, GLB, renders | Platform bed set |
@@ -57,11 +57,12 @@ A person can draw, change and reorder a real part without Fusion.
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
 | 2.1 | Move, turn off and add steps in the timeline (pull request 79, rebuilt on today's main) | medium | 1.2 | Browser test: move a step, turn it off, add one at the marker, save and reopen. |
-| 2.2 | Combine: cut and intersect, not only join | small | 1.2 | A test per operation with a hand-worked volume. |
+| 2.2 | Combine any two solids: join, cut and intersect (today: join two overlapping boxes) | medium | 1.2 | A test per operation with a hand-worked volume. |
 | 2.3 | Pattern and mirror whole features and parts, in a row and a circle (today: rows and mirrors of holes only) | medium | 1.2 | A test per pattern with a hand-worked volume; browser test. |
 | 2.4 | Open a STEP or DXF file from the screen (the engine already reads both) | medium | 1.2 | A supplier STEP and a DXF open, show their size and save with the design. |
 | 2.5 | Speed limit for modelled parts | small | nothing | A test that fails when a modelled part goes over its build time limit. |
-| 2.6 | Weigh three parts against Fusion | small | 2.2, 2.3 and one of Dave's Windows PCs | Weights match on all three. |
+| 2.6 | Weigh three parts against Fusion, with fillets only on boxes until step 6.2 | small | 2.2, 2.3 and one of Dave's Windows PCs | Weights match on all three. |
+| 2.7 | Open up a template piece into steps a person can edit (today: view and roll back only) | medium | 2.1 | Browser test: open up a piece, change a step, the rest rebuilds, house checks still run, save and reopen. |
 
 ### 3. Sheet metal on screen
 
@@ -84,9 +85,9 @@ Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
 | 4.1 | Windows installer that works offline (pull requests 97 and 98) | medium | 1.2 | The Windows build job installs, opens, saves and uninstalls on a clean profile. |
-| 4.2 | Screen pass: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
-| 4.3 | Final golden run with the private jobs | small | 4.1, 4.2 | Every golden green, zero skips, none re-blessed; security check clean. |
-| 4.4 | Review page and Dave's sign-off | small | 4.3 and Dave (decision C) | Dave signs one shop set per furniture type, dated in PROOF.md. |
+| 4.2 | Screen pass: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
+| 4.3 | Final golden run with the private jobs, and a third-party licence check | small | 1.3, 2.5, 2.6, 4.1, 4.2, a machine with Blender and the design agent folder | Every golden green, zero skips, none re-blessed; security check clean; every shipped library's licence is met, OpenCascade's LGPL included. |
+| 4.4 | Install on the shop PC, review page and Dave's sign-off | small | 4.3 and Dave (decision C) | Ivaldi opens and makes a shop set on the shop PC with no network; Dave signs one shop set per furniture type, dated in PROOF.md. |
 
 ### 5. Version 1.1: the shop gaps
 
@@ -107,15 +108,15 @@ The construction answers and leftovers cut from version 1.
 
 ### 6. The full toolset
 
-Every sketch, solid, sheet metal and assembly tool on docs/fusion-parity.md.
+Every sketch, solid, sheet metal and assembly tool on docs/fusion-parity.md. Surfaces are milestone 7.
 
-**Proof:** Every row on that list is on screen with a test, or is listed as left out.
+**Proof:** Every row on that list except surfaces is on screen with a test, or is listed as left out.
 
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| 6.1 | Full sketcher: polygon, ellipse, spline, text, trim, offset, project, any plane | large | 4.4 | A test per tool. |
-| 6.2 | Full solids: sweep, loft, rib, thread, draft, press pull, any edge or face, construction planes | large | 6.1 | A test per tool with a hand-worked volume. |
-| 6.3 | Full sheet metal: hem, jog, contour flange, rip, unfold and refold, sheets laid out for nesting | large | 3.3, 6.1 | A test per tool; ProNest takes the files. |
+| 6.1 | Full sketcher: polygon (engine has it), ellipse, spline, text, trim, offset, project, any plane; insert SVG and a photo to trace | large | 4.4 | A test per tool. |
+| 6.2 | Full solids: sweep and loft (engine has both), rib, thread, draft, press pull, split and replace face, fillet and shell on any shape, construction planes, axes and points | large | 6.1 | A test per tool with a hand-worked volume. |
+| 6.3 | Full sheet metal: hem, jog, contour and lofted flange, rip, unfold and refold, convert a solid, sheets laid out for nesting | large | 3.2, 6.1 | A test per tool; ProNest takes the files. |
 | 6.4 | Assemblies: components, joints, moving doors and drawers | large | 6.2 | A drawer and a door move in range and collisions are named. |
 
 ### 7. Surfaces and our own renderer
@@ -126,7 +127,7 @@ Curved work, and no other program needed.
 
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| 7.1 | Surface tools: patch, loft, trim, stitch, thicken | large | 6.2 | A test per tool; STEP opens in another program. |
+| 7.1 | Surface tools: patch, loft, trim, stitch, thicken, free-form shapes, curvature checks; insert a mesh or decal | large | 6.2 | A test per tool; STEP opens in another program. |
 | 7.2 | Built-in photo renderer in place of Blender | large | 4.4 | Dave picks it side by side; no Blender left in the install. |
 
 ### 8. Every screen and the websites
@@ -138,12 +139,13 @@ One engine on desktop, browser, tablet, phone and server.
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
 | 8.1 | Linux desktop build | small | 4.1 | Installs and passes the same smoke test as Windows. |
-| 8.2 | Tablet shop view that works offline | large | 4.4 | Kyle or Brandon uses it on the floor. |
-| 8.3 | Phone viewer | medium | 8.4 | Browser test at phone size; opens a job and its cut list. |
-| 8.4 | Hosted service with sign-in | large | Dave (decision E) | Security Auditor passes it before it goes live. |
+| 8.2 | Tablet shop view that works offline once a job is loaded | large | 8.4 | Kyle or Brandon uses it on the floor. |
+| 8.3 | Phone viewer with approve a version | medium | 8.4 | Browser test at phone size; opens a job and its cut list, and approves a version. |
+| 8.4 | Hosted service: sign-in and session checks (fixes 1 and 2 of the 12 Dec security review) | large | Dave (decision E) | Security Auditor passes it before it goes live. |
 | 8.5 | Quotes worked out on the server | medium | Dave's real rates (decision E) | Quotes match the shop's; a test proves no cost reaches the browser. |
 | 8.6 | Bed configurator runs on the engine | large | 8.4, 8.5 | A configured bed gives files and a price from the server. |
 | 8.7 | Whole room builder | large | 8.6 | Two pieces build, check and price in one cart. |
+| 8.8 | Shop files in the browser edition: cut list, drawings and laser DXF, with solid work sent to the server | medium | 8.4 | Browser test makes each file on the hosted edition, and they match the desktop's. |
 
 ### 9. Ready for other shops
 
@@ -156,7 +158,10 @@ Ivaldi can be sold.
 | 9.1 | Company accounts, roles and private designs | large | 8.4 | Security Auditor passes; one company cannot see another's designs. |
 | 9.2 | Help, guides and a feedback button | medium | 4.4 | Ivaldi Designer follows the guides from start to finish with no other help. |
 | 9.3 | Price, licence and trademark | medium | Dave (decision F) | Dave decides each, in DECISIONS.md. |
-| 9.4 | First outside shop | medium | 9.1, 9.2, 9.3 and Dave picks the shop | That shop finishes a job in Ivaldi. |
+| 9.4 | Signed installer and update delivery | medium | 4.1, Dave (decision F: a signing certificate costs money) | Windows shows our name on install; an old version updates and keeps its designs. |
+| 9.5 | Purchase and licence delivery | medium | 9.3 | A test purchase gives a working licence, with no real charge. |
+| 9.6 | Backup and restore | medium | 8.4 | A deleted test company's designs come back complete from a backup. |
+| 9.7 | First outside shop | medium | 9.1 to 9.6 and Dave picks the shop | That shop finishes a job in Ivaldi. |
 
 ## Risks
 
@@ -177,7 +182,7 @@ Ivaldi can be sold.
 | C | Version 1 sign-off | Sign one set per type, or name what is wrong | Sign after step 4.3 | Nothing is released |
 | D | How we build hatches, locks and shelving, and which platform bed drawing to follow | Send a house example of each, or I draft each for a yes or no | I draft | They stay in version 1.1 |
 | E | Host, sign-in service and real rates | Render (already used by our other projects), or another host | Render; I bring the cost first | Nothing is hosted and no money is spent |
-| F | Price, trademark, first outside shop | Decide now, or near launch | Near launch | Waits for milestone 9 |
+| F | Price, trademark, signing certificate, first outside shop | Decide now, or near launch | Near launch | Waits for milestone 9 |
 
 ---
 
