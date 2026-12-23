@@ -17,7 +17,7 @@
 // A wall panel (wall.*) has its own two (the angle frame 1 behind the face, the
 // keyhole plates 16 o.c. with their pads); the carcass rules are N/A on it.
 import { cutCode, toWorld, worldBox, type Box, type ItemBody, type ItemPart, type Part, type PanelPart, type SheetPart, type Vec3 } from "@gerarden-cad/core/part";
-import { decimal, fraction as fmtInches } from "@gerarden-cad/core/units";
+import { decimal, fraction as fmtInches, IN_PER_FT } from "@gerarden-cad/core/units";
 import type { StepInfo } from "@gerarden-cad/core/steps";
 import { SLIDE_BLANKS, v } from "@gerarden-cad/core/constants";
 import { templateKind } from "@gerarden-cad/core/kind";
@@ -450,10 +450,10 @@ function wallPanelChecks(solids: Solid[]): Check[] {
   const onTop = pb.every((b) => Math.abs(b[2] - tb[3]) < TOL && b[4] >= tb[4] - TOL && b[5] <= tb[5] + TOL && b[0] >= tb[0] + 2 - TOL && b[1] <= tb[1] - 2 + TOL);
   const under = pb.every((b) => pads.some((q) => { const d = worldBox(q); return Math.abs(cx(d) - cx(b)) < TOL && Math.abs(d[2] - bb[3]) < TOL && d[4] >= bb[4] - TOL && d[5] <= bb[5] + TOL; }));
   const centred = Math.abs((xs[0]! + xs[xs.length - 1]!) / 2 - cx(tb)) < TOL;
-  const bad = plates.length < 2 || gaps.some((g) => Math.abs(g - 16) > TOL) || !onTop || !under || !centred || pads.length !== plates.length;
+  const bad = plates.length < 2 || gaps.some((g) => Math.abs(g - v("STUD_OC")) > TOL) || !onTop || !under || !centred || pads.length !== plates.length;
   out.push({ rule: "CG wall", name: HANG, state: bad ? "FAIL" : "PASS",
     measured: `${plates.length} plates on ${onTop ? "the top tube" : "not all on the top tube's back"} at x ${xs.map((x) => fmtInches(x - tb[0])).join(" and ")} (${gaps.map((g) => fmtInches(g)).join(", ")} apart${centred ? "" : ", not centred"}); ${pads.length} pads on the bottom tube${under ? " under them" : ", not all under a plate"}`,
-    expected: "2 or more plates 16 apart, centred, on the back of the top tube clear of the corners; a pad under each on the bottom tube",
+    expected: `2 or more plates ${fmtInches(v("STUD_OC"))} apart, centred, on the back of the top tube clear of the corners; a pad under each on the bottom tube`,
     parts: bad ? [...plates, ...pads].map((p) => p.name) : [] });
   return out;
 }
@@ -656,10 +656,10 @@ function legTableTop(solids: Solid[], piece: Subject): Check[] {
   const edges = [left![1], ...cross.flatMap((b) => [b[0], b[1]]), right![0]];
   const spans: [number, number][] = [];
   for (let i = 0; i < edges.length; i += 2) spans.push([edges[i]!, edges[i + 1]!]);
-  const wide = spans.filter(([a, b]) => b - a > 60 + TOL);
+  const wide = spans.filter(([a, b]) => b - a > v("LT_MAX_SPAN") + TOL);
   out.push({ rule: "LT 2", name: SPAN, state: wide.length ? "FAIL" : "PASS",
     measured: `${spans.length} open span${spans.length === 1 ? "" : "s"} of ${[...new Set(spans.map(([a, b]) => fmtInches(b - a)))].join(", ")}${cross.length ? ` between ${cross.length} cross rail${cross.length === 1 ? "" : "s"}` : ""}`,
-    expected: "every span 60 or under (Leg tables 2: a sofa table's cross rails, as Kent's)", parts: wide.map(([a, b]) => `a ${fmtInches(b - a)} span`) });
+    expected: `every span ${fmtInches(v("LT_MAX_SPAN"))} or under (Leg tables 2: a sofa table's cross rails, as Kent's)`, parts: wide.map(([a, b]) => `a ${fmtInches(b - a)} span`) });
 
   // R17.
   if (!kind || !["coffee", "end", "sofa"].includes(kind)) {
@@ -674,7 +674,7 @@ function legTableTop(solids: Solid[], piece: Subject): Check[] {
     left: [worldBox(rail("left")!), 0, worldBox(rail("left")!)[1], 1], right: [worldBox(rail("right")!), 0, worldBox(rail("right")!)[0], 1],
   };
   const per = (s: (typeof sides)[number]) => s === "left" || s === "right" ? 2
-    : kind === "sofa" ? spans.reduce((n, [a, b]) => n + Math.ceil((b - a) / 24 - 1e-9), 0) : 3;
+    : kind === "sofa" ? spans.reduce((n, [a, b]) => n + Math.ceil((b - a) / v("LT_GUSSET_PITCH") - 1e-9), 0) : 3;
   const count: Record<string, number> = { front: 0, back: 0, left: 0, right: 0 };
   const bad: string[] = [];
   for (const g of gussets) {
@@ -694,7 +694,7 @@ function legTableTop(solids: Solid[], piece: Subject): Check[] {
   for (const s of sides) if (count[s] !== per(s)) bad.push(`${count[s]} on the ${s} rail, ${per(s)} wanted`);
   out.push({ rule: "R17", name: GUS, state: bad.length ? "FAIL" : "PASS",
     measured: `${sides.map((s) => `${s} ${count[s]}`).join(", ")} (a ${kind} table, ${fmtInches(t[1] - t[0])} x ${fmtInches(t[3] - t[2])}); ${gussets.length} gussets, all 11 ga shop gussets flush under the top, slots across the grain on the long rails${bad.length ? " except as listed" : ""}`,
-    expected: kind === "sofa" ? `on each long rail one per 2 ft of each open span, rounded up (${per("front")}); 2 on each short rail (Leg tables 3)` : "3 on each long rail, 2 on each short rail (Leg tables 3)", parts: bad });
+    expected: kind === "sofa" ? `on each long rail one per ${fmtInches(v("LT_GUSSET_PITCH") / IN_PER_FT)} ft of each open span, rounded up (${per("front")}); 2 on each short rail (Leg tables 3)` : "3 on each long rail, 2 on each short rail (Leg tables 3)", parts: bad });
   return out;
 }
 
@@ -1255,7 +1255,7 @@ function drawerChecks(solids: Solid[], items: ItemPart[], rules: readonly (reado
   const rowH = rowFaces.length ? rowFaces[0]!.box[5] - rowFaces[0]!.box[4] : undefined, rowBottom = rowFaces.length ? Math.min(...rowFaces.map((d) => d.box[4])) : Infinity;
   for (const bay of [...new Set(faces.map((d) => d.bay))].filter((b) => b !== "row")) {
     const col = faces.filter((d) => d.bay === bay).sort((a, b) => b.cz - a.cz);
-    const under = rowH !== undefined && col[0]!.box[5] <= rowBottom + 0.5 + TOL;
+    const under = rowH !== undefined && col[0]!.box[5] <= rowBottom + v("DRAWER_ROW_SLACK") + TOL;
     const hs = [...(under ? [rowH!] : []), ...col.map((d) => d.box[5] - d.box[4])];
     const list = `bay ${bay}: ${hs.map((h, k) => `${fmtInches(h)}${under && k === 0 ? " (the drawer row)" : ""}`).join(", ")} top to bottom`;
     stacks.push(list);

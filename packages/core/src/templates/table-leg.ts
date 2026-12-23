@@ -19,7 +19,7 @@
 //
 // World frame: X along the table (0 at the left end of the top), Y across (0 at the front), Z up, floor at 0.
 import { v } from "../constants.ts";
-import { decimal, fraction } from "../units.ts";
+import { decimal, fraction, IN_PER_FT } from "../units.ts";
 import { Refusal, type Build } from "../design.ts";
 import { type Box, type EndCut, type Finish, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { stock, THICK_TOPS, TOP_WOODS as ALL_TOPS, isButcherBlock } from "../stock.ts";
@@ -48,8 +48,8 @@ export const KIND_DEFAULTS: Readonly<Record<Kind, { L: number; D: number; H: num
 };
 const LOW_Z = 1.5; // Leg tables 6: the low frame's bottom 1-1/2 off the floor, as Day
 const STRETCHER_Z = 6; // Leg tables 7: 6 off the floor
-const MAX_SPAN = 60; // Leg tables 2: no open span along a sofa table's frame over 60 (Kent's 114 took one middle cross rail)
-const GUSSET_PITCH = 24; // Leg tables 3: about one gusset per 2 ft of rail on a sofa table
+const MAX_SPAN = v("LT_MAX_SPAN"); // Leg tables 2: no open span along a sofa table's frame over 60 (Kent's 114 took one middle cross rail)
+const GUSSET_PITCH = v("LT_GUSSET_PITCH"); // Leg tables 3: about one gusset per 2 ft of rail on a sofa table
 const PLAY = v("FLOOR_END_PLAY"); // R42 (Brandon 18 Nov): 1/4 off the walls at each end
 const UNDER = v("FLOOR_DEPTH_UNDER"); // R42 (Brandon 18 Nov): 1/8 under the depth between the walls
 
@@ -370,7 +370,7 @@ export function build(params: Record<string, unknown>): Build {
   notes.unshift(
     `${name} ${fraction(L)} x ${fraction(D)} x ${fraction(H)}: ${top.label} top ${fraction(tt)}, 1" over the frame all round, edges eased 1/8, grain along the length; `
       + `${sz} legs ${fraction(legLen)} under a ${fraction(Lf)} x ${fraction(Df)} ${fz} frame on edge, mitred 45/45. Steel: ${P.color ? `${P.color} powder coat` : P.finish}.`,
-    `${nGussets} gussets: ${longAt.length} on each long rail${kind === "sofa" ? ` (one per 2 ft, rounded up in each open span)` : ""}, ${shortAt.length} on each short rail; ${v("GUSSET_SCREWS") * nGussets} GRK 1-1/4 screws.`,
+    `${nGussets} gussets: ${longAt.length} on each long rail${kind === "sofa" ? ` (one per ${fraction(GUSSET_PITCH / IN_PER_FT)} ft, rounded up in each open span)` : ""}, ${shortAt.length} on each short rail; ${v("GUSSET_SCREWS") * nGussets} GRK 1-1/4 screws.`,
   );
   if (nCross) notes.push(`${nCross} cross rail${nCross === 1 ? "" : "s"} inside the frame: ${nCross + 1} open spans of ${fraction(bay)} (none over ${MAX_SPAN}).`);
   if (P.lower === "stretcher") notes.push(`Spine stretcher ${fraction(P.stretcher_z)} off the floor: end rails ${fraction(yb - yf)}, spine ${fraction(wr - wl)}.`);

@@ -34,6 +34,8 @@ export function fraction(inches: number): string {
   return sign + (whole === 0 ? frac : `${whole}-${frac}`);
 }
 
+export const IN_PER_FT = 12; // CAD: inches to the foot
+
 /** Model decimal, up to 4 places, no trailing zeros: 80.64140 -> "80.6414". */
 export function decimal(inches: number): string {
   const v = Math.round(inches * 1e4) / 1e4;
