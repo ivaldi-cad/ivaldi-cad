@@ -41,17 +41,20 @@ const within = (folder, inside) => {
 /**
  * One storage folder, held to the one there at launch. A fresh install has none yet: until something is written it is
  * known by its path, then by the folder that very write made. A folder anybody else made first may not be the one the
- * work went to, so it is never proved. live() is what proves it to another copy, null when it cannot.
+ * work went to, so once this copy has seen it here it is never proved, not even gone again. live() is what proves it to
+ * another copy, null when it cannot.
  */
 function storageRoot(folder) {
   let bound = directoryIdentity(folder);
   const same = () => {
     const now = directoryIdentity(folder);
+    if (bound === undefined && now !== undefined) { bound = null; return false; }
     return bound ? sameDirectory(bound, now) && sameDirectory(bound, directoryIdentity(bound.canonical)) : bound === now;
   };
   return {
     folder: bound?.canonical ?? folder,
     same,
+    look() { if (bound === undefined) same(); },
     writing(dir, made) {
       if (bound === undefined && within(folder, dir)) bound = made && within(made, folder) && directoryIdentity(folder) || null;
     },
@@ -84,7 +87,8 @@ export async function launch({ port = portSetting(process.env.PORT), open = true
   record.settled = settled.promise;
   let server = null;
   try {
-    server = await start(port, { data: data.folder, backup: backup?.folder,
+    // Each request asks for the data folder right before it reads it: look at it then, so none it showed is forgotten.
+    server = await start(port, { get data() { data.look(); return data.folder; }, backup: backup?.folder,
       writing: (dir, made) => { data.writing(dir, made); backup?.writing(dir, made); } }, (req, res) => {
       if (!record.ready) {
         res.writeHead(503, { "Content-Length": 0, Connection: "close", ...STARTING });

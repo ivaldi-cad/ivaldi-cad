@@ -120,6 +120,7 @@ function backupFile(file: string, backup: string): Backup {
     if (!fs.existsSync(file)) return { ok: true, message: "Nothing recorded yet." };
     const local = fs.readFileSync(file);
     if (fs.existsSync(copy)) {
+      listenerFolders.getStore()?.writing?.(backup); // read here, and maybe never written: the desktop listener must know
       const there = fs.readFileSync(copy);
       if (there.length > local.length) {
         return { ok: false, message: `The backup of ${name} is longer than this PC's copy, so it was not overwritten. It may hold entries this PC lost: tell Dave.` };

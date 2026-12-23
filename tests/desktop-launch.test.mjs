@@ -119,15 +119,16 @@ test("concurrent bind attempts reuse one verified generation, and stale or unrel
   assert.deepEqual(await open(port), { server: null, url: restart.url });
 });
 
+const bracket = (item = "Bracket") => ({ schema: SCHEMA, customer: "Synthetic", job: "Brackets", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [] });
 /** The first Save of a design drawn from scratch, as the app sends it: it makes the data and backup folders if there are none. */
 async function firstSave(url, item = "Bracket") {
-  const from = { schema: SCHEMA, customer: "Synthetic", job: "Brackets", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [] };
   const response = await fetch(url + "/api/save", {
     method: "POST", headers: { "Content-Type": "application/json", Origin: url },
-    body: JSON.stringify({ from, params: {}, first: true, by: "QA", why: "First save",
+    body: JSON.stringify({ from: bracket(item), params: {}, first: true, by: "QA", why: "First save",
       drawn: [{ kind: "plate", name: item, stock: "sheet 11ga", plane: "front", at: [6, 0, 0], w: 4, h: 4, r: 0.25 }] }),
   });
   assert.equal(response.status, 200, await response.clone().text());
+  return response.json();
 }
 /** Reopening on these folders is refused, from this process and from one of its own. */
 async function neverReopens(open, port, data, backup) {
@@ -198,6 +199,66 @@ test("a folder somebody else made after launch is never proved, not by a Save in
   await neverReopens(open, port, data, backup);
   fs.renameSync(backup, path.join(root, "OldBackup"));
   await neverReopens(open, port, data, backup);
+});
+
+for (const made of ["data", "backup"]) test(`a ${made} folder somebody else made is refused for good, gone or made again, with no Save in between`, async t => {
+  const { root, open, use } = fixture(t);
+  const dirs = { data: path.join(root, "NewData"), backup: path.join(root, "NewBackup") };
+  use(dirs.data, dirs.backup);
+  const first = await open(), port = portOf(first);
+  assert.deepEqual(await open(port), { server: null, url: first.url });
+  fs.mkdirSync(dirs[made]);
+  await neverReopens(open, port, dirs.data, dirs.backup);
+  fs.renameSync(dirs[made], path.join(root, "Gone"));
+  await neverReopens(open, port, dirs.data, dirs.backup);
+  fs.mkdirSync(dirs[made]);
+  await neverReopens(open, port, dirs.data, dirs.backup);
+});
+
+test("a data folder somebody else made is refused once the app has listed its designs, though it is gone", async t => {
+  const { root, open, use } = fixture(t);
+  const data = path.join(root, "NewData");
+  use(data);
+  const first = await open();
+  seed(data, "Listed", 48);
+  const listed = await (await fetch(first.url + "/api/designs")).json();
+  assert.equal(listed.filter(d => d.saved).length, 1);
+  fs.renameSync(data, path.join(root, "Gone"));
+  await neverReopens(open, portOf(first), data, "off");
+});
+
+test("a data folder somebody else made while a request was still arriving is refused once that request has read it", async t => {
+  const { root, open, use } = fixture(t);
+  const data = path.join(root, "NewData");
+  use(data);
+  const first = await open();
+  const body = JSON.stringify({ from: bracket(), params: {}, first: true, by: "QA", why: "First save" });
+  const request = http.request(first.url + "/api/save", { method: "POST", headers: { "Content-Type": "application/json", Origin: first.url, "Content-Length": body.length } });
+  const received = once(first.server, "request");
+  request.flushHeaders();
+  await received;
+  const file = path.join(data, "designs", "Synthetic", "Brackets", "Bracket v1.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(bracket()));
+  const answered = once(request, "response");
+  request.end(body);
+  const [answer] = await answered;
+  assert.equal(answer.statusCode, 400);
+  assert.match(String(Buffer.concat(await answer.toArray())), /already has v1/);
+  fs.renameSync(data, path.join(root, "Gone"));
+  await neverReopens(open, portOf(first), data, "off");
+});
+
+test("a backup folder somebody else made is refused once a Save has read it, though nothing was written there", async t => {
+  const { root, folder, open, use } = fixture(t);
+  const data = path.join(root, "NewData"), backup = path.join(root, "NewBackup");
+  use(data, backup);
+  const first = await open();
+  folder("NewBackup");
+  fs.writeFileSync(path.join(backup, path.basename(journalFile(jobName(bracket()), data))), "x".repeat(1 << 16)); // longer than the record a first Save makes
+  assert.match(JSON.stringify(await firstSave(first.url)), /is longer than this PC's copy/);
+  fs.renameSync(backup, path.join(root, "Gone"));
+  await neverReopens(open, portOf(first), data, backup);
 });
 
 test("a data folder somebody else made after launch is never proved once a render was sent into it", async t => {
