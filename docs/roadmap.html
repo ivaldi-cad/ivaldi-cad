@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ivaldi CAD roadmap</title>
-<meta name="claude:search" content="Six-page roadmap and go-to-market plan for Ivaldi CAD by Ergane Group, the light, fast, AI-centric furniture CAD built first for Gerarden Fabrication: where the build stands, the nine build phases, the go-to-market stages from internal tool to consumer product, one engine with web, desktop and headless versions, the AI path from a Claude connector to our own model, and proposed additions with the decisions they need. Printable on Letter landscape.">
+<meta name="claude:search" content="Six-page roadmap and go-to-market plan for Ivaldi CAD by Ergane Group, the light, fast, AI-centric furniture CAD built first for Gerarden Fabrication: where the build stands, the nine milestones to finished software, the go-to-market stages from internal tool to consumer product, one engine with web, desktop and headless versions, the AI path from a Claude connector to our own model, and proposed additions with the decisions they need. Printable on Letter landscape.">
 <style>
 /* The house fonts, from tools/fonts (SIL OFL 1.1), so the PDF is the same on every computer. */
 /* fi and fl as letters, so the PDF's text reads back as typed (tools/fonts.mjs NO_LIGATURES). */
@@ -171,7 +171,7 @@ p{margin:0}
    <h1>Ivaldi <em>CAD</em></h1>
    <p class="tag">Light, fast, AI-centric furniture CAD. One engine that our shop, our websites, our customers and AI can all drive, without the weight of a general CAD program.</p>
   </div>
-  <div class="stamp">Roadmap<b>11 Dec 2026</b>Internal</div>
+  <div class="stamp">Roadmap<b>23 Dec 2026</b>Internal</div>
  </div>
 
  <div class="why">
@@ -189,7 +189,7 @@ p{margin:0}
 
  <div class="status">
   <div>
-   <div class="lab" style="margin-bottom:5px">The build so far: nine phases cut from one stick, each as long as its share of the work</div>
+   <div class="lab" style="margin-bottom:5px">From here to done: nine milestones cut from one stick, each as long as its rough size</div>
    <div class="stick" id="stick1"></div>
    <div class="key"><span class="k1">Done</span><span class="k2">Now</span><span class="k3">Still to cut</span></div>
   </div>
@@ -201,12 +201,12 @@ p{margin:0}
 
 <!-- ============ PAGE 2: BUILD PHASES ============ -->
 <section class="page">
- <div class="bar"><span><b>Ivaldi CAD</b> · Stage 1 build</span><span>Where we are</span></div>
- <h2>The build: <em>nine phases</em> to an internal tool</h2>
- <p class="lead">Stage 1 of the go-to-market plan is this build. It ends when every golden job passes, the shop proves it, and Dave signs off. Each square is one work session, my estimate.</p>
+ <div class="bar"><span><b>Ivaldi CAD</b> · Roadmap</span><span>Where we are</span></div>
+ <h2>From here to done: <em>nine milestones</em></h2>
+ <p class="lead">The first build (phases 0 to 7) is finished and signed. These nine milestones run from today to finished software. Version 1 ships at milestone 4. Squares show rough size, not time.</p>
  <div style="margin-top:10px"><div class="stick" id="stick2" style="height:62px"></div></div>
  <div class="tiles" id="tiles"></div>
- <div class="foot"><span>Ivaldi CAD roadmap · 13 Dec 2026</span><span>2 / 6</span></div>
+ <div class="foot"><span>Ivaldi CAD roadmap · 23 Dec 2026</span><span>2 / 6</span></div>
 </section>
 
 <!-- ============ PAGE 3: GO TO MARKET ============ -->
@@ -235,7 +235,7 @@ p{margin:0}
  <table class="matrix">
   <colgroup><col style="width:105px"><col><col><col><col></colgroup>
   <thead><tr><th></th>
-   <th class="now">1 Internal tool<small>Now to the end of Phase 8</small></th>
+   <th class="now">1 Internal tool<small>Now to version 1</small></th>
    <th>2 Our online resources<small>After Stage 1's gate</small></th>
    <th>3 Consumer product<small>After Stage 2 proves out</small></th>
    <th>4 Platform<small>Proposed, Dave decides</small></th></tr></thead>
@@ -395,15 +395,15 @@ p{margin:0}
 <script>
 {
 const P=[
- {n:0,name:"Set up and plan",st:"done",when:"7 Dec",w:1,what:"Read every source, set up the repo, test the 3D engine on two real jobs, check every library and licence.",done:"Engine passed: the vanity wall in 22 to 26 s, STEP opens in Fusion with every part named."},
- {n:1,name:"Core and the first beds",st:"done",when:"Built 8 Dec, sign-off owed",w:2,what:"Units, stock list, part model, design file, cut list. Picket and platform bed templates.",done:"Codey's king and queen match their goldens, cut lists line for line."},
- {n:2,name:"Geometry, 3D view, checks",st:"done",when:"8 Dec",w:4,what:"The 3D app, true solids with mitres, interference, every house rule checked on every build.",done:"Every check passes with its numbers; solids match the screen within 0.0025%."},
- {n:3,name:"Shop outputs",st:"done",when:"Built 8 Dec, your real rates owed",w:5,what:"Drawing and approval sets, cut and saw lists, buy lists, laser files, STEP, GLB, pricing on the server, and a record of each job for our own AI later.",done:"Bed sets match Fusion's; laser files read back clean; prices match Dave's numbers."},
- {n:4,name:"Renders",st:"done",when:"8 Dec: you picked ours",w:2,what:"Quick-view materials and a Blender studio for photo-like renders.",done:"Dave picks our renders over Fusion's for the beds."},
- {n:5,name:"Every furniture type",st:"done",when:"Goldens 14 of 14, 11 Dec",w:12,what:"Case goods first, then consoles (the media console), bars, kitchens, dressers, desks, tables, seating, shelving, wall panels.",done:"Every golden in the test bar is green."},
- {n:6,name:"Claude interface",st:"done",when:"8 Dec: proven end to end",w:2,what:"The Claude connector, command line, precedent lookup, a short guide.",done:"The design agent builds a new piece end to end with no screen."},
- {n:7,name:"Proof in the shop",st:"done",when:"11 Dec: you signed all four",w:3,what:"The laser pack, the print set against Fusion's, the renders, and one live job (Client W's conference table) built both ways.",done:"Signed in writing, dated, in PROOF.md (Dave the only sign-off, 11 Dec)."},
- {n:8,name:"Deploy",st:"now",when:"Release check passed 11 Dec; hosting when you say go",w:1,what:"Hosting behind Google sign-in, ready for the bed configurator.",done:"Dave's sign-off. Stage 1 is complete."}
+ {"n": 1, "name": "Steady main and finished branches", "st": "now", "when": "Waiting on Dave for step 1.1", "w": 1, "what": "Main and the save and shop work pass every test, so every later job can land.", "done": "All 12 GitHub test jobs green on main twice in a row, with no skips beyond the allowed one."},
+ {"n": 2, "name": "Finish drawing and solids on screen", "st": "todo", "when": "", "w": 4, "what": "A person can draw, change and reorder a real part without Fusion.", "done": "Three parts drawn from scratch weigh the same as in Fusion, and an early change rebuilds the rest."},
+ {"n": 3, "name": "Sheet metal on screen", "st": "todo", "when": "", "w": 3, "what": "The bend engine, flat pattern, laser bend lines and test bend card are built. The screen cannot add a bend yet.", "done": "A tray drawn on screen gives a flat file, and its folded size is right after a real bend or is labelled not calibrated."},
+ {"n": 4, "name": "Version 1: install and sign off", "st": "todo", "when": "", "w": 3, "what": "Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.", "done": "Every golden job green with zero skips, installed on the shop PC, signed by Dave."},
+ {"n": 5, "name": "Version 1.1: the shop gaps", "st": "todo", "when": "", "w": 8, "what": "The construction answers and leftovers cut from version 1.", "done": "Each new type has a signed set, and a made-up second shop passes and fails by its own rules."},
+ {"n": 6, "name": "The full toolset", "st": "todo", "when": "", "w": 11, "what": "Every sketch, solid, sheet metal and assembly tool on docs/fusion-parity.md.", "done": "Every row on that list is on screen with a test, or is listed as left out."},
+ {"n": 7, "name": "Surfaces and our own renderer", "st": "todo", "when": "", "w": 6, "what": "Curved work, and no other program needed.", "done": "A curved part goes to STEP, and Dave picks our renders with Blender gone."},
+ {"n": 8, "name": "Every screen and the websites", "st": "todo", "when": "", "w": 13, "what": "One engine on desktop, browser, tablet, phone and server.", "done": "The bed site quotes and builds a real order on the server with no cost shown in a browser."},
+ {"n": 9, "name": "Ready for other shops", "st": "todo", "when": "", "w": 6, "what": "Ivaldi can be sold.", "done": "A second real shop does a job on its own rules without our help."}
 ];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const total=P.reduce((a,p)=>a+p.w,0), used=P.filter(p=>p.st==="done").reduce((a,p)=>a+p.w,0), now=P.find(p=>p.st==="now");
@@ -411,9 +411,9 @@ const stick=(min)=>P.map(p=>`<div class="pc ${p.st}" style="--w:${p.w}">${p.n}${
 document.getElementById("stick1").innerHTML=stick(4);
 document.getElementById("stick2").innerHTML=stick(4);
 const pct=Math.round(100*(used+now.w*.25)/total);
-document.getElementById("figs").innerHTML=[[`${pct}%`,"of the build, by estimate"],[`Phase ${now.n}`,"of nine, under way"],[`~${total-used}`,"work sessions to the gate"]].map(([b,s])=>`<div class="fig"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
+document.getElementById("figs").innerHTML=[[`${pct}%`,"of the road from here, by rough size"],[`Milestone ${now.n}`,"of nine, under way"],["Milestone 4","ships version 1"]].map(([b,s])=>`<div class="fig"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
 const label={done:"Done",now:"Now",todo:"To do"};
-document.getElementById("tiles").innerHTML=P.map(p=>`<div class="tile ${p.st}"><div class="hd"><div class="n">${p.n}</div><div><h3>${esc(p.name)}</h3>${p.when?`<div class="when">${esc(p.when)}</div>`:""}</div><span class="chip ${p.st}">${label[p.st]}</span></div><div class="pips">${"<i></i>".repeat(p.w)}<em>${p.st==="done"?"done":`about ${p.w} session${p.w>1?"s":""}`}</em></div><p><span class="lab">Builds </span>${esc(p.what)}</p><p><span class="lab">Done when </span>${esc(p.done)}</p></div>`).join("");
+document.getElementById("tiles").innerHTML=P.map(p=>`<div class="tile ${p.st}"><div class="hd"><div class="n">${p.n}</div><div><h3>${esc(p.name)}</h3>${p.when?`<div class="when">${esc(p.when)}</div>`:""}</div><span class="chip ${p.st}">${label[p.st]}</span></div><div class="pips">${"<i></i>".repeat(p.w)}<em>${p.st==="done"?"done":"rough size"}</em></div><p><span class="lab">Builds </span>${esc(p.what)}</p><p><span class="lab">Done when </span>${esc(p.done)}</p></div>`).join("");
 }
 </script>
 </body>
