@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { NO_LIGATURES } from "../tools/fonts.mjs";
-import { countJobs, markOpen, now, pageOf, problems, progress, readFiles, readPlan, readStep, stepsOf } from "../tools/roadmap.mjs";
+import { countJobs, markOpen, now, pageOf, problems, progress, readErrors, readFiles, readPlan, readResults, readStep, stateOf, stepsOf, untested } from "../tools/roadmap.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const text = fs.readFileSync(path.join(ROOT, "PLAN.md"), "utf8");
@@ -62,10 +62,43 @@ test("progress is done of total, without cut steps, and what was added and finis
 });
 
 test("the page is made from the tree, its script reads, and it says when GitHub could not be read", () => {
-  const plan = readPlan(text, files), html = pageOf(plan, countJobs(parity, plan), { at: "2026-12-24T12:00:00Z", prs: false });
+  const plan = readPlan(text, files), html = pageOf(plan, countJobs(parity, plan), { at: "2026-12-24T12:00:00Z", prs: false }, [{ ...readErrors({ E01: kind("E01", { Tools: "all" }) }, plan)[0], now: "no test yet" }]);
   assert.ok(html.includes(NO_LIGATURES) && !/\/\*[A-Z_]+\*\//.test(html), "a part of the page was not filled in");
   new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]);
   assert.match(html, /"prs":false/);
+  assert.match(html, /"now":"no test yet"/);
+});
+
+const kind = (n, over = {}) => `# ${n} It breaks\n\n` + Object.entries({ Weight: "1", Seen: "2 fixes", Links: "https://a.example", Tools: "1.1", Test: "Do it.", From: "release notes", ...over }).filter(([, v]) => v).map(([k, v]) => `- **${k}:** ${v}\n`).join("");
+
+test("a kind of error is read from its file, and one with a gap, a typed state or an unknown tool is refused", () => {
+  const plan = readPlan(small, good), read = (over, n = "E01") => readErrors({ [n]: kind("E01", over) }, plan);
+  assert.equal(read({ Tools: "today, 1.2" })[0].tools.length, 2);
+  assert.throws(() => read({ Test: "" }), /E01\.md: no Test/);
+  assert.throws(() => read({ State: "pass" }), /cannot read "- \*\*State:\*\* pass"/);
+  assert.throws(() => read({ Tools: "9.9" }), /9\.9 is not a step/);
+  assert.throws(() => read({ Accepted: "fine by me" }), /Accepted says Dave/);
+  assert.throws(() => read({}, "E02"), /the first line is # E02/);
+  assert.deepEqual(readErrors({ E01: kind("E01", { Weight: "3" }), E02: kind("E02") }, plan).map((e) => e.n), ["E02", "E01"], "worst first");
+  readErrors(readFiles(path.join(ROOT, "docs", "errors")), readPlan(text, files));
+});
+
+test("pass and fail come from a run's log, and no test yet never reads as a pass", () => {
+  const log = "test (5)\tTest suite\t2026-12-24T06:37:33.6Z ✔ E01: a join keeps both (6.1ms)\ntest (5)\tTest suite\t2026-12-24T06:37:33.6Z   ✖ E02, E03: undo (1ms)\nx ✔ E02: undo again (1ms)\nx ﹣ E04: skipped (0ms)\nx ✔ about E05: not first (1ms)";
+  const main = readResults(log), steps = { 1.1: { state: "done" }, 1.2: { state: "to do" } }, is = (n, over = {}, m = main, pulls) => stateOf({ n, tools: ["1.1"], ...over }, steps, m, pulls);
+  assert.deepEqual(main, { E01: "pass", E02: "fail", E03: "fail", E04: "fail" });
+  assert.deepEqual([is("E01"), is("E02"), is("E05"), is("E05", { tools: ["1.2"] }), is("E05", { tools: ["today", "1.2"] }), is("E05", { accepted: "Dave" })], ["pass", "fail", "no test yet", "tool not built yet", "no test yet", "gap Dave accepted"]);
+  assert.equal(is("E05", {}, main, { E05: "pass" }), "no test yet", "a pass only a pull request has is not a pass");
+  assert.equal(is("E01", {}, main, { E01: "fail" }), "fail");
+  assert.equal(is("E01", {}, null), "not known");
+});
+
+test("a tool finished from now on has a test for each kind of error it could have, or Dave accepted the gap", () => {
+  const plan = readPlan(small, { ...good, 1.1: step("1.1", { State: "done", Finished: "2026-12-25" }) }), errors = readErrors({ E01: kind("E01"), E02: kind("E02", { Accepted: "Dave, 2026-12-25: rare" }) }, plan);
+  assert.match(untested(plan, errors, "").join(), /1\.1 is done, but no test proves it is free of E01/);
+  assert.deepEqual(untested(plan, errors, 'test("E09, E01: a join", () => {})'), []);
+  const real = readPlan(text, files), titles = fs.globSync(["packages/*/test/**/*.test.ts", "tests/*.test.{mjs,ts}"], { cwd: ROOT }).filter((f) => !f.endsWith("roadmap.test.mjs")).map((f) => fs.readFileSync(path.join(ROOT, f), "utf8")).join("\n");
+  assert.deepEqual(untested(real, readErrors(readFiles(path.join(ROOT, "docs", "errors")), real), titles), []);
 });
 
 test("every Fusion job lands on a real step, or says why it is not needed", () => {

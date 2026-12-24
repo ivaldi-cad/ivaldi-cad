@@ -1,6 +1,6 @@
 // Builds the roadmap page from PLAN.md (goal, stages, milestones, lanes, order), docs/steps/ (one small file per step) and
-// docs/fusion-parity.md (the Fusion jobs). The page is never committed: two pull requests would clash on it.
-// node tools/roadmap.mjs --out <folder>  build the page there, as index.html with its fonts; open pull requests are read with gh
+// docs/errors/ (one file per kind of error others already fixed) and docs/fusion-parity.md (the Fusion jobs). The page is never committed: two pull requests would clash on it.
+// node tools/roadmap.mjs --out <folder>  build the page there, as index.html with its fonts; open pull requests and test results are read with gh
 // node tools/roadmap.mjs --ready         print the ready steps of each lane and the progress of each milestone
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -78,7 +78,7 @@ export function readPlan(text, files) {
   return plan;
 }
 
-export const readFiles = (dir) => Object.fromEntries(fs.readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => [f.slice(0, -3), fs.readFileSync(path.join(dir, f), "utf8")]));
+export const readFiles = (dir) => !fs.existsSync(dir) ? {} : Object.fromEntries(fs.readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => [f.slice(0, -3), fs.readFileSync(path.join(dir, f), "utf8")]));
 
 export const stepsOf = (plan) => plan.stages.flatMap((s) => s.milestones.flatMap((m) => m.steps));
 
@@ -121,6 +121,52 @@ export function countJobs(text, plan) {
   }
   return count;
 }
+
+const ERROR = { Weight: "weight", Seen: "seen", Links: "links", Tools: "tools", Test: "test", From: "from" };
+export const RESULTS = ["fail", "no test yet", "pass", "tool not built yet", "gap Dave accepted", "not known"];
+
+/** The kinds of error in docs/errors/, worst first. Throws, naming the file, on anything it cannot read. A state typed by hand is one of those. */
+export function readErrors(files, plan) {
+  const steps = Object.fromEntries(stepsOf(plan).map((s) => [s.n, s]));
+  return Object.entries(files).map(([name, text]) => {
+    const bad = (why) => { throw new Error(`docs/errors/${name}.md: ${why}`); };
+    const [head, ...rest] = text.split("\n"), m = head.match(/^# (E\d+) (.+)/), e = {};
+    if (m?.[1] !== name) bad(`the first line is # ${name} <what goes wrong>`);
+    e.n = m[1]; e.name = m[2];
+    for (const line of rest) {
+      if (!line.trim()) continue;
+      const f = line.match(/^- \*\*([^*]+):\*\* (.+)/);
+      if (f?.[1] === "Accepted") { if (!/^Dave, \d{4}-\d\d-\d\d: \S/.test(f[2])) bad("Accepted says Dave, the day and why"); e.accepted = f[2]; }
+      else if (f && ERROR[f[1]] && !(ERROR[f[1]] in e)) e[ERROR[f[1]]] = f[2];
+      else bad(`cannot read "${line}"`);
+    }
+    for (const [word, f] of Object.entries(ERROR)) if (!e[f]) bad(`no ${word}`);
+    if (!/^[123]\b/.test(e.weight)) bad("Weight starts with 1, 2 or 3");
+    e.tools = e.tools.split(",").map((t) => t.trim());
+    for (const t of e.tools) if (t !== "today" && t !== "all" && !steps[t]) bad(`${t} is not a step`);
+    return e;
+  }).sort((a, b) => a.weight[0] - b.weight[0] || a.n.localeCompare(b.n, "en", { numeric: true }));
+}
+
+/** What a test run's log says about each kind: { E07: "pass" }. A test names its kinds first in its title: "E07: ..." or "E07, E09: ...". One that did not pass is enough to fail its kind. */
+export function readResults(log) {
+  const out = {};
+  for (const [, mark, names] of log.matchAll(/^.*?([✔✖﹣]) (E\d+(?:, E\d+)*): /gm)) for (const n of names.split(", ")) if (out[n] !== "fail") out[n] = mark === "✔" ? "pass" : "fail";
+  return out;
+}
+
+/** The state of one kind. main and pulls come from readResults: the last full run on main, and the runs of open pull requests that name the kind. A test only a pull request has can show a fail, never a pass. main is null when GitHub could not be read. */
+export function stateOf(e, steps, main, pulls = {}) {
+  if (pulls[e.n] === "fail" || main?.[e.n] === "fail") return "fail";
+  if (main?.[e.n] === "pass") return "pass";
+  if (e.accepted) return "gap Dave accepted";
+  if (!e.tools.some((t) => t === "today" || t === "all" || steps[t].state === "done")) return "tool not built yet";
+  return main ? "no test yet" : "not known";
+}
+
+/** A tool is not done while a kind of error it could have has no test here and Dave has not accepted the gap. titles is the text of every test file. Steps finished before the list began (24 Dec 2026) are caught up in step 2.18. */
+export const untested = (plan, errors, titles) => stepsOf(plan).filter((s) => s.finished > "2026-12-24").flatMap((s) => errors
+  .filter((e) => e.tools.includes(s.n) && !e.accepted && !new RegExp(`["'\`](?:E\\d+, )*${e.n}(?:, E\\d+)*: `).test(titles)).map((e) => `${s.n} is done, but no test proves it is free of ${e.n}: ${e.name}`));
 
 const pathsOf = (step) => [...(step.files ?? "").matchAll(/`([^`]+)`/g)].map((m) => m[1].replace(/\/$/, ""));
 const isDay = (d) => /^\d{4}-\d\d-\d\d$/.test(d ?? "") && !Number.isNaN(Date.parse(d));
@@ -173,8 +219,8 @@ export function clashes(plan) {
 }
 
 const json = (v) => JSON.stringify(v).replace(/</g, "\\u003c");
-/** The page. built is { at: when, prs: true if GitHub was read }. */
-export function pageOf(plan, jobs, built) {
+/** The page. built is { at: when, prs: true if GitHub was read, run: the link of the test run the states come from }. */
+export function pageOf(plan, jobs, built, errors = []) {
   const rows = [];
   for (const s of plan.stages) {
     rows.push({ stage: s.name, goal: s.goal, gate: s.gate });
@@ -187,6 +233,7 @@ export function pageOf(plan, jobs, built) {
     .replace("/*NO_LIGATURES*/", () => NO_LIGATURES)
     .replace("/*FUNCTIONS*/", () => `${now}\n${progress}`)
     .replace("/*ABOUT*/", () => json({ goal: plan.goal, start: plan.start, rules: plan.rules, jobs, built }))
+    .replace("/*ERRORS*/", () => errors.map(json).join(",\n"))
     .replace("/*LANES*/", () => plan.lanes.map(json).join(",\n"))
     .replace("/*ROWS*/", () => rows.map(json).join(",\n"));
 }
@@ -197,13 +244,29 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const plan = readPlan(fs.readFileSync(path.join(ROOT, "PLAN.md"), "utf8"), readFiles(path.join(ROOT, "docs", "steps"))), wrong = problems(plan);
   if (wrong.length) { console.error(wrong.join("\n")); process.exit(1); }
   const jobs = countJobs(fs.readFileSync(path.join(ROOT, "docs", "fusion-parity.md"), "utf8"), plan);
-  let prs = true;
+  const errors = readErrors(readFiles(path.join(ROOT, "docs", "errors")), plan);
+  let prs = true, run = null, main = null, pulls = {};
+  const gh = (...args) => execFileSync("gh", [...args, "--repo", REPO], { encoding: "utf8", timeout: 60_000, maxBuffer: 64 * 2 ** 20, stdio: ["ignore", "pipe", "pipe"] });
+  const lastRun = (...args) => JSON.parse(gh("run", "list", "--workflow", "test.yml", "--status", "completed", "--limit", "10", "--json", "databaseId,conclusion,url", ...args)).find((r) => r.conclusion === "success" || r.conclusion === "failure");
   try {
-    const open = JSON.parse(execFileSync("gh", ["pr", "list", "--repo", REPO, "--state", "open", "--limit", "200", "--json", "number,title,url,isDraft"], { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] }));
+    const open = JSON.parse(gh("pr", "list", "--state", "open", "--limit", "200", "--json", "number,title,url,isDraft,headRefName"));
     for (const t of markOpen(plan, open)) console.error(`Open pull request names no step in its title: ${t}`);
+    if (errors.length) {
+      for (const p of open.filter((p) => /\bE\d+\b/.test(p.title))) {
+        const r = lastRun("--branch", p.headRefName);
+        if (r) for (const [n, v] of Object.entries(readResults(gh("run", "view", String(r.databaseId), "--log")))) if (v === "fail") pulls[n] = v;
+      }
+      run = lastRun("--branch", "main", "--event", "push");
+      if (run) main = readResults(gh("run", "view", String(run.databaseId), "--log"));
+    }
   } catch (e) { prs = false; console.error(`GitHub could not be read, so the page says so: ${String(e.stderr || e.message).trim().split("\n")[0]}`); }
   for (const c of clashes(plan)) console.error(c);
   const steps = stepsOf(plan), by = Object.fromEntries(steps.map((s) => [s.n, s])), day = new Date().toLocaleDateString("sv-SE");
+  for (const e of errors) {
+    e.now = stateOf(e, by, main, pulls);
+    // A run that failed may have stopped before this test: its absence proves nothing.
+    if (e.now === "no test yet" && run?.conclusion !== "success") e.now = "not known";
+  }
   for (const s of steps) if (!s.placed) console.error(`${s.n} is new and not placed: add it to its milestone and a lane in PLAN.md`);
   if (flag === "--ready") {
     for (const l of plan.lanes) {
@@ -216,12 +279,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       console.log(`${s.name}: ${all.done} of ${all.total} done, ${all.added} added this week (${Object.entries(count).map(([k, v]) => `${v} ${k}`).join(", ")})`);
       for (const m of s.milestones) { const p = progress(m.steps, day); console.log(`  ${m.n} ${m.name}: ${p.done} of ${p.total} done, ${p.added} added this week`); }
     }
+    console.log(`Known errors: ${errors.length} kinds, ${RESULTS.map((r) => `${errors.filter((e) => e.now === r).length} ${r}`).join(", ")}`);
     console.log(`Fusion jobs: ${Object.entries(jobs).map(([k, v]) => `${v} ${k}`).join(", ")}`);
   } else {
     fs.mkdirSync(path.join(dir, "fonts"), { recursive: true });
     for (const f of fs.readdirSync(FONTS)) if (f.endsWith(".ttf")) fs.copyFileSync(path.join(FONTS, f), path.join(dir, "fonts", f));
     // Written beside and then renamed, so a person who loads the page meanwhile never gets half of it.
-    fs.writeFileSync(path.join(dir, "index.html.new"), pageOf(plan, jobs, { at: new Date().toISOString(), prs }));
+    fs.writeFileSync(path.join(dir, "index.html.new"), pageOf(plan, jobs, { at: new Date().toISOString(), prs, run: run?.url }, errors));
     fs.renameSync(path.join(dir, "index.html.new"), path.join(dir, "index.html"));
     console.log(`${path.join(dir, "index.html")}: ${steps.length} steps`);
   }

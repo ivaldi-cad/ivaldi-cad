@@ -19,11 +19,11 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 1. Take the first ready step in your lane (`node tools/roadmap.mjs --ready` lists them). Read its milestone too: the notes there are part of the step.
 2. Work on your own branch from `main` in your own folder, `lead/<step>`. Touch only the files the step names. Need a line in a file another lane owns? Ask the lead, who passes it to that owner. A command also adds its one line to `packages/cli/src/index.ts`, `packages/cli/src/guide.ts` and `packages/mcp/src/tools.ts`; those lines go through the Commands lane.
 3. Read `CLAUDE.md`. On our server, `. /home/orca/.cache/ivaldi-ci-env/env.sh` sets the right Node, and `npm ci` installs what the lockfile names. The website steps live in their own private repo, `SafetyDav3/bed-configurator`, with its rules in its README. There, the pull request goes in that repo with its own tests green, and a second small one here changes the step's file.
-4. Write the test that proves the step first, and see it fail. Then the smallest change that passes it.
+4. Read the errors others already fixed for your step (`docs/errors/`, or your step on the page): your tool must not have them. Then write the test that proves the step first, and one for each of those errors, with its number first in the title (`E07: ...`), and see them fail. Then the smallest change that passes it.
 5. Push a draft pull request early, with the step in its title: `Weigh a solid (step 2.8b)`, or `(steps 2.8b, 2.8c)`. That is what shows the step as in progress. GitHub runs everything in 12 jobs. On our server run only the test files you touched, with `heavy` in front of anything that opens a browser or builds the app (`heavy node --test <file>`). Never run `npm test` there.
 6. In the same pull request, change your step's own file and no other: tick its jobs as they land, and at the end set **State** to `done` and add **Finished** with the day. Never edit this file; send the lead your choices for `DECISIONS.md`.
 7. Found work that is missing? Finish your own step first. In the same pull request add one new file, `docs/steps/<number>.md`, copied from yours: **Parent** is the step it came from, **From** says `found while building <step>` and why, **Added** is the day. Take a number nobody has, such as your step's with a letter. It shows under its parent at once, marked not placed yet. The lead then gives it its place in this file, parks it, or takes it to Dave.
-8. Done means the proof passes on the exact commit, all 12 jobs are green after bringing it up to main, and the bot named under **Checks** has looked once. The lead merges.
+8. Done means the proof passes on the exact commit, all 12 jobs are green after bringing it up to main, and the bot named under **Checks** has looked once. Every error in `docs/errors/` that names your step has a passing test, or Dave has accepted the gap in its file. The lead merges.
 
 ## Rules for every step
 
@@ -35,6 +35,7 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 - **This repo is public.** No customer names, prices, private drawings, keys or personal paths.
 - **Only Dave** spends money, signs up, agrees to terms, opens anything to the internet, contacts a customer, or deletes what a person made.
 - **Inches only.** Plain words, no em or en dashes.
+- **A bug comes once.** When Dave, a tester or a user finds a new one, its kind joins `docs/errors/` with a test before the fix lands. Pass and fail come from real test runs, never typed. A failing test waits in its own open pull request, with the number in the title, `Holes move when a plate grows (E07, step 2.19)`; no test on `main` is ever marked to be let off.
 - **Nothing is dropped quietly.** A cut or parked step keeps its file, marked, with the reason.
 
 ## Lanes
@@ -45,10 +46,10 @@ Up to four builders at once, one per lane, and only on ready work. Steps in a la
 | --- | --- | --- |
 | Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.8, 5.3, 2.9g, 2.13, 2.15, 2.4a, 3.1a, 2.3a, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.2, 4.10, 4.12, 4.11, 4.15 | a builder |
 | Pilot | P2, P3, P4, P5, P6 | a builder |
-| Commands | 2.10, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
+| Commands | 2.18, 2.10, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
 | Engine | 2.14, 4.1, 2.9f, 4.6, L1, L2, 4.8 | a builder |
 | Screen | S3, 2.16, K2, S4, L3, 2.9b, 2.9c, 2.9d, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.13, AI4, S5 | a builder, after S2 |
-| Design | S1, P1, S2, M0, K3 | Ivaldi Designer, light work beside the builders |
+| Design | S1, P1, S2, 2.17, M0, K3 | Ivaldi Designer, light work beside the builders |
 | Proof | 2.6, 3.3, 4.2, 4.5, 4.3, 4.4, 4.7 | Tester, Fusion Expert, Dave |
 
 Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is add only.
@@ -101,7 +102,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 2: Solid parts and the tools around them
 
-**Steps:** 2.1, 2.5, 2.8a, 2.2, 2.14, 2.8b, 2.8c, 2.8d, 2.8, 2.13, 2.15, 2.10, 2.8e, 2.11, 2.12, 2.3a, 2.3, 2.4a, 2.4, 2.7a, 2.7, 2.6
+**Steps:** 2.1, 2.5, 2.8a, 2.2, 2.14, 2.17, 2.18, 2.8b, 2.8c, 2.8d, 2.8, 2.13, 2.15, 2.10, 2.8e, 2.11, 2.12, 2.3a, 2.3, 2.4a, 2.4, 2.7a, 2.7, 2.6
 
 **Goal:** Anything you model is a real part: it is counted, weighed, checked and sent to the shop.
 
@@ -187,6 +188,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 **Exit gate:**
 
+- [ ] Every kind of error in `docs/errors/` that a tool here could have has a passing test, or Dave has accepted the gap
 - [ ] The release bar is met for the first beta, and again for the full one
 - [ ] Every Beta job in `docs/fusion-parity.md` is on screen with a test
 - [ ] A quote can be made in the program with no cost shown in a browser
@@ -267,6 +269,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 **Exit gate:**
 
+- [ ] Every kind of error in `docs/errors/` that a tool here could have has a passing test, or Dave has accepted the gap
 - [ ] A person cuts a part on each supported kind of machine from Ivaldi alone
 - [ ] Every Final job in `docs/fusion-parity.md` can be done in Ivaldi, with a test, at one price and with no paid extra
 - [ ] Our bed site quotes and builds a real order with no cost shown in a browser

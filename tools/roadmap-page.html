@@ -51,6 +51,7 @@ details>summary::-webkit-details-marker{display:none}
 .chip{font-weight:700;font-size:13.5px;white-space:nowrap;color:var(--c)}
 .chip::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:6px}
 .done{--c:var(--done)}.in-progress{--c:var(--progress)}.ready{--c:var(--ready)}.needs-Dave{--c:var(--dave)}.waiting{--c:var(--waiting)}.parked{--c:var(--parked)}.cut{--c:var(--cut)}
+.e-fail{--c:var(--cut)}.e-pass{--c:var(--done)}.e-no-test-yet,.e-not-known{--c:var(--dave)}.e-tool-not-built-yet,.e-gap-Dave-accepted{--c:var(--waiting)}
 .cut>summary span:not(.chip){text-decoration:line-through}
 dl{margin:0 0 12px;display:grid;grid-template-columns:7.5em 1fr;gap:6px 12px;border-left:4px solid var(--c);padding-left:12px}
 dt{font-weight:600;color:var(--mute)}dd{margin:0}
@@ -79,6 +80,7 @@ a{color:var(--deep)}
 <p class="warn" id="warn" role="alert" hidden>GitHub could not be read when this page was built, so "in progress" may be out of date.</p>
 <div class="scroll"><table id="sums"></table></div>
 <p id="jobs"></p>
+<details class="box" id="errors"><summary></summary><div class="in"></div></details>
 <details class="box" id="lanes"><summary>Next in each lane</summary><div class="in"></div></details>
 <details class="box" id="start"><summary>How to start a step</summary><div class="in"></div></details>
 <details class="box" id="rules"><summary>Rules for every step</summary><div class="in"></div></details>
@@ -101,6 +103,9 @@ a{color:var(--deep)}
 const ABOUT = /*ABOUT*/;
 const LANES = [
 /*LANES*/
+];
+const ERRORS = [
+/*ERRORS*/
 ];
 const ROWS = [
 /*ROWS*/
@@ -130,13 +135,19 @@ const stepHtml = (s) => {
     row("Jobs", s.jobs.length ? `<ul class="jobs">${s.jobs.map((j) => `<li${j.done ? ' class="x"' : ""}>${rich(j.text)}</li>`).join("")}</ul>` : "") +
     row("Open questions", s.open.length ? ul(s.open) : "") +
     row("Files", rich(s.files)) + row("Builds, checks", `${esc(s.builds)} builds, ${esc(s.checks)} checks`) +
-    row("Lane, size", `${esc(s.lane)}, ${esc(s.size)}`) + row("Holds up", after) + row("Steps under it", steps.filter((t) => t.parent === s.n).map((t) => `${link(t.n)} ${esc(t.name)}`).join("<br>")) + row("Added", esc(s.added)) + row("Finished", esc(s.finished ?? "")) + `</dl></details>`;
+    row("Lane, size", `${esc(s.lane)}, ${esc(s.size)}`) + row("Holds up", after) + row("Errors to stay free of", ERRORS.filter((e) => e.tools.includes(s.n)).map((e) => `${link(e.n)} ${esc(e.name)} (${e.now})`).join("<br>")) + row("Steps under it", steps.filter((t) => t.parent === s.n).map((t) => `${link(t.n)} ${esc(t.name)}`).join("<br>")) + row("Added", esc(s.added)) + row("Finished", esc(s.finished ?? "")) + `</dl></details>`;
 };
 document.getElementById("goal").textContent = ABOUT.goal;
 document.getElementById("built").textContent = `Built ${new Date(ABOUT.built.at).toLocaleString()}.`;
 document.getElementById("warn").hidden = ABOUT.built.prs;
 { const { today, parked, "not needed": no, ...stages } = ABOUT.jobs, all = Object.values(ABOUT.jobs).reduce((a, b) => a + b, 0);
   document.getElementById("jobs").innerHTML = `<b>Jobs Fusion can do: ${all}.</b> Ivaldi does ${today} today. ${Object.entries(stages).map(([k, n]) => `${esc(k)} adds ${n}`).join(", ")}. ${parked} parked, ${no} not needed. The list is <code>docs/fusion-parity.md</code>.`; }
+{ const box = document.getElementById("errors"), KINDS = ["fail", "no test yet", "pass", "tool not built yet", "gap Dave accepted", "not known"];
+  const count = KINDS.map((k) => [ERRORS.filter((e) => e.now === k).length, k]).filter(([n]) => n).map(([n, k]) => `${n} ${k}`).join(", ");
+  box.querySelector("summary").textContent = ERRORS.length ? `Errors others already fixed: ${ERRORS.length} kinds. ${count}` : "Errors others already fixed: the list is being made (step 2.17)";
+  const row = (e) => `<details class="step e-${e.now.replaceAll(" ", "-")}" id="${e.n}"><summary><b>${e.n}</b><span>${esc(e.name)}</span><span class="chip">${e.now[0].toUpperCase() + e.now.slice(1)}</span></summary><dl>` +
+    [["How bad", rich(e.weight)], ["Seen", rich(e.seen)], ["Tools", e.tools.map((t) => by[t] ? link(t) : t === "today" ? "a tool we have today" : esc(t)).join(", ")], ["The test", rich(e.test)], ["Accepted", e.accepted && rich(e.accepted)], ["Read at", esc(e.links).replace(/https:\/\/[^\s,;)]+/g, (u) => `<a href="${u}">${u}</a>`)]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("") + "</dl></details>";
+  box.querySelector(".in").innerHTML = (ABOUT.built.run ? `<p>Pass and fail come from <a href="${esc(ABOUT.built.run)}">the last full test run on main</a>, and a fail also from an open pull request. Nobody types them.</p>` : "") + KINDS.map((k) => ERRORS.filter((e) => e.now === k).map(row).join("")).join(""); }
 document.querySelector("#start .in").innerHTML = ul(ABOUT.start, "ol");
 document.querySelector("#rules .in").innerHTML = ul(ABOUT.rules);
 document.querySelector("#lanes .in").innerHTML = LANES.map((l) => {
