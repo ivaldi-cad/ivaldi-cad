@@ -445,7 +445,7 @@ test("Setup, its refusal and the README name the same oldest Windows", () => {
   const read = file => fs.readFileSync(path.join(checkout, "packages/desktop", file), "utf8");
   const setup = read("windows-installer.iss");
   const [, version, build] = /Windows 10 version (\w+) \(build (\d+)\)/.exec(read("README.md"));
-  assert.equal(/^MinVersion=(.+)$/m.exec(setup)[1], `10.0.${build}`);
+  assert.equal(/^MinVersion=([\d.]+)/m.exec(setup)[1], `10.0.${build}`);
   assert.equal(/^WindowsVersionNotSupported=.*Windows 10 version (\w+)/m.exec(setup)[1], version);
 });
 
