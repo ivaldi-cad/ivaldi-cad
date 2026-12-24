@@ -61,9 +61,8 @@ test("a frame of members drawn from scratch: every check passes or says why not,
   const checks = runChecks(b.parts, intentOf(b.design));
   assert.deepEqual(checks.filter((c) => c.state !== "PASS" && c.state !== "N/A").map((c) => `${c.rule} ${c.state} ${c.measured}`), []);
   const cl = cutList(b.parts);
-  assert.deepEqual(cl.steel.map((l) => `${l.qty} x ${l.member} ${l.lengthText} ${l.where}`).sort(), [
-    "1 x 1x1 tube 24 Bottom", "1 x 1x1 tube 24 Top", "1 x 1x1 tube 24 Left", "1 x 1x1 tube 24 Right",
-  ].sort());
+  // The four tubes are one piece four times over: one line with every name (step 2.21, E19).
+  assert.deepEqual(cl.steel.map((l) => `${l.qty} x ${l.member} ${l.lengthText} ${l.where}`), ["4 x 1x1 tube 24 Bottom, Top, Left, Right"]);
   assert.ok(cl.weightLb > 0);
   // Rails 1/2 short at each end leave the frame in four pieces: the check that every part is joined says so.
   const gapped = { ...frame, drawn: frame.drawn.map((m) => (m.name === "Bottom" || m.name === "Top" ? { ...m, from: [0.5, m.from[1], m.from[2]], to: [23.5, m.to[1], m.to[2]] } : m)) };

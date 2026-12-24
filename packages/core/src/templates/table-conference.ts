@@ -24,6 +24,7 @@ import { Refusal, type Build } from "../design.ts";
 import { FINISH_WORDS, placement, type Box, type ItemBody, type EndCut, type Finish, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { isButcherBlock, slabRefusal, stock, TOP_WOODS as ALL_TOPS } from "../stock.ts";
 import { band } from "../band.ts";
+import { v } from "../constants.ts";
 import { checkOutline, type Outline, type Seg } from "../outlines.ts";
 import {
   ARCHWAY_10, ARCHWAY_8, BRACKET_ARM, BRACKET_ARM_V0, BRACKET_BASE, BRACKET_BASE_AT, FOOT_HEX, OUTER_PLATE, OUTER_PLATE_AT, PEDESTAL,
@@ -52,12 +53,14 @@ export interface Params {
   top_l: number; top_w: number; sub_l: number; sub_w: number; plate_holes: (typeof PLATE_HOLES)[number];
 }
 
+const MAX_L = v("CONF_TOP_MAX_L"), MAX_W = v("CONF_TOP_MAX_W"); // the largest top (step 2.21, E40)
+
 /** Each setting's house range, shown by "ivaldi templates". */
 export const LIMITS: Readonly<Record<string, string>> = {
   size: "8, 10 or 12 ft, 42 wide, 31 high: the height is fixed by the pedestal's laser shape (DECISIONS 2026-12-09); 14 ft is a different build",
   feet: "threaded hex feet; casters wait on a caster size from Kyle",
-  top_l: "at least the pedestals' outside to outside and at least the subframe; left out, the size's (96, 120 or 144)",
-  top_w: "at least the subframe and the pedestals' 27; left out, 42",
+  top_l: `at least the pedestals' outside to outside and at least the subframe, at most ${MAX_L}; left out, the size's (96, 120 or 144)`,
+  top_w: `at least the subframe and the pedestals' 27, at most ${MAX_W}; left out, 42`,
   sub_l: "far enough past each pedestal for its mounting plate inside the channels; left out, the size's (80, 96 or 120)",
   sub_w: "the mounting plate is its inside width, at least 18 to take both bolts; left out, 26",
   plate_holes: "slots, 3/4 x 1-1/4 along the plate (Brandon 2026-12-10), the standard; round 1/2 holes only where a job was drawn so (Client W, Dave 2026-12-10)",
@@ -167,6 +170,8 @@ export function build(params: Record<string, unknown>): Build {
   // pedestals with each mounting plate inside its channels, the plate long enough to take both bolts.
   const pedOO = span + 2 * PED_D + 2 * P14; // outside to outside of the outer plates
   const pedC = span / 2 + PED_D / 2; // each pedestal's centre from the table's
+  if (L > MAX_L) throw new Refusal(`top_l can be at most ${MAX_L}, the longest top this table is built with.`);
+  if (W > MAX_W) throw new Refusal(`top_w can be at most ${MAX_W}, the widest top this table is built with.`);
   if (L < pedOO) throw new Refusal(`top_l ${fraction(L)} is shorter than the pedestals, ${fraction(pedOO)} outside to outside on the ${P.size.replace("ft", " ft")} base.`);
   if (W < PEDESTAL.w) throw new Refusal(`top_w ${fraction(W)} is narrower than the pedestals (${fraction(PEDESTAL.w)}).`);
   if (sub > L || SUB_W > W) throw new Refusal(`The subframe (${fraction(sub)} x ${fraction(SUB_W)}) must fit under the top (${fraction(L)} x ${fraction(W)}).`);
