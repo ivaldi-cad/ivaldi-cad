@@ -93,7 +93,7 @@ export function makers(seed: number) {
       if (n === 1 && !bays[0]!.drawers) p.shelves = shelfAt();
       else if (p.dividers) bays.filter((b) => !b.drawers && !b.sink).slice(0, 1).forEach((b) => { b.shelves = shelfAt(); });
     }
-    if (chance(0.1) && W > D) p.hutch = { d: between(5, 10), h: snap(H + between(18, 40)), shelves: [snap(H + 10)] };
+    if (chance(bays.some((b) => b.sink) ? 0.5 : 0.1) && W > D) p.hutch = { d: between(5, 10), h: snap(H + between(18, 40)), shelves: [snap(H + 10)] };
     return p;
   }
 
