@@ -4,7 +4,7 @@ import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { getOC, type Shape3D } from "replicad";
 import { rollBack, SCHEMA, sketchTools as T, walk, type Design, type Vec3 } from "@gerarden-cad/core";
-import { initKernel, replay, replayDrawn, replayStep, volumeOf, type Feature, type Mode, type PlaneSpec, type Profile } from "../src/index.ts";
+import { boxOf, initKernel, replay, replayDrawn, replayStep, volumeOf, type Feature, type Mode, type PlaneSpec, type Profile } from "../src/index.ts";
 
 before(() => initKernel());
 
@@ -108,31 +108,40 @@ test("E10: two tubes joined at a lean, and a block with a ball scooped out, stay
   near(volumeOf(through), 64 - 16 * Math.PI / 3 - Math.PI * 0.125 ** 2 * 4, 1e-6 * 64, "the drilled block");
 });
 
-test("E53: a join turned off, rolled back, deleted and put back, or changed to a cut and back, never loses a block", () => {
+// Not here: undo itself, which the program does not have yet (the step is put back by hand), and the step that used the joined part
+// saying it is waiting. Today it says it is broken, which is a fault with a failing test of its own.
+test("Part of E53: a join turned off, rolled back, deleted and put back, or changed to an overlap or a cut and back, never loses a block", () => {
   // Two 3 x 3 x 1 blocks, 9 cu in each, the second 1-1/2 in along: they share 1.5 x 3 x 1 = 4.5.
   const box = (name: string, x: number) => [T.rectangle(T.newSketch(`${name} sketch`, "top", [0, 0, 0]), [x, 0], [x + 3, 3]).sketch, { kind: "extrude", name, sketch: `${name} sketch`, distance: 1 }];
-  const join = { kind: "combine", name: "Join", op: "join", into: "Left", tool: "Right" };
+  const join = { kind: "combine", name: "Join", op: "join", into: "Left", tool: "Right" } as { op: string; off?: boolean };
   // A 1/2 in hole 4 in along, in steel only Right brings: it uses the joined part.
   const hole = [T.circle(T.newSketch("Centre", "top", [0, 0, 0]), [4, 1.5], [4.25, 1.5]).sketch, { kind: "hole", name: "Drill", sketch: "Centre", into: "Left", depth: "through" }];
-  const design = (...drawn: unknown[]) => ({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }) as unknown as Design;
-  const shown = (d: Design) => Object.fromEntries([...replayDrawn(walk(d).drawn)].map(([name, p]) => [name, Math.round(volumeOf(p.body!) * 1e6) / 1e6]));
-  const blocks = [...box("Left", 0), ...box("Right", 1.5)], apart = { Left: 9, Right: 9 };
+  const drawn: unknown[] = [...box("Left", 0), ...box("Right", 1.5), join]; // one design, changed step by step
+  const d = { schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn } as unknown as Design;
+  const was = JSON.stringify(d);
+  /** Each solid shown: how much it is and where it runs from and to along X. All are 3 deep and go 1 down from the top plane. */
+  const shown = (of: Design = d) => Object.fromEntries([...replayDrawn(walk(of).drawn)].map(([name, p]) => {
+    const b = boxOf(p.body!).map((x) => Math.round(x * 1e6) / 1e6 + 0);
+    assert.deepEqual(b.slice(2), [0, 3, -1, 0], name);
+    oneValid(p.body!, name);
+    return [name, [Math.round(volumeOf(p.body!) * 1e6) / 1e6, b[0], b[1]]];
+  }));
+  const joined = { Left: [13.5, 0, 4.5] }, apart = { Left: [9, 0, 3], Right: [9, 1.5, 4.5] };
 
-  const on = design(...blocks, join);
-  assert.deepEqual(shown(on), { Left: 13.5 });
-  assert.deepEqual(shown(design(...blocks, { ...join, off: true })), apart, "turned off");
-  assert.deepEqual(shown(rollBack(on, 4)), apart, "rolled back to before it");
-  assert.deepEqual(shown(design(...blocks)), apart, "deleted");
-  assert.deepEqual(shown(on), { Left: 13.5 }, "put back");
-  assert.deepEqual(shown(design(...blocks, { ...join, op: "intersect" })), { Left: 4.5 });
-  assert.deepEqual(shown(design(...blocks, { ...join, op: "cut" })), { Left: 4.5 });
-  assert.deepEqual(shown(on), { Left: 13.5 }, "changed back to a join");
+  assert.deepEqual(shown(), joined);
+  join.off = true; assert.deepEqual(shown(), apart, "turned off");
+  delete join.off; assert.deepEqual(shown(), joined, "turned on again");
+  assert.deepEqual(shown(rollBack(d, 4)), apart, "rolled back to before it");
+  assert.deepEqual(shown(), joined, "rolled forward");
+  const [gone] = drawn.splice(4, 1); assert.deepEqual(shown(), apart, "deleted");
+  drawn.splice(4, 0, gone); assert.deepEqual(shown(), joined, "put back");
+  join.op = "intersect"; assert.deepEqual(shown(), { Left: [4.5, 1.5, 3] }, "the overlap: the middle, where both blocks were");
+  join.op = "cut"; assert.deepEqual(shown(), { Left: [4.5, 0, 1.5] }, "the cut: the end of Left that Right never reached");
+  join.op = "intersect"; assert.deepEqual(shown(), { Left: [4.5, 1.5, 3] }, "the overlap again");
+  join.op = "join"; assert.deepEqual(shown(), joined, "changed back to a join");
+  assert.equal(JSON.stringify(d), was, "the design is as it was");
 
-  const drilled = replayDrawn(walk(design(...blocks, join, ...hole)).drawn).get("Left")!;
-  near(volumeOf(drilled.body!), 13.5 - Math.PI / 16, 1e-6, "the hole in the joined part");
-  const off = design(...blocks, { ...join, off: true }, ...hole);
-  assert.deepEqual(shown(off), apart, "the hole that used the joined part takes no block with it");
-  const last = replayDrawn(walk(off).drawn).get("Left")!.steps.at(-1)!;
-  assert.equal(last.status, "broken");
-  assert.match(last.message!, /does not cut the target part/);
+  drawn.push(...hole);
+  near(volumeOf(replayDrawn(walk(d).drawn).get("Left")!.body!), 13.5 - Math.PI / 16, 1e-6, "the hole in the joined part");
+  join.off = true; assert.deepEqual(shown(), apart, "the hole that used the joined part takes no block with it");
 });
