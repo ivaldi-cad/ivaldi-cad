@@ -329,13 +329,19 @@ function cutClear<C extends { x: number; y: number; d: number }>(body: Shape3D, 
   }
 }
 
+/** The kernel's join, cut or intersect, with flush faces tidied into one. When the tidying spoils the solid, the untidied one is kept (E10). */
+function united(a: Shape3D, b: Shape3D, how: "fuse" | "cut" | "intersect"): Shape3D {
+  const tidied = a[how](b);
+  return isValid(tidied) ? tidied : a[how](b, { simplify: false });
+}
+
 /** Join, cut or intersect two solids with the kernel's own operation. A change of nothing or of the wrong volume is refused; checked() looks at what is left. */
 function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: Exclude<Mode, "new">): Shape3D {
-  const kept = volumeIn(target), used = volumeIn(tool), common = target.intersect(tool), overlap = measureVolume(common);
+  const kept = volumeIn(target), used = volumeIn(tool), common = united(target, tool, "intersect"), overlap = measureVolume(common);
   const apart = !(overlap > 1e-9); // CAD: a volume under a billionth of a cubic inch is no overlap
   if (apart && mode === "cut") throw new Refusal(`${toolName} does not overlap the part it cuts, so nothing would be taken out. Move one until they overlap.`);
   if (apart && mode === "intersect") throw new Refusal(`${toolName} does not overlap the part, so keeping only what they share leaves nothing. Move one until they overlap.`);
-  const made = mode === "join" ? target.fuse(tool) : mode === "cut" ? target.cut(tool) : common;
+  const made = mode === "join" ? united(target, tool, "fuse") : mode === "cut" ? united(target, tool, "cut") : common;
   const result = made.solids.length === 1 ? made.solids[0]! : made;
   // Two operations must agree. Take the measured change first: added to a big volume, a small overlap is lost in rounding.
   const volume = volumeIn(result), size = mode === "join" ? Math.max(kept, used) : kept;
@@ -453,7 +459,7 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
   const combine = (tools: Shape3D[], mode: Mode) => {
     if (mode === "new") {
       if (body) throw new Error(`${name}: this design already has its one new part; join, cut or intersect with it instead.`);
-      body = tools.reduce((a, t) => a.fuse(t));
+      body = tools.reduce((a, t) => united(a, t, "fuse"));
       return;
     }
     let b = need();
