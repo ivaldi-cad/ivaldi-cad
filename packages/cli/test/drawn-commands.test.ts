@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { rectFrame, type Design } from "@gerarden-cad/core";
+import { rectFrame, sketchTools as T, type Design } from "@gerarden-cad/core";
 import { readDesign, run, saveVersion } from "../src/index.ts";
 
 const WHO = ["--by", "Test", "--why", "Step check"];
@@ -241,4 +241,49 @@ test("E22: a save that fails half way says so and leaves no broken file; the sam
   const again = await ok(addBase(v1));
   assert.match(again.text, /Already saved as/);
   assert.deepEqual(fs.readdirSync(folder).sort(), ["Base v1.json", "Base v2.json"]);
+}));
+
+/** A 6 x 4 rectangle sketch with no sizes typed, and a plate made from it: core builds it, the screen's Save does not take it. */
+const unsized = (name: string, x = 0) => T.rectangle(T.newSketch(name, "front", [x, 0, 0]), [0, 0], [6, 4]).sketch;
+const from = (name: string, sketch: string) => ({ kind: "plate", name, stock: "sheet 11ga", sketch });
+
+test("a change is checked as the screen's Save checks it: a plate from an unsized sketch is not saved on, and turning off always works", () => inTemp(async (dir) => {
+  const off = written(dir, [{ ...unsized("S"), off: true }, from("P", "S")]);
+  await no(dir, ["step", off, "on", "S", ...WHO], /"P" is made from "S", which is not fully sized.*Size the sketch on screen.*Nothing was written/s);
+  // A design already saved that way: no command changes it further, except the one that puts it right.
+  const bad = written(dir, [unsized("S"), from("P", "S"), unsized("S2", 10), from("P2", "S2")]);
+  await no(dir, addRail(bad, ...WHO), /not fully sized/);
+  await no(dir, ["step", bad, "later", "P", ...WHO], /not fully sized/);
+  await no(dir, ["plate", bad, "change", "P", "finish=black-matte", ...WHO], /not fully sized/);
+  // The other plate is still wrong, and turning one off is saved all the same.
+  const one = await ok(["step", bad, "off", "S"]);
+  assert.equal(one.design.drawn![0]!.off, true);
+  const both = await ok(["step", one.file, "off", "P2"]);
+  assert.equal(both.design.drawn![3]!.off, true);
+}));
+
+test("a radius, chamfer or notch typed beside the corners is refused, never dropped", () => inTemp(async (dir) => {
+  const { file } = await ok(addBase(await blank()));
+  const corners = ["--corner", "0,0", "--corner", "6,0", "--corner", "0,4"];
+  for (const more of [["chamfer=0.5"], ["r=0.5"], ["--notch", "top,3,1,1/2"]]) {
+    await no(dir, ["plate", file, "change", "Base", ...corners, ...more, ...WHO], /takes no corner radius, chamfer or notches of its own.*Nothing was written/s);
+  }
+  // The chamfer the rectangle already had goes with the rectangle.
+  const cut = await ok(["plate", file, "change", "Base", "chamfer=0.5"]);
+  assert.equal("chamfer" in (await ok(["plate", cut.file, "change", "Base", ...corners])).design.drawn![0]!, false);
+}));
+
+test("a name no command could point at is refused, and a step already named so on screen is still reached", () => inTemp(async (dir) => {
+  const { file } = await ok(addBase(await blank("Other")));
+  await no(dir, ["plate", file, "change", "Base", "name=rev=A", ...WHO], /"rev=A" cannot be a name/);
+  await no(dir, ["plate", file, "change", "Base", "name=--x", ...WHO], /"--x" cannot be a name/);
+  await no(dir, ["plate", file, "add", "rev=A", "stock=sheet 11ga", "at=20,0,0", "w=4", "h=4", ...WHO], /"rev=A" reads as a setting/);
+  await no(dir, ["member", file, "frame", "rev=A", "stock=tube 1x1 16ga", "at=20,0,0", "w=24", "h=30", ...WHO], /"rev=A" reads as a setting/);
+  // Named on screen: still reached by name, one starting with -- with a space before it so it is not read as an option.
+  const made = written(dir, [{ ...PLATE, name: "rev=A" }, { ...RAIL, name: "--x" }]);
+  const wider = await ok(["plate", made, "change", "rev=A", "w=14"]);
+  assert.equal((wider.design.drawn![0] as { w: number }).w, 14);
+  const gone = await ok(["step", wider.file, "remove", " --x"]);
+  assert.deepEqual(names(gone.design), ["rev=A"]);
+  assert.equal((await ok(["plate", gone.file, "remove", "rev=A"])).design.drawn, undefined);
 }));

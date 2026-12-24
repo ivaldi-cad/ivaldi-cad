@@ -20,7 +20,12 @@ const HINTS: [RegExp, string][] = [
   [/runs off the plate|runs into|overlap/, "Move it or make the plate bigger: --hole x,y,size or --slot x,y,long,wide, or w= and h=."],
   [/are called "/, "Type another name."],
   [/is not a named size|was expected/, SIZE_HINT],
+  [/which is not fully sized/, "Size the sketch on screen."],
 ];
+/** A refusal that says what to do, and that nothing was saved. */
+const refused = (why: string) => new Refusal([why, ...HINTS.filter(([says]) => says.test(why)).map(([, hint]) => hint), "Nothing was written."].join(" "));
+/** name=value. Where the name goes it is read as the name left out, so no step is given a name like it. */
+const SETTING = /^[a-z]+=/;
 
 const SIZE_KEYS = new Set(["w", "h", "r", "chamfer"]), POINT_KEYS = new Set(["at", "from", "to"]), CLEARABLE = new Set(["finish", "color", "assembly"]);
 /** Each cut-out flag: the design file's list, and the values typed after it, in order. The last `optional` may be left out. */
@@ -109,6 +114,7 @@ function edit(file: string, step: Fields, words: [string, string][], many: Recor
     else if (key === "kind" || key === "sketch") throw new Refusal(`${key}= cannot be typed: a step keeps the kind it was made as.`);
     else if (key === "name") {
       if (adding) throw new Refusal(`The name goes after add: ${step.kind === "plate" ? "ivaldi plate" : "ivaldi member"} "${file}" add "${text}" ...`);
+      if (SETTING.test(text) || text.startsWith("--")) throw new Refusal(`"${text}" cannot be a name: it reads as a setting or an option, so no command could point at it. Type another name.`);
       step.name = text;
     } else if (text === "none" && CLEARABLE.has(key)) delete step[key];
     else step[key] = value(key, text);
@@ -116,9 +122,10 @@ function edit(file: string, step: Fields, words: [string, string][], many: Recor
   for (const [flag, typed] of Object.entries(many)) step[ROWS[flag]!.key] = rows(flag, typed);
   if (many["--corner"]) {
     // Drawn corner by corner, as on screen: the corners are the outline, and the width and height are how far they reach.
-    delete step.chamfer;
-    delete step.notches;
-    step.r = 0;
+    // The old outline's radius and cuts go with it. One typed beside the corners stays, so core refuses the two together.
+    if (!words.some(([k]) => k === "chamfer")) delete step.chamfer;
+    if (!many["--notch"]) delete step.notches;
+    if (!words.some(([k]) => k === "r")) step.r = 0;
     const corners = step.shape as { x: unknown; y: unknown }[];
     for (const [key, of] of [["w", "x"], ["h", "y"]] as const) {
       if (words.some(([k]) => k === key)) continue;
@@ -171,8 +178,7 @@ function mustBuild(old: Design, next: DrawnStep[], made: Set<string>, renamed?: 
     const mine = made.has(i.name);
     // Waiting is never what was typed: a plate or member typed here is made from nothing.
     if (mine ? i.state === "waits" : before.get(i.name) !== "built") continue;
-    const why = mine ? i.why! : `With this change "${i.name}" would no longer build: ${i.why}.`;
-    throw new Refusal([why, ...HINTS.filter(([says]) => says.test(why)).map(([, hint]) => hint), "Nothing was written."].join(" "));
+    throw refused(mine ? i.why! : `With this change "${i.name}" would no longer build: ${i.why}.`);
   }
 }
 
@@ -195,15 +201,15 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
     if (name !== undefined) throw new Refusal(usage);
     return listSteps(kept(file));
   }
-  // A setting where the name goes means the name was left out.
-  if (!name?.trim() || /^[a-z]+=/.test(name)) throw new Refusal(`Name the ${a.command} after ${action}.\n${usage}`);
+  const unnamed = `Name the ${a.command} after ${action}`;
+  if (!name?.trim()) throw new Refusal(`${unnamed}.\n${usage}`);
+  if ((action === "add" || action === "frame") && SETTING.test(name)) throw new Refusal(`${unnamed}: "${name}" reads as a setting.\n${usage}`);
   const typedMore = more.length || Object.keys(a.many).length;
   const takesMore = a.command !== "step" && action !== "remove";
   if (typedMore && !takesMore) throw new Refusal(`"${action}" takes only the name.\n${usage}`);
   const w = who();
   const old = kept(file);
-  const solved = (await solvedDrawing(old)) as DrawnStep[] | undefined;
-  const list = solved ?? old.drawn ?? [];
+  const list = old.drawn ?? [];
   const words = settings(more);
 
   let next: DrawnStep[];
@@ -220,8 +226,12 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
     next = [...list, ...tubes];
     for (const t of tubes) made.add(t.name);
   } else {
-    const i = list.findIndex((s) => s.name.toLowerCase() === name.toLowerCase());
+    // A name made on screen that starts with -- would be read as an option, so it is typed with a space before it.
+    const at = (typed: string) => list.findIndex((s) => s.name.toLowerCase() === typed.toLowerCase());
+    const i = at(name) < 0 && name.startsWith(" --") ? at(name.slice(1)) : at(name);
     const found = list[i];
+    // A setting where the name goes, and no step is called that: the name was left out.
+    if (!found && SETTING.test(name)) throw new Refusal(`${unnamed}.\n${usage}`);
     if (!found) throw new Refusal(`There is no drawn step called "${name}". ${list.length ? `The steps are: ${list.map((s) => `${s.name} (${s.kind})`).join(", ")}.` : "There are no drawn steps yet."}`);
     if (a.command !== "step" && found.kind !== a.command) {
       throw new Refusal(`"${found.name}" is a ${found.kind}, not a ${a.command}: use ivaldi ${found.kind === "plate" || found.kind === "member" ? found.kind : "step"} "${file}" ...`);
@@ -262,6 +272,10 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
     }
   }
   if (made.size) mustBuild(old, next, made, renamed);
+  // The drawing as it will be gets the check the screen's Save asks first, so a plate from a sketch not fully sized is
+  // never saved on. Turning a step off is how such a design is put right, so that is saved even while another step fails.
+  try { next = ((await solvedDrawing({ ...old, drawn: next })) as DrawnStep[] | undefined) ?? next; }
+  catch (e) { if (action !== "off") throw e instanceof Refusal ? refused(e.message) : e; }
 
   const out = a.opt["--out"], version = a.opt["--version"]?.trim();
   const saved = await saveVersion(old, {}, w, { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) }, next);

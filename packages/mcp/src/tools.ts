@@ -70,8 +70,12 @@ const params = (input: Input): string[] =>
   Object.entries((input.params as Record<string, unknown> | undefined) ?? {}).flatMap(([k, v]) => ["--param", `${k}=${paramText(v)}`]);
 
 // Step 2.10: a plate's or a member's settings by their design file names, and a plate's cut-outs as the file holds them.
+/** A list of exactly so many, or the same typed as the command takes it, with commas. */
+const listOf = (items: Schema, n: number): Schema => ({ oneOf: [{ type: "array", items, minItems: n, maxItems: n }, str()] });
+const XYZ = listOf(length(), 3); // CAD: x, y and z
 const SETTINGS: Schema = {
-  type: "object", additionalProperties: { oneOf: [{ type: "number" }, { type: "string" }, { type: "boolean" }, { type: "array", items: length() }] },
+  type: "object", properties: { at: XYZ, from: XYZ, to: XYZ, ends: listOf(str(), 2) },
+  additionalProperties: { oneOf: [{ type: "number" }, { type: "string" }, { type: "boolean" }] },
   description: 'setting name to value: stock, at ([x, y, z]), w, h, r, plane for a plate; stock, from, to ([x, y, z]), ends ([from end, to end]) and turn for a member; finish, color, assembly, and name to rename. A size is a number or a text, a named size by its name; "none" takes off a finish, colour or assembly',
 };
 const rowsOf = (keys: string[], optional: number, description: string): Schema => ({
@@ -85,7 +89,12 @@ function cuts(input: Input, key: string, flagName: string, keys: string[]): stri
   const list = input[key] as Input[] | undefined;
   if (list === undefined) return [];
   if (!list.length) return [`${key}=none`];
-  return list.flatMap((row) => [flagName, keys.filter((k) => row[k] !== undefined).map((k) => String(row[k])).join(",")]);
+  // The command splits a row at its commas, so one inside a value would move every value after it along.
+  const one = (k: string, v: string) => {
+    if (v.includes(",")) throw new InputRefusal(`${key} ${k} is ${JSON.stringify(v)}: give one size there, with no comma.`);
+    return v;
+  };
+  return list.flatMap((row) => [flagName, keys.filter((k) => row[k] !== undefined).map((k) => one(k, String(row[k]))).join(",")]);
 }
 const HOLE = ["x", "y", "d"], SLOT = ["x", "y", "w", "h", "r"], NOTCH = ["edge", "at", "w", "depth"], CORNER = ["x", "y", "r"];
 const OUT = str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place");
@@ -272,6 +281,7 @@ const said = (s: Schema): string => (s.enum ? `one of ${s.enum.join(", ")}` : s.
 /** Every problem with the inputs, in plain words (none when they fit). */
 export function inputProblems(s: Schema, v: unknown, at: string): string[] {
   if (!fits(s, v)) return [`${at} must be ${said(s)}, not ${JSON.stringify(v)}.`];
+  if (s.oneOf) return inputProblems(s.oneOf.find((x) => fits(x, v))!, v, at); // held to the length and items of the form it took
   const out: string[] = [];
   if (typeof v === "number" && s.minimum !== undefined && v < s.minimum) out.push(`${at} must be ${s.minimum} or more, not ${v}.`);
   if (Array.isArray(v)) {
