@@ -40,3 +40,16 @@ test("E19: mesh plates with a hole or a slot, or with it in another place, are n
   const cl = cutList(buildDesign({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn } as unknown as Design).parts);
   assert.deepEqual(cl.mesh.map((l) => [l.qty, l.where]), [[1, "Plain"], [2, "Holed, Holed again"], [1, "Holed over"], [1, "Slotted"], [1, "Slotted over"]]);
 });
+
+test("E19: drawn parts 9.97 and 10.03 long are two lines; the same to 1/100,000 is one line", () => {
+  const sizes = [9.97, 10.03, 9.970000001];
+  const rows = (make: (w: number, at: number) => object) => sizes.map((w, i) => make(w, i * 20));
+  const drawn = [
+    ...rows((w, y) => ({ kind: "member", name: `Tube ${y}`, stock: "tube 1x1 16ga", from: [0, y, 0], to: [w, y, 0] })),
+    ...rows((w, x) => ({ kind: "plate", name: `Plate ${x}`, stock: "sheet 11ga", plane: "front", at: [x, 0, 5], w, h: 3 })),
+    ...rows((w, x) => ({ kind: "plate", name: `Mesh ${x}`, stock: "mesh #9 1/8", plane: "front", at: [x, 0, 15], w, h: 3 })),
+    ...rows((w, x) => ({ kind: "plate", name: `Panel ${x}`, stock: "walnut 3/4", grain: "lengthwise", plane: "front", at: [x, 0, 25], w, h: 3 })),
+  ];
+  const cl = cutList(buildDesign({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn } as unknown as Design).parts);
+  for (const lines of [cl.steel, cl.laser, cl.mesh, cl.wood]) assert.deepEqual(lines.map((l) => l.qty).sort(), [1, 2], lines.map((l) => l.where).join(" / "));
+});
