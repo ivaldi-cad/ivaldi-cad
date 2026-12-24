@@ -29,5 +29,5 @@ test("E17: with a part gone that a size points at, the part is named and no shee
 });
 
 test("a bed too tall for any scale is refused in plain words", async () => {
-  await assert.rejects(make(design({ size: "king", head_h: bedPlatform.MAX_H })), { name: "Refusal", message: "The headboard does not fit a drawing sheet at any standard scale, even 1:48." });
+  await assert.rejects(make(design({ size: "king", head_h: bedPlatform.maxH() })), { name: "Refusal", message: "The headboard does not fit a drawing sheet at any standard scale, even 1:48." });
 });

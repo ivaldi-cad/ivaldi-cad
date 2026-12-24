@@ -5,7 +5,7 @@ import { checkOutline } from "../outlines.ts";
 import { v } from "../constants.ts";
 
 /** Keyhole plates on studs at 16 o.c. (the doc); two, centred (dart panel v2). */
-export const STUD_OC = v("STUD_OC");
+export const studOc = (): number => v("STUD_OC");
 export const PLATES = 2;
 /** The plates and pads: 2 x 2 (dart panel v2), as tall as the tube. */
 export const PLATE = 2;

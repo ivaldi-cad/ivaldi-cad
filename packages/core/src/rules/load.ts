@@ -19,6 +19,8 @@ export interface RuleEntry { readonly check: string; readonly code: string; read
 export interface SourceEntry { readonly source: string; readonly date: string; readonly dated: "sourced" | "entered"; readonly note?: string }
 export interface RuleSet {
   readonly format: typeof RULE_FORMAT; readonly id: string; readonly version: number; readonly date: string; readonly name: string;
+  /** Its id, version and a fingerprint of every value and rule: two sets with the same key give the same answers. What is remembered from a build is kept under it. */
+  readonly key: string;
   /** Every number and machine key, in file order (numbers, laser, saw). */
   keys(): readonly string[];
   /** Refuses a key the set lacks. */
@@ -213,6 +215,7 @@ export function loadRuleSet(json: unknown, sources?: unknown): RuleSet {
   };
   return Object.freeze({
     format: RULE_FORMAT, id, version, date, name,
+    key: `${id}@${version} ${fingerprint(JSON.stringify([entries, rules]))}`,
     keys: () => frozenKeys,
     entry,
     num: (key: string) => entry(key).value,
@@ -223,6 +226,13 @@ export function loadRuleSet(json: unknown, sources?: unknown): RuleSet {
     rule,
     on: (check: string) => rule(check)?.on ?? false,
   });
+}
+
+/** A short mark of a text, to tell two sets apart (FNV-1a, 64 bits). It is no protection against someone who wants two to match. */
+function fingerprint(text: string): string {
+  let h = 0xcbf29ce484222325n; // CAD: the method's own start and step
+  for (let i = 0; i < text.length; i++) h = BigInt.asUintN(64, (h ^ BigInt(text.charCodeAt(i))) * 0x100000001b3n); // CAD: the method's own step
+  return h.toString(36); // CAD: letters and digits
 }
 
 /** One number's entry, checked against the engine's spec for its key, copied and frozen. */
