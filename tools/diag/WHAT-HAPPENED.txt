@@ -1,0 +1,140 @@
+WHAT HAPPENED WHILE THE NEW SCREEN WAS MEASURED, 24 DEC 2026
+Written the same day from the session's own record of every command, with its start, its end and what it printed.
+This branch is never merged. It starts at 01ef105d, the commit that was measured. main has since changed typed sizes
+(step 2.35), so hunt here first, then on main.
+
+THE SHORT OF IT
+1. The six "page crashes" in the first report were very likely made by the measuring, not by Ivaldi or the PC.
+   Each one falls where the time limit on the command ran out and Git Bash's "timeout" ended the run.
+   Please withdraw that finding. The times are below.
+2. The stuck Enter is a different thing. It did not fall on a time limit. It happened once, its cause is unknown, and the
+   way it was watched may have made it worse, or made it.
+
+THE PC AND THE PROGRAMS
+Windows 11 Home 10.0.26300, GeForce RTX 3080 Ti, 240 frames a second. Node 26.15.0, Playwright 1.65.2, Chrome for Testing
+159.0.8154.6 (the full browser, hidden, drawing on the real card through D3D11). Commands were run in Git Bash with
+timeout from GNU coreutils 8.32. Times are UTC; the PC's clock is 6 hours less. "PATH" stands for the workspace folder.
+The scripts were in out/gpu then and are in tools/diag now. PLAYWRIGHT_BROWSERS_PATH=0 was set for every command.
+
+
+THE SIX CRASHES
+
+Crashes 1, 2 and 3: turning, sliding and zooming with the browser's recorder on (move-recorded.mjs)
+  Commands, one after the other from one loop started at 22:37:52:
+    timeout 100 node out/gpu/move.mjs 1366 768 "Bed King"
+    timeout 100 node out/gpu/move.mjs 1366 768 "Conference"
+    timeout 100 node out/gpu/move.mjs 1366 768 "Vanity Wall"
+  Rounds: each failed the first and only time it was run this way.
+  Said, 1:     page.evaluate: Target crashed        at PATH/out/gpu/move.mjs:22:42  (the zoom)
+  Said, 2, 3:  browser.stopTracing: Target crashed  at PATH/out/gpu/move.mjs:33:49  (closing the recording)
+  Time: the end of each was not written down, but each run took a picture part way, at 22:38:20, 22:40:01 and 22:41:42.
+    Those are 101 s apart, so every run lasted its whole 100 s and was then cut.
+  Also: the same recording with an earlier, lighter zoom had a limit of 110 s, took 100.2 s, and finished without a crash.
+    A limit of 100 s was simply too short. The recorder writes about 140 MB for 4 s at 240 frames a second.
+
+Crash 4: the vanity's height typed five times in the old screen (size.mjs, "settings H")
+  Command:  timeout 45 node out/gpu/size.mjs settings
+  Rounds: the first time it got as far as the vanity.
+  Said:  locator.allTextContents: Target crashed    at PATH/out/gpu/size.mjs:60:111
+  Time: started 22:51:40. Its end was not written down. It and the command after it took 81.1 s together, and that second
+    command waited out a 30 s limit of its own plus its start, which leaves about 45 s for this one.
+
+Crash 5: the same again, with a watch on the browser for crashes
+  Command:  timeout 45 node out/gpu/size.mjs settings
+  Rounds: the second time, at the fifth change of height.
+  Said:  Vanity Wall no new shape: page.waitForFunction: Timeout 8000ms exceeded.     (three times)
+         Vanity Wall no new shape: page.waitForFunction: Target crashed
+         CRASH 22:53:57.303 status crashed code -1073741819 0xc0000005 | at: Vanity Wall H change 5
+         page.evaluate: Target crashed    at arm (PATH/out/gpu/size.mjs:11:22), at PATH/out/gpu/size.mjs:57:62
+  Time: the command was sent at 22:53:11.8. The crash came 45.5 s later. The limit was 45 s.
+  The three "no new shape" lines are right: that height is properly refused, because the drawer faces no longer add up.
+
+Crash 6: circles with a trip to the old screen and a save each time (circle.mjs, watchdog 2), third run of a loop
+  Command:  timeout 75 node out/gpu/circle.mjs trip 80
+  Rounds: runs 1 and 2 finished all 80. Run 3 was at circle 77.
+  Said:  CRASH 23:02:24.838 status crashed code -1073741819 0xc0000005 | at: circle 77
+         locator.press: Target crashed    at PATH/out/gpu/circle.mjs:38:127
+         Call log: waiting for locator('.floats').getByLabel('Across', { exact: true })
+  Time: run 2 ended at 23:01:09 and run 3 began at once. The crash came about 75 s later. The limit was 75 s.
+  The loop printed "run 3 exit 124". 124 is the number "timeout" gives when it was the one that ended the run.
+
+0xc0000005 is Windows' code for an access violation. Why ending a run would show as that is not proven. A likely reason:
+Git Bash ends a Windows program together with everything it started, and the page's own process went first, while Node was
+still there to report it.
+
+The same work never crashed when it ended inside its limit:
+  move.mjs without the recorder            6 of 6 runs, 36 measurements
+  crash.mjs (old and new screen, recorder off and on, 960 frames each)   4 of 4, recordings of 134.6 and 141.4 MB
+  av.mjs (the refused height, 8 changes)   no crash
+  av2.mjs hooked, then plain (the refused height, 5 changes, 43 s each)  both printed "lived"
+  circle.mjs plain 50, trip 5, trip 50, trip 80, trip 80                 all finished
+
+This is worked out from the times. No run was cut on purpose to prove it. What would settle it is the same commands with no
+time limit: no crash is expected. A run that crashes well inside its limit would prove this explanation wrong.
+
+What Windows said
+  Its Application log has nothing about the test browser. There is no crash dump: Playwright turns the crash reporter off.
+  Its System log has, at each of the PC's two unexpected restarts this week (Kernel-Power 41), this from WHEA-Logger, id 1:
+    "A fatal hardware error has occurred. A record describing the condition is contained in the data section of this event."
+    22 Dec 2026 22:32:50 UTC and 24 Dec 2026 19:49:05 UTC.
+  Both were before the measuring began (22:35 UTC on 24 Dec). They are about the PC and say nothing about our page.
+
+
+THE STUCK ENTER
+
+  Command:  timeout 100 node out/gpu/circle.mjs trip 50       (today: WATCH=1 node tools/diag/circle.mjs trip 50)
+  What it does: draws a circle, types 1-1/2 in "Across", locks it, goes to the old screen, saves, comes back to the new
+    screen and presses Enter in "Across", over and over in one sketch.
+  Said:
+    locator.press: Timeout 8000ms exceeded.
+    Call log:
+      - waiting for locator('.floats').getByLabel('Across', { exact: true })
+        - locator resolved to <input class="sz typed" autocomplete="off" spellcheck="false" aria-label="Across"/>
+      - elementHandle.press("Enter")
+    at PATH/out/gpu/circle.mjs:37:52
+    real 0m23.049s
+  Time: 22:57:37.6 to 22:58:00.9. It ended after 23 s of its 100 s, so no time limit cut it.
+  Rounds: not written down. Worked out: 23 s, less the 8 s it hung, less about 4 s to start, at 0.57 s a trip, gives
+    about circle 19. The first report said about 15.
+  Stack, trace, dump: none. The watchdog did act, but it kept what it saw for the end of the run, and the run never got there.
+
+  Sure:      Enter had not come back after 1 s, because the watchdog acts only then. A normal Enter takes 14 to 18 ms, and
+             the worst of all the finished ones took 50 ms.
+  Not sure:  that it would have hung for 8 s by itself. Watchdog 1 asks the page to pause so it can read the stack. If the page
+             was idle, that pause can take hold after "carry on" was already sent, and then nothing lets the page go again.
+  Not sure:  that the page hung at all. Playwright's press also waits for things of its own after the key.
+
+  Every other run:
+    watchdog 1 (page debugger on):   plain 50, clean. trip 5, clean. trip 50, stuck at about circle 19.
+    watchdog 2 (page debugger off):  trip 50, 80 and 80, clean. A third trip 80 was cut at circle 77 (crash 6).
+    Two short runs before these stopped at their first save, which was properly refused (the sketch had a loose size); the
+    script was mended and they are not counted.
+    That is 291 trips that came back in time and one that did not. The one was among about 24 trips with the debugger on;
+    there were 286 with it off. So the debugger itself is a suspect.
+
+
+THE WATCHDOGS IN circle.mjs
+  WATCH=1  debugger on, pauses the page after 1 s and reads the stack. The one that ran when Enter stuck.
+  WATCH=2  debugger off. Writes down every key and focus event and the last frame drawn, and reads them twice, 2 s apart.
+           Reads the stack only if the page does not answer.
+  WATCH=3  as 2 with the debugger on, never pauses. The default. It has never been run.
+  How to read a LATE line: lastFrame close to "now" means the page was alive. A keydown for Enter in "ev" and one more circle than
+  "circlesBefore" means the page did its work and the wait was in the test tool. No keydown means the key never arrived.
+
+WHERE TO GO ON
+  1. WATCH=3 node tools/diag/circle.mjs trip 80, a few times. If it sticks, the LATE line says which side hung.
+  2. The same with WATCH=2. If only 3 sticks, the debugger is the cause and there is nothing to mend in Ivaldi.
+  3. Once each, with no time limit: node tools/diag/size.mjs settings H, and
+     node tools/diag/move-recorded.mjs 1366 768 "Vanity Wall". No crash is expected.
+  Run from the top folder of the repo, with "heavy" in front on the server. Results go to out/gpu, saved test jobs to
+  data/measure; git ignores both. If a limit is needed, make it many times longer than the run.
+  On Linux the scripts draw with swiftshader, as the repo's own tests do; DRAW=d3d11 or DRAW=swiftshader chooses. They ask for the
+  full Chromium, not the small headless one. Speeds from the server say nothing about the real card.
+  switch.mjs reads the programs' memory through PowerShell, so it works on Windows only.
+
+WHAT CHANGED IN THE SCRIPTS SINCE THEY RAN
+  move-recorded.mjs is as it ran in crashes 1 to 3, put back from the session's record; the lines and columns of the errors fit.
+  circle.mjs: watchdogs 1 and 2 were put back from the same record and are now chosen with WATCH. New: a LATE line is
+  printed at once, a stuck circle is named with its number, and the browser stays open 8 s more so the look can finish.
+  lib.mjs: DRAW, and it makes the results folder. size.mjs: "settings H" brings back the refused height of crashes 4 and 5.
+  moves.sh: no time limits. After these changes the scripts were only checked for spelling (node --check), not run.
