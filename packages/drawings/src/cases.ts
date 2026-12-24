@@ -184,6 +184,8 @@ export function barFrontSheet(c: CaseShapes): ViewSheet {
   let col = 0;
   for (let i = 0; i + 1 < posts.length; i++) {
     const u0 = posts[i]!.box.u1, u1 = posts[i + 1]!.box.u0, mid = (u0 + u1) / 2;
+    // Where the end stile butts against the leg there is no bay between them.
+    if (u1 - u0 <= 1e-6) continue; // CAD: same contact tolerance as the side rail
     const inside = (b: Box2) => b.u0 < mid && b.u1 > mid;
     const door = ps.find((q) => /^door\.[^.]+\.tube\./.test(q.role) && inside(q.box));
     if (door) {
