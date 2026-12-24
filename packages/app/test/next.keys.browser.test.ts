@@ -126,6 +126,7 @@ test("the first job by keys only, from a new design to a saved one, with faces p
   await tabTo(p, ".savebar .primary");
   await p.keyboard.press("Enter");
   await p.waitForFunction(() => !document.querySelector(".doc small"));
+  await done(p, 6); // and every step is still confirmed after the save
   const mine = ((await (await fetch(`${url}api/designs`)).json()) as { design: { item: string; drawn: Record<string, any>[] } }[]).find((d) => d.design?.item === item)!.design.drawn;
   assert.deepEqual(mine.map((d) => d.kind), ["sketch", "extrude", "sketch", "extrude", "sketch", "hole"]);
   assert.deepEqual([mine[2]!.at[2], mine[4]!.at[2], mine[5]!.into], [0.1196, 1.1196, "Extrude 2"]);

@@ -30,7 +30,7 @@ export function Whole({ c, s }: { c: Ctx; s: Screen }) {
   const { cut } = c, saved = c.shopFrom, [asked, setAsked] = useState<{ from: string; made?: Made; refusal?: string } | null>(null);
   // What was asked, and its answer, are about one saved version: with another one open, or changes since, neither shows.
   const now = asked && asked.from === saved && c.changes === 0 ? asked : null, files = now?.made, refusal = now?.refusal, asking = !!now && !files && !refusal;
-  const laser = cut?.laser ?? [], sheets = new Map((c.model?.parts ?? []).filter((p) => p.shape === "sheet").map((p) => [p.id, p])), solids = c.solidRows.length > 0;
+  const laser = cut?.laser ?? [], sheets = new Map((c.model?.parts ?? []).filter((p) => p.shape === "sheet").map((p) => [p.id, p])), solids = c.solidRows.some((p) => !p.bought);
   const make = async (from: string) => {
     const answer = (a: Omit<NonNullable<typeof asked>, "from">) => setAsked((q) => (q?.from === from ? { from, ...a } : q));
     setAsked({ from });

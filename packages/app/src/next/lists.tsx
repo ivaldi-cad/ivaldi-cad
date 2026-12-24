@@ -67,13 +67,14 @@ export function Cut({ c }: { c: Ctx }) {
     ["Hardware, ordered", cut.hardware.map((x) => ({ ids: x.ids, qty: x.qty, what: x.item, size: x.orderedBy, where: x.where }))],
   ];
   const shown = groups.filter(([, lines]) => lines.length);
-  if (!shown.length && !cut.solids?.length) return <p>No parts yet.</p>;
+  const made = cut.solids?.filter((p) => !p.bought) ?? []; // a bought one is on the hardware line, to buy
+  if (!shown.length && !made.length) return <p>No parts yet.</p>;
   return (
     <table class="cut">
       {shown.map(([title, lines]) => <tbody><tr><th colSpan={2} scope="rowgroup">{title}</th></tr>
         {lines.map((l) => <tr class={c.selected && l.ids.includes(c.selected) ? "on" : undefined} tabIndex={0} {...lights(c, l.ids)}><td><b>{l.what}</b> <span class="mono">{l.size}</span><small>{l.where}</small></td><td class="r mono">{l.qty}</td></tr>)}</tbody>)}
-      {!!cut.solids?.length && <tbody><tr><th colSpan={2} scope="rowgroup">Modelled solids, not in the shop files yet</th></tr>
-        {cut.solids.map((p) => <tr class={p.id === c.selected ? "on" : undefined} tabIndex={0} {...lights(c, [p.id])}><td><b>{p.name}</b> <span class="mono">{p.sizeText}</span><small>{p.material}. Made: {p.made}</small></td><td class="r mono">{p.weightLb === null ? p.why : `${p.weightLb.toFixed(2)} lb`}</td></tr>)}</tbody>}
+      {made.length > 0 && <tbody><tr><th colSpan={2} scope="rowgroup">Modelled solids, not in the shop files yet</th></tr>
+        {made.map((p) => <tr class={p.id === c.selected ? "on" : undefined} tabIndex={0} {...lights(c, [p.id])}><td><b>{p.name}</b> <span class="mono">{p.sizeText}</span><small>{p.material}. Made: {p.made}</small></td><td class="r mono">{p.weightLb === null ? p.why : `${p.weightLb.toFixed(2)} lb`}</td></tr>)}</tbody>}
       <tfoot><tr><th>Total weight</th><td class="r mono">{weightText(cut.weightLb, cut.solids, false)}</td></tr></tfoot>
     </table>
   );

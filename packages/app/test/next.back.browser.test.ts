@@ -101,3 +101,19 @@ test("a panel moved over the box beside the part lies under it", async () => {
   assert.ok(await uncovered(size(p, "Thick")));
   await who.close();
 });
+
+// Main brought bought parts (step 2.4a): they are on the buy list, so they are not among the solids that miss the shop files.
+test("a bought part is listed to buy, and is not called a solid that the shop files leave out", async () => {
+  const who = await person(), p = await open(who);
+  const caster = { kind: "bought", name: "Caster", file: { name: "caster.step", sha256: "8".repeat(64) }, at: [10, 0, 0], weight: 2.5 };
+  await openFile(p, "Bought", [...block("Plate", 6, 4, 1), caster]);
+  await p.getByRole("button", { name: "Close Open and save" }).click();
+  await use(p, "cutlist");
+  const list = pane(p, "panel").locator("table");
+  await list.locator("tfoot td").filter({ hasText: / lb$/ }).waitFor();
+  const rows = (title: RegExp) => list.locator("tbody").filter({ has: p.locator("th", { hasText: title }) });
+  assert.match((await rows(/^Hardware/).textContent())!, /caster\.step/);
+  assert.doesNotMatch((await rows(/^Modelled solids/).textContent())!, /Caster/);
+  assert.match((await rows(/^Modelled solids/).textContent())!, /Plate/);
+  await who.close();
+});
