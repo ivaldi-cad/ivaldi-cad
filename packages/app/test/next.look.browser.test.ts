@@ -26,6 +26,7 @@ for (const computer of LOOKS) {
   test(`on a ${computer} computer it follows the computer until you choose, and light, dark and follow are each kept after closing`, async () => {
     const who = await person({ colorScheme: computer });
     let p = await open(who);
+  assert.deepEqual(await p.evaluate(async () => (await Promise.all(["400", "600"].map((w) => document.fonts.load(`${w} 15px "Ivaldi Barlow"`)))).map((f) => f[0]?.status)), ["loaded", "loaded"], "its own font, in both weights");
     assert.equal(await now(p), computer);
     assert.equal(await ticked(p), "auto", "the first setting is Follow the computer");
     await p.emulateMedia({ colorScheme: other });
