@@ -16,3 +16,6 @@
   - [ ] Measure where the minutes go: setup, render, browser, the rest
   - [ ] Skip only what a change cannot touch
   - [ ] Fewer, fuller jobs: every job is rounded up to a whole minute
+  - [ ] The Windows workflow skips drafts and documents too, and a run on main or in the merge queue is never dropped (found while building GP3a)
+  - [ ] One required check in place of twelve, so a change to documents does not wait for twelve machines (found while building GP3a)
+  - [ ] CLAUDE.md says: mark a pull request ready to run every test; a draft runs only the light ones (found while building GP3a)
