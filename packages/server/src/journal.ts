@@ -587,7 +587,7 @@ function checkRecord(input: unknown, by: string, solids: readonly string[]): Omi
     const b = buildDesign(input);
     const checks = runChecks(b.parts, intentOf(b.design));
     const bad = failed(checks);
-    data = { sha256: hashOf(input), result: bad.length ? "fail" : solids.length ? "incomplete" : "pass", parts: b.parts.length, notes: b.notes, checks, failed: bad, ...(solids.length ? { notChecked: solids } : {}) };
+    data = { sha256: hashOf(input), result: bad.length ? "fail" : solids.length ? "incomplete" : "pass", parts: b.parts.length + solids.length, notes: b.notes, checks, failed: bad, ...(solids.length ? { notChecked: solids } : {}) };
   } catch (err) {
     if (!(err instanceof Refusal)) throw err;
     const [customer, job, item, version] = [text("customer"), text("job"), text("item"), text("version")];

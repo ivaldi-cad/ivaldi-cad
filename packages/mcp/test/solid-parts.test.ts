@@ -1,0 +1,75 @@
+// Step 2.8b: a modelled solid by command and through the connector: the count, the weight and the material pick are one answer.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { SCHEMA, sketchTools as T } from "@gerarden-cad/core";
+
+const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-solid-parts-"));
+process.env.IVALDI_DATA = data;
+process.env.IVALDI_BACKUP = "off";
+const { run } = await import("@gerarden-cad/cli");
+const { createServer } = await import("../src/index.ts");
+
+type Answer = { content: { text: string }[]; structuredContent?: any };
+const [a, b] = InMemoryTransport.createLinkedPair();
+await createServer({ internal: false }).connect(a);
+const client = new Client({ name: "ivaldi-test", version: "0.0.0" });
+await client.connect(b);
+const tool = async (name: string, args: Record<string, unknown>) => (await client.callTool({ name, arguments: args })) as unknown as Answer;
+
+const sketch = T.rectangle(T.newSketch("S", "top", [0, 0, 0]), [0, 0], [4, 3]).sketch;
+Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 4 }, k7: { size: "l2", value: 3 } });
+const plate = { kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [20, 0, 0.1196], w: 4, h: 4 };
+const block = { kind: "extrude", name: "Block", sketch: "S", distance: 2 };
+const write = (item: string, drawn: unknown[]) => {
+  const f = path.join(data, `${item} v1.json`);
+  fs.writeFileSync(f, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }));
+  return f;
+};
+
+test("the block and the plate are 2 parts and 7.35 lb by parts, check and cutlist, and the connector says the same", async () => {
+  const f = write("Block Foot", [plate, sketch, block]);
+  for (const command of ["parts", "check", "cutlist"]) {
+    const cli = await run([command, f]), via = await tool(`ivaldi_${command}`, { design: f });
+    assert.equal(via.content[0]!.text, cli.text);
+    assert.deepEqual(via.structuredContent, JSON.parse(JSON.stringify(cli.json)));
+    assert.match(cli.text, /7\.35 lb/, command);
+  }
+  const parts = await run(["parts", f]);
+  assert.match(parts.text, /: 2 parts, 7\.35 lb \(steel, wood and solids only\), overall 24 x 4 x /);
+  assert.match(parts.text, /solid Block +4 x 3 x 2 steel, 6\.81 lb/);
+  assert.equal(parts.json.count, 2);
+  // Still true from 2.8a: listed is not checked.
+  const check = await run(["check", f]);
+  assert.equal(check.exit, 1);
+  assert.match(check.text, /2 parts, 7\.35 lb .*NOT ALL CHECKED: 1 solid not checked yet \(Block\)/);
+});
+
+test("a material picked by command or connector weighs the solid by it, and the next version keeps it", async () => {
+  const f = write("Picked Foot", [sketch, block]);
+  const args = ["--by", "Test", "--why", "material"];
+  const al = await run(["set", f, "--material", "Block=aluminum", ...args]);
+  assert.equal(al.exit, 0, al.text);
+  const made = String(al.json.file);
+  assert.equal((JSON.parse(fs.readFileSync(made, "utf8")) as { drawn: { material?: string }[] }).drawn[1]!.material, "aluminum");
+  assert.match((await run(["parts", made])).text, /1 parts, 2\.34 lb/); // 24 x 0.0975
+  const brass = await tool("ivaldi_set", { design: made, materials: { Block: "brass" }, by: "Test", why: "brass" });
+  assert.match((await run(["parts", brass.structuredContent.file])).text, /0\.00 lb, 1 solid not weighed \(Block: no known density for brass\)/);
+  assert.match((await run(["compare", f, made])).text, /6\.81 lb -> 2\.34 lb/);
+  for (const [m, said] of [["Blok=aluminum", /no solid called "Blok".*The solids: Block\./], ["aluminum", /like "Block=aluminum"/]] as const) {
+    const r = await run(["set", f, "--material", m, ...args]);
+    assert.equal(r.exit, 2);
+    assert.match(r.text, said);
+  }
+});
+
+test("a design with nothing drawn has no overall size, not an endless one", async () => {
+  const r = await run(["parts", write("Empty Foot", [])]);
+  assert.match(r.text, /: 0 parts, 0\.0 lb \(steel and wood only\)$/);
+  assert.equal(r.json.overall, null);
+  assert.match((await run(["precedents", "--near", path.join(data, "Empty Foot v1.json")])).text, /no parts with a size/);
+});

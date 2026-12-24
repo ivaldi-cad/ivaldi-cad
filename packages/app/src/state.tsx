@@ -14,7 +14,7 @@ import { checkDesign, SCHEMA, type Design } from "@gerarden-cad/core/design";
 import { canMove } from "@gerarden-cad/core/steps";
 import type { NamedSize } from "@gerarden-cad/core/sizes";
 import { isFromSketch, sketchesOf, type DrawnFlange, type DrawnStep, type PlateFromSketch } from "@gerarden-cad/core/drawn";
-import { activeSolids, materialOf, solidPart, solidsWeight, type SolidPart } from "@gerarden-cad/core/solids";
+import { activeSolids, materialOf, solidPart, solidsWeight, withMaterial, type SolidPart } from "@gerarden-cad/core/solids";
 import { isBoxStep, isModelled, isReplayStep, useSolids, type ReplayStep } from "./solids/solids.tsx";
 import { checkDrawn, drawnParts, rectFrame, type Drawn, type DrawnMember, type DrawnPlate, platesOf, type RectFrame } from "@gerarden-cad/core/drawn";
 import { fraction } from "@gerarden-cad/core/units";
@@ -880,13 +880,8 @@ export function useApp() {
   const assemblies = [...new Set(solids.map((p) => p.assembly))];
   // One rule: a hidden part is still counted and weighed. The top bar says how many there are.
   const hiddenCount = solids.filter((p) => hidden.has(p.id)).length;
-  /** Steel is what a solid with no material is, so picking it leaves the step as an older file has it. */
   const setMaterial = (name: string, material: string) => {
-    setDrawnDraft((cur) => ((cur ?? savedDrawn) as DrawnStep[]).map((d) => {
-      if (d.name !== name || (d.kind !== "extrude" && d.kind !== "revolve")) return d;
-      const { material: _, ...rest } = d;
-      return material === "steel" ? rest : { ...rest, material };
-    }) as unknown as Drawn[]);
+    setDrawnDraft((cur) => withMaterial((cur ?? savedDrawn) as DrawnStep[], name, material) as unknown as Drawn[]);
     say(`${name} is now ${material}`);
   };
   // Shop files are made from the whole saved version, so while the view is rolled back the whole of it is asked about.

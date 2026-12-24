@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeSolids, buildAround, buildDesign, nothingToMake, solidsNotCheckedNamed, solidsNotCheckedText, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
+  activeSolids, buildAround, buildDesign, nothingToMake, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -345,11 +345,18 @@ const checkSummary = ({ checks, bad, solids }: { checks: Check[]; bad: Check[]; 
   if (left) return `NOT ALL CHECKED: ${left}; the rest has no failures (${n("PASS")} PASS, ${n("N/A")} N/A)`;
   return `PASS: every check passes (${n("PASS")} PASS, ${n("N/A")} N/A)`;
 };
-const totalWeight = (ps: Part[]) => ps.reduce((n, p) => n + weight(p), 0);
+/** Every part, the modelled solids with them (step 2.8b): asked after solidsLeftOut, which has the kernel measure them. */
+const totalWeight = (ps: Part[]) => ps.reduce((n, p) => n + weight(p), 0) + solidsWeight(solidsWith(ps));
+const partCount = (ps: Part[]) => ps.length + solidsWith(ps).length;
+/** What a total covers: "steel and wood only", and the solids by whatever they are made of when there are any. */
+const covers = (ps: Part[]) => (solidsWith(ps).length ? "steel, wood and solids only" : WEIGHT_COVERS);
+const coversNote = (ps: Part[]) => WEIGHT_NOTE.replace(WEIGHT_COVERS, covers(ps));
+const lbText = (ps: Part[]) => `${weightText(totalWeight(ps), solidsWith(ps))} (${covers(ps)})`;
 
-/** The overall size of the solid parts: X length, Y depth, Z height. */
-function overallOf(ps: Part[]): { x: number; y: number; z: number; text: string } {
-  const boxes = ps.filter(isSolid).map((p) => worldBox(p));
+/** The overall size of the parts that have one, null for none: X length, Y depth, Z height. */
+function overallOf(ps: Part[]): { x: number; y: number; z: number; text: string } | null {
+  const boxes = [...ps.filter(isSolid).map((p) => worldBox(p)), ...solidsWith(ps).flatMap((s) => (s.box ? [s.box] : []))];
+  if (!boxes.length) return null;
   const [x, y, z] = [0, 2, 4].map((i) => r4(Math.max(...boxes.map((b) => b[i + 1]!)) - Math.min(...boxes.map((b) => b[i]!)))) as [number, number, number];
   return { x, y, z, text: `${fraction(x)} x ${fraction(y)} x ${fraction(z)}` };
 }
@@ -413,8 +420,8 @@ async function newDesign(a: Args): Promise<Answer> {
   const lb = totalWeight(c.b.parts);
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
-    json: { file, design, parts: c.b.parts.length, weightLb: lb, weightNote: WEIGHT_NOTE, check: checkJSON(c), job: jobName(design), backup },
-    text: [`Wrote ${file}`, `  ${label(design)} (${template}): ${c.b.parts.length} parts, ${lb.toFixed(1)} lb (${WEIGHT_COVERS}). Checks ${checkSummary(c)}.`,
+    json: { file, design, parts: partCount(c.b.parts), weightLb: lb, weightNote: WEIGHT_NOTE, check: checkJSON(c), job: jobName(design), backup },
+    text: [`Wrote ${file}`, `  ${label(design)} (${template}): ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`,
       `  Recorded in the job record for "${jobName(design)}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),
   };
 }
@@ -426,9 +433,15 @@ async function set(a: Args): Promise<Answer> {
   const old = readDesign(file!);
   const t = describeTemplate(resolveTemplate(old.template));
   const given = readParams(t, [...pairs, ...(a.many["--param"] ?? [])]);
-  if (Object.keys(given).length === 0) throw new Refusal(`Say what to change, as name=value (for example foot_h=26).\n${usage(a)}`);
+  const materials = a.many["--material"] ?? [];
+  if (Object.keys(given).length === 0 && !materials.length) throw new Refusal(`Say what to change, as name=value (for example foot_h=26).\n${usage(a)}`);
+  const drawn = materials.reduce<DrawnStep[] | undefined>((list, m) => {
+    const at = m.lastIndexOf("=");
+    if (at < 1) throw new Refusal(`--material is a solid and what it is made of, like "Block=aluminum", not "${m}".`);
+    return withMaterial(list ?? [], m.slice(0, at).trim(), m.slice(at + 1).trim());
+  }, materials.length ? old.drawn ?? [] : undefined);
   const out = a.opt["--out"];
-  return saveVersion(old, given, w, { folder: path.dirname(path.resolve(out ?? file!)), ...(out ? { out } : {}), ...(a.opt["--version"]?.trim() ? { version: a.opt["--version"].trim() } : {}) });
+  return saveVersion(old, given, w, { folder: path.dirname(path.resolve(out ?? file!)), ...(out ? { out } : {}), ...(a.opt["--version"]?.trim() ? { version: a.opt["--version"].trim() } : {}) }, drawn);
 }
 
 /**
@@ -547,9 +560,9 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   if (drawnLine.length) said.push(`drawn: ${drawnLine.join(", ")}`);
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
-    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, design: next, parts: c.b.parts.length, check: checkJSON(c), job, backup },
+    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, design: next, parts: partCount(c.b.parts), check: checkJSON(c), job, backup },
     text: [`Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`,
-      `  ${c.b.parts.length} parts, ${totalWeight(c.b.parts).toFixed(1)} lb (${WEIGHT_COVERS}). Checks ${checkSummary(c)}.`,
+      `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`,
       `  Recorded in the job record for "${job}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),
   };
 }
@@ -563,8 +576,8 @@ async function check(a: Args): Promise<Answer> {
   const lines = c.checks.map((x) => `  ${x.state.padEnd(4)}  ${x.rule.padEnd(w)}  ${x.name}: measured ${x.measured}${x.expected ? `; expected ${x.expected}` : ""}${x.parts?.length ? `; parts: ${x.parts.join(", ")}` : ""}`);
   return {
     exit: c.result === "pass" ? 0 : 1,
-    json: { design: ident(d), parts: c.b.parts.length, checks: c.checks, ...checkJSON(c) },
-    text: [`${label(d)} (${d.template}): ${c.b.parts.length} parts. ${checkSummary(c)}.`, ...lines].join("\n"),
+    json: { design: ident(d), parts: partCount(c.b.parts), weightLb: totalWeight(c.b.parts), checks: c.checks, ...checkJSON(c) },
+    text: [`${label(d)} (${d.template}): ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. ${checkSummary(c)}.`, ...lines].join("\n"),
   };
 }
 
@@ -573,10 +586,11 @@ function table(rows: string[][]): string[] {
   return rows.map((r) => "  " + r.map((c, i) => c.padEnd(w[i]!)).join("  ").trimEnd());
 }
 
-function cutlistCmd(a: Args): Answer {
+async function cutlistCmd(a: Args): Promise<Answer> {
   const [file] = positional(a, 1, 1);
   const d = readDesign(file!);
-  const cl = cutList(buildDesign(d).parts);
+  await solidsLeftOut(d);
+  const ps = buildDesign(d).parts, cl = cutList(ps);
   const out: string[] = [`${label(d)}: cut list for one piece (build qty ${d.qty})`];
   const section = (title: string, head: string[], rows: string[][]) => { if (rows.length) out.push("", title, ...table([head, ...rows])); };
   const steel = (l: typeof cl.steel) => l.map((x) => [String(x.qty), x.member, x.lengthText, x.cut, x.where]);
@@ -587,15 +601,17 @@ function cutlistCmd(a: Args): Answer {
   section("Wood", ["QTY", "PART", "SIZE", "WHERE"], cl.wood.map((x) => [String(x.qty), x.part, x.sizeText, x.where]));
   section("Drawer boxes (Brandon orders W x D x H)", ["BOX", "WHERE"], cl.drawerBoxes.map((x) => [x.line, x.where]));
   section("Hardware", ["QTY", "ITEM", "ORDERED BY", "WHERE"], cl.hardware.map((x) => [String(x.qty), x.item, x.orderedBy, x.where]));
-  out.push("", `Weight: ${cl.weightLb.toFixed(1)} lb, ${WEIGHT_COVERS} (bought items are not weighed)`);
-  return { json: { design: ident(d), cutList: cl, weightNote: WEIGHT_NOTE }, text: out.join("\n") };
+  section("Modelled solids (not in the shop files yet)", ["PART", "SIZE", "MATERIAL", "WEIGHT"], (cl.solids ?? []).map((s) => [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`]));
+  out.push("", `Weight: ${weightText(cl.weightLb, cl.solids)}, ${covers(ps)} (bought items are not weighed)`);
+  return { json: { design: ident(d), cutList: cl, weightNote: coversNote(ps) }, text: out.join("\n") };
 }
 
 
-function parts(a: Args): Answer {
+async function parts(a: Args): Promise<Answer> {
   const [file] = positional(a, 1, 1);
   const d = readDesign(file!);
-  const ps = buildDesign(d).parts;
+  await solidsLeftOut(d);
+  const ps = buildDesign(d).parts, solids = solidsWith(ps);
   const lb = totalWeight(ps);
   const overall = overallOf(ps);
   const list = ps.map((p) => ({
@@ -603,11 +619,12 @@ function parts(a: Args): Answer {
     // A bought item has no sourced weight (M17): null, never a guessed 0.
     orderedBy: p.orderedBy, where: p.where, weightLb: isWeighed(p) ? r4(weight(p)) : null, ...(isSolid(p) ? { box: worldBox(p).map(r4) } : { qty: p.qty }),
   }));
-  const w = Math.max(...list.map((p) => p.name.length));
+  const w = Math.max(0, ...[...list, ...solids].map((p) => p.name.length));
   return {
-    json: { design: ident(d), count: ps.length, weightLb: lb, weightNote: WEIGHT_NOTE, overall, parts: list },
-    text: [`${label(d)}: ${ps.length} parts, ${lb.toFixed(1)} lb (${WEIGHT_COVERS}), overall ${overall.text} (X x Y x Z)`,
-      ...list.map((p) => `  ${p.id.padEnd(5)} ${p.name.padEnd(w)}  ${p.stock}, ${p.weightLb === null ? "not weighed (bought)" : `${p.weightLb.toFixed(2)} lb`}`)].join("\n"),
+    json: { design: ident(d), count: partCount(ps), weightLb: lb, weightNote: coversNote(ps), overall, parts: [...list, ...solids.map((s) => ({ ...s, shape: "solid" }))] },
+    text: [`${label(d)}: ${partCount(ps)} parts, ${lbText(ps)}${overall ? `, overall ${overall.text} (X x Y x Z)` : ""}`,
+      ...list.map((p) => `  ${p.id.padEnd(5)} ${p.name.padEnd(w)}  ${p.stock}, ${p.weightLb === null ? "not weighed (bought)" : `${p.weightLb.toFixed(2)} lb`}`),
+      ...solids.map((s) => `  solid ${s.name.padEnd(w)}  ${s.sizeText ? `${s.sizeText} ` : ""}${s.material}, ${s.weightLb === null ? `not weighed (${s.why})` : `${s.weightLb.toFixed(2)} lb`}`)].join("\n"),
   };
 }
 
@@ -906,7 +923,7 @@ export function pictureLines(view: string, r: RenderResult): string[] {
 
 // ---- precedents: what we have already built
 
-function precedents(a: Args): Answer {
+async function precedents(a: Args): Promise<Answer> {
   const type = [...a.pos, ...(a.opt["--type"] ? [a.opt["--type"]] : [])].join(" ").toLowerCase().split(/\s+/).filter(Boolean);
   const text = (a.opt["--text"] ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   if (a.opt["--size"] !== undefined && a.opt["--near"] !== undefined) throw new Refusal(`Give either --size or --near, not both: --near already ranks by the design's overall size.`);
@@ -914,10 +931,13 @@ function precedents(a: Args): Answer {
   if (a.opt["--size"] !== undefined) {
     try { size = parseInches(a.opt["--size"]); } catch { throw new Refusal(`--size must be a length in inches, like 82 or 82-1/2, not "${a.opt["--size"]}".`); }
   }
-  let near: { file: string; design: Design; overall: ReturnType<typeof overallOf> } | undefined;
+  let near: { file: string; design: Design; overall: NonNullable<ReturnType<typeof overallOf>> } | undefined;
   if (a.opt["--near"] !== undefined) {
     const design = readDesign(a.opt["--near"]);
-    near = { file: path.resolve(a.opt["--near"]), design, overall: overallOf(buildDesign(design).parts) };
+    await solidsLeftOut(design);
+    const overall = overallOf(buildDesign(design).parts);
+    if (!overall) throw new Refusal(`"${a.opt["--near"]}" has no parts with a size, so --near has nothing to compare.`);
+    near = { file: path.resolve(a.opt["--near"]), design, overall };
     // The furniture type the library files it under: a case good by what it is (case.console@1 is a console), a bed by its family.
     if (type.length === 0) { const [fam, kind] = design.template.toLowerCase().split(/[.@]/); type.push(fam === "case" && kind ? kind : fam!); }
   }
@@ -1041,15 +1061,15 @@ export async function compareDesigns(a: Design, b: Design, names: [string, strin
   const ow = { before: overallOf(A.b.parts), after: overallOf(B.b.parts) };
   const lb = { before: r4(totalWeight(A.b.parts)), after: r4(totalWeight(B.b.parts)) };
   const cl = cutListChanges(cutList(A.b.parts), cutList(B.b.parts));
-  const effect = { parts: { before: A.b.parts.length, after: B.b.parts.length }, weightLb: lb, weightNote: WEIGHT_NOTE, overall: ow, cutList: cl };
+  const effect = { parts: { before: partCount(A.b.parts), after: partCount(B.b.parts) }, weightLb: lb, weightNote: coversNote(solidsWith(A.b.parts).length ? A.b.parts : B.b.parts), overall: ow, cutList: cl };
   const check = { before: A.result, after: B.result };
   const head = A.d.customer === B.d.customer && A.d.item === B.d.item ? `${label(A.d)} -> ${B.d.version}` : `${label(A.d)} -> ${label(B.d)}`;
   const text = changes.length === 0
     ? [`No difference: ${fa} and ${fb} say the same thing (${label(A.d)}).`]
     : [head, "", "What changed in the design file:", ...changes.map((c) => `  ${changeText(c)}`), "", "What it did:",
       `  Parts: ${effect.parts.before} -> ${effect.parts.after}`,
-      `  Weight (${WEIGHT_COVERS}): ${lb.before.toFixed(1)} lb -> ${lb.after.toFixed(1)} lb${lb.before === lb.after ? " (same)" : ` (${lb.after > lb.before ? "+" : ""}${(lb.after - lb.before).toFixed(1)} lb)`}`,
-      `  Overall: ${ow.before.text} -> ${ow.after.text}${ow.before.text === ow.after.text ? " (same)" : ""} (X x Y x Z)`,
+      `  Weight (${covers(solidsWith(A.b.parts).length ? A.b.parts : B.b.parts)}): ${weightText(lb.before, solidsWith(A.b.parts))} -> ${weightText(lb.after, solidsWith(B.b.parts))}${lb.before === lb.after ? " (same)" : ` (${lb.after > lb.before ? "+" : ""}${(lb.after - lb.before).toFixed(1)} lb)`}`,
+      `  Overall: ${ow.before?.text ?? "none"} -> ${ow.after?.text ?? "none"}${ow.before?.text === ow.after?.text ? " (same)" : ""} (X x Y x Z)`,
       `  Checks: ${check.before.toUpperCase()} -> ${check.after.toUpperCase()}${B.bad.length ? ` (${B.bad.map((c) => `${c.rule} ${c.name}`).join(", ")})` : ""}${B.solids.length ? ` (${solidsNotCheckedText(B.solids)}: ${B.solids.join(", ")})` : ""}`,
       "", "Cut list:",
       ...(cl.added.length + cl.removed.length + cl.changed.length === 0 ? ["  no line changes"] : []),
@@ -1162,9 +1182,9 @@ async function override(a: Args): Promise<Answer> {
   const did = action === "add" ? `added an override on ${edit.part} (${name}): moved ${moveText(edit.move)} (X, Y, Z)` : `removed the override on ${edit.part} (${name})`;
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
-    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, design: next, parts: c.b.parts.length, check: checkJSON(c), job, backup },
+    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, design: next, parts: partCount(c.b.parts), check: checkJSON(c), job, backup },
     text: [`Wrote ${out}`, `  ${label(next)}, from ${old.version}: ${did}. Why: ${w.why}`,
-      `  ${c.b.parts.length} parts, ${totalWeight(c.b.parts).toFixed(1)} lb (${WEIGHT_COVERS}). Checks ${checkSummary(c)}.`,
+      `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`,
       ...(broken.length ? [`  FORCED past a failed check: ${names}. It is in the job record.`] : []),
       `  Recorded in the job record for "${job}", by ${w.by}: ${why}`, `  ${backupText(backup)}`].join("\n"),
   };

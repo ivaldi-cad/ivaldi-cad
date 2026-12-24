@@ -40,7 +40,16 @@ export const SOLID_MATERIALS: ReadonlyMap<string, number | null> = new Map([
   ["stainless steel", null], ["brass", null],
 ]);
 /** A solid with no material named is steel, as every one was before materials could be picked. */
-export const materialOf = (step: DrawnStep | undefined): string => (step as { material?: string } | undefined)?.material ?? "steel";
+export const materialOf = (step: DrawnStep | undefined): string => ((step as { material?: string } | undefined)?.material ?? "steel").toLowerCase();
+/** A drawn list with one solid made of another material. Steel leaves the step as an older file has it. */
+export function withMaterial(drawn: readonly DrawnStep[], name: string, material: string): DrawnStep[] {
+  if (!activeSolids(drawn).includes(name)) throw new Refusal(`There is no solid called "${name}" to give a material. The solids: ${activeSolids(drawn).join(", ") || "none"}.`);
+  return drawn.map((d) => {
+    if (d.name !== name || (d.kind !== "extrude" && d.kind !== "revolve")) return d;
+    const { material: _, ...rest } = d;
+    return material.toLowerCase() === "steel" ? rest : { ...rest, material };
+  });
+}
 
 /** Checks the materials of a drawn list whose steps are right in themselves; checkDrawn ends with it. */
 export function checkMaterials(drawn: readonly DrawnStep[]): void {
