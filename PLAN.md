@@ -42,7 +42,7 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 
 ## Lanes
 
-Up to four builders at once, one per lane, and only on ready work. Steps in a lane run in this order, one after another, because they share files. Two lanes that collide twice are joined. When Dave says go to the new screen (S2), the Screen lane starts and takes the place of whichever lane has least ready.
+Up to four builders at once, one per lane, and only on ready work. Steps in a lane run in this order, one after another, because they share files. Two lanes that collide twice are joined. Dave said go to the new screen on 24 Dec 2026, so the Screen lane runs and takes the place of whichever lane has least ready.
 
 | Lane | Order | Who |
 | --- | --- | --- |
@@ -123,7 +123,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 **Exit gate:**
 
-- [ ] Dave has clicked through the page, after it passed a critique beside Fusion, and said go
+- [x] Dave has clicked through the page, after it passed a critique beside Fusion, and said go
 - [ ] Every tool that works today works in the new screen, by mouse and by keyboard
 - [ ] A person sketches on a face in the 3D view, types a size and extrudes by dragging
 - [ ] The old screen's code is gone
@@ -674,7 +674,7 @@ The last private golden sweep (15 Dec) had no confirmed golden miss, but two end
 
 ## Decisions
 
-A, B and D are settled (23 Dec 2026, `DECISIONS.md`). F is settled too (24 Dec). Only C, E, G, H, I and J wait for Dave, H not until the first beta is done, and I and J not until the beta is.
+A, B and D are settled (23 Dec 2026, `DECISIONS.md`). F and G are settled too (24 Dec). Only C, E, H, I and J wait for Dave, H not until the first beta is done, and I and J not until the beta is.
 
 | | Decision | Options | My pick | If you say nothing |
 | --- | --- | --- | --- | --- |
@@ -685,6 +685,6 @@ A, B and D are settled (23 Dec 2026, `DECISIONS.md`). F is settled too (24 Dec).
 | E | Host, sign-in service, payment company, real rates and how long old requests are kept | Render (already used by our other projects), or another host | Render; I bring the cost first, when the pilot works end to end (P6) | Nobody is signed up with, nothing is hosted and no money is spent |
 | I | Test machines, and any outside code or cost in the Final | The list from the research page (M0), smallest first | Comes with the list and prices, when the beta is done | Nothing is bought, and M1 waits |
 | F | When Ivaldi goes on sale | Sell early with the rest arriving free, or wait | **Settled: not until it blows everything else out of the water** | It is for Dave, our websites and Gerarden only. Price, trademark, signing certificate and the first outside shop wait in the For sale stage for the test (21.1) and his word |
-| G | The new screen. The look is settled (24 Dec); your go after trying the page is not | Say go, or say what to change (S1, S2) | Comes with the page | Nothing of the new screen is built; the engine and headless steps go on |
+| G | The new screen | Say go, or say what to change (S1, S2) | **Settled: go, build it this way** | Built beside the old screen (S3), which stays until every tool has moved (S4) |
 | H | AI inside Ivaldi: which companies, and any paid key | Antigravity first, and the others as their companies answer (`docs/ai-company-terms.md`); or all wait; or none | Each person's own program and plan; we pay for none. OpenRouter (one sign-in, many models, paid by use) is weighed later, not built | The panel is not connected to anything; every AI still works from its own app (AI1) |
 | J | Turn the repo private | Say go, or leave it public for now | Go when the full beta is done: the code is ours and not for sale yet. The Team plan ($4 a month a person) comes to you as its own yes that day | It stays public, and nobody changes it |
