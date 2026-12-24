@@ -250,7 +250,8 @@ test("a saved design that moves the back gusset opens and the overlap check judg
   // A saved move of a part the bar adds after the case is built does not hide the places.
   const floor = { W: 61, D: 24, H: 42, back: "open", dividers: true, bays: [{ w: 28, appliance: { kind: "fridge", w: 24, h: 34, on_floor: true } }, { w: 23, sink: { ...SINK, y: 14 } }] };
   assert.throws(() => buildDesign({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: bar.ID, params: floor, overrides: [{ part: "depth.rail.2.bottom", move: [0, 0, 1], why: "clears" }] }),
-    /back top gusset at 48-13\/16": Put the centre line \("y"\) of the sink in bay 2 at 9-7\/8" to 13-1\/8"\.$/);
+    // From 10-7/8, not 9-7/8: the bar places its own front gussets, and they are judged too (step 2.31).
+    /back top gusset at 48-13\/16": Put the centre line \("y"\) of the sink in bay 2 at 10-7\/8" to 13-1\/8"\.$/);
   // The places are judged with the moved gusset where the move leaves it: in the middle of the case there is no place left.
   assert.throws(() => saved(p, other, [9, -9, 0]), /No place on a 1\/64 clears it/);
 });

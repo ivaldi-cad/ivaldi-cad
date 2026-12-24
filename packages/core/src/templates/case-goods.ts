@@ -987,18 +987,42 @@ interface Clash { why: string; rail: boolean; bay: number; own: boolean }
 /** A size as typed, or as a fraction when it is on a 1/16. */
 const typed = (n: number) => (Math.abs(n * 16 - Math.round(n * 16)) < 1e-9 ? fraction(n) : String(n)); // CAD: tolerance
 
-/** The shop gusset's shape: square to each of its sides, how far it reaches (from and to), in its own x and y. */
-const GUSSET_REACH = (() => {
-  const at = OUTLINES.gusset.outer.flatMap((s) => segPoints(s));
-  const sides = at.map(([x, y], i) => { const [x1, y1] = at[(i + 1) % at.length]!, l = Math.hypot(x1 - x, y1 - y); return [(y1 - y) / l, (x - x1) / l] as const; });
-  return [[1, 0] as const, [0, 1] as const, ...sides].map(([nx, ny]) => { const r = at.map(([x, y]) => x * nx + y * ny); return [nx, ny, Math.min(...r), Math.max(...r)] as const; });
-})();
-/** How far a box goes into a back gusset, given by its box, in the direction it goes least: its slanted sides leave room its box would not. */
-function depthInto(g: Box, b: Box): number {
-  const [gx, , gy, , low, high] = g, [bx0, bx1, by0, by1, bLow, bHigh] = b;
-  const [x0, x1, y0, y1] = [bx0 - gx, bx1 - gx, by0 - gy, by1 - gy];
-  return Math.min(Math.min(high, bHigh) - Math.max(low, bLow), ...GUSSET_REACH.map(([nx, ny, from, to]) =>
-    Math.min(to, Math.max(x0 * nx, x1 * nx) + Math.max(y0 * ny, y1 * ny)) - Math.max(from, Math.min(x0 * nx, x1 * nx) + Math.min(y0 * ny, y1 * ny))));
+/** A part seen from above, with its height: a gusset as the shop cuts it, anything else as its box. */
+export interface Footprint { at: readonly (readonly [number, number])[]; z: readonly [number, number] }
+export const boxFootprint = ([x0, x1, y0, y1, z0, z1]: Box): Footprint => ({ at: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], z: [z0, z1] });
+const GUSSET_AT = OUTLINES.gusset.outer.flatMap((s) => segPoints(s));
+export function gussetFootprint(g: SheetPart): Footprint {
+  const [, , , , z0, z1] = worldBox(g);
+  return { at: GUSSET_AT.map(([x, y]) => { const w = toWorld(g.place, [x, y, 0]); return [w[0], w[1]] as const; }), z: [z0, z1] };
+}
+/** Where the design's saved moves leave it. */
+export const shifted = (s: Footprint, moves: readonly Override[]): Footprint =>
+  moves.reduce((f, { move: [x, y, z] }) => ({ at: f.at.map(([a, b]) => [a + x, b + y] as const), z: [f.z[0] + z, f.z[1] + z] as const }), s);
+/** How far two go into each other, in the direction they go least (0 or less: apart): a gusset's slanted sides leave room its box would not. */
+export function depthBetween(a: Footprint, b: Footprint): number {
+  let least = Math.min(a.z[1], b.z[1]) - Math.max(a.z[0], b.z[0]);
+  const along = (nx: number, ny: number) => {
+    const [p, q] = [a, b].map((s) => s.at.reduce<number[]>((r, [x, y]) => { const v = x * nx + y * ny; r[0] = Math.min(r[0]!, v); r[1] = Math.max(r[1]!, v); return r; }, [Infinity, -Infinity]));
+    least = Math.min(least, Math.min(p![1]!, q![1]!) - Math.max(p![0]!, q![0]!));
+  };
+  // Along x and y first: most pairs are apart there.
+  along(1, 0);
+  along(0, 1);
+  for (const side of [a.at, b.at]) {
+    for (let i = 0; i < side.length && least > 0; i++) {
+      const [x, y] = side[i]!, [x1, y1] = side[(i + 1) % side.length]!, l = Math.hypot(x1 - x, y1 - y);
+      if (l) along((y1 - y) / l, (x - x1) / l);
+    }
+  }
+  return least;
+}
+
+/** What a template built on the case adds to it, so the sinks' rules judge the piece as it is built (step 2.31). */
+export interface Own {
+  /** The template's own parts, made before the sinks' rules: the front gussets it places are the ones they move. */
+  rework(c: Carcass): void;
+  /** What the template cannot take of the built parts, as the words that refuse it. Asked before a sink place is named, and of every place tried. */
+  judge(parts: readonly Part[]): (() => string) | undefined;
 }
 
 /**
@@ -1006,11 +1030,11 @@ function depthInto(g: Box, b: Box): number {
  * 1/16 is tried by building the case, so a size named here is one the builder takes (a build is about 0.2 ms). When that finds
  * nothing the 1/32s are tried too, then the 1/64s. parts, clashes: the case as it stands.
  */
-function clashFix(params: Record<string, unknown>, saved: readonly Override[], parts: readonly Part[], clashes: readonly Clash[]): string {
+function clashFix(params: Record<string, unknown>, saved: readonly Override[], parts: readonly Part[], clashes: readonly Clash[], own?: Own): string {
   const { D, hutch, bays } = params as { D: number; hutch?: { d: number }; bays: { sink?: { y: number } }[] };
   const tried = (d?: number, y?: number, bay?: number) => {
     const moved = bays.map((b, i) => (i === bay ? { ...b, sink: { ...b.sink, y } } : b));
-    try { return make({ ...params, ...(hutch && { hutch: { ...hutch, d } }), bays: moved }, saved); } catch (e) { if (e instanceof Refusal) return undefined; throw e; }
+    try { const c = make({ ...params, ...(hutch && { hutch: { ...hutch, d } }), bays: moved }, saved, own); return own?.judge(c.parts) ? undefined : c; } catch (e) { if (e instanceof Refusal) return undefined; throw e; }
   };
   const fits = (ps: readonly Part[], o: Override) => (ps.filter((p) => p.role === o.part).length || ps.filter((p) => p.name === o.part).length) === 1;
   const known = new Map<string, boolean>(); // a finer search asks again for what a coarser one built
@@ -1321,18 +1345,21 @@ const dotV = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
  * Builds the case through chunk 5d: the carcass (5a), the bay stiles front and back, a door over each
  * bay that has one, drawers in each bay that has them (5c), the two side panels, and the interior (floor,
  * dividers, backer). `params` holds the carcass settings plus "bays", "side_panels", "back" and "dividers".
- * Shelves are to come. `saved`: the design's saved moves, so a clash is judged where the parts end up.
+ * Shelves are to come. `saved`: the design's saved moves, so a clash is judged where the parts end up. `own`: what a
+ * template built on this case adds to it.
  */
-export function build(params: Record<string, unknown>, saved: readonly Override[] = []): Carcass {
-  const { clashes, ...made } = make(params, saved);
+export function build(params: Record<string, unknown>, saved: readonly Override[] = [], own?: Own): Carcass {
+  const { clashes, ...made } = make(params, saved, own);
+  const wrong = own?.judge(made.parts);
+  if (wrong) throw new Refusal(wrong());
   // The first of each rule is named. One with a part the design moves itself is left to the overlap check, as it always was.
   const named = [false, true].flatMap((rail) => clashes.find((c) => !c.own && c.rail === rail) ?? []);
-  if (named.length) throw new Refusal(`${named.map((c) => c.why).join(". ")}: ${clashFix(params, saved, made.parts, clashes)}`);
+  if (named.length) throw new Refusal(`${named.map((c) => c.why).join(". ")}: ${clashFix(params, saved, made.parts, clashes, own)}`);
   return made;
 }
 
 /** The case as asked, with what in it would run into a sink. saved: the design's own moves, made after the build. */
-function make(params: Record<string, unknown>, saved: readonly Override[]): Carcass & { clashes: Clash[] } {
+export function make(params: Record<string, unknown>, saved: readonly Override[] = [], own?: Own): Carcass & { clashes: Clash[] } {
   const P = readCase(params);
   const C = readCarcass(P.carcass);
   let n = 0;
@@ -1737,6 +1764,7 @@ function make(params: Record<string, unknown>, saved: readonly Override[]): Carc
       + `${n > 1 ? `, 2x1 stiles between them` : ""}; each ${fraction(dw)}" wide, box ${bd}" deep on ${bd}" Blum slides; the bays below stop under the rail (Client A 3).`);
   }
 
+  let gussetRules = () => {};
   // ---- sinks (Client E vanity wall v2): the client's undermount sinks, shown for fit, each centred across its bay with its rim
   // against the underside of the top; the top names its cut-outs and the faucet holes behind them. Where the holes sit is set
   // from the client's faucet sheet and is not drawn (CONFIRM). Client-supplied: on the hardware list, never bought here.
@@ -1759,26 +1787,44 @@ function make(params: Record<string, unknown>, saved: readonly Override[]): Carc
     // Dave, 2026-12-09 (as the shop drew Client E's vanity v2): a front top gusset that would run into a sink moves onto the
     // side top rail beside it, its centre as far back from the inside corner (behind the front gussets) as it stood in from it.
     // Only an end bay has a side rail beside it; anything else is not decided and is refused.
-    if (C.gusset_rails === "front-back") {
+    gussetRules = () => {
+      if (C.gusset_rails !== "front-back") return;
       const G = OUTLINES.gusset, t11 = (() => { const g = stock("sheet 11ga"); return g.kind === "sheet" ? g.t : NaN; })();
       const z0 = f.fh - t11, z1 = f.fh, fy0 = f.faceY + 1, behind = fy0 + G.h, backLine = f.backY - 1 - G.h;
       const sinkBox = (i: number): Box => { const s = P.bays[i]!.sink!, [ox0, ox1] = openings[i]!, cx = (ox0 + ox1) / 2; return [cx - s.w / 2, cx + s.w / 2, s.y - s.d / 2, s.y + s.d / 2, f.fh - s.h, f.fh]; };
       const hits = (a: Box, b: Box) => [0, 2, 4].every((k) => a[k]! < b[k + 1]! - 1e-9 && b[k]! < a[k + 1]! - 1e-9);
       let moved = 0;
       const inBase: { what: string; bay: number; box: Box; part?: Part }[] = sinkBays.map(({ i }) => ({ what: `the sink in bay ${i + 1}`, bay: i, box: sinkBox(i) }));
-      C.gusset_at.forEach((c, i) => {
+      // Both rules judge the parts where the design's saved moves leave them.
+      const movesOf = (role: string, name: string) => saved.filter((o) => o.part === role || o.part === name);
+      const placed = (b: Box, moves: readonly Override[]) => moves.reduce((at, { move }) => at.map((n, k) => n + move[k >> 1]!) as unknown as Box, b);
+      // The front gussets as they stand: the case's, at its gusset centres, or a template's own (step 2.31).
+      const fronts = !own ? C.gusset_at.map((c, i) => ({ c, i })) : parts.flatMap((p) => {
+        const k = /^top\.gusset\.front\.(\d+)$/.exec(p.role);
+        if (!k || p.shape === "item") return [];
+        const b = worldBox(p);
+        return movesOf(p.role, p.name).length ? [] : [{ c: (b[0] + b[1]) / 2, i: Number(k[1]) - 1 }]; // a moved one is left to the overlap check
+      });
+      fronts.forEach(({ c, i }) => {
         const front: Box = [c - G.w / 2, c + G.w / 2, fy0, behind, z0, z1];
         const hit = sinkBays.find(({ i: bi }) => hits(front, sinkBox(bi)));
         if (!hit) return;
+        // A template's own front gussets are not moved by "gusset_x": its sink places are searched for instead.
+        const stays = (why: string, fix: string) => {
+          if (!own) throw new Refusal(`${why}${fix}`);
+          clashes.push({ why, rail: false, bay: hit.i, own: false });
+        };
         const last = P.bays.length - 1;
         const side = P.bays.length === 1 ? (c - f.fx0 <= f.fx1 - c ? "L" : "R") : hit.i === 0 ? "L" : hit.i === last ? "R" : null;
         if (!side) {
-          throw new Refusal(`The front gusset at ${fraction(c)}" runs into the sink in bay ${hit.i + 1}, a middle bay with no side rail beside it. A gusset over a sink moves onto the side rail beside it (Dave, 9 Dec), so a sink in a middle bay is not decided yet: state "gusset_x" so no front gusset sits over the sink, or ask Dave.`);
+          return stays(`The front gusset at ${fraction(c)}" runs into the sink in bay ${hit.i + 1}, a middle bay with no side rail beside it`,
+            `. A gusset over a sink moves onto the side rail beside it (Dave, 9 Dec), so a sink in a middle bay is not decided yet: state "gusset_x" so no front gusset sits over the sink, or ask Dave.`);
         }
         const d = side === "L" ? c - (f.fx0 + 2) : (f.fx1 - 2) - c, y = behind + d;
         const box: Box = side === "L" ? [f.fx0 + 2, f.fx0 + 2 + G.h, y - G.w / 2, y + G.w / 2, z0, z1] : [f.fx1 - 2 - G.h, f.fx1 - 2, y - G.w / 2, y + G.w / 2, z0, z1];
         if (box[3] > backLine + 1e-9 || sinkBays.some(({ i: bi }) => hits(box, sinkBox(bi)))) {
-          throw new Refusal(`The front gusset at ${fraction(c)}" runs into the sink in bay ${hit.i + 1}, and moved onto the ${side === "L" ? "left" : "right"} side rail it would ${box[3] > backLine + 1e-9 ? "run into the back gussets" : "still run into a sink"}: state "gusset_x" with this gusset nearer the ${side === "L" ? "left" : "right"} end.`);
+          return stays(`The front gusset at ${fraction(c)}" runs into the sink in bay ${hit.i + 1}, and moved onto the ${side === "L" ? "left" : "right"} side rail it would ${box[3] > backLine + 1e-9 ? "run into the back gussets" : "still run into a sink"}`,
+            `: state "gusset_x" with this gusset nearer the ${side === "L" ? "left" : "right"} end.`);
         }
         const k = parts.findIndex((p) => p.role === `top.gusset.front.${i + 1}`);
         const old = parts[k] as SheetPart;
@@ -1791,28 +1837,26 @@ function make(params: Record<string, unknown>, saved: readonly Override[]): Carc
         moved++;
       });
       if (moved) notes.push(`${moved} front gusset${moved === 1 ? "" : "s"} moved onto the side rails beside the sinks (Dave, 9 Dec, as the shop drew Client E's vanity): each as far back from the inside corner as it stood in from it.`);
-      // Both rules judge the parts where the design's saved moves leave them.
-      const own = (role: string, name: string) => saved.filter((o) => o.part === role || o.part === name);
-      const placed = (b: Box, moves: readonly Override[]) => moves.reduce((at, { move }) => at.map((n, k) => n + move[k >> 1]!) as unknown as Box, b);
       // Where a back gusset goes when a sink is set over it is not decided (only a front one's move is), so it is refused (step 2.27).
       C.gusset_at.forEach((c, k) => {
-        const g = parts.find((p) => p.role === `top.gusset.back.${k + 1}`) as SheetPart, moves = own(g.role, g.name), at = placed(worldBox(g), moves);
+        const g = parts.find((p) => p.role === `top.gusset.back.${k + 1}`) as SheetPart, moves = movesOf(g.role, g.name), at = placed(worldBox(g), moves);
         for (const { b, i } of sinkBays) {
           // 0.002: what the overlap check lets by (interference.ts PENETRATION_IN), so a design that passes it still opens.
-          if (hits(at, sinkBox(i)) && depthInto(at, sinkBox(i)) > 0.002) { // CAD: tolerance
+          if (hits(at, sinkBox(i)) && depthBetween(shifted(gussetFootprint(g), moves), boxFootprint(sinkBox(i))) > 0.002) { // CAD: tolerance
             clashes.push({ why: `The sink in bay ${i + 1} has its centre line ${typed(b.sink!.y)}" back and would run into the back top gusset at ${C.gusset_stated ? typed(c) : fraction(c)}"`, rail: false, bay: i, own: moves.length > 0 });
           }
         }
       });
       if (P.hutch) {
         // The hutch's 1x1 carrier rail runs the whole width of the base at the sinks' height (step 2.26).
-        const d = P.hutch.d, railMoves = own("hutch.carrier", carrierName(f)), rail = placed([f.ix0, f.ix1, C.D - d, C.D - d + 1, f.zt, f.fh], railMoves);
+        const d = P.hutch.d, railMoves = movesOf("hutch.carrier", carrierName(f)), rail = placed([f.ix0, f.ix1, C.D - d, C.D - d + 1, f.zt, f.fh], railMoves);
         for (const { what, bay, box, part } of inBase) {
-          const moves = part ? own(part.role, part.name) : [];
+          const moves = part ? movesOf(part.role, part.name) : [];
           if (hits(rail, placed(box, moves))) clashes.push({ why: `The hutch is ${typed(d)}" deep, and its carrier rail would run into ${what}`, rail: true, bay, own: railMoves.length + moves.length > 0 });
         }
       }
-    }
+    };
+    if (!own) gussetRules();
     notes.push(`Sinks: the client's undermount sink${sinkBays.length === 1 ? "" : "s"} (client-supplied) in bay${sinkBays.length === 1 ? "" : "s"} ${sinkBays.map(({ i }) => i + 1).join(" and ")}, centred across the bay, `
       + `${sinkBays.map(({ b }) => fraction(b.sink!.y)).filter((v, j, a) => a.indexOf(v) === j).join(", ")}" back from the top's front edge to the centre line; the top cut to ${[...cuts].join(", ")}.`
       + `${fauc.length ? ` Faucet holes: ${fauc.join(", ")}; where they sit comes from the client's faucet sheet and is not drawn (CONFIRM).` : ""}`);
@@ -2255,6 +2299,11 @@ function make(params: Record<string, unknown>, saved: readonly Override[]): Carc
   notes.push(`Bays left to right: ${P.bays.map((b) => `${fraction(b.w)} ${b.door ? "door" : b.drawers ? `${b.drawers.faces.length} drawer${b.drawers.faces.length === 1 ? "" : "s"}` : "open"}`).join(", ")}; ${P.bays.length + 1} stiles front and back. `
     + `Sides: ${P.side_panels === "wood" ? `${wood.label} boards` : P.side_panels === "hrpo" ? "16 ga HRPO panels" : "#9 mesh"} in one angle frame ${fraction(f.fy1 - f.fy0 - 4)} x ${fraction(oh)}, 1" in from the legs.`);
   if (P.lights) lights(P.lights, { parts, notes, frame: f }, spots, !P.drawer_row, ly0, A, walls, id);
+  if (own) {
+    own.rework({ parts, notes, frame: f });
+    n = Math.max(n, ...parts.map((p) => Number(p.id.slice(1)))); // the template took ids of its own
+    gussetRules();
+  }
   return { parts, notes, frame: f, clashes };
 }
 
