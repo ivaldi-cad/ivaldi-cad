@@ -2,7 +2,7 @@
 // One JSON line per fault on stdout. Replay with its seed and count 1.
 import { bar, cabinet, intentOf, Refusal, type Part } from "@gerarden-cad/core";
 import { failed, runChecks } from "../src/index.ts";
-import { oddSize, offers, type OddDesign } from "./furniture-maker.ts";
+import { oddSize, offers, requestedParts, type OddDesign } from "./furniture-maker.ts";
 
 const kind = process.argv[2], start = Number(process.argv[3]), count = Number(process.argv[4]);
 if ((kind !== "bar" && kind !== "cabinet") || !Number.isInteger(start) || start < 0 || !Number.isInteger(count) || count < 1 || start + count > 2 ** 31)
@@ -12,9 +12,11 @@ const reasons = new Map<string, number>();
 const causes = [
   [/^Every bay/, "no front rails"], [/^The enclosure divider/, "shared depth rail"], [/^The backer/, "covered vents"],
   [/^The LED strip .*would cross/, "light across steel"], [/^The back top gusset/, "back gusset"],
-  [/^The front gusset/, "front gusset"], [/^The sink/, "sink on gusset"], [/^The LED strip/, "light across sink"],
+  [/^The top gusset on/, "appliance gusset"], [/^The front gusset/, "front gusset"], [/^The sink/, "sink on gusset"], [/^The LED strip/, "light across sink"],
   [/^The shel.*?would leave too little/, "shelf above floor"], [/^The shel.*?would put a ledger/, "shelf spacing"],
-  [/^The shel.*?would run into the sink/, "shelf under sink"],
+  [/^The shel.*?would run into the sink/, "shelf under sink"], [/^The shel.*?door catch/, "door catch"],
+  [/^The LED .*back ledger/, "light across ledger"], [/^The end ledger/, "no ledger length"],
+  [/^The LED .*back gusset/, "light across back gusset"],
 ] as const;
 let built = 0, refused = 0, retries = 0, faults = 0;
 for (let seed = start; seed < start + count; seed++) {
@@ -26,6 +28,7 @@ for (let seed = start; seed < start + count; seed++) {
     faults++;
   };
   const check = (parts: Part[], p: OddDesign) => {
+    for (const issue of requestedParts(p, parts)) fault(issue);
     for (const c of failed(runChecks(parts, intentOf({ template: template.ID, params: p })))) fault([c.state, c.rule, c.name, c.measured, c.parts]);
     if (JSON.stringify(parts).includes("null")) fault("Non-finite or missing value");
   };

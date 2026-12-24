@@ -40,7 +40,7 @@ import { OUTLINES, checkOutline, type Outline, type P2, type Seg } from "../outl
 import { stock } from "../stock.ts";
 import { worldBox, type Box, type LinearPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { AX, boxFrame, neg } from "./geom.ts";
-import { boxFootprint, build as buildCase, CASE_PARAMS, DEFAULTS, PARAMS as CARCASS_PARAMS, depthBetween, frameOf, gussetFootprint, gussetsPerRail, make, readCarcass, shifted, type Footprint, type Carcass, type Frame, type Own } from "./case-goods.ts";
+import { boxFootprint, build as buildCase, CASE_PARAMS, DEFAULTS, PARAMS as CARCASS_PARAMS, depthBetween, frameOf, gussetCentres, gussetFootprint, gussetsPerRail, make, readCarcass, shifted, type Footprint, type Carcass, type Frame, type Own } from "./case-goods.ts";
 import { customer as caseCustomer } from "./console.ts";
 import { readCase, shelfHeights } from "./case-goods.ts";
 
@@ -257,11 +257,12 @@ function ventedBack(w: number, h: number): Outline {
 function floorParts(caseParams: Record<string, unknown>, appliances: (Appliance | undefined)[], judge: Own["judge"] = () => undefined): Own {
   const bays = caseParams.bays as Record<string, unknown>[];
   return { onFloor: (i) => !!appliances[i]?.onFloor,
+    backCentres: (c, saved) => backCentres(c, saved, true),
     rework: (c) => { onTheFloor(c.parts, c.frame, bays, appliances); enclose(c.parts, c.frame, bays, appliances); }, judge };
 }
 
 /** A gusset, or a hutch's carrier rail, that would run into another part. */
-interface Hit { g: Part; x: Part }
+interface Hit { g: Part; x: Part; past?: true }
 /** What the overlap check lets by (interference.ts PENETRATION_IN), so a bar that passes it still opens. */
 const LET_BY = 0.002; // CAD: tolerance
 
@@ -280,7 +281,13 @@ function hits(parts: readonly Part[], saved: readonly Override[]): Hit[] {
     // Each pair once; a part the design moves itself is left to the overlap check; the sinks' own rules judge the case's gussets and rail.
     if (x === g || movers.indexOf(x) > -1 && movers.indexOf(x) < i || movesOn(g, saved).length || movesOn(x, saved).length) return [];
     if (/^sink\./.test(x.role) && !/^top\.gusset\.(side\.[LR]$|depth\.)/.test(g.role)) return [];
-    return into(shapes.get(g)!, shapes.get(x)!) ? [{ g, x }] : [];
+    const a = shapes.get(g)!, b = shapes.get(x)!;
+    if (into(a, b)) return [{ g, x }];
+    // In a very shallow frame the whole gusset can be beyond the back rail.
+    // R17 still needs its long edge supported all the way to the end.
+    if (x.role === "back.rail.top" && /^top\.gusset\.(side\.[LR]$|depth\.)/.test(g.role)
+        && a[0]!.y[1] > b[0]!.y[0] + 0.0005) return [{ g, x, past: true }]; // CAD: R17 rail tolerance
+    return [];
   }));
 }
 
@@ -306,32 +313,17 @@ function called(p: Part, appliances: (Appliance | undefined)[]): string {
 }
 
 /** The back gussets' centres, each the nearest to where it stands that is clear of everything, or nothing when they do not fit. */
-function backCentres(c: Carcass, saved: readonly Override[]): number[] | undefined {
+function backCentres(c: Carcass, saved: readonly Override[], avoidSinks: boolean): number[] | undefined {
   const back = c.parts.filter((p): p is SheetPart => /^top\.gusset\.back\./.test(p.role)).sort((a, b) => worldBox(a)[0] - worldBox(b)[0]);
   if (!back.length) return undefined;
-  const gw = OUTLINES.gusset.w, b0 = worldBox(back[0]!), from = (b0[0] + b0[1]) / 2, shape = gussetFootprint(back[0]!);
-  // A sink is not steered round: where a back gusset goes over one is not decided, so its own rule names sink places.
-  const near = c.parts.filter((p) => !/^(top\.gusset\.back|sink)\./.test(p.role)).flatMap((p) => footprints(p, saved))
+  const b0 = worldBox(back[0]!), from = (b0[0] + b0[1]) / 2, shape = gussetFootprint(back[0]!);
+  const near = c.parts.filter((p) => !p.role.startsWith("top.gusset.back.") && (avoidSinks || !p.role.startsWith("sink."))).flatMap((p) => footprints(p, saved))
     .filter((f) => f.z[0] < shape.z[1] && f.z[1] > shape.z[0] && f.y[0] < shape.y[1] && f.y[1] > shape.y[0]);
-  const clear: number[] = [];
-  for (let k = Math.ceil((c.frame.ix0 + gw / 2) * 16 - 1e-9); k / 16 <= c.frame.ix1 - gw / 2 + 1e-9; k++) { // CAD: the sixteenths along the rail
-    const x = k / 16, there = shifted(shape, [{ move: [x - from, 0, 0] }]); // CAD: sixteenths
-    if (!near.some((f) => depthBetween(there, f) > LET_BY)) clear.push(x);
-  }
-  // From the right, how far along each gusset may stand with room for those after it; then each as near its place as that leaves.
-  const latest: number[] = [];
-  for (let i = back.length - 1; i >= 0; i--) {
-    const x = clear.findLast((n) => i === back.length - 1 || n <= latest[i + 1]! - gw + 1e-9); // CAD: tolerance
-    if (x === undefined) return undefined;
-    latest[i] = x;
-  }
-  const out: number[] = [];
-  for (const [i, g] of back.entries()) {
-    const b = worldBox(g), was = (b[0] + b[1]) / 2;
-    const can = clear.filter((n) => n <= latest[i]! + 1e-9 && (i === 0 || n >= out[i - 1]! + gw - 1e-9)); // CAD: tolerance
-    out.push(can.reduce((a, n) => (Math.abs(n - was) < Math.abs(a - was) ? n : a)));
-  }
-  return out;
+  const centres = back.map((g) => { const b = worldBox(g); return (b[0] + b[1]) / 2; });
+  return gussetCentres(c.frame, centres, (x) => {
+    const there = shifted(shape, [{ move: [x - from, 0, 0] }]);
+    return !near.some((f) => depthBetween(there, f) > LET_BY);
+  });
 }
 
 /** The farthest a deeper bar is tried. */
@@ -361,7 +353,12 @@ function whatWorks(params: Record<string, unknown>, saved: readonly Override[], 
     if (!as) return undefined;
     const say = `make the bar at least ${fraction(d)}" deep`;
     if (k && !hits(as.parts, saved).length) return () => `${say}.${after(deeper)}`;
-    const xs = backCentres(as, saved), moved = xs && { ...deeper, gusset_x: xs }, there = moved && built(moved);
+    // If the bowl cannot fit between the rows, try to clear it and the appliance
+    // framing with one set of centres. Otherwise keep the usual sink-place search.
+    const room = as.frame.backY - as.frame.faceY - 2 - 2 * OUTLINES.gusset.h;
+    const tight = as.parts.some((p) => p.shape === "item" && p.role.startsWith("sink.") && p.bodies?.some(({ box }) => box[3] - box[2] > room)); // CAD: box's y ends
+    const xs = (tight ? backCentres(as, saved, true) : undefined) ?? backCentres(as, saved, false);
+    const moved = xs && { ...deeper, gusset_x: xs }, there = moved && built(moved);
     if (!there || hits(there.parts, saved).length) return undefined;
     const centres = `put the back gussets' centres ("gusset_x") at ${andList(xs!.map((x) => `${fraction(x)}"`))}.`;
     return () => `${k ? `${say} and ${centres}` : centres}${after(moved!)}`;
@@ -433,7 +430,7 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
     if (!found.length) return undefined;
     return () => {
       const first = found.filter((h, i) => found.findIndex((o) => o.g === h.g) === i);
-      const why = first.map((h) => `${called(h.g, appliances)} would run into ${called(h.x, appliances)}`);
+      const why = first.map((h) => `${called(h.g, appliances)} would run ${h.past ? "past" : "into"} ${called(h.x, appliances)}`);
       return `${why.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(". ")}: ${whatWorks(params, saved, found)}`;
     };
   }) : undefined;

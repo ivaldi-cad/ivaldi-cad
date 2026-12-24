@@ -2,7 +2,7 @@
 // be repeated exactly. Used by tools/sweep.ts (thousands, on demand) and template-limits.test.ts (a few dozen, every test run).
 // Each maker builds a design to be accepted: bays that fill the width, drawer faces that fill their opening shortest on top
 // (R37), doors no wider than 30 (R58), shelves only where a shelf may go (R42), and one value in five on an end of its range.
-import { caseGoods, parseInches, tableConference, v } from "@gerarden-cad/core";
+import { caseGoods, parseInches, tableConference, v, worldBox, type Part } from "@gerarden-cad/core";
 
 /** Numbers from 0 to 1, the same for the same seed. imul: a plain multiply drops digits and soon repeats. */
 export const seeded = (s: number) => () => ((s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff) / 2 ** 31);
@@ -144,15 +144,20 @@ export function makers(seed: number) {
   return { aCase: varied("case", aCase), aPicket: varied("picket bed", aPicket), aPlatform: varied("platform bed", aPlatform), allTables, aLegTable: varied("leg table", aLegTable), aBar: varied("bar", aBar) };
 }
 
-// Step 2.42. A seed identifies one design even when a run is split into batches.
-export function oddSize(kind: "bar" | "cabinet", seed: number): OddDesign {
+// The original range keeps the six regression seeds from the first sweep reproducible.
+// The sweep itself always uses the full range, right up to the opening and down to the gusset limit.
+export function oddSize(kind: "bar" | "cabinet", seed: number, range: "full" | "original" = "full"): OddDesign {
+  const original = range === "original";
   const rnd = seeded(seed), chance = (p: number) => rnd() < p;
   const between = (lo: number, hi: number) => Math.round((lo + rnd() * (hi - lo)) * 16) / 16;
-  const n = 1 + Math.floor(4 * rnd()), D = between(13, 32), H = between(20, 48);
+  const n = 1 + Math.floor(4 * rnd()), D = between(original ? 13 : 8, 32), H = between(20, 48);
+  const frame = caseGoods.frameMath(100, D, H); // only the depth and opening height matter here
+  const bowl = { w: 21.1, d: 13.75, h: 7.25, cutout: [17.75, 12.75] };
+  const near = original ? 10 : frame.faceY + 1 + bowl.d / 2, far = original ? D - 10 : frame.backY - 1 - bowl.d / 2;
   const dividers = n > 1 && chance(0.75), floor = chance(0.4) ? "plank" : "steel";
   const shelves = () => {
-    const h = chance(0.4) ? between(4.125, 6.5) : between(6, H - 6);
-    return chance(0.5) ? [h] : [h, between(h + 0.0625, h + 3)];
+    const h = chance(0.4) ? between(4.125, 6.5) : between(6, original ? H - 6 : frame.zt);
+    return chance(0.5) || h === frame.zt ? [h] : [h, between(h + 0.0625, Math.min(h + 3, frame.zt))];
   };
   let ends = 2;
   const bays = Array.from({ length: n }, (_, i) => {
@@ -163,9 +168,13 @@ export function oddSize(kind: "bar" | "cabinet", seed: number): OddDesign {
       if (end && on_floor && !enclosure) ends -= n === 1 ? 2 : 1;
       return { w, appliance: { kind: chance(0.5) ? "fridge" : "freezer", w: w - 4, h: H - 8, on_floor, enclosure } };
     }
+    const open = frame.zt - frame.zb;
+    if (!original && dividers && w <= caseGoods.maxDrawerBay() && open >= 14 &&
+        D >= caseGoods.minDrawerD() && D <= caseGoods.maxDrawerD() && chance(0.15))
+      return { w, drawers: { faces: [7, open - 7] } };
     return { w, ...(chance(0.5) && { door: { hinge: chance(0.5) ? "L" : "R" } }),
       ...(dividers && chance(0.5) && { shelves: shelves() }),
-      ...(D >= 22 && chance(0.2) && { sink: { w: 21.1, d: 13.75, h: 7.25, cutout: [17.75, 12.75], y: between(10, D - 10) } }) };
+      ...((original ? D >= 22 : near <= far) && chance(0.2) && { sink: { ...bowl, y: between(near, far) } }) };
   });
   const W = bays.reduce((sum, b) => sum + b.w, 0) + (n - 1 + ends) * v("STILE_W") + 6;
   return { W, D, H, bays, back: chance(0.5) ? "open" : "closed", side_panels: "mesh", dividers, floor,
@@ -175,10 +184,52 @@ export function oddSize(kind: "bar" | "cabinet", seed: number): OddDesign {
 
 export type OddDesign = Record<string, unknown> & {
   W: number; D: number; H: number;
-  bays: { appliance?: { enclosure?: boolean; on_floor: boolean }; shelves?: number[]; sink?: { y: number } }[];
+  bays: { appliance?: { enclosure?: boolean; on_floor: boolean }; shelves?: number[]; door?: object; drawers?: { faces: number[] }; sink?: { y: number; d?: number; h?: number; cutout?: number[] } }[];
   shelves?: number[];
   lights?: Record<string, unknown> & { runs?: (number | "top")[] };
 };
+
+/** Interference alone cannot see a whole assembly that was dropped or a light of zero length.
+ * Recover the expected roles from the request, independently of the parts that survived. */
+export function requestedParts(p: OddDesign, parts: readonly Part[]): string[] {
+  const problems: string[] = [], byRole = new Map(parts.map((part) => [part.role, part]));
+  const want = (role: string, height?: number) => {
+    const part = byRole.get(role);
+    if (!part) { problems.push("Missing " + role); return; }
+    if (role === "light.switch" || role === "light.driver") {
+      if (part.shape !== "item" || !(part.qty > 0)) problems.push("No quantity for " + role);
+      return;
+    }
+    const boxes = part.shape === "item" ? part.bodies?.map((b) => b.box) : [worldBox(part)];
+    if (!boxes?.length || boxes.some((b) => !b.every(Number.isFinite) || b[1] <= b[0] || b[3] <= b[2] || b[5] <= b[4]) ||
+        (part.shape === "linear" && !(part.length > 0)) ||
+        ((part.shape === "sheet" || part.shape === "panel") && !(part.w > 0 && part.h > 0))) problems.push("No length for " + role);
+    if (height !== undefined && boxes?.[0]?.[5] !== height) problems.push("Wrong height for " + role);
+  };
+  const lit = (h: number | "top") => p.lights && (!p.lights.runs || p.lights.runs.includes(h));
+  if (p.lights) { want("light.driver"); want("light.switch"); }
+  if (lit("top")) want("light.run.top");
+  (p.dividers ? p.bays : [p]).forEach((bay, i) => {
+    [...(bay.shelves ?? [])].sort((a, b) => a - b).forEach((h, j) => {
+      const key = (i + 1) + "." + (j + 1);
+      want("shelf." + key, h);
+      for (const side of ["L", "R", "F", "B"]) want("ledger." + key + "." + side);
+      if (lit(h)) want("light.run." + key);
+    });
+  });
+  const frame = (key: string) => {
+    for (const side of ["bottom", "top", "left", "right"]) want(key + "." + side);
+  };
+  const labels = (n: number) => n === 2 ? ["L", "R"] : n === 3 ? ["L", "C", "R"] : Array.from({ length: n }, (_, i) => String(i + 1));
+  for (const label of labels(p.bays.filter((b) => b.door).length)) frame("door." + label + ".tube");
+  for (const label of labels(p.bays.filter((b) => b.sink).length)) want("sink." + label);
+  p.bays.forEach((bay, i) => bay.drawers?.faces.forEach((_, j) => {
+    const key = "drawer." + (i + 1) + "-" + (j + 1);
+    frame(key + ".face.frame");
+    want(key + ".box");
+  }));
+  return problems;
+}
 
 const sizes = (s: string) => [...s.matchAll(/([\d./-]+)"/g)].map((m) => parseInches(m[1]!));
 
@@ -199,10 +250,16 @@ export function offers(params: OddDesign, why: string) {
   const runs = /set the lights' "runs" to (\[.*?\])/.exec(why);
   if (runs) p.lights!.runs = JSON.parse(runs[1]!);
   if (why.includes('and leave "lights" out')) delete p.lights;
-  const deeper = /make the bar at least ([\d./-]+)" deep/.exec(why);
+  const deeper = /make the (?:bar|case) at least ([\d./-]+)" deep/.exec(why);
   if (deeper) p.D = parseInches(deeper[1]!);
   const centres = /\("gusset_x"\) at (.*?")\./.exec(why);
   if (centres) p.gusset_x = sizes(centres[1]!);
+  for (const m of why.matchAll(/sink in bay (\d+) with less front to back, "d" ([\d./-]+)", cut-out depth ([\d./-]+)" and "y" ([\d./-]+)"/g)) {
+    const sink = p.bays[Number(m[1]) - 1]!.sink!;
+    sink.d = parseInches(m[2]!);
+    sink.cutout![1] = parseInches(m[3]!);
+    sink.y = parseInches(m[4]!);
+  }
   let ways = [p];
   for (const m of why.matchAll(/The shel(?:f|ves) at (.*?) (?:in|would run into the sinks? in) bays? (\d+).*?: (.*?)(?:, or leave (?:it|them) out|so leave (?:it|them) out)/g)) {
     const old = sizes(m[1]!), bay = Number(m[2]) - 1, edit = m[3]!;
