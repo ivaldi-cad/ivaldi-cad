@@ -3,7 +3,7 @@
 // so the timeline (D6) can keep, edit and replay it, and says in plain words when OCCT refuses a step.
 import { Plane, Vector, Solid, draw, drawCircle, getOC, importSTEP, isShape3D, measureVolume, type EdgeFinder, type Sketch, type Drawing, type Shape3D } from "replicad";
 import type { DrawnHoleStep, Seg, Vec3 } from "@gerarden-cad/core";
-import { BOX_CLEARANCE, RECTANGLE_EDGE_COUNT, checkDrillRow, checkHoleMirror, cross, shellCavity, type DrawnShell } from "@gerarden-cad/core";
+import { BOX_CLEARANCE, Refusal, RECTANGLE_EDGE_COUNT, checkDrillRow, checkHoleMirror, cross, shellCavity, type DrawnShell } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
 
 type Pt = [number, number];
@@ -24,7 +24,7 @@ export type EdgeSel = LegacyEdgeSel | { straightAxis: Axis };
 export type PathStep = { line: Pt } | { arc: { via: Pt; to: Pt } };
 
 export type Feature =
-  | { op: "combine"; tool: string }
+  | { op: "combine"; tool: string; mode: Exclude<Mode, "new"> }
   | ({ op: "extrude"; plane: PlaneSpec; region: Region; depth: number; mode: Mode } & Pattern)
   | ({ op: "revolve"; plane: PlaneSpec; region: Region; axis: { origin: Pt; dir: Pt }; angle?: number; mode: Mode } & Pattern)
   | ({ op: "hole"; plane: PlaneSpec; x: number; y: number; d: number; depth: number | "through"; bore?: { d: number; depth: number }; sink?: { d: number; angle: number } } & Pattern)
@@ -220,6 +220,27 @@ function mirroredCircles(body: Shape3D, drill: Extract<Feature, { op: "drill" }>
   return pair;
 }
 
+/** Join, cut or intersect two solids with the kernel's own operation. Anything but one whole solid of the right volume is refused. */
+function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: Exclude<Mode, "new">): Shape3D {
+  const kept = measureVolume(target), used = measureVolume(tool), common = target.intersect(tool), overlap = measureVolume(common);
+  const apart = !(overlap > 1e-9); // CAD: a volume under a billionth of a cubic inch is no overlap
+  if (apart && mode === "cut") throw new Refusal(`${toolName} does not overlap the part it cuts, so nothing would be taken out. Move one until they overlap.`);
+  if (apart && mode === "intersect") throw new Refusal(`${toolName} does not overlap the part, so keeping only what they share leaves nothing. Move one until they overlap.`);
+  const result = mode === "join" ? target.fuse(tool) : mode === "cut" ? target.cut(tool) : common;
+  const [solid, ...others] = result.solids;
+  if (!solid) throw new Refusal(`the ${mode} leaves nothing: ${toolName} covers the whole part. Swap the two, or make ${toolName} smaller.`);
+  if (others.length) {
+    throw new Refusal(apart ? `${toolName} does not touch the part along a face, so they cannot be one part. Move one until they meet or overlap.`
+      : `the ${mode} leaves ${others.length + 1} separate pieces, and a part must be one piece. Move or resize one of the two.`);
+  }
+  // Two operations must agree: the overlap taken out by the cut and the overlap kept by the intersect make up the whole part.
+  const volume = measureVolume(solid);
+  const [got, expected] = mode === "join" ? [volume, kept + used - overlap] : [volume + (mode === "cut" ? overlap : measureVolume(target.cut(tool))), kept];
+  const tolerance = 1e-4 * Math.min(kept, used); // CAD: relative error the kernel leaves where two curved faces cross
+  if (!isValid(solid) || !(Math.abs(got - expected) <= tolerance)) throw new Refusal(`the ${mode} did not produce one valid solid of the expected volume.`);
+  return solid;
+}
+
 /** Applies one feature to the part so far (null before the first). A refusal names the step and says what to change. */
 function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D, base?: Feature): Shape3D {
   const name = `Step ${i + 1} (${f.op})`;
@@ -241,20 +262,8 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
   try {
     switch (f.op) {
       case "combine": {
-        if (!tool) throw new Error(name + ": " + f.tool + " is unavailable, broken or already consumed.");
-        const target = need();
-        const unsupported = name + ": Combine needs two rectangular box solids.";
-        boxGeometry(target, unsupported);
-        boxGeometry(tool, unsupported);
-        const overlap = measureVolume(target.intersect(tool));
-        if (!(overlap > 1e-9)) throw new Error(name + ": the boxes must overlap by positive volume."); // CAD: cubic inch noise
-        const expected = measureVolume(target) + measureVolume(tool) - overlap;
-        const tolerance = 1e-9 * expected; // CAD: relative error in the union volume
-        combine([tool], "join");
-        const joined = need();
-        if (joined.solids.length !== 1 || !isValid(joined) || !(Math.abs(measureVolume(joined) - expected) <= tolerance)) {
-          throw new Error(name + ": the union did not produce one valid solid of the expected volume.");
-        }
+        if (!tool) throw new Refusal(f.tool + " is unavailable, broken or already consumed.");
+        body = combineSolids(need(), tool, f.tool, f.mode);
         break;
       }
       case "extrude":
@@ -345,7 +354,7 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
     }
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
-    if (f.op === "combine") throw new Error(why.startsWith(name) ? why : `${name}: could not join ${f.tool} (${why}).`);
+    if (f.op === "combine") throw new Error(`${name}: ${e instanceof Refusal ? why : `the modeller could not ${f.mode} ${f.tool} (${why}). Move or resize one of the two.`}`);
     throw new Error(why.startsWith("Step ") ? why : `${name}: the modeller refused it (${why}). Try a smaller size or a different edge.`);
   }
   return body!;

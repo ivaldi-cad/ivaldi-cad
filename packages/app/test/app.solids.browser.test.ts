@@ -2269,9 +2269,9 @@ test("Combine consumes Pad once, restores both boxes on rollback and rejoins on 
   const timeline = p.getByRole("contentinfo", { name: "Timeline" });
   const marker = timeline.getByRole("combobox", { name: "Roll back to" });
   const check = async (joined: boolean) => {
-    const name = joined ? "Join Pad into Foot" : "Turned off. Join Pad into Foot";
-    const row = timeline.getByRole("listitem", { name, exact: true });
-    await row.and(p.locator(joined ? '[data-state="built"]' : '[data-state="off"]')).waitFor();
+    const row = timeline.locator(`button[data-step="Union"][data-state="${joined ? "built" : "off"}"]`);
+    await row.waitFor();
+    assert.equal(await row.getAttribute("title"), `${joined ? "" : "Turned off. "}Join Pad into Foot; click to edit`);
     assert.equal(await row.textContent(), "Combine: Union");
     for (const part of ["Foot", "Pad"]) {
       const button = timeline.getByRole("button", { name: "Extrude: " + part, exact: true });
@@ -2306,14 +2306,27 @@ for (const state of ["off", "broken"]) {
         openCombine(p, { into: null, tool: { toString: null }, off }),
       ]);
       assert.equal(response.status(), off ? 200 : 400);
-      const name = off ? "Turned off. Join (missing part) into (missing part)"
-        : /"Union": choose an earlier active new extrude for "into".*Join \(missing part\) into \(missing part\)$/;
-      const row = p.getByRole("listitem", { name, exact: true });
+      const title = off ? /^Turned off\. Join \(missing part\) into \(missing part\); click to edit$/
+        : /"Union": choose an earlier active new extrude or revolve for "into".*Join \(missing part\) into \(missing part\); click to edit$/;
+      const row = p.locator(`.timeline button[data-step="Union"][data-state="${state}"]`);
       await row.waitFor();
+      assert.match((await row.getAttribute("title"))!, title);
       assert.equal(await row.textContent(), "Combine: Union");
       assert.equal(await row.getAttribute("data-state"), state);
       if (off) await p.locator('.view[data-shown="2"]').waitFor();
       else await p.getByRole("button", { name: "Extrude: Pad (result unavailable)", exact: true }).waitFor();
+      if (!off) {
+        await row.click();
+        const dialog = p.getByRole("dialog", { name: "Combine" });
+        assert.equal(await dialog.getByLabel(/Target.*keep/).locator("option:checked").textContent(), "(missing part) (unavailable)");
+        assert.ok(await dialog.getByRole("button", { name: "OK" }).isDisabled());
+        // The step can be put right from its own dialog.
+        await dialog.getByLabel(/Target.*keep/).selectOption("Foot");
+        await dialog.getByLabel(/Tool.*consume/).selectOption("Pad");
+        await dialog.getByRole("button", { name: "OK" }).click();
+        await p.locator('.timeline button[data-step="Union"][data-state="built"]').waitFor();
+        assert.deepEqual(await p.locator("[data-modelled] > div").allTextContents(), ["Foot: 13.50 cu in, 3.83 lb steel"]);
+      }
       assert.deepEqual(errors, []);
     } finally { await p.close(); }
   });
@@ -2668,7 +2681,7 @@ test("Combine controls preview only a verified Join, undo and reopen the saved t
     await p.getByLabel("Design", { exact: true }).selectOption({ label: saved.name });
     await bodies(true, "reopen");
     await row.and(p.locator('[data-state="built"]')).waitFor();
-    assert.equal(await row.getAttribute("title"), "Join Foot into Pad");
+    assert.equal(await row.getAttribute("title"), "Join Foot into Pad; click to edit");
     for (const name of ["Foot", "Pad"]) await p.locator(`.timeline [data-step="${name}"][data-state="built"]`).waitFor();
   } catch (error) {
     trace.report();

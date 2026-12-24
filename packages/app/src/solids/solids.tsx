@@ -152,38 +152,40 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   // A broken Row or Mirror can return a partial replay. Never display that as the edited body.
   const refusedPattern = preview?.kind === "hole" && (preview.copies || preview.mirror) && current &&
     solidResult(sent?.drawn ?? [], current.parts, preview)?.status !== "ok";
-  // A Join must confirm both histories and consume exactly the chosen tool.
+  // A Combine must confirm its own step and consume exactly the chosen tool.
   // A failed replay can return HTTP success with broken rows and partial meshes.
-  const join = preview?.kind === "combine" ? preview : null;
-  const joinChoices = useMemo(() => committed && marker === undefined ? committed.parts.filter((part) => {
-    const step = drawn.find((s) => s.name === part.name);
-    return isModelled(part) && step?.kind === "extrude" && isNewPart(step) && part.mesh.indices.length
-      && solidResult(drawn, committed.parts, step)?.status === "ok" && part.steps.every((r) => r.status === "ok");
-  }).map((part) => part.name) : [], [drawn, committed, marker]);
-  const joined = join && current?.parts.find((part) => isModelled(part) && part.name === join.into);
-  const result = join && current && solidResult([...drawn, join], current.parts, join);
-  const tool = join && drawn.find((step) => step.name === join.tool);
-  const joinOK = !!(verifiedPreview && current && committed && current.parts.filter(isModelled).length === committed.parts.filter(isModelled).length - 1 && join && joined && tool && isReplayStep(tool)
-    && joinChoices.includes(join.into) && joinChoices.includes(join.tool) && join.into !== join.tool
-    && result?.status === "ok" && joined.mesh?.indices?.length && joined.steps.every((row) => row.status === "ok")
-    && joined.consumed?.some((part) => part.name === join.tool && Array.isArray(part.steps) && part.steps.every((row) => row.status === "ok"))
-    && solidResult(drawn, current.parts, tool)?.status === "ok");
-  const joinError = join && !joinOK && current ? current.error || result?.message || "The Join result could not be verified." : "";
+  const combine = preview?.kind === "combine" ? preview : null;
+  // The choices come from the steps before it: its own place when it is edited, else the marker. Reopening a step clears
+  // the marker, so no replay is confirmed then, and a refused design has none: the earlier steps are taken as built, and the preview refuses a wrong pick.
+  const combineChoices = useMemo(() => {
+    const at = combine ? drawn.findIndex((s) => s.kind === "combine" && s.name === combine.name) : -1;
+    const steps = marker === undefined ? drawn : drawn.slice(0, marker);
+    return combineTargets(at < 0 ? steps : drawn.slice(0, at), steps, committed?.error ? undefined : committed?.parts);
+  }, [drawn, committed, marker, combine?.name]);
+  const steps = sent?.drawn ?? [];
+  const tool = combine && steps.find((step) => step.name === combine.tool);
+  const combined = combine && current ? solidResult(steps, current.parts, combine) : undefined;
+  const combineOK = !!(verifiedPreview && current && combine && tool && isReplayStep(tool) && combined?.status === "ok"
+    && solidResult(steps, current.parts, tool)?.status === "ok"
+    && !current.parts.some((part) => isModelled(part) && part.name === combine.tool));
+  const combineError = combine && !combineOK && current ? current.error || combined?.message || "The Combine result could not be verified." : "";
   // Keep the last committed mesh while a preview builds or is refused.
   const refusedShell = preview?.kind === "shell" && (!verifiedPreview ||
     solidResult(sent?.drawn ?? [], current?.parts ?? [], preview)?.status !== "ok");
-  const displayed = refusedShell || (protectedPreview && (!current || current.error || refusedPattern || joinError)) || (replay.restoring && !current)
+  const displayed = refusedShell || (protectedPreview && (!current || current.error || refusedPattern || combineError)) || (replay.restoring && !current)
     ? saved : current;
   const displayedParts = useMemo(() => displayed?.parts.filter(isModelled), [displayed]);
   const shown = useMemo<Shown[]>(() => displayedParts ? displayedParts.filter((p) => p.mesh.indices.length > 0).map((p) => ({ mesh: p.mesh, look: "raw", assembly: ASSEMBLY })) : [], [displayedParts]);
   const folded = useMemo(() => current?.parts.filter((part) => !isModelled(part) && part.mesh.indices.length > 0), [current]);
   const unverified = !preview && got?.replay === replay && !committed;
-  return { joinChoices, joinOK, joinError, parts: displayedParts ?? [], previewParts: current?.parts ?? [], error: current?.error ?? "", pending: !!request && !current, shown, folded, committed, unverified, verifiedPreview, acceptPreview, setInvalidHole };
+  return { combineChoices, combineOK, combineError, parts: displayedParts ?? [], previewParts: current?.parts ?? [], error: current?.error ?? "", pending: !!request && !current, shown, folded, committed, unverified, verifiedPreview, acceptPreview, setInvalidHole };
 }
 
 const WAYS = [["away", "Away from you"], ["toward", "Toward you"], ["both", "Both ways"]] as const;
 const AXES = [["y", "Its up axis (y)"], ["x", "Its across axis (x)"]] as const;
 const OPS = [["new", "New part"], ["join", "Join to a part"], ["cut", "Cut from a part"]] as const;
+
+const COMBINES = [["join", "Join"], ["cut", "Cut"], ["intersect", "Intersect"]] as const;
 
 const DIST = "The distance is how far it is pushed, in inches, more than 0.", TURN = "The angle is how far it turns, in degrees, more than 0 and at most 360.";
 const DEPTH = `Enter a depth greater than 0 and at most ${FARTHEST} inches, or type through.`;
@@ -207,6 +209,16 @@ function shellTargets(before: readonly DrawnStep[], replay: readonly DrawnStep[]
   });
 }
 
+/** The parts a Combine can use: made before it, and not used up by an earlier Combine. Without replay results every step is taken as built. */
+function combineTargets(before: readonly DrawnStep[], replay: readonly DrawnStep[], parts: readonly Modelled[] | undefined): string[] {
+  const status = (step: ReplayStep) => parts ? solidResult(replay, parts, step)?.status : "ok";
+  return before.filter(isNewPart).filter((part) => before.every((step) => {
+    if (step.off || !isReplayStep(step)) return true;
+    if (step.kind === "combine" && step.tool === part.name) return status(step) === "broken" || status(step) === "skipped";
+    return targetOf(step) !== part.name || status(step) === "ok";
+  })).map((part) => part.name);
+}
+
 export function SolidTool({ c, kind }: { c: Ctx; kind: ReplayStep["kind"] }) {
   const { drawn, drawHeld, openSolid, preview, sketches } = c;
   const hole = kind === "hole";
@@ -219,17 +231,17 @@ export function SolidTool({ c, kind }: { c: Ctx; kind: ReplayStep["kind"] }) {
   const target = kind === "shell" ? boxes.at(-1) : hole || edges ? before.filter(isNewPart).at(-1) : undefined;
   const label = solidLabel[kind];
   const sketch = sketches.filter((s) => !s.off && before.includes(s as never) && (!hole || hasCircles(s))).at(-1);
-  const title = kind === "combine" ? "Join two overlapping rectangular box extrusions" : kind === "shell" ? SHELL_HELP : edges ? BOX_HELP : hole ? (!target ? "Make a new extrude or revolve to drill" : !sketch ? "Draw circles in a sketch to place and size the holes" : "Drill the sketch circles into a part")
+  const title = kind === "combine" ? "Join, cut or intersect two solids" : kind === "shell" ? SHELL_HELP : edges ? BOX_HELP : hole ? (!target ? "Make a new extrude or revolve to drill" : !sketch ? "Draw circles in a sketch to place and size the holes" : "Drill the sketch circles into a part")
     : kind === "revolve" ? "Turn a sketch about its axis: new part, join or cut" : "Push a sketch into a solid: new part, join or cut";
   const open = () => {
     let n = 1;
     while (drawn.some((s) => s.name.toLowerCase() === `${kind} ${n}`)) n++;
     const name = `${label} ${n}`;
     if (kind === "combine") {
-      const [into, tool] = c.modelled.joinChoices;
+      const [into, tool] = c.modelled.combineChoices;
       if (!into || !tool) return;
       openSolid({ kind, name, into, tool, op: "join" });
-      c.focusLater(() => document.querySelector("[data-join-target]"));
+      c.focusLater(() => document.querySelector("[data-combine-target]"));
       return;
     } else if (kind === "shell") {
       if (!target) return;
@@ -251,7 +263,7 @@ export function SolidTool({ c, kind }: { c: Ctx; kind: ReplayStep["kind"] }) {
     } else if (kind === "revolve") openSolid({ ...step, kind, axis: "y" });
     else openSolid({ ...step, kind, distance: 1 });
   };
-  return <button class="tool" {...{ [`data-${kind}`]: true }} disabled={drawHeld || (kind === "combine" ? c.modelled.joinChoices.length < 2 : edges || kind === "shell" ? !target : !sketch || (hole && !target))} aria-expanded={preview?.kind === kind} title={title} onClick={open}><Icon name="plate" /><span>{label}</span></button>;
+  return <button class="tool" {...{ [`data-${kind}`]: true }} disabled={drawHeld || (kind === "combine" ? !c.modelled.committed || !!c.modelled.committed.error || c.modelled.combineChoices.length < 2 : edges || kind === "shell" ? !target : !sketch || (hole && !target))} aria-expanded={preview?.kind === kind} title={title} onClick={open}><Icon name="plate" /><span>{label}</span></button>;
 }
 
 const rowDirections = {
@@ -272,30 +284,43 @@ function rowFields(step: DrawnHoleStep | null) {
 
 export function SolidDialog({ c, preview }: { c: Ctx; preview: ReplayStep }) {
   if (preview.kind !== "combine") return <FeatureDialog c={c} preview={preview} />;
-  const { joinChoices, joinOK, joinError, pending } = c.modelled;
+  const { combineChoices: choices, combineOK, combineError, pending } = c.modelled;
+  const { into, tool, op } = preview;
+  const next = applyPreview(c.drawn as DrawnStep[], preview, c.solidBefore);
+  const edited = c.drawn.some((step) => step.name === preview.name);
   const close = () => {
     c.setPreview(null);
-    c.focusLater(() => document.querySelector("[data-combine]"));
+    c.focusLater(() => edited ? stepButton(preview.name) : document.querySelector("[data-combine]"));
   };
   const ok = () => {
-    if (!joinOK) return;
-    c.acceptSolid([...c.drawn, preview] as Drawn[]);
+    if (!combineOK) return;
+    c.acceptSolid(next as Drawn[]);
     close();
   };
+  // Tolerant file opening can leave a reference that is not text, which a select cannot show.
+  const listed = (value: unknown) => typeof value === "string" ? value : "";
+  const options = (value: string) => <>
+    {!choices.includes(value) && <option value={listed(value)} disabled selected>{partName(value)} (unavailable)</option>}
+    {choices.map((name) => <option value={name}>{name}</option>)}
+  </>;
   return <section class="solid-dialog" role="dialog" aria-label="Combine" onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
-    <header>Combine / Join</header>
-    <p>Choose two overlapping rectangular boxes. The target keeps its name. The tool becomes part of it.</p>
-    <label>Target (keep) <select data-join-target value={preview.into} onChange={(e) => c.setPreview({ ...preview, into: e.currentTarget.value })}>
-      {joinChoices.map((name) => <option value={name}>{name}</option>)}
+    <header>Combine / {COMBINES.find(([v]) => v === op)?.[1]}</header>
+    <label>Operation <select value={op} onChange={(e) => c.setPreview({ ...preview, op: e.currentTarget.value as DrawnCombine["op"] })}>
+      {COMBINES.map(([v, l]) => <option value={v}>{l}</option>)}
     </select></label>
-    <label>Tool (consume) <select value={preview.tool} onChange={(e) => c.setPreview({ ...preview, tool: e.currentTarget.value })}>
-      {joinChoices.map((name) => <option value={name}>{name}</option>)}
-    </select></label>
+    <label>Target (keep) <select data-combine-target value={listed(into)} onChange={(e) => c.setPreview({ ...preview, into: e.currentTarget.value })}>{options(into)}</select></label>
+    <label>Tool (consume) <select value={listed(tool)} onChange={(e) => c.setPreview({ ...preview, tool: e.currentTarget.value })}>{options(tool)}</select></label>
+    <button onClick={() => c.setPreview({ ...preview, into: tool, tool: into })}>Swap target and tool</button>
+    <p>{op === "cut" ? `${partName(into)} is kept, with the shape of ${partName(tool)} taken out of it.`
+      : op === "intersect" ? `Only what the two share is kept, as ${partName(into)}.`
+      : `The two become one part, ${partName(into)}.`} {partName(tool)} is used up.</p>
     {pending && <span role="status">Building preview...</span>}
-    {joinError && <p class="refusal" role="alert">{joinError}</p>}
-    <footer><button data-solid-ok disabled={!joinOK} onClick={ok}>OK</button><button data-solid-cancel onClick={close}>Cancel</button></footer>
+    {combineError && <p class="refusal" role="alert">{combineError}</p>}
+    <footer><button data-solid-ok disabled={!combineOK} onClick={ok}>OK</button><button data-solid-cancel onClick={close}>Cancel</button></footer>
   </section>;
 }
+
+const stepButton = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(".timeline button[data-step]")].find((b) => b.dataset.step === name) ?? null;
 
 function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
   const shell = preview.kind === "shell", box = isBoxStep(preview), hole = preview.kind === "hole", turn = preview.kind === "revolve", Kind = solidLabel[preview.kind];
@@ -405,7 +430,7 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
   const canCommit = !bad && !error && result?.status === "ok" && (!(box || hole) || modelled.verifiedPreview);
   const close = () => {
     setPreview(null);
-    c.focusLater(() => at < 0 ? document.querySelector(`[data-${preview.kind}]`) : [...document.querySelectorAll<HTMLButtonElement>(".timeline button[data-step]")].find((b) => b.dataset.step === preview.name) ?? null);
+    c.focusLater(() => at < 0 ? document.querySelector(`[data-${preview.kind}]`) : stepButton(preview.name));
   };
   const ok = () => { if (canCommit) { acceptSolid(next as Drawn[]); close(); } };
   return <section class="solid-dialog" style={row || mirror ? { maxHeight: "calc(100vh - 180px)", overflowY: "auto" } : undefined} role="dialog" aria-label={Kind} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
@@ -466,8 +491,13 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
     </section>;
 }
 
-/** One line for the timeline: what an extrude step comes to. */
-export const solidTitle = (d: Feature): string => {
+const partName = (value: unknown) => typeof value === "string" && value.trim() ? value : "(missing part)";
+/** One line for the timeline: what a solid step comes to. */
+export const solidTitle = (d: ReplayStep): string => {
+  if (d.kind === "combine") {
+    const into = partName(d.into), tool = partName(d.tool);
+    return d.op === "cut" ? `Cut ${tool} out of ${into}` : d.op === "intersect" ? `Keep what ${into} and ${tool} share` : `Join ${tool} into ${into}`;
+  }
   if (d.kind === "fillet" || d.kind === "chamfer") {
     // Tolerant file opening can leave a malformed step on the Timeline.
     const axis = d.edges?.straightAxis, size = d.kind === "fillet" ? d.r : d.d;

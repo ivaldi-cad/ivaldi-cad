@@ -58,7 +58,11 @@ export interface PlateFromSketch { kind: "plate"; name: string; stock: string; s
  * makes no part of its own.
  */
 export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch | DrawnExtrude | DrawnRevolve | DrawnHoleStep | DrawnFlange | DrawnFillet | DrawnChamfer | DrawnCombine | DrawnShell;
-export interface DrawnCombine { kind: "combine"; name: string; into: string; tool: string; op: "join"; off?: boolean }
+/**
+ * Two modelled parts made into one (roadmap step 2.2). `into` is kept, under its own name; `tool` is used up. "join" adds the
+ * tool, "cut" takes the tool's shape out of `into`, "intersect" keeps only what they share.
+ */
+export interface DrawnCombine { kind: "combine"; name: string; into: string; tool: string; op: "join" | "cut" | "intersect"; off?: boolean }
 /** A bend added to an earlier plate. The developed flat is derived at build time. */
 export interface DrawnFlange extends Flange { kind: "flange"; name: string; plate: string; off?: boolean }
 const publishedBends = loadBendTable(bends);
@@ -189,11 +193,11 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
     if (kind === "hole") { checkHoleStep(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
     if (kind === "combine") {
       knownKeys(what, "a combine", d, COMBINE_KEYS);
-      if (d.op !== "join") throw new Refusal(what + ': Combine requires "op" set to "join".');
+      if (d.op !== "join" && d.op !== "cut" && d.op !== "intersect") throw new Refusal(what + ': Combine requires "op" set to "join", "cut" or "intersect".');
       for (const key of ["into", "tool"]) {
         const part = (list.slice(0, i) as DrawnStep[]).find((s) => s.name === d[key]);
-        if (!part || part.kind !== "extrude" || (part.op ?? "new") !== "new" || part.off) {
-          throw new Refusal(what + ': choose an earlier active new extrude for "' + key + '" (got ' + JSON.stringify(d[key]) + ').');
+        if (!part || (part.kind !== "extrude" && part.kind !== "revolve") || (part.op ?? "new") !== "new" || part.off) {
+          throw new Refusal(what + ': choose an earlier active new extrude or revolve for "' + key + '" (got ' + JSON.stringify(d[key]) + ').');
         }
       }
       if (d.into === d.tool) throw new Refusal(what + ": Combine needs two distinct parts.");
