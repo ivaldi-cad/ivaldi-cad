@@ -184,10 +184,17 @@ function corners(part: Exclude<Part, ItemPart>): Vec3[] {
 
 /** World bounding box of the part as made: as cut, and folded where it is bent. */
 export function worldBox(part: Exclude<Part, ItemPart>): Box {
-  const pts = corners(part).map((l) => toWorld(part.place, l));
-  const lo = [0, 1, 2].map((i) => Math.min(...pts.map((p) => p[i]!)));
-  const hi = [0, 1, 2].map((i) => Math.max(...pts.map((p) => p[i]!)));
-  return [lo[0]!, hi[0]!, lo[1]!, hi[1]!, lo[2]!, hi[2]!];
+  // One pass, the arithmetic of toWorld: the sink place searches ask this of every part, thousands of times (step 2.33).
+  const { o, x, y } = part.place, z = cross(x, y);
+  const box: [number, number, number, number, number, number] = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+  for (const [a, b, c] of corners(part)) {
+    for (let i = 0; i < 3; i++) { // CAD: x, y, z
+      const at = o[i]! + a * x[i]! + b * y[i]! + c * z[i]!;
+      box[2 * i] = Math.min(box[2 * i]!, at);
+      box[2 * i + 1] = Math.max(box[2 * i + 1]!, at);
+    }
+  }
+  return box;
 }
 
 /** "45/45", "45/90" or "90/90". */
