@@ -9,6 +9,24 @@ export interface FlatPattern { readonly outline: Outline; readonly bends: readon
 
 const line = (a: P2, b: P2): Seg => ({ kind: "line", a, b });
 
+/** Where one line runs straight back over the one before (relief slots that meet), the two are one line or none. */
+function noDoubling(segs: Seg[]): void {
+  for (let i = 0; i < segs.length && segs.length > 2;) {
+    const g = segs[i]!, h = segs[(i + 1) % segs.length]!;
+    if (g.kind === "line" && h.kind === "line") {
+      const ux = g.b[0] - g.a[0], uy = g.b[1] - g.a[1], vx = h.b[0] - h.a[0], vy = h.b[1] - h.a[1];
+      if (ux * vx + uy * vy < 0 && Math.abs(ux * vy - uy * vx) <= 1e-9 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) { // CAD: 1e-9, float noise on parallel lines
+        const one = Math.hypot(h.b[0] - g.a[0], h.b[1] - g.a[1]) > 1e-9 ? [line(g.a, h.b)] : []; // CAD: 1e-9 in, no length
+        const last = i === segs.length - 1;
+        if (last) { segs.pop(); segs.shift(); segs.push(...one); } else segs.splice(i, 2, ...one);
+        // With nothing left between them, the lines either side now meet end to end within float noise.
+        i = 0; continue;
+      }
+    }
+    i++;
+  }
+}
+
 export function flatPattern(g: SheetGeom, id = "flat"): FlatPattern {
   const { plate: p, row } = g;
   const rel = row.t; // bend relief width, as in sheet.ts
@@ -51,6 +69,7 @@ export function flatPattern(g: SheetGeom, id = "flat"): FlatPattern {
     cur = b;
   }
   if (cur && first) go(first);
+  noDoubling(segs);
   // Move to the lower left of its box, the frame an outline lives in.
   const xs = segs.flatMap((s) => [s.a[0], s.b[0]]), ys = segs.flatMap((s) => [s.a[1], s.b[1]]);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);

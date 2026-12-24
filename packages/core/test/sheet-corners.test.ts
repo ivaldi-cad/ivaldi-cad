@@ -12,6 +12,7 @@ import { bendAllowance, checkKept, flatPattern, foldedSteel, loadBendTable, outs
 const rows: readonly BendRow[] = [...loadBendTable(bends).rows, ...loadBendTable(fusion).rows];
 const sixteen = rows[0]!;
 const SHARED_110 = 0.00597; // cubic inches
+const seven = rows.find((r) => r.material === "steel" && r.t === 0.1793)!;
 const EDGES: readonly Edge[] = ["bottom", "right", "top", "left"];
 const lip = (edge: Edge, more: Partial<Flange> = {}): Flange => ({ edge, height: 2, angle: 90, way: "up", ...more });
 const attempt = (row: BendRow, plate: Plate, fl: readonly Flange[]): SheetGeom | string => {
@@ -123,7 +124,7 @@ test("lips past 90 degrees that meet at a corner share no steel, or are refused 
       const g = attempt(row, plate, fl), what = `${row.material} ${row.t}, ${angle} deg, ${height} high, ${w1}/${w2}`;
       if (typeof g === "string") {
         if (/would not reach past/.test(g)) continue;
-        assert.match(g, /90 degrees or less/, what);
+        assert.match(g, /flange 90 degrees|lower or the plate bigger/, what);
         follow(row, plate, fl, g); refused++;
       } else { allRules(g, what); made++; }
     }
@@ -206,7 +207,7 @@ function sharedSteel(g: SheetGeom): number {
 test("the old 110 degree, 2 in pair is refused: its two flanges filled the same corner", () => {
   const plate = { w: 12, h: 6 }, fl = [lip("bottom", { angle: 110 }), lip("right", { angle: 110 })];
   const said = attempt(sixteen, plate, fl);
-  assert.equal(said, 'The bottom flange at 110 degrees and the right flange at 110 degrees lean back into each other at their corner: stop the bottom flange at least 0.7403 in short at its "to" end, or make one of them 90 degrees or less, or lower.');
+  assert.equal(said, 'The bottom flange at 110 degrees and the right flange at 110 degrees lean back into each other at their corner: stop the bottom flange at least 0.7403 in short at its "to" end, or make the bottom flange 90 degrees.');
   assert.equal(typeof attempt(sixteen, plate, [{ ...fl[0]!, to: 0.7403 }, fl[1]!]), "object");
   // The old result, built by hand: a relief circle one inside radius and thickness round, where the neutral lines cross.
   const [p, q] = fl.map((f) => sheetGeom(sixteen, plate, [f]).flanges[0]!) as [SheetGeom["flanges"][number], SheetGeom["flanges"][number]];
@@ -239,5 +240,36 @@ test("an old design that is now refused still opens and saves, unaltered, and sa
   } finally {
     for (const [k, v] of [["IVALDI_DATA", was.data], ["IVALDI_BACKUP", was.backup]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The four cases from the review of pull request 182.
+test("review: relief slots on two corners that cross are refused at the design, with a stop that builds", () => {
+  const plate = { w: 0.625, h: 1.1875 }, fl = [lip("bottom", { from: 0.1793 }), lip("right", { angle: 75, from: 0.625, to: 0.1793 })];
+  const said = attempt(seven, plate, fl) as string;
+  assert.match(said, /^The flat would cross or touch itself.*set the bottom flange's "from" to 0\.$/);
+  assert.equal(typeof attempt(seven, plate, [{ ...fl[0]!, from: 0 }, fl[1]!]), "object");
+});
+
+test("review: two relief slots that only meet make one clean notch", () => {
+  const g = attempt(sixteen, { w: 10, h: 6 }, [lip("bottom", { to: 0.2392 }), lip("right", { from: 0.0598 })]);
+  assert.equal(typeof g, "object", g as string);
+  cleanOutline(g as SheetGeom, "slots that meet");
+  assert.equal(flatPattern(g as SheetGeom).outline.outer.length, 12);
+});
+
+test("review: a lip that is past the other one's far end where it leans back does not clash with it", () => {
+  const g = attempt(sixteen, { w: 2, h: 1 }, [lip("bottom", { angle: 135, height: 3, to: 0.4 }), lip("right", { angle: 110, height: 3, from: 0.4, to: 0.2 })]);
+  assert.equal(typeof g, "object", g as string);
+  assert.equal(sharedSteel(g as SheetGeom), 0);
+});
+
+test("review: a message never asks for a stop that the plate will not take", () => {
+  for (const [w, h, edge, end] of [[1, 0.22, "bottom", "to"], [0.22, 1, "right", "from"]] as const) {
+    const fl = [lip("bottom", { angle: 110 }), lip("right", { angle: 110 })];
+    const said = attempt(sixteen, { w, h }, fl) as string;
+    assert.match(said, /no stop distance here builds/);
+    assert.doesNotMatch(said, /in short/);
+    assert.equal(typeof attempt(sixteen, { w, h }, fl.map((f) => (f.edge === edge ? { ...f, [end]: 0.7403 } : f))), "string");
   }
 });
