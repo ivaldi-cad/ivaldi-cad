@@ -173,4 +173,4 @@ try {
   console.log(`GOLDENS ${goldenCount()}${pending.length ? `; not yet: ${pending.map((x) => `${x.id} (${x.state})`).join(", ")}` : ""}`);
 } catch { console.log("GOLDENS: goldens/MANIFEST.json could not be read"); }
 const ok = status === 0 && failed === 0 && skipped === 0 && passed > 0;
-process.exit(ok ? 0 : 1);
+process.exitCode = ok ? 0 : 1; // Let queued writes, including RESULT, drain before exit.
