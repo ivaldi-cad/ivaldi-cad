@@ -112,14 +112,15 @@ export async function solvedDrawing(old: Design, drawn?: unknown): Promise<unkno
   if (!Array.isArray(list) || !list.some((d) => d && typeof d === "object" && "sketch" in d)) return drawn;
   const solved = await (await import("@gerarden-cad/solver")).checkSketchesSized(list as DrawnStep[]);
   if (drawn !== undefined) return solved;
-  const next = solved.map((d, i) => (d.kind === "sketch" && sketchMoved(list[i] as DrawnSketch, d) ? d : list[i] as DrawnStep));
+  const next = solved.map((d, i) => (d !== list[i] && d.kind === "sketch" && sketchMoved(list[i] as DrawnSketch, d) ? d : list[i] as DrawnStep));
   return next.some((d, i) => d !== list[i]) ? next : undefined;
 }
 
 /** The old arcs a new version holds at the size typed, each with what it was and what it is: a Save that moves one says so. */
 function arcsMoved(old: Design, next: Design): string[] {
   const now = new Map(sketchesOf(next.drawn).map((sk) => [sk.name, sk]));
-  return sketchesOf(old.drawn).flatMap((was) => arcsNotAsTyped(was).flatMap(({ arc, words }) => {
+  // A sketch turned off may be damaged, and Save never moves one.
+  return sketchesOf(old.drawn).filter((was) => !was.off).flatMap((was) => arcsNotAsTyped(was).flatMap(({ arc, words }) => {
     const sk = now.get(was.name), typed = Object.values(sk?.locks ?? {}).find((k) => k.size === arc)?.value;
     return sk && typed !== undefined && !arcsNotAsTyped(sk).some((x) => x.arc === arc) ? [`${words} This version has it at ${typed}.`] : [];
   }));
@@ -599,6 +600,7 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   const sourceWho = { by: w.by, why: `The version before ${version}, recorded when it was changed` };
   // What the job record would refuse is refused here, before the design is written.
   const check = preflightVersionRecords(first ? next : old, next, w, sourceWho, c.solids);
+  const arcs = arcsMoved(old, next); // before the write: a fault here must leave nothing written
   if (!again) writeNew(out, next, where.onWrite);
   // The version it came from goes in the record first, if it is not there yet (a first version comes from none).
   const job = jobName(old);
@@ -615,7 +617,7 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
     const at = x.path.slice("params.".length);
     return `${at} ${"from" in x ? show(x.from) : /[.[]/.test(at) ? "(none)" : "(default)"} -> ${"to" in x ? show(x.to) : "(removed)"}`;
   });
-  const drawnLine = drawnSaid.filter(Boolean), arcs = arcsMoved(old, next);
+  const drawnLine = drawnSaid.filter(Boolean);
   if (drawnLine.length) said.push(`drawn: ${drawnLine.join(", ")}`);
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
@@ -1222,6 +1224,7 @@ async function override(a: Args): Promise<Answer> {
   const why = broken.length ? `${w.why} (forced past a failed check${broken.length === 1 ? "" : "s"}: ${names})` : w.why;
   const out = path.resolve(a.opt["--out"] ?? path.join(path.dirname(path.resolve(file)), fileName(next)));
   fromFree(old);
+  const arcs = arcsMoved(old, next);
   writeNew(out, next);
   const job = jobName(old);
   const backup = recordWritten(out, next, () => {
@@ -1232,7 +1235,6 @@ async function override(a: Args): Promise<Answer> {
     recordCheck(next, w.by, c.solids);
   });
   const name = partFor(c.b.parts, edit.part)?.name ?? target?.name ?? edit.part;
-  const arcs = arcsMoved(old, next);
   const did = action === "add" ? `added an override on ${edit.part} (${name}): moved ${moveText(edit.move)} (X, Y, Z)` : `removed the override on ${edit.part} (${name})`;
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,

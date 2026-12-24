@@ -261,5 +261,11 @@ test("Save preserves a malformed suppressed sketch when its consumer is also sup
   const result = await save(drawn, { from: { ...scratch, item: "Suppressed profile" }, sizes: FORMULA_SIZES });
   assert.equal(result.status, 200, result.o.refusal);
   assert.deepEqual(result.o.design?.drawn, drawn);
+  // The next version carries it too: a sized arc with no points in it is not one Save can have moved.
+  const carried = structuredClone(result.o.design!) as unknown as { drawn: { locks: object }[] };
+  carried.drawn[0]!.locks = { k1: { size: "a1", value: 1 } };
+  const next = await save(undefined, { from: { ...carried, item: "Suppressed arc" }, first: false, sizes: [{ name: "span", value: 6 }] });
+  assert.equal(next.status, 200, next.o.refusal);
+  assert.equal(next.o.arcs, undefined);
   assert.deepEqual(buildDesign(result.o.design).parts.map((part) => part.where), ["Formula plate"]);
 });
