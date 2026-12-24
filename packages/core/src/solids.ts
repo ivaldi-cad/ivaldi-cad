@@ -1,6 +1,6 @@
 // The solids a design has (made with Extrude or Revolve). Step 2.8b: each is a part with a size, a material and a weight, in
-// the parts list, the count and the total. Step 2.8a: no check and no shop file covers one yet, and this is the one set of
-// words every screen, command and file says so with.
+// the parts list, the count and the total. Step 2.8c: the overlap and floating checks cover one the modeller has looked at.
+// Step 2.8a: no shop file covers one yet, and this is the one set of words every screen, command and file says so with.
 import { v } from "./constants.ts";
 import type { DrawnStep } from "./drawn.ts";
 import type { Box, Part } from "./part.ts";
@@ -18,8 +18,10 @@ export function activeSolids(drawn: readonly DrawnStep[] = []): string[] {
 
 /** "1 solid not checked yet". */
 export const solidsNotCheckedText = (names: readonly string[]) => `${names.length} solid${names.length === 1 ? "" : "s"} not checked yet`;
-/** "1 solid not checked yet (Extrude 1)". */
-export const solidsNotCheckedNamed = (names: readonly string[]) => `${solidsNotCheckedText(names)} (${names.join(", ")})`;
+/** Each name with why it is not checked, where that is known: "Block: Cut 2 does not build: ...". An older job record has names only. */
+export const withWhy = (names: readonly string[], why: Readonly<Record<string, string>> = {}): string[] => names.map((n) => (Object.hasOwn(why, n) ? `${n}: ${why[n]}` : n));
+/** "1 solid not checked yet (Extrude 1)", with the reason after the name where it is known. */
+export const solidsNotCheckedNamed = (names: readonly string[], why?: Readonly<Record<string, string>>) => `${solidsNotCheckedText(names)} (${withWhy(names, why).join("; ")})`;
 /** "1 solid is not in the cut list yet: Extrude 1." */
 export const solidsNotInText = (names: readonly string[], where: string) =>
   `${names.length} ${names.length === 1 ? "solid is" : "solids are"} not in ${where} yet: ${names.join(", ")}.`;
@@ -70,51 +72,82 @@ export function checkMaterials(drawn: readonly DrawnStep[]): void {
   }
 }
 
+/** How a solid meets another part, worked out by the modeller on the real shapes. a is the solid's id; b is a part's or another solid's. */
+export interface SolidMeet { a: string; b: string;
+  /** What they share, cu in, and how far one goes into the other, in. */
+  volume: number; depth: number;
+  touch: boolean;
+  /** One stands level on the other, which is all that holds a loose board. */
+  bears: boolean }
+/** What the checks found of one solid. */
+export interface SolidCheck { meets: SolidMeet[];
+  /** What is wrong with its surface, when it is not one sound solid. */
+  bad?: string;
+  /** Why it is not wholly checked. Left out when it is. */
+  why?: string;
+  /** It goes into something by so near the limit that it may be over: no shop file is made until that is settled. */
+  near?: true }
+
 /** A solid in the parts list. weightLb is null when it is not known, and why says so: a weight is never guessed. */
 export interface SolidPart { id: string; name: string; assembly: string; material: string; volume: number | null; box: Box | null; sizeText: string; weightLb: number | null; why?: string;
+  /** How it is made, or "not known": never a guess (cutlist.ts howMade). */
+  made: string;
   /** A step of it was refused or waits, so it is not what was drawn: named, but not counted, sized or weighed. */
-  unbuilt?: true }
-/** What the kernel measured of one solid; volume is null when it could not be built. unbuilt says which step was refused or waits, and why. */
-export interface SolidMeasure { name: string; volume: number | null; box: Box | null; unbuilt?: string | undefined }
+  unbuilt?: true;
+  check?: SolidCheck }
+/** What the kernel measured of one solid; volume is null when it could not be built. unbuilt says which step was refused or waits, and why. used: the solids a Combine that built used up in it. */
+export interface SolidMeasure { name: string; volume: number | null; box: Box | null; unbuilt?: string | undefined; made?: string | undefined; used?: readonly string[]; check?: SolidCheck }
 
+export const solidId = (name: string) => `solid:${name}`;
 export function solidPart(name: string, material: string, m?: SolidMeasure): SolidPart {
   const density = SOLID_MATERIALS.get(material) ?? null, left = m?.unbuilt, volume = left ? null : m?.volume ?? null, box = left ? null : m?.box ?? null;
   const why = !m ? "not weighed yet" : left ? left : volume === null ? "it could not be built" : density === null ? `no known density for ${material}` : undefined;
   return {
-    id: `solid:${name}`, name, assembly: "Modelled", material, volume, box, sizeText: box ? [0, 2, 4].map((i) => fraction(box[i + 1]! - box[i]!)).join(" x ") : "", // CAD: a box is x0 x1 y0 y1 z0 z1
-    weightLb: volume === null || density === null ? null : volume * density, ...(why ? { why } : {}), ...(left ? { unbuilt: true as const } : {}),
+    id: solidId(name), name, assembly: "Modelled", material, volume, box, sizeText: box ? [0, 2, 4].map((i) => fraction(box[i + 1]! - box[i]!)).join(" x ") : "", // CAD: a box is x0 x1 y0 y1 z0 z1
+    weightLb: volume === null || density === null ? null : volume * density, ...(why ? { why } : {}), made: (volume !== null && m?.made) || "not known",
+    ...(left ? { unbuilt: true as const } : {}), ...(m?.check && volume !== null ? { check: m.check } : {}),
   };
+}
+/** Why a solid is not checked, or not wholly; undefined when it is. One nobody has looked at is never checked. */
+const notChecked = (s: SolidPart): string | undefined => (s.check ? s.check.why : s.volume === null && s.why !== "not weighed yet" ? s.why : "the solid modeller has not looked at it");
+/** The solids the checks do not cover, by name and with why: what is left out of an answer when there are none. */
+export function solidsNotChecked(solids: readonly SolidPart[]): { names: string[]; why: Record<string, string> } {
+  const left = solids.flatMap((s) => { const why = notChecked(s); return why === undefined ? [] : [[s.name, why] as const]; });
+  return { names: left.map(([n]) => n), why: Object.fromEntries(left) };
 }
 /** How many of them are parts: one that is not built as drawn is named and not counted. */
 export const countSolids = (solids: readonly SolidPart[] = []): number => solids.filter((s) => !s.unbuilt).length;
 
-// A build is plain arithmetic and cannot wait for the kernel, so what the kernel measured (server solids.ts) is kept here
-// under the exact steps it measured. A solid nobody has measured has no weight and says so; it never reads as 0 lb.
+// The solids go with a build's parts list, not in it: everything that draws, cuts or quotes a job reads the list as parts
+// cut from stock, and a solid is not one until step 2.8d. What counts, weighs and checks asks solidsWith.
+const beside = new WeakMap<readonly Part[], readonly DrawnStep[]>();
+export const keepSolids = (parts: readonly Part[], drawn: readonly DrawnStep[]): void => { beside.set(parts, drawn); };
+
+// A build and its checks are plain arithmetic and cannot wait for the kernel, so what the kernel measured and found (server
+// solids.ts) is kept here under the exact steps and parts it looked at: change either and it is not known any more. A solid
+// nobody has measured has no weight and says so; it never reads as 0 lb, nor as checked.
 const measured = new Map<string, readonly SolidMeasure[]>();
 const KEEP = 32; // CAD: how many designs' measures are kept, so a server that runs for weeks does not grow
-/** Every step that builds, its sketch and sizes with it: they decide the shape. The material is left out: it changes the weight, not the measure. */
-const shapeKey = (drawn: readonly DrawnStep[]) => JSON.stringify(drawn.filter((s) => !s.off), (k, x) => (k === "material" ? undefined : x));
-export function rememberSolids(drawn: readonly DrawnStep[], list: readonly SolidMeasure[]): void {
-  const key = shapeKey(drawn);
+/** Every step that builds, its sketch and sizes with it, and the parts beside them: they decide the shapes. A solid's material is left out: it changes the weight, not the measure. */
+const shapeKey = (parts: readonly Part[]) => JSON.stringify([(beside.get(parts) ?? []).filter((s) => !s.off).map((s) => ({ ...s, material: undefined })), parts]);
+/** list: what the kernel found, or nothing when it failed: then what an earlier look found does not stand either. */
+export function rememberSolids(parts: readonly Part[], list?: readonly SolidMeasure[]): void {
+  const key = shapeKey(parts);
   measured.delete(key);
-  measured.set(key, list);
+  if (list) measured.set(key, list);
   if (measured.size > KEEP) measured.delete(measured.keys().next().value!);
 }
 
-/** The solids of a drawn list as a build takes it, as parts: the kernel's own list once it has measured them. */
-export function solidParts(drawn: readonly DrawnStep[] = []): SolidPart[] {
-  const names = activeSolids(drawn);
-  if (!names.length) return [];
-  const known = measured.get(shapeKey(drawn));
-  return (known?.map((m) => m.name) ?? names).map((n) => solidPart(n, materialOf(drawn.find((s) => s.name === n)), known?.find((m) => m.name === n)));
+/** The solids of a drawn list as parts, by what the kernel measured: its own list, then any that is on and it gave no answer for, which reads as not looked at. */
+export function solidsMeasured(drawn: readonly DrawnStep[], known: readonly SolidMeasure[] = []): SolidPart[] {
+  const said = new Set(known.flatMap((m) => [m.name, ...(m.used ?? [])]));
+  return [...known.map((m) => m.name), ...activeSolids(drawn).filter((n) => !said.has(n))].map((n) => solidPart(n, materialOf(drawn.find((s) => s.name === n)), known.find((m) => m.name === n)));
 }
-
-// The solids go with a build's parts list, not in it: everything that checks, draws, cuts or quotes a job reads the list as parts
-// cut from stock, and a solid is not one until steps 2.8c and 2.8d. What counts and weighs asks solidsWith.
-const beside = new WeakMap<readonly Part[], readonly DrawnStep[]>();
-export const keepSolids = (parts: readonly Part[], drawn: readonly DrawnStep[]): void => { beside.set(parts, drawn); };
 /** The solids of the design a parts list was built from. */
-export const solidsWith = (parts: readonly Part[]): SolidPart[] => solidParts(beside.get(parts));
+export function solidsWith(parts: readonly Part[]): SolidPart[] {
+  const drawn = beside.get(parts) ?? [];
+  return activeSolids(drawn).length ? solidsMeasured(drawn, measured.get(shapeKey(parts))) : [];
+}
 export const solidsWeight = (solids: readonly SolidPart[]): number => solids.reduce((n, s) => n + (s.weightLb ?? 0), 0);
 /** The weight of a cut list without its solids: a shop file leaves them out (step 2.8d), so it weighs only what it lists. */
 export const stockWeight = (cut: { weightLb: number; solids?: readonly SolidPart[] }): number => cut.weightLb - solidsWeight(cut.solids ?? []);
