@@ -873,7 +873,7 @@ test("a part's menu takes the keyboard as it opens: Esc at once closes it", asyn
 
 // Speed (UI step 5): the piece is built off the page, in a worker, so the slowest design (the conference table, about 2 s
 // the first time) never freezes the app: the page's own timer keeps ticking, and the view says it is building.
-test("a slow piece builds off the page: the app keeps answering while the conference table builds", async () => {
+test("Part of E35: the screen says it is building and never stops for a second while a slow piece builds (no Stop or time limit yet, and not a 30 s job): a slow piece builds off the page: the app keeps answering while the conference table builds", async () => {
   const p = await open();
   const i = designs().findIndex((d) => /^Conference table/.test(d.name));
   await p.evaluate(() => {
