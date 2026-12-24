@@ -76,6 +76,9 @@ header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0
   .st { white-space: nowrap; font-size: 14px; color: var(--mute); }
   .st.pass { color: var(--pass); }
   .st.fail { color: var(--fail); font-weight: 600; }
+  /* A weight, size or count of the piece as it last was, while it is built again (E48): dimmed, its numbers underlined in dots. Nothing moves. */
+  :is(.sum, .st, .note, .counted)[aria-busy=true] { opacity: .6; }
+  :is(.sum, .st, .note)[aria-busy=true], .counted[aria-busy=true] :is(.mono, .st) { text-decoration: underline dotted; }
 
   /* the top bar: one row for the design and the views, one for the tools */
   .bar { left: var(--m); right: var(--m); top: var(--m); background: var(--pane); border-radius: 12px; box-shadow: var(--shade); border: 1px solid var(--line); z-index: 9; }

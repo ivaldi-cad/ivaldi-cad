@@ -255,3 +255,47 @@ test("Part of E62: a part hidden before the design is rolled back past it is sti
   assert.deepEqual(await states(p), ["A: built", "B: built"]);
   await who.close();
 });
+
+test("Part of E48: while the piece is being built again, the last one's weight, cut list and counts are marked as being worked out, and nothing jumps", async () => {
+  const who = await person(), p = await open(who);
+  await openFile(p, "Behind", [plate("Tray", [0, 0, 1], 12, 6), { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: 1.5, angle: 90, way: "up" }]);
+  await done(p, 2);
+  const sum = pane(p, "tree").locator(".sum"), was = await sum.textContent();
+  await step(p, "Lip").click();
+  await p.keyboard.press("Delete");
+  await done(p, 1);
+  const less = await sum.textContent(), at = await sum.boundingBox();
+  assert.notEqual(less, was);
+  // The page's own builder is asked late, so the answer for the flange put back is not there yet.
+  await p.evaluate(() => {
+    const send = Worker.prototype.postMessage, held: [Worker, unknown][] = [];
+    Worker.prototype.postMessage = function (this: Worker, m: unknown) { held.push([this, m]); };
+    Object.assign(window, { letGo: () => { Worker.prototype.postMessage = send; for (const [w, m] of held) w.postMessage(m); } });
+  });
+  await p.getByRole("button", { name: "Undo changes" }).click();
+  await p.waitForFunction(() => document.querySelectorAll(".rule [data-step]").length === 2);
+  await frames(p);
+  const marked = async (what: string, where: string) => assert.equal(await p.locator(where).first().getAttribute("aria-busy"), "true", what);
+  assert.equal(await sum.textContent(), less, "the last one's weight still stands there");
+  await marked("the total weight", '[data-pane="tree"] .sum');
+  await marked("the parts list's counts", '[data-pane="tree"] ul.scroll');
+  await marked("the rules count on the bar", '.bar [data-tool="rules"] .st');
+  assert.equal(await sum.evaluate((e) => getComputedStyle(e).textDecorationStyle), "dotted", "seen without colour");
+  assert.deepEqual(await sum.boundingBox(), at, "and nothing moved");
+  for (const [tool, tab] of [["cutlist", "Cut list"], ["cutlist", "Parts"], ["cutlist", "Checks"], ["cutlist", "Shop rules"]] as const) {
+    if (tab === "Cut list") await use(p, tool);
+    else await p.locator(".tabrow button").getByText(tab, { exact: true }).click();
+    await marked(tab, '[data-pane="panel"] .counted');
+  }
+  await use(p, "job");
+  for (const tile of ["laser", "cuts", "rules"]) await marked(`the whole job's ${tile} tile`, `.t-${tile} .note`);
+  await marked("the whole job's laser parts", ".t-laser .scroll");
+  await marked("the whole job's cut list", ".t-cuts .counted");
+  await p.evaluate(() => (window as unknown as { letGo: () => void }).letGo());
+  await p.locator('.nx [aria-busy="true"]').first().waitFor({ state: "detached" });
+  await p.getByRole("button", { name: "Model", exact: true }).click();
+  await done(p, 2);
+  assert.equal(await sum.textContent(), was, "the flange is back, with its weight");
+  assert.equal(await p.locator('.nx [aria-busy="true"]').count(), 0, "and nothing is marked any more");
+  await who.close();
+});

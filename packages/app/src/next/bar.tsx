@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import type { Ctx } from "../state.tsx";
 import { Icon, Mark } from "./icons.tsx";
 import { ROWS } from "./keep.ts";
-import { ruleTally } from "./lists.tsx";
+import { behind, ruleTally } from "./lists.tsx";
 import type { Screen } from "./screen.ts";
 import { BAR, mark, pressTool, SPACES, tool, type Tool } from "./tools.tsx";
 
@@ -19,7 +19,7 @@ function ToolButton({ id, c, s }: { id: string; c: Ctx; s: Screen }) {
   const tally = id === "rules" ? ruleTally(c) ?? (c.solids.length ? null : { state: "", text: "\u25CB no rules" }) : null;
   return (
     <button class={`tool${on ? " on" : ""}${m ? ` ${m === "later" ? "soon" : "old"}` : ""}`} data-tool={id} aria-pressed={t.on && !!on} title={says(t)} onClick={() => pressTool(t, c, s)}>
-      {tally ? <span class="two"><Icon name={t.icon} /><span class={`st ${tally.state}`}>{tally.text}</span></span> : <Icon name={t.icon} />}
+      {tally ? <span class="two"><Icon name={t.icon} /><span class={`st ${tally.state}`} aria-busy={behind(c)}>{tally.text}</span></span> : <Icon name={t.icon} />}
       <span>{t.short ?? t.name}</span>{m && <small>{m}</small>}
     </button>
   );

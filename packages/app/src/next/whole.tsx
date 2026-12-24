@@ -8,15 +8,15 @@ import { sheetLoops } from "@gerarden-cad/geom";
 import type { Ctx } from "../state.tsx";
 import { answerOf, UNREACHABLE } from "../words.ts";
 import { path } from "./marks.tsx";
-import { Checks, Cut, Rules, ruleTally } from "./lists.tsx";
+import { behind, Checks, Cut, Rules, ruleTally } from "./lists.tsx";
 import type { P2 } from "./page.ts";
 import type { Screen } from "./screen.ts";
 
 const NO_SOLIDS = "Modelled solids are not in the shop files yet.";
 type Made = { ok: true; dir: string; files: string[]; notes?: string[] };
 
-const Tile = ({ id, name, note, children }: { id: string; name: string; note?: ComponentChildren; children?: ComponentChildren }) =>
-  <section class={`tile t-${id}`} aria-label={name}><div class="cap"><h2>{name}</h2><span class="note">{note}</span></div>{children}</section>;
+const Tile = ({ id, name, note, busy, children }: { id: string; name: string; note?: ComponentChildren; busy?: true | undefined; children?: ComponentChildren }) =>
+  <section class={`tile t-${id}`} aria-label={name}><div class="cap"><h2>{name}</h2><span class="note" aria-busy={busy}>{note}</span></div>{children}</section>;
 
 /** One laser part, its real outline and holes, turned so that up is up. */
 function Outline({ p }: { p: Parameters<typeof sheetLoops>[0] }) {
@@ -48,8 +48,8 @@ export function Whole({ c, s }: { c: Ctx; s: Screen }) {
   return (
     <div class="whole" role="group" aria-label="Whole job">
       <Tile id="model" name="Model" note={c.solids.length ? "Pick a part to see its tools" : ""}>{back && <p class="back" role="status">The timeline is rolled back to step {back.at}. {working ? "Working out the whole design." : "This is the whole design."}</p>}</Tile>
-      <Tile id="laser" name="Laser" note={laser.length ? `${laser.reduce((n, x) => n + x.qty, 0)} cut from sheet` : ""}>
-        <div class="scroll">{laser.length > 0 && <ul class="sheets">{laser.map((x) => { const p = sheets.get(x.ids[0]!); return <li>{p && "w" in p && <Outline p={p as never} />}<b>{x.where}</b><span class="mono">{x.sizeText}</span><span>{x.material}{x.qty > 1 ? `, ${x.qty} off` : ""}</span></li>; })}</ul>}
+      <Tile id="laser" name="Laser" busy={behind(c)} note={laser.length ? `${laser.reduce((n, x) => n + x.qty, 0)} cut from sheet` : ""}>
+        <div class="scroll counted" aria-busy={behind(c)}>{laser.length > 0 && <ul class="sheets">{laser.map((x) => { const p = sheets.get(x.ids[0]!); return <li>{p && "w" in p && <Outline p={p as never} />}<b>{x.where}</b><span class="mono">{x.sizeText}</span><span>{x.material}{x.qty > 1 ? `, ${x.qty} off` : ""}</span></li>; })}</ul>}
           {!laser.length && <p class="fine">Nothing in this design is cut from sheet yet.</p>}{solids && <p class="fine">{NO_SOLIDS}</p>}{list(/\.dxf$/i)}{laser.length > 0 && offer}</div>
         <div class="end"><button class="soon" onClick={() => s.say("Sending to a machine comes later. The laser files are made here and carried over.")}>Send to the laser</button><span class="note">Comes later</span></div>
       </Tile>
@@ -57,8 +57,8 @@ export function Whole({ c, s }: { c: Ctx; s: Screen }) {
         <div class="scroll">{list(/\.pdf$/i) || <p>{c.solids.length ? "The shop drawings are made with the shop files, from a saved version." : "The drawings come with the first part."}</p>}{offer}{solids && <p class="fine">{NO_SOLIDS}</p>}{files?.notes?.map((n) => <p class="fine">{n}</p>)}
           <p class="fine">Drawings that follow the model on this page come later.</p></div>
       </Tile>
-      <Tile id="cuts" name="Cut list" note={cut && c.solids.length ? weightText(cut.weightLb, cut.solids, false) : ""}><div class="scroll"><Cut c={c} /></div></Tile>
-      <Tile id="rules" name="Shop rules" note={tally && <span class={`st ${tally.state}`}>{tally.text}{tally.state === "pass" ? " pass" : ""}</span>}><div class="scroll"><Rules c={c} plain={!!tally} /><h3>Checks</h3><Checks c={c} /></div></Tile>
+      <Tile id="cuts" name="Cut list" busy={behind(c)} note={cut && c.solids.length ? weightText(cut.weightLb, cut.solids, false) : ""}><div class="scroll"><Cut c={c} /></div></Tile>
+      <Tile id="rules" name="Shop rules" busy={behind(c)} note={tally && <span class={`st ${tally.state}`}>{tally.text}{tally.state === "pass" ? " pass" : ""}</span>}><div class="scroll"><Rules c={c} plain={!!tally} /><h3>Checks</h3><Checks c={c} /></div></Tile>
       <Tile id="strength" name="Strength" note="Comes later"><p class="fine">How a piece bends under a load. Nothing is worked out yet.</p></Tile>
     </div>
   );

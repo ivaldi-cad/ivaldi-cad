@@ -99,9 +99,9 @@ export async function drag(p: Page, from: { x: number; y: number }, dx: number, 
 }
 export const near = (saw: number, want: number, off: number, what: string) => assert.ok(Math.abs(saw - want) <= off, `${what}: ${saw}, and ${want} was meant`);
 
-/** Every step of the timeline by name and by how it stands, once all of them are built and no tool is open. */
+/** Every step of the timeline by name and by how it stands, once all of them are built, no tool is open and no weight or count is still the last piece's. */
 export async function done(p: Page, n: number): Promise<string[]> {
-  await p.waitForFunction((n) => { const all = [...document.querySelectorAll<HTMLElement>(".rule [data-step]")]; return all.length === n && all.every((e) => e.dataset.state === "built") && !document.querySelector(".rule [data-making], .floats"); }, n);
+  await p.waitForFunction((n) => { const all = [...document.querySelectorAll<HTMLElement>(".rule [data-step]")]; return all.length === n && all.every((e) => e.dataset.state === "built") && !document.querySelector('.rule [data-making], .floats, .nx [aria-busy="true"]'); }, n);
   await frames(p);
   return p.locator(".rule [data-step]").evaluateAll((all) => all.map((e) => `${e.querySelector("b")!.textContent} ${e.querySelector(".mono")!.textContent}`));
 }
