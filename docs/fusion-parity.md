@@ -37,7 +37,7 @@ The counts on the roadmap page come from these tables. `tests/roadmap.test.mjs` 
 | Push out or spin a sketch into a part that is counted, weighed and checked | Extrude, Revolve | 2.8 |
 | Drill plain, counterbored and countersunk holes | Hole | today |
 | Tap a hole and call out its thread | Hole, with a thread chosen | 4.10 |
-| Join, cut or overlap two shapes | Combine | 2.2 |
+| Join, cut or overlap two shapes | Combine | today |
 | Repeat or mirror a feature or a part | Rectangular Pattern, Circular Pattern, Mirror | 2.3 |
 | Repeat along a path or over a face | Pattern on Path, Geometric Pattern | 6.2 |
 | Hollow, taper or scale any shape | Shell, Draft, Scale | 6.2 |
