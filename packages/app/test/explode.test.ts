@@ -203,6 +203,17 @@ test("the top comes off first and goes up; a console's doors go out the front, a
   assert.equal(bed.plan.order[0], "Slats and Spine");
 });
 
+test("side panels come out in layers: faces level but for a rounding hair are one layer, and a thin part inside never overtakes", () => {
+  const sides = (id: string, x0: number, x1: number): Item[] => [{ id: `${id}L`, assembly: "Side Panels", box: [x0, 0, 0, x1, 9, 9] }, { id: `${id}R`, assembly: "Side Panels", box: [60 - x1, 0, 0, 60 - x0, 9, 9] }];
+  const plan = planExplode([...sides("angle", 2, 3), ...sides("hair", 2 + 1e-9, 3), ...sides("plank", 2.125, 2.875), ...sides("strap", 2.875, 3)], "front");
+  const went = (id: string) => at(plan, id, 1)[0], g = 0.08 * 56;
+  assert.deepEqual([went("hairL"), went("hairR")], [went("angleL"), went("angleR")]);
+  // The strap past its own 1/8, the plank a gap outside it, the angle a gap outside the plank, whose face it stood 7/8 behind.
+  for (const [id, far] of [["strap", 0.125 + g], ["plank", 0.125 + 2 * g], ["angle", 1 + 3 * g]] as const) {
+    assert.ok(Math.abs(went(`${id}L`) + far) < 1e-6 && Math.abs(went(`${id}R`) - far) < 1e-6, `${id}: ${went(`${id}L`)}, ${went(`${id}R`)}, not ${far}`);
+  }
+});
+
 test("an assembly with something in its way stays put, whatever it is called, and the rest still comes off round it", () => {
   const frame: Item = { id: "f", assembly: "Frame", box: [0, 0, 0, 40, 20, 30] }, top: Item = { id: "t", assembly: "Top", box: [0, 0, 30, 40, 20, 31] };
   const door: Item = { id: "d", assembly: "Doors", box: [5, -1, 5, 35, 0, 25] }, over: Item = { id: "o", assembly: "Drawn", box: [10, 10, 33, 12, 12, 40] };
