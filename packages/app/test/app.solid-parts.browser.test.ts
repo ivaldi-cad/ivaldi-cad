@@ -126,3 +126,25 @@ test("two blocks that do not touch, a failed Join: a material the Join refuses i
   assert.deepEqual(thrown, []);
   await p.close();
 });
+
+test("an answer that names no solid, for a design with one: the block stays, not weighed and not checked, until it is named", async () => {
+  const p = await open();
+  let body: string | undefined = JSON.stringify({ ok: true, solids: [] });
+  await p.route("**/api/solids", (r) => (body === undefined ? r.continue() : r.fulfill({ contentType: "application/json", body })));
+  const pick = (v: string) => p.getByLabel("Design", { exact: true }).selectOption({ label: `Shop Stock: Group Foot ${v} (saved)` });
+  const blockStays = async (v: string) => {
+    const answered = p.waitForResponse("**/api/solids");
+    await pick(v);
+    await answered;
+    await p.waitForTimeout(300); // the answer is taken in after it comes; before it, the same words show
+    assert.match((await p.locator(".meta").textContent())!, /^2 parts, 0\.54 lb, 1 solid not weighed/);
+    assert.equal(await p.locator(".badge").textContent(), "1 solid not checked yet");
+  };
+  await blockStays("v1");
+  body = JSON.stringify({ ok: true });
+  await blockStays("v2");
+  body = undefined;
+  await pick("v1");
+  await meta(p, "2 parts, 7.35 lb");
+  await p.close();
+});

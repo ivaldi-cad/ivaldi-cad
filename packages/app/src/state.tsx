@@ -863,16 +863,20 @@ export function useApp() {
   const look = (on: boolean) => { quickRef.current = on; setQuick(on); viewer.current?.quick(on); };
   const part = model?.parts.find((p) => p.id === selected);
   const bad = model?.checks.filter((c) => c.state === "FAIL" || c.state === "SKIP").length ?? 0;
-  // The solids the checks do not cover. The server's answer knows when a Combine did not work, so its tool is still there;
-  // until it comes, and in the preview page with no server, the drawn list says.
-  const solidNames = ({ committed }: typeof modelled, listed: string[]) =>
-    committed && !committed.error ? committed.parts.filter(isModelled).map((p) => p.name) : listed;
+  // The solids the checks do not cover: those the server's answer names, for it knows which a Combine used up, and any of
+  // the drawn list it says nothing of. Until it comes, and in the preview page with no server, the drawn list says.
+  const answered = ({ committed }: typeof modelled) => (committed && !committed.error ? committed.parts.filter(isModelled) : []);
+  const solidNames = (m: typeof modelled, listed: string[]) => {
+    const parts = answered(m), said = new Set(parts.flatMap((p) => [p, ...(p.consumed ?? [])].map((h) => h.name)));
+    return [...parts.map((p) => p.name), ...listed.filter((n) => !said.has(n))];
+  };
   const unchecked = solidNames(modelled, model?.solids ?? []);
-  // Step 2.8b: the solids as parts, weighed from the server's answer; until it comes each says it is not weighed yet.
-  const solidRows: SolidPart[] = !model ? [] : modelled.committed && !modelled.committed.error
-    ? modelled.committed.parts.filter(isModelled).map((p) => solidPart(p.name, materialOf((drawn as DrawnStep[]).find((d) => d.name === p.name)),
-      { name: p.name, volume: p.mesh.indices.length ? p.volume : null, box: p.box?.length ? p.box as unknown as Box : null }))
-    : model.cut.solids ?? [];
+  // Step 2.8b: the solids as parts, weighed from the server's answer; one it has not named says it is not weighed yet.
+  const solidRows: SolidPart[] = !model ? [] : unchecked.map((name) => {
+    const p = answered(modelled).find((x) => x.name === name);
+    return solidPart(name, materialOf((drawn as DrawnStep[]).find((d) => d.name === name)),
+      p && { name, volume: p.mesh.indices.length ? p.volume : null, box: p.box?.length ? p.box as unknown as Box : null });
+  });
   const cut = model && { ...model.cut, solids: solidRows.length ? solidRows : undefined, weightLb: model.cut.weightLb - solidsWeight(model.cut.solids ?? []) + solidsWeight(solidRows) };
   const solidPicked = solidRows.find((s) => s.id === selected);
   // What the tree and the view can hide: the parts cut from stock, then the solids.
