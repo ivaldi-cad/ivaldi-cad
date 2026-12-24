@@ -60,13 +60,14 @@ export function Timeline({ c }: { c: Ctx }) {
             const bend = sheet?.shape === "sheet" ? sheet.sheetMetal?.flat.bends.find(({ edge }) => edge === currentFlange?.edge) : undefined;
             const folded = sheet && c.modelled.folded?.some((part) => part.mesh.id === sheet.id);
             const bendNote = sheet?.shape === "sheet" ? sheet.sheetMetal?.bendNote : undefined;
+            const noFile = d.kind === "bought" && !d.off && committed?.parts.find((p) => p.name === d.name)?.unbuilt;
             const foldStatus = folded ? `Folded preview. ${bendNote ?? ""}`
               : c.modelled.pending ? "Building folded preview."
               : "The folded shape is unavailable in the preview. Use the timeline marker to inspect the part before the bend.";
             return d.kind === "sketch"
               ? <li {...mark} class={`step drawn sketch-step ${state}${later ? " later" : ""}`} title={`${why}Sketch on the ${d.plane}: ${Object.keys(d.points).length} points; open the Sketch tab to edit`}><Icon name="sketch" />Sketch: {d.name}</li>
               : d.kind === "bought"
-              ? <li {...mark} class={`step drawn ${state}${later ? " later" : ""}`} title={`${why}Bought, from the file ${d.file.name}`}><Icon name="plate" />Bought: {d.name}</li>
+              ? <li {...mark} class={`step drawn ${state}${later ? " later" : ""}`} title={`${why}Bought, from the file ${d.file.name}${noFile ? `: ${noFile}` : ""}`}><Icon name="plate" />Bought: {d.name}{noFile ? " (waiting for its file)" : ""}</li>
               : solid
               ? <li><button {...mark} class={solidClass} disabled={drawHeld || d.off} title={`${why}${solidTitle(d)}; click to edit`} onClick={() => { setMarker(null); openSolid(d); }}><Icon name="plate" />{solidText}</button></li>
               : d.kind === "plate"

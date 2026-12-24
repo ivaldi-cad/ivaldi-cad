@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Refusal } from "@gerarden-cad/core";
+import { backupAll } from "../src/journal.ts";
 import { backUpKept, fingerprint, keep, keptAt, readKept } from "../src/kept.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-kept-")), dir = path.join(root, "data"), backup = path.join(root, "backup");
@@ -46,4 +47,18 @@ test("the backup gets the same copy, once, never over another; a backup that can
   assert.equal(missed.ok, false);
   assert.match(missed.message, /^It is kept on this computer, but could not be copied to the backup folder/);
   assert.deepEqual(read(), bytes);
+});
+
+test("backing up every job also copies the kept files an earlier backup missed; one that was changed is named and never takes the place of the good one", () => {
+  const dir = path.join(root, "all"), backup = path.join(root, "all backup"), good = keep(bytes, "step", dir).file;
+  const other = keep(new Uint8Array(Buffer.from("a sketch")), "dxf", dir).file;
+  fs.writeFileSync(`${good}.changed-00000000`, "an older one, moved aside");
+  assert.deepEqual(backupAll(dir, backup), { copied: 0, files: 2, failed: [] });
+  assert.deepEqual(names(backup).sort(), [path.basename(good), path.basename(other)].sort());
+  fs.writeFileSync(good, "another part");
+  const r = backupAll(dir, backup);
+  assert.deepEqual([r.files, r.failed.length], [1, 1]);
+  assert.match(r.failed[0]!, new RegExp(`${path.basename(good)} was changed after it was kept, so it was not copied`));
+  assert.deepEqual(new Uint8Array(fs.readFileSync(path.join(backup, "files", path.basename(good)))), bytes);
+  assert.equal(names(backup).length, 2);
 });

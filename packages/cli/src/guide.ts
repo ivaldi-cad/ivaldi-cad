@@ -159,6 +159,7 @@ export const COMMANDS: Record<string, CommandInfo> = {
       "weight= is pounds each. material= works the weight out from the part's real volume (steel, aluminum, stainless steel, pine and the other woods). With neither, its weight is not known, and the total says so.",
       "A DXF comes in as a sketch on plane= (front unless given) with its corner at at=. Lines, arcs, circles and polylines come in; text, hatches, splines and the rest are left out and counted.",
       "A copy of the file is kept in the data folder under its fingerprint, and the design names it, so the first file may be deleted. Moving a design to another computer, take that copy along: without it the part is named as missing and nothing else changes.",
+      "The checks try a bought part's real shape against the parts and solids around it. A body of over 1000 faces is not tried, nor is anything left when the tries pass 15 seconds, nor a part with a bad surface: it reads as not checked, with the reason, never as a pass.", // CAD: the limits of server solid-checks.ts
       "At most 10 MB; a STEP of 3000 faces and 200 solids, a DXF of about 300 joined lines or 200 circles; and 10 seconds. A file that is over, broken, cut off or not what its name says is refused in plain words and nothing is written.", // CAD: the limits of brep step-in.ts and dxf-in.ts
       WHO,
     ],
@@ -183,7 +184,7 @@ export const COMMANDS: Record<string, CommandInfo> = {
     usage: "ivaldi check <design.json>",
     options: [],
     details: [
-      "Exit code 0 when every check passes, 1 when any check fails or skips (SKIP fails a release) or a modelled solid could not be checked (it is named with the reason, and the answer is INCOMPLETE, never a pass), 2 when the design cannot be built (a refusal).",
+      "Exit code 0 when every check passes, 1 when any check fails or skips (SKIP fails a release) or a modelled solid or bought part could not be checked (it is named with the reason, and the answer is INCOMPLETE, never a pass), 2 when the design cannot be built (a refusal).",
       "It reads only: nothing is recorded.",
     ],
     examples: ['ivaldi check "Bed King 80x85 v2.json" --json'],
@@ -228,7 +229,7 @@ export const COMMANDS: Record<string, CommandInfo> = {
     usage: "ivaldi price <design.json>[:qty]",
     options: [],
     details: [
-      "The only command that shows money. It says PLACEHOLDER where a rate is not real yet. Where a rate is missing it says INCOMPLETE, names each one, gives no total, price or margin, and exits 1. A modelled solid has no price yet: it is named and the answer is INCOMPLETE the same way.",
+      "The only command that shows money. It says PLACEHOLDER where a rate is not real yet. Where a rate is missing it says INCOMPLETE, names each one, gives no total, price or margin, and exits 1. A modelled solid, or a part from a supplier's file, has no price yet: it is named and the answer is INCOMPLETE the same way.",
       "Steel is priced on the whole sticks (and strap blanks) the saw list pulls for one piece, not on the length of the cuts.",
       "Anything with a price on it that leaves the company goes through the quote gate first.",
     ],
@@ -240,7 +241,7 @@ export const COMMANDS: Record<string, CommandInfo> = {
     options: ["--by", "--why", "--set"],
     details: [
       "The design version is recorded first (once); a new version also gets its check result recorded.",
-      "backup copies every job record to the company Drive (each entry is also copied as it is made).",
+      "backup copies every job record, and every kept copy of a file opened from outside, to the company Drive (each is also copied as it is made).",
       "The job record never keeps money.",
     ],
     examples: ['ivaldi record correction "Bed King 80x85 v1 r2.json" --by Brandon --why "Footboard posts 1/8 short"'],

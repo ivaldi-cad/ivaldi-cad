@@ -810,7 +810,7 @@ async function recordCmd(a: Args): Promise<Answer> {
     const to = backupDir(dataDir());
     if (!to) return { json: { copied: 0, to: null }, text: "This data folder has no backup folder (IVALDI_BACKUP is off, or IVALDI_DATA points elsewhere). Nothing copied." };
     const r = backupAll(dataDir(), to);
-    return { exit: r.failed.length ? 1 : 0, json: { copied: r.copied, to, failed: r.failed }, text: [`Copied ${r.copied} job record${r.copied === 1 ? "" : "s"} to ${to}.`, ...r.failed].join("\n") };
+    return { exit: r.failed.length ? 1 : 0, json: { copied: r.copied, files: r.files, to, failed: r.failed }, text: [`Copied ${r.copied} job record${r.copied === 1 ? "" : "s"}${r.files ? ` and ${r.files} file${r.files === 1 ? "" : "s"} opened from outside` : ""} to ${to}.`, ...r.failed].join("\n") };
   }
   if (kind !== undefined && !KINDS.includes(kind)) throw new Refusal(`"${kind}" is not something ivaldi records. Kinds: ${KINDS.join(", ")}, or backup.`);
   positional(a, 2, 2);

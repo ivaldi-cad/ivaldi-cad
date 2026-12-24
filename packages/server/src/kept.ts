@@ -36,11 +36,22 @@ export function keep(bytes: Uint8Array, kind: FileKind, dir = dataDir()): { file
   return { file, undo: () => { if (made) fs.rmSync(file, { force: true }); } };
 }
 
+/** The kept copies in a data folder. A changed one that was moved aside is not one. */
+export const keptIn = (dir = dataDir()): string[] => {
+  const folder = path.join(dir, "files");
+  return fs.existsSync(folder) ? fs.readdirSync(folder).filter((n) => /^[0-9a-f]{64}\.(step|dxf)$/.test(n)).sort().map((n) => path.join(folder, n)) : []; // CAD: the letters in a fingerprint
+};
+
 /** Copies a kept copy to the backup folder, as the job record is: once, and never over another. A miss loses nothing here. */
 export function backUpKept(file: string, backup = backupDir(path.dirname(path.dirname(file)))): Backup {
   if (!backup) return { ok: true, message: "There is no backup folder, so it is kept on this computer only." };
   const copy = path.join(backup, "files", path.basename(file));
-  try { place(copy, fs.readFileSync(file)); return { ok: true, message: `Backed up to ${copy}.` }; } catch (e) {
+  try {
+    const bytes = fs.readFileSync(file);
+    if (fingerprint(bytes) !== path.parse(file).name) return { ok: false, message: `The kept file ${path.basename(file)} was changed after it was kept, so it was not copied to the backup folder.` };
+    place(copy, bytes);
+    return { ok: true, message: `Backed up to ${copy}.` };
+  } catch (e) {
     return { ok: false, message: `It is kept on this computer, but could not be copied to the backup folder ${backup} (${(e as Error).message}).` };
   }
 }
