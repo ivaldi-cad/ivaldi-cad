@@ -1,9 +1,9 @@
 // Solid features as data (E1 to E3, docs/V1.md): every operation is replicad's own (extrude, revolve, loft, sweep,
 // fillet, chamfer, shell, fuse, cut, intersect, rotate, mirror). This file only turns a stored feature list into calls,
 // so the timeline (D6) can keep, edit and replay it, and says in plain words when OCCT refuses a step.
-import { Plane, Vector, Solid, cast, draw, drawCircle, getOC, importSTEP, isShape3D, measureVolume, type EdgeFinder, type Sketch, type Drawing, type Shape3D } from "replicad";
+import { FaceFinder, Plane, Vector, Solid, cast, draw, drawCircle, getOC, importSTEP, isShape3D, measureVolume, type EdgeFinder, type Sketch, type Drawing, type Shape3D } from "replicad";
 import type { DrawnHoleStep, Seg, Vec3 } from "@gerarden-cad/core";
-import { BOX_CLEARANCE, Refusal, RECTANGLE_EDGE_COUNT, checkDrillRow, checkHoleMirror, cross, shellCavity, type DrawnShell } from "@gerarden-cad/core";
+import { BOX_CLEARANCE, Refusal, fraction, RECTANGLE_EDGE_COUNT, checkDrillRow, checkHoleMirror, cross, shellCavity, type DrawnShell } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
 
 type Pt = [number, number];
@@ -57,6 +57,16 @@ function copiesOf(tool: Shape3D, f: Pattern): Shape3D[] {
   if (c && "circle" in c) out = Array.from({ length: c.circle.n }, (_, i) => tool.clone().rotate((c.circle.angle ?? 360) / c.circle.n * i, [...c.circle.origin], [...c.circle.axis]));
   if (f.mirror) out = out.flatMap((t) => [t, t.clone().mirror([...f.mirror!.normal], [...f.mirror!.origin])]);
   return out;
+}
+
+/** An outline's points a hair off its centre line, put on it: turned as drawn they leave a pinhole the modeller cannot close. */
+function onAxis(r: Region, { origin: [ox, oy], dir: [dx, dy] }: { origin: Pt; dir: Pt }): Region {
+  const put = ([x, y]: readonly [number, number]): [number, number] => {
+    const off = ((x - ox) * dy - (y - oy) * dx) / (dx * dx + dy * dy);
+    return Math.abs(off) * Math.hypot(dx, dy) <= distanceTolerance ? [x - off * dy, y + off * dx] : [x, y];
+  };
+  const fix = (p: Profile): Profile => ("loop" in p ? { loop: p.loop.map((g) => ({ ...g, a: put(g.a), b: put(g.b) })) } : p);
+  return { outer: fix(r.outer), holes: r.holes?.map(fix) };
 }
 
 const edgesOf = (s: LegacyEdgeSel) => (s === "all" ? undefined : "dir" in s ? (e: EdgeFinder) => e.inDirection(s.dir) : (e: EdgeFinder) => e.inPlane(s.plane, s.at));
@@ -119,15 +129,36 @@ function shellBox(body: Shape3D, open: DrawnShell["open"], thickness: number): S
   const expected = original - cavity;
   const result = body.shell(thickness, finder => finder.inList([face]));
   const volume = measureVolume(result);
-  if (result.solids.length !== 1 || result.faces.length !== SHELL_FACE_COUNT || !isValid(result) || !(volume > 0 && volume < original) ||
+  if (result.faces.length !== SHELL_FACE_COUNT || !(volume > 0 && volume < original) ||
       Math.abs(volume - expected) > SHELL_VOLUME_TOLERANCE * Math.max(1, expected)) {
-    throw new Error("Shell did not produce one valid solid with the requested wall thickness.");
+    throw new Error("Shell did not leave the requested wall thickness.");
   }
   return result;
 }
 
+const SIXTEENTHS = 16;
+/** The next size down that does fit, found by building it, halving the gap each time. */
+function largestFit(body: Shape3D, size: number, dress: (d: number) => Shape3D): string {
+  const [lo, hi] = body.boundingBox.bounds;
+  let fits = 0, fails = Math.ceil(Math.min(size, Math.max(...hi.map((v, k) => v - lo[k]!))) * SIXTEENTHS);
+  // shortcut: a part of over 60 edges gets no size, because each try can take a second; raise it when rounds build faster.
+  if (body.edges.length > 60 || fails < 2) return TRY.fillet;
+  while (fails - fits > 1) {
+    const mid = Math.floor((fits + fails) / 2);
+    try { dress(mid / SIXTEENTHS); fits = mid; } catch { fails = mid; }
+  }
+  return fits ? `The largest that fits, to 1/16 in, is ${fraction(fits / SIXTEENTHS)} in.` : "Not even 1/16 in fits: an edge picked may be smooth already. Pick other edges.";
+}
+
 function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selector: EdgeSel): Shape3D {
-  if (selector === "all" || !("straightAxis" in selector)) return body[op](size, edgesOf(selector));
+  if (selector === "all" || !("straightAxis" in selector)) {
+    if (!(size > 0)) throw new Refusal(`a ${op} needs a size above 0.`);
+    const dress = (d: number) => checked(body, body[op](d, edgesOf(selector)), { op, r: d, d, edges: selector });
+    try { return dress(size); } catch (e) {
+      if (e instanceof Error && !(e instanceof Refusal)) throw e;
+    }
+    throw new Refusal(`a ${op} of ${size} in does not fit on every edge picked. ${largestFit(body, size, dress)}`);
+  }
   const unsupported = "Straight axis groups require a rectangular box solid.";
   const { edges } = boxGeometry(body, unsupported);
   const axis = selector.straightAxis;
@@ -146,8 +177,6 @@ function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selec
   // Save each supporting line before the finder takes ownership of the selected edges.
   const lines = selected.map((edge) => ({ point: edge.startPoint, tangent: edge.tangentAt(EDGE_MIDPOINT).normalized() }));
   const result = body[op](size, (finder) => finder.inList(selected));
-  // Replicad can return the one dressed solid wrapped in a compound.
-  if (result.solids.length !== 1 || !isValid(result)) throw new Error("The straight axis group did not produce a valid solid.");
   const retained = result.edges.some((edge) => {
     if (edge.geomType !== "LINE") return false;
     const start = edge.startPoint, end = edge.endPoint;
@@ -159,7 +188,7 @@ function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selec
   return result;
 }
 
-function drillRow(body: Shape3D, f: Extract<Feature, { op: "drill" }>, i: number): Shape3D {
+function drillRow(body: Shape3D, f: Extract<Feature, { op: "drill" }>): Shape3D {
   checkDrillRow("Hole row", f.copies, f.circles.length, f.depth, f.plane.normal);
   const { x, y, d } = f.circles[0]!;
   if (!Number.isFinite(d) || d <= 0) throw new Error("A hole row needs a finite diameter above 0.");
@@ -179,12 +208,12 @@ function drillRow(body: Shape3D, f: Extract<Feature, { op: "drill" }>, i: number
       if (!(offset - j * advance > d / 2 + distanceTolerance)) throw new Error(`Hole row instance ${j + 1} touches an edge, clips or misses the target.`);
     }
   }
-  const result = applyStep(body, { op: "hole", plane: f.plane, x, y, d, depth: "through", copies: f.copies }, i);
+  const result = copiesOf(holeTool(() => body, f.plane, x, y, d, "through"), { copies: f.copies }).reduce((b, t) => b.cut(t), body);
   const thickness = Math.abs(ends[0]!.face.center.sub(ends[1]!.face.center).dot(axis));
   const expected = n * Math.PI * (d / 2) ** 2 * thickness;
   const removed = measureVolume(body) - measureVolume(result);
-  if (result.solids.length !== 1 || !isValid(result) || !(Math.abs(removed - expected) <= expected * 1e-7)) { // CAD: relative cut volume tolerance
-    throw new Error("The hole row did not cut every through hole in one valid solid.");
+  if (!(Math.abs(removed - expected) <= expected * 1e-7)) { // CAD: relative cut volume tolerance
+    throw new Error("The hole row did not cut every through hole.");
   }
   return result;
 }
@@ -219,6 +248,14 @@ function mirroredCircles(body: Shape3D, drill: Extract<Feature, { op: "drill" }>
   }
   return pair;
 }
+
+const volumes = new WeakMap<Shape3D, number>();
+/** A solid's volume, measured once: each step's result is the next step's start, and a part with many holes takes a while. */
+const volumeIn = (s: Shape3D) => {
+  let v = volumes.get(s);
+  if (v === undefined) volumes.set(s, v = measureVolume(s));
+  return v;
+};
 
 const NO_CUT_IN3 = 1e-9; // CAD: ignore volume noise in a non-intersecting cut (cubic inches)
 
@@ -292,34 +329,114 @@ function cutClear<C extends { x: number; y: number; d: number }>(body: Shape3D, 
   }
 }
 
-/** Join, cut or intersect two solids with the kernel's own operation. Anything but one whole solid of the right volume is refused. */
+/** Join, cut or intersect two solids with the kernel's own operation. A change of nothing or of the wrong volume is refused; checked() looks at what is left. */
 function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: Exclude<Mode, "new">): Shape3D {
-  const kept = measureVolume(target), used = measureVolume(tool), common = target.intersect(tool), overlap = measureVolume(common);
+  const kept = volumeIn(target), used = volumeIn(tool), common = target.intersect(tool), overlap = measureVolume(common);
   const apart = !(overlap > 1e-9); // CAD: a volume under a billionth of a cubic inch is no overlap
   if (apart && mode === "cut") throw new Refusal(`${toolName} does not overlap the part it cuts, so nothing would be taken out. Move one until they overlap.`);
   if (apart && mode === "intersect") throw new Refusal(`${toolName} does not overlap the part, so keeping only what they share leaves nothing. Move one until they overlap.`);
-  const result = mode === "join" ? target.fuse(tool) : mode === "cut" ? target.cut(tool) : common;
-  const [solid, ...others] = result.solids;
-  if (!solid) throw new Refusal(`the ${mode} leaves nothing: ${toolName} covers the whole part. Swap the two, or make ${toolName} smaller.`);
-  if (others.length) {
-    throw new Refusal(apart ? `${toolName} does not touch the part along a face, so they cannot be one part. Move one until they meet or overlap.`
-      : `the ${mode} leaves ${others.length + 1} separate pieces, and a part must be one piece. Move or resize one of the two.`);
-  }
+  const made = mode === "join" ? target.fuse(tool) : mode === "cut" ? target.cut(tool) : common;
+  const result = made.solids.length === 1 ? made.solids[0]! : made;
   // Two operations must agree. Take the measured change first: added to a big volume, a small overlap is lost in rounding.
-  const volume = measureVolume(solid);
+  const volume = volumeIn(result);
   const [got, expected] = mode === "join" ? [volume - kept, used - overlap] : [kept - (mode === "cut" ? volume : measureVolume(target.cut(tool))), overlap];
   const noise = 1e-14 * (mode === "join" ? Math.max(kept, used) : kept); // CAD: relative rounding in a measured volume
   const curved = 1e-4 * Math.min(kept, used); // CAD: relative error the kernel leaves where two curved faces cross
   // Under half the change, so a result that did not change never passes. A join may add nothing: the tool can be wholly inside.
   const limit = mode === "join" && expected <= noise ? curved : Math.min(curved, expected / 2);
   if (limit < noise) throw new Refusal(`one of the two solids, or what they share, is too small beside the other to check the ${mode}. Resize or move one of the two.`);
-  if (!isValid(solid) || !(Math.abs(got - expected) <= limit)) throw new Refusal(`the ${mode} did not produce one valid solid of the expected volume.`);
+  if (!(Math.abs(got - expected) <= limit)) throw new Refusal(`the ${mode} did not produce one valid solid of the expected volume.`);
+  return result;
+}
+
+/** What to try when a step does not come out, by its kind. */
+const TRY: Record<Feature["op"], string> = {
+  combine: "Move or resize one of the two.",
+  extrude: "Check the outline and the distance.",
+  revolve: "Keep the whole outline on one side of its centre line.",
+  hole: "Move the hole or change its size.",
+  drill: "Move the holes or change their size.",
+  loft: "Put the sections in order, each on a plane of its own.",
+  sweep: "Use wider bends or a smaller outline, and keep the path clear of itself.",
+  fillet: "Try a smaller size or other edges.",
+  chamfer: "Try a smaller size or other edges.",
+  shell: "Use a thinner wall.",
+};
+
+/**
+ * The one check on what every step made (roadmap step 2.23): one valid solid, with something in it, its volume moved the way
+ * the step says. A round or bevel may go either way, because one on an inside corner adds.
+ */
+function checked(prior: Shape3D | null, made: Shape3D, f: Feature, toolName = "the new shape"): Shape3D {
+  const [solid, ...others] = made.solids, mode = "mode" in f ? f.mode : f.op;
+  if (!solid) throw new Refusal(`the ${mode} leaves nothing: ${toolName} covers the whole part. ${f.op === "combine" ? "Swap the two" : "Move it"}, or make it smaller.`);
+  if (others.length) {
+    throw new Refusal(mode === "join" ? `${toolName} does not touch the part along a face, so they cannot be one part. Move one until they meet or overlap.`
+      : `the ${mode === "new" ? f.op : mode} leaves ${others.length + 1} separate pieces, and a part must be one piece. ${TRY[f.op]}`);
+  }
+  const volume = volumeIn(solid);
+  if (!(volume > 0) || !isValid(solid)) throw new Refusal(`the ${f.op} did not produce one valid solid. ${TRY[f.op]}`);
+  if (!prior) return solid;
+  const moved = volume - volumeIn(prior), removes = mode === "cut" || f.op === "hole" || f.op === "drill" || f.op === "shell";
+  if (removes ? !(moved < -NO_CUT_IN3) : (f.op === "fillet" || f.op === "chamfer") && !(Math.abs(moved) > NO_CUT_IN3)) {
+    throw new Refusal(`the ${f.op} ${removes ? "took nothing out of" : "changed nothing on"} the part. ${TRY[f.op]}`);
+  }
   return solid;
+}
+
+/**
+ * A sweep or a loft can run through itself and still read as valid, with the doubled part counted twice or taken away. Every
+ * bit of a sound solid's skin has the outside on one side and the inside on the other, so count the skins out from both.
+ * shortcut: it looks from about 1,000 places, half spread evenly over the skin and half where it bends, so a very small crossing
+ * on a very long part can pass; look from more if one does.
+ */
+function crossesItself(body: Shape3D): boolean {
+  const { vertices: v, triangles: t } = body.mesh({ tolerance: 0.001, angularTolerance: 0.1 }); // CAD: inches and radians, finer than a wall of 1/64 in
+  const at = (k: number) => new Float64Array([v[3 * t[k]!]!, v[3 * t[k]! + 1]!, v[3 * t[k]! + 2]!]);
+  const tris = Array.from({ length: t.length / 3 }, (_, i) => {
+    const a = at(3 * i), b = at(3 * i + 1), c = at(3 * i + 2);
+    const e = b.map((x, k) => x - a[k]!), g = c.map((x, k) => x - a[k]!);
+    return { a, e, g, n: [e[1]! * g[2]! - e[2]! * g[1]!, e[2]! * g[0]! - e[0]! * g[2]!, e[0]! * g[1]! - e[1]! * g[0]!] as const };
+  });
+  // Looking along a direction no drawing uses, so a line of sight does not run along a face or through an edge.
+  const [dx, dy, dz] = [0.5377, 0.3619, 0.7615];
+  /** Skins crossed on the way out, less those crossed on the way in: 1 inside, 0 outside. */
+  const depth = (x: number, y: number, z: number) => {
+    let count = 0;
+    for (const { a, e, g, n } of tris) {
+      const facing = dx * n[0] + dy * n[1] + dz * n[2];
+      if (facing === 0) continue;
+      const px = a[0]! - x, py = a[1]! - y, pz = a[2]! - z;
+      if ((px * n[0] + py * n[1] + pz * n[2]) / facing <= 0) continue;
+      const qx = dy * pz - dz * py, qy = dz * px - dx * pz, qz = dx * py - dy * px;
+      const u = -(g[0]! * qx + g[1]! * qy + g[2]! * qz) / facing, w = (e[0]! * qx + e[1]! * qy + e[2]! * qz) / facing;
+      if (u >= 0 && w >= 0 && u + w <= 1) count += Math.sign(facing);
+    }
+    return count;
+  };
+  /** Whether the place u, w on a flat piece of skin lacks the outside in front of it or the inside behind. */
+  const wrong = ({ a, e, g, n }: (typeof tris)[number], u: number, w: number) => {
+    const size = Math.hypot(...n);
+    if (size < 1e-9) return false; // CAD: a sliver with no clear facing, square inches
+    const off = (side: number) => depth(...([0, 1, 2].map((k) => a[k]! + u * e[k]! + w * g[k]! + side * 1e-6 * n[k]! / size) as [number, number, number])); // CAD: a millionth of an inch off the skin
+    return off(1) !== 0 || off(-1) !== 1;
+  };
+  const every = Math.ceil(tris.length / 500), step = tris.reduce((sum, { n }) => sum + Math.hypot(...n), 0) / 500;
+  let i = 0, due = step / 2;
+  return tris.some((tri, k) => {
+    if (k % every === 0 && wrong(tri, 1 / 3, 1 / 3)) return true;
+    for (due -= Math.hypot(...tri.n); due < 0; due += step) {
+      const u = (++i * 0.7549) % 1, w = (i * 0.5698) % 1; // spreads the places evenly, and the same way every time
+      if (u + w > 1 ? wrong(tri, 1 - u, 1 - w) : wrong(tri, u, w)) return true;
+    }
+    return false;
+  });
 }
 
 /** Applies one feature to the part so far (null before the first). A refusal names the step and says what to change. */
 function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D, base?: Feature): Shape3D {
   const name = `Step ${i + 1} (${f.op})`;
+  const toolName = f.op === "combine" ? f.tool : f.op === "hole" ? "the hole" : "the new shape";
   let body = prior;
   const need = (): Shape3D => {
     if (!body) throw new Error(`${name} needs a part to work on: start with a new part (an extrude, a revolve, a loft or a sweep).`);
@@ -332,8 +449,13 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
       return;
     }
     let b = need();
-    for (const t of tools) b = mode === "join" ? b.fuse(t) : mode === "cut" ? b.cut(t) : b.intersect(t);
+    for (const t of tools) b = combineSolids(b, t, toolName, mode);
     body = b;
+  };
+  const sound = (t: Shape3D) => {
+    checked(null, t, f);
+    if (crossesItself(t)) throw new Refusal(`the ${f.op} runs through itself. ${TRY[f.op]}`);
+    return t;
   };
   try {
     switch (f.op) {
@@ -349,7 +471,7 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
         // The axis is given in the plane's own inches; replicad wants it in world inches.
         const X = f.plane.x, N = f.plane.normal, Y = cross(N, X);
         const world = (a: Pt, base: Vec3 | null): [number, number, number] => [0, 1, 2].map((k) => (base ? base[k]! : 0) + a[0] * X[k]! + a[1] * Y[k]!) as [number, number, number];
-        const t = region(f.region).sketchOnPlane(plane(f.plane)).revolve(world(f.axis.dir, null), { origin: world(f.axis.origin, f.plane.origin), angle: f.angle }) as Shape3D;
+        const t = region(onAxis(f.region, f.axis)).sketchOnPlane(plane(f.plane)).revolve(world(f.axis.dir, null), { origin: world(f.axis.origin, f.plane.origin), angle: f.angle }) as Shape3D;
         combine(copiesOf(t, f), f.mode);
         break;
       }
@@ -370,14 +492,14 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
       }
       case "drill": {
         if ("copies" in f && "mirror" in f) throw new Error("Choose either copies (Row) or Mirror, never both.");
-        if (f.copies !== undefined) return drillRow(need(), f, i);
+        if (f.copies !== undefined) { body = drillRow(need(), f); break; }
         // Keep the entire drawn step together so a missed circle leaves the prior body intact.
         const whole = need();
         const circles = "mirror" in f ? mirroredCircles(whole, f, i === 1 ? base : undefined) : f.circles;
         const oneByOne = (from: Shape3D, list: typeof circles) => {
           let result = from, volume = measureVolume(from);
           for (const { id, x, y, d } of list) {
-            const cut = applyStep(result, { op: "hole", plane: f.plane, depth: f.depth, x, y, d }, i);
+            const cut = result.cut(holeTool(() => result, f.plane, x, y, d, f.depth));
             const remaining = measureVolume(cut);
             if (remaining <= 0) throw new Error(`${name}: circle ${id} removes the whole target part. Use a smaller diameter or depth.`);
             if (volume - remaining <= NO_CUT_IN3) {
@@ -396,23 +518,20 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
           if (!quick) throw e;
           result = oneByOne(whole, circles); // in the order drawn, so the refusal names the circle at fault
         }
-        if (f.mirror && (result.solids.length !== 1 || !isValid(result))) {
-          throw new Error("Mirror did not produce one valid solid.");
-        }
         body = result;
         break;
       }
       case "loft": {
         const [first, ...rest] = f.sections.map((s) => region(s.region).sketchOnPlane(plane(s.plane)) as Sketch);
         if (!first || rest.length === 0) throw new Error("A loft needs at least two sections.");
-        combine([first.loftWith(rest, { ruled: f.ruled }) as Shape3D], f.mode);
+        combine([sound(first.loftWith(rest, { ruled: f.ruled }) as Shape3D)], f.mode);
         break;
       }
       case "sweep": {
         const pen = f.path.reduce((q, s) => ("line" in s ? q.lineTo(s.line) : q.threePointsArcTo(s.arc.to, s.arc.via)), draw(f.from));
         const spine = pen.done().sketchOnPlane(plane(f.plane)) as Sketch;
         const prof = region(f.profile);
-        combine([spine.sweepSketch((pl, o) => (prof as unknown as { sketchOnPlane(p: Plane, o?: unknown): Sketch }).sketchOnPlane(pl, o)) as Shape3D], f.mode);
+        combine([sound(spine.sweepSketch((pl, o) => (prof as unknown as { sketchOnPlane(p: Plane, o?: unknown): Sketch }).sketchOnPlane(pl, o)) as Shape3D)], f.mode);
         break;
       }
       case "fillet":
@@ -423,16 +542,22 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
         break;
       case "shell": {
         const o = f.open;
-        body = "axis" in o ? shellBox(need(), o, f.thickness) : need().shell(f.thickness, (fc) => fc.inPlane(o.plane, o.at));
+        if ("axis" in o) { body = shellBox(need(), o, f.thickness); break; }
+        if (!(f.thickness > 0)) throw new Refusal("a wall needs a thickness above 0.");
+        if (!new FaceFinder().inPlane(o.plane, o.at).find(need()).length) throw new Refusal(`the part has no flat face at ${o.at} in to open (${o.plane} plane).`);
+        body = need().shell(f.thickness, (fc) => fc.inPlane(o.plane, o.at));
         break;
       }
     }
+    return checked(prior, body!, f, toolName);
   } catch (e) {
-    const why = e instanceof Error ? e.message : String(e);
-    if (f.op === "combine") throw new Error(`${name}: ${e instanceof Refusal ? why : `the modeller could not ${f.mode} ${f.tool} (${why}). Move or resize one of the two.`}`);
+    // The kernel throws a bare code, which tells a person nothing.
+    const why = e instanceof Error ? e.message : "no reason given";
+    if (e instanceof Refusal) throw new Error(`${name}: ${why}`);
+    if (!(e instanceof Error) && f.op !== "combine") throw new Error(`${name}: the modeller could not make this shape. ${TRY[f.op]}`);
+    if (f.op === "combine") throw new Error(`${name}: the modeller could not ${f.mode} ${f.tool} (${why}). Move or resize one of the two.`);
     throw new Error(why.startsWith("Step ") ? why : `${name}: the modeller refused it (${why}). Try a smaller size or a different edge.`);
   }
-  return body!;
 }
 
 /** Builds a feature list into one solid, in inches. The first step that fails throws, naming itself. */
@@ -473,7 +598,7 @@ export function replayStep<F extends Feature>(result: Replay<F>, feature: F, too
   }
   try {
     const body = applyStep(result.body, feature, steps.length, tool, steps[0]?.feature);
-    steps.push({ feature, status: "ok", volume: measureVolume(body) });
+    steps.push({ feature, status: "ok", volume: volumeIn(body) });
     result.body = body;
   } catch (e) {
     steps.push({ feature, status: "broken", message: e instanceof Error ? e.message : String(e) });
