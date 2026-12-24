@@ -1,0 +1,49 @@
+// The marks drawn over the 3D view (step S3): lines, size lines and the boxes sizes are typed in. Each takes places in the
+// picture, in pixels; where those are comes from page.ts.
+import type { ComponentChildren } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import type { P2 } from "./page.ts";
+import { showSize } from "./size.ts";
+
+const OFF = 36, HEAD = 8, LEAD = 30; // CAD: pixels: how far a size stands off what it measures, its arrow, and a circle's leader
+const WIDE = { least: 5, more: 3 }; // CAD: how wide a size box is, in letters
+
+export const pt = (p: P2) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+export const path = (pts: P2[], shut = false) => `M${pts.map(pt).join("L")}${shut ? "Z" : ""}`;
+/** A line drawn twice: once wide in the ground's own colour, so it reads on any part behind it. That one is named in one word, so no style of the line itself reaches it. */
+export const Line = ({ d, class: name }: { d: string; class: string }) => <><path class={`case ${name.replaceAll(" ", "-")}-case`} d={d} /><path class={name} d={d} /></>;
+/** Something that sits at a place in the picture; next.css keeps it inside the clear part of the window. tag: its box's name, shown where the window is too small for it to stand at its place. */
+export const At = ({ p, class: name, tag, children }: { p: P2; class?: string; tag?: string; children: ComponentChildren }) => <div class={`spot ${name ?? ""}`} data-tag={tag} style={`--x:${p[0].toFixed(1)}px;--y:${p[1].toFixed(1)}px`}>{children}</div>;
+
+/** What a size line needs: its two ends in the model's page, which way it stands off, and how that page is seen. */
+type See = (p: P2) => P2;
+export function ruled(px: See, a: P2, b: P2, out: P2) {
+  const A = px(a), B = px(b), mid: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], M = px(mid), N = px([mid[0] + out[0], mid[1] + out[1]]), l = Math.hypot(N[0] - M[0], N[1] - M[1]) || 1, n: P2 = [(N[0] - M[0]) / l * OFF, (N[1] - M[1]) / l * OFF];
+  const P: P2 = [A[0] + n[0], A[1] + n[1]], Q: P2 = [B[0] + n[0], B[1] + n[1]], long = Math.hypot(Q[0] - P[0], Q[1] - P[1]) || 1, u: P2 = [(Q[0] - P[0]) / long, (Q[1] - P[1]) / long];
+  const head = (p: P2, g: 1 | -1) => path([p, [p[0] + g * u[0] * HEAD - u[1] * HEAD / 2, p[1] + g * u[1] * HEAD + u[0] * HEAD / 2], [p[0] + g * u[0] * HEAD + u[1] * HEAD / 2, p[1] + g * u[1] * HEAD - u[0] * HEAD / 2]], true);
+  return { box: [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2] as P2, art: <><Line class="ext" d={`${path([A, P])}${path([B, Q])}`} /><Line class="dimline" d={path([P, Q])} /><path class="arrow" d={`${head(P, 1)}${head(Q, -1)}`} /></> };
+}
+/** A circle's size, on a line out of it. */
+export function round(px: See, m: P2, r: number) {
+  const a = px(m), e = px([m[0] + r * Math.SQRT1_2, m[1] + r * Math.SQRT1_2]), l = Math.hypot(e[0] - a[0], e[1] - a[1]) || 1, b: P2 = [e[0] + (e[0] - a[0]) / l * LEAD, e[1] + (e[1] - a[1]) / l * LEAD];
+  return { box: b, art: <Line class="dimline" d={path([e, b])} /> };
+}
+
+/**
+ * A size box. Until something is typed it follows what the hand does, all of it picked, so the first key takes its place.
+ * Enter keeps it; Tab goes round the boxes that are open together.
+ */
+export function Size({ label, value, text, first, bad, onText, onKeep, onLeave }: { label: string; value: number | string; text: string | undefined; first?: boolean | undefined; bad?: boolean | undefined; onText: (t: string) => void; onKeep: () => void; onLeave?: () => void }) {
+  const ref = useRef<HTMLInputElement>(null), shown = text ?? (typeof value === "number" ? showSize(value) : value);
+  useLayoutEffect(() => { if (first) ref.current!.focus({ preventScroll: true }); }, [first]);
+  useLayoutEffect(() => { if (text === undefined && document.activeElement === ref.current) ref.current!.select(); });
+  return <input ref={ref} class={`sz${text === undefined ? "" : " typed"}${bad ? " err" : ""}`} aria-label={label} aria-invalid={bad || undefined} autocomplete="off" spellcheck={false} value={shown} style={{ width: `${Math.max(WIDE.least, shown.length + WIDE.more)}ch` }}
+    onFocus={(e) => e.currentTarget.select()} onInput={(e) => onText(e.currentTarget.value)} onBlur={onLeave}
+    onKeyDown={(e) => {
+      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); onKeep(); }
+      if (e.key !== "Tab" || e.ctrlKey || e.altKey) return;
+      const all = [...e.currentTarget.closest(".floats")!.querySelectorAll<HTMLInputElement>(".sz")], i = all.indexOf(e.currentTarget);
+      e.preventDefault(); e.stopPropagation();
+      all[(i + (e.shiftKey ? all.length - 1 : 1)) % all.length]!.focus();
+    }} />;
+}

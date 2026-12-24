@@ -201,11 +201,11 @@ lightningcss, which is MPL-2.0, a licence the brief does not allow (8 Dec 2026).
 | bpy (Blender as a Python module) | 4.5.10, cloud sessions only | GPL | `/opt/blender-bpy`, started by `tools/cloud/blender`, installed by `tools/setup-cloud.sh` | the pinned Blender 4.5.10 for render tests in a cloud session, where download.blender.org is out of reach; a separate program, never linked |
 | Chrome for Testing (Playwright's Chromium) | 159.0.8154.6 (playwright chromium v1255) | BSD-3-Clause and others (Chromium) | office PC, `%LOCALAPPDATA%\ms-playwright` | the browser Playwright tests run in |
 
-## Fonts (in `tools/fonts`, never in the app)
+## Fonts (in `tools/fonts`)
 
-The house fonts the printed sheets use (the render check sheet, the roadmap), kept in the repo so a sheet prints the same on every computer and its text reads back from the PDF. Unchanged files from Google Fonts (their SHA-256 sums, checked by `tests/repo-rules.test.mjs`, are in `tools/fonts/SHA256SUMS`); the licence text sits beside each.
+The house fonts the printed sheets use (the render check sheet, the roadmap), kept in the repo so a sheet prints the same on every computer and its text reads back from the PDF. Of these, only Barlow Regular and SemiBold ship in the app: the new screen (step S3) reads them as files from beside its own page. Unchanged files from Google Fonts (their SHA-256 sums, checked by `tests/repo-rules.test.mjs`, are in `tools/fonts/SHA256SUMS`); the licence text sits beside each.
 
 | Font | Version | Licence | Where | Why |
 |---|---|---|---|---|
-| Barlow (Regular, SemiBold, Bold) | 1.408 | SIL OFL 1.1 (`tools/fonts/Barlow-OFL.txt`) | `tools/compare-renders.mjs`, `tools/roadmap-page.html`, `docs/history/roadmap-picture-2026-12-24.html` | body text of the printed sheets |
+| Barlow (Regular, SemiBold, Bold) | 1.408 | SIL OFL 1.1 (`tools/fonts/Barlow-OFL.txt`) | `tools/compare-renders.mjs`, `tools/roadmap-page.html`, `docs/history/roadmap-picture-2026-12-24.html`; Regular and SemiBold in the app, `packages/app/src/next/next.css`, with the licence text beside them in the build | body text of the printed sheets, and the new screen |
 | Saira Extra Condensed (Bold, ExtraBold) | 0.072 | SIL OFL 1.1 (`tools/fonts/SairaExtraCondensed-OFL.txt`), reserved font name "Saira" | `tools/compare-renders.mjs`, `tools/roadmap-page.html`, `docs/history/roadmap-picture-2026-12-24.html` | headings of the printed sheets |
