@@ -33,19 +33,11 @@ A clickable design for PLAN.md step S1. Nothing here is app code. Open `index.ht
 - A mark or box of two colours passes on whichever colour stands out.
 - Not measured: the thin helper lines beside a size, the shaded edges of the part itself, and the browser's own tick boxes.
 
-**Last full run, 24 Dec 2026.** All sixteen parts pass in all four combinations, with nothing skipped.
-
-| | 1366 x 768 light | 1366 x 768 dark | 1600 x 1000 light | 1600 x 1000 dark |
-|---|---|---|---|---|
-| Parts passed | 16 of 16 | 16 of 16 | 16 of 16 | 16 of 16 |
-| Contrasts measured | about 6,600 | about 6,600 | about 6,900 | about 6,900 |
-| The seven steps | 7 clicks, 27 keys | 7 clicks, 27 keys | 7 clicks, 27 keys | 7 clicks, 27 keys |
-
-The parts ran one at a time, over several runs. After the last small fixes, the parts those fixes touch were run again, not all sixteen. Not tried: a real touch screen, a real graphics card, or any browser but Chromium.
+**Results** are in the pull request, each with the commit it ran on, because a result written here is out of date at the next change. Not tried: a real touch screen, a real graphics card, or any browser but Chromium.
 
 ## What the redo changed in the check
 
-One existing step changed because the behaviour was meant to change: after a wrong size, it used Esc to leave the sketch. Esc no longer leaves a sketch, so the step now checks that it stays, then presses Finish sketch. No limit was loosened. New parts: `draw`, `habits`, `steps`, `planes` and `tie`, with additions to `rules`, `whole`, `panels` and `library`.
+One existing step changed because the behaviour was meant to change: after a wrong size, it used Esc to leave the sketch. Esc no longer leaves a sketch, so the step now checks that it stays, then presses Finish sketch. No limit was loosened. The check on windows staying inside a smaller page used to measure before the page had been told its new size, so it failed now and then. It now waits for that, and a failure names the window and the distance. New parts: `draw`, `habits`, `steps`, `planes` and `tie`, with additions to `rules`, `whole`, `panels` and `library`.
 
 ## What was open from the first three pages
 
