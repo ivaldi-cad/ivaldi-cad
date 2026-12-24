@@ -10,6 +10,7 @@ export * from "./steps.ts";
 export * from "./drawn.ts";
 export * from "./sketch.ts";
 export * from "./sketch-face.ts";
+export * from "./sketch-draw.ts";
 export * from "./cutlist.ts";
 export * from "./golden.ts";
 export * from "./outlines.ts";
