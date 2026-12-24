@@ -191,42 +191,44 @@ const boxOf = (b: Bar): Range[] => {
   const out = [ends(0), ends(1)]; out.splice(b.axis, 0, b.along); return out;
 };
 
-/** common: what the two share. left: what a cut leaves. rounds: how far the volume may be off where two round faces cross. */
-interface Case { drawn: unknown[]; want: number; common?: number; left?: number; rounds?: number }
+/** change: what the last step adds, takes out or keeps. big: the biggest solid in it. common: what the two share. left: what a cut leaves. rounds: two round solids overlap. */
+interface Case { drawn: unknown[]; want: number; change: number; big: number; common?: number; left?: number; rounds?: boolean }
 type Op = "join" | "cut" | "intersect";
 /** Two bars made one: by a Combine step, or by an extrude or a revolve that joins or cuts. */
 function two(op: Op, a: Bar, b: Bar, combine: boolean): Case {
   const [va, vb, common] = [barVolume(a), barVolume(b), shared(a, b)];
   const drawn = combine ? [...a.steps("A", {}), ...b.steps("B", {}), { kind: "combine", name: "Made one", into: "A", tool: "B", op }] : [...a.steps("A", {}), ...b.steps("B", { op, into: "A" })];
-  return { drawn, want: op === "join" ? va + vb - common : op === "cut" ? va - common : common, common, left: va - common, ...(common > 0 && a.plan.some((c) => "r" in c) && b.plan.some((c) => "r" in c) ? { rounds: ROUNDS * Math.min(va, vb) } : {}) };
+  return { drawn, want: op === "join" ? va + vb - common : op === "cut" ? va - common : common, change: op === "join" ? vb - common : common, big: Math.max(va, vb), common, left: va - common, rounds: common > 0 && a.plan.some((c) => "r" in c) && b.plan.some((c) => "r" in c) };
 }
 const aBar = (by?: Range[]) => (chance(0.6) ? anExtrusion(by) : aRound(by));
 const combined = (op: Op) => (): Case => { const a = aBar(); return two(op, a, aBar(boxOf(a)), true); };
 const extruded = (): Case => {
-  const a = anExtrusion();
-  return chance(0.4) ? { drawn: a.steps("A", {}), want: barVolume(a) } : two(pick(["join", "cut"]), a, anExtrusion(boxOf(a)), false);
+  const a = anExtrusion(), v = barVolume(a);
+  return chance(0.4) ? { drawn: a.steps("A", {}), want: v, change: v, big: v } : two(pick(["join", "cut"]), a, anExtrusion(boxOf(a)), false);
 };
 const revolved = (): Case => {
   if (chance(0.5)) { const a = aRound(); return two(pick(["join", "cut"]), a, aRound(boxOf(a)), false); }
   // Part of a turn of any loop: Pappus, its area times how far its middle travels, summed over the loop's edges.
   const x0 = chance(0.3) ? 0 : aSize(), poly = aLoop([x0, x0 + aSize()], [0, aSize()]), angle = pick([360, 270, 180, 90, 45, Math.ceil(rnd() * 360)]);
-  const moment = Math.abs(edges(poly).reduce((n, [p, q]) => n + (p[0] + q[0]) * (p[0] * q[1] - q[0] * p[1]), 0)) / 6;
-  return { drawn: [sketchOf("A sketch", pick(["front", "top", "side"] as const), [0, 0, 0], [{ poly }]), { kind: "revolve", name: "A", sketch: "A sketch", axis: "y", angle }], want: (moment * angle * Math.PI) / 180 };
+  const moment = Math.abs(edges(poly).reduce((n, [p, q]) => n + (p[0] + q[0]) * (p[0] * q[1] - q[0] * p[1]), 0)) / 6, v = (moment * angle * Math.PI) / 180;
+  return { drawn: [sketchOf("A sketch", pick(["front", "top", "side"] as const), [0, 0, 0], [{ poly }]), { kind: "revolve", name: "A", sketch: "A sketch", axis: "y", angle }], want: v, change: v, big: v };
 };
 
 /** Builds one drawn list as the 3D view does: a refusal in words, or the one part's numbers and picture. */
-function model(drawn: unknown[]): { no: string } | { volume: number; pieces: number; text: string } {
+function model(drawn: unknown[]): { no: string } | { volume: number; flat: boolean; pieces: number; text: string } {
   const { infos, drawn: list } = walk(checkDesign({ schema: SCHEMA, customer: "Shop Stock", job: "Sweep", item: "Solid", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }));
   const stuck = infos.find((i) => i.state !== "built");
   if (stuck) return { no: stuck.why ?? stuck.state };
   const part = replayDrawn(list).get("A")!, bad = part.steps.find((s) => s.status !== "ok");
   if (bad) return { no: bad.message ?? bad.status };
   const m = measure(part.body!), mesh = part.body!.mesh({ tolerance: 0.005, angularTolerance: 0.2 }); // CAD: the 3D view's fineness
-  return { volume: m.volume, pieces: part.body!.solids.length, text: JSON.stringify([m, mesh.vertices, mesh.triangles]) };
+  return { volume: m.volume, flat: part.body!.faces.every((f) => f.geomType === "PLANE"), pieces: part.body!.solids.length, text: JSON.stringify([m, mesh.vertices, mesh.triangles]) };
 }
 
-const LIMIT = 1e-6; // CAD: share of the volume the two ways may differ by
-const ROUNDS = 1e-4; // CAD: share of the smaller solid where two round faces cross, the modeller's own limit (brep combineSolids)
+// How far the two ways may differ. Held against the change, not the whole part, so a small wrong cut in a big part shows.
+const LIMIT = 1e-6; // CAD: share of the change
+const ROUNDS = 1e-4; // CAD: share of the change where two rounds cross and the result has a curved face
+const NOISE = 5e-11; // CAD: share of the biggest solid, for rounding in a measured volume (2e-11 is the most seen in 15,000)
 let worst = 0;
 async function sweepSolids(kind: string, make: () => Case) {
   counts[kind] = { pass: 0, refused: 0, problem: 0, known: 0, ms: 0 };
@@ -255,10 +257,10 @@ async function sweepSolids(kind: string, make: () => Case) {
       }
       continue;
     }
-    const off = Math.abs(r.volume - c.want), before = counts[kind]!.problem;
+    const off = Math.abs(r.volume - c.want), limit = (c.rounds && !r.flat ? ROUNDS : LIMIT) * c.change + NOISE * c.big, before = counts[kind]!.problem;
     if (r.text.includes("null")) wrong("NOT-A-NUMBER in a solid", "its volume, area, box or picture came out NaN or missing");
-    if (!(off <= Math.max(LIMIT * Math.max(1, c.want), c.rounds ?? 0))) wrong("WRONG VOLUME", `the modeller says ${r.volume}, worked out ${c.want}`);
-    else if (c.rounds === undefined) worst = Math.max(worst, off / Math.max(1, c.want));
+    if (!(off <= limit)) wrong("WRONG VOLUME", `the modeller says ${r.volume}, worked out ${c.want}, may be off by ${limit}`);
+    else worst = Math.max(worst, off / limit);
     const again = model(c.drawn);
     if (!("text" in again) || again.text !== r.text) wrong("TWO BUILDS DIFFER", "the same solid built twice gave different numbers or a different picture");
     if (r.pieces !== 1) look("ONE PART IN SEVERAL PIECES", `${r.pieces} pieces under one name`);
@@ -292,7 +294,7 @@ for (const [t, c] of Object.entries(counts)) {
   const built = c.pass + c.known + c.problem;
   console.log(`  ${t}: ${c.pass} pass, ${c.refused} refused, ${c.problem} problem lines; ${built ? (c.ms / Math.max(1, c.pass + c.known)).toFixed(0) : "-"} ms a design`);
 }
-console.log(`  solids: volumes agree to ${worst.toExponential(1)} at worst (two round faces crossing apart); ${Math.round(process.memoryUsage().rss / 2 ** 20)} MB used`);
+console.log(`  solids: the closest volume that passed used ${(100 * worst).toFixed(0)}% of its limit; ${Math.round(process.memoryUsage().rss / 2 ** 20)} MB used`);
 console.log(`PROBLEMS ${problems.size} kinds`);
 const show = (p: Problem) => console.log(`\n## ${p.template} | ${p.key}\n   ${p.what.slice(0, 400)}\n   simplest (size ${p.parts}): ${JSON.stringify(p.params)}`);
 [...problems.values()].sort((a, b) => a.key.localeCompare(b.key)).forEach(show);
