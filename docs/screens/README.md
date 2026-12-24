@@ -53,7 +53,7 @@ The new check also found faults of its own, now fixed: a gap in a face when a ho
 
 ## Earlier tries
 
-`a.html`, `b.html` and `c.html` are the three first ideas, left as they were, with their check in `check.mjs`. No more work is done on them. They still have the gap and the 64 ms fault above. Their pages were built from the source at commit `417d4e2`: the shared files in `src/` have moved on since, so do not rebuild them from here.
+`a.html`, `b.html` and `c.html` are the three first ideas, left as they were, with their check in `check.mjs`. No more work is done on them. They still have the gap and the 64 ms fault above. Their pages were built from the source at commit `a9ce820`: the shared files in `src/` have moved on since, so do not rebuild them from here.
 
 ## Source
 
