@@ -28,9 +28,12 @@ const rect = (name: string, x: number) => {
   return sketch;
 };
 const sketch = rect("S", 0), S2 = rect("S2", 1);
-const plate = { kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [20, 0, 0.1196], w: 4, h: 4 };
-const block = { kind: "extrude", name: "Block", sketch: "S", distance: 2 };
+const plate = { kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [-4, 0, 0.1196], w: 4, h: 4 };
+const block = { kind: "extrude", name: "Block", sketch: "S", distance: 2, way: "toward" }; // stands on the floor, against the plate's side
 const pad = { ...block, name: "Pad", sketch: "S2" };
+// A hole that misses its block, so the modeller refuses the step.
+const missed = { ...T.circle(T.newSketch("H", "top", [0, 0, 0]), [30, 1], [30.25, 1]).sketch, locks: { k1: { fixed: "p1" }, k2: { size: "o1", value: 0.5 } } };
+const drill = { kind: "hole", name: "Drill", sketch: "H", into: "Block", depth: "through" };
 const join = (name: string, into: string, tool: string) => ({ kind: "combine", name, into, tool, op: "join" });
 // Invented rates, every one the plate needs, so the only thing a price can leave out is a solid.
 const rate = (unit: string) => ({ value: 1, unit, date: "2026-12-24", source: "invented for this test", placeholder: false });
@@ -59,13 +62,13 @@ test("the block and the plate are 2 parts and 7.35 lb by parts, check and cutlis
     assert.match(cli.text, /7\.35 lb/, command);
   }
   const parts = await run(["parts", f]);
-  assert.match(parts.text, /: 2 parts, 7\.35 lb \(steel, wood and solids only\), overall 24 x 4 x /);
+  assert.match(parts.text, /: 2 parts, 7\.35 lb \(steel, wood and solids only\), overall 8 x 4 x 2/);
   assert.match(parts.text, /solid Block +4 x 3 x 2 steel, 6\.81 lb/);
   assert.equal(parts.json.count, 2);
-  // Still true from 2.8a: listed is not checked.
   const check = await run(["check", f]);
-  assert.equal(check.exit, 1);
-  assert.match(check.text, /2 parts, 7\.35 lb .*NOT ALL CHECKED: 1 solid not checked yet \(Block\)/);
+  assert.equal(check.exit, 0, check.text);
+  assert.match(check.text, /2 parts, 7\.35 lb .*PASS: every check passes/);
+  assert.match((await run(["cutlist", f])).text, /Block .*machined from a block/);
 });
 
 test("a material picked by command or connector weighs the solid by it, and the next version keeps it", async () => {
@@ -110,18 +113,17 @@ test("price names each solid it leaves out and gives no whole price, by command 
   assert.deepEqual(via.structuredContent, JSON.parse(JSON.stringify(cli.json)));
 });
 
-test("a Join of a part an earlier Join used up: the block that stays is counted, weighed and named everywhere", { timeout: 240000 }, async () => {
+test("a Join of a part an earlier Join used up: the block that stays is counted, weighed, checked and priced as left out", { timeout: 240000 }, async () => {
   // Join puts Pad into Block (5 x 3 x 2, 30 cu in). Again is refused, because Pad is gone, so Block stays.
   const f = write("Twice Joined", [plate, sketch, S2, block, pad, join("Join", "Block", "Pad"), join("Again", "Pad", "Block")]);
   const parts = await internal("ivaldi_parts", { design: f });
   assert.match(parts.content[0]!.text, /: 2 parts, 9\.05 lb /); // 30 x 0.2836 = 8.508, and the plate's 0.543
   const check = await internal("ivaldi_check", { design: f });
-  assert.equal(check.structuredContent.result, "incomplete");
-  assert.deepEqual(check.structuredContent.notChecked, ["Block"]);
+  assert.deepEqual([check.structuredContent.result, check.structuredContent.notChecked], ["incomplete", ["Block"]]);
   const { complete, notPriced, total } = (await internal("ivaldi_price", { design: f })).structuredContent.priced;
   assert.deepEqual({ complete, notPriced, total }, { complete: false, notPriced: ["Block"], total: null });
   const record = await internal("ivaldi_record", { kind: "design", design: f, by: "Test", why: "joined twice" });
-  assert.match(record.content[0]!.text, /1 solid not checked yet \(Block\)/);
+  assert.match(record.content[0]!.text, /1 solid not checked yet \(Block: Again /);
   // What ivaldi shop says of it needs a browser: packages/cli/test/shop-run.test.ts.
 });
 
@@ -133,14 +135,14 @@ test("a material goes on the parts there really are: a used up block follows its
   assert.match(al.content[0]!.text, /Wrote/);
   assert.match((await run(["parts", al.structuredContent.file])).text, /1 parts, 2\.9[23] lb/); // 30 x 0.0975
   assert.match((await run(["set", joined, "--material", "Pad=aluminum", ...args])).text, /no solid called "Pad".*The solids: Block\./);
-  // 40 in apart, the Join fails and both stay: Pad can be named, and the refusal says what holds it.
-  const apart = write("Apart Foot", [sketch, { ...S2, at: [40, 0, 0] }, block, pad, join("Join", "Block", "Pad")]);
+  // One each side of the plate, the Join fails and both stay: Pad can be named, and the refusal says what holds it.
+  const apart = write("Apart Foot", [plate, sketch, { ...S2, at: [-8, 0, 0] }, block, pad, join("Join", "Block", "Pad")]);
   const one = await run(["set", apart, "--material", "Pad=aluminum", ...args]);
   assert.equal(one.exit, 2);
   assert.match(one.text, /"Join" joins "Block", which is steel, and "Pad", which is aluminum/);
   const both = await run(["set", apart, "--material", "Pad=aluminum", "--material", "Block=aluminum", ...args]);
   assert.equal(both.exit, 0, both.text);
-  assert.match((await run(["parts", String(both.json.file)])).text, /2 parts, 4\.68 lb/); // 48 x 0.0975
+  assert.match((await run(["parts", String(both.json.file)])).text, /3 parts, 5\.22 lb/); // 48 x 0.0975, and the plate's 0.543
 });
 
 test("a weight nobody knows is null in the data, for the solid and for the whole, by command and connector", async () => {
@@ -169,10 +171,10 @@ test("a weight nobody knows is null in the data, for the solid and for the whole
 
 test("the connector gives each left out solid's whole name, in the words and in the data", async () => {
   const [one, two] = ["Left front foot block, drilled and tapped for the leveler, outside face", "Left front foot block, drilled and tapped for the leveler, inside face"];
-  const f = write("Long Names", [plate, sketch, S2, { ...block, name: one }, { ...pad, name: two }]);
+  const f = write("Long Names", [plate, sketch, { ...S2, at: [4, 0, 0] }, { ...block, name: one }, { ...pad, name: two }, missed, { ...drill, into: one }, { ...drill, name: "Drill 2", into: two }]);
   const both = `${one}, ${two}`;
   const check = await tool("ivaldi_check", { design: f });
-  assert.ok(check.content[0]!.text.includes(`2 solids not checked yet (${both})`), check.content[0]!.text);
+  assert.ok(check.content[0]!.text.includes(`2 solids not checked yet (${one}: Drill does not build: `) && check.content[0]!.text.includes(`; ${two}: Drill 2 `), check.content[0]!.text);
   assert.deepEqual(check.structuredContent.notChecked, [one, two]);
   const price = await internal("ivaldi_price", { design: f });
   assert.ok(price.content[0]!.text.includes(`2 solids are not in this price yet: ${both}.`), price.content[0]!.text);
@@ -184,8 +186,7 @@ test("the connector gives each left out solid's whole name, in the words and in 
 });
 
 test("a hole that misses its block: every command and the connector say the block is not counted or weighed, and why", async () => {
-  const centre = { ...T.circle(T.newSketch("H", "top", [0, 0, 0]), [30, 1], [30.25, 1]).sketch, locks: { k1: { fixed: "p1" }, k2: { size: "o1", value: 0.5 } } };
-  const f = write("Missed Hole", [plate, sketch, block, centre, { kind: "hole", name: "Drill", sketch: "H", into: "Block", depth: "through" }]);
+  const f = write("Missed Hole", [plate, sketch, block, missed, drill]);
   for (const command of ["parts", "check", "cutlist"]) {
     const via = await tool(`ivaldi_${command}`, { design: f });
     assert.match(via.content[0]!.text, /0\.54 lb, 1 solid not weighed \(Block: Drill does not build: /, command);

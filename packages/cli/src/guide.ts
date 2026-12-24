@@ -154,7 +154,7 @@ export const COMMANDS: Record<string, CommandInfo> = {
     usage: "ivaldi check <design.json>",
     options: [],
     details: [
-      "Exit code 0 when every check passes, 1 when any check fails or skips (SKIP fails a release) or a solid is not checked yet (it is named), 2 when the design cannot be built (a refusal).",
+      "Exit code 0 when every check passes, 1 when any check fails or skips (SKIP fails a release) or a modelled solid could not be checked (it is named with the reason, and the answer is INCOMPLETE, never a pass), 2 when the design cannot be built (a refusal).",
       "It reads only: nothing is recorded.",
     ],
     examples: ['ivaldi check "Bed King 80x85 v2.json" --json'],
