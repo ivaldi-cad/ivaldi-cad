@@ -9,7 +9,7 @@ Read-only review of `gfd-design-agent`. Paths are in that repo unless named. DS 
 | Shelf panel | CG:86 inside - 1/16 (CG:85 itself says 1/8 under) | R42, DS:364: 1/8 under, "was 1/16" | R42 (Brandon, 18 Nov) |
 | Drawer depth | CG:44 longest Blum <= D - 5 | R53, DS:308: slide about 1/2 longer than box | R53, with the depth datum defined. They differ only on depths ending in .5 |
 | Rail joints | CG:25 rails butt into legs, 90/90 | R4, DS:50: all frame joints 45 mitres | Narrow R4 to door, drawer-face, panel and angle frames. Already OQ:13 |
-| Handles on mesh | CG:71 allowed if double-framed | R13, DS:235 never; legacy-rules.md:25 "No exception" while R13 records a Client Y exception | Never; Kristin's job a one-off precedent |
+| Handles on mesh | CG:71 allowed if double-framed | R13, DS:235 never; legacy-rules.md:25 "No exception" while R13 records a Client Y exception | Never; one job is a one-off precedent |
 
 ## 2. Other conflicts
 
