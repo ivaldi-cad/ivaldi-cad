@@ -6,7 +6,7 @@ Run `ivaldi-cad-windows-x64-setup.exe` on 64-bit Windows 10 version 22H2 (build 
 
 The installer is not signed yet, so Windows may warn before it runs. It is for testing inside the company.
 
-- **Your designs** are in `%LOCALAPPDATA%\Ivaldi CAD\data`. Installing again and uninstalling both leave that folder alone.
+- **Your designs** are in `%LOCALAPPDATA%\Ivaldi CAD\data`. Installing again and uninstalling both leave that folder alone. Setup and the uninstaller only ever delete files that Setup itself put there, so a designs or backup folder inside the program folder is safe too. If anything of yours is left in the program folder after an uninstall, the uninstaller says so.
 - **No backup is made** unless you ask for one: put `IVALDI_BACKUP=<folder>` in a file named `.env` in the program folder (`%LOCALAPPDATA%\Programs\Ivaldi CAD`). `IVALDI_DATA=<folder>` in the same file keeps the designs somewhere else.
 - **Moving from the ZIP?** Your designs stay in the ZIP's own `data` folder, and the installed app does not show them until you point it there. Close Ivaldi CAD, put `IVALDI_DATA=<the ZIP folder>\data` in the `.env` file in the program folder, and open it again. Keep that folder: it is where your designs are.
 - **Close the black window first** before you install again or uninstall (**Settings > Apps > Installed apps**). If it is still open, Setup asks you to close it.
@@ -21,11 +21,12 @@ If a new version is no good, open the Start menu, **Ivaldi CAD**, **Go back to t
 - **How far back:** one version. If the newest version never started, it does not count as one: after a second bad update you still go back to the last one that worked.
 - **A design the newer version saved** opens in the older one, or is listed with why it does not open there. It is never changed.
 - **No copy of your designs is made before an update**, because an update and a step back never write in the data folder.
-- **Inside the program folder** each version has its own folder, `v\<id>`. Your `.env` stays above them, so every version reads the same one.
+- **If the shortcut file could not be replaced**, because a program had it open, Setup says so and the shortcut opens the version you had. Run Setup again. With nobody there to read it, Setup ends with code 9.
+- **Inside the program folder** each version has its own folder, `v\<id>`. Your `.env` stays above them, so every version reads the same one. The version from before these folders (24 Dec 2026) stays on the disk until you uninstall, because it has no list of its files. So do the half-written `is-*.tmp` files of an update that was stopped, also after an uninstall.
 
 ## The test copy
 
-`ivaldi-cad-test-windows-x64-setup.exe` installs **Ivaldi CAD Test** beside the real one. A new version goes there first. It has its own program folder (`%LOCALAPPDATA%\Programs\Ivaldi CAD Test`), designs (`%LOCALAPPDATA%\Ivaldi CAD Test\data`), settings, address (`http://127.0.0.1:5179`), shortcuts and entry in the list of installed programs. Both can be open at once, and taking one out leaves the other as it was. The screen, the browser tab and the black window all say it is the test copy. To try one of your real designs there, press **Open** in the test copy and pick its file from the real copy's `data\designs` folder: saving makes a new file in the test copy's own folder.
+`ivaldi-cad-test-windows-x64-setup.exe` installs **Ivaldi CAD Test** beside the real one. A new version goes there first. It has its own program folder (`%LOCALAPPDATA%\Programs\Ivaldi CAD Test`), designs (`%LOCALAPPDATA%\Ivaldi CAD Test\data`), settings, address (`http://127.0.0.1:5179`), shortcuts and entry in the list of installed programs. Both can be open at once, and taking one out leaves the other as it was. Its Setup refuses a program folder that has the real copy in it, or is inside or around it, and the real one's Setup does the same. A designs folder, backup folder or port set for the whole computer is the real copy's: the test copy only takes these from the `.env` in its own program folder, and does not start on the real copy's port. The screen, the browser tab and the black window all say it is the test copy. To try one of your real designs there, press **Open** in the test copy and pick its file from the real copy's `data\designs` folder: saving makes a new file in the test copy's own folder.
 
 ## Build it
 
@@ -38,7 +39,7 @@ node packages/desktop/package-installer.mjs
 
 The first makes `out/desktop/ivaldi-cad-windows.zip`, the second puts it, Node.js and an uninstaller in `out/desktop/ivaldi-cad-windows-x64-setup.exe` with its SHA-256 beside it. With `--test` the second also makes the test copy's installer. Node.js and Inno Setup are pinned and checked by SHA-256. npm packages are checked by the SHA-512 in `package-lock.json`. The build stops if any shipped npm package has no licence file; the texts for packages published without one are in `notices/`.
 
-The **Windows desktop** job on GitHub builds the installer on every pull request, tries it as two new Windows users (`smoke-clean-profile.ps1`) and keeps it for 7 days as `ivaldi-cad-windows-x64-setup`. During the test a firewall rule stops everything those users run from reaching past the computer itself. A second part of the job (`smoke-update.ps1`) starts from the installer people had before updates kept the old version, stops an update halfway, updates, goes back, does the same with a version that cannot start, and runs the test copy beside the real one. It keeps the test copy's installer as `ivaldi-cad-test-windows-x64-setup`.
+The **Windows desktop** job on GitHub builds the installer on every pull request, tries it as two new Windows users (`smoke-clean-profile.ps1`) and keeps it for 7 days as `ivaldi-cad-windows-x64-setup`. During the test a firewall rule stops everything those users run from reaching past the computer itself. A second part of the job (`smoke-update.ps1`) starts from the installer people had before updates kept the old version, stops an update halfway and once more in the middle of replacing the shortcut file, updates, goes back, does the same with a version that cannot start, and runs the test copy beside the real one. It does all of that in a program folder with `&` and `%` in its name, with the designs and their backup inside it. It keeps the test copy's installer as `ivaldi-cad-test-windows-x64-setup`.
 
 ## The ZIP and a source checkout
 

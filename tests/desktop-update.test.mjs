@@ -7,14 +7,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { door, marker, REAL, TEST, TEST_STYLE, testPage } from "../packages/desktop/copies.mjs";
+import { door, listing, marker, REAL, TEST, TEST_STYLE, testPage } from "../packages/desktop/copies.mjs";
 
 const desktop = path.resolve(import.meta.dirname, "../packages/desktop");
 const run = promisify(execFile);
 
 function folder(t) {
-  // A space, accents and a bracket, as a Windows user name may have.
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "Ivaldi Zoë (1) "));
+  // A space, accents and a bracket, as a Windows user name may have, and what a folder somebody picked may have.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "Ivaldi Zoë (1) & 50% "));
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
   return root;
 }
@@ -27,7 +27,7 @@ function install(home, copy, id = "11111111") {
   put(path.join(root, "package-lock.json"), '{"packages":{}}');
   put(path.join(root, ".ivaldi-offline"), "");
   put(path.join(root, ".ivaldi-installed"), marker(copy));
-  for (const file of ["start.mjs", "edge.mjs"]) put(path.join(root, "packages/desktop", file), fs.readFileSync(path.join(desktop, file)));
+  for (const file of ["start.mjs", "edge.mjs", "copies.mjs"]) put(path.join(root, "packages/desktop", file), fs.readFileSync(path.join(desktop, file)));
   put(path.join(root, "packages/desktop/launch.mjs"), `export async function main() {
     const { IVALDI_DATA: data, IVALDI_BACKUP: backup, PORT: port, NODE_OPTIONS: options } = process.env;
     console.log(JSON.stringify({ data, backup, port, options, cwd: process.cwd() }));
@@ -59,12 +59,28 @@ test("each copy opens its own data folder, and the test copy its own port, whate
   assert.equal(real.port, undefined);
   assert.doesNotMatch(real.said, /TEST/);
   const other = path.join(root, "Real designs");
-  const copy = await start(install(path.join(root, "Programs", TEST.name), TEST), { LOCALAPPDATA, IVALDI_DATA: other, IVALDI_BACKUP: other });
+  const tested = install(path.join(root, "Programs", TEST.name), TEST);
+  const copy = await start(tested, { LOCALAPPDATA, IVALDI_DATA: other, IVALDI_BACKUP: other, PORT: "5178" });
   assert.equal(copy.data, path.join(LOCALAPPDATA, "Ivaldi CAD Test", "data"));
   assert.equal(copy.backup, undefined);
   assert.equal(copy.port, "5179");
   assert.match(copy.said, /This is the TEST COPY/);
   assert.equal(fs.existsSync(other), false);
+});
+
+test("the test copy takes another port only from its own .env, and never the real copy's", async (t) => {
+  const LOCALAPPDATA = folder(t), home = path.join(LOCALAPPDATA, "Programs", TEST.name), app = install(home, TEST);
+  const refused = (port, env) => assert.rejects(start(app, { LOCALAPPDATA, ...env }), (error) => error.stderr.includes(`Port ${port} is the real Ivaldi CAD's. Put another one in `) && error.stderr.includes(TEST.name));
+  put(path.join(home, ".env"), "PORT=5555\n");
+  assert.equal((await start(app, { LOCALAPPDATA, PORT: "5178" })).port, "5555");
+  await refused(5555, { PORT: "5555" });
+  put(path.join(home, ".env"), "PORT=5178\n");
+  await refused(5178);
+  fs.rmSync(path.join(home, ".env"));
+  put(path.join(LOCALAPPDATA, "Programs", REAL.name, ".env"), "PORT=5179\n");
+  await refused(5179);
+  // What is set for the whole computer is what the real copy uses, before its own .env.
+  assert.equal((await start(app, { LOCALAPPDATA, PORT: "5178" })).port, "5179");
 });
 
 test("E58: the person's own .env stays with the program, and means the same folders in every version", async (t) => {
@@ -107,18 +123,44 @@ test("the test copy's page says so in the tab and on the screen, and a changed p
   assert.throws(() => testPage("<title>Something else</title>"), /The app's page changed/);
 });
 
+test("Setup deletes only what it listed in a version's folder, folders after what is in them, and never a whole folder", () => {
+  const lines = listing(TEST, "11111111", ["packages\\app\\app.js", "packages\\", "runtime\\", "packages\\app\\", "package.json"]).split("\r\n");
+  assert.equal(lines.shift(), "Ivaldi CAD Setup IvaldiCAD-Test 11111111");
+  assert.deepEqual(lines, ["package.json", "packages\\", "packages\\app\\", "packages\\app\\app.js", "runtime\\", "door.cmd", ".ivaldi-started", ""]);
+  const setup = fs.readFileSync(path.join(desktop, "windows-installer.iss"), "utf8");
+  assert.doesNotMatch(setup, /DelTree|\[(Uninstall|Install)Delete\]/i);
+  // The names it does delete, each one a file of Setup's own.
+  assert.deepEqual([...setup.matchAll(/\bDeleteFile\((.+?)\)(?= then|;)/g)].map((match) => match[1]),
+    ["Folder + '\\' + Lines[I]", "Folder + '\\.ivaldi-files'", "Desktop('Old launcher.cmd')", "Desktop('door.tmp')"]);
+});
+
 test("one step back: the shortcut opens the version from before the update, and a second step changes nothing", async (t) => {
   if (process.platform !== "win32") return;
-  const home = folder(t), at = path.join(home, "packages", "desktop"), shortcut = path.join(at, "Ivaldi CAD.cmd"), last = path.join(at, "Last version.cmd");
+  const home = folder(t), at = path.join(home, "packages", "desktop"), shortcut = path.join(at, "Ivaldi CAD.cmd"), last = path.join(home, "v", "11111111", "door.cmd");
   const cmd = async (file, ...args) => (await run(process.env.ComSpec, ["/d", "/s", "/c", `""${file}" ${args.join(" ")} <nul"`], { cwd: os.tmpdir(), windowsVerbatimArguments: true })).stdout;
+  const back = () => cmd(path.join(home, "Go back.cmd"), "--no-pause");
   for (const id of ["11111111", "22222222"]) put(path.join(home, "v", id, "packages", "desktop", "Ivaldi CAD.cmd"), `@echo version ${id} %*\r\n`);
   fs.copyFileSync(path.join(desktop, "Go back.cmd"), path.join(home, "Go back.cmd"));
-  put(shortcut, door("22222222"));
   put(last, door("11111111"));
+  const update = (before) => put(shortcut, door("22222222").replace("none", before));
+
+  update("..\\..\\v\\11111111\\door.cmd");
   assert.match(await cmd(shortcut, "--no-browser"), /^version 22222222 --no-browser/);
-  assert.match(await cmd(path.join(home, "Go back.cmd"), "--no-pause"), /is back, in .*\r\nYour designs and settings were not touched/);
+  assert.match(await back(), /is back, in .*\r\nYour designs and settings were not touched/);
   assert.match(await cmd(shortcut, "--no-browser"), /^version 11111111 --no-browser/);
   assert.deepEqual(fs.readdirSync(at), ["Ivaldi CAD.cmd"]);
-  await assert.rejects(cmd(path.join(home, "Go back.cmd"), "--no-pause"), (error) => error.code === 1 && /There is no earlier version to go back to. Nothing was changed/.test(error.stdout));
+  await assert.rejects(back(), (error) => error.code === 1 && /There is no earlier version to go back to. Nothing was changed/.test(error.stdout));
   assert.match(await cmd(shortcut), /^version 11111111/);
+  // The next update writes a new door over it, and the last version keeps its own.
+  fs.rmSync(shortcut);
+  update("..\\..\\v\\11111111\\door.cmd");
+  assert.equal(fs.readFileSync(last, "utf8"), door("11111111"));
+
+  // The version from before step 4.6 has its own launcher and no folder of its own.
+  update("Old launcher.cmd");
+  await assert.rejects(back(), (error) => error.code === 1 && /not on this computer any more. Nothing was changed/.test(error.stdout));
+  assert.match(await cmd(shortcut), /^version 22222222/);
+  put(path.join(at, "Old launcher.cmd"), "@echo the old one\r\n");
+  await back();
+  assert.match(await cmd(shortcut), /^the old one/);
 });

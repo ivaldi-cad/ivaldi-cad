@@ -1,6 +1,7 @@
 // The two copies a computer can hold, side by side: the real Ivaldi CAD and the test copy, which gets a new version first.
 // They share no name, program folder, data folder, port, shortcut or entry in the list of installed programs. The screen
 // keeps its settings per address, so its own port gives the test copy its own settings too.
+// Setup refuses a program folder that holds the other one, or is inside or around it (windows-installer.iss).
 // The real one's values are what people have installed: changing one would leave their copy, or their designs, behind.
 export const REAL = { name: "Ivaldi CAD", appId: "IvaldiCAD-Internal", listed: "Ivaldi CAD (Internal Test)", setup: "ivaldi-cad-windows-x64-setup", port: 5178 };
 export const TEST = { name: "Ivaldi CAD Test", appId: "IvaldiCAD-Test", listed: "Ivaldi CAD Test", setup: "ivaldi-cad-test-windows-x64-setup", port: 5179 };
@@ -9,10 +10,17 @@ export const TEST = { name: "Ivaldi CAD Test", appId: "IvaldiCAD-Test", listed: 
 export const marker = (copy) => copy === TEST ? JSON.stringify({ name: TEST.name, port: TEST.port }) : "";
 
 /**
- * The file every shortcut opens. It is the one place that says which version runs, so an update or a step back is one
- * file replaced, never half done. Without "call" cmd.exe never returns here, so it may be replaced while the app runs.
+ * The file every shortcut opens. It is the one place that says which version runs and which one "Go back.cmd" puts back,
+ * so an update or a step back is one file replaced, never half done. Setup writes the last version in place of "none".
+ * Without "call" cmd.exe never returns here, so it may be replaced while the app runs.
  */
-export const door = (id) => `@echo off\r\n"%~dp0..\\..\\v\\${id}\\packages\\desktop\\Ivaldi CAD.cmd" %*\r\n`;
+export const door = (id) => `@echo off\r\nrem before: none\r\n"%~dp0..\\..\\v\\${id}\\packages\\desktop\\Ivaldi CAD.cmd" %*\r\n`;
+
+/**
+ * What goes in v\<id>\.ivaldi-files: the mark that this copy's Setup made that folder, then everything Setup and
+ * start.mjs put in it, folders with a \ at the end and before what is in them. Setup deletes nothing else.
+ */
+export const listing = (copy, id, entries) => [`Ivaldi CAD Setup ${copy.appId} ${id}`, ...entries.sort(), "door.cmd", ".ivaldi-started", ""].join("\r\n");
 
 /** The app's page, saying it is the test copy in the tab and in a strip of its own under the app, which covers nothing. */
 export function testPage(html) {

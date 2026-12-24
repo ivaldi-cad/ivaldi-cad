@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { door, marker, REAL, TEST, TEST_STYLE, testPage } from "./copies.mjs";
+import { door, listing, marker, REAL, TEST, TEST_STYLE, testPage } from "./copies.mjs";
 
 if (process.platform !== "win32" || process.arch !== "x64") throw new Error("Build the installer on x64 Windows.");
 
@@ -19,12 +19,14 @@ function run(command, args) {
 
 const sha256 = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
+/** Everything in a folder, from there, a folder with a \ at the end. */
+const inside = (folder) => fs.readdirSync(folder, { recursive: true, withFileTypes: true })
+  .map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)) + (entry.isDirectory() ? "\\" : ""));
+
 /** Names a version by what is in it, so the same version installed again is never taken for a newer one. */
-function contentId(folder) {
+function contentId(folder, entries) {
   const hash = createHash("sha256");
-  for (const file of fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name)).sort()) {
-    hash.update(path.relative(folder, file) + "\0").update(sha256(file));
-  }
+  for (const file of entries.filter((entry) => !entry.endsWith("\\")).sort()) hash.update(file + "\0").update(sha256(path.join(folder, file)));
   return hash.digest("hex").slice(0, 8);
 }
 
@@ -61,11 +63,13 @@ try {
 
   function build(copy, setup, options = []) {
     fs.writeFileSync(path.join(stage, ".ivaldi-installed"), marker(copy));
-    const id = contentId(stage);
+    const entries = inside(stage), id = contentId(stage, entries), other = copy === TEST ? REAL : TEST;
     fs.writeFileSync(path.join(work, "door.cmd"), door(id));
+    fs.writeFileSync(path.join(work, "files.txt"), listing(copy, id, entries));
     run(path.join(compiler, "ISCC.exe"), [
-      "/Qp", `/O${work}`, `/DPayload=${stage}`, `/DDoor=${path.join(work, "door.cmd")}`, `/DId=${id}`,
-      `/DName=${copy.name}`, `/DAppId=${copy.appId}`, `/DListed=${copy.listed}`, `/DSetup=${setup}`, ...options,
+      "/Qp", `/O${work}`, `/DPayload=${stage}`, `/DDoor=${path.join(work, "door.cmd")}`, `/DList=${path.join(work, "files.txt")}`, `/DId=${id}`,
+      `/DName=${copy.name}`, `/DAppId=${copy.appId}`, `/DListed=${copy.listed}`, `/DSetup=${setup}`,
+      `/DOther=${other.appId}`, `/DOtherName=${other.name}`, ...options,
       path.join(import.meta.dirname, "windows-installer.iss"),
     ]);
     fs.mkdirSync(output, { recursive: true });
