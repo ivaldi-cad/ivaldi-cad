@@ -156,6 +156,17 @@ export function readResults(log) {
   return out;
 }
 
+/**
+ * What the run that tested main's commit says: the merge run when the run on main left the tests to it (tools/changed.mjs),
+ * else the run on main. null, not known, when neither holds a test run (tools/test.mjs ends each with RESULT).
+ */
+export function mainResults(id, log) {
+  let text = id ? log(id) : "";
+  const merged = text.match(/every test passed on this commit in merge run (\d+)/)?.[1];
+  if (merged) text = log(merged);
+  return /RESULT passed \d/.test(text) ? readResults(text) : null;
+}
+
 /** The state of one kind. main and pulls come from readResults: the last full run on main, and the runs of open pull requests that name the kind. A test only a pull request has can show a fail, never a pass. main is null when GitHub could not be read. */
 export function stateOf(e, steps, main, pulls = {}) {
   if (pulls[e.n] === "fail" || main?.[e.n] === "fail") return "fail";
@@ -261,12 +272,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         if (r) for (const [n, v] of Object.entries(readResults(gh("run", "view", String(r.databaseId), "--log")))) if (v === "fail") pulls[n] = v;
       }
       run = lastRun("--branch", "main", "--event", "push");
-      if (run) {
-        const log = (id) => gh("run", "view", String(id), "--log"), text = log(run.databaseId);
-        // The run on main skips what its merge run passed (tools/changed.mjs): the tests are in that run's log.
-        const merged = text.match(/every test passed on this commit in merge run (\d+)/)?.[1];
-        main = readResults(merged ? log(merged) : text);
-      }
+      main = mainResults(run?.databaseId, (id) => gh("run", "view", String(id), "--log"));
     }
   } catch (e) { prs = false; console.error(`GitHub could not be read, so the page says so: ${String(e.stderr || e.message).trim().split("\n")[0]}`); }
   for (const c of clashes(plan)) console.error(c);
