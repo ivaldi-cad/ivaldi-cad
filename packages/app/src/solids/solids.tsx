@@ -76,7 +76,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const blocked = !!preview && preview === invalidHole;
   const invalidWall = preview?.kind === "shell" && !(preview.thickness > 0);
   const request = !blocked && !invalidWall && sent && (preview || drawn.some((step, i) =>
-    isReplayStep(step) || (step.kind === "flange" && !step.off && (marker === undefined || i < marker))))
+    isReplayStep(step) || (step.kind === "bought" && !step.off) || (step.kind === "flange" && !step.off && (marker === undefined || i < marker))))
     ? JSON.stringify({ design: sent, ...(marker !== undefined && !preview ? { marker } : {}) }) : "";
   const [got, setGot] = useState<ReplayAnswer | null>(null);
   const checked = useRef<{ source: object; answer: ReplayAnswer } | null>(null);

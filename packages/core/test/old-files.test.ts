@@ -6,6 +6,7 @@
 // program.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -38,6 +39,7 @@ const SOLIDS: Record<string, Record<string, number>> = {
   "24-shell.json": { Tray: 6 * 4 * 2 - 5.5 * 3.5 * 1.75 },
   "25-hole-row-and-mirror.json": { Block: 6 * 4 * 2 - 3 * PI * 0.25 ** 2 * 2, Pair: 6 * 4 * 2 - 2 * PI * 0.25 ** 2 * 2 },
   "26-combine-cut-and-intersect.json": { Block: 6 * 4 * 2 - 2 * 2 * 2, Slab: PI / 2 * 4 },
+  "28-bought-parts-and-a-sketch-from-a-file.json": { Caster: 4 * 2 * 1 - PI / 4, "Caster 2": 4 * 2 * 1 - PI / 4 },
 };
 /**
  * Since step 2.8c the checks cover the modelled parts too. Worked by hand from where they stand: these files hold two parts with
@@ -65,6 +67,11 @@ for (const f of files) {
   fs.copyFileSync(path.join(dir, f), kept(f));
   fs.utimesSync(kept(f), LONG_AGO, LONG_AGO);
 }
+
+// The supplier's file one of them names, its copy where the program keeps it. Written with plain line ends, however git gives it here.
+const step = fs.readFileSync(path.join(dir, "28-caster.step"), "latin1").replace(/\r\n/g, "\n");
+fs.mkdirSync(path.join(data, "files"));
+fs.writeFileSync(path.join(data, "files", `${crypto.createHash("sha256").update(step).digest("hex")}.step`), step, "latin1");
 
 let server: http.Server, base = "";
 before(async () => { server = await start(0); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
@@ -128,7 +135,7 @@ async function sameAsThen(f: string, d: Design) {
 
 test("there is an old file for every template, kind of drawn step and sketch lock, and an answer for every file", () => {
   // A new kind fails the type check here until it has a line, and this test until it has a file.
-  const KINDS: Record<DrawnStep["kind"], true> = { plate: true, member: true, sketch: true, extrude: true, revolve: true, hole: true, flange: true, fillet: true, chamfer: true, combine: true, shell: true };
+  const KINDS: Record<DrawnStep["kind"], true> = { plate: true, member: true, sketch: true, extrude: true, revolve: true, hole: true, flange: true, fillet: true, chamfer: true, combine: true, shell: true, bought: true };
   const designs = files.map((f) => read(f) as Design), steps = designs.flatMap((d) => d.drawn ?? []);
   const locks = steps.flatMap((s) => (s.kind === "sketch" ? Object.values(s.locks ?? {}).flatMap((k) => Object.keys(k)) : []));
   const missing = (want: string[], have: string[]) => want.filter((x) => !have.includes(x));

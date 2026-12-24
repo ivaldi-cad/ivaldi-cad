@@ -112,7 +112,7 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
     } catch (e) { if (!(e instanceof Refusal)) throw e; m.unbuilt = e.message; }
     measures.push(m);
     const { material, weightLb, why } = solidPart(name, materialOf(step), m, step);
-    solids.push({ name, mesh: { id: `solid:${name}`, ...mesh }, volume: m.volume ?? 0, material, weightLb, made: "bought", ...(why ? { why } : {}), ...(m.unbuilt ? { unbuilt: m.unbuilt } : {}), box: [...m.box ?? []], steps: [] });
+    solids.push({ name, mesh: { id: `solid:${name}`, ...mesh }, volume: m.volume ?? 0, material: step.weight === undefined ? material : "as typed", weightLb, made: "bought", ...(why ? { why } : {}), ...(m.unbuilt ? { unbuilt: m.unbuilt } : {}), box: [...m.box ?? []], steps: [] });
   }
   let checks: Check[] | undefined;
   if (around && (activeSolids(built).length || bought.length)) {
