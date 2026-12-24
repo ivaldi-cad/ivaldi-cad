@@ -169,9 +169,20 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
 
   // Every change to the plate drops the boxes it no longer shows, and a pattern's refusal (the plate is not that pattern).
   const put = (p: DrawnPlate, family?: RegExp) => setEd((e) => prune({ ...e, item: p }, family));
-  const box = (key: string, now: number, set: (x: number) => void, label: string) => sizeBox(ed, setEd as Update<Boxes & PlateEd>, key, now, set, label);
+  const box = (key: string, now: number, set: (x: number) => void, label: string) => sizeBox(ed, setEd as Update<Boxes & PlateEd>, key, now, set, label,
+    key === "w" || key === "h" ? (text) => {
+      const next = { ...plate, [key]: text };
+      resolveDrawing([next]); // Check the names now, keep the formula in the design.
+      put(next);
+    } : undefined);
   const pat = ed.pat;
-  const setPat = (p: Pattern) => setEd((e) => prune({ ...e, pat: p }));
+  const badCount = (n: number) => !Number.isInteger(n) || n < 1;
+  const setPat = (p: Pattern) => setEd((e) => {
+    const next = prune({ ...e, pat: p });
+    // A count refusal belongs to the proposed pattern. Picking a face clears it too.
+    if (badCount(p.n) || (p.kind === "grid" && badCount(p.m))) next.bad.pattern = "Type a whole number of holes or rows, at least 1.";
+    return next;
+  });
   const said = refusals(ed);
   const holes = plate.holes ?? [], slots = plate.slots ?? [], notches = plate.notches ?? [];
   const isWood = STOCK.get(plate.stock)?.kind === "wood";
@@ -282,8 +293,8 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
           <select aria-label="Pattern" value={pat.kind} onChange={(e) => setPat({ ...pat, kind: (e.target as HTMLSelectElement).value as Pattern["kind"] })}>
             <option value="across">a row across</option><option value="up">a row up</option><option value="grid">a grid</option><option value="circle">a bolt circle</option>
           </select>
-          <input aria-label="How many" class="num" type="number" min={1} step={1} value={pat.n} onInput={(e) => setPat({ ...pat, n: Number((e.target as HTMLInputElement).value) })} />
-          {pat.kind === "grid" && <><span>by</span><input aria-label="Rows" class="num" type="number" min={1} step={1} value={pat.m} onInput={(e) => setPat({ ...pat, m: Number((e.target as HTMLInputElement).value) })} /></>}
+          <input aria-label="How many" aria-invalid={badCount(pat.n) || undefined} class="num" type="number" min={1} step={1} value={pat.n} onInput={(e) => setPat({ ...pat, n: Number((e.target as HTMLInputElement).value) })} />
+          {pat.kind === "grid" && <><span>by</span><input aria-label="Rows" aria-invalid={badCount(pat.m) || undefined} class="num" type="number" min={1} step={1} value={pat.m} onInput={(e) => setPat({ ...pat, m: Number((e.target as HTMLInputElement).value) })} /></>}
           {pat.kind === "circle"
             ? <><span>on a</span>{box("pdia", pat.dia, (dia) => setPat({ ...pat, dia }), "Bolt circle diameter")}<span>circle</span></>
             : <><span>every</span>{box("ps", pat.s, (s) => setPat({ ...pat, s }), "Spacing")}</>}
