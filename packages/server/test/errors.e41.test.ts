@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 
-test("Part of E41: after 300 changes of a size on a design with ten joins, previewing 50 designs grows the engine's memory by no more than 60 MB, and the last change takes no more than twice the tenth (not the memory of the changes themselves, which keeps growing; not the screen)", () => {
+test("Part of E41: after 300 changes of a size on a design with ten joins, previewing 50 designs grows the engine's memory by no more than 60 MB, and the last change takes no more than twice the processor time of the tenth (not the memory of the changes themselves, which keeps growing; not the screen)", () => {
   const fresh = `
     const { SCHEMA, sketchTools: T } = await import("@gerarden-cad/core");
     const { solidsOf } = await import(${JSON.stringify(new URL("../src/solids.ts", import.meta.url).href)});
@@ -21,9 +21,12 @@ test("Part of E41: after 300 changes of a size on a design with ten joins, previ
     const build = async (design) => { const { solids } = await solidsOf({ design }); await new Promise((done) => setImmediate(done)); return solids.map((s) => s.volume); };
     const times = [], volumes = [];
     for (let i = 1; i <= 300; i++) {
-      const t = performance.now();
+      // The processor time of the thread that builds, not the clock, so another program on the same computer cannot slow a
+      // change; and not the whole program's, whose background compiling makes the early changes look dearer.
+      const t = process.threadCpuUsage();
       volumes.push(await build(designOf(10, i % 2 ? 1.5 : 1, 2)));
-      times.push(performance.now() - t);
+      const spent = process.threadCpuUsage(t);
+      times.push((spent.user + spent.system) / 1000);
     }
     const at300 = held();
     for (let i = 1; i <= 50; i++) await build(designOf(1 + (i % 10), 1 + i / 16, 1.5 + (i % 4) / 4));
@@ -36,7 +39,7 @@ test("Part of E41: after 300 changes of a size on a design with ten joins, previ
   for (const [i, want] of [73.5, 69].entries()) assert.ok(got.volumes[i]!.length === 1 && Math.abs(got.volumes[i]![0]! - want) < 1e-6, `${got.volumes[i]}`);
   const MB = 1024 * 1024;
   assert.ok(got.then <= 60 * MB, `the 50 designs grew memory by ${(got.then / MB).toFixed(1)} MB`);
-  // The middle of five each, so one pause of a busy machine does not decide it.
+  // The middle of five each, so one pause to tidy memory does not decide it.
   const middle = (from: number) => got.times.slice(from, from + 5).sort((a, b) => a - b)[2]!;
   assert.ok(middle(295) <= 2 * middle(7), `the tenth change took ${middle(7).toFixed(0)} ms, the last ${middle(295).toFixed(0)} ms`);
 });
