@@ -137,7 +137,7 @@ Change parameters of a design and write the result as the next version, beside t
 ivaldi set <design.json> name=value ... [--material "Solid=aluminum"] --by "Name" --why "..." [--version v2] [--out file.json]
 ```
 
-- --material "Block=aluminum" says what a modelled solid is made of (once for each solid; steel when none is given). It weighs by that material; one with no known density shows no weight and says so.
+- --material "Block=aluminum" says what a modelled solid is made of (once for each solid; steel when none is given). It weighs by that material; one with no known density shows no weight and says so, and in the data weightLb is null, for it and for the whole, with notWeighed saying which and why.
 - The next version keeps the job's own style: v1 becomes v2, v1 r2 becomes v1 r3, Rev5 becomes Rev6, and goes on past any version already in the job record, so two changes from v1 make v2 and v3. --version names it yourself; a name already recorded as a different design is refused.
 - The old file is never changed. Without --out the new one is written beside it as <item> <version>.json.
 - The new version is built first; a change the template refuses writes nothing. Changing nothing is refused.

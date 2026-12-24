@@ -347,6 +347,10 @@ const checkSummary = ({ checks, bad, solids }: { checks: Check[]; bad: Check[]; 
 };
 /** Every part, the modelled solids with them (step 2.8b): asked after solidsLeftOut, which has the kernel measure them. */
 const totalWeight = (ps: Part[]) => ps.reduce((n, p) => n + weight(p), 0) + solidsWeight(solidsWith(ps));
+/** The solids nobody can weigh, and why. */
+const notWeighed = (ps: Part[]) => solidsWith(ps).filter((s) => s.weightLb === null).map(({ name, why }) => ({ name, why }));
+/** The whole weight as data: null while any solid's is not known, never a sum that leaves it out, with which and why. */
+const weightData = (ps: Part[]) => { const none = notWeighed(ps); return none.length ? { weightLb: null, notWeighed: none } : { weightLb: totalWeight(ps) }; };
 const partCount = (ps: Part[]) => ps.length + solidsWith(ps).length;
 /** What a total covers: "steel and wood only", and the solids by whatever they are made of when there are any. */
 const covers = (ps: Part[]) => (solidsWith(ps).length ? "steel, wood and solids only" : WEIGHT_COVERS);
@@ -577,7 +581,7 @@ async function check(a: Args): Promise<Answer> {
   const lines = c.checks.map((x) => `  ${x.state.padEnd(4)}  ${x.rule.padEnd(w)}  ${x.name}: measured ${x.measured}${x.expected ? `; expected ${x.expected}` : ""}${x.parts?.length ? `; parts: ${x.parts.join(", ")}` : ""}`);
   return {
     exit: c.result === "pass" ? 0 : 1,
-    json: { design: ident(d), parts: partCount(c.b.parts), weightLb: totalWeight(c.b.parts), checks: c.checks, ...checkJSON(c) },
+    json: { design: ident(d), parts: partCount(c.b.parts), ...weightData(c.b.parts), checks: c.checks, ...checkJSON(c) },
     text: [`${label(d)} (${d.template}): ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. ${checkSummary(c)}.`, ...lines].join("\n"),
   };
 }
@@ -604,7 +608,7 @@ async function cutlistCmd(a: Args): Promise<Answer> {
   section("Hardware", ["QTY", "ITEM", "ORDERED BY", "WHERE"], cl.hardware.map((x) => [String(x.qty), x.item, x.orderedBy, x.where]));
   section("Modelled solids (not in the shop files yet)", ["PART", "SIZE", "MATERIAL", "WEIGHT"], (cl.solids ?? []).map((s) => [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`]));
   out.push("", `Weight: ${weightText(cl.weightLb, cl.solids)}, ${covers(ps)} (bought items are not weighed)`);
-  return { json: { design: ident(d), cutList: cl, weightNote: coversNote(ps) }, text: out.join("\n") };
+  return { json: { design: ident(d), cutList: { ...cl, ...weightData(ps) }, weightNote: coversNote(ps) }, text: out.join("\n") };
 }
 
 
@@ -613,7 +617,6 @@ async function parts(a: Args): Promise<Answer> {
   const d = readDesign(file!);
   await solidsLeftOut(d);
   const ps = buildDesign(d).parts, solids = solidsWith(ps);
-  const lb = totalWeight(ps);
   const overall = overallOf(ps);
   const list = ps.map((p) => ({
     id: p.id, name: p.name, role: p.role, assembly: p.assembly, shape: p.shape, stock: p.stock, process: p.process, finish: p.finish,
@@ -622,7 +625,7 @@ async function parts(a: Args): Promise<Answer> {
   }));
   const w = Math.max(0, ...[...list, ...solids].map((p) => p.name.length));
   return {
-    json: { design: ident(d), count: partCount(ps), weightLb: lb, weightNote: coversNote(ps), overall, parts: [...list, ...solids.map((s) => ({ ...s, shape: "solid" }))] },
+    json: { design: ident(d), count: partCount(ps), ...weightData(ps), weightNote: coversNote(ps), overall, parts: [...list, ...solids.map((s) => ({ ...s, shape: "solid" }))] },
     text: [`${label(d)}: ${partCount(ps)} parts, ${lbText(ps)}${overall ? `, overall ${overall.text} (X x Y x Z)` : ""}`,
       ...list.map((p) => `  ${p.id.padEnd(5)} ${p.name.padEnd(w)}  ${p.stock}, ${p.weightLb === null ? "not weighed (bought)" : `${p.weightLb.toFixed(2)} lb`}`),
       ...solids.map((s) => `  solid ${s.name.padEnd(w)}  ${s.sizeText ? `${s.sizeText} ` : ""}${s.material}, ${s.weightLb === null ? `not weighed (${s.why})` : `${s.weightLb.toFixed(2)} lb`}`)].join("\n"),
@@ -1061,15 +1064,16 @@ export async function compareDesigns(a: Design, b: Design, names: [string, strin
   const changes = designChanges(A.d, B.d);
   const ow = { before: overallOf(A.b.parts), after: overallOf(B.b.parts) };
   const lb = { before: r4(totalWeight(A.b.parts)), after: r4(totalWeight(B.b.parts)) };
+  const none = { before: notWeighed(A.b.parts), after: notWeighed(B.b.parts) };
   const cl = cutListChanges(cutList(A.b.parts), cutList(B.b.parts));
-  const effect = { parts: { before: partCount(A.b.parts), after: partCount(B.b.parts) }, weightLb: lb, weightNote: coversNote(solidsWith(A.b.parts).length ? A.b.parts : B.b.parts), overall: ow, cutList: cl };
+  const effect = { parts: { before: partCount(A.b.parts), after: partCount(B.b.parts) }, weightLb: { before: none.before.length ? null : lb.before, after: none.after.length ? null : lb.after }, ...(none.before.length || none.after.length ? { notWeighed: none } : {}), weightNote: coversNote(solidsWith(A.b.parts).length ? A.b.parts : B.b.parts), overall: ow, cutList: cl };
   const check = { before: A.result, after: B.result };
   const head = A.d.customer === B.d.customer && A.d.item === B.d.item ? `${label(A.d)} -> ${B.d.version}` : `${label(A.d)} -> ${label(B.d)}`;
   const text = changes.length === 0
     ? [`No difference: ${fa} and ${fb} say the same thing (${label(A.d)}).`]
     : [head, "", "What changed in the design file:", ...changes.map((c) => `  ${changeText(c)}`), "", "What it did:",
       `  Parts: ${effect.parts.before} -> ${effect.parts.after}`,
-      `  Weight (${covers(solidsWith(A.b.parts).length ? A.b.parts : B.b.parts)}): ${weightText(lb.before, solidsWith(A.b.parts))} -> ${weightText(lb.after, solidsWith(B.b.parts))}${lb.before === lb.after ? " (same)" : ` (${lb.after > lb.before ? "+" : ""}${(lb.after - lb.before).toFixed(1)} lb)`}`,
+      `  Weight (${covers(solidsWith(A.b.parts).length ? A.b.parts : B.b.parts)}): ${weightText(lb.before, solidsWith(A.b.parts))} -> ${weightText(lb.after, solidsWith(B.b.parts))}${none.before.length || none.after.length ? "" : lb.before === lb.after ? " (same)" : ` (${lb.after > lb.before ? "+" : ""}${(lb.after - lb.before).toFixed(1)} lb)`}`,
       `  Overall: ${ow.before?.text ?? "none"} -> ${ow.after?.text ?? "none"}${ow.before?.text === ow.after?.text ? " (same)" : ""} (X x Y x Z)`,
       `  Checks: ${check.before.toUpperCase()} -> ${check.after.toUpperCase()}${B.bad.length ? ` (${B.bad.map((c) => `${c.rule} ${c.name}`).join(", ")})` : ""}${B.solids.length ? ` (${solidsNotCheckedText(B.solids)}: ${B.solids.join(", ")})` : ""}`,
       "", "Cut list:",

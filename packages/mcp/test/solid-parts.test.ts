@@ -142,3 +142,27 @@ test("a material goes on the parts there really are: a used up block follows its
   assert.equal(both.exit, 0, both.text);
   assert.match((await run(["parts", String(both.json.file)])).text, /2 parts, 4\.68 lb/); // 48 x 0.0975
 });
+
+test("a weight nobody knows is null in the data, for the solid and for the whole, by command and connector", async () => {
+  const brass = write("Brass Foot", [plate, sketch, { ...block, material: "brass" }]), steel = write("Steel Foot", [plate, sketch, block]);
+  const notWeighed = [{ name: "Block", why: "no known density for brass" }];
+  for (const command of ["parts", "check", "cutlist"]) {
+    const cli = await run([command, brass]), via = await tool(`ivaldi_${command}`, { design: brass });
+    assert.deepEqual(via.structuredContent, JSON.parse(JSON.stringify(cli.json)));
+    const said = command === "cutlist" ? via.structuredContent.cutList : via.structuredContent;
+    assert.equal(said.weightLb, null, command);
+    assert.deepEqual(said.notWeighed, notWeighed, command);
+    assert.match(cli.text, /0\.54 lb, 1 solid not weighed \(Block: no known density for brass\)/, command);
+    const known = (await run([command, steel])).json as Record<string, any>, all = command === "cutlist" ? known.cutList : known;
+    assert.ok(Math.abs(all.weightLb - 7.35) < 0.005, command);
+    assert.ok(!("notWeighed" in all), command);
+  }
+  const list = (await run(["parts", brass])).json.parts as { name: string; weightLb: number | null }[];
+  assert.equal(list.find((p) => p.name === "Block")!.weightLb, null);
+  const change = await tool("ivaldi_compare", { a: steel, b: brass });
+  const { weightLb } = change.structuredContent.effect;
+  assert.ok(Math.abs(weightLb.before - 7.35) < 0.005);
+  assert.equal(weightLb.after, null);
+  assert.deepEqual(change.structuredContent.effect.notWeighed, { before: [], after: notWeighed });
+  assert.doesNotMatch(change.content[0]!.text, /\(-\d+\.\d lb\)/); // no difference to give when one side is not known
+});
