@@ -53,7 +53,8 @@ test("E52: 1 in flanges on two, three and four edges of a 12 x 6 16 ga plate, up
   // Two flanges leave a plain rectangle: 12 x 7.784612 x 0.0598 thick x 0.2836 lb per cubic inch.
   near(cutList(buildDesign(design("Two", [tray(), flange("bottom", "up"), flange("top", "down")])).parts).weightLb, 12 * (8 - 2 * BD) * 0.0598 * 0.2836, "weight");
 
-  const rounded = await save("Rounded", [tray({ r: 0.5 }), flange("bottom", "up")]);
+  // Two flanges that meet at a rounded corner, so a program that only looks at a lone flange is caught.
+  const rounded = await save("Rounded", [tray({ r: 0.5 }), flange("bottom", "up"), flange("left", "down")]);
   assert.equal(rounded.status, 400);
   assert.match(rounded.o.refusal!, /"Tray 12 x 6".*square corners/);
 });
