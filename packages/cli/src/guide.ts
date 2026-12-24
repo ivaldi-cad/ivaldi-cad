@@ -143,7 +143,7 @@ export const COMMANDS: Record<string, CommandInfo> = {
     details: [
       "Drawn steps are plates, members and frames' tubes, sketches, solids, holes, flanges and the rest, in the order they are built. list shows each with whether it builds; --json gives what each one holds.",
       "A step does not move above one it is made from, or below one made from it.",
-      "off keeps a step in the design but builds nothing for it; on puts it back. A step made from one that is off waits, and the checks fail until it is turned on or taken out.",
+      "off keeps a step in the design but builds nothing for it; on puts it back. A step made from one that is off waits, and until it is turned on or taken out ivaldi check, cutlist, parts and set refuse the design, saying which step.",
       "remove is refused while another step is made from it.",
       WHO,
     ],
