@@ -29,7 +29,7 @@ AI facing CAD with a robust screen (Dave, 24 Dec 2026). Any AI can build in Ival
 
 Landed 24 Dec: timeline steps (2.1) and the speed limit (2.5). Finishing now: Combine (2.2), Windows installer (4.1), and a fault that halves a typed corner radius.
 
-The false green goes first. Builders work side by side on separate files, one lane on **solids** and one on the **bed pilot**. Design work goes on beside them.
+The false green goes first. Work then runs in the four lanes below the table, on separate files, with design beside them.
 
 | | Step | Who | What | Done when |
 | --- | --- | --- | --- | --- |
@@ -43,6 +43,18 @@ The false green goes first. Builders work side by side on separate files, one la
 | 8 | P4 | Pilot | The customer's page | On a phone: pick a bed, change size, height and finish inside the house rules, see it in 3D at once |
 | 9 | 2.8d | Solids | Solids in the shop files | Every file carries the solid or says in plain words that it cannot |
 | 10 | P5 | Pilot | Send a request | Our side gets the design file, cut list and shop files; nothing leaves this server |
+
+**Lanes.** Up to four builders at once, one per lane, and only on ready work. Steps inside a lane run one after another because they share files. A file has one owner; another lane that needs a line there hands it over.
+
+| Lane | Steps, in order | Files it owns | Waits for |
+| --- | --- | --- | --- |
+| **Solids** | 2.8a, 2.2, then 2.8b, 2.8c, 2.8d | `packages/app/src/model.ts`, `state.tsx`, `shop.tsx`, `solids/`; `packages/brep`; `packages/core/src/drawn.ts`, `solids.ts`, `cutlist.ts`; `packages/geom/src/checks.ts`; `packages/server/src/solids.ts`, `journal.ts`; `packages/drawings/src/shopset.ts`; `tools/shop-files.ts` | 2.8b waits for 2.8a and 2.2 to land |
+| **Bed pilot** | P2, then P3 to P6 | New endpoint files in `packages/server`; then its own private repo | P4 waits for Dave's pick from P1 |
+| **Commands** | 2.10, then 2.8e, AI1, AI3 | `packages/cli/src/index.ts`, `guide.ts`; `packages/mcp/src` | 2.10 waits for 2.8a to land; 2.8e for 2.8b; AI3 for 2.8c |
+| **Engine and installer** | 4.1 and the corner radius fault, then the engine parts of 2.9, then 4.6 | `packages/desktop`; `packages/solver`; `packages/core/src/sketch*.ts`; new `packages/geom/src/snaps.ts` | The faces of solids in 2.9 wait for 2.8 |
+| **Design** (no app code) | S1, the bed pages, card words, critique | `docs/screens/` | |
+
+The lead alone edits `PLAN.md` and `DECISIONS.md`; a builder reports its choices and the lead writes them down. `tools/test-weights.json` is add only. Two lanes that collide twice are joined.
 
 After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4) with the design library and hover cards in it (L1 to L3, K1, K2), sketch on the 3D model (2.9), the shop rules window (AI4), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal, a first project guide (K3), version 1, and a trial in our own shop (4.7) before anyone outside gets it. After version 1: the AI trial, sign-in panel and second opinion (AI7, AI5, AI6), and the rest of the library (L4).
 
