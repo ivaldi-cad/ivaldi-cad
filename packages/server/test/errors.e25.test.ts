@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { buildDesign, checkDesign, Refusal, SCHEMA } from "@gerarden-cad/core";
 import { boltCircle, holeRow } from "@gerarden-cad/core/drawn";
-import { shopDrawingSet } from "@gerarden-cad/drawings";
+import { shopDrawingSet, WEIGHT } from "@gerarden-cad/drawings";
 import { exportsOf, laserPack } from "@gerarden-cad/shop";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -49,11 +49,30 @@ test("Part of E25: on a 12 x 6 plate a row of five and a bolt circle of six are 
 
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-holes-")), "d.pdf");
   fs.writeFileSync(file, await shopDrawingSet(d, { drawn: "Test", date: "12/24/2026", cover: COVER }));
-  const r = spawnSync("python", [path.join(ROOT, "tools/pdf_runs.py"), file], { encoding: "utf8", maxBuffer: 2 ** 26 });
+  const py = (tool: string, ...a: string[]) => {
+    const r = spawnSync("python", [path.join(ROOT, "tools", tool), file, ...a], { encoding: "utf8", maxBuffer: 2 ** 26 });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout) as unknown;
+  };
+  const sheets = py("pdf_runs.py") as { runs: { text: string }[] }[];
+  assert.ok(sheets.flatMap((p) => p.runs.map((x) => x.text)).includes(`${WANT.length} x Ø1/2`), "the drawing counts the holes");
+  // The plate's own sheet, the last: its four edges, and at each place a whole circle 1/2 across, with nothing left over.
+  const at = sheets.length - 1, k = 72 / Number(sheets[at]!.runs.find((x) => /^1:\d+$/.test(x.text))!.text.slice(2));
+  const lines = (py("pdf_svg.py", String(at), "-") as number[][]).filter((g) => Math.abs(g[4]! - WEIGHT.object) < 0.01);
+  const long = (g: number[]) => Math.hypot(g[2]! - g[0]!, g[3]! - g[1]!), edges = lines.filter((g) => long(g) > k), chords = lines.filter((g) => long(g) <= k);
+  assert.deepEqual(edges.map((g) => +(long(g) / k).toFixed(3)).sort((p, q) => p - q), [6, 6, 12, 12], "the plate's edges");
+  const left = Math.min(...edges.flatMap((g) => [g[0]!, g[2]!])), bottom = Math.min(...edges.flatMap((g) => [g[1]!, g[3]!]));
+  let used = 0;
+  for (const [x, y] of WANT) {
+    const off = (px: number, py: number) => Math.hypot((px - left) / k - x!, (py - bottom) / k - y!);
+    const rim = chords.filter((g) => off((g[0]! + g[2]!) / 2, (g[1]! + g[3]!) / 2) < 0.3);
+    used += rim.length;
+    assert.ok(rim.every((g) => Math.abs(off(g[0]!, g[1]!) - 0.25) < 0.001 && Math.abs(off(g[2]!, g[3]!) - 0.25) < 0.001), `drawing: the circle at ${x}, ${y} is 1/2 across, there`);
+    const round = rim.reduce((t, g) => t + long(g) / k, 0);
+    assert.ok(Math.abs(round - Math.PI / 2) < 0.01, `drawing: ${round} in of circle at ${x}, ${y}, not ${Math.PI / 2}`);
+  }
+  assert.equal(used, chords.length, "drawing: nothing drawn but the edges and those circles");
   fs.rmSync(path.dirname(file), { recursive: true, force: true });
-  assert.equal(r.status, 0, r.stderr);
-  const text = (JSON.parse(r.stdout) as { runs: { text: string }[] }[]).flatMap((p) => p.runs.map((x) => x.text));
-  assert.ok(text.includes(`${WANT.length} x Ø1/2`), "the drawing counts the holes");
 
   assert.throws(() => checkDesign(design([...row(7), ...circle])), (e) => e instanceof Refusal && e.message === '"Plate": hole 6 at 12, 0.6 runs off the plate.');
 });
