@@ -86,3 +86,26 @@ test("a saved plate and block: the Shop panel names the block before the files a
   assert.match((await made.locator("pre").textContent())!, /Solids left out\.txt/);
   await p.close();
 });
+
+// The Tester's review of pull request 118: rolled back, the warning came from the drawn list, which takes every Combine to work.
+test("a saved Join of two solids that do not touch: the Shop panel names both before the files are made, rolled back too", async () => {
+  const block = (sketchName: string, name: string, x: number) => {
+    const sketch = structuredClone(T.rectangle(T.newSketch(sketchName, "front", [x, 0, 0]), [0, 0], [6, 4]).sketch);
+    Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 6 }, k7: { size: "l2", value: 4 } });
+    return [sketch, { kind: "extrude", name, sketch: sketchName, distance: 1 }];
+  };
+  const plate = { kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [20, 0, 0.1196], w: 4, h: 4 };
+  const drawn = [plate, ...block("Sketch 1", "Block", 0), ...block("Sketch 2", "Pad", 40), { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" }];
+  fs.mkdirSync(path.join(data, "designs"), { recursive: true });
+  fs.writeFileSync(path.join(data, "designs/Blocks Apart.json"), JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Blocks Apart", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }));
+  const p = await open();
+  await p.getByLabel("Design", { exact: true }).selectOption({ label: "Shop Stock: Blocks Apart v1 (saved)" });
+  await badge(p, "2 solids not checked yet");
+  await p.getByRole("button", { name: "Make shop files" }).click();
+  const both = p.getByRole("region", { name: "Shop files" }).getByText("2 solids are not in the shop files yet: Block, Pad.");
+  await both.waitFor();
+  await p.getByLabel("Roll back to").selectOption({ label: "step 1: Plate" });
+  await badge(p, "every check passes");
+  await both.waitFor();
+  await p.close();
+});

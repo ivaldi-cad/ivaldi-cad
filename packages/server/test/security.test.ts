@@ -63,7 +63,7 @@ test("every answer carries the security headers", async () => {
 
 test("a failed render says so in plain words and shows no folder or raw message", async () => {
   const coffee = designs().find((d) => /^Coffee table/.test(d.name))!.design;
-  cli.saveVersion(coffee as never, { lower: "none" }, { by: "Claude test", why: "render fails" }, { folder: cli.designFolder(coffee as never) });
+  await cli.saveVersion(coffee as never, { lower: "none" }, { by: "Claude test", why: "render fails" }, { folder: cli.designFolder(coffee as never) });
   const saved = designs().find((d) => d.saved)!;
   const r = await fetch(`http://127.0.0.1:${port}/api/render`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ saved: saved.saved, view: "front" }) });
   const o = (await r.json()) as { ok: boolean; refusal: string };

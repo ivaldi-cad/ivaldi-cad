@@ -240,7 +240,7 @@ test("Shop names each solid it leaves out while keeping a supported plate's file
 
 test("Shop makes a saved version's shop files in the data folder, with who and why in the job record", async () => {
   const coffee = designs().find((d) => /^Coffee table/.test(d.name))!.design;
-  cli.saveVersion(coffee as never, { lower: "none" }, { by: "Claude test", why: "No shelf" }, { folder: cli.designFolder(coffee as never) });
+  await cli.saveVersion(coffee as never, { lower: "none" }, { by: "Claude test", why: "No shelf" }, { folder: cli.designFolder(coffee as never) });
   const saved = designs().find((d) => d.saved && /Coffee table v2/.test(d.name))!;
   const r = await ask({ saved: saved.saved, by: "Claude test", why: "Shop files for the test" });
   const o = (await r.json()) as { ok: boolean; dir: string; files: string[]; refusal?: string };

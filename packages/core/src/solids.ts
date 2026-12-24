@@ -16,6 +16,8 @@ export function activeSolids(drawn: readonly DrawnStep[] = []): string[] {
 
 /** "1 solid not checked yet". */
 export const solidsNotCheckedText = (names: readonly string[]) => `${names.length} solid${names.length === 1 ? "" : "s"} not checked yet`;
+/** "1 solid not checked yet (Extrude 1)". */
+export const solidsNotCheckedNamed = (names: readonly string[]) => `${solidsNotCheckedText(names)} (${names.join(", ")})`;
 /** "1 solid is not in the cut list yet: Extrude 1." */
 export const solidsNotInText = (names: readonly string[], where: string) =>
   `${names.length} ${names.length === 1 ? "solid is" : "solids are"} not in ${where} yet: ${names.join(", ")}.`;

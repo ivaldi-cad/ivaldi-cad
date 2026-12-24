@@ -9,8 +9,13 @@ export interface SolidsAnswer { solids: SolidOut[] }
 
 const SCREEN_MESH = { tolerance: 0.005, angularTolerance: 0.2 }; // CAD: screen mesh fineness, inches and radians
 
-/** The solids of a design its shop files and checks leave out. A Combine that does not work uses nothing up, and only the kernel knows. */
-export async function solidsLeftOut(design: Design): Promise<string[]> {
+/**
+ * The solids of a design its shop files and checks leave out. A Combine that does not work uses nothing up, and only the
+ * kernel knows. A design that will not build leaves none out: whoever checks it says why it will not build.
+ */
+export async function solidsLeftOut(input: Design): Promise<string[]> {
+  let design: Design;
+  try { ({ design } = buildAround(checkKept(input))); } catch (e) { if (e instanceof Refusal) return []; throw e; }
   if (!design.drawn?.some((s) => s.kind === "combine" && !s.off)) return activeSolids(design.drawn);
   return (await solidsOf({ design })).solids.filter((s) => s.mesh.id.startsWith("solid:")).map((s) => s.name);
 }

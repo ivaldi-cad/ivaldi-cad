@@ -8,13 +8,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeSolids, buildAround, buildDesign, nothingToMake, solidsNotCheckedText, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
+  activeSolids, buildAround, buildDesign, nothingToMake, solidsNotCheckedNamed, solidsNotCheckedText, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
 import {
   backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
 } from "@gerarden-cad/server/src/journal.ts";
+import { solidsLeftOut } from "@gerarden-cad/server/src/solids.ts";
 import { COMMANDS, commandGuide, guide } from "./guide.ts";
 // The connector (packages/mcp) reads the same words for its tool descriptions.
 export { COMMANDS, guide, type CommandInfo } from "./guide.ts";
@@ -327,18 +328,18 @@ const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
 const label = (d: Design) => `${d.customer} - ${d.item} ${d.version}`;
 const ident = (d: Design) => ({ customer: d.customer, job: d.job, item: d.item, version: d.version, template: d.template, qty: d.qty });
 
-function checked(design: Design) {
+async function checked(design: Design) {
   const b = buildAround(checkKept(design));
   const checks = [...runChecks(b.parts, intentOf(b.design)), ...stepChecks(b.steps)]; // a turned-off or broken step is named (D6)
   const bad = failed(checks);
-  return checkedWith({ b, checks, bad }, activeSolids(b.design.drawn));
+  return checkedWith({ b, checks, bad }, await solidsLeftOut(design));
 }
 /** The result, given the solids no check covers yet: with one, a design that fails nothing is incomplete, never a pass (PLAN.md 2.8a). */
 const checkedWith = <T extends { bad: Check[] }>(c: T, solids: string[]) =>
   ({ ...c, solids, result: c.bad.length ? "fail" as const : solids.length ? "incomplete" as const : "pass" as const });
 const checkJSON = (c: { result: string; bad: Check[]; solids: string[] }) => ({ result: c.result, failed: c.bad, ...(c.solids.length ? { notChecked: c.solids } : {}) });
 const checkSummary = ({ checks, bad, solids }: { checks: Check[]; bad: Check[]; solids: string[] }) => {
-  const left = solids.length ? `${solidsNotCheckedText(solids)} (${solids.join(", ")})` : "";
+  const left = solids.length ? solidsNotCheckedNamed(solids) : "";
   if (bad.length) return `FAIL: ${bad.map((c) => `${c.rule} ${c.name} (${c.state})`).join(", ")}${left && `; ${left}`}`;
   const n = (s: string) => checks.filter((c) => c.state === s).length;
   if (left) return `NOT ALL CHECKED: ${left}; the rest has no failures (${n("PASS")} PASS, ${n("N/A")} N/A)`;
@@ -388,7 +389,7 @@ function templates(a: Args): Answer {
   return { json: { templates: list }, text };
 }
 
-function newDesign(a: Args): Answer {
+async function newDesign(a: Args): Promise<Answer> {
   const [typed] = positional(a, 1, 1);
   const text = (k: string) => {
     const v = a.opt[k]?.trim();
@@ -405,10 +406,10 @@ function newDesign(a: Args): Answer {
     schema: SCHEMA, customer, job, item, version: a.opt["--version"]?.trim() || "v1", qty: Number(qtyText), template, params, overrides: [],
     ...(a.opt["--source"] ? { source: { dimensions: a.opt["--source"] } } : {}),
   };
-  const c = checked(design); // a design the template refuses is never written
+  const c = await checked(design); // a design the template refuses is never written
   const file = path.resolve(a.opt["--out"] ?? path.join(designFolder(design), fileName(design)));
   writeNew(file, design);
-  const { backup } = recording(() => { recordDesign(design, w); recordCheck(design, w.by); });
+  const { backup } = recording(() => { recordDesign(design, w); recordCheck(design, w.by, c.solids); });
   const lb = totalWeight(c.b.parts);
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
@@ -418,7 +419,7 @@ function newDesign(a: Args): Answer {
   };
 }
 
-function set(a: Args): Answer {
+async function set(a: Args): Promise<Answer> {
   if (a.pos.length < 1) throw new Refusal(usage(a));
   const [file, ...pairs] = a.pos;
   const w = who(a);
@@ -443,10 +444,10 @@ function set(a: Args): Answer {
  * is recorded before it, and an item that already has a version in the job record is refused with nothing written.
  * removal: explicit removal of optional overrides from the source, applied together with all other changes.
  */
-export function saveVersion(old: Design, given: Record<string, unknown>, w: { by: string; why: string },
-  where: { folder: string; out?: string; version?: string; first?: boolean }, drawn?: unknown, sizes?: NamedSize[],
-  removal?: { removeParams: unknown; onWrite?: () => void },
-): Answer {
+export async function saveVersion(old: Design, given: Record<string, unknown>, w: { by: string; why: string },
+  where: { folder: string; out?: string; version?: string; first?: boolean; onWrite?: () => void }, drawn?: unknown, sizes?: NamedSize[],
+  removal?: { removeParams: unknown },
+): Promise<Answer> {
   const removals = new Set<string>();
   if (removal) {
     if (where.first) throw new Refusal("An override can only be removed when saving a new version of an existing design.");
@@ -508,6 +509,11 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
     else { drawnSaid.push(`named sizes now ${sizes.map((x) => `${x.name} = ${x.value}`).join(", ") || "none"}`); changes.push({ param: "sizes", from: old.sizes ?? [], to: sizes }); nextSizes = sizes; }
   }
   if (changes.length === 0) throw new Refusal(`Nothing changes: ${same.join(", ")}.`);
+  const { drawn: _old, sizes: _sizes, ...rest } = old;
+  const draft: Design = { ...rest, params, ...(nextDrawn?.length ? { drawn: nextDrawn } : {}), ...(nextSizes?.length ? { sizes: nextSizes } : {}) };
+  if (draft.drawn?.some(s => s.kind === "shell" && !s.off)) checkSavedShells(walk(checkKept(draft)).drawn);
+  const c = await checked(draft); // a change the template refuses writes nothing
+  // Nothing waits from here on, so two saves at once cannot take the same version.
   const first = where.first === true;
   const version = first ? old.version : where.version || freeVersion(old, where.folder);
   if (!first && version === old.version) throw new Refusal(`The new version must have a new name, not "${version}" again.`);
@@ -515,15 +521,12 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
     const had = versions(jobName(old), old.item);
     if (had.length) throw new Refusal(`${old.item} already has ${had.map((e) => e.version).join(", ")} in the job record for "${jobName(old)}", so this cannot be its first version. Nothing was written. Open the latest, or give the new one its own item name.`);
   }
-  const { drawn: _old, sizes: _sizes, ...rest } = old;
-  const next: Design = { ...rest, version, params, ...(nextDrawn?.length ? { drawn: nextDrawn } : {}), ...(nextSizes?.length ? { sizes: nextSizes } : {}) };
-  if (next.drawn?.some(s => s.kind === "shell" && !s.off)) checkSavedShells(walk(checkKept(next)).drawn);
-  const c = checked(next); // a change the template refuses writes nothing
+  const next: Design = { ...draft, version };
   const out = path.resolve(where.out ?? path.join(where.folder, fileName(next)));
   if (!first) fromFree(old);
   const sourceWho = { by: w.by, why: `The version before ${version}, recorded when it was changed` };
-  const removalCheck = removal ? preflightVersionRecords(old, next, w, sourceWho) : undefined;
-  writeNew(out, next, removal?.onWrite);
+  const removalCheck = removal ? preflightVersionRecords(old, next, w, sourceWho, c.solids) : undefined;
+  writeNew(out, next, where.onWrite);
   // The version it came from goes in the record first, if it is not there yet (a first version comes from none).
   const job = jobName(old);
   const { backup } = recording(() => {
@@ -532,7 +535,7 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
     }
     recordDesign(next, w, undefined, first ? undefined : old);
     if (removalCheck) record(removalCheck);
-    else recordCheck(next, w.by);
+    else recordCheck(next, w.by, c.solids);
   });
   // Each change by its path, as compare names them: a list or a group of settings shows the entries that changed (bays[0].w), not the whole list.
   const show = (x: unknown) => (typeof x === "number" ? fraction(x) : typeof x === "string" ? x : JSON.stringify(x));
@@ -554,9 +557,8 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
 async function check(a: Args): Promise<Answer> {
   const [file] = positional(a, 1, 1);
   const d = readDesign(file!);
-  const first = checked(d);
+  const c = await checked(d);
   // The kernel, only for a design with a solid: it knows when a Combine did not work and its tool is still there.
-  const c = first.solids.length ? checkedWith(first, await (await import("@gerarden-cad/server/src/solids.ts")).solidsLeftOut(first.b.design)) : first;
   const w = Math.max(...c.checks.map((x) => x.rule.length));
   const lines = c.checks.map((x) => `  ${x.state.padEnd(4)}  ${x.rule.padEnd(w)}  ${x.name}: measured ${x.measured}${x.expected ? `; expected ${x.expected}` : ""}${x.parts?.length ? `; parts: ${x.parts.join(", ")}` : ""}`);
   return {
@@ -639,14 +641,18 @@ function summary(e: Entry): string {
   const listed = changes.map(changeText).join(", ");
   switch (e.kind) {
     case "design": return "changes" in d ? listed || "no change" : "first version";
-    case "check": return d.result === "pass" ? `PASS, ${d.parts} parts${d.notChecked ? `, ${solidsNotCheckedText(d.notChecked as string[])}` : ""}` : `FAIL: ${d.refusal ?? (d.failed as Check[]).map((c) => `${c.rule} ${c.name}`).join(", ")}`;
+    case "check": {
+      const left = d.notChecked ? solidsNotCheckedNamed(d.notChecked as string[]) : "";
+      return d.result === "fail" ? `FAIL: ${d.refusal ?? (d.failed as Check[]).map((c) => `${c.rule} ${c.name}`).join(", ")}${left && `; ${left}`}`
+        : `${String(d.result).toUpperCase()}, ${d.parts} parts${left && `, ${left}`}`;
+    }
     case "output": return `${(d.files as unknown[]).length} files`;
     case "approval": return [d.set ? `set "${d.set}"` : "approved", listed].filter(Boolean).join("; ");
     default: return "since" in d ? listed || `no change since ${d.since}` : "first recorded version";
   }
 }
 
-function recordCmd(a: Args): Answer {
+async function recordCmd(a: Args): Promise<Answer> {
   const KINDS = ["design", "correction", "customer-change", "approval"];
   const [kind, file] = a.pos;
   if (kind === "backup") {
@@ -660,11 +666,12 @@ function recordCmd(a: Args): Answer {
   positional(a, 2, 2);
   const w = who(a);
   const design = readDesign(file!);
+  const solids = await solidsLeftOut(design);
   const { value: { r, entry, chk }, backup } = recording(() => {
     const r = recordDesign(design, w);
     const entry = kind === "design" ? r.entry
       : recordChange(kind as "correction" | "customer-change" | "approval", design, { ...w, ...(a.opt["--set"] ? { set: a.opt["--set"] } : {}) });
-    return { r, entry, chk: r.recorded ? recordCheck(design, w.by) : undefined };
+    return { r, entry, chk: r.recorded ? recordCheck(design, w.by, solids) : undefined };
   });
   const text = kind === "design" && !r.recorded
     ? `Already recorded: ${entry.item} ${entry.version} on ${new Date(entry.at).toLocaleString("en-US")}. Nothing written.`
@@ -964,8 +971,8 @@ function built(file: string) {
 }
 
 /** A design that is built, or a refusal that names it (a file, or a version in the app). */
-function builtDesign(d: Design, name: string) {
-  try { return { d, ...checked(d) }; } catch (err) {
+async function builtDesign(d: Design, name: string) {
+  try { return { d, ...await checked(d) }; } catch (err) {
     if (err instanceof Refusal) throw new Refusal(`${name} cannot be built: ${err.message}`);
     throw err;
   }
@@ -1017,7 +1024,7 @@ function changedText(c: { section: string; where: string; from: Record<string, u
   return [`${qty} x ${lineWhat(t)}${size ? ` ${size}` : ""}`, ...(t.cut ? [String(t.cut)] : []), String(t.where), ...rest.map((k) => `${k} ${show(f[k])} -> ${show(t[k])}`)].join(", ");
 }
 
-function compare(a: Args): Answer {
+function compare(a: Args): Promise<Answer> {
   const [fa, fb] = positional(a, 2, 2);
   return compareDesigns(readDesign(fa!), readDesign(fb!), [fa!, fb!]);
 }
@@ -1027,9 +1034,9 @@ function compare(a: Args): Answer {
  * checks and the cut list before and after. "ivaldi compare" and the app's timeline (UI step 3) both answer with this.
  * names are how each is called in a refusal and in "No difference" (file names, or versions in the app).
  */
-export function compareDesigns(a: Design, b: Design, names: [string, string] = [label(a), label(b)]): Answer {
+export async function compareDesigns(a: Design, b: Design, names: [string, string] = [label(a), label(b)]): Promise<Answer> {
   const [fa, fb] = names;
-  const A = builtDesign(a, `"${fa}"`), B = builtDesign(b, `"${fb}"`);
+  const A = await builtDesign(a, `"${fa}"`), B = await builtDesign(b, `"${fb}"`);
   const changes = designChanges(A.d, B.d);
   const ow = { before: overallOf(A.b.parts), after: overallOf(B.b.parts) };
   const lb = { before: r4(totalWeight(A.b.parts)), after: r4(totalWeight(B.b.parts)) };
@@ -1080,12 +1087,12 @@ function readMove(raw: string | undefined): [number, number, number] {
   return m;
 }
 
-function override(a: Args): Answer {
+async function override(a: Args): Promise<Answer> {
   const [file, action, key] = a.pos;
   if (file === undefined || action === undefined) throw new Refusal(usage(a));
   if (!ACTIONS.includes(action)) throw new Refusal(`"${action}" is not something override does. It can: ${ACTIONS.join(", ")}.\n${usage(a)}`);
   const old = readDesign(file);
-  const before = built(file);
+  const before = await built(file);
   if (action === "list") {
     positional(a, 2, 2);
     const list = old.overrides.map((o) => ({ ...o, name: partFor(before.b.parts, o.part)?.name ?? o.part }));
@@ -1131,7 +1138,7 @@ function override(a: Args): Answer {
   const version = a.opt["--version"]?.trim() || freeVersion(old, path.dirname(path.resolve(a.opt["--out"] ?? file)));
   if (version === old.version) throw new Refusal(`The new version must have a new name, not "${version}" again.`);
   next = { ...next, version };
-  const c = checked(next); // core refuses a part it cannot find, in plain words, and nothing is written
+  const c = await checked(next); // core refuses a part it cannot find, in plain words, and nothing is written
   const was = new Set(before.bad.map((x) => `${x.rule}|${x.name}`));
   const broken = c.bad.filter((x) => !was.has(`${x.rule}|${x.name}`));
   const names = broken.map((x) => `${x.rule} ${x.name}`).join(", ");
@@ -1149,7 +1156,7 @@ function override(a: Args): Answer {
       recordDesign(old, { by: w.by, why: `The version before ${version}, recorded when it was changed` });
     }
     recordDesign(next, { by: w.by, why }, undefined, old);
-    recordCheck(next, w.by);
+    recordCheck(next, w.by, c.solids);
   });
   const name = partFor(c.b.parts, edit.part)?.name ?? target?.name ?? edit.part;
   const did = action === "add" ? `added an override on ${edit.part} (${name}): moved ${moveText(edit.move)} (X, Y, Z)` : `removed the override on ${edit.part} (${name})`;

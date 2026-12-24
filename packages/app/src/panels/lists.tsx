@@ -50,7 +50,7 @@ const FLANGED_ENVELOPE_NOTE = "R83 reports overall rule-check bounds in rounded 
 export function Checks({ checks, hasFlangedPlate, solids }: { checks: Check[]; hasFlangedPlate: boolean; solids: string[] }) {
   const nBad = checks.filter((c) => c.state === "FAIL" || c.state === "SKIP").length;
   return (<>
-    <p class={nBad ? "checks-line bad" : "checks-line"}>{checkLine(checks)}</p>
+    <p class={nBad ? "checks-line bad" : "checks-line"} style={!nBad && solids.length ? "background: var(--nabg); color: inherit" : undefined}>{checkLine(checks)}</p>
     {solids.length > 0 && <p>{solidsNotInText(solids, "the checks")}</p>}
     <table class="list checks"><thead><tr><th></th><th>Rule</th><th>Measured</th><th>Expected</th></tr></thead><tbody>
       {failingFirst(checks).map((c) => (
