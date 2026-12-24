@@ -90,9 +90,11 @@ export function makers(seed: number) {
     if (H >= 36 && chance(0.4)) p.side_split = true;
     // Shelves where a shelf may go: a door or open bay (with dividers), or across a case open through.
     const shelfAt = () => [snap(f.zb + 2 + (open - 4) * rnd())];
-    if (chance(0.25)) {
+    // More often under a sink, and in its bay: some fit under the bowl, some run into it and are refused (step 2.33).
+    if (chance(bays.some((b) => b.sink) ? 0.7 : 0.25)) {
       if (n === 1 && !bays[0]!.drawers) p.shelves = shelfAt();
-      else if (p.dividers) bays.filter((b) => !b.drawers && !b.sink).slice(0, 1).forEach((b) => { b.shelves = shelfAt(); });
+      else if (p.dividers) (bays.find((b) => b.sink) ? [bays.find((b) => b.sink)!] : bays.filter((b) => !b.drawers).slice(0, 1)).forEach((b) => { b.shelves = shelfAt(); });
+      else if (bays.some((b) => b.sink) && !bays.some((b) => b.drawers)) p.shelves = shelfAt();
     }
     if (chance(bays.some((b) => b.sink) ? 0.5 : 0.1) && W > D) p.hutch = { d: between(5, 10), h: snap(H + between(18, 40)), shelves: [snap(H + 10)] };
     return p;
