@@ -139,10 +139,21 @@ test("the workflow: the one check always runs and waits for every test job; the 
   assert.match(old, /EVERY: \$\{\{ needs\.every\.result \}\}\n\s+run: .*\[ "\$EVERY" = success \]/);
 });
 
-test("a newer push cancels an older run of the same kind only: never a draft run a ready one or the other way round, and nothing on main or in the queue", () => {
-  const yml = read(".github/workflows/test.yml");
+test("Windows: every job on a Windows machine is skipped for documents and drafts only", () => {
+  const yml = read(".github/workflows/windows-desktop.yml");
+  assert.match(yml, /types: \[opened, synchronize, reopened, ready_for_review\]/, "marking a draft ready starts it");
+  assert.match(yml, /DRAFT: \$\{\{ github\.event\.pull_request\.draft \}\}\n\s+run: node tools\/changed\.mjs\n/);
+  const jobs = yml.split(/^jobs:\n/m)[1].split(/^(?=  [\w-]+:\n)/m).filter((j) => j.includes("runs-on: windows"));
+  assert.ok(jobs.length >= 3);
+  // The update test needs its build, so it is skipped with it.
+  assert.match(jobs.find((j) => j.startsWith("  update:")), /^  update:\n    needs: update-build\n    runs-on/);
+  for (const j of jobs.filter((j) => !j.startsWith("  update:"))) assert.ok(j.includes("needs: pick\n    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' }}\n"), j.split("\n")[0]);
+});
+
+for (const [file, name] of [["test.yml", "tests"], ["windows-desktop.yml", "windows-desktop"]]) test(`${file}: a newer push cancels an older run of the same kind only: never a draft run a ready one or the other way round, and nothing on main or in the queue`, () => {
+  const yml = read(`.github/workflows/${file}`);
   // The workflow's own expressions: ==, && and || mean the same in JavaScript for these values.
-  const [group, cancel] = ["group: tests-", "cancel-in-progress: "].map((k) => new Function("github", "format", `return ${yml.split(`  ${k}\${{ `)[1].split(" }}\n")[0]}`));
+  const [group, cancel] = [`group: ${name}-`, "cancel-in-progress: "].map((k) => new Function("github", "format", `return ${yml.split(`  ${k}\${{ `)[1].split(" }}\n")[0]}`));
   const format = (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => String(a[i]));
   let id = 0;
   const run = (event_name, ref, draft) => ({ event_name, ref, run_id: ++id, event: draft === undefined ? {} : { pull_request: { draft } } });
@@ -155,7 +166,7 @@ test("a newer push cancels an older run of the same kind only: never a draft run
     assert.equal(stops(pull(draft), pull(draft)) && cancel(pull(draft), format), true, "a newer push, same kind");
     assert.equal(stops(pull(draft, 1), pull(draft, 2)), false, "another pull request");
   }
-  for (const [event, ref] of [["push", "refs/heads/main"], ["merge_group", "refs/heads/gh-readonly-queue/main/pr-1-a"]]) {
+  for (const [event, ref] of [["push", "refs/heads/main"], ["merge_group", "refs/heads/gh-readonly-queue/main/pr-1-a"], ["workflow_dispatch", "refs/heads/a"]]) {
     assert.equal(stops(run(event, ref), run(event, ref)) || cancel(run(event, ref), format), false, event);
   }
 });
