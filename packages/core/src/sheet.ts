@@ -122,9 +122,19 @@ export function sheetGeom(row: BendRow, plate: Plate, flanges: readonly Flange[]
     };
     let c = rr > Math.max(p.d, q.d) ? cut(rr) : undefined;
     if (!c || c.hit) {
-      // Past 90 degrees that circle can stop short of where the two bends' start lines cross, so make it reach there.
+      // Past 90 degrees that circle can stop short of where the two bends' start lines cross. Grow it to there, then only as
+      // far as the two still share steel: never past `most`, where each bend is clear of the other's whole run.
       const need = (x: Raw, y: Raw) => Math.hypot(Math.max(x.d, x.allowance / 2), y.allowance / 2); // CAD: half the bend
-      c = cut(Math.max(rr, need(p, q), need(q, p)));
+      const most = Math.max(rr, need(p, q), need(q, p));
+      let low = Math.max(rr, Math.hypot(p.allowance, q.allowance) / 2, Math.max(p.d, q.d) + 1e-6); // CAD: half of each bend; 1e-6 in, so the circle still meets both edges
+      c = cut(low);
+      if (c.hit) {
+        c = cut(most);
+        for (let high = most; !c.hit && high - low > 1e-6;) { // CAD: 1e-6 in, finer than the laser cuts
+          const mid = (low + high) / 2, m = cut(mid); // CAD: halving
+          if (m.hit) low = mid; else { high = mid; c = m; }
+        }
+      }
     }
     if (c.hit) {
       const can = ([[p, q, "to"], [q, p, "from"]] as const).find(([s, r, end]) => fits(s, r, end));
@@ -306,7 +316,7 @@ export function foldedSteel(g: SheetGeom): FoldedSteel {
     const plain = edgePoint(g.plate, e, pull(p, "to"), -pull(q, "from"));
     const corner = g.corners.find((c) => c.after === before), c = corner && edgePoint(g.plate, e, corner.cs, corner.cn);
     // Past 90 degrees a relief circle can stop short of the flat's corner; then it cuts only into the two bends.
-    if (c && Math.hypot(plain[0] - c[0], plain[1] - c[1]) < corner!.r) {
+    if (c && Math.hypot(plain[0] - c[0], plain[1] - c[1]) < corner!.r - 1e-9) { // CAD: 1e-9 in, a circle through that corner cuts nothing off it
       // Clockwise round the relief, from where it meets the last bend's start line to where it meets this one's.
       const a = edgePoint(g.plate, before, run(g, p!, -p!.setback)[1], -p!.setback), b = edgePoint(g.plate, e, run(g, q!, -q!.setback)[0], -q!.setback);
       const from = Math.atan2(a[1] - c[1], a[0] - c[0]), sweep = (from - Math.atan2(b[1] - c[1], b[0] - c[0]) + 2 * Math.PI) % (2 * Math.PI); // CAD: a full turn
