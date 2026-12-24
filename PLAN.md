@@ -2,7 +2,7 @@
 
 > The product is **Ivaldi CAD** (Dave, 8 Dec 2026), after the Sons of Ivaldi, the Norse smiths who made the gods' finest tools. The code name `gerarden-cad` stays in package names.
 
-Updated 23 Dec 2026. **This page sets the order of work to finished software.** The picture is `docs/roadmap.html`. `docs/END-RESULT.md` is the full target, `docs/V1.md` the version 1 scope. `docs/V1-PLAN.md`, `STATUS.md` and `docs/WORKLIST.md` keep the detail and history; where their order or dates differ, this page wins.
+Updated 24 Dec 2026. **This page sets the order of work to finished software.** The picture is `docs/roadmap.html`. `docs/END-RESULT.md` is the full target, `docs/V1.md` the version 1 scope. `docs/V1-PLAN.md`, `STATUS.md` and `docs/WORKLIST.md` keep the detail and history; where their order or dates differ, this page wins.
 
 ## What done means
 
@@ -16,25 +16,25 @@ Updated 23 Dec 2026. **This page sets the order of work to finished software.** 
 
 **Left out on purpose:** plastic part tools, electronics, animation, generative design, and copying Fusion's look. Mac waits until we sell. **After finished:** machine toolpaths (CAM), stress checks and our own AI model.
 
-## Where it stands (checked 23 Dec 2026, main at be86cf6)
+## Where it stands (checked 23 Dec 2026, main at be86cf6; solids, install and tests again 24 Dec at 2f9faf1)
 
 | Area | Working | Missing |
 | --- | --- | --- |
 | Templates and checks | Beds, tables, case goods, consoles, bars, wall panels. The live king bed builds with every check passing | Shelving, hatches, locks |
-| Drawing | Plates, members, frames; line, rectangle, circle, arc and slot; locks and named sizes | Polygon on screen (engine has it), spline, trim, offset |
-| Solids | Extrude, revolve, hole. Fillet, chamfer and shell on rectangular boxes only; Join on two overlapping boxes only | Those four on other shapes; cut and intersect in Combine; patterns beyond holes; sweep and loft on screen |
+| Drawing | Plates, members, frames; line, rectangle, circle, arc and slot; locks and named sizes | Polygon on screen (engine has it), spline, trim, offset; drawing in the 3D view itself (today in a side box) |
+| Solids | Extrude, revolve, hole. Fillet, chamfer and shell on rectangular boxes only; Join on two overlapping boxes only | Those four on other shapes; cut and intersect in Combine; patterns beyond holes; sweep and loft on screen. **A solid is not a real part yet:** it is missing from the parts tree, part count, weight, cut list, checks and shop files, it is always steel, and the top bar still says every check passes |
 | Timeline | Edit a step, roll back, plain words for a broken step | Move, turn off, add at the marker |
 | Sheet metal | Flange engine, reliefs, flat view, laser bend lines, test bend card | Adding a flange or editing the bend table on screen; a real test bend |
 | Shop files | Drawings, cut and saw lists, laser DXF, STEP, GLB, renders | Platform bed set |
-| Install | Double-click launcher; installer built in pull requests 97 and 98 | Neither pull request merged |
+| Install | Double-click launcher; one Windows installer in pull request 113, in place of 97 and 98 | Not merged yet; shop files do not work in the installed app |
 | Live preview | https://ivaldi-cad.github.io/ivaldi-cad/ opens with no page errors | Shop files and approval renders are off there (they need the local server) |
-| Tests | Main on this server: 1,543 passed, 7 failed, 2 skipped. All 7 are browser timeouts | Main's last GitHub run is red |
+| Tests | Main is green on GitHub, all 12 jobs, on 150eb72 and 5b304ab | Nothing known |
 
 The last private golden sweep (15 Dec) had no confirmed golden miss, but two end-to-end tests could not run without Blender. It was not run again today.
 
 ## Milestones to done
 
-Sizes are rough: small is one change, medium a few, large many. Steps run in order unless they show no shared dependency. At most two jobs at once, never on the same files.
+Sizes are rough: small is one change, medium a few, large many. Steps run in the order the rows are listed, top to bottom, unless they show no shared dependency. A step keeps its number when it moves, so 2.8 and 2.9 come before 2.3. At most two building jobs and one light one (reading and planning) at once, never on the same files.
 
 ### 1. Steady main and finished branches
 
@@ -50,19 +50,30 @@ Main and the save and shop work pass every test, so every later job can land.
 
 ### 2. Finish drawing and solids on screen
 
-A person can draw, change and reorder a real part without Fusion.
+A person can draw, change and reorder a real part without Fusion. Dave tried designing from scratch on 24 Dec and put 2.8 and 2.9 next, solids first, ahead of every other new tool. Work already started (2.1, 2.2, 2.5 and 4.1) finishes. Version 1 may land later because of it.
 
-**Proof:** Three parts drawn from scratch weigh the same as in Fusion, and an early change rebuilds the rest.
+**Proof:** Three parts drawn from scratch in the 3D view are counted, checked, listed and weigh the same as in Fusion, and an early change rebuilds the rest.
 
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
 | 2.1 | Move, turn off and add steps in the timeline (pull request 79, rebuilt on today's main) | medium | 1.2 | Browser test: move a step, turn it off, add one at the marker, save and reopen. |
 | 2.2 | Combine any two solids: join, cut and intersect (today: join two overlapping boxes) | medium | 1.2 | A test per operation with a hand-worked volume. |
+| 2.5 | Speed limit for modelled parts | small | nothing | A test that fails when a modelled part goes over its build time limit. |
+| 2.8 | **Solid parts are real parts.** Parts made with Extrude or Revolve, and changed by Hole, Fillet, Chamfer, Shell or Combine | large | 2.1, 2.2 (2.8a needs nothing) | Each is in the parts tree, part count, weight, cut list, checks (overlap and floating included) and shop files, in a material Dave picks. Where a file type cannot carry a solid yet, the screen and the file set say so in plain words. Hand-worked weights, and a browser test of Dave's exact steps: a 4 x 4 plate in 11 ga, a 6 x 4 sketch, Extrude 1 as a new part. |
+| 2.8a | Stop the false green | small | nothing | While any solid is not covered by the checks, the top bar does not say every check passes, and the shop run names each solid it leaves out. |
+| 2.8b | Parts tree, count and weight, with a material to pick | medium | 2.1, 2.2, 2.8a | The block reads 2 parts and 7.35 lb with the plate (24 cu in of steel, 6.81 lb, plus 0.54 lb); in another material it weighs by that material's density. |
+| 2.8c | Cut list and checks | medium | 2.8b | The block is on the cut list; one test each for a solid that overlaps a plate, one that floats and one that is sound. |
+| 2.8d | Shop files | medium | 2.8c | STEP, GLB, STL, cut list and drawings carry the solid; a file type that cannot says so on screen and in the file set. |
+| | Saved branch `desktop/lead-track-item-70`: parts and cut lists for a design with only modelled solids | | | See `docs/desktop-work-check.md`. |
+| 2.9 | **Sketch on the 3D model** | large | 2.8 (2.9a needs nothing) | Pick a plane or a face, the view turns to face it, draw with the mouse in the 3D view, and extrude by dragging or typing. The side box stays as a second way in until this is proven. |
+| 2.9a | One page plan with a picture of the screen, using what Three.js and our solver already have | small | nothing | The page is on main before anything is built. No new outside software. |
+| 2.9b | Pick a plane or face and the view turns to face it | medium | 2.8, 2.9a | Browser test: pick a plane, then a face of a solid; the view faces each. |
+| 2.9c | Lines, rectangles, circles, arcs and slots in the 3D view, snapping to points and edges, with a size typed while drawing | large | 2.9b | A browser test per shape: drawn by mouse, snapped, sized by typing, the same sketch as the side box makes. |
+| 2.9d | Extrude by dragging or typing | medium | 2.9c | Browser test: drag and typing the same distance give the same volume. |
+| 2.9e | Place plates and members by clicking points, with typed X, Y, Z kept as the exact way | medium | 2.9b | Browser test: a clicked member and a typed one have the same ends. |
 | 2.3 | Pattern and mirror whole features and parts, in a row and a circle (today: rows and mirrors of holes only) | medium | 1.2 | A test per pattern with a hand-worked volume; browser test. |
 | 2.4 | Open a STEP or DXF file from the screen (the engine already reads both) | medium | 1.2 | A supplier STEP and a DXF open, show their size and save with the design. |
-| 2.5 | Speed limit for modelled parts | small | nothing | A test that fails when a modelled part goes over its build time limit. |
-| 2.6 | Weigh three parts against Fusion, with fillets only on boxes until step 6.2 | small | 2.2, 2.3 and one of Dave's Windows PCs | Weights match on all three. |
-| | Saved branch `desktop/lead-track-item-70`: parts and cut lists for a design with only modelled solids | | | See `docs/desktop-work-check.md`. |
+| 2.6 | Weigh three parts against Fusion, with fillets only on boxes until step 6.2 | small | 2.2, 2.3, 2.8 and one of Dave's Windows PCs | Weights match on all three. |
 | 2.7 | Open up a template piece into steps a person can edit (today: view and roll back only) | medium | 2.1 | Browser test: open up a piece, change a step, the rest rebuilds, house checks still run, save and reopen. |
 | | Saved branch `desktop/item-137-partial`: trial that keeps good solids on screen when another is broken | | | See `docs/desktop-work-check.md`. |
 
@@ -88,7 +99,7 @@ Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.
 | --- | --- | --- | --- | --- |
 | 4.1 | Windows installer that works offline (pull requests 97 and 98) | medium | 1.2 | The Windows build job installs, opens, saves and uninstalls on a clean profile. |
 | | Saved branch `desktop/pr108-review-ready`: safer second double-click and folder checks in the launcher | | | See `docs/desktop-work-check.md`. |
-| 4.2 | Screen pass: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
+| 4.2 | Screen pass: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7 to 2.9, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
 | 4.3 | Final golden run with the private jobs, and a third-party licence check | small | 1.3, 2.5, 2.6, 4.1, 4.2, a machine with Blender and the design agent folder | Every golden green, zero skips, none re-blessed; security check clean; every shipped library's licence is met, OpenCascade's LGPL included. |
 | 4.4 | Install on the shop PC, review page and Dave's sign-off | small | 4.3 and Dave (decision C) | Ivaldi opens and makes a shop set on the shop PC with no network; Dave signs one shop set per furniture type, dated in PROOF.md. |
 

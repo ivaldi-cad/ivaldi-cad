@@ -305,3 +305,6 @@ Dated answers to PLAN.md section 6 and other questions. Templates and tests foll
 | 2026-12-23 | PLAN.md decision B: Kyle's test bend | Version 1 ships with bent parts labelled not calibrated. Kyle bends the test card when the brake is free. |
 | 2026-12-23 | PLAN.md decision D: hatches, locks, shelving, platform bed set | Claude drafts each one and Dave says yes or no later. The work does not wait for the answer. |
 | 2026-12-23 | Milestones 5 to 7 and the sign-off | They start from the tagged version 1 candidate (milestone 4 done except Dave's sign-off), not from the signature. |
+| 2026-12-24 | What comes next on the roadmap | Dave tried designing from scratch: it has a long way to go. Solids become real parts first (step 2.8), then sketching on the 3D model (step 2.9), both ahead of other new tools. Started work finishes. Version 1 may land later. |
+| 2026-12-24 | Step numbers when the order changes | Steps keep their numbers, and the rows are listed in running order. Items, branches and documents point at the numbers. |
+| 2026-12-24 | How a free-form solid reads on the cut list | Lead's pick: name, material, quantity, weight and overall size (length x width x thickness). A solid is not turned into a stock plate or tube by guess; a person can name its stock. Dave can change it. |
