@@ -3,7 +3,7 @@
 // last good piece stays on screen. Save writes the next version with who and why, through the server, by the code
 // "ivaldi set" runs (packages/cli saveVersion), so the app and the command can never save differently.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { editableInches, PrecisionRefusal, typedList, typedSize } from "@gerarden-cad/core/units";
+import { editableInches, PrecisionRefusal, LIST_HINT, typedList, typedSize } from "@gerarden-cad/core/units";
 import { invalidSize, SAVING } from "./boxes.tsx";
 import type { SaveAnswer, SaveFor } from "./save.ts";
 export type { SaveAnswer, SaveFor } from "./save.ts";
@@ -51,7 +51,7 @@ function read(p: ParamInfo, text: string): unknown {
   let v: unknown;
   if (p.kind === "list" || p.kind === "settings") v = typedList(t, p.name);
   else try { v = JSON.parse(t); } catch { v = undefined; }
-  if (v === undefined) throw new Error(`${p.label}: that is not readable. Write it as the design file does (JSON), for example [{"w": 12}].`);
+  if (v === undefined) throw new Error(`${p.label}: that is not readable. Write it as the design file does (JSON), for example [{"w": 12}]. ${LIST_HINT}`);
   return v;
 }
 

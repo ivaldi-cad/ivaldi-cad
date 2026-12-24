@@ -110,29 +110,46 @@ export function typedInches(text: string, label = ""): number {
 /** The keys that hold a size inside a template's lists and groups. Anything under another key is a count or a name. */
 const SIZE_KEYS = new Set(["gusset_x", "gusset_y", "shelves", "wood_shelves", "runs", "faces", "face", "cutout", "spread", "mid", "x", "y", "z", "w", "h", "d", "r", "W", "D"]);
 
-/**
- * A template setting typed as JSON (a list, or a group of settings), each size in it by the one rule and named by where it
- * is ("bays 2 w="). A fraction or a sum is written in quotes. Undefined when the text is not JSON.
- */
+export const LIST_HINT = 'If a fraction or sum is unclear, put it in double quotes, for example "10 / 3".';
+const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+/** Keep JSON structure and quoted text intact. Only a complete numeric entry
+ * between delimiters can be an unquoted expression, and only in a size field. */
 export function typedList(text: string, name: string): unknown {
-  // Use number positions as placeholders so only sizes see the literal spelling.
-  // Quoted strings and numeric counts must keep their original JSON types.
+  // Index the original spellings before JSON.parse loses trailing zeros.
   const literals: string[] = [];
-  const indexed = text.replace(/("(?:\\.|[^"\\])*")|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
-    (all, string) => string ?? String(literals.push(all) - 1));
+  const indexed = text.replace(/"(?:\\.|[^"\\])*"|[^"[\]{},:]+/g, token => {
+    const t = token.trim();
+    if (!JSON_NUMBER.test(t) && !/^[\d.()+*/\s-]+$/.test(t)) return token;
+    return String(literals.push(t) - 1);
+  });
   let value: unknown;
   try { value = JSON.parse(indexed); } catch { return undefined; }
+  let invalid = false;
   const walk = (v: unknown, key: string, where: string): unknown => {
     if (Array.isArray(v)) return v.map((x, i) => walk(x, key, `${where} ${i + 1}`));
     if (typeof v === "object" && v !== null) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k, `${where} ${k}`)]));
     if (typeof v === "number") {
       const literal = literals[v]!;
-      if (!SIZE_KEYS.has(key)) return Number(literal);
+      if (!SIZE_KEYS.has(key)) {
+        if (!JSON_NUMBER.test(literal)) invalid = true;
+        return Number(literal);
+      }
       v = literal;
     }
-    if (!SIZE_KEYS.has(key) || (typeof v !== "number" && typeof v !== "string")) return v;
-    try { return typedSize(String(v), `${where}=`); }
-    catch (e) { throw e instanceof PrecisionRefusal ? e : new Refusal(`${where}=${v} is not a size. Type a number or fraction in inches.`); }
+    if (!SIZE_KEYS.has(key) || typeof v !== "string") return v;
+    try {
+      const size = typedSize(v, `${where}=`);
+      if (typeof size === "string" && JSON_NUMBER.test(size)) {
+        const n = Number(size);
+        if (!Number.isFinite(n) || Number(decimal(n)) !== n) throw new Error();
+        return n;
+      }
+      return size;
+    } catch (e) {
+      throw e instanceof PrecisionRefusal ? e : new Refusal(`${where}=${v} is not a size. Type a number or fraction in inches. ${LIST_HINT}`);
+    }
   };
-  return walk(value, name, name);
+  const result = walk(value, name, name);
+  return invalid ? undefined : result;
 }

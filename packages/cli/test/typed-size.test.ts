@@ -65,7 +65,14 @@ test("Part of E16: a size in a template list or group follows the same rule, and
   const next = await run(["set", old, "--param", "top_stain=Ebony", ...who]);
   assert.equal(next.json.ok, true, next.text);
   assert.deepEqual(readDesign(next.json.file as string).params.gusset_x, [11.251234, 28.5, 45.75]);
-  const sum = await run(["set", file, "--param", 'gusset_x=["34 / 3", 28.5, "45-3/4"]', ...who]);
+  const sum = await run(["set", file, "--param", 'gusset_x=[34 / 3, 28.5, "45-3/4"]', ...who]);
   assert.equal(sum.json.ok, true, sum.text);
   assert.deepEqual(readDesign(sum.json.file as string).params.gusset_x, [11.3333, 28.5, 45.75]);
+});
+
+test("List help and refusals show how to quote an expression", async () => {
+  const help = await run(["templates", "case.console@1"]);
+  const bad = await run(["new", "case.console@1", "--param", "gusset_x=[Span / 3,28.5]", "--customer", "Shop Stock", "--job", "Precision", "--item", "List", ...who]);
+  assert.equal(bad.exit, 2);
+  for (const r of [help, bad]) assert.match(r.text, /quotes.*"10 \/ 3"/i);
 });
