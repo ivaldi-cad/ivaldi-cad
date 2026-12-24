@@ -14,7 +14,7 @@ import { checkDesign, SCHEMA, type Design } from "@gerarden-cad/core/design";
 import { canMove } from "@gerarden-cad/core/steps";
 import type { NamedSize } from "@gerarden-cad/core/sizes";
 import { isFromSketch, sketchesOf, type DrawnFlange, type DrawnStep, type PlateFromSketch } from "@gerarden-cad/core/drawn";
-import { activeSolids, checkMaterials, materialOf, solidPart, solidsWeight, withMaterial, type SolidPart } from "@gerarden-cad/core/solids";
+import { activeBought, activeSolids, checkMaterials, materialOf, solidPart, solidsWeight, withMaterial, type SolidPart } from "@gerarden-cad/core/solids";
 import { isBoxStep, isModelled, isReplayStep, useSolids, type ReplayStep } from "./solids/solids.tsx";
 import { checkDrawn, drawnParts, rectFrame, type Drawn, type DrawnMember, type DrawnPlate, platesOf, type RectFrame } from "@gerarden-cad/core/drawn";
 import { fraction } from "@gerarden-cad/core/units";
@@ -670,6 +670,7 @@ export function useApp() {
     carry.current = sent;
     const extra = designs.filter((x) => x.name.endsWith("(opened)"));
     const all = [...d, ...extra];
+    modelled.acceptSaved((d[savedIndex]!.design as { drawn?: Drawn[] }).drawn ?? []);
     setList({ designs: all, pick: savedIndex, listed: true, error: "" });
     return a;
   }
@@ -901,9 +902,9 @@ export function useApp() {
   const unchecked = [...notChecked.keys()];
   // Step 2.8b: the solids as parts, weighed from the server's answer; one it has not named says it is not weighed yet.
   const solidRows: SolidPart[] = !model ? [] : there.map((name) => {
-    const p = answered(modelled).find((x) => x.name === name);
-    return solidPart(name, materialOf((drawn as DrawnStep[]).find((d) => d.name === name)),
-      p && { name, unbuilt: p.unbuilt, made: p.made, volume: p.mesh.indices.length ? p.volume : null, box: p.box?.length ? p.box as unknown as Box : null });
+    const p = answered(modelled).find((x) => x.name === name), step = (drawn as DrawnStep[]).find((d) => d.name === name);
+    return solidPart(name, materialOf(step), // no volume: there is no shape, or a bought part's surface is bad and it is not trusted
+      p && { name, unbuilt: p.unbuilt, bad: p.volume ? undefined : p.notChecked, made: p.made, volume: p.volume || null, box: p.box?.length ? p.box as unknown as Box : null }, step?.kind === "bought" ? step : undefined);
   });
   const cut = model && { ...model.cut, solids: solidRows.length ? solidRows : undefined, weightLb: model.cut.weightLb - solidsWeight(model.cut.solids ?? []) + solidsWeight(solidRows) };
   const solidPicked = solidRows.find((s) => s.id === selected);
@@ -924,7 +925,7 @@ export function useApp() {
   };
   // Shop files are made from the whole saved version, so while the view is rolled back the whole of it is asked about.
   const whole = useSolids(shopping && rolled !== undefined ? shownDesign : undefined, undefined, null, source, drawn, undefined);
-  const shopSolids = rolled === undefined ? there : solidNames(whole, activeSolids(drawn));
+  const shopSolids = (rolled === undefined ? there : solidNames(whole, activeSolids(drawn))).filter((n) => !activeBought(drawn).some((b) => b.name === n));
   const views: [View, string][] = [["iso", "Iso"], ["front", "Front"], ["back", "Back"], ["left", "Left"], ["right", "Right"], ["top", "Top"]];
   const tabs: [Tab, string][] = [["params", Object.keys(draft).length ? `Parameters (${Object.keys(draft).length})` : "Parameters"], ["sketch", plates.length ? `Sketch (${plates.length})` : "Sketch"], ["members", members.length ? `Members (${members.length})` : "Members"], ["part", "Part"], ["parts", "Parts"], ["cut", "Cut list"], ["checks", bad ? `Checks (${bad} failing)` : "Checks"]];
   const design = (designs[pick]?.design ?? {}) as { template?: string; params?: Record<string, unknown>; item?: string; version?: string; overrides?: { part: string; why: string }[] };
