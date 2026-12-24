@@ -35,7 +35,8 @@ const ask = (o: unknown, headers: Record<string, string> = {}) =>
 
 test("Shop writes the developed blank from a saved and reopened flange design", async () => {
   const from = { schema: SCHEMA, template: "blank@1", customer: "Test", job: "Tray Control", item: "Tray", version: "v1", qty: 1, params: {}, overrides: [] };
-  const plate = { kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 };
+  // Lifted (1 + t) sin 45 so the 45 degree down lip's end sits on Z 0, as R83 asks of the folded part.
+  const plate = { kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.749392], w: 12, h: 6 };
   const up = { kind: "flange", name: "Front lip", plate: "Tray", edge: "bottom", height: 2, angle: 90, way: "up" };
   const down = { kind: "flange", name: "Back lip", plate: "Tray", edge: "top", height: 1, angle: 45, way: "down" };
   const drawn = [plate, up, down];
@@ -83,7 +84,8 @@ test("Shop writes the developed blank from a saved and reopened flange design", 
   assert.ok(bent.files.every((f) => !/\.(step|glb|stl)$|^Drawings[/\\]/i.test(f)));
   assert.ok(bent.notes.includes("This Shop run includes the developed laser DXF for Tray and omits its 3D exports and drawing sets."));
 
-  const suppressed = await save(reopened.design, [plate, { ...up, off: true }, { ...down, off: true }], false);
+  // With both lips off the plate comes back down, its underside on Z 0.
+  const suppressed = await save(reopened.design, [{ ...plate, at: [0, 0, 0.0598] }, { ...up, off: true }, { ...down, off: true }], false);
   assert.equal(suppressed.status, 200, suppressed.refusal);
   const plain = await run(suppressed.saved);
   assert.match(plain.name, /Tray 12 x 6 - 16ga - QTY 1\.dxf$/);

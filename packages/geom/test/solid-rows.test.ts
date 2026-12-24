@@ -59,3 +59,8 @@ test("in every house template and every old file of one, what stands lowest is t
   assert.ok(old.length >= 7);
   for (const [name, made] of [...DESIGNS, ...old.map(([f, d]) => [f, () => buildDesign(d).parts] as const)]) { const ps = made(), { islands } = analyse(ps); assert.equal(standing(islands, ps, []), islands[0], name); }
 });
+
+test("a cube 1 in up beside a bent plate that stands on its flange: the cube floats, for the plate is as low as its flange", () => {
+  const bent = buildDesign({ ...design, drawn: [{ kind: "plate", name: "Bench", stock: "sheet 16ga", plane: "top", at: [0, 0, 3], w: 12, h: 6 }, { kind: "flange", name: "Leg", plate: "Bench", edge: "bottom", height: 3, angle: 90, way: "down" }] } as unknown as Design).parts;
+  assert.deepEqual(floats([cube("Cube", 1)], bent), ["FAIL", "Cube"]);
+});

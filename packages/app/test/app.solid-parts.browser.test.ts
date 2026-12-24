@@ -154,17 +154,18 @@ test("a good answer with an empty checks list, or one that lost a solid: the scr
   const sized = (name: string, x: number) => {
     const { sketch } = structuredClone(T.rectangle(T.newSketch(`${name} end`, "top", [x, 0, 0]), [0, 0], [1, 1]));
     Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 1 }, k7: { size: "l2", value: 1 } });
-    return [sketch, { kind: "extrude", name, sketch: sketch.name, distance: 1 }];
+    return [sketch, { kind: "extrude", name, sketch: sketch.name, distance: 1, way: "toward" }]; // they stand on the floor
   };
   const save = (item: string) => fs.writeFileSync(path.join(data, `designs/${item} v1.json`), JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [...sized("Left", 0), ...sized("Right", 1)] }));
   fs.mkdirSync(path.join(data, "designs"), { recursive: true });
   for (const item of ["Cubes", "Cubes again"]) save(item);
   const p = await open();
   const badge = async (item: string, want: string) => {
-    const answered = p.waitForResponse("**/api/solids");
+    const answered = p.waitForResponse((r) => r.url().endsWith("/api/solids") && r.status() === 200); // not a server still busy with the design before
     await p.getByLabel("Design", { exact: true }).selectOption({ label: `Shop Stock: ${item} v1 (saved)` });
     await answered;
     await p.waitForTimeout(300); // the answer is taken in after it comes; before it, the solids read as not checked too
+    if (want === "every check passes") await p.locator(".badge", { hasText: /^every check passes$/ }).waitFor();
     assert.equal(await p.locator(".badge").textContent(), want);
     assert.equal(/good/.test((await p.locator(".badge").getAttribute("class"))!), want === "every check passes");
   };

@@ -11,8 +11,7 @@
 //     are in the overlap check too (QA 2026-12-09, M17), each item as one
 //     thing; they are not in the connection graph. A bolt body in a sheet's own
 //     hole, the one it threads into, is not a clash with that sheet (inOwnHole).
-import { cross, toWorld, worldBox, type Box, type ItemBody, type ItemPart, type Part, type SheetPart } from "@gerarden-cad/core/part";
-import { foldedBox, type SheetBox } from "@gerarden-cad/core/sheet";
+import { cross, toWorld, worldBox, type Box, type ItemBody, type ItemPart, type Part } from "@gerarden-cad/core/part";
 import type { SolidPart } from "@gerarden-cad/core/solids";
 import { stock } from "@gerarden-cad/core/stock";
 import { boxPoly, clipAll, planesOf, volume, width, type Plane } from "./convex.ts";
@@ -246,10 +245,7 @@ export function analyse(parts: Part[], solids: readonly SolidPart[] = []): Repor
 /** Of these groups, biggest first, the one the piece stands on: the lowest, and of those that stand level with it the biggest. */
 export function standing(groups: readonly string[][], parts: readonly Part[], solids: readonly SolidPart[]): string[] | undefined {
   const low = new Map(solids.map((s) => [s.id, s.box?.[4] ?? Infinity])); // CAD: a box is x0 x1 y0 y1 z0 z1
-  // A folded plate reaches as low as its flanges do, which its flat box does not know.
-  for (const p of parts.filter(isSolid)) low.set(p.id, Math.min(worldBox(p)[4], ...(p.shape === "sheet" && p.sheetMetal ? foldedCorners(p.place, foldedBox(p.sheetMetal.geom)) : []))); // CAD: z0 of a box
+  for (const p of parts.filter(isSolid)) low.set(p.id, worldBox(p)[4]); // CAD: z0 of a box
   const lows = groups.map((g) => Math.min(...g.map((id) => low.get(id)!))), floor = Math.min(...lows);
   return groups.find((_, i) => lows[i]! <= floor + TOUCH_IN);
 }
-const foldedCorners = (place: SheetPart["place"], [x0, x1, y0, y1, z0, z1]: SheetBox): number[] =>
-  [x0, x1].flatMap((x) => [y0, y1].flatMap((y) => [z0, z1].map((z) => toWorld(place, [x, y, z])[2])));

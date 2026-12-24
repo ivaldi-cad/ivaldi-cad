@@ -154,10 +154,8 @@ function others(parts: readonly Part[]): Other[] {
     // shortcut: a bought item is the box or boxes the checks know it by, a bolt as well; upgrade when a solid has a hole for one (step 2.36).
     if (p.shape === "item") return (p.bodies ?? []).map(({ box }) => ({ id, name, board: false, box, bodies: [{ key: `box ${box.join()}`, make: () => boxShape(box) }] }));
     const { id: _i, name: _n, where: _w, role: _r, assembly: _a, finish: _f, color: _c, ...shape } = p, key = JSON.stringify(shape);
-    // A folded plate reaches past the flat one its own box is of, by no more than its tallest flange and its own thickness.
     const bent = p.shape === "sheet" && p.sheetMetal ? p : undefined;
-    const out = bent ? Math.max(...bent.sheetMetal!.geom.flanges.map((f) => f.flange.height)) + bent.sheetMetal!.geom.row.t : 0;
-    return [{ id, name, board: p.shape === "board", box: worldBox(p).map((x, i) => x + (i % 2 ? out : -out)), bodies: [{ key, make: () => (bent ? folded(bent) : brep.solid(p)) }] }]; // CAD: a box is low, high, low, high
+    return [{ id, name, board: p.shape === "board", box: worldBox(p), bodies: [{ key, make: () => (bent ? folded(bent) : brep.solid(p)) }] }];
   });
 }
 
