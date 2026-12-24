@@ -68,8 +68,8 @@ for (const f of files) {
   fs.utimesSync(kept(f), LONG_AGO, LONG_AGO);
 }
 
-// The supplier's file one of them names, its copy where the program keeps it. Written with plain line ends, however git gives it here.
-const step = fs.readFileSync(path.join(dir, "28-caster.step"), "latin1").replace(/\r\n/g, "\n");
+// The supplier's file one of them names, its copy where the program keeps it: beside old-files/, which holds only designs. Written with plain line ends, however git gives it here.
+const step = fs.readFileSync(path.join(import.meta.dirname, "28-caster.step"), "latin1").replace(/\r\n/g, "\n");
 fs.mkdirSync(path.join(data, "files"));
 fs.writeFileSync(path.join(data, "files", `${crypto.createHash("sha256").update(step).digest("hex")}.step`), step, "latin1");
 
