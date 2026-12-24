@@ -127,8 +127,8 @@ function grips() {
       const p = at(x, y); if (!p) return; for (const [c, k, j, n] of [[a, "x", 0, "w"], [b, "y", 1, "h"]]) { if (c === 1) continue; const lo = fv(S.tool, k), hi = lo + fv(S.tool, n), s = 1 / 16; if (c === 0) { const v = Math.min(p[j], hi - s); nudge(k, v); nudge(n, hi - v); } else nudge(n, Math.max(s, p[j] - lo)); } refresh(); } });
     return out;
   }
-  if (T && T.type === "hole" && T.edit || !T && S.sel && S.sel.kind === "cut" && stepOf(S.sel.step).type === "hole") {
-    const s = stepOf(T ? T.edit.id : S.sel.step), pg = M.pageOf(s.on); if (!pg || (T && T.placed === false)) return out; const v = (k) => T ? fv(T, k) : s[k], begin = () => { if (!S.tool) editStep(s.id); };
+  if (T && T.type === "hole" && T.edit || !T && S.sel && ["cut", "step"].includes(S.sel.kind) && stepOf(pickedStep()).type === "hole") {
+    const s = stepOf(T ? T.edit.id : pickedStep()), pg = M.pageOf(s.on); if (!pg || (T && T.placed === false)) return out; const v = (k) => T ? fv(T, k) : s[k], begin = () => { if (!S.tool) editStep(s.id); };
     out.push({ p: toScreen(at3(pg.F, v("x"), v("y"))), begin, drag: (x, y) => { const p = onPage(pg.F, x, y); if (!p) return; const q = snapTo(pg.F, p, catches(pg)).p; nudge("x", q[0]); nudge("y", q[1]); refresh(); } });
     out.push({ p: toScreen(at3(pg.F, v("x") + v("d") / 2, v("y"))), begin, drag: (x, y) => { const p = onPage(pg.F, x, y); if (p) { nudge("d", Math.max(1 / 16, Math.round(Math.hypot(p[0] - fv(S.tool, "x"), p[1] - fv(S.tool, "y")) * 16) / 8)); refresh(); } } }); return out;
   }
@@ -257,8 +257,9 @@ function overlay() {
     o += `<g class="pull"><path class="stem" d="M${pt(a)}L${pt(tip)}"/><path class="head" d="M${pt([tip[0] + u[0] * 14, tip[1] + u[1] * 14])}L${pt([tip[0] - u[1] * 9, tip[1] + u[0] * 9])}L${pt([tip[0] + u[1] * 9, tip[1] - u[0] * 9])}Z"/><circle cx="${a[0].toFixed(1)}" cy="${a[1].toFixed(1)}" r="8"/></g>`;
     spots.depth = [tip[0] + u[0] * 40, tip[1] + u[1] * 40];
   }
-  if (S.light) for (const s of S.light.spots || []) { const c = toScreen(s.p); o += `<g class="pin ${S.light.bad ? "bad" : ""}"><circle class="pulse" cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="16"/><circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="4"/></g>`; if (s.to) { const q = toScreen(s.to); o += `<path class="gap ${S.light.bad ? "bad" : ""}" d="M${pt(c)}L${pt(q)}"/>`; } }
-  svg.innerHTML = o + P.svg();
+  if (S.light) for (const s of S.light.spots || []) { const c = toScreen(s.p); o += `<g class="pin ${S.light.bad ? "bad" : ""}"><circle class="case" cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="16"/><circle class="pulse" cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="16"/><circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="4"/></g>`; if (s.to) { const q = toScreen(s.to); o += `<path class="gap ${S.light.bad ? "bad" : ""}" d="M${pt(c)}L${pt(q)}"/>`; } }
+  o += P.svg(); let under = ""; for (const m of o.matchAll(/<path class="(shape|dimline|stem|edge7|zero|cross|gap|leader)\b[^"]*" d="([^"]+)"/g)) under += `<path class="case c-${m[1]}" d="${m[2]}"/>`; // a pale edge under every drawn line, so it reads on steel, wood and floor alike
+  svg.innerHTML = under + o;
 }
 
 /* ---------- 11. The view cube, the size boxes and the keys ---------- */
@@ -286,7 +287,7 @@ function syncInputs() {
   if (key !== focusKey) { focusKey = key; const el = T && document.querySelector(`input.sz[data-k="${T.active}"]`); if (el) { el.focus(); el.select(); } else if (!S.panel && !P.keepFocus) stage.focus({ preventScroll: true }); }
   else if (document.activeElement === document.body && !P.keepFocus) { const el = T && document.querySelector(`input.sz[data-k="${T.active}"]`); (el || stage).focus({ preventScroll: true }); }
 }
-function nextField(by) { const T = S.tool; if (!T || !T.order.length) return; const shown = T.order.filter((k) => document.querySelector(`input.sz[data-k="${k}"]`)), list = shown.length ? shown : T.order; T.active = list[(list.indexOf(T.active) + by + list.length) % list.length]; refresh(); }
+function nextField(by) { const T = S.tool; if (!T || !T.order.length) return; if (T.type === "hole" && !T.placed && T.on) { T.placed = true; refresh(); } const shown = T.order.filter((k) => document.querySelector(`input.sz[data-k="${k}"]`)), list = shown.length ? shown : T.order; T.active = list[(list.indexOf(T.active) + by + list.length) % list.length]; refresh(); }
 const KEYS = { r: "rect", l: "line", c: "circle", d: "size", e: "extrude", h: "hole" };
 function keys(e) {
   const t = e.target, box = t.matches && t.matches(".sz"), typing = t.matches && t.matches("input,textarea,select") && !box, k = e.key;

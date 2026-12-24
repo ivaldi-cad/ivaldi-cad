@@ -160,7 +160,7 @@ function placePick() {
     const x = Math.max(C.l, Math.min(C.r - w, dx ? (dx > 0 ? a[0] + gap : a[0] - gap - w) : a[0] - w / 2)), y = Math.max(C.t, Math.min(C.b - h, dy ? (dy > 0 ? a[1] + gap : a[1] - gap - h) : a[1] - h / 2)), r = [x, y, x + w, y + h], end = [Math.max(x + 14, Math.min(x + w - 14, a[0])), Math.max(y, Math.min(y + h, a[1]))]; if (dx) end[0] = dx > 0 ? x : x + w;
     const len = Math.hypot(end[0] - a[0], end[1] - a[1]), cost = len * 0.6 + tax + over(r) * 2 + (boxHits([x - 6, y - 6, x + w + 6, y + h + 6], whole) ? 700 : 0) + (boxHits([x - 6, y - 6, x + w + 6, y + h + 6], poly) ? 1e5 : 0) + (len < 18 ? 400 : 0) + Math.hypot(a[0] - cen[0], a[1] - cen[1]) * 0.35; if (!best || cost < best.cost) best = { cost, x, y, a, end };
   }
-  el.style.left = best.x + "px"; el.style.top = best.y + "px"; return `<g class="tie"><path d="M${pt(best.a)}L${pt(best.end)}"/><circle cx="${best.a[0].toFixed(1)}" cy="${best.a[1].toFixed(1)}" r="5.5"/></g>`;
+  el.style.left = best.x + "px"; el.style.top = best.y + "px"; return `<g class="tie"><path class="leader" d="M${pt(best.a)}L${pt(best.end)}"/><circle cx="${best.a[0].toFixed(1)}" cy="${best.a[1].toFixed(1)}" r="5.5"/></g>`;
 }
 
 /* ---------- 21f. One typed line, in the command line's own words ---------- */
@@ -181,7 +181,7 @@ function runLine(text) {
   const tool = TOOLS.find((q) => q.name.toLowerCase() === t); if (tool) { shut(); return act("use", tool.id); }
   no(`"${text.trim()}" is not a command here. Try one of the lines above.`);
 }
-ACTS.line = () => { if (S.tool) cancel(true); S.job = false; S.line.open = !S.line.open; S.line.err = ""; S.pop = null; refresh(); if (S.line.open) $(".cmd").focus(); };
+ACTS.line = () => { if (S.tool) cancel(true); S.job = false; S.line.open = !S.line.open; S.line.err = ""; S.pop = null; refresh(); if (S.line.open) { $(".cmd").value = ""; $(".cmd").focus(); } };
 ACTS.saying = (i) => { const c = $(".cmd"); c.value = SAYINGS[+i]; c.focus(); c.select(); };
 ACTS.typed = (v) => runLine(v);
 const typeHTML = () => `<div class="sayings">${SAYINGS.map((s, i) => `<button class="mono" data-act="saying:${i}">${s}</button>`).join("")}</div>${S.line.err ? `<p class="warn" role="alert">\u2717 ${esc(S.line.err)}</p>` : ""}<form data-go="typed"><input class="cmd" aria-label="Type a tool and its sizes" autocomplete="off" spellcheck="false" placeholder="A tool, its sizes, then where"><button class="go" aria-label="Run it">${icon("send")}</button></form>`;
