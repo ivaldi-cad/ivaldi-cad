@@ -1,11 +1,11 @@
 // Which tests a GitHub run needs (tools/changed.mjs, step GP3a): a wrong "documents only" would let code land untested.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { changedFiles, decide, isDocument, testFiles } from "../tools/changed.mjs";
+import { changedFiles, decide, gate, isDocument, testFiles } from "../tools/changed.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replaceAll("\r\n", "\n");
@@ -70,16 +70,52 @@ test("no heavy test, and no program or tool it uses, reads a document on the saf
   }
 });
 
-test("the workflow: a draft or a failed document test never reports test (1) to test (12) as passed, and no main or queue run is cancelled", () => {
+const needs = (run, pick, full, quick) => ({ pick: { result: pick, outputs: run ? { run } : {} }, test: { result: full, outputs: {} }, quick: { result: quick, outputs: {} } });
+
+test("the one check is green only when every job that had to run ran and passed", () => {
+  assert.equal(gate(needs("all", "success", "success", "skipped")), "");
+  assert.equal(gate(needs("docs", "success", "skipped", "success")), "");
+  assert.equal(gate(needs("quick", "success", "skipped", "success")), "");
+  // GitHub calls a job that ran out of time failure or cancelled; neither passes, nor does a word it may add later.
+  for (const bad of ["failure", "cancelled", "skipped", "timed_out", undefined]) {
+    assert.match(gate(needs("all", "success", bad, "skipped")), /^test ended in/, `a test job: ${bad}`);
+    assert.match(gate(needs("docs", "success", "skipped", bad)), /^quick ended in/, `the light tests: ${bad}`);
+    assert.notEqual(gate(needs("all", bad, "success", "skipped")), "", `the job that decides: ${bad}`);
+  }
+  for (const run of [undefined, "", "none", "toString"]) assert.match(gate(needs(run, "success", "success", "success")), /did not say/, String(run));
+  assert.notEqual(gate({}), "");
+});
+
+test("the check itself ends red, not only the function", () => {
+  const run = (n) => spawnSync(process.execPath, ["tools/changed.mjs", "gate"], { cwd: ROOT, env: { ...process.env, NEEDS: n }, encoding: "utf8" }).status;
+  assert.equal(run(JSON.stringify(needs("all", "success", "success", "skipped"))), 0);
+  assert.equal(run(JSON.stringify(needs("all", "success", "cancelled", "skipped"))), 1);
+  assert.notEqual(run(""), 0);
+});
+
+test("the workflow: the one check always runs and waits for every test job; the twelve old names follow it", () => {
   const yml = read(".github/workflows/test.yml");
   assert.match(yml, /types: \[opened, synchronize, reopened, ready_for_review\]/);
-  // Every test unless told docs or quick, so an empty answer runs everything; the short jobs only on docs.
-  assert.match(yml, /if: \$\{\{ !cancelled\(\) && needs\.pick\.outputs\.run != 'docs' && needs\.pick\.outputs\.run != 'quick' \}\}/);
-  assert.match(yml, /if: \$\{\{ !cancelled\(\) && needs\.pick\.outputs\.run == 'docs' \}\}/);
-  assert.match(yml, /QUICK: \$\{\{ needs\.quick\.result \}\}\n\s+run: .*\[ "\$QUICK" = success \]/);
+  // Every test unless told docs or quick, so an empty answer runs everything.
+  assert.ok(job("test").includes("if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' }}"));
+  const every = job("every");
+  assert.ok(every.includes("name: ${{ needs.pick.outputs.run == 'quick' && 'light tests of a draft' || 'every test' }}"), "a draft never reports the name main requires");
+  assert.ok(every.includes("if: ${{ always() }}"), "a skipped check would count as passed");
+  assert.match(every, /needs: \[pick, test, quick\]/);
+  assert.match(every, /NEEDS: \$\{\{ toJSON\(needs\) \}\}\n\s+run: node tools\/changed\.mjs gate\n/);
+  assert.doesNotMatch(yml, /continue-on-error/, "it would turn a failed job green");
+  const shards = JSON.parse(job("test").match(/shard: (\[.*\])/)[1]);
+  assert.ok(job("test").includes(`IVALDI_SHARD: \${{ matrix.shard }}/${shards.length}\n`), "the jobs and the number they divide by agree");
+  const old = job("old-names"), [docs, rest] = [...old.matchAll(/'(\[[\d,]+\])'/g)].map((m) => JSON.parse(m[1]));
+  const twelve = Array.from({ length: 12 }, (_, i) => i + 1);
+  assert.deepEqual(docs, twelve);
+  assert.deepEqual([...shards, ...rest], twelve);
+  assert.ok(old.includes("if: ${{ !cancelled() && needs.pick.outputs.run != 'quick' }}"));
+  assert.match(old, /EVERY: \$\{\{ needs\.every\.result \}\}\n\s+run: .*\[ "\$EVERY" = success \]/);
 });
 
 test("a newer push cancels an older run of the same kind only: never a draft run a ready one or the other way round, and nothing on main or in the queue", () => {
+  const job = (name) => yml.split(new RegExp(`^  ${name}:\\n`, "m"))[1].split(/^  [\w-]+:\n/m)[0];
   const yml = read(".github/workflows/test.yml");
   // The workflow's own expressions: ==, && and || mean the same in JavaScript for these values.
   const [group, cancel] = ["group: tests-", "cancel-in-progress: "].map((k) => new Function("github", "format", `return ${yml.split(`  ${k}\${{ `)[1].split(" }}\n")[0]}`));

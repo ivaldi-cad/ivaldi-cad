@@ -1,6 +1,7 @@
 // What a GitHub run has to test, from the files it changes (step GP3a, 24 Dec 2026).
 //   node tools/changed.mjs        decides: writes run=all, run=docs or run=quick for .github/workflows/test.yml
 //   node tools/changed.mjs light  lists the light test files, which docs and quick run
+//   node tools/changed.mjs gate   the last job of test.yml: fails unless every job that had to run ran and passed
 // Anything it cannot work out runs everything.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -26,7 +27,20 @@ export function decide({ event, draft = false, files }) {
   return event === "pull_request" && draft ? "quick" : "all";
 }
 
-/** The files a run changes against main, a renamed file under both its names. Throws when git cannot say. */
+/**
+ * Why the one required check is red, or "" when it is green. `needs` is GitHub's own record of the jobs before it. The
+ * only skips with a reason: the full jobs on documents or a draft, and the light job when every test runs.
+ */
+export function gate(needs) {
+  const run = needs.pick?.outputs?.run;
+  const want = { all: { pick: "success", test: "success", quick: "skipped" }, docs: { pick: "success", test: "skipped", quick: "success" } };
+  want.quick = want.docs;
+  if (!Object.hasOwn(want, run)) return `the pick job did not say what to run (it ended in ${needs.pick?.result})`;
+  return Object.entries(want[run]).filter(([job, result]) => needs[job]?.result !== result)
+    .map(([job, result]) => `${job} ended in ${needs[job]?.result}, not ${result}`).join("; ");
+}
+
+/** The files a pull request changes, or by hand the files this branch changes; a renamed file under both its names. Throws when git cannot say. */
 export function changedFiles(event, cwd = ROOT) {
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 2 ** 20 });
   let base = "HEAD^1";
@@ -56,7 +70,11 @@ export function testFiles() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv[2] === "light") console.log(testFiles().light.join("\n"));
-  else {
+  else if (process.argv[2] === "gate") {
+    const wrong = gate(JSON.parse(process.env.NEEDS));
+    console.log(wrong || "every job that had to run ran and passed");
+    if (wrong) process.exitCode = 1;
+  } else {
     const event = process.env.GITHUB_EVENT_NAME;
     let files;
     try { files = changedFiles(event); } catch (e) { console.log(`The changed files could not be worked out: ${e.message}`); }
