@@ -1,0 +1,23 @@
+// The two copies a computer can hold, side by side: the real Ivaldi CAD and the test copy, which gets a new version first.
+// They share no name, program folder, data folder, port, shortcut or entry in the list of installed programs. The screen
+// keeps its settings per address, so its own port gives the test copy its own settings too.
+// The real one's values are what people have installed: changing one would leave their copy, or their designs, behind.
+export const REAL = { name: "Ivaldi CAD", appId: "IvaldiCAD-Internal", listed: "Ivaldi CAD (Internal Test)", setup: "ivaldi-cad-windows-x64-setup", port: 5178 };
+export const TEST = { name: "Ivaldi CAD Test", appId: "IvaldiCAD-Test", listed: "Ivaldi CAD Test", setup: "ivaldi-cad-test-windows-x64-setup", port: 5179 };
+
+/** What .ivaldi-installed holds: nothing for the real copy, as since the first installer. start.mjs reads it. */
+export const marker = (copy) => copy === TEST ? JSON.stringify({ name: TEST.name, port: TEST.port }) : "";
+
+/**
+ * The file every shortcut opens. It is the one place that says which version runs, so an update or a step back is one
+ * file replaced, never half done. Without "call" cmd.exe never returns here, so it may be replaced while the app runs.
+ */
+export const door = (id) => `@echo off\r\n"%~dp0..\\..\\v\\${id}\\packages\\desktop\\Ivaldi CAD.cmd" %*\r\n`;
+
+/** The app's page, saying it is the test copy in the tab and across the bottom of the screen. */
+export function testPage(html) {
+  const title = "<title>Ivaldi CAD</title>", root = '<div id="root"></div>';
+  if (!html.includes(title) || !html.includes(root)) throw new Error("The app's page changed: say again where the test copy is named (packages/desktop/copies.mjs).");
+  return html.replace(title, "<title>TEST COPY: Ivaldi CAD Test</title>").replace(root, root +
+    '\n<div role="note" style="position:fixed;bottom:0;left:50%;transform:translateX(-50%);z-index:9999;pointer-events:none;padding:4px 14px;border-radius:8px 8px 0 0;background:#b00020;color:#fff;font:600 13px system-ui">This is the TEST COPY. Its designs and settings are its own.</div>');
+}

@@ -3,12 +3,13 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { door, marker, REAL, TEST, testPage } from "./copies.mjs";
 
 if (process.platform !== "win32" || process.arch !== "x64") throw new Error("Build the installer on x64 Windows.");
 
 const output = path.resolve(import.meta.dirname, "../../out/desktop");
-const zip = path.resolve(process.argv[2] ?? path.join(output, "ivaldi-cad-windows.zip"));
-const name = "ivaldi-cad-windows-x64-setup.exe";
+const flags = process.argv.slice(2).filter((arg) => arg.startsWith("--"));
+const zip = path.resolve(process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? path.join(output, "ivaldi-cad-windows.zip"));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "Ivaldi installer "));
 const stage = path.join(work, "payload");
 
@@ -17,6 +18,15 @@ function run(command, args) {
 }
 
 const sha256 = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+
+/** Names a version by what is in it, so the same version installed again is never taken for a newer one. */
+function contentId(folder) {
+  const hash = createHash("sha256");
+  for (const file of fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name)).sort()) {
+    hash.update(path.relative(folder, file) + "\0").update(sha256(file));
+  }
+  return hash.digest("hex").slice(0, 8);
+}
 
 function download(url, hash) {
   const file = path.join(work, new URL(url).pathname.split("/").pop());
@@ -32,8 +42,6 @@ try {
   if (!launcher.includes(".ivaldi-installed") || !fs.existsSync(path.join(stage, ".ivaldi-offline"))) {
     throw new Error("Build the offline ZIP from the current committed checkout first.");
   }
-  fs.writeFileSync(path.join(stage, ".ivaldi-installed"), "");
-
   // The official Windows x64 LTS archive includes Node's full redistribution notices.
   const nodeVersion = "24.24.0";
   const nodeFolder = `node-v${nodeVersion}-win-x64`;
@@ -51,27 +59,35 @@ try {
   run(compilerSetup, ["/PORTABLE=1", "/CURRENTUSER", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", `/DIR=${compiler}`]);
   fs.copyFileSync(path.join(compiler, "license.txt"), path.join(stage, "Inno Setup License.txt"));
 
-  // RemoveDirectory removes the junction itself without deleting anything it points to.
-  const cleanup = path.join(work, "remove-junctions.iss");
-  const { packages } = JSON.parse(fs.readFileSync(path.join(stage, "package-lock.json"), "utf8"));
-  const removal = [];
-  for (const [name, workspace] of Object.entries(packages)) {
-    if (!workspace.link) continue;
-    if (!/^node_modules\/@gerarden-cad\/[a-z0-9-]+$/.test(name)) throw new Error(`Unexpected workspace junction: ${name}`);
-    removal.push(`    RemoveDir(ExpandConstant('{app}\\${name.replaceAll("/", "\\")}'));`);
+  function build(copy, setup, options = []) {
+    fs.writeFileSync(path.join(stage, ".ivaldi-installed"), marker(copy));
+    const id = contentId(stage);
+    fs.writeFileSync(path.join(work, "door.cmd"), door(id));
+    run(path.join(compiler, "ISCC.exe"), [
+      "/Qp", `/O${work}`, `/DPayload=${stage}`, `/DDoor=${path.join(work, "door.cmd")}`, `/DId=${id}`,
+      `/DName=${copy.name}`, `/DAppId=${copy.appId}`, `/DListed=${copy.listed}`, `/DSetup=${setup}`, ...options,
+      path.join(import.meta.dirname, "windows-installer.iss"),
+    ]);
+    fs.mkdirSync(output, { recursive: true });
+    const name = `${setup}.exe`, exe = path.join(output, name);
+    fs.copyFileSync(path.join(work, name), exe);
+    const hash = sha256(exe);
+    fs.writeFileSync(`${exe}.sha256`, `${hash}  ${name}\n`);
+    console.log(`${exe} (version ${id}, ${(fs.statSync(exe).size / 2 ** 20).toFixed(1)} MB, SHA-256 ${hash})`);
   }
-  fs.writeFileSync(cleanup, removal.join("\r\n") + "\r\n");
 
-  run(path.join(compiler, "ISCC.exe"), [
-    "/Qp", `/O${work}`, `/DPayload=${stage}`, `/DJunctionCleanup=${cleanup}`,
-    path.join(import.meta.dirname, "windows-installer.iss"),
-  ]);
-  fs.mkdirSync(output, { recursive: true });
-  const exe = path.join(output, name);
-  fs.copyFileSync(path.join(work, name), exe);
-  const hash = sha256(exe);
-  fs.writeFileSync(`${exe}.sha256`, `${hash}  ${name}\n`);
-  console.log(`${exe} (${(fs.statSync(exe).size / 2 ** 20).toFixed(1)} MB, SHA-256 ${hash})`);
+  build(REAL, REAL.setup);
+  if (flags.includes("--test")) {
+    const page = path.join(stage, "packages/app/dist/index.html"), html = fs.readFileSync(page, "utf8");
+    fs.writeFileSync(page, testPage(html));
+    build(TEST, TEST.setup);
+    fs.writeFileSync(page, html);
+  }
+  // Only for the proof (smoke-update.ps1): a newer version of the real copy of which nothing can start.
+  if (flags.includes("--broken")) {
+    fs.writeFileSync(path.join(runtime, "node.exe"), "not a program");
+    build(REAL, "broken", ["/DQuick"]);
+  }
 } finally {
   fs.rmSync(work, { recursive: true, force: true });
 }
