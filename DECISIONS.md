@@ -379,3 +379,4 @@ Dated answers to PLAN.md section 6 and other questions. Templates and tests foll
 | 2026-12-24 | A hutch over a sink that does not fit (2.26) | Lead's pick: the template refuses it and says what works. It never moves steel by itself |
 | 2026-12-24 | What a customer may read out of the bed preview (P2, P8) | Lead's pick: the outside of the bed, as they could measure it on the real one, slats included. Never cut lengths, joints, hidden parts, stock names or rates |
 | 2026-12-24 | Wood pattern on a bed panel (P8) | Chevron and diagonal are one look today, one V across a pair of panels, as in the design the shop approved. Whether to offer a V in every panel is asked of Dave |
+| 2026-12-24 | Explode: two flat faces that slide past each other (10.2a) | Lead's pick: allowed, as the real part comes off that way. Only going into another part by more than 0.002 in counts as a crossing. Each such slide is listed for 10.2b to judge from the joints |
