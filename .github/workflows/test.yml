@@ -1,5 +1,5 @@
 # Runs the whole test suite (npm test) on every code change that is ready for review, in the merge queue and on
-# every push to main; a draft or a pull request that changes documents only runs the light tests (tools/changed.mjs, step GP3a),
+# every push to main that no merge run tested; a draft or a pull request that changes documents only runs the light tests (tools/changed.mjs, step GP3a),
 # on a GitHub Linux runner, with nothing from Dave's PC (WORKLIST A11).
 # tools/setup-cloud.sh brings Blender 4.5.10 (as the bpy module), Pillow, ezdxf and pypdf.
 # This job needs no secret and no private repo: every test here runs on the public neutral
@@ -16,6 +16,7 @@ on:
   merge_group:
 permissions:
   contents: read
+  actions: read
 concurrency:
   # A newer push cancels an older run of the same pull request and the same kind: a late draft run must not cancel the
   # full run a ready one started. A run on main or in the merge queue gets a group of its
@@ -33,14 +34,15 @@ jobs:
         with:
           fetch-depth: 2
       - id: pick
-        name: Every test, documents only, or a draft
+        name: Every test, documents only, a draft, or a commit the merge run passed
         env:
+          GH_TOKEN: ${{ github.token }}
           DRAFT: ${{ github.event.pull_request.draft }}
         run: node tools/changed.mjs
   test:
     # On a draft with code this job is skipped whole. If pick fails or says nothing, every test runs.
     needs: pick
-    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' }}
+    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.run != 'passed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # Six jobs (tools/test.mjs IVALDI_SHARD): test files are dealt out by measured duration (tools/test-weights.json).
@@ -159,7 +161,7 @@ jobs:
   old-names:
     name: test (${{ matrix.shard }})
     needs: [pick, every]
-    if: ${{ !cancelled() && needs.pick.outputs.run != 'quick' }}
+    if: ${{ !cancelled() && needs.pick.outputs.run != 'quick' && needs.pick.outputs.run != 'passed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:

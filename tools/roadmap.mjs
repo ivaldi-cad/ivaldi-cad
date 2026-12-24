@@ -261,7 +261,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         if (r) for (const [n, v] of Object.entries(readResults(gh("run", "view", String(r.databaseId), "--log")))) if (v === "fail") pulls[n] = v;
       }
       run = lastRun("--branch", "main", "--event", "push");
-      if (run) main = readResults(gh("run", "view", String(run.databaseId), "--log"));
+      if (run) {
+        const log = (id) => gh("run", "view", String(id), "--log"), text = log(run.databaseId);
+        // The run on main skips what its merge run passed (tools/changed.mjs): the tests are in that run's log.
+        const merged = text.match(/every test passed on this commit in merge run (\d+)/)?.[1];
+        main = readResults(merged ? log(merged) : text);
+      }
     }
   } catch (e) { prs = false; console.error(`GitHub could not be read, so the page says so: ${String(e.stderr || e.message).trim().split("\n")[0]}`); }
   for (const c of clashes(plan)) console.error(c);

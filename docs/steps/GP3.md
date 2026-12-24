@@ -8,7 +8,7 @@
 - **Size:** medium
 - **Waits for:** 2.17, 2.18
 - **Lane:** Commands
-- **Files:** `.github/workflows/test.yml`, `tools/test.mjs`, `tools/test-run.mjs`, `tools/test-weights.json`, `tools/changed.mjs`, `.github/workflows/windows-desktop.yml`, their tests
+- **Files:** `.github/workflows/test.yml`, `tools/test.mjs`, `tools/test-run.mjs`, `tools/test-weights.json`, `tools/changed.mjs`, `tools/roadmap.mjs`, `.github/workflows/windows-desktop.yml`, their tests
 - **Builds:** Worker
 - **Checks:** Senior Developer
 - **From:** Dave, 24 Dec 2026: "Let's make a clear switch to private on the roadmap"
@@ -20,3 +20,5 @@
   - [x] One required check in place of twelve, so a change to documents does not wait for twelve machines (found while building GP3a)
   - [x] CLAUDE.md says: mark a pull request ready to run every test; a draft runs only the light ones (found while building GP3a)
   - [x] `tools/changed.mjs` run by hand cuts the local history of main short (`git fetch --depth=1`). Only GitHub may do that; by hand it compares with the main that is there (found 24 Dec 2026)
+  - [x] A push to main does not run the tests again when the merge run of that exact commit passed them all; a direct push runs everything (the lead saw it in the merge line, 24 Dec 2026)
+  - [ ] The Windows update check fits its 15 minutes without a raised limit (the lead saw one run stopped by it, 24 Dec 2026)

@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { changedFiles, decide, gate, isDocument, testFiles } from "../tools/changed.mjs";
+import { changedFiles, decide, gate, isDocument, mergeRunOf, testFiles } from "../tools/changed.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replaceAll("\r\n", "\n");
@@ -57,6 +57,20 @@ test("git's list: a rename counts under both names, a deletion counts, and what 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("a push to main is skipped only when a merge run passed every test on that exact commit", () => {
+  const api = (over = {}, job = {}) => (at) => at.startsWith("actions/workflows/test.yml/runs?")
+    ? { workflow_runs: [{ id: 7, event: "merge_group", head_sha: "abc", ...over }] }
+    : (assert.match(at, /^actions\/runs\/7\/jobs/), { jobs: [{ name: "test (1)", conclusion: "success" }, { name: "every test", conclusion: "success", ...job }] });
+  const push = (merged) => decide({ event: "push", files: undefined, merged });
+  assert.equal(push(mergeRunOf("abc", api())), "passed");
+  for (const conclusion of ["failure", "cancelled", "skipped", "timed_out", null]) assert.equal(push(mergeRunOf("abc", api({}, { conclusion }))), "all", `the merge run: ${conclusion}`);
+  assert.equal(push(mergeRunOf("abc", api({}, { name: "light tests of a draft" }))), "all");
+  assert.equal(push(mergeRunOf("abc", api({ head_sha: "def" }))), "all", "another commit");
+  assert.equal(push(mergeRunOf("abc", api({ event: "pull_request" }))), "all", "not a merge run");
+  assert.equal(push(mergeRunOf("abc", () => ({ workflow_runs: [] }))), "all", "a direct push");
+  for (const event of ["merge_group", "workflow_dispatch"]) assert.equal(decide({ event, merged: 7 }), "all", event);
+});
+
 test("every file in the repo that is not words runs everything", () => {
   const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
   const skips = files.filter((f) => pr([f]) !== "all");
@@ -84,6 +98,8 @@ test("the one check is green only when every job that had to run ran and passed"
   assert.equal(gate(needs("all", "success", "success", "skipped")), "");
   assert.equal(gate(needs("docs", "success", "skipped", "success")), "");
   assert.equal(gate(needs("quick", "success", "skipped", "success")), "");
+  assert.equal(gate(needs("passed", "success", "skipped", "skipped")), "");
+  assert.notEqual(gate(needs("passed", "failure", "skipped", "skipped")), "");
   // GitHub calls a job that ran out of time failure or cancelled; neither passes, nor does a word it may add later.
   for (const bad of ["failure", "cancelled", "skipped", "timed_out", undefined]) {
     assert.match(gate(needs("all", "success", bad, "skipped")), /^test ended in/, `a test job: ${bad}`);
@@ -106,7 +122,7 @@ test("the workflow: the one check always runs and waits for every test job; the 
   const job = (name) => yml.split(new RegExp(`^  ${name}:\\n`, "m"))[1].split(/^  [\w-]+:\n/m)[0];
   assert.match(yml, /types: \[opened, synchronize, reopened, ready_for_review\]/);
   // Every test unless told docs or quick, so an empty answer runs everything.
-  assert.ok(job("test").includes("if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' }}"));
+  assert.ok(job("test").includes("if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.run != 'passed' }}"));
   const every = job("every");
   assert.ok(every.includes("name: ${{ needs.pick.outputs.run == 'quick' && 'light tests of a draft' || 'every test' }}"), "a draft never reports the name main requires");
   assert.ok(every.includes("if: ${{ always() }}"), "a skipped check would count as passed");
@@ -119,7 +135,7 @@ test("the workflow: the one check always runs and waits for every test job; the 
   const twelve = Array.from({ length: 12 }, (_, i) => i + 1);
   assert.deepEqual(docs, twelve);
   assert.deepEqual([...shards, ...rest], twelve);
-  assert.ok(old.includes("if: ${{ !cancelled() && needs.pick.outputs.run != 'quick' }}"));
+  assert.ok(old.includes("if: ${{ !cancelled() && needs.pick.outputs.run != 'quick' && needs.pick.outputs.run != 'passed' }}"));
   assert.match(old, /EVERY: \$\{\{ needs\.every\.result \}\}\n\s+run: .*\[ "\$EVERY" = success \]/);
 });
 
