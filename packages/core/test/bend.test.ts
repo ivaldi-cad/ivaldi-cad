@@ -35,7 +35,7 @@ test("a calibrated row gives the same K back from a made test bend, and says whe
   assert.equal(wider.inside_r, 0.08);
 });
 
-test("refusals name the row: no row, bad K, twice, unknown key, em dash, bad angle, impossible test bend", () => {
+test("Part of E50: a bad or missing row in the bend table is refused naming the row: refusals name the row: no row, bad K, twice, unknown key, em dash, bad angle, impossible test bend (not tried: the table missing, empty or arriving 10 s late, the screen naming the file and row, the part building again with no restart)", () => {
   refused(() => bendRow(table, "steel", 0.5), /no row for steel 0.5/);
   const t = () => structuredClone(bends) as any;
   let x = t(); x.rows[0].k = 0.7; refused(() => loadBendTable(x), /Bend row 1 \(steel 0.0598\).*outside 0 to 0.5/);
