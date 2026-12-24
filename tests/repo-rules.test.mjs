@@ -15,7 +15,7 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 // text, copied in as written (tools/private-data.mjs), never edited or shipped from here.
 const SKIP = new Set(["node_modules", ".git", path.join("spike", "out"), path.join(".claude", "worktrees"), "private-data", "design-agent-data"]);
 // Files that cannot hold text.
-const BINARY = /\.(png|jpe?g|gif|webp|wasm|pdf|zip|ico|woff2?|ttf|blend|glb)$/i;
+const BINARY = /\.(png|jpe?g|gif|webp|wasm|pdf|zip|exe|ico|woff2?|ttf|blend|glb)$/i;
 
 function allFiles(dir = ROOT) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

@@ -303,3 +303,22 @@ test("the shop drawing set refuses a plate made from a sketch until its plate sh
   await assert.rejects(shopDrawingSet(d, { drawn: "x", date: "1/1/2027", cover: png() }), (e: unknown) => e instanceof Refusal && (e as Error).message
     === `"Base" is made from "Sketch 1", and the shop drawing set cannot draw a plate made from a sketch yet; draw it with the plate form for now. The cut list and laser files take it as it is.`);
 });
+
+// PLAN.md step 2.8a: a solid is on no sheet yet, so the cut list sheet names it and the customer signs beside a line saying so.
+test("a solid the sheets do not show is said on the cut list sheet and beside the customer's signature; without one nothing is added", async () => {
+  const { approvalSet } = await import("@gerarden-cad/drawings");
+  const plate = { kind: "plate", name: "Pad", stock: "sheet 11ga", plane: "top", at: [0, 0, 0], w: 4, h: 4 };
+  const block = [sketchTools.rectangle(sketchTools.newSketch("S1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch, { kind: "extrude", name: "Extrude 1", sketch: "S1", distance: 1 }];
+  const o = { drawn: "Claude", date: "12/24/2026", cover: png() };
+  const words = async (bytes: Uint8Array) => {
+    const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gcad-solid-")), "s.pdf");
+    fs.writeFileSync(p, bytes);
+    return pdfRuns(p).map((pg) => pg.runs.map((r) => r.text).join(" "));
+  };
+  const mixed = scratch("Block Foot", [plate, ...block]), plain = scratch("Block Foot", [plate]);
+  assert.match((await words(await shopDrawingSet(mixed, o)))[1]!, /1 solid is not in this drawing set yet: Extrude 1\./);
+  assert.match((await words(await approvalSet(mixed, o)))[0]!, /1 part of this design is not shown here yet\./);
+  assert.doesNotMatch((await words(await shopDrawingSet(plain, o))).join(" "), /solid/);
+  assert.doesNotMatch((await words(await approvalSet(plain, o))).join(" "), /not shown/);
+  await assert.rejects(shopDrawingSet(scratch("Block", block), o), /Block has only solids \(Extrude 1\), and its drawing set cannot be made from solids yet\./);
+});
