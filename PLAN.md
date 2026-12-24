@@ -27,9 +27,9 @@ AI facing CAD with a robust screen (Dave, 24 Dec 2026). Any AI can build in Ival
 
 ## Next ten steps, in order
 
-Finishing now: timeline steps (2.1), Combine (2.2), speed limit (2.5), Windows installer (4.1), and a fault that halves a typed corner radius.
+Landed 24 Dec: timeline steps (2.1) and the speed limit (2.5). Finishing now: Combine (2.2), Windows installer (4.1), and a fault that halves a typed corner radius.
 
-The false green goes first. Then two builders work side by side on separate files, one on **solids** and one on the **bed pilot**. Design work goes on beside them.
+The false green goes first. Builders work side by side on separate files, one lane on **solids** and one on the **bed pilot**. Design work goes on beside them.
 
 | | Step | Who | What | Done when |
 | --- | --- | --- | --- | --- |
@@ -163,9 +163,9 @@ A person can draw, change and reorder a real part without Fusion. Dave tried des
 
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| 2.1 | Move, turn off and add steps in the timeline (pull request 79, rebuilt on today's main) | medium | 1.2 | Browser test: move a step, turn it off, add one at the marker, save and reopen. |
+| 2.1 | Move, turn off and add steps in the timeline (pull request 79, rebuilt on today's main) | medium | 1.2 | **Landed 24 Dec (pull request 110).** Browser test: move a step, turn it off, add one at the marker, save and reopen. |
 | 2.2 | Combine any two solids: join, cut and intersect (today: join two overlapping boxes) | medium | 1.2 | A test per operation with a hand-worked volume. |
-| 2.5 | Speed limit for modelled parts | small | nothing | A test that fails when a modelled part goes over its build time limit. |
+| 2.5 | Speed limit for modelled parts | small | nothing | **Landed 24 Dec (pull request 111).** A test that fails when a modelled part goes over its build time limit. |
 | 2.8 | **Solid parts are real parts.** Parts made with Extrude or Revolve, and changed by Hole, Fillet, Chamfer, Shell or Combine | large | 2.1, 2.2 (2.8a needs nothing) | Each is in the parts tree, part count, weight, cut list, checks (overlap and floating included) and shop files, in a material Dave picks. Where a file type cannot carry a solid yet, the screen and the file set say so in plain words. Hand-worked weights, and a browser test of Dave's exact steps: a 4 x 4 plate in 11 ga, a 6 x 4 sketch, Extrude 1 as a new part. |
 | 2.8a | Stop the false green | small | nothing | While any solid is not covered by the checks, the top bar, the check command and the connector do not say every check passes, and the shop run names each solid it leaves out. |
 | 2.8b | Parts tree, count and weight, with a material to pick, in the engine, on screen and in what the commands and connector report | medium | 2.1, 2.2, 2.8a | The block reads 2 parts and 7.35 lb with the plate (24 cu in of steel, 6.81 lb, plus 0.54 lb); in another material it weighs by that material's density. The commands read the same from the same file. |
@@ -357,7 +357,7 @@ Ivaldi can be sold.
 
 ## Decisions
 
-A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F, G and H wait for Dave.
+A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F, G and H wait for Dave, and H not until version 1 is done.
 
 | | Decision | Options | My pick | If you say nothing |
 | --- | --- | --- | --- | --- |
