@@ -646,16 +646,42 @@ function sweptAlone(path: PathStep[], f: Extract<Feature, { op: "sweep" }>, spin
     throw new Refusal(at < 0 ? "the holes meet the edge or one another at a point, which leaves no wall there. Move them apart, or let them overlap."
       : `hole ${at + 1} meets the edge at a point, which leaves no wall there. Move it in, or run it further over the edge.`);
   }
+  // Below 0.01 rad the modeller treats two legs as parallel. Extrude from each square end
+  // to their common mitre plane instead, preserving curved edges on the outline as well.
+  let mitre: ((k: number) => Shape3D) | undefined;
+  if (path.length === 2 && "line" in path[0]! && "line" in path[1]!) {
+    const [x, y] = path[0].line, [u, v] = path[1].line, dx = u - x, dy = v - y;
+    const turn = Math.atan2(x * dy - y * dx, x * dx + y * dy);
+    if (turn && Math.abs(turn) < 0.01) { // CAD: modeller's mitre threshold in radians
+      const a = Math.atan2(y, x);
+      const section = (p: Pt, t: number) => new Plane([...p, 0], [Math.sin(t), -Math.cos(t), 0], [-Math.cos(t), -Math.sin(t), 0]);
+      // A face large enough to cover the slightly wider diagonal cut, even for an offset outline.
+      const r = 2 * Math.max(...prof.boundingBox.bounds.flat().map(Math.abs));
+      const joint = (rect(-r, -r, r, r).sketchOnPlane(section([x, y], a + turn / 2)) as Sketch).face();
+      mitre = k => {
+        const first = loops(section([0, 0], a))[k]!.extrudeUntil(joint);
+        const last = loops(section([u, v], a + turn))[k]!.extrudeUntil(joint);
+        return checked(null, first.fuse(last, { simplify: false }), f);
+      };
+    }
+  }
   // A sweep takes one closed curve, so the outside and each hole are swept alone. The outline is already drawn square to the
   // start of the path, and left there: the library's default has the modeller turn it again, on a bend sometimes back to front.
-  const [outside, ...inside] = loops().map((l, k) => ({ line: outlineOf(l.extrude(1) as Shape3D), make: () => { sweepWork.swept++; return spine.clone().sweepSketch((pl) => loops(pl)[k]!, { forceProfileSpineOthogonality: false }) as Shape3D; } }));
+  const [outside, ...inside] = loops().map((l, k) => ({ line: outlineOf(l.extrude(1) as Shape3D), make: () => {
+    sweepWork.swept++;
+    if (mitre) return mitre(k);
+    return spine.clone().sweepSketch((pl) => loops(pl)[k]!, { forceProfileSpineOthogonality: false }) as Shape3D;
+  } }));
   const lines = [outside!, ...inside].map((l) => l.line), worked = workedOut(path, lines);
+  // extrudeUntil can run backwards if the whole cut falls beyond an end.
+  if (mitre && !worked) throw new Refusal("the mitre runs past the end of a leg. Make the legs longer or the outline narrower.");
   let made = outside!.make();
   const asWorked = (t: Shape3D, volume: number) => t instanceof Solid && isValid(t) && agrees(volumeIn(t), volume);
   // Clear of itself by the drawing, and of the volume the drawing gives: nothing is left to look for.
   if (!worked || !asWorked(made, worked[0]!)) made = sound(made);
   if (!inside.length) return made;
-  if (worked) {
+  // Joining the skins tidies nearly parallel faces into one. Keep the slight mitre and cut the holes below.
+  if (worked && !mitre) {
     try {
       const tube = hollow([made, ...inside.map((l) => l.make())], path, lines);
       if (tube && asWorked(tube, worked.slice(1).reduce((left, v) => left - v, worked[0]!))) return tube;

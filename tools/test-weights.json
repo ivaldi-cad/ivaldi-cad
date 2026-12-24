@@ -43,6 +43,7 @@
  "packages/brep/test/measure.test.ts": 1,
  "packages/brep/test/open-up.test.ts": 1,
  "packages/brep/test/quick-sweep.test.ts": 12,
+ "packages/brep/test/slight-sweep.test.ts": 2,
  "packages/brep/test/solids-once.test.ts": 2,
  "packages/brep/test/step-readback.test.ts": 9,
  "packages/brep/test/timeline.test.ts": 1,
