@@ -74,7 +74,8 @@ export function makers(seed: number) {
           if (hs) door.boxes = hs.map((h) => ({ fill: pick(["wood", "mesh", "hrpo", "glass"]), h }));
         }
         bay.door = door;
-        if (kind === "sink" && w >= 22 && D >= 20) bay.sink = SINK;
+        // Anywhere from the back of the face frame to the front of the back frame: a sink on the back gussets is refused (step 2.27).
+        if (kind === "sink" && w >= 22 && D >= 20) bay.sink = { ...SINK, y: between(3 + SINK.d / 2, D - 3 - SINK.d / 2) };
       }
       if (!bay.drawers && back === "closed" && chance(0.15)) bay.cord_hole = true;
       return bay;
