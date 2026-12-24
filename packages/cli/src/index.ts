@@ -116,6 +116,15 @@ export async function solvedDrawing(old: Design, drawn?: unknown): Promise<unkno
   return next.some((d, i) => d !== list[i]) ? next : undefined;
 }
 
+/** The old arcs a new version holds at the size typed, each with what it was and what it is: a Save that moves one says so. */
+function arcsMoved(old: Design, next: Design): string[] {
+  const now = new Map(sketchesOf(next.drawn).map((sk) => [sk.name, sk]));
+  return sketchesOf(old.drawn).flatMap((was) => arcsNotAsTyped(was).flatMap(({ arc, words }) => {
+    const sk = now.get(was.name), typed = Object.values(sk?.locks ?? {}).find((k) => k.size === arc)?.value;
+    return sk && typed !== undefined && !arcsNotAsTyped(sk).some((x) => x.arc === arc) ? [`${words} This version has it at ${typed}.`] : [];
+  }));
+}
+
 /** Why the command line was told to stop, in plain words. */
 const STOPS: Partial<Record<NodeJS.Signals, string>> = {
   SIGINT: "Ctrl+C was pressed", SIGBREAK: "Ctrl+Break was pressed", SIGHUP: "its window was closed", SIGTERM: "it was told to stop",
@@ -606,12 +615,12 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
     const at = x.path.slice("params.".length);
     return `${at} ${"from" in x ? show(x.from) : /[.[]/.test(at) ? "(none)" : "(default)"} -> ${"to" in x ? show(x.to) : "(removed)"}`;
   });
-  const drawnLine = drawnSaid.filter(Boolean);
+  const drawnLine = drawnSaid.filter(Boolean), arcs = arcsMoved(old, next);
   if (drawnLine.length) said.push(`drawn: ${drawnLine.join(", ")}`);
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
-    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, design: next, parts: c.b.parts.length, check: checkJSON(c), job, backup },
-    text: [again ? `Already saved as ${out}: nothing changed since, so no second copy was made.` : `Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`,
+    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, ...(arcs.length ? { arcs } : {}), design: next, parts: c.b.parts.length, check: checkJSON(c), job, backup },
+    text: [again ? `Already saved as ${out}: nothing changed since, so no second copy was made.` : `Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`, ...arcs.map((x) => `  ${x}`),
       `  ${c.b.parts.length} parts, ${totalWeight(c.b.parts).toFixed(1)} lb (${WEIGHT_COVERS}). Checks ${checkSummary(c)}.`,
       known ? `  Already in the job record for "${job}".` : `  Recorded in the job record for "${job}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),
   };
@@ -1223,11 +1232,12 @@ async function override(a: Args): Promise<Answer> {
     recordCheck(next, w.by, c.solids);
   });
   const name = partFor(c.b.parts, edit.part)?.name ?? target?.name ?? edit.part;
+  const arcs = arcsMoved(old, next);
   const did = action === "add" ? `added an override on ${edit.part} (${name}): moved ${moveText(edit.move)} (X, Y, Z)` : `removed the override on ${edit.part} (${name})`;
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
-    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, design: next, parts: c.b.parts.length, check: checkJSON(c), job, backup },
-    text: [`Wrote ${out}`, `  ${label(next)}, from ${old.version}: ${did}. Why: ${w.why}`,
+    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, ...(arcs.length ? { arcs } : {}), design: next, parts: c.b.parts.length, check: checkJSON(c), job, backup },
+    text: [`Wrote ${out}`, `  ${label(next)}, from ${old.version}: ${did}. Why: ${w.why}`, ...arcs.map((x) => `  ${x}`),
       `  ${c.b.parts.length} parts, ${totalWeight(c.b.parts).toFixed(1)} lb (${WEIGHT_COVERS}). Checks ${checkSummary(c)}.`,
       ...(broken.length ? [`  FORCED past a failed check: ${names}. It is in the job record.`] : []),
       `  Recorded in the job record for "${job}", by ${w.by}: ${why}`, `  ${backupText(backup)}`].join("\n"),

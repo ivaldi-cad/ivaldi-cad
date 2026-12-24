@@ -24,7 +24,7 @@ after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true });
 const save = async (drawn: unknown[] | undefined, changes: Record<string, unknown> = {}) => {
   const r = await fetch(`http://127.0.0.1:${port}/api/save`, { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ from: scratch, params: {}, drawn, first: true, by: "Claude test", why: "sized check", ...changes }) });
-  return { status: r.status, o: (await r.json()) as { ok: boolean; refusal?: string; saved?: string; design?: { drawn?: unknown[]; sizes?: unknown[]; version: string } } };
+  return { status: r.status, o: (await r.json()) as { ok: boolean; refusal?: string; saved?: string; arcs?: string[]; design?: { drawn?: unknown[]; sizes?: unknown[]; version: string } } };
 };
 const scratch = { schema: SCHEMA, customer: "Scratch Co", job: "Brackets", item: "Wall Bracket", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [] };
 const rect = () => T.rectangle(T.newSketch("Sketch 1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch;
@@ -84,6 +84,7 @@ test("saving only a named size on an old design solves the arc it carries, and l
   const { status, o } = await save(undefined, { from, first: false, sizes: [{ name: "gap", value: 2 }] });
   assert.equal(status, 200, o.refusal);
   assert.equal(o.design!.version, "v2");
+  assert.deepEqual(o.arcs, ['"Sketch 1" was saved with arc a1 at a radius of 0.5, but the size typed for it is 1. This version has it at 1.']);
   const v2 = path.join(data, o.saved!), kept = JSON.parse(fs.readFileSync(v2, "utf8")).drawn[0] as typeof sketch;
   const [c, a] = (kept.items.a1 as { arc: string[] }).arc.map((p) => kept.points[p]!);
   assert.ok(Math.abs(Math.hypot(a![0] - c![0], a![1] - c![1]) - 1) < 1e-6, "v2 holds the 1 in radius");
@@ -94,6 +95,7 @@ test("saving only a named size on an old design solves the arc it carries, and l
   const again = await save(undefined, { from: o.design, first: false, sizes: [{ name: "gap", value: 3 }] });
   assert.equal(again.status, 200, again.o.refusal);
   assert.deepEqual(again.o.design!.drawn, o.design!.drawn);
+  assert.equal(again.o.arcs, undefined, "nothing moved, so nothing is said");
 });
 
 test("Save still requires both the extrude profile and Hole placement sketch to be fully sized", async () => {

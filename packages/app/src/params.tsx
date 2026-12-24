@@ -107,6 +107,7 @@ export function SaveBar({ count, held, onUndo, onSave, saving, saveFor, first, f
       {answer && (answer.ok
         ? <p class="saved" role="status">Saved {answer.version} as {answer.saved}, with who and why in the job record.
           {answer.intervening && answer.from && <> This version is based on {answer.from}. Changes from {answer.intervening} were not merged.</>}
+          {answer.arcs?.map((words) => <> {words}</>)}
         </p>
         : <p class="refusal" role="alert">Save refused. {answer.refusal}</p>)}
     </>

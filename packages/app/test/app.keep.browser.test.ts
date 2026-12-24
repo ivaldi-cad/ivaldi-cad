@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
-import { SCHEMA, tableLeg, worldBox, type Design } from "@gerarden-cad/core";
+import { SCHEMA, sketchTools as T, tableLeg, worldBox, type Design } from "@gerarden-cad/core";
 import { canonicalDesign, draftScope, type Checkpoint } from "../src/rescue.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-keep-"));
@@ -888,6 +888,30 @@ test("a design a newer Ivaldi saved is on the list with the reason, and cannot b
     assert.ok(await row.isDisabled());
     await p.close();
   } finally { fs.unlinkSync(file); }
+});
+
+test("Save says which old arc it moved, and from what to what, when the Sketch tab was never opened", async () => {
+  // As a save before 24 Dec 2026 left it: arc a1 at 1/2 in, its typed size 1.
+  const sketch = T.fillet(T.rectangle(T.newSketch("Sketch 1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch, "p3", 0.5).sketch;
+  for (const k of Object.values(sketch.locks!)) if (k.size === "a1") k.value = 1;
+  Object.assign(sketch.locks!, { k20: { fixed: "p1" }, k21: { size: "l1", value: 6 }, k22: { size: "l4", value: 4 } });
+  const dir = path.join(data, "designs", "Synthetic", "Arcs");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "Old arc v1.json"), JSON.stringify({ ...designs()[COFFEE]!.design, customer: "Synthetic", job: "Arcs", item: "Old arc", version: "v1",
+    drawn: [sketch, { kind: "plate", name: "Base", stock: "sheet 11ga", sketch: "Sketch 1" }] }), { flag: "wx" });
+  try {
+    const p = await open(1400);
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: "Synthetic: Old arc v1 (saved)" });
+    await tab(p, /^Parameters/);
+    await p.getByLabel("Lower level", { exact: true }).selectOption("none");
+    await p.getByLabel("Your name").fill("Claude test");
+    await p.getByLabel("Why").fill("no shelf");
+    await p.getByRole("button", { name: "Save as next version" }).click();
+    const said = p.locator(".saved").filter({ hasText: "Saved v2" });
+    await said.waitFor();
+    assert.match((await said.textContent())!, /"Sketch 1" was saved with arc a1 at a radius of 0\.5, but the size typed for it is 1\. This version has it at 1\./);
+    await p.close();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("Restore rechecks a draft when another page replaces it after the eligibility read", async () => {
