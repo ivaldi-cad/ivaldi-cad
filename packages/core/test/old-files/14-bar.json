@@ -1,0 +1,31 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Bar",
+  "version": "v1",
+  "qty": 1,
+  "template": "case.bar@1",
+  "params": {
+    "W": 62,
+    "D": 26,
+    "H": 42,
+    "back": "closed",
+    "dividers": true,
+    "bays": [
+      {
+        "w": 25,
+        "appliance": {
+          "kind": "fridge"
+        }
+      },
+      {
+        "w": 25,
+        "door": {
+          "hinge": "R"
+        }
+      }
+    ]
+  },
+  "overrides": []
+}

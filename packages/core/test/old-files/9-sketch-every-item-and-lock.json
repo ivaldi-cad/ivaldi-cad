@@ -1,0 +1,326 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Sketch every item and lock",
+  "version": "v1",
+  "qty": 1,
+  "template": "blank@1",
+  "params": {},
+  "overrides": [],
+  "drawn": [
+    {
+      "kind": "sketch",
+      "name": "Outline",
+      "plane": "front",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "points": {
+        "p1": [
+          0,
+          0
+        ],
+        "p2": [
+          6,
+          0
+        ],
+        "p3": [
+          6,
+          4
+        ],
+        "p4": [
+          0,
+          4
+        ],
+        "p5": [
+          3,
+          2
+        ]
+      },
+      "items": {
+        "l1": {
+          "line": [
+            "p1",
+            "p2"
+          ]
+        },
+        "l2": {
+          "line": [
+            "p2",
+            "p3"
+          ]
+        },
+        "l3": {
+          "line": [
+            "p3",
+            "p4"
+          ]
+        },
+        "l4": {
+          "line": [
+            "p4",
+            "p1"
+          ]
+        },
+        "o1": {
+          "circle": "p5",
+          "d": 1
+        }
+      },
+      "locks": {
+        "k1": {
+          "horizontal": "l1"
+        },
+        "k2": {
+          "vertical": "l2"
+        },
+        "k3": {
+          "horizontal": "l3"
+        },
+        "k4": {
+          "vertical": "l4"
+        },
+        "k5": {
+          "fixed": "p1"
+        },
+        "k6": {
+          "size": "l1",
+          "value": 6
+        },
+        "k7": {
+          "size": "l2",
+          "value": 4
+        },
+        "k8": {
+          "size": "o1",
+          "value": 1
+        },
+        "k9": {
+          "across": [
+            "p1",
+            "p5"
+          ],
+          "value": 3
+        },
+        "k10": {
+          "up": [
+            "p1",
+            "p5"
+          ],
+          "value": 2
+        }
+      }
+    },
+    {
+      "kind": "plate",
+      "name": "Sketched plate",
+      "stock": "sheet 14ga",
+      "sketch": "Outline",
+      "finish": "raw"
+    },
+    {
+      "kind": "sketch",
+      "name": "Layout",
+      "plane": "top",
+      "at": [
+        20,
+        0,
+        0
+      ],
+      "toward": true,
+      "points": {
+        "p1": [
+          0,
+          0
+        ],
+        "p2": [
+          6,
+          0
+        ],
+        "p3": [
+          6,
+          4
+        ],
+        "p4": [
+          0,
+          4
+        ],
+        "p5": [
+          3,
+          0
+        ],
+        "p6": [
+          3,
+          4
+        ],
+        "p7": [
+          1,
+          2
+        ],
+        "p8": [
+          5,
+          2
+        ],
+        "p9": [
+          2,
+          2
+        ],
+        "p10": [
+          2,
+          2
+        ],
+        "p11": [
+          6,
+          5
+        ],
+        "p12": [
+          7,
+          5
+        ]
+      },
+      "items": {
+        "l1": {
+          "line": [
+            "p1",
+            "p2"
+          ]
+        },
+        "l2": {
+          "line": [
+            "p2",
+            "p3"
+          ]
+        },
+        "l3": {
+          "line": [
+            "p3",
+            "p4"
+          ]
+        },
+        "l4": {
+          "line": [
+            "p4",
+            "p1"
+          ]
+        },
+        "l5": {
+          "line": [
+            "p5",
+            "p6"
+          ],
+          "construction": true
+        },
+        "a1": {
+          "arc": [
+            "p11",
+            "p3",
+            "p12"
+          ]
+        },
+        "o1": {
+          "circle": "p7",
+          "d": 0.5
+        },
+        "o2": {
+          "circle": "p8",
+          "d": 0.5
+        }
+      },
+      "locks": {
+        "k1": {
+          "horizontal": "l1"
+        },
+        "k2": {
+          "vertical": "l2"
+        },
+        "k3": {
+          "fixed": "p1"
+        },
+        "k4": {
+          "parallel": [
+            "l1",
+            "l3"
+          ]
+        },
+        "k5": {
+          "square": [
+            "l1",
+            "l4"
+          ]
+        },
+        "k6": {
+          "size": "l1",
+          "value": 6
+        },
+        "k7": {
+          "midpoint": [
+            "p5",
+            "l1"
+          ]
+        },
+        "k8": {
+          "on": [
+            "p6",
+            "l3"
+          ]
+        },
+        "k9": {
+          "symmetric": [
+            "p1",
+            "p2",
+            "l5"
+          ]
+        },
+        "k10": {
+          "distance": [
+            "p1",
+            "p4"
+          ],
+          "value": 4
+        },
+        "k11": {
+          "across": [
+            "p4",
+            "p3"
+          ],
+          "value": 6
+        },
+        "k12": {
+          "up": [
+            "p1",
+            "p4"
+          ],
+          "value": 4
+        },
+        "k13": {
+          "angle": [
+            "l1",
+            "l4"
+          ],
+          "value": 90
+        },
+        "k14": {
+          "equal": [
+            "o1",
+            "o2"
+          ]
+        },
+        "k15": {
+          "coincident": [
+            "p9",
+            "p10"
+          ]
+        },
+        "k16": {
+          "tangent": [
+            "l3",
+            "a1"
+          ]
+        }
+      }
+    }
+  ]
+}
