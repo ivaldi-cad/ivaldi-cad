@@ -1,4 +1,4 @@
-import { useMemo } from "preact/hooks";
+import { useMemo, useState } from "preact/hooks";
 import { isFromSketch, type DrawnStep } from "@gerarden-cad/core/drawn";
 import { shownName } from "@gerarden-cad/core/catalogue";
 import { Icon } from "../icons.tsx";
@@ -27,6 +27,10 @@ export function Timeline({ c }: { c: Ctx }) {
   const activePrefix = (rolled === undefined ? rows : rows.slice(0, rolled))
     .filter((_, i) => c.currentSteps?.[i]?.state === "built");
   const { committed, unverified } = c.modelled;
+  // Kept by name, so the same step stays picked after it moves.
+  const [stepPick, setStepPick] = useState("");
+  const picked = drawn.find((d) => d.name === stepPick) ?? drawn[0];
+  const stepHeld = drawHeld || c.saving || !!c.preview;
   return (
       <footer class="timeline" aria-label="Timeline">
         <ol>
@@ -81,6 +85,12 @@ export function Timeline({ c }: { c: Ctx }) {
             <option value={drawn.length}>every step</option>
             {drawn.slice(0, -1).map((d, i) => <option value={i + 1}>step {i + 1}: {d.name}</option>)}
           </select></label>{rolled !== undefined && <span class="rolled-note"> Steps after it are out of the view; saving keeps every step.</span>}</li>}
+          {picked && <li class="step-actions" role="group" aria-label="Change a step"><label>Step <select aria-label="Step to change" value={picked.name} onChange={(e) => setStepPick(e.currentTarget.value)}>
+            {drawn.map((d) => <option value={d.name}>{d.name}</option>)}
+          </select></label>
+            <button class="step" disabled={stepHeld} onClick={() => c.changeStep(picked, "earlier")}><Icon name="move" />Move earlier</button>
+            <button class="step" disabled={stepHeld} onClick={() => c.changeStep(picked, "later")}><Icon name="move" />Move later</button>
+            <button class="step" disabled={stepHeld} onClick={() => c.changeStep(picked, "off")}><Icon name="move" />{picked.off ? "Turn on" : "Turn off"}</button></li>}
           {versions.length > 0 && <li class="versions"><ol aria-label="Versions">
             {versions.map((v) => <li><button class={v.i === pick ? "step version on" : "step version"} aria-current={v.i === pick ? "step" : undefined}
               title={`Open ${designs[v.i]!.name}`} onClick={() => { if (v.i !== pick && mayLeave()) setPick(v.i); }}><Icon name="version" />{v.version}</button></li>)}

@@ -421,7 +421,7 @@ header .icon svg { width: 18px; height: 18px; }
 .sketch-card .lock-add { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
 .sketch-card .lock-add input { width: 80px; }
 .timeline .step.later { opacity: 0.45; }
-.timeline .rollback { font: 12px/1.2 var(--ui); display: inline-flex; align-items: center; gap: 6px; }
+.timeline .rollback, .timeline .step-actions { font: 12px/1.2 var(--ui); display: inline-flex; align-items: center; gap: 6px; }
 .sizes-table { margin-top: 14px; }
 .sizes-table input { width: 100%; box-sizing: border-box; }
 .sizes-table .refusal { color: var(--bad); background: var(--badbg); border-radius: 6px; padding: 6px 9px; font-weight: 600; }

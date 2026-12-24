@@ -52,18 +52,24 @@ export function solidResult(steps: readonly DrawnStep[], parts: readonly Modelle
   return rows.find((row) => row.sourceName === step.name);
 }
 
-/** Put an edited feature back in the same place so the steps that depend on it still follow it. */
-function applyPreview(drawn: readonly DrawnStep[], step: ReplayStep): DrawnStep[] {
+/** Where a new step goes: before the step called `name`, or at the end. */
+const placeBefore = (drawn: readonly DrawnStep[], name: string | undefined) => {
+  const at = drawn.findIndex((d) => d.name === name);
+  return at < 0 ? drawn.length : at;
+};
+
+/** Put an edited feature back in the same place so the steps that depend on it still follow it; a new one goes in before the step called `newBefore`. */
+function applyPreview(drawn: readonly DrawnStep[], step: ReplayStep, newBefore: string | undefined): DrawnStep[] {
   const at = drawn.findIndex((d) => d.kind === step.kind && d.name === step.name);
-  return at < 0 ? [...drawn, step] : drawn.map((d, i) => i === at ? step : d);
+  return at < 0 ? drawn.toSpliced(placeBefore(drawn, newBefore), 0, step) : drawn.with(at, step);
 }
 
 type Replay = { request: string; source: object; restoring: boolean };
 type ReplayAnswer = { replay: Replay; parts: Modelled[]; error: string };
 
-export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: number | undefined, preview: ReplayStep | null, source: object, committedDrawn: Drawn[]) {
+export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: number | undefined, preview: ReplayStep | null, source: object, committedDrawn: Drawn[], newBefore: string | undefined) {
   const drawn = design?.drawn ?? [];
-  const sent = preview ? { ...design, drawn: applyPreview(drawn, preview) } : design;
+  const sent = preview ? { ...design, drawn: applyPreview(drawn, preview, newBefore) } : design;
   const [invalidHole, setInvalidHole] = useState<DrawnHoleStep | null>(null);
   const blocked = !!preview && preview === invalidHole;
   const invalidWall = preview?.kind === "shell" && !(preview.thickness > 0);
@@ -207,10 +213,12 @@ export function SolidTool({ c, kind }: { c: Ctx; kind: ReplayStep["kind"] }) {
   const edges = kind === "fillet" || kind === "chamfer";
   // Opening a new Shell clears rollback, so a shortened replay cannot verify its tools.
   const parts = c.rolled === undefined ? c.modelled.committed?.parts : undefined;
-  const boxes = useMemo(() => kind === "shell" ? shellTargets(drawn, drawn, parts) : [], [kind, drawn, parts]);
-  const target = kind === "shell" ? boxes.at(-1) : hole || edges ? drawn.filter(isNewPart).at(-1) : undefined;
+  // A new step goes in at the marker, so it can only use the steps before it.
+  const before = useMemo(() => drawn.slice(0, c.rolled ?? drawn.length), [drawn, c.rolled]);
+  const boxes = useMemo(() => kind === "shell" ? shellTargets(before, drawn, parts) : [], [kind, before, drawn, parts]);
+  const target = kind === "shell" ? boxes.at(-1) : hole || edges ? before.filter(isNewPart).at(-1) : undefined;
   const label = solidLabel[kind];
-  const sketch = sketches.filter((s) => !s.off && (!hole || hasCircles(s))).at(-1);
+  const sketch = sketches.filter((s) => !s.off && before.includes(s as never) && (!hole || hasCircles(s))).at(-1);
   const title = kind === "combine" ? "Join two overlapping rectangular box extrusions" : kind === "shell" ? SHELL_HELP : edges ? BOX_HELP : hole ? (!target ? "Make a new extrude or revolve to drill" : !sketch ? "Draw circles in a sketch to place and size the holes" : "Drill the sketch circles into a part")
     : kind === "revolve" ? "Turn a sketch about its axis: new part, join or cut" : "Push a sketch into a solid: new part, join or cut";
   const open = () => {
@@ -295,9 +303,9 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
   const { drawn, modelled, setPreview, acceptSolid, sketches } = c;
   const steps = drawn as DrawnStep[];
   const at = steps.findIndex((step) => step.name === preview.name);
-  const before = at < 0 ? steps : steps.slice(0, at);
+  const before = steps.slice(0, at < 0 ? placeBefore(steps, c.solidBefore) : at);
   const profiles = sketches.filter((s) => !s.off && before.includes(s) && (!hole || hasCircles(s)));
-  const next = applyPreview(steps, preview);
+  const next = applyPreview(steps, preview, c.solidBefore);
   const news = !shell ? before.filter(isNewPart)
     : modelled.committed && c.rolled === undefined ? shellTargets(before, steps, modelled.committed.parts)
     : shellTargets(before, next, modelled.verifiedPreview ? modelled.previewParts : undefined);
