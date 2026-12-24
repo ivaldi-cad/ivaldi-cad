@@ -877,6 +877,36 @@ test("unsaved changes that come back damaged are said to be damaged, and what is
   } finally { await ctx.close(); }
 });
 
+test("a Save that finds its version already there says so, and keeps the reason typed (E22)", async () => {
+  const design: Design = { schema: SCHEMA, customer: "Synthetic", job: "Drafts", item: "Saved twice",
+    version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [] };
+  const dir = path.join(data, "designs", "Synthetic", "Drafts"), file = path.join(dir, "Saved twice v1.json");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(design), { flag: "wx" });
+  const entry = designs().find((row) => row.design.item === design.item && row.saved)!;
+  const ready = async (why: string) => {
+    const p = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" })).newPage();
+    await p.goto(url);
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: entry.name });
+    await drawKept(p, "Same plate");
+    await p.getByRole("tab", { name: "Parameters" }).click();
+    await p.getByLabel("Your name", { exact: true }).fill("Test");
+    await p.getByLabel("Why", { exact: true }).fill(why);
+    return p;
+  };
+  try {
+    const [a, b] = [await ready("the first reason"), await ready("another reason")];
+    const press = (p: Page) => p.getByRole("button", { name: "Save as next version", exact: true }).click();
+    await press(a);
+    await a.locator("p.saved").getByText(/^Saved v2 as /).waitFor();
+    assert.equal(await a.getByLabel("Why", { exact: true }).inputValue(), "");
+    await press(b);
+    await b.locator("p.saved").getByText(/^v2 was saved already, as .*Saved twice v2\.json\. The name and reason on it are the first ones, not the ones typed now\./).waitFor();
+    assert.equal(await b.getByLabel("Why", { exact: true }).inputValue(), "another reason");
+    await a.context().close(); await b.context().close();
+  } finally { for (const v of ["v1", "v2"]) fs.rmSync(path.join(dir, `Saved twice ${v}.json`), { force: true }); }
+});
+
 /** Draws one plate, and waits until the browser has kept it. */
 async function drawKept(p: Page, name: string) {
   await p.locator("[data-draw-plate]").click();

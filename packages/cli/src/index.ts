@@ -656,7 +656,7 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   if (drawnLine.length) said.push(`drawn: ${drawnLine.join(", ")}`);
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
-    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, ...(arcs.length ? { arcs } : {}), design: next, parts: c.b.parts.length, check: checkJSON(c), job, backup },
+    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, ...(known ? { already: true } : {}), ...(arcs.length ? { arcs } : {}), design: next, parts: c.b.parts.length, check: checkJSON(c), job, backup },
     text: [again ? `Already saved as ${out}: nothing changed since, so no second copy was made.` : `Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`, ...arcs.map((x) => `  ${x}`),
       `  ${c.b.parts.length} parts, ${totalWeight(c.b.parts).toFixed(1)} lb (${WEIGHT_COVERS}). Checks ${checkSummary(c)}.`,
       known ? `  Already in the job record for "${job}".` : `  Recorded in the job record for "${job}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),

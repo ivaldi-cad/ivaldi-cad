@@ -49,3 +49,16 @@ test("an override removal is acknowledged only by a matching versioned Save repl
     assert.deepEqual(post.mock.calls.map(({ arguments: [url] }) => url), ["/api/save/v2"]);
   }
 });
+
+test("a Save says when that version was there already, and a removal whose record failed gives the server's own words (E22)", async (t) => {
+  const from = { customer: "Synthetic", job: "Tables", item: "Coffee", version: "v1", params: { H: 19 } };
+  let status = 200, reply: object = { ok: true, saved: "designs/x.json", version: "v2", from: "v1", already: true };
+  t.mock.method(globalThis, "fetch", async () => Response.json(reply, { status }));
+  assert.deepEqual(await submitSave({ from, params: { H: 20 }, by: "QA", why: "Again" }), { ok: true, saved: "designs/x.json", version: "v2", from: "v1", already: true });
+  const removal = { from, params: { H: undefined }, by: "QA", why: "Clear it" };
+  status = 500;
+  reply = { ok: false, refusal: "Coffee v2 was written, but the job record was not.", notRecorded: "Coffee v2" };
+  assert.deepEqual(await submitSave(removal), { ok: false, refusal: "Coffee v2 was written, but the job record was not." });
+  reply = { ok: false, refusal: "The server could not confirm that the design and job record were saved." };
+  assert.equal(await submitSave(removal), null, "any other fault of a removal is still unconfirmed");
+});

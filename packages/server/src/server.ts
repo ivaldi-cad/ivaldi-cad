@@ -395,7 +395,7 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
         ? `${written} was written, but the job record was not. Save again: that finishes the record and makes no second copy. If it keeps happening, tell Dave.`
         : removing
         ? "The server could not confirm that the design and job record were saved."
-        : "The save failed on this computer; nothing was written. Try again; if it keeps happening, tell Dave." });
+        : "The save failed on this computer; nothing was written. Try again; if it keeps happening, tell Dave.", ...(written ? { notRecorded: written } : {}) });
     }
   }
 }

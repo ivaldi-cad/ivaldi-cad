@@ -16,7 +16,7 @@ interface SaveRequest {
 }
 
 export type SaveAnswer =
-  | { ok: true; saved: string; version: string; from?: string; intervening?: string; arcs?: string[] }
+  | { ok: true; saved: string; version: string; from?: string; intervening?: string; arcs?: string[]; already?: true }
   | { ok: false; refusal: string }
   | null;
 
@@ -83,10 +83,11 @@ export async function submitSave(body: SaveRequest): Promise<SaveAnswer> {
         ...(text(reply.from) ? { from: reply.from } : {}),
         ...(text(reply.intervening) ? { intervening: reply.intervening } : {}),
         ...(Array.isArray(reply.arcs) ? { arcs: reply.arcs.filter(text) } : {}),
+        ...(reply.already === true ? { already: true as const } : {}),
       };
     }
-    // A removal can reach disk before a later journal error, so a server fault is unconfirmed.
-    if ((response.status === 400 || response.status === 403 || (!removing && response.status === 500)) && // CAD: Save refusal status codes
+    // A removal can reach disk before a later journal error, so a server fault is unconfirmed, unless it says that is what happened.
+    if ((response.status === 400 || response.status === 403 || ((!removing || text(reply?.notRecorded)) && response.status === 500)) && // CAD: Save refusal status codes
         reply?.ok === false && text(reply.refusal)) {
       return { ok: false, refusal: reply.refusal.trim() };
     }
