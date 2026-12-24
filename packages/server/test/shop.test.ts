@@ -84,7 +84,8 @@ test("Shop writes the developed blank from a saved and reopened flange design", 
   assert.ok(bent.files.every((f) => !/\.(step|glb|stl)$|^Drawings[/\\]/i.test(f)));
   assert.ok(bent.notes.includes("This Shop run includes the developed laser DXF for Tray and omits its 3D exports and drawing sets."));
 
-  const suppressed = await save(reopened.design, [plate, { ...up, off: true }, { ...down, off: true }], false);
+  // With both lips off the plate comes back down, its underside on Z 0.
+  const suppressed = await save(reopened.design, [{ ...plate, at: [0, 0, 0.0598] }, { ...up, off: true }, { ...down, off: true }], false);
   assert.equal(suppressed.status, 200, suppressed.refusal);
   const plain = await run(suppressed.saved);
   assert.match(plain.name, /Tray 12 x 6 - 16ga - QTY 1\.dxf$/);
