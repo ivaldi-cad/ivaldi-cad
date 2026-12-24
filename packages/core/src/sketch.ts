@@ -178,6 +178,7 @@ function checkLock(what: string, id: string, k: unknown, points: Record<string, 
   const value = k.value;
   if (kind === "size" || kind === "distance") {
     if (!num(value) || (value as number) <= 0) throw new Refusal(`${what}: lock ${id} (${kind}) needs a value above 0.`);
+    if (kind === "size" && ids[0]![0] === "o" && (value as number) > FARTHEST) throw new Refusal(`${what}: lock ${id} makes circle ${ids[0]} more than ${FARTHEST} across, the largest a circle may be.`);
   } else if (kind === "across" || kind === "up") {
     if (!num(value)) throw new Refusal(`${what}: lock ${id} (${kind}) needs a value, a number of inches.`);
   } else if (kind === "angle") {
