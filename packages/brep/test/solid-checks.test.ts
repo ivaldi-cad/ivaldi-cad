@@ -125,6 +125,30 @@ test("a thin disc 43 in across and a tube 11 in across through it join into one"
 test("a volume with an edge that is not a line or a circle is measured finely", () => // the quick sum says 50.097687
   right(50.097426, turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.5, 0, 4], [0, -4, 0.25, 4], [0, 1], "cut")));
 
+// Step 2.32: the four of 15,000 random solids that measured wrong, by up to 0.000018 cu in. Each to a millionth of what its last step changes.
+const solidOf = (plane: PlaneSpec, polygon: [number, number][], depth: number, mode: "new" | "cut" | "intersect"): Feature => ({ op: "extrude", plane, region: { outer: { polygon } }, depth, mode });
+const ROD = (Math.PI / 32 ** 2) * (0.3125 - 10.3125 / 96 / 32); // by hand: the rod's own area, times its length from the sloped side, which at the rod's middle is 1/32 in up
+const SHARE = (4 / 3) * (1 / 16 ** 3 - 1 / 64 ** 3); // by hand: at s below the tube's middle the wedge is 2s wide, and s added up over half a ring is 2/3 of (R^3 - r^3)
+const exact: [what: string, volume: number, change: number, ...list: Feature[]][] = [
+  ["a thin blade cut into a disc 8 ft across (cut 2207)", 48 ** 2 * Math.PI * 3.875 - 9.395905621961, 9.395905621961, // the blade's share, added up without the modeller
+    turned([48, 0, 48], [0, 0, 48, 3.875], [0, 1], "new"),
+    solidOf({ origin: [14.8125, 0, 0], x: [0, 1, 0], normal: [1, 0, 0] }, [[0, 84.3125], [0.0625, 84.3125], [0.03125, 120.3125], [0, 120.3125]], 25.1875, "cut")],
+  ["a 1/16 in rod cut into the sloped side of a 5,507 cu in wedge (cut 752)", 20.625 * 48 * 5.5625 - ROD, ROD,
+    solidOf(at(0), [[0, 0], [20.625, 0], [10.3125, 96]], 5.5625, "new"), turned([0, 1 / 32, 1.46875], [0, 0, 0.3125, 1 / 32], [1, 0], "cut")],
+  ["a disc with a round tube cut into its rim (revolved 2969)", 27.622769571913, 0.000389465938, // added up without the modeller
+    { op: "revolve", plane: { origin: [12.25, 12.25, 0], x: [1, 0, 0], normal: [0, -1, 0] }, region: { outer: { rect: [3.0625, 0, 12.25, 0.0625] } }, axis: { origin: [0, 0], dir: [0, 1] }, mode: "new" },
+    turned([24.25, 0, -0.46875], [0.796875, -10.9375, 1.59375, 6.0625], [0, 1], "cut")],
+  ["what a 1/8 in tube and a tiny wedge share (intersect 2255)", SHARE, SHARE,
+    turned([0, 1 / 16, 1 / 16], [0, 1 / 64, 39.1875, 1 / 16], [1, 0], "new"), solidOf(at(0), [[8.0625, 0], [8.1875, 0], [8.125, 1 / 16]], 13.5625, "intersect")],
+];
+for (const [what, volume, change, ...list] of exact) {
+  test(`measured exactly: ${what}`, () => {
+    const last = replay(list).steps.at(-1)!;
+    assert.equal(last.status, "ok", last.message);
+    assert.ok(Math.abs(last.volume! - volume) < 1e-6 * change + 5e-11 * volume, `${last.volume}, worked out ${volume}, off by ${last.volume! - volume}`); // the big sweep's own limit
+  });
+}
+
 test("measuring a solid leaves nothing behind in the modeller, also when it throws", (t) => {
   const oc = getOC(), box = replay([block(0, 0, 1, 1, 1)]).body!, rounds = replay([turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.5, 0, 4], [0, -4, 0.25, 4], [0, 1], "cut")]).body!;
   const held: { isDeleted(): boolean }[] = [], keep = <T,>(made: T) => (held.push(made as never), made);
