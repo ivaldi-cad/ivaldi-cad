@@ -109,7 +109,7 @@ export function solidParts(drawn: readonly DrawnStep[] = []): SolidPart[] {
   return (known?.map((m) => m.name) ?? names).map((n) => solidPart(n, materialOf(drawn.find((s) => s.name === n)), known?.find((m) => m.name === n)));
 }
 
-// The solids go with a build's parts list, not in it: everything that checks, draws, cuts or prices reads the list as parts
+// The solids go with a build's parts list, not in it: everything that checks, draws, cuts or quotes a job reads the list as parts
 // cut from stock, and a solid is not one until steps 2.8c and 2.8d. What counts and weighs asks solidsWith.
 const beside = new WeakMap<readonly Part[], readonly DrawnStep[]>();
 export const keepSolids = (parts: readonly Part[], drawn: readonly DrawnStep[]): void => { beside.set(parts, drawn); };
