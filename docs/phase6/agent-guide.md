@@ -32,7 +32,7 @@ Commands
   check       Build a design and run every house-rule check: PASS, FAIL, N/A (with why) or SKIP, each with what it measured and expected.
   cutlist     The cut list: steel by member and cut, laser parts, straps, wood, hardware and the weight.
   parts       Part count, weight and overall size (X x Y x Z), then every part with its stock and weight.
-  shop        Make every shop file for a job: laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket beds, consoles, bars and tables so far).
+  shop        Make every shop file for a job: laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far).
   render      Approval pictures of a design, rendered in Blender with no window (transparent PNGs, same scale for every design).
   price       INTERNAL: cost, price and margin of a design from the dated rates file. Never send it to a customer.
   record      Record a design version, a shop correction, a customer change or a customer approval in the job record, with who and why.
@@ -301,7 +301,7 @@ ivaldi parts "Bed King 80x85 v2.json" --json
 
 ## ivaldi shop
 
-Make every shop file for a job: laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket beds, consoles, bars and tables so far).
+Make every shop file for a job: laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far).
 
 ```text
 ivaldi shop <design.json>[:qty[:tag]] ... --drawn "Name" [--name "Job"] [--subtitle "..."] [--date 12/8/2026] [--saw Name] [--out dir] [--why "..."]

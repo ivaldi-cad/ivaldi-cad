@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { makeCylinder } from "replicad";
 import { initKernel } from "@gerarden-cad/brep";
 import { plateSheet } from "../src/plates.ts";
-import { project, type ViewDir } from "../src/views.ts";
+import { project } from "../src/views.ts";
 
 type P2 = [number, number];
 /** A drawn path as its straight pieces (Z goes back to the start). */
@@ -34,7 +34,7 @@ test("Part of E11: the sheet of a 4 x 4 drawn plate with a 1 in hole has its fou
 test("Part of E11: a 1 in round bar 10 long seen from the side or from above is a rectangle 1 in high with no line outside it (the projection every set uses; no sheet draws a round bar today)", async () => {
   await initKernel();
   const bar = makeCylinder(0.5, 10, [0, 0, 0], [1, 0, 0]);
-  for (const dir of ["front", "above"] as ViewDir[]) {
+  for (const dir of ["front", "top"] as const) {
     const lines = project([bar], dir).paths.flatMap(pieces), u0 = dir === "front" ? 0 : -10;
     // Each side on its own, so one drawn twice never stands in for one left out.
     const sides: ((p: P2) => boolean)[] = [([x, y]) => Math.abs(y - 0.5) < 0.001 && x > u0 - 0.001 && x < u0 + 10.001, ([x, y]) => Math.abs(y + 0.5) < 0.001 && x > u0 - 0.001 && x < u0 + 10.001,

@@ -59,11 +59,11 @@ export function legTableFrontSheet(all: Built[]): ViewSheet {
 export function legTableEndSheet(all: Built[]): ViewSheet {
   const built = solid(all);
   const base = built.filter((b) => !b.part.role.startsWith("top."));
-  const end = project(built.map((b) => b.shape), "left"), plan = project(base.map((b) => b.shape), "top");
+  const end = project(built.map((b) => b.shape), "right"), plan = project(base.map((b) => b.shape), "top");
   const n = pickScale([end.box, plan.box]);
   const [E, T] = layout([end.box, plan.box], n);
   const pe = (u: number, v: number) => at(E!, u, v), pp = (u: number, v: number) => at(T!, u, v);
-  const es = seen(built, "left"), ts = seen(base, "top");
+  const es = seen(built, "right"), ts = seen(base, "top");
   const top = one(es, "top.slab"), frame = around(es, "frame.leg."), pf = around(ts, "frame.");
   const dims: Dim[] = [
     { a: pe(top.u0, top.v1), b: pe(top.u1, top.v1), axis: "h", at: pe(0, top.v1)[1] + DIM.off, value: top.u1 - top.u0 },
