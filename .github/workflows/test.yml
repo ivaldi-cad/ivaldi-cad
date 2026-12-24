@@ -1,4 +1,5 @@
-# Runs the whole test suite (npm test) on every pull request and every push to main,
+# Runs the whole test suite (npm test) on every code change that is ready for review, in the merge queue and on
+# every push to main; a draft or a change to documents only runs the light tests (tools/changed.mjs decides, step GP3a),
 # on a GitHub Linux runner, with nothing from Dave's PC (WORKLIST A11).
 # tools/setup-cloud.sh brings Blender 4.5.10 (as the bpy module), Pillow, ezdxf and pypdf.
 # This job needs no secret and no private repo: every test here runs on the public neutral
@@ -9,17 +10,37 @@
 name: tests
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   merge_group:
 permissions:
   contents: read
 concurrency:
-  group: tests-${{ github.ref }}
-  # A newer push cancels an older pull request run, never a run on main (five lanes merge into it).
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # A newer push cancels an older run of the same pull request. A run on main or in the merge queue gets a group of its
+  # own: in a shared one GitHub drops the run that is waiting when a third arrives (main lost two that way, 24 Dec 2026).
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.pick.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: pick
+        name: Every test, documents only, or a draft
+        env:
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: node tools/changed.mjs
   test:
+    # Main requires test (1) to test (12). On a draft with code this job is skipped whole, so those names are never
+    # reported and it cannot merge. If pick fails or says nothing, every test runs.
+    needs: pick
+    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # Twelve jobs (tools/test.mjs IVALDI_SHARD): test files are dealt out by measured duration (tools/test-weights.json).
@@ -29,18 +50,22 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - &node
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-python@v5
+      - &python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Where Blender goes
+      - &blender-folder
+        name: Where Blender goes
         run: sudo mkdir -p /opt/blender /opt/blender-bpy && sudo chown -R "$USER" /opt/blender /opt/blender-bpy
       # Blender comes from PyPI as bpy (about 370 MB); a slow download once held a job for 13 minutes. tools/setup-cloud.sh
       # skips the install when the right bpy is already in /opt/blender-bpy, so a cache hit makes that step seconds.
-      - name: Blender cache
+      - &blender-cache
+        name: Blender cache
         uses: actions/cache@v4
         with:
           path: |
@@ -71,7 +96,8 @@ jobs:
             sudo dpkg --configure -a
           done
           exit 1
-      - name: Blender, Python libraries (tools/setup-cloud.sh)
+      - &setup
+        name: Blender, Python libraries (tools/setup-cloud.sh)
         run: bash tools/setup-cloud.sh
       - name: Test suite
         env:
@@ -93,3 +119,40 @@ jobs:
           if grep -E '^﹣' run.log | grep -vq 'design agent folder'; then
             echo "A skip that is not the design agent folder:"; grep -E '^﹣' run.log | grep -v 'design agent folder'; exit 1
           fi
+  quick:
+    needs: pick
+    if: ${{ needs.pick.outputs.run == 'docs' || needs.pick.outputs.run == 'quick' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - *node
+      - *python
+      - *blender-folder
+      - *blender-cache
+      - *setup
+      - name: Types and light tests
+        run: |
+          set -o pipefail
+          export BLENDER=/opt/blender/blender IVALDI_BACKUP=off
+          for p in tsconfig.json tsconfig.app.json tsconfig.server.json tsconfig.tests.json; do npx tsc -p $p; done
+          files=$(node tools/changed.mjs light)
+          node --test --test-reporter=spec --test-timeout=600000 --test-concurrency=3 $files 2>&1 | tee run.log
+          if grep -E '^﹣' run.log | grep -v 'design agent folder'; then echo "A skip that is not the design agent folder"; exit 1; fi
+  # The names main requires, for a change to documents only: each passes only when the light tests did, which hold every
+  # test that reads a document. They fail, not vanish, when those fail, so the merge queue does not wait an hour.
+  documents:
+    name: test (${{ matrix.shard }})
+    needs: [pick, quick]
+    if: ${{ !cancelled() && needs.pick.outputs.run == 'docs' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - name: Documents only, so the quick job's tests decide
+        env:
+          QUICK: ${{ needs.quick.result }}
+        run: echo "quick job ended in $QUICK"; [ "$QUICK" = success ]

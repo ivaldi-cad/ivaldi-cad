@@ -1,0 +1,66 @@
+// What a GitHub run has to test, from the files it changes (step GP3a, 24 Dec 2026).
+//   node tools/changed.mjs        decides: writes run=all, run=docs or run=quick for .github/workflows/test.yml
+//   node tools/changed.mjs light  lists the light test files, which docs and quick run
+// Anything it cannot work out runs everything.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { UNKNOWN_WEIGHT } from "./test-run.mjs";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+
+// The documents that are safe: only light tests read them (tests/changed.test.mjs holds that). A file not named here
+// is code. docs/roadmap-assets is left out: tools/compare-renders.mjs, which a heavy test runs, prints a logo from it.
+const DOCUMENT = /^((CLAUDE|DECISIONS|HANDOFF|PLAN|PROOF|SETUP|STATUS|THIRD_PARTY)\.md|docs\/(?!roadmap-assets\/).+\.(md|html|pdf|png|jpg|svg))$/;
+export const isDocument = (file) => DOCUMENT.test(file);
+
+/**
+ * all: every test. docs: only documents changed, so the light tests settle it. quick: a draft with code in it gets the
+ * light tests now and every test when it is ready. A push to main always runs everything: the error list reads its log.
+ */
+export function decide({ event, draft = false, files }) {
+  if (!["pull_request", "merge_group"].includes(event) || !files?.length) return "all";
+  if (files.every(isDocument)) return "docs";
+  return event === "pull_request" && draft ? "quick" : "all";
+}
+
+/** The files a run changes against main, a renamed file under both its names. Throws when git cannot say. */
+export function changedFiles(event, cwd = ROOT) {
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 2 ** 20 });
+  let base = "HEAD^1";
+  // GitHub checks a pull request out merged into its base; with no second parent this is some other commit.
+  if (event === "pull_request") git("rev-parse", "--verify", "HEAD^2");
+  // The queue may stack this change on others that have not landed: compare with main itself, so theirs count too.
+  else { git("fetch", "--depth=1", "origin", "main"); base = "FETCH_HEAD"; }
+  return git("diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0").filter(Boolean);
+}
+
+// Heavy: the browser and render tests, any file of 10 s or more (tools/test-weights.json), and these, which start a
+// browser or build the app under another name. A new one not listed fails the quick job, which has no browser.
+const HEAVY = new Set([
+  "packages/app/test/build.test.ts", "packages/app/test/preview.test.ts", "packages/app/test/tools.test.ts",
+  "packages/cli/test/shop-run.test.ts", "packages/cli/test/table-leg.test.ts", "packages/cli/test/walk-faults.test.ts",
+  "packages/drawings/test/cover.test.ts", "packages/server/test/server.test.ts",
+  "tests/desktop-launch.test.mjs", "tests/fonts.test.mjs", "tests/render-signoff.test.mjs",
+]);
+export const isHeavy = (file, weights) => /\.browser\.test\.ts$|^packages\/render\//.test(file) || HEAVY.has(file) || (weights[file] ?? UNKNOWN_WEIGHT) >= 10;
+
+/** Every tracked test file, light and heavy. */
+export function testFiles() {
+  const weights = JSON.parse(fs.readFileSync(path.join(ROOT, "tools/test-weights.json"), "utf8"));
+  const files = execFileSync("git", ["ls-files", "-z", "tests", "packages"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter((f) => /\.test\.(mjs|ts)$/.test(f));
+  return { light: files.filter((f) => !isHeavy(f, weights)), heavy: files.filter((f) => isHeavy(f, weights)) };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv[2] === "light") console.log(testFiles().light.join("\n"));
+  else {
+    const event = process.env.GITHUB_EVENT_NAME;
+    let files;
+    try { files = changedFiles(event); } catch (e) { console.log(`The changed files could not be worked out: ${e.message}`); }
+    const run = decide({ event, draft: process.env.DRAFT === "true", files });
+    console.log(`${event}: run ${run}\n${(files ?? []).map((f) => `${isDocument(f) ? "document" : "code    "} ${f}`).join("\n")}`);
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `run=${run}\n`);
+  }
+}
