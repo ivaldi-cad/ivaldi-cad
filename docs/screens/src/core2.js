@@ -13,14 +13,14 @@ function undo() {
   const u = S.undo.pop();
   if (!u) { say("Nothing left to undo."); return refresh(); }
   S.redo.push({ doc: S.doc, sk: S.sk, label: u.label });
-  S.doc = u.doc; landed(u.sk); say(`Undid: ${u.label}.`); refresh();
+  S.doc = u.doc; landed(S.sk); say(`Undid: ${u.label}.`); refresh();
 }
 function redo() {
   const u = S.redo.pop();
   if (!u) { say("Nothing to redo."); return refresh(); }
   if (S.tool) cancel();
   S.undo.push({ doc: S.doc, sk: S.sk, label: u.label });
-  S.doc = u.doc; landed(u.sk); say(`Did again: ${u.label}.`); refresh();
+  S.doc = u.doc; landed(S.sk); say(`Did again: ${u.label}.`); refresh();
 }
 function landed(sk) {
   S.sel = null; S.light = null;
@@ -429,10 +429,11 @@ function mesh(m) {
   upload();
 }
 function upload() {
-  if (!gl) return; const Z = [0, 0, 0], shiny = edges.filter((e) => e.shine), at = (F) => { let i = 0; return (...v) => { for (const x of v) F[i++] = x; }; };
-  const T3 = new Float32Array(tris.length * 30), a = at(T3); for (const t of tris) for (const q of t.p) { let n = t.n; if (t.smooth) { const c = at3(t.smooth.F, t.smooth.round[0], t.smooth.round[1]), d = sub(q, c); n = norm(add(d, t.smooth.F.n, -dot(d, t.smooth.F.n))); } a(q[0], q[1], q[2], n[0], n[1], n[2], t.col[0], t.col[1], t.col[2], t.wood || 1); }
-  const L3 = new Float32Array((edges.length + shiny.length) * 108), l = at(L3); for (const e of shiny) for (const [s, d] of [[0, 0.4], [0, 3], [1, 3], [1, 3], [0, 0.4], [1, 0.4]]) l(...e.a, ...e.b, s, d, 1, 1, 1, 1 + (S.sk ? 0.3 : 0.62) * TH.shine, ...Z, ...Z);
-  for (const e of edges) { const w = e.hot ? 1.5 : (e.cut ? 0.7 : e.wood ? 0.6 : 0.95) * (S.job ? 0.55 : 1), c = e.hot ? [...TH.line, 1] : e.wood && !e.isNew ? [...mix(e.wood, TH.ink, 0.62), 0.85] : e.isNew ? [...TH.fresh, 1] : [...TH.ink, TH.inkA]; for (const [s, d] of [[0, 1], [0, -1], [1, 1], [1, 1], [0, -1], [1, -1]]) l(...e.a, ...e.b, s, d * (w + 1), ...c, ...(e.na || Z), ...(e.nb || Z)); }
+  if (!gl) return; const Z = [0, 0, 0], shiny = edges.filter((e) => e.shine);
+  const T3 = new Float32Array(tris.length * 30); let j = 0; for (const t of tris) for (const q of t.p) { let n = t.n; if (t.smooth) { const c = at3(t.smooth.F, t.smooth.round[0], t.smooth.round[1]), d = sub(q, c); n = norm(add(d, t.smooth.F.n, -dot(d, t.smooth.F.n))); } T3.set([q[0], q[1], q[2], n[0], n[1], n[2], t.col[0], t.col[1], t.col[2], t.wood || 1], j); j += 10; }
+  const L3 = new Float32Array((edges.length + shiny.length) * 108); let k = 0; const l = (e, c, na, nb, s, d) => { const row = [e.a[0], e.a[1], e.a[2], e.b[0], e.b[1], e.b[2], 0, 0, c[0], c[1], c[2], c[3], na[0], na[1], na[2], nb[0], nb[1], nb[2]]; for (let i = 0; i < 6; i++) { row[6] = s[i]; row[7] = d[i]; L3.set(row, k); k += 18; } }; // one record, laid down six times: this runs on every keystroke
+  const gleam = [1, 1, 1, 1 + (S.sk ? 0.3 : 0.62) * TH.shine]; for (const e of shiny) l(e, gleam, Z, Z, [0, 0, 1, 1, 0, 1], [0.4, 3, 3, 3, 0.4, 0.4]);
+  for (const e of edges) { const w = e.hot ? 1.5 : (e.cut ? 0.7 : e.wood ? 0.6 : 0.95) * (S.job ? 0.55 : 1), c = e.hot ? [...TH.line, 1] : e.wood && !e.isNew ? [...mix(e.wood, TH.ink, 0.62), 0.85] : e.isNew ? [...TH.fresh, 1] : [...TH.ink, TH.inkA]; l(e, c, e.na || Z, e.nb || Z, [0, 0, 1, 1, 0, 1], [w + 1, -w - 1, w + 1, w + 1, -w - 1, -w - 1]); }
   gl.bindBuffer(gl.ARRAY_BUFFER, buf.tri); gl.bufferData(gl.ARRAY_BUFFER, T3, gl.DYNAMIC_DRAW); count.tri = tris.length * 3;
   gl.bindBuffer(gl.ARRAY_BUFFER, buf.line); gl.bufferData(gl.ARRAY_BUFFER, L3, gl.DYNAMIC_DRAW); count.line = L3.length / 18; const now = [...S.hidden].join(); if (castOf[0] !== Mv || castOf[1] !== now) { castOf = [Mv, now]; cast(); } // a new pick or lamp moves no shadow
 }

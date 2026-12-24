@@ -219,8 +219,8 @@ function outside(spot, z, hull) {
 const VIEWS3 = { Front: [[1, 0, 0], [0, 0, 1], [0, -1, 0]], Side: [[0, 1, 0], [0, 0, 1], [1, 0, 0]], Top: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
 /** Three plain views, drawn from the faces themselves: far ones first, near ones over them. */
 function threeViews(m, w, h) {
-  const pts = m.parts.flatMap((p) => p.pts), lo = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k]))), D = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])) - lo[k]), gx = 64, gy = 46, k = Math.min((w - gx - 86) / (D[0] + D[1]), (h - gy - 52) / (D[1] + D[2])); let o = "";
-  const x0 = 46, y0 = 18 + D[1] * k + gy, x1 = x0 + D[0] * k + gx;
+  const pts = m.parts.flatMap((p) => p.pts), lo = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k]))), D = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])) - lo[k]), gx = 64, gy = 46, x0 = 24 + 8 * fmtT(+D[2].toFixed(6)).length, k = Math.min((w - gx - x0 - 40) / (D[0] + D[1]), (h - gy - 52) / (D[1] + D[2])); let o = "";
+  const y0 = 18 + D[1] * k + gy, x1 = x0 + D[0] * k + gx;
   const view = ([u, v, n], X, Y, V) => { const at = (p) => pt([X + dot(sub(p, lo), u) * k, Y + (V - dot(sub(p, lo), v)) * k]), fs = [];
     for (const p of m.parts) for (const s of p.solids) { if (s.round && Math.abs(dot(s.F.n, n)) < 0.001) { const q = p.pts.map((a) => [dot(sub(a, lo), u), dot(sub(a, lo), v)]), b = bbox(q); fs.push([Math.max(...p.pts.map((a) => dot(a, n))), `M${pt([X + b[0] * k, Y + (V - b[1]) * k])}H${(X + b[2] * k).toFixed(1)}V${(Y + (V - b[3]) * k).toFixed(1)}H${(X + b[0] * k).toFixed(1)}Z`]); continue; }
       for (const f of solidFaces(s)) { if (f.curved || dot(f.n, n) < 0.001) continue; const holes = s.cuts.filter((c) => Math.abs(dot(c.page.n, f.n)) > 0.999 && (Math.abs(dot(sub(c.page.o, f.F.o), f.n)) < 1e-5 || (!c.blind && Math.abs(dot(sub(at3(c.page, 0, 0, -c.len), f.F.o), f.n)) < 1e-5))); fs.push([f.pts.reduce((a, q) => a + dot(at3(f.F, ...q), n), 0) / f.pts.length, `M${f.pts.map((q) => at(at3(f.F, ...q))).join("L")}Z${holes.map((c) => `M${c.pts.map((q) => at(at3(c.page, ...q))).join("L")}Z`).join("")}`]); } }
@@ -235,7 +235,7 @@ function laserOf(m) {
   return { yes, no };
 }
 function laserPic(yes, w, h) {
-  const box = yes.map(([, p]) => { const s = p.solids[0], b = bbox(s.pts); return { s, p, b, w: b[2] - b[0], h: b[3] - b[1] }; }), k = Math.min(14, (w - 4) / Math.max(...box.map((b) => b.w)), (h - box.length * 24) / box.reduce((n, b) => n + b.h, 0)); let y = 1, o = "";
+  const box = yes.map(([, p]) => { const s = p.solids[0], b = bbox(s.pts); return { s, p, b, w: b[2] - b[0], h: b[3] - b[1] }; }), k = Math.min(40, (w - 4) / Math.max(...box.map((b) => b.w)), (h - box.length * 24) / box.reduce((n, b) => n + b.h, 0)); let y = 1, o = "";
   box.forEach((q, i) => { const f = solidFaces(q.s)[0], at = (P2) => pt([1 + P2[0] * k, y + (f.h - P2[1]) * k]), here = (c) => c.pts.map((a) => to2(f.F, at3(c.page, ...a)).slice(0, 2)), r = yes[i][0]; o += `<path class="lz" fill-rule="evenodd" d="M${f.pts.map(at).join("L")}Z${q.s.cuts.filter((c) => Math.abs(dot(c.page.n, f.n)) > 0.999).map((c) => `M${here(c).map(at).join("L")}Z`).join("")}"/><text class="vn" x="1" y="${(y + q.h * k + 16).toFixed(1)}">${esc(r.name)}, ${r.words}, ${r.qty} off</text>`; y += q.h * k + 24; });
   return `<svg class="views" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Flat outlines for the laser">${o}</svg>`;
 }

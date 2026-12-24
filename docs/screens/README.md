@@ -1,54 +1,50 @@
-# Three new screens to choose from (S1)
+# The new Ivaldi CAD screen (S1)
 
-Clickable designs for PLAN.md step S1. Nothing here is app code. Open `index.html` from disk: no server, no network.
+A clickable design for PLAN.md step S1. Nothing here is app code. Open `index.html` from disk: no server, no network.
 
-| Page | Idea | For | Against |
-|---|---|---|---|
-| `a.html` | Fusion made clear: four stages, a name under every tool, sizes on the line | A Fusion user can start at once | Closest to Fusion, so it saves the fewest moves |
-| `b.html` | The bar that knows what you picked | Few tools on show, and they fit the pick | The bar's tools change with the pick |
-| `c.html` | Hands on the part: pull, right click, one typed line | Least on the screen, quickest once known | Asks a new person to find the arrows and the words |
+**The page is `ivaldi.html`.** Dave picked the look: the floating windows of B, the tools along the top of A, and C's "Whole job" as its own view.
 
-**What differs from today's screen** (`docs/showcase/draw-a-plate-sketch.png`): a sketch starts on a picked face in the 3D view, sizes are typed on the shape and not in a side form, loose sizes and places are counted and light up, every step is in a timeline that opens it, and a broken step says what broke, why and what to do.
+| What | How it works |
+|---|---|
+| Model view | The part fills the window. Tools stay on top, parts on the left, timeline along the bottom, all floating. |
+| Small bar | Sits beside what you pick, joined by a short line, clear of the part when there is room. Tools that fit, and the main size, typed in place. |
+| Whole job | Model, shop rules, cut list, drawings, laser and strength side by side, all read from the one model. |
+| Light or dark | Light, Dark, or Follow the computer. Follow is the first setting and changes at once. |
+| Windows | Each one moves, closes and comes back where it was, also next time. "Put panels back" returns them all. |
+| Typed line | `/` opens it. Plain words: `hole 3/8 through at 1, 1`, `block width 5`. |
 
-**What is real.** One small modeller, the same in all three, builds the parts from the steps every time. Sizes, weights, the cut list, the broken step messages and the rule checks come from it. Steel is 0.2836 lb per cubic inch.
+**What is real.** One small modeller builds the parts from the steps every time. Sizes, weights, the cut list, drawings, laser outlines, broken step messages and rule checks come from it. Steel is 0.2836 lb per cubic inch.
 
-**What is mock-up.** Rectangles, circles, lines, extrude and drilled holes only. Grey tools say so. The library's designs, folders and people are made up, and the shop rules are examples, not Gerarden's. Nothing is saved to disk except a file you ask for.
+**What is mock-up.** Rectangles, circles, lines, extrude and drilled holes only. Every other tool says "Not in this mock-up" or "Comes later" on its card. The library's designs, folders and people are made up, and so is the entry bench. The shop rules are examples, not Gerarden's. Strength and sending to a machine show no numbers and no verdict. Nothing is saved to disk except a file you ask for, and your look and window places, which stay in the browser.
 
-**Check.** `heavy node docs/screens/check.mjs` drives all three with a real mouse and keyboard. Add a page letter for one (`a`, `bc`), and `--shots` to retake `shots/`. It does not judge looks.
+## Check
 
-**Source.** The pages are built from `src/`: edit there, then run `node docs/screens/src/build.mjs`. Never edit `a.html`, `b.html` or `c.html` by hand.
+`heavy node docs/screens/check-ivaldi.mjs [light|dark] [1366|1600] [part ...] [--shots]` drives the page with a real mouse and keyboard. Leave a word out to run all of it. Each part opens its own page and can run alone: `job edit pull keys rules panels library whole contrast1 contrast2 contrast3`. `--shots` retakes `shots/pick-*.png`. It does not judge looks.
 
-The font is Barlow from `tools/fonts`, carried inside each page.
+**How contrast is measured.** The script takes a picture with the words, icons and lines hidden, so what is left is the true background, the 3D view included. Every colour is then compared with the pixels behind it. Words need 4.5 to 1. Icons, large words, control edges, focus rings and drawn lines need 3 to 1. Quiet tools are held to the same numbers.
 
-## Where this stands (24 Dec 2026, on hold)
+- A word or icon is judged on the lowest tenth of its spots, a drawn line on the lowest quarter.
+- A mark or box of two colours passes on whichever colour stands out.
+- Not measured: the thin helper lines beside a size, the shaded edges of the part itself, and the browser's own tick boxes.
 
-Work in progress, stopped so Dave can pick a design direction first. No pull request is open.
+RESULTS
 
-**Works in all three** (real mouse and keys, 1400 x 900): the seven steps from an empty start to the cut list, live weights, undo, a broken step with its reason and fix, shop rules, help cards, the design library with several folders, thirty steps in the timeline. A also changes stage by itself. B's bar changes with a face, edge, part or hole. C pulls a face and takes sizes on a typed line.
+## What was open from the first three pages
 
-**Check, last run of each page: not green.**
-
-| Page | Result | Seven steps |
+| Open failure | Which was wrong | Proof |
 |---|---|---|
-| A | 96 passed, 4 failed | 8 clicks, 27 keys |
-| B | 103 passed, 4 failed | 7 clicks, 27 keys |
-| C | 3 failed, then the check stopped before the end | not reported |
+| Marker did not move with the arrow key | The check | It typed the letters "ArrowLeft" instead of pressing the key. MARKER |
+| Hole by keyboard only | Both | The check had the same key fault. The page also jumped from hole size to depth, past X and Y. Fixed here. |
+| Typing a picked edge's length (B) | The check | It expected a 6 x 4 block, but its own earlier step had left it 7 x 3. EDGE |
+| Undo after a pull, pulling a side (C) | The check | The same 7 x 3 design. PULL |
+| Thirty steps in 64 ms, limit 60 | The page | It rebuilt everything on each change. Now a design is built once and kept. SPEED |
 
-**Failures, none settled yet**
+The new check also found faults of its own, now fixed: a gap in a face when a hole sat at certain exact places, and a typed line that kept the last command and added the next one to it.
 
-- All three: the timeline marker did not roll back with the left arrow key in the check. It did in a separate try on A. Cause not found.
-- A and B: the all-keyboard job makes the plate but not the hole.
-- A: thirty steps rebuilt in 64 ms against a limit of 60, on a busy server.
-- B: typing a picked edge's length. C: undo after a pull, and pulling a side. The check expects a 6 x 4 block there and the design is 7 x 3 by then, so the check itself may be wrong. Not proven.
-- `index.html` points at `shots/b-8-edge.png`, which has not been taken.
+## Earlier tries
 
-**Not tested:** C after pulling a side (dragging a hole, typed line commands, keys only, the thirty steps, errors and network), other window sizes, a real touch screen, a real graphics card.
+`a.html`, `b.html` and `c.html` are the three first ideas, left as they were, with their check in `check.mjs`. No more work is done on them. They still have the gap and the 64 ms fault above. Their pages were built from the source at commit `417d4e2`: the shared files in `src/` have moved on since, so do not rebuild them from here.
 
-**Unfinished:** pictures. A and B have only early ones, in the old blue steel. C has its set, not reviewed one by one.
+## Source
 
-**The last four look notes** are in the code of all three pages and have been seen by eye, but not signed off:
-
-- Steel colour: near neutral grey with a soft highlight. `c-8-finished-block.png` shows it; `a-8-finished-block.png` is older and does not.
-- Inner edge lines: thinner and softer than the outline.
-- Plate shadow: the plate has its own tone and a contact shadow under the block.
-- "place not set": used for a place, "size" only for real sizes.
+`ivaldi.html` is built from `src/`: edit there, then run `node docs/screens/src/build.mjs`. Never edit it by hand. The font is Barlow from `tools/fonts`, carried inside the page.
