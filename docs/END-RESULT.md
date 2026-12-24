@@ -34,7 +34,7 @@ One engine builds every piece the same way everywhere; only the screen changes.
 | **Browser (lite)** | Nothing to install, opens fast. Everything the shop does day to day: templates, sketching plates and members, named sizes, every house check, cut lists, drawings, laser files, sheet metal bends and flat patterns. Work that needs the solid modeller (exact STEP, fillets, shells, lofts, sweeps, free-form surfaces) is done by the server when one is reachable, and otherwise waits for the desktop app. The solid modeller itself never loads in the browser (DECISIONS 13 Dec 2026, "The browser version is lite"). |
 | **Tablet** | The shop view (look C's big buttons and fractions): read the model, cut list and drawings at the bench, measure, mark a part done; light edits. |
 | **Phone** | Look, measure, approve: open a job, turn it, read sizes and the cut list, see renders, say yes to a version. |
-| **Headless** | Dave, 13 Dec 2026: "Headless is going to help a lot". No screen: the `ivaldi` command, the Claude connector, and the engine behind our websites (configure on the page, the server builds the files). |
+| **Headless** | Dave, 13 Dec 2026: "Headless is going to help a lot". No screen: the `ivaldi` command, the AI connector (Claude, ChatGPT and Codex, Antigravity), and the engine behind our websites (configure on the page, the server builds the files). |
 | **Web service** | Ivaldi hosted for our team and later for other shops: sign-in, each company's own jobs, the shop files made on the server. Costs and exact shop files stay on the server. Needs the security review's fixes 1, 2 and 6 and Dave's yes on a host. |
 
 ## The screen (new, not chosen yet)

@@ -15,7 +15,11 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 | **Headless** | Commands, Claude and an endpoint. Grows alongside the desktop | It makes anything the desktop makes, same weight and cut list, inside a time limit |
 | **Websites** | Bed configurator first (the pilot, steps P1 to P6), then room builder, built on headless | A customer sets one up, sees a price, and the server makes the shop files |
 
-**Rule for every new tool:** engine first, then on screen and by command and Claude in the same step. Done only when a test makes the same part both ways with the same weight and cut list.
+**Rule for every new tool:** engine first, then on screen and by command and AI connector in the same step. Done only when a test makes the same part both ways with the same weight and cut list.
+
+## Main strength: AI drives it, and people love using it
+
+AI facing CAD with a robust screen (Dave, 24 Dec 2026). Any AI can build in Ivaldi from its own app or from a panel inside it. A second AI from another company can check the work. A shop's own rules decide pass or fail, in a window anyone can open. It is just as good for someone who never uses AI. Steps AI1 to AI6.
 
 ## Next ten steps, in order
 
@@ -36,7 +40,7 @@ The false green goes first. Then two builders work side by side on separate file
 | 9 | 2.8d | Solids | Solids in the shop files | Every file carries the solid or says in plain words that it cannot |
 | 10 | P5 | Pilot | Send a request | Our side gets the design file, cut list and shop files; nothing leaves this server |
 
-After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), the new screen (S2 to S4), sketch on the 3D model (2.9), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1.
+After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4), the shop rules window (AI4), the AI panel (AI5) and second opinion (AI6), sketch on the 3D model (2.9), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1.
 
 ## On hold
 
@@ -45,6 +49,7 @@ After these: the pilot end to end (P6), platform bed drawings (5.3), plates, mem
 - **The screen half of 2.3, 2.4, 2.7, 3.1, 3.2 and 4.2** waits for the new screen.
 - **Nothing of the new screen is built** before Dave picks (S2). The same goes for the pilot's pages (P4) and his pick from P1.
 - **Hosting, a web address, payments, prices and going live** for the pilot each wait for Dave (decision E). It comes to him when P6 works, with the cost first.
+- **The AI panel (AI5)** waits for the terms page (AI2), the new screen, and Dave's yes on any account, key or spending.
 
 ---
 
@@ -79,7 +84,7 @@ Opens in any browser with nothing to install. Heavy solid work goes to a server.
 
 ### Headless: the engine with no screen
 
-Commands, the Claude connector and an endpoint, so a person, an AI or a website sends instructions and gets a design back fast.
+Commands, the AI connector and an endpoint, so a person, an AI or a website sends instructions and gets a design back fast.
 
 - **Works today:** 15 commands, and a connector over them, make, change, check, price and list template designs, and make their shop files. They cannot draw a plate, a member or a solid. A king picket bed takes about 0.3 seconds a command on Dave's desktop and 0.5 to 0.75 on our server, nearly all of it start-up: once loaded, the engine builds, checks and lists that bed in about 16 thousandths of a second on our server, which is what the endpoint will give.
 - **Steps:** 2.10, the command half of 2.8b to 2.8e, 2.11, 2.12, the command half of every later tool, 5.6, 8.4.
@@ -160,12 +165,12 @@ A person can draw, change and reorder a real part without Fusion. Dave tried des
 | 2.8b | Parts tree, count and weight, with a material to pick, in the engine, on screen and in what the commands and connector report | medium | 2.1, 2.2, 2.8a | The block reads 2 parts and 7.35 lb with the plate (24 cu in of steel, 6.81 lb, plus 0.54 lb); in another material it weighs by that material's density. The commands read the same from the same file. |
 | 2.8c | Cut list and checks | medium | 2.8b | The block is on the cut list; one test each for a solid that overlaps a plate, one that floats and one that is sound. |
 | 2.8d | Shop files | medium | 2.8c | STEP, GLB, STL, cut list and drawings carry the solid; a file type that cannot says so on screen and in the file set. |
-| 2.10 | Plates and members by command and Claude connector, as on screen: add, change, take out, move, turn off (first part of the old 5.5) | medium | 2.1 | A test makes the same plate with holes and the same mitred frame by command, by connector and on screen: same weight, same cut list. |
+| 2.10 | Plates and members by command and AI connector, as on screen: add, change, take out, move, turn off (first part of the old 5.5) | medium | 2.1 | A test makes the same plate with holes and the same mitred frame by command, by connector and on screen: same weight, same cut list. |
 | 2.8e | The solid tools already on screen, by command and connector: extrude, revolve, hole, fillet, chamfer, shell, combine (second part of the old 5.5) | medium | 2.8b, 2.10 | One test per tool: same part both ways, same weight, same cut list. The connector builds, checks and exports a modelled part from words. |
 | | Saved branch `desktop/lead-track-item-70`: parts and cut lists for a design with only modelled solids | | | See `docs/desktop-work-check.md`. |
 | 2.11 | Headless speed limits, one for templates and one for parts with solids | small | 2.5, 2.8e | Tests on GitHub fail past the limit. Starting limits from measurements: 2 s a command for a template (0.5 to 0.75 s measured on our server), 4 s for a part with solids (3 s build limit from 2.5 plus loading the modeller). Tightened to GitHub's own times when built. |
 | 2.12 | The rest of the local endpoint (beds come first, in P2): send any design or instructions, get back the model, checks, weight and files | medium | P2, 2.8d, 2.8e | A test sends a bed and a drawn solid part and gets the same answers as the commands, and a loaded endpoint answers a template design in under 0.25 s. It answers on this machine only; a test proves nothing outside can reach it. Hosting it is step 8.4 and waits for decision E. |
-| S1 | **The new screen.** Three clearly different full screens as clickable pages, by Ivaldi Designer with the lead. Brand kept. None is the current screen with new paint | medium | nothing | Each page does the same job: new from scratch, sketch on a face in the 3D view, type a size, extrude, add a hole, change an early step in the timeline, see the cut list. The 3D view is the main thing, tools appear when needed, and no form is filled in to place a part. Each says which of `docs/PAIN-POINTS.md` it answers. |
+| S1 | **The new screen.** Three clearly different full screens as clickable pages, by Ivaldi Designer with the lead. Brand kept. None is the current screen with new paint | medium | nothing | Each page does the same job: new from scratch, sketch on a face in the 3D view, type a size, extrude, add a hole, change an early step in the timeline, see the cut list. The 3D view is the main thing, tools appear when needed, and no form is filled in to place a part. Each shows the AI panel and the shop rules window, and is just as good for someone who never uses AI. Each says which of `docs/PAIN-POINTS.md` it answers. |
 | S2 | Dave picks one, from pictures on his daily card with a recommendation | small | S1, Dave (decision G) | His pick is in `DECISIONS.md`. Nothing is built before it. |
 | S3 | Build the new screen beside the old one: the 3D view, how tools appear, the timeline | large | S2, 2.8b | Browser test does the S1 job on a real design. The old screen stays the one that opens. |
 | S4 | Move every tool, key and check over, in small pull requests from a written list of what works today | large | S3 | Every line of the list passes in the new screen, by mouse and by keyboard. The new screen is the one that opens. |
@@ -181,6 +186,26 @@ A person can draw, change and reorder a real part without Fusion. Dave tried des
 | 2.6 | Weigh three parts against Fusion, with fillets only on boxes until step 6.2 | small | 2.2, 2.3, 2.8 and one of Dave's Windows PCs | Weights match on all three. |
 | 2.7 | Open up a template piece into steps a person can edit (today: view and roll back only) | medium | 2.1, S3 for the screen half | Browser test: open up a piece, change a step, the rest rebuilds, house checks still run, save and reopen; same result by command. |
 | | Saved branch `desktop/item-137-partial`: trial that keeps good solids on screen when another is broken | | | See `docs/desktop-work-check.md`. |
+
+### AI. Any AI drives it (Dave, 24 Dec 2026)
+
+A main strength next to the four products, not a late extra. It does not jump ahead of 2.8a, solid parts or the bed pilot. AI1, AI3 and AI4 are part of version 1. AI5 and AI6 are too, unless they still wait for a yes on accounts or keys when the rest is ready.
+
+- AIs build and advise. The house checks alone decide pass or fail. No AI may change a rule or a check to get a pass: the connector has no way to approve a rule.
+- Keys and logins stay in the computer's own secure store, never in a design file, a log, the repo or a browser page.
+- Ivaldi shows what a design sends to an AI. Customer names and prices stay out unless the person turns that on.
+- We follow each company's own terms and never build around them. No accounts, keys or spending without Dave's yes.
+
+**Proof:** The same written instructions give the same part, weight and cut list through each kind of AI app we can test. A second AI finds a planted mistake. A rule changed in the window changes what passes, and only a person can approve it.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| AI1 | The AI connector, not only for Claude: Claude, ChatGPT and Codex, and Antigravity, each in that company's own app on the person's own plan | medium | 2.10, 2.8e | A test sends the same instructions through each kind of app we can test here and gets the same part, weight and cut list. A short setup page for each. An app that can only reach a connector on the internet says so and waits for 8.4. |
+| AI2 | What each company allows, read from its current official terms by IT & Security, with links and dates | small | nothing | One page in `docs/`: for each company, which sign-in another product may use, what needs a paid key, and what is not allowed. |
+| AI3 | A shop's own rule file by command: open, load, change, and every check as pass, fail or not covered with the reason and the parts (brought forward from 5.6) | medium | 2.8c | A made-up shop's file changes what passes. A drafted rule does nothing until a person approves it, and the change says who and when. |
+| AI4 | Shop rules window: open, load and edit the rules in plain words, see each check, and light the part up in 3D | large | AI3, S3 | Browser test: open a rule, change it, see a pass become a fail and the part light up, by mouse and by keyboard. Gerarden's set is the first. An AI may draft a rule from plain words; a person approves it. |
+| AI5 | AI panel: connect one or more AIs, pick which one builds, see each step in the timeline, undo it | large | AI1, AI2, S4, Dave (decision H) | Every AI change is a normal step a person can edit or undo. Model names come from a list that updates, none fixed in code. A test proves no key or login is in a design file, a log or a page. |
+| AI6 | Second opinion: an AI from a different company checks the design against the drawing, the request and the shop rules | medium | AI1 for the first form (each AI in its own app); AI5 for the button | It names a planted wrong size, a missed request and a broken rule. Its words never change pass or fail. |
 
 ### 3. Sheet metal on screen
 
@@ -204,7 +229,7 @@ Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.
 | --- | --- | --- | --- | --- |
 | 4.1 | Windows installer that works offline (pull requests 97 and 98) | medium | 1.2 | The Windows build job installs, opens, saves and uninstalls on a clean profile. |
 | | Saved branch `desktop/pr108-review-ready`: safer second double-click and folder checks in the launcher | | | See `docs/desktop-work-check.md`. |
-| 4.2 | Screen pass on the new screen: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7 to 2.9, S5, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
+| 4.2 | Screen pass on the new screen: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7 to 2.9, S5, AI4, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
 | 4.5 | Proof against Fusion: five parts, clicks and minutes to finished shop files. A flat bracket with holes and slots; a mitred tube frame; a bent tray; a solid block with a pocket, rounded edges and a row of holes; a small table with a tube base and a wood top. Our own sizes, no customer data | medium | 2.3, 2.6, 2.9, 3.1, 3.2 | Five part sheets, Ivaldi's clicks and a timed run are in `docs/`. The Fusion half, by the same person on the same sheets, needs Dave's PC and is on the list with 2.6. SolidWorks only when someone has a copy. A slower result becomes a roadmap step. |
 | 4.3 | Final golden run with the private jobs, and a third-party licence check | small | 1.3, 2.5, 2.6, 4.1, 4.2, the Ivaldi half of 4.5, a machine with Blender and the design agent folder | Every golden green, zero skips, none re-blessed; security check clean; every shipped library's licence is met, OpenCascade's LGPL included. |
 | 4.4 | Install on the shop PC, review page and Dave's sign-off | small | 4.3 and Dave (decision C) | Ivaldi opens and makes a shop set on the shop PC with no network; Dave signs one shop set per furniture type, dated in PROOF.md. |
@@ -224,7 +249,7 @@ The construction answers and leftovers cut from version 1.
 | 5.3 | Platform bed drawing set. Moved forward: the pilot's second bed needs it | medium | P5; Dave says yes or no later (decision D) | Set laid out and signed. |
 | 5.4 | Finish the conference table: border, spacers, bolts | small | Kyle's sizes | The open parts are on the cut and buy lists; its golden still passes. |
 | 5.5 | Moved forward into 2.10, 2.8b and 2.8e (Dave, 24 Dec 2026) | | | |
-| 5.6 | All shop numbers in the rule set, proven with a made-up second shop | medium | 1.3 | The same design passes one shop and fails the other, each saying why. |
+| 5.6 | The rest of the shop numbers in the rule set, proven with a made-up second shop (rule files come first, in AI3) | medium | AI3 | The same design passes one shop and fails the other, each saying why. |
 | 5.7 | Bring in old Fusion jobs | medium | Dave names three jobs | Three jobs match their cut lists; the rest are listed with why not. |
 | 5.8 | Automatic code quality checks, and split the two largest files | medium | the version 1 candidate | Checks run on every pull request; goldens unchanged by the split. |
 
@@ -299,7 +324,7 @@ Ivaldi can be sold.
 
 ## Decisions
 
-A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F and G wait for Dave.
+A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F, G and H wait for Dave.
 
 | | Decision | Options | My pick | If you say nothing |
 | --- | --- | --- | --- | --- |
@@ -310,3 +335,4 @@ A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F and G wait fo
 | E | Host, sign-in service and real rates | Render (already used by our other projects), or another host | Render; I bring the cost first, when the pilot works end to end (P6) | Nothing is hosted and no money is spent |
 | F | Price, trademark, signing certificate, first outside shop | Decide now, or near launch | Near launch | Waits for milestone 9 |
 | G | Which new screen | One of three clickable pages (S1) | Comes with the pictures | Nothing of the new screen is built; the engine and headless steps go on |
+| H | AI inside Ivaldi: which companies, and any paid key | Comes with the terms page (AI2), with the cost of each | A person brings their own; we pay for none | The panel is not connected to anything; every AI still works from its own app (AI1) |
