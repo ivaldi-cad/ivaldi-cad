@@ -1,0 +1,59 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Picket bed moved part and notes",
+  "version": "v1",
+  "qty": 2,
+  "template": "bed.picket@1",
+  "params": {
+    "size": "queen",
+    "finish": "gold-satin",
+    "head_h": 40,
+    "pickets": 11
+  },
+  "overrides": [
+    {
+      "part": "headboard.post.L",
+      "move": [
+        0,
+        0,
+        0.5
+      ],
+      "why": "Raised for the test"
+    }
+  ],
+  "source": {
+    "made": "written for this test"
+  },
+  "drawing": {
+    "notes": [
+      "Check the slats"
+    ],
+    "customer": {
+      "spec": [
+        "A queen bed"
+      ],
+      "confirm": [
+        "The mattress size"
+      ]
+    }
+  },
+  "drawn": [
+    {
+      "kind": "member",
+      "name": "Rail",
+      "stock": "tube 1x1 16ga",
+      "from": [
+        0,
+        30,
+        10
+      ],
+      "to": [
+        24,
+        30,
+        10
+      ]
+    }
+  ]
+}

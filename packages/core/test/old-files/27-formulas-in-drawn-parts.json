@@ -1,0 +1,149 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Formulas in drawn parts",
+  "version": "v1",
+  "qty": 1,
+  "template": "table.leg@1",
+  "params": {
+    "kind": "coffee",
+    "L": "span + 8",
+    "D": 24,
+    "H": 18
+  },
+  "overrides": [],
+  "drawn": [
+    {
+      "kind": "member",
+      "name": "Rail",
+      "stock": "tube 1x1 16ga",
+      "from": [
+        0,
+        30,
+        10
+      ],
+      "to": [
+        "half + 4",
+        30,
+        10
+      ]
+    },
+    {
+      "kind": "plate",
+      "name": "Sized plate",
+      "stock": "sheet 11ga",
+      "plane": "front",
+      "at": [
+        0,
+        50,
+        0
+      ],
+      "w": "half",
+      "h": 6,
+      "holes": [
+        {
+          "x": "half / 2",
+          "y": 3,
+          "d": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "sketch",
+      "name": "Sketch 1",
+      "plane": "front",
+      "at": [
+        0,
+        40,
+        0
+      ],
+      "points": {
+        "p1": [
+          0,
+          0
+        ],
+        "p2": [
+          20,
+          0
+        ],
+        "p3": [
+          20,
+          4
+        ],
+        "p4": [
+          0,
+          4
+        ]
+      },
+      "items": {
+        "l1": {
+          "line": [
+            "p1",
+            "p2"
+          ]
+        },
+        "l2": {
+          "line": [
+            "p2",
+            "p3"
+          ]
+        },
+        "l3": {
+          "line": [
+            "p3",
+            "p4"
+          ]
+        },
+        "l4": {
+          "line": [
+            "p4",
+            "p1"
+          ]
+        }
+      },
+      "locks": {
+        "k1": {
+          "horizontal": "l1"
+        },
+        "k2": {
+          "vertical": "l2"
+        },
+        "k3": {
+          "horizontal": "l3"
+        },
+        "k4": {
+          "vertical": "l4"
+        },
+        "k5": {
+          "fixed": "p1"
+        },
+        "k6": {
+          "size": "l1",
+          "value": 20
+        },
+        "k7": {
+          "size": "l2",
+          "value": 4
+        }
+      }
+    },
+    {
+      "kind": "plate",
+      "name": "From sketch",
+      "stock": "sheet 11ga",
+      "sketch": "Sketch 1"
+    }
+  ],
+  "sizes": [
+    {
+      "name": "span",
+      "value": 40,
+      "note": "leg to leg"
+    },
+    {
+      "name": "half",
+      "value": "span / 2"
+    }
+  ]
+}

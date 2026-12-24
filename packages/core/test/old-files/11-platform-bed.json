@@ -1,0 +1,16 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Platform bed",
+  "version": "v1",
+  "qty": 1,
+  "template": "bed.platform@1",
+  "params": {
+    "size": "king",
+    "finish": "black-matte",
+    "grain": "diagonal",
+    "head_h": 42
+  },
+  "overrides": []
+}

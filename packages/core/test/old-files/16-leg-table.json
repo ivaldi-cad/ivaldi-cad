@@ -1,0 +1,16 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Leg table",
+  "version": "v1",
+  "qty": 1,
+  "template": "table.leg@1",
+  "params": {
+    "kind": "sofa",
+    "L": 60,
+    "D": 16,
+    "H": 30
+  },
+  "overrides": []
+}
