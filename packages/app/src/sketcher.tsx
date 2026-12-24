@@ -275,9 +275,21 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
   // Typing a size while drawing (B5): after the first click, a length (line), diameter (circle) or width and height (rectangle) ends the shape that far toward the pointer.
   const typeIt = () => {
     const c = typeof start === "string" ? s.points[start] : start;
-    // A space between two numbers is the original rectangle shortcut. Use a comma for two sums.
-    const parts = tool !== "rectangle" ? [typed] : /[,x]/.test(typed) ? typed.split(/[,x]/)
-      : /^\S+\s+\S+$/.test(typed.trim()) ? typed.trim().split(/\s+/) : [typed];
+    const text = typed.trim();
+    let parts = [text];
+    if (tool === "rectangle") {
+      if (/[,x]/.test(text)) parts = text.split(/[,x]/);
+      else if (/^\S+\s+\S+$/.test(text) && !/^\d+\s+\d+\/\d+"?$/.test(text)) {
+        // A signed second number can also be part of a sum. A mixed number
+        // with a decimal first term has no agreed rectangle shortcut either.
+        if (/\s[+-][\d.]|^\d*\.\d+\s+\d+\/\d+/.test(text)) {
+          setBadBox("draw");
+          setLockMsg("One size or two? Put spaces around a sum's sign, or use a comma for width and height, such as 4, 2.");
+          return;
+        }
+        if (!text.includes("[") && !/[+*/-]\s|\s[+*/-]/.test(text)) parts = text.split(/\s+/);
+      }
+    }
     if (parts.length > 2) { setBadBox("draw"); setLockMsg("Type width and height, such as 4, 2."); return; }
     const width = read("draw", parts[0]!);
     if (!c || width === undefined) return;

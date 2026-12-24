@@ -222,3 +222,25 @@ test("A drag answer after pointer up cannot undo a newer lock", async () => {
   assert.equal(await p.locator(".solved").innerText(), "Solved");
   await p.close();
 });
+
+test("Rectangle keeps a mixed inch size whole and asks about ambiguous sums", async () => {
+  const p = await open("drawing");
+  for (const [text, expected] of Object.entries({ "12 1/8": [12.125, 12.125], "4 2": [4, 2], "4x2": [4, 2], "12, 1/8": [12, 0.125], "10 /3": [3.3333, 3.3333] })) {
+    await p.getByText("Rectangle", { exact: true }).click();
+    await p.locator('[data-point="p1"]').dispatchEvent("click");
+    const size = box(p, "Size while drawing");
+    await size.fill(text);
+    await size.press("Enter");
+    assert.deepEqual(await p.evaluate(() => Object.values((window as any).result.sketch.locks).slice(-2).map((lock: any) => lock.value)), expected, text);
+    await show(p, "sizes");
+    await show(p, "drawing");
+  }
+  await p.getByText("Rectangle", { exact: true }).click();
+  await p.locator('[data-point="p1"]').dispatchEvent("click");
+  const size = box(p, "Size while drawing");
+  await size.fill("4 +2");
+  await size.press("Enter");
+  assert.equal(await size.getAttribute("aria-invalid"), "true");
+  assert.match(await p.locator("body").innerText(), /comma/i);
+  await p.close();
+});
