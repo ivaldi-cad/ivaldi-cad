@@ -8,6 +8,7 @@
   "packages/app/test/app.solids.browser.test.ts": 30,
  "packages/app/test/app.steps.browser.test.ts": 6,
  "packages/app/test/errors.e49.browser.test.ts": 10,
+ "packages/app/test/errors.e24.browser.test.ts": 10,
  "packages/app/test/errors.e58.browser.test.ts": 10,
  "packages/app/test/build.test.ts": 1,
  "packages/app/test/explode.test.ts": 1,
