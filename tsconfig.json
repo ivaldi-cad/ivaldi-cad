@@ -21,6 +21,7 @@
     "packages/*/src/**/*.ts"
   ],
   "exclude": [
+    "packages/core/src/rules/scope.ts",
     "packages/app/**",
     "packages/server/**",
     "packages/brep/**",
