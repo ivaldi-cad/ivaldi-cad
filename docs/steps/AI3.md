@@ -1,8 +1,9 @@
 # AI3 Your shop's own rule file, by command
 
-- **State:** to do
+- **State:** done
 - **Parent:** AI
 - **Added:** 2026-12-24
+- **Finished:** 2026-12-24
 - **When done:** You load your own shop's rules, and every check says pass, fail or not covered, and why.
 - **Proof:** A made-up shop's file changes what passes. A drafted rule does nothing until a person approves it, and the change says who and when.
 - **Size:** medium
@@ -13,6 +14,6 @@
 - **Checks:** Tester
 - **From:** Dave, 24 Dec 2026
 - **Jobs:**
-  - [ ] Open and load a rule file by command, and say whose rules are on
-  - [ ] Every check as pass, fail or not covered, with the reason and the parts
-  - [ ] Draft, approve and history of a rule; the connector has no approve
+  - [x] Open and load a rule file by command, and say whose rules are on
+  - [x] Every check as pass, fail or not covered, with the reason and the parts
+  - [x] Draft, approve and history of a rule; the connector has no approve

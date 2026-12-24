@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { GERARDEN, SCHEMA, sketchTools as T } from "@gerarden-cad/core";
+import { GERARDEN, loadRuleSet, SCHEMA, sketchTools as T } from "@gerarden-cad/core";
 import { useRules } from "@gerarden-cad/core/rules/active";
 import { loadShop, rulesOn, RULES_KEY, useBuiltIn } from "@gerarden-cad/core/rules/store";
 import { run } from "../src/index.ts";
@@ -19,8 +19,9 @@ const was = process.env.IVALDI_DATA;
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-held-")); data = path.join(dir, "data"); design = path.join(dir, "case.json");
   process.env.IVALDI_DATA = data;
-  // A 48 x 16 x 34 console with a solid drawn beside it, so the command waits for the solid modeller part way.
-  const sketch = T.rectangle(T.newSketch("S1", "front", [60, 0, 0]), [0, 0], [2, 3]).sketch;
+  // A 48 x 16 x 34 console with a solid drawn against its leg, so the command waits for the solid modeller part way.
+  const sketch = T.rectangle(T.newSketch("S1", "front", [47, 2.5, 0]), [0, 0], [2, 3]).sketch;
+  Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } });
   fs.writeFileSync(design, JSON.stringify({ schema: SCHEMA, customer: "TEST", job: "TEST", item: "Case", version: "v1", qty: 1, template: "case.console@1", overrides: [],
     params: { W: 48, D: 16, H: 34, back: "closed", bays: [{ w: 18 }, { w: 18 }], dividers: false, finish: "raw-permalac" }, drawn: [sketch, { kind: "extrude", name: "Foot", sketch: "S1", distance: 1.5 }] }));
 });
@@ -33,9 +34,8 @@ function shopOn(): void {
   s.numbers.TOE.value = 3; s.numbers.WALL_16GA.value *= 1.25;
   const f = path.join(dir, "shop.json");
   fs.writeFileSync(f, JSON.stringify(s));
-  loadShop(data, f, WHO, rulesFileKey(s));
+  loadShop(data, f, WHO, loadRuleSet(s).key);
 }
-const rulesFileKey = (s: J): string => KEY(s);
 const answer = (r: { exit: number; json: J; text: string }) => ({ exit: r.exit, result: r.json.result, weight: r.json.weightLb, failed: r.json.failed, text: r.text });
 
 test("a set put on while a command waits does not reach it, either way round", async () => {
@@ -83,4 +83,6 @@ test("a tool started by a command builds by the same rules, and refuses when the
   assert.equal(fs.existsSync(path.join(dir, "out")), false);
   const same = tool(rulesOn(data).key);
   assert.equal(same.status, 0, same.stderr);
+  const journal = path.join(data, "journal");
+  assert.match(fs.readFileSync(path.join(journal, fs.readdirSync(journal)[0]!), "utf8"), /\(5 to 31-1\/2 off the floor\)/, "the floor is an inch higher, over the shop's 3 inch kick");
 });
