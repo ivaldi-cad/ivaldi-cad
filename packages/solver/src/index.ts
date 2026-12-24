@@ -4,6 +4,7 @@
 import { init_planegcs_module, GcsWrapper, SolveStatus, type SketchPrimitive } from "@salusoft89/planegcs";
 import { checkSketch, isFromSketch, LOCK_KINDS, lockWords, Refusal, sketchesOf, type DrawnSketch, type DrawnStep, type LockKind, type SketchLock } from "@gerarden-cad/core";
 import { isObject } from "@gerarden-cad/core/drawn-common";
+import { whatMoves } from "./loose.ts";
 
 export interface SolveOptions {
   /** A point being dragged and where the pointer has it: pulled there as far as the locks allow. */
@@ -16,7 +17,7 @@ export interface SolveResult {
   status: "solved" | "fight" | "failed";
   /** How many ways the sketch can still move (0 is fully sized); null when there is no answer. */
   dof: number | null;
-  /** Points that can still move, by id (empty when fully sized). */
+  /** Points that can still move, then circles whose size can change, by id (empty when fully sized). */
   loose: string[];
   /** Locks that cannot hold together, by id (empty unless status is "fight"). */
   fights: string[];
@@ -137,7 +138,7 @@ function lockPrims(s: DrawnSketch, id: string, k: SketchLock): Prim[] {
 const lockOf = (cid: string): string => cid.split(":")[0]!;
 const uniq = (xs: string[]): string[] => [...new Set(xs)];
 
-interface Run { status: "solved" | "fight" | "failed"; dof: number; wrapper: GcsWrapper; fights: string[]; redundant: string[] }
+interface Run { status: "solved" | "fight" | "failed"; wrapper: GcsWrapper; fights: string[]; redundant: string[] }
 
 /** planegcs writes progress lines to the console from inside the WASM; they are not ours, so the solver call is made with the console quiet. */
 function quietly<T>(f: () => T): T {
@@ -155,13 +156,12 @@ async function run(prims: Prim[]): Promise<Run> {
   wrapper.set_max_iterations(MOST_STEPS);
   const code = quietly(() => wrapper.solve());
   const ok = code === SolveStatus.Success || code === SolveStatus.Converged;
-  const { dof, conflicting, redundant } = quietly(() => ({
-    dof: wrapper.gcs.dof(),
+  const { conflicting, redundant } = quietly(() => ({
     conflicting: wrapper.has_gcs_conflicting_constraints() ? wrapper.get_gcs_conflicting_constraints() : [],
     redundant: wrapper.has_gcs_redundant_constraints() ? wrapper.get_gcs_redundant_constraints() : [],
   }));
-  if (conflicting.length) return { status: "fight", dof, wrapper, fights: uniq(conflicting.map(lockOf)), redundant: [] };
-  return { status: ok ? "solved" : "failed", dof, wrapper, fights: [], redundant: uniq(redundant.map(lockOf)) };
+  if (conflicting.length) return { status: "fight", wrapper, fights: uniq(conflicting.map(lockOf)), redundant: [] };
+  return { status: ok ? "solved" : "failed", wrapper, fights: [], redundant: uniq(redundant.map(lockOf)) };
 }
 
 /** The sketch with the solved points and circle sizes written back (a copy). */
@@ -179,22 +179,6 @@ function applied(s: DrawnSketch, w: GcsWrapper): DrawnSketch {
     if (c) it.d = 2 * c.radius;
   }
   return out;
-}
-
-/** A point can still move along an axis when pinning it there takes one more freedom away. */
-async function looseOf(s: DrawnSketch, solved: DrawnSketch, prims: Prim[], dof: number): Promise<string[]> {
-  const loose: string[] = [];
-  for (const id of Object.keys(solved.points)) {
-    const [x, y] = solved.points[id]!;
-    let moves = false;
-    for (const pin of [{ id: "pin", type: "coordinate_x", p_id: id, x }, { id: "pin", type: "coordinate_y", p_id: id, y }] as Prim[]) {
-      const r = await run([...prims, pin]);
-      try { if (r.status === "solved" && r.dof < dof) moves = true; } finally { r.wrapper.destroy_gcs_module(); }
-      if (moves) break;
-    }
-    if (moves) loose.push(id);
-  }
-  return loose;
 }
 
 const SMALLEST = 1e-6;
@@ -279,14 +263,7 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
       const fights = await culprits(s, squashed);
       return unmoved("fight", fightWords(s, fights), fights);
     }
-    if (opts.drag) {
-      // dof is read without the drag: the drag is a pull, not a lock.
-      const d = await run(primitivesOf(out));
-      const dof = d.dof; d.wrapper.destroy_gcs_module();
-      solved = { ...solved, dof };
-    }
-    const dof = solved.dof;
-    const loose = dof > 0 ? await looseOf(s, out, primitivesOf(out), dof) : [];
+    const { dof, loose } = whatMoves(out);
     const redundant = solved.redundant;
     const message = dof === 0 ? "Fully sized." : `${dof} ${dof === 1 ? "size" : "sizes"} to go: ${loose.join(", ")} can still move.`;
     return { sketch: out, status: "solved", dof, loose, fights: [], redundant, message: redundant.length ? `${message} ${redundant.join(", ")} repeat${redundant.length === 1 ? "s" : ""} what other locks say.` : message };
