@@ -1,4 +1,5 @@
 import { useEffect } from "preact/hooks";
+import { solidsNotInText } from "@gerarden-cad/core/solids";
 import type { CutList } from "@gerarden-cad/core/cutlist";
 import type { Check } from "@gerarden-cad/geom";
 import { checkLine, failingFirst } from "../words.ts";
@@ -46,10 +47,11 @@ export function Cut({ cut, hover, selected }: { cut: CutList; hover: (ids: strin
 
 const FLANGED_ENVELOPE_NOTE = "R83 reports overall rule-check bounds in rounded inch fractions. For flanged plates, those bounds use the base plate before folding.";
 
-export function Checks({ checks, hasFlangedPlate }: { checks: Check[]; hasFlangedPlate: boolean }) {
+export function Checks({ checks, hasFlangedPlate, solids }: { checks: Check[]; hasFlangedPlate: boolean; solids: string[] }) {
   const nBad = checks.filter((c) => c.state === "FAIL" || c.state === "SKIP").length;
   return (<>
-    <p class={nBad ? "checks-line bad" : "checks-line"}>{checkLine(checks)}</p>
+    <p class={nBad ? "checks-line bad" : "checks-line"} style={!nBad && solids.length ? "background: var(--nabg); color: inherit" : undefined}>{checkLine(checks)}</p>
+    {solids.length > 0 && <p>{solidsNotInText(solids, "the checks")}</p>}
     <table class="list checks"><thead><tr><th></th><th>Rule</th><th>Measured</th><th>Expected</th></tr></thead><tbody>
       {failingFirst(checks).map((c) => (
         <tr class={c.state.toLowerCase().replace("/", "")}>

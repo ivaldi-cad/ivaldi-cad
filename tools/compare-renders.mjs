@@ -7,7 +7,7 @@
 // runs off a page. Read only on the Drive: it only reads the Fusion pictures.
 //
 // Usage: node tools/compare-renders.mjs <job> [--renders <dir>] [--fusion <dir>] [--out <dir>] [--date YYYY-MM-DD]
-//   <job> is codey, andrew or rich. Writes <out>/<job>/ (default out/compare/<job>/): the PDF,
+//   <job> is codey, platform or slab. Writes <out>/<job>/ (default out/compare/<job>/): the PDF,
 //   sheet.html and page-1.png, page-2.png, ...
 import { chromium } from "playwright";
 import fs from "node:fs";
@@ -60,7 +60,7 @@ export const JOBS = {
       { file: "Codey-Airbnb-Bed-v1-4-Side.png", why: "Side elevation, head on the left. Ivaldi CAD has no side view." },
     ],
   },
-  andrew: {
+  platform: {
     name: "Client G - King Platform Bed v2",
     fusionDir: DRIVE_RENDERS,
     rendersDir: "out/renders/client-g-king-v2",
@@ -81,14 +81,14 @@ export const JOBS = {
     },
     unmatched: [
       { file: "client_g_v2_side.png", why: "Side elevation, foot on the left. Ivaldi CAD has no side view." },
-      { file: "Client G bed v2 - foot_front.png", why: "Also the back view (Nov 8, lower and closer). The Nov 11 picture sent to Andrew is used instead." },
+      { file: "Client G bed v2 - foot_front.png", why: "Also the back view (Nov 8, lower and closer). The Nov 11 picture sent to the customer is used instead." },
       { file: "Client G bed v2 - head_from_bed.png", why: "Close-up of the headboard panels from the bed side. Detail, no match." },
       { file: "Client G bed v2 - corner_detail.png", why: "Close-up of the headboard top rail and centre post. Detail, no match." },
       { file: "Client G bed v2 - cap_end.png", why: "Close-up of a cap end over a leg. Detail, no match." },
       { file: "Client G bed v2 - rail_plate.png", why: "Close-up of a side rail plate bolted to a leg. Detail, no match." },
     ],
   },
-  rich: {
+  slab: {
     name: "Client Z - King Walnut Slab Bed v4",
     fusionDir: DRIVE_RENDERS,
     rendersDir: "out/renders/client-z-v4",
@@ -104,7 +104,7 @@ export const JOBS = {
       "iso-left": { file: "clientZ v4/Client-Z-v4-2-Bed-Angle-Left.png", fusionName: "v4 Bed Angle Left" },
       front: null,
       "iso-right": { file: "clientZ v4/Client-Z-v4-1-Bed-Angle-Right.png", fusionName: "v4 Bed Angle Right" },
-      back: { file: "clientZ v3/rich-bed-v3-foot_end.png", fusionName: "v3 foot_end (v4 has no straight-on foot view)" },
+      back: { file: "clientZ v3/client-z-v3-foot_end.png", fusionName: "v3 foot_end (v4 has no straight-on foot view)" },
     },
     unmatched: [
       { file: "clientZ v4/Client-Z-v4-3-Foot-End-Low.png", why: "From the foot, low and close. No match." },

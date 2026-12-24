@@ -7,7 +7,8 @@
 //        node tools/record.ts backup   (copies every job record to the company Drive; each entry is also copied as it is made)
 // Example: node tools/record.ts correction fixtures/beds/king.design.json --by Brandon --why "Footboard posts 1/8 short"
 import fs from "node:fs";
-import { Refusal, type Design } from "@gerarden-cad/core";
+import { Refusal, solidsNotCheckedNamed, type Design } from "@gerarden-cad/core";
+import { solidsLeftOut } from "../packages/server/src/solids.ts";
 import { backupAll, backupDir, changeText, dataDir, history, jobName, recordChange, recordCheck, recordDesign, type Change, type Entry } from "../packages/server/src/journal.ts";
 
 const USAGE = 'Usage: node tools/record.ts <design|correction|customer-change|approval> <design.json> --by "Name" --why "..." [--set "<approval PDF file name>"]\n       node tools/record.ts history <job name | design.json>\n       node tools/record.ts backup';
@@ -38,8 +39,11 @@ function summary(e: Entry): string {
   const listed = changes.length ? `; ${changes.length} change${changes.length > 1 ? "s" : ""}: ${changes.slice(0, 3).map(changeText).join(", ")}${changes.length > 3 ? ", ..." : ""}` : "";
   switch (e.kind) {
     case "design": return `${"changes" in d ? "new version" : "first version"}${listed}`;
-    case "check": return d.result === "pass" ? `PASS, ${d.parts} parts, ${(d.checks as unknown[]).length} checks`
-      : `FAIL: ${d.refusal ?? (d.failed as { rule: string; name: string }[]).map((c) => `${c.rule} ${c.name}`).join(", ")}`;
+    case "check": {
+      const left = d.notChecked ? solidsNotCheckedNamed(d.notChecked as string[]) : "";
+      return d.result === "fail" ? `FAIL: ${d.refusal ?? (d.failed as { rule: string; name: string }[]).map((c) => `${c.rule} ${c.name}`).join(", ")}${left && `; ${left}`}`
+        : `${String(d.result).toUpperCase()}, ${d.parts} parts, ${(d.checks as unknown[]).length} checks${left && `, ${left}`}`;
+    }
     case "output": return `${(d.files as unknown[]).length} files`;
     case "approval": return `${d.set ? `set "${d.set}"` : "approved"}${listed}`;
     default: return "since" in d ? (listed.slice(2) || `no change since ${d.since}`) : "first recorded version";
@@ -65,7 +69,7 @@ try {
       const e = recordChange(kind as "correction" | "customer-change" | "approval", design, { by, why, ...(set ? { set } : {}) });
       console.log(`Recorded ${e.kind} for ${e.item} ${e.version} (${summary(e)}).`);
     }
-    if (r.recorded) console.log(`Check: ${summary(recordCheck(design, by))}.`);
+    if (r.recorded) console.log(`Check: ${summary(recordCheck(design, by, await solidsLeftOut(design)))}.`);
   }
 } catch (err) {
   if (err instanceof Refusal) { console.error(err.message); process.exit(2); }

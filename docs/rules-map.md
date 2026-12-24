@@ -436,7 +436,7 @@ Each check the engine runs, with the id a set will name it by (proposed here; RS
 | Id | What | Value | Where | Rule, source, date | Whose | Today |
 |---|---|---|---|---|---|---|
 | IN-WALL-PANEL | Wall panel | tube 2, recess 1, size limits | packages/core/src/templates/wall-panel.ts:32, 34, 40-50, refusals 55-75 | case-goods-common, Dave 2026-12-07 | G | typed (2 repeats C-LEG; 1 repeats C-SIDE_RECESS) |
-| IN-KEYHOLE | Keyhole plates | studs 16 o.c., 2 plates, plate 2, head 0.75 at 0.75, slot 0.375 to 1.5 | packages/core/src/templates/keyhole.ts:7-12 | Day console, dart panel | G | typed |
+| IN-KEYHOLE | Keyhole plates | studs 16 o.c., 2 plates, plate 2, head 0.75 at 0.75, slot 0.375 to 1.5 | packages/core/src/templates/keyhole.ts:7-12 | an earlier console, dart panel | G | typed |
 | IN-CG-HANGING | Hanging rail and pads | 16 apart on studs, two 11 ga pads | case-goods.ts:340-353 | C-HANG_RAIL | G | typed |
 | CK-WALL | Angle frame 1 behind the face; keyhole plates 16 o.c. with pads | T = 2, recess 1, corner 2, 16 o.c., at least 2 plates | checks.ts:417-449 (427, 430, 445, 448), names 421-422 | R34, CG wall | G | typed (repeats the template) |
 

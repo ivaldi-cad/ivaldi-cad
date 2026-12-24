@@ -56,7 +56,7 @@ for (const [item, good, broken, name, state] of [
 
     const compared = await post("compare", { a: v1.o.design, b: again });
     assert.equal(compared.status, 200, compared.o.refusal);
-    assert.match(compared.o.text, /Checks: PASS -> FAIL/);
+    assert.match(compared.o.text, /Checks: INCOMPLETE -> FAIL/); // its solids are not checked yet (PLAN.md 2.8a)
 
     // Another change on top of a broken version saves too, and putting it right saves as a sound one.
     const v3 = await post("save", { ...who, from: again, drawn: [...broken, { ...far, name: "Third block" }] });

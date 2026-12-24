@@ -54,7 +54,7 @@ test("coffee table: legs 14-3/8 (under their 1/8 caps), frame 46 x 22 mitred, a 
   assert.deepEqual(front.map((x) => Math.round(x * 1e6) / 1e6), [1, 47, 1, 2, 14.5, 16.5]);
   const leg = worldBox(role(parts, "frame.leg.FL") as never);
   assert.deepEqual(leg.map((x) => Math.round(x * 1e6) / 1e6), [1, 3, 1, 3, 0, 14.375]);
-  // The low frame: its bottom 1-1/2 off the floor (Day), 2x1 rails between the legs, 90/90.
+  // The low frame: its bottom 1-1/2 off the floor, 2x1 rails between the legs, 90/90.
   const low = worldBox(role(parts, "low.rail.front") as never);
   assert.deepEqual(low.map((x) => Math.round(x * 1e6) / 1e6), [3, 45, 1, 3, 1.5, 2.5]);
 });

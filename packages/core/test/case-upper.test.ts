@@ -1,6 +1,6 @@
 // A kitchen upper (Dave, 2026-12-10, in popups): no toe (its bottom rails at the foot of the legs, as Client B's upper);
 // its top flush at the back, 1 over at the front and ends; a 2x2 back top rail flush with the backs of the back legs, two
-// 11 ga keyhole plates on its back 16 apart and centred (the Day console and the dart panel v2), two 11 ga pads on the back
+// 11 ga keyhole plates on its back 16 apart and centred (an earlier console and the dart panel v2), two 11 ga pads on the back
 // legs' feet keeping it plumb; the backer stops under the rail. Its door handles sit near the bottom (R38, kitchens).
 // Shop numbers are literals here (HANDOFF 8.3).
 import { test } from "node:test";
