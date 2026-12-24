@@ -166,3 +166,19 @@ test("a weight nobody knows is null in the data, for the solid and for the whole
   assert.deepEqual(change.structuredContent.effect.notWeighed, { before: [], after: notWeighed });
   assert.doesNotMatch(change.content[0]!.text, /\(-\d+\.\d lb\)/); // no difference to give when one side is not known
 });
+
+test("the connector gives each left out solid's whole name, in the words and in the data", async () => {
+  const [one, two] = ["Left front foot block, drilled and tapped for the leveler, outside face", "Left front foot block, drilled and tapped for the leveler, inside face"];
+  const f = write("Long Names", [plate, sketch, S2, { ...block, name: one }, { ...pad, name: two }]);
+  const both = `${one}, ${two}`;
+  const check = await tool("ivaldi_check", { design: f });
+  assert.ok(check.content[0]!.text.includes(`2 solids not checked yet (${both})`), check.content[0]!.text);
+  assert.deepEqual(check.structuredContent.notChecked, [one, two]);
+  const price = await internal("ivaldi_price", { design: f });
+  assert.ok(price.content[0]!.text.includes(`2 solids are not in this price yet: ${both}.`), price.content[0]!.text);
+  assert.deepEqual(price.structuredContent.priced.notPriced, [one, two]);
+  for (const command of ["parts", "cutlist"]) {
+    const { text } = (await tool(`ivaldi_${command}`, { design: f })).content[0]!;
+    for (const name of [one, two]) assert.ok(text.includes(name), `${command}: ${text}`);
+  }
+});
