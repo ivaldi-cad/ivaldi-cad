@@ -71,7 +71,7 @@ const close = (a: number, b: number, tol = 0.03) => Math.abs(a - b) <= tol;
 
 for (const name of Object.keys(BEDS) as Bed[]) {
   const d = design(BEDS[name]);
-  test(`E28: ${name}: the PDF holds every line, size, name, note and picture of the sheets, at their scale, none off the page or on another`, async () => {
+  test(`Part of E28: ${name}: the PDF holds every line, size, name, note and picture of the sheets, at their scale, none off the page or on another (no section, detail, drawing-only sketch line or sheet over 11 x 17: none exists yet)`, async () => {
     const [m, pages] = await Promise.all([make(d), shopDrawingSet(d, BY).then(read)]);
     const cut = cutList(m.parts), want = wanted(m.parts);
     assert.equal(pages.length, 7, "cover, five view sheets, cut list");
@@ -148,7 +148,7 @@ for (const name of Object.keys(BEDS) as Bed[]) {
   });
 }
 
-test("E28: at 1 to 8 the king's 79-3/4 in cap is 9.969 in long on paper", async () => {
+test("Part of E28: at 1 to 8 the king's 79-3/4 in cap is 9.969 in long on paper (no section, detail, drawing-only sketch line or sheet over 11 x 17: none exists yet)", async () => {
   const [, , head] = await read(await shopDrawingSet(design({ size: "king" }), BY));
   const long = Math.max(...head!.segs.filter((g) => close(g[4], WEIGHT.object, 0.01)).map((g) => Math.hypot(g[2] - g[0], g[3] - g[1]) / 72));
   assert.ok(Math.abs(long - 79.75 / 8) < 0.01, `${long}`);

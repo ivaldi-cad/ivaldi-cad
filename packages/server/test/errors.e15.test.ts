@@ -37,7 +37,7 @@ async function answer(start: DrawnSketch, deps: { solveSketch: typeof solveSketc
 const off = (s: DrawnSketch) => ({ ...s, points: Object.fromEntries(Object.entries(s.points).map(([id, [x, y]], i) => [id, ["p1", "p5", "p6"].includes(id) ? [x, y] : [x + 0.03 * Math.sin(i), y + 0.04 * Math.cos(i)]])) }) as DrawnSketch;
 const listedAnew = (s: DrawnSketch, turn: number) => { const l = Object.entries(s.locks!).reverse(); return { ...s, locks: Object.fromEntries([...l.slice(turn), ...l.slice(0, turn)]) }; };
 
-test("E15: a slotted plate outline of 15 locks and a design of plate, bar, joined block and rounded edges give the same points, volumes, laser DXF and cut list 20 times, half in a fresh start and half with the locks in another order", async () => {
+test("E15: a slotted plate outline of 15 locks, not the row's 12 (with any one of the 15 taken out it is partly free), and a design of plate, bar, joined block and rounded edges give the same points, volumes, laser DXF and cut list 20 times, half in a fresh start and half with the locks in another order", async () => {
   const start = off(slotted());
   const fresh = `
     const at = (p) => import(p);

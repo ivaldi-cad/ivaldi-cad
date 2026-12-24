@@ -61,7 +61,7 @@ const close = (a: number, b: number, tol = 0.05) => Math.abs(a - b) <= tol;
 await initKernel();
 
 for (const [name, d] of SETS) {
-  test(`Part of E28: ${name}: the PDF holds every view line at the sheet's scale, size, callout, name, note, cut length and the cover picture (no section, detail or larger sheet to try)`, async () => {
+  test(`Part of E28: ${name}: the PDF holds every view line at the sheet's scale, size, callout, name, note, cut length and the cover picture (no section, detail, drawing-only sketch line or sheet over 11 x 17: none exists yet)`, async () => {
     const b = buildDesign(d), built = solids(b.parts), views = viewSheets(d, b.parts, b.notes, built, "Shop drawing sets");
     const said = [...spillNotes(new PDFDocument(), views.notes[0]!, views.notes[1]!), ...views.notes.slice(2)];
     const groups = plateGroups(platesOf(d.drawn));
