@@ -1,0 +1,130 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Plate cutouts shape and wood",
+  "version": "v1",
+  "qty": 1,
+  "template": "blank@1",
+  "params": {},
+  "overrides": [],
+  "drawn": [
+    {
+      "kind": "plate",
+      "name": "Round corners",
+      "stock": "sheet 11ga",
+      "plane": "front",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "w": 8,
+      "h": 6,
+      "r": 0.5,
+      "holes": [
+        {
+          "x": 1,
+          "y": 1,
+          "d": 0.375
+        },
+        {
+          "x": 7,
+          "y": 5,
+          "d": 0.25
+        }
+      ],
+      "slots": [
+        {
+          "x": 4,
+          "y": 3,
+          "w": 2,
+          "h": 0.5,
+          "r": 0.25
+        }
+      ],
+      "finish": "powder-coat",
+      "color": "red",
+      "assembly": "Brackets"
+    },
+    {
+      "kind": "plate",
+      "name": "Chamfer and notch",
+      "stock": "plate 1/4",
+      "plane": "top",
+      "at": [
+        20,
+        0,
+        0
+      ],
+      "w": 8,
+      "h": 6,
+      "chamfer": 0.5,
+      "notches": [
+        {
+          "edge": "left",
+          "at": 3,
+          "w": 1,
+          "depth": 0.75
+        },
+        {
+          "edge": "top",
+          "at": 4,
+          "w": 2,
+          "depth": 0.5
+        }
+      ],
+      "toward": true
+    },
+    {
+      "kind": "plate",
+      "name": "Free shape",
+      "stock": "sheet 16ga",
+      "plane": "side",
+      "at": [
+        40,
+        0,
+        0
+      ],
+      "w": 6,
+      "h": 6,
+      "shape": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 6,
+          "y": 0
+        },
+        {
+          "x": 6,
+          "y": 2,
+          "r": 0.5
+        },
+        {
+          "x": 2,
+          "y": 6
+        },
+        {
+          "x": 0,
+          "y": 6
+        }
+      ]
+    },
+    {
+      "kind": "plate",
+      "name": "Wood panel",
+      "stock": "walnut 3/4",
+      "plane": "front",
+      "at": [
+        60,
+        0,
+        0
+      ],
+      "w": 12,
+      "h": 20,
+      "grain": "vertical"
+    }
+  ]
+}

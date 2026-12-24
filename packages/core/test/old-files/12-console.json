@@ -1,0 +1,45 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Console",
+  "version": "v1",
+  "qty": 1,
+  "template": "case.console@1",
+  "params": {
+    "W": 50,
+    "D": 18,
+    "H": 30,
+    "back": "closed",
+    "dividers": true,
+    "bays": [
+      {
+        "w": 19,
+        "drawers": {
+          "faces": [
+            7,
+            8,
+            8
+          ]
+        }
+      },
+      {
+        "w": 19,
+        "door": {
+          "hinge": "R",
+          "boxes": [
+            {
+              "fill": "mesh",
+              "h": 11
+            },
+            {
+              "fill": "wood",
+              "h": 11
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "overrides": []
+}
