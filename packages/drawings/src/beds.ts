@@ -14,7 +14,7 @@ import type PDFDocument from "pdfkit";
 import { fraction } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
 import { DIM, drawDim, drawLeader, type Dim, type Leader } from "./dims.ts";
-import { FRAME, TITLE_BLOCK } from "./sheet.ts";
+import { FRAME, PAGE_H, TITLE_BLOCK } from "./sheet.ts";
 import { SCALES, at, boxInView, drawView, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
 
 type Doc = InstanceType<typeof PDFDocument>;
@@ -76,6 +76,13 @@ export function drawViewSheet(doc: Doc, s: ViewSheet): void {
   for (const v of s.views) drawView(doc, v.lines, v.place);
   for (const d of s.dims) drawDim(doc, d);
   for (const l of s.leaders ?? []) drawLeader(doc, l);
+  if (s.labels) drawLabels(doc, s.labels);
+}
+
+function drawLabels(doc: Doc, labels: Label[]): void {
+  doc.save().fillColor("#000000").font("Helvetica-Bold").fontSize(DIM.size);
+  for (const l of labels) doc.text(l.text, l.at[0] - doc.widthOfString(l.text) / 2, PAGE_H - l.at[1], { lineBreak: false });
+  doc.restore();
 }
 
 const sub = (built: Built[], prefix: string) => built.filter((b) => b.part.role.startsWith(prefix + "."));

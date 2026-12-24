@@ -209,7 +209,7 @@ export function scratchNotes(design: Design, parts: Part[]): CustomerNotes {
 
 export async function approvalSet(design: Design, o: SetOptions): Promise<Uint8Array> {
   const scratch = design.template === SCRATCH_TEMPLATE;
-  if (!scratch && !setLayout(design.template)) throw new Error(`Approval sets are only laid out for picket beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
+  if (!scratch && !setLayout(design.template)) throw new Error(`Approval sets are only laid out for beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
   await initKernel();
   const b = buildDesign(design);
   const left = o.solids ?? activeSolids(b.design.drawn);
@@ -226,7 +226,7 @@ export async function approvalSet(design: Design, o: SetOptions): Promise<Uint8A
   const built = solids(b.parts);
   // A design drawn from scratch has no view sheets (its members get no assembly view yet, Dave 12 Dec 2026) and its plate
   // sheets carry the shop's callouts, so its set is the cover alone, carrying the notes and the approval block.
-  const { sheets } = scratch ? { sheets: [] } : viewSheets(design, b.parts, b.notes, built, "Approval sets");
+  const sheets = scratch ? [] : viewSheets(design, b.parts, b.notes, built, "Approval sets").sheets.filter((s) => !s.shop);
   const png = o.cover ?? await renderCover(design);
   const field = (sheet: number, scale: string): TitleFields => ({
     project: o.project ?? "Gerarden Fabrication", title: exportName(design), drawn: o.drawn, date: o.date,
