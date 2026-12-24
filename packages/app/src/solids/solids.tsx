@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { shellBoxLengths, type DrawnShell } from "@gerarden-cad/core/drawn";
 import type { Drawn, DrawnCombine, DrawnChamfer, DrawnExtrude, DrawnFillet, DrawnHoleStep, DrawnRevolve, DrawnStep } from "@gerarden-cad/core/drawn";
 import { FARTHEST } from "@gerarden-cad/core/drawn-common";
+import type { Check } from "@gerarden-cad/geom";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { fraction } from "@gerarden-cad/core/units";
 import { Icon } from "../icons.tsx";
@@ -12,7 +13,7 @@ import { inches } from "../boxes.tsx";
 import type { Shown } from "../viewer.ts";
 import type { Ctx } from "../state.tsx";
 
-export interface Modelled extends History { volume: number; box: number[]; material: string; weightLb: number | null; why?: string; unbuilt?: string; mesh: Shown["mesh"]; consumed?: History[] }
+export interface Modelled extends History { volume: number; box: number[]; material: string; weightLb: number | null; why?: string; made?: string; unbuilt?: string; notChecked?: string; mesh: Shown["mesh"]; consumed?: History[] }
 interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string }[] }
 const ASSEMBLY = "Modelled";
 // Folded meshes replace an existing drawn part; replayed solids own their own viewer ID.
@@ -65,7 +66,8 @@ function applyPreview(drawn: readonly DrawnStep[], step: ReplayStep, newBefore: 
 }
 
 type Replay = { request: string; source: object; restoring: boolean };
-type ReplayAnswer = { replay: Replay; parts: Modelled[]; error: string };
+/** checks: the whole design's, the solids in them, as the server worked them out (step 2.8c). */
+type ReplayAnswer = { replay: Replay; parts: Modelled[]; error: string; checks?: Check[] | undefined };
 
 export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: number | undefined, preview: ReplayStep | null, source: object, committedDrawn: Drawn[], newBefore: string | undefined) {
   const drawn = design?.drawn ?? [];
@@ -120,14 +122,14 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
     const controller = new AbortController();
     const { signal } = controller;
     let retries = 0;
-    const finish = (parts: Modelled[], error: string) => {
+    const finish = (parts: Modelled[], error: string, checks?: Check[]) => {
       if (signal.aborted || active.current !== replay) return;
-      setGot({ replay, parts, error });
+      setGot({ replay, parts, error, checks });
     };
     const build = async () => {
       try {
         const r = await fetch("/api/solids", { method: "POST", headers: { "content-type": "application/json" }, body: request, signal });
-        const a = (await r.json()) as { ok: boolean; solids?: Modelled[]; refusal?: string };
+        const a = (await r.json()) as { ok: boolean; solids?: Modelled[]; checks?: Check[]; refusal?: string };
         if (signal.aborted) return;
         // The server can still be building a superseded request after the browser aborts it.
         if (r.status === SOLIDS_BUSY_STATUS && retries < SOLIDS_RETRY_LIMIT) {
@@ -135,7 +137,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
           retries++;
           return;
         }
-        if (a.ok) finish(a.solids ?? [], "");
+        if (a.ok) finish(a.solids ?? [], "", a.checks);
         else finish([], a.refusal ?? "The solids were refused.");
       } catch {
         finish([], "The solids could not be built: the app's server did not answer.");

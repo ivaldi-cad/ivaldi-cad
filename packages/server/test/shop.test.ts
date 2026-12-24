@@ -95,13 +95,13 @@ test("Shop writes the developed blank from a saved and reopened flange design", 
 
 test("a saved mixed design previews the fold and exports only the named modelled body through free-body STEP", async () => {
   const from = { schema: SCHEMA, template: "blank@1", customer: "Synthetic", job: "Mixed export", item: "Tray and block", version: "v1", qty: 1, params: {}, overrides: [] };
-  const profile = T.rectangle(T.newSketch("Block profile", "top", [20, 0, 0]), [0, 0], [2, 3]).sketch;
+  const profile = T.rectangle(T.newSketch("Block profile", "top", [12, 0, 0]), [0, 0], [2, 3]).sketch;
   profile.locks = { ...profile.locks, k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } };
   const drawn: NonNullable<Design["drawn"]> = [
     { kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 },
     { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: 2, angle: 90, way: "up" },
     profile,
-    { kind: "extrude", name: "Block", sketch: profile.name, distance: 1.5 },
+    { kind: "extrude", name: "Block", sketch: profile.name, distance: 1.5, way: "toward" },
   ];
   const save = await fetch(`${base}/api/save`, {
     method: "POST", headers: { "content-type": "application/json" },
@@ -129,7 +129,7 @@ test("a saved mixed design previews the fold and exports only the named modelled
   const bodies = [...replayDrawn(walk(design).drawn)].flatMap(([name, { body }]) => body ? [{ name, shape: body }] : []);
   const ordinary = readStep(await stepOfBodies(bodies).text()).products;
   assert.deepEqual(ordinary.map((p) => p.name), ["Block"]);
-  assert.deepEqual(ordinary[0]!.box, [20, 22, 0, 3, -1.5, 0]);
+  assert.deepEqual(ordinary[0]!.box, [12, 14, 0, 3, 0, 1.5]);
   const { geom, flat } = tray.sheetMetal;
   const forming = readStep(await sheetStep(geom, flat, tray.name).text()).products;
   assert.deepEqual(forming.map((p) => p.name).sort(), [`${tray.name} / flat`, `${tray.name} / folded`]);
@@ -151,13 +151,13 @@ test("a saved mixed design previews the fold and exports only the named modelled
 test("Shop names each solid it leaves out while keeping a supported plate's files", async () => {
   const from = { schema: SCHEMA, template: "blank@1", customer: "Synthetic", job: "Shop Scope", item: "Plain Plate", version: "v1", qty: 1, params: {}, overrides: [] };
   const plate = { kind: "plate", name: "Plate", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 };
-  const profile = T.rectangle(T.newSketch("Block profile", "top", [20, 0, 0]), [0, 0], [2, 3]).sketch;
+  const profile = T.rectangle(T.newSketch("Block profile", "top", [12, 0, 0]), [0, 0], [2, 3]).sketch;
   profile.locks = { ...profile.locks, k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } };
-  const centre = T.circle(T.newSketch("Hole centre", "top", [20, 0, 0]), [1, 1.5], [1.25, 1.5]).sketch;
+  const centre = T.circle(T.newSketch("Hole centre", "top", [12, 0, 0]), [1, 1.5], [1.25, 1.5]).sketch;
   centre.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 0.5 } };
   const accessory = [
     profile,
-    { kind: "extrude", name: "Block", sketch: profile.name, distance: 1.5 },
+    { kind: "extrude", name: "Block", sketch: profile.name, distance: 1.5, way: "toward" },
     centre,
     { kind: "hole", name: "Through Hole", sketch: centre.name, into: "Block", depth: "through" },
   ];
@@ -217,12 +217,12 @@ test("Shop names each solid it leaves out while keeping a supported plate's file
   assert.ok(!plain.notes.some((note) => /solid/.test(note)), JSON.stringify(plain.notes));
   assert.equal(plain.left, undefined);
 
-  // Used up by a Combine that works, a solid is not named; when the two do not meet, the Combine fails and both are left out.
-  const second = (x: number) => [{ ...profile, name: "Second profile", at: [x, 0, 0] }, { kind: "extrude", name: "Pad", sketch: "Second profile", distance: 1.5 },
+  // Used up by a Combine that works, a solid is not named; when the two do not meet (both stand against the plate), the Combine fails and both are left out.
+  const second = (at: number[]) => [{ ...profile, name: "Second profile", at }, { kind: "extrude", name: "Pad", sketch: "Second profile", distance: 1.5, way: "toward" },
     { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" }];
-  const joined = await run("Joined Blocks", [plate, ...accessory.slice(0, 2), ...second(21)]);
+  const joined = await run("Joined Blocks", [plate, ...accessory.slice(0, 2), ...second([13, 0, 0])]);
   assert.match(joined.left!, /1 solid is not in these shop files yet: Block\./);
-  const apart = await run("Blocks Apart", [plate, ...accessory.slice(0, 2), ...second(40)]);
+  const apart = await run("Blocks Apart", [plate, ...accessory.slice(0, 2), ...second([0, 6, 0])]);
   assert.match(apart.left!, /2 solids are not in these shop files yet: Block, Pad\./);
 
   // A design with only a solid is refused with the true reason, and nothing is written.

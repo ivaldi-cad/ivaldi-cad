@@ -1,12 +1,12 @@
 import { type Design } from "@gerarden-cad/core/design";
-import { countSolids, solidsNotCheckedText, weightText } from "@gerarden-cad/core/solids";
+import { countSolids, solidsNotCheckedText, weightText, withWhy } from "@gerarden-cad/core/solids";
 import { shownName } from "@gerarden-cad/core/catalogue";
 import { Keys, Mark } from "../panels/chrome.tsx";
 import type { Ctx } from "../state.tsx";
 
 export function TopBar({ c }: { c: Ctx }) {
   const { bad, cut, dark, designs, keys, mayLeave, model, openErr, openFile, params, pick, saving, setDark, setFinding, setKeys, setPick, template, unchecked } = c;
-  const left = unchecked.length ? solidsNotCheckedText(unchecked) : "";
+  const left = unchecked.length ? solidsNotCheckedText(unchecked) : "", drawn = !!model && model.parts.length + c.solidRows.length > 0;
   return (
       <header>
         <h1 class="sr-only">Ivaldi CAD</h1>
@@ -25,7 +25,7 @@ export function TopBar({ c }: { c: Ctx }) {
         {openErr && <span class="opened-error" role="alert">{openErr}</span>}
         {template && <span class="kind" title="What this is sold as (gerardenfabrication.com and Etsy)">{shownName(template, params)}</span>}
         {model && cut && <span class="meta" title={`${weightText(cut.weightLb, cut.solids)}. A part you hide in the view is still counted and weighed.`}>{model.parts.length + countSolids(c.solidRows)} parts, {weightText(cut.weightLb, cut.solids, false)}{c.hiddenCount > 0 && `, ${c.hiddenCount} hidden but counted`}, built in {model.ms.toFixed(0)} ms</span>}
-        {model && <span class={bad ? "badge bad" : model.parts.length && !left ? "badge good" : "badge"} title={unchecked.join(", ") || undefined}>{bad ? `${bad} check${bad === 1 ? "" : "s"} failing${left && `, ${left}`}` : left ? left : model.parts.length ? "every check passes" : "nothing to check yet"}</span>}
+        {model && <span class={bad ? "badge bad" : drawn && !left ? "badge good" : "badge"} title={withWhy(unchecked, Object.fromEntries(c.notChecked)).join("; ") || undefined}>{bad ? `${bad} check${bad === 1 ? "" : "s"} failing${left && `, ${left}`}` : left ? left : drawn ? "every check passes" : "nothing to check yet"}</span>}
         <span class="spacer" />
         <button class={dark ? "icon on" : "icon"} aria-label="Dark" aria-pressed={dark} title="Dark look (D)" onClick={() => setDark(!dark)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z" /></svg></button>
         <button class="icon" aria-label="Find a tool" title="Find a tool (Ctrl+K)" onClick={() => setFinding(true)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg></button>
