@@ -8,7 +8,7 @@ import path from "node:path";
 import { changedFiles, decide, isDocument, testFiles } from "../tools/changed.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replaceAll("\r\n", "\n");
 const pr = (files, draft = false) => decide({ event: "pull_request", draft, files });
 
 test("documents only is docs, draft or not; one other file makes it code", () => {

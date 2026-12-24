@@ -14,7 +14,7 @@ import type PDFDocument from "pdfkit";
 import { fraction } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
 import { DIM, drawDim, drawLeader, type Dim, type Leader } from "./dims.ts";
-import { FRAME, TITLE_BLOCK } from "./sheet.ts";
+import { FRAME, PAGE_H, TITLE_BLOCK } from "./sheet.ts";
 import { SCALES, at, boxInView, drawView, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
 
 type Doc = InstanceType<typeof PDFDocument>;
@@ -52,9 +52,9 @@ export function layout(views: Box2[], n: number): Placed[] {
   });
 }
 
-interface Seen { role: string; box: Box2 }
-const seen = (built: Built[], dir: ViewDir): Seen[] => built.map((b) => ({ role: b.part.role, box: boxInView(dir, boxOf(b.shape)) }));
-const one = (ps: Seen[], role: string): Seen => {
+export interface Seen { role: string; box: Box2 }
+export const seen = (built: Built[], dir: ViewDir): Seen[] => built.map((b) => ({ role: b.part.role, box: boxInView(dir, boxOf(b.shape)) }));
+export const one = (ps: Seen[], role: string): Seen => {
   const p = ps.find((q) => q.role === role);
   if (!p) throw new Error(`no part with role ${role}`);
   return p;
@@ -66,12 +66,23 @@ const ends = (ps: Seen[], prefix: string): [Seen, Seen] => {
   return [xs[0]!, xs[xs.length - 1]!];
 };
 
-export interface ViewSheet { views: { lines: ViewLines; place: Placed }[]; dims: Dim[]; scale: string; leaders?: Leader[] }
+/** A name centred on a point: a plate's, or which way a view looks. */
+export interface Label { at: [number, number]; text: string }
+
+/** shop: only the shop's set has this sheet; a customer's approval set leaves it out. */
+export interface ViewSheet { views: { lines: ViewLines; place: Placed }[]; dims: Dim[]; scale: string; leaders?: Leader[]; labels?: Label[]; shop?: true }
 
 export function drawViewSheet(doc: Doc, s: ViewSheet): void {
   for (const v of s.views) drawView(doc, v.lines, v.place);
   for (const d of s.dims) drawDim(doc, d);
   for (const l of s.leaders ?? []) drawLeader(doc, l);
+  if (s.labels) drawLabels(doc, s.labels);
+}
+
+function drawLabels(doc: Doc, labels: Label[]): void {
+  doc.save().fillColor("#000000").font("Helvetica-Bold").fontSize(DIM.size);
+  for (const l of labels) doc.text(l.text, l.at[0] - doc.widthOfString(l.text) / 2, PAGE_H - l.at[1], { lineBreak: false });
+  doc.restore();
 }
 
 const sub = (built: Built[], prefix: string) => built.filter((b) => b.part.role.startsWith(prefix + "."));
