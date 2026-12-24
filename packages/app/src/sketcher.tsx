@@ -5,7 +5,7 @@ import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { newSketch, rectangle, circle as drawCircle, arcThrough, slot as drawSlot, line as drawLine, addLock, removeLock, type At } from "@gerarden-cad/core/sketch-tools";
-import { lockWords, LOCK_KINDS, type LockKind } from "@gerarden-cad/core/sketch";
+import { arcsNotAsTyped, lockWords, LOCK_KINDS, sketchMoved, type LockKind } from "@gerarden-cad/core/sketch";
 import { sketchOnFace, type OnFace } from "@gerarden-cad/core/sketch-face";
 import { Refusal } from "@gerarden-cad/core/design";
 import type { PickedOn } from "./sketch.tsx";
@@ -25,9 +25,6 @@ export const nextSketchName = (names: readonly string[]) => { let n = 1; while (
 /** A new sketch: a 6 by 4 inch rectangle on the front, nothing locked yet. */
 export const startSketch = (name: string): DrawnSketch => rectangle(newSketch(name, "front", [0, 0, 0]), [0, 0], [START_WIDTH, START_HEIGHT]).sketch;
 
-/** Did the solve move any point (more than a millionth of an inch)? A new lock that the drawing does not yet meet then pulls it into place. */
-const moved = (a: DrawnSketch, b: DrawnSketch) => Object.entries(a.points).some(([id, p]) => Math.abs(p[0] - b.points[id]![0]) > 1e-6 || Math.abs(p[1] - b.points[id]![1]) > 1e-6) || Object.entries(a.items).some(([id, i]) => "circle" in i && Math.abs(i.d - (b.items[id] as { d: number }).d) > 1e-6); // CAD: a millionth of an inch, below any drawn size
-
 async function solve(sketch: DrawnSketch, drag?: { point: string; to: [number, number] }): Promise<Solved | string> {
   try {
     const r = await fetch("/api/solve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sketch, ...(drag ? { drag } : {}) }) });
@@ -37,8 +34,10 @@ async function solve(sketch: DrawnSketch, drag?: { point: string; to: [number, n
 }
 
 /** The design's sketches, each drawn to scale with its points to drag and the solver's words under it. */
-export function Sketcher({ sketches, onPut, onNew, onTakeOut, facing, drawHeld, pickFace, viewportHost, escapeScope }: {
+export function Sketcher({ sketches, saved, onPut, onNew, onTakeOut, facing, drawHeld, pickFace, viewportHost, escapeScope }: {
   sketches: DrawnSketch[];
+  /** The sketches of the version that is open, as its file holds them. */
+  saved: DrawnSketch[];
   /** A sketch changed (a point dragged): the old one and the new one. */
   onPut: (was: DrawnSketch, now: DrawnSketch) => void;
   onNew: (face?: OnFace) => void; onTakeOut: (s: DrawnSketch) => void;
@@ -67,14 +66,14 @@ export function Sketcher({ sketches, onPut, onNew, onTakeOut, facing, drawHeld, 
       {facing && <p class="hint" role="status">Click a face in the 3D view. Escape stops picking.</p>}
       {faceError && <p class="error" role="alert">{faceError}</p>}
       {sketches.length === 0 && <p class="hint">A sketch is lines, arcs and circles held by locks. Start one, then drag its corners.</p>}
-      {sketches.map((s) => <SketchCard key={s.name} s={s} onPut={onPut} onTakeOut={() => onTakeOut(s)}
+      {sketches.map((s) => <SketchCard key={s.name} s={s} saved={saved.find((k) => k.name === s.name)} onPut={onPut} onTakeOut={() => onTakeOut(s)}
         escapeHeld={facing || drawHeld} viewportHost={viewportHost} escapeScope={escapeScope} />)}
     </section>
   );
 }
 
-function SketchCard({ s, onPut, onTakeOut, escapeHeld, viewportHost, escapeScope }: {
-  s: DrawnSketch; onPut: (was: DrawnSketch, now: DrawnSketch) => void; onTakeOut: () => void; escapeHeld: boolean;
+function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, escapeScope }: {
+  s: DrawnSketch; saved: DrawnSketch | undefined; onPut: (was: DrawnSketch, now: DrawnSketch) => void; onTakeOut: () => void; escapeHeld: boolean;
   viewportHost: RefObject<HTMLDivElement | null>; escapeScope: string;
 }) {
   const [said, setSaid] = useState<Solved | null>(null);
@@ -148,7 +147,7 @@ function SketchCard({ s, onPut, onTakeOut, escapeHeld, viewportHost, escapeScope
   // What the solver says about the sketch as it is, asked again whenever it changes.
   useEffect(() => {
     let live = true;
-    void solve(s).then((a) => { if (!live) return; if (typeof a === "string") { setError(a); setSaid(null); } else { setError(""); setSaid(a); if (a.status === "solved" && moved(s, a.sketch)) onPut(s, a.sketch); } });
+    void solve(s).then((a) => { if (!live) return; if (typeof a === "string") { setError(a); setSaid(null); } else { setError(""); setSaid(a); if (a.status === "solved" && sketchMoved(s, a.sketch)) onPut(s, a.sketch); } });
     return () => { live = false; };
   }, [key]);
 
@@ -281,6 +280,8 @@ function SketchCard({ s, onPut, onTakeOut, escapeHeld, viewportHost, escapeScope
     put(() => addLock(s, picked.length === 2 ? { distance: [picked[0]!, picked[1]!], value: n } : { size: picked[0]!, value: n }).sketch);
     setPicked([]); setSizeVal("");
   };
+  // Said from the saved file, so before the solve moves the arc and until the next version is saved or the size is typed anew.
+  const oldArcs = (saved ? arcsNotAsTyped(saved) : []).filter((o) => Object.values(s.locks ?? {}).some((k) => k.size === o.arc && k.value === o.typed));
   const fights = new Set(said?.fights ?? []);
   // A refused solve returns its input sketch. Only mark geometry for that same sketch.
   const fightingGeometry = new Set(said?.status === "fight" && JSON.stringify(said.sketch) === key
@@ -296,6 +297,7 @@ function SketchCard({ s, onPut, onTakeOut, escapeHeld, viewportHost, escapeScope
   return (
     <div ref={card} class="sketch-card" data-source-sketch={s.name}>
       <div class="sketch-card-head"><b>{s.name}</b><span class="plane">on the {s.plane}</span><button aria-pressed={tool === "line"} onClick={() => { setTool(tool === "line" ? "" : "line"); setStart(null); setSizing(false); }}>Line</button><button aria-pressed={tool === "rectangle"} onClick={() => { setTool(tool === "rectangle" ? "" : "rectangle"); setStart(null); setSizing(false); }}>Rectangle</button><button aria-pressed={tool === "circle"} onClick={() => { setTool(tool === "circle" ? "" : "circle"); setStart(null); setSizing(false); }}>Circle</button><button aria-pressed={tool === "arc"} onClick={() => { setTool(tool === "arc" ? "" : "arc"); setStart(null); setMid(null); setSizing(false); }}>Arc</button><button aria-pressed={tool === "slot"} onClick={() => { setTool(tool === "slot" ? "" : "slot"); setStart(null); setMid(null); setSizing(false); }}>Slot</button><button aria-pressed={sizing} onClick={() => { setSizing(!sizing); setPicked([]); setSizeVal(""); setTool(""); setStart(null); }}>Size</button><button onClick={onTakeOut}>Take out</button></div>
+      {oldArcs.map((o) => <p key={o.arc} class="note" role="status" data-old-arc={o.arc}>{o.words} An older version of Ivaldi drew arcs at half the size typed. Saving keeps the typed radius, {o.typed}. If that was typed double to make up for it, change the size first.</p>)}
       <svg ref={svg} class="sketch-view sketcher-view" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${s.name}: ${Object.keys(s.points).length} points, ${Object.keys(s.items).length} lines, arcs and circles`}
         style={{ width: "100%", maxHeight: "260px", touchAction: "none" }}
         onPointerMove={(e) => { hover.current = at(e); }}
@@ -334,7 +336,7 @@ function SketchCard({ s, onPut, onTakeOut, escapeHeld, viewportHost, escapeScope
       </div>
       {(tool === "line" || tool === "circle" || tool === "rectangle") && start !== null && <input aria-label="Size while drawing" inputMode="decimal" placeholder={tool === "rectangle" ? "or type width and height" : tool === "circle" ? "or type a diameter" : "or type a length"} value={typed} onInput={(e) => setTyped((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") typeIt(); }} />}
       {tool && <p class="hint" role="status">{start === null ? tool === "slot" ? "Click the first end centre of the slot." : tool === "arc" ? "Click where the arc starts (a point, or anywhere on the page)." : tool === "circle" ? "Click the circle's centre (a point, or anywhere on the page)." : `Click where the ${tool} starts (a point, or anywhere on the page).` : tool === "circle" ? "Click a place on the circle's edge." : tool === "slot" ? (mid === null ? "Click the second end centre." : "Click how wide the slot is: as far from the centre line as half its width.") : tool === "arc" ? (mid === null ? "Click a place along the arc." : "Click where the arc ends.") : `Click where the ${tool} ends.`}</p>}
-      {sizing && <div class="lock-add">{picked.length === 0 || measure(picked) === null ? <span class="hint">Click a line, a circle, or two points.</span> : <input aria-label="Size value" inputMode="decimal" value={sizeVal} onInput={(e) => setSizeVal((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") sizeIt(); }} />}</div>}
+      {sizing && <div class="lock-add">{picked.length === 0 || measure(picked) === null ? <span class="hint">Click a line, a circle, or two points. A circle takes its diameter; the size lock of an arc takes its radius.</span> : <input aria-label="Size value" inputMode="decimal" value={sizeVal} onInput={(e) => setSizeVal((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") sizeIt(); }} />}</div>}
       {lockMsg && <p class="error" role="alert">{lockMsg}</p>}
     </div>
   );
