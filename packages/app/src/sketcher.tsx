@@ -11,7 +11,7 @@ import { Refusal } from "@gerarden-cad/core/design";
 import type { PickedOn } from "./sketch.tsx";
 type P2 = Exclude<At, string>; // a place on the page, in inches
 
-interface Solved { status: string; message: string; loose: string[]; fights: string[]; sketch: DrawnSketch }
+interface Solved { status: string; dof: number | null; message: string; loose: string[]; fights: string[]; sketch: DrawnSketch }
 const NO_SOLVER = "The app could not get an answer from its server. Try again.";
 const HIT = 12; // CAD: a click target 12 screen units wide
 const SNAP = 16; // CAD: a drawn point lands on a sixteenth of an inch
@@ -25,7 +25,7 @@ export const nextSketchName = (names: readonly string[]) => { let n = 1; while (
 /** A new sketch: a 6 by 4 inch rectangle on the front, nothing locked yet. */
 export const startSketch = (name: string): DrawnSketch => rectangle(newSketch(name, "front", [0, 0, 0]), [0, 0], [START_WIDTH, START_HEIGHT]).sketch;
 
-async function solve(sketch: DrawnSketch, drag?: { point: string; to: [number, number] }): Promise<Solved | string> {
+export async function solve(sketch: DrawnSketch, drag?: { point: string; to: [number, number] }): Promise<Solved | string> {
   try {
     const r = await fetch("/api/solve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sketch, ...(drag ? { drag } : {}) }) });
     const a = (await r.json()) as { ok: boolean; refusal?: string } & Solved;

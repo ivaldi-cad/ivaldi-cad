@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildDesign, drawnParts, Refusal, SCHEMA, sketchOnFace, tableLeg, worldBox, type DrawnMember, type DrawnPlate, type Part, type Vec3 } from "@gerarden-cad/core";
-import { flatFace, meet, mesh, plateAt, plateOnFace, runsInto, type Mesh, type Solid } from "../src/index.ts";
+import { flatFace, flatFaces, meet, mesh, plateAt, plateOnFace, runsInto, type Mesh, type Solid } from "../src/index.ts";
 
 const COFFEE = { schema: SCHEMA, customer: "House template", job: "Sample", item: "Coffee table", version: "v1", qty: 1, template: tableLeg.ID, params: { kind: "coffee" }, overrides: [] };
 const solid = (parts: Part[], role: string) => parts.find((p) => p.role === role) as Solid;
@@ -145,4 +145,13 @@ test("D1 review R5: a 4 x 4 plate on a channel's inside runs into the far flange
   assert.equal(runsInto({ ...PLATE, plane: below.plane, at: below.at }, ch), false);
   // A plate that cannot be made yet (its editor says why) is not said to run in.
   assert.equal(runsInto({ ...placed, w: 0 }, ch), false);
+});
+
+test("every flat face square to the room, once each and in the room's order, a hole's wall none of them", () => {
+  const plate: DrawnPlate = { kind: "plate", name: "P", stock: "sheet 11ga", plane: "top", at: [0, 0, 0], w: 4, h: 4, holes: [{ x: 1, y: 1, d: 0.375 }, { x: 2.5, y: 2.5, d: 1 }] };
+  const sides = (m: Mesh) => flatFaces(m).map((f) => [0, 1, 2].map((i) => Math.round(f.normal[i]!)).join());
+  assert.deepEqual(sides(mesh(drawnParts([plate], 1)[0]! as Solid)), ["0,0,1", "0,-1,0", "1,0,0", "-1,0,0", "0,1,0", "0,0,-1"]);
+  // A channel's two flange tops are two faces, the one further along first; its web's inside is a third looking up.
+  const up = flatFaces(member({ stock: "channel 2x1x1/8", from: [0, 1, 0.5], to: [12, 1, 0.5] })).filter((f) => f.normal[2] > 0.5);
+  assert.deepEqual(up.map((f) => [f.box[2], f.box[5]]), [[0, 1], [1.875, 1], [0.125, 0.125]]);
 });
