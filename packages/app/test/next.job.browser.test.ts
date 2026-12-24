@@ -3,13 +3,12 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { Page } from "playwright";
-import { built, done, errors, LOOKS, middle, near, open, openDesign, person, size, SIZES, tidy, url, use } from "./next.page.ts";
+import { built, done, errors, LOOKS, middle, near, open, openDesign, person, sides, size, SIZES, tidy, url, use, word } from "./next.page.ts";
 import { contrast } from "./next.contrast.ts";
 
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
 const STEEL = 0.2836; // pounds to the cubic inch, as the engine's own steel (checked against its cut list below)
 type P2 = [number, number];
-const word = (p: Page) => p.locator(".nx .word").textContent();
 /** Types into the box that has the keyboard, and goes on to the next one. */
 const type = async (p: Page, ...sizes: string[]) => { for (const [i, t] of sizes.entries()) { if (i) await p.keyboard.press("Tab"); await p.keyboard.type(t); } };
 
@@ -46,7 +45,7 @@ for (const view of SIZES) for (const look of LOOKS) {
     await look_("the three planes");
     await p.keyboard.press("Enter");
     await p.locator(".tools.drawing").waitFor();
-    assert.match((await p.locator(".nx .cube").textContent())!, /Top/, "the sketch is looked at from straight above");
+    assert.equal(await sides(p), "top", "the sketch is looked at from straight above");
     await rectangle(p, ["0", "0"], ["4", "4"]);
     await look_("a rectangle being typed");
     await p.keyboard.press("Enter");
@@ -71,7 +70,7 @@ for (const view of SIZES) for (const look of LOOKS) {
     await look_("the top face picked");
     await small.locator('[data-tool="plane"]').click();
     await p.locator(".tools.drawing").waitFor();
-    assert.match((await p.locator(".nx .cube").textContent())!, /Top/);
+    assert.equal(await sides(p), "top");
 
     // The block: 6 x 4 and 1 thick, from 1 left of the plate.
     await rectangle(p, ["-1", "0"], ["6", "4"]);

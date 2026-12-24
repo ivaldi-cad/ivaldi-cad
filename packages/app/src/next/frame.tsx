@@ -61,7 +61,12 @@ function letGo(c: Ctx, s: Screen) {
   else if (c.menu) c.setMenu(null);
   else if (s.finding) s.setFinding(false);
   else if (c.preview || s.doing?.kind === "plane" || s.doing?.kind === "spot") stop(c, s);
-  else if (s.doing?.kind === "sketch") { if (s.doing.shape) s.setDoing({ ...s.doing, shape: null, fresh: true }); s.say("Still in the sketch. Finish sketch leaves it."); }
+  else if (s.doing?.kind === "sketch") {
+    // The size box gives up the keyboard, so that Delete takes out the picked shape.
+    (document.activeElement as HTMLElement | null)?.blur();
+    s.setDoing({ ...s.doing, shape: null, fresh: true });
+    s.say("Still in the sketch. Finish sketch leaves it.");
+  }
   else if (c.measuring || c.facing) return;
   else if (s.page && document.activeElement?.closest('[data-pane="panel"]')) s.set({ page: null });
   else if (c.selected || s.step || s.word) { c.setSelected(null); s.pick({}); s.say(null); }
@@ -103,6 +108,17 @@ export function Next({ c, go, lost, turn }: { c: Ctx; go: Go; lost: boolean; tur
   }, [c.selected]);
   // Another design or version has steps of its own, so nothing in the hand goes on, and no late answer is for it (E48).
   useLayoutEffect(() => { s.asked.current++; s.setDoing(null); s.pick({}); s.setMenu(null); }, [c.savedDrawn]);
+  // A hidden part that a roll back takes away is hidden again when it comes back; the app itself forgets it by then (E62).
+  const unseen = useRef({ pick: c.pick, was: [] as string[], gone: new Set<string>() });
+  useLayoutEffect(() => {
+    if (unseen.current.pick !== c.pick) unseen.current = { pick: c.pick, was: [], gone: new Set() };
+    const { was, gone } = unseen.current, here = new Map(c.solids.map((p) => [nameOf(c, p.id), p.id]));
+    if (c.rolled !== undefined) for (const n of was) if (!here.has(n)) gone.add(n);
+    const back = [...gone].filter((n) => here.has(n));
+    for (const n of back) gone.delete(n);
+    unseen.current.was = [...here].filter(([, id]) => c.hidden.has(id)).map(([n]) => n);
+    if (back.length) c.setHidden(new Set([...c.hidden, ...back.map((n) => here.get(n)!)]));
+  }, [c.solids, c.hidden, c.pick]);
   // The old screen opens a new design on an empty plate, and may leave a box open that only it can draw.
   useLayoutEffect(() => { if (s.began.current && c.plateEd) { s.began.current = false; c.setPlateEd(null); s.set({ page: null }); } }, [c.plateEd]);
   useEffect(() => { if (c.preview && c.preview.kind !== "extrude" && c.preview.kind !== "hole") c.setPreview(null); }, []);

@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { sketchTools } from "@gerarden-cad/core";
 import { solveSketch } from "@gerarden-cad/solver";
 import { along, at3, band, beside, onFlat, pixel, type Flat, type Lens, type P2 } from "../src/next/page.ts";
-import { dims, groups, heldAt, looseLocks, outlines, sketchWords, withPlace, withShape, withSize } from "../src/next/shapes.ts";
+import { dims, groups, hangsWith, heldAt, looseLocks, outlines, sketchWords, withPlace, without, withShape, withSize } from "../src/next/shapes.ts";
 import { readSize, showSize, showThick } from "../src/next/size.ts";
 
 const near = (saw: number[], want: number[], what: string) => saw.forEach((n, i) => assert.ok(Math.abs(n - want[i]!) < 1e-6, `${what}: ${saw}, and ${want} was meant`));
@@ -76,4 +76,11 @@ test("lines drawn one after the other run together, and close when they come bac
   s = withShape(s, "line", "p3", "p1", {});
   assert.deepEqual(outlines(s).map((o) => [o.closed, o.items.length]), [[true, 3]]);
   assert.deepEqual(Object.values(s.locks!).map((k) => Object.keys(k)[0]), ["fixed", "horizontal", "size", "vertical"], "level and plumb lines stay so, the slanted one is free");
+});
+
+test("a shape taken out takes its points and its locks along, and leaves the other one as it was", () => {
+  const one = withShape(empty(), "rect", [0, 0], [6, 4], { w: true, h: true }), both = withShape(one, "circle", [9, 1], [9.5, 1], { w: true }), hole = Object.keys(both.items).at(-1)!;
+  assert.deepEqual(without(both, hangsWith(both, hole)), one);
+  const left = without(both, hangsWith(both, Object.keys(both.items)[0]!));
+  assert.deepEqual([Object.keys(left.items), Object.keys(left.points).length, Object.values(left.locks!).map((k) => Object.keys(k)[0])], [[hole], 1, ["fixed", "size"]]);
 });

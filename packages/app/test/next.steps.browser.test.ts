@@ -1,0 +1,330 @@
+// The second half of the new screen, piece by piece (step S3): drawing by hand and by typed sizes, the boxes beside the part,
+// the timeline and its menu, the small toolbar, unsaved work brought back, and the whole job with files that are really made.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import type { Page } from "playwright";
+import { block, box, done, drag, errors, middle, near, open, openFile, pane, person, plate, sides, size, SIZES, tidy, use } from "./next.page.ts";
+
+after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
+const step = (p: Page, name: string) => p.locator(`.rule [data-step="${name}"]`);
+const says = (p: Page, what: RegExp) => p.locator(".nx .word").filter({ hasText: what }).waitFor();
+const small = (p: Page) => p.locator(".pickbar");
+/** The design that is asked about just now, as the modeller gets it. */
+const asked = (p: Page): { last: Record<string, any>[] } => { const got = { last: [] as Record<string, any>[] }; p.on("request", (r) => { if (r.url().endsWith("/api/solids")) got.last = r.postDataJSON().design.drawn; }); return got; };
+/** Opens a file of these steps and puts the window it was opened from away, so that the piece stands in the middle. */
+async function start(p: Page, item: string, drawn: object[]): Promise<void> {
+  await openFile(p, item, drawn);
+  await p.getByRole("button", { name: "Close Open and save" }).click();
+  await done(p, drawn.length);
+}
+/** A block that stands on the ground, its left front corner held so that a changed width moves the other side. */
+const held = (name: string, w: number, d: number, h: number) => { const [outline, pulled] = block(name, w, d, h) as [{ locks?: object }, object]; return [{ ...outline, locks: { ...outline.locks, k9: { fixed: "p1" } } }, { ...pulled, way: "toward" }]; };
+
+test("a sketch is drawn by hand on the page it is seen on: a line that goes on until it closes, a circle, each to the nearest sixteenth; loose sizes are counted, fixed at once, changed by typing, and a shape is placed and taken out", async () => {
+  const who = await person(), p = await open(who), sent = asked(p);
+  await start(p, "By hand", [...held("Block", 6, 4, 1)]);
+  await use(p, "plane");
+  // A flat face seen through the planes is the one that is taken; a plane's own word takes the plane.
+  const m = await middle(p);
+  await p.mouse.move(m.x + 20, m.y + 15);
+  assert.equal(await p.locator(".plane.hot").count(), 0, "the face lights up, not the plane before it");
+  await p.mouse.click(m.x + 20, m.y + 15);
+  await p.locator(".tools.drawing").waitFor();
+  assert.equal(await sides(p), "top", "seen from straight above");
+  await p.keyboard.press("l");
+  const at: [number, number][] = [[-60, 40], [40, 38], [40, -50]]; // the second is a little off level, and is drawn level
+  for (const [x, y] of at) { await p.mouse.move(m.x + x, m.y + y); await p.mouse.click(m.x + x, m.y + y); }
+  await p.mouse.click(m.x + at[0]![0], m.y + at[0]![1]);
+  await p.locator('.floats[data-stage="starts"]').waitFor();
+  assert.equal(await p.locator(".over .shape.closed").count(), 1, "three lines, closed where they began");
+  await p.keyboard.press("Escape");
+  const loose = p.locator(".tools [role=status]");
+  await loose.getByText(/\d+ sizes? loose/).waitFor();
+  await use(p, "lock");
+  await loose.getByText("Sizes set").waitFor();
+  await p.keyboard.press("c");
+  await p.mouse.click(m.x + 130, m.y - 20);
+  await p.mouse.click(m.x + 150, m.y - 20); // where its size box stands: the click still ends the circle
+  await p.keyboard.press("Escape");
+  await size(p, "Across").waitFor();
+  const across = await size(p, "Across").inputValue();
+  assert.match(across, /^(\d+-)?\d+\/(2|4|8|16)$|^\d+$/, `${across} is to the sixteenth`);
+  await size(p, "Across").fill("3/4");
+  await p.keyboard.press("Enter");
+  await size(p, "Place X").fill("4.5");
+  await p.keyboard.press("Enter");
+  await p.waitForFunction(() => document.querySelector<HTMLInputElement>('.floats [aria-label="Place X"]')?.value === "4-1/2");
+  // A size that cannot be read is said and changes nothing.
+  await size(p, "Across").fill("about 2");
+  await p.keyboard.press("Enter");
+  await says(p, /"about 2" is not a size here/);
+  assert.equal(await size(p, "Across").getAttribute("aria-invalid"), "true");
+  await size(p, "Across").fill("3/4");
+  await p.keyboard.press("Enter");
+  await use(p, "finish");
+  await done(p, 3);
+  const sketch = sent.last.at(-1)!, items = Object.values(sketch.items as Record<string, any>);
+  assert.equal(items.filter((i) => i.line).length, 3);
+  assert.equal(items.find((i) => i.circle).d, 0.75);
+  assert.deepEqual([sketch.plane, sketch.at[2]], ["top", 1], "on the face that was clicked");
+  for (const [x, y] of Object.values(sketch.points as Record<string, [number, number]>)) for (const n of [x, y]) near(n * 16, Math.round(n * 16), 1e-6, "every point is on a sixteenth");
+
+  // The circle is taken out by clicking it and pressing Delete; the lines stay. In its size box Delete is only for the number,
+  // and a number half typed is let go of by Esc before the box is.
+  await step(p, "Sketch 1").dblclick();
+  await size(p, "Across").waitFor();
+  const [lines, rim] = await p.locator(".over .shape.closed").evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }));
+  await p.mouse.click(lines!.x + lines!.w / 2, lines!.y + lines!.h);
+  await size(p, "Width").waitFor();
+  await p.mouse.click(rim!.x + rim!.w, rim!.y + rim!.h / 2);
+  await size(p, "Across").waitFor();
+  await p.keyboard.type("9");
+  await p.keyboard.press("Escape");
+  assert.equal(await size(p, "Across").inputValue(), "3/4");
+  await p.keyboard.press("Delete");
+  assert.equal(await p.locator(".over .shape.closed").count(), 2);
+  await p.keyboard.press("Escape");
+  assert.equal(await size(p, "Across").inputValue(), "3/4");
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("Delete");
+  await size(p, "Across").waitFor({ state: "detached" });
+  assert.equal(await p.locator(".over .shape.closed").count(), 1);
+  await who.close();
+});
+
+test("two sizes that fight each other: the last one is refused in words, and everything is as it was", async () => {
+  const who = await person(), p = await open(who);
+  const [outline, pulled] = held("Block", 6, 4, 1) as [{ locks: object }, object];
+  await start(p, "Fight", [{ ...outline, locks: { ...outline.locks, k10: { size: "l1", value: 6 }, k11: { size: "l3", value: 6 } } }, pulled]);
+  await step(p, "Block outline").dblclick();
+  await size(p, "Width").first().fill("5"); // front and back are both set to 6
+  await p.keyboard.press("Enter");
+  await says(p, /does not fit the others, so nothing changed/);
+  assert.equal(await size(p, "Width").first().inputValue(), "6");
+  assert.match((await step(p, "Block outline").textContent())!, /6 x 4/);
+  assert.equal(await p.locator(".doc small").count(), 0, "nothing to save");
+  await who.close();
+});
+
+test("the box beside the part: a gauge, a fraction and a minus sign, join and cut, the arrow pulled by the mouse, and a hole that stops part way; what cannot be done says why and keeps nothing", async () => {
+  const who = await person(), p = await open(who), sent = asked(p);
+  await start(p, "Boxes", [...held("Block", 6, 4, 1), { ...(block("Peg", 2, 2, 1)[0] as object), name: "Spare", at: [0, 0, 1], toward: true }]);
+  await p.keyboard.press("e");
+  await size(p, "Thick").waitFor();
+  await says(p, /^A new part, 1 thick\.$/);
+  await p.keyboard.type("nothing");
+  assert.ok(await p.getByRole("button", { name: "Keep it" }).isDisabled(), "it cannot be kept");
+  await p.keyboard.press("Enter");
+  await says(p, /"nothing" is not a size here/);
+  await size(p, "Thick").fill("1/2");
+  await p.getByRole("button", { name: "Join" }).click();
+  await says(p, /^Adds to Block, 1\/2 thick\.$/);
+  await p.getByRole("button", { name: "Cut", exact: true }).click();
+  await says(p, /^Cuts Block, 1\/2 deep\.$/);
+  const goes = async (op: string, distance: number) => { for (let i = 0; i < 80 && (sent.last.at(-1)?.op !== op || sent.last.at(-1)?.distance !== distance); i++) await p.waitForTimeout(50); const { op: o, distance: d, way } = sent.last.at(-1)!; assert.deepEqual([o, d], [op, distance]); return way; };
+  assert.equal(await goes("cut", 0.5), "away", "a cut goes into the part");
+  assert.equal(sent.last.at(-1)!.into, "Block");
+  await p.getByRole("button", { name: "New part" }).click();
+  assert.equal(await goes("new", 0.5), "toward", "a new part stands on the page");
+  await size(p, "Thick").fill("-1/4");
+  assert.equal(await goes("new", 0.25), "away", "a minus sign turns it round");
+  await size(p, "Thick").fill("1");
+  assert.equal(await goes("new", 1), "toward");
+  // The arrow, pulled: the size follows the hand, to the sixteenth.
+  const hold = p.locator(".over.pull .hold"), b = (await hold.boundingBox())!;
+  await drag(p, { x: b.x + b.width / 2, y: b.y + b.height / 2 }, 0, -40);
+  const pulled = await size(p, "Thick").inputValue();
+  assert.ok(parseFloat(pulled) >= 1 && pulled !== "1", `${pulled}: pulled up is thicker`);
+  assert.match(pulled, /^(\d+-)?\d+\/(2|4|8|16)$|^\d+$/, `${pulled} is to the sixteenth`);
+  await size(p, "Thick").fill("3/4");
+  await p.keyboard.press("Enter");
+  assert.equal((await done(p, 4)).at(-1), "Extrude 1 3/4 thick");
+
+  await p.keyboard.press("e");
+  await says(p, /Every closed sketch is used already/);
+  await p.keyboard.press("h");
+  await size(p, "Deep").fill("1/4");
+  const m = await middle(p);
+  await p.mouse.click(20, m.y + 200); // beside the part: nothing there to drill
+  assert.equal(await p.getByRole("group", { name: "Hole" }).count(), 1);
+  await p.mouse.click(m.x - 20, m.y);
+  await size(p, "X").waitFor();
+  await says(p, /1\/4 deep/);
+  await size(p, "Size").fill("0");
+  assert.ok(await p.getByRole("button", { name: "Keep it" }).isDisabled());
+  await size(p, "Size").fill("1/2");
+  await p.keyboard.press("Enter");
+  await done(p, 6);
+  assert.deepEqual([sent.last.at(-1)!.kind, sent.last.at(-1)!.depth, sent.last.at(-2)!.kind], ["hole", 0.25, "sketch"]);
+  await who.close();
+});
+
+test("the part stays in sight and the view where you left it while the modeller works on a typed size", async () => {
+  const who = await person(), p = await open(who);
+  await start(p, "Still", held("Block", 6, 4, 1));
+  await p.locator(".view canvas").first().focus();
+  for (let i = 0; i < 4; i++) await p.keyboard.press("ArrowRight"); // turned by the person
+  await step(p, "Block").dblclick();
+  await size(p, "Thick").waitFor();
+  await p.waitForTimeout(400);
+  const watch = p.evaluate(async () => {
+    const saw = new Set<string>(), t0 = performance.now(), v = document.querySelector<HTMLElement>(".view")!;
+    while (performance.now() - t0 < 2000) { saw.add(`${v.dataset.shown} ${document.querySelector(".nx .cube path")!.getAttribute("d")!.replace(/\d+\.\d+/g, (n) => Number(n).toFixed(1))}`); await new Promise((d) => requestAnimationFrame(d)); }
+    return [...saw];
+  });
+  await size(p, "Thick").fill("1-1/2");
+  await p.waitForTimeout(700);
+  await size(p, "Thick").fill("2");
+  const saw = await watch;
+  assert.equal(saw.length, 1, `one part and one view all along: ${saw.map((x) => x.slice(0, 40)).join(" / ")}`);
+  assert.match(saw[0]!, /^1 /);
+  await who.close();
+});
+
+test("the timeline: the marker by mouse and by key, a step opened by a double click or its menu, turned off and on, moved, refused a delete that something stands on, and a step this screen does not know opens in the old one", async () => {
+  const who = await person(), p = await open(who), shown = (n: number) => p.locator(`.view[data-shown="${n}"]`).waitFor();
+  await start(p, "Steps", [plate("Floor"), ...held("Block", 6, 4, 1), plate("Lid", [0, 0, 4])]);
+  await shown(3);
+  const marker = p.getByRole("slider", { name: "Built up to here" }), at = () => marker.getAttribute("aria-valuenow");
+  const from = (await marker.boundingBox())!, to = (await step(p, "Floor").boundingBox())!;
+  await drag(p, { x: from.x + from.width / 2, y: from.y + from.height / 2 }, to.x + to.width + 4 - (from.x + from.width / 2), 0);
+  assert.equal(await at(), "1");
+  await shown(1);
+  assert.ok(await step(p, "Lid").evaluate((e) => e.classList.contains("later")), "what comes after stands back");
+  await marker.press("End");
+  assert.equal(await at(), "4");
+  await shown(3);
+
+  const menu = async (name: string, item: string) => { await step(p, name).click({ button: "right" }); await p.getByRole("menu", { name }).getByRole("menuitem", { name: item }).click(); };
+  await menu("Block", "Turn off");
+  await step(p, "Block").getByText("off").waitFor();
+  await shown(2);
+  await step(p, "Block").dblclick();
+  await says(p, /Block is turned off\. Turn it on first/);
+  await menu("Block", "Turn on");
+  await shown(3);
+  await menu("Lid", "Move earlier");
+  assert.deepEqual((await done(p, 4)).map((x) => x.split(" ")[0]), ["Floor", "Block", "Lid", "Block"], "Lid stands before the block now");
+  await menu("Block outline", "Delete");
+  await says(p, /Block is made from Block outline\. Delete that first, or turn Block outline off\./);
+  assert.equal(await p.locator(".rule [data-step]").count(), 4);
+  await menu("Lid", "Rename");
+  await says(p, /Rename comes later/);
+  await menu("Floor", "Roll to here");
+  await shown(1);
+  await menu("Floor", "Roll to the end");
+  await shown(3);
+  await step(p, "Lid").press("Shift+F10");
+  await p.getByRole("menu", { name: "Lid" }).waitFor();
+  await p.keyboard.press("Escape");
+  await step(p, "Lid").click();
+  await p.keyboard.press("Delete");
+  await shown(2);
+  await menu("Floor", "Edit");
+  await p.locator(".app.next").waitFor({ state: "detached" });
+  await p.getByLabel("Name", { exact: true }).waitFor();
+  assert.equal(await p.getByLabel("Name", { exact: true }).inputValue(), "Floor", "the old screen, at that plate");
+  await who.close();
+});
+
+for (const view of SIZES) test(`the small toolbar at ${view.width} x ${view.height}: for a face, a part, a step and a sketch, with its size and only the tools for it, inside the window and clear of every panel`, async () => {
+  const who = await person({ viewport: view }), p = await open(who);
+  await start(p, "Pick", [...held("Block", 6, 4, 1), { ...(block("Peg", 2, 2, 1)[0] as object), name: "Spare", at: [0, 0, 1], toward: true }]);
+  const has = async (name: string, tools: string[], big?: string) => {
+    await small(p).getByText(name, { exact: true }).waitFor();
+    assert.deepEqual(await small(p).locator("[data-tool]").evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.tool)), tools, name);
+    if (big) assert.equal(await small(p).locator(".num").textContent(), big);
+    await tidy(p, name);
+  };
+  const m = await middle(p);
+  await p.mouse.click(m.x + 60, m.y - view.height / 16); // the top of a block stands above the middle of the piece
+  await has("Top of Block", ["plane", "hole", "extrude", "pull", "shell"], "1");
+  await pane(p, "tree").locator(".row .pick").first().click();
+  await has("Block", ["edit", "pattern", "combine", "hide"], "1");
+  await step(p, "Spare").click();
+  await has("Spare", ["edit", "extrude", "off", "del"]);
+  await step(p, "Block").click();
+  await has("Block", ["edit", "pattern", "off", "del"], "1");
+  await small(p).locator(".num").click();
+  await size(p, "Thick").waitFor();
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("Escape");
+  await small(p).waitFor({ state: "detached" });
+  await who.close();
+});
+
+test("a tool that works here and cannot be used yet says what it needs", async () => {
+  const who = await person(), p = await open(who);
+  await start(p, "Nothing yet", [plate("Floor")]);
+  for (const [key, what] of [["e", /This needs a closed sketch first/], ["h", /This needs a solid first/], ["Delete", /Pick a step|first/], ["f", /./]] as const) { await p.keyboard.press(key); await says(p, what); }
+  await who.close();
+});
+
+test("work that was not saved is offered back in the new screen, with the sketch and the part made here", async () => {
+  const who = await person();
+  let p = await open(who);
+  const before = await p.locator(".doc b").textContent(), n = await p.locator(".rule [data-step]").count();
+  await use(p, "plane");
+  await p.getByRole("button", { name: "Draw on the ground plane" }).waitFor();
+  await p.keyboard.press("Enter");
+  await p.locator(".tools.drawing").waitFor();
+  await p.keyboard.press("r");
+  await p.keyboard.type("0"); await p.keyboard.press("Tab"); await p.keyboard.type("0"); await p.keyboard.press("Enter");
+  await p.keyboard.type("5"); await p.keyboard.press("Tab"); await p.keyboard.type("3"); await p.keyboard.press("Enter");
+  await p.locator('.floats[data-stage="starts"]').waitFor();
+  await p.keyboard.press("e");
+  await size(p, "Thick").fill("2");
+  await p.keyboard.press("Enter");
+  await done(p, n + 2);
+  await p.locator(".doc small").waitFor();
+  await p.waitForTimeout(500); // the browser writes it down a moment later
+  await p.close({ runBeforeUnload: false });
+  p = await open(who);
+  assert.equal(await p.locator(".doc b").textContent(), before);
+  assert.equal(await p.locator(".rule [data-step]").count(), n, "as it was saved, until you say so");
+  const offer = p.getByRole("status", { name: "Work that was not saved" });
+  await offer.getByText(/not saved/).waitFor();
+  await tidy(p, "work offered back");
+  await offer.getByRole("button", { name: "Bring them back" }).click();
+  assert.deepEqual((await done(p, n + 2)).slice(-2), ["Sketch 1 5 x 3", "Extrude 1 2 thick"]);
+  await offer.waitFor({ state: "detached" });
+  await who.close();
+});
+
+for (const view of SIZES) test(`the whole job at ${view.width} x ${view.height}: a real piece's laser parts, cut list and rules side by side, and the shop files really made from the saved version`, async () => {
+  const who = await person({ viewport: view }), p = await open(who), item = `Shelf ${view.width}`;
+  await start(p, item, [plate("Shelf", [0, 0, 0.1196], 24, 8), plate("Back", [0, 8, 0], 24, 6, "front"), plate("Spare", [0, 0, 9])]);
+  await step(p, "Spare").click();
+  await p.keyboard.press("Delete");
+  await done(p, 2);
+  await use(p, "job");
+  const tile = (name: string) => p.getByRole("region", { name, exact: true });
+  assert.equal(await tile("Laser").locator("li").count(), 2);
+  assert.equal(await tile("Laser").locator("li svg").count(), 2, "each with its own outline");
+  assert.match((await tile("Drawings").textContent())!, /[Ss]ave/, "a design that is not saved has no files yet");
+  await tidy(p, "the whole job");
+  const tiles = await p.locator(".whole .tile").evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
+  tiles.forEach((a, i) => tiles.slice(i + 1).forEach((b) => assert.ok(Math.min(a[2]!, b[2]!) <= Math.max(a[0]!, b[0]!) || Math.min(a[3]!, b[3]!) <= Math.max(a[1]!, b[1]!), "no tile lies over another")));
+  await tile("Laser").getByRole("button", { name: "Send to the laser" }).click();
+  await says(p, /Sending to a machine comes later/);
+  const model = await box(p, ".t-model");
+  for (const what of [".nx .cube", ".nx .word"]) { const r = await box(p, what); assert.ok(r.x >= model.x && r.y >= model.y && r.x + r.width <= model.x + model.width + 1 && r.y + r.height <= model.y + model.height + 1, `${what} stands on the model, off the tiles`); }
+  await use(p, "files");
+  await p.getByLabel("Your name").fill("Test");
+  await p.getByLabel("Why").fill("Files for the shop");
+  await p.getByRole("button", { name: /^Save as/ }).click();
+  await p.waitForFunction(() => !document.querySelector(".doc small"));
+  if (!await p.locator(".whole").count()) await use(p, "job");
+  await tile("Laser").getByRole("button", { name: "Make the shop files" }).click();
+  await tile("Laser").locator(".names li").first().waitFor({ timeout: 120_000 }); // the server starts a browser of its own to print the drawings
+  const dxf = await tile("Laser").locator(".names li").allTextContents(), pdf = await tile("Drawings").locator(".names li").allTextContents();
+  assert.ok(dxf.length >= 2 && dxf.every((f) => /\.dxf$/i.test(f)), dxf.join());
+  assert.ok(pdf.length >= 1 && pdf.every((f) => /\.pdf$/i.test(f)), pdf.join());
+  const dir = (await tile("Laser").locator(".names + .fine").textContent())!.replace(/^In /, "");
+  for (const f of [...dxf, ...pdf]) assert.ok(fs.statSync(path.join(process.env.IVALDI_DATA!, dir, f)).size > 0, f);
+  await p.getByRole("button", { name: "Model", exact: true }).click();
+  await p.locator(".tools").first().waitFor();
+  await who.close();
+});

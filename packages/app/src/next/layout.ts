@@ -43,6 +43,8 @@ export function layOut(root: HTMLElement, kept: Kept, held: Screen["held"]["curr
   }
   root.style.setProperty("--cube", `${cover.top}px`);
   root.style.setProperty("--right", `${beside}px`);
+  root.style.setProperty("--foot", `${cover.bottom}px`);
+  root.style.setProperty("--room", `${W - cover.left - cover.right}px`);
   view.style.setProperty("--cx", `${(cover.left + W - cover.right) / 2}px`);
   view.style.setProperty("--cy", `${(cover.top + H - cover.bottom) / 2}px`);
   return cover;

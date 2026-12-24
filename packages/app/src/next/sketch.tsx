@@ -34,17 +34,16 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
     for (const [name, f] of all) view.addEventListener(name, f, true);
     return () => { for (const [name, f] of all) view.removeEventListener(name, f, true); };
   }, []);
-  // Esc lets go of the shape half drawn before anything else, and a number typed over the page goes to the first box.
-  useEffect(() => {
-    if (!shape) return;
+  // Esc lets go of the shape half drawn, or the size half typed, before anything else, and a number typed over the page goes to the first box.
+  useLayoutEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && from !== null && !s.pop && !s.finding) { e.stopPropagation(); setFrom(null); setText({}); s.say(null); }
+      if (e.key === "Escape" && (from !== null || Object.keys(text).length) && !s.pop && !s.menu && !s.finding) { e.stopPropagation(); setFrom(null); setText({}); s.say(null); }
       const at = e.target as HTMLElement;
       if (/^[\d.-]$/.test(e.key) && !e.ctrlKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(at.tagName)) document.querySelector<HTMLElement>(".floats .sz")?.focus();
     };
     document.addEventListener("keydown", key, true);
     return () => document.removeEventListener("keydown", key, true);
-  }, [shape, from, s.pop, s.finding]);
+  }, [from, text, s.pop, s.menu, s.finding]);
   if (!k) return null;
 
   const page = flat(k), px = (p: P2) => pixel(lens, at3(page, p)), start = from === null ? null : whereIs(k, from), lines = outlines(k), guides = outlines(k, true);
