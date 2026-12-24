@@ -1,0 +1,250 @@
+import fs from "node:fs";
+import path from "node:path";
+import http from "node:http";
+import net from "node:net";
+import { execFileSync, spawn } from "node:child_process";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+
+const route = "/.ivaldi-desktop-reopen-v1";
+const hex = /^[a-f0-9]{64}$/;
+const recordPattern = /^1 ([a-f0-9]{64}) ([a-f0-9]{64})\n$/;
+const recordSize = 132;
+const loopback = "127.0.0.1";
+const budget = 5000;
+const aclOutputLimit = 2048;
+
+// Paths supplied to this fixed script are checked against the OS-known profile.
+// Inherit existing security and inspect it before putting any key bytes on disk.
+const checkAcl = Buffer.from(String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$local = [Environment]::GetFolderPath('LocalApplicationData')
+$profile = [Environment]::GetFolderPath('UserProfile')
+if (!$local -or !$profile -or $local -cne $env:LOCALAPPDATA -or
+    $local -cne [IO.Path]::Combine($profile, 'AppData', 'Local') -or
+    $local -notmatch '^[A-Za-z]:\\') { exit 1 }
+if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($local)).DriveType -ne 'Fixed') { exit 1 }
+$directory = Join-Path $local 'IvaldiCAD-Desktop'
+$leaf = $env:IVALDI_DESKTOP_ACL_LEAF
+if ($leaf -and $leaf -cnotmatch '^\d{1,5}(\.stage-[a-f0-9]{64})?$') { exit 1 }
+$self = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$trusted = @($self, 'S-1-5-18', 'S-1-5-32-544')
+$ancestorOwners = $trusted + 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
+function Check([string]$p, [bool]$private, [bool]$file) {
+  $item = Get-Item -Force -LiteralPath $p
+  if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+      $item.PSIsContainer -eq $file) { exit 1 }
+  $acl = Get-Acl -LiteralPath $p
+  $raw = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
+  if ($null -eq $raw.DiscretionaryAcl -or $raw.Owner.Value -notin $ancestorOwners -or
+      ($private -and $raw.Owner.Value -ne $self)) { exit 1 }
+  foreach ($ace in $raw.DiscretionaryAcl) {
+    if ($ace.AceType -eq 'AccessDenied') { continue }
+    if ($ace.AceType -ne 'AccessAllowed') { exit 1 }
+    if ($ace.SecurityIdentifier.Value -in $trusted) { continue }
+    if ($private) { exit 1 }
+    if ([int]$ace.AceFlags -band [int][Security.AccessControl.AceFlags]::InheritOnly) { continue }
+    # Only read/execute ancestor rights. A grant to add directories to a volume
+    # root cannot change or remove the existing chain to the profile.
+    $allowed = 0x001200a9
+    if ($p -eq [IO.Path]::GetPathRoot($p)) { $allowed = $allowed -bor 4 }
+    if ($ace.AccessMask -band (-bnot $allowed)) { exit 1 }
+  }
+}
+for ($p = $local; $p; $p = [IO.Path]::GetDirectoryName($p)) {
+  Check $p ($p -eq $local) $false
+}
+if ($env:IVALDI_DESKTOP_ACL_MODE -ne 'parent') {
+  Check $directory $true $false
+}
+if ($leaf) { Check (Join-Path $directory $leaf) $true $true }
+[Console]::Write('ok')
+`, "utf16le").toString("base64");
+
+function directory() {
+  const local = process.env.LOCALAPPDATA;
+  if (!local || !/^[a-z]:\\/i.test(local) || path.normalize(local) !== local) throw new Error("Invalid local profile");
+  return path.join(local, "IvaldiCAD-Desktop");
+}
+
+function contains(parent, child) {
+  const relative = path.relative(parent, child);
+  return !relative || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep));
+}
+
+function aclCommand(leaf, mode, timeout) {
+  const system = process.env.SystemRoot;
+  if (!system || !/^[a-z]:\\/i.test(system)) throw new Error("Invalid Windows system root");
+  const executable = path.join(system, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return [executable, ["-NoProfile", "-NonInteractive", "-EncodedCommand", checkAcl], {
+    env: { ...process.env, IVALDI_DESKTOP_ACL_LEAF: leaf, IVALDI_DESKTOP_ACL_MODE: mode },
+    // PowerShell diagnostics can contain private paths. Capture only its verdict.
+    windowsHide: true, timeout, stdio: ["ignore", "pipe", "ignore"],
+  }];
+}
+
+async function verifyAcl(leaf = "", mode = "", timeout = budget) {
+  const child = spawn(...aclCommand(leaf, mode, timeout));
+  const chunks = [];
+  let bytes = 0;
+  const verified = await new Promise(resolve => {
+    child.stdout.on("data", chunk => {
+      bytes += chunk.length;
+      if (bytes > aclOutputLimit) child.kill();
+      else chunks.push(chunk);
+    });
+    child.once("error", () => resolve(false));
+    child.once("close", code => resolve(code === 0 && bytes <= aclOutputLimit &&
+      Buffer.concat(chunks, bytes).toString("utf8") === "ok"));
+  });
+  if (!verified) throw new Error("Unverified launcher directory");
+}
+
+function readRecord(file) {
+  const st = fs.lstatSync(file);
+  if (!st.isFile() || st.nlink !== 1 || st.size !== recordSize) throw new Error("Invalid launcher record");
+  const fd = fs.openSync(file, "r");
+  try {
+    const opened = fs.fstatSync(fd);
+    if (!opened.isFile() || opened.nlink !== 1 || opened.size !== recordSize ||
+        st.ino !== opened.ino || st.dev !== opened.dev || st.ino === 0) throw new Error("Invalid launcher record");
+    const bytes = Buffer.alloc(recordSize + 1);
+    if (fs.readSync(fd, bytes, 0, bytes.length, 0) !== recordSize) throw new Error("Invalid launcher record");
+    const fields = recordPattern.exec(bytes.subarray(0, recordSize).toString("latin1"));
+    if (!fields || fields[0].length !== recordSize) throw new Error("Invalid launcher record");
+    return { generation: fields[1], key: fields[2] };
+  } finally { fs.closeSync(fd); }
+}
+
+function sameRecord(a, b) {
+  return a.generation === b.generation && a.key === b.key;
+}
+
+export async function publish(port, roots, verifyBound) {
+  const dir = directory();
+  for (const root of roots) {
+    if (root && (contains(root, dir) || contains(dir, root))) throw new Error("Launcher record overlaps storage");
+  }
+  const leaf = String(port);
+  const file = path.join(dir, leaf);
+  const generation = randomBytes(32).toString("hex");
+  const key = randomBytes(32).toString("hex");
+  const stage = leaf + ".stage-" + generation;
+  const stagingFile = path.join(dir, stage);
+  await verifyAcl("", "parent");
+  try { fs.mkdirSync(dir); } catch (e) { if (e.code !== "EEXIST") throw e; }
+  await verifyAcl();
+  let present = true;
+  try { fs.lstatSync(file); } catch (e) { if (e.code !== "ENOENT") throw e; present = false; }
+  if (present) {
+    await verifyAcl(leaf);
+    readRecord(file);
+  }
+  const fd = fs.openSync(stagingFile, "wx");
+  try {
+    try {
+      await verifyAcl(stage);
+      verifyBound();
+      const st = fs.fstatSync(fd);
+      if (!st.isFile() || st.nlink !== 1 || st.size !== 0) throw new Error("Invalid launcher staging file");
+      fs.writeFileSync(fd, `1 ${generation} ${key}\n`);
+      fs.fsyncSync(fd);
+    } finally { fs.closeSync(fd); }
+    verifyBound();
+    fs.renameSync(stagingFile, file);
+    // Keep dispatch paused between publication and verification of the final leaf.
+    const [executable, args, options] = aclCommand(leaf, "", budget);
+    if (execFileSync(executable, args, { ...options, maxBuffer: aclOutputLimit, encoding: "utf8" }) !== "ok") {
+      throw new Error("Unverified launcher record");
+    }
+    if (!sameRecord({ generation, key }, readRecord(file))) throw new Error("Launcher record changed");
+  } finally {
+    try { fs.unlinkSync(stagingFile); } catch (e) { if (e.code !== "ENOENT") throw e; }
+  }
+  return { generation, key, file };
+}
+
+function proof(record, nonce, port, clientPort, roots) {
+  return createHmac("sha256", Buffer.from(record.key, "hex")).update(JSON.stringify([
+    "ivaldi-desktop-reopen-v1", record.generation, nonce, loopback, port, loopback, clientPort, roots,
+  ])).digest();
+}
+
+export function handleProof(req, res, record, port, liveRoots) {
+  if (req.url !== route) return false;
+  const headers = req.headersDistinct;
+  const [nonce] = headers["ivaldi-nonce"] ?? [];
+  const socket = req.socket;
+  let answer;
+  if (record && req.method === "GET" && headers.host?.length === 1 && headers.host[0] === `${loopback}:${port}` &&
+      !headers.origin && !headers["content-length"] && !headers["transfer-encoding"] &&
+      headers["ivaldi-nonce"]?.length === 1 && hex.test(nonce) && req.rawHeaders.join("").length <= 2048 &&
+      socket.localAddress === loopback && socket.remoteAddress === loopback && socket.localPort === port) {
+    try {
+      const roots = liveRoots();
+      if (roots && sameRecord(record, readRecord(record.file))) answer = proof(record, nonce, port, socket.remotePort, roots);
+    } catch { /* Unverified listeners never answer a challenge. */ }
+  }
+  res.writeHead(answer ? 200 : 404, { "Content-Length": answer?.length ?? 0, "Cache-Control": "no-store", Connection: "close" });
+  res.end(answer);
+  return true;
+}
+
+function challenge(port, record, roots, timeout) {
+  const nonce = randomBytes(32).toString("hex");
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: loopback, port, path: route, maxHeaderSize: 2048,
+      createConnection: () => net.connect({ host: loopback, port, family: 4 }),
+      signal: AbortSignal.timeout(Math.min(timeout, 1000)),
+      headers: { "Ivaldi-Nonce": nonce, Connection: "close" },
+    }, res => {
+      const socket = res.socket;
+      const expected = proof(record, nonce, port, socket.localPort, roots);
+      let answer = Buffer.alloc(0);
+      if (res.statusCode !== 200 || res.headersDistinct["content-length"]?.length !== 1 ||
+          res.headers["content-length"] !== "32" || res.headers["transfer-encoding"] ||
+          socket.localAddress !== loopback || socket.remoteAddress !== loopback || socket.remotePort !== port) {
+        res.destroy();
+        resolve(false);
+        return;
+      }
+      res.on("error", reject);
+      res.on("data", chunk => {
+        if (answer.length + chunk.length > expected.length) {
+          res.destroy();
+          resolve(false);
+        } else answer = Buffer.concat([answer, chunk]);
+      });
+      res.on("end", () => resolve(answer.length === expected.length && timingSafeEqual(answer, expected)));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+export async function verifyListener(port, liveRoots) {
+  const leaf = String(port);
+  const file = path.join(directory(), leaf);
+  const deadline = performance.now() + budget;
+  const remaining = () => {
+    const ms = Math.floor(deadline - performance.now());
+    if (ms <= 0) throw new Error("Launcher verification timed out");
+    return ms;
+  };
+  for (;;) {
+    remaining();
+    try { fs.lstatSync(file); break; } catch (e) { if (e.code !== "ENOENT") throw e; }
+    await delay(100);
+  }
+  await verifyAcl(leaf, "", remaining());
+  const record = readRecord(file);
+  const roots = liveRoots();
+  if (!roots || !await challenge(port, record, roots, remaining())) return false;
+  await verifyAcl(leaf, "", remaining());
+  const current = liveRoots();
+  return !!current && sameRecord(record, readRecord(file)) &&
+    await challenge(port, record, current, remaining()) &&
+    !!liveRoots() && sameRecord(record, readRecord(file));
+}

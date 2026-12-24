@@ -4,10 +4,11 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { timeline } from "./timeline.ts";
 import { solidsOf } from "./solids.ts";
-import { SCHEMA, checkSketch, type DrawnSketch, type DrawnStep, bar, bedPlatform, checkDesign, consoleCase, Refusal, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
-import { dataDir, hashOf, history, jobName, journalFile, readJournal, type Entry } from "./journal.ts";
+import { SCHEMA, checkSketch, type DrawnSketch, type DrawnStep, bar, bedPlatform, checkDesign, consoleCase, Refusal, safeName, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
+import { dataDir, hashOf, history, jobName, journalFile, listenerFolders, readJournal, type Entry, type StorageFolders } from "./journal.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const DIST = path.join(ROOT, "packages/app/dist");
@@ -235,6 +236,7 @@ export function handler(req: http.IncomingMessage, res: http.ServerResponse): vo
 function answer(req: http.IncomingMessage, res: http.ServerResponse): void {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (req.method === "POST" && url.pathname === "/api/save") { save(req, res); return; }
+  if (req.method === "POST" && url.pathname === "/api/save/v2") { save(req, res, true); return; }
   if (req.method === "POST" && url.pathname === "/api/compare") { compare(req, res); return; }
   if (req.method === "POST" && url.pathname === "/api/solve") { solveReq(req, res); return; }
   if (req.method === "POST" && url.pathname === "/api/timeline") { timelineReq(req, res); return; }
@@ -308,11 +310,23 @@ function fromThisApp(req: http.IncomingMessage, res: http.ServerResponse, what: 
   return true;
 }
 
-async function save(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+async function save(req: http.IncomingMessage, res: http.ServerResponse, removing = false): Promise<void> {
+  let writeStarted = false;
   try {
     if (!fromThisApp(req, res, "Saving")) return;
-    let o: { from?: unknown; params?: unknown; drawn?: unknown; sizes?: unknown; by?: unknown; why?: unknown; first?: unknown; as?: unknown };
-    try { o = JSON.parse(await body(req, 1 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a design to save (it is not JSON)."); }
+    let raw: string;
+    let o: { from?: unknown; params?: unknown; drawn?: unknown; sizes?: unknown; by?: unknown; why?: unknown; first?: unknown; as?: unknown; removeParams?: unknown };
+    try {
+      raw = await body(req, 1 << 20);
+      o = JSON.parse(raw) as typeof o;
+    } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a design to save (it is not JSON)."); }
+    if (!o || typeof o !== "object" || Array.isArray(o)) throw new Refusal("That was not a design to save.");
+    if (Object.hasOwn(o, "clearedParams") || (!removing && Object.hasOwn(o, "removeParams"))) {
+      throw new Refusal("This Save request has override removals in the wrong format.");
+    }
+    if (removing && (Object.hasOwn(o, "first") || Object.hasOwn(o, "as"))) {
+      throw new Refusal("An override can only be removed when saving a new version of an existing design.");
+    }
     const by = typeof o.by === "string" ? o.by.trim() : "", why = typeof o.why === "string" ? o.why.trim() : "";
     if (!by || !why) throw new Refusal("Say who is saving and why, in a few words: every version goes in the job record with both.");
     if (!o.params || typeof o.params !== "object" || Array.isArray(o.params)) throw new Refusal("There are no changed settings to save.");
@@ -344,14 +358,25 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse): Promis
     // A plate made from a sketch is saved only when the sketch is fully sized (the WASM loads only if there is such a plate).
     if (Array.isArray(o.drawn) && o.drawn.some((d) => d && typeof d === "object" && "sketch" in d)) o.drawn = await (await import("@gerarden-cad/solver")).checkSketchesSized(o.drawn as DrawnStep[]);
     const prior = first ? undefined : interveningRevision(old);
-    const a = cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, { folder: cli.designFolder(old), ...(first ? { first } : {}) }, o.drawn, o.sizes as never);
+    const a = cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, {
+      folder: cli.designFolder(old), ...(first ? { first } : {}),
+    }, o.drawn, o.sizes as never, removing ? {
+      removeParams: o.removeParams,
+      onWrite: () => { writeStarted = true; },
+    } : undefined);
     const { file, ...rest } = a.json;
     const intervening = prior && a.json.from === old.version && confirmedSave(old, a.json.design, prior)
       ? prior.latest : undefined;
-    json(res, 200, { ok: true, ...rest, ...(intervening ? { intervening } : {}), saved: path.relative(dataDir(), String(file)).split(path.sep).join("/"), text: a.text });
+    const receipt = removing ? { requestSha256: createHash("sha256").update(raw).digest("hex"), sourceSha256: hashOf(old) } : undefined;
+    json(res, 200, { ok: true, ...rest, ...(intervening ? { intervening } : {}), saved: path.relative(dataDir(), String(file)).split(path.sep).join("/"), text: a.text, ...(receipt ? { receipt } : {}) });
   } catch (e) {
-    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
-    else { console.error(`Ivaldi CAD server: a save failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The save failed on this computer; nothing was written. Try again; if it keeps happening, tell Dave." }); }
+    if (e instanceof Refusal && !writeStarted) json(res, 400, { ok: false, refusal: e.message });
+    else {
+      console.error(`Ivaldi CAD server: a save failed: ${(e as Error)?.message ?? String(e)}`);
+      json(res, 500, { ok: false, refusal: removing
+        ? "The server could not confirm that the design and job record were saved."
+        : "The save failed on this computer; nothing was written. Try again; if it keeps happening, tell Dave." });
+    }
   }
 }
 
@@ -465,6 +490,18 @@ async function shop(req: http.IncomingMessage, res: http.ServerResponse): Promis
       const shopDir = path.join(dataDir(), "shop");
       // Made by the shop tool in its own process and waited for, so the server answers everyone else meanwhile.
       const a = await cli.shopFilesAsync([path.join(dataDir(), ...entry.saved.split("/")), "--drawn", by, "--why", why, "--out", shopDir]);
+      if ("recordingFailedIn" in a.json) {
+        // The CLI checked the name as a single segment. Confirm it belongs to this job and is a directory on disk.
+        const folder = a.json.recordingFailedIn;
+        const job = safeName(`${entry.design.customer} ${entry.design.job}`);
+        if (typeof folder !== "string" || folder.slice(0, folder.lastIndexOf(" - Run ")) !== job ||
+            !fs.lstatSync(shopDir, { throwIfNoEntry: false })?.isDirectory() ||
+            !fs.lstatSync(path.join(shopDir, folder), { throwIfNoEntry: false })?.isDirectory()) {
+          throw new Error("The shop files tool did not identify a finalized run folder for this job.");
+        }
+        json(res, 500, { ok: false, recordingFailedIn: `shop/${folder}` }); // CAD: HTTP status
+        return;
+      }
       const j = a.json as { dir: string; files: string[]; notes: string[]; backup: { ok: boolean; message: string } };
       json(res, 200, { ok: true, dir: path.relative(dataDir(), j.dir).split(path.sep).join("/"), files: j.files, notes: j.notes, backup: j.backup, text: a.text });
     } finally { busy.shop = false; }
@@ -508,8 +545,13 @@ async function render(req: http.IncomingMessage, res: http.ServerResponse): Prom
   }
 }
 
-export function start(port = 5178): Promise<http.Server> {
-  const s = http.createServer(handler);
+export function start(port = 5178, folders?: StorageFolders,
+  desktopGate?: (req: http.IncomingMessage, res: http.ServerResponse) => boolean): Promise<http.Server> {
+  const s = http.createServer((req, res) => {
+    if (desktopGate?.(req, res)) return;
+    if (folders) listenerFolders.run(folders, handler, req, res);
+    else handler(req, res);
+  });
   // A fault on the server or on one connection is reported, never a crash.
   s.on("clientError", (err, socket) => { if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); else socket.destroy(err); });
   return new Promise((ok, no) => {

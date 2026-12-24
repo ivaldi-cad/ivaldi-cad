@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Design } from "@gerarden-cad/core/design";
 import { Sketcher, nextSketchName, startSketch } from "../sketcher.tsx";
 import { sketchesOf, type DrawnStep } from "@gerarden-cad/core/drawn";
@@ -12,6 +13,56 @@ import { editor } from "../boxes.tsx";
 import { Checks, Cut } from "../panels/lists.tsx";
 import type { Ctx } from "../state.tsx";
 import { FILL_IN } from "../state.tsx";
+import { catalogueVersions, RETRY_WARNING, type CatalogueVersion, type UnconfirmedSave } from "../save.ts";
+
+function SaveUnconfirmed({ attempt }: { attempt: UnconfirmedSave }) {
+  const [inspection, setInspection] = useState<{ attempt: UnconfirmedSave; result: "loading" | "error" | CatalogueVersion[] }>();
+  const panel = useRef<HTMLElement>(null);
+  const result = inspection?.attempt === attempt ? inspection.result : undefined;
+  const { target, sourceVersion } = attempt;
+  useLayoutEffect(() => {
+    if (!result || result === "loading") return;
+    const focused = document.activeElement;
+    const section = panel.current;
+    const aside = section?.closest("aside");
+    if (!section || !aside || !(focused instanceof HTMLElement) || !aside.contains(focused) ||
+        section.compareDocumentPosition(focused) !== Node.DOCUMENT_POSITION_FOLLOWING) return;
+    // The result can push a control below the scrollport while the user is on it.
+    const control = focused.getBoundingClientRect();
+    const clip = aside.getBoundingClientRect();
+    if (control.bottom + 3 > Math.min(clip.bottom, innerHeight)) { // CAD: 3 CSS px for the 2px focus-visible outline plus its 1px offset (style.css)
+      focused.scrollIntoView({ block: "center", inline: "nearest" });
+    }
+  }, [result]);
+  async function inspect() {
+    if (!target || result === "loading") return;
+    setInspection({ attempt, result: "loading" });
+    let outcome: "error" | CatalogueVersion[];
+    try {
+      const response = await fetch("/api/designs", { cache: "no-store" });
+      if (!response.ok) throw new Error("Catalogue unavailable");
+      outcome = catalogueVersions(await response.json(), target);
+    } catch { outcome = "error"; }
+    setInspection((current) => current?.attempt === attempt ? { attempt, result: outcome } : current);
+  }
+  return <section ref={panel} class="save-unconfirmed" aria-label="Unconfirmed Save">
+    <p role="alert">Save unconfirmed. The app did not receive a readable Save reply. Your edits and Save details were kept. {RETRY_WARNING}</p>
+    {target ? <>
+      <p>Submitted for {target.customer} / {target.job} / {target.item}.</p>
+      <button type="button" aria-disabled={result === "loading" || undefined} onClick={inspect}>Inspect catalogue</button>
+      {result === "loading" && <p role="status">Checking the catalogue…</p>}
+      {result === "error" && <p role="status">The app could not read the catalogue. You can check again or decide whether to Save again.</p>}
+      {Array.isArray(result) && <div role="status">
+        {result.length ? <><p>Versions listed at the time of the check</p>
+          <ul>{result.map(({ version, saved }) => <li key={saved}>{version} - {saved}</li>)}</ul>
+        </> : <p>The catalogue listed no saved versions for this target.</p>}
+        {sourceVersion && !result.some((entry) => entry.saved === sourceVersion.saved && entry.version === sourceVersion.version) &&
+          <p>The open source version is missing from this response. The catalogue may be stale or incomplete.</p>}
+        <p>The catalogue cannot confirm whether this Save went through.</p>
+      </div>}
+    </> : <p>Catalogue inspection is unavailable because the submitted target could not be identified.</p>}
+  </section>;
+}
 
 export function Side({ c }: { c: Ctx }) {
   const { backTo, base, buildError, changes, commit, cutLine, draft, drawButton, drawHeld, drawnChanged, error, faceThen, facing, firstSave, focusLater, form, frameEd, frameMade, hover, info, isNewEd, loadTemplates, mayDrop, memberEd, memberOthers, members, membersChanged, model, openMember, openPlate, part, plateEd, plates, refused, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setDraft, setDrawnDraft, setFacing, setForm, setFrameEd, setMeasuring, setMemberEd, setPlateEd, setSelected, setSizesDraft, setStarting, setTab, shownDesign, sizesChanged, sketches, sketchesChanged, startFor, startScratch, starting, tab, tabs, takeOut, templatesErr, undoAll, upFrame, upMember, upPlate, workerErr } = c;
@@ -43,6 +94,7 @@ export function Side({ c }: { c: Ctx }) {
           {durableDraft && <p role="status" data-draft-checkpoint={durableDraft}>Draft checkpoint saved in this browser.</p>}
           {draftUnavailable && <p role="status">Durable draft protection is unavailable in this browser.</p>}
           {draftCleanupError && <p class="error" role="alert">{draftCleanupError}</p>}
+          {c.unconfirmedSave && <SaveUnconfirmed attempt={c.unconfirmedSave} />}
           {(error || buildError || workerErr) && <p class="error" role="alert">{error || workerErr || buildError}</p>}
           {templatesErr && <p class="error" role="alert">The list of templates could not be loaded, so settings are missing. <button onClick={loadTemplates}>Try again</button></p>}
           {base && tab === "params" && <Params info={info} params={base.params ?? {}}
