@@ -18,6 +18,7 @@
 // Z up from the panel's bottom edge.
 import { Refusal, type Build } from "../design.ts";
 import { v } from "../constants.ts";
+import { live } from "../rules/active.ts";
 import { decimal, fraction } from "../units.ts";
 import { cross, placement, type Box, type EndCut, type Finish, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { stock } from "../stock.ts";
@@ -32,24 +33,24 @@ export const DEFAULTS = { label: "Wall Panel", finish: "raw-permalac", panel_woo
 const TUBE = 2;
 /** The angle frame's flange behind the face (the doc: "flange recessed 1" from the face"). */
 const RECESS = 1;
-import { KEYHOLE_PLATE, PLATE, PLATES, STUD_OC } from "./keyhole.ts";
+import { KEYHOLE_PLATE, PLATE, PLATES, studOc } from "./keyhole.ts";
 export { KEYHOLE_PLATE };
 
 export interface Params { W: number; H: number; label: string; finish: Finish; panel_wood: string }
 
 /** The narrowest panel: two keyhole plates 16 apart on studs, each clear of the frame's mitred corners. */
-export const MIN_W = (PLATES - 1) * STUD_OC + PLATE + 2 * TUBE;
+export const minW = (): number => (PLATES - 1) * studOc() + PLATE + 2 * TUBE;
 /** The widest panel (QA 2026-12-09, M16): its two straps run the opening less 3/8 (R36) and are cut from the 58 strap blank (R16). */
-export const MAX_W = v("STRAP_BLANK") + 2 * TUBE + v("STRAP_UNDER");
+export const maxW = (): number => v("STRAP_BLANK") + 2 * TUBE + v("STRAP_UNDER");
 /** The shortest panel: its wood (the opening less 5/8) must hold a strap at the top and one at the bottom (R36). */
-export const MIN_H = 2 * TUBE + v("PANEL_UNDER") + 2 * v("STRAP_W");
+export const minH = (): number => 2 * TUBE + v("PANEL_UNDER") + 2 * v("STRAP_W");
 /** The tallest panel: its side tubes are cut whole from a 24 ft stick (R16). */
-export const MAX_H = v("STICK_LENGTH");
+export const maxH = (): number => v("STICK_LENGTH");
 /** Each setting's house range (QA 2026-12-09, M16): every limit is one the build or its checks hold it to. */
-export const LIMITS: Readonly<Record<string, string>> = {
-  W: `at least ${fraction(MIN_W)}" (two keyhole plates ${STUD_OC}" apart, clear of the mitred corners), at most ${fraction(MAX_W)}" (its straps within the ${fraction(v("STRAP_BLANK"))}" strap blank, R36, R16)`,
-  H: `at least ${fraction(MIN_H)}" (the wood holds a strap at its top and bottom, R36), at most ${fraction(MAX_H)}" (the side tubes are cut whole from a 24 ft stick, R16)`,
-};
+export const LIMITS: Readonly<Record<string, string>> = live(() => ({
+  W: `at least ${fraction(minW())}" (two keyhole plates ${studOc()}" apart, clear of the mitred corners), at most ${fraction(maxW())}" (its straps within the ${fraction(v("STRAP_BLANK"))}" strap blank, R36, R16)`,
+  H: `at least ${fraction(minH())}" (the wood holds a strap at its top and bottom, R36), at most ${fraction(maxH())}" (the side tubes are cut whole from a 24 ft stick, R16)`,
+}));
 
 export function readParams(p: Record<string, unknown>): Params {
   for (const k of Object.keys(p)) if (!(PARAMS as readonly string[]).includes(k)) throw new Refusal(`A wall panel has no setting called "${k}". Its settings: ${PARAMS.join(", ")}.`);
@@ -60,13 +61,13 @@ export function readParams(p: Record<string, unknown>): Params {
   };
   const W = num("W"), H = num("H");
   // Two plates 16 apart, centred, each clear of the mitred corners (on the top tube's straight run).
-  if (W < MIN_W - 1e-9) throw new Refusal(`A wall panel is at least ${fraction(MIN_W)}" wide: its two keyhole plates go ${STUD_OC}" apart on studs, each clear of the frame's mitred corners.`);
-  if (W > MAX_W + 1e-9) {
-    throw new Refusal(`A wall panel is at most ${fraction(MAX_W)}" wide: its two straps run the width less ${fraction(2 * TUBE + v("STRAP_UNDER"))}" and are cut from the ${fraction(v("STRAP_BLANK"))}" strap blank (R36, R16); ${fraction(W)}" is wider.`);
+  if (W < minW() - 1e-9) throw new Refusal(`A wall panel is at least ${fraction(minW())}" wide: its two keyhole plates go ${studOc()}" apart on studs, each clear of the frame's mitred corners.`);
+  if (W > maxW() + 1e-9) {
+    throw new Refusal(`A wall panel is at most ${fraction(maxW())}" wide: its two straps run the width less ${fraction(2 * TUBE + v("STRAP_UNDER"))}" and are cut from the ${fraction(v("STRAP_BLANK"))}" strap blank (R36, R16); ${fraction(W)}" is wider.`);
   }
   // The wood (the opening less 5/8) must hold its two straps (R36).
-  if (H < MIN_H - 1e-9) throw new Refusal(`A wall panel is at least ${fraction(MIN_H)}" tall: its wood must hold a strap at the top and one at the bottom (R36).`);
-  if (H > MAX_H + 1e-9) throw new Refusal(`A wall panel is at most ${fraction(MAX_H)}" tall: its side tubes are cut whole from a 24 ft stick (R16); ${fraction(H)}" is taller.`);
+  if (H < minH() - 1e-9) throw new Refusal(`A wall panel is at least ${fraction(minH())}" tall: its wood must hold a strap at the top and one at the bottom (R36).`);
+  if (H > maxH() + 1e-9) throw new Refusal(`A wall panel is at most ${fraction(maxH())}" tall: its side tubes are cut whole from a 24 ft stick (R16); ${fraction(H)}" is taller.`);
   const label = p.label ?? DEFAULTS.label;
   if (typeof label !== "string" || !label.trim()) throw new Refusal(`"label" is the name the parts carry, for example "Dart Panel".`);
   const finish = p.finish ?? DEFAULTS.finish;
@@ -145,7 +146,7 @@ export function build(params: Record<string, unknown>): Build {
   }
 
   // ---- hanging: keyhole plates welded to the back of the top tube, 16 apart on studs and centred; pads on the bottom tube
-  const xs = Array.from({ length: PLATES }, (_, k) => P.W / 2 + (k - (PLATES - 1) / 2) * STUD_OC);
+  const xs = Array.from({ length: PLATES }, (_, k) => P.W / 2 + (k - (PLATES - 1) / 2) * studOc());
   const back = (x: number, zb: number): Box => [x - PLATE / 2, x + PLATE / 2, TUBE, TUBE + t11, zb, zb + PLATE];
   xs.forEach((x, k) => {
     const plate: SheetPart = {
@@ -166,7 +167,7 @@ export function build(params: Record<string, unknown>): Build {
   const notes = [
     `Wall panel ${fraction(P.W)} W x ${fraction(P.H)} H x ${fraction(TUBE + t11)} off the wall; 2x2 16 ga tube frame mitred 45/45; angle frame ${fraction(a1 - a0)} x ${fraction(z1 - z0)} with its flange ${fraction(RECESS)}" back from the face.`,
     `Panel: ${fraction(pa1 - pa0)} x ${fraction(pz1 - pz0)} ${plankName.toLowerCase()} (angle OD - 5/8), ${boardWidths(pa1 - pa0).map(fraction).join(" + ")}, grain vertical; two straps ${fraction(len)}, flush with its top and bottom edges (R36).`,
-    `Hangs on ${PLATES} keyhole plates ${STUD_OC}" apart (at x ${xs.map(fraction).join(" and ")}), 3/8 lags in studs by the installer; ${PLATES} pads on the bottom tube.`,
+    `Hangs on ${PLATES} keyhole plates ${studOc()}" apart (at x ${xs.map(fraction).join(" and ")}), 3/8 lags in studs by the installer; ${PLATES} pads on the bottom tube.`,
   ];
   return { parts, notes };
 }
