@@ -211,5 +211,11 @@
  "tests/test-runner.test.mjs": 7,
  "tests/ts-cache.test.mjs": 1,
  "tests/typecheck-coverage.test.mjs": 1,
- "packages/server/test/beds.test.ts": 10
+ "packages/server/test/beds.test.ts": 10,
+ "packages/solver/test/errors.e51-loose.test.ts": 2,
+ "packages/solver/test/errors.e51-proof.test.ts": 14,
+ "packages/solver/test/errors.e55.test.ts": 3,
+ "packages/core/test/errors.e39-hair-gap.test.ts": 1,
+ "packages/shop/test/errors.e39.test.ts": 1,
+ "packages/app/test/errors.e55-drag.browser.test.ts": 8
 }
