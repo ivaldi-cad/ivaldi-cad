@@ -115,10 +115,8 @@ function equations(s: DrawnSketch) {
 const FLAT = 1e-6, SURE = 1e-3, CLEAR = 1e-2; // CAD: inches for an inch
 /** Beside a move of one inch, less than this is none. */
 const STILL = 1e-9; // CAD: inches
-/** The most of the shortest line or radius there that settling may go. */
-const SHARE = 0.1; // CAD: a share
 /** The engine stops a hair from right, and on a line this short that hair is a good part of its length: then only plain locks prove a thing, those that name fewer unknowns than this (across, up, middle). */
-const THIN = 1e-3, PLAIN = 4; // CAD: inches, and a count
+const THIN = 1e-2, PLAIN = 4; // CAD: inches, and a count
 /** How far a solved lock may be from its number, and the farthest settling may go. */
 const HAIR = 5e-5, NEAR = 1e-3; // CAD: inches
 /** Settling: the goes it gets, how many of them may gain next to nothing before it stops, and what is as good as nothing left. */
@@ -333,8 +331,8 @@ export function whatMoves(s: DrawnSketch): { dof: number; loose: string[]; touch
   let dof = 0, touch = false;
   for (const { us, locks } of groups([...x0.keys()], kept)) {
     const g = new Group(us, x0), engine = g.stand(), sure = g.work(locks, SURE).map((w) => w.k);
-    const short = Math.min(...us.map((u) => room[u]!)), plain = locks.filter((k) => k.on.length < PLAIN);
-    if (short < THIN && plain.length < locks.length) {
+    const plain = locks.filter((k) => k.on.length < PLAIN);
+    if (us.some((u) => room[u]! < THIN) && plain.length < locks.length) {
       const held = g.still(plain, FLAT, random);
       for (const u of us) if (!held.includes(u)) moves.add(u);
       dof += Math.max(1, g.n - sure.length);
@@ -344,7 +342,7 @@ export function whatMoves(s: DrawnSketch): { dof: number; loose: string[]; touch
     // A lock that touches is off its mark by the square of how far the sketch is from touching, so its slope there is no more than this.
     // A number typed to a few places can miss what the other locks say by a hair and still solve: then each keeps what it is now.
     for (const k of locks) { const now = k.f(x0); if (Math.abs(k.goal - now) > HAIR * k.big) k.was = now; }
-    let flat = Math.max(FLAT, 10 * Math.sqrt(g.settle(sure, locks.filter((k) => !sure.includes(k)), Math.min(NEAR, SHARE * short)))); // CAD: 5 at a line 1/16 long, doubled
+    let flat = Math.max(FLAT, 10 * Math.sqrt(g.settle(sure, locks.filter((k) => !sure.includes(k)), NEAR))); // CAD: 5 at a line 1/16 long, doubled
     // Not settled: back to where the engine left it, where no lock is known to be without a slope, so none can hold by its bend.
     if (flat > SURE) { engine(); for (const k of locks) k.was = k.f(x0); flat = 0; }
 

@@ -125,6 +125,18 @@ test("E51: a point that slides on a line is loose where the solver stops a littl
   assert.deepEqual(held, { p9: 0, p8: 0 }, "called held, of 50 each");
 });
 
+test("E51: a stick on a swinging link is loose at any size, down to lines a thousandth of an inch long", async () => {
+  // p3 is on the stick p2 p1 only as the two lengths add up to the whole, and the stick's slant is set by p3 being 2 under p2. The link p4 p1 swings.
+  const rnd = dice(), S2 = Math.SQRT2, held: string[] = [];
+  for (const size of [1, 0.01, 0.001, 0.0001]) for (let i = 0; i < 25; i++) {
+    const at = (x: number, y: number): [number, number] => [size * (x + 0.05 * rnd()), size * (y + 0.05 * rnd())];
+    const loose = await looseIn(sketch({ p1: at(4, 2), p2: at(1, 5), p3: at(3, 3), p4: [6 * size, 4 * size] }, { l1: { line: ["p2", "p1"] }, l2: { line: ["p4", "p1"] } }, { fixed: "p4" }, { size: "l2", value: 2 * S2 * size },
+      { size: "l1", value: 3 * S2 * size }, { distance: ["p2", "p3"], value: 2 * S2 * size }, { distance: ["p3", "p1"], value: S2 * size }, { up: ["p2", "p3"], value: -2 * size }));
+    if (loose.join() !== "p1,p2,p3") held.push(`size ${size}: only ${loose.join() || "nothing"} loose`);
+  }
+  assert.deepEqual(held, []);
+});
+
 test("E51: an arc that runs on from a fixed line has its centre held square to the line's end", async () => {
   const s = (...more: SketchLock[]) => sketch({ p1: [0, 0], p2: [4, 0], p3: [4, 1], p4: [5, 1] }, { l1: { line: ["p1", "p2"] }, a1: { arc: ["p3", "p2", "p4"] } }, { fixed: "p1" }, { fixed: "p2" }, { size: "a1", value: 1 }, ...more);
   assert.deepEqual(await looseIn(s({ tangent: ["l1", "a1"] })), ["p4"]);
