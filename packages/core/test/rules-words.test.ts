@@ -5,7 +5,7 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import gerarden from "../src/rules/gerarden.json" with { type: "json" };
-import { bedPicket, bedPlatform, caseGoods, GERARDEN, loadRuleSet, Refusal, tableConference, tableLeg, wallPanel, type RuleSet } from "../src/index.ts";
+import { bedPicket, bedPlatform, caseGoods, consoleCase, GERARDEN, loadRuleSet, Refusal, tableConference, tableLeg, wallPanel, type RuleSet } from "../src/index.ts";
 import { useRules } from "../src/rules/active.ts";
 
 type J = Record<string, any>;
@@ -30,6 +30,8 @@ const CASES: [string, Template, J, string, "most" | "least", Record<string, numb
   ["wall panel", wallPanel, { W: 32, H: 32, ...steel }, "H", "most", [{ STICK_LENGTH: 240 }]],
   ["wall panel", wallPanel, { W: 32, H: 32, ...steel }, "W", "most", [{ STRAP_BLANK: 40 }, { STRAP_UNDER: 0.5 }]],
   ["conference table", tableConference, { size: "12ft", ...steel }, "top_l", "most", [{ CONF_TOP_MAX_L: 200 }]],
+  ["case", { LIMITS: caseGoods.LIMITS, build: consoleCase.build }, { W: 48, D: 16, H: 34, back: "open", bays: [{ w: 38 }], side_panels: "hrpo", ...steel }, "H", "most", [{ STICK_LENGTH: 240 }]],
+  ["case", { LIMITS: caseGoods.LIMITS, build: consoleCase.build }, { W: 48, D: 16, H: 34, back: "open", bays: [{ w: 38 }], side_panels: "mesh", ...steel }, "H", "least", [{ TOE: 3 }, { TOP_T: 2 }]],
   ["conference table", tableConference, { size: "12ft", ...steel }, "top_w", "most", [{ CONF_TOP_MAX_W: 60 }]],
 ];
 const inches = (t: string) => t.split("-").reduce((n, x) => { const [a, b] = x.split("/").map(Number); return n + (b ? a! / b : a!); }, 0);
@@ -50,7 +52,7 @@ for (const [what, t, other, key, end, changes] of CASES) for (const numbers of [
 test("no template's words name the built-in stick when the shop's is another length", () => {
   useRules(shop({ STICK_LENGTH: 240 }));
   const still = Object.entries({ bedPicket, bedPlatform, tableLeg, wallPanel, tableConference, caseGoods }).filter(([, t]) => Object.values(t.LIMITS).some((w) => /24 ft/.test(w))).map(([k]) => k);
-  assert.deepEqual(still, ["caseGoods"]); // its lines wait for step 2.42, which has the file: take it out here then
+  assert.deepEqual(still, []);
 });
 
 // A value kept on first use hides from the test that watches files load. So a program that used the built-in rules first

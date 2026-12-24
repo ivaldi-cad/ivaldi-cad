@@ -34,6 +34,7 @@
 // case-goods.ts; golden: Client C's wet bar v8 (goldens/bars/).
 import { Refusal, type Build, type CustomerNotes, type Override } from "../design.ts";
 import { v } from "../constants.ts";
+import { asSize } from "../rules/words.ts";
 import { decimal, fraction } from "../units.ts";
 import { OUTLINES, checkOutline, type Outline, type P2, type Seg } from "../outlines.ts";
 import { stock } from "../stock.ts";
@@ -192,8 +193,8 @@ function enclose(parts: Part[], f: Frame, bays: Record<string, unknown>[], appli
       const d = worldBox(dv), db: Box = [d[0], d[1], d[2], d[3], off, d[5]];
       dv.h = db[5] - db[4];
       dv.place = boxFrame(db, dv.place.x, dv.place.y);
-      dv.name = `16ga Divider ${K} ${decimal(dv.w)}x${decimal(dv.h)} (1/2 off floor)`;
-      dv.where = `Divider beside the ${a.kind}'s enclosure, 1/2 off the floor (R67; Client B base v8 r2)`;
+      dv.name = `16ga Divider ${K} ${decimal(dv.w)}x${decimal(dv.h)} (${asSize(v("SHEET_OFF_FLOOR"))} off floor)`;
+      dv.where = `Divider beside the ${a.kind}'s enclosure, ${asSize(v("SHEET_OFF_FLOOR"))} off the floor (R67; Client B base v8 r2)`;
     }
     const proto = end, sheetProto = dv ?? (parts.find((p) => p.shape === "sheet") as SheetPart);
     const sheet = (role: string, name: string, laser: string, where: string, b: Box, xDir: Vec3, outline?: Outline) => {
@@ -207,9 +208,9 @@ function enclose(parts: Part[], f: Frame, bays: Record<string, unknown>[], appli
       parts.push({ ...proto, id: id(), role, assembly: "Appliance Enclosure", name, stock: st, where, length: len, place: boxFrame(b, along, yDir), ends: [{ angle: 90 }, { angle: 90 }], features: [] });
     };
     const lh = f.fh - off, ld = (f.backY - 1) - f.faceY;
-    sheet(`appliance.${i + 1}.liner.L`, `16ga HRPO ${K} Liner L ${decimal(ld)}x${decimal(lh)} (1/2 off floor)`, `${K} liner L`, `Liner, 16 ga HRPO, the ${a.kind}'s left side (Client B base v8 r2)`,
+    sheet(`appliance.${i + 1}.liner.L`, `16ga HRPO ${K} Liner L ${decimal(ld)}x${decimal(lh)} (${asSize(v("SHEET_OFF_FLOOR"))} off floor)`, `${K} liner L`, `Liner, 16 ga HRPO, the ${a.kind}'s left side (Client B base v8 r2)`,
       [o0 + IN - t16, o0 + IN, f.faceY, f.backY - 1, off, f.fh], AX.y);
-    sheet(`appliance.${i + 1}.liner.R`, `16ga HRPO ${K} Liner R ${decimal(ld)}x${decimal(lh)} (1/2 off floor)`, `${K} liner R`, `Liner, 16 ga HRPO, the ${a.kind}'s right side (Client B base v8 r2)`,
+    sheet(`appliance.${i + 1}.liner.R`, `16ga HRPO ${K} Liner R ${decimal(ld)}x${decimal(lh)} (${asSize(v("SHEET_OFF_FLOOR"))} off floor)`, `${K} liner R`, `Liner, 16 ga HRPO, the ${a.kind}'s right side (Client B base v8 r2)`,
       [o1 - IN, o1 - IN + t16, f.faceY, f.backY - 1, off, f.fh], AX.y);
     // The surround: heel on the face frame at the opening's edge, one leg on the frame, one returning along the opening.
     const sy0 = f.faceY - A, sy1 = f.faceY;
@@ -221,7 +222,7 @@ function enclose(parts: Part[], f: Frame, bays: Record<string, unknown>[], appli
       [o0 + IN, o1 - IN, sy0, sy0 + FT, f.fh - HD, f.fh], AX.x, AX.z);
     // The back panel, where the back frame's end stile was: from the inside of the leg to the back stile beside the bay.
     const px0 = left ? f.ix0 : bb[1], px1 = left ? bb[0] : f.ix1;
-    sheet(`appliance.${i + 1}.back`, `16ga HRPO ${K} Back Panel ${decimal(px1 - px0)}x${decimal(lh)} (16 vent slots 6x0.5, 1/2 off floor)`, `${K} back panel`,
+    sheet(`appliance.${i + 1}.back`, `16ga HRPO ${K} Back Panel ${decimal(px1 - px0)}x${decimal(lh)} (${4 * v("VENT_ROWS")} vent slots ${decimal(v("VENT_SLOT_W"))}x${decimal(v("VENT_SLOT_H"))}, ${asSize(v("SHEET_OFF_FLOOR"))} off floor)`, `${K} back panel`,
       `Back panel, 16 ga HRPO, behind the ${a.kind}, vented (Client B base v8 r2)`, [px0, px1, f.backY, f.backY + t16, off, f.fh], AX.x, ventedBack(px1 - px0, lh));
   }
 }
@@ -481,7 +482,7 @@ function onTheFloor(parts: Part[], f: Frame, bays: Record<string, unknown>[], ap
     if (x0 === b[0] && x1 === b[1]) continue;
     fl.w = x1 - x0;
     fl.name = fl.name.replace(/ [\d.]+x([\d.]+)$/, (_m, d: string) => ` ${decimal(fl.w)}x${d}`);
-    fl.where = `${fl.where}; 1/4 off the divider beside an appliance on the room floor (R42)`;
+    fl.where = `${fl.where}; ${asSize(v("FLOOR_END_PLAY"))} off the divider beside an appliance on the room floor (R42)`;
     fl.place = { ...fl.place, o: [x0, fl.place.o[1], fl.place.o[2]] };
   }
   // The front rails over each run of bays that are not on the floor, stile to stile (or leg to stile), and their gussets (R17).
