@@ -112,7 +112,7 @@ const put = (rel: string, data: string | Buffer, piece?: Piece) => {
     fs.writeFileSync(p, data, { flag: "wx" });
   } catch (e) {
     const { code, message } = e as NodeJS.ErrnoException;
-    throw new Refusal(`"${rel}" could not be written: ${code === "ENOSPC" ? "the disk is full" : message}.`);
+    throw new Refusal(`"${rel}" could not be written: ${code === "ENOSPC" ? "the disk is full" : message}. The shop files were stopped there.`);
   }
   written.push(rel); owner.set(rel, piece);
 };
