@@ -67,9 +67,8 @@ For Dave. 8 Dec 2026 (shelving, prep.md order 10). This is a draft: nothing here
    - b) Pipe drink rails also keep the 16" centres.
 6. **The house tube shelving: build it now from the doc, or wait for a golden?** The shelving doc
    decides the tube way (the 1x1 post frame for bookcases, R42a; 2x1 wall standards with 1x1 arms
-   and gusset ears; the drink rail on 2x1 brackets at 16" centres), and names built pieces (Aaron
-   Client T bookcase v2, Client J bookshelves, Client P floating shelves, Client C bookcase
-   v3, the showroom bookcase). None of them is in the shop's geometry exports, so there is nothing
+   and gusset ears; the drink rail on 2x1 brackets at 16" centres), and names built pieces (three bookcases,
+   one set of floating shelves and the showroom bookcase). None of them is in the shop's geometry exports, so there is nothing
    to test a template against, and nothing deploys until every golden passes.
    - **a) (my pick)** Wait for a golden. Export one built tube piece to `_geometry` (the Client T
      bookcase v2 or Client C bookcase v3, which has the post frame, the wall standards and the

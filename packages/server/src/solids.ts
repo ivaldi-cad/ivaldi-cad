@@ -1,6 +1,6 @@
 // WORKLIST C1: the solids of a design's extrude steps, for the 3D view. OpenCascade runs here, so the page sends the design
 // and gets back each modelled part as a mesh with its volume and weight. Nothing is read from or written to disk.
-import { buildAround, checkKept, Refusal, rollBack, toWorld, v, walk } from "@gerarden-cad/core";
+import { activeSolids, buildAround, checkKept, Refusal, rollBack, toWorld, v, walk, type Design } from "@gerarden-cad/core";
 import { meshBox } from "@gerarden-cad/geom";
 
 interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string }[] }
@@ -8,6 +8,17 @@ export interface SolidOut extends History { consumed?: History[]; mesh: { id: st
 export interface SolidsAnswer { solids: SolidOut[] }
 
 const SCREEN_MESH = { tolerance: 0.005, angularTolerance: 0.2 }; // CAD: screen mesh fineness, inches and radians
+
+/**
+ * The solids of a design its shop files and checks leave out. A Combine that does not work uses nothing up, and only the
+ * kernel knows. A design that will not build leaves none out: whoever checks it says why it will not build.
+ */
+export async function solidsLeftOut(input: Design): Promise<string[]> {
+  let design: Design;
+  try { ({ design } = buildAround(checkKept(input))); } catch (e) { if (e instanceof Refusal) return []; throw e; }
+  if (!design.drawn?.some((s) => s.kind === "combine" && !s.off)) return activeSolids(design.drawn);
+  return (await solidsOf({ design })).solids.filter((s) => s.mesh.id.startsWith("solid:")).map((s) => s.name);
+}
 
 /** Modelled solids and supported folded sheet parts, built to the marker if one is given. */
 export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promise<SolidsAnswer> {

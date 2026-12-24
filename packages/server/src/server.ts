@@ -70,9 +70,9 @@ export function designs(): { name: string; design: unknown; saved?: string }[] {
   out.push({ name: "Low dresser, 60 x 18 x 30 (house design)", design: house("Low Dresser", {
     W: 60, D: 18, H: 30, side_panels: "wood", back: "closed", dividers: true, bays: [{ w: 24, drawers: { faces: [6.5, 6.5, 10] } }, { w: 24, drawers: { faces: [6.5, 6.5, 10] } }],
   }) });
-  // The house tall dresser, 36 x 18 x 55 (the Day and showroom prints), split sides, and five drawers grown to fill the
+  // The house tall dresser, 36 x 18 x 55 (earlier and showroom prints), split sides, and five drawers grown to fill the
   // opening under the house 1x1 rails, shortest on top (R37): 7, 7-1/2, 8-1/2, 10, 14. Dave picked this on 10 Dec ("Grow the
-  // drawers") over the Day model's 2" drawer rails with drawers 7, 7, 7, 8-1/2, 12-1/2.
+  // drawers") over an earlier model's 2" drawer rails with drawers 7, 7, 7, 8-1/2, 12-1/2.
   out.push({ name: "Tall dresser, 36 x 18 x 55 (house design)", design: house("Tall Dresser", {
     W: 36, D: 18, H: 55, side_panels: "wood", back: "closed", side_split: true, bays: [{ w: 26, drawers: { faces: [7, 7.5, 8.5, 10, 14] } }],
   }) });
@@ -357,13 +357,12 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
     for (const k of Object.keys(o.params)) if (!t.params.some((p) => p.name === k)) throw new Refusal(`The ${t.title.toLowerCase()} has no setting called "${k}".`);
     // A plate made from a sketch is saved only when the sketch is fully sized (the WASM loads only if there is such a plate).
     if (Array.isArray(o.drawn) && o.drawn.some((d) => d && typeof d === "object" && "sketch" in d)) o.drawn = await (await import("@gerarden-cad/solver")).checkSketchesSized(o.drawn as DrawnStep[]);
-    const prior = first ? undefined : interveningRevision(old);
-    const a = cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, {
+    let prior: ReturnType<typeof interveningRevision>;
+    const a = await cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, {
       folder: cli.designFolder(old), ...(first ? { first } : {}),
-    }, o.drawn, o.sizes as never, removing ? {
-      removeParams: o.removeParams,
-      onWrite: () => { writeStarted = true; },
-    } : undefined);
+      // Asked as it is written, not before: the save waits for the kernel, and another can land meanwhile.
+      onWrite: () => { if (!first) prior = interveningRevision(old); writeStarted = removing; },
+    }, o.drawn, o.sizes as never, removing ? { removeParams: o.removeParams } : undefined);
     const { file, ...rest } = a.json;
     const intervening = prior && a.json.from === old.version && confirmedSave(old, a.json.design, prior)
       ? prior.latest : undefined;
@@ -393,7 +392,7 @@ async function compare(req: http.IncomingMessage, res: http.ServerResponse): Pro
     const a = checkKept(o.a), b = checkKept(o.b);
     const names = Array.isArray(o.names) && o.names.length === 2 && o.names.every((n) => typeof n === "string") ? o.names as [string, string] : undefined;
     const cli = await import("@gerarden-cad/cli");
-    const r = cli.compareDesigns(a, b, names);
+    const r = await cli.compareDesigns(a, b, names);
     json(res, 200, { ok: true, ...r.json, text: r.text });
   } catch (e) {
     if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });

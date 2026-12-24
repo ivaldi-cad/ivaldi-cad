@@ -45,7 +45,17 @@ function fixture(t) {
 
 const close = server => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 const portOf = result => Number(new URL(result.url).port);
-const refused = /Port \d+ is in use and its data and backup folders could not be verified\. Set PORT in \.env to a free port and try again\./;
+const refusal = port => `Port ${port} is already in use, and that could not be confirmed as Ivaldi CAD on the same data and backup folders. ` +
+  "Close every other Ivaldi CAD window, then open it again. Never run two copies on one data folder: change PORT in .env only when no Ivaldi CAD window is open and another program uses this port.";
+const refused = error => error.message === refusal(/^Port (\d+)/.exec(error.message)?.[1]);
+
+/** Another Ivaldi CAD process on these folders and this port: says its address, and whether it is a server of its own. */
+const elsewhere = (port, data, backup, before = "") => [process.execPath, ["--input-type=module", "-e", `${before}
+  const { launch } = await import(process.env.QA_LAUNCH);
+  try { const { server, url } = await launch({ port: ${port}, open: false }); console.log(server ? "started" : "reopened", url); }
+  catch (error) { console.error(error.message); process.exitCode = 1; }`], {
+  env: { ...process.env, IVALDI_DATA: data, IVALDI_BACKUP: backup, QA_LAUNCH: new URL("../packages/desktop/launch.mjs", import.meta.url).href },
+}];
 
 test("same-listener reuse requires verified data and backup, and accepts safe aliases", async t => {
   const { root, folder, open, use } = fixture(t);
@@ -122,6 +132,35 @@ test("a new binding allows missing data or backup, and those roots cannot prove 
   await assert.rejects(open(portOf(backup)), refused);
 });
 
+test("a second double-click while the first is still starting waits for it and starts nothing", async t => {
+  if (process.platform !== "win32") return;
+  const { folder, open, use } = fixture(t);
+  const data = folder("Data");
+  use(data);
+  const reservation = await open(), port = portOf(reservation);
+  await close(reservation.server);
+  // The first copy's start is held up for longer than one check of a running copy may take (5 s).
+  const first = spawn(...elsewhere(port, data, "off", `
+    import cp from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    const original = cp.spawn;
+    let held = false;
+    cp.spawn = (...args) => {
+      const child = original(...args), once = child.once.bind(child);
+      child.once = (event, done) => once(event, (...x) => { if (event === "close" && !held) { held = true; setTimeout(done, 7000, ...x); } else done(...x); });
+      return child;
+    };
+    syncBuiltinESMExports();`));
+  t.after(async () => { if (first.exitCode === null) { first.kill(); await once(first, "exit"); } });
+  let said = "";
+  first.stdout.on("data", chunk => { said += chunk; });
+  while (!await fetch(`http://127.0.0.1:${port}`).then(r => r.status === 503, () => false)) await new Promise(r => setTimeout(r, 50));
+  assert.equal(said, "", "the first copy is still starting");
+  const { stdout } = await promisify(execFile)(...elsewhere(port, data, "off"));
+  assert.equal(stdout, `Ivaldi CAD is still starting in another window. Waiting for it...\nreopened http://127.0.0.1:${port}\n`);
+  assert.equal(said.trim(), `started http://127.0.0.1:${port}`);
+});
+
 test("cross-process reopening requires both live storage identities", async t => {
   const { folder, open, use } = fixture(t);
   const a = folder("A"), b = folder("B"), backup = folder("Backup");
@@ -138,7 +177,7 @@ test("cross-process reopening requires both live storage identities", async t =>
       QA_LAUNCH: new URL("../packages/desktop/launch.mjs", import.meta.url).href },
   });
   const deny = (data, effectiveBackup = backup) => assert.rejects(run(data, effectiveBackup), error =>
-    error.code === 1 && error.stdout === "" && refused.test(error.stderr) &&
+    error.code === 1 && error.stdout === "" && error.stderr === refusal(portOf(owner)) + "\n" &&
     !error.stderr.includes(data) && !error.stderr.includes(effectiveBackup));
   if (process.platform === "win32") {
     assert.equal((await run(a)).stdout.trim(), owner.url);
@@ -227,8 +266,7 @@ test("Windows owner checks refuse silently and live junctions must still match",
     env: { ...process.env, IVALDI_DATA: data, IVALDI_BACKUP: backup, PORT: String(port), QA_OWNER_CHECK: phase,
       QA_LAUNCH: new URL("../packages/desktop/launch.mjs", import.meta.url).href },
   });
-  const refusal = `Port ${port} is in use and its data and backup folders could not be verified. Set PORT in .env to a free port and try again.`;
-  const deny = async (phase, message = refusal) => {
+  const deny = async (phase, message = refusal(port)) => {
     await assert.rejects(run(phase), error => {
       assert.equal(error.code, 1);
       assert.equal(error.stdout, "");
@@ -390,4 +428,66 @@ test("A-B-A saves on the intended ports and preserves the originals and other jo
   assert.deepEqual(bytes(other.journal), otherBefore);
   assert.deepEqual([aDesign.file, bDesign.file, other.file].map(bytes), originals);
   t.diagnostic(JSON.stringify({ a: first.url, b: second.url, saved, aLength: 54, bLength: 52 }));
+});
+
+const checkout = path.resolve(import.meta.dirname, "..");
+
+test("the double-click names the missing step when the packages were never installed", async t => {
+  const { root } = fixture(t);
+  const desktop = path.join(root, "packages", "desktop");
+  fs.mkdirSync(desktop, { recursive: true });
+  fs.copyFileSync(path.join(checkout, "packages/desktop/start.mjs"), path.join(desktop, "start.mjs"));
+  await assert.rejects(promisify(execFile)(process.execPath, [path.join(desktop, "start.mjs")]), error =>
+    error.code === 1 && error.stderr === "Ivaldi CAD could not start: Install the checkout dependencies with npm ci from the repository folder, then launch again.\n");
+});
+
+test("Setup, its refusal and the README name the same oldest Windows", () => {
+  const read = file => fs.readFileSync(path.join(checkout, "packages/desktop", file), "utf8");
+  const setup = read("windows-installer.iss");
+  const [, version, build] = /Windows 10 version (\w+) \(build (\d+)\)/.exec(read("README.md"));
+  assert.equal(/^MinVersion=([\d.]+)/m.exec(setup)[1], `10.0.${build}`);
+  assert.equal(/^WindowsVersionNotSupported=.*Windows 10 version (\w+)/m.exec(setup)[1], version);
+});
+
+// The checkout, or the ZIP the Windows job has just extracted (IVALDI_WINDOWS_PACKAGE).
+test("the Windows CMD (the ZIP's own when IVALDI_WINDOWS_PACKAGE is set) serves the app, reopens it, and refuses a port another program has", async t => {
+  if (process.platform !== "win32") return;
+  const { folder, servers } = fixture(t);
+  const packaged = process.env.IVALDI_WINDOWS_PACKAGE;
+  const cmd = path.join(packaged ?? checkout, "packages", "desktop", "Ivaldi CAD.cmd");
+  const env = { ...process.env, IVALDI_BACKUP: "off", IVALDI_DATA: folder("Data") };
+  const doubleClick = port => {
+    const child = spawn(process.env.ComSpec, ["/d", "/s", "/c", `""${cmd}" --no-browser <nul"`], {
+      cwd: os.tmpdir(), env: { ...env, PORT: String(port) }, windowsVerbatimArguments: true, windowsHide: true,
+    });
+    const run = { child, output: "", closed: once(child, "close") };
+    for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => { run.output += chunk; });
+    return run;
+  };
+  const first = doubleClick(0);
+  try {
+    let url;
+    while (!(url = /Ivaldi CAD is running at (\S+)/.exec(first.output)?.[1])) {
+      assert.equal(first.child.exitCode, null, first.output);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    if (packaged) assert.doesNotMatch(first.output, /Building the app/);
+    for (const page of ["/", "/app.js", "/worker.js", "/style.css", "/favicon.svg", "/api/designs", "/api/templates"]) {
+      const response = await fetch(url + page);
+      assert.equal(response.status, 200, page);
+      assert.ok((await response.arrayBuffer()).byteLength > 0, page);
+    }
+    const second = doubleClick(new URL(url).port);
+    assert.equal((await second.closed)[0], 0, second.output);
+    assert.match(second.output, /already running/);
+  } finally {
+    if (first.child.exitCode === null) await promisify(execFile)("taskkill.exe", ["/pid", String(first.child.pid), "/t", "/f"]);
+    await first.closed;
+  }
+  const other = http.createServer((_req, res) => res.end("Different program")).listen(0, "127.0.0.1");
+  servers.add(other);
+  await once(other, "listening");
+  const busy = doubleClick(other.address().port);
+  assert.equal((await busy.closed)[0], 1, busy.output);
+  assert.ok(busy.output.includes(refusal(other.address().port)), busy.output);
 });
