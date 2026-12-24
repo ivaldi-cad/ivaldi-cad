@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { buildApp } from "../app/build.mjs";
 import { start } from "../server/src/server.ts";
 import { backupDir, dataDir } from "../server/src/journal.ts";
-import { handleProof, publish, verifyListener } from "./reopen.mjs";
+import { handleProof, publish, STARTING, verifyListener } from "./reopen.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 // The same .env that npm run app reads (IVALDI_DATA, IVALDI_BACKUP, PORT); a value already in the environment wins.
@@ -74,7 +74,7 @@ export async function launch({ port = Number(process.env.PORT ?? 5178), open = t
       if (handleProof(req, res, record.ready ? record.publication : null, actualPort, () =>
         record.server.listening && listeners.get(actualPort) === record ? liveRoots() : null)) return true;
       if (record.ready) return false;
-      res.writeHead(503, { "Content-Length": 0, Connection: "close" });
+      res.writeHead(503, { "Content-Length": 0, Connection: "close", ...STARTING });
       res.end();
       return true;
     });
@@ -135,8 +135,10 @@ export async function launch({ port = Number(process.env.PORT ?? 5178), open = t
         }
       }
     } catch { /* Refuse without exposing the storage identities or record. */ }
+    if (verified === "starting") throw new Error("Ivaldi CAD is still starting in another window. Wait until that window says it is running, then open it again.");
     if (!verified || !liveRoots()) {
-      throw new Error(`Port ${port} is in use and its data and backup folders could not be verified. Set PORT in .env to a free port and try again.`);
+      throw new Error(`Port ${port} is already in use, and that could not be confirmed as Ivaldi CAD on the same data and backup folders. ` +
+        "Close every other Ivaldi CAD window, then open it again. Never run two copies on one data folder: change PORT in .env only when no Ivaldi CAD window is open and another program uses this port.");
     }
   }
   const url = `http://127.0.0.1:${actualPort}`;
@@ -144,9 +146,13 @@ export async function launch({ port = Number(process.env.PORT ?? 5178), open = t
   return { server, url };
 }
 
+/** Starts Ivaldi CAD from a double-click and says in the window what happened. --no-browser leaves the browser alone. */
+export async function main(options) {
+  const { server, url } = await launch({ open: !process.argv.includes("--no-browser"), ...options });
+  console.log(server ? `Ivaldi CAD is running at ${url}\nKeep this window open while you work. Close it to stop.` : `Ivaldi CAD is already running at ${url}. Opened it; this window can close.`);
+}
+
 if (process.argv[1] === import.meta.filename) {
-  try {
-    const { server, url } = await launch({ rebuild: true });
-    console.log(server ? `Ivaldi CAD is running at ${url}\nKeep this window open while you work. Close it to stop.` : `Ivaldi CAD is already running at ${url}. Opened it; this window can close.`);
-  } catch (e) { console.error(`Ivaldi CAD could not start: ${e.message}`); process.exitCode = 1; }
+  try { await main({ rebuild: true }); }
+  catch (e) { console.error(`Ivaldi CAD could not start: ${e.message}`); process.exitCode = 1; }
 }
