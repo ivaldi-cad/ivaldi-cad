@@ -35,7 +35,7 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 - **This repo is public.** No customer names, prices, private drawings, keys or personal paths.
 - **Only Dave** spends money, signs up, agrees to terms, opens anything to the internet, contacts a customer, or deletes what a person made.
 - **Inches only.** Plain words, no em or en dashes.
-- **A bug comes once.** When Dave, a tester or a user finds a new one, its kind joins `docs/errors/` with a test before the fix lands. Pass and fail come from real test runs, never typed. A failing test waits in its own open pull request, with the number in the title, `Holes move when a plate grows (E07, step 2.19)`; no test on `main` is ever marked to be let off.
+- **A bug comes once.** When Dave, a tester or a user finds a new one, its kind joins `docs/errors/` with a test before the fix lands. Pass and fail come from real test runs, never typed. A failing test waits in its own open pull request, with the number in the title, `Holes move when a plate grows (E07, step 2.19)`, and GitHub does not run it until its fix is on the branch (`[skip ci]` in the commit). Fixes are grouped by the file they touch; no test on `main` is ever marked to be let off.
 - **The Beta list is closed** (Dave, 24 Dec 2026). A new idea goes to the Final or is parked for later. Something joins the Beta only if a must have (CAD, shop drawings, sheet metal) cannot work without it, or Dave says so. Bugs, and faults found in the shop trial, always count.
 - **No Final building before the full beta is done (6.6).** Research that is finished can stay. A test fails if a Final step could start sooner.
 - **Nothing is dropped quietly.** A cut or parked step keeps its file, marked, with the reason.
@@ -48,9 +48,9 @@ Up to four builders at once, one per lane, and only on ready work. Steps in a la
 | --- | --- | --- |
 | Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.8, 5.3, 2.9g, 2.13, 2.15, 2.4a, 3.1a, 2.3a, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.2, 4.10, 4.12, 4.11, 4.15 | a builder |
 | Pilot | P2, P3, P4, P5, P6, P7 | a builder |
-| Commands | GP3a, 2.18, 2.19, 2.20, GP3, 2.10, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
+| Commands | GP3a, 2.18, 2.19, 2.20, 2.22, 2.21, 2.23, GP3, 2.10, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
 | Engine | 2.14, 4.1, 4.17, 10.2a, 2.9f, 4.6, L1, L2, 4.8 | a builder |
-| Screen | S3, 2.16, K2, S4, L3, 2.9b, 2.9c, 2.9d, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.13, AI4, S5, S6, S7 | a builder, after S2 |
+| Screen | S3, 2.16, K2, S4, L3, 2.9b, 2.9c, 2.9d, 2.24, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.13, AI4, S5, S6, S7 | a builder, after S2 |
 | Design | S1, P1, S2, 2.17, M0, K3 | Ivaldi Designer, light work beside the builders |
 | Proof | GP1, GP2, GP5, GP4, 2.6, 3.3, 4.2, 4.5, 4.3, 4.4, 4.7 | Tester, Fusion Expert, Dave |
 
@@ -104,7 +104,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 2: Solid parts and the tools around them
 
-**Steps:** 2.1, 2.5, 2.8a, 2.2, 2.14, 2.17, 2.18, 2.19, 2.20, 2.8b, 2.8c, 2.8d, 2.8, 2.13, 2.15, 2.10, 2.8e, 2.11, 2.12, 2.3a, 2.3, 2.4a, 2.4, 2.7a, 2.7, 2.6
+**Steps:** 2.1, 2.5, 2.8a, 2.2, 2.14, 2.17, 2.18, 2.19, 2.20, 2.22, 2.21, 2.23, 2.8b, 2.8c, 2.8d, 2.8, 2.13, 2.15, 2.10, 2.8e, 2.11, 2.12, 2.3a, 2.3, 2.4a, 2.4, 2.7a, 2.7, 2.24, 2.6
 
 **Goal:** Anything you model is a real part: it is counted, weighed, checked and sent to the shop.
 
