@@ -31,6 +31,8 @@ import { plainNames, serverWords, UNREACHABLE, WHO } from "./words.ts";
 import { type SolidMeasure, type StepOut } from "./panels/steps.tsx";
 import { Keys } from "./panels/chrome.tsx";
 import { Checks, Cut, onCutList } from "./panels/lists.tsx";
+import { NOT_APART } from "./panels/tools.tsx";
+import type { Plan } from "./explode.ts";
 import { store } from "./store.ts";
 import { RETRY_WARNING, sameTarget, saveTarget, submitSave, type UnconfirmedSave } from "./save.ts";
 
@@ -101,6 +103,7 @@ export function useApp() {
   // Explode (Gorilla Tables, Dave 9 Dec): playing is the run under way, if any; fresh until the first use on this computer.
   const [playing, setPlaying] = useState<{ to: number; raf: number } | null>(null);
   const [fresh, setFresh] = useState(() => store("ivaldi.explodeUsed") !== "yes");
+  const [plan, setPlan] = useState<Plan | null>(null); // the viewer's plan for what is on show
   const apartRef = useRef(0);
   const playRef = useRef<{ to: number; raf: number } | null>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -766,7 +769,7 @@ export function useApp() {
   // A new design starts fresh; a changed setting rebuilds in place: the camera, selection and tree stay where they were.
   useEffect(() => {
     // A design that cannot be built leaves nothing of the piece before it on screen.
-    if (!model) { viewer.current?.show([]); return; }
+    if (!model) { viewer.current?.show([]); setPlan(viewer.current?.plan ?? null); return; }
     const fresh = shownPick.current !== pick;
     const keepExplode = !fresh && boxView.current === drawn;
     shownPick.current = pick;
@@ -778,6 +781,7 @@ export function useApp() {
       return replacement ? { ...part, mesh: replacement.mesh } : part;
     });
     viewer.current?.show([...shown, ...modelled.shown], !fresh, model.side);
+    setPlan(viewer.current?.plan ?? null);
     if (keepExplode) viewer.current?.explode(apartRef.current);
     if (fresh) { setSelected(null); setOnly(""); setOpened(new Set()); setHidden(new Set()); inSight.current = null; }
     else { viewer.current?.select(selected); viewer.current?.hide(hidden); viewer.current?.isolate(only || null, xray); }
@@ -811,8 +815,11 @@ export function useApp() {
   function stopPlay() { if (playRef.current) { cancelAnimationFrame(playRef.current.raf); playRef.current = null; setPlaying(null); } }
   function play() {
     if (playRef.current) return stopPlay();
+    const plan = viewer.current?.plan;
+    if (plan?.moves.size === 0) return say(NOT_APART);
     const from = apartRef.current, to = from >= 0.5 ? 0 : 1;
-    const dur = 250 + 3200 * Math.abs(to - from), t0 = performance.now();
+    // As long as the distance takes at the one speed, and never so short that it pops.
+    const dur = Math.max(250, (plan?.ms ?? 0) * Math.abs(to - from)), t0 = performance.now();
     const step = (now: number) => {
       const k = Math.min(1, (now - t0) / dur);
       // The ref is written here and at the slider, never from an effect: an effect runs after the paint, or at the
@@ -947,7 +954,7 @@ export function useApp() {
     { label: "Show everything", run: () => { setOnly(""); setHidden(new Set()); } },
   ] : [];
 
-  return { checks, notChecked, acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changeStep, changed, changes, commit, cut, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, hiddenCount, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMaterial, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopSolids, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, solidPicked, solidRows, modelled, openSolid, preview, setPreview, solidBefore: solidBefore.current, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, unchecked, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
+  return { checks, notChecked, acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changeStep, changed, changes, commit, cut, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, hiddenCount, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plan, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMaterial, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopSolids, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, solidPicked, solidRows, modelled, openSolid, preview, setPreview, solidBefore: solidBefore.current, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, unchecked, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
 }
 
 export type Ctx = ReturnType<typeof useApp>;

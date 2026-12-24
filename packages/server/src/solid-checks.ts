@@ -169,7 +169,7 @@ export function checkSolids(solids: readonly Modelled[], parts: readonly Part[])
   const each = solids.map((s): Other => ({ id: solidId(s.name), name: s.name, board: false, box: brep.boxOf(s.shape), bodies: [{ key: s.key, make: () => s.shape }] }));
   const sound = solids.map((s) => { try { return unsound(s.shape); } catch { return "its surface cannot be read"; } });
   solids.forEach((s, i) => found.set(s.name, { meets: [], ...(sound[i] ? { bad: sound[i], why: sound[i] } : s.left !== undefined ? { why: s.left } : {}) }));
-  const tooNear = (name: string, other: string, depth: number) => { const c = found.get(name)!; c.near = true; c.why ??= `it goes into ${other} by about ${depth.toFixed(5)} in, too near the limit of ${PENETRATION_IN} to tell`; };
+  const tooNear = (name: string, other: string, depth: number) => { const c = found.get(name)!; c.near = true; c.why ??= `it goes into ${other} by about ${depth.toFixed(5)} in, too near the limit of ${PENETRATION_IN} to tell`; }; // CAD: decimals shown
   const unsure = (name: string, other: string) => { const c = found.get(name)!; c.why ??= `the modeller cannot tell how it meets ${other}`; };
   solids.forEach((s, i) => {
     if (sound[i]) return;

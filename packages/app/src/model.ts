@@ -1,7 +1,8 @@
 // A design file in, everything the screen shows out: parts, meshes, cut list
 // and checks, all from the one part list. Runs in the browser; no costs here.
 import { activeSolids, buildAround, cutList, intentOf, type CutList, type Part, type StepInfo } from "@gerarden-cad/core";
-import { isSolid, look, mesh, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
+import { isSolid, look, mesh, pieces, runChecks, stepChecks, vertices, type Check } from "@gerarden-cad/geom";
+import { boxOf } from "./explode.ts";
 import type { Shown } from "./viewer.ts";
 
 export { properties } from "./properties.ts";
@@ -24,7 +25,8 @@ export interface Model { parts: Part[]; shown: Shown[]; cut: CutList; checks: Ch
 export function buildModel(design: unknown): Model {
   const t = performance.now();
   const { parts, design: d, steps } = buildAround(design);
-  const shown = parts.filter(isSolid).map((p) => ({ mesh: mesh(p), look: look(p), assembly: p.assembly }));
+  const shown = parts.filter(isSolid).map((p) => ({ mesh: mesh(p), look: look(p), assembly: p.assembly,
+    walls: p.shape === "linear" ? pieces(p).map(({ poly }) => boxOf(vertices(poly).flat())) : undefined }));
   const cut = cutList(parts);
   const checks = [...runChecks(parts, intentOf(d)), ...stepChecks(steps)];
   return { parts, shown, cut, checks, side: sideOf(d.template), ms: performance.now() - t, steps, solids: activeSolids(d.drawn) };

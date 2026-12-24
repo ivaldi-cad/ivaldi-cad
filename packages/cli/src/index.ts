@@ -23,6 +23,7 @@ export { COMMANDS, guide, type CommandInfo } from "./guide.ts";
 import { describeTemplate, describeTemplates, resolveTemplate, type TemplateInfo } from "./templates.ts";
 export { describeTemplate, describeTemplates, type ParamInfo, type TemplateInfo } from "./templates.ts";
 import { indexFile, loadPrecedents, search, shown, agentRoot, type Query } from "./precedents.ts";
+import { drawnCommand } from "./drawn-commands.ts";
 // The render package itself loads only when a render runs (render()).
 import type { Device, Preset, RenderResult, Vec3, View } from "@gerarden-cad/render";
 
@@ -180,6 +181,7 @@ function dispatch(command: string, rest: string[], opts: RunOptions): Promise<An
     case "precedents": return precedents(a);
     case "compare": return compare(a);
     case "override": return override(a);
+    case "plate": case "member": case "step": return drawnCommand(a, () => who(a));
   }
   throw new Error(`no handler for ${command}`);
 }
