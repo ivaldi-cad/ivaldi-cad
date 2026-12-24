@@ -42,6 +42,7 @@ import { worldBox, type Box, type LinearPart, type Part, type SheetPart, type Ve
 import { AX, boxFrame, neg } from "./geom.ts";
 import { boxFootprint, build as buildCase, CASE_PARAMS, PARAMS as CARCASS_PARAMS, depthBetween, frameOf, gussetFootprint, gussetsPerRail, make, readCarcass, shifted, type Footprint, type Carcass, type Frame, type Own } from "./case-goods.ts";
 import { customer as caseCustomer } from "./console.ts";
+import { readCase, shelfHeights } from "./case-goods.ts";
 
 export const ID = "case.bar@1";
 /** Every setting a bar takes: the case builder's; a bay's "appliance" is read here. */
@@ -372,8 +373,52 @@ function whatWorks(params: Record<string, unknown>, saved: readonly Override[], 
   return works();
 }
 
+/** These conflicts have no approved joint or split run. Try the explicit alternative and report any further edits too.
+ * Each retry removes a floor conflict, a backer or the top run. It never changes the requested build. */
+function floorConflicts(params: Record<string, unknown>, caseParams: Record<string, unknown>, appliances: (Appliance | undefined)[], saved: readonly Override[]) {
+  const n = appliances.length, all = appliances.every((a) => a?.onFloor);
+  const enclosed = appliances.findIndex((a) => a?.enclosure);
+  const shared = appliances.flatMap((a, i) => a?.onFloor && !a.enclosure && (appliances[i - 1]?.enclosure || appliances[i + 1]?.enclosure) ? [i] : []);
+  if (!all && !shared.length && !(enclosed >= 0 && params.back === "closed") && !params.lights) return;
+  const P = readCase(caseParams), f = frameOf(readCarcass(P.carcass));
+  const offer = (why: string, changes: Record<string, unknown>) => {
+    try { build({ ...params, ...changes }, saved); }
+    catch (e) { if (e instanceof Refusal) throw new Refusal(`${why} Then: ${e.message}`); throw e; }
+    throw new Refusal(why);
+  };
+  if (all || shared.length) {
+    let W = f.W, H = f.H;
+    const bays = (params.bays as Record<string, unknown>[]).map((b, i) => {
+      if (!all && !shared.includes(i)) return b;
+      const a = appliances[i]!;
+      if (!a.enclosure) W += v("STILE_W") * (Number(i === 0) + Number(i === n - 1));
+      H = Math.max(H, ceil16(f.H + a.h - (f.zt - f.zb)));
+      return { ...b, appliance: { ...(b.appliance as object), on_floor: false, enclosure: false } };
+    });
+    const why = [
+      ...(all ? ["Every bay on the room floor leaves no front rails to carry the top gussets or support the floor (R17, R32, R42)"] : []),
+      ...(n === 2 && appliances.every((a) => a?.enclosure) ? ["The back bottom rail would end inside the shared back stile"] : []),
+      ...shared.map((i) => `The enclosure divider would run into the bottom depth rail beside bay ${i + 1}`),
+    ];
+    const which = all ? "every bay" : `bay ${andList(shared.map((i) => String(i + 1)))}`;
+    offer(`${why.join(". ")}. That frame is not decided. To use the bar floor, set "on_floor" and "enclosure" to false in ${which} and make the bar ${asSize(W)}" wide and ${asSize(H)}" tall.`, { W, H, bays });
+  }
+  if (enclosed >= 0 && P.back === "closed")
+    offer(`The backer would cover the vented back panel in bay ${enclosed + 1}. A split backer is not decided. Keep the ${asSize(f.W)}" width and set "back" to "open".`, { back: "open" });
+  const runs = P.lights?.runs;
+  if (runs && (runs === "all" ? !P.drawer_row : runs.includes("top"))) {
+    const keep = runs === "all" ? shelfHeights(P) : runs.filter((r): r is number => typeof r === "number");
+    const at = appliances.findIndex((a) => a?.onFloor);
+    const obstacle = enclosed >= 0 ? `enclosure liner in bay ${enclosed + 1}` : `top depth rail beside bay ${at + 1}`;
+    const edit = keep.length ? `set the lights' "runs" to [${keep.join(", ")}]` : 'leave "lights" out';
+    offer(`The LED strip under the top would cross the ${obstacle}. A split run is not decided (R63). Keep the ${asSize(f.W)}" width and ${edit}.`,
+      { lights: keep.length ? { ...(params.lights as object), runs: keep } : undefined });
+  }
+}
+
 export function build(params: Record<string, unknown>, saved: readonly Override[] = []): Build {
   const { caseParams, appliances } = readBar(params);
+  if (appliances.some((a) => a?.onFloor)) floorConflicts(params, caseParams, appliances, saved);
   const own = appliances.some((a) => a?.onFloor) ? floorParts(caseParams, appliances, (parts) => {
     const found = hits(parts, saved);
     if (!found.length) return undefined;

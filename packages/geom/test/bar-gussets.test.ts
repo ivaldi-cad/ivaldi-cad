@@ -199,3 +199,43 @@ test("a plank floor stops beside the appliance, with no ledger in its opening (2
   assert.ok(!ps.some((x) => x.role === "floor.1" || x.role.startsWith("ledger.1.floor.")));
   assert.equal(ps.filter((x) => x.role.startsWith("ledger.2.floor.")).length, 4);
 });
+
+const led = { driver: { x: 6, y: 6, z: 1 }, switch: { x: 8, y: 8, z: 1 } };
+const manual = [12.1875, 25.375, 48.8125];
+const enclosed = { w: 28, appliance: { ...fridge, enclosure: true } };
+
+test("the top light cannot cross a depth rail or liner, but a shelf run fits (2.42)", () => {
+  for (const enclosure of [false, true]) {
+    const p = beside({ shelves: [16] }, { lights: led, gusset_x: manual });
+    if (enclosure) { p.W = 63; p.bays[0] = enclosed; }
+    const why = said(p) ?? "";
+    assert.match(why, enclosure ? /LED.*liner.*"runs".*16/ : /LED.*depth rail.*"runs".*16/);
+    assert.equal(said({ ...p, lights: { ...led, runs: [16] } }), undefined);
+    assert.match(said({ ...p, lights: { ...led, runs: ["top"] } }) ?? "", /leave "lights" out/);
+    assert.equal(said({ ...p, lights: undefined }), undefined);
+  }
+});
+
+test("a closed back covers the enclosure vents, the same size with an open back builds (2.42)", () => {
+  const p = { ...beside({}, { W: 63, gusset_x: manual }), bays: [enclosed, { w: 23 }] };
+  assert.match(said({ ...p, back: "closed" }) ?? "", /backer.*vented back panel.*bay 1.*"open"/);
+  assert.equal(said(p), undefined);
+});
+
+test("the divider beside an enclosure cannot share the next appliance's bottom depth rail (2.42)", () => {
+  const p = { W: 91, D: 24, H: 42, back: "open", dividers: true, gusset_x: [12, 27, 52, 78],
+    bays: [enclosed, { w: 26, appliance: fridge }, { w: 23 }] };
+  assert.match(said(p) ?? "", /divider.*bottom depth rail.*bay 2.*"on_floor".*91"/);
+  assert.equal(said({ ...p, bays: [enclosed, { w: 26, appliance: { ...fridge, on_floor: false } }, { w: 23 }] }), undefined);
+});
+
+test("every bay on the room floor leaves no face rails, including two enclosures on one back stile (2.42)", () => {
+  for (const [W, bays] of [[34, [{ w: 28, appliance: fridge }]], [64, [{ w: 28, appliance: fridge }, { w: 28, appliance: fridge }]], [68, [enclosed, enclosed]]] as const) {
+    const p = { W, D: 24, H: 36, back: "open", dividers: bays.length > 1, bays: [...bays] };
+    const why = said(p) ?? "";
+    assert.match(why, bays[0] === enclosed ? /back bottom rail.*back stile/ : /front rails/);
+    const size = /([\d/-]+)" wide.*?([\d/-]+)" tall/.exec(why);
+    assert.ok(size, why);
+    assert.equal(said({ ...p, W: inches(size[1]!), H: inches(size[2]!), bays: bays.map(() => ({ w: 28, appliance: { ...fridge, on_floor: false } })) }), undefined, why);
+  }
+});

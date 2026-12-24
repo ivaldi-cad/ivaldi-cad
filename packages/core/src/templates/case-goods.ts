@@ -787,7 +787,7 @@ export function readCase(p: Record<string, unknown>): CaseParams {
 /** A point as the refusals and the cut list give it: "x 84, y 18, z 2-1/2". */
 const pointWords = (p: Vec3) => `x ${fractionWithDecimal(p[0])}, y ${fractionWithDecimal(p[1])}, z ${fractionWithDecimal(p[2])}`;
 /** Every shelf height in the case, lowest first: the case's, its bays', and a stacked case's open shelves. */
-const shelfHeights = (P: CaseParams): number[] => [...P.shelves, ...P.bays.flatMap((b) => b.shelves), ...(P.stack?.shelves ?? [])]
+export const shelfHeights = (P: CaseParams): number[] => [...P.shelves, ...P.bays.flatMap((b) => b.shelves), ...(P.stack?.shelves ?? [])]
   .sort((a, b) => a - b).filter((h, i, a) => i === 0 || h - a[i - 1]! > 1e-9);
 /** The same shelf height, as typed: within a ten-thousandth. */
 const sameHeight = (a: number, b: number) => Math.abs(a - b) < 1e-4;
