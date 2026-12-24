@@ -213,7 +213,7 @@ const stored = (page: Page, slot: string) => page.evaluate(async (slot) => {
   } finally { db.close(); }
 }, slot);
 
-test("a late journal refusal preserves the clear and requires confirmation to retry", async (t) => {
+test("a late journal refusal preserves the clear and says what was written, and Save again finishes it with no second copy (E22)", async (t) => {
   const source: Design = { schema: SCHEMA, customer: "Synthetic", job: "Late journal refusal", item: "Coffee", version: "v1",
     qty: 1, template: "table.leg@1", params: { kind: "coffee", L: 48, H: 19 }, overrides: [] };
   const folder = path.join(data, "designs", source.customer, source.job);
@@ -227,7 +227,7 @@ test("a late journal refusal preserves the clear and requires confirmation to re
   const entry = designs().find((row) => row.saved && (row.design as Design).job === source.job)!;
   const { slot } = await draftScope(entry);
   const append = fs.appendFileSync;
-  t.mock.method(fs, "appendFileSync", (...args: Parameters<typeof append>) => {
+  const fault = t.mock.method(fs, "appendFileSync", (...args: Parameters<typeof append>) => {
     if (args[0] === journal && fs.existsSync(next)) throw new Refusal("Synthetic refusal after the version write.");
     return append(...args);
   });
@@ -254,18 +254,18 @@ test("a late journal refusal preserves the clear and requires confirmation to re
     const response = page.waitForResponse((r) => r.url().endsWith("/api/save/v2") && r.request().method() === "POST");
     await save.click();
     assert.equal((await response).status(), 500);
-    await page.getByRole("region", { name: "Unconfirmed Save" }).waitFor();
+    await page.getByRole("alert").getByText(/Coffee v2 was written, but the job record was not\. Save again: that finishes the record and makes no second copy\./).waitFor();
+    assert.equal(await page.getByRole("region", { name: "Unconfirmed Save" }).count(), 0, "what happened is known");
     assert.deepEqual(JSON.parse(fs.readFileSync(next, "utf8")).params, { kind: "coffee", L: 52 });
     assert.deepEqual(fs.readFileSync(journal), prefix);
     assert.deepEqual(await stored(page, slot), draft);
-    const retry = page.waitForEvent("dialog");
-    const click = save.click();
-    const dialog = await retry;
-    assert.match(dialog.message(), /duplicate version/);
-    await dialog.dismiss();
-    await click;
     assert.deepEqual(posts, ["/api/save/v2"]);
-    assert.deepEqual(await stored(page, slot), draft);
+    fault.mock.restore();
+    await save.click();
+    await page.getByRole("status").getByText(/^Saved v2 as .*Coffee v2\.json, with who and why in the job record\./).waitFor();
+    assert.deepEqual(fs.readdirSync(folder).sort(), ["Coffee v1.json", "Coffee v2.json"]);
+    const added = fs.readFileSync(journal, "utf8").slice(prefix.toString().length).trim().split("\n").map((l) => JSON.parse(l));
+    assert.deepEqual(added.map((e) => `${e.kind} ${e.version} ${e.why}`), ["design v2 Clear the override", "check v2 Built it and ran the house-rule checks"]);
   } finally {
     await context.close();
   }

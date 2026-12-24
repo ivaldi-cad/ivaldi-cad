@@ -335,3 +335,44 @@ test("the Sizes table: a named size drives a template setting through a formula,
   assert.deepEqual(errors, []);
   await p.close();
 });
+
+test("renaming a size that a template setting uses keeps the piece building, through Undo and Save (E16)", async () => {
+  const p = await open(designs().findIndex((d) => /^Conference table/.test(d.name)));
+  const meta = async () => (await p.locator(".meta").textContent())!.split(", built")[0]!; // the parts and the weight, not the build time
+  const top = p.getByLabel("Custom top length", { exact: true });
+  const rename = async (from: string, to: string) => { await p.getByLabel(`Name of ${from}`).fill(to); await p.getByLabel(`Name of ${from}`).press("Enter"); await p.locator(`.sizes-table tr[data-name=${to}]`).waitFor(); };
+  const opened = await meta();
+  const typeAndRename = async () => {
+    await p.getByRole("button", { name: "Add a size" }).click();
+    await p.getByLabel("Value of size1").fill("100"); // not 108: span + 12 would then be the size's own 120 and weigh the same
+    await p.getByLabel("Value of size1").press("Enter");
+    await rename("size1", "span");
+    await top.fill("span + 12");
+    await top.press("Enter");
+    await p.waitForFunction(() => document.querySelector(".sizes-table tr[data-name=span] td:nth-child(5)")?.textContent === "1");
+    await p.waitForFunction((m) => !document.querySelector(".meta")?.textContent?.startsWith(`${m}, built`), opened);
+    const built = await meta();
+    await rename("span", "reach");
+    await p.waitForFunction(() => document.querySelector(".sizes-table tr[data-name=reach] td:nth-child(5)")?.textContent === "1");
+    assert.equal(await top.inputValue(), "reach + 12");
+    assert.equal(await meta(), built, "the same piece under the new name");
+    assert.deepEqual(await p.locator("[role=alert]").allTextContents(), []);
+  };
+  await typeAndRename();
+  await p.getByRole("button", { name: "Undo changes" }).click();
+  await p.waitForFunction((m) => document.querySelector(".meta")?.textContent?.startsWith(`${m}, built`), opened);
+  assert.equal(await p.locator(".sizes-table tr[data-name]").count(), 0);
+  await typeAndRename();
+  await p.getByLabel("Your name").fill("Claude test");
+  await p.getByLabel("Why").fill("A top that follows a named size");
+  const forWhom = p.getByRole("group", { name: "Who it is for" });
+  await forWhom.getByLabel("Customer", { exact: true }).fill("Pat Doe");
+  await forWhom.getByLabel("Job", { exact: true }).fill("Meeting Room");
+  await p.getByRole("button", { name: "Save as v1" }).click();
+  await p.locator(".params .saved").waitFor({ timeout: 20000 });
+  const item = JSON.parse(fs.readFileSync(path.join(data, "designs", "Pat Doe", "Meeting Room", "Conference 10ft v1.json"), "utf8")) as { params: Record<string, unknown>; sizes: { name: string; value: number }[] };
+  assert.deepEqual([item.params.top_l, item.sizes], ["reach + 12", [{ name: "reach", value: 100 }]]);
+  assert.deepEqual(await p.locator("[role=alert]").allTextContents(), []);
+  assert.deepEqual(errors, []);
+  await p.close();
+});

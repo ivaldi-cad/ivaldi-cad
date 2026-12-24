@@ -7,7 +7,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import opencascade from "replicad-opencascadejs";
 import { exportSTEP, getOC, measureVolume, setOC, type Shape3D } from "replicad";
-import { requireFoldedGeometry, type Part } from "@gerarden-cad/core";
+import { Refusal, requireFoldedGeometry, type Part } from "@gerarden-cad/core";
 import { isSolid, type Solid } from "@gerarden-cad/geom";
 import { runFeatures } from "./features.ts";
 import { openUp } from "./open-up.ts";
@@ -84,6 +84,10 @@ export function stepOfBodies(bodies: { name: string; shape: Shape3D }[]): Blob {
   const was = ["xstep.cascade.unit", "write.step.unit"].map((k) => [k, S.CVal(k) || "MM"] as const);
   try {
     return exportSTEP(bodies, { unit: "inch", modelUnit: "inch" });
+  } catch {
+    // The kernel writes all the parts at once and does not say which one failed: try each alone, to name the ones at fault.
+    const bad = bodies.filter((b) => { try { exportSTEP([b], { unit: "inch", modelUnit: "inch" }); return false; } catch { return true; } });
+    throw new Refusal(`The STEP file could not be written, so nothing was written. ${bad.length ? "The modeller cannot write" : "Each part can be written alone, but not together:"} ${(bad.length ? bad : bodies).map((b) => `"${b.name}"`).join(", ")}.`);
   } finally {
     for (const [k, v] of was) S.SetCVal(k, v);
   }

@@ -24,7 +24,7 @@ after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true });
 const save = async (drawn: unknown[] | undefined, changes: Record<string, unknown> = {}) => {
   const r = await fetch(`http://127.0.0.1:${port}/api/save`, { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ from: scratch, params: {}, drawn, first: true, by: "Claude test", why: "sized check", ...changes }) });
-  return { status: r.status, o: (await r.json()) as { ok: boolean; refusal?: string; saved?: string; design?: { drawn?: unknown[]; sizes?: unknown[]; version: string } } };
+  return { status: r.status, o: (await r.json()) as { ok: boolean; refusal?: string; saved?: string; arcs?: string[]; design?: { drawn?: unknown[]; sizes?: unknown[]; version: string } } };
 };
 const scratch = { schema: SCHEMA, customer: "Scratch Co", job: "Brackets", item: "Wall Bracket", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [] };
 const rect = () => T.rectangle(T.newSketch("Sketch 1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch;
@@ -63,6 +63,15 @@ test("a sketch saved with its arc at half the typed radius is saved again at the
   assert.ok(Object.values(sketch.locks!).some((k) => k.size === "a1" && k.value === 1), "the size typed is kept");
 });
 
+test("a sketch size that holds a named size is refused in words, naming the lock, and nothing is written", async () => {
+  const s = sized();
+  Object.assign(s.locks!, { k6: { size: "l1", value: "half" } });
+  const { status, o } = await save([s, PLATE], { from: { ...scratch, item: "Named lock" }, sizes: [{ name: "half", value: 6 }] });
+  assert.equal(status, 400, o.refusal);
+  assert.match(o.refusal!, /^"Sketch 1": lock k6 holds "half"\. A sketch lock takes a plain number/);
+  assert.ok(!(fs.readdirSync(data, { recursive: true }) as string[]).some((f) => /Named lock/.test(f)));
+});
+
 test("saving only a named size on an old design solves the arc it carries, and leaves v1 as it was", async () => {
   // v1 as a save before 24 Dec 2026 left it: arc a1 at 1/2 in, its typed size 1. The Sketch tab is never opened, so no drawing is sent.
   const sketch = T.fillet(rect(), "p3", 0.5).sketch;
@@ -75,6 +84,7 @@ test("saving only a named size on an old design solves the arc it carries, and l
   const { status, o } = await save(undefined, { from, first: false, sizes: [{ name: "gap", value: 2 }] });
   assert.equal(status, 200, o.refusal);
   assert.equal(o.design!.version, "v2");
+  assert.deepEqual(o.arcs, ['"Sketch 1" was saved with arc a1 at a radius of 0.5, but the size typed for it is 1. This version has it at 1.']);
   const v2 = path.join(data, o.saved!), kept = JSON.parse(fs.readFileSync(v2, "utf8")).drawn[0] as typeof sketch;
   const [c, a] = (kept.items.a1 as { arc: string[] }).arc.map((p) => kept.points[p]!);
   assert.ok(Math.abs(Math.hypot(a![0] - c![0], a![1] - c![1]) - 1) < 1e-6, "v2 holds the 1 in radius");
@@ -85,6 +95,7 @@ test("saving only a named size on an old design solves the arc it carries, and l
   const again = await save(undefined, { from: o.design, first: false, sizes: [{ name: "gap", value: 3 }] });
   assert.equal(again.status, 200, again.o.refusal);
   assert.deepEqual(again.o.design!.drawn, o.design!.drawn);
+  assert.equal(again.o.arcs, undefined, "nothing moved, so nothing is said");
 });
 
 test("Save still requires both the extrude profile and Hole placement sketch to be fully sized", async () => {
@@ -250,5 +261,11 @@ test("Save preserves a malformed suppressed sketch when its consumer is also sup
   const result = await save(drawn, { from: { ...scratch, item: "Suppressed profile" }, sizes: FORMULA_SIZES });
   assert.equal(result.status, 200, result.o.refusal);
   assert.deepEqual(result.o.design?.drawn, drawn);
+  // The next version carries it too: a sized arc with no points in it is not one Save can have moved.
+  const carried = structuredClone(result.o.design!) as unknown as { drawn: { locks: object }[] };
+  carried.drawn[0]!.locks = { k1: { size: "a1", value: 1 } };
+  const next = await save(undefined, { from: { ...carried, item: "Suppressed arc" }, first: false, sizes: [{ name: "span", value: 6 }] });
+  assert.equal(next.status, 200, next.o.refusal);
+  assert.equal(next.o.arcs, undefined);
   assert.deepEqual(buildDesign(result.o.design).parts.map((part) => part.where), ["Formula plate"]);
 });

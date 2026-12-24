@@ -84,6 +84,9 @@ test("ivaldi set and ivaldi override solve the old arc they carry into the next 
     const bytes = fs.readFileSync(f, "utf8"), out = path.join(data, `${item}-v2.json`);
     const r = await cli.run([...args.map((x) => (x === "FILE" ? f : x)), ...why, "--out", out]);
     assert.ok(fs.existsSync(out), r.text);
+    const said = '"Sketch 1" was saved with arc a1 at a radius of 0.5, but the size typed for it is 1. This version has it at 1.';
+    assert.ok(r.text.includes(said), `${item}: ${r.text}`);
+    assert.deepEqual(r.json.arcs, [said], item);
     const sk = JSON.parse(fs.readFileSync(out, "utf8")).drawn[0] as ReturnType<typeof filleted>;
     const [c, a] = (sk.items.a1 as { arc: string[] }).arc.map((p) => sk.points[p]!);
     assert.ok(Math.abs(Math.hypot(a![0] - c![0], a![1] - c![1]) - 1) < 1e-6, `${item}: the next version holds the 1 in radius`);

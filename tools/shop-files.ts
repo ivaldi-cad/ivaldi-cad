@@ -107,8 +107,13 @@ const owner = new Map<string, Piece | undefined>();
 const put = (rel: string, data: string | Buffer, piece?: Piece) => {
   const p = path.resolve(making, rel);
   if (!p.startsWith(root)) throw new Refusal(`"${rel}" would be written outside the job folder. Nothing was kept.`);
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, data, { flag: "wx" });
+  try {
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, data, { flag: "wx" });
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    throw new Refusal(`"${rel}" could not be written: ${code === "ENOSPC" ? "the disk is full" : message}. The shop files were stopped there.`);
+  }
   written.push(rel); owner.set(rel, piece);
 };
 
