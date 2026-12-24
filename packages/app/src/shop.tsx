@@ -2,11 +2,12 @@
 // this computer by the code "ivaldi shop" runs (laser DXFs and their zip, the saw list, the steel and buy lists, each
 // piece's cut list, STEP, GLB and drawings), into the data folder's shop folder, with who and why in the job record.
 import { useState } from "preact/hooks";
+import { solidsNotInText } from "@gerarden-cad/core/solids";
 import { ask } from "./words.ts";
 
 interface Made { ok: boolean; dir?: string; files?: string[]; notes?: string[]; backup?: { ok: boolean; message: string }; refusal?: string; recordingFailedIn?: string }
 
-export function ShopPanel({ saved, name, onClose }: { saved: string; name: string; onClose: () => void }) {
+export function ShopPanel({ saved, name, solids, onClose }: { saved: string; name: string; solids: string[]; onClose: () => void }) {
   const [by, setBy] = useState(() => { try { return localStorage.getItem("ivaldi.by") ?? ""; } catch { return ""; } });
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
@@ -20,6 +21,7 @@ export function ShopPanel({ saved, name, onClose }: { saved: string; name: strin
   return (
     <section class="changes shop" aria-label="Shop files">
       <header><span>Shop files for {name}</span><button onClick={onClose}>Close</button></header>
+      {solids.length > 0 && <p>{solidsNotInText(solids, "the shop files")}</p>}
       <div class="ask">
         <label>Your name <input aria-label="Your name" value={by} placeholder="DRAWN on the drawings" onInput={(e) => setBy((e.target as HTMLInputElement).value)} /></label>
         <label class="why">Why <input aria-label="Why" value={why} placeholder="the reason, in a few words" onInput={(e) => setWhy((e.target as HTMLInputElement).value)} /></label>

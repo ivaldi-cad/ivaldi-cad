@@ -9,7 +9,7 @@
 //     of the title block on that sheet.
 // Ours is real text where Fusion placed pictures of text.
 import PDFDocument from "pdfkit";
-import { buildDesign, FINISH_WORDS, fraction, Refusal, stock, woodWords, worldBox, type CustomerNotes, type Design, type Part } from "@gerarden-cad/core";
+import { activeSolids, buildDesign, FINISH_WORDS, fraction, nothingToMake, Refusal, stock, woodWords, worldBox, type CustomerNotes, type Design, type Part } from "@gerarden-cad/core";
 import { initKernel, solids } from "@gerarden-cad/brep";
 import { exportName } from "@gerarden-cad/shop";
 import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
@@ -79,7 +79,7 @@ export function drawCustomerNotes(doc: Doc, c: CustomerNotes): void {
 }
 
 /** FOR CUSTOMER APPROVAL, as fusion_approval_block.py draws it (inches inside its 2.4 x 1.6 box). */
-export function drawApprovalBlock(doc: Doc): void {
+export function drawApprovalBlock(doc: Doc, notShown = 0): void {
   const { x0, y0 } = APPROVAL_BLOCK;
   const X = (u: number) => x0 + u * IN, Yb = (v: number) => y0 + v * IN;
   doc.save();
@@ -88,6 +88,12 @@ export function drawApprovalBlock(doc: Doc): void {
   doc.font("Helvetica").fontSize(7).fillColor(INK);
   put(doc, "Please check every size and spec.", X(1.2), Yb(1.28) - 0.716 * 7, { align: "center" });
   put(doc, "Fabrication starts after approval.", X(1.2), Yb(1.15) - 0.716 * 7, { align: "center" });
+  // Beside the signature, so nobody approves a solid the set does not show (PLAN.md 2.8a). A count: names are the shop's words.
+  if (notShown) {
+    doc.font("Helvetica-Bold").fillColor(FLAG);
+    put(doc, `${notShown} part${notShown === 1 ? "" : "s"} of this design ${notShown === 1 ? "is" : "are"} not shown here yet.`, X(1.2), Yb(0.97) - 0.716 * 7, { align: "center" }); // CAD: place in the block, inches
+    doc.font("Helvetica").fillColor(INK);
+  }
   doc.fontSize(7.5);
   for (const [v, lab] of [[0.62, "Approved by"], [0.22, "Date"]] as const) {
     put(doc, lab, X(0.05), Yb(v) + 1.5);
@@ -206,7 +212,8 @@ export async function approvalSet(design: Design, o: SetOptions): Promise<Uint8A
   if (!scratch && !setLayout(design.template)) throw new Error(`Approval sets are only laid out for picket beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
   await initKernel();
   const b = buildDesign(design);
-  if (scratch && b.parts.length === 0) throw new Refusal(`${design.item} has nothing drawn yet: draw its parts, then make its approval set.`);
+  const left = o.solids ?? activeSolids(b.design.drawn);
+  if (scratch && b.parts.length === 0) throw nothingToMake(design.item, left, "approval set");
   const customer = scratch ? scratchNotes(design, b.parts) : b.customer;
   if (!customer) throw new Error(`${design.item} has no customer notes; add drawing.customer to the design.`);
   for (const line of [...customer.spec, ...customer.confirm]) shopOnly("A customer note", line, "change those words in the design, or ask Dave");
@@ -232,12 +239,12 @@ export async function approvalSet(design: Design, o: SetOptions): Promise<Uint8A
   const done = new Promise<void>((ok) => doc.on("end", ok));
   doc.addPage();
   drawCover(doc, png, field(1, ""), coverImage(design.template));
-  if (!sheets.length) { drawCustomerNotes(doc, customer); drawApprovalBlock(doc); }
+  if (!sheets.length) { drawCustomerNotes(doc, customer); drawApprovalBlock(doc, left.length); }
   sheets.forEach((s, i) => {
     doc.addPage();
     drawSheet(doc, field(i + 2, s.scale));
     drawViewSheet(doc, s);
-    if (i === 0) { drawCustomerNotes(doc, customer); drawApprovalBlock(doc); }
+    if (i === 0) { drawCustomerNotes(doc, customer); drawApprovalBlock(doc, left.length); }
   });
   doc.end();
   await done;

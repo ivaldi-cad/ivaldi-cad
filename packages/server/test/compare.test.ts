@@ -29,7 +29,7 @@ test("compare answers what changed between two versions and what it did, word fo
   assert.deepEqual(o.changes.map((c) => c.path), ["params.lower", "version"]);
   assert.match(o.text, /What changed in the design file:/);
   assert.match(o.text, /Parts: 35 -> 25/);
-  assert.equal(o.text, compareDesigns(coffee as never, bare as never).text);
+  assert.equal(o.text, (await compareDesigns(coffee as never, bare as never)).text);
 });
 
 test("the same version twice says there is no difference", async () => {
