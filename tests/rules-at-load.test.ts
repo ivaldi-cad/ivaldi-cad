@@ -17,7 +17,6 @@ const STARTS = new Set(["packages/cli/src/ivaldi.ts", "packages/cli/src/write-gu
 /** Allowed for now, with why. Take each out as it is put right: the test says when. */
 const KNOWN = new Map([
   ["packages/core/src/solids.ts", "what each solid material weighs: waits for pull request 177, which has the file open"],
-  ["packages/server/src/beds.ts", "the names of the woods for the bed page: a set changes a wood's size and weight, never its name"],
 ]);
 
 Error.stackTraceLimit = 50;
