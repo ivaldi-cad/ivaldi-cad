@@ -39,6 +39,15 @@ const SOLIDS: Record<string, Record<string, number>> = {
   "25-hole-row-and-mirror.json": { Block: 6 * 4 * 2 - 3 * PI * 0.25 ** 2 * 2, Pair: 6 * 4 * 2 - 2 * PI * 0.25 ** 2 * 2 },
   "26-combine-cut-and-intersect.json": { Block: 6 * 4 * 2 - 2 * 2 * 2, Slab: PI / 2 * 4 },
 };
+/**
+ * Since step 2.8c the checks cover the modelled parts too. Worked by hand from where they stand: these files hold two parts with
+ * air between them, 18, 14, 14 and 15 in, so one floats. In file 26 the block stands on the floor, so its rail, which alone
+ * was 9.5 in up, no longer leaves the design's base off the floor.
+ */
+const FAILED_NOW: Record<string, string[]> = {
+  "19-revolve-full-and-part-turn.json": ["4.3 Nothing floats"], "22-fillet-and-chamfer.json": ["4.3 Nothing floats"],
+  "25-hole-row-and-mirror.json": ["4.3 Nothing floats"], "26-combine-cut-and-intersect.json": ["4.3 Nothing floats"],
+};
 /** The one file with steps that do not build: a shop file refuses it, the screen opens it and says which. */
 const KEPT = "17-steps-off-broken-and-waiting.json";
 
@@ -95,10 +104,12 @@ function rounds(mesh: { positions: number[]; indices: number[] }): Round[] {
 }
 /** What the program makes of a design must be what the old version made: every part, the weight, the cut list, the checks and each modelled part. */
 async function sameAsThen(f: string, d: Design) {
-  const then = answers[f]!, b = buildAround(d), checks = runChecks(b.parts, intentOf(d));
+  const then = answers[f]!, b = buildAround(d);
   assert.deepEqual(tidy(b.parts), tidy(then.parts), `the parts ${then.answersFrom} made`);
-  assert.deepEqual(checks.filter((c) => c.state === "FAIL" || c.state === "SKIP").map((c) => `${c.rule} ${c.name}`), then.failed, "the same house checks fail as then (a few loose parts in space float)");
-  const { solids } = await post("/api/solids", { design: d }) as { solids: (Body & { mesh: { positions: number[]; indices: number[] }; steps: { status: string; message?: string }[] })[] };
+  const { solids } = await post("/api/solids", { design: d }) as { solids: (Body & { mesh: { positions: number[]; indices: number[] }; steps: { status: string; message?: string }[]; notChecked?: string })[] };
+  const checks = runChecks(b.parts, intentOf(d)); // after the modeller has looked
+  assert.deepEqual(checks.filter((c) => c.state === "FAIL" || c.state === "SKIP").map((c) => `${c.rule} ${c.name}`), FAILED_NOW[f] ?? then.failed, "the same house checks fail as then (a few loose parts in space float)");
+  assert.deepEqual(solids.map((s) => s.notChecked).filter(Boolean), [], "every modelled part is checked");
   for (const s of solids) {
     for (const step of s.steps) assert.equal(step.status, "ok", step.message);
     assert.ok(s.mesh.positions.length > 0 && s.mesh.indices.length > 0, `${s.name} has a picture`);

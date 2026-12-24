@@ -1,5 +1,5 @@
-// PLAN.md step 2.8a: Dave's exact steps from scratch. A solid the checks do not cover yet is said in the top bar, the Checks
-// tab and the Shop panel, and nothing reads "every check passes" or shows green while there is one.
+// PLAN.md steps 2.8a and 2.8c: Dave's exact steps from scratch. A solid is checked with the other parts; one with a step that is
+// refused is said in the top bar, the Checks tab and the Shop panel, and nothing reads "every check passes" or shows green while there is one.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -33,7 +33,7 @@ async function open(): Promise<Page> {
 }
 const badge = (p: Page, text: string) => p.locator(".badge", { hasText: new RegExp(`^${text}$`) }).waitFor();
 
-test("a plate and an extruded block from scratch: the top bar and the Checks tab say the block is not checked, until it is rolled back", async () => {
+test("a plate and an extruded block from scratch, drawn into each other: the top bar and the Checks tab say so, until it is rolled back", async () => {
   const p = await open();
   await p.locator("[data-new-scratch]").click();
   const form = p.getByRole("form", { name: "New design from scratch" });
@@ -50,11 +50,11 @@ test("a plate and an extruded block from scratch: the top bar and the Checks tab
   await p.locator("[data-modelled]").filter({ hasText: "Extrude 1: 24.00 cu in, 6.81 lb steel" }).waitFor();
   await p.locator("[data-solid-ok]").click();
 
-  await badge(p, "1 solid not checked yet");
-  assert.doesNotMatch((await p.locator(".badge").getAttribute("class"))!, /good/);
+  await badge(p, "1 check failing"); // both start at the same corner
+  assert.match((await p.locator(".badge").getAttribute("class"))!, /bad$/);
   assert.match((await p.locator(".meta").textContent())!, /^2 parts, 7.35 lb/); // step 2.8b: the solid is a part, 6.81 lb and 0.54
   await p.getByRole("tab", { name: /^Checks/ }).click();
-  const line = p.locator("aside").getByText("1 solid is not in the checks yet: Extrude 1.");
+  const line = p.locator("aside").getByText("(they share 1.91360 in3)"); // 4 x 4 x 0.1196
   await line.waitFor();
 
   // Rolled back to before the extrude, there is no solid to speak of.
@@ -62,19 +62,24 @@ test("a plate and an extruded block from scratch: the top bar and the Checks tab
   await badge(p, "every check passes");
   assert.equal(await line.count(), 0);
   await p.getByLabel("Roll back to").selectOption({ label: "every step" });
-  await badge(p, "1 solid not checked yet");
+  await badge(p, "1 check failing");
+  await line.waitFor();
   await p.close();
 });
 
 test("a saved plate and block: the Shop panel names the block before the files are made and after", { timeout: 240000 }, async () => {
   const sketch = structuredClone(T.rectangle(T.newSketch("Sketch 1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch);
   Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 6 }, k7: { size: "l2", value: 4 } });
-  const drawn = [{ kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [20, 0, 0.1196], w: 4, h: 4 }, sketch, { kind: "extrude", name: "Extrude 1", sketch: "Sketch 1", distance: 1 }];
+  const drawn = [{ kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [6, 0, 0.1196], w: 4, h: 4 }, sketch, { kind: "extrude", name: "Extrude 1", sketch: "Sketch 1", distance: 1 }];
   fs.mkdirSync(path.join(data, "designs"), { recursive: true });
   fs.writeFileSync(path.join(data, "designs/Saved Foot.json"), JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Saved Foot", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }));
   const p = await open();
   await p.getByLabel("Design", { exact: true }).selectOption({ label: "Shop Stock: Saved Foot v1 (saved)" });
-  await badge(p, "1 solid not checked yet");
+  await badge(p, "every check passes"); // the plate lies against the block's side
+  assert.match((await p.locator(".badge").getAttribute("class"))!, /good/);
+  await p.getByRole("tab", { name: /^Checks/ }).click();
+  await p.locator("aside").getByText("Every solid is sound").waitFor();
+  assert.equal(await p.locator("aside").getByText("not in the checks yet").count(), 0);
   await p.getByRole("button", { name: "Make shop files" }).click();
   const panel = p.getByRole("region", { name: "Shop files" });
   await panel.getByText("1 solid is not in the shop files yet: Extrude 1.").waitFor();
@@ -88,19 +93,23 @@ test("a saved plate and block: the Shop panel names the block before the files a
 });
 
 // The Tester's review of pull request 118: rolled back, the warning came from the drawn list, which takes every Combine to work.
-test("a saved Join of two solids that do not touch: the Shop panel names both before the files are made, rolled back too", async () => {
+test("a saved Join of two solids that do not touch: its part is not checked and says why, and the Shop panel names both before the files are made, rolled back too", async () => {
   const block = (sketchName: string, name: string, x: number) => {
     const sketch = structuredClone(T.rectangle(T.newSketch(sketchName, "front", [x, 0, 0]), [0, 0], [6, 4]).sketch);
     Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 6 }, k7: { size: "l2", value: 4 } });
     return [sketch, { kind: "extrude", name, sketch: sketchName, distance: 1 }];
   };
-  const plate = { kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [20, 0, 0.1196], w: 4, h: 4 };
-  const drawn = [plate, ...block("Sketch 1", "Block", 0), ...block("Sketch 2", "Pad", 40), { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" }];
+  const plate = { kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [6, 0, 0.1196], w: 4, h: 4 }; // between the two, against both
+  const drawn = [plate, ...block("Sketch 1", "Block", 0), ...block("Sketch 2", "Pad", 10), { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" }];
   fs.mkdirSync(path.join(data, "designs"), { recursive: true });
   fs.writeFileSync(path.join(data, "designs/Blocks Apart.json"), JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Blocks Apart", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }));
   const p = await open();
   await p.getByLabel("Design", { exact: true }).selectOption({ label: "Shop Stock: Blocks Apart v1 (saved)" });
-  await badge(p, "2 solids not checked yet");
+  await badge(p, "1 solid not checked yet");
+  assert.doesNotMatch((await p.locator(".badge").getAttribute("class"))!, /good/);
+  assert.match((await p.locator(".badge").getAttribute("title"))!, /^Block: Join does not build: /);
+  await p.getByRole("tab", { name: /^Checks/ }).click();
+  await p.locator("aside").getByText(/1 solid is not in the checks yet: Block: Join does not build: /).waitFor();
   await p.getByRole("button", { name: "Make shop files" }).click();
   const both = p.getByRole("region", { name: "Shop files" }).getByText("2 solids are not in the shop files yet: Block, Pad.");
   await both.waitFor();

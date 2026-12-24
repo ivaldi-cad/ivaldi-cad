@@ -266,11 +266,12 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
   const r = analyse(parts, modelled);
   const named = new Map([...parts, ...modelled].map((p) => [p.id, p.name])), name = (id: string) => named.get(id)!;
   const solidIds = new Set(modelled.map((s) => s.id)), left = solidsNotChecked(modelled).names;
+  const in3 = (x: number) => `${x.toFixed(5)} in3`, shares = (c: { a: string; volume: number }) => (solidIds.has(c.a) ? ` (they share ${in3(c.volume)})` : "");
   const but = left.length ? `; ${solidsNotCheckedNamed(left)}` : ""; // a row that passes says what it does not cover
   add({ rule: "4.3", name: "No two parts overlap", state: r.clashes.length ? "FAIL" : "PASS",
-    measured: (r.worst ? `largest overlap ${r.worst.volume.toFixed(5)} in3, ${r.worst.depth.toFixed(4)} deep (${name(r.worst.a)} x ${name(r.worst.b)})` : "no overlap anywhere")
+    measured: (r.worst ? `largest overlap ${in3(r.worst.volume)}, ${r.worst.depth.toFixed(4)} deep (${name(r.worst.a)} x ${name(r.worst.b)})` : "no overlap anywhere")
       + (r.bought ? `; ${r.bought} bought items' bodies included` : "") + but,
-    expected: `under ${OVERLAP_IN3} in3 and ${PENETRATION_IN} deep`, parts: r.clashes.map((c) => `${name(c.a)} x ${name(c.b)}${solidIds.has(c.a) ? ` (they share ${c.volume.toFixed(5)} in3)` : ""}`) });
+    expected: `under ${OVERLAP_IN3} in3 and ${PENETRATION_IN} deep`, parts: r.clashes.map((c) => `${name(c.a)} x ${name(c.b)}${shares(c)}`) });
   // A steel part screwed to a bought item rides with it: the strap under a drawer box is screwed to the box (case-goods-common
   // section 3), and the box rides on its slides. Such a group is held when every part in it touches the item's bodies.
   const items = parts.filter((p): p is ItemPart => p.shape === "item"), bodies = items.flatMap((p) => p.bodies ?? []), itemIds = new Set(items.map((p) => p.id));
@@ -282,7 +283,8 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
   });
   // A group of solids that are not wholly checked may touch what could not be worked out: they are named as not checked, not as floating.
   const unsure = new Set(modelled.filter((s) => s.check?.why !== undefined).map((s) => s.id));
-  const loose = r.islands.slice(1).filter((g) => !heldBy(g) && !g.every((id) => unsure.has(id))), held = r.islands.slice(1).filter(heldBy).length;
+  const rest = r.islands.slice(1), held = rest.filter(heldBy).length;
+  const loose = rest.filter((g) => !heldBy(g) && !g.every((id) => unsure.has(id)));
   const islands = r.islands.length - held;
   add({ rule: "4.3", name: "Nothing floats", state: loose.length === 0 ? "PASS" : "FAIL",
     measured: `${islands} connected group${islands === 1 ? "" : "s"}, ${r.joints.length} joints${held ? `; ${held} held by a bought item (a strap screwed to a drawer box)` : ""}${but}`, expected: "1 group",
