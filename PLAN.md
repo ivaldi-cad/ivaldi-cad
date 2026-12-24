@@ -44,7 +44,7 @@ The false green goes first. Builders work side by side on separate files, one la
 | 9 | 2.8d | Solids | Solids in the shop files | Every file carries the solid or says in plain words that it cannot |
 | 10 | P5 | Pilot | Send a request | Our side gets the design file, cut list and shop files; nothing leaves this server |
 
-After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4) with the design library in it (L1 to L3), sketch on the 3D model (2.9), the shop rules window (AI4), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1. After version 1: the AI trial, sign-in panel and second opinion (AI7, AI5, AI6), and the rest of the library (L4).
+After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4) with the design library and hover cards in it (L1 to L3, K1, K2), sketch on the 3D model (2.9), the shop rules window (AI4), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal, a first project guide (K3) and version 1. After version 1: the AI trial, sign-in panel and second opinion (AI7, AI5, AI6), and the rest of the library (L4).
 
 ## On hold
 
@@ -75,7 +75,7 @@ These sections say which steps belong to which product. They do not set the orde
 Installs on the computer, works offline, and is better than Fusion and SolidWorks for furniture and sheet metal. It works in Fusion's order and habits: sketch on a face, size it, extrude, edit from the timeline. The look, icons and names are ours.
 
 - **Works today:** templates, plates, members, locks and sizes, the timeline, extrude, revolve and hole, house checks, drawings, laser files, STEP and renders, from the double-click launcher.
-- **Steps:** 2.1 to 2.9, S1 to S5, L1 to L4, 3.1 to 3.3, 4.1 to 4.5, 5.1 to 5.8, 6.1 to 6.4, 7.1, 7.2, 8.1.
+- **Steps:** 2.1 to 2.9, S1 to S5, L1 to L4, K1 to K3, 3.1 to 3.3, 4.1 to 4.5, 5.1 to 5.8, 6.1 to 6.4, 7.1, 7.2, 8.1.
 - **Finish line:** every tool on `docs/fusion-parity.md` is on screen with a test, and on five real kinds of shop part Ivaldi takes no more clicks and no more minutes than Fusion to finished shop files (step 4.5).
 
 ### Browser: the light version
@@ -179,7 +179,7 @@ A person can draw, change and reorder a real part without Fusion. Dave tried des
 | S1 | **The new screen.** Three clearly different full screens as clickable pages, by Ivaldi Designer with the lead. Brand kept. None is the current screen with new paint | medium | nothing | Each page does the same job: new from scratch, sketch on a face in the 3D view, type a size, extrude, add a hole, change an early step in the timeline, see the cut list. The 3D view is the main thing, tools appear when needed, and no form is filled in to place a part. Each shows the AI panel and the shop rules window, and is just as good for someone who never uses AI. Each says which of `docs/PAIN-POINTS.md` it answers. |
 | S2 | Dave picks one, from pictures on his daily card with a recommendation | small | S1, Dave (decision G) | His pick is in `DECISIONS.md`. Nothing is built before it. |
 | S3 | Build the new screen beside the old one: the 3D view, how tools appear, the timeline | large | S2, 2.8b | Browser test does the S1 job on a real design. The old screen stays the one that opens. |
-| S4 | Move every tool, key and check over, in small pull requests from a written list of what works today | large | S3 | Every line of the list passes in the new screen, by mouse and by keyboard. The new screen is the one that opens. |
+| S4 | Move every tool, key and check over, in small pull requests from a written list of what works today | large | S3 | Every line of the list passes in the new screen, by mouse and by keyboard, and every tool has its card (K2). The new screen is the one that opens. |
 | 2.9 | **Sketch on the 3D model,** built only in the new screen | large | 2.8, S3 (2.9a needs nothing) | Pick a plane or a face, the view turns to face it, draw with the mouse in the 3D view, and extrude by dragging or typing. The side box stays as a second way in until this is proven. |
 | 2.9a | One page plan that holds for any screen: mouse to sketch, snapping, typed sizes, what the server sends | small | nothing | The page is on main. It feeds S1 and S3. |
 | 2.9b | Pick a plane or face and the view turns to face it | medium | 2.8, 2.9a, S3 | Browser test: pick a plane, then a face of a solid; the view faces each. |
@@ -238,6 +238,23 @@ Pick the folders where your designs live, and see them fast. Dave wants what Fus
 | L3 | On the new screen: the list of source folders, and the list view with search, sort and filter by source | medium | L1, L2, S3 | Browser test by mouse and by keyboard: add two folders, turn one off, search, sort, filter by source, open. The same 2,000 designs show in under 1 second. It lands with S4. |
 | L4 | After version 1: large pictures, details with columns a person picks, more filters, recent and pinned, the choice remembered, move and delete | large | L3, the version 1 candidate | Browser test per view. Pictures load after the list, never before it. Moving and deleting ask first, and a deleted design is in the recycle bin; where a folder has no recycle bin, it says so and deletes nothing. |
 
+### K. Hover cards and help (Dave, 24 Dec 2026)
+
+Rest the mouse on something and a small card explains it, with a picture and a way into the help. It jumps ahead of nothing.
+
+- **One source.** The card, the help page and what an AI is told about a tool come from the same text, so they cannot disagree. The commands already work this way: `packages/cli/src/guide.ts` feeds the guide, `ivaldi help` and the connector. K1 builds on it.
+- **Pictures are made from the real app by a script,** so they do not go out of date. Until 9.2 a card may have words only.
+
+**Proof:** A test finds no tool on the new screen without its card, and Ivaldi Designer finishes a first project with nothing but the guide.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| K1 | One text per tool, size and check: name, one plain sentence, key, more. Read by the screen, the help pages, the commands and the connector | small | S3 | A test compares what each of them shows with the one text. |
+| K2 | The card on the new screen, with its words. It comes with each tool as S4 moves it over | medium | K1, S3 | A test fails for a tool without a card. Browser test: it opens after a short pause by mouse, by keyboard and by a long press, never covers what it points at, closes with Escape and can be turned off. A failed check's card says what is wrong and how to fix it. |
+| K3 | A short first project guide, from new to shop files, opened inside Ivaldi | small | S4, 2.9, L3 | It opens with no network. Ivaldi Designer follows it from start to finish with no other help. |
+
+The rest is step 9.2: a page per tool, all the pictures, more guides, and the same pages on the web.
+
 ### 3. Sheet metal on screen
 
 The bend engine, flat pattern, laser bend lines and test bend card are built. The screen cannot add a bend yet.
@@ -260,7 +277,7 @@ Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.
 | --- | --- | --- | --- | --- |
 | 4.1 | Windows installer that works offline (pull requests 97 and 98) | medium | 1.2 | The Windows build job installs, opens, saves and uninstalls on a clean profile. A test proves the installed program sends nothing out unless the person turns it on. |
 | | Saved branch `desktop/pr108-review-ready`: safer second double-click and folder checks in the launcher | | | See `docs/desktop-work-check.md`. |
-| 4.2 | Screen pass on the new screen: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7 to 2.9, S5, L3, AI4, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
+| 4.2 | Screen pass on the new screen: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7 to 2.9, S5, L3, K2, K3, AI4, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
 | 4.5 | Proof against Fusion: five parts, clicks and minutes to finished shop files. A flat bracket with holes and slots; a mitred tube frame; a bent tray; a solid block with a pocket, rounded edges and a row of holes; a small table with a tube base and a wood top. Our own sizes, no customer data | medium | 2.3, 2.6, 2.9, 3.1, 3.2 | Five part sheets, Ivaldi's clicks and a timed run are in `docs/`. The Fusion half, by the same person on the same sheets, needs Dave's PC and is on the list with 2.6. SolidWorks only when someone has a copy. A slower result becomes a roadmap step. |
 | 4.3 | Final golden run with the private jobs, and a third-party licence check | small | 1.3, 2.5, 2.6, 4.1, 4.2, the Ivaldi half of 4.5, a machine with Blender and the design agent folder | Every golden green, zero skips, none re-blessed; security check clean; every shipped library's licence is met, OpenCascade's LGPL included. |
 | 4.4 | Install on the shop PC, review page and Dave's sign-off | small | 4.3 and Dave (decision C) | Ivaldi opens and makes a shop set on the shop PC with no network; Dave signs one shop set per furniture type, dated in PROOF.md. |
@@ -334,7 +351,7 @@ Ivaldi can be sold.
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
 | 9.1 | Company accounts, roles and private designs | large | 8.4 | Security Auditor passes; one company cannot see another's designs. People sign in through the same service as 8.4; we hold no passwords. |
-| 9.2 | Help, guides and a feedback button | medium | 4.4 | Ivaldi Designer follows the guides from start to finish with no other help. |
+| 9.2 | Help, guides and a feedback button, built on K1 to K3: a page per tool, pictures for every card and page made from the real app by a script, and the same pages on the web | medium | 4.4, and 8.4 for the web | Every tool has a page that opens offline. A test fails when a picture is older than the screen it shows. Ivaldi Designer follows the guides from start to finish with no other help. |
 | 9.3 | Price, licence and trademark | medium | Dave (decision F) | Dave decides each, in DECISIONS.md. |
 | 9.4 | Signed installer and update delivery | medium | 4.1, Dave (decision F: a signing certificate costs money) | Windows shows our name on install; an old version updates and keeps its designs. |
 | 9.5 | Purchase and licence delivery | medium | 9.3 | A test purchase gives a working licence, with no real charge. Payment happens on the payment company's own page; no card number reaches us. |
