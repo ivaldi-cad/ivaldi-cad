@@ -35,7 +35,7 @@ function read(p: ParamInfo, text: string): unknown {
   const t = text.trim();
   if (p.kind === "inches") {
     try {
-      const value = typedSize(t);
+      const value = typedSize(t, `${p.name}=`);
       if (typeof value === "number" || /^[\w\s.+\-*/()'"]+$/.test(value)) return value;
       throw new Error();
     } catch (error) {
