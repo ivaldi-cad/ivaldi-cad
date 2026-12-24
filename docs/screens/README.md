@@ -7,19 +7,25 @@ A clickable design for PLAN.md step S1. Nothing here is app code. Open `index.ht
 | What | How it works |
 |---|---|
 | Model view | The part fills the window. Tools stay on top, parts on the left, timeline along the bottom, all floating. |
+| Mouse | As in Fusion. With a drawing tool, press, drag and let go to draw, or click and click. The middle button pans, Shift and middle turns. With no tool, a left drag is a selection box: left to right takes what is fully inside, right to left takes what it touches. Ctrl and click adds or takes away. |
+| Sketch on | Ground, Front or Right, shown in the 3D view, or any flat face. |
+| Timeline | Right click: Edit, Rename, Turn off, Delete, Roll to here. Drag a step to move it. A move that cannot work is refused, with the reason. Past eleven steps they are grouped by part. |
 | Small bar | Sits beside what you pick, joined by a short line, clear of the part when there is room. Tools that fit, and the main size, typed in place. |
 | Whole job | Model, shop rules, cut list, drawings, laser and strength side by side, all read from the one model. |
 | Light or dark | Light, Dark, or Follow the computer. Follow is the first setting and changes at once. |
 | Windows | Each one moves, closes and comes back where it was, also next time. "Put panels back" returns them all. |
+| Sizes | Boxes take `5 1/2`, `5.5in`, `2*3` and, for a thickness, a gauge such as `11 ga`. |
 | Typed line | `/` opens it. Plain words: `hole 3/8 through at 1, 1`, `block width 5`. |
 
 **What is real.** One small modeller builds the parts from the steps every time. Sizes, weights, the cut list, drawings, laser outlines, broken step messages and rule checks come from it. Steel is 0.2836 lb per cubic inch.
 
-**What is mock-up.** Rectangles, circles, lines, extrude and drilled holes only. Every other tool says "Not in this mock-up" or "Comes later" on its card. The library's designs, folders and people are made up, and so is the entry bench. The shop rules are examples, not Gerarden's. Strength and sending to a machine show no numbers and no verdict. Nothing is saved to disk except a file you ask for, and your look and window places, which stay in the browser.
+**Keys** follow Autodesk's help page "Keyboard shortcuts". Its other page, autodesk.com/shortcuts, refuses automated visits, so it was not read. A key whose tool is not built shows the same card as its button. Ctrl+N makes a new design, but in an ordinary browser tab the browser may keep that key for itself. The New design button always works.
+
+**What is mock-up.** Rectangles, circles, lines, extrude and drilled holes only. Every other tool says "Not in this mock-up" or "Comes later" on its card. The library's designs, folders and people are made up, and so is the entry bench. The shop rules are examples, not Gerarden's. The laser tile uses one example sheet, 48 x 96, with parts laid in plain rows. Strength and sending to a machine show no numbers and no verdict. Nothing is saved to disk except a file you ask for, and your look and window places, which stay in the browser.
 
 ## Check
 
-`heavy node docs/screens/check-ivaldi.mjs [light|dark] [1366|1600] [part ...] [--shots]` drives the page with a real mouse and keyboard. Leave a word out to run all of it. Each part opens its own page and can run alone: `job edit pull keys rules panels library whole contrast1 contrast2 contrast3`. `--shots` retakes `shots/pick-*.png`. It does not judge looks.
+`heavy node docs/screens/check-ivaldi.mjs [light|dark] [1366|1600] [part ...] [--shots]` drives the page with a real mouse and keyboard. Leave a word out to run all of it. Each part opens its own page and can run alone: `job edit pull keys rules panels library whole draw habits steps planes tie contrast1 contrast2 contrast3`. `--shots` retakes `shots/pick-*.png`. It does not judge looks.
 
 **How contrast is measured.** The script takes a picture with the words, icons and lines hidden, so what is left is the true background, the 3D view included. Every colour is then compared with the pixels behind it. Words need 4.5 to 1. Icons, large words, control edges, focus rings and drawn lines need 3 to 1. Quiet tools are held to the same numbers.
 
@@ -36,6 +42,10 @@ A clickable design for PLAN.md step S1. Nothing here is app code. Open `index.ht
 | The seven steps | 7 clicks, 27 keys | 7 clicks, 27 keys | 7 clicks, 27 keys | 7 clicks, 27 keys |
 
 The parts ran one at a time, over several runs. Not tried: a real touch screen, a real graphics card, or any browser but Chromium.
+
+## What the redo changed in the check
+
+One existing step changed because the behaviour was meant to change: after a wrong size, it used Esc to leave the sketch. Esc no longer leaves a sketch, so the step now checks that it stays, then presses Finish sketch. No limit was loosened. New parts: `draw`, `habits`, `steps`, `planes` and `tie`, with additions to `rules`, `whole`, `panels` and `library`.
 
 ## What was open from the first three pages
 

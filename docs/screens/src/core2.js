@@ -2,13 +2,14 @@
 /* ---------- 5. What is open right now, and undo ---------- */
 const $ = (q, r = document) => r.querySelector(q);
 const clone = (x) => JSON.parse(JSON.stringify(x));
-const S = { doc: { name: "Untitled", steps: [], next: 1, marker: null, rules: null }, undo: [], redo: [], versions: [], sk: null, tool: null, sel: null, hover: null, hidden: new Set(), msg: null, light: null, panel: null, last: null };
+const S = { doc: { name: "Untitled", steps: [], next: 1, marker: null, rules: null }, undo: [], redo: [], versions: [], sk: null, tool: null, sel: null, hover: null, hidden: new Set(), flip: new Set(), msg: null, light: null, panel: null, last: null };
 const P = { inset: () => ({ l: 0, r: 0, t: 0, b: 0 }), ui() {}, frame() {}, svg: () => "" }; // each page fills this in
 let M = build(S.doc), Mv = M; // the design as kept, and as shown with the change being typed
 
 const say = (text, bad = false, more = {}) => { S.msg = text ? { text, bad, ...more } : null; };
 function keep(doc, label) { S.undo.push({ doc: S.doc, sk: S.sk, label }); S.redo = []; S.doc = doc; }
 function undo() {
+  if (S.tool && S.tool.type === "line" && S.tool.pts.length > 1) { const t = S.tool; t.pts.pop(); t.uid = uid++; t.at = null; say("Took back the last line."); return refresh(); }
   if (S.tool) { const t = S.tool; cancel(); say(`Stopped ${TOOL_NAMES[t.type] || t.type}. Nothing was changed.`); return refresh(); }
   const u = S.undo.pop();
   if (!u) { say("Nothing left to undo."); return refresh(); }
@@ -37,11 +38,16 @@ function refresh() {
   if (S.tool) { const d = applyTool(S.doc, S.tool); if (d) Mv = build(d.doc); }
   mesh(Mv); P.ui(); syncInputs(); dirty = true;
 }
+/** Everything picked. The list counts only while the main pick is one of it, so whatever sets S.sel alone starts afresh. */
+const picked = () => !S.sel ? [] : (S.picks || []).includes(S.sel) ? S.picks : [S.sel];
+const sameRef = (a, b) => ["kind", "part", "solid", "face", "key", "step", "id", "plane"].every((k) => a[k] === b[k]);
+function addPick(h) { const list = picked(), had = list.findIndex((p) => sameRef(p, h)); S.picks = had < 0 ? [...list, h] : list.filter((_, i) => i !== had); S.sel = S.picks[S.picks.length - 1] || null; }
+const shapesPicked = () => S.sk && S.shapes && S.shapes.sk === S.sk ? S.shapes.list.filter((i) => i < curSketch().shapes.length) : [];
 const findFace = (m, r) => { const p = m.parts.find((q) => q.id === r.part), s = p && p.solids.find((q) => q.id === r.solid), f = s && solidFaces(s).find((g) => g.id === r.face); return f ? { ...f, part: p, solid: s } : null; };
 const partName = (id) => (M.parts.find((p) => p.id === id) || stepOf(id) || {}).name;
 
 /* ---------- 6. Tools: each holds its sizes; the pointer or the keys can fill any of them ---------- */
-const TOOL_NAMES = { rect: "Rectangle", circle: "Circle", line: "Line", extrude: "Extrude", hole: "Hole", plane: "New sketch", size: "Size", set: "Size" };
+const TOOL_NAMES = { rect: "Rectangle", circle: "Circle", line: "Line", extrude: "Extrude", hole: "Hole", plane: "New sketch", size: "Size", set: "Size", pull: "Push pull" };
 const field = (label, val, typed = false) => ({ label, val, typed, text: val === "through" ? "through" : fmt(val), err: null });
 let uid = 1;
 const firstTyped = (T) => T.type === "rect" ? T.fields.w.typed && T.fields.h.typed : T.type === "circle" && T.fields.d.typed;
@@ -52,14 +58,14 @@ const onRef = (f) => ({ part: f.part.id, solid: f.solid.id, face: f.id });
 
 /** The windows a person reads beside the part stay open while they work on it. */
 const SIDE = ["cutlist", "rules", "checks", "parts", "sizes"];
-const tidy = () => { say(null); S.light = null; S.menu = null; S.loose = false; if (!SIDE.includes(S.panel)) S.panel = null; };
+const tidy = () => { say(null); S.shapes = null; S.box = null; S.light = null; S.menu = null; S.loose = false; if (!SIDE.includes(S.panel)) S.panel = null; };
 function start(type, opts = {}) {
   if (S.tool) cancel(true);
   tidy();
   if (["rect", "circle", "line"].includes(type)) {
     if (!S.sk) {
       const on = opts.on || (S.sel && S.sel.kind === "face" ? S.sel : S.sel && S.sel.kind === "plane" ? S.sel.plane : !M.parts.length ? "ground" : null);
-      if (!on) { S.tool = { type: "plane", then: type, uid: uid++, fields: {}, order: [] }; say("Pick the ground or a flat face to draw on."); return refresh(); }
+      if (!on) { return askPlane(type); }
       if (!beginSketch(on)) return refresh();
       opts.auto = true;
     }
@@ -71,14 +77,13 @@ function start(type, opts = {}) {
   } else if (type === "extrude") {
     let sk = opts.sketch;
     if (!sk && S.sk) sk = S.sk;
-    if (!sk && S.sel && S.sel.kind === "face") {
-      const f = findFace(M, S.sel), maker = f && stepOf(f.solid.step);
-      if (f && f.id === "end") return editStep(maker.id);
-      say("Pull the far face of the part, or draw a sketch on this one first."); return refresh();
+    if (!sk && S.sel && S.sel.kind === "face") { // always a new step, from this face. Its old size is on the small bar, the arrow and Q
+      const f = findFace(M, S.sel); if (!f || f.curved) { say("That side is round. Pick a flat face to extrude.", true); return refresh(); }
+      S.sel = null; S.tool = { type, uid: uid++, on: onRef(f), onName: `${f.name} of ${f.part.name}`, placed: true, op: "join", fields: { depth: field("Depth", 1) }, order: ["depth"], active: "depth" }; return refresh();
     }
     if (!sk && S.sel && S.sel.kind === "step" && stepOf(S.sel.id).type === "sketch") sk = S.sel.id;
     if (!sk) sk = (S.doc.steps.filter((s) => s.type === "sketch" && !S.doc.steps.some((e) => e.sketch === s.id)).pop() || {}).id;
-    if (!sk || !stepOf(sk).shapes.some(closedShape)) { say("Extrude needs a closed shape. Draw a rectangle or a circle first.", true); return refresh(); }
+    if (!sk || !stepOf(sk).shapes.some(closedShape)) { say("Extrude needs a closed shape or a flat face. Draw one, or pick a face first.", true); return refresh(); }
     const on = stepOf(sk).on, used = S.doc.steps.some((e) => e.sketch === sk);
     const from = S.sk; S.sk = null; S.sel = null;
     S.tool = { type, uid: uid++, from, sketch: sk, placed: true, op: opts.op || (typeof on !== "string" && used ? "cut" : "new"), fields: { depth: field("Depth", 1) }, order: ["depth"], active: "depth" };
@@ -90,13 +95,22 @@ function start(type, opts = {}) {
     const T = { type, uid: uid++, placed: false, on: f && !f.curved ? onRef(f) : null, below: false, fields: { d: field("Hole size", S.lastHole || 0.375), x: field("X", f ? f.w / 2 : 0), y: field("Y", f ? f.h / 2 : 0), depth: field("Depth", "through") }, order: ["d", "x", "y", "depth"], active: "d" };
     S.tool = T;
   } else if (type === "plane") {
+    if (S.sk) finish();
     if (S.sel && S.sel.kind === "face") { beginSketch(S.sel); return refresh(); }
     if (S.sel && S.sel.kind === "plane") { beginSketch(S.sel.plane); return refresh(); }
-    S.tool = { type, uid: uid++, fields: {}, order: [] }; say("Pick the ground or a flat face to draw on.");
+    return askPlane();
   } else if (type === "size") { const h = S.sel; if (h && !S.sk && ["edge", "face", "cut"].includes(h.kind)) return sizePick(h); S.tool = { type, uid: uid++, fields: {}, order: [] }; say("Pick the shape, edge or hole to size."); }
+  else if (type === "pull") { S.tool = { type, uid: uid++, fields: {}, order: [] }; say("Pick a face, a hole or a closed sketch to push or pull."); }
   refresh();
 }
 
+/** The three planes stand at zero, open toward the corner view, so each can be seen and picked. */
+const planeSpan = () => Math.max(4, ...M.parts.flatMap((p) => p.pts.map((q) => Math.max(...q.map(Math.abs))))) * 1.15;
+const planeQuads = () => { const s = planeSpan(); return [["ground", [[0, 0, 0], [s, 0, 0], [s, -s, 0], [0, -s, 0]]], ["front", [[0, 0, 0], [s, 0, 0], [s, 0, s], [0, 0, s]]], ["side", [[0, 0, 0], [0, -s, 0], [0, -s, s], [0, 0, s]]]]; };
+function askPlane(then) {
+  S.tool = { type: "plane", then, uid: uid++, fields: {}, order: [] }; S.sel = null; S.hover = null; say("Pick Ground, Front or Right, or a flat face, to draw on. Arrow keys step through them.");
+  const e = basis().e, pose = Object.values(PLANES).some((F) => Math.abs(dot(F.n, e)) < 0.15) ? { yaw: 0.6, pitch: 0.47 } : { yaw: cam.yaw, pitch: cam.pitch }; refresh(); go({ ...pose, ...fitTo([...(M.parts.length ? modelPts(M) : []), ...planeQuads().flatMap((q) => q[1])], undefined, undefined, pose) });
+}
 function beginSketch(on) {
   let onName = "the ground", ref = on;
   if (typeof on !== "string") {
@@ -110,32 +124,20 @@ function beginSketch(on) {
   keep(d, `New sketch on ${onName}`); S.sk = id; S.sel = null; S.tool = null; M = Mv = build(d);
   faceSketch(); return true;
 }
-const PLANE_NAMES = { ground: "The ground", front: "Front plane", side: "Side plane" };
+const PLANE_NAMES = { ground: "The ground", front: "The front plane", side: "The right plane" };
 function insert(d, step) { const i = d.marker ?? d.steps.length; d.steps.splice(i, 0, step); if (d.marker !== null) d.marker++; }
 function finish() {
-  const s = curSketch(); if (S.tool) { S.tool = null; }
+  if (S.tool) { keepLines(S.tool); S.tool = null; } const s = curSketch();
   if (!s) return;
   if (!s.shapes.length) { const u = S.undo[S.undo.length - 1]; if (u && !stepOf(s.id, u.doc)) { S.doc = u.doc; S.undo.pop(); } }
   S.sk = null; say(null); leaveSketch();
 }
 function cancel(quiet) {
-  const T = S.tool; S.tool = null; say(null);
-  if (T && T.auto && curSketch() && !curSketch().shapes.length && !quiet) finish();
-  if (T && T.edit && T.back) { S.sk = null; leaveSketch(); }
+  const T = S.tool; S.tool = null; say(null); // it never leaves a sketch, and never throws away drawn lines
+  if (T && keepLines(T) && !quiet) say("The lines stay, open. Extrude needs them closed.");
+  if (T && T.type === "plane" && !quiet) go(fitTo(modelPts()));
   if (T && T.from && !quiet && stepOf(T.from)) { S.sk = T.from; M = Mv = build(S.doc); faceSketch(); }
 }
-/** Esc: first the tool, then the sketch, then the pick. */
-function escape() {
-  if (S.menu) S.menu = null;
-  else if (S.tool && S.tool.type === "line" && S.tool.pts.length > 1) { closeLine(false); return; }
-  else if (S.tool) cancel();
-  else if (S.panel) { S.panel = null; S.light = null; }
-  else if (S.loose) { S.loose = false; say(null); }
-  else if (S.sk) finish();
-  else { S.sel = null; S.light = null; say(null); }
-  refresh();
-}
-
 function setField(k, text) {
   const T = S.tool, f = T.fields[k]; if (!f) return;
   T.active = k; f.text = text; f.err = null;
@@ -149,10 +151,10 @@ function setField(k, text) {
   else if (["w", "h", "d", "len"].includes(k) && r.v <= 0) f.err = `${f.label} has to be more than 0.`;
   else if (k === "depth" && Math.abs(r.v) < EPS) f.err = "Depth has to be more than 0, or less than 0 to go the other way.";
   else if (k === "depth" && T.type === "hole" && r.v < 0) f.err = "A hole goes in, so its depth is more than 0. Or type through.";
-  else { f.val = r.v; if (k === "depth" && T.type === "extrude" && r.v < 0 && T.op === "new" && !T.opSet && typeof stepOf(T.sketch).on !== "string") T.op = "cut"; }
+  else { f.val = r.v; if (k === "depth" && T.type === "extrude" && r.v < 0 && T.op !== "cut" && !T.opSet && typeof baseOn(T) !== "string") T.op = "cut"; }
   follow(); refresh();
 }
-const fv = (T, k) => T.fields[k].val;
+const fv = (T, k) => T.fields[k].val, baseOn = (T) => T.on || stepOf(T.sketch).on; // what an extrude stands on
 /** Sizes nobody has typed follow the pointer. */
 function follow() {
   const T = S.tool; if (!T || T.edit || T.type === "extrude" || T.type === "set") return;
@@ -194,11 +196,11 @@ function applyTool(doc, T) {
   if (T.type === "extrude") {
     const v = g("depth"), depth = T.op === "cut" ? (v === "through" ? v : Math.abs(v)) : v === "through" ? 1 : v;
     if (T.edit) { const s = stepOf(T.edit.id, d); if (s.tie && s.depth !== depth) delete s.tie.depth; Object.assign(s, { depth, op: T.op }); return { doc: d, id: s.id, label: `${s.name} to ${describe(s)}` }; }
-    const sk = stepOf(T.sketch, d), round = sk.shapes.length === 1 && sk.shapes[0].kind === "circle";
+    const sk = T.on ? null : stepOf(T.sketch, d), home = T.on && M.parts.find((p) => p.id === T.on.part), round = sk ? sk.shapes.length === 1 && sk.shapes[0].kind === "circle" : !!(findFace(M, T.on) || {}).round;
     const base = T.op === "cut" ? "Cut" : T.op === "join" ? "Join" : Math.abs(depth) <= 0.25 ? "Plate" : round ? "Round" : "Block";
     const same = d.steps.filter((s) => new RegExp(`^${base}( \\d+)?$`).test(s.name)).length, name = same ? `${base} ${same + 1}` : base, id = String(d.next++);
-    if (/^Sketch \d+$/.test(sk.name)) sk.name = `${name} sketch`;
-    insert(d, { id, type: "extrude", name, sketch: sk.id, depth, op: T.op, mat: "steel" });
+    if (sk && /^Sketch \d+$/.test(sk.name)) sk.name = `${name} sketch`;
+    insert(d, { id, type: "extrude", name, ...(sk ? { sketch: sk.id } : { on: T.on, onName: T.onName }), depth, op: T.op, mat: home ? home.mat : "steel" });
     return { doc: d, id, label: `Extrude ${fmtT(typeof depth === "number" ? depth : 0) === "0" ? "through" : fmtT(depth)}` };
   }
   if (T.type === "hole") {
@@ -215,10 +217,11 @@ function applyTool(doc, T) {
 /** Enter. */
 function commit() {
   const T = S.tool;
-  if (!T) { if (S.sk) { finish(); refresh(); } return; }
+  if (!T) return;
   const bad = T.order.map((k) => T.fields[k]).find((f) => f.err || (f.typed && !f.text.trim()));
   if (bad) { say(bad.err || `Type ${bad.label.toLowerCase()}.`, true); return refresh(); }
-  if (T.type === "plane") { pickPlane(S.hover); return refresh(); }
+  if (T.type === "plane") { pickPlane(S.hover || S.sel); return refresh(); }
+  if (T.type === "pull") { const h = S.hover; S.tool = null; say(null); S.sel = h; return pushPull(); }
   if (T.type === "size") { sizePick(S.hover); return refresh(); }
   if (T.type === "line") return lineClick();
   if ((T.type === "rect" || T.type === "circle") && !T.edit && !T.placed && !firstTyped(T)) return place();
@@ -253,10 +256,11 @@ function lineClick() {
 function closeLine(closed) {
   const T = S.tool, d = clone(S.doc);
   if (closed && Math.abs(area(T.pts)) < 1e-6) { say("Those lines lie on top of each other, so there is no shape inside.", true); return refresh(); }
-  stepOf(S.sk, d).shapes.push({ kind: "line", pts: T.pts, closed, loose: T.looseN, set: { at: !T.looseN } });
-  keep(d, closed ? "Closed line shape" : "Lines"); S.tool = null; say(closed ? null : "The lines stay open. Extrude needs them closed.");
-  refresh();
+  linesInto(d, T, closed); S.tool = null; say(null); refresh();
 }
+function linesInto(d, T, closed) { stepOf(S.sk, d).shapes.push({ kind: "line", pts: T.pts, closed, loose: T.looseN, set: { at: !T.looseN } }); keep(d, closed ? "Closed line shape" : "Lines"); }
+/** Lines already drawn stay in the sketch, however the tool is put down. */
+function keepLines(T) { if (T.type !== "line" || T.pts.length < 2 || !curSketch()) return false; linesInto(clone(S.doc), T, false); T.pts = []; M = build(S.doc); return true; }
 
 /** Opens any step the way it was made, with everything after it still showing. */
 function editStep(id, i = 0) {
@@ -272,7 +276,7 @@ function editStep(id, i = 0) {
     if (back) faceSketch();
   } else if (s.type === "extrude") {
     if (S.sk) S.sk = null;
-    S.tool = { type: "extrude", uid: uid++, placed: true, edit: { id }, sketch: s.sketch, op: s.op, opSet: true, order: ["depth"], active: "depth", fields: { depth: field("Depth", s.depth) } };
+    S.tool = { type: "extrude", uid: uid++, placed: true, edit: { id }, sketch: s.sketch, on: s.on, op: s.op, opSet: true, order: ["depth"], active: "depth", fields: { depth: field("Depth", s.depth) } };
     S.tool.fields.depth.text = s.depth === "through" ? "through" : fmtT(s.depth);
   } else {
     if (S.sk) S.sk = null;
@@ -297,9 +301,25 @@ setField = function (k, text) { // a named size checks itself
 };
 
 const change = (label, fn) => { const d = clone(S.doc); fn(d); keep(d, label); S.tool = null; M = build(d); say(null); if (S.sk && !stepOf(S.sk)) { S.sk = null; leaveSketch(); } refresh(); };
-const removeStep = (id) => { const n = stepOf(id).name; change(`Delete ${n}`, (d) => { const i = d.steps.findIndex((s) => s.id === id); d.steps.splice(i, 1); if (d.marker !== null && i < d.marker) d.marker--; }); const b = M.broken[0]; if (b) say(`${b.why} ${b.fix}`, true); refresh(); };
-const toggleStep = (id) => change(`Turn ${stepOf(id).off ? "on" : "off"} ${stepOf(id).name}`, (d) => { const s = stepOf(id, d); s.off = !s.off; });
+/** A change to the steps themselves. Any later step it breaks says why, by name. */
+function changeSteps(label, fn) { const was = new Set(M.broken.map((b) => b.step.id)); change(label, fn); const b = M.broken.filter((q) => !was.has(q.step.id)); if (b.length) say(`${b.length > 1 ? `${b.length} later steps cannot build now. ` : ""}${b.slice(0, 2).map((q) => q.why).join(" ")} ${b[0].fix}`, true); refresh(); }
+const removeSteps = (ids) => { ids = [...new Set(ids.map(own))].filter((id) => stepOf(id)); if (ids.length) changeSteps(ids.length > 1 ? `Delete ${ids.length} steps` : `Delete ${stepOf(ids[0]).name}`, (d) => ids.forEach((id) => { const i = d.steps.findIndex((s) => s.id === id); d.steps.splice(i, 1); if (d.marker !== null && i < d.marker) d.marker--; })); };
+const removeStep = (id) => removeSteps([id]);
+const toggleStep = (id) => changeSteps(`Turn ${stepOf(id).off ? "on" : "off"} ${stepOf(id).name}`, (d) => { const s = stepOf(id, d); s.off = !s.off; });
+/** Which steps a step stands on, and how to say so. */
+const standsOn = (s) => s.sketch ? [[s.sketch, "is pulled from"]] : typeof s.on === "object" ? [[own(s.on.part), s.type === "sketch" ? "is drawn on" : s.type === "hole" ? "is drilled in" : "is pulled from"]] : [];
+/** Puts a step before the one now at place `to`. Refused, in words, when it would come before what it stands on or after what stands on it. */
+function moveStep(id, to) {
+  if (S.tool) cancel(true); const L = S.doc.steps, from = L.findIndex((s) => s.id === id), s = L[from]; if (to > from) to--; if (from < 0 || to === from) return refresh();
+  const at = (q) => { const i = L.findIndex((x) => x.id === q); return i === from ? to : i > from && i <= to ? i - 1 : i < from && i >= to ? i + 1 : i; }, no = (why) => { say(`${why} Nothing was moved.`, true); refresh(); };
+  for (const q of L) for (const [need, how] of standsOn(q)) if (stepOf(need) && at(need) > at(q.id)) return no(q === s ? `${s.name} ${how} ${stepOf(need).name}, so it has to come after ${stepOf(need).name}.` : `${q.name} ${how} ${s.name}, so ${s.name} has to come before ${q.name}.`);
+  const d = clone(S.doc), last = d.marker; d.steps.splice(to, 0, d.steps.splice(from, 1)[0]); if (last !== null) d.marker = from < last && to >= last ? last - 1 : from >= last && to < last ? last + 1 : last;
+  const m = build(d), was = new Set(M.broken.map((b) => b.step.id)), mine = m.broken.find((b) => b.step.id === id && !was.has(id)); if (mine) return no(`${mine.why}`);
+  changeSteps(`Move ${s.name}`, (e) => { e.steps = d.steps; e.marker = d.marker; });
+}
 const rollTo = (n) => change(n >= S.doc.steps.length ? "Roll forward to the end" : `Roll back to step ${n}`, (d) => { d.marker = n >= d.steps.length ? null : Math.max(0, n); });
+/** Fixes a place where it is, measured from what it sits on, so the two move together. Or leaves it, and stops asking. */
+const placeStep = (id, tie) => { const s = stepOf(id), on = tieTo(s, S.doc), q = s.type === "hole" ? s : s.shapes[0]; change(tie ? `Tie ${s.name}` : `Leave ${s.name} untied`, (d) => { const t = stepOf(id, d); for (const o of t.type === "hole" ? [t] : t.shapes) if (!tie) o.set.left = true; else if (t.type === "hole") o.set.x = o.set.y = true; else o.set.at = true; }); say(tie ? `${s.name} is tied to ${on} at X ${fmt(q.x)}, Y ${fmt(q.y)}, and moves with it.` : `${s.name} is left as it is.`); refresh(); };
 const lockSketch = (id) => change("Keep sizes as drawn", (d) => { const s = stepOf(id, d); if (s.type === "hole") s.set = { x: true, y: true }; else s.shapes.forEach((q) => { for (const k in q.set) q.set[k] = true; q.set.at = true; q.loose = 0; }); });
 const rename = (id, name) => name.trim() && change(`Rename to ${name.trim()}`, (d) => { stepOf(id, d).name = (id.includes(".") || M.parts.some((p) => p.id === id + ".1") ? name.replace(/ \d+$/, "") : name).trim().slice(0, 40) || stepOf(id, d).name; });
 
@@ -358,18 +378,19 @@ for(int i=0;i<14;i++){float f=float(i)+.5,t=a+f*2.39996;float h=near1(q+vec2(cos
 if(n<.5)return 0.;float gap=b/n-z,w=clamp(gap*.17,.0018,.04),s=0.;
 for(int i=0;i<24;i++){float f=float(i)+.5,t=a+f*2.39996;s+=step(max(z,0.)+.004,near1(q+vec2(cos(t),sin(t))*sqrt(f/24.)*w));}return s/24.*(1.-.62*smoothstep(.04,.55,gap));}`;
 const FS = `#extension GL_OES_standard_derivatives : enable
-precision highp float;varying vec4 vc;varying vec3 vn;varying vec3 vp;uniform vec3 eye,mid;uniform vec4 lamp;uniform float rad;uniform vec4 sh[16];uniform float sz[16];uniform int ns;
+precision highp float;varying vec4 vc;varying vec3 vn;varying vec3 vp;uniform vec3 eye,mid;uniform vec4 lamp;uniform float rad;uniform vec4 sh[16];uniform float sz[16];uniform float rd[16];uniform int ns;
 ${SHADE}
 float h1(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
 float ns2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1.,0.)),f.x),mix(h1(i+vec2(0.,1.)),h1(i+vec2(1.,1.)),f.x),f.y);}
 void main(){vec3 n0=normalize(vn),n=normalize(n0+(vp-mid)/rad*.30),v=normalize(eye-vp),l=normalize(vec3(-.42,-.52,.9));vec3 base=vc.rgb;bool wood=vc.a>1.5;
 if(wood){vec3 g=vc.a<2.5?vp:vc.a<3.5?vp.yxz:vp.zxy;vec2 w=vec2(g.x*.09,(g.y+g.z*1.37)*2.2);w.y+=ns2(vec2(g.x*.05,g.y*.35))*1.6;float far=smoothstep(.035,.012,fwidth(w.y));float k=ns2(w*vec2(1.,2.2))*.5+mix(.5,ns2(w*vec2(2.3,9.)),far)*.3+mix(.5,ns2(w*vec2(5.,30.)),far)*.2;base*=mix(vec3(.93,.91,.885),vec3(1.035),smoothstep(.15,.85,k));}
+else{vec2 w=abs(n0.z)>.9?vec2(vp.x*.9,vp.y*34.):vec2((vp.x+vp.y)*.9,vp.z*34.);float far=smoothstep(.9,.25,fwidth(w.y));base*=1.+(ns2(w)-.5)*.075*far+(ns2(vp.xy*.55+vp.z*.7)-.5)*.05;}
 float key=max(dot(n,l),0.),sky=.5+.5*n.z;vec3 r=reflect(-v,n);if(dot(n0,l)>0.)key*=1.-shadow(vp+n0*rad*.006);
 float box=smoothstep(.25,.95,dot(r,normalize(vec3(-.35,.45,.82)))),strip=smoothstep(.55,.98,dot(r,normalize(vec3(.8,-.55,.12))));
-float band=exp(-pow(dot(vp-mid,normalize(vec3(.75,-.65,0.)))/rad*2.1+.25,2.)*2.2);float sheen=box*.09+strip*.12+(n0.z>.9?band*.17:band*.05);sheen*=1.-.7*clamp((vc.b-vc.r)*3.,0.,1.);if(wood)sheen*=.35;sheen*=.55+.45*key;float rim=pow(1.-max(dot(n0,v),0.),4.)*lamp.w;
+float band=exp(-pow(dot(vp-mid,normalize(vec3(.75,-.65,0.)))/rad*2.1+.25,2.)*2.2);float sheen=wood?box*.09+strip*.12+(n0.z>.9?band*.17:band*.05):box*.11+strip*.2+(n0.z>.9?band*.2:band*.10);sheen*=1.-.7*clamp((vc.b-vc.r)*3.,0.,1.);if(wood)sheen*=.35;sheen*=.55+.45*key;float rim=pow(1.-max(dot(n0,v),0.),4.)*lamp.w;
 float s=lamp.x+lamp.y*sky+lamp.z*key;float ao=1.;
 for(int i=0;i<16;i++){if(i>=ns)break;vec2 hf=(sh[i].zw-sh[i].xy)*.5,m=(sh[i].zw+sh[i].xy)*.5,e=abs(vp.xy-m)-hf;
-if(n0.z>.9&&abs(sz[i]-vp.z)<.02){float D=length(max(e,0.))+min(max(e.x,e.y),0.);ao*=1.-.34*(1.-smoothstep(-.12,.30,D));}
+if(n0.z>.9&&abs(sz[i]-vp.z)<.02){vec2 g=e+rd[i];float D=length(max(g,0.))+min(max(g.x,g.y),0.)-rd[i];ao*=1.-.34*(1.-smoothstep(-.12,.30,D));}
 if(n0.z<.5){e=abs(vp.xy+n0.xy*.05-m)-hf;if(max(e.x,e.y)<0.&&sz[i]>vp.z-.001)ao*=1.-.42*exp(-(sz[i]-vp.z)*1.2);}}
 if(n0.z<.5)ao*=1.-.16*exp(-max(vp.z,0.)*2.6);
 vec3 c=base*s*ao+vec3(1.)*(sheen+rim)*ao;c+=(h1(gl_FragCoord.xy)-.5)/160.;gl_FragColor=vec4(c,1.);}`;
@@ -378,43 +399,47 @@ vec4 pr(vec3 a){vec3 d=a-eye;float w=max(-dot(d,e),near*.2);return vec4(dot(d,r)
 void main(){vec4 a=pr(p),b=pr(q);vec2 d=(b.xy/b.w-a.xy/a.w)*px;d=length(d)>0.?normalize(d):vec2(1.,0.);vec3 to=eye-p;bool inner=dot(na,to)>0.&&dot(nb,to)>0.&&dot(na,na)>0.;bool strip=c.a>1.;float sy=inner&&!strip?sign(s.y)*((abs(s.y)-1.)*.45+1.):s.y;vec2 o=vec2(-d.y,d.x)*sy+d*(s.x*2.-1.)*(strip?-1.4:abs(sy)*.72);gl_Position=mix(a,b,s.x);gl_Position.xy+=o/px*gl_Position.w;vc=inner&&!strip?vec4(c.rgb,c.a*.62):c;vd=vec2(sy,abs(sy)-1.);}`;
 const LFS = `precision mediump float;varying vec4 vc;varying vec2 vd;void main(){float a=vc.a>1.?(vc.a-1.)*clamp(1.-abs(vd.x-1.7)/1.25,0.,1.):vc.a*clamp(vd.y+.5-abs(vd.x),0.,1.);gl_FragColor=vec4(vc.rgb*a,a);}`;
 const GFS = `#extension GL_OES_standard_derivatives : enable
-precision highp float;varying vec3 vp;varying vec4 vc;uniform vec3 fo,fu,fv,mid,grid,axis;uniform vec4 shade;uniform float cell,big,fade,ink,floorz;uniform vec4 sh[16];uniform float sz[16];uniform int ns;
+precision highp float;varying vec3 vp;varying vec4 vc;uniform vec3 fo,fu,fv,mid,grid,axis;uniform vec4 shade;uniform float cell,big,fade,ink,floorz;uniform vec4 sh[16];uniform float sz[16];uniform float rd[16];uniform int ns;
 ${SHADE}
 float ln(vec2 q,float w){vec2 g=abs(fract(q-.5)-.5)/fwidth(q);return 1.-min(min(g.x,g.y)/w,1.);}
 void main(){vec3 d=vp-fo;vec2 q=vec2(dot(d,fu),dot(d,fv));float f=1.-smoothstep(fade*.12,fade,length(vp-mid));float a=max(ln(q/cell,1.)*.30,ln(q/big,1.)*.44)*f*ink;vec2 x=abs(q)/fwidth(q);float ax=(1.-min(min(x.x,x.y)/1.3,1.))*f*ink;
-vec3 col=mix(grid,axis,ax);a=max(a,ax*.8);float t=0.;if(floorz>.5){t=shadow(vp);for(int i=0;i<16;i++){if(i>=ns)break;vec2 h=(sh[i].zw-sh[i].xy)*.5,e=abs(q-(sh[i].zw+sh[i].xy)*.5)-h;float D=length(max(e,0.))+min(max(e.x,e.y),0.);t=max(t,(1.-smoothstep(-.25,.45*sz[i]+.22,D))*1.5*exp(-sz[i]*.9));}}
+vec3 col=mix(grid,axis,ax);a=max(a,ax*.8);float t=0.;if(floorz>.5){t=shadow(vp);for(int i=0;i<16;i++){if(i>=ns)break;vec2 h=(sh[i].zw-sh[i].xy)*.5,e=abs(q-(sh[i].zw+sh[i].xy)*.5)-h+rd[i];float D=length(max(e,0.))+min(max(e.x,e.y),0.)-rd[i];t=max(t,(1.-smoothstep(-.25,.45*sz[i]+.22,D))*1.5*exp(-sz[i]*.9));}}
 float sa=t*shade.a;float o=a+sa*(1.-a);vec3 rgb=(col*a+shade.rgb*sa*(1.-a));gl_FragColor=vec4(rgb,o);}`;
 function shader(v, f) { const pr = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h)); gl.attachShader(pr, h); } gl.linkProgram(pr); return pr; }
 const LOOK = { steel: [0.535, 0.55, 0.562], walnut: [0.56, 0.42, 0.33], "white oak": [0.83, 0.73, 0.58], maple: [0.92, 0.84, 0.70] };
 /** Light and dark each have their own lamp, ground and pick, so neither is the other turned over. lamp: base, sky, key, rim. */
+/** Neighbours never share a tone, and each leans a little its own way: cool dark, warm light, plain between. */
+const TONES = [[0.72, 0.755, 0.79], [1.03, 1.02, 0.995], [0.9, 0.925, 0.96]];
 const THEMES = {
-  light: { ink: [0.12, 0.16, 0.2], inkA: 1, fresh: [0.02, 0.3, 0.42], lamp: [0.60, 0.13, 0.36, 0.12], pick: 0.20, over: 0.1, line: [0.03, 0.53, 0.70], grid: [0.55, 0.63, 0.69], axis: [0.36, 0.45, 0.52], shade: [0.12, 0.16, 0.20, 0.34], shine: 1, dim: [1, 1, 1] },
-  dark: { ink: [0.03, 0.045, 0.06], inkA: 0.9, fresh: [0.45, 0.88, 1], lamp: [0.27, 0.17, 0.66, 0.30], pick: 0.24, over: 0.12, line: [0.32, 0.80, 0.94], grid: [0.47, 0.55, 0.62], axis: [0.62, 0.71, 0.78], shade: [0.015, 0.025, 0.035, 0.62], shine: 0.7, dim: [0.16, 0.19, 0.22] },
+  light: { ink: [0.12, 0.16, 0.2], inkA: 1, fresh: [0.02, 0.3, 0.42], lamp: [0.60, 0.13, 0.36, 0.12], pick: 0.20, over: 0.1, line: [0.03, 0.53, 0.70], grid: [0.47, 0.56, 0.63], axis: [0.30, 0.40, 0.48], shade: [0.12, 0.16, 0.20, 0.34], shine: 1, dim: [1, 1, 1] },
+  dark: { ink: [0.03, 0.045, 0.06], inkA: 0.9, fresh: [0.45, 0.88, 1], lamp: [0.27, 0.17, 0.66, 0.30], pick: 0.24, over: 0.12, line: [0.32, 0.80, 0.94], grid: [0.66, 0.74, 0.81], axis: [0.76, 0.85, 0.92], shade: [0.015, 0.025, 0.035, 0.62], shine: 0.7, dim: [0.16, 0.19, 0.22] },
 };
 let TH = THEMES.light;
 const mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k), BLUE = [0.082, 0.69, 0.87], RED = [0.78, 0.2, 0.17];
+/** Is the middle of this top edge under another part? Then it catches no light. */
+const covered = (m) => { const box = m.parts.filter((o) => !S.hidden.has(o.id)).map((o) => [o, bbox(o.pts), Math.min(...o.pts.map((q) => q[2]))]); return (p, a, b) => { const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2; return box.some(([o, r, z]) => o !== p && Math.abs(z - a[2]) < 0.01 && x > r[0] - EPS && x < r[2] + EPS && y > r[1] - EPS && y < r[3] + EPS); }; };
 /** Turns the built parts into triangles to draw and to pick, and edges. */
 function mesh(m) {
-  tris = []; edges = []; const sel = S.sel, step = sel && sel.kind === "step" && stepOf(sel.id), whole = step && step.type === "extrude" && step.op !== "cut" && step.id, cutSel = sel && (sel.kind === "cut" ? sel.step : step && step.type !== "sketch" && !whole && step.id), T = S.tool, fresh = T && T.type !== "set" ? (T.edit ? T.edit.id : m.doc.steps.find((s) => !stepOf(s.id)) || {}).id || (T.edit && T.edit.id) : null;
+  const under = covered(m); tris = []; edges = []; const sels = picked(), steps = sels.filter((s) => s.kind === "step" && stepOf(s.id)).map((s) => stepOf(s.id)), whole = steps.filter((s) => s.type === "extrude" && s.op !== "cut").map((s) => s.id), cutSel = [...sels.filter((s) => s.kind === "cut").map((s) => s.step), ...steps.filter((s) => s.type !== "sketch" && !whole.includes(s.id)).map((s) => s.id)], T = S.tool, fresh = T && T.type !== "set" ? (T.edit ? T.edit.id : m.doc.steps.find((s) => !stepOf(s.id)) || {}).id || (T.edit && T.edit.id) : null;
   for (const p of m.parts) {
     if (S.hidden.has(p.id)) continue;
-    const lit = S.light && S.light.parts.includes(p.id), base = mul(LOOK[p.mat], [0.8, 1.05, 0.92][m.doc.steps.filter((s) => s.type === "extrude").findIndex((s) => s.id === p.ids[0]) % 3]); // neighbours never the same tone
+    const lit = S.light && !S.light.thin && S.light.parts.includes(p.id), foot = stepOf(p.ids[0], m.doc), rests = foot && typeof (foot.on || (stepOf(foot.sketch, m.doc) || {}).on) === "object", base = LOOK[p.mat].map((v, i) => v * TONES[m.doc.steps.filter((s) => s.type === "extrude").findIndex((s) => s.id === p.ids[0]) % 3][i]); // neighbours never the same tone
     const sp = [0, 1, 2].map((k) => Math.max(...p.pts.map((q) => q[k])) - Math.min(...p.pts.map((q) => q[k]))), wood = p.mat === "steel" ? 1 : 2 + sp.indexOf(Math.max(...sp)); // the grain runs the long way
     for (const s of p.solids) {
       const isNew = fresh && s.step === fresh, faded = S.sk && !lit;
       for (const f of solidFaces(s)) {
-        const holes = f.round || !f.curved ? s.cuts.filter((c) => Math.abs(dot(c.page.n, f.n)) > 0.999 && (Math.abs(dot(sub(c.page.o, f.F.o), f.n)) < 1e-5 || (!c.blind && Math.abs(dot(sub(at3(c.page, 0, 0, -c.len), f.F.o), f.n)) < 1e-5))).map((c) => c.pts.map((q) => to2(f.F, at3(c.page, ...q)).slice(0, 2))) : [];
+        const holes = mouths(s, f).map((c) => c.pts.map((q) => to2(f.F, at3(c.page, ...q)).slice(0, 2)));
         const same = (r) => r && r.part === p.id && (r.kind === "part" || (r.kind === "face" && r.solid === s.id && r.face === f.id));
         let col = isNew ? mix(base, BLUE, 0.42) : lit ? mix(base, S.light.bad ? RED : BLUE, S.light.bad ? 0.26 : 0.42) : base;
-        if (same(sel) || s.step === whole) col = mix(col, BLUE, TH.pick); else if (same(S.hover) && (!S.tool || ["plane", "hole"].includes(S.tool.type)) && !S.sk) col = mix(col, BLUE, TH.over);
-        if (same(sel) && !f.curved) f.pts.forEach((q, i) => edges.push({ a: at3(f.F, ...q, 0.02), b: at3(f.F, ...f.pts[(i + 1) % f.pts.length], 0.02), cut: true, hot: true }));
+        const mine = sels.some(same); if (mine || whole.includes(s.step)) col = mix(col, BLUE, TH.pick); else if (same(S.hover) && (!S.tool || ["plane", "hole"].includes(S.tool.type)) && !S.sk) col = mix(col, BLUE, TH.over);
+        if (mine && !f.curved) f.pts.forEach((q, i) => edges.push({ a: at3(f.F, ...q, 0.02), b: at3(f.F, ...f.pts[(i + 1) % f.pts.length], 0.02), cut: true, hot: true }));
         if (faded) col = mix(col, TH.dim, 0.1);
         for (const t of triangles(f.pts, holes)) tris.push({ p: t.map((q) => at3(f.F, ...q)), n: f.n, col, wood, ref: { kind: "face", part: p.id, solid: s.id, face: f.id }, smooth: f.curved && s });
-        if (!f.curved && (f.id === "end" || f.id === "start")) f.pts.forEach((q, i) => { const a = at3(f.F, ...q), b = at3(f.F, ...f.pts[(i + 1) % f.pts.length]); edges.push({ a, b, wood: wood > 1 && base, na: f.n, nb: norm(cross(sub(b, a), f.n)), shine: f.n[2] > 0.9, part: p.id, solid: s.id, round: !!f.round, isNew }); });
+        if (!f.curved && (f.id === "end" || f.id === "start")) f.pts.forEach((q, i) => { const a = at3(f.F, ...q), b = at3(f.F, ...f.pts[(i + 1) % f.pts.length]); edges.push({ a, b, wood: wood > 1 && base, na: f.n, nb: norm(cross(sub(b, a), f.n)), shine: f.n[2] > 0.9 && !under(p, a, b), meet: rests && f.id === "start", part: p.id, solid: s.id, round: !!f.round, isNew }); });
       }
       if (!s.round) s.pts.forEach((q, i) => { const n = s.pts.length, side = (g, h) => norm(cross(sub(at3(s.F, ...h), at3(s.F, ...g)), s.F.n)); edges.push({ a: at3(s.F, ...q, s.z0), b: at3(s.F, ...q, s.z1), wood: wood > 1 && base, na: side(s.pts[(i + n - 1) % n], q), nb: side(q, s.pts[(i + 1) % n]), part: p.id, solid: s.id, up: true, isNew }); });
       for (const c of s.cuts) {
-        const N = c.pts.length, hot = c.step === cutSel || (fresh && c.step === fresh), col = hot ? mix(base, BLUE, 0.6) : lit ? mix(base, S.light.bad ? RED : BLUE, 0.6) : mix(base, TH.ink, 0.16);
+        const N = c.pts.length, hot = cutSel.includes(c.step) || (fresh && c.step === fresh), off = S.light && S.light.thin && S.light.spots.some((h) => h.step === c.step && h.part === p.id), col = off ? mix(base, S.light.bad ? RED : BLUE, 0.7) : hot ? mix(base, BLUE, 0.6) : lit ? mix(base, S.light.bad ? RED : BLUE, 0.6) : mix(base, TH.ink, 0.16);
         const mid = [c.pts.reduce((n, q) => n + q[0], 0) / N, c.pts.reduce((n, q) => n + q[1], 0) / N];
         for (let i = 0; i < N; i++) {
           const a = c.pts[i], b = c.pts[(i + 1) % N], A = at3(c.page, ...a), B2 = at3(c.page, ...b), A0 = at3(c.page, ...a, -c.len), B0 = at3(c.page, ...b, -c.len);
@@ -433,7 +458,7 @@ function upload() {
   const T3 = new Float32Array(tris.length * 30); let j = 0; for (const t of tris) for (const q of t.p) { let n = t.n; if (t.smooth) { const c = at3(t.smooth.F, t.smooth.round[0], t.smooth.round[1]), d = sub(q, c); n = norm(add(d, t.smooth.F.n, -dot(d, t.smooth.F.n))); } T3.set([q[0], q[1], q[2], n[0], n[1], n[2], t.col[0], t.col[1], t.col[2], t.wood || 1], j); j += 10; }
   const L3 = new Float32Array((edges.length + shiny.length) * 108); let k = 0; const l = (e, c, na, nb, s, d) => { const row = [e.a[0], e.a[1], e.a[2], e.b[0], e.b[1], e.b[2], 0, 0, c[0], c[1], c[2], c[3], na[0], na[1], na[2], nb[0], nb[1], nb[2]]; for (let i = 0; i < 6; i++) { row[6] = s[i]; row[7] = d[i]; L3.set(row, k); k += 18; } }; // one record, laid down six times: this runs on every keystroke
   const gleam = [1, 1, 1, 1 + (S.sk ? 0.3 : 0.62) * TH.shine]; for (const e of shiny) l(e, gleam, Z, Z, [0, 0, 1, 1, 0, 1], [0.4, 3, 3, 3, 0.4, 0.4]);
-  for (const e of edges) { const w = e.hot ? 1.5 : (e.cut ? 0.7 : e.wood ? 0.6 : 0.95) * (S.job ? 0.55 : 1), c = e.hot ? [...TH.line, 1] : e.wood && !e.isNew ? [...mix(e.wood, TH.ink, 0.62), 0.85] : e.isNew ? [...TH.fresh, 1] : [...TH.ink, TH.inkA]; l(e, c, e.na || Z, e.nb || Z, [0, 0, 1, 1, 0, 1], [w + 1, -w - 1, w + 1, w + 1, -w - 1, -w - 1]); }
+  for (const e of edges) { const w = e.hot ? 1.5 : e.meet ? (S.job ? 1 : 1.7) : (e.cut ? 0.7 : e.wood ? 0.6 : 0.95) * (S.job ? 0.55 : 1), c = e.hot ? [...TH.line, 1] : e.wood && !e.isNew ? [...mix(e.wood, TH.ink, 0.62), 0.85] : e.isNew ? [...TH.fresh, 1] : [...TH.ink, TH.inkA]; l(e, c, e.na || Z, e.nb || Z, [0, 0, 1, 1, 0, 1], [w + 1, -w - 1, w + 1, w + 1, -w - 1, -w - 1]); }
   gl.bindBuffer(gl.ARRAY_BUFFER, buf.tri); gl.bufferData(gl.ARRAY_BUFFER, T3, gl.DYNAMIC_DRAW); count.tri = tris.length * 3;
   gl.bindBuffer(gl.ARRAY_BUFFER, buf.line); gl.bufferData(gl.ARRAY_BUFFER, L3, gl.DYNAMIC_DRAW); count.line = L3.length / 18; const now = [...S.hidden].join(); if (castOf[0] !== Mv || castOf[1] !== now) { castOf = [Mv, now]; cast(); } // a new pick or lamp moves no shadow
 }
@@ -449,16 +474,16 @@ function cast() {
 const lampAt = () => ({ sc: shadeBox.c, sr: shadeBox.r, la: LAMP, lr: LR, lu: LU });
 const edgeKey = (e) => e.a.concat(e.b).map((v) => v.toFixed(3)).join();
 function attr(pr, name, size, stride, off) { const i = gl.getAttribLocation(pr, name); if (i < 0) return; gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, gl.FLOAT, false, stride * 4, off * 4); }
-function uni(pr, o) { for (const k in o) { const at = gl.getUniformLocation(pr, k), v = o[k]; if (at === null) continue; if (k === "ns") gl.uniform1i(at, v); else if (k === "sh[0]") gl.uniform4fv(at, v); else if (k === "sz[0]") gl.uniform1fv(at, v); else if (typeof v === "number") gl.uniform1f(at, v); else gl["uniform" + v.length + "fv"](at, v); } }
+function uni(pr, o) { for (const k in o) { const at = gl.getUniformLocation(pr, k), v = o[k]; if (at === null) continue; if (k === "ns") gl.uniform1i(at, v); else if (k === "sh[0]") gl.uniform4fv(at, v); else if (k === "sz[0]" || k === "rd[0]") gl.uniform1fv(at, v); else if (typeof v === "number") gl.uniform1f(at, v); else gl["uniform" + v.length + "fv"](at, v); } }
 const cellFor = () => { const k = zoomK() / cam.dist; return k > 190 ? 1 / 4 : [1, 6, 12, 48].find((c) => c * k > 26) || 48; }; // one inch lines; finer only close up
 function snapStep() { const k = zoomK() / cam.dist; return [1 / 16, 1 / 8, 1 / 4, 1 / 2, 1].find((c) => c * k > 5) || 1; }
 const bbox3 = (p) => { if (!p.length) return { c: [0, 0, 0], r: 1 }; const lo = [0, 1, 2].map((k) => Math.min(...p.map((q) => q[k]))), hi = [0, 1, 2].map((k) => Math.max(...p.map((q) => q[k]))); return { c: mul(add(lo, hi), 0.5), r: Math.hypot(...sub(hi, lo)) / 2 || 1 }; };
 const firstOf = (list, n, w) => { const f = new Float32Array(n * w); list.slice(0, n).flat().forEach((v, i) => { f[i] = v; }); return f; };
-function draw3d() {
+function draw3d(bare) {
   const B = basis(), L = lens(), kx = 2 * L.k / W, ky = 2 * L.k / H, cu = { r: B.r, u: B.u, e: B.e, eye: B.eye, near: cam.dist * (cam.far - 0.9), lift: 0.00035 * 10 * (1 - 0.9 / cam.far) / cam.far, L: [kx, ky, 2 * L.cx / W - 1, 1 - 2 * L.cy / H] };
   gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  const low = Mv.parts.filter((p) => !S.hidden.has(p.id)).map((p) => [bbox(p.pts), Math.min(...p.pts.map((q) => q[2]))]).sort((a, b) => a[1] - b[1]).slice(0, 16), feet = { ns: low.length, "sh[0]": firstOf(low.map((p) => p[0]), 16, 4), "sz[0]": firstOf(low.map((p) => Math.max(0, p[1])), 16, 1) }; // shortcut: contact shading for the 16 lowest parts, raise with the arrays in the shaders
+  const low = Mv.parts.filter((p) => !S.hidden.has(p.id)).map((p) => [bbox(p.pts), Math.min(...p.pts.map((q) => q[2])), p.solids.length === 1 && p.solids[0].round && Math.abs(p.solids[0].F.n[2]) > 0.999]).sort((a, b) => a[1] - b[1]).slice(0, 16), feet = { ns: low.length, "sh[0]": firstOf(low.map((p) => p[0]), 16, 4), "sz[0]": firstOf(low.map((p) => Math.max(0, p[1])), 16, 1), "rd[0]": firstOf(low.map((p) => p[2] ? (p[0][2] - p[0][0]) / 2 : 0), 16, 1) }; // shortcut: contact shading for the 16 lowest parts, raise with the arrays in the shaders
   const sheet = (F, z, ink, floorz) => {
     const mid = add(cam.t, F.n, -dot(sub(cam.t, F.o), F.n)), R = cam.dist * 3, c = [[-R, -R], [R, -R], [R, R], [-R, -R], [R, R], [-R, R]].flatMap(([x, y]) => [...add(add(add(mid, F.u, x), F.v, y), F.n, z), ...F.n, 1, 1, 1, 1]);
     gl.useProgram(prog.grid); gl.bindBuffer(gl.ARRAY_BUFFER, buf.grid); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(c), gl.DYNAMIC_DRAW);
@@ -466,7 +491,7 @@ function draw3d() {
     const cell = cellFor(); uni(prog.grid, { ...cu, ...lampAt(), ...feet, bias: 0, fo: F.o, fu: F.u, fv: F.v, mid, grid: TH.grid, axis: TH.axis, shade: TH.shade, cell, big: cell < 1 ? 1 : cell === 1 ? 12 : cell * (cell === 6 ? 2 : 4), fade: cam.dist * (M.parts.length ? 0.36 : 0.5), ink, floorz: floorz ? 1 : 0 });
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   };
-  gl.depthMask(false); sheet(PLANES.ground, -0.004, S.sk ? (curSketch().on === "ground" ? 0.9 : 0) : 0.75, B.e[2] > 0.02 && count.tri); gl.depthMask(true);
+  gl.depthMask(false); sheet(PLANES.ground, -0.004, bare ? 0 : S.sk ? (curSketch().on === "ground" ? 0.9 : 0) : 0.75, B.e[2] > 0.02 && count.tri); gl.depthMask(true);
   gl.useProgram(prog.tri); gl.bindBuffer(gl.ARRAY_BUFFER, buf.tri); attr(prog.tri, "p", 3, 10, 0); attr(prog.tri, "n", 3, 10, 3); attr(prog.tri, "c", 4, 10, 6);
   const all = bbox3(Mv.parts.flatMap((p) => p.pts)); uni(prog.tri, { ...cu, ...lampAt(), ...feet, "sz[0]": firstOf(low.map((p) => p[1]), 16, 1), bias: 0, lamp: TH.lamp, mid: all.c, rad: all.r }); if (count.tri) gl.drawArrays(gl.TRIANGLES, 0, count.tri);
   gl.useProgram(prog.line); gl.bindBuffer(gl.ARRAY_BUFFER, buf.line); attr(prog.line, "p", 3, 18, 0); attr(prog.line, "q", 3, 18, 3); attr(prog.line, "s", 2, 18, 6); attr(prog.line, "c", 4, 18, 8); attr(prog.line, "na", 3, 18, 12); attr(prog.line, "nb", 3, 18, 15); uni(prog.line, { ...cu, px: [W / 2, H / 2] }); if (count.line) gl.drawArrays(gl.TRIANGLES, 0, count.line);

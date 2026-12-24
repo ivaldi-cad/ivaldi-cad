@@ -10,19 +10,20 @@ function parseLen(text) {
   if (/\d\s*(mm|cm|m)\b/.test(t)) return { err: "Inches only here. 25.4 mm is 1 inch." };
   let m = t.match(/^(\d+)\s*(ga|gauge)\.?$/);
   if (m) return GAUGE[m[1]] ? { v: GAUGE[m[1]] } : { err: `${m[1]} ga is not in the sheet list. Use 16, 14, 11 or 7 ga, or type the thickness.` };
-  const s = t.replace(/("|\binches\b|\binch\b|\bin\b)/g, " ").replace(/(\d+)-(\d+\/\d+)/g, "$1 $2").trim();
+  const s = t.replace(/"|(?<![a-z])(inches|inch|in)\b\.?/g, " ").replace(/(\d+)-(\d+\/\d+)/g, "$1 $2").trim();
   const one = /^\s*(\d+\s+\d+\/\d+|\d+\/\d+|\d*\.?\d+|\d+\.)\s*(?:ft|')?/;
-  let rest = s, sum = 0, sign = 1, any = false;
+  let rest = s, sum = 0, last = 0, sign = 1, any = false, op = "";
   while (rest.length) {
     m = rest.match(/^\s*([+-])/);
     if (m) { sign = m[1] === "-" ? -1 : 1; rest = rest.slice(m[0].length); }
-    else if (any) return { err: `"${text}" is not a size. Try 6, 6.5, 6 1/2 or 6 + 1/2.` };
+    else if (any && (m = rest.match(/^\s*([*/])/))) { op = m[1]; rest = rest.slice(m[0].length); }
+    else if (any) return { err: `"${text}" is not a size. Try 6, 6.5, 6 1/2, 6 + 1/2 or 2*3.` };
     m = rest.match(one);
     if (!m) return { err: `"${text}" is not a size. Try 6, 6.5, 6 1/2 or 11 ga.` };
     const n = m[1].trim().split(/\s+/).reduce((a, p) => a + (p.includes("/") ? p.split("/")[0] / p.split("/")[1] : +p), 0);
-    if (!isFinite(n)) return { err: `"${text}" divides by zero.` };
-    sum += sign * n * (/(ft|')$/.test(m[0].trim()) ? 12 : 1);
-    sign = 1; any = true; rest = rest.slice(m[0].length).trimStart();
+    if (!isFinite(n) || (op === "/" && !n)) return { err: `"${text}" divides by zero.` };
+    const v = sign * n * (/(ft|')$/.test(m[0].trim()) ? 12 : 1); if (op) { sum -= last; last = op === "*" ? last * v : last / v; } else last = v;
+    sum += last; op = ""; sign = 1; any = true; rest = rest.slice(m[0].length).trimStart();
   }
   if (Math.abs(sum) > FARTHEST) return { err: `${fmt(sum)} in is past the ${FARTHEST} in limit.` };
   return { v: sum };
@@ -124,10 +125,13 @@ const profile = (s) => ({ pts: ccw(shapePts(s)), round: s.kind === "circle" ? [s
 const profArea = (p) => p.round ? Math.PI * p.round[2] ** 2 : Math.abs(area(p.pts));
 // A size nobody typed is loose. Where a shape or hole sits is its place, counted on its own: set or not set.
 const shapeSizes = (s) => s.kind === "rect" ? (s.set.w ? 0 : 1) + (s.set.h ? 0 : 1) : s.kind === "circle" ? (s.set.d ? 0 : 1) : s.set.at ? 0 : s.loose;
-const shapePlace = (s) => s.kind !== "line" && !s.set.at ? 1 : 0, shapeLoose = (s) => shapeSizes(s) + shapePlace(s);
-const looseIn = (s) => s.type === "sketch" ? [s.shapes.reduce((n, q) => n + shapeSizes(q), 0), s.shapes.reduce((n, q) => n + shapePlace(q), 0)] : s.type === "hole" ? [0, s.set.x && s.set.y ? 0 : 1] : [0, 0];
+const shapePlace = (s) => s.kind !== "line" && !s.set.at && !s.set.left ? 1 : 0, shapeLoose = (s) => shapeSizes(s) + shapePlace(s);
+const looseIn = (s) => s.type === "sketch" ? [s.shapes.reduce((n, q) => n + shapeSizes(q), 0), s.shapes.reduce((n, q) => n + shapePlace(q), 0)] : s.type === "hole" ? [0, (s.set.x && s.set.y) || s.set.left ? 0 : 1] : [0, 0];
 const stepLoose = (s) => { const [a, b] = looseIn(s); return a + b; };
-const looseWords = ([sizes, places]) => [sizes && `${plural(sizes, "size")} loose`, places && (places > 1 ? `${places} places not set` : "place not set")].filter(Boolean).join(", ");
+const looseWords = ([sizes]) => sizes ? `${plural(sizes, "size")} loose` : "";
+/** What a shape or hole placed by eye could be tied to. It is a choice, never a fault. */
+const tieTo = (s, doc) => typeof s.on === "string" ? "zero" : (doc.steps.find((q) => q.id === own(s.on.part)) || {}).name || "the part", placeWords = (s, doc) => looseIn(s)[1] ? `not tied to ${tieTo(s, doc)}` : "";
+const stepWords = (s, doc) => [looseWords(looseIn(s)), placeWords(s, doc)].filter(Boolean).join(", ");
 const DIRS = [["Top", [0, 0, 1]], ["Bottom", [0, 0, -1]], ["Front", [0, -1, 0]], ["Back", [0, 1, 0]], ["Left", [-1, 0, 0]], ["Right", [1, 0, 0]]];
 const edgeName = (e) => { const w = [e.na, e.nb].map(sideName).map((s) => s === "Leaning side" ? "Side" : s); return `${w[0]} ${w[1].toLowerCase()} edge`; };
 const sideName = (n) => (DIRS.find(([, d]) => dot(d, n) > 0.999) || ["Leaning side"])[0];
@@ -155,6 +159,8 @@ function solidFaces(s) {
     return { id, F, w, h, pts, round, n, curved: !cap && !!s.round, name: s.round && !cap ? "Round side" : sideName(n), size: Math.abs(area(pts)) };
   }));
 }
+/** The cuts whose mouth is on this face, from either end. */
+const mouths = (s, f) => f.curved ? [] : s.cuts.filter((c) => Math.abs(dot(c.page.n, f.n)) > 0.999 && (Math.abs(dot(sub(c.page.o, f.F.o), f.n)) < 1e-5 || (!c.blind && Math.abs(dot(sub(at3(c.page, 0, 0, -c.len), f.F.o), f.n)) < 1e-5)));
 /** A drill or a pocket going into a solid along -n: the face it enters and how thick the solid is there. */
 function entry(s, n) {
   const faces = solidFaces(s), f = faces.find((g) => dot(g.n, n) > 0.999 && !g.curved);
@@ -177,7 +183,7 @@ function buildAll(doc) {
   const partOf = (id) => parts.find((p) => p.id === id || p.ids.includes(id));
   const nameOf = (id) => (doc.steps.find((s) => s.id === own(id)) || {}).name || "that part";
   const pageOf = (on) => {
-    if (typeof on === "string") return { F: PLANES[on], label: { ground: "Ground", front: "Front plane", side: "Side plane" }[on] };
+    if (typeof on === "string") return { F: PLANES[on], label: { ground: "Ground", front: "Front plane", side: "Right plane" }[on] };
     const p = partOf(on.part), s = p && p.solids.find((q) => q.id === on.solid), f = s && solidFaces(s).find((g) => g.id === on.face);
     return f ? { F: f.F, face: f, part: p, solid: s, label: `${f.name} of ${p.name}` } : null;
   };
@@ -204,6 +210,22 @@ function buildAll(doc) {
     met.forEach(([s, c]) => { s.cuts.push(c); });
     return { met, len: met.reduce((n, [, c]) => n + c.len, 0), blind: met.some(([, c]) => c.blind) };
   };
+  /** Takes a whole face back into its solid. Cuts that came through that face get shorter with it. */
+  const cutBack = (part, s, f, d, step) => {
+    const e = entry(s, f.n); if (!e) return "This mock-up only cuts back square parts.";
+    if (d === "through" || d >= e.thick - 1e-6) return `${step.name} would take all of ${part.name} away.`;
+    const keep = [];
+    for (const c of s.cuts) {
+      const way = dot(c.page.n, f.n);
+      if (way > 0.999) { if (c.len > d + EPS) keep.push({ ...c, len: c.len - d, page: { ...c.page, o: add(c.page.o, f.n, -d) } }); }
+      else if (way < -0.999) keep.push(c.blind && c.len < e.thick - d - EPS ? c : { ...c, len: e.thick - d, blind: false });
+      else if (Math.abs(way) > 0.001 || c.pts.some((q) => dot(sub(at3(c.page, ...q), f.F.o), f.n) > -d - 1e-6)) return `${step.name} runs into ${c.name} in ${part.name}.`;
+      else keep.push(c);
+    }
+    s.cuts = keep; if (f.id === "end") s.z1 -= d; else if (f.id === "start") s.z0 += d;
+    else { const i = +f.id.slice(1), n = [dot(f.n, s.F.u), dot(f.n, s.F.v)]; s.pts = s.pts.map((p, k) => k === i || k === (i + 1) % s.pts.length ? [p[0] - n[0] * d, p[1] - n[1] * d] : p); }
+    s._faces = null; (s.trim = s.trim || {})[f.id] = step.id; return "";
+  };
   doc.steps.forEach((step, i) => {
     const st = states[step.id] = { state: "built" };
     if (i >= last) { st.state = "later"; return; }
@@ -217,16 +239,23 @@ function buildAll(doc) {
       return;
     }
     if (step.type === "extrude") {
-      const sk = sketches[step.sketch], name = nameOf(step.sketch);
+      const sk = step.on ? { page: pageOf(step.on) } : sketches[step.sketch], name = step.on ? step.onName : nameOf(step.sketch), outer = [];
+      if (step.on) { // pulled straight from a face: the face is the shape, holes and all, and it follows the part
+        const pg = sk.page, was = nameOf(step.on.part); if (!pg) return broke(`${step.name} was pulled from ${step.onName}, and that face is not there any more.`, `Bring ${was} back, or delete ${step.name}.`, [step.on.part], (states[own(step.on.part)] || {}).root);
+        const f = pg.face, move = (c, q) => to2(f.F, at3(c.page, q[0], q[1])).slice(0, 2); if (f.curved) return broke(`${step.name} is on a round side.`, "Pick a flat face.");
+        st.page = pg; sk.F = f.F; outer.push({ pts: f.pts, round: f.round, s: { kind: f.round ? "circle" : f.pts.length === 4 ? "rect" : "face" }, inner: mouths(pg.solid, f).map((c) => ({ pts: c.pts.map((q) => move(c, q)), round: c.round ? [...move(c, c.round), c.round[2]] : null, step: c.step, name: c.name, opening: c.opening })) });
+        if (step.op === "cut") { const why = cutBack(pg.part, pg.solid, f, step.depth === "through" ? step.depth : Math.abs(step.depth), step); if (why) return broke(why, "Type a smaller depth, or choose another face.", [step.id]); pg.part.ids.push(step.id); st.part = pg.part; st.says = `Cuts ${pg.part.name} back by ${fmtT(Math.abs(step.depth))}.`; return; }
+      } else {
       if (!sk) return broke(`${step.name} waits on ${name}, which did not build.`, `Fix ${name} first.`, [step.sketch], (states[step.sketch] || {}).root);
       const shapes = sk.step.shapes.filter(closedShape);
       if (!shapes.length) return broke(`${name} has no closed shape, so there is nothing to extrude.`, `Draw a rectangle or a circle in ${name}, or close its lines.`, [step.sketch]);
-      const pr = shapes.map((s) => ({ ...profile(s), s })).sort((a, b) => profArea(b) - profArea(a)), outer = [];
+      const pr = shapes.map((s) => ({ ...profile(s), s })).sort((a, b) => profArea(b) - profArea(a));
       for (const p of pr) {
         const hit = pr.find((q) => q !== p && polyCross(p.pts, q.pts));
         if (hit) return broke(`Two shapes in ${name} cross each other.`, "Keep them apart, or put one fully inside the other.", [step.sketch]);
         const home = outer.find((o) => where(p, o) === "on");
         if (home) home.inner.push(p); else outer.push({ ...p, inner: [] });
+      }
       }
       if (step.op === "cut") {
         const on = sk.page.part;
@@ -245,10 +274,10 @@ function buildAll(doc) {
       const F = step.depth < 0 ? { ...sk.F, u: mul(sk.F.u, -1), n: mul(sk.F.n, -1) } : sk.F; // the far end is always "end"
       const flip = (p) => step.depth < 0 ? [-p[0], p[1]] : p;
       const solids = outer.map((o, k) => {
-        const s = { id: step.id + "." + k, step: step.id, sketch: step.sketch, shape: o.s, shapeAt: sk.step.shapes.indexOf(o.s), F, pts: step.depth < 0 ? ccw(o.pts.map(flip)) : o.pts, round: o.round ? [...flip(o.round), o.round[2]] : null, z0: 0, z1: z[1] - z[0], cuts: [] };
+        const s = { id: step.id + "." + k, step: step.id, sketch: step.sketch || null, shape: o.s, shapeAt: step.on ? 0 : sk.step.shapes.indexOf(o.s), F, pts: step.depth < 0 ? ccw(o.pts.map(flip)) : o.pts, round: o.round ? [...flip(o.round), o.round[2]] : null, z0: 0, z1: z[1] - z[0], cuts: [] };
         o.inner.forEach((p) => {
           const f = solidFaces(s)[0], m = (q) => to2(f.F, at3(F, ...flip(q), s.z1)).slice(0, 2);
-          s.cuts.push({ pts: ccw(p.pts.map(m)), round: p.round ? [...m(p.round), p.round[2]] : null, page: f.F, len: s.z1, blind: false, step: step.sketch, name, area: profArea(p), opening: true });
+          s.cuts.push({ pts: ccw(p.pts.map(m)), round: p.round ? [...m(p.round), p.round[2]] : null, page: f.F, len: s.z1, blind: false, step: p.step || step.sketch, name: p.name || name, area: profArea(p), opening: p.step ? p.opening : true });
         });
         s._faces = null;
         return s;
@@ -298,7 +327,7 @@ function buildAll(doc) {
     const kept = step.below ? [] : under.map(([p]) => p.name);
     st.part = pg.part; st.under = under.map(([p]) => p.name);
     st.says = made.blind ? `Cuts ${pg.part.name}, ${fmt(made.len)} deep. It does not come out the other side.`
-      : `Cuts ${names.join(" and ")}, right through ${fmt(deep)} in.` + (kept.length ? ` ${kept.join(" and ")} is under it and is not cut.` : names.length > 1 ? "" : missed.length ? ` It misses ${missed.map((p) => p.name).join(" and ")}.` : "");
+      : `Cuts ${names.join(" and ")}, right through ${fmt(deep)} in.` + (kept.length ? ` ${kept.join(" and ")} is under it and is not cut.` : names.length > 1 ? "" : missed.length ? ` It misses ${missed.length > 2 ? plural(missed.length, "other part") : missed.map((p) => p.name).join(" and ")}.` : "");
   });
   for (const p of parts) {
     p.vol = p.solids.reduce((n, s) => n + profArea(s) * (s.z1 - s.z0) - s.cuts.reduce((m, c) => m + c.area * c.len, 0), 0);
@@ -338,7 +367,7 @@ function cutList(m) {
     const cuts = p.holes.filter((s) => !(p.tube && s.type === "sketch")).map((s) => s.type === "hole" ? `${fmt(s.d)} hole${s.depth === "through" ? "" : `, ${fmt(s.depth)} deep`}` : s.type === "extrude" ? "cut-out" : "opening");
     const key = [p.name.replace(/ \d+$/, ""), p.words, p.mat, p.lb.toFixed(5), cuts.join()].join("|"), same = rows.find((r) => r.key === key);
     const bad = m.broken.some((b) => b.step.on && b.step.on.part === p.id);
-    if (same) { same.qty++; same.lb += p.lb; same.ids.push(p.id); same.bad = same.bad || bad; } else rows.push({ key, ids: [p.id], name: p.name, step: p.ids[0], t: p.t, tube: p.tube, words: p.words, mat: MATERIALS[p.mat][0], qty: 1, lb: p.lb, cuts: cuts.join(", "), bad });
+    if (same) { same.qty++; same.lb += p.lb; same.ids.push(p.id); same.bad = same.bad || bad; } else rows.push({ key, ids: [p.id], name: p.name, step: p.ids[0], t: p.t, tube: p.tube, words: p.words, mat: MATERIALS[p.mat][0], qty: 1, lb: p.lb, cuts: [...new Set(cuts)].map((c) => { const n = cuts.filter((q) => q === c).length; return n > 1 ? `${n} x ${c}` : c; }).join(", "), bad });
   }
   for (const r of rows) if (r.qty > 1) r.name = r.name.replace(/ \d+$/, "");
   return { rows, lb: m.lb, good: !m.broken.length && rows.length > 0, broken: m.broken, loose: m.loose, looseOf: m.looseOf, parts: m.parts.length };
@@ -349,7 +378,7 @@ function checks(m) {
   return [
     { name: "Every step builds", state: !n ? "none" : m.broken.length ? "fail" : "pass", says: !n ? "Nothing to check yet." : m.broken.length ? m.broken.map((b) => b.why).join(" ") : `${plural(n, "step")} built.` },
     { name: "Holes and cuts stay on their part", state: !n ? "none" : m.broken.some((b) => b.step.type === "hole" || b.step.op === "cut") ? "fail" : "pass", says: "Checked each time a size changes." },
-    { name: "Every sketch is fully sized", state: !n ? "none" : m.loose ? "fail" : "pass", says: m.loose ? `Still open: ${looseWords(m.looseOf)}.` : "Every size and place is set." },
+    { name: "Every sketch is fully sized", state: !n ? "none" : m.looseOf[0] ? "fail" : "pass", says: m.looseOf[0] ? `Still open: ${looseWords(m.looseOf)}.` : "Every size is set." },
     { name: "Parts that overlap", state: "not", says: "Not checked in this mock-up." },
     { name: "House rules", state: "not", says: "Not checked in this mock-up. The real program checks them on every change." },
     { name: "Laser and bend limits", state: "not", says: "Not checked in this mock-up." },

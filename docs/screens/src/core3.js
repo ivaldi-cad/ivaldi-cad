@@ -21,6 +21,8 @@ function pick(x, y, wantEdge = true) {
   }
   return best ? { ...best.ref, p: best.p } : null;
 }
+/** The nearest of the three planes under the pointer, while a plane is being asked for. */
+function planeAt(x, y) { const r = ray(x, y); let best = null; for (const [plane, c] of planeQuads()) { const F = PLANES[plane], q = onPage(F, x, y); if (!q || !inside(c.map((p) => to2(F, p)), q)) continue; const far = Math.hypot(...sub(at3(F, ...q), r.o)); if (!best || far < best.far) best = { kind: "plane", plane, far, p: at3(F, ...q) }; } return best; }
 /** Catches on a point first (it pins), then lines up with one, then lands on the nearest even step. */
 function snapTo(F, q, pts) {
   const k = pxPer(at3(F, ...q)); let best = null;
@@ -57,10 +59,10 @@ function moved() {
     if (f && !f.curved) { T.on = onRef(f); T.at = snapTo(f.F, onPage(f.F, x, y), catches({ face: f })); follow(); }
     return refresh();
   }
-  if (T && !["plane", "size"].includes(T.type)) return;
+  if (T && !["plane", "size", "pull"].includes(T.type)) return;
   if (S.sk && !T) { const s = shapeAt(x, y); if (s !== S.hoverShape) { S.hoverShape = s; refresh(); } return; }
-  const h = pick(x, y, !T || T.type === "size"), was = S.hover; S.hover = T && T.type === "plane" && h && h.kind !== "face" ? null : h;
-  if (JSON.stringify(was && [was.kind, was.face, was.solid, was.key, was.step]) !== JSON.stringify(h && [h.kind, h.face, h.solid, h.key, h.step])) refresh();
+  let h = pick(x, y, !T || T.type === "size"); const was = S.hover; if (T && T.type === "plane") { if (!h || h.kind !== "face") h = planeAt(x, y); if (h) S.sel = null; }
+  S.hover = h; if (!was !== !h || (h && !sameRef(was, h))) refresh();
 }
 function shapeAt(x, y) {
   const pg = sketchPage(), q = pg && onPage(pg.F, x, y); if (!q) return -1;
@@ -69,7 +71,7 @@ function shapeAt(x, y) {
   return r;
 }
 function pickPlane(h) {
-  const T = S.tool, on = h && h.kind === "face" ? h : "ground", then = T.then; S.tool = null; say(null);
+  const T = S.tool, on = h && h.kind === "face" ? h : h && h.kind === "plane" ? h.plane : null, then = T.then; if (!on) { say("Pick Ground, Front or Right, or a flat face."); return refresh(); } S.tool = null; say(null);
   if (beginSketch(on) && then) { start(then); S.tool.auto = true; }
 }
 /** Pointing at a thing opens the size that made it. */
@@ -78,14 +80,23 @@ function sizePick(h) {
   if (!h || (h.kind !== "edge" && h.kind !== "face" && h.kind !== "cut")) { say("Pick an edge, a face or a hole on the part."); return refresh(); }
   if (h.kind === "cut") return editStep(h.step);
   const p = M.parts.find((q) => q.id === h.part), s = p.solids.find((q) => q.id === h.solid);
-  if (h.kind === "edge" && !h.up) { const d = norm(sub(h.b, h.a)), i = s.shapeAt; if (s.shape.kind === "rect") return editSize(s.sketch, `${i}.${Math.abs(dot(d, s.F.u)) > 0.5 ? "w" : "h"}`); return editStep(s.sketch, i); }
-  if (h.kind === "face" && h.face !== "end" && h.face !== "start") return editStep(s.sketch, s.shapeAt);
+  if (h.kind === "edge" && !h.up) { const d = norm(sub(h.b, h.a)), i = s.shapeAt; if (!s.sketch) return sidePick(); if (s.shape.kind === "rect") return editSize(s.sketch, `${i}.${Math.abs(dot(d, s.F.u)) > 0.5 ? "w" : "h"}`); return editStep(s.sketch, i); }
+  if (h.kind === "face" && h.face !== "end" && h.face !== "start") return !s.sketch ? sidePick() : editStep(s.sketch, s.shapeAt);
   return editStep(s.step);
 }
-function click(x, y) {
+const sidePick = () => { S.tool = null; say("That side follows the face it was pulled from. Change that part and this follows."); refresh(); };
+/** What Q does: the picked thing's own size, the way it was made. An edge is for rounding, and that is not here yet. */
+function pushPull() {
+  const s = S.sel; if (S.sk) return start("extrude"); if (!s || s.kind === "plane") return start("pull");
+  if (s.kind === "edge") return act("use", "fillet"); if (s.kind === "step" && stepOf(s.id).type === "sketch") return start("extrude");
+  const f = s.kind === "face" && findFace(M, s); if (f && f.id === "end" && !(f.solid.trim || {}).end) return editStep(f.solid.step);
+  return mainSize() ? act("main") : sidePick();
+}
+function click(x, y, more) {
   const T = S.tool;
   if (T) {
-    if (T.type === "plane") { pickPlane(pick(x, y, false)); return refresh(); }
+    if (T.type === "plane") { const h = pick(x, y, false); pickPlane(h && h.kind === "face" ? h : planeAt(x, y)); return refresh(); }
+    if (T.type === "pull") { const h = pick(x, y, false); if (!h) return; S.tool = null; say(null); S.sel = h; h.at = [x, y]; return pushPull(); }
     if (T.type === "size") { S.tool = null; say(null); return sizePick(pick(x, y)); }
     if (T.edit) { const i = S.sk ? shapeAt(x, y) : -1; if (T.edit && S.sk && i >= 0 && i !== T.edit.i) editStep(S.sk, i); return; }
     moved();
@@ -98,19 +109,25 @@ function click(x, y) {
     }
     return;
   }
-  if (S.sk) { const i = shapeAt(x, y); if (i >= 0) editStep(S.sk, i); return; }
-  const h = pick(x, y); tidy();
+  if (S.sk) { const i = shapeAt(x, y), had = shapesPicked(); if (more && i >= 0) { S.shapes = { sk: S.sk, list: had.includes(i) ? had.filter((q) => q !== i) : [...had, i] }; return refresh(); } S.shapes = null; if (i >= 0) return editStep(S.sk, i); return refresh(); }
+  const h = pick(x, y); if (more) { if (h) { h.at = [x, y]; addPick(h); } return refresh(); } tidy();
   S.sel = h; if (h) h.at = [x, y]; refresh(); // empty space lets go of the pick
 }
-const sketchArea = () => { const T = S.tool, sk = stepOf(T.sketch), pg = Mv.pageOf(sk.on), s = sk.shapes.filter(closedShape).sort((a, b) => profArea(profile(b)) - profArea(profile(a)))[0], b = bbox(shapePts(s)); return { F: pg.F, c: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], b, s }; };
+/** A box drawn over the view. Left to right takes only what is fully inside it; right to left takes whatever it touches. */
+function boxPick([x0, y0, x1, y1], more) {
+  const r = [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)], whole = x1 >= x0, within = (p) => p.every((q) => q[0] >= r[0] && q[0] <= r[2] && q[1] >= r[1] && q[1] <= r[3]);
+  if (S.sk) { const F = sketchPage().F, c = [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]], got = curSketch().shapes.map((s, i) => { const p = ring3(F, shapePts(s)); return (whole ? within(p) : p.some((q) => within([q])) || p.some((q, k) => (k < p.length - 1 || closedShape(s)) && c.some((a, j) => segCross(q, p[(k + 1) % p.length], a, c[(j + 1) % 4])))) ? i : -1; }).filter((i) => i >= 0); S.shapes = { sk: S.sk, list: more ? [...new Set([...shapesPicked(), ...got])] : got }; return refresh(); }
+  const got = M.parts.filter((p) => !S.hidden.has(p.id) && (whole ? within(p.pts.map(toScreen)) : p.solids.some((s) => solidFaces(s).some((f) => boxHits(r, f.pts.map((q) => toScreen(at3(f.F, ...q)))))))).map((p) => ({ kind: "part", part: p.id })), had = more ? picked() : [];
+  tidy(); S.picks = [...had, ...got.filter((g) => !had.some((h) => sameRef(h, g)))]; S.sel = S.picks[S.picks.length - 1] || null; refresh();
+}
+const sketchArea = () => { const T = S.tool; if (T.on) { const st = Mv.states[freshId()], pg = (st && st.page) || M.pageOf(T.on), f = pg.face, b = bbox(f.pts); return { F: pg.F, c: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], b, s: { kind: "face", pts: f.pts, closed: true } }; } const sk = stepOf(T.sketch), pg = Mv.pageOf(sk.on), s = sk.shapes.filter(closedShape).sort((a, b) => profArea(profile(b)) - profArea(profile(a)))[0], b = bbox(shapePts(s)); return { F: pg.F, c: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], b, s }; };
 const pull = (T) => { const v = fv(T, "depth"); return v === "through" ? -1 : T.op === "cut" ? -Math.abs(v) : v; };
 const handleAt = () => { const T = S.tool; if (!T || T.type !== "extrude") return null; const a = sketchArea(), z = pull(T); return { ...a, z, p: at3(a.F, ...a.c, z) }; };
 /** How far along a line (o, n) the pointer is, to the nearest 1/16. */
 function along(o, n, x, y) { const r = ray(x, y), w = sub(o, r.o), b = dot(n, r.d), den = 1 - b * b; return den < 1e-4 ? null : Math.round((b * dot(w, r.d) - dot(w, n)) / den * 16) / 16; }
 function dragHandle(x, y) {
   const h = handleAt(), v = along(at3(h.F, ...h.c), h.F.n, x, y), T = S.tool; if (v === null || Math.abs(v) < EPS) return;
-  const onPart = typeof stepOf(T.sketch).on !== "string";
-  if (onPart && !T.opSet) T.op = v < 0 ? "cut" : "new";
+  if (typeof baseOn(T) !== "string" && !T.opSet) T.op = v < 0 ? "cut" : T.on ? "join" : "new";
   setField("depth", fmt(T.op === "cut" ? Math.abs(v) : v));
 }
 function zoom(x, y, k) { const g = onPage({ ...PLANES.ground, o: cam.t, n: basis().e, u: basis().r, v: basis().u }, x, y); const d = Math.max(1, Math.min(900, cam.dist * k)), f = 1 - d / cam.dist, B = basis(); if (g) cam.t = add(add(cam.t, B.r, g[0] * f), B.u, g[1] * f); cam.dist = d; camTo = null; autoFit = 0; dirty = true; refresh(); }
@@ -134,19 +151,20 @@ function grips() {
   }
   if (!T && S.sel && S.sel.kind === "face") { // pull a face and the size that made it follows
     const f = findFace(M, S.sel), s = f && f.solid, c = f && at3(f.F, f.w / 2, f.h / 2); if (!f || f.curved) return out;
-    if (f.id === "end") return [{ p: toScreen(c), arrow: true, n: f.n, at: c, begin: () => editStep(s.step), drag: dragHandle }];
-    if (f.id === "start" || s.shape.kind !== "rect") return out;
+    if (f.id === "end" && !(s.trim || {}).end) return [{ p: toScreen(c), arrow: true, n: f.n, at: c, begin: () => editStep(s.step), drag: dragHandle }];
+    if (["end", "start"].includes(f.id) || !s.sketch || s.shape.kind !== "rect" || (s.trim || {})[f.id]) return out;
     const sk = stepOf(s.sketch), F = M.pageOf(sk.on).F, u = dot(f.n, F.u), key = Math.abs(u) > 0.5 ? "w" : "h", way = Math.sign(key === "w" ? u : dot(f.n, F.v)), v0 = s.shape[key], pos = key === "w" ? "x" : "y";
     out.push({ p: toScreen(c), arrow: true, n: f.n, at: c, begin: () => { editSize(sk.id, `${s.shapeAt}.${key}`); if (way < 0) S.tool.shift = { k: pos, from: s.shape[pos], v0 }; }, drag: (x, y) => { const d = along(c, f.n, x, y); if (d === null) return; nudge("v", Math.max(1 / 16, v0 + d)); refresh(); } });
   }
   return out;
 }
 const grabAt = (x, y) => grips().map((g) => ({ g, d: Math.hypot(g.p[0] - x, g.p[1] - y) - (g.arrow ? 10 : 0) })).filter((q) => q.d < 14).sort((a, b) => a.d - b.d).map((q) => q.g)[0] || null;
+function turnBy(dx, dy) { if (S.sk) farGoal = 1; camTo = null; autoFit = 0; cam.yaw -= dx * 0.008; cam.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, cam.pitch + dy * 0.008)); dirty = true; }
 function bindStage() {
   stage.addEventListener("pointerdown", (e) => {
     if (e.target.closest("button,input,a,.ui")) return;
     stage.setPointerCapture(e.pointerId); ptr = [e.clientX, e.clientY]; const grip = e.button === 0 && grabAt(e.clientX, e.clientY); S.menu = null;
-    drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, grip, kind: grip ? "handle" : e.button === 1 ? (e.shiftKey ? "orbit" : "pan") : "orbit", button: e.button, far: false };
+    drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, grip, kind: grip ? "handle" : e.button === 1 ? (e.shiftKey ? "orbit" : "pan") : e.button === 2 ? "none" : S.tool && ["rect", "circle", "line"].includes(S.tool.type) && !S.tool.edit ? "draw" : e.pointerType === "touch" ? "orbit" : S.tool ? "none" : "box", button: e.button, far: false, more: e.ctrlKey || e.metaKey };
     if (e.button === 1) e.preventDefault();
     if (document.activeElement && document.activeElement !== stage && !document.activeElement.matches(".sz,.cmd")) document.activeElement.blur();
   });
@@ -154,24 +172,31 @@ function bindStage() {
     ptr = [e.clientX, e.clientY];
     if (!drag) { if (e.target.closest(".ui")) { if (S.hover) { S.hover = null; refresh(); } return; } if (!moveDue) { moveDue = true; requestAnimationFrame(() => moveDue && moved()); } return; }
     if (!drag.far && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
-    if (S.menu) { S.menu = null; refresh(); } drag.far = true; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; camTo = null; autoFit = 0;
+    if (S.menu) { S.menu = null; refresh(); } const first = !drag.far; drag.far = true;
+    if (drag.kind === "none") return; if (drag.kind === "box") { S.box = [drag.sx, drag.sy, e.clientX, e.clientY]; dirty = true; return; }
+    if (drag.kind === "draw") { if (first) { const T = S.tool; if (T.type === "line" ? !T.pts.length : !T.placed) { ptr = [drag.sx, drag.sy]; moved(); if (T.type === "line") lineClick(); else place(); } } ptr = [e.clientX, e.clientY]; return moved(); }
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; camTo = null; autoFit = 0;
     if (drag.kind === "handle") { if (drag.grip.begin && !S.tool) { drag.grip.begin(); drag.quick = true; } return S.tool && drag.grip.drag(e.clientX, e.clientY); }
     if (drag.kind === "pan") { const B = basis(), k = cam.dist / zoomK(); cam.t = add(add(cam.t, B.r, -dx * k), B.u, dy * k); }
-    else { if (S.sk) farGoal = 1; cam.yaw -= dx * 0.008; cam.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, cam.pitch + dy * 0.008)); }
+    else turnBy(dx, dy);
     dirty = true;
   });
-  stage.addEventListener("pointerup", (e) => { const d = drag; drag = null; if (!d) return; if (d.quick && S.tool) { const back = S.sel; commit(); if (S.tool) { cancel(true); refresh(); } return back; } if (!d.far && d.button === 2) return openMenu(e.clientX, e.clientY); if (!d.far && d.button === 0 && d.kind !== "handle") { ptr = [e.clientX, e.clientY]; moveDue = false; click(e.clientX, e.clientY); } });
-  stage.addEventListener("pointercancel", () => { drag = null; });
+  stage.addEventListener("pointerup", (e) => { const d = drag; drag = null; if (!d) return; if (d.kind === "box" && d.far) { const b = S.box; S.box = null; return boxPick(b, d.more); } if (d.kind === "draw" && d.far) { ptr = [e.clientX, e.clientY]; moved(); return S.tool.type === "line" ? lineClick() : commit(); }
+    if (d.quick && S.tool) { const back = S.sel; commit(); if (S.tool) { cancel(true); refresh(); } return back; } if (!d.far && d.button === 2) return openMenu(e.clientX, e.clientY); if (!d.far && d.button === 0 && d.kind !== "handle") { ptr = [e.clientX, e.clientY]; moveDue = false; click(e.clientX, e.clientY, d.more); } });
+  stage.addEventListener("pointercancel", () => { drag = null; S.box = null; dirty = true; });
+  const turn = $("#cube"); let spin = null, spun = false; // dragging the view cube turns the view, for a laptop with no middle button
+  turn.addEventListener("pointerdown", (e) => { if (e.button === 0) spin = [e.clientX, e.clientY, false]; }); addEventListener("pointermove", (e) => { if (!spin) return; const dx = e.clientX - spin[0], dy = e.clientY - spin[1]; if (!spin[2] && Math.hypot(dx, dy) < 4) return; spin = [e.clientX, e.clientY, true]; turnBy(dx, dy); });
+  addEventListener("pointerup", () => { spun = !!(spin && spin[2]); spin = null; }); turn.addEventListener("click", (e) => { if (spun) { e.stopPropagation(); spun = false; } }, true);
   stage.addEventListener("contextmenu", (e) => e.preventDefault());
   stage.addEventListener("dblclick", (e) => { if (e.target.closest(".ui") || S.tool || S.sk || !S.sel) return; if (S.sel.kind === "cut") return editStep(S.sel.step); if (S.sel.part) { S.sel = { kind: "part", part: S.sel.part, at: S.sel.at }; refresh(); } });
   stage.addEventListener("auxclick", (e) => e.preventDefault());
   stage.addEventListener("wheel", (e) => { if (e.target.closest(".scroll")) return; e.preventDefault(); zoom(e.clientX, e.clientY, Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.0022)); }, { passive: false });
 }
-/** Keys only: step through the faces and the ground with the arrows. */
+/** Keys only: step through the planes and the flat faces with the arrows. */
 function nextFace(by) {
-  const list = [{ kind: "plane", plane: "ground", p: [0, 0, 0] }, ...M.parts.filter((p) => !S.hidden.has(p.id)).flatMap((p) => p.solids.flatMap((s) => solidFaces(s).filter((f) => !f.curved).map((f) => ({ kind: "face", part: p.id, solid: s.id, face: f.id, p: at3(f.F, f.w / 2, f.h / 2) }))))];
-  const i = list.findIndex((f) => S.sel && f.kind === S.sel.kind && f.part === S.sel.part && f.solid === S.sel.solid && f.face === S.sel.face);
-  S.sel = list[(i + by + list.length) % list.length]; S.sel.at = toScreen(S.sel.p).slice(0, 2); S.light = null; say(null); refresh();
+  const list = [...Object.keys(PLANES).map((plane) => ({ kind: "plane", plane, p: [0, 0, 0] })), ...M.parts.filter((p) => !S.hidden.has(p.id)).flatMap((p) => p.solids.flatMap((s) => solidFaces(s).filter((f) => !f.curved).map((f) => ({ kind: "face", part: p.id, solid: s.id, face: f.id, p: at3(f.F, f.w / 2, f.h / 2) }))))];
+  const i = list.findIndex((f) => S.sel && sameRef(f, S.sel));
+  S.sel = list[i < 0 ? (by > 0 ? 0 : list.length - 1) : (i + by + list.length) % list.length]; S.hover = null; S.sel.at = toScreen(S.sel.p).slice(0, 2); S.light = null; say(S.tool ? `${selWords()}. Enter draws on it.` : null); refresh();
 }
 function selWords(s = S.sel, m = M) {
   if (!s) return "";
@@ -219,9 +244,9 @@ function overlay() {
   const zero = pg && (() => { const l = 20 / pxPer(pg.F.o), z = toScreen(pg.F.o); return `<path class="zero" d="M${pt(toScreen(at3(pg.F, l, 0)))}L${pt(z)}L${pt(toScreen(at3(pg.F, 0, l)))}"/>`; })(); // where X and Y count from: a plain corner, never a dot
   for (const s of Mv.doc.steps) { // sketches: the open one, and any not used yet
     if (s.type !== "sketch" || Mv.states[s.id].state !== "built") continue;
-    const open = s.id === S.sk, used = Mv.doc.steps.some((e) => e.sketch === s.id); if (used && !open) continue;
+    const open = s.id === S.sk, used = Mv.doc.steps.some((e) => e.sketch === s.id); if (used !== S.flip.has(s.id) && !open) continue;
     const F = Mv.pageOf(s.on).F;
-    s.shapes.forEach((q, i) => { const p = ring3(F, shapePts(q)), c = closedShape(q), cls = `${shapeLoose(q) ? "loose" : "sized"}${open && S.hoverShape === i && !T ? " hot" : ""}${c ? " closed" : ""}`; o += `<path class="shape ${cls}" d="M${p.map(pt).join("L")}${c ? "Z" : ""}"/>`; });
+    s.shapes.forEach((q, i) => { const p = ring3(F, shapePts(q)), c = closedShape(q), cls = `${shapeSizes(q) ? "loose" : "sized"}${open && !T && (S.hoverShape === i || shapesPicked().includes(i)) ? " hot" : ""}${c ? " closed" : ""}`; o += `<path class="shape ${cls}" d="M${p.map(pt).join("L")}${c ? "Z" : ""}"/>`; });
   }
   if (T && (T.type === "rect" || T.type === "circle") && pg) {
     const q = T.type === "rect" ? { kind: "rect", x: fv(T, "x"), y: fv(T, "y"), w: fv(T, "w"), h: fv(T, "h") } : { kind: "circle", x: fv(T, "x"), y: fv(T, "y"), d: fv(T, "d") };
@@ -247,8 +272,10 @@ function overlay() {
       } }
   }
   if (T && T.type === "set") o += sizeLine("v", T.id, T.key, 38);
-  if (S.loose) for (const z of looseSizes(Mv, S.sk)) if (z.v !== null) o += sizeLine(`L${z.id}:${z.key}`, z.id, z.key, /[xy]$/.test(z.key) ? 70 : 38);
-  for (const [e, c] of [[!T || T.type === "size" ? S.hover : null, "hov"], [S.sel, "sel"]]) if (e && e.kind === "edge" && !S.sk) o += `<path class="edge7 ${c}" d="M${pt(toScreen(e.a))}L${pt(toScreen(e.b))}"/>`;
+  if (S.loose) for (const z of looseSizes(Mv, S.sk)) if (z.v !== null && !/[xy]$/.test(z.key)) o += sizeLine(`L${z.id}:${z.key}`, z.id, z.key, 38);
+  for (const [e, c] of [[!T || T.type === "size" ? S.hover : null, "hov"], ...picked().map((p) => [p, "sel"])]) if (e && e.kind === "edge" && !S.sk) o += `<path class="edge7 ${c}" d="M${pt(toScreen(e.a))}L${pt(toScreen(e.b))}"/>`;
+  if (T && T.type === "plane") for (const [plane, c] of planeQuads()) { const p = c.map((q) => toScreen(q)), hot = [S.hover, S.sel].some((h) => h && h.kind === "plane" && h.plane === plane), m = toScreen(mul(add(add(c[0], c[2]), sub(c[2], c[0]), 0.42), 0.5)); o += `<path class="plane${hot ? " hot" : ""}" d="M${p.map(pt).join("L")}Z"/>`; spots["plane:" + plane] = m; o += label("plane:" + plane, { ground: "Ground", front: "Front", side: "Right" }[plane], hot ? "now" : ""); }
+  if (S.box) { const [a, b, c, d] = S.box; o += `<rect class="boxsel${c < a ? " touch" : ""}" x="${Math.min(a, c)}" y="${Math.min(b, d)}" width="${Math.abs(c - a)}" height="${Math.abs(d - b)}"/>`; }
   if (zero) o += zero;
   const g0 = grips(); if (P.hands) for (const g of g0) if (!g.arrow) o += `<rect class="grip" x="${(g.p[0] - 5.5).toFixed(1)}" y="${(g.p[1] - 5.5).toFixed(1)}" width="11" height="11"/>`;
   const face = !T && g0.find((g) => g.arrow), h = face ? { F: { n: face.n }, z: 1, p: face.at } : handleAt();
@@ -257,8 +284,9 @@ function overlay() {
     o += `<g class="pull"><path class="stem" d="M${pt(a)}L${pt(tip)}"/><path class="head" d="M${pt([tip[0] + u[0] * 14, tip[1] + u[1] * 14])}L${pt([tip[0] - u[1] * 9, tip[1] + u[0] * 9])}L${pt([tip[0] + u[1] * 9, tip[1] - u[0] * 9])}Z"/><circle cx="${a[0].toFixed(1)}" cy="${a[1].toFixed(1)}" r="8"/></g>`;
     spots.depth = [tip[0] + u[0] * 40, tip[1] + u[1] * 40];
   }
-  if (S.light) for (const s of S.light.spots || []) { const c = toScreen(s.p); o += `<g class="pin ${S.light.bad ? "bad" : ""}"><circle class="case" cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="16"/><circle class="pulse" cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="16"/><circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="4"/></g>`; if (s.to) { const q = toScreen(s.to); o += `<path class="gap ${S.light.bad ? "bad" : ""}" d="M${pt(c)}L${pt(q)}"/>`; } }
-  o += P.svg(); let under = ""; for (const m of o.matchAll(/<path class="(shape|dimline|stem|edge7|zero|cross|gap|leader)\b[^"]*" d="([^"]+)"/g)) under += `<path class="case c-${m[1]}" d="${m[2]}"/>`; // a pale edge under every drawn line, so it reads on steel, wood and floor alike
+  if (S.light && S.light.thin) S.light.spots.forEach((s, i) => { const bad = S.light.bad ? " bad" : "", way = (l) => `M${l.map((q) => pt(toScreen(q))).join("L")}`; if (s.side) o += `<path class="edge7 near${bad}" d="${way(s.side)}"/>`; for (const g of [s.ring, s.ring2]) if (g) o += `<path class="rim${bad}" d="${way(g)}Z"/>`; if (s.to) { const a = toScreen(s.from), b = toScreen(s.to), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L], w = n[1] > 0 ? -1 : 1; o += `<path class="gap${bad}" d="M${pt(a)}L${pt(b)}"/>`; spots["gap" + i] = [(a[0] + b[0]) / 2 + n[0] * w * 26, (a[1] + b[1]) / 2 + n[1] * w * 26]; o += label("gap" + i, fmt(s.v), "now" + bad); } });
+  else if (S.light) for (const s of S.light.spots || []) { const c = toScreen(s.p); o += `<g class="pin ${S.light.bad ? "bad" : ""}"><circle class="case" cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="16"/><circle class="pulse" cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="16"/><circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="4"/></g>`; }
+  o += P.svg(); let under = ""; for (const m of o.matchAll(/<path class="(shape|dimline|stem|edge7|zero|cross|gap|leader|rim)\b[^"]*" d="([^"]+)"/g)) under += `<path class="case c-${m[1]}" d="${m[2]}"/>`; // a pale edge under every drawn line, so it reads on steel, wood and floor alike
   svg.innerHTML = under + o;
 }
 
@@ -288,7 +316,7 @@ function syncInputs() {
   else if (document.activeElement === document.body && !P.keepFocus) { const el = T && document.querySelector(`input.sz[data-k="${T.active}"]`); (el || stage).focus({ preventScroll: true }); }
 }
 function nextField(by) { const T = S.tool; if (!T || !T.order.length) return; if (T.type === "hole" && !T.placed && T.on) { T.placed = true; refresh(); } const shown = T.order.filter((k) => document.querySelector(`input.sz[data-k="${k}"]`)), list = shown.length ? shown : T.order; T.active = list[(list.indexOf(T.active) + by + list.length) % list.length]; refresh(); }
-const KEYS = { r: "rect", l: "line", c: "circle", d: "size", e: "extrude", h: "hole" };
+const KEYS = { r: "rect", l: "line", c: "circle", d: "size", e: "extrude", h: "hole", q: "pull", v: "hide", i: "measure", m: "move", f: "fillet", t: "trim", o: "offset", j: "joint", p: "project", x: "guide", a: "appearance" }; // the same letters mean the same in Fusion (Autodesk's keyboard shortcuts reference)
 function keys(e) {
   const t = e.target, box = t.matches && t.matches(".sz"), typing = t.matches && t.matches("input,textarea,select") && !box, k = e.key;
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
@@ -296,6 +324,7 @@ function keys(e) {
     if (q === "z" && (!typing || t.matches(".cmd"))) { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
     if (q === "y" && !typing) { e.preventDefault(); return redo(); }
     if (q === "s") { e.preventDefault(); return act("panel", "files"); }
+    if (q === "n") { e.preventDefault(); return act("new2"); }
     if (q === "k") { e.preventDefault(); return openSearch(); }
     return;
   }
@@ -306,7 +335,7 @@ function keys(e) {
     return;
   }
   if (k === "Escape" && S.help && t.closest && t.closest("#help")) return closeHelp();
-  if (k === "ContextMenu" || (k === "F10" && e.shiftKey)) { e.preventDefault(); const p = S.sel && S.sel.at || [W / 2, H / 2]; return openMenu(...p, true); }
+  if (k === "ContextMenu" || (k === "F10" && e.shiftKey)) { e.preventDefault(); const st = t.closest && t.closest("#rule .step"); if (st) { const r = st.getBoundingClientRect(); return stepMenu(st.dataset.step, r.left, r.top); } const p = S.sel && S.sel.at || [W / 2, H / 2]; return openMenu(...p, true); }
   if (k === "Escape") { if (typing && t.blur) t.blur(); if (S.search) { S.search = null; return refresh(); } if (S.pop) return act("pop", ""); if (S.lib.on) return act("libclose"); if (S.notes) { S.notes = false; return refresh(); } return escape(); }
   if (typing || e.altKey) return;
   if ((k === "Enter" || k === " ") && t.matches && t.matches("button,[role=button],a,summary")) { if (t.matches("[role=button]:not(button)")) { e.preventDefault(); t.dispatchEvent(new MouseEvent("click", { bubbles: true })); } return; }
@@ -320,12 +349,12 @@ function keys(e) {
   if (k === "F1") { e.preventDefault(); return openHelp("contents"); }
   if (k === "F6") { e.preventDefault(); return go(fitTo(modelPts())); }
   if (k === "Home") return look("home");
-  if ((k === "Delete" || k === "Backspace") && !T) { const s = S.sel; if (S.sk && S.hoverShape >= 0) { const i = S.hoverShape, id = S.sk; S.hoverShape = -1; return change("Delete a shape", (d) => stepOf(id, d).shapes.splice(i, 1)); } if (s && (s.kind === "step" || s.kind === "cut")) return removeStep(s.id || s.step); return; }
+  if ((k === "Delete" || k === "Backspace") && !T) { const id = S.sk, list = shapesPicked().length ? shapesPicked() : S.hoverShape >= 0 ? [S.hoverShape] : []; if (id) { if (!list.length) return; S.hoverShape = -1; S.shapes = null; return change(list.length > 1 ? `Delete ${list.length} shapes` : "Delete a shape", (d) => { const q = stepOf(id, d); q.shapes = q.shapes.filter((_, i) => !list.includes(i)); if (q.tie) q.tie = {}; }); } const ids = picked().map((s) => s.id || s.step || (s.kind === "part" && s.part)).filter(Boolean); if (ids.length) { S.sel = null; removeSteps(ids); } return; }
   if (/^[0-9.]$/.test(k) && T && T.active) { if ((T.type === "rect" || T.type === "circle") && !T.placed && !document.querySelector(`input.sz[data-k="${T.active}"]`)) { place(); refresh(); } const el = document.querySelector(`input.sz[data-k="${T.active}"]`); if (el) { el.focus(); el.select(); } return; }
   const low = k.toLowerCase(); if (e.shiftKey) return;
   if (P.key && P.key(low, e)) { e.preventDefault(); return; }
   if (low === "s") { e.preventDefault(); return openSearch(); }
-  if (KEYS[low]) { e.preventDefault(); start(KEYS[low]); }
+  if (KEYS[low]) { e.preventDefault(); act("use", KEYS[low]); }
 }
 /** Swaps a block of the page only when its words change, and keeps the caret where it was. */
 let putting = false;

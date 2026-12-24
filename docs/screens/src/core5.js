@@ -57,9 +57,18 @@ function picture(doc, w = 200, h = 130) {
 }
 const libPic = (r) => r.cloud ? `<span class="pic wait"><span>Only online</span></span>` : S.lib.pics[r.id] ? `<span class="pic">${S.lib.pics[r.id]}</span>` : `<span class="pic wait"></span>`;
 let filling = 0;
+/** A library picture is the real view of that design: same steel, wood and lamp, drawn small and kept as a picture. */
+function realPicture(doc) {
+  if (!gl) return picture(doc);
+  const was = { ...cam }, kept = [M, Mv, farGoal, sideGoal, leftGoal, autoFit, camTo, P.inset], st = { ...S };
+  try {
+    Object.assign(S, { doc, sel: null, picks: null, hover: null, tool: null, sk: null, light: null, job: false, hidden: new Set() }); M = Mv = build(doc); farGoal = 1; sideGoal = leftGoal = 0; P.inset = () => ({ l: 0, r: 0, t: 0, b: 0 }); W = 372; H = 244; canvas.width = W; canvas.height = H;
+    Object.assign(cam, { left: 0, side: 0, far: 1, yaw: 0.6, pitch: 0.47 }); Object.assign(cam, fitTo(modelPts(M), 0.8, 0.1)); mesh(Mv); draw3d(true); return `<img alt="" src="${canvas.toDataURL()}">`;
+  } finally { Object.assign(S, st); [M, Mv, farGoal, sideGoal, leftGoal, autoFit, camTo, P.inset] = kept; Object.assign(cam, was); resize(); mesh(Mv); }
+}
 function fillPictures() { // the list is already on screen; pictures follow, a few at a time
   clearTimeout(filling); if (!S.lib.on) return; const next = libRows().filter((r) => !r.cloud && !S.lib.pics[r.id]).slice(0, 2); if (!next.length) return;
-  filling = setTimeout(() => { next.forEach((r) => { S.lib.pics[r.id] = picture(libFacts(r).doc); }); if (S.lib.on) refresh(); fillPictures(); }, 90);
+  filling = setTimeout(() => { next.forEach((r) => { S.lib.pics[r.id] = realPicture(libFacts(r).doc); }); if (S.lib.on) refresh(); fillPictures(); }, 90);
 }
 const libState = (r) => [r.twin && !r.settled ? `<button class="flag" data-act="twin:${r.id}">2 versions</button>` : "", r.cloud ? `<span class="flag quiet">Only online</span>` : "", source(r.folder).state === "offline" ? `<span class="flag quiet">Folder offline</span>` : ""].join("");
 const libCell = { customer: (r) => esc(r.customer), job: (r) => esc(r.job), size: (r) => r.cloud ? "not read yet" : libFacts(r).size, lb: (r) => r.cloud ? "not read yet" : `${lb(libFacts(r).lb)} lb`, material: (r) => r.cloud ? "not read yet" : libFacts(r).material, changed: (r) => when(r.changed), checks: (r) => { const c = libCheck(r); return `<span class="st ${c[0]}" ${c[2] ? `title="${c[2]}"` : ""}>${{ pass: "\u2713", fail: "\u2717", not: "\u25CB" }[c[0]]} ${c[1]}</span>`; }, folder: (r) => esc(r.folder) };
@@ -93,7 +102,7 @@ function libFolders() {
 }
 const libFrom = () => `<label class="from">From <select data-change="libfolder" aria-label="Show designs from">${["", ...S.lib.folders.filter((f) => f.on).map((f) => f.path)].map((p) => `<option value="${esc(p)}"${(S.lib.folder || "") === p ? " selected" : ""}>${esc(p) || "All folders"}</option>`).join("")}</select></label>`;
 const libKept = () => S.lib.kept.length || S.doc.steps.length ? `<p class="kept">${S.doc.steps.length ? `<span><b>${esc(S.doc.name)}</b> is still open. <button class="link" data-act="libclose">Go back to it</button></span>` : ""}${S.lib.kept.map((k, i) => `<span><b>${esc(k.name)}</b>, set aside. <button class="link" data-act="libback:${i}">Open it again</button></span>`).join("")}</p>` : "";
-function setAside() { const j = JSON.stringify(S.doc.steps); if (S.doc.steps.length && !S.lib.kept.some((k) => JSON.stringify(k.steps) === j)) S.lib.kept.unshift(clone(S.doc)); S.lib.kept.splice(4); }
+function setAside() { const j = JSON.stringify(S.doc.steps); if (S.doc.steps.length) S.lib.kept = [clone(S.doc), ...S.lib.kept.filter((k) => JSON.stringify(k.steps) !== j)]; S.lib.kept.splice(4); }
 function openDoc(doc, words) { const was = S.doc.steps.length ? ` ${S.doc.name} is set aside, not lost.` : ""; setAside(); keep(doc, `Open ${doc.name}`); S.sk = null; S.tool = null; S.sel = null; S.light = null; S.lib.on = false; S.lib.twin = null; S.sawList = false; say(words + was); refresh(); look("home"); if (P.opened) P.opened(); }
 Object.assign(ACTS, {
   library: () => { if (S.tool) cancel(true); S.search = null; S.menu = false; S.panel = null; S.light = null; S.lib.on = !S.lib.on; S.lib.twin = null; say(null); refresh(); fillPictures(); if (S.lib.on && $("#libq")) $("#libq").focus(); }, libclose: () => { S.lib.on = false; refresh(); },
@@ -119,7 +128,7 @@ function verdict(m = M) {
   const c = cutList(m), fails = ruleRows(m).filter((r) => r.state === "fail"); if (!c.rows.length && !c.broken.length) return "";
   if (c.broken.length) return `<div class="verdict bad" role="alert"><b>\u2717 Do not cut from this list.</b> ${esc(c.broken[0].why)} ${esc(c.broken[0].fix)}<div class="btns">${fixes(c.broken[0])}</div></div>`;
   if (fails.length) return `<div class="verdict bad"><b>\u2717 A shop rule fails.</b> ${esc(fails[0].says)}<div class="btns"><button data-act="panel:rules">Open the shop rules</button></div></div>`;
-  return `<div class="verdict"><b>Every step built.</b> ${c.loose ? `${looseWords(c.looseOf).replace(/^./, (x) => x.toUpperCase())}. ` : ""}Not checked: overlapping parts, laser and bend limits${S.doc.rules ? "" : ", shop rules"}.</div>`;
+  return `<div class="verdict"><b>Every step built.</b> ${c.looseOf[0] ? `${looseWords(c.looseOf).replace(/^./, (x) => x.toUpperCase())}. ` : ""}Not checked: overlapping parts, laser and bend limits${S.doc.rules ? "" : ", shop rules"}.</div>`;
 }
 const fixes = (b) => [...new Set([b.root, ...b.edit])].filter((id) => id && stepOf(id)).slice(0, 2).map((id) => `<button class="go" data-act="edit:${id}">Edit ${esc(partName(id))}</button>`).join("") + (S.undo.length ? `<button data-act="undo">Undo</button>` : "");
 const MARK = `<svg class="mk" viewBox="0 0 100 100" aria-hidden="true"><path d="M8 26V8h18M74 8h18v18M92 74v18H74M26 92H8V74" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="square"/><path d="M33 23H67M33 77H67" stroke="currentColor" stroke-width="4"/><path d="M50 36V64" stroke="#15B0DE" stroke-width="6"/><path d="M50 24.5L41 39H59Z M50 75.5L41 61H59Z" fill="#15B0DE"/></svg>`;
