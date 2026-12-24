@@ -2,7 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { canonicalDesign } from "../src/rescue.ts";
-import { submitSave } from "../src/save.ts";
+import { catalogueVersions, submitSave } from "../src/save.ts";
+
+test("a saved file that cannot be opened here does not hide the versions that can (E18)", () => {
+  const target = { customer: "Synthetic", job: "Tables", item: "Coffee" };
+  const rows = [{ name: "Coffee v1", saved: "designs/Coffee v1.json", design: { ...target, version: "v1" } },
+    { name: "Coffee v2 (cannot be opened here)", saved: "designs/Coffee v2.json", design: {}, cannotOpen: true }];
+  assert.deepEqual(catalogueVersions(rows, target), [{ version: "v1", saved: "designs/Coffee v1.json" }]);
+});
 
 test("an override removal is acknowledged only by a matching versioned Save reply", async (t) => {
   const from = { customer: "Synthetic", job: "Tables", item: "Coffee", version: "v1", params: { H: 19, D: 25, L: 48 } };

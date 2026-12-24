@@ -877,6 +877,19 @@ test("unsaved changes that come back damaged are said to be damaged, and what is
   } finally { await ctx.close(); }
 });
 
+test("a design a newer Ivaldi saved is on the list with the reason, and cannot be picked (E18)", async () => {
+  const file = path.join(data, "designs", "Newer Side table v2.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ schema: "gerarden-cad/design@2", customer: "Synthetic", job: "Newer", item: "Side table", version: "v2" }), { flag: "wx" });
+  try {
+    const p = await open(1400);
+    const row = p.getByLabel("Design", { exact: true }).locator("option").filter({ hasText: "Newer Side table v2" });
+    assert.match((await row.textContent())!, /cannot be opened here: it was saved by a newer Ivaldi CAD/);
+    assert.ok(await row.isDisabled());
+    await p.close();
+  } finally { fs.unlinkSync(file); }
+});
+
 test("Restore rechecks a draft when another page replaces it after the eligibility read", async () => {
   const design: Design = { schema: SCHEMA, customer: "Synthetic", job: "Drafts", item: "Restore race",
     version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [] };

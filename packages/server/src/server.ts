@@ -22,7 +22,7 @@ const sample = (item: string, params: Record<string, unknown>): Design => ({
 });
 
 /** Every design the app can open: the golden bed design files, the platform bed samples, then the golden consoles (case.console@1, Dave 8 Dec 2026), then the conference table. */
-export function designs(): { name: string; design: unknown; saved?: string }[] {
+export function designs(): { name: string; design: unknown; saved?: string; cannotOpen?: true }[] {
   const out = fs.readdirSync(GOLDENS).filter((f) => f.endsWith(".design.json")).sort().map((f) => {
     const d = JSON.parse(fs.readFileSync(path.join(GOLDENS, f), "utf8")) as Design;
     return { name: `${d.customer}: ${d.item} ${d.version} (picket)`, design: d };
@@ -80,32 +80,49 @@ export function designs(): { name: string; design: unknown; saved?: string }[] {
   for (const [kind, words] of [["coffee", "Coffee table, 48 x 24 x 18"], ["end", "End table, 24 x 24 x 21-1/2"], ["sofa", "Sofa table, 120 x 16 x 35"]] as const) {
     out.push({ name: `${words} (house template)`, design: { ...sample(`${words.split(",")[0]}`, { kind }), template: tableLeg.ID } });
   }
-  return [...out, ...saved()];
+  const { good, bad } = savedFiles();
+  return [...out, ...good, ...bad];
 }
 
 /**
  * The designs saved in the data folder (designs/<customer>/<job>/*.json: the app's Save and "ivaldi new" and "set"
  * write there), oldest job first and each job's versions in order. saved is the file's place in the data folder.
- * A file that is not a design is left out, never a fault.
+ * bad: the files there that cannot be opened (damaged, or from a newer Ivaldi), by name with the reason; never touched (E18).
  */
-function saved(): { name: string; design: Design; saved: string }[] {
+function savedFiles(): { good: { name: string; design: Design; saved: string }[]; bad: { name: string; design: object; saved: string; cannotOpen: true }[] } {
   const root = path.join(dataDir(), "designs");
-  if (!fs.existsSync(root)) return [];
+  const bad: ReturnType<typeof savedFiles>["bad"] = [];
+  if (!fs.existsSync(root)) return { good: [], bad };
   const out: { name: string; design: Design; saved: string; at: number }[] = [];
   const walk = (dir: string, depth: number) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const f = path.join(dir, e.name);
       if (e.isDirectory() && depth < 3) walk(f, depth + 1);
       else if (e.isFile() && e.name.toLowerCase().endsWith(".json")) {
+        const saved = path.relative(dataDir(), f).split(path.sep).join("/");
+        let raw: unknown;
         try {
-          const d = checkKept(JSON.parse(fs.readFileSync(f, "utf8")));
-          out.push({ name: `${d.customer}: ${d.item} ${d.version} (saved)`, design: d, saved: path.relative(dataDir(), f).split(path.sep).join("/"), at: fs.statSync(f).mtimeMs });
-        } catch { /* not a design */ }
+          raw = JSON.parse(fs.readFileSync(f, "utf8"));
+          const d = checkKept(raw);
+          out.push({ name: `${d.customer}: ${d.item} ${d.version} (saved)`, design: d, saved, at: fs.statSync(f).mtimeMs });
+        } catch (err) {
+          const [customer] = path.relative(root, dir).split(path.sep);
+          bad.push({ name: `${customer ? `${customer}: ` : ""}${e.name.slice(0, -".json".length)} (cannot be opened here: ${whyNot(raw, err)})`, design: {}, saved, cannotOpen: true });
+        }
       }
     }
   };
   walk(root, 0);
-  return out.sort((a, b) => a.at - b.at).map(({ at: _, ...x }) => x);
+  return { good: out.sort((a, b) => a.at - b.at).map(({ at: _, ...x }) => x), bad };
+}
+const saved = () => savedFiles().good;
+
+/** Why a saved file cannot be opened, in words. */
+function whyNot(raw: unknown, err: unknown): string {
+  if (err instanceof SyntaxError) return "the file is damaged";
+  if (!(err instanceof Refusal)) return `the file could not be read, ${(err as NodeJS.ErrnoException).code ?? "no reason given"}`;
+  const at = (s: unknown) => Number(/^gerarden-cad\/design@(\d+)$/.exec(String(s))?.[1]);
+  return at((raw as { schema?: unknown } | null)?.schema) > at(SCHEMA) ? "it was saved by a newer Ivaldi CAD" : err.message.replace(/\.$/, "");
 }
 
 const HOUSE = "House template";

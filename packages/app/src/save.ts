@@ -115,6 +115,7 @@ export function catalogueVersions(rows: unknown, target: SaveFor): CatalogueVers
   if (!Array.isArray(rows)) throw new Error("Unreadable catalogue");
   const versions: CatalogueVersion[] = [];
   for (const row of rows) {
+    if (row?.cannotOpen) continue; // listed by its file name only: what it is cannot be read here
     if (row && typeof row.name === "string" && row.design && typeof row.design === "object") {
       if (row.saved === undefined) continue;
       const identity = saveTarget(row.design);
