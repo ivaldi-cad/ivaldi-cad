@@ -176,7 +176,7 @@ test("Combine rejects a kernel result that silently drops the tool", async (t) =
   oc.BRepAlgoAPI_Fuse = class {
     part: unknown;
     SetArguments(list: { First(): unknown }) { this.part = list.First(); tries++; }
-    SetTools() {} SetFuzzyValue() {} Build() {} SimplifyResult() {} delete() {}
+    SetTools() {} Build() {} SimplifyResult() {} delete() {}
     HasErrors() { return false; }
     Shape() { return this.part; }
   };

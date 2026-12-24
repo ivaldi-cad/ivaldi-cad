@@ -280,8 +280,8 @@ function holeTool(part: () => Shape3D, p: PlaneSpec, x: number, y: number, d: nu
   return holeCircle(p, x, y, d, start).extrude(start - projection(false) + 1) as Shape3D;
 }
 
-/** One boolean between a part and many tools at once. Finished as replicad finishes its own cut. fuzz: how far apart two faces may be, in inches, and still count as touching. */
-function withTools(op: "Fuse" | "Cut" | "Common", body: Shape3D, tools: Shape3D[], fuzz = 0, tidy = true): Shape3D {
+/** One boolean between a part and many tools at once. Finished as replicad finishes its own cut. */
+function withTools(op: "Fuse" | "Cut" | "Common", body: Shape3D, tools: Shape3D[], tidy = true): Shape3D {
   const oc = getOC();
   const args = new oc.NCollection_List_TopoDS_Shape(), list = new oc.NCollection_List_TopoDS_Shape();
   const builder = new oc[`BRepAlgoAPI_${op}`]();
@@ -290,7 +290,6 @@ function withTools(op: "Fuse" | "Cut" | "Common", body: Shape3D, tools: Shape3D[
     for (const tool of tools) list.Append(tool.wrapped);
     builder.SetArguments(args);
     builder.SetTools(list);
-    if (fuzz) builder.SetFuzzyValue(fuzz);
     builder.Build();
     if (builder.HasErrors()) throw new Error(`Could not ${op.toLowerCase()} the solids together`);
     if (tidy) builder.SimplifyResult(true, true, 0.001); // CAD: the angle tolerance replicad simplifies with, radians
@@ -381,13 +380,11 @@ function knownApart(a: Shape3D, b: Shape3D): boolean {
 
 /** The other ways to ask for a combine when the first way fails a check: the tool in two halves across X, Y or Z, then the two swapped. */
 const WAYS = ["x", "y", "z", "swapped"] as const;
-const FUZZ = { halves: 1e-5, swapped: 1e-3 }; // CAD: inches two faces may be apart and still count as touching
-
 const KERNEL = { fuse: "Fuse", cut: "Cut", intersect: "Common" } as const;
-/** united(), with faces that nearly meet taken as meeting. */
-function loosely(a: Shape3D, b: Shape3D, how: keyof typeof KERNEL, fuzz: number): Shape3D {
-  const tidied = withTools(KERNEL[how], a, [b], fuzz);
-  return isValid(tidied) ? tidied : withTools(KERNEL[how], a, [b], fuzz, false);
+/** One kernel operation, left untidied when tidying breaks it. Never with the kernel's fuzzy value: faces a hair apart would count as one, every check would agree, and the hair would be lost. */
+function asked(a: Shape3D, b: Shape3D, how: keyof typeof KERNEL): Shape3D {
+  const tidied = withTools(KERNEL[how], a, [b]);
+  return isValid(tidied) ? tidied : withTools(KERNEL[how], a, [b], false);
 }
 /** The solid cut in two through its middle, across X, Y or Z (k 0, 1 or 2). */
 function halves(s: Shape3D, k: number): [Shape3D, Shape3D] {
@@ -406,14 +403,13 @@ function combineAgain(target: Shape3D, tool: Shape3D, mode: Combine): Shape3D | 
   const attempt = <T,>(make: () => T): T | null => { try { return make(); } catch { return null; } }; // the kernel throws on some ways; the next may do
   const ask = WAYS.map((way) => {
     if (way === "swapped") {
-      const asked = (a: Shape3D, b: Shape3D, how: keyof typeof KERNEL) => loosely(a, b, how, FUZZ.swapped);
       return {
         shared: () => asked(tool, target, "intersect"), join: () => asked(tool, target, "fuse"),
         cut: () => asked(target, asked(tool, target, "intersect"), "cut"), rest: () => measureVolume(asked(tool, target, "cut")),
       };
     }
     let two: [Shape3D, Shape3D] | undefined;
-    const half = () => (two ??= halves(tool, WAYS.indexOf(way))), asked = (a: Shape3D, b: Shape3D, how: keyof typeof KERNEL) => loosely(a, b, how, FUZZ.halves);
+    const half = () => (two ??= halves(tool, WAYS.indexOf(way)));
     const oneThenOther = (how: "fuse" | "cut") => asked(asked(target, half()[0], how), half()[1], how);
     return {
       shared: () => asked(asked(target, half()[0], "intersect"), asked(target, half()[1], "intersect"), "fuse"), join: () => oneThenOther("fuse"),

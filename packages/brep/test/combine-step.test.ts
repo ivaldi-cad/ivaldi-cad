@@ -4,7 +4,7 @@ import { test, before, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { getOC, Solid } from "replicad";
 import { SCHEMA, sketchTools as T, walk, type Design } from "@gerarden-cad/core";
-import { initKernel, replayDrawn } from "../src/index.ts";
+import { initKernel, replayDrawn, volumeOf } from "../src/index.ts";
 
 before(() => initKernel());
 
@@ -108,7 +108,7 @@ function noCuts(t: TestContext) {
   oc.BRepAlgoAPI_Cut = class {
     part: unknown;
     SetArguments(list: { First(): unknown }) { this.part = list.First(); tries++; }
-    SetTools() {} SetFuzzyValue() {} Build() {} SimplifyResult() {} delete() {}
+    SetTools() {} Build() {} SimplifyResult() {} delete() {}
     HasErrors() { return false; }
     Shape() { return this.part; }
   };
@@ -122,6 +122,20 @@ test("a result of the wrong volume is refused, not kept, however it is tried aga
   refused("intersect", pinned, "Block", "Pin", /did not produce one valid solid of the expected volume/);
   assert.ok(tries() > 0, "the other ways met the faked cut too");
 });
+
+for (const offset of [0.0008, 0.000008]) {
+  test(`two 1/16 in plates ${offset} in out of line: a second try never loses the offset`, (t) => {
+    // 4 x 1/16 x 12 in, the second 2 in along and the offset up, so they share 2 x (1/16 - offset) x 12.
+    const plates = [...block("One", [0, 0], [4, 0.0625], 12), ...block("Two", [2, offset], [6, 0.0625 + offset], 12)];
+    const cut = Solid.prototype.cut;
+    let cuts = 0;
+    t.mock.method(Solid.prototype, "cut", function (this: Solid, ...args: Parameters<typeof cut>) { return cuts++ ? cut.apply(this, args) : this.clone(); });
+    const parts = build(...plates, combine("intersect", "One", "Two")), last = parts.get("One")!.steps.at(-1)!;
+    assert.ok(cuts > 0, "the first check met the faked cut");
+    if (last.status === "ok") near(last.volume!, 24 * (0.0625 - offset));
+    else assert.deepEqual([...parts.values()].map((p) => volumeOf(p.body!).toFixed(6)), ["3.000000", "3.000000"], "a refusal keeps both");
+  });
+}
 
 test("a cut that did not happen is refused, however little the tool enters", (t) => {
   // The pin enters the 32 cu in block by 0.00005 in, so they share pi x 0.00005 = 0.000157 cu in, under 1 part in 10,000 of the pin's 3 pi.
