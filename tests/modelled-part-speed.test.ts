@@ -42,6 +42,7 @@ function modelledParts(): Record<string, DrawnStep[]> {
     "two boxes joined": [...box, rect("Outline 2", 2, 2, 4, 6), { kind: "extrude", name: "Tool", sketch: "Outline 2", distance: 3 }, { kind: "combine", name: "Join", into: "Part", tool: "Tool", op: "join" }],
     "plate with 10 bosses and 10 pockets": [...plate(21, 21), ...bosses],
     "plate with 25 sketched holes": [...plate(6, 6), circles("Centres", 5, 5, 1), { kind: "hole", name: "Hole", sketch: "Centres", into: "Part", depth: "through" }],
+    "box with a mirrored pair of holes": [...box, circles("Centres", 1, 1, 1), { kind: "hole", name: "Hole", sketch: "Centres", into: "Part", depth: "through", mirror: { axis: "x", at: 2 } }],
     "bar with a row of 32 holes": [...plate(66, 4), circles("Centres", 1, 1, 2), { kind: "hole", name: "Hole", sketch: "Centres", into: "Part", depth: "through", copies: { row: { n: 32, step: [2, 0, 0] } } }],
   };
 }
@@ -53,12 +54,20 @@ test(`every modelled part builds in under ${ONE_MODELLED_PART_MS} ms, once the s
   const slow: string[] = [];
   for (const [name, drawn] of Object.entries(modelledParts())) {
     const design = { schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn };
-    const { solids } = await solidsOf({ design }); // warm: the first build also loads code
-    assert.equal(solids.length, 1, `${name}: one part`);
-    assert.ok(solids[0]!.mesh.indices.length > 0, `${name}: a mesh to show`);
-    assert.deepEqual(solids[0]!.steps.filter((s) => s.status !== "ok"), [], `${name}: every step is built, so a refusal is never timed as a fast part`);
+    const expected = drawn.filter((s) => s.kind !== "sketch").map((s) => `${s.name}: ok`).sort();
+    await solidsOf({ design }); // warm: the first build also loads code
     const times: number[] = [];
-    for (let i = 0; i < 3; i++) { const t1 = performance.now(); await solidsOf({ design }); times.push(performance.now() - t1); }
+    for (let i = 0; i < 3; i++) {
+      const t1 = performance.now();
+      const { solids } = await solidsOf({ design });
+      times.push(performance.now() - t1);
+      // The clock has stopped: a build that left something out must never count as a fast one.
+      assert.equal(solids.length, 1, `${name}: one part`);
+      const { mesh, steps, consumed = [] } = solids[0]!;
+      assert.ok(mesh.positions.length > 0 && mesh.indices.length > 0, `${name}: a mesh to show`);
+      const built = [...steps, ...consumed.flatMap((c) => c.steps)].map((s) => `${s.sourceName}: ${s.status}`).sort(); // a joined tool keeps its own steps
+      assert.deepEqual(built, expected, `${name}: every step is built`);
+    }
     const ms = times.sort((a, b) => a - b)[1]!; // the middle of three, as in speed-limits.test.ts
     t.diagnostic(`${name}: ${ms.toFixed(0)} ms`);
     if (ms > ONE_MODELLED_PART_MS) slow.push(`${name}: ${ms.toFixed(0)} ms`);
