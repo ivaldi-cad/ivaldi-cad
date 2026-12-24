@@ -91,8 +91,8 @@ export function typedSize(text: string, label = ""): number | string {
   try { n = parseInches(t.replace(/"$/, "")); }
   catch {
     // The editor's 4-1/2 is a mixed number. Subtraction is written 4 - 1/2.
-    const formula = t.replace(/(?<![\w.])(\d+)-(\d+\/\d+)/g, "$1 $2")
-      .replace(/(?<![\d.])\.(?=\d)/g, "0.").replace(/(\d)\.(?=$|\s)/g, "$1");
+    const formula = t.replace(/(?<![\w.])\d+-\d+\/\d+/g, (m) => m.replace("-", " "))
+      .replace(/(?<![\d.])\.(?=\d)/g, "0.").replace(/(?<=\d)\.(?=$|\s)/g, "");
     n = evalFormula(formula, {});
   }
   const kept = Number(decimal(n));
