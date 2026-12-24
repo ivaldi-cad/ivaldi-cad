@@ -45,7 +45,7 @@ Up to four builders at once, one per lane, and only on ready work. Steps in a la
 | Lane | Order | Who |
 | --- | --- | --- |
 | Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.8, 5.3, 2.9g, 2.13, 2.15, 2.4a, 3.1a, 2.3a, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.2, 4.10, 4.12, 4.11, 4.15 | a builder |
-| Pilot | P2, P3, P4, P5, P6 | a builder |
+| Pilot | P2, P3, P4, P5, P6, P7 | a builder |
 | Commands | 2.18, 2.19, 2.20, GP3, 2.10, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
 | Engine | 2.14, 4.1, 2.9f, 4.6, L1, L2, 4.8 | a builder |
 | Screen | S3, 2.16, K2, S4, L3, 2.9b, 2.9c, 2.9d, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.13, AI4, S5, S6, S7 | a builder, after S2 |
@@ -80,7 +80,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone P: The bed pilot
 
-**Steps:** P1, P2, P3, P4, P5, P6, 5.3
+**Steps:** P1, P2, P3, P4, P5, P6, 5.3, P7
 
 **Goal:** A customer sets up a bed on their phone and asks us to build it.
 
@@ -94,7 +94,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 **Notes:**
 
 - The first product built on the headless engine, and the pilot website we test it with. It does not wait for the new screen, solids, sketching or the first beta. Every engine problem it finds becomes a step here: that is the point of it.
-- The site lives in its own private repo, `SafetyDav3/bed-configurator`. No customer data in either repo.
+- The site lives in its own private repo, `SafetyDav3/bed-configurator`, with the plan for where our own websites go next. This tree holds only what the engine must do for them. No customer data in either repo.
 - No price is shown until Dave gives real rates, and never a made-up one.
 - It runs on our server only, seen over Tailscale. Test requests go nowhere outside it.
 - No customer account and no password. A person can design, size and view a bed without giving us anything. Only a request asks for a name and one way to reach them; the rest is marked optional.
@@ -576,7 +576,7 @@ Commands, the AI connector and an endpoint, so a person, an AI or a website send
 
 ### Websites: built on headless
 
-First the bed configurator, then the whole room builder.
+First one product, then several pieces in one room.
 
 - **Works today:** no site yet. Both bed templates build, check, weigh and list by command. The picket bed makes its whole shop set; the platform bed has no shop drawings yet (5.3).
 - **Finish line:** a customer sets up a bed or a room, sees it and a price, and the server makes the shop files, with no cost shown in the browser.

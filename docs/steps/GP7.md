@@ -14,5 +14,8 @@
 - **From:** Dave, 24 Dec 2026: "Let's make a clear switch to private on the roadmap"
 - **Jobs:**
   - [ ] A save point first
+  - [ ] Dave says yes to the Team plan and its price, bought that day and not before
+  - [ ] Until a pull request with a failed check is seen to be refused, nobody uses auto merge: on a private repo on the free plan it merges at once, even with a failed check
+  - [ ] The rules that stop a forced push to main, or deleting it, are back
   - [ ] Nobody changes the visibility before Dave says go
   - [ ] Prove it the same hour, the list above
