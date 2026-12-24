@@ -51,8 +51,8 @@ function Panel({ c, s, id }: { c: Ctx; s: Screen; id: Page }) {
 const MOVES = "To turn the view, drag the cube, press the arrow keys, or drag with Shift and the middle button. The middle button alone slides it. On a touch pad two fingers slide and a pinch zooms.";
 
 /** Keys an open box keeps for itself while someone types in it. */
-const BOX_KEYS = ["Home", "Delete", "Ctrl+Z", "Ctrl+Y"];
-const isBox = (el: HTMLElement) => /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !/^(checkbox|file)$/.test((el as HTMLInputElement).type);
+const BOX_KEYS = ["Home", "Delete", "Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z"];
+const isBox = (el: HTMLElement) => el.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !/^(checkbox|file)$/.test((el as HTMLInputElement).type);
 
 /** Esc lets go of one thing at a time. (Measuring and picking a face are let go of by the app itself.) */
 function letGo(c: Ctx, s: Screen) {

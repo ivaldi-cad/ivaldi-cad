@@ -33,6 +33,7 @@
  "packages/app/test/next.steps.browser.test.ts": 90,
  "packages/app/test/next.tools.browser.test.ts": 12,
  "packages/app/test/next.tools.test.ts": 1,
+ "packages/app/test/next.undo.browser.test.ts": 46,
  "packages/app/test/preview.test.ts": 1,
  "packages/app/test/rescue.test.ts": 5,
  "packages/app/test/words.test.ts": 3,
