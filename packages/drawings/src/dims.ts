@@ -49,6 +49,11 @@ export interface Dim {
   clear?: 1 | -1;
 }
 
+/** A box on the sheet, PDF points: left, bottom, right, top. */
+export type Rect = readonly [number, number, number, number];
+/** A line on the sheet, end to end. */
+export type Line = readonly [Pt, Pt];
+
 function arrow(doc: Doc, tip: Pt, dx: number, dy: number): void {
   // Pointing along (dx, dy), a unit axis direction.
   const bx = tip[0] - dx * DIM.arrow, by = tip[1] - dy * DIM.arrow;
@@ -71,6 +76,32 @@ const stands = (gap: number, covers: number, clear: Dim["clear"]) =>
 export function numberSpan(d: Dim): [number, number] {
   const h = tall(d.value), y = (d.a[1] + d.b[1]) / 2 + stands(Math.abs(d.b[1] - d.a[1]), h, d.clear);
   return [y - h / 2, y + h / 2];
+}
+
+/** A size's extension lines: from each point, square to the dimension line, starting off the part. */
+function extensions(d: Dim): Line[] {
+  const h = d.axis === "h";
+  return [d.a, d.b].flatMap((p): Line[] => {
+    const from = h ? p[1] : p[0], dist = d.at - from, sg = Math.sign(dist);
+    if (Math.abs(dist) <= DIM.gap) return []; // the dimension line runs on the part itself
+    const a = from + sg * DIM.gap, b = d.at + sg * DIM.over;
+    return [h ? [[p[0], a], [p[0], b]] : [[a, p[1]], [b, p[1]]]];
+  });
+}
+
+/** Where a size's number stands on the sheet, its extension lines (own), and those with its dimension line and tails (lines). */
+export function dimMarks(doc: Doc, d: Dim): { box: Rect; own: Line[]; lines: Line[] } {
+  const h = d.axis === "h", k = h ? 0 : 1, t = text(doc, d.value);
+  const mid = (d.a[k]! + d.b[k]!) / 2 + stands(Math.abs(d.b[k]! - d.a[k]!), h ? t.w : t.h, d.clear);
+  const [cx, cy] = h ? [mid, d.at] : [d.at, mid];
+  const own = extensions(d), lo = Math.min(d.a[k]!, d.b[k]!) - 2 * DIM.arrow, hi = Math.max(d.a[k]!, d.b[k]!) + 2 * DIM.arrow;
+  return { box: [cx - t.w / 2, cy - t.h / 2, cx + t.w / 2, cy + t.h / 2], own, lines: [...own, h ? [[lo, d.at], [hi, d.at]] : [[d.at, lo], [d.at, hi]]] };
+}
+
+/** Where a callout's text stands on the sheet, and its leader. */
+export function leaderMarks(doc: Doc, l: Leader): { box: Rect; lines: Line[] } {
+  const x = l.to[0] + LEADER.shoulder + LEADER.gap;
+  return { box: [x, l.to[1] - CAP / 2, x + doc.font("Helvetica").fontSize(DIM.size).widthOfString(l.text), l.to[1] + CAP / 2], lines: [[l.from, l.to]] };
 }
 
 /** Width and height of the dimension text, and a function drawing it centred on (cx, cy). */
@@ -125,15 +156,7 @@ function arrowAlong(doc: Doc, tip: Pt, dx: number, dy: number): void {
 export function drawDim(doc: Doc, d: Dim): void {
   doc.save().strokeColor("#000000").fillColor("#000000").lineCap("butt");
   const h = d.axis === "h";
-  // Extension lines: from each point, square to the dimension line, starting off the part.
-  for (const p of [d.a, d.b]) {
-    const from = h ? p[1] : p[0];
-    const dist = d.at - from;
-    if (Math.abs(dist) <= DIM.gap) continue; // the dimension line runs on the part itself
-    const sg = Math.sign(dist);
-    if (h) seg(doc, p[0], from + sg * DIM.gap, p[0], d.at + sg * DIM.over);
-    else seg(doc, from + sg * DIM.gap, p[1], d.at + sg * DIM.over, p[1]);
-  }
+  for (const [p, q] of extensions(d)) seg(doc, ...p, ...q);
   const lo = Math.min(h ? d.a[0] : d.a[1], h ? d.b[0] : d.b[1]);
   const hi = Math.max(h ? d.a[0] : d.a[1], h ? d.b[0] : d.b[1]);
   const t = text(doc, d.value);

@@ -8,10 +8,10 @@
 //   - FOR CUSTOMER APPROVAL with signature and date lines in the empty left box
 //     of the title block on that sheet.
 // Ours is real text where Fusion placed pictures of text.
-import PDFDocument from "pdfkit";
+import type PDFDocument from "pdfkit";
 import { activeSolids, buildDesign, FINISH_WORDS, fraction, nothingToMake, Refusal, stock, woodWords, worldBox, type CustomerNotes, type Design, type Part } from "@gerarden-cad/core";
 import { initKernel, solids } from "@gerarden-cad/brep";
-import { exportName } from "@gerarden-cad/shop";
+import { exportName, PaperDocument } from "@gerarden-cad/shop";
 import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
 import { drawViewSheet } from "./beds.ts";
 import { coverImage, drawCover } from "./cover.ts";
@@ -233,7 +233,7 @@ export async function approvalSet(design: Design, o: SetOptions): Promise<Uint8A
     // WEIGHT stays blank for the customer, as on Fusion's approval sets (Dave, 2026-12-08).
     scale, weight: "", sheet, sheets: 1 + sheets.length,
   });
-  const doc = new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, info: { Title: `${exportName(design)} - Customer Approval`, Author: o.drawn, Creator: "Ivaldi CAD" } });
+  const doc = new PaperDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, info: { Title: `${exportName(design)} - Customer Approval`, Author: o.drawn, Creator: "Ivaldi CAD" } });
   const parts: Buffer[] = [];
   doc.on("data", (x: Buffer) => parts.push(x));
   const done = new Promise<void>((ok) => doc.on("end", ok));

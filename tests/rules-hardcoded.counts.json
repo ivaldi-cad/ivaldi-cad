@@ -80,7 +80,7 @@
 "packages/drawings/src/notes.ts":{"numbers":13,"words":0,"units":0},
 "packages/drawings/src/plates.ts":{"numbers":24,"words":0,"units":0},
 "packages/drawings/src/render.ts":{"numbers":43,"words":0,"units":0},
-"packages/drawings/src/sheet.ts":{"numbers":116,"words":0,"units":0},
+"packages/drawings/src/sheet.ts":{"numbers":112,"words":0,"units":0},
 "packages/drawings/src/shopset.ts":{"numbers":0,"words":1,"units":0},
 "packages/drawings/src/tables.ts":{"numbers":1,"words":0,"units":1},
 "packages/drawings/src/views.ts":{"numbers":23,"words":0,"units":0},
@@ -121,7 +121,7 @@
 "packages/shop/src/piecespec.ts":{"numbers":0,"words":0,"units":0},
 "packages/shop/src/run.ts":{"numbers":0,"words":0,"units":0},
 "packages/shop/src/sawhtml.ts":{"numbers":0,"words":1,"units":4},
-"packages/shop/src/sawpdf.ts":{"numbers":96,"words":1,"units":3},
+"packages/shop/src/sawpdf.ts":{"numbers":92,"words":1,"units":3},
 "packages/shop/src/stl.ts":{"numbers":14,"words":0,"units":0},
 "packages/shop/src/zip.ts":{"numbers":39,"words":0,"units":0},
 "packages/solver/src/index.ts":{"numbers":4,"words":0,"units":0}

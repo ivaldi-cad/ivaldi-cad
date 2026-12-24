@@ -3,10 +3,9 @@
 // cut list (a console: 2 the front, 3 the side and the back, as Client D's r7). ASME B landscape with the title block on every sheet. SCALE is
 // filled on the view sheets and WEIGHT on all (DECISIONS 2026-12-08, Q4). Every
 // sheet carries the small Ivaldi CAD by Ergane Group mark (mark.ts); the approval set does not.
-import PDFDocument from "pdfkit";
 import { activeSolids, buildDesign, cutList, isFromSketch, nothingToMake, platesOf, Refusal, solidsNotInText, stockWeight, type Design, type Part } from "@gerarden-cad/core";
 import { initKernel, solids, type Built } from "@gerarden-cad/brep";
-import { exportName } from "@gerarden-cad/shop";
+import { exportName, PaperDocument } from "@gerarden-cad/shop";
 import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
 import { bedNotes, boardsSheet, drawViewSheet, sideSheet, type ViewSheet } from "./beds.ts";
 import { caseFrontSheet, barFrontSheet, caseNotes, caseShapes, caseSideBackSheet } from "./cases.ts";
@@ -148,7 +147,7 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
     scale, weight: `${stockWeight(cutList(b.parts)).toFixed(1)} lb steel+wood`, sheet, sheets: cutAt + plates.length,
   });
 
-  const doc = new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, info: { Title: `${exportName(design)} - Shop Drawing`, Author: o.drawn, Creator: "Ivaldi CAD" } });
+  const doc = new PaperDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, info: { Title: `${exportName(design)} - Shop Drawing`, Author: o.drawn, Creator: "Ivaldi CAD" } });
   const parts: Buffer[] = [];
   doc.on("data", (x: Buffer) => parts.push(x));
   const done = new Promise<void>((ok) => doc.on("end", ok));

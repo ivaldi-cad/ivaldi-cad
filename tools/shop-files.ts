@@ -24,7 +24,7 @@ import { SCRATCH_TEMPLATE, approvalName, approvalSet, hasShopSet, renderCover, s
 import { renameSettled } from "./rename-settled.ts";
 import { backupJob, journalFile, jobName, recordCheck, recordDesign, recordOutput } from "../packages/server/src/journal.ts";
 import { solidsLeftOut } from "../packages/server/src/solids.ts";
-import { cutListCSV, exportName, exportsOf, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, zip, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Piece, type ShopRun } from "@gerarden-cad/shop";
+import { cutListCSV, exportName, exportsOf, notPrinted, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, zip, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Piece, type ShopRun } from "@gerarden-cad/shop";
 
 const refuse = (msg: string): never => { console.error(msg); process.exit(2); };
 const EM = String.fromCharCode(0x2014);
@@ -142,6 +142,7 @@ try {
     notes.push(...said);
     put("Solids left out.txt", [...said, "Make them another way until Ivaldi CAD can. The design file in Exports still has them.", ""].join("\r\n"));
   }
+  notes.push(...notPrinted(pieces, { job, subtitle, saw, "drawn by": drawn }));
   const flatOnly = new Set(pieces.filter((pc) => pc.parts.some((p) => p.shape === "sheet" && p.sheetMetal)));
   for (const pc of pieces) {
     if (flatOnly.has(pc)) {

@@ -1,6 +1,6 @@
 // GLB (binary glTF 2.0) of a design, for the web (HANDOFF 4.5f). The meshes are
 // the same ones the 3D view draws, straight from the part model; one node per
-// part named "assembly / name", one material per house look. glTF is metres
+// part named "assembly / name" (alike parts numbered, "Slat 74-3/4 (2 of 13)"), one material per house look. glTF is metres
 // with Y up and +Z toward the viewer, so inches become metres and the model's
 // Z-up frame turns: (x, y, z) -> (x, z, -y), the front (y = 0) facing +Z.
 // No normals are written: glTF viewers then shade flat, which is right for
@@ -12,9 +12,27 @@ export const INCH = 0.0254;
 
 const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
+/** Each part's name in the file: "assembly / name", and where several are alike which one it is, in the design's order. */
+function nodeNames(parts: Part[]): string[] {
+  const names = parts.map((p) => `${p.assembly} / ${p.name}`);
+  const count = new Map<string, number>(), at = new Map<string, number>(), taken = new Set(names);
+  for (const n of names) count.set(n, (count.get(n) ?? 0) + 1);
+  return names.map((n) => {
+    const of = count.get(n)!;
+    if (of === 1) return n;
+    const k = (at.get(n) ?? 0) + 1;
+    at.set(n, k);
+    let own = `${n} (${k} of ${of})`;
+    while (taken.has(own)) own += "*"; // a part typed with that very name keeps it
+    taken.add(own);
+    return own;
+  });
+}
+
 export function glb(parts: Part[], name: string): Uint8Array {
   requireFoldedGeometry(parts);
   const solids = parts.filter(isSolid);
+  const names = nodeNames(solids);
   const looks = [...new Set(solids.map(look))] as Look[];
   const chunks: Uint8Array[] = [];
   let byteLength = 0;
@@ -26,7 +44,7 @@ export function glb(parts: Part[], name: string): Uint8Array {
     chunks.push(bytes); byteLength += bytes.length;
     return bufferViews.length - 1;
   };
-  for (const p of solids) {
+  for (const [i, p] of solids.entries()) {
     const m = mesh(p);
     // Each mesh is stored from its own corner and placed by the node, so float32
     // keeps a 16 ga wall exact to a micron anywhere in a 7 ft bed.
@@ -48,7 +66,7 @@ export function glb(parts: Part[], name: string): Uint8Array {
     accessors.push({ bufferView: pv, componentType: 5126, count: pos.length / 3, type: "VEC3", min, max });
     accessors.push({ bufferView: iv, componentType: 5125, count: idx.length, type: "SCALAR" });
     meshes.push({ name: p.name, primitives: [{ attributes: { POSITION: accessors.length - 2 }, indices: accessors.length - 1, material: looks.indexOf(look(p)), mode: 4 }] });
-    nodes.push({ name: `${p.assembly} / ${p.name}`, mesh: meshes.length - 1, translation: at, extras: { id: p.id, role: p.role, stock: p.stock } });
+    nodes.push({ name: names[i]!, mesh: meshes.length - 1, translation: at, extras: { id: p.id, role: p.role, stock: p.stock } });
   }
   const materials = looks.map((l) => {
     const { color, metalness, roughness } = LOOKS[l];

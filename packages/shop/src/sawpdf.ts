@@ -5,8 +5,9 @@
 // stock to pull with the stick plan. Check boxes and squares are drawn, not
 // typed, so no extra font is needed.
 import path from "node:path";
-import PDFDocument from "pdfkit";
+import type PDFDocument from "pdfkit";
 import { stickText, type SawList } from "./lists.ts";
+import { PaperDocument } from "./paper.ts";
 import type { SawHead } from "./sawhtml.ts";
 
 const LOGO = path.resolve(import.meta.dirname, "../assets/gerarden_logo.png");
@@ -24,9 +25,13 @@ function header(doc: Doc, h: SawHead, page: number): void {
   doc.image(LOGO, L, 0.35 * IN, { fit: [lw, lh] });
   const x = L + lw + 0.2 * IN;
   doc.fillColor(BLUE).font("Helvetica-Bold").fontSize(10).text("SAW CUT LIST", x, 0.62 * IN, { baseline: "alphabetic", lineBreak: false });
-  doc.fillColor(INK).font("Helvetica-Bold").fontSize(15).text(h.title, x, 0.86 * IN, { baseline: "alphabetic", lineBreak: false });
-  doc.fillColor("#444444").font("Helvetica").fontSize(9).text(h.subtitle, x, 1.06 * IN, { baseline: "alphabetic", lineBreak: false });
-  const bx = R - 1.75 * IN, by = 0.45 * IN;
+  doc.fillColor(INK).font("Helvetica-Bold").fontSize(15);
+  const bx = R - 1.75 * IN, by = 0.45 * IN, room = bx - x; // CAD: page layout, points
+  // A title too long for its line runs on in small print, so every letter of it is there; the subtitle goes under it.
+  const long = doc.widthOfString(h.title) > room; // CAD: page layout, points
+  if (long) doc.fontSize(6.5).text(h.title, x, 0.68 * IN, { width: room - 6 }); // CAD: page layout, points
+  else doc.text(h.title, x, 0.86 * IN, { baseline: "alphabetic", lineBreak: false });
+  doc.fillColor("#444444").font("Helvetica").fontSize(9).text(h.subtitle, x, (long ? 1.32 : 1.06) * IN, { baseline: "alphabetic", lineBreak: false }); // CAD: page layout, points
   doc.lineWidth(0.8).strokeColor(INK).rect(bx, by, 1.75 * IN, 0.85 * IN).stroke();
   ([["SAW", h.saw ?? ""], ["DATE", h.date], ["CUT BY / DONE", ""]] as const).forEach(([k, v], i) => {
     const yy = 0.36 * IN + (i + 1) * 0.28 * IN;
@@ -42,8 +47,10 @@ function header(doc: Doc, h: SawHead, page: number): void {
   const gw = doc.widthOfString("GERARDEN ");
   doc.fillColor(BLUE).text("FABRICATION & DESIGN", L + gw, fy, { baseline: "alphabetic", lineBreak: false });
   doc.font("Helvetica").fillColor(GREY);
-  const tw = doc.widthOfString(h.title);
-  doc.text(h.title, W / 2 - tw / 2, fy, { baseline: "alphabetic", lineBreak: false });
+  const between = 240, tw = doc.widthOfString(h.title); // CAD: page layout, points
+  // The header has a long title whole; the foot of the page has its start.
+  if (tw > between) doc.text(h.title, (W - between) / 2 + 6, fy - 6, { width: between - 12, height: 8, ellipsis: true }); // CAD: page layout, points
+  else doc.text(h.title, W / 2 - tw / 2, fy, { baseline: "alphabetic", lineBreak: false });
   const pg = `Page ${page}`;
   doc.text(pg, R - doc.widthOfString(pg), fy, { baseline: "alphabetic", lineBreak: false });
   doc.restore();
@@ -114,7 +121,7 @@ function heading(doc: Doc, y: number, big: string, small: string): number {
 
 /** The saw cut list PDF. Resolves to the file's bytes. */
 export function sawListPDF(s: SawList, h: SawHead): Promise<Uint8Array> {
-  const doc = new PDFDocument({ size: "LETTER", margin: 0, autoFirstPage: false, info: { Title: `${h.title} - Saw Cut List`, Author: "Gerarden Fabrication", Creator: "Ivaldi CAD" } });
+  const doc = new PaperDocument({ size: "LETTER", margin: 0, autoFirstPage: false, info: { Title: `${h.title} - Saw Cut List`, Author: "Gerarden Fabrication", Creator: "Ivaldi CAD" } });
   const parts: Buffer[] = [];
   doc.on("data", (b: Buffer) => parts.push(b));
   const done = new Promise<Uint8Array>((ok) => doc.on("end", () => ok(new Uint8Array(Buffer.concat(parts)))));
