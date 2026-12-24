@@ -432,3 +432,16 @@ test("a shallow sink beside a floor appliance gets one tested back layout, even 
     }
   }
 });
+
+test("R42: a minimum-depth case needs positive end ledgers on shelves and plank floors", () => {
+  for (const p of [oddSize("cabinet", 26198), { ...single, D: 8, floor: "plank" }]) {
+    for (const q of cabinetEdits(p, /end ledger would have no length.*8-1\/16" deep/)) {
+      const ledgers = cabinet.build(q).parts.filter((part) => part.role.startsWith("ledger."));
+      assert.equal(ledgers.length, 4);
+      assert.ok(ledgers.every((part) => part.shape === "linear" && part.length > 0));
+    }
+  }
+  // The minimum itself still works with a steel floor and no ledgers.
+  const plain = { ...single, D: 8 };
+  assert.deepEqual(failed(runChecks(cabinet.build(plain).parts, intentOf({ template: cabinet.ID, params: plain }))), []);
+});
