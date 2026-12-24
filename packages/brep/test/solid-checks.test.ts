@@ -2,7 +2,7 @@
 // leaves the solid as it was. The cases of step 2.18 are in errors.e*.test.ts; these are the ones it had no test for.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
-import { initKernel, replay, volumeOf, type Feature, type PathStep, type PlaneSpec } from "../src/index.ts";
+import { initKernel, measure, replay, volumeOf, type Feature, type PathStep, type PlaneSpec } from "../src/index.ts";
 
 before(() => initKernel());
 
@@ -123,3 +123,9 @@ test("a thin disc 43 in across and a tube 11 in across through it join into one"
 
 test("a volume with an edge that is not a line or a circle is measured finely", () => // the quick sum says 50.097687
   right(50.097426, turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.5, 0, 4], [0, -4, 0.25, 4], [0, 1], "cut")));
+
+test("two turned shapes that cross: the step, the measure and the parts list all give the right size", () => {
+  // A 6.5 in rod along X and one along Y, both 3.25 in radius, one 3.25 in lower: the quick sum says 79.727169.
+  const { body, steps } = replay([turned([0, 0, 0], [0, 0, 6.5, 3.25], [1, 0], "new"), turned([3.25, 0, -3.25], [0, -3.25, 3.25, 3.25], [0, 1], "intersect")]);
+  for (const volume of [steps[1]!.volume!, measure(body!).volume, volumeOf(body!)]) assert.ok(Math.abs(volume - 79.744181) < 1e-6, `${volume}, worked out 79.744181`);
+});

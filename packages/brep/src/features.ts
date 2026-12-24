@@ -389,10 +389,11 @@ function loosely(a: Shape3D, b: Shape3D, how: keyof typeof KERNEL, fuzz: number)
   const tidied = withTools(KERNEL[how], a, [b], fuzz);
   return isValid(tidied) ? tidied : withTools(KERNEL[how], a, [b], fuzz, false);
 }
+/** The solid cut in two through its middle, across X, Y or Z (k 0, 1 or 2). */
 function halves(s: Shape3D, k: number): [Shape3D, Shape3D] {
-  const [lo, hi] = boxIn(s), size = lo.map((v, j) => hi[j]! - v + 2), at = lo.map((v, j) => (v + hi[j]!) / 2); // an inch clear all round
-  at[k] = at[k]! + size[k]! / 2;
-  const far = makeBaseBox(size[0]!, size[1]!, size[2]!).translate(at[0]!, at[1]!, at[2]! - size[2]! / 2) as Shape3D;
+  const [lo, hi] = boxIn(s), size = lo.map((v, j) => hi[j]! - v + 2); // an inch clear all round
+  const at = lo.map((v, j) => (v + hi[j]! + (j === k ? size[j]! : 0)) / 2 - (j === 2 ? size[j]! : 0) * 0.5); // CAD: makeBaseBox stands on its base, so Z starts half a box down
+  const far = makeBaseBox(size[0]!, size[1]!, size[2]!).translate(at[0]!, at[1]!, at[2]!) as Shape3D;
   return [s.intersect(far), s.cut(far)];
 }
 
