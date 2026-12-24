@@ -133,7 +133,7 @@ test("rolling back before an active Hole keeps the earlier solid preview sized",
   assert.deepEqual(rolledOther, independent);
 });
 
-test("an earlier cut waiting on an off sketch is rejected before solids replay", async () => {
+test("an earlier cut waiting on an off sketch leaves the other solids built", async () => {
   const cutter = { ...sk, name: "Cutter", off: true };
   const cut = { ...foot, name: "Cut", sketch: cutter.name, op: "cut", into: foot.name };
   const placement = T.circle(T.newSketch("Centres", "front", [0, 0, 0]), [1, 1], [1.25, 1]).sketch;
@@ -141,15 +141,41 @@ test("an earlier cut waiting on an off sketch is rejected before solids replay",
   const hole = { kind: "hole", name: "Drill", sketch: placement.name, into: foot.name, depth: 0.5 };
   const waiting = design([sk, foot, cutter, cut, placement, hole]);
   assert.equal(walk(waiting as Design).infos[3]!.state, "waits");
-  const refused = await ask({ design: waiting });
-  assert.equal(refused.status, 400);
-  assert.match((await refused.json()).refusal, /"Cut" is made from "Cutter", which is turned off/);
+  const answer = await ask({ design: waiting });
+  assert.equal(answer.status, 200);
+  const { solids: [kept] } = await answer.json();
 
   const inactive = await ask({ design: design([sk, foot, cutter, { ...cut, off: true }, placement, hole]) });
   assert.equal(inactive.status, 200);
   const { solids: [drilled] } = await inactive.json();
   assert.deepEqual(drilled.steps.map((s: { status: string }) => s.status), ["ok", "ok"]);
   assert.ok(Math.abs(drilled.volume - (9 - Math.PI / 8)) < 1e-6);
+  assert.deepEqual(kept, drilled, "a waiting step previews as if it were off");
+});
+
+test("a broken shell or a turned-off body leaves the unrelated solid exactly as it was", async () => {
+  const profile = T.rectangle(T.newSketch("Profile", "top", [0, 0, 0]), [0, 0], [4, 4]).sketch;
+  Object.assign(profile.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 4 }, k7: { size: "l2", value: 4 } });
+  const centres = T.circle(T.newSketch("Centres", "top", [0, 0, 0]), [2, 2], [2.25, 2]).sketch;
+  centres.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 1 } };
+  const block = { kind: "extrude", name: "Block", sketch: profile.name, distance: 3, way: "toward" };
+  const tray = { kind: "shell", name: "Tray", into: block.name, open: { axis: "Z", side: "max" }, thickness: 0.5 };
+  const drill = { kind: "hole", name: "Drill", sketch: centres.name, into: block.name, depth: "through" };
+  const far = { ...block, name: "Far block", distance: 1 };
+  const replay = async (steps: unknown[]) => {
+    const r = await ask({ design: design(steps) });
+    const body = await r.json();
+    assert.equal(r.status, 200, body.refusal);
+    return body.solids as import("../src/solids.ts").SolidOut[];
+  };
+  const good = await replay([profile, centres, block, tray, far]);
+  const moved = await replay([profile, centres, block, drill, tray, far]);
+  assert.deepEqual(moved.map((s) => [s.name, s.steps.map((x) => `${x.sourceName}:${x.status}`)]), [["Block", ["Block:ok", "Drill:ok"]], ["Far block", ["Far block:ok"]]]);
+  assert.ok(Math.abs(moved[0]!.volume - (48 - 0.75 * Math.PI)) < 1e-6);
+  assert.deepEqual(moved[1], good[1]);
+  assert.deepEqual(await replay([profile, centres, { ...block, off: true }, drill, far]), [good[1]]);
+  const bad = await ask({ design: design([profile, centres, block, drill, tray, { ...far, distance: "far" }]) });
+  assert.equal(bad.status, 400);
 });
 
 test("solids replay returns exact drawn source names for each target and status", async () => {

@@ -43,9 +43,12 @@ test("Shop writes the developed blank from a saved and reopened flange design", 
     const r = await fetch(`${base}/api/save`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: input, drawn: steps, first, params: {}, by: "Test", why: "Tray control" }) });
     return { status: r.status, ...await r.json() } as { status: number; saved: string; refusal?: string };
   };
-  const bad = await save(from, [up, plate], true);
-  assert.equal(bad.status, 400);
-  assert.match(bad.refusal!, /earlier active plate/);
+  // A flange above its plate is a broken step (D6): the version is kept, and the shop refuses it.
+  const bad = await save({ ...from, item: "Flange first" }, [up, plate], true);
+  assert.equal(bad.status, 200, bad.refusal);
+  const refused = await ask({ saved: bad.saved, by: "Test", why: "Tray control" });
+  assert.equal(refused.status, 400);
+  assert.match((await refused.json() as { refusal: string }).refusal, /"Front lip".*earlier active plate/);
 
   const saved = await save(from, drawn, true);
   assert.equal(saved.status, 200, saved.refusal);
