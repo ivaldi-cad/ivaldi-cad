@@ -86,6 +86,21 @@ test("canMove: a free move is allowed; a plate above its sketch, or a sketch bel
   assert.throws(() => canMove(list, 0, 4), /no place/);
 });
 
+test("canMove: a hole, cut, fillet or shell stays after the part it changes, and that part stays before it", () => {
+  const block = { kind: "extrude", name: "Block", sketch: "Sketch 1", distance: 2 };
+  for (const step of [
+    { kind: "hole", name: "Work", sketch: "Sketch 1", into: "Block", depth: "through" },
+    { kind: "extrude", name: "Work", sketch: "Sketch 1", op: "cut", into: "Block", distance: 1 },
+    { kind: "fillet", name: "Work", into: "Block", edges: { straightAxis: "Z" }, r: 0.25 },
+    { kind: "shell", name: "Work", into: "Block", open: { axis: "Z", side: "max" }, thickness: 0.25 },
+  ]) {
+    const list = [SK, block, step, RAIL] as never;
+    assert.throws(() => canMove(list, 2, 1), { name: "Refusal", message: "Work changes Block, so it stays after Block." });
+    assert.throws(() => canMove(list, 1, 3), { name: "Refusal", message: "Work changes Block, so Block stays before Work." });
+    assert.doesNotThrow(() => canMove(list, 2, 4));
+  }
+});
+
 test("a repeated name breaks the second step and leaves the first, and the plate that names it, built", () => {
   assert.deepEqual(states(blank([SK, { ...SK }, FROM_SK])), ["Sketch 1:built", "Sketch 1:broken", "Base:built"]);
 });

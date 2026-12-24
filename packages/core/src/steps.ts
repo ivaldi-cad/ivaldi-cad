@@ -54,20 +54,23 @@ export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } 
 }
 
 /**
- * May the step at `from` go to place `to` (0 is first; length is after the last)? A free move is allowed. A plate does not
- * go above the sketch it is made from, and that sketch does not go below it. Throws a Refusal naming both steps.
+ * May the step at `from` go to place `to` (0 is first; length is after the last)? A free move is allowed. A step does not
+ * go above one it needs (the sketch it is made from, the part it changes), and that one does not go below it. Throws a
+ * Refusal naming both steps.
  */
 export function canMove(list: readonly DrawnStep[], from: number, to: number): void {
   if (!Number.isInteger(from) || from < 0 || from >= list.length) throw new Refusal(`There is no step at place ${from}.`);
   if (!Number.isInteger(to) || to < 0 || to > list.length) throw new Refusal(`There is no place ${to} to move it to.`);
   const moved = list[from]!, rest = list.filter((_, i) => i !== from);
   const at = to > from ? to - 1 : to; // its place among the others
-  const inputs = (s: DrawnStep) => s.kind === "combine" ? [s.into, s.tool] : [needs(s)];
-  for (const need of inputs(moved)) {
-    if (need !== undefined && rest.findIndex((s) => s.name === need) >= at) throw new Refusal(`${moved.name} is made from ${need}, so it stays after ${need}.`);
+  const inputs = (s: DrawnStep): [name: unknown, how: string][] => s.kind === "combine" ? [[s.into, "is made from"], [s.tool, "is made from"]]
+    : [[needs(s), "is made from"], [(s as { into?: unknown }).into, "changes"]];
+  for (const [need, how] of inputs(moved)) {
+    if (need !== undefined && rest.findIndex((s) => s.name === need) >= at) throw new Refusal(`${moved.name} ${how} ${need}, so it stays after ${need}.`);
   }
-  const user = rest.findIndex((s, i) => i < at && inputs(s).includes(moved.name));
-  if (user >= 0) throw new Refusal(`${rest[user]!.name} is made from ${moved.name}, so ${moved.name} stays before ${rest[user]!.name}.`);
+  for (const s of rest.slice(0, at)) for (const [need, how] of inputs(s)) {
+    if (need === moved.name) throw new Refusal(`${s.name} ${how} ${moved.name}, so ${moved.name} stays before ${s.name}.`);
+  }
 }
 
 /**

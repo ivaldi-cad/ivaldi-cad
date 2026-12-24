@@ -116,7 +116,7 @@ export function Side({ c }: { c: Ctx }) {
               const steps = cur ?? savedDrawn;
               const name = nextSketchName(sketchesOf(steps).map((sketch) => sketch.name));
               const sketch = face ? newSketch(name, face.plane, face.at, face.toward) : startSketch(name);
-              return [...steps, sketch] as unknown as Drawn[];
+              return steps.toSpliced(c.rolled ?? steps.length, 0, sketch as unknown as Drawn);
             })}
             onPut={(was, now) => setDrawnDraft((cur) => ((cur ?? savedDrawn) as DrawnStep[]).map((d) => (d.kind === "sketch" && d.name === was.name ? now : d)) as unknown as Drawn[])}
             onTakeOut={(k) => setDrawnDraft((cur) => (cur ?? savedDrawn).filter((d) => !((d as DrawnStep).kind === "sketch" && d.name === k.name)))} />}
