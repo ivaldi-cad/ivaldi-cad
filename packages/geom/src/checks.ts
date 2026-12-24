@@ -27,6 +27,7 @@ import { activeRules } from "@gerarden-cad/core/rules/active";
 import { GERARDEN, type GerardenKey } from "@gerarden-cad/core/rules/gerarden";
 import { Waiting, type RuleSet } from "@gerarden-cad/core/rules/load";
 import { CHECK_IDS } from "@gerarden-cad/core/rules/schema";
+import { asSize } from "@gerarden-cad/core/rules/words";
 import { templateKind } from "@gerarden-cad/core/kind";
 import { solidsNotChecked, solidsNotCheckedNamed, solidsWith, type SolidPart } from "@gerarden-cad/core/solids";
 import { stickLength, stock } from "@gerarden-cad/core/stock";
@@ -42,8 +43,6 @@ export interface Check { rule: string; name: string; state: State; measured: str
 export interface Subject { template: string; wallHung?: boolean; expects?: string[]; choices?: string[]; kitchen?: "base" | "upper" }
 
 const n3 = (x: number) => x.toFixed(3);
-/** A shop's size as its rule says it: a fraction to 1/32, else its decimal, never rounded to another size. */
-const asSize = (x: number) => Number.isInteger(x * 16) ? fmtInches(x) : Number.isInteger(x * 32) && x < 1 ? `${x * 32}/32` : decimal(x); // CAD: how a size is written
 /** The numbers asked for since the last row that the shop has not given yet: that row is no answer. */
 let missing = new Set<string>();
 /** Something worked out from the rules that are on, or undefined, noted as missing, when a number it needs is waiting. */

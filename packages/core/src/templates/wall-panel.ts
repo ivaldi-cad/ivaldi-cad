@@ -18,6 +18,7 @@
 // Z up from the panel's bottom edge.
 import { Refusal, type Build } from "../design.ts";
 import { v } from "../constants.ts";
+import { asSize, stickWords } from "../rules/words.ts";
 import { live } from "../rules/active.ts";
 import { decimal, fraction } from "../units.ts";
 import { cross, placement, type Box, type EndCut, type Finish, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
@@ -48,8 +49,8 @@ export const minH = (): number => 2 * TUBE + v("PANEL_UNDER") + 2 * v("STRAP_W")
 export const maxH = (): number => v("STICK_LENGTH");
 /** Each setting's house range (QA 2026-12-09, M16): every limit is one the build or its checks hold it to. */
 export const LIMITS: Readonly<Record<string, string>> = live(() => ({
-  W: `at least ${fraction(minW())}" (two keyhole plates ${studOc()}" apart, clear of the mitred corners), at most ${fraction(maxW())}" (its straps within the ${fraction(v("STRAP_BLANK"))}" strap blank, R36, R16)`,
-  H: `at least ${fraction(minH())}" (the wood holds a strap at its top and bottom, R36), at most ${fraction(maxH())}" (the side tubes are cut whole from a 24 ft stick, R16)`,
+  W: `at least ${asSize(minW())}" (two keyhole plates ${studOc()}" apart, clear of the mitred corners), at most ${asSize(maxW())}" (its straps within the ${fraction(v("STRAP_BLANK"))}" strap blank, R36, R16)`,
+  H: `at least ${asSize(minH())}" (the wood holds a strap at its top and bottom, R36), at most ${asSize(maxH())}" (the side tubes are cut whole from a ${stickWords()}, R16)`,
 }));
 
 export function readParams(p: Record<string, unknown>): Params {
@@ -61,13 +62,13 @@ export function readParams(p: Record<string, unknown>): Params {
   };
   const W = num("W"), H = num("H");
   // Two plates 16 apart, centred, each clear of the mitred corners (on the top tube's straight run).
-  if (W < minW() - 1e-9) throw new Refusal(`A wall panel is at least ${fraction(minW())}" wide: its two keyhole plates go ${studOc()}" apart on studs, each clear of the frame's mitred corners.`);
+  if (W < minW() - 1e-9) throw new Refusal(`A wall panel is at least ${asSize(minW())}" wide: its two keyhole plates go ${studOc()}" apart on studs, each clear of the frame's mitred corners.`);
   if (W > maxW() + 1e-9) {
-    throw new Refusal(`A wall panel is at most ${fraction(maxW())}" wide: its two straps run the width less ${fraction(2 * TUBE + v("STRAP_UNDER"))}" and are cut from the ${fraction(v("STRAP_BLANK"))}" strap blank (R36, R16); ${fraction(W)}" is wider.`);
+    throw new Refusal(`A wall panel is at most ${asSize(maxW())}" wide: its two straps run the width less ${fraction(2 * TUBE + v("STRAP_UNDER"))}" and are cut from the ${fraction(v("STRAP_BLANK"))}" strap blank (R36, R16); ${fraction(W)}" is wider.`);
   }
   // The wood (the opening less 5/8) must hold its two straps (R36).
-  if (H < minH() - 1e-9) throw new Refusal(`A wall panel is at least ${fraction(minH())}" tall: its wood must hold a strap at the top and one at the bottom (R36).`);
-  if (H > maxH() + 1e-9) throw new Refusal(`A wall panel is at most ${fraction(maxH())}" tall: its side tubes are cut whole from a 24 ft stick (R16); ${fraction(H)}" is taller.`);
+  if (H < minH() - 1e-9) throw new Refusal(`A wall panel is at least ${asSize(minH())}" tall: its wood must hold a strap at the top and one at the bottom (R36).`);
+  if (H > maxH() + 1e-9) throw new Refusal(`A wall panel is at most ${asSize(maxH())}" tall: its side tubes are cut whole from a ${stickWords()} (R16); ${fraction(H)}" is taller.`);
   const label = p.label ?? DEFAULTS.label;
   if (typeof label !== "string" || !label.trim()) throw new Refusal(`"label" is the name the parts carry, for example "Dart Panel".`);
   const finish = p.finish ?? DEFAULTS.finish;
@@ -128,7 +129,7 @@ export function build(params: Record<string, unknown>): Build {
     const plank: PanelPart = {
       id: id(), shape: "panel", role: `panel.plank.${k + 1}`, assembly: "Panel", name: `${plankName} - ${P.label} ${decimal(bw)}x${decimal(pz1 - pz0)}`,
       stock: P.panel_wood, finish: "stain per job", process: "wood shop", orderedBy: "Brandon",
-      where: "Panel board, wall panel (angle OD - 5/8, 5\" boards centred, R48a)",
+      where: `Panel board, wall panel (angle OD - ${asSize(v("PANEL_UNDER"))}, ${asSize(v("BOARD_W"))}" boards centred, R48a)`,
       w: bw, h: pz1 - pz0, place: boxFrame(inPanel(a, a + bw, pz0, pz1, TA, TA + PT), AX.x, Z), grain: "vertical", mirrored: false,
     };
     parts.push(plank);
@@ -166,7 +167,7 @@ export function build(params: Record<string, unknown>): Build {
 
   const notes = [
     `Wall panel ${fraction(P.W)} W x ${fraction(P.H)} H x ${fraction(TUBE + t11)} off the wall; 2x2 16 ga tube frame mitred 45/45; angle frame ${fraction(a1 - a0)} x ${fraction(z1 - z0)} with its flange ${fraction(RECESS)}" back from the face.`,
-    `Panel: ${fraction(pa1 - pa0)} x ${fraction(pz1 - pz0)} ${plankName.toLowerCase()} (angle OD - 5/8), ${boardWidths(pa1 - pa0).map(fraction).join(" + ")}, grain vertical; two straps ${fraction(len)}, flush with its top and bottom edges (R36).`,
+    `Panel: ${fraction(pa1 - pa0)} x ${fraction(pz1 - pz0)} ${plankName.toLowerCase()} (angle OD - ${asSize(v("PANEL_UNDER"))}), ${boardWidths(pa1 - pa0).map(fraction).join(" + ")}, grain vertical; two straps ${fraction(len)}, flush with its top and bottom edges (R36).`,
     `Hangs on ${PLATES} keyhole plates ${studOc()}" apart (at x ${xs.map(fraction).join(" and ")}), 3/8 lags in studs by the installer; ${PLATES} pads on the bottom tube.`,
   ];
   return { parts, notes };

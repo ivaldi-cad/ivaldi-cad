@@ -19,6 +19,7 @@
 //
 // World frame: X along the table (0 at the left end of the top), Y across (0 at the front), Z up, floor at 0.
 import { v } from "../constants.ts";
+import { asSize, stickWords } from "../rules/words.ts";
 import { live } from "../rules/active.ts";
 import { decimal, fraction, IN_PER_FT } from "../units.ts";
 import { Refusal, type Build } from "../design.ts";
@@ -51,6 +52,8 @@ const LOW_Z = 1.5; // Leg tables 6: the low frame's bottom 1-1/2 off the floor, 
 const STRETCHER_Z = 6; // Leg tables 7: 6 off the floor
 const maxSpan = () => v("LT_MAX_SPAN"); // Leg tables 2: no open span along a sofa table's frame over 60 (an earlier 114 took one middle cross rail)
 const gussetPitch = () => v("LT_GUSSET_PITCH"); // Leg tables 3: about one gusset per 2 ft of rail on a sofa table
+/** The longest top: its long rails cut whole from a stick, the overhang past them at both ends. */
+const maxL = () => v("STICK_LENGTH") + 2 * v("TOP_OVERHANG");
 const play = () => v("FLOOR_END_PLAY"); // R42 (Brandon 18 Nov): 1/4 off the walls at each end
 const under = () => v("FLOOR_DEPTH_UNDER"); // R42 (Brandon 18 Nov): 1/8 under the depth between the walls
 
@@ -63,11 +66,11 @@ export interface Params {
 /** Each setting's house range, shown by "ivaldi templates": every limit is one the build holds it to. */
 export const LIMITS: Readonly<Record<string, string>> = live(() => ({
   kind: "coffee (48 x 24 x 18, a wood shelf), end (24 x 24 x 21-1/2, no lower level) or sofa (120 x 16 x 35, a spine stretcher); it sets the defaults",
-  L: `the top's length, at least D; at most 290 (the frame's long rails are cut whole from a 24 ft stick, R16); on a coffee or end table the frame's open span stays ${maxSpan()} or under (a longer table is a sofa table, which takes cross rails)`,
+  L: `the top's length, at least D; at most ${asSize(maxL())} (the frame's long rails are cut whole from a ${stickWords()}, R16); on a coffee or end table the frame's open span stays ${maxSpan()} or under (a longer table is a sofa table, which takes cross rails)`,
   D: "the top's depth, at most L; deep enough for the gussets on the short rails (R17) and the lower level between the legs",
-  H: "floor to the top of the top; tall enough for the lower level under the frame, and the legs cut whole from a 24 ft stick (R16)",
+  H: `floor to the top of the top; tall enough for the lower level under the frame, and the legs cut whole from a ${stickWords()} (R16)`,
   legs: "2x2 (R1) or 1.5x1.5 legs and frame, the 1-1/2 on coffee and end tables only (standards 1.1, small tables)",
-  top_t: "1-1/2 (R17), or 2 or 3 (an approved option)",
+  top_t: `${asSize(v("TOP_T"))} (R17), or ${THICK_TOPS.join(" or ")} (an approved option)`,
   lower: "none, shelf (a butcher block of the top's wood in a low frame), stretcher (a spine stretcher) or steel (a 16 ga shelf on ledgers, R42)",
   low_z: "the low frame's bottom off the floor, with a shelf (wood or steel) only; 0 or more, and the shelf under the top frame",
   stretcher_z: "the stretcher's bottom off the floor, with the stretcher only; 0 or more, and under the top frame",
@@ -114,7 +117,7 @@ export function readParams(p: Record<string, unknown>): Params {
     throw new Refusal(`A leg table's top is a butcher block (Dave 2026-12-11, "Leg tables 3"). Pick its wood: ${TOP_WOODS.join(", ")}; its thickness is "top_t".`);
   }
   const top_t = p.top_t ?? d.top_t;
-  if (typeof top_t !== "number" || !topTs().includes(top_t)) throw new Refusal(`"top_t" is the top's thickness: 1-1/2, 2 or 3 (R17).`);
+  if (typeof top_t !== "number" || !topTs().includes(top_t)) throw new Refusal(`"top_t" is the top's thickness: ${asSize(v("TOP_T"))}, ${THICK_TOPS.join(" or ")} (R17).`);
   const lower = p.lower ?? d.lower;
   if (typeof lower !== "string" || !(LOWERS as readonly string[]).includes(lower)) throw new Refusal(`Pick the lower level: ${LOWERS.join(", ").replace(/, (?=[^,]*$)/, " or ")}.`);
   const shelf = lower === "shelf" || lower === "steel";
@@ -168,8 +171,8 @@ export function build(params: Record<string, unknown>): Build {
 
   // ---- refusals, in plain words
   if (L < D) throw new Refusal(`L is the long side, along the grain of the top (R48): this top is ${fraction(D)}" deep and only ${fraction(L)}" long. Swap them.`);
-  if (L > v("STICK_LENGTH") + 2 * over) throw new Refusal(`The table can be at most ${fraction(v("STICK_LENGTH") + 2 * over)}" long: the frame's long rails are cut whole from a 24 ft stick (R16).`);
-  if (legLen > v("STICK_LENGTH")) throw new Refusal(`The legs would be ${fraction(legLen)}", longer than a 24 ft stick (R16).`);
+  if (L > maxL()) throw new Refusal(`The table can be at most ${asSize(maxL())}" long: the frame's long rails are cut whole from a ${stickWords()} (R16).`);
+  if (legLen > v("STICK_LENGTH")) throw new Refusal(`The legs would be ${fraction(legLen)}", longer than a ${stickWords()} (R16).`);
   if (legLen <= 0) throw new Refusal(`At ${fraction(H)}" the table is too low for its ${fraction(tt)}" top and ${fraction(fh)}" frame.`);
   const inner = Lf - 2 * fw; // the frame's open length, between the short rails
   if (kind !== "sofa" && inner > maxSpan() + 1e-9) {
@@ -342,7 +345,7 @@ export function build(params: Record<string, unknown>): Build {
       linear(`ledger.low.${k}`, LOWER, `${LEDGER} ${word} ${decimal(longLen)}`, "angle 1x1x1/8", [wl + ls, wr - ls, ay0, ay0 + A, ledgerTop - A, ledgerTop], along, up, [SQ, SQ],
         "Shelf ledger, under the front and back edges, welded to the low rail, 2 short of the space between the legs (R42)");
     }
-    notes.push(`Lower shelf: ${steelShelf ? "16 ga steel, welded" : `${stock(P.top_wood).label} ${fraction(shelfT)}`} ${fraction(sw)} x ${fraction(sd)} (1/4 off the legs at each end, 1/8 under the ${fraction(yb - yf)} between the legs, R42), `
+    notes.push(`Lower shelf: ${steelShelf ? "16 ga steel, welded" : `${stock(P.top_wood).label} ${fraction(shelfT)}`} ${fraction(sw)} x ${fraction(sd)} (${asSize(play())} off the legs at each end, ${asSize(under())} under the ${fraction(yb - yf)} between the legs, R42), `
       + `on four 1x1x1/8 angle ledgers (${fraction(longLen)} front and back, ${fraction(endLen)} at the ends) in a low ${lz} frame ${fraction(P.low_z)} off the floor.`);
   }
   if (P.lower === "stretcher") {
