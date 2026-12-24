@@ -673,8 +673,9 @@ function sweptAlone(path: PathStep[], f: Extract<Feature, { op: "sweep" }>, spin
     return spine.clone().sweepSketch((pl) => loops(pl)[k]!, { forceProfileSpineOthogonality: false }) as Shape3D;
   } }));
   const lines = [outside!, ...inside].map((l) => l.line), worked = workedOut(path, lines);
-  // extrudeUntil can run backwards if the whole cut falls beyond an end.
-  if (mitre && !worked) throw new Refusal("the mitre runs past the end of a leg. Make the legs longer or the outline narrower.");
+  // Two straight legs have no arcs or non-adjacent runs. For finite runs workedOut still needs
+  // clearance on both edges, even just inside an end. Beyond the end extrudeUntil can run backwards.
+  if (mitre && !worked) throw new Refusal("the modeller cannot confirm this mitre has enough room on both legs. Make the legs longer or move the outline closer to the path.");
   let made = outside!.make();
   const asWorked = (t: Shape3D, volume: number) => t instanceof Solid && isValid(t) && agrees(volumeIn(t), volume);
   // Clear of itself by the drawing, and of the volume the drawing gives: nothing is left to look for.
