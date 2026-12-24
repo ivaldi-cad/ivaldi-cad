@@ -56,8 +56,8 @@ export interface Params {
 export const LIMITS: Readonly<Record<string, string>> = {
   size: "8, 10 or 12 ft, 42 wide, 31 high: the height is fixed by the pedestal's laser shape (DECISIONS 2026-12-09); 14 ft is a different build",
   feet: "threaded hex feet; casters wait on a caster size from Kyle",
-  top_l: "at least the pedestals' outside to outside and at least the subframe; left out, the size's (96, 120 or 144)",
-  top_w: "at least the subframe and the pedestals' 27; left out, 42",
+  top_l: "at least the pedestals' outside to outside and at least the subframe, at most 360; left out, the size's (96, 120 or 144)",
+  top_w: "at least the subframe and the pedestals' 27, at most 120; left out, 42",
   sub_l: "far enough past each pedestal for its mounting plate inside the channels; left out, the size's (80, 96 or 120)",
   sub_w: "the mounting plate is its inside width, at least 18 to take both bolts; left out, 26",
   plate_holes: "slots, 3/4 x 1-1/4 along the plate (Brandon 2026-12-10), the standard; round 1/2 holes only where a job was drawn so (Client W, Dave 2026-12-10)",
@@ -70,6 +70,7 @@ export function defaults(): Omit<Params, "finish" | "top_l" | "sub_l"> {
 
 const W_STD = 42; // table width (tables.md)
 const BORDER = 1.5; // the steel border round the top (tables.md); its section waits on Kyle, so it is not built
+const MAX_L = 360, MAX_W = 120; // the largest top (step 2.21, E40): the lead's pick, no house size is larger than 144 x 42
 const PLATE_W = 4, PLATE_T = 0.25; // the mounting plate: 1/4 x 4 (tables.md)
 const SLOT = { w: 1.25, h: 0.75 }; // its bolt slots, along the plate (tables.md, Brandon 2026-12-10)
 const SUB_H = 2; // 2x1 channel and tube stood tall
@@ -167,6 +168,8 @@ export function build(params: Record<string, unknown>): Build {
   // pedestals with each mounting plate inside its channels, the plate long enough to take both bolts.
   const pedOO = span + 2 * PED_D + 2 * P14; // outside to outside of the outer plates
   const pedC = span / 2 + PED_D / 2; // each pedestal's centre from the table's
+  if (L > MAX_L) throw new Refusal(`top_l can be at most ${MAX_L}, the longest top this table is built with.`);
+  if (W > MAX_W) throw new Refusal(`top_w can be at most ${MAX_W}, the widest top this table is built with.`);
   if (L < pedOO) throw new Refusal(`top_l ${fraction(L)} is shorter than the pedestals, ${fraction(pedOO)} outside to outside on the ${P.size.replace("ft", " ft")} base.`);
   if (W < PEDESTAL.w) throw new Refusal(`top_w ${fraction(W)} is narrower than the pedestals (${fraction(PEDESTAL.w)}).`);
   if (sub > L || SUB_W > W) throw new Refusal(`The subframe (${fraction(sub)} x ${fraction(SUB_W)}) must fit under the top (${fraction(L)} x ${fraction(W)}).`);
