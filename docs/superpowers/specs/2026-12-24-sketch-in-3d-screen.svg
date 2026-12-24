@@ -1,0 +1,258 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1000" width="1200" height="1000" role="img" aria-labelledby="t d" font-family="'Segoe UI', system-ui, -apple-system, Roboto, 'DejaVu Sans', sans-serif">
+<title id="t">Sketch on the 3D model: the screen</title>
+<desc id="d">The Ivaldi CAD screen while a rectangle is drawn on the top face of a solid, with the parts tree, the tool row over the 3D view, a snap mark at the middle of an edge and the typed width and height by the pointer. Below it, picking a plane or a face, and the arrow that pulls the sketch into a solid.</desc>
+<rect width="1200" height="1000" fill="#FFFFFF"/>
+<text x="12" y="22" font-size="15" fill="#1F2933" font-weight="600">While drawing: a rectangle on the top of a solid, straight on</text>
+<rect x="10" y="34" width="1180" height="606" rx="8" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<path d="M8 26V8h18M74 8h18v18M92 74v18H74M26 92H8V74M33 23H67M33 77H67" transform="translate(22 43) scale(0.26)" fill="none" stroke="#1F2933" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M50 30V70" transform="translate(22 43) scale(0.26)" fill="none" stroke="#15B0DE" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="56" y="62" font-size="17" fill="#1F2933" font-weight="600">IVALDI</text>
+<text x="128" y="61" font-size="13" fill="#0B7FA3">CAD</text>
+<text x="162" y="61" font-size="11" fill="#5F6B78">by Ergane Group</text>
+<rect x="272" y="45" width="170" height="24" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="282" y="61" font-size="12" fill="#1F2933">Test block v1</text>
+<path d="M6 9l6 6 6-6" transform="translate(420 48) scale(0.7)" fill="none" stroke="#5F6B78" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="452" y="45" width="56" height="24" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="480" y="61.3" font-size="12" fill="#1F2933" text-anchor="middle">Open</text>
+<text x="522" y="61" font-size="12" fill="#5F6B78">2 parts, 7.4 lb</text>
+<rect x="626" y="47" width="126" height="20" rx="10" fill="#E3F1E4"/>
+<text x="689" y="61" font-size="11" fill="#286C2C" font-weight="600" text-anchor="middle">every check passes</text>
+<rect x="1000" y="45" width="56" height="24" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="1028" y="61.3" font-size="12" fill="#1F2933" text-anchor="middle">Undo</text>
+<rect x="1062" y="45" width="56" height="24" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="1090" y="61.3" font-size="12" fill="#1F2933" text-anchor="middle">Redo</text>
+<rect x="1124" y="45" width="54" height="24" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="1151" y="61.3" font-size="12" fill="#1F2933" text-anchor="middle">Keys</text>
+<line x1="10" y1="78" x2="1190" y2="78" stroke="#15B0DE" stroke-width="2"/>
+<path d="M4 4h16v16H4z M8 8h8v8H8z" transform="translate(43 86) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="53" y="120" font-size="11" fill="#1F2933" text-anchor="middle">X-ray</text>
+<path d="M12 3v5M12 16v5M3 12h5M16 12h5M10 10h4v4h-4z" transform="translate(109 86) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="119" y="120" font-size="11" fill="#1F2933" text-anchor="middle">Explode</text>
+<text x="86" y="137" font-size="9" fill="#5F6B78" text-anchor="middle">DESIGN</text>
+<line x1="160" y1="84" x2="160" y2="138" stroke="#D5DEE5" stroke-width="1"/>
+<rect x="171" y="83" width="60" height="42" rx="6" fill="#0B7FA3"/>
+<path d="M5 19V5 M5 19h14 M5 19L17 7 M15 5h4v4" transform="translate(191 86) scale(0.83)" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="201" y="120" font-size="11" fill="#FFFFFF" text-anchor="middle">Sketch</text>
+<path d="M4 6h16v12H4z M8 10h.01M16 14h.01" transform="translate(257 86) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="267" y="120" font-size="11" fill="#1F2933" text-anchor="middle">Plate</text>
+<path d="M4 17L17 4l3 3L7 20z" transform="translate(323 86) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="333" y="120" font-size="11" fill="#1F2933" text-anchor="middle">Member</text>
+<path d="M5 14h14v6H5z M12 11V3M8.500 6.500L12 3l3.500 3.500" transform="translate(389 86) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="399" y="120" font-size="11" fill="#1F2933" text-anchor="middle">Extrude</text>
+<text x="300" y="137" font-size="9" fill="#5F6B78" text-anchor="middle">SKETCH</text>
+<line x1="440" y1="84" x2="440" y2="138" stroke="#D5DEE5" stroke-width="1"/>
+<path d="M3 17L17 3l4 4L7 21H3z" transform="translate(471 86) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="481" y="120" font-size="11" fill="#1F2933" text-anchor="middle">Measure</text>
+<path d="M4 8V16M20 8V16M4 12h16" transform="translate(537 86) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="547" y="120" font-size="11" fill="#1F2933" text-anchor="middle">Sizes</text>
+<text x="514" y="137" font-size="9" fill="#5F6B78" text-anchor="middle">INSPECT</text>
+<line x1="588" y1="84" x2="588" y2="138" stroke="#D5DEE5" stroke-width="1"/>
+<path d="M6 3h9l4 4v14H6z M9 12h7M9 16h7" transform="translate(619 86) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="629" y="120" font-size="11" fill="#1F2933" text-anchor="middle">Shop files</text>
+<text x="629" y="137" font-size="9" fill="#5F6B78" text-anchor="middle">SHOP</text>
+<line x1="670" y1="84" x2="670" y2="138" stroke="#D5DEE5" stroke-width="1"/>
+<path d="M4 7h4l2-3h4l2 3h4v12H4z" transform="translate(701 86) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="711" y="120" font-size="11" fill="#1F2933" text-anchor="middle">Renders</text>
+<text x="711" y="137" font-size="9" fill="#5F6B78" text-anchor="middle">RENDER</text>
+<line x1="752" y1="84" x2="752" y2="138" stroke="#D5DEE5" stroke-width="1"/>
+<line x1="10" y1="142" x2="1190" y2="142" stroke="#D5DEE5" stroke-width="1"/>
+<line x1="200" y1="142" x2="200" y2="600" stroke="#D5DEE5" stroke-width="1"/>
+<text x="22" y="162" font-size="11" fill="#5F6B78" font-weight="600">BROWSER</text>
+<line x1="10" y1="170" x2="200" y2="170" stroke="#D5DEE5" stroke-width="1"/>
+<text x="24" y="190" font-size="12" fill="#1F2933" font-weight="600">Test block v1</text>
+<circle cx="38" cy="210" r="3.5" fill="none" stroke="#0B7FA3" stroke-width="1.4"/>
+<text x="48" y="214" font-size="12" fill="#1F2933">Drawn</text>
+<circle cx="52" cy="234" r="3.5" fill="none" stroke="#0B7FA3" stroke-width="1.4"/>
+<text x="62" y="238" font-size="12" fill="#1F2933">Plate 1</text>
+<circle cx="38" cy="258" r="3.5" fill="none" stroke="#0B7FA3" stroke-width="1.4"/>
+<text x="48" y="262" font-size="12" fill="#1F2933">Modelled</text>
+<circle cx="52" cy="282" r="3.5" fill="none" stroke="#0B7FA3" stroke-width="1.4"/>
+<text x="62" y="286" font-size="12" fill="#1F2933">Extrude 1</text>
+<circle cx="38" cy="306" r="3.5" fill="none" stroke="#0B7FA3" stroke-width="1.4"/>
+<text x="48" y="310" font-size="12" fill="#1F2933">Sketches</text>
+<rect x="16" y="319" width="180" height="22" rx="4" fill="#EAF7FC"/>
+<rect x="16" y="319" width="3" height="22" fill="#0B7FA3"/>
+<circle cx="52" cy="330" r="3.5" fill="none" stroke="#0B7FA3" stroke-width="1.4"/>
+<text x="62" y="334" font-size="12" fill="#0B7FA3" font-weight="600">Sketch 2 (open)</text>
+<rect x="200.5" y="142.5" width="699" height="457" fill="#F3F5F7"/>
+<line x1="212" y1="212" x2="212" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="257" y1="212" x2="257" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="302" y1="212" x2="302" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="347" y1="212" x2="347" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="392" y1="212" x2="392" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="437" y1="212" x2="437" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="482" y1="212" x2="482" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="527" y1="212" x2="527" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="572" y1="212" x2="572" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="617" y1="212" x2="617" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="662" y1="212" x2="662" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="707" y1="212" x2="707" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="752" y1="212" x2="752" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="797" y1="212" x2="797" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="842" y1="212" x2="842" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="887" y1="212" x2="887" y2="548" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="205" y1="515" x2="895" y2="515" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="205" y1="470" x2="895" y2="470" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="205" y1="425" x2="895" y2="425" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="205" y1="380" x2="895" y2="380" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="205" y1="335" x2="895" y2="335" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="205" y1="290" x2="895" y2="290" stroke="#E2E7EB" stroke-width="1"/>
+<line x1="205" y1="245" x2="895" y2="245" stroke="#E2E7EB" stroke-width="1"/>
+<rect x="302" y="290" width="180" height="180" fill="#D3D9DE" fill-opacity="0.55" stroke="#A9B3BC" stroke-width="1"/>
+<text x="392" y="384" font-size="11" fill="#5F6B78" text-anchor="middle">Plate 1</text>
+<rect x="527" y="290" width="270" height="180" fill="#B9C4CC" stroke="#1F2933" stroke-width="1.4"/>
+<text x="785" y="460" font-size="11" fill="#1F2933" text-anchor="end">top of Extrude 1</text>
+<rect x="527" y="290" width="135" height="180" fill="#15B0DE" fill-opacity="0.28" stroke="#0B7FA3" stroke-width="2.4"/>
+<circle cx="527" cy="470" r="5" fill="#0B7FA3" stroke="#FFFFFF" stroke-width="1.5"/>
+<text x="520" y="490" font-size="11" fill="#0B7FA3" font-weight="600" text-anchor="middle">pinned to the corner</text>
+<polygon points="662,279 652,297 672,297" fill="#FFFFFF" stroke="#A8381A" stroke-width="2.4" stroke-linejoin="round"/>
+<rect x="528" y="252" width="122" height="22" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="589" y="267" font-size="11" fill="#A8381A" font-weight="600" text-anchor="middle">middle of the edge</text>
+<polygon points="664,292 664,309 668.5,305 672,312 675,310.5 671.6,303.8 677,303.5" fill="#FFFFFF" stroke="#1F2933" stroke-width="1.4" stroke-linejoin="round"/>
+<rect x="690" y="240" width="176" height="36" rx="8" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="699" y="262" font-size="11" fill="#5F6B78">W</text>
+<rect x="713" y="247" width="52" height="22" rx="4" fill="#FFFFFF" stroke="#0B7FA3" stroke-width="2"/>
+<text x="720" y="263" font-size="13" fill="#1F2933" font-weight="600">3</text>
+<line x1="730" y1="250" x2="730" y2="266" stroke="#0B7FA3" stroke-width="1.4"/>
+<text x="776" y="262" font-size="11" fill="#5F6B78">H</text>
+<rect x="790" y="247" width="52" height="22" rx="4" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="797" y="263" font-size="13" fill="#1F2933">4</text>
+<text x="849" y="262" font-size="11" fill="#5F6B78">in</text>
+<rect x="222" y="150" width="550" height="52" rx="10" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<path d="M5 19L19 5" transform="translate(250 157) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="260" y="192" font-size="11" fill="#1F2933" text-anchor="middle">Line</text>
+<rect x="293" y="154" width="66" height="44" rx="6" fill="#0B7FA3"/>
+<path d="M4 6h16v12H4z" transform="translate(316 157) scale(0.83)" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="326" y="192" font-size="11" fill="#FFFFFF" text-anchor="middle">Rectangle</text>
+<path d="M12 4a8 8 0 100 16 8 8 0 100-16z" transform="translate(382 157) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="392" y="192" font-size="11" fill="#1F2933" text-anchor="middle">Circle</text>
+<path d="M4 18A12 12 0 0120 8" transform="translate(448 157) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="458" y="192" font-size="11" fill="#1F2933" text-anchor="middle">Arc</text>
+<path d="M8 8h8a4 4 0 010 8H8a4 4 0 010-8z" transform="translate(514 157) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="524" y="192" font-size="11" fill="#1F2933" text-anchor="middle">Slot</text>
+<line x1="560" y1="157" x2="560" y2="195" stroke="#D5DEE5" stroke-width="1"/>
+<path d="M4 8V16M20 8V16M4 12h16" transform="translate(586 157) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="596" y="192" font-size="11" fill="#1F2933" text-anchor="middle">Size</text>
+<line x1="632" y1="157" x2="632" y2="195" stroke="#D5DEE5" stroke-width="1"/>
+<path d="M5 14h14v6H5z M12 11V3M8.500 6.500L12 3l3.500 3.500" transform="translate(658 157) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="668" y="192" font-size="11" fill="#1F2933" text-anchor="middle">Extrude</text>
+<path d="M5 13l4 4L19 7" transform="translate(724 157) scale(0.83)" fill="none" stroke="#1F2933" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="734" y="192" font-size="11" fill="#1F2933" text-anchor="middle">Finish</text>
+<rect x="816" y="150" width="76" height="76" rx="8" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<rect x="828" y="162" width="52" height="52" fill="#EAF7FC" stroke="#0B7FA3" stroke-width="1.4"/>
+<text x="854" y="192" font-size="11" fill="#1F2933" font-weight="600" text-anchor="middle">TOP</text>
+<rect x="210" y="514" width="500" height="26" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="220" y="531" font-size="12" fill="#1F2933">Click the other corner, or type a width, Tab, a height and Enter.</text>
+<rect x="478" y="556" width="144" height="36" rx="10" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<rect x="484" y="561" width="64" height="26" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="516" y="578.3" font-size="12" fill="#1F2933" text-anchor="middle">Home</text>
+<rect x="552" y="561" width="64" height="26" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="584" y="578.3" font-size="12" fill="#1F2933" text-anchor="middle">Fit</text>
+<line x1="900" y1="142" x2="900" y2="600" stroke="#D5DEE5" stroke-width="1"/>
+<text x="946" y="163" font-size="11" fill="#1F2933" text-anchor="middle">Parameters</text>
+<text x="1010" y="163" font-size="11" fill="#1F2933" font-weight="600" text-anchor="middle">Sketch</text>
+<line x1="986" y1="170" x2="1034" y2="170" stroke="#1F2933" stroke-width="3"/>
+<text x="1069" y="163" font-size="11" fill="#1F2933" text-anchor="middle">Members</text>
+<text x="1120" y="163" font-size="11" fill="#1F2933" text-anchor="middle">Part</text>
+<text x="1163" y="163" font-size="11" fill="#1F2933" text-anchor="middle">Cut list</text>
+<line x1="900" y1="172" x2="1190" y2="172" stroke="#D5DEE5" stroke-width="1"/>
+<text x="914" y="196" font-size="13" fill="#1F2933" font-weight="600">Sketches</text>
+<rect x="984" y="182" width="88" height="22" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="1028" y="197" font-size="11" fill="#1F2933" text-anchor="middle">New sketch</text>
+<rect x="1078" y="182" width="102" height="22" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="1129" y="197" font-size="11" fill="#1F2933" text-anchor="middle">Sketch on face</text>
+<rect x="912" y="214" width="268" height="232" rx="8" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="922" y="234" font-size="12" fill="#1F2933" font-weight="600">Sketch 2</text>
+<text x="984" y="234" font-size="11" fill="#5F6B78">on the top</text>
+<rect x="922" y="243" width="38" height="20" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="941" y="256.6" font-size="10" fill="#1F2933" text-anchor="middle">Line</text>
+<rect x="964" y="243" width="66" height="20" rx="6" fill="#0B7FA3" stroke="#0B7FA3" stroke-width="1"/>
+<text x="997" y="256.6" font-size="10" fill="#FFFFFF" text-anchor="middle">Rectangle</text>
+<rect x="1034" y="243" width="44" height="20" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="1056" y="256.6" font-size="10" fill="#1F2933" text-anchor="middle">Circle</text>
+<rect x="1082" y="243" width="32" height="20" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="1098" y="256.6" font-size="10" fill="#1F2933" text-anchor="middle">Arc</text>
+<rect x="1118" y="243" width="36" height="20" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="1136" y="256.6" font-size="10" fill="#1F2933" text-anchor="middle">Slot</text>
+<rect x="922" y="272" width="248" height="96" rx="4" fill="#F7F9FA" stroke="#D5DEE5" stroke-width="1"/>
+<text x="1046" y="318" font-size="11" fill="#5F6B78" text-anchor="middle">Nothing placed yet.</text>
+<text x="1046" y="334" font-size="11" fill="#5F6B78" text-anchor="middle">The rectangle shows here too</text>
+<text x="1046" y="350" font-size="11" fill="#5F6B78" text-anchor="middle">once it is placed.</text>
+<text x="922" y="390" font-size="11" fill="#5F6B78">Locks: none yet</text>
+<text x="922" y="412" font-size="11" fill="#1F2933">The side box stays: the same sketch,</text>
+<text x="922" y="428" font-size="11" fill="#1F2933">a second way in.</text>
+<line x1="10" y1="600" x2="1190" y2="600" stroke="#D5DEE5" stroke-width="1"/>
+<rect x="22" y="609" width="102.7" height="22" rx="5" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<rect x="30" y="616" width="8" height="8" rx="2" fill="#15B0DE"/>
+<text x="43" y="624" font-size="11" fill="#1F2933">Plate: Plate 1</text>
+<rect x="132.7" y="609" width="121.8" height="22" rx="5" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<rect x="140.7" y="616" width="8" height="8" rx="2" fill="#15B0DE"/>
+<text x="153.7" y="624" font-size="11" fill="#1F2933">Sketch: Sketch 1</text>
+<rect x="262.6" y="609" width="133.7" height="22" rx="5" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<rect x="270.6" y="616" width="8" height="8" rx="2" fill="#15B0DE"/>
+<text x="283.6" y="624" font-size="11" fill="#1F2933">Extrude: Extrude 1</text>
+<rect x="404.3" y="609" width="133.7" height="22" rx="5" fill="#EAF7FC" stroke="#0B7FA3" stroke-width="1.6"/>
+<rect x="412.3" y="616" width="8" height="8" rx="2" fill="#15B0DE"/>
+<text x="425.3" y="624" font-size="11" fill="#1F2933" font-weight="600">Sketch: Sketch 2</text>
+<text x="12" y="676" font-size="15" fill="#1F2933" font-weight="600">First: pick a plane or a face</text>
+<rect x="10" y="688" width="580" height="302" rx="8" fill="#F3F5F7" stroke="#D5DEE5" stroke-width="1"/>
+<polygon points="44,806 91.8,778.4 91.8,723.2 44,750.8" fill="#15B0DE" fill-opacity="0.16" stroke="#0B7FA3" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="78.9" y="747.4" font-size="12" fill="#0B7FA3" font-weight="600" text-anchor="middle">S</text>
+<polygon points="44,806 91.8,833.6 139.6,806 91.8,778.4" fill="#15B0DE" fill-opacity="0.16" stroke="#0B7FA3" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="106.5" y="810" font-size="12" fill="#0B7FA3" font-weight="600" text-anchor="middle">T</text>
+<polygon points="44,806 91.8,833.6 91.8,778.4 44,750.8" fill="#15B0DE" fill-opacity="0.16" stroke="#0B7FA3" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="78.9" y="813.2" font-size="12" fill="#0B7FA3" font-weight="600" text-anchor="middle">F</text>
+<polygon points="126.7,853.8 200.3,896.2 200.3,893.7 126.7,851.2" fill="#AEB9C1" stroke="#1F2933" stroke-width="1.2" stroke-linejoin="round"/>
+<polygon points="200.3,896.2 273.8,853.8 273.8,851.2 200.3,893.7" fill="#97A4AE" stroke="#1F2933" stroke-width="1.2" stroke-linejoin="round"/>
+<polygon points="126.7,851.2 200.3,893.7 273.8,851.2 200.3,808.8" fill="#CFD7DD" stroke="#1F2933" stroke-width="1.2" stroke-linejoin="round"/>
+<polygon points="255.4,896.2 365.7,959.9 365.7,938.7 255.4,875" fill="#AEB9C1" stroke="#1F2933" stroke-width="1.2" stroke-linejoin="round"/>
+<polygon points="365.7,959.9 439.3,917.4 439.3,896.2 365.7,938.7" fill="#97A4AE" stroke="#1F2933" stroke-width="1.2" stroke-linejoin="round"/>
+<polygon points="255.4,875 365.7,938.7 439.3,896.2 329,832.5" fill="#8FD8EF" stroke="#1F2933" stroke-width="1.2" stroke-linejoin="round"/>
+<polygon points="347.3,885.6 347.3,902.6 351.8,898.6 355.3,905.6 358.3,904.1 354.9,897.4 360.3,897.1" fill="#FFFFFF" stroke="#1F2933" stroke-width="1.4" stroke-linejoin="round"/>
+<rect x="369.3" y="839.6" width="152" height="24" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="445.3" y="855.6" font-size="12" fill="#1F2933" font-weight="600" text-anchor="middle">the top of Extrude 1</text>
+<rect x="204" y="700" width="372" height="40" rx="8" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="216" y="724" font-size="12" fill="#1F2933" font-weight="600">Click a plane or a flat face</text>
+<rect x="406" y="708" width="50" height="24" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="431" y="724.3" font-size="12" fill="#1F2933" text-anchor="middle">Front</text>
+<rect x="460" y="708" width="50" height="24" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="485" y="724.3" font-size="12" fill="#1F2933" text-anchor="middle">Top</text>
+<rect x="514" y="708" width="50" height="24" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="539" y="724.3" font-size="12" fill="#1F2933" text-anchor="middle">Side</text>
+<text x="24" y="976" font-size="11" fill="#5F6B78">Three planes show at the zero point: front (F), top (T), side (S). The buttons pick them too.</text>
+<text x="612" y="676" font-size="15" fill="#1F2933" font-weight="600">Last: pull the arrow, or type the distance</text>
+<rect x="610" y="688" width="580" height="302" rx="8" fill="#F3F5F7" stroke="#D5DEE5" stroke-width="1"/>
+<polygon points="812,850 956.2,933.3 956.2,905.5 812,822.2" fill="#AEB9C1" stroke="#1F2933" stroke-width="1.2" stroke-linejoin="round"/>
+<polygon points="956.2,933.3 1052.4,877.8 1052.4,850 956.2,905.5" fill="#97A4AE" stroke="#1F2933" stroke-width="1.2" stroke-linejoin="round"/>
+<polygon points="812,822.2 956.2,905.5 1052.4,850 908.2,766.7" fill="#CFD7DD" stroke="#1F2933" stroke-width="1.2" stroke-linejoin="round"/>
+<polygon points="812,822.2 884.1,863.9 884.1,808.4 812,766.7" fill="#5FC4E3" fill-opacity="0.72" stroke="#0B7FA3" stroke-width="1.8" stroke-linejoin="round"/>
+<polygon points="884.1,863.9 980.3,808.4 980.3,752.8 884.1,808.4" fill="#46B2D4" fill-opacity="0.72" stroke="#0B7FA3" stroke-width="1.8" stroke-linejoin="round"/>
+<polygon points="812,766.7 884.1,808.4 980.3,752.8 908.2,711.2" fill="#8FD8EF" fill-opacity="0.72" stroke="#0B7FA3" stroke-width="1.8" stroke-linejoin="round"/>
+<line x1="896.1" y1="759.8" x2="896.1" y2="717.8" stroke="#A8381A" stroke-width="4"/>
+<polygon points="896.1,701.8 887.1,719.8 905.1,719.8" fill="#A8381A" stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round"/>
+<circle cx="896.1" cy="759.8" r="4" fill="#A8381A"/>
+<rect x="916.1" y="701.8" width="84" height="30" rx="8" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<rect x="922.1" y="705.8" width="48" height="22" rx="4" fill="#FFFFFF" stroke="#0B7FA3" stroke-width="2"/>
+<text x="929.1" y="721.8" font-size="13" fill="#1F2933" font-weight="600">2</text>
+<text x="976.1" y="720.8" font-size="11" fill="#5F6B78">in</text>
+<polygon points="898.1,713.8 898.1,730.8 902.6,726.8 906.1,733.8 909.1,732.3 905.7,725.6 911.1,725.3" fill="#FFFFFF" stroke="#1F2933" stroke-width="1.4" stroke-linejoin="round"/>
+<rect x="624" y="702" width="158" height="176" rx="8" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="634" y="722" font-size="13" fill="#1F2933" font-weight="600">Extrude</text>
+<text x="634" y="749" font-size="11" fill="#5F6B78">Profile</text>
+<rect x="698" y="734" width="76" height="21" rx="4" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="704" y="749" font-size="11" fill="#1F2933">Sketch 2</text>
+<text x="634" y="775" font-size="11" fill="#5F6B78">Distance</text>
+<rect x="698" y="760" width="76" height="21" rx="4" fill="#FFFFFF" stroke="#0B7FA3" stroke-width="1.6"/>
+<text x="704" y="775" font-size="11" fill="#1F2933" font-weight="600">2</text>
+<text x="634" y="801" font-size="11" fill="#5F6B78">Direction</text>
+<rect x="698" y="786" width="76" height="21" rx="4" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="704" y="801" font-size="11" fill="#1F2933">Out</text>
+<text x="634" y="827" font-size="11" fill="#5F6B78">Operation</text>
+<rect x="698" y="812" width="76" height="21" rx="4" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="704" y="827" font-size="11" fill="#1F2933">New part</text>
+<rect x="690" y="846" width="38" height="24" rx="6" fill="#0B7FA3" stroke="#0B7FA3" stroke-width="1"/>
+<text x="709" y="862.3" font-size="12" fill="#FFFFFF" text-anchor="middle">OK</text>
+<rect x="732" y="846" width="44" height="24" rx="6" fill="#FFFFFF" stroke="#D5DEE5" stroke-width="1"/>
+<text x="754" y="861.6" font-size="10" fill="#1F2933" text-anchor="middle">Cancel</text>
+<text x="624" y="976" font-size="11" fill="#5F6B78">The arrow, the box by it and the Extrude box all hold one number: 2 in.</text>
+</svg>
