@@ -9,9 +9,10 @@ const wrapped = new Set<string>();
 registerHooks({
   load(url, context, next) {
     const r = next(url, context);
+    // The lines added are plain JavaScript: the full test run's cache (tools/ts-cache.mjs) gives the source with its types already out.
     for (const [file, name, which] of [["/packages/brep/src/extrude.ts", "replayDrawn", "replay"], ["/packages/server/src/solid-checks.ts", "checkSolids", "checks"]] as const) {
       if (!url.endsWith(file)) continue;
-      const was = String(r.source), now = was.replace(`export function ${name}(`, `export function ${name}(...a: any[]): any { const real = (${name}Real as any)(...a), f = (globalThis as any).solidFault.${which}; return f ? f(real) : real; }\nfunction ${name}Real(`);
+      const was = String(r.source), now = was.replace(`export function ${name}(`, `export function ${name}(...a) { const real = ${name}Real(...a), f = globalThis.solidFault.${which}; return f ? f(real) : real; }\nfunction ${name}Real(`);
       if (now === was) throw new Error(`${name} is not in ${file} any more`);
       wrapped.add(name);
       return { ...r, source: now };
