@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  buildAround, buildDesign, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
+  buildAround, buildDesign, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, sketchesOf, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -93,6 +93,20 @@ async function sizedFirst(rest: string[]): Promise<void> {
     if (!Array.isArray(drawn) || !drawn.some((d) => d && typeof d === "object" && (["extrude", "revolve", "hole"].includes((d as { kind?: string }).kind!) || ((d as { kind?: unknown }).kind === "plate" && Object.hasOwn(d, "sketch"))))) continue;
     const { checkSketchesSized } = await import("@gerarden-cad/solver");
     await checkSketchesSized(drawn as DrawnStep[]);
+    for (const sk of sketchesOf(drawn as DrawnStep[])) if (drawn.some((d) => !d.off && d.sketch === sk.name)) arcsAsTyped(sk);
+  }
+}
+
+/**
+ * Before 24 Dec 2026 a solve took an arc's size for its diameter, so a version saved then can hold an arc at half the
+ * radius typed. The commands build from the points as saved, so such a file is refused, never cut at the wrong size.
+ */
+function arcsAsTyped(sk: DrawnSketch): void {
+  for (const { size, value } of Object.values(sk.locks ?? {})) {
+    const it = typeof size === "string" ? sk.items[size] : undefined;
+    if (!it || !("arc" in it)) continue;
+    const c = sk.points[it.arc[0]]!, a = sk.points[it.arc[1]]!, r = Math.hypot(a[0] - c[0], a[1] - c[1]);
+    if (Math.abs(r - value!) > 0.001) throw new Refusal(`"${sk.name}" was saved with arc ${size} at a radius of ${Number(r.toFixed(4))}, but the size typed for it is ${value}. Open the design, look at its Sketch tab, where the arc takes the typed size, and save the next version.`); // CAD: a thousandth of an inch, finer than the laser cuts
   }
 }
 
