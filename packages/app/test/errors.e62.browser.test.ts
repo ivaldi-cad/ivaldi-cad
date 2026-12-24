@@ -41,13 +41,32 @@ test("Part of E62: a hidden part stays hidden and two opened groups stay open th
   const was = await open();
   assert.equal(was.filter((x) => x === "true").length, 2);
   const eye = groups.nth(0).locator(".part").first().getByRole("button", { name: /^Visible: / });
-  const name = (await eye.getAttribute("aria-label"))!;
+  const name = (await eye.getAttribute("aria-label"))!, part = name.slice("Visible: ".length);
+  // Where that part stands on the screen, found by pointing, so the view is asked which part it hid and not how many.
+  const canvas = (await p.locator(".view canvas").boundingBox())!;
+  const point = async (x: number, y: number) => {
+    await p.mouse.move(Math.round(canvas.x + canvas.width * x), Math.round(canvas.y + canvas.height * y));
+    await p.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    return (await view.getAttribute("data-pointed")) ? await p.locator(".tip b").textContent() : "";
+  };
+  const spots: [number, number][] = [];
+  for (let x = 0.1; x < 0.45; x += 0.03) for (let y = 0.45; y < 0.8; y += 0.05) if ((await point(x, y)) === part) spots.push([x, y]);
+  assert.ok(spots.length, `${part} is in sight to begin with`);
+  /** What the pointer finds on and just round those spots (a size change moves the part a little). */
+  const found = async () => {
+    const names = new Set<string | null>();
+    for (const [x, y] of spots.slice(0, 2)) for (const dx of [-0.02, 0, 0.02]) for (const dy of [-0.03, 0, 0.03]) names.add(await point(x + dx, y + dy));
+    await p.mouse.move(2, 2);
+    return names;
+  };
+  await p.mouse.move(2, 2);
   await eye.click();
   const kept = async (when: string) => {
     await p.waitForTimeout(500);
     assert.deepEqual(await open(), was, `open groups ${when}`);
     assert.equal(await p.getByRole("button", { name, exact: true }).getAttribute("aria-pressed"), "false", `the same part hidden ${when}`);
     assert.equal(await view.getAttribute("data-hidden"), "1", `one part hidden in the view ${when}`);
+    assert.ok(!(await found()).has(part), `the view does not find ${part} ${when}`);
   };
   await kept("to begin with");
   // The count and weight; the same line also says how long the build took.
@@ -68,6 +87,7 @@ test("Part of E62: a hidden part stays hidden and two opened groups stay open th
   await p.getByRole("button", { name, exact: true }).click();
   await p.waitForTimeout(300);
   assert.equal(await view.getAttribute("data-hidden"), "0", "shown again, fully");
+  assert.ok((await found()).has(part), `the view finds ${part} again`);
 
   const row = groups.nth(0).locator(".part .name").first(), menu = p.getByRole("menu");
   await row.click({ button: "right" });
