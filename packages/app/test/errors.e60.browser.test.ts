@@ -34,26 +34,47 @@ const state = (p: Page) => p.evaluate(() => JSON.stringify({
   explode: document.querySelector("button.xbtn")!.textContent,
   keys: !!document.querySelector('[role=dialog][aria-label="Keyboard keys"]'),
   finder: !!document.querySelector('[role=dialog][aria-label="Find a tool"]'),
+  quick: document.querySelector(".view")!.classList.contains("quick"),
 }));
+/** What is not as it was: the buttons that changed, and each other thing that did. */
+const changed = (was: string, now: string) => {
+  const a = JSON.parse(was) as { pressed: string[] } & Record<string, unknown>, b = JSON.parse(now) as typeof a, out: Record<string, unknown> = {};
+  const pressed = b.pressed.filter((x) => !a.pressed.includes(x));
+  if (pressed.length) out.pressed = pressed;
+  for (const k of Object.keys(b)) if (k !== "pressed" && b[k] !== a[k]) out[k] = b[k];
+  return out;
+};
+const on = (button: string, more = {}) => ({ pressed: [`${button}=true`], ...more }), off = (button: string, more = {}) => ({ pressed: [`${button}=false`], ...more });
+/** Every key that acts, with what it itself changes and nothing else; the eye is where the camera stands (iso: as the screen opens). */
+const DOES = (iso: string): [string, object][] => [
+  ["e", off("Assemble", { explode: "Assemble" })], ["e", off("Explode", { explode: "Explode" })],
+  ["q", { pressed: ["Working view=false", "Quick view=true"], quick: true }], ["q", { pressed: ["Working view=true", "Quick view=false"], quick: false }],
+  ["x", on("X-ray")], ["x", off("X-ray")], ["s", on("Sizes")], ["s", off("Sizes")], ["m", on("Measure")], ["Escape", off("Measure")],
+  ["f", { eye: "0.000,-1.000,0.000" }], ["b", { eye: "0.000,1.000,0.000" }], ["l", { eye: "-1.000,0.000,0.000" }],
+  ["r", { eye: "1.000,0.000,0.000" }], ["t", { eye: "0.000,0.000,1.000" }], ["i", { eye: iso }],
+  ["d", on("Dark", { theme: "dark" })], ["d", off("Dark", { theme: "light" })],
+  ["?", on("Keys", { keys: true })], ["Escape", off("Keys", { keys: false })],
+  ["Control+k", { finder: true }], ["Escape", { finder: false }], [" ", { finder: true }], ["Escape", { finder: false }],
+];
 const settle = async (p: Page) => {
   await p.waitForFunction(() => document.querySelector("button.xbtn")!.textContent !== "Stop", undefined, { timeout: 60000 });
   await p.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 };
-/** Every key that acts, pressed in turn with the cursor in the view, and what the screen was after each. */
+/** Each of those pressed in turn with the cursor in the view, and what the screen was after each. */
 const inView = async (p: Page) => {
-  const after: string[] = [];
-  for (const key of ["e", "e", "q", "q", "x", "x", "s", "s", "m", "Escape", "f", "b", "l", "r", "t", "i", "d", "d", "?", "Escape", "Control+k", "Escape", " ", "Escape"]) {
+  const after: string[] = [], iso = (JSON.parse(await state(p)) as { eye: string }).eye;
+  for (const [key, does] of DOES(iso)) {
     if (key !== "Escape") await p.locator(".view canvas").focus(); // Escape is pressed where the sheet left the cursor
     const was = await state(p);
     await p.keyboard.press(key);
     await settle(p);
     after.push(await state(p));
-    assert.notEqual(after.at(-1), was, `${key} does something`);
+    assert.deepEqual(changed(was, after.at(-1)!), does, `what "${key}" does in the view`);
   }
   return after;
 };
 
-test("Part of E60: every key on the key sheet does its tool with the cursor in the view, a letter typed in a name box, a size box or the search box is typed and starts nothing, letters do nothing while turned off and the same as before once on again after a reload (no Page Up or Page Down on the sheet; no dead key or Alt code; the parts tree with two letters only)", async () => {
+test("Part of E60: every key on the key sheet does its tool with the cursor in the view, a letter typed in a name box, a size box or the search box is typed and starts nothing, letters do nothing while turned off and the same as before once on again after a reload (Enter and Tab in a box not tried; no Page Up or Page Down on the sheet; no dead key or Alt code; E again to stop a moving explode not tried; the parts tree with two letters only)", async () => {
   const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
   const errors: string[] = [];
   p.on("pageerror", (e) => errors.push(String(e)));
@@ -63,12 +84,12 @@ test("Part of E60: every key on the key sheet does its tool with the cursor in t
   const first = await inView(p);
 
   // In the parts tree the letters still work.
-  for (const key of ["d", "x"]) {
+  for (const [key, does] of [["d", on("Dark", { theme: "dark" })], ["x", on("X-ray")]] as const) {
     await p.locator(".browser button").first().focus();
     const was = await state(p);
     await p.keyboard.press(key);
     await settle(p);
-    assert.notEqual(await state(p), was, `${key} in the tree`);
+    assert.deepEqual(changed(was, await state(p)), does, `what "${key}" does in the tree`);
     await p.keyboard.press(key);
     await settle(p);
   }
