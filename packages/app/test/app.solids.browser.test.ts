@@ -2728,7 +2728,7 @@ test("Combine controls ignore a late success and reject missing consumed history
     assert.ok(await ok.isDisabled());
     assert.equal(await shown(p), 2);
     await tool.selectOption("Pad");
-    await dialog.getByRole("alert").filter({ hasText: /verified/ }).waitFor();
+    await dialog.getByRole("alert").filter({ hasText: /could not be checked/ }).waitFor();
     assert.ok(await ok.isDisabled());
     assert.equal(await shown(p), 2);
     assert.equal(await p.locator('.timeline [data-step="Combine 1"]').count(), 0);

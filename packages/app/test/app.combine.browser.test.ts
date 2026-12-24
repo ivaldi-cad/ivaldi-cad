@@ -149,6 +149,33 @@ test("a saved Cut is edited, swapped, rolled back, turned off and moved like the
   await solids(p, swapped);
 }, [...drawn, { kind: "combine", name: "Combine 1", into: "Block", tool: "Pin", op: "cut" }]));
 
+const cutStep = { kind: "combine", name: "Combine 1", into: "Block", tool: "Pin", op: "cut" };
+const later = [sized("Slab sketch", [-2, 0, -1], 4, 1.5), { kind: "extrude", name: "Slab", sketch: "Slab sketch", distance: 4, way: "both" },
+  { kind: "combine", name: "Base", into: "Slab", tool: "Block", op: "join" }];
+for (const [when, steps] of [["on its own", [...drawn, cutStep]], ["when a later step uses up its target", [...drawn, cutStep, ...later]]] as const) {
+  test(`an answer with nothing to draw keeps the last preview and OK off, ${when}`, () => page("Empty answer", async (p) => {
+    const d = dialogOf(p), ok = p.locator("[data-solid-ok]:enabled");
+    await row(p).waitFor();
+    const shown = p.locator("[data-modelled] > div"), before = await shown.allTextContents();
+    assert.equal(before.length, 1);
+    await row(p).click();
+    await ok.waitFor();
+    await p.route("**/api/solids", async (route) => {
+      const response = await route.fetch(), body = await response.json();
+      for (const s of body.solids) if (s.mesh.id.startsWith("solid:")) s.mesh = { ...s.mesh, positions: [], indices: [] };
+      await route.fulfill({ response, json: body });
+    });
+    await d.op.selectOption("join");
+    await d.dialog.getByRole("alert").filter({ hasText: "The new Combine result could not be checked" }).waitFor();
+    assert.ok(await d.ok.isDisabled());
+    assert.deepEqual(await shown.allTextContents(), before);
+    assert.equal(await p.locator(".view").getAttribute("data-shown"), "2"); // the rail and the last good solid
+    await p.unroute("**/api/solids");
+    await d.op.selectOption("intersect");
+    await ok.waitFor();
+  }, [...steps]));
+}
+
 test("a Combine that leaves nothing says so and cannot be made; one added at the marker goes in there", () =>
   page("Refused cut", async (p) => {
     const d = dialogOf(p), all = { Block: 32, Pin: Math.PI / 2 };

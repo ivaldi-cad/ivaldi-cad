@@ -233,11 +233,15 @@ function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: E
     throw new Refusal(apart ? `${toolName} does not touch the part along a face, so they cannot be one part. Move one until they meet or overlap.`
       : `the ${mode} leaves ${others.length + 1} separate pieces, and a part must be one piece. Move or resize one of the two.`);
   }
-  // Two operations must agree: the overlap taken out by the cut and the overlap kept by the intersect make up the whole part.
+  // Two operations must agree. Take the measured change first: added to a big volume, a small overlap is lost in rounding.
   const volume = measureVolume(solid);
-  const [got, expected] = mode === "join" ? [volume, kept + used - overlap] : [volume + (mode === "cut" ? overlap : measureVolume(target.cut(tool))), kept];
-  const tolerance = 1e-4 * Math.min(kept, used); // CAD: relative error the kernel leaves where two curved faces cross
-  if (!isValid(solid) || !(Math.abs(got - expected) <= tolerance)) throw new Refusal(`the ${mode} did not produce one valid solid of the expected volume.`);
+  const [got, expected] = mode === "join" ? [volume - kept, used - overlap] : [kept - (mode === "cut" ? volume : measureVolume(target.cut(tool))), overlap];
+  const noise = 1e-14 * (mode === "join" ? Math.max(kept, used) : kept); // CAD: relative rounding in a measured volume
+  const curved = 1e-4 * Math.min(kept, used); // CAD: relative error the kernel leaves where two curved faces cross
+  // Under half the change, so a result that did not change never passes. A join may add nothing: the tool can be wholly inside.
+  const limit = mode === "join" && expected <= noise ? curved : Math.min(curved, expected / 2);
+  if (limit < noise) throw new Refusal(`one of the two solids, or what they share, is too small beside the other to check the ${mode}. Resize or move one of the two.`);
+  if (!isValid(solid) || !(Math.abs(got - expected) <= limit)) throw new Refusal(`the ${mode} did not produce one valid solid of the expected volume.`);
   return solid;
 }
 

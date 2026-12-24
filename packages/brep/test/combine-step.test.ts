@@ -106,6 +106,32 @@ test("a result of the wrong volume is refused, not kept", (t) => {
   refused("intersect", pinned, "Block", "Pin", /did not produce one valid solid of the expected volume/);
 });
 
+test("a cut that did not happen is refused, however little the tool enters", (t) => {
+  // The pin enters the 32 cu in block by 0.00005 in, so they share pi x 0.00005 = 0.000157 cu in, under 1 part in 10,000 of the pin's 3 pi.
+  const graze = [...block("Block", [-2, 0], [2, 2]), ...turned("Pin", [0, 1.99995], [1, 4.99995])];
+  near(volume("cut", "Block", "Pin", ...graze), 32 - Math.PI * 0.00005);
+  t.mock.method(Solid.prototype, "cut", function (this: Solid) { return this.clone(); });
+  refused("cut", graze, "Block", "Pin", /did not produce one valid solid of the expected volume/);
+});
+
+test("a tool too small to measure against the part is refused by all three, and both solids stay", (t) => {
+  // A 1,000 in cube (1e9 cu in) and a 0.1 x 0.1 x 0.001 in chip that enters it by 0.000005 in: they share 5e-8 cu in,
+  // and 1e9 + 5e-8 is 1e9 in the computer's numbers.
+  const chip = [...block("Cube", [-500, -500], [500, 500], 1000), ...block("Chip", [0, 499.999995], [0.1, 500.000995], 0.1)];
+  t.mock.method(Solid.prototype, "cut", function (this: Solid) { return this.clone(); });
+  for (const op of ["cut", "join", "intersect"]) refused(op, chip, "Cube", "Chip", /too small beside the other to check/);
+});
+
+test("a 1/8 in pin in a 96 x 48 x 1 in top: cut, join and intersect all work", () => {
+  const top = [...block("Top", [-48, 0], [48, 1], 48), ...turned("Pin", [0, 0.5], [0.0625, 1.5])]; // half in, half out: pi / 256 x 1/2 each
+  const half = Math.PI / 512;
+  near(volume("cut", "Top", "Pin", ...top), 4608 - half);
+  near(volume("join", "Top", "Pin", ...top), 4608 + half);
+  near(volume("intersect", "Top", "Pin", ...top), half);
+  const buried = [...block("Top", [-48, 0], [48, 1], 48), ...turned("Pin", [0, 0.25], [0.0625, 0.75])];
+  near(volume("join", "Top", "Pin", ...buried), 4608); // wholly inside, so nothing is added
+});
+
 test("a kernel failure names the step and the tool", (t) => {
   t.mock.method(Solid.prototype, "cut", () => { throw new Error("synthetic cut failure"); });
   refused("cut", pinned, "Block", "Pin", /\(combine\): the modeller could not cut Pin \(synthetic cut failure\)/);

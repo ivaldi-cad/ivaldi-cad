@@ -165,10 +165,12 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const steps = sent?.drawn ?? [];
   const tool = combine && steps.find((step) => step.name === combine.tool);
   const combined = combine && current ? solidResult(steps, current.parts, combine) : undefined;
-  const combineOK = !!(verifiedPreview && current && combine && tool && isReplayStep(tool) && combined?.status === "ok"
+  // The solid that ends up holding the result: the target, or the one a later step made it part of.
+  const holder = combine && current?.parts.find((part) => isModelled(part) && [part, ...(part.consumed ?? [])].some((h) => h.name === combine.into));
+  const combineOK = !!(holder && holder.mesh.indices?.length && verifiedPreview && current && combine && tool && isReplayStep(tool) && combined?.status === "ok"
     && solidResult(steps, current.parts, tool)?.status === "ok"
     && !current.parts.some((part) => isModelled(part) && part.name === combine.tool));
-  const combineError = combine && !combineOK && current ? current.error || combined?.message || "The Combine result could not be verified." : "";
+  const combineError = combine && !combineOK && current ? current.error || combined?.message || "The new Combine result could not be checked." : "";
   // Keep the last committed mesh while a preview builds or is refused.
   const refusedShell = preview?.kind === "shell" && (!verifiedPreview ||
     solidResult(sent?.drawn ?? [], current?.parts ?? [], preview)?.status !== "ok");
