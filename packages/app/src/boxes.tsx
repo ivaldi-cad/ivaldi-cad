@@ -23,6 +23,11 @@ export const drawnInches = (value: number | string): string => typeof value === 
 
 export const inches = typedInches;
 
+/** Use the same refusal colours in editors outside the plate panel. */
+export const invalidSize = (bad: boolean) => bad
+  ? { "aria-invalid": "true" as const, style: { borderColor: "var(--bad)", background: "var(--badbg)" } }
+  : {};
+
 export type Texts = Record<string, string>;
 /** Text typed in a box and not read yet, by the box's key; and each box's refusal, by the same key (QA CODE-02). */
 export interface Boxes { typed: Texts; bad: Texts }
@@ -59,7 +64,7 @@ export function sizeBox<T extends Boxes>(b: T, update: Update<T>, key: string, n
   const bad = b.bad[key];
   const shown = typeof now === "string" ? now : editableInches(now);
   return (
-    <input aria-label={label} class={bad ? "num bad" : "num"} aria-invalid={bad ? "true" : undefined} value={b.typed[key] ?? shown}
+    <input aria-label={label} class={bad ? "num bad" : "num"} {...invalidSize(!!bad)} value={b.typed[key] ?? shown}
       onInput={(e) => { const t = (e.target as HTMLInputElement).value; update((x) => ({ ...x, typed: { ...x.typed, [key]: t }, bad: without(x.bad, (k) => k === key) })); }}
       onChange={(e) => {
         const t = (e.target as HTMLInputElement).value;

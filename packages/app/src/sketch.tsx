@@ -173,6 +173,8 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
   const pat = ed.pat;
   const setPat = (p: Pattern) => setEd((e) => prune({ ...e, pat: p }));
   const said = refusals(ed);
+  const badCount = (n: number) => !Number.isInteger(n) || n < 1;
+  if (plate.holes?.length && (badCount(pat.n) || (pat.kind === "grid" && badCount(pat.m)))) said.push("Type a whole number of holes or rows, at least 1.");
   const holes = plate.holes ?? [], slots = plate.slots ?? [], notches = plate.notches ?? [];
   const isWood = STOCK.get(plate.stock)?.kind === "wood";
   // A plate drawn corner by corner (END-RESULT B9): its width and height are how far its corners reach.
@@ -282,8 +284,8 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
           <select aria-label="Pattern" value={pat.kind} onChange={(e) => setPat({ ...pat, kind: (e.target as HTMLSelectElement).value as Pattern["kind"] })}>
             <option value="across">a row across</option><option value="up">a row up</option><option value="grid">a grid</option><option value="circle">a bolt circle</option>
           </select>
-          <input aria-label="How many" class="num" type="number" min={1} step={1} value={pat.n} onInput={(e) => setPat({ ...pat, n: Number((e.target as HTMLInputElement).value) })} />
-          {pat.kind === "grid" && <><span>by</span><input aria-label="Rows" class="num" type="number" min={1} step={1} value={pat.m} onInput={(e) => setPat({ ...pat, m: Number((e.target as HTMLInputElement).value) })} /></>}
+          <input aria-label="How many" aria-invalid={badCount(pat.n) || undefined} class="num" type="number" min={1} step={1} value={pat.n} onInput={(e) => setPat({ ...pat, n: Number((e.target as HTMLInputElement).value) })} />
+          {pat.kind === "grid" && <><span>by</span><input aria-label="Rows" aria-invalid={badCount(pat.m) || undefined} class="num" type="number" min={1} step={1} value={pat.m} onInput={(e) => setPat({ ...pat, m: Number((e.target as HTMLInputElement).value) })} /></>}
           {pat.kind === "circle"
             ? <><span>on a</span>{box("pdia", pat.dia, (dia) => setPat({ ...pat, dia }), "Bolt circle diameter")}<span>circle</span></>
             : <><span>every</span>{box("ps", pat.s, (s) => setPat({ ...pat, s }), "Spacing")}</>}

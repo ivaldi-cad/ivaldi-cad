@@ -48,7 +48,8 @@ export function decimal(inches: number): string {
 /** Cut-list form: "80-5/8 [80.6414]" when not a sixteenth, else "80-5/8". */
 export function fractionWithDecimal(inches: number): string {
   const rounded = fraction(inches);
-  return rounded === "?" || decimal(inches) === decimal(toSixteenths(inches) / 16) ? rounded : `${rounded} [${decimal(inches)}]`;
+  const exact = decimal(inches);
+  return rounded === "?" || Number.isInteger(Number(exact) * 16) ? rounded : `${rounded} [${exact}]`;
 }
 
 /**
@@ -94,8 +95,9 @@ export function typedSize(text: string, label = ""): number | string {
       .replace(/(?<![\d.])\.(?=\d)/g, "0.").replace(/(\d)\.(?=$|\s)/g, "$1");
     n = evalFormula(formula, {});
   }
-  if (!Number.isFinite(n)) throw new Refusal(`${label}${t} is not a size. Type a number or fraction in inches.`);
-  return Number(decimal(n));
+  const kept = Number(decimal(n));
+  if (!Number.isFinite(kept)) throw new Refusal(`${label}${t} is not a size. Type a number or fraction in inches.`);
+  return kept;
 }
 
 /** Fields without named dependencies take numbers only. */

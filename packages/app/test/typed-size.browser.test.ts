@@ -1,0 +1,179 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { chromium, type Browser, type Page } from "playwright";
+
+// Mount the actual editors with synthetic data. The three-way test exercises the full app and save.
+let browser: Browser, script: string;
+before(async () => {
+  const bundle = await build({ bundle: true, write: false, jsx: "automatic", jsxImportSource: "preact",
+    stdin: { resolveDir: import.meta.dirname, loader: "tsx", contents: `
+      import { render } from "preact";
+      import { useState } from "preact/hooks";
+      import { Sketch, PATTERN, newPlate } from "../src/sketch.tsx";
+      import { Sketcher, startSketch } from "../src/sketcher.tsx";
+      import { Members, newMember, newFrame } from "../src/member.tsx";
+      import { SizesTable } from "../src/sizes.tsx";
+      import { Params } from "../src/params.tsx";
+      import { StepsPanel } from "../src/panels/steps.tsx";
+      import { SolidDialog } from "../src/solids/solids.tsx";
+      import { editor } from "../src/boxes.tsx";
+      const common = { saved: [], drawn: [], others: [], members: [], plates: [], resolveDrawing: x => x,
+        form: { by: "", why: "", whom: {} }, frameMade: { ms: [], why: "" } };
+      const params = { w: 12.123456 };
+      function Form({ kind }) {
+        const [ed, setEd] = useState(() => ({ ...editor(null, () => kind === "frame" ? newFrame(1, 0) :
+          kind === "member" ? newMember(1, 0) : { ...newPlate(1, 0), w: params.w }), pat: PATTERN }));
+        const [draft, setDraft] = useState({});
+        const [design, setDesign] = useState({ params: {}, sizes: [{ name: "W", value: 12 }] });
+        const [sketch, setSketch] = useState(() => startSketch("Drawing"));
+        const [preview, setPreview] = useState({ kind, name: "Feature", distance: 1, angle: 90, depth: "through",
+          sketch: "Drawing", into: "Base", thickness: 1, r: 1, d: 1 });
+        window.result = { ed, draft, design, sketch, preview };
+        if (kind === "plate") return <Sketch {...common} ed={ed} setEd={setEd}/>;
+        if (kind === "member") return <Members {...common} ed={ed} setEd={setEd}/>;
+        if (kind === "frame") return <Members {...common} frame={ed} setFrame={setEd}/>;
+        if (kind === "sizes") return <SizesTable design={design} onChange={setDesign}/>;
+        if (kind === "params") return <Params {...common} info={{id:"plate",params:[{name:"w",label:"Width",kind:"inches",about:""}]}}
+          params={params} draft={draft} setDraft={setDraft}/>;
+        if (kind === "section") return <StepsPanel s={{steps:[], measure:{box:[],volume:1,area:1}}} onSection={setDraft}/>;
+        if (kind === "drawing") return <Sketcher {...common} sketches={[sketch]} viewportHost={{current:null}} onPut={(_,s)=>setSketch(s)}/>;
+        const seed = {...sketch, items: {o1:{circle:"p1",d:1}}};
+        return <SolidDialog preview={preview} c={{ drawn:[seed], sketches:[seed], setPreview,
+          modelled:{pending:true, previewParts:[], setInvalidHole:()=>{}} }}/>;
+      }
+      window.show = kind => render(<Form key={kind} kind={kind}/>, document.body);
+    ` } });
+  script = bundle.outputFiles[0]!.text;
+  browser = await chromium.launch();
+});
+after(async () => browser?.close());
+
+async function open(kind: string) {
+  const p = await browser.newPage();
+  p.setDefaultTimeout(4000);
+  p.on("pageerror", e => console.error(e.message));
+  await p.addScriptTag({ content: script });
+  await show(p, kind);
+  return p;
+}
+const show = (p: Page, kind: string) => p.evaluate(k => (window as any).show(k), kind);
+const box = (p: Page, label: string) => p.getByLabel(label, { exact: true });
+async function reject(p: Page, label: string, action = "blur", text = "12.12345") {
+  const input = box(p, label);
+  await input.fill(text);
+  if (action === "blur") await input.blur();
+  else if (action === "lock") await p.getByText("Add lock", { exact: true }).click();
+  else await input.press("Enter");
+  assert.equal(await input.inputValue(), text, label);
+  assert.equal(await input.getAttribute("aria-invalid"), "true", label);
+  assert.match(await p.locator("body").innerText(), text === "2.5" ? /whole/i : /too many decimal places. Type at most four/, label);
+}
+async function check(p: Page, ...labels: string[]) {
+  for (const label of labels) {
+    const input = box(p, label);
+    await reject(p, label);
+    await input.fill("3/8");
+    await input.blur();
+    assert.notEqual(await input.getAttribute("aria-invalid"), "true", label);
+  }
+}
+
+test("Part of E16: plate, corners, cuts and hole patterns", async () => {
+  const p = await open("plate");
+  await box(p, "Width").press("Enter");
+  await box(p, "Height").fill("10 / 3");
+  await box(p, "Height").blur();
+  assert.equal(await p.evaluate(() => (window as any).result.ed.item.w), 12.123456);
+  assert.equal(await box(p, "Height").inputValue(), "3-5/16 [3.3333]");
+  await check(p, "Width", "Height", "Corner radius", "Corner X", "Corner Y", "Corner Z");
+  await box(p, "Corners").selectOption("chamfer");
+  await check(p, "Chamfer");
+  await box(p, "Corners").selectOption("round");
+  await p.getByText("Add a hole", { exact: true }).click();
+  await box(p, "Pattern").selectOption("grid");
+  await check(p, "Hole 1 x", "Hole 1 y", "Hole 1 size", "Spacing", "Row spacing");
+  for (const label of ["How many", "Rows"]) {
+    await reject(p, label, "blur", "2.5");
+    await box(p, label).fill("2");
+  }
+  await box(p, "Pattern").selectOption("circle");
+  await check(p, "Bolt circle diameter");
+  await p.getByText("Add a slot", { exact: true }).click();
+  await check(p, "Slot 1 x", "Slot 1 y", "Slot 1 length", "Slot 1 width");
+  await p.getByText("Add a notch", { exact: true }).click();
+  await check(p, "Notch 1 at", "Notch 1 width", "Notch 1 depth");
+  await box(p, "Shape").selectOption("corners");
+  await check(p, "Corner 1 x", "Corner 1 y", "Corner 1 radius");
+  await p.close();
+});
+
+test("Part of E16: member endpoints and frame", async () => {
+  const p = await open("member");
+  await check(p, "From X", "From Y", "From Z", "To X", "To Y", "To Z");
+  await show(p, "frame");
+  await check(p, "Frame width", "Frame height", "Frame corner X", "Frame corner Y", "Frame corner Z");
+  await p.close();
+});
+
+test("Part of E16: template setting, named size and section height", async () => {
+  const p = await open("params");
+  for (const [kind, label] of Object.entries({ params: "Width", sizes: "Value of W", section: "Section height in inches" })) {
+    await show(p, kind);
+    await reject(p, label);
+    const input = box(p, label);
+    await input.fill("10 / 3");
+    await input.blur();
+    assert.equal(await input.inputValue(), "3-5/16 [3.3333]");
+  }
+  await p.close();
+});
+
+test("Part of E16: sketch lock, picked dimension, line, circle and rectangle", async () => {
+  const p = await open("drawing");
+  await box(p, "Lock kind").selectOption("size");
+  await box(p, "Lock on").fill("l1");
+  await reject(p, "Lock value", "lock");
+  await box(p, "Lock kind").selectOption("angle");
+  await box(p, "Lock on").fill("l1 l2");
+  await reject(p, "Lock value", "lock");
+  await box(p, "Lock kind").selectOption("across");
+  await box(p, "Lock on").fill("p1 p2");
+  await box(p, "Lock value").fill("-10 / 3");
+  await p.getByText("Add lock", { exact: true }).click();
+  assert.match(await p.locator(".locks").innerText(), /-3.3333/);
+  await p.getByText("Size", { exact: true }).click();
+  await p.locator('[data-item="l1"]').dispatchEvent("click");
+  await reject(p, "Size value", "enter");
+  for (const tool of ["Line", "Circle", "Rectangle"]) {
+    await p.getByText(tool, { exact: true }).click();
+    await p.locator('[data-point="p1"]').dispatchEvent("click");
+    await reject(p, "Size while drawing", "enter", tool === "Rectangle" ? "3 12.12345" : "12.12345");
+    const size = box(p, "Size while drawing");
+    await size.fill(tool === "Rectangle" ? "10 / 3, 2" : "10 / 3");
+    await size.press("Enter");
+    assert.equal(await size.count(), 0);
+    assert.match(await p.locator(".locks").innerText(), /3.3333/);
+  }
+  await p.close();
+});
+
+test("Part of E16: solid distance, angle, edge finishes, shell, hole depth, row and mirror", async () => {
+  const p = await open("extrude");
+  for (const [kind, label] of Object.entries({ extrude: "Distance", revolve: "Angle", fillet: "Radius", chamfer: "Distance", shell: "Wall thickness", hole: "Depth" })) {
+    await show(p, kind);
+    await reject(p, label);
+    await box(p, label).fill("10 / 3");
+    await box(p, label).blur();
+    assert.equal(await box(p, label).inputValue(), "3.3333");
+  }
+  await box(p, "Depth").fill("through");
+  await box(p, "Row").check();
+  await reject(p, "Count", "blur", "2.5");
+  await box(p, "Count").fill("2");
+  await reject(p, "Spacing (in)");
+  await box(p, "Row").uncheck();
+  await box(p, "Mirror").check();
+  await reject(p, "Offset (in)");
+  await p.close();
+});
