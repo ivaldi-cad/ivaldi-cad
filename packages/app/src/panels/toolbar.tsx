@@ -1,5 +1,5 @@
 import type { Ctx } from "../state.tsx";
-import { GROUPS, TOOLS, readout } from "./tools.tsx";
+import { GROUPS, TOOLS } from "./tools.tsx";
 
 export function Toolbar({ c }: { c: Ctx }) {
   return (
@@ -10,7 +10,6 @@ export function Toolbar({ c }: { c: Ctx }) {
             <span class="label">{g}</span>
           </div>
         ))}
-        {readout(c)}
       </div>
   );
 }

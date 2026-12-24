@@ -18,7 +18,7 @@ const EXTRA = { Finished: "finished", "Test heavy": "heavy", Hard: "hard" };
 /** One step file. Throws, naming the file and line, on anything it cannot read. */
 export function readStep(name, text) {
   const step = { jobs: [], open: [] };
-  for (const [i, line] of text.split("\n").entries()) {
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
     const bad = (why) => { throw new Error(`docs/steps/${name}.md line ${i + 1}: ${why}`); };
     let m;
     if (i === 0) {
@@ -42,7 +42,7 @@ export function readStep(name, text) {
 export function readPlan(text, files) {
   const plan = { goal: "", start: [], rules: [], stages: [], lanes: [], lost: [] };
   let stage, milestone, list, part = "";
-  for (const [i, line] of text.split("\n").entries()) {
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
     const bad = (why) => { throw new Error(`PLAN.md line ${i + 1}: ${why}`); };
     let m;
     if (/^# Reference/.test(line)) break;
@@ -113,7 +113,7 @@ export function progress(steps, day) {
 export function countJobs(text, plan) {
   const count = { today: 0, ...Object.fromEntries(plan.stages.map((s) => [s.name, 0])), parked: 0, aspirational: 0, "not needed": 0 };
   const at = Object.fromEntries(plan.stages.flatMap((s) => s.milestones.flatMap((m) => m.steps.map((t) => [t.n, { ...t, stage: s.name }]))));
-  for (const [, job, where] of text.matchAll(/^\| (.+?) \| .+ \| (.+?) \|$/gm)) {
+  for (const [, job, where] of text.replaceAll("\r\n", "\n").matchAll(/^\| (.+?) \| .+ \| (.+?) \|$/gm)) {
     if (job === "Job" || job === "---") continue;
     if (where === "today") count.today++;
     else if (/^not needed: \S/.test(where)) count["not needed"]++;
@@ -131,7 +131,7 @@ export function readErrors(files, plan) {
   const steps = Object.fromEntries(stepsOf(plan).map((s) => [s.n, s]));
   return Object.entries(files).map(([name, text]) => {
     const bad = (why) => { throw new Error(`docs/errors/${name}.md: ${why}`); };
-    const [head, ...rest] = text.split("\n"), m = head.match(/^# (E\d+) (.+)/), e = {};
+    const [head, ...rest] = text.split(/\r?\n/), m = head.match(/^# (E\d+) (.+)/), e = {};
     if (m?.[1] !== name) bad(`the first line is # ${name} <what goes wrong>`);
     e.n = m[1]; e.name = m[2];
     for (const line of rest) {

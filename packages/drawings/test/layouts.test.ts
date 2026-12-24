@@ -6,14 +6,14 @@ import { TEMPLATES } from "@gerarden-cad/core";
 import { BED_COVER, CONSOLE_COVER, CONSOLE_COVER_IMAGE, COVER_IMAGE, SCRATCH_TEMPLATE, SET_TEMPLATES, coverImage, coverStyle, hasShopSet, setLayout } from "@gerarden-cad/drawings";
 
 test("the templates with a shop drawing set are the ones with a layout, each a template a design can use", () => {
-  assert.deepEqual(SET_TEMPLATES, ["bed.picket@1", "case.console@1", "case.bar@1", "table.conference@1", "table.leg@1"]);
+  assert.deepEqual(SET_TEMPLATES, ["bed.picket@1", "bed.platform@1", "case.console@1", "case.bar@1", "table.conference@1", "table.leg@1"]);
   for (const id of SET_TEMPLATES) {
     assert.ok(TEMPLATES[id], `${id} is a template`);
     assert.ok(setLayout(id), `${id} has a layout`);
     assert.ok(hasShopSet(id));
   }
   assert.ok(hasShopSet(SCRATCH_TEMPLATE));
-  for (const id of ["bed.platform@1", "case.cabinet@1", "wall.panel@1", "nope@1"]) {
+  for (const id of ["case.cabinet@1", "wall.panel@1", "nope@1"]) {
     assert.equal(setLayout(id), undefined, id);
     assert.equal(hasShopSet(id), false, id);
   }
@@ -21,7 +21,7 @@ test("the templates with a shop drawing set are the ones with a layout, each a t
 
 test("the word after PER on the cut list, by template", () => {
   const per = Object.fromEntries(SET_TEMPLATES.map((id) => [id, setLayout(id)!.per]));
-  assert.deepEqual(per, { "bed.picket@1": "BED", "case.console@1": "CONSOLE", "case.bar@1": "BAR", "table.conference@1": "TABLE", "table.leg@1": "TABLE" });
+  assert.deepEqual(per, { "bed.picket@1": "BED", "bed.platform@1": "BED", "case.console@1": "CONSOLE", "case.bar@1": "BAR", "table.conference@1": "TABLE", "table.leg@1": "TABLE" });
 });
 
 test("case goods get the console cover and its picture's place; every other template the bed's", () => {

@@ -37,6 +37,9 @@ before(async () => {
 after(async () => { await browser?.close(); server?.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
 const shown = (p: Page) => p.locator(".view").getAttribute("data-shown").then(Number);
+/** An end table under the solids, where a test moves the Explode slider: it is off on a piece that does not come apart. */
+const table = server_.designs().find((d) => d.name.startsWith("End table"))!.design as Design;
+const TABLE = { template: table.template, params: table.params }, TABLE_PARTS = buildModel(table).shown.length;
 
 // Geometry interaction tests need the desktop CSS layout, but not a full-resolution
 // framebuffer. Keep real WebGL and pointer hit testing while reducing SwiftShader work.
@@ -662,7 +665,7 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
     const trace = solidsTrace(t, `C4 rollback: ${transition}`);
     const profile = T.rectangle(T.newSketch("Profile", "top", [0, 0, 0]), [0, 0], [2, 3]).sketch;
     const design = { schema: SCHEMA, customer: "Synthetic", job: "Solids", item: "Rollback probe", version: "v1",
-      qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [
+      qty: 1, ...TABLE, overrides: [], drawn: [
         profile, { kind: "extrude", name: "Block", sketch: profile.name, distance: 4 },
         { kind: "fillet", name: "Rounded", into: "Block", edges: { straightAxis: "Z" }, r: 0.5 },
       ],
@@ -713,7 +716,7 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
       // A built Timeline row can arrive before its mesh and idle renderer warmup.
       await volume("23.14");
       trace.step("wait for shown probe and renderer warmup");
-      await view.and(p.locator('[data-shown="1"][data-quick-ready="yes"]')).waitFor();
+      await view.and(p.locator(`[data-shown="${TABLE_PARTS + 1}"][data-quick-ready="yes"]`)).waitFor();
       if (transition === "cancel after opening from rollback") {
         trace.step("move rollback marker to the extrusion");
         await marker.selectOption("2");
@@ -760,9 +763,9 @@ for (const transition of ["cancel after opening from rollback", "move rollback w
       trace.step("verify settled rollback requests, viewport and Explode amount");
       await p.waitForTimeout(350); // Beyond the request debounce.
       assert.deepEqual(markers, startedRolled ? [undefined, 2, undefined] : [undefined, 2]);
-      assert.equal(await shown(p), 1);
+      assert.equal(await shown(p), TABLE_PARTS + 1);
       assert.equal(await apart.inputValue(), "0.47");
-      assert.ok((await losses.jsonValue()).every((count) => count === "1"));
+      assert.ok((await losses.jsonValue()).every((count) => count === String(TABLE_PARTS + 1)));
       assert.equal(await selectedDesign.textContent(), "Rollback probe.json (opened)");
     } catch (error) {
       trace.reportFailure();
@@ -1072,7 +1075,7 @@ test("C4 edge finishes preview, edit, roll back and reopen through Save", async 
     { kind: "chamfer", name: "Suppressed bevel", into: "Block", edges: { straightAxis: "Y" }, d: 0.125, off: true },
   ];
   const design = { schema: SCHEMA, customer: "Synthetic", job: "Solids", item: "Edge finishes", version: "v1",
-    qty: 1, template: "blank@1", params: {}, overrides: [], drawn };
+    qty: 1, ...TABLE, overrides: [], drawn };
   const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
   const row = (name: string, state?: string) => p.locator(`.timeline [data-step="${name}"]${state ? `[data-state="${state}"]` : ""}`);
   const volume = (part: string, n: string) => p.locator("[data-modelled]").filter({ hasText: `${part}: ${n} cu in` }).waitFor();
@@ -1139,7 +1142,7 @@ test("C4 edge finishes preview, edit, roll back and reopen through Save", async 
     await p.waitForTimeout(300); // Beyond the solids request debounce.
     assert.equal(posts.length, beforeOK);
     assert.equal(await apart.inputValue(), "0.47");
-    assert.equal(await shown(p), 3);
+    assert.equal(await shown(p), TABLE_PARTS + 3);
     await row("Fillet 1", "built").click();
     await ok("Fillet").click();
     await fillet.waitFor({ state: "hidden" });
@@ -1652,7 +1655,7 @@ test("C8 restores the repair of a saved broken Hole revision and reopens its suc
     }
   } finally {
     await new Promise<void>((resolve, reject) => editingServer.close((error) => error ? reject(error) : resolve()));
-    fs.rmSync(profile, { recursive: true, force: true });
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
   assert.equal(editingServer.listening, false);
   phase("editing listener closed");
@@ -1682,7 +1685,7 @@ test("Timeline waits for current committed replay and recovers after unavailable
   const profile = T.rectangle(T.newSketch("Profile", "front", [0, 0, 0]), [0, 0], [2, 3]).sketch;
   const spare = T.newSketch("Spare", "front", [0, 0, 0]);
   const design = { schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Replay probe", version: "v1", qty: 1,
-    template: "blank@1", params: {}, overrides: [], drawn: [
+    ...TABLE, overrides: [], drawn: [
       profile, { kind: "extrude", name: "Block", sketch: profile.name, distance: 1 }, spare,
     ] };
   const result = (volume: number) => ({ ok: true, solids: [{ name: "Block", volume, weightLb: 3,
@@ -1754,16 +1757,16 @@ test("Timeline waits for current committed replay and recovers after unavailable
     await readout.filter({ hasText: "18.00 cu in" }).waitFor();
     assert.equal(await row.getAttribute("data-state"), "built"); // still the committed 1-inch step
     assert.match((await row.getAttribute("title"))!, /Profile 1 away/);
-    assert.equal(await shown(page), 1);
+    assert.equal(await shown(page), TABLE_PARTS + 1);
 
-    const losses = await view.evaluateHandle((el) => {
+    const losses = await view.evaluateHandle((el, count) => {
       const changes: string[] = [];
       new MutationObserver((records) => {
-        if (records.some((r) => r.type === "attributes" && r.oldValue !== "1") || el.getAttribute("data-shown") !== "1") changes.push("mesh");
+        if (records.some((r) => r.type === "attributes" && r.oldValue !== count) || el.getAttribute("data-shown") !== count) changes.push("mesh");
         if (records.some((r) => [...r.removedNodes].some((n) => n instanceof Element && n.matches("[data-modelled]")))) changes.push("readout");
       }).observe(el, { attributes: true, attributeFilter: ["data-shown"], attributeOldValue: true, childList: true });
       return changes;
-    });
+    }, String(TABLE_PARTS + 1));
     const beforeOK = posts.length;
     await ok.click();
     await row.and(page.locator(".built")).waitFor();
@@ -1781,7 +1784,7 @@ test("Timeline waits for current committed replay and recovers after unavailable
     await page.waitForTimeout(450);
     assert.equal(posts.length, beforeOK);
     assert.equal(await apart.inputValue(), "0.47");
-    assert.equal(await shown(page), 1);
+    assert.equal(await shown(page), TABLE_PARTS + 1);
     assert.deepEqual(await losses.jsonValue(), []);
     assert.match((await readout.textContent())!, /18.00 cu in/);
     assert.equal(await row.getAttribute("data-state"), "built");
