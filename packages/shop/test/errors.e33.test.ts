@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fusion from "../../core/src/bends-fusion.json" with { type: "json" };
-import { buildDesign, cutList, flangePart, loadBendTable, SCHEMA } from "@gerarden-cad/core";
+import { buildDesign, cutList, flangePart, loadBendTable, SCHEMA, type SheetPart } from "@gerarden-cad/core";
 import { cutListCSV } from "../src/lists.ts";
 import { laserPack } from "../src/laser.ts";
 
@@ -26,7 +26,7 @@ test("Part of E33: two bent parts of two sizes, two of each, show their own flat
     const flats: [string, number, number][] = [["Big", 12, 6 + big - 0.107694], ["Small", 10, 5 + 1.5 - 0.107694]];
     assert.equal(pack.files.length, 2, "one laser file each");
     for (const [name, w, h] of flats) {
-      const flat = parts.find((p) => p.where === name)!.sheetMetal!.flat;
+      const flat = (parts.find((p) => p.where === name) as SheetPart).sheetMetal!.flat;
       near(flat.w, w, `${name} width`);
       near(flat.h, h, `${name} length with a ${big} in flange on Big`);
       const file = pack.files.find((f) => f.name.startsWith(`${name} `))!;

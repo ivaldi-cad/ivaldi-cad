@@ -26,7 +26,7 @@ const parts = [
   { kind: "plate", name: "Top", stock: "sheet 11ga", plane: "top", at: [0, 0, 0.1196], w: 8, h: 4 },
   { kind: "member", name: "Leg", stock: "tube 2x2 11ga", from: [10, 1, 0.1196], to: [10, 1, 12] },
 ];
-const moved = (d: Design, by: number) => d.drawn!.map((s) => (s.kind === "plate" ? { ...s, at: [s.at[0] + by, s.at[1], s.at[2]] } : s));
+const moved = (d: Design, by: number) => d.drawn!.map((s) => (s.kind === "plate" && "at" in s ? { ...s, at: [s.at[0] + by, s.at[1], s.at[2]] } : s));
 const size = (saved: string) => fs.statSync(path.join(data, saved)).size;
 const entries = () => readJournal("Shop Stock Bloat").entries;
 
