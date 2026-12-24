@@ -1,0 +1,106 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Members every cut turn and stock",
+  "version": "v1",
+  "qty": 1,
+  "template": "blank@1",
+  "params": {},
+  "overrides": [],
+  "drawn": [
+    {
+      "kind": "member",
+      "name": "Mitred rail",
+      "stock": "tube 2x1 14ga",
+      "from": [
+        0,
+        0,
+        10
+      ],
+      "to": [
+        30,
+        0,
+        10
+      ],
+      "ends": [
+        "45 long top",
+        "45 long bottom"
+      ],
+      "turn": 90,
+      "finish": "black-matte",
+      "assembly": "Frame"
+    },
+    {
+      "kind": "member",
+      "name": "Side mitres",
+      "stock": "tube 2x2 11ga",
+      "from": [
+        0,
+        10,
+        10
+      ],
+      "to": [
+        30,
+        10,
+        10
+      ],
+      "ends": [
+        "45 long left",
+        "45 long right"
+      ],
+      "turn": 180
+    },
+    {
+      "kind": "member",
+      "name": "Post",
+      "stock": "angle 1x1x1/8",
+      "from": [
+        0,
+        20,
+        0
+      ],
+      "to": [
+        0,
+        20,
+        24
+      ],
+      "ends": [
+        "square",
+        "square"
+      ],
+      "turn": 270
+    },
+    {
+      "kind": "member",
+      "name": "Brace",
+      "stock": "strap 1/8x1.5",
+      "from": [
+        0,
+        30,
+        0
+      ],
+      "to": [
+        18,
+        30,
+        24
+      ]
+    },
+    {
+      "kind": "member",
+      "name": "Runner",
+      "stock": "channel 2x1x1/8",
+      "from": [
+        0,
+        40,
+        5
+      ],
+      "to": [
+        0,
+        70,
+        5
+      ],
+      "turn": 0
+    }
+  ]
+}
