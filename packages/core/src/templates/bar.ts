@@ -28,7 +28,7 @@
 // to bars": the fridge opening and freezer bay, Dave 2026-11-10 and 2026-11-11;
 // "Ask per job": the fridge make and model), case-goods-common.md through
 // case-goods.ts; golden: Client C's wet bar v8 (goldens/bars/).
-import { Refusal, type Build, type CustomerNotes } from "../design.ts";
+import { Refusal, type Build, type CustomerNotes, type Override } from "../design.ts";
 import { v } from "../constants.ts";
 import { decimal, fraction } from "../units.ts";
 import { OUTLINES, checkOutline, type Outline, type P2, type Seg } from "../outlines.ts";
@@ -233,9 +233,9 @@ function ventedBack(w: number, h: number): Outline {
   return o;
 }
 
-export function build(params: Record<string, unknown>): Build {
+export function build(params: Record<string, unknown>, saved: readonly Override[] = []): Build {
   const { caseParams, appliances } = readBar(params);
-  const c = buildCase(caseParams);
+  const c = buildCase(caseParams, saved);
   const choices: string[] = [];
   if (params.top_flush_ends === true) choices.push(`the top flush with the legs at the ends (R31 puts it 1" past them)`);
   if (params.no_toe === true) choices.push(`every bottom rail on the floor, no toe (R32 sets them 2" up)`);

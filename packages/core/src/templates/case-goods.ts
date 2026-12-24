@@ -37,7 +37,7 @@
 // Z up with the floor at Z = 0 (R83).
 import { SLIDE_BLANKS, v } from "../constants.ts";
 import { decimal, fraction, fractionWithDecimal } from "../units.ts";
-import { Refusal } from "../design.ts";
+import { Refusal, type Override } from "../design.ts";
 import { cross, localSize, placement, toWorld, worldBox, type Box, type EndCut, type Finish, type ItemBody, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { TOP_FOR_PANEL, TOPS_FOR_PANEL, TOP_WOODS as ALL_TOPS, isButcherBlock, slabRefusal, stock } from "../stock.ts";
 import { OUTLINES } from "../outlines.ts";
@@ -974,35 +974,46 @@ function readHutch(x: unknown, C: CarcassParams, f: Frame): HutchSpec {
   return { d, h, shelves };
 }
 
+/** The carrier rail's name, as tube() below gives it, for a saved move that names it. */
+const carrierName = (f: Frame) => `1x1 Hutch Carrier Rail (under the hutch front posts) ${decimal(f.ix1 - f.ix0)}`;
+
+/** The hutch's carrier rail would run into something in the base (step 2.26). least: the shallowest hutch this case takes. */
+class HutchClash extends Refusal {
+  readonly least: number;
+  constructor(message: string, least: number) { super(message); this.least = least; }
+}
+
 /**
- * The hutch's 1x1 carrier rail runs the whole width of the base at the sinks' height (step 2.26): refused where it would run into
- * a sink or a gusset moved to clear one, with the hutch depths that work, or the sink places (and depth) when no depth alone does. The rail has
- * from the front gussets' back (behind) to the back gussets' front (backLine).
+ * What to do about a hutch clash: the hutch depths that work, or the sink places, or both, else a deeper case. Every 1/16 is
+ * tried by building the case, so a size named here is one the builder takes (a build is about 0.2 ms).
  */
-function hutchClearOf(hutch: HutchSpec, inBase: { what: string; box: Box }[], sinks: { bay: number; d: number; y: number }[], D: number, behind: number, backLine: number): void {
-  const near = 1e-9; // CAD: tolerance
-  const up = (n: number) => Math.ceil(n * 16 - near) / 16, down = (n: number) => Math.floor(n * 16 + near) / 16; // CAD: rounding, to the 1/16
-  const rail = D - hutch.d, hit = inBase.find(({ box: [, , front, back] }) => rail < back - near && front < rail + 1 - near);
-  if (!hit) return;
-  // Sizes to the 1/16, rounded inward so that each one named does work.
-  const range = (lo: number, hi: number) => { const a = up(lo), b = down(hi); return a > b ? [] : [a === b ? `${fraction(a)}"` : `${fraction(a)}" to ${fraction(b)}"`]; };
-  const depths: string[] = [];
-  let from = behind;
-  for (const [a, b] of [...inBase.map(({ box: [, , front, back] }) => [front, back] as const).sort((p, q) => p[0] - q[0]), [backLine, backLine] as const]) {
-    depths.unshift(...range(D - (a - 1), D - from));
-    from = Math.max(from, b);
-  }
-  // A sink wholly behind the front gussets moves none of them, so in front of the rail or behind it is clear of everything.
-  const places = (r: number) => {
-    const at = sinks.map((s) => ({ bay: s.bay, at: [...range(behind + s.d / 2, r - s.d / 2), ...range(r + 1 + s.d / 2, backLine - s.d / 2)] }));
-    return at.every((s) => s.at.length) ? `ut the centre line ("y") of ${at.map((s) => `the sink in bay ${s.bay} at ${s.at.join(" or ")}`).join(", and ")}.` : undefined;
+function hutchFix(params: Record<string, unknown>, saved: readonly Override[], least: number): string {
+  const { D, hutch, bays } = params as { D: number; hutch: { d: number }; bays: { sink?: { y: number } }[] };
+  const works = (d: number, y?: number, bay?: number) => {
+    const moved = bays.map((b, i) => (b.sink && y !== undefined && (bay ?? i) === i ? { ...b, sink: { ...b.sink, y } } : b));
+    try {
+      const { parts } = make({ ...params, hutch: { ...hutch, d }, bays: moved }, saved, true);
+      return saved.every((o) => parts.some((p) => p.role === o.part || p.name === o.part)); // a saved move must keep its part
+    } catch (e) { if (e instanceof Refusal) return false; throw e; }
   };
-  // The shallowest hutch leaves a sink the most room.
-  const least = up(D - backLine + 1), here = places(rail), shallow = places(D - least);
-  const fix = depths.length ? `Make the hutch ${depths.join(" or ")} deep.` : here ? `P${here}`
-    : shallow ? `Make the hutch ${fraction(least)}" deep and p${shallow}`
-      : `No hutch depth clears it on a ${fraction(D)}" deep case: make the case deeper or pick a shallower sink.`;
-  throw new Refusal(`The hutch is ${fraction(hutch.d)}" deep, and its carrier rail would run into ${hit.what}: ${fix}`);
+  /** The sizes that work, as words: "5" to 6-1/8" or 20-7/8"". */
+  const sizes = (test: (n: number) => boolean) => {
+    const runs: [number, number][] = [], step = 1 / 16; // CAD: sizes are tried in sixteenths
+    for (let n = step; n <= D; n += step) if (test(n)) { const last = runs.at(-1); if (last && last[1] === n - step) last[1] = n; else runs.push([n, n]); }
+    return runs.map(([a, b]) => (a === b ? `${fraction(a)}"` : `${fraction(a)}" to ${fraction(b)}"`)).join(" or ");
+  };
+  const place = (d: number) => {
+    const withSink = bays.flatMap((b, i) => (b.sink ? [i] : []));
+    for (const i of withSink) { const at = sizes((y) => works(d, y, i)); if (at) return `ut the centre line ("y") of the sink in bay ${i + 1} at ${at}.`; }
+    const all = withSink.length > 1 && sizes((y) => works(d, y));
+    return all && `ut the centre line ("y") of every sink at ${all}.`;
+  };
+  const depths = sizes((d) => works(d));
+  if (depths) return `Make the hutch ${depths} deep.`;
+  const here = place(hutch.d);
+  if (here) return `P${here}`;
+  const both = place(least);
+  return both ? `Make the hutch ${fraction(least)}" deep and p${both}` : "No hutch depth or sink place was found that clears it: make the case deeper or pick a shallower sink.";
 }
 
 /** Shelf heights, each the shelf's top above the floor, between the floor and the underside of the top rail, lowest first. */
@@ -1264,9 +1275,17 @@ const dotV = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
  * Builds the case through chunk 5d: the carcass (5a), the bay stiles front and back, a door over each
  * bay that has one, drawers in each bay that has them (5c), the two side panels, and the interior (floor,
  * dividers, backer). `params` holds the carcass settings plus "bays", "side_panels", "back" and "dividers".
- * Shelves are to come.
+ * Shelves are to come. `saved`: the design's saved moves, so the hutch is judged where the parts end up.
  */
-export function build(params: Record<string, unknown>): Carcass {
+export function build(params: Record<string, unknown>, saved: readonly Override[] = []): Carcass {
+  try { return make(params, saved); } catch (e) {
+    if (!(e instanceof HutchClash)) throw e;
+    throw new Refusal(`${e.message}: ${hutchFix(params, saved, e.least)}`);
+  }
+}
+
+/** saved: the design's own moves, made after the build. trying: a size being tried for hutchFix, which must be clear of everything. */
+function make(params: Record<string, unknown>, saved: readonly Override[], trying = false): Carcass {
   const P = readCase(params);
   const C = readCarcass(P.carcass);
   let n = 0;
@@ -1698,7 +1717,7 @@ export function build(params: Record<string, unknown>): Carcass {
       const sinkBox = (i: number): Box => { const s = P.bays[i]!.sink!, [ox0, ox1] = openings[i]!, cx = (ox0 + ox1) / 2; return [cx - s.w / 2, cx + s.w / 2, s.y - s.d / 2, s.y + s.d / 2, f.fh - s.h, f.fh]; };
       const hits = (a: Box, b: Box) => a[0] < b[1] - 1e-9 && b[0] < a[1] - 1e-9 && a[2] < b[3] - 1e-9 && b[2] < a[3] - 1e-9;
       let moved = 0;
-      const inBase = sinkBays.map(({ i }) => ({ what: `the sink in bay ${i + 1}`, box: sinkBox(i) }));
+      const inBase: { what: string; box: Box; part?: Part }[] = sinkBays.map(({ i }) => ({ what: `the sink in bay ${i + 1}`, box: sinkBox(i) }));
       C.gusset_at.forEach((c, i) => {
         const front: Box = [c - G.w / 2, c + G.w / 2, fy0, behind, z0, z1];
         const hit = sinkBays.find(({ i: bi }) => hits(front, sinkBox(bi)));
@@ -1720,11 +1739,26 @@ export function build(params: Record<string, unknown>): Carcass {
           where: "Top gusset, side top rail beside the sink (moved off the front rail to clear it, Dave 2026-12-09; shop file, rotated slot)",
           place: side === "L" ? boxFrame(box, neg(AX.y), neg(AX.x)) : boxFrame(box, AX.y, AX.x) };
         parts.push(g);
-        inBase.push({ what: `the top gusset moved onto the ${side === "L" ? "left" : "right"} side rail to clear the sink in bay ${hit.i + 1}`, box });
+        inBase.push({ what: `the top gusset moved onto the ${side === "L" ? "left" : "right"} side rail to clear the sink in bay ${hit.i + 1}`, box, part: g });
         moved++;
       });
       if (moved) notes.push(`${moved} front gusset${moved === 1 ? "" : "s"} moved onto the side rails beside the sinks (Dave, 9 Dec, as the shop drew Client E's vanity): each as far back from the inside corner as it stood in from it.`);
-      if (P.hutch) hutchClearOf(P.hutch, inBase, sinkBays.map(({ b, i }) => ({ bay: i + 1, ...b.sink! })), C.D, behind, backLine);
+      if (P.hutch) {
+        // The hutch's 1x1 carrier rail runs the whole width of the base at the sinks' height (step 2.26). It is judged where the
+        // saved moves leave the parts. A clash with a part the design moves itself is left to the overlap check, as it always was.
+        const y0 = C.D - P.hutch.d, d = P.hutch.d, sixteenth = Math.abs(d * 16 - Math.round(d * 16)) < 1e-9; // CAD: tolerance
+        const own = (role: string, name: string) => saved.filter((o) => o.part === role || o.part === name);
+        const placed = (b: Box, moves: readonly Override[]) => moves.reduce((at, { move }) => at.map((n, k) => n + move[k >> 1]!) as unknown as Box, b);
+        const railMoves = own("hutch.carrier", carrierName(f)), rail = placed([f.ix0, f.ix1, y0, y0 + 1, f.zt, f.fh], railMoves);
+        const clash = inBase.find(({ box, part }) => {
+          const moves = part ? own(part.role, part.name) : [];
+          return hits(rail, placed(box, moves)) && (trying || !(railMoves.length || moves.length));
+        });
+        const least = Math.ceil((C.D - backLine + 1) * 16 - 1e-9) / 16; // CAD: rounding, to the 1/16
+        if (clash) throw new HutchClash(`The hutch is ${sixteenth ? fraction(d) : d}" deep, and its carrier rail would run into ${clash.what}`, least);
+        // A sink place is not a way out when it puts the sink on the back gussets.
+        if (trying && parts.some((p) => p.shape !== "item" && p.role.startsWith("top.gusset.back.") && inBase.some(({ box, part }) => !part && hits(worldBox(p), box)))) throw new HutchClash("The sink is on a back gusset", least);
+      }
     }
     notes.push(`Sinks: the client's undermount sink${sinkBays.length === 1 ? "" : "s"} (client-supplied) in bay${sinkBays.length === 1 ? "" : "s"} ${sinkBays.map(({ i }) => i + 1).join(" and ")}, centred across the bay, `
       + `${sinkBays.map(({ b }) => fraction(b.sink!.y)).filter((v, j, a) => a.indexOf(v) === j).join(", ")}" back from the top's front edge to the centre line; the top cut to ${[...cuts].join(", ")}.`

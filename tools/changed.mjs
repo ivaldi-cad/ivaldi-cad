@@ -41,7 +41,7 @@ export function changedFiles(event, cwd = ROOT) {
 // browser or build the app under another name. A new one not listed fails the quick job, which has no browser.
 const HEAVY = new Set([
   "packages/app/test/build.test.ts", "packages/app/test/preview.test.ts", "packages/app/test/tools.test.ts",
-  "packages/cli/test/shop-run.test.ts", "packages/cli/test/table-leg.test.ts", "packages/cli/test/walk-faults.test.ts",
+  "packages/cli/test/errors.outputs.test.ts", "packages/cli/test/shop-run.test.ts", "packages/cli/test/table-leg.test.ts", "packages/cli/test/walk-faults.test.ts",
   "packages/drawings/test/cover.test.ts", "packages/server/test/server.test.ts",
   "tests/desktop-launch.test.mjs", "tests/fonts.test.mjs", "tests/render-signoff.test.mjs",
 ]);
