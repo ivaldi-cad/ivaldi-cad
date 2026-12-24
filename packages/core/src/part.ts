@@ -13,7 +13,7 @@ import { stock, sectionArea, sectionCentroid, sectionRects, type Orderer, type S
 import { v } from "./constants.ts";
 import { outlineArea, type Outline } from "./outlines.ts";
 import type { FlatPattern } from "./flat.ts";
-import type { SheetGeom } from "./sheet.ts";
+import { foldedPoints, type SheetGeom } from "./sheet.ts";
 import { Refusal } from "./refusal.ts";
 
 export type Vec3 = readonly [number, number, number];
@@ -145,7 +145,7 @@ export function faceToward(p: Placement, world: Vec3): Face {
   throw new Error("direction is not square to the part");
 }
 
-/** Local envelope of a part (before end cuts). */
+/** Local envelope of a part (before end cuts). A bent sheet's is its base plate, as drawn and weighed; worldBox is folded. */
 export function localSize(part: Exclude<Part, ItemPart>): Vec3 {
   const s = stock(part.stock);
   switch (part.shape) {
@@ -169,9 +169,11 @@ export function localSize(part: Exclude<Part, ItemPart>): Vec3 {
 
 /**
  * The furthest points of a part in its own frame. A linear part's are its section's corners, each as long as the 45 ends
- * leave that fibre: the box of the uncut tube is longer than the part once it is leaned (E09).
+ * leave that fibre: the box of the uncut tube is longer than the part once it is leaned (E09). A bent sheet's are its
+ * folded shape's (sheet.ts).
  */
 function corners(part: Exclude<Part, ItemPart>): Vec3[] {
+  if (part.shape === "sheet" && part.sheetMetal) return foldedPoints(part.sheetMetal.geom);
   const [a, b, c] = localSize(part);
   if (part.shape !== "linear") return [0, a].flatMap((x) => [0, b].flatMap((y) => [0, c].map((z): Vec3 => [x, y, z])));
   const lost = (e: EndCut, y: number, z: number) => e.angle === 90 ? 0 : { "-y": y, "+y": b - y, "-z": z, "+z": c - z }[e.long];
@@ -180,7 +182,7 @@ function corners(part: Exclude<Part, ItemPart>): Vec3[] {
     [[lost(e0, y, z), y, z], [a - lost(e1, y, z), y, z]])));
 }
 
-/** World bounding box of the part as cut. */
+/** World bounding box of the part as made: as cut, and folded where it is bent. */
 export function worldBox(part: Exclude<Part, ItemPart>): Box {
   const pts = corners(part).map((l) => toWorld(part.place, l));
   const lo = [0, 1, 2].map((i) => Math.min(...pts.map((p) => p[i]!)));
