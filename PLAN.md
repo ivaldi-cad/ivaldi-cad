@@ -40,7 +40,7 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 
 ## Lanes
 
-Up to four builders at once, one per lane, and only on ready work. Steps in a lane run in this order, one after another, because they share files. Two lanes that collide twice are joined. When Dave picks the new screen (S2), the Screen lane starts and takes the place of whichever lane has least ready.
+Up to four builders at once, one per lane, and only on ready work. Steps in a lane run in this order, one after another, because they share files. Two lanes that collide twice are joined. When Dave says go to the new screen (S2), the Screen lane starts and takes the place of whichever lane has least ready.
 
 | Lane | Order | Who |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ Up to four builders at once, one per lane, and only on ready work. Steps in a la
 | Pilot | P2, P3, P4, P5, P6 | a builder |
 | Commands | 2.18, 2.19, 2.20, GP3, 2.10, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
 | Engine | 2.14, 4.1, 2.9f, 4.6, L1, L2, 4.8 | a builder |
-| Screen | S3, 2.16, K2, S4, L3, 2.9b, 2.9c, 2.9d, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.13, AI4, S5 | a builder, after S2 |
+| Screen | S3, 2.16, K2, S4, L3, 2.9b, 2.9c, 2.9d, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.13, AI4, S5, S6, S7 | a builder, after S2 |
 | Design | S1, P1, S2, 2.17, M0, K3 | Ivaldi Designer, light work beside the builders |
 | Proof | GP1, GP2, GP5, GP4, 2.6, 3.3, 4.2, 4.5, 4.3, 4.4, 4.7 | Tester, Fusion Expert, Dave |
 
@@ -121,7 +121,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 **Exit gate:**
 
-- [ ] Dave has picked the screen from pictures that passed a critique beside Fusion
+- [ ] Dave has clicked through the page, after it passed a critique beside Fusion, and said go
 - [ ] Every tool that works today works in the new screen, by mouse and by keyboard
 - [ ] A person sketches on a face in the 3D view, types a size and extrudes by dragging
 - [ ] The old screen's code is gone
@@ -129,7 +129,9 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 **Notes:**
 
 - All new work in the current screen is on hold (Dave, 24 Dec 2026). Other steps make only the smallest change they need there.
-- Nothing of the new screen is built before Dave picks (S2).
+- Dave picked the look on 24 Dec 2026: fixed tools along the top, parts tree left, timeline along the bottom, floating panels over a full screen part, a small toolbar beside what you picked, light and dark. The whole job is its own view (S6 to S9).
+- Nothing of the new screen is built before Dave tries the page and says go (S2).
+- Every panel closes, moves and comes back where it was. The top bar folds. Everything works at 1366 x 768, a small laptop, and passes contrast in light and in dark.
 - The brand stays: mark, colours and type. The look, icons, names and words are ours; no Autodesk artwork is copied.
 - The page plan for sketching in 3D is `docs/superpowers/specs/2026-12-24-sketch-in-3d-design.md`. Part numbers below are its parts.
 
@@ -219,7 +221,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 5: What the first beta left for later
 
-**Steps:** 5.1, 5.2, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10, L4
+**Steps:** S6, S7, 5.1, 5.2, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10, L4
 
 **Goal:** The furniture types and shop details we still do in Fusion move over.
 
@@ -228,6 +230,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 - [ ] Hatches, locks, shelving and the conference table each have a set Dave said yes to
 - [ ] A made-up second shop passes and fails by its own rules
 - [ ] Three old Fusion jobs match their cut lists
+- [ ] One size changed in the whole job view changes the model, rules, cut list, drawings and laser files
 
 ### Milestone AI+: Your AI inside Ivaldi
 
@@ -306,7 +309,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone M: Make: from a design to a cut part
 
-**Steps:** M0, M1, M2, M2b, M3, M4, M5, M6, M8, M12, M9, M10, M11, M7
+**Steps:** M0, M1, M2, M2b, M3, M4, M5, M6, M8, M12, M9, M10, M11, M7, S9
 
 **Goal:** You press one button and get a safe job for your own laser or router.
 
@@ -376,7 +379,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 12: Simulation
 
-**Steps:** 9.9, 12.1, 12.2, 12.3
+**Steps:** 9.9, S8, 12.1, 12.2, 12.3
 
 **Goal:** You see how a piece bends and where it is weakest, before you build it.
 
@@ -624,5 +627,5 @@ A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F, G, H and I w
 | E | Host, sign-in service, payment company, real rates and how long old requests are kept | Render (already used by our other projects), or another host | Render; I bring the cost first, when the pilot works end to end (P6) | Nobody is signed up with, nothing is hosted and no money is spent |
 | I | Test machines, and any outside code or cost in the Final | The list from the research page (M0), smallest first | Comes with the list and prices, when the beta is done | Nothing is bought, and M1 waits |
 | F | Price, trademark, signing certificate, first outside shop, and whether we sell before the whole Final is built | Decide now, or near launch. Sell once Make, renders and versions work, with the rest arriving at no extra charge; or wait for all of it | Near launch, and sell early: one price, later parts included | Waits for milestone 9 |
-| G | Which new screen | One of three clickable pages (S1) | Comes with the pictures | Nothing of the new screen is built; the engine and headless steps go on |
+| G | The new screen. The look is settled (24 Dec); your go after trying the page is not | Say go, or say what to change (S1, S2) | Comes with the page | Nothing of the new screen is built; the engine and headless steps go on |
 | H | AI inside Ivaldi: which companies, and any paid key | Antigravity first, and the others as their companies answer (`docs/ai-company-terms.md`); or all wait; or none | Each person's own program and plan; we pay for none. OpenRouter (one sign-in, many models, paid by use) is weighed later, not built | The panel is not connected to anything; every AI still works from its own app (AI1) |
