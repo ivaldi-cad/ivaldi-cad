@@ -15,6 +15,8 @@ async function tabTo(p: Page, what: string): Promise<void> {
   assert.fail(`Tab never reaches ${what}`);
 }
 const focused = (p: Page) => p.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+/** Waits until the keyboard is on the thing of that name: it may land a picture after the thing shows. */
+const has = (p: Page, name: string) => p.waitForFunction((n) => document.activeElement?.getAttribute("aria-label") === n, name);
 /** Steps round with the arrows until the face of that name has the keyboard. */
 async function arrowTo(p: Page, name: string, key = "ArrowRight"): Promise<void> {
   const seen: string[] = [];
@@ -66,7 +68,7 @@ test("the first job by keys only, from a new design to a saved one, with faces p
 
   // The next sketch goes on the plate's top: past the three planes, the arrows go on through its flat faces.
   await p.keyboard.press("r");
-  await p.getByRole("button", { name: "Draw on the ground plane" }).waitFor();
+  await has(p, "Draw on the ground plane");
   const round: string[] = [];
   for (let i = 0; i < 9; i++) { round.push(await focused(p)); await p.keyboard.press("ArrowRight"); }
   assert.deepEqual(round, ["Draw on the ground plane", "Draw on the front plane", "Draw on the right plane", ...["Top", "Front", "Right", "Left", "Back", "Bottom"].map((f) => `${f} of Extrude 1`)]);
@@ -85,6 +87,7 @@ test("the first job by keys only, from a new design to a saved one, with faces p
   await p.keyboard.press("h");
   await size(p, "Size").waitFor();
   await p.keyboard.type("1/2");
+  await p.locator(".over .face").first().waitFor({ state: "attached" });
   await p.keyboard.press("ArrowDown");
   assert.equal(await focused(p), "Top of Extrude 2", "the part made last, when none is picked");
   await p.keyboard.press("ArrowRight");
@@ -109,6 +112,7 @@ test("the first job by keys only, from a new design to a saved one, with faces p
   await p.keyboard.press("Enter");
   await p.locator('.rule [data-step="Sketch 2"] .mono').getByText("5 x 4").waitFor();
   await p.keyboard.press("Control+k"); // Tab goes round the sketch's own boxes, so Find finishes it
+  await has(p, "Find a tool");
   await p.keyboard.type("Finish sketch");
   await p.keyboard.press("Enter");
   await done(p, 6);

@@ -128,7 +128,7 @@ export function runsInto(plate: DrawnPlate, part: Solid): boolean {
 }
 
 /** The room's own order of the six sides a flat face can look to: top, front, right, left, back, bottom. */
-const SIDES: readonly [axis: number, way: number][] = [[2, 1], [1, -1], [0, 1], [0, -1], [1, 1], [2, -1]];
+const SIDES: readonly [axis: number, way: number][] = [[2, 1], [1, -1], [0, 1], [0, -1], [1, 1], [2, -1]]; // CAD: an axis (x 0, y 1, z 2) and which way along it
 /**
  * Every flat face of mesh m that is square to the room, once each, for picking one without a pointer (step S3). Ordered by
  * the side it looks to, and on one side the outermost first. A face is flatFace's: triangles of one plane joined corner to
@@ -136,15 +136,16 @@ const SIDES: readonly [axis: number, way: number][] = [[2, 1], [1, -1], [0, 1], 
  * shortcut: a tessellated hole whose wall has a facet exactly square would list that sliver, drop it by its width when seen.
  */
 export function flatFaces(m: Pick<Mesh, "positions" | "indices">): FlatFace[] {
-  const Pos = m.positions, I = m.indices, pt = (v: number): V3 => [Pos[3 * v]!, Pos[3 * v + 1]!, Pos[3 * v + 2]!];
+  const Pos = m.positions, I = m.indices, pt = (v: number): V3 => [Pos[3 * v]!, Pos[3 * v + 1]!, Pos[3 * v + 2]!]; // CAD: a mesh keeps three numbers to a point
   const planes = new Map<string, { t: number; corners: string[]; side: number; at: number }[]>();
-  for (let t = 0; t < I.length / 3; t++) {
-    const c = [0, 1, 2].map((i) => pt(I[3 * t + i]!)), n = cross(sub(c[1]!, c[0]!), sub(c[2]!, c[0]!)), len = Math.hypot(...n);
-    if (!(len > 1e-14)) continue;
-    const side = SIDES.findIndex(([axis, way]) => way * n[axis]! / len > 1 - 1e-9);
+  for (let t = 0; t < I.length / 3; t++) { // CAD: three corners to a triangle
+    const c = [0, 1, 2].map((i) => pt(I[3 * t + i]!)), n = cross(sub(c[1]!, c[0]!), sub(c[2]!, c[0]!)), len = Math.hypot(...n); // CAD: three corners to a triangle
+    if (!(len > 1e-14)) continue; // CAD: a triangle with no area
+    const side = SIDES.findIndex(([axis, way]) => way * n[axis]! / len > 1 - 1e-9); // CAD: square to the room within rounding
     if (side < 0) continue;
-    const [axis, way] = SIDES[side]!, at = way * c[0]![axis]!, plane = `${side} ${Math.round(at * 1e5)}`, list = planes.get(plane) ?? [];
-    list.push({ t, corners: c.map((p) => p.map((x) => Math.round(x * 1e5)).join(",")), side, at });
+    const [axis, way] = SIDES[side]!, at = way * c[0]![axis]!; // CAD: how far out the first corner stands
+    const plane = `${side} ${Math.round(at * 1e5)}`, list = planes.get(plane) ?? []; // CAD: one plane to a hundred-thousandth of an inch
+    list.push({ t, corners: c.map((p) => p.map((x) => Math.round(x * 1e5)).join(",")), side, at }); // CAD: one place to a hundred-thousandth of an inch
     planes.set(plane, list);
   }
   const found: (FlatFace & { side: number; at: number })[] = [];
@@ -152,7 +153,7 @@ export function flatFaces(m: Pick<Mesh, "positions" | "indices">): FlatFace[] {
     // The pieces of one plane that hang together, corner to corner: one face each, whatever order the triangles come in.
     let rest = list;
     while (rest.length) {
-      const first = rest[0]!, met = new Set(first.corners);
+      const first = rest[0]!, met = new Set(first.corners); // CAD: the first of those left
       for (let grew = true; grew; ) {
         grew = false;
         rest = rest.filter((r) => { if (!r.corners.some((k) => met.has(k))) return true; for (const k of r.corners) met.add(k); grew = true; return false; });

@@ -858,7 +858,7 @@ export class Viewer {
   facesOf(id: string): FaceHit[] {
     const m = this.meshes.get(id);
     if (!m?.visible) return [];
-    return flatFaces(m.userData.mesh as Mesh).map(({ normal, box }) => ({ id, normal: [...normal], box, point: [(box[0] + box[1]) / 2, (box[2] + box[3]) / 2, (box[4] + box[5]) / 2] }));
+    return flatFaces(m.userData.mesh as Mesh).map(({ normal, box }) => ({ id, normal: [...normal], box, point: [(box[0] + box[1]) / 2, (box[2] + box[3]) / 2, (box[4] + box[5]) / 2] })); // CAD: the middle of a box, which is x0 x1 y0 y1 z0 z1
   }
 
   /** Measure mode: each click on a surface places a point; two points give the distance. */
