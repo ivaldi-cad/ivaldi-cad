@@ -176,10 +176,14 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
       put(next);
     } : undefined);
   const pat = ed.pat;
-  const setPat = (p: Pattern) => setEd((e) => prune({ ...e, pat: p }));
-  const said = refusals(ed);
   const badCount = (n: number) => !Number.isInteger(n) || n < 1;
-  if (plate.holes?.length && (badCount(pat.n) || (pat.kind === "grid" && badCount(pat.m)))) said.push("Type a whole number of holes or rows, at least 1.");
+  const setPat = (p: Pattern) => setEd((e) => {
+    const next = prune({ ...e, pat: p });
+    // A count refusal belongs to the proposed pattern. Picking a face clears it too.
+    if (badCount(p.n) || (p.kind === "grid" && badCount(p.m))) next.bad.pattern = "Type a whole number of holes or rows, at least 1.";
+    return next;
+  });
+  const said = refusals(ed);
   const holes = plate.holes ?? [], slots = plate.slots ?? [], notches = plate.notches ?? [];
   const isWood = STOCK.get(plate.stock)?.kind === "wood";
   // A plate drawn corner by corner (END-RESULT B9): its width and height are how far its corners reach.

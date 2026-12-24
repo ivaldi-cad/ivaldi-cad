@@ -155,6 +155,18 @@ test("Part of E16: each size in a template list is checked and named", async () 
   await p.close();
 });
 
+test("A picked distance displays four places and keeps the measurement if accepted unchanged", async () => {
+  const p = await open("drawing");
+  await p.getByText("Size", { exact: true }).click();
+  for (const id of ["p1", "p3"]) await p.locator(`[data-point="${id}"]`).dispatchEvent("click");
+  const size = box(p, "Size value");
+  assert.equal(await size.inputValue(), "7.2111");
+  await size.press("Enter");
+  const lock = await p.evaluate(() => Object.values((window as any).result.sketch.locks).at(-1));
+  assert.deepEqual(lock, { distance: ["p1", "p3"], value: Math.hypot(6, 4) });
+  await p.close();
+});
+
 test("Part of E16: sketch lock, picked dimension, line, circle and rectangle", async () => {
   const p = await open("drawing");
   await box(p, "Lock kind").selectOption("size");

@@ -319,10 +319,11 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
     setPicked(next);
     setSizeVal(undefined);
   };
+  // Round the suggestion for display only. Enter without typing locks the measured distance.
+  const measured = sizing && picked.length ? measure(picked) : null;
   const sizeIt = () => {
-    const m = measure(picked);
-    if (m === null) return;
-    const n = sizeVal === undefined ? m : read("size", sizeVal);
+    if (measured === null) return;
+    const n = sizeVal === undefined ? measured : read("size", sizeVal);
     if (n === undefined) return;
     put(() => addLock(s, picked.length === 2 ? { distance: [picked[0]!, picked[1]!], value: n } : { size: picked[0]!, value: n }).sketch);
     setPicked([]); setSizeVal(undefined);
@@ -383,7 +384,7 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
       </div>
       {(tool === "line" || tool === "circle" || tool === "rectangle") && start !== null && <input aria-label="Size while drawing" {...invalidSize(badBox === "draw")} inputMode="decimal" placeholder={tool === "rectangle" ? "or type width and height" : tool === "circle" ? "or type a diameter" : "or type a length"} value={typed} onInput={(e) => setTyped((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") typeIt(); }} />}
       {tool && <p class="hint" role="status">{start === null ? tool === "slot" ? "Click the first end centre of the slot." : tool === "arc" ? "Click where the arc starts (a point, or anywhere on the page)." : tool === "circle" ? "Click the circle's centre (a point, or anywhere on the page)." : `Click where the ${tool} starts (a point, or anywhere on the page).` : tool === "circle" ? "Click a place on the circle's edge." : tool === "slot" ? (mid === null ? "Click the second end centre." : "Click how wide the slot is: as far from the centre line as half its width.") : tool === "arc" ? (mid === null ? "Click a place along the arc." : "Click where the arc ends.") : `Click where the ${tool} ends.`}</p>}
-      {sizing && <div class="lock-add">{picked.length === 0 || measure(picked) === null ? <span class="hint">Click a line, a circle, or two points. A circle takes its diameter; the size lock of an arc takes its radius.</span> : <input aria-label="Size value" {...invalidSize(badBox === "size")} inputMode="decimal" value={sizeVal ?? String(measure(picked))} onInput={(e) => setSizeVal((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") sizeIt(); }} />}</div>}
+      {sizing && <div class="lock-add">{measured === null ? <span class="hint">Click a line, a circle, or two points. A circle takes its diameter; the size lock of an arc takes its radius.</span> : <input aria-label="Size value" {...invalidSize(badBox === "size")} inputMode="decimal" value={sizeVal ?? String(q(measured))} onInput={(e) => setSizeVal((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") sizeIt(); }} />}</div>}
       {lockMsg && <p class="error" role="alert">{lockMsg}</p>}
     </div>
   );

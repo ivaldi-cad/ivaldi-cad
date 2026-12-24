@@ -44,10 +44,12 @@ export function SizesTable({ design, onChange, bad, setBad }: {
               defaultValue={bad[r.name]?.text ?? show(r.value)} onChange={(e) => {
                 const input = e.currentTarget;
                 try {
-                  const value = input.value.trim() ? typedSize(input.value) : r.value;
+                  const text = input.value.trim();
+                  const value = text ? typedSize(text) : r.value;
                   clear(r.name);
                   input.value = show(value);
-                  if (value !== r.value) setAt(r.name, { value });
+                  // Retyping even an equivalent size after Save needs its own draft checkpoint.
+                  if (text) setAt(r.name, { value });
                 } catch (error) {
                   setBad({ ...bad, [r.name]: { text: input.value, message: (error as Error).message } });
                 }
