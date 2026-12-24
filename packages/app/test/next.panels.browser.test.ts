@@ -70,7 +70,7 @@ for (const size of SIZES) {
 }
 
 test("a window mostly covered by panels still shows the whole piece, and a panel frames it again only while nobody has turned the view", async () => {
-  const who = await person({ viewport: { width: 620, height: 480 } }), p = await open(who);
+  const who = await person({ viewport: { width: 520, height: 480 } }), p = await open(who);
   await openFile(p, "Covered", [plate("Floor", [0, 0, 0.1196], 40, 20)]);
   await use(p, "files"); // closes it
   const far = () => p.locator(".view").getAttribute("data-far").then(Number);
@@ -85,9 +85,9 @@ test("a window mostly covered by panels still shows the whole piece, and a panel
   await use(p, "cutlist");
   await frames(p);
   const panels = [await box(p, '[data-pane="tree"]'), await box(p, '[data-pane="panel"]')];
-  assert.ok(panels[0]!.width + panels[1]!.width > 620 * 0.8, "the panels cover most of the window");
+  assert.ok(panels[0]!.width + panels[1]!.width > 520, "the two panels cover the window from side to side");
   const small = await drawn();
-  assert.ok(small.r - small.l > 40, `the piece is there to see: ${JSON.stringify(small)}`);
+  assert.ok(small.r - small.l > 100, `the piece is there to see: ${JSON.stringify(small)}`);
   assert.ok(small.l > 0 && small.t > 0 && small.r < small.w - 1 && small.b < small.h - 1, `and whole: ${JSON.stringify(small)}`);
   assert.ok(Number.isFinite(await far()));
 

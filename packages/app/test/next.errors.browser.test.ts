@@ -69,14 +69,14 @@ test("Part of E54: a turn of the view, a panel or the edge of a panel let go out
   await frames(p);
   const put = await box(p, '[data-pane="panel"]');
   assert.ok(put.x >= 0, "it stops at the rim");
-  for (const d of [40, 160, 260]) await mouse("mouseMoved", 400 + d, 420, "none");
+  for (const d of [40, 160, 260]) await mouse("mouseMoved", put.x + d, put.y + 90, "none");
   await frames(p);
   assert.deepEqual(await box(p, '[data-pane="panel"]'), put, "with nothing held the panel stays");
   const edge = await box(p, '[data-pane="panel"] .edge');
   await letGoOutside(edge.x + 4, edge.y + 60, "left");
   await frames(p);
   const wide = await box(p, '[data-pane="panel"]');
-  for (const d of [40, 160, 260]) await mouse("mouseMoved", 400 + d, 420, "none");
+  for (const d of [40, 160, 260]) await mouse("mouseMoved", wide.x + d, wide.y + 90, "none");
   await frames(p);
   assert.deepEqual(await box(p, '[data-pane="panel"]'), wide, "and so does its edge");
 
