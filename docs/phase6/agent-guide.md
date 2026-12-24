@@ -26,16 +26,16 @@ Commands
   new         Make a new design from a template and write it as a design file (version v1 unless --version).
   set         Change parameters of a design and write the result as the next version, beside the old one.
   override    Move one part from where the template puts it, as a named edit with a reason; take one back out; or list them. Each edit is a new version and goes through every check.
-  plate       Add a plate, change one or take one out, with its holes, slots, notches and cut-outs, as the plate form on screen does.
-  member      Add a tube, angle, channel or strap, change one or take one out, with its end cuts and mitres, or make a mitred tube frame round a rectangle.
+  plate       Draws a flat plate with its holes, out to the laser. Add slots, notches and cut-outs. You can change the plate or take it out.
+  member      Places tube or angle between two points. You can also use channel or strap. Change the end cuts, remove a piece or make a mitred tube frame.
   step        List the drawn steps, move one earlier or later, turn one off or on, or take one out.
   open        Open a supplier's STEP file into a design as a bought part with its real shape, or a DXF as a sketch that can be edited.
   bought      Move or turn a bought part, name it, or say what it weighs or is made of.
-  check       Build a design and run every house-rule check: PASS, FAIL, N/A (with why) or SKIP, each with what it measured and expected.
-  cutlist     The cut list: steel by member and cut, laser parts, straps, wood, hardware and the weight.
-  parts       Part count, weight and overall size (X x Y x Z), then every part with its stock and weight.
-  shop        Make every shop file for a job: laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far).
-  render      Approval pictures of a design, rendered in Blender with no window (transparent PNGs, same scale for every design).
+  check       Shows what was checked, and what was not. Each shop rule gives PASS, FAIL, N/A with a reason, or SKIP. See what was measured and what was expected.
+  cutlist     Lists every part with its size, material and count. Covers steel by cut, laser parts, straps, wood, hardware and the weight.
+  parts       Lists the parts with their stock and weight. Includes the part count, total weight and overall size (X x Y x Z).
+  shop        Makes the laser files, saw list and drawings. Includes laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far).
+  render      Makes finished pictures of the piece. Blender makes transparent PNGs for approval, all to the same scale, without opening a window.
   price       INTERNAL: cost, price and margin of a design from the dated rates file. Never send it to a customer.
   record      Record a design version, a shop correction, a customer change or a customer approval in the job record, with who and why.
   compare     What changed between two versions of a design (parameters, overrides, qty, drawing) and what it did: part count, weight, overall size, checks and the cut-list lines added, removed or changed.
@@ -186,7 +186,7 @@ ivaldi override "Bed King 80x85 v3.json" list
 
 ## ivaldi plate
 
-Add a plate, change one or take one out, with its holes, slots, notches and cut-outs, as the plate form on screen does.
+Draws a flat plate with its holes, out to the laser. Add slots, notches and cut-outs. You can change the plate or take it out.
 
 ```text
 ivaldi plate <design.json> add|change|remove <name> [stock="..."] [plane=front|top|side] [at=x,y,z] [w=size] [h=size] [r=size] [--hole x,y,size]... [--slot x,y,long,wide[,r]]... [--notch edge,at,wide,deep]... [--corner x,y[,r]]... --by "Name" --why "..." [--version v3] [--out file.json]
@@ -211,7 +211,7 @@ ivaldi plate "Stand v2.json" change "Top" --slot 12,9,4,1/2 --by Dave --why "A c
 
 ## ivaldi member
 
-Add a tube, angle, channel or strap, change one or take one out, with its end cuts and mitres, or make a mitred tube frame round a rectangle.
+Places tube or angle between two points. You can also use channel or strap. Change the end cuts, remove a piece or make a mitred tube frame.
 
 ```text
 ivaldi member <design.json> add|change|remove <name> [stock="..."] [from=x,y,z] [to=x,y,z] [ends="from,to"] [turn=0|90|180|270] --by "Name" --why "..." [--version v3] [--out file.json]   or   ivaldi member <design.json> frame <name> stock="..." [plane=front|top|side] at=x,y,z w=size h=size --by "Name" --why "..."
@@ -297,7 +297,7 @@ ivaldi bought "Stand v2.json" change "Caster" weight=2.5 --by Dave --why "Weighe
 
 ## ivaldi check
 
-Build a design and run every house-rule check: PASS, FAIL, N/A (with why) or SKIP, each with what it measured and expected.
+Shows what was checked, and what was not. Each shop rule gives PASS, FAIL, N/A with a reason, or SKIP. See what was measured and what was expected.
 
 ```text
 ivaldi check <design.json>
@@ -314,7 +314,7 @@ ivaldi check "Bed King 80x85 v2.json" --json
 
 ## ivaldi cutlist
 
-The cut list: steel by member and cut, laser parts, straps, wood, hardware and the weight.
+Lists every part with its size, material and count. Covers steel by cut, laser parts, straps, wood, hardware and the weight.
 
 ```text
 ivaldi cutlist <design.json>
@@ -331,7 +331,7 @@ ivaldi cutlist "Bed King 80x85 v2.json"
 
 ## ivaldi parts
 
-Part count, weight and overall size (X x Y x Z), then every part with its stock and weight.
+Lists the parts with their stock and weight. Includes the part count, total weight and overall size (X x Y x Z).
 
 ```text
 ivaldi parts <design.json>
@@ -347,7 +347,7 @@ ivaldi parts "Bed King 80x85 v2.json" --json
 
 ## ivaldi shop
 
-Make every shop file for a job: laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far).
+Makes the laser files, saw list and drawings. Includes laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far).
 
 ```text
 ivaldi shop <design.json>[:qty[:tag]] ... --drawn "Name" [--name "Job"] [--subtitle "..."] [--date 12/8/2026] [--saw Name] [--out dir] [--why "..."]
@@ -365,7 +365,7 @@ ivaldi shop "Bed Queen v1.json:2:Queens" "Bed King v1.json:1:King" --drawn Claud
 
 ## ivaldi render
 
-Approval pictures of a design, rendered in Blender with no window (transparent PNGs, same scale for every design).
+Makes finished pictures of the piece. Blender makes transparent PNGs for approval, all to the same scale, without opening a window.
 
 ```text
 ivaldi render <design.json> [--view iso-left|front|iso-right|back|all] [--width 2400] [--samples N] [--device auto|gpu|cpu] [--out dir]

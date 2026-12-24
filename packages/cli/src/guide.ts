@@ -1,8 +1,6 @@
-// The short guide for an agent (Phase 6): what each ivaldi command does, how
-// to call it and an example. "ivaldi help" prints it; the MCP server (packages/mcp)
-// gives the same words as its tool descriptions; docs/phase6/agent-guide.md is
-// written from it (node packages/cli/src/write-guide.ts) and a test keeps the
-// two the same.
+// The CLI owns the option parser and the layout. Tool descriptions come from core.
+// Run node packages/cli/src/write-guide.ts after editing the words.
+import { commandWords } from "@gerarden-cad/core/words/commands";
 
 export interface CommandInfo {
   summary: string;
@@ -16,255 +14,24 @@ export interface CommandInfo {
   examples: string[];
 }
 
-const WHO = 'It records the new version in the job record with --by (who) and --why (the reason, in a few words); both are required.';
-
-export const COMMANDS: Record<string, CommandInfo> = {
-  help: {
-    summary: "This guide, or one command in full.",
-    usage: "ivaldi help [command]",
-    options: [],
-    details: [],
-    examples: ["ivaldi help", "ivaldi help set"],
-  },
-  templates: {
-    summary: "List the templates and every parameter: kind, default and allowed values.",
-    usage: "ivaldi templates [template]",
-    options: [],
-    details: [
-      "Kinds: inches (24, 24-1/2 or 24.5), count (a whole number), choice (one of the allowed values), list (JSON text, as bays=[{\"w\":12.5},{\"w\":18}]), yes/no (yes or no), yes/no/list (yes, no or a list as JSON, as dividers=[3,4]) and text.",
-      "A bed needs size and finish; a console needs W, D, H, bays and back. Every other parameter falls back to its default.",
-      "Some bed defaults depend on the size (shown per size). What a template does not build yet is listed and refused in plain words.",
-    ],
-    examples: ["ivaldi templates", "ivaldi templates bed.platform@1 --json"],
-  },
-  precedents: {
-    summary: "What Gerarden has already built of a type: name, type, size, date, status and where its files are. Run it before designing anything new.",
-    usage: 'ivaldi precedents [type words] [--type "type"] [--text "words"] [--size 82 | --near design.json] [--all]',
-    options: ["--type", "--text", "--size", "--near"],
-    flags: ["--all"],
-    details: [
-      "Reads the design agent's precedent index, shop drawing library and geometry digest where they live (the folder in IVALDI_PRECEDENTS, else Documents/codeBase/gfd-design-agent in the user's own folder, else the private copy kept in the repo). Nothing is copied into Ivaldi.",
-      "Search by furniture type, not by customer name: the customer is rarely what you know. Words in the piece name or its type count most, then the features and size, then the customer.",
-      "--text keeps only the pieces with every one of those words somewhere in their entry (a customer, a wood, a feature).",
-      "--size 82 lists the builds nearest 82 inches overall first. --near design.json takes the type from the design's template and lists the builds nearest its overall size first. Type always comes before size.",
-      "Shows the best 12; --all shows every match. The status says whether a piece is a house standard, a client piece or a document.",
-      "Exit code 1 when nothing is found. That is an answer, not a dead end: say you checked and found none, then use the house design for the type.",
-      "The index is a pointer, not the spec: open the full entry before drawing.",
-    ],
-    examples: ["ivaldi precedents console --size 82", 'ivaldi precedents --near "Bed King 80x85 v1.json" --json', 'ivaldi precedents --type bed --text "Client H"'],
-  },
-  new: {
-    summary: "Make a new design from a template and write it as a design file (version v1 unless --version).",
-    usage: 'ivaldi new <template> --param name=value ... --customer "..." --job "..." --item "..." --by "Name" --why "..." [--version v1] [--qty 1] [--source "where the sizes came from"] [--out file.json]',
-    options: ["--customer", "--job", "--item", "--by", "--why", "--version", "--qty", "--source", "--out"],
-    repeat: ["--param"],
-    details: [
-      "Only the parameters given are stored; the template fills in the rest from its defaults.",
-      "The design is built and checked before anything is written; a design the template refuses is never written.",
-      "Without --out the file goes to <data>/designs/<customer>/<job>/<item> <version>.json (data is IVALDI_DATA, else data/ in the repo).",
-      "A file that already exists is never written over. --out must be a .json file inside the data folder or the folder the command runs in.",
-      "Customer, job, item and version become file names: no / \ : * ? \" < > |, no line break, no em dash, and no space or dot at either end.",
-      WHO.replace("the new version", "the first version"),
-    ],
-    examples: ['ivaldi new bed.picket@1 --param size=king --param finish=gold-satin --customer "Codey Gerarden" --job "Airbnb beds" --item "Bed King 80x85" --by Claude --why "From Codey\'s sketch"'],
-  },
-  set: {
-    summary: "Change parameters of a design and write the result as the next version, beside the old one.",
-    usage: 'ivaldi set <design.json> name=value ... [--material "Solid=aluminum"] --by "Name" --why "..." [--version v2] [--out file.json]',
-    options: ["--by", "--why", "--version", "--out"],
-    repeat: ["--param", "--material"],
-    details: [
-      '--material "Block=aluminum" says what a modelled solid is made of (once for each solid; steel when none is given). It weighs by that material; one with no known density shows no weight and says so, and in the data weightLb is null, for it and for the whole, with notWeighed saying which and why.',
-      "The next version keeps the job's own style: v1 becomes v2, v1 r2 becomes v1 r3, Rev5 becomes Rev6, and goes on past any version already in the job record, so two changes from v1 make v2 and v3. --version names it yourself; a name already recorded as a different design is refused.",
-      "The old file is never changed. Without --out the new one is written beside it as <item> <version>.json.",
-      "The new version is built first; a change the template refuses writes nothing. Changing nothing is refused.",
-      WHO,
-    ],
-    examples: ['ivaldi set "Bed King 80x85 v1.json" foot_h=26 --by Dave --why "Customer wants a taller footboard"'],
-  },
-  override: {
-    summary: "Move one part from where the template puts it, as a named edit with a reason; take one back out; or list them. Each edit is a new version and goes through every check.",
-    usage: 'ivaldi override <design.json> add <part> --move x,y,z --why "..." --by "Name" [--force] [--version v2] [--out file.json]   or   ivaldi override <design.json> remove <part> --why "..." --by "Name"   or   ivaldi override <design.json> list',
-    options: ["--move", "--why", "--by", "--version", "--out"],
-    flags: ["--force"],
-    details: [
-      "<part> is the part's role (slat.2, footboard.post.L) or its full name: see ivaldi parts --json.",
-      "--move is how far to move it, in inches along X (length), Y (depth: 0 at the front, which is the headboard on a bed) and Z (up), as 0,1,0 or 0,0,-1/8.",
-      "One override per part. To change one, remove it, then add the new one.",
-      "The overrides are stored in the design file, each with its why. The parts are still built from the template first, then moved.",
-      "The new version is built and checked before anything is written. An edit that makes a check fail that passed before is refused and nothing is written. --force writes it anyway (exit code 1), and the failed check goes in the job record with it.",
-      "The old file is never changed. The next version is named as set names it.",
-      WHO,
-    ],
-    examples: ['ivaldi override "Bed King 80x85 v2.json" add slat.2 --move 0,1,0 --why "Clear the headboard bolt" --by Brandon', 'ivaldi override "Bed King 80x85 v3.json" list'],
-  },
-  plate: {
-    summary: "Add a plate, change one or take one out, with its holes, slots, notches and cut-outs, as the plate form on screen does.",
-    usage: 'ivaldi plate <design.json> add|change|remove <name> [stock="..."] [plane=front|top|side] [at=x,y,z] [w=size] [h=size] [r=size] [--hole x,y,size]... [--slot x,y,long,wide[,r]]... [--notch edge,at,wide,deep]... [--corner x,y[,r]]... --by "Name" --why "..." [--version v3] [--out file.json]',
-    options: ["--by", "--why", "--version", "--out"],
-    repeat: ["--hole", "--slot", "--notch", "--corner"],
-    details: [
-      "<name> is the plate's name: it goes on the cut list and the laser file, and no two steps may share it.",
-      "add needs stock, at, w and h. plane is front (unless given), top or side; at is the plate's lower left corner as X,Y,Z; w is across and h is up.",
-      "Sizes are inches (12, 12-1/2 or 12.5, at most four decimals) or a formula with the design's named sizes, which is kept as typed so the plate follows the size.", // CAD: how a size is typed
-      "Holes, slots and notches are placed from the plate's own lower left corner. --hole is its middle and size across. --slot is its middle, length and width: round ends unless r is given, and r=0 is a square cut-out. --notch is an edge (bottom, right, top or left), how far along it, how wide and how deep. --corner draws the outline corner by corner.",
-      "Also: r= corner radius (0 unless given), chamfer=, toward=yes (the thickness toward you), grain= (a wood panel), finish=, color=, assembly=.",
-      "change takes only what you give it, and name= renames it. A --hole list given with change is the plate's whole list of holes afterwards (the same for --slot, --notch and --corner). holes=none, slots=none, notches=none and corners=none take them all off.",
-      "remove is refused while another step is made from the plate.",
-      "Something that cannot be built, such as a hole off the plate or a name used twice, is refused in plain words and nothing is written.",
-      WHO,
-    ],
-    examples: [
-      'ivaldi plate "Stand v1.json" add "Top" stock="plate 1/4" plane=top at=0,0,30 w=24 h=18 --hole 2,2,3/8 --hole 22,16,3/8 --by Dave --why "The top plate"', // CAD: an example line
-      'ivaldi plate "Stand v2.json" change "Top" --slot 12,9,4,1/2 --by Dave --why "A cable slot"', // CAD: an example line
-    ],
-  },
-  member: {
-    summary: "Add a tube, angle, channel or strap, change one or take one out, with its end cuts and mitres, or make a mitred tube frame round a rectangle.",
-    usage: 'ivaldi member <design.json> add|change|remove <name> [stock="..."] [from=x,y,z] [to=x,y,z] [ends="from,to"] [turn=0|90|180|270] --by "Name" --why "..." [--version v3] [--out file.json]   or   ivaldi member <design.json> frame <name> stock="..." [plane=front|top|side] at=x,y,z w=size h=size --by "Name" --why "..."',
-    options: ["--by", "--why", "--version", "--out"],
-    details: [
-      "<name> goes on the cut list, and no two steps may share it. add needs stock, from and to: the two ends of its centre line as X,Y,Z.",
-      'ends= is how the from end and then the to end are cut, each "square" or "45 long top", "45 long bottom", "45 long left" or "45 long right" (the side with the long point): ends="45 long top,square".', // CAD: the mitre's own name
-      "turn= turns it about its own line a quarter at a time. Also finish=, color=, assembly= (none takes one off), and name= with change renames it.",
-      "frame makes four tubes named <name> Bottom, Top, Left and Right, mitred at the corners with the long points outside, as the Frame form on screen does. Change them one at a time.",
-      "Something that cannot be built, such as a name used twice or a tube too short for its mitres, is refused in plain words and nothing is written.",
-      WHO,
-    ],
-    examples: [
-      'ivaldi member "Stand v1.json" add "Rail" stock="tube 1x1 16ga" from=0,0,0 to=24,0,0 ends="45 long top,square" --by Dave --why "A rail"', // CAD: an example line
-      'ivaldi member "Stand v2.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Dave --why "A side frame"', // CAD: an example line
-    ],
-  },
-  step: {
-    summary: "List the drawn steps, move one earlier or later, turn one off or on, or take one out.",
-    usage: 'ivaldi step <design.json> list   or   ivaldi step <design.json> earlier|later|off|on|remove <name> --by "Name" --why "..." [--version v3] [--out file.json]',
-    options: ["--by", "--why", "--version", "--out"],
-    details: [
-      "Drawn steps are plates, members and frames' tubes, sketches, solids, holes, flanges and the rest, in the order they are built. list shows each with whether it builds; --json gives what each one holds.",
-      "A step does not move above one it is made from, or below one made from it.",
-      "off keeps a step in the design but builds nothing for it; on puts it back. A step made from one that is off waits, and until it is turned on or taken out ivaldi check, cutlist, parts and set refuse the design, saying which step.",
-      "remove is refused while another step is made from it.",
-      WHO,
-    ],
-    examples: ['ivaldi step "Stand v3.json" list', 'ivaldi step "Stand v3.json" off "Rail" --by Dave --why "Try it without the rail"'],
-  },
-  open: {
-    summary: "Open a supplier's STEP file into a design as a bought part with its real shape, or a DXF as a sketch that can be edited.",
-    usage: 'ivaldi open <design.json> <file.step|file.dxf> [name="..."] [unit=in|ft|mm|cm|m] [at=x,y,z] [turn=x,y,z] [weight=pounds | material="..."] [plane=front|top|side] --by "Name" --why "..." [--version v3] [--out file.json]',
-    options: ["--by", "--why", "--version", "--out"],
-    details: [
-      "It says the outside size in inches, the unit the file is drawn in, and what was left out, each kind counted. A file that names no unit, or whose unit's name and length do not agree (it says metres and makes each 25.4 mm), is refused until you type unit=; one that names two is refused. A unit whose name is not known here goes by the length the file gives it, and the answer says that length.", // CAD: an example
-      "A STEP comes in as a bought part: one line with its count among the bought items, never cut and never in the laser files. at= is where the front left bottom corner of its outside box goes, after the turn; without it, the part is where the file has it. turn= is degrees about X, then Y, then Z: many suppliers draw with Y up, and turn=90,0,0 stands those up.",
-      "weight= is pounds each. material= works the weight out from the part's real volume (steel, aluminum, stainless steel, pine and the other woods). With neither, its weight is not known, and the total says it is of the parts that are weighed, and how many are not.",
-      "A DXF comes in as a sketch on plane= (front unless given) with its corner at at=. Lines, arcs, circles and polylines come in; text, hatches, splines and the rest are left out and counted.",
-      "A copy of the file is kept in the data folder under its fingerprint, and the design names it, so the first file may be deleted. Moving a design to another computer, take that copy along: without it the part is named as missing and nothing else changes.",
-      "The checks try a bought part's real shape against the parts and solids around it. A body of over 1000 faces is not tried, nor is anything left when the tries pass 15 seconds, nor a part with a bad surface: it reads as not checked, with the reason, never as a pass.", // CAD: the limits of server solid-checks.ts
-      "A link may be given, as long as it ends at an ordinary file. A folder, a pipe or a device is refused.",
-      "At most 10 MB; a STEP of 3000 faces and 200 solids, a DXF of about 300 joined lines or 200 circles; and 10 seconds. A file that is over, broken, cut off or not what its name says is refused in plain words and nothing is written.", // CAD: the limits of brep step-in.ts and dxf-in.ts
-      WHO,
-    ],
-    examples: [
-      'ivaldi open "Stand v1.json" "caster.step" name="Caster" turn=90,0,0 at=0,0,0 weight=2.5 --by Dave --why "The caster we buy"', // CAD: an example line
-      'ivaldi open "Stand v2.json" "bracket.dxf" unit=mm plane=top --by Dave --why "The supplier\'s outline"',
-    ],
-  },
-  bought: {
-    summary: "Move or turn a bought part, name it, or say what it weighs or is made of.",
-    usage: 'ivaldi bought <design.json> change <name> [name="..."] [at=x,y,z] [turn=x,y,z] [weight=pounds | material="..."] --by "Name" --why "..." [--version v3] [--out file.json]',
-    options: ["--by", "--why", "--version", "--out"],
-    details: [
-      "It takes only what you give it. A weight takes the place of a material, and the other way round; none takes one off, such as weight=none.",
-      "A bought part comes in with ivaldi open. Turn it off or take it out with ivaldi step.",
-      WHO,
-    ],
-    examples: ['ivaldi bought "Stand v2.json" change "Caster" weight=2.5 --by Dave --why "Weighed one"'], // CAD: an example line
-  },
-  check: {
-    summary: "Build a design and run every house-rule check: PASS, FAIL, N/A (with why) or SKIP, each with what it measured and expected.",
-    usage: "ivaldi check <design.json>",
-    options: [],
-    details: [
-      "Exit code 0 when every check passes, 1 when any check fails or skips (SKIP fails a release) or a modelled solid or bought part could not be checked (it is named with the reason, and the answer is INCOMPLETE, never a pass), 2 when the design cannot be built (a refusal).",
-      "It reads only: nothing is recorded.",
-    ],
-    examples: ['ivaldi check "Bed King 80x85 v2.json" --json'],
-  },
-  cutlist: {
-    summary: "The cut list: steel by member and cut, laser parts, straps, wood, hardware and the weight.",
-    usage: "ivaldi cutlist <design.json>",
-    options: [],
-    details: ["Lengths are to the long point, in fractions to 1/16 with the exact decimal in brackets when it is not a sixteenth.", "Every line lists the ids of the parts it counts (see ivaldi parts)."],
-    examples: ['ivaldi cutlist "Bed King 80x85 v2.json"'],
-  },
-  parts: {
-    summary: "Part count, weight and overall size (X x Y x Z), then every part with its stock and weight.",
-    usage: "ivaldi parts <design.json>",
-    options: [],
-    details: ["X is the length across, Y the depth (0 at the headboard on a bed), Z the height, floor at 0."],
-    examples: ['ivaldi parts "Bed King 80x85 v2.json" --json'],
-  },
-  shop: {
-    summary: "Make every shop file for a job: laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far).",
-    usage: 'ivaldi shop <design.json>[:qty[:tag]] ... --drawn "Name" [--name "Job"] [--subtitle "..."] [--date 12/8/2026] [--saw Name] [--out dir] [--why "..."]',
-    options: [],
-    details: [
-      "Runs tools/shop-files.ts. Each design is built and checked first: a design with any FAIL or SKIP makes nothing, and the answer names the rules (a skip is a failure). Every option is checked first too.",
-      "Each run goes to a new folder, <out>/<job> - Run <n>/ (out/ in the repo by default), named only once every file is in it: a run never changes an earlier one, and a run that stops part way leaves nothing. Each design, its check and its files are recorded in the job record.",
-      "It takes about a minute or more per job (exact solids, drawings).",
-    ],
-    examples: ['ivaldi shop "Bed Queen v1.json:2:Queens" "Bed King v1.json:1:King" --drawn Claude --name "Codey Gerarden Beds r2"'],
-  },
-  render: {
-    summary: "Approval pictures of a design, rendered in Blender with no window (transparent PNGs, same scale for every design).",
-    usage: "ivaldi render <design.json> [--view iso-left|front|iso-right|back|all] [--width 2400] [--samples N] [--device auto|gpu|cpu] [--out dir]",
-    options: [],
-    details: [
-      "Takes tools/render.ts's options, also --preset approval|lit|staged, --frame WxDxH, --look walnut=oak, --mattress and --keep. About 20 seconds a picture at a small size, longer at full size.",
-      "One Blender at a time on this PC: a render that has to wait says what it is waiting for, as it waits, and each picture's line says how long it waited and when the CPU rendered it because the graphics card could not. Ctrl+C stops it and ends Blender.",
-    ],
-    examples: ['ivaldi render "Bed King 80x85 v2.json" --view iso-right'],
-  },
-  price: {
-    summary: "INTERNAL: cost, price and margin of a design from the dated rates file. Never send it to a customer.",
-    usage: "ivaldi price <design.json>[:qty]",
-    options: [],
-    details: [
-      "The only command that shows money. It says PLACEHOLDER where a rate is not real yet. Where a rate is missing it says INCOMPLETE, names each one, gives no total, price or margin, and exits 1. A modelled solid, or a part from a supplier's file, has no price yet: it is named and the answer is INCOMPLETE the same way.",
-      "Steel is priced on the whole sticks (and strap blanks) the saw list pulls for one piece, not on the length of the cuts.",
-      "Anything with a price on it that leaves the company goes through the quote gate first.",
-    ],
-    examples: ['ivaldi price "Bed King 80x85 v2.json"'],
-  },
-  record: {
-    summary: "Record a design version, a shop correction, a customer change or a customer approval in the job record, with who and why.",
-    usage: 'ivaldi record <design|correction|customer-change|approval> <design.json> --by "Name" --why "..." [--set "approval PDF name"]   or   ivaldi record backup',
-    options: ["--by", "--why", "--set"],
-    details: [
-      "The design version is recorded first (once); a new version also gets its check result recorded.",
-      "backup copies every job record, and every kept copy of a file opened from outside, to the company Drive (each is also copied as it is made).",
-      "The job record never keeps money.",
-    ],
-    examples: ['ivaldi record correction "Bed King 80x85 v1 r2.json" --by Brandon --why "Footboard posts 1/8 short"'],
-  },
-  compare: {
-    summary: "What changed between two versions of a design (parameters, overrides, qty, drawing) and what it did: part count, weight, overall size, checks and the cut-list lines added, removed or changed.",
-    usage: "ivaldi compare <a.json> <b.json>",
-    options: [],
-    details: [
-      "a is before, b is after. Both are built and checked. It reads only: nothing is written or recorded.",
-      "Cut-list lines are matched by what they are, how they are cut and where they go: a line whose length or quantity moved is changed; the others are added or removed.",
-    ],
-    examples: ['ivaldi compare "Bed King 80x85 v1.json" "Bed King 80x85 v2.json" --json'],
-  },
-  history: {
-    summary: "Everything recorded for a job: each version, check, file set, correction and approval, with who, why and what changed.",
-    usage: 'ivaldi history <job name | design.json>',
-    options: [],
-    details: ['The job name is the customer and the job together, as "Codey Gerarden Airbnb beds".'],
-    examples: ['ivaldi history "Codey Gerarden Airbnb beds"'],
-  },
+const argumentsOf: Record<string, Pick<CommandInfo, "options" | "repeat" | "flags">> = {
+  precedents: { options: ["--type", "--text", "--size", "--near"], flags: ["--all"] },
+  new: { options: ["--customer", "--job", "--item", "--by", "--why", "--version", "--qty", "--source", "--out"], repeat: ["--param"] },
+  set: { options: ["--by", "--why", "--version", "--out"], repeat: ["--param", "--material"] },
+  override: { options: ["--move", "--why", "--by", "--version", "--out"], flags: ["--force"] },
+  plate: { options: ["--by", "--why", "--version", "--out"], repeat: ["--hole", "--slot", "--notch", "--corner"] },
+  member: { options: ["--by", "--why", "--version", "--out"] },
+  step: { options: ["--by", "--why", "--version", "--out"] },
+  open: { options: ["--by", "--why", "--version", "--out"] },
+  bought: { options: ["--by", "--why", "--version", "--out"] },
+  record: { options: ["--by", "--why", "--set"] },
 };
+
+export const COMMANDS: Record<string, CommandInfo> = Object.fromEntries(
+  Object.entries(commandWords).map(([name, { tool: _, ...help }]) => [
+    name, { ...help, ...(argumentsOf[name] ?? { options: [] }) },
+  ]),
+);
 
 /** The whole guide, as "ivaldi help" prints it. */
 export function guide(): string {

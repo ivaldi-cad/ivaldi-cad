@@ -26,7 +26,7 @@
 "packages/brep/src/index.ts":{"numbers":0,"words":0,"units":0},
 "packages/brep/src/open-up.ts":{"numbers":2,"words":0,"units":0},
 "packages/brep/src/solid.ts":{"numbers":1,"words":0,"units":0},
-"packages/cli/src/guide.ts":{"numbers":0,"words":13,"units":8},
+"packages/cli/src/guide.ts":{"numbers":0,"words":1,"units":1},
 "packages/cli/src/index.ts":{"numbers":30,"words":2,"units":5},
 "packages/cli/src/ivaldi.ts":{"numbers":0,"words":0,"units":0},
 "packages/cli/src/precedents.ts":{"numbers":14,"words":0,"units":0},
