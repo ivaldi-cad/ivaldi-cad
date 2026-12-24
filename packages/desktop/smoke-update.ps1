@@ -5,7 +5,7 @@
 # With -ExpectedSid it is the part that runs as the new user.
 param(
     # What people had installed: the setup program built from the commit before step 4.6.
-    [string]$Before = "out/before/out/desktop/ivaldi-cad-windows-x64-setup.exe",
+    [string]$Before = "out/people-have/ivaldi-cad-windows-x64-setup.exe",
     [string]$ExpectedSid,
     [string]$Blocked
 )

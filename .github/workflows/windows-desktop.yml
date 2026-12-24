@@ -69,23 +69,29 @@ jobs:
           npm.cmd ci --ignore-scripts
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --test tests/desktop-update.test.mjs tests/desktop-settings.test.mjs
-      - name: Build the installer people have, this one, the test copy, and one that cannot start
+      - name: Look for the installer people have, which never changes
+        id: before
+        uses: actions/cache@v4
+        with:
+          path: out/people-have
+          key: ivaldi-installer-${{ env.BEFORE }}
+      - name: Build the installer people have
+        if: steps.before.outputs.cache-hit != 'true'
         run: |
           git fetch --quiet --depth=1 origin $env:BEFORE
           git worktree add --quiet --detach out/before $env:BEFORE
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $before = Start-ThreadJob {
-            Set-Location (Join-Path $using:PWD "out/before")
-            node packages/desktop/package-windows.mjs
-            if ($LASTEXITCODE) { throw "The ZIP from before was not built" }
-            node packages/desktop/package-installer.mjs
-            if ($LASTEXITCODE) { throw "The installer from before was not built" }
-          }
+          node out/before/packages/desktop/package-windows.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node out/before/packages/desktop/package-installer.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path out/people-have | Out-Null
+          Copy-Item out/before/out/desktop/ivaldi-cad-windows-x64-setup.exe out/people-have
+      - name: Build this installer, the test copy, and one that cannot start
+        run: |
           node packages/desktop/package-windows.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node packages/desktop/package-installer.mjs --test --broken
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Receive-Job $before -Wait -ErrorAction Stop
       - name: Update, stop an update halfway, go back in one step, and run the test copy beside the real one, as a new Windows user with the network blocked
         run: .\packages\desktop\smoke-update.ps1
       - name: Keep the tested test copy

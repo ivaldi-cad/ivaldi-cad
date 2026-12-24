@@ -41,15 +41,14 @@ async function open(copy, use) {
 }
 
 const parameters = (page) => page.locator("nav.tabs button", { hasText: /^Parameters/ }).click();
-const letterKeys = async (page) => {
-  await page.keyboard.press("?");
-  return page.getByLabel("Single-letter keys");
-};
+// The button, not the ? key: with single-letter keys off, that key is off too.
+const keysPanel = (page) => page.getByRole("button", { name: "Keys", exact: true }).click();
+const letterKeys = (page) => page.getByLabel("Single-letter keys");
 
 async function save(page, version, fields) {
   await parameters(page);
   for (const [label, text] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(text);
-  await page.getByRole("button", { name: `Save as ${version}`, exact: true }).click();
+  await page.getByRole("button", { name: /^Save as/ }).click();
   await page.locator(".saved", { hasText: new RegExp(`^Saved ${version} `) }).waitFor();
 }
 
@@ -58,9 +57,9 @@ async function settingsAreKept(page, url) {
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
   await parameters(page);
   assert.equal(await page.getByLabel("Your name", { exact: true }).inputValue(), "Installer test");
-  const box = await letterKeys(page);
-  assert.equal(await box.isChecked(), false);
-  await page.keyboard.press("Escape");
+  await keysPanel(page);
+  assert.equal(await letterKeys(page).isChecked(), false);
+  await keysPanel(page);
   console.log("Kept: the dark look, single-letter keys off, your name, and the port in .env.");
 }
 
@@ -92,7 +91,8 @@ try {
       await page.getByLabel("Size", { exact: true }).selectOption("queen");
       await save(page, "v1", { Customer: "Installer test", Job: "Smoke", Item: "Sample bed", "Your name": "Installer test", Why: "Check an update keeps designs" });
       await page.getByRole("button", { name: "Dark", exact: true }).click();
-      await (await letterKeys(page)).uncheck();
+      await keysPanel(page);
+      await letterKeys(page).uncheck();
     });
   }
   if (phase === "beside") {
@@ -106,6 +106,8 @@ try {
         assert.equal(await copy.locator("html").getAttribute("data-theme"), "light", "the test copy has its own settings");
         assert.equal(await copy.getByLabel("Design", { exact: true }).locator("option", { hasText: "(saved)" }).count(), 0, "the test copy shows none of the real designs");
         await copy.getByLabel("Design", { exact: true }).selectOption({ label: "Platform bed, king (house template)" });
+        await parameters(copy);
+        await copy.getByLabel("Size", { exact: true }).selectOption("queen");
         await save(copy, "v1", { Customer: "Test copy", Job: "Smoke", Item: "Test bed", "Your name": "Tester", Why: "Only in the test copy" });
         assert.ok(fs.existsSync(path.join(dataOf("Ivaldi CAD Test"), "designs", "Test copy", "Smoke", "Test bed v1.json")));
         await page.reload();
