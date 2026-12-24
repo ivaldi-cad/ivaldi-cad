@@ -668,6 +668,7 @@ export function useApp() {
     carry.current = sent;
     const extra = designs.filter((x) => x.name.endsWith("(opened)"));
     const all = [...d, ...extra];
+    modelled.acceptSaved((d[savedIndex]!.design as { drawn?: Drawn[] }).drawn ?? []);
     setList({ designs: all, pick: savedIndex, listed: true, error: "" });
     return a;
   }
