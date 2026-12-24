@@ -18,6 +18,9 @@ export const DIM = {
   size: 12.07, padX: 3.07, padY: 3.6,
 };
 
+/** A stacked fraction's top number stands this far above the whole number's line, its bottom number this far under it. */
+const STACK = { up: 5.7, down: 5.9 };
+
 const Y = (y: number) => PAGE_H - y;
 
 /** 3.5294 -> { whole: "3", num: "1", den: "2" }; 80 -> { whole: "80" }. */
@@ -39,6 +42,11 @@ export interface Dim {
   at: number;
   /** The value in inches (the points are only where it is drawn). */
   value: number;
+  /**
+   * The number keeps clear of every line of its own: the break in the line fits a stacked fraction, and where the gap cannot
+   * hold the number it stands past the line's end, 1 the right or top one, -1 the left or bottom.
+   */
+  clear?: 1 | -1;
 }
 
 function arrow(doc: Doc, tip: Pt, dx: number, dy: number): void {
@@ -51,25 +59,39 @@ function seg(doc: Doc, x0: number, y0: number, x1: number, y1: number, w = DIM.l
   doc.lineWidth(w).moveTo(x0, Y(y0)).lineTo(x1, Y(y1)).stroke();
 }
 
-/** Width of the dimension text, and a function drawing it centred on (cx, cy). */
-function text(doc: Doc, inches: number): { w: number; draw: (cx: number, cy: number) => void } {
+/** How tall a number is drawn, points: a figure's height, and its fraction's two over and under it. */
+const CAP = 0.716 * DIM.size;
+const tall = (inches: number) => (dimText(inches).num ? CAP + STACK.up + STACK.down : CAP);
+
+/** How far from the middle of its gap a number of this cover stands: 0, or past the arrows when the gap cannot hold it. */
+const stands = (gap: number, covers: number, clear: Dim["clear"]) =>
+  (clear && gap < covers + DIM.padX ? clear * (gap / 2 + 2 * DIM.arrow + DIM.padX + covers / 2) : 0);
+
+/** The bottom and top of an upright size's number on the sheet. */
+export function numberSpan(d: Dim): [number, number] {
+  const h = tall(d.value), y = (d.a[1] + d.b[1]) / 2 + stands(Math.abs(d.b[1] - d.a[1]), h, d.clear);
+  return [y - h / 2, y + h / 2];
+}
+
+/** Width and height of the dimension text, and a function drawing it centred on (cx, cy). */
+function text(doc: Doc, inches: number): { w: number; h: number; draw: (cx: number, cy: number) => void } {
   const t = dimText(inches);
   doc.font("Helvetica").fontSize(DIM.size);
-  const cap = 0.716 * DIM.size;
   const ww = t.whole ? doc.widthOfString(t.whole) : 0;
   const fw = t.num ? Math.max(doc.widthOfString(t.num), doc.widthOfString(t.den!)) : 0;
   const bar = fw * 0.85;
   const w = ww + bar;
   return {
     w,
+    h: tall(inches),
     draw: (cx, cy) => {
-      const x0 = cx - w / 2, base = cy - cap / 2;
+      const x0 = cx - w / 2, base = cy - CAP / 2;
       const put = (s: string, x: number, y: number) => doc.text(s, x, Y(y), { baseline: "alphabetic", lineBreak: false });
       if (t.whole) put(t.whole, x0, base);
       if (t.num) {
         const bx = x0 + ww, mid = bx + bar / 2;
-        put(t.num, mid - doc.widthOfString(t.num) / 2, base + 5.7);
-        put(t.den!, mid - doc.widthOfString(t.den!) / 2, base - 5.9);
+        put(t.num, mid - doc.widthOfString(t.num) / 2, base + STACK.up);
+        put(t.den!, mid - doc.widthOfString(t.den!) / 2, base - STACK.down);
         seg(doc, bx, base + 4.28, bx + bar, base + 4.28);
       }
     },
@@ -115,8 +137,7 @@ export function drawDim(doc: Doc, d: Dim): void {
   const lo = Math.min(h ? d.a[0] : d.a[1], h ? d.b[0] : d.b[1]);
   const hi = Math.max(h ? d.a[0] : d.a[1], h ? d.b[0] : d.b[1]);
   const t = text(doc, d.value);
-  const cap = 0.716 * DIM.size;
-  const room = h ? t.w + 2 * DIM.padX : cap + 2 * DIM.padY;
+  const room = h ? t.w + 2 * DIM.padX : (d.clear ? t.h : CAP) + 2 * DIM.padY;
   const mid = (lo + hi) / 2;
   const P = (along: number): Pt => (h ? [along, d.at] : [d.at, along]);
   const line = (a: number, b: number) => { const [x0, y0] = P(a), [x1, y1] = P(b); seg(doc, x0, y0, x1, y1); };
@@ -129,7 +150,7 @@ export function drawDim(doc: Doc, d: Dim): void {
     arrow(doc, P(lo), ux, uy); arrow(doc, P(hi), -ux, -uy);
     line(lo - DIM.arrow, lo - 2 * DIM.arrow); line(hi + DIM.arrow, hi + 2 * DIM.arrow);
   }
-  const [cx, cy] = P(mid);
+  const [cx, cy] = P(mid + stands(hi - lo, h ? t.w : t.h, d.clear));
   t.draw(cx, cy);
   doc.restore();
 }
