@@ -2,13 +2,15 @@
 // same server the screen uses. A row with a part that fails has no leading number here; its failing test is on its own.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
-import { buildDesign, checkKept, cutList, SCHEMA, sketchTools as T, worldBox, type Design, type DrawnSketch, type LinearPart, type SheetPart } from "@gerarden-cad/core";
-import { laserPack } from "@gerarden-cad/shop";
+import { buildDesign, cutList, SCHEMA, sketchTools as T, weight, worldBox, type Design, type DrawnSketch, type LinearPart, type SheetPart } from "@gerarden-cad/core";
+import { shopDrawingSet } from "@gerarden-cad/drawings";
+import { cutListCSV, laserPack } from "@gerarden-cad/shop";
 import type { SolidOut } from "../src/solids.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-edits-"));
@@ -86,32 +88,65 @@ test("An early sketch moved off the hole, or a corner cut off it: the step that 
   near(b!.volume, 23.5, "the block with its corner off");
 });
 
-test("E16: a named size changed from 24 to 30 and back reaches the plate, the hole spacing, the tube, the file, the weight, the cut list and the laser file at once", async () => {
+/** The words on every sheet of the shop drawing set, read back by a separate PDF reader. The cover picture is a blank dot. */
+async function sheets(d: Design): Promise<string[]> {
+  const cover = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const pdf = path.join(data, "set.pdf");
+  fs.writeFileSync(pdf, await shopDrawingSet(d, { drawn: "Test", date: "1/1/2026", cover }));
+  const r = spawnSync("python", [path.resolve(import.meta.dirname, "../../../tools/pdf_runs.py"), pdf], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return (JSON.parse(r.stdout) as { runs: { text: string }[] }[]).map((pg) => pg.runs.map((x) => x.text).join(" "));
+}
+
+// The screen's Sizes table is the one way there is today to change a named size, and it sends the save this test sends. Not
+// here: the table itself, a form, a command, and the screen marking the design as changed.
+test("Part of E16: one saved design, its named size changed from 24 to 30 and back: each version has the plate, the hole spacing, the tube, the exact weight, the drawing, the cut list and the laser file of its own size", async () => {
   const drawn = [
     { kind: "plate", name: "Panel", stock: "sheet 11ga", plane: "front", at: [0, 0, 0], w: "W", h: 4, holes: [{ x: 2, y: 2, d: 0.5 }, { x: "2 + W/4", y: 2, d: 0.5 }] },
     { kind: "member", name: "Rail", stock: "tube 2x2 11ga", from: [0, 5, 10], to: ["W - 2", 5, 10] },
     { kind: "plate", name: "Other", stock: "sheet 11ga", plane: "front", at: [0, 9, 0], w: 5, h: 3 }];
-  const at = (W: number) => design(`Named ${W}`, drawn, [{ name: "W", value: W }]);
-  const seen = async (W: number) => {
-    const now = await reopened(at(W));
-    assert.deepEqual(now.drawn, drawn, "the file keeps the formulas");
-    const { parts } = buildDesign(now), list = cutList(parts);
-    const sheet = (name: string) => parts.find((p) => p.where === name) as SheetPart;
-    const panel = sheet("Panel"), rail = parts.find((p) => p.where === "Rail") as LinearPart, box = worldBox(rail);
-    near(panel.w, W, "plate"); near(panel.holes[1]!.x - panel.holes[0]!.x, W / 4, "spacing"); near(box[1] - box[0], W - 2, "tube");
-    const cut = laserPack([{ design: now, parts }]).files.find((f) => f.profile.short === 4)!.profile;
-    near(cut.long, W, "laser file");
-    const [p, q] = cut.entities.filter((e) => e.kind === "circle");
-    near(Math.abs(p!.c[0] - q!.c[0]), W / 4, "laser file spacing");
-    near(list.steel[0]!.length, W - 2, "cut list, tube"); near(list.laser.find((l) => l.h === 4 || l.w === 4)!.w, W, "cut list, plate");
-    return { other: sheet("Other"), lb: list.weightLb };
-  };
-  const a = await seen(24), b = await seen(30);
-  assert.deepEqual(b.other, a.other, "a part that does not use W is untouched");
-  assert.ok(b.lb > a.lb);
-  assert.deepEqual(designChanges(at(24), at(30)).filter((c) => /size/i.test(c.path)).map((c) => [c.from, c.to]), [[24, 30]]);
-  const back = checkKept({ ...at(30), item: "Named 24", sizes: [{ name: "W", value: 24 }] });
-  assert.deepEqual(buildDesign(back).parts, buildDesign(at(24)).parts);
+  // By hand, 11 ga at 0.1196 in and steel at 0.2836 lb a cubic inch. Panel: W x 4 less two 1/2 in holes (0.3927 sq in). Tube:
+  // 4 less 1.7608 squared, 0.89958 sq in, W - 2 long. Other: 15 sq in.
+  const want: Record<number, { panel: number; rail: number; spacing: string; total: string }> = {
+    24: { panel: 3.24286, rail: 5.61268, spacing: "8", total: "9.4" }, 30: { panel: 4.05691, rail: 7.14341, spacing: "9 1 2", total: "11.7" } };
+  const OTHER = 0.50878;
+
+  const { drawn: _d, ...from } = design("Named size", drawn);
+  const made: { saved: string; version: string; design: Design }[] = [await post("save", { from, params: {}, first: true, drawn, sizes: [{ name: "W", value: 24 }], by: "Test", why: "Named size" })];
+  for (const W of [30, 24]) {
+    const last = made.at(-1)!.design, sizes = [{ name: "W", value: W }];
+    assert.deepEqual(designChanges(last, { ...last, sizes }).map((c) => [c.from, c.to]), [[W === 30 ? 24 : 30, W]], "one change, the size");
+    made.push(await post("save", { from: last, params: {}, sizes, by: "Test", why: `W to ${W}` }));
+  }
+  assert.deepEqual(made.map((m) => m.version), ["v1", "v2", "v3"]);
+
+  // Every version opened again once all three are saved.
+  const list = await (await fetch(`${base}/designs`)).json() as { saved?: string; design: Design }[];
+  const others: unknown[] = [], rest: unknown[] = [];
+  for (const [i, W] of [24, 30, 24].entries()) {
+    const now = list.find((e) => e.saved === made[i]!.saved)!.design, is = want[W]!, v = made[i]!.version;
+    assert.deepEqual([now.drawn, now.sizes, now.version], [drawn, [{ name: "W", value: W }], v], `${v}: the file keeps the formulas and its own size`);
+    const { design: said, parts } = buildDesign(now), cuts = cutList(parts);
+    const part = <T>(name: string) => parts.find((p) => p.where === name) as T;
+    const panel = part<SheetPart>("Panel"), rail = part<LinearPart>("Rail"), other = part<SheetPart>("Other"), box = worldBox(rail);
+    near(panel.w, W, `${v}, plate`); near(panel.holes[1]!.x - panel.holes[0]!.x, W / 4, `${v}, spacing`); near(box[1] - box[0], W - 2, `${v}, tube`);
+    near(weight(panel), is.panel, `${v}, plate weight`, 1e-5); near(weight(rail), is.rail, `${v}, tube weight`, 1e-5); near(weight(other), OTHER, `${v}, other weight`, 1e-5);
+    near(cuts.weightLb, is.panel + is.rail + OTHER, `${v}, weight`, 3e-5);
+
+    const pack = laserPack([{ design: now, parts }]), cut = pack.files.find((f) => f.profile.short === 4)!;
+    const x = [...cut.text.matchAll(/CIRCLE\r?\n(?:.*\r?\n){2}10\r?\n(.*)\r?\n/g)].map((m) => Number(m[1]));
+    assert.equal(x.length, 2);
+    near(cut.profile.long, W, `${v}, laser file`); near(Math.abs(x[0]! - x[1]!), W / 4, `${v}, laser file spacing`);
+    assert.equal(cutListCSV(cuts).trim().replaceAll("\r", ""), ["Section,Qty,Member or part,Size or length,Cut,Where it goes", `Steel,1,2x2 tube,${W - 2},90/90,Rail`,
+      `Laser,1,11 ga,${W} x 4,2 holes,Panel`, "Laser,1,11 ga,5 x 3,0 holes,Other", "", `Weight (lb),${is.total}`].join("\n"), `${v}: the exported list`);
+    const [cover, table, plates] = await sheets(said); // the shop files are made from the design with its formulas worked out
+    for (const s of [cover, table, plates]) assert.ok(s!.includes(`${is.total} lb steel+wood`) && s!.includes(`Named size ${v}`), `${v}: the title block`);
+    assert.ok(table!.includes(`tube ${W - 2} 90/90 Rail`) && table!.includes(`11 ga ${W} × 4 Panel`), `${v}: the drawing's cut list`);
+    assert.ok(plates!.includes(` ${W} 4 2 ${is.spacing} 2 5 3 2 x Ø1/2 Panel ${W} x 4 Other 5 x 3 `), `${v}: the sizes on the plate drawing: ${plates}`);
+    others.push(other); rest.push(parts);
+  }
+  assert.deepEqual(others[1], others[0], "a part that does not use W is untouched"); assert.deepEqual(others[2], others[0]);
+  assert.deepEqual(rest[2], rest[0], "back at 24 every part is as it was");
 });
 
 test("E32: what the preview shows is what is saved and reopened: extrude, hole, row, mirror, join, rounded edges and flange", async () => {
