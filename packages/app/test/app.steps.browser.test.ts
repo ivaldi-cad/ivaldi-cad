@@ -267,14 +267,14 @@ test("flange revisions with the same part ID cannot bleed across designs or an i
     await compare.press("Enter");
     await check(await reply, 13, "up");
     await checks.press("Enter");
-    await page.locator(".checks").getByText(/overall 13 x 1\/16 x 6/).waitFor();
+    await page.locator(".checks").getByText(/overall 13 x 1-1\/2 x 6/).waitFor();
     assert.equal(await page.locator(".view").getAttribute("data-shown"), "1");
 
     reply = responseFor(b.item, 17, "v2");
     await picker.selectOption({ label: "Synthetic fixture: Flange Beta v2 (saved)" });
     await page.locator("html[data-beta-held=yes]").waitFor();
     if (await page.locator(".view").getAttribute("data-shown") !== "0") problems.push("Alpha mesh remained visible while Beta was loading");
-    if (await page.locator(".checks").getByText(/overall 13 x 1\/16 x 6/).count()) problems.push("Alpha check dimensions remained visible while Beta was loading");
+    if (await page.locator(".checks").getByText(/overall 13 x 1-1\/2 x 6/).count()) problems.push("Alpha check dimensions remained visible while Beta was loading");
     assert.equal(await flat.getByRole("img").count(), 0);
     await page.evaluate(() => window.dispatchEvent(new Event("release-beta-model")));
     await check(await reply, 17, "down");
@@ -557,8 +557,8 @@ test("a single flanged plate distinguishes the stock envelope from its folded an
     await checks.press("Enter");
     await show(13);
     const r83 = table.getByRole("row").filter({ hasText: /R83 Z up, base at Z = 0/ });
-    await r83.getByText(/overall 13 x 1\/16 x 6/).waitFor();
-    await r83.getByText(/those bounds use the base plate before folding/).waitFor();
+    await r83.getByText(/overall 13 x 1-1\/2 x 6/).waitFor();
+    await r83.getByText(/those bounds are the folded shape/).waitFor();
     assert.match(await r83.innerText(), /PASS/);
     t.diagnostic(JSON.stringify({ bounds, r83: await r83.innerText() }));
 
@@ -673,9 +673,9 @@ test("compare flat follows the current folded part on laptop and narrow screens"
 
     await page.getByRole("tab", { name: /^Checks/ }).press("Enter");
     const r83 = page.locator("table.checks").getByRole("row").filter({ hasText: /R83 Z up, base at Z = 0/ });
-    await r83.getByText(/overall 13 x 10-1\/16 x 6/).waitFor();
+    await r83.getByText(/overall 13 x 11-1\/2 x 6/).waitFor();
     await r83.getByText(/overall rule-check bounds in rounded inch fractions/).waitFor();
-    assert.match(await r83.innerText(), /For flanged plates, those bounds use the base plate before folding/);
+    assert.match(await r83.innerText(), /For flanged plates, those bounds are the folded shape/);
     const disconnected = page.locator("table.checks tr.fail").filter({ hasText: /4\.3 Nothing floats/ });
     await disconnected.waitFor();
     assert.match(await disconnected.innerText(), /2 connected groups, 0 joints/);
@@ -1425,7 +1425,8 @@ test("Shop artifacts follow an ordinary plate width edit across Save and catalog
 
 test("a saved width edit turns the Shop laser outline and its asymmetric bend together", async (t) => {
   const customer = "Synthetic", job = "DXF Orientation", item = "Orientation Plate", by = "Test";
-  const plate = { kind: "plate", name: "Blank", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 9, h: 6 } as const;
+  // Top face at 2, so the 2 in down lip ends on Z 0, as R83 asks of the folded part.
+  const plate = { kind: "plate", name: "Blank", stock: "sheet 16ga", plane: "top", at: [0, 0, 2], w: 9, h: 6 } as const;
   const lip = { kind: "flange", name: "Lip", plate: "Blank", edge: "bottom", from: 1, to: 2, height: 2, angle: 90, way: "down" } as const;
   const original = { schema: SCHEMA, customer, job, item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [plate, lip] };
   const originalPath = "designs/Orientation Plate.json";
