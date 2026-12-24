@@ -7,7 +7,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { timeline } from "./timeline.ts";
 import { solidsOf } from "./solids.ts";
-import { SCHEMA, checkSketch, type DrawnSketch, type DrawnStep, bar, bedPlatform, checkKept, consoleCase, Refusal, safeName, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
+import { SCHEMA, checkSketch, type DrawnSketch, bar, bedPlatform, checkKept, consoleCase, Refusal, safeName, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
 import { dataDir, hashOf, history, jobName, journalFile, listenerFolders, readJournal, type Entry, type StorageFolders } from "./journal.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -355,8 +355,9 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
     const cli = await import("@gerarden-cad/cli");
     const t = cli.describeTemplate(old.template);
     for (const k of Object.keys(o.params)) if (!t.params.some((p) => p.name === k)) throw new Refusal(`The ${t.title.toLowerCase()} has no setting called "${k}".`);
-    // A plate made from a sketch is saved only when the sketch is fully sized (the WASM loads only if there is such a plate).
-    if (Array.isArray(o.drawn) && o.drawn.some((d) => d && typeof d === "object" && "sketch" in d)) o.drawn = await (await import("@gerarden-cad/solver")).checkSketchesSized(o.drawn as DrawnStep[]);
+    // A plate made from a sketch is saved only when the sketch is fully sized, sent with this Save or carried from the
+    // version before (the WASM loads only if there is such a plate).
+    o.drawn = await cli.solvedDrawing(old, o.drawn);
     let prior: ReturnType<typeof interveningRevision>;
     const a = await cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, {
       folder: cli.designFolder(old), ...(first ? { first } : {}),

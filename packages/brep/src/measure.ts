@@ -1,6 +1,5 @@
 // E4: measure, section and interference on a modelled solid (replicad's own measuring and booleans, wired as plain data).
-import { measureArea, measureShapeVolumeProperties, type Shape3D } from "replicad";
-import { measureVolume } from "./vol.ts";
+import { measureArea, measureShapeVolumeProperties, measureVolume, type Shape3D } from "replicad";
 import { boxOf } from "./solid.ts";
 import { runFeatures } from "./features.ts";
 

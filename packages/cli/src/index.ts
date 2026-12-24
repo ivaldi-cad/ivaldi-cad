@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeSolids, buildAround, buildDesign, nothingToMake, solidsNotCheckedNamed, solidsNotCheckedText, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
+  activeSolids, arcsNotAsTyped, buildAround, buildDesign, nothingToMake, solidsNotCheckedNamed, solidsNotCheckedText, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -94,7 +94,25 @@ async function sizedFirst(rest: string[]): Promise<void> {
     if (!Array.isArray(drawn) || !drawn.some((d) => d && typeof d === "object" && (["extrude", "revolve", "hole"].includes((d as { kind?: string }).kind!) || ((d as { kind?: unknown }).kind === "plate" && Object.hasOwn(d, "sketch"))))) continue;
     const { checkSketchesSized } = await import("@gerarden-cad/solver");
     await checkSketchesSized(drawn as DrawnStep[]);
+    for (const sk of sketchesOf(drawn as DrawnStep[])) if (drawn.some((d) => !d.off && d.sketch === sk.name)) {
+      const old = arcsNotAsTyped(sk)[0]; // the commands build from the points as saved, so such a file is refused, never cut at the wrong size
+      if (old) throw new Refusal(`${old.words} Open the design, look at its Sketch tab, where the arc takes the typed size, and save the next version.`);
+    }
   }
+}
+
+/**
+ * The drawing the next version will carry, solved, for saveVersion's `drawn`: the app's Save, "ivaldi set" and "ivaldi
+ * override" all ask here first, so a version never takes on points that are not at their typed sizes (an arc saved before
+ * 24 Dec 2026). A sketch already right is carried digit for digit, and a drawing nobody sent and nothing moved stays undefined.
+ */
+export async function solvedDrawing(old: Design, drawn?: unknown): Promise<unknown> {
+  const list = drawn === undefined ? old.drawn : drawn;
+  if (!Array.isArray(list) || !list.some((d) => d && typeof d === "object" && "sketch" in d)) return drawn;
+  const solved = await (await import("@gerarden-cad/solver")).checkSketchesSized(list as DrawnStep[]);
+  if (drawn !== undefined) return solved;
+  const next = solved.map((d, i) => (d.kind === "sketch" && sketchMoved(list[i] as DrawnSketch, d) ? d : list[i] as DrawnStep));
+  return next.some((d, i) => d !== list[i]) ? next : undefined;
 }
 
 /** Why the command line was told to stop, in plain words. */
@@ -428,7 +446,7 @@ async function set(a: Args): Promise<Answer> {
   const given = readParams(t, [...pairs, ...(a.many["--param"] ?? [])]);
   if (Object.keys(given).length === 0) throw new Refusal(`Say what to change, as name=value (for example foot_h=26).\n${usage(a)}`);
   const out = a.opt["--out"];
-  return saveVersion(old, given, w, { folder: path.dirname(path.resolve(out ?? file!)), ...(out ? { out } : {}), ...(a.opt["--version"]?.trim() ? { version: a.opt["--version"].trim() } : {}) });
+  return saveVersion(old, given, w, { folder: path.dirname(path.resolve(out ?? file!)), ...(out ? { out } : {}), ...(a.opt["--version"]?.trim() ? { version: a.opt["--version"].trim() } : {}) }, await solvedDrawing(old));
 }
 
 /**
@@ -1104,6 +1122,7 @@ async function override(a: Args): Promise<Answer> {
     };
   }
   positional(a, 3, 3);
+  const drawn = (await solvedDrawing(old)) as DrawnStep[] | undefined;
   const move = action === "add" ? readMove(a.opt["--move"]) : undefined;
   const w = who(a);
   const target = partFor(before.b.parts, key!);
@@ -1137,7 +1156,7 @@ async function override(a: Args): Promise<Answer> {
   }
   const version = a.opt["--version"]?.trim() || freeVersion(old, path.dirname(path.resolve(a.opt["--out"] ?? file)));
   if (version === old.version) throw new Refusal(`The new version must have a new name, not "${version}" again.`);
-  next = { ...next, version };
+  next = { ...next, version, ...(drawn ? { drawn } : {}) };
   const c = await checked(next); // core refuses a part it cannot find, in plain words, and nothing is written
   const was = new Set(before.bad.map((x) => `${x.rule}|${x.name}`));
   const broken = c.bad.filter((x) => !was.has(`${x.rule}|${x.name}`));

@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
 import { chromium, type Browser, type ConsoleMessage, type Page } from "playwright";
-import { fraction, isFromSketch, parseInches, SCHEMA, worldBox, type Design, type Part } from "@gerarden-cad/core";
+import { fraction, isFromSketch, parseInches, SCHEMA, sketchTools as T, worldBox, type Design, type Part } from "@gerarden-cad/core";
 import { planeFrame } from "@gerarden-cad/core/drawn-common";
 import { toWorld } from "@gerarden-cad/core/part";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
@@ -800,6 +800,44 @@ test("B7 a Slot drawn on an offset vertical face survives Save and catalogue reo
     checkSlot(entry.design.drawn?.[1] as unknown as DrawnSketch);
     assert.deepEqual(fs.readFileSync(file), original);
   } finally { await fresh.close(); }
+});
+
+test("opening the sketch of an old design says its arc moves to the typed radius before it does, and never changes the file", async () => {
+  // As a save before 24 Dec 2026 left it: arc a1 at 1/2 in, its typed size 1.
+  const sketch = T.fillet(T.rectangle(T.newSketch("Sketch 1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch, "p3", 0.5).sketch;
+  for (const k of Object.values(sketch.locks!)) if (k.size === "a1") k.value = 1;
+  Object.assign(sketch.locks!, { k20: { fixed: "p1" }, k21: { size: "l1", value: 6 }, k22: { size: "l4", value: 4 } });
+  const file = path.join(data, "designs", "Old arc.json");
+  const bytes = JSON.stringify({ schema: SCHEMA, customer: "Synthetic", job: "Arcs", item: "Old arc", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [],
+    drawn: [sketch, { kind: "plate", name: "Base", stock: "sheet 11ga", sketch: "Sketch 1" }] });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, bytes);
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  try {
+    await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+    let release = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    await p.route("**/api/solve", async (route) => { await held; await route.continue(); });
+    await p.goto(url);
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: "Synthetic: Old arc v1 (saved)" });
+    await p.locator('.view[data-shown="1"]').waitFor();
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    const card = p.locator('[data-source-sketch="Sketch 1"]'), notice = card.locator("[data-old-arc]");
+    const says = /"Sketch 1" was saved with arc a1 at a radius of 0\.5, but the size typed for it is 1\..*Saving keeps the typed radius, 1\./;
+    await notice.waitFor();
+    assert.match((await notice.textContent())!, says);
+    const radius = () => card.locator("path.item.arc").getAttribute("d").then((d) => Number(d!.match(/ A([\d.]+),/)![1]));
+    assert.equal(await radius(), 0.5, "said before the arc moves");
+    release();
+    await card.locator(".solved").filter({ hasText: "Fully sized." }).waitFor();
+    await p.waitForFunction(() => / A(1|1\.0000\d*|0\.9999\d*),/.test(document.querySelector("[data-source-sketch] path.item.arc")!.getAttribute("d")!));
+    assert.match((await notice.textContent())!, says, "still said once the arc has moved");
+    // Another tab and back: the draft has moved already, and the notice is still there.
+    await p.getByRole("tab", { name: /^Members/ }).click();
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    await notice.waitFor();
+    assert.equal(fs.readFileSync(file, "utf8"), bytes, "looking changes no file");
+  } finally { await p.close(); }
 });
 
 test("B7 typed Rectangle width and height keep their axes on a picked back face", async () => {
