@@ -1,5 +1,5 @@
-// What a GitHub run has to test, from the files it changes (step GP3a, 24 Dec 2026).
-//   node tools/changed.mjs        decides: writes run=all, run=docs or run=quick for .github/workflows/test.yml
+// What a GitHub run has to test, from the files it changes (steps GP3a and GP3, 24 Dec 2026).
+//   node tools/changed.mjs        decides: writes run=all, run=docs or run=quick for test.yml and windows-desktop.yml
 //   node tools/changed.mjs light  lists the light test files, which docs and quick run
 //   node tools/changed.mjs gate   the last job of test.yml: fails unless every job that had to run ran and passed
 // Anything it cannot work out runs everything.
@@ -46,8 +46,8 @@ export function changedFiles(event, cwd = ROOT) {
   let base = "HEAD^1";
   // GitHub checks a pull request out merged into its base; with no second parent this is some other commit.
   if (event === "pull_request") git("rev-parse", "--verify", "HEAD^2");
-  // The queue may stack this change on others that have not landed: compare with main itself, so theirs count too.
-  else { git("fetch", "--depth=1", "origin", "main"); base = "FETCH_HEAD"; }
+  // By hand: the main that is already here. Never a fetch: --depth=1 once cut the local history short.
+  else base = git("merge-base", "origin/main", "HEAD").trim();
   return git("diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0").filter(Boolean);
 }
 
@@ -77,9 +77,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } else {
     const event = process.env.GITHUB_EVENT_NAME;
     let files;
-    try { files = changedFiles(event); } catch (e) { console.log(`The changed files could not be worked out: ${e.message}`); }
+    // The queue and main run everything whatever changed.
+    if (!event || event === "pull_request") try { files = changedFiles(event); } catch (e) { console.log(`The changed files could not be worked out: ${e.message}`); }
     const run = decide({ event, draft: process.env.DRAFT === "true", files });
-    console.log(`${event}: run ${run}\n${(files ?? []).map((f) => `${isDocument(f) ? "document" : "code    "} ${f}`).join("\n")}`);
-    fs.appendFileSync(process.env.GITHUB_OUTPUT, `run=${run}\n`);
+    console.log(`${event ?? "by hand"}: run ${run}\n${(files ?? []).map((f) => `${isDocument(f) ? "document" : "code    "} ${f}`).join("\n")}`);
+    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `run=${run}\n`);
   }
 }

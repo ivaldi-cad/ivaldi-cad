@@ -45,14 +45,23 @@ test("git's list: a rename counts under both names, a deletion counts, and what 
     const want = ["docs/a.md", "docs/old.md", "src/a.ts"];
     assert.deepEqual(changedFiles("pull_request", up).sort(), want);
     assert.equal(pr(want), "all", "code renamed to a document is still code");
-    git(dir, "clone", "-q", "-b", "merged", up, clone);
-    assert.deepEqual(changedFiles("merge_group", clone).sort(), want);
-    // A document stacked in the queue on code that has not landed: the code counts too.
-    put("docs/next.md", "n\n"); commit("next in the queue"); git(clone, "pull", "-q");
-    assert.deepEqual(changedFiles("merge_group", clone).sort(), ["docs/a.md", "docs/next.md", "docs/old.md", "src/a.ts"]);
+    // By hand, on a branch behind main: only its own files, and the local history stays whole, main's too.
+    git(dir, "clone", "-q", "-b", "change", `file://${up}`, clone);
+    const history = git(clone, "rev-list", "--all", "--count");
+    git(up, "checkout", "-q", "main"); put("lib/later.ts", "y\n"); commit("main moves on again");
+    assert.deepEqual(changedFiles(undefined, clone).sort(), want);
+    assert.equal(git(clone, "rev-parse", "--is-shallow-repository").trim(), "false");
+    assert.equal(git(clone, "rev-list", "--all", "--count"), history);
     git(clone, "remote", "remove", "origin");
-    assert.throws(() => changedFiles("merge_group", clone), "main cannot be fetched");
+    assert.throws(() => changedFiles(undefined, clone), "no main here");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("every file in the repo that is not words runs everything", () => {
+  const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
+  const skips = files.filter((f) => pr([f]) !== "all");
+  assert.ok(skips.includes("PLAN.md") && skips.length < files.length);
+  assert.deepEqual(skips.filter((f) => !/^([A-Z]+\.md|docs\/.+\.(md|html|pdf|png|jpg|svg))$/.test(f)), []);
 });
 
 test("no heavy test, and no program or tool it uses, reads a document on the safe list; every test that reads one is light", () => {
@@ -94,6 +103,7 @@ test("the check itself ends red, not only the function", () => {
 
 test("the workflow: the one check always runs and waits for every test job; the twelve old names follow it", () => {
   const yml = read(".github/workflows/test.yml");
+  const job = (name) => yml.split(new RegExp(`^  ${name}:\\n`, "m"))[1].split(/^  [\w-]+:\n/m)[0];
   assert.match(yml, /types: \[opened, synchronize, reopened, ready_for_review\]/);
   // Every test unless told docs or quick, so an empty answer runs everything.
   assert.ok(job("test").includes("if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' }}"));
@@ -114,7 +124,6 @@ test("the workflow: the one check always runs and waits for every test job; the 
 });
 
 test("a newer push cancels an older run of the same kind only: never a draft run a ready one or the other way round, and nothing on main or in the queue", () => {
-  const job = (name) => yml.split(new RegExp(`^  ${name}:\\n`, "m"))[1].split(/^  [\w-]+:\n/m)[0];
   const yml = read(".github/workflows/test.yml");
   // The workflow's own expressions: ==, && and || mean the same in JavaScript for these values.
   const [group, cancel] = ["group: tests-", "cancel-in-progress: "].map((k) => new Function("github", "format", `return ${yml.split(`  ${k}\${{ `)[1].split(" }}\n")[0]}`));
