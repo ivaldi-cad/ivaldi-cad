@@ -90,8 +90,8 @@ test("a design's own PLEASE CONFIRM list is drawn; one with shop words, or too l
 });
 
 test("approval sets for other templates are refused in plain words", async () => {
-  const d = { ...design("king"), template: "bed.platform@1" } as Design;
-  await assert.rejects(approvalSet(d, { drawn: "x", date: "1/1/2027", cover: png() }), /only laid out for picket beds, consoles, bars and tables so far/);
+  const d = { ...design("king"), template: "case.cabinet@1" } as Design;
+  await assert.rejects(approvalSet(d, { drawn: "x", date: "1/1/2027", cover: png() }), /only laid out for beds, consoles, bars and tables so far/);
 });
 
 test("Client D's console approval set: cover and his two view sheets, the console's own customer notes and the approval block on sheet 2, nothing only the shop should see", async () => {

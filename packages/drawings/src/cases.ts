@@ -20,7 +20,7 @@
 import { fraction, toWorld, type ItemPart, type Part, type SheetPart } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
 import { makeBox, type Shape3D } from "replicad";
-import { DIM, type Dim, type Leader } from "./dims.ts";
+import { DIM, numberSpan, type Dim, type Leader } from "./dims.ts";
 import { VIEW_AREA, type ViewSheet } from "./beds.ts";
 import { SCALES, at, boxInView, project, ptPerInch, type Box2, type Placed, type ViewDir } from "./views.ts";
 
@@ -47,7 +47,7 @@ const seen = (c: CaseShapes, dir: ViewDir): Seen[] => [
   ...c.items.map((i) => ({ role: i.role, box: boxInView(dir, i.box) })),
 ];
 const union = (ps: Seen[]): Box2 => ({ u0: Math.min(...ps.map((q) => q.box.u0)), u1: Math.max(...ps.map((q) => q.box.u1)), v0: Math.min(...ps.map((q) => q.box.v0)), v1: Math.max(...ps.map((q) => q.box.v1)) });
-const pick = (ps: Seen[], test: (role: string) => boolean, what: string): Box2 => {
+export const pick = (ps: Seen[], test: (role: string) => boolean, what: string): Box2 => {
   const xs = ps.filter((q) => test(q.role));
   if (!xs.length) throw new Error(`the drawing found no ${what}`);
   return union(xs);
@@ -96,19 +96,21 @@ function bays(ps: Seen[]): Bay[] {
 const sameKey = (b: Bay) => [b.kind, r16(b.width.u1 - b.width.u0), ...b.heights.map((h) => r16(h.v1 - h.v0)), b.total ? r16(b.total.v1 - b.total.v0) : 0].join("|");
 
 /** Dimensions, in view inches before placing: [u or v of a, of b] along the axis, the line's offset rule, and the value. */
-type Rel = { axis: "h" | "v"; a: [number, number]; b: [number, number]; at: (P: Placed) => number };
-const toDim = (P: Placed, r: Rel): Dim => {
+export type Rel = { axis: "h" | "v"; a: [number, number]; b: [number, number]; at: (P: Placed) => number; clear?: Dim["clear"] };
+export const toDim = (P: Placed, r: Rel): Dim => {
   const a = at(P, r.a[0], r.a[1]), b = at(P, r.b[0], r.b[1]);
-  return { a, b, axis: r.axis, at: r.at(P), value: r.axis === "h" ? Math.abs(r.b[0] - r.a[0]) : Math.abs(r.b[1] - r.a[1]) };
+  return { a, b, axis: r.axis, at: r.at(P), value: r.axis === "h" ? Math.abs(r.b[0] - r.a[0]) : Math.abs(r.b[1] - r.a[1]), clear: r.clear };
 };
 /** How far the dimensions reach past a view's box, in points: [left, right, below, above]. */
-function reach(P: Placed, box: Box2, rels: Rel[]): [number, number, number, number] {
+export function reach(P: Placed, box: Box2, rels: Rel[]): [number, number, number, number] {
   const [x0, y0] = at(P, box.u0, box.v0), [x1, y1] = at(P, box.u1, box.v1);
   let l = 0, r = 0, d = 0, u = 0;
   for (const q of rels) {
     const a = q.at(P);
-    if (q.axis === "v") { l = Math.max(l, x0 - a + TEXT_ROOM); r = Math.max(r, a - x1 + TEXT_ROOM); }
-    else { d = Math.max(d, y0 - a + DIM.size); u = Math.max(u, a - y1 + DIM.size); }
+    if (q.axis === "v") {
+      l = Math.max(l, x0 - a + TEXT_ROOM); r = Math.max(r, a - x1 + TEXT_ROOM);
+      if (q.clear) { const [lo, hi] = numberSpan(toDim(P, q)); d = Math.max(d, y0 - lo); u = Math.max(u, hi - y1); }
+    } else { d = Math.max(d, y0 - a + DIM.size); u = Math.max(u, a - y1 + DIM.size); }
   }
   return [l, r, d, u];
 }

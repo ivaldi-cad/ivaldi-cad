@@ -13,9 +13,10 @@ import { caseFrontSheet, barFrontSheet, caseNotes, caseShapes, caseSideBackSheet
 import { drawNotes, spillNotes } from "./notes.ts";
 import { CUT_COLUMNS, drawCutSheet } from "./cutsheet.ts";
 import { coverImage, drawCover } from "./cover.ts";
+import { platformBedSheets } from "./platform-bed.ts";
 import { tableEndSheet, tableFrontSheet, tableNotes } from "./tables.ts";
 import { legTableEndSheet, legTableFrontSheet, legTableNotes } from "./legtables.ts";
-import { drawPlateLabels, plateGroups, plateNotes, plateSheet } from "./plates.ts";
+import { plateGroups, plateNotes, plateSheet } from "./plates.ts";
 import { renderCover } from "./render.ts";
 import { drawMark } from "./mark.ts";
 
@@ -85,6 +86,7 @@ const LAYOUTS: Readonly<Record<string, SetLayout>> = {
       return { sheets: [boardsSheet(built), sideSheet(built)], notes: [n, n] };
     },
   },
+  "bed.platform@1": { per: "BED", views: platformBedSheets },
   "case.console@1": caseLayout(false, "CONSOLE"),
   "case.bar@1": caseLayout(true, "BAR"),
   "table.conference@1": {
@@ -113,18 +115,18 @@ export const SCRATCH_TEMPLATE = "blank@1";
 export const hasShopSet = (template: string) => setLayout(template) !== undefined || template === SCRATCH_TEMPLATE;
 
 /**
- * Sheets 2 and 3 of a design, the notes on each and the word after PER on the
+ * The view sheets of a design, sheet 2 on, the notes on each and the word after PER on the
  * cut list. what names the set in the refusal ("Shop drawing sets").
  */
 export function viewSheets(design: Design, parts: Part[], notes: string[], built: Built[], what: string): { sheets: ViewSheet[]; notes: string[][]; per: string } {
   const layout = setLayout(design.template);
-  if (!layout) throw new Error(`${what} are only laid out for picket beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
+  if (!layout) throw new Error(`${what} are only laid out for beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
   return { ...layout.views(design, parts, notes, built), per: layout.per };
 }
 
 export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uint8Array> {
   const scratch = design.template === SCRATCH_TEMPLATE;
-  if (!scratch && !setLayout(design.template)) throw new Error(`Shop drawing sets are only laid out for picket beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
+  if (!scratch && !setLayout(design.template)) throw new Error(`Shop drawing sets are only laid out for beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
   // A plate made from a sketch has no plate sheet yet (the sheets draw the form plate's holes and slots), so say so plainly.
   const fromSketch = (design.drawn ?? []).find(isFromSketch);
   if (fromSketch) throw new Refusal(`"${fromSketch.name}" is made from "${fromSketch.sketch}", and the shop drawing set cannot draw a plate made from a sketch yet; draw it with the plate form for now. The cut list and laser files take it as it is.`);
@@ -136,9 +138,9 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   const built = solids(b.parts);
   const { sheets, notes, per } = scratch ? { sheets: [], notes: [[], []], per: "PIECE" } : viewSheets(design, b.parts, b.notes, built, "Shop drawing sets");
   const png = o.cover ?? await renderCover(design);
-  // Drawn plates (END-RESULT B5) get sheets of their own after the cut list, so "Cut list on sheet 4" stays true.
+  // Drawn plates (END-RESULT B5) get sheets of their own after the cut list, so a note's "Cut list on sheet 4" stays true.
   const plates = plateGroups(platesOf(design.drawn));
-  // The cut list follows the cover and the view sheets: sheet 4 of a template set, sheet 2 of a design from scratch.
+  // The cut list follows the cover and the view sheets: sheet 4 of most template sets, 7 of the platform bed's, 2 of a design from scratch.
   const cutAt = 2 + sheets.length;
   const field = (sheet: number, scale: string): TitleFields => ({
     project: o.project ?? "Gerarden Fabrication", title: exportName(design), drawn: o.drawn, date: o.date,
@@ -150,7 +152,7 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   const parts: Buffer[] = [];
   doc.on("data", (x: Buffer) => parts.push(x));
   const done = new Promise<void>((ok) => doc.on("end", ok));
-  const [n2, n3] = sheets.length ? spillNotes(doc, notes[0]!, notes[1]!) : [[], []];
+  const said = sheets.length ? [...spillNotes(doc, notes[0]!, notes[1]!), ...notes.slice(2)] : [];
   doc.addPage();
   drawCover(doc, png, field(1, ""), coverImage(design.template));
   drawMark(doc);
@@ -159,7 +161,7 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
     drawSheet(doc, field(i + 2, s.scale));
     drawMark(doc);
     drawViewSheet(doc, s);
-    drawNotes(doc, i === 0 ? n2 : n3);
+    drawNotes(doc, said[i]!);
   });
   doc.addPage();
   drawSheet(doc, field(cutAt, ""));
@@ -173,7 +175,6 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
     drawSheet(doc, field(cutAt + 1 + i, s.scale));
     drawMark(doc);
     drawViewSheet(doc, s);
-    drawPlateLabels(doc, s.labels);
     drawNotes(doc, plateNotes(group, design.qty, per));
   });
   doc.end();
