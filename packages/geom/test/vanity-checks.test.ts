@@ -264,7 +264,11 @@ test("a place or hutch depth between two sixteenths is named, on a 1/32 or a 1/6
     assert.ok(said(tight(D, d, 11.7))?.endsWith(`: Put the centre line ("y") of the sink in bay 1 at ${at}".`), said(tight(D, d, 11.7)));
     assert.equal(said(tight(D, d, at)), undefined);
   }
-  assert.match(said(tight(23.98, 17.03, 11.7)) ?? "", /: No place on a 1\/64 clears it: make the case deeper or pick a shallower sink\.$/);
+  const tooTight = tight(23.98, 17.03, 11.7), advice = said(tooTight) ?? "";
+  assert.match(advice, /: Put the front and back gussets' centres \("gusset_x"\) at .*"\.$/);
+  const centres = [...advice.split('("gusset_x") at ')[1]!.matchAll(/([\d/-]+)"/g)].map((m) => inches(m[1]!));
+  assert.equal(centres.length, 3);
+  assert.equal(said({ ...tooTight, gusset_x: centres }), undefined);
   const hutch = (d: number) => ({ W: 48, D: 24.05, H: 30, back: "closed", dividers: true, bays: [{ w: 6 }, { w: 22, sink: { ...SINK, d: 15.04, y: 12.525 } }, { w: 6 }], hutch: { d, h: 48, shelves: [40] } });
   assert.match(said(hutch(8)) ?? "", /: Make the hutch 20\.046875" deep\.$/);
   assert.equal(said(hutch(20.046875)), undefined);
