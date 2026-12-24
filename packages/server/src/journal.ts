@@ -12,6 +12,7 @@
 // pricing side, server-only), so a cost, rate, margin, price, markup or labour
 // key anywhere in an entry is refused. Node only: the app never imports this.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -229,23 +230,84 @@ function backupHeld(files: Map<string, string | false>): Backup {
 /** The non-blank lines of a journal file's text, each with its line number (from 1). */
 const linesOf = (text: string) => text.split("\n").map((l, n) => ({ l, n: n + 1 })).filter((x) => x.l.trim());
 
+/** The lock this process holds now, if any. The work done under one never waits, so there is never more than one. */
+let inside: { file: string; mine: () => boolean } | undefined;
+
+/**
+ * One piece of work on a job's record, done by one program at a time: another one waits until fn is done, and what fn
+ * records goes in under the same lock (E22). fn must not wait (no await). mine() is false once another program has taken
+ * the lock over, and a save then stops before it writes.
+ */
+export function oneAtATime<T>(job: string, fn: (mine: () => boolean) => T, dir = dataDir()): T {
+  const file = journalFile(job, dir);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const { mine, unlock } = lockJournal(file, job);
+  inside = { file, mine };
+  try { return fn(mine); } finally { inside = undefined; unlock(); }
+}
+
+/**
+ * Whether a lock was left behind. It says the computer, the process number and a mark of its own. shortcut: Windows uses
+ * process numbers again, so a lock is taken over after 2 minutes even when its number is in use; upgrade if a save ever
+ * takes that long. One from another computer, or an old one with no number, goes by its age.
+ */
+function leftBehind(lock: string, text: string): boolean {
+  let age: number;
+  try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { return false; } // gone already
+  const [host, pid] = text.split("\n");
+  if (host !== os.hostname() || !Number(pid)) return age > 10000; // CAD: a lock with no process to ask about is stale after 10 s
+  if (age > 120000) return true; // CAD: 2 minutes, see above
+  try { process.kill(Number(pid), 0); return false; } catch (e) { return (e as NodeJS.ErrnoException).code === "ESRCH"; } // signal 0 only asks
+}
+
 /**
  * Takes the journal's lock file, so a second writer (the app's Save and a command at the same moment) waits instead of
- * reading the same last line (audit 2026-12-14, finding 2). shortcut: a lock older than 10 s was left by a crash and is
- * taken over; upgrade if one entry ever takes that long.
+ * reading the same last line (audit 2026-12-14, finding 2).
  */
-function lockJournal(file: string): () => void {
-  const lock = `${file}.lock`;
-  const t0 = Date.now();
-  for (;;) {
-    try { fs.closeSync(fs.openSync(lock, "wx")); return () => fs.rmSync(lock, { force: true }); } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+function lockJournal(file: string, job: string): { mine: () => boolean; unlock: () => void } {
+  const lock = `${file}.lock`, text = `${os.hostname()}\n${process.pid}\n${crypto.randomUUID()}`;
+  // Only a lock that is not there reads as none: one Windows will not open for a moment is asked again, or its owner would leave it behind.
+  const patient = <T>(fn: () => T): T | undefined => {
+    for (let n = 0; ; n++) {
+      try { return fn(); } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        if (n >= 200) throw e; // CAD: 200 tries, about 1 s
+      }
+      nap();
     }
-    try { if (Date.now() - fs.statSync(lock).mtimeMs > 10000) fs.rmSync(lock, { force: true }); } catch { /* gone already */ } // CAD: a lock left more than 10 s ago is stale
-    if (Date.now() - t0 > 30000) throw new Error(`The journal ${file} stayed locked for 30 seconds.`); // CAD: give up on the lock after 30 s
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); // CAD: wait 5 ms between tries on a 4-byte shared cell
+  };
+  const read = (f: string) => patient(() => fs.readFileSync(f, "utf8"));
+  const remove = (f: string) => patient(() => fs.unlinkSync(f));
+  const mine = () => read(lock) === text;
+  const t0 = Date.now();
+  let denied: number | undefined;
+  for (;;) {
+    try {
+      const fd = fs.openSync(lock, "wx");
+      try { fs.writeSync(fd, text); } catch (e) { fs.closeSync(fd); remove(lock); throw e; }
+      fs.closeSync(fd);
+      return { mine, unlock: () => { if (mine()) remove(lock); } };
+    } catch (err) {
+      // Windows says "not permitted" for a moment while the last one's lock is going; a folder that takes no files says it on and on.
+      const { code } = err as NodeJS.ErrnoException;
+      denied = code === "EPERM" ? denied ?? Date.now() : undefined;
+      if (code !== "EEXIST" && !(denied !== undefined && Date.now() - denied < 1000)) throw err; // CAD: 1 s of "not permitted" is a real no
+    }
+    const was = read(lock);
+    if (was !== undefined && leftBehind(lock, was)) {
+      // Two can see the same dead lock. It is moved aside and read again: a new one, moved by mistake, is put back.
+      const aside = `${lock}.${crypto.randomUUID()}`;
+      try {
+        fs.renameSync(lock, aside);
+        if (read(aside) !== was || !leftBehind(aside, was)) fs.copyFileSync(aside, lock, fs.constants.COPYFILE_EXCL);
+      } catch { /* another one moved it first, or has the lock by now */ }
+      remove(aside);
+    }
+    if (Date.now() - t0 > 15000) throw new Refusal(`Another save for "${job}" is still running. Nothing was written. Try again in a moment.`); // CAD: 15 s, half of what the app waits for an answer
+    nap();
   }
 }
+const nap = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); // CAD: wait 5 ms between tries on a 4-byte shared cell
 
 function validateRecord(e: Omit<Entry, "at" | "prev">): void {
   if (!KINDS.includes(e.kind)) throw new Refusal(`"${String(e.kind)}" is not something the journal keeps. Kinds: ${KINDS.join(", ")}.`);
@@ -278,7 +340,9 @@ export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: s
   validateRecord(e);
   const file = journalFile(e.job, dir);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const unlock = lockJournal(file);
+  const under = inside?.file === file ? inside : undefined;
+  if (under && !under.mine()) throw new Error(`Another save for "${e.job}" took over the job record while this one was stopped.`);
+  const unlock = under ? () => {} : lockJournal(file, e.job).unlock;
   let entry: Entry;
   try {
     const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";

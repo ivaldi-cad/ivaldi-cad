@@ -24,6 +24,7 @@ import { Refusal, type Build } from "../design.ts";
 import { FINISH_WORDS, placement, type Box, type ItemBody, type EndCut, type Finish, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { isButcherBlock, slabRefusal, stock, TOP_WOODS as ALL_TOPS } from "../stock.ts";
 import { band } from "../band.ts";
+import { v } from "../constants.ts";
 import { checkOutline, type Outline, type Seg } from "../outlines.ts";
 import {
   ARCHWAY_10, ARCHWAY_8, BRACKET_ARM, BRACKET_ARM_V0, BRACKET_BASE, BRACKET_BASE_AT, FOOT_HEX, OUTER_PLATE, OUTER_PLATE_AT, PEDESTAL,
@@ -52,12 +53,14 @@ export interface Params {
   top_l: number; top_w: number; sub_l: number; sub_w: number; plate_holes: (typeof PLATE_HOLES)[number];
 }
 
+const MAX_L = v("CONF_TOP_MAX_L"), MAX_W = v("CONF_TOP_MAX_W"); // the largest top (step 2.21, E40)
+
 /** Each setting's house range, shown by "ivaldi templates". */
 export const LIMITS: Readonly<Record<string, string>> = {
   size: "8, 10 or 12 ft, 42 wide, 31 high: the height is fixed by the pedestal's laser shape (DECISIONS 2026-12-09); 14 ft is a different build",
   feet: "threaded hex feet; casters wait on a caster size from Kyle",
-  top_l: "at least the pedestals' outside to outside and at least the subframe, at most 360; left out, the size's (96, 120 or 144)",
-  top_w: "at least the subframe and the pedestals' 27, at most 120; left out, 42",
+  top_l: `at least the pedestals' outside to outside and at least the subframe, at most ${MAX_L}; left out, the size's (96, 120 or 144)`,
+  top_w: `at least the subframe and the pedestals' 27, at most ${MAX_W}; left out, 42`,
   sub_l: "far enough past each pedestal for its mounting plate inside the channels; left out, the size's (80, 96 or 120)",
   sub_w: "the mounting plate is its inside width, at least 18 to take both bolts; left out, 26",
   plate_holes: "slots, 3/4 x 1-1/4 along the plate (Brandon 2026-12-10), the standard; round 1/2 holes only where a job was drawn so (Client W, Dave 2026-12-10)",
@@ -70,7 +73,6 @@ export function defaults(): Omit<Params, "finish" | "top_l" | "sub_l"> {
 
 const W_STD = 42; // table width (tables.md)
 const BORDER = 1.5; // the steel border round the top (tables.md); its section waits on Kyle, so it is not built
-const MAX_L = 360, MAX_W = 120; // the largest top (step 2.21, E40): the lead's pick, no house size is larger than 144 x 42
 const PLATE_W = 4, PLATE_T = 0.25; // the mounting plate: 1/4 x 4 (tables.md)
 const SLOT = { w: 1.25, h: 0.75 }; // its bolt slots, along the plate (tables.md, Brandon 2026-12-10)
 const SUB_H = 2; // 2x1 channel and tube stood tall

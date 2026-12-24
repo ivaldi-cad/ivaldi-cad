@@ -41,12 +41,12 @@ test("a re-run over version 1 writes the same bytes into the folder it is pointe
   assert.deepEqual(read(dir), read(V1));
 });
 test("a re-run over a later version refuses, says why, and writes nothing", () => {
-  const dir = scratch(RULES); // the live set, version 3
-  assert.match(read(dir)[0]!, /"version": 3,/);
+  const dir = scratch(RULES); // the live set, version 4
+  assert.match(read(dir)[0]!, /"version": 4,/);
   const before = read(dir);
   const r = run(dir);
   assert.equal(r.status, 2, r.stdout + r.stderr);
-  assert.match(r.stderr, /version 3/);
+  assert.match(r.stderr, /version 4/);
   assert.match(r.stderr, /never re-run/);
   assert.deepEqual(read(dir), before);
 });

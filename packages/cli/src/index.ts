@@ -6,14 +6,15 @@
 // price loads the pricing package only when it runs.
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeSolids, buildAround, buildDesign, nothingToMake, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
+  activeSolids, arcsNotAsTyped, buildAround, buildDesign, nothingToMake, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
 import {
-  backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
+  backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, oneAtATime, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
 } from "@gerarden-cad/server/src/journal.ts";
 import { solidsLeftOut } from "@gerarden-cad/server/src/solids.ts";
 import { COMMANDS, commandGuide, guide } from "./guide.ts";
@@ -94,7 +95,35 @@ async function sizedFirst(rest: string[]): Promise<void> {
     if (!Array.isArray(drawn) || !drawn.some((d) => d && typeof d === "object" && (["extrude", "revolve", "hole"].includes((d as { kind?: string }).kind!) || ((d as { kind?: unknown }).kind === "plate" && Object.hasOwn(d, "sketch"))))) continue;
     const { checkSketchesSized } = await import("@gerarden-cad/solver");
     await checkSketchesSized(drawn as DrawnStep[]);
+    for (const sk of sketchesOf(drawn as DrawnStep[])) if (drawn.some((d) => !d.off && d.sketch === sk.name)) {
+      const old = arcsNotAsTyped(sk)[0]; // the commands build from the points as saved, so such a file is refused, never cut at the wrong size
+      if (old) throw new Refusal(`${old.words} Open the design, look at its Sketch tab, where the arc takes the typed size, and save the next version.`);
+    }
   }
+}
+
+/**
+ * The drawing the next version will carry, solved, for saveVersion's `drawn`: the app's Save, "ivaldi set" and "ivaldi
+ * override" all ask here first, so a version never takes on points that are not at their typed sizes (an arc saved before
+ * 24 Dec 2026). A sketch already right is carried digit for digit, and a drawing nobody sent and nothing moved stays undefined.
+ */
+export async function solvedDrawing(old: Design, drawn?: unknown): Promise<unknown> {
+  const list = drawn === undefined ? old.drawn : drawn;
+  if (!Array.isArray(list) || !list.some((d) => d && typeof d === "object" && "sketch" in d)) return drawn;
+  const solved = await (await import("@gerarden-cad/solver")).checkSketchesSized(list as DrawnStep[]);
+  if (drawn !== undefined) return solved;
+  const next = solved.map((d, i) => (d !== list[i] && d.kind === "sketch" && sketchMoved(list[i] as DrawnSketch, d) ? d : list[i] as DrawnStep));
+  return next.some((d, i) => d !== list[i]) ? next : undefined;
+}
+
+/** The old arcs a new version holds at the size typed, each with what it was and what it is: a Save that moves one says so. */
+function arcsMoved(old: Design, next: Design): string[] {
+  const now = new Map(sketchesOf(next.drawn).map((sk) => [sk.name, sk]));
+  // A sketch turned off may be damaged, and Save never moves one.
+  return sketchesOf(old.drawn).filter((was) => !was.off).flatMap((was) => arcsNotAsTyped(was).flatMap(({ arc, words }) => {
+    const sk = now.get(was.name), typed = Object.values(sk?.locks ?? {}).find((k) => k.size === arc)?.value;
+    return sk && typed !== undefined && !arcsNotAsTyped(sk).some((x) => x.arc === arc) ? [`${words} This version has it at ${typed}.`] : [];
+  }));
 }
 
 /** Why the command line was told to stop, in plain words. */
@@ -259,23 +288,102 @@ function fromFree(old: Design): void {
  * and v3, never two v2s (QA 2026-12-09, H4).
  */
 function freeVersion(old: Design, folder: string): string {
+  return countUp(old, folder).free;
+}
+/** The versions there are, counted up from this one, and the free one after them. */
+function countUp(old: Design, folder: string): { there: string[]; free: string } {
   const taken = new Set(versions(jobName(old), old.item).map((e) => e.version));
-  let v = nextVersion(old.version);
-  while (taken.has(v) || fs.existsSync(path.join(folder, fileName({ ...old, version: v })))) v = nextVersion(v);
-  return v;
+  const there: string[] = [];
+  let free = nextVersion(old.version);
+  while (taken.has(free) || fs.existsSync(path.join(folder, fileName({ ...old, version: free })))) { there.push(free); free = nextVersion(free); }
+  return { there, free };
 }
 
-/** Writes a design as a new file and reads it back. A file that is already there is never written over (HANDOFF 4.7). */
-function writeNew(file: string, design: Design, onWrite?: () => void): void {
+/**
+ * The newest version, when its file already holds this very design: the same Save again, after its answer was lost or its
+ * job record could not be written, is that version and not a second copy (E22). Someone who wants the same twice gets one.
+ * An older one counts too while its check is not in the record: that is the Save that was cut short, pressed again.
+ */
+function savedAlready(draft: Design, folder: string, first: boolean): string | undefined {
+  const there = first ? [draft.version] : countUp(draft, folder).there;
+  const checks = new Set(readJournal(jobName(draft)).entries.filter((e) => e.kind === "check" && e.item === draft.item).map((e) => e.version));
+  return there.findLast((version, i) => {
+    if (i < there.length - 1 && checks.has(version)) return false;
+    try { return hashOf(JSON.parse(fs.readFileSync(path.join(folder, fileName({ ...draft, version })), "utf8"))) === hashOf({ ...draft, version }); } catch { return false; } // no such file, or not a design
+  });
+}
+
+/**
+ * Before a new version is made, every version of the item that is in its folder and not in the job record goes in the
+ * record, as it is (E22): a save whose record could not be written is otherwise passed by and never recorded. The one the
+ * change comes from is left to the save itself. Only the design: its check goes in when that save is pressed again.
+ */
+function recordFound(old: Design, folder: string, by: string): void {
+  const job = jobName(old), had = new Set(versions(job, old.item).map((e) => e.version));
+  const found = !fs.existsSync(folder) ? [] : fs.readdirSync(folder).filter((f) => f.endsWith(".json")).flatMap((f) => {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(folder, f), "utf8")) as Design;
+      if (raw.item !== old.item) return [];
+      const d = checkKept(raw);
+      return fileName(d) === f && jobName(d) === job && d.version !== old.version && !had.has(d.version) ? [d] : [];
+    } catch { return []; } // it cannot be opened: left alone, and the list of designs names it
+  }).sort((a, b) => a.version.localeCompare(b.version, "en", { numeric: true }));
+  recording(() => {
+    for (const d of found) {
+      try { recordDesign(d, { by, why: `${d.version} was found written but not recorded, so it was recorded before the next version` }); } catch (e) {
+        if (!(e instanceof Refusal)) throw e; // the record cannot be written, so nothing new is made
+      }
+    }
+  });
+}
+
+/** Keeps a written design in the job record. When that cannot be done the answer says the file is there, never that nothing was written (E22). */
+function recordWritten(file: string, design: Design, fn: () => void): Backup {
+  try { return recording(fn).backup; } catch (e) {
+    throw Object.assign(new Error(`"${file}" was written, but the job record was not (${(e as Error).message}). Put it in the record with: ivaldi record design "${file}" --by "Name" --why "the reason"`, { cause: e }),
+      { notRecorded: `${design.item} ${design.version}` });
+  }
+}
+
+/** Takes away the spare files that stopped saves left in this folder (E22): only by the name writeNew gives them, and only an hour old, so never one another save is writing. */
+function clearSpares(folder: string): void {
+  for (const f of fs.readdirSync(folder)) {
+    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/.test(f)) continue;
+    const spare = path.join(folder, f);
+    try { if (Date.now() - fs.statSync(spare).mtimeMs > 3600000) fs.unlinkSync(spare); } catch { /* it holds no save up */ } // CAD: 1 hour in milliseconds
+  }
+}
+
+/**
+ * Writes a design as a new file and reads it back. A file that is already there is never written over (HANDOFF 4.7).
+ * It is written whole beside its place first, so a disk that fills up leaves no half file and does not take the name (E22).
+ * Run it inside oneAtATime: mine is that lock, looked at last thing before the file gets its name.
+ */
+function writeNew(file: string, design: Design, mine: () => boolean, onWrite?: () => void): void {
   const text = JSON.stringify(design, null, 2) + "\n";
   if (text.includes(EM_DASH)) throw new Refusal(`The design has an em dash in it; the house rule is never to use one. Use a plain hyphen instead.`);
   allowedOut(file);
-  if (fs.existsSync(file)) throw new Refusal(`"${file}" already exists. A version is never written over: give --out a new file name, or --version a new version.`);
+  const there = () => new Refusal(`"${file}" already exists. A version is never written over: give --out a new file name, or --version a new version.`);
+  if (fs.existsSync(file)) throw there();
   versionFree(design);
   onWrite?.();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, text, { encoding: "utf8", flag: "wx" });
-  if (fs.readFileSync(file, "utf8") !== text) throw new Error(`"${file}" did not read back as it was written. Check the drive before using it.`);
+  clearSpares(path.dirname(file));
+  const beside = path.join(path.dirname(file), `${randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(beside, text, { encoding: "utf8", flag: "wx", flush: true });
+    if (fs.readFileSync(beside, "utf8") !== text) throw new Error(`"${file}" did not read back as it was written. Check the drive before using it.`);
+    if (!mine()) throw new Refusal(`Another save for "${jobName(design)}" went ahead while this one was stopped. Nothing was written. Try again.`);
+    // A link, not a rename: a rename would replace a file another save put there a moment ago.
+    try { fs.linkSync(beside, file); } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") throw e;
+      fs.copyFileSync(beside, file, fs.constants.COPYFILE_EXCL); // a disk that has no links (a USB stick)
+    }
+  } catch (e) {
+    throw (e as NodeJS.ErrnoException).code === "EEXIST" ? there() : e;
+  } finally {
+    try { fs.rmSync(beside, { force: true }); } catch { /* a spare copy, never listed; the design itself is in place or refused */ }
+  }
 }
 
 /** The next version in the job's own style: the last number goes up by one (v1 to v2, v1 r2 to v1 r3, Rev5 to Rev6). */
@@ -419,8 +527,10 @@ async function newDesign(a: Args): Promise<Answer> {
   };
   const c = await checked(design); // a design the template refuses is never written
   const file = path.resolve(a.opt["--out"] ?? path.join(designFolder(design), fileName(design)));
-  writeNew(file, design);
-  const { backup } = recording(() => { recordDesign(design, w); recordCheck(design, w.by, c.solids); });
+  const backup = oneAtATime(jobName(design), (mine) => {
+    writeNew(file, design, mine);
+    return recordWritten(file, design, () => { recordDesign(design, w); recordCheck(design, w.by, c.solids); });
+  });
   const lb = totalWeight(c.b.parts);
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
@@ -440,11 +550,13 @@ async function set(a: Args): Promise<Answer> {
   const materials = a.many["--material"] ?? [];
   if (Object.keys(given).length === 0 && !materials.length) throw new Refusal(`Say what to change, as name=value (for example foot_h=26).\n${usage(a)}`);
   const there = materials.length ? await solidsLeftOut(old) : [];
+  // On top of the solved drawing, so a material pick does not carry an arc's old points on.
+  const solved = (await solvedDrawing(old)) as DrawnStep[] | undefined;
   const drawn = materials.reduce<DrawnStep[] | undefined>((list, m) => {
     const at = m.lastIndexOf("=");
     if (at < 1) throw new Refusal(`--material is a solid and what it is made of, like "Block=aluminum", not "${m}".`);
     return withMaterial(list ?? [], there, m.slice(0, at).trim(), m.slice(at + 1).trim());
-  }, materials.length ? old.drawn ?? [] : undefined);
+  }, materials.length ? solved ?? old.drawn ?? [] : solved);
   const out = a.opt["--out"];
   return saveVersion(old, given, w, { folder: path.dirname(path.resolve(out ?? file!)), ...(out ? { out } : {}), ...(a.opt["--version"]?.trim() ? { version: a.opt["--version"].trim() } : {}) }, drawn);
 }
@@ -460,10 +572,11 @@ async function set(a: Args): Promise<Answer> {
  * first: the change is saved as old's own version, the first of its item in the job (QA 12 Dec 2026, BUG-10, Dave: "yes
  * new design starts at v1"): a design started from scratch, or a house template given its customer, job and item. Nothing
  * is recorded before it, and an item that already has a version in the job record is refused with nothing written.
+ * taken: the words that refuse a first version whose name is in use, unless what is there is this very design.
  * removal: explicit removal of optional overrides from the source, applied together with all other changes.
  */
 export async function saveVersion(old: Design, given: Record<string, unknown>, w: { by: string; why: string },
-  where: { folder: string; out?: string; version?: string; first?: boolean; onWrite?: () => void }, drawn?: unknown, sizes?: NamedSize[],
+  where: { folder: string; out?: string; version?: string; first?: boolean; taken?: string; onWrite?: () => void }, drawn?: unknown, sizes?: NamedSize[],
   removal?: { removeParams: unknown },
 ): Promise<Answer> {
   const removals = new Set<string>();
@@ -531,29 +644,37 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   const draft: Design = { ...rest, params, ...(nextDrawn?.length ? { drawn: nextDrawn } : {}), ...(nextSizes?.length ? { sizes: nextSizes } : {}) };
   if (draft.drawn?.some(s => s.kind === "shell" && !s.off)) checkSavedShells(walk(checkKept(draft)).drawn);
   const c = await checked(draft); // a change the template refuses writes nothing
-  // Nothing waits from here on, so two saves at once cannot take the same version.
-  const first = where.first === true;
-  const version = first ? old.version : where.version || freeVersion(old, where.folder);
-  if (!first && version === old.version) throw new Refusal(`The new version must have a new name, not "${version}" again.`);
-  if (first) {
-    const had = versions(jobName(old), old.item);
-    if (had.length) throw new Refusal(`${old.item} already has ${had.map((e) => e.version).join(", ")} in the job record for "${jobName(old)}", so this cannot be its first version. Nothing was written. Open the latest, or give the new one its own item name.`);
-  }
-  const next: Design = { ...draft, version };
-  const out = path.resolve(where.out ?? path.join(where.folder, fileName(next)));
-  if (!first) fromFree(old);
-  const sourceWho = { by: w.by, why: `The version before ${version}, recorded when it was changed` };
-  const removalCheck = removal ? preflightVersionRecords(old, next, w, sourceWho, c.solids) : undefined;
-  writeNew(out, next, where.onWrite);
-  // The version it came from goes in the record first, if it is not there yet (a first version comes from none).
-  const job = jobName(old);
-  const { backup } = recording(() => {
-    if (!first && !versions(job, old.item).some((e) => (e.data as { sha256?: string }).sha256 === hashOf(old))) {
-      recordDesign(old, sourceWho);
+  const first = where.first === true, job = jobName(old);
+  // From looking for the version to the end of the record, one save at a time for a job, in this program or another, and nothing waits (E22).
+  const { again, version, next, out, arcs, known, backup } = oneAtATime(job, (mine) => {
+    const again = where.out || where.version ? undefined : savedAlready(draft, where.folder, first);
+    const version = again ?? (first ? old.version : where.version || freeVersion(old, where.folder));
+    if (!first && version === old.version) throw new Refusal(`The new version must have a new name, not "${version}" again.`);
+    if (first && !again) {
+      if (where.taken) throw new Refusal(where.taken);
+      const had = versions(jobName(old), old.item);
+      if (had.length) throw new Refusal(`${old.item} already has ${had.map((e) => e.version).join(", ")} in the job record for "${jobName(old)}", so this cannot be its first version. Nothing was written. Open the latest, or give the new one its own item name.`);
     }
-    recordDesign(next, w, undefined, first ? undefined : old);
-    if (removalCheck) record(removalCheck);
-    else recordCheck(next, w.by, c.solids);
+    const next: Design = { ...draft, version };
+    const out = path.resolve(where.out ?? path.join(where.folder, fileName(next)));
+    if (!first) fromFree(old);
+    const sourceWho = { by: w.by, why: `The version before ${version}, recorded when it was changed` };
+    // What the job record would refuse is refused here, before the design is written.
+    const check = preflightVersionRecords(first ? next : old, next, w, sourceWho, c.solids);
+    const arcs = arcsMoved(old, next); // before the write: a fault here must leave nothing written
+    if (!again) {
+      if (!first) recordFound(old, where.folder, w.by);
+      writeNew(out, next, mine, where.onWrite);
+    }
+    // The version it came from goes in the record first, if it is not there yet (a first version comes from none).
+    const kept = (kind: Entry["kind"], d: Design) => readJournal(job).entries.some((e) => e.kind === kind && e.item === d.item && (e.data as { sha256?: string }).sha256 === hashOf(d));
+    const known = !!again && kept("design", next);
+    const backup = recordWritten(out, next, () => {
+      if (!first && !kept("design", old)) recordDesign(old, sourceWho);
+      if (!known) recordDesign(next, w, undefined, first ? undefined : old);
+      if (!again || !kept("check", next)) record(check);
+    });
+    return { again, version, next, out, arcs, known, backup };
   });
   // Each change by its path, as compare names them: a list or a group of settings shows the entries that changed (bays[0].w), not the whole list.
   const show = (x: unknown) => (typeof x === "number" ? fraction(x) : typeof x === "string" ? x : JSON.stringify(x));
@@ -565,10 +686,10 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   if (drawnLine.length) said.push(`drawn: ${drawnLine.join(", ")}`);
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
-    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, design: next, parts: partCount(c.b.parts), check: checkJSON(c), job, backup },
-    text: [`Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`,
+    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, ...(known ? { already: true } : {}), ...(arcs.length ? { arcs } : {}), design: next, parts: partCount(c.b.parts), check: checkJSON(c), job, backup },
+    text: [again ? `Already saved as ${out}: nothing changed since, so no second copy was made.` : `Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`, ...arcs.map((x) => `  ${x}`),
       `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`,
-      `  Recorded in the job record for "${job}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),
+      known ? `  Already in the job record for "${job}".` : `  Recorded in the job record for "${job}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),
   };
 }
 
@@ -1129,6 +1250,7 @@ async function override(a: Args): Promise<Answer> {
     };
   }
   positional(a, 3, 3);
+  const drawn = (await solvedDrawing(old)) as DrawnStep[] | undefined;
   const move = action === "add" ? readMove(a.opt["--move"]) : undefined;
   const w = who(a);
   const target = partFor(before.b.parts, key!);
@@ -1160,10 +1282,8 @@ async function override(a: Args): Promise<Answer> {
     edit = old.overrides[i]!;
     next = { ...old, overrides: old.overrides.filter((_, j) => j !== i) };
   }
-  const version = a.opt["--version"]?.trim() || freeVersion(old, path.dirname(path.resolve(a.opt["--out"] ?? file)));
-  if (version === old.version) throw new Refusal(`The new version must have a new name, not "${version}" again.`);
-  next = { ...next, version };
-  const c = await checked(next); // core refuses a part it cannot find, in plain words, and nothing is written
+  const draft: Design = { ...next, ...(drawn ? { drawn } : {}) };
+  const c = await checked(draft); // core refuses a part it cannot find, in plain words, and nothing is written
   const was = new Set(before.bad.map((x) => `${x.rule}|${x.name}`));
   const broken = c.bad.filter((x) => !was.has(`${x.rule}|${x.name}`));
   const names = broken.map((x) => `${x.rule} ${x.name}`).join(", ");
@@ -1172,23 +1292,31 @@ async function override(a: Args): Promise<Answer> {
       `Nothing was written. If it is meant, run it again with --force: the version is written and the failed check is recorded with it.`].join("\n"));
   }
   const why = broken.length ? `${w.why} (forced past a failed check${broken.length === 1 ? "" : "s"}: ${names})` : w.why;
-  const out = path.resolve(a.opt["--out"] ?? path.join(path.dirname(path.resolve(file)), fileName(next)));
-  fromFree(old);
-  writeNew(out, next);
   const job = jobName(old);
-  const { backup } = recording(() => {
-    if (!versions(job, old.item).some((e) => (e.data as { sha256?: string }).sha256 === hashOf(old))) {
-      recordDesign(old, { by: w.by, why: `The version before ${version}, recorded when it was changed` });
-    }
-    recordDesign(next, { by: w.by, why }, undefined, old);
-    recordCheck(next, w.by, c.solids);
+  const { version, out, arcs, backup, made } = oneAtATime(job, (mine) => {
+    const version = a.opt["--version"]?.trim() || freeVersion(old, path.dirname(path.resolve(a.opt["--out"] ?? file)));
+    if (version === old.version) throw new Refusal(`The new version must have a new name, not "${version}" again.`);
+    const made: Design = { ...draft, version };
+    const out = path.resolve(a.opt["--out"] ?? path.join(path.dirname(path.resolve(file)), fileName(made)));
+    fromFree(old);
+    const arcs = arcsMoved(old, made);
+    recordFound(old, path.dirname(out), w.by);
+    writeNew(out, made, mine);
+    const backup = recordWritten(out, made, () => {
+      if (!versions(job, old.item).some((e) => (e.data as { sha256?: string }).sha256 === hashOf(old))) {
+        recordDesign(old, { by: w.by, why: `The version before ${version}, recorded when it was changed` });
+      }
+      recordDesign(made, { by: w.by, why }, undefined, old);
+      recordCheck(made, w.by, c.solids);
+    });
+    return { version, out, arcs, backup, made };
   });
   const name = partFor(c.b.parts, edit.part)?.name ?? target?.name ?? edit.part;
   const did = action === "add" ? `added an override on ${edit.part} (${name}): moved ${moveText(edit.move)} (X, Y, Z)` : `removed the override on ${edit.part} (${name})`;
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
-    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, design: next, parts: partCount(c.b.parts), check: checkJSON(c), job, backup },
-    text: [`Wrote ${out}`, `  ${label(next)}, from ${old.version}: ${did}. Why: ${w.why}`,
+    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, ...(arcs.length ? { arcs } : {}), design: made, parts: partCount(c.b.parts), check: checkJSON(c), job, backup },
+    text: [`Wrote ${out}`, `  ${label(made)}, from ${old.version}: ${did}. Why: ${w.why}`, ...arcs.map((x) => `  ${x}`),
       `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`,
       ...(broken.length ? [`  FORCED past a failed check: ${names}. It is in the job record.`] : []),
       `  Recorded in the job record for "${job}", by ${w.by}: ${why}`, `  ${backupText(backup)}`].join("\n"),

@@ -1,6 +1,6 @@
 # How we work (14 Dec 2026, after three days of red)
 
-> How to work, not what to work on: `PLAN.md` sets the order. Newer rules win where they differ: up to four building workers and two light ones when the server has room, never on the same files, and heavy tests on GitHub (`CLAUDE.md`).
+> How to work, not what to work on: `PLAN.md` sets the order, and says how to start a step. Newer rules win where they differ: up to four building workers and two light ones when the server has room, never on the same files, and heavy tests on GitHub (`CLAUDE.md`).
 
 One page. It exists so the last three days do not happen again. Dave, 14 Dec: "I want 100% of your focus on fixing this project, bringing it up to stable, and then creating a plan for how we continue and no longer have these problems."
 

@@ -122,9 +122,9 @@ function lockPrims(s: DrawnSketch, id: string, k: SketchLock): Prim[] {
       { id: sub(1), type: "point_on_line_pl", p_id: a!, l_id: b! },
       { id: sub(2), type: "point_on_perp_bisector_pl", p_id: a!, l_id: b! },
     ];
-    case "size":
+    case "size": // a line's length, a circle's diameter, an arc's radius
       if (isLine(a!)) { const [p, q] = ends(a!); return [{ id, type: "p2p_distance", p1_id: p, p2_id: q, distance: value }]; }
-      return isCircle(a!) ? [{ id, type: "circle_diameter", c_id: a!, diameter: value }] : [{ id, type: "arc_diameter", a_id: a!, diameter: value }];
+      return isCircle(a!) ? [{ id, type: "circle_diameter", c_id: a!, diameter: value }] : [{ id, type: "arc_radius", a_id: a!, radius: value }];
     case "distance":
       return a![0] === "p" && b![0] === "p" ? [{ id, type: "p2p_distance", p1_id: a!, p2_id: b!, distance: value }] : [{ id, type: "p2l_distance", p_id: a!, l_id: b!, distance: value }];
     case "across": return [{ id, type: "difference", param1: { o_id: a!, prop: "x" }, param2: { o_id: b!, prop: "x" }, difference: value }];
@@ -320,7 +320,10 @@ function checkSaveSketchInput(sketch: DrawnSketch): void {
     (!Array.isArray(ids) || ids.length !== count || ids.some((id) => typeof id !== "string" || missingPoint(id)));
   const brokenItem = Object.values<unknown>(items).some((item) => !isObject(item) ||
     brokenEnds(item.line, 2) || brokenEnds(item.arc, 3) || missingPoint(item.circle)); // CAD: line endpoint and arc point tuple lengths
-  const brokenLock = Object.values(locks ?? {}).some((lock) => !isObject(lock) || LOCK_KINDS.some((kind) => {
+  for (const [id, lock] of Object.entries<unknown>(locks ?? {})) if (isObject(lock) && typeof lock.value === "string") {
+    throw new Refusal(`"${sketch.name}": lock ${id} holds "${lock.value}". A sketch lock takes a plain number, not a named size or a formula yet: type the number.`);
+  }
+  const brokenLock = Object.values(locks ?? {}).some((lock) => !isObject(lock) || (lock.value !== undefined && typeof lock.value !== "number") || LOCK_KINDS.some((kind) => {
     const names = lock[kind];
     return (Array.isArray(names) ? names : [names]).some((id) =>
       typeof id === "string" && !Object.hasOwn(id.startsWith("p") ? points : items, id));
@@ -340,7 +343,10 @@ async function resolveSketches(list: readonly DrawnStep[], preview: boolean): Pr
     if (!preview && sk.off === true) continue; // core explains why an active step cannot use it
     if (!said.has(sk.name)) {
       if (!preview) checkSaveSketchInput(sk);
-      said.set(sk.name, await solveSketch(sk));
+      const solved = await solveSketch(sk);
+      // A size the solve gave is held to the same limits as one drawn: a circle may grow past them with none typed.
+      if (solved.status === "solved" && solved.dof === 0) checkSketch(JSON.stringify(sk.name), { ...solved.sketch });
+      said.set(sk.name, solved);
     }
     const r = said.get(sk.name)!;
     if (preview || (r.status === "solved" && r.dof === 0)) continue;

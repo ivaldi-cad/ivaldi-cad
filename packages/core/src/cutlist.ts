@@ -79,9 +79,14 @@ export const sawnLength = (l: number) => toSixteenths(l) / 16;
 const isDrawn = (p: Part) => p.role.startsWith("drawn.");
 function alike(p: LinearPart | SheetPart | PanelPart): string {
   if (!isDrawn(p)) return p.where;
-  const piece = p.shape === "linear" ? endsKey(p) : p.shape === "sheet" ? [p.r, p.notches, p.diamonds, p.outline?.outer, p.outline?.holes] : null;
-  return JSON.stringify(["drawn", p.finish, p.color, piece], (_k, x) => typeof x === "number" ? Math.round(x * 1e5) / 1e5 : x); // as r5
+  // A sketched plain rectangle (four lines, every corner a corner of its box) is the same plate as one drawn as a form.
+  const o = p.shape === "sheet" ? p.outline : undefined;
+  const plain = p.shape === "sheet" && o?.outer.length === 4 && !o.holes.length && o.outer.every((e) => e.kind === "line" && [r5(0), r5(p.w)].includes(r5(e.a[0])) && [r5(0), r5(p.h)].includes(r5(e.a[1]))); // CAD: a rectangle has four sides
+  const piece = p.shape === "linear" ? endsKey(p) : p.shape === "sheet" ? [p.r, p.notches, p.diamonds, ...(!o || plain ? [] : [o.outer, o.holes])] : null;
+  return JSON.stringify(["drawn", p.finish, p.color, piece], (_k, x) => typeof x === "number" ? r5(x) : x);
 }
+// A drawn size is not rounded to a sixteenth first: two drawn parts share a line only at the same real size (E19).
+const lineSize = (p: Part, x: number) => (isDrawn(p) ? r5(x) : toSixteenths(x));
 const named = (line: { where: string }, p: Part) => { if (isDrawn(p)) line.where += `, ${p.where}`; };
 
 /**
@@ -91,12 +96,12 @@ const named = (line: { where: string }, p: Part) => { if (isDrawn(p)) line.where
 function endsKey(p: LinearPart): string {
   const s = stock(p.stock);
   const faces = ["-y", "-z", "+y", "+z"];
-  const rolls = s.kind === "tube" && s.w === s.h ? [0, 1, 2, 3] : s.kind === "tube" || s.kind === "strap" ? [0, 2] : [0];
+  const rolls = s.kind === "tube" && s.w === s.h ? [0, 1, 2, 3] : s.kind === "tube" || s.kind === "strap" ? [0, 2] : [0]; // CAD: a square stick reads the same a quarter turn round, another a half turn
   // How a face moves when the stick is turned end for end; an angle with unequal legs cannot be.
   const turned = s.kind !== "angle" ? (f: number) => (f % 2 ? f : f ^ 2) : s.a === s.b ? (f: number) => f ^ 1 : undefined;
-  const ends = p.ends.map((e) => (e.angle === 45 ? faces.indexOf(e.long) : -1));
+  const ends = p.ends.map((e) => (e.angle === 45 ? faces.indexOf(e.long) : -1)); // CAD: a mitre is 45
   return rolls.flatMap((r) => {
-    const [a, b] = ends.map((f) => (f < 0 ? f : (f + r) % 4)) as [number, number];
+    const [a, b] = ends.map((f) => (f < 0 ? f : (f + r) % 4)) as [number, number]; // CAD: a stick has four faces
     return turned ? [`${a},${b}`, `${b < 0 ? b : turned(b)},${a < 0 ? a : turned(a)}`] : [`${a},${b}`];
   }).sort()[0]!;
 }
@@ -106,7 +111,7 @@ function steelLines(linear: LinearPart[]): SteelLine[] {
   for (const p of linear) {
     const s = stock(p.stock);
     const cut = cutCode(p);
-    const key = [s.id, cut, toSixteenths(p.length), alike(p)].join("|");
+    const key = [s.id, cut, lineSize(p, p.length), alike(p)].join("|");
     const line = steel.get(key);
     if (line) { line.qty++; line.ids.push(p.id); named(line, p); }
     else steel.set(key, { ids: [p.id], qty: 1, member: s.label, length: p.length, lengthText: fractionWithDecimal(p.length), cut, where: p.where, rank: memberRank(s) });
@@ -119,12 +124,18 @@ function steelLines(linear: LinearPart[]): SteelLine[] {
 /** To 1e-5 in: far under any size the shop draws (1/64 is 0.0156) and far over float noise. */
 const r5 = (x: number) => String(Math.round(x * 1e5) / 1e5);
 
+/** A sheet part's holes and slots, to 1e-5 in: the same size with them in other places is another part, laser or mesh. */
+function cutouts(p: SheetPart): string {
+  const holes = p.holes.map((o) => [o.x, o.y, o.d].map(r5).join(",")).sort().join(";");
+  return `${holes}|${(p.slots ?? []).map((o) => [o.x, o.y, o.w, o.h, o.r].map(r5).join(",")).sort().join(";")}`;
+}
+
 function rest(parts: Part[]): Pick<CutList, "laser" | "mesh" | "wood" | "drawerBoxes" | "hardware"> {
   const handCut = (p: SheetPart) => { const s = stock(p.stock); return s.kind === "sheet" && s.handCut === true; };
   const mesh = new Map<string, MeshLine>();
   for (const p of parts.filter((x): x is SheetPart => x.shape === "sheet" && handCut(x))) {
     const s = stock(p.stock);
-    const key = [s.id, toSixteenths(p.w), toSixteenths(p.h), alike(p)].join("|");
+    const key = [s.id, lineSize(p, p.w), lineSize(p, p.h), cutouts(p), alike(p)].join("|");
     const line = mesh.get(key);
     if (line) { line.qty++; line.ids.push(p.id); named(line, p); }
     else mesh.set(key, { ids: [p.id], qty: 1, sheet: s.label, w: p.w, h: p.h, sizeText: `${fractionWithDecimal(p.w)} x ${fractionWithDecimal(p.h)}`, where: p.where });
@@ -139,9 +150,7 @@ function rest(parts: Part[]): Pick<CutList, "laser" | "mesh" | "wood" | "drawerB
     const s = stock(p.stock);
     // One line per laser part: sizes and holes to 1e-5 in, as the laser pack groups its files, so float noise
     // (15.01875 and 15.018749999999997) is one part, and the same size with its holes in other places is two.
-    const holes = p.holes.map((o) => [o.x, o.y, o.d].map(r5).join(",")).sort().join(";");
-    const slots = (p.slots ?? []).map((o) => [o.x, o.y, o.w, o.h, o.r].map(r5).join(",")).sort().join(";");
-    const key = [s.id, r5(p.w), r5(p.h), holes, slots, alike(p)].join("|");
+    const key = [s.id, r5(p.w), r5(p.h), cutouts(p), alike(p)].join("|");
     const line = laser.get(key);
     if (line) { line.qty++; line.ids.push(p.id); named(line, p); }
     else laser.set(key, { ids: [p.id], qty: 1, material: s.label, w: p.w, h: p.h, sizeText: `${fractionWithDecimal(p.w)} x ${fractionWithDecimal(p.h)}`, holes: p.holes.length, where: p.where });
@@ -159,7 +168,7 @@ function rest(parts: Part[]): Pick<CutList, "laser" | "mesh" | "wood" | "drawerB
   for (const p of parts.filter((x): x is PanelPart => x.shape === "panel")) {
     const s = stock(p.stock);
     if (s.kind !== "wood") continue;
-    const key = [s.id, "panel", toSixteenths(p.w), toSixteenths(p.h), p.grain, alike(p)].join("|");
+    const key = [s.id, "panel", lineSize(p, p.w), lineSize(p, p.h), p.grain, alike(p)].join("|");
     const line = wood.get(key);
     if (line) { line.qty++; line.ids.push(p.id); named(line, p); }
     else wood.set(key, { ids: [p.id], qty: 1, part: `${s.label} panel, ${p.grain}`, length: Math.max(p.w, p.h), sizeText: `${fractionWithDecimal(p.w)} x ${fractionWithDecimal(p.h)} x ${fraction(s.t)}`, where: p.where });

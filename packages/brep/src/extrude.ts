@@ -68,14 +68,28 @@ export function extrudeFeatures(drawn: readonly DrawnStep[]): Record<string, Dra
   return parts;
 }
 
-/** A Combine sees both parts at its place in the drawn list. Keep consumed history for the Timeline. */
-export function replayDrawn(drawn: readonly DrawnStep[]) {
+/**
+ * The turned-off join, cut or Combine on this part that a step which just failed needed: with that one on, the step builds.
+ * Only a failed step gets here, so a sound part takes no longer.
+ */
+function waitsOn(drawn: readonly DrawnStep[], at: number, part: string): string | undefined {
+  const joins = drawn.slice(0, at).filter((s) => s.off && "into" in s && s.into === part && (s.kind === "combine" || s.kind === "extrude" || s.kind === "revolve"));
+  return joins.reverse().find((join) => {
+    try {
+      const tried = replayDrawn(drawn.slice(0, at + 1).map((s) => (s === join ? { ...s, off: false } : s)), true).get(part)?.steps.at(-1);
+      return tried?.status === "ok" && tried.feature.sourceName === drawn[at]!.name;
+    } catch { return false; } // the join cannot be built either, so turning it on would not help
+  })?.name;
+}
+
+/** A Combine sees both parts at its place in the drawn list. Keep consumed history for the Timeline. `trial` is waitsOn's own look ahead. */
+export function replayDrawn(drawn: readonly DrawnStep[], trial = false) {
   const lists = extrudeFeatures(drawn);
   const bySource = new Map(Object.entries(lists).flatMap(([name, list]) => list.map((f) => [f.sourceName, { name, f }] as const)));
   type Part = Replay<DrawnFeature> & { consumed?: { name: string; steps: Replay<DrawnFeature>["steps"] }[] };
   const parts = new Map<string, Part>();
   const consumed = new Map<string, { owner: string; by: string }>();
-  for (const step of drawn) {
+  for (const [at, step] of drawn.entries()) {
     if (step.off) continue;
     const entry = bySource.get(step.name);
     if (!entry) continue;
@@ -89,6 +103,11 @@ export function replayDrawn(drawn: readonly DrawnStep[]) {
     }
     const tool = f.op === "combine" ? parts.get(f.tool) : undefined;
     replayStep(part, f, tool?.steps.at(-1)?.status === "ok" ? tool.body ?? undefined : undefined);
+    const last = part.steps.at(-1)!;
+    if (last.status === "broken" && !trial) {
+      const join = waitsOn(drawn, at, name);
+      if (join !== undefined) Object.assign(last, { status: "skipped", message: `waits on ${join}, which is turned off` });
+    }
     if (f.op === "combine" && part.steps.at(-1)?.status === "ok") {
       consumed.set(f.tool, { owner: name, by: f.sourceName });
       tool!.body = null;

@@ -1,6 +1,6 @@
 // Design file in, parts out. Overrides are applied after the template and are
 // listed as edits; the rule checks (Phase 2) still run on the result.
-import { checkDesign, Refusal, type Build, type Design } from "./design.ts";
+import { checkDesign, Refusal, type Build, type Design, type Override } from "./design.ts";
 import type { Part } from "./part.ts";
 import { resolveSizes } from "./sizes.ts";
 import { templateKind } from "./kind.ts";
@@ -16,7 +16,7 @@ import * as conference from "./templates/table-conference.ts";
 import * as legTable from "./templates/table-leg.ts";
 import * as blank from "./templates/blank.ts";
 
-export const TEMPLATES: Record<string, (params: Record<string, unknown>) => Build> = {
+export const TEMPLATES: Record<string, (params: Record<string, unknown>, saved?: readonly Override[]) => Build> = {
   [picket.ID]: picket.build,
   [platform.ID]: platform.build,
   [consoleCase.ID]: consoleCase.build,
@@ -48,7 +48,7 @@ export function buildAround(input: unknown): Build & { design: Design; steps: St
 function buildFrom(design: Design): Build & { design: Design } {
   const t = TEMPLATES[design.template];
   if (!t) throw new Refusal(`There is no template called "${design.template}". Known: ${Object.keys(TEMPLATES).join(", ")}.`);
-  const out = t(design.params);
+  const out = t(design.params, design.overrides);
   for (const ov of design.overrides) applyOverride(out.parts, ov.part, ov.move);
   if (design.drawn?.length) {
     out.parts.push(...drawnParts(design.drawn, out.parts.length + 1));

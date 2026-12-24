@@ -4,7 +4,7 @@
 // person meant: a line kept level, a size kept. A sketch makes no part of its own; a plate made from it will (section 4).
 // No solver here: a sketch in a file is taken as drawn.
 import { Refusal } from "./refusal.ts";
-import { EPS, either, isObject, knownKeys, nearOrigin, num, planeFrame, type Said, type SketchPlane } from "./drawn-common.ts";
+import { EPS, FARTHEST, either, isObject, knownKeys, nearOrigin, num, planeFrame, type Said, type SketchPlane } from "./drawn-common.ts";
 import { toWorld, type Vec3 } from "./part.ts";
 
 /** A line between two points, an arc (its centre, start and end, counter-clockwise) or a circle (its centre and diameter), by point id. */
@@ -88,6 +88,7 @@ function checkItem(what: string, id: string, o: unknown, points: Record<string, 
     if (typeof o.circle !== "string") throw new Refusal(`${what}: circle ${id} must name its centre point, such as "p5".`);
     named([o.circle]);
     if (!num(o.d) || (o.d as number) <= 0) throw new Refusal(`${what}: circle ${id} needs a diameter d above 0.`);
+    if ((o.d as number) > FARTHEST) throw new Refusal(`${what}: circle ${id} is more than ${FARTHEST} across, the largest a circle may be.`);
   }
 }
 
@@ -115,6 +116,23 @@ export function lockWords(k: SketchLock): string {
     case "angle": return `${a} is at ${value} degrees to ${b}`;
   }
 }
+
+/**
+ * Before 24 Dec 2026 a solve took an arc's size for its diameter, so a version saved then can hold an arc at half the
+ * radius typed. The arcs of a sketch whose points are not at their typed size, each with the words that say so.
+ */
+export function arcsNotAsTyped(sk: DrawnSketch): { arc: string; typed: number; words: string }[] {
+  return Object.values(sk.locks ?? {}).flatMap(({ size, value }) => {
+    const it = typeof size === "string" ? sk.items[size] : undefined;
+    if (!it || !("arc" in it)) return [];
+    const r = dist(sk.points[it.arc[0]]!, sk.points[it.arc[1]]!);
+    if (Math.abs(r - value!) <= 0.001) return []; // CAD: a thousandth of an inch, finer than the laser cuts
+    return [{ arc: size as string, typed: value!, words: `"${sk.name}" was saved with arc ${size} at a radius of ${Number(r.toFixed(4))}, but the size typed for it is ${value}.` }]; // CAD: four decimals said
+  });
+}
+
+/** Did a solve move any point, or change any circle, by more than a millionth of an inch? */
+export const sketchMoved = (a: DrawnSketch, b: DrawnSketch): boolean => Object.entries(a.points).some(([id, p]) => Math.abs(p[0] - b.points[id]![0]) > 1e-6 || Math.abs(p[1] - b.points[id]![1]) > 1e-6) || Object.entries(a.items).some(([id, i]) => "circle" in i && Math.abs(i.d - (b.items[id] as { d: number }).d) > 1e-6); // CAD: a millionth of an inch, below any drawn size
 
 /** Every kind of lock, in the order a person meets them. */
 export const LOCK_KINDS: readonly LockKind[] = ["horizontal", "vertical", "fixed", "coincident", "on", "parallel", "square", "equal", "tangent", "symmetric", "midpoint", "size", "distance", "across", "up", "angle"];
@@ -160,6 +178,7 @@ function checkLock(what: string, id: string, k: unknown, points: Record<string, 
   const value = k.value;
   if (kind === "size" || kind === "distance") {
     if (!num(value) || (value as number) <= 0) throw new Refusal(`${what}: lock ${id} (${kind}) needs a value above 0.`);
+    if (kind === "size" && ids[0]![0] === "o" && (value as number) > FARTHEST) throw new Refusal(`${what}: lock ${id} makes circle ${ids[0]} more than ${FARTHEST} across, the largest a circle may be.`);
   } else if (kind === "across" || kind === "up") {
     if (!num(value)) throw new Refusal(`${what}: lock ${id} (${kind}) needs a value, a number of inches.`);
   } else if (kind === "angle") {
