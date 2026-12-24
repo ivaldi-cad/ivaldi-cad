@@ -122,9 +122,11 @@ try {
       });
     });
   }
-  if (phase === "check" || phase === "more" || phase === "set") await open(launcher, async (page, url) => { await settingsAreKept(page, url); await everyDesignOpens(page); });
+  if (phase === "check" || phase === "set") await open(launcher, async (page, url) => { await settingsAreKept(page, url); await everyDesignOpens(page); });
   if (phase === "more") {
-    await open(launcher, async (page) => {
+    await open(launcher, async (page, url) => {
+      await settingsAreKept(page, url);
+      await everyDesignOpens(page);
       await page.getByLabel("Design", { exact: true }).selectOption({ label: "Installer test: Sample bed v1 (saved)" });
       await parameters(page);
       await page.getByLabel("Size", { exact: true }).selectOption("king");

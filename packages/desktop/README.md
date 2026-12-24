@@ -9,7 +9,7 @@ The installer is not signed yet, so Windows may warn before it runs. It is for t
 - **Your designs** are in `%LOCALAPPDATA%\Ivaldi CAD\data`. Installing again and uninstalling both leave that folder alone.
 - **No backup is made** unless you ask for one: put `IVALDI_BACKUP=<folder>` in a file named `.env` in the program folder (`%LOCALAPPDATA%\Programs\Ivaldi CAD`). `IVALDI_DATA=<folder>` in the same file keeps the designs somewhere else.
 - **Moving from the ZIP?** Your designs stay in the ZIP's own `data` folder, and the installed app does not show them until you point it there. Close Ivaldi CAD, put `IVALDI_DATA=<the ZIP folder>\data` in the `.env` file in the program folder, and open it again. Keep that folder: it is where your designs are.
-- **Close the black window first** before you install again or uninstall (**Settings > Apps > Installed apps**).
+- **Close the black window first** before you install again or uninstall (**Settings > Apps > Installed apps**). If it is still open, Setup asks you to close it.
 - **Shop files** work with no internet: the cover picture of a drawing set is drawn with the Edge that Windows already has. Renders need Blender 4.5.
 
 ## An update, and one step back

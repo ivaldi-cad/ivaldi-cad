@@ -71,7 +71,7 @@ jobs:
           node --test tests/desktop-update.test.mjs tests/desktop-settings.test.mjs
       - name: Look for the installer people have, which never changes
         id: before
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: out/people-have
           key: ivaldi-installer-${{ env.BEFORE }}
@@ -87,6 +87,12 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force -Path out/people-have | Out-Null
           Copy-Item out/before/out/desktop/ivaldi-cad-windows-x64-setup.exe out/people-have
+      - name: Keep the installer people have for the next run
+        if: steps.before.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: out/people-have
+          key: ivaldi-installer-${{ env.BEFORE }}
       - name: Build this installer, the test copy, and one that cannot start
         run: |
           node packages/desktop/package-windows.mjs

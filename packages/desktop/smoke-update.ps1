@@ -65,17 +65,21 @@ function Assert-Kept([string]$After) {
     Assert-True ((Get-Content -Raw -LiteralPath $settings) -ceq $ours) "$After changed the .env file"
     Say "$After left every saved file the same, byte for byte, and the .env file too."
 }
-# Installs over a copy that is still open, as a person who forgot to close it does.
-function Install-Over-Open([string]$Setup, [string]$Log) {
+# Someone forgot to close the app. Setup cannot close it by itself, and with nobody there to ask it stops.
+function Assert-OpenCopyStopsSetup {
     $door = Get-Target $real.Shortcut
+    $version = Get-Version $real.App
     $open = Start-Process -FilePath $env:ComSpec -ArgumentList ('/d /s /c ""{0}" --no-browser"' -f $door) -WindowStyle Hidden -PassThru
     for ($i = 0; ; $i++) {
         try { if ((Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:5999").StatusCode -eq 200) { break } } catch { Assert-True ($i -lt 60) "The copy to install over did not open" }
         Start-Sleep -Milliseconds 500
     }
-    Install $Setup $Log
-    Assert-True ($open.WaitForExit(10000)) "The version from before the update is still running after it"
-    Say "Setup closed the copy that was open in $(Split-Path (Split-Path (Split-Path $door)))."
+    $setup = Start-Process -FilePath (Join-Path $PSScriptRoot "broken.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+    Assert-True ($setup.ExitCode -eq 5) "Setup over an open copy ended with $($setup.ExitCode)"
+    Assert-True ((Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:5999").StatusCode -eq 200) "Setup stopped the open copy"
+    & taskkill.exe /pid $open.Id /t /f | Out-Null
+    Assert-True ($open.WaitForExit(10000) -and (Get-Version $real.App) -eq $version) "Setup changed the version under an open copy"
+    Assert-Kept "An update refused because the app was open"
 }
 function Step-Back([string]$To) {
     & (Get-Target $real.Back) --no-pause
@@ -141,11 +145,12 @@ Invoke-Screen "check"
 Install "broken" "broken again"
 Install "newer" "update after broken"
 Step-Back $real.App
-Install-Over-Open "newer" "update again"
+Install "newer" "update again"
 Assert-Kept "Three more updates"
 Invoke-Screen "check"
 # From here on the version from before step 4.6 is two updates old, so it goes, and the step back is to the newer one.
-Install-Over-Open "broken" "broken over newer"
+Assert-OpenCopyStopsSetup
+Install "broken" "broken over newer"
 foreach ($folder in "node_modules","runtime") { Assert-True (-not (Test-Path -LiteralPath (Join-Path $real.App $folder))) "The oldest version's $folder is still there" }
 Step-Back $newer
 Assert-Kept "Going back between two versions made since step 4.6"
