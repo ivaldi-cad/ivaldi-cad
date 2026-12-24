@@ -3,14 +3,17 @@
 // shop's Fusion drawings. Only visible sharp edges and outlines are drawn:
 // Fusion's sets show no hidden lines and no tangent lines (where a round meets
 // a flat), so the smooth-edge set OCCT also offers is left out.
-import { GCWithScope, cast, getOC, lookFromPlane, makeCompound, type Edge, type Shape3D } from "replicad";
+import { GCWithScope, ProjectionCamera, cast, getOC, lookFromPlane, makeCompound, type Edge, type Shape3D } from "replicad";
 import type PDFDocument from "pdfkit";
 import { PAGE_H } from "./sheet.ts";
 
 type Doc = InstanceType<typeof PDFDocument>;
 
-/** Looking from: front (-Y), back (+Y), left (-X), right (+X), top (+Z). */
-export type ViewDir = "front" | "back" | "left" | "right" | "top";
+/**
+ * Where the eye is: front -Y, back +Y, above +Z. The other three keep replicad's names, and its eye is on the far side of
+ * what they say: left looks from +X, right from -X, top from -Z, underneath (found in step 5.3; symmetrical pieces hide it).
+ */
+export type ViewDir = "front" | "back" | "left" | "right" | "top" | "above";
 
 /** World point (inches, Z up) to view coordinates (u right, v up), as replicad lays each view out. */
 export function toView(dir: ViewDir, [x, y, z]: readonly [number, number, number]): [number, number] {
@@ -19,7 +22,8 @@ export function toView(dir: ViewDir, [x, y, z]: readonly [number, number, number
     case "back": return [-x, z];
     case "left": return [y, z];
     case "right": return [-y, z];
-    case "top": return [x, -y]; // looking down, the front (Y = 0) at the top of the view, as replicad projects it
+    case "top": return [x, -y]; // the front (Y = 0) at the top of the view, as replicad projects it
+    case "above": return [-x, -y]; // the front (Y = 0) at the top of the view, as someone at the back looks down on it
   }
 }
 
@@ -57,7 +61,7 @@ export function project(shapes: Shape3D[], dir: ViewDir): ViewLines {
   const all = makeCompound(shapes.map((x) => x.clone()));
   const algo = r(new oc.HLRBRep_Algo());
   algo.Add(all.wrapped, 0);
-  const camera = lookFromPlane(dir);
+  const camera = dir === "above" ? new ProjectionCamera([0, 0, 0], [0, 0, 1], [-1, 0, 0]) : lookFromPlane(dir);
   algo.Projector(r(new oc.HLRAlgo_Projector(camera.wrapped)));
   algo.Update();
   algo.Hide();
