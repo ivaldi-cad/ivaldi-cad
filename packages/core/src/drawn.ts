@@ -15,7 +15,7 @@ import { decimal, fraction } from "./units.ts";
 import { checkSketch, SKETCH_KEYS, type DrawnSketch } from "./sketch.ts";
 import { BOUGHT_KEYS, checkBought, type DrawnBought } from "./bought.ts";
 import { profileOf } from "./profile.ts";
-import { GERARDEN } from "./rules/gerarden.ts";
+import { activeRules } from "./rules/active.ts";
 import type { RuleSet } from "./rules/load.ts";
 import bends from "./bends.json" with { type: "json" };
 import { loadBendTable } from "./bend.ts";
@@ -151,10 +151,10 @@ const CORNER_SAID: Said = { radius: ["r"], rad: ["r"] };
 const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS, ...REVOLVE_KEYS, ...HOLE_STEP_KEYS, ...FLANGE_KEYS, ...BOX_EDGE_KEYS, ...COMBINE_KEYS, ...SHELL_KEYS, ...BOUGHT_KEYS, "d"])];
 
 /**
- * Checks the "drawn" list of a design file against a rule set (the laser sheet), Gerarden's by default; throws a Refusal
+ * Checks the "drawn" list of a design file against a rule set (the laser sheet), the one that is on by default; throws a Refusal
  * naming what is wrong and where.
  */
-export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[] {
+export function checkDrawn(list: unknown, rules: RuleSet = activeRules()): DrawnStep[] {
   if (!Array.isArray(list)) throw new Refusal(`"drawn" must be a list of drawn plates, members and sketches.`);
   // QA CODE-07: names compared as the laser files are, without regard to case, so "Tab" and "tab" are refused here. A
   // sketch shares the name space (a plate made from it names it), so each name keeps the kind of step it came from.

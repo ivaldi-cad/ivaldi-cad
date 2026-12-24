@@ -28,6 +28,7 @@ Commands
   override    Move one part from where the template puts it, as a named edit with a reason; take one back out; or list them. Each edit is a new version and goes through every check.
   plate       Add a plate, change one or take one out, with its holes, slots, notches and cut-outs, as the plate form on screen does.
   member      Add a tube, angle, channel or strap, change one or take one out, with its end cuts and mitres, or make a mitred tube frame round a rectangle.
+  rules       Whose rules are on, and a shop's own: check a rule file, load it, draft a change, approve it, see its history.
   step        List the drawn steps, move one earlier or later, turn one off or on, or take one out.
   open        Open a supplier's STEP file into a design as a bought part with its real shape, or a DXF as a sketch that can be edited.
   bought      Move or turn a bought part, name it, or say what it weighs or is made of.
@@ -229,6 +230,36 @@ Examples:
 ```text
 ivaldi member "Stand v1.json" add "Rail" stock="tube 1x1 16ga" from=0,0,0 to=24,0,0 ends="45 long top,square" --by Dave --why "A rail"
 ivaldi member "Stand v2.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Dave --why "A side frame"
+```
+
+## ivaldi rules
+
+Whose rules are on, and a shop's own: check a rule file, load it, draft a change, approve it, see its history.
+
+```text
+ivaldi rules [check <file> | load <file> | built-in | draft TOE=3 | drafts | show <draft, number or rule> | approve <draft> | history [number or rule]] [--by "Name"] [--why "..."]
+```
+
+- ivaldi rules                                       whose rules are on
+- ivaldi rules check <file>                          what is wrong with a rule file, or what it would change
+- ivaldi rules load <file> --by --why                put a shop's file on (asks you to type its id)
+- ivaldi rules built-in --by --why                   go back to the built-in rules (asks you to type built-in)
+- ivaldi rules draft <NUMBER>=<value> --by --why     ask for a change of one number; =waiting when it is not known yet
+- ivaldi rules draft <rule>=on|off --by --why        ask for a rule to be turned on or off
+- ivaldi rules drafts                                the changes asked for and not approved
+- ivaldi rules show <draft number, NUMBER or rule>   a draft beside what is on now, or what a rule is now
+- ivaldi rules approve <draft number> --by           put a draft on (asks you to type the rule's code)
+- ivaldi rules history [NUMBER or rule]              every change: from, to, who, when, why
+- Only a person puts rules on: load, built-in and approve need someone typing at a terminal, and the AI connector has none of the three.
+- This does not stop an AI that can run commands on this computer as you. It can open a terminal or change the files itself, so give such an AI its own login if that matters.
+- Prices never go in a rule file.
+
+Examples:
+
+```text
+ivaldi rules
+ivaldi rules draft TOE=3 --by Dave --why "The floor is not level"
+ivaldi rules approve 1 --by Dave
 ```
 
 ## ivaldi step

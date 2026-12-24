@@ -9,6 +9,7 @@ import { arcsNotAsTyped, lockWords, LOCK_KINDS, sketchMoved, type LockKind } fro
 import { sketchOnFace, type OnFace } from "@gerarden-cad/core/sketch-face";
 import { Refusal } from "@gerarden-cad/core/design";
 import type { PickedOn } from "./sketch.tsx";
+import { askServer } from "./rules.ts";
 type P2 = Exclude<At, string>; // a place on the page, in inches
 
 interface Solved { status: string; message: string; loose: string[]; fights: string[]; sketch: DrawnSketch }
@@ -27,7 +28,7 @@ export const startSketch = (name: string): DrawnSketch => rectangle(newSketch(na
 
 async function solve(sketch: DrawnSketch, drag?: { point: string; to: [number, number] }): Promise<Solved | string> {
   try {
-    const r = await fetch("/api/solve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sketch, ...(drag ? { drag } : {}) }) });
+    const r = await askServer("/api/solve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sketch, ...(drag ? { drag } : {}) }) });
     const a = (await r.json()) as { ok: boolean; refusal?: string } & Solved;
     return a.ok ? a : `The sketch was refused: ${a.refusal}`;
   } catch { return NO_SOLVER; }

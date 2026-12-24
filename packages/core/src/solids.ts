@@ -8,6 +8,7 @@ import { v } from "./constants.ts";
 import type { DrawnStep } from "./drawn.ts";
 import type { Box, Part } from "./part.ts";
 import { Refusal } from "./refusal.ts";
+import { activeRules, live } from "./rules/active.ts";
 import { fraction } from "./units.ts";
 
 /**
@@ -39,13 +40,13 @@ export const nothingToMake = (item: string, solids: readonly string[], what: str
 // ---- step 2.8b: a solid as a part
 
 /** What a solid can be made of, and its weight in lb per cubic inch: null where no figure is sourced yet, so none is guessed. */
-export const SOLID_MATERIALS: ReadonlyMap<string, number | null> = new Map([
+export const SOLID_MATERIALS: ReadonlyMap<string, number | null> = live(() => new Map<string, number | null>([
   ["steel", v("STEEL_DENSITY")],
   ["aluminum", 0.0975], // CAD: estimate, 6061, 2.70 g/cc, the Aluminum Association's typical figure on the ASM 6061-T6 data sheet, read 2026-12-24
   ["pine", v("PINE_DENSITY")], ["black walnut", v("WALNUT_DENSITY")], ["red oak", v("RED_OAK_DENSITY")], ["white oak", v("WHITE_OAK_DENSITY")], ["sugar maple", v("MAPLE_DENSITY")],
   ["stainless steel", 0.29], // CAD: estimate, 304 (UNS S30400), 8.03 g/cc typical, the mill's data sheet, read 2026-12-24: https://www.ulbrich.com/uploads/data-sheets/304-Stainless-Steel-Wire-UNS-S30400-Wire.pdf
   ["brass", null],
-]);
+]));
 /** A solid with no material named is steel, as every one was before materials could be picked. A bought part with none is not guessed at. */
 export const materialOf = (step: DrawnStep | undefined): string => ((step as { material?: string } | undefined)?.material ?? (step?.kind === "bought" ? "not known" : "steel")).toLowerCase();
 /**
@@ -157,7 +158,7 @@ export const keepSolids = (parts: readonly Part[], drawn: readonly DrawnStep[]):
 const measured = new Map<string, readonly SolidMeasure[]>();
 const KEEP = 32; // CAD: how many designs' measures are kept, so a server that runs for weeks does not grow
 /** Every step that builds, its sketch and sizes with it, and the parts beside them: they decide the shapes. A solid's material is left out: it changes the weight, not the measure. */
-const shapeKey = (parts: readonly Part[]) => JSON.stringify([(beside.get(parts) ?? []).filter((s) => !s.off).map((s) => ({ ...s, material: undefined })), parts]);
+const shapeKey = (parts: readonly Part[]) => JSON.stringify([activeRules().key, (beside.get(parts) ?? []).filter((s) => !s.off).map((s) => ({ ...s, material: undefined })), parts]);
 /** list: what the kernel found, or nothing when it failed: then what an earlier look found does not stand either. */
 export function rememberSolids(parts: readonly Part[], list?: readonly SolidMeasure[]): void {
   const key = shapeKey(parts);

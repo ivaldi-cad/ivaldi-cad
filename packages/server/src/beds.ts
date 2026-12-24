@@ -10,7 +10,11 @@ import {
   bedPicket, bedPlatform, buildDesign, cutList, FINISH_WORDS, fraction, intentOf, Refusal, SCHEMA, stock, weight, worldBox, type Design, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, type Check } from "@gerarden-cad/geom";
+import { perRules } from "@gerarden-cad/core/rules/active";
+import { withRules } from "@gerarden-cad/core/rules/scope";
+import { rulesOn } from "@gerarden-cad/core/rules/store";
 import { bedPreview } from "./bed-preview.ts";
+import { dataDir } from "./journal.ts";
 
 type Params = Record<string, unknown>;
 interface Choice { value: string; label: string; engine: string }
@@ -246,20 +250,22 @@ async function body(req: http.IncomingMessage, readMs: number): Promise<unknown>
 /** key: ours, for the shop's answer; with none set that answer is always refused. check: the house checks (a test plants a failing one). readMs: how long a request may take to arrive. */
 export function start(port: number, o: { key?: string | undefined; check?: Checker; readMs?: number } = {}): Promise<http.Server> {
   const key = o.key ?? process.env.IVALDI_BEDS_KEY ?? "", check = o.check ?? runChecks, readMs = o.readMs ?? READ_MS;
-  const ranges = readRanges();
-  const first = menu(ranges);
+  // Worked out once for each set of rules, so a shop's own rules never meet another set's limits (step AI3).
+  const ranges = perRules(readRanges), first = perRules(() => menu(ranges()));
 
-  const answer = async (req: http.IncomingMessage): Promise<object> => {
+  /** One request, one set of rules, from its start to its end. A set that cannot be read stops it: never another shop's bed. */
+  const answer = async (req: http.IncomingMessage) => withRules(rulesOn(dataDir()), () => answerOne(req));
+  const answerOne = async (req: http.IncomingMessage): Promise<object> => {
     const { host = "", origin } = req.headers;
     if (!LOCAL.test(host) || (origin !== undefined && !(origin.startsWith("http://") && LOCAL.test(origin.slice("http://".length))))) throw new Said(NOT_LOCAL, "This answers only programs on this computer.");
     const at = (req.url ?? "").split("?")[0]!;
     const want = { "/api/beds": "GET", "/api/bed": "POST", "/api/bed/shop": "POST" }[at];
     if (!want) throw new Said(NOT_FOUND, "There is nothing at that address.");
     if (req.method !== want) throw new Said(WRONG_WAY, `Ask that address with ${want}.`);
-    if (at === "/api/beds") return first;
-    if (at === "/api/bed") return customerBed(await body(req, readMs), ranges, check);
+    if (at === "/api/beds") return first();
+    if (at === "/api/bed") return customerBed(await body(req, readMs), ranges(), check);
     if (!key || !same(req.headers.authorization ?? "", `Bearer ${key}`)) throw new Said(NO_KEY, "That answer needs our key.");
-    return shopBed(await body(req, readMs), ranges, check);
+    return shopBed(await body(req, readMs), ranges(), check);
   };
   const s = http.createServer((req, res) => {
     const send = (status: number, out: object) => {
@@ -280,7 +286,7 @@ export function start(port: number, o: { key?: string | undefined; check?: Check
   });
   s.on("clientError", (err, socket) => { if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); else socket.destroy(err); }); // CAD: HTTP status
   // One bed of each kind and size before the first customer, so that customer does not wait for the engine to warm up.
-  for (const b of BEDS) for (const c of size.choices) { const p = passes(b, { ...b.defaults(c.engine as bedPicket.Size), finish: finish.choices[0]!.engine }, check); if (p) bedPreview(p.parts); }
+  withRules(rulesOn(dataDir()), () => { first(); for (const b of BEDS) for (const c of size.choices) { const p = passes(b, { ...b.defaults(c.engine as bedPicket.Size), finish: finish.choices[0]!.engine }, check); if (p) bedPreview(p.parts); } });
   return new Promise((ok, no) => {
     s.once("error", no);
     s.listen(port, "127.0.0.1", () => { s.off("error", no); s.on("error", (e) => console.error(`Ivaldi CAD beds: ${e.message}`)); ok(s); });

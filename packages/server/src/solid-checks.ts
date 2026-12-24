@@ -5,6 +5,7 @@
 import { cast, DistanceTool, getOC, makeCompound, makeVertex, measureDistanceBetween, Transformation, type Shape3D } from "replicad";
 import * as brep from "@gerarden-cad/brep";
 import { cross, solidId, worldBox, type Box, type Part, type SheetPart, type SolidCheck, type SolidMeet } from "@gerarden-cad/core";
+import { activeRules } from "@gerarden-cad/core/rules/active";
 import { near, OVERLAP_IN3, PENETRATION_IN, TOUCH_IN } from "@gerarden-cad/geom";
 
 const NONE = 1e-9; // CAD: cubic inches; less than a billionth is no overlap
@@ -129,8 +130,10 @@ export function unsound(s: Shape3D): string | undefined {
 
 // What was worked out for the same shapes is not worked out again: on screen every change asks about the whole design.
 const MOST = 2000; // CAD: shapes and pairs kept, some designs' worth
+const keyed = (key: string) => `${activeRules().key} ${key}`; // a part names its stock, and the rules say how thick that is
 const shapes = new Map<string, Shape3D>(), pairs = new Map<string, (Meeting & { bears: boolean }) | null>();
-function kept<T>(from: Map<string, T>, key: string, make: () => T): T {
+function kept<T>(from: Map<string, T>, of: string, make: () => T): T {
+  const key = keyed(of);
   if (from.has(key)) return from.get(key)!;
   if (from.size >= MOST) from.clear();
   const made = make();
@@ -194,7 +197,7 @@ export function checkSolids(solids: readonly Modelled[], parts: readonly Part[])
       const other = b.id.startsWith("solid:") ? b.name : undefined;
       if (other !== undefined && found.get(other)!.bad) { unsure(s.name, other); continue; }
       for (const body of b.bodies) {
-        const pair = `${a.bodies[0]!.key}|${body.key}`, slow = pairs.has(pair) ? undefined : tooSlow(a, b);
+        const pair = `${a.bodies[0]!.key}|${body.key}`, slow = pairs.has(keyed(pair)) ? undefined : tooSlow(a, b);
         if (slow) { found.get(s.name)!.why ??= slow; if (other !== undefined) found.get(other)!.why ??= tooSlow(b, a); continue; }
         const m = kept(pairs, pair, () => {
           try {

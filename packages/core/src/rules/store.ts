@@ -84,6 +84,16 @@ function onNow(data: string): { set: RuleSet; json: Json } {
 }
 /** The rules that are on in this data folder: the built-in ones until a shop's are loaded. Refuses when it cannot say. */
 export const rulesOn = (data: string): RuleSet => onNow(data).set;
+/** The same with the file itself, for a page or a worker, which has no folder to read and no set until it is sent one. */
+export const rulesToSend = (data: string): { set: RuleSet; json: unknown } => onNow(data);
+/** The environment name a program is told the key of its starter's rules by. */
+export const RULES_KEY = "IVALDI_RULES_KEY";
+/** The rules for a program another one starts (the shop files): read here, and refused if they are not the ones its starter holds. */
+export function rulesAsTold(data: string): RuleSet {
+  const set = rulesOn(data), told = process.env[RULES_KEY];
+  if (told && told !== set.key) throw new Refusal("The shop's rules were changed just as this started, so nothing was made. Run it again.");
+  return set;
+}
 
 /** What a number or a check is in a set now. */
 export function valueOf(set: RuleSet, what: string): Value {

@@ -184,6 +184,8 @@ test("only a person at a terminal puts rules on: no other caller has one, and th
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", `const { atTerminal } = await import(${JSON.stringify(new URL("../src/rules-commands.ts", import.meta.url).href)}); console.log(typeof atTerminal());`], { input: "R32\n", encoding: "utf8" });
   assert.equal(child.stdout.trim(), "undefined", child.stderr);
   if (!process.stdin.isTTY) assert.equal(atTerminal(), undefined);
+  const tool = TOOLS.filter((t) => t.command === "rules"); // each action it may ask for, held here by name
+  assert.deepEqual(tool.map((t) => [t.name, (t.inputSchema as J).properties.action.enum]), [["ivaldi_rules", ["on", "check", "draft", "drafts", "show", "history"]]]);
   assert.deepEqual(TOOLS.filter((t) => /approve|rules?_load|built.?in/i.test(t.name)).map((t) => t.name), []);
   const holds = /atTerminal|approveDraft|loadShop|useBuiltIn/, found: string[] = [];
   for (const at of fs.readdirSync(path.join(ROOT, "packages"))) {

@@ -111,6 +111,15 @@ export class InputRefusal extends Error {
 
 export const TOOLS: ToolDef[] = [
   {
+    // Reads, checks and drafts. Load, built-in and approve are not here: a person does those at a terminal (step AI3).
+    name: "ivaldi_rules", command: "rules", internal: false,
+    inputSchema: obj({
+      action: { enum: ["on", "check", "draft", "drafts", "show", "history"], description: "on: whose rules are on; check: a rule file; draft: ask for one change; drafts: those not approved; show: a draft or a rule; history: every change" },
+      what: str("the file for check, TOE=3 or door.catch=off for draft, a draft's number or a rule for show, a rule for history"), by: BY, why: WHY,
+    }, ["action"]),
+    argv: (i) => ["rules", ...word(i, "action"), ...word(i, "what"), ...opt(i, "by"), ...opt(i, "why")],
+  },
+  {
     name: "ivaldi_help", command: "help", internal: false,
     inputSchema: obj({ command: str("one command, to see it in full") }),
     argv: (i) => ["help", ...word(i, "command")],

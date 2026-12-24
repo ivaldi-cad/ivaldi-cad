@@ -12,6 +12,7 @@ import { Icon } from "../icons.tsx";
 import { inches } from "../boxes.tsx";
 import type { Shown } from "../viewer.ts";
 import type { Ctx } from "../state.tsx";
+import { askServer } from "../rules.ts";
 
 export interface Modelled extends History { volume: number; box: number[]; material: string; weightLb: number | null; why?: string; made?: string; unbuilt?: string; notChecked?: string; mesh: Shown["mesh"]; consumed?: History[] }
 interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string }[] }
@@ -141,7 +142,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
     };
     const build = async () => {
       try {
-        const r = await fetch("/api/solids", { method: "POST", headers: { "content-type": "application/json" }, body: request, signal });
+        const r = await askServer("/api/solids", { method: "POST", headers: { "content-type": "application/json" }, body: request, signal });
         const a = (await r.json()) as { ok: boolean; solids?: Modelled[]; checks?: Check[]; refusal?: string };
         if (signal.aborted) return;
         // The server can still be building a superseded request after the browser aborts it.

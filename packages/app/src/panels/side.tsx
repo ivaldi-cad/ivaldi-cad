@@ -16,6 +16,7 @@ import type { Ctx } from "../state.tsx";
 import { FILL_IN } from "../state.tsx";
 import { damagedKept, damagedOf, draftKept, dropDamaged, type Damaged } from "../rescue.ts";
 import { catalogueVersions, RETRY_WARNING, type CatalogueVersion, type UnconfirmedSave } from "../save.ts";
+import { askServer } from "../rules.ts";
 
 function saveText(name: string, text: string): void {
   const href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
@@ -47,7 +48,7 @@ function SaveUnconfirmed({ attempt }: { attempt: UnconfirmedSave }) {
     setInspection({ attempt, result: "loading" });
     let outcome: "error" | CatalogueVersion[];
     try {
-      const response = await fetch("/api/designs", { cache: "no-store" });
+      const response = await askServer("/api/designs", { cache: "no-store" });
       if (!response.ok) throw new Error("Catalogue unavailable");
       outcome = catalogueVersions(await response.json(), target);
     } catch { outcome = "error"; }

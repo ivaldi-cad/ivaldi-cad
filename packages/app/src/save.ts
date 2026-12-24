@@ -1,5 +1,6 @@
 import { safeName } from "@gerarden-cad/core/design";
 import { canonicalDesign } from "./rescue.ts";
+import { askServer } from "./rules.ts";
 
 /** The customer, job and item selected for this Save. */
 export interface SaveFor { customer: string; job: string; item: string }
@@ -71,7 +72,7 @@ export async function submitSave(body: SaveRequest): Promise<SaveAnswer> {
     const raw = JSON.stringify(removing
       ? { ...body, params: Object.fromEntries(entries.filter(([, value]) => value !== undefined)), removeParams }
       : body);
-    const response = await fetch(removing ? "/api/save/v2" : "/api/save", {
+    const response = await askServer(removing ? "/api/save/v2" : "/api/save", {
       method: "POST", redirect: "error", headers: { "content-type": "application/json" }, body: raw,
       signal: wait.signal, // stops the wait for the answer, its body included; the server may still finish the Save
     });

@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import type { Design } from "@gerarden-cad/core";
 import { priceDesign, priceText } from "@gerarden-cad/pricing";
+import "./shop-rules.ts";
 
 const args = process.argv.slice(2);
 if (args.length === 0) { console.error("Usage: node tools/price.ts <design.json>[:qty] ..."); process.exit(2); }

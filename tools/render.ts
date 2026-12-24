@@ -18,6 +18,7 @@ import {
   DEFAULT_SAMPLES, DEFAULT_WIDTH, FRAME_SIZE, PRESETS, frameSizeFor, VIEWS, glbExtras, parseFrameSize, parseLookSwap, renderDesign, renderGlb,
   type Device, type Preset, type RenderOptions, type RenderResult, type Vec3, type View,
 } from "@gerarden-cad/render";
+import "./shop-rules.ts";
 
 const USAGE = "Usage: node tools/render.ts <design.json | model.glb> [--preset approval|lit|staged] [--view iso-left|front|iso-right|back|all] [--out dir] [--width 2400] [--samples N] [--device auto|gpu|cpu] [--frame WxDxH] [--look walnut=oak] [--mattress] [--keep]";
 const args = process.argv.slice(2);

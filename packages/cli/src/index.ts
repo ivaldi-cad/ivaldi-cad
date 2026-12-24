@@ -25,6 +25,11 @@ export { describeTemplate, describeTemplates, type ParamInfo, type TemplateInfo 
 import { indexFile, loadPrecedents, search, shown, agentRoot, type Query } from "./precedents.ts";
 import { drawnCommand } from "./drawn-commands.ts";
 import { openCommand } from "./open-commands.ts";
+import { atTerminal, rulesCommand, type Person } from "./rules-commands.ts";
+import { GERARDEN } from "@gerarden-cad/core/rules/gerarden";
+import { activeRules } from "@gerarden-cad/core/rules/active";
+import { withRules } from "@gerarden-cad/core/rules/scope";
+import { rulesOn, RULES_KEY } from "@gerarden-cad/core/rules/store";
 // The render package itself loads only when a render runs (render()).
 import type { Device, Preset, RenderResult, Vec3, View } from "@gerarden-cad/render";
 
@@ -53,16 +58,24 @@ export interface RunOptions {
   onWait?: (note: string, view: string) => void;
   /** Told when a view has its turn and Blender starts. */
   onStart?: (view: string) => void;
+  /** The person at the terminal, for the rules commands that need one. Only main() gives it: the connector has none. */
+  person?: Person | undefined;
 }
+/** The commands that build and check nothing, so they still answer when the shop's rules cannot be read. */
+const NO_RULES = new Set(["help", "rules", "history", "precedents"]);
 
 /** Runs one command line (without "ivaldi"), and never throws. */
 export async function run(argv: string[], opts: RunOptions = {}): Promise<Result> {
   const args = argv.filter((a) => a !== "--json");
   const command = args[0] ?? "help";
   try {
-    if (SIZED_FIRST.has(command)) await sizedFirst(args.slice(1));
-    const a = await dispatch(command, args.slice(1), opts);
-    return { exit: a.exit ?? 0, json: { ok: true, command, ...a.json }, text: a.text };
+    const set = NO_RULES.has(command) ? GERARDEN : rulesOn(dataDir()); // refuses when it cannot say, never a quiet fall back
+    const a = await withRules(set, async () => {
+      if (SIZED_FIRST.has(command)) await sizedFirst(args.slice(1));
+      return dispatch(command, args.slice(1), opts);
+    });
+    const said = set !== GERARDEN && SIZED_FIRST.has(command); // which rules an answer was made with
+    return { exit: a.exit ?? 0, json: { ok: true, command, ...a.json, ...(said ? { rules: `${set.id}@${set.version}` } : {}) }, text: said ? `${a.text}\nMade with ${set.name}'s rules (${set.id}@${set.version}).` : a.text };
   } catch (err) {
     if (err instanceof Refusal || (err as Error)?.name === "Refusal") {
       const msg = (err as Error).message;
@@ -135,7 +148,7 @@ const STOPS: Partial<Record<NodeJS.Signals, string>> = {
 
 /** The command line: prints the answer and returns the exit code. */
 export async function main(argv: string[]): Promise<number> {
-  const opts: RunOptions = {};
+  const opts: RunOptions = { person: atTerminal() };
   const ends: [NodeJS.Signals, () => void][] = [];
   if (argv.filter((a) => a !== "--json")[0] === "render") {
     // A person at the command line sees a render wait, as it waits (on standard
@@ -184,6 +197,7 @@ function dispatch(command: string, rest: string[], opts: RunOptions): Promise<An
     case "override": return override(a);
     case "plate": case "member": case "step": return drawnCommand(a, () => who(a));
     case "open": case "bought": return openCommand(a, () => who(a));
+    case "rules": return rulesCommand(a, { data: dataDir(), person: opts.person }).then((r) => { if (r.exit) throw new Refusal(r.text); return { json: r.json, text: r.text }; });
   }
   throw new Error(`no handler for ${command}`);
 }
@@ -857,7 +871,7 @@ interface Tool { code: number; out: string; err: string }
 /** The most a tool may print before it is stopped, as for the command line's own run of it. */
 const TOOL_OUTPUT = 256 * 2 ** 20;
 function tool(script: string, args: string[]): Tool {
-  const r = spawnSync(process.execPath, [path.join(ROOT, "tools", script), ...args], { encoding: "utf8", env: process.env, maxBuffer: TOOL_OUTPUT });
+  const r = spawnSync(process.execPath, [path.join(ROOT, "tools", script), ...args], { encoding: "utf8", env: { ...process.env, [RULES_KEY]: activeRules().key }, maxBuffer: TOOL_OUTPUT });
   if (r.error) throw r.error;
   return toolSaid(script, { code: r.status ?? 1, out: r.stdout, err: r.stderr });
 }
@@ -867,7 +881,7 @@ function tool(script: string, args: string[]): Tool {
  */
 function toolAsync(script: string, args: string[], env = process.env): Promise<Tool> {
   return new Promise((ok, no) => {
-    const p = spawn(process.execPath, [path.join(ROOT, "tools", script), ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(process.execPath, [path.join(ROOT, "tools", script), ...args], { env: { ...env, [RULES_KEY]: activeRules().key }, stdio: ["ignore", "pipe", "pipe"] });
     const out: Buffer[] = [], err: Buffer[] = [];
     let n = 0, over = false;
     const take = (into: Buffer[]) => (c: Buffer) => {

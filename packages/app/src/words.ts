@@ -1,3 +1,4 @@
+import { askServer } from "./rules.ts";
 // What the app says in place of a code word (QA Round B, M19 and UX-04; the final review, 13 Dec 2026): the server that
 // cannot be reached or answers with something the app cannot read, in plain sentences, for every panel that asks it
 // (save, the design list, the Render and Shop panels); and a refusal's code names for settings ("top_t", L, "customer")
@@ -47,7 +48,7 @@ export async function answerOf<T extends { ok: boolean }>(r: Response): Promise<
 export async function ask<T extends { ok: boolean }>(url: string, body: unknown): Promise<T | Refused> {
   let r: Response;
   try {
-    r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    r = await askServer(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   } catch { return { ok: false, refusal: UNREACHABLE }; }
   return answerOf<T>(r);
 }

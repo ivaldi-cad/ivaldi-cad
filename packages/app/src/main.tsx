@@ -11,6 +11,8 @@ import { View } from "./panels/view.tsx";
 import { Side } from "./panels/side.tsx";
 import { Timeline } from "./panels/timeline.tsx";
 import { SolidDialog } from "./solids/solids.tsx";
+import { loadRules } from "./rules.ts";
+import { UNREACHABLE } from "./words.ts";
 
 function App() {
   const c = useApp();
@@ -31,4 +33,5 @@ function App() {
   );
 }
 
-render(<App />, document.getElementById("root")!);
+const root = document.getElementById("root")!;
+loadRules().then(() => render(<App />, root), (e: unknown) => render(<p class="error" role="alert">{e instanceof TypeError ? UNREACHABLE : (e as Error).message}</p>, root));

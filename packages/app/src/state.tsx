@@ -35,6 +35,7 @@ import { NOT_APART } from "./panels/tools.tsx";
 import type { Plan } from "./explode.ts";
 import { store } from "./store.ts";
 import { RETRY_WARNING, sameTarget, saveTarget, submitSave, type UnconfirmedSave } from "./save.ts";
+import { askServer, askWorker, onRules, rulesKey } from "./rules.ts";
 
 /** saved: the design's place in the data folder, for one the app or ivaldi saved. */
 /** fresh: a design started from scratch and not saved yet; its first save is its v1 (BUG-10, Dave 12 Dec 2026). */
@@ -114,7 +115,7 @@ export function useApp() {
   const [templatesErr, setTemplatesErr] = useState(false);
   const loadTemplates = () => {
     setTemplatesErr(false);
-    fetch("/api/templates").then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(setTemplates).catch(() => setTemplatesErr(true));
+    askServer("/api/templates").then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(setTemplates).catch(() => setTemplatesErr(true));
   };
   const active = designs[pick];
   const empty = useMemo(() => ({ entry: active, scope: Symbol(), draft: {} as Draft, drawn: null as Drawn[] | null, sizes: null as NamedSize[] | null, restored: undefined as Checkpoint | undefined, imported: false }), [active]);
@@ -168,7 +169,7 @@ export function useApp() {
 
   useEffect(() => {
     // Append behind anything already opened. A Save refresh supersedes this request, even if it failed.
-    fetch("/api/designs").then(async (r) => { if (!r.ok) throw new Error(await serverWords(r)); return r.json(); })
+    askServer("/api/designs").then(async (r) => { if (!r.ok) throw new Error(await serverWords(r)); return r.json(); })
       .then((d: Entry[]) => setList((s) => s.listed || s.error ? s : { ...s, designs: [...s.designs, ...d], listed: true }))
       .catch((e) => {
         const error = e instanceof TypeError ? UNREACHABLE : e instanceof SyntaxError ? "The server's list of designs could not be read. Reload the page to try again." : String((e as Error).message);
@@ -389,7 +390,10 @@ export function useApp() {
     setSolidDialogKey((key) => key + 1);
     setPreview(step);
   };
-  const source = useMemo(() => ({}), [shownDesign, pick]);
+  // Other rules went on while the page was open: the piece, the solids, the ghosts and the settings are worked out again.
+  const [rules, setRules] = useState(rulesKey);
+  useEffect(() => onRules(() => { setRules(rulesKey()); loadTemplates(); }), []);
+  const source = useMemo(() => ({}), [shownDesign, pick, rules]);
   const revision = useMemo(() => ({}), [source, rolled]);
   const modelled = useSolids(shownDesign, rolled, preview, source, drawn, solidBefore.current);
   const acceptSolid = (next: Drawn[]) => {
@@ -419,8 +423,8 @@ export function useApp() {
     const n = ++seq.current, w = worker.current, forPick = pick;
     if (!w) return;
     setBuilding(true);
-    const answer = (e: MessageEvent<{ seq: number; ok: boolean; model?: Model; err?: string }>) => {
-      if (e.data.seq !== n) return;
+    const answer = (e: MessageEvent<{ seq: number; key: string; ok: boolean; model?: Model; err?: string }>) => {
+      if (e.data.seq !== n || e.data.key !== rulesKey()) return; // made by rules the page no longer has
       setBuilding(false);
       // A drawn part's id is its place in the list, which a part taken out (or a template's part count) changes: a part
       // hidden, selected or with its menu open stays so by its name, which is its own (QA review R4).
@@ -434,7 +438,7 @@ export function useApp() {
       setBuilt({ model: e.data.ok ? e.data.model! : null, err: e.data.ok ? "" : e.data.err ?? "", pick: forPick, revision });
     };
     w.addEventListener("message", answer);
-    w.postMessage({ seq: n, design: shownDesign, ...(rolled === undefined ? {} : { marker: rolled }) });
+    askWorker(w, { seq: n, design: shownDesign, ...(rolled === undefined ? {} : { marker: rolled }) });
     return () => w.removeEventListener("message", answer);
   }, [revision]);
   const currentSteps = built.revision === revision ? built.model?.steps : undefined;
@@ -588,11 +592,11 @@ export function useApp() {
   useEffect(() => {
     const n = ++ghostSeq.current, w = worker.current;
     if (!ghostList.length || !w) { viewer.current?.ghost([]); return; }
-    const answer = (e: MessageEvent<{ ghost?: number; shown?: Shown[] }>) => { if (e.data.ghost === n) viewer.current?.ghost(e.data.shown ?? []); };
+    const answer = (e: MessageEvent<{ ghost?: number; key?: string; shown?: Shown[] }>) => { if (e.data.ghost === n && e.data.key === rulesKey()) viewer.current?.ghost(e.data.shown ?? []); };
     w.addEventListener("message", answer);
-    w.postMessage({ ghost: n, drawn: ghostList });
+    askWorker(w, { ghost: n, drawn: ghostList });
     return () => w.removeEventListener("message", answer);
-  }, [ghostList]);
+  }, [ghostList, rules]);
   // Closing or reloading the page warns while anything is unsaved or being drawn (QA BUG-04).
   const warn = useRef(false);
   warn.current = changes > 0 || !!(plateEd || memberEd || frameEd);
@@ -642,7 +646,7 @@ export function useApp() {
     const sameSubmission = () => latestEdits.current === submitted;
     let d: Entry[], savedIndex: number;
     try {
-      const r = await fetch("/api/designs");
+      const r = await askServer("/api/designs");
       if (!r.ok) throw new Error("not the list");
       d = (await r.json()) as Entry[];
       savedIndex = d.findIndex((x) => x.saved === a.saved);
@@ -681,7 +685,7 @@ export function useApp() {
   /** Asks the server for a part's steps (opened up from the design) or for a list of steps built again up to a marker. */
   async function askSteps(part: string, ask: { design: unknown; part: string } | { features: unknown[]; upTo?: number; section?: { plane: "XY"; at: number } }) {
     try {
-      const r = await fetch("/api/timeline", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ask) });
+      const r = await askServer("/api/timeline", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ask) });
       const a = (await r.json()) as { ok: boolean; features?: unknown[]; steps?: StepOut[]; refusal?: string; measure?: SolidMeasure | null; section?: { area: number } | null };
       if (!a.ok) setSteps({ part, features: [], steps: [], error: `The steps were refused: ${a.refusal}` });
       else setSteps({ part, features: a.features ?? [], steps: a.steps ?? [], upTo: "upTo" in ask ? ask.upTo : undefined, measure: a.measure, section: a.section });
@@ -696,7 +700,7 @@ export function useApp() {
     if (!before || !shownDesign) return;
     const to = changes ? `${designs[pick]!.name} with ${changes} unsaved change${changes === 1 ? "" : "s"}` : designs[pick]!.name;
     try {
-      const r = await fetch("/api/compare", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ a: before.design, b: shownDesign, names: [before.name, to] }) });
+      const r = await askServer("/api/compare", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ a: before.design, b: shownDesign, names: [before.name, to] }) });
       const a = (await r.json()) as { ok: boolean; text?: string; refusal?: string };
       setChanged({ from: before.name, to, text: a.ok ? a.text ?? "" : `The compare was refused: ${a.refusal}` });
     } catch {
@@ -724,7 +728,7 @@ export function useApp() {
     }
     try {
       const q = new URLSearchParams({ customer: ok.customer, job: ok.job, item: ok.item });
-      const r = await fetch(`/api/versions?${q}`);
+      const r = await askServer(`/api/versions?${q}`);
       if (!r.ok) throw new Error("no answer");
       const had = (await r.json()) as { said: string };
       if (had.said) { refuse(had.said); return; }

@@ -10,6 +10,7 @@ import fs from "node:fs";
 import { Refusal, solidsNotCheckedNamed, type Design } from "@gerarden-cad/core";
 import { solidsLeftOut } from "../packages/server/src/solids.ts";
 import { backupAll, backupDir, changeText, dataDir, history, jobName, recordChange, recordCheck, recordDesign, type Change, type Entry } from "../packages/server/src/journal.ts";
+import "./shop-rules.ts";
 
 const USAGE = 'Usage: node tools/record.ts <design|correction|customer-change|approval> <design.json> --by "Name" --why "..." [--set "<approval PDF file name>"]\n       node tools/record.ts history <job name | design.json>\n       node tools/record.ts backup';
 const args = process.argv.slice(2);

@@ -7,18 +7,29 @@
 import { checkDrawn, drawnParts, rollBack, type Design } from "@gerarden-cad/core";
 import { look, mesh } from "@gerarden-cad/geom";
 import { buildModel } from "./model.ts";
+import { takeRules, type SentRules } from "./rules.ts";
 import type { Shown } from "./viewer.ts";
 
-type Ask = { seq: number; design: unknown; marker?: number } | { ghost: number; drawn: unknown[] };
+// Step AI3: it starts with no rules. The page sends the shop's set once, then each question with that set's key. A question
+// under any other key is refused, never built by the built-in rules, and each answer carries its key back.
+type Ask = { rules: SentRules } | ({ key: string } & ({ seq: number; design: unknown; marker?: number } | { ghost: number; drawn: unknown[] }));
+let has: string | undefined;
 
 self.onmessage = (e: MessageEvent<Ask>) => {
   const m = e.data;
-  if ("ghost" in m) { postMessage({ ghost: m.ghost, shown: ghosts(m.drawn) }); return; }
+  if ("rules" in m) {
+    has = undefined;
+    try { has = takeRules(m.rules).key; } catch (err) { console.error(err); } // the next question is refused in words
+    return;
+  }
+  const { key } = m, right = has !== undefined && key === has;
+  if ("ghost" in m) { postMessage({ ghost: m.ghost, key, shown: right ? ghosts(m.drawn) : [] }); return; }
   const { seq, design, marker } = m;
   try {
-    postMessage({ seq, ok: true, model: buildModel(marker === undefined ? design : rollBack(design as Design, marker)) });
+    if (!right) throw new Error("The part of the app that builds the piece does not have the shop's rules, so nothing was built. Reload the page; if it keeps happening, tell Dave.");
+    postMessage({ seq, key, ok: true, model: buildModel(marker === undefined ? design : rollBack(design as Design, marker)) });
   } catch (err) {
-    postMessage({ seq, ok: false, err: err instanceof Error ? err.message : String(err) });
+    postMessage({ seq, key, ok: false, err: err instanceof Error ? err.message : String(err) });
   }
 };
 

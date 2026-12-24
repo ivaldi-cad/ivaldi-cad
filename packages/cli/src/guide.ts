@@ -4,6 +4,7 @@
 // written from it (node packages/cli/src/write-guide.ts) and a test keeps the
 // two the same.
 
+import { RULES_HELP } from "./rules-commands.ts";
 export interface CommandInfo {
   summary: string;
   usage: string;
@@ -135,6 +136,13 @@ export const COMMANDS: Record<string, CommandInfo> = {
       'ivaldi member "Stand v1.json" add "Rail" stock="tube 1x1 16ga" from=0,0,0 to=24,0,0 ends="45 long top,square" --by Dave --why "A rail"', // CAD: an example line
       'ivaldi member "Stand v2.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Dave --why "A side frame"', // CAD: an example line
     ],
+  },
+  rules: {
+    summary: "Whose rules are on, and a shop's own: check a rule file, load it, draft a change, approve it, see its history.",
+    usage: 'ivaldi rules [check <file> | load <file> | built-in | draft TOE=3 | drafts | show <draft, number or rule> | approve <draft> | history [number or rule]] [--by "Name"] [--why "..."]',
+    options: ["--by", "--why"],
+    details: RULES_HELP.split("\n").filter(Boolean),
+    examples: ["ivaldi rules", 'ivaldi rules draft TOE=3 --by Dave --why "The floor is not level"', "ivaldi rules approve 1 --by Dave"],
   },
   step: {
     summary: "List the drawn steps, move one earlier or later, turn one off or on, or take one out.",

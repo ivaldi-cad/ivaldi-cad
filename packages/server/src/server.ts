@@ -8,6 +8,8 @@ import { createHash } from "node:crypto";
 import { timeline } from "./timeline.ts";
 import { solidsOf } from "./solids.ts";
 import { SCHEMA, checkSketch, type DrawnSketch, bar, bedPlatform, checkKept, consoleCase, Refusal, safeName, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
+import { withRules } from "@gerarden-cad/core/rules/scope";
+import { rulesToSend } from "@gerarden-cad/core/rules/store";
 import { dataDir, hashOf, history, jobName, journalFile, listenerFolders, readJournal, type Entry, type StorageFolders } from "./journal.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -240,9 +242,17 @@ export function handler(req: http.IncomingMessage, res: http.ServerResponse): vo
   // own name at 127.0.0.1 ("DNS rebinding") is refused before it can read the design list or a picture.
   if (!ON_THIS_COMPUTER.test(req.headers.host ?? "")) { fail(res, 403, "Ivaldi CAD answers only the app on this computer."); return; }
   try {
-    answer(req, res);
+    // Only what is under /api builds or checks. One request holds one set of rules, from its start to its end (step AI3).
+    if (!/^\/api\//.test(req.url ?? "")) { answer(req, res); return; }
+    const { set, json: rules } = rulesToSend(dataDir()), asked = req.headers["x-ivaldi-rules"];
+    res.setHeader("x-ivaldi-rules", set.key);
+    if (/^\/api\/rules$/.test(req.url!)) { json(res, 200, { key: set.key, rules }); return; } // CAD: HTTP status
+    // The page builds with the rules it was sent. Once others are on, its picture and this answer would not agree.
+    if (asked !== undefined && asked !== set.key) throw new Refusal(`The shop's rules were changed while this page was open. They are now ${set.name}'s (${set.id}@${set.version}), and the piece is being worked out again with them. Nothing was done: look at it, then try again.`);
+    withRules(set, () => answer(req, res));
   } catch (err) {
-    if (err instanceof URIError) fail(res, 400, "That web address cannot be read (it has a broken % code in it). Check the address and try again.");
+    if (err instanceof Refusal) json(res, 400, { ok: false, refusal: err.message }); // CAD: HTTP status
+    else if (err instanceof URIError) fail(res, 400, "That web address cannot be read (it has a broken % code in it). Check the address and try again.");
     else {
       console.error(`Ivaldi CAD server: a request for ${req.url} failed: ${(err as Error)?.message ?? String(err)}`);
       fail(res, 500, "Something went wrong answering that request. Try again; if it keeps happening, tell Dave.");
