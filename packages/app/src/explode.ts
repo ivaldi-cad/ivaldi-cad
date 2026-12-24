@@ -25,13 +25,10 @@ export interface Plan {
   ms: number;
 }
 
-/** Inches a second. No gap is under 3 inches (GAP), so no move is over in under a quarter of a second. */
-const SPEED = 8;
-const GAP = 3;
-/** The whole run in milliseconds, at most: a longer one goes faster, every part by the same amount. */
-const LONGEST = 12000;
-/** Two faces this near are level, and going into a part by no more than this is touching it (geom's PENETRATION_IN). */
-const TOUCH = 0.002;
+const SPEED = 8; // CAD: inches a second on screen; no gap is under GAP, so no move is over in under a quarter of a second
+const GAP = 3; // CAD: inches between pieces on screen, at least
+const LONGEST = 12000; // CAD: milliseconds for the whole run, at most; a longer one goes faster, every part by the same amount
+const TOUCH = 0.002; // CAD: two faces this near are level, and in a part by no more than this is touching it (geom's PENETRATION_IN)
 
 export function boxOf(positions: ArrayLike<number>): Box3 {
   const b: Box3 = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
@@ -45,6 +42,7 @@ export function boxOf(positions: ArrayLike<number>): Box3 {
 const union = (bs: Box3[]): Box3 => bs.reduce<Box3>((u, b) => [Math.min(u[0], b[0]), Math.min(u[1], b[1]), Math.min(u[2], b[2]), Math.max(u[3], b[3]), Math.max(u[4], b[4]), Math.max(u[5], b[5])], [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
 const mid = (b: Box3, k: number) => (b[k]! + b[k + 3]!) / 2;
 const size = (b: Box3, k: number) => b[k + 3]! - b[k]!;
+const shift = (b: Box3, [x, y, z]: Vec): Box3 => [b[0] + x, b[1] + y, b[2] + z, b[3] + x, b[4] + y, b[5] + z];
 const xyOverlap = (a: Box3, b: Box3) => a[0] < b[3] - 0.01 && b[0] < a[3] - 0.01 && a[1] < b[4] - 0.01 && b[1] < a[4] - 0.01;
 
 type Kind = "up" | "front" | "back" | "head" | "foot" | "side" | "inside" | "stay";
@@ -77,7 +75,7 @@ function meet(p: Item, q: Item, mp: Move | undefined, mq: Move | undefined): num
     for (let k = 0; k < 3; k++) {
       const at = pa[k]! - qa[k]!, go = pb[k]! - qb[k]! - at;
       const lo = q.box[k]! - p.box[k + 3]! - at + TOUCH, hi = q.box[k + 3]! - p.box[k]! - at - TOUCH;
-      if (Math.abs(go) < 1e-9) { if (lo >= 0 || hi <= 0) to = -1; }
+      if (Math.abs(go) < 1e-9) { if (lo >= 0 || hi <= 0) to = -1; } // CAD: rounding
       else { from = Math.max(from, Math.min(lo / go, hi / go)); to = Math.min(to, Math.max(lo / go, hi / go)); }
     }
     if (from < to) return a + from * (b - a);
@@ -89,7 +87,7 @@ function meet(p: Item, q: Item, mp: Move | undefined, mq: Move | undefined): num
 function blocked(items: Item[], moves: Map<string, Move>): string | null {
   let first = Infinity, who: string | null = null;
   // Where each part goes in all: most pairs are never near each other.
-  const reach = items.map(({ id, box }) => { const [x, y, z] = moves.get(id)?.v ?? [0, 0, 0]; return union([box, [box[0] + x, box[1] + y, box[2] + z, box[3] + x, box[4] + y, box[5] + z]]); });
+  const reach = items.map(({ id, box }) => union([box, shift(box, moves.get(id)?.v ?? [0, 0, 0])]));
   for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
     const p = items[i]!, q = items[j]!, mp = moves.get(p.id), mq = moves.get(q.id);
     if (mp === mq || !overlaps(reach[i]!, reach[j]!, TOUCH)) continue;
@@ -141,9 +139,9 @@ function lay(items: Item[], side: "front" | "back", held: Set<string>): Plan {
       else if (kinds.get(a) === "up" && kinds.get(o) === "front" && xyOverlap(b, swept(ob))) floor = Math.max(floor, ob[5]);
     }
     for (const pb of placed.values()) if (xyOverlap(b, pb)) floor = Math.max(floor, pb[5]);
-    const dz = floor + g - b[2];
-    go(a, [0, 0, dz]);
-    placed.set(a, [b[0], b[1], b[2] + dz, b[3], b[4], b[5] + dz]);
+    const v: Vec = [0, 0, floor + g - b[2]];
+    go(a, v);
+    placed.set(a, shift(b, v));
   }
   for (const [a, k] of kinds) {
     const b = boxes.get(a)!;
@@ -151,7 +149,7 @@ function lay(items: Item[], side: "front" | "back", held: Set<string>): Plan {
       // Out past its own depth, and past anything lifted into its way (a vanity's interior, in front of a wall unit's doors).
       let t = out * (size(b, 1) + g);
       for (const lb of placed.values()) {
-        const moved: Box3 = [b[0], b[1] + t, b[2], b[3], b[4] + t, b[5]];
+        const moved = shift(b, [0, t, 0]);
         if (!(moved[0] < lb[3] - 0.01 && lb[0] < moved[3] - 0.01 && moved[2] < lb[5] - 0.01 && lb[2] < moved[5] - 0.01)) continue; // not in line
         t = out < 0 ? Math.min(t, lb[1] - g - b[4]) : Math.max(t, lb[4] + g - b[1]);
       }
@@ -188,7 +186,7 @@ function lay(items: Item[], side: "front" | "back", held: Set<string>): Plan {
     for (const i of parts) moves.set(i.id, m);
   }
   const order = [...asm.keys()].filter((a) => kinds.get(a) !== "stay").sort((x, y) => STAGE[kinds.get(x)!] - STAGE[kinds.get(y)!] || boxes.get(y)![5] - boxes.get(x)![5]);
-  return { moves, order, ms: Math.min(LONGEST, total / SPEED * 1000) };
+  return { moves, order, ms: Math.min(LONGEST, total / SPEED * 1000) }; // CAD: milliseconds in a second
 }
 
 /** Where a part is at slider value f. */
