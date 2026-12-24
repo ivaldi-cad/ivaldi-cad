@@ -82,7 +82,7 @@ test("a folder is in the list once, whichever of its names came first, also when
   assert.throws(() => addFolder(one, dir), /already in the list/);
   assert.throws(() => addFolder(inner, dir), /is inside/);
   // The shortcut is gone, so only the real place it had can tell.
-  fs.rmdirSync(link);
+  fs.renameSync(link, path.join(root, "elsewhere"));
   assert.throws(() => addFolder(one, dir), /already in the list/);
   assert.throws(() => addFolder(inner, dir), /is inside/);
   assert.deepEqual(removeFolder(one, dir).length, 1, "taken out by its real name");
