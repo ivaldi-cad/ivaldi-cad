@@ -19,7 +19,7 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 
 ## Main strength: AI drives it, and people love using it
 
-AI facing CAD with a robust screen (Dave, 24 Dec 2026). Any AI can build in Ivaldi from its own app or from a panel inside it. A second AI from another company can check the work. A shop's own rules decide pass or fail, in a window anyone can open. It is just as good for someone who never uses AI. Steps AI1 to AI6.
+AI facing CAD with a robust screen (Dave, 24 Dec 2026). Any AI can build in Ivaldi from its own app or from a panel inside it. A second AI from another company can check the work. A shop's own rules decide pass or fail, in a window anyone can open. It is just as good for someone who never uses AI. Steps AI1 to AI7.
 
 ## Next ten steps, in order
 
@@ -40,7 +40,7 @@ The false green goes first. Then two builders work side by side on separate file
 | 9 | 2.8d | Solids | Solids in the shop files | Every file carries the solid or says in plain words that it cannot |
 | 10 | P5 | Pilot | Send a request | Our side gets the design file, cut list and shop files; nothing leaves this server |
 
-After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4), sketch on the 3D model (2.9), the shop rules window (AI4), the AI panel (AI5) and second opinion (AI6), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1.
+After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), a small AI trial (AI7), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4), sketch on the 3D model (2.9), the shop rules window (AI4), the AI panel (AI5) and second opinion (AI6), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1.
 
 ## On hold
 
@@ -192,19 +192,22 @@ A person can draw, change and reorder a real part without Fusion. Dave tried des
 A main strength next to the four products, not a late extra. It does not jump ahead of 2.8a, solid parts or the bed pilot. AI1, AI3 and AI4 are part of version 1. AI5 and AI6 are too, unless they still wait for a yes on accounts or keys when the rest is ready.
 
 - AIs build and advise. The house checks alone decide pass or fail. No AI may change a rule or a check to get a pass: the connector has no way to approve a rule.
-- Keys and logins stay in the computer's own secure store, never in a design file, a log, the repo or a browser page.
+- If a person ever uses a key of their own, it stays in the computer's own secure store. No login or key is ever in a design file, a log, the repo or a browser page.
 - Ivaldi shows what a design sends to an AI. Customer names and prices stay out unless the person turns that on.
-- We follow each company's own terms and never build around them. No accounts, keys or spending without Dave's yes.
+- **Ivaldi builds no AI login of its own.** Connect starts the company's own unmodified program (Claude Code, Codex, Antigravity) on the person's computer and opens that company's own sign-in page, the way a shop checkout opens Plaid. The company's program keeps the login. Ivaldi never sees, stores or passes on a password or token.
+- **Plumbing, first choice:** Agent Client Protocol (Apache 2.0), made for putting an outside AI inside another program. The AI then drives Ivaldi through our own connector. **Fallback:** the company's program in a small built-in terminal, with xterm.js (MIT). Licence, upkeep and security are checked before anything is added.
+- We follow each company's own terms and never build around them. No accounts, keys, agreements or spending without Dave's yes, and no question goes to a company without it.
 
 **Proof:** The same written instructions give the same part, weight and cut list through each kind of AI app we can test. A second AI finds a planted mistake. A rule changed in the window changes what passes, and only a person can approve it.
 
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
 | AI1 | The AI connector, not only for Claude: Claude, ChatGPT and Codex, and Antigravity, each in that company's own app on the person's own plan | medium | 2.10, 2.8e | A test sends the same instructions through each kind of app we can test here and gets the same part, weight and cut list. A short setup page for each. An app that can only reach a connector on the internet says so and waits for 8.4. |
-| AI2 | What each company allows, read from its current official terms by IT & Security, with links and dates | small | nothing | One page in `docs/`: for each company, which sign-in another product may use, what needs a paid key, and what is not allowed. |
+| AI2 | What each company allows, from its current official terms, read by IT & Security with links and dates: starting its unmodified program from another one, Agent Client Protocol, a built-in terminal | small | nothing | One page in `docs/`: for each company, allowed, not allowed or not said. Drafted questions for what is not said, sent only with Dave's yes. Confirmed again before Ivaldi ships to any other shop. |
 | AI3 | A shop's own rule file by command: open, load, change, and every check as pass, fail or not covered with the reason and the parts (brought forward from 5.6) | medium | 2.8c | A made-up shop's file changes what passes. A drafted rule does nothing until a person approves it, and the change says who and when. |
 | AI4 | Shop rules window: open, load and edit the rules in plain words, see each check, and light the part up in 3D | large | AI3, S3 | Browser test: open a rule, change it, see a pass become a fail and the part light up, by mouse and by keyboard. Gerarden's set is the first. An AI may draft a rule from plain words; a person approves it. |
-| AI5 | AI panel: connect one or more AIs, pick which one builds, see each step in the timeline, undo it | large | AI1, AI2, S4, Dave (decision H) | Every AI change is a normal step a person can edit or undo. Model names come from a list that updates, none fixed in code. A test proves no key or login is in a design file, a log or a page. |
+| AI7 | Small trial on our server, before the panel is designed in detail: Antigravity, which speaks Agent Client Protocol itself, makes a template bed through our connector, and Codex, another company's AI, checks it | small | P2 and 2.8b have their workers | The bed matches the one made by command: same weight, same cut list. The checker finds a planted wrong size. No account made, no new software added, nothing but the test design sent. A page says what worked, what did not, and which route each company gets. |
+| AI5 | AI panel: connect one or more AIs (Connect opens that company's own sign-in page), pick which one builds, see each step in the timeline, undo it | large | AI1, AI2, AI7, S4, Dave (decision H) | Every AI change is a normal step a person can edit or undo. Model names come from a list that updates, none fixed in code. A test proves no key or login is in a design file, a log or a page. |
 | AI6 | Second opinion: an AI from a different company checks the design against the drawing, the request and the shop rules | medium | AI1 for the first form (each AI in its own app); AI5 for the button | It names a planted wrong size, a missed request and a broken rule. Its words never change pass or fail. |
 
 ### 3. Sheet metal on screen
@@ -335,4 +338,4 @@ A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F, G and H wait
 | E | Host, sign-in service and real rates | Render (already used by our other projects), or another host | Render; I bring the cost first, when the pilot works end to end (P6) | Nothing is hosted and no money is spent |
 | F | Price, trademark, signing certificate, first outside shop | Decide now, or near launch | Near launch | Waits for milestone 9 |
 | G | Which new screen | One of three clickable pages (S1) | Comes with the pictures | Nothing of the new screen is built; the engine and headless steps go on |
-| H | AI inside Ivaldi: which companies, and any paid key | Comes with the terms page (AI2), with the cost of each | A person brings their own; we pay for none | The panel is not connected to anything; every AI still works from its own app (AI1) |
+| H | AI inside Ivaldi: which companies, and any paid key | Comes with the terms page (AI2), with the cost of each | Each person's own program and plan; we pay for none. OpenRouter (one sign-in, many models, paid by use) is weighed later, not built | The panel is not connected to anything; every AI still works from its own app (AI1) |
