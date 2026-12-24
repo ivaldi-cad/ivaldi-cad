@@ -6,13 +6,14 @@ import { chromium } from "playwright";
 export const ROOT = path.resolve(import.meta.dirname, "../..");
 // DRAW=d3d11 is the real graphics card on Windows, DRAW=swiftshader is what the repo's own tests use on Linux.
 const DRAW = process.env.DRAW ?? (process.platform === "win32" ? "d3d11" : "swiftshader");
+// SMALL=1 is the small headless browser the repo's own tests use; without it the full one, hidden.
 fs.mkdirSync(path.join(ROOT, "out/gpu"), { recursive: true }); // results and pictures, not in git
 export async function begin() {
   const port = await new Promise((ok) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
   const data = path.join(ROOT, "data/measure"); fs.mkdirSync(data, { recursive: true });
   const server = spawn(process.execPath, ["packages/server/src/server.ts"], { cwd: ROOT, windowsHide: true, stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, PORT: String(port), IVALDI_DATA: data, IVALDI_BACKUP: "off" } });
   await new Promise((ok, no) => { server.stdout.once("data", ok); server.once("exit", () => no(new Error("server stopped"))); });
-  const browser = await chromium.launch({ channel: "chromium", headless: true, args: [`--use-angle=${DRAW}`, DRAW === "swiftshader" ? "--enable-unsafe-swiftshader" : "--ignore-gpu-blocklist"] });
+  const browser = await chromium.launch({ ...(process.env.SMALL ? {} : { channel: "chromium" }), headless: true, args: [`--use-angle=${DRAW}`, DRAW === "swiftshader" ? "--enable-unsafe-swiftshader" : "--ignore-gpu-blocklist"] });
   const watch = await browser.newBrowserCDPSession(); await watch.send("Target.setDiscoverTargets", { discover: true });
   watch.on("Target.targetCrashed", (e) => console.log("CRASH", new Date().toISOString().slice(11, 23), "status", e.status, "code", e.errorCode, "0x" + (e.errorCode >>> 0).toString(16), "| at:", globalThis.AT ?? "?"));
   const url = `http://127.0.0.1:${port}/`;

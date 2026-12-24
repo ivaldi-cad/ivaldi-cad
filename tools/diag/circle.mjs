@@ -2,16 +2,18 @@
 import fs from "node:fs";
 import { sketchTools, SCHEMA } from "@gerarden-cad/core";
 import { begin, page, built, middleOf } from "./lib.mjs";
+import { watcher } from "./watch.mjs";
 // WATCH=1: the page's debugger on, and a pause to read the stack after 1 s. This is the one that ran when Enter stuck. Its pause can itself hold the page.
-// WATCH=2: debugger off; every key and focus event and every frame is written down, and read twice after 1 s; the stack only if the page does not answer.
-// WATCH=3: as 2 with the debugger on, as in the run that stuck, but never paused. Never run yet; the one to hunt with.
+// WATCH=2: debugger off; watch.mjs looks at a late press from the outside in, and writes each finding to out/gpu/watch-*.txt at once.
+// WATCH=3: as 2 with the debugger on, as in the run that stuck, but it never pauses the page before it has looked.
+// HOLD=busy or HOLD=pause: at the third circle the page is held on purpose, to see that the watch says so.
 const WATCH = process.env.WATCH ?? "3"; if (!["1", "2", "3"].includes(WATCH)) throw new Error("WATCH is 1, 2 or 3");
-const [mode, N = "50"] = process.argv.slice(2), SLOW = 1000;
+const [mode, N = "50"] = process.argv.slice(2), SLOW = 1000, HOLD = process.env.HOLD;
 const on = await begin(), took = [], late = [];
 try {
   const { who, p } = await page(on, { width: 1366, height: 768 }, "new"), item = `Circles ${mode} ${Date.now() % 1e6}`;
-  const cdp = await who.newCDPSession(p); const watch2 = WATCH === "1" ? null : await who.newCDPSession(p); if (WATCH !== "2") await cdp.send("Debugger.enable");
-  if (WATCH !== "1") await p.evaluate(() => { window.__ev = []; const lab = (e) => e?.getAttribute?.("aria-label") ?? e?.tagName ?? String(e); for (const k of ["keydown", "keyup", "focusin", "focusout", "blur"]) addEventListener(k, (e) => __ev.push([Math.round(performance.now()), k, e.key ?? "", lab(e.target)]), true); window.__beat = 0; const go = () => { __beat = performance.now(); requestAnimationFrame(go); }; go(); });
+  const cdp = await who.newCDPSession(p); if (WATCH === "1" || HOLD === "pause") await cdp.send("Debugger.enable");
+  const watch = WATCH === "1" ? null : await watcher({ on, who, p, debug: WATCH === "3", label: `${mode}-${WATCH}` });
   const size = (l) => p.locator(".floats").getByLabel(l, { exact: true }), use = (id) => p.locator(`.bar [data-tool="${id}"]`).click();
   const drawn = [sketchTools.rectangle({ kind: "sketch", name: "Plate outline", plane: "top", at: [0, 0, 0], points: {}, items: {} }, [0, 0], [6, 4]).sketch, { kind: "extrude", name: "Plate", sketch: "Plate outline", distance: 1 }];
   await p.locator(".doc").click();
@@ -39,7 +41,9 @@ try {
       await p.getByRole("button", { name: "Try the new screen" }).click(); await size("Across").waitFor();
     }
     const n = await circles(), t = performance.now();
-    await p.evaluate(() => { window.__ev0 = Math.round(performance.now()); }); let back = false; const press = size("Across").press("Enter").then(() => { back = true; });
+    if (HOLD === "busy" && i === 2) await p.evaluate(() => addEventListener("keydown", () => { const t = performance.now(); while (performance.now() - t < 12000); }, { once: true, capture: true }));
+    if (HOLD === "pause" && i === 2) await cdp.send("Debugger.pause");
+    watch?.note("press", `circle ${i + 1}`); let back = false, looked = null; const press = size("Across").press("Enter", { timeout: watch ? 90000 : 8000 }).then(() => { back = true; });
     const slow = setTimeout(async () => { // the press has not come back: what is the page doing?
       if (WATCH === "1") {
         const stack = new Promise((ok) => cdp.once("Debugger.paused", (e) => ok(e.callFrames.slice(0, 12).map((f) => `${f.functionName || "?"}:${f.location.lineNumber}:${f.location.columnNumber}`))));
@@ -47,15 +51,11 @@ try {
         late.push({ i, what: "Enter not back in 1 s", back, stack: s }); console.log("LATE", JSON.stringify(late.at(-1), null, 1)); // printed at once: the run that stuck kept it to the end and lost it
         await cdp.send("Debugger.resume").catch(() => {}); return;
       }
-      const ask = (what) => Promise.race([watch2.send("Runtime.evaluate", { expression: what, returnByValue: true }).then((r) => r.result.value), new Promise((ok) => setTimeout(() => ok("NO ANSWER in 2 s: the page is busy or stopped"), 2000))]);
-      const look = () => ask(`JSON.stringify({ now: Math.round(performance.now()), lastFrame: Math.round(__beat), hasFocus: document.hasFocus(), visible: document.visibilityState, active: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName, stage: document.querySelector(".floats")?.dataset.stage, circles: document.querySelectorAll(".over .shape.closed").length, word: document.querySelector(".nx .word")?.textContent, ev: __ev.slice(-12) })`);
-      const before = await ask("__ev0"); const one = await look(); await new Promise((ok) => setTimeout(ok, 2000)); const two = await look();
-      let stack = "not asked"; if (WATCH === "2" && /NO ANSWER/.test(String(one))) { await watch2.send("Debugger.enable").catch(() => {}); const got = new Promise((ok) => watch2.once("Debugger.paused", (e) => ok(e.callFrames.slice(0, 10).map((f) => `${f.functionName || "?"}:${f.location.lineNumber}:${f.location.columnNumber}`)))); watch2.send("Debugger.pause").catch(() => {}); stack = await Promise.race([got, new Promise((ok) => setTimeout(() => ok("no script ran"), 2000))]); }
-      late.push({ i, back, circlesBefore: n, before, one, two, stack }); console.log("LATE", JSON.stringify(late.at(-1), null, 1)); await p.screenshot({ path: "out/gpu/late.png", timeout: 3000 }).catch((e) => console.log("no picture:", e.message.split("\n")[0]));
+      await (looked = watch.look(`${mode} circle ${i + 1} of ${N}`, () => back)); if (!back) process.exitCode = 4;
     }, SLOW);
-    await press.catch(async (e) => { console.log("STUCK at circle", i + 1, "of", N, "after", Math.round(performance.now() - t), "ms"); await new Promise((ok) => setTimeout(ok, 8000)); throw e; }); // the 8 s: the look at a page that does not answer takes longer than the press, and must be printed before the browser closes
+    await press.catch((e) => { console.log("STUCK at circle", i + 1, "of", N, "after", Math.round(performance.now() - t), "ms"); throw e; });
     const pressed = performance.now() - t;
-    await p.waitForFunction((n) => document.querySelector('.floats[data-stage="starts"], .floats[data-stage="rests"]') && document.querySelectorAll(".over .shape.closed").length >= n, n); clearTimeout(slow);
+    await p.waitForFunction((n) => document.querySelector('.floats[data-stage="starts"], .floats[data-stage="rests"]') && document.querySelectorAll(".over .shape.closed").length >= n, n); clearTimeout(slow); if (looked) { await looked; late.push({ i, file: watch.file }); }
     took.push([Math.round(pressed), Math.round(performance.now() - t)]);
   }
   const [a, b] = [0, 1].map((k) => took.map((x) => x[k]));
