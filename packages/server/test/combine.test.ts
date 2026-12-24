@@ -7,7 +7,7 @@ import { SCHEMA, sketchTools as T, canMove, v, walk, type Design } from "@gerard
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Solid } from "replicad";
+import { getOC, Solid } from "replicad";
 import type { SolidOut } from "../src/solids.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-combine-"));
@@ -170,9 +170,21 @@ test("Save and reopen the two definitions and Combine through the design catalog
 
 test("Combine rejects a kernel result that silently drops the tool", async (t) => {
   t.mock.method(Solid.prototype, "fuse", function (this: Solid) { return this.clone(); });
+  // The other ways a failed join is tried (step 2.25) ask the kernel itself, so its own join drops the tool too.
+  const oc = getOC() as unknown as Record<string, unknown>, real = oc.BRepAlgoAPI_Fuse;
+  let tries = 0;
+  oc.BRepAlgoAPI_Fuse = class {
+    part: unknown;
+    SetArguments(list: { First(): unknown }) { this.part = list.First(); tries++; }
+    SetTools() {} Build() {} SimplifyResult() {} delete() {}
+    HasErrors() { return false; }
+    Shape() { return this.part; }
+  };
+  t.after(() => { oc.BRepAlgoAPI_Fuse = real; });
   const solids = await replay([...boxes(), join]);
   both(solids);
   assert.equal(solids[0]!.steps.at(-1)!.status, "broken");
+  assert.ok(tries > 0, "the other ways met the faked join too");
 });
 
 test("Combine conversion names the orphan step and missing target even before validation", async () => {
