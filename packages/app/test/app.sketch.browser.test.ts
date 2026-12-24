@@ -1407,7 +1407,7 @@ test("A4 discarding one typed sketch draft keeps the other across profile restar
     assert.deepEqual(writes, []);
     assert.deepEqual(files(), initialFiles);
     for (const { file, bytes } of fixtures) assert.deepEqual(fs.readFileSync(file), bytes);
-  }, () => fs.rmSync(profile, { recursive: true, force: true }));
+  }, () => fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
 });
 
 test("A4 a typed v1 draft stays separate from saved v2 across profile relaunch", async () => {
@@ -1563,7 +1563,7 @@ test("A4 a typed v1 draft stays separate from saved v2 across profile relaunch",
       assert.deepEqual(writes, []);
       if (baseline) assert.deepEqual(snapshot(), baseline);
       assert.deepEqual(fs.readFileSync(file), original);
-    } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+    } finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
   }
 });
 
@@ -1766,7 +1766,7 @@ test("A4 a restored typed draft survives a blocked Save and can be saved after r
         .map(({ design }) => [design.item, design.version]).sort(), [[control, "v1"], [item, "v1"], [item, "v2"]]);
       assert.deepEqual(writes, [saveUrl, saveUrl]);
     });
-  }, () => fs.rmSync(profile, { recursive: true, force: true }));
+  }, () => fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
 });
 
 test("a committed Save with a lost reply keeps its exact retry guard across a catalogue refresh", async () => {
@@ -2208,7 +2208,7 @@ test("A4 saving restored v1 preserves the same design's independent v2 draft", a
       assert.deepEqual(fs.readFileSync(v1File), v1Bytes);
       assert.deepEqual(fs.readFileSync(v2File), v2Bytes);
     });
-  } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+  } finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
 });
 
 // WORKLIST D1: sketch on a face of a part. "Pick a face", then a click on the coffee table's walnut top in the 3D view:
