@@ -143,3 +143,32 @@ export function makers(seed: number) {
   }
   return { aCase: varied("case", aCase), aPicket: varied("picket bed", aPicket), aPlatform: varied("platform bed", aPlatform), allTables, aLegTable: varied("leg table", aLegTable), aBar: varied("bar", aBar) };
 }
+
+// Step 2.42. A seed identifies one design even when a run is split into batches.
+export function oddSize(kind: "bar" | "cabinet", seed: number): Record<string, unknown> {
+  const rnd = seeded(seed), chance = (p: number) => rnd() < p;
+  const between = (lo: number, hi: number) => Math.round((lo + rnd() * (hi - lo)) * 16) / 16;
+  const n = 1 + Math.floor(4 * rnd()), D = between(13, 32), H = between(20, 48);
+  const dividers = n > 1 && chance(0.75), floor = chance(0.4) ? "plank" : "steel";
+  const shelves = () => {
+    const h = chance(0.4) ? between(4.125, 6.5) : between(6, H - 6);
+    return chance(0.5) ? [h] : [h, between(h + 0.0625, h + 3)];
+  };
+  let ends = 2;
+  const bays = Array.from({ length: n }, (_, i) => {
+    const w = between(22, 29);
+    if (kind === "bar" && (dividers || n === 1) && chance(0.55)) {
+      const end = i === 0 || i === n - 1, on_floor = chance(0.85);
+      const enclosure = on_floor && end && n > 1 && chance(0.45);
+      if (end && on_floor && !enclosure) ends -= n === 1 ? 2 : 1;
+      return { w, appliance: { kind: chance(0.5) ? "fridge" : "freezer", w: w - 4, h: H - 8, on_floor, enclosure } };
+    }
+    return { w, ...(chance(0.5) && { door: { hinge: chance(0.5) ? "L" : "R" } }),
+      ...(dividers && chance(0.5) && { shelves: shelves() }),
+      ...(D >= 22 && chance(0.2) && { sink: { w: 21.1, d: 13.75, h: 7.25, cutout: [17.75, 12.75], y: between(10, D - 10) } }) };
+  });
+  const W = bays.reduce((sum, b) => sum + b.w, 0) + (n - 1 + ends) * v("STILE_W") + 6;
+  return { W, D, H, bays, back: chance(0.5) ? "open" : "closed", side_panels: "mesh", dividers, floor,
+    shelf: chance(0.5) ? "wood" : "steel", ...(!dividers && !bays.some((b) => b.appliance) && chance(0.7) && { shelves: shelves() }),
+    ...(chance(0.4) && { lights: { driver: { x: 8, y: 8, z: 1 }, switch: { x: 6, y: 6, z: 1 } } }) };
+}
