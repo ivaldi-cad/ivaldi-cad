@@ -9,18 +9,43 @@ export function keepWork(s: Storage, key: string, w: Work): void {
   try { s.setItem(at(key), JSON.stringify(w)); } catch { /* storage full or off: the app works as before */ }
 }
 
-export function findWork(s: Storage, key: string): Work | null {
+/** Half a record, as a power cut leaves it, is damaged work: never the same answer as no work. */
+function unreadable(text: string): boolean {
+  try { JSON.parse(text); return false; } catch { return true; }
+}
+
+/** Copies damaged text out of the way of the next draft. Its own prefix keeps it out of every search for drafts. */
+function setAside(s: Storage, key: string, text: string): void {
   try {
-    const w = JSON.parse(s.getItem(at(key)) ?? "null") as Work | null;
-    return w && typeof w.draft === "object" && w.draft !== null ? w : null;
-  } catch { return null; }
+    let copy = `ivaldi.rescue-damaged.${key}`;
+    for (let kept = s.getItem(copy); kept !== null; kept = s.getItem(copy)) {
+      if (kept === text) return;
+      copy += "+";
+    }
+    s.setItem(copy, text);
+  } catch { /* storage full or off: the damaged text stays where it is */ }
+}
+
+export function findWork(s: Storage, key: string): Work | { damaged: string } | null {
+  let raw: string | null;
+  try { raw = s.getItem(at(key)); } catch { return null; }
+  if (raw === null) return null;
+  if (unreadable(raw)) { setAside(s, key, raw); return { damaged: raw }; }
+  const w = JSON.parse(raw) as Work | null;
+  return w && typeof w.draft === "object" && w.draft !== null ? w : null;
 }
 
 export function dropWork(s: Storage, key: string): void { try { s.removeItem(at(key)); } catch { /* nothing kept */ } }
 
 // The legacy mirror is best effort. Only a completed strict transaction earns a receipt.
 export type Checkpoint = { slot: string; id: string; bytes: string | null };
-export type RescueOffer = { work: Work } & ({ kind: "verified"; checkpoint: Checkpoint } | { kind: "unbound" });
+export type RescueOffer = { work: Work } & ({ kind: "verified"; checkpoint: Checkpoint } | { kind: "unbound" } | { kind: "damaged" });
+
+/** Nothing in it can be restored, so the work it carries is empty; the text itself is set aside. */
+function damagedOffer(slot: string, text: string): RescueOffer {
+  setAside(localStorage, slot, text);
+  return { work: { draft: {}, drawn: null }, kind: "damaged" };
+}
 export const hasWork = (w: Work) => Object.keys(w.draft).length > 0 || w.drawn !== null || !!w.sizes;
 
 /** Keep ordinary checkpoints byte-identical and carry explicit clears separately from JSON values. */
@@ -98,7 +123,7 @@ export function sameOffer(current: RescueOffer | null, offered: RescueOffer): bo
   if (offered.kind === "verified") {
     return current?.kind === "verified" && sameRecord(current.checkpoint, offered.checkpoint);
   }
-  return current?.kind === "unbound" && JSON.stringify(current.work) === JSON.stringify(offered.work);
+  return current?.kind === offered.kind && JSON.stringify(current.work) === JSON.stringify(offered.work);
 }
 
 function readFamily(db: IDBDatabase, scope: DraftScope) {
@@ -169,16 +194,21 @@ export class DraftStorage {
       const raw = exact === undefined ? mirror(slot) : null;
       if (exact !== undefined || raw !== null) {
         const record = exact === undefined ? mirrorRecord(raw, slot) : decodeRecord(exact, slot);
-        const work = typeof record?.bytes === "string" ? decode(record.bytes, clearable) : null;
-        return work && record ? { work, kind: "verified", checkpoint: record } : null;
+        if (!record) return damagedOffer(slot, raw ?? JSON.stringify(exact));
+        if (record.bytes === null) return null;
+        const work = decode(record.bytes, clearable);
+        if (work) return { work, kind: "verified", checkpoint: record };
+        return unreadable(record.bytes) ? damagedOffer(slot, record.bytes) : null;
       }
       if (Object.keys(localStorage).some((key) => key.startsWith(at(prefix)))) return null;
       const family = db ? await readFamily(db, scope) : undefined;
       if (family?.known) return null;
       const old = family?.unbound;
       const bytes = old === undefined ? mirror(unbound) : decodeRecord(old, unbound)?.bytes;
-      const work = typeof bytes === "string" ? decode(bytes) : null;
-      return work ? { work, kind: "unbound" } : null;
+      if (typeof bytes !== "string") return null;
+      const work = decode(bytes);
+      if (work) return { work, kind: "unbound" };
+      return unreadable(bytes) ? damagedOffer(unbound, bytes) : null;
     });
   }
   write(checkpoint: Checkpoint, saved = true): Promise<boolean> {

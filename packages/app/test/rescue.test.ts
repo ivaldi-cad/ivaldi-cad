@@ -1,7 +1,7 @@
 // Autosave (pain points row 2, 14 Dec 2026): unsaved changes are kept in the browser's own storage as they are made, including the legacy mirror.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DraftStorage, draftScope, encodeWork, keepWork, findWork, dropWork } from "../src/rescue.ts";
+import { DraftStorage, draftScope, encodeWork, keepWork, findWork, dropWork, type Work } from "../src/rescue.ts";
 
 const store = (): Storage => {
   const m = new Map<string, string>();
@@ -28,10 +28,18 @@ test("nothing is kept for another design, or when there is nothing unsaved", () 
   assert.equal(findWork(s, key), null);
 });
 
-test("a damaged or unwritable store says nothing and breaks nothing", () => {
+const aside = (s: Storage) => Object.keys(s).filter((k) => k.startsWith("ivaldi.rescue-damaged.")).map((k) => s.getItem(k));
+
+test("damaged work is said to be damaged and its text is kept; an unwritable store breaks nothing", () => {
   const s = store();
   s.setItem(`ivaldi.rescue.${key}`, "{not json");
-  assert.equal(findWork(s, key), null);
+  assert.deepEqual(findWork(s, key), { damaged: "{not json" });
+  assert.deepEqual(findWork(s, key), { damaged: "{not json" });
+  assert.deepEqual(aside(s), ["{not json"], "reading it twice keeps one copy");
+  s.setItem(`ivaldi.rescue.${key}`, "{other");
+  findWork(s, key);
+  keepWork(s, key, { draft: { a: 1 }, drawn: null });
+  assert.deepEqual(aside(s).sort(), ["{not json", "{other"], "a second damaged text never replaces the first, and new work replaces neither");
   const full = { ...s, setItem() { throw new Error("quota"); } } as Storage;
   assert.doesNotThrow(() => keepWork(full, key, { draft: { a: 1 }, drawn: null }));
 });
@@ -39,7 +47,7 @@ test("a damaged or unwritable store says nothing and breaks nothing", () => {
 test("changed named sizes are kept too, and alone they are enough to keep (D5)", () => {
   const s = store();
   keepWork(s, key, { draft: {}, drawn: null, sizes: [{ name: "leg", value: "2 + 1/2" }] });
-  assert.deepEqual(findWork(s, key)?.sizes, [{ name: "leg", value: "2 + 1/2" }]);
+  assert.deepEqual((findWork(s, key) as Work).sizes, [{ name: "leg", value: "2 + 1/2" }]);
 });
 
 test("unsupported checkpoint storage keeps legacy drafts without a durable acknowledgment", async () => {
@@ -58,6 +66,33 @@ test("unsupported checkpoint storage keeps legacy drafts without a durable ackno
     assert.equal(await storage.clear(record), false, "a stale clear must not drop a newer mirror");
     assert.equal(await storage.clear(newer), true);
     assert.equal(await storage.read(scope), null);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
+
+test("a damaged draft is offered as damaged by the read the app uses, and its text outlives the next draft (E30)", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  try {
+    const work = { draft: { width: 48 }, drawn: null };
+    const scope = await draftScope({ name: key, saved: "designs/test.json", design: { version: "v1" } });
+    const bytes = JSON.stringify(work), whole = JSON.stringify({ slot: scope.slot, id: "session:1", bytes });
+    for (const [slot, raw, damaged] of [
+      [scope.slot, whole.slice(0, whole.length / 2), whole.slice(0, whole.length / 2)],
+      [scope.slot, JSON.stringify({ slot: scope.slot, id: "session:1", bytes: bytes.slice(0, 9) }), bytes.slice(0, 9)],
+      [scope.unbound, bytes.slice(0, 9), bytes.slice(0, 9)],
+    ] as const) {
+      const s = store();
+      Object.defineProperty(globalThis, "localStorage", { configurable: true, value: s });
+      s.setItem("ivaldi.rescue." + slot, raw);
+      const storage = new DraftStorage();
+      const offer = await storage.read(scope);
+      assert.equal(offer?.kind, "damaged", raw);
+      assert.deepEqual(aside(s), [damaged]);
+      await storage.write({ slot: scope.slot, id: "session:2", bytes });
+      assert.deepEqual(aside(s), [damaged]);
+    }
   } finally {
     if (original) Object.defineProperty(globalThis, "localStorage", original);
     else Reflect.deleteProperty(globalThis, "localStorage");
