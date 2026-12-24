@@ -169,7 +169,12 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
 
   // Every change to the plate drops the boxes it no longer shows, and a pattern's refusal (the plate is not that pattern).
   const put = (p: DrawnPlate, family?: RegExp) => setEd((e) => prune({ ...e, item: p }, family));
-  const box = (key: string, now: number, set: (x: number) => void, label: string) => sizeBox(ed, setEd as Update<Boxes & PlateEd>, key, now, set, label);
+  const box = (key: string, now: number, set: (x: number) => void, label: string) => sizeBox(ed, setEd as Update<Boxes & PlateEd>, key, now, set, label,
+    key === "w" || key === "h" ? (text) => {
+      const next = { ...plate, [key]: text };
+      resolveDrawing([next]); // Check the names now, keep the formula in the design.
+      put(next);
+    } : undefined);
   const pat = ed.pat;
   const setPat = (p: Pattern) => setEd((e) => prune({ ...e, pat: p }));
   const said = refusals(ed);

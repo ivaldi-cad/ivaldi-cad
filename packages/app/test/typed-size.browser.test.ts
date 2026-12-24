@@ -17,8 +17,8 @@ before(async () => {
       import { Params } from "../src/params.tsx";
       import { StepsPanel } from "../src/panels/steps.tsx";
       import { SolidDialog } from "../src/solids/solids.tsx";
-      import { editor } from "../src/boxes.tsx";
-      const common = { saved: [], drawn: [], others: [], members: [], plates: [], resolveDrawing: x => x,
+      import { editor, drawingSizes } from "../src/boxes.tsx";
+      const common = { saved: [], drawn: [], others: [], members: [], plates: [], resolveDrawing: drawingSizes({params:{}, sizes:[{name:"Span",value:12.123456}]}),
         form: { by: "", why: "", whom: {} }, frameMade: { ms: [], why: "" } };
       const params = { w: 12.123456 };
       function Form({ kind }) {
@@ -242,5 +242,21 @@ test("Rectangle keeps a mixed inch size whole and asks about ambiguous sums", as
   await size.press("Enter");
   assert.equal(await size.getAttribute("aria-invalid"), "true");
   assert.match(await p.locator("body").innerText(), /comma/i);
+  await p.close();
+});
+
+test("A plate width and a template setting keep the same named formula", async () => {
+  const p = await open("plate");
+  for (const kind of ["plate", "params"]) {
+    await show(p, kind);
+    const width = box(p, "Width");
+    await width.fill("Span - 1");
+    await width.blur();
+    assert.notEqual(await width.getAttribute("aria-invalid"), "true");
+    assert.equal(await p.evaluate(k => {
+      const { ed, draft } = (window as any).result;
+      return (k === "plate" ? ed.item : draft).w;
+    }, kind), "Span - 1");
+  }
   await p.close();
 });

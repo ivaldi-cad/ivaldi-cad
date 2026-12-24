@@ -9,7 +9,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, typedInches, typedList, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
+  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, formulaNames, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -403,7 +403,7 @@ function typedLength(text: string, label: string, not: string): number {
 }
 
 /** name=value pairs, read the way the template's parameter list says. */
-function readParams(t: TemplateInfo, pairs: string[]): Record<string, unknown> {
+function readParams(t: TemplateInfo, pairs: string[], sizes: readonly NamedSize[] = []): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const pair of pairs) {
     const eq = pair.indexOf("=");
@@ -414,7 +414,9 @@ function readParams(t: TemplateInfo, pairs: string[]): Record<string, unknown> {
     if (!p) throw new Refusal(`The ${t.title.toLowerCase()} has no setting called "${name}". Its settings: ${t.params.map((x) => x.name).join(", ")}. See "ivaldi templates ${t.id}".`);
     if (name in out) throw new Refusal(`"${name}" is given twice; give it once.`);
     if (p.kind === "inches") {
-      out[name] = typedLength(raw, `${name}=`, `"${name}" must be a length in inches, like 24, 24-1/2 or 24.5, not "${raw}".`);
+      const names = formulaNames(raw);
+      const known = names.length && names.every(n => sizes.some(s => s.name.toLowerCase() === n.toLowerCase()));
+      out[name] = known ? typedSize(raw, `${name}=`) : typedLength(raw, `${name}=`, `"${name}" must be a length in inches, like 24, 24-1/2 or 24.5, not "${raw}".`);
     } else if (p.kind === "count") {
       if (!/^\d+$/.test(raw)) throw new Refusal(`"${name}" must be a whole number, not "${raw}".`);
       out[name] = Number(raw);
@@ -556,7 +558,7 @@ async function set(a: Args): Promise<Answer> {
   const w = who(a);
   const old = readDesign(file!);
   const t = describeTemplate(resolveTemplate(old.template));
-  const given = readParams(t, [...pairs, ...(a.many["--param"] ?? [])]);
+  const given = readParams(t, [...pairs, ...(a.many["--param"] ?? [])], old.sizes);
   const materials = a.many["--material"] ?? [];
   if (Object.keys(given).length === 0 && !materials.length) throw new Refusal(`Say what to change, as name=value (for example foot_h=26).\n${usage(a)}`);
   const there = materials.length ? await solidsLeftOut(old) : [];

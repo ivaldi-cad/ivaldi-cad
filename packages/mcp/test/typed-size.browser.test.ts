@@ -97,3 +97,27 @@ test("Part of E16: a wrong size in a template list gets the same words by comman
   assert.match(command.text, /^bays 2 w=12\.12345 has too many decimal places/);
   assert.equal(connector.structuredContent?.refusal, command.text);
 });
+
+test("Named formulas survive plate and template saves by command and connector", async () => {
+  const formula = "Span - 1", by = "Test", why = "Precision";
+  for (const via of ["command", "connector"]) {
+    const item = "Formula " + via;
+    const made = await run(["new", "bed.picket@1", "--param", "size=king", "--param", "finish=gold-satin", "--customer", "Shop Stock", "--job", "Precision", "--item", item, ...who]);
+    assert.equal(made.json.ok, true, made.text);
+    const design = path.join(data, item + " v1.json");
+    const source = JSON.parse(fs.readFileSync(made.json.file as string, "utf8"));
+    fs.writeFileSync(design, JSON.stringify({ ...source, item: item + " copy", sizes: [{ name: "Span", value: 24.123456 }] }));
+    const stock = "plate 1/4", name = "Top";
+    const plate = via === "command"
+      ? (await run(["plate", design, "add", name, "stock=" + stock, "w=" + formula, "h=8", "at=0,0,0", ...who])).json
+      : (await callTool("ivaldi_plate", { design, action: "add", name, params: { stock, w: formula, h: 8, at: [0,0,0] }, by, why })).structuredContent!;
+    assert.equal(plate.ok, true, String(plate.refusal));
+    const saved = via === "command"
+      ? (await run(["set", plate.file as string, "--param", "foot_h=" + formula, ...who])).json
+      : (await callTool("ivaldi_set", { design: plate.file, params: { foot_h: formula }, by, why })).structuredContent!;
+    assert.equal(saved.ok, true, String(saved.refusal));
+    const read = JSON.parse(fs.readFileSync(saved.file as string, "utf8"));
+    assert.equal(read.params.foot_h, formula);
+    assert.equal(read.drawn[0].w, formula);
+  }
+});

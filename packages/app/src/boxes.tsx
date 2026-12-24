@@ -4,7 +4,7 @@
 import type { Design } from "@gerarden-cad/core/design";
 import type { DrawnStep } from "@gerarden-cad/core/drawn";
 import { resolveSizes } from "@gerarden-cad/core/sizes";
-import { editableInches, fractionWithDecimal, PrecisionRefusal, typedInches } from "@gerarden-cad/core/units";
+import { editableInches, fractionWithDecimal, PrecisionRefusal, typedInches, typedSize } from "@gerarden-cad/core/units";
 
 export type ResolveDrawing = <T extends DrawnStep>(steps: T[]) => T[];
 
@@ -60,7 +60,7 @@ export const drop = <T extends Boxes>(b: T, keys: (k: string) => boolean): T => 
  * its refusal away until the box is read again (on Enter, or when it is left), so the button it held is free for the
  * click that reads it (QA review R10: the first click on a held button was lost).
  */
-export function sizeBox<T extends Boxes>(b: T, update: Update<T>, key: string, now: number | string, set: (x: number) => void, label: string) {
+export function sizeBox<T extends Boxes>(b: T, update: Update<T>, key: string, now: number | string, set: (x: number) => void, label: string, formula?: (text: string) => void) {
   const bad = b.bad[key];
   const shown = typeof now === "string" ? now : editableInches(now);
   return (
@@ -72,12 +72,14 @@ export function sizeBox<T extends Boxes>(b: T, update: Update<T>, key: string, n
           update((x) => drop(x, (k) => k === key));
           return;
         }
-        let v: number;
-        try { v = inches(t, key === "w" || key === "h" ? key + "=" : ""); } catch (error) {
+        try {
+          const v = formula ? typedSize(t, key + "=") : inches(t, key === "w" || key === "h" ? key + "=" : "");
+          if (typeof v === "string") formula!(v);
+          else set(v);
+        } catch (error) {
           update((x) => ({ ...x, typed: { ...x.typed, [key]: t }, bad: { ...x.bad, [key]: error instanceof PrecisionRefusal ? error.message : `${label}: "${t}" is not inches. Write 4, 4.5, 4-1/2 or 3/8; a sum such as 4-1/2 + 1/16 works too.` } }));
           return;
         }
-        set(v);
         update((x) => drop(x, (k) => k === key));
       }}
       onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).dispatchEvent(new Event("change", { bubbles: true })); }} />
