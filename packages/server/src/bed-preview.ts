@@ -11,8 +11,8 @@ import { BED_SEEN } from "./kinds.ts";
 export const shows = (p: Part, seen: RegExp = BED_SEEN): p is Solid => isSolid(p) && seen.test(p.role);
 
 /** Later in the list wins where two overlap, so a panel's hidden edge behind its frame is never written. No part is "pattern": it is the panels' second tone. */
-const MATERIALS = ["panels", "slats", "steel", "pattern"] as const;
-const materialOf = (p: Solid) => (p.shape === "panel" ? 1 : p.shape === "board" ? 2 : 3); // CAD: place in MATERIALS, from 1
+const MATERIALS = ["panels", "slats", "mesh", "steel", "pattern"] as const;
+const materialOf = (p: Solid) => (p.shape === "panel" ? 1 : p.shape === "board" ? 2 : /\.mesh$/.test(p.role) ? 3 : 4); // CAD: place in MATERIALS, from 1
 const round = (x: number) => Math.round(x * 1e6) / 1e6; // CAD: rounding, so faces that touch share one plane
 
 /** What is left of a flat ring of corners where `side` is not under 0. */
@@ -41,11 +41,11 @@ function boards(face: number[][], mirrored: boolean): number[][][] {
   });
 }
 
-/** The second tone of a wood, a step lighter on a dark wood and darker on a light one, so the boards show on every wood. */
-function tone(wood: LookValues): LookValues {
-  const rgb = [wood.color >> 16, (wood.color >> 8) & 255, wood.color & 255]; // CAD: a color
+/** The second tone of a look, a step lighter on a dark one and darker on a light one: a wood's boards, and mesh beside the steel. */
+function tone(of: LookValues): LookValues {
+  const rgb = [of.color >> 16, (of.color >> 8) & 255, of.color & 255]; // CAD: a color
   const [by, more] = Math.max(...rgb) < 128 ? [1.25, 10] : [0.84, 0]; // CAD: a color, picked by eye
-  return { ...wood, color: rgb.reduce((n, c) => (n << 8) + Math.round(c * by + more), 0) }; // CAD: a color
+  return { ...of, color: rgb.reduce((n, c) => (n << 8) + Math.round(c * by + more), 0) }; // CAD: a color
 }
 
 /** name: the model's own. origin: the point of the piece the model's origin is put on; left out, the piece stays where it is built. */
@@ -113,6 +113,7 @@ export function bedPreview(parts: Part[], seenRoles: RegExp = BED_SEEN, name = "
   }
   const looks: Record<string, LookValues> = Object.fromEntries(drawn.map((p) => [MATERIALS[materialOf(p) - 1]!, LOOKS[look(p)]]));
   if (looks.panels) looks.pattern = tone(looks.panels);
+  if (looks.mesh) looks.mesh = tone(looks.mesh); // shortcut: a flat tone, not a weave you can see through; draw the weave when a customer must judge it
   const meshes: LookMesh[] = MATERIALS.map((m, i) => ({ name: m, look: m, ...out[i]! })).filter((m) => m.indices.length > 0);
   return meshGlb(meshes, name, looks);
 }

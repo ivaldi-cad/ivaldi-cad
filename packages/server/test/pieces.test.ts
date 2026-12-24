@@ -98,6 +98,17 @@ test("a console answers in the beds' shape: model, finished size and weight, and
   }
 });
 
+test("the picture shows which console sides were picked: mesh is not drawn as solid steel", async () => {
+  for (const finish of ["gold", "black", "clear"]) {
+    const [mesh, steel] = await Promise.all(["mesh", "steel"].map((side_panels) => piece("console", { finish, side_panels })));
+    assert.notEqual(mesh!.json.model, steel!.json.model, finish);
+    const colour = Object.fromEntries((readGlbJson(model(mesh!)) as any).materials.map((m: any) => [m.name, m.pbrMetallicRoughness.baseColorFactor]));
+    assert.ok(colour.mesh && colour.steel, `${finish}: the picture has mesh and steel apart`);
+    assert.notDeepEqual(colour.mesh, colour.steel, finish);
+    assert.ok(!("mesh" in Object.fromEntries((readGlbJson(model(steel!)) as any).materials.map((m: any) => [m.name, 1]))), "solid sides have none");
+  }
+});
+
 test("every way of picking builds, passes and weighs something, for every kind", async () => {
   for (const p of menu.pieces) for (const settings of combos(p)) {
     const r = await piece(p.piece, settings);
