@@ -230,6 +230,8 @@
  "tests/ts-cache.test.mjs": 1,
  "tests/typecheck-coverage.test.mjs": 1,
  "packages/server/test/beds.test.ts": 10,
+ "packages/server/test/beds-bytes.test.ts": 25,
+ "packages/server/test/pieces.test.ts": 55,
  "packages/brep/test/rules-kept.test.ts": 1,
  "packages/core/test/rules-active.test.ts": 1,
  "packages/solver/test/errors.e51-loose.test.ts": 2,
