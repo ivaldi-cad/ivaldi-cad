@@ -130,8 +130,9 @@ export function caseFrontSheet(c: CaseShapes): ViewSheet {
     { axis: "v", a: [top.u0, floor], b: [top.u0, top.v1], at: (P) => at(P, top.u0, 0)[0] - 3 * OFF },
     { axis: "v", a: [legs.u0, floor], b: [legs.u0, top.v0], at: (P) => at(P, legs.u0, 0)[0] - 2 * OFF },
     { axis: "h", a: [legs.u0, floor], b: [legs.u1, floor], at: (P) => at(P, 0, floor)[1] - OFF },
-    { axis: "v", a: [legs.u1, floor], b: [legs.u1, rail.v0], at: (P) => at(P, legs.u1, 0)[0] + 2 * OFF },
   ];
+  // As on the side, give the height under the rail only when it stands off the floor.
+  if (rail.v0 - floor > 1e-6) rels.push({ axis: "v", a: [legs.u1, floor], b: [legs.u1, rail.v0], at: (P) => at(P, legs.u1, 0)[0] + 2 * OFF }); // CAD: contact tolerance
   // Each different bay once, the right-hand one of equal bays: its width one row under the frame width, its heights in columns on the right.
   const done = new Set<string>();
   let col = 0;

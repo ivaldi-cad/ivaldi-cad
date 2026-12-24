@@ -61,3 +61,22 @@ for (const d of [bar(25), bar(25.3125), ...samples, ...resized, scratch]) {
     }
   });
 }
+
+for (const no_toe of [false, true]) {
+  test(`console front and side ${no_toe ? "without" : "with"} toe space only mark a real gap below the rail`, () => {
+    const params = { W: 30, D: 18, H: 26, back: "closed", bays: [{ w: 20 }], no_toe };
+    const { design, parts, notes } = buildDesign({ ...header, item: "Console", template: "case.console@1", params });
+    const built = solids(parts);
+    try {
+      const { sheets } = viewSheets(design, parts, notes, built, "Shop drawing sets");
+      const toe = no_toe ? [] : [2];
+      // Lowering the rail also gives the backer another 2 in of height.
+      assert.deepEqual(sheets.map(s => s.dims.map(z => z.value)), [
+        [30, 26, 24.5, 28, ...toe, 20],
+        [18, 1.5, 16, ...toe, no_toe ? 23 : 21, 21.5],
+      ]);
+    } finally {
+      for (const b of built) b.shape.delete();
+    }
+  });
+}
