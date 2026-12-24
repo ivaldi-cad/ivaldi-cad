@@ -149,5 +149,6 @@ begin
     DelTree(ExpandConstant('{app}\node_modules\@gerarden-cad'), True, True, True);
     DeleteFile(Desktop('Last version.cmd'));
     DeleteFile(Desktop('door.tmp'));
+    DelTree(ExpandConstant('{app}\is-*.tmp'), False, True, False);
   end;
 end;

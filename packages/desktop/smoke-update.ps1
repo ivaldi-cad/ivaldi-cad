@@ -65,6 +65,18 @@ function Assert-Kept([string]$After) {
     Assert-True ((Get-Content -Raw -LiteralPath $settings) -ceq $ours) "$After changed the .env file"
     Say "$After left every saved file the same, byte for byte, and the .env file too."
 }
+# Installs over a copy that is still open, as a person who forgot to close it does.
+function Install-Over-Open([string]$Setup, [string]$Log) {
+    $door = Get-Target $real.Shortcut
+    $open = Start-Process -FilePath $env:ComSpec -ArgumentList ('/d /s /c ""{0}" --no-browser"' -f $door) -WindowStyle Hidden -PassThru
+    for ($i = 0; ; $i++) {
+        try { if ((Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:5999").StatusCode -eq 200) { break } } catch { Assert-True ($i -lt 60) "The copy to install over did not open" }
+        Start-Sleep -Milliseconds 500
+    }
+    Install $Setup $Log
+    Assert-True ($open.WaitForExit(10000)) "The version from before the update is still running after it"
+    Say "Setup closed the copy that was open in $(Split-Path (Split-Path (Split-Path $door)))."
+}
 function Step-Back([string]$To) {
     & (Get-Target $real.Back) --no-pause
     Assert-True ($LASTEXITCODE -eq 0) "Going back failed"
@@ -129,11 +141,11 @@ Invoke-Screen "check"
 Install "broken" "broken again"
 Install "newer" "update after broken"
 Step-Back $real.App
-Install "newer" "update again"
+Install-Over-Open "newer" "update again"
 Assert-Kept "Three more updates"
 Invoke-Screen "check"
 # From here on the version from before step 4.6 is two updates old, so it goes, and the step back is to the newer one.
-Install "broken" "broken over newer"
+Install-Over-Open "broken" "broken over newer"
 foreach ($folder in "node_modules","runtime") { Assert-True (-not (Test-Path -LiteralPath (Join-Path $real.App $folder))) "The oldest version's $folder is still there" }
 Step-Back $newer
 Assert-Kept "Going back between two versions made since step 4.6"
