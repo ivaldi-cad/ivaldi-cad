@@ -139,7 +139,7 @@ export function Side({ c }: { c: Ctx }) {
               const sketch = face ? newSketch(name, face.plane, face.at, face.toward) : startSketch(name);
               return steps.toSpliced(c.rolled ?? steps.length, 0, sketch as unknown as Drawn);
             })}
-            onPut={(was, now) => setDrawnDraft((cur) => ((cur ?? savedDrawn) as DrawnStep[]).map((d) => (d.kind === "sketch" && d.name === was.name ? now : d)) as unknown as Drawn[])}
+            onPut={(was, now) => setDrawnDraft((cur) => ((cur ?? savedDrawn) as DrawnStep[]).map((d) => (d === was ? now : d)) as unknown as Drawn[])}
             onTakeOut={(k) => setDrawnDraft((cur) => (cur ?? savedDrawn).filter((d) => !((d as DrawnStep).kind === "sketch" && d.name === k.name)))} />}
           {base && tab === "sketch" && !starting && <Sketch plates={plates} saved={savedPlates} ed={plateEd} setEd={upPlate} drawn={c.drawn} resolveDrawing={c.resolveDrawing} isNew={isNewEd(plateEd)}
             onOpen={openPlate} onTakeOut={takeOut} onCancel={() => { if (mayDrop(plateEd, "plate", isNewEd(plateEd))) { setPlateEd(null); backTo(plateEd, "plate"); } }}

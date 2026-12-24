@@ -190,3 +190,35 @@ test("Part of E16: solid distance, angle, edge finishes, shell, hole depth, row 
   await reject(p, "Offset (in)");
   await p.close();
 });
+
+test("A drag answer after pointer up cannot undo a newer lock", async () => {
+  const p = await open("drawing");
+  await p.evaluate(() => {
+    const w = window as any;
+    window.fetch = async (_, init) => {
+      const { sketch, drag } = JSON.parse(String(init!.body));
+      if (drag) {
+        sketch.points[drag.point] = drag.to;
+        await new Promise(resolve => { w.release = resolve; });
+      }
+      return Response.json({ ok: true, sketch, status: "solved", loose: [], fights: [], message: drag ? "Old drag" : "Solved" });
+    };
+  });
+  const point = p.locator('[data-point="p2"]');
+  await point.hover();
+  await p.mouse.down();
+  const pos = (await point.boundingBox())!;
+  await p.mouse.move(pos.x - 10, pos.y);
+  await p.mouse.up();
+  await p.waitForFunction(() => (window as any).release !== undefined);
+  await box(p, "Lock kind").selectOption("size");
+  await box(p, "Lock on").fill("l1");
+  await box(p, "Lock value").fill("5");
+  await p.getByText("Add lock", { exact: true }).click();
+  await p.getByText("Solved", { exact: true }).waitFor();
+  const locked = await p.evaluate(() => (window as any).result.sketch);
+  await p.evaluate(() => { (window as any).release(); });
+  assert.deepEqual(await p.evaluate(() => (window as any).result.sketch), locked);
+  assert.equal(await p.locator(".solved").innerText(), "Solved");
+  await p.close();
+});
