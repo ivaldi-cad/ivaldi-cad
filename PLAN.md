@@ -49,7 +49,7 @@ Up to four builders at once, one per lane, and only on ready work. Steps in a la
 | Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.8, 5.3, 2.9g, 2.13, 2.15, 2.4a, 3.1a, 2.3a, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.2, 4.10, 4.12, 4.11, 4.15 | a builder |
 | Pilot | P2, P3, P4, P5, P6, P7 | a builder |
 | Commands | GP3a, 2.18, 2.19, 2.20, GP3, 2.10, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
-| Engine | 2.14, 4.1, 4.17, 2.9f, 4.6, L1, L2, 4.8 | a builder |
+| Engine | 2.14, 4.1, 4.17, 10.2a, 2.9f, 4.6, L1, L2, 4.8 | a builder |
 | Screen | S3, 2.16, K2, S4, L3, 2.9b, 2.9c, 2.9d, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.13, AI4, S5, S6, S7 | a builder, after S2 |
 | Design | S1, P1, S2, 2.17, M0, K3 | Ivaldi Designer, light work beside the builders |
 | Proof | GP1, GP2, GP5, GP4, 2.6, 3.3, 4.2, 4.5, 4.3, 4.4, 4.7 | Tester, Fusion Expert, Dave |
@@ -192,7 +192,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 **Must have:** CAD: 1.1, 1.2, 2.1, 2.2, 2.14, 2.8a, 2.8b, 2.8, 2.13, 2.15, 2.3a, 2.3, 2.4a, 2.4, 2.7a, 2.7, S1, S2, S3, 2.16, S4, S5, 2.9a, 2.9f, 2.9g, 2.9h, 2.9b, 2.9c, 2.9d, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.10, 4.12, 5.10, 6.1, 6.2, 6.4, 11.3
 
-**Must have:** Shop drawings: 2.8c, 2.8d, 5.3, 4.8, 4.13, 4.15, S7, 6.7, 6.8, 10.2
+**Must have:** Shop drawings: 2.8c, 2.8d, 5.3, 4.8, 4.13, 4.15, S7, 6.7, 6.8, 10.2a, 10.2b, 10.2c, 10.2d, 10.2
 
 **Must have:** Sheet metal: 3.1a, 3.1, 3.2, 3.3, 4.11, 6.3
 
@@ -263,7 +263,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 6: The full toolset
 
-**Steps:** 6.1, 6.2, 6.3, 6.4, 6.5, 6.7, 6.8, 10.2, 11.3, 6.6
+**Steps:** 6.1, 6.2, 6.3, 6.4, 6.5, 6.7, 6.8, 11.3, 10.2a, 10.2b, 10.2c, 10.2d, 10.2, 6.6
 
 **Goal:** Every sketch, solid, bend and moving part a shop needs is there, and so is the quote.
 
@@ -272,6 +272,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 - [ ] Every Beta job in `docs/fusion-parity.md` is on screen with a test
 - [ ] A person adds a view, a size and a weld mark to a drawing, and they stay when the model changes
 - [ ] A quote matches the shop's own, and no cost reaches a browser
+- [ ] A piece comes apart on screen and on the drawing by `docs/explode-rules.md`, and Dave has watched it and said yes
 - [ ] The release bar is met again, by the full beta
 
 ### Milestone GP: Go private
@@ -370,7 +371,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 11: Manage
 
-**Steps:** 11.1, 11.2, 11.4
+**Steps:** 11.1, 11.2, 11.4, 11.5
 
 **Goal:** Everyone in the shop works from the right version, and a change is agreed before it is built.
 

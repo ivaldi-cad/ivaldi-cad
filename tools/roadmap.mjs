@@ -13,7 +13,7 @@ const FONTS = path.join(ROOT, "tools", "fonts");
 const REPO = "ivaldi-cad/ivaldi-cad";
 export const STATES = ["done", "in progress", "to do", "needs Dave", "parked", "aspirational", "cut"];
 const FIELDS = { State: "state", Parent: "parent", Added: "added", "When done": "gives", Proof: "proof", Size: "size", "Waits for": "waits", Lane: "lane", Files: "files", Builds: "builds", Checks: "checks", From: "from" };
-const EXTRA = { Finished: "finished", "Test heavy": "heavy" };
+const EXTRA = { Finished: "finished", "Test heavy": "heavy", Hard: "hard" };
 
 /** One step file. Throws, naming the file and line, on anything it cannot read. */
 export function readStep(name, text) {

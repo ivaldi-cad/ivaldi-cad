@@ -109,7 +109,8 @@ The counts on the roadmap page come from these tables. `tests/roadmap.test.mjs` 
 | Say how parts meet: hinge, slide, or fixed | Create Relationships, Align Constraint, Angle Constraint, Center Constraint, Tangent Constraint, Joint, As-Built Joint, Rigid Group, Joint Origin, Duplicate With Joints, Navigator, Component Connection Analysis, Edit Component Connection Analysis, Assembly Statistics | 6.4 |
 | Open the doors and drawers and see what they hit | Drive Joints, Motion Link, Motion Study, Enable Contact Sets, Enable All Contact, Disable Contact, New Contact Set, Capture Position, Revert Position, Grapher | 6.4 |
 | Use a supplier's part | Insert a manufacturer part | 2.4 |
-| Pick bolts, nuts and supplier parts from a list, and check the bolt is long enough | Insert Fastener, Insert McMaster-Carr Component, Insert TraceParts Supplier Components, Fastener Stack Analysis, Find Similar Components | 11.3 |
+| Pick bolts, nuts and inserts from a list, and check the bolt is long enough | Insert Fastener, Fastener Stack Analysis | 11.3 |
+| Put in a part from a supplier's catalogue | Insert McMaster-Carr Component, Insert TraceParts Supplier Components, Find Similar Components | 11.5 |
 
 ## Files, view and scripts
 

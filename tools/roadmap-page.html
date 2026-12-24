@@ -129,9 +129,9 @@ const stepHtml = (s) => {
   const waits = s.waits.map((w) => w.includes(":") ? `<b>${esc(w)}</b>` : `${link(w)} ${esc(by[w].name)} (${by[w].now})`);
   const after = steps.filter((t) => t.waits.includes(s.n)).map((t) => link(t.n)).join(", ");
   const row = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : "";
-  return `<details class="step ${s.now.replace(" ", "-")}${under(s) ? " under" : ""}" id="${esc(s.n)}"><summary><b>${esc(s.n)}</b><span>${esc(s.name)}${isNew(s) ? `<i class="tag">New</i>` : ""}${under(s) ? `<i class="tag">Under ${esc(s.parent)}</i>` : ""}${s.heavy ? `<i class="tag">Test heavy</i>` : ""}${s.placed ? "" : `<i class="tag">Not placed yet</i>`}</span>${chip(s.now)}</summary><dl>` +
+  return `<details class="step ${s.now.replace(" ", "-")}${under(s) ? " under" : ""}" id="${esc(s.n)}"><summary><b>${esc(s.n)}</b><span>${esc(s.name)}${isNew(s) ? `<i class="tag">New</i>` : ""}${under(s) ? `<i class="tag">Under ${esc(s.parent)}</i>` : ""}${s.heavy ? `<i class="tag">Test heavy</i>` : ""}${s.hard ? `<i class="tag">Hard</i>` : ""}${s.placed ? "" : `<i class="tag">Not placed yet</i>`}</span>${chip(s.now)}</summary><dl>` +
     row("Came from", rich(s.from)) + row("Under", under(s) ? `${link(s.parent)} ${esc(by[s.parent].name)}` : "") + row("Pull request", s.pr ? `<a href="${esc(s.pr.url)}">${s.pr.number}</a>${s.pr.draft ? " (draft)" : ""}` : "") +
-    row("When done", rich(s.gives)) + row("Proof", rich(s.proof)) +
+    row("When done", rich(s.gives)) + row("Proof", rich(s.proof)) + row("Why it is hard", s.hard && rich(s.hard)) +
     row("Waits for", waits.length ? `<ul>${waits.map((w) => `<li>${w}</li>`).join("")}</ul>` : "Nothing") +
     row("Jobs", s.jobs.length ? `<ul class="jobs">${s.jobs.map((j) => `<li${j.done ? ' class="x"' : ""}>${rich(j.text)}</li>`).join("")}</ul>` : "") +
     row("Open questions", s.open.length ? ul(s.open) : "") +
