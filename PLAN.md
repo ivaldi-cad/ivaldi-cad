@@ -129,7 +129,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 **Notes:**
 
 - All new work in the current screen is on hold (Dave, 24 Dec 2026). Other steps make only the smallest change they need there.
-- Dave picked the look on 24 Dec 2026: fixed tools along the top, parts tree left, timeline along the bottom, floating panels over a full screen part, a small toolbar beside what you picked, light and dark. The whole job is its own view (S6 to S9).
+- Dave picked the look on 24 Dec 2026: fixed tools along the top, parts tree left, timeline along the bottom, floating panels over a full screen part, a small toolbar beside what you picked. Ivaldi ships with both light and dark: a person can switch, and it can follow the computer's setting. The whole job is its own view (S6 to S9).
 - Nothing of the new screen is built before Dave tries the page and says go (S2).
 - Every panel closes, moves and comes back where it was. The top bar folds. Everything works at 1366 x 768, a small laptop, and passes contrast in light and in dark.
 - The brand stays: mark, colours and type. The look, icons, names and words are ours; no Autodesk artwork is copied.
