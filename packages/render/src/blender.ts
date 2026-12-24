@@ -42,8 +42,8 @@ export const STAGED = { wall: 0x434341, ceiling: 0x2f2f30, props: [] as string[]
 
 /**
  * A render-time look swap, "walnut=oak" or "walnut=oak,pine=walnut": every part
- * of the first look renders in the second. For render tests only (Andrew
- * Client G's bed in oak from the walnut template); the design is untouched.
+ * of the first look renders in the second. For render tests only (one
+ * bed in oak from the walnut template); the design is untouched.
  */
 export function parseLookSwap(text: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -92,8 +92,8 @@ export interface RenderOptions {
   looks?: Record<string, string>;
   /**
    * Off by default. A plain soft white block the size of the bed's mattress,
-   * sitting on the slats, so Dave can see a bed made up (Fusion's Andrew
-   * Client G render had one). Approval and Lit only: Staged renders have no
+   * sitting on the slats, so Dave can see a bed made up (one Fusion
+   * render had one). Approval and Lit only: Staged renders have no
    * props (R27 to R29), so a mattress there is refused.
    */
   mattress?: boolean;

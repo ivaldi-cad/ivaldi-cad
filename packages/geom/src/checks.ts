@@ -659,7 +659,7 @@ function legTableTop(solids: Solid[], piece: Subject): Check[] {
   const wide = spans.filter(([a, b]) => b - a > v("LT_MAX_SPAN") + TOL);
   out.push({ rule: "LT 2", name: SPAN, state: wide.length ? "FAIL" : "PASS",
     measured: `${spans.length} open span${spans.length === 1 ? "" : "s"} of ${[...new Set(spans.map(([a, b]) => fmtInches(b - a)))].join(", ")}${cross.length ? ` between ${cross.length} cross rail${cross.length === 1 ? "" : "s"}` : ""}`,
-    expected: `every span ${fmtInches(v("LT_MAX_SPAN"))} or under (Leg tables 2: a sofa table's cross rails, as Kent's)`, parts: wide.map(([a, b]) => `a ${fmtInches(b - a)} span`) });
+    expected: `every span ${fmtInches(v("LT_MAX_SPAN"))} or under (Leg tables 2: a sofa table's cross rails, as an earlier one)`, parts: wide.map(([a, b]) => `a ${fmtInches(b - a)} span`) });
 
   // R17.
   if (!kind || !["coffee", "end", "sofa"].includes(kind)) {

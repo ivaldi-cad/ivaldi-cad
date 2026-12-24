@@ -70,9 +70,9 @@ export function designs(): { name: string; design: unknown; saved?: string }[] {
   out.push({ name: "Low dresser, 60 x 18 x 30 (house design)", design: house("Low Dresser", {
     W: 60, D: 18, H: 30, side_panels: "wood", back: "closed", dividers: true, bays: [{ w: 24, drawers: { faces: [6.5, 6.5, 10] } }, { w: 24, drawers: { faces: [6.5, 6.5, 10] } }],
   }) });
-  // The house tall dresser, 36 x 18 x 55 (the Day and showroom prints), split sides, and five drawers grown to fill the
+  // The house tall dresser, 36 x 18 x 55 (earlier and showroom prints), split sides, and five drawers grown to fill the
   // opening under the house 1x1 rails, shortest on top (R37): 7, 7-1/2, 8-1/2, 10, 14. Dave picked this on 10 Dec ("Grow the
-  // drawers") over the Day model's 2" drawer rails with drawers 7, 7, 7, 8-1/2, 12-1/2.
+  // drawers") over an earlier model's 2" drawer rails with drawers 7, 7, 7, 8-1/2, 12-1/2.
   out.push({ name: "Tall dresser, 36 x 18 x 55 (house design)", design: house("Tall Dresser", {
     W: 36, D: 18, H: 55, side_panels: "wood", back: "closed", side_split: true, bays: [{ w: 26, drawers: { faces: [7, 7.5, 8.5, 10, 14] } }],
   }) });

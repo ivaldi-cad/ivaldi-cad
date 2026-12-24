@@ -13,12 +13,12 @@
 
 | Candidate | Released? | Shop drawing set | Geometry file | Tube | Verdict |
 |---|---|---|---|---|---|
-| Client Z accent console 60x20x48 v2 | No. Sent for approval 17 Nov; Rich answered only about the bed | none | none | hollow (built by the house helper, `client-z-v2.py`) | not a golden yet |
+| Client Z accent console 60x20x48 v2 | No. Sent for approval 17 Nov; the customer answered only about the bed | none | none | hollow (built by the house helper, `client-z-v2.py`) | not a golden yet |
 | Client Z bedside cabinet pair 24x18x28 v2 | No, same as above | none | none | hollow, same script | not a golden yet |
 | Client Z walnut slab bed v4 | No, never approved; our templates cannot build it (DECISIONS, 8 Dec) | none | none | 4x4 11 ga posts | not a golden |
 | Client AD fireplace console v2 | No. **The model was deleted on 3 Dec** (wrong design language) | none | none | (gone) | not a golden |
 | Newest released platform bed | **None has been released in Fusion.** Client G's king v2 waits on his yes; Etsy ship-by 12 Jan 2027 | none | none | hollow | first real candidate once released |
-| Client AB desk, Client AC table and benches | Left out (solid tube); neither released, Dustin's pedestals still solid on 7 Dec | none | none | solid | not goldens |
+| Client AB desk, Client AC table and benches | Left out (solid tube); neither released, the pedestals still solid on 7 Dec | none | none | solid | not goldens |
 
 So for dressers, desks, tables, seating and the two bed types, the only built pieces with a drawing and a geometry file are the **SolidWorks ports** (Client U nightstand, tall dresser, telework desk and coffee table; Client I bench; Standard King Sigfrid; Standard Queen bed). Their drawings are in `SW Export\SW Export\pdf\` (the Sigfrid's is in the shop-drawing library). On 7 Dec you made those reference shapes only. Question 1 asks whether they may stand in until a Fusion job of each type is released.
 
@@ -108,7 +108,7 @@ Rule numbers are from `standards/design-standards.md` (DS). LOG = `feedback/corr
 
 - **House doc:** `furniture-types/desks.md`; pedestals follow case goods.
 - **Rules:** R21 and R22 (L-desks), R45 (rivet plates), R57 (mounting plates for sit-stand sub-cabinets are not on the list: confirm per job).
-- **Open conflicts:** mounting plates (as above); pedestal drawer heights differ between precedents (6.5/9.5/10.5 Lynn, 5.75/5.75/10.5 Client F): a parameter, no default to invent.
+- **Open conflicts:** mounting plates (as above); pedestal drawer heights differ between precedents (6.5/9.5/10.5 on one, 5.75/5.75/10.5 on another): a parameter, no default to invent.
 - **LOG:** 2 Dec Client AB (R81, R82: drawer boxes carried 321 lb of phantom steel; our weights come from our part list, so it cannot happen here, but the golden's export weight cannot be trusted).
 
 ### 8. Tables
@@ -116,14 +116,14 @@ Rule numbers are from `standards/design-standards.md` (DS). LOG = `feedback/corr
 - **House doc:** `furniture-types/tables.md`, standards section 9.
 - **Rules:** section 9 (pedestals are 1/4 plate welded hollow), R17, R17a, R45, R54, R79a (butcher block is a bought panel of short staggered staves), the leg-size table 1.1 (1-1/2 approved for small tables, 3x3 a precedent).
 - **Open conflicts:** the doc gives sizes and a few precedents for coffee, end and sofa tables but no construction a template could follow (frame, apron, shelf frame, top fixing). Until a golden is chosen I would not write that part: it would be invented.
-- **LOG:** 20 Nov (pedestals as plate shells); 21 Nov Dustin lettering (R66, R71); 25 Nov butcher block (R79a).
+- **LOG:** 20 Nov (pedestals as plate shells); 21 Nov lettering (R66, R71); 25 Nov butcher block (R79a).
 
 ### 9. Seating and benches
 
 - **House doc:** `furniture-types/seating-and-benches.md`.
 - **Rules:** R1, R4 (splayed legs butt-jointed was a one-job precedent), R32, R65 (one bolt-on plate, as tall as the tube it lands on), R79a.
 - **Open conflicts:** the storage bench at about 15" deep fits no Blum slide and its inset faces break R8 (ask); 2x1 legs are a precedent against R1.
-- **LOG:** 21 Nov Dustin bench (the double plate and the overhanging plate, twice: R65).
+- **LOG:** 21 Nov bench (the double plate and the overhanging plate, twice: R65).
 
 ### 10. Shelving and bookcases
 
@@ -192,7 +192,7 @@ Steps 6 to 9 and 12 start as soon as you answer question 1; until then they have
 | # | Type | Sessions |
 |---|---|---|
 | 1 | Case goods common (builder, checks, new part kinds, lists, drawing dimensions) | 4 |
-| 2 | Consoles (2 goldens, Kristin's options) | 2 |
+| 2 | Consoles (2 goldens, one job's options) | 2 |
 | 3 | Bars (2 goldens) | 1 |
 | 4 | Kitchens and built-ins (5 goldens, the 305-part vanity wall) | 3 |
 | 5 | Cabinets (4 Client A goldens, glass) | 1.5 |
@@ -213,7 +213,7 @@ Each type's estimate includes typing its goldens' cut lists and the known-differ
 None of these holds up the first sessions. Case goods common can start the day Phase 4 is signed off.
 
 1. **Goldens for dressers and nightstands, desks, tables, seating, and Sigfrid and platform beds.** None of PLAN question 7's picks works: Client Z's console and nightstands were never approved or drawn, his bed was never approved, Client AD's model was deleted on 3 Dec, and no platform bed has been released in Fusion yet (Client G's waits on his yes).
-   a) Use the built SolidWorks pieces as stand-ins now (Client U nightstand, tall dresser, desk and coffee table; Client I bench; Standard King Sigfrid; Standard Queen bed): every part's outer size, plus a cut list typed from their drawings, each pre-rule difference listed for your OK. A Fusion job replaces each one the day one of its type is released, Andrew's bed first. This changes your 7 Dec answer.
+   a) Use the built SolidWorks pieces as stand-ins now (Client U nightstand, tall dresser, desk and coffee table; Client I bench; Standard King Sigfrid; Standard Queen bed): every part's outer size, plus a cut list typed from their drawings, each pre-rule difference listed for your OK. A Fusion job replaces each one the day one of its type is released, the first bed released. This changes your 7 Dec answer.
    b) Keep the 7 Dec answer: these types wait for a released Fusion job, and Phase 5 cannot finish until each exists.
    c) You name others.
 2. **Client E coffee bar and vanity wall.** Drawn 14 Nov, never sent to Client E or released, and drawn before Brandon's 18 Nov fit rules.
@@ -253,7 +253,7 @@ None of these holds up the first sessions. Case goods common can start the day P
 
 ### A1. Golden files and their rules
 
-- Geometry rows: `{name, comp, bb[x0,x1,y0,y1,z0,z1], mat?, app?, vol_in3?|vol?, path?, occ?}`, inches, Z up. Never take weight from `vol_in3` or `vol` (materials in the exports were wrong on Client B, Client AB and Dustin; LOG 30 Nov, R82).
+- Geometry rows: `{name, comp, bb[x0,x1,y0,y1,z0,z1], mat?, app?, vol_in3?|vol?, path?, occ?}`, inches, Z up. Never take weight from `vol_in3` or `vol` (materials in the exports were wrong on three jobs; LOG 30 Nov, R82).
 - Case-goods datum (HANDOFF 8.1): left end of the top at X = 0, front face of the top at Y = 0, floor at Z = 0. KJ and Client D files run to X -3.0 and Y -0.25; Client A to Y -0.51. Legs measured: KJ media legs Y 1 to 15, Client D 1 to 19, Client B base 1 to 23, Client A china base 1 to 24, Client E coffee bar 1 to 16, which puts the top's front near Y 0; still align each file on its own top body in X and Y, since HANDOFF records offsets in some files.
 - Back frame recess, measured from the files (back leg face minus back rail face): Client D 1.0, Client B base 1.0, KJ media 1.0, Client A china base 1.0, Client E coffee bar 1.0 (its hutch rails 0.0, which is the R42a post frame), **Client C v8 0.0**.
 - Body-to-part rules per golden (`golden.ts`): merge `(flange)` and `(leg)` bodies of one angle; collapse the Stainless Handle's `Body1..3` into one item; drop `(placeholder)` hinges and REF appliances; strip ` (1)` suffixes; Client B base and upper carry `path` and the kitchenette file also `occ` (one file holds several weldments: split by path, never assume one carcass per file, LOG 4 Dec).
