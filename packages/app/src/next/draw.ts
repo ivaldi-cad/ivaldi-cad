@@ -13,7 +13,7 @@ import { solidResult } from "../solids/solids.tsx";
 import type { Ctx } from "../state.tsx";
 import type { FaceHit, View } from "../viewer.ts";
 import { at3, onFlat, type Flat, type P2, type P3 } from "./page.ts";
-import type { Screen } from "./screen.ts";
+import { EMPTY, type Screen } from "./screen.ts";
 import { hangsWith, looseLocks, outlines, withShape, without, type Shape } from "./shapes.ts";
 import type { OldPlace } from "./switch.ts";
 
@@ -108,11 +108,11 @@ export async function fixSizes(c: Ctx, s: Screen): Promise<void> {
   s.say(!n ? "Every size is set already." : dof ? `${n} fixed. ${dof} can still move.` : "Every size is set, as it stands.");
 }
 
-const EMPTY: [P2, P2] = [[-3, -2], [9, 6]]; // CAD: the part of an empty page that is looked at, in inches
+const BLANK: [P2, P2] = [[-3, -2], [9, 6]]; // CAD: the part of an empty page that is looked at, in inches
 /** Looks straight at a sketch, from outside what it is drawn on. */
 export function lookAt(c: Ctx, k: On & Partial<DrawnSketch>): void {
   const v = c.viewer.current, piece = v?.bounds(), page = flat(k), drawn = k.items ? outlines(k as DrawnSketch).flatMap((o) => o.pts) : [];
-  const places = [...(piece ? [[piece[0], piece[2], piece[4]], [piece[1], piece[3], piece[5]]] : []), ...(piece && drawn.length ? drawn : drawn.length ? [...drawn] : piece ? [] : EMPTY).map((p) => at3(page, p))]; // CAD: a box is x0 x1 y0 y1 z0 z1
+  const places = [...(piece ? [[piece[0], piece[2], piece[4]], [piece[1], piece[3], piece[5]]] : []), ...(piece && drawn.length ? drawn : drawn.length ? [...drawn] : piece ? [] : BLANK).map((p) => at3(page, p))]; // CAD: a box is x0 x1 y0 y1 z0 z1
   const box = [0, 1, 2].flatMap((i) => [Math.min(...places.map((p) => p[i]!)), Math.max(...places.map((p) => p[i]!))]);
   // Drawn on the far side of a part, it is seen from there: from its own plane's side the part would stand before it.
   const i = page.n.findIndex(Boolean), hidden = !k.toward && c.solids.some((p) => { const b = v?.bounds(p.id); return b && Math.abs(b[2 * i + (page.n[i]! > 0 ? 0 : 1)]! - k.at[i]!) < NEAR; });
@@ -130,6 +130,7 @@ export function startSketch(c: Ctx, s: Screen, on: On, shape: Shape | null): voi
 }
 function open(c: Ctx, s: Screen, k: DrawnSketch, shape: Shape | null, fresh: boolean): void {
   c.setSelected(null); s.pick({});
+  s.live.hand = EMPTY;
   s.set({ row: "Sketch" });
   s.setDoing({ kind: "sketch", name: k.name, shape, dof: fresh ? 0 : null, loose: [], fresh });
   s.say(null);
@@ -142,6 +143,10 @@ export function drawWith(c: Ctx, s: Screen, shape: Shape | null): void {
   stop(c, s);
   if (face) return onFace(c, s, face, shape);
   if (!c.solids.length && shape) return startSketch(c, s, PLANES[0]!.on, shape);
+  askPlane(c, s, shape);
+}
+/** The three planes and every flat face are offered; the next click takes one. */
+function askPlane(c: Ctx, s: Screen, shape: Shape | null): void {
   s.setDoing({ kind: "plane", shape });
   const w = planeSpan(c), n = nearer(c) * w, b = c.viewer.current?.bounds() ?? [0, 0, 0, 0, 0, 0];
   c.viewer.current?.view("iso", [Math.min(0, n, b[0]!), Math.max(0, n, b[1]!), Math.min(0, n, b[2]!), Math.max(0, n, b[3]!), Math.min(0, b[4]!), Math.max(w, b[5]!)]); // CAD: a box is x0 x1 y0 y1 z0 z1
@@ -203,7 +208,7 @@ export function startHole(c: Ctx, s: Screen): void {
 }
 /** The next click on a flat face is where the hole goes. */
 export function askSpot(c: Ctx, s: Screen): void {
-  s.setDoing({ kind: "spot" });
+  s.setDoing((now) => (now?.kind === "spot" ? { ...now, face: undefined } : { kind: "spot" }));
   askFace(c, (f) => s.setDoing((now) => (now?.kind === "spot" ? { ...now, face: f } : now)));
 }
 /** A real sketch with one circle on the face, held where the click was to the nearest sixteenth, and the hole through it. */
@@ -286,6 +291,27 @@ export const others = (c: Ctx, step: Pull) => c.solidRows.map((p) => p.name).fil
 export function touching(c: Ctx, k: DrawnSketch, names: string[]): string | undefined {
   const p = outlines(k).flatMap((o) => o.pts).map((q) => at3(flat(k), q));
   return names.find((n) => { const b = c.viewer.current?.bounds(c.solidRows.find((r) => r.name === n)!.id); return b && [0, 1, 2].every((i) => Math.min(...p.map((q) => q[i]!)) <= b[2 * i + 1]! + NEAR && Math.max(...p.map((q) => q[i]!)) >= b[2 * i]! - NEAR); }) ?? names.at(-1);
+}
+
+/** Whether this screen has the box for a step: an extrude, or a single round hole. */
+const hasBox = (c: Ctx, step: DrawnStep) => step.kind === "extrude" || !!oneHole(c, step);
+/** This screen opens: what waited goes on, and what only the old one can draw waits there. */
+export function comeBack(c: Ctx, s: Screen): void {
+  const d = s.doing, k = d?.kind === "sketch" && sketchOf(c, d.name);
+  if (k) { c.setSelected(null); lookAt(c, k); }
+  if (d?.kind === "plane") askPlane(c, s, d.shape);
+  if (d?.kind === "spot") askSpot(c, s);
+  if (d?.kind === "solid" && !c.preview) s.setDoing(null);
+  if (!c.preview || hasBox(c, c.preview as DrawnStep)) return;
+  s.live.aside = c.preview;
+  c.setPreview(null);
+  s.say(`${c.preview.name} is half made in the old screen. It waits there.`);
+}
+/** The old screen opens: a click in its view is its own, and its box that waited is there again. */
+export function goAway(c: Ctx, s: Screen): void {
+  if (s.doing?.kind === "plane" || s.doing?.kind === "spot") c.setFacing(false);
+  if (s.live.aside && !c.preview) c.openSolid(s.live.aside);
+  s.live.aside = null;
 }
 
 /** Lets go of the tool in hand, and puts back what it had changed. undone: "Undo changes" took all of that away already. */

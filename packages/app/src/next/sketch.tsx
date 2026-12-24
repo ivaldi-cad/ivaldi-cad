@@ -7,7 +7,7 @@ import { change, flat, sketchOf, snap, tryTo, under } from "./draw.ts";
 import { At, Line, path, pt, round, ruled, Size } from "./marks.tsx";
 import { at3, onFlat, pixel, type Lens, type P2 } from "./page.ts";
 import { FAR } from "./panes.tsx";
-import type { Doing, Screen } from "./screen.ts";
+import { halfDrawn, type Doing, type Screen } from "./screen.ts";
 import { dims, groups, hangsWith, heldAt, outlines, whereIs, withPlace, withShape, withSize, type Dim } from "./shapes.ts";
 import { notSize, readSize } from "./size.ts";
 
@@ -17,11 +17,14 @@ const HALF_TURN = 180; // CAD: degrees
 
 export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const doing = s.doing as Extract<Doing, { kind: "sketch" }>, k = sketchOf(c, doing.name), shape = doing.shape;
-  const [from, setFrom] = useState<Place | null>(null), [tip, setTip] = useState<{ at: Place; p: P2 } | null>(null);
-  const [text, setText] = useState<Record<string, string>>({}), on = doing.item, setOn = (item: string) => s.setDoing((d) => (d?.kind === "sketch" ? { ...d, item } : d));
-  useLayoutEffect(() => { setFrom(null); setText({}); }, [shape]); // before the first key can come
+  // What is in the hand is there again after the old screen was open.
+  const [from, setFrom] = useState(s.live.hand.from), [tip, setTip] = useState(s.live.hand.tip), [text, setText] = useState(s.live.hand.text), inHand = halfDrawn(s.live);
+  s.live.hand = { from, text, tip };
+  const on = doing.item, setOn = (item: string) => s.setDoing((d) => (d?.kind === "sketch" ? { ...d, item } : d));
+  const drawn = useRef(shape);
+  useLayoutEffect(() => { if (drawn.current !== shape) { setFrom(null); setText({}); } drawn.current = shape; }, [shape]); // before the first key can come
   // Taken back by "Undo changes" it is gone, or it is another one now, and what is loose in that has not been asked yet.
-  useEffect(() => { if (!k) s.setDoing(null); else if (s.good.current?.of !== k) void change(c, s, k, k); }, [k]);
+  useEffect(() => { if (!k) { s.setDoing(null); if (inHand) s.say(`${doing.name} is not in the design any more, so the half drawn ${inHand} went with it.`); } else if (s.good.current?.of !== k) void change(c, s, k, k); }, [k]);
   const latest = useRef({ move: (_: P2) => {}, press: (_: P2) => {} });
   // The left button draws; the others still move the view. The view's own picking sleeps, and the box being typed in keeps the keyboard.
   useEffect(() => {
@@ -47,7 +50,7 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   }, [from, text, s.pop, s.menu, s.finding]);
   if (!k) return null;
 
-  const page = flat(k), px = (p: P2) => pixel(lens, at3(page, p)), start = from === null ? null : whereIs(k, from), lines = outlines(k), guides = outlines(k, true);
+  const page = flat(k), px = (p: P2) => pixel(lens, at3(page, p)), start = from === null ? null : whereIs(k, from) ?? null, lines = outlines(k), guides = outlines(k, true);
   const size = (f: string) => (text[f] === undefined ? undefined : readSize(text[f]));
   const type = (f: string) => (t: string) => setText((now) => ({ ...now, [f]: t })), clear = (...fs: string[]) => setText((now) => Object.fromEntries(Object.entries(now).filter(([f]) => !fs.includes(f))));
   const wrong = (f: string, more = 0) => { const n = size(f); return n === null || (n !== undefined && more > 0 && n <= 0); };

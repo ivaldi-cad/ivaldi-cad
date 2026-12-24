@@ -9,7 +9,7 @@ import { Icon } from "./icons.tsx";
 import { At, Line, path, round, ruled, Size } from "./marks.tsx";
 import { along, at3, pixel, type Lens, type P2, type P3 } from "./page.ts";
 import { drag } from "./panes.tsx";
-import type { Screen } from "./screen.ts";
+import type { Doing, Screen } from "./screen.ts";
 import { outlines } from "./shapes.ts";
 import { notSize, readSize, showSize, showThick } from "./size.ts";
 
@@ -122,7 +122,7 @@ function HoleBox({ c, s, lens, step }: { c: Ctx; s: Screen; lens: Lens; step: Dr
 
 /** Before the click: the size and the depth the hole will have, under the bar. */
 export function HoleSpot({ c, s }: { c: Ctx; s: Screen }) {
-  const [d, setD] = useState<string>(), [deep, setDeep] = useState<string>(), face = s.doing?.kind === "spot" ? s.doing.face : undefined;
+  const { size: d, deep, face } = s.doing as Extract<Doing, { kind: "spot" }>, put = (now: { size?: string; deep?: string }) => s.setDoing((was) => (was?.kind === "spot" ? { ...was, ...now } : was));
   const size = d === undefined ? HOLE : readSize(d), depth = deep === undefined ? "through" : readDeep(deep), bad = !size || size < 0 || !depth;
   useEffect(() => {
     if (!face) return;
@@ -131,9 +131,9 @@ export function HoleSpot({ c, s }: { c: Ctx; s: Screen }) {
   }, [face]);
   const point = () => s.say("Point at a flat face to drill.");
   return <div class="floats" role="group" aria-label="Hole"><div class="opts first">
-    <label>Size <Size label="Size" value={HOLE} text={d} first bad={!size || size < 0} onText={setD} onKeep={point} /></label>
-    <label>Deep <Size label="Deep" value="through" text={deep} bad={!depth} onText={setDeep} onKeep={point} /></label>
-    <button class="tog" aria-pressed={depth === "through"} onClick={() => setDeep(undefined)}>All the way</button>
+    <label>Size <Size label="Size" value={HOLE} text={d} first bad={!size || size < 0} onText={(size) => put({ size })} onKeep={point} /></label>
+    <label>Deep <Size label="Deep" value="through" text={deep} bad={!depth} onText={(deep) => put({ deep })} onKeep={point} /></label>
+    <button class="tog" aria-pressed={depth === "through"} onClick={() => put({ deep: undefined })}>All the way</button>
     <button class="no" aria-label="Let it go" title="Let it go (Esc)" onClick={() => stop(c, s)}><Icon name="close" /></button>
     <span class="hint">Point at a flat face to drill.</span>
   </div></div>;

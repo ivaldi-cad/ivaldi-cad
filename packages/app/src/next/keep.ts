@@ -24,6 +24,8 @@ export const HOME = { folded: false, tree: true, glance: true, wide: null, at: {
 export const START: Kept = { ...HOME, look: "auto", row: "Solid", help: false, page: null };
 
 const isPlace = (p: unknown): p is Place => Number.isFinite((p as Place)?.x) && Number.isFinite((p as Place)?.y);
+/** The word itself when it is one of these, letter for letter; a list, a number or a word of the browser's own is not. */
+const oneOf = <T extends string>(words: readonly T[], was: unknown): T | undefined => words.find((w) => w === was);
 
 export function readKept(): Kept {
   let was: Partial<Record<keyof Kept, unknown>> = {};
@@ -31,11 +33,11 @@ export function readKept(): Kept {
   const yes = (k: "folded" | "tree" | "glance" | "help") => (typeof was[k] === "boolean" ? was[k] as boolean : START[k]);
   const at = Object.fromEntries((["tree", "panel", "glance", "help"] as const).flatMap((id) => { const p = (was.at as Kept["at"] | undefined)?.[id]; return isPlace(p) ? [[id, { x: p.x, y: p.y }]] : []; }));
   return {
-    look: String(was.look) in LOOKS ? was.look as Look : START.look,
-    row: ROWS.find((r) => r === was.row) ?? START.row,
+    look: oneOf(Object.keys(LOOKS) as Look[], was.look) ?? START.look,
+    row: oneOf(ROWS, was.row) ?? START.row,
     folded: yes("folded"), tree: yes("tree"), glance: yes("glance"), help: yes("help"),
-    page: was.page === "files" || String(was.page) in TABS ? was.page as Page : null,
-    wide: Number.isFinite(was.wide) ? was.wide as number : null, at,
+    page: oneOf([...Object.keys(TABS), "files"] as Page[], was.page) ?? START.page,
+    wide: Number.isFinite(was.wide) && was.wide as number > 0 ? was.wide as number : START.wide, at,
   };
 }
 

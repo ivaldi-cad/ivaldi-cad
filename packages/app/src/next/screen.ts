@@ -2,7 +2,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
+import type { At } from "@gerarden-cad/core/sketch-tools";
 import type { FaceHit } from "../viewer.ts";
+import type { P2 } from "./page.ts";
 import { HOME, readKept, writeKept, type Kept, type Page, type PaneId, type Place } from "./keep.ts";
 import type { Shape } from "./shapes.ts";
 import type { Go } from "./switch.ts";
@@ -15,7 +17,7 @@ const SAID_MS = 6000; // CAD: how long a said line stays, in milliseconds
  * beside the part. A sketch says how many sizes are loose (dof, null until the solver has answered), what can still move, and which line of it is picked.
  */
 export type Doing = { kind: "plane"; shape: Shape | null } | { kind: "sketch"; name: string; shape: Shape | null; dof: number | null; loose: string[]; fresh: boolean; item?: string }
-  | { kind: "spot"; face?: FaceHit } | { kind: "solid"; was?: DrawnSketch | null | undefined };
+  | { kind: "spot"; face?: FaceHit; size?: string; deep?: string } | { kind: "solid"; was?: DrawnSketch | null | undefined };
 
 /** Follows a question the page asks of the window ("is it dark", "is it wide"), and answers again when it changes. */
 export function useMedia(query: string): boolean {
@@ -29,15 +31,40 @@ export function useMedia(query: string): boolean {
   return yes;
 }
 
-/** The newest state of the app, for what comes later: an answer, or a click that was waited for. */
-export interface Live { c: Ctx }
+/** A shape half drawn: where it began, what is typed, and where the pointer was. */
+export interface Hand { from: At | null; text: Record<string, string>; tip: { at: At; p: P2 } | null }
+export const EMPTY: Hand = { from: null, text: {}, tip: null };
+/**
+ * What outlives this screen while the old one is open: the newest state of the app, for an answer or a click that comes later;
+ * what the hands were on here; and a box of the old screen that only it can draw, which waits for the way back.
+ */
+export interface Live { c: Ctx; steps: Ctx["savedDrawn"]; doing: Doing | null; hand: Hand; aside: Ctx["preview"] }
+/** Kept by the app itself, over both screens. Another design has nothing in the hand; the same one, saved, goes on. */
+export function useLive(c: Ctx): Live {
+  const live = useRef<Live>({ c, steps: c.savedDrawn, doing: null, hand: EMPTY, aside: null }).current;
+  live.c = c;
+  if (live.steps !== c.savedDrawn) {
+    live.steps = c.savedDrawn;
+    if (!c.saving) Object.assign(live, { doing: null, hand: EMPTY, aside: null });
+  }
+  return live;
+}
+const SHAPES = { line: "line", rect: "rectangle", circle: "circle" } as const;
+/** The shape that is half drawn, by its name. */
+export const halfDrawn = ({ doing, hand }: Live) => (doing?.kind === "sketch" && doing.shape && (hand.from || Object.keys(hand.text).length) ? SHAPES[doing.shape] : null);
+/** What the old screen says of it, in one line. */
+export function waiting(live: Live): string {
+  const { doing } = live, shape = halfDrawn(live);
+  return shape ? `A ${shape} is half drawn in the new screen. It waits there.` : doing?.kind === "sketch" ? `${doing.name} is still open in the new screen.` : doing?.kind === "spot" ? "A hole is half placed in the new screen. It waits there." : "";
+}
 
 export function useScreen(live: Live, go: Go, lost: boolean) {
   const [kept, setKept] = useState(readKept);
   const [pop, setPop] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
   const [word, setWord] = useState<{ text: string; bad?: boolean } | null>(() => (lost ? { text: NOT_KEPT, bad: true } : null));
-  const [doing, setDoing] = useState<Doing | null>(null);
+  const [doing, setDoing] = useState(live.doing);
+  live.doing = doing;
   /** The face or the step that is picked; a part alone is the app's own (c.selected). */
   const [picked, pick] = useState<{ face?: FaceHit; step?: string }>({});
   /** The menu of a step of the timeline, and where it opens. */

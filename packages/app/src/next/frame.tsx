@@ -6,7 +6,7 @@ import type { Ctx } from "../state.tsx";
 import type { Viewer } from "../viewer.ts";
 import { Bar } from "./bar.tsx";
 import { Cube, type useTurn } from "./cube.tsx";
-import { nameOf, stop } from "./draw.ts";
+import { comeBack, goAway, nameOf, stop } from "./draw.ts";
 import { Files, Rescue } from "./files.tsx";
 import { Find, Help } from "./find.tsx";
 import { TABS, type Page } from "./keep.ts";
@@ -98,7 +98,9 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
     const onSize = () => latest.current.place();
     addEventListener("resize", onSize);
     // On the way back to the old screen the view is as it was: nothing over it, and the mouse it always had.
-    return () => { removeEventListener("resize", onSize); if (viewer.current) viewer.current.waiting = false; viewer.current?.setCover(null); viewer.current?.pageMouse(false); };
+    place(); // the old screen's style is off by now, so the view has its own size before anything is looked at
+    comeBack(c, s);
+    return () => { removeEventListener("resize", onSize); goAway(latest.current.c, latest.current.s); if (viewer.current) viewer.current.waiting = false; viewer.current?.setCover(null); viewer.current?.pageMouse(false); };
   }, []);
 
   // Something picked elsewhere lets go of the face or the step that was picked before it.
@@ -107,7 +109,13 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
     if (s.face ? s.face.id !== c.selected : s.step && c.selected && nameOf(c, c.selected) !== part) s.pick({});
   }, [c.selected]);
   // Another design or version has steps of its own, so nothing in the hand goes on, and no late answer is for it (E48).
-  useLayoutEffect(() => { s.asked.current++; s.setDoing(null); s.pick({}); s.setMenu(null); }, [c.savedDrawn]);
+  const version = useRef(c.savedDrawn);
+  useLayoutEffect(() => {
+    if (version.current === c.savedDrawn) return;
+    version.current = c.savedDrawn;
+    s.asked.current++; s.pick({}); s.setMenu(null);
+    s.setDoing((d) => (c.saving && d?.kind === "sketch" ? d : null)); // the same design, saved: its sketch goes on
+  }, [c.savedDrawn]);
   // "Undo changes" took away what a tool in hand had changed too, so it goes, and puts nothing back.
   const draft = c.drawn !== c.savedDrawn, drafted = useRef(draft);
   useLayoutEffect(() => { if (drafted.current && !draft && c.preview) stop(c, s, true); drafted.current = draft; }, [draft]);
@@ -127,7 +135,6 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
   useLayoutEffect(() => { if (pageWas.current === "files" && c.starting) c.setStarting(null); pageWas.current = s.page; }, [s.page]);
   // The old screen opens a new design on an empty plate, and may leave a box open that only it can draw.
   useLayoutEffect(() => { if (s.began.current && c.plateEd) { s.began.current = false; c.setPlateEd(null); s.set({ page: null }); } }, [c.plateEd]);
-  useEffect(() => { if (c.preview && c.preview.kind !== "extrude" && c.preview.kind !== "hole") c.setPreview(null); }, []);
 
   // The left button only picks, so dragging with it says what does move the view.
   useEffect(() => {
