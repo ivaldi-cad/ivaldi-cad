@@ -2,12 +2,13 @@
 
 ## The installer
 
-Run `ivaldi-cad-windows-x64-setup.exe` on 64-bit Windows 10 (version 1809) or newer. It installs for your Windows user only, with no administrator rights, no internet connection and nothing else installed first. Then open **Ivaldi CAD** from the Start menu. The app opens in your default browser. Keep its black window open while you work, and close it when you are done.
+Run `ivaldi-cad-windows-x64-setup.exe` on 64-bit Windows 10 version 22H2 (build 19045) or Windows 11. Setup refuses an older Windows, because the browser that came with it may not run the app, and a computer with no internet cannot get a newer one. Setup installs for your Windows user only, with no administrator rights, no internet connection and nothing else installed first. Then open **Ivaldi CAD** from the Start menu. The app opens in your default browser. Keep its black window open while you work, and close it when you are done.
 
 The installer is not signed yet, so Windows may warn before it runs. It is for testing inside the company.
 
 - **Your designs** are in `%LOCALAPPDATA%\Ivaldi CAD\data`. Installing again and uninstalling both leave that folder alone.
 - **No backup is made** unless you ask for one: put `IVALDI_BACKUP=<folder>` in a file named `.env` in the program folder (`%LOCALAPPDATA%\Programs\Ivaldi CAD`). `IVALDI_DATA=<folder>` in the same file keeps the designs somewhere else.
+- **Moving from the ZIP?** Your designs stay in the ZIP's own `data` folder, and the installed app does not show them until you point it there. Close Ivaldi CAD, put `IVALDI_DATA=<the ZIP folder>\data` in the `.env` file in the program folder, and open it again. Keep that folder: it is where your designs are.
 - **Close the black window first** before you install again or uninstall (**Settings > Apps > Installed apps**).
 - **Shop files do not work in the installed app yet.** The cover picture of a drawing set needs a browser from Playwright that is not in the installer. Renders need Blender 4.5.
 

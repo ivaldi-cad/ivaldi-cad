@@ -441,8 +441,16 @@ test("the double-click names the missing step when the packages were never insta
     error.code === 1 && error.stderr === "Ivaldi CAD could not start: Install the checkout dependencies with npm ci from the repository folder, then launch again.\n");
 });
 
+test("Setup, its refusal and the README name the same oldest Windows", () => {
+  const read = file => fs.readFileSync(path.join(checkout, "packages/desktop", file), "utf8");
+  const setup = read("windows-installer.iss");
+  const [, version, build] = /Windows 10 version (\w+) \(build (\d+)\)/.exec(read("README.md"));
+  assert.equal(/^MinVersion=(.+)$/m.exec(setup)[1], `10.0.${build}`);
+  assert.equal(/^WindowsVersionNotSupported=.*Windows 10 version (\w+)/m.exec(setup)[1], version);
+});
+
 // The checkout, or the ZIP the Windows job has just extracted (IVALDI_WINDOWS_PACKAGE).
-test("the Windows CMD serves the app, reopens it, and refuses a port another program has", async t => {
+test("the Windows CMD (the ZIP's own when IVALDI_WINDOWS_PACKAGE is set) serves the app, reopens it, and refuses a port another program has", async t => {
   if (process.platform !== "win32") return;
   const { folder, servers } = fixture(t);
   const packaged = process.env.IVALDI_WINDOWS_PACKAGE;
