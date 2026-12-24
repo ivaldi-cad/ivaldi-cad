@@ -40,7 +40,7 @@ The false green goes first. Then two builders work side by side on separate file
 | 9 | 2.8d | Solids | Solids in the shop files | Every file carries the solid or says in plain words that it cannot |
 | 10 | P5 | Pilot | Send a request | Our side gets the design file, cut list and shop files; nothing leaves this server |
 
-After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4), the shop rules window (AI4), the AI panel (AI5) and second opinion (AI6), sketch on the 3D model (2.9), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1.
+After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4), sketch on the 3D model (2.9), the shop rules window (AI4), the AI panel (AI5) and second opinion (AI6), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1.
 
 ## On hold
 
