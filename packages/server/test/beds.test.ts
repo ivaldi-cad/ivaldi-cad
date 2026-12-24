@@ -201,6 +201,48 @@ test("a refusal says which setting, why, and the nearest value, and that value b
   }
 });
 
+test("a refusal names no change the bed does not need, judged with the other settings as they will be", async () => {
+  const cases: [string, Record<string, number>, Record<string, number>][] = [
+    // The headboard is fine at 25 with the panel starting at 12; it is too short only for the usual start of 16.
+    ["platform", { headboard_height: 25, panel_start: 12, footboard_height: 12, slats: 90 }, { footboard_height: 16.625, slats: 26 }],
+    // Two that clash with each other need one change, not two, beside the slats.
+    ["platform", { headboard_height: 25, panel_start: 30, slats: 90 }, { headboard_height: 40.625, slats: 26 }],
+    ["picket", { footboard_height: 12, space_under_bed: 27, slats: 90 }, { footboard_height: 31.0625, slats: 26 }],
+    // Needed, and the least for the panel start asked for, not for the usual one.
+    ["platform", { headboard_height: 20, panel_start: 12, slats: 90 }, { headboard_height: 22.625, slats: 26 }],
+    // Only a narrow band of panel starts leaves these headboards as they are, one of them off the sixteenths.
+    ["platform", { headboard_height: 18.25, space_under_bed: 4, slats: 0, panel_start: 0 }, { panel_start: 6, slats: 2 }],
+    ["platform", { headboard_height: 18.26, space_under_bed: 4, slats: 0, panel_start: 0 }, { panel_start: 6, slats: 2 }],
+    ["platform", { headboard_height: 5, panel_start: 3, footboard_height: 40, space_under_bed: 20, slats: 1 }, { headboard_height: 32.625, panel_start: 22, slats: 2 }],
+  ];
+  for (const [b, s, want] of cases) {
+    const all = { size: "king", finish: "black", ...s };
+    const t = performance.now(), r = await bed(b, all), ms = performance.now() - t;
+    assert.equal(r.status, 422);
+    assert.deepEqual(Object.fromEntries(r.json.change.map((c: any) => [c.setting, c.nearest])), want, JSON.stringify(s));
+    assert.ok(ms < 250, `${JSON.stringify(s)} took ${ms.toFixed(0)} ms`);
+    assert.equal((await bed(b, { ...all, ...want })).json.ok, true, "sending the suggestion back is accepted");
+    for (const k of Object.keys(want)) assert.equal((await bed(b, { ...all, ...want, [k]: s[k] })).json.ok, false, `${k} has to change`);
+  }
+});
+
+test("a request that never ends is answered and let go, too big or not", async () => {
+  const quick = await start(0, { key: KEY, readMs: 200 });
+  try {
+    const at = (quick.address() as AddressInfo).port;
+    for (const [what, chunk, status, p] of [["too big", "x".repeat(20_000), 413, "/api/bed"], ["slow", " ", 408, "/api/bed"], ["no key", " ", 401, "/api/bed/shop"]] as const) {
+      const said = await new Promise<string>((ok, no) => {
+        let text = "";
+        const s = net.connect(at, "127.0.0.1", () => { s.write(`POST ${p} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 900000000\r\n\r\n`); more = setInterval(() => s.write(chunk), 20); });
+        let more: NodeJS.Timeout | undefined;
+        const end = setTimeout(() => { s.destroy(); no(new Error(`${what}: still open`)); }, 5000);
+        s.on("data", (c) => { text += c; }).on("error", () => {}).on("close", () => { clearInterval(more); clearTimeout(end); ok(text); });
+      });
+      assert.match(said, new RegExp(`^HTTP/1.1 ${status} `), what);
+    }
+  } finally { quick.close(); }
+});
+
 test("a check that fails or is skipped is a refusal, never a pass, and a value is offered only when its bed passes", async () => {
   for (const state of ["FAIL", "SKIP"] as const) {
     const always = await start(0, { key: KEY, check: (parts, piece) => [...runChecks(parts, piece), { rule: "R99", name: "planted", state, measured: "x", expected: "y" }] });
@@ -247,9 +289,9 @@ test("bad input gets a plain answer and the server goes on", async () => {
     ["unknown bed", j({ ...good, bed: "bunk" }), 400, /which bed/i],
     ["a bed by an object's own word", j({ ...good, bed: "constructor" }), 400, /which bed/i],
     ["settings are a list", j({ ...good, settings: [] }), 400, /settings/],
-    ["unknown setting", j({ ...good, settings: { ...good.settings, colour: "red" } }), 400, /no setting called "colour"/],
-    ["an engine word is unknown", j({ ...good, settings: { ...good.settings, rail_z: 9 } }), 400, /no setting called/],
-    ["proto", '{"bed":"picket","settings":{"size":"king","finish":"black","__proto__":{"a":1}}}', 400, /no setting called/],
+    ["unknown setting", j({ ...good, settings: { ...good.settings, colour: "red" } }), 400, /^The picket bed does not have one of those settings\.$/],
+    ["an engine word is unknown", j({ ...good, settings: { ...good.settings, rail_z: 9 } }), 400, /does not have one of those/],
+    ["proto", '{"bed":"picket","settings":{"size":"king","finish":"black","__proto__":{"a":1}}}', 400, /does not have one of those/],
     ["words for a number", j({ ...good, settings: { ...good.settings, headboard_height: "tall" } }), 400, /must be a number/],
     ["a number as words", j({ ...good, settings: { ...good.settings, headboard_height: "44" } }), 400, /must be a number/],
     ["a number too big to hold", '{"bed":"picket","settings":{"size":"king","finish":"black","headboard_height":1e999}}', 400, /must be a number/],

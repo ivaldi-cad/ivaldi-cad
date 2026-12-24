@@ -15,8 +15,8 @@ import { bedPreview } from "./bed-preview.ts";
 type Params = Record<string, unknown>;
 interface Choice { value: string; label: string; engine: string }
 interface Pick { setting: string; param: string; label: string; choices: Choice[]; default?: string }
-/** low and high: why a value under or over the range is refused. */
-interface Amount { setting: string; param: string; label: string; unit: "inches" | "count"; low: string; high: string }
+/** low and high: why a value under or over the range is refused. roomy: the end of the range that leaves the others most room, if one does. */
+interface Amount { setting: string; param: string; label: string; unit: "inches" | "count"; low: string; high: string; roomy?: "least" | "most" }
 interface Bed { bed: string; label: string; about: string; template: string; defaults: (size: bedPicket.Size) => object; picks: Pick[]; amounts: Amount[] }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -40,11 +40,11 @@ const pattern: Pick = {
 };
 const heights = (filling: string): Amount[] => (["headboard", "footboard"] as const).map((b) => ({
   setting: `${b}_height`, param: b === "headboard" ? "head_h" : "foot_h", label: `${capital(b)} height`, unit: "inches",
-  low: `That leaves no room for its ${filling}.`, high: `That is taller than we can make a ${b}.`,
+  low: `That leaves no room for its ${filling}.`, high: `That is taller than we can make a ${b}.`, roomy: "most",
 }));
 const under: Amount = {
   setting: "space_under_bed", param: "rail_z", label: "Clear space under the bed", unit: "inches",
-  low: "That puts the frame too close to the floor.", high: "That leaves no room for the headboard and footboard above it.",
+  low: "That puts the frame too close to the floor.", high: "That leaves no room for the headboard and footboard above it.", roomy: "least",
 };
 const slats: Amount = { setting: "slats", param: "slats", label: "Number of slats", unit: "count", low: "The mattress needs at least that many.", high: "That many do not fit along the bed." };
 const BEDS: Bed[] = [
@@ -82,6 +82,7 @@ function passes(b: Bed, p: Params, check: Checker): { parts: Part[]; checks: Che
 
 /** The value nearest the one asked for that works, found between it and values that may work (each setting has one unbroken range). */
 function nearest(p: Params, s: Amount, known: number[], works: (p: Params) => boolean): number | undefined {
+  if (works(p)) return p[s.param] as number;
   const step = STEP[s.unit], asked = Math.max(-1000, Math.min(1000, p[s.param] as number)) / step; // CAD: far past any bed
   const ok = (i: number) => works({ ...p, [s.param]: i * step });
   const found = ok(Math.round(asked)) ? [Math.round(asked)] : known.map((k) => k / step).filter(ok).map((good) => {
@@ -106,33 +107,35 @@ function readRanges(): Ranges {
 }
 
 interface Change { s: Amount; asked: number; nearest: number }
-/** What to change so a refused bed passes: one setting if one is enough, else each that is in the way. Proved before it is offered. */
+/** The fewest settings to change so a refused bed passes, each moved the least it can with the others as they will be. Proved before it is offered. */
 function repair(b: Bed, p: Params, ranges: Ranges, check: Checker): Change[] {
   // The build alone is quick; the checks are asked at every step only when it is a check that refused.
-  // shortcut: that slow way can take a second or two, worth speeding up if a bed that builds ever fails a check (none does today).
+  // shortcut: that slow way can take seconds, worth speeding up if a bed that builds ever fails a check (none does today).
   const builds = !!build(b, p);
   const works = (q: Params) => (builds ? !!passes(b, q, check) : !!build(b, q));
   const range = (s: Amount) => ranges.get(b)![s.setting]![p.size as string]!;
   const moved = b.amounts.filter((s) => p[s.param] !== range(s).default);
-  const change = (s: Amount, v: number): Change => ({ s, asked: p[s.param] as number, nearest: v });
-  const proved = (cs: Change[]) => (passes(b, { ...p, ...Object.fromEntries(cs.map((c) => [c.s.param, c.nearest])) }, check) ? cs : []);
-  const single = moved.flatMap((s) => {
-    const { default: d, least, most } = range(s);
-    const v = nearest(p, s, builds ? [d] : [d, least, most], works);
-    return v === undefined ? [] : [change(s, v)];
-  }).sort((x, y) => Math.abs(x.asked - x.nearest) - Math.abs(y.asked - y.nearest));
-  if (single.length) return proved(single.slice(0, 1));
-  // More than one is in the way: start from the bed as it comes and put the changes back one at a time.
-  const q = { ...p, ...Object.fromEntries(moved.map((s) => [s.param, range(s).default])) };
-  const changes: Change[] = [];
-  if (!works(q)) return [];
-  for (const s of moved) {
-    q[s.param] = p[s.param];
-    if (works(q)) continue;
-    q[s.param] = nearest(q, s, [range(s).default], works);
-    changes.push(change(s, q[s.param] as number));
+  const groups = Array.from({ length: 1 << moved.length }, (_, bits) => moved.filter((_s, i) => bits & (1 << i)));
+  for (let count = 1; count <= moved.length; count++) {
+    const found = groups.filter((g) => g.length === count).flatMap((group) => {
+      // Can this group alone mend it? Tried as the bed comes, then out of the others' way.
+      const at = (value: (s: Amount) => number): Params => ({ ...p, ...Object.fromEntries(group.map((s) => [s.param, value(s)])) });
+      const q = [at((s) => range(s).default), ...(["default", "least", "most"] as const).map((end) => at((s) => range(s)[s.roomy ?? end]))].find(works);
+      if (!q) return [];
+      // Moving one closer to what was asked can give another room, so go round until none moves.
+      for (let still = false; !still;) {
+        still = true;
+        for (const s of group) {
+          const v = nearest({ ...q, [s.param]: p[s.param] }, s, [q[s.param] as number], works);
+          if (v !== undefined && v !== q[s.param]) { q[s.param] = v; still = false; }
+        }
+      }
+      const changes = group.map((s): Change => ({ s, asked: p[s.param] as number, nearest: q[s.param] as number })).filter((c) => c.nearest !== c.asked);
+      return [{ q, changes, far: changes.reduce((n, c) => n + Math.abs(c.asked - c.nearest), 0) }];
+    }).sort((x, y) => x.far - y.far)[0];
+    if (found) return passes(b, found.q, check) ? found.changes : [];
   }
-  return proved(changes);
+  return [];
 }
 
 // ---- the answers
@@ -142,7 +145,7 @@ class Said extends Error {
   status: number; more: object;
   constructor(status: number, words: string, more: object = {}) { super(words); this.status = status; this.more = more; }
 }
-const BAD = 400, NO_KEY = 401, NOT_LOCAL = 403, NOT_FOUND = 404, WRONG_WAY = 405, TOO_BIG = 413, NOT_JSON = 415, HOUSE_RULES = 422, FAULT = 500; // CAD: HTTP status
+const BAD = 400, NO_KEY = 401, NOT_LOCAL = 403, NOT_FOUND = 404, WRONG_WAY = 405, TOO_SLOW = 408, TOO_BIG = 413, NOT_JSON = 415, HOUSE_RULES = 422, FAULT = 500; // CAD: HTTP status
 const isObject = (o: unknown): o is Record<string, unknown> => typeof o === "object" && o !== null && !Array.isArray(o);
 
 function menu(ranges: Ranges): object {
@@ -168,7 +171,7 @@ function read(o: unknown): { b: Bed; p: Params } {
   const given = (o as { settings?: unknown }).settings ?? {};
   if (!isObject(given)) throw new Said(BAD, "The settings must be a list of names and values.");
   const known = [...b.picks, ...b.amounts].map((s) => s.setting);
-  for (const k of Object.keys(given)) if (!known.includes(k)) throw new Said(BAD, `The ${b.label.toLowerCase()} has no setting called "${k.slice(0, 40)}".`, { choices: known }); // CAD: a long name is cut short
+  for (const k of Object.keys(given)) if (!known.includes(k)) throw new Said(BAD, `The ${b.label.toLowerCase()} does not have one of those settings.`, { choices: known });
   const p: Params = {};
   for (const s of b.picks) {
     const v = Object.hasOwn(given, s.setting) ? given[s.setting] : s.default;
@@ -223,21 +226,26 @@ function shopBed(o: unknown, ranges: Ranges, check: Checker): object {
 // ---- the server
 
 const MAX_BYTES = 16 << 10; // CAD: request size
+const READ_MS = 5000; // CAD: milliseconds to read a request of a few hundred bytes
 const LOCAL = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
 const same = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 
-async function body(req: http.IncomingMessage): Promise<unknown> {
+async function body(req: http.IncomingMessage, readMs: number): Promise<unknown> {
   if (!/^application\/json\b/.test(req.headers["content-type"] ?? "")) throw new Said(NOT_JSON, "Send the bed as JSON.");
   const got: Buffer[] = [];
-  let n = 0;
-  for await (const c of req as AsyncIterable<Buffer>) { n += c.length; if (n <= MAX_BYTES) got.push(c); } // the rest is read and dropped, so the answer arrives
+  let n = 0, late: NodeJS.Timeout | undefined;
+  await new Promise<void>((ok, no) => {
+    late = setTimeout(() => (n > MAX_BYTES ? ok() : no(new Said(TOO_SLOW, "That took too long to arrive."))), readMs);
+    req.on("data", (c: Buffer) => { n += c.length; if (n <= MAX_BYTES) got.push(c); }); // the rest is read and dropped, so the answer arrives
+    req.on("end", ok).on("error", no);
+  }).finally(() => clearTimeout(late));
   if (n > MAX_BYTES) throw new Said(TOO_BIG, "That is too big to be a bed.");
   try { return JSON.parse(Buffer.concat(got).toString("utf8")); } catch { throw new Said(BAD, "That cannot be read: it is not JSON."); }
 }
 
-/** key: ours, for the shop's answer; with none set that answer is always refused. check: the house checks (a test plants a failing one). */
-export function start(port: number, o: { key?: string | undefined; check?: Checker } = {}): Promise<http.Server> {
-  const key = o.key ?? process.env.IVALDI_BEDS_KEY ?? "", check = o.check ?? runChecks;
+/** key: ours, for the shop's answer; with none set that answer is always refused. check: the house checks (a test plants a failing one). readMs: how long a request may take to arrive. */
+export function start(port: number, o: { key?: string | undefined; check?: Checker; readMs?: number } = {}): Promise<http.Server> {
+  const key = o.key ?? process.env.IVALDI_BEDS_KEY ?? "", check = o.check ?? runChecks, readMs = o.readMs ?? READ_MS;
   const ranges = readRanges();
   const first = menu(ranges);
 
@@ -249,15 +257,19 @@ export function start(port: number, o: { key?: string | undefined; check?: Check
     if (!want) throw new Said(NOT_FOUND, "There is nothing at that address.");
     if (req.method !== want) throw new Said(WRONG_WAY, `Ask that address with ${want}.`);
     if (at === "/api/beds") return first;
-    if (at === "/api/bed") return customerBed(await body(req), ranges, check);
+    if (at === "/api/bed") return customerBed(await body(req, readMs), ranges, check);
     if (!key || !same(req.headers.authorization ?? "", `Bearer ${key}`)) throw new Said(NO_KEY, "That answer needs our key.");
-    return shopBed(await body(req), ranges, check);
+    return shopBed(await body(req, readMs), ranges, check);
   };
   const s = http.createServer((req, res) => {
     const send = (status: number, out: object) => {
       if (res.destroyed) return;
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" }).end(JSON.stringify(out));
+      if (req.complete) return;
+      // Answered before all of it came: the rest is dropped for a while so the answer is read, then the line is cut.
       req.resume();
+      const cut = setTimeout(() => req.destroy(), readMs);
+      req.on("close", () => clearTimeout(cut));
     };
     answer(req).then((out) => send(200, out), (e: unknown) => { // CAD: HTTP status
       if (e instanceof Said) return send(e.status, { ok: false, refusal: e.message, ...e.more });
@@ -266,7 +278,6 @@ export function start(port: number, o: { key?: string | undefined; check?: Check
       send(FAULT, { ok: false, refusal: "Something went wrong working out that bed. Try again." });
     }).catch((e: unknown) => { console.error(`Ivaldi CAD beds: an answer could not be sent: ${String(e)}`); res.destroy(); });
   });
-  s.requestTimeout = 10_000; // CAD: milliseconds; a request is a few hundred bytes from this computer
   s.on("clientError", (err, socket) => { if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); else socket.destroy(err); }); // CAD: HTTP status
   // One bed of each kind and size before the first customer, so that customer does not wait for the engine to warm up.
   for (const b of BEDS) for (const c of size.choices) { const p = passes(b, { ...b.defaults(c.engine as bedPicket.Size), finish: finish.choices[0]!.engine }, check); if (p) bedPreview(p.parts); }
