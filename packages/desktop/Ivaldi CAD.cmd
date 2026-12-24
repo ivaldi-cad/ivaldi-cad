@@ -19,5 +19,6 @@ if exist ".ivaldi-installed" (
 )
 "%nodeExe%" "%~dp0start.mjs" %*
 set "result=%errorlevel%"
+if not "%result%"=="0" if exist ".ivaldi-installed" echo If an update did this: Start menu, Ivaldi CAD, "Go back to the last version". Your designs are not touched.
 if not "%result%"=="0" if /i not "%~1"=="--no-browser" pause
 exit /b %result%

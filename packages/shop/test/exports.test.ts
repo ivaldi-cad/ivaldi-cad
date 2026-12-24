@@ -33,7 +33,7 @@ function volume(g: THREE.BufferGeometry): number {
   return v / 6;
 }
 
-test("every bed's GLB opens in three.js with one named mesh per part, the same volume and the same box, turned Y up", async () => {
+test("Part of E57: one named mesh per part, as many as the parts: every bed's GLB opens in three.js with one named mesh per part, the same volume and the same box, turned Y up", async () => {
   for (const d of designs) {
     const { parts, design } = buildDesign(d);
     const solids = parts.filter(isSolid);
@@ -62,7 +62,7 @@ test("every bed's GLB opens in three.js with one named mesh per part, the same v
   }
 });
 
-test("a GLB part wears its house look: Codey's beds gold satin, the platform beds black, walnut and pine", async () => {
+test("Part of E57: each part wears its house look: a GLB part wears its house look: Codey's beds gold satin, the platform beds black, walnut and pine", async () => {
   const mats = async (d: unknown) => {
     const { parts, design } = buildDesign(d);
     const g = await load(glb(parts, design.item));

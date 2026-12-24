@@ -150,10 +150,11 @@ export async function launch({ port = Number(process.env.PORT ?? 5178), open = t
   return { server, url };
 }
 
-/** Starts Ivaldi CAD from a double-click and says in the window what happened. --no-browser leaves the browser alone. */
+/** Starts Ivaldi CAD from a double-click and says in the window what happened. --no-browser leaves the browser alone. True when it started a server of its own. */
 export async function main(options) {
   const { server, url } = await launch({ open: !process.argv.includes("--no-browser"), ...options });
   console.log(server ? `Ivaldi CAD is running at ${url}\nKeep this window open while you work. Close it to stop.` : `Ivaldi CAD is already running at ${url}. Opened it; this window can close.`);
+  return !!server;
 }
 
 if (process.argv[1] === import.meta.filename) {

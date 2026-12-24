@@ -1,7 +1,7 @@
 // Solid features as data (E1 to E3, docs/V1.md): every operation is replicad's own (extrude, revolve, loft, sweep,
 // fillet, chamfer, shell, fuse, cut, intersect, rotate, mirror). This file only turns a stored feature list into calls,
 // so the timeline (D6) can keep, edit and replay it, and says in plain words when OCCT refuses a step.
-import { FaceFinder, Plane, Vector, Solid, cast, draw, drawCircle, getOC, importSTEP, isShape3D, makeBaseBox, measureDistanceBetween, type EdgeFinder, type Sketch, type Drawing, type Shape3D } from "replicad";
+import { CompoundSketch, FaceFinder, Plane, Vector, Solid, cast, draw, drawCircle, getOC, importSTEP, isShape3D, makeBaseBox, measureDistanceBetween, type EdgeFinder, type Sketch, type SketchInterface, type Sketches, type Drawing, type Shape3D } from "replicad";
 import type { DrawnHoleStep, Seg, Vec3 } from "@gerarden-cad/core";
 import { BOX_CLEARANCE, Refusal, fraction, RECTANGLE_EDGE_COUNT, checkDrillRow, checkHoleMirror, cross, shellCavity, type DrawnShell } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
@@ -577,6 +577,33 @@ function crossesItself(body: Shape3D): boolean {
   });
 }
 
+/** Refuses, by its number, a hole that a sweep cannot bring out right (roadmap step 2.29). Each outline is compared as a slab 1 in thick, so its volume is its area. */
+function checkHoles({ outer: outline, holes: drawn = [] }: Region): void {
+  if (!drawn.length) return;
+  const slab = (d: Drawing) => { const flat = d.sketchOnPlane() as Sketch, wire = flat.wire.clone(), solid = flat.extrude(1) as Shape3D; return { wire, solid, area: measureVolume(solid) }; };
+  const outer = slab(profile(outline)), holes = drawn.map((h) => slab(profile(h)));
+  const alike = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * b; // CAD: relative, more than the modeller is out by
+  const touch = (a: typeof outer, b: typeof outer) => measureDistanceBetween(a.wire, b.wire) <= distanceTolerance;
+  /** Flush along a side, a hole is a notch: one outline is left, of the right size, and shorter by the side they share. Touching at a point it leaves none, or one as long as both, or the drawing loses it. */
+  const isNotch = (i: number) => {
+    try {
+      const left = slab(profile(outline).cut(profile(drawn[i]!))), hole = holes[i]!;
+      return alike(left.area, outer.area - hole.area) && left.wire.length < outer.wire.length + hole.wire.length - 0.001; // CAD: a shared side under 0.0005 in is a touch
+    } catch { return false; }
+  };
+  holes.forEach((hole, i) => {
+    const name = `hole ${i + 1}`, within = measureVolume(united(outer.solid, hole.solid, "intersect"));
+    if (within <= 1e-6 * hole.area) throw new Refusal(`${name} is outside the outline. Move it inside, or take it away.`); // CAD: relative, more than the modeller is out by
+    if (alike(within, outer.area)) throw new Refusal(`${name} covers the whole outline, so nothing would be left. Make it smaller.`);
+    if (alike(within, hole.area) && touch(outer, hole) && !isNotch(i)) throw new Refusal(`${name} touches the edge of the outline, which leaves no wall there. Move it in or make it smaller, or run it over the edge to make a notch.`);
+    holes.slice(0, i).forEach((other, j) => {
+      const both = measureVolume(united(other.solid, hole.solid, "intersect")), pair = [`hole ${j + 1}`, name];
+      if (alike(both, hole.area) || alike(both, other.area)) throw new Refusal(`${(alike(both, hole.area) ? pair.reverse() : pair).join(" is inside ")}. Take one of them away.`);
+      if (both <= 1e-6 * hole.area && touch(other, hole)) throw new Refusal(`${pair.join(" touches ")}, which leaves no wall between them. Move them apart, or let them overlap.`); // CAD: relative, more than the modeller is out by
+    });
+  });
+}
+
 /** Applies one feature to the part so far (null before the first). A refusal names the step and says what to change. */
 function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D, base?: Feature): Shape3D {
   const name = `Step ${i + 1} (${f.op})`;
@@ -668,8 +695,37 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
       case "sweep": {
         const pen = f.path.reduce((q, s) => ("line" in s ? q.lineTo(s.line) : q.threePointsArcTo(s.arc.to, s.arc.via)), draw(f.from));
         const spine = pen.done().sketchOnPlane(plane(f.plane)) as Sketch;
-        const prof = region(f.profile);
-        combine([sound(spine.sweepSketch((pl, o) => (prof as unknown as { sketchOnPlane(p: Plane, o?: unknown): Sketch }).sketchOnPlane(pl, o)) as Shape3D)], f.mode);
+        checkHoles(f.profile);
+        const cutInside = "Sweep the outside alone, then cut the inside with a sweep of its own.";
+        let prof: Drawing;
+        try {
+          prof = region(f.profile);
+        } catch (e) {
+          if (!f.profile.holes?.length) throw e;
+          throw new Refusal(`the modeller could not take the holes out of the outline. ${cutInside}`);
+        }
+        /** The outline's closed curves on a plane: the outside first, then each hole. */
+        const loops = (pl?: Plane, from = prof): Sketch[] => {
+          const flat = (from as unknown as { sketchOnPlane(p?: Plane): SketchInterface | Sketches }).sketchOnPlane(pl), pieces = "sketches" in flat && !(flat instanceof CompoundSketch) ? flat.sketches : [flat];
+          if (pieces.length > 1) throw new Refusal(`the holes cut the outline into ${pieces.length} pieces, and a part must be one piece. Move them or make them smaller.`);
+          return pieces[0] instanceof CompoundSketch ? pieces[0].sketches : [pieces[0] as Sketch];
+        };
+        const pinched = (d: Drawing) => loops(undefined, d).some((l) => !isValid(l.extrude(1) as Shape3D));
+        if (f.profile.holes?.length && pinched(prof)) {
+          const at = f.profile.holes.findIndex((h) => { try { return pinched(region({ outer: f.profile.outer, holes: [h] })); } catch { return false; } });
+          throw new Refusal(at < 0 ? "the holes meet the edge or one another at a point, which leaves no wall there. Move them apart, or let them overlap."
+            : `hole ${at + 1} meets the edge at a point, which leaves no wall there. Move it in, or run it further over the edge.`);
+        }
+        // A sweep takes one closed curve, so the outside is made first and each hole is cut out of it.
+        const [outside, ...inside] = loops().map((_, k) => () => spine.clone().sweepSketch((pl) => loops(pl)[k]!) as Shape3D);
+        let made = sound(outside!());
+        try {
+          for (const hole of inside) made = combineSolids(made, hole(), "the hole", "cut");
+          checked(null, made, f);
+        } catch {
+          throw new Refusal(`the outside comes out, but the modeller could not take the hole out of it. ${cutInside}`);
+        }
+        combine([made], f.mode);
         break;
       }
       case "fillet":
