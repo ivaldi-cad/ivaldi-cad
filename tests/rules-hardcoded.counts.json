@@ -5,7 +5,7 @@
 "packages/app/src/main.tsx":{"numbers":0,"words":0,"units":0},
 "packages/app/src/panels/tools.tsx":{"numbers":5,"words":0,"units":0},
 "packages/app/src/panels/view.tsx":{"numbers":2,"words":0,"units":0},
-"packages/app/src/state.tsx":{"numbers":8,"words":0,"units":0},
+"packages/app/src/state.tsx":{"numbers":7,"words":0,"units":0},
 "packages/app/src/panels/chrome.tsx":{"numbers":13,"words":0,"units":0},
 "packages/app/src/panels/lists.tsx":{"numbers":0,"words":1,"units":0},
 "packages/app/src/member.tsx":{"numbers":9,"words":0,"units":2},

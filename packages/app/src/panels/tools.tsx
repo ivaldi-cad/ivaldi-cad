@@ -12,6 +12,10 @@ export type Group = (typeof GROUPS)[number];
 
 export type ToolDef = { id: string; group: Group; view: (c: Ctx) => ComponentChild };
 
+/** Why Explode is switched off: nothing in the piece comes off. */
+export const NOT_APART = "This piece does not come apart yet";
+const whole = (plan: Ctx["plan"]) => plan?.moves.size === 0;
+
 /** The tool registry: one entry per control, in toolbar order. Add a tool by adding one entry here; no panel is edited. */
 export const TOOLS: ToolDef[] = [
   { id: "show", group: "Design", view: ({ only, setOnly, assemblies }) => (
@@ -21,11 +25,11 @@ export const TOOLS: ToolDef[] = [
     </select>) },
   { id: "xray", group: "Design", view: ({ xray, setXray }) => (
     <button class={xray ? "tool on" : "tool"} aria-pressed={xray} title="Show-only keeps the rest as glass (X)" onClick={() => setXray(!xray)}><Icon name="xray" /><span>X-ray</span></button>) },
-  { id: "explode", group: "Design", view: ({ fresh, playing, xTo, play, xLabel }) => (
-    <button class={`tool xbtn${fresh ? " fresh" : ""}${playing ? " on" : ""}`} aria-pressed={!!playing}
-      title={playing ? "Stop here (E)" : xTo ? "Take the piece apart (E)" : "Put the piece back together (E)"} onClick={play}><Icon name={playing ? "stop" : xTo ? "explode" : "assemble"} /><span>{xLabel}</span></button>) },
-  { id: "explode-amount", group: "Design", view: ({ apart, apartRef, setApart, stopPlay }) => (
-    <input type="range" aria-label="Explode amount" min={0} max={1} step={0.01} value={apart} aria-valuetext={`${Math.round(apart * 100)}%`}
+  { id: "explode", group: "Design", view: ({ fresh, playing, xTo, play, xLabel, plan }) => (
+    <button class={`tool xbtn${fresh && !whole(plan) ? " fresh" : ""}${playing ? " on" : ""}`} aria-pressed={!!playing} disabled={whole(plan)}
+      title={whole(plan) ? NOT_APART : playing ? "Stop here (E)" : xTo ? "Take the piece apart (E)" : "Put the piece back together (E)"} onClick={play}><Icon name={playing ? "stop" : xTo ? "explode" : "assemble"} /><span>{xLabel}</span></button>) },
+  { id: "explode-amount", group: "Design", view: ({ apart, apartRef, setApart, stopPlay, plan }) => (
+    <input type="range" aria-label="Explode amount" disabled={whole(plan)} title={whole(plan) ? NOT_APART : undefined} min={0} max={1} step={0.01} value={apart} aria-valuetext={`${Math.round(apart * 100)}%`}
       onInput={(e) => { stopPlay(); setApart(apartRef.current = Number((e.target as HTMLInputElement).value)); }} />) },
   { id: "explode-percent", group: "Design", view: ({ apart }) => <span class="xpct">{Math.round(apart * 100)}%</span> },
 
@@ -67,8 +71,9 @@ export const TOOLS: ToolDef[] = [
       onClick={() => { setChanged(null); setShopping(false); setRendering(true); }}><Icon name="render" /><span>Approval renders</span></button>) },
 ];
 
-/** The measure readout that follows the groups while measuring. */
-export function readout({ measuring, measured }: Ctx): ComponentChild {
+/** The readout over the view: the measure while measuring, else what stays together while the piece is apart. */
+export function readout({ measuring, measured, apart, plan }: Ctx): ComponentChild {
+  if (!measuring && apart > 0 && plan?.held.length) return <span class="readout">Stays together: {plan.held.join(", ")}</span>;
   return measuring && <span class="readout">{measured === null ? "Click a first point" : measured === "first" ? "Click a second point"
     : `${fraction(measured.d)} (X ${fraction(measured.dx)}, Y ${fraction(measured.dy)}, Z ${fraction(measured.dz)}); ${measured.d.toFixed(4)}`}</span>;
 }
