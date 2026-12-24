@@ -115,24 +115,48 @@ const judge = (p: Page, png: string, items: Seen[]) => p.evaluate(async ({ png, 
   });
 }, { png, items });
 
+/** The words and icons that are the same in a picture of the page as it is and in one with all of them hidden: that picture was not painted anew, so it says nothing of what is behind them. */
+const still = (p: Page, shown: string, hidden: string, items: Seen[]) => p.evaluate(async ({ pngs, items }) => {
+  const [a, b] = await Promise.all(pngs.map(async (png) => {
+    const im = new Image();
+    im.src = `data:image/png;base64,${png}`;
+    await im.decode();
+    const c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true })!;
+    c.width = im.width; c.height = im.height;
+    g.drawImage(im, 0, 0);
+    return g.getImageData(0, 0, im.width, im.height);
+  })) as [ImageData, ImageData];
+  return items.filter((t) => {
+    if ((t.kind !== "word" && t.kind !== "icon") || t.what === "an empty box" || t.pts.length < 14) return false; // less than half in sight can be all paper and no ink
+    const xs = t.pts.map((q) => q[0]), ys = t.pts.map((q) => q[1]), x1 = Math.min(a.width - 1, Math.max(...xs) + 2), y1 = Math.min(a.height - 1, Math.max(...ys) + 2);
+    for (let y = Math.max(0, Math.floor(Math.min(...ys) - 2)); y <= y1; y++) for (let x = Math.max(0, Math.floor(Math.min(...xs) - 2)); x <= x1; x++) {
+      const i = (y * a.width + x) * 4;
+      if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2]) return false;
+    }
+    return true;
+  }).map((t) => t.what);
+}, { pngs: [shown, hidden], items });
+
 /** Measures all of it on the page as it stands. The page is opened with bypassCSP, so the words can be hidden. Says how many were measured. */
 export async function contrast(p: Page, when: string, withRings = false): Promise<number> {
   await frames(p);
-  let items: Seen[] = [], png = "";
-  // Only a page at rest is measured: nothing moved while the picture was taken, and a slow computer has painted it to the end.
+  let items: Seen[] = [], png = "", left: string[] = [];
+  // Only a page at rest is measured: nothing moved while the picture was taken, and every word was gone from it. On Linux the
+  // browser can keep an old picture of a whole panel; asked again, each panel gets a layer of its own, which is painted anew.
   for (let tries = 0, rest = false; !rest; tries++) {
-    assert.ok(tries < 8, `${when}: the page never comes to rest`);
+    assert.ok(tries < 8, `${when}: the page never comes to rest${left.length ? `, still there with every word hidden: ${left.slice(0, 12).join(", ")}` : ""}`);
+    if (left.length) console.log(`${when}: still in the picture with every word hidden, asked again: ${left.slice(0, 12).join(", ")}`);
     items = await collect(p);
     const was = JSON.stringify(items);
     if (withRings) { await p.keyboard.press("Shift"); items.push(...await rings(p)); }
-    const style = await p.addStyleTag({ content: HIDE });
+    const shown = (await p.screenshot()).toString("base64"), style = await p.addStyleTag({ content: tries % 2 ? `${HIDE} .app.next .nx > * { will-change: transform; }` : HIDE });
     await frames(p);
-    const first = (await p.screenshot()).toString("base64");
-    await p.waitForTimeout(150);
+    if (tries) await p.waitForTimeout(150 * tries);
     png = (await p.screenshot()).toString("base64");
     await style.evaluate((e) => (e as Element).remove());
     await frames(p);
-    rest = first === png && was === JSON.stringify(await collect(p));
+    left = await still(p, shown, png, items);
+    rest = !left.length && was === JSON.stringify(await collect(p));
   }
   const all = await judge(p, png, items), low = all.filter((t) => t.kind === "no ring" || t.got < (t.kind === "word" ? 4.5 : 3));
   assert.deepEqual([...new Set(low.map((t) => `${t.kind} "${t.what}" ${t.got} to 1, ${t.c} on ${t.back}`))].slice(0, 12), [], `${when}: ${low.length} of ${all.length} are hard to see`);

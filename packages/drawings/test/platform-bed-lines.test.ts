@@ -90,9 +90,10 @@ function wrong(l: ViewLines, shapes: Shape3D[]): string[] {
 
 await initKernel();
 
-/** The straight lines drawn, by length to 0.001 in. */
-const lengths = (shapes: Shape3D[], dir: ViewDir) => drawn(project(shapes, dir)).map(([a, b]) => +Math.hypot(b[0] - a[0], b[1] - a[1]).toFixed(3)).sort((p, q) => p - q);
-test("E11: a 2 in block and a 4 x 4 x 1/4 plate, from each side the bed's views use: the side the block is on shows both, the other the plate alone", () => {
+/** Lines drawn, by length to 0.001 in. */
+const lengthsOf = (paths: string[]) => drawn({ paths } as ViewLines).map(([a, b]) => +Math.hypot(b[0] - a[0], b[1] - a[1]).toFixed(3)).sort((p, q) => p - q);
+const lengths = (shapes: Shape3D[], dir: ViewDir) => lengthsOf(project(shapes, dir).paths);
+test("E11: a 2 in block and a 4 x 4 x 1/4 plate, from each side the bed's views use: the side the block is on shows both, the other the plate alone, and a 1 in hole in the plate is one whole circle until the block is over it", () => {
   const plate = [4, 4, 4, 4], both = [2, 2, 2, 2, 4, 4, 4, 4];
   const cases: [ViewDir, V3, V3, V3, V3][] = [ // the plate's corners, and the block's on the side the eye should be
     ["front", [0, 0, 0], [4, 0.25, 4], [1, -2, 1], [3, 0, 3]], ["back", [0, 0, 0], [4, 0.25, 4], [1, 0.25, 1], [3, 2.25, 3]],
@@ -103,12 +104,21 @@ test("E11: a 2 in block and a 4 x 4 x 1/4 plate, from each side the bed's views 
     const p = makeBox(a, b), near = makeBox(c, d), behind = makeBox(through(c), through(d));
     assert.deepEqual(lengths([p, near], dir), both, `${dir}: the block in front`);
     assert.deepEqual(lengths([p, behind], dir), plate, `${dir}: the block behind`);
-    // A 1 in hole through the plate, inside the block's outline: a circle more and nothing else.
+    // A 1 in hole through the plate, inside the block's outline: with the block behind, a circle more and nothing else;
+    // with the block over it, no circle at all.
     const o = a.map((x, i) => (i === k ? -1 : 2)) as V3, axis = [0, 0, 0].map((_, i) => (i === k ? 1 : 0)) as V3, holed = p.clone().cut(makeCylinder(0.5, 3, o, axis));
-    const l = project([holed, behind], dir), round = l.paths.filter((x) => (x.match(/L/g) ?? []).length > 1), straight = l.paths.filter((x) => (x.match(/L/g) ?? []).length === 1);
-    assert.equal(straight.length, 4, `${dir}: the plate's four edges and no edge of the block`);
-    const c1 = round.flatMap((x) => [...x.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((q) => [+q[1]!, -+q[2]!] as const)), mid = dot([2, 2, 2], EYE[dir]!.right), up = dot([2, 2, 2], EYE[dir]!.up);
-    assert.ok(c1.length > 8 && c1.every(([x, y]) => Math.abs(Math.hypot(x - mid, y - up) - 0.5) < 0.001), `${dir}: one circle, 1 in across, in the middle`);
+    const mid = dot([2, 2, 2], EYE[dir]!.right), up = dot([2, 2, 2], EYE[dir]!.up);
+    for (const [block, circles, edges, where] of [[behind, 1, plate, "behind"], [near, 0, both, "over it"]] as const) {
+      const l = project([holed, block], dir), say = `${dir}, the block ${where}`;
+      const curved = (x: string) => (x.match(/L/g) ?? []).length > 1;
+      assert.deepEqual(lengthsOf(l.paths.filter((x) => !curved(x))), edges, `${say}: the straight edges in sight and no other`);
+      // Exactly one whole circle: as long as one, all of it on the hole's rim, and with no gap on the way round.
+      const round = drawn({ paths: l.paths.filter(curved) } as ViewLines), long = round.reduce((t, [u, v]) => t + Math.hypot(v[0] - u[0], v[1] - u[1]), 0);
+      assert.ok(Math.abs(long - circles * Math.PI) < 0.01, `${say}: ${long} in of curve, where ${circles} circle of ${Math.PI} is in sight`);
+      assert.ok(round.every((s) => s.every(([x, y]) => Math.abs(Math.hypot(x - mid, y - up) - 0.5) < 0.001)), `${say}: 1 in across, in the middle`);
+      const turns = round.map(([[x, y]]) => Math.atan2(y - up, x - mid)).sort((m, n) => m - n);
+      assert.ok(turns.every((t, i) => (i ? t - turns[i - 1]! : t + 2 * Math.PI - turns.at(-1)!) < 0.1), `${say}: all the way round`);
+    }
     assert.deepEqual(wrong(project([p, near], dir), [p, near]), []);
     assert.ok(wrong(project([p, behind], dir), [p, near]).length > 0 && wrong(project([p, near], dir), [p, behind]).length > 0, "the look for ourselves tells the two apart");
   }
