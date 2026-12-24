@@ -76,11 +76,12 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const blocked = !!preview && preview === invalidHole;
   const invalidWall = preview?.kind === "shell" && !(preview.thickness > 0);
   const request = !blocked && !invalidWall && sent && (preview || drawn.some((step, i) =>
-    isReplayStep(step) || (step.kind === "flange" && !step.off && (marker === undefined || i < marker))))
+    isReplayStep(step) || (step.kind === "bought" && !step.off) || (step.kind === "flange" && !step.off && (marker === undefined || i < marker))))
     ? JSON.stringify({ design: sent, ...(marker !== undefined && !preview ? { marker } : {}) }) : "";
   const [got, setGot] = useState<ReplayAnswer | null>(null);
   const checked = useRef<{ source: object; answer: ReplayAnswer } | null>(null);
   const accepted = useRef<{ drawn: Drawn[]; answer: ReplayAnswer } | null>(null);
+  const savedFrom = useRef<{ drawn: Drawn[]; source: object } | null>(null);
   const active = useRef<Replay | null>(null);
   const restoreOnClose = useRef(false);
   const restoring = !preview && restoreOnClose.current;
@@ -112,6 +113,18 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
     // rest of the design and the effective rollback marker.
     if (!preview && next === committedDrawn && answer.replay === replay) checked.current = { source, answer };
   }
+  const committedRequest = preview && design ? JSON.stringify({ design, ...(marker !== undefined ? { marker } : {}) }) : request;
+  // A save makes a new source of the same bytes, and nothing is asked again. What was asked of the design it was saved from
+  // goes along, answered or not yet, and only while every byte of it is the saved version's.
+  if (savedFrom.current) {
+    const { drawn: next, source: from } = savedFrom.current;
+    savedFrom.current = null;
+    if (next === committedDrawn) {
+      if (replay.source === from) replay.source = source;
+      if (checked.current?.source === from && checked.current.answer.replay.request === committedRequest) checked.current = { source, answer: checked.current.answer };
+    }
+  }
+  const acceptSaved = (next: Drawn[]) => { savedFrom.current = { drawn: next, source }; };
   // An unchanged preview can become the committed answer when its exact bytes
   // still match after closing. The marker only enters the committed payload.
   if (!preview && got?.replay === replay && replay.source === source) {
@@ -149,7 +162,6 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   // One array per answer, so the view is redrawn when the solids change and not on every render.
   const current = request !== "" ? answer : null;
   const saved = checked.current?.source === source ? checked.current.answer : null;
-  const committedRequest = preview && design ? JSON.stringify({ design, ...(marker !== undefined ? { marker } : {}) }) : request;
   const committed = saved?.replay.request === committedRequest ? saved : null;
   // A broken Row or Mirror can return a partial replay. Never display that as the edited body.
   const refusedPattern = preview?.kind === "hole" && (preview.copies || preview.mirror) && current &&
@@ -182,7 +194,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const shown = useMemo<Shown[]>(() => displayedParts ? displayedParts.filter((p) => p.mesh.indices.length > 0).map((p) => ({ mesh: p.mesh, look: "raw", assembly: ASSEMBLY })) : [], [displayedParts]);
   const folded = useMemo(() => current?.parts.filter((part) => !isModelled(part) && part.mesh.indices.length > 0), [current]);
   const unverified = !preview && got?.replay === replay && !committed;
-  return { combineChoices, combineOK, combineError, parts: displayedParts ?? [], previewParts: current?.parts ?? [], error: current?.error ?? "", pending: !!request && !current, shown, folded, committed, unverified, verifiedPreview, acceptPreview, setInvalidHole };
+  return { combineChoices, combineOK, combineError, parts: displayedParts ?? [], previewParts: current?.parts ?? [], error: current?.error ?? "", pending: !!request && !current, shown, folded, committed, unverified, verifiedPreview, acceptPreview, acceptSaved, setInvalidHole };
 }
 
 const WAYS = [["away", "Away from you"], ["toward", "Toward you"], ["both", "Both ways"]] as const;
