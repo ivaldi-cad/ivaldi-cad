@@ -3,14 +3,14 @@ import { EPS } from "./drawn-common.ts";
 import { flatPattern } from "./flat.ts";
 import type { Part } from "./part.ts";
 import { Refusal } from "./refusal.ts";
-import { GERARDEN } from "./rules/gerarden.ts";
+import { activeRules } from "./rules/active.ts";
 import type { RuleSet } from "./rules/load.ts";
 import { sheetGeom, type Flange } from "./sheet.ts";
 import { STOCK } from "./stock.ts";
 import { decimal } from "./units.ts";
 
 /** Build all active flanges together. Saved-step replay must supply the built part for an earlier active drawn plate. */
-export function flangePart(base: Part, flanges: readonly Flange[], table: BendTable, rules: RuleSet = GERARDEN) {
+export function flangePart(base: Part, flanges: readonly Flange[], table: BendTable, rules: RuleSet = activeRules()) {
   const who = `"${base.name}"`;
   const stock = STOCK.get(base.stock);
   if (base.shape !== "sheet" || base.process !== "laser" || stock?.kind !== "sheet" || stock.handCut || stock.lbPerSqFt !== undefined || base.diamonds) {

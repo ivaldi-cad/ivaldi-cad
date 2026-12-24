@@ -50,7 +50,7 @@ test("plates, members and sketches share one name space, without regard to case"
 });
 
 test("a sketch's own keys: unknown ones refused by name; plane, at and toward as a plate's; points and items required", () => {
-  refused([{ ...SK1, colour: "red" }], /^"Sketch 1": a sketch has no "colour"; it takes kind, name, plane, at, toward, points, items, locks and off\.$/);
+  refused([{ ...SK1, colour: "red" }], /^"Sketch 1": a sketch has no "colour"; it takes kind, name, plane, at, toward, points, items, locks, off and file\.$/);
   refused([{ ...SK1, constraints: {} }], /^"Sketch 1": a sketch has no "constraints"; did you mean "locks"\?$/);
   refused([{ ...SK1, plane: "back" }], /^"Sketch 1": draw it on the front, top or side, not "back"\.$/);
   refused([{ ...SK1, at: [0, 0] }], /^"Sketch 1": "at" must be the sketch's origin as \[x, y, z\] inches\.$/);
