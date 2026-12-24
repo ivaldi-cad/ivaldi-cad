@@ -347,10 +347,10 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
     } else if (old.customer === HOUSE && !first) {
       throw new Refusal("This is a house template, and a save never changes one: say who it is for (the customer, the job and the item) and it is saved as their v1. Nothing was written.");
     }
-    if (first) {
-      const had = versionsOf(old.customer, old.job, old.item);
-      if (had.length) throw new Refusal(`${alreadyHas(old.item, had)} Nothing was written.`);
-    }
+    // The same first save again, after its answer was lost, is the v1 that is there: saveVersion compares the two (E22).
+    const had = first ? versionsOf(old.customer, old.job, old.item) : [];
+    const taken = had.length ? `${alreadyHas(old.item, had)} Nothing was written.` : undefined;
+    if (taken && (had.length > 1 || had[0] !== old.version)) throw new Refusal(taken);
     // Loaded here, not at the top: the command line pulls in more than serving the app needs.
     const cli = await import("@gerarden-cad/cli");
     const t = cli.describeTemplate(old.template);
@@ -360,7 +360,7 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
     o.drawn = await cli.solvedDrawing(old, o.drawn);
     let prior: ReturnType<typeof interveningRevision>;
     const a = await cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, {
-      folder: cli.designFolder(old), ...(first ? { first } : {}),
+      folder: cli.designFolder(old), ...(first ? { first, taken } : {}),
       // Asked as it is written, not before: the save waits for the kernel, and another can land meanwhile.
       onWrite: () => { if (!first) prior = interveningRevision(old); writeStarted = removing; },
     }, o.drawn, o.sizes as never, removing ? { removeParams: o.removeParams } : undefined);
@@ -373,7 +373,10 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
     if (e instanceof Refusal && !writeStarted) json(res, 400, { ok: false, refusal: e.message });
     else {
       console.error(`Ivaldi CAD server: a save failed: ${(e as Error)?.message ?? String(e)}`);
-      json(res, 500, { ok: false, refusal: removing
+      const written = (e as { notRecorded?: string } | undefined)?.notRecorded; // the design is on the disk, its job record is not
+      json(res, 500, { ok: false, refusal: written
+        ? `${written} was written, but the job record was not. Save again: that finishes the record and makes no second copy. If it keeps happening, tell Dave.`
+        : removing
         ? "The server could not confirm that the design and job record were saved."
         : "The save failed on this computer; nothing was written. Try again; if it keeps happening, tell Dave." });
     }
