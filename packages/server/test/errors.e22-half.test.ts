@@ -71,6 +71,34 @@ test("E22: a file that takes the name while a save is being written is kept, and
   assert.deepEqual(fs.readdirSync(path.dirname(v2)).filter((f) => !f.endsWith(".json")), []);
 });
 
+test("E22: a spare file a stopped save left behind is cleared by the next save once it is an hour old, and nothing else is", async () => {
+  const first = await save({ from: fresh("Spare"), first: true, drawn: [plate(20)] });
+  const dir = path.join(data, "designs", "Shop Stock", "Saving");
+  const put = (name: string, minutes: number) => { const f = path.join(dir, name), t = Date.now() / 1000 - minutes * 60; fs.writeFileSync(f, "x"); fs.utimesSync(f, t, t); return f; };
+  const old = put("0b6a4f0e-1111-4222-8333-444455556666.tmp", 61);
+  const others = [put("1b6a4f0e-1111-4222-8333-444455556666.tmp", 59), put("notes.tmp", 600), put("2b6a4f0e-1111-4222-8333-444455556666.txt", 600)];
+  await save({ from: first.o.design, drawn: [plate(24)] });
+  assert.ok(!fs.existsSync(old), "the leftover is still there");
+  for (const f of others) { assert.ok(fs.existsSync(f), `${path.basename(f)} was taken`); fs.unlinkSync(f); }
+});
+
+test("E22: a save stopped hard in the middle of the copy, on a disk with no links, leaves a damaged v2 that the next save steps over", async (t) => {
+  const first = await save({ from: fresh("Copy"), first: true, drawn: [plate(20)] });
+  const link = t.mock.method(fs, "linkSync", () => { throw Object.assign(new Error("EPERM: put in by the test"), { code: "EPERM" }); });
+  const v2 = path.join(data, "designs", "Shop Stock", "Saving", "Copy v2.json");
+  // What a hard stop leaves: half the text under the version's name.
+  const copy = t.mock.method(fs, "copyFileSync", (from: string, to: string) => { fs.writeFileSync(to, fs.readFileSync(from, "utf8").slice(0, 80)); throw new Error("EIO: put in by the test"); });
+  await save({ from: first.o.design, drawn: [plate(24)] });
+  copy.mock.restore();
+  const half = fs.readFileSync(v2, "utf8");
+  const next = await save({ from: first.o.design, drawn: [plate(24)] });
+  link.mock.restore();
+  assert.equal(next.o.version, "v3", next.o.refusal);
+  assert.equal(fs.readFileSync(v2, "utf8"), half, "the damaged file is left as it is");
+  const list = await (await fetch(`${base}/designs`)).json() as { saved?: string; cannotOpen?: true }[];
+  assert.ok(list.some((d) => d.saved?.endsWith("Copy v2.json") && d.cannotOpen), "and it is named as one that cannot be opened");
+});
+
 test("E22: a disk that cannot link files still takes a save, and still never over a file that is there", async (t) => {
   const link = t.mock.method(fs, "linkSync", () => { throw Object.assign(new Error("EPERM: put in by the test"), { code: "EPERM" }); });
   const first = await save({ from: fresh("Stick"), first: true, drawn: [plate(20)] });

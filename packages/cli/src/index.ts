@@ -345,6 +345,15 @@ function recordWritten(file: string, design: Design, fn: () => void): Backup {
   }
 }
 
+/** Takes away the spare files that stopped saves left in this folder (E22): only by the name writeNew gives them, and only an hour old, so never one another save is writing. */
+function clearSpares(folder: string): void {
+  for (const f of fs.readdirSync(folder)) {
+    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/.test(f)) continue;
+    const spare = path.join(folder, f);
+    try { if (Date.now() - fs.statSync(spare).mtimeMs > 3600000) fs.unlinkSync(spare); } catch { /* it holds no save up */ } // CAD: 1 hour in milliseconds
+  }
+}
+
 /**
  * Writes a design as a new file and reads it back. A file that is already there is never written over (HANDOFF 4.7).
  * It is written whole beside its place first, so a disk that fills up leaves no half file and does not take the name (E22).
@@ -359,6 +368,7 @@ function writeNew(file: string, design: Design, mine: () => boolean, onWrite?: (
   versionFree(design);
   onWrite?.();
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  clearSpares(path.dirname(file));
   const beside = path.join(path.dirname(file), `${randomUUID()}.tmp`);
   try {
     fs.writeFileSync(beside, text, { encoding: "utf8", flag: "wx", flush: true });
