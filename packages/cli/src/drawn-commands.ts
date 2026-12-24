@@ -82,10 +82,10 @@ function settings(words: string[]): [string, string][] {
 /** Each --hole, --slot, --notch or --corner as the design file holds it. */
 function rows(flag: string, typed: string[]): Fields[] {
   const info = ROWS[flag]!;
-  return typed.map((text) => {
+  return typed.map((text, index) => {
     const parts = text.split(",").map((p) => p.trim());
     if (parts.length > info.keys.length || parts.length < info.keys.length - info.optional) throw new Refusal(`${flag} is ${info.typed}, not "${text}".`);
-    const row: Fields = Object.fromEntries(parts.map((p, i) => [info.keys[i]!, info.keys[i] === "edge" ? p : size(`${flag} `, p)]));
+    const row: Fields = Object.fromEntries(parts.map((p, i) => [info.keys[i]!, info.keys[i] === "edge" ? p : size(`${flag} ${index + 1} ${info.keys[i] === "d" ? "diameter" : info.keys[i]}=`, p)]));
     // A slot with no radius given has round ends, as the form on screen starts one.
     if (flag === "--slot" && row.r === undefined) {
       const { w, h } = row;

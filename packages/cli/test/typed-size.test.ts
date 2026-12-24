@@ -76,3 +76,10 @@ test("List help and refusals show how to quote an expression", async () => {
   assert.equal(bad.exit, 2);
   for (const r of [help, bad]) assert.match(r.text, /quotes.*"10 \/ 3"/i);
 });
+
+test("A repeated hole flag identifies the refused hole and dimension", async () => {
+  const file = await blank("Holes");
+  const r = await run(["plate", file, "add", "Top", "stock=plate 1/4", "w=12", "h=8", "at=0,0,0", "--hole", "2,2,0.25", "--hole", "3,2,0.25001", ...who]);
+  assert.equal(r.exit, 2);
+  assert.match(r.text, /hole 2 (size|diameter)=0\.25001 has too many decimal places/i);
+});
