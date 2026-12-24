@@ -1,0 +1,144 @@
+// Run by smoke-update.ps1 with an installed version's own Node, as the new Windows user:
+//   node.exe smoke-update.mjs <phase> <address the firewall must block> <launcher> <its port> <its data folder> [<the test copy's launcher>]
+// set     saves a design and changes the settings on screen
+// check   every setting is as it was left, and every saved design opens
+// more    the same, then saves a second version and makes its shop files, all on screen
+// broken  nothing starts
+// beside  the real copy and the test copy open at once, each with its own designs and settings
+// Edge keeps one profile between phases, as a person's browser does: the screen keeps its settings there.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { chromium } from "playwright";
+import { EDGE, nodeIsBlocked, start } from "./smoke-app.mjs";
+
+const [phase, blocked, launcher, port, data, testLauncher] = process.argv.slice(2);
+await nodeIsBlocked(blocked);
+
+if (phase === "broken") {
+  const running = start(launcher);
+  try { await assert.rejects(running.said, (error) => { console.log(`Nothing starts, as meant: ${error.message}`); return /The launcher stopped/.test(error.message); }); } finally { await running.stop(); }
+  process.exit();
+}
+
+const edge = await chromium.launchPersistentContext(path.join(import.meta.dirname, "edge"), { ...EDGE, serviceWorkers: "block", viewport: { width: 1400, height: 900 } });
+
+/** Opens the copy on its own port, from its own .env, and gives its page to `use`. `outside` is a PORT set for the whole computer. */
+async function open(copy, use, outside) {
+  const running = start(copy, outside);
+  try {
+    const { url, reopened } = await running.said;
+    assert.equal(reopened, false);
+    const page = await edge.newPage(), external = [];
+    page.on("request", (request) => { if (/^(https?|wss?):/.test(request.url()) && new URL(request.url()).origin !== url) external.push(request.url()); });
+    assert.ok((await page.goto(url)).ok());
+    await page.locator(".badge").waitFor();
+    await use(page, url);
+    assert.deepEqual(external, [], "the page asked for something outside this computer");
+    await page.close();
+  } finally { await running.stop(); }
+}
+
+const parameters = (page) => page.locator("nav.tabs button", { hasText: /^Parameters/ }).click();
+// The button, not the ? key: with single-letter keys off, that key is off too.
+const keysPanel = (page) => page.getByRole("button", { name: "Keys", exact: true }).click();
+const letterKeys = (page) => page.getByLabel("Single-letter keys");
+
+async function save(page, version, fields) {
+  await parameters(page);
+  for (const [label, text] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(text);
+  await page.getByRole("button", { name: /^Save as/ }).click();
+  await page.locator(".saved", { hasText: new RegExp(`^Saved ${version} `) }).waitFor();
+}
+
+async function settingsAreKept(page, url) {
+  assert.equal(new URL(url).port, port, "the port in the person's .env");
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+  await parameters(page);
+  assert.equal(await page.getByLabel("Your name", { exact: true }).inputValue(), "Installer test");
+  await keysPanel(page);
+  assert.equal(await letterKeys(page).isChecked(), false);
+  await keysPanel(page);
+  console.log("Kept: the dark look, single-letter keys off, your name, and the port in .env.");
+}
+
+/** Opens every saved design by its name. One a newer version saved is named, with why it does not open, and left alone. */
+async function everyDesignOpens(page) {
+  const designs = path.join(data, "designs");
+  const files = fs.readdirSync(designs, { recursive: true }).filter((file) => file.endsWith(".json")).map((file) => JSON.parse(fs.readFileSync(path.join(designs, file), "utf8")));
+  const select = page.getByLabel("Design", { exact: true });
+  for (const design of files) {
+    if (design.schema.endsWith("@1")) {
+      const name = `${design.customer}: ${design.item} ${design.version} (saved)`;
+      await select.selectOption({ label: name });
+      await page.waitForFunction((size) => document.querySelector('select[aria-label="Size"]')?.value === size, design.params.size);
+      console.log(`Opened "${name}", ${design.params.size}.`);
+    } else {
+      const option = select.locator("option", { hasText: `${design.item} ${design.version} (cannot be opened here: it was saved by a newer Ivaldi CAD)` });
+      assert.equal(await option.isDisabled(), true);
+      console.log(`Refused in words: "${await option.textContent()}".`);
+    }
+  }
+  assert.ok(files.length > 0);
+}
+
+try {
+  if (phase === "set") {
+    await open(launcher, async (page) => {
+      await page.getByLabel("Design", { exact: true }).selectOption({ label: "Platform bed, king (house template)" });
+      await parameters(page);
+      await page.getByLabel("Size", { exact: true }).selectOption("queen");
+      await save(page, "v1", { Customer: "Installer test", Job: "Smoke", Item: "Sample bed", "Your name": "Installer test", Why: "Check an update keeps designs" });
+      await page.getByRole("button", { name: "Dark", exact: true }).click();
+      await keysPanel(page);
+      await letterKeys(page).uncheck();
+    });
+  }
+  if (phase === "beside") {
+    await open(launcher, async (page, url) => {
+      await open(testLauncher, async (copy, testUrl) => {
+        assert.equal(new URL(url).port, port);
+        assert.equal(new URL(testUrl).port, "5179");
+        assert.match(await copy.title(), /TEST COPY/);
+        // Really on the screen, in red, with the whole app above it.
+        assert.deepEqual(await copy.getByText("This is the TEST COPY.").evaluate((strip) => {
+          const { top, bottom, width } = strip.getBoundingClientRect();
+          return [bottom <= innerHeight, width === innerWidth, getComputedStyle(strip).backgroundColor, document.querySelector("#root").getBoundingClientRect().bottom <= top, document.documentElement.scrollHeight <= innerHeight];
+        }), [true, true, "rgb(176, 0, 32)", true, true]);
+        assert.doesNotMatch(await page.title(), /TEST/);
+        assert.equal(await copy.locator("html").getAttribute("data-theme"), "light", "the test copy has its own settings");
+        assert.equal(await copy.getByLabel("Design", { exact: true }).locator("option", { hasText: "(saved)" }).count(), 0, "the test copy shows none of the real designs");
+        await copy.getByLabel("Design", { exact: true }).selectOption({ label: "Platform bed, king (house template)" });
+        await parameters(copy);
+        await copy.getByLabel("Size", { exact: true }).selectOption("queen");
+        await save(copy, "v1", { Customer: "Test copy", Job: "Smoke", Item: "Test bed", "Your name": "Tester", Why: "Only in the test copy" });
+        assert.ok(fs.existsSync(path.join(process.env.LOCALAPPDATA, "Ivaldi CAD Test", "data", "designs", "Test copy", "Smoke", "Test bed v1.json")));
+        await page.reload();
+        await page.locator(".badge").waitFor();
+        assert.equal(await page.getByLabel("Design", { exact: true }).locator("option", { hasText: "Test bed" }).count(), 0);
+        await settingsAreKept(page, url);
+        console.log(`Both open at once: ${url} and ${testUrl}, the second named as the test copy, with PORT=5178 set for the whole computer.`);
+      }, 5178);
+    });
+  }
+  if (phase === "check" || phase === "set") await open(launcher, async (page, url) => { await settingsAreKept(page, url); await everyDesignOpens(page); });
+  if (phase === "more") {
+    await open(launcher, async (page, url) => {
+      await settingsAreKept(page, url);
+      await everyDesignOpens(page);
+      await page.getByLabel("Design", { exact: true }).selectOption({ label: "Installer test: Sample bed v1 (saved)" });
+      await parameters(page);
+      await page.getByLabel("Size", { exact: true }).selectOption("king");
+      await save(page, "v2", { Why: "Saved by the newer version" });
+      await page.locator("[data-shop]").click();
+      const shop = page.getByLabel("Shop files", { exact: true });
+      await shop.getByLabel("Why", { exact: true }).fill("Check the installed app makes them with no network");
+      await shop.getByRole("button", { name: "Make them" }).click();
+      await shop.locator(".made, .refusal").waitFor({ timeout: 120000 });
+      assert.equal(await shop.locator(".refusal").count(), 0, await shop.innerText());
+      const made = fs.readdirSync(path.join(data, "shop"), { recursive: true });
+      for (const kind of [/\.pdf$/, /\.dxf$/, /\.csv$/, /\.step$/]) assert.ok(made.some((file) => kind.test(file)), `No ${kind} in ${made.join(", ")}`);
+      console.log(`Made ${made.length} shop files with no network.`);
+    });
+  }
+} finally { await edge.close(); }

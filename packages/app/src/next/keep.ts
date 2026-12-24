@@ -23,12 +23,11 @@ export interface Kept {
 export const HOME = { folded: false, tree: true, glance: true, wide: null, at: {} } as const;
 export const START: Kept = { ...HOME, look: "auto", row: "Solid", help: false, page: null };
 
-const KEY = "ivaldi.next";
 const isPlace = (p: unknown): p is Place => Number.isFinite((p as Place)?.x) && Number.isFinite((p as Place)?.y);
 
 export function readKept(): Kept {
   let was: Partial<Record<keyof Kept, unknown>> = {};
-  try { was = (JSON.parse(store(KEY) ?? "{}") as typeof was) ?? {}; } catch { /* not ours to read: start afresh */ }
+  try { was = (JSON.parse(store("ivaldi.next") || "{}") as typeof was) ?? {}; } catch { /* not ours to read: start afresh */ }
   const yes = (k: "folded" | "tree" | "glance" | "help") => (typeof was[k] === "boolean" ? was[k] as boolean : START[k]);
   const at = Object.fromEntries((["tree", "panel", "glance", "help"] as const).flatMap((id) => { const p = (was.at as Kept["at"] | undefined)?.[id]; return isPlace(p) ? [[id, { x: p.x, y: p.y }]] : []; }));
   return {
@@ -43,5 +42,5 @@ export function readKept(): Kept {
 /** False when the browser did not keep it, so the screen can say so (E58: a setting is never lost in silence). */
 export function writeKept(k: Kept): boolean {
   const text = JSON.stringify(k);
-  return store(KEY, text) === text;
+  return store("ivaldi.next", text) === text;
 }

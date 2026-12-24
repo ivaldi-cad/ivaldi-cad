@@ -4,7 +4,10 @@
 @font-face { font-family: "Ivaldi Barlow"; font-weight: 400; src: url("./Barlow-Regular.ttf"); }
 @font-face { font-family: "Ivaldi Barlow"; font-weight: 600; src: url("./Barlow-SemiBold.ttf"); }
 
-:root:has(.app.next), :root:has(.app.next) :is(body, #root) { height: 100%; margin: 0; overflow: hidden; }
+:root:has(.app.next), :root:has(.app.next) body { height: 100%; margin: 0; overflow: hidden; }
+:root:has(.app.next) body { display: flex; flex-direction: column; } :root:has(.app.next) #root { flex: 1; min-height: 0; }
+/* The test copy's strip (packages/desktop/copies.mjs) keeps its look and its place here: its own rules are in style.css, which sleeps while this screen is open. */
+:root:has(.app.next) #test-copy { background: #b00020; color: #fff; font: 600 13px/26px system-ui; text-align: center; }
 
 /* The one thing the old screen shows of this one: the button that opens it, in words where there is room. A phone keeps the header it had. */
 header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0 9px; } @media (max-width: 1199px) { & span { display: none; } } @media (max-width: 679px) { display: none; } }
@@ -17,7 +20,7 @@ header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0
   --ink: #1F2933; --mute: #52606D; --soon: #5C6873; --pane: #fffffffa; --solid: #fff; --line: #CBD5DC; --edge: #7F8C98; --hover: #EEF3F6; --tint: #DDF3FB; --ontint: #075673; --deep: #0B7199;
   --go: #0B7199; --gohov: #075673; --ongo: #fff; --acc: #0B7199; --live: #15A6D3; --ring: #0B7199; --field: #fff; --pass: #2A7230; --fail: #B3261E; --failbg: #FCEDEB; --cubef: #ffffffee; --cubel: #74818D; --jobbg: #E3E9ED; --case: #ffffffb3;
   --ground: radial-gradient(ellipse 60vw 58vh at var(--cx, 50%) var(--cy, 50%), #F1F5F7 0, #DFE7EC 60%, #C9D4DB 100%); --shade: 0 10px 28px rgba(31, 41, 51, .16), 0 1px 3px rgba(31, 41, 51, .12);
-  color-scheme: light; position: fixed; inset: 0; background: var(--solid); color: var(--ink); font: 15px/1.42 var(--sans);
+  color-scheme: light; position: relative; height: 100%; background: var(--solid); color: var(--ink); font: 15px/1.42 var(--sans);
 
   &[data-look="dark"] {
     --ink: #EEF3F6; --mute: #AEBBC6; --soon: #9AA8B4; --pane: #181d22f5; --solid: #181D22; --line: #38424C; --edge: #7B8794; --hover: #262E36; --tint: #0B4F67; --ontint: #F2FBFF; --deep: #5CCBEC;
@@ -28,9 +31,9 @@ header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0
   & * { box-sizing: border-box; }
   & [hidden] { display: none !important; }
 
-  /* The one 3D view, now the whole window. The old screen's parts wait behind it. */
+  /* The one 3D view, now the whole of the app's box: the window, less the strip a test copy has under it. The old screen's parts wait behind it. */
   > :not(main, .nx), main > :not(.view-layout), .flat-tools, .flat-panel, .view > :not(canvas, .dim) { display: none; }
-  .view { position: fixed; inset: 0; background: var(--ground); user-select: none; }
+  .view { position: absolute; inset: 0; background: var(--ground); user-select: none; }
   .view canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
   .view canvas:focus { outline: 0; }
   .view canvas:focus-visible { outline: 3px solid var(--ring); outline-offset: -3px; }
