@@ -19,6 +19,8 @@
 //
 // World frame: X along the table (0 at the left end of the top), Y across (0 at the front), Z up, floor at 0.
 import { v } from "../constants.ts";
+import { asSize, stickWords } from "../rules/words.ts";
+import { live } from "../rules/active.ts";
 import { decimal, fraction, IN_PER_FT } from "../units.ts";
 import { Refusal, type Build } from "../design.ts";
 import { type Box, type EndCut, type Finish, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
@@ -38,7 +40,7 @@ export const FINISHES: Finish[] = [...HOUSE_FINISHES, "powder-coat"];
 /** A leg table's top is a butcher block (Leg tables 3), in any wood offered (DECISIONS 2026-12-11); slabs are not offered on it. */
 export const TOP_WOODS = ALL_TOPS.filter(isButcherBlock);
 /** 1-1/2 by default (R17), 2 or 3 as an option (Leg tables 3). */
-export const TOP_TS = [v("TOP_T"), ...THICK_TOPS] as const;
+export const topTs = (): readonly number[] => [v("TOP_T"), ...THICK_TOPS];
 
 /** Each kind's size (tables.md) and lower level (Leg tables 4). */
 export const KIND_DEFAULTS: Readonly<Record<Kind, { L: number; D: number; H: number; lower: Lower }>> = {
@@ -48,10 +50,12 @@ export const KIND_DEFAULTS: Readonly<Record<Kind, { L: number; D: number; H: num
 };
 const LOW_Z = 1.5; // Leg tables 6: the low frame's bottom 1-1/2 off the floor, as an earlier table
 const STRETCHER_Z = 6; // Leg tables 7: 6 off the floor
-const MAX_SPAN = v("LT_MAX_SPAN"); // Leg tables 2: no open span along a sofa table's frame over 60 (an earlier 114 took one middle cross rail)
-const GUSSET_PITCH = v("LT_GUSSET_PITCH"); // Leg tables 3: about one gusset per 2 ft of rail on a sofa table
-const PLAY = v("FLOOR_END_PLAY"); // R42 (Brandon 18 Nov): 1/4 off the walls at each end
-const UNDER = v("FLOOR_DEPTH_UNDER"); // R42 (Brandon 18 Nov): 1/8 under the depth between the walls
+const maxSpan = () => v("LT_MAX_SPAN"); // Leg tables 2: no open span along a sofa table's frame over 60 (an earlier 114 took one middle cross rail)
+const gussetPitch = () => v("LT_GUSSET_PITCH"); // Leg tables 3: about one gusset per 2 ft of rail on a sofa table
+/** The longest top: its long rails cut whole from a stick, the overhang past them at both ends. */
+const maxL = () => v("STICK_LENGTH") + 2 * v("TOP_OVERHANG");
+const play = () => v("FLOOR_END_PLAY"); // R42 (Brandon 18 Nov): 1/4 off the walls at each end
+const under = () => v("FLOOR_DEPTH_UNDER"); // R42 (Brandon 18 Nov): 1/8 under the depth between the walls
 
 export interface Params {
   kind: Kind; L: number; D: number; H: number; legs: (typeof LEGS)[number];
@@ -60,18 +64,18 @@ export interface Params {
 }
 
 /** Each setting's house range, shown by "ivaldi templates": every limit is one the build holds it to. */
-export const LIMITS: Readonly<Record<string, string>> = {
+export const LIMITS: Readonly<Record<string, string>> = live(() => ({
   kind: "coffee (48 x 24 x 18, a wood shelf), end (24 x 24 x 21-1/2, no lower level) or sofa (120 x 16 x 35, a spine stretcher); it sets the defaults",
-  L: `the top's length, at least D; at most 290 (the frame's long rails are cut whole from a 24 ft stick, R16); on a coffee or end table the frame's open span stays ${MAX_SPAN} or under (a longer table is a sofa table, which takes cross rails)`,
+  L: `the top's length, at least D; at most ${asSize(maxL())} (the frame's long rails are cut whole from a ${stickWords()}, R16); on a coffee or end table the frame's open span stays ${maxSpan()} or under (a longer table is a sofa table, which takes cross rails)`,
   D: "the top's depth, at most L; deep enough for the gussets on the short rails (R17) and the lower level between the legs",
-  H: "floor to the top of the top; tall enough for the lower level under the frame, and the legs cut whole from a 24 ft stick (R16)",
+  H: `floor to the top of the top; tall enough for the lower level under the frame, and the legs cut whole from a ${stickWords()} (R16)`,
   legs: "2x2 (R1) or 1.5x1.5 legs and frame, the 1-1/2 on coffee and end tables only (standards 1.1, small tables)",
-  top_t: "1-1/2 (R17), or 2 or 3 (an approved option)",
+  top_t: `${asSize(v("TOP_T"))} (R17), or ${THICK_TOPS.join(" or ")} (an approved option)`,
   lower: "none, shelf (a butcher block of the top's wood in a low frame), stretcher (a spine stretcher) or steel (a 16 ga shelf on ledgers, R42)",
   low_z: "the low frame's bottom off the floor, with a shelf (wood or steel) only; 0 or more, and the shelf under the top frame",
   stretcher_z: "the stretcher's bottom off the floor, with the stretcher only; 0 or more, and under the top frame",
   color: "the powder coat's colour by name, with finish powder-coat",
-};
+}));
 
 /** What a setting left out becomes, for a kind. */
 export function defaults(kind: Kind = "coffee"): Omit<Params, "color"> {
@@ -113,7 +117,7 @@ export function readParams(p: Record<string, unknown>): Params {
     throw new Refusal(`A leg table's top is a butcher block (Dave 2026-12-11, "Leg tables 3"). Pick its wood: ${TOP_WOODS.join(", ")}; its thickness is "top_t".`);
   }
   const top_t = p.top_t ?? d.top_t;
-  if (typeof top_t !== "number" || !(TOP_TS as readonly number[]).includes(top_t)) throw new Refusal(`"top_t" is the top's thickness: 1-1/2, 2 or 3 (R17).`);
+  if (typeof top_t !== "number" || !topTs().includes(top_t)) throw new Refusal(`"top_t" is the top's thickness: ${asSize(v("TOP_T"))}, ${THICK_TOPS.join(" or ")} (R17).`);
   const lower = p.lower ?? d.lower;
   if (typeof lower !== "string" || !(LOWERS as readonly string[]).includes(lower)) throw new Refusal(`Pick the lower level: ${LOWERS.join(", ").replace(/, (?=[^,]*$)/, " or ")}.`);
   const shelf = lower === "shelf" || lower === "steel";
@@ -167,16 +171,16 @@ export function build(params: Record<string, unknown>): Build {
 
   // ---- refusals, in plain words
   if (L < D) throw new Refusal(`L is the long side, along the grain of the top (R48): this top is ${fraction(D)}" deep and only ${fraction(L)}" long. Swap them.`);
-  if (L > v("STICK_LENGTH") + 2 * over) throw new Refusal(`The table can be at most ${fraction(v("STICK_LENGTH") + 2 * over)}" long: the frame's long rails are cut whole from a 24 ft stick (R16).`);
-  if (legLen > v("STICK_LENGTH")) throw new Refusal(`The legs would be ${fraction(legLen)}", longer than a 24 ft stick (R16).`);
+  if (L > maxL()) throw new Refusal(`The table can be at most ${asSize(maxL())}" long: the frame's long rails are cut whole from a ${stickWords()} (R16).`);
+  if (legLen > v("STICK_LENGTH")) throw new Refusal(`The legs would be ${fraction(legLen)}", longer than a ${stickWords()} (R16).`);
   if (legLen <= 0) throw new Refusal(`At ${fraction(H)}" the table is too low for its ${fraction(tt)}" top and ${fraction(fh)}" frame.`);
   const inner = Lf - 2 * fw; // the frame's open length, between the short rails
-  if (kind !== "sofa" && inner > MAX_SPAN + 1e-9) {
-    throw new Refusal(`A ${kind} table this long leaves ${fraction(inner)}" open along its frame, over ${MAX_SPAN}": cross rails keep the span ${MAX_SPAN} or under on a sofa table only (Dave 2026-12-11, "Leg tables 2"). Make it a sofa table, or shorter, or ask Dave.`);
+  if (kind !== "sofa" && inner > maxSpan() + 1e-9) {
+    throw new Refusal(`A ${kind} table this long leaves ${fraction(inner)}" open along its frame, over ${maxSpan()}": cross rails keep the span ${maxSpan()} or under on a sofa table only (Dave 2026-12-11, "Leg tables 2"). Make it a sofa table, or shorter, or ask Dave.`);
   }
   // Cross rails (sofa): the fewest that leave every open span 60 or under.
   let nCross = 0;
-  if (kind === "sofa") while ((inner - nCross * fw) / (nCross + 1) > MAX_SPAN + 1e-9) nCross++;
+  if (kind === "sofa") while ((inner - nCross * fw) / (nCross + 1) > maxSpan() + 1e-9) nCross++;
   const bay = (inner - nCross * fw) / (nCross + 1);
   const crossX = Array.from({ length: nCross }, (_, i) => x0 + fw + bay * (i + 1) + fw * i + fw / 2);
   // The lower level must sit under the frame, at or above the floor.
@@ -208,7 +212,7 @@ export function build(params: Record<string, unknown>): Build {
     return [a, a + bay];
   });
   const longAt = kind === "sofa"
-    ? longSpans.flatMap(([a, b]) => spaced(a, b, Math.ceil((b - a) / GUSSET_PITCH - 1e-9)))
+    ? longSpans.flatMap(([a, b]) => spaced(a, b, Math.ceil((b - a) / gussetPitch() - 1e-9)))
     : spaced(x0 + fw, x1 - fw, 3);
   const shortAt = spaced(y0 + fw, y1 - fw, 2);
   // They must fit: none over another, none past its span.
@@ -256,7 +260,7 @@ export function build(params: Record<string, unknown>): Build {
   // Cross rails (sofa): 2x1 on edge between the long rails, flush with the frame's top, 90/90.
   crossX.forEach((xc, i) => {
     linear(`frame.cross.${i + 1}`, "Frame", `${fz} Cross Rail ${i + 1} ${decimal(Df - 2 * fw)}`, frameStock, [xc - fw / 2, xc + fw / 2, y0 + fw, y1 - fw, zf, zTop], AX.y, AX.z, [SQ, SQ],
-      `Cross rail inside the top frame, on edge, flush with its top: no open span over ${MAX_SPAN} (as an earlier sofa table)`);
+      `Cross rail inside the top frame, on edge, flush with its top: no open span over ${maxSpan()} (as an earlier sofa table)`);
   });
 
   // ---- the top (R17, R31, R48): butcher block, 1 in over the frame all round, grain along its length, edges eased 1/8
@@ -301,7 +305,7 @@ export function build(params: Record<string, unknown>): Build {
     linear("low.rail.right", LOWER, `${lz} Low Rail Right ${decimal(yb - yf)}`, lowStock, [x1 - s, x1, yf, yb, lz0, lowTop], AX.y, neg(AX.x), [SQ, SQ], LOW_WHERE);
     // The shelf (R42, Brandon 18 Nov): 1/8 under the depth between the legs, its front edge at the front legs' inside face (as the
     // case goods place theirs, on the face frame); 1/4 off the legs at each end. It fits between the legs, never notched (R42a).
-    const sw = wr - wl - 2 * PLAY, sd = yb - yf - UNDER;
+    const sw = wr - wl - 2 * play(), sd = yb - yf - under();
     const steelShelf = P.lower === "steel";
     // A wood shelf sits on the ledgers, their tops flush with the low frame's top (as the case goods' plank floor on the bottom
     // rails); a steel shelf's top is flush with the low frame's top, the ledgers under it (as the case goods' 16 ga floor).
@@ -310,13 +314,13 @@ export function build(params: Record<string, unknown>): Build {
       const sp: SheetPart = {
         id: id(), shape: "sheet", role: "shelf.low", assembly: LOWER, name: `16ga Shelf ${decimal(sw)}x${decimal(sd)}`, laser: "Shelf", stock: "sheet 16ga", process: "laser", ...steel,
         where: "Lower shelf, 16 ga, welded on four angle ledgers, its top flush with the low frame (R42)", w: sw, h: sd, r: 0,
-        place: boxFrame([wl + PLAY, wr - PLAY, yf, yf + sd, ledgerTop, lowTop], AX.x, AX.y), holes: [], notches: [],
+        place: boxFrame([wl + play(), wr - play(), yf, yf + sd, ledgerTop, lowTop], AX.x, AX.y), holes: [], notches: [],
       };
       parts.push(sp);
     } else {
       const wood = stock(P.top_wood);
       // Its grain along its longer side (R48: along the length, as a case's top deeper than wide, DECISIONS 2026-12-08).
-      const b: Box = [wl + PLAY, wr - PLAY, yf, yf + sd, ledgerTop, ledgerTop + shelfT];
+      const b: Box = [wl + play(), wr - play(), yf, yf + sd, ledgerTop, ledgerTop + shelfT];
       const deep = sd > sw;
       const sp: PanelPart = {
         id: id(), shape: "panel", role: "shelf.low", assembly: LOWER, name: `${wood.label} Shelf ${decimal(sw)}x${decimal(sd)}x${decimal(shelfT)}`,
@@ -341,7 +345,7 @@ export function build(params: Record<string, unknown>): Build {
       linear(`ledger.low.${k}`, LOWER, `${LEDGER} ${word} ${decimal(longLen)}`, "angle 1x1x1/8", [wl + ls, wr - ls, ay0, ay0 + A, ledgerTop - A, ledgerTop], along, up, [SQ, SQ],
         "Shelf ledger, under the front and back edges, welded to the low rail, 2 short of the space between the legs (R42)");
     }
-    notes.push(`Lower shelf: ${steelShelf ? "16 ga steel, welded" : `${stock(P.top_wood).label} ${fraction(shelfT)}`} ${fraction(sw)} x ${fraction(sd)} (1/4 off the legs at each end, 1/8 under the ${fraction(yb - yf)} between the legs, R42), `
+    notes.push(`Lower shelf: ${steelShelf ? "16 ga steel, welded" : `${stock(P.top_wood).label} ${fraction(shelfT)}`} ${fraction(sw)} x ${fraction(sd)} (${asSize(play())} off the legs at each end, ${asSize(under())} under the ${fraction(yb - yf)} between the legs, R42), `
       + `on four 1x1x1/8 angle ledgers (${fraction(longLen)} front and back, ${fraction(endLen)} at the ends) in a low ${lz} frame ${fraction(P.low_z)} off the floor.`);
   }
   if (P.lower === "stretcher") {
@@ -370,9 +374,9 @@ export function build(params: Record<string, unknown>): Build {
   notes.unshift(
     `${name} ${fraction(L)} x ${fraction(D)} x ${fraction(H)}: ${top.label} top ${fraction(tt)}, 1" over the frame all round, edges eased 1/8, grain along the length; `
       + `${sz} legs ${fraction(legLen)} under a ${fraction(Lf)} x ${fraction(Df)} ${fz} frame on edge, mitred 45/45. Steel: ${P.color ? `${P.color} powder coat` : P.finish}.`,
-    `${nGussets} gussets: ${longAt.length} on each long rail${kind === "sofa" ? ` (one per ${fraction(GUSSET_PITCH / IN_PER_FT)} ft, rounded up in each open span)` : ""}, ${shortAt.length} on each short rail; ${v("GUSSET_SCREWS") * nGussets} GRK 1-1/4 screws.`,
+    `${nGussets} gussets: ${longAt.length} on each long rail${kind === "sofa" ? ` (one per ${fraction(gussetPitch() / IN_PER_FT)} ft, rounded up in each open span)` : ""}, ${shortAt.length} on each short rail; ${v("GUSSET_SCREWS") * nGussets} GRK 1-1/4 screws.`,
   );
-  if (nCross) notes.push(`${nCross} cross rail${nCross === 1 ? "" : "s"} inside the frame: ${nCross + 1} open spans of ${fraction(bay)} (none over ${MAX_SPAN}).`);
+  if (nCross) notes.push(`${nCross} cross rail${nCross === 1 ? "" : "s"} inside the frame: ${nCross + 1} open spans of ${fraction(bay)} (none over ${maxSpan()}).`);
   if (P.lower === "stretcher") notes.push(`Spine stretcher ${fraction(P.stretcher_z)} off the floor: end rails ${fraction(yb - yf)}, spine ${fraction(wr - wl)}.`);
   return { parts, notes };
 }

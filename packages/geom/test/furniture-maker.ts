@@ -40,7 +40,7 @@ export function makers(seed: number) {
 
   const CASE = caseGoods as unknown as {
     frameMath: (W: number, D: number, H: number) => { ix0: number; ix1: number; zb: number; zt: number };
-    MAX_DRAWER_BAY: number; MAX_D_STRAPPED_SIDES: number; MIN_DRAWER_D: number; MAX_DRAWER_D: number;
+    maxDrawerBay: () => number; maxDStrappedSides: () => number; minDrawerD: () => number; maxDrawerD: () => number;
     FINISHES: readonly string[]; PANEL_WOODS: readonly string[]; TOP_WOODS: readonly string[];
   };
   const SINK = { w: 21.1, d: 13.75, h: 7.25, cutout: [17.75, 12.75], y: 10.5, faucet: { holes: 3, d: 1.375, spread: 8 }, about: "front overflow, no faucet hole" };
@@ -49,7 +49,7 @@ export function makers(seed: number) {
   function aCase(): Record<string, unknown> {
     const W = between(18, 96), H = between(16, 72);
     const drawersWanted = chance(0.6);
-    const D = drawersWanted ? between(Math.ceil(CASE.MIN_DRAWER_D * 16) / 16, Math.floor(CASE.MAX_DRAWER_D * 16) / 16) : between(10, 30);
+    const D = drawersWanted ? between(Math.ceil(CASE.minDrawerD() * 16) / 16, Math.floor(CASE.maxDrawerD() * 16) / 16) : between(10, 30);
     let f; try { f = CASE.frameMath(W, D, H); } catch { return { W, D, H, back: "closed", bays: [{ w: 1 }] }; }
     const span = f.ix1 - f.ix0, open = f.zt - f.zb;
     const n = 1 + Math.floor(rnd() * Math.min(4, Math.max(1, Math.floor(span / 12))));
@@ -58,7 +58,7 @@ export function makers(seed: number) {
     const bays = ws.map((w) => {
       const bay: Record<string, unknown> = { w };
       const kind = pick(drawersWanted ? ["drawers", "drawers", "door", "open"] : ["door", "door", "open", "sink"]);
-      if (kind === "drawers" && w <= CASE.MAX_DRAWER_BAY) {
+      if (kind === "drawers" && w <= CASE.maxDrawerBay()) {
         const k = 1 + Math.floor(rnd() * Math.max(1, Math.min(5, Math.floor(open / 6))));
         const need = open + 0.5 * k - 1 * (k - 1);
         // R37: the top face 6-1/2 to 7-1/2, the rest no shorter than the one above (shortest on top).
@@ -82,7 +82,7 @@ export function makers(seed: number) {
     });
     const p: Record<string, unknown> = {
       W, D, H, back, bays, finish: pick(CASE.FINISHES), panel_wood: pick(CASE.PANEL_WOODS),
-      side_panels: D > CASE.MAX_D_STRAPPED_SIDES ? "mesh" : pick(["wood", "wood", "mesh", "hrpo"]),
+      side_panels: D > CASE.maxDStrappedSides() ? "mesh" : pick(["wood", "wood", "mesh", "hrpo"]),
     };
     // A top of the panel wood (R17): its ids start with the wood's ("red oak 3/4", "red oak butcher block 1.5").
     if (chance(0.5)) p.top_wood = pick(CASE.TOP_WOODS.filter((t) => t.startsWith(String(p.panel_wood).replace(/ 3\/4$/, " "))));

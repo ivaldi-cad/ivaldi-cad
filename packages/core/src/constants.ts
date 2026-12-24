@@ -3,6 +3,7 @@
 // browser, so each entry carries value, unit and rule only. Where each number came from and when is in
 // rules/gerarden.sources.json, which Node code reads through rules/provenance.ts and the app never sees.
 // Tests pin the numbers as literals in the test files, never by reading this file (HANDOFF 8.3).
+import { activeRules, live } from "./rules/active.ts";
 import { GERARDEN, type GerardenKey } from "./rules/gerarden.ts";
 
 export interface Constant { readonly value: number; readonly unit: string; readonly rule: string }
@@ -13,8 +14,10 @@ export const C = Object.freeze(Object.fromEntries(GERARDEN.keys().map((k) => {
   return [k, Object.freeze({ value, unit, rule })];
 }))) as { readonly [K in GerardenKey]: Constant };
 
-/** Shorthand for a constant's value. */
-export const v = (k: GerardenKey): number => C[k].value;
+/** A shop number of the rules that are on (rules/active.ts). C above stays the built-in set's own table. */
+export const v = (k: GerardenKey): number => activeRules().num(k);
 
+/** The slides' own lengths (R15), short to long: what is made, not a rule of the shop. */
+export const SLIDE_SIZES: readonly number[] = [12, 15, 18, 21]; // CAD: the lengths the slides are made in
 /** The Blum slides the shop buys (R15), each with the length of the mount blank its slide plates are cut from (R16). */
-export const SLIDE_BLANKS: Readonly<Record<number, number>> = { 12: v("SLIDE_BLANK_12"), 15: v("SLIDE_BLANK_15"), 18: v("SLIDE_BLANK_18"), 21: v("SLIDE_BLANK_21") };
+export const SLIDE_BLANKS: Readonly<Record<number, number>> = live(() => ({ 12: v("SLIDE_BLANK_12"), 15: v("SLIDE_BLANK_15"), 18: v("SLIDE_BLANK_18"), 21: v("SLIDE_BLANK_21") }));

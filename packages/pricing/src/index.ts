@@ -11,7 +11,7 @@
 // as zero, and a rate marked placeholder marks every total it reaches.
 import fs from "node:fs";
 import path from "node:path";
-import { FINISH_WORDS, activeSolids, buildDesign, fraction, planSticks, sawnLength, solidsNotInText, stickLength, stock, v, weight, type Design, type Part } from "@gerarden-cad/core";
+import { FINISH_WORDS, activeBought, activeSolids, buildDesign, fraction, planSticks, sawnLength, solidsNotInText, stickLength, stock, v, weight, type Design, type Part } from "@gerarden-cad/core";
 
 export interface Rate { value: number; unit: string; date: string; source: string; placeholder: boolean }
 export interface Rates { about?: string; rates: Record<string, Rate> }
@@ -62,8 +62,8 @@ export interface Priced {
 
 const NO_FINISH_WORK = new Set(["raw", "pine-raw"]);
 
-/** notPriced: the solids a caller with the kernel found; without one, those the drawn steps leave. */
-export function priceDesign(design: Design, rates: Rates = loadRates(), notPriced: string[] = activeSolids(design.drawn)): Priced {
+/** notPriced: the solids a caller with the kernel found; without one, those the drawn steps leave, and the bought parts, which have no rate. */
+export function priceDesign(design: Design, rates: Rates = loadRates(), notPriced: string[] = [...activeSolids(design.drawn), ...activeBought(design.drawn).map((b) => b.name)]): Priced {
   const b = buildDesign(design);
   const R = rates.rates;
   const markup = R["materials markup"];

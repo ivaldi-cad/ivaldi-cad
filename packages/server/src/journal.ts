@@ -18,6 +18,7 @@ import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { buildDesign, checkDesign, checkKept, countSolids, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, solidsNotChecked, solidsWith, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
 import { failed, runChecks } from "@gerarden-cad/geom";
+import { backUpKept, keptIn } from "./kept.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 
@@ -135,14 +136,18 @@ function backupFile(file: string, backup: string): Backup {
   }
 }
 
-/** Backs up every job's journal; says how many were copied and which failed. */
-export function backupAll(dir = dataDir(), backup = backupDir(dir)): { copied: number; failed: string[] } {
+/** Backs up every job's journal and every kept file; says how many were copied and which failed. */
+export function backupAll(dir = dataDir(), backup = backupDir(dir)): { copied: number; files: number; failed: string[] } {
   const folder = path.join(dir, "journal");
-  const out = { copied: 0, failed: [] as string[] };
-  if (!backup || !fs.existsSync(folder)) return out;
-  for (const f of fs.readdirSync(folder).filter((n) => n.endsWith(".jsonl")).sort()) {
+  const out = { copied: 0, files: 0, failed: [] as string[] };
+  if (!backup) return out;
+  for (const f of fs.existsSync(folder) ? fs.readdirSync(folder).filter((n) => n.endsWith(".jsonl")).sort() : []) {
     const r = backupFile(path.join(folder, f), backup);
     if (r.ok) out.copied++; else out.failed.push(r.message);
+  }
+  for (const f of keptIn(dir)) {
+    const r = backUpKept(f, backup);
+    if (r.ok) out.files++; else out.failed.push(r.message);
   }
   return out;
 }

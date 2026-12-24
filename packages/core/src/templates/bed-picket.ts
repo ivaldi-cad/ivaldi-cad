@@ -7,6 +7,8 @@
 //
 // World frame: X across the bed, Y from the headboard (0) to the foot, Z up, floor at 0.
 import { v } from "../constants.ts";
+import { asSize, stickWords } from "../rules/words.ts";
+import { live } from "../rules/active.ts";
 import { decimal, fraction } from "../units.ts";
 import { Refusal, type Build } from "../design.ts";
 import {
@@ -47,25 +49,25 @@ const PICKET = 1; // 1x1 pickets (codey-airbnb-bed-v1.py)
  * The lowest the rails can sit (QA 2026-12-09, M16): the standard side rail plate, 4-1/2 tall, is centred on the 2" rail and,
  * as a sheet part, stays 1/2 off the floor (R67), so rail_z >= 1/2 + 4-1/2 / 2 - 2 / 2 = 1-3/4. Shared by the platform bed.
  */
-export const MIN_RAIL_Z = v("SHEET_OFF_FLOOR") + v("BED_PLATE_SIDE_H") / 2 - FRAME / 2;
+export const minRailZ = (): number => v("SHEET_OFF_FLOOR") + v("BED_PLATE_SIDE_H") / 2 - FRAME / 2;
 /** The tallest board: its posts are cut whole from one 24 ft stick (R16), and a post is the board's full height. */
-export const MAX_H = v("STICK_LENGTH");
+export const maxH = (): number => v("STICK_LENGTH");
 /** Too low a rail, in plain words (both beds). */
 export function refuseRailZ(rz: number): void {
-  if (rz < MIN_RAIL_Z - 1e-9) {
-    throw new Refusal(`The rails must sit at least ${fraction(MIN_RAIL_Z)}" off the floor: the ${fraction(v("BED_PLATE_SIDE_H"))}" bed plates are centred on the ${FRAME}" rails, `
-      + `and a sheet part stays ${fraction(v("SHEET_OFF_FLOOR"))}" off the floor (R67). Raise rail_z from ${fraction(rz)}" to ${fraction(MIN_RAIL_Z)}" or more.`);
+  if (rz < minRailZ() - 1e-9) {
+    throw new Refusal(`The rails must sit at least ${asSize(minRailZ())}" off the floor: the ${fraction(v("BED_PLATE_SIDE_H"))}" bed plates are centred on the ${FRAME}" rails, `
+      + `and a sheet part stays ${fraction(v("SHEET_OFF_FLOOR"))}" off the floor (R67). Raise rail_z from ${fraction(rz)}" to ${asSize(minRailZ())}" or more.`);
   }
 }
 
 /** Each setting's house range, shown by "ivaldi templates" (QA 2026-12-09, M16): every limit is one the build or its checks hold it to. */
-export const LIMITS: Readonly<Record<string, string>> = {
-  head_h: `taller than rail_z + ${2 * FRAME}" (room for the pickets between the rails), at most ${fraction(MAX_H)}" (the posts are cut whole from a 24 ft stick, R16)`,
-  foot_h: `taller than rail_z + ${2 * FRAME}" (room for the pickets between the rails), at most ${fraction(MAX_H)}" (the posts are cut whole from a 24 ft stick, R16)`,
-  rail_z: `at least ${fraction(MIN_RAIL_Z)}" (the ${fraction(v("BED_PLATE_SIDE_H"))}" bed plates centred on the rail stay ${fraction(v("SHEET_OFF_FLOOR"))}" off the floor, R67)`,
+export const LIMITS: Readonly<Record<string, string>> = live(() => ({
+  head_h: `taller than rail_z + ${2 * FRAME}" (room for the pickets between the rails), at most ${asSize(maxH())}" (the posts are cut whole from a ${stickWords()}, R16)`,
+  foot_h: `taller than rail_z + ${2 * FRAME}" (room for the pickets between the rails), at most ${asSize(maxH())}" (the posts are cut whole from a ${stickWords()}, R16)`,
+  rail_z: `at least ${asSize(minRailZ())}" (the ${fraction(v("BED_PLATE_SIDE_H"))}" bed plates centred on the rail stay ${fraction(v("SHEET_OFF_FLOOR"))}" off the floor, R67)`,
   pickets: "at least 1, up to as many 1\" pickets as fit across the bed with a gap between each",
   slats: "at least 2, up to as many 3\" slats as fit along the side rails",
-};
+}));
 
 export function defaults(size: Size): Omit<Params, "finish"> {
   const W = SIZES[size].W;
@@ -124,7 +126,7 @@ export function build(params: Record<string, unknown>): Build {
   const picketH = (H: number) => H - FRAME - (RZ + FRAME);
   refuseRailZ(RZ);
   for (const [board, H] of [["headboard", P.head_h], ["footboard", P.foot_h]] as const) {
-    if (H > MAX_H + 1e-9) throw new Refusal(`The ${board} can be at most ${fraction(MAX_H)}" tall: its posts are cut whole from a 24 ft stick (R16), and ${fraction(H)}" is longer.`);
+    if (H > maxH() + 1e-9) throw new Refusal(`The ${board} can be at most ${asSize(maxH())}" tall: its posts are cut whole from a ${stickWords()} (R16), and ${fraction(H)}" is longer.`);
   }
   if (picketH(P.foot_h) <= 0) {
     throw new Refusal(`The footboard is too short for pickets: with the rails at ${fraction(RZ)}" it must be taller than ${fraction(RZ + 2 * FRAME)}".`);
