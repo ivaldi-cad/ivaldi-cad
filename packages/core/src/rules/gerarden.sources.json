@@ -113,6 +113,8 @@
     "STUD_OC": { "source": "case-goods-common wall-hung framed panel: keyhole plates on studs 16 o.c. (dart panel v2); the wall panel check and the keyhole template both read it", "date": "2026-12-15", "dated": "entered" },
     "LT_MAX_SPAN": { "source": "design-standards Leg tables 2: no open span along a sofa table's frame over 60 (DECISIONS 2026-12-11); table-leg.ts and its check both read it", "date": "2026-12-15", "dated": "entered" },
     "LT_GUSSET_PITCH": { "source": "design-standards Leg tables 3: about one top gusset per 2 ft of sofa table rail (DECISIONS 2026-12-11); table-leg.ts and its R17 check both read it", "date": "2026-12-15", "dated": "entered" },
+    "CONF_TOP_MAX_L": { "source": "step 2.21 (E40): the largest conference table top, 360 long, the lead's pick; no house size is over 144 x 42", "date": "2026-12-24", "dated": "entered" },
+    "CONF_TOP_MAX_W": { "source": "step 2.21 (E40): the largest conference table top, 120 wide, the lead's pick; no house size is over 144 x 42", "date": "2026-12-24", "dated": "entered" },
     "SLIDE_PLATE_T": { "source": "design-standards R16: 1/8 mild steel plates made in-house", "date": "2026-11-05", "dated": "sourced" },
     "SLIDE_PLATE_H": { "source": "design-standards R16: 1.625 tall, the height of the slide mount", "date": "2026-11-05", "dated": "sourced" },
     "SLIDE_PLATE_SHORT": { "source": "design-standards R16: plate length = outside depth across the face frames - 1/2; Client E coffee bar v1: 12.5 on a 13 frame, 1/4 in from each face", "date": "2026-11-05", "dated": "sourced" },
