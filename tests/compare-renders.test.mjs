@@ -36,8 +36,8 @@ test("the Codey mapping: Angle is iso right, Headboard is back, Footboard is fro
   assert.equal(c.views.front.file, "Codey-Airbnb-Bed-v1-3-Footboard.png");
   assert.equal(c.views["iso-left"], null, "Fusion has no iso left picture of Codey's bed");
   assert.deepEqual(c.unmatched.map((u) => u.file), ["Codey-Airbnb-Bed-v1-4-Side.png"]);
-  // Andrew's bed: every view has a Fusion picture, and no picture is used twice.
-  const a = JOBS.andrew, used = [...Object.values(a.views).map((m) => m.file), ...a.unmatched.map((u) => u.file)];
+  // The second bed: every view has a Fusion picture, and no picture is used twice.
+  const a = JOBS.platform, used = [...Object.values(a.views).map((m) => m.file), ...a.unmatched.map((u) => u.file)];
   assert.deepEqual(Object.keys(a.views).sort(), [...VIEWS].sort());
   assert.equal(new Set(used).size, used.length);
   assert.equal(used.length, 10);
@@ -113,18 +113,18 @@ test("with renders and Fusion pictures: both pictures on every matched page, non
 test("an unknown job is refused by name", () => {
   const r = spawnSync(process.execPath, [path.join(ROOT, "tools/compare-renders.mjs"), "nobody"], { encoding: "utf8" });
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /No job "nobody"; there is: codey, andrew, rich/);
+  assert.match(r.stderr, /No job "nobody"; there is: codey, platform, slab/);
 });
 
-test("the Rich mapping: v4 Angle Right is iso right, v4 Angle Left is iso left, v3 foot_end is back, the other v4 pictures match none, and nothing from the reference folder", () => {
-  const j = JOBS.rich;
+test("the third bed's mapping: v4 Angle Right is iso right, v4 Angle Left is iso left, v3 foot_end is back, the other v4 pictures match none, and nothing from the reference folder", () => {
+  const j = JOBS.slab;
   assert.deepEqual(Object.keys(j.views).sort(), [...VIEWS].sort());
   assert.equal(j.views["iso-right"].file, "clientZ v4/Client-Z-v4-1-Bed-Angle-Right.png");
   assert.equal(j.views["iso-left"].file, "clientZ v4/Client-Z-v4-2-Bed-Angle-Left.png");
-  assert.equal(j.views.back.file, "clientZ v3/rich-bed-v3-foot_end.png");
-  assert.equal(j.views.front, null, "Fusion has no picture of Rich's bed from the head end");
+  assert.equal(j.views.back.file, "clientZ v3/client-z-v3-foot_end.png");
+  assert.equal(j.views.front, null, "Fusion has no picture of that bed from the head end");
   assert.deepEqual(j.unmatched.map((u) => u.file), [3, 4, 5, 6, 7, 8, 9].map((n) => `clientZ v4/Client-Z-v4-${n}-${{ 3: "Foot-End-Low", 4: "Right-Side", 5: "Dog-Step-Open", 6: "Dog-Step-Open-Top", 7: "Dog-Step-Open-Bed", 8: "Dog-Step-Half-Open", 9: "Dog-Step-Backer-Close" }[n]}.png`));
-  // The reference folder holds Rich's phone number and email: never read, never shown.
+  // The reference folder holds a customer's contact details: never read, never shown.
   const files = [...Object.values(j.views).filter(Boolean).map((m) => m.file), ...j.unmatched.map((u) => u.file)];
   assert.ok(files.every((f) => !/reference/i.test(f)), "a file from the reference folder");
   assert.equal(j.rendersDir, "out/renders/client-z-v4");
@@ -136,13 +136,13 @@ test("the check sheet carries its own fonts, so every computer prints the same s
   // A font the browser picks from the computer differs between Dave's PC and a
   // cloud session, and one it embeds as pictures (Type 3) loses the sheet's text.
   const out = tmp("fonts"), renders = tmp("renders-fonts"), fusion = tmp("fusion-fonts");
-  const j = JOBS.andrew;
+  const j = JOBS.platform;
   for (const m of [...Object.values(j.views).filter(Boolean), ...j.unmatched]) {
     fs.mkdirSync(path.dirname(path.join(fusion, m.file)), { recursive: true });
     png(path.join(fusion, m.file), 100, 60, [94, 64, 41]);
   }
   for (const v of VIEWS) png(path.join(renders, `X - approval - ${v}.png`), 120, 80);
-  const r = await buildSheet("andrew", { rendersDir: renders, fusionDir: fusion, out, date: "2026-12-08" });
+  const r = await buildSheet("platform", { rendersDir: renders, fusionDir: fusion, out, date: "2026-12-08" });
   const read = readPdf(r.pdf), fonts = read.fonts;
   const names = [...new Set(fonts.map((f) => f.name.replace(/^\/?[A-Z]{6}\+/, "")))];
   assert.ok(names.some((n) => /^Barlow/.test(n)), `no Barlow in ${names.join(", ")}`);
@@ -155,15 +155,15 @@ test("the check sheet carries its own fonts, so every computer prints the same s
   assert.match(text, /fixed box/);
 });
 
-test("the cover lists what we did not build: Andrew's construction differences, Rich's model and mattress", async () => {
-  const a = JOBS.andrew.differences.join("\n");
+test("the cover lists what we did not build: one bed's construction differences, another's model and mattress", async () => {
+  const a = JOBS.platform.differences.join("\n");
   assert.match(a, /2 ?x ?5 ?x ?1\/4 rail plates/);
   assert.match(a, /7 ga bed plates/);
   assert.match(a, /three legs under the spine/i);
   assert.match(a, /35\.75 x 20\.75/); assert.match(a, /35\.75 x 8\.75/); assert.match(a, /OD - 5\/8/);
   assert.match(a, /Jacobean Oak/); assert.match(a, /look only/);
-  assert.equal(JOBS.andrew.rendersDir, "out/renders/client-g-king-v2");
-  for (const job of ["andrew", "rich"]) {
+  assert.equal(JOBS.platform.rendersDir, "out/renders/client-g-king-v2");
+  for (const job of ["platform", "slab"]) {
     const out = tmp(`cover-${job}`), renders = tmp(`renders-${job}`), fusion = tmp(`fusion-${job}`);
     const j = JOBS[job];
     for (const m of [...Object.values(j.views).filter(Boolean), ...j.unmatched]) {

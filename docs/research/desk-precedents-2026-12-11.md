@@ -42,7 +42,7 @@ These are the rules from the live book and the house desk file that decide a des
 
 ## Standard sizes
 
-Default a new desk to 30 high and 25 deep, the depth of two of the four built desks (Day, Client N). Width always comes from the customer; 48, 61.5 and 78 are the widths built.
+Default a new desk to 30 high and 25 deep, the depth of two of the four built desks (two of them). Width always comes from the customer; 48, 61.5 and 78 are the widths built.
 
 | Desk type | Height | Depth | Width |
 | --- | --- | --- | --- |
@@ -130,15 +130,15 @@ The files disagree in 10 places. Each one is settled below from the live rules f
 
 | Topic | What the files say | Settled as | Why |
 | --- | --- | --- | --- |
-| Overall height | Range 30 to 32; Client F 28.5; Lynn side view reads 34 | Default 30, up to 32 on request | Live size table and 3 of 4 built desks sit in 30 to 32. Client F was one customer's low desk. Lynn's 34 is the side panel view, the front frame reads 32 |
+| Overall height | Range 30 to 32; Client F 28.5; one side view reads 34 | Default 30, up to 32 on request | Live size table and 3 of 4 built desks sit in 30 to 32. Client F was one customer's low desk. The 34 is the side panel view, the front frame reads 32 |
 | Under-top clearance | House file 28 min; Client F 27.5 | 28 minimum | House file rule; Client N built to it. Client F is a one-off below the rule |
-| Standard widths | Desk file 48, 61.5, 78; live size table omits 78 | 48, 61.5, 78 | The type file is the more specific source, and the 78 was built (Lynn) |
-| Top overhang | R31 1 all sides; Lynn 3 front and back; library 1 notes 3 on freestanding pieces | 1 all sides | Live rule, and the Day desk matches it exactly. Lynn was that job's design |
-| Pedestal drawer heights | Lynn 6.5 / 9.5 / 10.5; Client F 5.75 / 5.75 / 10.5; Client O 4 / 8 / 12.25 | 6.5 / 9.5 / 10.5 at 32 high; top face 6.5 always | Only stack that meets R37 (top face 6.5 to 7.5), but it needs Lynn's 32 height. On a 30 high desk keep the 6.5 top face and split what is left between the lower two, the bottom one tallest |
+| Standard widths | Desk file 48, 61.5, 78; live size table omits 78 | 48, 61.5, 78 | The type file is the more specific source, and the 78 was built |
+| Top overhang | R31 1 all sides; one desk 3 front and back; library 1 notes 3 on freestanding pieces | 1 all sides | Live rule, and one built desk matches it exactly. The 3 was that job's design |
+| Pedestal drawer heights | One desk 6.5 / 9.5 / 10.5; Client F 5.75 / 5.75 / 10.5; Client O 4 / 8 / 12.25 | 6.5 / 9.5 / 10.5 at 32 high; top face 6.5 always | Only stack that meets R37 (top face 6.5 to 7.5), but it needs a 32 height. On a 30 high desk keep the 6.5 top face and split what is left between the lower two, the bottom one tallest |
 | Leg tube | R1 2x2 16ga; Client F 1 in tube | 2x2 | Live rule. 1x1 is approved only for small tables (R1.1) |
 | Mesh panels | House rule welds mesh into the frame; Client O mesh is removable on magnetic tabs | Welded, except removable on lift enclosures | The house desk file calls for removable panels where the lift needs service access (Client O) |
 | Lift mounting plates | Client O uses bolted mounting plates; R57 list does not name them | Per job, bolted | House desk file says confirm per job. Adding them to R57 is a note for Dave below |
-| Modesty panel | Lynn riveted mesh; house file allows wood | Riveted mesh by default, wood on request | Only built example is mesh |
+| Modesty panel | One desk has riveted mesh; house file allows wood | Riveted mesh by default, wood on request | Only built example is mesh |
 | Drawer box length | R39 covers 20 to 21 and 24 deep only; Client F return is 22 to 23 deep | Longest R15 length that fits the inside depth | R39 is by case depth; Ivaldi checks the fit, which gives 15 on a 22 to 23 deep bank unless 18 clears |
 
 ## What I could not open
@@ -153,7 +153,7 @@ The files disagree in 10 places. Each one is settled below from the live rules f
 
 The Drive standards are read only here, so these two edits are Dave's to make.
 
-- **Size table (section 6):** add 78 to the desk widths, to match the house desk file and the Lynn desk.
+- **Size table (section 6):** add 78 to the desk widths, to match the house desk file and a built desk.
 - **R57 approved plates:** add the bolted lift mounting plates used on the Client O desk, or keep them as a per-job part.
 
 ## Ask on every desk job
