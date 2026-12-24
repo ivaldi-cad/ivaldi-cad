@@ -61,8 +61,8 @@ test("every sheet of the shop set carries the small Ivaldi CAD by Ergane Group m
 });
 
 test("a design the sets are not yet laid out for is refused in plain words", async () => {
-  const d = { ...design("king"), template: "bed.platform@1" } as Design;
-  await assert.rejects(shopDrawingSet(d, { drawn: "x", date: "1/1/2027", cover: png() }), /only laid out for picket beds, consoles, bars and tables so far; Bed King 80x85 uses bed.platform@1/);
+  const d = { ...design("king"), template: "case.cabinet@1" } as Design;
+  await assert.rejects(shopDrawingSet(d, { drawn: "x", date: "1/1/2027", cover: png() }), /only laid out for beds, consoles, bars and tables so far; Bed King 80x85 uses case.cabinet@1/);
 });
 
 // ---- consoles: Client D's Mae media console r7 (awaiting Dave's sign-off)
