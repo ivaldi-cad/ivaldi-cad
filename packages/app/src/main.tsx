@@ -16,6 +16,7 @@ import { SolidDialog } from "./solids/solids.tsx";
 import { useTurn } from "./next/cube.tsx";
 import { Next } from "./next/frame.tsx";
 import { useLive, waiting } from "./next/screen.ts";
+import { OpenTools } from "./next/history.ts";
 import { useSwitch } from "./next/switch.ts";
 import "./next/next.css";
 
@@ -24,6 +25,7 @@ function App() {
   const { menu, menuPart, menuItems, setMenu } = c;
   const { next, old, go, lost } = useSwitch(c), turn = useTurn(c.viewer), live = useLive(c);
   return (
+    <OpenTools.Provider value={c.setOpenTools}>
     <div class={next ? "app next" : "app"}>
       {old && <TopBar c={c} waits={waiting(live)} tryNew={() => go("new")} />}
       {old && <Toolbar c={c} />}
@@ -37,6 +39,7 @@ function App() {
       {old && <Timeline c={c} />}
       {next && <Next c={c} live={live} go={go} lost={lost} turn={turn} />}
     </div>
+    </OpenTools.Provider>
   );
 }
 
