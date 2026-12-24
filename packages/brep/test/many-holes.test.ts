@@ -1,4 +1,4 @@
-// Roadmap step 2.13: the holes of one Hole step are cut in one operation. Each case is checked against a hand-worked volume
+// Roadmap step 2.13: the holes of one Hole step that reach no other hole are cut in one operation. Each case is checked against a hand-worked volume
 // and against the old way, the same holes as separate steps cut one after another.
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -33,8 +33,8 @@ function counted(list: Feature[]) {
 }
 
 /**
- * Both builds succeed with the same solid, and its volume is the hand-worked one. `cuts` is one for each Hole step and one
- * for each pair of its circles that reach each other: more would mean the step fell back to cutting one by one.
+ * Both builds succeed with the same solid, and its volume is the hand-worked one. `cuts` is one for each Hole step, for the
+ * circles clear of all others, and one for each circle that reaches another: more would mean it fell back to one by one.
  */
 function sameAsOneByOne(step: Feature[], separate: Feature[], volume: number, cuts?: number) {
   const together = counted(step), [a, b] = [together.built, replay(separate)];
@@ -54,8 +54,8 @@ test("100 clear holes are one cut: 144 less 100 quarter-inch radius discs", () =
 test("two holes that overlap take their shared lens out once", () => {
   // Radius 0.5, centres 0.5 apart: the lens is 2r^2 acos(d/2r) - (d/2) sqrt(4r^2 - d^2).
   const lens = Math.PI / 6 - Math.sqrt(3) / 8;
-  const pair: Circle[] = [[3, 3, 1], [3.5, 3, 1], [8, 8, 1]];
-  sameAsOneByOne([plate, drill(pair)], [plate, ...oneByOne(pair)], 144 - 3 * Math.PI / 4 + lens, 2);
+  const pair: Circle[] = [[3, 3, 1], [8, 8, 1], [3.5, 3, 1], [10, 2, 1]];
+  sameAsOneByOne([plate, drill(pair)], [plate, ...oneByOne(pair)], 144 - Math.PI + lens, 3);
   // A small hole first, then a bigger one around it: each still takes something out.
   const nested: Circle[] = [[3, 3, 0.5], [3, 3, 1]];
   sameAsOneByOne([plate, drill(nested)], [plate, ...oneByOne(nested)], 144 - Math.PI / 4, 2);
@@ -64,15 +64,21 @@ test("two holes that overlap take their shared lens out once", () => {
   sameAsOneByOne([plate, drill(touching)], [plate, ...oneByOne(touching)], 144 - Math.PI / 2, 2);
 });
 
+test("circles that all reach one another are cut one at a time, as before, and no slower", () => {
+  // Twenty circles on one centre, each wider than the last: together they take out what the widest does, 2 inches across.
+  const rings: Circle[] = Array.from({ length: 20 }, (_, i): Circle => [6, 6, (i + 1) / 10]);
+  sameAsOneByOne([plate, drill(rings)], [plate, ...oneByOne(rings)], 144 - Math.PI, 20);
+});
+
 test("a hole over an edge, and one over a corner, take out only what is inside the part", () => {
   const over: Circle[] = [[0, 6, 1], [12, 12, 1], [6, 6, 1]];
   sameAsOneByOne([plate, drill(over)], [plate, ...oneByOne(over)], 144 - (Math.PI / 8 + Math.PI / 16 + Math.PI / 4), 1);
 });
 
 test("blind holes stop at their depth", () => {
-  const blind: Circle[] = [[2, 2, 1], [5, 5, 1], [5.5, 5, 1]];
+  const blind: Circle[] = [[2, 2, 1], [5, 5, 1], [5.5, 5, 1], [9, 9, 1]];
   const lens = Math.PI / 6 - Math.sqrt(3) / 8;
-  sameAsOneByOne([plate, drill(blind, 0.25)], [plate, ...oneByOne(blind, 0.25)], 144 - 0.25 * (3 * Math.PI / 4 - lens), 2);
+  sameAsOneByOne([plate, drill(blind, 0.25)], [plate, ...oneByOne(blind, 0.25)], 144 - 0.25 * (Math.PI - lens), 3);
 });
 
 test("a second Hole step on a plate that already has holes", () => {
@@ -108,6 +114,7 @@ test("a hole that misses the part is named, the first one in the order drawn", (
 
 test("a hole with nothing left to take out is named", () => {
   refused([plate, drill([[2, 2, 1], [2, 2, 1]])], misses(2, "o2")); // the same circle twice
+  refused([plate, drill([[4, 4], [6, 6], [2, 2, 1], [2, 2, 1]])], misses(2, "o4")); // after two that cut together
   refused([plate, drill([[2, 2, 1], [2, 2, 0.5]])], misses(2, "o2")); // wholly inside an earlier one
   refused([plate, drill([[2, 2, 1], [6, 6, 1]]), drill([[9, 9, 1], [6, 6, 1]])], misses(3, "o2")); // drilled by an earlier step
 });

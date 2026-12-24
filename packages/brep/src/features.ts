@@ -240,7 +240,7 @@ function holeTool(part: () => Shape3D, p: PlaneSpec, x: number, y: number, d: nu
   return holeCircle(p, x, y, d, start).extrude(start - projection(false) + 1) as Shape3D;
 }
 
-/** One boolean between a part and many tools, which may overlap one another. Finished as replicad finishes its own cut. */
+/** One boolean between a part and many tools at once. Finished as replicad finishes its own cut. */
 function withTools(op: "Cut" | "Common", body: Shape3D, tools: Shape3D[]): Shape3D {
   const oc = getOC();
   const args = new oc.NCollection_List_TopoDS_Shape(), list = new oc.NCollection_List_TopoDS_Shape();
@@ -262,33 +262,31 @@ function withTools(op: "Cut" | "Common", body: Shape3D, tools: Shape3D[]): Shape
 }
 
 /**
- * All the holes of one step in one cut (roadmap step 2.13). It answers only when it can show that every circle takes
- * something out beyond the circles before it. Otherwise null: the caller cuts them one by one, which names the one at fault.
+ * The circles of one step that reach no other circle, cut in one operation (roadmap step 2.13). It answers only when it can
+ * show that each takes something out, and gives back the part and the circles still to cut. Otherwise null.
+ * shortcut: circles that reach one another are still cut one by one, because one operation over crossing tools is slower
+ * (20 stacked circles: 1 s against 0.3 s); group them if drawings with many of those get slow.
  */
-function cutHoles(body: Shape3D, p: PlaneSpec, depth: number | "through", circles: { x: number; y: number; d: number }[]): Shape3D | null {
-  if (circles.length < 2) return null;
+function cutClear<C extends { x: number; y: number; d: number }>(body: Shape3D, p: PlaneSpec, depth: number | "through", circles: C[]): { body: Shape3D; rest: C[] } | null {
+  const clear = circles.filter((c) => !circles.some((o) => o !== c && Math.hypot(o.x - c.x, o.y - c.y) <= (o.d + c.d) / 2));
+  if (clear.length < 2) return null;
   try {
-    const tools = circles.map(({ x, y, d }) => holeTool(() => body, p, x, y, d, depth));
-    const earlier = circles.map((c, i) => circles.slice(0, i).flatMap((o, j) => (Math.hypot(o.x - c.x, o.y - c.y) <= (o.d + c.d) / 2 ? [j] : [])));
-    const taken = circles.map(() => 0);
-    // Circles that reach no earlier circle are clear of one another too: one intersection holds the pieces of them all.
-    const clear = circles.flatMap((_, i) => (earlier[i]!.length ? [] : [i]));
+    const tools = clear.map(({ x, y, d }) => holeTool(() => body, p, x, y, d, depth));
+    // The tools are apart, so one intersection holds the pieces each of them takes out.
+    const taken = clear.map(() => 0);
     const { origin, xDir, yDir } = plane(p);
-    for (const piece of withTools("Common", body, clear.map((i) => tools[i]!)).solids) {
+    for (const piece of withTools("Common", body, tools).solids) {
       const at = piece.edges[0]!.startPoint.sub(origin), x = at.dot(xDir), y = at.dot(yDir);
-      const gap = (i: number) => Math.hypot(circles[i]!.x - x, circles[i]!.y - y) - circles[i]!.d / 2;
-      const own = clear.reduce((best, i) => (gap(i) < gap(best) ? i : best));
+      const gap = (c: C) => Math.hypot(c.x - x, c.y - y) - c.d / 2;
+      const own = clear.reduce((best, c, i) => (gap(c) < gap(clear[best]!) ? i : best), 0);
       taken[own] = taken[own]! + measureVolume(piece);
     }
-    // shortcut: each circle that reaches an earlier one takes its own intersection; group them if such steps get slow.
-    earlier.forEach((before, i) => {
-      if (before.length) taken[i] = measureVolume(body.intersect(before.reduce((t, j) => t.cut(tools[j]!), tools[i]!)));
-    });
     if (!taken.every((v) => v > NO_CUT_IN3)) return null;
     const result = withTools("Cut", body, tools);
     // Two operations must agree: what came out is the sum of what each circle was seen to take.
     const left = measureVolume(result), expected = taken.reduce((a, b) => a + b);
-    return left > 0 && isValid(result) && Math.abs(measureVolume(body) - left - expected) <= expected * 1e-7 ? result : null; // CAD: relative cut volume tolerance
+    if (!(left > 0 && isValid(result) && Math.abs(measureVolume(body) - left - expected) <= expected * 1e-7)) return null; // CAD: relative cut volume tolerance
+    return { body: result, rest: circles.filter((c) => !clear.includes(c)) };
   } catch {
     return null;
   }
@@ -374,19 +372,29 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
         if ("copies" in f && "mirror" in f) throw new Error("Choose either copies (Row) or Mirror, never both.");
         if (f.copies !== undefined) return drillRow(need(), f, i);
         // Keep the entire drawn step together so a missed circle leaves the prior body intact.
-        let result = need(), volume = measureVolume(result);
-        const circles = "mirror" in f ? mirroredCircles(result, f, i === 1 ? base : undefined) : f.circles;
-        const together = cutHoles(result, f.plane, f.depth, circles);
-        if (together) result = together;
-        else for (const { id, x, y, d } of circles) {
-          const cut = applyStep(result, { op: "hole", plane: f.plane, depth: f.depth, x, y, d }, i);
-          const remaining = measureVolume(cut);
-          if (remaining <= 0) throw new Error(`${name}: circle ${id} removes the whole target part. Use a smaller diameter or depth.`);
-          if (volume - remaining <= NO_CUT_IN3) {
-            throw new Error(`${name}: circle ${id} does not cut the target part. Check its centre, sketch plane, and depth.`);
+        const whole = need();
+        const circles = "mirror" in f ? mirroredCircles(whole, f, i === 1 ? base : undefined) : f.circles;
+        const oneByOne = (from: Shape3D, list: typeof circles) => {
+          let result = from, volume = measureVolume(from);
+          for (const { id, x, y, d } of list) {
+            const cut = applyStep(result, { op: "hole", plane: f.plane, depth: f.depth, x, y, d }, i);
+            const remaining = measureVolume(cut);
+            if (remaining <= 0) throw new Error(`${name}: circle ${id} removes the whole target part. Use a smaller diameter or depth.`);
+            if (volume - remaining <= NO_CUT_IN3) {
+              throw new Error(`${name}: circle ${id} does not cut the target part. Check its centre, sketch plane, and depth.`);
+            }
+            result = cut;
+            volume = remaining;
           }
-          result = cut;
-          volume = remaining;
+          return result;
+        };
+        const quick = cutClear(whole, f.plane, f.depth, circles);
+        let result: Shape3D;
+        try {
+          result = quick ? oneByOne(quick.body, quick.rest) : oneByOne(whole, circles);
+        } catch (e) {
+          if (!quick) throw e;
+          result = oneByOne(whole, circles); // in the order drawn, so the refusal names the circle at fault
         }
         if (f.mirror && (result.solids.length !== 1 || !isValid(result))) {
           throw new Error("Mirror did not produce one valid solid.");
