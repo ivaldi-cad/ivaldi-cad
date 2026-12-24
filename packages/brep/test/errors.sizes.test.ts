@@ -2,7 +2,8 @@
 // solid. A row with a part that fails has no leading number here; its failing test is on its own.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
-import { getOC, importSTEP, type Shape3D } from "replicad";
+import { spawnSync } from "node:child_process";
+import { getOC, type Shape3D } from "replicad";
 import { buildDesign, SCHEMA, sketchTools as T, v, worldBox, type Design, type DrawnSketch, type SheetPart, type Vec3 } from "@gerarden-cad/core";
 import { boxOf, initKernel, measure, replay, solids, step, stepOfBodies, volumeOf, type Feature, type PlaneSpec } from "../src/index.ts";
 import { readStep } from "./step-file.ts";
@@ -33,29 +34,74 @@ function scalloped(): DrawnSketch {
   return T.line(s, "p9", "p1").sketch;
 }
 
-test("E08: a rounded and drilled block, a plate with a scalloped edge and a full ring come back from STEP with every face, name, size and volume", async () => {
+interface Look { valid: boolean; faces: number; volume: number; box: number[]; round: number[][] }
+/** Reads a STEP file's solids in a program of its own, with a modeller that has never seen them, and answers in inches. */
+function readBack(step: string): Look[] {
+  const look = `import { getOC, importSTEP, measureVolume } from "replicad";
+    import { boxOf, initKernel } from "../src/index.ts";
+    import { text } from "node:stream/consumers";
+    await initKernel();
+    const inch = (b) => boxOf(b).map((x) => x / 25.4);
+    const { solids } = await importSTEP(new Blob([await text(process.stdin)]));
+    console.log(JSON.stringify(solids.map((s) => ({ valid: new (getOC().BRepCheck_Analyzer)(s.wrapped).IsValid(), faces: s.faces.length,
+      volume: measureVolume(s) / 25.4 ** 3, box: inch(s), round: s.faces.filter((f) => f.geomType === "CYLINDRE").map(inch) }))));`;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", look], { cwd: import.meta.dirname, input: step, encoding: "utf8", maxBuffer: 2 ** 26 });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+/** The steel two holes take from the row's block, by hand: a 1 in hole through its 2 in, and a 1/2 in hole from the end at 4 in to the
+ * wall of the first, whose middle is at 2 in: 2 in less sqrt(0.5^2 - y^2) long, summed over the hole's circle in 2,000 strips. */
+function holes(): number {
+  const n = 2000, h = 0.25;
+  let blind = 0;
+  for (let i = 0; i < n; i++) { const y = -h + (i + 0.5) * 2 * h / n; blind += 2 * Math.sqrt(h * h - y * y) * (2 - Math.sqrt(0.25 - y * y)) * 2 * h / n; }
+  return Math.PI * 0.25 * 2 + blind;
+}
+
+// Not here: a plate from an offset outline, since there is no offset tool yet (a scalloped edge stands in), and the weight as a
+// property in the file, which the program does not write; the weight below is the volume read back times the steel's density.
+test("Part of E08: a rounded and drilled block, a plate with a scalloped edge and a full ring come back from STEP in a fresh modeller with every face, name, size, hole, volume and weight", async () => {
   const block = built({ op: "extrude", plane: plane(), region: { outer: { rect: [0, 0, 4, 3] } }, depth: 2, mode: "new" }, { op: "fillet", r: 0.5, edges: "all" },
     { op: "hole", plane: plane([2, 1.5, 2]), x: 0, y: 0, d: 1, depth: "through" },
     { op: "hole", plane: plane([4, 1.5, 1], [0, 1, 0], [1, 0, 0]), x: 0, y: 0, d: 0.5, depth: 1.75 });
   const ring = built({ op: "revolve", plane: plane([0, 0, 0], [1, 0, 0], [0, -1, 0]), region: { outer: { circle: { x: 3, y: 0, r: 0.5 } } }, axis: { origin: [0, 0], dir: [0, 1] }, angle: 360, mode: "new" });
-  near(volumeOf(ring), 2 * Math.PI * 3 * Math.PI * 0.25, 1e-4, "ring by hand");
   const sheet = solids(buildDesign(design(scalloped(), { kind: "plate", name: "Edge", stock: "plate 1/4", sketch: "S" })).parts)[0]!;
-  near(volumeOf(sheet.shape), (24 + 1.5 * Math.PI) / 4, 1e-6, "plate by hand");
+  // By hand. The rounded block is a 3 x 2 x 1 core, 1/2 in slabs on its six sides (11), quarter rounds along 24 in of edge, and a ball
+  // in eighths at the corners.
+  const volumes = [6 + 11 + 24 * Math.PI * 0.25 / 4 + Math.PI / 6 - holes(), (24 + 1.5 * Math.PI) / 4, 2 * Math.PI * 3 * Math.PI * 0.25];
+  const faces = [6 + 12 + 8 + 2, 3 + 3 + 2, 2]; // flats, edges, corners and holes; edges, scallops and two sides; the ring's circle is drawn in two halves
+  const boxes = [[0, 4, 0, 3, 0, 2], boxOf(sheet.shape), [-3.5, 3.5, -3.5, 3.5, -0.5, 0.5]];
   const bodies = [{ name: "Block", shape: block }, { name: "Drawn / Edge", shape: sheet.shape }, { name: "Ring", shape: ring }];
-  const file = stepOfBodies(bodies);
-  assert.deepEqual(readStep(await file.text()).products.map((p) => p.name), bodies.map((b) => b.name));
+  const inch = (x: { boundingBox: Shape3D["boundingBox"] }) => boxOf(x as Shape3D);
+  const before = bodies.map(({ name, shape }): Look => { valid(shape, name); return { valid: true, faces: shape.faces.length, volume: volumeOf(shape), box: inch(shape), round: shape.faces.filter((f) => f.geomType === "CYLINDRE").map(inch) }; });
+
+  const text = await stepOfBodies(bodies).text();
+  assert.deepEqual(readStep(text).products.map((p) => p.name), bodies.map((b) => b.name));
   assert.deepEqual(readStep(await step([sheet]).text()).products.map((p) => p.name), [`${sheet.part.assembly} / ${sheet.part.name}`]);
-  getOC().Interface_Static.SetCVal("xstep.cascade.unit", "MM"); // read as another program would, in its own millimetres
-  const back = (await importSTEP(file)).solids;
-  assert.equal(back.length, 3);
-  back.forEach((s, i) => {
-    const { name, shape } = bodies[i]!;
-    valid(shape, name); valid(s, `${name}, read back`);
-    assert.equal(s.faces.length, shape.faces.length, `${name}: faces`);
-    near(volumeOf(s) / 25.4 ** 3 / volumeOf(shape), 1, 1e-6, `${name}: volume`);
-    const was = boxOf(shape);
-    boxOf(s).forEach((x, k) => near(x / 25.4, was[k]!, 1e-3, `${name}: side ${k}`));
-  });
+  for (const [when, seen] of [["before it goes out", before], ["read back", readBack(text)]] as const) {
+    assert.equal(seen.length, 3, when);
+    seen.forEach((s, i) => {
+      const what = `${bodies[i]!.name}, ${when}`;
+      assert.ok(s.valid, `${what}: valid`);
+      assert.equal(s.faces, faces[i], `${what}: ${s.faces} faces`);
+      near(s.volume / volumes[i]!, 1, 1e-6, `${what}: volume against the one by hand`);
+      near(s.volume * v("STEEL_DENSITY"), volumes[i]! * 0.2836, 1e-5, `${what}: weight`);
+      s.box.forEach((x, k) => near(x, boxes[i]![k]!, 1e-3, `${what}: side ${k}`));
+    });
+    // The blind hole: open 1/2 in wide on the end at x = 4, and deep enough to break into the 1 in hole, whose wall is
+    // sqrt(0.5^2 - 0.25^2) = 0.4330 past its middle at 2 in where the two walls meet.
+    const want = [2.433, 4, 1.25, 1.75, 0.75, 1.25];
+    assert.equal(seen[0]!.round.filter((f) => f.every((x, k) => Math.abs(x - want[k]!) < 1e-3)).length, 1, `${when}: the blind hole's wall, among ${JSON.stringify(seen[0]!.round)}`);
+  }
+});
+
+test("A STEP the modeller cannot write is refused and hands back no file, and the next one goes out whole (part of E08)", async () => {
+  const bodies = [{ name: "Block", shape: built({ op: "extrude", plane: plane(), region: { outer: { rect: [0, 0, 4, 3] } }, depth: 2, mode: "new" }) }];
+  const writer = (getOC() as unknown as { STEPCAFControl_Writer: { prototype: { Perform(...a: unknown[]): boolean } } }).STEPCAFControl_Writer.prototype, real = writer.Perform;
+  writer.Perform = () => false;
+  try { assert.throws(() => stepOfBodies(bodies), /./); } finally { writer.Perform = real; }
+  near(readBack(await stepOfBodies(bodies).text())[0]!.volume, 24, 1e-6, "the next file");
 });
 
 test("A leaned round bar, half of it, a ball and a scalloped plate have their true overall size (part of E09)", () => {
