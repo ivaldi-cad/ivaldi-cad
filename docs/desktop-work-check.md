@@ -4,6 +4,8 @@ Checked 24 Dec 2026 against main at 5b304ab and the open pull requests. Git was 
 
 **All 65 folders are safe to delete.** Every commit in them is on this server, and all the work worth keeping is on GitHub. The desktop itself was then checked with read-only commands (24 Dec 2026): no unsaved work, no new files, no set-aside changes and no saved designs in any folder. Delete `ivaldi-cad` last, because the other 64 share its git history.
 
+After this check the folders were deleted (Dave, 24 Dec 2026). The three saved pieces are on the roadmap in `PLAN.md` under steps 4.1, 2.6 and 2.7, and come in when those steps come up.
+
 | | Count |
 | --- | --- |
 | Branches checked | 81 |
