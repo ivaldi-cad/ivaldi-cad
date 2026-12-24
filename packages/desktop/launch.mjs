@@ -46,6 +46,9 @@ function encodeDirectory(identity) {
   return [identity.canonical, String(identity.device), String(identity.inode), String(identity.created)];
 }
 
+// Only the launcher's own fixed phrase: any other error can name the storage folders.
+const whichCheck = (error) => error?.check ? ` Check that did not pass: ${error.check}.` : "";
+
 const opener = (url) => process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
 
 /** { server, url }; server is null when Ivaldi CAD was already running there (the browser is pointed at it). */
@@ -110,7 +113,7 @@ export async function launch({ port = Number(process.env.PORT ?? 5178), open = t
             }
           });
         }
-        catch { throw new Error("The private Ivaldi CAD launcher record could not be verified."); }
+        catch (e) { throw new Error("The private Ivaldi CAD launcher record could not be verified." + whichCheck(e)); }
       }
       verifyRoots();
       if (!server.listening || listeners.get(actualPort) !== record) throw new Error("The Ivaldi CAD listener stopped during startup.");
@@ -122,7 +125,7 @@ export async function launch({ port = Number(process.env.PORT ?? 5178), open = t
     } finally { settled.resolve(); }
   } else {
     const current = listeners.get(port);
-    let verified = false;
+    let verified = false, failed = "";
     try {
       if (liveRoots()) {
         if (current) {
@@ -135,11 +138,11 @@ export async function launch({ port = Number(process.env.PORT ?? 5178), open = t
           verified = await verifyListener(port, liveRoots);
         }
       }
-    } catch { /* Refuse without exposing the storage identities or record. */ }
+    } catch (e) { failed = whichCheck(e); /* Refuse without exposing the storage identities or record. */ }
     if (verified === "starting") throw new Error("Ivaldi CAD is still starting in another window. Wait until that window says it is running, then open it again.");
     if (!verified || !liveRoots()) {
       throw new Error(`Port ${port} is already in use, and that could not be confirmed as Ivaldi CAD on the same data and backup folders. ` +
-        "Close every other Ivaldi CAD window, then open it again. Never run two copies on one data folder: change PORT in .env only when no Ivaldi CAD window is open and another program uses this port.");
+        "Close every other Ivaldi CAD window, then open it again. Never run two copies on one data folder: change PORT in .env only when no Ivaldi CAD window is open and another program uses this port." + failed);
     }
   }
   const url = `http://127.0.0.1:${actualPort}`;

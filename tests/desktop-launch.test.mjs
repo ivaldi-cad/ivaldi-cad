@@ -45,8 +45,10 @@ function fixture(t) {
 
 const close = server => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 const portOf = result => Number(new URL(result.url).port);
-const refusal = port => `Port ${port} is already in use, and that could not be confirmed as Ivaldi CAD on the same data and backup folders. ` +
-  "Close every other Ivaldi CAD window, then open it again. Never run two copies on one data folder: change PORT in .env only when no Ivaldi CAD window is open and another program uses this port.";
+const refusal = (port, check) => `Port ${port} is already in use, and that could not be confirmed as Ivaldi CAD on the same data and backup folders. ` +
+  "Close every other Ivaldi CAD window, then open it again. Never run two copies on one data folder: change PORT in .env only when no Ivaldi CAD window is open and another program uses this port." + (check ? ` Check that did not pass: ${check}.` : "");
+const NOT_PROVEN = "the program on that port did not prove it is this Ivaldi CAD";
+const SAID_NO = "the Windows permission check did not pass";
 const refused = error => error.message === refusal(/^Port (\d+)/.exec(error.message)?.[1]);
 
 /** Another Ivaldi CAD process on these folders and this port: says its address, and whether it is a server of its own. */
@@ -108,7 +110,7 @@ test("concurrent bind attempts reuse one verified generation, and stale or unrel
   servers.add(unrelated);
   unrelated.listen(port, "127.0.0.1");
   await once(unrelated, "listening");
-  await assert.rejects(open(port), refused);
+  await assert.rejects(open(port), { message: refusal(port, process.platform === "win32" ? NOT_PROVEN : undefined) });
   // A stale Windows slot permits one challenge, never a page request or reuse.
   assert.equal(requests, process.platform === "win32" ? 1 : 0);
   await close(unrelated);
@@ -161,6 +163,71 @@ test("a second double-click while the first is still starting waits for it and s
   assert.equal(said.trim(), `started http://127.0.0.1:${port}`);
 });
 
+/** Makes the launcher's nth Windows permission check started with `method` take 7 s: longer than its first limit. */
+const slowCheck = (method, nth) => `
+  import cp from "node:child_process";
+  import { syncBuiltinESMExports } from "node:module";
+  const original = cp.${method};
+  let seen = 0;
+  cp.${method} = (file, args, options) => {
+    const i = Array.isArray(args) ? args.indexOf("-EncodedCommand") : -1;
+    if (i >= 0 && ++seen === ${nth}) {
+      const script = "Start-Sleep -Seconds 7\\n" + Buffer.from(args[i + 1], "base64").toString("utf16le");
+      args = args.with(i + 1, Buffer.from(script, "utf16le").toString("base64"));
+    }
+    return original(file, args, options);
+  };
+  syncBuiltinESMExports();`;
+
+test("a slow check or a busy running copy does not stop a second double-click", async t => {
+  if (process.platform !== "win32") return;
+  const { folder, open, use } = fixture(t);
+  const data = folder("Data");
+  use(data);
+  const owner = await open(), port = portOf(owner);
+  const second = async before => (await promisify(execFile)(...elsewhere(port, data, "off", before))).stdout.trim();
+  // The permission check before the running copy is asked to prove itself, then the one after.
+  assert.equal(await second(slowCheck("spawn", 1)), `reopened ${owner.url}`);
+  assert.equal(await second(slowCheck("spawn", 2)), `reopened ${owner.url}`);
+  // The running copy is too busy to answer for 6 s the first time it is asked.
+  owner.server.prependOnceListener("request", () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000));
+  assert.equal(await second(), `reopened ${owner.url}`);
+});
+
+test("a slow permission check does not stop Ivaldi CAD starting", async t => {
+  if (process.platform !== "win32") return;
+  const { folder } = fixture(t);
+  const data = folder("Data");
+  // The first check before the record is written, then the one after it (the one that holds the server).
+  for (const method of ["spawn", "execFileSync"]) {
+    const child = spawn(...elsewhere(0, data, "off", slowCheck(method, 1)));
+    let said = "", failed = "";
+    child.stdout.on("data", chunk => { said += chunk; });
+    child.stderr.on("data", chunk => { failed += chunk; });
+    await Promise.race([once(child.stdout, "data"), once(child, "close")]);
+    if (child.exitCode === null) { child.kill(); await once(child, "exit"); }
+    assert.match(said, /^started http:\/\/127\.0\.0\.1:\d+\n/, failed);
+  }
+});
+
+test("a program that never answers on the port is refused, after longer tries", async t => {
+  if (process.platform !== "win32") return;
+  const { folder, open, use, servers } = fixture(t);
+  use(folder("Data"));
+  // Leaves a real record for this port, then puts a program there that takes requests and says nothing.
+  const first = await open(), port = portOf(first);
+  await close(first.server);
+  let asked = 0;
+  const mute = http.createServer(() => { asked++; });
+  servers.add(mute);
+  mute.listen(port, "127.0.0.1");
+  await once(mute, "listening");
+  t.after(() => mute.closeAllConnections());
+  await assert.rejects(open(port), { message: refusal(port, "the running copy gave no answer in time") });
+  mute.closeAllConnections();
+  assert.equal(asked, 4); // the proof three times, then once whether it is still starting
+});
+
 test("cross-process reopening requires both live storage identities", async t => {
   const { folder, open, use } = fixture(t);
   const a = folder("A"), b = folder("B"), backup = folder("Backup");
@@ -177,7 +244,7 @@ test("cross-process reopening requires both live storage identities", async t =>
       QA_LAUNCH: new URL("../packages/desktop/launch.mjs", import.meta.url).href },
   });
   const deny = (data, effectiveBackup = backup) => assert.rejects(run(data, effectiveBackup), error =>
-    error.code === 1 && error.stdout === "" && error.stderr === refusal(portOf(owner)) + "\n" &&
+    error.code === 1 && error.stdout === "" && error.stderr === refusal(portOf(owner), process.platform === "win32" ? NOT_PROVEN : undefined) + "\n" &&
     !error.stderr.includes(data) && !error.stderr.includes(effectiveBackup));
   if (process.platform === "win32") {
     assert.equal((await run(a)).stdout.trim(), owner.url);
@@ -266,7 +333,7 @@ test("Windows owner checks refuse silently and live junctions must still match",
     env: { ...process.env, IVALDI_DATA: data, IVALDI_BACKUP: backup, PORT: String(port), QA_OWNER_CHECK: phase,
       QA_LAUNCH: new URL("../packages/desktop/launch.mjs", import.meta.url).href },
   });
-  const deny = async (phase, message = refusal(port)) => {
+  const deny = async (phase, check = phase ? SAID_NO : NOT_PROVEN, message = refusal(port, check)) => {
     await assert.rejects(run(phase), error => {
       assert.equal(error.code, 1);
       assert.equal(error.stdout, "");
@@ -289,7 +356,7 @@ test("Windows owner checks refuse silently and live junctions must still match",
   await deny("initial");
   await deny("final");
   await close(owner.server);
-  await deny("publish", "The private Ivaldi CAD launcher record could not be verified.");
+  await deny("publish", SAID_NO, `The private Ivaldi CAD launcher record could not be verified. Check that did not pass: ${SAID_NO}.`);
 });
 
 function seed(root, job, L) {

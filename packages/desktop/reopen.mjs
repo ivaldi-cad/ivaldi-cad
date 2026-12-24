@@ -12,6 +12,20 @@ const recordPattern = /^1 ([a-f0-9]{64}) ([a-f0-9]{64})\n$/;
 const recordSize = 132;
 const loopback = "127.0.0.1";
 const budget = 5000;
+// A check that gives no answer in time is a busy PC, not a no: it is asked again, with longer. An answer is never asked twice.
+const tries = [budget, 10000, 20000];
+const PERMISSION = "the Windows permission check did not pass";
+const PERMISSION_SLOW = "the Windows permission check gave no answer in time";
+const PROOF = "the program on that port did not prove it is this Ivaldi CAD";
+const PROOF_SLOW = "the running copy gave no answer in time";
+/** `check` is one of the fixed phrases above, safe to show: it never names a folder. */
+const notPassed = check => Object.assign(new Error(check), { check });
+async function patiently(ask) {
+  for (let i = 0; ; i++) {
+    try { return await ask(tries[i]); }
+    catch (e) { if ((e.check !== PERMISSION_SLOW && e.check !== PROOF_SLOW) || i === tries.length - 1) throw e; }
+  }
+}
 const startLimit = 120000; // a first start builds the app, up to a minute, longer on a slow PC
 /** What a copy answers to everything until it is ready. It proves nothing: it only says that waiting is worth it. */
 export const STARTING = { "Ivaldi-Desktop": "starting" };
@@ -88,21 +102,40 @@ function aclCommand(leaf, mode, timeout) {
   }];
 }
 
-async function verifyAcl(leaf = "", mode = "", timeout = budget) {
-  const child = spawn(...aclCommand(leaf, mode, timeout));
-  const chunks = [];
-  let bytes = 0;
-  const verified = await new Promise(resolve => {
-    child.stdout.on("data", chunk => {
-      bytes += chunk.length;
-      if (bytes > aclOutputLimit) child.kill();
-      else chunks.push(chunk);
+function verifyAcl(leaf = "", mode = "") {
+  return patiently(async timeout => {
+    const child = spawn(...aclCommand(leaf, mode, timeout));
+    const chunks = [];
+    let bytes = 0;
+    const failed = await new Promise(resolve => {
+      child.stdout.on("data", chunk => {
+        bytes += chunk.length;
+        if (bytes > aclOutputLimit) child.kill();
+        else chunks.push(chunk);
+      });
+      child.once("error", () => resolve(PERMISSION));
+      // Ended by a signal with its output in bounds: the time limit ended it before it answered.
+      child.once("close", (code, signal) => resolve(signal && bytes <= aclOutputLimit ? PERMISSION_SLOW :
+        code === 0 && bytes <= aclOutputLimit && Buffer.concat(chunks, bytes).toString("utf8") === "ok" ? "" : PERMISSION));
     });
-    child.once("error", () => resolve(false));
-    child.once("close", code => resolve(code === 0 && bytes <= aclOutputLimit &&
-      Buffer.concat(chunks, bytes).toString("utf8") === "ok"));
+    if (failed) throw notPassed(failed);
   });
-  if (!verified) throw new Error("Unverified launcher directory");
+}
+
+/** The same check with nothing else running meanwhile. */
+function verifyAclNow(leaf) {
+  for (let i = 0; ; i++) {
+    const [executable, args, options] = aclCommand(leaf, "", tries[i]);
+    let said;
+    try { said = execFileSync(executable, args, { ...options, maxBuffer: aclOutputLimit, encoding: "utf8" }); }
+    catch (e) {
+      if (e.code !== "ETIMEDOUT") throw notPassed(PERMISSION);
+      if (i === tries.length - 1) throw notPassed(PERMISSION_SLOW);
+      continue;
+    }
+    if (said !== "ok") throw notPassed(PERMISSION);
+    return;
+  }
 }
 
 function readRecord(file) {
@@ -158,10 +191,7 @@ export async function publish(port, roots, verifyBound) {
     verifyBound();
     fs.renameSync(stagingFile, file);
     // Keep dispatch paused between publication and verification of the final leaf.
-    const [executable, args, options] = aclCommand(leaf, "", budget);
-    if (execFileSync(executable, args, { ...options, maxBuffer: aclOutputLimit, encoding: "utf8" }) !== "ok") {
-      throw new Error("Unverified launcher record");
-    }
+    verifyAclNow(leaf);
     if (!sameRecord({ generation, key }, readRecord(file))) throw new Error("Launcher record changed");
   } finally {
     try { fs.unlinkSync(stagingFile); } catch (e) { if (e.code !== "ENOENT") throw e; }
@@ -195,13 +225,15 @@ export function handleProof(req, res, record, port, liveRoots) {
   return true;
 }
 
-function challenge(port, record, roots, timeout) {
-  const nonce = randomBytes(32).toString("hex");
-  return new Promise((resolve, reject) => {
+function challenge(port, record, roots) {
+  return patiently(timeout => new Promise((resolve, reject) => {
+    const nonce = randomBytes(32).toString("hex");
+    const signal = AbortSignal.timeout(timeout);
+    const failed = error => reject(signal.aborted ? notPassed(PROOF_SLOW) : error);
     const req = http.request({
       host: loopback, port, path: route, maxHeaderSize: 2048,
       createConnection: () => net.connect({ host: loopback, port, family: 4 }),
-      signal: AbortSignal.timeout(Math.min(timeout, 1000)),
+      signal,
       headers: { "Ivaldi-Nonce": nonce, Connection: "close" },
     }, res => {
       const socket = res.socket;
@@ -219,7 +251,7 @@ function challenge(port, record, roots, timeout) {
         resolve(false);
         return;
       }
-      res.on("error", reject);
+      res.on("error", failed);
       res.on("data", chunk => {
         if (answer.length + chunk.length > expected.length) {
           res.destroy();
@@ -228,9 +260,9 @@ function challenge(port, record, roots, timeout) {
       });
       res.on("end", () => resolve(answer.length === expected.length && timingSafeEqual(answer, expected)));
     });
-    req.on("error", reject);
+    req.on("error", failed);
     req.end();
-  });
+  }));
 }
 
 /** Whether the program on this port says it is an Ivaldi CAD that is not ready yet. */
@@ -250,7 +282,8 @@ export async function verifyListener(port, liveRoots) {
   while (performance.now() < deadline) {
     let result;
     try { result = await verifyOnce(port, liveRoots); }
-    catch (e) { if (!await stillStarting(port)) throw e; result = "starting"; }
+    // A wrong proof is an answer: the program is not asked anything more.
+    catch (e) { if (e.check === PROOF || !await stillStarting(port)) throw e; result = "starting"; }
     if (result !== "starting") return result;
     if (!told) console.log("Ivaldi CAD is still starting in another window. Waiting for it...");
     told = true;
@@ -262,22 +295,17 @@ export async function verifyListener(port, liveRoots) {
 async function verifyOnce(port, liveRoots) {
   const leaf = String(port);
   const file = path.join(directory(), leaf);
-  const deadline = performance.now() + budget;
-  const remaining = () => {
-    const ms = Math.floor(deadline - performance.now());
-    if (ms <= 0) throw new Error("Launcher verification timed out");
-    return ms;
-  };
   // The record is written before a copy is ready, so with none here a copy that is not starting is not one to reopen.
   if (!fs.existsSync(file) && await stillStarting(port)) return "starting";
-  await verifyAcl(leaf, "", remaining());
+  await verifyAcl(leaf);
   const record = readRecord(file);
   const roots = liveRoots();
-  const answer = roots && await challenge(port, record, roots, remaining());
+  const answer = roots && await challenge(port, record, roots);
+  if (answer === false) throw notPassed(PROOF);
   if (answer !== true) return answer || false;
-  await verifyAcl(leaf, "", remaining());
+  await verifyAcl(leaf);
   const current = liveRoots();
   return !!current && sameRecord(record, readRecord(file)) &&
-    await challenge(port, record, current, remaining()) === true &&
+    await challenge(port, record, current) === true &&
     !!liveRoots() && sameRecord(record, readRecord(file));
 }
