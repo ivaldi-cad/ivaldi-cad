@@ -59,6 +59,29 @@ test("E22: it says the file was written and the record was not, and saving again
   assert.deepEqual(keptOf("Told"), ["design v1", "check v1", "design v2", "check v2"]);
 });
 
+test("E22: a version that was written but not recorded goes in the record before the next one is made, and saving it again finishes it", async (t) => {
+  const v1 = (await save({ from: fresh("Late"), first: true, drawn: [plate(20)] })).o.design;
+  const folder = path.join(data, "designs", "Shop Stock", "Saving");
+  const fault = t.mock.method(fs, "appendFileSync", () => { throw new Error("EBUSY: put in by the test"); });
+  const bad = await save({ from: v1, drawn: [plate(22)] });
+  fault.mock.restore();
+  assert.match(bad.o.refusal!, /^Late v2 was written, but the job record was not/);
+  fs.writeFileSync(path.join(folder, "Late v7.json"), "{half a des"); // cannot be opened: left alone
+  assert.equal((await save({ from: v1, drawn: [plate(24)], why: "wider" })).o.version, "v3");
+  const lines = () => fs.readFileSync(path.join(data, "journal", "Shop Stock Saving.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((e) => e.item === "Late");
+  assert.deepEqual(keptOf("Late"), ["design v1", "check v1", "design v2", "design v3", "check v3"]);
+  const found = lines().find((e) => e.kind === "design" && e.version === "v2");
+  assert.match(found.why, /found written but not recorded/);
+  assert.equal(found.data.design.drawn[0].w, 22);
+  // The first save again, as its message says: it is v2, now with its check, and no second copy.
+  const again = await save({ from: v1, drawn: [plate(22)] });
+  assert.equal(again.o.version, "v2", again.o.refusal);
+  assert.deepEqual(files("Late"), ["Late v1.json", "Late v2.json", "Late v3.json", "Late v7.json"]);
+  assert.deepEqual(keptOf("Late").slice(5), ["check v2"]);
+  assert.equal((await save({ from: v1, drawn: [plate(22)] })).o.version, "v4", "finished, it is an older version like any other");
+  assert.equal(fs.readFileSync(path.join(folder, "Late v7.json"), "utf8"), "{half a des");
+});
+
 test("E22: words the job record refuses are refused before the design is written", async () => {
   const bad = await save({ from: fresh("Words"), first: true, drawn: [plate(20)], why: `wider ${String.fromCharCode(0x2014)} for Pat` });
   assert.equal(bad.status, 400);

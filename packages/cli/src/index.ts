@@ -290,25 +290,51 @@ function fromFree(old: Design): void {
 function freeVersion(old: Design, folder: string): string {
   return countUp(old, folder).free;
 }
-/** The newest version counted up from this one (itself, if there is none), and the free one after it. */
-function countUp(old: Design, folder: string): { newest: string; free: string } {
+/** The versions there are, counted up from this one, and the free one after them. */
+function countUp(old: Design, folder: string): { there: string[]; free: string } {
   const taken = new Set(versions(jobName(old), old.item).map((e) => e.version));
-  let newest = old.version, free = nextVersion(old.version);
-  while (taken.has(free) || fs.existsSync(path.join(folder, fileName({ ...old, version: free })))) { newest = free; free = nextVersion(free); }
-  return { newest, free };
+  const there: string[] = [];
+  let free = nextVersion(old.version);
+  while (taken.has(free) || fs.existsSync(path.join(folder, fileName({ ...old, version: free })))) { there.push(free); free = nextVersion(free); }
+  return { there, free };
 }
 
 /**
  * The newest version, when its file already holds this very design: the same Save again, after its answer was lost or its
  * job record could not be written, is that version and not a second copy (E22). Someone who wants the same twice gets one.
+ * An older one counts too while its check is not in the record: that is the Save that was cut short, pressed again.
  */
 function savedAlready(draft: Design, folder: string, first: boolean): string | undefined {
-  const version = first ? draft.version : countUp(draft, folder).newest;
-  if (!first && version === draft.version) return undefined;
-  try {
-    const there = JSON.parse(fs.readFileSync(path.join(folder, fileName({ ...draft, version })), "utf8"));
-    return hashOf(there) === hashOf({ ...draft, version }) ? version : undefined;
-  } catch { return undefined; } // no such file, or not a design: the next free version is taken
+  const there = first ? [draft.version] : countUp(draft, folder).there;
+  const checks = new Set(readJournal(jobName(draft)).entries.filter((e) => e.kind === "check" && e.item === draft.item).map((e) => e.version));
+  return there.findLast((version, i) => {
+    if (i < there.length - 1 && checks.has(version)) return false;
+    try { return hashOf(JSON.parse(fs.readFileSync(path.join(folder, fileName({ ...draft, version })), "utf8"))) === hashOf({ ...draft, version }); } catch { return false; } // no such file, or not a design
+  });
+}
+
+/**
+ * Before a new version is made, every version of the item that is in its folder and not in the job record goes in the
+ * record, as it is (E22): a save whose record could not be written is otherwise passed by and never recorded. The one the
+ * change comes from is left to the save itself. Only the design: its check goes in when that save is pressed again.
+ */
+function recordFound(old: Design, folder: string, by: string): void {
+  const job = jobName(old), had = new Set(versions(job, old.item).map((e) => e.version));
+  const found = !fs.existsSync(folder) ? [] : fs.readdirSync(folder).filter((f) => f.endsWith(".json")).flatMap((f) => {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(folder, f), "utf8")) as Design;
+      if (raw.item !== old.item) return [];
+      const d = checkKept(raw);
+      return fileName(d) === f && jobName(d) === job && d.version !== old.version && !had.has(d.version) ? [d] : [];
+    } catch { return []; } // it cannot be opened: left alone, and the list of designs names it
+  }).sort((a, b) => a.version.localeCompare(b.version, "en", { numeric: true }));
+  recording(() => {
+    for (const d of found) {
+      try { recordDesign(d, { by, why: `${d.version} was found written but not recorded, so it was recorded before the next version` }); } catch (e) {
+        if (!(e instanceof Refusal)) throw e; // the record cannot be written, so nothing new is made
+      }
+    }
+  });
 }
 
 /** Keeps a written design in the job record. When that cannot be done the answer says the file is there, never that nothing was written (E22). */
@@ -606,7 +632,10 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
     // What the job record would refuse is refused here, before the design is written.
     const check = preflightVersionRecords(first ? next : old, next, w, sourceWho, c.solids);
     const arcs = arcsMoved(old, next); // before the write: a fault here must leave nothing written
-    if (!again) writeNew(out, next, mine, where.onWrite);
+    if (!again) {
+      if (!first) recordFound(old, where.folder, w.by);
+      writeNew(out, next, mine, where.onWrite);
+    }
     // The version it came from goes in the record first, if it is not there yet (a first version comes from none).
     const kept = (kind: Entry["kind"], d: Design) => readJournal(job).entries.some((e) => e.kind === kind && e.item === d.item && (e.data as { sha256?: string }).sha256 === hashOf(d));
     const known = !!again && kept("design", next);
@@ -1234,6 +1263,7 @@ async function override(a: Args): Promise<Answer> {
     const out = path.resolve(a.opt["--out"] ?? path.join(path.dirname(path.resolve(file)), fileName(made)));
     fromFree(old);
     const arcs = arcsMoved(old, made);
+    recordFound(old, path.dirname(out), w.by);
     writeNew(out, made, mine);
     const backup = recordWritten(out, made, () => {
       if (!versions(job, old.item).some((e) => (e.data as { sha256?: string }).sha256 === hashOf(old))) {
