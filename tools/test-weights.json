@@ -7,6 +7,7 @@
  "packages/app/test/app.sketch.browser.test.ts": 164,
   "packages/app/test/app.solids.browser.test.ts": 30,
  "packages/app/test/app.steps.browser.test.ts": 6,
+ "packages/app/test/errors.e36.browser.test.ts": 10,
  "packages/app/test/errors.e48.browser.test.ts": 10,
  "packages/app/test/errors.e49.browser.test.ts": 10,
  "packages/app/test/errors.e24.browser.test.ts": 10,
