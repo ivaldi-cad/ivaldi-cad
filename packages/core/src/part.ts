@@ -167,11 +167,22 @@ export function localSize(part: Exclude<Part, ItemPart>): Vec3 {
   }
 }
 
-/** World bounding box (the uncut envelope; mitres keep the long point, so it is exact). */
-export function worldBox(part: Exclude<Part, ItemPart>): Box {
+/**
+ * The furthest points of a part in its own frame. A linear part's are its section's corners, each as long as the 45 ends
+ * leave that fibre: the box of the uncut tube is longer than the part once it is leaned (E09).
+ */
+function corners(part: Exclude<Part, ItemPart>): Vec3[] {
   const [a, b, c] = localSize(part);
-  const pts: Vec3[] = [];
-  for (const x of [0, a]) for (const y of [0, b]) for (const z of [0, c]) pts.push(toWorld(part.place, [x, y, z]));
+  if (part.shape !== "linear") return [0, a].flatMap((x) => [0, b].flatMap((y) => [0, c].map((z): Vec3 => [x, y, z])));
+  const lost = (e: EndCut, y: number, z: number) => e.angle === 90 ? 0 : { "-y": y, "+y": b - y, "-z": z, "+z": c - z }[e.long];
+  const [e0, e1] = part.ends;
+  return sectionRects(stock(part.stock)).flatMap(([y0, y1, z0, z1]) => [y0, y1].flatMap((y) => [z0, z1].flatMap((z): Vec3[] =>
+    [[lost(e0, y, z), y, z], [a - lost(e1, y, z), y, z]])));
+}
+
+/** World bounding box of the part as cut. */
+export function worldBox(part: Exclude<Part, ItemPart>): Box {
+  const pts = corners(part).map((l) => toWorld(part.place, l));
   const lo = [0, 1, 2].map((i) => Math.min(...pts.map((p) => p[i]!)));
   const hi = [0, 1, 2].map((i) => Math.max(...pts.map((p) => p[i]!)));
   return [lo[0]!, hi[0]!, lo[1]!, hi[1]!, lo[2]!, hi[2]!];

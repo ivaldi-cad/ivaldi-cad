@@ -343,7 +343,10 @@ async function resolveSketches(list: readonly DrawnStep[], preview: boolean): Pr
     if (!preview && sk.off === true) continue; // core explains why an active step cannot use it
     if (!said.has(sk.name)) {
       if (!preview) checkSaveSketchInput(sk);
-      said.set(sk.name, await solveSketch(sk));
+      const solved = await solveSketch(sk);
+      // A size the solve gave is held to the same limits as one drawn: a circle may grow past them with none typed.
+      if (solved.status === "solved" && solved.dof === 0) checkSketch(JSON.stringify(sk.name), { ...solved.sketch });
+      said.set(sk.name, solved);
     }
     const r = said.get(sk.name)!;
     if (preview || (r.status === "solved" && r.dof === 0)) continue;

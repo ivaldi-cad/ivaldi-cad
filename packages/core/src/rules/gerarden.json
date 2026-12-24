@@ -1,8 +1,8 @@
 {
   "format": "ivaldi-rules@1",
   "id": "gerarden",
-  "version": 3,
-  "date": "2026-12-15",
+  "version": 4,
+  "date": "2026-12-24",
   "name": "Gerarden Fabrication",
   "numbers": {
     "STEEL_DENSITY": { "value": 0.2836, "unit": "lb/in3", "rule": "Std 13" },
@@ -87,6 +87,8 @@
     "STUD_OC": { "value": 16, "unit": "in", "rule": "CG wall" },
     "LT_MAX_SPAN": { "value": 60, "unit": "in", "rule": "LT 2" },
     "LT_GUSSET_PITCH": { "value": 24, "unit": "in", "rule": "R17" },
+    "CONF_TOP_MAX_L": { "value": 360, "unit": "in", "rule": "" },
+    "CONF_TOP_MAX_W": { "value": 120, "unit": "in", "rule": "" },
     "MESH_T": { "value": 0.125, "unit": "in", "rule": "R49b" },
     "GLASS_T": { "value": 0.1875, "unit": "in", "rule": "R61" },
     "MIRROR_T": { "value": 0.25, "unit": "in", "rule": "R61" },

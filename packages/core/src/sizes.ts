@@ -105,8 +105,11 @@ export interface Resolved {
 
 type Visit = (v: unknown, where: string) => unknown;
 
-/** Every size box of the drawn steps, in one place: a later kind adds its fields here. */
-function mapDrawn(steps: readonly DrawnStep[], f: Visit): DrawnStep[] {
+/**
+ * Every size box of the drawn steps, in one place: a later kind adds its fields here. A switched off flange's boxes are
+ * not worked out, so they are visited only with `offToo` (a rename reaches them, for when it is switched on again).
+ */
+function mapDrawn(steps: readonly DrawnStep[], f: Visit, offToo = false): DrawnStep[] {
   return steps.map((s) => {
     const o = { ...(s as unknown as Record<string, unknown>) };
     const nm = String(o.name);
@@ -132,7 +135,7 @@ function mapDrawn(steps: readonly DrawnStep[], f: Visit): DrawnStep[] {
       list("shape", ["x", "y", "r"]);
     }
     else if (o.kind === "extrude") one(o, "distance", nm);
-    else if (o.kind === "flange" && o.off !== true) for (const k of ["height", "angle", "from", "to"]) one(o, k, nm);
+    else if (o.kind === "flange" && (offToo || o.off !== true)) for (const k of ["height", "angle", "from", "to"]) one(o, k, nm);
     return o as unknown as DrawnStep;
   });
 }
@@ -202,14 +205,18 @@ export function resolveSizes(design: Design): Resolved {
   return { design: changed || params !== design.params ? { ...design, params, ...(numbers ? { drawn: numbers } : {}) } : design, values, usedBy };
 }
 
-/** Rewrites every formula that names `from`, in the sizes and the drawn size boxes. */
+/** Rewrites every formula that names `from`, in the sizes, the template's settings and the drawn size boxes. */
 function rewrite(design: Design, from: string, to: string): Design {
   const re = new RegExp(String.raw`(?<![A-Za-z0-9_])${from}(?![A-Za-z0-9_])`, "gi");
   const fix = (v: unknown) => (typeof v === "string" ? v.replace(re, () => to) : v);
+  // A setting is a formula only when every name in it is a size (resolveSizes); any other text is a choice, left as typed.
+  const sizeNames = new Set(design.sizes?.map((s) => s.name.toLowerCase()));
+  const setting = (v: unknown) => (typeof v === "string" && formulaNames(v).every((n) => sizeNames.has(n.toLowerCase())) ? fix(v) : v);
   return {
     ...design,
+    params: Object.fromEntries(Object.entries(design.params).map(([k, v]) => [k, setting(v)])),
     sizes: design.sizes?.map((s) => (s.name.toLowerCase() === from.toLowerCase() ? { ...s, name: to } : { ...s, value: fix(s.value) as string | number })),
-    ...(Array.isArray(design.drawn) ? { drawn: mapDrawn(design.drawn, fix) } : {}),
+    ...(Array.isArray(design.drawn) ? { drawn: mapDrawn(design.drawn, fix, true) } : {}),
   };
 }
 
