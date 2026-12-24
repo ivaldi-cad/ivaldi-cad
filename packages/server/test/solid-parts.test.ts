@@ -1,0 +1,68 @@
+// Step 2.8b: a solid is a part with a size, a material and a weight. Every weight is worked by hand from its volume.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildAround, buildDesign, checkDesign, cutList, Refusal, SCHEMA, sketchTools as T, solidsWith, weightText, type CutList, type Design } from "@gerarden-cad/core";
+import { solidsLeftOut, solidsOf } from "../src/solids.ts";
+
+const design = (drawn: unknown[]) => ({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }) as unknown as Design;
+const plate = { kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [20, 0, 0.1196], w: 4, h: 4 };
+const box = (name: string, x: number) => T.rectangle(T.newSketch(name, "top", [x, 0, 0]), [0, 0], [4, 3]).sketch;
+const block = (more = {}, name = "Block", sketch = "S") => ({ kind: "extrude", name, sketch, distance: 2, ...more });
+const cut = async (d: Design): Promise<CutList> => { await solidsLeftOut(d); return cutList(buildDesign(d).parts); };
+const near = (got: number | null | undefined, want: number) => assert.ok(typeof got === "number" && Math.abs(got - want) < 0.005, `${got} is not ${want}`);
+
+test("a 4 x 3 x 2 block and a 4 x 4 plate of 11 ga are 7.35 lb, and the block says its size, material and volume", async () => {
+  const cl = await cut(design([plate, box("S", 0), block()]));
+  near(cl.weightLb, 7.35); // 24 x 0.2836 = 6.806, plus 16 x 0.1196 x 0.2836 = 0.543
+  assert.deepEqual(cl.solids!.map((s) => [s.name, s.sizeText, s.material, s.why]), [["Block", "4 x 3 x 2", "steel", undefined]]);
+  near(cl.solids![0]!.volume, 24);
+  assert.equal(weightText(cl.weightLb, cl.solids), "7.35 lb");
+});
+
+test("aluminum weighs by its own density, and a material with none shows no weight and says so", async () => {
+  near((await cut(design([box("S", 0), block({ material: "aluminum" })]))).weightLb, 2.34); // 24 x 0.0975
+  const cl = await cut(design([plate, box("S", 0), block({ material: "brass" })]));
+  assert.equal(cl.solids![0]!.weightLb, null);
+  assert.equal(weightText(cl.weightLb, cl.solids), "0.54 lb, 1 solid not weighed (Block: no known density for brass)");
+  assert.equal((await solidsOf({ design: design([box("S", 0), block({ material: "brass" })]) })).solids[0]!.weightLb, null);
+});
+
+test("a solid nobody has measured says so, and is never 0 lb", () => {
+  const cl = cutList(buildDesign(design([box("S", 0), block({ distance: 1.875 })])).parts);
+  assert.equal(weightText(cl.weightLb, cl.solids), "0.00 lb, 1 solid not weighed (Block: not weighed yet)");
+});
+
+test("turned 30 degrees, grouped with a plate and reopened from its file, the block still weighs 6.81 lb and the total is the sum", async () => {
+  const [c, s] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+  const at = (x: number, y: number): [number, number] => [x * c - y * s, x * s + y * c];
+  let turned = T.newSketch("S", "top", [0, 0, 0]);
+  const points = Object.entries({ p1: at(0, 0), p2: at(4, 0), p3: at(4, 3), p4: at(0, 3) });
+  turned = { ...turned, points: Object.fromEntries(points), items: { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, l3: { line: ["p3", "p4"] }, l4: { line: ["p4", "p1"] } } } as typeof turned;
+  const d = design([{ ...plate, assembly: "Modelled" }, turned, block()]);
+  for (const x of [d, JSON.parse(JSON.stringify(d)) as Design]) {
+    const cl = await cut(x);
+    near(cl.solids![0]!.weightLb, 6.81);
+    near(cl.weightLb, 7.35);
+  }
+});
+
+test("a Join of two materials is refused by both names; a Cut or an Intersect keeps the material of the part it changes", async () => {
+  const two = (op: string, a: string, b: string) => design([box("S", 0), box("S2", 1), block({ material: a }), block({ material: b }, "Pad", "S2"), { kind: "combine", name: "One", into: "Block", tool: "Pad", op }]);
+  const said = /"One" joins "Block", which is aluminum, and "Pad", which is steel\. One solid is one material/;
+  assert.throws(() => checkDesign(two("join", "aluminum", "steel")), (e) => e instanceof Refusal && said.test(e.message));
+  assert.match(buildAround(two("join", "aluminum", "steel")).steps.at(-1)!.why!, said);
+  near((await cut(two("join", "aluminum", "aluminum"))).weightLb, 30 * 0.0975); // 5 x 3 x 2
+  near((await cut(two("cut", "aluminum", "steel"))).weightLb, 6 * 0.0975); // 1 x 3 x 2 is left
+  near((await cut(two("intersect", "aluminum", "steel"))).weightLb, 18 * 0.0975); // 3 x 3 x 2 is shared
+});
+
+test("a material is a word on the step that starts the solid, nowhere else", () => {
+  for (const material of [5, "", " steel"]) assert.throws(() => checkDesign(design([box("S", 0), block({ material })])), /"material" is what it is made of/);
+  assert.throws(() => checkDesign(design([box("S", 0), block(), block({ op: "join", into: "Block", material: "brass" }, "More")])), /give the material to "Block"/);
+});
+
+test("a Combine that does not work leaves both solids in the list, each with its weight", async () => {
+  const d = design([box("S", 0), box("S2", 40), block(), block({}, "Pad", "S2"), { kind: "combine", name: "One", into: "Block", tool: "Pad", op: "join" }]);
+  await solidsLeftOut(d);
+  assert.deepEqual(solidsWith(buildDesign(d).parts).map((s) => [s.name, s.weightLb?.toFixed(2)]), [["Block", "6.81"], ["Pad", "6.81"]]);
+});
