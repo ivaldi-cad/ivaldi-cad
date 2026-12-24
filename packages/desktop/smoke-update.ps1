@@ -86,20 +86,50 @@ function Assert-Kept([string]$After) {
     Assert-True ((Get-Content -Raw -LiteralPath $settings) -ceq $ours) "$After changed the .env file"
     Say "$After left every saved file the same, byte for byte, and the .env file too."
 }
-# Someone forgot to close the app. Setup cannot close it by itself, and with nobody there to ask it stops.
-function Assert-OpenCopyStopsSetup {
-    $version = Get-Version $real.App
-    # As from the Start menu, where Windows itself puts the name of the folder in a command.
+function Install-WhileOpen([string[]]$More, [string]$Log) {
+    $arguments = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/LOG="{0}"' -f (Join-Path $PSScriptRoot "$Log.log"))) + $More
+    (Start-Process -FilePath (Join-Path $PSScriptRoot "broken.exe") -ArgumentList $arguments -Wait -PassThru).ExitCode
+}
+# As from the Start menu, where Windows itself puts the name of the folder in a command.
+function Open-Real {
     $open = Start-Process -FilePath $real.Shortcut -ArgumentList "--no-browser" -WindowStyle Hidden -PassThru
     for ($i = 0; ; $i++) {
         try { if ((Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port").StatusCode -eq 200) { break } } catch { Assert-True ($i -lt 60) "The copy to install over did not open" }
         Start-Sleep -Milliseconds 500
     }
-    Install "broken" "over an open copy" -Ends 5
+    $open
+}
+function Close-Real($Open) {
     Assert-True ((Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port").StatusCode -eq 200) "Setup stopped the open copy"
-    & taskkill.exe /pid $open.Id /t /f | Out-Null
-    Assert-True ($open.WaitForExit(10000) -and (Get-Version $real.App) -eq $version) "Setup changed the version under an open copy"
-    Assert-Kept "An update refused because the app was open"
+    & taskkill.exe /pid $Open.Id /t /f | Out-Null
+    Assert-True ($Open.WaitForExit(10000)) "The open copy did not close"
+}
+# The window of the version somebody went back from is still open, and the next Setup is told to close nothing.
+function Assert-OpenVersionStays {
+    $version = Get-Version $real.App
+    $open = Open-Real
+    Step-Back $real.App
+    $whole = Get-Saved $version
+    Assert-True ((Install-WhileOpen "/NOCLOSEAPPLICATIONS" "beside an open version") -eq 0) "Setup beside an open version failed"
+    Assert-True ((Get-Saved $version) -ceq $whole) "Setup took files from a version that was open"
+    Close-Real $open
+    Assert-Kept "An update while the version from before the step back was still open"
+}
+# Someone forgot to close the app. Setup cannot close it by itself, and with nobody there to ask it stops with 5. When a
+# program of Windows' own has one of our files open just then, Setup does not ask at all, and installs beside the open one.
+function Assert-OpenCopyStopsSetup {
+    $version = Get-Version $real.App
+    $open = Open-Real
+    $ends = Install-WhileOpen @() "over an open copy"
+    if ($ends -eq 0) {
+        $why = Get-Content -LiteralPath (Join-Path $PSScriptRoot "over an open copy.log") | Select-String "found an application|avoid reboot" | ForEach-Object Line
+        Assert-True (($why -join " ") -match "avoid reboot\? No") "Setup went on over an open copy: $($why -join ' ')"
+        Say "Windows could not be asked to close the open copy: $($why -join ' ')"
+        Step-Back $version
+    } else { Assert-True ($ends -eq 5) "Setup over an open copy ended with $ends" }
+    Close-Real $open
+    Assert-True ((Get-Version $real.App) -eq $version) "Setup changed the version under an open copy"
+    Assert-Kept "An update while the app was open (Setup ended with $ends)"
 }
 # The one folder two copies must never share. Nobody is there to choose another, so Setup ends with 7.
 function Assert-Refused([string]$Setup, $Holder, [string[]]$Folders) {
@@ -160,12 +190,13 @@ Say "The version from before is in use: a design saved, the settings changed."
 if ($Part -eq "beside") {
     Assert-Refused "test" $real $real.App, (Join-Path $real.App "Test copy"), (Join-Path $local "Programs")
     Assert-True (-not (Test-Path -LiteralPath $test.Registered)) "The refused test copy is in the list of installed programs"
-    # Two bad updates in a row: the step back skips the one that never started.
-    Install "broken" "broken"
+    Install "newer" "update"
+    Assert-OpenVersionStays
+    # That was a bad update, and now another: the step back skips the one that never started.
     Install "newer" "update after broken"
     Step-Back $real.App
     Install "newer" "update again"
-    Assert-Kept "Three updates and a step back"
+    Assert-Kept "Four updates and two steps back"
     Assert-OpenCopyStopsSetup
     Assert-Refused "test" $real $real.App
     Install "test" "test copy"

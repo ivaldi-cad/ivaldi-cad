@@ -131,7 +131,7 @@ test("Setup deletes only what it listed in a version's folder, folders after wha
   assert.doesNotMatch(setup, /DelTree|\[(Uninstall|Install)Delete\]/i);
   // The names it does delete, each one a file of Setup's own.
   assert.deepEqual([...setup.matchAll(/\bDeleteFile\((.+?)\)(?= then|;)/g)].map((match) => match[1]),
-    ["Folder + '\\' + Lines[I]", "Folder + '\\.ivaldi-files'", "Desktop('Old launcher.cmd')", "Desktop('door.tmp')"]);
+    ["Folder + '\\runtime\\node.exe'", "Folder + '\\' + Lines[I]", "Folder + '\\.ivaldi-files'", "Desktop('Old launcher.cmd')", "Desktop('door.tmp')"]);
 });
 
 test("one step back: the shortcut opens the version from before the update, and a second step changes nothing", async (t) => {

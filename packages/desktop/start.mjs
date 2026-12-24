@@ -4,7 +4,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import util from "node:util"; // whole: an old Node has no parseEnv, and has to get as far as the message that says so
-import { REAL } from "./copies.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const packaged = fs.existsSync(path.join(ROOT, ".ivaldi-offline"));
@@ -13,7 +12,8 @@ const marker = path.join(ROOT, ".ivaldi-installed");
 const installed = fs.existsSync(marker) && { name: "Ivaldi CAD", ...JSON.parse(fs.readFileSync(marker, "utf8") || "{}") };
 
 /** The ports the test copy must leave alone: the real copy's usual one, and the one it is set to. */
-function realPorts(outside) {
+async function realPorts(outside) {
+  const { REAL } = await import("./copies.mjs");
   let own;
   // shortcut: a real copy installed in a folder of the person's own choice is not looked at, ask Windows where it is when someone does that and gives it port 5179.
   try { own = util.parseEnv(fs.readFileSync(path.join(process.env.LOCALAPPDATA, "Programs", REAL.name, ".env"), "utf8")).PORT; } catch (e) { if (e.code !== "ENOENT") throw e; }
@@ -57,7 +57,7 @@ try {
     try { process.loadEnvFile(".env"); } catch (e) { if (e.code !== "ENOENT") throw e; }
     if (installed.port) {
       process.env.PORT ||= String(installed.port);
-      if (realPorts(outside).includes(Number(process.env.PORT))) {
+      if ((await realPorts(outside)).includes(Number(process.env.PORT))) {
         throw new Error(`Port ${process.env.PORT} is the real Ivaldi CAD's. Put another one in ${path.resolve(".env")}, for example PORT=5180.`);
       }
     }

@@ -121,6 +121,14 @@ var
   I: Integer;
   AllGone: Boolean;
 begin
+  { Windows does not always get to close an open copy first. It takes away no program that runs, so that goes first: a
+    version still open after a step back stays whole, until a later Setup. }
+  if FileExists(Folder + '\runtime\node.exe') then
+    if not DeleteFile(Folder + '\runtime\node.exe') then
+    begin
+      Log('Left, because it is open: ' + Folder);
+      Exit;
+    end;
   DeleteLinks(Folder);
   AllGone := True;
   for I := 1 to GetArrayLength(Lines) - 1 do

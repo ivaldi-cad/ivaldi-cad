@@ -18,6 +18,7 @@ Run the newer installer over the old one. Your designs and settings are not touc
 
 If a new version is no good, open the Start menu, **Ivaldi CAD**, **Go back to the last version of Ivaldi CAD**. That is the one step. It needs no internet and nothing from the new version, so it also works when the new one does not start. Close the black window first if one is still open. To go forward again, run the newer installer again.
 
+- **A version that is still open** is never deleted, also when Windows could not ask you to close it. It goes with a later update.
 - **How far back:** one version. If the newest version never started, it does not count as one: after a second bad update you still go back to the last one that worked.
 - **A design the newer version saved** opens in the older one, or is listed with why it does not open there. It is never changed.
 - **No copy of your designs is made before an update**, because an update and a step back never write in the data folder.
