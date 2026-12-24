@@ -1,0 +1,21 @@
+// Step 3.1b, row E09: the house checks read the overall size of a bent part's folded shape.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildDesign, intentOf, SCHEMA, type Design } from "@gerarden-cad/core";
+import { runChecks } from "../src/index.ts";
+
+/** A 10 x 6 plate drawn on the top with a 2 in lip on each side. */
+function tray(way: "up" | "down"): Design {
+  const drawn = [{ kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, way === "up" ? 0.0598 : 2], w: 10, h: 6 },
+    ...["bottom", "right", "top", "left"].map((edge) => ({ kind: "flange", name: `Lip ${edge}`, plate: "Tray", edge, height: 2, angle: 90, way }))];
+  return { schema: SCHEMA, customer: "Shop Stock", job: "J", item: "Tray", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn } as unknown as Design;
+}
+
+test("E09: the overall size the checks give for a tray with 2 in lips is 10 x 6 x 2", () => {
+  // The lips stand 2 in from the plate's far face, up from a base at 0, or down from a top at 2.
+  for (const way of ["up", "down"] as const) {
+    const d = tray(way), r83 = runChecks(buildDesign(d).parts, intentOf(d)).find((c) => c.rule === "R83")!;
+    assert.equal(r83.measured, "base at z 0.000; overall 10 x 6 x 2 (X x Y x Z)", way);
+    assert.equal(r83.state, "PASS", way);
+  }
+});

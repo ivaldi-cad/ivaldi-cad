@@ -113,27 +113,51 @@ export function sheetGeom(row: BendRow, plate: Plate, flanges: readonly Flange[]
 
 const rad = (d: number) => (d * Math.PI) / 180;
 
-/** The folded part's outer box (x0 x1 y0 y1 z0 z1, plate frame, base z 0 to t): the plate and every flange's leg. */
-export function foldedBox(g: SheetGeom): SheetBox {
-  const { w, h } = g.plate, t = g.row.t, rr = g.row.inside_r + t;
-  const side = [0, w, 0, h]; // x0 x1 y0 y1: a flanged edge's own side comes from its bend, then every leg's far end widens it
-  const far = [Infinity, -Infinity, Infinity, -Infinity], z = [0, t];
+/**
+ * The points that bound the folded part, in the plate's frame (base z 0 to t): both faces round each bend, each leg's end and
+ * the plain plate's own corners. A box of them, however the part is turned, holds every point of it.
+ */
+export function foldedPoints(g: SheetGeom): [number, number, number][] {
+  const t = g.row.t, R = g.row.inside_r, rel = t; // bend relief width, as in sheetGeom
+  const by = new Map(g.flanges.map((f) => [f.flange.edge, f]));
+  const out: [number, number, number][] = [];
+  const add = (e: Edge, s: number, n: number, z: number) => { out.push([...edgePoint(g.plate, e, s, n), z]); };
   for (const f of g.flanges) {
-    const A = rad(f.flange.angle), H = f.flange.height, up = f.flange.way === "up";
-    // In the (n, z) plane: the leg runs out at angle A from the plate; its inside normal turns with it.
-    const dn = Math.cos(A) * H, dz = Math.sin(A) * H;
-    const tn = -Math.sin(A) * t, tz = Math.cos(A) * t;
-    // The material's far side along n: the outer arc's reach (no material at the virtual sharp) or the leg's end, whichever is out further.
-    const nmax = Math.max(-f.setback + rr * Math.sin(Math.min(A, Math.PI / 2)), dn, dn + tn, f.relief ? 0 : -Infinity); // a flange that stops short leaves plain edge at n = 0
-    const ninw = Math.min(dn, dn + tn); // the leg's far end, which a steep flange folds back across the plate
-    const [x, y] = edgePoint(g.plate, f.flange.edge, 0, nmax), [fx, fy] = edgePoint(g.plate, f.flange.edge, 0, ninw);
-    switch (f.flange.edge) {
-      case "bottom": side[2] = y; far[3] = Math.max(far[3]!, fy); break; // CAD: geometry index and bound arithmetic, no shop numbers
-      case "top": side[3] = y; far[2] = Math.min(far[2]!, fy); break; // CAD: geometry index and bound arithmetic, no shop numbers
-      case "left": side[0] = x; far[1] = Math.max(far[1]!, fx); break;
-      case "right": side[1] = x; far[0] = Math.min(far[0]!, fx); break;
+    const e = f.flange.edge, i = EDGES.indexOf(e), A = rad(f.flange.angle), L = edgeLength(g.plate, e);
+    const start = g.corners.find((c) => c.after === EDGES[(i + 3) % 4]), end = g.corners.find((c) => c.after === e); // CAD: geometry index and bound arithmetic, no shop numbers
+    // In the (n, z) plane: a point `th` round the arc of radius r, then `leg` along the straight. Down is up mirrored about the plate's mid-plane.
+    const section = (s: number, th: number, r: number, leg = 0) => {
+      const z = t + R - r * Math.cos(th) + leg * Math.sin(th);
+      add(e, s, -f.setback + r * Math.sin(th) + leg * Math.cos(th), f.flange.way === "up" ? z : t - z);
+    };
+    const steps = Math.ceil(f.flange.angle); // a point a degree: the arc strays under 0.0001 in between two of them
+    for (let k = 0; k <= steps; k++) {
+      // A corner relief is a circle cut in the flat, so how far the bend runs toward its corner changes round the bend.
+      const n = -f.setback + (f.allowance * k) / steps; // this angle's place in the flat
+      const chord = Math.sqrt(Math.max(0, (R + t) ** 2 - (n + f.d) ** 2));
+      for (const s of [start && n < 0 ? start.cs + chord : f.a, end && n < 0 ? L + end.cn - chord : f.b]) for (const r of [R, R + t]) section(s, (A * k) / steps, r);
     }
-    for (const z0 of [dz, dz + tz]) { const zz = up ? z0 : t - z0; z[0] = Math.min(z[0]!, zz); z[1] = Math.max(z[1]!, zz); } // down flanges are the same shape mirrored about the plate's mid-plane
+    // The leg's end, and the place where the flat passes the edge, from which the flange has its full run.
+    for (const leg of [Math.max(0, f.setback - f.allowance), f.flange.height - f.setback]) for (const s of [f.a, f.b]) for (const r of [R, R + t]) section(s, A, r, leg);
   }
-  return [Math.min(side[0]!, far[0]!), Math.max(side[1]!, far[1]!), Math.min(side[2]!, far[2]!), Math.max(side[3]!, far[3]!), z[0]!, z[1]!] as SheetBox; // CAD: geometry index and bound arithmetic, no shop numbers
+  // The plain plate: a corner no flange runs to (or whose relief slot eats it), and the corners of each relief slot.
+  const taken = (x: FlangeGeom | undefined, at: "from" | "to") => x !== undefined && (x.flange[at] ?? 0) <= rel + 1e-9; // CAD: 1e-9 in, float noise on an exact relief width
+  EDGES.forEach((e, i) => {
+    const p = by.get(e), q = by.get(EDGES[(i + 1) % 4]!); // CAD: geometry index and bound arithmetic, no shop numbers
+    for (const z of [0, t]) {
+      if (!taken(p, "to") && !taken(q, "from")) add(e, edgeLength(g.plate, e), 0, z);
+      if (!p) continue;
+      for (const [short, s] of [[p.flange.from ?? 0, p.a - rel], [p.flange.to ?? 0, p.b + rel]] as const) {
+        if (short > 0) add(e, s, -(p.setback + rel), z);
+        if (short > rel + 1e-9) add(e, s, 0, z); // CAD: 1e-9 in, float noise on an exact relief width
+      }
+    }
+  });
+  return out;
+}
+
+/** The folded part's outer box (x0 x1 y0 y1 z0 z1, plate frame). */
+export function foldedBox(g: SheetGeom): SheetBox {
+  const pts = foldedPoints(g);
+  return [0, 1, 2].flatMap((i) => [Math.min(...pts.map((p) => p[i]!)), Math.max(...pts.map((p) => p[i]!))]) as unknown as SheetBox;
 }
