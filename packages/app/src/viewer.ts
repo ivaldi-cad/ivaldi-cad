@@ -55,6 +55,17 @@ export type Side = "front" | "back";
 const turn = (v: [number, number, number], side: Side): [number, number, number] => (side === "front" ? [-v[0], -v[1], v[2]] : v);
 
 /**
+ * A room as the steel reflects it, 128 pixels a side. three.js makes it 256 or more, which froze the page for about 4.5 s
+ * at opening on a computer with no graphics card (PR 108's CI, 23 Dec 2026). Its size option goes no lower, so its
+ * private size is set here (three 0.187.0); app.browser.test.ts fails if a later three undoes this.
+ */
+function reflected(renderer: THREE.WebGLRenderer, room: THREE.Scene, blur: number): THREE.Texture {
+  const maker = new THREE.PMREMGenerator(renderer);
+  Object.assign(maker, { _setSize(this: { _cubeSize: number }) { this._cubeSize = 128; } }); // CAD: pixels, not inches
+  return maker.fromScene(room, blur).texture;
+}
+
+/**
  * The quick view's light: a photo studio built in a few lines (no image files),
  * blurred into an environment map. A grey room with a light floor and one side
  * brighter than the other, a dim soft box overhead, a warm key box on the iso
@@ -190,7 +201,7 @@ export class Viewer {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
     // A soft studio room for the steel to reflect; without it metal reads dark.
-    this.workRoom = this.scene.environment = new THREE.PMREMGenerator(this.renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+    this.workRoom = this.scene.environment = reflected(this.renderer, new RoomEnvironment(), 0.04);
     this.scene.environmentIntensity = 0.8;
     const hemi = new THREE.HemisphereLight(0xe6ecf0, 0x3a3f44, 0.8);
     hemi.position.set(0, 0, 1);
@@ -461,7 +472,7 @@ export class Viewer {
    * as quick as the rest.
    */
   private prepare(): void {
-    if (!this.studioRoom) this.studioRoom = new THREE.PMREMGenerator(this.renderer).fromScene(studio(), 0.03).texture;
+    if (!this.studioRoom) this.studioRoom = reflected(this.renderer, studio(), 0.03);
     let fresh = false;
     for (const m of this.meshes.values()) {
       if (m.userData.quick) continue;

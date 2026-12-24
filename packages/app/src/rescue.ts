@@ -23,32 +23,54 @@ export type Checkpoint = { slot: string; id: string; bytes: string | null };
 export type RescueOffer = { work: Work } & ({ kind: "verified"; checkpoint: Checkpoint } | { kind: "unbound" });
 export const hasWork = (w: Work) => Object.keys(w.draft).length > 0 || w.drawn !== null || !!w.sizes;
 
+/** Keep ordinary checkpoints byte-identical and carry explicit clears separately from JSON values. */
+export function encodeWork({ draft, drawn, sizes }: Work): string {
+  const clearedParams = Object.keys(draft).filter((key) => draft[key] === undefined);
+  return JSON.stringify({ draft, drawn, sizes, ...(clearedParams.length ? { clearedParams } : {}) });
+}
+
+export function canonicalDesign(value: unknown): string {
+  if (Array.isArray(value)) return "[" + value.map(canonicalDesign).join(",") + "]";
+  if (value !== null && typeof value === "object") {
+    const fields = value as Record<string, unknown>;
+    return "{" + Object.keys(fields).sort().filter((key) => fields[key] !== undefined)
+      .map((key) => JSON.stringify(key) + ":" + canonicalDesign(fields[key])).join(",") + "}";
+  }
+  return JSON.stringify(value) ?? "null";
+}
 
 /** Identical saved content at the same origin and catalogue path shares recovery, even in a different data folder. */
 export async function draftScope(entry: { name: string; saved?: string; design: unknown }): Promise<DraftScope> {
-  const canonical = (value: unknown): string => {
-    if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
-    if (value !== null && typeof value === "object") {
-      const fields = value as Record<string, unknown>;
-      return "{" + Object.keys(fields).sort().filter((key) => fields[key] !== undefined)
-        .map((key) => JSON.stringify(key) + ":" + canonical(fields[key])).join(",") + "}";
-    }
-    return JSON.stringify(value) ?? "null";
-  };
   const saved = !!entry.saved;
   const prefix = (saved ? "saved-base:" : "working-base:") + JSON.stringify(entry.saved ?? entry.name) + ":";
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(entry.design)));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalDesign(entry.design)));
   const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""); // CAD: hexadecimal encoding of digest bytes
   return { slot: prefix + fingerprint, prefix, unbound: entry.name + "|" + (entry.saved ?? ""), saved };
 }
 
 export type DraftScope = { slot: string; prefix: string; unbound: string; saved: boolean };
-function decode(bytes: string): Work | null {
+function safeParamKey(key: string): boolean {
+  return key !== "" && key !== "prototype" && !Object.hasOwn(Object.prototype, key);
+}
+
+function decode(bytes: string, clearable?: ReadonlySet<string>): Work | null {
   try {
-    const w = JSON.parse(bytes) as Work | null;
-    return w && w.draft && typeof w.draft === "object" && !Array.isArray(w.draft) &&
-      (w.drawn === null || Array.isArray(w.drawn)) &&
-      (w.sizes == null || Array.isArray(w.sizes)) && hasWork(w) ? w : null;
+    const w = JSON.parse(bytes) as (Work & { clearedParams?: unknown }) | null;
+    if (!w || !w.draft || typeof w.draft !== "object" || Array.isArray(w.draft) ||
+        (w.drawn !== null && !Array.isArray(w.drawn)) ||
+        (w.sizes != null && !Array.isArray(w.sizes))) return null;
+    if (!Object.hasOwn(w, "clearedParams")) return hasWork(w) ? w : null;
+    const { clearedParams, ...work } = w;
+    if (!clearable || !Array.isArray(clearedParams) || !clearedParams.length ||
+        Object.keys(work.draft).some((key) => !safeParamKey(key))) return null;
+    const seen = new Set<string>();
+    for (const key of clearedParams) {
+      if (typeof key !== "string" || !safeParamKey(key) || !clearable.has(key) ||
+          seen.has(key) || Object.hasOwn(work.draft, key)) return null;
+      seen.add(key);
+    }
+    for (const key of seen) work.draft[key] = undefined;
+    return hasWork(work) ? work : null;
   } catch { return null; }
 }
 
@@ -71,6 +93,13 @@ function mirrorRecord(raw: string | null, slot: string): Checkpoint | null {
 
 const sameRecord = (a: Checkpoint | null | undefined, b: Checkpoint) => !!a &&
   a.slot === b.slot && a.id === b.id && a.bytes === b.bytes;
+
+export function sameOffer(current: RescueOffer | null, offered: RescueOffer): boolean {
+  if (offered.kind === "verified") {
+    return current?.kind === "verified" && sameRecord(current.checkpoint, offered.checkpoint);
+  }
+  return current?.kind === "unbound" && JSON.stringify(current.work) === JSON.stringify(offered.work);
+}
 
 function readFamily(db: IDBDatabase, scope: DraftScope) {
   return new Promise<{ known: boolean; unbound: unknown }>((resolve, reject) => {
@@ -132,7 +161,7 @@ export class DraftStorage {
   }
 
 
-  read(scope: DraftScope): Promise<RescueOffer | null> {
+  read(scope: DraftScope, clearable?: ReadonlySet<string>): Promise<RescueOffer | null> {
     return this.ordered(async () => {
       const { slot, prefix, unbound, saved } = scope;
       const db = saved && typeof indexedDB !== "undefined" ? await this.database() : undefined;
@@ -140,7 +169,7 @@ export class DraftStorage {
       const raw = exact === undefined ? mirror(slot) : null;
       if (exact !== undefined || raw !== null) {
         const record = exact === undefined ? mirrorRecord(raw, slot) : decodeRecord(exact, slot);
-        const work = typeof record?.bytes === "string" ? decode(record.bytes) : null;
+        const work = typeof record?.bytes === "string" ? decode(record.bytes, clearable) : null;
         return work && record ? { work, kind: "verified", checkpoint: record } : null;
       }
       if (Object.keys(localStorage).some((key) => key.startsWith(at(prefix)))) return null;
@@ -173,6 +202,23 @@ export class DraftStorage {
         return result.strict && !incompatible;
       } finally {
         if (!incompatible) writeMirror();
+      }
+    });
+  }
+
+  /** A matching native draft can earn a receipt without publishing inherited work as a new generation. */
+  reaffirm(expected: Checkpoint, scope: DraftScope): Promise<boolean> {
+    return this.ordered(async () => {
+      if (!scope.saved || expected.slot !== scope.slot || typeof indexedDB === "undefined") return false;
+      try {
+        const { record, strict } = await access(await this.database(), scope.slot, (raw) => {
+          const current = decodeRecord(raw, scope.slot);
+          return current && sameRecord(current, expected) ? current : undefined;
+        });
+        return strict && sameRecord(record, expected);
+      } catch {
+        // A failed reaffirmation earns no receipt. The caller must re-read before applying.
+        return false;
       }
     });
   }

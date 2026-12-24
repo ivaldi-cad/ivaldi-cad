@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { SCHEMA } from "@gerarden-cad/core";
-import { readShopRun, shopRunText } from "@gerarden-cad/shop";
+import { readShopRecordingFailure, readShopRun, shopRunText } from "@gerarden-cad/shop";
 import { run } from "../src/index.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -27,6 +27,20 @@ function setUp(): { dir: string; file: string; env: NodeJS.ProcessEnv } {
 
 /** Every file under dir, as the run names them (its own separators). */
 const tree = (dir: string) => (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort();
+
+test("output recording failure evidence names only a bounded, safe run folder", () => {
+  const read = (folder: unknown) => readShopRecordingFailure(JSON.stringify({ recordingFailedIn: folder }));
+  assert.equal(read("Synthetic Job - Run 2"), "Synthetic Job - Run 2");
+  for (const invalid of [
+    null, 2, ["Synthetic Job - Run 2"], "../Synthetic Job - Run 2", "/out/Synthetic Job - Run 2",
+    "C:\\out\\Synthetic Job - Run 2", "C:Synthetic Job - Run 2", "shop\\..\\Synthetic Job - Run 2",
+    "Synthetic\nJob - Run 2", "Synthetic Job - partial abcdef", "Synthetic Job - Run 0",
+    "Synthetic Job - Run 2\n", `${"a".repeat(256)} - Run 2`,
+  ]) assert.equal(read(invalid), undefined);
+  assert.equal(readShopRecordingFailure("{"), undefined);
+  assert.equal(readShopRecordingFailure(JSON.stringify({ dir: "Synthetic Job - Run 2" })), undefined);
+  assert.equal(readShopRecordingFailure(`${" ".repeat(2049)}{"recordingFailedIn":"Synthetic Job - Run 2"}`), undefined);
+});
 
 test("the shop files tool, asked with --json, prints one record of its run: the folder, every file in it, the job record, its notes and the backup", { timeout: 240000 }, () => {
   const { dir, file, env } = setUp();

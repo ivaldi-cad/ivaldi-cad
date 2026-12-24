@@ -679,7 +679,7 @@ test("UX-04: a house template saved for a customer the server refuses is named a
   await whom.getByLabel("Job").fill("Slash");
   await whom.getByLabel("Item").fill("Table");
   await p.getByRole("button", { name: /^Save as/ }).click();
-  const alert = p.locator(".refusal[role=alert]").filter({ hasText: "Not saved" });
+  const alert = p.locator(".refusal[role=alert]").filter({ hasText: "Save refused." });
   await alert.waitFor();
   const t = (await alert.textContent())!;
   assert.match(t, /"Customer" has a "\/"/, t);
@@ -778,7 +778,7 @@ test("M19: an empty design list says so, in a sentence", async () => {
   await p.close();
 });
 
-test("M19: a save that cannot reach the server says what to do, and the changes stay", async () => {
+test("Save without a reply stays unconfirmed and leaves the changes available", async () => {
   const p = await open();
   await p.getByLabel("Design").selectOption(String(designs().findIndex((d) => /^Coffee table/.test(d.name))));
   await p.getByRole("tab", { name: "Parameters", exact: true }).click();
@@ -789,15 +789,122 @@ test("M19: a save that cannot reach the server says what to do, and the changes 
   await who(p);
   await p.route("**/api/save", (r) => r.abort());
   await p.getByRole("button", { name: /^Save as/ }).click();
-  const alert = p.locator(".refusal[role=alert]").filter({ hasText: "Not saved" });
+  const alert = p.getByRole("region", { name: "Unconfirmed Save" }).getByRole("alert");
   await alert.waitFor();
   const t = (await alert.textContent())!;
   noCodeNames(t);
-  assert.ok(t.includes(UNREACHABLE), t);
+  assert.match(t, /Save unconfirmed.*duplicate version/, t);
+  assert.equal(await p.getByLabel("Length", { exact: true }).inputValue(), "50");
+  assert.equal(await p.getByLabel("Why", { exact: true }).inputValue(), "testing");
   await p.close();
 });
 
-test("M19: a save the server answers with a 500 in plain text shows the server's words, not SyntaxError", async () => {
+test("compact unconfirmed Save can inspect the catalogue by keyboard", async (t) => {
+  const { name, file } = savedTable();
+  const original = fs.readFileSync(file);
+  const p = await open(683, 728);
+  const requests: string[] = [];
+  p.on("request", (r) => {
+    const pathname = new URL(r.url()).pathname;
+    if (pathname === "/api/designs" || (pathname.startsWith("/api/") && r.method() !== "GET")) {
+      requests.push(`${r.method()} ${pathname}`);
+    }
+  });
+  await p.getByLabel("Design", { exact: true }).selectOption({ label: name });
+  const params = p.getByRole("tab", { name: /^Parameters/ });
+  await params.click();
+  const length = p.getByLabel("Length", { exact: true });
+  await length.fill("50");
+  await length.press("Enter");
+  await p.getByLabel("Your name").fill("Keyboard Tester");
+  await p.getByLabel("Why", { exact: true }).fill("Inspect after interrupted Save");
+  await p.route("**/api/save", (route) => route.abort("connectionreset"));
+  await p.getByRole("button", { name: /^Save/ }).click();
+
+  const panel = p.getByRole("region", { name: "Unconfirmed Save" });
+  const alert = panel.getByRole("alert");
+  await alert.waitFor();
+  assert.match((await alert.textContent())!, /Save unconfirmed.*duplicate version/);
+  const inspect = panel.getByRole("button", { name: "Inspect catalogue" });
+  const status = panel.getByRole("status");
+  assert.equal(await status.count(), 0);
+  // Start at the selected side tab, then use the browser's normal Tab order.
+  await params.click();
+  await p.keyboard.press("Tab");
+  assert.equal(await inspect.evaluate((el) => el === document.activeElement), true);
+  const focusedBox = (selector: string) => p.locator(selector).evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const clip = el.closest("aside")!.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const margin = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    return {
+      active: el === document.activeElement,
+      visible: el.matches(":focus-visible") && style.outlineStyle === "solid" &&
+        box.top - margin >= clip.top && box.bottom + margin <= Math.min(innerHeight, clip.bottom) &&
+        box.left - margin >= clip.left && box.right + margin <= Math.min(innerWidth, clip.right),
+      x: box.x, y: box.y, top: clip.top, bottom: clip.bottom,
+    };
+  });
+  const focus = await focusedBox(".save-unconfirmed button");
+  t.diagnostic(JSON.stringify({ focus }));
+  assert.ok(focus.active && focus.visible, JSON.stringify(focus));
+
+  const saved = path.relative(data, file).split(path.sep).join("/");
+  const longVersion = "v" + "9".repeat(125);
+  const longPath = `designs/Panel Co/Panel Job/Panel Table ${longVersion}.json`;
+  let resolve!: () => void;
+  const release = new Promise<void>((done) => { resolve = done; });
+  await p.route("**/api/designs", async (route) => {
+    await release;
+    const response = await route.fetch();
+    const rows = await response.json();
+    rows.push({ name: "Synthetic long version", saved: longPath,
+      design: { customer: "Panel Co", job: "Panel Job", item: "Panel Table", version: longVersion } });
+    await route.fulfill({ response, json: rows });
+  });
+  let retainedFocus = false;
+  const nextAction = ".params tr:first-child .more";
+  try {
+    await p.keyboard.press("Enter");
+    await status.waitFor();
+    assert.match((await status.textContent())!, /Checking the catalogue/);
+    retainedFocus = await inspect.evaluate((el) => el === document.activeElement);
+    assert.equal(await inspect.isDisabled(), true);
+    await p.keyboard.press("Enter");
+    await p.keyboard.press("Tab");
+    const next = await focusedBox(nextAction);
+    assert.ok(next.active && next.visible, JSON.stringify(next));
+  } finally {
+    resolve();
+  }
+  await status.getByText("The catalogue cannot confirm whether this Save went through.").waitFor();
+  assert.ok((await status.textContent())!.includes(saved));
+  assert.ok((await status.textContent())!.includes(longPath));
+  const layout = await status.evaluate((el) => {
+    const aside = el.closest("aside")!;
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector("li:last-child")!);
+    const right = Math.max(...Array.from(range.getClientRects(), (rect) => rect.right));
+    return { right, asideRight: aside.getBoundingClientRect().right, asideScroll: aside.scrollWidth,
+      asideWidth: aside.clientWidth, pageScroll: document.documentElement.scrollWidth, width: innerWidth };
+  });
+  const nextFocus = await focusedBox(nextAction);
+  t.diagnostic(JSON.stringify({ retainedFocus, layout, nextFocus, requests }));
+
+  assert.ok(layout.right <= layout.asideRight && layout.asideScroll <= layout.asideWidth &&
+    layout.pageScroll <= layout.width, JSON.stringify(layout));
+  assert.deepEqual(requests.filter((request) => !request.endsWith("/api/solve")), ["POST /api/save", "GET /api/designs"]);
+  assert.equal(await length.inputValue(), "50");
+  assert.equal(await p.getByLabel("Why", { exact: true }).inputValue(), "Inspect after interrupted Save");
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), [path.basename(file)]);
+  assert.deepEqual(fs.readFileSync(file), original);
+  assert.ok(retainedFocus, "keyboard activation loses focus during loading");
+  assert.ok(nextFocus.active && nextFocus.visible, JSON.stringify(nextFocus));
+  await p.close();
+  fs.rmSync(file, { force: true });
+});
+
+test("Save with a plain-text failure stays unconfirmed", async () => {
   const p = await open();
   await p.getByLabel("Design").selectOption(String(designs().findIndex((d) => /^Coffee table/.test(d.name))));
   await p.getByRole("tab", { name: "Parameters", exact: true }).click();
@@ -808,15 +915,15 @@ test("M19: a save the server answers with a 500 in plain text shows the server's
   await who(p);
   await p.route("**/api/save", (r) => r.fulfill({ status: 500, contentType: "text/plain", body: "The job record is locked. Try again in a minute." }));
   await p.getByRole("button", { name: /^Save as/ }).click();
-  const alert = p.locator(".refusal[role=alert]").filter({ hasText: "Not saved" });
+  const alert = p.getByRole("region", { name: "Unconfirmed Save" }).getByRole("alert");
   await alert.waitFor();
   const t = (await alert.textContent())!;
   noCodeNames(t);
-  assert.ok(t.includes("The job record is locked. Try again in a minute."), t);
+  assert.match(t, /Save unconfirmed.*duplicate version/, t);
   await p.close();
 });
 
-test("M19: a save the server answers with a 400 in plain text shows the server's words, not SyntaxError", async () => {
+test("Save displays a validated refusal in the server's words", async () => {
   const p = await open();
   await p.getByLabel("Design").selectOption(String(designs().findIndex((d) => /^Coffee table/.test(d.name))));
   await p.getByRole("tab", { name: "Parameters", exact: true }).click();
@@ -825,13 +932,14 @@ test("M19: a save the server answers with a 400 in plain text shows the server's
   await p.getByLabel("Your name").fill("Tester");
   await p.getByLabel("Why", { exact: true }).fill("testing");
   await who(p);
-  await p.route("**/api/save", (r) => r.fulfill({ status: 400, contentType: "text/plain", body: "The request was too large. Send fewer parts." }));
+  await p.route("**/api/save", (r) => r.fulfill({ status: 400, json: { ok: false, refusal: "The request was too large. Send fewer parts." } }));
   await p.getByRole("button", { name: /^Save as/ }).click();
-  const alert = p.locator(".refusal[role=alert]").filter({ hasText: "Not saved" });
+  const alert = p.locator(".refusal[role=alert]").filter({ hasText: "Save refused." });
   await alert.waitFor();
   const t = (await alert.textContent())!;
   noCodeNames(t);
   assert.ok(t.includes("The request was too large. Send fewer parts."), t);
+  assert.equal(await p.getByRole("region", { name: "Unconfirmed Save" }).count(), 0);
   await p.close();
 });
 

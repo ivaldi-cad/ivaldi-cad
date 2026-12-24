@@ -6,30 +6,140 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { buildApp } from "../app/build.mjs";
 import { start } from "../server/src/server.ts";
+import { backupDir, dataDir } from "../server/src/journal.ts";
+import { handleProof, publish, verifyListener } from "./reopen.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 // The same .env that npm run app reads (IVALDI_DATA, IVALDI_BACKUP, PORT); a value already in the environment wins.
 try { process.loadEnvFile(path.join(ROOT, ".env")); } catch (e) { if (e?.code !== "ENOENT") throw e; }
 
-/** Starts the server, or, if Ivaldi CAD already runs on that port, says so: two copies must never share the data folder. */
-async function listen(port) {
-  try { const server = await start(port); return { server, url: `http://127.0.0.1:${server.address().port}` }; } catch (e) {
-    if (e?.code !== "EADDRINUSE") throw e;
-    const url = `http://127.0.0.1:${port}`;
-    // one 3 second deadline covers the headers and the body, so a program that never finishes answering cannot hang the launcher
-    const page = await fetch(url, { signal: AbortSignal.timeout(3000) }).then((r) => r.text()).catch(() => "");
-    if (!page.includes("Ivaldi CAD")) throw new Error(`Port ${port} is in use by another program. Set PORT in .env to a free port and try again.`);
-    return { server: null, url };
-  }
+const listeners = new Map();
+
+function directoryIdentity(folder) {
+  try {
+    const canonical = fs.realpathSync.native(folder);
+    const stat = fs.statSync(canonical, { bigint: true });
+    if (stat.isDirectory() && stat.ino !== 0n) {
+      return { canonical, device: stat.dev, inode: stat.ino, created: stat.birthtimeNs };
+    }
+  } catch { /* Missing or unverifiable roots may start a new listener but cannot prove reuse. */ }
+  return null;
+}
+
+function sameDirectory(a, b) {
+  return !!a && !!b && a.canonical === b.canonical && a.device === b.device &&
+    a.inode === b.inode && a.created === b.created;
+}
+
+function matchesRoot(bound, requested) {
+  if (bound === undefined) return requested === undefined;
+  return sameDirectory(bound, requested) && sameDirectory(bound, directoryIdentity(bound.canonical));
+}
+
+function stillAtPath(folder, identity) {
+  if (folder === undefined) return true;
+  const current = directoryIdentity(folder);
+  return identity === null ? current === null : sameDirectory(identity, current);
+}
+
+function encodeDirectory(identity) {
+  return [identity.canonical, String(identity.device), String(identity.inode), String(identity.created)];
 }
 
 const opener = (url) => process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
 
 /** { server, url }; server is null when Ivaldi CAD was already running there (the browser is pointed at it). */
 export async function launch({ port = Number(process.env.PORT ?? 5178), open = true, rebuild = false } = {}) {
-  // rebuild: a new start must not serve an older build left in dist after the source changed
-  if (rebuild || !fs.existsSync(path.join(ROOT, "packages/app/dist/index.html"))) { console.log("Building the app (up to a minute the first time)..."); await buildApp(); }
-  const { server, url } = await listen(port);
+  const data = dataDir();
+  const backup = backupDir(data);
+  const dataIdentity = directoryIdentity(data);
+  const backupIdentity = backup === undefined ? undefined : directoryIdentity(backup);
+  const verifyRoots = () => {
+    if (!stillAtPath(data, dataIdentity) || !stillAtPath(backup, backupIdentity)) {
+      throw new Error("The data or backup folder changed while Ivaldi CAD was starting. Check the folders and try again.");
+    }
+  };
+  const liveRoots = () => {
+    if (!stillAtPath(data, dataIdentity) || !stillAtPath(backup, backupIdentity) ||
+        !matchesRoot(dataIdentity, dataIdentity) || !matchesRoot(backupIdentity, backupIdentity)) return null;
+    return [encodeDirectory(dataIdentity), backupIdentity === undefined ? ["off"] : ["on", encodeDirectory(backupIdentity)]];
+  };
+  const record = { server: null, ready: false, publication: null, liveRoots };
+  const settled = Promise.withResolvers();
+  record.settled = settled.promise;
+  let server = null;
+  try {
+    server = await start(port, { data: dataIdentity?.canonical ?? data, backup: backupIdentity?.canonical ?? backup }, (req, res) => {
+      const actualPort = record.server?.address()?.port;
+      if (handleProof(req, res, record.ready ? record.publication : null, actualPort, () =>
+        record.server.listening && listeners.get(actualPort) === record ? liveRoots() : null)) return true;
+      if (record.ready) return false;
+      res.writeHead(503, { "Content-Length": 0, Connection: "close" });
+      res.end();
+      return true;
+    });
+  } catch (e) {
+    if (e?.code !== "EADDRINUSE") throw e;
+  }
+
+  const actualPort = server ? server.address().port : port;
+  if (server) {
+    record.server = server;
+    listeners.set(actualPort, record);
+    const forget = () => {
+      record.ready = false;
+      record.publication = null;
+      if (listeners.get(actualPort) === record) listeners.delete(actualPort);
+    };
+    server.once("close", forget);
+    server.once("error", forget);
+    try {
+      verifyRoots();
+      // Only the process that bound the socket may rebuild the app.
+      if (rebuild || !fs.existsSync(path.join(ROOT, "packages/app/dist/index.html"))) {
+        console.log("Building the app (up to a minute the first time)...");
+        await buildApp();
+      }
+      verifyRoots();
+      if (process.platform === "win32" && liveRoots()) {
+        try {
+          record.publication = await publish(actualPort, [dataIdentity.canonical, backupIdentity?.canonical], () => {
+            if (!server.listening || listeners.get(actualPort) !== record || !liveRoots()) {
+              throw new Error("The listener or its storage changed during startup.");
+            }
+          });
+        }
+        catch { throw new Error("The private Ivaldi CAD launcher record could not be verified."); }
+      }
+      verifyRoots();
+      if (!server.listening || listeners.get(actualPort) !== record) throw new Error("The Ivaldi CAD listener stopped during startup.");
+      record.ready = true;
+    } catch (e) {
+      forget();
+      server.close();
+      throw e;
+    } finally { settled.resolve(); }
+  } else {
+    const current = listeners.get(port);
+    let verified = false;
+    try {
+      if (liveRoots()) {
+        if (current) {
+          await current.settled;
+          const bound = current.liveRoots();
+          const requested = liveRoots();
+          verified = current.ready && current.server.listening && listeners.get(port) === current &&
+            !!bound && !!requested && JSON.stringify(bound) === JSON.stringify(requested);
+        } else if (process.platform === "win32") {
+          verified = await verifyListener(port, liveRoots);
+        }
+      }
+    } catch { /* Refuse without exposing the storage identities or record. */ }
+    if (!verified || !liveRoots()) {
+      throw new Error(`Port ${port} is in use and its data and backup folders could not be verified. Set PORT in .env to a free port and try again.`);
+    }
+  }
+  const url = `http://127.0.0.1:${actualPort}`;
   if (open) { const [cmd, args] = opener(url); spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => console.log(`Open ${url} in your browser.`)).unref(); }
   return { server, url };
 }
