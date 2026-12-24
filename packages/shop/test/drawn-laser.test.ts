@@ -114,8 +114,8 @@ test("small round or chamfered corners and narrow notches are not thin webs: the
   // A 1/32 corner radius or chamfer leaves the two edges beside it 0.044 apart across the corner: that is a corner, not a web.
   assert.equal(blank({ r: 0.03125, holes: [{ x: 1, y: 2, d: 0.375 }] }).files.length, 1);
   assert.equal(blank({ chamfer: 0.03125, notches: [{ edge: "top", at: 3, w: 1, depth: 1 }] }).files.length, 1);
-  // A notch narrower than 1/16 is a narrow cut, with no steel between its sides.
-  assert.equal(blank({ notches: [{ edge: "top", at: 3, w: 0.05, depth: 1 }] }).files.length, 1);
+  // The narrowest notch, 1/16 (step 2.21, E40: nothing narrower is drawn), is a narrow cut, with no steel between its sides.
+  assert.equal(blank({ notches: [{ edge: "top", at: 3, w: 0.0625, depth: 1 }] }).files.length, 1);
   // A free outline with an acute point and a small rounding at a square corner.
   assert.equal(blank({ shape: [{ x: 0, y: 0 }, { x: 6, y: 0 }, { x: 6, y: 4, r: 0.03 }, { x: 0, y: 1 }] }).files.length, 1);
 });

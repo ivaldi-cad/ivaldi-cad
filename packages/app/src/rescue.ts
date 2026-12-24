@@ -9,18 +9,68 @@ export function keepWork(s: Storage, key: string, w: Work): void {
   try { s.setItem(at(key), JSON.stringify(w)); } catch { /* storage full or off: the app works as before */ }
 }
 
-export function findWork(s: Storage, key: string): Work | null {
+/** Half a record, as a power cut leaves it, is damaged work: never the same answer as no work. */
+function unreadable(text: string): boolean {
+  try { JSON.parse(text); return false; } catch { return true; }
+}
+
+const ASIDE = "ivaldi.rescue-damaged.";
+/** Copies damaged text out of the way of the next draft, and says whether it is there. Its own prefix keeps it out of every search for drafts. */
+function setAside(s: Storage, key: string, text: string): boolean {
   try {
-    const w = JSON.parse(s.getItem(at(key)) ?? "null") as Work | null;
-    return w && typeof w.draft === "object" && w.draft !== null ? w : null;
-  } catch { return null; }
+    let copy = ASIDE + key;
+    for (let kept = s.getItem(copy); kept !== null; kept = s.getItem(copy)) {
+      if (kept === text) return true;
+      copy += "+";
+    }
+    s.setItem(copy, text);
+    return true;
+  } catch { return false; } // storage full or off: the damaged text stays where it is
+}
+
+/** Damaged text that was set aside: it stays until the person saves it to a file or discards it. */
+export type Damaged = { copy: string; text: string };
+/** The design a set aside text was for, by the name in its slot. */
+export function damagedOf({ copy }: Damaged): string {
+  const quoted = copy.match(/base:("(?:[^"\\]|\\.)*")/)?.[1];
+  const name = quoted ? JSON.parse(quoted) as string : copy.slice(ASIDE.length).split("|")[0]!;
+  return name.split("/").at(-1)!.replace(/\.json$/, "");
+}
+export function damagedKept(): Damaged[] {
+  try { return Object.keys(localStorage).filter((k) => k.startsWith(ASIDE)).sort().map((copy) => ({ copy, text: localStorage.getItem(copy)! })); } catch { return []; }
+}
+
+/** Lets damaged text go: the copy, and the draft it came from where that still holds it. Newer work there stays. */
+export async function dropDamaged({ copy, text }: Damaged): Promise<void> {
+  const slot = copy.slice(ASIDE.length).replace(/\++$/, ""), gone: Checkpoint = { slot, id: "discarded", bytes: null };
+  const raw = mirror(slot);
+  if (raw !== null && (raw === text || mirrorRecord(raw, slot)?.bytes === text)) localStorage.setItem(at(slot), JSON.stringify(gone));
+  localStorage.removeItem(copy);
+  if (typeof indexedDB === "undefined") return;
+  const db = await openDrafts();
+  try { await access(db, slot, (r) => r !== undefined && (decodeRecord(r, slot)?.bytes === text || JSON.stringify(r) === text) ? gone : undefined); } finally { db.close(); }
+}
+
+export function findWork(s: Storage, key: string): Work | { damaged: string } | null {
+  let raw: string | null;
+  try { raw = s.getItem(at(key)); } catch { return null; }
+  if (raw === null) return null;
+  if (unreadable(raw)) { setAside(s, key, raw); return { damaged: raw }; }
+  const w = JSON.parse(raw) as Work | null;
+  return w && typeof w.draft === "object" && w.draft !== null ? w : null;
 }
 
 export function dropWork(s: Storage, key: string): void { try { s.removeItem(at(key)); } catch { /* nothing kept */ } }
 
 // The legacy mirror is best effort. Only a completed strict transaction earns a receipt.
 export type Checkpoint = { slot: string; id: string; bytes: string | null };
-export type RescueOffer = { work: Work } & ({ kind: "verified"; checkpoint: Checkpoint } | { kind: "unbound" });
+export type RescueOffer = { work: Work } & ({ kind: "verified"; checkpoint: Checkpoint } | { kind: "unbound" } | { kind: "damaged"; text: string });
+
+/** Nothing in it can be restored, so the work it carries is empty; the text itself is set aside. */
+function damagedOffer(slot: string, text: string): RescueOffer {
+  setAside(localStorage, slot, text);
+  return { work: { draft: {}, drawn: null }, kind: "damaged", text };
+}
 export const hasWork = (w: Work) => Object.keys(w.draft).length > 0 || w.drawn !== null || !!w.sizes;
 
 /** Keep ordinary checkpoints byte-identical and carry explicit clears separately from JSON values. */
@@ -98,7 +148,7 @@ export function sameOffer(current: RescueOffer | null, offered: RescueOffer): bo
   if (offered.kind === "verified") {
     return current?.kind === "verified" && sameRecord(current.checkpoint, offered.checkpoint);
   }
-  return current?.kind === "unbound" && JSON.stringify(current.work) === JSON.stringify(offered.work);
+  return current?.kind === offered.kind && JSON.stringify(current.work) === JSON.stringify(offered.work);
 }
 
 function readFamily(db: IDBDatabase, scope: DraftScope) {
@@ -145,6 +195,15 @@ function access(db: IDBDatabase, slot: string, update?: (record: Checkpoint | un
   });
 }
 
+/** Whether new work may take the place of what a draft's slot holds. Damaged text is set aside first, and where it cannot be it is the only copy. */
+function mayReplace(slot: string, held: Checkpoint | null, whole: string): boolean {
+  const damaged = !held ? whole : held.bytes !== null && unreadable(held.bytes) ? held.bytes : undefined;
+  return damaged === undefined || setAside(localStorage, slot, damaged);
+}
+
+/** False when the newest work could not be kept in this browser at all: the screen then says that Save is the way to keep it. */
+export let draftKept = true;
+
 export class DraftStorage {
   private tail: Promise<unknown> = Promise.resolve();
   private db?: Promise<IDBDatabase>;
@@ -169,16 +228,21 @@ export class DraftStorage {
       const raw = exact === undefined ? mirror(slot) : null;
       if (exact !== undefined || raw !== null) {
         const record = exact === undefined ? mirrorRecord(raw, slot) : decodeRecord(exact, slot);
-        const work = typeof record?.bytes === "string" ? decode(record.bytes, clearable) : null;
-        return work && record ? { work, kind: "verified", checkpoint: record } : null;
+        if (!record) return damagedOffer(slot, raw ?? JSON.stringify(exact));
+        if (record.bytes === null) return null;
+        const work = decode(record.bytes, clearable);
+        if (work) return { work, kind: "verified", checkpoint: record };
+        return unreadable(record.bytes) ? damagedOffer(slot, record.bytes) : null;
       }
       if (Object.keys(localStorage).some((key) => key.startsWith(at(prefix)))) return null;
       const family = db ? await readFamily(db, scope) : undefined;
       if (family?.known) return null;
       const old = family?.unbound;
       const bytes = old === undefined ? mirror(unbound) : decodeRecord(old, unbound)?.bytes;
-      const work = typeof bytes === "string" ? decode(bytes) : null;
-      return work ? { work, kind: "unbound" } : null;
+      if (typeof bytes !== "string") return null;
+      const work = decode(bytes);
+      if (work) return { work, kind: "unbound" };
+      return unreadable(bytes) ? damagedOffer(unbound, bytes) : null;
     });
   }
   write(checkpoint: Checkpoint, saved = true): Promise<boolean> {
@@ -189,19 +253,25 @@ export class DraftStorage {
       const writeMirror = () => {
         try {
           const raw = mirror(slot);
-          if (raw === null || mirrorRecord(raw, slot)) localStorage.setItem(at(slot), JSON.stringify(checkpoint));
-        } catch { /* best effort */ }
+          if (raw !== null && !mayReplace(slot, mirrorRecord(raw, slot), raw)) return false;
+          localStorage.setItem(at(slot), JSON.stringify(checkpoint));
+          return true;
+        } catch { return false; } // best effort
       };
-      if (!saved || typeof indexedDB === "undefined") { writeMirror(); return false; }
-      let incompatible = false;
+      if (!saved || typeof indexedDB === "undefined") { draftKept = writeMirror(); return false; }
+      draftKept = false;
+      let incompatible = false, strictHere = true;
       try {
         const result = await access(await this.database(), slot, (raw) => {
-          incompatible = raw !== undefined && !decodeRecord(raw, slot);
+          incompatible = raw !== undefined && !mayReplace(slot, decodeRecord(raw, slot), JSON.stringify(raw));
           return incompatible ? undefined : checkpoint;
         });
-        return result.strict && !incompatible;
+        strictHere = result.strict;
+        draftKept = strictHere && !incompatible;
+        return draftKept;
       } finally {
-        if (!incompatible) writeMirror();
+        // A browser without strict writes reads the mirror. After a failed write the older draft may be read instead, so that is not called kept.
+        if (!incompatible) { const kept = writeMirror(); if (!strictHere) draftKept = kept; }
       }
     });
   }

@@ -13,7 +13,14 @@ import { editor } from "../boxes.tsx";
 import { Checks, Cut } from "../panels/lists.tsx";
 import type { Ctx } from "../state.tsx";
 import { FILL_IN } from "../state.tsx";
+import { damagedKept, damagedOf, draftKept, dropDamaged, type Damaged } from "../rescue.ts";
 import { catalogueVersions, RETRY_WARNING, type CatalogueVersion, type UnconfirmedSave } from "../save.ts";
+
+function saveText(name: string, text: string): void {
+  const href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  Object.assign(document.createElement("a"), { href, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(href), 60_000); // CAD: a minute for the browser to take the file
+}
 
 function SaveUnconfirmed({ attempt }: { attempt: UnconfirmedSave }) {
   const [inspection, setInspection] = useState<{ attempt: UnconfirmedSave; result: "loading" | "error" | CatalogueVersion[] }>();
@@ -66,6 +73,9 @@ function SaveUnconfirmed({ attempt }: { attempt: UnconfirmedSave }) {
 
 export function Side({ c }: { c: Ctx }) {
   const { backTo, base, buildError, changes, commit, cutLine, draft, drawButton, drawHeld, drawnChanged, error, faceThen, facing, firstSave, focusLater, form, frameEd, frameMade, hover, info, isNewEd, loadTemplates, mayDrop, memberEd, memberOthers, members, membersChanged, model, openMember, openPlate, part, plateEd, plates, refused, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setDraft, setDrawnDraft, setFacing, setForm, setFrameEd, setMeasuring, setMemberEd, setPlateEd, setSelected, setSizesDraft, setStarting, setTab, shownDesign, sizesChanged, sketches, sketchesChanged, startFor, startScratch, starting, tab, tabs, takeOut, templatesErr, undoAll, upFrame, upMember, upPlate, workerErr } = c;
+  const [, looked] = useState(0);
+  const damaged = damagedKept();
+  const letGo = (d: Damaged) => void dropDamaged(d).catch(() => {}).then(() => looked((n) => n + 1)); // what could not be let go stays on screen
   const pickFace = (then: ((f: PickedOn) => void) | null) => {
     faceThen.current = then;
     setFacing(!!then);
@@ -91,8 +101,18 @@ export function Side({ c }: { c: Ctx }) {
               <button onClick={restoreRescue}>Restore</button>{" "}
               <button onClick={discardRescue}>Discard</button></p>
           )}
+          {damaged.map((d) => (
+            <p key={d.copy} class="error" role="alert">Unsaved changes from before were damaged and cannot be opened. What is left of them ({damagedOf(d)}) is kept in this browser.{" "}
+              <button onClick={() => { saveText("Ivaldi damaged changes.txt", d.text); letGo(d); }}>Save it to a file</button>{" "}
+              <button onClick={() => letGo(d)}>Discard</button></p>
+          ))}
+          {rescue?.kind === "damaged" && changes === 0 && !damaged.some((d) => d.text === rescue.text) && (
+            <p class="error" role="alert">Unsaved changes from before were damaged and cannot be opened. What is left of them is kept in this browser.{" "}
+              <button onClick={() => saveText("Ivaldi damaged changes.txt", rescue.text)}>Save it to a file</button></p>
+          )}
           {durableDraft && <p role="status" data-draft-checkpoint={durableDraft}>Draft checkpoint saved in this browser.</p>}
           {draftUnavailable && <p role="status">Durable draft protection is unavailable in this browser.</p>}
+          {draftUnavailable && !draftKept && <p class="error" role="alert">This browser cannot keep unsaved work right now. Save is the way to keep it.</p>}
           {draftCleanupError && <p class="error" role="alert">{draftCleanupError}</p>}
           {c.unconfirmedSave && <SaveUnconfirmed attempt={c.unconfirmedSave} />}
           {(error || buildError || workerErr) && <p class="error" role="alert">{error || workerErr || buildError}</p>}
@@ -100,7 +120,7 @@ export function Side({ c }: { c: Ctx }) {
           {base && tab === "params" && <Params info={info} params={base.params ?? {}}
             draft={draft} setDraft={setDraft} refused={refused} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave} form={form} setForm={setForm}
             others={(drawnChanged ? 1 : 0) + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0) + (sizesChanged ? 1 : 0)} onUndo={undoAll} />}
-          {base && tab === "params" && shownDesign && <SizesTable design={shownDesign as Design} onChange={(n) => { setSizesDraft(n.sizes ?? []); if (n.drawn !== shownDesign.drawn) setDrawnDraft((n.drawn ?? []) as Drawn[]); }} />}
+          {base && tab === "params" && shownDesign && <SizesTable design={shownDesign as Design} onChange={(n) => { /* a rename rewrites settings too */ setDraft(Object.fromEntries(Object.entries(n.params).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(base.params?.[k])))); setSizesDraft(n.sizes ?? []); if (n.drawn !== shownDesign.drawn) setDrawnDraft((n.drawn ?? []) as Drawn[]); }} />}
           {tab === "sketch" && starting && <form class="sketch new-scratch" aria-label="New design from scratch" onSubmit={(e) => { e.preventDefault(); void startScratch(starting); }}>
             <p class="hint">A design with no template under it: every part is drawn. Who is it for, and what is it?</p>
             <table class="props"><tbody>

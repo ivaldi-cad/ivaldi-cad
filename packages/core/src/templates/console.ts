@@ -7,7 +7,7 @@
 // Sources: gfd-design-agent/furniture-types/consoles-and-media.md and
 // case-goods-common.md, through case-goods.ts; golden: Client D's Mae media
 // console v3 r7 (goldens/consoles/).
-import type { Build, CustomerNotes } from "../design.ts";
+import type { Build, CustomerNotes, Override } from "../design.ts";
 import { FINISH_WORDS } from "../part.ts";
 import { isButcherBlock, stock, woodWords } from "../stock.ts";
 import { v } from "../constants.ts";
@@ -18,8 +18,8 @@ export const ID = "case.console@1";
 /** Every setting a console takes, in the order the case builder reads them. */
 export const PARAMS = CASE_PARAMS;
 
-export function build(params: Record<string, unknown>): Build {
-  const c = buildCase(params);
+export function build(params: Record<string, unknown>, saved: readonly Override[] = []): Build {
+  const c = buildCase(params, saved);
   return { parts: c.parts, notes: c.notes, customer: customer(params) };
 }
 

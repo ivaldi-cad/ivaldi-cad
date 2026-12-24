@@ -22,7 +22,7 @@ const spec = (unit: RuleUnit, kind: RuleKind, section: KeySpec["section"] = "num
 
 /**
  * Every number the engine reads, in the order of Gerarden's set (numbers, then machines.laser,
- * then machines.saw). Each is required: the engine reads all 146 through C and v(). The unit is
+ * then machines.saw). Each is required: the engine reads all 148 through C and v(). The unit is
  * the one the shop table has always given the key; the kind says what a mutation test steps
  * (section 12) and the unit sets the range.
  */
@@ -109,6 +109,8 @@ export const NUMBER_SCHEMA: Readonly<Record<string, KeySpec>> = Object.freeze({
   STUD_OC: spec("in", "size"),
   LT_MAX_SPAN: spec("in", "size"),
   LT_GUSSET_PITCH: spec("in", "size"),
+  CONF_TOP_MAX_L: spec("in", "limit"),
+  CONF_TOP_MAX_W: spec("in", "limit"),
   MESH_T: spec("in", "size"),
   GLASS_T: spec("in", "size"),
   MIRROR_T: spec("in", "size"),

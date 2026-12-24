@@ -70,9 +70,9 @@ test("The cut list counts two alike tubes, one longer and a copy, leaves out one
   const said = ivaldi(["cutlist", file, "--json"], { IVALDI_DATA: dir });
   assert.equal(said.code, 0, said.err);
   assert.deepEqual(JSON.parse(said.out).cutList, JSON.parse(JSON.stringify(list)), "the command, from the file");
-  const csv = cutListCSV(list);
-  for (const l of list.steel) assert.ok(csv.includes(`Steel,${l.qty},${l.member},${l.lengthText},${l.cut},${l.where}`), l.where);
-  for (const l of list.laser) assert.ok(csv.includes(`Laser,${l.qty},${l.material},${l.sizeText},1 holes,${l.where}`), l.where);
+  const csv = cutListCSV(list), q = (w: string) => (w.includes(",") ? `"${w}"` : w); // a line with two names is one quoted field
+  for (const l of list.steel) assert.ok(csv.includes(`Steel,${l.qty},${l.member},${l.lengthText},${l.cut},${q(l.where)}`), l.where);
+  for (const l of list.laser) assert.ok(csv.includes(`Laser,${l.qty},${l.material},${l.sizeText},1 holes,${q(l.where)}`), l.where);
   assert.equal(csv.match(/^(Steel|Laser),/gm)!.length, list.steel.length + list.laser.length);
 
   const pdf = path.join(dir, "cut.pdf"), doc = new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0 }), done = new Promise((ok) => doc.pipe(fs.createWriteStream(pdf)).on("finish", ok));
@@ -83,5 +83,6 @@ test("The cut list counts two alike tubes, one longer and a copy, leaves out one
   assert.equal(r.status, 0, r.stderr);
   const texts = (JSON.parse(r.stdout) as { runs: { text: string }[] }[]).flatMap((p) => p.runs.map((x) => x.text));
   const lines = (size: string) => texts.filter((x) => x.includes(size)).length;
-  assert.deepEqual([lines("7-1/2"), lines("7-5/8")], [6, 2], `the PDF's rows: ${texts.join(" | ")}`);
+  // The three alike tubes are one row and so are the three alike plates (step 2.21, E19): a tube row and a plate row of each size.
+  assert.deepEqual([lines("7-1/2"), lines("7-5/8")], [2, 2], `the PDF's rows: ${texts.join(" | ")}`);
 });

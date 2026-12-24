@@ -19,7 +19,7 @@ const loads = (change: (s: J) => void) => { const s = set(); change(s); return l
 
 test("Gerarden's set loads, with R32 on two checks (legs.floor and carcass.toe)", () => {
   const g = loadRuleSet(gerarden, sources);
-  assert.deepEqual([g.id, g.version, g.date, g.name, g.keys().length], ["gerarden", 3, "2026-12-15", "Gerarden Fabrication", 146]);
+  assert.deepEqual([g.id, g.version, g.date, g.name, g.keys().length], ["gerarden", 4, "2026-12-24", "Gerarden Fabrication", 148]);
   assert.deepEqual(g.rule("legs.floor"), { check: "legs.floor", code: "R32", name: "Legs to the floor", on: true });
   assert.equal(g.rule("carcass.toe")!.code, "R32");
   assert.deepEqual([g.num("TOE"), g.num("SAW_KERF"), g.machine("saw").STICK_LENGTH!.value, g.entry("CASTER_H").status], [2, 0.125, 288, "to-confirm"]);
@@ -176,12 +176,12 @@ test("the loaded set is frozen and does not follow later changes to what it was 
   assert.ok(Object.isFrozen(g.keys()) && Object.isFrozen(g.rule("carcass.toe")) && Object.isFrozen(g.rule("base.z0")));
   assert.throws(() => { (g.entry("TOE") as { value: number }).value = 9; }, TypeError);
 });
-test("the engine's schema: 146 numbers, all required; 128 sizes, 5 limits, 3 counts, 7 densities, 2 steps, 1 angle; 51 checks, 5 always run", () => {
+test("the engine's schema: 148 numbers, all required; 128 sizes, 7 limits, 3 counts, 7 densities, 2 steps, 1 angle; 51 checks, 5 always run", () => {
   const keys = Object.keys(NUMBER_SCHEMA);
   const ofKind = (kind: string) => keys.filter((k) => NUMBER_SCHEMA[k]!.kind === kind).sort();
-  assert.equal(keys.length, 146);
-  assert.deepEqual(["size", "limit", "count", "density", "step", "angle"].map((k) => ofKind(k).length), [128, 5, 3, 7, 2, 1]);
-  assert.deepEqual(ofKind("limit"), ["DOOR_MAX_W", "DRAWER_TOP_MAX", "DRAWER_TOP_MIN", "LASER_SHEET_L", "LASER_SHEET_W"]);
+  assert.equal(keys.length, 148);
+  assert.deepEqual(["size", "limit", "count", "density", "step", "angle"].map((k) => ofKind(k).length), [128, 7, 3, 7, 2, 1]);
+  assert.deepEqual(ofKind("limit"), ["CONF_TOP_MAX_L", "CONF_TOP_MAX_W", "DOOR_MAX_W", "DRAWER_TOP_MAX", "DRAWER_TOP_MIN", "LASER_SHEET_L", "LASER_SHEET_W"]);
   assert.deepEqual(ofKind("count"), ["GUSSET_PER_RAIL", "GUSSET_SCREWS", "VENT_ROWS"]);
   assert.deepEqual(ofKind("step"), ["SWING_STEP", "TRAVEL_STEP"]);
   assert.deepEqual(ofKind("angle"), ["DOOR_SWING"]);

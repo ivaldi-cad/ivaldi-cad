@@ -82,7 +82,7 @@ export function SaveBar({ count, held, onUndo, onSave, saving, saveFor, first, f
     try { localStorage.setItem("ivaldi.by", by.trim()); } catch { /* this computer keeps nothing */ }
     const a = await onSave(by.trim(), why.trim(), saveFor ? { customer: whom.customer.trim(), job: whom.job.trim(), item: whom.item.trim() } : undefined);
     setAnswer(a);
-    if (a?.ok) setForm((f) => ({ ...f, why: "", whom: { customer: "", job: "", item: "" } }));
+    if (a?.ok) setForm((f) => ({ ...f, why: a.already ? f.why : "", whom: { customer: "", job: "", item: "" } }));
   };
   // Why Save waits, in words, on the button (QA UX-04): a disabled button with no hint is a dead end.
   const missing = [!by.trim() && "your name", !why.trim() && "why"].filter(Boolean).join(" and ");
@@ -105,8 +105,11 @@ export function SaveBar({ count, held, onUndo, onSave, saving, saveFor, first, f
         <button class="primary" disabled={!!waits} title={waits} onClick={save}>{saving ? "Saving" : saveFor || first ? "Save as v1" : "Save as next version"}</button>
       </div>
       {answer && (answer.ok
-        ? <p class="saved" role="status">Saved {answer.version} as {answer.saved}, with who and why in the job record.
+        ? <p class="saved" role="status">{answer.already
+          ? <>{answer.version} was saved already, as {answer.saved}. The name and reason on it are the first ones, not the ones typed now.</>
+          : <>Saved {answer.version} as {answer.saved}, with who and why in the job record.</>}
           {answer.intervening && answer.from && <> This version is based on {answer.from}. Changes from {answer.intervening} were not merged.</>}
+          {answer.arcs?.map((words) => <> {words}</>)}
         </p>
         : <p class="refusal" role="alert">Save refused. {answer.refusal}</p>)}
     </>
