@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildDesign, SCHEMA, type Design } from "@gerarden-cad/core";
-import { worldBox } from "@gerarden-cad/core/part";
+import { worldBox, type Part, type Vec3 } from "@gerarden-cad/core/part";
 import { analyse } from "../src/index.ts";
 import { dot, volume } from "../src/convex.ts";
 import { pieces, type Solid } from "../src/shape.ts";
@@ -142,4 +142,20 @@ test("E09: at 120 degrees the pieces still form, and the bend beside the corner 
   const part = build("up", [{ edge: "bottom", angle: 120 }, { edge: "left", angle: 120, way: "down" }])[0] as Solid;
   const point = [0.16, 0.1444, 0.1903] as const;
   assert.ok(pieces(part).some((p) => p.planes.every((pl) => dot(pl.n, point) - pl.d <= 1e-9)), "no piece holds the point");
+});
+
+test("E09: the whole scene leaned 30 degrees, the tray clashes and touches as it did square", () => {
+  const c = Math.cos(Math.PI / 6), n = Math.sin(Math.PI / 6);
+  const turn = ([x, y, z]: Vec3): Vec3 => [x, y * c - z * n, y * n + z * c];
+  const leaned = (parts: Part[]) => analyse(parts.map((p) => (p.shape === "item" ? p : { ...p, place: { o: turn(p.place.o), x: turn(p.place.x), y: turn(p.place.y) } })));
+  for (const way of WAYS) {
+    // Through the front lip, the same t x t x 1 as square to the room.
+    const through = leaned(build(way, ALL, fin(way, -0.5, 0.5, 0.5, 1.5)));
+    assert.equal(through.clashes.length, 1, `lips ${way}`);
+    assert.ok(Math.abs(through.clashes[0]!.volume - t * t) < 1e-6, `lips ${way}: ${through.clashes[0]!.volume} in3`);
+    const on = leaned(build(way, ALL, fin(way, t, 2, 0.5, 1.5)));
+    assert.deepEqual([on.clashes.length, on.joints.length, on.islands.length], [0, 1, 1], `lips ${way}, on the lip`);
+    const outside = leaned(build(way, ALL, fin(way, -0.5, 0.03, -0.5, 0.03)));
+    assert.deepEqual([outside.clashes.length, outside.joints.length], [0, 0], `lips ${way}, outside the corner`);
+  }
 });
