@@ -1,8 +1,8 @@
 // Roadmap step 2.2: a Combine step joins, cuts or intersects any two modelled parts. Every volume is worked by hand, and
 // one of the two solids in each set is not a plain box.
-import { test, before } from "node:test";
+import { test, before, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { Solid } from "replicad";
+import { getOC, Solid } from "replicad";
 import { SCHEMA, sketchTools as T, walk, type Design } from "@gerarden-cad/core";
 import { initKernel, replayDrawn } from "../src/index.ts";
 
@@ -100,17 +100,34 @@ test("a cut that leaves nothing, and a cut or an intersect that leaves two piece
   refused("intersect", ring, "Ring", "Bar", /the intersect leaves 2 separate pieces/);
 });
 
-test("a result of the wrong volume is refused, not kept", (t) => {
+/** Every cut the modeller makes gives the part back uncut, on the first try and on every other way it is tried after. */
+function noCuts(t: TestContext) {
   t.mock.method(Solid.prototype, "cut", function (this: Solid) { return this.clone(); });
+  const oc = getOC() as unknown as Record<string, unknown>, real = oc.BRepAlgoAPI_Cut;
+  let tries = 0;
+  oc.BRepAlgoAPI_Cut = class {
+    part: unknown;
+    SetArguments(list: { First(): unknown }) { this.part = list.First(); tries++; }
+    SetTools() {} SetFuzzyValue() {} Build() {} SimplifyResult() {} delete() {}
+    HasErrors() { return false; }
+    Shape() { return this.part; }
+  };
+  t.after(() => { oc.BRepAlgoAPI_Cut = real; });
+  return () => tries;
+}
+
+test("a result of the wrong volume is refused, not kept, however it is tried again", (t) => {
+  const tries = noCuts(t);
   refused("cut", pinned, "Block", "Pin", /did not produce one valid solid of the expected volume/);
   refused("intersect", pinned, "Block", "Pin", /did not produce one valid solid of the expected volume/);
+  assert.ok(tries() > 0, "the other ways met the faked cut too");
 });
 
 test("a cut that did not happen is refused, however little the tool enters", (t) => {
   // The pin enters the 32 cu in block by 0.00005 in, so they share pi x 0.00005 = 0.000157 cu in, under 1 part in 10,000 of the pin's 3 pi.
   const graze = [...block("Block", [-2, 0], [2, 2]), ...turned("Pin", [0, 1.99995], [1, 4.99995])];
   near(volume("cut", "Block", "Pin", ...graze), 32 - Math.PI * 0.00005);
-  t.mock.method(Solid.prototype, "cut", function (this: Solid) { return this.clone(); });
+  noCuts(t);
   refused("cut", graze, "Block", "Pin", /did not produce one valid solid of the expected volume/);
 });
 
@@ -118,7 +135,7 @@ test("a tool too small to measure against the part is refused by all three, and 
   // A 1,000 in cube (1e9 cu in) and a 0.1 x 0.1 x 0.001 in chip that enters it by 0.000005 in: they share 5e-8 cu in,
   // and 1e9 + 5e-8 is 1e9 in the computer's numbers.
   const chip = [...block("Cube", [-500, -500], [500, 500], 1000), ...block("Chip", [0, 499.999995], [0.1, 500.000995], 0.1)];
-  t.mock.method(Solid.prototype, "cut", function (this: Solid) { return this.clone(); });
+  noCuts(t);
   for (const op of ["cut", "join", "intersect"]) refused(op, chip, "Cube", "Chip", /too small beside the other to check/);
 });
 

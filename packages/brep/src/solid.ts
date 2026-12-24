@@ -6,10 +6,11 @@
 import path from "node:path";
 import { createRequire } from "node:module";
 import opencascade from "replicad-opencascadejs";
-import { exportSTEP, getOC, measureVolume, setOC, type Shape3D } from "replicad";
+import { exportSTEP, getOC, setOC, type Shape3D } from "replicad";
 import { Refusal, requireFoldedGeometry, type Part } from "@gerarden-cad/core";
 import { isSolid, type Solid } from "@gerarden-cad/geom";
 import { runFeatures } from "./features.ts";
+import { measureVolume } from "./volume.ts";
 import { openUp } from "./open-up.ts";
 
 let ready: Promise<void> | null = null;

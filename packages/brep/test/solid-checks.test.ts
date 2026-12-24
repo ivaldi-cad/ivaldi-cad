@@ -85,28 +85,41 @@ test("two round shapes that cross are not refused for the small error the modell
   assert.ok(Math.abs(steps[1]!.volume! - 651440.637871168) < 1e-6 * 651440, "the sweep's own figure, worked out without the modeller");
 });
 
-test("two solids that share steel, when the modeller cannot work with them, are never said to be apart", () => {
-  // Step 2.19's sweep: a disc 2 in across turned about X, and a rod 1 in across turned about a line along Y at z -1, across
-  // its rim. They share 0.2233 cu in, and the modeller sees it only one way round. Step 2.25 makes them build: 4.489056 joined.
-  const disc: Feature = { op: "revolve", plane: { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, -1, 0] }, region: { outer: { rect: [0, 0, 1, 1] } }, axis: { origin: [0, 0], dir: [1, 0] }, angle: 360, mode: "new" };
-  const rod = (mode: "join" | "cut" | "intersect"): Feature =>
-    ({ op: "revolve", plane: { origin: [0.5, 0, -1], x: [1, 0, 0], normal: [0, 0, 1] }, region: { outer: { rect: [0, -2, 0.5, 0] } }, axis: { origin: [0, 0], dir: [0, 1] }, angle: 360, mode });
-  refused(/\(revolve\): the new shape and the part share steel, but the modeller could not make one sound part of them\. Move one of them a little, or make them in another order\./, disc, rod("join"));
-  for (const mode of ["cut", "intersect"] as const) refused(/did not produce one valid solid of the expected volume/, disc, rod(mode));
-});
-
-// Found by step 2.25: a disc turned about X, and a rod turned about a line along Y. Refused or right, never wrong.
-const turned = (origin: [number, number, number], rect: [number, number, number, number], dir: [number, number], mode: "new" | "join" | "cut"): Feature =>
+// Step 2.25: a disc turned about X, and a rod turned about a line along Y. The modeller gets these wrong the first way.
+const turned = (origin: [number, number, number], rect: [number, number, number, number], dir: [number, number], mode: "new" | "join" | "cut" | "intersect"): Feature =>
   ({ op: "revolve", plane: { origin, x: [1, 0, 0], normal: dir[0] ? [0, -1, 0] : [0, 0, 1] }, region: { outer: { rect } }, axis: { origin: [0, 0], dir }, angle: 360, mode });
-function neverWrong(volume: number, ...list: Feature[]) {
-  const { body, steps } = replay(list), [before, last] = steps.slice(-2);
-  if (last!.status === "ok") return assert.ok(Math.abs(last!.volume! - volume) < 1e-4 * volume, `kept ${last!.volume}, worked by hand ${volume}`);
-  assert.match(last!.message!, /did not produce one valid solid of the expected volume/);
-  assert.equal(volumeOf(body!), before!.volume, "the solid before it stays");
+/** Built, and right to 1 part in a million of what was worked out without the modeller. */
+function right(volume: number, ...list: Feature[]) {
+  const last = replay(list).steps.at(-1)!;
+  assert.equal(last.status, "ok", last.message);
+  assert.ok(Math.abs(last.volume! - volume) < 1e-6 * volume, `${last.volume}, worked out ${volume}`);
 }
 
-test("a join that lost the part is never kept: an 8 in disc 1 in thick, and a 3/4 in rod 5 in long at its rim", () =>
-  neverWrong(52.243823, turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.625, 0, 4], [0, 0, 0.375, 5], [0, 1], "join")));
+test("a disc 2 in across and a rod 1 in across over its rim: join, cut and shared all come out right", () => {
+  const disc = turned([0, 0, 0], [0, 0, 1, 1], [1, 0], "new"), rod = (mode: "join" | "cut" | "intersect") => turned([0.5, 0, -1], [0, -2, 0.5, 0], [0, 1], mode);
+  right(4.489056, disc, rod("join"));
+  right(2.918259, disc, rod("cut"));
+  right(0.2233335, disc, rod("intersect"));
+});
 
-test("a cut that reaches outside the part is never kept: a 2 in disc 2 in thick, and a 2 in rod 1 in long", () =>
-  neverWrong(5.121686, turned([0, 0, 0], [0, 0, 2, 1], [1, 0], "new"), turned([1, 0, -1], [0, 0, 1, 1], [0, 1], "cut")));
+test("an 8 in disc 1 in thick joined with a 3/4 in rod 5 in long at its rim keeps both", () =>
+  right(52.243823, turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.625, 0, 4], [0, 0, 0.375, 5], [0, 1], "join")));
+
+test("a 2 in disc 2 in thick, cut by a 2 in rod 1 in long, loses only what they share", () =>
+  right(5.121686, turned([0, 0, 0], [0, 0, 2, 1], [1, 0], "new"), turned([1, 0, -1], [0, 0, 1, 1], [0, 1], "cut")));
+
+test("a disc and a rod that share 7.33 cu in are never said to be apart, whether they build or not", () => {
+  const disc = turned([0, 0, 0], [0, 0, 0.5, 4], [1, 0], "new"), rod = (mode: "join" | "cut" | "intersect") => turned([0, 0, 1], [0, -4, 1, 4], [0, 1], mode);
+  const shared = 7.328076, sizes = { join: 16 * Math.PI * 0.5 + 8 * Math.PI - shared, cut: 16 * Math.PI * 0.5 - shared, intersect: shared };
+  for (const mode of ["join", "cut", "intersect"] as const) {
+    const last = replay([disc, rod(mode)]).steps.at(-1)!;
+    if (last.status === "ok") assert.ok(Math.abs(last.volume! - sizes[mode]) < 1e-6 * sizes[mode], `${mode} ${last.volume}, worked out ${sizes[mode]}`);
+    else assert.doesNotMatch(last.message!, /does not (overlap|touch)/);
+  }
+});
+
+test("a thin disc 43 in across and a tube 11 in across through it join into one", () =>
+  right(1963.809283, turned([0, 21.4375, 22.65625], [0, 0, 0.0625, 21.4375], [1, 0], "new"), turned([0.21875, 0, 15.03125], [2.796875, -18.3125, 5.59375, 7.125], [0, 1], "join")));
+
+test("a volume with an edge that is not a line or a circle is measured finely", () => // the quick sum says 50.097687
+  right(50.097426, turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.5, 0, 4], [0, -4, 0.25, 4], [0, 1], "cut")));
