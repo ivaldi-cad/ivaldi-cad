@@ -91,6 +91,7 @@ a{color:var(--deep)}
 <button type="button" data-show="needs Dave" aria-pressed="false">Needs Dave</button>
 <button type="button" data-show="new" aria-pressed="false">New since yesterday</button>
 <button type="button" data-show="week" aria-pressed="false">Finished this week</button>
+<button type="button" data-show="heavy" aria-pressed="false">Test while public</button>
 <button type="button" data-show="found" aria-pressed="false">Found while building</button>
 <select id="lane" aria-label="Lane"><option value="">Every lane</option></select>
 <input id="find" type="search" placeholder="Find a step" aria-label="Find a step">
@@ -120,7 +121,7 @@ const chip = (st) => `<span class="chip ${st.replace(" ", "-")}">${st[0].toUpper
 for (const s of steps) { s.now = now(s, by); s.dave = s.now === "needs Dave" || (s.now === "waiting" && s.waits.some((w) => w.startsWith("Dave:"))); }
 const day = (back) => new Date(Date.now() - back * 864e5).toLocaleDateString("sv-SE"), today = day(0), yesterday = day(1), week = day(6);
 const isNew = (s) => s.added >= yesterday, under = (s) => !!by[s.parent], isFound = (s) => /^found while/i.test(s.from);
-const SHOW = { new: (s) => isNew(s) || s.finished >= yesterday, week: (s) => s.finished >= week, found: isFound, "needs Dave": (s) => s.dave };
+const SHOW = { new: (s) => isNew(s) || s.finished >= yesterday, week: (s) => s.finished >= week, found: isFound, heavy: (s) => !!s.heavy, "needs Dave": (s) => s.dave };
 const ORDER = ["done", "in progress", "ready", "needs Dave", "waiting", "parked", "cut"];
 const tally = (list) => ORDER.map((k) => [k, list.filter((s) => s.now === k).length]);
 const words = (list) => { const p = progress(list, today); return `<b>${p.done} of ${p.total} done</b>, ${p.added} added this week. ` + tally(list).filter(([k, n]) => n && k !== "done").map(([k, n]) => `${n} ${k}`).join(", "); };
@@ -128,7 +129,7 @@ const stepHtml = (s) => {
   const waits = s.waits.map((w) => w.includes(":") ? `<b>${esc(w)}</b>` : `${link(w)} ${esc(by[w].name)} (${by[w].now})`);
   const after = steps.filter((t) => t.waits.includes(s.n)).map((t) => link(t.n)).join(", ");
   const row = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : "";
-  return `<details class="step ${s.now.replace(" ", "-")}${under(s) ? " under" : ""}" id="${esc(s.n)}"><summary><b>${esc(s.n)}</b><span>${esc(s.name)}${isNew(s) ? `<i class="tag">New</i>` : ""}${under(s) ? `<i class="tag">Under ${esc(s.parent)}</i>` : ""}${s.placed ? "" : `<i class="tag">Not placed yet</i>`}</span>${chip(s.now)}</summary><dl>` +
+  return `<details class="step ${s.now.replace(" ", "-")}${under(s) ? " under" : ""}" id="${esc(s.n)}"><summary><b>${esc(s.n)}</b><span>${esc(s.name)}${isNew(s) ? `<i class="tag">New</i>` : ""}${under(s) ? `<i class="tag">Under ${esc(s.parent)}</i>` : ""}${s.heavy ? `<i class="tag">Test heavy</i>` : ""}${s.placed ? "" : `<i class="tag">Not placed yet</i>`}</span>${chip(s.now)}</summary><dl>` +
     row("Came from", rich(s.from)) + row("Under", under(s) ? `${link(s.parent)} ${esc(by[s.parent].name)}` : "") + row("Pull request", s.pr ? `<a href="${esc(s.pr.url)}">${s.pr.number}</a>${s.pr.draft ? " (draft)" : ""}` : "") +
     row("When done", rich(s.gives)) + row("Proof", rich(s.proof)) +
     row("Waits for", waits.length ? `<ul>${waits.map((w) => `<li>${w}</li>`).join("")}</ul>` : "Nothing") +

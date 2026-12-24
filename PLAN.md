@@ -46,11 +46,11 @@ Up to four builders at once, one per lane, and only on ready work. Steps in a la
 | --- | --- | --- |
 | Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.8, 5.3, 2.9g, 2.13, 2.15, 2.4a, 3.1a, 2.3a, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.2, 4.10, 4.12, 4.11, 4.15 | a builder |
 | Pilot | P2, P3, P4, P5, P6 | a builder |
-| Commands | 2.18, 2.10, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
+| Commands | 2.18, 2.19, 2.20, GP3, 2.10, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
 | Engine | 2.14, 4.1, 2.9f, 4.6, L1, L2, 4.8 | a builder |
 | Screen | S3, 2.16, K2, S4, L3, 2.9b, 2.9c, 2.9d, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.13, AI4, S5 | a builder, after S2 |
 | Design | S1, P1, S2, 2.17, M0, K3 | Ivaldi Designer, light work beside the builders |
-| Proof | 2.6, 3.3, 4.2, 4.5, 4.3, 4.4, 4.7 | Tester, Fusion Expert, Dave |
+| Proof | GP1, GP2, GP5, GP4, 2.6, 3.3, 4.2, 4.5, 4.3, 4.4, 4.7 | Tester, Fusion Expert, Dave |
 
 Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is add only.
 
@@ -102,7 +102,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 2: Solid parts and the tools around them
 
-**Steps:** 2.1, 2.5, 2.8a, 2.2, 2.14, 2.17, 2.18, 2.8b, 2.8c, 2.8d, 2.8, 2.13, 2.15, 2.10, 2.8e, 2.11, 2.12, 2.3a, 2.3, 2.4a, 2.4, 2.7a, 2.7, 2.6
+**Steps:** 2.1, 2.5, 2.8a, 2.2, 2.14, 2.17, 2.18, 2.19, 2.20, 2.8b, 2.8c, 2.8d, 2.8, 2.13, 2.15, 2.10, 2.8e, 2.11, 2.12, 2.3a, 2.3, 2.4a, 2.4, 2.7a, 2.7, 2.6
 
 **Goal:** Anything you model is a real part: it is counted, weighed, checked and sent to the shop.
 
@@ -262,6 +262,26 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 - [ ] A person adds a view, a size and a weld mark to a drawing, and they stay when the model changes
 - [ ] A quote matches the shop's own, and no cost reaches a browser
 - [ ] The release bar is met again, by the full beta
+
+### Milestone GP: Go private
+
+**Steps:** GP1, GP2, GP3, GP4, GP5, GP6, GP7
+
+**Goal:** The heavy testing is done while test machines are free, then the code becomes private, on Dave's word.
+
+**Exit gate:**
+
+- [ ] Every step marked test heavy, up to the full beta, is done
+- [ ] Dave said go
+- [ ] A signed out visitor sees nothing, tests run, a change merges by the same rules, and the bots still work
+
+**Notes:**
+
+- It sits after the full beta (6.6) and before anyone outside gets Ivaldi (9.7, 8.6). GP1 to GP6 are done as soon as they are ready; only the switch waits.
+- Nobody changes the visibility before Dave says go. A private repo does not take back copies people already made, and forks stay public.
+- **Test heavy** marks a step to do while this repo is public. It is pulled forward where what it waits for allows, but solids and the bed pilot keep their place. Real tests only: no run just to use free time.
+- Cost if we were private today, measured 24 Dec 2026: the last 14 good runs billed 54 to 65 minutes each, about 35 cents a run at GitHub's Linux rate, and there were 136 runs in 7 days. That is roughly $150 to $200 a month, after $12 free. GP3 is there to cut it.
+- Our own machine is not connected while the repo is public: a stranger's pull request could run code on it.
 
 ## Stage: Final
 

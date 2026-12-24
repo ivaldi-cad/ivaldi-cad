@@ -13,7 +13,7 @@ const FONTS = path.join(ROOT, "tools", "fonts");
 const REPO = "ivaldi-cad/ivaldi-cad";
 export const STATES = ["done", "in progress", "to do", "needs Dave", "parked", "cut"];
 const FIELDS = { State: "state", Parent: "parent", Added: "added", "When done": "gives", Proof: "proof", Size: "size", "Waits for": "waits", Lane: "lane", Files: "files", Builds: "builds", Checks: "checks", From: "from" };
-const EXTRA = { Finished: "finished" };
+const EXTRA = { Finished: "finished", "Test heavy": "heavy" };
 
 /** One step file. Throws, naming the file and line, on anything it cannot read. */
 export function readStep(name, text) {
@@ -185,6 +185,7 @@ export function problems(plan) {
     if (!STATES.includes(s.state)) out.push(`${s.n}: "${s.state}" is not a state`);
     if (!isDay(s.added)) out.push(`${s.n}: Added is not a day like 2026-12-24`);
     if (s.state === "done" ? !isDay(s.finished) : s.finished) out.push(`${s.n}: Finished is a day when it is done, and is left out until then`);
+    if (s.heavy && s.heavy !== "do while public") out.push(`${s.n}: Test heavy says "do while public" or is left out`);
     if (s.state === "done" && s.jobs.some((j) => !j.done)) out.push(`${s.n}: done, with a job still open`);
     for (const w of s.waits ?? []) if (!w.includes(":") && !by[w]) out.push(`${s.n} waits for ${w}, which is not a step`);
     if (s.state === "in progress") for (const w of s.waits ?? []) if (by[w] && by[w].state !== "done") out.push(`${s.n} is in progress but ${w} is not done`);
