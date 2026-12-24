@@ -9,7 +9,7 @@
 //            once, the right-hand one); on the right the bottom rail's height
 //            off the floor and, for each different door or drawer bay, its
 //            box or face heights and the door's height;
-//   sheet 3: the left side at the sheet's scale (the top's depth and
+//   sheet 3: the right side at the sheet's scale (the top's depth and
 //            thickness, the frame depth, the side rail's height off the
 //            floor) and the back at the largest scale that fits beside it
 //            (1:6 there): the backer's height and width and a cord hole's
@@ -228,23 +228,23 @@ export function caseNotes(item: string, qty: number, built: Built[], notes: stri
 }
 
 /**
- * Sheet 3: the left side at the front's scale, standing on the front sheet's floor line (Client D's is within 6 pt of his
+ * Sheet 3: the right side at the front's scale, standing on the front sheet's floor line (Client D's is within 6 pt of his
  * sheet 2's), and the back at the largest scale that fits beside it, its middle level with the side's (as his).
  */
 export function caseSideBackSheet(c: CaseShapes, parts: Part[], front: ViewSheet): ViewSheet & { backScale: string } {
   const n = Number(front.scale.slice(2));
   const fv = front.views[0]!;
-  const side = project(allShapes(c), "left"), back = project(allShapes(c), "back");
+  const side = project(allShapes(c), "right"), back = project(allShapes(c), "back");
   const W = VIEW_AREA.x1 - VIEW_AREA.x0, H = VIEW_AREA.y1 - VIEW_AREA.y0;
   const s = ptPerInch(n);
   const m = SCALES.filter((k) => k >= n).find((k) => (side.box.u1 - side.box.u0) * s + (back.box.u1 - back.box.u0) * ptPerInch(k) <= 0.9 * W && (back.box.v1 - back.box.v0) * ptPerInch(k) <= 0.75 * H);
   if (m === undefined) throw new Error("the side and back views do not fit the sheet at any standard scale");
   const t = ptPerInch(m);
 
-  const ps = seen(c, "left"), pb = seen(c, "back");
+  const ps = seen(c, "right"), pb = seen(c, "back");
   const top = pick(ps, (r) => r.startsWith("top.slab"), "top");
-  const legs = pick(ps, (r) => /^frame\.leg\.(FL|BL)$/.test(r), "left legs");
-  const srail = pick(ps, (r) => /^side\.rail\.L\.bottom$/.test(r), "left side bottom rail");
+  const legs = pick(ps, (r) => /^frame\.leg\.(FR|BR)$/.test(r), "right legs");
+  const srail = pick(ps, (r) => /^side\.rail\.R\.bottom$/.test(r), "right side bottom rail");
   const floor = side.box.v0;
   const sideRels: Rel[] = [
     { axis: "h", a: [top.u0, top.v1], b: [top.u1, top.v1], at: (P) => at(P, 0, top.v1)[1] + OFF },

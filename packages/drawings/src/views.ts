@@ -3,28 +3,38 @@
 // shop's Fusion drawings. Only visible sharp edges and outlines are drawn:
 // Fusion's sets show no hidden lines and no tangent lines (where a round meets
 // a flat), so the smooth-edge set OCCT also offers is left out.
-import { GCWithScope, ProjectionCamera, cast, getOC, lookFromPlane, makeCompound, type Edge, type Shape3D } from "replicad";
+import { GCWithScope, ProjectionCamera, cast, getOC, makeCompound, type Edge, type Shape3D } from "replicad";
 import type PDFDocument from "pdfkit";
 import { PAGE_H } from "./sheet.ts";
 
 type Doc = InstanceType<typeof PDFDocument>;
 
 /**
- * Where the eye is: front -Y, back +Y, above +Z. The other three keep replicad's names, and its eye is on the far side of
- * what they say: left looks from +X, right from -X, top from -Z, underneath (found in step 5.3; symmetrical pieces hide it).
+ * A view is named for the side the eye is on: front -Y, back +Y, left -X, right +X, top above.
+ * shortcut: the plan puts the front (Y = 0, a bed's head) at the top of the page; a case piece's plan would want the front at
+ * the bottom, so turn it when one gets a plan sheet.
  */
-export type ViewDir = "front" | "back" | "left" | "right" | "top" | "above";
+export type ViewDir = "front" | "back" | "left" | "right" | "top";
 
-/** World point (inches, Z up) to view coordinates (u right, v up), as replicad lays each view out. */
+/** World point (inches, Z up) to view coordinates (u right, v up). */
 export function toView(dir: ViewDir, [x, y, z]: readonly [number, number, number]): [number, number] {
   switch (dir) {
     case "front": return [x, z];
     case "back": return [-x, z];
-    case "left": return [y, z];
-    case "right": return [-y, z];
-    case "top": return [x, -y]; // the front (Y = 0) at the top of the view, as replicad projects it
-    case "above": return [-x, -y]; // the front (Y = 0) at the top of the view, as someone at the back looks down on it
+    case "left": return [-y, z];
+    case "right": return [y, z];
+    case "top": return [-x, -y];
   }
+}
+
+/**
+ * OCCT's camera for a view, worked out from toView so the two cannot disagree: page right and up are where the world axes
+ * go, and the eye is right x up. Not replicad's lookFromPlane: its "left", "right" and "top" look from the far side.
+ */
+function camera(dir: ViewDir): ProjectionCamera {
+  const [x, y, z] = ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const).map((axis) => toView(dir, axis));
+  const [a, b, c] = [x![0], y![0], z![0]], [d, e, f] = [x![1], y![1], z![1]];
+  return new ProjectionCamera([0, 0, 0], [b * f - c * e, c * d - a * f, a * e - b * d], [a, b, c]);
 }
 
 export interface Box2 { u0: number; v0: number; u1: number; v1: number }
@@ -61,8 +71,8 @@ export function project(shapes: Shape3D[], dir: ViewDir): ViewLines {
   const all = makeCompound(shapes.map((x) => x.clone()));
   const algo = r(new oc.HLRBRep_Algo());
   algo.Add(all.wrapped, 0);
-  const camera = dir === "above" ? new ProjectionCamera([0, 0, 0], [0, 0, 1], [-1, 0, 0]) : lookFromPlane(dir);
-  algo.Projector(r(new oc.HLRAlgo_Projector(camera.wrapped)));
+  const eye = camera(dir);
+  algo.Projector(r(new oc.HLRAlgo_Projector(eye.wrapped)));
   algo.Update();
   algo.Hide();
   const out = r(new oc.HLRBRep_HLRToShape(algo));
@@ -77,7 +87,7 @@ export function project(shapes: Shape3D[], dir: ViewDir): ViewLines {
     }
   }
   for (const e of edges) e.delete();
-  camera.delete(); all.delete();
+  eye.delete(); all.delete();
   return { dir, paths, box: { u0, v0, u1, v1 } };
 }
 
