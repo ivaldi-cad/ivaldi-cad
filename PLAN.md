@@ -6,6 +6,14 @@ Updated 24 Dec 2026. **This is the only file that sets the order of work.** This
 
 A shop designs any furniture or sheet metal part in Ivaldi, checks it against its own rules, and sends it to the floor with no other CAD program. Better than Fusion and SolidWorks at that job, and worked the way Fusion is worked: sketch on a face, size it, extrude, edit from the timeline.
 
+## Three stages (Dave, 24 Dec 2026)
+
+| Stage | What it is | Done when |
+| --- | --- | --- |
+| **Alpha** | Now | Milestones 1 to 3 and the bed pilot |
+| **Beta** | Full sketch, solid, sheet metal and assembly tools, drawings, cut lists, laser files, quotes, live shop rules and any AI, rock solid. **Version 1 (milestone 4) is the first beta,** used in our own shop. Milestones 5 and 6, AI5 to AI7 and L4 complete it | The release bar in milestone 4 is met, for the first beta and again for the full one |
+| **Final** | The beta plus **Make**, the machine side (steps M1 to M7): from a design to a cut part with no other program. It takes the place of LightBurn and the hobby router programs, easy for a beginner, and good enough for real industry | A person cuts a part on each supported kind of machine from Ivaldi alone |
+
 ## One engine, four products
 
 | Product | What it is | Finished when |
@@ -76,7 +84,7 @@ After these: the pilot end to end (P6), platform bed drawings (5.3), plates, mem
 - **House strengths:** furniture templates, live rule checks in plain words, and drawings, cut lists, laser files, STEP, GLB, renders and quotes straight from the model.
 - **Ready for others:** accounts, private designs, help, and each shop's own rule set.
 
-**Left out on purpose:** plastic part tools, electronics, animation, generative design, and copying Autodesk's icons or artwork (its workflow and layout are followed). Mac waits until we sell. **After finished:** machine toolpaths (CAM), stress checks and our own AI model.
+**Left out on purpose:** plastic part tools, electronics, animation, generative design, and copying Autodesk's icons or artwork (its workflow and layout are followed). Mac waits until we sell. **After finished:** stress checks and our own AI model. Machine toolpaths are no longer after: they are milestone M, the final version.
 
 ## The four products
 
@@ -87,7 +95,7 @@ These sections say which steps belong to which product. They do not set the orde
 Installs on the computer, works offline, and is better than Fusion and SolidWorks for furniture and sheet metal. It follows Fusion's workflow and layout as closely as is useful, and is ours: sketch on a face, size it, extrude, edit from the timeline. The look, icons and names are ours.
 
 - **Works today:** templates, plates, members, locks and sizes, the timeline, extrude, revolve and hole, house checks, drawings, laser files, STEP and renders, from the double-click launcher.
-- **Steps:** 2.1 to 2.9, S1 to S5, L1 to L4, K1 to K3, 3.1 to 3.3, 4.1 to 4.7, 5.1 to 5.8, 6.1 to 6.4, 7.1, 7.2, 8.1.
+- **Steps:** 2.1 to 2.9, S1 to S5, L1 to L4, K1 to K3, 3.1 to 3.3, 4.1 to 4.7, M1 to M7, 5.1 to 5.8, 6.1 to 6.4, 7.1, 7.2, 8.1.
 - **Finish line:** every tool on `docs/fusion-parity.md` is on screen with a test, and on five real kinds of shop part Ivaldi takes no more clicks and no more minutes than Fusion to finished shop files (step 4.5).
 
 ### Browser: the light version
@@ -132,7 +140,7 @@ The last private golden sweep (15 Dec) had no confirmed golden miss, but two end
 
 ## Milestones to done
 
-Sizes are rough: small is one change, medium a few, large many. Steps run in the order the rows are listed, top to bottom, unless they show no shared dependency. A step keeps its number when it moves, so 2.8 to 2.12 and S1 to S5 come before 2.3. The first page wins where the two differ. Up to four building jobs and two light ones (reading and planning) at once, as long as the server has room and no two own the same file. Each brief names its files. Pull requests land one at a time.
+Sizes are rough: small is one change, medium a few, large many. Milestone M starts after milestone 6 and the rest of the beta, and comes before 7. Steps run in the order the rows are listed, top to bottom, unless they show no shared dependency. A step keeps its number when it moves, so 2.8 to 2.12 and S1 to S5 come before 2.3. The first page wins where the two differ. Up to four building jobs and two light ones (reading and planning) at once, as long as the server has room and no two own the same file. Each brief names its files. Pull requests land one at a time.
 
 ### 1. Steady main and finished branches
 
@@ -338,6 +346,32 @@ Every sketch, solid, sheet metal and assembly tool on docs/fusion-parity.md. Sur
 | 6.3 | Full sheet metal: hem, jog, contour and lofted flange, rip, unfold and refold, convert a solid, sheets laid out for nesting | large | 3.2, 6.1 | A test per tool; ProNest takes the files. |
 | 6.4 | Assemblies: components, joints, moving doors and drawers | large | 6.2 | A drawer and a door move in range and collisions are named. |
 
+### M. Make: from a design to a cut part (Dave, 24 Dec 2026)
+
+The final version. It starts when the beta is done. Until then only M0, and the rule that nothing built today blocks it.
+
+Dave: "our final version needs to compete against these other tools, so we need to be able to program CAM. We need to be able to program lasers, especially geared towards the hobbyist ... We want to replace these tools ... definitely be on the more approachable end. And be able to service the real industry as well."
+
+- **Two ways in, one engine.** Simple: pick your machine, your material and what you want, and get a safe job, with hover cards. Pro: every setting. A beginner never has to see the second.
+- **Safety is a gate.** These machines start fires and take fingers. No bot ever moves a real machine; a person does every real run. An unknown machine or material gets no guess, only a plain refusal. A driver counts as supported only after an air cut and a scrap test on the real machine, signed by a person. The machine's own stop button is always the real stop.
+- **Licences first.** GPL code cannot go into a program we sell closed. Nothing is added without Dave's yes.
+- **What today's engine gives it:** arcs stay true arcs from the sketch to the laser file, one unit inside (inches), and a rule set that already holds stock and the saw's kerf.
+- **Inches only stays.** A machine file that must be in millimetres is converted as it is written, and nowhere else. Many hobby users outside the US will ask for a metric screen; that is for Dave, with decision I.
+- **What is missing:** text, splines, SVG and photos (6.1), engraving lines (every laser line is on one layer today), and one place for tools, speeds and materials. They go in the rule set when built, not in the tools.
+
+**Proof:** The same design, cut from Ivaldi alone on a laser and on a router, measures right, and a beginner does the first one with the simple way in.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| M0 | Research page: open source and its licences, machine controls, competitors and prices, safety, a machine list | small | nothing | `docs/research/make-2026-12-24.md` is on main. It buys nothing and picks nothing. |
+| M1 | Toolpath engine that knows no brand: operations, tools, materials, speeds, one output driver per family of machines, and **a picture of every cut before any file is written** | large | the full beta, Dave (decision I) | Hand-worked paths per operation. The picture is drawn from the finished machine file, not from the plan, and stops on a gouge, a clamp, a bed limit or a wrong tool. It gives the time. |
+| M2 | Laser, lines first: cut, score, fill, layers with speed and power, material library, test grid, kerf, tabs, lead ins, cut order. GRBL lasers, then Ruida | large | M1, 6.1 | A person signs an air cut and a scrap test per driver; the part measures right. |
+| M3 | Laser, pictures: photo engrave, then lining up by camera | medium | M2 | A photo and a printed sheet each come out in place on scrap, signed by a person. |
+| M4 | Hobby router: pocket, profile, drill, V carve, tabs, ramps, two sided work, tool library with safe starting speeds. Shapeoko and other GRBL machines | large | M1, 6.1 | A person signs an air cut and a scrap part per machine; both sides of a two sided part line up. |
+| M5 | Watch it cut in full 3D: the stock being removed, holder and clamps included | medium | M1, M4 | A planted crash of each kind is caught. |
+| M6 | Run the machine: jog, set zero, probe, pause, resume | large | M2 or M4 signed on real machines | A lost cable, a closed lid and a closed program each end safely, tested on a stand-in first and then by a person at the machine. |
+| M7 | Industry: nesting, plasma and fiber tables, tool changes, 3D surfacing, output for common industrial controls. ProNest keeps taking our files meanwhile | large | M4, M5, Dave names the machines | Each control has its own signed test. |
+
 ### 7. Surfaces and our own renderer
 
 Curved work, and no other program needed.
@@ -394,11 +428,12 @@ Ivaldi can be sold.
 | Google allows Antigravity over the protocol, but users report suspended accounts, cause not stated | AI7 is one small run with the unmodified program, inside the terms. Stop at the first warning |
 | The new screen drops something that works today | S4 works from a written list, and the old screen stays until S5 |
 | Work drifts back to an old plan or the old screen | This page is the only order of work; old plans are in `docs/history/` and say so |
-| Milestones 6 to 9 are much larger than version 1 | Each ships on its own; version 1 does not wait for them |
+| A cutting machine hurts someone or starts a fire | The safety gate in milestone M: no bot moves a machine, no guess, a signed scrap test per driver |
+| Milestones 6 to 9 and Make are much larger than version 1 | Each ships on its own; version 1 does not wait for them |
 
 ## Decisions
 
-A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F, G and H wait for Dave, and H not until version 1 is done.
+A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F, G, H and I wait for Dave, H not until version 1 is done and I not until the beta is.
 
 | | Decision | Options | My pick | If you say nothing |
 | --- | --- | --- | --- | --- |
@@ -407,6 +442,7 @@ A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F, G and H wait
 | C | Version 1 sign-off | Sign one set per type, or name what is wrong | Sign after step 4.3 | Nothing is released |
 | D | How we build hatches, locks and shelving, and which platform bed drawing to follow | Send a house example of each, or I draft each for a yes or no | **Settled: I draft each** | Dave says yes or no later; the work does not wait |
 | E | Host, sign-in service, payment company, real rates and how long old requests are kept | Render (already used by our other projects), or another host | Render; I bring the cost first, when the pilot works end to end (P6) | Nobody is signed up with, nothing is hosted and no money is spent |
+| I | Test machines for Make, and any outside code or cost in it | The list from the research page (M0), smallest first | Comes with the list and prices, when the beta is done | Nothing is bought, and M1 waits |
 | F | Price, trademark, signing certificate, first outside shop | Decide now, or near launch | Near launch | Waits for milestone 9 |
 | G | Which new screen | One of three clickable pages (S1) | Comes with the pictures | Nothing of the new screen is built; the engine and headless steps go on |
 | H | AI inside Ivaldi: which companies, and any paid key | Antigravity first, and the others as their companies answer (`docs/ai-company-terms.md`); or all wait; or none | Each person's own program and plan; we pay for none. OpenRouter (one sign-in, many models, paid by use) is weighed later, not built | The panel is not connected to anything; every AI still works from its own app (AI1) |

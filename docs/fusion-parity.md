@@ -105,7 +105,7 @@ Status: **have** = Ivaldi does it today; **in core** = built and tested in the e
 ## Left out on purpose
 
 - Fusion's plastic-part tools (boss, snap fit, lip, rest): a paid Fusion extension for moulded plastic, not our work.
-- CAM, simulation and generative design: other Fusion workspaces, not the design and sheet metal tools Dave asked for. CAM comes one day, after the CAD steps; stress checks after sheet metal (END-RESULT, Dave 12 Dec).
+- CAM, simulation and generative design: other Fusion workspaces, not the design and sheet metal tools Dave asked for. Machine toolpaths come after the beta (PLAN.md, milestone M); stress checks after sheet metal (END-RESULT, Dave 12 Dec).
 
 ## Sources (Autodesk Fusion help, read 12 Dec 2026)
 

@@ -30,7 +30,7 @@ One engine builds every piece the same way everywhere; only the screen changes.
 
 | Where | What it is for |
 | --- | --- |
-| **Windows** and **Linux** desktop | The full program, every tool, fast, works offline in the shop (Dave, 13 Dec 2026: "we still need a full feature desktop version"). CAM comes here one day. |
+| **Windows** and **Linux** desktop | The full program, every tool, fast, works offline in the shop (Dave, 13 Dec 2026: "we still need a full feature desktop version"). Make, the machine side (toolpaths for lasers and routers), comes here in the final version. |
 | **Browser (lite)** | Nothing to install, opens fast. Everything the shop does day to day: templates, sketching plates and members, named sizes, every house check, cut lists, drawings, laser files, sheet metal bends and flat patterns. Work that needs the solid modeller (exact STEP, fillets, shells, lofts, sweeps, free-form surfaces) is done by the server when one is reachable, and otherwise waits for the desktop app. The solid modeller itself never loads in the browser (DECISIONS 13 Dec 2026, "The browser version is lite"). |
 | **Tablet** | The shop view (look C's big buttons and fractions): read the model, cut list and drawings at the bench, measure, mark a part done; light edits. |
 | **Phone** | Look, measure, approve: open a job, turn it, read sizes and the cut list, see renders, say yes to a version. |
@@ -98,7 +98,7 @@ or more. The geometry engine for it is already in the project (OpenCascade, used
 ## Decided since (Dave, 12 Dec 2026, "yes" to my picks)
 
 - **Mac:** not yet; add it when we sell.
-- **CAM (machine toolpaths):** one day, after the CAD steps (Dave, 12 Dec, later the same day: "CAM will come one day"). Until then the laser and the saw take files. CAM lives in the desktop app (Dave, 13 Dec 2026: "The desktop version is where we will see CAM tools one day").
+- **Make, the machine side (CAM):** part of the final version, no longer "one day" (Dave, 24 Dec 2026: "our final version needs to compete against these other tools, so we need to be able to program CAM"). Lasers first, then hobby routers, then industry; easy for a beginner, with every setting there for a pro. It starts after the beta (PLAN.md, milestone M). Until then the laser and the saw take files. It lives in the desktop app.
 - **Stress checks:** later, after sheet metal.
 - **Quoting:** done in the program (Dave, 12 Dec: "Quoting will be done in the program"). The house rule holds: costs, rates and margins are worked out on the server only, dated and sourced, and never reach a screen's code. The price a person may see comes back as a number from the server, and the quote gate's four checks (gfd-quote-gate) run before anything priced leaves.
 - **How we sell it: ideas to workshop near launch, not decided** (Dave, 12 Dec: "we can workshop pricing models when we get closer to launch, but i just want you to understand the full scope. we need this for our use first though"). Pay once and own it, with two years of updates (Dave, 12 Dec: "pay an up front cost and own the software with 2 years of update model"). People are tired of CAD subscriptions; this is the answer to that.
