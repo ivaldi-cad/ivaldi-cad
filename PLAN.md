@@ -17,6 +17,8 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 
 **Rule for every new tool:** engine first, then on screen and by command and AI connector in the same step. Done only when a test makes the same part both ways with the same weight and cut list.
 
+**Rule for customer data, all four products:** we hold as little as we can, and only what a person chooses to give. Designs stay on their own computer. No tracking, usage or crash reports unless they turn it on. Every field we keep has a written reason, and it is easy to delete.
+
 **Rule for logins, all four products:** we handle as few customer credentials as we can. Ivaldi never asks for, sees or stores a password. Sign-in and payment always happen on the page of the company that runs them.
 
 ## Main strength: AI drives it, and people love using it
@@ -139,7 +141,8 @@ The bed configurator is the first product built on the headless engine, and the 
 - The site lives in its own private repo. No customer data in either repo.
 - Costs, rates, margins, cut lists and shop files never reach the browser, proven by a test. No price is shown until Dave gives real rates, and never a made-up one.
 - It runs on this server only, seen over Tailscale. Test requests go nowhere outside it.
-- No customer account and no password. A request asks only for the contact details needed to reply.
+- No customer account and no password. A person can design, size and view a bed without giving us anything. Only a request asks for contact details: a name and one way to reach them. Anything else is marked optional.
+- No ad or tracking scripts.
 
 **Proof:** On a phone over Tailscale, a person sets up a bed, sees it in 3D and sends a request, and our side has the design file, cut list and shop files a minute later.
 
@@ -147,10 +150,10 @@ The bed configurator is the first product built on the headless engine, and the 
 | --- | --- | --- | --- | --- |
 | P1 | Two or three pictures of the customer's page, phone and computer, with a pick | small | Dave to choose | They are on his daily card. No page is built before his pick. |
 | P2 | Local endpoint for bed templates only (first part of 2.12), in this repo and in its own files | medium | 2.8a | Settings in; a preview 3D model, refusals in customer words with the nearest size that works, and the finished size and weight out. A test compares both beds with the commands. A loaded endpoint answers in under 0.25 s. It answers on this machine only. |
-| P3 | Private repo and small server for the site, leak test first | small | P2 | The test fails on a cost, a rate, a margin, a cut list, a drawing or a laser file in anything sent to the browser, and passes on the real site. |
+| P3 | Private repo and small server for the site, leak test first | small | P2 | The test fails on a cost, a rate, a margin, a cut list, a drawing or a laser file in anything sent to the browser, and passes on the real site. A written list gives a reason for every field we keep, and a second test fails if a page collects a field that is not on it, or loads anything from another site. |
 | P4 | The page: pick a bed, size, height and finish; 3D at once | medium | P1 picked, P3 | Browser test at phone and computer size, by touch and by keyboard. A size the house rules refuse says why and what works. |
-| P5 | Send a request | medium | P3 | A test request leaves a design file, cut list and shop files in a private folder on this server, and the customer sees a plain thank you. Nothing is mailed or sent out. It asks for a name and one way to reply, no account, and those details are kept on our side only. |
-| P6 | End to end on this server over Tailscale, and what the engine got wrong | small | P4, P5 | The proof above, tested by the Tester; each engine problem is an item; decision E goes to Dave with the cost first. |
+| P5 | Send a request | medium | P3 | A test request leaves a design file, cut list and shop files in a private folder on this server, and the customer sees a plain thank you. Nothing is mailed or sent out. It asks for a name and one way to reply, no account, and those details are kept on our side only. One command on our side finds and deletes everything about a person, with a test. |
+| P6 | End to end on this server over Tailscale, and what the engine got wrong | small | P4, P5 | The proof above, tested by the Tester; each engine problem is an item; decision E goes to Dave with the cost first. With it goes a recommended time limit for old requests, and which tax or order records must be kept. |
 
 ### 2. Finish drawing and solids on screen
 
@@ -234,7 +237,7 @@ Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.
 
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| 4.1 | Windows installer that works offline (pull requests 97 and 98) | medium | 1.2 | The Windows build job installs, opens, saves and uninstalls on a clean profile. |
+| 4.1 | Windows installer that works offline (pull requests 97 and 98) | medium | 1.2 | The Windows build job installs, opens, saves and uninstalls on a clean profile. A test proves the installed program sends nothing out unless the person turns it on. |
 | | Saved branch `desktop/pr108-review-ready`: safer second double-click and folder checks in the launcher | | | See `docs/desktop-work-check.md`. |
 | 4.2 | Screen pass on the new screen: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7 to 2.9, S5, AI4, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
 | 4.5 | Proof against Fusion: five parts, clicks and minutes to finished shop files. A flat bracket with holes and slots; a mitred tube frame; a bent tray; a solid block with a pocket, rounded edges and a row of holes; a small table with a tube base and a wood top. Our own sizes, no customer data | medium | 2.3, 2.6, 2.9, 3.1, 3.2 | Five part sheets, Ivaldi's clicks and a timed run are in `docs/`. The Fusion half, by the same person on the same sheets, needs Dave's PC and is on the list with 2.6. SolidWorks only when someone has a copy. A slower result becomes a roadmap step. |
@@ -295,7 +298,7 @@ One engine on desktop, browser, tablet, phone and server.
 | 8.1 | Linux desktop build | small | 4.1 | Installs and passes the same smoke test as Windows. |
 | 8.2 | Tablet shop view that works offline once a job is loaded | large | 8.4 | Kyle or Brandon uses it on the floor. |
 | 8.3 | Phone viewer with approve a version | medium | 8.4 | Browser test at phone size; opens a job and its cut list, and approves a version. |
-| 8.4 | Hosted service: sign-in and session checks (fixes 1 and 2 of the 12 Dec security review) | large | Dave (decision E) | Security Auditor passes it before it goes live. Sign-in goes through an established sign-in service; a test proves no password reaches or is stored by us. |
+| 8.4 | Hosted service: sign-in and session checks (fixes 1 and 2 of the 12 Dec security review) | large | Dave (decision E) | Security Auditor passes it before it goes live. Sign-in goes through an established sign-in service; a test proves no password reaches or is stored by us. The list of fields with reasons, the test for it and the delete command from the pilot apply to every hosted page. |
 | 8.5 | Quotes worked out on the server | medium | Dave's real rates (decision E) | Quotes match the shop's; a test proves no cost reaches the browser. |
 | 8.6 | The bed site goes live, with prices. Built and proven in the pilot (P1 to P6) | medium | P6, 8.4, 8.5, Dave (decision E) | A configured bed gives files and a price from the server. |
 | 8.7 | Whole room builder | large | P6 and what it taught us, 8.6 | Two pieces build, check and price in one cart. |
@@ -339,7 +342,7 @@ A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F, G and H wait
 | B | Kyle's test bend | Bend before version 1, or ship labelled not calibrated | **Settled: ship labelled not calibrated** | Kyle bends the card when the brake is free |
 | C | Version 1 sign-off | Sign one set per type, or name what is wrong | Sign after step 4.3 | Nothing is released |
 | D | How we build hatches, locks and shelving, and which platform bed drawing to follow | Send a house example of each, or I draft each for a yes or no | **Settled: I draft each** | Dave says yes or no later; the work does not wait |
-| E | Host, sign-in service, payment company and real rates | Render (already used by our other projects), or another host | Render; I bring the cost first, when the pilot works end to end (P6) | Nobody is signed up with, nothing is hosted and no money is spent |
+| E | Host, sign-in service, payment company, real rates and how long old requests are kept | Render (already used by our other projects), or another host | Render; I bring the cost first, when the pilot works end to end (P6) | Nobody is signed up with, nothing is hosted and no money is spent |
 | F | Price, trademark, signing certificate, first outside shop | Decide now, or near launch | Near launch | Waits for milestone 9 |
 | G | Which new screen | One of three clickable pages (S1) | Comes with the pictures | Nothing of the new screen is built; the engine and headless steps go on |
 | H | AI inside Ivaldi: which companies, and any paid key | Comes with the terms page (AI2), with the cost of each | Each person's own program and plan; we pay for none. OpenRouter (one sign-in, many models, paid by use) is weighed later, not built | The panel is not connected to anything; every AI still works from its own app (AI1) |
