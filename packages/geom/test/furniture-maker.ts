@@ -2,7 +2,7 @@
 // be repeated exactly. Used by tools/sweep.ts (thousands, on demand) and template-limits.test.ts (a few dozen, every test run).
 // Each maker builds a design to be accepted: bays that fill the width, drawer faces that fill their opening shortest on top
 // (R37), doors no wider than 30 (R58), shelves only where a shelf may go (R42), and one value in five on an end of its range.
-import { caseGoods, tableConference, v } from "@gerarden-cad/core";
+import { caseGoods, parseInches, tableConference, v } from "@gerarden-cad/core";
 
 /** Numbers from 0 to 1, the same for the same seed. imul: a plain multiply drops digits and soon repeats. */
 export const seeded = (s: number) => () => ((s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff) / 2 ** 31);
@@ -145,7 +145,7 @@ export function makers(seed: number) {
 }
 
 // Step 2.42. A seed identifies one design even when a run is split into batches.
-export function oddSize(kind: "bar" | "cabinet", seed: number): Record<string, unknown> {
+export function oddSize(kind: "bar" | "cabinet", seed: number): OddDesign {
   const rnd = seeded(seed), chance = (p: number) => rnd() < p;
   const between = (lo: number, hi: number) => Math.round((lo + rnd() * (hi - lo)) * 16) / 16;
   const n = 1 + Math.floor(4 * rnd()), D = between(13, 32), H = between(20, 48);
@@ -171,4 +171,80 @@ export function oddSize(kind: "bar" | "cabinet", seed: number): Record<string, u
   return { W, D, H, bays, back: chance(0.5) ? "open" : "closed", side_panels: "mesh", dividers, floor,
     shelf: chance(0.5) ? "wood" : "steel", ...(!dividers && !bays.some((b) => b.appliance) && chance(0.7) && { shelves: shelves() }),
     ...(chance(0.4) && { lights: { driver: { x: 8, y: 8, z: 1 }, switch: { x: 6, y: 6, z: 1 } } }) };
+}
+
+export type OddDesign = Record<string, unknown> & {
+  W: number; D: number; H: number;
+  bays: { appliance?: { enclosure?: boolean; on_floor: boolean }; shelves?: number[]; sink?: { y: number } }[];
+  shelves?: number[];
+  lights?: Record<string, unknown> & { runs?: (number | "top")[] };
+};
+
+const sizes = (s: string) => [...s.matchAll(/([\d./-]+)"/g)].map((m) => parseInches(m[1]!));
+
+/** Read the words the person gets, without asking the builder for a second hint.
+ * Try both ends of every range, each omission and the combinations across bays. */
+export function offers(params: OddDesign, why: string) {
+  const p = structuredClone(params);
+  const frame = /set "on_floor" and "enclosure" to false in (.*?) and make the bar ([\d./-]+)" wide and ([\d./-]+)" tall/.exec(why);
+  if (frame) {
+    p.W = parseInches(frame[2]!);
+    p.H = parseInches(frame[3]!);
+    const which = frame[1]!.match(/\d+/g)?.map(Number);
+    p.bays.forEach((b, i) => {
+      if (frame[1] === "every bay" || which?.includes(i + 1)) Object.assign(b.appliance!, { on_floor: false, enclosure: false });
+    });
+  }
+  if (why.includes('set "back" to "open"')) p.back = "open";
+  const runs = /set the lights' "runs" to (\[.*?\])/.exec(why);
+  if (runs) p.lights!.runs = JSON.parse(runs[1]!);
+  if (why.includes('and leave "lights" out')) delete p.lights;
+  const deeper = /make the bar at least ([\d./-]+)" deep/.exec(why);
+  if (deeper) p.D = parseInches(deeper[1]!);
+  const centres = /\("gusset_x"\) at (.*?")\./.exec(why);
+  if (centres) p.gusset_x = sizes(centres[1]!);
+  let ways = [p];
+  for (const m of why.matchAll(/The shel(?:f|ves) at (.*?) (?:in|would run into the sinks? in) bays? (\d+).*?: (.*?)(?:, or leave (?:it|them) out|so leave (?:it|them) out)/g)) {
+    const old = sizes(m[1]!), bay = Number(m[2]) - 1, edit = m[3]!;
+    const at = /top at (.*?)(?: \(at least|$)/.exec(edit);
+    const gap = /at least ([\d./-]+)" apart/.exec(edit);
+    const options: number[][] = [[]];
+    for (const range of at?.[1]?.split(" or ") ?? []) {
+      const ends = sizes(range);
+      for (const h of ends) {
+        const step = gap ? parseInches(gap[1]!) : 0;
+        options.push(step ? (h === ends[0] ? [h, h + step] : [h - step, h]) : [h]);
+      }
+    }
+    ways = ways.flatMap((w) => options.map((hs) => {
+      const q = structuredClone(w), target = q.dividers ? q.bays[bay]! : q;
+      target.shelves = [...target.shelves!.filter((h) => !old.includes(h)), ...hs];
+      if (q.lights?.runs && q.lights.runs.some((h) => typeof h === "number" && old.includes(h))) {
+        q.lights.runs = [...new Set([...q.lights.runs.filter((h) => h === "top" || !old.includes(h)), ...hs])];
+        if (!q.lights.runs.length) delete q.lights;
+      }
+      return q;
+    }));
+  }
+  const beforeSink = ways;
+  for (const m of why.matchAll(/of the sink in bay (\d+) at (.*?")(?=, and |\.|$)/g)) {
+    ways = ways.flatMap((w) => sizes(m[2]!).map((y) => {
+      const q = structuredClone(w);
+      q.bays[Number(m[1]) - 1]!.sink!.y = y;
+      return q;
+    }));
+  }
+  const omitTop = why.includes('Leave "top" out');
+  if (omitTop || why.includes('or leave "top" out')) {
+    const unlit = (omitTop ? ways : beforeSink).map((w) => {
+      const q = structuredClone(w);
+      const keep = q.shelves ?? q.bays.flatMap((b) => b.shelves ?? []);
+      if (keep.length) q.lights!.runs = [...new Set(keep)];
+      else delete q.lights;
+      return q;
+    });
+    ways = omitTop || ways === beforeSink ? unlit : ways.concat(unlit);
+  }
+  if (!ways.length || ways.some((q) => JSON.stringify(q) === JSON.stringify(params))) throw new Error("No usable offer");
+  return ways;
 }

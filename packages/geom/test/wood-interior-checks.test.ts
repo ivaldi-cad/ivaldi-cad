@@ -35,7 +35,7 @@ test("caught: a wood shelf cut as deep as a steel one, a plank floor 1/16 too de
   assert.deepEqual(find(cs, "Grain on every wood panel").parts, ["Ebony Oak Shelf 3/4 Shelf 2 77.5x6.6875"]);
 });
 
-test("a divider starts above the plank, even when the board runs front to back (2.42)", () => {
+test("E16: a divider starts above the plank, even when the board runs front to back (2.42)", () => {
   const p = { W: 57.1875, D: 30.9375, H: 45.875, bays: [{ w: 23.0625 }, { w: 22.125, shelves: [18] }],
     back: "closed", side_panels: "mesh", dividers: true, floor: "plank", shelf: "wood" };
   const ps = consoleCase.build(p).parts;

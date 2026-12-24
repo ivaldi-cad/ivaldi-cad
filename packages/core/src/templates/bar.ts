@@ -40,7 +40,7 @@ import { OUTLINES, checkOutline, type Outline, type P2, type Seg } from "../outl
 import { stock } from "../stock.ts";
 import { worldBox, type Box, type LinearPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { AX, boxFrame, neg } from "./geom.ts";
-import { boxFootprint, build as buildCase, CASE_PARAMS, PARAMS as CARCASS_PARAMS, depthBetween, frameOf, gussetFootprint, gussetsPerRail, make, readCarcass, shifted, type Footprint, type Carcass, type Frame, type Own } from "./case-goods.ts";
+import { boxFootprint, build as buildCase, CASE_PARAMS, DEFAULTS, PARAMS as CARCASS_PARAMS, depthBetween, frameOf, gussetFootprint, gussetsPerRail, make, readCarcass, shifted, type Footprint, type Carcass, type Frame, type Own } from "./case-goods.ts";
 import { customer as caseCustomer } from "./console.ts";
 import { readCase, shelfHeights } from "./case-goods.ts";
 
@@ -72,6 +72,12 @@ const num = (x: unknown) => typeof x === "number" && Number.isFinite(x) && x > 0
 const ceil16 = (x: number) => Math.ceil(x * 16 - 1e-9) / 16;
 const andList = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 
+/** Steel finishes flush with the bottom rail. A plank sits on top of it. */
+function barOpening(f: Frame, params: Record<string, unknown>): number {
+  const wood = stock((params.panel_wood ?? DEFAULTS.panel_wood) as string);
+  return f.zt - f.zb - (params.floor === "plank" && wood.kind === "wood" ? wood.t : 0);
+}
+
 /** The bar's appliances by bay (undefined where a bay holds none), and the case parameters without them. */
 export function readBar(params: Record<string, unknown>): { caseParams: Record<string, unknown>; appliances: (Appliance | undefined)[] } {
   const bays = params.bays;
@@ -86,7 +92,7 @@ export function readBar(params: Record<string, unknown>): { caseParams: Record<s
   if (bays.length > 1 && params.dividers !== true) {
     throw new Refusal(`An appliance bay is closed off by a 16 ga divider behind each of its stiles (bars.md): set "dividers": true.`);
   }
-  // The clear opening, from the bay's floor (the top of the bottom rail) to the underside of the top rail.
+  // The clear opening, from the bay's finished floor to the underside of the top rail.
   const carcassIn: Record<string, unknown> = {};
   for (const k of CARCASS_PARAMS) if (params[k] !== undefined) carcassIn[k] = params[k];
   const C = readCarcass(carcassIn);
@@ -95,11 +101,14 @@ export function readBar(params: Record<string, unknown>): { caseParams: Record<s
   const floorBay = appliances.findIndex((a) => a?.onFloor);
   if (floorBay >= 0 && C.casters) throw new Refusal(`Bay ${floorBay + 1}'s ${appliances[floorBay]!.kind} stands on the room floor, but the bar is on casters, which lift its frame off the floor: an appliance on the room floor under a case on casters is not decided. Ask Dave.`);
   if (floorBay >= 0 && params.back === "framed") throw new Refusal(`Bay ${floorBay + 1}'s ${appliances[floorBay]!.kind} stands on the room floor, which changes the back frame: a framed back beside it is not decided. Ask Dave.`);
-  if (floorBay >= 0 && C.gusset_rails === "sides") throw new Refusal(`Bay ${floorBay + 1}'s ${appliances[floorBay]!.kind} stands on the room floor, but the bar is deeper (${fraction(C.D)}") than it is wide (${fraction(C.W)}"), so its top gussets go on the side rails, and where they go beside an appliance on the room floor is not decided: make it at most ${fraction(C.W)}" deep, or ask Dave.`);
+  // When all the appliances fit but none leaves a front rail, shortening the case alone cannot work.
+  // floorConflicts offers a complete frame instead, including its end stiles.
+  const allFitOnFloor = appliances.every((a, i) => a?.onFloor && a.w <= (bays[i]!.w as number));
+  if (floorBay >= 0 && C.gusset_rails === "sides" && !allFitOnFloor) throw new Refusal(`Bay ${floorBay + 1}'s ${appliances[floorBay]!.kind} stands on the room floor, but the bar is deeper (${fraction(C.D)}") than it is wide (${fraction(C.W)}"), so its top gussets go on the side rails, and where they go beside an appliance on the room floor is not decided: make it at most ${fraction(C.W)}" deep, or ask Dave.`);
   appliances.forEach((a, i) => {
     if (!a) return;
     // On the room floor nothing is built across the bay's front: clear from the floor to the top's underside (in an enclosure, to its header).
-    const clear = a.enclosure ? f.fh - v("ENCLOSURE_HEADER") : a.onFloor ? f.fh : f.zt - f.zb;
+    const clear = a.enclosure ? f.fh - v("ENCLOSURE_HEADER") : a.onFloor ? f.fh : barOpening(f, params);
     // In an enclosure, the clear width is inside the surround.
     const bw = (bays[i]!.w as number) - (a.enclosure ? 2 * v("ENCLOSURE_INSET") : 0);
     if (a.given && bw < a.w - 1e-9) throw new Refusal(`Bay ${i + 1} is ${fraction(bw)}" wide, narrower than the ${fraction(a.w)}" ${a.kind} it holds.`);
@@ -303,7 +312,7 @@ function backCentres(c: Carcass, saved: readonly Override[]): number[] | undefin
   const gw = OUTLINES.gusset.w, b0 = worldBox(back[0]!), from = (b0[0] + b0[1]) / 2, shape = gussetFootprint(back[0]!);
   // A sink is not steered round: where a back gusset goes over one is not decided, so its own rule names sink places.
   const near = c.parts.filter((p) => !/^(top\.gusset\.back|sink)\./.test(p.role)).flatMap((p) => footprints(p, saved))
-    .filter((f) => f.z[0] < shape.z[1] && f.z[1] > shape.z[0]);
+    .filter((f) => f.z[0] < shape.z[1] && f.z[1] > shape.z[0] && f.y[0] < shape.y[1] && f.y[1] > shape.y[0]);
   const clear: number[] = [];
   for (let k = Math.ceil((c.frame.ix0 + gw / 2) * 16 - 1e-9); k / 16 <= c.frame.ix1 - gw / 2 + 1e-9; k++) { // CAD: the sixteenths along the rail
     const x = k / 16, there = shifted(shape, [{ move: [x - from, 0, 0] }]); // CAD: sixteenths
@@ -392,7 +401,7 @@ function floorConflicts(params: Record<string, unknown>, caseParams: Record<stri
       if (!all && !shared.includes(i)) return b;
       const a = appliances[i]!;
       if (!a.enclosure) W += v("STILE_W") * (Number(i === 0) + Number(i === n - 1));
-      H = Math.max(H, ceil16(f.H + a.h - (f.zt - f.zb)));
+      H = Math.max(H, ceil16(f.H + a.h - barOpening(f, params)));
       return { ...b, appliance: { ...(b.appliance as object), on_floor: false, enclosure: false } };
     });
     const why = [
@@ -449,7 +458,7 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
   appliances.forEach((a, i) => {
     if (!a) return;
     const what = a.given ? `${a.kind}${a.model ? ` ${a.model}` : ""} (${fraction(a.w)} W x ${fraction(a.h)} H)` : a.kind;
-    const clear = a.enclosure ? c.frame.fh - v("ENCLOSURE_HEADER") : a.onFloor ? c.frame.fh : c.frame.zt - c.frame.zb;
+    const clear = a.enclosure ? c.frame.fh - v("ENCLOSURE_HEADER") : a.onFloor ? c.frame.fh : barOpening(c.frame, params);
     const ow = (bays[i]!.w as number) - (a.enclosure ? 2 * v("ENCLOSURE_INSET") : 0);
     notes.push(`Bay ${i + 1}, ${what}: HOLD ${fraction(ow)} in OPENING${a.enclosure ? " inside the surround" : ""}, ${fraction(clear)}" clear from the floor to the ${a.enclosure ? "header (on the room floor, in its enclosure)" : a.onFloor ? "top's underside (on the room floor)" : "top rail"}`
       + `${a.given ? "" : ` (the hold: ${fraction(a.w)} W x ${fraction(a.h)} H, bars.md)`}.`);

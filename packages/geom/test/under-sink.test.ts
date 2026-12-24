@@ -149,6 +149,15 @@ test("the LED strip under the top never runs through a sink: the places that wor
   assert.equal(said(lit(10, [12])), undefined);
 });
 
+test("E05: leaving out the last light run means omitting lights, even after a shelf edit (2.42)", () => {
+  const lights = { runs: ["top"], driver: { x: 3, y: 18, z: 28 }, switch: { x: 3, y: 4, z: 28 } };
+  for (const shelves of [[], [4.25]]) {
+    const why = said(low({ H: 30, lights, shelves }, { y: 10 })) ?? "";
+    assert.match(why, /leave "lights" out/i);
+    assert.equal(said(low({ H: 30, shelves: [] }, { y: 10 })), undefined);
+  }
+});
+
 test("a shelf the design has moved out of the bowl still opens (step 2.33)", () => {
   // An open bay: a door's catch closes on the shelf and is a bought item, which no saved move takes along.
   const p = low({ bays: [{ w: 22.4375, sink: SINK }], shelves: [9.375] });
@@ -192,7 +201,7 @@ test("the test maker puts shelves under sinks, some that fit and some refused, a
   assert.ok(fit >= 20 && refused >= 8 && built >= 8, `${fit} fit, ${refused} refused, ${built} built as named`);
 });
 
-test("a low shelf clears the actual floor and its own ledgers, including the light and door catch (2.42)", () => {
+test("E05: a low shelf clears the actual floor and its own ledgers, including the light and door catch (2.42)", () => {
   for (const floor of ["steel", "plank"]) for (const shelf of ["steel", "wood"]) {
     const p = (h: number) => ({ W: 34, D: 24, H: 32, back: "open", bays: [{ w: 24, door: { hinge: "L" } }],
       floor, shelf, shelves: [h], lights: { runs: [h], driver: { x: 6, y: 6, z: 1 }, switch: { x: 8, y: 8, z: 1 } } });
@@ -205,7 +214,7 @@ test("a low shelf clears the actual floor and its own ledgers, including the lig
   }
 });
 
-test("a shelf too near the one below names heights for just the upper one (2.42)", () => {
+test("E05: a shelf too near the one below names heights for just the upper one (2.42)", () => {
   for (const shelf of ["steel", "wood"]) {
     const p = (h: number) => ({ W: 58, D: 24, H: 32, back: "open", dividers: true, shelf,
       bays: [{ w: 23, shelves: [10, h] }, { w: 23, shelves: [10] }] });
@@ -216,4 +225,13 @@ test("a shelf too near the one below names heights for just the upper one (2.42)
     for (const h of [lo, hi]) assert.equal(said(p(h)), undefined, why);
     assert.equal(said(p(shelf === "steel" ? 11.0598 : 11.75)), undefined);
   }
+});
+
+test("E05: both shelves can foul the same plank even when they clear each other (2.42, cabinet 24513)", () => {
+  const p = (shelves: number[]) => ({ W: 34, D: 24, H: 32, back: "open", floor: "plank",
+    bays: [{ w: 24, door: { hinge: "R" } }], shelves });
+  const why = said(p([4.125, 5.6875])) ?? "";
+  assert.match(why, /^The shelves at .* and .*floor.*apart/);
+  const [lo, hi] = heights(why), gap = inches(/at least ([\d/-]+)" apart/.exec(why)![1]!);
+  for (const hs of [[], [lo, lo + gap], [hi - gap, hi]]) assert.equal(said(p(hs)), undefined, why);
 });
