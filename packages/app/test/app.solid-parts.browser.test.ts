@@ -60,7 +60,7 @@ test("a plate and a block from scratch are 2 parts and 7.35 lb, in the tree, the
 
   await tab(p, "Cut list");
   await p.getByRole("table", { name: /Modelled solids \(not in the shop files yet\)/ }).getByRole("row", { name: /Extrude 1 6 x 1 x 4 steel 6\.81 lb machined from a block/ }).waitFor();
-  await p.getByText("Weight 7.35 lb. Point at a line").waitFor();
+  await p.getByText("Weight: 7.35 lb. Point at a line").waitFor();
   await tab(p, "Parts");
   await p.locator("aside").getByRole("button", { name: "Extrude 1" }).click();
   await p.locator("[data-solid-weight]", { hasText: /^6\.81 lb$/ }).waitFor();
@@ -70,7 +70,7 @@ test("a plate and a block from scratch are 2 parts and 7.35 lb, in the tree, the
   await meta(p, "2 parts, 2.88 lb");
   await p.getByLabel("Material").selectOption("brass");
   await p.locator("[data-solid-weight]", { hasText: "Not known: no known density for brass" }).waitFor();
-  await meta(p, "2 parts, 0.54 lb, 1 solid not weighed");
+  await meta(p, "2 parts, 0.54 lb for the parts that are weighed, 1 solid not weighed");
   await p.close();
 });
 
@@ -143,7 +143,7 @@ test("an answer that names no solid, for a design with one: the block stays, not
     await pick(v);
     await answered;
     await p.waitForTimeout(300); // the answer is taken in after it comes; before it, the same words show
-    assert.match((await p.locator(".meta").textContent())!, /^2 parts, 0\.54 lb, 1 solid not weighed/);
+    assert.match((await p.locator(".meta").textContent())!, /^2 parts, 0\.54 lb for the parts that are weighed, 1 solid not weighed/);
     assert.equal(await p.locator(".badge").textContent(), "1 solid not checked yet");
   };
   await blockStays("v1");
@@ -199,7 +199,7 @@ test("a hole that misses its block: the block is named with the reason, and not 
   fs.writeFileSync(path.join(data, "designs/Missed Foot v1.json"), JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Missed Foot", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }));
   const p = await open();
   await p.getByLabel("Design", { exact: true }).selectOption({ label: "Shop Stock: Missed Foot v1 (saved)" });
-  await meta(p, "1 parts, 0.54 lb, 1 solid not weighed");
+  await meta(p, "1 parts, 0.54 lb for the parts that are weighed, 1 solid not weighed");
   await p.locator(".badge", { hasText: /^1 solid not checked yet$/ }).waitFor();
   await p.locator("[data-modelled]").filter({ hasText: /not weighed: Drill does not build: / }).waitFor();
   await tab(p, "Cut list");

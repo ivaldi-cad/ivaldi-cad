@@ -15,15 +15,15 @@ export async function readBought(bytes: Uint8Array, name: string, unit?: FileUni
 }
 
 /** Files a command is bringing in: the copy goes on the disk with the design, after the checks that look at it, so until then these are what there is. */
-const inHand = new Map<string, Uint8Array>();
-/** Does a save that puts a file in a design: its checks see the file before its copy is on the disk. */
+const inHand = new Set<{ sha256: string; bytes: Uint8Array }>();
+/** Does a save that puts a file in a design: its checks see the file before its copy is on the disk. Each save has its own, so one that is done takes nothing from another. */
 export async function whileInHand<T>(bytes: Uint8Array, save: () => Promise<T>): Promise<T> {
-  const sha256 = fingerprint(bytes);
-  inHand.set(sha256, bytes);
-  try { return await save(); } finally { inHand.delete(sha256); }
+  const mine = { sha256: fingerprint(bytes), bytes };
+  inHand.add(mine);
+  try { return await save(); } finally { inHand.delete(mine); }
 }
 
-const bytesOf = ({ file }: DrawnBought) => inHand.get(file.sha256) ?? readKept(file, "step");
+const bytesOf = ({ file }: DrawnBought) => [...inHand].find((f) => f.sha256 === file.sha256)?.bytes ?? readKept(file, "step");
 /** The file of each bought part, by the part's name, read; or why it cannot be. */
 export async function readAll(steps: readonly DrawnBought[]): Promise<Map<string, StepIn | Refusal>> {
   const all = new Map<string, StepIn | Refusal>();

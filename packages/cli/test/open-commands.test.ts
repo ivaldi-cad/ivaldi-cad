@@ -2,7 +2,9 @@
 // everything happens in this test's own temp data folder, with the backup in it too.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { Design, DrawnBought, DrawnSketch } from "@gerarden-cad/core";
@@ -18,7 +20,7 @@ before(() => initKernel());
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const ARGS = ["--by", "Test", "--why", "Step check"];
-const blank = async (item: string) => (await run(["new", "blank@1", "--customer", "Shop Stock", "--job", "Opening", "--item", item, ...ARGS])).json.file as string;
+const blank = async (item: string, job = "Opening") => (await run(["new", "blank@1", "--customer", "Shop Stock", "--job", job, "--item", item, ...ARGS])).json.file as string;
 const put = (name: string, text: string) => { const f = path.join(theirs, name); fs.writeFileSync(f, text, "latin1"); return f; };
 const files = () => (fs.readdirSync(root, { recursive: true }) as string[]).sort().join("\n");
 type Opened = { name: string; size: number[]; unit: string; skipped: string[]; weightLb?: number | null; why?: string; notChecked?: string; kept: string; items?: number };
@@ -44,11 +46,17 @@ test("a STEP comes in as a bought part: its size, its unit, what was left out, a
   near(one.opened.size, [4, 2, 1]);
   assert.deepEqual([one.opened.name, one.opened.unit, one.opened.skipped, one.opened.weightLb, one.opened.why], ["caster", "mm", ["1 loose surface"], null, "weight not known"]);
   assert.match(one.text, /^Opened "caster\.step" as the bought part "caster": 4 x 2 x 1 in across, deep and high, one solid, drawn in millimetres\.\n {2}Weight not known\. Give weight= .*\n {2}Left out: 1 loose surface\.\n {2}A copy is kept at /);
+  // Nobody weighed it, so no number is given for the whole, wherever the weight is told.
+  const told = async (file: string) => [one.text, ...await Promise.all(["check", "parts", "cutlist"].map(async (c) => (await run([c, file])).text))];
+  for (const text of await told(one.file)) { assert.match(text, /weight not known, 1 bought part not weighed \(caster: weight not known\)/i); assert.doesNotMatch(text, /\d lb/); }
   const two = await done(["open", one.file, from, "at=0,10,0", "turn=90,0,0", "weight=2.5"]), three = await done(["open", two.file, from, "name=Block", "material=steel"]);
   assert.match(two.text, /2\.5 lb each, as typed/);
   assert.ok(Math.abs(three.opened.weightLb! - 8 * 0.2836) < 0.01, String(three.opened.weightLb));
   const [a, b, c] = three.design.drawn as DrawnBought[], file = { name: "caster.step", sha256: a!.file.sha256 };
   assert.deepEqual([a, b, c], [{ kind: "bought", name: "caster", file }, { kind: "bought", name: "caster 2", file, at: [0, 10, 0], turn: [90, 0, 0], weight: 2.5 }, { kind: "bought", name: "Block", file, material: "steel" }]);
+  // Some of it weighed: the number is called what it is.
+  for (const text of (await told(three.file)).slice(1)) assert.match(text, /4\.77 lb for the parts that are weighed, 1 bought part not weighed \(caster: weight not known\)/); // 2.5 and 8 x 0.2836
+  assert.match((await run(["compare", one.file, two.file])).text, /: weight not known, 1 bought part not weighed \(caster: weight not known\) -> 2\.50 lb for the parts that are weighed, 1 bought part not weighed /);
   // One file, one kept copy, however many times it goes in; and one in the backup.
   for (const dir of [data, path.join(root, "backup")]) assert.deepEqual(fs.readdirSync(path.join(dir, "files")), [`${file.sha256}.step`]);
   assert.equal(one.opened.kept, path.join(data, "files", `${file.sha256}.step`));
@@ -100,10 +108,9 @@ test("E38: a refusal writes nothing, not even the kept copy, and the next good f
   await refused(["open", f, put("renamed.dxf", good)], /"renamed\.dxf" is not a DXF file, whatever its name says/);
   await refused(["open", f, put("empty.step", "")], /"empty\.step" is not a STEP file/);
   await refused(["open", f, put("none.step", noUnit(good))], /names no unit/);
-  await refused(["open", f, put("big.dxf", " ".repeat(10_000_001))], /"big\.dxf" is 10\.0 MB, and the most Ivaldi opens is 10 MB/);
+  await refused(["open", f, put("big.dxf", " ".repeat(10_000_001))], /big\.dxf" is over 10 MB, the most Ivaldi opens\./);
   await refused(["open", f, put("part.txt", good)], /"part\.txt" is not a file Ivaldi opens here/);
-  await refused(["open", f, path.join(theirs, "missing.step")], /There is no file called/);
-  await refused(["open", f, theirs + ".step"], /There is no file called/);
+  await refused(["open", f, path.join(theirs, "missing.step")], /missing\.step" is not on this computer\./);
   await refused(["open", f, from, "at=0,0"], /at= is three numbers, X,Y,Z/);
   await refused(["open", f, from, "at=0,0,9999"], /more than 1000 in from the origin/);
   await refused(["open", f, from, "at=0,0,x"], /at= has "x", which is not a number of inches/);
@@ -113,9 +120,36 @@ test("E38: a refusal writes nothing, not even the kept copy, and the next good f
   await refused(["open", f, from, "unit=yd"], /unit= is one of "in", "ft", "mm", "cm", "m", not "yd"/);
   await refused(["open", f, from, "stock=x"], /There is no stock= here\. It takes name=, unit=, at=, turn=, weight=, material=\./);
   await refused(["open", f, from, "name=a/b"], /folder path/);
-  // Refused at the last moment, once the copy is on the disk: the copy comes off again.
-  fs.writeFileSync(path.join(data, "a file"), "");
-  await assert.rejects(async () => { const was = files(); try { const r = await run(["open", f, from, "--out", path.join(data, "a file", "x.json"), ...ARGS]); if (r.json.ok === false) throw new Error(r.text); } finally { assert.equal(files(), was); } });
   assert.equal(fs.readFileSync(f, "utf8"), was);
   assert.equal((await done(["open", f, from])).opened.name, "good");
+});
+
+test("a save that fails once its copy is on the disk leaves the copy: another job saved with it a moment later, and its design still opens", async (t) => {
+  const from = put("shared.step", await stepText([{ shape: block(0, 0, 0, 3, 2, 1) }])), a = await blank("Fails"), b = await blank("Saves", "Another job"), was = fs.readdirSync(path.dirname(a));
+  // The disk is full just as the first save writes its design. By then another program has saved the same file in another job.
+  const { mkdirSync } = fs;
+  let other: ReturnType<typeof spawnSync> | undefined;
+  t.mock.method(fs, "mkdirSync", ((folder: string, how: { recursive: true }) => {
+    if (folder !== path.dirname(a)) return mkdirSync(folder, how);
+    other = spawnSync(process.execPath, [path.join(import.meta.dirname, "../src/ivaldi.ts"), "open", b, from, "weight=2", ...ARGS, "--json"], { encoding: "utf8" });
+    throw new Error("no space left on device");
+  }) as typeof fs.mkdirSync);
+  assert.match((await run(["open", a, from, ...ARGS])).text, /no space left on device/);
+  assert.deepEqual(fs.readdirSync(path.dirname(a)), was);
+  assert.equal(other?.status, 0, `${other?.stdout}${other?.stderr}`);
+  const saved = JSON.parse(String(other!.stdout)) as { file: string }, r = await run(["check", saved.file]);
+  assert.deepEqual([r.json.result, r.json.notChecked], ["pass", undefined], r.text);
+});
+
+test("E38: a folder, a link to one, a pipe and a device are refused at once and never read; a link to an ordinary file opens", async () => {
+  const f = await blank("Links"), from = put("linked.step", await stepText([{ shape: block(0, 0, 0, 2, 2, 1) }])), folder = path.join(theirs, "folder.step"), windows = process.platform === "win32";
+  fs.mkdirSync(folder); fs.symlinkSync(folder, path.join(theirs, "to a folder.step"), "junction");
+  const pipe = windows ? `\\\\.\\pipe\\ivaldi-test-${process.pid}.step` : path.join(theirs, "pipe.step"), server = net.createServer();
+  if (windows) await new Promise<void>((up) => server.listen(pipe, up)); else { execFileSync("mkfifo", [pipe]); fs.symlinkSync("/dev/zero", path.join(theirs, "device.step")); }
+  try {
+    for (const it of [folder, path.join(theirs, "to a folder.step"), pipe, ...(windows ? [] : [path.join(theirs, "device.step")])]) await refused(["open", f, it], /\.step" is not an ordinary file\. /);
+  } finally { server.close(); }
+  const link = path.join(theirs, "link.step");
+  if (windows) fs.linkSync(from, link); else fs.symlinkSync(from, link); // Windows gives the other kind only to an administrator
+  near((await done(["open", f, link])).opened.size, [2, 2, 1]);
 });

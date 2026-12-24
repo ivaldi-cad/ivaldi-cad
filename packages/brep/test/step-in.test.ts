@@ -2,7 +2,7 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { Refusal, type FileUnit } from "@gerarden-cad/core";
-import { initKernel, openStep, placeStep, STEP_MOST, volumeOf } from "../src/index.ts";
+import { initKernel, openStep, placeStep, STEP_MOST, unitWords, volumeOf } from "../src/index.ts";
 import { block, noUnit, open, roundParts, seeded, stepBytes, stepText, swapLetters, together } from "./outside-files.ts";
 
 before(() => initKernel());
@@ -60,8 +60,40 @@ test("the unit is the file's own; none is asked for, two are refused, and one th
   await refused(together(inch, noUnit(inch)), /drawn in two units/);
   await refused(mm, /says it is drawn in millimetres, not inches. Leave the unit out/, "in");
   assert.equal((await openStep(bytes(mm), "part.step", "mm")).unit, "mm");
-  await refused(inch.replace("LENGTH_MEASURE(25.4)", "LENGTH_MEASURE(1.)").replace(/LENGTH_MEASURE_WITH_UNIT\(25\.4/, "LENGTH_MEASURE_WITH_UNIT(1."), /calls its unit inches and gives it 1 mm/);
-  await refused(mm.replaceAll(".MILLI.", ".MICRO."), /a unit Ivaldi does not read/);
+  await refused(mm.replaceAll(".MILLI.", ".NANO."), /a unit Ivaldi does not read/);
+});
+
+test("a unit's name is checked against what the file says it is long: when they disagree the unit is asked for, and a name we do not know goes by its length and says so", async () => {
+  const inch = await stepText([{ shape: block(0, 0, 0, 4, 2, 1) }]), long = (r: { box: readonly number[] }) => r.box[1]! - r.box[0]!;
+  assert.match(inch, /CONVERSION_BASED_UNIT\('INCH'/);
+  /** The 4 in block with its unit called something else, and said to be so many millimetres. */
+  const unit = (called: string, mm = 25.4) => inch.replaceAll("'INCH'", `'${called}'`).replace("LENGTH_MEASURE(25.4)", `LENGTH_MEASURE(${mm})`).replace(/LENGTH_MEASURE_WITH_UNIT\(25\.4/, `LENGTH_MEASURE_WITH_UNIT(${mm}`);
+  const mine = [["inches", 25.4, "in", ["INCH", "inches", "In", "IN.", "INCH_UNIT"]], ["feet", 304.8, "ft", ["FOOT", "FEET", "ft"]], ["millimetres", 1, "mm", ["MILLIMETRE", "Millimeters", "MM"]],
+    ["centimetres", 10, "cm", ["CENTIMETRE", "CENTIMETERS", "cm"]], ["metres", 1000, "m", ["METRE", "METERS", "m"]], ["micrometres", 0.001, "0.001 mm", ["MICROMETRE", "MICROMETERS", "MICRON", "um"]]] as const;
+  for (const [words, mm, reads, names] of mine) {
+    const r = await openStep(bytes(unit(names[0], mm)), "part.step"), other = mm === 25.4 ? 1 : 25.4;
+    assert.equal(r.unit, reads);
+    near(long(r), 4 * mm / 25.4, 1e-6 * mm, words);
+    // The same names on another length: the Tester's was METRE on 25.4 mm, which opened as 4 in.
+    for (const called of names) await refused(unit(called, other), new RegExp(`calls its unit ${words} and gives it ${other} mm, so its size is not known\\. Say which it is drawn in, like unit=in or unit=mm`));
+  }
+  // The unit typed is the one that counts, whatever the file says.
+  for (const [typed, want] of [["in", 4], ["m", 4 / 0.0254], ["mm", 4 / 25.4]] as const) {
+    const r = await openStep(bytes(unit("METRE")), "part.step", typed);
+    assert.equal(r.unit, typed);
+    near(long(r), want, 1e-6 * want, typed);
+    near(r.volume, 8 * (want / 4) ** 3, 1e-5 * (want / 4) ** 3, typed);
+  }
+  // Two that disagree, each its own way, are still two units.
+  await refused(together(unit("METRE"), unit("METRE", 1)), /drawn in two units/, "in");
+  for (const [called, mm] of [["YARD", 914.4], ["ZOLL", 25.4], ["THOU", 0.0254]] as const) {
+    const r = await openStep(bytes(unit(called, mm)), "part.step");
+    assert.deepEqual([r.unit, unitWords(r.unit)], [`${mm} mm`, `units of ${mm} mm`]);
+    near(long(r), 4 * mm / 25.4, 1e-6 * mm, called);
+  }
+  assert.equal((await openStep(bytes(unit("ZOLL")), "part.step", "in")).unit, "in");
+  await refused(unit("ZOLL"), /says it is drawn in units of 25\.4 mm, not millimetres\. Leave the unit out/, "mm");
+  for (const mm of [0, -25.4, 1e-9, 1e300]) await refused(unit("PACE", mm), /a unit Ivaldi does not read/);
 });
 
 test("a part goes with the corner of its outside box, after the turn, where it is asked to: turned about X, then Y, then Z", async () => {

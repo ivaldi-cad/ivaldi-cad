@@ -49,6 +49,13 @@ test("the connector opens the same bought part and the same sketch the command d
   const c = await typed(["open", (await typed(["bought", a.file, "change", "Caster", "weight=none", "material=steel"])).file, bracket, "unit=in", "plane=top"]);
   assert.deepEqual([one.design.drawn, one.opened, three.design.drawn, three.opened], [a.design.drawn, a.opened, c.design.drawn, c.opened]);
   assert.deepEqual([three.design.drawn!.map((d) => [d.kind, d.name]), three.opened.size, three.opened.skipped], [[["bought", "Caster"], ["sketch", "bracket"]], [4, 0], ["1 piece of text"]]);
+  // With no weight given, both say so, and neither gives a number.
+  const { file: bare } = await done("ivaldi_bought", { design: one.file, action: "change", name: "Caster", params: { weight: "none" } });
+  for (const command of ["parts", "cutlist"]) {
+    const r = await client.callTool({ name: `ivaldi_${command}`, arguments: { design: bare } }) as unknown as Answer, by = (await run([command, bare])).text;
+    assert.match(r.content[0]!.text, /weight not known, 1 bought part not weighed \(Caster: weight not known\)/i);
+    assert.ok(r.content[0]!.text.includes(by) && !/\d lb/.test(by), `${r.content[0]!.text}\n${by}`);
+  }
   const shown = async (file: string) => { const { weightLb } = (await run(["parts", file])).json, { cutList } = (await run(["cutlist", file])).json as { cutList: Record<string, unknown> }; return { weightLb, laser: cutList.laser, hardware: cutList.hardware }; };
   assert.deepEqual(await shown(three.file), await shown(c.file));
 });
@@ -60,7 +67,7 @@ test("E38: the connector refuses a file that is not what it says, or not one it 
   for (const [args, what] of [
     [{ file: renamed }, /"renamed\.step" is not a STEP file, whatever its name says.*Nothing was brought in/],
     [{ file: secret }, /"notes\.txt" is not a file Ivaldi opens here.*Nothing was written/],
-    [{ file: path.join(data, "none.step") }, /There is no file called/],
+    [{ file: path.join(data, "none.step") }, /none\.step" is not on this computer\. Nothing was written/],
     [{ file: "--out" }, /file "--out" starts with --/],
     [{ file: bracket }, /names no unit, so its size is not known/],
     [{ file: caster, params: { at: [0, 0] } }, /at/],

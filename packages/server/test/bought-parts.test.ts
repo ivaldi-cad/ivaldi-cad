@@ -21,7 +21,7 @@ process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { solidsLeftOut, solidsOf } = await import("../src/solids.ts");
 const { keep, fingerprint, keptAt } = await import("../src/kept.ts");
-const { boughtShapes, readAll } = await import("../src/bought.ts");
+const { boughtShapes, readAll, whileInHand } = await import("../src/bought.ts");
 const { run } = await import("@gerarden-cad/cli");
 before(() => initKernel());
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -108,7 +108,7 @@ test("on the cut list it is a bought line with its count: one line for two alike
   const r = await command("cutlist", d);
   assert.match(r.text, /Hardware\n.*\n +2 +caster\.step, 2\.5 lb each .* Caster 1, Caster 2\n/);
   assert.doesNotMatch(r.text, /Modelled solids/);
-  assert.match(r.text, new RegExp(`Weight: ${cut.weightLb.toFixed(2)} lb, 1 bought part not weighed \\(Caster 5: weight not known\\), steel, wood and parts from a supplier's file only$`));
+  assert.match(r.text, new RegExp(`Weight: ${cut.weightLb.toFixed(2)} lb for the parts that are weighed, 1 bought part not weighed \\(Caster 5: weight not known\\), steel, wood and parts from a supplier's file only$`));
   assert.deepEqual([r.json.cutList.weightLb, r.json.cutList.notWeighed], [null, [{ name: "Caster 5", why: "weight not known" }]]);
   const list = await command("parts", d);
   assert.equal(list.json.count, 6);
@@ -125,6 +125,16 @@ test("a price asked for without the command names a bought part as not priced to
   const one = { value: 1, unit: "x", date: "2026-12-24", source: "a stand-in for the test", placeholder: true }; // every rate it needs is there, so only the part is missing
   const p = priceDesign(design([await bought("Caster", [{ shape: collar() }])]), { rates: { "hours blank@1": one, "labour cost": one, "labour sell": one } });
   assert.deepEqual([p.missing, p.notPriced, p.complete, p.price, p.margin, p.total], [[], ["Caster"], false, null, null, null]);
+});
+
+test("a save that is refused does not take the file from another save that still has it in hand", async () => {
+  const bytes = await stepBytes([{ shape: block(0, 0, 0, 1, 2, 3) }]), part: DrawnBought = { kind: "bought", name: "Foot", file: { name: "foot.step", sha256: fingerprint(bytes) } };
+  const seen = async () => { const read = (await readAll([part])).get("Foot")!; return read instanceof Error ? read.message : read.bodies.length; };
+  assert.equal(await whileInHand(bytes, async () => {
+    await assert.rejects(whileInHand(bytes, async () => { throw new Error("refused"); }), /refused/);
+    return seen();
+  }), 1);
+  assert.match(String(await seen()), /is not on this computer/, "and once both are done nobody has it");
 });
 
 test("a design moved to a computer without the kept copy, or with a changed one, says which file is missing and shows the rest; with it back, it is whole again", async () => {

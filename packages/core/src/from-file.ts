@@ -11,6 +11,9 @@ export type FileUnit = keyof typeof FILE_UNITS;
 export const UNIT_WORDS: Readonly<Record<FileUnit, string>> = { in: "inches", ft: "feet", mm: "millimetres", cm: "centimetres", m: "metres" }; // CAD: their words
 export const isFileUnit = (u: unknown): u is FileUnit => typeof u === "string" && Object.hasOwn(FILE_UNITS, u);
 
+/** The most a file from outside may be. */
+export const FILE_MOST_MB = 10; // CAD: from timing the biggest, docs/steps/2.4a.md
+
 export interface FromFile { name: string; sha256: string;
   /** Only where the file names no unit and the person typed one. */
   unit?: FileUnit }

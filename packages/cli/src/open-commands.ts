@@ -1,12 +1,11 @@
 // Step 2.4a: a supplier's file brought into a design by typing it: a STEP as a bought part with its real shape, a DXF as a sketch
 // that can be edited. The file is from outside, so it is read with limits (brep step-in.ts, dxf-in.ts) before anything is
 // written. saveVersion is the save, the same as "ivaldi set", and the copy that is kept goes on the disk with it, never before.
-import fs from "node:fs";
 import path from "node:path";
-import { dxfIn, STEP_MOST } from "@gerarden-cad/brep";
-import { boughtWeight, checkDesign, decimal, FILE_UNITS, isFileUnit, parseInches, Refusal, UNIT_WORDS, type Design, type DrawnBought, type DrawnStep, type FileUnit, type FromFile, type SketchPlane, type Vec3 } from "@gerarden-cad/core";
+import { dxfIn, unitWords } from "@gerarden-cad/brep";
+import { boughtWeight, checkDesign, decimal, FILE_UNITS, isFileUnit, parseInches, Refusal, type Design, type DrawnBought, type DrawnStep, type FileUnit, type FromFile, type SketchPlane, type Vec3 } from "@gerarden-cad/core";
 import { readBought, whileInHand } from "@gerarden-cad/server/src/bought.ts";
-import { backUpKept, fingerprint, keep, type FileKind } from "@gerarden-cad/server/src/kept.ts";
+import { backUpKept, fingerprint, keep, readOutside, type FileKind } from "@gerarden-cad/server/src/kept.ts";
 import type { DrawnArgs } from "./drawn-commands.ts";
 import { COMMANDS } from "./guide.ts";
 import { readDesign, saveVersion, solvedDrawing, type Answer } from "./index.ts";
@@ -88,44 +87,38 @@ async function open(file: string, from: string, words: string[], opt: Record<str
   typed.delete("unit");
   const w = who(), old = readDesign(file), list = old.drawn ?? [];
 
-  const found = fs.statSync(from, { throwIfNoEntry: false });
-  if (!found?.isFile()) throw nothing(`There is no file called "${from}".`);
-  const file_ = path.basename(from);
-  if (found.size > STEP_MOST.megabytes * 1e6) throw nothing(`"${file_}" is ${(found.size / 1e6).toFixed(1)} MB, and the most Ivaldi opens is ${STEP_MOST.megabytes} MB. Ask for a simpler one.`); // CAD: bytes in a megabyte
-  const bytes = new Uint8Array(fs.readFileSync(from));
+  const bytes = readOutside(from), file_ = path.basename(from);
+  if (typeof bytes === "string") throw nothing(`"${from}" ${bytes}.`);
   const name = typed.get("name") ?? freeName(list, path.basename(from, path.extname(from)));
-  const source = (read: FileUnit): FromFile => ({ name: file_, sha256: fingerprint(bytes), ...(unit ? { unit: read } : {}) });
+  const source: FromFile = { name: file_, sha256: fingerprint(bytes), ...(unit ? { unit } : {}) };
   typed.set("name", name);
 
   let step: DrawnStep, lines: string[], opened: Record<string, unknown>;
   if (kind === "step") {
-    const read = await readBought(bytes, file_, unit as FileUnit | undefined), part = put({ kind: "bought", name, file: source(read.unit) }, typed);
+    const read = await readBought(bytes, file_, unit), part = put({ kind: "bought", name, file: source }, typed);
     const size = [1, 3, 5].map((i) => read.box[i]! - read.box[i - 1]!), { weightLb, why } = boughtWeight(part, read); // CAD: a box is x0 x1 y0 y1 z0 z1
     step = part;
-    lines = [`Opened "${file_}" as the bought part "${name}": ${size.map(decimal).join(" x ")} in across, deep and high${part.turn ? " before it is turned" : ""}, ${read.bodies.length === 1 ? "one solid" : `${read.bodies.length} solids`}, drawn in ${UNIT_WORDS[read.unit]}${unit ? " as you said" : ""}.`,
+    lines = [`Opened "${file_}" as the bought part "${name}": ${size.map(decimal).join(" x ")} in across, deep and high${part.turn ? " before it is turned" : ""}, ${read.bodies.length === 1 ? "one solid" : `${read.bodies.length} solids`}, drawn in ${unitWords(read.unit)}${unit ? " as you said" : ""}.`,
       ...(read.bad ? [`  Not checked: ${read.bad}. Ask the supplier for a sound one.`] : []),
       `  ${weightLb === null ? `${why![0]!.toUpperCase()}${why!.slice(1)}. ${part.material ? "" : 'Give weight= (pounds each) or material=, now or later with "ivaldi bought".'}`.trimEnd() : `${decimal(weightLb)} lb each, ${part.weight === undefined ? `worked out as ${part.material}` : "as typed"}.`}`];
     opened = { as: "bought", size, solids: read.bodies.length, volume: read.volume, weightLb, ...(why ? { why } : {}), ...(read.bad ? { notChecked: read.bad } : {}), unit: read.unit, skipped: read.skipped };
   } else {
     const plane = typed.get("plane"), at = typed.get("at");
     if (plane !== undefined && plane !== "front" && plane !== "top" && plane !== "side") throw nothing(`plane= is front, top or side, not "${plane}".`);
-    const { sketch, unit: read, size, skipped } = dxfIn(bytes, file_, { name, ...(plane ? { plane: plane as SketchPlane } : {}), ...(at ? { at: three("at", at, parseInches) } : {}) }, unit as FileUnit | undefined);
-    step = { ...sketch, file: source(read) };
+    const { sketch, unit: read, size, skipped } = dxfIn(bytes, file_, { name, ...(plane ? { plane: plane as SketchPlane } : {}), ...(at ? { at: three("at", at, parseInches) } : {}) }, unit);
+    step = { ...sketch, file: source };
     const n = Object.keys(sketch.items).length;
-    lines = [`Opened "${file_}" as the sketch "${name}": ${size.map(decimal).join(" x ")} in, ${n} line${n === 1 ? "" : "s"}, arcs and circles, drawn in ${UNIT_WORDS[read]}${unit ? " as you said" : ""}. On screen a plate can be made from it, or it can be pushed into a solid.`];
+    lines = [`Opened "${file_}" as the sketch "${name}": ${size.map(decimal).join(" x ")} in, ${n} line${n === 1 ? "" : "s"}, arcs and circles, drawn in ${unitWords(read)}${unit ? " as you said" : ""}. On screen a plate can be made from it, or it can be pushed into a solid.`];
     opened = { as: "sketch", size, items: n, unit: read, skipped };
   }
   const skipped = opened.skipped as string[];
   lines.push(skipped.length ? `  Left out: ${skipped.join(", ")}.` : "  Nothing was left out.");
 
-  // The copy goes on the disk with the design, after everything that can refuse it, and comes off again if the save fails.
-  let copy: ReturnType<typeof keep> | undefined, saved: Answer;
-  try { saved = await whileInHand(bytes, () => save(file, old, [...list, step], w, opt, () => { copy = keep(bytes, kind); })); }
-  catch (e) { if (!(e as { notRecorded?: string }).notRecorded) copy?.undo(); throw e; } // notRecorded: the design is on the disk
-  copy ??= keep(bytes, kind); // the same version was there already
-  const backup = backUpKept(copy.file);
-  lines.push(`  A copy is kept at ${copy.file}, so the first file is not needed any more. ${backup.message}`);
-  return { exit: backup.ok ? saved.exit : 1, json: { ...saved.json, opened: { name, file: file_, ...opened, kept: copy.file, backup } }, text: [...lines, saved.text].join("\n") };
+  // The copy goes on the disk just before the design, after everything that can refuse it, and stays if the save then fails (keep).
+  const saved = await whileInHand(bytes, () => save(file, old, [...list, step], w, opt, () => { keep(bytes, kind); }));
+  const copy = keep(bytes, kind), backup = backUpKept(copy); // again, as nothing is written where the same version was there already
+  lines.push(`  A copy is kept at ${copy}, so the first file is not needed any more. ${backup.message}`);
+  return { exit: backup.ok ? saved.exit : 1, json: { ...saved.json, opened: { name, file: file_, ...opened, kept: copy, backup } }, text: [...lines, saved.text].join("\n") };
 }
 
 async function change(file: string, action: string, [name, ...words]: string[], opt: Record<string, string>, who: () => Who, usage: string): Promise<Answer> {

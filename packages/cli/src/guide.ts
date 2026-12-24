@@ -154,12 +154,13 @@ export const COMMANDS: Record<string, CommandInfo> = {
     usage: 'ivaldi open <design.json> <file.step|file.dxf> [name="..."] [unit=in|ft|mm|cm|m] [at=x,y,z] [turn=x,y,z] [weight=pounds | material="..."] [plane=front|top|side] --by "Name" --why "..." [--version v3] [--out file.json]',
     options: ["--by", "--why", "--version", "--out"],
     details: [
-      "It says the outside size in inches, the unit the file is drawn in, and what was left out, each kind counted. A file that names no unit is refused until you type unit=; one that names two is refused.",
+      "It says the outside size in inches, the unit the file is drawn in, and what was left out, each kind counted. A file that names no unit, or whose unit's name and length do not agree (it says metres and makes each 25.4 mm), is refused until you type unit=; one that names two is refused. A unit whose name is not known here goes by the length the file gives it, and the answer says that length.", // CAD: an example
       "A STEP comes in as a bought part: one line with its count among the bought items, never cut and never in the laser files. at= is where the front left bottom corner of its outside box goes, after the turn; without it, the part is where the file has it. turn= is degrees about X, then Y, then Z: many suppliers draw with Y up, and turn=90,0,0 stands those up.",
-      "weight= is pounds each. material= works the weight out from the part's real volume (steel, aluminum, stainless steel, pine and the other woods). With neither, its weight is not known, and the total says so.",
+      "weight= is pounds each. material= works the weight out from the part's real volume (steel, aluminum, stainless steel, pine and the other woods). With neither, its weight is not known, and the total says it is of the parts that are weighed, and how many are not.",
       "A DXF comes in as a sketch on plane= (front unless given) with its corner at at=. Lines, arcs, circles and polylines come in; text, hatches, splines and the rest are left out and counted.",
       "A copy of the file is kept in the data folder under its fingerprint, and the design names it, so the first file may be deleted. Moving a design to another computer, take that copy along: without it the part is named as missing and nothing else changes.",
       "The checks try a bought part's real shape against the parts and solids around it. A body of over 1000 faces is not tried, nor is anything left when the tries pass 15 seconds, nor a part with a bad surface: it reads as not checked, with the reason, never as a pass.", // CAD: the limits of server solid-checks.ts
+      "A link may be given, as long as it ends at an ordinary file. A folder, a pipe or a device is refused.",
       "At most 10 MB; a STEP of 3000 faces and 200 solids, a DXF of about 300 joined lines or 200 circles; and 10 seconds. A file that is over, broken, cut off or not what its name says is refused in plain words and nothing is written.", // CAD: the limits of brep step-in.ts and dxf-in.ts
       WHO,
     ],

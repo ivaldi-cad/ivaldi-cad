@@ -24,13 +24,14 @@ test("aluminum weighs by its own density, and a material with none shows no weig
   near((await cut(design([box("S", 0), block({ material: "stainless steel" })]))).weightLb, 6.96); // 24 x 0.29
   const cl = await cut(design([plate, box("S", 0), block({ material: "brass" })]));
   assert.equal(cl.solids![0]!.weightLb, null);
-  assert.equal(weightText(cl.weightLb, cl.solids), "0.54 lb, 1 solid not weighed (Block: no known density for brass)");
+  assert.equal(weightText(cl.weightLb, cl.solids), "0.54 lb for the parts that are weighed, 1 solid not weighed (Block: no known density for brass)");
   assert.equal((await solidsOf({ design: design([box("S", 0), block({ material: "brass" })]) })).solids[0]!.weightLb, null);
 });
 
 test("a solid nobody has measured says so, and is never 0 lb", () => {
   const cl = cutList(buildDesign(design([box("S", 0), block({ distance: 1.875 })])).parts);
-  assert.equal(weightText(cl.weightLb, cl.solids), "0.00 lb, 1 solid not weighed (Block: not weighed yet)");
+  assert.equal(weightText(cl.weightLb, cl.solids), "weight not known, 1 solid not weighed (Block: not weighed yet)");
+  assert.equal(weightText(cl.weightLb, cl.solids, false), "weight not known, 1 solid not weighed");
 });
 
 test("turned 30 degrees, grouped with a plate and reopened from its file, the block still weighs 6.81 lb and the total is the sum", async () => {

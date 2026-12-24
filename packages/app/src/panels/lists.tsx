@@ -1,5 +1,5 @@
 import { useEffect } from "preact/hooks";
-import { SOLID_MATERIALS, solidsNotInText, weightText } from "@gerarden-cad/core/solids";
+import { SOLID_MATERIALS, solidsNotInText, weightLine } from "@gerarden-cad/core/solids";
 import type { CutList } from "@gerarden-cad/core/cutlist";
 import type { Check } from "@gerarden-cad/geom";
 import { checkLine, failingFirst } from "../words.ts";
@@ -43,7 +43,7 @@ export function Cut({ cut, hover, selected }: { cut: CutList; hover: (ids: strin
         <tbody>{cut.hardware.map((l) => row([], [l.qty, l.item, l.orderedBy, l.where]))}</tbody></table>}
       {cut.solids?.some((s) => !s.bought) && <table class="list"><caption>Modelled solids (not in the shop files yet)</caption><thead><tr><th>Part</th><th>Size</th><th>Material</th><th>Weight</th><th>How it is made</th></tr></thead>
         <tbody>{cut.solids.filter((s) => !s.bought).map((s) => row([s.id], [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`, s.made]))}</tbody></table>}
-      <p class="hint">Weight {weightText(cut.weightLb, cut.solids)}. Point at a line to see its parts.</p>
+      <p class="hint">{weightLine(cut.weightLb, cut.solids)}. Point at a line to see its parts.</p>
     </div>
   );
 }

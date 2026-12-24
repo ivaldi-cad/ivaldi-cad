@@ -66,6 +66,8 @@ test("a bought part shows in 3D alone in a design, is not called checked before 
   await badge(p, "every check passes");
   await p.unroute("**/api/solids");
   await said(p, "Caster: 8.00 cu in, weight not known");
+  assert.match((await p.locator(".meta").textContent())!, /^1 parts, weight not known, 1 bought part not weighed, built in/);
+  assert.match(await tab(p, /^Cut/), /Weight not known, 1 bought part not weighed \(Caster: weight not known\)\. Point at a line/);
   assert.equal(await p.locator(".view[data-shown], .view [data-shown]").first().getAttribute("data-shown"), "1", "it is in the 3D view");
 
   // As typed: 2.5 lb and the plate's 4 cu in of steel.
@@ -75,7 +77,7 @@ test("a bought part shows in 3D alone in a design, is not called checked before 
   const cut = await tab(p, /^Cut/);
   assert.match(cut, /Hardware .*1 caster\.step, 2\.5 lb each .*Caster/);
   assert.doesNotMatch(cut, /Modelled solids|not weighed/, "listed once, to buy");
-  assert.match(cut, /Weight 3\.63 lb/);
+  assert.match(cut, /Weight: 3\.63 lb\./);
   await tab(p, /^Parts/);
   await p.locator("aside").getByRole("button", { name: "Caster", exact: true }).click();
   const part = (await p.locator("aside").innerText()).replace(/\s+/g, " ");
@@ -94,7 +96,7 @@ test("a bought part shows in 3D alone in a design, is not called checked before 
   await pick(p, "Holed");
   await badge(p, "1 solid not checked yet");
   await said(p, "weight not known: ");
-  assert.match(await tab(p, /^Cut/), /Weight 1\.13 lb, 1 bought part not weighed \(Caster: weight not known: /);
+  assert.match(await tab(p, /^Cut/), /Weight: 1\.13 lb for the parts that are weighed, 1 bought part not weighed \(Caster: weight not known: /);
 
   // Without its kept copy the part is named, the rest is there, and the timeline says what it waits for.
   await pick(p, "Gone");

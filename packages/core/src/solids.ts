@@ -182,11 +182,17 @@ export function solidsWith(parts: readonly Part[]): SolidPart[] {
 export const solidsWeight = (solids: readonly SolidPart[]): number => solids.reduce((n, s) => n + (s.weightLb ?? 0), 0);
 /** The weight of a cut list without its solids: a shop file leaves them out (step 2.8d), so it weighs only what it lists. */
 export const stockWeight = (cut: { weightLb: number; solids?: readonly SolidPart[] }): number => cut.weightLb - solidsWeight(cut.solids ?? []);
-/** "7.35 lb", or "0.54 lb, 1 solid not weighed (Block: no known density for brass)", or without the reason. A design with a solid reads to 0.01 lb. */
+/**
+ * "7.35 lb"; or with one nobody can weigh "0.54 lb for the parts that are weighed, 1 solid not weighed (Block: no known density for brass)",
+ * or without the reason; or "weight not known, 1 solid not weighed ..." when nothing is weighed. A design with a solid reads to 0.01 lb.
+ */
 export function weightText(weightLb: number, solids: readonly SolidPart[] = [], reason = true): string {
   const left = (what: string, bought: boolean) => {
     const none = solids.filter((s) => s.weightLb === null && !!s.bought === bought);
     return none.length ? `, ${none.length} ${what}${none.length === 1 ? "" : "s"} not weighed${reason ? ` (${none.map((s) => `${s.name}: ${s.why}`).join("; ")})` : ""}` : "";
   };
-  return `${weightLb.toFixed(solids.length ? 2 : 1)} lb${left("solid", false)}${left("bought part", true)}`;
+  const lb = `${weightLb.toFixed(solids.length ? 2 : 1)} lb`, missing = left("solid", false) + left("bought part", true);
+  return !missing ? lb : `${weightLb > 0 ? `${lb} for the parts that are weighed` : "weight not known"}${missing}`;
 }
+/** The same as a line of its own: "Weight: 7.35 lb", or "Weight not known, 1 solid not weighed ...". */
+export const weightLine = (weightLb: number, solids?: readonly SolidPart[]): string => `Weight: ${weightText(weightLb, solids)}`.replace(/^Weight: weight/, "Weight");

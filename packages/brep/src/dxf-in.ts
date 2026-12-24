@@ -4,7 +4,7 @@
 // typed, and is held as the file has it, so a part can be made from it at once. Anything else in the file is named and counted in `skipped`, never guessed at. The file is from outside: it must be
 // whole, and how big it is, how much it draws and how long it takes are all limited.
 // shortcut: no SPLINE, ELLIPSE, TEXT or old-style POLYLINE, and no binary DXF; add them when a real file needs them.
-import { checkSketch, FILE_UNITS, Refusal, sketchTools, UNIT_WORDS, type DrawnSketch, type FileUnit, type SketchItem, type SketchLock, type SketchPlane, type Vec3 } from "@gerarden-cad/core";
+import { checkSketch, FILE_MOST_MB, FILE_UNITS, Refusal, sketchTools, UNIT_WORDS, type DrawnSketch, type FileUnit, type SketchItem, type SketchLock, type SketchPlane, type Vec3 } from "@gerarden-cad/core";
 
 export interface DxfIn { sketch: DrawnSketch; unit: FileUnit; /** Across and up, inches. */ size: [number, number]; /** What the file holds that did not come in, each kind named and counted. */ skipped: string[] }
 type Pair = readonly [code: number, value: string];
@@ -14,7 +14,7 @@ type Pt = [number, number];
  * The most one file may hold. Numbers are what the sketch solver keeps: two for a point, one for a circle, three for an arc.
  * shortcut: 600 of them, because the solver runs out of memory past 700 or so (packages/solver); raise it when that is mended.
  */
-export const DXF_MOST = { megabytes: 10, numbers: 600, seconds: 10 }; // CAD: from timing the biggest, docs/steps/2.4a.md
+export const DXF_MOST = { megabytes: FILE_MOST_MB, numbers: 600, seconds: 10 }; // CAD: from timing the biggest, docs/steps/2.4a.md
 /** What $INSUNITS says, 0 being none. */
 const UNITS: Record<string, FileUnit | undefined> = { 0: undefined, 1: "in", 2: "ft", 4: "mm", 5: "cm", 6: "m" }; // CAD: DXF unit codes
 /** Ends closer than this (inches) are one point. */

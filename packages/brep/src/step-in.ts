@@ -4,13 +4,13 @@
 // else. A name or a path in the file is never opened: the modeller has no disk here.
 import { Worker } from "node:worker_threads";
 import { deserializeShape, type Shape3D } from "replicad";
-import { FILE_UNITS, Refusal, UNIT_WORDS, type FileUnit } from "@gerarden-cad/core";
+import { decimal, FILE_MOST_MB, FILE_UNITS, isFileUnit, Refusal, UNIT_WORDS, type FileUnit } from "@gerarden-cad/core";
 import { boxOf } from "./solid.ts";
 
 type Box = ReturnType<typeof boxOf>;
 
 /** The most one file may hold. */
-export const STEP_MOST = { megabytes: 10, faces: 3000, solids: 200, seconds: 10 }; // CAD: from timing the biggest file of each, docs/steps/2.4a.md
+export const STEP_MOST = { megabytes: FILE_MOST_MB, faces: 3000, solids: 200, seconds: 10 }; // CAD: from timing the biggest file of each, docs/steps/2.4a.md
 const LONGEST_NUMBER = 60, BIGGEST_COUNT = 1_000_000; // CAD: digits in a number and entries in a list; no CAD program writes near either
 
 /** What the modeller's thread sends back. */
@@ -23,10 +23,22 @@ export interface StepRead {
   bad?: string;
   /** Surfaces and lines that are no part of a solid. */
   surfaces: number; lines: number }
-export interface StepIn extends StepRead { unit: FileUnit; /** What the file holds that did not come in, each kind named and counted. */ skipped: string[] }
+export interface StepIn extends StepRead { /** The unit the file is drawn in: one we know, or what the file says it is long, as "914.4 mm". */ unit: string; /** What the file holds that did not come in, each kind named and counted. */ skipped: string[] }
 
 const counted = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const known = (mm: number) => (Object.keys(FILE_UNITS) as FileUnit[]).find((u) => Math.abs(mm / (FILE_UNITS[u] * 25.4) - 1) < 1e-6); // CAD: millimetres in an inch, and a hair for rounding
+/** "millimetres", or "units of 914.4 mm". */
+export const unitWords = (unit: string): string => (isFileUnit(unit) ? UNIT_WORDS[unit] : `units of ${unit}`);
+const same = (a: number, b: number) => Math.abs(a / b - 1) < 1e-6; // CAD: a hair for rounding
+const known = (mm: number) => (Object.keys(FILE_UNITS) as FileUnit[]).find((u) => same(mm, FILE_UNITS[u] * 25.4)); // CAD: millimetres in an inch
+/** The units we know by name: the usual spellings, what we call it, and the millimetres in one. */
+const NAMES = [
+  { spelt: /^(in|inch|inches)\b/, words: "inches", mm: 25.4 }, // CAD: millimetres in an inch
+  { spelt: /^(ft|foot|feet)\b/, words: "feet", mm: 304.8 }, // CAD: millimetres in a foot
+  { spelt: /^(mm|millimet(re|er)s?)\b/, words: "millimetres", mm: 1 },
+  { spelt: /^(cm|centimet(re|er)s?)\b/, words: "centimetres", mm: 10 }, // CAD: millimetres in one
+  { spelt: /^(m|met(re|er)s?)\b/, words: "metres", mm: 1000 }, // CAD: millimetres in one
+  { spelt: /^(um|microns?|micromet(re|er)s?)\b/, words: "micrometres", mm: 0.001 }, // CAD: millimetres in one
+];
 
 /** The statements of a STEP file, one at a time, with its quoted words left in and its comments left out. */
 function* statements(text: string, refuse: (why: string) => Refusal): Generator<string> {
@@ -55,7 +67,7 @@ function* statements(text: string, refuse: (why: string) => Refusal): Generator<
 }
 
 /** What a STEP file says of itself before the modeller sees it: that it is whole, its unit, and what it holds. */
-function lookThrough(text: string, refuse: (why: string) => Refusal, most: typeof STEP_MOST): { unit: FileUnit | undefined; count: (...types: string[]) => number; shells: number } {
+function lookThrough(text: string, refuse: (why: string) => Refusal, most: typeof STEP_MOST, typed?: FileUnit): { unit?: string; mm: number; count: (...types: string[]) => number; shells: number } {
   if (!/^\uFEFF?\s*ISO-10303-21\s*;/.test(text)) throw refuse("is not a STEP file, whatever its name says: it does not start as one"); // CAD: the first line of the standard's number
   if (!/END-ISO-10303-21\s*;\s*$/.test(text.slice(-200))) throw refuse("is cut off: its last line is missing. Get the file again"); // CAD: letters at the end that hold the last line
   const types = new Map<string, number>(), records = new Map<string, string>(), contexts: string[] = [];
@@ -71,52 +83,55 @@ function lookThrough(text: string, refuse: (why: string) => Refusal, most: typeo
   }
   const count = (...of: string[]) => of.reduce((n, t) => n + (types.get(t) ?? 0), 0);
 
-  /** Millimetres in a unit the file names. */
-  const size = (id: string, deep = 0): number => {
+  /** Millimetres in a unit the file names, and its name where the file gives it one. */
+  const size = (id: string, deep = 0): { mm: number; name?: string } => {
     const r = records.get(id) ?? "";
     const si = /\bSI_UNIT\s*\(\s*(?:\$|\.(\w+)\.)\s*,\s*\.METRE\.\s*\)/.exec(r);
-    if (si) return ({ MILLI: 1, CENTI: 10, DECI: 100, KILO: 1e6, MICRO: 1e-3 } as Record<string, number>)[si[1] ?? ""] ?? (si[1] ? NaN : 1000); // CAD: millimetres in each
+    if (si) return { mm: ({ MILLI: 1, CENTI: 10, DECI: 100, KILO: 1e6, MICRO: 1e-3 } as Record<string, number>)[si[1] ?? ""] ?? (si[1] ? NaN : 1000) }; // CAD: millimetres in each
     const by = /\bCONVERSION_BASED_UNIT\s*\(\s*'([^']*)'\s*,\s*(#\d+)/.exec(r);
     const [, n, of] = /MEASURE_WITH_UNIT\s*\(\s*(?:LENGTH_MEASURE\s*\()?\s*([\d.E+-]+)\s*\)?\s*,\s*(#\d+)/.exec(records.get(by?.[2] ?? "") ?? "") ?? [];
-    if (!by || !n || deep) return NaN;
-    const mm = Number(n) * size(of!, 1), says = by[1]!.trim().toLowerCase();
-    if ((/^inch/.test(says) && known(mm) !== "in") || (/^f(oo|ee)t/.test(says) && known(mm) !== "ft")) throw refuse(`calls its unit ${says.startsWith("i") ? "inches" : "feet"} and gives it ${mm} mm, so its size cannot be trusted`);
-    return mm;
+    return by && n && !deep ? { mm: Number(n) * size(of!, 1).mm, name: by[1]!.toLowerCase().replace(/[^a-z]+/g, " ").trim() } : { mm: NaN };
   };
-  const units = new Set(contexts.map((c) => {
+  /** The unit of each drawing in the file, and the millimetres the modeller will take it as. No unit: none is named, or its name and its length disagree and one was typed. */
+  const units = contexts.map((c): { unit?: string; mm: number } => {
     const list = /\bGLOBAL_UNIT_ASSIGNED_CONTEXT\s*\(\s*\(([^)]*)\)/.exec(c)?.[1]?.match(/#\d+/g) ?? [];
     const lengths = list.filter((id) => /\bLENGTH_UNIT\b/.test(records.get(id) ?? ""));
-    if (!lengths.length) return undefined;
-    const mm = size(lengths[0]!), unit = lengths.length === 1 ? known(mm) : undefined;
-    if (!unit) throw refuse(`is drawn in a unit Ivaldi does not read${Number.isFinite(mm) ? ` (${mm} mm)` : ""}. It reads ${Object.values(UNIT_WORDS).join(", ")}`);
-    return unit;
-  }));
-  if (units.size > 1) throw refuse(`is drawn in two units (${[...units].map((u) => (u ? UNIT_WORDS[u] : "and one not named")).join(" and ")}), so its size cannot be trusted. Save it again in one`);
+    if (!lengths.length) return { mm: 1 };
+    const { mm, name } = size(lengths[0]!), called = NAMES.find((u) => u.spelt.test(name ?? ""));
+    if (lengths.length > 1 || !(mm >= 1e-3 && mm <= 1e6)) throw refuse(`is drawn in a unit Ivaldi does not read${Number.isFinite(mm) ? ` (${mm} mm)` : ""}. Save it again in inches or millimetres`); // CAD: a micrometre to a kilometre
+    if (called && !same(mm, called.mm)) {
+      if (!typed) throw refuse(`calls its unit ${called.words} and gives it ${decimal(mm)} mm, so its size is not known. Say which it is drawn in, like unit=in or unit=mm`);
+      return { mm };
+    }
+    return { mm, unit: (name === undefined || called ? known(mm) : undefined) ?? `${decimal(mm)} mm` };
+  });
+  const [first = { mm: 1 }] = units, other = units.find((u) => u.unit !== first.unit || !same(u.mm, first.mm));
+  if (other) throw refuse(`is drawn in two units (${[first, other].map((u) => (u.unit ? unitWords(u.unit) : "one that is not known")).join(" and ")}), so its size cannot be trusted. Save it again in one`);
 
   const faces = count("ADVANCED_FACE", "FACE_SURFACE"), solids = count("MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP");
   if (faces > most.faces) throw refuse(`is too much for one part: it has ${faces} faces, and the most is ${most.faces}. Ask for a simpler one`);
   if (solids > most.solids) throw refuse(`is too much for one part: it has ${solids} solids, and the most is ${most.solids}. Ask for a simpler one`);
-  return { unit: [...units][0], count, shells };
+  return { ...first, count, shells };
 }
 
 /**
- * A STEP file as the solids in it, in inches. The unit is the file's own; one that names none is asked for (unit), never
- * guessed. A file that is not whole, or holds no solid, is refused in words.
+ * A STEP file as the solids in it, in inches. The unit is the file's own; one that names none, or whose name and length do not
+ * agree, is asked for (unit), never guessed. A file that is not whole, or holds no solid, is refused in words.
  */
 export async function openStep(bytes: Uint8Array, name: string, typed?: FileUnit, most = STEP_MOST): Promise<StepIn> {
   const refuse = (why: string) => new Refusal(`"${name}" ${why}. Nothing was brought in.`);
   if (bytes.length > most.megabytes * 1e6) throw refuse(`is ${(bytes.length / 1e6).toFixed(1)} MB, and the most Ivaldi opens is ${most.megabytes} MB. Ask for a simpler one`); // CAD: bytes in a megabyte
-  const { unit: said, count, shells } = lookThrough(Buffer.from(bytes).toString("latin1"), refuse, most);
-  if (said && typed && said !== typed) throw refuse(`says it is drawn in ${UNIT_WORDS[said]}, not ${UNIT_WORDS[typed]}. Leave the unit out`);
-  const unit = said ?? typed;
+  const { unit: said, mm, count, shells } = lookThrough(Buffer.from(bytes).toString("latin1"), refuse, most, typed);
+  if (said && typed && known(mm) !== typed) throw refuse(`says it is drawn in ${unitWords(said)}, not ${UNIT_WORDS[typed]}. Leave the unit out`);
+  const unit = typed ?? said;
   if (!unit) throw refuse(`names no unit, so its size is not known. Say which it is drawn in, like unit=in or unit=mm`);
   const solids = count("MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP");
   const meshes = count("TESSELLATED_SOLID", "TESSELLATED_SHELL", "TRIANGULATED_FACE_SET", "TRIANGULATED_SURFACE_SET", "COMPLEX_TRIANGULATED_FACE_SET", "COMPLEX_TRIANGULATED_SURFACE_SET");
   if (!solids) throw refuse(`holds no solid, ${meshes ? "only a mesh" : "only loose surfaces or lines"}, so there is no part to bring in. Ask for it as a solid`);
 
-  // With no unit in the file the modeller takes its numbers as millimetres, so what was typed is all that scales them.
+  // The modeller answers in millimetres, by the length the file gives its unit, or taking its numbers as millimetres where it names none. What was typed counts instead of either.
   const read = await new Promise<StepRead | string>((done, fail) => {
-    const worker = new Worker(new URL("./step-in-worker.ts", import.meta.url), { workerData: { bytes, scale: said ? 1 / 25.4 : FILE_UNITS[unit], solids, shells, most } }); // CAD: millimetres in an inch
+    const worker = new Worker(new URL("./step-in-worker.ts", import.meta.url), { workerData: { bytes, scale: typed ? FILE_UNITS[typed] / mm : 1 / 25.4, solids, shells, most } }); // CAD: millimetres in an inch
     const stop = setTimeout(() => { done(`took more than ${most.seconds} seconds to read, so it was stopped`); void worker.terminate(); }, most.seconds * 1000); // CAD: milliseconds
     worker.on("message", done).on("error", (e) => (e instanceof Error && e.name !== "RuntimeError" ? fail(e) : done("is broken: the modeller could not read it"))).on("exit", () => { clearTimeout(stop); done("is broken: the modeller stopped while reading it"); });
   });

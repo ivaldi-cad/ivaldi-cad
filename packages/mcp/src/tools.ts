@@ -186,7 +186,7 @@ export const TOOLS: ToolDef[] = [
     name: "ivaldi_open", command: "open", internal: false,
     inputSchema: obj({
       design: DESIGN, file: str("the supplier's STEP (.step, .stp) or DXF (.dxf) file, as a full path"),
-      params: { ...obj({ ...BOUGHT, unit: { enum: ["in", "ft", "mm", "cm", "m"], description: "only when the file names none" }, plane: { enum: ["front", "top", "side"], description: "for a DXF" } }), description: "setting name to value: name and at ([x, y, z]) for both, turn (degrees about X, Y and Z), weight or material for a STEP, plane for a DXF" },
+      params: { ...obj({ ...BOUGHT, unit: { enum: ["in", "ft", "mm", "cm", "m"], description: "only when the file names none, or the name and the length it gives do not agree" }, plane: { enum: ["front", "top", "side"], description: "for a DXF" } }), description: "setting name to value: name and at ([x, y, z]) for both, turn (degrees about X, Y and Z), weight or material for a STEP, plane for a DXF" },
       by: BY, why: WHY, version: str("the new version's name"), out: OUT,
     }, ["design", "file", "by", "why"]),
     argv: (i) => ["open", ...word(i, "design"), ...word(i, "file"), ...settings(i), ...["by", "why", "version", "out"].flatMap((k) => opt(i, k))],
