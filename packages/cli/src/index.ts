@@ -383,7 +383,7 @@ function writeNew(file: string, design: Design, mine: () => boolean, onWrite?: (
   if (text.includes(EM_DASH)) throw new Refusal(`The design has an em dash in it; the house rule is never to use one. Use a plain hyphen instead.`);
   allowedOut(file);
   const there = () => new Refusal(`"${file}" already exists. A version is never written over: give --out a new file name, or --version a new version.`);
-  if (fs.existsSync(file)) throw there();
+  if (fs.statSync(file, { throwIfNoEntry: false })) throw there(); // a name the disk cannot take (too long) stops here too, before the record
   versionFree(design);
   onWrite?.();
   fs.mkdirSync(path.dirname(file), { recursive: true });

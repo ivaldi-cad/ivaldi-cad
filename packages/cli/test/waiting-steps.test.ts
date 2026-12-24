@@ -88,14 +88,15 @@ test("a refused output name writes nothing at all: an old version nobody recorde
   const journal = path.join(data, "journal", "Shop Stock Refused names.jsonl"), record = fs.readFileSync(journal), all = [bytes(data), bytes(outside)];
   const set = ["set", file, "foot_h=26", ...WHO], override = ["override", file, "add", "slat.2", "--move", "0,1,0", ...WHO], plate = ["plate", file, "add", "Pad", "stock=sheet 11ga", "at=0,0,100", "w=4", "h=4", ...WHO];
   for (const command of [set, override, plate]) {
-    for (const [out, words, more] of [
+    for (const [out, words, more, exit = 2] of [
       [path.join(folder, "Next.txt"), /a design is written as a \.json file/, []],
       [path.join(outside, "Next.json"), /is outside the folders a design may be written in/, []],
       [path.join(folder, "Bed v2.json"), /already exists\. A version is never written over/, []],
       [path.join(folder, "Next.json"), /Bed v2 is already there as a different design, in ".*Bed v2\.json"/, ["--version", "v2"]],
+      [path.join(folder, `${"n".repeat(300)}.json`), /name too long/, [], 1], // refused by the disk, not by Ivaldi
     ] as const) {
       const r = await run([...command, "--out", out, ...more]), what = `${command[0]} ${path.basename(out)}`;
-      assert.equal(r.exit, 2, `${what}: ${r.text}`);
+      assert.equal(r.exit, exit, `${what}: ${r.text}`);
       assert.match(r.text, words, what);
       assert.ok(fs.readFileSync(journal).equals(record), `${what} changed the job record`);
       assert.deepEqual([bytes(data), bytes(outside)], all, what);
