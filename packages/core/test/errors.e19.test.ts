@@ -22,3 +22,11 @@ test("E19: alike tubes are one line with both names; a different mitre, plate co
   assert.deepEqual(cl.steel.map((l) => [l.qty, l.where]), [[2, "Rail A, Rail B"], [1, "Brace"]]);
   assert.deepEqual(cl.laser.map((l) => [l.qty, l.where]), [[1, "Square"], [1, "Round"], [1, "Red"]]);
 });
+
+test("E19: two alike bent plates are one line of 2 with both names", () => {
+  const tray = (name: string, x: number) => [{ kind: "plate", name, stock: "sheet 11ga", plane: "top", at: [x, 0, 0], w: 10, h: 6 },
+    { kind: "flange", name: `${name} lip`, plate: name, edge: "bottom", height: 2, angle: 90, way: "up" }];
+  const drawn = [...tray("Tray A", 0), ...tray("Tray B", 20)];
+  const cl = cutList(buildDesign({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn } as unknown as Design).parts);
+  assert.deepEqual(cl.laser.map((l) => [l.qty, l.where]), [[2, "Tray A, Tray B (bent)"]]);
+});
