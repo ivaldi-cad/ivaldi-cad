@@ -6,9 +6,10 @@
 // that is not a circle is measured at its narrowest, so a plate made from the sketch holds it to the 1/16 smallest cut. Pure:
 // no solver, the sketch is taken as drawn.
 import { Refusal } from "./refusal.ts";
-import { listed } from "./drawn-common.ts";
+import { listed, SMALLEST } from "./drawn-common.ts";
 import { checkOutline, loopArea, pointInPolygon, segPoints, sweep, type Outline, type P2, type Seg } from "./outlines.ts";
 import type { DrawnSketch } from "./sketch.ts";
+import { decimal } from "./units.ts";
 
 export interface SketchProfile {
   /** Lines and true arcs, outer counter-clockwise, cut-outs clockwise, shifted so its box starts at (0, 0). */
@@ -24,6 +25,10 @@ export interface SketchProfile {
 /** Two places are the same within this; a loop smaller than this in area encloses nothing. */
 const SAME = 1e-9;
 const TURN = 2 * Math.PI;
+/** Ends that miss by less than this are one end, and a line shorter than this is none: the solver (SMALLEST), the outline check and the laser file (TINY) call it nothing too. */
+const HAIR = 1e-6; // CAD: inches
+/** The smallest gap a refusal can say in four places. */
+const SAID = 1e-4; // CAD: inches
 
 /** A line or an arc between two of the sketch's points, by id (ends) and place (a, b): a line's in order, an arc's start then end, counter-clockwise about c. */
 type Path =
@@ -145,20 +150,57 @@ function written(loop: Loop, ccw: boolean): Seg[] {
   return [...segs.slice(k), ...segs.slice(0, k)];
 }
 
+/**
+ * The sketch's edges that are not construction, in item order, with every hair closed (step 2.38, E39): two loose ends nearer than HAIR are one point, and
+ * a line or an arc shorter than that is left out, its two ends one point, as long as no end moves by more than HAIR in all. The point is where an arc has it, so the arc stays as drawn; where two arcs
+ * meet, the second gets its centre put back as far from the one end as from the other. A sketch with no hair in it comes out just as drawn.
+ */
+function edgesOf(s: DrawnSketch): { edges: Edge[]; points: DrawnSketch["points"] } {
+  const one = new Map<string, string>(), of = (p: string): string => (one.has(p) ? of(one.get(p)!) : p);
+  const near = (p: string, q: string) => dist(s.points[p]!, s.points[q]!) < HAIR;
+  const drawn = Object.entries(s.items).filter(([, it]) => !it.construction);
+  const onArc = new Set(drawn.flatMap(([, it]) => ("arc" in it ? it.arc.slice(1) : [])));
+  /** What is one point with each. */
+  const same = new Map(Object.keys(s.points).map((p) => [p, [p]]));
+  /** Makes p and q one point; not when that takes an end farther than a hair from where it was drawn, as many short lines in a row would. */
+  const join = (p: string, q: string): boolean => {
+    const [a, b] = [of(p), of(q)], [stay, go] = onArc.has(b) && !onArc.has(a) ? [b, a] : [a, b];
+    if (stay === go) return true;
+    if (!same.get(go)!.every((x) => near(x, stay))) return false;
+    one.set(go, stay);
+    same.get(stay)!.push(...same.get(go)!);
+    return true;
+  };
+  const arcOf = (it: { arc: [string, string, string] }) => { const c = s.points[it.arc[0]]!, a = s.points[it.arc[1]]!, b = s.points[it.arc[2]]!; return { a, b, c, sw: sweep({ kind: "arc", a, b, c, ccw: true }) }; };
+  const kept = drawn.filter(([, it]) => {
+    if ("circle" in it) return true;
+    const [p, q] = "line" in it ? it.line : [it.arc[1], it.arc[2]];
+    return !near(p, q) || ("arc" in it && arcOf(it).sw > Math.PI) || !join(p, q);
+  });
+  const ends = kept.flatMap(([, it]) => ("line" in it ? it.line : "arc" in it ? it.arc.slice(1) : []).map(of));
+  const loose = new Set(ends.filter((p) => ends.indexOf(p) === ends.lastIndexOf(p)));
+  for (const p of loose) {
+    loose.delete(p);
+    const q = [...loose].find((x) => near(p, x));
+    if (q !== undefined) { loose.delete(q); join(p, q); }
+  }
+  const points = Object.fromEntries(Object.keys(s.points).map((p) => [p, s.points[of(p)]!]));
+  const edges = kept.map(([id, it]): Edge => {
+    if ("line" in it) return { kind: "line", id, ends: [of(it.line[0]), of(it.line[1])], a: points[it.line[0]]!, b: points[it.line[1]]! };
+    if ("circle" in it) return { kind: "circle", id, ends: [], c: points[it.circle]!, r: it.d / 2, d: it.d };
+    const [, p, q] = it.arc, [a, b] = [points[p]!, points[q]!], was = arcOf(it);
+    let c = was.c;
+    if (of(p) === of(q)) return { kind: "circle", id, ends: [], c, r: dist(a, c), d: 2 * dist(a, c) }; // all the way round
+    if (a !== was.a || b !== was.b) { const u = unit(sub(b, a)), [x, y] = along(c, u, (dot(sub(a, c), u) + dot(sub(b, c), u)) / 2); c = [x, y]; }
+    return { kind: "arc", id, ends: [of(p), of(q)], a, b, c, r: dist(a, c), t0: Math.atan2(a[1] - c[1], a[0] - c[0]), sw: sweep({ kind: "arc", a, b, c, ccw: true }) };
+  });
+  return { edges, points };
+}
+
 /** The outline and round holes a closed sketch makes, shifted so the outline's box starts at (0, 0). Throws a Refusal. */
 export function profileOf(s: DrawnSketch): SketchProfile {
   const refuse = (why: string): never => { throw new Refusal(`"${s.name}": ${why}`); };
-  const points = s.points;
-  // The edges: every line, arc and circle that is not construction, in item order.
-  const edges: Edge[] = [];
-  for (const [id, it] of Object.entries(s.items)) {
-    if (it.construction) continue;
-    if ("line" in it) edges.push({ kind: "line", id, ends: it.line, a: points[it.line[0]]!, b: points[it.line[1]]! });
-    else if ("arc" in it) {
-      const [c, a, b] = [points[it.arc[0]]!, points[it.arc[1]]!, points[it.arc[2]]!];
-      edges.push({ kind: "arc", id, ends: [it.arc[1], it.arc[2]], a, b, c, r: dist(a, c), t0: Math.atan2(a[1] - c[1], a[0] - c[0]), sw: sweep({ kind: "arc", a, b, c, ccw: true }) });
-    } else edges.push({ kind: "circle", id, ends: [], c: points[it.circle]!, r: it.d / 2, d: it.d });
-  }
+  const { edges, points } = edgesOf(s);
   // Each point's edge ends, in item order (a line's a then b, an arc's start then end).
   type End = { e: Path; i: number; end: 0 | 1 };
   const ends = new Map<string, End[]>();
@@ -169,8 +211,14 @@ export function profileOf(s: DrawnSketch): SketchProfile {
   for (const [i, e] of edges.entries()) {
     for (const p of e.ends) {
       if (ends.get(p)!.some((x) => x.i !== i)) continue;
-      const twin = Object.keys(points).find((q) => q !== p && dist(points[q]!, points[p]!) <= SAME);
-      refuse(`${e.kind} ${e.id} ends at ${p} and goes nowhere; ${twin ? `${twin} is in the same place: make them one point.` : "join it to another line or make it construction."}`);
+      const gap = (q: string) => dist(points[q]!, points[p]!), others = Object.keys(points).filter((q) => q !== p);
+      const twin = others.find((q) => gap(q) < HAIR);
+      // The other side of a gap too small to see: the nearest end that goes nowhere either.
+      const other = others.filter((q) => ends.get(q)?.length === 1 && gap(q) < SMALLEST).sort((x, y) => gap(x) - gap(y))[0];
+      const why = twin ? `${twin} is in the same place: make them one point.`
+        : other ? `${other} is ${gap(other) < SAID ? "under " : ""}${decimal(Math.max(gap(other), SAID))} in away: make them one point.`
+        : "join it to another line or make it construction.";
+      refuse(`${e.kind} ${e.id} ends at ${p} and goes nowhere; ${why}`);
     }
   }
   for (const p of Object.keys(points)) {
