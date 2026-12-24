@@ -32,15 +32,15 @@ Superpowers sets the process: a written design, a plan, tests before code, a rev
 - Never cut: checks at a trust boundary, error handling that prevents data loss, security, anything Dave asked for.
 - Superpowers' parallel helpers stay at two, each on its own test files (below).
 
-## Keep the laptop usable (9 Dec 2026, Dave)
+## Heavy tests run on GitHub (23 Dec 2026, Dave)
 
-This laptop has 16 GB of memory that cannot be upgraded, and Fusion often runs alongside. Three full test runs at once slowed it to a crawl.
+Ivaldi is built on Dave's shared Linux server, not on his old laptop. One browser drawing the 3D view takes half of it.
 
-- Helpers (subagents) and worktrees run only the test files for the code they changed (`node --test <files>`), never the full suite. The full suite (`npm test`) runs in the main folder, once, before a commit.
-- No more than two helpers at a time.
-- `npm test` runs one full run at a time on this computer and three test files at a time (`IVALDI_TEST_CONCURRENCY` changes that). A second run waits its turn: do not work around it.
+- The full suite is GitHub's 12 test jobs, about 8 minutes. Push the branch and open a draft pull request to run it. Never run `npm test` on the server.
+- On the server, run only the test files for the code you changed. Put `heavy` in front of anything that opens a browser or builds the app: `heavy node --test <file>`. It runs one heavy job at a time and stops a job after 20 minutes: do not work around it.
+- A reviewer reads the change and GitHub's result for that same commit, and opens a browser here only to settle one named doubt.
+- No more than two helpers at a time, each on its own test files. The Superpowers plugin's parallel-agent and subagent skills follow this too.
 - Close any Blender, watcher or loop you started once it has done its job.
-- The Superpowers plugin (11 Dec 2026) follows these limits too: its parallel-agent and subagent skills run at most two helpers, each on its own test files only.
 
 ## Going fast (14 Dec 2026)
 
