@@ -10,9 +10,10 @@ const DRAW = process.env.DRAW ?? (process.platform === "win32" ? "d3d11" : "swif
 fs.mkdirSync(path.join(ROOT, "out/gpu"), { recursive: true }); // results and pictures, not in git
 export async function begin() {
   const port = await new Promise((ok) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
-  const data = path.join(ROOT, "data/measure"); fs.mkdirSync(data, { recursive: true });
+  const data = path.join(ROOT, "data/measure"); fs.rmSync(data, { recursive: true, force: true }); /* only what these scripts saved: a long list makes every trip slower */ fs.mkdirSync(data, { recursive: true });
   const server = spawn(process.execPath, ["packages/server/src/server.ts"], { cwd: ROOT, windowsHide: true, stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, PORT: String(port), IVALDI_DATA: data, IVALDI_BACKUP: "off" } });
   await new Promise((ok, no) => { server.stdout.once("data", ok); server.once("exit", () => no(new Error("server stopped"))); });
+  await (await import("../../packages/app/build.mjs")).buildApp({ minify: !process.env.PLAIN }); // the server gives out what was built last, so build what is here now; PLAIN=1 keeps the program's own names, for a stack that can be read
   const browser = await chromium.launch({ ...(process.env.SMALL ? {} : { channel: "chromium" }), headless: true, args: [`--use-angle=${DRAW}`, DRAW === "swiftshader" ? "--enable-unsafe-swiftshader" : "--ignore-gpu-blocklist"] });
   const watch = await browser.newBrowserCDPSession(); await watch.send("Target.setDiscoverTargets", { discover: true });
   watch.on("Target.targetCrashed", (e) => console.log("CRASH", new Date().toISOString().slice(11, 23), "status", e.status, "code", e.errorCode, "0x" + (e.errorCode >>> 0).toString(16), "| at:", globalThis.AT ?? "?"));

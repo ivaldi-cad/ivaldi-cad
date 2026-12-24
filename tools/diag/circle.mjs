@@ -61,5 +61,5 @@ try {
   const [a, b] = [0, 1].map((k) => took.map((x) => x[k]));
   console.log(mode, "done", took.length, "| Enter came back, ms: middle", middleOf(a), "worst", Math.max(...a), "| circle there, ms: middle", middleOf(b), "worst", Math.max(...b), "| first five", b.slice(0, 5).join(" "), "last five", b.slice(-5).join(" "));
   console.log("late or refused:", JSON.stringify(late));
-  fs.writeFileSync(`out/gpu/circle-${mode}.json`, JSON.stringify({ took, late })); await p.screenshot({ path: `out/gpu/circle-${mode}.png` });
+  fs.writeFileSync(`out/gpu/circle-${mode}.json`, JSON.stringify({ took, late })); await p.screenshot({ path: `out/gpu/circle-${mode}.png` }).catch((e) => console.log("no picture:", e.message.split("\n")[0])); // drawn in software it can take longer than 8 s
 } finally { await on.end(); }

@@ -138,3 +138,63 @@ WHAT CHANGED IN THE SCRIPTS SINCE THEY RAN
   printed at once, a stuck circle is named with its number, and the browser stays open 8 s more so the look can finish.
   lib.mjs: DRAW, and it makes the results folder. size.mjs: "settings H" brings back the refused height of crashes 4 and 5.
   moves.sh: no time limits. After these changes the scripts were only checked for spelling (node --check), not run.
+
+
+THE CAUSE OF THE STUCK ENTER (step S12, found the same evening)
+
+It is the page: the program redraws without end. Not the browser, not the test tool, not the PC, not the debugger.
+
+  Where: packages/app/src/next/sketch.tsx, the effect that asks the solver about a sketch that has just come back:
+      useEffect(() => { if (!k) ...; else if (s.good.current?.of !== k) void change(c, s, k, k); }, [k]);
+  What happens:
+    1. "Try the new screen" brings the half drawn circle back. Its effect waits for the next frame, as every useEffect does.
+    2. Enter comes before that frame. The circle is made, so the design holds a new sketch, B, and B is noted as the good one.
+    3. Preact runs a waiting effect before the next redraw of the same part. It still holds the old sketch, A. A is not the good one, so
+       it puts A back and notes A.
+    4. That is a change, so there is a redraw, with a new effect waiting for B. The next redraw runs it, and it puts B back. Then A, then B.
+    Each redraw asks for the next in the same turn, so the page never gets to a frame, a key, a click or a question again.
+    Each turn also sends the solver a question: that is the work the browser and its network process show.
+
+  What the watch saw while it stuck (watch.mjs):
+    the test tool     one call without an answer, "Input.dispatchKeyEvent keyDown". It waited for no navigation.
+    the page          answers no question. Its process runs at 133 to 141% of a processor.
+    the server        answers /api/designs with 200 in under 0.6 s. A second tab opens and works.
+    open requests     none known. No dialog, no crash, no change of address since the screen came back.
+    the stack         always inside Preact's redraw.
+    who asks          149 redraws were counted, and all 149 came from the same place:
+                      setDrawnDraft < swap < put < change < that effect in sketch.tsx.
+
+  One thing changed at a time (cause.mjs; the full browser on the real card, no debugger):
+    1  trip, saved,     Enter in the moment the box is back    FROZEN
+    2  trip, not saved, Enter in the moment the box is back    FROZEN
+    3  trip, saved,     Enter 150 ms later                     fine
+    4  trip, not saved, Enter 150 ms later                     fine
+    5  no trip, Enter                                          fine
+    6  no trip, Enter and Delete in one moment                 fine
+    7  no trip, a rectangle's width typed                      fine
+    8  as 7, with every effect 300 ms late                     fine
+    So the save does not matter and the debugger does not matter. The trip matters, and how soon the key comes after it.
+    A slow computer makes that moment longer, because the effect waits for a frame and the key does not.
+
+  How often: with the small headless browser drawing in software, as the repo's own tests and GitHub do, all 7 runs of the trip
+  stuck by circle 4: 5 with the debugger on, 2 with it off. On the real card it was 1 in about 310 trips.
+
+  GitHub's failure (run 51675812946) has the same call log at the same press, and the same kind of browser sticks here without a
+  debugger. Its log holds no stack, so that it is the same fault is very likely and not proven.
+
+  With the fix on trial (that effect asks only if the design still holds its sketch: && sketchOf(s.live.c, k.name) === k):
+  cases 1 to 4 are all fine, and 4 runs of 80 trips had none late: small and full browser, each with and without the debugger.
+
+THE THIRD CASE (pull request 197, next.steps.browser.test.ts:60): a second fault, not the same one
+  "Place X" 4.5 and Enter, then at once "Across" "about 2" and Enter: the words that refuse it were not on the screen.
+  words.mjs does the same with the solver's answer to the first Enter held back:
+      0 ms   the answer comes before the second Enter: the words are said and stay
+     50 ms   said 28 ms after the first Enter, wiped at 74 ms
+    200 ms   said at 21 ms, wiped at 219 ms
+   1000 ms   said at 20 ms, wiped at 1024 ms
+  No key was lost. change() in draw.tsx says "nothing" when its answer comes, and so wipes what was said since. The box stays
+  red, with "about 2" in it and no word why.
+
+  Corrected: "WHERE TO GO ON" above said that if only watchdog 3 sticks there is nothing to mend. Watchdog 2 sticks as well.
+  And until this evening the scripts used whatever build of the program was there; lib.mjs now builds it first.
+  hunt.sh repeats runs; HOLD=busy and HOLD=pause try the watch on a page that is held on purpose.
