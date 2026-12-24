@@ -9,14 +9,14 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { flatFace, LOOKS, type Look, type Mesh } from "@gerarden-cad/geom";
 import type { Box, Vec3 } from "@gerarden-cad/core";
-import { boxOf, explodeAt, planExplode, type Plan } from "./explode.ts";
+import { boxOf, explodeAt, planExplode, type Box3, type Plan } from "./explode.ts";
 
 export type { Look };
 
 export type Axis = "x" | "y" | "z";
 export interface Measured { d: number; dx: number; dy: number; dz: number }
 export type View = "front" | "back" | "left" | "right" | "top" | "iso";
-export interface Shown { mesh: Mesh; look: Look; assembly: string }
+export interface Shown { mesh: Mesh; look: Look; assembly: string; /** For the explode (explode.ts Item). */ walls?: Box3[] }
 /**
  * A face of a part met by the pointer (WORKLIST D1), in the model's own inches (where the part is drawn, even while the
  * piece is pulled apart), Z up: the part, where the pointer met it, the face's outward normal, and the face's own extent.
@@ -142,7 +142,7 @@ export class Viewer {
   private studioRoom: THREE.Texture | null = null;
   private floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ color: 0x1d2125, opacity: 0.32 }));
   /** The explode, planned once per design (explode.ts); r0 the piece's size together, for the camera. */
-  private plan: Plan | null = null;
+  plan: Plan | null = null;
   private r0 = 1;
   private c0 = new THREE.Vector3();
   /** Pointed at in the view (not a list line): lit softly, nothing ghosted. */
@@ -369,7 +369,7 @@ export class Viewer {
     this.frame = this.framedNothing ? new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(24, 24, 24)) : this.box.clone();
     // The explode (explode.ts): each assembly straight out in its stage, the way Gorilla Tables comes apart.
     const mid = this.frame.getCenter(new THREE.Vector3());
-    this.plan = planExplode(items.map(({ mesh, assembly }) => ({ id: mesh.id, assembly, box: boxOf(mesh.positions) })), side);
+    this.plan = planExplode(items.map(({ mesh, assembly, walls }) => ({ id: mesh.id, assembly, box: boxOf(mesh.positions), walls })), side);
     this.r0 = this.frame.getSize(new THREE.Vector3()).length() / 2;
     this.c0.copy(mid);
     this.apart = 0;
@@ -641,13 +641,13 @@ export class Viewer {
   }
 
   /**
-   * Pull the piece apart: 0 together, 1 every part laid out, in stages (explode.ts). The camera keeps its angle and
+   * Pull the piece apart: 0 together, 1 every assembly out, in stages (explode.ts). The camera keeps its angle and
    * pulls back as the piece grows, so the whole of it stays in view; together again, it is exactly where it was.
    */
   explode(f: number): void {
     if (!this.plan) return;
     const before = this.spread(this.apart);
-    for (const m of this.meshes.values()) m.position.set(...explodeAt(this.plan.moves.get(m.userData.id) ?? [], f));
+    for (const m of this.meshes.values()) m.position.set(...explodeAt(this.plan.moves.get(m.userData.id), f));
     this.apart = f;
     this.shownStamp++;
     // Pulled apart, parts drop below the floor: the floor steps aside.
@@ -671,7 +671,7 @@ export class Viewer {
     const b = new THREE.Box3(), t = new THREE.Box3();
     for (const m of this.meshes.values()) {
       const g = m.geometry.boundingBox!;
-      b.union(t.copy(g).translate(new THREE.Vector3(...explodeAt(this.plan.moves.get(m.userData.id) ?? [], f))));
+      b.union(t.copy(g).translate(new THREE.Vector3(...explodeAt(this.plan.moves.get(m.userData.id), f))));
     }
     return { c: b.getCenter(new THREE.Vector3()), r: Math.max(this.r0, b.getSize(new THREE.Vector3()).length() / 2) };
   }
