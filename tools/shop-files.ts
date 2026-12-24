@@ -80,7 +80,7 @@ for (const { file, qty, tag } of specs) {
   try {
     // Recorded, with its check, before a refusal is said: a design that will not build is in the job record too.
     recordDesign(raw, who);
-    recordCheck(raw, who.by, solids);
+    recordCheck(raw, who.by);
     if (no !== undefined) throw no;
   } catch (e) { if (e instanceof Refusal) refuse(`${path.basename(file!)}: ${e.message}`); throw e; }
   const fails = failed(runChecks(b!.parts, intentOf(b!.design)));

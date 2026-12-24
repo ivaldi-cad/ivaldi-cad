@@ -21,6 +21,7 @@ import { decimal, fraction as fmtInches, IN_PER_FT } from "@gerarden-cad/core/un
 import type { StepInfo } from "@gerarden-cad/core/steps";
 import { SLIDE_BLANKS, v } from "@gerarden-cad/core/constants";
 import { templateKind } from "@gerarden-cad/core/kind";
+import { solidsNotChecked, solidsNotCheckedNamed, solidsWith, type SolidPart } from "@gerarden-cad/core/solids";
 import { stickLength, stock } from "@gerarden-cad/core/stock";
 import { analyse, OVERLAP_IN3, PENETRATION_IN } from "./interference.ts";
 import { isSolid, type Solid } from "./shape.ts";
@@ -44,8 +45,9 @@ const notCase = (p: Subject) => (isBed(p) ? "bed" : isTable(p) ? "table" : null)
 const seg = (role: string) => role.split(".");
 const SLIDE_PLATE = "slide plate 1/8x1-5/8";
 
-export function runChecks(parts: Part[], piece: Subject): Check[] {
-  return templateKind(piece.template) === "blank" ? scratchChecks(parts, piece) : pieceChecks(parts, piece);
+/** solids: the design's modelled solids with what the solid modeller found of each, which has to be asked first (server solidsLeftOut). */
+export function runChecks(parts: Part[], piece: Subject, solids: readonly SolidPart[] = solidsWith(parts)): Check[] {
+  return templateKind(piece.template) === "blank" ? scratchChecks(parts, piece, solids) : pieceChecks(parts, piece, solids);
 }
 
 /**
@@ -57,17 +59,17 @@ export function runChecks(parts: Part[], piece: Subject): Check[] {
  * Only the furniture rules named in SCRATCH_NA turn N/A, each one a case's legs, face frame, back frame or top that a design
  * from scratch has none of; any other check that could not run stays SKIP and fails a release, as on any piece (QA CODE-09).
  */
-function scratchChecks(parts: Part[], piece: Subject): Check[] {
-  if (!parts.some(isSolid)) return [{ rule: "R83", name: "Z up, base at Z = 0", state: "N/A", measured: "nothing is drawn yet", expected: "base at z 0.000" }];
+function scratchChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart[]): Check[] {
+  if (!parts.some(isSolid) && !modelled.some((s) => s.box)) return [{ rule: "R83", name: "Z up, base at Z = 0", state: "N/A", measured: modelled.length ? "no solid is measured yet" : "nothing is drawn yet", expected: "base at z 0.000" }];
   const why = "drawn from scratch: there is no furniture of this kind to check";
-  return pieceChecks(parts, piece).map((c) => c.rule === "R67" ? { ...c, state: "N/A", measured: "drawn from scratch: a part on its own, not a sheet inside floor-standing furniture", expected: "" }
+  return pieceChecks(parts, piece, modelled).map((c) => c.rule === "R67" ? { ...c, state: "N/A", measured: "drawn from scratch: a part on its own, not a sheet inside floor-standing furniture", expected: "" }
     : c.state === "SKIP" && SCRATCH_NA.has(`${c.rule} ${c.name}`) ? { ...c, state: "N/A", measured: why, expected: "" } : c);
 }
 /** The furniture rules a design from scratch has nothing to check for, by rule and name: a case's legs, face frame, back frame and top. */
 const SCRATCH_NA: ReadonlySet<string> = new Set(["R32 Legs to the floor", "R6 Face frame recessed 1 behind the legs", "CG 1 Back frame recessed 1 in from the back legs",
   "R32 Toe 2: bottom face-frame rail 2 off the floor", "R31 Top overhang 1 each side", "R17 Top gussets"]);
 
-function pieceChecks(parts: Part[], piece: Subject): Check[] {
+function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart[]): Check[] {
   const solids = parts.filter(isSolid);
   const out: Check[] = [];
   const add = (c: Check) => out.push(c);
@@ -77,7 +79,7 @@ function pieceChecks(parts: Part[], piece: Subject): Check[] {
   // casters (R56), where the casters are.
   const footBodies = parts.flatMap((p) => (p.shape === "item" ? (p.bodies ?? []).filter((b) => b.what === "foot") : []));
   const casterBodies = parts.flatMap((p) => (p.shape === "item" ? (p.bodies ?? []).filter((b) => b.what === "caster").map((b) => ({ item: p, b })) : []));
-  const boxes = [...solids.map((p) => worldBox(p)), ...footBodies.map((b) => b.box), ...casterBodies.map((c) => c.b.box)];
+  const boxes = [...solids.map((p) => worldBox(p)), ...footBodies.map((b) => b.box), ...casterBodies.map((c) => c.b.box), ...modelled.flatMap((s) => (s.box ? [s.box] : []))];
   const base = Math.min(...boxes.map((b) => b[4]));
   const size = [0, 2, 4].map((i) => Math.max(...boxes.map((b) => b[i + 1]!)) - Math.min(...boxes.map((b) => b[i]!)));
   add({ rule: "R83", name: "Z up, base at Z = 0", state: Math.abs(base) < 0.0005 ? "PASS" : "FAIL",
@@ -261,21 +263,33 @@ function pieceChecks(parts: Part[], piece: Subject): Check[] {
   }
 
   // Interference and nothing floats.
-  const r = analyse(parts);
-  const name = (id: string) => parts.find((p) => p.id === id)!.name;
+  const r = analyse(parts, modelled);
+  const named = new Map([...parts, ...modelled].map((p) => [p.id, p.name])), name = (id: string) => named.get(id)!;
+  const solidIds = new Set(modelled.map((s) => s.id)), left = solidsNotChecked(modelled).names;
+  const but = left.length ? `; ${solidsNotCheckedNamed(left)}` : ""; // a row that passes says what it does not cover
   add({ rule: "4.3", name: "No two parts overlap", state: r.clashes.length ? "FAIL" : "PASS",
     measured: (r.worst ? `largest overlap ${r.worst.volume.toFixed(5)} in3, ${r.worst.depth.toFixed(4)} deep (${name(r.worst.a)} x ${name(r.worst.b)})` : "no overlap anywhere")
-      + (r.bought ? `; ${r.bought} bought items' bodies included` : ""),
-    expected: `under ${OVERLAP_IN3} in3 and ${PENETRATION_IN} deep`, parts: r.clashes.map((c) => `${name(c.a)} x ${name(c.b)}`) });
+      + (r.bought ? `; ${r.bought} bought items' bodies included` : "") + but,
+    expected: `under ${OVERLAP_IN3} in3 and ${PENETRATION_IN} deep`, parts: r.clashes.map((c) => `${name(c.a)} x ${name(c.b)}${solidIds.has(c.a) ? ` (they share ${c.volume.toFixed(5)} in3)` : ""}`) });
   // A steel part screwed to a bought item rides with it: the strap under a drawer box is screwed to the box (case-goods-common
   // section 3), and the box rides on its slides. Such a group is held when every part in it touches the item's bodies.
-  const bodies = parts.filter((p): p is ItemPart => p.shape === "item").flatMap((p) => p.bodies ?? []);
+  const items = parts.filter((p): p is ItemPart => p.shape === "item"), bodies = items.flatMap((p) => p.bodies ?? []), itemIds = new Set(items.map((p) => p.id));
   const touches = (b: Box, c: Box) => [0, 2, 4].every((i) => b[i]! <= c[i + 1]! + 0.002 && c[i]! <= b[i + 1]! + 0.002);
-  const heldBy = (ids: string[]) => ids.every((id) => { const p = parts.find((q) => q.id === id)!; return isSolid(p) && bodies.some((b) => touches(worldBox(p), b.box)); });
-  const loose = r.islands.slice(1).filter((g) => !heldBy(g)), held = r.islands.length - 1 - loose.length;
+  const heldBy = (ids: string[]) => ids.every((id) => {
+    if (solidIds.has(id)) return modelled.some((s) => s.id === id && s.check!.meets.some((m) => m.touch && itemIds.has(m.b)));
+    const p = parts.find((q) => q.id === id)!;
+    return isSolid(p) && bodies.some((b) => touches(worldBox(p), b.box));
+  });
+  // A group of solids that are not wholly checked may touch what could not be worked out: they are named as not checked, not as floating.
+  const unsure = new Set(modelled.filter((s) => s.check?.why !== undefined).map((s) => s.id));
+  const loose = r.islands.slice(1).filter((g) => !heldBy(g) && !g.every((id) => unsure.has(id))), held = r.islands.slice(1).filter(heldBy).length;
+  const islands = r.islands.length - held;
   add({ rule: "4.3", name: "Nothing floats", state: loose.length === 0 ? "PASS" : "FAIL",
-    measured: `${r.islands.length - held} connected group${r.islands.length - held === 1 ? "" : "s"}, ${r.joints.length} joints${held ? `; ${held} held by a bought item (a strap screwed to a drawer box)` : ""}`, expected: "1 group",
+    measured: `${islands} connected group${islands === 1 ? "" : "s"}, ${r.joints.length} joints${held ? `; ${held} held by a bought item (a strap screwed to a drawer box)` : ""}${but}`, expected: "1 group",
     parts: loose.flat().map(name) });
+  const looked = modelled.filter((s) => s.check), bad = looked.filter((s) => s.check!.bad !== undefined);
+  if (looked.length) add({ rule: "4.3", name: "Every solid is sound", state: bad.length ? "FAIL" : "PASS",
+    measured: `${looked.length - bad.length} of ${looked.length} modelled solids are one closed, sound solid${but}`, expected: "every one", parts: bad.map((s) => `${s.name}: ${s.check!.bad}`) });
 
   // Case-goods carcass rules (chunk 5a): nothing on a bed to check. A leg table has a top on legs (R31) and gussets (R17), its own way.
   if (isLegTable(piece)) {
@@ -292,7 +306,6 @@ function pieceChecks(parts: Part[], piece: Subject): Check[] {
   if (isWall(piece)) for (const c of wallPanelChecks(solids)) add(c);
 
   // Fronts and sides (chunk 5b): doors, hinges, catches, side panels, mesh.
-  const items = parts.filter((p): p is ItemPart => p.shape === "item");
   if (notCase(piece)) {
     for (const [rule, nm, what] of [["R8", "Doors flush with the legs (full overlay)", "door"], ["R9", "Doors overlap their opening 1/4 on every side", "door"],
       ["R10", "Reveal 1-3/4 from the leg to the door edge", "door"], ["R58", "No single door wider than 30", "door"], ["R52", "Hinges: 2 a door (3 over 60), 2-1/2 from the ends", "door"],
