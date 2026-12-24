@@ -211,6 +211,7 @@
  "tests/ts-cache.test.mjs": 1,
  "tests/typecheck-coverage.test.mjs": 1,
  "packages/server/test/beds.test.ts": 10,
+ "packages/server/test/beds-bytes.test.ts": 25,
  "packages/solver/test/errors.e51-loose.test.ts": 2,
  "packages/solver/test/errors.e51-proof.test.ts": 14,
  "packages/solver/test/errors.e55.test.ts": 3,
