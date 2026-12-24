@@ -399,3 +399,4 @@ Dated answers to PLAN.md section 6 and other questions. Templates and tests foll
 | 2026-12-24 | Wood patterns on the customer's bed page (P8) | Dave: "Only A, one V across the bed." One pattern, called Chevron. An older saved design that says diagonal still opens and looks the same |
 | 2026-12-24 | A bent part whose lip hangs below the floor (3.1b) | Lead's pick: it fails "base at Z = 0" (R83), as the real part would sit too low. Shop refuses it until the plate is raised. Old files with flanges still open |
 | 2026-12-24 | How closely the overlap check follows a bend (3.1b) | Builder's pick, lead agrees: the outside of a bend to 0.0001 in, and up to 0.01 in left out beside a corner relief. The Tester showed a 0.003 in clash was missed when it was 0.001 in |
+| 2026-12-24 | The new screen (S2, decision G) | Dave, after trying the clickable page: "Go, build it this way." It is built beside the old one (S3), every tool moves over (S4), then the old one goes (S5) |
