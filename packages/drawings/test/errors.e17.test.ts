@@ -31,10 +31,16 @@ async function setOf(saved: string) {
   }));
 }
 const figures = (s: string) => s.split(" ").sort();
-/** The longest line of a sheet's views, in the model's inches, at the scale its title block names (1 : n). */
-const longest = (p: { runs: { text: string }[]; lines: Seg[] }) => {
-  const n = Number(p.runs.find((r) => /^1:\d+$/.test(r.text))!.text.slice(2));
-  return Math.max(...p.lines.map((g) => Math.hypot(g[2] - g[0], g[3] - g[1]))) / (72 / n);
+/** A sheet's views from left to right, each a run of lines that a clear space parts from the next, with its own width and height in the model's inches. */
+const views = (p: { runs: { text: string }[]; lines: Seg[] }) => {
+  const k = 72 / Number(p.runs.find((r) => /^1:\d+$/.test(r.text))!.text.slice(2));
+  const out: { x0: number; x1: number; y0: number; y1: number; lines: number }[] = [];
+  for (const g of [...p.lines].sort((a, b) => Math.min(a[0], a[2]) - Math.min(b[0], b[2]))) {
+    const x0 = Math.min(g[0], g[2]), x1 = Math.max(g[0], g[2]), y0 = Math.min(g[1], g[3]), y1 = Math.max(g[1], g[3]), v = out.at(-1);
+    if (v && x0 <= v.x1 + 1) { v.x1 = Math.max(v.x1, x1); v.y0 = Math.min(v.y0, y0); v.y1 = Math.max(v.y1, y1); v.lines++; }
+    else out.push({ x0, x1, y0, y1, lines: 1 });
+  }
+  return out.map((v) => ({ w: +((v.x1 - v.x0) / k).toFixed(1), h: +((v.y1 - v.y0) / k).toFixed(1), lines: v.lines }));
 };
 /** The drawn plate's hole: how far its middle is from the plate's left edge, in inches (the plate is 4 wide). */
 const holeAt = (p: { lines: Seg[] }) => {
@@ -59,16 +65,22 @@ test("Part of E17: a saved coffee table made 6 in longer, its plate's hole moved
   assert.deepEqual(after[2]!.sizes, figures("24 22 14 1 2 22 52"));
   assert.deepEqual(before[4]!.sizes, figures("4 4 1 1"));
   assert.deepEqual(after[4]!.sizes, figures("4 4 2 1"));
-  // The views themselves, not only their figures.
-  assert.ok(Math.abs(longest(before[1]!) - 48) < 0.02 && Math.abs(longest(after[1]!) - 54) < 0.02, `the top: ${longest(before[1]!)} then ${longest(after[1]!)}`);
+  // The views themselves: each has its own lines at its own width and height, so a view left empty or left old fails.
+  // Front, then the end and the base from above with the top off, then the plate. The 22.1 is the frame's 22 and the
+  // thickness of the drawn plate that stands in front of it.
+  const drawnViews = (set: Awaited<ReturnType<typeof setOf>>) => [1, 2, 4].map((i) => views(set[i]!));
+  const want = (front: number, plan: number) => [[[front, 18]], [[24, 18], [plan, 22.1]], [[4, 4]]];
+  for (const [set, front, plan] of [[before, 48, 46], [after, 54, 52]] as const) {
+    assert.deepEqual(drawnViews(set).map((s) => s.map((v) => [v.w, v.h])), want(front, plan), `the views of the ${front} in table`);
+    for (const v of drawnViews(set).flat()) assert.ok(v.lines > 3, "a view is more than a box");
+  }
   assert.ok(Math.abs(holeAt(before[4]!) - 1) < 0.02 && Math.abs(holeAt(after[4]!) - 2) < 0.02, `the hole: ${holeAt(before[4]!)} then ${holeAt(after[4]!)}`);
   // The notes and the cut list.
   for (const s of ["54 L x 24 W x 18 H", "under a 52 x 22", "47-1/2 x 17-7/8", "(46 front and back"]) assert.ok(after[1]!.text.includes(s), s);
   for (const s of ["52 45/45", "48 90/90", "46 90/90", "54 \u00d7 24 \u00d7 1-1/2", "47-1/2 \u00d7 17-7/8 \u00d7 1-1/2"]) assert.ok(after[3]!.text.includes(s), s);
   for (const s of ["46 45/45", "42 90/90", "40 90/90", "48 \u00d7 24", "41-1/2"]) assert.ok(!after[3]!.text.includes(s), `old: ${s}`);
   for (const s of ["48 L x", "under a 46", "41-1/2", "(40 front"]) assert.ok(!after[1]!.text.includes(s) && !after[2]!.text.includes(s), `old: ${s}`);
-  // No view is empty, and every sheet has its title block with all its text.
-  for (const i of [1, 2, 4]) assert.ok(after[i]!.lines.length > 3, `sheet ${i + 1} has its view`);
+  // Every sheet has its title block with all its text.
   const weight = (s: string) => Number(/([\d.]+) lb steel\+wood/.exec(s)![1]);
   assert.ok(weight(after[0]!.text) > weight(before[0]!.text), "a longer table weighs more");
   after.forEach((p, i) => {
