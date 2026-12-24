@@ -252,7 +252,7 @@ test("a design with a solid does not check as passing: check, compare, history a
     assert.equal(loose.json.result, "fail");
     assert.match((await compareDesigns(scratch([flat]), scratch([flat, ...block], "v2"))).text, /Checks: PASS -> INCOMPLETE \(1 solid not checked yet: Extrude 1\)/);
     const recorded = await run(["record", "design", file("record.json", [flat, ...block]), "--by", "Test", "--why", "solid"]);
-    assert.match(recorded.text, /Check: INCOMPLETE, 1 parts, 1 solid not checked yet \(Extrude 1\)\./);
+    assert.match(recorded.text, /Check: INCOMPLETE, 2 parts, 1 solid not checked yet \(Extrude 1\)\./);
   });
 });
 
@@ -269,7 +269,7 @@ test("the job record keeps the result Check gives: a failure first, then incompl
   await inTemp(async (dir) => {
     const cases = [
       ["Fails", [FLAT, { ...FLAT, name: "Second", at: [1, 1, 0.1196] }, ...BLOCK], "fail", /FAIL: .+; 1 solid not checked yet \(Block\)/],
-      ["Mixed", [FLAT, ...BLOCK], "incomplete", /INCOMPLETE, 1 parts,.* 1 solid not checked yet \(Block\)/],
+      ["Mixed", [FLAT, ...BLOCK], "incomplete", /INCOMPLETE, 2 parts,.* 1 solid not checked yet \(Block\)/],
       ["Plain", [FLAT], "pass", /PASS, 1 parts/],
     ] as const;
     for (const [item, drawn, result, words] of cases) {

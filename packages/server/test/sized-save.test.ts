@@ -131,7 +131,7 @@ test("Save and reopen keep a through-hole row as one named operation across roll
     if (active) assert.equal(solid.steps[1]!.words, "Drill 3 holes through (row)");
     const volume = 48 - (active ? 3 * Math.PI * 0.5 ** 2 * 2 : 0);
     assert.ok(Math.abs(solid.volume - volume) < 1e-6);
-    assert.ok(Math.abs(solid.weightLb - volume * v("STEEL_DENSITY")) < 1e-6);
+    assert.ok(Math.abs(solid.weightLb! - volume * v("STEEL_DENSITY")) < 1e-6);
   }
 });
 

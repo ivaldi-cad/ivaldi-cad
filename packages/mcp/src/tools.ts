@@ -103,9 +103,9 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "ivaldi_set", command: "set", internal: false,
-    inputSchema: obj({ design: DESIGN, params: PARAMS, by: BY, why: WHY, version: str("the new version's name"), out: str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place") },
-      ["design", "params", "by", "why"]),
-    argv: (i) => ["set", ...word(i, "design"), ...params(i), ...["by", "why", "version", "out"].flatMap((k) => opt(i, k))],
+    inputSchema: obj({ design: DESIGN, params: PARAMS, materials: { type: "object", additionalProperties: { type: "string" }, description: "what each modelled solid is made of, as { \"Block\": \"aluminum\" }" }, by: BY, why: WHY, version: str("the new version's name"), out: str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place") },
+      ["design", "by", "why"]),
+    argv: (i) => ["set", ...word(i, "design"), ...params(i), ...Object.entries((i.materials as Record<string, string> | undefined) ?? {}).flatMap(([k, v]) => ["--material", `${k}=${v}`]), ...["by", "why", "version", "out"].flatMap((k) => opt(i, k))],
   },
   {
     name: "ivaldi_override", command: "override", internal: false,

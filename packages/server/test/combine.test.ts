@@ -44,7 +44,7 @@ function both(solids: SolidOut[]) {
   assert.deepEqual(solids.map((s) => s.name), ["Foot", "Pad"]);
   for (const s of solids) {
     assert.ok(Math.abs(s.volume - 9) < 1e-6);
-    assert.ok(Math.abs(s.weightLb - 9 * v("STEEL_DENSITY")) < 1e-6);
+    assert.ok(Math.abs(s.weightLb! - 9 * v("STEEL_DENSITY")) < 1e-6);
     assert.ok(s.mesh.indices.length);
     assert.equal(s.consumed, undefined);
   }
@@ -54,7 +54,7 @@ test("Combine joins overlapping boxes under the target name and counts their uni
   const solids = await replay([...boxes(), join]);
   assert.deepEqual(solids.map((s) => s.name), ["Foot"]);
   assert.ok(Math.abs(solids[0]!.volume - 13.5) < 1e-6);
-  assert.ok(Math.abs(solids[0]!.weightLb - 13.5 * v("STEEL_DENSITY")) < 1e-6);
+  assert.ok(Math.abs(solids[0]!.weightLb! - 13.5 * v("STEEL_DENSITY")) < 1e-6);
   assert.deepEqual(solids[0]!.steps.map((s) => s.sourceName), ["Foot", "Union"]);
   assert.equal(solids[0]!.steps[1]!.status, "ok");
 });

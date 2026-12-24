@@ -13,7 +13,7 @@ import { isSolid, runChecks } from "@gerarden-cad/geom";
 import { glbBounds, readGlbJson } from "@gerarden-cad/render";
 import { run } from "@gerarden-cad/cli";
 import { start } from "../src/beds.ts";
-import { shows } from "../src/bed-preview.ts";
+import { bedPreview, shows } from "../src/bed-preview.ts";
 
 const KEY = "a key for this test only";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-beds-"));
@@ -117,7 +117,7 @@ test("the preview is one outside skin: no part, joint, hole or hidden piece can 
     assert.deepEqual([...hidden].sort(), (b === "picket" ? ["ledger", "side-plate", "spine-plate"] : ["footboard.strap", "headboard.strap", "ledger", "side-plate", "spine-plate"]));
     const bytes = model(await bed(b, { size, finish: "black" }));
     const j = readGlbJson(bytes) as any;
-    assert.deepEqual(j.nodes.map((n: any) => n.name), b === "picket" ? ["slats", "steel", "bed"] : ["panels", "slats", "steel", "bed"]);
+    assert.deepEqual(j.nodes.map((n: any) => n.name), b === "picket" ? ["slats", "steel", "bed"] : ["panels", "slats", "steel", "pattern", "bed"]);
     // Every corner of the steel, in inches: none may stand where a joint or a tube wall does.
     const dv = new DataView(bytes.buffer, bytes.byteOffset), bin = 20 + dv.getUint32(12, true) + 8;
     const i = j.nodes.findIndex((n: any) => n.name === "steel"), a = j.accessors[j.meshes[i].primitives[0].attributes.POSITION], from = bin + j.bufferViews[a.bufferView].byteOffset;
@@ -132,6 +132,142 @@ test("the preview is one outside skin: no part, joint, hole or hidden piece can 
     const allowed = b === "picket" ? [0, 0.5, 1.5, 2, L - 2, L - 1.5, L - 0.5, L] : [0, 1, 2, L - 2, L - 1, L];
     assert.deepEqual([...ys].filter((y) => ![...allowed, ...slats].some((v) => Math.abs(v - y) < 0.002)), [], `${b} ${size}: corners along the bed`);
     for (const wall of [0.0598, 0.125, W - 0.125]) assert.ok(![...xs].some((x) => Math.abs(x - wall) < 0.002), `${b} ${size}: nothing at ${wall} across`);
+  }
+});
+
+type P3 = [number, number, number];
+/** The triangles of each material of a preview, in inches, the model's way round: x across, y along, z up. */
+function skin(bytes: Uint8Array): Record<string, P3[][]> {
+  const j = readGlbJson(bytes) as any, dv = new DataView(bytes.buffer, bytes.byteOffset), bin = 20 + dv.getUint32(12, true) + 8;
+  return Object.fromEntries(j.nodes.filter((n: any) => n.mesh !== undefined).map((n: any) => {
+    const p = j.meshes[n.mesh].primitives[0], [at, order] = [p.attributes.POSITION, p.indices].map((i: number) => bin + j.bufferViews[j.accessors[i].bufferView].byteOffset) as [number, number];
+    const corner = (i: number): P3 => {
+      const k = dv.getUint32(order + 4 * i, true), [x, y, z] = [0, 1, 2].map((q) => (dv.getFloat32(at + 12 * k + 4 * q, true) + n.translation[q]) / 0.0254) as P3;
+      return [x, -z, y];
+    };
+    return [n.name, Array.from({ length: j.accessors[p.indices].count / 3 }, (_, t) => [corner(3 * t), corner(3 * t + 1), corner(3 * t + 2)])];
+  }));
+}
+const edges = (tris: P3[][]) => tris.flatMap((t) => t.map((a, i) => [a, t[(i + 1) % 3]!] as const));
+const area = (tris: P3[][]) => tris.reduce((n, [a, b, c]) => {
+  const [p, q] = [b!, c!].map((e) => e.map((x, k) => x - a![k]!)) as [P3, P3];
+  return n + Math.hypot(p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]) / 2;
+}, 0);
+/** The slanted lines between boards: a line inside one board is in two of its triangles, a seam in one. */
+function seams(tris: P3[][]): { x: number; y: number; z: number; slant: number; dx: number; dz: number }[] {
+  const all = edges(tris), key = (a: P3, b: P3) => `${a} ${b}`, seen = new Set(all.map(([a, b]) => key(a, b)));
+  return all.filter(([a, b]) => Math.abs(a[0] - b[0]) > 1e-3 && Math.abs(a[2] - b[2]) > 1e-3 && !seen.has(key(b, a)))
+    .map(([a, b]) => ({ x: (a[0] + b[0]) / 2, y: a[1], z: (a[2] + b[2]) / 2, slant: Math.sign((b[0] - a[0]) * (b[2] - a[2])), dx: Math.abs(a[0] - b[0]), dz: Math.abs(a[2] - b[2]) }));
+}
+const PATTERNS = ["chevron", "diagonal"] as const;
+const platform = (size: string, grain: string, more: object = {}) => partsOf("platform", { size, finish: "black-matte", grain, ...more });
+const panelsOf = (parts: Part[]) => parts.filter((p) => p.shape === "panel");
+/** The same bed with its panels drawn plain, as the preview drew every panel before it had patterns. No bed has this grain. */
+const plain = (parts: Part[]): Part[] => parts.map((p) => (p.shape === "panel" ? { ...p, grain: "vertical" } : p));
+
+test("chevron and diagonal are one look today: boards at 45 degrees, one slant to a panel as its part says, and a pair makes one V", async () => {
+  for (const size of SIZES) {
+    const [a, b] = await Promise.all(PATTERNS.map((pattern) => bed("platform", { size, finish: "black", pattern })));
+    assert.equal(a!.json.model, b!.json.model, `${size}: as the sign-off render draws them, and as in the design the shop approved`);
+    const W = bedPicket.SIZES[size].W, made = platform(size, "chevron"), turned = made.map((p) => (p.shape === "panel" ? { ...p, mirrored: !p.mirrored } : p));
+    assert.deepEqual(model(a!), bedPreview(made), "the endpoint sends this drawing");
+    for (const [parts, v] of [[made, 1], [turned, -1]] as const) {
+      const all = seams(skin(bedPreview(parts)).pattern ?? []);
+      for (const p of panelsOf(parts)) {
+        const [x0, x1, , , z0, z1] = worldBox(p), on = all.filter((s) => s.x > x0 && s.x < x1 && s.z > z0 && s.z < z1);
+        const near = (s: typeof on[number], x: number, y: number) => on.some((t) => t.slant === s.slant && Math.abs(t.x - x) < 1e-3 && Math.abs(t.z - s.z) < 1e-3 && Math.abs(t.y - y) < 1e-3);
+        const faces = [Math.min(...on.map((s) => s.y)), Math.max(...on.map((s) => s.y))] as const;
+        assert.ok(faces[1] - faces[0] > 0.1, `${p.role}: front and back`);
+        for (const s of on) {
+          assert.ok(Math.abs(s.dx - s.dz) < 1e-3, `${p.role}: ${s.dx} across is ${s.dz} up`);
+          assert.equal(s.slant, p.mirrored ? 1 : -1, `${size} ${p.role} at ${s.x}: one slant, the part's own (R48, R20)`);
+          // Up and away from the middle of the bed on both sides of it: one V, from the foot and from the head alike.
+          assert.equal(s.slant, v * Math.sign(s.x - W / 2), `${size} ${p.role} at ${s.x}: a V, or upside down with the flags turned`);
+          for (const y of faces) assert.ok(near(s, s.x, y), `${p.role}: the board runs through, front to back`);
+          assert.ok(all.some((t) => t.slant === -s.slant && Math.abs(t.x + s.x - W) < 1e-3 && Math.abs(t.z - s.z) < 1e-3 && Math.abs(t.y - s.y) < 1e-3), `${size} ${p.role}: mirrored in the other panel`);
+        }
+      }
+    }
+  }
+});
+
+test("the pattern shows on every wood: its second tone is light or dark enough to see beside the first", () => {
+  const light = (c: number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]! + 0.05;
+  for (const panel_wood of bedPlatform.PANEL_WOODS) {
+    const of = Object.fromEntries((readGlbJson(bedPreview(platform("king", "chevron", { panel_wood }))) as any).materials.map((m: any) => [m.name, light(m.pbrMetallicRoughness.baseColorFactor)]));
+    const [a, b] = [of.panels, of.pattern].sort((x, y) => x - y);
+    assert.ok(b / a > 1.25 && b / a < 2, `${panel_wood}: ${(b / a).toFixed(2)} to 1`);
+  }
+});
+
+/** Every straight line through the bed goes in, out, in, out: nothing of the skin is missing, and nothing is there twice. */
+function closed(what: string, tris: P3[][]): void {
+  const STEP = 0.73, OFF = 0.2137; // no line on an edge
+  for (const d of [0, 1, 2]) {
+    const u = (d + 1) % 3, w = (d + 2) % 3, hits = new Map<string, [number, number][]>();
+    const turn = (p: number[], q: number[], r: number[]) => (q[u]! - p[u]!) * (r[w]! - p[w]!) - (q[w]! - p[w]!) * (r[u]! - p[u]!);
+    for (const [a, b, c] of tris as [P3, P3, P3][]) {
+      const all = turn(a, b, c);
+      if (Math.abs(all) < 1e-9) continue;
+      const range = (k: number) => [Math.min(a[k]!, b[k]!, c[k]!), Math.max(a[k]!, b[k]!, c[k]!)].map((x) => (x - OFF) / STEP) as [number, number];
+      const [u0, u1] = range(u), [w0, w1] = range(w);
+      for (let i = Math.ceil(u0); i <= u1; i++) for (let j = Math.ceil(w0); j <= w1; j++) {
+        const p = [0, 0, 0];
+        p[u] = i * STEP + OFF; p[w] = j * STEP + OFF;
+        const s = [turn(b, c, p), turn(c, a, p), turn(a, b, p)].map((x) => x / all) as P3;
+        if (s.some((x) => x < 0)) continue;
+        const key = `${i} ${j}`;
+        if (!hits.has(key)) hits.set(key, []);
+        hits.get(key)!.push([s[0] * a[d]! + s[1] * b[d]! + s[2] * c[d]!, Math.sign(all)]);
+      }
+    }
+    assert.ok(hits.size > 300, `${what}: enough lines to tell`);
+    for (const [k, h] of hits) assert.deepEqual(h.sort((a, b) => a[0] - b[0]).map((x) => x[1]), h.map((_, n) => (n % 2 ? 1 : -1)), `${what}: open at ${k}, axis ${d}`);
+  }
+}
+
+test("the pattern is only a look: the skin is as closed as it was, and all but the panels is the same to the byte", () => {
+  for (const size of SIZES) for (const grain of PATTERNS) {
+    const parts = platform(size, grain), now = skin(bedPreview(parts)), before = skin(bedPreview(plain(parts)));
+    assert.deepEqual(Object.keys(now), ["panels", "slats", "steel", "pattern"]);
+    assert.deepEqual(Object.keys(before), ["panels", "slats", "steel"]);
+    assert.deepEqual([now.slats, now.steel], [before.slats, before.steel]);
+    closed(`${size} ${grain}`, Object.values(now).flat());
+    assert.ok(Math.abs(area([...now.panels!, ...now.pattern!]) - area(before.panels!)) < 1e-2, "the boards cover the panel, no more and no less");
+    assert.ok(Math.min(...Object.values(now).flat().map((t) => area([t]))) > 1e-2, "no sliver");
+  }
+});
+
+test("the pattern gives no size of a shop part away: every size in the model that is one was there before", () => {
+  type Num = [kind: "size" | "x" | "y" | "z", inches: number]; // a length, or a place across, along or up the bed
+  const each = (list: Num[]) => [...new Map(list.filter(([, x]) => x > 0.01).map((e) => [`${e[0]} ${e[1].toFixed(4)}`, e])).values()];
+  const places = (at: number[]) => (["x", "y", "z"] as const).map((k, i): Num => [k, at[i]!]), lengths = (list: number[]) => list.map((x): Num => ["size", x]);
+  const inModel = (tris: P3[][]) => each(edges(tris).flatMap(([a, b]) => { const by = a.map((x, k) => Math.abs(x - b[k]!)); return [...lengths([...by, Math.hypot(...by)]), ...places(a)]; }));
+  const has = (list: Num[], [kind, x]: Num) => list.some(([k, y]) => k === kind && Math.abs(x - y) < 0.002);
+  for (const size of SIZES) for (const grain of PATTERNS) for (const more of [{}, { head_h: 60, foot_h: 30, rail_z: 9, head_mid_z: 14 }]) {
+    const parts = platform(size, grain, more), now = skin(bedPreview(parts)), before = inModel(Object.values(skin(bedPreview(plain(parts)))).flat());
+    // Every part, seen or hidden: its own sizes, its stock's (a panel's is one board as it is cut), and where it stands.
+    const shopNumbers = each(parts.flatMap((p) => {
+      const own = [p, STOCK.get(p.stock)!].flatMap((o) => ["w", "h", "t", "length"].map((k) => (o as unknown as Record<string, number>)[k] ?? 0));
+      if (!isSolid(p)) return lengths(own);
+      const b = worldBox(p), from = [b[0], b[2], b[4]], to = [b[1], b[3], b[5]];
+      return [...lengths([...own, ...to.map((x, k) => x - from[k]!)]), ...places(from), ...places(to)];
+    }));
+    const across = seams(now.pattern!).map((s) => (s.z - s.slant * s.x) * Math.SQRT1_2), boards = across.flatMap((x) => across.map((y) => Math.abs(x - y)));
+    const news = [...inModel([...now.panels!, ...now.pattern!]), ...each(lengths(boards.filter((x) => x < 6)))].filter((e) => !has(before, e));
+    assert.ok(news.length > 30, "the seams are there to look at");
+    assert.deepEqual(news.filter((e) => has(shopNumbers, e)), [], `${size} ${grain}`);
+  }
+});
+
+test("a phone gets it as fast as before: a bed with a pattern is no heavier than the picket bed of its size", async () => {
+  for (const size of SIZES) {
+    const picket = bedPreview(partsOf("picket", { size, finish: "black-matte" })), count = (b: Uint8Array) => Object.values(skin(b)).flat().length;
+    for (const grain of PATTERNS) {
+      const b = bedPreview(platform(size, grain));
+      assert.ok("pattern" in skin(b), `${size} ${grain}: it has one`);
+      assert.ok(b.length <= picket.length && count(b) <= count(picket), `${size} ${grain}: ${b.length} bytes, ${count(b)} triangles; the picket bed ${picket.length}, ${count(picket)}`);
+    }
   }
 });
 

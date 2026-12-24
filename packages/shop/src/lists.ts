@@ -6,6 +6,7 @@ import { csvCell } from "./csvcell.ts";
 import {
   CUT_ORDER, cutList, fraction, planSticks, sawnLength as sawn, STOCK, stickLength, toSixteenths, v,
   type CutList, type Design, type Part, type SteelLine,
+  stockWeight,
 } from "@gerarden-cad/core";
 
 // The stick plan lives in core, so the price buys the sticks this list pulls (QA M11).
@@ -97,7 +98,7 @@ export function cutListCSV(c: CutList): string {
   for (const l of c.wood) rows.push(["Wood", l.qty, l.part, l.sizeText, "", l.where]);
   for (const l of c.drawerBoxes) rows.push(["Drawer boxes", l.qty, l.size, "", "", `${l.where} (ordered by ${l.orderedBy})`]);
   for (const l of c.hardware) rows.push(["Hardware", l.qty, l.item, "", "", `${l.where} (ordered by ${l.orderedBy})`]);
-  rows.push([], ["Weight (lb)", Math.round(c.weightLb * 10) / 10]);
+  rows.push([], ["Weight (lb)", Math.round(stockWeight(c) * 10) / 10]);
   return csv(rows);
 }
 
