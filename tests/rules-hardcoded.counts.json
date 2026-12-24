@@ -59,7 +59,7 @@
 "packages/core/src/templates/bed-platform.ts":{"numbers":31,"words":3,"units":41},
 "packages/core/src/templates/blank.ts":{"numbers":0,"words":0,"units":0},
 "packages/core/src/templates/cabinet.ts":{"numbers":0,"words":0,"units":0},
-"packages/core/src/templates/case-goods.ts":{"numbers":156,"words":27,"units":219},
+"packages/core/src/templates/case-goods.ts":{"numbers":155,"words":27,"units":219},
 "packages/core/src/templates/console.ts":{"numbers":2,"words":0,"units":1},
 "packages/core/src/templates/geom.ts":{"numbers":4,"words":0,"units":0},
 "packages/core/src/templates/keyhole.ts":{"numbers":4,"words":0,"units":0},
