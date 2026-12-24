@@ -2,7 +2,7 @@
 // builds with every check passing, or it is refused in words with what works.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bar, buildDesign, intentOf, Refusal, SCHEMA } from "@gerarden-cad/core";
+import { bar, buildDesign, cabinet, intentOf, Refusal, SCHEMA, worldBox, type LinearPart } from "@gerarden-cad/core";
 import { failed, runChecks } from "../src/index.ts";
 import { makers } from "./furniture-maker.ts";
 
@@ -131,6 +131,42 @@ test("R17 goes by the rail: the appliance's gusset off its 8, a front gusset mis
   assert.match(both.join(), /Side R: centred 16\.000 back .*wanted 8\.000/);
   assert.ok(both.includes("2 on the front rail, 3 wanted"), both.join("; "));
   assert.match(r17((ps) => ps.filter((p) => !p.role.startsWith("sink."))).join(), /Side L.*on a side rail with no sink in the piece/);
+});
+
+test("a gusset on a side rail counts only beside the sink it stands clear of (review of step 2.31)", () => {
+  type Parts = ReturnType<typeof bar.build>["parts"];
+  /** A front gusset turned on to the side rail on one side, as the template places a moved one, 8-3/16 back. */
+  const onSide = (ps: Parts, from: number, side: "L" | "R"): Parts => {
+    const rail = worldBox(ps.find((p) => p.role === `side.rail.${side}.top`) as LinearPart), into = side === "L" ? 1 : -1;
+    return ps.map((p) => (p.role === `top.gusset.front.${from}` && p.shape === "sheet"
+      ? { ...p, role: `top.gusset.side.${side}.9`, place: { o: [(side === "L" ? rail[1] : rail[0]) + into * p.h, 8.1667 + (into * p.w) / 2, p.place.o[2]] as [number, number, number], x: [0, -into, 0] as [number, number, number], y: [-into, 0, 0] as [number, number, number] } }
+      : p));
+  };
+  const r17 = (template: typeof bar | typeof cabinet, p: Bar | Record<string, unknown>, from: number, side: "L" | "R") =>
+    runChecks(onSide(template.build(p).parts, from, side), intentOf({ template: template.ID, params: p })).find((x) => x.rule === "R17")!;
+  const no = (c: ReturnType<typeof r17>) => {
+    assert.equal(c.state, "FAIL", c.measured);
+    assert.match(c.parts!.join("; "), new RegExp(`on a side rail with no sink beside it.*2 on the front.*rail, 3 wanted|2 on the front.*rail, 3 wanted`));
+    assert.match(c.parts!.join("; "), /no sink beside it/);
+  };
+  const s = { w: 23, sink: { ...SINK, y: 13 }, door: { hinge: "L" } }, floor = { w: 27, appliance: { kind: "fridge", on_floor: true } };
+  // A sink only in the middle bay, a fridge at the right, then at the left.
+  const mid = (bays: object[], gusset_x: number[]) => ({ W: 85, D: 32, H: 41, back: "open", dividers: true, gusset_x, bays }) as unknown as Bar;
+  no(r17(bar, mid([{ w: 23, door: { hinge: "L" } }, s, floor], [12, 33, 56.875, 74]), 1, "L"));
+  no(r17(bar, mid([floor, s, { w: 23, door: { hinge: "L" } }], [11, 28.125, 52, 73]), 3, "R"));
+  // Two sinks, in the left and the middle bay: only the left side rail has one beside it.
+  const two = { W: 83, D: 32, H: 36, back: "open", side_panels: "mesh", dividers: true, bays: [s, s, { w: 23 }] };
+  assert.equal(r17(cabinet, two, 1, "L").state, "PASS");
+  assert.equal(r17(cabinet, two, 4, "R").state, "FAIL");
+  assert.match(r17(cabinet, two, 4, "R").parts!.join("; "), /no sink beside it.*3 on the front rail, 4 wanted/);
+  // And mirrored.
+  const right = { ...two, bays: [{ w: 23 }, s, s] };
+  assert.equal(r17(cabinet, right, 4, "R").state, "PASS");
+  assert.match(r17(cabinet, right, 1, "L").parts!.join("; "), /no sink beside it/);
+  // Two sinks, both in middle bays, a fridge at the right.
+  const inner = { W: 110, D: 32, H: 41, back: "open", dividers: true, bays: [{ w: 23 }, s, s, floor] };
+  assert.equal(r17(bar, inner, 1, "L").state, "FAIL");
+  assert.match(r17(bar, inner, 1, "L").parts!.join("; "), /no sink beside it/);
 });
 
 test("a saved move of the gusset in the way opens the design, and the overlap check judges it", () => {
