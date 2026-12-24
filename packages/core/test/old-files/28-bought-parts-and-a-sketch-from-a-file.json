@@ -1,0 +1,134 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Bought parts",
+  "version": "v1",
+  "qty": 1,
+  "template": "blank@1",
+  "overrides": [],
+  "params": {},
+  "drawn": [
+    {
+      "kind": "bought",
+      "name": "Caster",
+      "file": {
+        "name": "caster.step",
+        "sha256": "86770068954a9784f1e20b0333fddba624c2e6b03b94d7d676dd43f2f4d08dc1"
+      },
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "weight": 2.5
+    },
+    {
+      "kind": "bought",
+      "name": "Caster 2",
+      "file": {
+        "name": "caster.step",
+        "sha256": "86770068954a9784f1e20b0333fddba624c2e6b03b94d7d676dd43f2f4d08dc1"
+      },
+      "at": [
+        4,
+        0,
+        0
+      ],
+      "turn": [
+        90,
+        0,
+        0
+      ],
+      "material": "steel"
+    },
+    {
+      "kind": "sketch",
+      "name": "Bracket",
+      "plane": "front",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "points": {
+        "p1": [
+          0,
+          0
+        ],
+        "p2": [
+          4,
+          0
+        ],
+        "p3": [
+          4,
+          2
+        ],
+        "p4": [
+          0,
+          2
+        ],
+        "p5": [
+          2,
+          1
+        ]
+      },
+      "items": {
+        "l1": {
+          "line": [
+            "p1",
+            "p2"
+          ]
+        },
+        "l2": {
+          "line": [
+            "p2",
+            "p3"
+          ]
+        },
+        "l3": {
+          "line": [
+            "p3",
+            "p4"
+          ]
+        },
+        "l4": {
+          "line": [
+            "p4",
+            "p1"
+          ]
+        },
+        "o1": {
+          "circle": "p5",
+          "d": 1
+        }
+      },
+      "locks": {
+        "k1": {
+          "fixed": "p1"
+        },
+        "k2": {
+          "fixed": "p2"
+        },
+        "k3": {
+          "fixed": "p3"
+        },
+        "k4": {
+          "fixed": "p4"
+        },
+        "k5": {
+          "fixed": "p5"
+        },
+        "k6": {
+          "size": "o1",
+          "value": 1
+        }
+      },
+      "file": {
+        "name": "bracket.dxf",
+        "sha256": "bf124b8ced273ce212be8182259a72ad8f43dab9398242e5ad5cdf80ad26f831",
+        "unit": "mm"
+      }
+    }
+  ]
+}
