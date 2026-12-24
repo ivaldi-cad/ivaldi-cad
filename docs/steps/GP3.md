@@ -1,22 +1,26 @@
 # GP3 Fewer test minutes a run
 
-- **State:** to do
+- **State:** done
 - **Parent:** GP
 - **Added:** 2026-12-24
+- **Finished:** 2026-12-24
 - **When done:** A change is tested in fewer minutes, and nothing goes untested.
 - **Proof:** The same tests pass on the same commit before and after, with the billed minutes side by side. A change to words alone skips the browser and render tests, and a test proves that a change to code never does. The merge run on main always runs everything.
 - **Size:** medium
 - **Waits for:** 2.17, 2.18
 - **Lane:** Commands
-- **Files:** `.github/workflows/test.yml`, `tools/test.mjs`, `tools/test-run.mjs`, `tools/test-weights.json`
+- **Files:** `.github/workflows/test.yml`, `tools/test.mjs`, `tools/test-run.mjs`, `tools/test-weights.json`, `packages/solver/test/errors.e55.test.ts`, `packages/app/test/errors.e55-drag.browser.test.ts`, `tools/changed.mjs`, `tools/roadmap.mjs`, `.github/workflows/windows-desktop.yml`, their tests
 - **Builds:** Worker
 - **Checks:** Senior Developer
 - **From:** Dave, 24 Dec 2026: "Let's make a clear switch to private on the roadmap"
 - **Jobs:**
-  - [ ] Measure where the minutes go: setup, render, browser, the rest
-  - [ ] Skip only what a change cannot touch
-  - [ ] Fewer, fuller jobs: every job is rounded up to a whole minute
-  - [ ] The Windows workflow skips drafts and documents too, and a run on main or in the merge queue is never dropped (found while building GP3a)
-  - [ ] One required check in place of twelve, so a change to documents does not wait for twelve machines (found while building GP3a)
-  - [ ] CLAUDE.md says: mark a pull request ready to run every test; a draft runs only the light ones (found while building GP3a)
-  - [ ] `tools/changed.mjs` run by hand cuts the local history of main short (`git fetch --depth=1`). Only GitHub may do that; by hand it compares with the main that is there (found 24 Dec 2026)
+  - [x] Measure where the minutes go: setup, render, browser, the rest
+  - [x] Skip only what a change cannot touch. The lead's choice, 24 Dec 2026: a document that only light tests read (this plan, the decisions) runs just the light tests, because those always run and no skipped test may depend on what changed. A file not on the list, or a document changed together with one, runs everything, and so does the merge run
+  - [x] Fewer, fuller jobs: every job is rounded up to a whole minute
+  - [x] The Windows workflow skips drafts and documents too, and a run on main or in the merge queue is never dropped (found while building GP3a)
+  - [x] One required check in place of twelve, so a change to documents does not wait for twelve machines (found while building GP3a)
+  - [x] CLAUDE.md says: mark a pull request ready to run every test; a draft runs only the light ones (found while building GP3a)
+  - [x] `tools/changed.mjs` run by hand cuts the local history of main short (`git fetch --depth=1`). Only GitHub may do that; by hand it compares with the main that is there (found 24 Dec 2026)
+  - [x] A push to main does not run the tests again when the merge run of that exact commit passed them all; a direct push runs everything (the lead saw it in the merge line, 24 Dec 2026)
+  - [x] The Windows update check fits its 15 minutes without a raised limit (the lead saw one run stopped by it, 24 Dec 2026)
+  - [x] The E55 drag test counts a frame against a fixed piece of work on the same machine, as slow machines failed it by the clock and stopped other people's merges (the lead, 24 Dec 2026)

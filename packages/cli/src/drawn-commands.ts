@@ -3,7 +3,7 @@
 // saveVersion is the save (the same as "ivaldi set": one save at a time for a job, a new version, who and why recorded).
 import fs from "node:fs";
 import path from "node:path";
-import { canMove, checkKept, parseInches, readSizeText, rectFrame, Refusal, walk, type Design, type DrawnStep, type RectFrame } from "@gerarden-cad/core";
+import { canMove, checkKept, typedSize, rectFrame, Refusal, walk, type Design, type DrawnStep, type RectFrame } from "@gerarden-cad/core";
 import { COMMANDS } from "./guide.ts";
 import { readDesign, saveVersion, solvedDrawing, type Answer } from "./index.ts";
 
@@ -39,12 +39,7 @@ const ROWS: Record<string, { key: string; keys: string[]; optional: number; type
 /** A size as typed: a number, or a formula with named sizes, kept as typed so it follows them (E16). */
 function size(label: string, text: string): number | string {
   if (!text.trim()) throw new Refusal(`${label} is empty. ${SIZE_HINT}`);
-  // Four places is the most the program shows (decimal()), so more would be saved as something nobody sees.
-  if (/\.\d{5}/.test(text)) throw new Refusal(`${label}${text} has too many decimal places. Type at most four, such as 12.1235, or a fraction such as 12-1/8.`); // CAD: an example of the typing, not a shop size
-  let n: number | string;
-  try { n = parseInches(text); } catch { n = readSizeText(text); } // not a plain length: a formula
-  if (typeof n === "number" && !Number.isFinite(n)) throw new Refusal(`${label}${text} is not a size. ${SIZE_HINT}`);
-  return n;
+  return typedSize(text, label);
 }
 
 function point(key: string, text: string): (number | string)[] {
@@ -87,10 +82,10 @@ function settings(words: string[]): [string, string][] {
 /** Each --hole, --slot, --notch or --corner as the design file holds it. */
 function rows(flag: string, typed: string[]): Fields[] {
   const info = ROWS[flag]!;
-  return typed.map((text) => {
+  return typed.map((text, index) => {
     const parts = text.split(",").map((p) => p.trim());
     if (parts.length > info.keys.length || parts.length < info.keys.length - info.optional) throw new Refusal(`${flag} is ${info.typed}, not "${text}".`);
-    const row: Fields = Object.fromEntries(parts.map((p, i) => [info.keys[i]!, info.keys[i] === "edge" ? p : size(`${flag} `, p)]));
+    const row: Fields = Object.fromEntries(parts.map((p, i) => [info.keys[i]!, info.keys[i] === "edge" ? p : size(`${flag} ${index + 1} ${info.keys[i] === "d" ? "diameter" : info.keys[i]}=`, p)]));
     // A slot with no radius given has round ends, as the form on screen starts one.
     if (flag === "--slot" && row.r === undefined) {
       const { w, h } = row;
