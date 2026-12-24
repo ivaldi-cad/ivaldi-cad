@@ -214,7 +214,7 @@ function legTableInfo(): TemplateInfo {
     top_wood: { kind: "choice", about: "The top's wood, a butcher block; a wood shelf is the same", allowed: t.TOP_WOODS },
     top_t: { kind: "inches", about: "The top's thickness", allowed: [] },
     lower: { kind: "choice", about: "The lower level", allowed: t.LOWERS },
-    low_z: { kind: "inches", about: "The low frame's bottom off the floor (Day: 1-1/2)", allowed: [] },
+    low_z: { kind: "inches", about: "The low frame's bottom off the floor (1-1/2 on an earlier table)", allowed: [] },
     stretcher_z: { kind: "inches", about: "The spine stretcher's bottom off the floor (6)", allowed: [] },
     finish: { kind: "choice", about: "Steel finish (raw HRPO with Permalac satin, R5, by default)", allowed: t.FINISHES },
     color: { kind: "text", about: "The powder coat's colour by name (for example red), with finish powder-coat", allowed: [] },
@@ -227,7 +227,7 @@ function legTableInfo(): TemplateInfo {
   });
   return {
     id: t.ID, title: "Coffee, end or sofa table",
-    about: "Tables on legs: 2x2 legs under a 2x1 frame on edge mitred 45/45, a butcher block top 1 in over all round on 11 ga gussets; a wood or 16 ga shelf in a low frame, or a 2x2 spine stretcher. Coffee 48 x 24 x 18 with a shelf (Day), end 24 x 24 x 21-1/2 (Client E), sofa 120 x 16 x 35 with a cross rail and a spine stretcher (Kent). The defaults by size are by kind. A shop drawing set; no customer approval set yet.",
+    about: "Tables on legs: 2x2 legs under a 2x1 frame on edge mitred 45/45, a butcher block top 1 in over all round on 11 ga gussets; a wood or 16 ga shelf in a low frame, or a 2x2 spine stretcher. Coffee 48 x 24 x 18 with a shelf, end 24 x 24 x 21-1/2, sofa 120 x 16 x 35 with a cross rail and a spine stretcher. The defaults by size are by kind. A shop drawing set; no customer approval set yet.",
     sizes: {}, params,
   };
 }
