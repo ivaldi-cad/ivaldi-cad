@@ -70,13 +70,14 @@ export async function launch({ port = Number(process.env.PORT ?? 5178), open = t
   let server = null;
   try {
     server = await start(port, { data: dataIdentity?.canonical ?? data, backup: backupIdentity?.canonical ?? backup }, (req, res) => {
-      const actualPort = record.server?.address()?.port;
-      if (handleProof(req, res, record.ready ? record.publication : null, actualPort, () =>
-        record.server.listening && listeners.get(actualPort) === record ? liveRoots() : null)) return true;
-      if (record.ready) return false;
-      res.writeHead(503, { "Content-Length": 0, Connection: "close", ...STARTING });
-      res.end();
-      return true;
+      if (!record.ready) {
+        res.writeHead(503, { "Content-Length": 0, Connection: "close", ...STARTING });
+        res.end();
+        return true;
+      }
+      const actualPort = record.server.address()?.port;
+      return handleProof(req, res, record.publication, actualPort, () =>
+        record.server.listening && listeners.get(actualPort) === record ? liveRoots() : null);
     });
   } catch (e) {
     if (e?.code !== "EADDRINUSE") throw e;
