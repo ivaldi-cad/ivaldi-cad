@@ -115,13 +115,21 @@ const SIZE_KEYS = new Set(["gusset_x", "gusset_y", "shelves", "wood_shelves", "r
  * is ("bays 2 w="). A fraction or a sum is written in quotes. Undefined when the text is not JSON.
  */
 export function typedList(text: string, name: string): unknown {
-  // A number with too many places is quoted before it is read, so it is refused as it was typed.
-  const quoted = text.replace(/("(?:\\.|[^"\\])*")|-?\d+\.\d{5,}/g, (all, string) => string ?? `"${all}"`);
+  // Use number positions as placeholders so only sizes see the literal spelling.
+  // Quoted strings and numeric counts must keep their original JSON types.
+  const literals: string[] = [];
+  const indexed = text.replace(/("(?:\\.|[^"\\])*")|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+    (all, string) => string ?? String(literals.push(all) - 1));
   let value: unknown;
-  try { value = JSON.parse(quoted); } catch { return undefined; }
+  try { value = JSON.parse(indexed); } catch { return undefined; }
   const walk = (v: unknown, key: string, where: string): unknown => {
     if (Array.isArray(v)) return v.map((x, i) => walk(x, key, `${where} ${i + 1}`));
     if (typeof v === "object" && v !== null) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k, `${where} ${k}`)]));
+    if (typeof v === "number") {
+      const literal = literals[v]!;
+      if (!SIZE_KEYS.has(key)) return Number(literal);
+      v = literal;
+    }
     if (!SIZE_KEYS.has(key) || (typeof v !== "number" && typeof v !== "string")) return v;
     try { return typedSize(String(v), `${where}=`); }
     catch (e) { throw e instanceof PrecisionRefusal ? e : new Refusal(`${where}=${v} is not a size. Type a number or fraction in inches.`); }

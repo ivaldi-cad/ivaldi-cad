@@ -28,3 +28,8 @@ test("Part of E16: each size in a list or a group follows the rule and is named"
     ["lights", '{"runs": ["top", 31.0598]}'], ["bays", '[{"w": "W / 3", "cord_hole": true}]']] as const) assert.deepEqual(read(text, name), JSON.parse(text));
   assert.equal(read("[1,", "shelves"), undefined);
 });
+
+test("Only sizes preserve the typed decimal places in a settings group", () => {
+  assert.deepEqual(units.typedList('{"face":6.5,"drawers":2.00000}', "drawer_row"), { face: 6.5, drawers: 2 });
+  assert.deepEqual(units.typedList('{"face":6.5,"drawers":"2.00000"}', "drawer_row"), { face: 6.5, drawers: "2.00000" });
+});
