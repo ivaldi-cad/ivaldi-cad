@@ -120,7 +120,7 @@ export function Side({ c }: { c: Ctx }) {
           {base && tab === "params" && <Params info={info} params={base.params ?? {}}
             draft={draft} setDraft={setDraft} refused={refused} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave} form={form} setForm={setForm}
             others={(drawnChanged ? 1 : 0) + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0) + (sizesChanged ? 1 : 0)} onUndo={undoAll} />}
-          {base && tab === "params" && shownDesign && <SizesTable design={shownDesign as Design} onChange={(n) => { setSizesDraft(n.sizes ?? []); if (n.drawn !== shownDesign.drawn) setDrawnDraft((n.drawn ?? []) as Drawn[]); }} />}
+          {base && tab === "params" && shownDesign && <SizesTable design={shownDesign as Design} onChange={(n) => { /* a rename rewrites settings too */ setDraft(Object.fromEntries(Object.entries(n.params).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(base.params?.[k])))); setSizesDraft(n.sizes ?? []); if (n.drawn !== shownDesign.drawn) setDrawnDraft((n.drawn ?? []) as Drawn[]); }} />}
           {tab === "sketch" && starting && <form class="sketch new-scratch" aria-label="New design from scratch" onSubmit={(e) => { e.preventDefault(); void startScratch(starting); }}>
             <p class="hint">A design with no template under it: every part is drawn. Who is it for, and what is it?</p>
             <table class="props"><tbody>
