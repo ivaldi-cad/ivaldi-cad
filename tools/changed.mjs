@@ -11,8 +11,9 @@ import { UNKNOWN_WEIGHT } from "./test-run.mjs";
 const ROOT = path.resolve(import.meta.dirname, "..");
 
 // The documents that are safe: only light tests read them (tests/changed.test.mjs holds that). A file not named here
-// is code. docs/roadmap-assets is left out: tools/compare-renders.mjs, which a heavy test runs, prints a logo from it.
-const DOCUMENT = /^((CLAUDE|DECISIONS|HANDOFF|PLAN|PROOF|SETUP|STATUS|THIRD_PARTY)\.md|docs\/(?!roadmap-assets\/).+\.(md|html|pdf|png|jpg|svg))$/;
+// is code. Left out: THIRD_PARTY.md, which the Windows installer packs (packages/desktop/package-windows.mjs), and
+// docs/roadmap-assets: tools/compare-renders.mjs, which a heavy test runs, prints a logo from it.
+const DOCUMENT = /^((CLAUDE|DECISIONS|HANDOFF|PLAN|PROOF|SETUP|STATUS)\.md|docs\/(?!roadmap-assets\/).+\.(md|html|pdf|png|jpg|svg))$/;
 export const isDocument = (file) => DOCUMENT.test(file);
 
 /**

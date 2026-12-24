@@ -12,12 +12,12 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const pr = (files, draft = false) => decide({ event: "pull_request", draft, files });
 
 test("documents only is docs, draft or not; one other file makes it code", () => {
-  const docs = ["PLAN.md", "THIRD_PARTY.md", "docs/steps/2.1.md", "docs/roadmap.html", "docs/Ivaldi CAD Roadmap.pdf"];
+  const docs = ["PLAN.md", "docs/steps/2.1.md", "docs/roadmap.html", "docs/Ivaldi CAD Roadmap.pdf"];
   assert.equal(pr(docs), "docs");
   assert.equal(pr(docs, true), "docs");
   assert.equal(decide({ event: "merge_group", files: docs }), "docs");
   for (const f of ["packages/core/src/bed.ts", "package.json", ".github/workflows/test.yml", "tools/test.mjs", "tests/fixtures/d2/README.md", "docs/history/ui-options/a.mjs", "docs/phase0/fusion-import.json",
-    "docs/roadmap-assets/gerarden-logo.png", ".claude/agents/a.md", "README.md", "packages/PLAN.md", "docs", "xdocs/a.md", "docs/a.md\n.ts", "new-thing"]) {
+    "docs/roadmap-assets/gerarden-logo.png", ".claude/agents/a.md", "README.md", "THIRD_PARTY.md", "packages/PLAN.md", "docs", "xdocs/a.md", "docs/a.md\n.ts", "new-thing"]) {
     assert.equal(pr([...docs, f]), "all", f);
     assert.equal(decide({ event: "merge_group", draft: true, files: [...docs, f] }), "all", `the queue always runs every test: ${f}`);
     assert.equal(pr([f], true), "quick", f);
