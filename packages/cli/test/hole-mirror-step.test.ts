@@ -33,16 +33,16 @@ test("STEP replay of saved Hole Mirror revisions preserves an equal-volume bore 
   const blank = { kind: "extrude", name, sketch: profile.name, distance: 0.75 };
   const seed = T.circle(front("Seed"), [2.25, 1.5], [2.625, 1.5]).sketch;
   const hole = { kind: "hole", name: "Drill", sketch: seed.name, into: name, depth: "through" };
-  const save = (from: Design, drawn: unknown, why: string, first = false) => {
-    const result = saveVersion(from, {}, { by: "Test", why }, { folder: data, first }, drawn);
+  const save = async (from: Design, drawn: unknown, why: string, first = false) => {
+    const result = await saveVersion(from, {}, { by: "Test", why }, { folder: data, first }, drawn);
     assert.equal(result.exit, 0, result.text);
     assert.equal(typeof result.json.file, "string");
     const file = result.json.file as string;
     return { file, design: readDesign(file), bytes: fs.readFileSync(file) };
   };
-  const v1 = save(source, [profile, blank, seed, { ...hole, mirror: { axis: "y", at: 3 } }], "Make a pair of bores", true);
+  const v1 = await save(source, [profile, blank, seed, { ...hole, mirror: { axis: "y", at: 3 } }], "Make a pair of bores", true);
   assert.ok(v1.design.drawn);
-  const v2 = save(v1.design, [...v1.design.drawn.slice(0, -1), { ...hole, mirror: { axis: "y", at: 3.5 } }], "Move the mirror line");
+  const v2 = await save(v1.design, [...v1.design.drawn.slice(0, -1), { ...hole, mirror: { axis: "y", at: 3.5 } }], "Move the mirror line");
   assert.deepEqual(v2.design, {
     ...v1.design, version: "v2", drawn: [...v1.design.drawn.slice(0, -1), { ...hole, mirror: { axis: "y", at: 3.5 } }],
   });

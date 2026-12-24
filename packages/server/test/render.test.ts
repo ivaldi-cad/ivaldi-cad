@@ -32,7 +32,7 @@ const ask = (o: unknown, headers: Record<string, string> = {}) =>
 
 test("Render makes a saved version's approval pictures in the data folder, and the app can show each one", async () => {
   const coffee = designs().find((d) => /^Coffee table/.test(d.name))!.design;
-  cli.saveVersion(coffee as never, { lower: "none" }, { by: "Claude test", why: "No shelf" }, { folder: cli.designFolder(coffee as never) });
+  await cli.saveVersion(coffee as never, { lower: "none" }, { by: "Claude test", why: "No shelf" }, { folder: cli.designFolder(coffee as never) });
   const saved = designs().find((d) => d.saved && /Coffee table v2/.test(d.name))!;
   const r = await ask({ saved: saved.saved, view: "front" });
   const o = (await r.json()) as { ok: boolean; pictures: { view: string; file: string }[]; refusal?: string };
