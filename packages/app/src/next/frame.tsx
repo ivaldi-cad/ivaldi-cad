@@ -6,26 +6,37 @@ import type { Ctx } from "../state.tsx";
 import type { Viewer } from "../viewer.ts";
 import { Bar } from "./bar.tsx";
 import { Cube, type useTurn } from "./cube.tsx";
-import { Files } from "./files.tsx";
+import { nameOf, stop } from "./draw.ts";
+import { Files, Rescue } from "./files.tsx";
 import { Find, Help } from "./find.tsx";
 import { TABS, type Page } from "./keep.ts";
 import { layOut } from "./layout.ts";
 import { Checks, Cut, Glance, hasRules, Parts, Rules, Sizes } from "./lists.tsx";
 import { BarMenu } from "./menu.tsx";
+import { Over } from "./over.tsx";
 import { FAR, Pane } from "./panes.tsx";
 import { useScreen, type Screen } from "./screen.ts";
 import type { Go } from "./switch.ts";
 import { Timeline } from "./timeline.tsx";
+import { toolWords } from "./tool.tsx";
 import { keyOf, pressTool, tool, TOOLS } from "./tools.ts";
 import { Tree } from "./tree.tsx";
+import { Whole } from "./whole.tsx";
+
+/** What to do next with the tool in hand. */
+function next({ doing }: Screen): string {
+  if (doing?.kind === "plane") return "Pick Ground, Front or Right, or a flat face, to draw on. Arrow keys step through them.";
+  if (doing?.kind !== "sketch") return "";
+  return { line: "Click where the line starts, then each corner. Or type the place, the length and the angle.", rect: "Click one corner, then the other. Or type the place and the sizes.", circle: "Click the middle, then how far across. Or type them.", none: "Click a line to see its sizes. Finish sketch goes back to the model." }[doing.shape ?? "none"];
+}
 
 /** One line of plain words under the view: a problem first, then what was just said, then what the screen is doing. */
 function Word({ c, s }: { c: Ctx; s: Screen }) {
   const no3d = c.viewer.current && !c.viewer.current.ok ? "This browser cannot draw 3D (WebGL is off)." : "";
   const trouble = c.workerErr || c.error || c.openErr || c.buildError || no3d || (!c.preview && c.modelled.error) || (c.refused && `Not possible: ${c.refused}`);
   const doing = !c.model ? (c.listed && !c.designs.length ? "" : c.listed ? "Building the design and checking it." : "Opening the designs.") : c.building ? "Building the piece." : "";
-  const bad = s.word?.bad || (!s.word && !!trouble);
-  return <div class={bad ? "ui word bad" : "ui word"} role="status">{s.word?.text || trouble || c.news || readout(c) || doing}</div>;
+  const now = toolWords(c), bad = s.word?.bad || (!s.word && (now ? now.bad : !!trouble));
+  return <div class={bad ? "ui word bad" : "ui word"} role="status">{s.word?.text || now?.text || trouble || next(s) || c.news || readout(c) || doing}</div>;
 }
 
 function Panel({ c, s, id }: { c: Ctx; s: Screen; id: Page }) {
@@ -40,17 +51,22 @@ function Panel({ c, s, id }: { c: Ctx; s: Screen; id: Page }) {
 const MOVES = "To turn the view, drag the cube, press the arrow keys, or drag with Shift and the middle button. The middle button alone slides it. On a touch pad two fingers slide and a pinch zooms.";
 
 /** Keys an open box keeps for itself while someone types in it. */
-const BOX_KEYS = ["Home", "Ctrl+Z", "Ctrl+Y"];
+const BOX_KEYS = ["Home", "Delete", "Ctrl+Z", "Ctrl+Y"];
 const isBox = (el: HTMLElement) => /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !/^(checkbox|file)$/.test((el as HTMLInputElement).type);
 
 /** Esc lets go of one thing at a time. (Measuring and picking a face are let go of by the app itself.) */
 function letGo(c: Ctx, s: Screen) {
   if (s.pop) s.setPop(null);
+  else if (s.menu) s.setMenu(null);
   else if (c.menu) c.setMenu(null);
   else if (s.finding) s.setFinding(false);
+  else if (c.preview || s.doing?.kind === "plane" || s.doing?.kind === "spot") stop(c, s);
+  else if (s.doing?.kind === "sketch") { if (s.doing.shape) s.setDoing({ ...s.doing, shape: null, fresh: true }); s.say("Still in the sketch. Finish sketch leaves it."); }
   else if (c.measuring || c.facing) return;
   else if (s.page && document.activeElement?.closest('[data-pane="panel"]')) s.set({ page: null });
-  else if (c.selected || s.word) { c.setSelected(null); s.say(null); } else if (s.kept.help) s.set({ help: false });
+  else if (c.selected || s.step || s.word) { c.setSelected(null); s.pick({}); s.say(null); }
+  else if (s.job) s.setJob(false);
+  else if (s.kept.help) s.set({ help: false });
   else if (s.page) s.set({ page: null });
 }
 
@@ -59,7 +75,7 @@ export function Next({ c, go, lost, turn }: { c: Ctx; go: Go; lost: boolean; tur
   const { kept, held } = s, { viewer } = c;
   // The short rules panel hangs at the right edge while no other window stands there; moved, it stays where it is.
   const taken = (kept.help && !kept.at.help) || (s.page && !kept.at.panel);
-  const glance = kept.glance && hasRules(c) && (!!kept.at.glance || (s.roomy && !taken));
+  const glance = !s.job && kept.glance && hasRules(c) && (!!kept.at.glance || (s.roomy && !taken));
 
   const covered = useRef<{ viewer: Viewer | null; was: string }>({ viewer: null, was: "" });
   const place = () => {
@@ -79,6 +95,17 @@ export function Next({ c, go, lost, turn }: { c: Ctx; go: Go; lost: boolean; tur
     return () => { removeEventListener("resize", onSize); viewer.current?.setCover(null); viewer.current?.pageMouse(false); };
   }, []);
 
+  // Something picked elsewhere lets go of the face or the step that was picked before it.
+  useLayoutEffect(() => {
+    const d = c.drawn.find((x) => x.name === s.step), part = d && ("into" in d && d.into ? d.into : d.name);
+    if (s.face ? s.face.id !== c.selected : s.step && c.selected && nameOf(c, c.selected) !== part) s.pick({});
+  }, [c.selected]);
+  // Another design or version has steps of its own, so nothing in the hand goes on, and no late answer is for it (E48).
+  useEffect(() => { s.asked.current++; s.setDoing(null); s.pick({}); s.setMenu(null); }, [c.savedDrawn]);
+  // The old screen opens a new design on an empty plate, and may leave a box open that only it can draw.
+  useEffect(() => { if (s.began.current && c.plateEd) { s.began.current = false; c.setPlateEd(null); s.set({ page: null }); } }, [c.plateEd]);
+  useEffect(() => { if (c.preview && c.preview.kind !== "extrude" && c.preview.kind !== "hole") c.setPreview(null); }, []);
+
   // The left button only picks, so dragging with it says what does move the view.
   useEffect(() => {
     const view = c.host.current!;
@@ -89,9 +116,18 @@ export function Next({ c, go, lost, turn }: { c: Ctx; go: Go; lost: boolean; tur
       from = null;
       latest.current.s.say(MOVES);
     };
+    // The view has picked the part by now; the face that was clicked is this screen's own.
+    const up = (e: PointerEvent) => {
+      const { c, s } = latest.current;
+      if (e.button || !from || s.doing || c.preview || c.facing || c.measuring) return;
+      from = null;
+      const face = viewer.current?.faceAt(e.clientX, e.clientY);
+      s.pick(face ? { face } : {});
+    };
     view.addEventListener("pointerdown", down);
     view.addEventListener("pointermove", move);
-    return () => { view.removeEventListener("pointerdown", down); view.removeEventListener("pointermove", move); };
+    view.addEventListener("pointerup", up);
+    return () => { view.removeEventListener("pointerdown", down); view.removeEventListener("pointermove", move); view.removeEventListener("pointerup", up); };
   }, []);
 
   // Light or dark is worn by this screen alone: the old one keeps its own setting.
@@ -113,16 +149,19 @@ export function Next({ c, go, lost, turn }: { c: Ctx; go: Go; lost: boolean; tur
   }, []);
 
   return (
-    <div class={kept.folded ? "nx folded" : "nx"} ref={root}>
+    <div class={`nx${kept.folded ? " folded" : ""}${s.job ? " job" : ""}`} ref={root}>
       <Bar c={c} s={s} />
-      {kept.tree ? <Tree c={c} s={s} /> : <button class="ui treeback" onClick={() => s.set({ tree: true })}>Parts list</button>}
+      {s.job && <Whole c={c} s={s} />}
+      <Over c={c} s={s} />
+      <Rescue c={c} s={s} />
+      {s.job ? null : kept.tree ? <Tree c={c} s={s} /> : <button class="ui treeback" onClick={() => s.set({ tree: true })}>Parts list</button>}
       <Cube viewer={viewer} turn={turn} />
-      {s.page && <Panel c={c} s={s} id={s.page} />}
+      {s.page && !s.job && <Panel c={c} s={s} id={s.page} />}
       {kept.help && <Help c={c} s={s} />}
       {glance && <Pane s={s} id="glance" name="Shop rules" label="Shop rules, short" onClose={() => s.set({ glance: false })}><Glance c={c} s={s} /></Pane>}
       {c.listed && !c.designs.length && !c.error && <section class="ui start" aria-label="Start"><h2>Nothing here yet</h2><p>Start a design, or open one from this computer.</p><div class="btns"><button class="go" onClick={() => pressTool(tool("new"), c, s)}>New design</button><button onClick={() => s.toggle("files")}>Open</button></div></section>}
       <Word c={c} s={s} />
-      <Timeline c={c} s={s} />
+      {!s.job && <Timeline c={c} s={s} />}
       {s.finding && <Find c={c} s={s} />}
       <BarMenu c={c} s={s} />
     </div>

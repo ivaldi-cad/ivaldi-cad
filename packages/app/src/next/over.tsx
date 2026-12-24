@@ -1,0 +1,66 @@
+// What is drawn over the 3D view (step S3): it follows the camera, so it is all worked out again from the one answer the view
+// gives (page.ts). Only one thing is in the hands at a time; each has a file of its own. With nothing to show the view is not
+// followed at all, so turning a big piece costs nothing here.
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { DrawnSketch } from "@gerarden-cad/core/sketch";
+import type { Ctx } from "../state.tsx";
+import { flat, onFace, PLANES, planeSpan, startSketch, usersOf } from "./draw.ts";
+import { Line, path } from "./marks.tsx";
+import { at3, pixel, type Lens } from "./page.ts";
+import { PickBar } from "./pickbar.tsx";
+import type { Screen } from "./screen.ts";
+import { outlines } from "./shapes.ts";
+import { Sketching } from "./sketch.tsx";
+import { HoleSpot, SolidBox } from "./tool.tsx";
+
+/**
+ * The three planes to draw on, standing before the piece as the approved page has them. Arrow keys step through them. A flat
+ * face seen through a plane is the one that is taken, and lights up; the plane's own word always takes the plane.
+ */
+function Planes({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
+  const root = useRef<SVGSVGElement>(null), [hot, setHot] = useState<number | null>(null), v = c.viewer.current!, big = planeSpan(c), shape = s.doing?.kind === "plane" ? s.doing.shape : null;
+  useEffect(() => { root.current!.querySelector<SVGElement>("g")!.focus(); return () => c.hover([]); }, []);
+  const take = (i: number) => { c.setFacing(false); startSketch(c, s, PLANES[i]!.on, shape); };
+  const key = (e: KeyboardEvent, i: number) => {
+    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: 2, ArrowUp: 2 }[e.key];
+    if (by) root.current!.querySelectorAll<SVGElement>("g")[(i + by) % PLANES.length]!.focus();
+    else if (e.key === "Enter" || e.key === " ") take(i);
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+  const point = (e: MouseEvent, i: number) => { const f = v.faceAt(e.clientX, e.clientY); c.hover(f ? [f.id] : []); setHot(f ? null : i); };
+  return (
+    <svg class="over" ref={root} role="group" aria-label="Where to draw" onPointerLeave={() => { setHot(null); c.hover([]); }}>
+      {PLANES.map(({ name, on, way: [a, b] }, i) => {
+        const at = (x: number, y: number) => pixel(lens, at3(flat(on), [x * a * big, y * b * big])), [x, y] = at(WORD_AT, WORD_AT), wide = name.length * LABEL.letter + LABEL.more;
+        return <g class={hot === i ? "plane hot" : "plane"} role="button" tabindex={0} aria-label={`Draw on the ${name.toLowerCase()} plane`} onKeyDown={(e) => key(e, i)}>
+          <path d={path([at(0, 0), at(1, 0), at(1, 1), at(0, 1)], true)} onPointerMove={(e) => point(e, i)} onClick={(e) => { const f = v.faceAt(e.clientX, e.clientY); if (f) { c.setFacing(false); onFace(c, s, f, shape); } else take(i); }} />
+          <g class="lab" onPointerMove={() => { c.hover([]); setHot(i); }} onClick={() => take(i)}><rect x={x - wide / 2} y={y - LABEL.high / 2} width={wide} height={LABEL.high} /><text x={x} y={y + LABEL.drop}>{name}</text></g></g>;
+      })}
+    </svg>);
+}
+const WORD_AT = 0.71; // CAD: how far along a plane its word stands
+const LABEL = { letter: 8.5, more: 10, high: 21, drop: 5 }; // CAD: pixels of the box round a plane's word
+
+/** The sketches nothing is made from yet, and the one that is picked: they have no part to show them. */
+const bare = (c: Ctx, s: Screen): DrawnSketch[] => c.sketches.filter((k) => !k.off && (k.name === s.step || !usersOf(c, k.name).length));
+
+export function Over({ c, s }: { c: Ctx; s: Screen }) {
+  const [lens, setLens] = useState<Lens | null>(null), v = c.viewer.current;
+  const solid = c.preview?.kind === "extrude" || c.preview?.kind === "hole" ? c.preview : null, sketches = s.doing?.kind === "sketch" || s.job ? [] : bare(c, s);
+  const picks = !s.doing && !solid && !s.job && !c.menu && !s.menu && !c.measuring && !!(s.step || c.selected), busy = !s.job && !!(s.doing || solid || sketches.length || picks);
+  useEffect(() => {
+    if (!v?.ok || !busy) return setLens(null);
+    v.watch((m) => setLens({ m, w: c.host.current!.clientWidth, h: c.host.current!.clientHeight }));
+    return () => v.watch(null);
+  }, [v, busy]);
+  if (!lens || !busy) return null;
+  return <>
+    {sketches.length > 0 && <svg class="over" aria-hidden="true">{sketches.flatMap((k) => outlines(k).map((o) => <Line class={k.name === s.step ? "shape on" : "shape"} d={path(o.pts.map((p) => pixel(lens, at3(flat(k), p))), o.closed)} />))}</svg>}
+    {s.doing?.kind === "plane" && <Planes c={c} s={s} lens={lens} />}
+    {s.doing?.kind === "sketch" && <Sketching key={s.doing.name} c={c} s={s} lens={lens} />}
+    {s.doing?.kind === "spot" && <HoleSpot c={c} s={s} />}
+    {solid && <SolidBox key={c.solidDialogKey} c={c} s={s} lens={lens} step={solid} />}
+    {picks && <PickBar c={c} s={s} lens={lens} />}
+  </>;
+}

@@ -2,7 +2,7 @@
 // cannot be used just now, or says that it comes later.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { BAR, mark, tool, TOOLS } from "../src/next/tools.ts";
+import { BAR, mark, tool, TOOLS } from "./next.list.ts";
 import type { Row } from "../src/next/keep.ts";
 import { block, errors, find, frames, open, openFile, person, plate, SIZES, use } from "./next.page.ts";
 

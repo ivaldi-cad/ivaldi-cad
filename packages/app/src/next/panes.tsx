@@ -11,7 +11,7 @@ const NUDGE = 16; // CAD: pixels one arrow key moves a panel
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-NUDGE, 0], ArrowRight: [NUDGE, 0], ArrowUp: [0, -NUDGE], ArrowDown: [0, NUDGE] };
 
 /** One press, its moves and its end. The pointer is kept until it is let go, outside the window too; and a move with no button down ends it (E54). */
-function drag(e: PointerEvent, el: HTMLElement, move: (dx: number, dy: number) => void, end: () => void) {
+export function drag(e: PointerEvent, el: HTMLElement, move: (dx: number, dy: number) => void, end: () => void) {
   const from = { x: e.clientX, y: e.clientY };
   el.setPointerCapture(e.pointerId);
   const on = (m: PointerEvent) => (m.buttons ? move(m.clientX - from.x, m.clientY - from.y) : stop());

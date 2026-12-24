@@ -1,0 +1,282 @@
+// What the drawing tools do to the design (step S3): start a sketch on a plane or a face, change it through the solver, pull
+// it up, drill a hole, open a step again and let go. Every change goes into the design's own list of steps, by name, as it
+// is at that moment, so an answer that comes late never brings an old list back (E48). The boxes on the screen are in
+// sketch.tsx and tool.tsx.
+import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnStep } from "@gerarden-cad/core/drawn";
+import { planeFrame, type SketchPlane } from "@gerarden-cad/core/drawn";
+import { Refusal } from "@gerarden-cad/core/design";
+import type { DrawnSketch } from "@gerarden-cad/core/sketch";
+import { sketchOnFace } from "@gerarden-cad/core/sketch-face";
+import { addLock, newSketch } from "@gerarden-cad/core/sketch-tools";
+import { nextSketchName, solve } from "../sketcher.tsx";
+import { solidResult } from "../solids/solids.tsx";
+import type { Ctx } from "../state.tsx";
+import type { FaceHit, View } from "../viewer.ts";
+import { at3, onFlat, type Flat, type P2, type P3 } from "./page.ts";
+import type { Screen } from "./screen.ts";
+import { hangsWith, looseLocks, outlines, withShape, without, type Shape } from "./shapes.ts";
+import type { OldPlace } from "./switch.ts";
+
+export type Pull = DrawnExtrude | DrawnHoleStep;
+/** Where a sketch goes: its plane, its zero, and whether out is toward whoever looks at that plane. */
+export interface On { plane: SketchPlane; at: P3; toward?: boolean | undefined }
+/** way: which way across and up each one is shown from zero, so that together they stand before the piece. */
+export const PLANES: { name: string; on: On; way: P2 }[] = [
+  { name: "Ground", on: { plane: "top", at: [0, 0, 0], toward: true }, way: [1, -1] }, { name: "Front", on: { plane: "front", at: [0, 0, 0], toward: true }, way: [1, 1] }, { name: "Right", on: { plane: "side", at: [0, 0, 0], toward: true }, way: [-1, 1] },
+];
+const PAGE = { least: 6, share: 0.8 }; // CAD: a plane is shown at least 6 inches wide, or most of the piece's longest side
+/** How wide the planes to draw on are shown, in inches. */
+export function planeSpan(c: Ctx): number { const b = c.viewer.current?.bounds(); return Math.max(PAGE.least, ...(b ? [0, 1, 2].map((i) => (b[2 * i + 1]! - b[2 * i]!) * PAGE.share) : [])); }
+
+export const steps = (c: Ctx) => c.drawn as DrawnStep[];
+export const sketchOf = (c: Ctx, name: string) => c.sketches.find((k) => k.name === name);
+/** A sketch's page in the model, and the way that points at whoever looks at its plane. */
+export function flat(k: On): Flat & { n: P3 } {
+  const { x: [a, b, c], y: [d, e, f] } = planeFrame(k.plane, k.at, 0);
+  return { o: k.at, u: [a, b, c], v: [d, e, f], n: [b * f - c * e, c * d - a * f, a * e - b * d] };
+}
+/** The way out of what the sketch is drawn on, as an extrude says it, and the way in. */
+export const outOf = (k: DrawnSketch) => (k.toward ? "toward" : "away") as "toward" | "away";
+export const into = (k: DrawnSketch) => (k.toward ? "away" : "toward") as "toward" | "away";
+export const usersOf = (c: Ctx, name: string) => steps(c).filter((d) => ("sketch" in d && d.sketch === name) || ("into" in d && d.into === name) || ("tool" in d && d.tool === name) || ("plate" in d && d.plate === name));
+
+/** Puts a sketch in the place of the one of its name, or takes it out (null). */
+function swap(c: Ctx, name: string, now: DrawnSketch | null): void {
+  c.setDrawnDraft((cur) => { const list = (cur ?? c.savedDrawn) as DrawnStep[], same = (d: DrawnStep) => d.kind === "sketch" && d.name === name; return (now ? list.map((d) => (same(d) ? now : d)) : list.filter((d) => !same(d))) as Drawn[]; });
+}
+/** A new step goes in at the timeline's marker, or at the end. */
+const add = (c: Ctx, step: DrawnStep) => c.setDrawnDraft(steps(c).toSpliced(c.rolled ?? c.drawn.length, 0, step) as Drawn[]);
+const stepName = (c: Ctx, word: string) => { let n = 1; while (steps(c).some((d) => d.name.toLowerCase() === `${word} ${n}`.toLowerCase())) n++; return `${word} ${n}`; };
+
+/** What the server says of a sketch that cannot be as asked, in one sentence. */
+const refusal = (a: Exclude<Awaited<ReturnType<typeof solve>>, string>) => `That size does not fit the others, so nothing changed. ${a.message}`;
+/**
+ * A sketch changed by hand or by a typed size. It shows at once; the solver then moves what has to move, and a size that
+ * fights the others is taken back and said. Only the newest ask is listened to.
+ */
+export async function change(c: Ctx, s: Screen, was: DrawnSketch, now: DrawnSketch): Promise<void> {
+  const ask = ++s.asked.current;
+  if (s.good.current?.name !== was.name) s.good.current = was;
+  swap(c, was.name, now);
+  const a = await solve(now);
+  if (ask !== s.asked.current) return;
+  const bad = typeof a === "string" ? a : a.status !== "solved" ? refusal(a) : "";
+  if (bad || typeof a === "string") { swap(c, was.name, s.good.current); s.say(bad, true); return; }
+  s.good.current = a.sketch;
+  s.say(null);
+  swap(c, was.name, a.sketch);
+  s.setDoing((d) => (d?.kind === "sketch" && d.name === was.name ? { ...d, dof: a.dof, loose: a.loose } : d));
+}
+/** A change that a rule of the sketch itself refuses says so, and changes nothing. */
+export function tryTo(s: Screen, make: () => void): void {
+  try { make(); } catch (e) { if (!(e instanceof Refusal)) throw e; s.say(e.message, true); }
+}
+
+/** Every size that is still loose is fixed as it stands. shortcut: one question to the solver for each, ask once for all when a sketch has hundreds. */
+export async function fixSizes(c: Ctx, s: Screen): Promise<void> {
+  const k = s.doing?.kind === "sketch" ? sketchOf(c, s.doing.name) : undefined;
+  if (!k) return;
+  const ask = ++s.asked.current, first = await solve(k);
+  if (typeof first === "string" || first.status !== "solved") return s.say(typeof first === "string" ? first : refusal(first), true);
+  let now = first.sketch, dof = first.dof ?? 0, n = 0;
+  for (const lock of looseLocks(now)) {
+    if (!dof) break;
+    const next = addLock(now, lock).sketch, a = await solve(next);
+    if (ask !== s.asked.current) return;
+    if (typeof a !== "string" && a.status === "solved" && (a.dof ?? dof) < dof) { now = a.sketch; dof = a.dof!; n++; }
+  }
+  s.good.current = now;
+  swap(c, k.name, now);
+  s.setDoing((d) => (d?.kind === "sketch" && d.name === k.name ? { ...d, dof, loose: [] } : d));
+  s.say(!n ? "Every size is set already." : dof ? `${n} fixed. ${dof} can still move.` : "Every size is set, as it stands.");
+}
+
+const EMPTY: [P2, P2] = [[-3, -2], [9, 6]]; // CAD: the part of an empty page that is looked at, in inches
+/** Looks straight at a sketch, from outside what it is drawn on. */
+export function lookAt(c: Ctx, k: On & Partial<DrawnSketch>): void {
+  const v = c.viewer.current, piece = v?.bounds(), page = flat(k), drawn = k.items ? outlines(k as DrawnSketch).flatMap((o) => o.pts) : [];
+  const places = [...(piece ? [[piece[0], piece[2], piece[4]], [piece[1], piece[3], piece[5]]] : []), ...(piece && drawn.length ? drawn : drawn.length ? [...drawn] : piece ? [] : EMPTY).map((p) => at3(page, p))]; // CAD: a box is x0 x1 y0 y1 z0 z1
+  const box = [0, 1, 2].flatMap((i) => [Math.min(...places.map((p) => p[i]!)), Math.max(...places.map((p) => p[i]!))]);
+  // Drawn on the far side of a part, it is seen from there: from its own plane's side the part would stand before it.
+  const i = page.n.findIndex(Boolean), hidden = !k.toward && c.solids.some((p) => { const b = v?.bounds(p.id); return b && Math.abs(b[2 * i + (page.n[i]! > 0 ? 0 : 1)]! - k.at[i]!) < NEAR; });
+  const [front, back] = ({ top: ["top", "bottom"], front: ["front", "back"], side: ["right", "left"] } as const)[k.plane];
+  v?.view((hidden ? back : front) as View, box as never);
+}
+const NEAR = 1e-3; // CAD: inches a face may stand off a plane and still be on it
+
+export function startSketch(c: Ctx, s: Screen, on: On, shape: Shape | null): void {
+  const k = newSketch(nextSketchName(c.drawn.map((d) => d.name)), on.plane, on.at, on.toward);
+  s.asked.current++; s.good.current = k;
+  c.setTab("part"); // the old screen's own sketch panel asks the solver too, and two of them would answer each other
+  add(c, k);
+  open(c, s, k, shape, true);
+}
+function open(c: Ctx, s: Screen, k: DrawnSketch, shape: Shape | null, fresh: boolean): void {
+  c.setSelected(null); s.pick({});
+  s.set({ row: "Sketch" });
+  s.setDoing({ kind: "sketch", name: k.name, shape, dof: fresh ? 0 : null, loose: [], fresh });
+  s.say(null);
+  lookAt(c, k);
+}
+/** Draw with a tool: in the sketch that is open, else in a new one, where the hand says. */
+export function drawWith(c: Ctx, s: Screen, shape: Shape | null): void {
+  if (shape && s.doing?.kind === "sketch") { s.setDoing({ ...s.doing, shape: s.doing.shape === shape ? null : shape }); return; }
+  const face = s.face;
+  stop(c, s);
+  if (face) return onFace(c, s, face, shape);
+  if (!c.solids.length && shape) return startSketch(c, s, PLANES[0]!.on, shape);
+  s.setDoing({ kind: "plane", shape });
+  const w = planeSpan(c), b = c.viewer.current?.bounds() ?? [0, 0, 0, 0, 0, 0];
+  c.viewer.current?.view("iso", [Math.min(0, b[0]!), Math.max(w, b[1]!), Math.min(-w, b[2]!), Math.max(0, b[3]!), Math.min(0, b[4]!), Math.max(w, b[5]!)]); // CAD: a box is x0 x1 y0 y1 z0 z1
+  askFace(c, (f) => onFace(c, s, f, shape));
+}
+export function onFace(c: Ctx, s: Screen, f: FaceHit, shape: Shape | null): void {
+  tryTo(s, () => { const { plane, at, toward } = sketchOnFace(f, nameOf(c, f.id)); startSketch(c, s, { plane, at, toward }, shape); });
+}
+export const nameOf = (c: Ctx, id: string) => { const p = c.solids.find((x) => x.id === id); return p ? ("where" in p && p.role.startsWith("drawn.") ? p.where : p.name) : id; };
+/** The next click on a face goes to this tool. */
+function askFace(c: Ctx, then: (f: FaceHit) => void): void {
+  c.setMeasuring(false);
+  c.faceThen.current = then as never;
+  c.setFacing(true);
+}
+
+/** Leaves the sketch. One with nothing in it goes; the view turns back to the corner. */
+export function finish(c: Ctx, s: Screen): string | null {
+  if (s.doing?.kind !== "sketch") return null;
+  const k = sketchOf(c, s.doing.name), kept = k && Object.keys(k.items).length > 0;
+  if (k && !kept) swap(c, k.name, null);
+  s.setDoing(null); s.set({ row: "Solid" }); s.say(null);
+  c.viewer.current?.view("iso", c.viewer.current.bounds() || !kept ? undefined : boundsOf(k));
+  if (kept) s.pick({ step: k.name });
+  return kept ? k.name : null;
+}
+function boundsOf(k: DrawnSketch) {
+  const p = outlines(k).flatMap((o) => o.pts).map((q) => at3(flat(k), q));
+  return [0, 1, 2].flatMap((i) => [Math.min(...p.map((q) => q[i]!)), Math.max(...p.map((q) => q[i]!))]) as never;
+}
+
+/** The sketch a new solid starts from: the one picked or just drawn, else the last closed one that nothing uses yet. */
+export function sketchFor(c: Ctx, s: Screen): DrawnSketch | undefined {
+  const shut = c.sketches.filter((k) => !k.off && outlines(k).some((o) => o.closed) && steps(c).indexOf(k as never) < (c.rolled ?? c.drawn.length));
+  return shut.find((k) => k.name === s.step) ?? shut.filter((k) => !usersOf(c, k.name).length).at(-1);
+}
+export function startExtrude(c: Ctx, s: Screen): void {
+  const drawn = finish(c, s), k = sketchFor(c, { ...s, step: drawn ?? s.step });
+  stop(c, s);
+  if (!k) return s.say(c.sketches.length ? "Every closed sketch is used already. Draw another, or pick one in the timeline to use it again." : "This needs a closed sketch first. Start one with New sketch.");
+  reopen(c, s, { kind: "extrude", name: stepName(c, "Extrude"), sketch: k.name, distance: 1, way: outOf(k) });
+}
+/** A step's own box beside the part. was: the sketch to go back to when it is let go of, null when the step brought it. */
+function reopen(c: Ctx, s: Screen, step: Pull, was?: DrawnSketch | null): void {
+  s.pick({}); s.say(null);
+  s.setDoing({ kind: "solid", was });
+  c.openSolid(step);
+}
+
+export const HOLE = 0.375; // CAD: the size a new hole starts at, in inches, as on the approved page
+/** Points at a face for a new hole, or drills where a face was just picked. */
+export function startHole(c: Ctx, s: Screen): void {
+  finish(c, s);
+  const face = s.face;
+  stop(c, s);
+  if (!c.solidRows.length) return s.say("This needs a solid first. Pull a sketch up with Extrude to make one.");
+  if (face && drill(c, s, face, HOLE, "through")) return;
+  askSpot(c, s);
+}
+/** The next click on a flat face is where the hole goes. */
+export function askSpot(c: Ctx, s: Screen): void {
+  s.setDoing({ kind: "spot" });
+  askFace(c, (f) => s.setDoing((now) => (now?.kind === "spot" ? { ...now, face: f } : now)));
+}
+/** A real sketch with one circle on the face, held where the click was to the nearest sixteenth, and the hole through it. */
+export function drill(c: Ctx, s: Screen, f: FaceHit, d: number, depth: number | "through"): boolean {
+  let made = false;
+  const solid = c.solidRows.find((p) => p.id === f.id);
+  if (!solid) { s.say(`${nameOf(c, f.id)} is not a solid, so this tool cannot drill it. A plate takes its holes where it is drawn, in the old screen.`, true); return false; }
+  tryTo(s, () => {
+    const on = sketchOnFace(f, solid.name), page = flat(on), off = f.point.map((n, i) => n - on.at[i]!) as P3, dot = (a: P3) => off[0] * a[0] + off[1] * a[1] + off[2] * a[2];
+    const c0: P2 = [snap(dot(page.u)), snap(dot(page.v))], k = withShape(newSketch(nextSketchName(c.drawn.map((x) => x.name)), on.plane, on.at, on.toward), "circle", c0, [c0[0] + d / 2, c0[1]], { w: true });
+    if (depth !== "through" && !on.toward) return s.say("From this side a hole can only go all the way. Drill it from the other side to stop it part way.", true);
+    add(c, k);
+    reopen(c, s, { kind: "hole", name: stepName(c, "Hole"), sketch: k.name, into: solid.name, depth }, null);
+    made = true;
+  });
+  return made;
+}
+const SIXTEENTHS = 16; // CAD: the pointer lands on a sixteenth of an inch
+export const snap = (n: number) => Math.round(n * SIXTEENTHS) / SIXTEENTHS + 0;
+export const under = (lens: Parameters<typeof onFlat>[0], k: On, at: P2): P2 => onFlat(lens, flat(k), at);
+
+/** A hole this screen can change: one circle, held by its middle and with its size set, once. */
+export function oneHole(c: Ctx, d: DrawnStep): { k: DrawnSketch; item: string; at: string } | null {
+  const k = d.kind === "hole" && !d.copies && !d.mirror ? sketchOf(c, d.sketch) : undefined, ids = Object.keys(k?.items ?? {}), i = ids.length === 1 ? k!.items[ids[0]!]! : null;
+  const locks = Object.values(k?.locks ?? {});
+  return i && "circle" in i && locks.length === 2 && locks.some((l) => l.fixed === i.circle) && locks.some((l) => l.size === ids[0]) ? { k: k!, item: ids[0]!, at: i.circle } : null;
+}
+/** The same hole at another place or size. It is held by its middle, so there is nothing for the solver to work out. */
+export function moveHole(c: Ctx, h: NonNullable<ReturnType<typeof oneHole>>, at: P2, d: number): void {
+  swap(c, h.k.name, { ...h.k, points: { ...h.k.points, [h.at]: at }, items: { [h.item]: { circle: h.at, d } }, locks: Object.fromEntries(Object.entries(h.k.locks!).map(([id, l]) => [id, l.size ? { ...l, value: d } : l])) });
+}
+
+/** Opens a step again: here when this screen knows it, else in the old screen at that step. */
+export function edit(c: Ctx, s: Screen, name: string): void {
+  const d = steps(c).find((x) => x.name === name);
+  if (!d) return;
+  finish(c, s); stop(c, s);
+  if (d.off) return s.say(`${d.name} is turned off. Turn it on first.`);
+  if (c.rolled !== undefined) c.setMarker(null);
+  if (d.kind === "sketch") { s.good.current = d; s.asked.current++; c.setTab("part"); open(c, s, d, null, false); void change(c, s, d, d); return; }
+  const hole = oneHole(c, d);
+  if (d.kind === "extrude" || hole) return reopen(c, s, d as Pull, hole?.k);
+  s.go("old", oldStep(d.name));
+}
+export const oldStep = (name: string): OldPlace => ({ press: `.timeline button[data-step=${JSON.stringify(name)}]` });
+/** In a sketch: takes out the picked shape, all that hangs together with it. */
+export function removeShape(c: Ctx, s: Screen): void {
+  const d = s.doing?.kind === "sketch" ? s.doing : null, k = d && sketchOf(c, d.name);
+  if (!d || !k) return;
+  if (!d.item || !k.items[d.item]) return s.say("Click a line of the shape first, then press Delete.");
+  s.setDoing({ ...d, item: undefined });
+  void change(c, s, k, without(k, hangsWith(k, d.item)));
+}
+/** Shows the design as it stood after this many steps, or whole again. */
+export function rollTo(c: Ctx, s: Screen, n: number): void {
+  if (c.saving) return;
+  finish(c, s); stop(c, s);
+  c.setMarker(n >= c.drawn.length ? null : Math.max(1, n));
+}
+/** Takes a step out, unless another one stands on it: there is no undo yet (step 2.16), so nothing breaks by one press. */
+export function remove(c: Ctx, s: Screen, name: string): void {
+  const d = c.drawn.find((x) => x.name === name), by = usersOf(c, name);
+  if (!d || c.saving) return;
+  if (by.length) return s.say(`${by.map((x) => x.name).join(" and ")} ${by.length > 1 ? "are" : "is"} made from ${name}. Delete ${by.length > 1 ? "those" : "that"} first, or turn ${name} off.`, true);
+  finish(c, s); stop(c, s);
+  c.takeOut(d);
+  s.pick({});
+}
+
+/** What a solid step comes to with everything else as it is: the design's steps with it in, and whether the server built it. */
+export function madeOf(c: Ctx, step: Pull): { next: DrawnStep[]; ok: boolean; wrong: string } {
+  const all = steps(c), at = all.findIndex((d) => d.kind === step.kind && d.name === step.name), before = all.findIndex((d) => d.name === c.solidBefore), m = c.modelled;
+  const next = at < 0 ? all.toSpliced(before < 0 ? all.length : before, 0, step) : all.with(at, step), got = solidResult(next, m.previewParts, step);
+  const wrong = m.pending ? "" : m.error || (got && got.status !== "ok" ? got.message || got.words : "") || (!got || !m.verifiedPreview ? "The solid modeller has not answered for this one." : "");
+  return { next, ok: !wrong && !m.pending && got?.status === "ok", wrong };
+}
+/** The solids a step could go into: the ones that stand without it. */
+export const others = (c: Ctx, step: Pull) => c.solidRows.map((p) => p.name).filter((n) => n !== step.name);
+/** The one its sketch lies on, else the last one made. */
+export function touching(c: Ctx, k: DrawnSketch, names: string[]): string | undefined {
+  const p = outlines(k).flatMap((o) => o.pts).map((q) => at3(flat(k), q));
+  return names.find((n) => { const b = c.viewer.current?.bounds(c.solidRows.find((r) => r.name === n)!.id); return b && [0, 1, 2].every((i) => Math.min(...p.map((q) => q[i]!)) <= b[2 * i + 1]! + NEAR && Math.max(...p.map((q) => q[i]!)) >= b[2 * i]! - NEAR); }) ?? names.at(-1);
+}
+
+/** Lets go of the tool in hand, and puts back what it had changed. */
+export function stop(c: Ctx, s: Screen): void {
+  if (c.facing) c.setFacing(false);
+  if (c.preview) {
+    if (s.doing?.kind === "solid" && s.doing.was !== undefined && c.preview.kind === "hole") swap(c, c.preview.sketch, s.doing.was);
+    c.setPreview(null); c.setSelected(null);
+  }
+  if (s.doing && s.doing.kind !== "sketch") s.setDoing(null);
+}

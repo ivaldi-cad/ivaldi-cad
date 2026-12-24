@@ -2,7 +2,7 @@
 // and each has its one plain line. No browser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BAR, found, keyOf, mark, SPACES, tool, TOOLS } from "../src/next/tools.ts";
+import { BAR, found, keyOf, mark, PICKS, SPACES, tool, TOOLS } from "./next.list.ts";
 import { ROWS } from "../src/next/keep.ts";
 
 test("no two tools share a key, a name or an id, and each has one plain sentence that says what it does", () => {
@@ -16,9 +16,10 @@ test("no two tools share a key, a name or an id, and each has one plain sentence
 
 test("every tool on the bar and every workspace is in the list, and each says where it works", () => {
   assert.deepEqual(Object.keys(BAR), [...ROWS]);
-  for (const id of [...Object.values(BAR).flat(2), ...SPACES.flatMap((w) => w.tool ?? [])]) assert.ok(tool(id), id);
+  for (const id of [...Object.values(BAR).flat(2), ...Object.values(PICKS).flat(), ...SPACES.flatMap((w) => w.tool ?? [])]) assert.ok(tool(id), id);
   assert.equal(mark(tool("measure")), "");
-  assert.equal(mark(tool("extrude")), "old screen");
+  assert.equal(mark(tool("extrude")), "");
+  assert.equal(mark(tool("revolve")), "old screen");
   assert.equal(mark(tool("mirror")), "later");
 });
 

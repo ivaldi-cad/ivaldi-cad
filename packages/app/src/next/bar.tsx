@@ -12,7 +12,7 @@ export const MAIN = ["Sketch", "Solid", "Sheet metal"] as const;
 export const isMain = (row: string) => (MAIN as readonly string[]).includes(row);
 
 /** What a button is for, for the pointer that rests on it. The hover card of step K2 takes this place. */
-const says = (t: Tool, m = mark(t)) => `${t.name}${t.key ? ` (${t.key.split(" ")[0]})` : ""}. ${t.line}${m === "later" ? " Comes later." : m ? " Opens in the old screen." : ""}`;
+export const says = (t: Tool, m = mark(t)) => `${t.name}${t.key ? ` (${t.key.split(" ")[0]})` : ""}. ${t.line}${m === "later" ? " Comes later." : m ? " Opens in the old screen." : ""}`;
 
 function ToolButton({ id, c, s }: { id: string; c: Ctx; s: Screen }) {
   const t = tool(id), m = mark(t), on = t.on?.(c, s);
@@ -36,7 +36,7 @@ function End({ id, c, s, menu, children }: { id: string; c: Ctx; s: Screen; menu
 }
 
 export function Bar({ c, s }: { c: Ctx; s: Screen }) {
-  const { kept } = s, name = c.design.item ? `${c.design.item} ${c.design.version ?? ""}`.trim() : "No design open";
+  const { kept, job } = s, sketch = s.doing?.kind === "sketch" ? s.doing : null, name = c.design.item ? `${c.design.item} ${c.design.version ?? ""}`.trim() : "No design open";
   return (
     <header class="ui bar">
       <h1 class="sr">Ivaldi CAD</h1>
@@ -52,8 +52,8 @@ export function Bar({ c, s }: { c: Ctx; s: Screen }) {
         </nav>
         <span class="gap" />
         <div class="switch" role="group" aria-label="View">
-          <button aria-pressed={true}>Model</button>
-          <button aria-pressed={false} data-tool="job" title={says(tool("job"))} onClick={() => pressTool(tool("job"), c, s)}>Whole job<small>later</small></button>
+          <button aria-pressed={!job} onClick={() => s.setJob(false)}>Model</button>
+          <button aria-pressed={job} data-tool="job" title={says(tool("job"))} onClick={() => { if (!job) pressTool(tool("job"), c, s); }}>Whole job</button>
         </div>
         <div class="ends">
           {["undo", "redo", "library", "find"].map((id) => <End id={id} c={c} s={s} />)}
@@ -62,12 +62,13 @@ export function Bar({ c, s }: { c: Ctx; s: Screen }) {
           <End id="fold" c={c} s={s}><Icon name={kept.folded ? "folddown" : "foldup"} /><span class="lbl">{kept.folded ? "Open" : "Fold"}</span></End>
         </div>
       </div>
-      {!kept.folded && <div class="tools" role="toolbar" aria-label="Tools">
+      {!job && (!kept.folded || sketch) && <div class={sketch ? "tools drawing" : "tools"} role="toolbar" aria-label="Tools">
         <div class="groups" role="group" aria-label="Kinds of tool">
           {MAIN.map((g) => <button aria-pressed={kept.row === g} onClick={() => s.set({ row: g })}>{g}</button>)}
           <button data-tool="more" aria-haspopup="menu" aria-expanded={s.pop === "more"} aria-pressed={!isMain(kept.row)} onClick={() => s.setPop(s.pop === "more" ? null : "more")}>{isMain(kept.row) ? "More" : kept.row}<Icon name="down" /></button>
         </div>
-        {BAR[kept.row].map((group) => <div class="grp">{group.filter((id) => s.roomy || id !== "section" || kept.row !== "Solid").map((id) => <ToolButton id={id} c={c} s={s} />)}</div>)}
+        {BAR[kept.row].map((group) => <div class="grp">{group.filter((id) => !(sketch && id === "plane") && (s.roomy || id !== "section" || kept.row !== "Solid")).map((id) => <ToolButton id={id} c={c} s={s} />)}</div>)}
+        {sketch && <><span class="gap" /><span class={sketch.dof === 0 ? "st pass" : "st loose"} role="status">{sketch.dof === 0 ? "Sizes set" : sketch.dof ? `${sketch.dof} size${sketch.dof === 1 ? "" : "s"} loose` : ""}</span><button class="go finish" data-tool="finish" onClick={() => pressTool(tool("finish"), c, s)}><Icon name="finish" />Finish sketch</button></>}
       </div>}
     </header>
   );

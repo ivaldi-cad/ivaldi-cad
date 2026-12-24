@@ -16,8 +16,9 @@ export function inside(root: HTMLElement, el: HTMLElement, p: Place): Place {
 /** Puts the panels, the cube and the middle of the view in place, and says how much of each edge is covered. */
 export function layOut(root: HTMLElement, kept: Kept, held: Screen["held"]["current"]): NonNullable<Viewer["cover"]> {
   const W = root.clientWidth, H = root.clientHeight, m = px(root, "--m"), gap = px(root, "--gap");
-  const bar = root.querySelector<HTMLElement>(".bar")!, rule = root.querySelector<HTMLElement>(".rule")!;
-  const top = bar.offsetTop + bar.offsetHeight + gap, foot = H - rule.offsetTop + gap;
+  const bar = root.querySelector<HTMLElement>(".bar")!, rule = root.querySelector<HTMLElement>(".rule"), model = root.querySelector<HTMLElement>(".t-model"), view = root.parentElement!;
+  const top = bar.offsetTop + bar.offsetHeight + gap, foot = rule ? H - rule.offsetTop + gap : m;
+  root.style.setProperty("--top", `${top}px`);
   const cover = { left: 0, top, right: 0, bottom: foot };
   let beside = 0; // what stands beside the cube; the short rules panel hangs under it
   for (const el of root.querySelectorAll<HTMLElement>("[data-pane]")) {
@@ -32,10 +33,17 @@ export function layOut(root: HTMLElement, kept: Kept, held: Screen["held"]["curr
     cover.right = Math.max(cover.right, m + el.offsetWidth);
     if (id !== "glance") beside = m + el.offsetWidth;
   }
-  root.style.setProperty("--top", `${top}px`);
+  if (model) {
+    // The whole job: the model's tile is a window onto the same live view, and the cube stands inside it.
+    const o = root.getBoundingClientRect(), b = model.getBoundingClientRect(), head = model.firstElementChild!.getBoundingClientRect().height;
+    Object.assign(cover, { left: b.left - o.left, top: b.top - o.top, right: o.right - b.right, bottom: o.bottom - b.bottom });
+    view.style.setProperty("--window", `${cover.top}px ${cover.right}px ${cover.bottom}px ${cover.left}px`);
+    cover.top += head;
+    beside = cover.right;
+  }
+  root.style.setProperty("--cube", `${cover.top}px`);
   root.style.setProperty("--right", `${beside}px`);
-  const view = root.parentElement!;
   view.style.setProperty("--cx", `${(cover.left + W - cover.right) / 2}px`);
-  view.style.setProperty("--cy", `${(top + H - foot) / 2}px`);
+  view.style.setProperty("--cy", `${(cover.top + H - cover.bottom) / 2}px`);
   return cover;
 }

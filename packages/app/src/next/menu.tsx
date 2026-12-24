@@ -6,7 +6,8 @@ import { MORE } from "./bar.tsx";
 import { LOOKS, TABS, type Look } from "./keep.ts";
 import { px } from "./layout.ts";
 import type { Screen } from "./screen.ts";
-import { BAR, mark, tool } from "./tools.ts";
+import { rollTo } from "./draw.ts";
+import { BAR, mark, pressTool, tool } from "./tools.ts";
 
 /** checked: shown with a tick (a choice of one is a radio); null is a line between items. */
 export interface Item { label: string; more?: string; checked?: boolean; radio?: boolean; run: () => void }
@@ -61,8 +62,21 @@ export function BarMenu({ c, s }: { c: Ctx; s: Screen }) {
     { label: "Fold the top bar", checked: kept.folded, run: () => set({ folded: !kept.folded }) },
     { label: "Old screen", more: "With the design as it is", run: () => s.go("old") },
   ]} />;
+  // A step of the timeline, by the right button or the small toolbar.
+  const d = s.menu && c.drawn.find((x) => x.name === s.menu!.step), i = d ? c.drawn.indexOf(d) : -1, does = (id: string) => () => pressTool(tool(id), c, s);
+  if (d && s.menu) return <Menu key={`step ${d.name}`} title={d.name} at={s.menu} onClose={() => s.setMenu(null)} items={[
+    { label: "Edit", run: does("edit") },
+    { label: "Rename", more: "Comes later", run: () => s.say("Rename comes later. A step keeps the name it was made with.") },
+    { label: d.off ? "Turn on" : "Turn off", run: does("off") },
+    { label: "Delete", run: does("del") },
+    null,
+    { label: "Move earlier", run: () => c.changeStep(d, "earlier") },
+    { label: "Move later", run: () => c.changeStep(d, "later") },
+    null,
+    c.rolled === i + 1 ? { label: "Roll to the end", run: () => rollTo(c, s, c.drawn.length) } : { label: "Roll to here", run: () => rollTo(c, s, i + 1) },
+  ]} />;
   // A part, by the right button in the view or the parts list.
-  const p = c.menuPart, m = c.menu;
+  const m = c.menu, p = m && c.solids.find((x) => x.id === m.id);
   if (!p || !m) return null;
   return <Menu key={`part ${p.id}`} title={p.name} at={m} onClose={() => c.setMenu(null)} items={[
     { label: "Show in the cut list", run: () => { c.setSelected(p.id); if (s.page !== "cut") s.toggle("cut"); } },

@@ -1,10 +1,20 @@
 // What the new screen holds besides the design itself (step S3): what it remembers (keep.ts), and what is open right now.
 import { useEffect, useRef, useState } from "preact/hooks";
+import type { DrawnSketch } from "@gerarden-cad/core/sketch";
+import type { FaceHit } from "../viewer.ts";
 import { HOME, readKept, writeKept, type Kept, type Page, type PaneId, type Place } from "./keep.ts";
+import type { Shape } from "./shapes.ts";
 import type { Go } from "./switch.ts";
 
 const NOT_KEPT = "This browser did not keep that setting. It holds until you close the page.";
 const SAID_MS = 6000; // CAD: how long a said line stays, in milliseconds
+
+/**
+ * What the hands are on, when it is more than picking: choosing where to draw, a sketch, the spot for a hole, or a solid's box
+ * beside the part. A sketch says how many sizes are loose (dof, null until the solver has answered), what can still move, and which line of it is picked.
+ */
+export type Doing = { kind: "plane"; shape: Shape | null } | { kind: "sketch"; name: string; shape: Shape | null; dof: number | null; loose: string[]; fresh: boolean; item?: string }
+  | { kind: "spot"; face?: FaceHit } | { kind: "solid"; was?: DrawnSketch | null | undefined };
 
 /** Follows a question the page asks of the window ("is it dark", "is it wide"), and answers again when it changes. */
 export function useMedia(query: string): boolean {
@@ -23,6 +33,17 @@ export function useScreen(go: Go, lost: boolean) {
   const [pop, setPop] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
   const [word, setWord] = useState<{ text: string; bad?: boolean } | null>(() => (lost ? { text: NOT_KEPT, bad: true } : null));
+  const [doing, setDoing] = useState<Doing | null>(null);
+  /** The face or the step that is picked; a part alone is the app's own (c.selected). */
+  const [picked, pick] = useState<{ face?: FaceHit; step?: string }>({});
+  /** The menu of a step of the timeline, and where it opens. */
+  const [menu, setMenu] = useState<{ step: string; x: number; y: number } | null>(null);
+  /** The whole job side by side, instead of the model alone. */
+  const [job, setJob] = useState(false);
+  /** A new design was just asked for: the empty plate the old screen would open on it is closed here. */
+  const began = useRef(false);
+  /** The newest question asked of the solver, and the last sketch it was content with. */
+  const asked = useRef(0), good = useRef<DrawnSketch | null>(null);
   /** A panel in the hand, or the right window being widened: moved without drawing the screen again at every step. */
   const held = useRef<{ id: PaneId; place: Place } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -51,6 +72,6 @@ export function useScreen(go: Go, lost: boolean) {
   const look = kept.look === "auto" ? (dark ? "dark" : "light") : kept.look;
   /** Room for the short rules panel beside the part. */
   const roomy = useMedia("(min-width: 1500px) and (min-height: 820px)");
-  return { kept, set, page, toggle, putBack, pop, setPop, finding, setFinding, word, say, held, go, dark, look, roomy };
+  return { menu, setMenu, doing, setDoing, face: picked.face, step: picked.step, pick, job, setJob, began, asked, good, kept, set, page, toggle, putBack, pop, setPop, finding, setFinding, word, say, held, go, dark, look, roomy };
 }
 export type Screen = ReturnType<typeof useScreen>;

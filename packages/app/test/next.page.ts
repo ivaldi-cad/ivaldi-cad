@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 import type http from "node:http";
 import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "playwright";
 import { SCHEMA, sketchTools } from "@gerarden-cad/core";
-import { tool } from "../src/next/tools.ts";
+import { tool } from "./next.list.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-next-"));
 process.env.IVALDI_DATA = data;

@@ -23,7 +23,7 @@ export function Tree({ c, s }: { c: Ctx; s: Screen }) {
         <button class="eye" aria-pressed={shown} aria-label={`Show ${name}`} title={shown ? `Hide ${name}` : `Show ${name}`} onClick={() => c.setHidden(c.toggle(hidden, ids, shown))}><Icon name={shown ? "eye" : "hide"} /></button>
       </div>);
   };
-  const part = (p: Ctx["solids"][number]) => row(p.id, "where" in p && byHand(p) ? p.where : p.name, [p.id], () => c.setSelected(p.id));
+  const part = (p: Ctx["solids"][number]) => row(p.id, "where" in p && byHand(p) ? p.where : p.name, [p.id], () => { s.pick({}); c.setSelected(p.id); });
   const groups = [...new Set(solids.filter((p) => !byHand(p)).map((p) => p.assembly))];
   return (
     <Pane s={s} id="tree" name="Parts" onClose={() => s.set({ tree: false })} sum={c.cut && solids.length > 0 && <span class="sum" title={`${weightText(c.cut.weightLb, c.cut.solids)}. A hidden part is still counted and weighed.`}><span class="mono">{weightText(c.cut.weightLb)}</span> total</span>}>

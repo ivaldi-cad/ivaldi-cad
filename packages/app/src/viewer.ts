@@ -15,7 +15,7 @@ export type { Look };
 
 export type Axis = "x" | "y" | "z";
 export interface Measured { d: number; dx: number; dy: number; dz: number }
-export type View = "front" | "back" | "left" | "right" | "top" | "iso";
+export type View = "front" | "back" | "left" | "right" | "top" | "bottom" | "iso";
 export interface Shown { mesh: Mesh; look: Look; assembly: string; /** For the explode (explode.ts Item). */ walls?: Box3[] }
 /**
  * A face of a part met by the pointer (WORKLIST D1), in the model's own inches (where the part is drawn, even while the
@@ -50,7 +50,7 @@ const QUICK: Record<Look, Partial<THREE.MeshPhysicalMaterialParameters>> = {
  * at its foot (+Y); a piece seen from its front gets it turned half way round, so both look at the near left corner.
  */
 const DIRS: Record<View, [number, number, number]> = {
-  front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0], top: [0, 0, 1], iso: [0.9, 1.5, 0.95],
+  front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0], top: [0, 0, 1], bottom: [0, 0, -1], iso: [0.9, 1.5, 0.95],
 };
 /** The customer's side: a bed is seen from its foot ("back"), everything else from its front. */
 export type Side = "front" | "back";
@@ -157,6 +157,10 @@ export class Viewer {
   private hidden = new Set<string>();
   /** Called whenever the camera turns, with its rotation (world to camera, 3x3 row by row): the view cube turns with it. */
   onCamera: (r: number[]) => void = () => {};
+  /** The new screen draws its sizes over the view (step S3): told the whole camera, model inches to the view, 4 by 4 and column by column, at once and at each change. */
+  private onLens: ((m: number[]) => void) | null = null;
+  private lensSaid = "";
+  watch(tell: ((m: number[]) => void) | null): void { this.onLens = tell; this.lensSaid = ""; }
   /** Called as the pointer moves over the view: the part under it (or null) and where the pointer is in the view. */
   onHover: (id: string | null, x: number, y: number) => void = () => {};
   /** Right-click on a part (not a right-drag, which pans): the part and where, on the page. */
@@ -305,6 +309,10 @@ export class Viewer {
       const key = rot.map((x) => x.toFixed(3)).join(",");
       if (key !== turned) { turned = key; this.onCamera(rot); }
       if (this.dimsOn) this.placeLabels();
+      if (this.onLens) {
+        const m = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).elements.slice(), says = m.map((x) => x.toFixed(5)).join(","); // CAD: decimals enough to tell one picture from the next
+        if (says !== this.lensSaid) { this.lensSaid = says; this.onLens(m); }
+      }
       // For the tests: how many parts shown are not wholly in sight, written when the camera or the parts change.
       const seen = `${this.camera.matrixWorld.elements.map((x) => x.toFixed(3)).join(",")} ${this.camera.aspect.toFixed(3)} ${this.shownStamp}`;
       if (seen !== sight) {
@@ -594,20 +602,28 @@ export class Viewer {
   }
 
   /** Put the camera at a standard view, framing the whole model and any part being drawn. */
-  view(v: View): void {
+  view(v: View, only?: Box): void {
     if (!this.ok) return;
     this.still();
-    const box = this.framed(), c = box.getCenter(new THREE.Vector3());
+    const all = this.framed(), box = only ? new THREE.Box3(new THREE.Vector3(only[0], only[2], only[4]), new THREE.Vector3(only[1], only[3], only[5])) : all; // CAD: a box is x0 x1 y0 y1 z0 z1
+    const c = box.getCenter(new THREE.Vector3());
     const r = box.getSize(new THREE.Vector3()).length() / 2;
     const d = new THREE.Vector3(...(v === "iso" ? turn(DIRS.iso, this.side) : DIRS[v])).normalize();
     this.el.dataset.eye = d.toArray().map((x) => x.toFixed(3)).join(","); // for the tests: where the camera stands
     this.camera.position.copy(c).addScaledVector(d, this.distance(r));
-    this.camera.up.set(0, v === "top" ? 1 : 0, v === "top" ? 0 : 1);
+    const flat = v === "top" || v === "bottom";
+    this.camera.up.set(0, flat ? 1 : 0, flat ? 0 : 1);
     this.controls.target.copy(c);
     this.camera.lookAt(c);
     this.controls.update();
     this.el.dataset.far = this.camera.position.distanceTo(c).toFixed(3);
-    this.framedAt = this.cameraKey();
+    this.framedAt = only ? null : this.cameraKey(); // a page looked at stays as it is when a panel or the window changes
+  }
+
+  /** The box round a part, or round the whole piece as it is shown; null for nothing. */
+  bounds(id?: string): Box | null {
+    const m = id === undefined ? null : this.meshes.get(id), b = id === undefined ? this.box : m ? m.geometry.boundingBox!.clone().translate(m.position) : null;
+    return !b || b.isEmpty() ? null : [b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z];
   }
 
   /** The clicked part, in strong blue (or none). */
