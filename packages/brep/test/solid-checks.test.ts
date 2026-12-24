@@ -101,7 +101,7 @@ const turned = (origin: [number, number, number], rect: [number, number, number,
 function neverWrong(volume: number, ...list: Feature[]) {
   const { body, steps } = replay(list), [before, last] = steps.slice(-2);
   if (last!.status === "ok") return assert.ok(Math.abs(last!.volume! - volume) < 1e-4 * volume, `kept ${last!.volume}, worked by hand ${volume}`);
-  assert.match(last!.message!, /did not produce one valid solid of the expected volume/);
+  assert.match(last!.message!, /did not produce one valid solid of the expected volume|does not overlap the part it cuts|does not cut the target part/);
   assert.equal(volumeOf(body!), before!.volume, "the solid before it stays");
 }
 
@@ -110,3 +110,30 @@ test("a join that lost the part is never kept: an 8 in disc 1 in thick, and a 3/
 
 test("a cut that reaches outside the part is never kept: a 2 in disc 2 in thick, and a 2 in rod 1 in long", () =>
   neverWrong(5.121686, turned([0, 0, 0], [0, 0, 2, 1], [1, 0], "new"), turned([1, 0, -1], [0, 0, 1, 1], [0, 1], "cut")));
+
+// Found by the review of step 2.23: a hole as deep as a round bar, on the bar's lower edge, left it full and said done.
+const roundBar = (long: number): Feature => turned([0, 0, 0], [0, 0, long, 1], [1, 0], "new");
+const front: PlaneSpec = { origin: [0, -1, 0], x: [1, 0, 0], normal: [0, -1, 0] };
+const drilled = (depth: number | "through", ...circles: [x: number, y: number, d: number][]): Feature =>
+  ({ op: "drill", plane: front, depth, circles: circles.map(([x, y, d], k) => ({ id: `o${k + 1}`, x, y, d })) });
+const EACH = 2.322999; // cu in a 2 in hole takes there: this and the three below are added up without the modeller
+
+test("a drawn hole that cuts nothing never says done: one circle, circles apart, and circles that cross", () => {
+  neverWrong(2 * Math.PI - EACH, roundBar(2), drilled(2, [1, -1, 2]));
+  built(2 * Math.PI - EACH, roundBar(2), drilled("through", [1, -1, 2]));
+  neverWrong(8 * Math.PI - 2 * EACH, roundBar(8), drilled(2, [1, -1, 2], [6, -1, 2]));
+  neverWrong(8 * Math.PI - EACH, roundBar(8), drilled(2, [4, -1, 1], [4, -1, 2])); // they cross, so they are cut one by one
+});
+
+test("a plain hole, a counterbore and a countersink on that edge are right or refused", () => {
+  const hole = (more: object): Feature => ({ op: "hole", plane: front, x: 1, y: -1, d: 1, depth: 2, ...more });
+  neverWrong(2 * Math.PI - 0.446667, roundBar(2), hole({}));
+  neverWrong(2 * Math.PI - 1.384833, roundBar(2), hole({ bore: { d: 2, depth: 1 } }));
+  neverWrong(2 * Math.PI - 0.561342, roundBar(2), hole({ sink: { d: 2, angle: 90 } }));
+});
+
+test("a row and a mirrored pair of drawn holes take out just what they should", () => {
+  const plate = block(0, 0, 8, 2, 1), top: PlaneSpec = at(1), circles = [{ id: "o1", x: 1, y: 1, d: 1 }];
+  built(16 - 4 * Math.PI / 4, plate, { op: "drill", plane: top, depth: "through", circles, copies: { row: { n: 4, step: [2, 0, 0] } } });
+  built(16 - 2 * Math.PI / 4, plate, { op: "drill", plane: top, depth: "through", circles, mirror: { axis: "x", at: 4 } });
+});

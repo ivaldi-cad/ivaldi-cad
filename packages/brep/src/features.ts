@@ -272,7 +272,7 @@ function holeCircle(p: PlaneSpec, x: number, y: number, d: number, k: number): S
 /** The cylinder a hole takes out: from the face inward, or clear through the part. */
 function holeTool(part: () => Shape3D, p: PlaneSpec, x: number, y: number, d: number, depth: number | "through"): Shape3D {
   if (depth !== "through") return holeCircle(p, x, y, d, 0).extrude(depth) as Shape3D;
-  const [lo, hi] = part().boundingBox.bounds;
+  const [lo, hi] = boxIn(part());
   const projection = (high: boolean) => p.normal.reduce((sum, v, j) =>
     sum + v * (((v >= 0) === high ? hi : lo)[j]! - p.origin[j]!), 0);
   const start = projection(true) + 1; // CAD: extend one inch past each bound to clear both sides
@@ -349,7 +349,8 @@ const NEAR = 0.001; // CAD: inches a box may be out; the kernel's edges are loos
 const inside = ([lo, hi]: Box, [from, to]: Box) => lo.every((v, k) => v >= from[k]! - NEAR && hi[k]! <= to[k]! + NEAR);
 
 /** Join, cut or intersect two solids with the kernel's own operation. A change of nothing or of the wrong volume is refused; checked() looks at what is left. */
-function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: Exclude<Mode, "new">): Shape3D {
+function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: Exclude<Mode, "new">,
+  misses = `${toolName} does not overlap the part it cuts, so nothing would be taken out. Move one until they overlap.`): Shape3D {
   const kept = volumeIn(target), used = volumeIn(tool), common = united(target, tool, "intersect"), first = measureVolume(common);
   const none = 1e-9; // CAD: a volume under a billionth of a cubic inch is no overlap
   const size = mode === "join" ? Math.max(kept, used) : kept, smaller = Math.min(kept, used), within = boxIn(target), by = boxIn(tool);
@@ -373,7 +374,7 @@ function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: E
     apart = Math.abs(first) <= none && Math.abs(second) <= none;
     overlap = apart ? 0 : sharedBy(other, second) ? second : NaN; // NaN agrees with nothing
   }
-  if (apart && mode === "cut") throw new Refusal(`${toolName} does not overlap the part it cuts, so nothing would be taken out. Move one until they overlap.`);
+  if (apart && mode === "cut") throw new Refusal(misses);
   if (apart && mode === "intersect") throw new Refusal(`${toolName} does not overlap the part, so keeping only what they share leaves nothing. Move one until they overlap.`);
   const made = mode === "join" ? united(target, tool, "fuse") : mode === "cut" ? united(target, tool, "cut") : common;
   const result = made.solids.length === 1 ? made.solids[0]! : made;
@@ -556,16 +557,10 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
         const whole = need();
         const circles = "mirror" in f ? mirroredCircles(whole, f, i === 1 ? base : undefined) : f.circles;
         const oneByOne = (from: Shape3D, list: typeof circles) => {
-          let result = from, volume = measureVolume(from);
+          let result = from;
           for (const { id, x, y, d } of list) {
-            const cut = result.cut(holeTool(() => result, f.plane, x, y, d, f.depth));
-            const remaining = measureVolume(cut);
-            if (remaining <= 0) throw new Error(`${name}: circle ${id} removes the whole target part. Use a smaller diameter or depth.`);
-            if (volume - remaining <= NO_CUT_IN3) {
-              throw new Error(`${name}: circle ${id} does not cut the target part. Check its centre, sketch plane, and depth.`);
-            }
-            result = cut;
-            volume = remaining;
+            result = combineSolids(result, holeTool(() => result, f.plane, x, y, d, f.depth), `circle ${id}`, "cut", `circle ${id} does not cut the target part. Check its centre, sketch plane, and depth.`);
+            if (volumeIn(result) <= 0) throw new Error(`${name}: circle ${id} removes the whole target part. Use a smaller diameter or depth.`);
           }
           return result;
         };
