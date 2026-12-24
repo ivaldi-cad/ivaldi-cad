@@ -126,8 +126,9 @@ header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0
   .face { opacity: 0; outline: none; } .face:focus { opacity: 1; } .nx .face:focus-visible { outline: 0; } .face .lit { fill: #15B0DE55; } .face .rim { stroke-width: 3; } .face .lab { pointer-events: none; }
   .lab { pointer-events: all; } .lab rect { fill: var(--solid); stroke: var(--deep); rx: 4px; } .lab text { font: 14px var(--mono); text-anchor: middle; fill: var(--ink); user-select: none; } .plane:is(.hot, :focus-visible) .lab rect { stroke-width: 2.4; }
 
-  /* the boxes beside the part */
-  .floats { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+  /* the boxes beside the part: over every panel, so a box that is typed in is never under one; a panel typed in comes over the words and the timeline */
+  .pane:focus-within { z-index: 9; }
+  .floats { position: absolute; inset: 0; z-index: 9; pointer-events: none; overflow: hidden; }
   .spot { position: absolute; pointer-events: auto; transform: translate(-50%, -50%); left: clamp(52px, var(--x), 100% - 52px); top: clamp(var(--top) + 18px, var(--y), 100% - 84px); }
   .floats[data-stage="ends"] .spot, .floats[data-stage="starts"] .pair { pointer-events: none; } /* they follow the hand: a click there ends the shape, and keys fill them */
   .sz { font: 15px/1 var(--mono); text-align: center; color: var(--mute); } .floats .sz { height: 32px; min-height: 32px; padding: 0 4px; font-size: 16px; border-color: var(--deep); } .sz.typed { color: var(--ink); font-weight: 600; } .sz::selection { background: #BCE6F5; color: #1F2933; }
@@ -221,4 +222,10 @@ header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0
 @media (max-width: 1290px) { .app.next .title .ends .lbl { display: none; } }
 @media (max-width: 1130px) { .app.next { .title .ws button:not([aria-current]) { display: none; } .tools { overflow-x: auto; scrollbar-width: none; } } }
 @media (max-width: 760px) { .app.next .title .ws { display: none; } }
+/* A small window, or text at 200 percent: the boxes beside the part stand in rows of their own between the bar and the timeline, none over another, and what does not fit is scrolled to. */
+@media (max-width: 700px), (max-height: 500px) { .app.next .floats { top: var(--top); bottom: var(--foot); display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; gap: 4px; padding: 0 var(--m); overflow: auto;
+  & :is(.spot, .opts.first) { position: static; transform: none; }
+  & .spot[data-tag] { display: flex; align-items: center; gap: 6px; background: var(--pane); border: 1px solid var(--line); border-radius: 9px; padding: 3px 3px 3px 8px; font-size: 14px; &::before { content: attr(data-tag); } } }
+  /* The line of words takes the timeline's place while boxes are open, so none of them covers it. */
+  .app.next:has(.floats > *) .word { bottom: var(--m); z-index: 10; } }
 @media (prefers-reduced-motion: reduce) { .app.next * { transition: none !important; animation: none !important; } }

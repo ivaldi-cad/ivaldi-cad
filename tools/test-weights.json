@@ -20,7 +20,7 @@
  "packages/app/test/build.test.ts": 1,
  "packages/app/test/explode.test.ts": 1,
  "packages/app/test/model.test.ts": 1,
- "packages/app/test/next.back.browser.test.ts": 15,
+ "packages/app/test/next.back.browser.test.ts": 30,
  "packages/app/test/next.draw.test.ts": 1,
  "packages/app/test/next.errors-job.browser.test.ts": 50,
  "packages/app/test/next.errors.browser.test.ts": 40,

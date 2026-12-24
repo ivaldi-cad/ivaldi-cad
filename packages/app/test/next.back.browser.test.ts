@@ -1,9 +1,9 @@
-// The Whole job while the timeline is rolled back (step S3, the review of pull request 187, point 3): it shows the whole
-// design and says so, and the marker is where it was on leaving. The cut list beside a rolled back piece says which it counts.
+// The review of pull request 187, points 3 and 6 (step S3). The Whole job while the timeline is rolled back shows the whole
+// design and says so, and the marker is where it was on leaving. In a small window nothing lies over a box that is typed in.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import type { Page } from "playwright";
-import { block, done, errors, open, openFile, person, plate, tidy, use } from "./next.page.ts";
+import type { Locator, Page } from "playwright";
+import { block, done, drag, errors, open, openFile, pane, person, plate, size, tidy, use } from "./next.page.ts";
 
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
 const marker = (p: Page) => p.getByRole("slider", { name: "Built up to here" });
@@ -49,5 +49,55 @@ test("Whole job shows the whole design while the timeline is rolled back, says s
   await p.keyboard.press("r");
   await p.locator(".plane").first().waitFor();
   assert.equal(await marker(p).getAttribute("aria-valuenow"), "2");
+  await who.close();
+});
+
+/** Whether a press at its middle lands on it, scrolled to first when it has to be. */
+const uncovered = (what: Locator) => what.evaluate((e) => {
+  e.scrollIntoView({ block: "nearest" });
+  const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && !!hit && (e === hit || e.contains(hit));
+});
+
+test("at 900 x 560 with text at 200 percent nothing lies over a box that is typed in, or over its choices", async () => {
+  // Text at 200 percent in a 900 x 560 window: the page has half as many pixels to lay itself out in.
+  const who = await person({ viewport: { width: 450, height: 280 }, deviceScaleFactor: 2 }), p = await open(who);
+  await openFile(p, "Small", block("Plate", 6, 4, 1));
+  const item = pane(p, "panel").getByLabel("Find a design");
+  await item.focus();
+  assert.ok(await uncovered(item), "a box typed in a window on the right");
+  await p.getByRole("button", { name: "Close Open and save" }).click();
+  await done(p, 2);
+  const all = async (names: string[]) => { for (const n of names) assert.ok(await uncovered(p.locator(".floats").getByRole(n === "Thick" || n === "X" || n === "Y" || n === "Size" || n === "Deep" ? "textbox" : "button", { name: n, exact: true })), `${n} is in sight or scrolled to`); };
+  await p.locator('.rule [data-step="Plate"]').dblclick();
+  await size(p, "Thick").waitFor();
+  assert.equal(await size(p, "Thick").evaluate((e) => e === document.activeElement), true);
+  await all(["Thick", "New part", "Join", "Cut", "Keep it", "Let it go"]);
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("h");
+  await size(p, "Size").waitFor();
+  await all(["Size", "Deep", "All the way", "Let it go"]);
+  await p.keyboard.press("ArrowDown");
+  await p.keyboard.press("Enter");
+  await size(p, "X").waitFor();
+  await all(["X", "Y", "Size", "Deep", "All the way", "Keep it", "Let it go"]);
+  await who.close();
+});
+
+test("a panel moved over the box beside the part lies under it", async () => {
+  const who = await person({ viewport: { width: 900, height: 560 } }), p = await open(who);
+  await openFile(p, "Panel over", block("Plate", 6, 4, 1));
+  await p.getByRole("button", { name: "Close Open and save" }).click();
+  await done(p, 2);
+  await p.locator('.rule [data-step="Plate"]').dblclick();
+  await size(p, "Thick").waitFor();
+  // The parts list is taken off its edge, which moves the view and the box over, and then dragged by its heading to the box.
+  const to = async (x: number, y: number) => { const head = (await pane(p, "tree").locator(".head h2").boundingBox())!, was = (await pane(p, "tree").boundingBox())!; await drag(p, { x: head.x + 5, y: head.y + 5 }, x - was.x, y - was.y); };
+  await to(200, 250);
+  const at = (await size(p, "Thick").boundingBox())!;
+  await to(at.x - 40, at.y - 40);
+  const [tree, thick] = [(await pane(p, "tree").boundingBox())!, (await size(p, "Thick").boundingBox())!];
+  assert.ok(tree.x < thick.x && tree.y < thick.y && tree.x + tree.width > thick.x + thick.width, "the panel stands where the box is");
+  assert.ok(await uncovered(size(p, "Thick")));
   await who.close();
 });

@@ -143,11 +143,11 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
     <div class="floats" data-stage={start ? "ends" : shape ? "starts" : "rests"}>
       {shape && !start && <At p={[aim[0] + PAIR[0], aim[1] + PAIR[1]]} class="pair"><span>{shape === "circle" ? "Centre" : "Start"}</span>
         {(["x", "y"] as const).map((f, i) => <label>{f.toUpperCase()} <Size label={`${shape === "circle" ? "Centre" : "Start"} ${f.toUpperCase()}`} value={tip?.p[i] ?? 0} text={text[f]} bad={wrong(f)} onText={type(f)} onKeep={() => begin(tip?.at ?? [0, 0])} /></label>)}</At>}
-      {live.map((d, i) => <At p={d.box}><Size label={d.label} value={d.value} text={text[d.f]} first={i === 0} bad={wrong(d.f, 1)} onText={type(d.f)} onKeep={() => done()} /></At>)}
+      {live.map((d, i) => <At p={d.box} tag={d.label}><Size label={d.label} value={d.value} text={text[d.f]} first={i === 0} bad={wrong(d.f, 1)} onText={type(d.f)} onKeep={() => done()} /></At>)}
       {start && shape !== "line" && <At p={[px(start)[0] + PAIR[0], px(start)[1]]} class="pair"><span>{shape === "circle" ? "Centre" : "Start"}</span>
         {([0, 1] as const).map((i) => <label>{"XY"[i]} <Size label={`${shape === "circle" ? "Centre" : "Start"} ${"XY"[i]}`} value={start[i]} text={text["xy"[i]!]} bad={wrong("xy"[i]!)} onText={restart(i)} onKeep={() => done()} /></label>)}</At>}
       {start && e && shape === "line" && <At p={[px(start)[0] + PAIR[0], px(start)[1] + PAIR[1]]} class="pair"><label>Angle <Size label="Angle" value={Math.round(Math.atan2(e.p[1] - start[1], e.p[0] - start[0]) * HALF_TURN / Math.PI)} text={text.turn} bad={wrong("turn")} onText={type("turn")} onKeep={() => done()} /></label></At>}
-      {rest.map(({ d, box }, i) => <At p={box}><Size label={d.word} value={d.value} text={text[`s:${d.item}`]} first={i === 0 && !shape && !doing.fresh} bad={wrong(`s:${d.item}`, 1)} onText={type(`s:${d.item}`)} onKeep={() => setSize(d)} onLeave={() => setSize(d)} /></At>)}
+      {rest.map(({ d, box }, i) => <At p={box} tag={d.word}><Size label={d.word} value={d.value} text={text[`s:${d.item}`]} first={i === 0 && !shape && !doing.fresh} bad={wrong(`s:${d.item}`, 1)} onText={type(`s:${d.item}`)} onKeep={() => setSize(d)} onLeave={() => setSize(d)} /></At>)}
       {!shape && corner && <At p={[corner[0] + PAIR[0], corner[1]]} class="pair"><span>{"circle" in k.items[group![0]!]! ? "Centre" : "Corner"}</span>
         {(["cx", "cy"] as const).map((f, i) => <label>{f[1]!.toUpperCase()} <Size label={`Place ${f[1]!.toUpperCase()}`} value={held.at[i]!} text={text[f]} bad={wrong(f)} onText={type(f)} onKeep={setPlace} onLeave={setPlace} /></label>)}</At>}
     </div>

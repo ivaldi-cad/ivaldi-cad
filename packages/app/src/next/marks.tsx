@@ -12,8 +12,8 @@ export const pt = (p: P2) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
 export const path = (pts: P2[], shut = false) => `M${pts.map(pt).join("L")}${shut ? "Z" : ""}`;
 /** A line drawn twice: once wide in the ground's own colour, so it reads on any part behind it. That one is named in one word, so no style of the line itself reaches it. */
 export const Line = ({ d, class: name }: { d: string; class: string }) => <><path class={`case ${name.replaceAll(" ", "-")}-case`} d={d} /><path class={name} d={d} /></>;
-/** Something that sits at a place in the picture; next.css keeps it inside the clear part of the window. */
-export const At = ({ p, class: name, children }: { p: P2; class?: string; children: ComponentChildren }) => <div class={`spot ${name ?? ""}`} style={`--x:${p[0].toFixed(1)}px;--y:${p[1].toFixed(1)}px`}>{children}</div>;
+/** Something that sits at a place in the picture; next.css keeps it inside the clear part of the window. tag: its box's name, shown where the window is too small for it to stand at its place. */
+export const At = ({ p, class: name, tag, children }: { p: P2; class?: string; tag?: string; children: ComponentChildren }) => <div class={`spot ${name ?? ""}`} data-tag={tag} style={`--x:${p[0].toFixed(1)}px;--y:${p[1].toFixed(1)}px`}>{children}</div>;
 
 /** What a size line needs: its two ends in the model's page, which way it stands off, and how that page is seen. */
 type See = (p: P2) => P2;

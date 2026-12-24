@@ -82,7 +82,7 @@ function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
     <svg class="over pull" aria-hidden="true"><path class="stem-case" d={path([a, top])} /><path class="stem" d={path([a, top])} /><circle cx={a[0]} cy={a[1]} r={HEAD - 2} />
       <path class="head" d={path([end(STEM + HEAD), [top[0] - u[1] * HEAD, top[1] + u[0] * HEAD], [top[0] + u[1] * HEAD, top[1] - u[0] * HEAD]], true)} /><path class="hold" d={path([a, end(STEM + HEAD)])} onPointerDown={pull} /></svg>
     <div class="floats" role="group" aria-label="Extrude">
-      <At p={size}><Size label={op === "cut" ? "Deep" : "Thick"} value={showThick(step.distance)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(notSize(text), true) : keep())} /></At>
+      <At p={size} tag={op === "cut" ? "Deep" : "Thick"}><Size label={op === "cut" ? "Deep" : "Thick"} value={showThick(step.distance)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(notSize(text), true) : keep())} /></At>
       <At p={[size[0] + BESIDE, size[1]]} class="opts">
         <span class="switch" role="group" aria-label="What it makes">{WAYS.map(([v, l]) => <button aria-pressed={op === v} disabled={v !== "new" && !rest.length} title={v !== "new" && !rest.length ? "There is no other solid yet" : undefined} onClick={() => pickOp(v)}>{l}</button>)}</span>
         {op !== "new" && rest.length > 1 && <select aria-label="Part" value={step.into} onChange={(e) => { wait(); c.setPreview({ ...step, into: e.currentTarget.value }); }}>{rest.map((name) => <option>{name}</option>)}</select>}
@@ -110,7 +110,7 @@ function HoleBox({ c, s, lens, step }: { c: Ctx; s: Screen; lens: Lens; step: Dr
   return <>
     <svg class="over" aria-hidden="true"><Line class="guide" d={`${path([px(at), px([at[0], 0])])}${path([px(at), px([0, at[1]])])}`} />{X.art}{Y.art}{D.art}</svg>
     <div class="floats" role="group" aria-label="Hole">
-      {([["x", "X", X.box, at[0]], ["y", "Y", Y.box, at[1]], ["d", "Size", D.box, d]] as const).map(([f, label, p, value], i) => <At p={p}><Size label={label} value={value} text={text[f]} first={!i} bad={wrong(f)} onText={type(f)} onKeep={done} /></At>)}
+      {([["x", "X", X.box, at[0]], ["y", "Y", Y.box, at[1]], ["d", "Size", D.box, d]] as const).map(([f, label, p, value], i) => <At p={p} tag={label}><Size label={label} value={value} text={text[f]} first={!i} bad={wrong(f)} onText={type(f)} onKeep={done} /></At>)}
       <At p={[D.box[0] + BESIDE, D.box[1]]} class="opts">
         <label>Deep <Size label="Deep" value={step.depth} text={text.deep} bad={wrong("deep")} onText={type("deep")} onKeep={done} /></label>
         <button class="tog" aria-pressed={step.depth === "through"} onClick={() => { setText(({ deep: _, ...t }) => t); wait(); c.setPreview({ ...step, depth: "through" }); }}>All the way</button>
