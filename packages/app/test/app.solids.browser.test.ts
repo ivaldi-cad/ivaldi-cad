@@ -1453,7 +1453,7 @@ test("C8 upstream sketch edit breaks Hole, then repair survives Save and server 
   });
 });
 
-test("C8 restores the repair of a saved broken Hole revision and reopens its successor", async (t) => {
+test("Part of E56: a hole off its part is marked broken on the timeline, and putting its sketch right clears the mark at once (not the tree or Checks marks, not a size line, not a 1/2 to 3/8 hole): C8 restores the repair of a saved broken Hole revision and reopens its successor", async (t) => {
   const customer = "Synthetic", job = "Saved Hole", item = "Saved Hole repair";
   const by = "Test operator", why = "Restore clearance around the existing Hole";
   const digest = (text: string) => createHash("sha256").update(text).digest("hex");

@@ -296,7 +296,7 @@ test("members drawn from scratch get the cover and the cut list, and an approval
   await assert.rejects(approvalSet(scratch("Empty", []), { drawn: "Claude", date: "12/12/2026", cover: png() }), /Empty has nothing drawn yet: draw its parts, then make its approval set\./);
 });
 
-test("the shop drawing set refuses a plate made from a sketch until its plate sheet can draw one", async () => {
+test("Part of E28: a thing that cannot be drawn is named and stops the file: the shop drawing set refuses a plate made from a sketch until its plate sheet can draw one", async () => {
   const sk = sketchTools.rectangle(sketchTools.newSketch("Sketch 1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch;
   const d: Design = { schema: SCHEMA, customer: "Shop Stock", job: "Sketch", item: "Base", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [],
     drawn: [sk, { kind: "plate", name: "Base", stock: "sheet 11ga", sketch: "Sketch 1" }] as Design["drawn"] };
