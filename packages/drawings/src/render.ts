@@ -132,7 +132,8 @@ export function fitView(points: readonly number[][], box: Box, view: CoverView, 
  * A design's cover picture before it is drawn: its parts, its box, its pixel size and the camera. The whole piece is in the
  * picture with the room round it that Client D's console has in his (step 2.30). A bed, table or drawn piece keeps the
  * golden's view where that holds it; where it does not (Fusion's home view runs a bed's near feet off the bottom), and for
- * a case, always (cropped to the piece, as Client D's), the view is fitted to the piece (fitView).
+ * a case, always (cropped to the piece, as Client D's), the view is fitted to the piece (fitView). A piece the usual angle
+ * would show end on is seen from another and fitted.
  */
 export function coverShot(design: unknown, size?: { width: number; height: number }): { parts: CoverPart[]; box: Box; px: { width: number; height: number }; camera: CoverScene["camera"] } {
   const style = coverStyle(String((design as { template?: unknown }).template ?? ""));
@@ -142,11 +143,19 @@ export function coverShot(design: unknown, size?: { width: number; height: numbe
   for (const p of parts) for (let i = 0; i < p.positions.length; i += 3) points.push([p.positions[i]!, p.positions[i + 1]!, p.positions[i + 2]!]);
   const k = px.width / CONSOLE_COVER.px.width;
   const room = { left: CASE_COVER_ROOM.left * k, right: CASE_COVER_ROOM.right * k, top: CASE_COVER_ROOM.top * k, bottom: CASE_COVER_ROOM.bottom * k };
-  if (!style.view.shift) { // only the golden's view has no shift of its own
-    const camera = coverCamera(box, style.view, px), b = coverBounds(points, camera, px);
+  // A piece lying along the line of sight comes out as a dot. An angle reads well when the outline it shows is at least half
+  // the piece's length (its box's diagonal); where the usual one does not, the first of its two mirror images that does.
+  const reads = (v: CoverView) => {
+    const b = coverBounds(points, coverCamera(box, v, px), px);
+    return Math.hypot(b.right - b.left, b.bottom - b.top) * v.diagonals * 2 * Math.tan((v.fov * Math.PI) / 360) >= px.height / 2;
+  };
+  const [x, y, z] = style.view.toCamera;
+  const view = [style.view, { ...style.view, toCamera: [-x, y, z] as V3 }, { ...style.view, toCamera: [x, -y, z] as V3 }].find(reads) ?? style.view;
+  if (view === style.view && !view.shift) { // only the golden's view has no shift of its own
+    const camera = coverCamera(box, view, px), b = coverBounds(points, camera, px);
     if (b.left >= room.left && b.top >= room.top && b.right <= px.width - room.right && b.bottom <= px.height - room.bottom) return { parts, box, px, camera };
   }
-  return { parts, box, px, camera: coverCamera(box, fitView(points, box, style.view, px, room), px) };
+  return { parts, box, px, camera: coverCamera(box, fitView(points, box, view, px, room), px) };
 }
 
 /** The browser half (cover-scene.ts) as one script, three.js included. */
