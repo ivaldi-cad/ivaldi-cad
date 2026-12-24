@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { door, marker, REAL, TEST, testPage } from "../packages/desktop/copies.mjs";
+import { door, marker, REAL, TEST, TEST_STYLE, testPage } from "../packages/desktop/copies.mjs";
 
 const desktop = path.resolve(import.meta.dirname, "../packages/desktop");
 const run = promisify(execFile);
@@ -100,7 +100,10 @@ test("the shop tool, and nothing else, draws with the Edge Windows has", async (
 
 test("the test copy's page says so in the tab and on the screen, and a changed page is never left unmarked", () => {
   const html = fs.readFileSync(path.join(desktop, "../app/src/index.html"), "utf8");
-  assert.match(testPage(html), /<title>TEST COPY: Ivaldi CAD Test<\/title>[^]*<div id="root"><\/div>\n<div [^>]*>This is the TEST COPY\./);
+  assert.match(testPage(html), /<title>TEST COPY: Ivaldi CAD Test<\/title>[^]*<div id="root"><\/div>\n<div id="test-copy" role="note">This is the TEST COPY\./);
+  // The server blocks a style written in the page, so its look has to come with style.css.
+  assert.doesNotMatch(testPage(html), /style=|<style/);
+  assert.match(TEST_STYLE, /#test-copy \{/);
   assert.throws(() => testPage("<title>Something else</title>"), /The app's page changed/);
 });
 

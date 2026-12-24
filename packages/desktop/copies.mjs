@@ -14,10 +14,11 @@ export const marker = (copy) => copy === TEST ? JSON.stringify({ name: TEST.name
  */
 export const door = (id) => `@echo off\r\n"%~dp0..\\..\\v\\${id}\\packages\\desktop\\Ivaldi CAD.cmd" %*\r\n`;
 
-/** The app's page, saying it is the test copy in the tab and across the bottom of the screen. */
+/** The app's page, saying it is the test copy in the tab and in a strip of its own under the app, which covers nothing. */
 export function testPage(html) {
   const title = "<title>Ivaldi CAD</title>", root = '<div id="root"></div>';
   if (!html.includes(title) || !html.includes(root)) throw new Error("The app's page changed: say again where the test copy is named (packages/desktop/copies.mjs).");
-  return html.replace(title, "<title>TEST COPY: Ivaldi CAD Test</title>").replace(root, root +
-    '\n<div role="note" style="position:fixed;bottom:0;left:50%;transform:translateX(-50%);z-index:9999;pointer-events:none;padding:4px 14px;border-radius:8px 8px 0 0;background:#b00020;color:#fff;font:600 13px system-ui">This is the TEST COPY. Its designs and settings are its own.</div>');
+  return html.replace(title, "<title>TEST COPY: Ivaldi CAD Test</title>").replace(root, root + '\n<div id="test-copy" role="note">This is the TEST COPY. Its designs and settings are its own.</div>');
 }
+/** Added to the test copy's style.css: the server lets no page carry styles of its own. */
+export const TEST_STYLE = "\n#root { height: calc(100% - 26px); }\n#test-copy { height: 26px; background: #b00020; color: #fff; font: 600 13px/26px system-ui; text-align: center; }\n";

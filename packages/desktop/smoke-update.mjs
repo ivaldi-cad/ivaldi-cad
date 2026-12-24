@@ -101,7 +101,11 @@ try {
         assert.equal(new URL(url).port, "5999");
         assert.equal(new URL(testUrl).port, "5179");
         assert.match(await copy.title(), /TEST COPY/);
-        assert.ok(await copy.getByText("This is the TEST COPY.").isVisible());
+        // Really on the screen, in red, with the whole app above it.
+        assert.deepEqual(await copy.getByText("This is the TEST COPY.").evaluate((strip) => {
+          const { top, bottom, width } = strip.getBoundingClientRect();
+          return [bottom <= innerHeight, width === innerWidth, getComputedStyle(strip).backgroundColor, document.querySelector("#root").getBoundingClientRect().bottom <= top, document.documentElement.scrollHeight <= innerHeight];
+        }), [true, true, "rgb(176, 0, 32)", true, true]);
         assert.doesNotMatch(await page.title(), /TEST/);
         assert.equal(await copy.locator("html").getAttribute("data-theme"), "light", "the test copy has its own settings");
         assert.equal(await copy.getByLabel("Design", { exact: true }).locator("option", { hasText: "(saved)" }).count(), 0, "the test copy shows none of the real designs");

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { door, marker, REAL, TEST, testPage } from "./copies.mjs";
+import { door, marker, REAL, TEST, TEST_STYLE, testPage } from "./copies.mjs";
 
 if (process.platform !== "win32" || process.arch !== "x64") throw new Error("Build the installer on x64 Windows.");
 
@@ -78,10 +78,12 @@ try {
 
   build(REAL, REAL.setup);
   if (flags.includes("--test")) {
-    const page = path.join(stage, "packages/app/dist/index.html"), html = fs.readFileSync(page, "utf8");
-    fs.writeFileSync(page, testPage(html));
+    const page = path.join(stage, "packages/app/dist/index.html"), style = path.join(stage, "packages/app/dist/style.css");
+    const real = [page, style].map((file) => [file, fs.readFileSync(file)]);
+    fs.writeFileSync(page, testPage(fs.readFileSync(page, "utf8")));
+    fs.appendFileSync(style, TEST_STYLE);
     build(TEST, TEST.setup);
-    fs.writeFileSync(page, html);
+    for (const [file, bytes] of real) fs.writeFileSync(file, bytes);
   }
   // Only for the proof (smoke-update.ps1): a newer version of the real copy of which nothing can start.
   if (flags.includes("--broken")) {
