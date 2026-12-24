@@ -1,7 +1,7 @@
 # Ivaldi CAD: the end result
 
 Agreed with Dave, 12 Dec 2026 (DECISIONS 2026-12-12, "The end result"). This is the target every build step works toward.
-Where it differs from older documents, this wins; HANDOFF.md still holds the rules that are not up for negotiation.
+It says what the finished program does. It does not set the order of work: `PLAN.md` does. Where it differs from older documents, this wins; HANDOFF.md still holds the rules that are not up for negotiation.
 
 ## In one line
 
@@ -22,7 +22,7 @@ Dave, 13 Dec 2026: "This is going to be the next generation of CAD and tools lik
 | Where does it run? | **Everywhere:** Windows, Linux, headless, browser, tablet, phone, and as a web service. One engine under all of them. The browser version is a **lite** version (Dave, 13 Dec 2026: "The version that runs in the browser can be a lite version of the app"); the full program is the desktop app. |
 | Does it need other programs? | **No. It stands alone when complete** (Dave, 13 Dec 2026: "this should be a stand alone product when complete"). Nothing else to install: Blender, which makes the photo renders today, is replaced before release by Cycles, Blender's own renderer, built into Ivaldi (Apache 2.0, so it can be ours): the same render quality, no Blender (Dave, 13 Dec 2026: "Blender does have great rendering"). |
 | Do we use open-source code? | **Yes, whatever makes the build easy and fast** (Dave, 13 Dec 2026: "we should be taking whatever is open source to make our build easy and fast"), built inside Ivaldi, where the licence lets a product we sell keep its own code closed: MIT, BSD, Apache and ISC freely; LGPL as a separate library inside it (as OCCT is today); GPL and AGPL never, because they would make Ivaldi itself open source. Woodgrid's code stays out (not open source). And speed wins: "if anything slows us down, then rebuild it faster" (Dave, 13 Dec 2026). **It all ends up ours** (Dave, 13 Dec 2026: "This all should be ours when we are done"): permissive code we take in is kept as our own copy, ours to change and sell; an LGPL piece is used only where nothing else will do and is marked as not ours yet, to be replaced; OCCT, the solid modeller, is the big one (our own would be years of work, so it is weighed once the program works end to end). |
-| What does it look like? | **Look A, Workshop** (`docs/ui-options/a-workshop.png`), laid out as **A, Ribbon** (`docs/ui-options/end/a-ribbon.png`) as the starting goal. |
+| What does it look like? | **Open again** (Dave, 24 Dec 2026). Look A, Workshop, laid out as A, Ribbon, is replaced. Three new screens are drawn and he picks one (PLAN.md S1 to S5). The brand stays: mark, colours, type. |
 
 ## Where it runs
 
@@ -37,22 +37,14 @@ One engine builds every piece the same way everywhere; only the screen changes.
 | **Headless** | Dave, 13 Dec 2026: "Headless is going to help a lot". No screen: the `ivaldi` command, the Claude connector, and the engine behind our websites (configure on the page, the server builds the files). |
 | **Web service** | Ivaldi hosted for our team and later for other shops: sign-in, each company's own jobs, the shop files made on the server. Costs and exact shop files stay on the server. Needs the security review's fixes 1, 2 and 6 and Dave's yes on a host. |
 
-## The screen (look A)
+## The screen (new, not chosen yet)
 
-- **Top:** the Ivaldi mark, the job (customer, piece, version), whether every check passes, Save version.
-- **Ribbon**, icon over word, in tabs:
-  - **Design:** New, Open, Settings (template pieces), Sketch, Extrude, Revolve, Sweep, Loft, Hole, Fillet, Chamfer, Shell, Combine, Pattern, Mirror, Plate, Member.
-  - **Sheet metal:** Flange, Bend, Unfold, Flat pattern.
-  - **Surface:** Patch, Loft surface, Extend, Trim, Stitch, Thicken.
-  - **Inspect:** Measure, Section, Explode, X-ray, Checks, Collisions, Weight.
-  - **Shop:** Cut list, Drawings, Laser files, Shop files.
-  - **Present:** Look (materials and finishes), Renders, Approval set.
-- **Left:** the parts tree (show, hide, isolate) with the checks under it.
-- **Centre:** the 3D view, view cube top right, view bar at the bottom (orbit, pan, zoom, fit, Iso, Front, Top, Side).
-- **Right:** tabs for Settings, Cut list, Checks and Notes. A sketch or feature being edited shows its sizes here.
-- **Bottom:** the timeline: every feature in order (click one to edit it, drag the end marker to roll back), and the saved versions with "What changed".
-- **Right-click** any part or feature: what is it, edit, hide, isolate, measure from here, show in cut list.
-- **Keyboard** reaches everything. Light look one click away.
+The old screen section (look A, the ribbon) was replaced by Dave on 24 Dec 2026 and is in `docs/history/`. Whichever new screen he picks:
+
+- The 3D view is the main thing. Tools appear when they are needed.
+- It works in Fusion's order and habits: sketch on a face, size it, extrude, edit from the timeline. The look, icons and names are ours.
+- No form is filled in to place a part. Typed sizes and typed X, Y, Z stay as the exact way.
+- Every tool, check and list in this page is reachable, by mouse and by keyboard. Light and dark.
 
 ## What it does
 
@@ -87,9 +79,11 @@ Inches, decimal inside and fractions to 1/16 on paper. Z up, X length, Y depth (
 margins never reach the app on a person's screen. No em dash anywhere. A fault gets a test before it gets a fix.
 Skips are failures. Goldens are never re-blessed.
 
-## The order of work
+## The kinds of work, first to last
 
-1. **Draw a plate:** sketch a closed outline with holes and slots, give it a stock, out to the laser. Built straight into look A: the ribbon, tree, right panel and timeline arrive with it, and today's tools move across, nothing lost.
+`PLAN.md` sets the order. This list only shows how the work was cut up on 12 Dec 2026.
+
+1. **Draw a plate:** sketch a closed outline with holes and slots, give it a stock, out to the laser. (Built, in the screen that is now being replaced.)
 2. **Draw a member:** a line and a profile, out to the saw list.
 3. **The sketcher grows up:** sketch on a part's face, locks, typed sizes, the timeline of features.
 4. **Solids:** extrude, revolve, fillet, chamfer, combine, then sweep, loft, shell, pattern, mirror.

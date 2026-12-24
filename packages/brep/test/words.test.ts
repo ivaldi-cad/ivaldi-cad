@@ -1,4 +1,4 @@
-// E5 (docs/WORKLIST.md): a part written as words builds the same solid as the feature list it stands for.
+// E5 (docs/history/WORKLIST.md): a part written as words builds the same solid as the feature list it stands for.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { initKernel, measure, partFromWords, runFeatures } from "../src/index.ts";

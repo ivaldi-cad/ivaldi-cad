@@ -1,3 +1,5 @@
+> **History, not a plan. Do not work from this page.** `PLAN.md` is the only file that sets the order of work (Dave, 24 Dec 2026). The screen described here (look A, Workshop, the ribbon) is replaced and is not the target.
+
 # V1 plan: the path from 15 Dec 2026
 
 15 Dec 2026, Claude's plan for Dave, who said "okay you are good to go". Visual version: https://claude.ai/artifact/Ra6GVNK9TkMA4iVingyQw2. This page is the text the lanes work from. `docs/V1.md` says what v1 is; this says how and when. Estimates are Claude's, not measured. Rules: `docs/HOW-WE-WORK.md`.

@@ -1,5 +1,7 @@
 # Ivaldi CAD on erganegroup.com: handoff for the showcase page
 
+> **24 Dec 2026:** the screen and mock-ups named here (look A, the ribbon) are replaced and are not where Ivaldi is heading. Do not use `a-ribbon.png` as the target. New pictures come once Dave picks a screen.
+
 For whoever builds or updates the Ivaldi CAD page on erganegroup.com. Written 12 Dec 2026, brought up to date 13 Dec 2026, from the project's own records
 (`docs/END-RESULT.md`, `docs/roadmap.html`, `docs/best-of-cad.md`, `STATUS.md`, `DECISIONS.md`). Dave Williams (COO)
 approves the page before it goes live.
@@ -116,12 +118,12 @@ All from this repository, with no customer data:
 | --- | --- | --- |
 | `docs/showcase/draw-a-plate-sketch.png` | The real app: drawing a plate on the house coffee table template, the sketch to scale with its sizes | Hero or feature image ("Draw from scratch") |
 | `docs/showcase/draw-a-plate-part.png` | The real app: the plate made a part, on the timeline | Feature image |
-| `docs/ui-options/end/a-ribbon.png` | Design mock-up: the target layout (ribbon) | "Where it is heading"; label it a design mock-up |
-| `docs/ui-options/end/b-ask.png` | Design mock-up: drawing by asking in plain words | AI section; label it a mock-up |
-| `docs/ui-options/end/c-at-hand.png` | Design mock-up: tools at hand around the cursor | Optional; label it a mock-up |
+| `docs/history/ui-options/end/a-ribbon.png` | Design mock-up: the target layout (ribbon) | "Where it is heading"; label it a design mock-up |
+| `docs/history/ui-options/end/b-ask.png` | Design mock-up: drawing by asking in plain words | AI section; label it a mock-up |
+| `docs/history/ui-options/end/c-at-hand.png` | Design mock-up: tools at hand around the cursor | Optional; label it a mock-up |
 | `docs/brand/` | The Ivaldi CAD marks ("by Ergane Group") | Logo |
 
-**Do not use:** `docs/ui-options/a-workshop.png`, `b-studio.png`, `c-shopfloor.png` or `console.png` (they show a real
+**Do not use:** `docs/history/ui-options/a-workshop.png`, `b-studio.png`, `c-shopfloor.png` or `console.png` (they show a real
 customer's job), anything under `goldens/`, any drawing set, render or laser file from a real job.
 
 ## Checklist before the page goes live (Dave)

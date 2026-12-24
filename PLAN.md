@@ -1,31 +1,69 @@
 # Ivaldi CAD: the roadmap
 
-> The product is **Ivaldi CAD** (Dave, 8 Dec 2026), after the Sons of Ivaldi, the Norse smiths who made the gods' finest tools. The code name `gerarden-cad` stays in package names.
+Updated 24 Dec 2026. **This is the only file that sets the order of work.** This first page is what to follow. Everything under "Detail" explains it. Old plans are in `docs/history/` and nobody works from them.
 
-Updated 24 Dec 2026. **This page sets the order of work to finished software.** The picture is `docs/roadmap.html`. `docs/END-RESULT.md` is the full target, `docs/V1.md` the version 1 scope. `docs/V1-PLAN.md`, `STATUS.md` and `docs/WORKLIST.md` keep the detail and history; where their order or dates differ, this page wins.
+## Goal
+
+A shop designs any furniture or sheet metal part in Ivaldi, checks it against its own rules, and sends it to the floor with no other CAD program. Better than Fusion and SolidWorks at that job, and worked the way Fusion is worked: sketch on a face, size it, extrude, edit from the timeline.
+
+## One engine, four products
+
+| Product | What it is | Finished when |
+| --- | --- | --- |
+| **Desktop** | The flagship. Installs, works offline, every tool | Five real kinds of shop part take no more clicks or minutes than in Fusion |
+| **Browser** | The light version. Nothing to install | Same checks and shop files as the desktop, on a computer, tablet or phone |
+| **Headless** | Commands, Claude and an endpoint. Grows alongside the desktop | It makes anything the desktop makes, same weight and cut list, inside a time limit |
+| **Websites** | Bed configurator, then room builder, built on headless | A customer sets one up, sees a price, and the server makes the shop files |
+
+**Rule for every new tool:** engine first, then on screen and by command and Claude in the same step. Done only when a test makes the same part both ways with the same weight and cut list.
+
+## Next ten steps, in order
+
+Finishing now: timeline steps (2.1), Combine (2.2), speed limit (2.5), Windows installer (4.1).
+
+| | Step | What | Done when |
+| --- | --- | --- | --- |
+| 1 | 2.8a | Stop the false green | Nothing says every check passes while a solid is not checked, and the shop run names each solid it leaves out |
+| 2 | S1 | Three new screens to choose from. Design only, so it runs beside the others | Three clearly different clickable pages do the same job from start to finish |
+| 3 | 2.10 | Plates and members by command and Claude | The same plate and frame both ways: same weight, same cut list |
+| 4 | 2.8b | Solids in the part count, parts tree and weight, with a material to pick | A 4 x 4 plate and a 6 x 4 x 1 block read 2 parts, 7.35 lb |
+| 5 | 2.8c | Solids in the cut list and the checks | One test each for a solid that overlaps, one that floats and one that is sound |
+| 6 | 2.8d | Solids in the shop files | Every file carries the solid or says in plain words that it cannot |
+| 7 | 2.8e | The solid tools by command and Claude | One test per tool: same part both ways |
+| 8 | S2 | Dave picks one screen from pictures | His pick is in `DECISIONS.md` |
+| 9 | S3 | Build the new screen: the 3D view, how tools appear, the timeline | The job from S1 works in it for real |
+| 10 | 2.11 | Speed limits for commands | Tests fail past the limit, for templates and for parts with solids |
+
+After these: local endpoint (2.12), move every tool over (S4), sketch on the 3D model (2.9), retire the old screen (S5), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1.
+
+## On hold
+
+- **All new work in the current screen** (Dave, 24 Dec 2026). It is not the target, and nobody improves it. Pull requests 110, 111 and 114 were in review and may land. 2.8, commands, engine, installer and speed limits go on, with the smallest screen change they need.
+- **2.9, sketch on the 3D model,** waits for the new screen. Its plan (`docs/superpowers/specs/2026-12-24-sketch-in-3d-design.md`) is an input to it. Its engine parts, which need no screen, may go first.
+- **The screen half of 2.3, 2.4, 2.7, 3.1, 3.2 and 4.2** waits for the new screen.
+- **Nothing of the new screen is built** before Dave picks (S2).
+
+---
+
+# Detail
 
 ## What done means
 
-**Finished:** a shop designs any furniture or sheet metal part in Ivaldi, checks it against its own rules, and sends it to the floor with no other CAD program.
-
-- **One engine, four products:** the desktop flagship, the light browser version, headless, and the furniture websites built on headless. Each has its own section below.
 - **House strengths:** furniture templates, live rule checks in plain words, and drawings, cut lists, laser files, STEP, GLB, renders and quotes straight from the model.
 - **Ready for others:** accounts, private designs, help, and each shop's own rule set.
 
-**Left out on purpose:** plastic part tools, electronics, animation, generative design, and copying Fusion's look. Mac waits until we sell. **After finished:** machine toolpaths (CAM), stress checks and our own AI model.
+**Left out on purpose:** plastic part tools, electronics, animation, generative design, and copying Fusion's look (its way of working is followed). Mac waits until we sell. **After finished:** machine toolpaths (CAM), stress checks and our own AI model.
 
-## One engine, four products (Dave, 24 Dec 2026)
+## The four products
 
-Everything runs on the same engine, so every product makes the same part with the same weight and cut list. Headless grows alongside the desktop, not after version 1. The order of work stays one list: the milestones below. These sections only say which steps belong to which product.
-
-**Rule for every new tool, from 24 Dec 2026:** built in the engine first, then on screen and by command and Claude connector in the same step. It is not done until a test makes the same part both ways and gets the same weight and cut list.
+These sections say which steps belong to which product. They do not set the order.
 
 ### Desktop: the flagship
 
 Installs on the computer, works offline, and is better than Fusion and SolidWorks for furniture and sheet metal. It works in Fusion's order and habits: sketch on a face, size it, extrude, edit from the timeline. The look, icons and names are ours.
 
 - **Works today:** templates, plates, members, locks and sizes, the timeline, extrude, revolve and hole, house checks, drawings, laser files, STEP and renders, from the double-click launcher.
-- **Steps:** 2.1 to 2.9, 3.1 to 3.3, 4.1 to 4.5, 5.1 to 5.8, 6.1 to 6.4, 7.1, 7.2, 8.1.
+- **Steps:** 2.1 to 2.9, S1 to S5, 3.1 to 3.3, 4.1 to 4.5, 5.1 to 5.8, 6.1 to 6.4, 7.1, 7.2, 8.1.
 - **Finish line:** every tool on `docs/fusion-parity.md` is on screen with a test, and on five real kinds of shop part Ivaldi takes no more clicks and no more minutes than Fusion to finished shop files (step 4.5).
 
 ### Browser: the light version
@@ -70,7 +108,7 @@ The last private golden sweep (15 Dec) had no confirmed golden miss, but two end
 
 ## Milestones to done
 
-Sizes are rough: small is one change, medium a few, large many. Steps run in the order the rows are listed, top to bottom, unless they show no shared dependency. A step keeps its number when it moves, so 2.8 to 2.12 come before 2.3. At most two building jobs and one light one (reading and planning) at once, never on the same files.
+Sizes are rough: small is one change, medium a few, large many. Steps run in the order the rows are listed, top to bottom, unless they show no shared dependency. A step keeps its number when it moves, so 2.8 to 2.12 and S1 to S5 come before 2.3. At most two building jobs and one light one (reading and planning) at once, never on the same files.
 
 ### 1. Steady main and finished branches
 
@@ -86,7 +124,7 @@ Main and the save and shop work pass every test, so every later job can land.
 
 ### 2. Finish drawing and solids on screen
 
-A person can draw, change and reorder a real part without Fusion. Dave tried designing from scratch on 24 Dec and put 2.8 and 2.9 next, solids first, ahead of every other new tool. Work already started (2.1, 2.2, 2.5 and 4.1) finishes. Version 1 may land later because of it.
+A person can draw, change and reorder a real part without Fusion. Dave tried designing from scratch on 24 Dec: solids become real parts first (2.8), then a new screen (S1 to S5), then sketching on the 3D model in that screen (2.9), ahead of every other new tool. Work already started (2.1, 2.2, 2.5 and 4.1) finishes. Version 1 may land later because of it.
 
 **Proof:** Three parts drawn from scratch in the 3D view are counted, checked, listed and weigh the same as in Fusion, and an early change rebuilds the rest.
 
@@ -105,16 +143,21 @@ A person can draw, change and reorder a real part without Fusion. Dave tried des
 | | Saved branch `desktop/lead-track-item-70`: parts and cut lists for a design with only modelled solids | | | See `docs/desktop-work-check.md`. |
 | 2.11 | Headless speed limits, one for templates and one for parts with solids | small | 2.5, 2.8e | Tests on GitHub fail past the limit. Starting limits from measurements: 2 s a command for a template (0.5 to 0.75 s measured on our server), 4 s for a part with solids (3 s build limit from 2.5 plus loading the modeller). Tightened to GitHub's own times when built. |
 | 2.12 | Local endpoint: send a design or instructions, get back the model, checks, weight and files | medium | 2.8d, 2.8e | A test sends a bed and a drawn solid part and gets the same answers as the commands, and a loaded endpoint answers a template design in under 0.25 s. It answers on this machine only; a test proves nothing outside can reach it. Hosting it is step 8.4 and waits for decision E. |
-| 2.9 | **Sketch on the 3D model** | large | 2.8 (2.9a needs nothing) | Pick a plane or a face, the view turns to face it, draw with the mouse in the 3D view, and extrude by dragging or typing. The side box stays as a second way in until this is proven. |
-| 2.9a | One page plan with a picture of the screen, using what Three.js and our solver already have | small | nothing | The page is on main before anything is built. No new outside software. |
-| 2.9b | Pick a plane or face and the view turns to face it | medium | 2.8, 2.9a | Browser test: pick a plane, then a face of a solid; the view faces each. |
+| S1 | **The new screen.** Three clearly different full screens as clickable pages, by Ivaldi Designer with the lead. Brand kept. None is the current screen with new paint | medium | nothing | Each page does the same job: new from scratch, sketch on a face in the 3D view, type a size, extrude, add a hole, change an early step in the timeline, see the cut list. The 3D view is the main thing, tools appear when needed, and no form is filled in to place a part. Each says which of `docs/PAIN-POINTS.md` it answers. |
+| S2 | Dave picks one, from pictures on his daily card with a recommendation | small | S1, Dave (decision G) | His pick is in `DECISIONS.md`. Nothing is built before it. |
+| S3 | Build the new screen beside the old one: the 3D view, how tools appear, the timeline | large | S2, 2.8b | Browser test does the S1 job on a real design. The old screen stays the one that opens. |
+| S4 | Move every tool, key and check over, in small pull requests from a written list of what works today | large | S3 | Every line of the list passes in the new screen, by mouse and by keyboard. The new screen is the one that opens. |
+| 2.9 | **Sketch on the 3D model,** built only in the new screen | large | 2.8, S3 (2.9a needs nothing) | Pick a plane or a face, the view turns to face it, draw with the mouse in the 3D view, and extrude by dragging or typing. The side box stays as a second way in until this is proven. |
+| 2.9a | One page plan that holds for any screen: mouse to sketch, snapping, typed sizes, what the server sends | small | nothing | The page is on main. It feeds S1 and S3. |
+| 2.9b | Pick a plane or face and the view turns to face it | medium | 2.8, 2.9a, S3 | Browser test: pick a plane, then a face of a solid; the view faces each. |
 | 2.9c | Lines, rectangles, circles, arcs and slots in the 3D view, snapping to points and edges, with a size typed while drawing | large | 2.9b | A browser test per shape: drawn by mouse, snapped, sized by typing, the same sketch as the side box and the command make. |
 | 2.9d | Extrude by dragging or typing | medium | 2.9c | Browser test: drag and typing the same distance give the same volume, and so does the command. |
 | 2.9e | Place plates and members by clicking points, with typed X, Y, Z kept as the exact way | medium | 2.9b | Browser test: a clicked member and a typed one have the same ends. |
-| 2.3 | Pattern and mirror whole features and parts, in a row and a circle (today: rows and mirrors of holes only) | medium | 1.2 | A test per pattern with a hand-worked volume; browser test; same result by command. |
-| 2.4 | Open a STEP or DXF file from the screen (the engine already reads both) | medium | 1.2 | A supplier STEP and a DXF open, show their size and save with the design, on screen and by command. |
+| S5 | **Retire the old screen** (last step of the new screen) | small | S4, 2.9 | The old layout's code, styles and tests are gone, everything on the S4 list still passes, and the side box goes with it. |
+| 2.3 | Pattern and mirror whole features and parts, in a row and a circle (today: rows and mirrors of holes only) | medium | 1.2, S3 for the screen half | A test per pattern with a hand-worked volume; browser test; same result by command. |
+| 2.4 | Open a STEP or DXF file from the screen (the engine already reads both) | medium | 1.2, S3 for the screen half | A supplier STEP and a DXF open, show their size and save with the design, on screen and by command. |
 | 2.6 | Weigh three parts against Fusion, with fillets only on boxes until step 6.2 | small | 2.2, 2.3, 2.8 and one of Dave's Windows PCs | Weights match on all three. |
-| 2.7 | Open up a template piece into steps a person can edit (today: view and roll back only) | medium | 2.1 | Browser test: open up a piece, change a step, the rest rebuilds, house checks still run, save and reopen; same result by command. |
+| 2.7 | Open up a template piece into steps a person can edit (today: view and roll back only) | medium | 2.1, S3 for the screen half | Browser test: open up a piece, change a step, the rest rebuilds, house checks still run, save and reopen; same result by command. |
 | | Saved branch `desktop/item-137-partial`: trial that keeps good solids on screen when another is broken | | | See `docs/desktop-work-check.md`. |
 
 ### 3. Sheet metal on screen
@@ -125,7 +168,7 @@ The bend engine, flat pattern, laser bend lines and test bend card are built. Th
 
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| 3.1 | Add and edit a flange on screen (today it can only be reversed) | medium | 1.2 | Browser test: add a flange, change its height, see fold and flat change, save and reopen; the same flange by command weighs and flattens the same. |
+| 3.1 | Add and edit a flange on screen (today it can only be reversed) | medium | 1.2, S3 for the screen half | Browser test: add a flange, change its height, see fold and flat change, save and reopen; the same flange by command weighs and flattens the same. |
 | 3.2 | Bend table editor, with a place to type a test bend | medium | 3.1 | A changed row changes the flat; a bad row is refused in plain words; a test bend can be typed by command too. |
 | 3.3 | Kyle's test bend | small | Kyle and the brake; version 1 does not wait for it (decision B) | Measured flats typed in; the not calibrated note goes away for those rows. |
 
@@ -139,7 +182,7 @@ Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.
 | --- | --- | --- | --- | --- |
 | 4.1 | Windows installer that works offline (pull requests 97 and 98) | medium | 1.2 | The Windows build job installs, opens, saves and uninstalls on a clean profile. |
 | | Saved branch `desktop/pr108-review-ready`: safer second double-click and folder checks in the launcher | | | See `docs/desktop-work-check.md`. |
-| 4.2 | Screen pass: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7 to 2.9, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
+| 4.2 | Screen pass on the new screen: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7 to 2.9, S5, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
 | 4.5 | Proof against Fusion: five parts, clicks and minutes to finished shop files. A flat bracket with holes and slots; a mitred tube frame; a bent tray; a solid block with a pocket, rounded edges and a row of holes; a small table with a tube base and a wood top. Our own sizes, no customer data | medium | 2.3, 2.6, 2.9, 3.1, 3.2 | Five part sheets, Ivaldi's clicks and a timed run are in `docs/`. The Fusion half, by the same person on the same sheets, needs Dave's PC and is on the list with 2.6. SolidWorks only when someone has a copy. A slower result becomes a roadmap step. |
 | 4.3 | Final golden run with the private jobs, and a third-party licence check | small | 1.3, 2.5, 2.6, 4.1, 4.2, the Ivaldi half of 4.5, a machine with Blender and the design agent folder | Every golden green, zero skips, none re-blessed; security check clean; every shipped library's licence is met, OpenCascade's LGPL included. |
 | 4.4 | Install on the shop PC, review page and Dave's sign-off | small | 4.3 and Dave (decision C) | Ivaldi opens and makes a shop set on the shop PC with no network; Dave signs one shop set per furniture type, dated in PROOF.md. |
@@ -228,11 +271,13 @@ Ivaldi can be sold.
 | Bend sizes come from published numbers, not our brake | Every bent part says not calibrated until step 3.3 |
 | The solid modeller (OpenCascade) is slow in a browser and is not our own code | Heavy solids stay on the desktop and server; speed limits are tests; replacing it is weighed after version 1 |
 | Public GitHub tests cannot see the private golden jobs | Step 4.3 runs them before any release |
+| The new screen drops something that works today | S4 works from a written list, and the old screen stays until S5 |
+| Work drifts back to an old plan or the old screen | This page is the only order of work; old plans are in `docs/history/` and say so |
 | Milestones 6 to 9 are much larger than version 1 | Each ships on its own; version 1 does not wait for them |
 
 ## Decisions
 
-A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E and F wait for Dave.
+A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F and G wait for Dave.
 
 | | Decision | Options | My pick | If you say nothing |
 | --- | --- | --- | --- | --- |
@@ -242,89 +287,4 @@ A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E and F wait for D
 | D | How we build hatches, locks and shelving, and which platform bed drawing to follow | Send a house example of each, or I draft each for a yes or no | **Settled: I draft each** | Dave says yes or no later; the work does not wait |
 | E | Host, sign-in service and real rates | Render (already used by our other projects), or another host | Render; I bring the cost first | Nothing is hosted and no money is spent |
 | F | Price, trademark, signing certificate, first outside shop | Decide now, or near launch | Near launch | Waits for milestone 9 |
-
----
-
-# Background and earlier phases (Phase 0, 7 Dec 2026)
-
-**Result: the plan holds, but the 3D engine passed its speed test only narrowly.**
-
-| Test | Limit | Result |
-|---|---|---|
-| Client E vanity wall (305 parts, 768 holes): STEP file, front, side, back, hatched section | 30 s, 2 GB | **Pass side by side: 22 to 26 s, 1.7 GB.** Fail one after another: 40 to 44 s |
-| Codey king bed (68 parts), the same | | 3 to 5 s |
-| STEP files opened in Fusion, every part checked | right name, right size | King 68 of 68, vanity 284 of 305 (the 21 others are handle pieces sharing one name); all within 0.0004" |
-| PDF on 11 x 17 | works | 2.6 s a sheet, lines stay sharp |
-| Blender 4.5 LTS | installed, locked | Uses the laptop's GPU |
-
-Pictures: `docs/phase0/spike-king.png`, `spike-vanity.png` (private data repo, it shows a job), `fusion-import-king.png`. Detail: `docs/phase0/plan-detail.md`.
-
-**What happened next:** Phases 1 to 7 were built and signed by 11 Dec 2026. The milestones above replace the rest of the old phase list.
-
-**Already decided:** see `DECISIONS.md` (every answer you have given, dated).
-
-## Phase 3k: capture data now (added 8 Dec 2026, Dave's yes)
-
-**Builds:** a job record ("journal") for each job, kept by the local server package. It keeps every design version, every change, shop corrections (Brandon, Kyle), customer changes, approvals and check results, each with who and why. `node tools/record.ts` adds an entry by hand; `tools/shop-files.ts` records each design it is given, its check results and every file it makes. Never any cost, rate or margin; it stays on this computer and the company Google Drive only. The golden jobs and this record become the exam and the training data for our own AI model later.
-
-**Done when:** a test job run through `tools/shop-files.ts` leaves a record that lists each design, its checks and its files; a change and a shop correction added with `tools/record.ts` show who and why; a test proves no cost, rate or margin can get into the record; every test passes with none skipped.
-
-**Where it lives (decided 8 Dec, a):** this PC's data folder, copied to the company Google Drive after every entry (`G:\My Drive\Gerarden Fabrication\Metadata\Ivaldi CAD\Job record`), moved into the database when we deploy (Phase 8). If the Drive cannot be reached the entry is still kept here and `node tools/record.ts backup` catches the Drive up. Test runs never write to the Drive.
-
-**Found for you to fix in the design-agent files** (I can only read them): the design-check reference gives 2x2 tube the 2x1 section area (0.3445; it should be 0.4641). `beds.md` still shows the old rail plate and legs under a king spine.
-
-## UI direction: Fusion-familiar (added 11 Dec 2026, Dave's pick)
-
-The app's human-facing screens follow the layout ideas of Fusion, the CAD tool the shop already uses, so it feels
-familiar from the first minute (DECISIONS 2026-12-11, "UI direction"). Layout ideas only. The UI itself is ours
-(Dave, 11 Dec: "we still want our UI to be ours though, with our Ivaldi branding"): the Ivaldi mark, blue and type
-from `docs/brand/brand-sheet.html`, our own icons and plain words; nothing of Autodesk's look, icons or names is copied.
-Each step's screenshots are checked against the brand sheet before Dave sees them.
-
-How it applies to the app (HANDOFF 4.4 still says what the app must do; this says how it is laid out):
-
-| Fusion | Ivaldi CAD |
-| --- | --- |
-| Toolbar across the top, grouped by tab (Solid, Inspect, ...) | Toolbar tabs: **Design** (parameters, overrides), **Inspect** (measure, section, checks, interference), **Shop** (shop set, approval set, laser, saw list, exports), **Render** |
-| Browser tree on the left (components, bodies, eye icons) | Browser tree: the design, its assemblies (headboard, frame, bays...), then parts, each with show, hide and isolate |
-| Timeline along the bottom | Timeline: the template build, then each override as a step, and the design's versions (v1, v2, ...); click a step or a version to see it, compare any two ("what changed") |
-| ViewCube top right, navigation bar bottom centre | A view cube for the standard views; orbit, pan, zoom, fit and the display styles (dark, X-ray) in a bar at the bottom |
-| Right-click marking menu | Right-click a part: isolate, hide, properties, measure from here |
-| Change Parameters dialog, properties | A parameters panel with plain-words limits and refusals inline; a part's properties beside it |
-
-Steps, each shown to Dave before the next (screenshots, his OK). OK'd 11 Dec; they start once the leg tables are signed:
-1. The layout shell: toolbar, browser tree, timeline strip, view cube; today's tools moved into it, nothing lost.
-2. Open and change a design in the app (QA H9): open any design file, the parameters panel, save as the next version.
-3. The timeline: overrides and versions as steps, and "what changed" between two.
-4. Shop and render buttons, accessibility (QA H10), and a first session with Kyle or Brandon using it, run by Dave.
-
-## The finished look and drawing from scratch (added 12 Dec 2026, Dave's picks; the full target is `docs/END-RESULT.md`)
-
-**Look: A, Workshop** (`docs/ui-options/a-workshop.png`). The app moves to it step by step, nothing lost on the way: the dark
-graphite chrome with the ribbon (Design, Inspect, Shop, Present, icon over word), the parts tree with the checks under it on
-the left, Settings, Cut list, Checks and Notes as tabs on the right, the view cube top right and the view bar at the bottom of
-the view, and the versions as a line of steps along the bottom with "What changed". A light look stays one click away.
-
-**Drawing: shop-shaped** (DECISIONS 2026-12-12, "D1 changed"). Each step shown to Dave before the next:
-1. Draw a plate: pick Front, Top or Side, draw a closed outline with holes and slots, type sizes in fractions, give it a sheet
-   (11 ga, 16 ga) or board (3/4 walnut); it is a part: laser DXF or wood list, weight, drawings, collision checks.
-2. Draw a member: a line and a profile (2x2, 2x1, 1x1, 1x1x1/8 angle); the saw list with length and end cuts.
-3. Sketch on a part's face, snap to its edges and centres, locks (horizontal, equal, centred, a set distance).
-Drawn parts are saved in the design file as steps replayed after the template, as overrides are, so a template change rebuilds them.
-
-## Your questions (8, my pick first)
-
-None of these hold up Phase 1. The phase that needs each is in brackets.
-
-**Answered (DECISIONS):** 2 (yes to both, 8 Dec), 3 (placeholders, 8 Dec), 4 (fill SCALE and WEIGHT, 8 Dec), 5 (three groups everywhere, 8 Dec), 6 (my picks, 8 Dec). **Still open:** 1, 7, 8.
-
-1. **[Phase 2] If the engine still misses 30 seconds on real parts,** a) install Python and the build123d engine to compare (free, MIT), b) accept the side-by-side time as the limit.
-2. **[Phase 2 and 3] Two more free installs:** pdfkit (makes the drawing PDFs, MIT) and Playwright's own copy of Chromium (for app and drawing tests, Apache). a) Yes to both. b) pdfkit only.
-3. **[Phase 3] Pricing rates.** The cost and sell labour rates are placeholders in the Shop System, and labour hours, the walnut panel price and the Blum slide cost are still owed. a) You give me the real numbers when you can; until then the rates file holds placeholders that every price marks "PLACEHOLDER". b) Use the placeholders as real for now.
-4. **[Phase 3] Title block.** SCALE, WEIGHT, DWG NO and REV are blank on today's drawings. a) Fill SCALE and WEIGHT (the program knows both); leave the rest blank. b) Keep them all blank.
-5. **[Phase 3] 45/90 cuts on the cut list.** The rules want three groups (45/45, then 45/90, then 90/90), but today's cut list script has no 45/90 group. a) Three groups as the rules say. b) Show me how they have been listed.
-6. **[Phase 5] Case-goods conflicts in the house docs.** a) Take my picks: shelf panels 1/8 under (R42, Brandon 18 Nov); drawer slides about 1/2 longer than the box (R53), measured from inside the face frame; rails butt into legs at 90/90 and R4's mitres cover door, drawer-face, panel and angle frames; glass 3/16, sized like panels until Brandon says otherwise. b) Go through them one by one.
-7. **[Phase 5] Which released Fusion jobs become the goldens** for tables, desks, dressers and nightstands, seating, consoles, platform and Sigfrid beds? Leave out the Client AB and Client AC models (their tube is modelled solid). a) Client Z bedroom set, Client AD console v2, and the newest released platform bed, each checked for hollow tube before it counts, with you naming the table, desk and bench. b) Name them all.
-8. **[Any time] Rule clean-up in the design-agent files.** a) I write the exact edits for you to make: the 2x2 tube area; beds.md plates and king legs; add the bed, pedestal and wall-hang plates to R57's approved list; the 45/90 group in case-goods-common; the inset-bay note in R16; answered items out of open-questions.md. b) Not now.
-
-The laser questions for Kyle are drafted for you to send: `docs/phase0/kyle-questions-draft.md`.
+| G | Which new screen | One of three clickable pages (S1) | Comes with the pictures | Nothing of the new screen is built; the engine and headless steps go on |
