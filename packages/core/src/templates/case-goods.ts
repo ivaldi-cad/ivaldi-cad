@@ -1044,14 +1044,20 @@ function clashFix(params: Record<string, unknown>, saved: readonly Override[], p
     }
     return at.length ? `ut the centre line ("y") ${at.join(", and ")}.` : "";
   };
-  const least = hutch && grids[0]!.find((d) => tried(d)); // the shallowest hutch this case takes leaves a sink the most room
-  for (const upTo of grids.keys()) {
+  const builds = (d: number) => !!tried(d);
+  let deepest = 0;
+  for (const [upTo, grid] of grids.entries()) {
     const depths = hutch && clashes.every((c) => c.rail) && sizes(upTo, (d) => works(d)); // no hutch depth moves a sink off a back gusset
     if (depths) return `Make the hutch ${depths} deep.`;
     const here = place(upTo, hutch?.d);
     if (here) return `P${here}`;
-    const both = least && place(upTo, least);
-    if (both) return `Make the hutch ${typed(least)}" deep and p${both}`;
+    if (!hutch) continue;
+    // Both changed: the shallowest hutch this case takes leaves a sink the most room in front of its rail, the deepest the most behind it.
+    deepest = Math.max(deepest, grid.findLast(builds) ?? 0);
+    for (const d of [grids[0]!.find(builds) ?? deepest, deepest]) {
+      const both = place(upTo, d);
+      if (both) return `Make the hutch ${typed(d)}" deep and p${both}`;
+    }
   }
   return `No ${hutch ? "hutch depth or " : ""}place on a 1/64 clears it: make the case deeper or pick a shallower sink.`; // CAD: the finest step tried
 }

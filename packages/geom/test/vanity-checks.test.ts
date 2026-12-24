@@ -269,6 +269,12 @@ test("a place or hutch depth between two sixteenths is named, on a 1/32 or a 1/6
   assert.equal(said(hutch(20.046875)), undefined);
 });
 
+test("a new sink place is tried with the deepest hutch too: a back gusset's slanted side can leave more room behind its rail than in front (step 2.27)", () => {
+  const p = (d: number, y: number) => ({ W: 48, D: 24, H: 30, back: "closed", dividers: true, gusset_x: [5, 17.3, 43], bays: [{ w: 6 }, { w: 22, sink: { w: 10, d: 15.5, h: 7, cutout: [8, 14], y } }, { w: 6 }], hutch: { d, h: 48, shelves: [40] } });
+  assert.match(said(p(8, 12)) ?? "", /: Make the hutch 20" deep and put the centre line \("y"\) of the sink in bay 2 at 12-3\/4" to 12-15\/16"\.$/);
+  for (const y of [12.75, 12.9375]) assert.equal(said(p(20, y)), undefined);
+});
+
 test("a sink no higher than the overlap check lets by still opens over a gusset (step 2.27)", () => {
   const thin = (h: number) => ({ W: 32, D: 24, H: 30, back: "closed", gusset_x: [5, 9, 17], bays: [{ w: 22, sink: { w: 10, d: 13.75, h, cutout: [8, 12], y: 13.13 } }] });
   assert.equal(said(thin(0.0001)), undefined);
