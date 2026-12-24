@@ -1,5 +1,7 @@
 # Named sizes and the feature timeline (WORKLIST D5, D6)
 
+> **24 Dec 2026:** what this says about the engine stands. Where it places tools in the ribbon, tabs or panels (look A), it is replaced: the new screen is steps S1 to S5 in `PLAN.md`.
+
 13 Dec 2026. Claude's design, approved as Claude's call under Dave's 13 Dec direction ("harder, faster, stronger, and without my input"; DECISIONS). It covers WORKLIST D5 (named sizes and a table of them, usable in any size box) and D6 (every step listed, roll back, edit an early step, reorder). It builds on the sketcher (`2026-12-13-sketcher-design.md`, D2 to D4) and extrude (`2026-12-13-extrude-design.md`, E1), and lands after their core plans.
 
 ## 1. Why, and what good looks like

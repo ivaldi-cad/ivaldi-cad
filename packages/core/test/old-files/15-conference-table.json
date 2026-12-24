@@ -1,0 +1,15 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Conference table",
+  "version": "v1",
+  "qty": 1,
+  "template": "table.conference@1",
+  "params": {
+    "size": "8ft",
+    "finish": "black-matte",
+    "top_w": 40
+  },
+  "overrides": []
+}

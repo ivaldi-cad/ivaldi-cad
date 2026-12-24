@@ -110,20 +110,20 @@ export function Side({ c }: { c: Ctx }) {
             {starting.refusal && <p class="refusal" role="alert">{starting.refusal}</p>}
             <div class="savebar"><button type="button" onClick={() => { setStarting(null); focusLater(() => drawButton("plate")() ?? document.querySelector<HTMLElement>("[data-new-scratch]")); }}>Cancel</button><span class="count" /><button class="primary" type="submit">Start drawing</button></div>
           </form>}
-          {base && tab === "sketch" && !starting && !plateEd && <Sketcher sketches={sketches} facing={facing} drawHeld={drawHeld || !!c.preview} pickFace={pickFace}
+          {base && tab === "sketch" && !starting && !plateEd && <Sketcher sketches={sketches} saved={sketchesOf(savedDrawn as DrawnStep[])} facing={facing} drawHeld={drawHeld || !!c.preview} pickFace={pickFace}
             viewportHost={c.host} escapeScope={rescueKey}
             onNew={(face) => setDrawnDraft((cur) => {
               const steps = cur ?? savedDrawn;
               const name = nextSketchName(sketchesOf(steps).map((sketch) => sketch.name));
               const sketch = face ? newSketch(name, face.plane, face.at, face.toward) : startSketch(name);
-              return [...steps, sketch] as unknown as Drawn[];
+              return steps.toSpliced(c.rolled ?? steps.length, 0, sketch as unknown as Drawn);
             })}
             onPut={(was, now) => setDrawnDraft((cur) => ((cur ?? savedDrawn) as DrawnStep[]).map((d) => (d.kind === "sketch" && d.name === was.name ? now : d)) as unknown as Drawn[])}
             onTakeOut={(k) => setDrawnDraft((cur) => (cur ?? savedDrawn).filter((d) => !((d as DrawnStep).kind === "sketch" && d.name === k.name)))} />}
           {base && tab === "sketch" && !starting && <Sketch plates={plates} saved={savedPlates} ed={plateEd} setEd={upPlate} drawn={c.drawn} resolveDrawing={c.resolveDrawing} isNew={isNewEd(plateEd)}
             onOpen={openPlate} onTakeOut={takeOut} onCancel={() => { if (mayDrop(plateEd, "plate", isNewEd(plateEd))) { setPlateEd(null); backTo(plateEd, "plate"); } }}
             onCommit={() => { if (plateEd) { commit(isNewEd(plateEd) ? null : plateEd.orig, [plateEd.item]); setPlateEd(null); focusLater(rowOf(plateEd.item.name)); } }}
-            refused={refused} elsewhere={Object.keys(draft).length + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0)} onUndo={undoAll} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave}
+            refused={refused} elsewhere={changes - (drawnChanged ? 1 : 0)} onUndo={undoAll} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave}
             form={form} setForm={setForm} drawHeld={drawHeld} facing={facing}
             pickFace={pickFace} />}
           {base && tab === "members" && <Members members={members} saved={savedMembers} ed={memberEd} setEd={upMember} others={memberOthers} resolveDrawing={c.resolveDrawing} isNew={isNewEd(memberEd)}
@@ -136,7 +136,7 @@ export function Side({ c }: { c: Ctx }) {
               if (!frameEd || !frameMade.ms.length) return;
               commit(null, frameMade.ms, `${frameEd.item.name} is now ${frameMade.ms.length} parts`); setFrameEd(null); focusLater(rowOf(frameMade.ms[0]!.name));
             }}
-            refused={refused} elsewhere={Object.keys(draft).length + (drawnChanged ? 1 : 0)} onUndo={undoAll} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave}
+            refused={refused} elsewhere={changes - (membersChanged ? 1 : 0)} onUndo={undoAll} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave}
             form={form} setForm={setForm} drawHeld={drawHeld} />}
           {model && tab === "part" && (part ? (
             <div>
@@ -156,7 +156,7 @@ export function Side({ c }: { c: Ctx }) {
             </tbody></table>
           )}
           {model && tab === "cut" && <Cut cut={model.cut} hover={hover} selected={selected} />}
-          {model && tab === "checks" && <Checks checks={model.checks} hasFlangedPlate={model.parts.some((p) => p.shape === "sheet" && !!p.sheetMetal)} />}
+          {model && tab === "checks" && <Checks checks={model.checks} solids={c.unchecked} hasFlangedPlate={model.parts.some((p) => p.shape === "sheet" && !!p.sheetMetal)} />}
         </aside>
   );
 }

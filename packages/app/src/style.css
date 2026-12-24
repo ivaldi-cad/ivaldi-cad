@@ -1,3 +1,4 @@
+/* OLD SCREEN, on hold (Dave, 24 Dec 2026): look A is being replaced (PLAN.md S1 to S5). Add nothing here beyond what a step needs. */
 /* Brand B, Instrument (DECISIONS 2026-12-08; docs/brand/brand-sheet.html): graphite, Gerarden blue for
    lines and the mark, deep blue for blue words. The fonts are the brand's when this PC has them and fall
    back to fonts every Windows PC has: nothing is fetched, so the app works with no internet.
@@ -420,7 +421,7 @@ header .icon svg { width: 18px; height: 18px; }
 .sketch-card .lock-add { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
 .sketch-card .lock-add input { width: 80px; }
 .timeline .step.later { opacity: 0.45; }
-.timeline .rollback { font: 12px/1.2 var(--ui); display: inline-flex; align-items: center; gap: 6px; }
+.timeline .rollback, .timeline .step-actions { font: 12px/1.2 var(--ui); display: inline-flex; align-items: center; gap: 6px; }
 .sizes-table { margin-top: 14px; }
 .sizes-table input { width: 100%; box-sizing: border-box; }
 .sizes-table .refusal { color: var(--bad); background: var(--badbg); border-radius: 6px; padding: 6px 9px; font-weight: 600; }

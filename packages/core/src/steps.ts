@@ -1,7 +1,7 @@
 // WORKLIST D5/D6 plan 2 (docs/superpowers/specs/2026-12-13-sizes-timeline-design.md, section 5): what each step of the
 // drawn list came to, so the timeline is drawn from the build's own words, and where a step may be moved to.
 import { checkDrawn, type DrawnStep } from "./drawn.ts";
-import { Refusal, type Design } from "./design.ts";
+import { checkDesign, Refusal, type Design } from "./design.ts";
 import { resolveSizes } from "./sizes.ts";
 
 export type StepState = "built" | "broken" | "off" | "waits";
@@ -54,20 +54,53 @@ export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } 
 }
 
 /**
- * May the step at `from` go to place `to` (0 is first; length is after the last)? A free move is allowed. A plate does not
- * go above the sketch it is made from, and that sketch does not go below it. Throws a Refusal naming both steps.
+ * checkDesign for the screen and for a saved version (D6, "Broken steps"): a step may stay in the list while its place, or
+ * a turned-off step, keeps it from building. It must still be right with only the steps it needs before it, turned on, so
+ * a step wrong in itself, or made from one that is not in the list, is refused as before. Shop files use checkDesign.
+ */
+export function checkKept(input: unknown): Design {
+  let strict: unknown;
+  try { return checkDesign(input); } catch (e) { if (!(e instanceof Refusal)) throw e; strict = e; }
+  const design = checkDesign(input, true), list = design.drawn ?? [];
+  const { infos } = walk(design);
+  const stuck = (i: number) => infos[i]!.state === "broken" || infos[i]!.state === "waits";
+  if (!list.some((_, i) => stuck(i))) throw strict;
+  list.forEach((step, i) => {
+    if (!stuck(i)) return;
+    const alone: DrawnStep[] = [], seen = new Set<DrawnStep>();
+    const add = (s: DrawnStep) => {
+      if (seen.has(s)) return;
+      seen.add(s);
+      const { into, tool } = s as { into?: unknown; tool?: unknown };
+      for (const need of [needs(s), into, tool]) { const found = list.find((x) => x.name === need); if (found) add(found); }
+      alone.push(s === step ? s : { ...s, off: false } as DrawnStep);
+    };
+    add(step);
+    try { checkDesign({ ...design, drawn: alone }); } catch (e) { throw e instanceof Refusal && infos[i]!.state === "waits" ? strict : e; }
+  });
+  checkDesign({ ...design, drawn: list.map((s, i) => (stuck(i) ? { ...s, off: true } : s)) }); // the names, the kinds and every other step
+  return design;
+}
+
+/**
+ * May the step at `from` go to place `to` (0 is first; length is after the last)? A free move is allowed. A step does not
+ * go above one it needs (the sketch it is made from, the part it changes), and that one does not go below it. Two that
+ * are already the wrong way round hold nothing back. Throws a Refusal naming both steps.
  */
 export function canMove(list: readonly DrawnStep[], from: number, to: number): void {
   if (!Number.isInteger(from) || from < 0 || from >= list.length) throw new Refusal(`There is no step at place ${from}.`);
   if (!Number.isInteger(to) || to < 0 || to > list.length) throw new Refusal(`There is no place ${to} to move it to.`);
   const moved = list[from]!, rest = list.filter((_, i) => i !== from);
   const at = to > from ? to - 1 : to; // its place among the others
-  const inputs = (s: DrawnStep) => s.kind === "combine" ? [s.into, s.tool] : [needs(s)];
-  for (const need of inputs(moved)) {
-    if (need !== undefined && rest.findIndex((s) => s.name === need) >= at) throw new Refusal(`${moved.name} is made from ${need}, so it stays after ${need}.`);
+  const inputs = (s: DrawnStep): [name: unknown, how: string][] => s.kind === "combine" ? [[s.into, "is made from"], [s.tool, "is made from"]]
+    : [[needs(s), "is made from"], [(s as { into?: unknown }).into, "changes"]];
+  for (const [need, how] of inputs(moved)) {
+    const place = need === undefined ? -1 : rest.findIndex((s) => s.name === need);
+    if (place >= at && place < from) throw new Refusal(`${moved.name} ${how} ${need}, so it stays after ${need}.`);
   }
-  const user = rest.findIndex((s, i) => i < at && inputs(s).includes(moved.name));
-  if (user >= 0) throw new Refusal(`${rest[user]!.name} is made from ${moved.name}, so ${moved.name} stays before ${rest[user]!.name}.`);
+  for (const s of rest.slice(from, at)) for (const [need, how] of inputs(s)) {
+    if (need === moved.name) throw new Refusal(`${s.name} ${how} ${moved.name}, so ${moved.name} stays before ${s.name}.`);
+  }
 }
 
 /**

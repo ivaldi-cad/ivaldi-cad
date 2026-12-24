@@ -1,6 +1,7 @@
 {
  "packages/app/test/app.access.browser.test.ts": 308,
  "packages/app/test/app.browser.test.ts": 337,
+ "packages/app/test/app.combine.browser.test.ts": 40,
  "packages/app/test/app.edit.browser.test.ts": 57,
  "packages/app/test/app.keep.browser.test.ts": 157,
  "packages/app/test/app.sketch.browser.test.ts": 164,
@@ -182,6 +183,7 @@
  "tests/compare-renders.test.mjs": 11,
  "tests/fonts.test.mjs": 1,
  "tests/journal-rules.test.mjs": 1,
+ "tests/modelled-part-speed.test.ts": 14,
  "tests/no-shop-data.test.mjs": 1,
  "tests/preflight.test.mjs": 1,
  "tests/product-name.test.mjs": 2,
@@ -193,5 +195,6 @@
  "tests/speed-limits.test.ts": 10,
  "tests/test-runner.test.mjs": 7,
  "tests/ts-cache.test.mjs": 1,
- "tests/typecheck-coverage.test.mjs": 1
+ "tests/typecheck-coverage.test.mjs": 1,
+ "packages/server/test/beds.test.ts": 10
 }

@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { buildDesign, checkDesign, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
+import { buildDesign, checkDesign, checkKept, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
 import { failed, runChecks } from "@gerarden-cad/geom";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -529,7 +529,7 @@ function drawnText(c: Change): string | undefined {
  * design is refused, so one version is one design (QA 2026-12-09, H4).
  */
 export function recordDesign(input: unknown, who: Who, dir = dataDir(), from?: Design): { entry: Entry; recorded: boolean } {
-  const design = checkDesign(input);
+  const design = checkKept(input);
   const job = jobName(design), h = hashOf(design);
   const all = versions(job, design.item, dir);
   const shaOf = (e: Entry) => (e.data as { sha256?: string }).sha256;
@@ -551,7 +551,7 @@ function designRecord(design: Design, who: Who, sha256: string, from?: Design, l
 }
 
 /** Validate the deterministic journal payloads before a versioned override removal writes. */
-export function preflightVersionRecords(old: Design, next: Design, who: Who, sourceWho: Who): Omit<Entry, "at" | "prev"> {
+export function preflightVersionRecords(old: Design, next: Design, who: Who, sourceWho: Who, solids: readonly string[]): Omit<Entry, "at" | "prev"> {
   const validate = (entry: Omit<Entry, "at" | "prev">) => {
     validateRecord(entry);
     recordLine(entry, "", "");
@@ -562,21 +562,23 @@ export function preflightVersionRecords(old: Design, next: Design, who: Who, sou
     validate(designRecord(old, sourceWho, oldHash, undefined, recorded.at(-1)));
   }
   validate(designRecord(next, who, hashOf(next), old));
-  const check = checkRecord(next, who.by);
+  const check = checkRecord(next, who.by, solids);
   validate(check);
   return check;
 }
 
 /**
  * Builds the design and runs every house-rule check on it (geom's
- * runChecks, about 30 ms on a bed), and records the result: pass, or fail
- * with the refusal or the failing checks.
+ * runChecks, about 30 ms on a bed), and records the result Check gives: fail
+ * with the refusal or the failing checks, else incomplete with solids no
+ * check covers, else pass. solids is what solidsLeftOut answers: it waits
+ * for the kernel, and recording() must not wait, so it is asked first.
  */
-export function recordCheck(input: unknown, by: string, dir = dataDir()): Entry {
-  return record(checkRecord(input, by), dir);
+export function recordCheck(input: unknown, by: string, solids: readonly string[], dir = dataDir()): Entry {
+  return record(checkRecord(input, by, solids), dir);
 }
 
-function checkRecord(input: unknown, by: string): Omit<Entry, "at" | "prev"> {
+function checkRecord(input: unknown, by: string, solids: readonly string[]): Omit<Entry, "at" | "prev"> {
   const o = (isObject(input) ? input : {}) as Record<string, unknown>;
   const text = (k: string) => (typeof o[k] === "string" && (o[k] as string).trim() ? (o[k] as string) : undefined);
   const base = { kind: "check" as const, by, why: "Built it and ran the house-rule checks" };
@@ -585,7 +587,7 @@ function checkRecord(input: unknown, by: string): Omit<Entry, "at" | "prev"> {
     const b = buildDesign(input);
     const checks = runChecks(b.parts, intentOf(b.design));
     const bad = failed(checks);
-    data = { sha256: hashOf(input), result: bad.length ? "fail" : "pass", parts: b.parts.length, notes: b.notes, checks, failed: bad };
+    data = { sha256: hashOf(input), result: bad.length ? "fail" : solids.length ? "incomplete" : "pass", parts: b.parts.length, notes: b.notes, checks, failed: bad, ...(solids.length ? { notChecked: solids } : {}) };
   } catch (err) {
     if (!(err instanceof Refusal)) throw err;
     const [customer, job, item, version] = [text("customer"), text("job"), text("item"), text("version")];

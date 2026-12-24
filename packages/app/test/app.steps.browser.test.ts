@@ -846,6 +846,234 @@ test("roll back: the piece shows as it was after a step, later steps leave the v
   await p.close();
 });
 
+const stepRail = (name: string, y: number) => ({ kind: "member", name, stock: "tube 1x1 16ga", from: [0, y, 10], to: [24, y, 10] });
+/** A sketch that may be saved: its corner fixed and both sides sized. */
+const sizedBox = (name: string, at: [number, number, number], w: number, h: number) => {
+  const sketch = T.rectangle(T.newSketch(name, "top", at), [0, 0], [w, h]).sketch;
+  Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: w }, k7: { size: "l2", value: h } });
+  return sketch;
+};
+const stepNames = (p: Page) => p.locator(".timeline [data-step]").evaluateAll((els) => els.map((e) => e.getAttribute("data-step")));
+const stepRow = (p: Page, name: string, state: string) => p.locator(`.timeline [data-step="${name}"][data-state="${state}"]`);
+const partCount = (p: Page, n: number) => p.waitForFunction((n) => document.querySelector(".meta")?.textContent?.startsWith(`${n} parts`), n);
+const changeStep = async (p: Page, name: string, button: string) => {
+  await p.getByLabel("Step to change").selectOption(name);
+  await p.getByRole("group", { name: "Change a step" }).getByRole("button", { name: button, exact: true }).click();
+};
+async function openSteps(p: Page, item: string, drawn: object[]) {
+  await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
+  await p.goto(url);
+  await p.locator('select[aria-label="Design"] option:checked').waitFor({ state: "attached" });
+  await p.locator("input[type=file]").setInputFiles({ name: `${item}.json`, mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
+    schema: SCHEMA, customer: "Shop Stock", job: "Steps", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn })) });
+  await p.waitForFunction((names) => JSON.stringify([...document.querySelectorAll(".timeline [data-step]")].map((e) => e.getAttribute("data-step"))) === names,
+    JSON.stringify(drawn.map((d) => (d as { name: string }).name)));
+}
+
+test("move a step, turn one off and add one at the marker: Save and reopen keep the steps, their order and the shape", async () => {
+  const drawn = [stepRail("Rail A", 10), sizedBox("Profile", [0, 0, 0], 2, 3), { kind: "extrude", name: "Block", sketch: "Profile", distance: 4 },
+    stepRail("Rail B", 20), stepRail("Rail C", 30)];
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  const volume = (n: string) => p.locator("[data-modelled]").filter({ hasText: `Block: ${n} cu in` }).waitFor();
+  const check = async () => {
+    await stepRow(p, "Fillet 1", "built").waitFor();
+    await stepRow(p, "Rail B", "off").waitFor();
+    await volume("23.14");
+    await partCount(p, 2);
+    await p.locator('.view[data-shown="3"]').waitFor(); // two rails and the block
+    assert.deepEqual(await stepNames(p), ["Profile", "Rail A", "Block", "Fillet 1", "Rail B", "Rail C"]);
+  };
+  try {
+    await openSteps(p, "Kept steps", drawn);
+    await volume("24.00");
+    await partCount(p, 3);
+
+    await changeStep(p, "Rail A", "Move later");
+    assert.deepEqual(await stepNames(p), ["Profile", "Rail A", "Block", "Rail B", "Rail C"]);
+    await changeStep(p, "Rail B", "Turn off");
+    await stepRow(p, "Rail B", "off").waitFor();
+    await partCount(p, 2);
+
+    await p.getByLabel("Roll back to").selectOption({ label: "step 3: Block" });
+    await partCount(p, 1);
+    await p.locator("[data-fillet]").click();
+    const dialog = p.getByRole("dialog", { name: "Fillet" });
+    await dialog.getByLabel("Edge group").selectOption("Z");
+    await dialog.getByLabel("Radius").fill("1/2");
+    await volume("23.14");
+    await dialog.getByRole("button", { name: "OK" }).click();
+    await check();
+
+    await p.getByRole("tab", { name: /^Parameters/ }).click();
+    await p.getByLabel("Your name").fill("Test");
+    await p.getByLabel("Why").fill("Reorder the steps");
+    const [response] = await Promise.all([
+      p.waitForResponse((r) => r.url().endsWith("/api/save")),
+      p.getByRole("button", { name: /^Save as/ }).click(),
+    ]);
+    const answer = await response.json();
+    assert.ok(answer.ok, answer.refusal);
+    const saved = JSON.parse(fs.readFileSync(path.join(data, answer.saved), "utf8")) as Design;
+    const [railA, profile, block, railB, railC] = drawn;
+    assert.deepEqual(saved.drawn, [profile, railA, block,
+      { kind: "fillet", name: "Fillet 1", into: "Block", edges: { straightAxis: "Z" }, r: 0.5 }, { ...railB, off: true }, railC]);
+
+    await p.reload();
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: `Shop Stock: Kept steps ${answer.version} (saved)` });
+    await check();
+    assert.equal(await p.getByText(/unsaved change/).count(), 0);
+    await changeStep(p, "Rail B", "Turn on");
+    await stepRow(p, "Rail B", "built").waitFor();
+    await partCount(p, 3);
+  } finally { await p.close(); }
+});
+
+test("a move that puts a step before what it needs is refused in plain words and changes nothing", async () => {
+  const drawn = [sizedBox("Profile", [0, 0, 0], 2, 3), { kind: "extrude", name: "Block", sketch: "Profile", distance: 4 },
+    { kind: "fillet", name: "Rounded", into: "Block", edges: { straightAxis: "Z" }, r: 0.5 }];
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  try {
+    await openSteps(p, "Refused moves", drawn);
+    await stepRow(p, "Rounded", "built").waitFor();
+    for (const [name, button, words] of [
+      ["Block", "Move earlier", "Block is made from Profile, so it stays after Profile."],
+      ["Profile", "Move later", "Block is made from Profile, so Profile stays before Block."],
+      ["Rounded", "Move earlier", "Rounded changes Block, so it stays after Block."],
+      ["Block", "Move later", "Rounded changes Block, so Block stays before Rounded."],
+      ["Rounded", "Move later", "Rounded is already last"],
+    ] as const) {
+      await changeStep(p, name, button);
+      await p.getByText(words, { exact: true }).first().waitFor();
+      assert.deepEqual(await stepNames(p), ["Profile", "Block", "Rounded"]);
+      assert.equal(await p.getByText(/unsaved change/).count(), 0);
+    }
+  } finally { await p.close(); }
+});
+
+test("a step broken by a move, or waiting on a turned-off one, keeps the other solids on screen, saves, reopens and stays out of the shop", async () => {
+  const centres = T.circle(T.newSketch("Centres", "top", [0, 0, 0]), [2, 2], [2.25, 2]).sketch;
+  centres.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 1 } };
+  const block = { kind: "extrude", name: "Block", sketch: "Profile", distance: 3, way: "toward" };
+  const tray = { kind: "shell", name: "Tray", into: "Block", open: { axis: "Z", side: "max" }, thickness: 0.5 };
+  const drill = { kind: "hole", name: "Drill", sketch: "Centres", into: "Block", depth: "through" };
+  const far = { kind: "extrude", name: "Far block", sketch: "Far profile", distance: 1, way: "toward" };
+  const sketches = [sizedBox("Profile", [0, 0, 0], 4, 4), centres, sizedBox("Far profile", [12, 0, 0], 2, 3)];
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  const farStays = async () => {
+    await stepRow(p, "Far block", "built").waitFor();
+    await p.locator("[data-modelled]").filter({ hasText: "Far block: 6.00 cu in" }).waitFor();
+    assert.equal(await p.getByText(/result unavailable/i).count(), 0);
+  };
+  try {
+    for (const { item, drawn, step, button, stuck, state, shown } of [
+      { item: "Broken tray", drawn: [...sketches, block, tray, drill, far], step: "Drill", button: "Move earlier", stuck: "Tray", state: "broken", shown: 2 },
+      { item: "Waiting drill", drawn: [...sketches, block, drill, far], step: "Block", button: "Turn off", stuck: "Drill", state: "waits", shown: 1 },
+    ]) {
+      await openSteps(p, item, drawn);
+      await farStays();
+      await changeStep(p, step, button);
+      const check = async () => {
+        await stepRow(p, stuck, state).waitFor();
+        await farStays();
+        await p.locator(`.view[data-shown="${shown}"]`).waitFor();
+      };
+      await check();
+      await p.getByRole("tab", { name: /^Parameters/ }).click();
+      await p.getByLabel("Your name").fill("Test");
+      await p.getByLabel("Why").fill("Keep the work");
+      const [response] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/api/save")),
+        p.getByRole("button", { name: /^Save as/ }).click(),
+      ]);
+      const answer = await response.json();
+      assert.ok(answer.ok, answer.refusal);
+
+      await p.reload();
+      await p.getByLabel("Design", { exact: true }).selectOption({ label: `Shop Stock: ${item} ${answer.version} (saved)` });
+      await check();
+      const shop = await p.evaluate(async (saved) => {
+        const r = await fetch("/api/shop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ saved, by: "Test", why: "Cut it" }) });
+        return { status: r.status, refusal: (await r.json()).refusal as string };
+      }, answer.saved);
+      assert.equal(shop.status, 400);
+      assert.match(shop.refusal, new RegExp(`"${stuck}"`));
+    }
+  } finally { await p.close(); }
+});
+
+test("a member moved past a plate is one unsaved change in Members and Sketch as on the timeline, and can be undone or saved there", async () => {
+  const plate = { kind: "plate", name: "Base", stock: "sheet 11ga", plane: "front", at: [0, 0, 0], w: 6, h: 4 };
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  try {
+    await openSteps(p, "Moved member", [plate, stepRail("Rail A", 10)]);
+    for (const tab of [/^Members/, /^Sketch/]) {
+      await p.getByRole("tab", { name: tab }).click();
+      await changeStep(p, "Rail A", "Move earlier");
+      await p.locator(".timeline").getByText("1 unsaved change", { exact: true }).waitFor();
+      assert.deepEqual(await stepNames(p), ["Rail A", "Base"]);
+      const bar = p.locator(".savebar");
+      await bar.getByLabel("Your name").fill("Test");
+      await bar.getByLabel("Why").fill("Reorder");
+      assert.equal(await bar.locator(".count").textContent(), "1 change", `the save bar of ${tab}`);
+      assert.equal(await bar.getByRole("button", { name: /^Save as/ }).isEnabled(), true);
+      await bar.getByRole("button", { name: "Undo changes" }).click();
+      await p.locator(".timeline .draft").waitFor({ state: "detached" });
+      assert.deepEqual(await stepNames(p), ["Base", "Rail A"]);
+    }
+  } finally { await p.close(); }
+});
+
+test("a moved, turned off or added step is one unsaved change each, and an added one goes in at the marker", async () => {
+  const drawn = [stepRail("Rail A", 10), sizedBox("Profile", [0, 0, 0], 2, 3), { kind: "plate", name: "Base", stock: "sheet 11ga", sketch: "Profile" },
+    sizedBox("Late profile", [10, 0, 0], 1, 1)];
+  const names = drawn.map((d) => d.name);
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  const changed = async (order: string[]) => {
+    await p.locator(".timeline").getByText("1 unsaved change", { exact: true }).waitFor();
+    assert.deepEqual(await stepNames(p), order);
+    await p.getByRole("tab", { name: /^Parameters/ }).click();
+    await p.getByRole("button", { name: "Undo changes" }).click();
+    await p.locator(".timeline .draft").waitFor({ state: "detached" });
+    assert.deepEqual(await stepNames(p), names);
+  };
+  const rollBack = () => p.getByLabel("Roll back to").selectOption({ label: "step 2: Profile" });
+  const added = (name: string) => ["Rail A", "Profile", name, "Base", "Late profile"];
+  try {
+    await openSteps(p, "Counted steps", drawn);
+    await partCount(p, 2);
+
+    // The rail is the only member and the sketches keep their order, so only the whole list shows this move.
+    await changeStep(p, "Rail A", "Move later");
+    await changed(["Profile", "Rail A", "Base", "Late profile"]);
+    // A plate made from a sketch is in none of the plate, member or sketch lists.
+    await changeStep(p, "Base", "Turn off");
+    await stepRow(p, "Base", "off").waitFor();
+    await changed(names);
+
+    await rollBack();
+    await p.getByRole("tab", { name: /^Sketch/ }).click();
+    await p.getByRole("region", { name: "Sketches" }).getByRole("button", { name: "New sketch" }).click();
+    await changed(added("Sketch 1"));
+
+    await rollBack();
+    await p.locator("[data-draw-member]").click();
+    await p.locator(".sketch.members").getByRole("button", { name: "Make it a part" }).click();
+    await p.waitForFunction(() => document.querySelectorAll(".timeline [data-step]").length === 5);
+    const member = (await stepNames(p))[2]!;
+    assert.match(member, /^Member/);
+    await changed(added(member));
+
+    // The extrude offers only what comes before the marker, not the last sketch in the design.
+    await rollBack();
+    await p.locator("[data-extrude]").click();
+    const dialog = p.getByRole("dialog", { name: "Extrude" });
+    assert.deepEqual(await dialog.getByLabel("Profile").locator("option").allTextContents(), ["Profile"]);
+    await dialog.getByRole("button", { name: "OK" }).click();
+    await stepRow(p, "Extrude 1", "built").waitFor();
+    await changed(added("Extrude 1"));
+  } finally { await p.close(); }
+});
+
 test("a saved flange version reopens on the timeline and makes its Shop flat pattern", async () => {
   const d = { schema: SCHEMA, customer: "Test", job: "Bends", item: "Flange Control", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [
     { kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 },

@@ -1,5 +1,7 @@
 # Best of CAD: what the open-source world (and a few others) do better than Fusion
 
+> Ideas, not a queue: `PLAN.md` sets the order of work. "Look A" and "ribbon" below mean the old screen, which Dave replaced on 24 Dec 2026.
+
 Research for Dave, 12 Dec 2026. Goal: find the features, workflows and ideas in other CAD programs that beat Fusion or that
 Fusion lacks, so Ivaldi can take the best of each. Checklist it builds on: `docs/fusion-parity.md`. Target: `docs/END-RESULT.md`.
 

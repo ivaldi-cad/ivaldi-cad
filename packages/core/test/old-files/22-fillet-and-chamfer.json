@@ -1,0 +1,201 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Fillet and chamfer",
+  "version": "v1",
+  "qty": 1,
+  "template": "blank@1",
+  "params": {},
+  "overrides": [],
+  "drawn": [
+    {
+      "kind": "sketch",
+      "name": "Base sketch",
+      "plane": "front",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "points": {
+        "p1": [
+          0,
+          0
+        ],
+        "p2": [
+          6,
+          0
+        ],
+        "p3": [
+          6,
+          4
+        ],
+        "p4": [
+          0,
+          4
+        ]
+      },
+      "items": {
+        "l1": {
+          "line": [
+            "p1",
+            "p2"
+          ]
+        },
+        "l2": {
+          "line": [
+            "p2",
+            "p3"
+          ]
+        },
+        "l3": {
+          "line": [
+            "p3",
+            "p4"
+          ]
+        },
+        "l4": {
+          "line": [
+            "p4",
+            "p1"
+          ]
+        }
+      },
+      "locks": {
+        "k1": {
+          "horizontal": "l1"
+        },
+        "k2": {
+          "vertical": "l2"
+        },
+        "k3": {
+          "horizontal": "l3"
+        },
+        "k4": {
+          "vertical": "l4"
+        },
+        "k5": {
+          "fixed": "p1"
+        },
+        "k6": {
+          "size": "l1",
+          "value": 6
+        },
+        "k7": {
+          "size": "l2",
+          "value": 4
+        }
+      }
+    },
+    {
+      "kind": "extrude",
+      "name": "Rounded",
+      "sketch": "Base sketch",
+      "distance": 2
+    },
+    {
+      "kind": "fillet",
+      "name": "Rounds",
+      "into": "Rounded",
+      "edges": {
+        "straightAxis": "Y"
+      },
+      "r": 0.5
+    },
+    {
+      "kind": "sketch",
+      "name": "Next sketch",
+      "plane": "front",
+      "at": [
+        20,
+        0,
+        0
+      ],
+      "points": {
+        "p1": [
+          0,
+          0
+        ],
+        "p2": [
+          6,
+          0
+        ],
+        "p3": [
+          6,
+          4
+        ],
+        "p4": [
+          0,
+          4
+        ]
+      },
+      "items": {
+        "l1": {
+          "line": [
+            "p1",
+            "p2"
+          ]
+        },
+        "l2": {
+          "line": [
+            "p2",
+            "p3"
+          ]
+        },
+        "l3": {
+          "line": [
+            "p3",
+            "p4"
+          ]
+        },
+        "l4": {
+          "line": [
+            "p4",
+            "p1"
+          ]
+        }
+      },
+      "locks": {
+        "k1": {
+          "horizontal": "l1"
+        },
+        "k2": {
+          "vertical": "l2"
+        },
+        "k3": {
+          "horizontal": "l3"
+        },
+        "k4": {
+          "vertical": "l4"
+        },
+        "k5": {
+          "fixed": "p1"
+        },
+        "k6": {
+          "size": "l1",
+          "value": 6
+        },
+        "k7": {
+          "size": "l2",
+          "value": 4
+        }
+      }
+    },
+    {
+      "kind": "extrude",
+      "name": "Bevelled",
+      "sketch": "Next sketch",
+      "distance": 2
+    },
+    {
+      "kind": "chamfer",
+      "name": "Bevels",
+      "into": "Bevelled",
+      "edges": {
+        "straightAxis": "Z"
+      },
+      "d": 0.25
+    }
+  ]
+}

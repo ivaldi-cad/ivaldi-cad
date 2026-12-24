@@ -1,4 +1,4 @@
-import { useMemo } from "preact/hooks";
+import { useMemo, useState } from "preact/hooks";
 import { isFromSketch, type DrawnStep } from "@gerarden-cad/core/drawn";
 import { shownName } from "@gerarden-cad/core/catalogue";
 import { Icon } from "../icons.tsx";
@@ -17,8 +17,6 @@ function drawnTitle(step: Extract<DrawnStep, { kind: "plate" | "member" }>, reso
     : `${shown.stock} from ${shown.from.map(drawnInches).join(", ")} to ${shown.to.map(drawnInches).join(", ")}; click to edit`;
 }
 
-const partName = (value: unknown) => typeof value === "string" && value.trim() ? value : "(missing part)";
-
 export function Timeline({ c }: { c: Ctx }) {
   const { askSteps, canCompare, changed, changes, design, designs, draft, drawHeld, drawn, mayLeave, model, openMember, openPlate, openSolid, params, pick, rendering, resolveDrawing, rolled, setChanged, setMarker, setPick, setRendering, setShopping, setSteps, shopFrom, shopping, steps, template, versions, whatChanged } = c;
   const rows: DrawnStep[] = drawn;
@@ -27,6 +25,10 @@ export function Timeline({ c }: { c: Ctx }) {
   const activePrefix = (rolled === undefined ? rows : rows.slice(0, rolled))
     .filter((_, i) => c.currentSteps?.[i]?.state === "built");
   const { committed, unverified } = c.modelled;
+  // Kept by name, so the same step stays picked after it moves.
+  const [stepPick, setStepPick] = useState("");
+  const picked = drawn.find((d) => d.name === stepPick) ?? drawn[0];
+  const stepHeld = drawHeld || c.saving || !!c.preview;
   return (
       <footer class="timeline" aria-label="Timeline">
         <ol>
@@ -63,8 +65,6 @@ export function Timeline({ c }: { c: Ctx }) {
               : "The folded shape is unavailable in the preview. Use the timeline marker to inspect the part before the bend.";
             return d.kind === "sketch"
               ? <li {...mark} class={`step drawn sketch-step ${state}${later ? " later" : ""}`} title={`${why}Sketch on the ${d.plane}: ${Object.keys(d.points).length} points; open the Sketch tab to edit`}><Icon name="sketch" />Sketch: {d.name}</li>
-              : d.kind === "combine"
-              ? <li {...mark} class={solidClass} title={why + "Join " + partName(d.tool) + " into " + partName(d.into)}><Icon name="plate" />{solidText}</li>
               : solid
               ? <li><button {...mark} class={solidClass} disabled={drawHeld || d.off} title={`${why}${solidTitle(d)}; click to edit`} onClick={() => { setMarker(null); openSolid(d); }}><Icon name="plate" />{solidText}</button></li>
               : d.kind === "plate"
@@ -81,6 +81,12 @@ export function Timeline({ c }: { c: Ctx }) {
             <option value={drawn.length}>every step</option>
             {drawn.slice(0, -1).map((d, i) => <option value={i + 1}>step {i + 1}: {d.name}</option>)}
           </select></label>{rolled !== undefined && <span class="rolled-note"> Steps after it are out of the view; saving keeps every step.</span>}</li>}
+          {picked && <li class="step-actions" role="group" aria-label="Change a step"><label>Step <select aria-label="Step to change" value={picked.name} onChange={(e) => setStepPick(e.currentTarget.value)}>
+            {drawn.map((d) => <option value={d.name}>{d.name}</option>)}
+          </select></label>
+            <button class="step" disabled={stepHeld} onClick={() => c.changeStep(picked, "earlier")}><Icon name="move" />Move earlier</button>
+            <button class="step" disabled={stepHeld} onClick={() => c.changeStep(picked, "later")}><Icon name="move" />Move later</button>
+            <button class="step" disabled={stepHeld} onClick={() => c.changeStep(picked, "off")}><Icon name="move" />{picked.off ? "Turn on" : "Turn off"}</button></li>}
           {versions.length > 0 && <li class="versions"><ol aria-label="Versions">
             {versions.map((v) => <li><button class={v.i === pick ? "step version on" : "step version"} aria-current={v.i === pick ? "step" : undefined}
               title={`Open ${designs[v.i]!.name}`} onClick={() => { if (v.i !== pick && mayLeave()) setPick(v.i); }}><Icon name="version" />{v.version}</button></li>)}
@@ -90,7 +96,7 @@ export function Timeline({ c }: { c: Ctx }) {
             title={canCompare ? "What changed from the version before, and what it did" : "There is no version before this one and nothing changed yet"}>What changed</button></li>
         </ol>
         {rendering && shopFrom && <RenderPanel saved={shopFrom} name={designs[pick]!.name} onClose={() => setRendering(false)} />}
-        {shopping && shopFrom && <ShopPanel saved={shopFrom} name={designs[pick]!.name} onClose={() => setShopping(false)} />}
+        {shopping && shopFrom && <ShopPanel saved={shopFrom} name={designs[pick]!.name} solids={c.shopSolids} onClose={() => setShopping(false)} />}
         {steps && <StepsPanel s={steps} onRollBack={(i) => void askSteps(steps.part, { features: steps.features, upTo: i })} onSection={(at) => void askSteps(steps.part, { features: steps.features, ...(steps.upTo !== undefined ? { upTo: steps.upTo } : {}), section: { plane: "XY", at } })} onClose={() => setSteps(null)} />}
         {changed && <section class="changes" aria-label="What changed">
           <header><span>From {changed.from} to {changed.to}</span><button onClick={() => setChanged(null)}>Close</button></header>

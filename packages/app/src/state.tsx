@@ -11,9 +11,11 @@
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { checkDesign, SCHEMA, type Design } from "@gerarden-cad/core/design";
+import { canMove } from "@gerarden-cad/core/steps";
 import type { NamedSize } from "@gerarden-cad/core/sizes";
 import { isFromSketch, sketchesOf, type DrawnFlange, type DrawnStep, type PlateFromSketch } from "@gerarden-cad/core/drawn";
-import { isBoxStep, isReplayStep, useSolids, type ReplayStep } from "./solids/solids.tsx";
+import { activeSolids } from "@gerarden-cad/core/solids";
+import { isBoxStep, isModelled, isReplayStep, useSolids, type ReplayStep } from "./solids/solids.tsx";
 import { checkDrawn, drawnParts, rectFrame, type Drawn, type DrawnMember, type DrawnPlate, platesOf, type RectFrame } from "@gerarden-cad/core/drawn";
 import { fraction } from "@gerarden-cad/core/units";
 import { worldBox } from "@gerarden-cad/core/part";
@@ -340,10 +342,12 @@ export function useApp() {
   const savedMembers = useMemo(() => membersOf(savedDrawn), [savedDrawn]);
   const sketches = useMemo(() => sketchesOf(drawn), [drawn]);
   // Timeline features count with sketches so their edits use the same Save flow.
+  const listChanged = drawnDraft !== null && JSON.stringify(drawn) !== JSON.stringify(savedDrawn);
   const timelineFeature = (step: DrawnStep) => step.kind === "flange" || isReplayStep(step);
-  const sketchesChanged = drawnDraft !== null && (JSON.stringify(sketches) !== JSON.stringify(sketchesOf(savedDrawn)) || JSON.stringify(drawn.filter(timelineFeature)) !== JSON.stringify(savedDrawn.filter(timelineFeature)));
   const drawnChanged = drawnDraft !== null && JSON.stringify(plates) !== JSON.stringify(savedPlates);
   const membersChanged = drawnDraft !== null && JSON.stringify(members) !== JSON.stringify(savedMembers);
+  // A change none of the lists shows on its own (a step moved past another kind, a plate made from a sketch turned off) counts here too.
+  const sketchesChanged = listChanged && (JSON.stringify(sketches) !== JSON.stringify(sketchesOf(savedDrawn)) || JSON.stringify(drawn.filter(timelineFeature)) !== JSON.stringify(savedDrawn.filter(timelineFeature)) || (!drawnChanged && !membersChanged));
   const sizesChanged = sizesDraft !== null && JSON.stringify(sizesDraft) !== JSON.stringify(base?.sizes ?? []);
   const changes = Object.keys(draft).length + (drawnChanged ? 1 : 0) + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0) + (sizesChanged ? 1 : 0);
   const latestChanges = useRef(changes);
@@ -373,14 +377,18 @@ export function useApp() {
   // Reopening the same step starts a new dialog, while typing only updates its preview.
   const [solidDialogKey, setSolidDialogKey] = useState(0);
   const boxView = useRef<Drawn[] | null>(null);
+  // A new solid step goes in before this step: the first one after the marker when its dialog opened (by name, so an edit
+  // under the open dialog does not shift it); undefined is at the end.
+  const solidBefore = useRef<string | undefined>(undefined);
   const openSolid = (step: ReplayStep) => {
+    solidBefore.current = rolled === undefined ? undefined : drawn[rolled]!.name;
     boxView.current = isBoxStep(step) ? drawn : null;
     setSolidDialogKey((key) => key + 1);
     setPreview(step);
   };
   const source = useMemo(() => ({}), [shownDesign, pick]);
   const revision = useMemo(() => ({}), [source, rolled]);
-  const modelled = useSolids(shownDesign, rolled, preview, source, drawn);
+  const modelled = useSolids(shownDesign, rolled, preview, source, drawn, solidBefore.current);
   const acceptSolid = (next: Drawn[]) => {
     // A no-op edit can keep the worker model and the viewport interaction state.
     const unchanged = rolled === undefined && JSON.stringify(next) === JSON.stringify(drawn);
@@ -519,8 +527,9 @@ export function useApp() {
    */
   function commit(orig: Drawn | null, items: Drawn[], news?: string) {
     const at = orig ? drawn.indexOf(orig) : -1, next = [...drawn];
-    const from = at >= 0 ? at : next.length;
-    if (at >= 0) next.splice(at, 1, ...items); else next.push(...items);
+    // A new step goes in at the timeline's marker; the marker then goes back to the end, as on any edit.
+    const from = at >= 0 ? at : rolled ?? next.length;
+    next.splice(from, at >= 0 ? 1 : 0, ...items);
     setDrawnDraft(next);
     say(news ?? (items.length === 1 ? `${items[0]!.name} ${at >= 0 ? "updated" : "is now a part"}` : `${items.length} parts made`));
     if (at >= 0 && items.length === 1) updated.current.set(items[0]!, orig!);
@@ -532,6 +541,25 @@ export function useApp() {
     const way = flange.way === "up" ? "down" : "up";
     setDrawnDraft(steps.map((step) => step === flange ? { ...flange, way } : step) as Drawn[]);
     say(`${flange.name} bends ${way}`);
+  };
+  /** Move a step one place earlier or later, or turn it off or on (D6); a move core refuses is said in its words. */
+  const changeStep = (step: Drawn, act: "earlier" | "later" | "off") => {
+    const i = drawn.indexOf(step);
+    if (drawHeld || saving || preview || i < 0) return;
+    if (act === "off") {
+      // An open editor holds the step as it was: made a part afterwards it would undo this, or become a second copy.
+      if ([plateEd, memberEd].some((e) => e?.orig === step)) { say(`Finish or cancel the edit of ${step.name} first`); return; }
+      const next = { ...step, off: step.off ? undefined : true } as Drawn;
+      updated.current.set(next, step);
+      setDrawnDraft(drawn.with(i, next));
+      say(`${step.name} turned ${step.off ? "on" : "off"}`);
+      return;
+    }
+    const to = act === "earlier" ? i - 1 : i + 1;
+    if (to < 0 || to >= drawn.length) { say(`${step.name} is already ${act === "earlier" ? "first" : "last"}`); return; }
+    try { canMove(drawn, i, act === "earlier" ? to : to + 1); } catch (e) { say((e as Error).message); return; }
+    setDrawnDraft(drawn.toSpliced(i, 1).toSpliced(to, 0, step));
+    say(`${step.name} moved ${act}`);
   };
   const takeOut = (d: Drawn) => { say(`${d.name} taken out`); setDrawnDraft(drawn.filter((x) => x !== d)); focusLater(drawButton(d.kind === "member" ? "member" : "plate")); };
   /**
@@ -836,6 +864,14 @@ export function useApp() {
   const part = model?.parts.find((p) => p.id === selected);
   const assemblies = model ? [...new Set(model.parts.filter((p) => p.shape !== "item").map((p) => p.assembly))] : [];
   const bad = model?.checks.filter((c) => c.state === "FAIL" || c.state === "SKIP").length ?? 0;
+  // The solids the checks do not cover. The server's answer knows when a Combine did not work, so its tool is still there;
+  // until it comes, and in the preview page with no server, the drawn list says.
+  const solidNames = ({ committed }: typeof modelled, listed: string[]) =>
+    committed && !committed.error ? committed.parts.filter(isModelled).map((p) => p.name) : listed;
+  const unchecked = solidNames(modelled, model?.solids ?? []);
+  // Shop files are made from the whole saved version, so while the view is rolled back the whole of it is asked about.
+  const whole = useSolids(shopping && rolled !== undefined ? shownDesign : undefined, undefined, null, source, drawn, undefined);
+  const shopSolids = rolled === undefined ? unchecked : solidNames(whole, activeSolids(drawn));
   const views: [View, string][] = [["iso", "Iso"], ["front", "Front"], ["back", "Back"], ["left", "Left"], ["right", "Right"], ["top", "Top"]];
   const tabs: [Tab, string][] = [["params", Object.keys(draft).length ? `Parameters (${Object.keys(draft).length})` : "Parameters"], ["sketch", plates.length ? `Sketch (${plates.length})` : "Sketch"], ["members", members.length ? `Members (${members.length})` : "Members"], ["part", "Part"], ["parts", "Parts"], ["cut", "Cut list"], ["checks", bad ? `Checks (${bad} failing)` : "Checks"]];
   const design = (designs[pick]?.design ?? {}) as { template?: string; params?: Record<string, unknown>; item?: string; version?: string; overrides?: { part: string; why: string }[] };
@@ -876,7 +912,7 @@ export function useApp() {
     { label: "Show everything", run: () => { setOnly(""); setHidden(new Set()); } },
   ] : [];
 
-  return { acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changed, changes, commit, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, modelled, openSolid, preview, setPreview, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
+  return { acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changeStep, changed, changes, commit, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopSolids, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, modelled, openSolid, preview, setPreview, solidBefore: solidBefore.current, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, unchecked, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
 }
 
 export type Ctx = ReturnType<typeof useApp>;

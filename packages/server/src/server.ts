@@ -7,7 +7,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { timeline } from "./timeline.ts";
 import { solidsOf } from "./solids.ts";
-import { SCHEMA, checkSketch, type DrawnSketch, type DrawnStep, bar, bedPlatform, checkDesign, consoleCase, Refusal, safeName, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
+import { SCHEMA, checkSketch, type DrawnSketch, bar, bedPlatform, checkKept, consoleCase, Refusal, safeName, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
 import { dataDir, hashOf, history, jobName, journalFile, listenerFolders, readJournal, type Entry, type StorageFolders } from "./journal.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -98,7 +98,7 @@ function saved(): { name: string; design: Design; saved: string }[] {
       if (e.isDirectory() && depth < 3) walk(f, depth + 1);
       else if (e.isFile() && e.name.toLowerCase().endsWith(".json")) {
         try {
-          const d = checkDesign(JSON.parse(fs.readFileSync(f, "utf8")));
+          const d = checkKept(JSON.parse(fs.readFileSync(f, "utf8")));
           out.push({ name: `${d.customer}: ${d.item} ${d.version} (saved)`, design: d, saved: path.relative(dataDir(), f).split(path.sep).join("/"), at: fs.statSync(f).mtimeMs });
         } catch { /* not a design */ }
       }
@@ -330,7 +330,7 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
     const by = typeof o.by === "string" ? o.by.trim() : "", why = typeof o.why === "string" ? o.why.trim() : "";
     if (!by || !why) throw new Refusal("Say who is saving and why, in a few words: every version goes in the job record with both.");
     if (!o.params || typeof o.params !== "object" || Array.isArray(o.params)) throw new Refusal("There are no changed settings to save.");
-    let old = checkDesign(o.from);
+    let old = checkKept(o.from);
     // A design started from scratch is first saved as its own v1; a house template is never changed by a save: it is
     // saved for the customer, job and item it is for, as that job's v1 (QA 12 Dec 2026, BUG-10, Dave the same day).
     let first = o.first === true;
@@ -342,7 +342,7 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
       if (!customer || !job || !item) throw new Refusal("Say who the house template is for: the customer, the job and the item. Nothing was written.");
       if (same(customer, HOUSE)) throw new Refusal(`Give the customer's own name: "${HOUSE}" is where the house designs are kept. Nothing was written.`);
       const { drawn: _drawn, ...rest } = old;
-      old = checkDesign({ ...rest, ...(old.drawn ? { drawn: old.drawn } : {}), customer, job, item, version: "v1" });
+      old = checkKept({ ...rest, ...(old.drawn ? { drawn: old.drawn } : {}), customer, job, item, version: "v1" });
       first = true;
     } else if (old.customer === HOUSE && !first) {
       throw new Refusal("This is a house template, and a save never changes one: say who it is for (the customer, the job and the item) and it is saved as their v1. Nothing was written.");
@@ -355,15 +355,15 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
     const cli = await import("@gerarden-cad/cli");
     const t = cli.describeTemplate(old.template);
     for (const k of Object.keys(o.params)) if (!t.params.some((p) => p.name === k)) throw new Refusal(`The ${t.title.toLowerCase()} has no setting called "${k}".`);
-    // A plate made from a sketch is saved only when the sketch is fully sized (the WASM loads only if there is such a plate).
-    if (Array.isArray(o.drawn) && o.drawn.some((d) => d && typeof d === "object" && "sketch" in d)) o.drawn = await (await import("@gerarden-cad/solver")).checkSketchesSized(o.drawn as DrawnStep[]);
-    const prior = first ? undefined : interveningRevision(old);
-    const a = cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, {
+    // A plate made from a sketch is saved only when the sketch is fully sized, sent with this Save or carried from the
+    // version before (the WASM loads only if there is such a plate).
+    o.drawn = await cli.solvedDrawing(old, o.drawn);
+    let prior: ReturnType<typeof interveningRevision>;
+    const a = await cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, {
       folder: cli.designFolder(old), ...(first ? { first } : {}),
-    }, o.drawn, o.sizes as never, removing ? {
-      removeParams: o.removeParams,
-      onWrite: () => { writeStarted = true; },
-    } : undefined);
+      // Asked as it is written, not before: the save waits for the kernel, and another can land meanwhile.
+      onWrite: () => { if (!first) prior = interveningRevision(old); writeStarted = removing; },
+    }, o.drawn, o.sizes as never, removing ? { removeParams: o.removeParams } : undefined);
     const { file, ...rest } = a.json;
     const intervening = prior && a.json.from === old.version && confirmedSave(old, a.json.design, prior)
       ? prior.latest : undefined;
@@ -390,10 +390,10 @@ async function compare(req: http.IncomingMessage, res: http.ServerResponse): Pro
     let o: { a?: unknown; b?: unknown; names?: unknown };
     try { o = JSON.parse(await body(req, 2 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not two versions to compare (it is not JSON)."); }
     if (!o.a || !o.b) throw new Refusal("Give two versions to compare.");
-    const a = checkDesign(o.a), b = checkDesign(o.b);
+    const a = checkKept(o.a), b = checkKept(o.b);
     const names = Array.isArray(o.names) && o.names.length === 2 && o.names.every((n) => typeof n === "string") ? o.names as [string, string] : undefined;
     const cli = await import("@gerarden-cad/cli");
-    const r = cli.compareDesigns(a, b, names);
+    const r = await cli.compareDesigns(a, b, names);
     json(res, 200, { ok: true, ...r.json, text: r.text });
   } catch (e) {
     if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });

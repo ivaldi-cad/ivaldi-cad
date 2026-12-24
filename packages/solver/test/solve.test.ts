@@ -2,7 +2,7 @@
 // person means by a lock; none reads planegcs's own words, so the library can be swapped without touching them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkSketch, sketchTools as T, type DrawnSketch, type SketchLock } from "@gerarden-cad/core";
+import { checkSketch, outlineArea, profileOf, sketchTools as T, type DrawnSketch, type SketchLock } from "@gerarden-cad/core";
 import { GcsWrapper } from "@salusoft89/planegcs";
 import { solveSketch } from "../src/index.ts";
 
@@ -344,10 +344,10 @@ test("dragging a filleted sketch keeps the quarter arc on the outside", async ()
   assert.equal(result.status, "solved", result.message);
   const p = result.sketch.points;
   near(p.p2![0], 7);
-  near(p.p5![0] - p.p7![0], 0.5);
+  near(p.p5![0] - p.p7![0], 1); // the radius typed
   near(p.p5![1] - p.p7![1], 0);
   near(p.p6![0] - p.p7![0], 0);
-  near(p.p6![1] - p.p7![1], 0.5);
+  near(p.p6![1] - p.p7![1], 1); // the radius typed
 });
 
 test("a lock on a point that sits in the wrong place fails loudly, not silently", async () => {
@@ -355,4 +355,42 @@ test("a lock on a point that sits in the wrong place fails loudly, not silently"
   const r = await solveSketch(s);
   assert.equal(r.status, "fight");
   assert.ok(r.fights.length >= 2);
+});
+
+const radius = (s: DrawnSketch, id: string) => {
+  const [c, a] = (s.items[id] as { arc: [string, string, string] }).arc.map((p) => s.points[p]!);
+  return Math.hypot(a![0] - c![0], a![1] - c![1]);
+};
+const area = (s: DrawnSketch) => outlineArea(profileOf(s).outline);
+
+test("a 1 inch fillet is still 1 inch after a solve: the size of an arc is its radius", async () => {
+  // A 6 x 4 plate with one corner rounded at 1 in loses the square less the quarter circle: 24 - (1 - pi / 4).
+  const s = withLocks(T.fillet(rect(), "p3", 1).sketch, { fixed: "p1" }, { size: "l1", value: 6 }, { size: "l4", value: 4 });
+  near(radius(s, "a1"), 1);
+  const r = await solveSketch(s);
+  assert.equal(r.status, "solved", r.message);
+  assert.equal(r.dof, 0);
+  near(radius(r.sketch, "a1"), 1);
+  near(area(r.sketch), 24 - (1 - Math.PI / 4));
+});
+
+test("a size typed on an arc is its radius, a size typed on a circle its diameter, and equal keeps the two the same round", async () => {
+  let s = T.arcThrough(S0, [2, 0], [0, 2], [-2, 0]).sketch;
+  s = T.circle(s, [10, 0], [11, 0]).sketch;
+  const typed = await solveSketch(withLocks(s, { size: "a1", value: 1.5 }, { size: "o1", value: 0.75 }));
+  assert.equal(typed.status, "solved", typed.message);
+  near(radius(typed.sketch, "a1"), 1.5);
+  near((typed.sketch.items.o1 as { d: number }).d, 0.75);
+  const equal = await solveSketch(withLocks(s, { size: "a1", value: 1.5 }, { equal: ["a1", "o1"] }));
+  assert.equal(equal.status, "solved", equal.message);
+  near((equal.sketch.items.o1 as { d: number }).d, 3); // the same circle: radius 1.5, 3 across
+});
+
+test("a slot solves from the radius typed on its end: 1/2 in is 1 in wide", async () => {
+  const s = withLocks(T.slot(S0, [0, 0], [4, 0], 3).sketch, { fixed: "p1" }, { horizontal: "l1" }, { size: "l1", value: 4 }, { size: "a1", value: 0.5 });
+  const r = await solveSketch(s);
+  assert.equal(r.status, "solved", r.message);
+  assert.equal(r.dof, 0);
+  checkSlot(r.sketch, 4, 0.5);
+  near(area(r.sketch), 4 * 1 + Math.PI / 4); // the straight part and one full 1 in circle
 });
