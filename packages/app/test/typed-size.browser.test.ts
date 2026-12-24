@@ -34,7 +34,10 @@ before(async () => {
         if (kind === "save") return <Side c={{ base, tab, setTab, tabs:[["params","Settings"],["part","Part"]],
           shownDesign:{...base,sizes}, sizesChanged:sizes !== base.sizes, setSizesDraft, draft, setDraft,
           info:{id:"blank", params:[]}, form:{by:"Test", why:"Sizes", whom:{}} }}/>;
-        const [sketch, setSketch] = useState(() => startSketch("Drawing"));
+        const [sketch, setSketch] = useState(() => {
+          const s = startSketch("Drawing");
+          return kind === "drag" ? {...s, points:{p1:[0,0],p2:[6,0]}, items:{l1:s.items.l1}, locks:{}} : s;
+        });
         const [preview, setPreview] = useState({ kind, name: "Feature", distance: 1, angle: 90, depth: "through",
           sketch: "Drawing", into: "Base", thickness: 1, r: 1, d: 1 });
         window.result = { ed, draft, design, sketch, preview };
@@ -47,7 +50,7 @@ before(async () => {
         if (kind === "list") return <Params {...common} info={{id:"case",params:[{name:"bays",label:"Bays",kind:"list",about:""}]}}
           params={{bays:[{w:12.123456}]}} draft={draft} setDraft={setDraft}/>;
         if (kind === "section") return <StepsPanel s={{steps:[], measure:{box:[],volume:1,area:1}}} onSection={setDraft}/>;
-        if (kind === "drawing") return <Sketcher {...common} sketches={[sketch]} viewportHost={{current:null}} onPut={(_,s)=>setSketch(s)}/>;
+        if (kind === "drawing" || kind === "drag") return <Sketcher {...common} sketches={[sketch]} viewportHost={{current:null}} onPut={(_,s)=>setSketch(s)}/>;
         const seed = {...sketch, items: {o1:{circle:"p1",d:1}}};
         return <SolidDialog preview={preview} c={{ drawn:[seed], sketches:[seed], setPreview,
           modelled:{pending:true, previewParts:[], setInvalidHole:()=>{}} }}/>;
@@ -200,7 +203,7 @@ test("Part of E16: solid distance, angle, edge finishes, shell, hole depth, row 
 });
 
 test("A drag answer after pointer up cannot undo a newer lock", async () => {
-  const p = await open("drawing");
+  const p = await open("drag");
   await p.evaluate(() => {
     const w = window as any;
     window.fetch = async (_, init) => {
@@ -208,7 +211,7 @@ test("A drag answer after pointer up cannot undo a newer lock", async () => {
       if (drag) {
         sketch.points[drag.point] = drag.to;
         await new Promise(resolve => { w.release = resolve; });
-      }
+      } else if (sketch.locks.k1) sketch.points.p2 = [sketch.locks.k1.value, 0];
       return Response.json({ ok: true, sketch, status: "solved", loose: [], fights: [], message: drag ? "Old drag" : "Solved" });
     };
   });
@@ -224,8 +227,13 @@ test("A drag answer after pointer up cannot undo a newer lock", async () => {
   await box(p, "Lock value").fill("5");
   await p.getByText("Add lock", { exact: true }).click();
   await p.getByText("Solved", { exact: true }).waitFor();
+  await p.locator('[data-point="p2"][data-x="5"]').waitFor();
   const locked = await p.evaluate(() => (window as any).result.sketch);
-  await p.evaluate(() => { (window as any).release(); });
+  assert.deepEqual(locked.locks.k1, { size: "l1", value: 5 });
+  await p.evaluate(async () => {
+    (window as any).release();
+    await new Promise(requestAnimationFrame);
+  });
   assert.deepEqual(await p.evaluate(() => (window as any).result.sketch), locked);
   assert.equal(await p.locator(".solved").innerText(), "Solved");
   await p.close();
