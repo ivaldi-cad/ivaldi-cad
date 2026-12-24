@@ -23,6 +23,7 @@ import { checkMaterials } from "./solids.ts";
 import type { Flange } from "./sheet.ts";
 
 export { planeFrame, type SketchPlane } from "./drawn-common.ts";
+export * from "./from-file.ts";
 export interface DrawnHole { x: number; y: number; d: number }
 export interface DrawnSlot { x: number; y: number; w: number; h: number; r: number }
 /**
