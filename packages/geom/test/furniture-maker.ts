@@ -4,9 +4,23 @@
 // (R37), doors no wider than 30 (R58), shelves only where a shelf may go (R42), and one value in five on an end of its range.
 import { caseGoods, tableConference, v } from "@gerarden-cad/core";
 
+/** Numbers from 0 to 1, the same for the same seed. imul: a plain multiply drops digits and soon repeats. */
+export const seeded = (s: number) => () => ((s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff) / 2 ** 31);
+
+/** A maker that stops the run when more than 1 in 100 of its designs are repeats: they prove little. */
+export function varied<T>(name: string, make: () => T): () => T {
+  const different = new Set<string>();
+  let made = 0;
+  return () => {
+    const design = make();
+    different.add(JSON.stringify(design));
+    if (++made - different.size > made / 100) throw new Error(`Only ${different.size} of ${made} ${name} designs are different, so this run would prove little. Fix the random numbers.`);
+    return design;
+  };
+}
+
 export function makers(seed: number) {
-  let s = seed;
-  const rnd = () => ((s = (s * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const rnd = seeded(seed);
   const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!;
   const chance = (p: number) => rnd() < p;
   const snap = (x: number) => Math.round(x * 16) / 16;
@@ -109,5 +123,5 @@ export function makers(seed: number) {
       ...(lower === "shelf" || lower === "steel" ? { low_z: between(0, 8) } : {}), ...(lower === "stretcher" ? { stretcher_z: between(0, 12) } : {}),
     };
   }
-  return { aCase, aPicket, aPlatform, allTables, aLegTable };
+  return { aCase: varied("case", aCase), aPicket: varied("picket bed", aPicket), aPlatform: varied("platform bed", aPlatform), allTables, aLegTable: varied("leg table", aLegTable) };
 }

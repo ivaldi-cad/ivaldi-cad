@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { caseGoods, placement, type Part, type SheetPart } from "@gerarden-cad/core";
 import { failed, runChecks, type Check } from "../src/index.ts";
+import { seeded, varied } from "./furniture-maker.ts";
 
 const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.carcass.json"), "utf8")).params;
 const T = "case.console@1";
@@ -40,11 +41,11 @@ test("Client D's carcass: R6, the back recess, the toe, R31 and R17 pass with th
 
 test("random carcass sizes across the case-goods size tables: every carcass check passes, no overlap, nothing floats", () => {
   // Deterministic pseudo-random sizes: W 24 to 144 (Client B's 144 base), D 12 to 30 and never more than W, H 16 to 48.
-  let seed = 20261208;
-  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const rnd = seeded(20261208);
   const snap = (x: number) => Math.round(x * 16) / 16;
+  const size = varied("carcass", () => { const W = snap(24 + 120 * rnd()); return { W, D: snap(12 + (Math.min(30, W) - 12) * rnd()), H: snap(16 + 32 * rnd()) }; });
   for (let i = 0; i < 120; i++) {
-    const W = snap(24 + 120 * rnd()), D = snap(12 + (Math.min(30, W) - 12) * rnd()), H = snap(16 + 32 * rnd());
+    const { W, D, H } = size();
     const n = caseGoods.gussetsPerRail(W - 6); // on the rail, 6 shorter than the top
     const gusset_x = Array.from({ length: n }, (_, k) => 3 + (W - 6) * (k + 0.5) / n); // the test's own spacing
     const cs = runChecks(caseGoods.carcass({ W, D, H, gusset_x }).parts, { template: T });
@@ -54,11 +55,13 @@ test("random carcass sizes across the case-goods size tables: every carcass chec
 });
 
 test("tops deeper than wide (Dave 8 Dec): R17 counts the gussets on the side rails by the depth, R48 wants the grain along the depth", () => {
-  let seed = 8122026;
-  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const rnd = seeded(8122026);
   const snap = (x: number) => Math.round(x * 16) / 16;
-  for (let i = 0; i < 40; i++) {
-    const W = snap(18 + 30 * rnd()), D = snap(W + 0.0625 + 60 * rnd()), H = snap(16 + 32 * rnd());
+  const size = varied("deep carcass", () => { const W = snap(18 + 30 * rnd()); return { W, D: snap(W + 0.0625 + 60 * rnd()), H: snap(16 + 32 * rnd()) }; });
+  // The random sizes seldom reach a rail long enough for five gussets, so one is always here.
+  const five = { W: 40, D: 100, H: 30 };
+  assert.equal(caseGoods.gussetsPerRail(five.D - 6), 5);
+  for (const { W, D, H } of [five, ...Array.from({ length: 40 }, size)]) {
     const n = caseGoods.gussetsPerRail(D - 6);
     const cs = runChecks(caseGoods.carcass({ W, D, H }).parts, { template: T });
     assert.deepEqual(failed(cs).map((c) => `${c.state} ${c.rule} ${c.name}`).sort(), STILL_SKIP, `${W} x ${D} x ${H}`);
