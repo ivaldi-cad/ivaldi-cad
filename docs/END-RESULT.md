@@ -42,7 +42,7 @@ One engine builds every piece the same way everywhere; only the screen changes.
 The old screen section (look A, the ribbon) was replaced by Dave on 24 Dec 2026 and is in `docs/history/`. Whichever new screen he picks:
 
 - The 3D view is the main thing. Tools appear when they are needed.
-- It works in Fusion's order and habits: sketch on a face, size it, extrude, edit from the timeline. The look, icons and names are ours.
+- It follows Fusion's workflow and layout as closely as is useful: sketch on a face, size it, extrude, edit from the timeline. The look, icons and names are ours.
 - No form is filled in to place a part. Typed sizes and typed X, Y, Z stay as the exact way.
 - Every tool, check and list in this page is reachable, by mouse and by keyboard. Light and dark.
 

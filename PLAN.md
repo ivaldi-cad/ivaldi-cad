@@ -34,7 +34,7 @@ The false green goes first. Builders work side by side on separate files, one la
 | | Step | Who | What | Done when |
 | --- | --- | --- | --- | --- |
 | 1 | 2.8a | Solids | Stop the false green | Nothing says every check passes while a solid is not checked, and the shop run names each solid it leaves out |
-| 2 | S1 | Design | Three new screens for Ivaldi to choose from | Three clearly different clickable pages do the same job from start to finish |
+| 2 | S1 | Design | Three new screens for Ivaldi to choose from | Three clickable pages on Fusion's layout, each better than it in its own way, that pass a critique beside Fusion |
 | 3 | P1 | Design | Pictures of the customer's bed page | Two or three pictures on Dave's daily card, with a pick |
 | 4 | P2 | Pilot | Local endpoint for bed templates | Bed settings in; 3D model, plain reasons for a refusal, finished size and weight out; same answers as the commands |
 | 5 | 2.8b | Solids | Solids in the part count, parts tree and weight, with a material to pick | A 4 x 4 plate and a 6 x 4 x 1 block read 2 parts, 7.35 lb |
@@ -44,7 +44,7 @@ The false green goes first. Builders work side by side on separate files, one la
 | 9 | 2.8d | Solids | Solids in the shop files | Every file carries the solid or says in plain words that it cannot |
 | 10 | P5 | Pilot | Send a request | Our side gets the design file, cut list and shop files; nothing leaves this server |
 
-After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4) with the design library and hover cards in it (L1 to L3, K1, K2), sketch on the 3D model (2.9), the shop rules window (AI4), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal, a first project guide (K3) and version 1. After version 1: the AI trial, sign-in panel and second opinion (AI7, AI5, AI6), and the rest of the library (L4).
+After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4) with the design library and hover cards in it (L1 to L3, K1, K2), sketch on the 3D model (2.9), the shop rules window (AI4), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal, a first project guide (K3), version 1, and a trial in our own shop (4.7) before anyone outside gets it. After version 1: the AI trial, sign-in panel and second opinion (AI7, AI5, AI6), and the rest of the library (L4).
 
 ## On hold
 
@@ -64,7 +64,7 @@ After these: the pilot end to end (P6), platform bed drawings (5.3), plates, mem
 - **House strengths:** furniture templates, live rule checks in plain words, and drawings, cut lists, laser files, STEP, GLB, renders and quotes straight from the model.
 - **Ready for others:** accounts, private designs, help, and each shop's own rule set.
 
-**Left out on purpose:** plastic part tools, electronics, animation, generative design, and copying Fusion's look (its way of working is followed). Mac waits until we sell. **After finished:** machine toolpaths (CAM), stress checks and our own AI model.
+**Left out on purpose:** plastic part tools, electronics, animation, generative design, and copying Autodesk's icons or artwork (its workflow and layout are followed). Mac waits until we sell. **After finished:** machine toolpaths (CAM), stress checks and our own AI model.
 
 ## The four products
 
@@ -72,10 +72,10 @@ These sections say which steps belong to which product. They do not set the orde
 
 ### Desktop: the flagship
 
-Installs on the computer, works offline, and is better than Fusion and SolidWorks for furniture and sheet metal. It works in Fusion's order and habits: sketch on a face, size it, extrude, edit from the timeline. The look, icons and names are ours.
+Installs on the computer, works offline, and is better than Fusion and SolidWorks for furniture and sheet metal. It follows Fusion's workflow and layout as closely as is useful, and is ours: sketch on a face, size it, extrude, edit from the timeline. The look, icons and names are ours.
 
 - **Works today:** templates, plates, members, locks and sizes, the timeline, extrude, revolve and hole, house checks, drawings, laser files, STEP and renders, from the double-click launcher.
-- **Steps:** 2.1 to 2.9, S1 to S5, L1 to L4, K1 to K3, 3.1 to 3.3, 4.1 to 4.5, 5.1 to 5.8, 6.1 to 6.4, 7.1, 7.2, 8.1.
+- **Steps:** 2.1 to 2.9, S1 to S5, L1 to L4, K1 to K3, 3.1 to 3.3, 4.1 to 4.7, 5.1 to 5.8, 6.1 to 6.4, 7.1, 7.2, 8.1.
 - **Finish line:** every tool on `docs/fusion-parity.md` is on screen with a test, and on five real kinds of shop part Ivaldi takes no more clicks and no more minutes than Fusion to finished shop files (step 4.5).
 
 ### Browser: the light version
@@ -176,7 +176,7 @@ A person can draw, change and reorder a real part without Fusion. Dave tried des
 | | Saved branch `desktop/lead-track-item-70`: parts and cut lists for a design with only modelled solids | | | See `docs/desktop-work-check.md`. |
 | 2.11 | Headless speed limits, one for templates and one for parts with solids | small | 2.5, 2.8e | Tests on GitHub fail past the limit. Starting limits from measurements: 2 s a command for a template (0.5 to 0.75 s measured on our server), 4 s for a part with solids (3 s build limit from 2.5 plus loading the modeller). Tightened to GitHub's own times when built. |
 | 2.12 | The rest of the local endpoint (beds come first, in P2): send any design or instructions, get back the model, checks, weight and files | medium | P2, 2.8d, 2.8e | A test sends a bed and a drawn solid part and gets the same answers as the commands, and a loaded endpoint answers a template design in under 0.25 s. It answers on this machine only; a test proves nothing outside can reach it. Hosting it is step 8.4 and waits for decision E. |
-| S1 | **The new screen.** Three clearly different full screens as clickable pages, by Ivaldi Designer with the lead. Brand kept. None is the current screen with new paint | medium | nothing | Each page does the same job: new from scratch, sketch on a face in the 3D view, type a size, extrude, add a hole, change an early step in the timeline, see the cut list. The 3D view is the main thing, tools appear when needed, and no form is filled in to place a part. Each shows the AI panel and the shop rules window, and is just as good for someone who never uses AI. Each says which of `docs/PAIN-POINTS.md` it answers. |
+| S1 | **The new screen.** Three full screens as clickable pages, by Ivaldi Designer with the lead. All three start from Fusion's layout, so a Fusion user's hands already know the way: tools along the top, parts tree at the left, the 3D view as the main thing, timeline along the bottom, a view cube, right click and familiar keys. They differ in how they improve on it. Look, icons, names and words are ours, and no Autodesk artwork is copied | medium | nothing | Each page does the same job: new from scratch, sketch on a face in the 3D view, type a size, extrude, add a hole, change an early step in the timeline, see the cut list. No form is filled in to place a part. Each shows the shop rules window, the design library, hover cards and a closed place for the AI panel, and says which of `docs/PAIN-POINTS.md` it answers. **Beauty is a gate:** Ivaldi Designer and Fusion Expert, who did not draw them, judge each beside Fusion on the same job, and weak ones are redone before Dave sees them. |
 | S2 | Dave picks one, from pictures on his daily card with a recommendation | small | S1, Dave (decision G) | His pick is in `DECISIONS.md`. Nothing is built before it. |
 | S3 | Build the new screen beside the old one: the 3D view, how tools appear, the timeline | large | S2, 2.8b | Browser test does the S1 job on a real design. The old screen stays the one that opens. |
 | S4 | Move every tool, key and check over, in small pull requests from a written list of what works today | large | S3 | Every line of the list passes in the new screen, by mouse and by keyboard, and every tool has its card (K2). The new screen is the one that opens. |
@@ -273,14 +273,26 @@ Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.
 
 **Proof:** Every golden job green with zero skips, installed on the shop PC, signed by Dave.
 
+**Release bar (Dave, 24 Dec 2026).** Quality sets the date. A later date is fine, skipped checks are not. Nobody outside gets a version until all of this is true of that exact version:
+
+1. No known serious or medium bug.
+2. Every test green, none skipped (4.3).
+3. Past real shop jobs, rebuilt, match their cut lists. This runs privately and never goes in this public repo (4.3).
+4. Save, crash and reopen loses nothing, by test (4.3).
+5. It installs, opens and works on a clean Windows computer with no internet (4.1, 4.4).
+6. A trial period of real use in our own shop (4.7).
+7. Every update goes to a test copy first, and going back to the last good version takes one step (4.6).
+
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
 | 4.1 | Windows installer that works offline (pull requests 97 and 98) | medium | 1.2 | The Windows build job installs, opens, saves and uninstalls on a clean profile. A test proves the installed program sends nothing out unless the person turns it on. |
 | | Saved branch `desktop/pr108-review-ready`: safer second double-click and folder checks in the launcher | | | See `docs/desktop-work-check.md`. |
 | 4.2 | Screen pass on the new screen: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7 to 2.9, S5, L3, K2, K3, AI4, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
-| 4.5 | Proof against Fusion: five parts, clicks and minutes to finished shop files. A flat bracket with holes and slots; a mitred tube frame; a bent tray; a solid block with a pocket, rounded edges and a row of holes; a small table with a tube base and a wood top. Our own sizes, no customer data | medium | 2.3, 2.6, 2.9, 3.1, 3.2 | Five part sheets, Ivaldi's clicks and a timed run are in `docs/`. The Fusion half, by the same person on the same sheets, needs Dave's PC and is on the list with 2.6. SolidWorks only when someone has a copy. A slower result becomes a roadmap step. |
-| 4.3 | Final golden run with the private jobs, and a third-party licence check | small | 1.3, 2.5, 2.6, 4.1, 4.2, the Ivaldi half of 4.5, a machine with Blender and the design agent folder | Every golden green, zero skips, none re-blessed; security check clean; every shipped library's licence is met, OpenCascade's LGPL included. |
-| 4.4 | Install on the shop PC, review page and Dave's sign-off | small | 4.3 and Dave (decision C) | Ivaldi opens and makes a shop set on the shop PC with no network; Dave signs one shop set per furniture type, dated in PROOF.md. |
+| 4.5 | Proof against Fusion: five parts, clicks and minutes to finished shop files. A flat bracket with holes and slots; a mitred tube frame; a bent tray; a solid block with a pocket, rounded edges and a row of holes; a small table with a tube base and a wood top. Our own sizes, no customer data | medium | 2.3, 2.6, 2.9, 3.1, 3.2 | Five part sheets, Ivaldi's clicks and a timed run are in `docs/`. The Fusion half, by the same person on the same sheets, needs Dave's PC and is on the list with 2.6. SolidWorks, with nothing bought or signed up for: the steps for the same five parts are counted from its published help pages, each one linked, and marked as counted, not timed. We claim speed only if a person who owns it runs our sheets; asking one waits for Dave. Both companies' licence terms are read before any comparison is made public. A slower result becomes a roadmap step. |
+| 4.3 | Final golden run with the private jobs, and a third-party licence check | small | 1.3, 2.5, 2.6, 4.1, 4.2, the Ivaldi half of 4.5, a machine with Blender and the design agent folder | Every golden green, zero skips, none re-blessed; past shop jobs match their cut lists; the program is killed in the middle of work and of a save, and nothing is lost; security check clean; every shipped library's licence is met, OpenCascade's LGPL included. |
+| 4.6 | Test copy first, and one step back | medium | 4.1 | A test copy installs beside the real one with its own settings, and an update reaches it first. A test updates, goes back in one step, and every design still opens. |
+| 4.4 | Install on the shop PC, review page and Dave's sign-off | small | 4.3, 4.6 and Dave (decision C) | Ivaldi opens and makes a shop set on the shop PC with no network; Dave signs one shop set per furniture type, dated in PROOF.md. |
+| 4.7 | Trial in our own shop | medium | 4.4, 4.6 | Four weeks of real use on at least five real jobs, with no serious or medium fault in the last two weeks. Every fault found becomes an item with a test. Nobody outside gets Ivaldi before this. |
 
 **Version 1 candidate:** when everything here is done except Dave's sign-off, that exact version is tagged and left alone for him. Milestones 5 to 7 start from it and do not wait for the signature (Dave, 23 Dec 2026). Steps that need a Windows PC, Fusion or Blender are listed together for him once, and work goes on past them.
 
