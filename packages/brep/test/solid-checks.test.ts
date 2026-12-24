@@ -94,3 +94,19 @@ test("two solids that share steel, when the modeller cannot work with them, are 
   refused(/\(revolve\): the new shape and the part share steel, but the modeller could not make one sound part of them\. Move one of them a little, or make them in another order\./, disc, rod("join"));
   for (const mode of ["cut", "intersect"] as const) refused(/did not produce one valid solid of the expected volume/, disc, rod(mode));
 });
+
+// Found by step 2.25: a disc turned about X, and a rod turned about a line along Y. Refused or right, never wrong.
+const turned = (origin: [number, number, number], rect: [number, number, number, number], dir: [number, number], mode: "new" | "join" | "cut"): Feature =>
+  ({ op: "revolve", plane: { origin, x: [1, 0, 0], normal: dir[0] ? [0, -1, 0] : [0, 0, 1] }, region: { outer: { rect } }, axis: { origin: [0, 0], dir }, angle: 360, mode });
+function neverWrong(volume: number, ...list: Feature[]) {
+  const { body, steps } = replay(list), [before, last] = steps.slice(-2);
+  if (last!.status === "ok") return assert.ok(Math.abs(last!.volume! - volume) < 1e-4 * volume, `kept ${last!.volume}, worked by hand ${volume}`);
+  assert.match(last!.message!, /did not produce one valid solid of the expected volume/);
+  assert.equal(volumeOf(body!), before!.volume, "the solid before it stays");
+}
+
+test("a join that lost the part is never kept: an 8 in disc 1 in thick, and a 3/4 in rod 5 in long at its rim", () =>
+  neverWrong(52.243823, turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.625, 0, 4], [0, 0, 0.375, 5], [0, 1], "join")));
+
+test("a cut that reaches outside the part is never kept: a 2 in disc 2 in thick, and a 2 in rod 1 in long", () =>
+  neverWrong(5.121686, turned([0, 0, 0], [0, 0, 2, 1], [1, 0], "new"), turned([1, 0, -1], [0, 0, 1, 1], [0, 1], "cut")));

@@ -337,22 +337,53 @@ function united(a: Shape3D, b: Shape3D, how: "fuse" | "cut" | "intersect"): Shap
   return isValid(tidied) ? tidied : a[how](b, { simplify: false });
 }
 
+type Box = readonly [low: readonly number[], high: readonly number[]];
+const boxes = new WeakMap<Shape3D, Box>();
+/** A solid's box, measured once, as its volume is. */
+const boxIn = (s: Shape3D): Box => {
+  let b = boxes.get(s);
+  if (!b) boxes.set(s, b = s.boundingBox.bounds);
+  return b;
+};
+const NEAR = 0.001; // CAD: inches a box may be out; the kernel's edges are loose by less than this where round faces cross
+const inside = ([lo, hi]: Box, [from, to]: Box) => lo.every((v, k) => v >= from[k]! - NEAR && hi[k]! <= to[k]! + NEAR);
+
 /** Join, cut or intersect two solids with the kernel's own operation. A change of nothing or of the wrong volume is refused; checked() looks at what is left. */
 function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: Exclude<Mode, "new">): Shape3D {
   const kept = volumeIn(target), used = volumeIn(tool), common = united(target, tool, "intersect"), first = measureVolume(common);
   const none = 1e-9; // CAD: a volume under a billionth of a cubic inch is no overlap
+  const size = mode === "join" ? Math.max(kept, used) : kept, smaller = Math.min(kept, used), within = boxIn(target), by = boxIn(tool);
+  const rounding = Math.max(1e-4 * smaller, Math.min(1e-6 * size, smaller / 10)); // CAD: the most that agrees() below ever allows
+  // What two solids share is never bigger than the smaller one, and never reaches outside either.
+  const shareable = (volume: number) => volume > none && volume <= smaller + rounding;
+  const sharedBy = (piece: Shape3D, volume: number) => shareable(volume) && inside(boxIn(piece), within) && inside(boxIn(piece), by);
+  /** Could this be the join, the cut or the common piece at all? Any answer that could not is thrown away. */
+  const possible = (how: typeof mode, made: Shape3D, volume: number) => {
+    if (how === "intersect") return sharedBy(made, volume);
+    const [least, most] = how === "join" ? [Math.max(kept, used), kept + used] : [kept - used, kept];
+    if (how === "cut" && Math.abs(volume) <= none) return least <= rounding; // nothing left, which checked() says in words
+    if (!(volume > none && volume >= least - rounding && volume <= most + rounding)) return false;
+    return inside(boxIn(made), how === "cut" ? within : [within[0].map((v, k) => Math.min(v, by[0][k]!)), within[1].map((v, k) => Math.max(v, by[1][k]!))])
+      && (how === "cut" || (inside(within, boxIn(made)) && inside(by, boxIn(made))));
+  };
   // The kernel can miss what two round solids share one way round and find it the other, so ask both before saying they are apart.
-  const overlap = first > none ? first : measureVolume(united(tool, target, "intersect")), apart = !(overlap > none);
+  let overlap = first, apart = false;
+  if (!sharedBy(common, first)) {
+    const other = united(tool, target, "intersect"), second = measureVolume(other);
+    apart = Math.abs(first) <= none && Math.abs(second) <= none;
+    overlap = apart ? 0 : sharedBy(other, second) ? second : NaN; // NaN agrees with nothing
+  }
   if (apart && mode === "cut") throw new Refusal(`${toolName} does not overlap the part it cuts, so nothing would be taken out. Move one until they overlap.`);
   if (apart && mode === "intersect") throw new Refusal(`${toolName} does not overlap the part, so keeping only what they share leaves nothing. Move one until they overlap.`);
   const made = mode === "join" ? united(target, tool, "fuse") : mode === "cut" ? united(target, tool, "cut") : common;
   const result = made.solids.length === 1 ? made.solids[0]! : made;
   // Two whole solids that share steel are one part, so a join that leaves them apart is the modeller's failure, not a gap.
-  if (mode === "join" && !apart && result.solids.length > 1 && target.solids.length === 1 && tool.solids.length === 1) {
+  if (mode === "join" && overlap > none && result.solids.length > 1 && target.solids.length === 1 && tool.solids.length === 1) {
     throw new Refusal(`${toolName} and the part share steel, but the modeller could not make one sound part of them. Move one of them a little, or make them in another order.`);
   }
   // Two operations must agree. Take the measured change first: added to a big volume, a small overlap is lost in rounding.
-  const volume = volumeIn(result), size = mode === "join" ? Math.max(kept, used) : kept;
+  const volume = volumeIn(result), failed = `the ${mode} did not produce one valid solid of the expected volume.`;
+  if (!possible(mode, result, volume)) throw new Refusal(failed);
   const left = mode === "intersect" ? measureVolume(target.cut(tool)) : volume;
   const noise = 1e-14 * size; // CAD: relative rounding in a measured volume
   const agrees = (shared: number) => {
@@ -367,8 +398,12 @@ function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: E
     return Math.abs(got - expected) <= limit;
   };
   // The kernel now and then gets what they share wrong and the join or cut right, so when those disagree a third one settles it.
-  const third = () => (mode === "join" ? kept - measureVolume(target.cut(tool)) : kept + used - measureVolume(target.fuse(tool)));
-  if (!agrees(overlap) && (mode === "intersect" || !agrees(third()))) throw new Refusal(`the ${mode} did not produce one valid solid of the expected volume.`);
+  const third = () => {
+    const how = mode === "join" ? "cut" : "join", made = how === "cut" ? target.cut(tool) : target.fuse(tool), volume = measureVolume(made);
+    const shared = how === "cut" ? kept - volume : kept + used - volume;
+    return possible(how, made, volume) && shareable(shared) ? shared : NaN;
+  };
+  if (!agrees(overlap) && (mode === "intersect" || !agrees(third()))) throw new Refusal(failed);
   return result;
 }
 
