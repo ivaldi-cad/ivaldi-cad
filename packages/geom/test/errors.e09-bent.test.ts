@@ -18,4 +18,8 @@ test("E09: the overall size the checks give for a tray with 2 in lips is 10 x 6 
     assert.equal(r83.measured, "base at z 0.000; overall 10 x 6 x 2 (X x Y x Z)", way);
     assert.equal(r83.state, "PASS", way);
   }
+  // Drawn on the front instead, the front lip toward the viewer: 2 deep, 6 tall, and the base still reads a plain 0.
+  const d = tray("up");
+  Object.assign(d.drawn![0]!, { plane: "front", at: [0, 0, 0] });
+  assert.equal(runChecks(buildDesign(d).parts, intentOf(d)).find((c) => c.rule === "R83")!.measured, "base at z 0.000; overall 10 x 2 x 6 (X x Y x Z)");
 });

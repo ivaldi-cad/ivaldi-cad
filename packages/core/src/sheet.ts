@@ -121,7 +121,8 @@ export function foldedPoints(g: SheetGeom): [number, number, number][] {
   const t = g.row.t, R = g.row.inside_r, rel = t; // bend relief width, as in sheetGeom
   const by = new Map(g.flanges.map((f) => [f.flange.edge, f]));
   const out: [number, number, number][] = [];
-  const add = (e: Edge, s: number, n: number, z: number) => { out.push([...edgePoint(g.plate, e, s, n), z]); };
+  const tidy = (v: number) => Math.round(v * 1e9) / 1e9; // CAD: 1e-9 in, a cosine's noise, so a base at 0 does not read "-0.000"
+  const add = (e: Edge, s: number, n: number, z: number) => { out.push([...edgePoint(g.plate, e, s, tidy(n)), tidy(z)]); };
   for (const f of g.flanges) {
     const e = f.flange.edge, i = EDGES.indexOf(e), A = rad(f.flange.angle), L = edgeLength(g.plate, e);
     const start = g.corners.find((c) => c.after === EDGES[(i + 3) % 4]), end = g.corners.find((c) => c.after === e); // CAD: geometry index and bound arithmetic, no shop numbers
