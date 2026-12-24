@@ -74,3 +74,13 @@ test("a round or bevel that does not fit gives the largest size that does", () =
     refused(/needs a size above 0/, block(0, 0, 4, 3, 2), round(-0.25, op));
   }
 });
+
+test("two round shapes that cross are not refused for the small error the modeller leaves in their volumes", () => {
+  type P = [number, number];
+  const ring = (origin: [number, number, number], x: P, z: P, mode: "new" | "cut", dir: P): Feature =>
+    ({ op: "revolve", plane: { origin, x: [1, 0, 0], normal: [0, -1, 0] }, region: { outer: { rect: [x[0], z[0], x[1], z[1]] } }, axis: { origin: [0, 0], dir }, angle: 360, mode });
+  // A tube standing at 60, 48, and a washer 1/32 in thick on a line along X that grazes it (step 2.19's sweep, seed 20261210).
+  const { steps } = replay([ring([60, 48, 0], [24, 48], [0, 120], "new", [0, 1]), ring([0, 58.3125, 13.40625], [10.9375, 17.9375], [0, 0.03125], "cut", [1, 0])]);
+  assert.equal(steps[1]!.status, "ok", steps[1]!.message);
+  assert.ok(Math.abs(steps[1]!.volume! - 651440.637871168) < 1e-6 * 651440, "the sweep's own figure, worked out without the modeller");
+});

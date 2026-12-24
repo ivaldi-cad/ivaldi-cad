@@ -338,14 +338,22 @@ function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: E
   const made = mode === "join" ? target.fuse(tool) : mode === "cut" ? target.cut(tool) : common;
   const result = made.solids.length === 1 ? made.solids[0]! : made;
   // Two operations must agree. Take the measured change first: added to a big volume, a small overlap is lost in rounding.
-  const volume = volumeIn(result);
-  const [got, expected] = mode === "join" ? [volume - kept, used - overlap] : [kept - (mode === "cut" ? volume : measureVolume(target.cut(tool))), overlap];
-  const noise = 1e-14 * (mode === "join" ? Math.max(kept, used) : kept); // CAD: relative rounding in a measured volume
-  const curved = 1e-4 * Math.min(kept, used); // CAD: relative error the kernel leaves where two curved faces cross
-  // Under half the change, so a result that did not change never passes. A join may add nothing: the tool can be wholly inside.
-  const limit = mode === "join" && expected <= noise ? curved : Math.min(curved, expected / 2);
-  if (limit < noise) throw new Refusal(`one of the two solids, or what they share, is too small beside the other to check the ${mode}. Resize or move one of the two.`);
-  if (!(Math.abs(got - expected) <= limit)) throw new Refusal(`the ${mode} did not produce one valid solid of the expected volume.`);
+  const volume = volumeIn(result), size = mode === "join" ? Math.max(kept, used) : kept;
+  const left = mode === "intersect" ? measureVolume(target.cut(tool)) : volume;
+  const noise = 1e-14 * size; // CAD: relative rounding in a measured volume
+  const agrees = (shared: number) => {
+    const [got, expected] = mode === "join" ? [volume - kept, used - shared] : [kept - left, shared];
+    // CAD: relative errors the kernel leaves where two curved faces cross: of the smaller solid, or of the whole part when that
+    // is under a tenth of what each solid brings, so neither one can go missing.
+    const curved = Math.max(1e-4 * Math.min(kept, used), Math.min(1e-6 * size, expected / 10, mode === "join" ? (kept - shared) / 10 : Infinity));
+    // Under half the change, so a result that did not change never passes. A join may add nothing: the tool can be wholly inside.
+    const limit = mode === "join" && expected <= noise ? curved : Math.min(curved, expected / 2);
+    if (limit < noise) throw new Refusal(`one of the two solids, or what they share, is too small beside the other to check the ${mode}. Resize or move one of the two.`);
+    return Math.abs(got - expected) <= limit;
+  };
+  // The kernel now and then gets what they share wrong and the join or cut right, so when those disagree a third one settles it.
+  const third = () => (mode === "join" ? kept - measureVolume(target.cut(tool)) : kept + used - measureVolume(target.fuse(tool)));
+  if (!agrees(overlap) && (mode === "intersect" || !agrees(third()))) throw new Refusal(`the ${mode} did not produce one valid solid of the expected volume.`);
   return result;
 }
 
