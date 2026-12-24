@@ -120,7 +120,7 @@ test("E09: the overlap check's pieces stay inside the real steel of a lip and le
 test("E09: the overlap check's pieces reach as far as the part's own box, at other angles and part-way lips", () => {
   const shapes: [string, Lip[]][] = [
     ["45 all round", ALL.map((l) => ({ ...l, angle: 45 }))],
-    ["110 all round", ALL.map((l) => ({ ...l, angle: 110 }))],
+    ["110 all round", ALL.map((l) => ({ ...l, angle: 110, height: 0.25 }))], // taller ones lean into each other at the corners and are refused (3.1c)
     ["135 two sides", [{ edge: "bottom", angle: 135 }, { edge: "top", angle: 135 }]],
     ["part way", [{ edge: "bottom", from: 1, to: 2 }, { edge: "right", angle: 30 }]],
   ];
@@ -146,9 +146,9 @@ test("E09: a lip stopped the least it may be from its neighbour adds no steel", 
 });
 
 test("E09: at 120 degrees the pieces still form, and the bend beside the corner relief is there", () => {
-  // 16 ga at 120: setback 0.1196 tan 60 = 0.2072 and the neutral line 0.1195 inside the edge, so the 0.1196 relief circle
-  // stops short of the flat's corner. 0.002 before the flat passes the edge it ends 0.142 along: x 0.16 of the front lip is
-  // steel there (the left lip bends down, out of the way).
+  // 16 ga at 120: setback 0.1196 tan 60 = 0.2072 and the neutral line 0.1195 inside the edge. The relief circle grows from
+  // 0.1196 to 0.1240, to where the bends' start lines cross (3.1c). 0.002 before the flat passes the edge it ends 0.159
+  // along: x 0.16 of the front lip is steel there (the left lip bends down, out of the way).
   const part = build("up", [{ edge: "bottom", angle: 120 }, { edge: "left", angle: 120, way: "down" }])[0] as Solid;
   const point = [0.16, 0.1444, 0.1903] as const;
   assert.ok(pieces(part).some((p) => p.planes.every((pl) => dot(pl.n, point) - pl.d <= 1e-9)), "no piece holds the point");

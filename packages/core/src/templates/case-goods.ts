@@ -35,14 +35,16 @@
 // World frame (HANDOFF 8.1 case-goods datum): X left to right with the left end
 // of the top at X = 0, Y front to back with the front face of the top at Y = 0,
 // Z up with the floor at Z = 0 (R83).
-import { SLIDE_BLANKS, v } from "../constants.ts";
+import { SLIDE_BLANKS, SLIDE_SIZES, v } from "../constants.ts";
+import { live, perRules } from "../rules/active.ts";
+import { asSize, stickWords } from "../rules/words.ts";
 import { decimal, fraction, fractionWithDecimal } from "../units.ts";
 import { Refusal, type Override } from "../design.ts";
 import { cross, localSize, placement, toWorld, worldBox, type Box, type EndCut, type Finish, type ItemBody, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { TOP_FOR_PANEL, TOPS_FOR_PANEL, TOP_WOODS as ALL_TOPS, isButcherBlock, slabRefusal, stock } from "../stock.ts";
 import { OUTLINES, segPoints } from "../outlines.ts";
 import { AX, boxFrame, neg } from "./geom.ts";
-import { KEYHOLE_PLATE, PLATE, PLATES, STUD_OC } from "./keyhole.ts";
+import { KEYHOLE_PLATE, PLATE, PLATES, studOc } from "./keyhole.ts";
 
 /** The id the rule checks know a case good by: every case-goods template id starts "case.". */
 export const ID = "case.carcass@1";
@@ -216,14 +218,14 @@ export function readCarcass(p: Record<string, unknown>): CarcassParams {
   // Refusals, in plain words: what does not fit, and the size that would.
   if (f.zt - f.zb < 1) {
     throw new Refusal(`The case is too low for a frame: ${fraction(H)}" leaves ${fraction(Math.max(f.zt - f.zb, 0))}" between the bottom and top rails. `
-      + (out.casters ? `Make it at least ${fraction(ceil16(H - (f.zt - f.zb) + 1))}" tall on casters.` : `Make it at least 7-1/2" tall.`));
+      + (out.casters ? `Make it at least ${fraction(ceil16(H - (f.zt - f.zb) + 1))}" tall on casters.` : `Make it at least ${asSize(minH())}" tall.`));
   }
-  if (f.ix1 - f.ix0 - 2 * 2 < 1) throw new Refusal(`The case is too narrow: ${fraction(W)}" leaves no opening between the end stiles. Make it at least 11" wide.`);
+  if (f.ix1 - f.ix0 - 2 * 2 < 1) throw new Refusal(`The case is too narrow: ${fraction(W)}" leaves no opening between the end stiles. Make it at least ${asSize(W - (f.ix1 - f.ix0) + 2 * 2 + 1)}" wide.`);
   if (D < 8) throw new Refusal(`The case is too shallow: ${fraction(D)}" leaves no room for the front and back top gussets. Make it at least 8" deep.`);
   // R16: every member cut whole from a 24 ft stick; the side rails (and the side panel's angle frame) run the depth less 6 (QA 2026-12-09, M16).
   for (const [what, len, size, dim] of [["legs", f.fh, H, "tall"], ["front and back rails", f.ix1 - f.ix0, W, "wide"], ["side rails", (f.fy1 - 2) - (f.fy0 + 2), D, "deep"]] as const) {
     if (len > v("STICK_LENGTH") + 1e-9) {
-      throw new Refusal(`The ${what} would be ${fraction(len)}", longer than a 24 ft stick (R16): make the case at most ${fraction(size - len + v("STICK_LENGTH"))}" ${dim}.`);
+      throw new Refusal(`The ${what} would be ${fraction(len)}", longer than a ${stickWords()} (R16): make the case at most ${fraction(size - len + v("STICK_LENGTH"))}" ${dim}.`);
     }
   }
   // R17 gussets on the long rails: the front and back top rails, or the side top rails on a top deeper than wide.
@@ -340,7 +342,7 @@ export function carcass(params: Record<string, unknown>, nextId?: () => string, 
   // 2x2 hanging rail, 16 apart on studs and centred (an earlier console, the dart panel v2), and two 11 ga pads on the back legs' feet
   // keeping it plumb; it stands 1/8 off the wall. The window in the rail's back wall for the lag head is not modelled (a tube carries
   // only tapped holes so far), as on the wall panel.
-  const hangXs = f.hang ? Array.from({ length: PLATES }, (_, k) => P.W / 2 + (k - (PLATES - 1) / 2) * STUD_OC) : [];
+  const hangXs = f.hang ? Array.from({ length: PLATES }, (_, k) => P.W / 2 + (k - (PLATES - 1) / 2) * studOc()) : [];
   if (f.hang) {
     const h11 = stock("sheet 11ga"), th = h11.kind === "sheet" ? h11.t : NaN;
     hangXs.forEach((x, k) => parts.push({
@@ -461,7 +463,7 @@ export function carcass(params: Record<string, unknown>, nextId?: () => string, 
   if (P.casters) notes.push(`On 4 locking casters (R56: the WBD WEIBIDA 3" plate swivel caster for islands and heavy pieces), each under a 1/4 x ${fraction(v("CASTER_PLATE"))} x ${fraction(v("CASTER_PLATE"))} mount plate `
     + `welded on a leg's foot; no toe: the legs and bottom rails start ${fractionWithDecimal(f.lift)} up, on the plates (Client B kitchen 9, Dave 2026-12-10).`);
   if (P.standing) notes.push(`Stands on a base: each leg on a 1/8 plate, the front two tapped 5/16-18 for tie bolts up through the base's top, a 3/8 x 3/4 pin welded under each back plate into the top (Client A 5).`);
-  if (f.hang) notes.push(`Hangs on ${PLATES} keyhole plates ${STUD_OC}" apart on its 2x2 back top rail (at x ${hangXs.map(fraction).join(" and ")}), 3/8 lags in studs by the installer; `
+  if (f.hang) notes.push(`Hangs on ${PLATES} keyhole plates ${studOc()}" apart on its 2x2 back top rail (at x ${hangXs.map(fraction).join(" and ")}), 3/8 lags in studs by the installer; `
     + `2 pads on the back legs' feet; it stands 1/8 off the wall (Dave 2026-12-10).`);
   return { parts, notes, frame: f };
 }
@@ -592,11 +594,11 @@ export function readCase(p: Record<string, unknown>): CaseParams {
   // R36, R16 (QA 2026-12-09, M16): a wood or HRPO side panel's straps run its angle frame (the depth less 6) less 3/8, cut from the strap blank.
   const sideStrap = (f.fy1 - 2) - (f.fy0 + 2) - v("STRAP_UNDER");
   if (sides !== "mesh" && sideStrap > v("STRAP_BLANK") + 1e-9) {
-    throw new Refusal(`With ${sides === "wood" ? "wood" : "HRPO"} side panels the case is at most ${fraction(MAX_D_STRAPPED_SIDES)}" deep: each side panel's straps run the depth less ${fraction(C.D - sideStrap)}" `
+    throw new Refusal(`With ${sides === "wood" ? "wood" : "HRPO"} side panels the case is at most ${asSize(maxDStrappedSides())}" deep: each side panel's straps run the depth less ${fraction(C.D - sideStrap)}" `
       + `and are cut from the ${fraction(v("STRAP_BLANK"))}" strap blank (R36, R16). Make it shallower, or pick mesh sides.`);
   }
   if (sides !== "mesh" && open - v("PANEL_UNDER") < 2 * v("STRAP_W")) {
-    throw new Refusal(`The sides are too low for a${sides === "wood" ? " wood" : "n HRPO"} panel: ${fraction(open)}" between the side rails leaves a ${fraction(open - v("PANEL_UNDER"))}" panel, too short for its top and bottom straps (R36). Make the case at least ${fraction(ceil16(2 * v("STRAP_W") + v("PANEL_UNDER") + 6.5))}" tall.`);
+    throw new Refusal(`The sides are too low for a${sides === "wood" ? " wood" : "n HRPO"} panel: ${fraction(open)}" between the side rails leaves a ${fraction(open - v("PANEL_UNDER"))}" panel, too short for its top and bottom straps (R36). Make the case at least ${fraction(ceil16(2 * v("STRAP_W") + v("PANEL_UNDER") + minH() - 1))}" tall.`);
   }
   // Split sides (tall dressers, dressers-and-nightstands.md; earlier and showroom tall dresser prints): a 2x2 mid rail centred in
   // the side opening and a panel above and below it. Off unless asked (Dave's pick 5, provisional, 9 Dec night; prep question 11a).
@@ -865,7 +867,7 @@ function readWallUnit(x: unknown, C: CarcassParams, f: Frame): WallUnitSpec {
   const z0 = C.H + 2; // the openings start on the counter rails, 2x1 on edge on the case's top
   if (mid < z0 + 2 * v("DOOR_FRAME") + 1) throw new Refusal(`The mid rail at ${fraction(mid)}" leaves no room for a door: the openings start at ${fraction(z0)}" (the counter rails on the ${fraction(C.H)}" case).`);
   if (h < mid + 2 + 1 + 1) throw new Refusal(`The wall unit's top at ${fraction(h)}" is under its mid rail: the 2x1 mid rail runs ${fraction(mid)}" to ${fraction(mid + 2)}" and the 1x1 top rail sits under ${fraction(h)}".`);
-  if (h > v("STICK_LENGTH") + 1e-9) throw new Refusal(`The wall unit posts would be ${fraction(h)}", longer than a 24 ft stick (R16).`);
+  if (h > v("STICK_LENGTH") + 1e-9) throw new Refusal(`The wall unit posts would be ${fraction(h)}", longer than a ${stickWords()} (R16).`);
   if (!Array.isArray(x.bays) || x.bays.length === 0) throw new Refusal(`The wall unit needs "bays", left to right, each { "w": its opening, "door": { "hinge": "L" or "R" } or none, "shelves": [...] }.`);
   const inside = f.ix1 - f.ix0;
   const bays: WallBay[] = x.bays.map((b, i) => {
@@ -957,7 +959,7 @@ function readHutch(x: unknown, C: CarcassParams, f: Frame): HutchSpec {
       + `on the top gussets. On a ${fraction(C.D)}" deep case make it ${fraction(C.D - gBack + 1)}" to ${fraction(C.D - gFront)}" deep.`);
   }
   const postTop = h - T, post = postTop - C.H;
-  if (post > v("STICK_LENGTH") + 1e-9) throw new Refusal(`The hutch posts would be ${fraction(post)}", longer than a 24 ft stick (R16): make the hutch at most ${fraction(h - post + v("STICK_LENGTH"))}" tall.`);
+  if (post > v("STICK_LENGTH") + 1e-9) throw new Refusal(`The hutch posts would be ${fraction(post)}", longer than a ${stickWords()} (R16): make the hutch at most ${fraction(h - post + v("STICK_LENGTH"))}" tall.`);
   // The top ring sits under the hutch top; each shelf on its own ring, 1" rails under a T thick board.
   const topRing = postTop - 1;
   if (topRing - 1 < C.H) throw new Refusal(`The hutch is too low: a ${fraction(h)}" top leaves ${fraction(Math.max(post, 0))}" posts on the ${fraction(C.H)}" case. Make it at least ${fraction(C.H + T + 2)}" tall.`);
@@ -1180,7 +1182,7 @@ function readDoor(x: unknown, bay: number, w: number, open: number): DoorSpec {
 }
 
 /** The drawer box depths Brandon orders, each with its Blum slide of the same length (R15, R53). */
-export const BOX_DEPTHS: readonly number[] = Object.keys(SLIDE_BLANKS).map(Number).sort((a, b) => a - b);
+export const BOX_DEPTHS: readonly number[] = SLIDE_SIZES;
 /**
  * The drawer box depth for a case (R53; Dave, 2026-12-08, 5c Q1 a): the deepest of 12, 15, 18, 21 whose box fits
  * from the back of the face frame to the back of the back frame (D - 5; it runs between the back drawer rails, as
@@ -1192,27 +1194,29 @@ export function boxDepth(f: Frame): number | undefined {
 }
 
 // ---- The house ranges (QA 2026-12-09, M16 and M15), each the limit a build or its checks hold it to, shown by "ivaldi templates".
-const REF = frameMath(100, 100, 100);
+const ref = perRules(() => frameMath(100, 100, 100));
 /** The side rails, and the side panels' angle frames, run the depth less this (2 legs and 2 overhangs). */
-const SIDE_LOSS = 100 - ((REF.fy1 - 2) - (REF.fy0 + 2));
+const sideLoss = (): number => 100 - ((ref().fy1 - 2) - (ref().fy0 + 2));
 /** Every member is cut whole from a 24 ft stick (R16): the legs (H - 1-1/2), the front and back rails (W - 6), the side rails (D - 6). */
-export const MAX_W = v("STICK_LENGTH") + (100 - (REF.ix1 - REF.ix0));
-export const MAX_D = v("STICK_LENGTH") + SIDE_LOSS;
-export const MAX_H = v("STICK_LENGTH") + (100 - REF.fh);
+export const maxW = (): number => v("STICK_LENGTH") + (100 - (ref().ix1 - ref().ix0));
+export const maxD = (): number => v("STICK_LENGTH") + sideLoss();
+export const maxH = (): number => v("STICK_LENGTH") + (100 - ref().fh);
 /** Wood or HRPO side panels: their straps (the angle frame less 3/8, R36) are cut from the 58 strap blank (R16). */
-export const MAX_D_STRAPPED_SIDES = v("STRAP_BLANK") + v("STRAP_UNDER") + SIDE_LOSS;
+export const maxDStrappedSides = (): number => v("STRAP_BLANK") + v("STRAP_UNDER") + sideLoss();
 /** A drawer face's straps run its angle frame (the bay + 1/4 each side) less 3/8 (R36), cut from the 58 strap blank (R16). */
-export const MAX_DRAWER_BAY = v("STRAP_BLANK") + v("STRAP_UNDER") - 2 * v("DOOR_OVERLAP");
+export const maxDrawerBay = (): number => v("STRAP_BLANK") + v("STRAP_UNDER") - 2 * v("DOOR_OVERLAP");
 /** Drawers: the shortest box fits behind the face frame (R53), and the longest slide's plate fits its own Blum mount blank (R16; deeper is Dave's question). */
-export const MIN_DRAWER_D = Math.min(...BOX_DEPTHS) + (100 - (REF.backY - (REF.faceY + 1)));
-export const MAX_DRAWER_D = SLIDE_BLANKS[Math.max(...BOX_DEPTHS)]! + (100 - ((REF.backY - REF.faceY) - v("SLIDE_PLATE_SHORT")));
-export const LIMITS: Readonly<Record<string, string>> = {
-  W: `at most ${fraction(MAX_W)}" (the front and back rails are cut whole from a 24 ft stick, R16), and wide enough for its stiles, bays and gussets (R17)`,
-  D: `at least 8"; at most ${fraction(MAX_D)}" (the side rails are cut whole from a 24 ft stick, R16), and at most ${fraction(MAX_D_STRAPPED_SIDES)}" with wood or HRPO side panels `
-    + `(their straps within the ${fraction(v("STRAP_BLANK"))}" strap blank, R36); with drawers, ${fraction(MIN_DRAWER_D)}" to ${fraction(MAX_DRAWER_D)}" (each slide plate within its Blum mount blank, R16; deeper waits on Dave)`,
-  H: `at least 7-1/2" (room for the frame); at most ${fraction(MAX_H)}" (the legs are cut whole from a 24 ft stick, R16)`,
-  bays: `a drawer bay at most ${fraction(MAX_DRAWER_BAY)}" wide (its faces' straps within the ${fraction(v("STRAP_BLANK"))}" strap blank, R36, R16); a door at most ${fraction(v("DOOR_MAX_W"))}" wide (R58); a door with a shelf behind it over an opening at least ${fraction(v("SHELF_CATCH_MIN_BAY"))}" (its magnet catches on the shelf, R59, R68)`,
-};
+export const minDrawerD = (): number => Math.min(...BOX_DEPTHS) + (100 - (ref().backY - (ref().faceY + 1)));
+export const maxDrawerD = (): number => SLIDE_BLANKS[Math.max(...BOX_DEPTHS)]! + (100 - ((ref().backY - ref().faceY) - v("SLIDE_PLATE_SHORT")));
+/** The lowest case: 1 between its bottom and top rails. */
+export const minH = (): number => 100 - (ref().zt - ref().zb) + 1;
+export const LIMITS: Readonly<Record<string, string>> = live(() => ({
+  W: `at most ${asSize(maxW())}" (the front and back rails are cut whole from a ${stickWords()}, R16), and wide enough for its stiles, bays and gussets (R17)`,
+  D: `at least 8"; at most ${asSize(maxD())}" (the side rails are cut whole from a ${stickWords()}, R16), and at most ${asSize(maxDStrappedSides())}" with wood or HRPO side panels `
+    + `(their straps within the ${fraction(v("STRAP_BLANK"))}" strap blank, R36); with drawers, ${asSize(minDrawerD())}" to ${asSize(maxDrawerD())}" (each slide plate within its Blum mount blank, R16; deeper waits on Dave)`,
+  H: `at least ${asSize(minH())}" (room for the frame); at most ${asSize(maxH())}" (the legs are cut whole from a ${stickWords()}, R16)`,
+  bays: `a drawer bay at most ${asSize(maxDrawerBay())}" wide (its faces' straps within the ${fraction(v("STRAP_BLANK"))}" strap blank, R36, R16); a door at most ${fraction(v("DOOR_MAX_W"))}" wide (R58); a door with a shelf behind it over an opening at least ${fraction(v("SHELF_CATCH_MIN_BAY"))}" (its magnet catches on the shelf, R59, R68)`,
+}));
 
 /** The faces of a bay's drawers add up to its opening + 1/4 top and bottom, less a 1" rail between each two (R33, R9). */
 const facesNeed = (open: number, n: number) => open + 2 * v("DOOR_OVERLAP") * n - v("DRAWER_RAIL_H") * (n - 1);
@@ -1237,8 +1241,8 @@ function readDrawers(x: unknown, bay: number, w: number, open: number): DrawerSp
     if (h < minFace - 1e-9) throw new Refusal(`Bay ${bay}, drawer ${k + 1}: a ${fraction(h)}" face holds a ${fraction(h - v("PANEL_UNDER"))}" panel, too short for its top and bottom straps (R36). Make it at least ${fraction(minFace)}".`);
   });
   // R36, R16 (QA 2026-12-09, M16): a face's straps run its angle frame (the bay + 1/4 each side) less 3/8, cut from the strap blank.
-  if (w > MAX_DRAWER_BAY + 1e-9) {
-    throw new Refusal(`Bay ${bay}: a drawer bay is at most ${fraction(MAX_DRAWER_BAY)}" wide: each drawer face's straps run the bay + ${fraction(2 * v("DOOR_OVERLAP") - v("STRAP_UNDER"))}" `
+  if (w > maxDrawerBay() + 1e-9) {
+    throw new Refusal(`Bay ${bay}: a drawer bay is at most ${asSize(maxDrawerBay())}" wide: each drawer face's straps run the bay + ${fraction(2 * v("DOOR_OVERLAP") - v("STRAP_UNDER"))}" `
       + `and are cut from the ${fraction(v("STRAP_BLANK"))}" strap blank (R36, R16); this bay is ${fraction(w)}".`);
   }
   const bw = w - 2 * v("SLIDE_PLATE_T") - v("BOX_W_UNDER");
@@ -1320,8 +1324,8 @@ function readDrawerRow(x: unknown, f: Frame): DrawerRowSpec {
   const minFace = 2 * v("STRAP_W") + v("PANEL_UNDER");
   if (face < minFace - 1e-9) throw new Refusal(`The drawer row's face (${fraction(face)}") is too short: it holds a ${fraction(face - v("PANEL_UNDER"))}" panel, too short for its top and bottom straps (R36). Make it at least ${fraction(minFace)}".`);
   const SW = v("STILE_W"), w = (f.ix1 - f.ix0 - 2 * SW - SW * (n - 1)) / n;
-  if (w > MAX_DRAWER_BAY + 1e-9) {
-    throw new Refusal(`Each drawer in the drawer row would be ${fraction(w)}" wide; a drawer is at most ${fraction(MAX_DRAWER_BAY)}" wide: its face's straps are cut from the ${fraction(v("STRAP_BLANK"))}" strap blank (R36, R16). Give the row more drawers.`);
+  if (w > maxDrawerBay() + 1e-9) {
+    throw new Refusal(`Each drawer in the drawer row would be ${fraction(w)}" wide; a drawer is at most ${asSize(maxDrawerBay())}" wide: its face's straps are cut from the ${fraction(v("STRAP_BLANK"))}" strap blank (R36, R16). Give the row more drawers.`);
   }
   if (w - 2 * v("SLIDE_PLATE_T") - v("BOX_W_UNDER") <= 2 * v("BOX_SIDE_T") + 1e-9) throw new Refusal(`The drawer row's drawers would be ${fraction(w)}" wide, too narrow for a drawer box: give the row fewer drawers.`);
   const left = bayTopOf(f, { face, drawers: n, handle: "none", fill: "wood" }) - f.zb;
@@ -1640,7 +1644,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       const w = pa1 - pa0, h = pz1 - pz0, s = stock(glass ? "glass 3/16 plate" : "mirror 1/4");
       if (s.kind !== "item") throw new Error(`${s.id} is not a bought item`);
       parts.push({ id: id(), shape: "item", role: `${prefix}.${kind}`, assembly, name: `${s.label} ${fraction(w)} x ${fraction(h)}`, stock: s.id, finish: "raw", process: "bought",
-        orderedBy: s.orderedBy, where: `${glass ? "Glass" : "Mirror"}, ${what} (angle OD - 5/8), double-sided glass tape and a glue bead, no straps (R61)`, qty: 1,
+        orderedBy: s.orderedBy, where: `${glass ? "Glass" : "Mirror"}, ${what} (angle OD - ${asSize(v("PANEL_UNDER"))}), double-sided glass tape and a glue bead, no straps (R61)`, qty: 1,
         bodies: [{ name: `${glass ? "Glass 3/16 Plate" : "Mirror 1/4"} - ${label} ${decimal(w)}x${decimal(h)}`, what: kind, box: inPlane(pl, pa0, pa1, pz0, pz1, TA, TA + v(glass ? "GLASS_T" : "MIRROR_T")) }] });
       return;
     }
@@ -1648,7 +1652,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       const w = pa1 - pa0, h = pz1 - pz0;
       const m: SheetPart = {
         id: id(), shape: "sheet", role: `${prefix}.mesh`, assembly, name: `#9 Expanded Mesh 1/8 - ${label} ${decimal(w)}x${decimal(h)}`,
-        laser: "", stock: "mesh #9 1/8", process: "hand cut", ...steel, where: `Mesh, ${what} (angle OD - 5/8), hand cut, diamonds tall (R72)`,
+        laser: "", stock: "mesh #9 1/8", process: "hand cut", ...steel, where: `Mesh, ${what} (angle OD - ${asSize(v("PANEL_UNDER"))}), hand cut, diamonds tall (R72)`,
         w, h, r: 0, place: boxFrame(inPlane(pl, pa0, pa1, pz0, pz1, TA, TA + v("MESH_T")), pl.u, Z), holes: [], notches: [], diamonds: "y",
       };
       parts.push(m);
@@ -1661,7 +1665,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       const hp: SheetPart = {
         id: id(), shape: "sheet", role: `${prefix}.hrpo`, assembly, name: `16ga HRPO Panel - ${label} ${decimal(w)}x${decimal(h)}`,
         laser: what === "sides" ? "Side panel" : what === "back" ? "Back panel" : what === "doors" ? "Door panel" : "Drawer face panel", stock: "sheet 16ga", process: "laser", ...steel,
-        where: `Panel, ${what}, 16 ga HRPO (angle OD - 5/8, R43), on two straps (R36)`,
+        where: `Panel, ${what}, 16 ga HRPO (angle OD - ${asSize(v("PANEL_UNDER"))}, R43), on two straps (R36)`,
         w, h, r: 0, place: boxFrame(inPlane(pl, pa0, pa1, pz0, pz1, TA, TA + t16), pl.u, Z), holes: [], notches: [],
       };
       parts.push(hp);
@@ -1671,7 +1675,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       const plank: PanelPart = {
         id: id(), shape: "panel", role: `${prefix}.plank.${k + 1}`, assembly, name: `${plankName} - ${label} ${decimal(bw)}x${decimal(pz1 - pz0)}`,
         stock: C.panel_wood, finish: "stain per job", process: "wood shop", orderedBy: "Brandon",
-        where: `Panel board, ${what} (angle OD - 5/8, 5" boards centred, R48a)`,
+        where: `Panel board, ${what} (angle OD - ${asSize(v("PANEL_UNDER"))}, ${asSize(v("BOARD_W"))}" boards centred, R48a)`,
         w: bw, h: pz1 - pz0, place: boxFrame(inPlane(pl, a, a + bw, pz0, pz1, TA, TA + PT), pl.u, Z), grain: "vertical", mirrored: false,
       };
       parts.push(plank);
@@ -2092,7 +2096,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       fillBox(pl, P.side_panels, a0, a1, f.zb, backTop, r, nm, nm, "Back Panels", "back");
     });
     notes.push(`A framed back: ${openings.length} panel${openings.length === 1 ? "" : "s"} of ${P.side_panels === "hrpo" ? "16 ga HRPO" : P.side_panels === "mesh" ? "#9 mesh" : plankName.replace(/ Plank .*/, "").toLowerCase() + " boards"} like the sides, `
-      + `one in each back opening in a 1x1x1/8 angle frame flush with the back frame's back face (angle OD - 5/8, R43${P.side_panels === "mesh" ? "" : "; two straps, R36"}); no backer (where the back is seen, Client B kitchen 8).`);
+      + `one in each back opening in a 1x1x1/8 angle frame flush with the back frame's back face (angle OD - ${asSize(v("PANEL_UNDER"))}, R43${P.side_panels === "mesh" ? "" : "; two straps, R36"}); no backer (where the back is seen, Client B kitchen 8).`);
   }
   if (P.side_split) notes.push(`Sides split at a 2x2 mid rail at ${fraction(zm)} to ${fraction(zm + MR)}: two panel openings ${fraction(zm - f.zb)} tall each, framed and strapped as one side panel (tall dressers; earlier and showroom prints).`);
   // ---- the interior (chunk 5d: R42, R57, R62, R67; Brandon's fit rules of 18 Nov): all 16 ga steel, laser cut.
@@ -2135,7 +2139,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     const ls = v("LEDGER_LONG_SHORT") / 2;
     for (const [s, y0, along, up] of [["F", ly0 - A, neg(AX.x), AX.y], ["B", ly0 + ledgerLen, AX.x, neg(AX.y)]] as const) {
       linear({ role: `ledger.${key}.${s}`, assembly: "Interior", name: `1x1x1/8 Angle Shelf Ledger${label} ${s === "F" ? "Front" : "Back"} ${decimal(wr - wl - 2 * ls)}`,
-        stock: "angle 1x1x1/8", process: "saw", where: `Shelf ledger, under the ${s === "F" ? "front" : "back"} edge, 2 short of the space between the end ledgers' walls (R42; Dave 2026-12-11)`,
+        stock: "angle 1x1x1/8", process: "saw", where: `Shelf ledger, under the ${s === "F" ? "front" : "back"} edge, ${asSize(v("LEDGER_LONG_SHORT"))} short of the space between the end ledgers' walls (R42; Dave 2026-12-11)`,
         length: wr - wl - 2 * ls, place: boxFrame([wl + ls, wr - ls, y0, y0 + A, zt - A, zt], along, up), ends: [SQ, SQ] });
     }
   };
@@ -2292,7 +2296,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     + `${P.dividers.length ? "" : P.bays.length > 1 ? ", the inside open through (no dividers)" : ""}; `
     + `${P.back === "closed" ? `16 ga backer on the outside of the back frame${backerCuts()}` : P.back === "framed" ? "back framed (no backer)" : "back open"}.`);
   if (shelfNotes.length) {
-    notes.push(`Shelves: ${shelfNotes.join("; ")} (tops above the floor), 16 ga, 1/8 under the depth ID (R42).`);
+    notes.push(`Shelves: ${shelfNotes.join("; ")} (tops above the floor), 16 ga, ${asSize(v("FLOOR_DEPTH_UNDER"))} under the depth ID (R42).`);
     notes.push(`Shelf ledgers: 1x1x1/8 angle under each end of every shelf, front to back, the depth ID less 2 (${fraction(ledgerLen)}), welded to the divider or side (R42; the earlier builds, Dave 2026-12-10).`);
   }
 
@@ -2432,7 +2436,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       const ls = v("LEDGER_LONG_SHORT") / 2;
       for (const [s, ey, along, up] of [["F", lyW - AW, neg(AX.x), AX.y], ["B", lyW + lenW, AX.x, neg(AX.y)]] as const) {
         linear({ role: `${prefix}.${s}`, assembly: I, name: `1x1x1/8 Angle Shelf Ledger ${label} ${s === "F" ? "Front" : "Back"} ${decimal(wr - wl - 2 * ls)}`, stock: "angle 1x1x1/8", process: "saw",
-          where: `Shelf ledger, under the shelf's ${s === "F" ? "front" : "back"} edge, 2 short of the space between the end ledgers' walls (R42; Dave 2026-12-11)`,
+          where: `Shelf ledger, under the shelf's ${s === "F" ? "front" : "back"} edge, ${asSize(v("LEDGER_LONG_SHORT"))} short of the space between the end ledgers' walls (R42; Dave 2026-12-11)`,
           length: wr - wl - 2 * ls, place: boxFrame([wl + ls, wr - ls, ey, ey + AW, under - AW, under], along, up), ends: [SQ, SQ] });
       }
     };
@@ -2490,7 +2494,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     }
     notes.push(`Wall unit: ${fraction(C.W)} x ${fraction(U.d)}, posts floor to ${fraction(U.h)}${U.crown === "plain" ? `, a plain ${(PLANK[C.panel_wood] ?? "wood").toLowerCase()} crown to ${fraction(U.h + v("CROWN_H") + (stock(C.panel_wood).kind === "wood" ? (stock(C.panel_wood) as { t: number }).t : 0))} (profile not picked)` : ""}; `
       + `bays left to right ${U.bays.map((b) => `${fraction(b.w)} ${b.door ? "mirror door" : "open"}`).join(", ")}; mirror doors from the counter rail to the mid rail at ${fraction(U.mid)}, cubbies above.`);
-    if (shelfNotesW.length) notes.push(`Wall unit shelves: ${shelfNotesW.join("; ")} (tops above the floor); each on four welded 1x1x1/8 angle ledgers, the walnut cubby shelves too: one under each end, the depth less 2 (Dave, 2026-12-10: "All shelves get welded in place"), and one along its front and back, 2 short of the space (Dave, 2026-12-11: "Yes, every shelf" and "2 short, as R42").`);
+    if (shelfNotesW.length) notes.push(`Wall unit shelves: ${shelfNotesW.join("; ")} (tops above the floor); each on four welded 1x1x1/8 angle ledgers, the walnut cubby shelves too: one under each end, the depth less ${asSize(v("LEDGER_UNDER"))} (Dave, 2026-12-10: "All shelves get welded in place"), and one along its front and back, ${asSize(v("LEDGER_LONG_SHORT"))} short of the space (Dave, 2026-12-11: "Yes, every shelf" and "2 short, as R42").`);
     notes.push(`Wall unit side rails at the floor and the counter are 2x2 and at the top 2x1, as the model drew them (the shop's sheet names them 2x1 and 1x1).`);
   }
   notes.push(`Bays left to right: ${P.bays.map((b) => `${fraction(b.w)} ${b.door ? "door" : b.drawers ? `${b.drawers.faces.length} drawer${b.drawers.faces.length === 1 ? "" : "s"}` : "open"}`).join(", ")}; ${P.bays.length + 1} stiles front and back. `

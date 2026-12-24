@@ -5,3 +5,6 @@
 export class Refusal extends Error {
   override name = "Refusal";
 }
+
+/** A step an older program took and the finished-flat check now refuses: the design still opens and saves with it broken. */
+export class KeptRefusal extends Refusal {}

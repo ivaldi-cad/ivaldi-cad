@@ -44,11 +44,11 @@ export function tableFrontSheet(built: Built[]): ViewSheet {
 /** Sheet 3: the table from the end, and the base from above with the top off. */
 export function tableEndSheet(built: Built[]): ViewSheet {
   const base = built.filter((b) => !b.part.role.startsWith("top."));
-  const end = project(built.map((b) => b.shape), "left"), plan = project(base.map((b) => b.shape), "top");
+  const end = project(built.map((b) => b.shape), "right"), plan = project(base.map((b) => b.shape), "top");
   const n = pickScale([end.box, plan.box]);
   const [E, T] = layout([end.box, plan.box], n);
   const pe = (u: number, v: number) => at(E!, u, v), pp = (u: number, v: number) => at(T!, u, v);
-  const es = seen(built, "left"), ts = seen(base, "top");
+  const es = seen(built, "right"), ts = seen(base, "top");
   const top = one(es, "top.slab"), face = one(es, "pedestal.1.face.outer");
   const front = one(ts, "subframe.channel.front"), back = one(ts, "subframe.channel.back");
   const sf = one(ts, "subframe.stringer.front"), sb = one(ts, "subframe.stringer.back");
