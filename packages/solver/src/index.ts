@@ -320,7 +320,10 @@ function checkSaveSketchInput(sketch: DrawnSketch): void {
     (!Array.isArray(ids) || ids.length !== count || ids.some((id) => typeof id !== "string" || missingPoint(id)));
   const brokenItem = Object.values<unknown>(items).some((item) => !isObject(item) ||
     brokenEnds(item.line, 2) || brokenEnds(item.arc, 3) || missingPoint(item.circle)); // CAD: line endpoint and arc point tuple lengths
-  const brokenLock = Object.values(locks ?? {}).some((lock) => !isObject(lock) || LOCK_KINDS.some((kind) => {
+  for (const [id, lock] of Object.entries<unknown>(locks ?? {})) if (isObject(lock) && typeof lock.value === "string") {
+    throw new Refusal(`"${sketch.name}": lock ${id} holds "${lock.value}". A sketch lock takes a plain number, not a named size or a formula yet: type the number.`);
+  }
+  const brokenLock = Object.values(locks ?? {}).some((lock) => !isObject(lock) || (lock.value !== undefined && typeof lock.value !== "number") || LOCK_KINDS.some((kind) => {
     const names = lock[kind];
     return (Array.isArray(names) ? names : [names]).some((id) =>
       typeof id === "string" && !Object.hasOwn(id.startsWith("p") ? points : items, id));
