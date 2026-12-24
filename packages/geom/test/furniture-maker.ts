@@ -184,7 +184,14 @@ export function oddSize(kind: "bar" | "cabinet", seed: number, range: "full" | "
 
 export type OddDesign = Record<string, unknown> & {
   W: number; D: number; H: number;
-  bays: { appliance?: { enclosure?: boolean; on_floor: boolean }; shelves?: number[]; door?: object; drawers?: { faces: number[] }; sink?: { y: number; d?: number; h?: number; cutout?: number[] } }[];
+  bays: {
+    w?: number;
+    appliance?: { enclosure?: boolean; on_floor: boolean };
+    shelves?: number[];
+    door?: object;
+    drawers?: { faces: number[] };
+    sink?: { y: number; d?: number; h?: number; cutout?: number[] };
+  }[];
   shelves?: number[];
   lights?: Record<string, unknown> & { runs?: (number | "top")[] };
 };
