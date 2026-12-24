@@ -202,8 +202,8 @@ p{margin:0}
 <!-- ============ PAGE 2: BUILD PHASES ============ -->
 <section class="page">
  <div class="bar"><span><b>Ivaldi CAD</b> · Roadmap</span><span>Where we are</span></div>
- <h2>From here to done: <em>nine milestones</em></h2>
- <p class="lead">The first build (phases 0 to 7) is finished and signed. These nine milestones run from today to finished software. Version 1 ships at milestone 4. Squares show rough size, not time.</p>
+ <h2>From here to done: <em>nine to go</em></h2>
+ <p class="lead">The first build (phases 0 to 7) is finished and signed. Milestone 1 is done. The bed pilot (P) runs beside milestone 2. Version 1 ships at milestone 4. Squares show rough size, not time.</p>
  <div style="margin-top:10px"><div class="stick" id="stick2" style="height:62px"></div></div>
  <div class="tiles" id="tiles"></div>
  <div class="foot"><span>Ivaldi CAD roadmap · 24 Dec 2026</span><span>2 / 6</span></div>
@@ -397,24 +397,25 @@ p{margin:0}
 {
 const P=[
  {"n": 1, "name": "Steady main and finished branches", "st": "done", "when": "24 Dec 2026", "w": 1, "what": "Main and the save and shop work pass every test, so every later job can land.", "done": "All 12 GitHub test jobs green on main twice in a row, with no skips beyond the allowed one."},
+ {"n": "P", "name": "The bed pilot", "st": "now", "when": "Beside solids, on separate files", "w": 5, "what": "The bed configurator, first product on the headless engine: pick a bed, change it inside the house rules, see it in 3D on a phone, send a request (P1 to P6). Our server only.", "done": "A request sent from a phone over Tailscale leaves the design file, cut list and shop files on our side, with no cost or shop file in the browser."},
  {"n": 2, "name": "Finish drawing and solids on screen", "st": "now", "when": "Next: solids, new screen, sketch in 3D", "w": 19, "what": "Solids count as real parts, on screen and by command (2.8, 2.10). A new screen: three to choose from, Dave picks one (S1 to S5). Sketching on the 3D model in it (2.9). Then patterns, STEP and DXF.", "done": "Three parts drawn from scratch in the 3D view are counted, checked, listed and weigh the same as in Fusion, and an early change rebuilds the rest."},
  {"n": 3, "name": "Sheet metal on screen", "st": "todo", "when": "", "w": 3, "what": "The bend engine, flat pattern, laser bend lines and test bend card are built. The screen cannot add a bend yet.", "done": "A tray drawn on screen gives a flat file, and its folded size is right after a real bend or is labelled not calibrated."},
  {"n": 4, "name": "Version 1: install and sign off", "st": "todo", "when": "", "w": 4, "what": "Gerarden designs, checks and sends furniture to the shop in Ivaldi alone, timed against Fusion on five parts (4.5).", "done": "Every golden job green with zero skips, installed on the shop PC, signed by Dave."},
  {"n": 5, "name": "Version 1.1: the shop gaps", "st": "todo", "when": "", "w": 8, "what": "The construction answers and leftovers cut from version 1.", "done": "Each new type has a signed set, and a made-up second shop passes and fails by its own rules."},
  {"n": 6, "name": "The full toolset", "st": "todo", "when": "", "w": 11, "what": "Every sketch, solid, sheet metal and assembly tool on docs/fusion-parity.md.", "done": "Every row on that list except surfaces is on screen with a test, or is listed as left out."},
  {"n": 7, "name": "Surfaces and our own renderer", "st": "todo", "when": "", "w": 6, "what": "Curved work, and no other program needed.", "done": "A curved part goes to STEP, and Dave picks our renders with Blender gone."},
- {"n": 8, "name": "Every screen and the websites", "st": "todo", "when": "", "w": 14, "what": "One engine on desktop, browser, tablet, phone and server.", "done": "The bed site quotes and builds a real order on the server with no cost shown in a browser."},
+ {"n": 8, "name": "Every screen and the websites", "st": "todo", "when": "", "w": 11, "what": "One engine on desktop, browser, tablet, phone and server.", "done": "The bed site, live, quotes and builds a real order on the server with no cost shown in a browser."},
  {"n": 9, "name": "Ready for other shops", "st": "todo", "when": "", "w": 9, "what": "Ivaldi can be sold.", "done": "A second real shop does a job on its own rules without our help."}
 ];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const total=P.reduce((a,p)=>a+p.w,0), used=P.filter(p=>p.st==="done").reduce((a,p)=>a+p.w,0), now=P.find(p=>p.st==="now");
+const total=P.reduce((a,p)=>a+p.w,0), used=P.filter(p=>p.st==="done").reduce((a,p)=>a+p.w,0), now=P.find(p=>p.n===2);
 const stick=(min)=>P.map(p=>`<div class="pc ${p.st}" style="--w:${p.w}">${p.n}${p.w>=min?`<small>${esc(p.name.split(",")[0])}</small>`:""}</div>`).join("");
 document.getElementById("stick1").innerHTML=stick(4);
 document.getElementById("stick2").innerHTML=stick(4);
 const pct=Math.round(100*(used+now.w*.25)/total);
-document.getElementById("figs").innerHTML=[[`${pct}%`,"of the road from here, by rough size"],[`Milestone ${now.n}`,"of nine, under way"],["Milestone 4","ships version 1"]].map(([b,s])=>`<div class="fig"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
+document.getElementById("figs").innerHTML=[[`${pct}%`,"of the road from here, by rough size"],[`Milestone ${now.n}`,"and the bed pilot, under way"],["Milestone 4","ships version 1"]].map(([b,s])=>`<div class="fig"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
 const label={done:"Done",now:"Now",todo:"To do"};
-document.getElementById("tiles").innerHTML=P.map(p=>`<div class="tile ${p.st}"><div class="hd"><div class="n">${p.n}</div><div><h3>${esc(p.name)}</h3>${p.when?`<div class="when">${esc(p.when)}</div>`:""}</div><span class="chip ${p.st}">${label[p.st]}</span></div><div class="pips">${"<i></i>".repeat(p.w)}<em>${p.st==="done"?"done":"rough size"}</em></div><p><span class="lab">Builds </span>${esc(p.what)}</p><p><span class="lab">Done when </span>${esc(p.done)}</p></div>`).join("");
+document.getElementById("tiles").innerHTML=P.filter(p=>p.st!=="done").map(p=>`<div class="tile ${p.st}"><div class="hd"><div class="n">${p.n}</div><div><h3>${esc(p.name)}</h3>${p.when?`<div class="when">${esc(p.when)}</div>`:""}</div><span class="chip ${p.st}">${label[p.st]}</span></div><div class="pips">${"<i></i>".repeat(p.w)}<em>${p.st==="done"?"done":"rough size"}</em></div><p><span class="lab">Builds </span>${esc(p.what)}</p><p><span class="lab">Done when </span>${esc(p.done)}</p></div>`).join("");
 }
 </script>
 </body>

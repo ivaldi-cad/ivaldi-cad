@@ -13,35 +13,38 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 | **Desktop** | The flagship. Installs, works offline, every tool | Five real kinds of shop part take no more clicks or minutes than in Fusion |
 | **Browser** | The light version. Nothing to install | Same checks and shop files as the desktop, on a computer, tablet or phone |
 | **Headless** | Commands, Claude and an endpoint. Grows alongside the desktop | It makes anything the desktop makes, same weight and cut list, inside a time limit |
-| **Websites** | Bed configurator, then room builder, built on headless | A customer sets one up, sees a price, and the server makes the shop files |
+| **Websites** | Bed configurator first (the pilot, steps P1 to P6), then room builder, built on headless | A customer sets one up, sees a price, and the server makes the shop files |
 
 **Rule for every new tool:** engine first, then on screen and by command and Claude in the same step. Done only when a test makes the same part both ways with the same weight and cut list.
 
 ## Next ten steps, in order
 
-Finishing now: timeline steps (2.1), Combine (2.2), speed limit (2.5), Windows installer (4.1).
+Finishing now: timeline steps (2.1), Combine (2.2), speed limit (2.5), Windows installer (4.1), and a fault that halves a typed corner radius.
 
-| | Step | What | Done when |
-| --- | --- | --- | --- |
-| 1 | 2.8a | Stop the false green | Nothing says every check passes while a solid is not checked, and the shop run names each solid it leaves out |
-| 2 | S1 | Three new screens to choose from. Design only, so it runs beside the others | Three clearly different clickable pages do the same job from start to finish |
-| 3 | 2.10 | Plates and members by command and Claude | The same plate and frame both ways: same weight, same cut list |
-| 4 | 2.8b | Solids in the part count, parts tree and weight, with a material to pick | A 4 x 4 plate and a 6 x 4 x 1 block read 2 parts, 7.35 lb |
-| 5 | 2.8c | Solids in the cut list and the checks | One test each for a solid that overlaps, one that floats and one that is sound |
-| 6 | 2.8d | Solids in the shop files | Every file carries the solid or says in plain words that it cannot |
-| 7 | 2.8e | The solid tools by command and Claude | One test per tool: same part both ways |
-| 8 | S2 | Dave picks one screen from pictures | His pick is in `DECISIONS.md` |
-| 9 | S3 | Build the new screen: the 3D view, how tools appear, the timeline | The job from S1 works in it for real |
-| 10 | 2.11 | Speed limits for commands | Tests fail past the limit, for templates and for parts with solids |
+The false green goes first. Then two builders work side by side on separate files, one on **solids** and one on the **bed pilot**. Design work goes on beside them.
 
-After these: local endpoint (2.12), move every tool over (S4), sketch on the 3D model (2.9), retire the old screen (S5), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1.
+| | Step | Who | What | Done when |
+| --- | --- | --- | --- | --- |
+| 1 | 2.8a | Solids | Stop the false green | Nothing says every check passes while a solid is not checked, and the shop run names each solid it leaves out |
+| 2 | S1 | Design | Three new screens for Ivaldi to choose from | Three clearly different clickable pages do the same job from start to finish |
+| 3 | P1 | Design | Pictures of the customer's bed page | Two or three pictures on Dave's daily card, with a pick |
+| 4 | P2 | Pilot | Local endpoint for bed templates | Bed settings in; 3D model, plain reasons for a refusal, finished size and weight out; same answers as the commands |
+| 5 | 2.8b | Solids | Solids in the part count, parts tree and weight, with a material to pick | A 4 x 4 plate and a 6 x 4 x 1 block read 2 parts, 7.35 lb |
+| 6 | P3 | Pilot | The site's own private repo and server, with the leak test first | A test fails if a cost, rate, margin, cut list or shop file can reach the browser |
+| 7 | 2.8c | Solids | Solids in the cut list and the checks | One test each for a solid that overlaps, one that floats and one that is sound |
+| 8 | P4 | Pilot | The customer's page | On a phone: pick a bed, change size, height and finish inside the house rules, see it in 3D at once |
+| 9 | 2.8d | Solids | Solids in the shop files | Every file carries the solid or says in plain words that it cannot |
+| 10 | P5 | Pilot | Send a request | Our side gets the design file, cut list and shop files; nothing leaves this server |
+
+After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), the new screen (S2 to S4), sketch on the 3D model (2.9), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1.
 
 ## On hold
 
 - **All new work in the current screen** (Dave, 24 Dec 2026). It is not the target, and nobody improves it. Pull requests 110, 111 and 114 were in review and may land. 2.8, commands, engine, installer and speed limits go on, with the smallest screen change they need.
 - **2.9, sketch on the 3D model,** waits for the new screen. Its plan (`docs/superpowers/specs/2026-12-24-sketch-in-3d-design.md`) is an input to it. Its engine parts, which need no screen, may go first.
 - **The screen half of 2.3, 2.4, 2.7, 3.1, 3.2 and 4.2** waits for the new screen.
-- **Nothing of the new screen is built** before Dave picks (S2).
+- **Nothing of the new screen is built** before Dave picks (S2). The same goes for the pilot's pages (P4) and his pick from P1.
+- **Hosting, a web address, payments, prices and going live** for the pilot each wait for Dave (decision E). It comes to him when P6 works, with the cost first.
 
 ---
 
@@ -86,8 +89,8 @@ Commands, the Claude connector and an endpoint, so a person, an AI or a website 
 
 First the bed configurator, then the whole room builder.
 
-- **Works today:** nothing on the engine yet. The bed site does not use it.
-- **Steps:** 2.12, 8.4, 8.5, 8.6, 8.7.
+- **Works today:** no site yet. Both bed templates build, check, weigh and list by command. The picket bed makes its whole shop set; the platform bed has no shop drawings yet (5.3).
+- **Steps:** P1 to P6 first, 5.3, then 8.4, 8.5, 8.6, 8.7.
 - **Finish line:** a customer sets up a bed or a room, sees it and a price, and the server makes the shop files, with no cost shown in the browser.
 
 ## Where it stands (checked 23 Dec 2026, main at be86cf6; solids, install and tests again 24 Dec at 2f9faf1)
@@ -108,7 +111,7 @@ The last private golden sweep (15 Dec) had no confirmed golden miss, but two end
 
 ## Milestones to done
 
-Sizes are rough: small is one change, medium a few, large many. Steps run in the order the rows are listed, top to bottom, unless they show no shared dependency. A step keeps its number when it moves, so 2.8 to 2.12 and S1 to S5 come before 2.3. At most two building jobs and one light one (reading and planning) at once, never on the same files.
+Sizes are rough: small is one change, medium a few, large many. Steps run in the order the rows are listed, top to bottom, unless they show no shared dependency. A step keeps its number when it moves, so 2.8 to 2.12 and S1 to S5 come before 2.3. The first page wins where the two differ. At most two building jobs and one light one (reading and planning) at once, never on the same files.
 
 ### 1. Steady main and finished branches
 
@@ -122,6 +125,25 @@ Main and the save and shop work pass every test, so every later job can land.
 | 1.2 | Land save, reopen and shop workflows (pull request 108) | small | 1.1 | **Landed 24 Dec.** All 12 jobs green on the exact commit; a saved design reopens and its shop files match. |
 | 1.3 | Land the drawer slack, keyhole and leg table numbers in the rule set (pull request 109, in place of 76) | small | nothing | **Landed 24 Dec.** Rule tests green; a template and its check read the same number. |
 
+### P. The bed pilot (Dave, 24 Dec 2026)
+
+The bed configurator is the first product built on the headless engine, and the pilot website we test the engine with. It does not wait for the new screen, solids, sketching or version 1. Every problem it finds in the engine becomes an Ivaldi item, because that is the point of it.
+
+- The site lives in its own private repo. No customer data in either repo.
+- Costs, rates, margins, cut lists and shop files never reach the browser, proven by a test. No price is shown until Dave gives real rates, and never a made-up one.
+- It runs on this server only, seen over Tailscale. Test requests go nowhere outside it.
+
+**Proof:** On a phone over Tailscale, a person sets up a bed, sees it in 3D and sends a request, and our side has the design file, cut list and shop files a minute later.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| P1 | Two or three pictures of the customer's page, phone and computer, with a pick | small | Dave to choose | They are on his daily card. No page is built before his pick. |
+| P2 | Local endpoint for bed templates only (first part of 2.12), in this repo and in its own files | medium | 2.8a | Settings in; a preview 3D model, refusals in customer words with the nearest size that works, and the finished size and weight out. A test compares both beds with the commands. A loaded endpoint answers in under 0.25 s. It answers on this machine only. |
+| P3 | Private repo and small server for the site, leak test first | small | P2 | The test fails on a cost, a rate, a margin, a cut list, a drawing or a laser file in anything sent to the browser, and passes on the real site. |
+| P4 | The page: pick a bed, size, height and finish; 3D at once | medium | P1 picked, P3 | Browser test at phone and computer size, by touch and by keyboard. A size the house rules refuse says why and what works. |
+| P5 | Send a request | medium | P3 | A test request leaves a design file, cut list and shop files in a private folder on this server, and the customer sees a plain thank you. Nothing is mailed or sent out. |
+| P6 | End to end on this server over Tailscale, and what the engine got wrong | small | P4, P5 | The proof above, tested by the Tester; each engine problem is an item; decision E goes to Dave with the cost first. |
+
 ### 2. Finish drawing and solids on screen
 
 A person can draw, change and reorder a real part without Fusion. Dave tried designing from scratch on 24 Dec: solids become real parts first (2.8), then a new screen (S1 to S5), then sketching on the 3D model in that screen (2.9), ahead of every other new tool. Work already started (2.1, 2.2, 2.5 and 4.1) finishes. Version 1 may land later because of it.
@@ -133,16 +155,16 @@ A person can draw, change and reorder a real part without Fusion. Dave tried des
 | 2.1 | Move, turn off and add steps in the timeline (pull request 79, rebuilt on today's main) | medium | 1.2 | Browser test: move a step, turn it off, add one at the marker, save and reopen. |
 | 2.2 | Combine any two solids: join, cut and intersect (today: join two overlapping boxes) | medium | 1.2 | A test per operation with a hand-worked volume. |
 | 2.5 | Speed limit for modelled parts | small | nothing | A test that fails when a modelled part goes over its build time limit. |
-| 2.10 | Plates and members by command and Claude connector, as on screen: add, change, take out, move, turn off (first part of the old 5.5) | medium | 2.1 | A test makes the same plate with holes and the same mitred frame by command, by connector and on screen: same weight, same cut list. Can run beside 2.8a. |
 | 2.8 | **Solid parts are real parts.** Parts made with Extrude or Revolve, and changed by Hole, Fillet, Chamfer, Shell or Combine | large | 2.1, 2.2 (2.8a needs nothing) | Each is in the parts tree, part count, weight, cut list, checks (overlap and floating included) and shop files, in a material Dave picks. Where a file type cannot carry a solid yet, the screen and the file set say so in plain words. Hand-worked weights, and a browser test of Dave's exact steps: a 4 x 4 plate in 11 ga, a 6 x 4 sketch, Extrude 1 as a new part. |
 | 2.8a | Stop the false green | small | nothing | While any solid is not covered by the checks, the top bar, the check command and the connector do not say every check passes, and the shop run names each solid it leaves out. |
-| 2.8b | Parts tree, count and weight, with a material to pick, in the engine, on screen and by command and connector | medium | 2.1, 2.2, 2.8a, 2.10 | The block reads 2 parts and 7.35 lb with the plate (24 cu in of steel, 6.81 lb, plus 0.54 lb); in another material it weighs by that material's density. Made by command it reads the same. |
+| 2.8b | Parts tree, count and weight, with a material to pick, in the engine, on screen and in what the commands and connector report | medium | 2.1, 2.2, 2.8a | The block reads 2 parts and 7.35 lb with the plate (24 cu in of steel, 6.81 lb, plus 0.54 lb); in another material it weighs by that material's density. The commands read the same from the same file. |
 | 2.8c | Cut list and checks | medium | 2.8b | The block is on the cut list; one test each for a solid that overlaps a plate, one that floats and one that is sound. |
 | 2.8d | Shop files | medium | 2.8c | STEP, GLB, STL, cut list and drawings carry the solid; a file type that cannot says so on screen and in the file set. |
+| 2.10 | Plates and members by command and Claude connector, as on screen: add, change, take out, move, turn off (first part of the old 5.5) | medium | 2.1 | A test makes the same plate with holes and the same mitred frame by command, by connector and on screen: same weight, same cut list. |
 | 2.8e | The solid tools already on screen, by command and connector: extrude, revolve, hole, fillet, chamfer, shell, combine (second part of the old 5.5) | medium | 2.8b, 2.10 | One test per tool: same part both ways, same weight, same cut list. The connector builds, checks and exports a modelled part from words. |
 | | Saved branch `desktop/lead-track-item-70`: parts and cut lists for a design with only modelled solids | | | See `docs/desktop-work-check.md`. |
 | 2.11 | Headless speed limits, one for templates and one for parts with solids | small | 2.5, 2.8e | Tests on GitHub fail past the limit. Starting limits from measurements: 2 s a command for a template (0.5 to 0.75 s measured on our server), 4 s for a part with solids (3 s build limit from 2.5 plus loading the modeller). Tightened to GitHub's own times when built. |
-| 2.12 | Local endpoint: send a design or instructions, get back the model, checks, weight and files | medium | 2.8d, 2.8e | A test sends a bed and a drawn solid part and gets the same answers as the commands, and a loaded endpoint answers a template design in under 0.25 s. It answers on this machine only; a test proves nothing outside can reach it. Hosting it is step 8.4 and waits for decision E. |
+| 2.12 | The rest of the local endpoint (beds come first, in P2): send any design or instructions, get back the model, checks, weight and files | medium | P2, 2.8d, 2.8e | A test sends a bed and a drawn solid part and gets the same answers as the commands, and a loaded endpoint answers a template design in under 0.25 s. It answers on this machine only; a test proves nothing outside can reach it. Hosting it is step 8.4 and waits for decision E. |
 | S1 | **The new screen.** Three clearly different full screens as clickable pages, by Ivaldi Designer with the lead. Brand kept. None is the current screen with new paint | medium | nothing | Each page does the same job: new from scratch, sketch on a face in the 3D view, type a size, extrude, add a hole, change an early step in the timeline, see the cut list. The 3D view is the main thing, tools appear when needed, and no form is filled in to place a part. Each says which of `docs/PAIN-POINTS.md` it answers. |
 | S2 | Dave picks one, from pictures on his daily card with a recommendation | small | S1, Dave (decision G) | His pick is in `DECISIONS.md`. Nothing is built before it. |
 | S3 | Build the new screen beside the old one: the 3D view, how tools appear, the timeline | large | S2, 2.8b | Browser test does the S1 job on a real design. The old screen stays the one that opens. |
@@ -199,7 +221,7 @@ The construction answers and leftovers cut from version 1.
 | --- | --- | --- | --- | --- |
 | 5.1 | Hatches and locks on case goods | medium | the version 1 candidate | A test per hatch and lock; Dave signs a set. |
 | 5.2 | Shelving template | medium | the version 1 candidate | Builds, passes checks, Dave signs the first set. |
-| 5.3 | Platform bed drawing set | medium | the version 1 candidate | Set laid out and signed. |
+| 5.3 | Platform bed drawing set. Moved forward: the pilot's second bed needs it | medium | P5; Dave says yes or no later (decision D) | Set laid out and signed. |
 | 5.4 | Finish the conference table: border, spacers, bolts | small | Kyle's sizes | The open parts are on the cut and buy lists; its golden still passes. |
 | 5.5 | Moved forward into 2.10, 2.8b and 2.8e (Dave, 24 Dec 2026) | | | |
 | 5.6 | All shop numbers in the rule set, proven with a made-up second shop | medium | 1.3 | The same design passes one shop and fails the other, each saying why. |
@@ -243,8 +265,8 @@ One engine on desktop, browser, tablet, phone and server.
 | 8.3 | Phone viewer with approve a version | medium | 8.4 | Browser test at phone size; opens a job and its cut list, and approves a version. |
 | 8.4 | Hosted service: sign-in and session checks (fixes 1 and 2 of the 12 Dec security review) | large | Dave (decision E) | Security Auditor passes it before it goes live. |
 | 8.5 | Quotes worked out on the server | medium | Dave's real rates (decision E) | Quotes match the shop's; a test proves no cost reaches the browser. |
-| 8.6 | Bed configurator runs on the engine | large | 2.12 to build and test here; 8.4 and 8.5 to go live | A configured bed gives files and a price from the server. |
-| 8.7 | Whole room builder | large | 8.6 | Two pieces build, check and price in one cart. |
+| 8.6 | The bed site goes live, with prices. Built and proven in the pilot (P1 to P6) | medium | P6, 8.4, 8.5, Dave (decision E) | A configured bed gives files and a price from the server. |
+| 8.7 | Whole room builder | large | P6 and what it taught us, 8.6 | Two pieces build, check and price in one cart. |
 | 8.8 | Shop files in the browser edition: cut list, drawings and laser DXF, with solid work sent to the server | medium | 8.4 | Browser test makes each file on the hosted edition, and they match the desktop's. |
 
 ### 9. Ready for other shops
@@ -285,6 +307,6 @@ A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F and G wait fo
 | B | Kyle's test bend | Bend before version 1, or ship labelled not calibrated | **Settled: ship labelled not calibrated** | Kyle bends the card when the brake is free |
 | C | Version 1 sign-off | Sign one set per type, or name what is wrong | Sign after step 4.3 | Nothing is released |
 | D | How we build hatches, locks and shelving, and which platform bed drawing to follow | Send a house example of each, or I draft each for a yes or no | **Settled: I draft each** | Dave says yes or no later; the work does not wait |
-| E | Host, sign-in service and real rates | Render (already used by our other projects), or another host | Render; I bring the cost first | Nothing is hosted and no money is spent |
+| E | Host, sign-in service and real rates | Render (already used by our other projects), or another host | Render; I bring the cost first, when the pilot works end to end (P6) | Nothing is hosted and no money is spent |
 | F | Price, trademark, signing certificate, first outside shop | Decide now, or near launch | Near launch | Waits for milestone 9 |
 | G | Which new screen | One of three clickable pages (S1) | Comes with the pictures | Nothing of the new screen is built; the engine and headless steps go on |
