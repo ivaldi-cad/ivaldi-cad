@@ -92,7 +92,6 @@ lightningcss, which is MPL-2.0, a licence the brief does not allow (8 Dec 2026).
 | @typescript/typescript-sunos-x64 | 7.0.2 | Apache-2.0 | dev tool (type check only) | TypeScript 7 native compiler for one platform, installed only where it runs |
 | @typescript/typescript-win32-arm64 | 7.0.2 | Apache-2.0 | dev tool (type check only) | TypeScript 7 native compiler for one platform, installed only where it runs |
 | @typescript/typescript-win32-x64 | 7.0.2 | Apache-2.0 | dev tool (type check only) | TypeScript 7 native compiler for one platform, installed only where it runs |
-| typescript | 7.0.2 | Apache-2.0 | dev tool (type check only) | type checking; nothing of it ships |
 | @modelcontextprotocol/sdk | 1.32.2 | MIT | `mcp` (Node only, this PC) | the Claude connector, stdio only (Dave, 8 Dec 2026: "Yes, install it") |
 | @hono/node-server | 2.1.11 | MIT | pulled in by @modelcontextprotocol/sdk (connector, Node only) | the SDK's HTTP transport and sign-in; not used (the connector is stdio only) |
 | accepts | 2.0.0 | MIT | pulled in by express (connector, Node only) | a dependency of the SDK's HTTP transport; not used (the connector is stdio only) |
