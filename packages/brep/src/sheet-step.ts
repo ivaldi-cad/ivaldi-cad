@@ -4,8 +4,8 @@
 // shortcut: reliefs (corner arcs, partial-flange slots) are in the flat, not cut into the folded solid of the STEP, and a partial
 // flange is refused there; upgrade when a real part needs its folded relief. The checks fold one (partWay, step 2.36): the plain
 // plate as the 3D view has it, its reliefs cut, and each flange over its own run.
-// shortcut: beside a corner relief the bend keeps the leg's run all the way round, where the flat's circle moves it under
-// 0.01 in; upgrade when a part meets there.
+// shortcut: beside a corner relief the bend keeps the leg's run all the way round, where the flat's circle does not: inside
+// that notch the shape is up to 0.05 in over the part, and 0.02 under it, on 3/16 plate; upgrade when a part meets there.
 import { Plane, draw, type Drawing, type Shape3D } from "replicad";
 import { Refusal, edgeLength, edgePoint, foldedSteel, type FlatPattern, type SheetGeom } from "@gerarden-cad/core";
 import { loop, rect } from "./draw2d.ts";
