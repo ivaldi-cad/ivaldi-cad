@@ -35,24 +35,28 @@ function combined(a: Feature, b: Feature, mode: Exclude<Mode, "new">) {
 const block = push(plane(), { rect: [0, 0, 4, 3] }, 2);
 const bar = push(plane([0, 0, -2]), round(1), 4);
 const tip = Math.PI / 180;
-const pairs: { name: string; a: Feature; b: Feature; hand?: { a: number; b: number; both: number }; swallowed?: true }[] = [
+const pairs: { name: string; a: Feature; b: Feature; hand?: { a: number; b: number; both: number }; swallowed?: true; loose?: number }[] = [
   { name: "a block that overlaps by 1 in", a: block, b: push(plane([3, 0, 0]), { rect: [0, 0, 2, 2] }, 2), hand: { a: 24, b: 8, both: 4 } },
   { name: "a 1 in bar through the block", a: block, b: push(plane([2, 1.5, -2]), round(0.5), 6), hand: { a: 24, b: 1.5 * Math.PI, both: 0.5 * Math.PI } },
   { name: "two bars exactly alike", a: bar, b: bar, hand: { a: 4 * Math.PI, b: 4 * Math.PI, both: 4 * Math.PI }, swallowed: true },
   { name: "the second bar turned 90 degrees about its length", a: bar, b: push(plane([0, 0, -2], [0, 1, 0]), round(1), 4), hand: { a: 4 * Math.PI, b: 4 * Math.PI, both: 4 * Math.PI }, swallowed: true },
   // No hand figure for what two bars 1 degree apart share: the two sums below must still agree with 4 pi.
-  { name: "the second bar tipped 1 degree", a: bar, b: push(plane([-2 * Math.sin(tip), 0, -2 * Math.cos(tip)], [Math.cos(tip), 0, -Math.sin(tip)], [Math.sin(tip), 0, Math.cos(tip)]), round(1), 4) },
+  { name: "the second bar tipped 1 degree", a: bar, b: push(plane([-2 * Math.sin(tip), 0, -2 * Math.cos(tip)], [Math.cos(tip), 0, -Math.sin(tip)], [Math.sin(tip), 0, Math.cos(tip)]), round(1), 4), loose: 4 },
 ];
 
 test("each pair of overlapping solids: the join and the overlap add up to both, the cut and the overlap to the first (part of E01)", () => {
-  for (const { name, a, b, hand, swallowed } of pairs) {
+  for (const { name, a, b, hand, swallowed, loose } of pairs) {
     const A = volumeOf(built([a])), B = volumeOf(built([b]));
     const of = (mode: Mode) => built([a, { ...b, mode } as Feature]);
     const join = of("join"), both = volumeOf(of("intersect"));
     oneValid(join, name);
     if (hand) { near(A, hand.a, 1e-6 * hand.a, name); near(B, hand.b, 1e-6 * hand.b, name); near(both, hand.both, 1e-6 * hand.both, name); }
     near(volumeOf(join) + both, A + B, 1e-6 * (A + B), `${name}, join`); // 0.0001 percent
-    if (!swallowed) near(volumeOf(of("cut")) + both, A, 1e-6 * A, `${name}, cut`);
+    if (loose) { // slivers only: refused like the Combine step below, since step 2.23
+      const { body, steps } = replay([a, { ...b, mode: "cut" } as Feature]);
+      assert.match(steps[1]!.message ?? "", new RegExp(`the cut leaves ${loose} separate pieces`), name);
+      near(volumeOf(body!), A, 1e-9, `${name}: the solid before it stays`);
+    } else if (!swallowed) near(volumeOf(of("cut")) + both, A, 1e-6 * A, `${name}, cut`);
   }
 });
 
