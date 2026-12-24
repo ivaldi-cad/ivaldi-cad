@@ -9,7 +9,7 @@ test("Part of E39: an outline whose ends miss by 0.01 in is refused naming the l
   s = T.line(s, "p3", [0, 2]).sketch;
   s = T.line(s, "p4", [0, 0.01]).sketch;
   assert.throws(() => profileOf(s), (e: unknown) => e instanceof Refusal
-    && (e as Error).message === '"Sketch 1": line l1 ends at p1 and goes nowhere; join it to another line or make it construction.');
+    && (e as Error).message === '"Sketch 1": line l1 ends at p1 and goes nowhere; p5 is 0.01 in away: make them one point.');
   s.items.l4 = { line: ["p4", "p1"] };
   delete s.points.p5;
   assert.equal(loopArea(profileOf(s).outline.outer), 8);

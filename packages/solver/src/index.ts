@@ -4,6 +4,7 @@
 import { init_planegcs_module, GcsWrapper, SolveStatus, type SketchPrimitive } from "@salusoft89/planegcs";
 import { checkSketch, isFromSketch, LOCK_KINDS, lockWords, Refusal, sketchesOf, type DrawnSketch, type DrawnStep, type LockKind, type SketchLock } from "@gerarden-cad/core";
 import { isObject } from "@gerarden-cad/core/drawn-common";
+import { whatMoves } from "./loose.ts";
 
 export interface SolveOptions {
   /** A point being dragged and where the pointer has it: pulled there as far as the locks allow. */
@@ -16,7 +17,7 @@ export interface SolveResult {
   status: "solved" | "fight" | "failed";
   /** How many ways the sketch can still move (0 is fully sized); null when there is no answer. */
   dof: number | null;
-  /** Points that can still move, by id (empty when fully sized). */
+  /** Points that can still move, then circles whose size can change, by id (empty when fully sized). */
   loose: string[];
   /** Locks that cannot hold together, by id (empty unless status is "fight"). */
   fights: string[];
@@ -137,7 +138,7 @@ function lockPrims(s: DrawnSketch, id: string, k: SketchLock): Prim[] {
 const lockOf = (cid: string): string => cid.split(":")[0]!;
 const uniq = (xs: string[]): string[] => [...new Set(xs)];
 
-interface Run { status: "solved" | "fight" | "failed"; dof: number; wrapper: GcsWrapper; fights: string[]; redundant: string[] }
+interface Run { status: "solved" | "fight" | "failed"; wrapper: GcsWrapper; fights: string[]; redundant: string[] }
 
 /** planegcs writes progress lines to the console from inside the WASM; they are not ours, so the solver call is made with the console quiet. */
 function quietly<T>(f: () => T): T {
@@ -155,13 +156,12 @@ async function run(prims: Prim[]): Promise<Run> {
   wrapper.set_max_iterations(MOST_STEPS);
   const code = quietly(() => wrapper.solve());
   const ok = code === SolveStatus.Success || code === SolveStatus.Converged;
-  const { dof, conflicting, redundant } = quietly(() => ({
-    dof: wrapper.gcs.dof(),
+  const { conflicting, redundant } = quietly(() => ({
     conflicting: wrapper.has_gcs_conflicting_constraints() ? wrapper.get_gcs_conflicting_constraints() : [],
     redundant: wrapper.has_gcs_redundant_constraints() ? wrapper.get_gcs_redundant_constraints() : [],
   }));
-  if (conflicting.length) return { status: "fight", dof, wrapper, fights: uniq(conflicting.map(lockOf)), redundant: [] };
-  return { status: ok ? "solved" : "failed", dof, wrapper, fights: [], redundant: uniq(redundant.map(lockOf)) };
+  if (conflicting.length) return { status: "fight", wrapper, fights: uniq(conflicting.map(lockOf)), redundant: [] };
+  return { status: ok ? "solved" : "failed", wrapper, fights: [], redundant: uniq(redundant.map(lockOf)) };
 }
 
 /** The sketch with the solved points and circle sizes written back (a copy). */
@@ -179,22 +179,6 @@ function applied(s: DrawnSketch, w: GcsWrapper): DrawnSketch {
     if (c) it.d = 2 * c.radius;
   }
   return out;
-}
-
-/** A point can still move along an axis when pinning it there takes one more freedom away. */
-async function looseOf(s: DrawnSketch, solved: DrawnSketch, prims: Prim[], dof: number): Promise<string[]> {
-  const loose: string[] = [];
-  for (const id of Object.keys(solved.points)) {
-    const [x, y] = solved.points[id]!;
-    let moves = false;
-    for (const pin of [{ id: "pin", type: "coordinate_x", p_id: id, x }, { id: "pin", type: "coordinate_y", p_id: id, y }] as Prim[]) {
-      const r = await run([...prims, pin]);
-      try { if (r.status === "solved" && r.dof < dof) moves = true; } finally { r.wrapper.destroy_gcs_module(); }
-      if (moves) break;
-    }
-    if (moves) loose.push(id);
-  }
-  return loose;
 }
 
 const SMALLEST = 1e-6;
@@ -244,53 +228,48 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
 
   // Without a drag: one solve says whether the locks can hold at all.
   const first = await run(base);
+  let out: DrawnSketch, { redundant } = first, still: ReturnType<typeof whatMoves> | undefined;
   try {
     if (first.status === "fight") return unmoved("fight", fightWords(s, first.fights), first.fights);
     if (first.status === "failed") return unmoved("failed", "The solver found no shape that holds every lock. Take the last lock off.");
+    out = applied(s, first.wrapper);
   } finally { first.wrapper.destroy_gcs_module(); }
 
-  let out: DrawnSketch, solved: Run;
   if (opts.drag) {
     const { point, to } = opts.drag;
     const from = s.points[point];
     if (!from) throw new Error(`There is no point ${point} to drag.`);
-    // Pull the point as far toward the pointer as the locks allow: the whole way if they let it, else the furthest step that holds.
-    let t = 1, best: Run | undefined;
-    for (let tries = 0; tries < 12; tries++, t /= 2) {
+    // Where locks only touch, planegcs takes a pull for a fight, up to 12 times a frame. So it is not asked what the locks have settled:
+    // a held point stays, and a sketch that only has its place free slides along.
+    const look = whatMoves(out), slides = look.dof === 2 && !Object.values(s.locks ?? {}).some((k) => "fixed" in k);
+    if (look.touch && (slides || !look.loose.includes(point))) {
+      still = look;
+      if (slides) for (const [id, [x, y]] of Object.entries(out.points)) out.points[id] = [x + to[0] - from[0], y + to[1] - from[1]];
+    }
+    // Pull the point as far toward the pointer as the locks allow: the whole way if they let it, else the furthest step that holds, else it stays.
+    for (let tries = 0, t = 1; !still && tries < 12; tries++, t /= 2) {
       const goal = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
       const r = await run([...base,
         { id: "drag_x", type: "coordinate_x", p_id: point, x: goal[0]!, temporary: true },
         { id: "drag_y", type: "coordinate_y", p_id: point, y: goal[1]!, temporary: true }]);
-      if (r.status === "solved") { best = r; break; }
-      r.wrapper.destroy_gcs_module();
+      try {
+        if (r.status !== "solved") continue;
+        out = applied(s, r.wrapper);
+        redundant = r.redundant;
+        break;
+      } finally { r.wrapper.destroy_gcs_module(); }
     }
-    if (!best) {
-      const r = await run(base);
-      best = r;
-    }
-    solved = best;
-  } else solved = await run(base);
+  }
 
-  try {
-    out = applied(s, solved.wrapper);
-    // A line that shrank to a point, or an arc to nothing, "holds" every lock and means nothing: those locks fight.
-    const squashed = collapsed(out);
-    if (squashed.length) {
-      const fights = await culprits(s, squashed);
-      return unmoved("fight", fightWords(s, fights), fights);
-    }
-    if (opts.drag) {
-      // dof is read without the drag: the drag is a pull, not a lock.
-      const d = await run(primitivesOf(out));
-      const dof = d.dof; d.wrapper.destroy_gcs_module();
-      solved = { ...solved, dof };
-    }
-    const dof = solved.dof;
-    const loose = dof > 0 ? await looseOf(s, out, primitivesOf(out), dof) : [];
-    const redundant = solved.redundant;
-    const message = dof === 0 ? "Fully sized." : `${dof} ${dof === 1 ? "size" : "sizes"} to go: ${loose.join(", ")} can still move.`;
-    return { sketch: out, status: "solved", dof, loose, fights: [], redundant, message: redundant.length ? `${message} ${redundant.join(", ")} repeat${redundant.length === 1 ? "s" : ""} what other locks say.` : message };
-  } finally { solved.wrapper.destroy_gcs_module(); }
+  // A line that shrank to a point, or an arc to nothing, "holds" every lock and means nothing: those locks fight.
+  const squashed = collapsed(out);
+  if (squashed.length) {
+    const fights = await culprits(s, squashed);
+    return unmoved("fight", fightWords(s, fights), fights);
+  }
+  const { dof, loose } = still ?? whatMoves(out);
+  const message = dof === 0 ? "Fully sized." : `${dof} ${dof === 1 ? "size" : "sizes"} to go: ${loose.join(", ")} can still move.`;
+  return { sketch: out, status: "solved", dof, loose, fights: [], redundant, message: redundant.length ? `${message} ${redundant.join(", ")} repeat${redundant.length === 1 ? "s" : ""} what other locks say.` : message };
 }
 
 /**
