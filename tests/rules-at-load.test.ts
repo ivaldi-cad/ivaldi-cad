@@ -48,7 +48,8 @@ test("no screen file reads a rule, or a stock's size, while it loads", () => {
 });
 
 test("only the built-in set's own file, the shop table and the default name it: everything else asks which rules are on", () => {
-  const may = new Set(["packages/core/src/rules/gerarden.ts", "packages/core/src/rules/active.ts", "packages/core/src/constants.ts", "packages/core/src/drawn.ts"]); // drawn.ts: its default waits for 177
+  const may = new Set(["packages/core/src/rules/gerarden.ts", "packages/core/src/rules/active.ts", "packages/core/src/constants.ts", "packages/core/src/drawn.ts", // drawn.ts: its default waits for 177
+    "packages/core/src/rules/store.ts", "packages/geom/src/checks.ts"]); // what is on when nothing is loaded; the names the rows are written with
   const bad = files.filter((f) => !may.has(f) && /\bGERARDEN\b(?! <)/.test(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/"[^"\n]*"/g, "")));
   assert.deepEqual(bad.filter((f) => !/packages\/shop\/src\/saw(html|pdf)\.ts/.test(f)), []); // the brand on the saw list
 });

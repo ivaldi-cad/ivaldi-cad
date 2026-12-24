@@ -214,5 +214,6 @@
  "packages/server/test/beds.test.ts": 10,
  "packages/brep/test/rules-kept.test.ts": 1,
  "packages/core/test/rules-active.test.ts": 1,
- "packages/geom/test/shop-rules-checks.test.ts": 13
+ "packages/geom/test/shop-rules-checks.test.ts": 13,
+ "packages/cli/test/rules-commands.test.ts": 5
 }

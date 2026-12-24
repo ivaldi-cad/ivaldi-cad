@@ -87,8 +87,9 @@ const isDay = (x: unknown): x is string => {
   const [y, m, d] = x.split("-").map(Number) as [number, number, number];
   return new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10) === x;
 };
-/** A refusal never repeats an em dash it found: each is shown as [em dash]. */
-const noDash = (s: string) => [...s].map((ch) => (ch.codePointAt(0) === EM_CODE ? "[em dash]" : ch)).join("");
+const HIDDEN = /[\p{Cc}\p{Cf}]/u;
+/** A refusal never repeats an em dash it found, shown as [em dash], nor a character that does not print. */
+const noDash = (s: string) => [...s].map((ch) => (ch.codePointAt(0) === EM_CODE ? "[em dash]" : HIDDEN.test(ch) ? "?" : ch)).join("");
 const sectionPath = (s: Section) => (s === "numbers" ? "numbers" : `machines.${s}`);
 
 /** How deep a set or its sources may nest. Gerarden's is 4 (machines.laser.LASER_SHEET_W.value); the walks below are recursive. */
@@ -134,6 +135,9 @@ export function loadRuleSet(json: unknown, sources?: unknown): RuleSet {
   // (2) An em dash anywhere, by its code point: the engine file, then the sources.
   walk(set, [], (text, path) => { if (hasDash(text)) refuse(`${named(path, set)} has an em dash; the house rule is a plain hyphen.`); });
   if (isObj(sources)) walk(sources, [], (text, path) => { if (hasDash(text)) refuse(`in the sources, ${named(path, sources)} has an em dash; the house rule is a plain hyphen.`); });
+
+  // (2b) A character that does not print: it could make a rule read as another one on the screen of the person approving it.
+  walk(set, [], (text, path) => { if (HIDDEN.test(text)) refuse(`${named(path, set)} has a character that does not print; write it in plain letters.`); });
 
   // (3) Money, in any key or string of the engine file, "_" and "." read as spaces.
   walk(set, [], (text, path, key) => {
