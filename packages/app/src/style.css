@@ -155,11 +155,10 @@ button.link { padding: 1px 7px; font-size: 12px; margin-left: 6px; color: var(--
 /* UI step 1 (11 Dec 2026, PLAN.md "UI direction"): Fusion's layout ideas, Ivaldi's own look. A toolbar of named
    groups under the header, the browser tree on the left, the view cube top right, Home and Fit bottom centre and the
    timeline along the bottom. Brand B colours and type only; no Fusion icons, colours or names. */
-.toolbar { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0; padding: 4px 6px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 1; }
+.toolbar { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0; padding: 4px 6px; background: var(--panel); border-bottom: 1px solid var(--line); position: relative; z-index: 1; }
 .toolbar .group { display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 2px 12px; border-right: 1px solid var(--line); }
 .toolbar .group .items { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
 .toolbar .group > .label { font: 500 10.5px/1 var(--ui); text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); margin-top: 4px; }
-.toolbar .readout { align-self: center; margin-left: 12px; }
 .soon { font: 11.5px/1.3 var(--ui); color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; padding: 3px 7px; cursor: help; }
 .browser { width: 240px; flex: none; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); font-size: 13px; }
 .browser .head { font: 600 11.5px/1 var(--display); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); padding: 10px 12px 6px; border-bottom: 1px solid var(--line); }
@@ -340,9 +339,9 @@ header .icon svg { width: 18px; height: 18px; }
 .toolbar .pair { margin-left: 0; gap: 2px; }
 .toolbar select[aria-label="Show"] { max-width: 160px; }
 .toolbar input[type=range] { width: 56px; }
-/* The readout floats over the view's top left, so a long reading never grows the ribbon. It hangs from its place in the ribbon,
-   which scrolls: placed by the ribbon (position: relative there) it would be cut off with it. */
-.toolbar .readout { position: absolute; left: 252px; align-self: flex-end; transform: translateY(calc(100% + 12px)); margin: 0; padding: 5px 10px; white-space: nowrap; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--raised); font-variant-numeric: tabular-nums; }
+/* The readout floats over the view, above its notes at the bottom left: the one spot with no button at any width. A long reading
+   wraps before it reaches the view cube's box (154px), and a point under it can still be clicked. */
+.view .readout { position: absolute; left: 8px; bottom: 60px; max-width: max(100% - 154px, 130px); box-sizing: border-box; padding: 5px 10px; pointer-events: none; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--raised); font-variant-numeric: tabular-nums; }
 /* Fit the full ribbon at desktop widths where the controls would otherwise scroll. */
 @media (761px <= width <= 1500px) {
   .toolbar .group { padding-inline: 2px; }
@@ -359,7 +358,6 @@ header .icon svg { width: 18px; height: 18px; }
 @media (max-width: 760px) {
   .toolbar button.tool { flex-direction: row; min-height: 0; max-width: none; white-space: nowrap; gap: 5px; padding: 3px 7px; }
   .toolbar .group > .label { display: none; }
-  .toolbar .readout { left: 8px; }
   .timeline .shop .made { overflow: auto; overflow-wrap: anywhere; }
   .timeline .shop .made pre { overflow: visible; }
 }

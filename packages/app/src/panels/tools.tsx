@@ -71,7 +71,7 @@ export const TOOLS: ToolDef[] = [
       onClick={() => { setChanged(null); setShopping(false); setRendering(true); }}><Icon name="render" /><span>Approval renders</span></button>) },
 ];
 
-/** The readout that follows the groups: the measure while measuring, else what stays together while the piece is apart. */
+/** The readout over the view: the measure while measuring, else what stays together while the piece is apart. */
 export function readout({ measuring, measured, apart, plan }: Ctx): ComponentChild {
   if (!measuring && apart > 0 && plan?.held.length) return <span class="readout">Stays together: {plan.held.join(", ")}</span>;
   return measuring && <span class="readout">{measured === null ? "Click a first point" : measured === "first" ? "Click a second point"

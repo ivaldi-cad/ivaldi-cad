@@ -65,10 +65,17 @@ async function shot(p: Page): Promise<Buffer> {
   await p.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
   return p.locator(".view canvas").screenshot();
 }
-/** The readout is really on the screen: whole over the view, not cut off with the ribbon it hangs from (24 Dec 2026: it was). */
-const seen = (p: Page) => p.locator(".readout").evaluate((e) => {
+/** What is wrong with where the readout is: off the view, hidden (24 Dec 2026: the ribbon cut it off), or over a control or the solids' own lines. */
+const misplaced = (p: Page) => p.locator(".readout").evaluate((e: HTMLElement) => {
   const r = e.getBoundingClientRect(), v = document.querySelector(".view")!.getBoundingClientRect();
-  return r.left >= v.left && r.right <= v.right && r.top >= v.top && [r.left + 3, r.right - 3].every((x) => document.elementFromPoint(x, (r.top + r.bottom) / 2) === e);
+  e.style.pointerEvents = "auto"; // clicks go through it, and so would elementFromPoint
+  const seen = [r.left + 3, r.right - 3].every((x) => document.elementFromPoint(x, (r.top + r.bottom) / 2) === e);
+  e.style.pointerEvents = "";
+  const under = [...document.querySelectorAll("button, select, input, .views, .solid-readout")].filter((o) => {
+    const b = o.getBoundingClientRect();
+    return o.checkVisibility() && r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom;
+  });
+  return [...(r.left >= v.left && r.right <= v.right && r.top >= v.top && r.bottom <= v.bottom ? [] : ["off the view"]), ...(seen ? [] : ["hidden"]), ...under.map((o) => `over ${o.textContent || o.className}`)];
 });
 /** Share of pixels that differ between two images of the view, read in the page itself. */
 async function differ(p: Page, a: Buffer, b: Buffer): Promise<number> {
@@ -257,7 +264,7 @@ test("measure gives the distance between two clicked points, in fractions and de
   await p.getByRole("button", { name: "Top", exact: true }).click();
   await p.getByRole("button", { name: "Measure" }).click();
   assert.equal(await p.textContent(".readout"), "Click a first point");
-  assert.ok(await seen(p), "seen whole over the view");
+  assert.deepEqual(await misplaced(p), []);
   await shot(p);
   const b = (await p.locator(".view canvas").boundingBox())!;
   await p.mouse.click(b.x + b.width * 0.45, b.y + b.height * 0.5);
@@ -542,13 +549,32 @@ test("while a piece is apart, a line over the view names what stays together bec
   assert.equal(await line.count(), 0, "nothing to say while it is together");
   await amount.fill("0.3");
   assert.equal(await line.textContent(), "Stays together: Interior");
-  assert.ok(await seen(p), "seen whole over the view");
+  assert.deepEqual(await misplaced(p), []);
   await amount.fill("0");
   assert.equal(await line.count(), 0, "gone when it is together again");
   await p.getByLabel("Design", { exact: true }).selectOption("0"); // the king bed: everything that comes off does
   await p.waitForFunction((n) => document.querySelector(".meta")?.textContent?.startsWith(n), `${buildModel(designs()[0]!.design).parts.length} parts`);
   await amount.fill("1");
   assert.equal(await line.count(), 0, "nothing stays because of something in its way");
+  await p.close();
+  noErrors();
+});
+
+test("the readout covers no control at any width, however long the reading", async () => {
+  const p = await open(), block = T.rectangle(T.newSketch("Block end", "top", [20, 0, 0]), [0, 0], [2, 3]).sketch;
+  await openFile(p, { schema: SCHEMA, customer: "Synthetic", job: "Readout", item: "Tray", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [ // both rows it could meet: Compare flat, and a solid's weight
+    { kind: "plate", name: "Tray", stock: "sheet 11ga", plane: "top", at: [0, 0, 0], w: 8, h: 6 }, { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: 2, angle: 90, way: "up" },
+    block, { kind: "extrude", name: "Block", sketch: block.name, distance: 4 }] } as { item: string });
+  await p.locator("[data-modelled]").waitFor();
+  await p.getByRole("button", { name: "Compare flat" }).waitFor();
+  await p.getByRole("button", { name: "Measure" }).click();
+  for (const width of [1400, 1100, 768, 390]) {
+    await p.setViewportSize({ width, height: 800 });
+    for (const words of ["Click a first point", "120-15/16 (X 108-15/16, Y 82-15/16, Z 34-15/16); 120.9375"]) {
+      await p.locator(".readout").evaluate((e, t) => { e.textContent = t; }, words);
+      assert.deepEqual(await misplaced(p), [], `${words}, ${width} wide`);
+    }
+  }
   await p.close();
   noErrors();
 });
