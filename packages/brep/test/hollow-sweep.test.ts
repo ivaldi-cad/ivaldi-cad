@@ -58,6 +58,10 @@ test("two holes, one of them off centre, each come out where they were drawn", (
 test("a hole over the edge is a notch, and two holes that cross are one hole", () => {
   built("notch", (1 - (Math.PI * 0.25 ** 2) / 2) * 10, sweep(straight, square(0.5), [circle(0.5, 0, 0.25)]));
   built("flush with a side", (1 - 0.4 * 0.3) * 10, sweep(straight, square(0.5), [{ rect: [0.2, -0.2, 0.5, 0.2] }]));
+  built("shallow and flush with a side", (1 - 0.4 * 0.01) * 10, sweep(straight, square(0.5), [{ rect: [-0.2, 0.49, 0.2, 0.5] }]));
+  // The same hole that only touches at x 0.4 is a notch once it is 0.005 in over the edge: what is left is a lens short of the whole hole.
+  const [R, r, d] = [0.5, 0.1, 0.405], p = (d * d + R * R - r * r) / (2 * d), slice = (radius: number, to: number) => radius ** 2 * Math.acos(to / radius) - to * Math.sqrt(radius ** 2 - to ** 2);
+  built("shallow, round in round", (Math.PI * R * R - slice(R, p) - slice(r, d - p)) * 10, sweep(straight, circle(0, 0, R), [circle(d, 0, r)]));
   built("one hole", (1 - 0.6 * 0.4) * 10, sweep(straight, square(0.5), [{ rect: [-0.3, -0.2, 0.1, 0.2] }, { rect: [-0.1, -0.2, 0.3, 0.2] }]));
 });
 
@@ -71,11 +75,14 @@ test("a hole that cannot come out right is refused by its number, with what to d
     [/\(sweep\): hole 1 touches hole 2/, [circle(-0.2, 0, 0.2), circle(0.2, 0, 0.2)]],
     [/\(sweep\): hole 1 covers the whole outline/, [circle(0, 0, 3)]],
     [/\(sweep\): the holes cut the outline into 2 pieces/, [{ rect: [-0.1, -1, 0.1, 1] }]],
-    [/\(sweep\): the holes meet the edge or one another at a point/, [{ rect: [0, -0.25, 0.5, 0.25] }, { slot: { x: -0.25, y: 0.375, w: 0.5, h: 0.25, r: 0.125 } }]],
+    [/\(sweep\): hole 2 meets the edge at a point/, [{ rect: [0, -0.25, 0.5, 0.25] }, { slot: { x: -0.25, y: 0.375, w: 0.5, h: 0.25, r: 0.125 } }]],
+    [/\(sweep\): the holes meet the edge or one another at a point/, [{ polygon: [[-0.3, -0.3], [0.3, -0.3], [0.3, 0.3], [0.2, 0.3], [0.2, -0.2], [-0.3, -0.2]] }, { polygon: [[-0.1, -0.25], [0.1, -0.25], [0.2, 0], [-0.1, 0]] }]], // they overlap at the foot, and a sliver between them hangs on by a line
     [/\(sweep\): hole 2 is inside hole 1/, [circle(0, 0, 0.3), circle(0, 0, 0.1)]],
     [/\(sweep\): hole 1 is inside hole 2/, [circle(0, 0, 0.1), circle(0, 0, 0.3)]],
   ] as [RegExp, Profile[]][]) refused(why, sweep(straight, square(0.5), holes));
   refused(/\(sweep\): hole 1 touches the edge of the outline/, sweep(straight, circle(0, 0, 0.5), [circle(0.25, 0, 0.25)])); // two rounds, touching inside
+  for (const [x, y, r] of [[0.4, 0, 0.1], [0.45 * S, 0.45 * S, 0.05], [0.2, 0, 0.3]] as const) refused(/\(sweep\): hole 1 touches the edge of the outline/, sweep(straight, circle(0, 0, 0.5), [circle(x, y, r)]));
+  refused(/\(sweep\): hole 2 meets the edge at a point/, sweep(straight, square(0.5), [circle(0, -0.4, 0.05), { slot: { x: 0.1, y: 0.1, w: 1.2, h: 0.3, r: 0.15 } }])); // out over one side, just touching the other
 });
 
 test("a bend tighter than the outline is wide is refused, hollow or not", () => {

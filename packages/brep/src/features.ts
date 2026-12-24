@@ -584,8 +584,13 @@ function checkHoles({ outer: outline, holes: drawn = [] }: Region): void {
   const outer = slab(profile(outline)), holes = drawn.map((h) => slab(profile(h)));
   const alike = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * b; // CAD: relative, more than the modeller is out by
   const touch = (a: typeof outer, b: typeof outer) => measureDistanceBetween(a.wire, b.wire) <= distanceTolerance;
-  /** Flush along a side, a hole is a notch: one outline is left, of the right size. Touching at a point it leaves none, or the drawing loses it. */
-  const isNotch = (i: number) => { try { return alike(slab(profile(outline).cut(profile(drawn[i]!))).area, outer.area - holes[i]!.area); } catch { return false; } };
+  /** Flush along a side, a hole is a notch: one outline is left, of the right size, and shorter by the side they share. Touching at a point it leaves none, or one as long as both, or the drawing loses it. */
+  const isNotch = (i: number) => {
+    try {
+      const left = slab(profile(outline).cut(profile(drawn[i]!))), hole = holes[i]!;
+      return alike(left.area, outer.area - hole.area) && left.wire.length < outer.wire.length + hole.wire.length - 0.001; // CAD: a shared side under 0.0005 in is a touch
+    } catch { return false; }
+  };
   holes.forEach((hole, i) => {
     const name = `hole ${i + 1}`, within = measureVolume(united(outer.solid, hole.solid, "intersect"));
     if (within <= 1e-6 * hole.area) throw new Refusal(`${name} is outside the outline. Move it inside, or take it away.`); // CAD: relative, more than the modeller is out by
@@ -700,12 +705,17 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
           throw new Refusal(`the modeller could not take the holes out of the outline. ${cutInside}`);
         }
         /** The outline's closed curves on a plane: the outside first, then each hole. */
-        const loops = (pl?: Plane): Sketch[] => {
-          const flat = (prof as unknown as { sketchOnPlane(p?: Plane): SketchInterface | Sketches }).sketchOnPlane(pl), pieces = "sketches" in flat && !(flat instanceof CompoundSketch) ? flat.sketches : [flat];
+        const loops = (pl?: Plane, from = prof): Sketch[] => {
+          const flat = (from as unknown as { sketchOnPlane(p?: Plane): SketchInterface | Sketches }).sketchOnPlane(pl), pieces = "sketches" in flat && !(flat instanceof CompoundSketch) ? flat.sketches : [flat];
           if (pieces.length > 1) throw new Refusal(`the holes cut the outline into ${pieces.length} pieces, and a part must be one piece. Move them or make them smaller.`);
           return pieces[0] instanceof CompoundSketch ? pieces[0].sketches : [pieces[0] as Sketch];
         };
-        if (f.profile.holes?.length && !isValid(loops()[0]!.extrude(1) as Shape3D)) throw new Refusal("the holes meet the edge or one another at a point, which leaves no wall there. Move them apart, or let them overlap.");
+        const pinched = (d: Drawing) => loops(undefined, d).some((l) => !isValid(l.extrude(1) as Shape3D));
+        if (f.profile.holes?.length && pinched(prof)) {
+          const at = f.profile.holes.findIndex((h) => { try { return pinched(region({ outer: f.profile.outer, holes: [h] })); } catch { return false; } });
+          throw new Refusal(at < 0 ? "the holes meet the edge or one another at a point, which leaves no wall there. Move them apart, or let them overlap."
+            : `hole ${at + 1} meets the edge at a point, which leaves no wall there. Move it in, or run it further over the edge.`);
+        }
         // A sweep takes one closed curve, so the outside is made first and each hole is cut out of it.
         const [outside, ...inside] = loops().map((_, k) => () => spine.clone().sweepSketch((pl) => loops(pl)[k]!) as Shape3D);
         let made = sound(outside!());
