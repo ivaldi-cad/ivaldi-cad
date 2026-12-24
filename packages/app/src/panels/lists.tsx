@@ -41,8 +41,8 @@ export function Cut({ cut, hover, selected }: { cut: CutList; hover: (ids: strin
         <tbody>{cut.drawerBoxes.map((l) => row(l.ids, [l.line, l.orderedBy, l.where]))}</tbody></table>}
       {cut.hardware.length > 0 && <table class="list"><caption>Hardware</caption><thead><tr><th>Qty</th><th>Item</th><th>Ordered by</th><th>Where</th></tr></thead>
         <tbody>{cut.hardware.map((l) => row([], [l.qty, l.item, l.orderedBy, l.where]))}</tbody></table>}
-      {cut.solids && <table class="list"><caption>Modelled solids (not in the shop files yet)</caption><thead><tr><th>Part</th><th>Size</th><th>Material</th><th>Weight</th><th>How it is made</th></tr></thead>
-        <tbody>{cut.solids.map((s) => row([s.id], [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`, s.made]))}</tbody></table>}
+      {cut.solids?.some((s) => !s.bought) && <table class="list"><caption>Modelled solids (not in the shop files yet)</caption><thead><tr><th>Part</th><th>Size</th><th>Material</th><th>Weight</th><th>How it is made</th></tr></thead>
+        <tbody>{cut.solids.filter((s) => !s.bought).map((s) => row([s.id], [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`, s.made]))}</tbody></table>}
       <p class="hint">Weight {weightText(cut.weightLb, cut.solids)}. Point at a line to see its parts.</p>
     </div>
   );
@@ -67,7 +67,7 @@ export function SolidProps({ c }: { c: Ctx }) {
       onChange={(e) => { if (!c.setMaterial(s.name, e.currentTarget.value)) e.currentTarget.value = s.material; }}>{materials.map((m) => <option value={m}>{m}{(SOLID_MATERIALS.get(m) ?? null) === null ? " (no weight known)" : ""}</option>)}</select></td></tr>
     <tr><th>Weight</th><td data-solid-weight>{s.weightLb === null ? `Not known: ${s.why}` : `${s.weightLb.toFixed(2)} lb`}</td></tr>
     <tr><th>Made</th><td>{s.made}</td></tr>
-    <tr><th>Checks</th><td>{c.notChecked.has(s.name) ? `Not checked yet: ${c.notChecked.get(s.name)}` : "Checked with the other parts"}. Not in the shop files yet.</td></tr>
+    <tr><th>Checks</th><td>{c.notChecked.has(s.name) ? `Not checked yet: ${c.notChecked.get(s.name)}` : "Checked with the other parts"}.{s.bought ? "" : " Not in the shop files yet."}</td></tr>
   </tbody></table>;
 }
 

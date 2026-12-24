@@ -12,6 +12,7 @@ import { promisify } from "node:util";
 import { buildDesign, cutList, SCHEMA, sketchTools as T, stockWeight, v, type Design, type DrawnBought } from "@gerarden-cad/core";
 import { initKernel, runFeatures } from "@gerarden-cad/brep";
 import type { Check } from "@gerarden-cad/geom";
+import { priceDesign } from "@gerarden-cad/pricing";
 import { block, open, stepBytes, UP, type Bodies } from "../../brep/test/outside-files.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-bought-")), data = path.join(root, "data");
@@ -118,6 +119,12 @@ test("on the cut list it is a bought line with its count: one line for two alike
   t.mock.method(fs, "existsSync", (f: fs.PathLike) => rates(f) || existsSync(f));
   t.mock.method(fs, "readFileSync", ((f: fs.PathLike, o: "utf8") => (rates(f) ? '{"rates":{}}' : readFileSync(f, o))) as typeof fs.readFileSync);
   assert.match((await command("price", d)).text, /INCOMPLETE: 5 solids are not in this price yet: Caster 1, .* So there is no total, no price and no margin\./);
+});
+
+test("a price asked for without the command names a bought part as not priced too, and gives no total while one is left out", async () => {
+  const one = { value: 1, unit: "x", date: "2026-12-24", source: "a stand-in for the test", placeholder: true }; // every rate it needs is there, so only the part is missing
+  const p = priceDesign(design([await bought("Caster", [{ shape: collar() }])]), { rates: { "hours blank@1": one, "labour cost": one, "labour sell": one } });
+  assert.deepEqual([p.missing, p.notPriced, p.complete, p.price, p.margin, p.total], [[], ["Caster"], false, null, null, null]);
 });
 
 test("a design moved to a computer without the kept copy, or with a changed one, says which file is missing and shows the rest; with it back, it is whole again", async () => {
