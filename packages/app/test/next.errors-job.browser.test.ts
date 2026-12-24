@@ -4,6 +4,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { Page } from "playwright";
 import { block, built, done, errors, frames, open, openFile, pane, person, plate, size, url, use, word } from "./next.page.ts";
+import { working } from "./working.ts";
 
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
 const step = (p: Page, name: string) => p.locator(`.rule [data-step="${name}"]`);
@@ -175,17 +176,6 @@ test("Part of E49: closed with a tool open and work not saved it asks once, Canc
   await who.close();
 });
 
-/** The page's own working time while something happens, in ms for each task, from the browser's trace and not the clock on the wall, so another program on the same computer cannot fail a test. shortcut: the same as working.ts of step 2.18, use that file when it is on main. */
-async function working(p: Page, what: () => Promise<unknown>) {
-  const browser = p.context().browser()!;
-  await browser.startTracing(p, { categories: ["disabled-by-default-devtools.timeline"] });
-  await what();
-  const { traceEvents: es } = JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: { name: string; pid: number; tid: number; tdur?: number; args: { name?: string } }[] };
-  const on = (name: string) => new Set(es.filter((e) => e.name === "thread_name" && e.args.name === name).map((e) => `${e.pid}:${e.tid}`));
-  const screen = on("CrRendererMain"), worker = on("DedicatedWorker thread"), tasks = es.filter((e) => e.name === "RunTask");
-  const of = (t: Set<string>) => tasks.filter((e) => t.has(`${e.pid}:${e.tid}`)).map((e) => (e.tdur ?? 0) / 1000);
-  return { screen: of(screen), worker: of(worker) };
-}
 test("Part of E55: 200 plates open with under 5 s of work, and opening them, picking one, hiding it, rolling back one step, the whole job side by side and back each hold the screen for no more than 0.2 s at a time, by the page's own working time (not select all, a changed size, a dragged corner, a sketch of 200 locks or a printed drawing)", async () => {
   const who = await person(), p = await open(who);
   await p.waitForTimeout(1500); // the page's own start is not what is timed

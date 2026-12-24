@@ -111,7 +111,10 @@ export async function middle(p: Page): Promise<{ x: number; y: number }> {
   return { x: (tree.x + tree.width + bar.x + bar.width) / 2, y: (bar.y + bar.height + rule.y) / 2 };
 }
 /** The sides the view cube shows: one alone when the piece is looked at straight. */
-export const sides = (p: Page) => p.locator(".nx .cube [data-side]").evaluateAll((all) => all.map((e) => (e as SVGElement).dataset.side).join());
+export async function sides(p: Page): Promise<string> {
+  await frames(p); // the cube follows the view one frame later
+  return p.locator(".nx .cube [data-side]").evaluateAll((all) => all.map((e) => (e as SVGElement).dataset.side).join());
+}
 /** The one line of words at the bottom of the view. */
 export const word = (p: Page) => p.locator(".nx .word").textContent();
 /** A size box beside the part, by its name. */
