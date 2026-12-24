@@ -9,7 +9,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-function Assert-True($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+. (Join-Path $PSScriptRoot "new-user.ps1")
 
 if ($ExpectedSid) {
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -18,7 +18,6 @@ if ($ExpectedSid) {
     Assert-True ($identity.User.Value -eq $ExpectedSid -and -not $admin) "Not running as the new standard user"
     $local = [Environment]::GetFolderPath("LocalApplicationData")
     Assert-True ($local -eq $env:LOCALAPPDATA) "Windows did not load the new user's profile"
-    & (Join-Path $PSScriptRoot "acl-report.ps1")
     "User $env:USERNAME, profile $env:USERPROFILE"
 
     & cmd.exe /d /c "where.exe node.exe >nul 2>nul"
@@ -78,13 +77,7 @@ if ($ExpectedSid) {
     return
 }
 
-Assert-True ($env:GITHUB_ACTIONS -eq "true" -and $env:RUNNER_ENVIRONMENT -eq "github-hosted") "This test needs a GitHub-hosted runner."
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-
-function Invoke-Acl([string[]]$Arguments) {
-    & icacls.exe @Arguments | Out-Null
-    Assert-True ($LASTEXITCODE -eq 0) "icacls failed ($LASTEXITCODE): $Arguments"
-}
 
 $source = (Resolve-Path -LiteralPath $Installer).Path
 $hash = (Get-FileHash -LiteralPath $source).Hash.ToLowerInvariant()
@@ -105,13 +98,11 @@ function Test-NewUser([string]$Name) {
     $hidden = @()
     try {
         New-Item -ItemType Directory -Path (Join-Path $stage "node_modules") | Out-Null
-        Copy-Item -LiteralPath $source,$PSCommandPath,(Join-Path $PSScriptRoot "smoke-installer.mjs"),(Join-Path $PSScriptRoot "acl-report.ps1") -Destination $stage
+        Copy-Item -LiteralPath $source,$PSCommandPath,(Join-Path $PSScriptRoot "new-user.ps1"),(Join-Path $PSScriptRoot "smoke-installer.mjs") -Destination $stage
         Copy-Item -LiteralPath "node_modules/playwright","node_modules/playwright-core" -Destination (Join-Path $stage "node_modules") -Recurse
 
-        $password = ConvertTo-SecureString -String ([guid]::NewGuid().ToString("N") + "a!A5") -AsPlainText -Force
-        $user = New-LocalUser -Name $Name -Password $password
-        Add-LocalGroupMember -SID "S-1-5-32-545" -Member $user -ErrorAction SilentlyContinue
-        $sid = $user.SID.Value
+        $user = New-TestUser $Name
+        $sid = $user.Sid
         Invoke-Acl @($stage, "/grant", "*${sid}:(OI)(CI)M")
 
         # Take the runner's Node away from this user alone.
@@ -126,46 +117,23 @@ function Test-NewUser([string]$Name) {
         New-NetFirewallRule -DisplayName $Name -Direction Outbound -Action Block -Profile Any -LocalUser "D:(A;;CC;;;$sid)" `
             -RemoteAddress "0.0.0.0-126.255.255.255","128.0.0.0-255.255.255.255","::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff" | Out-Null
 
-        $launch = [Diagnostics.ProcessStartInfo]::new()
-        $launch.FileName = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
-        $launch.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Installer "{1}" -ExpectedSid {2} -Blocked {3}' -f `
-            (Join-Path $stage (Split-Path -Leaf $PSCommandPath)), (Join-Path $stage (Split-Path -Leaf $source)), $sid, $Blocked
-        # Environment is left alone, so Windows gives the process the new user's own variables and not the runner's.
-        $launch.Domain = $env:COMPUTERNAME
-        $launch.UserName = $Name
-        $launch.Password = $password
-        $launch.LoadUserProfile = $true
-        $launch.WorkingDirectory = $stage
-        $launch.UseShellExecute = $false
-        $launch.CreateNoWindow = $true
-        $launch.RedirectStandardOutput = $true
-        $launch.RedirectStandardError = $true
-        $launch.StandardOutputEncoding = [Text.Encoding]::UTF8
-        $launch.StandardErrorEncoding = [Text.Encoding]::UTF8
-        $child = [Diagnostics.Process]::Start($launch)
-        $output = $child.StandardOutput.ReadToEndAsync()
-        $errors = $child.StandardError.ReadToEndAsync()
-        $finished = $child.WaitForExit(300000)
-        if (-not $finished) { & taskkill.exe /pid $child.Id /t /f | Out-Null }
-        $said = $output.GetAwaiter().GetResult()
-        $said
-        $errors.GetAwaiter().GetResult()
-        if (-not $finished -or $child.ExitCode -ne 0 -or $said -notmatch "(?m)^PASSED\r?$") {
+        $run = Invoke-AsUser $user $stage ('-File "{0}" -Installer "{1}" -ExpectedSid {2} -Blocked {3}' -f `
+            (Join-Path $stage (Split-Path -Leaf $PSCommandPath)), (Join-Path $stage (Split-Path -Leaf $source)), $sid, $Blocked)
+        $run.Output
+        if (-not $run.Ok -or $run.Output -notmatch "(?m)^PASSED\r?$") {
             Get-ChildItem -LiteralPath $stage -Filter "*.log" | ForEach-Object { "--- $($_.Name)"; Get-Content -LiteralPath $_.FullName -Tail 30 }
-            throw "The installer test failed for $Name (finished: $finished, exit: $($child.ExitCode))"
+            throw "The installer test failed for $Name"
         }
     }
     finally {
         Remove-NetFirewallRule -DisplayName $Name -ErrorAction SilentlyContinue
         foreach ($folder in $hidden) { Invoke-Acl @($folder, "/remove:d", "*$sid") }
-        if ($user) { Remove-LocalUser -SID $user.SID }
+        if ($user) { Remove-LocalUser -SID $sid }
         "::endgroup::"
     }
 }
 
 $tag = [guid]::NewGuid().ToString("N").Substring(0, 5)
-$first = $null
-try { Test-NewUser "Ivaldi_$tag" } catch { $first = $_; "$_" }
+Test-NewUser "Ivaldi_$tag"
 # Written as character codes: Windows PowerShell reads this file without its accents otherwise. "Zoe Muller", accented.
 Test-NewUser "Zo$([char]0xEB) M$([char]0xFC)ller $tag"
-if ($first) { throw $first }
