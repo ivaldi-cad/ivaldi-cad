@@ -29,3 +29,5 @@ The same seed makes the same designs, so any problem can be run again exactly.
 **The fault.** With a steel shelf behind a door, the magnet catches on the shelf, on a bolt run back from the door's latch tube to the shelf's front edge (R59). Over an opening under 10-7/8 that bolt swings into the latch stile as the door opens (R68 measured it 0.06 deep). The template now refuses such a door in plain words (`SHELF_CATCH_MIN_BAY`, tests in `template-limits.test.ts`). Dave, 10 Dec: keep refusing it ("Keep refusing it"); the bay is widened or the shelf left out, not caught on the stile tab.
 
 **Not covered yet.** The wall unit: Client E's vanity wall is its only design, so the maker does not make one. The conference table has only 18 combinations, all swept every run; each takes about 2 seconds to check against 0.15 for a case, from its curved laser parts.
+
+Throwaway line to prove step GP3a.
