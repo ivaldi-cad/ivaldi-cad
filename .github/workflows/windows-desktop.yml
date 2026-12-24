@@ -50,3 +50,51 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      # The last commit before step 4.6: what people have installed, and what an update has to start from.
+      BEFORE: 371febcbf2c829de6439a48afacc15b970167d0f
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Test the step back and the test copy's own folders
+        run: |
+          npm.cmd ci --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test tests/desktop-update.test.mjs tests/desktop-settings.test.mjs
+      - name: Build the installer people have, this one, the test copy, and one that cannot start
+        run: |
+          git fetch --quiet --depth=1 origin $env:BEFORE
+          git worktree add --quiet --detach out/before $env:BEFORE
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $before = Start-ThreadJob {
+            Set-Location (Join-Path $using:PWD "out/before")
+            node packages/desktop/package-windows.mjs
+            if ($LASTEXITCODE) { throw "The ZIP from before was not built" }
+            node packages/desktop/package-installer.mjs
+            if ($LASTEXITCODE) { throw "The installer from before was not built" }
+          }
+          node packages/desktop/package-windows.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node packages/desktop/package-installer.mjs --test --broken
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Receive-Job $before -Wait -ErrorAction Stop
+      - name: Update, stop an update halfway, go back in one step, and run the test copy beside the real one, as a new Windows user with the network blocked
+        run: .\packages\desktop\smoke-update.ps1
+      - name: Keep the tested test copy
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ivaldi-cad-test-windows-x64-setup
+          path: |
+            out/desktop/ivaldi-cad-test-windows-x64-setup.exe
+            out/desktop/ivaldi-cad-test-windows-x64-setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
