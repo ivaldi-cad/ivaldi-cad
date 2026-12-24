@@ -1,6 +1,6 @@
 // What the new screen holds besides the design itself (step S3): what it remembers (keep.ts), and what is open right now.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { HOME, readKept, writeKept, type Kept, type PaneId, type Place } from "./keep.ts";
+import { HOME, readKept, writeKept, type Kept, type Page, type PaneId, type Place } from "./keep.ts";
 import type { Go } from "./switch.ts";
 
 const NOT_KEPT = "This browser did not keep that setting. It holds until you close the page.";
@@ -41,11 +41,16 @@ export function useScreen(go: Go, lost: boolean) {
     setKept(now);
     if (!writeKept(now)) say(NOT_KEPT, true);
   };
+  /** One window at a time against the right edge: Help stands before the lists there, unless one of the two was moved off it. */
+  const over = kept.help && !kept.at.help && !kept.at.panel;
+  const page = over ? null : kept.page;
+  /** Opens a page of the window on the right, in front of Help; the page that is open closes. */
+  const toggle = (id: Page) => set(page === id ? { page: null } : { page: id, help: kept.help && !over });
   const putBack = () => { set(HOME); say("Every panel is back in its place."); };
   const dark = useMedia("(prefers-color-scheme: dark)");
   const look = kept.look === "auto" ? (dark ? "dark" : "light") : kept.look;
   /** Room for the short rules panel beside the part. */
   const roomy = useMedia("(min-width: 1500px) and (min-height: 820px)");
-  return { kept, set, putBack, pop, setPop, finding, setFinding, word, say, held, go, dark, look, roomy };
+  return { kept, set, page, toggle, putBack, pop, setPop, finding, setFinding, word, say, held, go, dark, look, roomy };
 }
 export type Screen = ReturnType<typeof useScreen>;

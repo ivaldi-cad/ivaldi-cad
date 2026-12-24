@@ -48,7 +48,7 @@ export function Checks({ c }: { c: Ctx }) {
 /** The short rules panel beside the part: how it stands, and the first few that fail. */
 export function Glance({ c, s }: { c: Ctx; s: Screen }) {
   const rows = rowsOf(c, true), few = rows.filter(failed).slice(0, 2);
-  return <div class="body">{tallyLine(rows)}{few.length > 0 && <Rows c={c} rules only={few} />}<button onClick={() => s.set({ page: "rules" })}>See every rule</button></div>;
+  return <div class="body">{tallyLine(rows)}{few.length > 0 && <Rows c={c} rules only={few} />}<button onClick={() => s.toggle("rules")}>See every rule</button></div>;
 }
 export const hasRules = (c: Ctx) => rowsOf(c, true).length > 0;
 

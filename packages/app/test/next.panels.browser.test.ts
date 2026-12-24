@@ -122,3 +122,28 @@ test("a window mostly covered by panels still shows the whole piece, and a panel
   near((old.l + old.r) / 2, old.w / 2, old.w * 0.06, "the old screen frames it in its own middle");
   await who.close();
 });
+
+test("the window opened last is the one in front: no button opens a window behind another", async () => {
+  const who = await person(), p = await open(who);
+  await use(p, "help");
+  for (const [press, name] of [["cutlist", "Cut list"], ["rules", "Shop rules"], ["files", "Open and save"]] as const) {
+    if (!await pane(p, "help").count()) await use(p, "help");
+    await use(p, press);
+    assert.equal(await pane(p, "panel").locator("h2").textContent(), name);
+    assert.equal(await pane(p, "help").count(), 0, "Help makes room");
+  }
+  await use(p, "help");
+  assert.equal(await pane(p, "panel").count(), 0, "Help opens over the list");
+  await use(p, "help");
+  assert.equal(await pane(p, "panel").locator("h2").textContent(), "Open and save", "which is there again when Help closes");
+  await use(p, "files");
+  assert.equal(await pane(p, "panel").count(), 0);
+
+  // Side by side once one of them is moved away.
+  await use(p, "cutlist");
+  const h = await box(p, '[data-pane="panel"] h2');
+  await drag(p, { x: h.x + 10, y: h.y + 8 }, -400, 30);
+  await use(p, "help");
+  assert.deepEqual([await pane(p, "panel").count(), await pane(p, "help").count()], [1, 1]);
+  await who.close();
+});

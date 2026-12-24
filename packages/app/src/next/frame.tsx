@@ -49,18 +49,17 @@ function letGo(c: Ctx, s: Screen) {
   else if (c.menu) c.setMenu(null);
   else if (s.finding) s.setFinding(false);
   else if (c.measuring || c.facing) return;
-  else if (s.kept.page && document.activeElement?.closest('[data-pane="panel"]')) s.set({ page: null });
+  else if (s.page && document.activeElement?.closest('[data-pane="panel"]')) s.set({ page: null });
   else if (c.selected || s.word) { c.setSelected(null); s.say(null); } else if (s.kept.help) s.set({ help: false });
-  else if (s.kept.page) s.set({ page: null });
+  else if (s.page) s.set({ page: null });
 }
 
 export function Next({ c, go, lost, turn }: { c: Ctx; go: Go; lost: boolean; turn: ReturnType<typeof useTurn> }) {
   const s = useScreen(go, lost), root = useRef<HTMLDivElement>(null);
   const { kept, held } = s, { viewer } = c;
-  // One panel at a time against the right edge; a panel that was moved stays where it is.
-  const docked = kept.help && !kept.at.help ? "help" : kept.page && !kept.at.panel ? "panel" : null;
-  const panel = kept.page && (kept.at.panel || docked === "panel") ? kept.page : null;
-  const glance = kept.glance && hasRules(c) && (!!kept.at.glance || (s.roomy && !docked));
+  // The short rules panel hangs at the right edge while no other window stands there; moved, it stays where it is.
+  const taken = (kept.help && !kept.at.help) || (s.page && !kept.at.panel);
+  const glance = kept.glance && hasRules(c) && (!!kept.at.glance || (s.roomy && !taken));
 
   const covered = useRef<{ viewer: Viewer | null; was: string }>({ viewer: null, was: "" });
   const place = () => {
@@ -118,10 +117,10 @@ export function Next({ c, go, lost, turn }: { c: Ctx; go: Go; lost: boolean; tur
       <Bar c={c} s={s} />
       {kept.tree ? <Tree c={c} s={s} /> : <button class="ui treeback" onClick={() => s.set({ tree: true })}>Parts list</button>}
       <Cube viewer={viewer} turn={turn} />
-      {panel && <Panel c={c} s={s} id={panel} />}
+      {s.page && <Panel c={c} s={s} id={s.page} />}
       {kept.help && <Help c={c} s={s} />}
       {glance && <Pane s={s} id="glance" name="Shop rules" label="Shop rules, short" onClose={() => s.set({ glance: false })}><Glance c={c} s={s} /></Pane>}
-      {c.listed && !c.designs.length && !c.error && <section class="ui start" aria-label="Start"><h2>Nothing here yet</h2><p>Start a design, or open one from this computer.</p><div class="btns"><button class="go" onClick={() => pressTool(tool("new"), c, s)}>New design</button><button onClick={() => s.set({ page: "files" })}>Open</button></div></section>}
+      {c.listed && !c.designs.length && !c.error && <section class="ui start" aria-label="Start"><h2>Nothing here yet</h2><p>Start a design, or open one from this computer.</p><div class="btns"><button class="go" onClick={() => pressTool(tool("new"), c, s)}>New design</button><button onClick={() => s.toggle("files")}>Open</button></div></section>}
       <Word c={c} s={s} />
       <Timeline c={c} s={s} />
       {s.finding && <Find c={c} s={s} />}

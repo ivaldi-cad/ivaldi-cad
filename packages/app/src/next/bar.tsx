@@ -42,7 +42,7 @@ export function Bar({ c, s }: { c: Ctx; s: Screen }) {
       <h1 class="sr">Ivaldi CAD</h1>
       <div class="title">
         <span class="logo"><Mark /></span>
-        <button class="doc" data-tool="files" title="Open and save" aria-pressed={kept.page === "files"} onClick={() => pressTool(tool("files"), c, s)}><b>{name}</b>{c.changes > 0 && <small>{c.changes} not saved</small>}</button>
+        <button class="doc" data-tool="files" title="Open and save" aria-pressed={s.page === "files"} onClick={() => pressTool(tool("files"), c, s)}><b>{name}</b>{c.changes > 0 && <small>{c.changes} not saved</small>}</button>
         <nav class="ws" aria-label="Workspaces">
           <button aria-current="page">Design</button>
           {SPACES.map((w) => {

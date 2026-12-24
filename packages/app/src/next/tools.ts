@@ -23,7 +23,7 @@ export interface Tool {
 }
 
 /** A page of the window on the right: open it, or close it when it is the one open. */
-const page = (id: NonNullable<Screen["kept"]["page"]>) => ({ run: (_: Ctx, s: Screen) => s.set({ page: s.kept.page === id ? null : id }), on: (_: Ctx, s: Screen) => s.kept.page === id });
+const page = (id: NonNullable<Screen["page"]>) => ({ run: (_: Ctx, s: Screen) => s.toggle(id), on: (_: Ctx, s: Screen) => s.page === id });
 const sketcher = (word?: string): { old: OldPlace } => ({ old: { tab: "sketch", word } });
 const button = (press: string): { old: OldPlace } => ({ old: { press } });
 const saved = (c: Ctx) => (c.shopFrom ? undefined : `${c.shopWhy}.`);

@@ -53,7 +53,7 @@ export function BarMenu({ c, s }: { c: Ctx; s: Screen }) {
   if (s.pop === "panes") return <Menu key="panes" title="Panels" under="panes" onClose={close} items={[
     { label: "Parts list", checked: kept.tree, run: () => set({ tree: !kept.tree }) },
     ...(s.roomy ? [{ label: "Shop rules, short", checked: kept.glance, run: () => set({ glance: !kept.glance }) }] : []),
-    ...(Object.keys(TABS) as (keyof typeof TABS)[]).filter((k) => k !== "parts").map((k) => ({ label: TABS[k], checked: kept.page === k, run: () => set({ page: kept.page === k ? null : k }) })),
+    ...(Object.keys(TABS) as (keyof typeof TABS)[]).filter((k) => k !== "parts").map((k) => ({ label: TABS[k], checked: s.page === k, run: () => s.toggle(k) })),
     null,
     { label: "Help", checked: kept.help, run: () => set({ help: !kept.help }) },
     null,
@@ -65,7 +65,7 @@ export function BarMenu({ c, s }: { c: Ctx; s: Screen }) {
   const p = c.menuPart, m = c.menu;
   if (!p || !m) return null;
   return <Menu key={`part ${p.id}`} title={p.name} at={m} onClose={() => c.setMenu(null)} items={[
-    { label: "Show in the cut list", run: () => { c.setSelected(p.id); set({ page: "cut" }); } },
+    { label: "Show in the cut list", run: () => { c.setSelected(p.id); if (s.page !== "cut") s.toggle("cut"); } },
     { label: "Hide it", run: () => c.setHidden(c.toggle(c.hidden, [p.id], true)) },
     { label: "Show everything", run: () => { c.setOnly(""); c.setHidden(new Set()); } },
   ]} />;
