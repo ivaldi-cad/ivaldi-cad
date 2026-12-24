@@ -40,7 +40,7 @@ function summary(e: Entry): string {
   switch (e.kind) {
     case "design": return `${"changes" in d ? "new version" : "first version"}${listed}`;
     case "check": {
-      const left = d.notChecked ? solidsNotCheckedNamed(d.notChecked as string[]) : "";
+      const left = d.notChecked ? solidsNotCheckedNamed(d.notChecked as string[], d.whyNotChecked as Record<string, string> | undefined) : "";
       return d.result === "fail" ? `FAIL: ${d.refusal ?? (d.failed as { rule: string; name: string }[]).map((c) => `${c.rule} ${c.name}`).join(", ")}${left && `; ${left}`}`
         : `${String(d.result).toUpperCase()}, ${d.parts} parts, ${(d.checks as unknown[]).length} checks${left && `, ${left}`}`;
     }
@@ -69,7 +69,7 @@ try {
       const e = recordChange(kind as "correction" | "customer-change" | "approval", design, { by, why, ...(set ? { set } : {}) });
       console.log(`Recorded ${e.kind} for ${e.item} ${e.version} (${summary(e)}).`);
     }
-    if (r.recorded) console.log(`Check: ${summary(recordCheck(design, by, await solidsLeftOut(design)))}.`);
+    if (r.recorded) { await solidsLeftOut(design); console.log(`Check: ${summary(recordCheck(design, by))}.`); }
   }
 } catch (err) {
   if (err instanceof Refusal) { console.error(err.message); process.exit(2); }

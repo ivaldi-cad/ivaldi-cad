@@ -31,13 +31,14 @@ centres.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 0.5 } };
 const block = { kind: "extrude", name: "Block", sketch: profile.name, distance: 3, way: "toward" };
 const tray = { kind: "shell", name: "Tray", into: block.name, open: { axis: "Z", side: "max" }, thickness: 0.5 };
 const drill = { kind: "hole", name: "Drill", sketch: centres.name, into: block.name, depth: "through" };
-const far = { ...block, name: "Far block", distance: 1 };
+const beside = { ...profile, name: "Beside", at: [4, 0, 0] };
+const far = { ...block, name: "Far block", sketch: beside.name, distance: 1 };
 const from = (item: string) => ({ schema: SCHEMA, customer: "Shop Stock", job: "Broken", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [] });
 const who = { params: {}, by: "Test", why: "Keep the work" };
 
 for (const [item, good, broken, name, state] of [
-  ["Moved hole", [profile, centres, block, tray, far], [profile, centres, block, drill, tray, far], "Tray", "broken"],
-  ["Off block", [profile, centres, block, drill, far], [profile, centres, { ...block, off: true }, drill, far], "Drill", "waits"],
+  ["Moved hole", [profile, centres, block, tray, beside, far], [profile, centres, block, drill, tray, beside, far], "Tray", "broken"],
+  ["Off block", [profile, centres, block, drill, beside, far], [profile, centres, { ...block, off: true }, drill, beside, far], "Drill", "waits"],
 ] as const) {
   test(`${item}: the version saves and reopens with ${name} kept, and no shop output is made from it`, async () => {
     const v1 = await post("save", { ...who, from: from(item), drawn: good, first: true });
@@ -56,7 +57,7 @@ for (const [item, good, broken, name, state] of [
 
     const compared = await post("compare", { a: v1.o.design, b: again });
     assert.equal(compared.status, 200, compared.o.refusal);
-    assert.match(compared.o.text, /Checks: INCOMPLETE -> FAIL/); // its solids are not checked yet (PLAN.md 2.8a)
+    assert.match(compared.o.text, /Checks: PASS -> FAIL/);
 
     // Another change on top of a broken version saves too, and putting it right saves as a sound one.
     const v3 = await post("save", { ...who, from: again, drawn: [...broken, { ...far, name: "Third block" }] });
@@ -81,7 +82,7 @@ for (const [item, good, broken, name, state] of [
 test("a step wrong in itself is still refused beside a broken one, and nothing is written", async () => {
   const before = files();
   for (const bad of [{ ...far, distance: 0 }, { ...far, distance: "wide" }, { ...far, name: "block" }, { kind: "widget", name: "Far block" }, { ...far, sketch: "Nothing" }]) {
-    const r = await post("save", { ...who, from: from("Bad step"), drawn: [profile, centres, block, drill, tray, bad], first: true });
+    const r = await post("save", { ...who, from: from("Bad step"), drawn: [profile, centres, block, drill, tray, beside, bad], first: true });
     assert.equal(r.status, 400, JSON.stringify(bad));
     assert.match(r.o.refusal!, /Far block|block|widget/);
   }

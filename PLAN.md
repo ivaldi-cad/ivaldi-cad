@@ -42,13 +42,13 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 
 ## Lanes
 
-Up to four builders at once, one per lane, and only on ready work. Steps in a lane run in this order, one after another, because they share files. Two lanes that collide twice are joined. When Dave says go to the new screen (S2), the Screen lane starts and takes the place of whichever lane has least ready.
+Up to four builders at once, one per lane, and only on ready work. Steps in a lane run in this order, one after another, because they share files. Two lanes that collide twice are joined. Dave said go to the new screen on 24 Dec 2026, so the Screen lane runs and takes the place of whichever lane has least ready.
 
 | Lane | Order | Who |
 | --- | --- | --- |
-| Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.8, 5.3, 2.30, 2.9g, 2.13, 2.15, 2.4a, 3.1b, 3.1a, 2.3a, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.2, 4.10, 4.12, 4.11, 4.15 | a builder |
-| Pilot | P2, P3, P4, P5, P6, P7, P8 | a builder |
-| Commands | GP3a, 2.18, 2.19, 2.20, 2.22, 2.21, 2.23, 2.25, 2.28, 2.29, 2.32, GP3, 2.10, 2.34, 2.35, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
+| Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.8, 5.3, 2.30, 2.9g, 2.13, 2.15, 2.4a, 3.1b, 3.1c, 3.1a, 2.3a, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.2, 4.10, 4.12, 4.11, 4.15 | a builder |
+| Pilot | P2, P3, P4, P5, P6, P7, P8, P9 | a builder |
+| Commands | GP3a, 2.18, 2.19, 2.20, 2.22, 2.21, 2.23, 2.25, 2.28, 2.29, 2.32, GP3, 2.10, 2.38, 2.34, 2.35, 2.39, 2.40, 2.41, 2.37, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
 | Engine | 2.14, 4.1, 4.17, 4.17a, 2.26, 2.27, 2.31, 2.33, 10.2a, 2.9f, 4.6, L1, L2, 4.8 | a builder |
 | Screen | S3, 2.16, K2, S4, L3, 2.9b, 2.9c, 2.9d, 2.24, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.13, AI4, S5, S6, S7 | a builder, after S2 |
 | Design | S1, P1, S2, 2.17, M0, K3 | Ivaldi Designer, light work beside the builders |
@@ -82,7 +82,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone P: The bed pilot
 
-**Steps:** P1, P2, P3, P4, P5, P6, 5.3, P7, P8
+**Steps:** P1, P2, P3, P4, P5, P6, 5.3, P7, P8, P9
 
 **Goal:** A customer sets up a bed on their phone and asks us to build it.
 
@@ -104,7 +104,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 2: Solid parts and the tools around them
 
-**Steps:** 2.1, 2.5, 2.8a, 2.2, 2.14, 2.17, 2.18, 2.19, 2.26, 2.27, 2.31, 2.33, 2.20, 2.22, 2.21, 2.23, 2.25, 2.28, 2.29, 2.32, 2.30, 2.8b, 2.8c, 2.8d, 2.8, 2.13, 2.15, 2.10, 2.34, 2.35, 2.8e, 2.11, 2.12, 2.3a, 2.3, 2.4a, 2.4, 2.7a, 2.7, 2.24, 2.6
+**Steps:** 2.1, 2.5, 2.8a, 2.2, 2.14, 2.17, 2.18, 2.19, 2.26, 2.27, 2.31, 2.33, 2.20, 2.22, 2.21, 2.23, 2.25, 2.28, 2.29, 2.32, 2.30, 2.8b, 2.8c, 2.8d, 2.8, 2.13, 2.15, 2.10, 2.38, 2.39, 2.40, 2.41, 2.34, 2.35, 2.37, 2.8e, 2.11, 2.12, 2.3a, 2.3, 2.4a, 2.4, 2.7a, 2.7, 2.24, 2.6
 
 **Goal:** Anything you model is a real part: it is counted, weighed, checked and sent to the shop.
 
@@ -123,7 +123,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 **Exit gate:**
 
-- [ ] Dave has clicked through the page, after it passed a critique beside Fusion, and said go
+- [x] Dave has clicked through the page, after it passed a critique beside Fusion, and said go
 - [ ] Every tool that works today works in the new screen, by mouse and by keyboard
 - [ ] A person sketches on a face in the 3D view, types a size and extrudes by dragging
 - [ ] The old screen's code is gone
@@ -177,7 +177,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 3: Sheet metal on screen
 
-**Steps:** 3.1b, 3.1a, 3.1, 3.2, 3.3
+**Steps:** 3.1b, 3.1c, 3.1a, 3.1, 3.2, 3.3
 
 **Goal:** You bend a tray on screen and get the flat file for the laser.
 
@@ -194,7 +194,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 **Must have:** Shop drawings: 2.8c, 2.8d, 5.3, 4.8, 4.13, 4.15, S7, 6.7, 6.8, 10.2a, 10.2b, 10.2c, 10.2d, 10.2
 
-**Must have:** Sheet metal: 3.1b, 3.1a, 3.1, 3.2, 3.3, 4.11, 6.3
+**Must have:** Sheet metal: 3.1b, 3.1c, 3.1a, 3.1, 3.2, 3.3, 4.11, 6.3
 
 **Exit gate:**
 
@@ -674,7 +674,7 @@ The last private golden sweep (15 Dec) had no confirmed golden miss, but two end
 
 ## Decisions
 
-A, B and D are settled (23 Dec 2026, `DECISIONS.md`). F is settled too (24 Dec). Only C, E, G, H, I and J wait for Dave, H not until the first beta is done, and I and J not until the beta is.
+A, B and D are settled (23 Dec 2026, `DECISIONS.md`). F and G are settled too (24 Dec). Only C, E, H, I and J wait for Dave, H not until the first beta is done, and I and J not until the beta is.
 
 | | Decision | Options | My pick | If you say nothing |
 | --- | --- | --- | --- | --- |
@@ -685,6 +685,6 @@ A, B and D are settled (23 Dec 2026, `DECISIONS.md`). F is settled too (24 Dec).
 | E | Host, sign-in service, payment company, real rates and how long old requests are kept | Render (already used by our other projects), or another host | Render; I bring the cost first, when the pilot works end to end (P6) | Nobody is signed up with, nothing is hosted and no money is spent |
 | I | Test machines, and any outside code or cost in the Final | The list from the research page (M0), smallest first | Comes with the list and prices, when the beta is done | Nothing is bought, and M1 waits |
 | F | When Ivaldi goes on sale | Sell early with the rest arriving free, or wait | **Settled: not until it blows everything else out of the water** | It is for Dave, our websites and Gerarden only. Price, trademark, signing certificate and the first outside shop wait in the For sale stage for the test (21.1) and his word |
-| G | The new screen. The look is settled (24 Dec); your go after trying the page is not | Say go, or say what to change (S1, S2) | Comes with the page | Nothing of the new screen is built; the engine and headless steps go on |
+| G | The new screen | Say go, or say what to change (S1, S2) | **Settled: go, build it this way** | Built beside the old screen (S3), which stays until every tool has moved (S4) |
 | H | AI inside Ivaldi: which companies, and any paid key | Antigravity first, and the others as their companies answer (`docs/ai-company-terms.md`); or all wait; or none | Each person's own program and plan; we pay for none. OpenRouter (one sign-in, many models, paid by use) is weighed later, not built | The panel is not connected to anything; every AI still works from its own app (AI1) |
 | J | Turn the repo private | Say go, or leave it public for now | Go when the full beta is done: the code is ours and not for sale yet. The Team plan ($4 a month a person) comes to you as its own yes that day | It stays public, and nobody changes it |

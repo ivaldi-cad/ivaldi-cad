@@ -12,6 +12,7 @@
 //     thing; they are not in the connection graph. A bolt body in a sheet's own
 //     hole, the one it threads into, is not a clash with that sheet (inOwnHole).
 import { cross, toWorld, worldBox, type Box, type ItemBody, type ItemPart, type Part } from "@gerarden-cad/core/part";
+import type { SolidPart } from "@gerarden-cad/core/solids";
 import { stock } from "@gerarden-cad/core/stock";
 import { boxPoly, clipAll, planesOf, volume, width, type Plane } from "./convex.ts";
 import { isSolid, pieces, type Piece, type Solid } from "./shape.ts";
@@ -107,7 +108,7 @@ const overlapOf = (as: Piece[], bs: Piece[]) => {
   return { volume, depth };
 };
 
-const near = (a: number[], b: number[], gap: number) =>
+export const near = (a: readonly number[], b: readonly number[], gap: number) =>
   a[0]! <= b[1]! + gap && b[0]! <= a[1]! + gap && a[2]! <= b[3]! + gap && b[2]! <= a[3]! + gap && a[4]! <= b[5]! + gap && b[4]! <= a[5]! + gap;
 
 export interface Report {
@@ -177,7 +178,7 @@ export function meet(a: Solid, b: Solid): { touch: boolean; clash: boolean } {
   return { touch: r.touch, clash: r.volume > OVERLAP_IN3 || r.depth > PENETRATION_IN };
 }
 
-export function analyse(parts: Part[]): Report {
+export function analyse(parts: Part[], solids: readonly SolidPart[] = []): Report {
   const items = prepare(parts);
   if (pairs.size > PAIRS_KEPT || keyChars > KEYS_KEPT) forgetPairs();
   used = { workedOut: 0, reused: 0 };
@@ -221,13 +222,30 @@ export function analyse(parts: Part[]): Report {
     for (const s of items) tryPair(bought[i]!, s);
     for (let j = i + 1; j < bought.length; j++) tryPair(bought[i]!, bought[j]!);
   }
+  // The modelled solids, by what the modeller found. One it has not looked at is in neither check, and the answer names it.
+  const looked = solids.filter((s) => s.check), itemIds = new Set(parts.filter((p) => p.shape === "item").map((p) => p.id));
+  for (const { a, b, volume, depth, touch, bears } of looked.flatMap((s) => s.check!.meets)) {
+    const c: Clash = { a, b, volume, depth };
+    if (volume > 0 && (!worst || volume > worst.volume)) worst = c;
+    if (volume > OVERLAP_IN3 || depth > PENETRATION_IN) clashes.push(c);
+    if (touch && !itemIds.has(b)) joints.push({ a, b, bears });
+  }
   // Islands by union-find.
-  const up = new Map(items.map((x) => [x.part.id, x.part.id]));
+  const ids = [...items.map((x) => x.part.id), ...looked.map((s) => s.id)];
+  const up = new Map(ids.map((id) => [id, id]));
   const root = (k: string): string => { let r = k; while (up.get(r) !== r) r = up.get(r)!; up.set(k, r); return r; };
   const loose = new Set(items.filter((x) => x.part.shape === "board").map((x) => x.part.id));
   for (const j of joints) if (j.bears || (!loose.has(j.a) && !loose.has(j.b))) up.set(root(j.a), root(j.b));
   const groups = new Map<string, string[]>();
-  for (const x of items) { const r = root(x.part.id); groups.set(r, [...(groups.get(r) ?? []), x.part.id]); }
+  for (const id of ids) { const r = root(id); groups.set(r, [...(groups.get(r) ?? []), id]); }
   const islands = [...groups.values()].sort((a, b) => b.length - a.length);
   return { clashes, worst, joints, islands, bought: bought.length };
+}
+
+/** Of these groups, biggest first, the one the piece stands on: the lowest, and of those that stand level with it the biggest. */
+export function standing(groups: readonly string[][], parts: readonly Part[], solids: readonly SolidPart[]): string[] | undefined {
+  const low = new Map(solids.map((s) => [s.id, s.box?.[4] ?? Infinity])); // CAD: a box is x0 x1 y0 y1 z0 z1
+  for (const p of parts.filter(isSolid)) low.set(p.id, worldBox(p)[4]); // CAD: z0 of a box
+  const lows = groups.map((g) => Math.min(...g.map((id) => low.get(id)!))), floor = Math.min(...lows);
+  return groups.find((_, i) => lows[i]! <= floor + TOUCH_IN);
 }

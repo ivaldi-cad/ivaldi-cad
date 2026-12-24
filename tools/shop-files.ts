@@ -18,7 +18,7 @@
 // Example: node tools/shop-files.ts fixtures/beds/queen.design.json:2:Queens fixtures/beds/king.design.json:1:King --name "Codey Gerarden Beds r2"
 import fs from "node:fs";
 import path from "node:path";
-import { buildDesign, cutList, intentOf, nameText, nothingToMake, Refusal, safeName, solidsNotInText } from "@gerarden-cad/core";
+import { buildDesign, cutList, intentOf, nameText, nothingToMake, Refusal, safeName, solidsNotInText, solidsWith } from "@gerarden-cad/core";
 import { failed, runChecks } from "@gerarden-cad/geom";
 import { SCRATCH_TEMPLATE, approvalName, approvalSet, hasShopSet, renderCover, setName, shopDrawingSet } from "@gerarden-cad/drawings";
 import { renameSettled } from "./rename-settled.ts";
@@ -80,11 +80,13 @@ for (const { file, qty, tag } of specs) {
   try {
     // Recorded, with its check, before a refusal is said: a design that will not build is in the job record too.
     recordDesign(raw, who);
-    recordCheck(raw, who.by, solids);
+    recordCheck(raw, who.by);
     if (no !== undefined) throw no;
   } catch (e) { if (e instanceof Refusal) refuse(`${path.basename(file!)}: ${e.message}`); throw e; }
   const fails = failed(runChecks(b!.parts, intentOf(b!.design)));
   if (fails.length) bad.push(`${b!.design.item} ${b!.design.version}: ${fails.map((c) => `${c.rule} ${c.name} (${c.state})`).join(", ")}`);
+  // A solid so near a limit that it may be over is no pass: the files wait until it is settled (PLAN.md 2.8c).
+  for (const s of solidsWith(b!.parts)) if (s.check?.near) bad.push(`${b!.design.item} ${b!.design.version}: ${s.name} is not checked: ${s.check.why}`);
   pieces.push({ design: b!.design, parts: b!.parts, ...(qty ? { qty: Number(qty) } : {}), ...(tag ? { tag } : {}) });
   if (solids.length) leftOut.set(pieces.at(-1)!, solids);
 }
