@@ -13,7 +13,7 @@ import { checkOutline, pointInPolygon, segPoints, type Outline, type P2, type Se
 import { sectionRects, STOCK, type Stock } from "./stock.ts";
 import { decimal, fraction } from "./units.ts";
 import { checkSketch, SKETCH_KEYS, type DrawnSketch } from "./sketch.ts";
-import { checkFromFile, type FromFile } from "./from-file.ts";
+import { BOUGHT_KEYS, checkBought, type DrawnBought } from "./bought.ts";
 import { profileOf } from "./profile.ts";
 import { GERARDEN } from "./rules/gerarden.ts";
 import type { RuleSet } from "./rules/load.ts";
@@ -25,6 +25,7 @@ import type { Flange } from "./sheet.ts";
 
 export { planeFrame, type SketchPlane } from "./drawn-common.ts";
 export * from "./from-file.ts";
+export * from "./bought.ts";
 export interface DrawnHole { x: number; y: number; d: number }
 export interface DrawnSlot { x: number; y: number; w: number; h: number; r: number }
 /**
@@ -99,19 +100,6 @@ export interface DrawnShell {
   open: { axis: "X" | "Y" | "Z"; side: "min" | "max" };
   thickness: number;
 }
-/**
- * A part that is bought, with the real shape its supplier's STEP file gives it (step 2.4a). It is never cut: it is one line
- * among the bought items. Its size and volume are not here: they come from the file, whose copy is kept (from-file.ts).
- */
-export interface DrawnBought {
-  kind: "bought"; name: string; file: FromFile; off?: boolean;
-  /** Degrees about X, then Y, then Z, for a file drawn with another side up. Left out, it is not turned. */
-  turn?: Vec3;
-  /** Where the front left bottom corner of its outside box goes, after the turn. Left out, it is where the file has it. */
-  at?: Vec3;
-  /** Pounds each, typed. Or a material, and the weight is worked out from its volume. With neither, its weight is not known. */
-  weight?: number; material?: string;
-}
 /** Is this step a plate made from a sketch (it names one), rather than one drawn by the plate form? */
 export const isFromSketch = (d: DrawnStep): d is PlateFromSketch => d.kind === "plate" && Object.hasOwn(d, "sketch");
 /** Only the plates of a drawn list drawn by the plate form (the sketch and the plate sheet draw these), none made from a sketch. */
@@ -141,7 +129,6 @@ const COMBINE_KEYS = ["kind", "name", "into", "tool", "op", "off"] as const;
 const BOX_EDGE_KEYS = ["kind", "name", "into", "edges", "off"] as const;
 const SHELL_KEYS = ["kind", "name", "into", "open", "thickness", "off"] as const;
 const FLANGE_KEYS = ["kind", "name", "plate", "edge", "height", "angle", "way", "from", "to", "off"] as const;
-const BOUGHT_KEYS = ["kind", "name", "file", "at", "turn", "weight", "material", "off"] as const;
 const MEMBER_KEYS = ["kind", "name", "stock", "from", "to", "turn", "finish", "color", "assembly", "ends", "off"] as const;
 const HOLE_KEYS = ["x", "y", "d"] as const, SLOT_KEYS = ["x", "y", "w", "h", "r"] as const;
 const NOTCH_KEYS = ["edge", "at", "w", "depth"] as const, CORNER_KEYS = ["x", "y", "r"] as const;
@@ -629,17 +616,6 @@ export function drawnParts(list: readonly DrawnStep[], firstId: number): (SheetP
 }
 
 const flangeSpec = ({ edge, height, angle, way, from, to }: Flange): Flange => ({ edge, height, angle, way, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) });
-
-function checkBought(what: string, d: Record<string, unknown>): void {
-  knownKeys(what, "a bought part", d, BOUGHT_KEYS);
-  checkFromFile(what, d.file);
-  const three = (v: unknown): v is number[] => Array.isArray(v) && v.length === 3 && v.every(num); // CAD: x, y and z
-  if (d.at !== undefined && !three(d.at)) throw new Refusal(`${what}: "at" is where the front left bottom corner of its outside box goes, after the turn, as [x, y, z] inches.`);
-  if (d.at !== undefined) nearOrigin(what, "its corner", d.at as number[]);
-  if (d.turn !== undefined && !(three(d.turn) && d.turn.every((n) => Math.abs(n) <= 360))) throw new Refusal(`${what}: "turn" is how far it is turned about X, then Y, then Z, as [x, y, z] degrees, each from -360 to 360.`);
-  if (d.weight !== undefined && !(num(d.weight) && (d.weight as number) > 0)) throw new Refusal(`${what}: "weight" is what one weighs, in pounds, above 0, not ${JSON.stringify(d.weight)}.`);
-  if (d.weight !== undefined && d.material !== undefined) throw new Refusal(`${what} has a weight typed and a material to work it out from: give one or the other.`);
-}
 
 function checkFlange(what: string, d: Record<string, unknown>, before: readonly DrawnStep[], rules: RuleSet): void {
   knownKeys(what, "a flange", d, FLANGE_KEYS);

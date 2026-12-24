@@ -1,7 +1,7 @@
 // Step 2.4a: what a design says of a file from outside: a bought part's step, and the file a sketch came from.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkDrawn, drawnParts, Refusal, type DrawnStep } from "../src/index.ts";
+import { boughtWeight, checkDrawn, drawnParts, Refusal, SOLID_MATERIALS, type DrawnStep } from "../src/index.ts";
 
 const sha256 = "0123456789abcdef".repeat(4), file = { name: "caster.step", sha256 };
 const bought = (more: object = {}) => ({ kind: "bought", name: "Caster", file, ...more });
@@ -36,4 +36,14 @@ test("the file is a name and a fingerprint, never a path, on a bought part and o
     refused(step({ ...file, unit: "yd" }), /"Caster": "unit" is the unit of "caster\.step", one of "in", "ft", "mm", "cm" or "m", not "yd"/);
     refused(step({ ...file, path: "C:/x" }), /"file" has no "path"/);
   }
+});
+
+test("a bought part weighs what was typed, or its volume in the material named; otherwise its weight is not known, and why", () => {
+  const good = { volume: 10 }, bad = { volume: 10, bad: "its surface is open" };
+  assert.deepEqual(boughtWeight({ weight: 2.5 }, bad), { weightLb: 2.5 });
+  assert.deepEqual(boughtWeight({ material: "Steel" }, good), { weightLb: 10 * SOLID_MATERIALS.get("steel")! });
+  assert.deepEqual(boughtWeight({}, good), { weightLb: null, why: "weight not known" });
+  assert.deepEqual(boughtWeight({ material: "steel" }, bad), { weightLb: null, why: "weight not known: its surface is open" });
+  assert.deepEqual(boughtWeight({ material: "steel" }), { weightLb: null, why: "weight not known: its file was not read" });
+  assert.deepEqual(boughtWeight({ material: "rubber" }, good), { weightLb: null, why: "weight not known: no known density for rubber" });
 });

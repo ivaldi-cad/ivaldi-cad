@@ -14,7 +14,7 @@ async function read(): Promise<StepRead | string> {
   let whole;
   try { whole = await importSTEP(new Blob([bytes])); } catch { return "is broken: the modeller found no shape in it that it can read"; }
   /** The pieces of one kind that are not in a piece of another, and no more of them than a part may have. */
-  const pieces = (find: typeof kind.TopAbs_SOLID, but: typeof kind.TopAbs_SHAPE, limit: number) => {
+  const pieces = (find: (typeof kind)[keyof typeof kind], but: (typeof kind)[keyof typeof kind], limit: number) => {
     const walk = new oc.TopExp_Explorer(whole.wrapped, find, but), out: Shape3D[] = [];
     for (; walk.More() && out.length <= limit; walk.Next()) out.push(cast(walk.Current()) as Shape3D);
     return out;

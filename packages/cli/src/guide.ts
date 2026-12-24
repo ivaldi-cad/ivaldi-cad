@@ -149,6 +149,35 @@ export const COMMANDS: Record<string, CommandInfo> = {
     ],
     examples: ['ivaldi step "Stand v3.json" list', 'ivaldi step "Stand v3.json" off "Rail" --by Dave --why "Try it without the rail"'],
   },
+  open: {
+    summary: "Open a supplier's STEP file into a design as a bought part with its real shape, or a DXF as a sketch that can be edited.",
+    usage: 'ivaldi open <design.json> <file.step|file.dxf> [name="..."] [unit=in|ft|mm|cm|m] [at=x,y,z] [turn=x,y,z] [weight=pounds | material="..."] [plane=front|top|side] --by "Name" --why "..." [--version v3] [--out file.json]',
+    options: ["--by", "--why", "--version", "--out"],
+    details: [
+      "It says the outside size in inches, the unit the file is drawn in, and what was left out, each kind counted. A file that names no unit is refused until you type unit=; one that names two is refused.",
+      "A STEP comes in as a bought part: one line with its count among the bought items, never cut and never in the laser files. at= is where the front left bottom corner of its outside box goes, after the turn; without it, the part is where the file has it. turn= is degrees about X, then Y, then Z: many suppliers draw with Y up, and turn=90,0,0 stands those up.",
+      "weight= is pounds each. material= works the weight out from the part's real volume (steel, aluminum, stainless steel, pine and the other woods). With neither, its weight is not known, and the total says so.",
+      "A DXF comes in as a sketch on plane= (front unless given) with its corner at at=. Lines, arcs, circles and polylines come in; text, hatches, splines and the rest are left out and counted.",
+      "A copy of the file is kept in the data folder under its fingerprint, and the design names it, so the first file may be deleted. Moving a design to another computer, take that copy along: without it the part is named as missing and nothing else changes.",
+      "At most 10 MB; a STEP of 3000 faces and 200 solids, a DXF of about 300 joined lines or 200 circles; and 10 seconds. A file that is over, broken, cut off or not what its name says is refused in plain words and nothing is written.", // CAD: the limits of brep step-in.ts and dxf-in.ts
+      WHO,
+    ],
+    examples: [
+      'ivaldi open "Stand v1.json" "caster.step" name="Caster" turn=90,0,0 at=0,0,0 weight=2.5 --by Dave --why "The caster we buy"', // CAD: an example line
+      'ivaldi open "Stand v2.json" "bracket.dxf" unit=mm plane=top --by Dave --why "The supplier\'s outline"',
+    ],
+  },
+  bought: {
+    summary: "Move or turn a bought part, name it, or say what it weighs or is made of.",
+    usage: 'ivaldi bought <design.json> change <name> [name="..."] [at=x,y,z] [turn=x,y,z] [weight=pounds | material="..."] --by "Name" --why "..." [--version v3] [--out file.json]',
+    options: ["--by", "--why", "--version", "--out"],
+    details: [
+      "It takes only what you give it. A weight takes the place of a material, and the other way round; none takes one off, such as weight=none.",
+      "A bought part comes in with ivaldi open. Turn it off or take it out with ivaldi step.",
+      WHO,
+    ],
+    examples: ['ivaldi bought "Stand v2.json" change "Caster" weight=2.5 --by Dave --why "Weighed one"'], // CAD: an example line
+  },
   check: {
     summary: "Build a design and run every house-rule check: PASS, FAIL, N/A (with why) or SKIP, each with what it measured and expected.",
     usage: "ivaldi check <design.json>",
@@ -272,6 +301,7 @@ export function guide(): string {
     '  ivaldi member "Stand v1.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Claude --why "A side"   a mitred frame; writes Stand v2.json', // CAD: an example line
     '  ivaldi plate "Stand v2.json" add "Top" stock="sheet 11ga" plane=top at=0,0,30 w=18 h=12 --hole 2,2,3/8 --by Claude --why "The top"', // CAD: an example line
     '  ivaldi step "Stand v3.json" list                   the drawn steps; ivaldi step moves, turns off or takes out one',
+    '  ivaldi open "Stand v3.json" "caster.step" at=0,0,0 --by Claude --why "The caster we buy"   a supplier\'s STEP as a bought part, or a DXF as a sketch',
     "",
     'Run "ivaldi help <command>" for one command in full.',
   ].join("\n");

@@ -78,6 +78,8 @@ const SETTINGS: Schema = {
   additionalProperties: { oneOf: [{ type: "number" }, { type: "string" }, { type: "boolean" }] },
   description: 'setting name to value: stock, at ([x, y, z]), w, h, r, plane for a plate; stock, from, to ([x, y, z]), ends ([from end, to end]) and turn for a member; finish, color, assembly, and name to rename. A size is a number or a text, a named size by its name; "none" takes off a finish, colour or assembly',
 };
+// Step 2.4a: what a bought part takes, and what a file is opened with.
+const BOUGHT = { name: str("its name in the design"), at: XYZ, turn: XYZ, weight: length("pounds each"), material: str("what it is made of, to work its weight out") };
 const rowsOf = (keys: string[], optional: number, description: string): Schema => ({
   type: "array", items: obj(Object.fromEntries(keys.map((k) => [k, k === "edge" ? { enum: ["bottom", "right", "top", "left"] } : length()])), keys.slice(0, keys.length - optional)), description,
 });
@@ -179,6 +181,23 @@ export const TOOLS: ToolDef[] = [
       by: BY, why: WHY, version: str("the new version's name"), out: OUT,
     }, ["design", "action"]),
     argv: (i) => drawnArgs("step", i),
+  },
+  {
+    name: "ivaldi_open", command: "open", internal: false,
+    inputSchema: obj({
+      design: DESIGN, file: str("the supplier's STEP (.step, .stp) or DXF (.dxf) file, as a full path"),
+      params: { ...obj({ ...BOUGHT, unit: { enum: ["in", "ft", "mm", "cm", "m"], description: "only when the file names none" }, plane: { enum: ["front", "top", "side"], description: "for a DXF" } }), description: "setting name to value: name and at ([x, y, z]) for both, turn (degrees about X, Y and Z), weight or material for a STEP, plane for a DXF" },
+      by: BY, why: WHY, version: str("the new version's name"), out: OUT,
+    }, ["design", "file", "by", "why"]),
+    argv: (i) => ["open", ...word(i, "design"), ...word(i, "file"), ...settings(i), ...["by", "why", "version", "out"].flatMap((k) => opt(i, k))],
+  },
+  {
+    name: "ivaldi_bought", command: "bought", internal: false,
+    inputSchema: obj({
+      design: DESIGN, action: { enum: ["change"] }, name: str("the bought part's name"), params: { ...obj(BOUGHT), description: 'setting name to value; "none" takes one off' },
+      by: BY, why: WHY, version: str("the new version's name"), out: OUT,
+    }, ["design", "action", "name", "params", "by", "why"]),
+    argv: (i) => drawnArgs("bought", i, settings(i)),
   },
   {
     name: "ivaldi_check", command: "check", internal: false,

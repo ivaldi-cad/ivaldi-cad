@@ -1,19 +1,20 @@
 // WORKLIST I3 and step 2.4a: a DXF outline read into a sketch that can be edited. Reads the cut geometry a laser or another CAD
 // program writes (LINE, ARC, CIRCLE and LWPOLYLINE with bulges, ASCII); ends that meet share one point, so a closed outline
 // stays closed. The sketch is in inches, by the unit the file names ($INSUNITS) or, where it names none, the one the person
-// typed. Anything else in the file is named and counted in `skipped`, never guessed at. The file is from outside: it must be
+// typed, and is held as the file has it, so a part can be made from it at once. Anything else in the file is named and counted in `skipped`, never guessed at. The file is from outside: it must be
 // whole, and how big it is, how much it draws and how long it takes are all limited.
 // shortcut: no SPLINE, ELLIPSE, TEXT or old-style POLYLINE, and no binary DXF; add them when a real file needs them.
-import { checkSketch, FILE_UNITS, Refusal, sketchTools, UNIT_WORDS, type DrawnSketch, type FileUnit, type SketchItem, type SketchPlane } from "@gerarden-cad/core";
+import { checkSketch, FILE_UNITS, Refusal, sketchTools, UNIT_WORDS, type DrawnSketch, type FileUnit, type SketchItem, type SketchLock, type SketchPlane, type Vec3 } from "@gerarden-cad/core";
 
 export interface DxfIn { sketch: DrawnSketch; unit: FileUnit; /** Across and up, inches. */ size: [number, number]; /** What the file holds that did not come in, each kind named and counted. */ skipped: string[] }
 type Pair = readonly [code: number, value: string];
+type Pt = [number, number];
 
 /**
- * The most one file may hold.
- * shortcut: 1000 items, because an outline made from a sketch compares each with every other (core profile.ts: 2 s at 1000, 18 s at 3000); raise it when that is quick.
+ * The most one file may hold. Numbers are what the sketch solver keeps: two for a point, one for a circle, three for an arc.
+ * shortcut: 600 of them, because the solver runs out of memory past 700 or so (packages/solver); raise it when that is mended.
  */
-export const DXF_MOST = { megabytes: 10, items: 1000, seconds: 10 }; // CAD: from timing the biggest, docs/steps/2.4a.md
+export const DXF_MOST = { megabytes: 10, numbers: 600, seconds: 10 }; // CAD: from timing the biggest, docs/steps/2.4a.md
 /** What $INSUNITS says, 0 being none. */
 const UNITS: Record<string, FileUnit | undefined> = { 0: undefined, 1: "in", 2: "ft", 4: "mm", 5: "cm", 6: "m" }; // CAD: DXF unit codes
 /** Ends closer than this (inches) are one point. */
@@ -28,7 +29,7 @@ const SAME_AS: Record<string, string> = { MTEXT: "TEXT", ATTDEF: "TEXT", ATTRIB:
 /** The pieces of another entity, which is counted itself. */
 const PIECES = new Set(["VERTEX", "SEQEND"]);
 
-export function dxfIn(bytes: Uint8Array, file: string, to: { name: string; plane?: SketchPlane; at?: [number, number, number] }, typed?: FileUnit, most = DXF_MOST): DxfIn {
+export function dxfIn(bytes: Uint8Array, file: string, to: { name: string; plane?: SketchPlane; at?: Vec3 }, typed?: FileUnit, most = DXF_MOST): DxfIn {
   const refuse = (why: string) => new Refusal(`"${file}" ${why}. Nothing was brought in.`);
   const stop = Date.now() + most.seconds * 1000; // CAD: milliseconds
   if (bytes.length > most.megabytes * 1e6) throw refuse(`is ${(bytes.length / 1e6).toFixed(1)} MB, and the most Ivaldi opens is ${most.megabytes} MB. Ask for a simpler one`); // CAD: bytes in a megabyte
@@ -55,33 +56,30 @@ export function dxfIn(bytes: Uint8Array, file: string, to: { name: string; plane
     else cur?.push(pairs[i]!);
   });
   const named = [...says].filter((u) => Number(u) !== 0);
-  if (named.length > 1) throw refuse(`names two drawing units (${named.join(" and ")}), so its size cannot be trusted. Save it again in one`);
+  if (named.length > 1) throw refuse(`names two drawing units, so its size cannot be trusted. Save it again in one`);
   const said = named.length ? UNITS[Number(named[0])] : undefined;
-  if (named.length && !said) throw refuse(`is drawn in units Ivaldi does not read (its code is ${named[0]}). It reads ${Object.values(UNIT_WORDS).join(", ")}`);
+  if (named.length && !said) throw refuse(`is drawn in units Ivaldi does not read${/^\d{1,3}$/.test(named[0]!) ? ` (its code is ${named[0]})` : ""}. It reads ${Object.values(UNIT_WORDS).join(", ")}`);
   if (said && typed && said !== typed) throw refuse(`says it is drawn in ${UNIT_WORDS[said]}, not ${UNIT_WORDS[typed]}. Leave the unit out`);
   const unit = said ?? typed;
   if (!unit) throw refuse("names no unit, so its size is not known. Say which it is drawn in, like unit=in or unit=mm");
 
-  const s = sketchTools.newSketch(to.name, to.plane ?? "front", to.at ?? [0, 0, 0]);
+  const s = sketchTools.newSketch(to.name, to.plane ?? "front", [...(to.at ?? [0, 0, 0])]);
   const left = new Map<string, number>(), leave = (type: string) => { const t = SAME_AS[type] ?? type; left.set(t, (left.get(t) ?? 0) + 1); };
   const round = (n: number) => Math.round(n * FILE_UNITS[unit] * 1e9) / 1e9 + 0; // CAD: rounding to 1e-9 in
   // The points by where they are, in squares the size of the join, so one is found among thousands without looking at each.
   const squares = new Map<string, string[]>(), made = { p: 0, l: 0, a: 0, o: 0 };
-  const newPoint = (p: [number, number]): string => {
-    const id = `p${++made.p}`, square = p.map((n) => Math.floor(n / JOIN)).join();
-    s.points[id] = p;
-    squares.set(square, [...(squares.get(square) ?? []), id]);
-    return id;
-  };
+  const newPoint = (p: [number, number]): string => { const id = `p${++made.p}`; s.points[id] = p; return id; };
   const apart = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!);
   const point = (x: number, y: number): string => {
     const p: [number, number] = [round(x), round(y)], [i, j] = p.map((n) => Math.floor(n / JOIN)) as [number, number];
     for (const a of [i, i - 1, i + 1]) for (const b of [j, j - 1, j + 1]) for (const id of squares.get(`${a},${b}`) ?? []) if (apart(s.points[id]!, p) < JOIN) return id;
-    return newPoint(p);
+    const id = newPoint(p), square = `${i},${j}`;
+    squares.set(square, [...(squares.get(square) ?? []), id]);
+    return id;
   };
   const add = (letter: "l" | "a" | "o", it: SketchItem) => {
     s.items[`${letter}${++made[letter]}`] = it;
-    if (made.l + made.a + made.o > most.items) throw refuse(`is too much for one sketch: it draws more than ${most.items} lines, arcs and circles. Ask for a simpler one`);
+    if (2 * made.p + made.o + 3 * made.a > most.numbers) throw refuse(`draws too much for one sketch, which takes up to ${most.numbers / 2} joined lines or ${most.numbers / 3} circles, and an arc counts for more. Ask for a simpler one, or a part of it`); // CAD: the numbers a circle and an arc take
   };
   const line = (x0: number, y0: number, x1: number, y1: number) => {
     const a = point(x0, y0), b = point(x1, y1);
@@ -92,11 +90,12 @@ export function dxfIn(bytes: Uint8Array, file: string, to: { name: string; plane
     if (TAU - turn < 1e-9) { add("o", { circle: point(cx, cy), d: round(2 * r) }); return; } // CAD: radians; all the way round is a circle
     const from = point(cx + r * Math.cos(a0), cy + r * Math.sin(a0)), to = point(cx + r * Math.cos(a0 + turn), cy + r * Math.sin(a0 + turn));
     if (from === to) { leave("arc too short to draw"); return; }
+    // The centre is the arc's own point, never one shared, so it can be held by one size below.
     const c: [number, number] = [round(cx), round(cy)], p = s.points[from]!, q = s.points[to]!;
     // An end that joined its neighbour's moved a hair, and a sketch's arc ends are the same distance from its centre: the centre
     // moves along the chord until they are, by a hair too.
     const long = apart(p, q), off = (apart(c, q) ** 2 - apart(c, p) ** 2) / (2 * long);
-    if (Math.abs(off) < 1e-9) { add("a", { arc: [point(cx, cy), from, to] }); return; } // CAD: inches, the rounding above
+    if (Math.abs(off) < 1e-9) { add("a", { arc: [newPoint(c), from, to] }); return; } // CAD: inches, the rounding above
     if (Math.abs(off) > 10 * JOIN) throw refuse("has a very short arc on a very wide curve that does not meet its neighbours, so it cannot be kept exact. Ask for it with more decimal places"); // CAD: ten times the join
     add("a", { arc: [newPoint([c[0] + (q[0] - p[0]) / long * off, c[1] + (q[1] - p[1]) / long * off]), from, to] });
   };
@@ -109,7 +108,8 @@ export function dxfIn(bytes: Uint8Array, file: string, to: { name: string; plane
       if (!Number.isFinite(x)) throw refuse(`is broken: ${/^[AEIOU]/.test(type) ? "an" : "a"} ${type} in it is missing its number ${code}`);
       return x;
     };
-    if (!["LINE", "ARC", "CIRCLE", "LWPOLYLINE"].includes(type)) { leave(type); continue; }
+    // Only a name of the sort DXF uses is repeated: what is in the file is from outside, and an AI may be reading the answer.
+    if (!["LINE", "ARC", "CIRCLE", "LWPOLYLINE"].includes(type)) { leave(/^[A-Z0-9_]{1,30}$/.test(type) ? type : "item of an unknown kind"); continue; } // CAD: longer than any kind DXF has
     if (n(67, 0) === 1) { leave("item on the paper sheet"); continue; } // CAD: DXF file format codes
     if (type === "LINE") {
       if (n(30, 0) !== n(31, 0)) { leave("line that is not flat"); continue; } // CAD: DXF file format codes
@@ -148,6 +148,17 @@ export function dxfIn(bytes: Uint8Array, file: string, to: { name: string; plane
   }
   const skipped = [...left].map(([t, n]) => { const [one, many] = WORDS[t] ?? (t === t.toUpperCase() ? [t, t] : [t, t.replace(/^\w+/, "$&s")]); return `${n} ${n === 1 ? one : many}`; });
   if (!Object.keys(s.items).length) throw refuse(`has no lines, arcs or circles to draw${skipped.length ? ` (it has ${skipped.join(", ")})` : ""}`);
+  // Held as the file has it: every point where it is, every circle its size. An arc's centre is on the line midway between its
+  // ends already, so it takes one size, along the way that line runs most. A person takes a lock off to change something.
+  const centres = new Set(Object.values(s.items).flatMap((it) => ("arc" in it ? [it.arc[0]] : [])));
+  const locks: SketchLock[] = Object.keys(s.points).filter((id) => !centres.has(id)).map((id) => ({ fixed: id }));
+  for (const [id, it] of Object.entries(s.items)) {
+    if ("circle" in it) locks.push({ size: id, value: it.d });
+    if (!("arc" in it)) continue;
+    const [c, p, q] = it.arc.map((x) => s.points[x]!) as [Pt, Pt, Pt], k = Math.abs(q[1] - p[1]) > Math.abs(q[0] - p[0]) ? 0 : 1;
+    locks.push({ [k ? "up" : "across"]: [it.arc[1], it.arc[0]], value: c[k] - p[k] });
+  }
+  s.locks = Object.fromEntries(locks.map((lock, i) => [`k${i + 1}`, lock]));
   checkSketch(`"${file}"`, s as never);
   const span = (k: 0 | 1) => {
     let lo = Infinity, hi = -Infinity;
@@ -155,7 +166,7 @@ export function dxfIn(bytes: Uint8Array, file: string, to: { name: string; plane
     for (const it of Object.values(s.items)) {
       if ("circle" in it) { const c = s.points[it.circle]![k]; at(c - it.d / 2); at(c + it.d / 2); continue; }
       if ("line" in it) { for (const p of it.line) at(s.points[p]![k]); continue; }
-      const [c, p, q] = it.arc.map((id) => s.points[id]!) as [number[], number[], number[]], r = apart(c, p), from = Math.atan2(p[1]! - c[1]!, p[0]! - c[0]!), turn = (Math.atan2(q[1]! - c[1]!, q[0]! - c[0]!) - from + TAU) % TAU;
+      const c = s.points[it.arc[0]]!, p = s.points[it.arc[1]]!, q = s.points[it.arc[2]]!, r = apart(c, p), from = Math.atan2(p[1]! - c[1]!, p[0]! - c[0]!), turn = (Math.atan2(q[1]! - c[1]!, q[0]! - c[0]!) - from + TAU) % TAU;
       at(p[k]!); at(q[k]!);
       for (const way of [0, 1, 2, 3]) if ((way * TAU / 4 - from + 2 * TAU) % TAU < turn) at(c[k]! + r * [Math.cos, Math.sin][k]!(way * TAU / 4)); // CAD: the four sides of a circle
     }

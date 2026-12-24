@@ -5,7 +5,9 @@
 import { Worker } from "node:worker_threads";
 import { deserializeShape, type Shape3D } from "replicad";
 import { FILE_UNITS, Refusal, UNIT_WORDS, type FileUnit } from "@gerarden-cad/core";
-import type { boxOf } from "./solid.ts";
+import { boxOf } from "./solid.ts";
+
+type Box = ReturnType<typeof boxOf>;
 
 /** The most one file may hold. */
 export const STEP_MOST = { megabytes: 10, faces: 3000, solids: 200, seconds: 10 }; // CAD: from timing the biggest file of each, docs/steps/2.4a.md
@@ -16,7 +18,7 @@ export interface StepRead {
   /** Each solid as the modeller keeps it, in inches, where the file has it. */
   bodies: string[];
   /** The corners of them all together, and the solid metal of them, in inches. */
-  box: ReturnType<typeof boxOf>; volume: number;
+  box: Box; volume: number;
   /** Why it is not wholly sound. Left out when it is: then the size and the volume can be trusted. */
   bad?: string;
   /** Surfaces and lines that are no part of a solid. */
@@ -78,7 +80,7 @@ function lookThrough(text: string, refuse: (why: string) => Refusal, most: typeo
     const [, n, of] = /MEASURE_WITH_UNIT\s*\(\s*(?:LENGTH_MEASURE\s*\()?\s*([\d.E+-]+)\s*\)?\s*,\s*(#\d+)/.exec(records.get(by?.[2] ?? "") ?? "") ?? [];
     if (!by || !n || deep) return NaN;
     const mm = Number(n) * size(of!, 1), says = by[1]!.trim().toLowerCase();
-    if ((/^inch/.test(says) && known(mm) !== "in") || (/^f(oo|ee)t/.test(says) && known(mm) !== "ft")) throw refuse(`calls its unit "${by[1]}" and gives it ${mm} mm, so its size cannot be trusted`);
+    if ((/^inch/.test(says) && known(mm) !== "in") || (/^f(oo|ee)t/.test(says) && known(mm) !== "ft")) throw refuse(`calls its unit ${says.startsWith("i") ? "inches" : "feet"} and gives it ${mm} mm, so its size cannot be trusted`);
     return mm;
   };
   const units = new Set(contexts.map((c) => {
@@ -126,5 +128,15 @@ export async function openStep(bytes: Uint8Array, name: string, typed?: FileUnit
   ] };
 }
 
-/** The solids of a file that was read, as shapes of the modeller in this thread (initKernel first). */
-export const stepShapes = (read: Pick<StepRead, "bodies">): Shape3D[] => read.bodies.map((b) => deserializeShape(b) as Shape3D);
+/**
+ * A part that was read, where a design puts it: turned about the file's own origin, about X, then Y, then Z, and then moved
+ * so the front left bottom corner of its outside box is at `at`. Left out, it stays where the file has it.
+ */
+export function placeStep(read: Pick<StepRead, "bodies">, to: { turn?: readonly number[] | undefined; at?: readonly number[] | undefined }): { shapes: Shape3D[]; box: Box } {
+  const axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const;
+  const shapes = read.bodies.map((b) => axes.reduce((s, axis, i) => (to.turn?.[i] ? s.rotate(to.turn[i]!, [0, 0, 0], [...axis]) as Shape3D : s), deserializeShape(b) as Shape3D));
+  const boxes = shapes.map(boxOf), box = boxes[0]!.map((_, i) => (i % 2 ? Math.max : Math.min)(...boxes.map((b) => b[i]!))) as Box; // CAD: a box is low, high, low, high
+  if (!to.at) return { shapes, box };
+  const by = to.at.map((n, i) => n - box[2 * i]!) as [number, number, number]; // CAD: a box is x0 x1 y0 y1 z0 z1
+  return { shapes: shapes.map((s) => s.translate(...by) as Shape3D), box: box.map((n, i) => n + by[i >> 1]!) as Box };
+}

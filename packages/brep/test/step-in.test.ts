@@ -2,7 +2,7 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { Refusal, type FileUnit } from "@gerarden-cad/core";
-import { boxOf, initKernel, openStep, stepShapes, STEP_MOST, volumeOf } from "../src/index.ts";
+import { initKernel, openStep, placeStep, STEP_MOST, volumeOf } from "../src/index.ts";
 import { block, noUnit, open, roundParts, seeded, stepBytes, stepText, swapLetters, together } from "./outside-files.ts";
 
 before(() => initKernel());
@@ -14,10 +14,10 @@ const refused = (text: string | Uint8Array, what: RegExp, unit?: FileUnit, most?
 test("E04: a half ball on a block, a ring, a cone and a rounded block, in inches and in millimetres: each one solid, to 0.001 percent and 0.001 in", async () => {
   const jobs = roundParts().flatMap((p) => (["in", "mm"] as const).map((unit) => ({ ...p, unit })));
   for (const p of jobs) {
-    const what = `${p.name}, ${p.unit}`, r = await openStep(await stepBytes([p], p.unit), "part.step"), [shape, ...more] = stepShapes(r);
+    const what = `${p.name}, ${p.unit}`, r = await openStep(await stepBytes([p], p.unit), "part.step"), { shapes: [shape, ...more], box } = placeStep(r, {});
     assert.deepEqual([r.unit, r.skipped, r.bad, more.length], [p.unit, [], undefined, 0], what);
     for (const v of [r.volume, volumeOf(shape!)]) near(v, p.volume, p.volume * 1e-5, what);
-    for (const b of [r.box, boxOf(shape!)]) p.size.forEach((s, i) => near(b[2 * i + 1]! - b[2 * i]!, s, 0.001, `${what}, side ${i + 1}`));
+    for (const b of [r.box, box]) p.size.forEach((s, i) => near(b[2 * i + 1]! - b[2 * i]!, s, 0.001, `${what}, side ${i + 1}`));
   }
 });
 
@@ -60,8 +60,24 @@ test("the unit is the file's own; none is asked for, two are refused, and one th
   await refused(together(inch, noUnit(inch)), /drawn in two units/);
   await refused(mm, /says it is drawn in millimetres, not inches. Leave the unit out/, "in");
   assert.equal((await openStep(bytes(mm), "part.step", "mm")).unit, "mm");
-  await refused(inch.replace("LENGTH_MEASURE(25.4)", "LENGTH_MEASURE(1.)").replace(/LENGTH_MEASURE_WITH_UNIT\(25\.4/, "LENGTH_MEASURE_WITH_UNIT(1."), /calls its unit "INCH" and gives it 1 mm/);
+  await refused(inch.replace("LENGTH_MEASURE(25.4)", "LENGTH_MEASURE(1.)").replace(/LENGTH_MEASURE_WITH_UNIT\(25\.4/, "LENGTH_MEASURE_WITH_UNIT(1."), /calls its unit inches and gives it 1 mm/);
   await refused(mm.replaceAll(".MILLI.", ".MICRO."), /a unit Ivaldi does not read/);
+});
+
+test("a part goes with the corner of its outside box, after the turn, where it is asked to: turned about X, then Y, then Z", async () => {
+  const r = await openStep(await stepBytes([{ shape: block(5, 6, 7, 4, 2, 1) }]), "part.step"), round = (b: number[]) => b.map((x) => Math.round(x * 1e6) / 1e6 + 0);
+  assert.deepEqual(round(placeStep(r, {}).box), [5, 9, 6, 8, 7, 8]);
+  assert.deepEqual(round(placeStep(r, { at: [0, 0, 0] }).box), [0, 4, 0, 2, 0, 1]);
+  assert.deepEqual(round(placeStep(r, { turn: [90, 0, 0] }).box), [5, 9, -8, -7, 6, 8]); // about the file's own origin: its up goes to the front
+  for (let twice = 0; twice < 2; twice++) assert.deepEqual(round(placeStep(r, { turn: [90, 0, 0], at: [10, 20, 30] }).box), [10, 14, 20, 21, 30, 32]);
+  assert.deepEqual(round(placeStep(r, { turn: [90, 90, 0], at: [0, 0, 0] }).box), [0, 2, 0, 1, 0, 4]);
+  assert.deepEqual(round(placeStep(r, { turn: [0, 90, 90], at: [0, 0, 0] }).box), [0, 2, 0, 1, 0, 4]);
+  const { shapes, box } = placeStep(r, { turn: [0, 0, 30], at: [1, 1, 1] }), across = 4 * Math.cos(Math.PI / 6) + 2 * 0.5;
+  near(box[1] - box[0], across, 1e-6, "turned 30 degrees");
+  near(volumeOf(shapes[0]!), 8, 1e-9, "the same part");
+  // A round part's box is its real outside, however it is turned.
+  const [ball] = roundParts(), half = await openStep(await stepBytes([ball!]), "part.step"), tilted = placeStep(half, { turn: [90, 0, 45], at: [0, 0, 0] }).box;
+  near(tilted[5], 2, 0.001, "its height once turned");
 });
 
 test("a path in the file is not followed: it is counted, and the part is the same", async () => {

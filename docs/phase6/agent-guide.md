@@ -29,6 +29,8 @@ Commands
   plate       Add a plate, change one or take one out, with its holes, slots, notches and cut-outs, as the plate form on screen does.
   member      Add a tube, angle, channel or strap, change one or take one out, with its end cuts and mitres, or make a mitred tube frame round a rectangle.
   step        List the drawn steps, move one earlier or later, turn one off or on, or take one out.
+  open        Open a supplier's STEP file into a design as a bought part with its real shape, or a DXF as a sketch that can be edited.
+  bought      Move or turn a bought part, name it, or say what it weighs or is made of.
   check       Build a design and run every house-rule check: PASS, FAIL, N/A (with why) or SKIP, each with what it measured and expected.
   cutlist     The cut list: steel by member and cut, laser parts, straps, wood, hardware and the weight.
   parts       Part count, weight and overall size (X x Y x Z), then every part with its stock and weight.
@@ -55,6 +57,7 @@ Plates and tubes by typing them
   ivaldi member "Stand v1.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Claude --why "A side"   a mitred frame; writes Stand v2.json
   ivaldi plate "Stand v2.json" add "Top" stock="sheet 11ga" plane=top at=0,0,30 w=18 h=12 --hole 2,2,3/8 --by Claude --why "The top"
   ivaldi step "Stand v3.json" list                   the drawn steps; ivaldi step moves, turns off or takes out one
+  ivaldi open "Stand v3.json" "caster.step" at=0,0,0 --by Claude --why "The caster we buy"   a supplier's STEP as a bought part, or a DXF as a sketch
 
 Run "ivaldi help <command>" for one command in full.
 ```
@@ -247,6 +250,47 @@ Examples:
 ```text
 ivaldi step "Stand v3.json" list
 ivaldi step "Stand v3.json" off "Rail" --by Dave --why "Try it without the rail"
+```
+
+## ivaldi open
+
+Open a supplier's STEP file into a design as a bought part with its real shape, or a DXF as a sketch that can be edited.
+
+```text
+ivaldi open <design.json> <file.step|file.dxf> [name="..."] [unit=in|ft|mm|cm|m] [at=x,y,z] [turn=x,y,z] [weight=pounds | material="..."] [plane=front|top|side] --by "Name" --why "..." [--version v3] [--out file.json]
+```
+
+- It says the outside size in inches, the unit the file is drawn in, and what was left out, each kind counted. A file that names no unit is refused until you type unit=; one that names two is refused.
+- A STEP comes in as a bought part: one line with its count among the bought items, never cut and never in the laser files. at= is where the front left bottom corner of its outside box goes, after the turn; without it, the part is where the file has it. turn= is degrees about X, then Y, then Z: many suppliers draw with Y up, and turn=90,0,0 stands those up.
+- weight= is pounds each. material= works the weight out from the part's real volume (steel, aluminum, stainless steel, pine and the other woods). With neither, its weight is not known, and the total says so.
+- A DXF comes in as a sketch on plane= (front unless given) with its corner at at=. Lines, arcs, circles and polylines come in; text, hatches, splines and the rest are left out and counted.
+- A copy of the file is kept in the data folder under its fingerprint, and the design names it, so the first file may be deleted. Moving a design to another computer, take that copy along: without it the part is named as missing and nothing else changes.
+- At most 10 MB; a STEP of 3000 faces and 200 solids, a DXF of about 300 joined lines or 200 circles; and 10 seconds. A file that is over, broken, cut off or not what its name says is refused in plain words and nothing is written.
+- It records the new version in the job record with --by (who) and --why (the reason, in a few words); both are required.
+
+Examples:
+
+```text
+ivaldi open "Stand v1.json" "caster.step" name="Caster" turn=90,0,0 at=0,0,0 weight=2.5 --by Dave --why "The caster we buy"
+ivaldi open "Stand v2.json" "bracket.dxf" unit=mm plane=top --by Dave --why "The supplier's outline"
+```
+
+## ivaldi bought
+
+Move or turn a bought part, name it, or say what it weighs or is made of.
+
+```text
+ivaldi bought <design.json> change <name> [name="..."] [at=x,y,z] [turn=x,y,z] [weight=pounds | material="..."] --by "Name" --why "..." [--version v3] [--out file.json]
+```
+
+- It takes only what you give it. A weight takes the place of a material, and the other way round; none takes one off, such as weight=none.
+- A bought part comes in with ivaldi open. Turn it off or take it out with ivaldi step.
+- It records the new version in the job record with --by (who) and --why (the reason, in a few words); both are required.
+
+Example:
+
+```text
+ivaldi bought "Stand v2.json" change "Caster" weight=2.5 --by Dave --why "Weighed one"
 ```
 
 ## ivaldi check
