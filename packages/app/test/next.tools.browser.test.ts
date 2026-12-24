@@ -25,7 +25,7 @@ test("no button of the bar is silent: a tool works here, opens the old screen at
     }
   }
   for (const space of await p.locator(".ws button:not([aria-current])").all()) if (/later/.test((await space.textContent())!)) { await space.click(); assert.match((await p.locator(".nx .word").textContent())!, /comes later/); }
-  for (const id of ["undo", "redo", "ai", "job"]) { await use(p, id); assert.match((await p.locator(".nx .word").textContent())!, /comes later/, id); }
+  for (const id of ["undo", "redo", "ai"]) { await use(p, id); assert.match((await p.locator(".nx .word").textContent())!, /comes later/, id); }
   assert.deepEqual(await p.locator(".ends button").evaluateAll((all) => all.filter((b) => !(b as HTMLElement).innerText.trim()).length), 0, "no button at the top right is a bare icon");
   await who.close();
 });
@@ -39,7 +39,7 @@ test("a tool that has not moved yet opens the old screen at that tool, and one t
     return !(await p.locator(".app.next").count());
   };
   await openFile(p, "Plates only", [plate("Floor")]);
-  for (const [id, says] of [["extrude", /closed sketch first/], ["revolve", /closed sketch first/], ["hole", /solid first/], ["fillet", /solid first/], ["chamfer", /solid first/], ["shell", /solid first/], ["combine", /two solids/], ["unfold", /nothing to unfold/], ["shopfiles", /sav/i], ["renders", /sav/i]] as const) {
+  for (const [id, says] of [["revolve", /closed sketch first/], ["fillet", /solid first/], ["chamfer", /solid first/], ["shell", /solid first/], ["combine", /two solids/], ["unfold", /nothing to unfold/], ["shopfiles", /sav/i], ["renders", /sav/i]] as const) {
     assert.equal(await press(id), false, `${id} stays here`);
     assert.match((await p.locator(".nx .word").textContent())!, says, id);
   }
@@ -56,6 +56,6 @@ test("a tool that has not moved yet opens the old screen at that tool, and one t
     await p.locator(".nx .bar").waitFor();
     await frames(p);
   }
-  for (const id of ["plane", "line", "rect", "circle", "size", "extrude", "revolve", "fillet", "chamfer", "shell", "member", "plate", "section", "new"]) assert.ok(opened.includes(id), `${id} opened the old screen`);
+  for (const id of ["revolve", "fillet", "chamfer", "shell", "member", "plate", "section"]) assert.ok(opened.includes(id), `${id} opened the old screen`);
   await who.close();
 });

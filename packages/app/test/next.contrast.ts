@@ -6,10 +6,11 @@ import type { Page } from "playwright";
 import { frames } from "./next.page.ts";
 
 type Rgba = [number, number, number, number];
-interface Seen { kind: "word" | "icon" | "edge" | "ring" | "no ring"; what: string; c: Rgba; fill: Rgba | null; pts: [number, number][] }
+interface Seen { kind: "word" | "icon" | "line" | "edge" | "ring" | "no ring"; what: string; c: Rgba; fill: Rgba | null; pts: [number, number][] }
 
-const HIDE = `.app.next *, .app.next *::before, .app.next *::after, .app.next *::placeholder { color: transparent !important; caret-color: transparent !important; transition: none !important; outline-color: transparent !important; }
-.app.next .ic *, .app.next .cube path { stroke: transparent !important; } .app.next .cube text { fill: transparent !important; } .app.next kbd { color: transparent !important; }`;
+const HIDE = `.app.next *, .app.next *::before, .app.next *::after, .app.next *::placeholder, .app.next *::selection { color: transparent !important; caret-color: transparent !important; transition: none !important; outline-color: transparent !important; }
+.app.next .ic *, .app.next .cube path { stroke: transparent !important; } .app.next .cube text { fill: transparent !important; } .app.next kbd { color: transparent !important; }
+.app.next .over :is(path, rect, circle):not([class$="-case"]) { stroke: transparent !important; } .app.next .over :is(text, .arrow) { fill: transparent !important; }`;
 
 /** Every word, icon and control edge on the screen now, with its own colour and where it is. */
 const collect = (p: Page) => p.evaluate(() => {
@@ -52,12 +53,21 @@ const collect = (p: Page) => p.evaluate(() => {
   for (const e of root.querySelectorAll<HTMLInputElement>(".nx input")) {
     const r = e.getBoundingClientRect();
     if (!r.width || ["checkbox", "file"].includes(e.type)) continue;
-    const hint = !e.value && e.placeholder;
-    add("word", hint || e.value || "an empty box", getComputedStyle(e, hint ? "::placeholder" : null).color, e, grid({ left: r.left + 6, top: r.top + 6, width: r.width - 12, height: r.height - 12 }, e));
+    // The number in the box that has the keyboard is picked, and a picked one has a colour of its own.
+    const hint = !e.value && e.placeholder, picked = document.activeElement === e && e.selectionStart !== e.selectionEnd, w = picked ? Math.min(r.width - 12, e.value.length * 6) : r.width - 12;
+    add("word", hint || e.value || "an empty box", getComputedStyle(e, hint ? "::placeholder" : picked ? "::selection" : null).color, e, grid({ left: r.left + (r.width - w) / 2, top: r.top + (picked ? r.height / 2 - 4 : 6), width: w, height: picked ? 8 : r.height - 12 }, e));
   }
   for (const e of root.querySelectorAll<SVGGraphicsElement>(".nx .ic path, .nx .cube path")) {
     const r = e.getBoundingClientRect(), s = getComputedStyle(e), svg = e.closest("svg")!, b = e.closest("button, [role=button]");
     if ((r.width || r.height) && s.stroke !== "none") add("icon", `icon of ${b ? named(b) : named(svg) || svg.parentElement!.className}`, s.stroke, e, grid({ left: r.left, top: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) }, svg));
+  }
+  // The lines drawn over the part, along their length: a line that has a case round it is seen against that.
+  for (const e of root.querySelectorAll<SVGGeometryElement>(".nx .over :is(path, rect, circle)")) {
+    const s = getComputedStyle(e), name = e.getAttribute("class") ?? "";
+    if (s.stroke === "none" || parseFloat(s.strokeWidth) < 1 || /-case$|^hold$/.test(name) || e.closest(".grid")) continue;
+    const long = e.getTotalLength(), box = e.ownerSVGElement!.getBoundingClientRect(), pts = Array.from({ length: 25 }, (_, i) => { const q = e.getPointAtLength(long * (i + 0.5) / 25); return [q.x + box.left, q.y + box.top] as [number, number]; });
+    const boxes = [...root.querySelectorAll(".floats .spot > *, .floats .sz")].map((b) => b.getBoundingClientRect()), under = (x: number, y: number) => boxes.some((r) => x > r.left - 5 && x < r.right + 5 && y > r.top - 5 && y < r.bottom + 5); // a box and its ring
+    add("line", `line of ${name || e.parentElement!.getAttribute("class") || e.tagName}`, s.stroke, e, pts.filter(([x, y]) => inWindow(x, y) && !under(x, y) && !document.elementFromPoint(x, y)?.closest(".ui, .cube, .opts")), s.fill);
   }
   for (const e of root.querySelectorAll<HTMLElement>(".nx button, .nx input, .nx .btn, .nx .switch, .nx .groups")) {
     const r = e.getBoundingClientRect(), s = getComputedStyle(e), c = rgba(s.borderTopColor), x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -99,7 +109,8 @@ const judge = (p: Page, png: string, items: Seen[]) => p.evaluate(async ({ png, 
       return { got: Math.max(ratio(own, back), t.fill ? ratio(t.fill, back) : 0, t.fill ? ratio(own, t.fill) : 0), back };
     }).sort((a, b) => a.got - b.got);
     // Not the lowest spot of all, so one speck of a neighbour does not decide: the lowest tenth, and for an edge the middle.
-    const at = all[Math.floor(all.length * (t.kind === "edge" || t.kind === "ring" ? 0.5 : 0.1))]!;
+    // A line drawn over the part is crossed by others, so it too goes by the middle.
+    const at = all[Math.floor(all.length * (["edge", "ring", "line"].includes(t.kind) ? 0.5 : 0.1))]!;
     return { kind: t.kind, what: t.what, got: Math.round(at.got * 100) / 100, c: t.c.map((v) => Math.round(v * 100) / 100).join(), back: at.back.join() };
   });
 }, { png, items });

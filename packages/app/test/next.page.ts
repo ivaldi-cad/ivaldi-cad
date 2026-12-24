@@ -38,7 +38,7 @@ export const person = (o: BrowserContextOptions = {}) => browser.newContext({ vi
 /** Opens the app; the new screen unless told otherwise. */
 export async function open(who: BrowserContext, address = "?screen=new"): Promise<Page> {
   const p = await who.newPage();
-  p.setDefaultTimeout(20_000);
+  p.setDefaultTimeout(Number(process.env.WAIT ?? 20_000));
   p.on("pageerror", (e) => errors.push(String(e)));
   p.on("console", (m) => { if (m.type() === "error" && !/status of 400/.test(m.text())) errors.push(m.text()); });
   await p.addInitScript(() => localStorage.setItem("ivaldi.explodeUsed", "yes"));
@@ -98,6 +98,20 @@ export async function drag(p: Page, from: { x: number; y: number }, dx: number, 
   await frames(p);
 }
 export const near = (saw: number, want: number, off: number, what: string) => assert.ok(Math.abs(saw - want) <= off, `${what}: ${saw}, and ${want} was meant`);
+
+/** Every step of the timeline by name and by how it stands, once all of them are built and no tool is open. */
+export async function done(p: Page, n: number): Promise<string[]> {
+  await p.waitForFunction((n) => { const all = [...document.querySelectorAll<HTMLElement>(".rule [data-step]")]; return all.length === n && all.every((e) => e.dataset.state === "built") && !document.querySelector(".rule [data-making], .floats"); }, n);
+  await frames(p);
+  return p.locator(".rule [data-step]").evaluateAll((all) => all.map((e) => `${e.querySelector("b")!.textContent} ${e.querySelector(".mono")!.textContent}`));
+}
+/** The middle of what the windows leave clear, where the piece stands. */
+export async function middle(p: Page): Promise<{ x: number; y: number }> {
+  const bar = await box(p, ".bar"), rule = await box(p, ".rule"), tree = await box(p, '[data-pane="tree"]');
+  return { x: (tree.x + tree.width + bar.x + bar.width) / 2, y: (bar.y + bar.height + rule.y) / 2 };
+}
+/** A size box beside the part, by its name. */
+export const size = (p: Page, label: string) => p.locator(".floats").getByLabel(label, { exact: true });
 
 /** Nothing lies over anything else, runs out of the window, is cut off, or is written smaller than 13 pixels. */
 export async function tidy(p: Page, when: string): Promise<void> {

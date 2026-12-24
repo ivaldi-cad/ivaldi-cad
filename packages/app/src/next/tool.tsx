@@ -6,7 +6,7 @@ import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
 import { askSpot, drill, flat, HOLE, into, madeOf, moveHole, oneHole, others, outOf, sketchOf, snap, stop, touching, type Pull } from "./draw.ts";
 import { Icon } from "./icons.tsx";
-import { At, path, round, ruled, Size } from "./marks.tsx";
+import { At, Line, path, round, ruled, Size } from "./marks.tsx";
 import { along, at3, pixel, type Lens, type P2, type P3 } from "./page.ts";
 import { drag } from "./panes.tsx";
 import type { Screen } from "./screen.ts";
@@ -108,7 +108,7 @@ function HoleBox({ c, s, lens, step }: { c: Ctx; s: Screen; lens: Lens; step: Dr
   const done = () => (why ? s.say(notSize(text[why], why === "deep" ? ", or through" : ""), true) : keep());
   const X = ruled(px, [0, 0], [at[0], 0], [0, at[1] < 0 ? 1 : -1]), Y = ruled(px, [0, 0], [0, at[1]], [at[0] < 0 ? 1 : -1, 0]), D = round(px, at, d / 2);
   return <>
-    <svg class="over" aria-hidden="true"><path class="guide" d={`${path([px(at), px([at[0], 0])])}${path([px(at), px([0, at[1]])])}`} />{X.art}{Y.art}{D.art}</svg>
+    <svg class="over" aria-hidden="true"><Line class="guide" d={`${path([px(at), px([at[0], 0])])}${path([px(at), px([0, at[1]])])}`} />{X.art}{Y.art}{D.art}</svg>
     <div class="floats" role="group" aria-label="Hole">
       {([["x", "X", X.box, at[0]], ["y", "Y", Y.box, at[1]], ["d", "Size", D.box, d]] as const).map(([f, label, p, value], i) => <At p={p}><Size label={label} value={value} text={text[f]} first={!i} bad={wrong(f)} onText={type(f)} onKeep={done} /></At>)}
       <At p={[D.box[0] + BESIDE, D.box[1]]} class="opts">

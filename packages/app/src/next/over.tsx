@@ -1,7 +1,7 @@
 // What is drawn over the 3D view (step S3): it follows the camera, so it is all worked out again from the one answer the view
 // gives (page.ts). Only one thing is in the hands at a time; each has a file of its own. With nothing to show the view is not
 // followed at all, so turning a big piece costs nothing here.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
 import { flat, nearer, onFace, PLANES, planeSpan, startSketch, usersOf } from "./draw.ts";
@@ -22,7 +22,7 @@ const LABEL = { letter: 8.5, more: 10, high: 21, drop: 5 }; // CAD: pixels of th
  */
 function Planes({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const root = useRef<SVGSVGElement>(null), [hot, setHot] = useState<number | null>(null), v = c.viewer.current!, big = planeSpan(c), way = nearer(c), shape = s.doing?.kind === "plane" ? s.doing.shape : null;
-  useEffect(() => { root.current!.querySelector<SVGElement>("g")!.focus(); return () => c.hover([]); }, []);
+  useLayoutEffect(() => { root.current!.querySelector<SVGElement>("g")!.focus(); return () => c.hover([]); }, []);
   const take = (i: number) => { c.setFacing(false); startSketch(c, s, PLANES[i]!.on, shape); };
   const key = (e: KeyboardEvent, i: number) => {
     const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: 2, ArrowUp: 2 }[e.key];

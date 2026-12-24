@@ -1,6 +1,6 @@
 // A sketch being drawn (step S3): lines, rectangles and circles by hand on its own page, each size typed where it is measured.
 // The shapes are shapes.ts, what a change does to the design is draw.ts; this file is the hand, the boxes and the picture.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { At as Place } from "@gerarden-cad/core/sketch-tools";
 import type { Ctx } from "../state.tsx";
 import { change, flat, sketchOf, snap, tryTo, under } from "./draw.ts";
@@ -19,7 +19,7 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const doing = s.doing as Extract<Doing, { kind: "sketch" }>, k = sketchOf(c, doing.name), shape = doing.shape;
   const [from, setFrom] = useState<Place | null>(null), [tip, setTip] = useState<{ at: Place; p: P2 } | null>(null);
   const [text, setText] = useState<Record<string, string>>({}), on = doing.item, setOn = (item: string) => s.setDoing((d) => (d?.kind === "sketch" ? { ...d, item } : d));
-  useEffect(() => { setFrom(null); setText({}); }, [shape]);
+  useLayoutEffect(() => { setFrom(null); setText({}); }, [shape]); // before the first key can come
   useEffect(() => { if (!k) s.setDoing(null); }, [!k]); // taken back by "Undo changes"
   const latest = useRef({ move: (_: P2) => {}, press: (_: P2) => {} });
   // The left button draws; the others still move the view. The view's own picking sleeps, and the box being typed in keeps the keyboard.
@@ -127,7 +127,7 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
     <svg class="over" aria-hidden="true">
       <g class="grid">{squares(lens, page).map(([a, b]) => <path d={path([px(a), px(b)])} />)}</g>
       <path class="zero" d={`M${pt([zero[0], zero[1] - 2 * MARK])}V${zero[1]}H${zero[0] + 2 * MARK}`} />
-      {guides.map((o) => <path class="guide" d={path(o.pts.map(px), o.closed)} />)}
+      {guides.map((o) => <Line class="guide" d={path(o.pts.map(px), o.closed)} />)}
       {lines.map((o) => <Line class={`shape${o.closed ? " closed" : ""}${o.items.some((i) => loose.has(i)) ? " loose" : ""}`} d={path(o.pts.map(px), o.closed)} />)}
       {Object.values(k.points).map((p) => { const [x, y] = px(p); return <rect class="node" x={x - NODE} y={y - NODE} width={2 * NODE} height={2 * NODE} />; })}
       {start && e && <Line class="shape loose" d={hand ? path(hand.map(px), true) : shape === "circle" ? path(outlines({ ...k, points: { p1: start }, items: { o1: { circle: "p1", d: Math.max(2 * (e.p[0] - start[0]), 0) } } })[0]!.pts.map(px), true) : path([px(start), px(e.p)])} />}

@@ -21,7 +21,7 @@ export function ruled(px: See, a: P2, b: P2, out: P2) {
   const A = px(a), B = px(b), mid: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], M = px(mid), N = px([mid[0] + out[0], mid[1] + out[1]]), l = Math.hypot(N[0] - M[0], N[1] - M[1]) || 1, n: P2 = [(N[0] - M[0]) / l * OFF, (N[1] - M[1]) / l * OFF];
   const P: P2 = [A[0] + n[0], A[1] + n[1]], Q: P2 = [B[0] + n[0], B[1] + n[1]], long = Math.hypot(Q[0] - P[0], Q[1] - P[1]) || 1, u: P2 = [(Q[0] - P[0]) / long, (Q[1] - P[1]) / long];
   const head = (p: P2, g: 1 | -1) => path([p, [p[0] + g * u[0] * HEAD - u[1] * HEAD / 2, p[1] + g * u[1] * HEAD + u[0] * HEAD / 2], [p[0] + g * u[0] * HEAD + u[1] * HEAD / 2, p[1] + g * u[1] * HEAD - u[0] * HEAD / 2]], true);
-  return { box: [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2] as P2, art: <><path class="ext" d={`${path([A, P])}${path([B, Q])}`} /><Line class="dimline" d={path([P, Q])} /><path class="arrow" d={`${head(P, 1)}${head(Q, -1)}`} /></> };
+  return { box: [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2] as P2, art: <><Line class="ext" d={`${path([A, P])}${path([B, Q])}`} /><Line class="dimline" d={path([P, Q])} /><path class="arrow" d={`${head(P, 1)}${head(Q, -1)}`} /></> };
 }
 /** A circle's size, on a line out of it. */
 export function round(px: See, m: P2, r: number) {

@@ -410,8 +410,13 @@ export class Viewer {
     this.scene.environmentRotation.set(0, 0, side === "front" ? Math.PI : 0);
   }
 
+  /**
+   * On while the solid modeller works (the new screen, step S3): the view keeps what it shows until the answer is there, where
+   * it was empty for a moment and then set the camera anew. Another design is never held back.
+   */
+  waiting = false;
   show(items: Shown[], keepView = false, side: Side = "back"): void {
-    if (!this.ok) return;
+    if (!this.ok || (this.waiting && keepView)) return;
     this.face(side);
     for (const m of this.meshes.values()) { m.geometry.dispose(); m.userData.work.dispose(); m.userData.quick?.dispose(); }
     this.group.clear();
