@@ -169,7 +169,11 @@ export function pressTool(t: Tool, c: Ctx, s: Screen): void {
   const held = t.held?.(c, s);
   if (held) return s.say(held);
   // A tool that works on the model leaves the whole job for the model.
-  if (s.job && t.group !== "Look" && t.id !== "job") s.setJob(false);
+  if (s.job && t.group !== "Look" && t.id !== "job") {
+    s.setJob(false);
+    // The marker goes back first, and the tool then works on the piece as it stood (frame.tsx).
+    if (s.live.back) { s.live.then = t; return; }
+  }
   if (t.run) t.run(c, s);
   else if (t.old) s.go("old", t.old);
   else s.say(`${t.name} comes later. ${t.line}`);

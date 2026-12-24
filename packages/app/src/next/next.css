@@ -51,6 +51,7 @@ header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0
   p { margin: 0 0 10px; }
   .fine { font-size: 14px; color: var(--mute); }
   .warn { color: var(--fail); }
+  .back { font-weight: 600; color: var(--deep); }
   .ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
   .ic .acc { stroke: var(--acc); }
   kbd { font: 500 13px/1 var(--mono); color: var(--mute); }
@@ -197,7 +198,7 @@ header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0
   &:has(.job) { background: var(--jobbg); } &:has(.job) .view { clip-path: inset(var(--window, 0) round 12px); }
   .whole { position: absolute; inset: var(--top) var(--m) var(--m); display: grid; gap: 8px; grid-template: 60% minmax(0, 1fr) 92px / 41fr 35fr 24fr; }
   .tile { background: var(--solid); border: 1px solid var(--line); border-radius: 12px; padding: 0 14px 10px; pointer-events: auto; display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; } .tile .cap { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 10px 0 6px; flex: none; } .tile .note { font-size: 14px; color: var(--mute); white-space: nowrap; } .tile .scroll { flex: 1; min-height: 0; }
-  .t-model { background: none; pointer-events: none; } .t-model :is(h2, .note) { background: var(--pane); border-radius: 6px; padding: 1px 7px; margin-left: -7px; } .t-model .note:empty { display: none; } .t-laser { grid-area: 2 / 1 / 4 / 2; } .t-drawings { grid-area: 1 / 2; } .t-cuts { grid-area: 2 / 2 / 4 / 3; } .t-rules { grid-area: 1 / 3 / 3 / 4; } .t-strength { grid-area: 3 / 3; } .t-strength p { margin: 0; line-height: 1.25; }
+  .t-model { background: none; pointer-events: none; } .t-model :is(h2, .note) { background: var(--pane); border-radius: 6px; padding: 1px 7px; margin-left: -7px; } .t-model .note:empty { display: none; } .t-model .back { align-self: flex-start; background: var(--pane); border-radius: 6px; padding: 3px 7px; margin: 0 0 0 -7px; } .t-laser { grid-area: 2 / 1 / 4 / 2; } .t-drawings { grid-area: 1 / 2; } .t-cuts { grid-area: 2 / 2 / 4 / 3; } .t-rules { grid-area: 1 / 3 / 3 / 4; } .t-strength { grid-area: 3 / 3; } .t-strength p { margin: 0; line-height: 1.25; }
   .t-rules h3 { margin-top: 12px; } .sheets { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px 14px; } .sheets li > * { display: block; } .sheets span { font-size: 14px; color: var(--mute); } .sheet { width: 100%; height: 84px; } .sheet path { fill: var(--tint); stroke: var(--deep); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
   .names { list-style: none; margin: 0 0 6px; padding: 0; overflow-wrap: anywhere; } .end { display: flex; align-items: center; gap: 10px; padding-top: 8px; flex: none; } .end .soon { color: var(--soon); } .offer { margin: 4px 0 8px; }
 

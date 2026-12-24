@@ -8,6 +8,7 @@ import type { P2 } from "./page.ts";
 import { HOME, readKept, writeKept, type Kept, type Page, type PaneId, type Place } from "./keep.ts";
 import type { Shape } from "./shapes.ts";
 import type { Go } from "./switch.ts";
+import type { Tool } from "./tools.ts";
 
 const NOT_KEPT = "This browser did not keep that setting. It holds until you close the page.";
 const SAID_MS = 6000; // CAD: how long a said line stays, in milliseconds
@@ -36,12 +37,13 @@ export interface Hand { from: At | null; text: Record<string, string>; tip: { at
 export const EMPTY: Hand = { from: null, text: {}, tip: null };
 /**
  * What outlives this screen while the old one is open: the newest state of the app, for an answer or a click that comes later;
- * what the hands were on here; and a box of the old screen that only it can draw, which waits for the way back.
+ * what the hands were on here; a box of the old screen that only it can draw, which waits for the way back; and, while the
+ * Whole job is open, where the timeline's marker was, and the tool taken from the bar that waits for it.
  */
-export interface Live { c: Ctx; steps: Ctx["savedDrawn"]; doing: Doing | null; hand: Hand; aside: Ctx["preview"] }
+export interface Live { c: Ctx; steps: Ctx["savedDrawn"]; doing: Doing | null; hand: Hand; aside: Ctx["preview"]; back: { at: number; drawn: Ctx["drawn"] } | null; then: Tool | null }
 /** Kept by the app itself, over both screens. Another design has nothing in the hand; the same one, saved, goes on. */
 export function useLive(c: Ctx): Live {
-  const live = useRef<Live>({ c, steps: c.savedDrawn, doing: null, hand: EMPTY, aside: null }).current;
+  const live = useRef<Live>({ c, steps: c.savedDrawn, doing: null, hand: EMPTY, aside: null, back: null, then: null }).current;
   live.c = c;
   if (live.steps !== c.savedDrawn) {
     live.steps = c.savedDrawn;

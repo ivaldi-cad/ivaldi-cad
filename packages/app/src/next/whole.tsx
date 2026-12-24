@@ -44,10 +44,10 @@ export function Whole({ c, s }: { c: Ctx; s: Screen }) {
   /** How the files are made: from a saved version, by name. Without one it says what is missing. */
   const offer = !files && <div class="offer">{!saved ? <p class="fine">{c.shopWhy}.</p> : !c.form.by.trim() ? <p class="fine">Type your name under Open and save first: it goes on the files.</p>
     : <button disabled={asking} onClick={() => void make(saved)}>{asking ? "Making the files" : "Make the shop files"}</button>}{refusal && <p class="warn" role="alert">{refusal}</p>}</div>;
-  const tally = ruleTally(c);
+  const tally = ruleTally(c), back = s.live.back, working = c.currentSteps === undefined || c.modelled.pending;
   return (
     <div class="whole" role="group" aria-label="Whole job">
-      <Tile id="model" name="Model" note={c.solids.length ? "Pick a part to see its tools" : ""} />
+      <Tile id="model" name="Model" note={c.solids.length ? "Pick a part to see its tools" : ""}>{back && <p class="back" role="status">The timeline is rolled back to step {back.at}. {working ? "Working out the whole design." : "This is the whole design."}</p>}</Tile>
       <Tile id="laser" name="Laser" note={laser.length ? `${laser.reduce((n, x) => n + x.qty, 0)} cut from sheet` : ""}>
         <div class="scroll">{laser.length > 0 && <ul class="sheets">{laser.map((x) => { const p = sheets.get(x.ids[0]!); return <li>{p && "w" in p && <Outline p={p as never} />}<b>{x.where}</b><span class="mono">{x.sizeText}</span><span>{x.material}{x.qty > 1 ? `, ${x.qty} off` : ""}</span></li>; })}</ul>}
           {!laser.length && <p class="fine">Nothing in this design is cut from sheet yet.</p>}{solids && <p class="fine">{NO_SOLIDS}</p>}{list(/\.dxf$/i)}{laser.length > 0 && offer}</div>

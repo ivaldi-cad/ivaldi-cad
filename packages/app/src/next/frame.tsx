@@ -6,7 +6,7 @@ import type { Ctx } from "../state.tsx";
 import type { Viewer } from "../viewer.ts";
 import { Bar } from "./bar.tsx";
 import { Cube, type useTurn } from "./cube.tsx";
-import { comeBack, goAway, nameOf, stop } from "./draw.ts";
+import { comeBack, goAway, markerBack, nameOf, stop } from "./draw.ts";
 import { Files, Rescue } from "./files.tsx";
 import { Find, Help } from "./find.tsx";
 import { TABS, type Page } from "./keep.ts";
@@ -43,7 +43,7 @@ function Panel({ c, s, id }: { c: Ctx; s: Screen; id: Page }) {
   return (
     <Pane s={s} id="panel" name={id === "files" ? "Open and save" : TABS[id]} label="Window" onClose={() => s.set({ page: null })}>
       {id !== "files" && <div class="tabrow" role="group" aria-label="Lists">{(Object.keys(TABS) as (keyof typeof TABS)[]).map((k) => <button aria-pressed={k === id} onClick={() => s.set({ page: k })}>{TABS[k]}</button>)}</div>}
-      <div class="body">{id === "files" ? <Files c={c} s={s} /> : id === "cut" ? <Cut c={c} /> : id === "rules" ? <Rules c={c} /> : id === "checks" ? <Checks c={c} /> : id === "sizes" ? <Sizes c={c} s={s} /> : <Parts c={c} />}</div>
+      <div class="body">{id === "cut" && c.rolled !== undefined && <p class="back">The timeline is rolled back to step {c.rolled}. This counts the piece as it stands there, not the whole design.</p>}{id === "files" ? <Files c={c} s={s} /> : id === "cut" ? <Cut c={c} /> : id === "rules" ? <Rules c={c} /> : id === "checks" ? <Checks c={c} /> : id === "sizes" ? <Sizes c={c} s={s} /> : <Parts c={c} />}</div>
     </Pane>
   );
 }
@@ -102,6 +102,13 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
     comeBack(c, s);
     return () => { removeEventListener("resize", onSize); goAway(latest.current.c, latest.current.s); if (viewer.current) viewer.current.waiting = false; viewer.current?.setCover(null); viewer.current?.pageMouse(false); };
   }, []);
+
+  // The whole job is always the whole design: the marker steps aside while it is open, and goes back on leaving.
+  useLayoutEffect(() => {
+    if (!s.job) markerBack(c, s);
+    else if (c.rolled !== undefined) { s.live.back = { at: c.rolled, drawn: c.drawn }; c.setMarker(null); }
+  }, [s.job]);
+  useEffect(() => { const t = s.live.then; if (t && c.rolled !== undefined) { s.live.then = null; pressTool(t, c, s); } }, [c.rolled]);
 
   // Something picked elsewhere lets go of the face or the step that was picked before it.
   useLayoutEffect(() => {

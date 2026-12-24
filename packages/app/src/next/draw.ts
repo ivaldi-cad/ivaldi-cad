@@ -307,8 +307,15 @@ export function comeBack(c: Ctx, s: Screen): void {
   c.setPreview(null);
   s.say(`${c.preview.name} is half made in the old screen. It waits there.`);
 }
+/** The marker that stepped aside for the whole job goes back, unless the steps have changed since: an edit ends a roll back. */
+export function markerBack(c: Ctx, s: Screen): void {
+  const back = s.live.back;
+  s.live.back = null;
+  if (back && back.drawn === c.drawn) c.setMarker(back.at);
+}
 /** The old screen opens: a click in its view is its own, and its box that waited is there again. */
 export function goAway(c: Ctx, s: Screen): void {
+  markerBack(c, s);
   if (s.doing?.kind === "plane" || s.doing?.kind === "spot") c.setFacing(false);
   if (s.live.aside && !c.preview) c.openSolid(s.live.aside);
   s.live.aside = null;
