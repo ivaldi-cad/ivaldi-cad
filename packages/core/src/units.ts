@@ -49,7 +49,7 @@ export function decimal(inches: number): string {
 export function fractionWithDecimal(inches: number): string {
   const rounded = fraction(inches);
   const exact = decimal(inches);
-  return rounded === "?" || Number.isInteger(Number(exact) * 16) ? rounded : `${rounded} [${exact}]`;
+  return rounded === "?" || Number.isInteger(Number(exact) * 16) ? rounded : `${rounded} [${exact}]`; // CAD: sixteenths to the inch
 }
 
 /**
