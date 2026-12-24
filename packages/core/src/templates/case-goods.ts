@@ -1064,17 +1064,19 @@ export interface Own {
  */
 function clashFix(params: Record<string, unknown>, saved: readonly Override[], parts: readonly Part[], clashes: readonly Clash[], own?: Own): string {
   const { D, hutch, bays } = params as { D: number; hutch?: { d: number }; bays: { sink?: { y: number } }[] };
-  const tried = (d?: number, y?: number, bay?: number) => {
+  const built = (d?: number, y?: number, bay?: number) => {
     const moved = bays.map((b, i) => (i === bay ? { ...b, sink: { ...b.sink, y } } : b));
-    try { const c = make({ ...params, ...(hutch && { hutch: { ...hutch, d } }), bays: moved }, saved, own); return own?.judge(c.parts) ? undefined : c; } catch (e) { if (e instanceof Refusal) return undefined; throw e; }
+    try { return make({ ...params, ...(hutch && { hutch: { ...hutch, d } }), bays: moved }, saved, own); } catch (e) { if (e instanceof Refusal) return undefined; throw e; }
   };
+  const tried = (d?: number, y?: number, bay?: number) => { const c = built(d, y, bay); return c && !own?.judge(c.parts) ? c : undefined; };
   const known = new Map<string, boolean>(); // a finer search asks again for what a coarser one built
   /** Clear of everything, its saved moves still on their parts. bay: only that bay's sink is asked about. */
   const works = (d?: number, y?: number, bay?: number) => {
     const key = `${d} ${y} ${bay}`, had = known.get(key);
     if (had !== undefined) return had;
-    const c = tried(d, y, bay);
-    const ok = !!c && !c.clashes.some((x) => bay === undefined || x.bay === bay) && saved.every((o) => fits(c.parts, o) || !fits(parts, o));
+    // The template's own judge is the slow part, so it is asked last.
+    const c = built(d, y, bay);
+    const ok = !!c && !c.clashes.some((x) => bay === undefined || x.bay === bay) && saved.every((o) => fits(c.parts, o) || !fits(parts, o)) && !own?.judge(c.parts);
     known.set(key, ok);
     return ok;
   };

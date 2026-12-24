@@ -119,6 +119,15 @@ test("the advice for a shelf or a floor says what is still wrong once it is take
   assert.match(floor, /^The sink in bay 1 is 12" deep and would run into the floor under it.*That clears the floor, but still wrong: The LED strip under the top/, floor);
 });
 
+// Wide of the mark either way: 2.8 s before the ends came from the boxes, under 0.1 s since.
+test("a refusal on a cabinet with three sinks is answered inside a second (review of step 2.33)", () => {
+  const bay = { w: 26, door: { hinge: "L" }, sink: { ...SINK, y: 12 }, shelves: [28, 32, 36] };
+  const p: Design = { W: 92, D: 32, H: 44, back: "open", dividers: true, lights: { runs: "all", driver: { x: 3, y: 4, z: 40 }, switch: { x: 5, y: 4, z: 40 } }, bays: [bay, bay, bay] };
+  const from = performance.now();
+  assert.throws(() => cabinet.build(p), /The shelf at 36" would run into the sink in bay 3/);
+  assert.ok(performance.now() - from < 1000, `${Math.round(performance.now() - from)} ms`);
+});
+
 test("a sink so deep it reaches the floor is refused, with the case height and the sink depth that work (step 2.33)", () => {
   for (const [floor, up] of [["steel", "4"], ["plank", "4-3/4"]] as const) {
     const p = (H: number, h: number) => low({ H, floor }, { h });
