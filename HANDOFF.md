@@ -278,7 +278,9 @@ Allowed: MIT, BSD, Apache 2.0, ISC, and LGPL used as a separate library (OCCT). 
 
 ## 7. Phases
 
-Each phase ends with: tests green with **zero skips**, `STATUS.md` updated, a Fleet update, and one short message to Dave with screenshots and his questions in one batch.
+> History. `PLAN.md` is the only file that sets the order of work (24 Dec 2026).
+
+Each phase ends with: tests green with **zero skips**, `PLAN.md` updated, a Fleet update, and one short message to Dave with screenshots and his questions in one batch.
 
 | Phase | What | Done when |
 |---|---|---|

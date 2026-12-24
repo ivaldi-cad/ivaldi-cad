@@ -1,3 +1,5 @@
+> **History, not a plan. Do not work from this page.** `PLAN.md` is the only file that sets the order of work (Dave, 24 Dec 2026). The screen described here (look A, Workshop, the ribbon) is replaced and is not the target.
+
 # Ivaldi CAD work list
 
 The ordered queue of work toward the end result (`docs/END-RESULT.md`). Dave, 12 Dec 2026: "lets make sure we have a real
