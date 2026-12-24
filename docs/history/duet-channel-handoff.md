@@ -1,3 +1,5 @@
+> **History, not a plan. Do not work from this page.** `PLAN.md` is the only file that sets the order of work (Dave, 24 Dec 2026). The screen described here (look A, Workshop, the ribbon) is replaced and is not the target.
+
 # Ivaldi CAD: handoff to the Duet channel (11 Dec 2026)
 
 Claude Duet channels share one memory and read the rules message at the top of each channel first

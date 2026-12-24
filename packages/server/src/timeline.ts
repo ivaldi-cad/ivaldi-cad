@@ -30,7 +30,7 @@ export function stepWords(f: Feature): string {
     }
     case "loft": return "Loft between sections";
     case "sweep": return "Sweep along a path";
-    case "combine": return `Join ${f.tool}`;
+    case "combine": return f.mode === "cut" ? `Cut away ${f.tool}` : f.mode === "intersect" ? `Keep the overlap with ${f.tool}` : `Join ${f.tool}`;
     case "fillet": return `Round edges ${inches(f.r)}`;
     case "chamfer": return `Chamfer edges ${inches(f.d)}`;
     case "shell": return `Hollow out, wall ${inches(f.thickness)}`;

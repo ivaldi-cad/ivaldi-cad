@@ -74,7 +74,7 @@ test("Combine restores both bodies when suppressed or rolled back, then consumes
 });
 
 test("Combine refuses bad names and unsupported operations while walk retains the valid prefix", async () => {
-  for (const change of [{ tool: "Missing" }, { into: "S1" }, { tool: "Foot" }, { op: "cut" }, { op: undefined }, { keepTool: true }]) {
+  for (const change of [{ tool: "Missing" }, { into: "S1" }, { tool: "Foot" }, { op: "weld" }, { op: undefined }, { keepTool: true }]) {
     const invalid = design([...boxes(), { ...join, ...change }]);
     const r = await ask({ design: invalid });
     assert.equal(r.status, 400);
@@ -86,14 +86,39 @@ test("Combine refuses bad names and unsupported operations while walk retains th
   }
 });
 
-test("Combine refuses touching or separate boxes and skips later target edits", async () => {
-  for (const x of [2, 3]) {
-    const solids = await replay([...boxes(x), join, { ...foot, name: "Later", op: "cut", into: foot.name }]);
-    both(solids);
-    const steps = solids[0]!.steps;
-    assert.deepEqual(steps.map((s) => s.status), ["ok", "broken", "skipped"]);
-    assert.match(steps[1]!.message!, /positive volume/);
+test("Combine joins boxes that meet on a face: 9 + 9 = 18", async () => {
+  const solids = await replay([...boxes(2), join]);
+  assert.deepEqual(solids.map((s) => s.name), ["Foot"]);
+  assert.ok(Math.abs(solids[0]!.volume - 18) < 1e-6);
+});
+
+test("Combine refuses separate boxes and skips later target edits", async () => {
+  const solids = await replay([...boxes(3), join, { ...foot, name: "Later", op: "cut", into: foot.name }]);
+  both(solids);
+  const steps = solids[0]!.steps;
+  assert.deepEqual(steps.map((s) => s.status), ["ok", "broken", "skipped"]);
+  assert.match(steps[1]!.message!, /Pad does not touch the part along a face/);
+});
+
+test("Combine cuts and intersects, and each step says which in words", async () => {
+  // Each box is 2 x 3 x 1.5 = 9; they share 1 x 3 x 1.5 = 4.5, so either answer is 4.5 on its own side of x = 1.
+  for (const [op, words, box] of [["cut", "Cut away Pad", [0, 1]], ["intersect", "Keep the overlap with Pad", [1, 2]], ["join", "Join Pad", [0, 3]]] as const) {
+    const [solid, ...others] = await replay([...boxes(), { ...join, op }]);
+    assert.equal(others.length, 0);
+    assert.ok(Math.abs(solid!.volume - (op === "join" ? 13.5 : 4.5)) < 1e-6);
+    assert.deepEqual(solid!.box.slice(0, 2).map((n) => Math.round(n * 1e6) / 1e6), box);
+    assert.equal(solid!.steps.at(-1)!.words, words);
   }
+});
+
+test("a Combine that breaks leaves the other solids in view and does not block Save", async () => {
+  const drawn = [...boxes(3), { ...join, op: "cut" }, rectangle("S3", 10), { ...foot, name: "Other", sketch: "S3" }];
+  const solids = await replay(drawn);
+  assert.deepEqual(solids.map((s) => [s.name, s.mesh.indices.length > 0]), [["Foot", true], ["Pad", true], ["Other", true]]);
+  assert.match(solids[0]!.steps.at(-1)!.message!, /nothing would be taken out/);
+  const r = await ask({ from: { ...design([]), item: "Broken cut" }, drawn, params: {}, first: true, by: "Test", why: "Keep the work" }, "save");
+  const body = await r.json();
+  assert.equal(r.status, 200, body.refusal);
 });
 
 test("Combine cannot use the last good shape of a broken tool", async () => {
