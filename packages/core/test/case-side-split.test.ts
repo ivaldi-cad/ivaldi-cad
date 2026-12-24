@@ -1,5 +1,5 @@
 // Tall dressers' split sides (dressers-and-nightstands.md: "tall dressers use two stacked side panels per side (split at a mid
-// rail)"; the Day and showroom tall dresser prints draw it as a 2x2 side rail centred in the side opening with two equal
+// rail)"; earlier and showroom tall dresser prints draw it as a 2x2 side rail centred in the side opening with two equal
 // panels, 22-3/4 each in their 47-1/2). Dave's pick 5, provisional, 9 Dec night: build the mid rail from the drawing, an
 // option that is off unless the design asks for it (prep question 11a).
 import { test } from "node:test";
