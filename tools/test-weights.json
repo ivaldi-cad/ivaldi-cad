@@ -85,6 +85,7 @@
  "packages/core/test/profile.test.ts": 1,
  "packages/core/test/rules-gerarden.test.ts": 1,
  "packages/core/test/rules-load.test.ts": 1,
+ "packages/core/test/rules-words.test.ts": 4,
  "packages/core/test/safe-name.test.ts": 1,
  "packages/core/test/sizes.test.ts": 1,
  "packages/core/test/sketch-face.test.ts": 1,
