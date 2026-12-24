@@ -36,10 +36,17 @@ export interface FlangeGeom {
   readonly d: number;
   readonly relief: boolean;
 }
-export interface Corner { readonly after: Edge; readonly cs: number; readonly cn: number }
+export interface Corner { readonly after: Edge; readonly cs: number; readonly cn: number; readonly r: number }
 export interface SheetGeom { readonly row: BendRow; readonly plate: Plate; readonly flanges: readonly FlangeGeom[]; readonly corners: readonly Corner[] }
 
 const fin = (x: unknown, what: string): number => { if (typeof x !== "number" || !Number.isFinite(x)) throw new Refusal(`${what} must be a number.`); return x; };
+
+/** A least distance as a message says it: four places, rounded up, so the number read is never itself refused. */
+function up(v: number): number {
+  let k = Math.ceil(v * 1e4); // CAD: four decimals
+  if (k / 1e4 < v) k++; // CAD: four decimals
+  return k / 1e4; // CAD: four decimals
+}
 
 /** Works out every flange of a plate, or refuses in plain words. */
 export function sheetGeom(row: BendRow, plate: Plate, flanges: readonly Flange[]): SheetGeom {
@@ -55,15 +62,15 @@ export function sheetGeom(row: BendRow, plate: Plate, flanges: readonly Flange[]
     if (!(angle >= 1 && angle <= MAX_ANGLE)) throw new Refusal(`${who}'s angle must be 1 to ${MAX_ANGLE} degrees, not ${angle}.`);
     if (f.way !== "up" && f.way !== "down") throw new Refusal(`${who} bends "up" or "down".`);
     const setback = outsideSetback(row, angle), allowance = bendAllowance(row, angle), deduction = bendDeduction(row, angle);
-    if (!(height > setback)) throw new Refusal(`${who} is ${height} in high, which does not clear its own bend: it must be over ${+setback.toFixed(4)} in.`); // CAD: geometry index and bound arithmetic, no shop numbers
+    if (!(height > setback)) throw new Refusal(`${who} is ${height} in high, which does not clear its own bend: it must be over ${up(setback)} in.`); // CAD: geometry index and bound arithmetic, no shop numbers
     const from = fin(f.from ?? 0, `${who}'s "from"`), to = fin(f.to ?? 0, `${who}'s "to"`);
     const len = edgeLength(plate, f.edge);
     if (from < 0 || to < 0 || from + to >= len) throw new Refusal(`${who} would be shorter than 0: it stops ${from} and ${to} in short of an edge ${len} in long.`);
-    for (const [end, v] of [["from", from], ["to", to]] as const) if (v > 0 && v < rel) throw new Refusal(`${who} stops ${v} in short at its "${end}" end, which is less than the ${+rel.toFixed(4)} in bend relief that needs: stop 0 or at least ${+rel.toFixed(4)} in short.`); // CAD: geometry index and bound arithmetic, no shop numbers
+    for (const [end, v] of [["from", from], ["to", to]] as const) if (v > 0 && v < rel) throw new Refusal(`${who} stops ${v} in short at its "${end}" end, which is less than the ${up(rel)} in bend relief that needs: stop 0 or at least ${up(rel)} in short.`); // CAD: geometry index and bound arithmetic, no shop numbers
     const grow = height - deduction;
     if (!(grow > 0)) throw new Refusal(`${who} is ${height} in high but its bend uses ${+deduction.toFixed(4)} in of it, so the flat would not reach past the plate's edge: make it taller.`); // CAD: geometry index and bound arithmetic, no shop numbers
     const across = f.edge === "bottom" || f.edge === "top" ? plate.h : plate.w;
-    if ((from > 0 || to > 0) && setback + rel >= across) throw new Refusal(`${who} stops short, and its bend relief reaches ${+(setback + rel).toFixed(4)} in into a plate only ${across} in across: make the flange full length or the plate wider.`); // CAD: geometry index and bound arithmetic, no shop numbers
+    if ((from > 0 || to > 0) && setback + rel >= across) throw new Refusal(`${who} stops short, and its bend relief reaches ${up(setback + rel)} in into a plate only ${across} in across: make the flange full length or the plate wider.`); // CAD: geometry index and bound arithmetic, no shop numbers
     return { flange: f, a: from, b: len - to, setback, allowance, deduction, grow, d: setback - allowance / 2, relief: from > 0 || to > 0 };
   });
   // A corner where two flanges both run to it gets a round relief where their bend lines cross; each flange then starts
@@ -75,37 +82,64 @@ export function sheetGeom(row: BendRow, plate: Plate, flanges: readonly Flange[]
     const across = e === "bottom" || e === "top" ? plate.h : plate.w;
     const need = g.setback + (g.relief ? rel : 0) + (o ? o.setback + (o.relief ? rel : 0) : 0); // a relief's width counts only for a flange that has reliefs
     // shortcut: on a plate under about a quarter inch across, a corner relief arc can still meet a partial flange's slot; refuse such plates by eye, check the arcs against the slots if thin parts matter.
-    if (need >= across) throw new Refusal(`The ${e} flange${o ? ` and the ${o.flange.edge} flange` : ""} need a plate over ${+need.toFixed(4)} in across for their bends and reliefs, and this one is ${across} in.`); // CAD: geometry index and bound arithmetic, no shop numbers
+    if (need >= across) throw new Refusal(`The ${e} flange${o ? ` and the ${o.flange.edge} flange` : ""} need a plate over ${up(need)} in across for their bends and reliefs, and this one is ${across} in.`); // CAD: geometry index and bound arithmetic, no shop numbers
   }
+  const rr = row.inside_r + row.t;
+  // How far a flange must stop from a corner to clear the one that runs to it: that bend and its relief, or as far as a lip past 90 degrees leans back.
+  const clear = (run: Raw) => up(Math.max(run.setback + rel, leans({ row, plate, flanges: [run], corners: [] }, run)));
+  // Whether stopping that far short at that end leaves any flange.
+  const fits = (s: Raw, run: Raw, end: "from" | "to") => clear(run) + (s.flange[end === "to" ? "from" : "to"] ?? 0) < edgeLength(plate, s.flange.edge);
   EDGES.forEach((e, i) => {
     const p = raw.find((g) => g.flange.edge === e), q = raw.find((g) => g.flange.edge === EDGES[(i + 1) % 4]); // CAD: geometry index and bound arithmetic, no shop numbers
     if (!p || !q) return;
-    const pShort = L(e) - p.b, qShort = q.a;
+    // The typed stop: the run's end worked back from the edge's length can read a hair under it.
+    const pShort = Math.max(L(e) - p.b, p.flange.to ?? 0), qShort = q.a;
     // Both stop short of the same corner: their relief slots must not cross (each slot is one relief wide, a setback and a relief deep).
     if (pShort > 0 && qShort > 0 && pShort - rel < q.setback + rel && qShort - rel < p.setback + rel) throw new Refusal(`The ${e} and ${q.flange.edge} flanges both stop short of their shared corner (${+pShort.toFixed(4)} and ${+qShort.toFixed(4)} in) and their bend reliefs would cross: stop one of them further back, or run one to the corner.`); // CAD: geometry index and bound arithmetic, no shop numbers
     for (const [stop, run, short, name] of [[p, q, pShort, "end"], [q, p, qShort, "start"]] as const) {
       if (short > 0 && (name === "end" ? q.a === 0 : p.b === L(e)) && short < run.setback + rel) {
-        throw new Refusal(`The ${stop.flange.edge} flange stops ${+short.toFixed(4)} in short of a corner where the ${run.flange.edge} flange runs full, but that bend starts ${+run.setback.toFixed(4)} in in and needs ${+rel.toFixed(4)} in relief: stop at least ${+(run.setback + rel).toFixed(4)} in short.`); // CAD: geometry index and bound arithmetic, no shop numbers
+        throw new Refusal(`The ${stop.flange.edge} flange stops ${+short.toFixed(4)} in short of a corner where the ${run.flange.edge} flange runs full, but that bend starts ${+run.setback.toFixed(4)} in in and needs ${+rel.toFixed(4)} in relief: ${fits(stop, run, name === "end" ? "to" : "from") ? `stop at least ${clear(run)} in short` : `the edge is too short to stop far enough, so run it to the corner or make the ${run.flange.edge} flange 90 degrees or less, or lower`}.`); // CAD: geometry index and bound arithmetic, no shop numbers
       }
     }
+    if ((pShort > 0 || qShort > 0) && clash({ row, plate, flanges: [p, q], corners: [] }, p, q)) {
+      const [stop, run, end] = pShort > 0 ? [p, q, "to"] as const : [q, p, "from"] as const;
+      const ask = fits(stop, run, end) ? `stop the ${stop.flange.edge} flange at least ${clear(run)} in short at its "${end}" end, or ` : "";
+      throw new Refusal(`The ${e} and ${q.flange.edge} flanges lean back into each other past their shared corner: ${ask}make one of them 90 degrees or less, or lower.`);
+    }
   });
-  const rr = row.inside_r + row.t, out = raw.map((g) => ({ ...g }));
+  const out = raw.map((g) => ({ ...g }));
   const corners: Corner[] = [];
   const by = new Map(out.map((g) => [g.flange.edge, g]));
   EDGES.forEach((e, i) => {
     const p = by.get(e), q = by.get(EDGES[(i + 1) % 4]!); // CAD: geometry index and bound arithmetic, no shop numbers
     if (!p || !q || p.b !== edgeLength(plate, e) || q.a !== 0) return;
-    // Along edge x's line, back from the corner to where the relief circle meets it: the other flange's d plus the chord.
-    const reach = (x: FlangeGeom, y: FlangeGeom) => { const c = rr * rr - x.d * x.d; if (c <= 0) throw new Refusal("A corner relief does not fit this bend; add a row with a smaller radius."); return y.d + Math.sqrt(c); };
-    (p as { b: number }).b = edgeLength(plate, e) - reach(p, q); // the circle meets each edge line at the other flange's d plus a chord
-    (q as { a: number }).a = reach(q, p);
-    corners.push({ after: e, cs: p.d, cn: -q.d }); // centre in the next edge's frame
+    // The two flanges with a relief of radius r: along edge x's line, back from the corner to where the circle meets it is the other flange's d plus a chord.
+    const cut = (r: number) => {
+      const reach = (x: Raw, y: Raw) => y.d + Math.sqrt(r * r - x.d * x.d);
+      const pc = { ...p, b: edgeLength(plate, e) - reach(p, q) }, qc = { ...q, a: reach(q, p) };
+      const corner: Corner = { after: e, cs: p.d, cn: -q.d, r }; // centre in the next edge's frame
+      return { pc, qc, corner, hit: clash({ row, plate, flanges: [pc, qc], corners: [corner] }, pc, qc) };
+    };
+    let c = rr > Math.max(p.d, q.d) ? cut(rr) : undefined;
+    if (!c || c.hit) {
+      // Past 90 degrees that circle can stop short of where the two bends' start lines cross, so make it reach there.
+      const need = (x: Raw, y: Raw) => Math.hypot(Math.max(x.d, x.allowance / 2), y.allowance / 2); // CAD: half the bend
+      c = cut(Math.max(rr, need(p, q), need(q, p)));
+    }
+    if (c.hit) {
+      const can = ([[p, q, "to"], [q, p, "from"]] as const).find(([s, r, end]) => fits(s, r, end));
+      const stop = can ? `stop the ${can[0].flange.edge} flange at least ${clear(can[1])} in short at its "${can[2]}" end, or ` : "";
+      throw new Refusal(`The ${e} flange at ${p.flange.angle} degrees and the ${q.flange.edge} flange at ${q.flange.angle} degrees lean back into each other at their corner: ${stop}make one of them 90 degrees or less, or lower.`);
+    }
+    (p as { b: number }).b = c.pc.b;
+    (q as { a: number }).a = c.qc.a;
+    corners.push(c.corner);
   });
   // Each corner relief takes a radius off the flange's bend line at that end; the line must have length left.
   for (const g of out) {
     const i = EDGES.indexOf(g.flange.edge);
     const cs = corners.find((c) => c.after === EDGES[(i + 3) % 4]), ce = corners.find((c) => c.after === g.flange.edge); // CAD: geometry index and bound arithmetic, no shop numbers
-    const lo = cs ? cs.cs + rr : g.a, hi = ce ? edgeLength(plate, g.flange.edge) + ce.cn - rr : g.b;
+    const lo = cs ? cs.cs + cs.r : g.a, hi = ce ? edgeLength(plate, g.flange.edge) + ce.cn - ce.r : g.b;
     if (!(g.b - g.a > 0) || !(hi - lo > 0)) throw new Refusal(`The ${g.flange.edge} flange has nothing left between its corner reliefs: the edge is too short for them.`);
   }
   return { row, plate, flanges: out, corners };
@@ -119,12 +153,54 @@ function section(g: SheetGeom, f: FlangeGeom, th: number, r: number, leg = 0): [
   return [-f.setback + r * Math.sin(th) + leg * Math.cos(th), f.flange.way === "up" ? z : t - z];
 }
 
+type Raw = FlangeGeom;
+type Pt = readonly [number, number]; // how far in from the flange's edge, and z
+
+/** A flange's cross-section in thin slices, along the flat from the bend's start to the leg's end. */
+function slices(g: SheetGeom, f: FlangeGeom): { readonly n: readonly [number, number]; readonly face: readonly Pt[] }[] {
+  const A = rad(f.flange.angle), al = f.allowance, t = g.row.t, R = g.row.inside_r;
+  const us = Array.from({ length: 97 }, (_, k) => (al * k) / 96); // CAD: under a degree and a half a slice
+  if (al < f.setback) us.push(f.setback); // where the flat passes the edge
+  us.push(al + f.flange.height - f.setback);
+  const at = (u: number, r: number): Pt => { const [n, z] = section(g, f, A * Math.min(1, u / al), r, Math.max(0, u - al)); return [-n, z]; };
+  return us.slice(1).map((v, k) => { const u = us[k]!; return { n: [u - f.setback, v - f.setback] as const, face: [at(u, R), at(u, R + t), at(v, R + t), at(v, R)] }; });
+}
+
+/** How far in from its edge a flange reaches at most. */
+const leans = (g: SheetGeom, f: FlangeGeom): number => Math.max(...slices(g, f).flatMap((s) => s.face.map((p) => p[0])));
+
+/** The z range of the part of a slice that lies further in than `lim`. */
+function beyond(face: readonly Pt[], lim: number): [number, number] | undefined {
+  let lo = Infinity, hi = -Infinity;
+  face.forEach((a, i) => {
+    const b = face[(i + 1) % face.length]!;
+    const seen = a[0] >= lim ? [a[1]] : [];
+    if ((a[0] - lim) * (b[0] - lim) < 0) seen.push(a[1] + ((b[1] - a[1]) * (lim - a[0])) / (b[0] - a[0]));
+    for (const z of seen) { lo = Math.min(lo, z); hi = Math.max(hi, z); }
+  });
+  return lo <= hi ? [lo, hi] : undefined;
+}
+
+/**
+ * Whether two flanges at one corner claim the same steel: p ends at it, q starts at it. A point is in both where, at one
+ * height, p reaches further in than q's run stops from the corner and q reaches further in than p's does.
+ */
+function clash(g: SheetGeom, p: FlangeGeom, q: FlangeGeom): boolean {
+  const L = edgeLength(g.plate, p.flange.edge), touch = 1e-7; // CAD: in, faces that only touch share no steel
+  const a = slices(g, p).map((s) => ({ face: s.face, stop: L - Math.max(run(g, p, s.n[0])[1], run(g, p, s.n[1])[1]) }));
+  const b = slices(g, q).map((s) => ({ face: s.face, stop: Math.min(run(g, q, s.n[0])[0], run(g, q, s.n[1])[0]) }));
+  return a.some((x) => b.some((y) => {
+    const u = beyond(x.face, y.stop + touch), v = u && beyond(y.face, x.stop + touch);
+    return !!v && Math.min(u![1], v[1]) - Math.max(u![0], v[0]) > touch;
+  }));
+}
+
 /** Where a flange runs along its edge at place n in the flat: a corner relief is a circle cut there, so near a corner it changes round the bend. */
 function run(g: SheetGeom, f: FlangeGeom, n: number): [number, number] {
   const e = f.flange.edge, i = EDGES.indexOf(e), L = edgeLength(g.plate, e);
   const start = g.corners.find((c) => c.after === EDGES[(i + 3) % 4]), end = g.corners.find((c) => c.after === e); // CAD: geometry index and bound arithmetic, no shop numbers
-  const chord = Math.sqrt(Math.max(0, (g.row.inside_r + g.row.t) ** 2 - (n + f.d) ** 2));
-  return [start && n < 0 ? start.cs + chord : f.a, end && n < 0 ? L + end.cn - chord : f.b];
+  const chord = (c: Corner) => Math.sqrt(Math.max(0, c.r ** 2 - (n + f.d) ** 2));
+  return [start && n < 0 ? start.cs + chord(start) : f.a, end && n < 0 ? L + end.cn - chord(end) : f.b];
 }
 
 /**
@@ -230,14 +306,14 @@ export function foldedSteel(g: SheetGeom): FoldedSteel {
     const plain = edgePoint(g.plate, e, pull(p, "to"), -pull(q, "from"));
     const corner = g.corners.find((c) => c.after === before), c = corner && edgePoint(g.plate, e, corner.cs, corner.cn);
     // Past 90 degrees a relief circle can stop short of the flat's corner; then it cuts only into the two bends.
-    if (c && Math.hypot(plain[0] - c[0], plain[1] - c[1]) < r) {
+    if (c && Math.hypot(plain[0] - c[0], plain[1] - c[1]) < corner!.r) {
       // Clockwise round the relief, from where it meets the last bend's start line to where it meets this one's.
       const a = edgePoint(g.plate, before, run(g, p!, -p!.setback)[1], -p!.setback), b = edgePoint(g.plate, e, run(g, q!, -q!.setback)[0], -q!.setback);
       const from = Math.atan2(a[1] - c[1], a[0] - c[0]), sweep = (from - Math.atan2(b[1] - c[1], b[0] - c[0]) + 2 * Math.PI) % (2 * Math.PI); // CAD: a full turn
-      const steps = Math.ceil(sweep / chordAngle(r));
+      const cr = corner!.r, steps = Math.ceil(sweep / chordAngle(cr));
       for (let k = 0; k <= steps; k++) {
         const th = from - (sweep * k) / steps;
-        flat.push([c[0] + r * Math.cos(th), c[1] + r * Math.sin(th)]);
+        flat.push([c[0] + cr * Math.cos(th), c[1] + cr * Math.sin(th)]);
       }
     } else flat.push(plain);
     if (!q) return;
