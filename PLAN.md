@@ -17,8 +17,8 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 ## How to start a step
 
 1. Take the first ready step in your lane (`node tools/roadmap.mjs --ready` lists them). Read its milestone too: the notes there are part of the step.
-2. Work on your own branch from `main` in your own folder, `lead/<step>`. Touch only the files the step names. Need a line in a file another lane owns? Ask the lead, who passes it to that owner.
-3. Read `CLAUDE.md`. On our server, `. /home/orca/.cache/ivaldi-ci-env/env.sh` sets the right Node, and `npm ci` installs what the lockfile names. The website steps live in their own private repo, `SafetyDav3/bed-configurator`, with its rules in its README.
+2. Work on your own branch from `main` in your own folder, `lead/<step>`. Touch only the files the step names. Need a line in a file another lane owns? Ask the lead, who passes it to that owner. A command also adds its one line to `packages/cli/src/index.ts`, `packages/cli/src/guide.ts` and `packages/mcp/src/tools.ts`; those lines go through the Commands lane.
+3. Read `CLAUDE.md`. On our server, `. /home/orca/.cache/ivaldi-ci-env/env.sh` sets the right Node, and `npm ci` installs what the lockfile names. The website steps live in their own private repo, `SafetyDav3/bed-configurator`, with its rules in its README. There, the pull request goes in that repo with its own tests green, and a second small one here sets the State.
 4. Write the test that proves the step first, and see it fail. Then the smallest change that passes it.
 5. On our server run only the test files you touched, with `heavy` in front of anything that opens a browser or builds the app (`heavy node --test <file>`). Never run `npm test` there. Push a draft pull request and GitHub runs everything in 12 jobs.
 6. In the same pull request, set the step's **State**, tick its jobs, and run `node tools/roadmap.mjs`. Change nothing else in this file; send the lead your choices for `DECISIONS.md`.
@@ -43,7 +43,7 @@ Up to four builders at once, one per lane, and only on ready work. Steps in a la
 
 | Lane | Order | Who |
 | --- | --- | --- |
-| Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.8, 5.3, 2.9g, 2.13, 2.15, 2.3, 2.4, 2.7, 3.1, 3.2 | a builder |
+| Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.8, 5.3, 2.9g, 2.13, 2.15, 2.4a, 3.1a, 2.3a, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.2 | a builder |
 | Pilot | P2, P3, P4, P5, P6 | a builder |
 | Commands | 2.10, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
 | Engine | 2.14, 4.1, 2.9f, 4.6, L1, L2, 4.8 | a builder |
@@ -173,18 +173,18 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 
 - **State:** to do
 - **When done:** The site runs on our server and cannot give away a cost or a shop file.
-- **Proof:** The leak test fails on a planted cost, rate, margin, cut list, drawing or laser file, and passes on the real site. A second test fails if a page collects a field with no written reason or loads anything from another site.
+- **Proof:** The leak test fails on a planted cost, rate, margin, cut list, drawing or laser file, and passes on a placeholder page. P4 runs it again on the real one. A second test fails if a page collects a field with no written reason or loads anything from another site.
 - **Size:** small
 - **Waits for:** P2
 - **Lane:** Pilot
-- **Files:** the pilot repo: `server/`, `test/`
+- **Files:** the pilot repo: `server/`, `test/`, new `fields.json`, `README.md`
 - **Builds:** Security Auditor
 - **Checks:** Tester
 - **From:** Dave, 24 Dec 2026
 - **Jobs:**
-  - [ ] The leak test and the list of allowed fields, both failing on planted mistakes
-  - [ ] The small server: serves the page, passes settings to the endpoint, keeps the secret on our side
-  - [ ] Start it with one command; it listens on Tailscale only
+  - [ ] The leak test and the list of allowed fields, both failing on planted mistakes. The list is `fields.json`: each field, one line on why we need it
+  - [ ] The small server: serves the page, passes settings to the P2 endpoint (port 5179, this computer only). The endpoint key comes from the setting `IVALDI_BEDS_KEY`, read from a file outside the repo, and never reaches the browser
+  - [ ] `npm start` runs it on port 5180, on the Tailscale address only; it refuses to start on a public one. Write how in the README
 
 #### P4 The customer's page
 
@@ -385,7 +385,7 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - **Size:** medium
 - **Waits for:** 2.8c
 - **Lane:** Solids
-- **Files:** `tools/shop-files.ts`, `packages/shop/src`, `packages/drawings/src/shopset.ts`
+- **Files:** `tools/shop-files.ts`, `packages/shop/src`, `packages/drawings/src/shopset.ts`, `packages/app/src/shop.tsx` (one line: what a file type cannot show)
 - **Builds:** Worker
 - **Checks:** Tester
 - **From:** Dave, testing, 24 Dec 2026
@@ -432,7 +432,7 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - **Size:** medium
 - **Waits for:** 2.8d
 - **Lane:** Solids
-- **Files:** `packages/server/src/solids.ts`, `packages/server/src/journal.ts`, `packages/cli/src/index.ts`
+- **Files:** `packages/server/src/solids.ts`, `packages/server/src/journal.ts`, `packages/cli/src/index.ts`, `packages/app/src/state.tsx`
 - **Builds:** Worker
 - **Checks:** Tester
 - **From:** found while building 2.1
@@ -509,54 +509,104 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
   - [ ] Instructions in, using the same commands
   - [ ] Shop files out, on our side only
 
-#### 2.3 Pattern and mirror whole features and parts
+#### 2.3a Pattern and mirror by command
 
 - **State:** to do
-- **When done:** You repeat a feature or a part in a row or a circle, or mirror it.
-- **Proof:** A test per pattern with a hand-worked volume, a browser test, and the same result by command. Today only holes can.
+- **When done:** You, or an AI, repeat a feature or a part in a row or a circle, or mirror it, by typing it.
+- **Proof:** A test per pattern with a hand-worked volume, saved and reopened. Change the count from 4 to 6 and the volume and the cut list follow.
 - **Size:** medium
-- **Waits for:** 2.8e, S4
+- **Waits for:** 2.8e
 - **Lane:** Solids
-- **Files:** `packages/brep/src/features.ts`, `packages/core/src/drawn.ts`
+- **Files:** `packages/brep/src/features.ts`, `packages/core/src/drawn.ts`, `packages/core/src/cutlist.ts`, `packages/cli/src/solid-commands.ts`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** split from 2.3: the engine half does not need the new screen, found by the outside reader of this page
+- **Jobs:**
+  - [ ] Features: the engine already copies and mirrors an extrude and a revolve (`copiesOf` in `features.ts`), but a saved design can only do it for holes. Let the saved step carry it. A pattern is one step in the timeline with a count and a spacing, never loose copies
+  - [ ] Whole parts: each copy counts on the cut list. A mirrored part is its own line, marked mirrored, unless it is the same both ways round
+  - [ ] The commands, and the same through the connector
+
+#### 2.3 Pattern and mirror on screen
+
+- **State:** to do
+- **When done:** You repeat a feature or a part in a row or a circle, or mirror it, and see it as you type.
+- **Proof:** Browser test: a row of holes, a circle of holes and a mirrored part, each changed after, saved and reopened. Same weight and cut list as 2.3a.
+- **Size:** small
+- **Waits for:** 2.3a, S4
+- **Lane:** Solids
+- **Files:** new `packages/app/src/next/pattern.tsx`, new `packages/app/test/next.pattern.browser.test.ts`
 - **Builds:** Worker
 - **Checks:** Tester
 - **From:** Dave's roadmap, 23 Dec 2026
 - **Jobs:**
-  - [ ] The engine: a row, a circle and a mirror of features
-  - [ ] The same for whole parts, counted on the cut list
-  - [ ] On the new screen and by command
+  - [ ] One tool with three kinds: row, circle, mirror
 
-#### 2.4 Open a STEP or DXF file
+#### 2.4a Open a STEP or DXF file by command
 
 - **State:** to do
-- **When done:** You open a supplier's part and use it in your design.
-- **Proof:** A supplier STEP and a DXF open, show their size and save with the design, on screen and by command.
+- **When done:** You, or an AI, bring a supplier's part into a design by typing it.
+- **Proof:** A STEP and a DXF open, show their size and what was skipped, and save and reopen with the design after the first file is deleted. The test files are ones we write ourselves with our own exporter, a part with known sizes in inches and one in millimetres, so nothing of a supplier goes in this public repo. The Tester also tries two real supplier files kept off the repo.
 - **Size:** medium
-- **Waits for:** S4
+- **Waits for:** 2.8b
 - **Lane:** Solids
-- **Files:** `packages/brep/src/dxf-in.ts`, new `packages/brep/src/step-in.ts`, `packages/cli/src/index.ts`
+- **Files:** `packages/brep/src/dxf-in.ts`, new `packages/brep/src/step-in.ts`, `packages/core/src/drawn.ts`, `packages/server/src/solids.ts`, new `packages/cli/src/open-commands.ts`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** split from 2.4: the engine half does not need the new screen, found by the outside reader of this page
+- **Jobs:**
+  - [ ] Read a STEP: say its size and what was skipped. The DXF reader is there and tested, but nothing uses it yet
+  - [ ] A STEP comes in as a bought part: counted on the cut list as bought, never cut, never in the laser files. Its weight is typed, or worked out when you pick a material; until then it says the weight is not known
+  - [ ] A DXF comes in as a sketch you can edit
+  - [ ] Keep a copy of the file in the data folder, named by its fingerprint, and name it in the design. A design sent to another computer takes the file with it
+  - [ ] The commands, and the same through the connector
+
+#### 2.4 Open a STEP or DXF file on screen
+
+- **State:** to do
+- **When done:** You drop a supplier's part into your design and put it where it goes.
+- **Proof:** Browser test: open a STEP, place it, save and reopen; open a DXF and extrude it. Same weight and cut list as 2.4a.
+- **Size:** small
+- **Waits for:** 2.4a, S4
+- **Lane:** Solids
+- **Files:** new `packages/app/src/next/open.tsx`, new `packages/app/test/next.open.browser.test.ts`
 - **Builds:** Worker
 - **Checks:** Tester
 - **From:** Dave's roadmap, 23 Dec 2026
 - **Jobs:**
-  - [ ] By command: read the file, say its size and what was skipped
-  - [ ] On the new screen: open, place, save and reopen
+  - [ ] Open and drop a file, with its size and what was skipped
+  - [ ] Place and move it
 
-#### 2.7 Open up a template piece into steps
+#### 2.7a Open up a template piece by command
 
 - **State:** to do
-- **When done:** You take a ready made piece apart and change how it was built.
-- **Proof:** Browser test: open up a piece, change a step, the rest rebuilds, house checks still run, save and reopen; same result by command.
+- **When done:** You, or an AI, take a ready made piece apart and change how it was built.
+- **Proof:** Test: open up a piece, change a step, the rest rebuilds, house checks still run, save and reopen. Unchanged, the opened piece weighs the same as the template.
 - **Size:** medium
-- **Waits for:** 2.1, S4
+- **Waits for:** 2.1, 2.8e
 - **Lane:** Solids
-- **Files:** `packages/brep/src/open-up.ts`
+- **Files:** `packages/brep/src/open-up.ts`, `packages/core/src/drawn.ts`, `packages/server/src/timeline.ts`, `packages/cli/src/solid-commands.ts`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** split from 2.7: the engine half does not need the new screen, found by the outside reader of this page
+- **Jobs:**
+  - [ ] The engine already lists a part's steps (`openUp`), to look at only. Save that list in the design so a step can change
+  - [ ] An opened piece no longer follows its template, and says so
+  - [ ] The commands, and the same through the connector
+
+#### 2.7 Open up a template piece on screen
+
+- **State:** to do
+- **When done:** You take a ready made piece apart in the timeline and change how it was built.
+- **Proof:** Browser test: open up a piece, change a step, undo it, save and reopen. Same result as 2.7a.
+- **Size:** small
+- **Waits for:** 2.7a, S4
+- **Lane:** Solids
+- **Files:** new `packages/app/src/next/open-up.tsx`, new `packages/app/test/next.open-up.browser.test.ts`
 - **Builds:** Worker
 - **Checks:** Tester
 - **From:** Dave's roadmap, 23 Dec 2026
 - **Jobs:**
-  - [ ] The engine keeps the template's parts as steps that can change
-  - [ ] On the new screen and by command
+  - [ ] Open up from the part's menu; its steps show in the timeline
 
 #### 2.6 Weigh three parts against Fusion
 
@@ -1025,21 +1075,36 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - [ ] A tray drawn on screen gives a flat file
 - [ ] Its folded size is right after a real bend, or it says not calibrated
 
-#### 3.1 Add and edit a flange
+#### 3.1a Add and edit a flange by command
+
+- **State:** to do
+- **When done:** You, or an AI, bend up an edge and get the right flat.
+- **Proof:** Tests: add, change and take out a flange; fold weight and flat size match hand-worked numbers; save and reopen.
+- **Size:** small
+- **Waits for:** 2.10
+- **Lane:** Solids
+- **Files:** `packages/core/src/flange-part.ts`, `packages/core/src/sheet.ts`, `packages/cli/src/drawn-commands.ts`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** split from 3.1: the engine half does not need the new screen, found by the outside reader of this page
+- **Jobs:**
+  - [ ] The commands, and the same through the connector
+
+#### 3.1 Add and edit a flange on screen
 
 - **State:** to do
 - **When done:** You pick an edge, bend it up, and see the flat change.
-- **Proof:** Browser test: add a flange, change its height, see fold and flat change, save and reopen. The same flange by command weighs and flattens the same.
+- **Proof:** Browser test: add a flange, change its height, see fold and flat change, save and reopen. Weighs and flattens the same as 3.1a.
 - **Size:** medium
-- **Waits for:** S4, 2.10
+- **Waits for:** 3.1a, S4
 - **Lane:** Solids
-- **Files:** `packages/core/src/flange-part.ts`, `packages/core/src/sheet.ts`, new `packages/app/src/next/bend.tsx`
+- **Files:** new `packages/app/src/next/bend.tsx`, new `packages/app/test/next.bend.browser.test.ts`
 - **Builds:** Worker
 - **Checks:** Tester
 - **From:** Dave's roadmap, 23 Dec 2026
 - **Jobs:**
-  - [ ] By command: add, change, take out
-  - [ ] On the new screen, with the flat beside it
+  - [ ] Pick an edge, type or drag the height
+  - [ ] The flat beside it
 
 #### 3.2 Bend table you can edit
 
@@ -1552,11 +1617,14 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - Safety is a gate. These machines start fires and take fingers. No bot ever moves a real machine; a person does every real run. An unknown machine or material gets no guess. The machine's own stop button is always the real stop.
 - GPL code cannot go into a program we sell closed. Nothing is added without Dave's yes.
 - Inches only stays. A machine file that must be in millimetres is converted as it is written.
-- What today's engine lacks: text, splines, SVG and photos (6.1), engraving lines (all laser output is on one layer), and a place for tools and speeds.
+- The router (M4) does not wait for photos and the camera (M3). The two can run in either order.
+- Laying parts out on a sheet is built once, in 6.3, and Make uses it.
+- The facts behind these steps are in `docs/research/make-2026-12-24.md`.
+- What today's engine lacks: text, splines, SVG and photos (6.1), engraving lines (all laser output is on one layer), and a place in the rule file for tools, speeds, feeds and power, or for any machine but a laser and a saw. That place is the first job of M1.
 
 #### M0 The research page
 
-- **State:** in progress
+- **State:** done
 - **When done:** We know the open source, the machines, the prices and the dangers before we choose anything.
 - **Proof:** The page is on main, with a link and a date for each fact. It buys nothing and picks nothing.
 - **Size:** small
@@ -1567,14 +1635,14 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - **Checks:** Lead
 - **From:** Dave, 24 Dec 2026
 - **Jobs:**
-  - [ ] The page: licences, machine controls, competitors, safety, a machine list
-  - [ ] The steps below corrected by what it found
+  - [x] The page: licences, machine controls, competitors, safety, a machine list
+  - [x] The steps below corrected by what it found
 
 #### M1 A toolpath engine that knows no brand
 
 - **State:** to do
 - **When done:** You see every cut on screen before any file is written.
-- **Proof:** Hand-worked paths per operation. The picture is drawn from the finished machine file, not the plan, and stops on a gouge, a clamp, a bed limit or a wrong tool. It gives the time.
+- **Proof:** Hand-worked paths per operation, in the plain GRBL machine language first. The picture is drawn from the finished machine file, not the plan, and stops on a bed limit, a cut too deep, a clamp box or a wrong tool. It gives the time. Full 3D crash checks are M5.
 - **Size:** large
 - **Waits for:** M0, 6.6, Dave: test machines and cost (decision I)
 - **Lane:** Make
@@ -1582,13 +1650,13 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - **Builds:** Worker
 - **Checks:** Tester
 - **From:** Dave, 24 Dec 2026
-- **Open question:** Build it ourselves or start from one of the MIT licensed engines?
+- **Open question:** Build it ourselves, or use one of the free engines the research page allows? Cavalier Contours keeps true arcs and is the first to try.
 
-#### M2 Laser: cut, score and fill
+#### M2 Laser: cut and score
 
 - **State:** to do
-- **When done:** You cut and engrave lines on a hobby laser without LightBurn.
-- **Proof:** A person signs an air cut and a scrap test per driver; the part measures right. Layers with speed and power, material library, test grid, kerf, tabs, lead ins, cut order.
+- **When done:** You cut and score lines on a hobby laser without LightBurn.
+- **Proof:** A person signs an air cut and a scrap test on a GRBL laser; the part measures right. Layers with speed and power, material library, test grid, kerf, tabs, lead ins, cut order.
 - **Size:** large
 - **Waits for:** M1, 6.1
 - **Lane:** Make
@@ -1596,7 +1664,21 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - **Builds:** Worker
 - **Checks:** Tester
 - **From:** Dave, 24 Dec 2026
-- **Open question:** GRBL first, then Ruida: may we write Ruida files, whose format its maker does not publish?
+- **Open question:** Which small GRBL laser do we test on (decision I)?
+
+#### M2b Laser: fill, and Ruida machines
+
+- **State:** to do
+- **When done:** You engrave filled shapes, and run the bigger lasers most small shops own.
+- **Proof:** A person signs an air cut and a scrap test on a Ruida laser; a filled shape comes out even.
+- **Size:** large
+- **Waits for:** M2
+- **Lane:** Make
+- **Files:** `packages/make`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** the Make research page, 24 Dec 2026: one step held two very different machine languages
+- **Open question:** May we write Ruida files, whose format its maker does not publish? Needs legal advice first.
 
 #### M3 Laser: photos and the camera
 
@@ -1604,7 +1686,7 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - **When done:** You engrave a photo, and line up a cut with a camera.
 - **Proof:** A photo and a printed sheet each come out in place on scrap, signed by a person.
 - **Size:** medium
-- **Waits for:** M2
+- **Waits for:** M2b
 - **Lane:** Make
 - **Files:** `packages/make`
 - **Builds:** Worker
@@ -1658,7 +1740,7 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 
 - **State:** to do
 - **When done:** A real shop runs its plasma or fiber table and its big router from Ivaldi.
-- **Proof:** Each control has its own signed test. Nesting, plasma and fiber, tool changes, 3D surfacing, common industrial controls. ProNest keeps taking our files meanwhile.
+- **Proof:** Each control has its own signed test. Plasma and fiber, tool changes, 3D surfacing, common industrial controls. ProNest keeps taking our files meanwhile.
 - **Size:** large
 - **Waits for:** M5, 6.3, Dave: name the machines
 - **Lane:** Make
