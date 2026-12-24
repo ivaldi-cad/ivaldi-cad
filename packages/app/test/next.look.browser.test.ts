@@ -3,7 +3,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { Page } from "playwright";
-import { built, errors, find, frames, LOOKS, open, openDesign, person, SIZES, tidy, use } from "./next.page.ts";
+import { built, done, errors, find, frames, holdBuilder, letGo, LOOKS, open, openDesign, openFile, person, plate, SIZES, tidy, use } from "./next.page.ts";
 import { contrast } from "./next.contrast.ts";
 
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
@@ -114,3 +114,22 @@ for (const size of SIZES) for (const look of LOOKS) {
     await who.close();
   });
 }
+
+test("numbers that are still the last build's are underlined and keep their full colour, light and dark", async () => {
+  for (const colorScheme of LOOKS) {
+    const who = await person({ bypassCSP: true, colorScheme }), p = await open(who);
+    await openFile(p, "Old numbers", [plate("A", [0, 0, 0.1196], 4, 4), plate("B", [10, 0, 0.1196], 4, 4), plate("C", [5, 0, 0.1196], 4, 4)]);
+    await done(p, 3);
+    await find(p, "overall");
+    await use(p, "cutlist");
+    await holdBuilder(p);
+    await p.locator('.rule [data-step="C"]').click();
+    await p.keyboard.press("Delete");
+    await p.locator('.counted[aria-busy="true"]').first().waitFor();
+    await p.waitForTimeout(600); // past the 0.4 s the underline waits
+    await contrast(p, `${colorScheme}, while the piece is built again`);
+    await letGo(p);
+    await done(p, 2);
+    await who.close();
+  }
+});

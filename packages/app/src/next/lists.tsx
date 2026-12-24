@@ -9,8 +9,8 @@ import type { Ctx } from "../state.tsx";
 import { failingFirst } from "../words.ts";
 import type { Screen } from "./screen.ts";
 
-/** The weights, sizes and counts on the screen are of the piece as last built, and a newer one is on its way (E48). Undefined when not. */
-export const behind = (c: Ctx) => (!!c.model && !c.workerErr && (c.building || (!c.currentSteps && !c.refused))) || undefined;
+/** The weights, sizes and counts on the screen are of the piece as last built (E48): a newer one, or a solid of it, is on its way, or the builder has stopped and none will come. Undefined when not. */
+export const behind = (c: Ctx) => (!!c.model && (!!c.workerErr || c.building || c.modelled.pending || (!c.currentSteps && !c.refused))) || undefined;
 /** A list read from the built piece, marked while it is behind. */
 const counted = <P extends { c: Ctx }>(List: (p: P) => VNode) => (p: P) => <div class="counted" aria-busy={behind(p.c)}><List {...p} /></div>;
 /** A rule of the shop's own set is named by its code (R83, CG2, LT1); the other rows are checks every design gets. */
