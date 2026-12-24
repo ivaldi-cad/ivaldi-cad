@@ -2,7 +2,9 @@
 
 Step S4 moves every tool to the new screen, and step S5 then deletes the old one. This is the list both work from: what is not on it gets lost.
 
-Made on 24 December 2026 from the code and the tests on main at 85cd6ee. It was read, not run: "works" means that the code of the new screen does it. S4 proves each line by mouse and by keyboard.
+**What was read.** The whole list, from the code and the tests on main at 85cd6ee, on 24 December 2026. Unless a line says otherwise, "works" means that the code of the new screen does it, and S4 still proves it by mouse and by keyboard.
+
+**What was run.** The Tester then walked both screens in the running program, on main at 01ef105: the ten lines below, more than 20 of the lines that work, and 11 buttons and boxes picked without this list. What was wrong is put right here. "Seen running" marks a fault that walk confirmed; "read in the code, not run" marks one that nobody has tried yet.
 
 ## The counts
 
@@ -14,24 +16,24 @@ Made on 24 December 2026 from the code and the tests on main at 85cd6ee. It was 
 | 4. Checks, cut list, shop files, approval and renders | 17 | 8 | 0 | 12 | 37 | 5 |
 | 5. Sheet metal and the flat view | 3 | 7 | 0 | 3 | 13 | 1 |
 | 6. Looks, window sizes and the switch | 9 | 0 | 0 | 0 | 9 | 1 |
-| 7. Fits none of the S4 jobs | 86 | 16 | 0 | 17 | 119 | 8 |
-| **All** | 131 | 115 | 2 | 40 | 288 | 28 |
+| 7. Fits none of the S4 jobs | 84 | 16 | 0 | 20 | 120 | 8 |
+| **All** | 129 | 115 | 2 | 43 | 289 | 28 |
 
 - **works**: you can do it in the new screen.
 - **goes to the old screen**: the new screen has the button, and it opens the old screen at that tool.
 - **later**: the new screen has the button, and it only says that it comes later, though the old screen can do it today.
 - **missing**: nothing in the new screen leads to it, or it does not tell you.
 
-Of the 131 lines that work, 68 have a browser test for the old screen only. S5 deletes those tests, so each needs one in the new screen first.
+Of the 129 lines that work, 66 have a browser test for the old screen only. S5 deletes those tests, so each needs one in the new screen first.
 
 ## The ten most likely to be forgotten
 
-1. **Green on the bar while parts overlap.** The new bar counts only the shop's own rules. Two parts in the same place, a part that floats and a step that does not build are left out of that count, and green reads as "all is well".
-2. **What a solid is made of.** The old cut list has a list to pick the material of a solid. Nothing in the new screen leads to it. The weight still shows, so nobody notices that it cannot be put right.
+1. **Green on the bar while parts overlap (seen running).** The new bar counts only the shop's own rules. Two parts in the same place, a part that floats and a step that does not build are left out of that count, and green reads as "all is well". With two 8 x 4 plates in 11 ga, 2 in apart, on a coffee table, the bar stays green at 12 while Checks says that they overlap and that a group floats. S5 does not start before this is right.
+2. **What a solid is made of.** Pick a solid in the old screen, and its Part tab has a list to pick the material from. Nothing in the new screen leads to it. The weight still shows, so nobody notices that it cannot be put right.
 3. **Draw a frame.** It is not in the new list of tools at all, not even as "later". It is a button inside the old Members tab, where only someone who knows it will look.
 4. **Holes in a row and mirrored holes.** The old Hole box makes both today. The new Pattern and Mirror tools say "later", so they look like something new. They come with step 2.3, and S5 does not wait for 2.3. The same trap holds for opening up a template part (2.7) and for the flat view (3.1).
 5. **Bend it the other way.** It is a small button on the old timeline. In the new screen, Edit on a flange goes to the old screen and nothing opens there (read in the code, not run).
-6. **What shop files say when something goes wrong.** That the job record was not copied to its backup, or could not be confirmed, is not said on the Whole job page, and its button then stays at "Making the files" (read in the code, not run). It also writes the same reason every time, and names only the DXF and PDF files.
+6. **What shop files say when something goes wrong.** When the job record was not copied to its backup, the Whole job page shows the files and does not say so. When the files are written but the job record could not be confirmed, it says nothing at all: no folder, no warning, and the button stays at "Making the files" (read in the code, not run). The page also writes the same reason every time, and names only the DXF and PDF files.
 7. **Parts moved by hand.** The old timeline shows each moved part and why it was moved. The new one does not, there is no test for it, and no template shows it unless someone moved a part.
 8. **Damaged work, and a save nobody confirmed.** Saving damaged work to a file and looking in the catalogue are seen only on a bad day, so no one misses them while trying out the new screen.
 9. **An old arc that moves.** The old screen warns before it opens a sketch whose arc is not as it was typed. The new one moves it without a word. Dragging a point and sizing between two points are gone too.
@@ -56,17 +58,20 @@ Two lanes that share no file after piece 0. Lane A is what you make, lane B is w
 
 | Lane B, what you read and hand out | Files |
 |---|---|
-| B1. What must never be wrong or lost: the count on the bar, damaged work, a save nobody confirmed | `bar.tsx`, `lists.tsx`, `files.tsx` |
+| B1. What must never be wrong or lost: the count on the bar (S5 waits for it), damaged work, a save nobody confirmed, a backup that was missed, a job record that could not be confirmed | `bar.tsx`, `lists.tsx`, `files.tsx`, `whole.tsx` |
 | B2. Settings and named sizes, with Try again | new `settings.tsx`, `lists.tsx`, `tools-read.ts`; the rules out of `packages/app/src/params.tsx` and `sizes.tsx` |
 | B3. Shop files, renders and What changed | new `shop.tsx`, `whole.tsx`, `frame.tsx`, `keep.ts`, `tools-read.ts` |
 | B4. All about a part or a solid: its facts, material and volume, its steps, the cut list line, the right click menu | `lists.tsx`, `menu.tsx`, `tree.tsx` |
 | B5. The view: section, show only, X-ray, finished look, the pull apart slider, the name at the mouse, the spacebar | new `views.tsx`, `frame.tsx`, `tree.tsx`, `tools-read.ts` |
 | B6. The flat view, and the timeline: bend the other way, moved parts, versions, the missing words | new `flat.tsx`, `timeline.tsx`, `frame.tsx` |
 
-**Last and alone: the looks and the switch.** Every tool in light, in dark and at 1366 x 768, then the new screen opens first: `next.css`, `switch.ts`. Until then, lane A puts its styles in a new `make.css` and lane B in `next.css`.
+**Piece C, the keyboard: alone, after both lanes, because its files belong to both.** After Not now the keyboard is on a button you can use (`files.tsx`); the arrow keys, Home and End go through the row of lists (`frame.tsx`); and Tab reaches the points of a sketch, to draw from one or to size between two (`sketch.tsx`).
 
-Two things for whoever plans S5:
+**Piece D, last and alone: the looks and the switch.** Every tool in light, in dark and at 1366 x 768, then the new screen opens first: `next.css`, `switch.ts`. Until then, lane A puts its styles in a new `make.css` and lane B in `next.css`.
 
+Three things for whoever plans S5:
+
+- S5 does not start while the bar can be green with parts that overlap, a part that floats or a step that does not build (piece B1).
 - The new screen and `packages/app/src/state.tsx` still take working parts from files that belong to the old screen: `params.tsx` (the save bar), `sketcher.tsx` (the solving), `solids/solids.tsx`, `boxes.tsx`, `sketch.tsx`, `member.tsx`, and `panels/tools.tsx`, `lists.tsx`, `chrome.tsx` and `steps.tsx`. Deleting those files breaks the new screen, so what it needs has to move out first.
 - S5 waits for S4, 2.9, AI4 and L3. It does not wait for 2.3, 2.7 or 3.1. Either S4 brings over what the old screen does of those today, as in the pieces above, or S5 waits for them too.
 
@@ -212,7 +217,7 @@ Two things for whoever plans S5:
 | See the parts a failing check names | Rule checks tab, under the measure | `panels/lists.tsx`: Checks | `app.steps`: broken, waiting and turned-off steps show on the timeline and in the checks ... | **works**: they also light up in the 3D view |  |
 | See what a check expects, also when it passes | Rule checks tab, Expected | `panels/lists.tsx`: Checks | no test | **missing**: shown only on a failing one | AI4 |
 | Read that a folded plate is measured as folded | Rule checks tab, note under R83 | `panels/lists.tsx`: Checks, FLANGED_ENVELOPE_NOTE | `app.steps`: a single flanged plate distinguishes the stock envelope from its folded and ... | **missing** |  |
-| See at all times whether every check passes: green, or how many fail | Badge in the header | `panels/topbar.tsx`: TopBar | `app`: every design opens with its parts, every check passing, the 3D drawn and no ...; `app.access`: UX-07: a design with no parts does not read every check passes | **missing**: the new bar counts only the shop's own rules (R, CG and LT codes). Two parts that overlap, one that floats, or a step that does not build is not in that count |  |
+| See at all times whether every check passes: green, or how many fail | Badge in the header | `panels/topbar.tsx`: TopBar | `app`: every design opens with its parts, every check passing, the 3D drawn and no ...; `app.access`: UX-07: a design with no parts does not read every check passes | **missing**: seen running. The new bar counts only the shop's own rules (R, CG and LT codes). Two parts that overlap, one that floats, or a step that does not build is not in that count: with two plates that overlap it stayed green. S5 does not start before this is right |  |
 | Solids that were not checked are named, with why, and never read as a pass | Rule checks tab, and the badge | `panels/lists.tsx`: Checks; `panels/topbar.tsx`: TopBar | `app.solid-parts`: a good answer with an empty checks list, or one that lost a solid: the screen ...; `app.solid-parts`: an answer that names no solid, for a design with one: the block stays, not ... | **works**: on the Checks page only, not on the bar |  |
 | See the cut list by group: steel, straps, slide plates, laser, mesh, wood, drawer boxes, hardware | Shop lists tab | `panels/lists.tsx`: Cut | `app`: pointing at a cut-list line shows its parts in 3D, and moving off puts the ... | **works** |  |
 | See the modelled solids on the cut list with size, material, weight and how each is made | Shop lists tab, last table | `panels/lists.tsx`: Cut | `app.solid-parts`: a plate and a block from scratch are 2 parts and 7.35 lb, in the tree, the ... | **works** | 2.8d |
@@ -278,7 +283,7 @@ Two things for whoever plans S5:
 
 ## 7. Fits none of the S4 jobs
 
-S4 has no job for these. 33 of them do not work in the new screen yet, so S4 needs a job for them too, or they fall between S4 and S5.
+S4 has no job for these. 36 of them do not work in the new screen yet, so S4 needs a job for them too, or they fall between S4 and S5.
 
 ### 7a. Designs, saving and versions
 
@@ -293,7 +298,7 @@ S4 has no job for these. 33 of them do not work in the new screen yet, so S4 nee
 | Start a design from scratch: customer, job and item | New from scratch on the toolbar, Start drawing | `panels/tools.tsx`: TOOLS; `panels/side.tsx`: Side; `state.tsx`: startScratch | `app.sketch`: New from scratch: a design with no template, its first plate drawn, every ...; `next.keys`: the first job by keys only, from a new design to a saved one, with faces ... | **works**: Ctrl+N. It does not open an empty plate first, as the old screen does |  |
 | A box left empty, or refused, is named and marked | The same form, red line | `panels/side.tsx`: Side; `state.tsx`: FILL_IN | `app.access`: UX-04: Start drawing with the boxes empty says one thing and marks every ...; `app.access`: UX-04: New from scratch names the box it refuses as the form does, and marks ... | **works** |  |
 | A customer, job and item that already has a version is refused | The same form | `state.tsx`: startScratch | `app.keep`: BUG-10: New from scratch refuses a customer, job and item that already has a ... | **works** |  |
-| Cancel the form, and the keyboard goes back to where it was | Cancel | `panels/side.tsx`: Side | `app.access`: New from scratch: Cancel puts focus on the panel's Draw a plate, never the ... | **works**: Not now |  |
+| After Cancel, the keyboard is back on a button you can use | Cancel on the form | `panels/side.tsx`: Side | `app.access`: New from scratch: Cancel puts focus on the panel's Draw a plate, never the ... | **missing**: seen running: Not now closes the form, and the keyboard is left on nothing |  |
 | An empty list, a list that cannot be read, and a list still loading each say so | Over the 3D view, and in red in the side panel | `panels/view.tsx`: View; `state.tsx`: useApp | `app.access`: M19: an empty design list says so, in a sentence; `app.access`: M19: the design list cannot be fetched: a plain sentence, no TypeError; `app.access`: M19: the server answers the design list with a 500 in its own words: those ... | **works** |  |
 | When the list of templates cannot be read, say so, and Try again | Side panel, red line | `panels/side.tsx`: Side; `state.tsx`: loadTemplates | `app.access`: a template list that fails to load says so in plain words, with Try again ... | **missing**: the new screen says nothing, and Named sizes then reads as if the design has no settings |  |
 | See how many changes are not saved | Under the settings, plates and members; and on the timeline | `params.tsx`: SaveBar; `panels/timeline.tsx`: Timeline | `app.steps`: a moved, turned off or added step is one unsaved change each, and an added ... | **works**: on top, and in Open and save |  |
@@ -333,7 +338,7 @@ S4 has no job for these. 33 of them do not work in the new screen yet, so S4 nee
 | Draw an arc with three clicks | Arc on the sketch | `sketcher.tsx`: SketchCard | `app.solids`: B7 a semicircle drawn on a picked left face extrudes outward and reopens | **goes to the old screen** | 2.9c |
 | Draw a slot with three clicks | Slot on the sketch | `sketcher.tsx`: SketchCard | `app.sketch`: B7 a Slot drawn on an offset vertical face survives Save and catalogue reopen; `app.solids`: B4 a drawn Slot sizes, extrudes, saves, and reopens from the catalogue | **goes to the old screen** | 2.9c |
 | Click a line or a circle and type its size | Size on the sketch | `sketcher.tsx`: SketchCard | `app.access`: Sketcher: the Size tool offers the likely size of what is clicked and locks it; `next.draw.test`: a sketch says its sizes once each, moves as a whole, and takes a new size ... | **works** |  |
-| Type the distance between two points | Size on the sketch, click both points | `sketcher.tsx`: SketchCard | no test | **missing** | 2.9c |
+| Type the distance between two points | Size on the sketch, click both points | `sketcher.tsx`: SketchCard | `app.access`: Sketcher: the Size tool offers the likely size of what is clicked and locks it | **missing** | 2.9c |
 | Drag a corner; the sketch follows as far as its locks let it | Drag a point in the sketch | `sketcher.tsx`: SketchCard, solve | `app.access`: Sketcher: dragging a loose corner moves it through the solver; `errors.e55-drag`: E55: a corner of a sketch with 200 locks follows the mouse with under 50 ms ...; `app.sketch`: B7 a typed Line keeps its length through a drag on a picked underside | **missing**: a whole shape can be placed by typing | 2.9c |
 | Read the locks of a sketch in plain words | The list under the sketch | `sketcher.tsx`: SketchCard | `app.access`: Sketcher: locks are listed in words, added, named when they fight, and taken ... | **goes to the old screen**: the Locks tool |  |
 | Add a lock: level, plumb, fixed, together, on, parallel, square, equal, tangent, symmetric, middle, size, distance, across, up, angle | Under the sketch: kind, what it is on, size, Add lock | `sketcher.tsx`: SketchCard | `app.access`: Sketcher: locks are listed in words, added, named when they fight, and taken ... | **goes to the old screen**: drawing sets level, plumb and size by itself |  |
@@ -344,7 +349,8 @@ S4 has no job for these. 33 of them do not work in the new screen yet, so S4 nee
 | Take out a sketch | Take out on the sketch | `sketcher.tsx`: SketchCard | `next.trips`: another design leaves nothing half done behind, and a sketch taken out ... | **works**: Delete, on the step. It is refused while something is made from it |  |
 | See guide lines apart from real ones | Dashed, by itself | `sketcher.tsx`: SketchCard | no test | **works**: making one comes later in both screens | 4.9 |
 | Let go of the drawing tool; Escape again gives the keyboard back to the 3D view | Escape | `sketcher.tsx`: SketchCard | `next.keys`: the first job by keys only, from a new design to a saved one, with faces ... | **works** |  |
-| Reach every point by Tab and draw from it with Enter | Tab, Enter | `sketcher.tsx`: SketchCard | `next.keys`: the first job by keys only, from a new design to a saved one, with faces ... | **works**: its own way: the start, sizes and angle are typed |  |
+| Pick a point that is there with the keyboard, to draw from it or to size between two points | Tab to the point, Enter | `sketcher.tsx`: SketchCard | no test | **missing**: the new sketch has no points that Tab can reach |  |
+| Draw with the keyboard only | Tab to a point, Enter, then type the size | `sketcher.tsx`: SketchCard | `next.keys`: the first job by keys only, from a new design to a saved one, with faces ... | **works**: its own way: the start, sizes and angle are typed |  |
 
 ### 7c. The timeline
 
@@ -411,7 +417,7 @@ S4 has no job for these. 33 of them do not work in the new screen yet, so S4 nee
 | Turn single letter keys off; it is remembered | Tick box on the list of keys | `panels/chrome.tsx`: Keys | `app.access`: single-letter keys can be turned off in the Keys sheet, and the choice is ...; `errors.e60`: Part of E60: every key on the key sheet does its tool with the cursor in the ...; `next.errors`: Part of E60: every key in the list of tools does its tool with the cursor in ... | **works** |  |
 | Letters typed in a box never start a tool | By itself | `state.tsx`: useApp | `app`: the E key plays the explode; ? shows the keys and Esc closes them; typing in ...; `errors.e60`: Part of E60: every key on the key sheet does its tool with the cursor in the ...; `next.errors`: Part of E60: every key in the list of tools does its tool with the cursor in ... | **works** |  |
 | Close or let go of one thing with Escape | Escape | `state.tsx`: useApp | `app`: a part's menu takes the keyboard as it opens: Esc at once closes it; `next.keys`: the first job by keys only, from a new design to a saved one, with faces ... | **works** |  |
-| Go through the lists on the right with the arrow keys, Home and End | Side panel, the tabs | `panels/side.tsx`: Side | `app.access`: the side panel's tabs move with the arrow keys, and only the open tab is in ... | **works**: the names of the lists are plain buttons, reached by Tab |  |
+| Go through the lists on the right with the arrow keys, Home and End | Side panel, the tabs | `panels/side.tsx`: Side | `app.access`: the side panel's tabs move with the arrow keys, and only the open tab is in ... | **missing**: seen running: these keys do nothing in the new row of lists. Tab does go from one name to the next |  |
 | Do a whole job by keyboard only | Tab, Enter and the keys | `panels/browser.tsx`: Browser; `viewer.ts`: Viewer | `app`: keyboard alone: Tab reaches every part, Enter picks it, a focused cut line ...; `next.keys`: the first job by keys only, from a new design to a saved one, with faces ... | **works**: for the first job; every tool that moves needs the same | 4.2 |
 | Read what a button does by resting the mouse on it | Hover | `panels/tools.tsx`: TOOLS | `next.tools.test`: no two tools share a key, a name or an id, and each has one plain sentence ... | **works** | K2 |
 | A screen reader hears what the 3D view shows, what is open and what just happened | By itself | `viewer.ts`: Viewer; `panels/side.tsx`: Side | `app.access`: one h1 names the app and every panel has an h2; `app.access`: the news after Make it a part, Update the part and Take out is in one status ...; `app.access`: a build error is an alert | **works**: no test for it in the new screen, beside its names and colours | 4.2 |
