@@ -89,3 +89,11 @@ test("Part of E16: identical refusal, recovery, design, cut list and laser coord
     assert.ok(coords.includes((-n / 2).toFixed(6)));
   }
 });
+
+test("Part of E16: a wrong size in a template list gets the same words by command and by the connector", async () => {
+  const bays = [{ w: 12.5 }, { w: 12.12345 }], to = { customer: "Shop Stock", job: "Precision", item: "Bays", by: "Test", why: "Precision" };
+  const command = await run(["new", "case.console@1", "--param", "bays=" + JSON.stringify(bays), "--customer", to.customer, "--job", to.job, "--item", to.item, ...who]);
+  const connector = await callTool("ivaldi_new", { template: "case.console@1", params: { bays }, ...to });
+  assert.match(command.text, /^bays 2 w=12\.12345 has too many decimal places/);
+  assert.equal(connector.structuredContent?.refusal, command.text);
+});

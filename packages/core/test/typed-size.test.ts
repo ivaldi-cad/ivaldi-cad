@@ -14,3 +14,17 @@ test("Part of E16: check literals before arithmetic, round only the final answer
   assert.equal(units.parseInches("12.12345"), 12.12345);
   for (const t of ["1/0", "3 / 0", "1 2", ""]) assert.throws(() => units.typedInches(t));
 });
+
+test("Part of E16: each size in a list or a group follows the rule and is named", () => {
+  const read = units.typedList;
+  for (const [name, text, where] of [["gusset_x", "[11.25, 12.12345]", "gusset_x 2=12.12345"], ["shelves", '["12.12345"]', "shelves 1=12.12345"],
+    ["bays", '[{"w": 12.5}, {"w": 12.12345}]', "bays 2 w=12.12345"], ["bays", '[{"w": 12, "drawers": {"faces": [7, "1 + .12345"]}}]', "bays 1 drawers faces 2=1 + .12345"],
+    ["lights", '{"driver": {"x": 1.100000}}', "lights driver x=1.100000"]] as const)
+    assert.throws(() => read(text, name), (e: Error) => e.message.startsWith(`${where} has too many decimal places. Type at most four`));
+  assert.throws(() => read('["1/0"]', "shelves"), /shelves 1=1\/0 is not a size/);
+  assert.deepEqual(read('["10 / 3", "12-1/8", 12.1235]', "shelves"), [3.3333, 12.125, 12.1235]);
+  // Counts, names, yes or no and a named size in a formula keep their own rule.
+  for (const [name, text] of [["drawer_row", '{"face": 7, "drawers": 3, "handle": "none"}'], ["slots", '[{"x": 1, "about": "24"}]'],
+    ["lights", '{"runs": ["top", 31.0598]}'], ["bays", '[{"w": "W / 3", "cord_hole": true}]']] as const) assert.deepEqual(read(text, name), JSON.parse(text));
+  assert.equal(read("[1,", "shelves"), undefined);
+});

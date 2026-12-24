@@ -9,7 +9,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, typedInches, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
+  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, typedInches, typedList, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -419,13 +419,11 @@ function readParams(t: TemplateInfo, pairs: string[]): Record<string, unknown> {
       if (!/^\d+$/.test(raw)) throw new Refusal(`"${name}" must be a whole number, not "${raw}".`);
       out[name] = Number(raw);
     } else if (p.kind === "list") {
-      let v: unknown;
-      try { v = JSON.parse(raw); } catch { v = undefined; }
+      const v = typedList(raw, name);
       if (!Array.isArray(v)) throw new Refusal(`"${name}" must be a list written as JSON, like ${name === "bays" ? '[{ "w": 12.5 }, { "w": 18 }]' : "[11.25, 28.5, 45.75]"}, not "${raw}". See "ivaldi templates ${t.id}".`);
       out[name] = v;
     } else if (p.kind === "settings") {
-      let v: unknown;
-      try { v = JSON.parse(raw); } catch { v = undefined; }
+      const v = typedList(raw, name);
       if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Refusal(`"${name}" is a group of settings written as JSON, like { "d": 7, "h": 84, "shelves": [52.5, 67.5] }, not "${raw}". See "ivaldi templates ${t.id}".`);
       out[name] = v;
     } else if (p.kind === "yes/no" || p.kind === "yes/no/list") {

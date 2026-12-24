@@ -36,6 +36,8 @@ before(async () => {
         if (kind === "sizes") return <SizesTable design={design} onChange={setDesign}/>;
         if (kind === "params") return <Params {...common} info={{id:"plate",params:[{name:"w",label:"Width",kind:"inches",about:""}]}}
           params={params} draft={draft} setDraft={setDraft}/>;
+        if (kind === "list") return <Params {...common} info={{id:"case",params:[{name:"bays",label:"Bays",kind:"list",about:""}]}}
+          params={{bays:[{w:12.123456}]}} draft={draft} setDraft={setDraft}/>;
         if (kind === "section") return <StepsPanel s={{steps:[], measure:{box:[],volume:1,area:1}}} onSection={setDraft}/>;
         if (kind === "drawing") return <Sketcher {...common} sketches={[sketch]} viewportHost={{current:null}} onPut={(_,s)=>setSketch(s)}/>;
         const seed = {...sketch, items: {o1:{circle:"p1",d:1}}};
@@ -126,6 +128,17 @@ test("Part of E16: template setting, named size and section height", async () =>
     await input.blur();
     assert.equal(await input.inputValue(), "3-5/16 [3.3333]");
   }
+  await p.close();
+});
+
+test("Part of E16: each size in a template list is checked and named", async () => {
+  const p = await open("list");
+  const input = box(p, "Bays");
+  await reject(p, "Bays", "blur", '[{"w": 12.5}, {"w": 12.12345}]');
+  assert.match(await p.locator("body").innerText(), /bays 2 w=12.12345 has too many/);
+  await input.fill('[{"w": "10 / 3"}]');
+  await input.blur();
+  assert.equal(await input.inputValue(), '[{"w":3.3333}]');
   await p.close();
 });
 

@@ -106,3 +106,25 @@ export function typedInches(text: string, label = ""): number {
   if (typeof value !== "number") throw new Refusal("Type a size in inches.");
   return value;
 }
+
+/** The keys that hold a size inside a template's lists and groups. Anything under another key is a count or a name. */
+const SIZE_KEYS = new Set(["gusset_x", "gusset_y", "shelves", "wood_shelves", "runs", "faces", "face", "cutout", "spread", "mid", "x", "y", "z", "w", "h", "d", "r", "W", "D"]);
+
+/**
+ * A template setting typed as JSON (a list, or a group of settings), each size in it by the one rule and named by where it
+ * is ("bays 2 w="). A fraction or a sum is written in quotes. Undefined when the text is not JSON.
+ */
+export function typedList(text: string, name: string): unknown {
+  // A number with too many places is quoted before it is read, so it is refused as it was typed.
+  const quoted = text.replace(/("(?:\\.|[^"\\])*")|-?\d+\.\d{5,}/g, (all, string) => string ?? `"${all}"`);
+  let value: unknown;
+  try { value = JSON.parse(quoted); } catch { return undefined; }
+  const walk = (v: unknown, key: string, where: string): unknown => {
+    if (Array.isArray(v)) return v.map((x, i) => walk(x, key, `${where} ${i + 1}`));
+    if (typeof v === "object" && v !== null) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k, `${where} ${k}`)]));
+    if (!SIZE_KEYS.has(key) || (typeof v !== "number" && typeof v !== "string")) return v;
+    try { return typedSize(String(v), `${where}=`); }
+    catch (e) { throw e instanceof PrecisionRefusal ? e : new Refusal(`${where}=${v} is not a size. Type a number or fraction in inches.`); }
+  };
+  return walk(value, name, name);
+}

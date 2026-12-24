@@ -46,3 +46,26 @@ test("Part of E16: a bought part's place, turn and weight take the same rule", a
     assert.equal(r.exit, 2);
   }
 });
+
+test("Part of E16: a size in a template list or group follows the same rule, and an old list saves untouched", async () => {
+  const { params } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../../../fixtures/consoles/console.case.json"), "utf8"));
+  const pairs = Object.entries(params).flatMap(([k, v]) => ["--param", `${k}=${typeof v === "boolean" ? "yes" : typeof v === "object" ? JSON.stringify(v) : v}`]);
+  const made = await run(["new", "case.console@1", ...pairs, "--customer", "Shop Stock", "--job", "Precision", "--item", "Lists", ...who]);
+  assert.equal(made.json.ok, true, made.text);
+  const file = made.json.file as string, count = () => fs.readdirSync(data, { recursive: true }).length, before = count();
+  for (const [param, where] of [["gusset_x=[11.25, 12.12345]", "gusset_x 2"], ['bays=[{"w": 12.5}, {"w": 12.12345}]', "bays 2 w"], ['hutch={"shelves": [52.5, 12.12345]}', "hutch shelves 2"]]) {
+    const r = await run(["set", file, "--param", param!, ...who]);
+    assert.match(r.text, new RegExp(`${where}=12.12345 has too many decimal places. Type at most four`));
+    assert.equal(r.exit, 2);
+  }
+  assert.equal(count(), before);
+
+  const old = path.join(data, "Old list v1.json"), source = readDesign(file);
+  fs.writeFileSync(old, JSON.stringify({ ...source, item: "Old list", params: { ...source.params, gusset_x: [11.251234, 28.5, 45.75] } }));
+  const next = await run(["set", old, "--param", "top_stain=Ebony", ...who]);
+  assert.equal(next.json.ok, true, next.text);
+  assert.deepEqual(readDesign(next.json.file as string).params.gusset_x, [11.251234, 28.5, 45.75]);
+  const sum = await run(["set", file, "--param", 'gusset_x=["34 / 3", 28.5, "45-3/4"]', ...who]);
+  assert.equal(sum.json.ok, true, sum.text);
+  assert.deepEqual(readDesign(sum.json.file as string).params.gusset_x, [11.3333, 28.5, 45.75]);
+});
