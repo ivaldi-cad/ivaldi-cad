@@ -2,7 +2,7 @@
 // export's model with the names taken out: separate parts, even unnamed, would give away every cut length. Here all
 // parts are filled in solid and joined, and only faces open to the air are written. A wood panel's pattern is a second
 // tone on that skin, laid out on what is seen of the panel and on nothing else.
-import { worldBox, type PanelPart, type Part } from "@gerarden-cad/core";
+import { worldBox, type Part } from "@gerarden-cad/core";
 import { isSolid, look, LOOKS, type Solid } from "@gerarden-cad/geom";
 import { meshGlb, type LookMesh, type LookValues } from "@gerarden-cad/render";
 
@@ -26,21 +26,18 @@ const BOARD = 4.9; // CAD: a drawing, not a shop size
 
 /**
  * The boards of a panel's face as they are drawn: at 45 degrees, up to the left, or up to the right on a mirrored panel
- * (R48, R20, as the sign-off render lays them); a chevron is one of each, meeting in the middle. Counted from the bottom
- * corner of what is seen: a seam through the middle would fall on round numbers, and those can be the shop's.
+ * (R48, R20, as the sign-off render lays them), so a left and right pair makes one V. Chevron and diagonal are both that.
+ * Counted from the outer bottom corner of what is seen: a seam through the middle would fall on round numbers, and those
+ * can be the shop's.
  */
-function boards(face: number[][], p: PanelPart): { ring: number[][]; second: boolean }[] {
+function boards(face: number[][], mirrored: boolean): number[][][] {
   const [x0, x1, z0, z1] = [0, 2].flatMap((k) => [Math.min(...face.map((c) => c[k]!)), Math.max(...face.map((c) => c[k]!))]) as [number, number, number, number];
-  const mid = (x0 + x1) / 2, step = BOARD * Math.SQRT2; // along an edge of the panel
-  const slants: [number, number, boolean][] = p.grain === "chevron" ? [[x0, mid, false], [mid, x1, true]] : [[x0, x1, p.mirrored]];
-  return slants.flatMap(([a, b, mirrored]) => {
-    const half = cut(cut(face, (c) => c[0]! - a), (c) => b - c[0]!);
-    const up = (c: number[]) => (mirrored ? b - c[0]! : c[0]! - a) + c[2]! - z0; // the same all along a seam
-    const n = Math.ceil((b - a + z1 - z0) / step - 0.2); // CAD: under a fifth of a board is left on the last one, not a sliver
-    return Array.from({ length: n }, (_, k) => {
-      const board = cut(half, (c) => up(c) - k * step);
-      return { ring: k < n - 1 ? cut(board, (c) => (k + 1) * step - up(c)) : board, second: k % 2 === 1 };
-    });
+  const step = BOARD * Math.SQRT2; // along an edge of the panel
+  const up = (c: number[]) => (mirrored ? x1 - c[0]! : c[0]! - x0) + c[2]! - z0; // the same all along a seam
+  const n = Math.ceil((x1 - x0 + z1 - z0) / step - 0.2); // CAD: under a fifth of a board is left on the last one, not a sliver
+  return Array.from({ length: n }, (_, k) => {
+    const board = cut(face, (c) => up(c) - k * step);
+    return k < n - 1 ? cut(board, (c) => (k + 1) * step - up(c)) : board;
   });
 }
 
@@ -65,7 +62,7 @@ export function bedPreview(parts: Part[]): Uint8Array {
     }
     return { b, m: materialOf(p), p };
   }).sort((a, b) => a.m - b.m);
-  const patterned = seen.flatMap(({ b, p }) => (p.shape === "panel" && (p.grain === "chevron" || p.grain === "diagonal") ? [{ b, p }] : []));
+  const patterned = seen.flatMap(({ b, p }) => (p.shape === "panel" && (p.grain === "chevron" || p.grain === "diagonal") ? [{ b, mirrored: p.mirrored }] : []));
 
   // Every part here is square to the bed, so the planes of their faces cut space into cells that are full or empty.
   const at = [0, 1, 2].map((k) => [...new Set(seen.flatMap(({ b }) => [b[2 * k]!, b[2 * k + 1]!]))].sort((a, b) => a - b));
@@ -107,7 +104,7 @@ export function bedPreview(parts: Part[]): Uint8Array {
           return c;
         });
         const on = Math.abs(f) === 1 && d === 1 ? patterned.find(({ b }) => ring.every((c) => c.every((x, k) => x >= b[2 * k]! && x <= b[2 * k + 1]!))) : undefined;
-        if (on) for (const o of boards(ring, on.p)) write(o.second ? MATERIALS.length : 1, o.ring);
+        if (on) boards(ring, on.mirrored).forEach((board, k) => write(k % 2 ? MATERIALS.length : 1, board));
         else write(Math.abs(f), ring);
       }
     }

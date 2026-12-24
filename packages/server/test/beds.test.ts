@@ -165,25 +165,26 @@ const panelsOf = (parts: Part[]) => parts.filter((p) => p.shape === "panel");
 /** The same bed with its panels drawn plain, as the preview drew every panel before it had patterns. No bed has this grain. */
 const plain = (parts: Part[]): Part[] => parts.map((p) => (p.shape === "panel" ? { ...p, grain: "vertical" } : p));
 
-test("chevron and diagonal are two pictures: boards at 45 degrees, slanting as each panel part says, both sides of the panel", async () => {
+test("chevron and diagonal are one look today: boards at 45 degrees, one slant to a panel as its part says, and a pair makes one V", async () => {
   for (const size of SIZES) {
     const [a, b] = await Promise.all(PATTERNS.map((pattern) => bed("platform", { size, finish: "black", pattern })));
-    assert.notEqual(a!.json.model, b!.json.model, `${size}: a customer can tell them apart`);
-    for (const grain of PATTERNS) {
-      const made = platform(size, grain), turned = made.map((p) => (p.shape === "panel" ? { ...p, mirrored: !p.mirrored } : p));
-      assert.deepEqual(model(grain === "chevron" ? a! : b!), bedPreview(made), "the endpoint sends this drawing");
-      for (const parts of [made, turned]) {
-        const all = seams(skin(bedPreview(parts)).pattern ?? []), W = bedPicket.SIZES[size].W;
-        for (const p of panelsOf(parts)) {
-          const [x0, x1, , , z0, z1] = worldBox(p), mid = (x0 + x1) / 2, on = all.filter((s) => s.x > x0 && s.x < x1 && s.z > z0 && s.z < z1);
-          assert.equal(new Set(on.map((s) => Math.round(s.y * 100))).size, 2, `${p.role}: front and back`);
-          for (const s of on) {
-            assert.ok(Math.abs(s.dx - s.dz) < 1e-3, `${p.role}: ${s.dx} across is ${s.dz} up`);
-            // R48, R20, as the sign-off render lays them: a panel slants up to the left, a mirrored one up to the right; a chevron does both.
-            assert.equal(s.slant, (grain === "chevron" ? s.x > mid : p.mirrored) ? 1 : -1, `${size} ${grain} ${p.role} at ${s.x}`);
-            const about = grain === "chevron" ? mid : W / 2;
-            assert.ok(all.some((t) => t.slant === -s.slant && Math.abs(t.x + s.x - 2 * about) < 1e-3 && Math.abs(t.z - s.z) < 1e-3 && Math.abs(t.y - s.y) < 1e-3), `${size} ${grain} ${p.role}: mirrored`);
-          }
+    assert.equal(a!.json.model, b!.json.model, `${size}: as the sign-off render draws them, and as in the design the shop approved`);
+    const W = bedPicket.SIZES[size].W, made = platform(size, "chevron"), turned = made.map((p) => (p.shape === "panel" ? { ...p, mirrored: !p.mirrored } : p));
+    assert.deepEqual(model(a!), bedPreview(made), "the endpoint sends this drawing");
+    for (const [parts, v] of [[made, 1], [turned, -1]] as const) {
+      const all = seams(skin(bedPreview(parts)).pattern ?? []);
+      for (const p of panelsOf(parts)) {
+        const [x0, x1, , , z0, z1] = worldBox(p), on = all.filter((s) => s.x > x0 && s.x < x1 && s.z > z0 && s.z < z1);
+        const near = (s: typeof on[number], x: number, y: number) => on.some((t) => t.slant === s.slant && Math.abs(t.x - x) < 1e-3 && Math.abs(t.z - s.z) < 1e-3 && Math.abs(t.y - y) < 1e-3);
+        const faces = [Math.min(...on.map((s) => s.y)), Math.max(...on.map((s) => s.y))] as const;
+        assert.ok(faces[1] - faces[0] > 0.1, `${p.role}: front and back`);
+        for (const s of on) {
+          assert.ok(Math.abs(s.dx - s.dz) < 1e-3, `${p.role}: ${s.dx} across is ${s.dz} up`);
+          assert.equal(s.slant, p.mirrored ? 1 : -1, `${size} ${p.role} at ${s.x}: one slant, the part's own (R48, R20)`);
+          // Up and away from the middle of the bed on both sides of it: one V, from the foot and from the head alike.
+          assert.equal(s.slant, v * Math.sign(s.x - W / 2), `${size} ${p.role} at ${s.x}: a V, or upside down with the flags turned`);
+          for (const y of faces) assert.ok(near(s, s.x, y), `${p.role}: the board runs through, front to back`);
+          assert.ok(all.some((t) => t.slant === -s.slant && Math.abs(t.x + s.x - W) < 1e-3 && Math.abs(t.z - s.z) < 1e-3 && Math.abs(t.y - s.y) < 1e-3), `${size} ${p.role}: mirrored in the other panel`);
         }
       }
     }
