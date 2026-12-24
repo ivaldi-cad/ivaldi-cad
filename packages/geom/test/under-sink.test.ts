@@ -47,6 +47,13 @@ test("two shelves in the bowl are refused together, and heights from the range b
   for (const shelves of [[lo, lo + apart], [hi - apart, hi]]) assert.equal(said(low({ H: 24, shelves })), undefined, `${shelves} after: ${why}`);
 });
 
+test("where only one of two shelves fits under a bowl, the words say so, and one kept there builds (step 2.33)", () => {
+  const p = (shelves: number[]) => low({ shelves }, { h: 10.3125 });
+  const why = said(p([9, 13])) ?? "";
+  assert.equal(why, 'The shelves at 9" and 13" would run into the sink in bay 1, whose bowl comes down to 5-9/16" up: there is room under it for only one, so keep one with its top at 5-1/16" to 5-9/16", or leave them out.');
+  for (const h of heights(why)) assert.equal(said(p([h])), undefined, `${h}`);
+});
+
 test("a shelf across bays with no divider, and one behind a divider, are each held under their sink (step 2.33)", () => {
   const two = (dividers: boolean): Design => ({ W: 58, D: 24, H: 30, back: "closed", dividers,
     bays: [{ w: 23, door: { hinge: "L" }, sink: SINK, ...(dividers && { shelves: [24] }) }, { w: 23, door: { hinge: "R" }, ...(dividers && { shelves: [24] }) }],

@@ -1430,14 +1430,21 @@ function underFix(params: Record<string, unknown>, saved: readonly Override[], p
       const rest = c.parts.filter((p) => !moving.has(p)).flatMap(boxesOf);
       return [...moving].flatMap(boxesOf).every((a) => !rest.some((b) => runsInto(a, b))) && saved.every((o) => fits(c.parts, o) || !fits(parts, o));
     };
-    const at = sizesThat(grids(f.zt), 2, clear); // CAD: the finest step tried
+    const fit: number[] = [];
+    const at = sizesThat(grids(f.zt), 2, (h) => clear(h) && fit.push(h) > 0); // CAD: the finest step tried
     const sinks = [...new Set(hit.map((u) => u.bay))].sort((a, b) => a - b), one = sinks.length === 1, many = bad.length > 1;
     const bowl = Math.min(...sinks.map((b) => f.fh - sink(b).h));
     // Apart: the upper one's ledger stands clear of the lower shelf.
     const apart = () => { const shelf = hit[0]!.part, ledger = parts.find((p) => p.role.startsWith("ledger."))!; return ceil16(topOf(shelf) - bottomOf(shelf) + topOf(ledger) - bottomOf(ledger)); };
+    // How many of them those heights hold, that far apart.
+    let room = 0, next = 0;
+    if (many) for (const h of fit) if (h >= next) { room++; next = h + apart(); }
+    const roomFor = `there is room under ${one ? "it" : "them"} for only`;
     words.push(`The ${many ? "shelves" : "shelf"} at ${andList(bad.map((h) => `${typed(h)}"`))} would run into the ${one ? "sink" : "sinks"} in ${segmentWords(sinks)}, whose ${one ? "bowl comes" : "bowls come"} down to ${typed(bowl)}" up: `
       + (!at ? `no height for ${many ? "them" : "it"} is clear of everything, so leave ${many ? "them" : "it"} out, or pick a shallower sink.`
-        : `put ${many ? "each one's" : "the shelf's"} top at ${at}${many ? ` (at least ${typed(apart())}" apart)` : ""}, or leave ${many ? "them" : "it"} out.`));
+        : !many ? `put the shelf's top at ${at}, or leave it out.`
+        : room === 1 ? `${roomFor} one, so keep one with its top at ${at}, or leave them out.`
+        : `${room < bad.length ? `${roomFor} ${room}, so keep ${room} and ` : ""}put each one's top at ${at} (at least ${typed(apart())}" apart), or leave them out.`));
   });
   return words.join(" ");
 }
