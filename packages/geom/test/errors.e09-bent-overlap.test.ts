@@ -43,6 +43,16 @@ test("E09: a blade through the steel of a bend is an overlap", () => {
   }
 });
 
+test("E09: a face 0.0029 into the outside of a bend is an overlap, not a joint", () => {
+  // The Tester's case on PR 169: an 85 degree lip, and a 10 x 1 plate whose face passes 0.1167 from the bend's axis, 0.0029
+  // inside its 0.1196 outer radius. The Tester's figures have the tray's underside at z 1; here it is at 0.
+  const [tray, plate] = build("up", [{ edge: "bottom", angle: 85 }], { kind: "plate", name: "Plate", stock: "sheet 16ga", plane: "top", at: [0, 0, 0], w: 10, h: 1 }) as [Part, Solid];
+  const place = { o: [0, -0.40017139187355794, 1.2655188209081065 - 1] as Vec3, x: [1, 0, 0] as Vec3, y: [0, 0.814959255181988, -0.5795182588954548] as Vec3 };
+  const r = analyse([tray, { ...plate, place }]);
+  assert.equal(r.clashes.length, 1, `not a clash: ${r.worst?.depth} in deep, ${r.worst?.volume} in3`);
+  assert.ok(Math.abs(r.clashes[0]!.depth - 0.0029) < 0.0001, `${r.clashes[0]!.depth} in deep, by hand 0.0029`);
+});
+
 test("E09: a part just outside a bend's round corner is clear of it", () => {
   // Its corner at (0.030, 0.030) is 0.1267 from the bend's centre, 0.007 outside the 0.1196 outer radius.
   for (const way of WAYS) {

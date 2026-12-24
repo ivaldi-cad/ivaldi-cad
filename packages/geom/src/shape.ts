@@ -4,7 +4,7 @@
 //     outline here, holes and corner radii left in, so a check that uses
 //     pieces can only see a sheet as larger than it is, never smaller.
 //     A bent sheet is folded: its flat, bends and legs (core sheet.ts), seen up
-//     to 0.01 in smaller beside a corner relief.
+//     to 0.0001 in smaller outside a bend and 0.01 in beside a corner relief.
 //   mesh: triangles for the screen; sheets with their holes, notches and radii.
 import { sectionRects, stock } from "@gerarden-cad/core/stock";
 import { cross, type Face as PartFace, type LinearPart, type Part, type Placement, type SheetPart, type Vec3 } from "@gerarden-cad/core/part";

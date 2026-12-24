@@ -176,10 +176,13 @@ export interface FoldedSteel {
   readonly prisms: readonly { readonly face: readonly [number, number, number][]; readonly along: [number, number, number] }[];
 }
 
-const STRAY = 0.001; // CAD: in, how far a piece's chord may stray from the real round
+const STRAY = 0.001; // CAD: in, how far a piece's chord may stray from the real round, the outer faces of the bends aside
+// A part against the outside of a bend is read by this: a clash that much over the limit can still pass. Only the outer face is
+// this fine, not the wedges: the overlap check reads depth a piece at a time, so a very narrow wedge hides it.
+const FACE_STRAY = 0.0001; // CAD: in, how far a wedge's outer face may stray from the real round
 const SLIVER = 0.01; // CAD: in, how much of a bend's run may be lost between two cuts beside a corner relief
-/** The angle of one chord of a circle of radius r that strays STRAY from it. */
-const chordAngle = (r: number) => 2 * Math.acos(1 - STRAY / r); // CAD: the sagitta formula
+/** The angle of one chord of a circle of radius r that strays that far from it. */
+const chordAngle = (r: number, stray = STRAY) => 2 * Math.acos(1 - stray / r); // CAD: the sagitta formula
 
 /** The folded shape of foldedPoints as solid prisms: the bends as wedges round their arcs, the legs as boxes. */
 export function foldedSteel(g: SheetGeom): FoldedSteel {
@@ -203,14 +206,16 @@ export function foldedSteel(g: SheetGeom): FoldedSteel {
     }
     const cut = (u: number) => {
       const th = A * Math.min(1, u / al), leg = Math.max(0, u - al);
-      return { run: run(g, f, u - f.setback), in: section(g, f, th, R, leg), out: section(g, f, th, R + t, leg) };
+      return { th, run: run(g, f, u - f.setback), in: section(g, f, th, R, leg), out: section(g, f, th, R + t, leg) };
     };
     for (let k = 0; k + 1 < stations.length; k++) {
       const p = cut(stations[k]!), q = cut(stations[k + 1]!);
       const lo = Math.max(p.run[0], q.run[0]), hi = Math.min(p.run[1], q.run[1]);
       if (hi - lo < 1e-9) continue; // CAD: nothing left between the reliefs
       const from = edgePoint(g.plate, e, lo, 0), to = edgePoint(g.plate, e, hi, 0);
-      prisms.push({ face: [p.in, p.out, q.out, q.in].map(([n, z]) => [...edgePoint(g.plate, e, lo, n), z]), along: [to[0] - from[0], to[1] - from[1], 0] });
+      const facets = Math.ceil((q.th - p.th) / chordAngle(r, FACE_STRAY)); // CAD: none along a leg
+      const arc = Array.from({ length: Math.max(0, facets - 1) }, (_, i) => section(g, f, p.th + ((q.th - p.th) * (i + 1)) / facets, r)); // CAD: the points between the ends
+      prisms.push({ face: [p.in, p.out, ...arc, q.out, q.in].map(([n, z]) => [...edgePoint(g.plate, e, lo, n), z]), along: [to[0] - from[0], to[1] - from[1], 0] });
     }
   }
   // What stays flat: the plate, in to each bend's start, less the relief slots and the round corner reliefs.
