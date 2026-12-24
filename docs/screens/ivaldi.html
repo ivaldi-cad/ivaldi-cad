@@ -225,7 +225,7 @@ function earClip(outer, holes) {
     const k = h.reduce((b, p, i) => p[0] > h[b][0] ? i : b, 0), q = h[k];
     const walls = [P, ...H.slice(hi)];
     const order = P.map((p, i) => [Math.hypot(p[0] - q[0], p[1] - q[1]), i]).sort((a, b) => a[0] - b[0]);
-    const free = order.find(([, i]) => !walls.some((w) => w.some((a, j) => segCross(q, P[i], a, w[(j + 1) % w.length])))) || order[0];
+    const free = order.find(([, i]) => !walls.some((w) => w.some((a, j) => segCross(q, P[i], a, w[(j + 1) % w.length]) || (Math.hypot(a[0] - q[0], a[1] - q[1]) > 1e-9 && Math.hypot(a[0] - P[i][0], a[1] - P[i][1]) > 1e-9 && edgeDist([q, P[i]], a) < 1e-9)))) || order[0];
     const i = free[1];
     P = [...P.slice(0, i + 1), ...h.slice(k), ...h.slice(0, k + 1), ...P.slice(i)];
   });
@@ -966,10 +966,10 @@ function upload() {
   const L3 = new Float32Array((edges.length + shiny.length) * 108), l = at(L3); for (const e of shiny) for (const [s, d] of [[0, 0.4], [0, 3], [1, 3], [1, 3], [0, 0.4], [1, 0.4]]) l(...e.a, ...e.b, s, d, 1, 1, 1, 1 + (S.sk ? 0.3 : 0.62) * TH.shine, ...Z, ...Z);
   for (const e of edges) { const w = e.hot ? 1.5 : (e.cut ? 0.7 : e.wood ? 0.6 : 0.95) * (S.job ? 0.55 : 1), c = e.hot ? [...TH.line, 1] : e.wood && !e.isNew ? [...mix(e.wood, TH.ink, 0.62), 0.85] : e.isNew ? [...TH.fresh, 1] : [...TH.ink, TH.inkA]; for (const [s, d] of [[0, 1], [0, -1], [1, 1], [1, 1], [0, -1], [1, -1]]) l(...e.a, ...e.b, s, d * (w + 1), ...c, ...(e.na || Z), ...(e.nb || Z)); }
   gl.bindBuffer(gl.ARRAY_BUFFER, buf.tri); gl.bufferData(gl.ARRAY_BUFFER, T3, gl.DYNAMIC_DRAW); count.tri = tris.length * 3;
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf.line); gl.bufferData(gl.ARRAY_BUFFER, L3, gl.DYNAMIC_DRAW); count.line = L3.length / 18; cast();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.line); gl.bufferData(gl.ARRAY_BUFFER, L3, gl.DYNAMIC_DRAW); count.line = L3.length / 18; const now = [...S.hidden].join(); if (castOf[0] !== Mv || castOf[1] !== now) { castOf = [Mv, now]; cast(); } // a new pick or lamp moves no shadow
 }
 /** The parts as the lamp sees them: how near each spot is to it. The ground and the parts read their shadows from this. */
-const LAMP = norm([-0.36, -0.44, 1.15]), LR = norm(cross([0, 0, 1], LAMP)), LU = cross(LAMP, LR), MAP = 2048; let shadeBox = { c: [0, 0, 0], r: 1 };
+const LAMP = norm([-0.36, -0.44, 1.15]), LR = norm(cross([0, 0, 1], LAMP)), LU = cross(LAMP, LR), MAP = 2048; let shadeBox = { c: [0, 0, 0], r: 1 }, castOf = [];
 function cast() {
   shadeBox = bbox3(tris.flatMap((t) => t.p)); shadeBox.r *= 1.04;
   if (!buf.fbo) { buf.fbo = gl.createFramebuffer(); buf.map = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, buf.map); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MAP, MAP, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
@@ -1157,7 +1157,7 @@ function bindStage() {
   });
   stage.addEventListener("pointermove", (e) => {
     ptr = [e.clientX, e.clientY];
-    if (!drag) { if (e.target.closest(".ui")) return; if (!moveDue) { moveDue = true; requestAnimationFrame(() => moveDue && moved()); } return; }
+    if (!drag) { if (e.target.closest(".ui")) { if (S.hover) { S.hover = null; refresh(); } return; } if (!moveDue) { moveDue = true; requestAnimationFrame(() => moveDue && moved()); } return; }
     if (!drag.far && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
     if (S.menu) { S.menu = null; refresh(); } drag.far = true; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; camTo = null; autoFit = 0;
     if (drag.kind === "handle") { if (drag.grip.begin && !S.tool) { drag.grip.begin(); drag.quick = true; } return S.tool && drag.grip.drag(e.clientX, e.clientY); }
@@ -1760,9 +1760,9 @@ function tipFor(id) {
   return null;
 }
 const tipOf = (el) => { const b = el && el.closest && el.closest("[data-tip],[data-act^='use:'],[data-act^='tool:'],[data-act='library'],[data-act='undo'],[data-act='redo'],[data-act='cutlist'],[data-act^='panel:']"); if (!b || b.closest("#card7,#help,#notes")) return null; const id = b.dataset.tip || b.dataset.act.replace(/^(use|tool|panel):/, ""); return HELP[id] || /^(rule|check|step):/.test(id) ? { b, id } : null; };
-let tip = null, tipWait = 0, tipGone = 0, lastType = 0, lastTab = false, pressed = 0, skipClick = false;
+let tip = null, tipWait = 0, tipGone = 0, lastType = 0, lastTab = false, pressed = 0, skipClick = false, used = null; // used: the control just pressed, whose card stays away until the mouse has been elsewhere
 /** While a shape is being drawn, a drag is on or sizes are being typed, cards stay away. */
-const busy = () => { const T = S.tool; return !!drag || performance.now() - lastType < 700 || (T && !T.edit && (["rect", "circle", "line"].includes(T.type) || (T.type === "hole" && !T.placed))); };
+const busy = () => { const T = S.tool; return !!drag || !!S.pop || !!S.menu || !!S.search || performance.now() - lastType < 700 || (T && !T.edit && (["rect", "circle", "line"].includes(T.type) || (T.type === "hole" && !T.placed))); };
 function tipLater(t, ms) { clearTimeout(tipWait); if (!S.tips || (tip && tip.id === t.id && tip.b === t.b)) return; tipWait = setTimeout(() => { if (!busy() && document.contains(t.b)) showTip(t); }, ms); }
 function hideTip() { clearTimeout(tipWait); clearTimeout(tipGone); if (tip) { tip = null; $("#card7").hidden = true; } }
 function keepClear() { // the work itself: open size boxes, the picked face, and the thing being drawn
@@ -1798,8 +1798,8 @@ Object.assign(ACTS, { help: openHelp, closehelp: closeHelp, tips: (v) => { S.tip
 function bindTips() {
   document.body.insertAdjacentHTML("beforeend", '<div id="card7" role="tooltip" hidden></div>');
   const card = $("#card7");
-  document.addEventListener("pointerover", (e) => { if (e.pointerType === "touch") return; if (card.contains(e.target)) { clearTimeout(tipGone); clearTimeout(tipWait); return; } const t = tipOf(e.target); if (t) { clearTimeout(tipGone); if (!tip || tip.b !== t.b) { if (tip) hideTip(); tipLater(t, 500); } } else { clearTimeout(tipWait); if (tip) { clearTimeout(tipGone); tipGone = setTimeout(hideTip, 350); } } });
-  document.addEventListener("pointerdown", (e) => { document.body.classList.remove("tabbing"); pressed = 0; skipClick = false; if (card.contains(e.target)) return; hideTip(); const t = tipOf(e.target); if (e.pointerType === "touch" && t && S.tips) { const me = pressed = setTimeout(() => { if (pressed === me) { skipClick = true; showTip(t); } }, 500); } }, true);
+  document.addEventListener("pointerover", (e) => { if (e.pointerType === "touch") return; if (card.contains(e.target)) { clearTimeout(tipGone); clearTimeout(tipWait); return; } const t = tipOf(e.target); if (t && t.id === used) return; used = null; if (t) { clearTimeout(tipGone); if (!tip || tip.b !== t.b) { if (tip) hideTip(); tipLater(t, 500); } } else { clearTimeout(tipWait); if (tip) { clearTimeout(tipGone); tipGone = setTimeout(hideTip, 350); } } });
+  document.addEventListener("pointerdown", (e) => { document.body.classList.remove("tabbing"); pressed = 0; skipClick = false; if (card.contains(e.target)) return; hideTip(); const t = tipOf(e.target); used = t && e.pointerType !== "touch" ? t.id : null; if (e.pointerType === "touch" && t && S.tips) { const me = pressed = setTimeout(() => { if (pressed === me) { skipClick = true; showTip(t); } }, 500); } }, true);
   for (const n of ["pointerup", "pointercancel"]) document.addEventListener(n, () => { clearTimeout(pressed); pressed = 0; setTimeout(() => { skipClick = false; }, 60); }, true);
   document.addEventListener("click", (e) => { if (skipClick) { e.preventDefault(); e.stopPropagation(); skipClick = false; } }, true);
   document.addEventListener("focusin", (e) => { if (!lastTab || card.contains(e.target)) return; const t = tipOf(e.target); if (t) tipLater(t, 500); else if (tip && !card.contains(e.target)) hideTip(); });
@@ -2112,7 +2112,7 @@ function cure(r, m = M) {
 }
 const fixBtn = (r) => { const c = cure(r); return c ? `<button class="go" data-act="cure:${r.i}">${icon("fixit")}Fix it: ${c.length > 1 ? `move ${plural(c.length, "hole")} in` : `move ${esc(c[0].name)} to ${fmt(c[0].x)}, ${fmt(c[0].y)}`}</button>` : ""; };
 /** The answer in one breath: a shape, a number and a word. */
-const ruleCount = () => { const r = ruleRows(Mv), n = (s) => r.filter((q) => q.state === s).length; return !r.length ? `<em class="st">\u25CB none</em>` : n("fail") ? `<em class="st fail">\u2717 ${n("fail")} fail</em>` : n("not") ? `<em class="st">\u25CB ${n("not")} not covered</em>` : `<em class="st pass">\u2713 ${n("pass")} pass</em>`; };
+const ruleCount = () => { const r = ruleRows(Mv), n = (s) => r.filter((q) => q.state === s).length; return !r.length ? `<em class="st">\u25CB no rules</em>` : n("fail") ? `<em class="st fail">\u2717 ${n("fail")} fail</em>` : n("not") ? `<em class="st">\u25CB ${n("not")} not covered</em>` : `<em class="st pass">\u2713 ${n("pass")} pass</em>`; };
 const glanceHTML = () => { const r = ruleRows(Mv), bad = r.filter((q) => q.state === "fail"), open = r.filter((q) => q.state === "not"), list = [...bad, ...open].slice(0, 2); return `<div class="head">${P.grip("glance", "Shop rules")}<button class="x" data-act="pane:glance" aria-label="Close the shop rules summary">${icon("close")}</button></div><div class="body"><p class="tally"><span class="st pass">\u2713 ${r.filter((q) => q.state === "pass").length} pass</span> <span class="st ${bad.length ? "fail" : ""}">\u2717 ${bad.length} fail</span> <span class="st">\u25CB ${open.length} not covered</span></p>${list.map((q) => `<p class="${q.state === "fail" ? "warn" : "fine"}"><b>${q.state === "fail" ? "\u2717" : "\u25CB"} ${esc(q.text)}.</b> ${esc(q.says)}</p>${q.state === "fail" ? `<div class="btns">${fixBtn(q)}</div>` : ""}`).join("")}<button class="link" data-act="pane:rules">See every rule</button></div>`; };
 ACTS.cure = (i) => { const r = ruleRows()[+i], c = r && cure(r); if (!c) return; change(`Fix ${r.text}`, (d) => c.forEach((h) => { setSize(d, h.id, "x", h.x); setSize(d, h.id, "y", h.y); })); S.light = null; say(`${c.map((h) => `${h.name} is now at ${fmt(h.x)}, ${fmt(h.y)}`).join(". ")}. Undo puts it back.`); refresh(); };
 
@@ -2161,7 +2161,7 @@ function jobGrid() {
   return { model: [m, t, a, top], rules: [x2, t, b, top], cuts: [x3, t, c, top], drawings: [m, y2, a, low], laser: [x2, y2, b, low], strength: [x3, y2, c, low] };
 }
 function jobHTML() {
-  const G = jobGrid(), m = Mv, bad = m.broken[0], some = m.parts.length > 0, box = (k) => `style="left:${G[k][0]}px;top:${G[k][1]}px;width:${G[k][2]}px;height:${G[k][3]}px"`, tile = (k, name, note, body) => `<section class="tile7 t-${k}" ${box(k)} aria-label="${name}"><div class="cap"><h2>${name}</h2><span class="note">${note}</span></div>${body}</section>`, none = `<p class="fine">No parts yet. Make one in Design first.</p>`, stop = bad ? `<p class="warn">\u2717 ${esc(bad.step.name)} is broken, so this is not to be used. ${esc(bad.why)}</p>` : "";
+  const G = jobGrid(), m = Mv, bad = m.broken[0], some = m.parts.length > 0, box = (k) => `style="left:${G[k][0]}px;top:${G[k][1]}px;width:${G[k][2]}px;height:${G[k][3]}px"`, tile = (k, name, note, body) => `<section class="tile7 t-${k}" ${box(k)} aria-label="${name}"><div class="cap"><h2>${name}</h2><span class="note">${note}</span></div>${body}</section>`, none = `<p class="fine">No parts yet. Make one in Model first.</p>`, stop = bad ? `<p class="warn">\u2717 ${esc(bad.step.name)} is broken, so this is not to be used. ${esc(bad.why)}</p>` : "";
   const R = ruleRows(m).sort((a, b) => ["fail", "not", "pass", "draft"].indexOf(a.state) - ["fail", "not", "pass", "draft"].indexOf(b.state)), L = laserOf(m), n = (s) => R.filter((r) => r.state === s).length;
   const rules = R.length ? `<ul class="jobrules scroll">${R.filter((r) => r.state !== "draft").map((r) => `<li class="${r.state}"><span class="st ${r.state}">${ruleMark[r.state]}</span><div><b>${esc(r.text)}</b><span>${esc(r.says)}</span>${r.state === "fail" ? `<span class="btns">${fixBtn(r)}<button data-act="rule:${r.i}">Show me</button></span>` : ""}</div></li>`).join("")}</ul>` : `<p>No rule file is open, so shop rules are not checked.</p><div class="btns"><button class="go" data-act="examplerules">Load the example rules</button></div>`;
   return tile("model", "Model", some ? "Pick a size to change it" : "", some ? "" : `<div class="hole7">${none}</div>`)
@@ -2220,7 +2220,7 @@ P.ui = () => {
   if (S.job) { const [x, y, w, h] = jobGrid().model; stage.style.clipPath = `inset(${y}px ${W - x - w}px ${H - y - h}px ${x}px round 12px)`; } else stage.style.clipPath = "";
   const pb = $("#pickbar"); pb.hidden = !pickOn(); if (pickOn()) { pb.setAttribute("aria-label", `Tools for ${selWords()}`); put(pb, pickHTML()); }
   put($("#float"), S.lib.on ? "" : floats(true, true) + mainsOn().map((z, i) => `<button class="ask rest" data-at="m${i}" data-act="size:${z.id}:${z.key}" aria-label="${esc(z.name)}, ${zText(z)}. Change it">${zText(z)}</button>`).join(""));
-  const w = $("#word"), [t, bad] = words(); w.className = "ui" + (bad ? " bad" : ""); put(w, (bad && t ? `<b class="x7">\u2717 </b>` : "") + t);
+  const w = $("#word"), [t, bad] = words(); w.className = "ui" + (bad ? " bad" : ""); w.hidden = S.line.open; put(w, (bad && t ? `<b class="x7">\u2717 </b>` : "") + t);
   const q = $("#search"); q.hidden = !S.search; if (S.search) { if (!$("#find", q)) put(q, searchBox()); else put($("#hits"), searchList()); } else q._h = q.innerHTML = "";
   const l = $("#lib"); l.hidden = !S.lib.on; if (S.lib.on) put(l, libHTML());
   const m = $("#menu"); m.hidden = !S.menu; if (S.menu) { put(m, menuHTML()); placeMenu(); }
@@ -2232,7 +2232,7 @@ P.ui = () => {
 /** Where a new piece starts, with the richer sample one press away. */
 { const e = emptyHTML; emptyHTML = () => e().replace(`<button class="link" data-act="use:templates">Start from a template</button>`, `<button class="link" data-act="bench">Look at the sample bench</button>`); }
 P.seven = ["A new design is open.", "Press R, click the ground, type 4 Tab 4 Enter. Press E, type 11 ga. Click the plate's top, press R.", "Click, type 6 Tab 4 Enter.", "Press E, type 1.", "Press H, click the block, type X Tab Y. Read what it cuts.", "Double-click Block sketch, type 5.", "Choose Cut list."];
-P.notes = `<p><b>One screen, two views.</b> Design gives the part the whole window: tools along the top, windows that float, and a small bar beside whatever you pick. Whole job puts the model, rules, cut list, drawings and laser side by side.</p>
+P.notes = `<p><b>One screen, two views.</b> Model gives the part the whole window: tools along the top, windows that float, and a small bar beside whatever you pick. Whole job puts the model, rules, cut list, drawings and laser side by side.</p>
 <h3>What it does about today's pain</h3><ul><li>Hard to learn: every tool wears its name. The small bar shows only what fits the pick, with its main size ready to type.</li><li>What is loose: counted beside Finish sketch. Pick the count and the loose ones light up.</li><li>Silent breaks: a broken step says what broke, why, and what to do, with a button that opens it.</li><li>Undo: every change comes back, one at a time.</li><li>Versions: a saved version asks why.</li><li>Lists that disagree: every tile in Whole job reads the one model.</li></ul>
 <h3>For</h3><p>Fusion's order, keys and timeline, with less on the screen and the numbers next to the part.</p><h3>Against</h3><p>The small bar moves with the pick, so it is never in one fixed place. The top bar and the keys are. At 1366 x 768 an open window takes a third of the width.</p>` + MOCK;
 bindTips(); bindTimeline(); boot();

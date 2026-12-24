@@ -152,7 +152,7 @@ function bindStage() {
   });
   stage.addEventListener("pointermove", (e) => {
     ptr = [e.clientX, e.clientY];
-    if (!drag) { if (e.target.closest(".ui")) return; if (!moveDue) { moveDue = true; requestAnimationFrame(() => moveDue && moved()); } return; }
+    if (!drag) { if (e.target.closest(".ui")) { if (S.hover) { S.hover = null; refresh(); } return; } if (!moveDue) { moveDue = true; requestAnimationFrame(() => moveDue && moved()); } return; }
     if (!drag.far && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
     if (S.menu) { S.menu = null; refresh(); } drag.far = true; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; camTo = null; autoFit = 0;
     if (drag.kind === "handle") { if (drag.grip.begin && !S.tool) { drag.grip.begin(); drag.quick = true; } return S.tool && drag.grip.drag(e.clientX, e.clientY); }

@@ -98,9 +98,9 @@ function tipFor(id) {
   return null;
 }
 const tipOf = (el) => { const b = el && el.closest && el.closest("[data-tip],[data-act^='use:'],[data-act^='tool:'],[data-act='library'],[data-act='undo'],[data-act='redo'],[data-act='cutlist'],[data-act^='panel:']"); if (!b || b.closest("#card7,#help,#notes")) return null; const id = b.dataset.tip || b.dataset.act.replace(/^(use|tool|panel):/, ""); return HELP[id] || /^(rule|check|step):/.test(id) ? { b, id } : null; };
-let tip = null, tipWait = 0, tipGone = 0, lastType = 0, lastTab = false, pressed = 0, skipClick = false;
+let tip = null, tipWait = 0, tipGone = 0, lastType = 0, lastTab = false, pressed = 0, skipClick = false, used = null; // used: the control just pressed, whose card stays away until the mouse has been elsewhere
 /** While a shape is being drawn, a drag is on or sizes are being typed, cards stay away. */
-const busy = () => { const T = S.tool; return !!drag || performance.now() - lastType < 700 || (T && !T.edit && (["rect", "circle", "line"].includes(T.type) || (T.type === "hole" && !T.placed))); };
+const busy = () => { const T = S.tool; return !!drag || !!S.pop || !!S.menu || !!S.search || performance.now() - lastType < 700 || (T && !T.edit && (["rect", "circle", "line"].includes(T.type) || (T.type === "hole" && !T.placed))); };
 function tipLater(t, ms) { clearTimeout(tipWait); if (!S.tips || (tip && tip.id === t.id && tip.b === t.b)) return; tipWait = setTimeout(() => { if (!busy() && document.contains(t.b)) showTip(t); }, ms); }
 function hideTip() { clearTimeout(tipWait); clearTimeout(tipGone); if (tip) { tip = null; $("#card7").hidden = true; } }
 function keepClear() { // the work itself: open size boxes, the picked face, and the thing being drawn
@@ -136,8 +136,8 @@ Object.assign(ACTS, { help: openHelp, closehelp: closeHelp, tips: (v) => { S.tip
 function bindTips() {
   document.body.insertAdjacentHTML("beforeend", '<div id="card7" role="tooltip" hidden></div>');
   const card = $("#card7");
-  document.addEventListener("pointerover", (e) => { if (e.pointerType === "touch") return; if (card.contains(e.target)) { clearTimeout(tipGone); clearTimeout(tipWait); return; } const t = tipOf(e.target); if (t) { clearTimeout(tipGone); if (!tip || tip.b !== t.b) { if (tip) hideTip(); tipLater(t, 500); } } else { clearTimeout(tipWait); if (tip) { clearTimeout(tipGone); tipGone = setTimeout(hideTip, 350); } } });
-  document.addEventListener("pointerdown", (e) => { document.body.classList.remove("tabbing"); pressed = 0; skipClick = false; if (card.contains(e.target)) return; hideTip(); const t = tipOf(e.target); if (e.pointerType === "touch" && t && S.tips) { const me = pressed = setTimeout(() => { if (pressed === me) { skipClick = true; showTip(t); } }, 500); } }, true);
+  document.addEventListener("pointerover", (e) => { if (e.pointerType === "touch") return; if (card.contains(e.target)) { clearTimeout(tipGone); clearTimeout(tipWait); return; } const t = tipOf(e.target); if (t && t.id === used) return; used = null; if (t) { clearTimeout(tipGone); if (!tip || tip.b !== t.b) { if (tip) hideTip(); tipLater(t, 500); } } else { clearTimeout(tipWait); if (tip) { clearTimeout(tipGone); tipGone = setTimeout(hideTip, 350); } } });
+  document.addEventListener("pointerdown", (e) => { document.body.classList.remove("tabbing"); pressed = 0; skipClick = false; if (card.contains(e.target)) return; hideTip(); const t = tipOf(e.target); used = t && e.pointerType !== "touch" ? t.id : null; if (e.pointerType === "touch" && t && S.tips) { const me = pressed = setTimeout(() => { if (pressed === me) { skipClick = true; showTip(t); } }, 500); } }, true);
   for (const n of ["pointerup", "pointercancel"]) document.addEventListener(n, () => { clearTimeout(pressed); pressed = 0; setTimeout(() => { skipClick = false; }, 60); }, true);
   document.addEventListener("click", (e) => { if (skipClick) { e.preventDefault(); e.stopPropagation(); skipClick = false; } }, true);
   document.addEventListener("focusin", (e) => { if (!lastTab || card.contains(e.target)) return; const t = tipOf(e.target); if (t) tipLater(t, 500); else if (tip && !card.contains(e.target)) hideTip(); });

@@ -434,10 +434,10 @@ function upload() {
   const L3 = new Float32Array((edges.length + shiny.length) * 108), l = at(L3); for (const e of shiny) for (const [s, d] of [[0, 0.4], [0, 3], [1, 3], [1, 3], [0, 0.4], [1, 0.4]]) l(...e.a, ...e.b, s, d, 1, 1, 1, 1 + (S.sk ? 0.3 : 0.62) * TH.shine, ...Z, ...Z);
   for (const e of edges) { const w = e.hot ? 1.5 : (e.cut ? 0.7 : e.wood ? 0.6 : 0.95) * (S.job ? 0.55 : 1), c = e.hot ? [...TH.line, 1] : e.wood && !e.isNew ? [...mix(e.wood, TH.ink, 0.62), 0.85] : e.isNew ? [...TH.fresh, 1] : [...TH.ink, TH.inkA]; for (const [s, d] of [[0, 1], [0, -1], [1, 1], [1, 1], [0, -1], [1, -1]]) l(...e.a, ...e.b, s, d * (w + 1), ...c, ...(e.na || Z), ...(e.nb || Z)); }
   gl.bindBuffer(gl.ARRAY_BUFFER, buf.tri); gl.bufferData(gl.ARRAY_BUFFER, T3, gl.DYNAMIC_DRAW); count.tri = tris.length * 3;
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf.line); gl.bufferData(gl.ARRAY_BUFFER, L3, gl.DYNAMIC_DRAW); count.line = L3.length / 18; cast();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.line); gl.bufferData(gl.ARRAY_BUFFER, L3, gl.DYNAMIC_DRAW); count.line = L3.length / 18; const now = [...S.hidden].join(); if (castOf[0] !== Mv || castOf[1] !== now) { castOf = [Mv, now]; cast(); } // a new pick or lamp moves no shadow
 }
 /** The parts as the lamp sees them: how near each spot is to it. The ground and the parts read their shadows from this. */
-const LAMP = norm([-0.36, -0.44, 1.15]), LR = norm(cross([0, 0, 1], LAMP)), LU = cross(LAMP, LR), MAP = 2048; let shadeBox = { c: [0, 0, 0], r: 1 };
+const LAMP = norm([-0.36, -0.44, 1.15]), LR = norm(cross([0, 0, 1], LAMP)), LU = cross(LAMP, LR), MAP = 2048; let shadeBox = { c: [0, 0, 0], r: 1 }, castOf = [];
 function cast() {
   shadeBox = bbox3(tris.flatMap((t) => t.p)); shadeBox.r *= 1.04;
   if (!buf.fbo) { buf.fbo = gl.createFramebuffer(); buf.map = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, buf.map); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MAP, MAP, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);

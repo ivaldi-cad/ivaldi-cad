@@ -93,7 +93,7 @@ function earClip(outer, holes) {
     const k = h.reduce((b, p, i) => p[0] > h[b][0] ? i : b, 0), q = h[k];
     const walls = [P, ...H.slice(hi)];
     const order = P.map((p, i) => [Math.hypot(p[0] - q[0], p[1] - q[1]), i]).sort((a, b) => a[0] - b[0]);
-    const free = order.find(([, i]) => !walls.some((w) => w.some((a, j) => segCross(q, P[i], a, w[(j + 1) % w.length])))) || order[0];
+    const free = order.find(([, i]) => !walls.some((w) => w.some((a, j) => segCross(q, P[i], a, w[(j + 1) % w.length]) || (Math.hypot(a[0] - q[0], a[1] - q[1]) > 1e-9 && Math.hypot(a[0] - P[i][0], a[1] - P[i][1]) > 1e-9 && edgeDist([q, P[i]], a) < 1e-9)))) || order[0];
     const i = free[1];
     P = [...P.slice(0, i + 1), ...h.slice(k), ...h.slice(0, k + 1), ...P.slice(i)];
   });
