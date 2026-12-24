@@ -10,6 +10,7 @@ import { stock, type Stock } from "./stock.ts";
 import { fractionWithDecimal, fraction, toSixteenths } from "./units.ts";
 import { v } from "./constants.ts";
 import type { FlatPattern } from "./flat.ts";
+import { solidsWeight, solidsWith, type SolidPart } from "./solids.ts";
 
 /** Every line names the parts it counts (ids), so the app can show them. */
 export interface SteelLine { ids: string[]; qty: number; member: string; length: number; lengthText: string; cut: string; where: string }
@@ -24,7 +25,9 @@ export interface BoxLine { ids: string[]; qty: number; size: string; line: strin
  * R64's sections: steel by member, straps, slide plate lengths, laser parts, mesh by hand, wood with grain, drawer boxes, hardware.
  * Slide plates (saw cut from the Blum mount blank, R16) are not straps, and drawer boxes are not hardware.
  */
-export interface CutList { steel: SteelLine[]; laser: LaserLine[]; straps: SteelLine[]; slidePlates: SteelLine[]; mesh: MeshLine[]; wood: WoodLine[]; drawerBoxes: BoxLine[]; hardware: ItemLine[]; weightLb: number }
+export interface CutList { steel: SteelLine[]; laser: LaserLine[]; straps: SteelLine[]; slidePlates: SteelLine[]; mesh: MeshLine[]; wood: WoodLine[]; drawerBoxes: BoxLine[]; hardware: ItemLine[];
+  /** The modelled solids, in the weight but in no section above: how one is cut is not worked out yet (step 2.8d). Left out when there are none. */
+  solids?: SolidPart[]; weightLb: number }
 
 export const CUT_ORDER = ["45/45", "45/90", "90/90"];
 
@@ -42,12 +45,14 @@ export function cutList(parts: Part[]): CutList {
   const linear = parts.filter((x): x is LinearPart => x.shape === "linear");
   const isStrap = (p: LinearPart) => stock(p.stock).kind === "strap";
   const isPlate = (p: LinearPart) => p.stock.startsWith("slide plate");
+  const solids = solidsWith(parts);
   return {
     steel: steelLines(linear.filter((p) => !isStrap(p))),
     ...rest(parts),
     straps: steelLines(linear.filter((p) => isStrap(p) && !isPlate(p))),
     slidePlates: steelLines(linear.filter(isPlate)),
-    weightLb: parts.reduce((n, p) => n + weight(p), 0),
+    ...(solids.length ? { solids } : {}),
+    weightLb: parts.reduce((n, p) => n + weight(p), 0) + solidsWeight(solids),
   };
 }
 
