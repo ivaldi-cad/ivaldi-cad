@@ -84,9 +84,9 @@ test("ivaldi shop names the block that stays when a second Join asks for a part 
     Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 4 }, k7: { size: "l2", value: 3 } });
     return sketch;
   };
-  const block = { kind: "extrude", name: "Block", sketch: "S", distance: 2 };
+  const block = { kind: "extrude", name: "Block", sketch: "S", distance: 2, way: "toward" };
   const join = { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" };
-  const { dir, file, env } = setUp([{ ...PLATE, at: [40, 0, 0] }, rect("S", 0), rect("S2", 1), block, { ...block, name: "Pad", sketch: "S2" }, join, { ...join, name: "Again", into: "Pad", tool: "Block" }]);
+  const { dir, file, env } = setUp([{ ...PLATE, at: [5, 0, 0] }, rect("S", 0), rect("S2", 1), block, { ...block, name: "Pad", sketch: "S2" }, join, { ...join, name: "Again", into: "Pad", tool: "Block" }]);
   const r = spawnSync(process.execPath, [path.join(ROOT, "packages/cli/src/ivaldi.ts"), "shop", file, "--drawn", "Verify", "--out", path.join(dir, "out"), "--why", "joined twice"], { env, encoding: "utf8" });
   assert.match(r.stdout + r.stderr, /1 solid is not in these shop files yet: Block\./);
 });
