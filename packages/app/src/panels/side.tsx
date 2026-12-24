@@ -13,6 +13,7 @@ import { editor } from "../boxes.tsx";
 import { Checks, Cut } from "../panels/lists.tsx";
 import type { Ctx } from "../state.tsx";
 import { FILL_IN } from "../state.tsx";
+import { damagedKept, damagedOf, draftKept, dropDamaged, type Damaged } from "../rescue.ts";
 import { catalogueVersions, RETRY_WARNING, type CatalogueVersion, type UnconfirmedSave } from "../save.ts";
 
 function saveText(name: string, text: string): void {
@@ -72,6 +73,9 @@ function SaveUnconfirmed({ attempt }: { attempt: UnconfirmedSave }) {
 
 export function Side({ c }: { c: Ctx }) {
   const { backTo, base, buildError, changes, commit, cutLine, draft, drawButton, drawHeld, drawnChanged, error, faceThen, facing, firstSave, focusLater, form, frameEd, frameMade, hover, info, isNewEd, loadTemplates, mayDrop, memberEd, memberOthers, members, membersChanged, model, openMember, openPlate, part, plateEd, plates, refused, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setDraft, setDrawnDraft, setFacing, setForm, setFrameEd, setMeasuring, setMemberEd, setPlateEd, setSelected, setSizesDraft, setStarting, setTab, shownDesign, sizesChanged, sketches, sketchesChanged, startFor, startScratch, starting, tab, tabs, takeOut, templatesErr, undoAll, upFrame, upMember, upPlate, workerErr } = c;
+  const [, looked] = useState(0);
+  const damaged = damagedKept();
+  const letGo = (d: Damaged) => void dropDamaged(d).catch(() => {}).then(() => looked((n) => n + 1)); // what could not be let go stays on screen
   const pickFace = (then: ((f: PickedOn) => void) | null) => {
     faceThen.current = then;
     setFacing(!!then);
@@ -97,12 +101,18 @@ export function Side({ c }: { c: Ctx }) {
               <button onClick={restoreRescue}>Restore</button>{" "}
               <button onClick={discardRescue}>Discard</button></p>
           )}
-          {rescue?.kind === "damaged" && changes === 0 && (
+          {damaged.map((d) => (
+            <p key={d.copy} class="error" role="alert">Unsaved changes from before were damaged and cannot be opened. What is left of them ({damagedOf(d)}) is kept in this browser.{" "}
+              <button onClick={() => { saveText("Ivaldi damaged changes.txt", d.text); letGo(d); }}>Save it to a file</button>{" "}
+              <button onClick={() => letGo(d)}>Discard</button></p>
+          ))}
+          {rescue?.kind === "damaged" && changes === 0 && !damaged.some((d) => d.text === rescue.text) && (
             <p class="error" role="alert">Unsaved changes from before were damaged and cannot be opened. What is left of them is kept in this browser.{" "}
               <button onClick={() => saveText("Ivaldi damaged changes.txt", rescue.text)}>Save it to a file</button></p>
           )}
           {durableDraft && <p role="status" data-draft-checkpoint={durableDraft}>Draft checkpoint saved in this browser.</p>}
           {draftUnavailable && <p role="status">Durable draft protection is unavailable in this browser.</p>}
+          {draftUnavailable && !draftKept && <p class="error" role="alert">This browser cannot keep unsaved work right now. Save is the way to keep it.</p>}
           {draftCleanupError && <p class="error" role="alert">{draftCleanupError}</p>}
           {c.unconfirmedSave && <SaveUnconfirmed attempt={c.unconfirmedSave} />}
           {(error || buildError || workerErr) && <p class="error" role="alert">{error || workerErr || buildError}</p>}

@@ -877,6 +877,135 @@ test("unsaved changes that come back damaged are said to be damaged, and what is
   } finally { await ctx.close(); }
 });
 
+/** Draws one plate, and waits until the browser has kept it. */
+async function drawKept(p: Page, name: string) {
+  await p.locator("[data-draw-plate]").click();
+  await type(p, "Name", name);
+  await p.getByRole("button", { name: "Make it a part", exact: true }).click();
+}
+const DAMAGED = "Unsaved changes from before were damaged and cannot be opened.";
+
+test("after a damaged draft the next work is kept and offered, and the damaged text stays on screen until it is let go (E30)", async () => {
+  const ctx = await browser.newContext({ reducedMotion: "reduce", acceptDownloads: true });
+  try {
+    for (const inner of [false, true]) {
+      const p = await open(1400, ctx);
+      await drawKept(p, "Old plate");
+      await p.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("ivaldi.rescue.") && localStorage.getItem(k)!.includes("Old plate")));
+      await p.evaluate(async (inner) => {
+        const damage = (r: { bytes: string }) => ({ ...r, bytes: r.bytes.slice(0, 40) });
+        const key = Object.keys(localStorage).find((k) => k.startsWith("ivaldi.rescue.") && localStorage.getItem(k)!.includes("Old plate"))!;
+        const whole = localStorage.getItem(key)!;
+        localStorage.setItem(key, inner ? JSON.stringify(damage(JSON.parse(whole))) : whole.slice(0, whole.length / 2));
+      }, inner);
+      const q = await open(1400, ctx);
+      await p.close({ runBeforeUnload: false });
+      await q.getByRole("alert").filter({ hasText: DAMAGED }).waitFor();
+      await drawKept(q, "New plate");
+      await q.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("ivaldi.rescue.") && localStorage.getItem(k)!.includes("New plate")));
+      const r = await open(1400, ctx);
+      await q.close({ runBeforeUnload: false });
+      const said = r.getByRole("alert").filter({ hasText: DAMAGED });
+      await said.waitFor();
+      await r.getByRole("button", { name: "Restore" }).click();
+      await r.locator(".timeline .step.drawn").getByText("Plate: New plate").waitFor();
+      await said.waitFor(); // still there with changes open
+      if (inner) await said.getByRole("button", { name: "Discard" }).click();
+      else await Promise.all([r.waitForEvent("download"), said.getByRole("button", { name: "Save it to a file" }).click()]);
+      await said.waitFor({ state: "detached" });
+      const t = await open(1400, ctx);
+      await r.close({ runBeforeUnload: false });
+      await t.getByRole("button", { name: "Discard" }).click();
+      assert.equal(await t.getByRole("alert").filter({ hasText: DAMAGED }).count(), 0);
+      await t.close({ runBeforeUnload: false });
+    }
+  } finally { await ctx.close(); }
+});
+
+test("a saved design's damaged draft in the browser's database is kept too, beside the next work, and never written over with no room (E30)", async () => {
+  const design: Design = { schema: SCHEMA, customer: "Synthetic", job: "Drafts", item: "Damaged base",
+    version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [] };
+  const file = path.join(data, "designs", "Damaged base.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(design), { flag: "wx" });
+  const entry = designs().find((row) => row.design.item === design.item && row.saved)!;
+  const { slot } = await draftScope(entry);
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  ctx.setDefaultTimeout(10000);
+  /** Reads the draft in the database; damage writes it back first as given: its work cut short, or no record at all. */
+  const stored = (p: Page, damage?: "work" | "record") => p.evaluate(async ([slot, damage]) => {
+    const result = <T>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const db = await result(indexedDB.open("ivaldi-rescue"));
+    try {
+      const drafts = db.transaction("drafts", "readwrite").objectStore("drafts");
+      const was = await result(drafts.get(slot!)) as Checkpoint;
+      if (damage) await result(drafts.put(damage === "work" ? { ...was, bytes: was.bytes!.slice(0, 40) } : { half: was.bytes!.slice(0, 40) }, slot!));
+      return JSON.stringify(await result(drafts.get(slot!)));
+    } finally { db.close(); }
+  }, [slot, damage] as const);
+  const select = async () => { const p = await ctx.newPage(); await p.goto(url); await p.getByLabel("Design", { exact: true }).selectOption({ label: entry.name }); return p; };
+  const shut = (p: Page) => p.close({ runBeforeUnload: false });
+  const said = (p: Page) => p.getByRole("alert").filter({ hasText: DAMAGED });
+  try {
+    for (const damage of ["work", "record"] as const) {
+      const p = await select();
+      await drawKept(p, "Old plate");
+      await p.locator("[data-draft-checkpoint]").waitFor();
+      const left = await stored(p, damage);
+      await shut(p);
+      // No room to set it aside: the damaged draft stays as it is, and the screen says to Save.
+      const full = await select();
+      await full.evaluate(() => { const set = Storage.prototype.setItem; localStorage.clear(); Storage.prototype.setItem = function (k, v) { if (k.includes("damaged")) throw new DOMException("full", "QuotaExceededError"); set.call(this, k, v); }; });
+      await drawKept(full, "Lost plate");
+      await full.getByText("This browser cannot keep unsaved work right now. Save is the way to keep it.", { exact: true }).waitFor();
+      assert.equal(await stored(full), left);
+      await shut(full);
+      const q = await select();
+      await said(q).filter({ hasText: "Damaged base" }).waitFor();
+      await drawKept(q, "New plate");
+      await q.locator("[data-draft-checkpoint]").waitFor();
+      await shut(q);
+      const r = await select();
+      await said(r).waitFor();
+      await r.getByRole("button", { name: "Restore", exact: true }).click();
+      await r.locator(".timeline .step.drawn").getByText("Plate: New plate").waitFor();
+      await said(r).getByRole("button", { name: "Discard" }).click();
+      await said(r).waitFor({ state: "detached" });
+      await shut(r);
+      const t = await select();
+      await t.getByRole("button", { name: "Discard" }).click();
+      assert.equal(await said(t).count(), 0);
+      await shut(t);
+    }
+  } finally { await ctx.close(); fs.unlinkSync(file); }
+});
+
+test("when the browser has no room to keep new work beside a damaged draft, the screen says to Save (E30)", async () => {
+  const ctx = await browser.newContext({ reducedMotion: "reduce" });
+  try {
+    const p = await open(1400, ctx);
+    await drawKept(p, "Old plate");
+    await p.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("ivaldi.rescue.") && localStorage.getItem(k)!.includes("Old plate")));
+    const [key, left] = await p.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith("ivaldi.rescue.") && localStorage.getItem(k)!.includes("Old plate"))!;
+      const whole = localStorage.getItem(key)!;
+      localStorage.setItem(key, whole.slice(0, whole.length / 2));
+      return [key, localStorage.getItem(key)!];
+    });
+    await ctx.addInitScript(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) { if (k.includes("damaged")) throw new DOMException("full", "QuotaExceededError"); set.call(this, k, v); };
+    });
+    const q = await open(1400, ctx);
+    await p.close({ runBeforeUnload: false });
+    await q.getByRole("alert").filter({ hasText: DAMAGED }).waitFor();
+    await drawKept(q, "New plate");
+    await q.getByText("This browser cannot keep unsaved work right now. Save is the way to keep it.", { exact: true }).waitFor();
+    assert.equal(await q.evaluate((k) => localStorage.getItem(k), key), left);
+    await q.close({ runBeforeUnload: false });
+  } finally { await ctx.close(); }
+});
+
 test("a design a newer Ivaldi saved is on the list with the reason, and cannot be picked (E18)", async () => {
   const file = path.join(data, "designs", "Newer Side table v2.json");
   fs.mkdirSync(path.dirname(file), { recursive: true });
