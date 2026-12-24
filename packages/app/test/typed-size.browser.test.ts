@@ -50,6 +50,8 @@ before(async () => {
         if (kind === "list") return <Params {...common} info={{id:"case",params:[{name:"bays",label:"Bays",kind:"list",about:""}]}}
           params={{bays:[{w:12.123456}]}} draft={draft} setDraft={setDraft}/>;
         if (kind === "section") return <StepsPanel s={{steps:[], measure:{box:[],volume:1,area:1}}} onSection={setDraft}/>;
+        if (kind === "continuous") return <Sketcher {...common} sketches={[sketch]} viewportHost={{current:null}}
+          onPut={(was,now)=>setSketch(current=>current === was ? now : current)}/>;
         if (kind === "drawing" || kind === "drag") return <Sketcher {...common} sketches={[sketch]} viewportHost={{current:null}} onPut={(_,s)=>setSketch(s)}/>;
         const seed = {...sketch, items: {o1:{circle:"p1",d:1}}};
         return <SolidDialog preview={preview} c={{ drawn:[seed], sketches:[seed], setPreview,
@@ -200,6 +202,48 @@ test("Part of E16: solid distance, angle, edge finishes, shell, hole depth, row 
   await box(p, "Mirror").check();
   await reject(p, "Offset (in)");
   await p.close();
+});
+
+test("Continuous drag draws slow replies in order and reaches the last move after release", async () => {
+  const p = await open("continuous");
+  const corner = p.locator('[data-point="p3"]');
+  await corner.hover();
+  await p.mouse.down();
+  const moves = await corner.evaluateHandle(async el => {
+    const point = el as SVGCircleElement;
+    const svg = point.ownerSVGElement!;
+    const origin = svg.querySelector<SVGCircleElement>('[data-point="p1"]')!;
+    const x = () => Number(point.dataset.x);
+    const during = new Set<number>(), starts: number[] = [], ends: number[] = [];
+    window.fetch = async (_, init) => {
+      const { sketch, drag } = JSON.parse(String(init!.body));
+      if (drag) {
+        starts.push(sketch.points.p3[0]);
+        await new Promise(resolve => setTimeout(resolve, 100));
+        sketch.points.p3 = drag.to;
+        ends.push(drag.to[0]);
+      }
+      return Response.json({ ok: true, sketch, status: "solved", loose: [], fights: [], message: "Solved" });
+    };
+    // Move inside the rectangle so the other corners keep the view fixed.
+    let last = 6;
+    for (let i = 1; i <= 200; i++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+      during.add(x());
+      last = 6 - i / 50;
+      const screen = new DOMPoint(origin.cx.baseVal.value + last, point.cy.baseVal.value).matrixTransform(svg.getScreenCTM()!);
+      point.dispatchEvent(new PointerEvent("pointermove", { clientX: screen.x, clientY: screen.y }));
+    }
+    point.dispatchEvent(new PointerEvent("pointerup"));
+    return { during: [...during], starts, ends, last };
+  });
+  await p.mouse.up();
+  await p.waitForFunction(({ last }) => Number(document.querySelector('[data-point="p3"]')?.getAttribute("data-x")) === last, moves);
+  const { during, starts, ends, last } = await moves.jsonValue();
+  await p.close();
+  assert.ok(during.length >= 5, `corner positions during drag: ${during}`);
+  assert.deepEqual(starts, [6, ...ends.slice(0, -1)]);
+  assert.equal(ends.at(-1), last);
 });
 
 test("A drag answer after pointer up cannot undo a newer lock", async () => {

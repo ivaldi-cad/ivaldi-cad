@@ -147,13 +147,21 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
       document.removeEventListener("visibilitychange", reset);
     };
   }, [tool, start, escapeHeld, viewportHost]);
-  // Both kinds of solve share one request number. Pointer up still allows the final
-  // drag reply, but a later request, sketch replacement or unmount supersedes it.
+  // A drag reply already includes the solve. Rendering that exact object must
+  // leave the next pull in flight. A replacement from outside starts a new solve.
+  const dragged = useRef<DrawnSketch | null>(null);
   const request = useRef(0);
+  useLayoutEffect(() => () => { request.current++; }, []);
   useLayoutEffect(() => {
+    if (s === dragged.current) return;
+    dragged.current = null;
     const asked = ++request.current;
-    void solve(s).then((a) => { if (asked !== request.current) return; if (typeof a === "string") { setError(a); setSaid(null); } else { setError(""); setSaid(a); if (a.status === "solved" && sketchMoved(s, a.sketch)) onPut(s, a.sketch); } });
-    return () => { request.current++; };
+    void solve(s).then((a) => {
+      if (asked !== request.current) return;
+      if (typeof a === "string") { setError(a); setSaid(null); return; }
+      setError(""); setSaid(a);
+      if (a.status === "solved" && sketchMoved(s, a.sketch)) onPut(s, a.sketch);
+    });
   }, [s]);
 
   // An arc's centre can be far from the arc, so the view frames the arc itself (its ends and 16 places along its sweep), not its centre.
@@ -189,12 +197,14 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
     while (d.last) {
       const to = d.last; d.last = null;
       const asked = ++request.current;
-      const a = await solve(s, { point: d.point, to: [q(to[0]), q(to[1])] });
+      // The next pull can start before the parent has rendered the preceding reply.
+      const from = dragged.current ?? s;
+      const a = await solve(from, { point: d.point, to: [q(to[0]), q(to[1])] });
       if (asked !== request.current) break;
-      if (d.last) continue;
       if (typeof a === "string") { setError(a); break; }
       setError(""); setSaid(a);
-      onPut(s, a.sketch);
+      dragged.current = a.sketch;
+      onPut(from, a.sketch);
     }
     d.busy = false;
   };
