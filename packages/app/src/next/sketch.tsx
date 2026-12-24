@@ -74,8 +74,10 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
     setText({}); setTip(null); s.say(null);
     setFrom(x === undefined && y === undefined ? at : [x ?? p[0], y ?? p[1]]);
   };
+  /** The start typed again while the shape is in hand: it moves there at once. */
+  const restart = (i: 0 | 1) => (t: string) => { type("xy"[i]!)(t); const n = readSize(t); if (n !== null) setFrom(i ? [start![0], n] : [n, start![1]]); };
   const done = (hand = tip) => {
-    const bad = ["w", "h", "turn"].find((f) => wrong(f, f === "turn" ? 0 : 1));
+    const bad = ["w", "h", "turn", "x", "y"].find((f) => wrong(f, /[wh]/.test(f) ? 1 : 0));
     if (bad) return refuse(bad);
     const e = end(hand);
     if (shape === "rect" ? e.p[0] === start![0] || e.p[1] === start![1] : e.p[0] === start![0] && e.p[1] === start![1]) return s.say(shape === "rect" && (text.w || text.h) ? "Type the other size too, or click where it ends." : "Click where it ends, or type its size.");
@@ -129,7 +131,7 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
       {guides.map((o) => <Line class="guide" d={path(o.pts.map(px), o.closed)} />)}
       {lines.map((o) => <Line class={`shape${o.closed ? " closed" : ""}${o.items.some((i) => loose.has(i)) ? " loose" : ""}`} d={path(o.pts.map(px), o.closed)} />)}
       {Object.values(k.points).map((p) => { const [x, y] = px(p); return <rect class="node" x={x - NODE} y={y - NODE} width={2 * NODE} height={2 * NODE} />; })}
-      {start && e && <Line class="shape loose" d={hand ? path(hand.map(px), true) : shape === "circle" ? path(outlines({ ...k, points: { p1: start }, items: { o1: { circle: "p1", d: Math.max(2 * (e.p[0] - start[0]), 0) } } })[0]!.pts.map(px), true) : path([px(start), px(e.p)])} />}
+      {start && e && <Line class={shape === "line" ? "shape loose" : "shape loose closed"} d={hand ? path(hand.map(px), true) : shape === "circle" ? path(outlines({ ...k, points: { p1: start }, items: { o1: { circle: "p1", d: Math.max(2 * (e.p[0] - start[0]), 0) } } })[0]!.pts.map(px), true) : path([px(start), px(e.p)])} />}
       {start && <circle class="began" cx={px(start)[0]} cy={px(start)[1]} r={NODE} />}
       {shape && tip && <path class="cross" d={`M${pt([aim[0] - MARK, aim[1]])}h${2 * MARK}M${pt([aim[0], aim[1] - MARK])}v${2 * MARK}`} />}
       {[...live, ...rest].map((d) => d.art)}
@@ -138,6 +140,8 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
       {shape && !start && <At p={[aim[0] + PAIR[0], aim[1] + PAIR[1]]} class="pair"><span>{shape === "circle" ? "Centre" : "Start"}</span>
         {(["x", "y"] as const).map((f, i) => <label>{f.toUpperCase()} <Size label={`${shape === "circle" ? "Centre" : "Start"} ${f.toUpperCase()}`} value={tip?.p[i] ?? 0} text={text[f]} bad={wrong(f)} onText={type(f)} onKeep={() => begin(tip?.at ?? [0, 0])} /></label>)}</At>}
       {live.map((d, i) => <At p={d.box}><Size label={d.label} value={d.value} text={text[d.f]} first={i === 0} bad={wrong(d.f, 1)} onText={type(d.f)} onKeep={() => done()} /></At>)}
+      {start && shape !== "line" && <At p={[px(start)[0] + PAIR[0], px(start)[1]]} class="pair"><span>{shape === "circle" ? "Centre" : "Start"}</span>
+        {([0, 1] as const).map((i) => <label>{"XY"[i]} <Size label={`${shape === "circle" ? "Centre" : "Start"} ${"XY"[i]}`} value={start[i]} text={text["xy"[i]!]} bad={wrong("xy"[i]!)} onText={restart(i)} onKeep={() => done()} /></label>)}</At>}
       {start && e && shape === "line" && <At p={[px(start)[0] + PAIR[0], px(start)[1] + PAIR[1]]} class="pair"><label>Angle <Size label="Angle" value={Math.round(Math.atan2(e.p[1] - start[1], e.p[0] - start[0]) * HALF_TURN / Math.PI)} text={text.turn} bad={wrong("turn")} onText={type("turn")} onKeep={() => done()} /></label></At>}
       {rest.map(({ d, box }, i) => <At p={box}><Size label={d.word} value={d.value} text={text[`s:${d.item}`]} first={i === 0 && !shape && !doing.fresh} bad={wrong(`s:${d.item}`, 1)} onText={type(`s:${d.item}`)} onKeep={() => setSize(d)} onLeave={() => setSize(d)} /></At>)}
       {!shape && corner && <At p={[corner[0] + PAIR[0], corner[1]]} class="pair"><span>{"circle" in k.items[group![0]!]! ? "Centre" : "Corner"}</span>

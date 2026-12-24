@@ -279,7 +279,8 @@ test("work that was not saved is offered back in the new screen, with the sketch
   await p.locator(".tools.drawing").waitFor();
   await p.keyboard.press("r");
   await p.keyboard.type("0"); await p.keyboard.press("Tab"); await p.keyboard.type("0"); await p.keyboard.press("Enter");
-  await p.keyboard.type("5"); await p.keyboard.press("Tab"); await p.keyboard.type("3"); await p.keyboard.press("Enter");
+  // The start is still there to change while the sizes are typed.
+  await p.keyboard.type("5"); await p.keyboard.press("Tab"); await p.keyboard.type("3"); await p.keyboard.press("Tab"); await p.keyboard.type("-1"); await p.keyboard.press("Enter");
   await p.locator('.floats[data-stage="starts"]').waitFor();
   await p.keyboard.press("e");
   await size(p, "Thick").fill("2");
@@ -296,6 +297,9 @@ test("work that was not saved is offered back in the new screen, with the sketch
   await tidy(p, "work offered back");
   await offer.getByRole("button", { name: "Bring them back" }).click();
   assert.deepEqual((await done(p, n + 2)).slice(-2), ["Sketch 1 5 x 3", "Extrude 1 2 thick"]);
+  await step(p, "Sketch 1").dblclick();
+  await size(p, "Place X").waitFor();
+  assert.deepEqual([await size(p, "Place X").inputValue(), await size(p, "Place Y").inputValue()], ["-1", "0"]);
   await offer.waitFor({ state: "detached" });
   await who.close();
 });
