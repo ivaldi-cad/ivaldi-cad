@@ -58,8 +58,12 @@ async function confirmsRemoval(request: SaveRequest, raw: string, keys: string[]
   return receipt?.requestSha256 === requestSha256 && receipt?.sourceSha256 === sourceSha256;
 }
 
+const NO_ANSWER_MS = 30_000; // CAD: 30 seconds without an answer, and the Save is said to be unconfirmed
+
 /** A Save can reach disk before its reply reaches this page. Only the Save reply can acknowledge it. */
 export async function submitSave(body: SaveRequest): Promise<SaveAnswer> {
+  const wait = new AbortController();
+  const timer = setTimeout(() => wait.abort(), NO_ANSWER_MS);
   try {
     const entries = Object.entries(body.params);
     const removeParams = entries.filter(([, value]) => value === undefined).map(([key]) => key).sort();
@@ -69,6 +73,7 @@ export async function submitSave(body: SaveRequest): Promise<SaveAnswer> {
       : body);
     const response = await fetch(removing ? "/api/save/v2" : "/api/save", {
       method: "POST", redirect: "error", headers: { "content-type": "application/json" }, body: raw,
+      signal: wait.signal, // stops the wait for the answer, its body included; the server may still finish the Save
     });
     const reply = await response.json();
     if (response.status === 200 && reply?.ok === true && text(reply.saved) && text(reply.version)) { // CAD: HTTP 200 is the exact Save acknowledgement status for a validated success body
@@ -84,7 +89,7 @@ export async function submitSave(body: SaveRequest): Promise<SaveAnswer> {
         reply?.ok === false && text(reply.refusal)) {
       return { ok: false, refusal: reply.refusal.trim() };
     }
-  } catch { /* No readable Save reply. */ }
+  } catch { /* No readable Save reply. */ } finally { clearTimeout(timer); }
   return null;
 }
 
