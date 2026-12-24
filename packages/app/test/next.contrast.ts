@@ -107,12 +107,22 @@ const judge = (p: Page, png: string, items: Seen[]) => p.evaluate(async ({ png, 
 /** Measures all of it on the page as it stands. The page is opened with bypassCSP, so the words can be hidden. Says how many were measured. */
 export async function contrast(p: Page, when: string, withRings = false): Promise<number> {
   await frames(p);
-  const items = await collect(p);
-  if (withRings) { await p.keyboard.press("Shift"); items.push(...await rings(p)); }
-  const style = await p.addStyleTag({ content: HIDE });
-  await frames(p);
-  const png = (await p.screenshot()).toString("base64");
-  await style.evaluate((e) => (e as Element).remove());
+  let items: Seen[] = [], png = "";
+  // Only a page at rest is measured: nothing moved while the picture was taken, and a slow computer has painted it to the end.
+  for (let tries = 0, rest = false; !rest; tries++) {
+    assert.ok(tries < 8, `${when}: the page never comes to rest`);
+    items = await collect(p);
+    const was = JSON.stringify(items);
+    if (withRings) { await p.keyboard.press("Shift"); items.push(...await rings(p)); }
+    const style = await p.addStyleTag({ content: HIDE });
+    await frames(p);
+    const first = (await p.screenshot()).toString("base64");
+    await p.waitForTimeout(150);
+    png = (await p.screenshot()).toString("base64");
+    await style.evaluate((e) => (e as Element).remove());
+    await frames(p);
+    rest = first === png && was === JSON.stringify(await collect(p));
+  }
   const all = await judge(p, png, items), low = all.filter((t) => t.kind === "no ring" || t.got < (t.kind === "word" ? 4.5 : 3));
   assert.deepEqual([...new Set(low.map((t) => `${t.kind} "${t.what}" ${t.got} to 1, ${t.c} on ${t.back}`))].slice(0, 12), [], `${when}: ${low.length} of ${all.length} are hard to see`);
   assert.ok(all.length > 60, `${when}: only ${all.length} were measured`);
