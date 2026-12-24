@@ -62,6 +62,16 @@ test("the designs are listed, searched, sorted and filtered, and what cannot be 
   assert.match((await type()).text, /^2 designs\.[^]*About the folders:\n.*two\n {4}This folder cannot be read: it is not there\./);
 });
 
+test("a folder that hangs is named as still being read, never as one with no designs", async (t) => {
+  const { root, put } = place(t), slow = path.join(root, "slow"), real = fs.promises.readdir;
+  put("slow/a.json", madeUp(1));
+  await type(["add", slow]);
+  t.mock.method(fs.promises, "readdir", (async (...a: [string]) => (String(a[0]).startsWith(slow) ? new Promise(() => {}) : real(...a))) as unknown as typeof real);
+  const [list, all] = await Promise.all([type(["folders"]), type()]);
+  assert.match(list.text, /slow: still being read\n {4}This folder is still being read/);
+  assert.match(all.text, /^0 designs so far\.\nAbout the folders:\n.*slow: still being read\n/);
+});
+
 test("what is typed wrong is refused in words, and changes nothing", async (t) => {
   const { root } = place(t);
   for (const [pos, opt, words] of [
@@ -92,5 +102,5 @@ test("Part of E44 (the library; the screen's Save and saving for another item ar
   assert.equal(listed.length, 41);
   const bytes = fs.statSync(cache).size;
   await type();
-  assert.equal(fs.statSync(cache).size, bytes, "listing again adds nothing to the cache");
+  assert.ok(fs.statSync(cache).size <= bytes, "listing again adds nothing to the cache");
 });

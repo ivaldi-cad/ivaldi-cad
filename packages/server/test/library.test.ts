@@ -30,28 +30,71 @@ const everything = (root: string) => (fs.readdirSync(root, { recursive: true }) 
   const f = path.join(root, name), s = fs.statSync(f);
   return { name, size: s.size, mtime: s.mtimeMs, ctime: s.ctimeMs, holds: s.isFile() ? crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex") : "" };
 });
+/** As if the files were written 10 seconds ago: only one that has been still for a while is trusted from the cache. */
+const later = (t: TestContext) => t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 10000 });
 const middle = (times: number[]) => times.toSorted((a, b) => a - b)[Math.floor(times.length / 2)]!;
 
 test("the list starts with Ivaldi's own folder; folders are added, marked, turned off and taken out", (t) => {
   const { dir, folder } = place(t), one = folder("one"), two = folder("two"), own = path.join(dir, "designs");
-  assert.deepEqual(folders(dir), [{ path: own, on: true, forNew: true }]);
+  assert.deepEqual(folders(dir), [{ path: own, real: own, on: true, forNew: true }]);
   addFolder(one, dir);
   addFolder(two, dir);
   assert.deepEqual(markForNew(two, dir).map((f) => f.forNew), [false, false, true], "one folder has the mark");
-  assert.deepEqual(turnFolder(two, false, dir)[2], { path: two, on: false, forNew: false }, "one that is off is not for new designs");
+  assert.deepEqual(turnFolder(two, false, dir)[2], { path: two, real: two, on: false, forNew: false }, "one that is off is not for new designs");
   assert.throws(() => markForNew(two, dir), /turned off, so new designs in it would not show/);
-  assert.deepEqual(turnFolder(two, true, dir)[2], { path: two, on: true, forNew: false });
+  assert.deepEqual(turnFolder(two, true, dir)[2], { path: two, real: two, on: true, forNew: false });
   assert.deepEqual(removeFolder(own, dir).map((f) => f.path), [one, two]);
   assert.deepEqual(folders(dir).map((f) => f.path), [one, two]);
 });
 
+test("Ivaldi's own place in the data folder is never a source folder, nor one inside it or around it, by any name; a design kept there stays as it was", async (t) => {
+  const { root, dir, cache, list } = place(t), home = path.dirname(cache);
+  assert.throws(() => addFolder(root, dir), /holds the place Ivaldi keeps/, "before the place is even made");
+  const design = put(home, "cache.json"), other = put(home, "folders.json"), was = everything(home);
+  fs.mkdirSync(path.join(home, "inner"));
+  const link = path.join(root, "shortcut"), around = path.join(root, "around");
+  fs.symlinkSync(home, link, "junction");
+  fs.symlinkSync(dir, around, "junction");
+  const names = [home, home + path.sep, path.join(home, "inner"), dir, root, link, path.join(link, "inner"), around];
+  if (process.platform === "win32") {
+    names.push(home.toUpperCase());
+    names.push(spawnSync("cmd", ["/d", "/c", `for %I in ("${home}") do @echo %~sI`], { encoding: "utf8", windowsVerbatimArguments: true }).stdout.trim());
+  }
+  for (const n of names) assert.throws(() => addFolder(n, dir), /the place Ivaldi keeps/, n);
+  assert.throws(() => folders(dir), /cannot be read: it is not a list Ivaldi made/);
+  await assert.rejects(scan({ dir }), /not a list Ivaldi made/);
+  fs.rmSync(other);
+  const now = await scan({ dir });
+  assert.match(now.note!, /cache\.json is not a file Ivaldi made, so it was left as it is/);
+  assert.deepEqual(everything(home).filter((f) => f.name === "cache.json"), was.filter((f) => f.name === "cache.json"));
+  // A list from another hand that names the place all the same: still nothing in it is listed or written over.
+  addFolder(path.dirname(put(path.join(root, "one"), "a.json")), dir);
+  fs.writeFileSync(list, fs.readFileSync(list, "utf8").replaceAll(JSON.stringify(path.join(root, "one")), JSON.stringify(home)));
+  assert.deepEqual((await scan({ dir })).designs, []);
+  assert.equal(JSON.parse(fs.readFileSync(design, "utf8")).item, madeUp(1).item);
+});
+
+test("a folder is in the list once, whichever of its names came first, also when it is away", (t) => {
+  const { root, dir, folder } = place(t), one = folder("one"), inner = folder("one/inner"), link = path.join(root, "shortcut");
+  fs.symlinkSync(one, link, "junction");
+  addFolder(link, dir);
+  assert.equal(folders(dir)[1]!.path, link, "kept as it was typed");
+  assert.throws(() => addFolder(one, dir), /already in the list/);
+  assert.throws(() => addFolder(inner, dir), /is inside/);
+  // The shortcut is gone, so only the real place it had can tell.
+  fs.rmdirSync(link);
+  assert.throws(() => addFolder(one, dir), /already in the list/);
+  assert.throws(() => addFolder(inner, dir), /is inside/);
+  assert.deepEqual(removeFolder(one, dir).length, 1, "taken out by its real name");
+});
+
 test("a folder that cannot join the list is refused in words, and the list stays as it was", (t) => {
-  const { root, dir, folder } = place(t), one = folder("one"), inner = folder("one/inner"), beside = folder("one more");
+  const { root, dir, folder } = place(t), one = folder("up/one"), inner = folder("up/one/inner"), beside = folder("up/one more");
   addFolder(one, dir);
   const was = folders(dir), file = put(one, "a.json");
   assert.throws(() => addFolder(one, dir), /already in the list/);
   assert.throws(() => addFolder(inner, dir), /is inside .* listed already/);
-  assert.throws(() => addFolder(root, dir), /holds .* Take that one out first/);
+  assert.throws(() => addFolder(folder("up"), dir), /holds .* Take that one out first/);
   assert.throws(() => addFolder(file, dir), /is a file/);
   assert.throws(() => addFolder(path.join(root, "nowhere"), dir), /cannot be added: it is not there/);
   assert.throws(() => addFolder(" ", dir), /Say which folder/);
@@ -82,7 +125,7 @@ test("a list of folders that cannot be read is said in words, and no change or l
   const whole = fs.readFileSync(list, "utf8");
   for (const bad of [whole.slice(0, -20), "", "null", "[]", '{"folders":[{"path":"designs","on":true,"forNew":true}]}', '{"folders":[{"path":7}]}']) {
     fs.writeFileSync(list, bad);
-    assert.throws(() => folders(dir), /list of library folders cannot be read: the file is (damaged|empty)\. .*Nothing was changed/);
+    assert.throws(() => folders(dir), /list of library folders cannot be read: (the file is (damaged|empty)|it is not a list Ivaldi made)\. .*Nothing was changed/);
     assert.throws(() => addFolder(two, dir), /cannot be read/);
     assert.throws(() => removeFolder(one, dir), /cannot be read/);
     await assert.rejects(scan({ dir }), /cannot be read/);
@@ -174,7 +217,7 @@ test("part of E38 (the design file; STEP and DXF come in with step 2.4): each da
   for (let i = 0; i < 100; i++) { const at = (i * 7919) % good.length; put(one, `swapped/${i}.json`, `${good.slice(0, at)}${"#}7x\""[i % 5]}${good.slice(at + 1)}`); }
   addFolder(one, dir);
   const was = everything(one), t0 = performance.now(), before = process.memoryUsage().rss;
-  const { designs } = await scan({ dir });
+  const { designs } = await scan({ dir, waitMs: 60000 });
   assert.ok(performance.now() - t0 < 10000, "within 10 s");
   assert.ok(process.memoryUsage().rss - before < 2 ** 30, "under 1 GB");
   const why = new Map(designs.map((d) => [d.file, d.cannotOpen]));
@@ -227,7 +270,7 @@ test("the first look hands over every name before it reads, and a folder that ha
   const seen: Listed[] = [];
   let finished = false, all = () => {};
   const quickDone = new Promise<void>((r) => { all = r; });
-  const whole = scan({ dir, onFound: (rows) => { seen.push(...rows); if (seen.filter((d) => !d.reading).length === 30) all(); } }).then((l) => { finished = true; return l; });
+  const whole = scan({ dir, waitMs: 60000, onFound: (rows) => { seen.push(...rows); if (seen.filter((d) => !d.reading).length === 30) all(); } }).then((l) => { finished = true; return l; });
   const late = setTimeout(() => go(), 20000); // so that a fault fails here and does not hang
   await Promise.race([quickDone, waits]);
   clearTimeout(late);
@@ -239,15 +282,50 @@ test("the first look hands over every name before it reads, and a folder that ha
   assert.equal((await whole).designs.length, 31);
 });
 
+test("a file changed to the same length within one tick of a slow clock is read again: the list shows the right customer", async (t) => {
+  const { dir, folder } = place(t), one = folder("one"), real = fs.promises.stat, tick = Math.floor(Date.now() / 2000) * 2000;
+  t.mock.method(fs.promises, "stat", (async (...a: Parameters<typeof real>) => Object.assign((await real(...a))!, { mtimeMs: tick, ctimeMs: tick, mtime: new Date(tick) })) as typeof real);
+  put(one, "a.json", { ...madeUp(1), customer: "Heron House" });
+  addFolder(one, dir);
+  assert.equal((await scan({ dir })).designs[0]!.customer, "Heron House");
+  put(one, "a.json", { ...madeUp(1), customer: "Birch House" });
+  assert.equal((await scan({ dir })).designs[0]!.customer, "Birch House");
+});
+
+test("a folder that hangs does not hold up the finished list: it is named as still being read, with what is known of it", async (t) => {
+  const { dir, folder } = place(t), slow = folder("slow"), quick = folder("quick");
+  put(slow, "s.json");
+  put(quick, "q.json", madeUp(2));
+  addFolder(slow, dir);
+  addFolder(quick, dir);
+  let go = () => {};
+  const waits = new Promise<void>((r) => { go = r; }), real = fs.promises.readdir, late: Listed[] = [];
+  const held = t.mock.method(fs.promises, "readdir", (async (...a: [string]) => { if (String(a[0]).startsWith(slow)) await waits; return real(...a); }) as unknown as typeof real);
+  let now = await scan({ dir, waitMs: 300, onFound: (rows) => late.push(...rows) });
+  assert.deepEqual(now.designs.map((d) => d.file), ["q.json"]);
+  assert.deepEqual([now.folders[1]!.looking, now.folders[1]!.designs, now.folders[1]!.notes], [true, undefined, ["This folder is still being read, so there may be more in it. Look again in a moment."]]);
+  assert.equal(now.folders[2]!.looking, undefined);
+  const told = late.length;
+  go();
+  await new Promise((r) => setTimeout(r, 100)); // time for a call that must not come
+  assert.equal(late.length, told, "nothing calls back after the answer");
+  held.mock.restore();
+  assert.equal((await scan({ dir })).designs.length, 2);
+  // Known from last time, it is listed while the folder hangs, and stays in the cache.
+  t.mock.method(fs.promises, "readdir", (async (...a: [string]) => (String(a[0]).startsWith(slow) ? new Promise(() => {}) : real(...a))) as unknown as typeof real);
+  for (let i = 0; i < 2; i++) { now = await scan({ dir, waitMs: 300 }); assert.deepEqual(now.designs.map((d) => [d.file, d.customer]), [["s.json", madeUp(1).customer], ["q.json", madeUp(2).customer]]); }
+});
+
 test("the files are the truth: a cache thrown away, damaged or made by hand gives the same list and the same cache again", async (t) => {
   const { root, dir, cache } = place(t), sources = makeDesigns(path.join(root, "src"), 80);
   for (const s of sources) addFolder(s, dir);
   put(sources[0]!, "bad.json", "{");
+  later(t);
   const first = await scan({ dir }), bytes = fs.readFileSync(cache);
   const row = JSON.parse(bytes.toString()) as { designs: Listed[] };
   assert.equal(row.designs.length, 81);
   assert.doesNotMatch(bytes.toString(), /weight|check|pass/i, "no weight and no check result is kept");
-  for (const spoil of [() => fs.rmSync(cache), () => fs.writeFileSync(cache, bytes.subarray(0, 900)), () => fs.writeFileSync(cache, "null"), () => fs.writeFileSync(cache, JSON.stringify({ ...row, designs: [{ ...row.designs[0], customer: 7 }] })), () => fs.writeFileSync(cache, JSON.stringify({ reader: "another Ivaldi", designs: row.designs.map((d) => ({ ...d, customer: "Read another way" })) }))]) {
+  for (const spoil of [() => fs.rmSync(cache), () => fs.writeFileSync(cache, bytes.subarray(0, 900)), () => fs.writeFileSync(cache, JSON.stringify({ ...row, designs: [{ ...row.designs[0], customer: 7 }] })), () => fs.writeFileSync(cache, JSON.stringify({ ...row, reader: "another Ivaldi", designs: row.designs.map((d) => ({ ...d, customer: "Read another way" })) }))]) {
     spoil();
     assert.deepEqual(await scan({ dir }), first);
     assert.ok(fs.readFileSync(cache).equals(bytes), "byte for byte");
@@ -260,6 +338,7 @@ test("with the cache built only a changed file is read again, and a changed desi
   const at = path.join(one, "2.json"), date = new Date("2026-01-02T03:04:05Z");
   fs.utimesSync(at, date, date);
   addFolder(one, dir);
+  later(t);
   const first = await scan({ dir }), read = t.mock.method(fs.promises, "readFile");
   await scan({ dir });
   assert.equal(read.mock.callCount(), 0);
@@ -287,8 +366,9 @@ test("a folder turned off or taken out keeps every file as it was: names, sizes,
 test("2,000 designs in four folders: with the cache built the list takes under 1 second and a search under a tenth", async (t) => {
   const { root, dir } = place(t), sources = makeDesigns(path.join(root, "src"));
   for (const s of sources) addFolder(s, dir);
+  later(t);
   let t0 = performance.now();
-  const { designs } = await scan({ dir });
+  const { designs } = await scan({ dir, waitMs: 60000 });
   const first = performance.now() - t0;
   assert.equal(designs.length, 2000);
   assert.ok(designs.every((d) => !d.cannotOpen));

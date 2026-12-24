@@ -34,11 +34,11 @@ export async function libraryCommand(a: LibraryArgs): Promise<Answer> {
 
 const line = (f: Folder) => `  ${f.path}${f.on ? "" : " (off)"}${f.forNew ? " (new designs go here)" : ""}`;
 const many = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
-const withNotes = (f: FolderState) => [`${line(f)}${f.on && f.there ? `: ${many(f.designs, "file")}` : ""}`, ...f.notes.map((n) => `    ${n}`)];
+const withNotes = (f: FolderState) => [`${line(f)}${f.on && f.there ? `: ${f.designs === undefined ? "still being read" : many(f.designs, "file")}` : ""}`, ...f.notes.map((n) => `    ${n}`)];
 
 async function listFolders(): Promise<Answer> {
-  const { folders: list } = await scan();
-  return { json: { folders: list }, text: list.length ? list.flatMap(withNotes).join("\n") : 'There are no folders in the list. Add one: ivaldi library add "<folder>"' };
+  const { folders: list, note } = await scan();
+  return { json: { folders: list, ...(note ? { note } : {}) }, text: list.length ? [...list.flatMap(withNotes), ...(note ? [note] : [])].join("\n") : 'There are no folders in the list. Add one: ivaldi library add "<folder>"' };
 }
 
 /** A file's name can hold anything on Linux; a control character in it never reaches the person's window. */
@@ -54,19 +54,21 @@ async function designs(a: LibraryArgs): Promise<Answer> {
   if (from !== undefined && !folders().some((f) => path.relative(f.path, path.resolve(from)) === "")) throw new Refusal(`"${from}" is not in the list of library folders. See: ivaldi library folders`);
   const library = await scan();
   const rows = find(library.designs, { sort: sort as Sort, reverse: a.flag["--reverse"] === true, ...(search === undefined ? {} : { search }), ...(from === undefined ? {} : { folder: from }) });
-  const good = rows.filter((d) => !d.cannotOpen), bad = rows.filter((d) => d.cannotOpen);
+  const good = rows.filter((d) => !d.cannotOpen && !d.reading), unread = rows.filter((d) => d.reading), bad = rows.filter((d) => d.cannotOpen);
   const table = [["Customer", "Job", "Item", "Version", "Changed", "File"], ...good.map((d) => [d.customer, d.job, d.item, d.version, when(d.mtimeMs), full(d)].map(shown))];
   const wide = table[0]!.map((_, i) => table.reduce((w, r) => Math.max(w, r[i]!.length), 0));
   const noted = library.folders.filter((f) => f.notes.length);
   return {
     json: {
-      designs: rows.map((d) => ({ name: d.name, customer: d.customer, job: d.job, item: d.item, version: d.version, changed: d.changed, folder: d.folder, file: d.file, path: full(d), ...(d.cannotOpen ? { cannotOpen: d.cannotOpen } : { sha256: d.sha256 }) })),
-      folders: library.folders,
+      designs: rows.map((d) => ({ name: d.name, customer: d.customer, job: d.job, item: d.item, version: d.version, changed: d.changed, folder: d.folder, file: d.file, path: full(d), ...(d.cannotOpen ? { cannotOpen: d.cannotOpen } : d.reading ? { reading: true } : { sha256: d.sha256 }) })),
+      folders: library.folders, ...(library.note ? { note: library.note } : {}),
     },
     text: [
-      `${many(good.length, "design")}${search === undefined ? "" : ` with "${search}"`}.`,
+      `${many(good.length, "design")}${search === undefined ? "" : ` with "${search}"`}${library.folders.some((f) => f.looking) ? " so far" : ""}.`,
       ...(good.length ? table.map((r) => `  ${r.map((c, i) => (i === r.length - 1 ? c : c.padEnd(wide[i]!))).join("  ")}`) : []),
       ...(bad.length ? [`${many(bad.length, "file")} cannot be opened:`, ...bad.map((d) => `  ${shown(full(d))}: ${shown(d.cannotOpen!)}`)] : []),
+      ...(unread.length ? [`${many(unread.length, "file")} found and not read yet:`, ...unread.map((d) => `  ${shown(full(d))}`)] : []),
+      ...(library.note ? [library.note] : []),
       ...(noted.length ? ["About the folders:", ...noted.flatMap(withNotes)] : []),
     ].join("\n"),
   };

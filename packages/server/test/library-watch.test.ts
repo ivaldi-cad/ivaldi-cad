@@ -108,6 +108,24 @@ test("a folder that goes away without a word from the computer (its drive pulled
   await until("gone", (l) => !l.folders[1]!.there);
 });
 
+test("closed in the middle of a look, it stops reading and nothing calls back", async (t) => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-watch-"))), dir = path.join(root, "data"), one = path.join(root, "one");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+  for (let i = 0; i < 20; i++) put(path.join(one, `${i}.json`), i);
+  addFolder(one, dir);
+  const real = fs.promises.readFile;
+  let reads = 0, calls = 0, go = () => {}, started = () => {};
+  const waits = new Promise<void>((r) => { go = r; }), reading = new Promise<void>((r) => { started = r; });
+  t.mock.method(fs.promises, "readFile", (async (...a: Parameters<typeof real>) => { reads++; started(); await waits; return real(...a); }) as typeof real);
+  const w = watchLibrary({ dir, onChange: () => { calls++; }, onFound: () => { calls++; } });
+  await reading;
+  w.close();
+  const was = calls;
+  go();
+  await new Promise((r) => setTimeout(r, 500)); // time for a call that must not come
+  assert.deepEqual([reads, calls - was], [1, 0]);
+});
+
 test("a change to the list of folders is taken up, and one that cannot be read any more is said, with the designs still listed", async (t) => {
   const { dir, one, files, until } = watched(t, 100), list = path.join(dir, "library", "folders.json");
   await files("a.json");
