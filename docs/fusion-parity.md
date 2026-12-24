@@ -37,7 +37,7 @@ Status: **have** = Ivaldi does it today; **in core** = built and tested in the e
 | Tool | Status |
 | --- | --- |
 | Press pull, fillet (incl. full round), chamfer, shell, draft, scale | step 4 |
-| Combine (join, cut, intersect) | step 4 (the engine does this today for checks) |
+| Combine (join, cut, intersect) | done 24 Dec 2026 for two parts; the tool is always used up (keep tools is not offered yet) |
 | Offset face, replace face, split face, split body, silhouette split | step 4 |
 | Move and copy, align, delete, remove features, remove faces | step 4 |
 | Physical material, appearance, materials library | have in part (stock, finishes, looks); full library step 4 |

@@ -1,6 +1,7 @@
 {
  "packages/app/test/app.access.browser.test.ts": 308,
  "packages/app/test/app.browser.test.ts": 337,
+ "packages/app/test/app.combine.browser.test.ts": 40,
  "packages/app/test/app.edit.browser.test.ts": 57,
  "packages/app/test/app.keep.browser.test.ts": 157,
  "packages/app/test/app.sketch.browser.test.ts": 164,

@@ -1,6 +1,6 @@
 # Ivaldi CAD: notes for Claude
 
-Ivaldi CAD, by Ergane Group (Dave, 9 Dec 2026), is light, browser-based, parametric furniture CAD built first for Gerarden Fabrication (code name `gerarden-cad`; it was Gerarden CAD until 8 Dec 2026). It replaces Fusion for furniture and is the foundation the bed configurator website, later furniture sites and the Shop System build on. **The full brief is `HANDOFF.md`. Read it before any work.** **The end result we build toward is `docs/END-RESULT.md`** (12 Dec 2026, Dave: a full-featured CAD program on Windows, Linux, browser, tablet, phone, headless and as a web service, templates kept; every Fusion design and sheet metal tool, checklist `docs/fusion-parity.md`). **The work queue is `docs/WORKLIST.md`** (12 Dec 2026, Dave: "I shoud not really have to prompt you to keep working"): with no task from Dave, take its first unblocked item. Since 12 Dec 2026 (Dave: "Focus on the CAD program") that means the CAD program first, section D on; make customer-sheet and per-job calls yourself in DECISIONS rather than asking him. Where things stand is in `STATUS.md`; the plan Dave approved is in `PLAN.md`. **Where the product is going** (go to market in four stages, web, desktop and headless versions, Claude connector now and our own model later, the proposed additions) is the six-page roadmap `docs/roadmap.html`, printed as `docs/Ivaldi CAD Roadmap.pdf` (8 Dec 2026, Dave's direction; rebuild with `node tools/roadmap-pdf.mjs`). Keep it current when a phase or decision changes it.
+Ivaldi CAD, by Ergane Group (Dave, 9 Dec 2026), is light, browser-based, parametric furniture CAD built first for Gerarden Fabrication (code name `gerarden-cad`; it was Gerarden CAD until 8 Dec 2026). It replaces Fusion for furniture and is the foundation the bed configurator website, later furniture sites and the Shop System build on. **What to work on is the first page of `PLAN.md`, and nowhere else** (Dave, 24 Dec 2026): the goal, the four products, the next ten steps and what is on hold. No other file sets the order of work, and nobody works from `docs/history/`. **The current screen is on hold and will be replaced: add nothing to it** beyond the smallest change a step in `PLAN.md` needs. `HANDOFF.md` is the brief and the rules, `docs/END-RESULT.md` what the finished program does, `docs/fusion-parity.md` the tool checklist. Make customer-sheet and per-job calls yourself in DECISIONS rather than asking Dave. **Where the product is going** (go to market in four stages, web, desktop and headless versions, an AI connector for any AI now and our own model later, the proposed additions) is the six-page roadmap `docs/roadmap.html`, printed as `docs/Ivaldi CAD Roadmap.pdf` (8 Dec 2026, Dave's direction; rebuild with `node tools/roadmap-pdf.mjs`). Keep it current when a phase or decision changes it.
 
 Dave Williams (COO) owns this. Codey Gerarden owns the company. Kyle Milligan runs operations and the laser. Brandon Jubert is lead fabricator.
 
@@ -25,7 +25,7 @@ Dave Williams (COO) owns this. Codey Gerarden owns the company. Kyle Milligan ru
 
 Superpowers sets the process: a written design, a plan, tests before code, a review. Ponytail sets the size. Where the Ponytail plugin is not loaded (a scheduled cloud run may not have it), these lines are it:
 
-- One work list item per run, from the current stage in `STATUS.md`. No extras, no "while I am here".
+- One step per run, from the first page of `PLAN.md`. No extras, no "while I am here".
 - Before writing: does it need to exist, is it already in this codebase, does the standard library or an installed package do it? Take the first yes.
 - The shortest change that fully does the item, with every caller, test and fixture it touches. No options, wrappers or "for later" code nobody asked for.
 - New logic leaves one test. A known shortcut gets a comment: `shortcut: <the limit>, <when to upgrade>`.
@@ -42,6 +42,10 @@ Ivaldi is built on Dave's shared Linux server, not on his old laptop. One browse
 - No more than two helpers at a time, each on its own test files. The Superpowers plugin's parallel-agent and subagent skills follow this too.
 - Close any Blender, watcher or loop you started once it has done its job.
 
+## Every new tool, both ways (24 Dec 2026, Dave)
+
+Build a new tool in the engine first, then on screen and by command and AI connector in the same step. It is not done until a test makes the same part both ways and gets the same weight and cut list. The way of working follows Fusion (sketch on a face, size it, extrude, edit from the timeline); the look, icons and names are ours.
+
 ## Going fast (14 Dec 2026)
 
 Brief before a lane, stall rule (15 minutes or two red runs: stop and re-plan), run your own tests before every push, a PR packet. `docs/HOW-WE-WORK.md` rules 9 to 14.
@@ -52,4 +56,4 @@ Brief before a lane, stall rule (15 minutes or two red runs: stop and re-plan), 
 
 ## Before you end a session
 
-Tests green with zero skips, `STATUS.md` updated, commit with the **why**, and tell Dave what came out, what could not be checked and what decision is his.
+Tests green with zero skips, the step marked in `PLAN.md` if it landed, commit with the **why**, and tell Dave what came out, what could not be checked and what decision is his.

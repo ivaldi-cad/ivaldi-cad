@@ -1,5 +1,7 @@
 # Solids, first step: extrude a sketch (WORKLIST E1)
 
+> **24 Dec 2026:** what this says about the engine stands. Where it places tools in the ribbon, tabs or panels (look A), it is replaced: the new screen is steps S1 to S5 in `PLAN.md`.
+
 13 Dec 2026. Claude's design under Dave's 13 Dec direction (DECISIONS). It builds on the sketcher (`docs/superpowers/specs/2026-12-13-sketcher-design.md`): a sketch's closed loops are the profile an extrude pushes. It is written ahead so the core slot never waits; it is planned only after the sketcher's core (plan 1 there) is merged, and the plan may correct it against the code as built.
 
 ## 1. Why, and what good looks like

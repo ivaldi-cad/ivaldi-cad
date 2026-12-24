@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ivaldi CAD roadmap</title>
-<meta name="claude:search" content="Six-page roadmap and go-to-market plan for Ivaldi CAD by Ergane Group, the light, fast, AI-centric furniture CAD built first for Gerarden Fabrication: where the build stands, the nine milestones to finished software, the go-to-market stages from internal tool to consumer product, one engine with web, desktop and headless versions, the AI path from a Claude connector to our own model, and proposed additions with the decisions they need. Printable on Letter landscape.">
+<meta name="claude:search" content="Six-page roadmap and go-to-market plan for Ivaldi CAD by Ergane Group, the light, fast, AI-centric furniture CAD built first for Gerarden Fabrication: where the build stands, the nine milestones to finished software, the go-to-market stages from internal tool to consumer product, one engine with web, desktop and headless versions, the AI path from the AI connector to our own model, and proposed additions with the decisions they need. Printable on Letter landscape.">
 <style>
 /* The house fonts, from tools/fonts (SIL OFL 1.1), so the PDF is the same on every computer. */
 /* fi and fl as letters, so the PDF's text reads back as typed (tools/fonts.mjs NO_LIGATURES). */
@@ -79,7 +79,7 @@ p{margin:0}
 .fig span{font-size:11px;color:var(--mute)}
 
 /* Page 2: phases */
-.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:12px;flex:1 1 auto;grid-auto-rows:minmax(0,1fr);margin-bottom:10px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:12px;flex:1 1 auto;grid-auto-rows:auto;margin-bottom:10px}
 .tile{border:1px solid var(--rule);border-radius:3px;padding:8px 11px;display:flex;flex-direction:column;gap:4px}
 .tile.now{border:2px solid var(--blue);background:linear-gradient(180deg,var(--tint),#fff 60px)}
 .tile .hd{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;align-items:center}
@@ -113,7 +113,7 @@ p{margin:0}
 .layers{display:grid;gap:5px;margin-top:8px}
 .layers div{border:1px solid var(--rule);background:#fff;border-radius:2px;padding:5px 8px;font-size:11.2px}
 .layers b{font-weight:700}
-.surfaces{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.surfaces{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px}
 .surf{border:1.5px solid var(--ink);border-radius:3px;padding:7px 8px;text-align:center;background:#fff}
 .surf svg{width:30px;height:30px;display:block;margin:0 auto 3px}
 .surf b{display:block;font:800 15px/1 "Saira Extra Condensed",sans-serif;text-transform:uppercase}
@@ -177,7 +177,7 @@ p{margin:0}
  <div class="why">
   <div><h3>Light</h3><p>Only what furniture needs: templates, true solids, house rules, drawings, cut lists, laser files. None of the general-purpose weight that slows Fusion down for us.</p></div>
   <div><h3>Fast</h3><p>A bed builds in a few hundredths of a second and exports a STEP in about 1.5 s. The app loads under 1 MB. Speed limits are written as tests so it stays fast.</p></div>
-  <div><h3>AI-centric</h3><p>Built to take instructions in plain words. Today through a Claude connector; one day through our own model trained on our designs.</p></div>
+  <div><h3>AI-centric</h3><p>Built to take instructions in plain words. Any AI can drive it: Claude, ChatGPT, Antigravity. A second one can check the work.</p></div>
  </div>
 
  <div class="shots">
@@ -202,11 +202,11 @@ p{margin:0}
 <!-- ============ PAGE 2: BUILD PHASES ============ -->
 <section class="page">
  <div class="bar"><span><b>Ivaldi CAD</b> · Roadmap</span><span>Where we are</span></div>
- <h2>From here to done: <em>nine milestones</em></h2>
- <p class="lead">The first build (phases 0 to 7) is finished and signed. These nine milestones run from today to finished software. Version 1 ships at milestone 4. Squares show rough size, not time.</p>
+ <h2>From here to done: <em>nine to go</em></h2>
+ <p class="lead">The first build (phases 0 to 7) is finished and signed. Milestone 1 is done. The bed pilot (P) runs beside milestone 2. Version 1 ships at milestone 4. Squares show rough size, not time.</p>
  <div style="margin-top:10px"><div class="stick" id="stick2" style="height:62px"></div></div>
  <div class="tiles" id="tiles"></div>
- <div class="foot"><span>Ivaldi CAD roadmap · 23 Dec 2026</span><span>2 / 6</span></div>
+ <div class="foot"><span>Ivaldi CAD roadmap · 24 Dec 2026</span><span>2 / 6</span></div>
 </section>
 
 <!-- ============ PAGE 3: GO TO MARKET ============ -->
@@ -243,7 +243,7 @@ p{margin:0}
    <tr><th>Who uses it</th><td class="now">Dave, the design agent, Kyle and Brandon. Replaces Fusion for furniture.</td><td>Our customers, through our sites: the bed configurator first, then the whole-room builder on the furniture site (bed, media center, end tables and cabinets in one cart) and the Shop System.</td><td>Customers and designers design for themselves inside our rules; trade partners quote with it.</td><td>Our other projects, and maybe other shops, through templates and an API.</td></tr>
    <tr><th>What ships</th><td class="now">Templates per furniture type, drawings, approval sets, cut lists, laser files, STEP, GLB, pricing.</td><td>The headless engine behind the sites: configure on the page, files and price made on our server after they commit.</td><td>A full web app and a desktop app with a friendly UI: start from a template, change it, see it in 3D, approve it.</td><td>Template kit, API, embeddable configurator for other product lines.</td></tr>
    <tr><th>Versions</th><td class="now">Web app on our PC, headless tools on the server side.</td><td>Headless for server actions; light preview in the browser.</td><td>A lite web app for everyone, the full desktop app for the shop and pros (works offline).</td><td>All three, plus the API.</td></tr>
-   <tr><th>AI</th><td class="now">Claude connector: the design agent builds and checks pieces by instruction.</td><td>Plain-words requests on the sites ("make it 6 inches wider") checked by the same rules.</td><td>AI is the main way in: describe it, get a buildable design and a price.</td><td>Our own model runs the program; others call it through the API.</td></tr>
+   <tr><th>AI</th><td class="now">AI connector: the design agent builds and checks pieces by instruction.</td><td>Plain-words requests on the sites ("make it 6 inches wider") checked by the same rules.</td><td>AI is the main way in: describe it, get a buildable design and a price.</td><td>Our own model runs the program; others call it through the API.</td></tr>
    <tr><th>Gate to move on</th><td class="now">Every golden passes, the shop proves it, Dave signs off.</td><td>Configurator live; quotes match the shop's pricing; no cost leaks.</td><td>Paying customers using it without help; support load is manageable.</td><td>A second product line runs on it.</td></tr>
   </tbody>
  </table>
@@ -253,12 +253,12 @@ p{margin:0}
 <!-- ============ PAGE 4: ONE ENGINE, THREE VERSIONS ============ -->
 <section class="page">
  <div class="bar"><span><b>Ivaldi CAD</b> · Product</span><span>Light and fast on purpose</span></div>
- <h2>One engine, <em>three versions</em></h2>
+ <h2>One engine, <em>four products</em></h2>
  <p class="lead">Everything runs on one engine, so the web app, the desktop app and the server always build the same piece the same way. Costs and the exact shop files stay on the server.</p>
  <div class="arch">
   <div class="col">
    <h3>Ways in</h3>
-   <div class="box ai"><b>Plain words</b>To an AI: Claude today, our own model later.</div>
+   <div class="box ai"><b>Plain words</b>To any AI: Claude, ChatGPT, Antigravity. Our own model later.</div>
    <div class="box"><b>The UI</b>Pick a template, change sizes, finishes and options.</div>
    <div class="box"><b>Design files</b>One small file per piece, versioned; old Fusion jobs come in as goldens.</div>
    <div class="box"><b>Other programs</b>Our sites, the Shop System, the CRM, through the API.</div>
@@ -275,9 +275,10 @@ p{margin:0}
     </div>
    </div>
    <div class="surfaces">
-    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="3" y="5" width="26" height="20" rx="2"/><path d="M3 10h26"/><circle cx="6.5" cy="7.5" r=".8" fill="#15b0de" stroke="none"/></svg><b>Web (lite)</b><span>Any browser, nothing to install. The everyday tools; heavy solid work goes to the server.</span></div>
-    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="3" y="4" width="26" height="18" rx="2"/><path d="M12 27h8M16 22v5"/></svg><b>Desktop</b><span>Windows and Linux: the full program, and CAM one day. Plus tablet and phone. Works offline.</span></div>
-    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="4" y="4" width="24" height="9" rx="1.5"/><rect x="4" y="17" width="24" height="9" rx="1.5"/><circle cx="8.5" cy="8.5" r="1" fill="#15b0de" stroke="none"/><circle cx="8.5" cy="21.5" r="1" fill="#15b0de" stroke="none"/></svg><b>Headless</b><span>No screen. Server actions, AI, batch jobs.</span></div>
+    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="3" y="5" width="26" height="20" rx="2"/><path d="M3 10h26"/><circle cx="6.5" cy="7.5" r=".8" fill="#15b0de" stroke="none"/></svg><b>Browser</b><span>The light version. Nothing to install; tablet and phone too.</span></div>
+    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="3" y="4" width="26" height="18" rx="2"/><path d="M12 27h8M16 22v5"/></svg><b>Desktop</b><span>The flagship. Installs, works offline, every tool, Fusion's way of working.</span></div>
+    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="4" y="4" width="24" height="9" rx="1.5"/><rect x="4" y="17" width="24" height="9" rx="1.5"/><circle cx="8.5" cy="8.5" r="1" fill="#15b0de" stroke="none"/><circle cx="8.5" cy="21.5" r="1" fill="#15b0de" stroke="none"/></svg><b>Headless</b><span>No screen: commands, Claude, an endpoint. Grows with the desktop.</span></div>
+    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><path d="M4 13l3-8h18l3 8M6 13v14h20V13M13 27v-8h6v8"/><path d="M4 13h24" stroke="#15b0de"/></svg><b>Websites</b><span>On headless: bed configurator, then room builder.</span></div>
    </div>
   </div>
   <div class="col">
@@ -301,23 +302,23 @@ p{margin:0}
   </div>
   <div class="kl">
    <div><div class="lab">What we keep</div><ul><li>Parametric templates</li><li>True solids and mitres</li><li>House rules on every build</li><li>Drawings and cut lists</li><li>Full CAD: sketches, solids, sheet metal, surfaces (Dave, 12 Dec)</li><li>Laser, STEP, GLB files</li><li>Renders</li></ul></div>
-   <div class="out"><div class="lab">What we leave out</div><ul><li>Simulation and stress</li><li>Electronics</li><li>Cloud file management</li><li>Animation and generative design</li><li>Hundreds of unused menus</li></ul></div>
+   <div class="out"><div class="lab">What we leave out</div><ul><li>Simulation and stress</li><li>Electronics</li><li>A cloud of our own for files</li><li>Animation and generative design</li><li>Hundreds of unused menus</li></ul></div>
   </div>
  </div>
- <div class="foot"><span>Ivaldi CAD roadmap · 13 Dec 2026</span><span>4 / 6</span></div>
+ <div class="foot"><span>Ivaldi CAD roadmap · 24 Dec 2026</span><span>4 / 6</span></div>
 </section>
 
 <!-- ============ PAGE 5: AI ============ -->
 <section class="page">
  <div class="bar"><span><b>Ivaldi CAD</b> · AI</span><span>From a connector to our own model</span></div>
- <h2>AI first: <em>Claude now, our own model later</em></h2>
- <p class="lead">The program is built to be driven by instructions, with no screen needed. The AI never skips a house rule: everything it makes passes the same checks as a person's design, and a person approves what gets built.</p>
+ <h2>AI first: <em>any AI builds, your rules decide</em></h2>
+ <p class="lead">The program is built to be driven by instructions, with no screen needed. The AI never skips a house rule: everything it makes passes the same checks as a person's design, and a person approves what gets built. It is just as good for someone who never uses AI.</p>
  <div class="ladder">
-  <div class="rung now"><div class="n">1</div><h3>Claude connector</h3><p>Claude drives Ivaldi through tools: build, change, check, export. The design agent uses it.</p><span class="chip now">Phase 6</span></div>
-  <div class="rung"><div class="n">2</div><h3>Design agent end to end</h3><p>A new piece from a brief to a shop set with no screen, checked against precedents.</p><span class="chip todo">Stage 1 to 2</span></div>
-  <div class="rung"><div class="n">3</div><h3>Plain words for customers</h3><p>"Make it 6 inches wider, black legs." The site answers with a buildable design and a price.</p><span class="chip todo">Stage 2 to 3</span></div>
+  <div class="rung now"><div class="n">1</div><h3>AI connector</h3><p>Claude, ChatGPT and Codex, and Antigravity each drive Ivaldi from their own app, on your own plan.</p><span class="chip now">AI1</span></div>
+  <div class="rung"><div class="n">2</div><h3>Shop rules window</h3><p>Your rule file in plain words. Each check shown as pass, fail or not covered, with the part lit up.</p><span class="chip todo">AI3, AI4</span></div>
+  <div class="rung"><div class="n">3</div><h3>AI panel, second opinion</h3><p>After version 1. Sign in on the AI company's own page. Pick which one builds. Each step is in the timeline. Another company's AI checks it.</p><span class="chip todo">AI5, AI6</span></div>
   <div class="rung now"><div class="n">4</div><h3>Our data, our exam</h3><p>Every design, change, correction and approval kept with its reason. The golden jobs become the exam a model must pass.</p><span class="chip agreed">Agreed · building now</span></div>
-  <div class="rung"><div class="n">5</div><h3>Our own model</h3><p>A model tuned on our work runs the program; Claude stays available. Trusted only after it passes the exam.</p><span class="chip todo">Stage 3 to 4</span></div>
+  <div class="rung"><div class="n">5</div><h3>Our own model</h3><p>A model tuned on our work runs the program; any other AI stays available. Trusted only after it passes the exam.</p><span class="chip todo">Stage 3 to 4</span></div>
  </div>
  <div class="ai2">
   <svg class="flywheel" viewBox="0 0 330 300" role="img" aria-label="The data flywheel: design, check, build, correct, learn, and back to design">
@@ -348,7 +349,7 @@ p{margin:0}
    <div class="rec"><span class="lab">Recommendation</span><br>"Our own model" should start as an existing model fine-tuned on our data and graded by our goldens. Training a model from scratch costs far more and needs far more data than one shop makes. Decide when Stage 3 is near; the data we capture from today is what makes either one possible.</div>
   </div>
  </div>
- <div class="foot"><span>Ivaldi CAD roadmap · 13 Dec 2026</span><span>5 / 6</span></div>
+ <div class="foot"><span>Ivaldi CAD roadmap · 24 Dec 2026</span><span>5 / 6</span></div>
 </section>
 
 <!-- ============ PAGE 6: PROPOSALS AND DECISIONS ============ -->
@@ -395,25 +396,26 @@ p{margin:0}
 <script>
 {
 const P=[
- {"n": 1, "name": "Steady main and finished branches", "st": "now", "when": "Steps landed 24 Dec", "w": 1, "what": "Main and the save and shop work pass every test, so every later job can land.", "done": "All 12 GitHub test jobs green on main twice in a row, with no skips beyond the allowed one."},
- {"n": 2, "name": "Finish drawing and solids on screen", "st": "todo", "when": "", "w": 6, "what": "A person can draw, change and reorder a real part without Fusion.", "done": "Three parts drawn from scratch weigh the same as in Fusion, and an early change rebuilds the rest."},
+ {"n": 1, "name": "Steady main and finished branches", "st": "done", "when": "24 Dec 2026", "w": 1, "what": "Main and the save and shop work pass every test, so every later job can land.", "done": "All 12 GitHub test jobs green on main twice in a row, with no skips beyond the allowed one."},
+ {"n": "P", "name": "The bed pilot", "st": "now", "when": "Beside solids, on separate files", "w": 5, "what": "The bed configurator, first product on the headless engine: pick a bed, change it inside the house rules, see it in 3D on a phone, send a request (P1 to P6). Our server only.", "done": "A request sent from a phone over Tailscale leaves the design file, cut list and shop files on our side, with no cost or shop file in the browser."},
+ {"n": 2, "name": "Finish drawing and solids on screen", "st": "now", "when": "Next: solids, new screen, sketch in 3D", "w": 19, "what": "Solids count as real parts, on screen and by command (2.8, 2.10). A new screen: three to choose from, Dave picks one (S1 to S5), with a fast design library (L1 to L3). Sketching on the 3D model in it (2.9). Then patterns, STEP and DXF.", "done": "Three parts drawn from scratch in the 3D view are counted, checked, listed and weigh the same as in Fusion, and an early change rebuilds the rest."},
  {"n": 3, "name": "Sheet metal on screen", "st": "todo", "when": "", "w": 3, "what": "The bend engine, flat pattern, laser bend lines and test bend card are built. The screen cannot add a bend yet.", "done": "A tray drawn on screen gives a flat file, and its folded size is right after a real bend or is labelled not calibrated."},
- {"n": 4, "name": "Version 1: install and sign off", "st": "todo", "when": "", "w": 3, "what": "Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.", "done": "Every golden job green with zero skips, installed on the shop PC, signed by Dave."},
+ {"n": 4, "name": "Version 1: install and sign off", "st": "todo", "when": "", "w": 4, "what": "Gerarden designs, checks and sends furniture to the shop in Ivaldi alone, timed against Fusion on five parts (4.5).", "done": "Every golden job green with zero skips, installed on the shop PC, signed by Dave."},
  {"n": 5, "name": "Version 1.1: the shop gaps", "st": "todo", "when": "", "w": 8, "what": "The construction answers and leftovers cut from version 1.", "done": "Each new type has a signed set, and a made-up second shop passes and fails by its own rules."},
  {"n": 6, "name": "The full toolset", "st": "todo", "when": "", "w": 11, "what": "Every sketch, solid, sheet metal and assembly tool on docs/fusion-parity.md.", "done": "Every row on that list except surfaces is on screen with a test, or is listed as left out."},
  {"n": 7, "name": "Surfaces and our own renderer", "st": "todo", "when": "", "w": 6, "what": "Curved work, and no other program needed.", "done": "A curved part goes to STEP, and Dave picks our renders with Blender gone."},
- {"n": 8, "name": "Every screen and the websites", "st": "todo", "when": "", "w": 14, "what": "One engine on desktop, browser, tablet, phone and server.", "done": "The bed site quotes and builds a real order on the server with no cost shown in a browser."},
+ {"n": 8, "name": "Every screen and the websites", "st": "todo", "when": "", "w": 11, "what": "One engine on desktop, browser, tablet, phone and server.", "done": "The bed site, live, quotes and builds a real order on the server with no cost shown in a browser."},
  {"n": 9, "name": "Ready for other shops", "st": "todo", "when": "", "w": 9, "what": "Ivaldi can be sold.", "done": "A second real shop does a job on its own rules without our help."}
 ];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const total=P.reduce((a,p)=>a+p.w,0), used=P.filter(p=>p.st==="done").reduce((a,p)=>a+p.w,0), now=P.find(p=>p.st==="now");
+const total=P.reduce((a,p)=>a+p.w,0), used=P.filter(p=>p.st==="done").reduce((a,p)=>a+p.w,0), now=P.find(p=>p.n===2);
 const stick=(min)=>P.map(p=>`<div class="pc ${p.st}" style="--w:${p.w}">${p.n}${p.w>=min?`<small>${esc(p.name.split(",")[0])}</small>`:""}</div>`).join("");
 document.getElementById("stick1").innerHTML=stick(4);
 document.getElementById("stick2").innerHTML=stick(4);
 const pct=Math.round(100*(used+now.w*.25)/total);
-document.getElementById("figs").innerHTML=[[`${pct}%`,"of the road from here, by rough size"],[`Milestone ${now.n}`,"of nine, under way"],["Milestone 4","ships version 1"]].map(([b,s])=>`<div class="fig"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
+document.getElementById("figs").innerHTML=[[`${pct}%`,"of the road from here, by rough size"],[`Milestone ${now.n}`,"and the bed pilot, under way"],["Milestone 4","ships version 1"]].map(([b,s])=>`<div class="fig"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
 const label={done:"Done",now:"Now",todo:"To do"};
-document.getElementById("tiles").innerHTML=P.map(p=>`<div class="tile ${p.st}"><div class="hd"><div class="n">${p.n}</div><div><h3>${esc(p.name)}</h3>${p.when?`<div class="when">${esc(p.when)}</div>`:""}</div><span class="chip ${p.st}">${label[p.st]}</span></div><div class="pips">${"<i></i>".repeat(p.w)}<em>${p.st==="done"?"done":"rough size"}</em></div><p><span class="lab">Builds </span>${esc(p.what)}</p><p><span class="lab">Done when </span>${esc(p.done)}</p></div>`).join("");
+document.getElementById("tiles").innerHTML=P.filter(p=>p.st!=="done").map(p=>`<div class="tile ${p.st}"><div class="hd"><div class="n">${p.n}</div><div><h3>${esc(p.name)}</h3>${p.when?`<div class="when">${esc(p.when)}</div>`:""}</div><span class="chip ${p.st}">${label[p.st]}</span></div><div class="pips">${"<i></i>".repeat(p.w)}<em>${p.st==="done"?"done":"rough size"}</em></div><p><span class="lab">Builds </span>${esc(p.what)}</p><p><span class="lab">Done when </span>${esc(p.done)}</p></div>`).join("");
 }
 </script>
 </body>

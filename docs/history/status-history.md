@@ -1,3 +1,5 @@
+> **History, not a plan. Do not work from this page.** `PLAN.md` is the only file that sets the order of work (Dave, 24 Dec 2026). The screen described here (look A, Workshop, the ribbon) is replaced and is not the target.
+
 # Status history: Ivaldi CAD
 
 The dated session notes that were in `STATUS.md` until 14 Dec 2026, kept whole. Where things stand now is `STATUS.md`.
