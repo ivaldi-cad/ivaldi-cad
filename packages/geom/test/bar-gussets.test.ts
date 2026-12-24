@@ -6,7 +6,7 @@ import { bar, buildDesign, intentOf, Refusal, SCHEMA } from "@gerarden-cad/core"
 import { failed, runChecks } from "../src/index.ts";
 import { makers } from "./furniture-maker.ts";
 
-type Bar = Record<string, unknown> & { D: number; bays: { [key: string]: unknown; sink?: { y: number } }[] };
+type Bar = Record<string, unknown> & { D: number; bays: { [key: string]: unknown; sink?: { [key: string]: unknown; y: number } }[] };
 
 const SINK = { w: 21.1, d: 13.75, h: 7.25, cutout: [17.75, 12.75], y: 10.5 };
 const fridge = { kind: "fridge", w: 24, h: 34, on_floor: true };
@@ -74,6 +74,10 @@ test("a bar deeper than wide with an appliance on the room floor is refused in w
   assert.match(said({ W: 32, D: 40, H: 42, back: "open", bays: [{ w: 24, appliance: { kind: "fridge", on_floor: true } }] }) ?? "", /deeper \(40"\) than it is wide \(32"\).*make it at most 32" deep, or ask Dave\.$/);
 });
 
+test("an enclosure on a one-bay bar is refused in words (it stopped the builder before)", () => {
+  assert.match(said({ W: 41, D: 19.8125, H: 41.25, back: "open", bays: [{ w: 31, appliance: { kind: "freezer", on_floor: true, enclosure: true }, sink: { w: 18, d: 12, h: 2, cutout: [16, 10], y: 10.4375 } }] }) ?? "", /is in an "enclosure".*a one-bay bar is not decided: add a bay beside it, or ask Dave\.$/);
+});
+
 test("a front rail too short for its gussets side by side is refused with how much wider it has to be", () => {
   const p = (w: number): Bar => ({ W: 64 + w, D: 24, H: 42, back: "open", dividers: true, bays: [{ w: 27, appliance: { kind: "fridge", on_floor: true } }, { w }, { w: 27, appliance: { kind: "freezer", on_floor: true } }] });
   const why = said(p(8)) ?? "";
@@ -82,15 +86,51 @@ test("a front rail too short for its gussets side by side is refused with how mu
   assert.doesNotMatch(said(p(8 + inches(wider[1]!))) ?? "", /too short/);
 });
 
-test("a hutch over an appliance on the room floor is refused in words", () => {
-  assert.match(said(beside({ door: { hinge: "L" } }, { hutch: { d: 8, h: 66, shelves: [54] } })) ?? "", /hutch over an appliance on the room floor is not decided: leave "hutch" out, or ask Dave\./);
+test("a hutch over an appliance on the room floor is refused in words, and what follows leaving it out is said too", () => {
+  const p = beside({ door: { hinge: "L" } }, { hutch: { d: 8, h: 66, shelves: [54] } });
+  const why = said(p) ?? "";
+  assert.match(why, /hutch over an appliance on the room floor is not decided: leave "hutch" out, or ask Dave\. Then: .*"gusset_x"/);
+  const { hutch: _h, ...without } = p;
+  for (const made of asSaid(without as Bar, why)) assert.equal(said(made), undefined);
 });
 
+/** A sink in bay 1 and a fridge on the floor in bay 2: the three front gussets go on the left side rail; the fridge's is on the right. */
+const movedBar: Bar = { W: 60, D: 32, H: 41, back: "open", dividers: true, gusset_x: [12, 31.875, 48], bays: [{ w: 23, sink: SINK, door: { hinge: "L" } }, { w: 27, appliance: { kind: "fridge", on_floor: true } }] };
+const gussets = (p: Bar) => bar.build(p).parts.map((x) => x.role).filter((r) => r.includes("gusset"));
+
 test("a front gusset a sink moved on to the side rail stays there, off the sink", () => {
-  const p: Bar = { W: 60, D: 32, H: 41, back: "open", dividers: true, gusset_x: [12, 31.875, 48], bays: [{ w: 23, sink: SINK, door: { hinge: "L" } }, { w: 27, appliance: { kind: "fridge", on_floor: true } }] };
-  assert.equal(said(p), undefined);
-  const roles = bar.build(p).parts.map((x) => x.role);
-  assert.ok(roles.includes("top.gusset.side.L.1") && !roles.includes("top.gusset.front.1"), roles.filter((r) => r.includes("gusset")).join(" "));
+  assert.equal(said(movedBar), undefined);
+  assert.ok(gussets(movedBar).includes("top.gusset.side.L.1") && !gussets(movedBar).includes("top.gusset.front.1"), gussets(movedBar).join(" "));
+});
+
+test("with a sink at each end and the appliance between them, each moved gusset counts on the front rail on its side", () => {
+  const sink = { w: 23, sink: SINK, door: { hinge: "L" } };
+  const p: Bar = { W: 87, D: 32, H: 41, back: "open", dividers: true, gusset_x: [12, 31.875, 55.125, 75], bays: [sink, { w: 27, appliance: { kind: "fridge", on_floor: true } }, sink] };
+  const why = said(p);
+  const built = why === undefined ? [p] : asSaid(p, why);
+  assert.ok(built.length, why);
+  for (const made of built) {
+    assert.equal(said(made), undefined);
+    assert.equal(gussets(made).filter((r) => /^top\.gusset\.side\.[LR]\./.test(r)).length, 6, gussets(made).join(" "));
+  }
+});
+
+test("R17 goes by the rail: the appliance's gusset off its 8, a front gusset missing, both at once, or no sink in the piece, each fails", () => {
+  type Parts = ReturnType<typeof bar.build>["parts"];
+  const r17 = (change: (ps: Parts) => Parts) => {
+    const c = runChecks(change(bar.build(movedBar).parts), intentOf({ template: bar.ID, params: movedBar })).find((x) => x.rule === "R17")!;
+    return c.state === "PASS" ? [] : c.parts ?? [];
+  };
+  const drop = (role: string) => (ps: Parts) => ps.filter((p) => p.role !== role);
+  const back = (role: string, by: number) => (ps: Parts) => ps.map((p) => (p.role === role && p.shape === "sheet" ? { ...p, place: { ...p.place, o: [p.place.o[0], p.place.o[1] + by, p.place.o[2]] as [number, number, number] } } : p));
+  assert.deepEqual(r17((ps) => ps), []);
+  assert.match(r17(back("top.gusset.side.R", 1)).join(), /Side R: centred 9\.000 back .*wanted 8\.000/);
+  assert.deepEqual(r17(drop("top.gusset.side.L.2")), ["2 on the front rail, 3 wanted"]);
+  // Both at once: the misplaced appliance gusset must not stand in for the missing front one.
+  const both = r17((ps) => back("top.gusset.side.R", 8)(drop("top.gusset.side.L.2")(ps)));
+  assert.match(both.join(), /Side R: centred 16\.000 back .*wanted 8\.000/);
+  assert.ok(both.includes("2 on the front rail, 3 wanted"), both.join("; "));
+  assert.match(r17((ps) => ps.filter((p) => !p.role.startsWith("sink."))).join(), /Side L.*on a side rail with no sink in the piece/);
 });
 
 test("a saved move of the gusset in the way opens the design, and the overlap check judges it", () => {

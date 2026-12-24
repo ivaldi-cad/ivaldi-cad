@@ -79,6 +79,8 @@ export function readBar(params: Record<string, unknown>): { caseParams: Record<s
   appliances.forEach((a, i) => {
     if (a?.enclosure && i !== 0 && i !== bays.length - 1) throw new Refusal(`Bay ${i + 1}: an "enclosure" is built on an end bay only, as Client B's fridge bay (Dave 2026-12-10).`);
   });
+  // The enclosure is built against the back stile beside its bay, which a one-bay bar does not have.
+  if (bays.length === 1 && appliances[0]!.enclosure) throw new Refusal(`Bay 1's ${appliances[0]!.kind} is in an "enclosure", which is built at the end of a bar beside another bay (Client B's fridge bay), so a one-bay bar is not decided: add a bay beside it, or ask Dave.`);
   if (bays.length > 1 && params.dividers !== true) {
     throw new Refusal(`An appliance bay is closed off by a 16 ga divider behind each of its stiles (bars.md): set "dividers": true.`);
   }
@@ -298,11 +300,10 @@ function backCentres(c: Carcass, saved: readonly Override[]): number[] | undefin
   // A sink is not steered round: where a back gusset goes over one is not decided, so its own rule names sink places.
   const near = c.parts.filter((p) => !/^(top\.gusset\.back|sink)\./.test(p.role)).flatMap((p) => footprints(p, saved))
     .filter((f) => f.z[0] < shape.z[1] && f.z[1] > shape.z[0]);
-  const spans = near.map((f) => ({ f, x0: Math.min(...f.at.map((q) => q[0])), x1: Math.max(...f.at.map((q) => q[0])) }));
   const clear: number[] = [];
   for (let k = Math.ceil((c.frame.ix0 + gw / 2) * 16 - 1e-9); k / 16 <= c.frame.ix1 - gw / 2 + 1e-9; k++) { // CAD: the sixteenths along the rail
-    const x = k / 16, there = { at: shape.at.map(([px, py]) => [px + x - from, py] as const), z: shape.z }; // CAD: sixteenths
-    if (!spans.some((s) => s.x0 < x + gw / 2 && s.x1 > x - gw / 2 && depthBetween(there, s.f) > LET_BY)) clear.push(x);
+    const x = k / 16, there = shifted(shape, [{ move: [x - from, 0, 0] }]); // CAD: sixteenths
+    if (!near.some((f) => depthBetween(there, f) > LET_BY)) clear.push(x);
   }
   // From the right, how far along each gusset may stand with room for those after it; then each as near its place as that leaves.
   const latest: number[] = [];

@@ -987,31 +987,35 @@ interface Clash { why: string; rail: boolean; bay: number; own: boolean }
 /** A size as typed, or as a fraction when it is on a 1/16. */
 const typed = (n: number) => (Math.abs(n * 16 - Math.round(n * 16)) < 1e-9 ? fraction(n) : String(n)); // CAD: tolerance
 
-/** A part seen from above, with its height: a gusset as the shop cuts it, anything else as its box. */
-export interface Footprint { at: readonly (readonly [number, number])[]; z: readonly [number, number] }
-export const boxFootprint = ([x0, x1, y0, y1, z0, z1]: Box): Footprint => ({ at: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], z: [z0, z1] });
+/** A part seen from above, with its height: a gusset as the shop cuts it, anything else as its box. x, y: how far it reaches each way. */
+export interface Footprint { at: readonly (readonly [number, number])[]; x: readonly [number, number]; y: readonly [number, number]; z: readonly [number, number] }
+/** The lowest and highest of the points measured in the direction (nx, ny). */
+function reach(at: Footprint["at"], nx: number, ny: number): [number, number] {
+  let low = Infinity, high = -Infinity;
+  for (const [x, y] of at) { const r = x * nx + y * ny; if (r < low) low = r; if (r > high) high = r; }
+  return [low, high];
+}
+const footprint = (at: Footprint["at"], z: Footprint["z"]): Footprint => ({ at, x: reach(at, 1, 0), y: reach(at, 0, 1), z }); // CAD: the x and y directions
+export const boxFootprint = ([x0, x1, y0, y1, z0, z1]: Box): Footprint => footprint([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], [z0, z1]);
 const GUSSET_AT = OUTLINES.gusset.outer.flatMap((s) => segPoints(s));
 export function gussetFootprint(g: SheetPart): Footprint {
   const [, , , , z0, z1] = worldBox(g);
-  return { at: GUSSET_AT.map(([x, y]) => { const w = toWorld(g.place, [x, y, 0]); return [w[0], w[1]] as const; }), z: [z0, z1] };
+  return footprint(GUSSET_AT.map(([x, y]) => { const w = toWorld(g.place, [x, y, 0]); return [w[0], w[1]] as const; }), [z0, z1]);
 }
-/** Where the design's saved moves leave it. */
-export const shifted = (s: Footprint, moves: readonly Override[]): Footprint =>
-  moves.reduce((f, { move: [x, y, z] }) => ({ at: f.at.map(([a, b]) => [a + x, b + y] as const), z: [f.z[0] + z, f.z[1] + z] as const }), s);
+/** Moved over and up: where the design's saved moves leave it. */
+export const shifted = (s: Footprint, moves: readonly Pick<Override, "move">[]): Footprint =>
+  moves.reduce((f, { move: [x, y, z] }) => footprint(f.at.map(([a, b]) => [a + x, b + y] as const), [f.z[0] + z, f.z[1] + z]), s);
+const shared = (a: readonly [number, number], b: readonly [number, number]) => Math.min(a[1], b[1]) - Math.max(a[0], b[0]); // CAD: the two ends
 /** How far two go into each other, in the direction they go least (0 or less: apart): a gusset's slanted sides leave room its box would not. */
 export function depthBetween(a: Footprint, b: Footprint): number {
-  let least = Math.min(a.z[1], b.z[1]) - Math.max(a.z[0], b.z[0]);
-  const along = (nx: number, ny: number) => {
-    const [p, q] = [a, b].map((s) => s.at.reduce<number[]>((r, [x, y]) => { const v = x * nx + y * ny; r[0] = Math.min(r[0]!, v); r[1] = Math.max(r[1]!, v); return r; }, [Infinity, -Infinity]));
-    least = Math.min(least, Math.min(p![1]!, q![1]!) - Math.max(p![0]!, q![0]!));
-  };
-  // Along x and y first: most pairs are apart there.
-  along(1, 0);
-  along(0, 1);
+  // Along x, y and up first: most pairs are apart there.
+  let least = Math.min(shared(a.x, b.x), shared(a.y, b.y), shared(a.z, b.z));
   for (const side of [a.at, b.at]) {
     for (let i = 0; i < side.length && least > 0; i++) {
       const [x, y] = side[i]!, [x1, y1] = side[(i + 1) % side.length]!, l = Math.hypot(x1 - x, y1 - y);
-      if (l) along((y1 - y) / l, (x - x1) / l);
+      if (!l) continue;
+      const nx = (y1 - y) / l, ny = (x - x1) / l;
+      least = Math.min(least, shared(reach(a.at, nx, ny), reach(b.at, nx, ny)));
     }
   }
   return least;

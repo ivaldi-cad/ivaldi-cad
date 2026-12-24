@@ -573,6 +573,13 @@ function carcassChecks(solids: Solid[], sinks = false, choices: string[] = [], u
     const bad: string[] = [];
     const count: Record<string, number> = Object.fromEntries(railSets.map(([k]) => [k, 0]));
     let movedBySink = 0;
+    // The rail decides which rule a gusset on it takes (step 2.31). The front rail stops short of an appliance on the room
+    // floor, so a side rail no run of it reaches stands beside one.
+    const fronts = railSets.filter(([k]) => k.startsWith("front"));
+    const besideAppliance = (["L", "R"] as const).flatMap((s) => sideTop(s).filter((r) => !fronts.some(([, [run]]) => {
+      const f = worldBox(run!), rb = worldBox(r);
+      return s === "L" ? f[0] <= rb[1] + TOL : f[1] >= rb[0] - TOL; // CAD: the boxes' x ends
+    })));
     for (const g of gussets) {
       const b = worldBox(g);
       if (g.stock !== "sheet 11ga" || g.outline?.id !== "top gusset") bad.push(`${g.name}: not the shop's 11 ga gusset`);
@@ -589,7 +596,7 @@ function carcassChecks(solids: Solid[], sinks = false, choices: string[] = [], u
       // Over an appliance on the room floor (the client's choice, Client C v8), a gusset on the side or depth top rail beside the
       // bay holds the top's front, turned as she drew it; it counts on no long rail.
       const onRail = (r: Solid) => { const rb = worldBox(r); return (Math.abs(edge[0]! - rb[1]) < TOL || Math.abs(edge[0]! - rb[0]) < TOL) && b[2] >= rb[2] - TOL && b[3] <= rb[3] + TOL && b[5] <= rb[5] + TOL && b[4] >= rb[4] - TOL; };
-      if (onFloor && !grainY && [...sideTop("L"), ...sideTop("R"), ...depthTop].some(onRail)) {
+      if (onFloor && !grainY && [...besideAppliance, ...depthTop].some(onRail)) {
         besideFloor++;
         if (Math.abs((b[2] + b[3]) / 2 - t[2] - v("ON_FLOOR_GUSSET_Y")) > TOL) bad.push(`${g.name}: centred ${n3((b[2] + b[3]) / 2 - t[2])} back from the top's front edge, wanted ${n3(v("ON_FLOOR_GUSSET_Y"))}`);
         continue;
@@ -601,7 +608,8 @@ function carcassChecks(solids: Solid[], sinks = false, choices: string[] = [], u
         return Math.abs(edge[0]! - (s === "L" ? rb[1] : rb[0])) < TOL && b[2] >= rb[2] - TOL && b[3] <= rb[3] + TOL && b[5] <= rb[5] + TOL && b[4] >= rb[4] - TOL;
       }));
       // Turned onto the side rail as the shop drew it, its slot runs with the grain: it holds the top's front line (Dave, 9 Dec: "as drawn").
-      if (beside && sinks) { count.front!++; movedBySink++; }
+      // It counts with the run of the front rail on its side.
+      if (beside && sinks) { count[fronts[beside === "L" ? 0 : fronts.length - 1]![0]]!++; movedBySink++; } // CAD: the first or last run
       else {
         if (withGrain) bad.push(`${g.name}: slot runs with the grain`);
         bad.push(beside ? `${g.name}: on a side rail with no sink in the piece (a gusset moves there only to clear a sink)` : `${g.name}: long edge not on the inside face of a long top rail`);
