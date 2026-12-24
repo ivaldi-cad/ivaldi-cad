@@ -1,0 +1,52 @@
+name: Windows desktop
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Test the Windows launcher from a clean checkout
+        run: |
+          npm.cmd ci --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\packages\desktop\test-launcher.ps1 -UserName IvTest1
+      - name: Build the offline ZIP
+        run: node packages/desktop/package-windows.mjs
+      - name: Extract and test the ZIP
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'Ivaldi CAD offline'
+          New-Item -ItemType Directory -Path $package | Out-Null
+          tar.exe -xf out/desktop/ivaldi-cad-windows.zip -C $package
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\packages\desktop\test-launcher.ps1 -UserName IvTest2 -Package $package
+      - name: Build the installer
+        run: node packages/desktop/package-installer.mjs
+      - name: Install, save, reopen, install again and uninstall, as two new Windows users with the network blocked
+        run: .\packages\desktop\smoke-clean-profile.ps1
+      - name: Keep the tested installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ivaldi-cad-windows-x64-setup
+          path: |
+            out/desktop/ivaldi-cad-windows-x64-setup.exe
+            out/desktop/ivaldi-cad-windows-x64-setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

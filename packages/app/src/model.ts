@@ -1,6 +1,6 @@
 // A design file in, everything the screen shows out: parts, meshes, cut list
 // and checks, all from the one part list. Runs in the browser; no costs here.
-import { buildAround, cutList, intentOf, type CutList, type Part, type StepInfo } from "@gerarden-cad/core";
+import { activeSolids, buildAround, cutList, intentOf, type CutList, type Part, type StepInfo } from "@gerarden-cad/core";
 import { isSolid, look, mesh, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import type { Shown } from "./viewer.ts";
 
@@ -17,7 +17,9 @@ export const sideOf = (template: string): Side => (template.startsWith("bed.") ?
 
 export interface Model { parts: Part[]; shown: Shown[]; cut: CutList; checks: Check[]; side: Side; ms: number;
   /** What became of each drawn step (core steps.ts): the timeline is drawn from this, and a broken step is left out of the piece. */
-  steps: StepInfo[] }
+  steps: StepInfo[];
+  /** The solids the parts, cut list and checks leave out (core solids.ts). */
+  solids: string[] }
 
 export function buildModel(design: unknown): Model {
   const t = performance.now();
@@ -25,5 +27,5 @@ export function buildModel(design: unknown): Model {
   const shown = parts.filter(isSolid).map((p) => ({ mesh: mesh(p), look: look(p), assembly: p.assembly }));
   const cut = cutList(parts);
   const checks = [...runChecks(parts, intentOf(d)), ...stepChecks(steps)];
-  return { parts, shown, cut, checks, side: sideOf(d.template), ms: performance.now() - t, steps };
+  return { parts, shown, cut, checks, side: sideOf(d.template), ms: performance.now() - t, steps, solids: activeSolids(d.drawn) };
 }
