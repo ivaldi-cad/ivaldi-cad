@@ -974,6 +974,37 @@ function readHutch(x: unknown, C: CarcassParams, f: Frame): HutchSpec {
   return { d, h, shelves };
 }
 
+/**
+ * The hutch's 1x1 carrier rail runs the whole width of the base at the sinks' height (step 2.26): refused where it would run into
+ * a sink or a gusset moved to clear one, with the hutch depths that work, or the sink places (and depth) when no depth alone does. The rail has
+ * from the front gussets' back (behind) to the back gussets' front (backLine).
+ */
+function hutchClearOf(hutch: HutchSpec, inBase: { what: string; box: Box }[], sinks: { bay: number; d: number; y: number }[], D: number, behind: number, backLine: number): void {
+  const near = 1e-9; // CAD: tolerance
+  const up = (n: number) => Math.ceil(n * 16 - near) / 16, down = (n: number) => Math.floor(n * 16 + near) / 16; // CAD: rounding, to the 1/16
+  const rail = D - hutch.d, hit = inBase.find(({ box: [, , front, back] }) => rail < back - near && front < rail + 1 - near);
+  if (!hit) return;
+  // Sizes to the 1/16, rounded inward so that each one named does work.
+  const range = (lo: number, hi: number) => { const a = up(lo), b = down(hi); return a > b ? [] : [a === b ? `${fraction(a)}"` : `${fraction(a)}" to ${fraction(b)}"`]; };
+  const depths: string[] = [];
+  let from = behind;
+  for (const [a, b] of [...inBase.map(({ box: [, , front, back] }) => [front, back] as const).sort((p, q) => p[0] - q[0]), [backLine, backLine] as const]) {
+    depths.unshift(...range(D - (a - 1), D - from));
+    from = Math.max(from, b);
+  }
+  // A sink wholly behind the front gussets moves none of them, so in front of the rail or behind it is clear of everything.
+  const places = (r: number) => {
+    const at = sinks.map((s) => ({ bay: s.bay, at: [...range(behind + s.d / 2, r - s.d / 2), ...range(r + 1 + s.d / 2, backLine - s.d / 2)] }));
+    return at.every((s) => s.at.length) ? `ut the centre line ("y") of ${at.map((s) => `the sink in bay ${s.bay} at ${s.at.join(" or ")}`).join(", and ")}.` : undefined;
+  };
+  // The shallowest hutch leaves a sink the most room.
+  const least = up(D - backLine + 1), here = places(rail), shallow = places(D - least);
+  const fix = depths.length ? `Make the hutch ${depths.join(" or ")} deep.` : here ? `P${here}`
+    : shallow ? `Make the hutch ${fraction(least)}" deep and p${shallow}`
+      : `No hutch depth clears it on a ${fraction(D)}" deep case: make the case deeper or pick a shallower sink.`;
+  throw new Refusal(`The hutch is ${fraction(hutch.d)}" deep, and its carrier rail would run into ${hit.what}: ${fix}`);
+}
+
 /** Shelf heights, each the shelf's top above the floor, between the floor and the underside of the top rail, lowest first. */
 function readShelves(x: unknown, who: string, f: Frame): number[] {
   if (!Array.isArray(x) || !x.every((h) => typeof h === "number" && Number.isFinite(h))) {
@@ -1667,6 +1698,7 @@ export function build(params: Record<string, unknown>): Carcass {
       const sinkBox = (i: number): Box => { const s = P.bays[i]!.sink!, [ox0, ox1] = openings[i]!, cx = (ox0 + ox1) / 2; return [cx - s.w / 2, cx + s.w / 2, s.y - s.d / 2, s.y + s.d / 2, f.fh - s.h, f.fh]; };
       const hits = (a: Box, b: Box) => a[0] < b[1] - 1e-9 && b[0] < a[1] - 1e-9 && a[2] < b[3] - 1e-9 && b[2] < a[3] - 1e-9;
       let moved = 0;
+      const inBase = sinkBays.map(({ i }) => ({ what: `the sink in bay ${i + 1}`, box: sinkBox(i) }));
       C.gusset_at.forEach((c, i) => {
         const front: Box = [c - G.w / 2, c + G.w / 2, fy0, behind, z0, z1];
         const hit = sinkBays.find(({ i: bi }) => hits(front, sinkBox(bi)));
@@ -1688,9 +1720,11 @@ export function build(params: Record<string, unknown>): Carcass {
           where: "Top gusset, side top rail beside the sink (moved off the front rail to clear it, Dave 2026-12-09; shop file, rotated slot)",
           place: side === "L" ? boxFrame(box, neg(AX.y), neg(AX.x)) : boxFrame(box, AX.y, AX.x) };
         parts.push(g);
+        inBase.push({ what: `the top gusset moved onto the ${side === "L" ? "left" : "right"} side rail to clear the sink in bay ${hit.i + 1}`, box });
         moved++;
       });
       if (moved) notes.push(`${moved} front gusset${moved === 1 ? "" : "s"} moved onto the side rails beside the sinks (Dave, 9 Dec, as the shop drew Client E's vanity): each as far back from the inside corner as it stood in from it.`);
+      if (P.hutch) hutchClearOf(P.hutch, inBase, sinkBays.map(({ b, i }) => ({ bay: i + 1, ...b.sink! })), C.D, behind, backLine);
     }
     notes.push(`Sinks: the client's undermount sink${sinkBays.length === 1 ? "" : "s"} (client-supplied) in bay${sinkBays.length === 1 ? "" : "s"} ${sinkBays.map(({ i }) => i + 1).join(" and ")}, centred across the bay, `
       + `${sinkBays.map(({ b }) => fraction(b.sink!.y)).filter((v, j, a) => a.indexOf(v) === j).join(", ")}" back from the top's front edge to the centre line; the top cut to ${[...cuts].join(", ")}.`

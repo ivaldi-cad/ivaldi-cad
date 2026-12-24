@@ -4,8 +4,9 @@
 // passes or says why it does not apply; R17 counts the moved gussets with the front rail's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { consoleCase, intentOf } from "@gerarden-cad/core";
-import { runChecks } from "../src/index.ts";
+import { consoleCase, intentOf, Refusal } from "@gerarden-cad/core";
+import { failed, runChecks } from "../src/index.ts";
+import { makers } from "./furniture-maker.ts";
 
 const SINK = { w: 21.1, d: 13.75, h: 7.25, cutout: [17.75, 12.75], y: 10.5, faucet: { holes: 3, d: 1.375, spread: 8 } };
 const params = {
@@ -85,4 +86,63 @@ test("caught (Dave, 11 Dec: every shelf on four ledgers): a wall unit shelf's fr
   // An end ledger taken away is still caught with the front and back ledgers spanning the shelf's ends.
   const end = run((ps) => ps.splice(ps.findIndex((x) => x.role === "wall.ledger.1.3.L"), 1));
   assert.deepEqual(end.parts, ["16ga Shelf Mirror Bay L 28.4701x7.875: no ledger under its left end"]);
+});
+
+// ---- a hutch over a sink (step 2.26): its carrier rail stands in the base, where the sink and its moved gussets are
+
+/** One bay 32 wide with a sink, and a hutch d deep over it. */
+const over = (D: number, d: number, y = 10.5) => ({
+  W: 32, D, H: 30, back: "closed", bays: [{ w: 22, sink: { ...SINK, y } }], hutch: { d, h: 48, shelves: [40] },
+});
+/** The refusal in its own words, or nothing when it builds; what builds passes every check. */
+function said(p: Record<string, unknown>): string | undefined {
+  let parts;
+  try { parts = consoleCase.build(p).parts; } catch (e) { assert.ok(e instanceof Refusal, `${(e as Error).message} ${JSON.stringify(p)}`); return e.message; }
+  assert.deepEqual(failed(runChecks(parts, intentOf({ template: consoleCase.ID, params: p }))).map((c) => `${c.state} ${c.rule} ${c.name}: ${c.measured}`), [], JSON.stringify(p));
+  return undefined;
+}
+const inches = (s: string) => s.split("-").map((x) => (x.includes("/") ? Number(x.split("/")[0]) / Number(x.split("/")[1]) : Number(x))).reduce((a, b) => a + b, 0);
+
+test("a hutch whose carrier rail would run into the sink is refused, naming both and a depth that works (step 2.26)", () => {
+  assert.match(said(over(23, 8)) ?? "", /hutch.*8" deep.*carrier rail.*sink in bay 1: Make the hutch 5" deep and put the centre line .* 10-7\/8" to 11-1\/8"\.$/);
+  assert.match(said(over(24, 7)) ?? "", /carrier rail.*sink in bay 1.*Make the hutch 5" to 5-1\/8" deep\.$/);
+});
+
+test("a hutch whose carrier rail would run into a gusset moved to clear the sink is refused the same way (step 2.26)", () => {
+  assert.match(said(over(23, 5)) ?? "", /carrier rail.*top gusset moved .* clear the sink in bay 1: Put the centre line .* 10-7\/8" to 11-1\/8"\.$/);
+});
+
+test("a hutch clear of the sink builds as before (step 2.26)", () => {
+  for (const [D, d] of [[24, 5], [26, 5], [26, 7], [30, 5], [30, 7], [30, 8], [30, 9], [30, 10]] as const) assert.equal(said(over(D, d)), undefined, `D ${D} hutch ${d}`);
+});
+
+test("every depth or sink place a refusal gives does build, at both ends (step 2.26)", () => {
+  let depths = 0, places = 0;
+  for (let D = 22; D <= 32; D += 0.3125) for (const d of [4.5, 6, 8, 10, 14]) for (const y of [9, 10.5, 13]) {
+    // A sink this far back is on the back gussets with or without a hutch: a fault of its own, not this rule's.
+    if (y + SINK.d / 2 > D - 4) continue;
+    const why = said(over(D, d, y));
+    if (!why?.includes("carrier rail would run into")) continue;
+    const fix = why.slice(why.search(/(Make the hutch|Put the centre line)/)), [hutch, sink] = fix.split(/ut the centre line/);
+    const sizes = (x = "") => [...x.matchAll(/([\d/-]+)"/g)].map((m) => inches(m[1]!));
+    const hs = sizes(hutch), ys = sizes(sink);
+    assert.ok(hs.length + ys.length, why);
+    for (const h of hs.length ? hs : [d]) for (const at of ys.length ? ys : [y]) assert.equal(said(over(D, h, at)), undefined, `D ${D} hutch ${h} sink ${at}, after: ${why}`);
+    if (ys.length) places++; else depths++;
+  }
+  assert.ok(depths > 50 && places > 0, `${depths} refusals gave a depth and ${places} a sink place`);
+});
+
+test("the test maker makes hutches over sinks, some that fit and some refused (step 2.26)", () => {
+  let fits = 0, refused = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const { aCase } = makers(seed * 7919);
+    for (let i = 0; i < 40; i++) {
+      const p = aCase();
+      if (!p.hutch || !(p.bays as { sink?: unknown }[]).some((b) => b.sink)) continue;
+      const why = said(p);
+      if (why === undefined) fits++; else if (why.includes("carrier rail would run into")) refused++;
+    }
+  }
+  assert.ok(fits >= 5 && refused >= 5, `${fits} fit and ${refused} refused`);
 });
