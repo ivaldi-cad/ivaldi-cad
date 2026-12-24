@@ -455,7 +455,7 @@ for (const restored of [false, true]) for (const L of [48, 52]) {
       teardown("final persistent context cleanup returned");
       await fresh?.close();
       teardown("fresh context cleanup returned");
-      fs.rmSync(profile, { recursive: true, force: true });
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
       teardown("profile removed");
     }
   });
