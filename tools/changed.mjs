@@ -39,15 +39,16 @@ export function mergeRunOf(sha, api) {
 /**
  * Why the one required check is red, or "" when it is green. `needs` is GitHub's own record of the jobs before it. The
  * only skips with a reason: the full jobs on documents or a draft, the light job when every test runs, and both when a
- * merge run passed this very commit.
+ * merge run passed this very commit. A job it does not know is red: say here what is expected of it.
  */
 export function gate(needs) {
   const run = needs.pick?.outputs?.run;
   const want = { all: { pick: "success", test: "success", quick: "skipped" }, docs: { pick: "success", test: "skipped", quick: "success" }, passed: { pick: "success", test: "skipped", quick: "skipped" } };
   want.quick = want.docs;
   if (!Object.hasOwn(want, run)) return `the pick job did not say what to run (it ended in ${needs.pick?.result})`;
-  return Object.entries(want[run]).filter(([job, result]) => needs[job]?.result !== result)
-    .map(([job, result]) => `${job} ended in ${needs[job]?.result}, not ${result}`).join("; ");
+  const unknown = Object.keys(needs).filter((job) => !Object.hasOwn(want.all, job)).map((job) => `${job} is a job the check does not know`);
+  return [...unknown, ...Object.entries(want[run]).filter(([job, result]) => needs[job]?.result !== result)
+    .map(([job, result]) => `${job} ended in ${needs[job]?.result}, not ${result}`)].join("; ");
 }
 
 /** The files a pull request changes, or by hand the files this branch changes; a renamed file under both its names. Throws when git cannot say. */

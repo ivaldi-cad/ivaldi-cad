@@ -9,7 +9,7 @@
 - **Size:** medium
 - **Waits for:** 2.17, 2.18
 - **Lane:** Commands
-- **Files:** `.github/workflows/test.yml`, `tools/test.mjs`, `tools/test-run.mjs`, `tools/test-weights.json`, `tools/changed.mjs`, `tools/roadmap.mjs`, `.github/workflows/windows-desktop.yml`, their tests
+- **Files:** `.github/workflows/test.yml`, `tools/test.mjs`, `tools/test-run.mjs`, `tools/test-weights.json`, `packages/solver/test/errors.e55.test.ts`, `packages/app/test/errors.e55-drag.browser.test.ts`, `tools/changed.mjs`, `tools/roadmap.mjs`, `.github/workflows/windows-desktop.yml`, their tests
 - **Builds:** Worker
 - **Checks:** Senior Developer
 - **From:** Dave, 24 Dec 2026: "Let's make a clear switch to private on the roadmap"
@@ -23,3 +23,4 @@
   - [x] `tools/changed.mjs` run by hand cuts the local history of main short (`git fetch --depth=1`). Only GitHub may do that; by hand it compares with the main that is there (found 24 Dec 2026)
   - [x] A push to main does not run the tests again when the merge run of that exact commit passed them all; a direct push runs everything (the lead saw it in the merge line, 24 Dec 2026)
   - [x] The Windows update check fits its 15 minutes without a raised limit (the lead saw one run stopped by it, 24 Dec 2026)
+  - [x] The E55 drag test counts a frame against a fixed piece of work on the same machine, as slow machines failed it by the clock and stopped other people's merges (the lead, 24 Dec 2026)

@@ -16,7 +16,6 @@ on:
   merge_group:
 permissions:
   contents: read
-  actions: read
 concurrency:
   # A newer push cancels an older run of the same pull request and the same kind: a late draft run must not cancel the
   # full run a ready one started. A run on main or in the merge queue gets a group of its
@@ -25,6 +24,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   pick:
+    # Only this job looks up whether a merge run passed this commit.
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -113,11 +116,14 @@ jobs:
           export BLENDER=/opt/blender/blender
           set +e
           npm test 2>&1 | tee run.log
+          code=${PIPESTATUS[0]}
           set -e
           line=$(grep -E '^RESULT passed' run.log | tail -1)
           echo "$line"
           if [ -z "$line" ]; then echo "no RESULT line: the run did not finish"; exit 1; fi
-          if ! echo "$line" | grep -qE "failed 0,"; then echo "Expected failed 0."; exit 1; fi
+          if ! echo "$line" | grep -qE "passed [1-9][0-9]*, failed 0,"; then echo "Expected failed 0, and at least one test."; exit 1; fi
+          # 2: nothing wrong but skips, which the next lines judge (tools/test.mjs).
+          if [ "$code" != 0 ] && [ "$code" != 2 ]; then echo "The run ended in $code."; exit 1; fi
           # Every skip must be a design agent one.
           if grep -E '^﹣' run.log | grep -vq 'design agent folder'; then
             echo "A skip that is not the design agent folder:"; grep -E '^﹣' run.log | grep -v 'design agent folder'; exit 1

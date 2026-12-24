@@ -108,6 +108,8 @@ test("the one check is green only when every job that had to run ran and passed"
   }
   for (const run of [undefined, "", "none", "toString"]) assert.match(gate(needs(run, "success", "success", "success")), /did not say/, String(run));
   assert.notEqual(gate({}), "");
+  // A job added to the needs line and not to the gate: red, however it ended, until somebody says what is expected of it.
+  for (const result of ["failure", "success", "skipped"]) assert.match(gate({ ...needs("all", "success", "success", "skipped"), extra: { result, outputs: {} } }), /^extra /, result);
 });
 
 test("the check itself ends red, not only the function", () => {
@@ -126,9 +128,15 @@ test("the workflow: the one check always runs and waits for every test job; the 
   const every = job("every");
   assert.ok(every.includes("name: ${{ needs.pick.outputs.run == 'quick' && 'light tests of a draft' || 'every test' }}"), "a draft never reports the name main requires");
   assert.ok(every.includes("if: ${{ always() }}"), "a skipped check would count as passed");
-  assert.match(every, /needs: \[pick, test, quick\]/);
+  // A job nobody waits for could fail unseen, so the check needs every other job in the file.
+  const jobs = [...yml.split(/^jobs:\n/m)[1].matchAll(/^  ([\w-]+):/gm)].map((m) => m[1]);
+  assert.deepEqual(every.match(/needs: \[(.*)\]/)[1].split(", ").sort(), jobs.filter((j) => j !== "every" && j !== "old-names").sort());
   assert.match(every, /NEEDS: \$\{\{ toJSON\(needs\) \}\}\n\s+run: node tools\/changed\.mjs gate\n/);
   assert.doesNotMatch(yml, /continue-on-error/, "it would turn a failed job green");
+  assert.match(job("quick"), /run: \|\n\s+set -o pipefail\n/, "a failed light test is not lost behind tee");
+  assert.ok(job("quick").includes("if grep -E '^﹣' run.log | grep -v 'design agent folder'; then echo \"A skip that is not the design agent folder\"; exit 1; fi\n"), "any other skip is red");
+  assert.match(yml.split(/^jobs:/m)[0], /permissions:\n  contents: read\nconcurrency/, "only the pick job may read other runs");
+  assert.match(job("pick"), /permissions:\n      contents: read\n      actions: read\n/);
   const shards = JSON.parse(job("test").match(/shard: (\[.*\])/)[1]);
   assert.ok(job("test").includes(`IVALDI_SHARD: \${{ matrix.shard }}/${shards.length}\n`), "the jobs and the number they divide by agree");
   const old = job("old-names"), [docs, rest] = [...old.matchAll(/'(\[[\d,]+\])'/g)].map((m) => JSON.parse(m[1]));
@@ -139,12 +147,37 @@ test("the workflow: the one check always runs and waits for every test job; the 
   assert.match(old, /EVERY: \$\{\{ needs\.every\.result \}\}\n\s+run: .*\[ "\$EVERY" = success \]/);
 });
 
+test("a test job is green only when its run ended well and at least one test passed", () => {
+  const step = read(".github/workflows/test.yml").split("- name: Test suite\n")[1].split(/^  quick:/m)[0], script = step.split("run: |\n")[1].replace(/^ {10}/gm, "");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-step-"));
+  try {
+    /** The workflow's own script, as GitHub runs it, with an npm that says this and ends so. */
+    const ends = (said, code) => {
+      fs.writeFileSync(path.join(dir, "npm"), `#!/bin/bash\ncat <<'END'\n${said}\nEND\nexit ${code}\n`, { mode: 0o755 });
+      return spawnSync("bash", ["-e", "-c", script], { cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: "utf8" }).status;
+    };
+    const skip = "﹣ precedents (0.4ms) # The design agent folder is not at /x";
+    assert.equal(ends("RESULT passed 12, failed 0, skipped 0", 0), 0);
+    assert.equal(ends(`${skip}\nRESULT passed 12, failed 0, skipped 1`, 2), 0, "the one skip a runner may have");
+    assert.equal(ends("﹣ other (0.4ms) # no reason\nRESULT passed 12, failed 0, skipped 1", 2), 1, "any other skip");
+    assert.equal(ends("RESULT passed 0, failed 0, skipped 0", 1), 1, "no test ran");
+    assert.equal(ends("RESULT passed 0, failed 0, skipped 0", 0), 1, "no test ran, whatever the run said");
+    assert.equal(ends("RESULT passed 12, failed 1, skipped 0", 1), 1);
+    assert.equal(ends("RESULT passed 12, failed 0, skipped 0", 1), 1, "a run that ended badly with nothing counted");
+    assert.equal(ends("cut off", 0), 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("Windows: every job on a Windows machine is skipped for documents and drafts only", () => {
   const yml = read(".github/workflows/windows-desktop.yml");
   assert.match(yml, /types: \[opened, synchronize, reopened, ready_for_review\]/, "marking a draft ready starts it");
   assert.match(yml, /DRAFT: \$\{\{ github\.event\.pull_request\.draft \}\}\n\s+run: node tools\/changed\.mjs\n/);
   const jobs = yml.split(/^jobs:\n/m)[1].split(/^(?=  [\w-]+:\n)/m).filter((j) => j.includes("runs-on: windows"));
   assert.ok(jobs.length >= 3);
+  // It tests what this very run built: by name, with no other run named.
+  const update = jobs.find((j) => j.startsWith("  update:")), taken = update.match(/uses: actions\/download-artifact@\S+.*\n        with:\n((?: {10}.*\n)+)/)[1];
+  assert.equal(taken, "          name: update-test-installers\n          path: out\n");
+  assert.match(jobs.find((j) => j.startsWith("  update-build:")), /upload-artifact@.*\n        with:\n          name: update-test-installers\n/);
   // The update test needs its build, so it is skipped with it.
   assert.match(jobs.find((j) => j.startsWith("  update:")), /^  update:\n    needs: update-build\n    runs-on/);
   for (const j of jobs.filter((j) => !j.startsWith("  update:"))) assert.ok(j.includes("needs: pick\n    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' }}\n"), j.split("\n")[0]);
