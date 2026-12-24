@@ -7,14 +7,14 @@ import { caseGoods, tableConference, v } from "@gerarden-cad/core";
 /** Numbers from 0 to 1, the same for the same seed. imul: a plain multiply drops digits and soon repeats. */
 export const seeded = (s: number) => () => ((s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff) / 2 ** 31);
 
-/** A maker that stops the run when too many of its designs are repeats, more than 1 in 100 and one by chance: they prove little. */
+/** A maker that stops the run when more than 1 in 100 of its designs are repeats: they prove little. */
 export function varied<T>(name: string, make: () => T): () => T {
   const different = new Set<string>();
   let made = 0;
   return () => {
     const design = make();
     different.add(JSON.stringify(design));
-    if (++made - different.size > 1 + made / 100) throw new Error(`Only ${different.size} of ${made} ${name} designs are different, so this run would prove little. Fix the random numbers.`);
+    if (++made - different.size > made / 100) throw new Error(`Only ${different.size} of ${made} ${name} designs are different, so this run would prove little. Fix the random numbers.`);
     return design;
   };
 }

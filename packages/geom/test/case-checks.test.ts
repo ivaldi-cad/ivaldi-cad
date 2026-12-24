@@ -58,8 +58,10 @@ test("tops deeper than wide (Dave 8 Dec): R17 counts the gussets on the side rai
   const rnd = seeded(8122026);
   const snap = (x: number) => Math.round(x * 16) / 16;
   const size = varied("deep carcass", () => { const W = snap(18 + 30 * rnd()); return { W, D: snap(W + 0.0625 + 60 * rnd()), H: snap(16 + 32 * rnd()) }; });
-  for (let i = 0; i < 40; i++) {
-    const { W, D, H } = size();
+  // The random sizes seldom reach a rail long enough for five gussets, so one is always here.
+  const five = { W: 40, D: 100, H: 30 };
+  assert.equal(caseGoods.gussetsPerRail(five.D - 6), 5);
+  for (const { W, D, H } of [five, ...Array.from({ length: 40 }, size)]) {
     const n = caseGoods.gussetsPerRail(D - 6);
     const cs = runChecks(caseGoods.carcass({ W, D, H }).parts, { template: T });
     assert.deepEqual(failed(cs).map((c) => `${c.state} ${c.rule} ${c.name}`).sort(), STILL_SKIP, `${W} x ${D} x ${H}`);

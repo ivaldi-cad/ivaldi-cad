@@ -203,6 +203,22 @@ test("case: 60 random cases the template takes build with no FAIL and no SKIP (s
   assert.ok(built >= 50, `only ${built} of 60 built: the maker should make cases the template takes`);
 });
 
+test("the random designs differ: over a long run, 3,000 cases and 3,000 leg tables, at most 1 in 100 is a repeat", () => {
+  const { aCase, aLegTable } = makers(20261210);
+  for (const [name, make] of [["cases", aCase], ["leg tables", aLegTable]] as const) {
+    const different = new Set(Array.from({ length: 3000 }, () => JSON.stringify(make()))).size;
+    assert.ok(different >= 2970, `only ${different} of 3000 ${name} are different`);
+  }
+});
+
+test("a run stops when more than 1 in 100 designs is a repeat: 99 different of 100 pass, 98 stop, and a run of 60 allows none", () => {
+  const run = (made: number, different: number) => () => { let i = 0; const make = varied("test", () => Math.min(i++, different - 1)); for (let k = 0; k < made; k++) make(); };
+  assert.doesNotThrow(run(100, 99));
+  assert.throws(run(100, 98), /designs are different, so this run would prove little/);
+  assert.doesNotThrow(run(60, 60));
+  assert.throws(run(60, 59), /Only 59 of 60 test designs are different/);
+});
+
 test("the ranges are shown with each template: every limit above is in the template's own words", () => {
   assert.match(bedPicket.LIMITS.rail_z!, /at least 1-3\/4.*R67/);
   assert.match(bedPicket.LIMITS.head_h!, /at most 288.*R16/);
