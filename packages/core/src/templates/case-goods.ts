@@ -1418,14 +1418,15 @@ function underFix(params: Record<string, unknown>, saved: readonly Override[], p
       const left = segmentsOf(P).flatMap((other, j) => (j === k ? list : segmentShelves(P, other)));
       return { ...p, lights: { ...(params.lights as object), runs: [...runs.filter((r) => r === "top" || left.some((x) => sameHeight(x, r))), h] } };
     };
-    // Clear: the shelf, its ledgers, its light run and the door catches run into nothing.
+    // Clear: the shelf, its ledgers, its light run and any door catch that moved with it run into nothing.
     const clear = (h: number) => {
       if (kept.some((x) => sameHeight(x, h))) return false;
       const c = tried(withShelf(h));
       const shelf = c?.parts.find((p) => p.role.startsWith(`shelf.${k + 1}.`) && sameHeight(topOf(p), h));
       if (!c || !shelf) return false;
       const key = shelf.role.slice("shelf.".length);
-      const moving = new Set(c.parts.filter((p) => p === shelf || p.role.startsWith(`ledger.${key}.`) || p.role === `light.run.${key}` || p.role.endsWith(".magnet")));
+      const stayed = (p: Part) => parts.some((o) => o.role === p.role && String(boxesOf(o)) === String(boxesOf(p)));
+      const moving = new Set(c.parts.filter((p) => p === shelf || p.role.startsWith(`ledger.${key}.`) || p.role === `light.run.${key}` || (p.role.endsWith(".magnet") && !stayed(p))));
       const rest = c.parts.filter((p) => !moving.has(p)).flatMap(boxesOf);
       return [...moving].flatMap(boxesOf).every((a) => !rest.some((b) => runsInto(a, b))) && saved.every((o) => fits(c.parts, o) || !fits(parts, o));
     };

@@ -63,6 +63,17 @@ test("a shelf across bays with no divider, and one behind a divider, are each he
   }
 });
 
+test("a door catch that stays put does not rule out another bay's shelf heights (step 2.33)", () => {
+  // Bay 2's catch closes on its shelf in the bowl and is in the top rail: that was counted against every height for bay 1.
+  const p = (a: number, b: number): Design => ({ W: 59.625, D: 27, H: 22.3125, back: "closed", side_panels: "mesh", dividers: true, bays: [
+    { w: 22.875, sink: { w: 18.625, d: 12.3125, h: 7.8125, cutout: [15.625, 10.3125], y: 9.4375 }, shelves: [a] },
+    { w: 24.75, door: { hinge: "L" }, sink: { w: 18.625, d: 13.875, h: 4.625, cutout: [15.625, 11.875], y: 14 }, shelves: [b] }] });
+  const why = said(p(16.375, 19.6875)) ?? "";
+  const ranges = [...why.matchAll(/shelf's top at ([\d/-]+)" to ([\d/-]+)"/g)].map((m) => inches(m[2]!));
+  assert.equal(ranges.length, 2, why);
+  assert.equal(said(p(ranges[0]!, ranges[1]!)), undefined, why);
+});
+
 test("a lit shelf is moved with its light run (step 2.33)", () => {
   const lit = (h: number, runs: unknown[]): Design => low({ H: 30, shelves: [h], lights: { runs, driver: { x: 3, y: 18, z: 28 }, switch: { x: 3, y: 4, z: 28 } } }, { y: 12 });
   const why = said(lit(24, ["top", 24])) ?? "";
