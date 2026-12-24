@@ -5,6 +5,7 @@ import type { Part } from "./part.ts";
 import { resolveSizes } from "./sizes.ts";
 import { templateKind } from "./kind.ts";
 import { drawnParts } from "./drawn.ts";
+import { keepSolids } from "./solids.ts";
 import { walk, type StepInfo } from "./steps.ts";
 import * as picket from "./templates/bed-picket.ts";
 import * as platform from "./templates/bed-platform.ts";
@@ -49,7 +50,10 @@ function buildFrom(design: Design): Build & { design: Design } {
   if (!t) throw new Refusal(`There is no template called "${design.template}". Known: ${Object.keys(TEMPLATES).join(", ")}.`);
   const out = t(design.params, design.overrides);
   for (const ov of design.overrides) applyOverride(out.parts, ov.part, ov.move);
-  if (design.drawn?.length) out.parts.push(...drawnParts(design.drawn, out.parts.length + 1));
+  if (design.drawn?.length) {
+    out.parts.push(...drawnParts(design.drawn, out.parts.length + 1));
+    keepSolids(out.parts, design.drawn);
+  }
   const c = design.drawing?.customer;
   if (c && (c.spec || c.confirm)) {
     const base = out.customer ?? { spec: [], confirm: [] };

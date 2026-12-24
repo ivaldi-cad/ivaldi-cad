@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { SCHEMA } from "@gerarden-cad/core";
+import { SCHEMA, sketchTools as T } from "@gerarden-cad/core";
 import { readShopRecordingFailure, readShopRun, shopRunText } from "@gerarden-cad/shop";
 import { run } from "../src/index.ts";
 
@@ -18,10 +18,10 @@ const TOOL = path.join(ROOT, "tools", "shop-files.ts");
 const PLATE = { kind: "plate", name: "Top", stock: "plate 1/4", plane: "top", toward: true, at: [0, 0, 0], w: 24, h: 18, r: 0.5 };
 const DESIGN = { schema: SCHEMA, customer: "Shop Stock", job: "Tables", item: "Welding Table", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [PLATE] };
 
-function setUp(): { dir: string; file: string; env: NodeJS.ProcessEnv } {
+function setUp(drawn: unknown[] = [PLATE]): { dir: string; file: string; env: NodeJS.ProcessEnv } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-shop-run-"));
   const file = path.join(dir, "Shop Stock - Welding Table v1.json");
-  fs.writeFileSync(file, JSON.stringify(DESIGN, null, 2));
+  fs.writeFileSync(file, JSON.stringify({ ...DESIGN, drawn }, null, 2));
   return { dir, file, env: { ...process.env, IVALDI_DATA: dir, IVALDI_BACKUP: "off" } };
 }
 
@@ -76,4 +76,17 @@ test("ivaldi shop answers from the tool's record: the same files, notes and word
   } finally {
     for (const [k, v] of [["IVALDI_DATA", was.data], ["IVALDI_BACKUP", was.backup]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
+});
+
+test("ivaldi shop names the block that stays when a second Join asks for a part the first one used up", { timeout: 240000 }, () => {
+  const rect = (name: string, x: number) => {
+    const { sketch } = T.rectangle(T.newSketch(name, "top", [x, 0, 0]), [0, 0], [4, 3]);
+    Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 4 }, k7: { size: "l2", value: 3 } });
+    return sketch;
+  };
+  const block = { kind: "extrude", name: "Block", sketch: "S", distance: 2 };
+  const join = { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" };
+  const { dir, file, env } = setUp([{ ...PLATE, at: [40, 0, 0] }, rect("S", 0), rect("S2", 1), block, { ...block, name: "Pad", sketch: "S2" }, join, { ...join, name: "Again", into: "Pad", tool: "Block" }]);
+  const r = spawnSync(process.execPath, [path.join(ROOT, "packages/cli/src/ivaldi.ts"), "shop", file, "--drawn", "Verify", "--out", path.join(dir, "out"), "--why", "joined twice"], { env, encoding: "utf8" });
+  assert.match(r.stdout + r.stderr, /1 solid is not in these shop files yet: Block\./);
 });

@@ -17,12 +17,14 @@ test("every new extrude and revolve is a solid; a join, a plate and a sketch are
   assert.deepEqual(activeSolids(undefined), []);
 });
 
-test("a solid that is turned off, rolled back or used up by a Combine is not counted", () => {
+test("a solid that is turned off or rolled back is not counted; one a Combine names is, for only the modeller knows if it is used up", () => {
   const combine = { kind: "combine", name: "One", into: "A", tool: "B", op: "join" };
   assert.deepEqual(names(design([...two.slice(0, 3), push("B", "S2", { off: true })])), ["A"]);
   assert.deepEqual(names(rollBack(design(two), 3)), ["A"]);
   assert.deepEqual(names(rollBack(design(two), 2)), []);
-  assert.deepEqual(names(design([...two, combine])), ["A"]);
+  assert.deepEqual(names(design([...two, combine])), ["A", "B"]);
+  // B is used up by One, so Two is refused and A stays: the list may name too many, never too few.
+  assert.deepEqual(names(design([...two, combine, { ...combine, name: "Two", into: "B", tool: "A" }])), ["A", "B"]);
   assert.deepEqual(names(design([...two, { ...combine, off: true }])), ["A", "B"]);
 });
 

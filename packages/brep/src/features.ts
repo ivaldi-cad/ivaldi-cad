@@ -1,10 +1,11 @@
 // Solid features as data (E1 to E3, docs/V1.md): every operation is replicad's own (extrude, revolve, loft, sweep,
 // fillet, chamfer, shell, fuse, cut, intersect, rotate, mirror). This file only turns a stored feature list into calls,
 // so the timeline (D6) can keep, edit and replay it, and says in plain words when OCCT refuses a step.
-import { FaceFinder, Plane, Vector, Solid, cast, draw, drawCircle, getOC, importSTEP, isShape3D, measureVolume, type EdgeFinder, type Sketch, type Drawing, type Shape3D } from "replicad";
+import { FaceFinder, Plane, Vector, Solid, cast, draw, drawCircle, getOC, importSTEP, isShape3D, makeBaseBox, measureDistanceBetween, type EdgeFinder, type Sketch, type Drawing, type Shape3D } from "replicad";
 import type { DrawnHoleStep, Seg, Vec3 } from "@gerarden-cad/core";
 import { BOX_CLEARANCE, Refusal, fraction, RECTANGLE_EDGE_COUNT, checkDrillRow, checkHoleMirror, cross, shellCavity, type DrawnShell } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
+import { measureVolume } from "./volume.ts";
 
 type Pt = [number, number];
 /** One closed outline, in the feature plane's own inches. */
@@ -280,7 +281,7 @@ function holeTool(part: () => Shape3D, p: PlaneSpec, x: number, y: number, d: nu
 }
 
 /** One boolean between a part and many tools at once. Finished as replicad finishes its own cut. */
-function withTools(op: "Cut" | "Common", body: Shape3D, tools: Shape3D[]): Shape3D {
+function withTools(op: "Fuse" | "Cut" | "Common", body: Shape3D, tools: Shape3D[], tidy = true): Shape3D {
   const oc = getOC();
   const args = new oc.NCollection_List_TopoDS_Shape(), list = new oc.NCollection_List_TopoDS_Shape();
   const builder = new oc[`BRepAlgoAPI_${op}`]();
@@ -290,8 +291,8 @@ function withTools(op: "Cut" | "Common", body: Shape3D, tools: Shape3D[]): Shape
     builder.SetArguments(args);
     builder.SetTools(list);
     builder.Build();
-    if (builder.HasErrors()) throw new Error(`Could not ${op.toLowerCase()} the holes together`);
-    builder.SimplifyResult(true, true, 0.001); // CAD: the angle tolerance replicad simplifies with, radians
+    if (builder.HasErrors()) throw new Error(`Could not ${op.toLowerCase()} the solids together`);
+    if (tidy) builder.SimplifyResult(true, true, 0.001); // CAD: the angle tolerance replicad simplifies with, radians
     return cast(builder.Shape()) as Shape3D;
   } finally {
     builder.delete();
@@ -348,18 +349,18 @@ const boxIn = (s: Shape3D): Box => {
 const NEAR = 0.001; // CAD: inches a box may be out; the kernel's edges are loose by less than this where round faces cross
 const inside = ([lo, hi]: Box, [from, to]: Box) => lo.every((v, k) => v >= from[k]! - NEAR && hi[k]! <= to[k]! + NEAR);
 
-/** Join, cut or intersect two solids with the kernel's own operation. A change of nothing or of the wrong volume is refused; checked() looks at what is left. */
-function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: Exclude<Mode, "new">,
-  misses = `${toolName} does not overlap the part it cuts, so nothing would be taken out. Move one until they overlap.`): Shape3D {
-  const kept = volumeIn(target), used = volumeIn(tool), common = united(target, tool, "intersect"), first = measureVolume(common);
-  const none = 1e-9; // CAD: a volume under a billionth of a cubic inch is no overlap
-  const size = mode === "join" ? Math.max(kept, used) : kept, smaller = Math.min(kept, used), within = boxIn(target), by = boxIn(tool);
+type Combine = Exclude<Mode, "new">;
+const none = 1e-9; // CAD: a volume under a billionth of a cubic inch is no overlap
+
+/** What an answer for these two solids may be at all. */
+function limits(target: Shape3D, tool: Shape3D, size: number) {
+  const kept = volumeIn(target), used = volumeIn(tool), smaller = Math.min(kept, used), within = boxIn(target), by = boxIn(tool);
   const rounding = Math.max(1e-4 * smaller, Math.min(1e-6 * size, smaller / 10)); // CAD: the most that agrees() below ever allows
   // What two solids share is never bigger than the smaller one, and never reaches outside either.
   const shareable = (volume: number) => volume > none && volume <= smaller + rounding;
   const sharedBy = (piece: Shape3D, volume: number) => shareable(volume) && inside(boxIn(piece), within) && inside(boxIn(piece), by);
   /** Could this be the join, the cut or the common piece at all? Any answer that could not is thrown away. */
-  const possible = (how: typeof mode, made: Shape3D, volume: number) => {
+  const possible = (how: Combine, made: Shape3D, volume: number) => {
     if (how === "intersect") return sharedBy(made, volume);
     const [least, most] = how === "join" ? [Math.max(kept, used), kept + used] : [kept - used, kept];
     if (how === "cut" && Math.abs(volume) <= none) return least <= rounding; // nothing left, which checked() says in words
@@ -367,6 +368,86 @@ function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: E
     return inside(boxIn(made), how === "cut" ? within : [within[0].map((v, k) => Math.min(v, by[0][k]!)), within[1].map((v, k) => Math.max(v, by[1][k]!))])
       && (how === "cut" || (inside(within, boxIn(made)) && inside(by, boxIn(made))));
   };
+  return { shareable, sharedBy, possible };
+}
+
+const CLEAR = 1e-6; // CAD: inches; a gap wider than the kernel's own looseness
+/** Is there surely a gap, or only a touch, between the two? */
+function knownApart(a: Shape3D, b: Shape3D): boolean {
+  const [low, high] = boxIn(a), [from, to] = boxIn(b);
+  return low.some((v, k) => v > to[k]! - CLEAR || from[k]! > high[k]! - CLEAR) || measureDistanceBetween(a, b) > CLEAR;
+}
+
+/** The other ways to ask for a combine when the first way fails a check: the tool in two halves across X, Y or Z, then the two swapped. */
+const WAYS = ["x", "y", "z", "swapped"] as const;
+const KERNEL = { fuse: "Fuse", cut: "Cut", intersect: "Common" } as const;
+/** One kernel operation, left untidied when tidying breaks it. Never with the kernel's fuzzy value: faces a hair apart would count as one, every check would agree, and the hair would be lost. */
+function asked(a: Shape3D, b: Shape3D, how: keyof typeof KERNEL): Shape3D {
+  const tidied = withTools(KERNEL[how], a, [b]);
+  return isValid(tidied) ? tidied : withTools(KERNEL[how], a, [b], false);
+}
+/** The solid cut in two through its middle, across X, Y or Z (k 0, 1 or 2). */
+function halves(s: Shape3D, k: number): [Shape3D, Shape3D] {
+  const [lo, hi] = boxIn(s), size = lo.map((v, j) => hi[j]! - v + 2); // an inch clear all round
+  const at = lo.map((v, j) => (v + hi[j]! + (j === k ? size[j]! : 0)) / 2 - (j === 2 ? size[j]! : 0) * 0.5); // CAD: makeBaseBox stands on its base, so Z starts half a box down
+  const far = makeBaseBox(size[0]!, size[1]!, size[2]!).translate(at[0]!, at[1]!, at[2]!) as Shape3D;
+  return [s.intersect(far), s.cut(far)];
+}
+
+/**
+ * A combine that failed a check, asked for in other ways (roadmap step 2.25). An answer is kept only when the join, the cut and
+ * what is left of the tool all agree with what the two share, to 1 part in 10,000, and no way of asking finds that they share more.
+ */
+function combineAgain(target: Shape3D, tool: Shape3D, mode: Combine): Shape3D | null {
+  const kept = volumeIn(target), used = volumeIn(tool), size = Math.max(kept, used), { sharedBy, possible } = limits(target, tool, size);
+  const attempt = <T,>(make: () => T): T | null => { try { return make(); } catch { return null; } }; // the kernel throws on some ways; the next may do
+  const ask = WAYS.map((way) => {
+    if (way === "swapped") {
+      return {
+        shared: () => asked(tool, target, "intersect"), join: () => asked(tool, target, "fuse"),
+        cut: () => asked(target, asked(tool, target, "intersect"), "cut"), rest: () => measureVolume(asked(tool, target, "cut")),
+      };
+    }
+    let two: [Shape3D, Shape3D] | undefined;
+    const half = () => (two ??= halves(tool, WAYS.indexOf(way)));
+    const oneThenOther = (how: "fuse" | "cut") => asked(asked(target, half()[0], how), half()[1], how);
+    return {
+      shared: () => asked(asked(target, half()[0], "intersect"), asked(target, half()[1], "intersect"), "fuse"), join: () => oneThenOther("fuse"),
+      cut: () => oneThenOther("cut"), rest: () => half().reduce((sum, h) => sum + measureVolume(asked(h, target, "cut")), 0),
+    };
+  });
+  const found = (make: () => Shape3D) => attempt(() => { const piece = make(), volume = measureVolume(piece); return sharedBy(piece, volume) ? { piece, volume } : null; });
+  const shares = ask.map((way) => found(way.shared));
+  const most = Math.max(...[...shares, found(() => united(target, tool, "intersect")), found(() => united(tool, target, "intersect"))].map((s) => s?.volume ?? 0));
+  for (const [i, share] of shares.entries()) {
+    if (!share || most > share.volume * (1 + 1e-4)) continue; // CAD: 1 part in 10,000
+    const made = attempt(() => {
+      const join = ask[i]!.join(), cut = ask[i]!.cut(), joined = measureVolume(join), left = measureVolume(cut), rest = ask[i]!.rest();
+      // Against the smallest piece there is, so none can go missing. Too small a piece beside the whole cannot be checked.
+      const least = Math.min(...[share.volume, left, rest].filter((v) => v > none)), near = 1e-4 * least + 1e-10 * size; // CAD: relative volume errors
+      const agree = near <= least / 2 && Math.abs(joined - (kept + used - share.volume)) <= near && Math.abs(left - (kept - share.volume)) <= near && Math.abs(rest - (used - share.volume)) <= near;
+      return agree && possible("join", join, joined) && possible("cut", cut, left) ? { join, cut, intersect: share.piece }[mode] : null;
+    });
+    if (made && !(mode === "join" && made.solids.length > 1 && target.solids.length === 1 && tool.solids.length === 1)) return made;
+  }
+  return null;
+}
+
+/** Join, cut or intersect two solids. misses: the step's own words for a tool that takes nothing out. When the kernel's first answer fails a check, it is asked in other ways; when none is sound, the first refusal stands. */
+function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: Combine, misses?: string): Shape3D {
+  try {
+    return combineOnce(target, tool, toolName, mode, misses);
+  } catch (e) {
+    const made = e instanceof Refusal && !knownApart(target, tool) && combineAgain(target, tool, mode);
+    if (!made) throw e;
+    return made.solids.length === 1 ? made.solids[0]! : made;
+  }
+}
+
+/** The kernel's own operation. A change of nothing or of the wrong volume is refused; checked() looks at what is left. */
+function combineOnce(target: Shape3D, tool: Shape3D, toolName: string, mode: Combine, misses?: string): Shape3D {
+  const kept = volumeIn(target), used = volumeIn(tool), common = united(target, tool, "intersect"), first = measureVolume(common);
+  const size = mode === "join" ? Math.max(kept, used) : kept, { shareable, sharedBy, possible } = limits(target, tool, size);
   // The kernel can miss what two round solids share one way round and find it the other, so ask both before saying they are apart.
   let overlap = first, apart = false;
   if (!sharedBy(common, first)) {
@@ -374,13 +455,16 @@ function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: E
     apart = Math.abs(first) <= none && Math.abs(second) <= none;
     overlap = apart ? 0 : sharedBy(other, second) ? second : NaN; // NaN agrees with nothing
   }
-  if (apart && mode === "cut") throw new Refusal(misses);
+  const unsure = () => new Refusal(`no sound shared piece was found between ${toolName} and the part. If they should overlap, move or resize one of them a little, or make them in another order.`);
+  if (apart && mode !== "join" && !knownApart(target, tool)) throw misses ? new Refusal(misses) : unsure();
+  if (apart && mode === "cut") throw new Refusal(misses ?? `${toolName} does not overlap the part it cuts, so nothing would be taken out. Move one until they overlap.`);
   if (apart && mode === "intersect") throw new Refusal(`${toolName} does not overlap the part, so keeping only what they share leaves nothing. Move one until they overlap.`);
   const made = mode === "join" ? united(target, tool, "fuse") : mode === "cut" ? united(target, tool, "cut") : common;
   const result = made.solids.length === 1 ? made.solids[0]! : made;
   // Two whole solids that share steel are one part, so a join that leaves them apart is the modeller's failure, not a gap.
-  if (mode === "join" && overlap > none && result.solids.length > 1 && target.solids.length === 1 && tool.solids.length === 1) {
-    throw new Refusal(`${toolName} and the part share steel, but the modeller could not make one sound part of them. Move one of them a little, or make them in another order.`);
+  if (mode === "join" && result.solids.length > 1 && target.solids.length === 1 && tool.solids.length === 1) {
+    if (apart && !knownApart(target, tool)) throw unsure();
+    if (overlap > none) throw new Refusal(`${toolName} and the part share steel, but the modeller could not make one sound part of them. Move one of them a little, or make them in another order.`);
   }
   // Two operations must agree. Take the measured change first: added to a big volume, a small overlap is lost in rounding.
   const volume = volumeIn(result), failed = `the ${mode} did not produce one valid solid of the expected volume.`;
