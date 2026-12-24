@@ -7,8 +7,9 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser } from "playwright";
 import { SCHEMA } from "@gerarden-cad/core";
+import { working } from "./working.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-big-"));
 process.env.IVALDI_DATA = data;
@@ -24,22 +25,6 @@ before(async () => {
   browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
 });
 after(async () => { await browser?.close(); server?.close(); fs.rmSync(data, { recursive: true, force: true }); });
-
-/**
- * The page's own working time while something happens: the CPU time of each task its screen and its worker ran, in ms,
- * from the browser's trace, not the clock on the wall, so another program on the same computer cannot fail it.
- * shortcut: a wait that does no work is not counted; time it on the wall only on a computer that runs nothing else.
- */
-async function working(p: Page, what: () => Promise<unknown>) {
-  await browser.startTracing(p, { categories: ["disabled-by-default-devtools.timeline"] });
-  await what();
-  const { traceEvents: es } = JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: { name: string; pid: number; tid: number; tdur?: number; args: { name?: string } }[] };
-  const tasks = (thread: string) => {
-    const on = new Set(es.filter((e) => e.name === "thread_name" && e.args.name === thread).map((e) => `${e.pid}:${e.tid}`));
-    return es.filter((e) => e.name === "RunTask" && on.has(`${e.pid}:${e.tid}`)).map((e) => (e.tdur ?? 0) / 1000); // tdur is left out only where it is nothing
-  };
-  return { screen: tasks("CrRendererMain"), worker: tasks("DedicatedWorker thread") };
-}
 
 test("Part of E55: a design of 200 parts opens with under 5 s of work, no one task holding the screen for more than 0.2 s, by the page's own working time (a wait that does no work is not seen; not select all, a size change, the drawing or close; not a sketch of 200 locks)", async () => {
   const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
