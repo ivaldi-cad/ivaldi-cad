@@ -646,8 +646,9 @@ function sweptAlone(path: PathStep[], f: Extract<Feature, { op: "sweep" }>, spin
     throw new Refusal(at < 0 ? "the holes meet the edge or one another at a point, which leaves no wall there. Move them apart, or let them overlap."
       : `hole ${at + 1} meets the edge at a point, which leaves no wall there. Move it in, or run it further over the edge.`);
   }
-  // A sweep takes one closed curve, so the outside and each hole are swept alone.
-  const [outside, ...inside] = loops().map((l, k) => ({ line: outlineOf(l.extrude(1) as Shape3D), make: () => { sweepWork.swept++; return spine.clone().sweepSketch((pl) => loops(pl)[k]!) as Shape3D; } }));
+  // A sweep takes one closed curve, so the outside and each hole are swept alone. The outline is already drawn square to the
+  // start of the path, and left there: the library's default has the modeller turn it again, on a bend sometimes back to front.
+  const [outside, ...inside] = loops().map((l, k) => ({ line: outlineOf(l.extrude(1) as Shape3D), make: () => { sweepWork.swept++; return spine.clone().sweepSketch((pl) => loops(pl)[k]!, { forceProfileSpineOthogonality: false }) as Shape3D; } }));
   const lines = [outside!, ...inside].map((l) => l.line), worked = workedOut(path, lines);
   let made = outside!.make();
   const asWorked = (t: Shape3D, volume: number) => t instanceof Solid && isValid(t) && agrees(volumeIn(t), volume);
