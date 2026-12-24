@@ -19,3 +19,4 @@
   - [ ] The Windows workflow skips drafts and documents too, and a run on main or in the merge queue is never dropped (found while building GP3a)
   - [ ] One required check in place of twelve, so a change to documents does not wait for twelve machines (found while building GP3a)
   - [ ] CLAUDE.md says: mark a pull request ready to run every test; a draft runs only the light ones (found while building GP3a)
+  - [ ] `tools/changed.mjs` run by hand cuts the local history of main short (`git fetch --depth=1`). Only GitHub may do that; by hand it compares with the main that is there (found 24 Dec 2026)
