@@ -13,7 +13,7 @@
 import type PDFDocument from "pdfkit";
 import { fractionWithDecimal } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
-import { dimText, fitsAcross, DIM, drawDim, drawLeader, type Dim, type Leader } from "./dims.ts";
+import { fitsAcross, DIM, drawDim, drawLeader, type Dim, type Leader } from "./dims.ts";
 import { FRAME, PAGE_H, TITLE_BLOCK } from "./sheet.ts";
 import { SCALES, at, boxInView, drawView, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
 
@@ -114,8 +114,8 @@ export function boardsSheet(built: Built[]): ViewSheet {
       // Clear space between the post and the first picket, just under the top rail.
       const ty = pt(0, top_.box.v0)[1];
       const room: Dim = { a: pt(postL.box.u1, top_.box.v0), b: pt(pick.box.u0, top_.box.v0), axis: "h", at: ty - DIM.off, value: pick.box.u0 - postL.box.u1 };
-      // With its exact size in brackets it is wider than the space, among the pickets: the notes say it then, as they always do.
-      if (!dimText(room.value).exact || fitsAcross(room)) dims.push(room);
+      // Among the pickets there is no room past the space for its exact size: the notes of this sheet always give it (bed-picket.ts).
+      dims.push(fitsAcross(room) ? room : { ...room, bare: true });
       // Clear height under the bottom rail, beside the post.
       dims.push({ a: pt(postL.box.u1, l.v0), b: pt(postL.box.u1, bottom.box.v0), axis: "v", at: pt(postL.box.u1, 0)[0] + DIM.off, value: bottom.box.v0 - l.v0 });
     }

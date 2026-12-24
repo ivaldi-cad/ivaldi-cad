@@ -138,8 +138,8 @@ function labelMarks(l: Label): Marks {
   return { box: [l.at[0] - w / 2, l.at[1] - DIM.size, l.at[0] + w / 2, l.at[1]], lines: [] }; // CAD: a midpoint
 }
 
-/** A sheet of drawn plates; left: what had no place on it, in words, plate by plate. */
-export interface PlateSheet extends ViewSheet { left: string[][] }
+/** A sheet of drawn plates; left: what had no place on it, in words, plate by plate; bare: what is drawn without its exact size. */
+export interface PlateSheet extends ViewSheet { left: string[][]; bare: string[][] }
 
 /** The most a plate has of each on a sheet: rows of position sizes under it, columns of them on its right, callouts over it. More go in the notes. */
 interface Most { rows: number; columns: number; calls: number }
@@ -196,6 +196,9 @@ function callouts(d: DrawnPlate): { text: string; from: [number, number] }[] {
   return [...sizes.values()].map((c) => ({ text: `${times(c.n)}${c.text}`, from: c.from }));
 }
 
+/** The exact sizes in a callout. */
+const EXACT = / \[[\d.]+\]/g;
+
 /** One sheet of drawn plates (at most PLATES_PER_SHEET), side by side at one scale. */
 export function plateSheet(plates: DrawnPlate[]): PlateSheet {
   const sheet = layPlates(plates);
@@ -211,32 +214,36 @@ function layPlates(plates: DrawnPlate[]): PlateSheet | undefined {
   const all = usual?.items.map(({ marks }) => marks) ?? [], on = usual ? boxes(usual) : [];
   if (usual && !usual.items.some((it, i) => clashes(it.marks, all.filter((_, j) => j !== i), on))) {
     const { items: _, over: __, ...sheet } = usual;
-    return { ...sheet, left: none };
+    return { ...sheet, left: none, bare: none };
   }
   let d: Draft | undefined;
-  for (const most of MOST) if ((d = draft(plates, most))) break;
+  for (const most of MOST) if ((d = draft(plates, most) ?? draft(plates, most, true))) break;
   if (!d) return undefined;
   // Each in turn takes the first place where it is clear of the plates and of all that is placed already.
-  const plate = boxes(d), placed: Marks[] = [], left = d.over.map((o) => [...o]);
+  const plate = boxes(d), placed: Marks[] = [], left = d.over.map((o) => [...o]), bare = plates.map((): string[] => []);
   const dims: Dim[] = [], leaders: Leader[] = [], labels: Label[] = [];
   for (const it of d.items) {
     const { dim, leader, label } = it;
+    // With its exact size; where that finds no room, the fraction alone and the exact size in the notes. A callout that
+    // would then read like another of its plate is not told apart by the notes, so it goes there whole.
+    const alone = leader?.text.replace(EXACT, ""), twin = d.items.some((o) => o !== it && o.plate === it.plate && o.leader?.text.replace(EXACT, "") === alone);
+    const say = () => bare[it.plate]!.push(it.words);
     const tries: { marks: Marks; put: () => void }[] = dim
-      ? ([-1, 1] as const).map((clear) => { const x = { ...dim, clear }; return { marks: dimMarks(ruler, x), put: () => dims.push(x) }; })
-      : leader ? ELBOWS.map((e) => { const x: Leader = { ...leader, to: [leader.from[0] + e, leader.to[1]] }; return { marks: leaderMarks(ruler, x), put: () => leaders.push(x) }; })
+      ? (dim.bare || !dimText(dim.value).exact ? [dim] : [dim, { ...dim, bare: true as const }]).flatMap((s) => ([-1, 1] as const).map((clear) => { const x = { ...s, clear }; return { marks: dimMarks(ruler, x), put: () => { dims.push(x); if (x.bare) say(); } }; }))
+      : leader ? (alone === leader.text || twin ? [leader.text] : [leader.text, alone!]).flatMap((text) => ELBOWS.map((e) => { const x: Leader = { ...leader, text, to: [leader.from[0] + e, leader.to[1]] }; return { marks: leaderMarks(ruler, x), put: () => { leaders.push(x); if (text !== leader.text) say(); } }; }))
       : [{ marks: it.marks, put: () => labels.push(label!) }];
     const ok = tries.find((t) => !clashes(t.marks, placed, plate));
     if (ok) { placed.push(ok.marks); ok.put(); } else left[it.plate]!.push(it.words);
   }
-  return { views: d.views, dims, leaders, labels, scale: d.scale, left };
+  return { views: d.views, dims, leaders, labels, scale: d.scale, left, bare };
 }
 
 /** A size, callout or name on a sheet being laid out: whose it is, how the notes say it, and where it stands. */
 interface Item { plate: number; words: string; marks: Marks; dim?: Dim; leader?: Leader; label?: Label }
 interface Draft extends ViewSheet { items: Item[]; /** What is past the most a plate may have, in words. */ over: string[][] }
 
-/** The sheet with everything in its usual place; with most, at a scale that leaves room for that many. Undefined: no scale fits. */
-function draft(plates: DrawnPlate[], most?: Most): Draft | undefined {
+/** The sheet with everything in its usual place; with most, at a scale that leaves room for that many; bare, no size with its exact size beside it. Undefined: no scale fits. */
+function draft(plates: DrawnPlate[], most?: Most, bare?: true): Draft | undefined {
   const lines = plates.map(plateLines);
   const over = plates.map((): string[] => []), items: Item[] = [];
   const pos = plates.map(positions).map(({ across, up }, i) => {
@@ -251,15 +258,15 @@ function draft(plates: DrawnPlate[], most?: Most): Draft | undefined {
   };
   // Room for the height on the left (one row of sizes and its text) and the up positions on the right.
   // An upright size's exact size in brackets reaches further right than the usual step, so what is right of it moves out.
-  const past = (v: number, next: number) => (dimText(v).exact ? Math.max(DIM.off, sides(v)[1] + next + DIM.gap) : DIM.off);
+  const past = (v: number, next: number) => (!bare && dimText(v).exact ? Math.max(DIM.off, sides(v)[1] + next + DIM.gap) : DIM.off);
   const steps = pos.map((q) => q.up.map((v, k) => (k ? past(q.up[k - 1]!, sides(v)[0]) : DIM.off)));
   const left = plates.map((d) => past(d.h, 0));
-  const laid = placePlates(lines.map((l) => l.box), pos.map((q, i) => [left[i]! + DIM.size * 2, steps[i]!.reduce((t, x) => t + x, 0) + Math.max(DIM.size * 2, sides(q.up.at(-1) ?? 0)[1])]), room);
+  const laid = placePlates(lines.map((l) => l.box), pos.map((q, i) => [left[i]! + DIM.size * 2, steps[i]!.reduce((t, x) => t + x, 0) + Math.max(DIM.size * 2, sides(q.up.at(-1) ?? 0, bare)[1])]), room);
   if (!laid) return undefined;
   const { n, places } = laid;
   const dims: Dim[] = [], leaders: Leader[] = [], labels: Label[] = [];
   plates.forEach((d, i) => {
-    const size = (x: Dim, words: string) => { dims.push(x); items.push({ plate: i, words, marks: dimMarks(ruler, x), dim: x }); };
+    const size = (s: Dim, words: string) => { const x: Dim = bare && dimText(s.value).exact ? { ...s, bare } : s; dims.push(x); items.push({ plate: i, words, marks: dimMarks(ruler, x), dim: x }); };
     const P = places[i]!, pt = (u: number, v: number) => at(P, u, v), b: Box2 = lines[i]!.box;
     // The plate's size: its width above, its height on the left.
     size({ a: pt(0, d.h), b: pt(d.w, d.h), axis: "h", at: pt(0, d.h)[1] + DIM.off, value: d.w }, `${fractionWithDecimal(d.w)} wide`);
@@ -302,15 +309,18 @@ export function plateNotes(plates: DrawnPlate[], qty: number, per: string): stri
     : `${d.stock.replace(/^sheet /, "")}, ${d.finish ?? "raw"}`;
   const cut = plates.some(wood) ? (plates.every(wood) ? "as the wood shop cuts them" : "as the laser and the wood shop cut them") : "as the laser cuts them";
   // The name is in the note itself.
-  const left = plateSheet(plates).left.map((l) => l.filter((x) => x !== "its name"));
+  const sheet = plateSheet(plates), left = sheet.left.map((l) => l.filter((x) => x !== "its name"));
   return [
     ...plates.map((d) => `${drawnName(d)}: ${what(d)}. QTY 1 PER ${per}, BUILD ${qty}.`),
     ...plates.flatMap((d, i) => (left[i]!.length ? [`${drawnName(d)}: no room on this sheet to draw ${left[i]!.join(", ")}.`] : [])),
+    ...plates.flatMap((d, i) => (sheet.bare[i]!.length ? [`${drawnName(d)}: no room on this sheet for the exact size of ${sheet.bare[i]!.join(", ")}.`] : [])),
     `Drawn plates are drawn flat, ${cut}. Sizes from the lower left corner.`,
   ];
 }
 
+const crowded = (s: PlateSheet | undefined) => !s || [...s.left, ...s.bare].some((l) => l.length);
+
 /** The drawn plates in sheets of PLATES_PER_SHEET; plates that would crowd each other off a sheet get one each. */
 export const plateGroups = (plates: DrawnPlate[]): DrawnPlate[][] =>
   Array.from({ length: Math.ceil(plates.length / PLATES_PER_SHEET) }, (_, i) => plates.slice(i * PLATES_PER_SHEET, (i + 1) * PLATES_PER_SHEET))
-    .flatMap((g) => (g.length > 1 && (layPlates(g)?.left.some((l) => l.length) ?? true) ? g.map((d) => [d]) : [g]));
+    .flatMap((g) => (g.length > 1 && crowded(layPlates(g)) ? g.map((d) => [d]) : [g]));

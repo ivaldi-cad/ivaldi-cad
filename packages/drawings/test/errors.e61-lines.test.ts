@@ -103,3 +103,28 @@ test("Part of E61: a plate drawn alone and a group of them never refuse for the 
   const strip = (k: number) => plate({ name: `Strip ${k}`, w: 3, h: 10, holes: holes(11, (i) => [1, 0.5 + 0.5 * i]) });
   assert.deepEqual(plateGroups([strip(1), strip(2), strip(3)]).map((g) => g.length), [1, 1, 1]);
 });
+
+test("Part of E61: a size whose exact size finds no room is still drawn, as its fraction, and the notes of that sheet give it exactly", () => {
+  let bare = 0;
+  for (const [, drawn] of CASES) for (const g of plateGroups(drawn)) {
+    const sheet = plateSheet(g), notes = plateNotes(g, 1, "PIECE").join(" ");
+    for (const d of sheet.dims.filter((x) => x.bare)) { bare++; assert.ok(notes.includes(fractionWithDecimal(d.value)), `${d.value} is exact nowhere on the sheet`); }
+  }
+  assert.ok(bare > 0, "a case has one");
+});
+
+for (const [size, gap, exact] of [["king", 3.5294, "3-1/2 [3.5294]"], ["queen", 3.5769, "3-9/16 [3.5769]"]] as const) test(`the ${size} picket bed's sheet 2 draws the gap between pickets as its fraction alone, and its notes give it exactly`, async () => {
+  const design = { schema: SCHEMA, customer: "Shop Stock", job: "Beds", item: "Bed", version: "v1", qty: 1, template: "bed.picket@1", params: { size, finish: "black-matte" }, overrides: [] } as unknown as Design;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e61-bed-")), file = path.join(dir, "set.pdf");
+  try {
+    fs.writeFileSync(file, await shopDrawingSet(design, { drawn: "Test", date: "12/24/2026", cover: COVER }));
+    const pages = JSON.parse(execFileSync("python", [path.join(import.meta.dirname, "../../../tools/pdf_runs.py"), file], { encoding: "utf8", maxBuffer: 2 ** 27 })) as { runs: { text: string; x: number; y: number }[] }[];
+    const views = pages[1]!.runs.filter((r) => r.y > VIEW_AREA.y0), notes = pages[1]!.runs.filter((r) => r.y <= VIEW_AREA.y0).map((r) => r.text).join(" ").replace(/\s+/g, " ");
+    assert.ok(!views.some((r) => r.text.includes("[")), "no bracket on the views of this sheet");
+    // The fraction's top and bottom number stand one over the other beside its whole number.
+    const [num, den] = exact.slice(2).split(" ")[0]!.split("/");
+    assert.ok(views.some((w) => w.text === "3" && views.some((n) => n.text === num && Math.abs(n.x - w.x) < 14 && Math.abs(n.y - w.y - 5.7) < 0.2) && views.some((d) => d.text === den && Math.abs(d.x - w.x) < 14 && Math.abs(w.y - d.y - 5.9) < 0.2)), "the gap is drawn");
+    assert.ok(notes.includes(`${exact} clear between`), notes);
+    assert.ok(Math.abs(Number(exact.match(/\[(.*)\]/)![1]) - gap) < 1e-9);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

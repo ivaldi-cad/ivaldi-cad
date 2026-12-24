@@ -48,6 +48,8 @@ export interface Dim {
    * size in brackets is too wide to share its gap, so it always keeps clear, at the right or top when none is given.
    */
   clear?: 1 | -1;
+  /** Its exact size does not fit in the line: the fraction stands alone, and the notes of the same sheet give the exact size. */
+  bare?: true;
 }
 
 /** A box on the sheet, PDF points: left, bottom, right, top. */
@@ -70,7 +72,7 @@ const CAP = 0.716 * DIM.size;
 const tall = (inches: number) => (dimText(inches).num ? CAP + STACK.up + STACK.down : CAP);
 
 /** Which end a number keeps clear at. */
-const side = (d: Dim) => d.clear ?? (dimText(d.value).exact ? 1 : undefined);
+const side = (d: Dim) => d.clear ?? (!d.bare && dimText(d.value).exact ? 1 : undefined);
 
 /** How far from the middle of its gap a number of this cover stands: 0, or past the arrows when the gap cannot hold it. */
 const stands = (gap: number, covers: number, clear: Dim["clear"]) =>
@@ -97,8 +99,8 @@ function extensions(d: Dim): Line[] {
 export const ruler = new PaperDocument({ autoFirstPage: false });
 
 /** How far an upright size's text reaches left and right of its line: the number is centred on it, the exact size after that. */
-export function sides(inches: number): [number, number] {
-  const t = text(ruler, inches);
+export function sides(inches: number, bare?: true): [number, number] {
+  const t = text(ruler, inches, bare);
   return [t.nw / 2, t.w - t.nw / 2];
 }
 
@@ -107,7 +109,7 @@ export const fitsAcross = (d: Dim): boolean => text(ruler, d.value).w + 2 * DIM.
 
 /** Where a size's number stands on the sheet, its extension lines (own), and those with its dimension line and tails (lines). */
 export function dimMarks(doc: Doc, d: Dim): { box: Rect; own: Line[]; lines: Line[] } {
-  const h = d.axis === "h", k = h ? 0 : 1, t = text(doc, d.value);
+  const h = d.axis === "h", k = h ? 0 : 1, t = text(doc, d.value, d.bare);
   const mid = (d.a[k]! + d.b[k]!) / 2 + stands(Math.abs(d.b[k]! - d.a[k]!), h ? t.w : t.h, side(d));
   const [cx, cy] = h ? [mid, d.at] : [d.at, mid];
   const own = extensions(d), lo = Math.min(d.a[k]!, d.b[k]!) - 2 * DIM.arrow, hi = Math.max(d.a[k]!, d.b[k]!) + 2 * DIM.arrow;
@@ -122,13 +124,13 @@ export function leaderMarks(doc: Doc, l: Leader): { box: Rect; lines: Line[] } {
 }
 
 /** Width of the dimension text, of its number alone (nw), its height, and a function drawing it from x0, its middle at cy. */
-function text(doc: Doc, inches: number): { w: number; nw: number; h: number; draw: (x0: number, cy: number) => void } {
-  const t = dimText(inches);
+function text(doc: Doc, inches: number, bare?: true): { w: number; nw: number; h: number; draw: (x0: number, cy: number) => void } {
+  const { exact, ...t } = dimText(inches);
   doc.font("Helvetica").fontSize(DIM.size);
   const ww = t.whole ? doc.widthOfString(t.whole) : 0;
   const fw = t.num ? Math.max(doc.widthOfString(t.num), doc.widthOfString(t.den!)) : 0;
   const bar = fw * 0.85;
-  const ew = t.exact ? doc.widthOfString(t.exact) : 0, space = ew && EXACT;
+  const ew = exact && !bare ? doc.widthOfString(exact) : 0, space = ew && EXACT;
   const nw = ww + bar, w = nw + space + ew;
   return {
     w, nw,
@@ -143,7 +145,7 @@ function text(doc: Doc, inches: number): { w: number; nw: number; h: number; dra
         put(t.den!, mid - doc.widthOfString(t.den!) / 2, base - STACK.down);
         seg(doc, bx, base + 4.28, bx + bar, base + 4.28);
       }
-      if (t.exact) put(t.exact, x0 + nw + space, base);
+      if (ew) put(exact!, x0 + nw + space, base);
     },
   };
 }
@@ -178,7 +180,7 @@ export function drawDim(doc: Doc, d: Dim): void {
   for (const [p, q] of extensions(d)) seg(doc, ...p, ...q);
   const lo = Math.min(h ? d.a[0] : d.a[1], h ? d.b[0] : d.b[1]);
   const hi = Math.max(h ? d.a[0] : d.a[1], h ? d.b[0] : d.b[1]);
-  const t = text(doc, d.value);
+  const t = text(doc, d.value, d.bare);
   const room = h ? t.w + 2 * DIM.padX : t.h + 2 * DIM.padY;
   const mid = (lo + hi) / 2;
   const P = (along: number): Pt => (h ? [along, d.at] : [d.at, along]);

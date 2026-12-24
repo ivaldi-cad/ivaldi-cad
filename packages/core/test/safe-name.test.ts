@@ -2,7 +2,7 @@
 // as a file or folder name (audit 2026-12-14, finding 4). The journal already handled this; design folders did not.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { safeName } from "../src/design.ts";
+import { safeName, storedName } from "../src/design.ts";
 
 test("a name Windows reserves gets a leading underscore, a normal name is left alone", () => {
   for (const n of ["CON", "aux", "Nul", "COM1", "lpt9", "con.txt"]) assert.equal(safeName(n), `_${n}`, n);
@@ -24,9 +24,20 @@ test("a name too long is cut, ending and all under 255 bytes, and two that diffe
     assert.ok(bytes(a) <= 255 && a.endsWith(" - Cut List.csv") && !a.includes("\ufffd"), a);
     assert.notEqual(a, b);
     assert.equal(safeName(c.repeat(300) + "1", " - Cut List.csv"), a, "the same name each time");
-    assert.ok(bytes(safeName(c.repeat(300))) <= 220, "room for what is put after it");
+    assert.ok(bytes(safeName(c.repeat(300))) <= 222, "room for what is put after it");
   }
-  const whole = "W".repeat(220);
+  const whole = "W".repeat(222);
   assert.equal(safeName(whole), whole);
   assert.equal(safeName(safeName("W".repeat(300))), safeName("W".repeat(300)));
+});
+
+test("a stored design's names are the ones they always had, whatever a disk could hold; only a longer one is cut", () => {
+  for (const n of ["CONIN$", "conout$.x", "COM\u00b9", "lpt\u00b2.x", "con .x", "W".repeat(255), "\u68da".repeat(85)]) assert.equal(storedName(n), n, n);
+  assert.equal(storedName("COM1.x v1", ".json"), "_COM1.x v1.json");
+  assert.equal(storedName("W".repeat(250), ".json"), `${"W".repeat(250)}.json`);
+  for (const [n, windows] of [["W".repeat(251), false], ["\u68da".repeat(84), false], ["\u68da".repeat(251), true]] as const) {
+    const s = storedName(n, ".json", windows);
+    assert.ok(s.length <= 255 && (windows || Buffer.byteLength(s) <= 255) && /~[0-9a-f]{16}\.json$/.test(s), s);
+  }
+  assert.equal(storedName("\u68da".repeat(250), ".json", true), `${"\u68da".repeat(250)}.json`, "Windows counts letters");
 });
