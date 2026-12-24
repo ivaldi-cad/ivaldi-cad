@@ -2,8 +2,8 @@
 // and its zip, the saw cut list (printable page and CSV), each piece's cut list,
 // the steel list for Kyle and Tone, the buy list for Brandon, each piece's
 // STEP, GLB and design JSON in Exports/, and each piece's shop drawing set and
-// customer approval set in Drawings/ (picket beds, consoles, bars, tables and designs drawn
-// from scratch so far; --drawn names who drew it).
+// customer approval set in Drawings/ (picket and platform beds, consoles, bars, tables and
+// designs drawn from scratch so far; --drawn names who drew it).
 // Each piece's design, its check result and the files made for it go in the job
 // journal (data/journal/, or IVALDI_DATA; --why says why the files were made).
 //
@@ -160,7 +160,7 @@ try {
   for (const pc of pieces) {
     if (flatOnly.has(pc)) continue;
     if (!hasShopSet(pc.design.template)) {
-      notes.push(`No drawing set for ${pc.design.item}: sets are only laid out for picket beds, consoles, bars, tables and designs drawn from scratch so far.`);
+      notes.push(`No drawing set for ${pc.design.item}: sets are only laid out for picket and platform beds, consoles, bars, tables and designs drawn from scratch so far.`);
       continue;
     }
     const d = { ...pc.design, qty: pc.qty ?? pc.design.qty };
