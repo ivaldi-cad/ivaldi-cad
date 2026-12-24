@@ -23,7 +23,7 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 
 ## Main strength: AI drives it, and people love using it
 
-AI facing CAD with a robust screen (Dave, 24 Dec 2026). Any AI can build in Ivaldi from its own app or from a panel inside it. A second AI from another company can check the work. A shop's own rules decide pass or fail, in a window anyone can open. It is just as good for someone who never uses AI. Steps AI1 to AI7.
+AI facing CAD with a robust screen (Dave, 24 Dec 2026). Any AI can build in Ivaldi from its own app or from a panel inside it. A second AI from another company can check the work. A shop's own rules decide pass or fail, in a window anyone can open. It is just as good for someone who never uses AI. Now: our own AIs build and test in Ivaldi through the connector, which grows with each engine step. Sign-in inside Ivaldi and the second opinion (AI5 to AI7) come after version 1.
 
 ## Next ten steps, in order
 
@@ -44,7 +44,7 @@ The false green goes first. Then two builders work side by side on separate file
 | 9 | 2.8d | Solids | Solids in the shop files | Every file carries the solid or says in plain words that it cannot |
 | 10 | P5 | Pilot | Send a request | Our side gets the design file, cut list and shop files; nothing leaves this server |
 
-After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), a small AI trial (AI7), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4) with the design library in it (L1 to L3), sketch on the 3D model (2.9), the shop rules window (AI4), the AI panel (AI5) and second opinion (AI6), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1.
+After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4) with the design library in it (L1 to L3), sketch on the 3D model (2.9), the shop rules window (AI4), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1. After version 1: the AI trial, sign-in panel and second opinion (AI7, AI5, AI6), and the rest of the library (L4).
 
 ## On hold
 
@@ -53,7 +53,7 @@ After these: the pilot end to end (P6), platform bed drawings (5.3), plates, mem
 - **The screen half of 2.3, 2.4, 2.7, 3.1, 3.2 and 4.2** waits for the new screen.
 - **Nothing of the new screen is built** before Dave picks (S2). The same goes for the pilot's pages (P4) and his pick from P1.
 - **Hosting, a web address, payments, prices and going live** for the pilot each wait for Dave (decision E). It comes to him when P6 works, with the cost first.
-- **The AI panel (AI5)** waits for the new screen, the companies' written answers (AI2 is read), and Dave's yes on any account, key or spending.
+- **The AI trial, panel and second opinion (AI7, AI5, AI6)** wait until version 1 is done (Dave, 24 Dec 2026). No building time goes to them before it.
 
 ---
 
@@ -120,7 +120,7 @@ The last private golden sweep (15 Dec) had no confirmed golden miss, but two end
 
 ## Milestones to done
 
-Sizes are rough: small is one change, medium a few, large many. Steps run in the order the rows are listed, top to bottom, unless they show no shared dependency. A step keeps its number when it moves, so 2.8 to 2.12 and S1 to S5 come before 2.3. The first page wins where the two differ. At most two building jobs and one light one (reading and planning) at once, never on the same files.
+Sizes are rough: small is one change, medium a few, large many. Steps run in the order the rows are listed, top to bottom, unless they show no shared dependency. A step keeps its number when it moves, so 2.8 to 2.12 and S1 to S5 come before 2.3. The first page wins where the two differ. Up to four building jobs and two light ones (reading and planning) at once, as long as the server has room and no two own the same file. Each brief names its files. Pull requests land one at a time.
 
 ### 1. Steady main and finished branches
 
@@ -195,7 +195,7 @@ A person can draw, change and reorder a real part without Fusion. Dave tried des
 
 ### AI. Any AI drives it (Dave, 24 Dec 2026)
 
-A main strength next to the four products, not a late extra. It does not jump ahead of 2.8a, solid parts or the bed pilot. AI1, AI3 and AI4 are part of version 1. AI5 and AI6 are too, unless they still wait for a yes on accounts or keys when the rest is ready.
+A main strength next to the four products, not a late extra. It does not jump ahead of 2.8a, solid parts or the bed pilot. AI1, AI3 and AI4 are part of version 1. **The connector we already have is what matters now:** it stays working and gains each new engine tool in the same step, so our own AIs can build and test. AI5, AI6 and AI7 come after version 1 and do not hold it up (Dave, 24 Dec 2026).
 
 - AIs build and advise. The house checks alone decide pass or fail. No AI may change a rule or a check to get a pass: the connector has no way to approve a rule.
 - A pasted key is a last resort the person chooses. It stays in their own computer's secure store and is never sent to us. No login or key is ever in a design file, a log, the repo or a browser page.
@@ -215,9 +215,9 @@ A main strength next to the four products, not a late extra. It does not jump ah
 | AI2 | **Done 24 Dec: `docs/ai-company-terms.md`.** What each company allows, from its current official terms, read by IT & Security with links and dates: starting its unmodified program from another one, Agent Client Protocol, a built-in terminal | small | nothing | One page in `docs/`: for each company, allowed, not allowed or not said. Drafted questions for what is not said, sent only with Dave's yes. Later agents from the registry get the same check, one at a time, before they are shown as tested. Confirmed again before Ivaldi ships to any other shop. |
 | AI3 | A shop's own rule file by command: open, load, change, and every check as pass, fail or not covered with the reason and the parts (brought forward from 5.6) | medium | 2.8c | A made-up shop's file changes what passes. A drafted rule does nothing until a person approves it, and the change says who and when. |
 | AI4 | Shop rules window: open, load and edit the rules in plain words, see each check, and light the part up in 3D | large | AI3, S3 | Browser test: open a rule, change it, see a pass become a fail and the part light up, by mouse and by keyboard. Gerarden's set is the first. An AI may draft a rule from plain words; a person approves it. |
-| AI7 | Small trial on our server, before the panel is designed in detail: Antigravity, which speaks Agent Client Protocol itself, makes a template bed through our connector, and Codex, another company's AI, checks it | small | P2 and 2.8b have their workers | The bed matches the one made by command: same weight, same cut list. The checker finds a planted wrong size. No account made, no new software added, nothing but the test design sent. A page says what worked, what did not, and which route each company gets. It also reads the registry and says how one of its agents is found, started and held at a tested version. |
-| AI5 | AI panel: connect one or more AIs (Connect opens that company's own sign-in page), pick which one builds, see each step in the timeline, undo it | large | AI1, AI2, AI7, S4, Dave (decision H) | Every AI change is a normal step a person can edit or undo. Model names come from a list that updates, none fixed in code. A test proves no key or login is in a design file, a log or a page. The list of services comes from the registry, not from code. A test proves an agent that updated itself past the tested version is marked not tested, and "Other" says so in plain words. |
-| AI6 | Second opinion: an AI from a different company checks the design against the drawing, the request and the shop rules | medium | AI1 for the first form (each AI in its own app); AI5 for the button | It names a planted wrong size, a missed request and a broken rule. Its words never change pass or fail. |
+| AI7 | Small trial on our server, before the panel is designed in detail: Antigravity, which speaks Agent Client Protocol itself, makes a template bed through our connector, and Codex, another company's AI, checks it | small | the version 1 candidate | The bed matches the one made by command: same weight, same cut list. The checker finds a planted wrong size. No account made, no new software added, nothing but the test design sent. A page says what worked, what did not, and which route each company gets. It also reads the registry and says how one of its agents is found, started and held at a tested version. |
+| AI5 | AI panel: connect one or more AIs (Connect opens that company's own sign-in page), pick which one builds, see each step in the timeline, undo it | large | the version 1 candidate, AI1, AI2, AI7, S4, Dave (decision H) | Every AI change is a normal step a person can edit or undo. Model names come from a list that updates, none fixed in code. A test proves no key or login is in a design file, a log or a page. The list of services comes from the registry, not from code. A test proves an agent that updated itself past the tested version is marked not tested, and "Other" says so in plain words. |
+| AI6 | Second opinion: an AI from a different company checks the design against the drawing, the request and the shop rules | medium | the version 1 candidate; AI1 for the first form (each AI in its own app); AI5 for the button | It names a planted wrong size, a missed request and a broken rule. Its words never change pass or fail. |
 
 ### L. The design library (Dave, 24 Dec 2026)
 
