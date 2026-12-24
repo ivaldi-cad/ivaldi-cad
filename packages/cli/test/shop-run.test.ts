@@ -78,6 +78,18 @@ test("ivaldi shop answers from the tool's record: the same files, notes and word
   }
 });
 
+test("0.00205 in: no shop file is written for a pin too big for its hole, nor for one 0.00195 too big, which is not called; each says why", { timeout: 240000 }, () => {
+  for (const [d, why] of [[1.0041, /4\.3 No two parts overlap \(FAIL\)/], [1.0039, /Pin is not checked: it goes into .* by about 0\.0019\d in, too near the limit of 0\.002 to tell/]] as const) {
+    const { sketch } = T.circle(T.newSketch("S", "top", [6, 6, -1]), [0, 0], [d / 2, 0]);
+    sketch.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: d } };
+    const { dir, file, env } = setUp([{ ...PLATE, stock: "sheet 16ga", w: 12, h: 12, r: 0, holes: [{ x: 6, y: 6, d: 1 }] }, sketch, { kind: "extrude", name: "Pin", sketch: "S", distance: 2, way: "toward" }]);
+    const r = spawnSync(process.execPath, [path.join(ROOT, "packages/cli/src/ivaldi.ts"), "shop", file, "--drawn", "Verify", "--out", path.join(dir, "out"), "--why", "pin"], { env, encoding: "utf8" });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stdout + r.stderr, why);
+    assert.equal(fs.existsSync(path.join(dir, "out")), false, "nothing was written");
+  }
+});
+
 test("ivaldi shop names the block that stays when a second Join asks for a part the first one used up", { timeout: 240000 }, () => {
   const rect = (name: string, x: number) => {
     const { sketch } = T.rectangle(T.newSketch(name, "top", [x, 0, 0]), [0, 0], [4, 3]);

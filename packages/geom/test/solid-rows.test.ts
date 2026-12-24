@@ -1,8 +1,11 @@
 // Step 2.8c: what runChecks says of a modelled solid from what the modeller found of it, with no modeller here.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { buildDesign, intentOf, SCHEMA, solidPart, type Box, type Design, type SolidCheck } from "@gerarden-cad/core";
-import { runChecks } from "../src/index.ts";
+import { analyse, runChecks, standing } from "../src/index.ts";
+import { DESIGNS } from "../../brep/test/designs.ts";
 
 const design = { schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [],
   drawn: [{ kind: "plate", name: "Shelf", stock: "plate 1/4", plane: "top", at: [0, 0, 0.25], w: 12, h: 12 }] } as unknown as Design;
@@ -35,4 +38,24 @@ test("a solid the modeller did not look at, or was not sure of, is named in the 
   const asked = rows();
   assert.equal(asked("Every solid is sound"), undefined);
   for (const row of [asked, rows({ meets: [], why: "the modeller cannot tell how it meets Shelf" })]) for (const name of ["No two parts overlap", "Nothing floats"]) assert.match(row(name)!.measured, /1 solid not checked yet \(Pin\)/, name);
+});
+
+const cube = (name: string, z: number, on?: string, why?: string) => solidPart(name, "steel", { name, volume: 1, box: [0, 1, 0, 1, z, z + 1] as Box,
+  check: { meets: on ? [{ a: `solid:${name}`, b: `solid:${on}`, volume: 0, depth: 0, touch: true, bears: true }] : [], ...(why ? { why } : {}) } });
+const floats = (solids: ReturnType<typeof cube>[], ps = [] as typeof parts) => { const c = runChecks(ps, intentOf(design), solids).find((x) => x.name === "Nothing floats")!; return [c.state, ...(c.parts ?? []).toSorted()]; };
+
+test("1 cube on the floor and 2 in the air that touch each other: the 2 float, for what stands lowest is what holds the rest up", () => {
+  assert.deepEqual(floats([cube("Floor", 0), cube("Low", 2, "High"), cube("High", 3)]), ["FAIL", "High", "Low"]);
+  assert.deepEqual(floats([cube("Alone", 0), cube("One", 0, "Two"), cube("Two", 1)]), ["FAIL", "Alone"]); // both on the floor: the biggest
+  assert.deepEqual(floats([cube("Alone", 0), cube("One", 0.001, "Two"), cube("Two", 1.001)]), ["FAIL", "Alone"]); // and within a touch of it
+});
+
+test("a cube nobody could tell about, under the design, does not make the design float", () => {
+  assert.deepEqual(floats([cube("Foot", -1, undefined, "the modeller cannot tell how it meets Shelf")], parts), ["PASS"]);
+});
+
+test("in every house template and every old file of one, what stands lowest is the biggest group, as the check always took it", () => {
+  const dir = path.resolve(import.meta.dirname, "../../core/test/old-files"), old = fs.readdirSync(dir).filter((f) => f !== "answers.json").map((f) => [f, JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) as Design] as const).filter(([, d]) => d.template !== "blank@1");
+  assert.ok(old.length >= 7);
+  for (const [name, made] of [...DESIGNS, ...old.map(([f, d]) => [f, () => buildDesign(d).parts] as const)]) { const ps = made(), { islands } = analyse(ps); assert.equal(standing(islands, ps, []), islands[0], name); }
 });

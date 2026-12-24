@@ -23,7 +23,7 @@ import { SLIDE_BLANKS, v } from "@gerarden-cad/core/constants";
 import { templateKind } from "@gerarden-cad/core/kind";
 import { solidsNotChecked, solidsNotCheckedNamed, solidsWith, type SolidPart } from "@gerarden-cad/core/solids";
 import { stickLength, stock } from "@gerarden-cad/core/stock";
-import { analyse, OVERLAP_IN3, PENETRATION_IN } from "./interference.ts";
+import { analyse, OVERLAP_IN3, PENETRATION_IN, standing } from "./interference.ts";
 import { isSolid, type Solid } from "./shape.ts";
 import { aboutZ, travel, type Mover } from "./travel.ts";
 
@@ -283,7 +283,9 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
   });
   // A group of solids that are not wholly checked may touch what could not be worked out: they are named as not checked, not as floating.
   const unsure = new Set(modelled.filter((s) => s.check?.why !== undefined).map((s) => s.id));
-  const rest = r.islands.slice(1), held = rest.filter(heldBy).length;
+  // What stands lowest is what the rest has to be joined to. A group that is held, or is not wholly checked, is not taken for it.
+  const known = r.islands.filter((g) => !heldBy(g) && !g.every((id) => unsure.has(id))), lowest = standing(known.length ? known : r.islands, parts, modelled);
+  const rest = r.islands.filter((g) => g !== lowest), held = rest.filter(heldBy).length;
   const loose = rest.filter((g) => !heldBy(g) && !g.every((id) => unsure.has(id)));
   const islands = r.islands.length - held;
   add({ rule: "4.3", name: "Nothing floats", state: loose.length === 0 ? "PASS" : "FAIL",

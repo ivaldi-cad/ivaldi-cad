@@ -122,6 +122,24 @@ test("a bar on a table's wood top is held, one sunk 1/4 in into it clashes; on a
   assert.match(beside.row(FLOATS).parts!.join(), /Post/);
 });
 
+test("0.00205 in: a pin that much too big for its hole in 16 gauge clashes; 0.00195 is not called, with the reason; one that fits is checked", async () => {
+  const sheet = { ...plate(3, [{ x: 6, y: 6, d: 1 }]), stock: "sheet 16ga" }, pin = async (d: number) => { const l = await look(design([sheet, ...bar("Pin", [6, 6, 0], 6, d)])); return { ...l, why: l.solids[0]!.notChecked }; };
+  const over = await pin(1.0041);
+  assert.match(over.row(OVERLAP).parts!.join(), /Shelf.*Pin|Pin.*Shelf/);
+  const close = await pin(1.0039);
+  assert.match(close.why!, /^it goes into Shelf 12 x 12 by about 0\.0019\d in, too near the limit of 0\.002 to tell$/);
+  assert.match(close.row(OVERLAP).measured, /1 solid not checked yet \(Pin\)/);
+  for (const d of [1.0035, 1, 0.998]) { const fits = await pin(d); assert.deepEqual([fits.says(OVERLAP), fits.says(FLOATS), fits.why], [["PASS"], ["PASS"], undefined], `${d}`); }
+});
+
+test("unit cubes at z = 0, 2 and 3: the two in the air touch each other and are the ones named, whichever is drawn first", async () => {
+  const cubes = [["Floor", 0], ["Low", 2], ["High", 3]].map(([n, z]) => block(n as string, [0, 0, z as number], 1, 1, 1));
+  for (const drawn of [cubes, cubes.toReversed()]) {
+    const { says } = await look(design(drawn.flat()));
+    assert.deepEqual([says(FLOATS)[0], says(FLOATS).slice(1).sort()], ["FAIL", ["High", "Low"]]);
+  }
+});
+
 test("two alike solids are two lines on the cut list, each with its material, outside size, weight and how it is made", async () => {
   const d = design([...bar("Pin A", [0, 0, 0], 4), ...bar("Pin B", [1, 0, 0], 4), ...block("Foot", [1.5, 0, 0], 4, 3, 2)]);
   await solidsOf({ design: d });

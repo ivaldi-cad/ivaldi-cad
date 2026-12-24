@@ -863,8 +863,10 @@ export function useApp() {
   const look = (on: boolean) => { quickRef.current = on; setQuick(on); viewer.current?.quick(on); };
   const part = model?.parts.find((p) => p.id === selected);
   // Step 2.8c: a design with a solid shows the rows the server worked out, the solids in them, once they are for the design on
-  // screen: the same rows the command and the connector give. Until then the page's own rows stand, and each solid reads as not checked.
-  const checks = modelled.committed?.checks ?? model?.checks ?? [];
+  // screen: the same rows the command and the connector give. Until then, and when the answer has no rows for a solid, the page's own
+  // rows stand, and each solid reads as not checked.
+  const covered = ["No two parts overlap", "Nothing floats", "Every solid is sound"].every((name) => modelled.committed?.checks?.some((c) => c.name === name));
+  const checks = (covered ? modelled.committed?.checks : undefined) ?? model?.checks ?? [];
   const bad = checks.filter((c) => c.state === "FAIL" || c.state === "SKIP").length;
   // The solids there are: those the server's answer names, for it knows which a Combine used up, and any of
   // the drawn list it says nothing of. Until it comes, and in the preview page with no server, the drawn list says.
@@ -876,7 +878,7 @@ export function useApp() {
   const there = solidNames(modelled, model?.solids ?? []);
   // The ones the checks do not cover, with why: any the server has not answered for, and any it could not check.
   const notChecked = new Map(there.flatMap((name) => {
-    const p = answered(modelled).find((x) => x.name === name), why = p && modelled.committed!.checks ? p.notChecked : "the solid modeller has not looked at it";
+    const p = answered(modelled).find((x) => x.name === name), why = p?.notChecked ?? (p && covered ? undefined : "the solid modeller has not looked at it");
     return why === undefined ? [] : [[name, why] as const];
   }));
   const unchecked = [...notChecked.keys()];

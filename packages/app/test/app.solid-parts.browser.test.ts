@@ -1,5 +1,6 @@
 // Step 2.8b: Dave's exact steps of 24 Dec 2026. A plate and an extruded block are 2 parts and 7.35 lb; the block takes a
 // material; hidden, in one group with a plate, saved and opened again, the weights stay the same.
+import { fault } from "../../server/test/solid-faults.ts";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -146,6 +147,41 @@ test("an answer that names no solid, for a design with one: the block stays, not
   body = undefined;
   await pick("v1");
   await meta(p, "2 parts, 7.35 lb");
+  await p.close();
+});
+
+test("a good answer with an empty checks list, or one that lost a solid: the screen names what is not checked, never every check passes", async () => {
+  const sized = (name: string, x: number) => {
+    const { sketch } = structuredClone(T.rectangle(T.newSketch(`${name} end`, "top", [x, 0, 0]), [0, 0], [1, 1]));
+    Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 1 }, k7: { size: "l2", value: 1 } });
+    return [sketch, { kind: "extrude", name, sketch: sketch.name, distance: 1 }];
+  };
+  const save = (item: string) => fs.writeFileSync(path.join(data, `designs/${item} v1.json`), JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [...sized("Left", 0), ...sized("Right", 1)] }));
+  fs.mkdirSync(path.join(data, "designs"), { recursive: true });
+  for (const item of ["Cubes", "Cubes again"]) save(item);
+  const p = await open();
+  const badge = async (item: string, want: string) => {
+    const answered = p.waitForResponse("**/api/solids");
+    await p.getByLabel("Design", { exact: true }).selectOption({ label: `Shop Stock: ${item} v1 (saved)` });
+    await answered;
+    await p.waitForTimeout(300); // the answer is taken in after it comes; before it, the solids read as not checked too
+    assert.equal(await p.locator(".badge").textContent(), want);
+    assert.equal(/good/.test((await p.locator(".badge").getAttribute("class"))!), want === "every check passes");
+  };
+  await badge("Cubes", "every check passes");
+  // The model is good, and the rows are not there.
+  await p.route("**/api/solids", async (r) => { const a = await (await r.fetch()).json(); assert.equal(a.solids.length, 2); await r.fulfill({ json: { ...a, checks: [] } }); });
+  await badge("Cubes again", "2 solids not checked yet");
+  await p.unroute("**/api/solids");
+  // The modeller's own answer comes back without one of them, then with none.
+  try {
+    fault.replay = (r) => { r.delete("Right"); return r; };
+    await badge("Cubes", "1 solid not checked yet");
+    assert.match((await p.locator(".badge").getAttribute("title"))!, /^Right: the solid modeller has not looked at it/);
+    fault.replay = () => new Map();
+    await badge("Cubes again", "2 solids not checked yet");
+  } finally { fault.replay = undefined; }
+  await badge("Cubes", "every check passes");
   await p.close();
 });
 

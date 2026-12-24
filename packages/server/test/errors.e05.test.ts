@@ -15,11 +15,12 @@ const bar = (o: [number, number, number], long: number, lean = 0, d = 1): Shape3
   return runFeatures([{ op: "extrude", plane: at(o, [c, 0, -s], [s, 0, c]), region: { outer: { circle: { x: 0, y: 0, r: d / 2 } } }, depth: long, mode: "new" }]);
 };
 const plate = () => block([0, 0, 0], 12, 12, 0.25);
-/** Both ways round, the same answer to 0.0001 in. */
-function meet(a: Shape3D, b: Shape3D, volume: number, depth: number, gap: number) {
+/** Both ways round, the same answer to 0.0001 in, or nearer. near: too near a limit to call. */
+function meet(a: Shape3D, b: Shape3D, volume: number, depth: number, gap: number, to = 1e-4, near = false) {
   for (const m of [meeting(a, b), meeting(b, a)]) {
     assert.ok(m, "the modeller is not sure");
-    for (const [what, got, want] of [["shared", m.volume, volume], ["deep", m.depth, depth], ["gap", m.gap, gap]] as const) assert.ok(Math.abs(got - want) < 1e-4, `${what} ${got}, worked by hand ${want}`);
+    for (const [what, got, want] of [["shared", m.volume, volume], ["deep", m.depth, depth], ["gap", m.gap, gap]] as const) assert.ok(Math.abs(got - want) < to, `${what} ${got}, worked by hand ${want}`);
+    assert.equal(m.near ?? false, near, `${m.depth} deep: too near the limit to call`);
   }
 }
 const THROUGH = Math.PI / 16;
@@ -50,6 +51,28 @@ test("E05: 0 cu in, a 1 in bar in its own 1 in hole touches it all round; 0.0002
   meet(holed, bar([6, 6, -3], 6), 0, 0, 0);
   const m = meeting(holed, bar([6, 6, -3], 6, 0, 1.0004))!;
   assert.ok(m.depth < 0.0003 && Math.abs(m.volume - Math.PI * (0.5002 ** 2 - 0.25) * 0.25) < 1e-6, JSON.stringify(m));
+});
+
+const sheet = () => block([0, 0, 0], 12, 12, 0.0598, 1), ring = (d: number) => Math.PI / 4 * (d * d - 1) * 0.0598;
+
+test("E05: 0.00205 in, a 1.0041 pin through a 1 in hole in 16 gauge: the ring they share is as deep as it is thick, its ends left out", () =>
+  meet(sheet(), bar([6, 6, -1], 2, 0, 1.0041), 0.000385917, 0.00205, 0, 1e-6));
+
+test("E05: 0.0025 in, a pin the size of its hole 0.0025 off its middle: as deep as the crescent is at its thickest", () => {
+  for (const [dx, dy] of [[0.0025, 0], [0, 0.0025], [0.0015, 0.002]] as const) meet(sheet(), bar([6 + dx, 6 + dy, -1], 2), 0.0001495, 0.0025, 0, 2e-5);
+});
+
+test("E05: 0.0021 in, a 1 in bar an inch long lying that far into a plate: the lowest point of the round is not passed over", () => {
+  const lying = runFeatures([{ op: "extrude", plane: at([5, 6, 0.25 + 0.5 - 0.0021], [0, 1, 0], [1, 0, 0]), region: { outer: { circle: { x: 0, y: 0, r: 0.5 } } }, depth: 1, mode: "new" }]);
+  meet(plate(), lying, 0.000128, 0.0021, 0, 3e-5);
+});
+
+test("E05: 0.0018 to 0.002 in on a round part is too near the limit to call; under it, a fit, a touch and flat parts are called", () => {
+  for (const d of [1.0037, 1.0039, 1.00398]) meet(sheet(), bar([6, 6, -1], 2, 0, d), ring(d), (d - 1) / 2, 0, 1e-6, true);
+  for (const d of [1.0002, 1.001, 1.0035]) meet(sheet(), bar([6, 6, -1], 2, 0, d), ring(d), (d - 1) / 2, 0, 1e-6);
+  for (const d of [1, 0.9995, 0.997]) meet(sheet(), bar([6, 6, -1], 2, 0, d), 0, 0, (1 - d) / 2, 1e-6); // the size of its hole, and loose in it
+  meet(sheet(), bar([6.0015, 6, -1], 2, 0, 0.997), 0, 0, 0, 1e-6); // loose, and against one side
+  meet(plate(), block([5, 5, 0.25 - 0.0019], 0.5, 0.5, 1), 0.000475, 0.0019, 0, 1e-6); // flat faces: exact
 });
 
 test("E05: 0.2233 cu in, a disc and a rod across its rim that the modeller sees only one way round: the right amount or not sure, never apart", () => {

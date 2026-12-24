@@ -2,44 +2,74 @@
 // runChecks is plain arithmetic, runs in the browser too and cannot wait for the kernel, so the kernel's part of the check runs
 // here, beside the measuring (solids.ts), and runChecks reads what was found (core solids.ts). The limits are its own.
 // Anything the kernel is not sure of leaves the solid not checked, with the reason. It is never called clear.
-import { getOC, measureDistanceBetween, Transformation, cast, type Shape3D } from "replicad";
+import { cast, DistanceTool, getOC, makeCompound, makeVertex, measureDistanceBetween, Transformation, type Shape3D } from "replicad";
 import * as brep from "@gerarden-cad/brep";
 import { cross, solidId, worldBox, type Box, type Part, type SheetPart, type SolidCheck, type SolidMeet } from "@gerarden-cad/core";
 import { near, OVERLAP_IN3, PENETRATION_IN, TOUCH_IN } from "@gerarden-cad/geom";
 
 const NONE = 1e-9; // CAD: cubic inches; less than a billionth is no overlap
 const NUDGE = [0.0003, 0.00021, 0.00025] as const; // CAD: inches, well under the touch limit and along no drawing's direction
+const NEAR = 0.9; // CAD: within a tenth of the limit, on the low side
 const HOLLOW = 3 * Math.sqrt(3); // CAD: a shape with no hollow in it is never wider than this many times twice its volume over its skin
 
-export interface Meeting { volume: number; depth: number; gap: number }
+const FLAT_MESH = { tolerance: 0.001, angularTolerance: 0.1 }, ROUND_MESH = { tolerance: 5e-5, angularTolerance: 0.05 }; // CAD: inches and radians
+const ACROSS = [0.02, 0.26, 0.5, 0.74, 0.98], ALONG = Array.from({ length: 24 }, (_, i) => (i + 0.5) / 24); // CAD: where on a face, as shares of it: a round one is asked every 15 degrees
+
+/** near: the depth is worked out on round faces, and so close under the limit that it may be over. */
+export interface Meeting { volume: number; depth: number; gap: number; near?: true }
+
+/** The narrowest a shape is across any of its own faces. */
+function widthOf(s: Shape3D, fine: typeof FLAT_MESH): number {
+  const { vertices: v, triangles: t } = s.mesh(fine);
+  const at = (i: number) => [v[3 * i]!, v[3 * i + 1]!, v[3 * i + 2]!] as const; // CAD: three numbers a corner
+  const ways = new Map<string, readonly [number, number, number]>();
+  for (let i = 0; i < t.length; i += 3) { // CAD: three corners a triangle
+    const [a, b, c] = [at(t[i]!), at(t[i + 1]!), at(t[i + 2]!)];
+    const n = cross([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]), l = Math.hypot(...n);
+    if (l > 0) ways.set(n.map((x) => (x / l).toFixed(3)).join(), [n[0] / l, n[1] / l, n[2] / l]); // CAD: ways nearer than this are one
+  }
+  if (!ways.size) throw new Error("the shared piece has no skin");
+  let wide = Infinity;
+  for (const n of ways.values()) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < v.length; i += 3) { const d = v[i]! * n[0] + v[i + 1]! * n[1] + v[i + 2]! * n[2]; lo = Math.min(lo, d); hi = Math.max(hi, d); } // CAD: three numbers a corner
+    wide = Math.min(wide, hi - lo);
+  }
+  return wide;
+}
+
+/** How thick a thin wrapped piece is at its thickest: from a point on one face to the nearest other face. Its ends are nearer than that to its walls, so they never decide it. */
+function thickest(s: Shape3D): number {
+  const faces = s.faces, tool = new DistanceTool();
+  let most = 0;
+  for (const [i, face] of faces.entries()) {
+    const others = makeCompound(faces.filter((_, k) => k !== i).map((f) => f.clone())); // it uses up what it is given
+    for (const u of ALONG) for (const v of ACROSS) {
+      const p = makeVertex(face.pointOnSurface(u, v)), d = tool.distanceBetween(p, others);
+      if (d > most && tool.distanceBetween(p, face) < 1e-6) most = d; // CAD: inches; a point of the surface past the face's own edge is no point of the piece
+    }
+  }
+  return most;
+}
 
 /**
  * How far one part goes into the other, from the piece they share: the narrowest it is across any of its own faces, as the
  * check of today's parts takes it. A piece wrapped round something, like the skin of a tight bar in its hole, is wide
- * every way and still thin, so there it is the thickness.
+ * every way and still thin, so there it is the thickness. exact: every face is flat, so there is nothing to miss.
  */
-function depthOf(piece: Shape3D): number {
-  return Math.max(0, ...piece.solids.map((s) => {
+function depthOf(piece: Shape3D): { depth: number; exact: boolean } {
+  let depth = 0, exact = true;
+  for (const s of piece.solids) {
     const { volume, area } = brep.measure(s);
-    if (volume <= NONE) return 0;
-    const { vertices: v, triangles: t } = s.mesh({ tolerance: 0.001, angularTolerance: 0.1 }); // CAD: inches and radians
-    const at = (i: number) => [v[3 * i]!, v[3 * i + 1]!, v[3 * i + 2]!] as const; // CAD: three numbers a corner
-    const ways = new Map<string, readonly [number, number, number]>();
-    for (let i = 0; i < t.length; i += 3) { // CAD: three corners a triangle
-      const [a, b, c] = [at(t[i]!), at(t[i + 1]!), at(t[i + 2]!)];
-      const n = cross([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]), l = Math.hypot(...n);
-      if (l > 0) ways.set(n.map((x) => (x / l).toFixed(3)).join(), [n[0] / l, n[1] / l, n[2] / l]); // CAD: ways nearer than this are one
-    }
-    if (!ways.size) throw new Error("the shared piece has no skin");
-    let wide = Infinity;
-    for (const n of ways.values()) {
-      let lo = Infinity, hi = -Infinity;
-      for (let i = 0; i < v.length; i += 3) { const d = v[i]! * n[0] + v[i + 1]! * n[1] + v[i + 2]! * n[2]; lo = Math.min(lo, d); hi = Math.max(hi, d); } // CAD: three numbers a corner
-      wide = Math.min(wide, hi - lo);
-    }
-    const thick = 2 * volume / area;
-    return wide > HOLLOW * thick ? thick : wide;
-  }));
+    if (volume <= NONE) continue;
+    const flat = s.faces.every((f) => f.geomType === "PLANE"), thick = 2 * volume / area;
+    let wide = widthOf(s, FLAT_MESH);
+    if (!flat && wide < 5 * PENETRATION_IN) wide = widthOf(s, ROUND_MESH); // CAD: near the limit, the low point of a round face counts
+    const hollow = wide > HOLLOW * thick;
+    depth = Math.max(depth, hollow ? Math.min(wide, Math.max(thick, thickest(s))) : wide);
+    exact &&= flat && !hollow;
+  }
+  return { depth, exact };
 }
 
 const shared = (a: Shape3D, b: Shape3D) => { const piece = a.intersect(b); return { piece, volume: piece.solids.length ? brep.volumeOf(piece) : 0 }; };
@@ -50,14 +80,15 @@ function meetOnce(a: Shape3D, b: Shape3D): Meeting | null {
     // Two operations must agree: what is left of a, and what they share, are the whole of it.
     const rest = a.cut(b), left = rest.solids.length ? brep.volumeOf(rest) : 0;
     if (Math.abs(whole - left - volume) > Math.max(1e-6, 1e-4 * volume, 1e-7 * whole)) return null; // CAD: cubic inches, and shares of a measured volume
-    return { volume, depth: depthOf(piece), gap: 0 };
+    const { depth, exact } = depthOf(piece);
+    return { volume, depth, gap: 0, ...(!exact && volume <= OVERLAP_IN3 && depth <= PENETRATION_IN && depth > NEAR * PENETRATION_IN ? { near: true as const } : {}) };
   }
   const gap = measureDistanceBetween(a, b);
   if (gap > TOUCH_IN) return { volume: 0, depth: 0, gap };
   // They touch, or the kernel missed what they share, which it does where faces only just meet. Moved a hair, a touch is still
   // a hair deep at most, and a missed overlap shows.
   const moved = shared(a, b.clone().translate(...NUDGE) as Shape3D);
-  return depthOf(moved.piece) > PENETRATION_IN / 2 ? null : { volume: 0, depth: 0, gap };
+  return depthOf(moved.piece).depth > PENETRATION_IN / 2 ? null : { volume: 0, depth: 0, gap };
 }
 
 /** What two shapes share, how deep, and the gap between them: the same whichever is given first. Null when the kernel's answers do not agree. */
@@ -138,6 +169,7 @@ export function checkSolids(solids: readonly Modelled[], parts: readonly Part[])
   const each = solids.map((s): Other => ({ id: solidId(s.name), name: s.name, board: false, box: brep.boxOf(s.shape), bodies: [{ key: s.key, make: () => s.shape }] }));
   const sound = solids.map((s) => { try { return unsound(s.shape); } catch { return "its surface cannot be read"; } });
   solids.forEach((s, i) => found.set(s.name, { meets: [], ...(sound[i] ? { bad: sound[i], why: sound[i] } : s.left !== undefined ? { why: s.left } : {}) }));
+  const tooNear = (name: string, other: string, depth: number) => { const c = found.get(name)!; c.near = true; c.why ??= `it goes into ${other} by about ${depth.toFixed(5)} in, too near the limit of ${PENETRATION_IN} to tell`; };
   const unsure = (name: string, other: string) => { const c = found.get(name)!; c.why ??= `the modeller cannot tell how it meets ${other}`; };
   solids.forEach((s, i) => {
     if (sound[i]) return;
@@ -155,6 +187,7 @@ export function checkSolids(solids: readonly Modelled[], parts: readonly Part[])
         });
         if (!m) { unsure(s.name, b.name); if (other !== undefined) unsure(other, s.name); continue; }
         if (m.gap > TOUCH_IN) continue;
+        if (m.near) for (const [x, y] of [[s.name, b.name], ...(other === undefined ? [] : [[other, s.name]])] as [string, string][]) tooNear(x, y, m.depth);
         const was = meets.get(b.id);
         meets.set(b.id, { a: a.id, b: b.id, volume: (was?.volume ?? 0) + m.volume, depth: Math.max(was?.depth ?? 0, m.depth), touch: true, bears: m.bears });
       }

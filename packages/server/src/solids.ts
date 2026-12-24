@@ -1,7 +1,7 @@
 // WORKLIST C1: the solids of a design's extrude steps, for the 3D view. OpenCascade runs here, so the page sends the design
 // and gets back each modelled part as a mesh with its volume and weight. Nothing is read from or written to disk.
 // Step 2.8c: and with every check of the design, the solids in them, so the page shows the rows the commands give.
-import { activeSolids, buildAround, checkKept, howMade, intentOf, materialOf, Refusal, rememberSolids, rollBack, solidPart, solidsNotChecked, toWorld, v, walk, type Box, type Design, type SolidMeasure } from "@gerarden-cad/core";
+import { activeSolids, buildAround, checkKept, howMade, intentOf, materialOf, Refusal, rememberSolids, rollBack, solidPart, solidsMeasured, solidsNotChecked, solidsWith, toWorld, v, walk, type Box, type Design, type Part, type SolidMeasure } from "@gerarden-cad/core";
 import type { Modelled } from "./solid-checks.ts";
 import { meshBox, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 
@@ -24,24 +24,31 @@ const SCREEN_MESH = { tolerance: 0.005, angularTolerance: 0.2 }; // CAD: screen 
  * build leaves none out: whoever checks it says why it will not build.
  */
 export async function solidsLeftOut(input: Design): Promise<string[]> {
-  let design: Design;
-  try { ({ design } = buildAround(checkKept(input))); } catch (e) { if (e instanceof Refusal) return []; throw e; }
-  const listed = activeSolids(design.drawn);
-  if (!listed.length) return [];
-  try { return (await solidsOf({ design })).solids.filter((s) => s.mesh.id.startsWith("solid:")).map((s) => s.name); }
+  let design: Design, parts: Part[];
+  try { ({ design, parts } = buildAround(checkKept(input))); } catch (e) { if (e instanceof Refusal) return []; throw e; }
+  if (!activeSolids(design.drawn).length) return [];
+  try { await solidsOf({ design }); }
   catch (e) { // refused by the kernel's side, or there is no kernel: still named, not weighed and not checked
     if (!(e instanceof Refusal)) console.error(`The solid modeller failed, so no solid is checked: ${(e as Error)?.message ?? String(e)}`);
-    return listed;
+  }
+  return solidsWith(parts).map((s) => s.name);
+}
+
+const upTo = (o: { design?: unknown; marker?: unknown }) => { const source = checkKept(o.design); return { source, design: o.marker === undefined ? source : rollBack(source, Number(o.marker)) }; };
+
+/** Modelled solids and supported folded sheet parts, built to the marker if one is given. A failure takes away what an earlier look at the same steps found. */
+export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promise<SolidsAnswer> {
+  try { return await lookAt(o); } catch (e) {
+    try { rememberSolids(buildAround(upTo(o).design).parts); } catch { /* it does not build, so nothing was kept of it */ }
+    throw e;
   }
 }
 
-/** Modelled solids and supported folded sheet parts, built to the marker if one is given. */
-export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promise<SolidsAnswer> {
+async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<SolidsAnswer> {
   const brep = await import("@gerarden-cad/brep");
   const { stepWords } = await import("./timeline.ts");
   const { checkSolids } = await import("./solid-checks.ts"); // it loads the kernel, as brep does
-  const source = checkKept(o.design);
-  const design = o.marker === undefined ? source : rollBack(source, Number(o.marker));
+  const { source, design } = upTo(o);
   let { drawn } = walk(design);
   const built = drawn; // as a build takes them, before the preview sizing below
   // Keep preview sizing across rollback, with only active consumers at the marker driving the solve. A hole that does not
@@ -69,7 +76,9 @@ export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promi
       : s.status === "skipped" ? `${s.sourceName} is not built, because a step before it failed` : `${s.sourceName} does not build: ${s.message}`);
     const unbuilt = said(missed);
     const made = howMade(name, built);
-    const measure: SolidMeasure = { name, unbuilt, volume: m?.volume ?? null, box: m ? [...m.box] as unknown as Box : null, made };
+    // Used up only by a Combine that built. Any other solid with no answer of its own is missing, and reads as not checked.
+    const joined = new Set([...r.steps, ...(r.consumed ?? []).flatMap((h) => h.steps)].flatMap((s) => (s.status === "ok" && s.feature.op === "combine" ? [s.feature.tool] : [])));
+    const measure: SolidMeasure = { name, unbuilt, volume: m?.volume ?? null, box: m ? [...m.box] as unknown as Box : null, made, used: (r.consumed ?? []).map((h) => h.name).filter((n) => joined.has(n)) };
     measures.push(measure);
     // A tool a Combine used up is part of the shape too, so its steps are in the key.
     if (r.body && !unbuilt) ready.push({ name, left: said(apart), shape: r.body, key: JSON.stringify([r.steps, ...(r.consumed ?? []).map((h) => h.steps)].map((list) => list.map((s) => s.feature))) });
@@ -77,11 +86,11 @@ export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promi
     return { name, mesh: { id: `solid:${name}`, positions: mesh?.vertices ?? [], indices: mesh?.triangles ?? [] }, volume: m?.volume ?? 0, material, weightLb, made: unbuilt ? "not known" : made, ...(why ? { why } : {}), ...(unbuilt ? { unbuilt } : {}), box: m ? [...m.box] : [], steps, ...(consumed ? { consumed } : {}) };
   });
   let checks: Check[] | undefined;
-  if (around && solids.length) {
+  if (around && activeSolids(built).length) {
     const found = checkSolids(ready, around.parts);
     for (const m of measures) { const check = found.get(m.name); if (check) m.check = check; }
     if (design === source) rememberSolids(around.parts, measures); // a rolled back preview may be sized by a step after the marker
-    const listed = measures.map((m) => solidPart(m.name, materialOf(built.find((d) => d.name === m.name)), m)), { why } = solidsNotChecked(listed);
+    const listed = solidsMeasured(built, measures), { why } = solidsNotChecked(listed);
     for (const s of solids) if (Object.hasOwn(why, s.name)) s.notChecked = why[s.name]!;
     checks = [...runChecks(around.parts, intentOf(around.design), listed), ...stepChecks(around.steps)];
   }
