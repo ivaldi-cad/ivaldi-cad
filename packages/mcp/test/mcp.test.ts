@@ -17,6 +17,7 @@ import { agentMissing } from "../../cli/src/precedents.ts";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { COMMANDS, run } from "@gerarden-cad/cli";
+import { sketchTools as T } from "@gerarden-cad/core";
 import { createServer, TOOLS } from "../src/index.ts";
 import { inputProblems } from "../src/tools.ts";
 
@@ -143,6 +144,15 @@ test("the read tools answer exactly what the command answers: words, JSON and ex
   const chk = await same(c, "ivaldi_check", { design: broken }, ["check", broken]);
   assert.equal(chk._meta?.["ivaldi/exit"], 1);
   assert.equal(chk.structuredContent.result, "fail");
+  // A solid no check covers yet (PLAN.md 2.8a): the connector does not say every check passes either.
+  const sketch = T.rectangle(T.newSketch("S1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch;
+  Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 6 }, k7: { size: "l2", value: 4 } }); // fully sized, as a saved sketch is
+  const block = path.join(temp(), "block.json");
+  fs.writeFileSync(block, JSON.stringify({ ...d, template: "blank@1", params: {}, overrides: [], drawing: undefined, drawn: [sketch, { kind: "extrude", name: "Extrude 1", sketch: "S1", distance: 1 }] }));
+  const left = await same(c, "ivaldi_check", { design: block }, ["check", block]);
+  assert.equal(left._meta?.["ivaldi/exit"], 1);
+  assert.equal(left.structuredContent.result, "incomplete");
+  assert.deepEqual(left.structuredContent.notChecked, ["Extrude 1"]);
   await c.close();
 });
 

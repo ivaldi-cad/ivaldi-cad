@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  buildAround, buildDesign, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
+  activeSolids, buildAround, buildDesign, nothingToMake, solidsNotCheckedText, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -331,11 +331,17 @@ function checked(design: Design) {
   const b = buildAround(checkKept(design));
   const checks = [...runChecks(b.parts, intentOf(b.design)), ...stepChecks(b.steps)]; // a turned-off or broken step is named (D6)
   const bad = failed(checks);
-  return { b, checks, bad, result: bad.length ? "fail" as const : "pass" as const };
+  return checkedWith({ b, checks, bad }, activeSolids(b.design.drawn));
 }
-const checkSummary = (checks: Check[], bad: Check[]) => {
-  if (bad.length) return `FAIL: ${bad.map((c) => `${c.rule} ${c.name} (${c.state})`).join(", ")}`;
+/** The result, given the solids no check covers yet: with one, a design that fails nothing is incomplete, never a pass (PLAN.md 2.8a). */
+const checkedWith = <T extends { bad: Check[] }>(c: T, solids: string[]) =>
+  ({ ...c, solids, result: c.bad.length ? "fail" as const : solids.length ? "incomplete" as const : "pass" as const });
+const checkJSON = (c: { result: string; bad: Check[]; solids: string[] }) => ({ result: c.result, failed: c.bad, ...(c.solids.length ? { notChecked: c.solids } : {}) });
+const checkSummary = ({ checks, bad, solids }: { checks: Check[]; bad: Check[]; solids: string[] }) => {
+  const left = solids.length ? `${solidsNotCheckedText(solids)} (${solids.join(", ")})` : "";
+  if (bad.length) return `FAIL: ${bad.map((c) => `${c.rule} ${c.name} (${c.state})`).join(", ")}${left && `; ${left}`}`;
   const n = (s: string) => checks.filter((c) => c.state === s).length;
+  if (left) return `NOT ALL CHECKED: ${left}; the rest has no failures (${n("PASS")} PASS, ${n("N/A")} N/A)`;
   return `PASS: every check passes (${n("PASS")} PASS, ${n("N/A")} N/A)`;
 };
 const totalWeight = (ps: Part[]) => ps.reduce((n, p) => n + weight(p), 0);
@@ -406,8 +412,8 @@ function newDesign(a: Args): Answer {
   const lb = totalWeight(c.b.parts);
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
-    json: { file, design, parts: c.b.parts.length, weightLb: lb, weightNote: WEIGHT_NOTE, check: { result: c.result, failed: c.bad }, job: jobName(design), backup },
-    text: [`Wrote ${file}`, `  ${label(design)} (${template}): ${c.b.parts.length} parts, ${lb.toFixed(1)} lb (${WEIGHT_COVERS}). Checks ${checkSummary(c.checks, c.bad)}.`,
+    json: { file, design, parts: c.b.parts.length, weightLb: lb, weightNote: WEIGHT_NOTE, check: checkJSON(c), job: jobName(design), backup },
+    text: [`Wrote ${file}`, `  ${label(design)} (${template}): ${c.b.parts.length} parts, ${lb.toFixed(1)} lb (${WEIGHT_COVERS}). Checks ${checkSummary(c)}.`,
       `  Recorded in the job record for "${jobName(design)}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),
   };
 }
@@ -538,23 +544,25 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
   if (drawnLine.length) said.push(`drawn: ${drawnLine.join(", ")}`);
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
-    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, design: next, parts: c.b.parts.length, check: { result: c.result, failed: c.bad }, job, backup },
+    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, design: next, parts: c.b.parts.length, check: checkJSON(c), job, backup },
     text: [`Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`,
-      `  ${c.b.parts.length} parts, ${totalWeight(c.b.parts).toFixed(1)} lb (${WEIGHT_COVERS}). Checks ${checkSummary(c.checks, c.bad)}.`,
+      `  ${c.b.parts.length} parts, ${totalWeight(c.b.parts).toFixed(1)} lb (${WEIGHT_COVERS}). Checks ${checkSummary(c)}.`,
       `  Recorded in the job record for "${job}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),
   };
 }
 
-function check(a: Args): Answer {
+async function check(a: Args): Promise<Answer> {
   const [file] = positional(a, 1, 1);
   const d = readDesign(file!);
-  const c = checked(d);
+  const first = checked(d);
+  // The kernel, only for a design with a solid: it knows when a Combine did not work and its tool is still there.
+  const c = first.solids.length ? checkedWith(first, await (await import("@gerarden-cad/server/src/solids.ts")).solidsLeftOut(first.b.design)) : first;
   const w = Math.max(...c.checks.map((x) => x.rule.length));
   const lines = c.checks.map((x) => `  ${x.state.padEnd(4)}  ${x.rule.padEnd(w)}  ${x.name}: measured ${x.measured}${x.expected ? `; expected ${x.expected}` : ""}${x.parts?.length ? `; parts: ${x.parts.join(", ")}` : ""}`);
   return {
-    exit: c.bad.length ? 1 : 0,
-    json: { design: ident(d), result: c.result, parts: c.b.parts.length, checks: c.checks, failed: c.bad },
-    text: [`${label(d)} (${d.template}): ${c.b.parts.length} parts. ${checkSummary(c.checks, c.bad)}.`, ...lines].join("\n"),
+    exit: c.result === "pass" ? 0 : 1,
+    json: { design: ident(d), parts: c.b.parts.length, checks: c.checks, ...checkJSON(c) },
+    text: [`${label(d)} (${d.template}): ${c.b.parts.length} parts. ${checkSummary(c)}.`, ...lines].join("\n"),
   };
 }
 
@@ -631,7 +639,7 @@ function summary(e: Entry): string {
   const listed = changes.map(changeText).join(", ");
   switch (e.kind) {
     case "design": return "changes" in d ? listed || "no change" : "first version";
-    case "check": return d.result === "pass" ? `PASS, ${d.parts} parts` : `FAIL: ${d.refusal ?? (d.failed as Check[]).map((c) => `${c.rule} ${c.name}`).join(", ")}`;
+    case "check": return d.result === "pass" ? `PASS, ${d.parts} parts${d.notChecked ? `, ${solidsNotCheckedText(d.notChecked as string[])}` : ""}` : `FAIL: ${d.refusal ?? (d.failed as Check[]).map((c) => `${c.rule} ${c.name}`).join(", ")}`;
     case "output": return `${(d.files as unknown[]).length} files`;
     case "approval": return [d.set ? `set "${d.set}"` : "approved", listed].filter(Boolean).join("; ");
     default: return "since" in d ? listed || `no change since ${d.since}` : "first recorded version";
@@ -769,7 +777,9 @@ function shopArgs(rest: string[]): string[] {
     }
     const d = readDesign(p.file);
     // refuse a bad design before anything is made, and one with nothing drawn yet (QA R-08: as the drawing set does)
-    if (buildDesign(d).parts.length === 0) throw new Refusal(`${d.item} has nothing drawn yet: draw its parts, then make its shop files. Nothing was written.`);
+    // (a design with only solids is refused by the tool, which asks the kernel for their names)
+    const b = buildDesign(d);
+    if (b.parts.length === 0 && !activeSolids(b.design.drawn).length) throw new Refusal(`${nothingToMake(d.item, [], "shop files").message} Nothing was written.`);
     // The tool reads "file:qty:tag" and takes a colon before a backslash for one of those,
     // so a Windows path goes over with forward slashes.
     args[i] = [p.file.replace(/\\/g, "/"), ...(p.qty !== undefined ? [String(p.qty)] : []),...(p.tag ? [p.tag] : [])].join(":");
@@ -1033,7 +1043,7 @@ export function compareDesigns(a: Design, b: Design, names: [string, string] = [
       `  Parts: ${effect.parts.before} -> ${effect.parts.after}`,
       `  Weight (${WEIGHT_COVERS}): ${lb.before.toFixed(1)} lb -> ${lb.after.toFixed(1)} lb${lb.before === lb.after ? " (same)" : ` (${lb.after > lb.before ? "+" : ""}${(lb.after - lb.before).toFixed(1)} lb)`}`,
       `  Overall: ${ow.before.text} -> ${ow.after.text}${ow.before.text === ow.after.text ? " (same)" : ""} (X x Y x Z)`,
-      `  Checks: ${check.before.toUpperCase()} -> ${check.after.toUpperCase()}${B.bad.length ? ` (${B.bad.map((c) => `${c.rule} ${c.name}`).join(", ")})` : ""}`,
+      `  Checks: ${check.before.toUpperCase()} -> ${check.after.toUpperCase()}${B.bad.length ? ` (${B.bad.map((c) => `${c.rule} ${c.name}`).join(", ")})` : ""}${B.solids.length ? ` (${solidsNotCheckedText(B.solids)}: ${B.solids.join(", ")})` : ""}`,
       "", "Cut list:",
       ...(cl.added.length + cl.removed.length + cl.changed.length === 0 ? ["  no line changes"] : []),
       ...cl.changed.map((c) => `  changed: ${changedText(c)}`),
@@ -1145,9 +1155,9 @@ function override(a: Args): Answer {
   const did = action === "add" ? `added an override on ${edit.part} (${name}): moved ${moveText(edit.move)} (X, Y, Z)` : `removed the override on ${edit.part} (${name})`;
   return {
     exit: c.bad.length || !backup.ok ? 1 : 0,
-    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, design: next, parts: c.b.parts.length, check: { result: c.result, failed: c.bad }, job, backup },
+    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, design: next, parts: c.b.parts.length, check: checkJSON(c), job, backup },
     text: [`Wrote ${out}`, `  ${label(next)}, from ${old.version}: ${did}. Why: ${w.why}`,
-      `  ${c.b.parts.length} parts, ${totalWeight(c.b.parts).toFixed(1)} lb (${WEIGHT_COVERS}). Checks ${checkSummary(c.checks, c.bad)}.`,
+      `  ${c.b.parts.length} parts, ${totalWeight(c.b.parts).toFixed(1)} lb (${WEIGHT_COVERS}). Checks ${checkSummary(c)}.`,
       ...(broken.length ? [`  FORCED past a failed check: ${names}. It is in the job record.`] : []),
       `  Recorded in the job record for "${job}", by ${w.by}: ${why}`, `  ${backupText(backup)}`].join("\n"),
   };

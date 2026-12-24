@@ -16,7 +16,7 @@ export interface Modelled extends History { volume: number; weightLb: number; me
 interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string }[] }
 const ASSEMBLY = "Modelled";
 // Folded meshes replace an existing drawn part; replayed solids own their own viewer ID.
-const isModelled = (part: Modelled) => part.mesh.id.startsWith("solid:");
+export const isModelled = (part: Modelled) => part.mesh.id.startsWith("solid:");
 const SOLIDS_BUSY_STATUS = 429; // CAD: HTTP status returned while the server is building another solid
 const SOLIDS_RETRY_LIMIT = 7; // CAD: cap on retries for one preview request
 const SOLIDS_RETRY_INITIAL_MS = 250; // CAD: first retry delay in milliseconds

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import { SCHEMA, type Design } from "@gerarden-cad/core";
+import { SCHEMA, sketchTools as T, type Design } from "@gerarden-cad/core";
 import { compareDesigns, run, saveVersion } from "../src/index.ts";
 import { recordDesign } from "@gerarden-cad/server/src/journal.ts";
 
@@ -221,5 +221,37 @@ test("ivaldi check names a step that is turned off, so nobody wonders where the 
     const r = await run(["check", file]);
     assert.equal(r.exit, 0, r.text);
     assert.match(r.text, /STEP.*Step "Spare Pad".*turned off/);
+  });
+});
+
+// PLAN.md step 2.8a: a solid has no check yet, so no answer says every check passes while a design has one.
+test("a design with a solid does not check as passing: check, compare, history and the text of a save name what is not checked", async () => {
+  await inTemp(async (dir) => {
+    const flat = { ...PAD, at: [0, 0, 0.1196] };
+    const sketch = T.rectangle(T.newSketch("S1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch;
+    Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 6 }, k7: { size: "l2", value: 4 } }); // fully sized, as a saved sketch is
+    const block = [sketch, { kind: "extrude", name: "Extrude 1", sketch: "S1", distance: 1 }];
+    const file = (name: string, drawn: unknown[]) => { const f = path.join(dir, name); fs.writeFileSync(f, JSON.stringify(scratch(drawn))); return f; };
+    const plain = await run(["check", file("plain.json", [flat])]);
+    assert.equal(plain.exit, 0);
+    assert.match(plain.text, /PASS: every check passes/);
+    assert.ok(!("notChecked" in plain.json));
+    for (const [name, drawn] of [["mixed.json", [flat, ...block]], ["alone.json", block]] as const) {
+      const r = await run(["check", file(name, [...drawn])]);
+      assert.equal(r.exit, 1, name);
+      assert.doesNotMatch(r.text, /every check passes/);
+      assert.match(r.text, /NOT ALL CHECKED: 1 solid not checked yet \(Extrude 1\)/);
+      assert.equal(r.json.result, "incomplete");
+      assert.deepEqual(r.json.notChecked, ["Extrude 1"]);
+    }
+    const off = await run(["check", file("off.json", [flat, block[0], { ...block[1], off: true }])]);
+    assert.equal(off.exit, 0, off.text);
+    // A failing check still reads as failing, with the solid named after it.
+    const loose = await run(["check", file("fails.json", [flat, { ...flat, name: "Second", at: [1, 1, 0.1196] }, ...block])]);
+    assert.match(loose.text, /FAIL: .*; 1 solid not checked yet \(Extrude 1\)/);
+    assert.equal(loose.json.result, "fail");
+    assert.match(compareDesigns(scratch([flat]), scratch([flat, ...block], "v2")).text, /Checks: PASS -> INCOMPLETE \(1 solid not checked yet: Extrude 1\)/);
+    const recorded = await run(["record", "design", file("record.json", [flat, ...block]), "--by", "Test", "--why", "solid"]);
+    assert.match(recorded.text, /Check: PASS, 1 parts, 1 solid not checked yet\./);
   });
 });

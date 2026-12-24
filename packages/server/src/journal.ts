@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { buildDesign, checkDesign, checkKept, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
+import { activeSolids, buildDesign, checkDesign, checkKept, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
 import { failed, runChecks } from "@gerarden-cad/geom";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -583,9 +583,9 @@ function checkRecord(input: unknown, by: string): Omit<Entry, "at" | "prev"> {
   let data: Record<string, unknown>;
   try {
     const b = buildDesign(input);
-    const checks = runChecks(b.parts, intentOf(b.design));
+    const checks = runChecks(b.parts, intentOf(b.design)), solids = activeSolids(b.design.drawn);
     const bad = failed(checks);
-    data = { sha256: hashOf(input), result: bad.length ? "fail" : "pass", parts: b.parts.length, notes: b.notes, checks, failed: bad };
+    data = { sha256: hashOf(input), result: bad.length ? "fail" : "pass", parts: b.parts.length, notes: b.notes, checks, failed: bad, ...(solids.length ? { notChecked: solids } : {}) };
   } catch (err) {
     if (!(err instanceof Refusal)) throw err;
     const [customer, job, item, version] = [text("customer"), text("job"), text("item"), text("version")];

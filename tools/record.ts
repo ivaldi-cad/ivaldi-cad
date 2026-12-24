@@ -7,7 +7,7 @@
 //        node tools/record.ts backup   (copies every job record to the company Drive; each entry is also copied as it is made)
 // Example: node tools/record.ts correction fixtures/beds/king.design.json --by Brandon --why "Footboard posts 1/8 short"
 import fs from "node:fs";
-import { Refusal, type Design } from "@gerarden-cad/core";
+import { Refusal, solidsNotCheckedText, type Design } from "@gerarden-cad/core";
 import { backupAll, backupDir, changeText, dataDir, history, jobName, recordChange, recordCheck, recordDesign, type Change, type Entry } from "../packages/server/src/journal.ts";
 
 const USAGE = 'Usage: node tools/record.ts <design|correction|customer-change|approval> <design.json> --by "Name" --why "..." [--set "<approval PDF file name>"]\n       node tools/record.ts history <job name | design.json>\n       node tools/record.ts backup';
@@ -38,7 +38,7 @@ function summary(e: Entry): string {
   const listed = changes.length ? `; ${changes.length} change${changes.length > 1 ? "s" : ""}: ${changes.slice(0, 3).map(changeText).join(", ")}${changes.length > 3 ? ", ..." : ""}` : "";
   switch (e.kind) {
     case "design": return `${"changes" in d ? "new version" : "first version"}${listed}`;
-    case "check": return d.result === "pass" ? `PASS, ${d.parts} parts, ${(d.checks as unknown[]).length} checks`
+    case "check": return d.result === "pass" ? `PASS, ${d.parts} parts, ${(d.checks as unknown[]).length} checks${d.notChecked ? `, ${solidsNotCheckedText(d.notChecked as string[])}` : ""}`
       : `FAIL: ${d.refusal ?? (d.failed as { rule: string; name: string }[]).map((c) => `${c.rule} ${c.name}`).join(", ")}`;
     case "output": return `${(d.files as unknown[]).length} files`;
     case "approval": return `${d.set ? `set "${d.set}"` : "approved"}${listed}`;
