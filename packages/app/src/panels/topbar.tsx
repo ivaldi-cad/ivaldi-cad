@@ -19,7 +19,7 @@ export function TopBar({ c }: { c: Ctx }) {
           const el = e.target as HTMLSelectElement, i = Number(el.value);
           if (i !== pick && mayLeave()) setPick(i); else el.value = String(pick);
         }}>
-          {designs.map((d, i) => <option value={i}>{d.name}</option>)}
+          {designs.map((d, i) => <option value={i} disabled={"cannotOpen" in d}>{d.name}</option>)}
         </select>
         <label class="open" title="Open a design file from this computer">Open<input type="file" accept=".json,application/json" onChange={(e) => { const i = e.target as HTMLInputElement; void openFile(i.files?.[0]); i.value = ""; }} /></label>
         {openErr && <span class="opened-error" role="alert">{openErr}</span>}
