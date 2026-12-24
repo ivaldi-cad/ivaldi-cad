@@ -1,6 +1,6 @@
 // WORKLIST C1: the solids of a design's extrude steps, for the 3D view. OpenCascade runs here, so the page sends the design
 // and gets back each modelled part as a mesh with its volume and weight. Nothing is read from or written to disk.
-import { buildAround, checkDesign, Refusal, rollBack, toWorld, v, walk } from "@gerarden-cad/core";
+import { buildAround, checkKept, Refusal, rollBack, toWorld, v, walk } from "@gerarden-cad/core";
 import { meshBox } from "@gerarden-cad/geom";
 
 interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string }[] }
@@ -13,7 +13,7 @@ const SCREEN_MESH = { tolerance: 0.005, angularTolerance: 0.2 }; // CAD: screen 
 export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promise<SolidsAnswer> {
   const brep = await import("@gerarden-cad/brep");
   const { stepWords } = await import("./timeline.ts");
-  const source = checkDesign(o.design);
+  const source = checkKept(o.design);
   const design = o.marker === undefined ? source : rollBack(source, Number(o.marker));
   let { drawn } = walk(design);
   // Keep preview sizing across rollback, with only active consumers at the marker driving the solve.
