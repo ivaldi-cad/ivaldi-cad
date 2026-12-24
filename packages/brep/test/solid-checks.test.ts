@@ -2,7 +2,8 @@
 // leaves the solid as it was. The cases of step 2.18 are in errors.e*.test.ts; these are the ones it had no test for.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
-import { initKernel, replay, volumeOf, type Feature, type PathStep, type PlaneSpec } from "../src/index.ts";
+import { getOC } from "replicad";
+import { initKernel, measure, replay, volumeOf, type Feature, type PathStep, type PlaneSpec } from "../src/index.ts";
 
 before(() => initKernel());
 
@@ -85,31 +86,68 @@ test("two round shapes that cross are not refused for the small error the modell
   assert.ok(Math.abs(steps[1]!.volume! - 651440.637871168) < 1e-6 * 651440, "the sweep's own figure, worked out without the modeller");
 });
 
-test("two solids that share steel, when the modeller cannot work with them, are never said to be apart", () => {
-  // Step 2.19's sweep: a disc 2 in across turned about X, and a rod 1 in across turned about a line along Y at z -1, across
-  // its rim. They share 0.2233 cu in, and the modeller sees it only one way round. Step 2.25 makes them build: 4.489056 joined.
-  const disc: Feature = { op: "revolve", plane: { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, -1, 0] }, region: { outer: { rect: [0, 0, 1, 1] } }, axis: { origin: [0, 0], dir: [1, 0] }, angle: 360, mode: "new" };
-  const rod = (mode: "join" | "cut" | "intersect"): Feature =>
-    ({ op: "revolve", plane: { origin: [0.5, 0, -1], x: [1, 0, 0], normal: [0, 0, 1] }, region: { outer: { rect: [0, -2, 0.5, 0] } }, axis: { origin: [0, 0], dir: [0, 1] }, angle: 360, mode });
-  refused(/\(revolve\): the new shape and the part share steel, but the modeller could not make one sound part of them\. Move one of them a little, or make them in another order\./, disc, rod("join"));
-  for (const mode of ["cut", "intersect"] as const) refused(/did not produce one valid solid of the expected volume/, disc, rod(mode));
-});
-
-// Found by step 2.25: a disc turned about X, and a rod turned about a line along Y. Refused or right, never wrong.
-const turned = (origin: [number, number, number], rect: [number, number, number, number], dir: [number, number], mode: "new" | "join" | "cut"): Feature =>
+// Step 2.25: a disc turned about X, and a rod turned about a line along Y. The modeller gets these wrong the first way.
+const turned = (origin: [number, number, number], rect: [number, number, number, number], dir: [number, number], mode: "new" | "join" | "cut" | "intersect"): Feature =>
   ({ op: "revolve", plane: { origin, x: [1, 0, 0], normal: dir[0] ? [0, -1, 0] : [0, 0, 1] }, region: { outer: { rect } }, axis: { origin: [0, 0], dir }, angle: 360, mode });
-function neverWrong(volume: number, ...list: Feature[]) {
-  const { body, steps } = replay(list), [before, last] = steps.slice(-2);
-  if (last!.status === "ok") return assert.ok(Math.abs(last!.volume! - volume) < 1e-4 * volume, `kept ${last!.volume}, worked by hand ${volume}`);
-  assert.match(last!.message!, /did not produce one valid solid of the expected volume|does not overlap the part it cuts|does not cut the target part/);
-  assert.equal(volumeOf(body!), before!.volume, "the solid before it stays");
+/** Built, and right to 1 part in a million of what was worked out without the modeller. */
+function right(volume: number, ...list: Feature[]) {
+  const last = replay(list).steps.at(-1)!;
+  assert.equal(last.status, "ok", last.message);
+  assert.ok(Math.abs(last.volume! - volume) < 1e-6 * volume, `${last.volume}, worked out ${volume}`);
 }
 
-test("a join that lost the part is never kept: an 8 in disc 1 in thick, and a 3/4 in rod 5 in long at its rim", () =>
-  neverWrong(52.243823, turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.625, 0, 4], [0, 0, 0.375, 5], [0, 1], "join")));
+test("a disc 2 in across and a rod 1 in across over its rim: join, cut and shared all come out right", () => {
+  const disc = turned([0, 0, 0], [0, 0, 1, 1], [1, 0], "new"), rod = (mode: "join" | "cut" | "intersect") => turned([0.5, 0, -1], [0, -2, 0.5, 0], [0, 1], mode);
+  right(4.489056, disc, rod("join"));
+  right(2.918259, disc, rod("cut"));
+  right(0.2233335, disc, rod("intersect"));
+});
 
-test("a cut that reaches outside the part is never kept: a 2 in disc 2 in thick, and a 2 in rod 1 in long", () =>
-  neverWrong(5.121686, turned([0, 0, 0], [0, 0, 2, 1], [1, 0], "new"), turned([1, 0, -1], [0, 0, 1, 1], [0, 1], "cut")));
+test("an 8 in disc 1 in thick joined with a 3/4 in rod 5 in long at its rim keeps both", () =>
+  right(52.243823, turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.625, 0, 4], [0, 0, 0.375, 5], [0, 1], "join")));
+
+test("a 2 in disc 2 in thick, cut by a 2 in rod 1 in long, loses only what they share", () =>
+  right(5.121686, turned([0, 0, 0], [0, 0, 2, 1], [1, 0], "new"), turned([1, 0, -1], [0, 0, 1, 1], [0, 1], "cut")));
+
+test("a disc and a rod that share 7.33 cu in are never said to be apart, whether they build or not", () => {
+  const disc = turned([0, 0, 0], [0, 0, 0.5, 4], [1, 0], "new"), rod = (mode: "join" | "cut" | "intersect") => turned([0, 0, 1], [0, -4, 1, 4], [0, 1], mode);
+  const shared = 7.328076, sizes = { join: 16 * Math.PI * 0.5 + 8 * Math.PI - shared, cut: 16 * Math.PI * 0.5 - shared, intersect: shared };
+  for (const mode of ["join", "cut", "intersect"] as const) {
+    const last = replay([disc, rod(mode)]).steps.at(-1)!;
+    if (last.status === "ok") assert.ok(Math.abs(last.volume! - sizes[mode]) < 1e-6 * sizes[mode], `${mode} ${last.volume}, worked out ${sizes[mode]}`);
+    else assert.doesNotMatch(last.message!, /does not (overlap|touch)/);
+  }
+});
+
+test("a thin disc 43 in across and a tube 11 in across through it join into one", () =>
+  right(1963.809283, turned([0, 21.4375, 22.65625], [0, 0, 0.0625, 21.4375], [1, 0], "new"), turned([0.21875, 0, 15.03125], [2.796875, -18.3125, 5.59375, 7.125], [0, 1], "join")));
+
+test("a volume with an edge that is not a line or a circle is measured finely", () => // the quick sum says 50.097687
+  right(50.097426, turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.5, 0, 4], [0, -4, 0.25, 4], [0, 1], "cut")));
+
+test("measuring a solid leaves nothing behind in the modeller, also when it throws", (t) => {
+  const oc = getOC(), box = replay([block(0, 0, 1, 1, 1)]).body!, rounds = replay([turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.5, 0, 4], [0, -4, 0.25, 4], [0, 1], "cut")]).body!;
+  const held: { isDeleted(): boolean }[] = [], keep = <T,>(made: T) => (held.push(made as never), made);
+  const { Current } = oc.TopExp_Explorer.prototype, { Edge } = oc.TopoDS;
+  t.mock.method(oc.TopExp_Explorer.prototype, "Current", function (this: InstanceType<typeof oc.TopExp_Explorer>) { return keep(Current.call(this)); });
+  const edge = t.mock.method(oc.TopoDS, "Edge", (shape: Parameters<typeof Edge>[0]) => keep(Edge.call(oc.TopoDS, shape)));
+  const left = () => held.filter((o) => !o.isDeleted()).length;
+  for (const solid of [box, rounds]) volumeOf(solid);
+  assert.ok(held.length > 24, "a box alone has 24 edges to look at, each one twice"); // CAD: 12 edges, on two faces each
+  assert.equal(left(), 0);
+  const init = t.mock.method(oc.BRepAdaptor_Curve.prototype, "Initialize", () => { throw new Error("synthetic"); });
+  assert.throws(() => volumeOf(box), /synthetic/);
+  init.mock.restore();
+  edge.mock.mockImplementation(() => { throw new Error("synthetic"); });
+  assert.throws(() => volumeOf(box), /synthetic/);
+  assert.equal(left(), 0);
+});
+
+test("two turned shapes that cross: the step, the measure and the parts list all give the right size", () => {
+  // A 6.5 in rod along X and one along Y, both 3.25 in radius, one 3.25 in lower: the quick sum says 79.727169.
+  const { body, steps } = replay([turned([0, 0, 0], [0, 0, 6.5, 3.25], [1, 0], "new"), turned([3.25, 0, -3.25], [0, -3.25, 3.25, 3.25], [0, 1], "intersect")]);
+  for (const volume of [steps[1]!.volume!, measure(body!).volume, volumeOf(body!)]) assert.ok(Math.abs(volume - 79.744181) < 1e-6, `${volume}, worked out 79.744181`);
+});
 
 // Found by the review of step 2.23: a hole as deep as a round bar, on the bar's lower edge, left it full and said done.
 const roundBar = (long: number): Feature => turned([0, 0, 0], [0, 0, long, 1], [1, 0], "new");
@@ -118,18 +156,19 @@ const drilled = (depth: number | "through", ...circles: [x: number, y: number, d
   ({ op: "drill", plane: front, depth, circles: circles.map(([x, y, d], k) => ({ id: `o${k + 1}`, x, y, d })) });
 const EACH = 2.322999; // cu in a 2 in hole takes there: this and the three below are added up without the modeller
 
-test("a drawn hole that cuts nothing never says done: one circle, circles apart, and circles that cross", () => {
-  neverWrong(2 * Math.PI - EACH, roundBar(2), drilled(2, [1, -1, 2]));
+test("a drawn hole that cuts nothing comes out right: one circle, circles apart, and circles that cross", () => {
+  right(2 * Math.PI - EACH, roundBar(2), drilled(2, [1, -1, 2]));
   built(2 * Math.PI - EACH, roundBar(2), drilled("through", [1, -1, 2]));
-  neverWrong(8 * Math.PI - 2 * EACH, roundBar(8), drilled(2, [1, -1, 2], [6, -1, 2]));
-  neverWrong(8 * Math.PI - EACH, roundBar(8), drilled(2, [4, -1, 1], [4, -1, 2])); // they cross, so they are cut one by one
+  right(8 * Math.PI - 2 * EACH, roundBar(8), drilled(2, [1, -1, 2], [6, -1, 2]));
+  right(8 * Math.PI - EACH, roundBar(8), drilled(2, [4, -1, 1], [4, -1, 2])); // they cross, so they are cut one by one
 });
 
-test("a plain hole, a counterbore and a countersink on that edge are right or refused", () => {
+test("a plain hole and a countersink on that edge are right; a counterbore is refused there and right a hair above it", () => {
   const hole = (more: object): Feature => ({ op: "hole", plane: front, x: 1, y: -1, d: 1, depth: 2, ...more });
-  neverWrong(2 * Math.PI - 0.446667, roundBar(2), hole({}));
-  neverWrong(2 * Math.PI - 1.384833, roundBar(2), hole({ bore: { d: 2, depth: 1 } }));
-  neverWrong(2 * Math.PI - 0.561342, roundBar(2), hole({ sink: { d: 2, angle: 90 } }));
+  right(2 * Math.PI - 0.446667, roundBar(2), hole({}));
+  refused(/no sound shared piece was found between the hole and the part/, roundBar(2), hole({ bore: { d: 2, depth: 1 } }));
+  built(2 * Math.PI - 1.384833, roundBar(2), hole({ y: -0.99999, bore: { d: 2, depth: 1 } }));
+  right(2 * Math.PI - 0.561342, roundBar(2), hole({ sink: { d: 2, angle: 90 } }));
 });
 
 test("a row and a mirrored pair of drawn holes take out just what they should", () => {
