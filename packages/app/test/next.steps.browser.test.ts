@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "playwright";
 import { readSize } from "../src/next/size.ts";
-import { block, box, done, drag, errors, middle, near, open, openFile, pane, person, plate, sides, size, SIZES, tidy, use } from "./next.page.ts";
+import { block, box, done, drag, errors, frames, middle, near, open, openFile, pane, person, plate, sides, size, SIZES, tidy, use, word } from "./next.page.ts";
 
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
 const step = (p: Page, name: string) => p.locator(`.rule [data-step="${name}"]`);
@@ -337,5 +337,40 @@ for (const view of SIZES) test(`the whole job at ${view.width} x ${view.height}:
   for (const f of [...dxf, ...pdf]) assert.ok(fs.statSync(path.join(process.env.IVALDI_DATA!, dir, f)).size > 0, f);
   await p.getByRole("button", { name: "Model", exact: true }).click();
   await p.locator(".tools").first().waitFor();
+  await who.close();
+});
+
+test("a size that is refused says why until something else is said, also when the answer to the size before it comes later (step S12)", async () => {
+  const who = await person(), p = await open(who), about = /"about 2" is not a size here/;
+  await start(p, "Quick sizes", block("Plate", 6, 4, 1));
+  await use(p, "plane");
+  await p.getByRole("button", { name: "Draw on the ground plane" }).press("Enter");
+  await p.locator(".tools.drawing").waitFor();
+  await p.keyboard.press("c");
+  await size(p, "Centre X").fill("20"); await size(p, "Centre Y").fill("2"); await p.keyboard.press("Enter");
+  await size(p, "Across").fill("3/4"); await p.keyboard.press("Enter");
+  await p.keyboard.press("Escape");
+  await size(p, "Place X").waitFor();
+  /** One size is kept, the next is refused, and only then the solver answers the first: as it would, or with this. */
+  const late = async (x: string, answer?: object) => {
+    let go!: () => void; const seen = new Promise<void>((r) => { go = r; });
+    await p.route("**/api/solve", async (r) => { const got = await r.fetch(); await seen; await r.fulfill(answer ? { json: answer } : { response: got }); }, { times: 1 });
+    const answered = p.waitForResponse("**/api/solve");
+    await size(p, "Place X").fill(x); await p.keyboard.press("Enter");
+    await size(p, "Across").fill("about 2"); await p.keyboard.press("Enter");
+    await says(p, about);
+    go();
+    await (await answered).finished();
+    await frames(p);
+  };
+  await late("4.5");
+  assert.match((await word(p))!, about, "the answer wipes nothing that was said since");
+  assert.equal(await size(p, "Place X").inputValue(), "4-1/2");
+  // The solver refuses the first one: both are said, so neither size is changed back or left red without a word.
+  await late("7", { ok: false, refusal: "It cannot be there." });
+  assert.match((await word(p))!, /"about 2" is not a size here.*It cannot be there\./);
+  assert.equal(await size(p, "Place X").inputValue(), "4-1/2", "taken back");
+  await size(p, "Across").fill("1/2"); await p.keyboard.press("Enter");
+  await p.locator(".nx .word").filter({ hasNotText: about }).waitFor();
   await who.close();
 });
