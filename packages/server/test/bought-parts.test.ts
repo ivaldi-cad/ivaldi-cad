@@ -76,7 +76,7 @@ test("the bodies of one bought part are never tried against each other, and what
   assert.deepEqual(beside.says(OVERLAP).map((s) => s.replace(/x Caster 2|2 x Caster/, "and the other")), ["FAIL", "Caster and the other (they share 8.00000 in3)"]);
 });
 
-test("a bad surface in a supplier's file reads as not checked, with the reason, and never as a pass", async () => {
+test("E04: a bad surface in a supplier's file reads as not checked, with the reason, and never as a pass", async () => {
   const part = await bought("Caster", [{ shape: open(block(0, 0, 0, 4, 4, 2), "solid") }], { material: "steel" });
   const d = design([part, plate("Shelf", 0, 2.25), ...bar("Post", [2, 2, 2.25], 3, 1)]), { solids, row, checks } = await look(d);
   assert.equal(solids.find((s) => s.name === "Caster")!.notChecked, "its surface is open");
@@ -149,6 +149,30 @@ test("a design moved to a computer without the kept copy, or with a changed one,
   assert.throws(() => boughtShapes(part, read), /the kept copy of "wheel\.step" is not on this computer/);
   fs.writeFileSync(file, copy);
   assert.equal((await command("check", d)).json.result, "pass");
+});
+
+test("E35: 1005 faces in one body, or 15 s of checking, and a bought part is left out of the checks by name instead of holding the program up", async (t) => {
+  // A comb with 500 teeth, each a flat and a slope, is quick to make and slow to try against anything.
+  const teeth = Array.from({ length: 500 }, (_, i): [number, number][] => [[i / 50, 0], [(i + 0.5) / 50, 0.01]]).flat();
+  const comb = runFeatures([{ op: "extrude", plane: UP, region: { outer: { polygon: [...teeth, [10, 0], [10, 2], [0, 2]] } }, depth: 1, mode: "new" }]);
+  assert.equal(comb.faces.length, 1005);
+  const part = await bought("Comb", [{ shape: comb }]), shelf = plate("Shelf", 0, 1.25), post = bar("Post", [2, 1, 1], 3, 1);
+  const many = await look(design([part, shelf, ...post]));
+  assert.deepEqual(many.solids.map((s) => s.notChecked).sort(), ["trying it against Comb takes too long: Comb has 1005 faces, and the most is 1000", "trying it against Post takes too long: it has 1005 faces, and the most is 1000"]);
+  assert.equal((await look(design([{ ...part, at: [0, 20, 0] }, shelf]))).solids[0]!.notChecked, undefined, "far from everything there is nothing to try it against");
+
+  // The clock jumps 16 s on between two looks at it: what was not tried yet is named, and asked again it goes on from there.
+  const two = await bought("Caster", [{ shape: block(0, 0, 0, 4, 4, 2) }]), d = design([two, plate("Left", 0, 2.25, 2), plate("Right", 2, 2.25, 2)]);
+  const { now } = performance;
+  let looks = 0;
+  const clock = t.mock.method(performance, "now", () => now.call(performance) + (looks++ > 1 ? 16_000 : 0));
+  const slow = await look(d);
+  assert.equal(slow.solids[0]!.notChecked, "there was no time to try it against Right 2 x 4: the checks stop at 15 s");
+  assert.match(slow.row(FLOATS).measured, /1 solid not checked yet \(Caster\)/);
+  looks = 0;
+  const again = await look(d);
+  assert.deepEqual([again.solids[0]!.notChecked, again.says(FLOATS)], [undefined, ["PASS"]]);
+  clock.mock.restore();
 });
 
 test("saved, the first file deleted, and opened again by another run of the program: the same part, to 0.001 in and by formula", async () => {

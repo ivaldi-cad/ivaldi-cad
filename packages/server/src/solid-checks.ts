@@ -146,8 +146,8 @@ function folded(p: SheetPart): Shape3D {
 const boxShape = ([x0, x1, y0, y1, z0, z1]: Box): Shape3D =>
   brep.runFeatures([{ op: "extrude", plane: { origin: [0, 0, z0], x: [1, 0, 0], normal: [0, 0, 1] }, region: { outer: { rect: [x0, y0, x1, y1] } }, depth: z1 - z0, mode: "new" }]);
 
-/** Another part as the check meets it: where it may be, and its bodies, made only when something is near. key: the same key is the same shape. */
-interface Other { id: string; name: string; board: boolean; box: readonly number[]; bodies: { key: string; make: () => Shape3D }[] }
+/** Another part as the check meets it: where it may be, and its bodies, made only when something is near. key: the same key is the same shape. faces: how many a body of a bought part has. */
+interface Other { id: string; name: string; board: boolean; box: readonly number[]; bodies: { key: string; make: () => Shape3D }[]; faces?: number }
 function others(parts: readonly Part[]): Other[] {
   return parts.flatMap((p): Other[] => {
     const { id, name } = p;
@@ -163,16 +163,29 @@ function others(parts: readonly Part[]): Other[] {
  * bought: one body of a bought part, whose bodies all have its name, and what is wrong with the part's surface. Its file was looked at as it was read. */
 export interface Modelled { name: string; key: string; shape: Shape3D; left?: string | undefined; bought?: { bad?: string | undefined } }
 
+/**
+ * The most the checks do for bought parts, whose files nobody drew to be quick: a body of 1500 faces took 31 s against one plate, one of 500 took 6 s.
+ * shortcut: the modeller cannot be stopped inside a pair, so these are looked at between pairs; raise them once the checks run on a thread of their own.
+ */
+const BOUGHT_MOST = { faces: 1000, seconds: 15 }; // CAD: from timing them, docs/steps/2.4a.md
+
 /** Every solid against every part and every other solid. The parts that hold no solid are the business of analyse() in geom. */
 export function checkSolids(solids: readonly Modelled[], parts: readonly Part[]): Map<string, SolidCheck> {
   const found = new Map<string, SolidCheck>();
   const beside = others(parts);
-  const each = solids.map((s): Other => ({ id: solidId(s.name), name: s.name, board: false, box: brep.boxOf(s.shape), bodies: [{ key: s.key, make: () => s.shape }] }));
+  const each = solids.map((s): Other => ({ id: solidId(s.name), name: s.name, board: false, box: brep.boxOf(s.shape), bodies: [{ key: s.key, make: () => s.shape }], ...(s.bought ? { faces: s.shape.faces.length } : {}) }));
   const sound = solids.map((s) => { if (s.bought) return s.bought.bad; try { return unsound(s.shape); } catch { return "its surface cannot be read"; } });
   const all = new Map(solids.map((s) => [s.name, new Map<string, SolidMeet>()]));
   solids.forEach((s, i) => found.set(s.name, { meets: [], ...(sound[i] ? { bad: sound[i], why: sound[i] } : s.left !== undefined ? { why: s.left } : {}) }));
   const tooNear = (name: string, other: string, depth: number) => { const c = found.get(name)!; c.near = true; c.why ??= `it goes into ${other} by about ${depth.toFixed(5)} in, too near the limit of ${PENETRATION_IN} to tell`; }; // CAD: decimals shown
   const unsure = (name: string, other: string) => { const c = found.get(name)!; c.why ??= `the modeller cannot tell how it meets ${other}`; };
+  const began = performance.now();
+  /** Why a pair with a bought part in it is not tried, as said of x. */
+  const tooSlow = (x: Other, y: Other): string | undefined => {
+    const big = [x, y].find((o) => (o.faces ?? 0) > BOUGHT_MOST.faces);
+    if (big) return `trying it against ${y.name} takes too long: ${big === x ? "it" : big.name} has ${big.faces} faces, and the most is ${BOUGHT_MOST.faces}`;
+    return (x.faces ?? y.faces) !== undefined && performance.now() - began > BOUGHT_MOST.seconds * 1000 ? `there was no time to try it against ${y.name}: the checks stop at ${BOUGHT_MOST.seconds} s` : undefined; // CAD: milliseconds
+  };
   solids.forEach((s, i) => {
     const a = each[i]!, meets = all.get(s.name)!;
     if (sound[i]) { for (const b of each.slice(i + 1)) if (near(a.box, b.box, TOUCH_IN)) unsure(b.name, s.name); return; }
@@ -181,7 +194,9 @@ export function checkSolids(solids: readonly Modelled[], parts: readonly Part[])
       const other = b.id.startsWith("solid:") ? b.name : undefined;
       if (other !== undefined && found.get(other)!.bad) { unsure(s.name, other); continue; }
       for (const body of b.bodies) {
-        const m = kept(pairs, `${a.bodies[0]!.key}|${body.key}`, () => {
+        const pair = `${a.bodies[0]!.key}|${body.key}`, slow = pairs.has(pair) ? undefined : tooSlow(a, b);
+        if (slow) { found.get(s.name)!.why ??= slow; if (other !== undefined) found.get(other)!.why ??= tooSlow(b, a); continue; }
+        const m = kept(pairs, pair, () => {
           try {
             const shape = other === undefined ? kept(shapes, body.key, body.make) : body.make(), met = meeting(s.shape, shape);
             return met && { ...met, bears: b.board && met.gap <= TOUCH_IN && bearsOn(shape, s.shape, met.gap) };
