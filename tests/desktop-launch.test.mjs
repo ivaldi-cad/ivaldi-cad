@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -10,6 +10,36 @@ import { promisify } from "node:util";
 import { SCHEMA } from "@gerarden-cad/core";
 import { launch } from "../packages/desktop/launch.mjs";
 import { jobName, journalFile, recordDesign } from "../packages/server/src/journal.ts";
+
+// The desktop program records each port it serves in the Windows profile (%LOCALAPPDATA%\IvaldiCAD-Desktop), so these tests
+// get a profile of their own in a temporary folder. Windows finds the local app data folder through USERPROFILE but not the
+// profile itself, so that one line of the permission check reads the variable; the rest of the check runs as written.
+// NODE_OPTIONS carries both into every copy the tests start.
+if (process.platform === "win32") {
+  const profile = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "ivaldi-profile-"));
+  after(() => fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 }));
+  process.env.USERPROFILE = profile;
+  process.env.LOCALAPPDATA = path.join(profile, "AppData", "Local");
+  fs.mkdirSync(process.env.LOCALAPPDATA, { recursive: true });
+  const preload = `data:text/javascript,${encodeURIComponent(`
+    import cp from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    for (const method of ["spawn", "execFileSync"]) {
+      const original = cp[method];
+      cp[method] = (file, args, ...rest) => {
+        const i = Array.isArray(args) ? args.indexOf("-EncodedCommand") : -1;
+        if (i >= 0) {
+          const script = Buffer.from(args[i + 1], "base64").toString("utf16le")
+            .replace("$profile = [Environment]::GetFolderPath('UserProfile')", "$profile = $env:USERPROFILE");
+          args = args.with(i + 1, Buffer.from(script, "utf16le").toString("base64"));
+        }
+        return original(file, args, ...rest);
+      };
+    }
+    syncBuiltinESMExports();`)}`;
+  process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --import=${preload}`.trim();
+  await import(preload);
+}
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-launch-"));
@@ -58,6 +88,16 @@ const elsewhere = (port, data, backup, before = "") => [process.execPath, ["--in
   catch (error) { console.error(error.message); process.exitCode = 1; }`], {
   env: { ...process.env, IVALDI_DATA: data, IVALDI_BACKUP: backup, QA_LAUNCH: new URL("../packages/desktop/launch.mjs", import.meta.url).href },
 }];
+
+test("the launcher's record of its port is written in the tests' own folder, not in this computer's profile", async t => {
+  if (process.platform !== "win32") return;
+  const inside = path.relative(fs.realpathSync.native(os.tmpdir()), process.env.LOCALAPPDATA);
+  assert.ok(!inside.startsWith("..") && !path.isAbsolute(inside), "LOCALAPPDATA is this computer's own, not a temporary folder");
+  const { folder, open, use } = fixture(t);
+  use(folder("Data"));
+  const port = portOf(await open());
+  assert.ok(fs.statSync(path.join(process.env.LOCALAPPDATA, "IvaldiCAD-Desktop", String(port))).isFile());
+});
 
 test("same-listener reuse requires verified data and backup, and accepts safe aliases", async t => {
   const { root, folder, open, use } = fixture(t);
