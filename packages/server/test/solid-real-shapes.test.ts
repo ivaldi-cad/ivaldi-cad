@@ -93,7 +93,7 @@ test("a body with no two sides alike is not taken for round: it stays its box, n
 const HUTCH = { W: 92, D: 23, H: 48, standing: true, side_panels: "wood", back: "closed", dividers: false, shelves: [16.5598, 31.0598],
   bays: [19, 19, 19, 19].map((w, i) => ({ w, door: { hinge: i % 2 ? "R" : "L", boxes: [{ fill: "glass", h: 42 }] } })) };
 /** A sketched and sized rectangle, w x d, its low corner at `at`; hole: a circle that wide in its middle. */
-function sized(name: string, at: Vec3, w: number, d: number, hole = 0) {
+function sized(name: string, at: [number, number, number], w: number, d: number, hole = 0) {
   let { sketch } = T.rectangle(T.newSketch(`${name} end`, "top", at), [0, 0], [w, d]);
   Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: w }, k7: { size: "l2", value: d } });
   if (hole) {
@@ -144,7 +144,7 @@ test("a block 0.5 in into a flange that runs from 2 to 3 in along an edge is a c
 });
 
 test("the same block clear of the flange passes, and so does one beside the part of the edge that has none", async () => {
-  for (const stop of [[1.5, 2.5, -1, 0], [5, 6, -0.5, 0.5]] as const) {
+  for (const stop of [[1.5, 2.5, -1, 0], [5, 6, -0.5, 0.5]] as [number, number, number, number][]) {
     const { row, solids } = await beside(...stop);
     assert.equal(solids.find((s) => s.name === "Stop")!.notChecked, undefined, `${stop}`);
     assert.equal(row.state, "PASS", `${stop}: ${row.parts?.join()}`);
