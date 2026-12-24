@@ -1,5 +1,5 @@
 // Run by smoke-update.ps1 with an installed version's own Node, as the new Windows user:
-//   node.exe smoke-update.mjs <phase> <address the firewall must block> <launcher> [<the test copy's launcher>]
+//   node.exe smoke-update.mjs <phase> <address the firewall must block> <launcher> <its port> <its data folder> [<the test copy's launcher>]
 // set     saves a design and changes the settings on screen
 // check   every setting is as it was left, and every saved design opens
 // more    the same, then saves a second version and makes its shop files, all on screen
@@ -12,8 +12,7 @@ import path from "node:path";
 import { chromium } from "playwright";
 import { EDGE, nodeIsBlocked, start } from "./smoke-app.mjs";
 
-const [phase, blocked, launcher, testLauncher] = process.argv.slice(2);
-const dataOf = (name) => path.join(process.env.LOCALAPPDATA, name, "data");
+const [phase, blocked, launcher, port, data, testLauncher] = process.argv.slice(2);
 await nodeIsBlocked(blocked);
 
 if (phase === "broken") {
@@ -24,9 +23,9 @@ if (phase === "broken") {
 
 const edge = await chromium.launchPersistentContext(path.join(import.meta.dirname, "edge"), { ...EDGE, serviceWorkers: "block", viewport: { width: 1400, height: 900 } });
 
-/** Opens the copy on its own port, from its own .env, and gives its page to `use`. */
-async function open(copy, use) {
-  const running = start(copy);
+/** Opens the copy on its own port, from its own .env, and gives its page to `use`. `outside` is a PORT set for the whole computer. */
+async function open(copy, use, outside) {
+  const running = start(copy, outside);
   try {
     const { url, reopened } = await running.said;
     assert.equal(reopened, false);
@@ -53,7 +52,7 @@ async function save(page, version, fields) {
 }
 
 async function settingsAreKept(page, url) {
-  assert.equal(new URL(url).port, "5999", "the port in the person's .env");
+  assert.equal(new URL(url).port, port, "the port in the person's .env");
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
   await parameters(page);
   assert.equal(await page.getByLabel("Your name", { exact: true }).inputValue(), "Installer test");
@@ -65,7 +64,7 @@ async function settingsAreKept(page, url) {
 
 /** Opens every saved design by its name. One a newer version saved is named, with why it does not open, and left alone. */
 async function everyDesignOpens(page) {
-  const designs = path.join(dataOf("Ivaldi CAD"), "designs");
+  const designs = path.join(data, "designs");
   const files = fs.readdirSync(designs, { recursive: true }).filter((file) => file.endsWith(".json")).map((file) => JSON.parse(fs.readFileSync(path.join(designs, file), "utf8")));
   const select = page.getByLabel("Design", { exact: true });
   for (const design of files) {
@@ -98,7 +97,7 @@ try {
   if (phase === "beside") {
     await open(launcher, async (page, url) => {
       await open(testLauncher, async (copy, testUrl) => {
-        assert.equal(new URL(url).port, "5999");
+        assert.equal(new URL(url).port, port);
         assert.equal(new URL(testUrl).port, "5179");
         assert.match(await copy.title(), /TEST COPY/);
         // Really on the screen, in red, with the whole app above it.
@@ -113,13 +112,13 @@ try {
         await parameters(copy);
         await copy.getByLabel("Size", { exact: true }).selectOption("queen");
         await save(copy, "v1", { Customer: "Test copy", Job: "Smoke", Item: "Test bed", "Your name": "Tester", Why: "Only in the test copy" });
-        assert.ok(fs.existsSync(path.join(dataOf("Ivaldi CAD Test"), "designs", "Test copy", "Smoke", "Test bed v1.json")));
+        assert.ok(fs.existsSync(path.join(process.env.LOCALAPPDATA, "Ivaldi CAD Test", "data", "designs", "Test copy", "Smoke", "Test bed v1.json")));
         await page.reload();
         await page.locator(".badge").waitFor();
         assert.equal(await page.getByLabel("Design", { exact: true }).locator("option", { hasText: "Test bed" }).count(), 0);
         await settingsAreKept(page, url);
-        console.log(`Both open at once: ${url} and ${testUrl}, the second named as the test copy.`);
-      });
+        console.log(`Both open at once: ${url} and ${testUrl}, the second named as the test copy, with PORT=5178 set for the whole computer.`);
+      }, 5178);
     });
   }
   if (phase === "check" || phase === "set") await open(launcher, async (page, url) => { await settingsAreKept(page, url); await everyDesignOpens(page); });
@@ -137,7 +136,7 @@ try {
       await shop.getByRole("button", { name: "Make them" }).click();
       await shop.locator(".made, .refusal").waitFor({ timeout: 120000 });
       assert.equal(await shop.locator(".refusal").count(), 0, await shop.innerText());
-      const made = fs.readdirSync(path.join(dataOf("Ivaldi CAD"), "shop"), { recursive: true });
+      const made = fs.readdirSync(path.join(data, "shop"), { recursive: true });
       for (const kind of [/\.pdf$/, /\.dxf$/, /\.csv$/, /\.step$/]) assert.ok(made.some((file) => kind.test(file)), `No ${kind} in ${made.join(", ")}`);
       console.log(`Made ${made.length} shop files with no network.`);
     });

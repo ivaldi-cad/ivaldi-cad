@@ -2,9 +2,14 @@
 # smoke test that every installer goes through.
 function Assert-True($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
 
+# One at a time: two users tested beside each other change the same folder's list, and one would lose its line.
 function Invoke-Acl([string[]]$Arguments) {
-    & icacls.exe @Arguments | Out-Null
-    Assert-True ($LASTEXITCODE -eq 0) "icacls failed ($LASTEXITCODE): $Arguments"
+    $turn = [Threading.Mutex]::new($false, "ivaldi-acl")
+    $turn.WaitOne() | Out-Null
+    try {
+        & icacls.exe @Arguments | Out-Null
+        Assert-True ($LASTEXITCODE -eq 0) "icacls failed ($LASTEXITCODE): $Arguments"
+    } finally { $turn.ReleaseMutex(); $turn.Dispose() }
 }
 
 function New-TestUser([string]$Name) {
@@ -59,21 +64,24 @@ function Assert-NewUser([string]$ExpectedSid, [string]$Blocked) {
     $local
 }
 
-function Invoke-Setup([string]$Program, [string]$Log) {
-    $arguments = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/LOG="{0}"' -f (Join-Path $PSScriptRoot $Log))
+function Invoke-Setup([string]$Program, [string]$Log, [string]$Folder, [int]$Ends = 0) {
+    $arguments = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", ('/LOG="{0}"' -f (Join-Path $PSScriptRoot $Log)))
+    if ($Folder) { $arguments += '/DIR="{0}"' -f $Folder }
     $process = Start-Process -FilePath $Program -ArgumentList $arguments -Wait -PassThru
-    Assert-True ($process.ExitCode -eq 0) "$Program stopped with $($process.ExitCode)"
+    Assert-True ($process.ExitCode -eq $Ends) "$Program stopped with $($process.ExitCode), not $Ends"
 }
-# Every file under the data folder and what is in it.
-function Get-Saved([string]$data) {
+# Every file under these folders and what is in it.
+function Get-Saved([string[]]$data) {
+    # Not Get-FileHash, which needs half a minute for the thousands of files of a whole program folder.
+    $sha = [Security.Cryptography.SHA256]::Create()
     @(Get-ChildItem -LiteralPath $data -File -Recurse | Sort-Object FullName |
-        ForEach-Object { "$((Get-FileHash -LiteralPath $_.FullName).Hash) $($_.FullName)" }) -join "`n"
+        ForEach-Object { "$([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($_.FullName)))) $($_.FullName)" }) -join "`n"
 }
 
 # The folder of the version the shortcut opens: before step 4.6 that was the program folder itself.
 function Get-Version([string]$app) {
     $door = Get-Content -Raw -LiteralPath (Join-Path $app "packages\desktop\Ivaldi CAD.cmd")
-    if ($door -match "\\v\\([0-9a-f]{8})\\") { Join-Path $app "v\$($Matches[1])" } else { $app }
+    if ($door -match "%~dp0\.\.\\\.\.\\v\\([0-9a-f]{8})\\") { Join-Path $app "v\$($Matches[1])" } else { $app }
 }
 
 # Run on the runner itself, which can reach this address, so a refusal in the new user's session is the firewall's doing.
@@ -87,7 +95,7 @@ function Get-BlockedAddress {
 }
 
 # Runs $Script as a new user with no Node and no network, in a folder that holds $Files and Playwright.
-function Test-NewUser([string]$Name, [string]$Script, [string[]]$Files, [string]$Blocked, [int]$Minutes = 5) {
+function Test-NewUser([string]$Name, [string]$Script, [string[]]$Files, [string]$Blocked, [int]$Minutes = 5, [string]$More) {
     "::group::New user $Name"
     $stage = Join-Path $env:PUBLIC $Name
     $user = $null
@@ -113,7 +121,7 @@ function Test-NewUser([string]$Name, [string]$Script, [string[]]$Files, [string]
         New-NetFirewallRule -DisplayName $Name -Direction Outbound -Action Block -Profile Any -LocalUser "D:(A;;CC;;;$sid)" `
             -RemoteAddress "0.0.0.0-126.255.255.255","128.0.0.0-255.255.255.255","::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff" | Out-Null
 
-        $run = Invoke-AsUser $user $stage ('-File "{0}" -ExpectedSid {1} -Blocked {2}' -f (Join-Path $stage (Split-Path -Leaf $Script)), $sid, $Blocked) $Minutes
+        $run = Invoke-AsUser $user $stage ('-File "{0}" -ExpectedSid {1} -Blocked {2}' -f (Join-Path $stage (Split-Path -Leaf $Script)), $sid, $Blocked + " $More") $Minutes
         $run.Output
         if (-not $run.Ok -or $run.Output -notmatch "(?m)^PASSED\r?$") {
             Get-ChildItem -LiteralPath $stage -Filter "*.log" | ForEach-Object { "--- $($_.Name)"; Get-Content -LiteralPath $_.FullName -Tail 30 }

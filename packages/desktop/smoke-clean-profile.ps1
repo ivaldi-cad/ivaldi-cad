@@ -40,7 +40,7 @@ if ($ExpectedSid) {
 
     Invoke-Setup $Installer "install-again.log"
     Assert-True ((Get-Saved $data) -ceq $before) "Installing again changed the saved files"
-    Assert-True (-not (Test-Path -LiteralPath (Join-Path $app "packages\desktop\Last version.cmd"))) "The same version again was taken for an update"
+    Assert-True ((Get-Content -Raw -LiteralPath (Join-Path $app "packages\desktop\Ivaldi CAD.cmd")) -match "rem before: none\r\n") "The same version again was taken for an update"
     "Installed a second time; every saved file is the same."
     Invoke-App "find"
 
