@@ -63,7 +63,7 @@ function sweep(template: string, build: (p: Record<string, unknown>) => Build, m
 // ---- modelled solids (step 2.19)
 
 let state = SEED;
-const rnd = () => ((state = (state * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+const rnd = () => ((state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff) / 2 ** 31); // imul: a plain multiply drops digits and soon repeats
 const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!;
 const chance = (p: number) => rnd() < p;
 const snap = (x: number) => Math.round(x * 16) / 16;
@@ -230,10 +230,16 @@ const LIMIT = 1e-6; // CAD: share of the change
 const ROUNDS = 1e-4; // CAD: share of the change where two rounds cross and the result has a curved face
 const NOISE = 5e-11; // CAD: share of the biggest solid, for rounding in a measured volume (2e-11 is the most seen in 15,000)
 let worst = 0;
-async function sweepSolids(kind: string, make: () => Case) {
+/** N cases of one kind. The same few over and over prove little, so it stops the run when more than 1 in 100 are repeats. */
+function varied(kind: string, make: () => Case): [string, Case[]] {
+  const cases = Array.from({ length: N }, make), different = new Set(cases.map((c) => JSON.stringify(c.drawn))).size;
+  if (different < 0.99 * N) throw new Error(`Only ${different} of the ${N} ${kind} solids are different, so this sweep would prove little. Fix the random numbers.`);
+  return [kind, cases];
+}
+async function sweepSolids(kind: string, cases: Case[]) {
   counts[kind] = { pass: 0, refused: 0, problem: 0, known: 0, ms: 0 };
-  for (let i = 0; i < N; i++) {
-    const c = make(), size = JSON.stringify(c.drawn).length, t0 = performance.now();
+  for (const c of cases) {
+    const size = JSON.stringify(c.drawn).length, t0 = performance.now();
     const wrong = (key: string, what: string) => note(kind, key, what, { drawn: c.drawn }, size);
     const look = (key: string, what: string) => {
       const k = `${kind} | ${key}`, had = looks.get(k), n = (had?.n ?? 0) + 1;
@@ -277,6 +283,7 @@ function aBarCase(): Record<string, unknown> {
 
 const many = (f: () => Record<string, unknown>) => () => Array.from({ length: N }, f);
 const t0 = performance.now();
+const solids = [varied("extruded", extruded), varied("revolved", revolved), ...(["join", "cut", "intersect"] as const).map((op) => varied(`combine ${op}`, combined(op)))];
 sweep(consoleCase.ID, consoleCase.build, many(aCase));
 sweep(bedPicket.ID, bedPicket.build, many(aPicket));
 sweep(bedPlatform.ID, bedPlatform.build, many(aPlatform));
@@ -285,9 +292,7 @@ sweep(tableLeg.ID, tableLeg.build, many(aLegTable));
 sweep(cabinet.ID, cabinet.build, many(aCase));
 sweep(bar.ID, bar.build, many(aBarCase));
 await initKernel();
-await sweepSolids("extruded", extruded);
-await sweepSolids("revolved", revolved);
-for (const op of ["join", "cut", "intersect"] as const) await sweepSolids(`combine ${op}`, combined(op));
+for (const [kind, cases] of solids) await sweepSolids(kind, cases);
 
 console.log(`SWEEP seed ${SEED}, ${N} per template and kind of solid, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
 for (const [t, c] of Object.entries(counts)) {
