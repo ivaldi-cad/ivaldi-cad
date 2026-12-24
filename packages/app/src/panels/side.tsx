@@ -156,7 +156,7 @@ export function Side({ c }: { c: Ctx }) {
             </tbody></table>
           )}
           {model && tab === "cut" && <Cut cut={model.cut} hover={hover} selected={selected} />}
-          {model && tab === "checks" && <Checks checks={model.checks} hasFlangedPlate={model.parts.some((p) => p.shape === "sheet" && !!p.sheetMetal)} />}
+          {model && tab === "checks" && <Checks checks={model.checks} solids={c.unchecked} hasFlangedPlate={model.parts.some((p) => p.shape === "sheet" && !!p.sheetMetal)} />}
         </aside>
   );
 }

@@ -4,14 +4,14 @@
 // filled on the view sheets and WEIGHT on all (DECISIONS 2026-12-08, Q4). Every
 // sheet carries the small Ivaldi CAD by Ergane Group mark (mark.ts); the approval set does not.
 import PDFDocument from "pdfkit";
-import { buildDesign, cutList, isFromSketch, platesOf, Refusal, type Design, type Part } from "@gerarden-cad/core";
+import { activeSolids, buildDesign, cutList, isFromSketch, nothingToMake, platesOf, Refusal, solidsNotInText, type Design, type Part } from "@gerarden-cad/core";
 import { initKernel, solids, type Built } from "@gerarden-cad/brep";
 import { exportName } from "@gerarden-cad/shop";
 import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
 import { bedNotes, boardsSheet, drawViewSheet, sideSheet, type ViewSheet } from "./beds.ts";
 import { caseFrontSheet, barFrontSheet, caseNotes, caseShapes, caseSideBackSheet } from "./cases.ts";
 import { drawNotes, spillNotes } from "./notes.ts";
-import { drawCutSheet } from "./cutsheet.ts";
+import { CUT_COLUMNS, drawCutSheet } from "./cutsheet.ts";
 import { coverImage, drawCover } from "./cover.ts";
 import { tableEndSheet, tableFrontSheet, tableNotes } from "./tables.ts";
 import { legTableEndSheet, legTableFrontSheet, legTableNotes } from "./legtables.ts";
@@ -28,6 +28,8 @@ export interface SetOptions {
   project?: string;
   /** The cover picture, if already made (tests pass one to skip the renderer). */
   cover?: Uint8Array;
+  /** The solids the set does not show, if the caller has worked them out; else those of the drawn list. */
+  solids?: string[];
 }
 
 /** The set's file name as the shop names them: "<customer> - <item> <version> - Shop Drawing (QTY n).pdf". */
@@ -128,7 +130,8 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   if (fromSketch) throw new Refusal(`"${fromSketch.name}" is made from "${fromSketch.sketch}", and the shop drawing set cannot draw a plate made from a sketch yet; draw it with the plate form for now. The cut list and laser files take it as it is.`);
   await initKernel();
   const b = buildDesign(design);
-  if (scratch && b.parts.length === 0) throw new Refusal(`${design.item} has nothing drawn yet: draw its parts, then make its drawing set.`);
+  const left = o.solids ?? activeSolids(b.design.drawn);
+  if (scratch && b.parts.length === 0) throw nothingToMake(design.item, left, "drawing set");
   // Every part's exact solid is made, as for a template set, so a part that cannot be made stops the set here.
   const built = solids(b.parts);
   const { sheets, notes, per } = scratch ? { sheets: [], notes: [[], []], per: "PIECE" } : viewSheets(design, b.parts, b.notes, built, "Shop drawing sets");
@@ -162,6 +165,8 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   drawSheet(doc, field(cutAt, ""));
   drawMark(doc);
   drawCutSheet(doc, b.parts, { build: design.qty, per });
+  // Above the tables, inside the frame; the count comes first, so a list of names too long for two lines still says how many.
+  if (left.length) doc.font("Helvetica-Bold").fontSize(10).fillColor("#C00000").text(solidsNotInText(left, "this drawing set"), CUT_COLUMNS.left.x0, PAGE_H - 758, { width: CUT_COLUMNS.right.x1 - CUT_COLUMNS.left.x0, height: 24, ellipsis: true }); // CAD: text size and place on the sheet, points
   plates.forEach((group, i) => {
     const s = plateSheet(group);
     doc.addPage();

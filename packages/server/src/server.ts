@@ -358,13 +358,12 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
     // A plate made from a sketch is saved only when the sketch is fully sized, sent with this Save or carried from the
     // version before (the WASM loads only if there is such a plate).
     o.drawn = await cli.solvedDrawing(old, o.drawn);
-    const prior = first ? undefined : interveningRevision(old);
-    const a = cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, {
+    let prior: ReturnType<typeof interveningRevision>;
+    const a = await cli.saveVersion(old, o.params as Record<string, unknown>, { by, why }, {
       folder: cli.designFolder(old), ...(first ? { first } : {}),
-    }, o.drawn, o.sizes as never, removing ? {
-      removeParams: o.removeParams,
-      onWrite: () => { writeStarted = true; },
-    } : undefined);
+      // Asked as it is written, not before: the save waits for the kernel, and another can land meanwhile.
+      onWrite: () => { if (!first) prior = interveningRevision(old); writeStarted = removing; },
+    }, o.drawn, o.sizes as never, removing ? { removeParams: o.removeParams } : undefined);
     const { file, ...rest } = a.json;
     const intervening = prior && a.json.from === old.version && confirmedSave(old, a.json.design, prior)
       ? prior.latest : undefined;
@@ -394,7 +393,7 @@ async function compare(req: http.IncomingMessage, res: http.ServerResponse): Pro
     const a = checkKept(o.a), b = checkKept(o.b);
     const names = Array.isArray(o.names) && o.names.length === 2 && o.names.every((n) => typeof n === "string") ? o.names as [string, string] : undefined;
     const cli = await import("@gerarden-cad/cli");
-    const r = cli.compareDesigns(a, b, names);
+    const r = await cli.compareDesigns(a, b, names);
     json(res, 200, { ok: true, ...r.json, text: r.text });
   } catch (e) {
     if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });

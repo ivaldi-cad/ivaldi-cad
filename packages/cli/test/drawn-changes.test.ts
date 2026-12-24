@@ -7,9 +7,9 @@ import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import { SCHEMA, type Design } from "@gerarden-cad/core";
+import { SCHEMA, sketchTools as T, type Design } from "@gerarden-cad/core";
 import { compareDesigns, run, saveVersion } from "../src/index.ts";
-import { recordDesign } from "@gerarden-cad/server/src/journal.ts";
+import { history, record, recordDesign } from "@gerarden-cad/server/src/journal.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 
@@ -30,35 +30,35 @@ async function inTemp<T>(f: (dir: string) => Promise<T> | T): Promise<T> {
   }
 }
 
-test("What changed with one unsaved change: a drawn plate moved says where it went, not No difference", () => {
-  const moved = compareDesigns(scratch([PAD]), scratch([{ ...PAD, at: [6, 0, 0.25] }]), ["v1", "v1 with 1 unsaved change"]);
+test("What changed with one unsaved change: a drawn plate moved says where it went, not No difference", async () => {
+  const moved = await compareDesigns(scratch([PAD]), scratch([{ ...PAD, at: [6, 0, 0.25] }]), ["v1", "v1 with 1 unsaved change"]);
   assert.doesNotMatch(moved.text, /No difference/);
   assert.match(moved.text, /What changed in the design file:\n {2}drawn: Foot Pad moved from 0, 0, 1\/4 to 6, 0, 1\/4\n/);
   assert.deepEqual((moved.json.changes as { path: string }[]).map((c) => c.path), ['drawn["Foot Pad"].at']);
   assert.ok(!moved.text.includes(EM_DASH));
 });
 
-test("compare names a drawn part added, taken out, resized, a hole changed and a new order, in plain words", () => {
-  const added = compareDesigns(scratch([PAD]), scratch([PAD, RAIL]));
+test("compare names a drawn part added, taken out, resized, a hole changed and a new order, in plain words", async () => {
+  const added = await compareDesigns(scratch([PAD]), scratch([PAD, RAIL]));
   assert.match(added.text, /drawn: Rail added/);
   assert.match(added.text, /Parts: 1 -> 2/);
-  assert.match(compareDesigns(scratch([PAD, RAIL]), scratch([PAD])).text, /drawn: Rail taken out/);
-  const resized = compareDesigns(scratch([PAD]), scratch([{ ...PAD, w: 6, r: 0.25, holes: [{ x: 2, y: 2, d: 0.5 }] }])).text;
+  assert.match((await compareDesigns(scratch([PAD, RAIL]), scratch([PAD]))).text, /drawn: Rail taken out/);
+  const resized = (await compareDesigns(scratch([PAD]), scratch([{ ...PAD, w: 6, r: 0.25, holes: [{ x: 2, y: 2, d: 0.5 }] }]))).text;
   assert.match(resized, /drawn: Foot Pad hole 1 size 3\/8 -> 1\/2/);
   assert.match(resized, /drawn: Foot Pad width 4 -> 6/);
   assert.match(resized, /drawn: Foot Pad corner radius 1\/2 -> 1\/4/);
-  const more = compareDesigns(scratch([PAD]), scratch([{ ...PAD, holes: [...PAD.holes, { x: 3, y: 3, d: 0.25 }], slots: [{ x: 1, y: 1, w: 0.5, h: 0.25, r: 0.125 }] }])).text;
+  const more = (await compareDesigns(scratch([PAD]), scratch([{ ...PAD, holes: [...PAD.holes, { x: 3, y: 3, d: 0.25 }], slots: [{ x: 1, y: 1, w: 0.5, h: 0.25, r: 0.125 }] }]))).text;
   assert.match(more, /drawn: Foot Pad has 2 holes \(had 1 hole\)/);
   assert.match(more, /drawn: Foot Pad has 1 slot \(had none\)/);
-  const ends = compareDesigns(scratch([RAIL]), scratch([{ ...RAIL, to: [30, 0.5, 0.5] }])).text;
+  const ends = (await compareDesigns(scratch([RAIL]), scratch([{ ...RAIL, to: [30, 0.5, 0.5] }]))).text;
   assert.match(ends, /drawn: Rail's end moved from 24, 1\/2, 1\/2 to 30, 1\/2, 1\/2/);
-  assert.match(compareDesigns(scratch([PAD, RAIL]), scratch([RAIL, PAD])).text, /drawn: the order is now Rail, Foot Pad \(was Foot Pad, Rail\)/);
+  assert.match((await compareDesigns(scratch([PAD, RAIL]), scratch([RAIL, PAD]))).text, /drawn: the order is now Rail, Foot Pad \(was Foot Pad, Rail\)/);
 });
 
 test("a drawn change saved as a new version is in the job record, and ivaldi history says it", async () => {
   await inTemp(async (dir) => {
     const v1 = scratch([PAD]);
-    const saved = saveVersion(v1, {}, { by: "Dave", why: "move the pad" }, { folder: dir }, [{ ...PAD, at: [6, 0, 0.25] }]);
+    const saved = await saveVersion(v1, {}, { by: "Dave", why: "move the pad" }, { folder: dir }, [{ ...PAD, at: [6, 0, 0.25] }]);
     assert.match(saved.text, /drawn: Foot Pad changed/);
     const h = await run(["history", "Shop Stock Pads"]);
     assert.equal(h.exit, 0, h.text);
@@ -132,20 +132,20 @@ test("ivaldi shop on a scratch design named Welding Table: every shop file is ma
 // (were square, square), never as "2 ends (had none)"; yes or no, finish words, across and up, a turn in words, and a
 // plate drawn corner by corner said as that. An empty list and no list, a 0 radius and none, are the same: no change.
 // A finish not given is the one it is made with (raw steel), as the sketch shows it, so picking raw is no change either.
-test("What changed says each drawn change in words, not code words, and an empty list or a 0 radius is no change", () => {
-  const say = (a: unknown[], b: unknown[]) => compareDesigns(scratch(a), scratch(b), ["v1", "v1 with 1 unsaved change"]).text;
+test("What changed says each drawn change in words, not code words, and an empty list or a 0 radius is no change", async () => {
+  const say = async (a: unknown[], b: unknown[]) => (await compareDesigns(scratch(a), scratch(b), ["v1", "v1 with 1 unsaved change"])).text;
   const MITRED = { ...RAIL, ends: ["45 long top", "45 long top"] };
   const texts = [
-    [say([RAIL], [MITRED]), /drawn: Rail's ends cut 45 long top, 45 long top \(were square, square\)\n/],
-    [say([MITRED], [RAIL]), /drawn: Rail's ends cut square, square \(were 45 long top, 45 long top\)\n/],
-    [say([RAIL], [{ ...RAIL, ends: ["square", "45 long left"] }]), /drawn: Rail's ends cut square, 45 long left \(were square, square\)\n/],
-    [say([PAD], [{ ...PAD, toward: true }]), /drawn: Foot Pad thickness toward you: yes \(was no\)\n/],
-    [say([PAD], [{ ...PAD, finish: "black-matte" }]), /drawn: Foot Pad finish black powder coat, matte \(was raw steel\)\n/],
-    [say([RAIL], [{ ...RAIL, turn: 90 }]), /drawn: Rail turned a quarter turn \(was upright\)\n/],
-    [say([PAD], [{ ...PAD, holes: [{ x: 1, y: 2, d: 0.375 }] }]), /drawn: Foot Pad hole 1 across 2 -> 1\n/],
-    [say([PAD], [{ ...PAD, holes: [{ x: 2, y: 1.5, d: 0.375 }] }]), /drawn: Foot Pad hole 1 up 2 -> 1-1\/2\n/],
-    [say([PAD], [{ ...PAD, r: 0, shape: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 }] }]), /drawn: Foot Pad drawn corner by corner \(4 corners\)\n/],
-    [say([{ ...PAD, r: 0, shape: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 }] }], [PAD]), /drawn: Foot Pad drawn as a rectangle again \(was 4 corners\)\n/],
+    [await say([RAIL], [MITRED]), /drawn: Rail's ends cut 45 long top, 45 long top \(were square, square\)\n/],
+    [await say([MITRED], [RAIL]), /drawn: Rail's ends cut square, square \(were 45 long top, 45 long top\)\n/],
+    [await say([RAIL], [{ ...RAIL, ends: ["square", "45 long left"] }]), /drawn: Rail's ends cut square, 45 long left \(were square, square\)\n/],
+    [await say([PAD], [{ ...PAD, toward: true }]), /drawn: Foot Pad thickness toward you: yes \(was no\)\n/],
+    [await say([PAD], [{ ...PAD, finish: "black-matte" }]), /drawn: Foot Pad finish black powder coat, matte \(was raw steel\)\n/],
+    [await say([RAIL], [{ ...RAIL, turn: 90 }]), /drawn: Rail turned a quarter turn \(was upright\)\n/],
+    [await say([PAD], [{ ...PAD, holes: [{ x: 1, y: 2, d: 0.375 }] }]), /drawn: Foot Pad hole 1 across 2 -> 1\n/],
+    [await say([PAD], [{ ...PAD, holes: [{ x: 2, y: 1.5, d: 0.375 }] }]), /drawn: Foot Pad hole 1 up 2 -> 1-1\/2\n/],
+    [await say([PAD], [{ ...PAD, r: 0, shape: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 }] }]), /drawn: Foot Pad drawn corner by corner \(4 corners\)\n/],
+    [await say([{ ...PAD, r: 0, shape: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 }] }], [PAD]), /drawn: Foot Pad drawn as a rectangle again \(was 4 corners\)\n/],
   ] as const;
   for (const [text, want] of texts) {
     assert.match(text, want);
@@ -153,19 +153,19 @@ test("What changed says each drawn change in words, not code words, and an empty
     assert.ok(!text.includes(EM_DASH));
   }
   // An empty list and no list, a 0 radius and none: the same design.
-  assert.match(say([PAD], [{ ...PAD, slots: [], notches: [] }]), /^No difference/);
+  assert.match(await say([PAD], [{ ...PAD, slots: [], notches: [] }]), /^No difference/);
   const { r: _r, ...square } = PAD;
-  assert.match(say([{ ...square, r: 0 }], [square]), /^No difference/);
-  assert.match(say([RAIL], [{ ...RAIL, ends: ["square", "square"], turn: 0 }]), /^No difference/);
-  assert.match(say([PAD, RAIL], [{ ...PAD, finish: "raw" }, { ...RAIL, finish: "raw" }]), /^No difference/);
+  assert.match(await say([{ ...square, r: 0 }], [square]), /^No difference/);
+  assert.match(await say([RAIL], [{ ...RAIL, ends: ["square", "square"], turn: 0 }]), /^No difference/);
+  assert.match(await say([PAD, RAIL], [{ ...PAD, finish: "raw" }, { ...RAIL, finish: "raw" }]), /^No difference/);
   // Drawn corner by corner, its corners carry the radius: the rectangle's own radius going to 0 is not a change to say.
-  const cornered = say([PAD], [{ ...PAD, r: 0, shape: [{ x: 0, y: 0, r: 0.5 }, { x: 4, y: 0, r: 0.5 }, { x: 4, y: 4, r: 0.5 }, { x: 0, y: 4, r: 0.5 }] }]);
+  const cornered = await say([PAD], [{ ...PAD, r: 0, shape: [{ x: 0, y: 0, r: 0.5 }, { x: 4, y: 0, r: 0.5 }, { x: 4, y: 4, r: 0.5 }, { x: 0, y: 4, r: 0.5 }] }]);
   assert.match(cornered, /What changed in the design file:\n {2}drawn: Foot Pad drawn corner by corner \(4 corners\)\n\n/);
   // A slot's length and width and a corner's place, in the sketch's words.
   const slot = { x: 1, y: 1, w: 1, h: 0.25, r: 0.125 };
-  assert.match(say([{ ...PAD, slots: [slot] }], [{ ...PAD, slots: [{ ...slot, w: 1.5 }] }]), /drawn: Foot Pad slot 1 length 1 -> 1-1\/2\n/);
+  assert.match(await say([{ ...PAD, slots: [slot] }], [{ ...PAD, slots: [{ ...slot, w: 1.5 }] }]), /drawn: Foot Pad slot 1 length 1 -> 1-1\/2\n/);
   const sq = [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 }];
-  assert.match(say([{ ...PAD, r: 0, shape: sq }], [{ ...PAD, r: 0, shape: [...sq.slice(0, 2), { x: 3, y: 4 }, sq[3]!] }]), /drawn: Foot Pad corner 3 across 4 -> 3\n/);
+  assert.match(await say([{ ...PAD, r: 0, shape: sq }], [{ ...PAD, r: 0, shape: [...sq.slice(0, 2), { x: 3, y: 4 }, sq[3]!] }]), /drawn: Foot Pad corner 3 across 4 -> 3\n/);
 });
 
 // QA R-06: the job record's own reader (node tools/record.ts history) says drawn changes in the same plain words as
@@ -207,7 +207,7 @@ test("ivaldi shop on a design with nothing drawn yet refuses in plain words and 
 test("saveVersion saves the named sizes, and says what changed (D5)", async () => {
   await inTemp(async (dir) => {
     const v1 = { ...scratch([PAD]), sizes: [{ name: "leg", value: 2 }] } as Design;
-    const saved = saveVersion(v1, {}, { by: "Dave", why: "wider leg" }, { folder: dir }, undefined, [{ name: "leg", value: "2 + 1/2" }]);
+    const saved = await saveVersion(v1, {}, { by: "Dave", why: "wider leg" }, { folder: dir }, undefined, [{ name: "leg", value: "2 + 1/2" }]);
     assert.match(saved.text ?? "", /sizes|leg/i);
     const file = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith("v2.json"))!), "utf8")) as Design;
     assert.deepEqual(file.sizes, [{ name: "leg", value: "2 + 1/2" }]);
@@ -221,5 +221,91 @@ test("ivaldi check names a step that is turned off, so nobody wonders where the 
     const r = await run(["check", file]);
     assert.equal(r.exit, 0, r.text);
     assert.match(r.text, /STEP.*Step "Spare Pad".*turned off/);
+  });
+});
+
+// PLAN.md step 2.8a: a solid has no check yet, so no answer says every check passes while a design has one.
+test("a design with a solid does not check as passing: check, compare, history and the text of a save name what is not checked", async () => {
+  await inTemp(async (dir) => {
+    const flat = { ...PAD, at: [0, 0, 0.1196] };
+    const sketch = T.rectangle(T.newSketch("S1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch;
+    Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 6 }, k7: { size: "l2", value: 4 } }); // fully sized, as a saved sketch is
+    const block = [sketch, { kind: "extrude", name: "Extrude 1", sketch: "S1", distance: 1 }];
+    const file = (name: string, drawn: unknown[]) => { const f = path.join(dir, name); fs.writeFileSync(f, JSON.stringify(scratch(drawn))); return f; };
+    const plain = await run(["check", file("plain.json", [flat])]);
+    assert.equal(plain.exit, 0);
+    assert.match(plain.text, /PASS: every check passes/);
+    assert.ok(!("notChecked" in plain.json));
+    for (const [name, drawn] of [["mixed.json", [flat, ...block]], ["alone.json", block]] as const) {
+      const r = await run(["check", file(name, [...drawn])]);
+      assert.equal(r.exit, 1, name);
+      assert.doesNotMatch(r.text, /every check passes/);
+      assert.match(r.text, /NOT ALL CHECKED: 1 solid not checked yet \(Extrude 1\)/);
+      assert.equal(r.json.result, "incomplete");
+      assert.deepEqual(r.json.notChecked, ["Extrude 1"]);
+    }
+    const off = await run(["check", file("off.json", [flat, block[0], { ...block[1], off: true }])]);
+    assert.equal(off.exit, 0, off.text);
+    // A failing check still reads as failing, with the solid named after it.
+    const loose = await run(["check", file("fails.json", [flat, { ...flat, name: "Second", at: [1, 1, 0.1196] }, ...block])]);
+    assert.match(loose.text, /FAIL: .*; 1 solid not checked yet \(Extrude 1\)/);
+    assert.equal(loose.json.result, "fail");
+    assert.match((await compareDesigns(scratch([flat]), scratch([flat, ...block], "v2"))).text, /Checks: PASS -> INCOMPLETE \(1 solid not checked yet: Extrude 1\)/);
+    const recorded = await run(["record", "design", file("record.json", [flat, ...block]), "--by", "Test", "--why", "solid"]);
+    assert.match(recorded.text, /Check: INCOMPLETE, 1 parts, 1 solid not checked yet \(Extrude 1\)\./);
+  });
+});
+
+// The Tester's review of pull request 118: the job record said PASS where Check said INCOMPLETE.
+const sized = (name: string, x = 0) => {
+  const sketch = T.rectangle(T.newSketch(name, "front", [x, 0, 0]), [0, 0], [6, 4]).sketch;
+  Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 6 }, k7: { size: "l2", value: 4 } });
+  return sketch;
+};
+const FLAT = { ...PAD, at: [0, 0, 0.1196] };
+const BLOCK = [sized("S1"), { kind: "extrude", name: "Block", sketch: "S1", distance: 1 }];
+
+test("the job record keeps the result Check gives: a failure first, then incomplete with the solids named, and an old pass still reads", async () => {
+  await inTemp(async (dir) => {
+    const cases = [
+      ["Fails", [FLAT, { ...FLAT, name: "Second", at: [1, 1, 0.1196] }, ...BLOCK], "fail", /FAIL: .+; 1 solid not checked yet \(Block\)/],
+      ["Mixed", [FLAT, ...BLOCK], "incomplete", /INCOMPLETE, 1 parts,.* 1 solid not checked yet \(Block\)/],
+      ["Plain", [FLAT], "pass", /PASS, 1 parts/],
+    ] as const;
+    for (const [item, drawn, result, words] of cases) {
+      const design = { ...scratch([...drawn]), item }, file = path.join(dir, `${item}.json`);
+      fs.writeFileSync(file, JSON.stringify(design));
+      assert.equal((await run(["check", file])).json.result, result);
+      const recorded = await run(["record", "design", file, "--by", "Test", "--why", "result"]);
+      assert.equal(recorded.exit, 0, recorded.text);
+      assert.match(recorded.text, words);
+      const stored = history("Shop Stock Pads").findLast((e) => e.kind === "check")!.data as { result: string; notChecked?: string[] };
+      assert.equal(stored.result, result);
+      assert.deepEqual(stored.notChecked, result === "pass" ? undefined : ["Block"]);
+    }
+    // An entry stored as a pass before there was an incomplete stays as it was written.
+    record({ kind: "check", job: "Shop Stock Pads", item: "Old", version: "v1", by: "Test", why: "old", data: { result: "pass", parts: 7, checks: [], failed: [] } });
+    const said = [(await run(["history", "Shop Stock Pads"])).text, spawnSync(process.execPath, ["tools/record.ts", "history", "Shop Stock Pads"], { cwd: ROOT, encoding: "utf8" }).stdout];
+    for (const text of said) for (const words of [...cases.map((c) => c[3]), /Old v1 .*PASS, 7 parts/]) assert.match(text, words);
+  });
+});
+
+test("a Join that fails leaves both solids named in check, save, compare, the record and history; one that works leaves one", async () => {
+  await inTemp(async (dir) => {
+    const join = (x: number) => [FLAT, ...BLOCK, sized("S2", x), { kind: "extrude", name: "Pad", sketch: "S2", distance: 1 }, { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" }];
+    for (const [item, x, names] of [["Blocks Apart", 40, ["Block", "Pad"]], ["Joined Blocks", 3, ["Block"]]] as const) {
+      const words = `${names.length} solid${names.length > 1 ? "s" : ""} not checked yet`;
+      const from = { ...scratch([FLAT]), item } as Design;
+      const saved = await saveVersion(from, {}, { by: "Test", why: "join" }, { folder: dir }, join(x));
+      assert.deepEqual((saved.json.check as { notChecked: string[] }).notChecked, names, item);
+      assert.ok(saved.text.includes(`${words} (${names.join(", ")})`), saved.text);
+      assert.deepEqual((await run(["check", saved.json.file as string])).json.notChecked, names);
+      const compared = await compareDesigns(from, saved.json.design as Design);
+      assert.ok(compared.text.includes(`Checks: PASS -> INCOMPLETE (${words}: ${names.join(", ")})`), compared.text);
+      const stored = history("Shop Stock Pads").findLast((e) => e.kind === "check")!.data as { notChecked: string[] };
+      assert.deepEqual(stored.notChecked, names);
+      const told = (await run(["history", "Shop Stock Pads"])).text;
+      assert.ok(told.includes(`${words} (${names.join(", ")})`), told);
+    }
   });
 });
