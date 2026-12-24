@@ -1,12 +1,10 @@
 // Roadmap step 2.5: a speed limit for modelled parts, beside the design limits in speed-limits.test.ts. It times what the 3D
 // view waits for on every edit, from the design to its mesh (server solidsOf).
-// Measured 24 Dec 2026: the heaviest part here, a row of 32 holes, took 0.7 s on GitHub, 1.3 s on our quiet 8 core server
+// Measured 24 Dec 2026: a row of 32 holes took 0.7 s on GitHub, 1.3 s on our quiet 8 core server
 // and 2.4 s with that server overloaded; a plain box about 10 ms. 3 s passes all three, and fails on GitHub when hole
 // drilling gets a little over four times slower. The one-time load of the solid modeller (0.2 to 1.1 s) is timed apart
 // and is NOT in the limit.
 // shortcut: one limit for all, so a light part can slow many times over unseen; give each its own when that matters.
-// shortcut: a sketch may hold any number of holes, each cut on its own: 100 take about 10 s, so 25 are timed here; add 100
-// when the engine cuts them together.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SCHEMA, sketchTools as T, type DrawnStep } from "@gerarden-cad/core";
@@ -41,7 +39,7 @@ function modelledParts(): Record<string, DrawnStep[]> {
     "revolved ring": [rect("Outline", 1, 1, 2, 3), { kind: "revolve", name: "Part", sketch: "Outline", axis: "y" }],
     "two boxes joined": [...box, rect("Outline 2", 2, 2, 4, 6), { kind: "extrude", name: "Tool", sketch: "Outline 2", distance: 3 }, { kind: "combine", name: "Join", into: "Part", tool: "Tool", op: "join" }],
     "plate with 10 bosses and 10 pockets": [...plate(21, 21), ...bosses],
-    "plate with 25 sketched holes": [...plate(6, 6), circles("Centres", 5, 5, 1), { kind: "hole", name: "Hole", sketch: "Centres", into: "Part", depth: "through" }],
+    "plate with 100 sketched holes": [...plate(11, 11), circles("Centres", 10, 10, 1), { kind: "hole", name: "Hole", sketch: "Centres", into: "Part", depth: "through" }],
     "box with a mirrored pair of holes": [...box, circles("Centres", 1, 1, 1), { kind: "hole", name: "Hole", sketch: "Centres", into: "Part", depth: "through", mirror: { axis: "x", at: 2 } }],
     "bar with a row of 32 holes": [...plate(66, 4), circles("Centres", 1, 1, 2), { kind: "hole", name: "Hole", sketch: "Centres", into: "Part", depth: "through", copies: { row: { n: 32, step: [2, 0, 0] } } }],
   };
@@ -67,6 +65,10 @@ test(`every modelled part builds in under ${ONE_MODELLED_PART_MS} ms, once the s
       assert.ok(mesh.positions.length > 0 && mesh.indices.length > 0, `${name}: a mesh to show`);
       const built = [...steps, ...consumed.flatMap((c) => c.steps)].map((s) => `${s.sourceName}: ${s.status}`).sort(); // a joined tool keeps its own steps
       assert.deepEqual(built, expected, `${name}: every step is built`);
+      if (name === "plate with 100 sketched holes") {
+        const left = 11 * 11 * 1 - 100 * Math.PI / 16, { volume } = solids[0]!; // 100 holes of radius 1/4 through 1 inch
+        assert.ok(Math.abs(volume - left) < 1e-6, `${name}: volume ${volume}, expected ${left}`);
+      }
     }
     const ms = times.sort((a, b) => a - b)[1]!; // the middle of three, as in speed-limits.test.ts
     t.diagnostic(`${name}: ${ms.toFixed(0)} ms`);

@@ -1,0 +1,29 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Cabinet",
+  "version": "v1",
+  "qty": 1,
+  "template": "case.cabinet@1",
+  "params": {
+    "W": 32,
+    "D": 15,
+    "H": 60,
+    "back": "closed",
+    "bays": [
+      {
+        "w": 22,
+        "door": {
+          "hinge": "L"
+        }
+      }
+    ],
+    "shelves": [
+      20,
+      40
+    ],
+    "shelf": "wood"
+  },
+  "overrides": []
+}

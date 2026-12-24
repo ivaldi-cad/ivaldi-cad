@@ -122,9 +122,9 @@ function lockPrims(s: DrawnSketch, id: string, k: SketchLock): Prim[] {
       { id: sub(1), type: "point_on_line_pl", p_id: a!, l_id: b! },
       { id: sub(2), type: "point_on_perp_bisector_pl", p_id: a!, l_id: b! },
     ];
-    case "size":
+    case "size": // a line's length, a circle's diameter, an arc's radius
       if (isLine(a!)) { const [p, q] = ends(a!); return [{ id, type: "p2p_distance", p1_id: p, p2_id: q, distance: value }]; }
-      return isCircle(a!) ? [{ id, type: "circle_diameter", c_id: a!, diameter: value }] : [{ id, type: "arc_diameter", a_id: a!, diameter: value }];
+      return isCircle(a!) ? [{ id, type: "circle_diameter", c_id: a!, diameter: value }] : [{ id, type: "arc_radius", a_id: a!, radius: value }];
     case "distance":
       return a![0] === "p" && b![0] === "p" ? [{ id, type: "p2p_distance", p1_id: a!, p2_id: b!, distance: value }] : [{ id, type: "p2l_distance", p_id: a!, l_id: b!, distance: value }];
     case "across": return [{ id, type: "difference", param1: { o_id: a!, prop: "x" }, param2: { o_id: b!, prop: "x" }, difference: value }];
