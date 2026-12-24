@@ -83,8 +83,8 @@ export function solidPart(name: string, material: string, m?: SolidMeasure): Sol
 // under the exact steps it measured. A solid nobody has measured has no weight and says so; it never reads as 0 lb.
 const measured = new Map<string, readonly SolidMeasure[]>();
 const KEEP = 32; // CAD: how many designs' measures are kept, so a server that runs for weeks does not grow
-/** The steps that shape a solid. Its material is left out: it changes the weight, not the measure. */
-const shapeKey = (drawn: readonly DrawnStep[]) => JSON.stringify(drawn.filter((s) => !s.off && s.kind !== "plate" && s.kind !== "member" && s.kind !== "flange"), (k, x) => (k === "material" ? undefined : x));
+/** Every step that builds, its sketch and sizes with it: they decide the shape. The material is left out: it changes the weight, not the measure. */
+const shapeKey = (drawn: readonly DrawnStep[]) => JSON.stringify(drawn.filter((s) => !s.off), (k, x) => (k === "material" ? undefined : x));
 export function rememberSolids(drawn: readonly DrawnStep[], list: readonly SolidMeasure[]): void {
   const key = shapeKey(drawn);
   measured.delete(key);

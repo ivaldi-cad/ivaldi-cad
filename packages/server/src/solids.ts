@@ -33,8 +33,9 @@ export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promi
   const design = o.marker === undefined ? source : rollBack(source, Number(o.marker));
   let { drawn } = walk(design);
   const built = drawn; // as a build takes them, before the preview sizing below
-  // Keep preview sizing across rollback, with only active consumers at the marker driving the solve.
-  if (source.drawn?.some((step) => (step.kind === "hole" || step.kind === "shell") && !step.off)) {
+  // Keep preview sizing across rollback, with only active consumers at the marker driving the solve. A hole that does not
+  // build sizes nothing, so the steps that build are all that decides the shape of a design that is not rolled back.
+  if ((design === source ? built : walk(source).drawn).some((step) => (step.kind === "hole" || step.kind === "shell") && !step.off)) {
     const { solveSolidPreviewSketches } = await import("@gerarden-cad/solver");
     drawn = await solveSolidPreviewSketches(drawn);
   }
@@ -51,7 +52,7 @@ export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promi
     const { weightLb, why } = solidPart(name, material, measure);
     return { name, mesh: { id: `solid:${name}`, positions: mesh?.vertices ?? [], indices: mesh?.triangles ?? [] }, volume: m?.volume ?? 0, material, weightLb, ...(why ? { why } : {}), box: m ? [...m.box] : [], steps, ...(consumed ? { consumed } : {}) };
   });
-  rememberSolids(built, measures);
+  if (design === source) rememberSolids(built, measures); // a rolled back preview may be sized by a step after the marker
   if (drawn.some((step) => step.kind === "flange" && !step.off)) {
     for (const part of buildAround(design).parts) {
       if (part.shape !== "sheet" || !part.sheetMetal) continue;

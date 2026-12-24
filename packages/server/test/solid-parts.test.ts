@@ -67,3 +67,20 @@ test("a Combine that does not work leaves both solids in the list, each with its
   await solidsLeftOut(d);
   assert.deepEqual(solidsWith(buildDesign(d).parts).map((s) => [s.name, s.weightLb?.toFixed(2)]), [["Block", "6.81"], ["Pad", "6.81"]]);
 });
+
+test("a rolled back preview does not change a design's kept weight, and the app and the command weigh it the same", async () => {
+  // Drawn 4 wide with a size of 2 on it: the modeller solves the sketch only for a hole, so the same steps can be two shapes.
+  const s = box("S", 0);
+  Object.assign(s.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 2 }, k7: { size: "l2", value: 3 } });
+  const centre = { ...T.newSketch("H", "top", [0, 0, 0]), points: { p1: [1, 1] }, items: { o1: { circle: "p1", d: 0.5 } }, locks: { k1: { fixed: "p1" }, k2: { size: "o1", value: 0.5 } } };
+  const hole = { kind: "hole", name: "Hole", sketch: "H", into: "Block", depth: "through" };
+  const read = (d: Design) => cutList(buildAround(d).parts).weightLb;
+  const off = design([s, block(), centre, { ...hole, off: true }]), waits = design([s, block(), { ...centre, off: true }, hole]), drilled = design([s, block(), centre, hole]);
+  for (const d of [off, waits]) {
+    await solidsLeftOut(d);
+    near(read(d), 6.81); // 4 x 3 x 2
+    near((await solidsOf({ design: d })).solids[0]!.weightLb, 6.81);
+    for (const other of [d, waits, drilled]) await solidsOf({ design: other, marker: 2 });
+    near(read(d), 6.81);
+  }
+});
