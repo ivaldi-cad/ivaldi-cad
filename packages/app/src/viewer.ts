@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { flatFace, LOOKS, type Look, type Mesh } from "@gerarden-cad/geom";
+import { flatFace, flatFaces, LOOKS, type Look, type Mesh } from "@gerarden-cad/geom";
 import type { Box, Vec3 } from "@gerarden-cad/core";
 import { boxOf, explodeAt, planExplode, type Box3, type Plan } from "./explode.ts";
 
@@ -15,7 +15,7 @@ export type { Look };
 
 export type Axis = "x" | "y" | "z";
 export interface Measured { d: number; dx: number; dy: number; dz: number }
-export type View = "front" | "back" | "left" | "right" | "top" | "iso";
+export type View = "front" | "back" | "left" | "right" | "top" | "bottom" | "iso";
 export interface Shown { mesh: Mesh; look: Look; assembly: string; /** For the explode (explode.ts Item). */ walls?: Box3[] }
 /**
  * A face of a part met by the pointer (WORKLIST D1), in the model's own inches (where the part is drawn, even while the
@@ -24,6 +24,10 @@ export interface Shown { mesh: Mesh; look: Look; assembly: string; /** For the e
 export interface FaceHit { id: string; point: Vec3; normal: Vec3; box: Box }
 /** Two clicks this close in time (ms) are a double-click: about the usual system setting (Windows' default is 500). */
 const DOUBLE_CLICK_MS = 500;
+const PICKED = { hex: 0x0ba0cc, of: 0.5 }; // CAD: the approved page's own tint of what is picked, so the steel still shows through
+const LEAST_CLEAR = 1 / 3; // CAD: the share of the view a piece is framed in when windows cover the rest
+const NOTCH = 120; // CAD: one notch of a mouse wheel, as every browser counts it
+const SLIDE_MS = 300; // CAD: a touch pad's slide sends its next step sooner than this, in milliseconds
 
 /** What the quick view adds to each house look (LOOKS stays the colour, metalness and roughness): powder coat is a pigment in a cured resin skin, so it carries a thin satin coat. */
 const QUICK: Record<Look, Partial<THREE.MeshPhysicalMaterialParameters>> = {
@@ -47,7 +51,7 @@ const QUICK: Record<Look, Partial<THREE.MeshPhysicalMaterialParameters>> = {
  * at its foot (+Y); a piece seen from its front gets it turned half way round, so both look at the near left corner.
  */
 const DIRS: Record<View, [number, number, number]> = {
-  front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0], top: [0, 0, 1], iso: [0.9, 1.5, 0.95],
+  front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0], top: [0, 0, 1], bottom: [0, 0, -1], iso: [0.9, 1.5, 0.95],
 };
 /** The customer's side: a bed is seen from its foot ("back"), everything else from its front. */
 export type Side = "front" | "back";
@@ -154,6 +158,10 @@ export class Viewer {
   private hidden = new Set<string>();
   /** Called whenever the camera turns, with its rotation (world to camera, 3x3 row by row): the view cube turns with it. */
   onCamera: (r: number[]) => void = () => {};
+  /** The new screen draws its sizes over the view (step S3): told the whole camera, model inches to the view, 4 by 4 and column by column, at once and at each change. */
+  private onLens: ((m: number[]) => void) | null = null;
+  private lensSaid = "";
+  watch(tell: ((m: number[]) => void) | null): void { this.onLens = tell; this.lensSaid = ""; }
   /** Called as the pointer moves over the view: the part under it (or null) and where the pointer is in the view. */
   onHover: (id: string | null, x: number, y: number) => void = () => {};
   /** Right-click on a part (not a right-drag, which pans): the part and where, on the page. */
@@ -198,6 +206,8 @@ export class Viewer {
         (this as unknown as Record<string, unknown>)[k] = (...a: unknown[]) => { if (!this.inFrame) this.dirty = true; return (f as (...x: unknown[]) => unknown).apply(this, a); };
       }
     }
+    // A wheel notch moves the camera in the controls' own event, before the frame asks: without this it showed only at the next move of the pointer.
+    this.controls.addEventListener("change", () => { this.dirty = true; });
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
     // A soft studio room for the steel to reflect; without it metal reads dark.
@@ -300,6 +310,10 @@ export class Viewer {
       const key = rot.map((x) => x.toFixed(3)).join(",");
       if (key !== turned) { turned = key; this.onCamera(rot); }
       if (this.dimsOn) this.placeLabels();
+      if (this.onLens) {
+        const m = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).elements.slice(), says = m.map((x) => x.toFixed(5)).join(","); // CAD: decimals enough to tell one picture from the next
+        if (says !== this.lensSaid) { this.lensSaid = says; this.onLens(m); }
+      }
       // For the tests: how many parts shown are not wholly in sight, written when the camera or the parts change.
       const seen = `${this.camera.matrixWorld.elements.map((x) => x.toFixed(3)).join(",")} ${this.camera.aspect.toFixed(3)} ${this.shownStamp}`;
       if (seen !== sight) {
@@ -315,16 +329,73 @@ export class Viewer {
 
   /** cameraKey() as view() or fit() left it (null before the first framing). */
   private framedAt: string | null = null;
+  private straight = false;
 
   private resize(): void {
     const w = this.el.clientWidth, h = this.el.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    this.lens();
     // Still where view() or fit() last put it: frame the piece again for the new shape. A user's own orbit or zoom stays.
     if (this.framedAt && this.framedAt === this.cameraKey()) this.fit();
   }
+
+  /** Windows over the edges of the view, in pixels (the new screen, step S3), or null for none, as in the old screen. */
+  private cover: { left: number; top: number; right: number; bottom: number } | null = null;
+  /** How far the middle of the picture stands off the middle of the view, set when the piece is framed. */
+  private middle = [0, 0] as [number, number];
+  setCover(cover: Viewer["cover"]): void {
+    this.cover = cover;
+    if (!cover) this.middle = [0, 0];
+    if (this.ok) this.resize();
+  }
+
+  /** What the windows leave clear, each way: its share of the view, and how far its middle is off. Never under a third, so the piece is still framed when they cover the rest. */
+  private clear(): { across: { share: number; off: number }; up: { share: number; off: number } } {
+    const { left, top, right, bottom } = this.cover ?? { left: 0, top: 0, right: 0, bottom: 0 };
+    const one = (size: number, a: number, b: number) => {
+      const free = Math.max(size * LEAST_CLEAR, size - a - b), most = (size - free) / 2;
+      return { share: size ? free / size : 1, off: Math.max(-most, Math.min(most, (b - a) / 2)) };
+    };
+    return { across: one(this.el.clientWidth, left, right), up: one(this.el.clientHeight, top, bottom) };
+  }
+
+  /** The picture as it is framed: with its middle in the clear part, or as it always was with nothing over the view. */
+  private lens(): void {
+    const w = this.el.clientWidth, h = this.el.clientHeight, [x, y] = this.middle;
+    if (x || y) this.camera.setViewOffset(w, h, x, y, w, h); else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * The mouse of the approved page (step S3): the middle button slides the view, with Shift it turns it, the wheel zooms at the
+   * pointer, two fingers on a touch pad slide it, and the left button only picks. Off, it is as it always was.
+   */
+  private page = false;
+  pageMouse(on: boolean): void {
+    if (!this.ok) return;
+    const { ROTATE, DOLLY, PAN } = THREE.MOUSE;
+    this.page = on;
+    this.controls.mouseButtons = on ? { LEFT: null, MIDDLE: PAN, RIGHT: null } : { LEFT: ROTATE, MIDDLE: DOLLY, RIGHT: PAN };
+    this.controls.zoomToCursor = on;
+    this.renderer.domElement[on ? "addEventListener" : "removeEventListener"]("wheel", this.slide as EventListener, { capture: true, passive: false });
+    this.label(this.words);
+  }
+  /**
+   * Two fingers on a touch pad. A pinch comes with ctrlKey and zooms; a mouse wheel moves in whole notches of 120 and never sideways.
+   * shortcut: a wheel that spins without notches slides the view, a setting for it when someone here has one.
+   */
+  private pad = { on: false, at: 0 };
+  private slide = (e: WheelEvent): void => {
+    const notch = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY ?? 0;
+    const on = !e.ctrlKey && (!!e.deltaX || notch % NOTCH !== 0 || (this.pad.on && e.timeStamp - this.pad.at < SLIDE_MS));
+    this.pad = { on, at: e.timeStamp };
+    if (!on) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    this.controls.pan(-e.deltaX, -e.deltaY);
+  };
 
   /** Where the camera stands and looks, for telling whether anyone has moved it since view() or fit() framed the piece. */
   private cameraKey(): string {
@@ -339,8 +410,13 @@ export class Viewer {
     this.scene.environmentRotation.set(0, 0, side === "front" ? Math.PI : 0);
   }
 
+  /**
+   * On while the solid modeller works (the new screen, step S3): the view keeps what it shows until the answer is there, where
+   * it was empty for a moment and then set the camera anew. Another design is never held back.
+   */
+  waiting = false;
   show(items: Shown[], keepView = false, side: Side = "back"): void {
-    if (!this.ok) return;
+    if (!this.ok || (this.waiting && keepView)) return;
     this.face(side);
     for (const m of this.meshes.values()) { m.geometry.dispose(); m.userData.work.dispose(); m.userData.quick?.dispose(); }
     this.group.clear();
@@ -393,7 +469,8 @@ export class Viewer {
     if (this.selected && !this.meshes.has(this.selected)) this.selected = null;
     this.quick(this.quickOn); // also paints
     // A view framed on nothing (a design from scratch) frames the first parts drawn.
-    if (!keepView || wasEmpty) this.view("iso");
+    // A page looked straight at (the new screen's sketch, step S3) stays as it is.
+    if (!keepView || (wasEmpty && !this.straight)) this.view("iso");
     // Make the quick view's light and materials while nothing else is going on, so the switch itself is quick.
     delete this.el.dataset.quickReady;
     if (typeof requestIdleCallback === "function") requestIdleCallback(() => this.prepare(), { timeout: 1000 });
@@ -456,12 +533,14 @@ export class Viewer {
    * piece off at both sides).
    */
   private distance(r: number): number {
-    const up = THREE.MathUtils.degToRad(this.camera.fov / 2), across = Math.atan(Math.tan(up) * this.camera.aspect);
+    const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), clear = this.clear();
+    const up = Math.atan(half * clear.up.share), across = Math.atan(half * this.camera.aspect * clear.across.share);
     return r / Math.sin(Math.min(up, across)) * 1.05;
   }
 
   /** What Home and Fit frame: the piece, and the parts being drawn with it. */
   private framed(): THREE.Box3 {
+    if (this.cover) { const { across, up } = this.clear(); this.middle = [across.off, up.off]; this.lens(); }
     return this.ghostBox.isEmpty() ? this.frame : this.frame.clone().union(this.ghostBox);
   }
 
@@ -531,20 +610,29 @@ export class Viewer {
   }
 
   /** Put the camera at a standard view, framing the whole model and any part being drawn. */
-  view(v: View): void {
+  view(v: View, only?: Box): void {
     if (!this.ok) return;
     this.still();
-    const box = this.framed(), c = box.getCenter(new THREE.Vector3());
+    const all = this.framed(), box = only ? new THREE.Box3(new THREE.Vector3(only[0], only[2], only[4]), new THREE.Vector3(only[1], only[3], only[5])) : all; // CAD: a box is x0 x1 y0 y1 z0 z1
+    const c = box.getCenter(new THREE.Vector3());
     const r = box.getSize(new THREE.Vector3()).length() / 2;
     const d = new THREE.Vector3(...(v === "iso" ? turn(DIRS.iso, this.side) : DIRS[v])).normalize();
     this.el.dataset.eye = d.toArray().map((x) => x.toFixed(3)).join(","); // for the tests: where the camera stands
     this.camera.position.copy(c).addScaledVector(d, this.distance(r));
-    this.camera.up.set(0, v === "top" ? 1 : 0, v === "top" ? 0 : 1);
+    const flat = v === "top" || v === "bottom";
+    this.camera.up.set(0, flat ? 1 : 0, flat ? 0 : 1);
     this.controls.target.copy(c);
     this.camera.lookAt(c);
     this.controls.update();
     this.el.dataset.far = this.camera.position.distanceTo(c).toFixed(3);
-    this.framedAt = this.cameraKey();
+    this.straight = !!only && v !== "iso";
+    this.framedAt = only ? null : this.cameraKey(); // a page looked at stays as it is when a panel or the window changes
+  }
+
+  /** The box round a part, or round the whole piece as it is shown; null for nothing. */
+  bounds(id?: string): Box | null {
+    const m = id === undefined ? null : this.meshes.get(id), b = id === undefined ? this.box : m ? m.geometry.boundingBox!.clone().translate(m.position) : null;
+    return !b || b.isEmpty() ? null : [b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z];
   }
 
   /** The clicked part, in strong blue (or none). */
@@ -582,8 +670,10 @@ export class Viewer {
   }
 
   /** The view's name for a screen reader: what is shown and how to turn it. */
+  private words = "the piece";
   label(words: string): void {
-    if (this.ok) this.renderer.domElement.setAttribute("aria-label", `3D view of ${words}. Drag or use the arrow keys to turn it, + and - to zoom.`);
+    this.words = words;
+    if (this.ok) this.renderer.domElement.setAttribute("aria-label", `3D view of ${words}. ${this.page ? "Drag the view cube" : "Drag"} or use the arrow keys to turn it, + and - to zoom.`);
   }
 
   /** Turn the camera around the point it looks at: around Z (left and right), and up and down, never past straight above or below. */
@@ -764,6 +854,13 @@ export class Viewer {
     return { id: m.userData.id as string, point: [p.x, p.y, p.z], normal: [n.x, n.y, n.z], box };
   }
 
+  /** Every flat face of a shown part that is square to the room, as faceAt gives one, for picking it by keys (step S3). */
+  facesOf(id: string): FaceHit[] {
+    const m = this.meshes.get(id);
+    if (!m?.visible) return [];
+    return flatFaces(m.userData.mesh as Mesh).map(({ normal, box }) => ({ id, normal: [...normal], box, point: [(box[0] + box[1]) / 2, (box[2] + box[3]) / 2, (box[4] + box[5]) / 2] })); // CAD: the middle of a box, which is x0 x1 y0 y1 z0 z1
+  }
+
   /** Measure mode: each click on a surface places a point; two points give the distance. */
   measure(on: boolean): void {
     this.measuring = on;
@@ -800,8 +897,8 @@ export class Viewer {
     for (const [id, m] of this.meshes) for (const mat of [m.userData.work, m.userData.quick] as (THREE.MeshStandardMaterial | undefined)[]) {
       if (!mat) continue;
       const on = id === this.selected ? 0.9 : this.hovered.has(id) ? 0.6 : id === this.pre ? 0.35 : 0;
-      mat.emissive.setHex(on ? 0x1f7fd0 : 0x000000);
-      mat.emissiveIntensity = on;
+      mat.emissive.setHex(!on ? 0x000000 : this.page ? PICKED.hex : 0x1f7fd0);
+      mat.emissiveIntensity = this.page ? on * PICKED.of : on;
       // While a list line is pointed at, every other part turns to glass; so does everything outside show-only in X-ray.
       const ghost = (this.hovered.size > 0 && !this.hovered.has(id)) || (this.xray && !!this.only && m.userData.assembly !== this.only);
       mat.transparent = ghost;

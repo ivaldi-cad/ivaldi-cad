@@ -23,7 +23,7 @@ const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true
 /** An installed copy whose app only says what start.mjs gave it. */
 function install(home, copy, id = "11111111") {
   const root = path.join(home, "v", id);
-  for (const file of ["index.html", "app.js", "style.css", "favicon.svg", "worker.js"]) put(path.join(root, "packages/app/dist", file), "");
+  for (const file of ["index.html", "app.js", "app.css", "style.css", "favicon.svg", "worker.js"]) put(path.join(root, "packages/app/dist", file), "");
   put(path.join(root, "package-lock.json"), '{"packages":{}}');
   put(path.join(root, ".ivaldi-offline"), "");
   put(path.join(root, ".ivaldi-installed"), marker(copy));
@@ -92,6 +92,16 @@ test("E58: the person's own .env stays with the program, and means the same fold
   for (const key of ["data", "backup", "port", "cwd"]) assert.equal(after[key], before[key], key);
   assert.deepEqual([after.data, after.port], ["my designs", "5999"]);
   assert.equal(fs.readFileSync(path.join(home, ".env"), "utf8"), "PORT=5999\nIVALDI_DATA=my designs\nIVALDI_BACKUP=off\n");
+});
+
+test("a version without the new screen's style file says it is not complete, and one from before that file still starts", async (t) => {
+  const root = folder(t), home = path.join(root, "Programs", REAL.name), env = { LOCALAPPDATA: path.join(root, "Local") };
+  const now = install(home, REAL, "22222222"), before = install(home, REAL, "11111111");
+  for (const app of [now, before]) fs.rmSync(path.join(app.root, "packages/app/dist/app.css"));
+  await assert.rejects(start(now, env), /The installed app is incomplete. Run Ivaldi CAD Setup again./);
+  // Each version is asked by the start.mjs in its own folder, and the one from before has never heard of app.css.
+  fs.writeFileSync(before.start, fs.readFileSync(before.start, "utf8").replace('"app.css", ', ""));
+  assert.equal((await start(before, env)).data, path.join(env.LOCALAPPDATA, "Ivaldi CAD", "data"));
 });
 
 test("a version counts as one to go back to only once it has started by itself", async (t) => {

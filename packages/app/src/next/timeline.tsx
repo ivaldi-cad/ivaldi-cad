@@ -1,0 +1,92 @@
+// The timeline (step S3): every step of the design in order, by name and size, along the bottom of the view. The blue marker
+// shows how far the design is built: drag it, or step it with the arrow keys, to see the piece as it stood then.
+import { isFromSketch, type DrawnStep } from "@gerarden-cad/core/drawn";
+import { shownName } from "@gerarden-cad/core/catalogue";
+import { drawnInches } from "../boxes.tsx";
+import { isReplayStep, solidResult } from "../solids/solids.tsx";
+import type { Ctx } from "../state.tsx";
+import { says } from "./bar.tsx";
+import { edit, finish, madeOf, nameOf, oneHole, rollTo, stop } from "./draw.tsx";
+import { Icon, type IconName } from "./icons.tsx";
+import { drag } from "./panes.tsx";
+import type { Screen } from "./screen.ts";
+import { sketchWords } from "./shapes.ts";
+import { showSize, showThick } from "./size.ts";
+import { pressTool, tool } from "./tools.tsx";
+
+const ICONS: Partial<Record<DrawnStep["kind"], IconName>> = { sketch: "plane", plate: "plate", member: "member", extrude: "extrude", revolve: "revolve", hole: "hole", fillet: "fillet", chamfer: "chamfer", shell: "shell", combine: "combine", flange: "bend" };
+
+/** A step's size, as short as it can be said. */
+export function stepSize(c: Ctx, d: DrawnStep): string {
+  if (d.kind === "plate") return isFromSketch(d) ? d.sketch : `${drawnInches(d.w)} x ${drawnInches(d.h)}`;
+  if (d.kind === "member") return d.stock;
+  if (d.kind === "extrude") return `${showThick(d.distance)} ${d.op === "cut" ? "deep" : "thick"}`;
+  if (d.kind === "hole") { const h = oneHole(c, d), i = h?.k.items[h.item]; return i && "circle" in i ? `${showSize(i.d)} at ${h!.k.points[h!.at]!.map(showSize).join(", ")}` : d.depth === "through" ? "through" : `${drawnInches(d.depth)} deep`; }
+  if (d.kind === "fillet") return drawnInches(d.r);
+  if (d.kind === "chamfer") return drawnInches(d.d);
+  if (d.kind === "shell") return drawnInches(d.thickness);
+  if (d.kind === "sketch") return sketchWords(d);
+  return d.kind === "combine" ? d.op : "";
+}
+
+/** What became of each step, asked as the old screen's timeline asks it: a solid is only built once the modeller has said so. */
+function statesOf(c: Ctx): { state: string; why: string; later: boolean }[] {
+  const rows = c.drawn as DrawnStep[], { committed, unverified } = c.modelled;
+  const built = (c.rolled === undefined ? rows : rows.slice(0, c.rolled)).filter((_, i) => c.currentSteps?.[i]?.state === "built");
+  return rows.map((d, i) => {
+    const solid = isReplayStep(d), later = c.rolled !== undefined && i >= c.rolled, st = solid ? c.currentSteps?.[i] : c.model?.steps.find((x) => x.name === d.name);
+    if (d.off || !solid || later || (st && st.state !== "built")) return { state: d.off ? "off" : later && solid ? "built" : st?.state ?? "built", why: st?.why ?? "", later };
+    const got = committed ? solidResult(built, committed.parts, d) : undefined;
+    const state = committed?.error || unverified ? "unknown" : !c.currentSteps ? "pending" : got ? ({ ok: "built", broken: "broken", skipped: "waits" } as Record<string, string>)[got.status] ?? "unknown" : committed ? "unknown" : "pending";
+    return { state, why: got?.message ?? committed?.error ?? "", later };
+  });
+}
+const SAYS: Record<string, string> = { broken: "\u2717 broken", off: "off", waits: "waits", unknown: "not confirmed" };
+
+export function Timeline({ c, s }: { c: Ctx; s: Screen }) {
+  const steps = c.drawn as DrawnStep[], template = c.template && c.template !== "blank@1" ? shownName(c.template, c.params) : null, states = statesOf(c), at = c.rolled ?? steps.length;
+  const hand = c.preview?.name ?? (s.doing?.kind === "sketch" ? s.doing.name : s.step), made = c.selected && !s.step ? nameOf(c, c.selected) : null;
+  // The step being made stands lit where it will go, before it is one of the design's.
+  const making = c.preview && !steps.some((d) => d.name === c.preview!.name) ? c.preview : null, goes = making ? madeOf(c, making as never).next.findIndex((d) => d.name === making.name) : -1;
+  const coming = making && <span key="coming" class="step on" data-making={making.name}><Icon name={ICONS[making.kind] ?? "part"} /><b>{making.name}</b><span class="mono">{stepSize(c, making)}</span></span>;
+  const press = (d: DrawnStep) => {
+    finish(c, s); stop(c, s);
+    const part = "into" in d && d.into ? d.into : d.name;
+    c.setSelected(c.solids.find((p) => nameOf(c, p.id) === part)?.id ?? null);
+    s.pick({ step: d.name });
+  };
+  const menu = (d: DrawnStep, x: number, y: number) => { press(d); s.setMenu({ step: d.name, x, y }); };
+  const roll = (e: PointerEvent) => {
+    if (e.button) return;
+    e.preventDefault();
+    const el = e.currentTarget as HTMLElement, marks = [...el.closest(".track")!.querySelectorAll<HTMLElement>("[data-step]")].map((b) => { const r = b.getBoundingClientRect(); return (r.left + r.right) / 2; });
+    let to = at;
+    drag(e, el, (dx) => { el.style.transform = `translateX(${dx}px)`; to = marks.filter((x) => x < e.clientX + dx).length; }, () => { el.style.transform = ""; if (to !== at) rollTo(c, s, to); });
+  };
+  const step = (e: KeyboardEvent) => {
+    const to = ({ ArrowLeft: at - 1, ArrowRight: at + 1, Home: 1, End: steps.length } as Record<string, number>)[e.key];
+    if (to === undefined) return;
+    e.preventDefault(); e.stopPropagation();
+    rollTo(c, s, to);
+  };
+  const marker = steps.length > 0 && <span key="marker" class="marker" role="slider" tabIndex={0} aria-label="Built up to here" aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={at} aria-valuetext={at === steps.length ? "Every step" : `After ${steps[at - 1]!.name}`}
+    title="Drag it back to see the piece as it stood then" onPointerDown={roll} onKeyDown={step} />;
+  return (
+    <footer class="ui rule" aria-label="Timeline">
+      <b>Timeline</b>
+      <div class="track">
+        {template && <span class="step" key="template"><Icon name="library" /><b>{template}</b><span class="mono">template</span></span>}
+        {steps.flatMap((d, i) => {
+          const { state, why, later } = states[i]!;
+          return [i === goes && coming, i === at && marker, <button key={d.name} class={`step ${state}${later ? " later" : ""}${hand === d.name ? " on" : made === d.name ? " made" : ""}`} data-step={d.name} data-state={state} aria-pressed={hand === d.name} title={why || undefined} aria-busy={state === "pending" || undefined}
+            onClick={() => press(d)} onDblClick={() => edit(c, s, d.name)} onContextMenu={(e) => { e.preventDefault(); menu(d, e.clientX, e.clientY); }}
+            onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); menu(d, r.left, r.top); } }}>
+            <Icon name={ICONS[d.kind] ?? "part"} /><b>{d.name}</b><span class="mono">{SAYS[state] ?? (hand === d.name && s.doing?.kind === "sketch" && s.doing.shape ? "drawing" : stepSize(c, d))}</span></button>];
+        })}
+        {goes === steps.length && coming}{at === steps.length && marker}
+        {!template && !steps.length && <span class="void">Each step you make lands here, by name and size.</span>}
+      </div>
+      <button class="prompt" data-tool="typed" title={says(tool("typed"))} onClick={() => pressTool(tool("typed"), c, s)}>Type a command <small>later</small></button>
+    </footer>
+  );
+}
