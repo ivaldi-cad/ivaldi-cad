@@ -6,8 +6,8 @@
 // cut from the 58" strap blank, not sawn from sticks). The cut list is made
 // from the part list and nothing else.
 import { cutCode, weight, type Part, type LinearPart, type SheetPart, type BoardPart, type PanelPart, type ItemPart } from "./part.ts";
-import { stock, type Stock } from "./stock.ts";
-import { fractionWithDecimal, fraction, toSixteenths } from "./units.ts";
+import { stock, type ItemStock, type Stock } from "./stock.ts";
+import { decimal, fractionWithDecimal, fraction, toSixteenths } from "./units.ts";
 import { v } from "./constants.ts";
 import type { FlatPattern } from "./flat.ts";
 import type { DrawnStep } from "./drawn.ts";
@@ -28,7 +28,8 @@ export interface BoxLine { ids: string[]; qty: number; size: string; line: strin
  * Slide plates (saw cut from the Blum mount blank, R16) are not straps, and drawer boxes are not hardware.
  */
 export interface CutList { steel: SteelLine[]; laser: LaserLine[]; straps: SteelLine[]; slidePlates: SteelLine[]; mesh: MeshLine[]; wood: WoodLine[]; drawerBoxes: BoxLine[]; hardware: ItemLine[];
-  /** The modelled solids, one line each, two alike as well: the same volume does not make two of them one part. Left out when there are none. */
+  /** The modelled solids, one line each, two alike as well: the same volume does not make two of them one part. Left out when there are none.
+   * A part bought with its supplier's file is among them for its weight, marked as bought: its line on the list is under hardware. */
   solids?: SolidPart[]; weightLb: number }
 
 export const CUT_ORDER = ["45/45", "45/90", "90/90"];
@@ -48,14 +49,29 @@ export function cutList(parts: Part[]): CutList {
   const isStrap = (p: LinearPart) => stock(p.stock).kind === "strap";
   const isPlate = (p: LinearPart) => p.stock.startsWith("slide plate");
   const solids = solidsWith(parts).map(({ check: _, ...line }) => line);
+  const { hardware, ...others } = rest(parts);
   return {
     steel: steelLines(linear.filter((p) => !isStrap(p))),
-    ...rest(parts),
+    ...others, hardware: [...hardware, ...boughtLines(solids)],
     straps: steelLines(linear.filter((p) => isStrap(p) && !isPlate(p))),
     slidePlates: steelLines(linear.filter(isPlate)),
     ...(solids.length ? { solids } : {}),
     weightLb: parts.reduce((n, p) => n + weight(p), 0) + solidsWeight(solids),
   };
+}
+
+/** One line for the bought parts from one file with one material and one weight, with their count; any that differ are lines of their own. */
+function boughtLines(solids: readonly SolidPart[]): ItemLine[] {
+  const lines = new Map<string, ItemLine>(), { orderedBy } = stock("caster weibida 3") as ItemStock; // whoever orders the casters orders these
+  for (const { id, name, bought, material, weightLb, box, notChecked } of solids) {
+    if (!bought) continue;
+    const key = JSON.stringify([bought.sha256, bought.unit, material, weightLb]), line = lines.get(key);
+    if (line) { line.qty++; line.ids.push(id); line.where += `, ${name}`; continue; }
+    // A material whose weight nobody has worked out yet (the page asks the server) says nothing of the weight.
+    const lb = weightLb !== null ? `${decimal(weightLb)} lb each` : material !== "not known" && !box && !notChecked ? "" : "weight not known";
+    lines.set(key, { ids: [id], qty: 1, item: [bought.name, material === "not known" ? "" : material, lb].filter(Boolean).join(", "), orderedBy, where: name });
+  }
+  return [...lines.values()];
 }
 
 const METALS: ReadonlySet<string> = new Set(["steel", "stainless steel", "aluminum", "brass"]);

@@ -168,7 +168,7 @@ export function drawCutSheet(doc: Doc, parts: Part[], o: CutSheetOptions): void 
   // Check both columns before drawing anything.
   for (const { tables, c, floor, name } of cols) {
     const need = tables.reduce((n, t, i) => n + tableHeight(t) + (i ? NEXT_TITLE : 0), 0);
-    if (c.top - need < floor) throw new Error(`The cut list's ${name} column (${tables.map((t) => t.title.split(",")[0]).join(", ")}) is too long for sheet 4; it needs a second cut list sheet, which is not made yet.`);
+    if (c.top - need < floor) throw new Error(`The cut list's ${name} column (${tables.map((t) => t.title.split(",")[0]).join(", ")}) is too long for one sheet; it needs a second cut list sheet, which is not made yet.`);
   }
   doc.save().lineCap("butt");
   for (const { tables, c } of cols) {

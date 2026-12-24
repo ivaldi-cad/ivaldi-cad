@@ -84,7 +84,8 @@ test("review: unequal angles put both corner-relief ends on the circle, and a st
     const r = (p: readonly [number, number]) => Math.hypot(p[0] - arc.c[0], p[1] - arc.c[1]);
     near(r(arc.a), 0.1196, 1e-9); near(r(arc.b), 0.1196, 1e-9);
   }
-  const g = sheetGeom(row, plate, [F("bottom", { angle: 110 }), F("right", { angle: 110 })]);
+  // 0.25 in lips: taller ones lean back into each other and are refused (sheet-corners.test.ts, step 3.1c).
+  const g = sheetGeom(row, plate, [F("bottom", { angle: 110, height: 0.25 }), F("right", { angle: 110, height: 0.25 })]);
   const f = flatPattern(g);
   const arc = f.outline.outer.find((s) => s.kind === "arc");
   assert.ok(arc && arc.kind === "arc");
@@ -94,7 +95,7 @@ test("review: unequal angles put both corner-relief ends on the circle, and a st
   const sw = ((Math.atan2(arc.b[1] - arc.c[1], arc.b[0] - arc.c[0]) - t0) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
   const a = arc.ccw ? sw : sw - 2 * Math.PI, mid = [arc.c[0] + 0.1196 * Math.cos(t0 + a / 2), arc.c[1] + 0.1196 * Math.sin(t0 + a / 2)];
   const chord = [(arc.a[0] + arc.b[0]) / 2, (arc.a[1] + arc.b[1]) / 2];
-  const cornerPt = [12, GROW]; // the plate's lower right corner in the flat's frame
+  const cornerPt = [12, g.flanges[0]!.grow]; // the plate's lower right corner in the flat's frame
   const dist = (q: readonly number[]) => Math.hypot(q[0]! - cornerPt[0]!, q[1]! - cornerPt[1]!);
   assert.ok(dist(mid) > dist(chord), "the arc bulges away from the corner it cuts");
 });

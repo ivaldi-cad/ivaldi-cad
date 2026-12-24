@@ -81,12 +81,18 @@ function foldTheFlat(p: SheetPart): Vec3[] {
   return out;
 }
 
+test("E09: a stop that leaves a nib the laser cannot cut is refused, saying what to change", () => {
+  const lip: Flange = { edge: "bottom", height: 2, angle: 135, way: "up", to: 0.1 }; // 0.1 less the 0.0598 slot leaves 0.0402
+  assert.throws(() => tray([lip]), /leaves 0\.0402 in of steel, under the 0\.0625 in the laser can cut.*: set the bottom flange's "to" to 0\.$/);
+  assert.ok(tray([{ ...lip, to: 0 }]).sheetMetal);
+});
+
 test("E09: the overall size holds every point of the folded part and is no more than 0.001 larger, turned any way", () => {
   const mixed: Flange[] = [{ edge: "bottom", height: 0.5, angle: 45, way: "up" }, { edge: "right", height: 1, angle: 110, way: "down" }, { edge: "top", height: 2, angle: 90, way: "up" }];
   const parts: [string, Flange[]][] = [
     ["lips up", lips("up")], ["lips down", lips("down")], ["mixed angles", mixed],
     ["lips part way", [{ edge: "bottom", height: 2, angle: 135, way: "up", from: 1, to: 2 }, { edge: "left", height: 1, angle: 90, way: "down", from: 0.5 }]],
-    ["a sliver of plain edge", [{ edge: "bottom", height: 2, angle: 135, way: "up", to: 0.1 }]],
+    ["a sliver of plain edge", [{ edge: "bottom", height: 2, angle: 135, way: "up", to: 0.2 }]],
     ["shallow", [{ edge: "bottom", height: 0.3, angle: 5, way: "up" }, { edge: "right", height: 0.3, angle: 5, way: "up" }]],
   ];
   const turns = [[0, 0, 0], [30, 0, 0], [0, 40, 0], [0, 0, 50], [35, 25, 15], [-55, 65, -20], [90, 45, 0], [125, -35, 200], [200, 15, 70]];

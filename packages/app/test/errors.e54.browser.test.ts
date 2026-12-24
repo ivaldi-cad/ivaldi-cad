@@ -32,7 +32,7 @@ const open = async (scale: number) => {
   await p.waitForSelector(".meta");
   await p.getByRole("button", { name: "Front", exact: true }).click();
   await p.getByRole("button", { name: "Iso", exact: true }).click();
-  await p.waitForTimeout(800); // the glide to the view ends
+  await p.waitForSelector(".cube svg polygon");
   return p;
 };
 
@@ -42,14 +42,20 @@ test("Part of E54: a turn of the view begun with a mouse, a pen or a finger and 
   p.on("pageerror", (e) => errors.push(String(e)));
   // The view cube's corners turn with the camera: how far they are apart, in the cube's own dots, is how far the view turned.
   const eye = async () => (await p.locator(".cube svg polygon").evaluateAll((faces) => faces.map((f) => f.getAttribute("points")).join(" "))).split(/[ ,]+/).map(Number);
-  const turned = (a: number[], b: number[]) => (a.length === b.length ? Math.max(...a.map((x, i) => Math.abs(x - b[i]!))) : Infinity);
-  // A let-go view glides a little and stops; this waits for it to have stopped.
+  const turned = (a: number[], b: number[]) => (a.length === b.length ? Math.max(...a.map((x, i) => Math.abs(x - b[i]!))) : "the number of visible cube faces changed");
+  // The glide slows each animation frame. A busy browser can go half a second without one.
+  // The cube follows the glide, while data-eye only records explicit view commands.
   const still = async () => {
-    for (let was = await eye(), i = 0; i < 40; i++) {
-      await p.waitForTimeout(500);
+    for (let was = await eye(), steady = 0, i = 0; i < 40; i++) {
+      await frames(p);
       const now = await eye();
-      if (turned(now, was) < 0.05) return now;
-      was = now;
+      const change = turned(now, was);
+      if (typeof change === "number" && change < 0.05) {
+        if (++steady === 3) return now;
+      } else {
+        was = now;
+        steady = 0;
+      }
     }
     throw new Error("the view never stopped turning");
   };
@@ -61,7 +67,7 @@ test("Part of E54: a turn of the view begun with a mouse, a pen or a finger and 
   const touch = (type: "touchStart" | "touchMove" | "touchEnd", at: { x: number; y: number }[]) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at });
 
   for (const kind of ["mouse", "pen", "touch"] as const) {
-    const before = await eye();
+    const before = await still();
     if (kind === "touch") {
       await touch("touchStart", [mid]);
       for (const dx of [40, 90, 140]) await touch("touchMove", [{ x: mid.x + dx, y: mid.y }]);
@@ -75,9 +81,11 @@ test("Part of E54: a turn of the view begun with a mouse, a pen or a finger and 
       await pointer("mouseReleased", -30, mid.y, kind, 0);
     }
     const let_go = await still();
-    assert.ok(turned(let_go, before) > 1, `${kind}: the drag turned the view`);
+    const drag = turned(let_go, before);
+    assert.ok(typeof drag === "string" || drag > 1, `${kind}: the drag turned the view`);
     for (const dx of [-120, -40, 60, 150]) await pointer("mouseMoved", mid.x + dx, mid.y + 40, kind === "touch" ? "mouse" : kind, 0);
     const moved = turned(await still(), let_go);
+    if (typeof moved === "string") assert.fail(`${kind}: with nothing held down, ${moved}`);
     assert.ok(moved < 0.5, `${kind}: with nothing held down the view stays, and it moved ${moved.toFixed(2)}`);
   }
 

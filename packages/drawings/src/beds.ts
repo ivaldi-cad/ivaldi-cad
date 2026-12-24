@@ -123,7 +123,7 @@ export function boardsSheet(built: Built[]): ViewSheet {
 
 /** Sheet 3: the whole bed from the side, headboard on the left. */
 export function sideSheet(built: Built[]): ViewSheet {
-  const dir: ViewDir = "left";
+  const dir: ViewDir = "right";
   const lines = project(built.map((b) => b.shape), dir);
   const n = pickScale([lines.box]);
   const [P] = layout([lines.box], n) as [Placed];

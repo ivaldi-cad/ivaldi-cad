@@ -80,7 +80,7 @@ test("a material picked by command or connector weighs the solid by it, and the 
   assert.equal((JSON.parse(fs.readFileSync(made, "utf8")) as { drawn: { material?: string }[] }).drawn[1]!.material, "aluminum");
   assert.match((await run(["parts", made])).text, /1 parts, 2\.34 lb/); // 24 x 0.0975
   const brass = await tool("ivaldi_set", { design: made, materials: { Block: "brass" }, by: "Test", why: "brass" });
-  assert.match((await run(["parts", brass.structuredContent.file])).text, /0\.00 lb, 1 solid not weighed \(Block: no known density for brass\)/);
+  assert.match((await run(["parts", brass.structuredContent.file])).text, /: 1 parts, weight not known, 1 solid not weighed \(Block: no known density for brass\)/);
   assert.match((await run(["compare", f, made])).text, /6\.81 lb -> 2\.34 lb/);
   for (const [m, said] of [["Blok=aluminum", /no solid called "Blok".*The solids: Block\./], ["aluminum", /like "Block=aluminum"/]] as const) {
     const r = await run(["set", f, "--material", m, ...args]);
@@ -154,7 +154,7 @@ test("a weight nobody knows is null in the data, for the solid and for the whole
     const said = command === "cutlist" ? via.structuredContent.cutList : via.structuredContent;
     assert.equal(said.weightLb, null, command);
     assert.deepEqual(said.notWeighed, notWeighed, command);
-    assert.match(cli.text, /0\.54 lb, 1 solid not weighed \(Block: no known density for brass\)/, command);
+    assert.match(cli.text, /0\.54 lb for the parts that are weighed, 1 solid not weighed \(Block: no known density for brass\)/, command);
     const known = (await run([command, steel])).json as Record<string, any>, all = command === "cutlist" ? known.cutList : known;
     assert.ok(Math.abs(all.weightLb - 7.35) < 0.005, command);
     assert.ok(!("notWeighed" in all), command);
@@ -189,7 +189,7 @@ test("a hole that misses its block: every command and the connector say the bloc
   const f = write("Missed Hole", [plate, sketch, block, missed, drill]);
   for (const command of ["parts", "check", "cutlist"]) {
     const via = await tool(`ivaldi_${command}`, { design: f });
-    assert.match(via.content[0]!.text, /0\.54 lb, 1 solid not weighed \(Block: Drill does not build: /, command);
+    assert.match(via.content[0]!.text, /0\.54 lb for the parts that are weighed, 1 solid not weighed \(Block: Drill does not build: /, command);
     if (command !== "cutlist") assert.match(via.content[0]!.text, /: 1 parts, /, command);
   }
   const check = await tool("ivaldi_check", { design: f });
