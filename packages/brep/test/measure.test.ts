@@ -1,4 +1,4 @@
-// E4 (docs/WORKLIST.md): measure, section and interference on modelled solids, each checked against a hand-worked number.
+// E4 (docs/history/WORKLIST.md): measure, section and interference on modelled solids, each checked against a hand-worked number.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { initKernel, interference, measure, runFeatures, sectionAt, type Feature } from "../src/index.ts";
