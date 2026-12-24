@@ -2,6 +2,7 @@
 // drawn to scale; the server's solver (the planegcs WASM, loaded on its first solve, never in the page) says what can still
 // move and which locks fight; a point is dragged through the locks, so it goes only where they let it.
 import type { RefObject } from "preact";
+import { useHistoryHold } from "./next/history.ts";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { newSketch, rectangle, circle as drawCircle, arcThrough, slot as drawSlot, line as drawLine, addLock, removeLock, type At } from "@gerarden-cad/core/sketch-tools";
@@ -93,6 +94,12 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
   // Keep the edit callback from pointer down so all the solver replies in one drag share one undo.
   type Drag = { point: string; busy: boolean; last: [number, number] | null; pull: (d: Drag, to: [number, number]) => Promise<void> };
   const drag = useRef<Drag | null>(null);
+  const [dragging, setDragging] = useState(false);
+  useHistoryHold(!!(tool || sizing || on || value || dragging));
+  const release = () => {
+    if (!drag.current?.busy) setDragging(false);
+    drag.current = null;
+  };
   const svg = useRef<SVGSVGElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const escapeStage = useRef<"" | "drawing" | "return">("");
@@ -192,6 +199,7 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
       s = a.sketch;
     }
     d.busy = false;
+    if (!drag.current) setDragging(false);
   };
 
   const arcPath = (c: [number, number], a: [number, number], b: [number, number]) => {
@@ -319,9 +327,9 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
         {Object.entries(s.points).map(([id, p]) => (
           <circle key={id} class={`pt${loose.has(id) ? " loose" : ""}${fightingGeometry.has(id) ? " fights" : ""}`} data-point={id} data-x={q(p[0])} data-y={q(p[1])} cx={X(p[0])} cy={Y(p[1])} r={dot}
             tabIndex={0} aria-label={`Point ${id} at ${q(p[0])}, ${q(p[1])}`}
-            onPointerDown={(e) => { if (tool) return; (e.target as Element).setPointerCapture(e.pointerId); drag.current = { point: id, busy: false, last: null, pull }; e.preventDefault(); }}
+            onPointerDown={(e) => { if (tool) return; (e.target as Element).setPointerCapture(e.pointerId); drag.current = { point: id, busy: false, last: null, pull }; setDragging(true); e.preventDefault(); }}
             onPointerMove={(e) => { if (drag.current?.point === id) void drag.current.pull(drag.current, at(e)); }}
-            onPointerUp={() => { drag.current = null; }} onClick={() => pick(id)} onKeyDown={(e) => { if (e.key === "Enter") pick(id); }} />
+            onLostPointerCapture={release} onClick={() => pick(id)} onKeyDown={(e) => { if (e.key === "Enter") pick(id); }} />
         ))}
       </svg>
       {error ? <p class="error" role="alert">{error}</p> : said && said.status !== "solved" ? <p class="solved bad" role="alert">{said.message}</p> : <p class="solved" role="status">{said ? said.message : "Solving..."}</p>}

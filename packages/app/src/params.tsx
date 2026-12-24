@@ -2,6 +2,7 @@
 // value, changed in place with the piece rebuilt at once; a change the template refuses is said in its words and the
 // last good piece stays on screen. Save writes the next version with who and why, through the server, by the code
 // "ivaldi set" runs (packages/cli saveVersion), so the app and the command can never save differently.
+import { useHistoryHold } from "./next/history.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { fraction, parseInches } from "@gerarden-cad/core/units";
 import { SAVING } from "./boxes.tsx";
@@ -116,7 +117,7 @@ export function SaveBar({ count, held, onUndo, onSave, saving, saveFor, first, f
   );
 }
 
-export function Params({ info, params, draft, setDraft, refused, onSave, saving, others = 0, onUndo = () => {}, saveFor, first, form, setForm }: {
+export function Params({ info, params, draft, setDraft, refused, onSave, saving, others = 0, onUndo = () => setDraft({}), saveFor, first, form, setForm }: {
   info: TemplateInfo | undefined; params: Record<string, unknown>; draft: Draft; setDraft: (d: Draft) => void; refused: string;
   onSave: (by: string, why: string, as?: SaveFor) => Promise<SaveAnswer>; saving: boolean; saveFor?: { item: string } | undefined; first?: boolean | undefined;
   form: SaveForm; setForm: SetSaveForm;
@@ -125,6 +126,7 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
 }) {
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [bad, setBad] = useState("");
+  useHistoryHold(Object.keys(typed).length > 0);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // A new design or an undo clears what was being typed. Not on opening: this runs after the first frame, which on a busy
   // PC comes late, and it wiped a size typed in that moment (found on Dave's PC, 13 Dec 2026).
@@ -188,7 +190,7 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
           );
         })}
       </tbody></table>
-      <SaveBar count={changed.length + others} held={!!refused || !!bad} onUndo={() => { setDraft({}); setBad(""); onUndo(); }} onSave={onSave} saving={saving} saveFor={saveFor} first={first}
+      <SaveBar count={changed.length + others} held={!!refused || !!bad} onUndo={() => { setBad(""); onUndo(); }} onSave={onSave} saving={saving} saveFor={saveFor} first={first}
         form={form} setForm={setForm} />
     </div>
   );

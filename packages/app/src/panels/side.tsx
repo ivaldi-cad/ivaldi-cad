@@ -13,6 +13,7 @@ import { Sketch, type PickedOn } from "../sketch.tsx";
 import { editor } from "../boxes.tsx";
 import { Checks, Cut, SolidProps, SolidRows } from "../panels/lists.tsx";
 import type { Ctx } from "../state.tsx";
+import { OpenTools } from "../next/history.ts";
 import { FILL_IN } from "../state.tsx";
 import { damagedKept, damagedOf, draftKept, dropDamaged, type Damaged } from "../rescue.ts";
 import { catalogueVersions, RETRY_WARNING, type CatalogueVersion, type UnconfirmedSave } from "../save.ts";
@@ -83,7 +84,7 @@ export function Side({ c }: { c: Ctx }) {
     if (then) setMeasuring(false);
   };
   return (
-        <aside>
+        <OpenTools.Provider value={c.setOpenTools}><aside>
           <nav class="tabs" role="tablist" aria-label="Side panel" onKeyDown={(e) => {
             // WAI-ARIA tabs: Left and Right (wrapping), Home and End move between tabs; only the open tab is in the Tab order.
             const i = tabs.findIndex(([t]) => t === tab), n = tabs.length;
@@ -179,6 +180,6 @@ export function Side({ c }: { c: Ctx }) {
           )}
           {c.cut && tab === "cut" && <Cut cut={c.cut} hover={hover} selected={selected} />}
           {model && tab === "checks" && <Checks checks={c.checks} solids={withWhy(c.unchecked, Object.fromEntries(c.notChecked))} hasFlangedPlate={model.parts.some((p) => p.shape === "sheet" && !!p.sheetMetal)} />}
-        </aside>
+        </aside></OpenTools.Provider>
   );
 }

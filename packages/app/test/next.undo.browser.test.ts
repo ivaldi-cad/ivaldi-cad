@@ -214,15 +214,30 @@ test("A setting typed and entered, native text undo, the old keys and recovery a
   assert.equal(await length.inputValue(), saved);
   await key(p, "Control+Shift+z");
   assert.equal(await length.inputValue(), "51");
+  await length.fill("1/");
+  await length.blur();
+  await key(p);
+  assert.equal(await p.locator(".savebar .count").textContent(), "1 change");
+  await length.fill("51"); await length.blur();
   await p.getByRole("button", { name: "Add a size" }).click();
+  const name = p.getByLabel("Name of size1");
+  await name.fill("1"); await name.blur();
+  await key(p);
+  assert.equal(await name.count(), 1);
+  assert.equal(await name.inputValue(), "1");
+  await name.fill("size1"); await name.blur();
   const note = p.getByLabel("Note on size1");
   await note.fill("Shelf width");
   await note.blur();
   await key(p);
   assert.equal(await note.inputValue(), "");
-  const name = p.getByLabel("Name of size1");
   await name.fill("shelfWidth"); await name.blur();
   await key(p);
+  assert.equal(await name.inputValue(), "size1");
+  await p.getByRole("button", { name: "Undo changes", exact: true }).click();
+  assert.equal(await length.inputValue(), saved);
+  await key(p);
+  assert.equal(await length.inputValue(), "51");
   assert.equal(await name.inputValue(), "size1");
   await p.getByRole("button", { name: "Try the new screen" }).click();
   await use(p, "files");
@@ -247,7 +262,8 @@ test("A setting typed and entered, native text undo, the old keys and recovery a
   assert.equal(await p.locator(".doc small").textContent(), "1 not saved");
   await use(p, "files");
   await p.locator(".nx").getByRole("button", { name: "Undo changes" }).click();
-  for (const id of ["undo", "redo"]) assert.ok(await p.locator(`[data-tool="${id}"]`).isDisabled());
+  assert.ok(await p.locator('[data-tool="undo"]').isEnabled());
+  assert.ok(await p.locator('[data-tool="redo"]').isDisabled());
   assert.equal(await p.locator(".doc small").count(), 0);
 });
 
@@ -320,6 +336,9 @@ test("One old-screen sketch drag can have several solved positions, and one undo
     const { sketch } = await (await answer).json();
     await p.waitForFunction((x) => window.app.sketches[0]!.points.p3![0] === x, sketch.points.p3[0]);
   }
+  const held = await stop(p);
+  await key(p);
+  assert.deepEqual(await stop(p), held, "drag in progress");
   await p.mouse.up();
   const dragged = await stop(p);
   assert.notEqual(dragged.design, start.design);
@@ -357,4 +376,123 @@ test("A new sketch and its first rectangle undo together, and a typed width and 
   assert.deepEqual(await stop(p), start);
   await use(p, "redo"); await use(p, "redo");
   assert.deepEqual(await stop(p), wider);
+});
+
+test("Choices: unfinished old tools keep their work when undo or redo is pressed", async (t) => {
+  const p = await page("Drawing", [plate("Base")]);
+  t.after(() => p.context().close());
+  await use(p, "oldscreen");
+  await p.getByRole("tab", { name: /^Sketch/ }).click();
+  await p.getByRole("button", { name: "New sketch", exact: true }).click();
+  const card = p.locator(".sketch-card");
+  const held = async (shortcut = "Control+z") => {
+    await key(p, shortcut);
+    assert.equal(await p.evaluate(() => window.app.changes), 1);
+    await p.locator("[data-news]", { hasText: "Finish or cancel the open tool first." }).waitFor();
+  };
+  for (const name of ["Line", "Arc", "Slot", "Circle", "Rectangle", "Size"]) {
+    const button = card.getByRole("button", { name, exact: true });
+    await button.click();
+    if (name !== "Size") await card.locator("svg").click();
+    if (name === "Arc" || name === "Slot") await card.locator("svg").click({ position: { x: 70, y: 60 } });
+    const hint = await card.locator(".hint").allTextContents();
+    await held();
+    assert.deepEqual(await card.locator(".hint").allTextContents(), hint);
+    assert.equal(await button.getAttribute("aria-pressed"), "true");
+    await button.click();
+  }
+  const lock = card.getByLabel("Lock on");
+  await lock.fill("p1");
+  await held("Control+y");
+  assert.equal(await lock.inputValue(), "p1");
+  await lock.fill(""); await lock.blur();
+  await p.keyboard.press("m");
+  await held();
+  await p.keyboard.press("Escape");
+  await key(p);
+  assert.equal(await p.evaluate(() => window.app.changes), 0);
+});
+
+test("Choices: Undo changes is one reversible edit and crash recovery follows both ways", async (t) => {
+  const p = await page("Discard", block("Base", 4, 6, 1));
+  t.after(() => p.context().close());
+  await p.evaluate((d) => window.app.commit(null, [d as never]), plate("Shelf", [0, 0, 6]));
+  await p.evaluate(() => window.app.setSizesDraft([{ name: "span", value: 15 }]));
+  const before = await stop(p);
+  assert.equal(before.changes, 2);
+  const kept = (empty: boolean) => p.waitForFunction((empty) => Object.keys(localStorage).some((k) => {
+    if (!k.startsWith("ivaldi.rescue.")) return false;
+    const { bytes } = JSON.parse(localStorage[k]);
+    if (empty) return bytes === null;
+    const w = JSON.parse(bytes);
+    return w?.sizes?.[0]?.value === 15 && w.drawn?.at(-1)?.name === "Shelf";
+  }), empty);
+  await kept(false);
+  await p.locator(".nx").getByRole("button", { name: "Undo changes" }).click();
+  await kept(true);
+  const clean = await stop(p);
+  assert.equal(clean.changes, 0);
+  await key(p);
+  assert.equal(await p.evaluate(() => window.app.changes), 2);
+  assert.deepEqual(await stop(p), before);
+  await kept(false);
+  await key(p, "Control+y");
+  assert.deepEqual(await stop(p), clean);
+  await kept(true);
+  await key(p); await key(p);
+  assert.equal(await p.evaluate(() => window.app.changes), 1);
+});
+
+test("Choices: return to an unchanged design with redo, but never reuse history over different work", async (t) => {
+  const p = await page("First", block("Base", 4, 6, 1));
+  t.after(() => p.context().close());
+  const first = await p.evaluate(() => window.app.pick);
+  await p.evaluate(() => window.app.setSizesDraft([{ name: "span", value: 9 }]));
+  const changed = await stop(p);
+  await key(p);
+  assert.equal((await stop(p)).changes, 0);
+  await openFile(p, "Second", block("Other", 4, 6, 1));
+  const second = await p.evaluate(() => window.app.pick);
+  const select = async (i: number) => {
+    await p.evaluate((i) => { if (window.app.mayLeave()) window.app.setPick(i); }, i);
+    await p.waitForFunction((i) => window.app.pick === i, i);
+    await stop(p);
+  };
+  await select(first);
+  assert.ok(await p.locator('[data-tool="redo"]').isEnabled());
+  await key(p, "Control+y");
+  assert.deepEqual(await stop(p), changed);
+  let warned = false;
+  p.once("dialog", async (d) => { warned = /unsaved change/.test(d.message()); await d.accept(); });
+  await select(second);
+  assert.ok(warned);
+  await select(first);
+  for (const id of ["undo", "redo"]) assert.ok(await p.locator(`[data-tool="${id}"]`).isDisabled());
+  await p.getByRole("button", { name: "Bring them back" }).click();
+  assert.deepEqual(await stop(p), changed);
+  await key(p);
+  assert.equal((await stop(p)).changes, 0, "matching recovered draft restores its history");
+  await key(p, "Control+y");
+  assert.deepEqual(await stop(p), changed);
+});
+
+test("Choices: keep history for the five most recently opened versions, including the current one", async (t) => {
+  const p = await page("Recent", [plate("Base")]);
+  t.after(() => p.context().close());
+  const { first, others } = await p.evaluate(() => ({
+    first: window.app.pick, others: window.app.designs.flatMap((d, i) => d.design && i !== window.app.pick ? [i] : []).slice(0, 5),
+  }));
+  assert.equal(others.length, 5);
+  const visit = async (i: number) => {
+    await p.evaluate((i) => window.app.setPick(i), i);
+    await p.waitForFunction((i) => window.app.pick === i && !!window.app.currentSteps, i);
+  };
+  await p.evaluate(() => window.app.setSizesDraft([{ name: "span", value: 9 }]));
+  await key(p);
+  for (const i of others.slice(0, 4)) await visit(i);
+  await visit(first);
+  assert.ok(await p.locator('[data-tool="redo"]').isEnabled());
+  for (const i of others) await visit(i);
+  await visit(first);
+  assert.ok(await p.locator('[data-tool="redo"]').isDisabled());
 });

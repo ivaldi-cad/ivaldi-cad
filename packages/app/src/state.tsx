@@ -59,6 +59,7 @@ function follow(from: Model, to: Model): (id: string) => string | null {
 export type Tab = "params" | "sketch" | "members" | "part" | "parts" | "cut" | "checks";
 
 const HISTORY_LIMIT = 100; // CAD: changes kept for the open version
+const VERSION_LIMIT = 5; // CAD: most recently opened versions, including the one on screen
 type Direction = "undo" | "redo";
 
 export function useApp() {
@@ -119,7 +120,15 @@ export function useApp() {
     setTemplatesErr(false);
     fetch("/api/templates").then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(setTemplates).catch(() => setTemplatesErr(true));
   };
+  const [saving, setSaving] = useState(false);
   const active = designs[pick];
+  const base = active?.design as (Partial<SaveFor> & { version?: string; template?: string; params?: Record<string, unknown>; drawn?: Drawn[]; sizes?: NamedSize[] }) | undefined;
+  const savedDrawn = useMemo(() => base?.drawn ?? [], [base]);
+  const saveSourceKey = useMemo(() => {
+    if (!active || active.fresh || active.name.endsWith("(opened)")) return active;
+    const kind = active.saved === undefined ? "starter" : "saved";
+    return `${kind}:${JSON.stringify(active.saved ?? active.name)}:${canonicalDesign(active.design)}`;
+  }, [active]);
   const empty = useMemo(() => ({ entry: active, scope: Symbol(), draft: {} as Draft, drawn: null as Drawn[] | null, sizes: null as NamedSize[] | null, restored: undefined as Checkpoint | undefined, imported: false }), [active]);
   const [edited, setEdited] = useState(empty);
   // A render after selection already sees the new design's empty draft, even before effects run.
@@ -131,9 +140,35 @@ export function useApp() {
   // of stacks. A single gesture can write several fields (rename), or write again when the solver answers.
   type Work = typeof edits;
   type Stop = { work: Work; marker: number | null; label: string; group: object };
-  const history = useMemo(() => ({ undo: [] as Stop[], redo: [] as Stop[], generation: 0, displaced: [] as Stop[] }), [empty]);
+  const sameWork = (a: Work, b: Work) =>
+    (a.drawn === b.drawn || JSON.stringify(a.drawn ?? savedDrawn) === JSON.stringify(b.drawn ?? savedDrawn))
+    && (a.sizes === b.sizes || JSON.stringify(a.sizes ?? base?.sizes ?? []) === JSON.stringify(b.sizes ?? base?.sizes ?? []))
+    // An explicit clear and an absent setting differ even though JSON alone drops undefined.
+    && (a.draft === b.draft || encodeWork({ draft: a.draft, drawn: null }) === encodeWork({ draft: b.draft, drawn: null }));
+  // The catalogue can return new objects for the same file. Use its version and exact base, as for save.
+  // Files opened locally belong to their own entry. Going back never silently reapplies unsaved work.
+  type History = { work: Work; undo: Stop[]; redo: Stop[] };
+  const recent = useRef(new Map<string | Entry, History>());
+  const history = useMemo(() => {
+    const previous = saveSourceKey && !saving ? recent.current.get(saveSourceKey) : undefined;
+    const match = previous && sameWork(previous.work, empty);
+    return { work: edits, undo: match ? previous.undo : [], redo: match ? previous.redo : [],
+      generation: 0, displaced: [] as Stop[], pending: match ? undefined : previous };
+  }, [empty]);
+  useLayoutEffect(() => {
+    if (!saveSourceKey) return;
+    const cache = recent.current;
+    cache.delete(saveSourceKey);
+    if (cache.size >= VERSION_LIMIT) cache.delete(cache.keys().next().value!);
+    return () => {
+      const { work, undo, redo } = history;
+      cache.set(saveSourceKey, { work, undo, redo });
+    };
+  }, [history]);
   const generationAtRender = history.generation, action = {};
   const publish = (next: Work) => {
+    history.work = next;
+    history.pending = undefined;
     latestEdits.current = next;
     setEdited(next);
   };
@@ -142,11 +177,6 @@ export function useApp() {
     history.generation++;
     publish(next);
   };
-  const sameWork = (a: Work, b: Work) =>
-    (a.drawn === b.drawn || JSON.stringify(a.drawn ?? savedDrawn) === JSON.stringify(b.drawn ?? savedDrawn))
-    && (a.sizes === b.sizes || JSON.stringify(a.sizes ?? base?.sizes ?? []) === JSON.stringify(b.sizes ?? base?.sizes ?? []))
-    // An explicit clear and an absent setting differ even though JSON alone drops undefined.
-    && (a.draft === b.draft || encodeWork({ draft: a.draft, drawn: null }) === encodeWork({ draft: b.draft, drawn: null }));
   const updateEdits = (update: (work: Work) => Work, label: string, group = action) => {
     const current = latestEdits.current;
     if (current.scope !== empty.scope || generationAtRender !== history.generation) return;
@@ -192,12 +222,6 @@ export function useApp() {
   const [plateEd, setPlateEd] = useState<PlateEd | null>(null);
   const [memberEd, setMemberEd] = useState<Ed<DrawnMember> | null>(null);
   const [frameEd, setFrameEd] = useState<Ed<RectFrame> | null>(null);
-  const [saving, setSaving] = useState(false);
-  const saveSourceKey = useMemo(() => {
-    if (!active || active.fresh || active.name.endsWith("(opened)")) return active;
-    const kind = active.saved === undefined ? "starter" : "saved";
-    return `${kind}:${JSON.stringify(active.saved ?? active.name)}:${canonicalDesign(active.design)}`;
-  }, [active]);
   const [unconfirmedSaves, setUnconfirmedSaves] = useState(() => new Map<string | Entry, UnconfirmedSave>());
   const unconfirmedSave = saveSourceKey === undefined ? undefined : unconfirmedSaves.get(saveSourceKey);
   const [openErr, setOpenedFile] = useState("");
@@ -266,7 +290,6 @@ export function useApp() {
   }, [active]);
 
   // The design as changed: built at once; a change the template refuses keeps the last good piece on screen.
-  const base = active?.design as (Partial<SaveFor> & { version?: string; template?: string; params?: Record<string, unknown>; drawn?: Drawn[]; sizes?: NamedSize[] }) | undefined;
   // Only optional settings actually present in this base can represent a recovered clear.
   const info = templates.find((t) => t.id === base?.template);
   const clearable = useMemo(() => {
@@ -372,7 +395,12 @@ export function useApp() {
     restoredEdits.current = restored;
     if (restored.restored) setReceipt({ checkpoint: restored.restored, strict });
     setCleanupError((error) => error?.entry === active ? undefined : error);
+    const previous = history.pending;
     resetEdits(restored);
+    if (previous && !restored.imported && sameWork(previous.work, restored)) {
+      history.undo = previous.undo;
+      history.redo = previous.redo;
+    }
   }
   function discardRescue() {
     if (rescue?.kind !== "verified" || latestEdits.current !== edits) return;
@@ -391,7 +419,6 @@ export function useApp() {
   const [form, setForm] = useState<SaveForm>(() => ({ by: store("ivaldi.by") ?? "", why: "", whom: { customer: "", job: "", item: "" } }));
   useEffect(() => { setForm((f) => ({ ...f, whom: { ...f.whom, item: saveFor?.item ?? "" } })); }, [saveFor?.item]);
   // The sketch draws plates and the Members panel members, each counted as a change of its own, as before.
-  const savedDrawn = useMemo(() => base?.drawn ?? [], [base]);
   const drawn = drawnDraft ?? savedDrawn;
   const plates = useMemo(() => platesOf(drawn), [drawn]);
   const members = useMemo(() => membersOf(drawn), [drawn]);
@@ -637,21 +664,23 @@ export function useApp() {
       return o === e.orig ? e : { ...e, orig: o ?? null };
     };
     setPlateEd((e) => back(e)); setMemberEd((e) => back(e));
-    resetEdits({ ...empty });
+    updateEdits(() => ({ ...empty }), "Undo changes", {});
+    history.generation++;
     if (checkpoint) clearRescue(checkpoint, "The browser could not confirm that the draft was discarded.", false, edits.restored);
   };
   // Use a fresh edit identity even when revisiting a restored checkpoint. Draft storage then writes this
   // generation in order, or clears just the checkpoint being left when we reached the saved version.
   function restore(stop: Stop) {
-    const work = sameWork(stop.work, empty) ? { ...empty } : { ...stop.work, imported: false };
+    const work = sameWork(stop.work, empty) ? { ...empty } : { ...stop.work, scope: empty.scope, entry: active, imported: false };
     publish(work);
     setMarkerAt(stop.marker === null ? null : { m: stop.marker, draft: work.drawn, scope: empty.scope });
     if (!hasWork(work) && checkpoint) clearRescue(checkpoint, "The browser could not confirm draft cleanup.", false, edits.restored);
     inSight.current = null;
     setSelected(null); setMenu(null); setSteps(null); setChanged(null);
   }
+  const [openTools, setOpenTools] = useState(0);
   const historyHeld = (way: Direction) => saving ? "Wait until saving finishes."
-    : preview || plateEd || memberEd || frameEd || facing ? "Finish or cancel the open tool first."
+    : preview || plateEd || memberEd || frameEd || facing || measuring || starting || openTools ? "Finish or cancel the open tool first."
     : !history[way].length ? `Nothing to ${way}.` : undefined;
   const travel = (way: Direction) => {
     const held = historyHeld(way);
@@ -1053,7 +1082,7 @@ export function useApp() {
     { label: "Show everything", run: () => { setOnly(""); setHidden(new Set()); } },
   ] : [];
 
-  return { travel, historyHeld, waitingTool, solidAction, checks, notChecked, acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changeStep, changed, changes, commit, cut, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, hiddenCount, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plan, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMaterial, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopSolids, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, solidPicked, solidRows, modelled, openSolid, preview, setPreview, solidBefore: solidBefore.current, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, unchecked, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
+  return { travel, historyHeld, setOpenTools, waitingTool, solidAction, checks, notChecked, acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changeStep, changed, changes, commit, cut, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, hiddenCount, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plan, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMaterial, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopSolids, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, solidPicked, solidRows, modelled, openSolid, preview, setPreview, solidBefore: solidBefore.current, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, unchecked, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
 }
 
 export type Ctx = ReturnType<typeof useApp>;
