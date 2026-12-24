@@ -69,6 +69,30 @@ const paramText = (v: unknown): string => (typeof v === "boolean" ? (v ? "yes" :
 const params = (input: Input): string[] =>
   Object.entries((input.params as Record<string, unknown> | undefined) ?? {}).flatMap(([k, v]) => ["--param", `${k}=${paramText(v)}`]);
 
+// Step 2.10: a plate's or a member's settings by their design file names, and a plate's cut-outs as the file holds them.
+const SETTINGS: Schema = {
+  type: "object", additionalProperties: { oneOf: [{ type: "number" }, { type: "string" }, { type: "boolean" }, { type: "array", items: length() }] },
+  description: 'setting name to value: stock, at ([x, y, z]), w, h, r, plane for a plate; stock, from, to ([x, y, z]), ends ([from end, to end]) and turn for a member; finish, color, assembly, and name to rename. A size is a number or a text, a named size by its name; "none" takes off a finish, colour or assembly',
+};
+const rowsOf = (keys: string[], optional: number, description: string): Schema => ({
+  type: "array", items: obj(Object.fromEntries(keys.map((k) => [k, k === "edge" ? { enum: ["bottom", "right", "top", "left"] } : length()])), keys.slice(0, keys.length - optional)), description,
+});
+/** name=value words; a place or a pair of ends goes to the command line with commas. */
+const settings = (input: Input): string[] =>
+  Object.entries((input.params as Record<string, unknown> | undefined) ?? {}).map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(",") : paramText(v)}`);
+/** A list of cut-outs as the command's flags, one each; an empty list takes them all off. */
+function cuts(input: Input, key: string, flagName: string, keys: string[]): string[] {
+  const list = input[key] as Input[] | undefined;
+  if (list === undefined) return [];
+  if (!list.length) return [`${key}=none`];
+  return list.flatMap((row) => [flagName, keys.filter((k) => row[k] !== undefined).map((k) => String(row[k])).join(",")]);
+}
+const HOLE = ["x", "y", "d"], SLOT = ["x", "y", "w", "h", "r"], NOTCH = ["edge", "at", "w", "depth"], CORNER = ["x", "y", "r"];
+const OUT = str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place");
+/** What every drawn-step call starts with and ends with. */
+const drawnArgs = (command: string, i: Input, more: string[] = []): string[] =>
+  [command, ...word(i, "design"), ...word(i, "action"), ...word(i, "name"), ...more, ...["by", "why", "version", "out"].flatMap((k) => opt(i, k))];
+
 /** A refusal in plain words about the inputs, before the command runs. */
 export class InputRefusal extends Error {
   override name = "Refusal";
@@ -118,6 +142,34 @@ export const TOOLS: ToolDef[] = [
     argv: (i) => ["override", ...word(i, "design"), ...word(i, "action"), ...word(i, "part"),
       ...(i.move === undefined ? [] : ["--move", (i.move as unknown[]).map(String).join(",")]),
       ...["why", "by", "version", "out"].flatMap((k) => opt(i, k)), ...flag(i, "force")],
+  },
+  {
+    name: "ivaldi_plate", command: "plate", internal: false,
+    inputSchema: obj({
+      design: DESIGN, action: { enum: ["add", "change", "remove"] }, name: str("the plate's name"), params: SETTINGS,
+      holes: rowsOf(HOLE, 0, "the plate's holes: the middle of each from its lower left corner, and d, its size across; [] for none"),
+      slots: rowsOf(SLOT, 1, "slots and cut-outs: the middle, w its length, h its width, r its corner radius (round ends when left out, 0 for square); [] for none"),
+      notches: rowsOf(NOTCH, 0, "notches: the edge, how far along it (at), how wide and how deep; [] for none"),
+      corners: rowsOf(CORNER, 1, "the outline drawn corner by corner from the lower left, r rounding one; [] for none"),
+      by: BY, why: WHY, version: str("the new version's name"), out: OUT,
+    }, ["design", "action", "name", "by", "why"]),
+    argv: (i) => drawnArgs("plate", i, [...settings(i), ...cuts(i, "holes", "--hole", HOLE), ...cuts(i, "slots", "--slot", SLOT), ...cuts(i, "notches", "--notch", NOTCH), ...cuts(i, "corners", "--corner", CORNER)]),
+  },
+  {
+    name: "ivaldi_member", command: "member", internal: false,
+    inputSchema: obj({
+      design: DESIGN, action: { enum: ["add", "change", "remove", "frame"] }, name: str("the member's or the frame's name"), params: SETTINGS,
+      by: BY, why: WHY, version: str("the new version's name"), out: OUT,
+    }, ["design", "action", "name", "by", "why"]),
+    argv: (i) => drawnArgs("member", i, settings(i)),
+  },
+  {
+    name: "ivaldi_step", command: "step", internal: false,
+    inputSchema: obj({
+      design: DESIGN, action: { enum: ["list", "earlier", "later", "off", "on", "remove"] }, name: str("the step's name (all but list)"),
+      by: BY, why: WHY, version: str("the new version's name"), out: OUT,
+    }, ["design", "action"]),
+    argv: (i) => drawnArgs("step", i),
   },
   {
     name: "ivaldi_check", command: "check", internal: false,
