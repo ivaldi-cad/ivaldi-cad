@@ -110,7 +110,7 @@ export function typedInches(text: string, label = ""): number {
 /** The keys that hold a size inside a template's lists and groups. Anything under another key is a count or a name. */
 const SIZE_KEYS = new Set(["gusset_x", "gusset_y", "shelves", "wood_shelves", "runs", "faces", "face", "cutout", "spread", "mid", "x", "y", "z", "w", "h", "d", "r", "W", "D"]);
 
-export const LIST_HINT = 'If a fraction or sum is unclear, put it in double quotes, for example "10 / 3".';
+export const LIST_HINT = 'If a fraction or sum is unclear, put it in double quotes, for example "10 / 3".'; // CAD: arithmetic example in inches
 const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
 /** Keep JSON structure and quoted text intact. Only a complete numeric entry
@@ -142,7 +142,9 @@ export function typedList(text: string, name: string): unknown {
       const size = typedSize(v, `${where}=`);
       if (typeof size === "string" && JSON_NUMBER.test(size)) {
         const n = Number(size);
-        if (!Number.isFinite(n) || Number(decimal(n)) !== n) throw new Error();
+        const underflow = n === 0 && /[1-9]/.test(size.split(/[eE]/)[0]!);
+        if (underflow || !Number.isFinite(n) || Number(decimal(n)) !== n)
+          throw new PrecisionRefusal(`${where}=${v} cannot be kept as typed. Write a finite number with at most four decimal places.`);
         return n;
       }
       return size;

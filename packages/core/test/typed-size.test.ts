@@ -37,6 +37,7 @@ test("Only sizes preserve the typed decimal places in a settings group", () => {
 test("List entries take arithmetic and keep the position of scientific notation", () => {
   assert.deepEqual(units.typedList("[10 / 3, 28.5, 45-3/4]", "gusset_x"), [3.3333, 28.5, 45.75]);
   assert.deepEqual(units.typedList('[{"w": 12 1/8, "drawers": 2.00000}]', "bays"), [{ w: 12.125, drawers: 2 }]);
+  assert.throws(() => units.typedList("[1e-500]", "gusset_x"), /gusset_x 1=1e-500/);
   assert.throws(() => units.typedList("[1.12500e1,28.5,45.75]", "gusset_x"), /gusset_x 1=1.12500e1 has too many decimal places/);
   assert.equal(units.typedList('{"drawers": 4 / 2}', "drawer_row"), undefined);
 });
