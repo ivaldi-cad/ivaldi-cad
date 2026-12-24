@@ -1,3 +1,6 @@
+import { Refusal } from "./refusal.ts";
+import { evalFormula } from "./sizes.ts";
+
 // Inches everywhere inside the program. Drawings and cut lists show fractions
 // to the nearest 1/16, with the model decimal in brackets where the value is
 // not an exact sixteenth (case-goods-common.md section 8, R64).
@@ -45,7 +48,7 @@ export function decimal(inches: number): string {
 /** Cut-list form: "80-5/8 [80.6414]" when not a sixteenth, else "80-5/8". */
 export function fractionWithDecimal(inches: number): string {
   const rounded = fraction(inches);
-  return rounded === "?" || isSixteenth(inches) ? rounded : `${rounded} [${decimal(inches)}]`;
+  return rounded === "?" || decimal(inches) === decimal(toSixteenths(inches) / 16) ? rounded : `${rounded} [${decimal(inches)}]`;
 }
 
 /**
@@ -69,4 +72,35 @@ export function parseInches(text: string): number {
   if (f) return (f[1] ? -1 : 1) * Number(f[2]) / Number(f[3]);
   if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
   throw new Error(`not a length in inches: "${text}"`);
+}
+
+/** Leave full precision visible for old designs and measurements supplied by geometry. */
+export function editableInches(value: number): string {
+  return Number(decimal(value)) === value ? fractionWithDecimal(value) : String(value);
+}
+
+export class PrecisionRefusal extends Refusal {}
+
+/** Check only new input. Keep dependencies live, but compute constant expressions once. */
+export function typedSize(text: string, label = ""): number | string {
+  const t = text.trim();
+  if (/\.\d{5}/.test(t)) throw new PrecisionRefusal(`${label}${t} has too many decimal places. Type at most four, such as 12.1235, or a fraction such as 12-1/8.`); // CAD: typing examples
+  if (/[a-z]/i.test(t)) return t;
+  let n: number;
+  try { n = parseInches(t.replace(/"$/, "")); }
+  catch {
+    // The editor's 4-1/2 is a mixed number. Subtraction is written 4 - 1/2.
+    const formula = t.replace(/(?<![\w.])(\d+)-(\d+\/\d+)/g, "$1 $2")
+      .replace(/(?<![\d.])\.(?=\d)/g, "0.").replace(/(\d)\.(?=$|\s)/g, "$1");
+    n = evalFormula(formula, {});
+  }
+  if (!Number.isFinite(n)) throw new Refusal(`${label}${t} is not a size. Type a number or fraction in inches.`);
+  return Number(decimal(n));
+}
+
+/** Fields without named dependencies take numbers only. */
+export function typedInches(text: string, label = ""): number {
+  const value = typedSize(text, label);
+  if (typeof value !== "number") throw new Refusal("Type a size in inches.");
+  return value;
 }

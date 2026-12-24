@@ -1,4 +1,7 @@
 {
+ "packages/app/test/typed-size.browser.test.ts": 5,
+ "packages/core/test/typed-size.test.ts": 1,
+ "packages/mcp/test/typed-size.browser.test.ts": 6,
  "packages/app/test/app.access.browser.test.ts": 308,
  "packages/app/test/app.browser.test.ts": 337,
  "packages/app/test/app.combine.browser.test.ts": 40,
