@@ -71,13 +71,21 @@ test("the Combine step holds the same sums, and refuses by name a cut that leave
   }
 });
 
-test("E10: two tubes joined at a lean, and a block with a ball scooped out, stay sound and take a drilled hole", () => {
+// Not here: the untidied solid kept when the tidying up spoils it. The program does not do that yet, which is a fault with a failing
+// test of its own.
+test("Part of E10: two tubes joined at a lean, and a block with a ball scooped out, stay sound and take a drilled hole", () => {
   const lean = 50 * Math.PI / 180, R = 0.625, r = 0.54;
   const tube = (p: PlaneSpec, mode: Mode): Feature => ({ op: "extrude", plane: p, region: { outer: round(R), holes: [round(r)] }, depth: 20, mode });
   const upright = tube(plane(), "new"), leaning = (mode: Mode) => tube(plane([0, 0, 0], [Math.cos(lean), 0, -Math.sin(lean)], [Math.sin(lean), 0, Math.cos(lean)]), mode);
   const one = Math.PI * (R * R - r * r) * 20; // 6.2219 cu in each
   const joined = [upright, leaning("join")], whole = built(joined), overlap = volumeOf(built([upright, leaning("intersect")]));
   oneValid(whole, "tubes");
+  // The lean on its own, by hand: sin 50 = 0.76604 and cos 50 = 0.64279. The leaning tube's middle line ends 15.3209 out and
+  // 12.8558 up, and its round end reaches 0.625 x 0.64279 = 0.4017 further out and 0.625 x 0.76604 = 0.4788 further up, and as far
+  // back and down at its foot. The upright one is 0.625 each way and 20 high.
+  const box = (s: Shape3D, want: number[], what: string) => boxOf(s).forEach((x, i) => near(x, want[i]!, 1e-3, `${what}, side ${i}`));
+  box(built([leaning("new")]), [-0.4017, 15.7226, -0.625, 0.625, -0.4788, 13.3346], "the leaning tube");
+  box(whole, [-0.625, 15.7226, -0.625, 0.625, -0.4788, 20], "the joined tubes");
   near(volumeOf(whole), 2 * one - overlap, 1e-4, "the two tubes less what they share");
   assert.ok(overlap > 0.01 && overlap < 0.1, `they share a little near the bottom: ${overlap}`);
 
