@@ -344,7 +344,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 7: Curved work
 
-**Steps:** 7.1, 7.3, 7.4
+**Steps:** 7.1, 7.3, 7.4, 7.5, 7.6
 
 **Goal:** You model any curved shape, and it can still be built.
 
@@ -371,7 +371,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 11: Manage
 
-**Steps:** 11.1, 11.2, 11.4, 11.5
+**Steps:** 11.1, 11.2, 11.4, 11.5, 11.6
 
 **Goal:** Everyone in the shop works from the right version, and a change is agreed before it is built.
 
@@ -538,7 +538,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 9: Help, updates and backup
 
-**Steps:** 9.8, 9.2, 9.4, 9.6, AI8, AI9
+**Steps:** 9.8, 9.2, 9.4, 9.6, 9.11, 9.12, AI8, AI9
 
 **Goal:** Our own shop and websites run on Ivaldi without calling anyone.
 
