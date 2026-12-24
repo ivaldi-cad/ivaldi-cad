@@ -46,7 +46,7 @@ Up to four builders at once, one per lane, and only on ready work. Steps in a la
 
 | Lane | Order | Who |
 | --- | --- | --- |
-| Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.8, 5.3, 2.30, 2.9g, 2.13, 2.15, 2.4a, 3.1b, 3.1a, 2.3a, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.2, 4.10, 4.12, 4.11, 4.15 | a builder |
+| Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.8, 5.3, 2.30, 2.9g, 2.13, 2.15, 2.4a, 3.1b, 3.1c, 3.1a, 2.3a, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.2, 4.10, 4.12, 4.11, 4.15 | a builder |
 | Pilot | P2, P3, P4, P5, P6, P7, P8, P9 | a builder |
 | Commands | GP3a, 2.18, 2.19, 2.20, 2.22, 2.21, 2.23, 2.25, 2.28, 2.29, 2.32, GP3, 2.10, 2.34, 2.35, 2.37, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
 | Engine | 2.14, 4.1, 4.17, 4.17a, 2.26, 2.27, 2.31, 2.33, 10.2a, 2.9f, 4.6, L1, L2, 4.8 | a builder |
@@ -177,7 +177,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 3: Sheet metal on screen
 
-**Steps:** 3.1b, 3.1a, 3.1, 3.2, 3.3
+**Steps:** 3.1b, 3.1c, 3.1a, 3.1, 3.2, 3.3
 
 **Goal:** You bend a tray on screen and get the flat file for the laser.
 
@@ -194,7 +194,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 **Must have:** Shop drawings: 2.8c, 2.8d, 5.3, 4.8, 4.13, 4.15, S7, 6.7, 6.8, 10.2a, 10.2b, 10.2c, 10.2d, 10.2
 
-**Must have:** Sheet metal: 3.1b, 3.1a, 3.1, 3.2, 3.3, 4.11, 6.3
+**Must have:** Sheet metal: 3.1b, 3.1c, 3.1a, 3.1, 3.2, 3.3, 4.11, 6.3
 
 **Exit gate:**
 
