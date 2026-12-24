@@ -6,6 +6,7 @@
 // price loads the pricing package only when it runs.
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
   activeSolids, arcsNotAsTyped, buildAround, buildDesign, nothingToMake, solidsNotCheckedNamed, solidsNotCheckedText, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
@@ -283,17 +284,33 @@ function freeVersion(old: Design, folder: string): string {
   return v;
 }
 
-/** Writes a design as a new file and reads it back. A file that is already there is never written over (HANDOFF 4.7). */
+/**
+ * Writes a design as a new file and reads it back. A file that is already there is never written over (HANDOFF 4.7).
+ * It is written whole beside its place first, so a disk that fills up leaves no half file and does not take the name (E22).
+ */
 function writeNew(file: string, design: Design, onWrite?: () => void): void {
   const text = JSON.stringify(design, null, 2) + "\n";
   if (text.includes(EM_DASH)) throw new Refusal(`The design has an em dash in it; the house rule is never to use one. Use a plain hyphen instead.`);
   allowedOut(file);
-  if (fs.existsSync(file)) throw new Refusal(`"${file}" already exists. A version is never written over: give --out a new file name, or --version a new version.`);
+  const there = () => new Refusal(`"${file}" already exists. A version is never written over: give --out a new file name, or --version a new version.`);
+  if (fs.existsSync(file)) throw there();
   versionFree(design);
   onWrite?.();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, text, { encoding: "utf8", flag: "wx" });
-  if (fs.readFileSync(file, "utf8") !== text) throw new Error(`"${file}" did not read back as it was written. Check the drive before using it.`);
+  const beside = path.join(path.dirname(file), `${randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(beside, text, { encoding: "utf8", flag: "wx", flush: true });
+    if (fs.readFileSync(beside, "utf8") !== text) throw new Error(`"${file}" did not read back as it was written. Check the drive before using it.`);
+    // A link, not a rename: a rename would replace a file another save put there a moment ago.
+    try { fs.linkSync(beside, file); } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") throw e;
+      fs.copyFileSync(beside, file, fs.constants.COPYFILE_EXCL); // a disk that has no links (a USB stick)
+    }
+  } catch (e) {
+    throw (e as NodeJS.ErrnoException).code === "EEXIST" ? there() : e;
+  } finally {
+    try { fs.rmSync(beside, { force: true }); } catch { /* a spare copy, never listed; the design itself is in place or refused */ }
+  }
 }
 
 /** The next version in the job's own style: the last number goes up by one (v1 to v2, v1 r2 to v1 r3, Rev5 to Rev6). */
