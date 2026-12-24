@@ -100,8 +100,7 @@ function click(x, y) {
   }
   if (S.sk) { const i = shapeAt(x, y); if (i >= 0) editStep(S.sk, i); return; }
   const h = pick(x, y); tidy();
-  S.sel = h || { kind: "plane", plane: "ground" }; if (!h) { const q = onPage(PLANES.ground, x, y); S.sel.p = q ? [...q, 0] : [0, 0, 0]; }
-  S.sel.at = [x, y]; refresh();
+  S.sel = h; if (h) h.at = [x, y]; refresh(); // empty space lets go of the pick
 }
 const sketchArea = () => { const T = S.tool, sk = stepOf(T.sketch), pg = Mv.pageOf(sk.on), s = sk.shapes.filter(closedShape).sort((a, b) => profArea(profile(b)) - profArea(profile(a)))[0], b = bbox(shapePts(s)); return { F: pg.F, c: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], b, s }; };
 const pull = (T) => { const v = fv(T, "depth"); return v === "through" ? -1 : T.op === "cut" ? -Math.abs(v) : v; };
@@ -114,12 +113,12 @@ function dragHandle(x, y) {
   if (onPart && !T.opSet) T.op = v < 0 ? "cut" : "new";
   setField("depth", fmt(T.op === "cut" ? Math.abs(v) : v));
 }
-function zoom(x, y, k) { const g = onPage({ ...PLANES.ground, o: cam.t, n: basis().e, u: basis().r, v: basis().u }, x, y); const d = Math.max(1, Math.min(900, cam.dist * k)), f = 1 - d / cam.dist, B = basis(); if (g) cam.t = add(add(cam.t, B.r, g[0] * f), B.u, g[1] * f); cam.dist = d; camTo = null; dirty = true; refresh(); }
+function zoom(x, y, k) { const g = onPage({ ...PLANES.ground, o: cam.t, n: basis().e, u: basis().r, v: basis().u }, x, y); const d = Math.max(1, Math.min(900, cam.dist * k)), f = 1 - d / cam.dist, B = basis(); if (g) cam.t = add(add(cam.t, B.r, g[0] * f), B.u, g[1] * f); cam.dist = d; camTo = null; autoFit = 0; dirty = true; refresh(); }
 const nudge = (k, v) => { const f = S.tool.fields[k]; f.val = v; f.text = fmt(v); f.err = null; };
 /** What can be grabbed right now. Each has a spot, how to begin and what a drag does. Pages with hands show them all; the rest only the pull arrow. */
 function grips() {
   const T = S.tool, h = handleAt(), out = []; if (h) out.push({ p: toScreen(h.p), arrow: true, drag: dragHandle });
-  if (!P.hands) return out;
+  if (!P.hands || S.job) return out;
   if (S.sk) {
     const sk = curSketch(), i = T ? (T.edit && T.type !== "set" ? T.edit.i : -1) : S.hoverShape >= 0 ? S.hoverShape : sk.shapes.length - 1, q = i >= 0 && sk.shapes[i], pg = sketchPage(); if (!q || q.kind === "line" || !pg) return out;
     const live = T ? Object.fromEntries(T.order.map((k) => [k, fv(T, k)])) : q, F = pg.F, begin = () => { if (!S.tool) editStep(sk.id, i); }, at = (x, y) => { const p = onPage(F, x, y); return p && snapTo(F, p, catches(pg, null)).p; };
@@ -155,7 +154,7 @@ function bindStage() {
     ptr = [e.clientX, e.clientY];
     if (!drag) { if (e.target.closest(".ui")) return; if (!moveDue) { moveDue = true; requestAnimationFrame(() => moveDue && moved()); } return; }
     if (!drag.far && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
-    if (S.menu) { S.menu = null; refresh(); } drag.far = true; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; camTo = null;
+    if (S.menu) { S.menu = null; refresh(); } drag.far = true; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; camTo = null; autoFit = 0;
     if (drag.kind === "handle") { if (drag.grip.begin && !S.tool) { drag.grip.begin(); drag.quick = true; } return S.tool && drag.grip.drag(e.clientX, e.clientY); }
     if (drag.kind === "pan") { const B = basis(), k = cam.dist / zoomK(); cam.t = add(add(cam.t, B.r, -dx * k), B.u, dy * k); }
     else { if (S.sk) farGoal = 1; cam.yaw -= dx * 0.008; cam.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, cam.pitch + dy * 0.008)); }
@@ -177,7 +176,7 @@ function nextFace(by) {
 function selWords(s = S.sel, m = M) {
   if (!s) return "";
   if (s.kind === "plane") return PLANE_NAMES[s.plane];
-  if (s.kind === "step") return partName(s.id);
+  if (s.kind === "step") return stepOf(s.id).name;
   if (s.kind === "part") return partName(s.part);
   if (s.kind === "cut") return `${partName(s.step)} in ${partName(s.part)}`;
   if (s.kind === "edge") return `${edgeName(s)} of ${partName(s.part)}, ${fmt(Math.hypot(...sub(s.b, s.a)))} long`;
@@ -189,9 +188,11 @@ const spots = {}; // where each size sits on the screen, so a page can put its b
 const pt = (p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`;
 const ring3 = (F, pts) => pts.map((p) => toScreen(at3(F, ...p)));
 function dim(key, a3, b3, away, gap = 30) { // a size line between two points, pushed off to one side
-  const a = toScreen(a3), b = toScreen(b3), m = toScreen(add(mul(add(a3, b3), 0.5), away, 0.01)), c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-  let o = [m[0] - toScreen(mul(add(a3, b3), 0.5))[0], m[1] - toScreen(mul(add(a3, b3), 0.5))[1]]; const k = Math.hypot(...o) || 1; o = [o[0] / k * gap, o[1] / k * gap];
-  const A = [a[0] + o[0], a[1] + o[1]], B = [b[0] + o[0], b[1] + o[1]], L = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  const a = toScreen(a3), b = toScreen(b3), m = toScreen(add(mul(add(a3, b3), 0.5), away, 0.01));
+  let o = [m[0] - toScreen(mul(add(a3, b3), 0.5))[0], m[1] - toScreen(mul(add(a3, b3), 0.5))[1]]; const k = Math.hypot(...o) || 1; return dimAt(key, a, b, [o[0] / k * gap, o[1] / k * gap]);
+}
+function dimAt(key, a, b, o) { // the same, already on the screen
+  const c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],    A = [a[0] + o[0], a[1] + o[1]], B = [b[0] + o[0], b[1] + o[1]], L = Math.hypot(B[0] - A[0], B[1] - A[1]);
   spots[key] = [c[0] + o[0], c[1] + o[1]];
   if (L < 3) return "";
   const u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], arrow = (p, s) => `<path class="arrow" d="M${pt(p)}L${pt([p[0] + s * u[0] * 9 - u[1] * 3.2, p[1] + s * u[1] * 9 + u[0] * 3.2])}L${pt([p[0] + s * u[0] * 9 + u[1] * 3.2, p[1] + s * u[1] * 9 - u[0] * 3.2])}Z"/>`;
@@ -305,7 +306,7 @@ function keys(e) {
   }
   if (k === "Escape" && S.help && t.closest && t.closest("#help")) return closeHelp();
   if (k === "ContextMenu" || (k === "F10" && e.shiftKey)) { e.preventDefault(); const p = S.sel && S.sel.at || [W / 2, H / 2]; return openMenu(...p, true); }
-  if (k === "Escape") { if (typing && t.blur) t.blur(); if (S.search) { S.search = null; return refresh(); } if (S.lib.on) return act("libclose"); if (S.notes) { S.notes = false; return refresh(); } return escape(); }
+  if (k === "Escape") { if (typing && t.blur) t.blur(); if (S.search) { S.search = null; return refresh(); } if (S.pop) return act("pop", ""); if (S.lib.on) return act("libclose"); if (S.notes) { S.notes = false; return refresh(); } return escape(); }
   if (typing || e.altKey) return;
   if ((k === "Enter" || k === " ") && t.matches && t.matches("button,[role=button],a,summary")) { if (t.matches("[role=button]:not(button)")) { e.preventDefault(); t.dispatchEvent(new MouseEvent("click", { bubbles: true })); } return; }
   const T = S.tool;
@@ -316,7 +317,7 @@ function keys(e) {
     return nextFace(d[0] + d[1] > 0 ? 1 : -1);
   }
   if (k === "F1") { e.preventDefault(); return openHelp("contents"); }
-  if (k === "F6") { e.preventDefault(); return go(fitTo(modelPts(), 0.55)); }
+  if (k === "F6") { e.preventDefault(); return go(fitTo(modelPts())); }
   if (k === "Home") return look("home");
   if ((k === "Delete" || k === "Backspace") && !T) { const s = S.sel; if (S.sk && S.hoverShape >= 0) { const i = S.hoverShape, id = S.sk; S.hoverShape = -1; return change("Delete a shape", (d) => stepOf(id, d).shapes.splice(i, 1)); } if (s && (s.kind === "step" || s.kind === "cut")) return removeStep(s.id || s.step); return; }
   if (/^[0-9.]$/.test(k) && T && T.active) { if ((T.type === "rect" || T.type === "circle") && !T.placed && !document.querySelector(`input.sz[data-k="${T.active}"]`)) { place(); refresh(); } const el = document.querySelector(`input.sz[data-k="${T.active}"]`); if (el) { el.focus(); el.select(); } return; }
@@ -334,19 +335,19 @@ function put(el, html) {
   return true;
 }
 function loop(now) {
-  for (const [k, goal] of [["far", farGoal], ["side", sideGoal]]) if (cam[k] !== goal) { // eases by feel; log for the lens so it looks even
+  for (const [k, goal] of [["far", farGoal], ["side", sideGoal], ["left", leftGoal]]) if (cam[k] !== goal) { // eases by feel; log for the lens so it looks even
     const s = calm ? 1 : 1 - Math.exp(-Math.min(50, now - (loop.was || now)) / 85), f = k === "far" ? [Math.log, Math.exp] : [(x) => x, (x) => x], v = f[1](f[0](cam[k]) + (f[0](goal) - f[0](cam[k])) * s); cam[k] = Math.abs(v - goal) < (k === "far" ? goal * 0.004 : 0.4) ? goal : v; dirty = true; }
   loop.was = now;
   if (camTo) { const k = Math.min(1, (now - camTo.at) / camTo.ms), e = k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2, a = camTo.from, b = camTo.to; cam.t = add(a.t, sub(b.t, a.t), e); for (const q of ["yaw", "pitch", "dist"]) cam[q] = a[q] + (b[q] - a[q]) * e; if (k >= 1) camTo = null; dirty = true; }
   if (dirty) { dirty = false; if (gl) draw3d(); overlay(); cube(); P.frame(); }
-  if (cam.far !== farGoal || cam.side !== sideGoal) dirty = true;
+  if (cam.far !== farGoal || cam.side !== sideGoal || cam.left !== leftGoal) dirty = true;
   requestAnimationFrame(loop);
 }
 function resize() { W = innerWidth; H = innerHeight; const d = Math.min(2, devicePixelRatio || 1); canvas.width = W * d; canvas.height = H * d; svg.setAttribute("viewBox", `0 0 ${W} ${H}`); dirty = true; }
 function boot() {
   stage = $("#stage"); canvas = $("canvas", stage); svg = $("#over");
   gl = canvas.getContext("webgl", { antialias: true, alpha: true, premultipliedAlpha: true });
-  if (gl && gl.getExtension("OES_standard_derivatives")) { prog = { tri: shader(VS, FS), line: shader(LVS, LFS), grid: shader(VS, GFS) }; buf = { tri: gl.createBuffer(), line: gl.createBuffer(), grid: gl.createBuffer() }; }
+  if (gl && gl.getExtension("OES_standard_derivatives")) { prog = { tri: shader(VS, FS), line: shader(LVS, LFS), grid: shader(VS, GFS), cast: shader(CVS, CFS) }; buf = { tri: gl.createBuffer(), line: gl.createBuffer(), grid: gl.createBuffer() }; }
   else { gl = null; document.body.insertAdjacentHTML("beforeend", '<p class="nogl" role="alert">This browser has no 3D drawing (WebGL), so the parts cannot be shown. Everything else still works.</p>'); }
   bindStage(); addEventListener("resize", () => { resize(); refresh(); }); document.addEventListener("keydown", keys);
   document.addEventListener("input", (e) => { const t = e.target; if (t.matches(".sz")) setField(t.dataset.k, t.value); else if (t.dataset.on) act(t.dataset.on, t.value, t); });

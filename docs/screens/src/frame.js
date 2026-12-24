@@ -1,12 +1,9 @@
 
 /* ---------- 20. The frame: title, tools, tree and the timeline drawn as a scale rule ---------- */
-const LOGO = `<svg viewBox="0 0 262 62" role="img" aria-label="Ivaldi CAD"><g transform="scale(.62)"><path d="M8 26V8h18M74 8h18v18M92 74v18H74M26 92H8V74" fill="none" stroke="#F5F8FA" stroke-width="5" stroke-linecap="square"/><path d="M33 23H67M33 77H67" stroke="#F5F8FA" stroke-width="3.5"/><path d="M50 36V64" stroke="#15B0DE" stroke-width="5.5"/><path d="M50 24.5L41 39H59Z M50 75.5L41 61H59Z" fill="#15B0DE"/></g><g transform="translate(78 1)"><text x="0" y="46" font-family="'IBM Plex Sans Condensed', Bahnschrift, 'Arial Narrow', sans-serif" font-weight="600" font-size="44" fill="#F5F8FA" textLength="122" lengthAdjust="spacingAndGlyphs">IVALDI</text><path d="M132 13V46" stroke="#15B0DE" stroke-width="2.5"/><text x="140" y="45" font-family="'IBM Plex Mono', Consolas, 'Cascadia Mono', monospace" font-weight="500" font-size="30" fill="#15B0DE" textLength="44" lengthAdjust="spacingAndGlyphs">CAD</text></g></svg>`;
-const toolBtn = (id) => { const t = toolBy(id), T = S.tool; return `<button class="tool${T && (T.type === id || (T.type === "plane" && id === "plane")) ? " on" : ""}${t.live ? "" : " soon"}" data-act="use:${id}"${t.live ? "" : ' aria-disabled="true"'}>${icon(t.icon)}<span>${t.name}</span></button>`; };
-const titleRight = () => `<button data-act="undo" aria-label="Undo">${icon("undo")}</button><button data-act="redo" aria-label="Redo">${icon("redo")}</button><button data-act="use:library">${icon("library")}Designs</button><button data-act="use:files">${icon("open")}Save</button><button data-act="search">${icon("find")}Find a tool</button><button data-act="use:help" aria-label="Help">${icon("help")}</button><button data-act="use:settings" aria-label="Settings">${icon("settings")}</button><button data-act="notes">Notes</button>`;
-const tree = () => `<h2>Parts</h2>${Mv.parts.length ? `<ul>${Mv.parts.map((p) => `<li class="${M.parts.some((q) => q.id === p.id) ? "" : "new "}${S.sel && S.sel.part === p.id ? "on" : ""}"><button class="eye" aria-pressed="${!S.hidden.has(p.id)}" aria-label="Show ${esc(p.name)}" data-act="hide:${p.id}">${icon("eye")}</button><button class="pick" data-act="part:${p.id}">${esc(p.name)}</button><span class="mono">${lb(p.lb)} lb</span></li>`).join("")}</ul><div class="sum"><span>${plural(Mv.parts.length, "part")}</span><b class="mono">${lb(Mv.lb)} lb</b></div>` : `<p class="fine">None yet.</p>`}`;
+const toolBtn = (id) => { const t = toolBy(id), T = S.tool; return `<button class="tool${T && (T.type === id || (T.type === "plane" && id === "plane")) ? " on" : ""}${t.live ? "" : " soon"}" data-act="use:${id}"${t.live ? "" : ` aria-disabled="true"`}>${icon(t.icon)}<span>${SHORT[id] || t.name}</span></button>`; };
 ACTS.part = (id) => { if (S.tool) cancel(true); if (!M.parts.some((q) => q.id === id)) return; tidy(); S.sel = { kind: "part", part: id }; refresh(); };
 ACTS.step = (id) => { if (S.tool) cancel(true); tidy(); S.sel = { kind: "step", id }; refresh(); };
-const nowMark = `<button class="now" id="now7" role="slider" aria-label="New steps go here" aria-valuemin="0" aria-valuemax="NN" aria-valuenow="AA" data-tip="now"><svg viewBox="0 0 16 30" aria-hidden="true"><path d="M8 13v15" stroke="#15B0DE" stroke-width="2.4"/><path d="M1.5 2h13L8 13z" fill="#15B0DE"/></svg></button>`;
+const nowMark = `<button class="now" id="now7" role="slider" aria-label="New steps go here" aria-valuemin="0" aria-valuemax="NN" aria-valuenow="AA" data-tip="now"><i></i></button>`;
 /** Every step in order. Past a dozen, the ones far from where you are close up to their icon, so thirty still read. */
 function timeline() {
   const d = Mv.doc, last = d.marker ?? d.steps.length, open = S.tool && S.tool.edit ? S.tool.edit.id : S.tool && !S.tool.edit && (d.steps.find((s) => !stepOf(s.id)) || {}).id || S.sk, isOn = (s) => s.id === open || (S.sel && (S.sel.kind === "step" ? S.sel.id : S.sel.kind === "cut" ? S.sel.step : null) === s.id);
@@ -50,7 +47,7 @@ const okNo = `<button class="go ok" data-act="commit" aria-label="Keep it" title
 /** Boxes that sit on the size lines. xy: also X and Y (pages that keep those elsewhere leave it off). */
 function floats(xy, opts) {
   const T = S.tool; let h = "";
-  if (T && T.placed || T && T.type === "hole" && T.edit) {
+  if (T && T.bar) return h; if (T && T.placed || T && T.type === "hole" && T.edit) {
     for (const k of T.order) if (!["x", "y", "ang"].includes(k) && !(T.type === "hole" && k === "depth") || (T.type === "hole" && ["x", "y"].includes(k) && xy)) h += `<div data-at="${k}">${sizeBox(k, "data-grow")}</div>`;
     if (xy && (T.type === "rect" || T.type === "circle")) h += `<div class="pair" data-at="pair"><span>${T.type === "circle" ? "Centre" : !T.edit && T.dir[0] > 0 && T.dir[1] > 0 ? "Start" : "Corner"}</span><label>X ${sizeBox("x", "data-grow")}</label><label>Y ${sizeBox("y", "data-grow")}</label></div>`;
     if (T.type === "line") h += `<div class="pair" data-at="pair"><label>Angle ${sizeBox("ang", "data-grow")}</label></div>`;
@@ -59,17 +56,6 @@ function floats(xy, opts) {
   if (S.loose) for (const z of looseSizes(Mv, S.sk)) h += z.v === null ? "" : `<button class="ask" data-at="L${z.id}:${z.key}" data-act="size:${z.id}:${z.key}" aria-label="${esc(z.name)}, loose, ${fmt(z.v)}">${z.key.split(".").pop().replace(/^[wh]$|^d$/, "").toUpperCase()} ${fmt(z.v)}</button>`;
   return h;
 }
-P.frame = () => {
-  const T = S.tool, box = document.querySelectorAll("#float>*"), top = P.inset().t;
-  for (const el of box) {
-    const k = el.dataset.at, w = el.offsetWidth; let s = spots[k];
-    if (k === "pair") s = spots.corner && [spots.corner[0] - w / 2 - 18, spots.corner[1] + 4];
-    if (k === "opts") { const a = T.type === "extrude" ? spots.depth && [spots.depth[0] + 44, spots.depth[1]] : spots.d && [spots.d[0] + 44, spots.d[1]]; s = a ? [a[0] + w / 2, a[1]] : [(W - cam.side) / 2, top + 40]; }
-    if (!s && k === "v") s = [(W - cam.side) / 2, top + 60];
-    el.hidden = !s; if (s) { el.style.left = Math.max(w / 2 + 6, Math.min(W - cam.side - w / 2 - 6, s[0])) + "px"; el.style.top = Math.max(top + 22, Math.min(H - 120, s[1])) + "px"; }
-  }
-  placeMenu();
-};
 /** One line of plain words under the view: a problem first, then what the running tool will do. */
 function words() {
   const T = S.tool, f = T && T.fields && T.fields[T.active], st = T && ["hole", "extrude", "set", "rect", "circle"].includes(T.type) && Mv.states[freshId()] || {};
@@ -104,31 +90,18 @@ function menuHTML() {
 function placeMenu() {
   const el = $("#menu"); if (!S.menu || el.hidden) return; const w = el.offsetWidth, h = el.offsetHeight, m = S.menu, T = S.tool, sel = S.sel, i = P.inset(); let pts = [];
   if (S.sk) { const pg = sketchPage(); (stepOf(S.sk, Mv.doc) || curSketch()).shapes.forEach((q) => pts.push(...shapePts(q).map((p) => at3(pg.F, ...p)))); } else { const id = sel && (sel.part || (sel.kind === "step" && sel.id)) || (T && freshId()), p = Mv.parts.find((q) => q.id === id || q.ids.includes(id)); if (p) pts = p.pts; }
-  const b = pts.length ? bbox(pts.map((p) => toScreen(p))) : [m.x, m.y, m.x, m.y], g = 18, R = W - cam.side, y = Math.max(i.t + 8, Math.min(H - h - 12, m.y - 30)), x = Math.max(8, Math.min(R - w - 8, m.x + 8)), dims = T || S.sk ? 74 : 0;
-  const spot = [[b[2] + g + dims, y], [b[0] - g - w - dims, y], [x, b[3] + g + dims], [x, b[1] - g - h]].filter(([X, Y]) => X >= 8 && X + w <= R - 8 && Y >= i.t + 4 && Y + h <= H - 8).sort((p, q) => Math.hypot(p[0] + (p[0] < m.x ? w : 0) - m.x, p[1] - m.y) - Math.hypot(q[0] + (q[0] < m.x ? w : 0) - m.x, q[1] - m.y))[0] || [m.x > R / 2 ? 8 : R - w - 8, y]; // a shape that fills the view: the far edge of the window
+  const b = pts.length ? bbox(pts.map((p) => toScreen(p))) : [m.x, m.y, m.x, m.y], g = 18, C = clearBox(), R = C.r, y = Math.max(i.t + 8, Math.min(C.b - h, m.y - 30)), x = Math.max(C.l, Math.min(R - w - 8, m.x + 8)), dims = T || S.sk ? 74 : 0;
+  const spot = [[b[2] + g + dims, y], [b[0] - g - w - dims, y], [x, b[3] + g + dims], [x, b[1] - g - h]].filter(([X, Y]) => X >= C.l && X + w <= R - 8 && Y >= i.t + 4 && Y + h <= C.b).sort((p, q) => Math.hypot(p[0] + (p[0] < m.x ? w : 0) - m.x, p[1] - m.y) - Math.hypot(q[0] + (q[0] < m.x ? w : 0) - m.x, q[1] - m.y))[0] || [m.x > (C.l + R) / 2 ? C.l : R - w - 8, y]; // a shape that fills the view: the far edge of the window
   el.style.left = spot[0] + "px"; el.style.top = spot[1] + "px";
 }
 
 /* ---------- 20e. Windows: beside the part, or over it for the library ---------- */
-PANEL.cutlist = () => ["Cut list", `${cutTable()}${verdict()}<div class="btns"><button data-act="csv" ${cutList(M).good ? "" : "disabled"}>Save as CSV</button></div>`];
+PANEL.cutlist = () => ["Cut list", `${cutTable(Mv)}${verdict(Mv)}<div class="btns"><button data-act="csv" ${cutList(M).good ? "" : "disabled"}>Save as CSV</button></div>`];
 P.cutlist = () => { S.sawList = true; if (S.panel !== "cutlist") act("panel", "cutlist"); };
-const wide = () => S.panel === "cutlist" ? 600 : S.panel ? 400 : S.help ? 340 : 0;
 const libHTML = () => `<div class="libtop"><h2>Designs</h2>${libFind()}<span class="count">${plural(libRows().length, "design")}</span><span class="gap"></span><button class="go" data-act="new2">New design</button><button class="x" data-act="libclose" aria-label="Close the designs">${icon("close")}</button></div><div class="libside scroll"><h3>Folders</h3><p class="fine">Folders on this computer. Synced ones work too. No sign-in.</p>${libFolders()}</div><div class="libmain"><div class="libbar">${libShow()}${libFrom()}<span class="gap"></span>${libCols()}${libViews()}</div>${libKept()}<div class="libbody scroll">${libBody()}</div></div>`;
 ACTS.new2 = () => { S.lib.on = false; act("new"); };
-ACTS.rowlight = (id) => { S.light = S.light && S.light.parts[0] === id ? null : { parts: [id], spots: [] }; refresh(); };
-const emptyHTML = () => `<h2>Start with a sketch</h2><p>Press <kbd>R</kbd> and click on the grid. Type the sizes as you draw.</p><div class="btns"><button class="go" data-act="use:rect">${icon("rect")}Rectangle</button><button data-act="use:circle">${icon("circle")}Circle</button><button data-act="use:line">${icon("line")}Line</button></div><button class="link" data-act="use:library">Open a design</button> <button class="link" data-act="use:templates">Start from a template</button>`;
-/** Everything every page shares. A page calls this last. */
-function frameUI() {
-  sideGoal = wide(); document.body.style.setProperty("--side", sideGoal + "px"); document.body.classList.toggle("liblook", S.lib.on);
-  put($("#tree"), tree()); drawTimeline();
-  const w = $("#word"), [t, bad] = words(); w.className = "ui" + (bad ? " bad" : ""); put(w, t);
-  const p = $("#panel"); p.hidden = !S.panel; if (S.panel) { const h = panelHTML(S.panel); put(p, `<div class="head"><h2>${h.title}</h2>${close}</div><div class="body scroll">${h.html}</div>`); }
-  const q = $("#search"); q.hidden = !S.search; if (S.search) { if (!$("#find", q)) put(q, searchBox()); else put($("#hits"), searchList()); } else q._h = q.innerHTML = "";
-  const l = $("#lib"); l.hidden = !S.lib.on; if (S.lib.on) put(l, libHTML());
-  const m = $("#menu"); m.hidden = !S.menu; if (S.menu) { put(m, menuHTML()); placeMenu(); }
-  const e = $("#empty"), none = !S.doc.steps.length && !S.tool && !S.panel && !S.lib.on; e.hidden = !none; if (none) put(e, emptyHTML());
-  chrome(); helpPanel();
-}
+ACTS.rowlight = (id) => { const r = cutList(M).rows.find((q) => q.ids.includes(id)); S.light = !r || S.light && S.light.parts[0] === r.ids[0] ? null : { parts: r.ids, spots: [] }; refresh(); };
+let emptyHTML = () => `<h2>Start with a sketch</h2><p>Press <kbd>R</kbd> and click on the grid. Type the sizes as you draw.</p><div class="btns"><button class="go" data-act="use:rect">${icon("rect")}Rectangle</button><button data-act="use:circle">${icon("circle")}Circle</button><button data-act="use:line">${icon("line")}Line</button></div><button class="link" data-act="use:library">Open a design</button> <button class="link" data-act="use:templates">Start from a template</button>`;
 document.addEventListener("keydown", (e) => { const m = e.target.closest && e.target.closest("#menu"); if (!m || !/^Arrow(Up|Down)$/.test(e.key)) return; e.preventDefault(); e.stopPropagation(); const b = [...m.querySelectorAll("button")]; b[(b.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1) + b.length) % b.length].focus(); }, true);
 document.addEventListener("pointerdown", (e) => { if (S.menu && !e.target.closest("#menu")) { S.menu = null; refresh(); } if (S.search && !e.target.closest("#search,[data-act=search]")) { S.search = null; refresh(); } }, true);
-document.addEventListener("click", (e) => { const r = e.target.closest(".cut tbody tr"); if (r) act("rowlight", r.dataset.row); else if (S.menu && e.target.closest("#menu [data-act]")) { S.menu = null; refresh(); } });
+document.addEventListener("click", (e) => { if (S.menu && e.target.closest("#menu [data-act]")) { S.menu = null; refresh(); } });

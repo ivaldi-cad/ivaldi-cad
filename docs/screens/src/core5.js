@@ -51,7 +51,8 @@ function libRows() {
 /** A small picture drawn from the design's own faces. */
 function picture(doc, w = 200, h = 130) {
   const m = build(doc), e = norm([0.5, -0.75, 0.62]), r = norm([e[1] * -1, e[0], 0]), u = cross(e, r), P2 = (p) => [dot(p, r), -dot(p, u)], b = bbox(m.parts.flatMap((p) => p.pts).map(P2)), k = Math.min((w - 16) / (b[2] - b[0]), (h - 16) / (b[3] - b[1])), S2 = (p) => { const q = P2(p); return pt([(q[0] - (b[0] + b[2]) / 2) * k + w / 2, (q[1] - (b[1] + b[3]) / 2) * k + h / 2]); }; let o = "";
-  for (const p of m.parts) for (const s of p.solids) for (const f of solidFaces(s).sort((a, c) => dot(a.n, e) - dot(c.n, e))) { if (dot(f.n, e) <= 0.001) continue; const lit = 0.72 + 0.28 * Math.max(0, dot(f.n, norm([-0.38, -0.62, 0.9]))) , c = LOOK[p.mat].map((v) => Math.round(v * lit * 255)), holes = s.cuts.filter((q) => dot(q.page.n, f.n) > 0.999); o += `<path fill="rgb(${c})" ${f.curved ? `stroke="rgb(${c})"` : 'stroke="#1F2933"'} stroke-width=".9" stroke-linejoin="round" d="M${f.pts.map((q) => S2(at3(f.F, ...q))).join("L")}Z"/>` + holes.map((q) => `<path fill="#5F6B78" stroke="#1F2933" stroke-width=".7" d="M${q.pts.map((x) => S2(at3(q.page, ...x))).join("L")}Z"/>`).join(""); }
+  const all = m.parts.flatMap((p) => p.solids.flatMap((s) => solidFaces(s).filter((f) => dot(f.n, e) > 0.001).map((f) => ({ p, s, f, far: f.pts.reduce((n, q) => n + dot(at3(f.F, ...q), e), 0) / f.pts.length })))).sort((x, y) => x.far - y.far); // shortcut: far faces first by their middles, a real depth test if a long part ever shows through
+  for (const { p, s, f } of all) { const lit = 0.72 + 0.28 * Math.max(0, dot(f.n, norm([-0.38, -0.62, 0.9]))), c = LOOK[p.mat].map((v) => Math.round(v * lit * 255)), holes = s.cuts.filter((q) => dot(q.page.n, f.n) > 0.999); o += `<path fill="rgb(${c})" ${f.curved ? `stroke="rgb(${c})"` : 'style="stroke:var(--pico)"'} stroke-width=".9" stroke-linejoin="round" d="M${f.pts.map((q) => S2(at3(f.F, ...q))).join("L")}Z"/>` + holes.map((q) => `<path style="fill:var(--pich);stroke:var(--pico)" stroke-width=".7" d="M${q.pts.map((x) => S2(at3(q.page, ...x))).join("L")}Z"/>`).join(""); }
   return `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true">${o}</svg>`;
 }
 const libPic = (r) => r.cloud ? `<span class="pic wait"><span>Only online</span></span>` : S.lib.pics[r.id] ? `<span class="pic">${S.lib.pics[r.id]}</span>` : `<span class="pic wait"></span>`;
@@ -110,15 +111,15 @@ ICON.library = "M3 6h7l2 2h9v11H3z|.M7 12h4v4H7zM14 12h4M14 16h4";
 const useBase = ACTS.use; ACTS.use = ACTS.tool = (id) => { S.search = null; return id === "library" ? act("library") : useBase(id); };
 
 /* ---------- 18. The cut list as a table ---------- */
-function cutTable() {
-  const c = cutList(M); if (!c.rows.length) return `<p>No parts yet. Sketch a shape and extrude it, and it shows here.</p>`;
-  return `<table class="cut"><thead><tr><th>Part</th><th>Size, inches</th><th>Material</th><th class="r">Qty</th><th class="r">Weight, lb</th><th>Cuts</th></tr></thead><tbody>${c.rows.map((r) => `<tr class="${r.bad ? "bad" : ""}" data-row="${r.ids[0]}"><th scope="row">${esc(r.name)}</th><td class="mono">${r.words}</td><td>${r.mat}</td><td class="mono r">${r.qty}</td><td class="mono r">${lb(r.lb)}</td><td>${esc(r.cuts) || "none"}</td></tr>`).join("")}</tbody><tfoot><tr><th>${plural(c.parts, "part")}</th><td></td><td></td><td></td><td class="mono r">${lb(c.lb)}</td><td></td></tr></tfoot></table>`;
+function cutTable(m = M) {
+  const c = cutList(m); if (!c.rows.length) return `<p>No parts yet. Sketch a shape and extrude it, and it shows here.</p>`;
+  return `<table class="cut"><thead><tr><th>Part, sizes in inches</th><th class="r">Qty</th><th class="r">Weight, lb</th></tr></thead><tbody>${c.rows.map((r) => `<tr class="${r.bad ? "bad" : ""}" data-row="${r.ids[0]}"><th scope="row"><button class="row" data-act="rowlight:${r.ids[0]}" aria-label="Light up ${esc(r.name)}"><b>${esc(r.name)}</b> <span class="mono">${r.words}</span></button><small>${r.mat}${r.cuts ? `. ${esc(r.cuts)}` : ""}</small></th><td class="mono r">${r.qty}</td><td class="mono r">${lb(r.lb)}</td></tr>`).join("")}</tbody><tfoot><tr><th>${plural(c.parts, "part")}</th><td></td><td class="mono r">${lb(c.lb)}</td></tr></tfoot></table>`;
 }
-function verdict() {
-  const c = cutList(M), fails = ruleRows().filter((r) => r.state === "fail"); if (!c.rows.length && !c.broken.length) return "";
+function verdict(m = M) {
+  const c = cutList(m), fails = ruleRows(m).filter((r) => r.state === "fail"); if (!c.rows.length && !c.broken.length) return "";
   if (c.broken.length) return `<div class="verdict bad" role="alert"><b>\u2717 Do not cut from this list.</b> ${esc(c.broken[0].why)} ${esc(c.broken[0].fix)}<div class="btns">${fixes(c.broken[0])}</div></div>`;
   if (fails.length) return `<div class="verdict bad"><b>\u2717 A shop rule fails.</b> ${esc(fails[0].says)}<div class="btns"><button data-act="panel:rules">Open the shop rules</button></div></div>`;
   return `<div class="verdict"><b>Every step built.</b> ${c.loose ? `${looseWords(c.looseOf).replace(/^./, (x) => x.toUpperCase())}. ` : ""}Not checked: overlapping parts, laser and bend limits${S.doc.rules ? "" : ", shop rules"}.</div>`;
 }
 const fixes = (b) => [...new Set([b.root, ...b.edit])].filter((id) => id && stepOf(id)).slice(0, 2).map((id) => `<button class="go" data-act="edit:${id}">Edit ${esc(partName(id))}</button>`).join("") + (S.undo.length ? `<button data-act="undo">Undo</button>` : "");
-const MARK = `<svg class="mk" viewBox="0 0 100 100" aria-hidden="true"><path d="M8 26V8h18M74 8h18v18M92 74v18H74M26 92H8V74" fill="none" stroke="#1F2933" stroke-width="4.5" stroke-linecap="square"/><path d="M33 23H67M33 77H67" stroke="#1F2933" stroke-width="3"/><path d="M50 36V64" stroke="#15B0DE" stroke-width="5"/><path d="M50 24.5L41 39H59Z M50 75.5L41 61H59Z" fill="#15B0DE"/></svg>`;
+const MARK = `<svg class="mk" viewBox="0 0 100 100" aria-hidden="true"><path d="M8 26V8h18M74 8h18v18M92 74v18H74M26 92H8V74" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="square"/><path d="M33 23H67M33 77H67" stroke="currentColor" stroke-width="4"/><path d="M50 36V64" stroke="#15B0DE" stroke-width="6"/><path d="M50 24.5L41 39H59Z M50 75.5L41 61H59Z" fill="#15B0DE"/></svg>`;

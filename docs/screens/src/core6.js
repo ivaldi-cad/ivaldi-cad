@@ -6,6 +6,7 @@ const ibox = (x, y, z, w, d, h, c = "") => `<path class="t ${c}" d="M${ip([x, y,
 const flat = (x, y, w, d, z = 0, c = "k") => `<path class="${c}" d="M${ip([x, y, z], [x + w, y, z], [x + w, y + d, z], [x, y + d, z])}Z"/>`, oval = (x, y, z, r = 1, c = "k") => { const p = iso(x, y, z); return `<ellipse class="${c}" cx="${p[0]}" cy="${p[1]}" rx="${r * 13}" ry="${r * 6.4}"/>`; };
 const arr = (a, b) => { const p = iso(...a), q = iso(...b), L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, u = [(q[0] - p[0]) / L, (q[1] - p[1]) / L]; return `<path class="a" d="M${pt(p)}L${pt(q)}M${pt([q[0] - u[0] * 8 - u[1] * 5, q[1] - u[1] * 8 + u[0] * 5])}L${pt(q)}L${pt([q[0] - u[0] * 8 + u[1] * 5, q[1] - u[1] * 8 - u[0] * 5])}"/>`; };
 const txt = (x, y, s) => `<text x="${x}" y="${y}">${s}</text>`, lines = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join(""), sheetPic = (b) => `<path class="t" d="M60 12h120v96H60z"/>${b}`, G0 = flat(-6, -5, 12, 10, 0, "g");
+const SOON = {}; // what a quiet thing's card says when it is more than "not in this mock-up"
 // id: [one plain sentence, the picture, how to do it, one more thing worth knowing]
 const HELP = {
   plane: ["Starts a drawing on the ground or on any flat face.", ibox(-4, -3, 0, 8, 6, 1.5) + flat(-3, -2, 6, 4, 1.5), ["Pick the ground or a flat face.", "Choose New sketch. The view turns to face it.", "Draw, type the sizes, then finish."], "X and Y are measured from the lower left corner of the face, or from zero on the ground."],
@@ -34,7 +35,7 @@ const HELP = {
   loft: ["Runs a shape along a path, or blends one shape into another.", oval(-4, 2, 0, 1.6, "t") + oval(4, -2, 3, 0.9, "t") + arr([-4, 2, 0], [4, -2, 3]), ["Pick the shapes in order.", "Pick the path if there is one."], ""],
   measure: ["Shows the distance between two things.", ibox(-4, -3, 0, 8, 6, 1.5) + arr([-4, 4.4], [4, 4.4]), ["Pick an edge to see its length.", "Pick two things to see the gap."], "Edge length works here. Two-pick measuring is not in this mock-up."],
   section: ["Slices the view to look inside.", ibox(-4, -3, 0, 4, 6, 3) + flat(0, -4, 0.2, 8, 0, "k"), ["Pick a plane.", "Drag it through the part."], "It changes the view, never the part."],
-  dark: ["The same screen on a dark ground.", `<path class="d" d="M60 20h120v80H60z"/>`, ["Turn it on in Settings."], ""],
+  dark: ["Light, dark, or whatever the computer is set to.", `<path class="d" d="M60 20h120v80H60z"/>`, ["Pick the half moon at the top.", "Choose Light, Dark or Follow the computer."], "Your choice is kept for next time."],
   fit: ["Moves the view so every part shows.", ibox(-3, -2, 0, 6, 4, 2) + `<path class="a" d="M58 30V16h16M166 16h16v14M182 94v14h-16M74 108H58V94"/>`, ["Press F6."], "The Home key goes back to the corner view."],
   cutlist: ["Lists every part with its size, material, count and weight.", sheetPic(lines(4, (i) => `<path class="l" d="M72 ${32 + i * 18}h60M144 ${32 + i * 18}h24"/>`)), ["Open it any time.", "Fix anything it says is broken before you cut."], "It is worked out from the parts each time, so it cannot go stale."],
   checks: ["Shows what was checked, and what was not.", sheetPic(`<path class="a" d="M74 36l6 6 12-14M74 66l6 6 12-14"/><circle class="k" cx="83" cy="92" r="6"/><path class="l" d="M104 36h60M104 66h60M104 92h60"/>`), ["Open the list.", "Read any line that does not say Pass."], "Not checked never means pass."],
@@ -75,7 +76,7 @@ Object.assign(HELP, {
 });
 HELP["size:v"] = HELP.size;
 const helpKey = (id) => id === "size:v" ? "Enter" : (toolBy(id) || {}).key || (id.startsWith("size:") ? "Tab" : id.startsWith("op:") ? "E" : "");
-const helpName = (id) => (toolBy(id) || {}).name || { "op:new": "New part", "op:join": "Join", "op:cut": "Cut", "size:w": "Width", "size:h": "Depth or height", "size:d": "Diameter", "size:x": "X", "size:y": "Y", "size:depth": "Thickness or depth", "size:len": "Length", "size:ang": "Angle", "size:v": "Size", now: "Roll back marker" }[id];
+let helpName = (id) => (toolBy(id) || {}).name || { "op:new": "New part", "op:join": "Join", "op:cut": "Cut", "size:w": "Width", "size:h": "Depth or height", "size:d": "Diameter", "size:x": "X", "size:y": "Y", "size:depth": "Thickness or depth", "size:len": "Length", "size:ang": "Angle", "size:v": "Size", now: "Roll back marker" }[id];
 const helpPic = (id) => `<svg class="hp" viewBox="0 0 240 118" aria-hidden="true">${HELP[id][1]}</svg>`;
 /** How to put a failing rule right, in the design's own numbers. */
 function ruleFix(r) {
@@ -88,7 +89,7 @@ function ruleFix(r) {
 }
 /** What a card says. Tools and sizes come from the list above; checks, rules and steps come from the live design. */
 function tipFor(id) {
-  if (HELP[id]) return { name: helpName(id), key: helpKey(id), line: HELP[id][0], pic: helpPic(id), page: id, soon: toolBy(id) && !toolBy(id).live };
+  if (HELP[id]) return { name: helpName(id), key: helpKey(id), line: HELP[id][0], pic: helpPic(id), page: id, soon: SOON[id] || (toolBy(id) && !toolBy(id).live && "Not in this mock-up. The real one goes here.") };
   const [kind, n] = id.split(":");
   const at = (p, bad) => { const doc = p && { ...S.doc }; return doc ? picture(doc, 240, 118).replace("<svg", `<svg class="hp ${bad ? "bad" : ""}"`) : helpPic("checks"); };
   if (kind === "rule") { const r = ruleRows()[+n]; if (!r) return null; return { name: r.text, line: r.says, bad: r.state === "fail", fix: r.state === "fail" ? ruleFix(r) : r.state === "draft" ? "Approve it to use it, or throw it away." : "", pic: at(M.parts.length, r.state === "fail"), page: "rules" }; }
@@ -103,15 +104,15 @@ const busy = () => { const T = S.tool; return !!drag || performance.now() - last
 function tipLater(t, ms) { clearTimeout(tipWait); if (!S.tips || (tip && tip.id === t.id && tip.b === t.b)) return; tipWait = setTimeout(() => { if (!busy() && document.contains(t.b)) showTip(t); }, ms); }
 function hideTip() { clearTimeout(tipWait); clearTimeout(tipGone); if (tip) { tip = null; $("#card7").hidden = true; } }
 function keepClear() { // the work itself: open size boxes, the picked face, and the thing being drawn
-  const out = [...document.querySelectorAll("input.sz,#tools")].map((e) => e.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left, r.top, r.right, r.bottom]), T = S.tool, faces = [S.sel && S.sel.kind === "face" && S.sel, T && T.type === "hole" && T.on].filter(Boolean);
+  const out = [...document.querySelectorAll("input.sz,#bar,#pickbar")].map((e) => e.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left, r.top, r.right, r.bottom]), T = S.tool, faces = [S.sel && S.sel.kind === "face" && S.sel, T && T.type === "hole" && T.on].filter(Boolean);
   for (const s of faces) { const f = findFace(Mv, s); if (f) out.push(bbox(f.pts.map((p) => toScreen(at3(f.F, ...p))))); }
   const h = handleAt(); if (h) { const p = shapePts(h.s); out.push(bbox([...p.map((q) => toScreen(at3(h.F, ...q))), ...p.map((q) => toScreen(at3(h.F, ...q, h.z)))]), [...toScreen(h.p).slice(0, 2).map((v) => v - 14), ...toScreen(h.p).slice(0, 2).map((v) => v + 14)]); if (spots.depth) out.push([spots.depth[0] - 50, spots.depth[1] - 20, spots.depth[0] + 50, spots.depth[1] + 20]); }
   if (S.sk) { const pg = sketchPage(); curSketch().shapes.forEach((q) => out.push(bbox(shapePts(q).map((p) => toScreen(at3(pg.F, ...p)))))); }
   return out;
 }
 function showTip(t) {
-  const c = tipFor(t.id); if (!c) return; const el = $("#card7"), bar = t.b.closest("#tools,#title") && $("#tools").getBoundingClientRect(); tip = t;
-  el.innerHTML = `${c.pic}<div class="tx"><h3>${esc(c.name)}${c.key ? `<kbd>${c.key}</kbd>` : ""}</h3><p class="${c.bad ? "warn" : ""}">${c.bad ? "\u2717 " : ""}${esc(c.line)}</p>${c.fix ? `<p><b>To fix it.</b> ${esc(c.fix)}</p>` : ""}${c.soon ? `<p class="soon7">Grey because it is not in this mock-up. The real one goes here.</p>` : ""}${c.note ? `<p class="fine">${c.note}</p>` : ""}<button class="link" data-act="help:${c.page}">More help</button></div>`;
+  const c = tipFor(t.id); if (!c) return; const el = $("#card7"), bar = t.b.closest("#bar") && $("#bar").getBoundingClientRect(); tip = t;
+  el.innerHTML = `${c.pic}<div class="tx"><h3>${esc(c.name)}${c.key ? `<kbd>${c.key}</kbd>` : ""}</h3><p class="${c.bad ? "warn" : ""}">${c.bad ? "\u2717 " : ""}${esc(c.line)}</p>${c.fix ? `<p><b>To fix it.</b> ${esc(c.fix)}</p>` : ""}${c.soon ? `<p class="soon7">${c.soon}</p>` : ""}${c.note ? `<p class="fine">${c.note}</p>` : ""}<button class="link" data-act="help:${c.page}">More help</button></div>`;
   el.classList.toggle("bad", !!c.bad); el.hidden = false;
   const w = el.offsetWidth, h = el.offsetHeight, a = t.b.getBoundingClientRect(), block = [...keepClear(), [a.left - 2, a.top - 2, a.right + 2, a.bottom + 2]], want = bar ? [a.left, bar.bottom + 8] : t.b.closest("#rule") ? [a.left, a.top - h - 10] : t.b.closest("#panel") ? [a.left - w - 34, a.top] : [a.right + 10, a.top - 10]; let best = null;
   const hit = (x, y, b) => Math.max(0, Math.min(x + w + 4, b[2]) - Math.max(x - 4, b[0])) * Math.max(0, Math.min(y + h + 4, b[3]) - Math.max(y - 4, b[1])), gapTo = (x, y) => Math.hypot(Math.max(a.left - x - w, 0, x - a.right), Math.max(a.top - y - h, 0, y - a.bottom));
@@ -127,13 +128,13 @@ function closeHelp() {
   S.help = null; document.body.classList.remove("helping"); refresh(); const b = S.helpBack, el = b && (document.contains(b.el) ? b.el : b.k ? $(`input.sz[data-k="${b.k}"]`) : b.act ? $(`[data-act="${CSS.escape(b.act)}"]`) : null); (el || (P.keepFocus && $(".cmd")) || stage).focus(); dirty = true;
 }
 function helpHTML() {
-  const id = S.help, head = (t) => `<div class="head"><h2>${t}</h2><button class="x" data-act="closehelp" aria-label="Close help">${icon("close")}</button></div>`;
-  if (id === "contents" || !HELP[id]) return head("Help") + ["Design", "Sketch", "Solid", "Look", "Shop"].map((g) => `<h4>${g}</h4><div class="topics">${TOOLS.filter((t) => t.group === g && HELP[t.id]).map((t) => `<button class="link" data-act="help:${t.id}">${t.name}</button>`).join("")}</div>`).join("");
-  const h = HELP[id], t = toolBy(id); return `${head(helpName(id))}${helpPic(id)}<p>${h[0]}</p><h4>How</h4><ol>${h[2].map((s) => `<li>${s}</li>`).join("")}</ol><p>${h[3]}</p>${helpKey(id) ? `<p class="fine">Key: <kbd>${helpKey(id)}</kbd></p>` : ""}${t && t.live && !["help"].includes(id) ? `<button data-act="use:${id}">Use ${t.name}</button>` : ""}<p><button class="link" data-act="help:contents">All help</button></p>`;
+  const id = S.help, head = (t) => `<div class="head">${P.grip("help", t)}<button class="x" data-act="closehelp" aria-label="Close help">${icon("close")}</button></div>`;
+  if (id === "contents" || !HELP[id]) return head("Help") + ["Design", "Sketch", "Solid", "Look", "Shop", "Surface", "Mesh", "Sheet metal", "Plastic", "Assembly", "Inspect"].map((g) => `<h4>${g}</h4><div class="topics">${TOOLS.filter((t) => t.group === g && HELP[t.id]).map((t) => `<button class="link" data-act="help:${t.id}">${t.name}</button>`).join("")}</div>`).join("");
+  const h = HELP[id], t = toolBy(id); return `${head(helpName(id))}${helpPic(id)}<p>${h[0]}</p><h4>How</h4><ol>${h[2].map((s) => `<li>${s}</li>`).join("")}</ol><p>${h[3]}</p>${SOON[id] ? `<p class="mock">${SOON[id]}</p>` : ""}${helpKey(id) ? `<p class="fine">Key: <kbd>${helpKey(id)}</kbd></p>` : ""}${t && t.live && !["help"].includes(id) ? `<button data-act="use:${id}">Use ${t.name}</button>` : ""}<p><button class="link" data-act="help:contents">All help</button></p>`;
 }
 Object.assign(ACTS, { help: openHelp, closehelp: closeHelp, tips: (v) => { S.tips = v; if (!v) hideTip(); refresh(); } });
 function bindTips() {
-  document.body.insertAdjacentHTML("beforeend", '<div id="card7" role="tooltip" hidden></div><aside id="help" aria-label="Help" hidden></aside>');
+  document.body.insertAdjacentHTML("beforeend", '<div id="card7" role="tooltip" hidden></div>');
   const card = $("#card7");
   document.addEventListener("pointerover", (e) => { if (e.pointerType === "touch") return; if (card.contains(e.target)) { clearTimeout(tipGone); clearTimeout(tipWait); return; } const t = tipOf(e.target); if (t) { clearTimeout(tipGone); if (!tip || tip.b !== t.b) { if (tip) hideTip(); tipLater(t, 500); } } else { clearTimeout(tipWait); if (tip) { clearTimeout(tipGone); tipGone = setTimeout(hideTip, 350); } } });
   document.addEventListener("pointerdown", (e) => { document.body.classList.remove("tabbing"); pressed = 0; skipClick = false; if (card.contains(e.target)) return; hideTip(); const t = tipOf(e.target); if (e.pointerType === "touch" && t && S.tips) { const me = pressed = setTimeout(() => { if (pressed === me) { skipClick = true; showTip(t); } }, 500); } }, true);

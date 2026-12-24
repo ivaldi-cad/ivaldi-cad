@@ -164,10 +164,18 @@ function entry(s, n) {
   return b ? { f, thick: dot(sub(f.F.o, b.F.o), n) } : null;
 }
 
-function build(doc) {
+/** Sizes that follow another size: { "0.w": [step, key, times, plus] }. Set before anything is built, so every part agrees. */
+const partKey = (s, key) => { if (!s) return null; const [i, k] = key.includes(".") ? key.split(".") : [null, key], o = i === null ? s : (s.shapes || [])[+i]; return o && ["w", "h", "d", "x", "y", "depth"].includes(k) && typeof o[k] === "number" ? [o, k] : null; };
+function settle(doc) {
+  for (let pass = 0; pass < 3; pass++) for (const s of doc.steps) for (const key in s.tie || {}) { const [id, from, times, plus] = s.tie[key], a = partKey(s, key), b = partKey(doc.steps.find((q) => q.id === id), from); if (a && b) a[0][a[1]] = +(b[0][b[1]] * times + plus).toFixed(6); }
+}
+const built = new WeakMap(); // a design never changes once it is kept, so it is worked out once
+function build(doc) { let m = built.get(doc); if (!m) built.set(doc, (m = buildAll(doc))); return m; }
+function buildAll(doc) {
+  settle(doc);
   const parts = [], states = {}, sketches = {}, last = doc.marker ?? doc.steps.length;
   const partOf = (id) => parts.find((p) => p.id === id || p.ids.includes(id));
-  const nameOf = (id) => (doc.steps.find((s) => s.id === id) || {}).name || "that part";
+  const nameOf = (id) => (doc.steps.find((s) => s.id === own(id)) || {}).name || "that part";
   const pageOf = (on) => {
     if (typeof on === "string") return { F: PLANES[on], label: { ground: "Ground", front: "Front plane", side: "Side plane" }[on] };
     const p = partOf(on.part), s = p && p.solids.find((q) => q.id === on.solid), f = s && solidFaces(s).find((g) => g.id === on.face);
@@ -251,16 +259,16 @@ function build(doc) {
         on.solids.push(...solids); on.ids.push(step.id); st.part = on; st.says = `Adds to ${on.name}.`;
         return;
       }
-      const part = { id: step.id, ids: [step.id], name: step.name, mat: step.mat, solids };
-      parts.push(part); st.part = part; st.says = `A new part, ${fmtT(Math.abs(step.depth))} thick.`;
+      solids.forEach((s, k) => parts.push({ id: k ? `${step.id}.${k}` : step.id, ids: [step.id], name: solids.length > 1 ? `${step.name} ${k + 1}` : step.name, mat: step.mat, solids: [s] })); // shapes that stand apart are parts of their own
+      st.part = parts[parts.length - solids.length]; st.says = solids.length > 1 ? `${solids.length} new parts, ${fmtT(Math.abs(step.depth))} long.` : `A new part, ${fmtT(Math.abs(step.depth))} thick.`;
       return;
     }
     // A hole.
     const pg = pageOf(step.on), was = nameOf(step.on.part);
-    if (!pg) return broke(`${step.name} was drilled in ${was}, and ${was} is not there.`, `Bring ${was} back, or delete ${step.name}.`, [step.on.part], (states[step.on.part] || {}).root);
+    if (!pg) return broke(`${step.name} was drilled in ${was}, and ${was} is not there.`, `Bring ${was} back, or delete ${step.name}.`, [step.on.part], (states[own(step.on.part)] || {}).root);
     if (pg.face.curved) return broke(`${step.name} is on a round side.`, "Pick a flat face.");
     const r = step.d / 2, hole = { pts: disc(step.x, step.y, r), round: [step.x, step.y, r] }, w = where(hole, pg.face), f = pg.face;
-    const home = doc.steps.find((s) => s.id === (partOf(step.on.part) || {}).id), skId = home && home.sketch;
+    const home = doc.steps.find((s) => s.id === own((partOf(step.on.part) || {}).id)), skId = home && home.sketch;
     if (w !== "on") {
       const wide = step.x + r > f.w + EPS, deep = step.y + r > f.h + EPS;
       const near = [];
@@ -271,16 +279,16 @@ function build(doc) {
       const grow = [wide && `at least ${fmt(step.x + r)} wide`, deep && `at least ${fmt(step.y + r)} the other way`].filter(Boolean).join(" and ");
       return broke(`${step.name} is ${w === "off" ? "off" : "over the edge of"} ${pg.part.name}: ${near.join(", and ")}.`, room + (grow ? `, or make ${pg.part.name} ${grow}.` : "."), [step.id, skId]);
     }
-    const own = cutInto(pg.part, f.F, hole, step.depth, step, true);
-    if (own.why || own.over) return broke(own.why || `${step.name} breaks out of the side of ${pg.part.name}.`, "Move the hole.", [step.id]);
+    const made = cutInto(pg.part, f.F, hole, step.depth, step, true);
+    if (made.why || made.over) return broke(made.why || `${step.name} breaks out of the side of ${pg.part.name}.`, "Move the hole.", [step.id]);
     // What is under it: say it, and cut it only when asked.
     const under = [], missed = [];
-    if (!own.blind) for (const p of parts) {
+    if (!made.blind) for (const p of parts) {
       if (p === pg.part) continue;
       const hits = p.solids.map((s) => { const e = entry(s, f.n); if (!e) return null; const start = -dot(sub(e.f.F.o, f.F.o), f.n); if (start < -1e-6) return null; const c = to2(e.f.F, at3(f.F, step.x, step.y)); return { w: where({ pts: disc(c[0], c[1], r), round: [c[0], c[1], r] }, e.f), start }; }).filter((h) => h && h.w !== "off");
       if (hits.length) under.push([p, hits]); else missed.push(p);
     }
-    const names = [pg.part.name]; let deep = own.len;
+    const names = [pg.part.name]; let deep = made.len;
     if (step.below && step.depth === "through") for (const [p] of under) {
       const c = cutInto(p, f.F, hole, "through", step, true);
       if (c.why || c.over) return broke(c.why || `${step.name} would break out of the edge of ${p.name}.`, `Move the hole in from the edge, or cut ${pg.part.name} only.`, [step.id]);
@@ -289,7 +297,7 @@ function build(doc) {
     pg.part.ids.push(step.id);
     const kept = step.below ? [] : under.map(([p]) => p.name);
     st.part = pg.part; st.under = under.map(([p]) => p.name);
-    st.says = own.blind ? `Cuts ${pg.part.name}, ${fmt(own.len)} deep. It does not come out the other side.`
+    st.says = made.blind ? `Cuts ${pg.part.name}, ${fmt(made.len)} deep. It does not come out the other side.`
       : `Cuts ${names.join(" and ")}, right through ${fmt(deep)} in.` + (kept.length ? ` ${kept.join(" and ")} is under it and is not cut.` : names.length > 1 ? "" : missed.length ? ` It misses ${missed.map((p) => p.name).join(" and ")}.` : "");
   });
   for (const p of parts) {
@@ -300,12 +308,17 @@ function build(doc) {
     p.t = span(2); p.size = [Math.max(span(0), span(1)), Math.min(span(0), span(1))];
     p.round = p.solids.length === 1 && !!p.solids[0].round;
     p.words = (p.round ? `${fmt(p.size[0])} dia` : `${fmt(p.size[0])} x ${fmt(p.size[1])}`) + ` x ${fmtT(p.t)}`;
-    p.pts = all;
+    p.pts = all; p.tube = tubeOf(p); if (p.tube) p.words = `${fmt(p.tube.a)}${p.tube.a === p.tube.b ? " sq" : ` x ${fmt(p.tube.b)}`} tube x ${fmt(p.tube.len)}`;
     p.holes = [...new Set(p.solids.flatMap((s) => s.cuts.map((c) => c.step)))].map((id) => doc.steps.find((s) => s.id === id));
   }
   const broken = doc.steps.filter((s) => states[s.id].state === "broken").map((s) => ({ step: s, ...states[s.id] }));
   const looseOf = doc.steps.filter((s) => states[s.id].state === "built").reduce((n, s) => { const l = looseIn(s); return [n[0] + l[0], n[1] + l[1]]; }, [0, 0]), loose = looseOf[0] + looseOf[1];
   return { doc, parts, states, broken, loose, looseOf, lb: parts.reduce((n, p) => n + p.lb, 0), pageOf };
+}
+/** A four sided bar with one even wall all round is tube, and the shop buys it by the size outside. */
+function tubeOf(p) {
+  const s = p.solids[0], c = s.cuts.filter((q) => q.opening); if (p.solids.length > 1 || s.shape.kind !== "rect" || c.length !== 1 || c[0].pts.length !== 4) return null;
+  const o = bbox(s.pts), i = bbox(c[0].pts), a = +(o[2] - o[0]).toFixed(6), b = +(o[3] - o[1]).toFixed(6), wall = (a - (i[2] - i[0])) / 2; return Math.abs((b - (i[3] - i[1])) / 2 - wall) < 1e-4 ? { a: Math.max(a, b), b: Math.min(a, b), wall, len: s.z1 - s.z0 } : null;
 }
 function meets(a, b) { // two cuts from the same or the opposite side
   const q = b.pts.map((p) => to2(a.page, at3(b.page, ...p)).slice(0, 2)), depth = Math.abs(dot(sub(a.page.o, b.page.o), a.page.n));
@@ -322,11 +335,12 @@ function boxesMeet(a, b) {
 function cutList(m) {
   const rows = [];
   for (const p of m.parts) {
-    const cuts = p.holes.map((s) => s.type === "hole" ? `${fmt(s.d)} hole${s.depth === "through" ? "" : `, ${fmt(s.depth)} deep`}` : s.type === "extrude" ? "cut-out" : "opening");
+    const cuts = p.holes.filter((s) => !(p.tube && s.type === "sketch")).map((s) => s.type === "hole" ? `${fmt(s.d)} hole${s.depth === "through" ? "" : `, ${fmt(s.depth)} deep`}` : s.type === "extrude" ? "cut-out" : "opening");
     const key = [p.name.replace(/ \d+$/, ""), p.words, p.mat, p.lb.toFixed(5), cuts.join()].join("|"), same = rows.find((r) => r.key === key);
     const bad = m.broken.some((b) => b.step.on && b.step.on.part === p.id);
-    if (same) { same.qty++; same.lb += p.lb; same.ids.push(p.id); same.bad = same.bad || bad; } else rows.push({ key, ids: [p.id], name: p.name, words: p.words, mat: MATERIALS[p.mat][0], qty: 1, lb: p.lb, cuts: cuts.join(", "), bad });
+    if (same) { same.qty++; same.lb += p.lb; same.ids.push(p.id); same.bad = same.bad || bad; } else rows.push({ key, ids: [p.id], name: p.name, step: p.ids[0], t: p.t, tube: p.tube, words: p.words, mat: MATERIALS[p.mat][0], qty: 1, lb: p.lb, cuts: cuts.join(", "), bad });
   }
+  for (const r of rows) if (r.qty > 1) r.name = r.name.replace(/ \d+$/, "");
   return { rows, lb: m.lb, good: !m.broken.length && rows.length > 0, broken: m.broken, loose: m.loose, looseOf: m.looseOf, parts: m.parts.length };
 }
 /** What was checked, and in plain words what was not. */
@@ -343,11 +357,13 @@ function checks(m) {
 }
 
 /* ---------- 4. Words for steps, faces and sizes ---------- */
-const stepOf = (id, doc = S.doc) => doc.steps.find((s) => s.id === id);
+const own = (id) => String(id).split(".")[0]; // part 3.1 is the second part step 3 made
+const stepOf = (id, doc = S.doc) => doc.steps.find((s) => s.id === own(id));
 const baseName = (doc, sk) => { const e = doc.steps.find((s) => s.type === "extrude" && s.sketch === sk.id); return e ? e.name : sk.name; };
+const isTube = (id, m = Mv) => m.parts.some((p) => p.tube && p.ids[0] === id);
 function describe(step) {
   if (step.type === "sketch") return step.shapes.length ? step.shapes.map(shapeWords).join(", ") : "empty";
-  if (step.type === "extrude") return step.op === "cut" ? `cut ${step.depth === "through" ? "through" : fmt(step.depth)}` : `${fmtT(step.depth)} ${step.op === "join" ? "joined" : "thick"}`;
+  if (step.type === "extrude") return step.op === "cut" ? `cut ${step.depth === "through" ? "through" : fmt(step.depth)}` : `${fmtT(step.depth)} ${step.op === "join" ? "joined" : isTube(step.id) ? "long" : "thick"}`;
   return `${fmt(step.d)} at ${fmt(step.x)}, ${fmt(step.y)}`;
 }
 const shapeWords = (s) => s.kind === "rect" ? `${fmt(s.w)} x ${fmt(s.h)}` : s.kind === "circle" ? `${fmt(s.d)} dia` : `${plural(s.closed ? s.pts.length : s.pts.length - 1, "line")}`;
@@ -362,7 +378,7 @@ function sizesOf(doc, m = build(doc)) {
       if (q.kind === "circle") out.push([s.id, `${i}.d`, `${b} diameter`, q.d]);
       if (q.kind !== "line") out.push([s.id, `${i}.x`, `${b} X`, q.x], [s.id, `${i}.y`, `${b} Y`, q.y]);
     });
-    if (s.type === "extrude" && s.depth !== "through") out.push([s.id, "depth", `${s.name} thickness`, s.depth]);
+    if (s.type === "extrude" && s.depth !== "through") out.push([s.id, "depth", `${s.name} ${isTube(s.id, m) ? "length" : "thickness"}`, s.depth]);
     if (s.type === "hole") { out.push([s.id, "d", `${s.name} size`, s.d], [s.id, "x", `${s.name} X`, s.x], [s.id, "y", `${s.name} Y`, s.y]); if (s.depth !== "through") out.push([s.id, "depth", `${s.name} deep`, s.depth]); }
   }
   return out.map(([id, key, name, v]) => ({ id, key, name, v }));
@@ -378,7 +394,7 @@ function looseSizes(m, only) {
   return out;
 }
 function setSize(doc, id, key, v) {
-  const s = stepOf(id, doc);
+  const s = stepOf(id, doc); if (s.tie) delete s.tie[key]; // a typed size stands on its own from then on
   if (s.type === "sketch") { const [i, k] = key.split("."), q = s.shapes[i]; q[k] = v; if (k === "x" || k === "y") q.set.at = true; else q.set[k] = true; }
   else { s[key] = v; if (s.set) s.set[key] = true; }
 }
