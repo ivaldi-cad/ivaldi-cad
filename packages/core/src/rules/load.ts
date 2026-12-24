@@ -12,8 +12,14 @@
 // visited before a missing one is named, so a number under the wrong section is called misplaced,
 // not missing.
 import { Refusal } from "../refusal.ts";
-import { ALWAYS_RUN, CHECK_IDS, MONEY, NUMBER_SCHEMA, PLACE_FORMATS, RULE_FORMAT, RULE_STATUSES, RULE_UNITS, type KeySpec, type RuleStatus, type RuleUnit } from "./schema.ts";
+import { ALWAYS_RUN, CHECK_IDS, MONEY, NUMBER_SCHEMA, PLACE_FORMATS, RULE_FORMAT, RULE_STATUSES, RULE_UNITS, STOCK_NUMBERS, type KeySpec, type RuleStatus, type RuleUnit } from "./schema.ts";
 
+/** A number the shop has not given yet was asked for. What needs it stops in words; a check says it is not covered. */
+export class Waiting extends Refusal {
+  readonly key: string;
+  constructor(set: string, key: string) { super(`${set} has not given ${key} yet (it is marked waiting), and this needs it.`); this.key = key; }
+}
+/** value: reading it while the status is waiting throws Waiting, so no caller can take a missing number for one. */
 export interface NumberEntry { readonly value: number; readonly unit: RuleUnit; readonly rule: string; readonly status?: RuleStatus }
 export interface RuleEntry { readonly check: string; readonly code: string; readonly name: string; readonly on: boolean }
 export interface SourceEntry { readonly source: string; readonly date: string; readonly dated: "sourced" | "entered"; readonly note?: string }
@@ -167,7 +173,7 @@ export function loadRuleSet(json: unknown, sources?: unknown): RuleSet {
       if (!Object.hasOwn(NUMBER_SCHEMA, key)) refuse(`${where} is not a number the engine reads.`);
       const spec = NUMBER_SCHEMA[key]!;
       if (spec.section !== section) refuse(`${where} belongs under ${sectionPath(spec.section)}.`);
-      entries[key] = number(where, e, spec, refuse);
+      entries[key] = number(where, key, name, e, spec, refuse);
       keys.push(key);
     }
   }
@@ -236,7 +242,7 @@ function fingerprint(text: string): string {
 }
 
 /** One number's entry, checked against the engine's spec for its key, copied and frozen. */
-function number(where: string, e: unknown, spec: KeySpec, refuse: (msg: string) => never): NumberEntry {
+function number(where: string, key: string, shop: string, e: unknown, spec: KeySpec, refuse: (msg: string) => never): NumberEntry {
   if (!isObj(e)) refuse(`${where} must be an entry with its value, unit and rule${not(e)}.`);
   for (const f of Object.keys(e)) if (!NUMBER_FIELDS.includes(f)) refuse(`${where} has a field "${f}" the engine does not read.`);
   const { value, unit, rule, status } = e;
@@ -244,10 +250,14 @@ function number(where: string, e: unknown, spec: KeySpec, refuse: (msg: string) 
   if (!oneOf(RULE_UNITS, unit)) refuse(`${where} has unit ${shown(unit)}, which the engine does not know (it knows ${words(RULE_UNITS)}).`);
   if (unit !== spec.unit) refuse(`${where} is in ${unit}; the engine reads it in ${spec.unit}.`);
   if (status !== undefined && !oneOf(RULE_STATUSES, status)) refuse(`${where} has status ${shown(status)}; a status is ${words(RULE_STATUSES)}.`);
-  if (status === "waiting" && spec.required) refuse(`${where} is waiting, but the engine reads it, so it needs a value.`);
+  if (typeof rule !== "string") refuse(`${where} needs its rule, a rule code or "" for none${not(rule)}.`);
+  if (status === "waiting") {
+    if (STOCK_NUMBERS.includes(key)) refuse(`${where} is waiting, but every part is made from the stock list, which needs it; give a value and mark it stand-in until the shop's own is known.`);
+    if (value !== undefined) refuse(`${where} is waiting and has a value; take out one of them.`);
+    return Object.freeze(Object.defineProperty({ unit, rule, status }, "value", { get(): number { throw new Waiting(shop, key); } }) as unknown as NumberEntry);
+  }
   if (typeof value !== "number" || !Number.isFinite(value)) refuse(`${where} must be a number (${spec.unit})${not(value)}.`);
   if (!RANGES[unit].ok(value)) refuse(`${where} is ${value}; it must be ${RANGES[unit].words}.`);
-  if (typeof rule !== "string") refuse(`${where} needs its rule, a rule code or "" for none${not(rule)}.`);
   return Object.freeze(status === undefined ? { value, unit, rule } : { value, unit, rule, status });
 }
 
