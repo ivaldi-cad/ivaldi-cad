@@ -15,7 +15,6 @@ test("documents only is docs, draft or not; one other file makes it code", () =>
   const docs = ["PLAN.md", "docs/steps/2.1.md", "docs/roadmap.html", "docs/Ivaldi CAD Roadmap.pdf"];
   assert.equal(pr(docs), "docs");
   assert.equal(pr(docs, true), "docs");
-  assert.equal(decide({ event: "merge_group", files: docs }), "docs");
   for (const f of ["packages/core/src/bed.ts", "package.json", ".github/workflows/test.yml", "tools/test.mjs", "tests/fixtures/d2/README.md", "docs/history/ui-options/a.mjs", "docs/phase0/fusion-import.json",
     "docs/roadmap-assets/gerarden-logo.png", ".claude/agents/a.md", "README.md", "THIRD_PARTY.md", "packages/PLAN.md", "docs", "xdocs/a.md", "docs/a.md\n.ts", "new-thing"]) {
     assert.equal(pr([...docs, f]), "all", f);
@@ -24,8 +23,8 @@ test("documents only is docs, draft or not; one other file makes it code", () =>
   }
 });
 
-test("a push, an unknown event, or files that could not be worked out run everything, on a draft too", () => {
-  for (const event of ["push", "workflow_dispatch", undefined]) assert.equal(decide({ event, files: ["PLAN.md"] }), "all");
+test("the merge queue, a push, an unknown event, or files that could not be worked out run everything, on a draft too", () => {
+  for (const event of ["merge_group", "push", "workflow_dispatch", undefined]) assert.equal(decide({ event, files: ["PLAN.md"] }), "all");
   for (const files of [undefined, []]) for (const draft of [true, false]) assert.equal(pr(files, draft), "all");
 });
 

@@ -19,12 +19,12 @@ export const isDocument = (file) => DOCUMENT.test(file);
 
 /**
  * all: every test. docs: only documents changed, so the light tests settle it. quick: a draft with code in it gets the
- * light tests now and every test when it is ready. A push to main always runs everything: the error list reads its log.
+ * light tests now and every test when it is ready. The merge queue and a push to main always run everything, documents too.
  */
 export function decide({ event, draft = false, files }) {
-  if (!["pull_request", "merge_group"].includes(event) || !files?.length) return "all";
+  if (event !== "pull_request" || !files?.length) return "all";
   if (files.every(isDocument)) return "docs";
-  return event === "pull_request" && draft ? "quick" : "all";
+  return draft ? "quick" : "all";
 }
 
 /**

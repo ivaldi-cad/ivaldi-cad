@@ -1,5 +1,5 @@
 # Runs the whole test suite (npm test) on every code change that is ready for review, in the merge queue and on
-# every push to main; a draft or a change to documents only runs the light tests (tools/changed.mjs decides, step GP3a),
+# every push to main; a draft or a pull request that changes documents only runs the light tests (tools/changed.mjs, step GP3a),
 # on a GitHub Linux runner, with nothing from Dave's PC (WORKLIST A11).
 # tools/setup-cloud.sh brings Blender 4.5.10 (as the bpy module), Pillow, ezdxf and pypdf.
 # This job needs no secret and no private repo: every test here runs on the public neutral
