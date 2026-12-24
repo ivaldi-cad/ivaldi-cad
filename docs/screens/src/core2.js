@@ -354,15 +354,16 @@ const SHADE = `uniform sampler2D map;uniform vec3 sc,la,lr,lu;uniform float sr;
 float near1(vec2 q){return dot(texture2D(map,q).rgb,vec3(1.,1./255.,1./65025.));}
 float shadow(vec3 p){vec3 d=(p-sc)/sr;vec2 q=vec2(dot(d,lr),dot(d,lu))*.5+.5;float z=dot(d,la)*.5+.5;if(q.x<-.06||q.y<-.06||q.x>1.06||q.y>1.06)return 0.;
 float a=6.2832*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),b=0.,n=0.;
-for(int i=0;i<8;i++){float f=float(i)+.5,t=a+f*2.39996;float h=near1(q+vec2(cos(t),sin(t))*sqrt(f/8.)*.034);if(h>max(z,0.)+.004){b+=h;n+=1.;}}
-if(n<.5)return 0.;float w=clamp((b/n-z)*.13,.0016,.034),s=0.;
-for(int i=0;i<16;i++){float f=float(i)+.5,t=a+f*2.39996;s+=step(max(z,0.)+.004,near1(q+vec2(cos(t),sin(t))*sqrt(f/16.)*w));}return s/16.;}`;
-const FS = `precision highp float;varying vec4 vc;varying vec3 vn;varying vec3 vp;uniform vec3 eye,mid;uniform vec4 lamp;uniform float rad;uniform vec4 sh[16];uniform float sz[16];uniform int ns;
+for(int i=0;i<14;i++){float f=float(i)+.5,t=a+f*2.39996;float h=near1(q+vec2(cos(t),sin(t))*sqrt(f/14.)*.04);if(h>max(z,0.)+.004){b+=h;n+=1.;}}
+if(n<.5)return 0.;float gap=b/n-z,w=clamp(gap*.17,.0018,.04),s=0.;
+for(int i=0;i<24;i++){float f=float(i)+.5,t=a+f*2.39996;s+=step(max(z,0.)+.004,near1(q+vec2(cos(t),sin(t))*sqrt(f/24.)*w));}return s/24.*(1.-.62*smoothstep(.04,.55,gap));}`;
+const FS = `#extension GL_OES_standard_derivatives : enable
+precision highp float;varying vec4 vc;varying vec3 vn;varying vec3 vp;uniform vec3 eye,mid;uniform vec4 lamp;uniform float rad;uniform vec4 sh[16];uniform float sz[16];uniform int ns;
 ${SHADE}
 float h1(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
 float ns2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1.,0.)),f.x),mix(h1(i+vec2(0.,1.)),h1(i+vec2(1.,1.)),f.x),f.y);}
-void main(){vec3 n0=normalize(vn),n=normalize(n0+(vp-mid)/rad*.30),v=normalize(eye-vp),l=la;vec3 base=vc.rgb;bool wood=vc.a>1.5;
-if(wood){vec3 g=vc.a<2.5?vp:vc.a<3.5?vp.yxz:vp.zxy;vec2 w=vec2(g.x*.11,(g.y+g.z*1.37)*2.2);float k=ns2(w*vec2(1.,3.))*.5+ns2(w*vec2(2.3,11.))*.32+ns2(w*vec2(5.,34.))*.18;base*=mix(vec3(.84,.80,.76),vec3(1.07),smoothstep(.20,.78,k));}
+void main(){vec3 n0=normalize(vn),n=normalize(n0+(vp-mid)/rad*.30),v=normalize(eye-vp),l=normalize(vec3(-.42,-.52,.9));vec3 base=vc.rgb;bool wood=vc.a>1.5;
+if(wood){vec3 g=vc.a<2.5?vp:vc.a<3.5?vp.yxz:vp.zxy;vec2 w=vec2(g.x*.09,(g.y+g.z*1.37)*2.2);w.y+=ns2(vec2(g.x*.05,g.y*.35))*1.6;float far=smoothstep(.035,.012,fwidth(w.y));float k=ns2(w*vec2(1.,2.2))*.5+mix(.5,ns2(w*vec2(2.3,9.)),far)*.3+mix(.5,ns2(w*vec2(5.,30.)),far)*.2;base*=mix(vec3(.93,.91,.885),vec3(1.035),smoothstep(.15,.85,k));}
 float key=max(dot(n,l),0.),sky=.5+.5*n.z;vec3 r=reflect(-v,n);if(dot(n0,l)>0.)key*=1.-shadow(vp+n0*rad*.006);
 float box=smoothstep(.25,.95,dot(r,normalize(vec3(-.35,.45,.82)))),strip=smoothstep(.55,.98,dot(r,normalize(vec3(.8,-.55,.12))));
 float band=exp(-pow(dot(vp-mid,normalize(vec3(.75,-.65,0.)))/rad*2.1+.25,2.)*2.2);float sheen=box*.09+strip*.12+(n0.z>.9?band*.17:band*.05);sheen*=1.-.7*clamp((vc.b-vc.r)*3.,0.,1.);if(wood)sheen*=.35;sheen*=.55+.45*key;float rim=pow(1.-max(dot(n0,v),0.),4.)*lamp.w;
@@ -387,8 +388,8 @@ function shader(v, f) { const pr = gl.createProgram(); for (const [t, s] of [[gl
 const LOOK = { steel: [0.535, 0.55, 0.562], walnut: [0.56, 0.42, 0.33], "white oak": [0.83, 0.73, 0.58], maple: [0.92, 0.84, 0.70] };
 /** Light and dark each have their own lamp, ground and pick, so neither is the other turned over. lamp: base, sky, key, rim. */
 const THEMES = {
-  light: { ink: [0.12, 0.16, 0.2], inkA: 1, fresh: [0.02, 0.3, 0.42], lamp: [0.60, 0.13, 0.36, 0.12], pick: 0.42, over: 0.2, grid: [0.55, 0.63, 0.69], axis: [0.36, 0.45, 0.52], shade: [0.12, 0.16, 0.20, 0.34], shine: 1, dim: [1, 1, 1] },
-  dark: { ink: [0.03, 0.045, 0.06], inkA: 0.9, fresh: [0.45, 0.88, 1], lamp: [0.27, 0.17, 0.66, 0.30], pick: 0.5, over: 0.28, grid: [0.47, 0.55, 0.62], axis: [0.62, 0.71, 0.78], shade: [0.015, 0.025, 0.035, 0.62], shine: 0.7, dim: [0.16, 0.19, 0.22] },
+  light: { ink: [0.12, 0.16, 0.2], inkA: 1, fresh: [0.02, 0.3, 0.42], lamp: [0.60, 0.13, 0.36, 0.12], pick: 0.20, over: 0.1, line: [0.03, 0.53, 0.70], grid: [0.55, 0.63, 0.69], axis: [0.36, 0.45, 0.52], shade: [0.12, 0.16, 0.20, 0.34], shine: 1, dim: [1, 1, 1] },
+  dark: { ink: [0.03, 0.045, 0.06], inkA: 0.9, fresh: [0.45, 0.88, 1], lamp: [0.27, 0.17, 0.66, 0.30], pick: 0.24, over: 0.12, line: [0.32, 0.80, 0.94], grid: [0.47, 0.55, 0.62], axis: [0.62, 0.71, 0.78], shade: [0.015, 0.025, 0.035, 0.62], shine: 0.7, dim: [0.16, 0.19, 0.22] },
 };
 let TH = THEMES.light;
 const mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k), BLUE = [0.082, 0.69, 0.87], RED = [0.78, 0.2, 0.17];
@@ -406,11 +407,12 @@ function mesh(m) {
         const same = (r) => r && r.part === p.id && (r.kind === "part" || (r.kind === "face" && r.solid === s.id && r.face === f.id));
         let col = isNew ? mix(base, BLUE, 0.42) : lit ? mix(base, S.light.bad ? RED : BLUE, S.light.bad ? 0.26 : 0.42) : base;
         if (same(sel) || s.step === whole) col = mix(col, BLUE, TH.pick); else if (same(S.hover) && (!S.tool || ["plane", "hole"].includes(S.tool.type)) && !S.sk) col = mix(col, BLUE, TH.over);
+        if (same(sel) && !f.curved) f.pts.forEach((q, i) => edges.push({ a: at3(f.F, ...q, 0.02), b: at3(f.F, ...f.pts[(i + 1) % f.pts.length], 0.02), cut: true, hot: true }));
         if (faded) col = mix(col, TH.dim, 0.1);
         for (const t of triangles(f.pts, holes)) tris.push({ p: t.map((q) => at3(f.F, ...q)), n: f.n, col, wood, ref: { kind: "face", part: p.id, solid: s.id, face: f.id }, smooth: f.curved && s });
-        if (!f.curved && (f.id === "end" || f.id === "start")) f.pts.forEach((q, i) => { const a = at3(f.F, ...q), b = at3(f.F, ...f.pts[(i + 1) % f.pts.length]); edges.push({ a, b, na: f.n, nb: norm(cross(sub(b, a), f.n)), shine: f.n[2] > 0.9, part: p.id, solid: s.id, round: !!f.round, isNew }); });
+        if (!f.curved && (f.id === "end" || f.id === "start")) f.pts.forEach((q, i) => { const a = at3(f.F, ...q), b = at3(f.F, ...f.pts[(i + 1) % f.pts.length]); edges.push({ a, b, wood: wood > 1 && base, na: f.n, nb: norm(cross(sub(b, a), f.n)), shine: f.n[2] > 0.9, part: p.id, solid: s.id, round: !!f.round, isNew }); });
       }
-      if (!s.round) s.pts.forEach((q, i) => { const n = s.pts.length, side = (g, h) => norm(cross(sub(at3(s.F, ...h), at3(s.F, ...g)), s.F.n)); edges.push({ a: at3(s.F, ...q, s.z0), b: at3(s.F, ...q, s.z1), na: side(s.pts[(i + n - 1) % n], q), nb: side(q, s.pts[(i + 1) % n]), part: p.id, solid: s.id, up: true, isNew }); });
+      if (!s.round) s.pts.forEach((q, i) => { const n = s.pts.length, side = (g, h) => norm(cross(sub(at3(s.F, ...h), at3(s.F, ...g)), s.F.n)); edges.push({ a: at3(s.F, ...q, s.z0), b: at3(s.F, ...q, s.z1), wood: wood > 1 && base, na: side(s.pts[(i + n - 1) % n], q), nb: side(q, s.pts[(i + 1) % n]), part: p.id, solid: s.id, up: true, isNew }); });
       for (const c of s.cuts) {
         const N = c.pts.length, hot = c.step === cutSel || (fresh && c.step === fresh), col = hot ? mix(base, BLUE, 0.6) : lit ? mix(base, S.light.bad ? RED : BLUE, 0.6) : mix(base, TH.ink, 0.16);
         const mid = [c.pts.reduce((n, q) => n + q[0], 0) / N, c.pts.reduce((n, q) => n + q[1], 0) / N];
@@ -430,12 +432,12 @@ function upload() {
   if (!gl) return; const Z = [0, 0, 0], shiny = edges.filter((e) => e.shine), at = (F) => { let i = 0; return (...v) => { for (const x of v) F[i++] = x; }; };
   const T3 = new Float32Array(tris.length * 30), a = at(T3); for (const t of tris) for (const q of t.p) { let n = t.n; if (t.smooth) { const c = at3(t.smooth.F, t.smooth.round[0], t.smooth.round[1]), d = sub(q, c); n = norm(add(d, t.smooth.F.n, -dot(d, t.smooth.F.n))); } a(q[0], q[1], q[2], n[0], n[1], n[2], t.col[0], t.col[1], t.col[2], t.wood || 1); }
   const L3 = new Float32Array((edges.length + shiny.length) * 108), l = at(L3); for (const e of shiny) for (const [s, d] of [[0, 0.4], [0, 3], [1, 3], [1, 3], [0, 0.4], [1, 0.4]]) l(...e.a, ...e.b, s, d, 1, 1, 1, 1 + (S.sk ? 0.3 : 0.62) * TH.shine, ...Z, ...Z);
-  for (const e of edges) { const w = (e.cut ? 0.7 : 0.95) * (S.job ? 0.55 : 1), c = e.isNew ? [...TH.fresh, 1] : [...TH.ink, TH.inkA]; for (const [s, d] of [[0, 1], [0, -1], [1, 1], [1, 1], [0, -1], [1, -1]]) l(...e.a, ...e.b, s, d * (w + 1), ...c, ...(e.na || Z), ...(e.nb || Z)); }
+  for (const e of edges) { const w = e.hot ? 1.5 : (e.cut ? 0.7 : e.wood ? 0.6 : 0.95) * (S.job ? 0.55 : 1), c = e.hot ? [...TH.line, 1] : e.wood && !e.isNew ? [...mix(e.wood, TH.ink, 0.62), 0.85] : e.isNew ? [...TH.fresh, 1] : [...TH.ink, TH.inkA]; for (const [s, d] of [[0, 1], [0, -1], [1, 1], [1, 1], [0, -1], [1, -1]]) l(...e.a, ...e.b, s, d * (w + 1), ...c, ...(e.na || Z), ...(e.nb || Z)); }
   gl.bindBuffer(gl.ARRAY_BUFFER, buf.tri); gl.bufferData(gl.ARRAY_BUFFER, T3, gl.DYNAMIC_DRAW); count.tri = tris.length * 3;
   gl.bindBuffer(gl.ARRAY_BUFFER, buf.line); gl.bufferData(gl.ARRAY_BUFFER, L3, gl.DYNAMIC_DRAW); count.line = L3.length / 18; cast();
 }
 /** The parts as the lamp sees them: how near each spot is to it. The ground and the parts read their shadows from this. */
-const LAMP = norm([-0.42, -0.52, 0.9]), LR = norm(cross([0, 0, 1], LAMP)), LU = cross(LAMP, LR), MAP = 2048; let shadeBox = { c: [0, 0, 0], r: 1 };
+const LAMP = norm([-0.36, -0.44, 1.15]), LR = norm(cross([0, 0, 1], LAMP)), LU = cross(LAMP, LR), MAP = 2048; let shadeBox = { c: [0, 0, 0], r: 1 };
 function cast() {
   shadeBox = bbox3(tris.flatMap((t) => t.p)); shadeBox.r *= 1.04;
   if (!buf.fbo) { buf.fbo = gl.createFramebuffer(); buf.map = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, buf.map); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MAP, MAP, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);

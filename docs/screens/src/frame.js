@@ -1,6 +1,6 @@
 
 /* ---------- 20. The frame: title, tools, tree and the timeline drawn as a scale rule ---------- */
-const toolBtn = (id) => { const t = toolBy(id), T = S.tool; return `<button class="tool${T && (T.type === id || (T.type === "plane" && id === "plane")) ? " on" : ""}${t.live ? "" : " soon"}" data-act="use:${id}"${t.live ? "" : ` aria-disabled="true"`}>${icon(t.icon)}<span>${SHORT[id] || t.name}</span></button>`; };
+const toolBtn = (id) => { const t = toolBy(id), T = S.tool; return `<button class="tool${T && (T.type === id || (T.type === "plane" && id === "plane")) ? " on" : ""}${t.live ? "" : " soon"}" data-act="use:${id}"${t.live ? "" : ` aria-disabled="true"`}>${id === "rules" ? `<span class="two">${icon(t.icon)}${ruleCount()}</span>` : icon(t.icon)}<span>${SHORT[id] || t.name}</span></button>`; };
 ACTS.part = (id) => { if (S.tool) cancel(true); if (!M.parts.some((q) => q.id === id)) return; tidy(); S.sel = { kind: "part", part: id }; refresh(); };
 ACTS.step = (id) => { if (S.tool) cancel(true); tidy(); S.sel = { kind: "step", id }; refresh(); };
 const nowMark = `<button class="now" id="now7" role="slider" aria-label="New steps go here" aria-valuemin="0" aria-valuemax="NN" aria-valuenow="AA" data-tip="now"><i></i></button>`;

@@ -56,7 +56,6 @@ table{border-collapse:collapse;width:100%}th,td{padding:6px 10px 6px 0;text-alig
 #over .edge7{fill:none;stroke-linecap:round}#over .edge7.hov{stroke:var(--live);stroke-width:4}#over .edge7.sel{stroke:var(--deep);stroke-width:5}
 #over .tie path{stroke:var(--deep);stroke-width:1.8;fill:none}#over .tie circle{fill:var(--live);stroke:var(--solid);stroke-width:2}
 #cube{position:absolute;z-index:3;width:96px;height:96px}#cube svg{width:96px;height:96px;overflow:visible}#cube g{cursor:pointer}#cube .cf{fill:var(--cubef);stroke:var(--mute);stroke-width:1.1;stroke-linejoin:round}#cube .cm{fill:none;stroke:var(--cubel);stroke-width:1.4}#cube text{font:600 13px var(--sans);text-anchor:middle;fill:var(--ink)}#cube g:hover .cf,#cube g:focus-visible .cf{fill:var(--tint)}#cube g:hover text,#cube g:focus-visible text{fill:var(--ontint)}#cube g:focus-visible{outline:none}#cube g:focus-visible .cf{stroke:var(--ring);stroke-width:2.6}
-#aib{min-height:26px;padding:1px 9px;font-size:13px;color:var(--mute);background:var(--pane);border-color:var(--line)}
 .sz{font:15px/1 var(--mono);text-align:center;width:7ch;border-color:var(--deep)!important;color:var(--mute)}.sz.typed{color:var(--ink);font-weight:600}.sz.now{box-shadow:0 0 0 2px var(--live)}.sz.err{border-color:var(--fail)!important;box-shadow:0 0 0 2px var(--fail);color:var(--fail)}.sz:focus-visible{outline:0}.sz::selection{background:#BCE6F5;color:#1F2933}
 /* the top bar: one row for the design and the views, one for the tools */
 #bar{left:var(--m);right:var(--m);top:var(--m);background:var(--pane);border-radius:12px;box-shadow:var(--shade);border:1px solid var(--line);z-index:9}
@@ -67,13 +66,15 @@ table{border-collapse:collapse;width:100%}th,td{padding:6px 10px 6px 0;text-alig
 #tools{height:60px;border-top:1px solid var(--line);display:flex;align-items:stretch;padding:0 8px}#tools .group{align-self:center;height:44px;padding:0 8px 0 12px;margin-right:8px;gap:4px;border-color:var(--edge);min-width:96px;justify-content:space-between}#tools .group .ic{width:18px;height:18px}
 #tools .grp{display:flex;padding:0 5px;border-left:1px solid var(--line);margin:9px 0}#tools .tool{flex-direction:column;justify-content:center;gap:2px;border:0;background:none;min-width:62px;padding:0 6px;font-size:13.5px;line-height:1.15;margin:-6px 0;border-radius:8px;white-space:nowrap}#tools .tool .ic{width:24px;height:24px}#tools .tool:hover{background:var(--hover)}#tools .tool.on{background:var(--tint);color:var(--ontint);font-weight:600}#tools .tool.on .acc{stroke:currentColor}#tools .tool.soon .acc{stroke:currentColor}
 #tools .finish{align-self:center;height:44px;padding:0 20px;font-size:16px}.loosetag{align-self:center;margin-right:12px;color:var(--deep);border-color:transparent;background:none;white-space:nowrap}.loosetag[aria-pressed=true]{background:var(--tint);color:var(--ontint)}.loosetag.done{color:var(--pass);font-weight:600}
+#tools .two{display:flex;align-items:center;gap:5px}#tools .two .st{font-style:normal;font-size:13px}
 /* windows */
+#glance{z-index:5}#glance .tally{display:flex;gap:10px;margin-bottom:6px;font-weight:400}#glance .btns{margin:0 0 8px}#glance p{margin-bottom:6px;font-size:14.5px}
 .pane{background:var(--pane);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shade);display:flex;flex-direction:column;z-index:6;padding:0 0 10px;overflow:hidden}#panel{z-index:7}#help{z-index:8}#notes{z-index:12}#seven{z-index:8}
 .head{display:flex;align-items:center;gap:6px;padding:8px 8px 4px 6px;cursor:move;flex:none}.head h2{flex:1}.grip7{border-color:transparent;background:none;padding:0;min-width:24px;min-height:28px;justify-content:center;cursor:move;color:var(--mute)}.grip7 .ic{stroke-width:2.6;width:18px;height:18px}
 .pane>.body,.pane>.scroll,#help>:not(.head),#seven>ol{padding:4px 16px 0 14px}.pane .body,#notes>.scroll{overflow:auto;flex:1;min-height:0}#help{overflow:auto}#help .head{position:sticky;top:0;background:var(--solid);z-index:1}#help>*{flex:none}
 #help ol{padding-left:34px;margin:0 0 12px}#help li,#seven li{padding:2px 0}#help .hp{padding:0;margin-bottom:10px}#help>button{margin:4px 14px;align-self:flex-start}.topics{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}#notes h3{margin-top:14px}#notes ul{margin:0 0 8px;padding-left:18px}#notes li{margin-bottom:4px}#seven ol{margin:0;padding-left:34px}#seven li{font-size:14.5px}#seven li.done{color:var(--mute)}
 .tabrow{display:flex;gap:2px;padding:0 10px 6px;border-bottom:1px solid var(--line);margin-bottom:6px;flex:none}.tabrow button{border-color:transparent;background:none;padding:3px 9px;min-height:30px;font-size:14.5px;color:var(--mute);white-space:nowrap}.tabrow [aria-pressed=true]{background:var(--tint);color:var(--ontint);font-weight:600}
-#tree{padding-bottom:6px}#tree .head .mono{color:var(--mute);font-size:13px;white-space:nowrap}#tree .fine{padding:0 14px;margin:0 0 4px}#tree ul{list-style:none;margin:0;padding:0 5px;overflow:auto;min-height:0}#tree li{display:flex;align-items:center;border-radius:7px;margin-bottom:1px}#tree li:hover{background:var(--hover)}#tree li.on{background:var(--tint);color:var(--ontint)}#tree .pick{border:0;background:none;padding:2px 2px 2px 8px;flex:1;min-width:0;text-align:left}#tree .pick span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tree .pick .ic{width:18px;height:18px}#tree em{font-style:normal;font-size:13px;color:var(--mute)}#tree .on em,#tree .on .acc{color:inherit;stroke:currentColor}#tree .eye{min-height:28px}#tree .eye .ic{width:17px;height:17px}#tree .eye .acc{stroke:currentColor}#tree li.new b,#tree li.new .pick{color:var(--deep)}
+#tree{padding-bottom:6px}#tree .sum{color:var(--mute);font-size:13px;white-space:nowrap}#tree .sum .mono{font-size:13px}#tree .fine{padding:0 14px;margin:0 0 4px}#tree ul{list-style:none;margin:0;padding:0 5px;overflow:auto;min-height:0}#tree li{display:flex;align-items:center;border-radius:7px;margin-bottom:1px}#tree li:hover{background:var(--hover)}#tree li.on{background:var(--tint);color:var(--ontint)}#tree .pick{border:0;background:none;padding:2px 2px 2px 8px;flex:1;min-width:0;text-align:left}#tree .pick span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tree .pick .ic{width:18px;height:18px}#tree em{font-style:normal;font-size:13px;color:var(--mute)}#tree .on em,#tree .on .acc{color:inherit;stroke:currentColor}#tree .eye{min-height:28px}#tree .eye .ic{width:17px;height:17px}#tree .eye .acc{stroke:currentColor}#tree li.new b,#tree li.new .pick{color:var(--deep)}
 #treeback{background:var(--pane);box-shadow:var(--shade);border-color:var(--line)}
 /* the timeline, one row, with the typed line resting at its end */
 #rule{left:var(--m);right:var(--m);bottom:var(--m);height:44px;background:var(--pane);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shade);display:flex;align-items:center;padding:0 6px 0 14px;gap:10px;z-index:5}
@@ -120,7 +121,7 @@ table{border-collapse:collapse;width:100%}th,td{padding:6px 10px 6px 0;text-alig
 <div id="float" class="ui"></div><div id="pickbar" class="ui" role="toolbar" hidden></div>
 <header id="bar" class="ui"><div id="title"></div><div id="tools" role="toolbar" aria-label="Tools"></div></header>
 <nav id="tree" class="ui pane" data-pane="tree" aria-label="Parts"></nav><button id="treeback" class="ui" data-act="pane:tree" hidden>Parts list</button>
-<div id="cube"><svg viewBox="0 0 96 96" role="group" aria-label="View cube"></svg></div><button id="aib" class="ui" data-act="panel:ai">AI, later</button>
+<div id="cube"><svg viewBox="0 0 96 96" role="group" aria-label="View cube"></svg></div><aside id="glance" class="ui pane" data-pane="glance" aria-label="Shop rules, short" hidden></aside>
 <section id="empty" class="ui" aria-label="Start" hidden></section><section id="job" class="ui" aria-label="Whole job" hidden></section>
 <div id="word" class="ui" role="status"></div><div id="type" class="ui" hidden></div>
 <footer id="rule" class="ui" aria-label="Timeline"><b>Timeline</b><div class="track"><div class="steps"></div></div><button class="prompt" data-act="line" data-tip="typed">Type a command<kbd>/</kbd></button></footer>
@@ -885,15 +886,16 @@ const SHADE = `uniform sampler2D map;uniform vec3 sc,la,lr,lu;uniform float sr;
 float near1(vec2 q){return dot(texture2D(map,q).rgb,vec3(1.,1./255.,1./65025.));}
 float shadow(vec3 p){vec3 d=(p-sc)/sr;vec2 q=vec2(dot(d,lr),dot(d,lu))*.5+.5;float z=dot(d,la)*.5+.5;if(q.x<-.06||q.y<-.06||q.x>1.06||q.y>1.06)return 0.;
 float a=6.2832*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),b=0.,n=0.;
-for(int i=0;i<8;i++){float f=float(i)+.5,t=a+f*2.39996;float h=near1(q+vec2(cos(t),sin(t))*sqrt(f/8.)*.034);if(h>max(z,0.)+.004){b+=h;n+=1.;}}
-if(n<.5)return 0.;float w=clamp((b/n-z)*.13,.0016,.034),s=0.;
-for(int i=0;i<16;i++){float f=float(i)+.5,t=a+f*2.39996;s+=step(max(z,0.)+.004,near1(q+vec2(cos(t),sin(t))*sqrt(f/16.)*w));}return s/16.;}`;
-const FS = `precision highp float;varying vec4 vc;varying vec3 vn;varying vec3 vp;uniform vec3 eye,mid;uniform vec4 lamp;uniform float rad;uniform vec4 sh[16];uniform float sz[16];uniform int ns;
+for(int i=0;i<14;i++){float f=float(i)+.5,t=a+f*2.39996;float h=near1(q+vec2(cos(t),sin(t))*sqrt(f/14.)*.04);if(h>max(z,0.)+.004){b+=h;n+=1.;}}
+if(n<.5)return 0.;float gap=b/n-z,w=clamp(gap*.17,.0018,.04),s=0.;
+for(int i=0;i<24;i++){float f=float(i)+.5,t=a+f*2.39996;s+=step(max(z,0.)+.004,near1(q+vec2(cos(t),sin(t))*sqrt(f/24.)*w));}return s/24.*(1.-.62*smoothstep(.04,.55,gap));}`;
+const FS = `#extension GL_OES_standard_derivatives : enable
+precision highp float;varying vec4 vc;varying vec3 vn;varying vec3 vp;uniform vec3 eye,mid;uniform vec4 lamp;uniform float rad;uniform vec4 sh[16];uniform float sz[16];uniform int ns;
 ${SHADE}
 float h1(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
 float ns2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1.,0.)),f.x),mix(h1(i+vec2(0.,1.)),h1(i+vec2(1.,1.)),f.x),f.y);}
-void main(){vec3 n0=normalize(vn),n=normalize(n0+(vp-mid)/rad*.30),v=normalize(eye-vp),l=la;vec3 base=vc.rgb;bool wood=vc.a>1.5;
-if(wood){vec3 g=vc.a<2.5?vp:vc.a<3.5?vp.yxz:vp.zxy;vec2 w=vec2(g.x*.11,(g.y+g.z*1.37)*2.2);float k=ns2(w*vec2(1.,3.))*.5+ns2(w*vec2(2.3,11.))*.32+ns2(w*vec2(5.,34.))*.18;base*=mix(vec3(.84,.80,.76),vec3(1.07),smoothstep(.20,.78,k));}
+void main(){vec3 n0=normalize(vn),n=normalize(n0+(vp-mid)/rad*.30),v=normalize(eye-vp),l=normalize(vec3(-.42,-.52,.9));vec3 base=vc.rgb;bool wood=vc.a>1.5;
+if(wood){vec3 g=vc.a<2.5?vp:vc.a<3.5?vp.yxz:vp.zxy;vec2 w=vec2(g.x*.09,(g.y+g.z*1.37)*2.2);w.y+=ns2(vec2(g.x*.05,g.y*.35))*1.6;float far=smoothstep(.035,.012,fwidth(w.y));float k=ns2(w*vec2(1.,2.2))*.5+mix(.5,ns2(w*vec2(2.3,9.)),far)*.3+mix(.5,ns2(w*vec2(5.,30.)),far)*.2;base*=mix(vec3(.93,.91,.885),vec3(1.035),smoothstep(.15,.85,k));}
 float key=max(dot(n,l),0.),sky=.5+.5*n.z;vec3 r=reflect(-v,n);if(dot(n0,l)>0.)key*=1.-shadow(vp+n0*rad*.006);
 float box=smoothstep(.25,.95,dot(r,normalize(vec3(-.35,.45,.82)))),strip=smoothstep(.55,.98,dot(r,normalize(vec3(.8,-.55,.12))));
 float band=exp(-pow(dot(vp-mid,normalize(vec3(.75,-.65,0.)))/rad*2.1+.25,2.)*2.2);float sheen=box*.09+strip*.12+(n0.z>.9?band*.17:band*.05);sheen*=1.-.7*clamp((vc.b-vc.r)*3.,0.,1.);if(wood)sheen*=.35;sheen*=.55+.45*key;float rim=pow(1.-max(dot(n0,v),0.),4.)*lamp.w;
@@ -918,8 +920,8 @@ function shader(v, f) { const pr = gl.createProgram(); for (const [t, s] of [[gl
 const LOOK = { steel: [0.535, 0.55, 0.562], walnut: [0.56, 0.42, 0.33], "white oak": [0.83, 0.73, 0.58], maple: [0.92, 0.84, 0.70] };
 /** Light and dark each have their own lamp, ground and pick, so neither is the other turned over. lamp: base, sky, key, rim. */
 const THEMES = {
-  light: { ink: [0.12, 0.16, 0.2], inkA: 1, fresh: [0.02, 0.3, 0.42], lamp: [0.60, 0.13, 0.36, 0.12], pick: 0.42, over: 0.2, grid: [0.55, 0.63, 0.69], axis: [0.36, 0.45, 0.52], shade: [0.12, 0.16, 0.20, 0.34], shine: 1, dim: [1, 1, 1] },
-  dark: { ink: [0.03, 0.045, 0.06], inkA: 0.9, fresh: [0.45, 0.88, 1], lamp: [0.27, 0.17, 0.66, 0.30], pick: 0.5, over: 0.28, grid: [0.47, 0.55, 0.62], axis: [0.62, 0.71, 0.78], shade: [0.015, 0.025, 0.035, 0.62], shine: 0.7, dim: [0.16, 0.19, 0.22] },
+  light: { ink: [0.12, 0.16, 0.2], inkA: 1, fresh: [0.02, 0.3, 0.42], lamp: [0.60, 0.13, 0.36, 0.12], pick: 0.20, over: 0.1, line: [0.03, 0.53, 0.70], grid: [0.55, 0.63, 0.69], axis: [0.36, 0.45, 0.52], shade: [0.12, 0.16, 0.20, 0.34], shine: 1, dim: [1, 1, 1] },
+  dark: { ink: [0.03, 0.045, 0.06], inkA: 0.9, fresh: [0.45, 0.88, 1], lamp: [0.27, 0.17, 0.66, 0.30], pick: 0.24, over: 0.12, line: [0.32, 0.80, 0.94], grid: [0.47, 0.55, 0.62], axis: [0.62, 0.71, 0.78], shade: [0.015, 0.025, 0.035, 0.62], shine: 0.7, dim: [0.16, 0.19, 0.22] },
 };
 let TH = THEMES.light;
 const mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k), BLUE = [0.082, 0.69, 0.87], RED = [0.78, 0.2, 0.17];
@@ -937,11 +939,12 @@ function mesh(m) {
         const same = (r) => r && r.part === p.id && (r.kind === "part" || (r.kind === "face" && r.solid === s.id && r.face === f.id));
         let col = isNew ? mix(base, BLUE, 0.42) : lit ? mix(base, S.light.bad ? RED : BLUE, S.light.bad ? 0.26 : 0.42) : base;
         if (same(sel) || s.step === whole) col = mix(col, BLUE, TH.pick); else if (same(S.hover) && (!S.tool || ["plane", "hole"].includes(S.tool.type)) && !S.sk) col = mix(col, BLUE, TH.over);
+        if (same(sel) && !f.curved) f.pts.forEach((q, i) => edges.push({ a: at3(f.F, ...q, 0.02), b: at3(f.F, ...f.pts[(i + 1) % f.pts.length], 0.02), cut: true, hot: true }));
         if (faded) col = mix(col, TH.dim, 0.1);
         for (const t of triangles(f.pts, holes)) tris.push({ p: t.map((q) => at3(f.F, ...q)), n: f.n, col, wood, ref: { kind: "face", part: p.id, solid: s.id, face: f.id }, smooth: f.curved && s });
-        if (!f.curved && (f.id === "end" || f.id === "start")) f.pts.forEach((q, i) => { const a = at3(f.F, ...q), b = at3(f.F, ...f.pts[(i + 1) % f.pts.length]); edges.push({ a, b, na: f.n, nb: norm(cross(sub(b, a), f.n)), shine: f.n[2] > 0.9, part: p.id, solid: s.id, round: !!f.round, isNew }); });
+        if (!f.curved && (f.id === "end" || f.id === "start")) f.pts.forEach((q, i) => { const a = at3(f.F, ...q), b = at3(f.F, ...f.pts[(i + 1) % f.pts.length]); edges.push({ a, b, wood: wood > 1 && base, na: f.n, nb: norm(cross(sub(b, a), f.n)), shine: f.n[2] > 0.9, part: p.id, solid: s.id, round: !!f.round, isNew }); });
       }
-      if (!s.round) s.pts.forEach((q, i) => { const n = s.pts.length, side = (g, h) => norm(cross(sub(at3(s.F, ...h), at3(s.F, ...g)), s.F.n)); edges.push({ a: at3(s.F, ...q, s.z0), b: at3(s.F, ...q, s.z1), na: side(s.pts[(i + n - 1) % n], q), nb: side(q, s.pts[(i + 1) % n]), part: p.id, solid: s.id, up: true, isNew }); });
+      if (!s.round) s.pts.forEach((q, i) => { const n = s.pts.length, side = (g, h) => norm(cross(sub(at3(s.F, ...h), at3(s.F, ...g)), s.F.n)); edges.push({ a: at3(s.F, ...q, s.z0), b: at3(s.F, ...q, s.z1), wood: wood > 1 && base, na: side(s.pts[(i + n - 1) % n], q), nb: side(q, s.pts[(i + 1) % n]), part: p.id, solid: s.id, up: true, isNew }); });
       for (const c of s.cuts) {
         const N = c.pts.length, hot = c.step === cutSel || (fresh && c.step === fresh), col = hot ? mix(base, BLUE, 0.6) : lit ? mix(base, S.light.bad ? RED : BLUE, 0.6) : mix(base, TH.ink, 0.16);
         const mid = [c.pts.reduce((n, q) => n + q[0], 0) / N, c.pts.reduce((n, q) => n + q[1], 0) / N];
@@ -961,12 +964,12 @@ function upload() {
   if (!gl) return; const Z = [0, 0, 0], shiny = edges.filter((e) => e.shine), at = (F) => { let i = 0; return (...v) => { for (const x of v) F[i++] = x; }; };
   const T3 = new Float32Array(tris.length * 30), a = at(T3); for (const t of tris) for (const q of t.p) { let n = t.n; if (t.smooth) { const c = at3(t.smooth.F, t.smooth.round[0], t.smooth.round[1]), d = sub(q, c); n = norm(add(d, t.smooth.F.n, -dot(d, t.smooth.F.n))); } a(q[0], q[1], q[2], n[0], n[1], n[2], t.col[0], t.col[1], t.col[2], t.wood || 1); }
   const L3 = new Float32Array((edges.length + shiny.length) * 108), l = at(L3); for (const e of shiny) for (const [s, d] of [[0, 0.4], [0, 3], [1, 3], [1, 3], [0, 0.4], [1, 0.4]]) l(...e.a, ...e.b, s, d, 1, 1, 1, 1 + (S.sk ? 0.3 : 0.62) * TH.shine, ...Z, ...Z);
-  for (const e of edges) { const w = (e.cut ? 0.7 : 0.95) * (S.job ? 0.55 : 1), c = e.isNew ? [...TH.fresh, 1] : [...TH.ink, TH.inkA]; for (const [s, d] of [[0, 1], [0, -1], [1, 1], [1, 1], [0, -1], [1, -1]]) l(...e.a, ...e.b, s, d * (w + 1), ...c, ...(e.na || Z), ...(e.nb || Z)); }
+  for (const e of edges) { const w = e.hot ? 1.5 : (e.cut ? 0.7 : e.wood ? 0.6 : 0.95) * (S.job ? 0.55 : 1), c = e.hot ? [...TH.line, 1] : e.wood && !e.isNew ? [...mix(e.wood, TH.ink, 0.62), 0.85] : e.isNew ? [...TH.fresh, 1] : [...TH.ink, TH.inkA]; for (const [s, d] of [[0, 1], [0, -1], [1, 1], [1, 1], [0, -1], [1, -1]]) l(...e.a, ...e.b, s, d * (w + 1), ...c, ...(e.na || Z), ...(e.nb || Z)); }
   gl.bindBuffer(gl.ARRAY_BUFFER, buf.tri); gl.bufferData(gl.ARRAY_BUFFER, T3, gl.DYNAMIC_DRAW); count.tri = tris.length * 3;
   gl.bindBuffer(gl.ARRAY_BUFFER, buf.line); gl.bufferData(gl.ARRAY_BUFFER, L3, gl.DYNAMIC_DRAW); count.line = L3.length / 18; cast();
 }
 /** The parts as the lamp sees them: how near each spot is to it. The ground and the parts read their shadows from this. */
-const LAMP = norm([-0.42, -0.52, 0.9]), LR = norm(cross([0, 0, 1], LAMP)), LU = cross(LAMP, LR), MAP = 2048; let shadeBox = { c: [0, 0, 0], r: 1 };
+const LAMP = norm([-0.36, -0.44, 1.15]), LR = norm(cross([0, 0, 1], LAMP)), LU = cross(LAMP, LR), MAP = 2048; let shadeBox = { c: [0, 0, 0], r: 1 };
 function cast() {
   shadeBox = bbox3(tris.flatMap((t) => t.p)); shadeBox.r *= 1.04;
   if (!buf.fbo) { buf.fbo = gl.createFramebuffer(); buf.map = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, buf.map); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MAP, MAP, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
@@ -1806,7 +1809,7 @@ function bindTips() {
 function helpPanel() { const h = $("#help"); h.hidden = !S.help; if (S.help) put(h, helpHTML()); if (tip && !document.contains(tip.b)) { const again = [...document.querySelectorAll("[data-tip],[data-act]")].map(tipOf).find((t) => t && t.id === tip.id); if (again) tip.b = again.b; else hideTip(); } }
 
 /* ---------- 20. The frame: title, tools, tree and the timeline drawn as a scale rule ---------- */
-const toolBtn = (id) => { const t = toolBy(id), T = S.tool; return `<button class="tool${T && (T.type === id || (T.type === "plane" && id === "plane")) ? " on" : ""}${t.live ? "" : " soon"}" data-act="use:${id}"${t.live ? "" : ` aria-disabled="true"`}>${icon(t.icon)}<span>${SHORT[id] || t.name}</span></button>`; };
+const toolBtn = (id) => { const t = toolBy(id), T = S.tool; return `<button class="tool${T && (T.type === id || (T.type === "plane" && id === "plane")) ? " on" : ""}${t.live ? "" : " soon"}" data-act="use:${id}"${t.live ? "" : ` aria-disabled="true"`}>${id === "rules" ? `<span class="two">${icon(t.icon)}${ruleCount()}</span>` : icon(t.icon)}<span>${SHORT[id] || t.name}</span></button>`; };
 ACTS.part = (id) => { if (S.tool) cancel(true); if (!M.parts.some((q) => q.id === id)) return; tidy(); S.sel = { kind: "part", part: id }; refresh(); };
 ACTS.step = (id) => { if (S.tool) cancel(true); tidy(); S.sel = { kind: "step", id }; refresh(); };
 const nowMark = `<button class="now" id="now7" role="slider" aria-label="New steps go here" aria-valuemin="0" aria-valuemax="NN" aria-valuenow="AA" data-tip="now"><i></i></button>`;
@@ -1916,10 +1919,10 @@ document.addEventListener("click", (e) => { if (S.menu && e.target.closest("#men
 P.hands = true;
 const SHORT = { plane: "Sketch", member: "Tube", loft: "Sweep", rules: "Shop rules", finish: "Finish" };
 /* What is kept for next time: the look, and where each window was. Nothing of the design. */
-const KEEP = "ivaldi-screen-mock-up", PANES = { tree: 212, panel: 392, help: 340, notes: 420, seven: 300 }, TABS = { cutlist: "Cut list", rules: "Shop rules", checks: "Checks", sizes: "Sizes", parts: "Parts" }, LOOKS = { light: "Light", dark: "Dark", auto: "Follow the computer" };
-const UI = { look: "auto", fold: false, tree: true, open: null, at: {} };
+const KEEP = "ivaldi-screen-mock-up", PANES = { tree: 212, glance: 272, panel: 392, help: 340, notes: 420, seven: 300 }, TABS = { cutlist: "Cut list", rules: "Shop rules", checks: "Checks", sizes: "Sizes", parts: "Parts" }, LOOKS = { light: "Light", dark: "Dark", auto: "Follow the computer" };
+const UI = { look: "auto", fold: false, tree: true, glance: true, open: null, at: {} };
 try {
-  const u = JSON.parse(localStorage.getItem(KEEP)) || {}; if (LOOKS[u.look]) UI.look = u.look; UI.fold = u.fold === true; UI.tree = u.tree !== false; if (Object.hasOwn(TABS, u.open)) UI.open = u.open;
+  const u = JSON.parse(localStorage.getItem(KEEP)) || {}; if (LOOKS[u.look]) UI.look = u.look; UI.fold = u.fold === true; UI.tree = u.tree !== false; UI.glance = u.glance !== false; if (Object.hasOwn(TABS, u.open)) UI.open = u.open;
   for (const k in PANES) { const a = (u.at || {})[k]; if (Array.isArray(a) && a.length === 2 && a.every(Number.isFinite)) UI.at[k] = a; }
 } catch { /* no storage here, or it was not ours: start plain */ }
 S.panel = UI.open;
@@ -1960,7 +1963,7 @@ let wasSk = null, wasPop = null;
 const popBtn = (id, ic, name, tip = "") => `<button data-act="pop:${id}" aria-haspopup="menu" aria-expanded="${S.pop === id}" aria-label="${name}"${tip ? ` data-tip="${tip}"` : ""}>${icon(ic)}</button>`;
 function titleRow() {
   const inJob = S.job ? "" : S.sk ? `${UI.fold ? looseBtn() + `<button class="go" data-act="finish">${icon("finish")}Finish sketch</button>` : ""}` : "";
-  return `<span class="logo">${MARK}</span><button class="doc" data-act="use:files" aria-label="${esc(S.doc.name)}. Open and save">${esc(S.doc.name)}</button><nav class="ws" aria-label="Workspaces">${SPACES.map(([id, n], i) => i ? `<button data-act="ws:${id}" data-tip="ws:${id}" aria-disabled="true">${n}</button>` : `<button aria-current="page" data-act="job:">${n}</button>`).join("")}</nav><span class="gap"></span>${inJob}<div class="switch" role="group" aria-label="View"><button aria-pressed="${!S.job}" data-act="job:">Design</button><button aria-pressed="${S.job}" data-act="job:on" data-tip="job">Whole job</button></div><button data-act="undo" aria-label="Undo">${icon("undo")}</button><button data-act="redo" aria-label="Redo">${icon("redo")}</button><button data-act="use:library">${icon("library")}<span class="lbl">Library</span></button><button data-act="search">${icon("find")}<span class="lbl">Find a tool</span></button>${popBtn("look", "half", "Light or dark", "dark")}${popBtn("panes", "panes", "Panels", "panes")}<button data-act="use:help" aria-label="Help">${icon("help")}</button>${S.job ? "" : `<button data-act="fold" data-tip="foldbar" aria-pressed="${UI.fold}" aria-label="Fold the top bar">${icon(UI.fold ? "folddown" : "foldup")}</button>`}`;
+  return `<span class="logo">${MARK}</span><button class="doc" data-act="use:files" aria-label="${esc(S.doc.name)}. Open and save">${esc(S.doc.name)}</button><nav class="ws" aria-label="Workspaces">${SPACES.map(([id, n], i) => i ? `<button data-act="ws:${id}" data-tip="ws:${id}" aria-disabled="true">${n}</button>` : `<button aria-current="page" data-act="job:">${n}</button>`).join("")}</nav><span class="gap"></span>${inJob}<div class="switch" role="group" aria-label="View"><button aria-pressed="${!S.job}" data-act="job:">Model</button><button aria-pressed="${S.job}" data-act="job:on" data-tip="job">Whole job</button></div><button data-act="undo" aria-label="Undo">${icon("undo")}</button><button data-act="redo" aria-label="Redo">${icon("redo")}</button><button data-act="use:library">${icon("library")}<span class="lbl">Library</span></button><button data-act="search">${icon("find")}<span class="lbl">Find</span></button>${popBtn("look", "half", "Light or dark", "dark")}${popBtn("panes", "panes", "Panels", "panes")}<button data-act="panel:ai" aria-label="Ask an AI. Comes later">${icon("ai")}</button><button data-act="use:help" aria-label="Help">${icon("help")}</button>${S.job ? "" : `<button data-act="fold" data-tip="foldbar" aria-pressed="${UI.fold}" aria-label="Fold the top bar">${icon(UI.fold ? "folddown" : "foldup")}</button>`}`;
 }
 const toolRow = () => `<button class="group" data-act="pop:groups" aria-haspopup="menu" aria-expanded="${S.pop === "groups"}" aria-label="Tool group: ${S.group}"><b>${S.group}</b>${icon("down")}</button>${ROWS[S.group].map((g) => `<div class="grp">${g.map(toolBtn).join("")}</div>`).join("")}<span class="gap"></span>${S.sk ? `${looseBtn()}<button class="go finish" data-act="finish">${icon("finish")}Finish sketch</button>` : ""}`;
 /** A quiet tool or workspace never pretends: its card opens and says what it will be, and when. */
@@ -1978,7 +1981,7 @@ ACTS.job = (on) => { if (S.tool) cancel(true); if (S.sk) finish(); S.job = !!on;
 const popRow = (role, on, a, name, more = "") => `<button role="${role}"${role === "menuitem" ? "" : ` aria-checked="${on}"`} data-act="${a}"><i class="tickmark" aria-hidden="true">${on ? "\u2713" : ""}</i><span>${name}${more ? `<small>${more}</small>` : ""}</span></button>`;
 const POPS = {
   look: () => `<div class="top">Light or dark</div>${Object.keys(LOOKS).map((k) => popRow("menuitemradio", UI.look === k, "wear:" + k, LOOKS[k], k === "auto" ? `It is ${nightOut.matches ? "dark" : "light"} now` : "")).join("")}`,
-  panes: () => `<div class="top">Panels</div>${popRow("menuitemcheckbox", UI.tree, "pane:tree", "Parts list")}${Object.entries(TABS).slice(0, 4).map(([k, n]) => popRow("menuitemcheckbox", S.panel === k, "pane:" + k, n)).join("")}<hr>${popRow("menuitemcheckbox", !!S.help, "pane:help", "Help")}${popRow("menuitemcheckbox", !!S.notes, "notes", "Design notes")}${popRow("menuitemcheckbox", !!S.seven, "seven", "The 7 steps")}${popRow("menuitemcheckbox", S.panel === "ai", "panel:ai", "Ask an AI", "After version 1")}<hr>${popRow("menuitem", false, "panesback", "Put panels back")}${popRow("menuitemcheckbox", UI.fold, "fold", "Fold the top bar")}`,
+  panes: () => `<div class="top">Panels</div>${popRow("menuitemcheckbox", UI.tree, "pane:tree", "Parts list")}${roomy() ? popRow("menuitemcheckbox", UI.glance, "pane:glance", "Shop rules, short") : ""}${Object.entries(TABS).slice(0, 4).map(([k, n]) => popRow("menuitemcheckbox", S.panel === k, "pane:" + k, n)).join("")}<hr>${popRow("menuitemcheckbox", !!S.help, "pane:help", "Help")}${popRow("menuitemcheckbox", !!S.notes, "notes", "Design notes")}${popRow("menuitemcheckbox", !!S.seven, "seven", "The 7 steps")}${popRow("menuitemcheckbox", S.panel === "ai", "panel:ai", "Ask an AI", "After version 1")}<hr>${popRow("menuitem", false, "panesback", "Put panels back")}${popRow("menuitemcheckbox", UI.fold, "fold", "Fold the top bar")}`,
   groups: () => `<div class="top">Tools for</div>${Object.keys(ROWS).map((g) => popRow("menuitemradio", S.group === g, "group:" + g, g, ["Surface", "Mesh", "Plastic"].includes(g) ? "Comes later" : g === "Assembly" ? "Not in this mock-up" : "")).join("")}`,
 };
 ACTS.pop = (k) => { hideTip(); S.menu = null; const was = S.pop; S.pop = !k || was === k ? null : k; refresh(); if (S.pop) { const f = $('#pop [aria-checked="true"]') || $("#pop button"); f.focus({ preventScroll: true }); } else if (was) { const b = $(`[data-act="pop:${was}"]`); if (b) b.focus({ preventScroll: true }); } };
@@ -1992,17 +1995,17 @@ document.addEventListener("pointerdown", (e) => { if (S.pop && !e.target.closest
 /* ---------- 21d. Windows: close, move, come back ---------- */
 P.grip = (id, name) => `<button class="grip7" data-grip="${id}" aria-label="Move ${name}. Use the arrow keys.">${icon("grip")}</button><h2>${name}</h2>`;
 const M0 = () => W >= 1500 ? 14 : 8, under = () => M0() + $("#bar").offsetHeight + 8, footOf = () => S.job ? M0() : M0() + 52;
-const paneEl = (id) => $(id === "tree" ? "#tree" : "#" + id), shownPane = { tree: () => UI.tree && !S.job && !S.lib.on, panel: () => S.panel && !S.lib.on, help: () => S.help, notes: () => S.notes, seven: () => S.seven && !S.lib.on };
+const paneEl = (id) => $(id === "tree" ? "#tree" : "#" + id), roomy = () => W >= 1500 && H >= 820, shownPane = { glance: () => UI.glance && S.doc.rules && S.doc.steps.length && !S.sk && !S.job && !S.lib.on && (UI.at.glance || (roomy() && !["notes", "help", "panel"].some((k) => shownPane[k]() && !UI.at[k]))), tree: () => UI.tree && !S.job && !S.lib.on, panel: () => S.panel && !S.lib.on, help: () => S.help, notes: () => S.notes, seven: () => S.seven && !S.lib.on };
 const rightDock = () => ["notes", "help", "panel"].find((k) => shownPane[k]() && !UI.at[k]); // one at a time against the right edge
 function placePanes() {
   const m = M0(), t = under(), dock = rightDock(), foot = footOf();
   for (const id in PANES) {
     const el = paneEl(id), at = UI.at[id]; let on = !!shownPane[id](); if (on && !at && ["panel", "help"].includes(id) && dock !== id) on = false; el.hidden = !on; if (!on) continue;
-    const w = Math.min(PANES[id], W - 16); el.style.width = w + "px"; el.style.maxHeight = Math.max(160, H - t - foot - (at ? 0 : 8)) + "px"; const h = el.offsetHeight, home = id === "tree" ? [m, t] : id === "seven" ? [m, Math.max(t, H - foot - 8 - h)] : [W - m - w, t], p = at || home;
+    const w = Math.min(PANES[id], W - 16); el.style.width = w + "px"; el.style.maxHeight = Math.max(160, H - t - foot - (at ? 0 : 8) - (id === "glance" && !at ? 112 : 0)) + "px"; const h = el.offsetHeight, home = id === "tree" ? [m, t] : id === "glance" ? [W - m - w, t + 112] : id === "seven" ? [m, Math.max(t, H - foot - 8 - h)] : [W - m - w, t], p = at || home;
     el.style.left = Math.max(4, Math.min(W - w - 4, p[0])) + "px"; el.style.top = Math.max(4, Math.min(H - h - 4, p[1])) + "px"; el.classList.toggle("moved", !!at);
   }
   const chip = $("#treeback"); chip.hidden = UI.tree || S.job || S.lib.on; chip.style.left = m + "px"; chip.style.top = t + "px";
-  leftGoal = S.job ? 0 : Math.max(UI.tree && !UI.at.tree ? PANES.tree + m : 0, S.seven && !UI.at.seven ? PANES.seven + m : 0); sideGoal = S.job || !dock ? 0 : PANES[dock] + m; if (calm) { cam.left = leftGoal; cam.side = sideGoal; }
+  leftGoal = S.job ? 0 : Math.max(UI.tree && !UI.at.tree ? PANES.tree + m : 0, S.seven && !UI.at.seven ? PANES.seven + m : 0); sideGoal = S.job ? 0 : dock ? PANES[dock] + m : shownPane.glance() && !UI.at.glance ? PANES.glance + m : 0; if (calm) { cam.left = leftGoal; cam.side = sideGoal; }
 }
 function movePane(id, x, y) { const el = paneEl(id), w = el.offsetWidth, h = el.offsetHeight; UI.at[id] = [Math.round(Math.max(4, Math.min(W - w - 4, x))), Math.round(Math.max(4, Math.min(H - h - 4, y)))]; }
 let hauling = null;
@@ -2010,9 +2013,9 @@ document.addEventListener("pointerdown", (e) => { const h = e.button === 0 && e.
 document.addEventListener("pointermove", (e) => { if (!hauling || (!hauling.far && Math.hypot(e.clientX - hauling.x, e.clientY - hauling.y) < 5)) return; hauling.far = true; movePane(hauling.id, e.clientX - hauling.dx, e.clientY - hauling.dy); placePanes(); dirty = true; });
 for (const n of ["pointerup", "pointercancel"]) document.addEventListener(n, () => { if (!hauling) return; const far = hauling.far; hauling = null; if (far) refresh(); });
 document.addEventListener("keydown", (e) => { const g = e.target.closest && e.target.closest("[data-grip]"), d = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }[e.key]; if (!g || !d) return; e.preventDefault(); e.stopPropagation(); const id = g.dataset.grip, r = paneEl(id).getBoundingClientRect(); movePane(id, r.left + d[0], r.top + d[1]); refresh(); }, true);
-ACTS.pane = (k) => { S.pop = null; if (k === "tree") { UI.tree = !UI.tree; S.job = false; } else if (k === "help") { if (S.help) return closeHelp(); return openHelp("contents"); } else { if (S.tool) cancel(true); S.panel = S.panel === k ? null : k; S.job = false; } refresh(); };
+ACTS.pane = (k) => { S.pop = null; if (k === "tree" || k === "glance") { UI[k] = !UI[k]; S.job = false; } else if (k === "help") { if (S.help) return closeHelp(); return openHelp("contents"); } else { if (S.tool) cancel(true); S.panel = S.panel === k ? null : k; S.job = false; } refresh(); };
 ACTS.tab = (k) => { S.panel = k; S.light = null; if (k === "cutlist") S.sawList = true; refresh(); };
-ACTS.panesback = () => { UI.at = {}; UI.tree = true; UI.fold = false; S.pop = null; say("Every panel is back in its place."); refresh(); };
+ACTS.panesback = () => { UI.at = {}; UI.tree = UI.glance = true; UI.fold = false; S.pop = null; say("Every panel is back in its place."); refresh(); };
 TOOLS.push({ id: "panesback", name: "Put panels back", key: "", group: "Look", live: true, icon: "panes" }, { id: "wholejob", name: "Whole job", key: "", group: "Design", live: true, icon: "versions" }, { id: "typed", name: "Typed line", key: "/", group: "Design", live: true, icon: "send" }); HELP.panesback = HELP.panes; HELP.wholejob = HELP.job;
 { const live = ACTS.use; ACTS.use = ACTS.tool = (id, el) => id === "panesback" ? (S.search = null, act("panesback")) : id === "wholejob" ? (S.search = null, act("job", "on")) : id === "typed" ? (S.search = null, act("line")) : live(id, el); }
 { const open = ACTS.panel; ACTS.panel = (n) => { S.pop = null; if (S.job && S.panel === n) S.panel = null; S.job = false; if (n === "cutlist") S.sawList = true; open(n); }; }
@@ -2027,7 +2030,7 @@ function escape() {
 }
 /** Parts that one step made share a line, so a frame of sixteen parts reads in five. */
 const tree = () => { const by = []; for (const p of Mv.parts) { const g = by.find((q) => q.id === p.ids[0]); if (g) g.list.push(p); else by.push({ id: p.ids[0], list: [p] }); }
-  return `<div class="head">${P.grip("tree", "Parts")}<span class="mono">${lb(Mv.lb)} lb</span><button class="x" data-act="pane:tree" aria-label="Close the parts list">${icon("close")}</button></div>${by.length ? `<ul class="scroll">${by.map(({ id, list }) => { const p = list[0], many = list.length > 1, n = many ? stepOf(id, Mv.doc).name : p.name, on = S.sel && (S.sel.part ? own(S.sel.part) === id : S.sel.kind === "step" && S.sel.id === id), hid = list.every((q) => S.hidden.has(q.id)); return `<li class="${M.parts.some((q) => q.id === p.id) ? "" : "new "}${on ? "on" : ""}"><button class="pick" data-act="${many ? "step" : "part"}:${id}" aria-pressed="${!!on}">${icon(p.tube ? "member" : "part")}<span>${esc(n)}</span><em class="mono">${list.length}</em></button><button class="eye" aria-pressed="${!hid}" aria-label="Show ${esc(n)}" data-act="hideall:${id}">${icon(hid ? "hide" : "eye")}</button></li>`; }).join("")}</ul>` : `<p class="fine">None yet. A closed sketch, pulled up, makes the first one.</p>`}`; };
+  return `<div class="head">${P.grip("tree", "Parts")}<span class="sum"><span class="mono">${lb(Mv.lb)}</span> lb total</span><button class="x" data-act="pane:tree" aria-label="Close the parts list">${icon("close")}</button></div>${by.length ? `<ul class="scroll">${by.map(({ id, list }) => { const p = list[0], many = list.length > 1, n = many ? stepOf(id, Mv.doc).name : p.name, on = S.sel && (S.sel.part ? own(S.sel.part) === id : S.sel.kind === "step" && S.sel.id === id), hid = list.every((q) => S.hidden.has(q.id)); return `<li class="${M.parts.some((q) => q.id === p.id) ? "" : "new "}${on ? "on" : ""}"><button class="pick" data-act="${many ? "step" : "part"}:${id}" aria-pressed="${!!on}">${icon(p.tube ? "member" : "part")}<span>${esc(n)}</span><em class="mono">${list.length}</em></button><button class="eye" aria-pressed="${!hid}" aria-label="Show ${esc(n)}" data-act="hideall:${id}">${icon(hid ? "hide" : "eye")}</button></li>`; }).join("")}</ul>` : `<p class="fine">None yet. A closed sketch, pulled up, makes the first one.</p>`}`; };
 ACTS.hideall = (id) => { const l = M.parts.filter((p) => p.ids[0] === id).map((p) => p.id), off = l.every((q) => S.hidden.has(q)); l.forEach((q) => off ? S.hidden.delete(q) : S.hidden.add(q)); if (S.sel && l.includes(S.sel.part)) S.sel = null; refresh(); };
 
 /* ---------- 21e. The small bar beside what is picked ---------- */
@@ -2060,16 +2063,18 @@ function outline() {
   if (s.kind === "plane") { const c = toScreen(s.p || [0, 0, 0]); return [[c[0] - 4, c[1] - 4], [c[0] + 4, c[1] - 4], [c[0] + 4, c[1] + 4], [c[0] - 4, c[1] + 4]]; }
   const id = s.part || s.id, list = M.parts.filter((p) => s.part ? p.id === id : p.ids.includes(id)); if (!list.length) return null; const b = bbox(list.flatMap((p) => p.pts).map((q) => toScreen(q))); return [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]];
 }
+/** The outline a rubber band would make round the whole piece on the screen. */
+function wrap(p) { p = p.map((q) => [q[0], q[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]); const half = (l) => { const h = []; for (const q of l) { while (h.length > 1 && (h[h.length - 1][0] - h[h.length - 2][0]) * (q[1] - h[h.length - 2][1]) - (h[h.length - 1][1] - h[h.length - 2][1]) * (q[0] - h[h.length - 2][0]) <= 0) h.pop(); h.push(q); } h.pop(); return h; }; return [...half(p), ...half(p.slice().reverse())]; }
 const boxHits = (r, poly) => { const c = [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]]; return poly.some((p) => p[0] > r[0] && p[0] < r[2] && p[1] > r[1] && p[1] < r[3]) || (poly.length > 2 && inside(poly, c[0])) || poly.some((p, i) => c.some((q, j) => segCross(p, poly[(i + 1) % poly.length], q, c[(j + 1) % 4]))); };
 /** Beside it, joined by a short line, inside the clear middle, never over the picked thing. */
 function placePick() {
   const el = $("#pickbar"); if (el.hidden) return ""; const poly = outline(); if (!poly) { el.hidden = true; return ""; }
-  const w = el.offsetWidth, h = el.offsetHeight, C = clearBox(), wd = $("#word"), blocks = [[W - inset().r - 124, C.t, W, C.t + 124]], g = grips().find((q) => q.arrow); if (wd.offsetWidth) { const r = wd.getBoundingClientRect(); blocks.push([r.left, r.top, r.right, r.bottom]); }
+  const w = el.offsetWidth, h = el.offsetHeight, C = clearBox(), wd = $("#word"), blocks = sideGoal === PANES.glance + M0() ? [] : [[W - inset().r - 124, C.t, W, C.t + 124]], g = grips().find((q) => q.arrow); if (wd.offsetWidth) { const r = wd.getBoundingClientRect(); blocks.push([r.left, r.top, r.right, r.bottom]); }
   if (g && spots.depth) blocks.push([Math.min(g.p[0], spots.depth[0]) - 14, Math.min(g.p[1], spots.depth[1]) - 8, Math.max(g.p[0], spots.depth[0]) + 14, Math.max(g.p[1], spots.depth[1]) + 8]);
-  const over = (r) => blocks.reduce((n, b) => n + Math.max(0, Math.min(r[2], b[2]) - Math.max(r[0], b[0])) * Math.max(0, Math.min(r[3], b[3]) - Math.max(r[1], b[1])), 0); let best = null; const bb = bbox(poly), cen = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
-  for (const a of poly.length === 2 ? [[(poly[0][0] + poly[1][0]) / 2, (poly[0][1] + poly[1][1]) / 2]] : mids(poly.length > 12 ? poly.filter((_, i) => i % Math.ceil(poly.length / 8) === 0) : poly)) for (const [dx, dy, tax] of [[0, 1, 0], [0, -1, 60], [1, 0, 90], [-1, 0, 90]]) for (const gap of [30, 48, 70, 100, 140, 190, 250]) {
+  const over = (r) => blocks.reduce((n, b) => n + Math.max(0, Math.min(r[2], b[2]) - Math.max(r[0], b[0])) * Math.max(0, Math.min(r[3], b[3]) - Math.max(r[1], b[1])), 0); let best = null; const whole = wrap(modelPts().map((p) => toScreen(p))), bb = bbox(poly), cen = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
+  for (const a of poly.length === 2 ? [[(poly[0][0] + poly[1][0]) / 2, (poly[0][1] + poly[1][1]) / 2]] : mids(poly.length > 12 ? poly.filter((_, i) => i % Math.ceil(poly.length / 8) === 0) : poly)) for (const [dx, dy, tax] of [[0, 1, 0], [0, -1, 60], [1, 0, 90], [-1, 0, 90]]) for (const gap of [30, 48, 70, 100, 140, 190, 250, 320, 400]) {
     const x = Math.max(C.l, Math.min(C.r - w, dx ? (dx > 0 ? a[0] + gap : a[0] - gap - w) : a[0] - w / 2)), y = Math.max(C.t, Math.min(C.b - h, dy ? (dy > 0 ? a[1] + gap : a[1] - gap - h) : a[1] - h / 2)), r = [x, y, x + w, y + h], end = [Math.max(x + 14, Math.min(x + w - 14, a[0])), Math.max(y, Math.min(y + h, a[1]))]; if (dx) end[0] = dx > 0 ? x : x + w;
-    const len = Math.hypot(end[0] - a[0], end[1] - a[1]), cost = len + tax + over(r) * 2 + (boxHits([x - 6, y - 6, x + w + 6, y + h + 6], poly) ? 1e5 : 0) + (len < 18 ? 400 : 0) + Math.hypot(a[0] - cen[0], a[1] - cen[1]) * 0.35; if (!best || cost < best.cost) best = { cost, x, y, a, end };
+    const len = Math.hypot(end[0] - a[0], end[1] - a[1]), cost = len * 0.6 + tax + over(r) * 2 + (boxHits([x - 6, y - 6, x + w + 6, y + h + 6], whole) ? 700 : 0) + (boxHits([x - 6, y - 6, x + w + 6, y + h + 6], poly) ? 1e5 : 0) + (len < 18 ? 400 : 0) + Math.hypot(a[0] - cen[0], a[1] - cen[1]) * 0.35; if (!best || cost < best.cost) best = { cost, x, y, a, end };
   }
   el.style.left = best.x + "px"; el.style.top = best.y + "px"; return `<g class="tie"><path d="M${pt(best.a)}L${pt(best.end)}"/><circle cx="${best.a[0].toFixed(1)}" cy="${best.a[1].toFixed(1)}" r="5.5"/></g>`;
 }
@@ -2106,6 +2111,9 @@ function cure(r, m = M) {
   return out.length ? out : null;
 }
 const fixBtn = (r) => { const c = cure(r); return c ? `<button class="go" data-act="cure:${r.i}">${icon("fixit")}Fix it: ${c.length > 1 ? `move ${plural(c.length, "hole")} in` : `move ${esc(c[0].name)} to ${fmt(c[0].x)}, ${fmt(c[0].y)}`}</button>` : ""; };
+/** The answer in one breath: a shape, a number and a word. */
+const ruleCount = () => { const r = ruleRows(Mv), n = (s) => r.filter((q) => q.state === s).length; return !r.length ? `<em class="st">\u25CB none</em>` : n("fail") ? `<em class="st fail">\u2717 ${n("fail")} fail</em>` : n("not") ? `<em class="st">\u25CB ${n("not")} not covered</em>` : `<em class="st pass">\u2713 ${n("pass")} pass</em>`; };
+const glanceHTML = () => { const r = ruleRows(Mv), bad = r.filter((q) => q.state === "fail"), open = r.filter((q) => q.state === "not"), list = [...bad, ...open].slice(0, 2); return `<div class="head">${P.grip("glance", "Shop rules")}<button class="x" data-act="pane:glance" aria-label="Close the shop rules summary">${icon("close")}</button></div><div class="body"><p class="tally"><span class="st pass">\u2713 ${r.filter((q) => q.state === "pass").length} pass</span> <span class="st ${bad.length ? "fail" : ""}">\u2717 ${bad.length} fail</span> <span class="st">\u25CB ${open.length} not covered</span></p>${list.map((q) => `<p class="${q.state === "fail" ? "warn" : "fine"}"><b>${q.state === "fail" ? "\u2717" : "\u25CB"} ${esc(q.text)}.</b> ${esc(q.says)}</p>${q.state === "fail" ? `<div class="btns">${fixBtn(q)}</div>` : ""}`).join("")}<button class="link" data-act="pane:rules">See every rule</button></div>`; };
 ACTS.cure = (i) => { const r = ruleRows()[+i], c = r && cure(r); if (!c) return; change(`Fix ${r.text}`, (d) => c.forEach((h) => { setSize(d, h.id, "x", h.x); setSize(d, h.id, "y", h.y); })); S.light = null; say(`${c.map((h) => `${h.name} is now at ${fmt(h.x)}, ${fmt(h.y)}`).join(". ")}. Undo puts it back.`); refresh(); };
 
 /* ---------- 21h. Whole job: six tiles, one live model ---------- */
@@ -2196,7 +2204,7 @@ P.frame = () => {
     if (!s && k === "v") s = [mid, C.t + 40];
     el.hidden = !s; if (s) { el.style.left = Math.max(C.l + w / 2, Math.min(C.r - w / 2, s[0])) + "px"; el.style.top = Math.max(C.t + h / 2, Math.min(C.b - h / 2, s[1])) + "px"; }
   }
-  const c = $("#cube"), wd = $("#word"); c.style.right = W - C.r + (S.job ? -72 : 4) + "px"; $("#aib").hidden = S.job; c.style.top = C.t + 6 + "px"; $("#aib").style.right = W - C.r + 34 + "px"; $("#aib").style.top = C.t + 104 + "px"; wd.style.left = mid + "px"; wd.style.bottom = H - C.b + "px"; wd.style.maxWidth = Math.min(640, C.r - C.l - 16) + "px"; placeMenu();
+  const c = $("#cube"), wd = $("#word"); c.style.right = (sideGoal === PANES.glance + M0() ? M0() + 88 : W - C.r + (S.job ? -72 : 4)) + "px"; c.style.top = C.t + 6 + "px"; wd.style.left = mid + "px"; wd.style.bottom = H - C.b + "px"; wd.style.maxWidth = Math.min(640, C.r - C.l - 16) + "px"; placeMenu();
 };
 let wasLay = "";
 P.ui = () => {
@@ -2206,6 +2214,7 @@ P.ui = () => {
   put($("#tree"), tree()); $("#rule").hidden = S.job || S.lib.on; drawTimeline(); $("#rule .prompt").setAttribute("aria-expanded", S.line.open);
   const ty = $("#type"); ty.hidden = !S.line.open || S.job; if (S.line.open) put(ty, typeHTML());
   const p = $("#panel"); if (S.panel) { const h = panelHTML(S.panel), tabs = Object.hasOwn(TABS, S.panel); put(p, `<div class="head">${P.grip("panel", h.title)}${close}</div>${tabs ? `<div class="tabrow" role="group" aria-label="Window">${Object.entries(TABS).map(([k, n]) => `<button aria-pressed="${S.panel === k}" data-act="tab:${k}">${n}</button>`).join("")}</div>` : ""}<div class="body scroll">${h.html}</div>`); }
+  if (shownPane.glance()) put($("#glance"), glanceHTML());
   chrome(); helpPanel(); placePanes();
   const j = $("#job"); j.hidden = !S.job; if (S.job) put(j, jobHTML()); else if (j._h) j._h = j.innerHTML = "";
   if (S.job) { const [x, y, w, h] = jobGrid().model; stage.style.clipPath = `inset(${y}px ${W - x - w}px ${H - y - h}px ${x}px round 12px)`; } else stage.style.clipPath = "";
