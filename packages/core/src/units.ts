@@ -1,3 +1,6 @@
+import { Refusal } from "./refusal.ts";
+import { evalFormula } from "./sizes.ts";
+
 // Inches everywhere inside the program. Drawings and cut lists show fractions
 // to the nearest 1/16, with the model decimal in brackets where the value is
 // not an exact sixteenth (case-goods-common.md section 8, R64).
@@ -45,7 +48,8 @@ export function decimal(inches: number): string {
 /** Cut-list form: "80-5/8 [80.6414]" when not a sixteenth, else "80-5/8". */
 export function fractionWithDecimal(inches: number): string {
   const rounded = fraction(inches);
-  return rounded === "?" || isSixteenth(inches) ? rounded : `${rounded} [${decimal(inches)}]`;
+  const exact = decimal(inches);
+  return rounded === "?" || Number.isInteger(Number(exact) * 16) ? rounded : `${rounded} [${exact}]`; // CAD: sixteenths to the inch
 }
 
 /**
@@ -69,4 +73,85 @@ export function parseInches(text: string): number {
   if (f) return (f[1] ? -1 : 1) * Number(f[2]) / Number(f[3]);
   if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
   throw new Error(`not a length in inches: "${text}"`);
+}
+
+/** Leave full precision visible for old designs and measurements supplied by geometry. */
+export function editableInches(value: number): string {
+  return Number(decimal(value)) === value ? fractionWithDecimal(value) : String(value);
+}
+
+export class PrecisionRefusal extends Refusal {}
+
+/** Check only new input. Keep dependencies live, but compute constant expressions once. */
+export function typedSize(text: string, label = ""): number | string {
+  const t = text.trim();
+  if (/\.\d{5}/.test(t)) throw new PrecisionRefusal(`${label}${t} has too many decimal places. Type at most four, such as 12.1235, or a fraction such as 12-1/8.`); // CAD: typing examples
+  if (/[a-z]/i.test(t)) return t;
+  let n: number;
+  try { n = parseInches(t.replace(/"$/, "")); }
+  catch {
+    // The editor's 4-1/2 is a mixed number. Subtraction is written 4 - 1/2.
+    const formula = t.replace(/(?<![\w.])\d+-\d+\/\d+/g, (m) => m.replace("-", " "))
+      .replace(/(?<![\d.])\.(?=\d)/g, "0.").replace(/(?<=\d)\.(?=$|\s)/g, "");
+    n = evalFormula(formula, {});
+  }
+  const kept = Number(decimal(n));
+  if (!Number.isFinite(kept)) throw new Refusal(`${label}${t} is not a size. Type a number or fraction in inches.`);
+  return kept;
+}
+
+/** Fields without named dependencies take numbers only. */
+export function typedInches(text: string, label = ""): number {
+  const value = typedSize(text, label);
+  if (typeof value !== "number") throw new Refusal("Type a size in inches.");
+  return value;
+}
+
+/** The keys that hold a size inside a template's lists and groups. Anything under another key is a count or a name. */
+const SIZE_KEYS = new Set(["gusset_x", "gusset_y", "shelves", "wood_shelves", "runs", "faces", "face", "cutout", "spread", "mid", "x", "y", "z", "w", "h", "d", "r", "W", "D"]);
+
+export const LIST_HINT = 'If a fraction or sum is unclear, put it in double quotes, for example "10 / 3".'; // CAD: arithmetic example in inches
+const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+/** Keep JSON structure and quoted text intact. Only a complete numeric entry
+ * between delimiters can be an unquoted expression, and only in a size field. */
+export function typedList(text: string, name: string): unknown {
+  // Index the original spellings before JSON.parse loses trailing zeros.
+  const literals: string[] = [];
+  const indexed = text.replace(/"(?:\\.|[^"\\])*"|[^"[\]{},:]+/g, token => {
+    const t = token.trim();
+    if (!JSON_NUMBER.test(t) && !/^[\d.()+*/\s-]+$/.test(t)) return token;
+    return String(literals.push(t) - 1);
+  });
+  let value: unknown;
+  try { value = JSON.parse(indexed); } catch { return undefined; }
+  let invalid = false;
+  const walk = (v: unknown, key: string, where: string): unknown => {
+    if (Array.isArray(v)) return v.map((x, i) => walk(x, key, `${where} ${i + 1}`));
+    if (typeof v === "object" && v !== null) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k, `${where} ${k}`)]));
+    if (typeof v === "number") {
+      const literal = literals[v]!;
+      if (!SIZE_KEYS.has(key)) {
+        if (!JSON_NUMBER.test(literal)) invalid = true;
+        return Number(literal);
+      }
+      v = literal;
+    }
+    if (!SIZE_KEYS.has(key) || typeof v !== "string") return v;
+    try {
+      const size = typedSize(v, `${where}=`);
+      if (typeof size === "string" && JSON_NUMBER.test(size)) {
+        const n = Number(size);
+        const underflow = n === 0 && /[1-9]/.test(size.split(/[eE]/)[0]!);
+        if (underflow || !Number.isFinite(n) || Number(decimal(n)) !== n)
+          throw new PrecisionRefusal(`${where}=${v} cannot be kept as typed. Write a finite number with at most four decimal places.`);
+        return n;
+      }
+      return size;
+    } catch (e) {
+      throw e instanceof PrecisionRefusal ? e : new Refusal(`${where}=${v} is not a size. Type a number or fraction in inches. ${LIST_HINT}`);
+    }
+  };
+  const result = walk(value, name, name);
+  return invalid ? undefined : result;
 }
