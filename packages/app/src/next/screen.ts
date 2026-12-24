@@ -1,6 +1,7 @@
 // What the new screen holds besides the design itself (step S3): what it remembers (keep.ts), and what is open right now.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
+import type { Ctx } from "../state.tsx";
 import type { FaceHit } from "../viewer.ts";
 import { HOME, readKept, writeKept, type Kept, type Page, type PaneId, type Place } from "./keep.ts";
 import type { Shape } from "./shapes.ts";
@@ -28,7 +29,10 @@ export function useMedia(query: string): boolean {
   return yes;
 }
 
-export function useScreen(go: Go, lost: boolean) {
+/** The newest state of the app, for what comes later: an answer, or a click that was waited for. */
+export interface Live { c: Ctx }
+
+export function useScreen(live: Live, go: Go, lost: boolean) {
   const [kept, setKept] = useState(readKept);
   const [pop, setPop] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
@@ -42,8 +46,8 @@ export function useScreen(go: Go, lost: boolean) {
   const [job, setJob] = useState(false);
   /** A new design was just asked for: the empty plate the old screen would open on it is closed here. */
   const began = useRef(false);
-  /** The newest question asked of the solver, and the last sketch it was content with. */
-  const asked = useRef(0), good = useRef<DrawnSketch | null>(null);
+  /** The newest question asked of the solver; and, for the sketch the design holds, the last one it was content with (draw.ts). */
+  const asked = useRef(0), good = useRef<{ of: DrawnSketch; sketch: DrawnSketch } | null>(null);
   /** A panel in the hand, or the right window being widened: moved without drawing the screen again at every step. */
   const held = useRef<{ id: PaneId; place: Place } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -72,6 +76,6 @@ export function useScreen(go: Go, lost: boolean) {
   const look = kept.look === "auto" ? (dark ? "dark" : "light") : kept.look;
   /** Room for the short rules panel beside the part. */
   const roomy = useMedia("(min-width: 1500px) and (min-height: 820px)");
-  return { menu, setMenu, doing, setDoing, face: picked.face, step: picked.step, pick, job, setJob, began, asked, good, kept, set, page, toggle, putBack, pop, setPop, finding, setFinding, word, say, held, go, dark, look, roomy };
+  return { menu, setMenu, doing, setDoing, face: picked.face, step: picked.step, pick, job, setJob, began, asked, good, kept, set, page, toggle, putBack, pop, setPop, finding, setFinding, word, say, held, live, go, dark, look, roomy };
 }
 export type Screen = ReturnType<typeof useScreen>;

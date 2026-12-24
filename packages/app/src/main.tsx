@@ -4,6 +4,7 @@
 // Step S3: the new screen (next/) is drawn beside the old one, on the same state and the same 3D view. The view stays in one
 // place in the tree, so changing screens loads nothing again; the old parts stay behind the new ones once they have opened.
 import { render } from "preact";
+import { useRef } from "preact/hooks";
 import { PartMenu } from "./menu.tsx";
 import { useApp } from "./state.tsx";
 import { TopBar } from "./panels/topbar.tsx";
@@ -21,7 +22,8 @@ import "./next/next.css";
 function App() {
   const c = useApp();
   const { menu, menuPart, menuItems, setMenu } = c;
-  const { next, old, go, lost } = useSwitch(c), turn = useTurn(c.viewer);
+  const { next, old, go, lost } = useSwitch(c), turn = useTurn(c.viewer), live = useRef({ c }).current;
+  live.c = c;
   return (
     <div class={next ? "app next" : "app"}>
       {old && <TopBar c={c} tryNew={() => go("new")} />}
@@ -34,7 +36,7 @@ function App() {
       {c.preview && old && <SolidDialog key={c.solidDialogKey} c={c} preview={c.preview} />}
       {menu && menuPart && !next && <PartMenu title={menuPart.name} x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />}
       {old && <Timeline c={c} />}
-      {next && <Next c={c} go={go} lost={lost} turn={turn} />}
+      {next && <Next c={c} live={live} go={go} lost={lost} turn={turn} />}
     </div>
   );
 }

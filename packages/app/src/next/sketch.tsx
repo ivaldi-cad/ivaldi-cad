@@ -20,7 +20,8 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const [from, setFrom] = useState<Place | null>(null), [tip, setTip] = useState<{ at: Place; p: P2 } | null>(null);
   const [text, setText] = useState<Record<string, string>>({}), on = doing.item, setOn = (item: string) => s.setDoing((d) => (d?.kind === "sketch" ? { ...d, item } : d));
   useLayoutEffect(() => { setFrom(null); setText({}); }, [shape]); // before the first key can come
-  useEffect(() => { if (!k) s.setDoing(null); }, [!k]); // taken back by "Undo changes"
+  // Taken back by "Undo changes" it is gone, or it is another one now, and what is loose in that has not been asked yet.
+  useEffect(() => { if (!k) s.setDoing(null); else if (s.good.current?.of !== k) void change(c, s, k, k); }, [k]);
   const latest = useRef({ move: (_: P2) => {}, press: (_: P2) => {} });
   // The left button draws; the others still move the view. The view's own picking sleeps, and the box being typed in keeps the keyboard.
   useEffect(() => {

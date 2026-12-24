@@ -44,7 +44,12 @@ export const usersOf = (c: Ctx, name: string) => steps(c).filter((d) => ("sketch
 
 /** Puts a sketch in the place of the one of its name, or takes it out (null). */
 function swap(c: Ctx, name: string, now: DrawnSketch | null): void {
-  c.setDrawnDraft((cur) => { const list = (cur ?? c.savedDrawn) as DrawnStep[], same = (d: DrawnStep) => d.kind === "sketch" && d.name === name; return (now ? list.map((d) => (same(d) ? now : d)) : list.filter((d) => !same(d))) as Drawn[]; });
+  c.setDrawnDraft((cur) => {
+    const list = (cur ?? c.savedDrawn) as DrawnStep[], i = list.findIndex((d) => d.kind === "sketch" && d.name === name);
+    // The same sketch again is no change: the modeller is asked once about a design, and would not know the copy as its own.
+    if (i < 0 || JSON.stringify(list[i]) === JSON.stringify(now)) return cur;
+    return (now ? list.with(i, now) : list.toSpliced(i, 1)) as Drawn[];
+  });
 }
 /** A new step goes in at the timeline's marker, or at the end. */
 const add = (c: Ctx, step: DrawnStep) => c.setDrawnDraft(steps(c).toSpliced(c.rolled ?? c.drawn.length, 0, step) as Drawn[]);
@@ -53,21 +58,30 @@ const stepName = (c: Ctx, word: string) => { let n = 1; while (steps(c).some((d)
 /** What the server says of a sketch that cannot be as asked, in one sentence. */
 const refusal = (a: Exclude<Awaited<ReturnType<typeof solve>>, string>) => `That size does not fit the others, so nothing changed. ${a.message}`;
 /**
+ * Asks the solver, for the sketch k of the design. Null when the answer came too late: something newer was asked, or k is not
+ * what the design holds any more, because it was changed, undone or another design is open (E48).
+ */
+async function ask(s: Screen, k: DrawnSketch, question = k): Promise<Awaited<ReturnType<typeof solve>> | null> {
+  const n = ++s.asked.current, a = await solve(question);
+  return n === s.asked.current && sketchOf(s.live.c, k.name) === k ? a : null;
+}
+/** The sketch to go back to when k is refused: the last one the solver was content with, while k still waits for its answer. */
+const goodFor = (s: Screen, k: DrawnSketch) => (s.good.current?.of === k ? s.good.current.sketch : k);
+/** Puts a sketch in, and holds beside it the one to go back to. */
+function put(c: Ctx, s: Screen, k: DrawnSketch, good = k): void { swap(c, k.name, k); s.good.current = { of: k, sketch: good }; }
+/**
  * A sketch changed by hand or by a typed size. It shows at once; the solver then moves what has to move, and a size that
  * fights the others is taken back and said. Only the newest ask is listened to.
  */
 export async function change(c: Ctx, s: Screen, was: DrawnSketch, now: DrawnSketch): Promise<void> {
-  const ask = ++s.asked.current;
-  if (s.good.current?.name !== was.name) s.good.current = was;
-  if (now !== was) swap(c, was.name, now);
-  const a = await solve(now);
-  if (ask !== s.asked.current) return;
-  const bad = typeof a === "string" ? a : a.status !== "solved" ? refusal(a) : "";
-  if (bad || typeof a === "string") { swap(c, was.name, s.good.current); s.say(bad, true); return; }
-  s.good.current = a.sketch;
+  const good = goodFor(s, was);
+  if (JSON.stringify(now) === JSON.stringify(was)) now = was;
+  put(c, s, now, good);
+  const a = await ask(s, now);
+  if (!a) return;
+  if (typeof a === "string" || a.status !== "solved") { put(c, s, good); s.say(typeof a === "string" ? a : refusal(a), true); return; }
   s.say(null);
-  // The same answer is not written again: the modeller asks about a design once, and would not know the copy as its own.
-  if (JSON.stringify(a.sketch) !== JSON.stringify(now)) swap(c, was.name, a.sketch);
+  put(c, s, JSON.stringify(a.sketch) === JSON.stringify(now) ? now : a.sketch);
   s.setDoing((d) => (d?.kind === "sketch" && d.name === was.name ? { ...d, dof: a.dof, loose: a.loose } : d));
 }
 /** A change that a rule of the sketch itself refuses says so, and changes nothing. */
@@ -79,17 +93,17 @@ export function tryTo(s: Screen, make: () => void): void {
 export async function fixSizes(c: Ctx, s: Screen): Promise<void> {
   const k = s.doing?.kind === "sketch" ? sketchOf(c, s.doing.name) : undefined;
   if (!k) return;
-  const ask = ++s.asked.current, first = await solve(k);
-  if (typeof first === "string" || first.status !== "solved") return s.say(typeof first === "string" ? first : refusal(first), true);
+  const first = await ask(s, k);
+  if (!first) return;
+  if (typeof first === "string" || first.status !== "solved") { put(c, s, goodFor(s, k)); return s.say(typeof first === "string" ? first : refusal(first), true); }
   let now = first.sketch, dof = first.dof ?? 0, n = 0;
   for (const lock of looseLocks(now)) {
     if (!dof) break;
-    const next = addLock(now, lock).sketch, a = await solve(next);
-    if (ask !== s.asked.current) return;
+    const next = addLock(now, lock).sketch, a = await ask(s, k, next);
+    if (!a) return;
     if (typeof a !== "string" && a.status === "solved" && (a.dof ?? dof) < dof) { now = a.sketch; dof = a.dof!; n++; }
   }
-  s.good.current = now;
-  swap(c, k.name, now);
+  put(c, s, now);
   s.setDoing((d) => (d?.kind === "sketch" && d.name === k.name ? { ...d, dof, loose: [] } : d));
   s.say(!n ? "Every size is set already." : dof ? `${n} fixed. ${dof} can still move.` : "Every size is set, as it stands.");
 }
@@ -109,7 +123,7 @@ const NEAR = 1e-3; // CAD: inches a face may stand off a plane and still be on i
 
 export function startSketch(c: Ctx, s: Screen, on: On, shape: Shape | null): void {
   const k = newSketch(nextSketchName(c.drawn.map((d) => d.name)), on.plane, on.at, on.toward);
-  s.asked.current++; s.good.current = k;
+  s.asked.current++; s.good.current = { of: k, sketch: k };
   c.setTab("part"); // the old screen's own sketch panel asks the solver too, and two of them would answer each other
   add(c, k);
   open(c, s, k, shape, true);
@@ -131,7 +145,7 @@ export function drawWith(c: Ctx, s: Screen, shape: Shape | null): void {
   s.setDoing({ kind: "plane", shape });
   const w = planeSpan(c), n = nearer(c) * w, b = c.viewer.current?.bounds() ?? [0, 0, 0, 0, 0, 0];
   c.viewer.current?.view("iso", [Math.min(0, n, b[0]!), Math.max(0, n, b[1]!), Math.min(0, n, b[2]!), Math.max(0, n, b[3]!), Math.min(0, b[4]!), Math.max(w, b[5]!)]); // CAD: a box is x0 x1 y0 y1 z0 z1
-  askFace(c, (f) => onFace(c, s, f, shape));
+  askFace(c, (f) => onFace(s.live.c, s, f, shape));
 }
 export function onFace(c: Ctx, s: Screen, f: FaceHit, shape: Shape | null): void {
   tryTo(s, () => { const { plane, at, toward } = sketchOnFace(f, nameOf(c, f.id)); startSketch(c, s, { plane, at, toward }, shape); });
@@ -229,7 +243,7 @@ export function edit(c: Ctx, s: Screen, name: string): void {
   finish(c, s); stop(c, s);
   if (d.off) return s.say(`${d.name} is turned off. Turn it on first.`);
   if (c.rolled !== undefined) c.setMarker(null);
-  if (d.kind === "sketch") { s.good.current = d; s.asked.current++; c.setTab("part"); open(c, s, d, null, false); void change(c, s, d, d); return; }
+  if (d.kind === "sketch") { s.asked.current++; s.good.current = null; c.setTab("part"); open(c, s, d, null, false); return; }
   const hole = oneHole(c, d);
   if (d.kind === "extrude" || hole) return reopen(c, s, d as Pull, hole?.k);
   s.go("old", oldStep(d.name));
@@ -274,11 +288,11 @@ export function touching(c: Ctx, k: DrawnSketch, names: string[]): string | unde
   return names.find((n) => { const b = c.viewer.current?.bounds(c.solidRows.find((r) => r.name === n)!.id); return b && [0, 1, 2].every((i) => Math.min(...p.map((q) => q[i]!)) <= b[2 * i + 1]! + NEAR && Math.max(...p.map((q) => q[i]!)) >= b[2 * i]! - NEAR); }) ?? names.at(-1);
 }
 
-/** Lets go of the tool in hand, and puts back what it had changed. */
-export function stop(c: Ctx, s: Screen): void {
+/** Lets go of the tool in hand, and puts back what it had changed. undone: "Undo changes" took all of that away already. */
+export function stop(c: Ctx, s: Screen, undone = false): void {
   if (c.facing) c.setFacing(false);
   if (c.preview) {
-    if (s.doing?.kind === "solid" && s.doing.was !== undefined && c.preview.kind === "hole") swap(c, c.preview.sketch, s.doing.was);
+    if (!undone && s.doing?.kind === "solid" && s.doing.was !== undefined && c.preview.kind === "hole") swap(c, c.preview.sketch, s.doing.was);
     c.setPreview(null); c.setSelected(null);
   }
   if (s.doing && s.doing.kind !== "sketch") s.setDoing(null);

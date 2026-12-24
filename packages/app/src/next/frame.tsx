@@ -15,7 +15,7 @@ import { Checks, Cut, Glance, hasRules, Parts, Rules, Sizes } from "./lists.tsx"
 import { BarMenu } from "./menu.tsx";
 import { Over } from "./over.tsx";
 import { FAR, Pane } from "./panes.tsx";
-import { useScreen, type Screen } from "./screen.ts";
+import { useScreen, type Live, type Screen } from "./screen.ts";
 import type { Go } from "./switch.ts";
 import { Timeline } from "./timeline.tsx";
 import { toolWords } from "./tool.tsx";
@@ -75,8 +75,8 @@ function letGo(c: Ctx, s: Screen) {
   else if (s.page) s.set({ page: null });
 }
 
-export function Next({ c, go, lost, turn }: { c: Ctx; go: Go; lost: boolean; turn: ReturnType<typeof useTurn> }) {
-  const s = useScreen(go, lost), root = useRef<HTMLDivElement>(null);
+export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; lost: boolean; turn: ReturnType<typeof useTurn> }) {
+  const s = useScreen(live, go, lost), root = useRef<HTMLDivElement>(null);
   const { kept, held } = s, { viewer } = c;
   // The short rules panel hangs at the right edge while no other window stands there; moved, it stays where it is.
   const taken = (kept.help && !kept.at.help) || (s.page && !kept.at.panel);
@@ -108,6 +108,9 @@ export function Next({ c, go, lost, turn }: { c: Ctx; go: Go; lost: boolean; tur
   }, [c.selected]);
   // Another design or version has steps of its own, so nothing in the hand goes on, and no late answer is for it (E48).
   useLayoutEffect(() => { s.asked.current++; s.setDoing(null); s.pick({}); s.setMenu(null); }, [c.savedDrawn]);
+  // "Undo changes" took away what a tool in hand had changed too, so it goes, and puts nothing back.
+  const draft = c.drawn !== c.savedDrawn, drafted = useRef(draft);
+  useLayoutEffect(() => { if (drafted.current && !draft && c.preview) stop(c, s, true); drafted.current = draft; }, [draft]);
   // A hidden part that a roll back takes away is hidden again when it comes back; the app itself forgets it by then (E62).
   const unseen = useRef({ pick: c.pick, was: [] as string[], gone: new Set<string>() });
   useLayoutEffect(() => {

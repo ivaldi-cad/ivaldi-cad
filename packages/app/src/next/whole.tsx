@@ -2,7 +2,7 @@
 // Every tile shows what the design really has today. A drawing or a laser file exists only once it is made from a saved
 // version, so those tiles name the files that are made and offer to make them; one with nothing real says "Comes later".
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { weightText } from "@gerarden-cad/core/solids";
 import { sheetLoops } from "@gerarden-cad/geom";
 import type { Ctx } from "../state.tsx";
@@ -27,22 +27,23 @@ function Outline({ p }: { p: Parameters<typeof sheetLoops>[0] }) {
 const RIM = 0.03, FINE = 100; // CAD: the room round a part's outline, and hundredths of an inch so that a small hole stays round
 
 export function Whole({ c, s }: { c: Ctx; s: Screen }) {
-  const { cut } = c, saved = c.shopFrom, [made, setMade] = useState<{ from: string; a: Made } | null>(null), [asking, setAsking] = useState(false), [refusal, setRefusal] = useState("");
-  const files = made && made.from === saved && c.changes === 0 ? made.a : null, laser = cut?.laser ?? [], sheets = new Map((c.model?.parts ?? []).filter((p) => p.shape === "sheet").map((p) => [p.id, p])), solids = c.solidRows.length > 0;
-  useEffect(() => { setRefusal(""); }, [saved, c.changes]);
-  const make = async () => {
-    setAsking(true); setRefusal("");
+  const { cut } = c, saved = c.shopFrom, [asked, setAsked] = useState<{ from: string; made?: Made; refusal?: string } | null>(null);
+  // What was asked, and its answer, are about one saved version: with another one open, or changes since, neither shows.
+  const now = asked && asked.from === saved && c.changes === 0 ? asked : null, files = now?.made, refusal = now?.refusal, asking = !!now && !files && !refusal;
+  const laser = cut?.laser ?? [], sheets = new Map((c.model?.parts ?? []).filter((p) => p.shape === "sheet").map((p) => [p.id, p])), solids = c.solidRows.length > 0;
+  const make = async (from: string) => {
+    const answer = (a: Omit<NonNullable<typeof asked>, "from">) => setAsked((q) => (q?.from === from ? { from, ...a } : q));
+    setAsked({ from });
     try {
-      const a = await answerOf<Made>(await fetch("/api/shop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ saved, by: c.form.by.trim(), why: "The whole job, from the new screen" }) }));
-      if (a.ok) setMade({ from: saved!, a }); else setRefusal(a.refusal);
-    } catch { setRefusal(UNREACHABLE); }
-    setAsking(false);
+      const a = await answerOf<Made>(await fetch("/api/shop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ saved: from, by: c.form.by.trim(), why: "The whole job, from the new screen" }) }));
+      answer(a.ok ? { made: a } : { refusal: a.refusal });
+    } catch { answer({ refusal: UNREACHABLE }); }
   };
   const named = (kind: RegExp) => files?.files.filter((f) => kind.test(f)) ?? [];
   const list = (kind: RegExp) => { const l = named(kind); return l.length > 0 && <><ul class="names">{l.map((f) => <li class="mono">{f}</li>)}</ul><p class="fine">In {files!.dir}</p></>; };
   /** How the files are made: from a saved version, by name. Without one it says what is missing. */
   const offer = !files && <div class="offer">{!saved ? <p class="fine">{c.shopWhy}.</p> : !c.form.by.trim() ? <p class="fine">Type your name under Open and save first: it goes on the files.</p>
-    : <button disabled={asking} onClick={() => void make()}>{asking ? "Making the files" : "Make the shop files"}</button>}{refusal && <p class="warn" role="alert">{refusal}</p>}</div>;
+    : <button disabled={asking} onClick={() => void make(saved)}>{asking ? "Making the files" : "Make the shop files"}</button>}{refusal && <p class="warn" role="alert">{refusal}</p>}</div>;
   const tally = ruleTally(c);
   return (
     <div class="whole" role="group" aria-label="Whole job">
