@@ -18,11 +18,12 @@
 // Example: node tools/shop-files.ts fixtures/beds/queen.design.json:2:Queens fixtures/beds/king.design.json:1:King --name "Codey Gerarden Beds r2"
 import fs from "node:fs";
 import path from "node:path";
-import { buildDesign, cutList, intentOf, nameText, Refusal, safeName } from "@gerarden-cad/core";
+import { buildDesign, cutList, intentOf, nameText, nothingToMake, Refusal, safeName, solidsNotInText } from "@gerarden-cad/core";
 import { failed, runChecks } from "@gerarden-cad/geom";
 import { SCRATCH_TEMPLATE, approvalName, approvalSet, hasShopSet, renderCover, setName, shopDrawingSet } from "@gerarden-cad/drawings";
 import { renameSettled } from "./rename-settled.ts";
 import { backupJob, journalFile, jobName, recordCheck, recordDesign, recordOutput } from "../packages/server/src/journal.ts";
+import { solidsLeftOut } from "../packages/server/src/solids.ts";
 import { cutListCSV, exportName, exportsOf, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, zip, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Piece, type ShopRun } from "@gerarden-cad/shop";
 
 const refuse = (msg: string): never => { console.error(msg); process.exit(2); };
@@ -65,6 +66,8 @@ const specs = args.map((a) => {
 
 // Build and check every piece first: a design that fails, or a check that is skipped, makes nothing.
 const pieces: Piece[] = [];
+// The solids each piece has that no shop file covers yet (PLAN.md 2.8a).
+const leftOut = new Map<Piece, string[]>();
 const bad: string[] = [];
 for (const { file, qty, tag } of specs) {
   let raw: unknown;
@@ -72,16 +75,18 @@ for (const { file, qty, tag } of specs) {
   let b: ReturnType<typeof buildDesign> | undefined, no: unknown;
   try { b = buildDesign(raw); } catch (e) { no = e; }
   // A design drawn from scratch with nothing drawn yet has nothing to make, so nothing is recorded either (QA R-08).
-  if (b && b.parts.length === 0) refuse(`${path.basename(file!)}: ${b.design.item} has nothing drawn yet: draw its parts, then make its shop files. Nothing was written.`);
+  const solids = b ? await solidsLeftOut(b.design) : [];
+  if (b && b.parts.length === 0) refuse(`${path.basename(file!)}: ${nothingToMake(b.design.item, solids, "shop files").message} Nothing was written.`);
   try {
     // Recorded, with its check, before a refusal is said: a design that will not build is in the job record too.
     recordDesign(raw, who);
-    recordCheck(raw, who.by);
+    recordCheck(raw, who.by, solids);
     if (no !== undefined) throw no;
   } catch (e) { if (e instanceof Refusal) refuse(`${path.basename(file!)}: ${e.message}`); throw e; }
   const fails = failed(runChecks(b!.parts, intentOf(b!.design)));
   if (fails.length) bad.push(`${b!.design.item} ${b!.design.version}: ${fails.map((c) => `${c.rule} ${c.name} (${c.state})`).join(", ")}`);
   pieces.push({ design: b!.design, parts: b!.parts, ...(qty ? { qty: Number(qty) } : {}), ...(tag ? { tag } : {}) });
+  if (solids.length) leftOut.set(pieces.at(-1)!, solids);
 }
 if (bad.length) {
   refuse([`No shop files were made: ${bad.length === 1 ? "a design does" : `${bad.length} designs do`} not pass every house-rule check, and a skipped check counts as a failure.`,
@@ -125,14 +130,13 @@ try {
   const o = orderLists(pieces);
   put(`${job} - Steel list (Kyle and Tone).csv`, orderCSV(o.kyleTone));
   put(`${job} - Buy list (Brandon).csv`, orderCSV(o.brandon));
+  if (leftOut.size) {
+    const said = [...leftOut].map(([pc, solids]) => `${pc.design.item} ${pc.design.version}: ${solidsNotInText(solids, "these shop files")}`);
+    notes.push(...said);
+    put("Solids left out.txt", [...said, "Make them another way until Ivaldi CAD can. The design file in Exports still has them.", ""].join("\r\n"));
+  }
   const flatOnly = new Set(pieces.filter((pc) => pc.parts.some((p) => p.shape === "sheet" && p.sheetMetal)));
   for (const pc of pieces) {
-    // Shop builds its manufacturing files from parts, without replaying drawn modelled bodies.
-    if (pc.design.drawn?.some((step) =>
-      !step.off && (step.kind === "extrude" || step.kind === "revolve") && (step.op ?? "new") === "new"
-    )) {
-      notes.push(`Shop files for ${pc.design.item} exclude geometry from modelled-body steps. Those steps are kept in the design JSON.`);
-    }
     if (flatOnly.has(pc)) {
       const d = pc.design;
       put(path.join("Exports", `${exportName(d)}.design.json`), JSON.stringify(d, null, 2) + "\n", pc);
@@ -153,7 +157,7 @@ try {
     }
     const d = { ...pc.design, qty: pc.qty ?? pc.design.qty };
     const cover = await renderCover(d);
-    put(path.join("Drawings", setName(d)), Buffer.from(await shopDrawingSet(d, { drawn: drawn!, date, cover })), pc);
+    put(path.join("Drawings", setName(d)), Buffer.from(await shopDrawingSet(d, { drawn: drawn!, date, cover, solids: leftOut.get(pc) ?? [] })), pc);
     // The customer's set needs the words the customer reads (drawing.customer); leg tables have none yet (WORKLIST A9). A
     // design drawn from scratch has its words made from what is drawn (QA NEW-05, Dave 12 Dec 2026), so it always has one.
     if (!(d.template === SCRATCH_TEMPLATE || buildDesign(d).customer)) {
@@ -163,7 +167,7 @@ try {
     // A customer set that cannot be made (shop words in a name a person typed, "Welding Table") is said in plain words and
     // the shop's own files are kept: they need no customer words (QA R2-02; main kept them when scratch designs had no set).
     let approval: Uint8Array;
-    try { approval = await approvalSet(d, { drawn: drawn!, date, cover }); } catch (e) {
+    try { approval = await approvalSet(d, { drawn: drawn!, date, cover, solids: leftOut.get(pc) ?? [] }); } catch (e) {
       if (!(e instanceof Refusal)) throw e;
       notes.push(`No approval set for ${d.item}. ${e.message} The shop files are made.`);
       continue;

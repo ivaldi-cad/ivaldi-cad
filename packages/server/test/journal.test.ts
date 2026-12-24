@@ -149,7 +149,7 @@ test("designChanges goes inside lists of the same length and the drawing block",
 test("a check that builds and passes records PASS with the part count, notes and every house-rule check", () => {
   const dir = temp();
   const d = king();
-  const e = recordCheck(d, "Dave", dir);
+  const e = recordCheck(d, "Dave", [], dir);
   assert.equal(e.kind, "check");
   const data = e.data as { result: string; parts: number; notes: string[]; sha256: string; checks: { rule: string; state: string }[]; failed: unknown[] };
   assert.equal(data.result, "pass");
@@ -164,7 +164,7 @@ test("a check that builds and passes records PASS with the part count, notes and
 test("a check that the design refuses records FAIL with the refusal in plain words", () => {
   const dir = temp();
   const d: Design = { ...king(), overrides: [{ part: "no such part", move: [0, 0, 1], why: "test" }] };
-  const e = recordCheck(d, "Dave", dir);
+  const e = recordCheck(d, "Dave", [], dir);
   const data = e.data as { result: string; refusal: string; parts?: number };
   assert.equal(data.result, "fail");
   assert.match(data.refusal, /no part has that name/);
@@ -175,7 +175,7 @@ test("a check that the design refuses records FAIL with the refusal in plain wor
 test("a check whose house rules fail records FAIL with the failing rules", () => {
   const dir = temp();
   const d: Design = { ...king(), overrides: [{ part: "footboard.post.L", move: [0, 0, 3], why: "off the floor" }] };
-  const e = recordCheck(d, "Dave", dir);
+  const e = recordCheck(d, "Dave", [], dir);
   const data = e.data as { result: string; parts: number; failed: { rule: string; state: string }[]; refusal?: string };
   assert.equal(data.result, "fail");
   assert.equal(data.parts, 68);
@@ -239,7 +239,7 @@ test("history gives every entry of the job in the order written, and versions on
   const d = king();
   const q = golden("queen.design.json");
   recordDesign(d, { by: "Dave", why: "one" }, dir);
-  recordCheck(d, "Dave", dir);
+  recordCheck(d, "Dave", [], dir);
   recordDesign(q, { by: "Dave", why: "two" }, dir);
   record({ ...base, job: "Another job", kind: "correction" }, dir);
   recordChange("correction", d, { by: "Kyle", why: "three" }, dir);
