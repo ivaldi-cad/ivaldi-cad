@@ -69,6 +69,14 @@ test("the page is made from the tree, its script reads, and it says when GitHub 
   assert.match(html, /"now":"no test yet"/);
 });
 
+test("no step of the Final can start before the full beta is done", () => {
+  const plan = readPlan(text, files), by = Object.fromEntries(stepsOf(plan).map((s) => [s.n, s]));
+  const held = (n) => n === "6.6" || by[n]?.waits.some((w) => by[w] && held(w));
+  const last = plan.stages.at(-1);
+  assert.equal(last.name, "Final");
+  assert.deepEqual(last.milestones.flatMap((m) => m.steps).filter((s) => !["done", "cut", "parked", "aspirational"].includes(s.state) && !held(s.n)).map((s) => s.n), []);
+});
+
 const kind = (n, over = {}) => `# ${n} It breaks\n\n` + Object.entries({ Weight: "1", Seen: "2 fixes", Links: "https://a.example", Tools: "1.1", Test: "Do it.", From: "release notes", ...over }).filter(([, v]) => v).map(([k, v]) => `- **${k}:** ${v}\n`).join("");
 
 test("a kind of error is read from its file, and one with a gap, a typed state or an unknown tool is refused", () => {

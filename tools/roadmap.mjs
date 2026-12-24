@@ -46,7 +46,7 @@ export function readPlan(text, files) {
     const bad = (why) => { throw new Error(`PLAN.md line ${i + 1}: ${why}`); };
     let m;
     if (/^# Reference/.test(line)) break;
-    if ((m = line.match(/^## Stage: (.+)/))) { plan.stages.push(stage = { name: m[1], goal: "", gate: [], notes: [], milestones: [] }); milestone = undefined; part = "tree"; }
+    if ((m = line.match(/^## Stage: (.+)/))) { plan.stages.push(stage = { name: m[1], goal: "", must: [], gate: [], notes: [], milestones: [] }); milestone = undefined; part = "tree"; }
     else if ((m = line.match(/^## (.+)/))) part = m[1];
     else if ((m = line.match(/^### Milestone (\S+): (.+)/))) { if (!stage) bad("a milestone outside a stage"); stage.milestones.push(milestone = { n: m[1], name: m[2], goal: "", gate: [], notes: [], order: [], steps: [] }); }
     else if (part === "Goal" && line.trim()) plan.goal = line;
@@ -57,6 +57,7 @@ export function readPlan(text, files) {
       const at = milestone ?? stage;
       if (milestone && (m = line.match(/^\*\*Steps:\*\* (.+)/))) milestone.order = m[1].split(", ");
       else if ((m = line.match(/^\*\*Goal:\*\* (.+)/))) at.goal = m[1];
+      else if (!milestone && (m = line.match(/^\*\*Must have:\*\* ([^:]+): (.+)/))) stage.must.push({ name: m[1], steps: m[2].split(", ") });
       else if (line === "**Exit gate:**") list = at.gate;
       else if (line === "**Notes:**") list = at.notes;
       else if ((m = line.match(/^- (?:\[[ x]\] )?(.+)/)) && list) list.push(m[1]);
@@ -177,7 +178,8 @@ export function problems(plan) {
   const miles = plan.stages.flatMap((s) => s.milestones), out = plan.lost.map((s) => `${s.n}: its parent ${s.parent ?? "(none)"} leads to no milestone`);
   for (const s of steps) if (s.parent && !by[s.parent] && !miles.some((m) => m.n === s.parent)) out.push(`${s.n}: its parent ${s.parent} is not a step or a milestone`);
   for (const x of [...plan.stages, ...plan.stages.flatMap((s) => s.milestones)]) if (!x.goal || !x.gate.length) out.push(`${x.name}: no goal or no exit gate`);
-  const order = miles.flatMap((m) => m.order);
+  const order = miles.flatMap((m) => m.order), must = plan.stages.flatMap((s) => s.must.flatMap((x) => x.steps));
+  for (const [i, n] of must.entries()) if (!by[n] || must.indexOf(n) !== i) out.push(`a must have lists ${n}, which is ${by[n] ? "listed twice" : "not a step"}`);
   for (const n of order) if (!by[n]) out.push(`PLAN.md lists ${n}, which has no file in docs/steps`);
   for (const n of new Set(order.filter((n, i) => order.indexOf(n) !== i))) out.push(`PLAN.md lists ${n} twice`);
   for (const s of steps) {
@@ -225,7 +227,7 @@ const json = (v) => JSON.stringify(v).replace(/</g, "\\u003c");
 export function pageOf(plan, jobs, built, errors = []) {
   const rows = [];
   for (const s of plan.stages) {
-    rows.push({ stage: s.name, goal: s.goal, gate: s.gate });
+    rows.push({ stage: s.name, goal: s.goal, must: s.must, gate: s.gate });
     for (const m of s.milestones) {
       rows.push({ milestone: m.n, name: m.name, goal: m.goal, gate: m.gate, notes: m.notes });
       rows.push(...m.steps);

@@ -36,6 +36,8 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 - **Only Dave** spends money, signs up, agrees to terms, opens anything to the internet, contacts a customer, or deletes what a person made.
 - **Inches only.** Plain words, no em or en dashes.
 - **A bug comes once.** When Dave, a tester or a user finds a new one, its kind joins `docs/errors/` with a test before the fix lands. Pass and fail come from real test runs, never typed. A failing test waits in its own open pull request, with the number in the title, `Holes move when a plate grows (E07, step 2.19)`; no test on `main` is ever marked to be let off.
+- **The Beta list is closed** (Dave, 24 Dec 2026). A new idea goes to the Final or is parked for later. Something joins the Beta only if a must have (CAD, shop drawings, sheet metal) cannot work without it, or Dave says so. Bugs, and faults found in the shop trial, always count.
+- **No Final building before the full beta is done (6.6).** Research that is finished can stay. A test fails if a Final step could start sooner.
 - **Nothing is dropped quietly.** A cut or parked step keeps its file, marked, with the reason.
 
 ## Lanes
@@ -188,6 +190,12 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 **Goal:** Every tool a furniture or sheet metal shop needs, solid enough to trust with real work.
 
+**Must have:** CAD: 1.1, 1.2, 2.1, 2.2, 2.14, 2.8a, 2.8b, 2.8, 2.13, 2.15, 2.3a, 2.3, 2.4a, 2.4, 2.7a, 2.7, S1, S2, S3, 2.16, S4, S5, 2.9a, 2.9f, 2.9g, 2.9h, 2.9b, 2.9c, 2.9d, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.10, 4.12, 5.10, 6.1, 6.2, 6.4, 11.3
+
+**Must have:** Shop drawings: 2.8c, 2.8d, 5.3, 4.8, 4.13, 4.15, S7, 6.7, 6.8, 10.2
+
+**Must have:** Sheet metal: 3.1a, 3.1, 3.2, 3.3, 4.11, 6.3
+
 **Exit gate:**
 
 - [ ] Every kind of error in `docs/errors/` that a tool here could have has a passing test, or Dave has accepted the gap
@@ -255,7 +263,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 6: The full toolset
 
-**Steps:** 6.1, 6.2, 6.3, 6.4, 6.5, 6.7, 6.8, 6.6
+**Steps:** 6.1, 6.2, 6.3, 6.4, 6.5, 6.7, 6.8, 10.2, 11.3, 6.6
 
 **Goal:** Every sketch, solid, bend and moving part a shop needs is there, and so is the quote.
 
@@ -303,7 +311,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 - Dave, 24 Dec 2026: "I want this all included." Everything Fusion does, and everything it sells as an extension, at one price. The jobs and where each one lands are in `docs/fusion-parity.md`.
 - The goal is every job, not every button. Where one good tool does the work of several, we build one.
 - The order below is the lead's: Dave's list, with scripts and add-ins moved up, because they are small, use the commands we already have, and let a shop fill a gap before we do.
-- Milestones 8 and 9 do not wait for the ones above them, only for what their own steps name.
+- Milestones 8 and 9 do not wait for the ones above them in the Final, only for the full beta (6.6) and what their own steps name.
 - **Outside code:** facts and licences are in `docs/research/final-open-source-2026-12-24.md`. GPL and AGPL code never goes inside Ivaldi. "Beside us" means a separate program the person installs, that we hand a file to. Nothing is added without Dave's yes (decision I).
 - **Cloud:** everything here runs on the person's own computer unless its step says otherwise.
 
@@ -346,7 +354,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 10: Render and animation
 
-**Steps:** 7.2, 10.1, 10.2, 10.3, 10.4
+**Steps:** 7.2, 10.1, 10.3, 10.4
 
 **Goal:** You make the pictures and the assembly video a customer or a builder needs, with nothing else installed.
 
@@ -362,7 +370,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 11: Manage
 
-**Steps:** 11.1, 11.2, 11.3, 11.4
+**Steps:** 11.1, 11.2, 11.4
 
 **Goal:** Everyone in the shop works from the right version, and a change is agreed before it is built.
 
@@ -525,7 +533,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 **Notes:**
 
-- These wait for Dave's yes on hosting and cost (decision E), not for Make. If he says yes after the pilot, 8.4 to 8.6 can start early.
+- These wait for Dave's yes on hosting and cost (decision E), not for Make. They start after the full beta (6.6), like the rest of the Final.
 
 ### Milestone 9: Ready for other shops
 

@@ -164,10 +164,15 @@ const groups = [];
 for (const r of ROWS) if (r.stage) groups.push({ ...r, miles: [] }); else if (r.milestone) groups.at(-1).miles.push({ ...r, steps: [] }); else groups.at(-1).miles.at(-1).steps.push(r);
 /** Each step, then the steps found under it. */
 const tree = (list, n) => list.filter((s) => n ? s.parent === n : !list.some((p) => p.n === s.parent)).flatMap((s) => [s, ...tree(list, s.n)]);
+const mustHtml = (m) => {
+  const list = m.steps.map((n) => by[n]), p = progress(list, today), line = (s) => `<li>${link(s.n)} ${esc(s.name)} (${s.now})</li>`;
+  const part = (word, some) => some.length ? `<p class="sub">${word}</p><ul>${some.map(line).join("")}</ul>` : "";
+  return `<details class="mile"><summary><b>Must have</b><h3>${esc(m.name)}</h3><span class="count"><b>${p.done} of ${p.total} done</b>, ${p.total - p.done} left</span></summary><div class="in">${part("Done", list.filter((s) => s.now === "done"))}${part("Left", list.filter((s) => s.now !== "done" && s.now !== "cut"))}</div></details>`;
+};
 const gate = (g) => `<p class="sub">Exit gate, each one yes or no</p>${ul(g)}`;
 for (const g of groups) {
   g.steps = g.miles.flatMap((m) => m.steps);
-  html += `<details class="stage" open><summary><h2>${esc(g.stage)}</h2><span class="count">${words(g.steps)}</span></summary><p class="aim">${rich(g.goal)}</p>${gate(g.gate)}`;
+  html += `<details class="stage" open><summary><h2>${esc(g.stage)}</h2><span class="count">${words(g.steps)}</span></summary><p class="aim">${rich(g.goal)}</p>${g.must.map(mustHtml).join("")}${gate(g.gate)}`;
   for (const m of g.miles) html += `<details class="mile${m.name.includes("(First beta)") ? " first" : ""}"><summary><b>${esc(m.milestone)}</b><h3>${esc(m.name.replace(" (First beta)", ""))}</h3><span class="count">${words(m.steps)}</span></summary><div class="in"><p class="aim">${rich(m.goal)}</p>${gate(m.gate)}${m.notes.length ? `<p class="sub">Notes</p>${ul(m.notes)}` : ""}<p class="sub">Steps</p>${tree(m.steps).map(stepHtml).join("")}</div></details>`;
   html += "</details>";
 }
@@ -186,7 +191,7 @@ function filter() {
     if (ok) shown++;
   }
   for (const d of document.querySelectorAll(".mile, .stage")) {
-    d.hidden = !d.querySelector(".step:not([hidden])");
+    d.hidden = d.querySelector(".step") ? !d.querySelector(".step:not([hidden])") : !!on;
     if (d.matches(".mile")) d.open = !!on && !d.hidden;
   }
   const waiting = show === "needs Dave" ? ` ${steps.filter((s) => s.now === "needs Dave").length} now, the rest once other steps land.` : "";

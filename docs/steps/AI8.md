@@ -6,7 +6,7 @@
 - **When done:** Your AI works with no internet and nothing leaves the building.
 - **Proof:** A local model joins through the same Connect screen, with the network off, and builds a template piece that matches the one made by command.
 - **Size:** medium
-- **Waits for:** AI5
+- **Waits for:** AI5, 6.6
 - **Lane:** Commands
 - **Files:** `packages/app/src/next/ai.tsx`
 - **Builds:** Worker
