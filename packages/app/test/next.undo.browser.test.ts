@@ -496,3 +496,45 @@ test("Choices: keep history for the five most recently opened versions, includin
   await visit(first);
   assert.ok(await p.locator('[data-tool="redo"]').isDisabled());
 });
+
+test("A refused typed size stays visible and holds undo until corrected or put back", async (t) => {
+  const who = await person();
+  t.after(() => who.close());
+  const p = await open(who);
+  await openDesign(p, "Coffee table");
+  await use(p, "oldscreen");
+  const params = p.getByRole("tab", { name: /^Parameters/ });
+  await params.click();
+  const length = p.getByLabel("Length", { exact: true });
+  const saved = await length.inputValue();
+  const reject = async (box: typeof length) => {
+    await box.fill("12.12345"); await box.blur();
+    await key(p);
+    await p.locator("[data-news]", { hasText: "Finish or cancel the open tool first." }).waitFor();
+    assert.equal(await box.inputValue(), "12.12345");
+    assert.equal(await box.getAttribute("aria-invalid"), "true");
+    assert.match(await p.locator("aside").innerText(), /too many decimal places. Type at most four/);
+  };
+  await length.fill("51"); await length.blur();
+  await reject(length);
+  await length.press("Escape");
+  await length.selectText(); await p.keyboard.type("51"); await length.blur();
+  await key(p);
+  assert.equal(await length.inputValue(), saved);
+  await p.getByRole("button", { name: "Add a size" }).click();
+  const value = p.getByLabel("Value of size1");
+  await reject(value);
+  await p.getByRole("tab", { name: /^Sketch/ }).click();
+  await key(p);
+  await params.click();
+  assert.equal(await value.inputValue(), "12.12345");
+  await value.fill("12.1235"); await value.blur();
+  assert.equal(await value.inputValue(), "12-1/8 [12.1235]");
+  await key(p);
+  assert.equal(await value.inputValue(), "0");
+  await reject(value);
+  await value.fill(""); await value.blur();
+  assert.equal(await value.inputValue(), "0");
+  await key(p);
+  assert.equal(await value.count(), 0);
+});

@@ -4,8 +4,8 @@
 // "ivaldi set" runs (packages/cli saveVersion), so the app and the command can never save differently.
 import { useHistoryHold } from "./next/history.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { fraction, parseInches } from "@gerarden-cad/core/units";
-import { SAVING } from "./boxes.tsx";
+import { editableInches, PrecisionRefusal, LIST_HINT, typedList, typedSize } from "@gerarden-cad/core/units";
+import { invalidSize, SAVING } from "./boxes.tsx";
 import type { SaveAnswer, SaveFor } from "./save.ts";
 export type { SaveAnswer, SaveFor } from "./save.ts";
 
@@ -21,7 +21,7 @@ export interface SaveForm { by: string; why: string; whom: SaveFor }
 export type SetSaveForm = (f: (x: SaveForm) => SaveForm) => void;
 
 const show = (p: ParamInfo, v: unknown): string =>
-  v === undefined ? "" : p.kind === "inches" && typeof v === "number" ? fraction(v) : typeof v === "string" ? v : JSON.stringify(v);
+  v === undefined ? "" : p.kind === "inches" && typeof v === "number" ? editableInches(v) : typeof v === "string" ? v : JSON.stringify(v);
 
 /** A setting's help as one short line and the rest: the line ends at the first semicolon, sentence end or bracket (UX-05). */
 export function foldHelp(about: string): { short: string; rest: string } {
@@ -35,10 +35,12 @@ export function foldHelp(about: string): { short: string; rest: string } {
 function read(p: ParamInfo, text: string): unknown {
   const t = text.trim();
   if (p.kind === "inches") {
-    if (/^-?\d*\.\d+$|^-?\d+\.?$/.test(t)) return Number(t);
-    try { return parseInches(t); } catch {
-      // A formula in named sizes (D5, sizes.ts): kept as typed, worked out when the piece is built, which says why in words if it cannot be.
-      if (/[A-Za-z]/.test(t) && /^[\w\s.+\-*/()'"]+$/.test(t)) return t;
+    try {
+      const value = typedSize(t, `${p.name}=`);
+      if (typeof value === "number" || /^[\w\s.+\-*/()'"]+$/.test(value)) return value;
+      throw new Error();
+    } catch (error) {
+      if (error instanceof PrecisionRefusal) throw error;
       throw new Error(`${p.label}: "${t}" is not inches. Write 50, 50.5, 50-1/2 or a formula such as width - 2 * leg.`);
     }
   }
@@ -47,7 +49,11 @@ function read(p: ParamInfo, text: string): unknown {
     return Number(t);
   }
   if (p.kind === "text" || p.kind === "choice") return t;
-  try { return JSON.parse(t); } catch { throw new Error(`${p.label}: that is not readable. Write it as the design file does (JSON), for example [{"w": 12}].`); }
+  let v: unknown;
+  if (p.kind === "list" || p.kind === "settings") v = typedList(t, p.name);
+  else try { v = JSON.parse(t); } catch { v = undefined; }
+  if (v === undefined) throw new Error(`${p.label}: that is not readable. Write it as the design file does (JSON), for example [{"w": 12}]. ${LIST_HINT}`);
+  return v;
 }
 
 /** Compare parsed parameter values without collapsing undefined, null or distinct numbers into the same JSON. */
@@ -125,8 +131,9 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
   others?: number; onUndo?: () => void;
 }) {
   const [typed, setTyped] = useState<Record<string, string>>({});
-  const [bad, setBad] = useState("");
-  useHistoryHold(Object.keys(typed).length > 0);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const bad = Object.values(errors).find(Boolean);
+  useHistoryHold(!!bad || Object.keys(typed).length > 0);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // A new design or an undo clears what was being typed. Not on opening: this runs after the first frame, which on a busy
   // PC comes late, and it wiped a size typed in that moment (found on Dave's PC, 13 Dec 2026).
@@ -134,7 +141,7 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
   useEffect(() => {
     if (seen.current.id === info?.id && seen.current.params === params) return;
     seen.current = { id: info?.id, params };
-    setTyped({}); setBad("");
+    setTyped({}); setErrors({});
   }, [info?.id, params]);
   if (!info) return <p class="hint">Reading the template's settings.</p>;
   const changed = Object.keys(draft);
@@ -151,12 +158,14 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
     if (had === Object.hasOwn(next, p.name) && (!had || sameParamValue(draft[p.name], next[p.name]))) return;
     setDraft(next);
   };
+  const clearTyped = (name: string) => setTyped((t) => { const n = { ...t }; delete n[name]; return n; });
   const commit = (p: ParamInfo, text: string) => {
+    if (typed[p.name] === undefined && text === show(p, value(p))) return;
     try {
-      setBad("");
+      setErrors((x) => ({ ...x, [p.name]: "" }));
       set(p, text.trim() === "" && !p.required ? undefined : read(p, text));
-      setTyped((t) => { const n = { ...t }; delete n[p.name]; return n; });
-    } catch (e) { setBad((e as Error).message); }
+      clearTyped(p.name);
+    } catch (e) { setErrors((x) => ({ ...x, [p.name]: (e as Error).message })); }
   };
   // While a version is being saved the settings are held: a change made then would be dropped when the saved version
   // opens (QA review R3).
@@ -175,10 +184,12 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
             : p.kind === "yes/no"
               ? <input id={id} aria-label={p.label} type="checkbox" disabled={saving} checked={v === true} onChange={(e) => set(p, (e.target as HTMLInputElement).checked ? true : undefined)} />
               : <input id={id} aria-label={p.label} disabled={saving} class={p.kind === "list" || p.kind === "settings" || p.kind === "yes/no/list" ? "json" : ""}
-                  value={typed[p.name] ?? show(p, v)} placeholder={fallback(p) !== undefined ? inUse(p) : p.required ? "required" : "default"}
+                  {...invalidSize(!!errors[p.name])} value={typed[p.name] ?? show(p, v)} placeholder={fallback(p) !== undefined ? inUse(p) : p.required ? "required" : "default"}
                   onInput={(e) => { const t = (e.target as HTMLInputElement).value; setTyped((x) => ({ ...x, [p.name]: t })); }}
                   onChange={(e) => commit(p, (e.target as HTMLInputElement).value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") commit(p, (e.target as HTMLInputElement).value); if (e.key === "Escape") setTyped((x) => { const n = { ...x }; delete n[p.name]; return n; }); }} />;
+                  // The browser sends no change if the user types the original text back before leaving.
+                  onBlur={() => { if (!errors[p.name] && typed[p.name] === show(p, v)) clearTyped(p.name); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") commit(p, (e.target as HTMLInputElement).value); if (e.key === "Escape") { setErrors((x) => ({ ...x, [p.name]: "" })); clearTyped(p.name); } }} />;
           const { short, rest } = foldHelp(p.about), more = !!open[p.name];
           return (
             <tr class={`param${p.name in draft ? " changed" : ""}`} data-name={p.name}>
@@ -190,7 +201,7 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
           );
         })}
       </tbody></table>
-      <SaveBar count={changed.length + others} held={!!refused || !!bad} onUndo={() => { setBad(""); onUndo(); }} onSave={onSave} saving={saving} saveFor={saveFor} first={first}
+      <SaveBar count={changed.length + others} held={!!refused || !!bad} onUndo={() => { setTyped({}); setErrors({}); onUndo(); }} onSave={onSave} saving={saving} saveFor={saveFor} first={first}
         form={form} setForm={setForm} />
     </div>
   );

@@ -7,7 +7,7 @@ import type { Drawn, DrawnCombine, DrawnChamfer, DrawnExtrude, DrawnFillet, Draw
 import { FARTHEST } from "@gerarden-cad/core/drawn-common";
 import type { Check } from "@gerarden-cad/geom";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
-import { fraction } from "@gerarden-cad/core/units";
+import { fraction, PrecisionRefusal } from "@gerarden-cad/core/units";
 import { Icon } from "../icons.tsx";
 import { inches } from "../boxes.tsx";
 import type { Shown } from "../viewer.ts";
@@ -366,9 +366,12 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { input.current?.focus(); }, []);
   const read = (t: string): number | null => {
-    if ((turn && t.includes('"')) || (box && /\s[+-]\s/.test(t))) return null;
+    if (turn && t.includes('"')) return null;
     try { const d = inches(t); return Number.isFinite(d) && d > 0 && (!turn || d <= 360) ? d : null; } catch { return null; }
   };
+  // Why a number with too many places was not taken; "" for anything else.
+  const tooFine = (t: string) => { try { inches(t); } catch (e) { if (e instanceof PrecisionRefusal) return e.message; } return ""; };
+  const badCount = (t: string) => !/^\d+$/.test(t.trim()) || Number(t) < 2 || Number(t) > MAX_ROW;
   const changeMirror = (patch: Partial<typeof reflection>) => {
     if (!hole || row) return;
     const draft = { ...reflection, ...patch };
@@ -383,7 +386,7 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
       return;
     }
     if (draft.at === undefined || !Number.isFinite(draft.at)) {
-      setBad("Enter a signed offset in inches from the sketch origin. Zero is allowed.");
+      setBad(tooFine(draft.offset) || "Enter a signed offset in inches from the sketch origin. Zero is allowed.");
       modelled.setInvalidHole(base);
       setPreview(base);
       return;
@@ -407,13 +410,14 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
       setPreview(draft.diagonal);
       return;
     }
-    const n = Number(draft.count), spacing = read(draft.spacing);
+    // A saved spacing left alone is not typed again, however many places it has.
+    const saved = rowFields((steps[at] ?? null) as DrawnHoleStep | null).spacing;
+    const n = Number(draft.count), spacing = draft.spacing === saved ? Number(draft.spacing) : read(draft.spacing);
     const direction = draft.direction;
-    const badCount = !/^\d+$/.test(draft.count.trim()) || n < 2 || n > MAX_ROW;
-    if (badCount || !spacing || spacing > FARTHEST) {
-      setBad(badCount
+    if (badCount(draft.count) || !spacing || spacing > FARTHEST) {
+      setBad(badCount(draft.count)
         ? `Enter a whole count from 2 to ${MAX_ROW}, including the seed.`
-        : `Enter spacing greater than 0 and at most ${FARTHEST} inches.`);
+        : tooFine(draft.spacing) || `Enter spacing greater than 0 and at most ${FARTHEST} inches.`);
       // Key the invalid draft to this dialog alone, never the saved Timeline object.
       modelled.setInvalidHole(base);
       setPreview(base);
@@ -432,7 +436,7 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
       setPreview({ ...preview, depth: "through" });
     } else if (n === null || ((box || hole) && n > FARTHEST)) {
       if (shell) setPreview({ ...preview, thickness: 0 });
-      setBad(box ? `Enter a ${unitsLabel.toLowerCase()} greater than 0 and at most ${FARTHEST} inches.` : hole ? DEPTH : turn ? TURN : DIST);
+      setBad(tooFine(value) || (box ? `Enter a ${unitsLabel.toLowerCase()} greater than 0 and at most ${FARTHEST} inches.` : hole ? DEPTH : turn ? TURN : DIST));
     } else {
       setBad("");
       setPreview(shell ? { ...preview, thickness: n } : preview.kind === "fillet" ? { ...preview, r: n } : preview.kind === "chamfer" ? { ...preview, d: n }
@@ -471,7 +475,8 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
       </> : <label>{hole ? "Circle sketch" : "Profile"} <select disabled={row || (mirror && !!bad)} value={preview.sketch} onChange={(e) => setPreview({ ...preview, sketch: e.currentTarget.value })}>{profiles.map((s) => <option value={s.name}>{s.name}</option>)}</select></label>}
       {hole && <p id="hole-depth-help">The sketch sets the centres and diameters. A depth in inches starts at the sketch plane and drills away from you in the sketch view. Through cuts across the full part along the same axis.</p>}
       {turn && <label>Axis <select aria-label="Axis" value={preview.axis} onChange={(e) => setPreview({ ...preview, axis: e.currentTarget.value as DrawnRevolve["axis"] })}>{AXES.map(([v, l]) => <option value={v}>{l}</option>)}</select></label>}
-      <label>{unitsLabel} <input disabled={row || mirror} ref={input} aria-label={unitsLabel} aria-describedby={hole ? "hole-depth-help" : box ? "solid-box-help" : undefined} class={bad && !row && !mirror ? "num bad" : "num"} value={text} onInput={(e) => changeUnits(e.currentTarget.value)} />{box && " in"}</label>
+      <label>{unitsLabel} <input disabled={row || mirror} ref={input} aria-label={unitsLabel} aria-describedby={hole ? "hole-depth-help" : box ? "solid-box-help" : undefined} aria-invalid={bad && !row && !mirror ? "true" : undefined} class={bad && !row && !mirror ? "num bad" : "num"} value={text} onInput={(e) => changeUnits(e.currentTarget.value)}
+        onBlur={(e) => { const n = read(e.currentTarget.value); if (n !== null) setText(String(n)); }} />{box && " in"}</label>
       {preview.kind === "extrude" && <label>Direction <select aria-label="Direction" value={preview.way ?? "away"} onChange={(e) => setPreview({ ...preview, way: e.currentTarget.value as DrawnExtrude["way"] })}>{WAYS.map(([v, l]) => <option value={v}>{l}</option>)}</select></label>}
       {!box && !hole && <label>Operation <select aria-label="Operation" value={preview.op ?? "new"} onChange={(e) => { const op = e.currentTarget.value as "new" | "join" | "cut"; const { into: _, ...rest } = preview; setPreview(op === "new" ? { ...rest, op } : { ...rest, op, into: news[0]?.name }); }}>{OPS.map(([v, l]) => <option value={v} disabled={v !== "new" && !news.length}>{l}</option>)}</select></label>}
       {!box && (hole || (preview.op ?? "new") !== "new") && <label>Part <select disabled={row || (mirror && !!bad)} aria-label="Part" value={preview.into ?? ""} onChange={(e) => setPreview({ ...preview, into: e.currentTarget.value })}>{news.map((s) => <option value={s.name}>{s.name}</option>)}</select></label>}
@@ -486,7 +491,8 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
             <option value="x">x (across)</option>
             <option value="y">y (up)</option>
           </select></label>
-          <label>Offset (in) <input class={bad ? "num bad" : "num"} value={reflection.offset} onInput={e => changeMirror({ offset: e.currentTarget.value })} /></label>
+          <label>Offset (in) <input aria-invalid={bad ? "true" : undefined} class={bad ? "num bad" : "num"} value={reflection.offset} onInput={e => changeMirror({ offset: e.currentTarget.value })}
+            onBlur={() => { const at = reflection.at; if (at !== undefined) setReflection({ ...reflection, offset: String(at) }); }} /></label>
         </>}
         {diagonal && <>
           <p>This row uses a saved custom direction.</p>
@@ -494,8 +500,9 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
         </>}
         {row && !diagonal && <>
           <p>Use a rectangular box. Count includes the first hole. Spacing is centre to centre.</p>
-          <label>Count <input class="num" inputMode="numeric" value={fields.count} onInput={e => changeRow({ count: e.currentTarget.value })} /></label>
-          <label>Spacing (in) <input class="num" value={fields.spacing} onInput={e => changeRow({ spacing: e.currentTarget.value })} /></label>
+          <label>Count <input aria-invalid={bad && badCount(fields.count) ? "true" : undefined} class="num" inputMode="numeric" value={fields.count} onInput={e => changeRow({ count: e.currentTarget.value })} /></label>
+          <label>Spacing (in) <input aria-invalid={bad && !badCount(fields.count) ? "true" : undefined} class="num" value={fields.spacing} onInput={e => changeRow({ spacing: e.currentTarget.value })}
+            onBlur={() => { const d = read(fields.spacing); if (d !== null) setFields({ ...fields, spacing: String(d) }); }} /></label>
           <label>Direction <select value={fields.direction} onChange={e => changeRow({ direction: e.currentTarget.value })}>
             {axes.map(axis => <option value={axis}>{axis}</option>)}
           </select></label>

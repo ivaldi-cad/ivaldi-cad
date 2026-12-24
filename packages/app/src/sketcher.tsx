@@ -9,6 +9,8 @@ import { newSketch, rectangle, circle as drawCircle, arcThrough, slot as drawSlo
 import { arcsNotAsTyped, lockWords, LOCK_KINDS, sketchMoved, type LockKind } from "@gerarden-cad/core/sketch";
 import { sketchOnFace, type OnFace } from "@gerarden-cad/core/sketch-face";
 import { Refusal } from "@gerarden-cad/core/design";
+import { PrecisionRefusal, typedInches } from "@gerarden-cad/core/units";
+import { invalidSize } from "./boxes.tsx";
 import type { PickedOn } from "./sketch.tsx";
 type P2 = Exclude<At, string>; // a place on the page, in inches
 
@@ -87,7 +89,8 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
   const [typed, setTyped] = useState("");
   const hover = useRef<P2>([1, 0]); // the pointer's last place on the page, for the direction of a typed size
   const [picked, setPicked] = useState<string[]>([]);
-  const [sizeVal, setSizeVal] = useState("");
+  const [sizeVal, setSizeVal] = useState<string>();
+  const [badBox, setBadBox] = useState("");
   const [kind, setKind] = useState<LockKind>("horizontal");
   const [on, setOn] = useState("");
   const [value, setValue] = useState("");
@@ -153,12 +156,22 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
       document.removeEventListener("visibilitychange", reset);
     };
   }, [tool, start, escapeHeld, viewportHost]);
-  // What the solver says about the sketch as it is, asked again whenever it changes.
-  useEffect(() => {
-    let live = true;
-    void solve(s).then((a) => { if (!live) return; if (typeof a === "string") { setError(a); setSaid(null); } else { setError(""); setSaid(a); if (a.status === "solved" && sketchMoved(s, a.sketch)) onPut(s, a.sketch); } });
-    return () => { live = false; };
-  }, [key]);
+  // A drag reply already includes the solve. Rendering that exact object must
+  // leave the next pull in flight. A replacement from outside starts a new solve.
+  const dragged = useRef<DrawnSketch | null>(null);
+  const request = useRef(0);
+  useLayoutEffect(() => () => { request.current++; }, []);
+  useLayoutEffect(() => {
+    if (s === dragged.current) return;
+    dragged.current = null;
+    const asked = ++request.current;
+    void solve(s).then((a) => {
+      if (asked !== request.current) return;
+      if (typeof a === "string") { setError(a); setSaid(null); return; }
+      setError(""); setSaid(a);
+      if (a.status === "solved" && sketchMoved(s, a.sketch)) onPut(s, a.sketch);
+    });
+  }, [s]);
 
   // An arc's centre can be far from the arc, so the view frames the arc itself (its ends and 16 places along its sweep), not its centre.
   const centres = new Set(Object.values(s.items).flatMap((i) => ("arc" in i ? [i.arc[0]] : [])));
@@ -192,11 +205,15 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
     d.busy = true;
     while (d.last) {
       const to = d.last; d.last = null;
-      const a = await solve(s, { point: d.point, to: [q(to[0]), q(to[1])] });
+      const asked = ++request.current;
+      // The next pull can start before the parent has rendered the preceding reply.
+      const from = dragged.current ?? s;
+      const a = await solve(from, { point: d.point, to: [q(to[0]), q(to[1])] });
+      if (asked !== request.current) break;
       if (typeof a === "string") { setError(a); break; }
       setError(""); setSaid(a);
-      onPut(s, a.sketch);
-      s = a.sketch;
+      dragged.current = a.sketch;
+      onPut(from, a.sketch);
     }
     d.busy = false;
     if (!drag.current) setDragging(false);
@@ -211,9 +228,20 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
   };
   // shortcut: locks are added by typing the ids they name (l1, or p1 p2); picking them on the drawing comes with the drawing tools (plan 3).
   const put = (f: () => DrawnSketch) => { try { const now = f(); setLockMsg(""); onPut(s, now); } catch (e) { setLockMsg(e instanceof Error ? e.message : String(e)); } };
+  const read = (field: "lock" | "draw" | "size", text: string) => {
+    try {
+      const n = typedInches(text);
+      if (field === "lock" || n > 0) { setBadBox(""); return n; }
+    } catch (error) {
+      if (error instanceof PrecisionRefusal) { setBadBox(field); setLockMsg(error.message); return; }
+    }
+    setBadBox(field);
+    setLockMsg(field === "lock" ? "Type a number, such as 3 or 4.5." : "Type a size above 0 inches, such as 3 or 4 2.");
+  };
   const addOne = () => {
-    const ids = on.trim().split(/[\s,]+/).filter(Boolean), n = Number(value);
-    put(() => addLock(s, { [kind]: ["horizontal", "vertical", "fixed", "size"].includes(kind) ? ids[0] ?? "" : ids, ...(value.trim() !== "" && Number.isFinite(n) ? { value: n } : {}) }).sketch);
+    const ids = on.trim().split(/[\s,]+/).filter(Boolean), n = value.trim() ? read("lock", value) : undefined;
+    if (value.trim() && n === undefined) return;
+    put(() => addLock(s, { [kind]: ["horizontal", "vertical", "fixed", "size"].includes(kind) ? ids[0] ?? "" : ids, ...(n !== undefined ? { value: n } : {}) }).sketch);
     setOn(""); setValue("");
   };
   // The Size tool (D4): the first click on a line, arc or circle, or the second click on a point, offers the likely size.
@@ -267,28 +295,48 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
   // Typing a size while drawing (B5): after the first click, a length (line), diameter (circle) or width and height (rectangle) ends the shape that far toward the pointer.
   const typeIt = () => {
     const c = typeof start === "string" ? s.points[start] : start;
-    const n = typed.split(/[\s,x]+/).filter(Boolean).map(Number);
-    if (!c || !n.length || !n.every((v) => Number.isFinite(v) && v > 0)) { setLockMsg("Type a size above 0 inches, such as 3 or 4 2."); return; }
+    const text = typed.trim();
+    let parts = [text];
+    if (tool === "rectangle") {
+      if (/[,x]/.test(text)) parts = text.split(/[,x]/);
+      else if (/^\S+\s+\S+$/.test(text) && !/^\d+\s+\d+\/\d+"?$/.test(text)) {
+        // A signed second number can also be part of a sum. A mixed number
+        // with a decimal first term has no agreed rectangle shortcut either.
+        if (/\s[+-][\d.]|^\d*\.\d+\s+\d+\/\d+/.test(text)) {
+          setBadBox("draw");
+          setLockMsg("One size or two? Put spaces around a sum's sign, or use a comma for width and height, such as 4, 2.");
+          return;
+        }
+        if (!text.includes("[") && !/[+*/-]\s|\s[+*/-]/.test(text)) parts = text.split(/\s+/);
+      }
+    }
+    if (parts.length > 2) { setBadBox("draw"); setLockMsg("Type width and height, such as 4, 2."); return; }
+    const width = read("draw", parts[0]!);
+    if (!c || width === undefined) return;
+    const height = parts.length === 2 ? read("draw", parts[1]!) : width;
+    if (height === undefined) return;
     const dx = hover.current[0] - c[0], dy = hover.current[1] - c[1], len = Math.hypot(dx, dy) || 1;
     const [ux, uy] = Math.hypot(dx, dy) ? [dx / len, dy / len] : [1, 0];
-    const end: P2 = tool === "rectangle" ? [c[0] + (dx < 0 ? -n[0]! : n[0]!), c[1] + (dy < 0 ? -(n[1] ?? n[0]!) : (n[1] ?? n[0]!))]
-      : [c[0] + ux * (tool === "circle" ? n[0]! / 2 : n[0]!), c[1] + uy * (tool === "circle" ? n[0]! / 2 : n[0]!)];
+    const end: P2 = tool === "rectangle" ? [c[0] + (dx < 0 ? -width : width), c[1] + (dy < 0 ? -height : height)]
+      : [c[0] + ux * (tool === "circle" ? width / 2 : width), c[1] + uy * (tool === "circle" ? width / 2 : width)];
     setLockMsg("");
-    draw(end, n[0], n[1]);
+    draw(end, width, height);
   };
   const pick = (id: string) => {
     if (tool) { draw(id); return; }
     if (!sizing) return;
     const next = id.startsWith("p") && picked.length === 1 && picked[0]!.startsWith("p") && picked[0] !== id ? [picked[0]!, id] : [id];
     setPicked(next);
-    const m = measure(next);
-    setSizeVal(m === null ? "" : String(q(m)));
+    setSizeVal(undefined);
   };
+  // Round the suggestion for display only. Enter without typing locks the measured distance.
+  const measured = sizing && picked.length ? measure(picked) : null;
   const sizeIt = () => {
-    const m = measure(picked), n = Number(sizeVal);
-    if (m === null) return;
+    if (measured === null) return;
+    const n = sizeVal === undefined ? measured : read("size", sizeVal);
+    if (n === undefined) return;
     put(() => addLock(s, picked.length === 2 ? { distance: [picked[0]!, picked[1]!], value: n } : { size: picked[0]!, value: n }).sketch);
-    setPicked([]); setSizeVal("");
+    setPicked([]); setSizeVal(undefined);
   };
   // Said from the saved file, so before the solve moves the arc and until the next version is saved or the size is typed anew.
   const oldArcs = (saved ? arcsNotAsTyped(saved) : []).filter((o) => Object.values(s.locks ?? {}).some((k) => k.size === o.arc && k.value === o.typed));
@@ -306,7 +354,7 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
   const dot = 5 * ratio;
   return (
     <div ref={card} class="sketch-card" data-source-sketch={s.name}>
-      <div class="sketch-card-head"><b>{s.name}</b><span class="plane">on the {s.plane}</span><button aria-pressed={tool === "line"} onClick={() => { setTool(tool === "line" ? "" : "line"); setStart(null); setSizing(false); }}>Line</button><button aria-pressed={tool === "rectangle"} onClick={() => { setTool(tool === "rectangle" ? "" : "rectangle"); setStart(null); setSizing(false); }}>Rectangle</button><button aria-pressed={tool === "circle"} onClick={() => { setTool(tool === "circle" ? "" : "circle"); setStart(null); setSizing(false); }}>Circle</button><button aria-pressed={tool === "arc"} onClick={() => { setTool(tool === "arc" ? "" : "arc"); setStart(null); setMid(null); setSizing(false); }}>Arc</button><button aria-pressed={tool === "slot"} onClick={() => { setTool(tool === "slot" ? "" : "slot"); setStart(null); setMid(null); setSizing(false); }}>Slot</button><button aria-pressed={sizing} onClick={() => { setSizing(!sizing); setPicked([]); setSizeVal(""); setTool(""); setStart(null); }}>Size</button><button onClick={onTakeOut}>Take out</button></div>
+      <div class="sketch-card-head"><b>{s.name}</b><span class="plane">on the {s.plane}</span><button aria-pressed={tool === "line"} onClick={() => { setTool(tool === "line" ? "" : "line"); setStart(null); setSizing(false); }}>Line</button><button aria-pressed={tool === "rectangle"} onClick={() => { setTool(tool === "rectangle" ? "" : "rectangle"); setStart(null); setSizing(false); }}>Rectangle</button><button aria-pressed={tool === "circle"} onClick={() => { setTool(tool === "circle" ? "" : "circle"); setStart(null); setSizing(false); }}>Circle</button><button aria-pressed={tool === "arc"} onClick={() => { setTool(tool === "arc" ? "" : "arc"); setStart(null); setMid(null); setSizing(false); }}>Arc</button><button aria-pressed={tool === "slot"} onClick={() => { setTool(tool === "slot" ? "" : "slot"); setStart(null); setMid(null); setSizing(false); }}>Slot</button><button aria-pressed={sizing} onClick={() => { setSizing(!sizing); setPicked([]); setSizeVal(undefined); setTool(""); setStart(null); }}>Size</button><button onClick={onTakeOut}>Take out</button></div>
       {oldArcs.map((o) => <p key={o.arc} class="note" role="status" data-old-arc={o.arc}>{o.words} An older version of Ivaldi drew arcs at half the size typed. Saving keeps the typed radius, {o.typed}. If that was typed double to make up for it, change the size first.</p>)}
       <svg ref={svg} class="sketch-view sketcher-view" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${s.name}: ${Object.keys(s.points).length} points, ${Object.keys(s.items).length} lines, arcs and circles`}
         style={{ width: "100%", maxHeight: "260px", touchAction: "none" }}
@@ -341,12 +389,12 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
       <div class="lock-add">
         <select aria-label="Lock kind" value={kind} onChange={(e) => setKind((e.target as HTMLSelectElement).value as LockKind)}>{LOCK_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}</select>
         <input aria-label="Lock on" placeholder="l1 or p1 p2" value={on} onInput={(e) => setOn((e.target as HTMLInputElement).value)} />
-        <input aria-label="Lock value" placeholder="size" inputMode="decimal" value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} />
+        <input aria-label="Lock value" {...invalidSize(badBox === "lock")} placeholder="size" inputMode="decimal" value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} />
         <button onClick={addOne}>Add lock</button>
       </div>
-      {(tool === "line" || tool === "circle" || tool === "rectangle") && start !== null && <input aria-label="Size while drawing" inputMode="decimal" placeholder={tool === "rectangle" ? "or type width and height" : tool === "circle" ? "or type a diameter" : "or type a length"} value={typed} onInput={(e) => setTyped((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") typeIt(); }} />}
+      {(tool === "line" || tool === "circle" || tool === "rectangle") && start !== null && <input aria-label="Size while drawing" {...invalidSize(badBox === "draw")} inputMode="decimal" placeholder={tool === "rectangle" ? "or type width and height" : tool === "circle" ? "or type a diameter" : "or type a length"} value={typed} onInput={(e) => setTyped((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") typeIt(); }} />}
       {tool && <p class="hint" role="status">{start === null ? tool === "slot" ? "Click the first end centre of the slot." : tool === "arc" ? "Click where the arc starts (a point, or anywhere on the page)." : tool === "circle" ? "Click the circle's centre (a point, or anywhere on the page)." : `Click where the ${tool} starts (a point, or anywhere on the page).` : tool === "circle" ? "Click a place on the circle's edge." : tool === "slot" ? (mid === null ? "Click the second end centre." : "Click how wide the slot is: as far from the centre line as half its width.") : tool === "arc" ? (mid === null ? "Click a place along the arc." : "Click where the arc ends.") : `Click where the ${tool} ends.`}</p>}
-      {sizing && <div class="lock-add">{picked.length === 0 || measure(picked) === null ? <span class="hint">Click a line, a circle, or two points. A circle takes its diameter; the size lock of an arc takes its radius.</span> : <input aria-label="Size value" inputMode="decimal" value={sizeVal} onInput={(e) => setSizeVal((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") sizeIt(); }} />}</div>}
+      {sizing && <div class="lock-add">{measured === null ? <span class="hint">Click a line, a circle, or two points. A circle takes its diameter; the size lock of an arc takes its radius.</span> : <input aria-label="Size value" {...invalidSize(badBox === "size")} inputMode="decimal" value={sizeVal ?? String(q(measured))} onInput={(e) => setSizeVal((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") sizeIt(); }} />}</div>}
       {lockMsg && <p class="error" role="alert">{lockMsg}</p>}
     </div>
   );
