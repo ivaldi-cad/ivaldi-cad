@@ -4,7 +4,7 @@
 // passes or says why it does not apply; R17 counts the moved gussets with the front rail's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDesign, consoleCase, intentOf, Refusal, SCHEMA } from "@gerarden-cad/core";
+import { bar, buildDesign, cabinet, consoleCase, intentOf, Refusal, SCHEMA, TEMPLATES } from "@gerarden-cad/core";
 import { failed, runChecks } from "../src/index.ts";
 import { makers } from "./furniture-maker.ts";
 
@@ -95,10 +95,10 @@ const over = (D: number, d: number, y = 10.5) => ({
   W: 32, D, H: 30, back: "closed", bays: [{ w: 22, sink: { ...SINK, y } }], hutch: { d, h: 48, shelves: [40] },
 });
 /** The refusal in its own words, or nothing when it builds; what builds passes every check. */
-function said(p: Record<string, unknown>): string | undefined {
+function said(p: Record<string, unknown>, template: string = consoleCase.ID): string | undefined {
   let parts;
-  try { parts = consoleCase.build(p).parts; } catch (e) { assert.ok(e instanceof Refusal, `${(e as Error).message} ${JSON.stringify(p)}`); return e.message; }
-  assert.deepEqual(failed(runChecks(parts, intentOf({ template: consoleCase.ID, params: p }))).map((c) => `${c.state} ${c.rule} ${c.name}: ${c.measured}`), [], JSON.stringify(p));
+  try { parts = TEMPLATES[template]!(p).parts; } catch (e) { assert.ok(e instanceof Refusal, `${(e as Error).message} ${JSON.stringify(p)}`); return e.message; }
+  assert.deepEqual(failed(runChecks(parts, intentOf({ template, params: p }))).map((c) => `${c.state} ${c.rule} ${c.name}: ${c.measured}`), [], JSON.stringify(p));
   return undefined;
 }
 const inches = (s: string) => s.split("-").map((x) => (x.includes("/") ? Number(x.split("/")[0]) / Number(x.split("/")[1]) : Number(x))).reduce((a, b) => a + b, 0);
@@ -119,8 +119,7 @@ test("a hutch clear of the sink builds as before (step 2.26)", () => {
 test("every depth or sink place a refusal gives does build, at both ends (step 2.26)", () => {
   let depths = 0, places = 0;
   for (let D = 22; D <= 32; D += 0.625) for (const d of [4.5, 6, 8, 10, 14]) for (const y of [9, 10.5, 13]) {
-    // A sink this far back is on the back gussets with or without a hutch: a fault of its own, not this rule's.
-    if (y + SINK.d / 2 > D - 4) continue;
+    if (y + SINK.d / 2 > D - 4) continue; // on the back gussets: step 2.27, below
     const why = said(over(D, d, y));
     if (!why?.includes("carrier rail would run into")) continue;
     const fix = why.slice(why.search(/(Make the hutch|Put the centre line)/)), [hutch, sink] = fix.split(/ut the centre line/);
@@ -133,18 +132,20 @@ test("every depth or sink place a refusal gives does build, at both ends (step 2
   assert.ok(depths > 25 && places > 0, `${depths} refusals gave a depth and ${places} a sink place`);
 });
 
-test("the test maker makes hutches over sinks, some that fit and some refused (step 2.26)", () => {
-  let fits = 0, refused = 0;
+test("the test maker makes hutches over sinks and sinks set far back, some that fit and some refused (steps 2.26 and 2.27)", () => {
+  const hutch = [0, 0], back = [0, 0]; // fit, refused
   for (let seed = 1; seed <= 200; seed++) {
     const { aCase } = makers(seed * 7919);
     for (let i = 0; i < 40; i++) {
-      const p = aCase();
-      if (!p.hutch || !(p.bays as { sink?: unknown }[]).some((b) => b.sink)) continue;
+      const p = aCase(), sinks = (p.bays as { sink?: Sink }[]).flatMap((b) => b.sink ?? []);
+      const far = sinks.some((s) => s.y > (p.D as number) / 2 + 0.5); // its centre behind the middle of the case
+      if (!sinks.length || !(p.hutch || far)) continue;
       const why = said(p);
-      if (why === undefined) fits++; else if (why.includes("carrier rail would run into")) refused++;
+      if (p.hutch) { if (why === undefined) hutch[0]!++; else if (why.includes("carrier rail would run into")) hutch[1]!++; }
+      if (far) { if (why === undefined) back[0]!++; else if (ON_BACK.test(why)) back[1]!++; }
     }
   }
-  assert.ok(fits >= 5 && refused >= 5, `${fits} fit and ${refused} refused`);
+  assert.ok([...hutch, ...back].every((n) => n >= 5), `hutches: ${hutch[0]} fit and ${hutch[1]} refused; far back: ${back[0]} fit and ${back[1]} refused`);
 });
 
 // The review of step 2.26: saved moves, a working move always named, one tolerance, sizes as typed.
@@ -181,4 +182,75 @@ test("a typed depth that is not on a 1/16 is shown as typed (step 2.26)", () => 
   const why = said({ ...over(24, 6.13), bays: [{ w: 22, sink: { ...vanity.bays[0]!.sink, y: 11 } }] }) ?? "";
   assert.match(why, /^The hutch is 6\.13" deep/);
   assert.match(why, /: Make the hutch .*6-1\/8" deep\.$/);
+});
+
+// ---- a sink set far back (step 2.27): it never runs into the back top gussets, and the refusal names the places that work
+
+type Sink = typeof SINK;
+const DRAWERS = { w: 17, drawers: { faces: [6.5, 6.5, 7, 8.5] } };
+/** A case D deep, one bay for each sink or stack of drawers, with a hutch d deep or none. */
+const wide = (D: number, across: (Sink | "drawers")[], d?: number): Record<string, unknown> => {
+  const bays = across.map((s) => (s === "drawers" ? DRAWERS : { w: 23, sink: s }));
+  return { W: bays.reduce((n, b) => n + b.w + 2, 8), D, H: 36, back: "open", bays, ...(bays.length > 1 ? { dividers: true } : {}), ...(d ? { hutch: { d, h: 60, shelves: [48] } } : {}) };
+};
+/** The sink places a refusal names: each bay with its sizes, both ends of every run. */
+const places = (why: string) => [...why.matchAll(/of the sink in bay (\d+) at ([^,.]+)/g)].map((m) => ({ bay: Number(m[1]) - 1, at: [...m[2]!.matchAll(/([\d/-]+)"/g)].map((x) => inches(x[1]!)) }));
+const put = (p: Record<string, unknown>, at: { bay: number; y: number }[]) =>
+  ({ ...p, bays: (p.bays as { sink?: Sink }[]).map((b, i) => { const to = at.find((a) => a.bay === i); return to ? { ...b, sink: { ...b.sink!, y: to.y } } : b; }) });
+const ON_BACK = /^The sink in bay \d+ has its centre line .*" back and would run into the back top gusset at /;
+
+test("a sink set far back is refused, with or without a hutch, naming it, the gusset and the places that work (step 2.27)", () => {
+  const { hutch: _h, ...plain } = over(22.9375, 5, 13);
+  assert.equal(said(plain), 'The sink in bay 1 has its centre line 13" back and would run into the back top gusset at 7-5/16": Put the centre line ("y") of the sink in bay 1 at 9-7/8" to 12-1/16".');
+  assert.match(said(over(22.9375, 5, 13)) ?? "", /^The sink in bay 1 .* the back top gusset at 7-5\/16": Put the centre line \("y"\) of the sink in bay 1 at 10-7\/8" to 11-1\/16"\.$/);
+});
+
+test("every place named for a sink set far back builds, at both ends: one to three sinks, beside drawers, three templates, hutch or none (step 2.27)", () => {
+  const small = { ...SINK, d: 10, cutout: [17.75, 9] };
+  const back = (D: number, s: Sink, off = 0) => ({ ...s, y: D - 3 - s.d / 2 - off });
+  const kinds = [consoleCase.ID, cabinet.ID, bar.ID];
+  let n = 0, refused = 0;
+  for (const [D, d] of [[22.9375, undefined], [24, 5], [27.3, 8]] as const) for (const across of [
+    [back(D, SINK)], [back(D, SINK), back(D, small, 0.5)], [back(D, small), "drawers"], [back(D, small), SINK], [back(D, SINK), back(D, small), back(D, SINK, 0.25)],
+  ] as (Sink | "drawers")[][]) {
+    const p = wide(D, across, d), kind = kinds[n++ % 3]!, why = said(p, kind);
+    assert.match(why ?? "it builds", ON_BACK, JSON.stringify(p));
+    const at = places(why!), hutch = /Make the hutch ([\d/-]+)" deep and put/.exec(why!);
+    if (!at.length) { assert.match(why!, /No .*sink place was found that clears it: make the case deeper or pick a shallower sink\.$/); continue; }
+    refused++;
+    for (const end of [0, -1]) {
+      const fixed = put(p, at.map((a) => ({ bay: a.bay, y: a.at.at(end)! })));
+      assert.equal(said(hutch ? { ...fixed, hutch: { ...(p.hutch as object), d: inches(hutch[1]!) } } : fixed, kind), undefined, `${kind} ${JSON.stringify(p)}, after: ${why}`);
+    }
+  }
+  assert.ok(refused >= 12, `only ${refused} of ${n} named a place`);
+});
+
+/** A sink 10 wide in a bay 22 wide, its back 20-1/2 back: 1/2 into the depth of the back gussets, its right edge at 21. */
+const corner = (last: number, y = 13.625): Record<string, unknown> => ({ W: 32, D: 24, H: 30, back: "closed", gusset_x: [5, 9, last], bays: [{ w: 22, sink: { w: 10, d: 13.75, h: 7, cutout: [8, 12], y } }] });
+
+test("a sink that passes the overlap check still opens: its corner beside a gusset's slanted side, or 0.0015 into its edge (step 2.27)", () => {
+  assert.equal(said(corner(22.625)), undefined);
+  assert.match(said(corner(22.625, 14)) ?? "", ON_BACK);
+  assert.equal(said(corner(17, 13.1265)), undefined);
+  assert.match(said(corner(17, 13.13)) ?? "", ON_BACK);
+});
+
+test("sizes are shown as typed when they are not on a 1/16 (step 2.27)", () => {
+  assert.match(said(corner(17.03, 13.13)) ?? "", /^The sink in bay 1 has its centre line 13\.13" back and would run into the back top gusset at 17\.03": Put .* to 13-1\/8"\.$/);
+});
+
+test("a saved design that moves the back gusset opens and the overlap check judges it; a move of another part changes nothing (step 2.27)", () => {
+  const p = corner(22), other = "top.gusset.back.1";
+  assert.match(said(p) ?? "", ON_BACK);
+  const b = saved(p, "top.gusset.back.3", [0.75, 0, 0]);
+  assert.deepEqual(failed(runChecks(b.parts, intentOf({ template: consoleCase.ID, params: p }))).map((c) => c.name), []);
+  assert.match(clashes(saved(p, "top.gusset.back.3", [0.0625, 0, 0]), p).join(), /sink.*Top Gusset/i);
+  assert.throws(() => saved(p, other, [0.5, 0, 0]), /back top gusset at 22": Put the centre line/);
+  // A saved move of a part the bar adds after the case is built does not hide the places.
+  const floor = { W: 61, D: 24, H: 42, back: "open", dividers: true, bays: [{ w: 28, appliance: { kind: "fridge", w: 24, h: 34, on_floor: true } }, { w: 23, sink: { ...SINK, y: 14 } }] };
+  assert.throws(() => buildDesign({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: bar.ID, params: floor, overrides: [{ part: "depth.rail.2.bottom", move: [0, 0, 1], why: "clears" }] }),
+    /back top gusset at 48-13\/16": Put the centre line \("y"\) of the sink in bay 2 at 9-7\/8" to 13-1\/8"\.$/);
+  // The places are judged with the moved gusset where the move leaves it: in the middle of the case there is no place left.
+  assert.throws(() => saved(p, other, [9, -9, 0]), /No sink place was found/);
 });
