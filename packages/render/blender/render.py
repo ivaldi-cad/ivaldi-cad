@@ -322,7 +322,7 @@ def board_frame(obj):
             along = px
         else:
             # Unmirrored panels slant one way, the mirrored one the other, so a
-            # pair reads as a V from the side the customer sees (Andrew v2).
+            # pair reads as a V from the side the customer sees (an early test).
             along = (py + px if P["mirrored"] else py - px).normalized()
         normal = px.cross(py).normalized()
         across = along.cross(normal).normalized()

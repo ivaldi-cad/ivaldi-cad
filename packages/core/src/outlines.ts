@@ -102,8 +102,7 @@ export function checkOutline(o: Outline): void {
 
 /**
  * The shop's top gusset, "table gussets Rotated slot.DXF" (R17), 11 ga. Read
- * from the copy Kyle was sent in three laser packs (Client C v7, Kristin
- * Client Y r2, Client D v3 r5): a 45 degree trapezoid 4 x 1 at the sharp
+ * from the copy Kyle was sent in three laser packs: a 45 degree trapezoid 4 x 1 at the sharp
  * corners, R0.10 on the long-edge corners, R0.50 on the short-edge corners, a
  * shallow scallop in the middle of the long edge, and one 1/4 x 5/8 slot
  * running across the 1" width. Coordinates below are the file's own (centred
