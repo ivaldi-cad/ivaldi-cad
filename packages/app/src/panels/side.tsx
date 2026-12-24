@@ -6,7 +6,7 @@ import { type Drawn } from "@gerarden-cad/core/drawn";
 import { newSketch } from "@gerarden-cad/core/sketch-tools";
 import { withWhy } from "@gerarden-cad/core/solids";
 import { properties } from "../properties.ts";
-import { SizesTable } from "../sizes.tsx";
+import { SizesTable, type BadSizes } from "../sizes.tsx";
 import { Params } from "../params.tsx";
 import { Members, newFrame } from "../member.tsx";
 import { Sketch, type PickedOn } from "../sketch.tsx";
@@ -73,7 +73,13 @@ function SaveUnconfirmed({ attempt }: { attempt: UnconfirmedSave }) {
 }
 
 export function Side({ c }: { c: Ctx }) {
-  const { backTo, base, buildError, changes, commit, cutLine, draft, drawButton, drawHeld, drawnChanged, error, faceThen, facing, firstSave, focusLater, form, frameEd, frameMade, hover, info, isNewEd, loadTemplates, mayDrop, memberEd, memberOthers, members, membersChanged, model, openMember, openPlate, part, plateEd, plates, refused, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setDraft, setDrawnDraft, setFacing, setForm, setFrameEd, setMeasuring, setMemberEd, setPlateEd, setSelected, setSizesDraft, setStarting, setTab, shownDesign, sizesChanged, sketches, sketchesChanged, startFor, startScratch, starting, tab, tabs, takeOut, templatesErr, undoAll, upFrame, upMember, upPlate, workerErr } = c;
+  const { backTo, base, buildError, changes, commit, cutLine, draft, drawButton, drawHeld, drawnChanged, error, faceThen, facing, firstSave, focusLater, form, frameEd, frameMade, hover, info, isNewEd, loadTemplates, mayDrop, memberEd, memberOthers, members, membersChanged, model, openMember, openPlate, part, plateEd, plates, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setDraft, setDrawnDraft, setFacing, setForm, setFrameEd, setMeasuring, setMemberEd, setPlateEd, setSelected, setSizesDraft, setStarting, setTab, shownDesign, sizesChanged, sketches, sketchesChanged, startFor, startScratch, starting, tab, tabs, takeOut, templatesErr, upFrame, upMember, upPlate, workerErr } = c;
+  // The named size table unmounts on a tab change, but every tab saves the same design.
+  const [badSizes, setBadSizes] = useState<BadSizes>({});
+  useLayoutEffect(() => setBadSizes({}), [base]);
+  const undoAll = () => { setBadSizes({}); c.undoAll(); };
+  const badName = Object.keys(badSizes)[0];
+  const refused = badName ? `Fix or clear ${badName} in Sizes before saving.` : c.refused;
   const [, looked] = useState(0);
   const damaged = damagedKept();
   const letGo = (d: Damaged) => void dropDamaged(d).catch(() => {}).then(() => looked((n) => n + 1)); // what could not be let go stays on screen
@@ -121,7 +127,7 @@ export function Side({ c }: { c: Ctx }) {
           {base && tab === "params" && <Params info={info} params={base.params ?? {}}
             draft={draft} setDraft={setDraft} refused={refused} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave} form={form} setForm={setForm}
             others={(drawnChanged ? 1 : 0) + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0) + (sizesChanged ? 1 : 0)} onUndo={undoAll} />}
-          {base && tab === "params" && shownDesign && <SizesTable design={shownDesign as Design} onChange={(n) => { /* a rename rewrites settings too */ setDraft(Object.fromEntries(Object.entries(n.params).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(base.params?.[k])))); setSizesDraft(n.sizes ?? []); if (n.drawn !== shownDesign.drawn) setDrawnDraft((n.drawn ?? []) as Drawn[]); }} />}
+          {base && tab === "params" && shownDesign && <SizesTable bad={badSizes} setBad={setBadSizes} design={shownDesign as Design} onChange={(n) => { /* a rename rewrites settings too */ setDraft(Object.fromEntries(Object.entries(n.params).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(base.params?.[k])))); setSizesDraft(n.sizes ?? []); if (n.drawn !== shownDesign.drawn) setDrawnDraft((n.drawn ?? []) as Drawn[]); }} />}
           {tab === "sketch" && starting && <form class="sketch new-scratch" aria-label="New design from scratch" onSubmit={(e) => { e.preventDefault(); void startScratch(starting); }}>
             <p class="hint">A design with no template under it: every part is drawn. Who is it for, and what is it?</p>
             <table class="props"><tbody>
@@ -139,7 +145,7 @@ export function Side({ c }: { c: Ctx }) {
               const sketch = face ? newSketch(name, face.plane, face.at, face.toward) : startSketch(name);
               return steps.toSpliced(c.rolled ?? steps.length, 0, sketch as unknown as Drawn);
             })}
-            onPut={(was, now) => setDrawnDraft((cur) => ((cur ?? savedDrawn) as DrawnStep[]).map((d) => (d.kind === "sketch" && d.name === was.name ? now : d)) as unknown as Drawn[])}
+            onPut={(was, now) => setDrawnDraft((cur) => ((cur ?? savedDrawn) as DrawnStep[]).map((d) => (d === was ? now : d)) as unknown as Drawn[])}
             onTakeOut={(k) => setDrawnDraft((cur) => (cur ?? savedDrawn).filter((d) => !((d as DrawnStep).kind === "sketch" && d.name === k.name)))} />}
           {base && tab === "sketch" && !starting && <Sketch plates={plates} saved={savedPlates} ed={plateEd} setEd={upPlate} drawn={c.drawn} resolveDrawing={c.resolveDrawing} isNew={isNewEd(plateEd)}
             onOpen={openPlate} onTakeOut={takeOut} onCancel={() => { if (mayDrop(plateEd, "plate", isNewEd(plateEd))) { setPlateEd(null); backTo(plateEd, "plate"); } }}

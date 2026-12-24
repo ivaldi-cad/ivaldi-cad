@@ -1,3 +1,5 @@
+import { useState } from "preact/hooks";
+import { sizeBox, type Boxes } from "../boxes.tsx";
 import { fraction } from "@gerarden-cad/core/units";
 
 export interface StepOut { words: string; status: string; message?: string; volume?: number }
@@ -7,6 +9,8 @@ const STEP_STATE: Record<string, string> = { ok: "built", broken: "broken", skip
 
 /** A part's steps along the timeline: each in words with its state; a click on a step rolls the part back to it. */
 export function StepsPanel({ s, onRollBack, onSection, onClose }: { s: { part: string; steps: StepOut[]; upTo?: number; error?: string; measure?: SolidMeasure | null; section?: { area: number } | null }; onRollBack: (i: number) => void; onSection: (at: number) => void; onClose: () => void }) {
+  const [height, setHeight] = useState<Boxes>({ typed: {}, bad: {} });
+  const [shown, setShown] = useState<number | string>("");
   return (
     <section class="changes steps" aria-label={`Steps of ${s.part}`}>
       <header><span>Steps of {s.part}</span><button onClick={onClose}>Close</button></header>
@@ -22,7 +26,8 @@ export function StepsPanel({ s, onRollBack, onSection, onClose }: { s: { part: s
       {s.measure && (
         <p class="measure" role="status">
           Volume {s.measure.volume.toFixed(2)} in3, area {s.measure.area.toFixed(2)} in2, box {[0, 1, 2].map((a) => fraction((s.measure!.box[2 * a + 1] ?? 0) - (s.measure!.box[2 * a] ?? 0))).join(" x ")}
-          <label> Cut at height <input type="number" step="0.0625" aria-label="Section height in inches" onChange={(e) => { const v = Number(e.currentTarget.value); if (e.currentTarget.value !== "" && Number.isFinite(v)) onSection(v); }} /></label>
+          <label> Cut at height {sizeBox(height, setHeight, "section", shown, (v) => { setShown(v); onSection(v); }, "Section height in inches")}</label>
+          {height.bad.section && <span class="refusal" role="alert">{height.bad.section}</span>}
           {s.section !== undefined && (s.section === null ? " The cut misses the part." : ` Cut face ${s.section.area.toFixed(2)} in2.`)}
         </p>)}
     </section>
