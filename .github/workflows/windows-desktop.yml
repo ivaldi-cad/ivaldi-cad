@@ -27,20 +27,29 @@ jobs:
           npm.cmd ci --ignore-scripts
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --test tests/desktop-launch.test.mjs
+      - name: Temporary folder check report
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: .\packages\desktop\acl-report.ps1
       - name: Build the offline ZIP
+        if: ${{ !cancelled() }}
         run: node packages/desktop/package-windows.mjs
       - name: Extract and test the ZIP
+        if: ${{ !cancelled() }}
         run: |
           $env:IVALDI_WINDOWS_PACKAGE = Join-Path $env:RUNNER_TEMP 'Ivaldi CAD offline'
           New-Item -ItemType Directory -Path $env:IVALDI_WINDOWS_PACKAGE | Out-Null
           tar.exe -xf out/desktop/ivaldi-cad-windows.zip -C $env:IVALDI_WINDOWS_PACKAGE
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node --test --test-name-pattern='the Windows CMD' tests/desktop-launch.test.mjs
+          node --test tests/desktop-launch.test.mjs
       - name: Build the installer
+        if: ${{ !cancelled() }}
         run: node packages/desktop/package-installer.mjs
       - name: Install, save, reopen, install again and uninstall, as two new Windows users with the network blocked
+        if: ${{ !cancelled() }}
         run: .\packages\desktop\smoke-clean-profile.ps1
       - name: Keep the tested installer
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ivaldi-cad-windows-x64-setup

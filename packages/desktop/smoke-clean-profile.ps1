@@ -18,6 +18,7 @@ if ($ExpectedSid) {
     Assert-True ($identity.User.Value -eq $ExpectedSid -and -not $admin) "Not running as the new standard user"
     $local = [Environment]::GetFolderPath("LocalApplicationData")
     Assert-True ($local -eq $env:LOCALAPPDATA) "Windows did not load the new user's profile"
+    & (Join-Path $PSScriptRoot "acl-report.ps1")
     "User $env:USERNAME, profile $env:USERPROFILE"
 
     & cmd.exe /d /c "where.exe node.exe >nul 2>nul"
@@ -104,7 +105,7 @@ function Test-NewUser([string]$Name) {
     $hidden = @()
     try {
         New-Item -ItemType Directory -Path (Join-Path $stage "node_modules") | Out-Null
-        Copy-Item -LiteralPath $source,$PSCommandPath,(Join-Path $PSScriptRoot "smoke-installer.mjs") -Destination $stage
+        Copy-Item -LiteralPath $source,$PSCommandPath,(Join-Path $PSScriptRoot "smoke-installer.mjs"),(Join-Path $PSScriptRoot "acl-report.ps1") -Destination $stage
         Copy-Item -LiteralPath "node_modules/playwright","node_modules/playwright-core" -Destination (Join-Path $stage "node_modules") -Recurse
 
         $password = ConvertTo-SecureString -String ([guid]::NewGuid().ToString("N") + "a!A5") -AsPlainText -Force
@@ -163,6 +164,8 @@ function Test-NewUser([string]$Name) {
 }
 
 $tag = [guid]::NewGuid().ToString("N").Substring(0, 5)
-Test-NewUser "Ivaldi_$tag"
+$first = $null
+try { Test-NewUser "Ivaldi_$tag" } catch { $first = $_; "$_" }
 # Written as character codes: Windows PowerShell reads this file without its accents otherwise. "Zoe Muller", accented.
 Test-NewUser "Zo$([char]0xEB) M$([char]0xFC)ller $tag"
+if ($first) { throw $first }
