@@ -14,7 +14,7 @@ import { mark, pickedStep, PICKS, pressTool, tool } from "./tools.ts";
 
 const SIDES = [["Right", "Left"], ["Back", "Front"], ["Top", "Bottom"]] as const;
 /** The face's own side in the room's words; a leaning one is only a face. */
-const sideOf = (n: readonly number[]) => { const i = n.findIndex((x) => Math.abs(x) > SQUARE); return i < 0 ? "Face" : SIDES[i]![n[i]! > 0 ? 0 : 1]; };
+export const sideOf = (n: readonly number[]) => { const i = n.findIndex((x) => Math.abs(x) > SQUARE); return i < 0 ? "Face" : SIDES[i]![n[i]! > 0 ? 0 : 1]; };
 const DOT = 5; // CAD: the dot where the line leaves what is picked, in pixels
 const SQUARE = 0.99; // CAD: how nearly a face must look one way to be called by it
 
@@ -24,7 +24,7 @@ function mainSize(c: Ctx, d: DrawnStep | undefined): { word: string; says: strin
   const h = d && oneHole(c, d), i = h?.k.items[h.item];
   return i && "circle" in i ? { word: "Size", says: showSize(i.d) } : null;
 }
-const corners = (b: ArrayLike<number>): P3[] => [0, 1].flatMap((x) => [0, 1].flatMap((y) => [0, 1].map((z): P3 => [b[x]!, b[2 + y]!, b[2 * 2 + z]!])));
+export const corners = (b: ArrayLike<number>): P3[] => [0, 1].flatMap((x) => [0, 1].flatMap((y) => [0, 1].map((z): P3 => [b[x]!, b[2 + y]!, b[2 * 2 + z]!])));
 
 export function PickBar({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const ref = useRef<HTMLDivElement>(null), [at, setAt] = useState<ReturnType<typeof beside> | null>(null), v = c.viewer.current!;

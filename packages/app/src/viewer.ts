@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { flatFace, LOOKS, type Look, type Mesh } from "@gerarden-cad/geom";
+import { flatFace, flatFaces, LOOKS, type Look, type Mesh } from "@gerarden-cad/geom";
 import type { Box, Vec3 } from "@gerarden-cad/core";
 import { boxOf, explodeAt, planExplode, type Box3, type Plan } from "./explode.ts";
 
@@ -852,6 +852,13 @@ export class Viewer {
     // toNonIndexed keeps the triangles in order: the hit's triangle is the mesh's triangle of the same number.
     const { box } = flatFace(src, hit.faceIndex);
     return { id: m.userData.id as string, point: [p.x, p.y, p.z], normal: [n.x, n.y, n.z], box };
+  }
+
+  /** Every flat face of a shown part that is square to the room, as faceAt gives one, for picking it by keys (step S3). */
+  facesOf(id: string): FaceHit[] {
+    const m = this.meshes.get(id);
+    if (!m?.visible) return [];
+    return flatFaces(m.userData.mesh as Mesh).map(({ normal, box }) => ({ id, normal: [...normal], box, point: [(box[0] + box[1]) / 2, (box[2] + box[3]) / 2, (box[4] + box[5]) / 2] }));
   }
 
   /** Measure mode: each click on a surface places a point; two points give the distance. */

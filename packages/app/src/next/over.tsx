@@ -4,11 +4,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
-import { flat, nearer, onFace, PLANES, planeSpan, startSketch, usersOf } from "./draw.ts";
+import { flat, nameOf, nearer, onFace, PLANES, planeSpan, startSketch, usersOf } from "./draw.ts";
 import { Line, path } from "./marks.tsx";
-import { at3, pixel, type Lens } from "./page.ts";
-import { PickBar } from "./pickbar.tsx";
+import { at3, band, pixel, type Lens } from "./page.ts";
+import { corners, PickBar, sideOf } from "./pickbar.tsx";
 import type { Screen } from "./screen.ts";
+import type { FaceHit } from "../viewer.ts";
 import { outlines } from "./shapes.ts";
 import { Sketching } from "./sketch.tsx";
 import { HoleSpot, SolidBox } from "./tool.tsx";
@@ -16,6 +17,27 @@ import { HoleSpot, SolidBox } from "./tool.tsx";
 const WORD_AT = 0.71; // CAD: how far along a plane its word stands
 const LABEL = { letter: 8.5, more: 10, high: 21, drop: 5 }; // CAD: pixels of the box round a plane's word
 
+/** Arrow keys step round the planes and faces that can be taken, Enter or Space takes the one in hand. */
+function ring(e: KeyboardEvent, take: () => void) {
+  const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], el = e.currentTarget as SVGElement;
+  if (by) { const all = [...el.closest("svg")!.querySelectorAll<SVGElement>(".plane, .face")]; all[(all.indexOf(el) + by + all.length) % all.length]!.focus(); }
+  else if (e.key === "Enter" || e.key === " ") take();
+  else return;
+  e.preventDefault(); e.stopPropagation();
+}
+/** The part whose faces the keys step through: the picked one, else the last one made. */
+const faced = (c: Ctx, parts: { id: string }[]) => (parts.find((p) => p.id === c.selected) ?? parts.at(-1))?.id;
+/** That part's flat faces, for a hand on the keys: only the one in hand shows, outlined on the model and named. */
+function Faces({ c, s, lens, id, take }: { c: Ctx; s: Screen; lens: Lens; id: string | undefined; take: (f: FaceHit) => void }) {
+  const faces = id ? c.viewer.current!.facesOf(id) : [], sides = faces.map((f) => sideOf(f.normal));
+  return <>{faces.map((f, i) => {
+    const many = sides.filter((x) => x === sides[i]).length, name = `${sides[i]} of ${nameOf(c, id!)}${many > 1 ? `, ${sides.slice(0, i + 1).filter((x) => x === sides[i]).length} of ${many}` : ""}`;
+    const ring_ = band(corners(f.box).map((q) => pixel(lens, q))), [x, y] = pixel(lens, [...f.point]), wide = name.length * LABEL.letter + LABEL.more;
+    return <g class="face" role="button" tabindex={0} aria-label={name} onFocus={() => s.say(`${name}. Enter takes it.`)} onKeyDown={(e) => ring(e, () => take(f))}>
+      <path class="lit" d={path(ring_, true)} /><Line class="rim" d={path(ring_, true)} />
+      <g class="lab"><rect x={x - wide / 2} y={y - LABEL.high / 2} width={wide} height={LABEL.high} /><text x={x} y={y + LABEL.drop}>{name}</text></g></g>;
+  })}</>;
+}
 /**
  * The three planes to draw on, standing before the piece as the approved page has them. Arrow keys step through them. A flat
  * face seen through a plane is the one that is taken, and lights up; the plane's own word always takes the plane.
@@ -24,22 +46,16 @@ function Planes({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const root = useRef<SVGSVGElement>(null), [hot, setHot] = useState<number | null>(null), v = c.viewer.current!, big = planeSpan(c), way = nearer(c), shape = s.doing?.kind === "plane" ? s.doing.shape : null;
   useLayoutEffect(() => { root.current!.querySelector<SVGElement>("g")!.focus(); return () => c.hover([]); }, []);
   const take = (i: number) => { c.setFacing(false); startSketch(c, s, PLANES[i]!.on, shape); };
-  const key = (e: KeyboardEvent, i: number) => {
-    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: 2, ArrowUp: 2 }[e.key];
-    if (by) root.current!.querySelectorAll<SVGElement>("g")[(i + by) % PLANES.length]!.focus();
-    else if (e.key === "Enter" || e.key === " ") take(i);
-    else return;
-    e.preventDefault(); e.stopPropagation();
-  };
   const point = (e: MouseEvent, i: number) => { const f = v.faceAt(e.clientX, e.clientY); c.hover(f ? [f.id] : []); setHot(f ? null : i); };
   return (
     <svg class="over" ref={root} role="group" aria-label="Where to draw" onPointerLeave={() => { setHot(null); c.hover([]); }}>
       {PLANES.map(({ name, on }, i) => {
         const at = (x: number, y: number) => pixel(lens, at3(flat(on), [x * way * big, y * (on.plane === "top" ? way : 1) * big])), [x, y] = at(WORD_AT, WORD_AT), wide = name.length * LABEL.letter + LABEL.more;
-        return <g class={hot === i ? "plane hot" : "plane"} role="button" tabindex={0} aria-label={`Draw on the ${name.toLowerCase()} plane`} onKeyDown={(e) => key(e, i)}>
+        return <g class={hot === i ? "plane hot" : "plane"} role="button" tabindex={0} aria-label={`Draw on the ${name.toLowerCase()} plane`} onKeyDown={(e) => ring(e, () => take(i))}>
           <path d={path([at(0, 0), at(1, 0), at(1, 1), at(0, 1)], true)} onPointerMove={(e) => point(e, i)} onClick={(e) => { const f = v.faceAt(e.clientX, e.clientY); if (f) { c.setFacing(false); onFace(c, s, f, shape); } else take(i); }} />
           <g class="lab" onPointerMove={() => { c.hover([]); setHot(i); }} onClick={() => take(i)}><rect x={x - wide / 2} y={y - LABEL.high / 2} width={wide} height={LABEL.high} /><text x={x} y={y + LABEL.drop}>{name}</text></g></g>;
       })}
+      <Faces c={c} s={s} lens={lens} id={faced(c, c.solids)} take={(f) => { c.setFacing(false); onFace(c, s, f, shape); }} />
     </svg>);
 }
 /** The sketches nothing is made from yet, and the one that is picked: they have no part to show them. */
@@ -59,7 +75,9 @@ export function Over({ c, s }: { c: Ctx; s: Screen }) {
     {sketches.length > 0 && <svg class="over" aria-hidden="true">{sketches.flatMap((k) => outlines(k).map((o) => <Line class={k.name === s.step ? "shape on" : "shape"} d={path(o.pts.map((p) => pixel(lens, at3(flat(k), p))), o.closed)} />))}</svg>}
     {s.doing?.kind === "plane" && <Planes c={c} s={s} lens={lens} />}
     {s.doing?.kind === "sketch" && <Sketching key={s.doing.name} c={c} s={s} lens={lens} />}
-    {s.doing?.kind === "spot" && <HoleSpot c={c} s={s} />}
+    {s.doing?.kind === "spot" && <>
+      <svg class="over" role="group" aria-label="Faces to drill"><Faces c={c} s={s} lens={lens} id={faced(c, c.solidRows)} take={(f) => { c.setFacing(false); s.setDoing((d) => (d?.kind === "spot" ? { ...d, face: f } : d)); }} /></svg>
+      <HoleSpot c={c} s={s} /></>}
     {solid && <SolidBox key={c.solidDialogKey} c={c} s={s} lens={lens} step={solid} />}
     {picks && <PickBar c={c} s={s} lens={lens} />}
   </>;

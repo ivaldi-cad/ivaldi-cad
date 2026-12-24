@@ -120,6 +120,7 @@ function HoleBox({ c, s, lens, step }: { c: Ctx; s: Screen; lens: Lens; step: Dr
   </>;
 }
 
+const HOW = "Point at a flat face to drill, or press Down to step through the faces.";
 /** Before the click: the size and the depth the hole will have, under the bar. */
 export function HoleSpot({ c, s }: { c: Ctx; s: Screen }) {
   const { size: d, deep, face } = s.doing as Extract<Doing, { kind: "spot" }>, put = (now: { size?: string; deep?: string }) => s.setDoing((was) => (was?.kind === "spot" ? { ...was, ...now } : was));
@@ -129,12 +130,19 @@ export function HoleSpot({ c, s }: { c: Ctx; s: Screen }) {
     if (bad) s.say(notSize(!size || size < 0 ? d : deep), true);
     if (bad || !drill(c, s, face, size, depth)) askSpot(c, s);
   }, [face]);
-  const point = () => s.say("Point at a flat face to drill.");
-  return <div class="floats" role="group" aria-label="Hole"><div class="opts first">
+  const point = () => s.say(HOW);
+  /** Up and Down leave the size boxes for the faces, which the arrow keys then step through (over.tsx). */
+  const faces = (e: KeyboardEvent) => {
+    const all = e.key === "ArrowUp" || e.key === "ArrowDown" ? document.querySelectorAll<SVGElement>(".nx .face") : [];
+    if (!all.length) return;
+    e.preventDefault();
+    all[e.key === "ArrowDown" ? 0 : all.length - 1]!.focus();
+  };
+  return <div class="floats" role="group" aria-label="Hole" onKeyDown={faces}><div class="opts first">
     <label>Size <Size label="Size" value={HOLE} text={d} first bad={!size || size < 0} onText={(size) => put({ size })} onKeep={point} /></label>
     <label>Deep <Size label="Deep" value="through" text={deep} bad={!depth} onText={(deep) => put({ deep })} onKeep={point} /></label>
     <button class="tog" aria-pressed={depth === "through"} onClick={() => put({ deep: undefined })}>All the way</button>
     <button class="no" aria-label="Let it go" title="Let it go (Esc)" onClick={() => stop(c, s)}><Icon name="close" /></button>
-    <span class="hint">Point at a flat face to drill.</span>
+    <span class="hint">{HOW}</span>
   </div></div>;
 }
