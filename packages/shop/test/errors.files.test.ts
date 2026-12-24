@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import bends from "../../core/src/bends.json" with { type: "json" };
-import { bendNote, bendRow, buildDesign, flatPattern, loadBendTable, SCHEMA, sheetGeom, sketchTools as T, type Design } from "@gerarden-cad/core";
+import { bendNote, bendRow, buildDesign, flatPattern, loadBendTable, SCHEMA, sheetGeom, sketchTools as T, type Design, type SheetPart } from "@gerarden-cad/core";
 import { dxfText, flatProfile, laserPack } from "@gerarden-cad/shop";
 import { looseEnds } from "./dxf-read.ts";
 
@@ -61,7 +61,9 @@ function plate(to: (p: P2) => P2, flipped: boolean) {
   for (const [a, b] of lines) { s = T.line(s, at(a) as never, at(b) as never).sketch; keep(); }
   for (const [c, a, b] of [...arcs, bite]) { s = T.arc(s, at(c) as never, at(flipped ? b : a) as never, at(flipped ? a : b) as never).sketch; keep(); }
   s = T.circle(s, to([5.5, 2.5]) as never, (([x, y]) => [x + 0.25, y])(to([5.5, 2.5])) as never).sketch;
-  return { sketch: s, centres: [...arcs.map((x) => ({ c: to(x[0]), r: 1 })), { c: to(bite[0]), r: 0.75 }] };
+  // As a DXF says an arc, counter-clockwise from start to end; turning the plate over swaps the two.
+  const ends = ([c, a, b]: [P2, P2, P2], r: number) => ({ c: to(c), r, start: to(flipped ? b : a), end: to(flipped ? a : b) });
+  return { sketch: s, arcs: [...arcs.map((x) => ends(x, 1)), ends(bite, 0.75)], lines: lines.map(([a, b]) => [to(a), to(b)] as const) };
 }
 
 test("E20: an 8 x 4 plate with round corners, a hole and a half round bite reads back from its laser file as drawn, also mirrored, turned over and turned a quarter", () => {
@@ -71,24 +73,42 @@ test("E20: an 8 x 4 plate with round corners, a hole and a half round bite reads
     ["as drawn", ([x, y]) => [x, y], false, 8, 4], ["mirrored", ([x, y]) => [8 - x, y], true, 8, 4],
     ["turned over", ([x, y]) => [x, 4 - y], true, 8, 4], ["turned a quarter", ([x, y]) => [4 - y, x], false, 4, 8]];
   for (const [way, to, flipped, w, h] of ways) {
-    const { sketch, centres } = plate(to, flipped);
+    const drawn = plate(to, flipped);
     const { design, parts } = buildDesign({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [],
-      drawn: [sketch, { kind: "plate", name: "Plate", stock: "plate 1/4", sketch: "S" }] } as unknown as Design);
+      drawn: [drawn.sketch, { kind: "plate", name: "Plate", stock: "plate 1/4", sketch: "S" }] } as unknown as Design);
     const { files } = laserPack([{ design, parts }]);
     assert.equal(files.length, 1, way);
-    const ents = read(files[0]!.text), arcs = ents.filter((e) => e.type === "ARC"), circles = ents.filter((e) => e.type === "CIRCLE");
+    const ents = read(files[0]!.text), arcs = ents.filter((e) => e.type === "ARC"), cuts = ents.filter((e) => e.type === "LINE"), circles = ents.filter((e) => e.type === "CIRCLE");
     assert.deepEqual([arcs.length, circles.length, ents.length], [5, 1, 11], way);
     assert.ok(ents.every((e) => e["8"] === "0"), way);
     assert.deepEqual(looseEnds(files[0]!.text), [], way);
     near(outlineArea(ents) - Math.PI * n(circles[0]!, "40") ** 2, AREA, `${way}, area`, 1e-3);
     // The file is centred, its long side along X: a tall plate goes in turned a quarter to the left.
     const place = ([x, y]: P2): P2 => { const u = x - w / 2, v = y - h / 2; return h > w ? [-v, u] : [u, v]; };
-    for (const { c, r } of centres) {
-      const [x, y] = place(c);
-      assert.ok(arcs.some((e) => Math.abs(n(e, "10") - x) < 1e-5 && Math.abs(n(e, "20") - y) < 1e-5 && Math.abs(n(e, "40") - r) < 1e-5), `${way}: an arc of ${r} about ${x}, ${y}`);
+    // Each arc with its own centre, radius, start and end, so also the side it bulges to; each line with its own two ends.
+    const pt = (e: Ent, x: string, y: string): P2 => [n(e, x), n(e, y)];
+    const at = (e: Ent, k: string): P2 => [n(e, "10") + n(e, "40") * Math.cos(n(e, k) * Math.PI / 180), n(e, "20") + n(e, "40") * Math.sin(n(e, k) * Math.PI / 180)];
+    for (const { c, r, start, end } of drawn.arcs) {
+      const e = arcs.find((e) => same(pt(e, "10", "20"), place(c)))!;
+      assert.ok(e, `${way}: an arc about ${place(c)}`);
+      near(n(e, "40"), r, `${way}, radius about ${place(c)}`, 1e-5);
+      assert.ok(same(at(e, "50"), place(start)) && same(at(e, "51"), place(end)), `${way}: the arc about ${place(c)} runs ${at(e, "50")} to ${at(e, "51")}, not ${place(start)} to ${place(end)}`);
+    }
+    for (const [a, b] of drawn.lines) {
+      const [p, q] = [place(a), place(b)];
+      assert.equal(cuts.filter((e) => { const [s, t] = [pt(e, "10", "20"), pt(e, "11", "21")]; return same(s, p) && same(t, q) || same(s, q) && same(t, p); }).length, 1, `${way}: one line ${p} to ${q}`);
     }
     const [hx, hy] = place(to([5.5, 2.5]));
     near(n(circles[0]!, "10"), hx, `${way}, hole across`, 1e-5); near(n(circles[0]!, "20"), hy, `${way}, hole up`, 1e-5); near(n(circles[0]!, "40"), 0.25, `${way}, hole`, 1e-5);
+
+    // The same outline with a bend 5 in along it, straight across: its line and its note, 0.15 in high and 0.1 in above the line's middle.
+    const outline = (parts[0] as SheetPart).outline!, a = to([5, 0]), b = to([5, 4]);
+    const bent = read(dxfText(flatProfile({ outline, w, h, area: AREA, bends: [{ edge: "bottom", a, b, angle: 90, way: "up" }] }, "test"), "test")).filter((e) => e["8"] === "BEND");
+    assert.deepEqual(bent.map((e) => e.type).sort(), ["LINE", "TEXT"], way);
+    const [bend] = bent.filter((e) => e.type === "LINE"), [note] = bent.filter((e) => e.type === "TEXT"), [mx, my] = place(to([5, 2]));
+    assert.ok(same(pt(bend!, "10", "20"), place(a)) && same(pt(bend!, "11", "21"), place(b)), `${way}: the bend line`);
+    assert.deepEqual([note!["1"], n(note!, "40")], ["UP 90", 0.15], way);
+    assert.ok(same(pt(note!, "10", "20"), [mx, my + 0.1]), `${way}: the note is at ${pt(note!, "10", "20")}`);
   }
 });
 
@@ -100,6 +120,9 @@ test("E20: a bend note in the laser file has its words, its height and its place
     const notes = ents.filter((e) => e.type === "TEXT"), lines = ents.filter((e) => e.type === "LINE" && e["8"] === "BEND");
     assert.deepEqual(notes.map((e) => e["1"]).sort(), ["DOWN 45", "UP 90"]);
     assert.ok(notes.every((e) => e["8"] === "BEND"));
+    // By hand: a 2 in leg turned 90 degrees at 0.0598 in inside radius, K 0.4. The bend's middle is 2 less the setback 0.1196
+    // plus half the allowance, (pi / 2)(0.0598 + 0.4 x 0.0598) / 2 = 0.06575, up from the flat's bottom edge.
+    for (const y of [flat.bends[0]!.a[1], flat.bends[0]!.b[1]]) near(y, 1.94615, "the bend up the flat", 1e-5);
     for (const bend of flat.bends) {
       // Where the bend is on the flat, from the flat's own corner, put where the file puts the plate.
       const mid: P2 = [(bend.a[0] + bend.b[0]) / 2 - flat.w / 2, (bend.a[1] + bend.b[1]) / 2 - flat.h / 2];
