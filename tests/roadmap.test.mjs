@@ -26,6 +26,14 @@ test("the real tree holds together", () => {
   assert.ok(stepsOf(readPlan(text, files)).length > 150);
 });
 
+test("a checkout with Windows line endings reads the same", () => {
+  const crlf = (s) => s.replaceAll("\n", "\r\n");
+  const plan = readPlan(small, good), jobs = "| Job | How | Step |\n| --- | --- | --- |\n| Cut | saw | 1.1 |\n| Weld | torch | today |\n";
+  assert.deepEqual(readPlan(crlf(small), Object.fromEntries(Object.entries(good).map(([n, t]) => [n, crlf(t)]))), plan);
+  assert.deepEqual(readErrors({ E01: crlf(kind("E01")) }, plan), readErrors({ E01: kind("E01") }, plan));
+  assert.deepEqual(countJobs(crlf(jobs), plan), countJobs(jobs, plan));
+});
+
 test("a broken step is named: a missing field, an unknown parent, an unknown waits-for, a loop", () => {
   assert.equal(wrong({}), "");
   for (const f of ["State", "Parent", "Added", "When done", "Proof", "Size", "Waits for", "Lane", "Files", "Builds", "Checks", "From"]) assert.match(wrong({ 1.2: step("1.2", { [f]: "" }) }), new RegExp(`1\\.2: no ${f}`));

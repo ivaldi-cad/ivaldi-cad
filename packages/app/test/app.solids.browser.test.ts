@@ -1655,7 +1655,7 @@ test("C8 restores the repair of a saved broken Hole revision and reopens its suc
     }
   } finally {
     await new Promise<void>((resolve, reject) => editingServer.close((error) => error ? reject(error) : resolve()));
-    fs.rmSync(profile, { recursive: true, force: true });
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
   assert.equal(editingServer.listening, false);
   phase("editing listener closed");
