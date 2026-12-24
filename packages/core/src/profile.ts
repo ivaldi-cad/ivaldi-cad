@@ -183,7 +183,7 @@ function edgesOf(s: DrawnSketch): { edges: Edge[]; points: DrawnSketch["points"]
     const [, p, q] = it.arc, [a, b] = [points[p]!, points[q]!], was = arcOf(it);
     let c = was.c;
     if (of(p) === of(q)) return { kind: "circle", id, ends: [], c, r: dist(a, c), d: 2 * dist(a, c) }; // all the way round
-    if (a !== was.a || b !== was.b) { const u = unit(sub(b, a)), [x, y] = along(c, u, dot(sub(along(a, sub(b, a), 0.5), c), u)); c = [x, y]; }
+    if (a !== was.a || b !== was.b) { const u = unit(sub(b, a)), [x, y] = along(c, u, (dot(sub(a, c), u) + dot(sub(b, c), u)) / 2); c = [x, y]; }
     return { kind: "arc", id, ends: [of(p), of(q)], a, b, c, r: dist(a, c), t0: Math.atan2(a[1] - c[1], a[0] - c[0]), sw: sweep({ kind: "arc", a, b, c, ccw: true }) };
   });
   return { edges, points };

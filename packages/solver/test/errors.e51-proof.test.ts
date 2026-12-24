@@ -97,7 +97,7 @@ async function canMove(s: DrawnSketch, repeats: string[], what: string, rnd: () 
   const held = Object.values(s.locks!).flatMap((k) => ("fixed" in k ? [k.fixed as string] : [])), d = (of: DrawnSketch) => (of.items[what] as { d: number }).d;
   const isPoint = Object.hasOwn(s.points, what);
   for (let t = 0; t < tries; t++) for (const by of [0.1, -0.1, 0.02, -0.02]) for (const u of isPoint ? [0, 1] : [2]) {
-    const c = structuredClone(s), shake = [0, 0.02, 0.1, 0.05, 0.2, 0.01, 0.15, 0.3][t % 8]!;
+    const c = structuredClone(s), shake = [0, 0.02, 0.1, 0.05, 0.2, 0.01, 0.15, 0.3, 0.07][t % 9]!; // nine, so each is tried with and without the repeats
     for (const id of Object.keys(c.points)) if (!held.includes(id)) c.points[id] = c.points[id]!.map((v) => v + shake * (rnd() * 2 - 1)) as P2;
     if (t % 2) for (const k of repeats) delete c.locks![k];
     c.points.p99 = [0, 0]; c.locks!.k98 = { fixed: "p99" };

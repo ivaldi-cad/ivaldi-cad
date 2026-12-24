@@ -105,16 +105,18 @@ function equations(s: DrawnSketch) {
   return { x0: Float64Array.from(x0), kept, at, room };
 }
 
-/** A slope flatter than this says nothing the others have not said. Beside a step of 1, less than this is standing still. A lock further than this from its mark a step away, in inches, is broken there. */
-const FLAT = 1e-6, STILL = 1e-9, BROKEN = 1e-11;
-/** Slopes this steep are safe to stand on; one this flat is rounding. How far a solved lock may be from its number, in inches. */
-const SURE = 1e-3, NONE = 1e-12, HAIR = 5e-5;
-/** The step, in inches, the most of the shortest line or radius there it may be, and how often it is halved before giving up. */
-const STEP = 0.05, SHARE = 0.1, HALVES = 12;
-/** A last correction this small, in inches, leaves only its square to go. */
-const THERE = 1e-7;
-/** In a tangle: starts that find nothing new before it stops, goes at each, how near every lock must then hold, how far off is moved for sure and at the least, and how steep is steep. */
-const STARTS = 6, GOES = 60, HOLDS = 1e-9, FAR = 0.01, GONE = 1e-6, STEEP = 1e-5;
+/** A slope flatter than this says nothing the other locks have not said; one this steep is safe to stand on; one this flat is rounding. */
+const FLAT = 1e-6, SURE = 1e-3, NONE = 1e-12; // CAD: how much a lock changes for each inch moved
+/** Beside a step of 1, less than this is standing still. */
+const STILL = 1e-9; // CAD: a share of the step
+/** The step off, the most of the shortest line or radius there it may be, and how often it is halved before giving up. */
+const STEP = 0.05, SHARE = 0.1, HALVES = 12; // CAD: inches, a share, a count
+/** How far off its mark a lock is that a step breaks; how far a solved lock may be from its number; how near a last correction leaves only its square to go. */
+const BROKEN = 1e-11, HAIR = 5e-5, THERE = 1e-7; // CAD: inches
+/** Settling: the goes it gets, and how many of them may gain next to nothing before it stops; then how near every lock must hold. */
+const GOES = 60, STALL = 4, HOLDS = 1e-9; // CAD: two counts, and inches
+/** In a tangle: starts that find nothing new before it stops; how far off is moved for sure, and at the least; how steep a slope there is one; how near to where it is held off. */
+const STARTS = 6, FAR = 0.01, GONE = 1e-6, STEEP = 1e-5, NEAR = 3e-5; // CAD: a count, inches twice, a slope, a share
 
 /** The unknowns that hang together through the locks, and those locks: what one group does leaves the others alone. */
 function groups(us: number[], locks: Kept[]): { us: number[]; locks: Kept[] }[] {
@@ -156,7 +158,7 @@ class Group {
       if (i !== undefined) r[i] = (more - less) / 2;
     }
     r[n] = k.was - k.f(x);
-    if (long > 0) for (let j = 0; j <= n; j++) r[j]! /= long;
+    if (long > 0) for (let j = 0; j <= n; j++) r[j]! *= 1 / long;
     for (const w of worked) {
       const by = r[w.c]!;
       if (by === 0) continue;
@@ -174,7 +176,7 @@ class Group {
       for (let j = 1; j < this.n; j++) if (Math.abs(r[j]!) > Math.abs(r[c]!)) c = j;
       const by = r[c]!;
       if (Math.abs(by) <= flat) continue;
-      for (let j = 0; j <= this.n; j++) r[j]! /= by;
+      for (let j = 0; j <= this.n; j++) r[j]! *= 1 / by;
       out.push({ k, c, r });
     }
     return out;
@@ -202,13 +204,19 @@ class Group {
   }
   /** From near by onto `own`, and by least squares onto `more`, which where it goes may only touch. False when they do not all hold there. */
   settle(own: Kept[], more: Kept[], reach: number): boolean {
-    let best = Infinity, since = 0;
+    const offs: number[] = [];
     for (let i = 0; i < GOES; i++) {
       const worked = this.work(own), { n } = this, m = more.length;
       // Made 1 long again: near where a lock only touches it has next to no slope, and still says which way to go.
-      const rows = more.map((k) => { const r = this.slope(k, worked), long = Math.hypot(...r.subarray(0, n)); return long > NONE ? r.map((v) => v / long) : r; }), off = Math.hypot(...rows.map((r) => r[n]!), ...worked.map((w) => w.r[n]!));
-      if (worked.length < own.length || !(off < reach * 100)) return false;
-      if (off < best * 0.9) { best = off; since = 0; } else if (++since > 3) break;
+      const rows = more.map((k) => {
+        const r = this.slope(k, worked), long = Math.hypot(...r.subarray(0, n));
+        return r.map((v, j) => (long > NONE ? v / long : j < n ? 0 : v));
+      });
+      const off = Math.hypot(...rows.map((r) => r[n]!), ...worked.map((w) => w.r[n]!));
+      if (worked.length < own.length || !(off < reach * 100)) return false; // CAD: gone wild
+      if (off < NONE) break;
+      // The first goes may lead away before they lead in; after them, four goes that gain next to nothing are the end of it.
+      if (offs.push(off) > 2 * STALL && off > 0.9 * offs[i - STALL]!) break; // CAD: a tenth is the least worth another go
       const A = rows.map((a, p) => Float64Array.from({ length: m + 1 }, (_, q) => q === m ? a[n]! : sum(n, (j) => a[j]! * rows[q]![j]!) + (p === q ? off * off : 0)));
       const d = new Float64Array(n), y = solve(A);
       rows.forEach((r, p) => { for (let j = 0; j < n; j++) d[j]! += y[p]! * r[j]!; });
@@ -227,8 +235,8 @@ function solve(A: Float64Array[]): Float64Array {
     let c = 0, at = 0;
     left.forEach((r, i) => { for (let j = 0; j < m; j++) if (Math.abs(r[j]!) > Math.abs(left[at]![c]!)) { at = i; c = j; } });
     const [r] = left.splice(at, 1) as [Float64Array], by = r[c]!;
-    if (!(Math.abs(by) > most * 1e-15)) break;
-    for (let j = 0; j <= m; j++) r[j]! /= by;
+    if (!(Math.abs(by) > most * 1e-15)) break; // CAD: a double's rounding
+    for (let j = 0; j <= m; j++) r[j]! *= 1 / by;
     for (const o of left) { const b = o[c]!; if (b) for (let j = 0; j <= m; j++) o[j]! -= b * r[j]!; }
     rows.push({ r, c });
   }
@@ -236,67 +244,91 @@ function solve(A: Float64Array[]): Float64Array {
   return y;
 }
 
+/** Numbers from -1 to 1, the same ones every time, so the same sketch always gives the same answer (mulberry32). */
+function dice(): () => number {
+  let seed = 238; // CAD: any whole number
+  return () => { let t = seed = (seed + 0x6d2b79f5) | 0; t = Math.imul(t ^ (t >>> 15), 1 | t); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 31 - 1; }; // CAD: mulberry32
+}
+/** A random mix of every way the worked locks leave free. */
+const anyWay = (g: Group, worked: Worked[], random: () => number) => g.fill(Float64Array.from({ length: g.n }, random), worked, false);
+
+/**
+ * A tangle: locks of `own` that say something where the sketch stands, and `rest`, which say nothing new there and are broken a step away. They only touch,
+ * like a chain pulled straight, or the sketch can part two ways. What moves is what is found somewhere else near by with every lock held.
+ */
+function tangle(g: Group, own: Worked[], rest: Kept[], step: number, random: () => number): { gone: Set<number>; ways: number } {
+  const { us, x, n } = g, stood = us.map((u) => x[u]!), hold = own.map((w) => w.k), gone = new Set<number>();
+  const at = (place: number[]) => us.forEach((u, i) => { x[u] = place[i]!; });
+  /** Held `by` off along d, so that the way back to where it stood is shut. Near enough will do: how far off it is does not matter. */
+  const shut = (d: Float64Array, by: number): Kept => {
+    const long = Math.hypot(...d), e = d.map((v) => v / long), f = (y: X) => sum(n, (j) => e[j]! * y[us[j]!]!), goal = f(x) + by * long;
+    return { on: us, f, goal, was: goal, big: (NEAR * by * long) / HOLDS };
+  };
+  let ways = 0;
+  for (let i = 0; i < STARTS; i++) {
+    at(stood);
+    const d = anyWay(g, own, random), by = (2 * step) / longest(d), off = shut(d, by);
+    g.move(d, by);
+    if (!g.settle(hold, [...rest, off], 2 * step)) continue;
+    const found = us.map((u) => x[u]!), moved = found.map((v, j) => Math.abs(v - stood[j]!)), furthest = Math.max(...moved);
+    // What did not move is still, though a lock that only touches has no slope to say so.
+    const still = us.filter((_, j) => moved[j]! < GONE).map((u): Kept => ({ on: [u], f: (y) => y[u]!, goal: x[u]!, was: x[u]!, big: 1 }));
+    const now = g.work([...still, ...hold, ...rest], STEEP), free = most(Array.from({ length: 4 }, () => anyWay(g, now, random))); // CAD: four, as one may happen to be flat
+    us.forEach((u, j) => {
+      // A thing going down one side of a curve is only a little off, and as far as its slope there says. One that locks barely touch
+      // is a little off by rounding, and no slope says so.
+      const slope = free[j]! * furthest, curve = moved[j]! > SHARE * slope && moved[j]! < slope / SHARE;
+      if (gone.has(u) || moved[j]! < GONE || !(moved[j]! > FAR || curve)) return;
+      gone.add(u);
+      i = -1;
+    });
+    // How many ways: as many as it can be held off in at once.
+    for (let w = n - now.length; w > ways; w--) {
+      at(found);
+      const shuts = Array.from({ length: w }, () => { const e = anyWay(g, now, random); return shut(e, (SHARE * step) / Math.hypot(...e)); });
+      if (g.settle(hold, [...rest, ...shuts], step)) ways = w;
+    }
+  }
+  at(stood);
+  return { gone, ways: gone.size ? Math.max(ways, 1) : 0 };
+}
+
 /** What can still move, points first and then circles whose size can change, and in how many ways. The sketch given must be solved. */
 export function whatMoves(s: DrawnSketch): { dof: number; loose: string[] } {
-  const { x0, kept, at, room } = equations(s), x = x0.slice(), moves = new Set<number>();
-  let seed = 238, dof = 0;
-  // The same numbers every time, so the same sketch always gives the same answer.
-  const random = () => { let t = seed = (seed + 0x6d2b79f5) | 0; t = Math.imul(t ^ (t >>> 15), 1 | t); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 31 - 1; };
-  const back = (us: number[]) => { for (const u of us) x[u] = x0[u]!; };
-  const any = (g: Group, worked: Worked[]) => g.fill(Float64Array.from({ length: g.n }, random), worked, false);
-
+  const { x0, kept, at, room } = equations(s), x = x0.slice(), moves = new Set<number>(), random = dice();
+  let dof = 0;
   for (const { us, locks } of groups([...x0.keys()], kept)) {
-    const g = new Group(us, x);
+    const g = new Group(us, x), back = () => { for (const u of us) x[u] = x0[u]!; };
     // The solver stops where a lock is as good as kept, and one that only touches is as good as kept a good way off. So go right onto them.
     const sure = g.work(locks, SURE).map((w) => w.k);
     if (sure.length === g.n) continue;
     // A number typed to a few places can miss what the other locks say by a hair and still solve: then each keeps what it is now.
     for (const k of locks) { const now = k.f(x); if (Math.abs(k.goal - now) > HAIR * k.big) k.was = now; }
     if (g.settle(sure, locks.filter((k) => !sure.includes(k)), STEP)) for (const u of us) x0[u] = x[u]!;
-    else { back(us); for (const k of locks) k.was = k.f(x); }
+    else { back(); for (const k of locks) k.was = k.f(x); }
     const here = g.work(locks);
     if (here.length === g.n) continue;
+
+    // A step off in every way at once, and back onto the locks.
     const own = here.map((w) => w.k);
     let step = Math.min(STEP, ...us.map((u) => room[u]! * SHARE)), there: Worked[] | undefined;
     for (let i = 0; i < HALVES && !there; i++, step /= 2) {
-      const d = any(g, here);
-      back(us); g.move(d, step / longest(d));
-      there = g.onto(own, 10 * step);
+      const d = anyWay(g, here, random);
+      back(); g.move(d, step / longest(d));
+      there = g.onto(own, step / SHARE);
     }
-    if (!there) { back(us); there = here; }
-    const free = any(g, there), moving = us.filter((_, i) => Math.abs(free[i]!) > STILL);
+    if (!there) { back(); there = here; }
+    const free = anyWay(g, there, random), moving = us.filter((_, i) => Math.abs(free[i]!) > STILL);
     const more = new Set(locks.filter((k) => !own.includes(k) && Math.abs(g.slope(k, there)[g.n]!) > BROKEN));
-    back(us);
+    back();
     if (!more.size) { for (const u of moving) moves.add(u); dof += g.n - own.length; continue; }
-    // Some locks say nothing new where the sketch stands and are broken a step away: they only touch there, like a chain pulled
-    // straight, or the sketch can part two ways. What moves then is what is found somewhere else with every lock held.
+    // What does not move ties nothing together, so the tangle is only the part of the group that has the broken locks in it.
     for (const p of groups(moving, locks)) {
-      const t = new Group(p.us, x), stand = t.work(p.locks.filter((k) => own.includes(k))), hold = stand.map((w) => w.k), rest = p.locks.filter((k) => more.has(k) || (own.includes(k) && !hold.includes(k)));
-      if (!rest.length) { for (const u of p.us) moves.add(u); dof += t.n - hold.length; continue; }
-      const gone = new Set<number>(); let ways = 0;
-      /** Off by d along itself: held there, so that the way back to where it stood is shut. */
-      const shut = (d: Float64Array, by: number): Kept => { const f = (y: X) => sum(t.n, (j) => d[j]! * y[p.us[j]!]!); const goal = f(x) + by; return { on: p.us, f, goal, was: goal, big: 1 }; };
-      for (let i = 0; i < STARTS; i++) {
-        const d = any(t, stand), size = longest(d), long = Math.hypot(...d);
-        back(p.us);
-        const off = shut(d.map((v) => v / long), step * 2 * long / size);
-        t.move(d, step * 2 / size);
-        if (!t.settle(hold, [...rest, off], step * 2)) continue;
-        // A thing going down one side of a curve is only a little off, but no further than its slope there says. One the locks
-        // barely touch is a little off too, by rounding, with nothing in the slopes to hold it.
-        const found = p.us.map((u) => x[u]!), now = t.work([...hold, ...rest], STEEP), free = most([any(t, now), any(t, now), any(t, now), any(t, now)]);
-        const moved = p.us.map((u, j) => Math.abs(found[j]! - x0[u]!)), furthest = Math.max(...moved);
-        p.us.forEach((u, j) => { if (!gone.has(u) && (moved[j]! > FAR || (moved[j]! > GONE && moved[j]! / furthest > 0.1 * free[j]!))) { gone.add(u); i = -1; } });
-        // How many ways: as many as it can be held off in at once.
-        for (let w = t.n - now.length; w > ways; w--) {
-          p.us.forEach((u, j) => { x[u] = found[j]!; });
-          const shuts = Array.from({ length: w }, () => { const e = any(t, now), l = Math.hypot(...e); return shut(e.map((v) => v / l), step / 10); });
-          if (t.settle(hold, [...rest, ...shuts], step)) ways = w;
-        }
-      }
-      back(p.us);
+      const t = new Group(p.us, x), stand = t.work(p.locks.filter((k) => own.includes(k))), hold = stand.map((w) => w.k);
+      const rest = p.locks.filter((k) => more.has(k) || (own.includes(k) && !hold.includes(k)));
+      const { gone, ways } = rest.length ? tangle(t, stand, rest, step, random) : { gone: p.us, ways: t.n - hold.length };
       for (const u of gone) moves.add(u);
-      dof += gone.size ? Math.max(ways, 1) : 0;
+      dof += ways;
     }
   }
   const points = Object.keys(s.points).filter((id) => moves.has(at.get(id)!) || moves.has(at.get(id)! + 1));
