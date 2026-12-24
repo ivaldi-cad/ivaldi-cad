@@ -73,7 +73,7 @@ Rule numbers are from `standards/design-standards.md` (DS). LOG = `feedback/corr
 
 - **House doc:** `furniture-types/consoles-and-media.md` on top of case goods.
 - **Rules:** R40 (22" centre bay), R12 and R13 (mesh hatches, no handles), R3 note (hatch on a 2x1 rail), R56 (casters), R62 (cord holes, ask), R63 (lighting, ask), R57.
-- **Open conflicts:** the doc's "handle on mesh if double-framed" lines (44 to 45, 58) are dead (R13 settles it, never; Client Y is the named exception); hatch hinging (question 9); wall mounting plates are not on R57's list (Day wall console); the fireplace section has items marked "confirm" and its only Fusion build was deleted (question 10).
+- **Open conflicts:** the doc's "handle on mesh if double-framed" lines (44 to 45, 58) are dead (R13 settles it, never; Client Y is the named exception); hatch hinging (question 9); wall mounting plates are not on R57's list (one wall console); the fireplace section has items marked "confirm" and its only Fusion build was deleted (question 10).
 - **LOG:** 7 Nov walnut console (open middle bay, one angle frame sides; "locker" still unanswered); 8 Nov walnut console cut list (front-to-back ledgers 8 on 10; no magnet tabs where a shelf catches); 9 Nov Client Y media (mesh top row is hatches, never drawers; inset rebuilt); 10 Nov (hinges and hatches on 2x1, black pulls, black powder coat values); 16 Nov (inset-bay slide plate length); 18 to 19 Nov Client D (fit rules, mesh, 6 gussets); 3 Dec Client AD (fireplace consoles are their own type).
 
 ### 3. Bars
