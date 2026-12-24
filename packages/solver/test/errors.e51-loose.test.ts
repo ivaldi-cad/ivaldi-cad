@@ -2,8 +2,8 @@
 // is not named.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sketchTools as T, type DrawnSketch, type SketchLock } from "@gerarden-cad/core";
-import { solveSketch } from "../src/index.ts";
+import { Refusal, sketchTools as T, type DrawnSketch, type DrawnStep, type SketchLock } from "@gerarden-cad/core";
+import { checkSketchesSized, solveSketch } from "../src/index.ts";
 
 test("E51: with the right side's plumb lock taken off an 8 x 4 outline, both corners that can now move are shown loose", async () => {
   let s = T.rectangle(T.newSketch("Outline", "top", [0, 0, 0]), [0, 0], [8, 4]).sketch;
@@ -59,4 +59,59 @@ test("E51: a chain pulled straight is held between its ends, and swings with an 
 test("E51: links folded flat that can part two ways are loose", async () => {
   assert.deepEqual(await looseIn(sketch({ p1: [0, 0], p2: [4, 0], p3: [3, 0], p4: [7, 0] }, { l1: { line: ["p1", "p3"] }, l2: { line: ["p3", "p4"] }, l3: { line: ["p4", "p2"] } },
     { fixed: "p1" }, { fixed: "p2" }, { size: "l1", value: 3 }, { size: "l2", value: 4 }, { size: "l3", value: 3 })), ["p3", "p4"]);
+});
+
+// From the review of step 2.38: what is free was called held. A thing is held only when the locks prove it.
+
+/** A line `long` in long, level only as its length is its reach, with an arc of radius r standing on its end. */
+const lineAndArc = (long: number, r: number, ...more: SketchLock[]) => sketch({ p1: [0, 0], p2: [long, 0], p3: [long, r], p4: [long, 2 * r] }, { l1: { line: ["p1", "p2"] }, a1: { arc: ["p3", "p2", "p4"] } },
+  { across: ["p1", "p2"], value: long }, { size: "l1", value: long }, { distance: ["p3", "l1"], value: r }, { tangent: ["l1", "a1"] }, { distance: ["p3", "p1"], value: Math.hypot(long, r) }, ...more);
+
+test("E51: a line and an arc with nothing fixed slide two ways and the arc's end runs round: 3 to go, in 48 sizes, and no plate is made of it", async () => {
+  const wrong: string[] = [];
+  for (const long of [2, 4, 6, 8, 10, 12]) for (const r of [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]) {
+    const s = lineAndArc(long, r), { status, dof, loose } = await solveSketch(s);
+    if (status !== "solved" || dof !== 3 || loose.join() !== "p1,p2,p3,p4") wrong.push(`${long} x ${r}: ${status}, ${dof} to go, ${loose}`);
+    const plate = { kind: "plate", name: "Base", stock: "sheet 11ga", sketch: s.name } as DrawnStep;
+    await assert.rejects(checkSketchesSized([s, plate]), (e: unknown) => e instanceof Refusal && /not fully sized: 3 sizes to go/.test(e.message));
+  }
+  assert.deepEqual(wrong, []);
+  assert.deepEqual(await looseIn(lineAndArc(4, 1, { fixed: "p1" })), ["p4"]);
+  assert.deepEqual(await looseIn(lineAndArc(4, 1, { fixed: "p1" }, { across: ["p3", "p4"], value: 0 })), []);
+});
+
+test("E51: in a slot with three points fixed, the two that can only swing up together are loose", async () => {
+  const s = sketch({ p1: [0, 0], p2: [4, 0], p3: [4, 1], p4: [4, 2], p5: [0, 2], p6: [0, 1] }, { l1: { line: ["p1", "p2"] }, a1: { arc: ["p3", "p2", "p4"] }, l2: { line: ["p4", "p5"] }, a2: { arc: ["p6", "p5", "p1"] } },
+    { fixed: "p3" }, { fixed: "p5" }, { fixed: "p6" }, { size: "l2", value: 4 }, { distance: ["p2", "p4"], value: 2 }, { distance: ["p5", "p1"], value: 2 });
+  // Another place, worked out by hand: p4 a tenth of a turn's radian up on its 4 in, and p2 as far from p3 as p4 is and 2 in from p4.
+  const p4: [number, number] = [4 * Math.cos(0.1), 2 + 4 * Math.sin(0.1)], way = [p4[0] - 4, p4[1] - 1] as const, r = Math.hypot(...way), turn = -2 * Math.asin(1 / r);
+  const p2: [number, number] = [4 + way[0] * Math.cos(turn) - way[1] * Math.sin(turn), 1 + way[0] * Math.sin(turn) + way[1] * Math.cos(turn)];
+  const there = await solveSketch({ ...s, points: { ...s.points, p2, p4 } });
+  assert.equal(there.status, "solved");
+  for (const [id, p] of Object.entries({ p2, p4 })) assert.ok(Math.hypot(there.sketch.points[id]![0] - p[0], there.sketch.points[id]![1] - p[1]) < 1e-6, `every lock holds there too: ${id} is at ${there.sketch.points[id]}`);
+  assert.deepEqual(await looseIn(s), ["p2", "p4"]);
+});
+
+test("E51: a 4 x 2 rectangle with its height free is loose, drawn 300 ways out of true or squashed to next to nothing", async () => {
+  let seed = 238; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647 - 0.5;
+  const s = (high: number, by: number) => sketch({ p1: [by * rnd(), 2 - high + by * rnd()], p2: [4 + by * rnd(), 2 - high + by * rnd()], p3: [4, 2], p4: [0, 2] }, { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, l3: { line: ["p3", "p4"] }, l4: { line: ["p4", "p1"] } },
+    { fixed: "p3" }, { fixed: "p4" }, { parallel: ["l1", "l3"] }, { parallel: ["l2", "l4"] }, { equal: ["l2", "l4"] }, { square: ["l3", "l4"] });
+  let held = 0;
+  for (let i = 0; i < 300; i++) if ((await looseIn(s(2, 0.4))).join() !== "p1,p2") held++;
+  // Squashed, the solver may find no shape at all and say so.
+  for (const high of [0.01, 1e-3, 1e-4, 1e-5]) for (let i = 0; i < 25; i++) { const { status, loose } = await solveSketch(s(high, 0.1)); if (status === "solved" && loose.join() !== "p1,p2") held++; }
+  assert.equal(held, 0, "called held");
+});
+
+test("E51: links that hang on each other's swing all move, though the last moves by next to nothing at first", async () => {
+  // p2 swings over p1. p4 keeps level with it on a link from p3, so it goes across by the square of that; and p6 up by the square of p4's.
+  for (const long of [1, 8, 40, 240]) assert.deepEqual(await looseIn(sketch({ p1: [0, 0], p2: [0, long], p3: [3, long], p4: [3 + long, long], p5: [3 + long, long + 3], p6: [3 + long, 2 * long + 3] },
+    { l1: { line: ["p1", "p2"] }, l2: { line: ["p3", "p4"] }, l3: { line: ["p5", "p6"] } }, { fixed: "p1" }, { fixed: "p3" }, { fixed: "p5" }, { size: "l1", value: long }, { size: "l2", value: long }, { size: "l3", value: long },
+    { up: ["p2", "p4"], value: 0 }, { across: ["p4", "p6"], value: 0 })), ["p2", "p4", "p6"], `${long} long`);
+});
+
+test("E51: an arc that runs on from a fixed line has its centre held square to the line's end", async () => {
+  const s = (...more: SketchLock[]) => sketch({ p1: [0, 0], p2: [4, 0], p3: [4, 1], p4: [5, 1] }, { l1: { line: ["p1", "p2"] }, a1: { arc: ["p3", "p2", "p4"] } }, { fixed: "p1" }, { fixed: "p2" }, { size: "a1", value: 1 }, ...more);
+  assert.deepEqual(await looseIn(s({ tangent: ["l1", "a1"] })), ["p4"]);
+  assert.deepEqual(await looseIn(s()), ["p3", "p4"]);
 });

@@ -105,8 +105,12 @@ function equations(s: DrawnSketch) {
   return { x0: Float64Array.from(x0), kept, at, room };
 }
 
-/** A slope flatter than this says nothing the other locks have not said; one this steep is safe to stand on, wherever the engine left the sketch. */
-const FLAT = 1e-6, SURE = 1e-3; // CAD: how much a lock changes for each inch moved
+/**
+ * How much a lock changes for each inch moved. Flatter than FLAT it says nothing the other locks have not said. When every way has a lock steeper than SURE,
+ * the sketch is held, wherever the engine left it. When not, the engine may stand 0.001 in off, and a slope it finds there may be none at the right place:
+ * then only one steeper than CLEAR counts, and a lock between FLAT and CLEAR proves nothing either way.
+ */
+const FLAT = 1e-6, SURE = 1e-3, CLEAR = 1e-2; // CAD: inches for an inch
 /** Beside a move of one inch, less than this is none. */
 const STILL = 1e-9; // CAD: inches
 /** The most of the shortest line or radius there that settling may go. */
@@ -116,7 +120,7 @@ const THIN = 1e-3, PLAIN = 4; // CAD: inches, and a count
 /** How far a solved lock may be from its number, and the farthest settling may go. */
 const HAIR = 5e-5, NEAR = 1e-3; // CAD: inches
 /** Settling: the goes it gets, how many of them may gain next to nothing before it stops, and what is as good as nothing left. */
-const GOES = 60, STALL = 4, NONE = 1e-15; // CAD: two counts, and inches
+const GOES = 60, STALL = 4, NONE = 1e-15; // CAD: two counts, and a share of the farthest number
 /** A lock that bends away less than this does not hold by bending. */
 const BENT = 1e-4; // CAD: inches off for each inch moved, squared
 
@@ -201,19 +205,22 @@ class Group {
    * one by one, and `more`, which may only touch, by least squares. Says how far off it still is; Infinity when that place is not where the sketch stands.
    */
   settle(own: Kept[], more: Kept[], reach: number): number {
-    const { n } = this, m = more.length, from = this.us.map((u) => this.x[u]!), offs: number[] = [];
+    const { n } = this, from = this.us.map((u) => this.x[u]!), offs: number[] = [], none = NONE * Math.max(...own.map((k) => k.big), ...more.map((k) => k.big));
     for (let i = 0; i < GOES; i++) {
       const worked = this.work(own);
-      // Made 1 long again: near where a lock only touches it has next to no slope, and still says which way to go.
-      const rows = more.map((k) => {
-        const r = this.slope(k, worked), long = Math.hypot(...r.subarray(0, n));
-        return r.map((v, j) => (long > NONE ? v / long : j < n ? 0 : v));
-      });
-      const off = Math.hypot(...rows.map((r) => r[n]!), ...worked.map((w) => w.r[n]!));
+      // Made 1 long again: near where a lock only touches it has next to no slope, and still says which way to go. One kept to the last digit says nothing more.
+      const rows = more.flatMap((k) => {
+        const r = this.slope(k, worked), long = Math.sqrt(sum(n, (j) => r[j]! * r[j]!));
+        return Math.abs(r[n]!) < none || !(long > NONE) ? [] : [r.map((v) => v / long)];
+      }), m = rows.length, left = [...rows, ...worked.map((w) => w.r)].map((r) => Math.abs(r[n]!)), off = Math.hypot(...left);
       if (worked.length < own.length || this.us.some((u, j) => !(Math.abs(this.x[u]! - from[j]!) < reach))) return Infinity;
       // The first goes may lead away before they lead in; after them, four goes that gain next to nothing are the end of it.
-      if (off < NONE || (offs.push(off) > 2 * STALL && off > 0.9 * offs[i - STALL]!)) break; // CAD: a tenth is the least worth another go
-      const A = rows.map((a, p) => Float64Array.from({ length: m + 1 }, (_, q) => q === m ? a[n]! : sum(n, (j) => a[j]! * rows[q]![j]!) + (p === q ? off * off : 0)));
+      if (left.every((v) => v < none) || (offs.push(off) > 2 * STALL && off > 0.9 * offs[i - STALL]!)) break; // CAD: a tenth is the least worth another go
+      const A = rows.map((r) => { const a = new Float64Array(m + 1); a[m] = r[n]!; return a; });
+      const has: number[][] = Array.from({ length: n }, () => []);
+      rows.forEach((r, p) => { for (let j = 0; j < n; j++) if (r[j]) has[j]!.push(p); });
+      has.forEach((ps, j) => { for (const p of ps) for (const q of ps) A[p]![q]! += rows[p]![j]! * rows[q]![j]!; });
+      A.forEach((a, p) => { a[p]! += off * off; });
       const d = new Float64Array(n), y = solve(A);
       rows.forEach((r, p) => { for (let j = 0; j < n; j++) d[j]! += y[p]! * r[j]!; });
       this.move(this.fill(d, worked, true));
@@ -223,13 +230,13 @@ class Group {
   }
 
   /**
-   * The locks worked right down: `own`, each with no other's settled unknown in it, and `spare`, what the others are when the slopes of `own` are taken out.
-   * No slope is left in those, only bends. `made` is how much of each lock is in one.
+   * The locks worked right down: `own`, each with no other's settled unknown in it, and `spare`, the others with the slopes of `own` taken out, where no slope
+   * is left then, only bends. `made` is how much of each lock is in one.
    */
   private split(locks: Kept[], flat: number) {
-    const { n } = this, own = this.work(locks, flat, locks), taken = new Set(own.map((w) => w.k));
+    const { n } = this, own = this.work(locks, CLEAR, locks), taken = new Set(own.map((w) => w.k));
     own.forEach((w, i) => { for (const o of own.slice(0, i)) { const by = o.r[w.c]!; if (by) for (let j = 0; j < w.r.length; j++) o.r[j]! -= by * w.r[j]!; } });
-    const spare = () => locks.filter((k) => !taken.has(k)).map((k) => ({ made: this.slope(k, own, locks).subarray(n + 1) }));
+    const spare = () => locks.filter((k) => !taken.has(k)).map((k) => this.slope(k, own, locks)).filter((r) => longest(r.subarray(0, n)) <= flat).map((r) => ({ made: r.subarray(n + 1) }));
     return { own: own.map(({ k, c, r }) => ({ k, c, r, made: r.subarray(n + 1) })), spare };
   }
   /**
@@ -354,7 +361,7 @@ export function whatMoves(s: DrawnSketch): { dof: number; loose: string[]; touch
     }
     // The rest is asked piece by piece, as what does not move ties nothing together.
     for (const p of groups([...moving], locks)) {
-      const t = new Group(p.us, x0), slopes = t.n - t.work(p.locks, flat).length, ways = flat < SURE ? t.ways(p.locks, flat) : slopes;
+      const t = new Group(p.us, x0), slopes = t.n - t.work(p.locks, CLEAR).length, ways = flat < SURE ? t.ways(p.locks, flat) : slopes;
       touch ||= ways < slopes;
       if (ways) for (const u of p.us) moves.add(u);
       dof += ways;
