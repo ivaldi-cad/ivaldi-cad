@@ -2,7 +2,7 @@
 
 14 Dec 2026. Worklist item A15 (Dave, 13 Dec: "find the pain points and fix them. Feel intuitive."). Dave's goal, 14 Dec: the next generation of CAD, models and shop drawings at lightning speed, many online projects served, the best screen to use, anything can be made, "like Fusion but better", everything people hate about SolidWorks solved, the best parts of every program taken.
 
-How to use this page: lanes take the highest unblocked row in section 2 that is on the v1 line (see `docs/V1.md`) and place the work in the worklist step shown. No row needs Dave unless its last column says so.
+How to use this page: it is evidence, not a queue. `PLAN.md` is the only file that sets the order of work (24 Dec 2026). The new screens (S1) answer it. "Look A" below means the old screen, which Dave replaced on 24 Dec 2026.
 
 ## Where this is going (Dave, 14 Dec 2026)
 
@@ -47,7 +47,7 @@ Rank = impact first, then the smaller effort; licensing and lock-in (L1, L2) com
 | 7 | **Cloud first, offline, slow cloud exports** (see also L1 and L2) (Fusion; vendor claim for Onshape) | Local files in an open format; works offline in the Windows .exe; nothing needs an account to open, save or export; a written promise that bought features are not removed | 5 | S | Y | V1 item 9, H3 | .exe and Pages preview open; write the promise in `docs/` |
 | 8 | **Sheet metal is thin**: one K factor, no bend table, one flat per part (Fusion, FreeCAD) | Bend table per material and thickness; flat pattern live beside the folded part; every flat of a design at once; bend lines and direction on the laser DXF | 5 | L | Y | F1 to F5 | blocked on Kyle's numbers (F1); say so to Dave once, not each day |
 | 9 | **The drawing is a second job** (Shapr3D, FreeCAD TechDraw) | Shop drawing set, cut list, saw list and laser DXF come from the model, fractions to 1/16. Next: a broken view for long members, more types | 5 | M | Y | A9, B5 | done for every type but the platform bed |
-| 10 | **Hard to learn, too many buttons** (FreeCAD top complaint) | Look A: icon tool strip, one size tool that guesses, type sizes while drawing, a search box for any command (press the spacebar), keyboard reaches everything, plain words | 5 | L | Y | H0, D4 | in progress |
+| 10 | **Hard to learn, too many buttons** (FreeCAD top complaint) | The new screen (S1): tools appear when needed, one size tool that guesses, type sizes while drawing, a search box for any command (press the spacebar), keyboard reaches everything, plain words | 5 | L | Y | H0, D4 | in progress |
 | 11 | **Version history is clutter with no reason attached** (CHI paper: 47 and 17 threads) | The history is the timeline, not save snapshots; a named version takes a short note ("why"); the design file is text so two versions can be compared line by line and by geometry | 4 | M | Y for the text file and diff; N for named versions | D6, I2 | open |
 | 12 | **Version and update mismatch with partners** (SolidWorks service packs; Onshape's loved point) | Browser and Pages preview mean no install; the design file is versioned and old files migrate forward with a test per old version | 4 | S | Y | V1 item 9, core schema | open: add the "every old file still opens" test |
 | 13 | **Rules live in people's heads**: wrong parts reach the laser | The house rule set checks every design live with sources and dates; a second shop loads its own. Nobody else has this | 5 | done | Y | RS1, RS2 | RS2 done; RS1 waits on Dave |
@@ -66,14 +66,14 @@ Rank = impact first, then the smaller effort; licensing and lock-in (L1, L2) com
 | --- | --- | --- | --- |
 | Fusion | The timeline: edit an early step, the rest rebuilds | Same, plus plain-words failures and roll back marker (row 1, 6) | D6 |
 | Onshape | Nothing to install or update; partners always match; fast bug fixes | Pages preview and a `.exe` that updates itself with the file migration test (row 12) | V1 item 9 |
-| SolidWorks | The interface people know; the intersect tool | Keep the tool list familiar in look A; intersect is in E2 combine | H0, E2 |
+| SolidWorks | The interface people know; the intersect tool | Keep the tool names familiar in the new screen; intersect is in E2 combine | H0, E2 |
 | Shapr3D (summary only) | Fast concept shaping by touch | Tablet view first, touch sketch after v1 (row 21) | H1 |
 | SolveSpace, FreeCAD 1.0 | Loose points shown, maths in size boxes, typed sizes while drawing | Rows 4 and 10 | D3 to D5 |
 | Plasticity, Rhino (product knowledge, unchecked) | Very quick direct editing of shapes; commands you type | Push and pull of faces after E2; the command search box (row 10) | E-step add later; H0 |
 
 Nothing here is copied from a GPL program. Ideas only, and code only where `CLAUDE.md` and `docs/V1.md` allow.
 
-## 4. The first ten lane tasks (take them in this order)
+## 4. The first ten tasks as seen on 14 Dec 2026 (history, not the order of work)
 
 1. Crash and autosave test, then the fix if it fails (row 2). Plain files, no Dave.
 2. Every old design file still opens (row 12). A test per file version.

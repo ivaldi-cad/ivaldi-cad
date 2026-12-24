@@ -1,3 +1,5 @@
+> **History, not a plan. Do not work from this page.** `PLAN.md` is the only file that sets the order of work (Dave, 24 Dec 2026). The screen described here (look A, Workshop, the ribbon) is replaced and is not the target.
+
 # Lane B: Sketch, then sheet metal screen
 
 Status file for this lane (15 Dec 2026, from the V1 plan). Only this lane writes here; the coordinator reads it and keeps `STATUS.md` and `docs/WORKLIST.md`.
