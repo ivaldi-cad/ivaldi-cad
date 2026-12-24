@@ -1,0 +1,382 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Combine cut and intersect",
+  "version": "v1",
+  "qty": 1,
+  "template": "blank@1",
+  "params": {},
+  "overrides": [],
+  "drawn": [
+    {
+      "kind": "sketch",
+      "name": "Base sketch",
+      "plane": "front",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "points": {
+        "p1": [
+          0,
+          0
+        ],
+        "p2": [
+          6,
+          0
+        ],
+        "p3": [
+          6,
+          4
+        ],
+        "p4": [
+          0,
+          4
+        ]
+      },
+      "items": {
+        "l1": {
+          "line": [
+            "p1",
+            "p2"
+          ]
+        },
+        "l2": {
+          "line": [
+            "p2",
+            "p3"
+          ]
+        },
+        "l3": {
+          "line": [
+            "p3",
+            "p4"
+          ]
+        },
+        "l4": {
+          "line": [
+            "p4",
+            "p1"
+          ]
+        }
+      },
+      "locks": {
+        "k1": {
+          "horizontal": "l1"
+        },
+        "k2": {
+          "vertical": "l2"
+        },
+        "k3": {
+          "horizontal": "l3"
+        },
+        "k4": {
+          "vertical": "l4"
+        },
+        "k5": {
+          "fixed": "p1"
+        },
+        "k6": {
+          "size": "l1",
+          "value": 6
+        },
+        "k7": {
+          "size": "l2",
+          "value": 4
+        }
+      }
+    },
+    {
+      "kind": "extrude",
+      "name": "Block",
+      "sketch": "Base sketch",
+      "distance": 2
+    },
+    {
+      "kind": "sketch",
+      "name": "Tool sketch",
+      "plane": "front",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "points": {
+        "p1": [
+          4,
+          1
+        ],
+        "p2": [
+          9,
+          1
+        ],
+        "p3": [
+          9,
+          3
+        ],
+        "p4": [
+          4,
+          3
+        ]
+      },
+      "items": {
+        "l1": {
+          "line": [
+            "p1",
+            "p2"
+          ]
+        },
+        "l2": {
+          "line": [
+            "p2",
+            "p3"
+          ]
+        },
+        "l3": {
+          "line": [
+            "p3",
+            "p4"
+          ]
+        },
+        "l4": {
+          "line": [
+            "p4",
+            "p1"
+          ]
+        }
+      },
+      "locks": {
+        "k1": {
+          "horizontal": "l1"
+        },
+        "k2": {
+          "vertical": "l2"
+        },
+        "k3": {
+          "horizontal": "l3"
+        },
+        "k4": {
+          "vertical": "l4"
+        },
+        "k5": {
+          "fixed": "p1"
+        },
+        "k6": {
+          "size": "l1",
+          "value": 5
+        },
+        "k7": {
+          "size": "l2",
+          "value": 2
+        }
+      }
+    },
+    {
+      "kind": "extrude",
+      "name": "Arm",
+      "sketch": "Tool sketch",
+      "distance": 2
+    },
+    {
+      "kind": "combine",
+      "name": "Cut out",
+      "into": "Block",
+      "tool": "Arm",
+      "op": "cut"
+    },
+    {
+      "kind": "sketch",
+      "name": "Next sketch",
+      "plane": "front",
+      "at": [
+        20,
+        0,
+        0
+      ],
+      "points": {
+        "p1": [
+          0,
+          0
+        ],
+        "p2": [
+          6,
+          0
+        ],
+        "p3": [
+          6,
+          4
+        ],
+        "p4": [
+          0,
+          4
+        ]
+      },
+      "items": {
+        "l1": {
+          "line": [
+            "p1",
+            "p2"
+          ]
+        },
+        "l2": {
+          "line": [
+            "p2",
+            "p3"
+          ]
+        },
+        "l3": {
+          "line": [
+            "p3",
+            "p4"
+          ]
+        },
+        "l4": {
+          "line": [
+            "p4",
+            "p1"
+          ]
+        }
+      },
+      "locks": {
+        "k1": {
+          "horizontal": "l1"
+        },
+        "k2": {
+          "vertical": "l2"
+        },
+        "k3": {
+          "horizontal": "l3"
+        },
+        "k4": {
+          "vertical": "l4"
+        },
+        "k5": {
+          "fixed": "p1"
+        },
+        "k6": {
+          "size": "l1",
+          "value": 6
+        },
+        "k7": {
+          "size": "l2",
+          "value": 4
+        }
+      }
+    },
+    {
+      "kind": "extrude",
+      "name": "Slab",
+      "sketch": "Next sketch",
+      "distance": 2
+    },
+    {
+      "kind": "sketch",
+      "name": "Pin sketch",
+      "plane": "front",
+      "at": [
+        22,
+        0,
+        2
+      ],
+      "points": {
+        "p1": [
+          0,
+          -4
+        ],
+        "p2": [
+          1,
+          -4
+        ],
+        "p3": [
+          1,
+          4
+        ],
+        "p4": [
+          0,
+          4
+        ]
+      },
+      "items": {
+        "l1": {
+          "line": [
+            "p1",
+            "p2"
+          ]
+        },
+        "l2": {
+          "line": [
+            "p2",
+            "p3"
+          ]
+        },
+        "l3": {
+          "line": [
+            "p3",
+            "p4"
+          ]
+        },
+        "l4": {
+          "line": [
+            "p4",
+            "p1"
+          ]
+        }
+      },
+      "locks": {
+        "k1": {
+          "horizontal": "l1"
+        },
+        "k2": {
+          "vertical": "l2"
+        },
+        "k3": {
+          "horizontal": "l3"
+        },
+        "k4": {
+          "vertical": "l4"
+        },
+        "k5": {
+          "fixed": "p1"
+        },
+        "k6": {
+          "size": "l1",
+          "value": 1
+        },
+        "k7": {
+          "size": "l2",
+          "value": 8
+        }
+      }
+    },
+    {
+      "kind": "revolve",
+      "name": "Pin",
+      "sketch": "Pin sketch",
+      "axis": "y"
+    },
+    {
+      "kind": "combine",
+      "name": "Shared",
+      "into": "Slab",
+      "tool": "Pin",
+      "op": "intersect"
+    },
+    {
+      "kind": "member",
+      "name": "Rail",
+      "stock": "tube 1x1 16ga",
+      "from": [
+        0,
+        30,
+        10
+      ],
+      "to": [
+        24,
+        30,
+        10
+      ]
+    }
+  ]
+}

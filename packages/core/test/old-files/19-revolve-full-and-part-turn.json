@@ -1,0 +1,271 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Revolve full and part turn",
+  "version": "v1",
+  "qty": 1,
+  "template": "blank@1",
+  "params": {},
+  "overrides": [],
+  "drawn": [
+    {
+      "kind": "sketch",
+      "name": "Ring sketch",
+      "plane": "front",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "points": {
+        "p1": [
+          2,
+          0
+        ],
+        "p2": [
+          3,
+          0
+        ],
+        "p3": [
+          3,
+          1
+        ],
+        "p4": [
+          2,
+          1
+        ]
+      },
+      "items": {
+        "l1": {
+          "line": [
+            "p1",
+            "p2"
+          ]
+        },
+        "l2": {
+          "line": [
+            "p2",
+            "p3"
+          ]
+        },
+        "l3": {
+          "line": [
+            "p3",
+            "p4"
+          ]
+        },
+        "l4": {
+          "line": [
+            "p4",
+            "p1"
+          ]
+        }
+      },
+      "locks": {
+        "k1": {
+          "horizontal": "l1"
+        },
+        "k2": {
+          "vertical": "l2"
+        },
+        "k3": {
+          "horizontal": "l3"
+        },
+        "k4": {
+          "vertical": "l4"
+        },
+        "k5": {
+          "fixed": "p1"
+        },
+        "k6": {
+          "size": "l1",
+          "value": 1
+        },
+        "k7": {
+          "size": "l2",
+          "value": 1
+        }
+      }
+    },
+    {
+      "kind": "revolve",
+      "name": "Ring",
+      "sketch": "Ring sketch",
+      "axis": "y"
+    },
+    {
+      "kind": "sketch",
+      "name": "Wedge sketch",
+      "plane": "front",
+      "at": [
+        20,
+        0,
+        0
+      ],
+      "points": {
+        "p1": [
+          1,
+          1
+        ],
+        "p2": [
+          3,
+          1
+        ],
+        "p3": [
+          3,
+          4
+        ],
+        "p4": [
+          1,
+          4
+        ]
+      },
+      "items": {
+        "l1": {
+          "line": [
+            "p1",
+            "p2"
+          ]
+        },
+        "l2": {
+          "line": [
+            "p2",
+            "p3"
+          ]
+        },
+        "l3": {
+          "line": [
+            "p3",
+            "p4"
+          ]
+        },
+        "l4": {
+          "line": [
+            "p4",
+            "p1"
+          ]
+        }
+      },
+      "locks": {
+        "k1": {
+          "horizontal": "l1"
+        },
+        "k2": {
+          "vertical": "l2"
+        },
+        "k3": {
+          "horizontal": "l3"
+        },
+        "k4": {
+          "vertical": "l4"
+        },
+        "k5": {
+          "fixed": "p1"
+        },
+        "k6": {
+          "size": "l1",
+          "value": 2
+        },
+        "k7": {
+          "size": "l2",
+          "value": 3
+        }
+      }
+    },
+    {
+      "kind": "revolve",
+      "name": "Wedge",
+      "sketch": "Wedge sketch",
+      "axis": "x",
+      "angle": 90
+    },
+    {
+      "kind": "sketch",
+      "name": "Groove sketch",
+      "plane": "front",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "points": {
+        "p1": [
+          2.75,
+          0.25
+        ],
+        "p2": [
+          3,
+          0.25
+        ],
+        "p3": [
+          3,
+          0.75
+        ],
+        "p4": [
+          2.75,
+          0.75
+        ]
+      },
+      "items": {
+        "l1": {
+          "line": [
+            "p1",
+            "p2"
+          ]
+        },
+        "l2": {
+          "line": [
+            "p2",
+            "p3"
+          ]
+        },
+        "l3": {
+          "line": [
+            "p3",
+            "p4"
+          ]
+        },
+        "l4": {
+          "line": [
+            "p4",
+            "p1"
+          ]
+        }
+      },
+      "locks": {
+        "k1": {
+          "horizontal": "l1"
+        },
+        "k2": {
+          "vertical": "l2"
+        },
+        "k3": {
+          "horizontal": "l3"
+        },
+        "k4": {
+          "vertical": "l4"
+        },
+        "k5": {
+          "fixed": "p1"
+        },
+        "k6": {
+          "size": "l1",
+          "value": 0.25
+        },
+        "k7": {
+          "size": "l2",
+          "value": 0.5
+        }
+      }
+    },
+    {
+      "kind": "revolve",
+      "name": "Groove",
+      "sketch": "Groove sketch",
+      "axis": "y",
+      "op": "cut",
+      "into": "Ring"
+    }
+  ]
+}

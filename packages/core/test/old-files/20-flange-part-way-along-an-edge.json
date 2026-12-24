@@ -1,0 +1,46 @@
+{
+  "schema": "gerarden-cad/design@1",
+  "customer": "Synthetic fixture",
+  "job": "Old file",
+  "item": "Flange part way along an edge",
+  "version": "v1",
+  "qty": 1,
+  "template": "blank@1",
+  "params": {},
+  "overrides": [],
+  "drawn": [
+    {
+      "kind": "plate",
+      "name": "Base",
+      "stock": "sheet 16ga",
+      "plane": "front",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "w": 12,
+      "h": 6
+    },
+    {
+      "kind": "flange",
+      "name": "Lower bend",
+      "plate": "Base",
+      "edge": "bottom",
+      "height": 1.5,
+      "angle": 90,
+      "way": "up",
+      "from": 2,
+      "to": 3
+    },
+    {
+      "kind": "flange",
+      "name": "Side bend",
+      "plate": "Base",
+      "edge": "right",
+      "height": 2,
+      "angle": 45,
+      "way": "down"
+    }
+  ]
+}
