@@ -118,7 +118,7 @@ interface Other { id: string; name: string; board: boolean; box: readonly number
 function others(parts: readonly Part[]): Other[] {
   return parts.flatMap((p): Other[] => {
     const { id, name } = p;
-    // shortcut: a bought item is the box or boxes the checks know it by, a bolt as well; upgrade when a solid has a hole for one.
+    // shortcut: a bought item is the box or boxes the checks know it by, a bolt as well; upgrade when a solid has a hole for one (step 2.33).
     if (p.shape === "item") return (p.bodies ?? []).map(({ box }) => ({ id, name, board: false, box, bodies: [{ key: `box ${box.join()}`, make: () => boxShape(box) }] }));
     const { id: _i, name: _n, where: _w, role: _r, assembly: _a, finish: _f, color: _c, ...shape } = p, key = JSON.stringify(shape);
     // A folded plate reaches past the flat one its own box is of, by no more than its tallest flange and its own thickness.
