@@ -4,12 +4,12 @@ import { useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { store } from "../store.ts";
 import type { Ctx, Tab } from "../state.tsx";
 
-const KEY = "ivaldi.screen", ASK = "screen";
+const ASK = "screen";
 /** Where a tool still lives in the old screen: the side panel's tab to open, and the button to press, by selector or by its word there. */
 export interface OldPlace { tab?: Tab; press?: string; word?: string }
 
 /** The address decides for the page it is typed in; with nothing there, what was chosen last; new only when it says so. */
-const isNew = () => (new URLSearchParams(location.search).get(ASK) ?? store(KEY)) === "new";
+const isNew = () => (new URLSearchParams(location.search).get(ASK) ?? store("ivaldi.screen")) === "new";
 
 export function useSwitch(c: Ctx) {
   const [next, setNext] = useState(isNew);
@@ -20,7 +20,7 @@ export function useSwitch(c: Ctx) {
   const show = (to: boolean) => { setNext(to); if (!to) setMadeOld(true); };
   /** Change screens: kept for next time, and the browser's Back button goes back to the other one. */
   const go = (to: "new" | "old", at?: OldPlace) => {
-    setLost(store(KEY, to) !== to);
+    setLost(store("ivaldi.screen", to) !== to);
     const url = new URL(location.href);
     url.searchParams.set(ASK, to);
     history.pushState(null, "", url);

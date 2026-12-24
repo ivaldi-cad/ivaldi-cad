@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import type { Page } from "playwright";
 import { box, built, errors, near, open, openDesign, openFile, pane, person, plate, SIZES, tidy, url, use } from "./next.page.ts";
 
+const { testPage, TEST_STYLE } = await import(new URL("../../desktop/copies.mjs", import.meta.url).href) as { testPage: (html: string) => string; TEST_STYLE: string };
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
 const isNew = (p: Page) => p.locator(".app.next").count().then((n) => n > 0);
 const tryNew = (p: Page) => p.getByRole("button", { name: "Try the new screen" });
@@ -33,6 +34,24 @@ test("the old screen is the one that opens, the address opens the new one, and w
   await p.goto(`${url}?screen=old`);
   await built(p);
   assert.equal(await isNew(p), false, "and ?screen=old opens the old one all the same");
+  await who.close();
+});
+
+test("in the test copy its red strip stays in sight under the new screen, and covers none of it", async () => {
+  const who = await person();
+  // The page and its style as the test copy's installer changes them (packages/desktop/package-installer.mjs).
+  await who.route((u) => u.pathname === "/", async (r) => r.fulfill({ contentType: "text/html", body: testPage(await (await r.fetch()).text()) }));
+  await who.route("**/style.css", async (r) => r.fulfill({ contentType: "text/css", body: await (await r.fetch()).text() + TEST_STYLE }));
+  const p = await open(who), look = () => p.evaluate(() => { const e = document.querySelector("#test-copy")!, s = getComputedStyle(e), r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height, s.backgroundColor, s.color, s.font, s.textAlign]; });
+  const strip = await box(p, "#test-copy"), line = await box(p, ".nx .rule"), view = await box(p, ".view canvas");
+  assert.deepEqual([strip.y, strip.height], [SIZES[0]!.height - 26, 26], "the strip is at the bottom of the window");
+  assert.equal(await p.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id, { x: 683, y: strip.y + 13 }), "test-copy", "with nothing over it");
+  assert.equal(view.y + view.height, strip.y, "the view ends where it starts");
+  assert.ok(line.y + line.height <= strip.y, "and so does the timeline");
+  const here = await look();
+  await use(p, "oldscreen");
+  await p.locator(".app:not(.next)").waitFor();
+  assert.deepEqual(here, await look(), "and it looks as it does under the old screen");
   await who.close();
 });
 

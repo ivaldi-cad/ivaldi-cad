@@ -38,7 +38,7 @@ try {
   const [major, minor] = process.versions.node.split(".").map(Number);
   if (major < 22 || (major === 22 && minor < 18)) throw new Error("Install Node.js 22.18 or newer from nodejs.org.");
   if (packaged) {
-    for (const file of ["index.html", "app.js", "style.css", "favicon.svg", "worker.js"]) {
+    for (const file of ["index.html", "app.js", "app.css", "style.css", "favicon.svg", "worker.js"]) {
       if (!fs.existsSync(path.join(ROOT, "packages/app/dist", file))) {
         throw new Error(installed ? "The installed app is incomplete. Run Ivaldi CAD Setup again." : "The offline package is incomplete. Extract the whole ZIP again.");
       }
