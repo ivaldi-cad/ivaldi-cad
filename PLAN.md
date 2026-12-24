@@ -44,7 +44,7 @@ The false green goes first. Then two builders work side by side on separate file
 | 9 | 2.8d | Solids | Solids in the shop files | Every file carries the solid or says in plain words that it cannot |
 | 10 | P5 | Pilot | Send a request | Our side gets the design file, cut list and shop files; nothing leaves this server |
 
-After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), a small AI trial (AI7), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4), sketch on the 3D model (2.9), the shop rules window (AI4), the AI panel (AI5) and second opinion (AI6), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1.
+After these: the pilot end to end (P6), platform bed drawings (5.3), plates, members and solid tools by command (2.10, 2.8e), a small AI trial (AI7), the AI connector for every AI (AI1), shop rule files (AI3), the new screen (S2 to S4) with the design library in it (L1 to L3), sketch on the 3D model (2.9), the shop rules window (AI4), the AI panel (AI5) and second opinion (AI6), retire the old screen (S5), speed limits (2.11), the rest of the endpoint (2.12), then 2.3, 2.4, 2.7, 2.6, sheet metal and version 1.
 
 ## On hold
 
@@ -53,7 +53,7 @@ After these: the pilot end to end (P6), platform bed drawings (5.3), plates, mem
 - **The screen half of 2.3, 2.4, 2.7, 3.1, 3.2 and 4.2** waits for the new screen.
 - **Nothing of the new screen is built** before Dave picks (S2). The same goes for the pilot's pages (P4) and his pick from P1.
 - **Hosting, a web address, payments, prices and going live** for the pilot each wait for Dave (decision E). It comes to him when P6 works, with the cost first.
-- **The AI panel (AI5)** waits for the terms page (AI2), the new screen, and Dave's yes on any account, key or spending.
+- **The AI panel (AI5)** waits for the new screen, the companies' written answers (AI2 is read), and Dave's yes on any account, key or spending.
 
 ---
 
@@ -75,7 +75,7 @@ These sections say which steps belong to which product. They do not set the orde
 Installs on the computer, works offline, and is better than Fusion and SolidWorks for furniture and sheet metal. It works in Fusion's order and habits: sketch on a face, size it, extrude, edit from the timeline. The look, icons and names are ours.
 
 - **Works today:** templates, plates, members, locks and sizes, the timeline, extrude, revolve and hole, house checks, drawings, laser files, STEP and renders, from the double-click launcher.
-- **Steps:** 2.1 to 2.9, S1 to S5, 3.1 to 3.3, 4.1 to 4.5, 5.1 to 5.8, 6.1 to 6.4, 7.1, 7.2, 8.1.
+- **Steps:** 2.1 to 2.9, S1 to S5, L1 to L4, 3.1 to 3.3, 4.1 to 4.5, 5.1 to 5.8, 6.1 to 6.4, 7.1, 7.2, 8.1.
 - **Finish line:** every tool on `docs/fusion-parity.md` is on screen with a test, and on five real kinds of shop part Ivaldi takes no more clicks and no more minutes than Fusion to finished shop files (step 4.5).
 
 ### Browser: the light version
@@ -202,7 +202,8 @@ A main strength next to the four products, not a late extra. It does not jump ah
 - Ivaldi shows what a design sends to an AI. Customer names and prices stay out unless the person turns that on.
 - **Ivaldi builds no AI login of its own.** Connect starts the company's own unmodified program (Claude Code, Codex, Antigravity) on the person's computer and opens that company's own sign-in page, the way a shop checkout opens Plaid. The company's program keeps the login. Ivaldi never sees, stores or passes on a password or token.
 - **Plumbing, chosen by Dave:** Agent Client Protocol (Apache 2.0) and its registry, made for putting an outside AI inside another program. The AI then drives Ivaldi through our own connector. **Fallback:** the company's program in a small built-in terminal, with xterm.js (MIT). Licence, upkeep and security are checked before anything is added.
-- **Connect is not a fixed list of three.** It reads the Agent Client Protocol registry (Apache 2.0), so a new AI service can show up without us building it. It shows the ones that passed our own test, at the version we tested. The rest sit under "Other, not tested by Ivaldi". Each agent's own licence and its company's terms are checked before it is shown as tested; Claude's entry waits for AI2.
+- **Connect is not a fixed list of three.** It reads the Agent Client Protocol registry (Apache 2.0), so a new AI service can show up without us building it. It shows the ones that passed our own test, at the version we tested. The rest sit under "Other, not tested by Ivaldi". Each agent's own licence and its company's terms are checked before it is shown as tested; Claude's entry waits for its company's answer.
+- **What the terms say (AI2, 24 Dec).** The connector (AI1) is open to all three on the person's own computer, so it comes first. Inside Ivaldi: Antigravity may run over Agent Client Protocol. Claude Code may run unmodified in a built-in terminal once its Commercial Terms are accepted, and over the protocol only with approval or an API key. Codex with a ChatGPT login is barred over the protocol once Ivaldi is sold, and the terminal is not covered in writing. So the panel starts with Antigravity, and the other two wait for a written answer and Dave's yes.
 - A service that does not fit gets its own Connect button or sign-in step, by a route that company allows. One awkward service never holds up the rest.
 - We follow each company's own terms and never build around them. No accounts, keys, agreements or spending without Dave's yes, and no question goes to a company without it.
 
@@ -211,12 +212,31 @@ A main strength next to the four products, not a late extra. It does not jump ah
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
 | AI1 | The AI connector, not only for Claude: Claude, ChatGPT and Codex, and Antigravity, each in that company's own app on the person's own plan | medium | 2.10, 2.8e | A test sends the same instructions through each kind of app we can test here and gets the same part, weight and cut list. A short setup page for each. An app that can only reach a connector on the internet says so and waits for 8.4. |
-| AI2 | What each company allows, from its current official terms, read by IT & Security with links and dates: starting its unmodified program from another one, Agent Client Protocol, a built-in terminal | small | nothing | One page in `docs/`: for each company, allowed, not allowed or not said. Drafted questions for what is not said, sent only with Dave's yes. Later agents from the registry get the same check, one at a time, before they are shown as tested. Confirmed again before Ivaldi ships to any other shop. |
+| AI2 | **Done 24 Dec: `docs/ai-company-terms.md`.** What each company allows, from its current official terms, read by IT & Security with links and dates: starting its unmodified program from another one, Agent Client Protocol, a built-in terminal | small | nothing | One page in `docs/`: for each company, allowed, not allowed or not said. Drafted questions for what is not said, sent only with Dave's yes. Later agents from the registry get the same check, one at a time, before they are shown as tested. Confirmed again before Ivaldi ships to any other shop. |
 | AI3 | A shop's own rule file by command: open, load, change, and every check as pass, fail or not covered with the reason and the parts (brought forward from 5.6) | medium | 2.8c | A made-up shop's file changes what passes. A drafted rule does nothing until a person approves it, and the change says who and when. |
 | AI4 | Shop rules window: open, load and edit the rules in plain words, see each check, and light the part up in 3D | large | AI3, S3 | Browser test: open a rule, change it, see a pass become a fail and the part light up, by mouse and by keyboard. Gerarden's set is the first. An AI may draft a rule from plain words; a person approves it. |
 | AI7 | Small trial on our server, before the panel is designed in detail: Antigravity, which speaks Agent Client Protocol itself, makes a template bed through our connector, and Codex, another company's AI, checks it | small | P2 and 2.8b have their workers | The bed matches the one made by command: same weight, same cut list. The checker finds a planted wrong size. No account made, no new software added, nothing but the test design sent. A page says what worked, what did not, and which route each company gets. It also reads the registry and says how one of its agents is found, started and held at a tested version. |
 | AI5 | AI panel: connect one or more AIs (Connect opens that company's own sign-in page), pick which one builds, see each step in the timeline, undo it | large | AI1, AI2, AI7, S4, Dave (decision H) | Every AI change is a normal step a person can edit or undo. Model names come from a list that updates, none fixed in code. A test proves no key or login is in a design file, a log or a page. The list of services comes from the registry, not from code. A test proves an agent that updated itself past the tested version is marked not tested, and "Other" says so in plain words. |
 | AI6 | Second opinion: an AI from a different company checks the design against the drawing, the request and the shop rules | medium | AI1 for the first form (each AI in its own app); AI5 for the button | It names a planted wrong size, a missed request and a broken rule. Its words never change pass or fail. |
+
+### L. The design library (Dave, 24 Dec 2026)
+
+Pick the folders where your designs live, and see them fast. Dave wants what Fusion's file panel does, without its layout, its slowness or its single view.
+
+- The person picks one or more folders. A Google Drive, OneDrive or Dropbox folder works because that company's own program syncs it. Ivaldi has no cloud of its own, no login for this, and holds none of the files.
+- The files are the truth. The list and pictures are a cache on the computer that can be thrown away and rebuilt. A change made in Windows Explorer shows up by itself.
+- Folders and names stay as the person made them. The customer, job and item come from inside the design file, not from where it sits.
+- It builds on what we have: a design is already one plain file, saved in customer and job folders.
+- **Weight and checks are worked out, not read,** and a large piece can take many seconds. The library shows the last result only while the design, the rules and the engine are the same as when it was worked out. Otherwise it says "not checked". It never shows an old pass.
+
+**Proof:** On a made-up library of 2,000 designs, a person finds and opens one by typing a few letters, and no newer save is ever lost.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| L1 | Folders and the list, in the engine and by command and connector: add or remove a folder, list, sort, search | medium | 2.8c for solid weights and checks | Tests on GitHub fail past the limit. With the cache built, 2,000 designs list in under 1 second and a search answers in under a tenth of a second. The first time a folder is added, names show as they are found and the rest fills in. A cache that is deleted rebuilds to the same list. A file added, renamed or removed outside Ivaldi shows up by itself. |
+| L2 | Safe with synced folders | medium | L1 | One test each: a half synced file; an online only file, listed by name and not downloaded just to list it; the same design open on two computers; a sync program's conflict copy; a folder that is offline, which keeps its last list, marked offline. A save checks the file first: if someone saved a newer one, both are kept and shown, and the person picks. |
+| L3 | On the new screen: choose folders, and the list view with search and sort | medium | L1, L2, S3 | Browser test by mouse and by keyboard: choose a folder, search, sort, open. The same 2,000 designs show in under 1 second. It lands with S4. |
+| L4 | After version 1: large pictures, details with columns a person picks, filter, recent and pinned, the choice remembered, move and delete | large | L3, the version 1 candidate | Browser test per view. Pictures load after the list, never before it. Moving and deleting ask first, and a deleted design is in the recycle bin; where a folder has no recycle bin, it says so and deletes nothing. |
 
 ### 3. Sheet metal on screen
 
@@ -240,7 +260,7 @@ Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.
 | --- | --- | --- | --- | --- |
 | 4.1 | Windows installer that works offline (pull requests 97 and 98) | medium | 1.2 | The Windows build job installs, opens, saves and uninstalls on a clean profile. A test proves the installed program sends nothing out unless the person turns it on. |
 | | Saved branch `desktop/pr108-review-ready`: safer second double-click and folder checks in the launcher | | | See `docs/desktop-work-check.md`. |
-| 4.2 | Screen pass on the new screen: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7 to 2.9, S5, AI4, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
+| 4.2 | Screen pass on the new screen: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7 to 2.9, S5, L3, AI4, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
 | 4.5 | Proof against Fusion: five parts, clicks and minutes to finished shop files. A flat bracket with holes and slots; a mitred tube frame; a bent tray; a solid block with a pocket, rounded edges and a row of holes; a small table with a tube base and a wood top. Our own sizes, no customer data | medium | 2.3, 2.6, 2.9, 3.1, 3.2 | Five part sheets, Ivaldi's clicks and a timed run are in `docs/`. The Fusion half, by the same person on the same sheets, needs Dave's PC and is on the list with 2.6. SolidWorks only when someone has a copy. A slower result becomes a roadmap step. |
 | 4.3 | Final golden run with the private jobs, and a third-party licence check | small | 1.3, 2.5, 2.6, 4.1, 4.2, the Ivaldi half of 4.5, a machine with Blender and the design agent folder | Every golden green, zero skips, none re-blessed; security check clean; every shipped library's licence is met, OpenCascade's LGPL included. |
 | 4.4 | Install on the shop PC, review page and Dave's sign-off | small | 4.3 and Dave (decision C) | Ivaldi opens and makes a shop set on the shop PC with no network; Dave signs one shop set per furniture type, dated in PROOF.md. |
@@ -329,6 +349,8 @@ Ivaldi can be sold.
 | Bend sizes come from published numbers, not our brake | Every bent part says not calibrated until step 3.3 |
 | The solid modeller (OpenCascade) is slow in a browser and is not our own code | Heavy solids stay on the desktop and server; speed limits are tests; replacing it is weighed after version 1 |
 | Public GitHub tests cannot see the private golden jobs | Step 4.3 runs them before any release |
+| A synced folder hands us a half file, or two computers save the same design | L2 comes before anyone can choose a folder on screen, with a test for each case |
+| Google allows Antigravity over the protocol, but users report suspended accounts, cause not stated | AI7 is one small run with the unmodified program, inside the terms. Stop at the first warning |
 | The new screen drops something that works today | S4 works from a written list, and the old screen stays until S5 |
 | Work drifts back to an old plan or the old screen | This page is the only order of work; old plans are in `docs/history/` and say so |
 | Milestones 6 to 9 are much larger than version 1 | Each ships on its own; version 1 does not wait for them |
@@ -346,4 +368,4 @@ A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F, G and H wait
 | E | Host, sign-in service, payment company, real rates and how long old requests are kept | Render (already used by our other projects), or another host | Render; I bring the cost first, when the pilot works end to end (P6) | Nobody is signed up with, nothing is hosted and no money is spent |
 | F | Price, trademark, signing certificate, first outside shop | Decide now, or near launch | Near launch | Waits for milestone 9 |
 | G | Which new screen | One of three clickable pages (S1) | Comes with the pictures | Nothing of the new screen is built; the engine and headless steps go on |
-| H | AI inside Ivaldi: which companies, and any paid key | Comes with the terms page (AI2), with the cost of each | Each person's own program and plan; we pay for none. OpenRouter (one sign-in, many models, paid by use) is weighed later, not built | The panel is not connected to anything; every AI still works from its own app (AI1) |
+| H | AI inside Ivaldi: which companies, and any paid key | Antigravity first, and the others as their companies answer (`docs/ai-company-terms.md`); or all wait; or none | Each person's own program and plan; we pay for none. OpenRouter (one sign-in, many models, paid by use) is weighed later, not built | The panel is not connected to anything; every AI still works from its own app (AI1) |
