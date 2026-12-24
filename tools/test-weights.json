@@ -39,6 +39,7 @@
  "packages/cli/test/hardening.test.ts": 30,
  "packages/cli/test/phase6.test.ts": 6,
  "packages/cli/test/render-turn.test.ts": 1,
+ "packages/cli/test/rules-commands.test.ts": 5,
  "packages/cli/test/shop-async.test.ts": 16,
  "packages/cli/test/shop-run.test.ts": 8,
  "packages/cli/test/sized-plate.test.ts": 1,
@@ -85,6 +86,7 @@
  "packages/core/test/profile.test.ts": 1,
  "packages/core/test/rules-gerarden.test.ts": 1,
  "packages/core/test/rules-load.test.ts": 1,
+ "packages/core/test/rules-words.test.ts": 4,
  "packages/core/test/safe-name.test.ts": 1,
  "packages/core/test/sizes.test.ts": 1,
  "packages/core/test/sketch-face.test.ts": 1,
@@ -137,6 +139,7 @@
  "packages/geom/test/lights-checks.test.ts": 2,
  "packages/geom/test/look.test.ts": 3,
  "packages/geom/test/pair-flange-checks.test.ts": 2,
+ "packages/geom/test/shop-rules-checks.test.ts": 13,
  "packages/geom/test/shape.test.ts": 2,
  "packages/geom/test/shelf-checks.test.ts": 2,
  "packages/geom/test/slot-rows.test.ts": 1,
@@ -214,6 +217,10 @@
  "packages/server/test/beds.test.ts": 10,
  "packages/brep/test/rules-kept.test.ts": 1,
  "packages/core/test/rules-active.test.ts": 1,
- "packages/geom/test/shop-rules-checks.test.ts": 13,
- "packages/cli/test/rules-commands.test.ts": 5
+ "packages/solver/test/errors.e51-loose.test.ts": 2,
+ "packages/solver/test/errors.e51-proof.test.ts": 14,
+ "packages/solver/test/errors.e55.test.ts": 3,
+ "packages/core/test/errors.e39-hair-gap.test.ts": 1,
+ "packages/shop/test/errors.e39.test.ts": 1,
+ "packages/app/test/errors.e55-drag.browser.test.ts": 8
 }
