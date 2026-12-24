@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "playwright";
+import { readSize } from "../src/next/size.ts";
 import { block, box, done, drag, errors, middle, near, open, openFile, pane, person, plate, sides, size, SIZES, tidy, use } from "./next.page.ts";
 
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
@@ -136,7 +137,8 @@ test("the box beside the part: a gauge, a fraction and a minus sign, join and cu
   const hold = p.locator(".over.pull .hold"), b = (await hold.boundingBox())!;
   await drag(p, { x: b.x + b.width / 2, y: b.y + b.height / 2 }, 0, -40);
   const pulled = await size(p, "Thick").inputValue();
-  assert.ok(parseFloat(pulled) >= 1 && pulled !== "1", `${pulled}: pulled up is thicker`);
+  assert.ok(readSize(pulled)! > 1, `${pulled}: pulled up is thicker`);
+  assert.equal(await goes("new", readSize(pulled)!), "toward", "and still up");
   assert.match(pulled, /^(\d+-)?\d+\/(2|4|8|16)$|^\d+$/, `${pulled} is to the sixteenth`);
   await size(p, "Thick").fill("3/4");
   await p.keyboard.press("Enter");
@@ -258,7 +260,12 @@ for (const view of SIZES) test(`the small toolbar at ${view.width} x ${view.heig
 test("a tool that works here and cannot be used yet says what it needs", async () => {
   const who = await person(), p = await open(who);
   await start(p, "Nothing yet", [plate("Floor")]);
-  for (const [key, what] of [["e", /This needs a closed sketch first/], ["h", /This needs a solid first/], ["Delete", /Pick a step|first/], ["f", /./]] as const) { await p.keyboard.press(key); await says(p, what); }
+  for (const [key, what] of [["e", /This needs a closed sketch first/], ["h", /This needs a solid first/], ["Delete", /Pick a part or a step of the timeline first/], ["f", /This needs a solid first/]] as const) {
+    await p.keyboard.press("Escape"); // what was said before is gone
+    await p.locator(".nx .word").getByText(/first/).waitFor({ state: "detached" });
+    await p.keyboard.press(key);
+    await says(p, what);
+  }
   await who.close();
 });
 
@@ -318,7 +325,7 @@ for (const view of SIZES) test(`the whole job at ${view.width} x ${view.height}:
   await p.waitForFunction(() => !document.querySelector(".doc small"));
   if (!await p.locator(".whole").count()) await use(p, "job");
   await tile("Laser").getByRole("button", { name: "Make the shop files" }).click();
-  await tile("Laser").locator(".names li").first().waitFor({ timeout: 120_000 }); // the server starts a browser of its own to print the drawings
+  await tile("Drawings").locator(".names li").first().waitFor({ timeout: 120_000 }); // the server starts a browser of its own to print the drawings
   const dxf = await tile("Laser").locator(".names li").allTextContents(), pdf = await tile("Drawings").locator(".names li").allTextContents();
   assert.ok(dxf.length >= 2 && dxf.every((f) => /\.dxf$/i.test(f)), dxf.join());
   assert.ok(pdf.length >= 1 && pdf.every((f) => /\.pdf$/i.test(f)), pdf.join());
