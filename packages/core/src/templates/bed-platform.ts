@@ -9,6 +9,7 @@
 // Both boards show their panels on the +Y side: the headboard's bed side and the
 // footboard's outside (beds.md). Each angle frame's flange sits 1" back from that face.
 import { v } from "../constants.ts";
+import { asSize, stickWords } from "../rules/words.ts";
 import { live } from "../rules/active.ts";
 import { decimal, fraction } from "../units.ts";
 import { Refusal, type Build } from "../design.ts";
@@ -52,9 +53,9 @@ const minOpen = (): number => 2 * v("STRAP_W") + v("PANEL_UNDER");
 
 /** Each setting's house range, shown by "ivaldi templates" (QA 2026-12-09, M16): every limit is one the build or its checks hold it to. */
 export const LIMITS: Readonly<Record<string, string>> = live(() => ({
-  head_h: `at least head_mid_z + ${fraction(FRAME + minOpen() + FRAME + REVEAL + CAP_H)}" (a panel opening tall enough for its two straps, R36), at most ${fraction(maxH())}" (the legs are cut whole from a 24 ft stick, R16)`,
-  foot_h: `at least rail_z + ${fraction(FRAME + minOpen() + FRAME + REVEAL + CAP_H)}" (a panel opening tall enough for its two straps, R36), at most ${fraction(maxH())}" (the legs are cut whole from a 24 ft stick, R16)`,
-  rail_z: `at least ${fraction(minRailZ())}" (the ${fraction(v("BED_PLATE_SIDE_H"))}" bed plates centred on the rail stay ${fraction(v("SHEET_OFF_FLOOR"))}" off the floor, R67)`,
+  head_h: `at least head_mid_z + ${fraction(FRAME + minOpen() + FRAME + REVEAL + CAP_H)}" (a panel opening tall enough for its two straps, R36), at most ${asSize(maxH())}" (the legs are cut whole from a ${stickWords()}, R16)`,
+  foot_h: `at least rail_z + ${fraction(FRAME + minOpen() + FRAME + REVEAL + CAP_H)}" (a panel opening tall enough for its two straps, R36), at most ${asSize(maxH())}" (the legs are cut whole from a ${stickWords()}, R16)`,
+  rail_z: `at least ${asSize(minRailZ())}" (the ${fraction(v("BED_PLATE_SIDE_H"))}" bed plates centred on the rail stay ${fraction(v("SHEET_OFF_FLOOR"))}" off the floor, R67)`,
   head_mid_z: `at least rail_z + ${FRAME}" (above the bottom rail)`,
   slats: "at least 2, up to as many 3\" slats as fit along the side rails",
   grain: "chevron or diagonal (R48, R20: vertical grain is for case goods)",
@@ -125,7 +126,7 @@ export function build(params: Record<string, unknown>): Build {
   // ---- refusals, in plain words
   refuseRailZ(RZ);
   for (const [board, H] of [["headboard", P.head_h], ["footboard", P.foot_h]] as const) {
-    if (H > maxH() + 1e-9) throw new Refusal(`The ${board} can be at most ${fraction(maxH())}" tall: its legs (the board less its ${CAP_H}" cap) are cut whole from a 24 ft stick (R16), and ${fraction(H)}" is taller.`);
+    if (H > maxH() + 1e-9) throw new Refusal(`The ${board} can be at most ${asSize(maxH())}" tall: its legs (the board less its ${CAP_H}" cap) are cut whole from a ${stickWords()} (R16), and ${fraction(H)}" is taller.`);
   }
   const topRailZ = (H: number) => H - CAP_H - REVEAL - FRAME;
   const minOD = minOpen(); // the two straps must fit on the panel (R36): 2 x SW + 2 x UNDER
@@ -216,7 +217,7 @@ export function build(params: Record<string, unknown>): Build {
       id: id(), shape: "panel", role: `${r}.panel.${side}`, assembly,
       name: `${wood.label} Panel ${assembly} ${side} ${decimal(w)} x ${decimal(h)}`,
       stock: P.panel_wood, finish: "stain per job", process: "wood shop", orderedBy: "Brandon",
-      where: `Panel, ${r} (angle OD - 5/8), ${P.grain}, mirrored left and right`,
+      where: `Panel, ${r} (angle OD - ${asSize(v("PANEL_UNDER"))}), ${P.grain}, mirrored left and right`,
       w, h, place: boxFrame([x0 + UNDER, x1 - UNDER, yWood - PT, yWood, z0 + UNDER, z1 - UNDER], AX.x, AX.z),
       grain: P.grain, mirrored: side === "R",
     };
@@ -227,7 +228,7 @@ export function build(params: Record<string, unknown>): Build {
       const strap = linear(`${r}.strap.${side}.${pos.toLowerCase()}`, assembly,
         `1/8x1.5 Strap ${assembly} ${side} ${pos} ${decimal(sLen)}`, "strap 1/8x1.5",
         [x0 + SUNDER, x1 - SUNDER, yStrap - 0.125, yStrap, zb, zb + SW], "x", AX.z,
-        `Panel strap, ${r} (angle OD - 3/8), top and bottom edge of the panel`);
+        `Panel strap, ${r} (angle OD - ${asSize(v("STRAP_UNDER"))}), top and bottom edge of the panel`);
       if (cross(strap.place.x, strap.place.y)[1] !== -1) throw new Error("strap thickness must run toward the back");
     }
   };
