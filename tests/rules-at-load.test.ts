@@ -13,7 +13,7 @@ import { GERARDEN } from "../packages/core/src/rules/gerarden.ts";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const files = fs.globSync("packages/*/src/**/*.{ts,tsx}", { cwd: ROOT }).map((f) => f.split(path.sep).join("/")).sort();
 /** Programs that start work as soon as they load: they hold no table, only the start. */
-const STARTS = new Set(["packages/cli/src/ivaldi.ts", "packages/cli/src/write-guide.ts", "packages/mcp/src/server.ts", "packages/mcp/src/worker.ts", "packages/app/src/worker.ts", "packages/render/src/watchdog.ts"]);
+const STARTS = new Set(["packages/cli/src/ivaldi.ts", "packages/cli/src/write-guide.ts", "packages/mcp/src/server.ts", "packages/mcp/src/worker.ts", "packages/app/src/worker.ts", "packages/brep/src/step-in-worker.ts", "packages/render/src/watchdog.ts"]);
 /** Allowed for now, with why. Take each out as it is put right: the test says when. */
 const KNOWN = new Map([
   ["packages/core/src/solids.ts", "what each solid material weighs: waits for pull request 177, which has the file open"],
