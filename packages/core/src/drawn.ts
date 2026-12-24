@@ -284,7 +284,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
       if (!["bottom", "right", "top", "left"].includes(o.edge as string)) throw new Refusal(`${what}: notch ${j + 1} is cut into the bottom, right, top or left edge, not "${String(o.edge)}".`);
       if (![o.at, o.w, o.depth].every(num) || (o.w as number) <= 0 || (o.depth as number) <= 0) throw new Refusal(`${what}: notch ${j + 1} needs where it is along its edge (at), its width and its depth, its sizes above 0.`);
       const [e, a, nw, nd] = [o.edge as PlateEdge, o.at as number, o.w as number, o.depth as number];
-      if (nw < SMALLEST - EPS || nd < SMALLEST - EPS) throw new Refusal(`${what}: notch ${j + 1} is too small to cut; a notch must be at least 1/16 wide and 1/16 deep.`);
+      if (nw < SMALLEST - EPS || nd < SMALLEST - EPS) throw new Refusal(`${what}: notch ${j + 1} is too small to cut; a notch must be at least ${fraction(SMALLEST)} wide and ${fraction(SMALLEST)} deep.`);
       const len = e === "bottom" || e === "top" ? w : h, across = e === "bottom" || e === "top" ? h : w;
       if (a - nw / 2 < k - EPS || a + nw / 2 > len - k + EPS) throw new Refusal(`${what}: notch ${j + 1} runs ${k > EPS ? "into a corner" : "off the edge"}; along the ${e} edge it must sit from ${decimal(k)} to ${decimal(len - k)}.`);
       if (nd > across - EPS) throw new Refusal(`${what}: notch ${j + 1} is ${decimal(nd)} deep and would cut the plate in two (it is ${decimal(across)} across).`);
@@ -527,11 +527,12 @@ function checkExtrude(what: string, d: Record<string, unknown>, before: readonly
     const k = d.axis === "x" ? 1 : 0, from = pr.shift[k]!;
     const out = Math.max(Math.abs(from), Math.abs(from + (k ? pr.outline.h : pr.outline.w)));
     const least = SMALLEST / out * 180 / Math.PI;
-    if (((d.angle as number | undefined) ?? 360) < least - EPS) throw new Refusal(`${what}: "angle" turns it too little to be a part; its furthest edge must move at least 1/16, which here takes ${decimal(Math.ceil(least * 100) / 100)} degrees or more.`);
+    const shown = Math.ceil(least * 100) / 100; // CAD: the fewest degrees, rounded up to a hundredth for the words
+    if (((d.angle as number | undefined) ?? 360) < least - EPS) throw new Refusal(`${what}: "angle" turns it too little to be a part; its furthest edge must move at least ${fraction(SMALLEST)}, which here takes ${decimal(shown)} degrees or more.`);
   } else {
     const dist = d.distance;
     if (typeof dist !== "number" || !(dist > 0)) throw new Refusal(`${what}: "distance" is how far it is pushed, in inches, more than 0.`);
-    if (dist < SMALLEST - EPS) throw new Refusal(`${what}: "distance" is too thin to be a part; push it at least 1/16.`);
+    if (dist < SMALLEST - EPS) throw new Refusal(`${what}: "distance" is too thin to be a part; push it at least ${fraction(SMALLEST)}.`);
     if (dist > FARTHEST) throw new Refusal(`${what}: pushed more than ${FARTHEST} in; keep every drawn part within ${FARTHEST} in of the origin.`);
     if (d.way !== undefined && d.way !== "away" && d.way !== "toward" && d.way !== "both") throw new Refusal(`${what}: "way" is "away", "toward" or "both", not ${JSON.stringify(d.way)}.`);
   }

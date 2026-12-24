@@ -75,7 +75,7 @@ const isDrawn = (p: Part) => p.role.startsWith("drawn.");
 function alike(p: LinearPart | SheetPart | PanelPart): string {
   if (!isDrawn(p)) return p.where;
   const piece = p.shape === "linear" ? endsKey(p) : p.shape === "sheet" ? [p.r, p.notches, p.diamonds, p.outline?.outer, p.outline?.holes] : null;
-  return JSON.stringify(["drawn", p.finish, p.color, piece], (_k, x) => typeof x === "number" ? Math.round(x * 1e5) / 1e5 : x); // as r5
+  return JSON.stringify(["drawn", p.finish, p.color, piece], (_k, x) => typeof x === "number" ? r5(x) : x);
 }
 const named = (line: { where: string }, p: Part) => { if (isDrawn(p)) line.where += `, ${p.where}`; };
 
@@ -86,12 +86,12 @@ const named = (line: { where: string }, p: Part) => { if (isDrawn(p)) line.where
 function endsKey(p: LinearPart): string {
   const s = stock(p.stock);
   const faces = ["-y", "-z", "+y", "+z"];
-  const rolls = s.kind === "tube" && s.w === s.h ? [0, 1, 2, 3] : s.kind === "tube" || s.kind === "strap" ? [0, 2] : [0];
+  const rolls = s.kind === "tube" && s.w === s.h ? [0, 1, 2, 3] : s.kind === "tube" || s.kind === "strap" ? [0, 2] : [0]; // CAD: a square stick reads the same a quarter turn round, another a half turn
   // How a face moves when the stick is turned end for end; an angle with unequal legs cannot be.
   const turned = s.kind !== "angle" ? (f: number) => (f % 2 ? f : f ^ 2) : s.a === s.b ? (f: number) => f ^ 1 : undefined;
-  const ends = p.ends.map((e) => (e.angle === 45 ? faces.indexOf(e.long) : -1));
+  const ends = p.ends.map((e) => (e.angle === 45 ? faces.indexOf(e.long) : -1)); // CAD: a mitre is 45
   return rolls.flatMap((r) => {
-    const [a, b] = ends.map((f) => (f < 0 ? f : (f + r) % 4)) as [number, number];
+    const [a, b] = ends.map((f) => (f < 0 ? f : (f + r) % 4)) as [number, number]; // CAD: a stick has four faces
     return turned ? [`${a},${b}`, `${b < 0 ? b : turned(b)},${a < 0 ? a : turned(a)}`] : [`${a},${b}`];
   }).sort()[0]!;
 }
