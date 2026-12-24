@@ -24,6 +24,9 @@ export interface Shown { mesh: Mesh; look: Look; assembly: string; /** For the e
 export interface FaceHit { id: string; point: Vec3; normal: Vec3; box: Box }
 /** Two clicks this close in time (ms) are a double-click: about the usual system setting (Windows' default is 500). */
 const DOUBLE_CLICK_MS = 500;
+const LEAST_CLEAR = 1 / 3; // CAD: the share of the view a piece is framed in when windows cover the rest
+const NOTCH = 120; // CAD: one notch of a mouse wheel, as every browser counts it
+const SLIDE_MS = 300; // CAD: a touch pad's slide sends its next step sooner than this, in milliseconds
 
 /** What the quick view adds to each house look (LOOKS stays the colour, metalness and roughness): powder coat is a pigment in a cured resin skin, so it carries a thin satin coat. */
 const QUICK: Record<Look, Partial<THREE.MeshPhysicalMaterialParameters>> = {
@@ -198,6 +201,8 @@ export class Viewer {
         (this as unknown as Record<string, unknown>)[k] = (...a: unknown[]) => { if (!this.inFrame) this.dirty = true; return (f as (...x: unknown[]) => unknown).apply(this, a); };
       }
     }
+    // A wheel notch moves the camera in the controls' own event, before the frame asks: without this it showed only at the next move of the pointer.
+    this.controls.addEventListener("change", () => { this.dirty = true; });
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
     // A soft studio room for the steel to reflect; without it metal reads dark.
@@ -321,10 +326,66 @@ export class Viewer {
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    this.lens();
     // Still where view() or fit() last put it: frame the piece again for the new shape. A user's own orbit or zoom stays.
     if (this.framedAt && this.framedAt === this.cameraKey()) this.fit();
   }
+
+  /** Windows over the edges of the view, in pixels (the new screen, step S3), or null for none, as in the old screen. */
+  private cover: { left: number; top: number; right: number; bottom: number } | null = null;
+  /** How far the middle of the picture stands off the middle of the view, set when the piece is framed. */
+  private middle = [0, 0] as [number, number];
+  setCover(cover: Viewer["cover"]): void {
+    this.cover = cover;
+    if (!cover) this.middle = [0, 0];
+    if (this.ok) this.resize();
+  }
+
+  /** What the windows leave clear, each way: its share of the view, and how far its middle is off. Never under a third, so the piece is still framed when they cover the rest. */
+  private clear(): { across: { share: number; off: number }; up: { share: number; off: number } } {
+    const { left, top, right, bottom } = this.cover ?? { left: 0, top: 0, right: 0, bottom: 0 };
+    const one = (size: number, a: number, b: number) => {
+      const free = Math.max(size * LEAST_CLEAR, size - a - b), most = (size - free) / 2;
+      return { share: size ? free / size : 1, off: Math.max(-most, Math.min(most, (b - a) / 2)) };
+    };
+    return { across: one(this.el.clientWidth, left, right), up: one(this.el.clientHeight, top, bottom) };
+  }
+
+  /** The picture as it is framed: with its middle in the clear part, or as it always was with nothing over the view. */
+  private lens(): void {
+    const w = this.el.clientWidth, h = this.el.clientHeight, [x, y] = this.middle;
+    if (x || y) this.camera.setViewOffset(w, h, x, y, w, h); else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * The mouse of the approved page (step S3): the middle button slides the view, with Shift it turns it, the wheel zooms at the
+   * pointer, two fingers on a touch pad slide it, and the left button only picks. Off, it is as it always was.
+   */
+  private page = false;
+  pageMouse(on: boolean): void {
+    if (!this.ok) return;
+    const { ROTATE, DOLLY, PAN } = THREE.MOUSE;
+    this.page = on;
+    this.controls.mouseButtons = on ? { LEFT: null, MIDDLE: PAN, RIGHT: null } : { LEFT: ROTATE, MIDDLE: DOLLY, RIGHT: PAN };
+    this.controls.zoomToCursor = on;
+    this.renderer.domElement[on ? "addEventListener" : "removeEventListener"]("wheel", this.slide as EventListener, { capture: true, passive: false });
+    this.label(this.words);
+  }
+  /**
+   * Two fingers on a touch pad. A pinch comes with ctrlKey and zooms; a mouse wheel moves in whole notches of 120 and never sideways.
+   * shortcut: a wheel that spins without notches slides the view, a setting for it when someone here has one.
+   */
+  private pad = { on: false, at: 0 };
+  private slide = (e: WheelEvent): void => {
+    const notch = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY ?? 0;
+    const on = !e.ctrlKey && (!!e.deltaX || notch % NOTCH !== 0 || (this.pad.on && e.timeStamp - this.pad.at < SLIDE_MS));
+    this.pad = { on, at: e.timeStamp };
+    if (!on) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    this.controls.pan(-e.deltaX, -e.deltaY);
+  };
 
   /** Where the camera stands and looks, for telling whether anyone has moved it since view() or fit() framed the piece. */
   private cameraKey(): string {
@@ -456,12 +517,14 @@ export class Viewer {
    * piece off at both sides).
    */
   private distance(r: number): number {
-    const up = THREE.MathUtils.degToRad(this.camera.fov / 2), across = Math.atan(Math.tan(up) * this.camera.aspect);
+    const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), clear = this.clear();
+    const up = Math.atan(half * clear.up.share), across = Math.atan(half * this.camera.aspect * clear.across.share);
     return r / Math.sin(Math.min(up, across)) * 1.05;
   }
 
   /** What Home and Fit frame: the piece, and the parts being drawn with it. */
   private framed(): THREE.Box3 {
+    if (this.cover) { const { across, up } = this.clear(); this.middle = [across.off, up.off]; this.lens(); }
     return this.ghostBox.isEmpty() ? this.frame : this.frame.clone().union(this.ghostBox);
   }
 
@@ -582,8 +645,10 @@ export class Viewer {
   }
 
   /** The view's name for a screen reader: what is shown and how to turn it. */
+  private words = "the piece";
   label(words: string): void {
-    if (this.ok) this.renderer.domElement.setAttribute("aria-label", `3D view of ${words}. Drag or use the arrow keys to turn it, + and - to zoom.`);
+    this.words = words;
+    if (this.ok) this.renderer.domElement.setAttribute("aria-label", `3D view of ${words}. ${this.page ? "Drag the view cube" : "Drag"} or use the arrow keys to turn it, + and - to zoom.`);
   }
 
   /** Turn the camera around the point it looks at: around Z (left and right), and up and down, never past straight above or below. */

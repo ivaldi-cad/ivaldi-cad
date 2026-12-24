@@ -1,0 +1,131 @@
+// The new screen's frame (step S3): the 3D view fills the window and everything else floats over it. This file puts the
+// parts in place and listens to the keys; each part of the screen is a small file of its own beside it.
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { readout } from "../panels/tools.tsx";
+import type { Ctx } from "../state.tsx";
+import type { Viewer } from "../viewer.ts";
+import { Bar } from "./bar.tsx";
+import { Cube, type useTurn } from "./cube.tsx";
+import { Files } from "./files.tsx";
+import { Find, Help } from "./find.tsx";
+import { TABS, type Page } from "./keep.ts";
+import { layOut } from "./layout.ts";
+import { Checks, Cut, Glance, hasRules, Parts, Rules, Sizes } from "./lists.tsx";
+import { BarMenu } from "./menu.tsx";
+import { FAR, Pane } from "./panes.tsx";
+import { useScreen, type Screen } from "./screen.ts";
+import type { Go } from "./switch.ts";
+import { Timeline } from "./timeline.tsx";
+import { keyOf, pressTool, tool, TOOLS } from "./tools.ts";
+import { Tree } from "./tree.tsx";
+
+/** One line of plain words under the view: a problem first, then what was just said, then what the screen is doing. */
+function Word({ c, s }: { c: Ctx; s: Screen }) {
+  const no3d = c.viewer.current && !c.viewer.current.ok ? "This browser cannot draw 3D (WebGL is off)." : "";
+  const trouble = c.workerErr || c.error || c.openErr || c.buildError || no3d || (!c.preview && c.modelled.error) || (c.refused && `Not possible: ${c.refused}`);
+  const doing = !c.model ? (c.listed && !c.designs.length ? "" : c.listed ? "Building the design and checking it." : "Opening the designs.") : c.building ? "Building the piece." : "";
+  const bad = s.word?.bad || (!s.word && !!trouble);
+  return <div class={bad ? "ui word bad" : "ui word"} role="status">{s.word?.text || trouble || c.news || readout(c) || doing}</div>;
+}
+
+function Panel({ c, s, id }: { c: Ctx; s: Screen; id: Page }) {
+  return (
+    <Pane s={s} id="panel" name={id === "files" ? "Open and save" : TABS[id]} label="Window" onClose={() => s.set({ page: null })}>
+      {id !== "files" && <div class="tabrow" role="group" aria-label="Lists">{(Object.keys(TABS) as (keyof typeof TABS)[]).map((k) => <button aria-pressed={k === id} onClick={() => s.set({ page: k })}>{TABS[k]}</button>)}</div>}
+      <div class="body">{id === "files" ? <Files c={c} s={s} /> : id === "cut" ? <Cut c={c} /> : id === "rules" ? <Rules c={c} /> : id === "checks" ? <Checks c={c} /> : id === "sizes" ? <Sizes c={c} s={s} /> : <Parts c={c} />}</div>
+    </Pane>
+  );
+}
+
+const MOVES = "To turn the view, drag the cube, press the arrow keys, or drag with Shift and the middle button. The middle button alone slides it. On a touch pad two fingers slide and a pinch zooms.";
+
+/** Keys an open box keeps for itself while someone types in it. */
+const BOX_KEYS = ["Home", "Ctrl+Z", "Ctrl+Y"];
+const isBox = (el: HTMLElement) => /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !/^(checkbox|file)$/.test((el as HTMLInputElement).type);
+
+/** Esc lets go of one thing at a time. (Measuring and picking a face are let go of by the app itself.) */
+function letGo(c: Ctx, s: Screen) {
+  if (s.pop) s.setPop(null);
+  else if (c.menu) c.setMenu(null);
+  else if (s.finding) s.setFinding(false);
+  else if (c.measuring || c.facing) return;
+  else if (s.kept.page && document.activeElement?.closest('[data-pane="panel"]')) s.set({ page: null });
+  else if (c.selected || s.word) { c.setSelected(null); s.say(null); } else if (s.kept.help) s.set({ help: false });
+  else if (s.kept.page) s.set({ page: null });
+}
+
+export function Next({ c, go, lost, turn }: { c: Ctx; go: Go; lost: boolean; turn: ReturnType<typeof useTurn> }) {
+  const s = useScreen(go, lost), root = useRef<HTMLDivElement>(null);
+  const { kept, held } = s, { viewer } = c;
+  // One panel at a time against the right edge; a panel that was moved stays where it is.
+  const docked = kept.help && !kept.at.help ? "help" : kept.page && !kept.at.panel ? "panel" : null;
+  const panel = kept.page && (kept.at.panel || docked === "panel") ? kept.page : null;
+  const glance = kept.glance && hasRules(c) && (!!kept.at.glance || (s.roomy && !docked));
+
+  const covered = useRef<{ viewer: Viewer | null; was: string }>({ viewer: null, was: "" });
+  const place = () => {
+    const cover = layOut(root.current!, kept, held.current), was = JSON.stringify(cover), v = viewer.current;
+    if (!v || (covered.current.viewer === v && covered.current.was === was)) return;
+    covered.current = { viewer: v, was };
+    v.setCover(cover);
+    v.pageMouse(true);
+  };
+  const latest = useRef({ c, s, place });
+  latest.current = { c, s, place };
+  useLayoutEffect(place);
+  useEffect(() => {
+    const onSize = () => latest.current.place();
+    addEventListener("resize", onSize);
+    // On the way back to the old screen the view is as it was: nothing over it, and the mouse it always had.
+    return () => { removeEventListener("resize", onSize); viewer.current?.setCover(null); viewer.current?.pageMouse(false); };
+  }, []);
+
+  // The left button only picks, so dragging with it says what does move the view.
+  useEffect(() => {
+    const view = c.host.current!;
+    let from: PointerEvent | null = null;
+    const down = (e: PointerEvent) => { from = e.button === 0 ? e : null; };
+    const move = (e: PointerEvent) => {
+      if (!from || !e.buttons || Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) < FAR) return;
+      from = null;
+      latest.current.s.say(MOVES);
+    };
+    view.addEventListener("pointerdown", down);
+    view.addEventListener("pointermove", move);
+    return () => { view.removeEventListener("pointerdown", down); view.removeEventListener("pointermove", move); };
+  }, []);
+
+  // Light or dark is worn by this screen alone: the old one keeps its own setting.
+  useLayoutEffect(() => { root.current!.parentElement!.dataset.look = s.look; }, [s.look]);
+
+  // Every key comes from the list of tools. The old screen's own keys sleep: only Esc goes on to the app.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const { c, s } = latest.current, box = isBox(e.target as HTMLElement);
+      if (e.key === "Escape") return letGo(c, s);
+      e.stopPropagation();
+      const key = keyOf(e), t = e.altKey ? undefined : TOOLS.find((x) => x.key?.split(" ").includes(key));
+      if (!t || (key.length === 1 && !c.letters) || (box && (key.length === 1 || BOX_KEYS.includes(key)))) return;
+      e.preventDefault();
+      pressTool(t, c, s);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <div class={kept.folded ? "nx folded" : "nx"} ref={root}>
+      <Bar c={c} s={s} />
+      {kept.tree ? <Tree c={c} s={s} /> : <button class="ui treeback" onClick={() => s.set({ tree: true })}>Parts list</button>}
+      <Cube viewer={viewer} turn={turn} />
+      {panel && <Panel c={c} s={s} id={panel} />}
+      {kept.help && <Help c={c} s={s} />}
+      {glance && <Pane s={s} id="glance" name="Shop rules" label="Shop rules, short" onClose={() => s.set({ glance: false })}><Glance c={c} s={s} /></Pane>}
+      {c.listed && !c.designs.length && !c.error && <section class="ui start" aria-label="Start"><h2>Nothing here yet</h2><p>Start a design, or open one from this computer.</p><div class="btns"><button class="go" onClick={() => pressTool(tool("new"), c, s)}>New design</button><button onClick={() => s.set({ page: "files" })}>Open</button></div></section>}
+      <Word c={c} s={s} />
+      <Timeline c={c} s={s} />
+      {s.finding && <Find c={c} s={s} />}
+      <BarMenu c={c} s={s} />
+    </div>
+  );
+}

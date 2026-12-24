@@ -29,6 +29,7 @@ export async function buildApp({ minify = true, out = defaultOut } = {}) {
     entryPoints: [path.join(here, "src/main.tsx")], bundle: true, format: "esm", target: "es2022",
     outfile: path.join(out, "app.js"), jsx: "automatic", jsxImportSource: "preact", minify, sourcemap: false,
     metafile: true, logLevel: "warning", write: false,
+    loader: { ".ttf": "file" }, assetNames: "[name]", // the new screen's font (Barlow), as files beside the page
   });
   // The worker that builds the piece off the page (UI step 5), bundled on its own.
   const w = await esbuild.build({
@@ -37,6 +38,7 @@ export async function buildApp({ minify = true, out = defaultOut } = {}) {
   });
   for (const o of [...r.outputFiles, ...w.outputFiles]) put(o.path, Buffer.from(o.contents));
   for (const f of ["index.html", "style.css", "favicon.svg"]) put(path.join(out, f), fs.readFileSync(path.join(here, "src", f)));
+  put(path.join(out, "Barlow-OFL.txt"), fs.readFileSync(path.join(here, "../../tools/fonts/Barlow-OFL.txt")));
   return { bytes: fs.statSync(path.join(out, "app.js")).size, workerBytes: fs.statSync(path.join(out, "worker.js")).size, appInputs: Object.keys(r.metafile.inputs), inputs: [...new Set([...Object.keys(r.metafile.inputs), ...Object.keys(w.metafile.inputs)])] };
 }
 if (process.argv[1] === import.meta.filename) {
