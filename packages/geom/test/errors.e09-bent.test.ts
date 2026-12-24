@@ -23,3 +23,18 @@ test("E09: the overall size the checks give for a tray with 2 in lips is 10 x 6 
   Object.assign(d.drawn![0]!, { plane: "front", at: [0, 0, 0] });
   assert.equal(runChecks(buildDesign(d).parts, intentOf(d)).find((c) => c.rule === "R83")!.measured, "base at z 0.000; overall 10 x 2 x 6 (X x Y x Z)");
 });
+
+test("E09: a down lip hanging under z 0 fails R83 with the measured base, and passes once the plate is lifted clear", () => {
+  // A 12 x 6 plate, a 2 in lip up in front, a 1 in lip down at 45 behind: that lip's inner corner hangs
+  // (1 + t) sin 45 = 0.749392 under the plate's top face, and it leans out 0.707 past the 6 in.
+  const r83 = (top: number) => {
+    const drawn = [{ kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, top], w: 12, h: 6 },
+      { kind: "flange", name: "Front lip", plate: "Tray", edge: "bottom", height: 2, angle: 90, way: "up" },
+      { kind: "flange", name: "Back lip", plate: "Tray", edge: "top", height: 1, angle: 45, way: "down" }];
+    const d = { ...tray("up"), drawn } as unknown as Design;
+    return runChecks(buildDesign(d).parts, intentOf(d)).find((c) => c.rule === "R83")!;
+  };
+  const low = r83(0.0598);
+  assert.deepEqual([low.state, low.measured], ["FAIL", "base at z -0.690; overall 12 x 6-11/16 x 2-11/16 (X x Y x Z)"]);
+  assert.equal(r83(0.749392).state, "PASS");
+});

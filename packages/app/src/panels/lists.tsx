@@ -70,7 +70,7 @@ export function SolidProps({ c }: { c: Ctx }) {
   </tbody></table>;
 }
 
-const FLANGED_ENVELOPE_NOTE = "R83 reports overall rule-check bounds in rounded inch fractions. For flanged plates, those bounds use the base plate before folding.";
+const FLANGED_ENVELOPE_NOTE = "R83 reports overall rule-check bounds in rounded inch fractions. For flanged plates, those bounds are the folded shape.";
 
 export function Checks({ checks, hasFlangedPlate, solids }: { checks: Check[]; hasFlangedPlate: boolean; solids: string[] }) {
   const nBad = checks.filter((c) => c.state === "FAIL" || c.state === "SKIP").length;

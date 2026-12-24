@@ -113,6 +113,20 @@ export function sheetGeom(row: BendRow, plate: Plate, flanges: readonly Flange[]
 
 const rad = (d: number) => (d * Math.PI) / 180;
 
+/** The point of a flange's cross-section (n out from its edge, z) `th` round the bend at radius r, then `leg` along the straight. Down is up mirrored about the plate's mid-plane. */
+function section(g: SheetGeom, f: FlangeGeom, th: number, r: number, leg = 0): [number, number] {
+  const t = g.row.t, z = t + g.row.inside_r - r * Math.cos(th) + leg * Math.sin(th);
+  return [-f.setback + r * Math.sin(th) + leg * Math.cos(th), f.flange.way === "up" ? z : t - z];
+}
+
+/** Where a flange runs along its edge at place n in the flat: a corner relief is a circle cut there, so near a corner it changes round the bend. */
+function run(g: SheetGeom, f: FlangeGeom, n: number): [number, number] {
+  const e = f.flange.edge, i = EDGES.indexOf(e), L = edgeLength(g.plate, e);
+  const start = g.corners.find((c) => c.after === EDGES[(i + 3) % 4]), end = g.corners.find((c) => c.after === e); // CAD: geometry index and bound arithmetic, no shop numbers
+  const chord = Math.sqrt(Math.max(0, (g.row.inside_r + g.row.t) ** 2 - (n + f.d) ** 2));
+  return [start && n < 0 ? start.cs + chord : f.a, end && n < 0 ? L + end.cn - chord : f.b];
+}
+
 /**
  * The points that bound the folded part, in the plate's frame (base z 0 to t): both faces round each bend, each leg's end and
  * the plain plate's own corners. A box of them, however the part is turned, holds every point of it.
@@ -124,22 +138,15 @@ export function foldedPoints(g: SheetGeom): [number, number, number][] {
   const tidy = (v: number) => Math.round(v * 1e9) / 1e9; // CAD: 1e-9 in, a cosine's noise, so a base at 0 does not read "-0.000"
   const add = (e: Edge, s: number, n: number, z: number) => { out.push([...edgePoint(g.plate, e, s, tidy(n)), tidy(z)]); };
   for (const f of g.flanges) {
-    const e = f.flange.edge, i = EDGES.indexOf(e), A = rad(f.flange.angle), L = edgeLength(g.plate, e);
-    const start = g.corners.find((c) => c.after === EDGES[(i + 3) % 4]), end = g.corners.find((c) => c.after === e); // CAD: geometry index and bound arithmetic, no shop numbers
-    // In the (n, z) plane: a point `th` round the arc of radius r, then `leg` along the straight. Down is up mirrored about the plate's mid-plane.
-    const section = (s: number, th: number, r: number, leg = 0) => {
-      const z = t + R - r * Math.cos(th) + leg * Math.sin(th);
-      add(e, s, -f.setback + r * Math.sin(th) + leg * Math.cos(th), f.flange.way === "up" ? z : t - z);
-    };
+    const e = f.flange.edge, A = rad(f.flange.angle);
+    const at = (s: number, th: number, r: number, leg = 0) => add(e, s, ...section(g, f, th, r, leg));
     const steps = Math.ceil(f.flange.angle); // a point a degree: the arc strays under 0.0001 in between two of them
     for (let k = 0; k <= steps; k++) {
-      // A corner relief is a circle cut in the flat, so how far the bend runs toward its corner changes round the bend.
       const n = -f.setback + (f.allowance * k) / steps; // this angle's place in the flat
-      const chord = Math.sqrt(Math.max(0, (R + t) ** 2 - (n + f.d) ** 2));
-      for (const s of [start && n < 0 ? start.cs + chord : f.a, end && n < 0 ? L + end.cn - chord : f.b]) for (const r of [R, R + t]) section(s, (A * k) / steps, r);
+      for (const s of run(g, f, n)) for (const r of [R, R + t]) at(s, (A * k) / steps, r);
     }
     // The leg's end, and the place where the flat passes the edge, from which the flange has its full run.
-    for (const leg of [Math.max(0, f.setback - f.allowance), f.flange.height - f.setback]) for (const s of [f.a, f.b]) for (const r of [R, R + t]) section(s, A, r, leg);
+    for (const leg of [Math.max(0, f.setback - f.allowance), f.flange.height - f.setback]) for (const s of [f.a, f.b]) for (const r of [R, R + t]) at(s, A, r, leg);
   }
   // The plain plate: a corner no flange runs to (or whose relief slot eats it), and the corners of each relief slot.
   const taken = (x: FlangeGeom | undefined, at: "from" | "to") => x !== undefined && (x.flange[at] ?? 0) <= rel + 1e-9; // CAD: 1e-9 in, float noise on an exact relief width
@@ -161,4 +168,91 @@ export function foldedPoints(g: SheetGeom): [number, number, number][] {
 export function foldedBox(g: SheetGeom): SheetBox {
   const pts = foldedPoints(g);
   return [0, 1, 2].flatMap((i) => [Math.min(...pts.map((p) => p[i]!)), Math.max(...pts.map((p) => p[i]!))]) as unknown as SheetBox;
+}
+
+/** The folded part as steel: what stays flat (an outline, counter-clockwise, z 0 to t) and each flange as convex prisms, a face swept along a vector. Plate frame. */
+export interface FoldedSteel {
+  readonly flat: readonly (readonly [number, number])[];
+  readonly prisms: readonly { readonly face: readonly [number, number, number][]; readonly along: [number, number, number] }[];
+}
+
+const STRAY = 0.001; // CAD: in, how far a piece's chord may stray from the real round
+const SLIVER = 0.01; // CAD: in, how much of a bend's run may be lost between two cuts beside a corner relief
+/** The angle of one chord of a circle of radius r that strays STRAY from it. */
+const chordAngle = (r: number) => 2 * Math.acos(1 - STRAY / r); // CAD: the sagitta formula
+
+/** The folded shape of foldedPoints as solid prisms: the bends as wedges round their arcs, the legs as boxes. */
+export function foldedSteel(g: SheetGeom): FoldedSteel {
+  const t = g.row.t, R = g.row.inside_r, rel = t, r = R + t; // bend relief width, as in sheetGeom
+  const by = new Map(g.flanges.map((f) => [f.flange.edge, f]));
+  const prisms: FoldedSteel["prisms"][number][] = [];
+  for (const f of g.flanges) {
+    const e = f.flange.edge, A = rad(f.flange.angle), al = f.allowance;
+    // u is the flat length from the bend's start: round the bend, then along the leg. An even count of wedges puts the middle
+    // of the bend, where a corner relief bites deepest, on a station. Where the bend ends before the flat passes the edge,
+    // the relief still bites the start of the leg.
+    const wedges = 2 * Math.ceil(A / chordAngle(r) / 2); // CAD: an even number
+    const stations = Array.from({ length: wedges + 1 }, (_, k) => (al * k) / wedges);
+    if (al < f.setback) stations.push((al + f.setback) / 2, f.setback); // CAD: midway
+    stations.push(al + f.flange.height - f.setback);
+    // shortcut: each slab takes the narrower of its two ends, so beside a corner relief up to SLIVER of the bend is left out; lower it if parts ever meet there.
+    for (let k = 0; k + 1 < stations.length;) {
+      const u = stations[k]!, v = stations[k + 1]!, a = run(g, f, u - f.setback), b = run(g, f, v - f.setback);
+      if (Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) > SLIVER) stations.splice(k + 1, 0, (u + v) / 2);
+      else k++;
+    }
+    const cut = (u: number) => {
+      const th = A * Math.min(1, u / al), leg = Math.max(0, u - al);
+      return { run: run(g, f, u - f.setback), in: section(g, f, th, R, leg), out: section(g, f, th, R + t, leg) };
+    };
+    for (let k = 0; k + 1 < stations.length; k++) {
+      const p = cut(stations[k]!), q = cut(stations[k + 1]!);
+      const lo = Math.max(p.run[0], q.run[0]), hi = Math.min(p.run[1], q.run[1]);
+      if (hi - lo < 1e-9) continue; // CAD: nothing left between the reliefs
+      const from = edgePoint(g.plate, e, lo, 0), to = edgePoint(g.plate, e, hi, 0);
+      prisms.push({ face: [p.in, p.out, q.out, q.in].map(([n, z]) => [...edgePoint(g.plate, e, lo, n), z]), along: [to[0] - from[0], to[1] - from[1], 0] });
+    }
+  }
+  // What stays flat: the plate, in to each bend's start, less the relief slots and the round corner reliefs.
+  const flat: (readonly [number, number])[] = [];
+  EDGES.forEach((e, i) => {
+    const before = EDGES[(i + 3) % 4]!, p = by.get(before), q = by.get(e); // CAD: geometry index and bound arithmetic, no shop numbers
+    // The corner as it is with no relief: pulled in by a bend that runs to it, or by a relief slot that eats it.
+    const pull = (x: FlangeGeom | undefined, at: "from" | "to") => {
+      const short = x?.flange[at] ?? 0;
+      return !x || short > rel + 1e-9 ? 0 : short > 0 ? x.setback + rel : x.setback; // CAD: 1e-9 in, float noise on an exact relief width
+    };
+    const plain = edgePoint(g.plate, e, pull(p, "to"), -pull(q, "from"));
+    const corner = g.corners.find((c) => c.after === before), c = corner && edgePoint(g.plate, e, corner.cs, corner.cn);
+    // Past 90 degrees a relief circle can stop short of the flat's corner; then it cuts only into the two bends.
+    if (c && Math.hypot(plain[0] - c[0], plain[1] - c[1]) < r) {
+      // Clockwise round the relief, from where it meets the last bend's start line to where it meets this one's.
+      const a = edgePoint(g.plate, before, run(g, p!, -p!.setback)[1], -p!.setback), b = edgePoint(g.plate, e, run(g, q!, -q!.setback)[0], -q!.setback);
+      const from = Math.atan2(a[1] - c[1], a[0] - c[0]), sweep = (from - Math.atan2(b[1] - c[1], b[0] - c[0]) + 2 * Math.PI) % (2 * Math.PI); // CAD: a full turn
+      const steps = Math.ceil(sweep / chordAngle(r));
+      for (let k = 0; k <= steps; k++) {
+        const th = from - (sweep * k) / steps;
+        flat.push([c[0] + r * Math.cos(th), c[1] + r * Math.sin(th)]);
+      }
+    } else flat.push(plain);
+    if (!q) return;
+    const at = (s: number, n: number) => flat.push(edgePoint(g.plate, e, s, n));
+    const short = q.flange.from ?? 0, shortEnd = q.flange.to ?? 0, deep = q.setback + rel;
+    if (short > 0) {
+      if (short > rel + 1e-9) { at(q.a - rel, 0); at(q.a - rel, -deep); } // CAD: 1e-9 in, float noise on an exact relief width
+      at(q.a, -deep); at(q.a, -q.setback);
+    }
+    if (shortEnd > 0) {
+      at(q.b, -q.setback); at(q.b, -deep);
+      if (shortEnd > rel + 1e-9) { at(q.b + rel, -deep); at(q.b + rel, 0); } // CAD: 1e-9 in, float noise on an exact relief width
+    }
+  });
+  // A relief slot that ends exactly on the next bend's start line leaves a spike of no width, which would break the triangles.
+  for (let i = 0; i < flat.length;) {
+    const a = flat[(i + flat.length - 1) % flat.length]!, b = flat[i]!, d = flat[(i + 1) % flat.length]!;
+    const ax = a[0] - b[0], ay = a[1] - b[1], dx = d[0] - b[0], dy = d[1] - b[1];
+    if (Math.abs(ax * dy - ay * dx) < 1e-12 && ax * dx + ay * dy >= 0) { flat.splice(i, 1); i = Math.max(0, i - 1); } // CAD: in line and doubling back
+    else i++;
+  }
+  return { flat, prisms };
 }
