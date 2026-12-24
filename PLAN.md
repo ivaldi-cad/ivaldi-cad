@@ -49,7 +49,7 @@ Up to four builders at once, one per lane, and only on ready work. Steps in a la
 | Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.8, 5.3, 2.30, 2.9g, 2.13, 2.15, 2.4a, 3.1b, 3.1a, 2.3a, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.2, 4.10, 4.12, 4.11, 4.15 | a builder |
 | Pilot | P2, P3, P4, P5, P6, P7, P8 | a builder |
 | Commands | GP3a, 2.18, 2.19, 2.20, 2.22, 2.21, 2.23, 2.25, 2.28, 2.29, 2.32, GP3, 2.10, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
-| Engine | 2.14, 4.1, 4.17, 2.26, 2.27, 2.31, 10.2a, 2.9f, 4.6, L1, L2, 4.8 | a builder |
+| Engine | 2.14, 4.1, 4.17, 4.17a, 2.26, 2.27, 2.31, 10.2a, 2.9f, 4.6, L1, L2, 4.8 | a builder |
 | Screen | S3, 2.16, K2, S4, L3, 2.9b, 2.9c, 2.9d, 2.24, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.13, AI4, S5, S6, S7 | a builder, after S2 |
 | Design | S1, P1, S2, 2.17, M0, K3 | Ivaldi Designer, light work beside the builders |
 | Proof | GP1, GP2, GP5, GP4, 2.6, 3.3, 4.2, 4.5, 4.3, 4.4, 4.7 | Tester, Fusion Expert, Dave |
@@ -207,7 +207,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 4: First beta, used in our own shop (First beta)
 
-**Steps:** 4.1, 4.17, 4.8, 4.6, 4.14, 4.9, 4.16, 4.13, 4.10, 4.12, 4.11, 4.15, K3, 4.2, 4.5, 4.3, 4.4, 4.7
+**Steps:** 4.1, 4.17, 4.17a, 4.8, 4.6, 4.14, 4.9, 4.16, 4.13, 4.10, 4.12, 4.11, 4.15, K3, 4.2, 4.5, 4.3, 4.4, 4.7
 
 **Goal:** Gerarden designs, checks and sends furniture to the floor in Ivaldi alone.
 
