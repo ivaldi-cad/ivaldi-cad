@@ -52,7 +52,7 @@ test("a plate and an extruded block from scratch: the top bar and the Checks tab
 
   await badge(p, "1 solid not checked yet");
   assert.doesNotMatch((await p.locator(".badge").getAttribute("class"))!, /good/);
-  assert.match((await p.locator(".meta").textContent())!, /^1 parts/);
+  assert.match((await p.locator(".meta").textContent())!, /^2 parts, 7.35 lb/); // step 2.8b: the solid is a part, 6.81 lb and 0.54
   await p.getByRole("tab", { name: /^Checks/ }).click();
   const line = p.locator("aside").getByText("1 solid is not in the checks yet: Extrude 1.");
   await line.waitFor();

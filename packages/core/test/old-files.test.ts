@@ -27,7 +27,7 @@ interface Body { name: string; volume: number; weightLb: number; box: number[]; 
 interface Answer { wroteBy: string; answersFrom: string; note?: string; failed: string[]; cutList: unknown; parts: unknown[]; solids: Body[] }
 const answers = read("answers.json") as Record<string, Answer>;
 
-/** The modelled parts of each file and their volumes in cubic inches, worked by hand: they have no line on the cut list. */
+/** The modelled parts of each file and their volumes in cubic inches, worked by hand. The old cut lists have no line for them. */
 const { PI } = Math;
 const SOLIDS: Record<string, Record<string, number>> = {
   "18-extrude-new-join-cut.json": { Block: 6 * 4 * 2 + 2 * 2 * (3 - 1) - 1 * 2 * 1 },
@@ -97,7 +97,6 @@ function rounds(mesh: { positions: number[]; indices: number[] }): Round[] {
 async function sameAsThen(f: string, d: Design) {
   const then = answers[f]!, b = buildAround(d), checks = runChecks(b.parts, intentOf(d));
   assert.deepEqual(tidy(b.parts), tidy(then.parts), `the parts ${then.answersFrom} made`);
-  assert.deepEqual(tidy(cutList(b.parts)), tidy(then.cutList), `the weight and cut list ${then.answersFrom} made`);
   assert.deepEqual(checks.filter((c) => c.state === "FAIL" || c.state === "SKIP").map((c) => `${c.rule} ${c.name}`), then.failed, "the same house checks fail as then (a few loose parts in space float)");
   const { solids } = await post("/api/solids", { design: d }) as { solids: (Body & { mesh: { positions: number[]; indices: number[] }; steps: { status: string; message?: string }[] })[] };
   for (const s of solids) {
@@ -106,6 +105,13 @@ async function sameAsThen(f: string, d: Design) {
   }
   const bodies = solids.map(({ name, volume, weightLb, box, mesh }) => { const r = rounds(mesh); return { name, volume, weightLb, box, ...(r.length ? { rounds: r } : {}) }; });
   assert.deepEqual(tidy(bodies), tidy(then.solids), `the modelled parts ${then.answersFrom} made`);
+  // The old lists left the modelled parts out. Since step 2.8b they are on the list and in its weight: the old answer plus its own modelled parts,
+  // nothing else. A bent plate is measured with them, but was always on the laser list.
+  const { solids: modelled = [], ...list } = cutList(b.parts), old = then.cutList as { weightLb: number };
+  const added = then.solids.filter((s) => s.name in (SOLIDS[f] ?? {})).map(({ name, weightLb }) => ({ name, weightLb }));
+  assert.deepEqual(tidy({ ...list, weightLb: 0 }), tidy({ ...old, weightLb: 0 }), `the cut list ${then.answersFrom} made`);
+  assert.deepEqual(tidy(modelled.map(({ name, weightLb }) => ({ name, weightLb }))), tidy(added), "a line for each modelled part");
+  assert.ok(Math.abs(list.weightLb - added.reduce((n, x) => n + x.weightLb, old.weightLb)) < 1e-5, `the weight ${then.answersFrom} made, and its modelled parts: ${list.weightLb}`);
   return { steps: b.steps, parts: b.parts, solids };
 }
 
