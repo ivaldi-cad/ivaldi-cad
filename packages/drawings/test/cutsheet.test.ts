@@ -169,7 +169,7 @@ test("a cut list too long for one sheet is refused in plain words, before anythi
   const b = king();
   const many = Array.from({ length: 60 }, (_, k) => b.parts.map((p) => ({ ...p, id: `${p.id}#${k}`, where: `${p.where} ${k}` }))).flat();
   const doc = new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0 });
-  assert.throws(() => drawCutSheet(doc, many, { build: 1, per: "BED" }), /too long for sheet 4/);
+  assert.throws(() => drawCutSheet(doc, many, { build: 1, per: "BED" }), /too long for one sheet/);
 });
 
 test("a drawer console's sheet 4 has the R64 slide plate and drawer box tables: plates after the straps, boxes as Brandon orders them before the hardware", () => {

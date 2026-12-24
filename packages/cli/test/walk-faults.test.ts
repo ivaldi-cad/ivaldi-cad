@@ -89,7 +89,7 @@ test("J: check text leaves out \"expected\" when a check expects nothing", { tim
 });
 
 test("H: the guide does not promise drawing or approval sets the shop tool cannot make yet", () => {
-  assert.match(COMMANDS.shop!.summary, /shop drawing set and customer approval set \(picket beds, consoles, bars and tables so far\)/);
+  assert.match(COMMANDS.shop!.summary, /shop drawing set and customer approval set \(picket and platform beds, consoles, bars, tables and designs drawn from scratch so far\)/);
 });
 
 test("H: ivaldi shop on a console makes its shop drawing set and its customer approval set (chunk 5f)", { timeout: 600000 }, () => {
