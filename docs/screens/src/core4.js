@@ -2,6 +2,7 @@
 /* ---------- 12. Every tool has a home, and says honestly when it is not live here ---------- */
 const I = (d, more = "") => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d.split("|").map((p) => p[0] === "." ? `<path class="acc" d="${p.slice(1)}"/>` : `<path d="${p}"/>`).join("")}${more}</svg>`;
 const ICON = {
+  pull: "M4 17h16v4H4z|.M12 3v11M8.5 6.500L12 3l3.5 3.5M8.5 10.500L12 14l3.500-3.5",
   sketch: "M3 17l6 3 12-6-6-3z|.M9 14l8-10 2.4 1.8-8 10-3 1.2z", rect: "M4 7h16v11H4z|.M4 4h16M4 2.8v2.4M20 2.8v2.4", circle: "M12 4a8 8 0 100 16 8 8 0 000-16z|.M4 12h16", line: "M5 19L19 5|.M3.5 17.5h3v3h-3zM17.5 3.5h3v3h-3z",
   size: "M4 6v12M20 6v12|.M6 12h12M9 9l-3 3 3 3M15 9l3 3-3 3", extrude: "M4 16l8 4 8-4-8-4z|.M12 13V3M8.5 6.5L12 3l3.5 3.5", hole: "M3 12l9-5 9 5-9 5z|.M12 9.8c2 0 3.4.9 3.4 2.2s-1.4 2.2-3.4 2.2-3.4-.9-3.4-2.2S10 9.8 12 9.8z|M3 12v3l9 5 9-5v-3",
   revolve: "M12 3v18|M12 6h5v12h-5|.M5 8c-2 2.6-2 5.4 0 8l1.8-2.6", fillet: "M5 20V12a7 7 0 017-7h8|.M5 5h3M5 5v3", chamfer: "M5 20v-8l7-7h8|.M5 5h3M5 5v3", shell: "M4 5v14h16V5h-4v10H8V5z", combine: "M4 9h10v10H4z|.M10 5h10v10H10z", pattern: "M4 4h5v5H4zM15 4h5v5h-5zM4 15h5v5H4z|.M15 15h5v5h-5z", mirror: "M9 6v12L3 18z|.M12 3v18|M15 6v12l6 0z", arc: "M4 18A14 14 0 0118 5|.M2.5 16.500h3v3h-3zM16.5 3.500h3v3h-3z", slot: "M8 7h8a5 5 0 010 10H8A5 5 0 018 7z|.M8 12h8", trim: "M4 20L20 4|.M5 5l14 14", polygon: "M8 4h8l4 8-4 8H8l-4-8z",

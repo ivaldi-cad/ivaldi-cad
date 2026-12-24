@@ -112,7 +112,7 @@ const busy = () => { const T = S.tool; return !!drag || !!S.pop || !!S.menu || !
 function tipLater(t, ms) { clearTimeout(tipWait); if (!S.tips || (tip && tip.id === t.id && tip.b === t.b)) return; tipWait = setTimeout(() => { if (!busy() && document.contains(t.b)) showTip(t); }, ms); }
 function hideTip() { clearTimeout(tipWait); clearTimeout(tipGone); if (tip) { tip = null; $("#card7").hidden = true; } }
 function keepClear() { // the work itself: open size boxes, the picked face, and the thing being drawn
-  const out = [...document.querySelectorAll("input.sz,#bar,#pickbar")].map((e) => e.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left, r.top, r.right, r.bottom]), T = S.tool, faces = [S.sel && S.sel.kind === "face" && S.sel, T && T.type === "hole" && T.on].filter(Boolean);
+  const out = [...document.querySelectorAll("input.sz,#bar,#pickbar,#word")].map((e) => e.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left, r.top, r.right, r.bottom]), T = S.tool, faces = [S.sel && S.sel.kind === "face" && S.sel, T && T.type === "hole" && T.on].filter(Boolean);
   for (const s of faces) { const f = findFace(Mv, s); if (f) out.push(bbox(f.pts.map((p) => toScreen(at3(f.F, ...p))))); }
   const h = handleAt(); if (h) { const p = shapePts(h.s); out.push(bbox([...p.map((q) => toScreen(at3(h.F, ...q))), ...p.map((q) => toScreen(at3(h.F, ...q, h.z)))]), [...toScreen(h.p).slice(0, 2).map((v) => v - 14), ...toScreen(h.p).slice(0, 2).map((v) => v + 14)]); if (spots.depth) out.push([spots.depth[0] - 50, spots.depth[1] - 20, spots.depth[0] + 50, spots.depth[1] + 20]); }
   if (S.sk) { const pg = sketchPage(); curSketch().shapes.forEach((q) => out.push(bbox(shapePts(q).map((p) => toScreen(at3(pg.F, ...p)))))); }

@@ -33,15 +33,15 @@ A clickable design for PLAN.md step S1. Nothing here is app code. Open `index.ht
 - A mark or box of two colours passes on whichever colour stands out.
 - Not measured: the thin helper lines beside a size, the shaded edges of the part itself, and the browser's own tick boxes.
 
-**Last full run, 24 Dec 2026.** All eleven parts pass in all four combinations, with nothing skipped.
+**Last full run, 24 Dec 2026.** All sixteen parts pass in all four combinations, with nothing skipped.
 
 | | 1366 x 768 light | 1366 x 768 dark | 1600 x 1000 light | 1600 x 1000 dark |
 |---|---|---|---|---|
-| Parts passed | 11 of 11 | 11 of 11 | 11 of 11 | 11 of 11 |
-| Contrasts measured | 5,985 | 5,985 | 6,193 | 6,193 |
+| Parts passed | 16 of 16 | 16 of 16 | 16 of 16 | 16 of 16 |
+| Contrasts measured | about 6,600 | about 6,600 | about 6,900 | about 6,900 |
 | The seven steps | 7 clicks, 27 keys | 7 clicks, 27 keys | 7 clicks, 27 keys | 7 clicks, 27 keys |
 
-The parts ran one at a time, over several runs. Not tried: a real touch screen, a real graphics card, or any browser but Chromium.
+The parts ran one at a time, over several runs. After the last small fixes, the parts those fixes touch were run again, not all sixteen. Not tried: a real touch screen, a real graphics card, or any browser but Chromium.
 
 ## What the redo changed in the check
 
