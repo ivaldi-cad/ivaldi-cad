@@ -5,14 +5,13 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { fraction, parseInches } from "@gerarden-cad/core/units";
 import { SAVING } from "./boxes.tsx";
+import type { SaveAnswer, SaveFor } from "./save.ts";
+export type { SaveAnswer, SaveFor } from "./save.ts";
 
 /** One setting as the server describes it (packages/cli/src/templates.ts, ParamInfo). */
 export interface ParamInfo { name: string; label: string; kind: string; required: boolean; default?: unknown; defaultBySize?: Record<string, unknown>; sizeBy?: string; allowed?: string[]; about: string }
 export interface TemplateInfo { id: string; title: string; params: ParamInfo[] }
 export type Draft = Record<string, unknown>;
-export interface SaveAnswer { ok: boolean; refusal?: string; version?: string; saved?: string; text?: string; from?: string; intervening?: string }
-/** Who a changed house template is saved for (QA BUG-10, Dave 2026-12-12): its customer, job and item, as that job's v1. */
-export interface SaveFor { customer: string; job: string; item: string }
 /**
  * What the save bars ask: who saves, why, and who a house template is for. Kept by the app, not by each bar, so what was
  * typed on one tab is on the others and survives a tab change (QA review R7); a save clears why and who it is for.
@@ -50,6 +49,16 @@ function read(p: ParamInfo, text: string): unknown {
   try { return JSON.parse(t); } catch { throw new Error(`${p.label}: that is not readable. Write it as the design file does (JSON), for example [{"w": 12}].`); }
 }
 
+/** Compare parsed parameter values without collapsing undefined, null or distinct numbers into the same JSON. */
+function sameParamValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || a === null || typeof b !== "object" || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const entries = Object.entries(a);
+  const other = Object.entries(b);
+  return entries.length === other.length && entries.every(([key, value], i) =>
+    key === other[i]![0] && sameParamValue(value, other[i]![1]));
+}
+
 /**
  * Undo, the count of unsaved changes, who and why, and Save as next version: one bar, shown under the Parameters and
  * under the sketch (END-RESULT step 1), so a setting changed and a plate drawn save together as one version.
@@ -73,7 +82,7 @@ export function SaveBar({ count, held, onUndo, onSave, saving, saveFor, first, f
     try { localStorage.setItem("ivaldi.by", by.trim()); } catch { /* this computer keeps nothing */ }
     const a = await onSave(by.trim(), why.trim(), saveFor ? { customer: whom.customer.trim(), job: whom.job.trim(), item: whom.item.trim() } : undefined);
     setAnswer(a);
-    if (a.ok) setForm((f) => ({ ...f, why: "", whom: { customer: "", job: "", item: "" } }));
+    if (a?.ok) setForm((f) => ({ ...f, why: "", whom: { customer: "", job: "", item: "" } }));
   };
   // Why Save waits, in words, on the button (QA UX-04): a disabled button with no hint is a dead end.
   const missing = [!by.trim() && "your name", !why.trim() && "why"].filter(Boolean).join(" and ");
@@ -99,7 +108,7 @@ export function SaveBar({ count, held, onUndo, onSave, saving, saveFor, first, f
         ? <p class="saved" role="status">Saved {answer.version} as {answer.saved}, with who and why in the job record.
           {answer.intervening && answer.from && <> This version is based on {answer.from}. Changes from {answer.intervening} were not merged.</>}
         </p>
-        : <p class="refusal" role="alert">Not saved: {answer.refusal}</p>)}
+        : <p class="refusal" role="alert">Save refused. {answer.refusal}</p>)}
     </>
   );
 }
@@ -133,6 +142,8 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
     const next = { ...draft };
     if (JSON.stringify(v) === JSON.stringify(params[p.name]) || (v === "" && params[p.name] === undefined)) delete next[p.name];
     else next[p.name] = v;
+    const had = Object.hasOwn(draft, p.name);
+    if (had === Object.hasOwn(next, p.name) && (!had || sameParamValue(draft[p.name], next[p.name]))) return;
     setDraft(next);
   };
   const commit = (p: ParamInfo, text: string) => {

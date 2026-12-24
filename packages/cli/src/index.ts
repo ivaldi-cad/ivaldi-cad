@@ -11,9 +11,9 @@ import {
   buildDesign, walk, checkDesign, checkSavedShells, resolveSizes, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
-import { readShopRun, shopRunText } from "@gerarden-cad/shop";
+import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
 import {
-  backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, readJournal, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
+  backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
 } from "@gerarden-cad/server/src/journal.ts";
 import { COMMANDS, commandGuide, guide } from "./guide.ts";
 // The connector (packages/mcp) reads the same words for its tool descriptions.
@@ -265,12 +265,13 @@ function freeVersion(old: Design, folder: string): string {
 }
 
 /** Writes a design as a new file and reads it back. A file that is already there is never written over (HANDOFF 4.7). */
-function writeNew(file: string, design: Design): void {
+function writeNew(file: string, design: Design, onWrite?: () => void): void {
   const text = JSON.stringify(design, null, 2) + "\n";
   if (text.includes(EM_DASH)) throw new Refusal(`The design has an em dash in it; the house rule is never to use one. Use a plain hyphen instead.`);
   allowedOut(file);
   if (fs.existsSync(file)) throw new Refusal(`"${file}" already exists. A version is never written over: give --out a new file name, or --version a new version.`);
   versionFree(design);
+  onWrite?.();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text, { encoding: "utf8", flag: "wx" });
   if (fs.readFileSync(file, "utf8") !== text) throw new Error(`"${file}" did not read back as it was written. Check the drive before using it.`);
@@ -434,9 +435,39 @@ function set(a: Args): Answer {
  * first: the change is saved as old's own version, the first of its item in the job (QA 12 Dec 2026, BUG-10, Dave: "yes
  * new design starts at v1"): a design started from scratch, or a house template given its customer, job and item. Nothing
  * is recorded before it, and an item that already has a version in the job record is refused with nothing written.
+ * removal: explicit removal of optional overrides from the source, applied together with all other changes.
  */
-export function saveVersion(old: Design, given: Record<string, unknown>, w: { by: string; why: string }, where: { folder: string; out?: string; version?: string; first?: boolean }, drawn?: unknown, sizes?: NamedSize[]): Answer {
-  const changes: { param: string; from?: unknown; to: unknown }[] = [];
+export function saveVersion(old: Design, given: Record<string, unknown>, w: { by: string; why: string },
+  where: { folder: string; out?: string; version?: string; first?: boolean }, drawn?: unknown, sizes?: NamedSize[],
+  removal?: { removeParams: unknown; onWrite?: () => void },
+): Answer {
+  const removals = new Set<string>();
+  if (removal) {
+    if (where.first) throw new Refusal("An override can only be removed when saving a new version of an existing design.");
+    const keys = removal.removeParams;
+    if (!Array.isArray(keys) || !keys.length) throw new Refusal('"removeParams" must be a nonempty list of optional settings to remove.');
+    old = checkDesign(old);
+    for (const field of ["clearedParams", "removeParams"]) {
+      if (Object.hasOwn(old, field) || Object.hasOwn(old.params, field)) {
+        throw new Refusal(`"${field}" is reserved for override removal requests or browser drafts and cannot appear on the source design.`);
+      }
+    }
+    if (w.by.trim().includes(EM_DASH) || w.why.trim().includes(EM_DASH)) {
+      throw new Refusal("The journal follows the house rule: no em dash. Use a plain hyphen instead.");
+    }
+    const template = describeTemplate(old.template);
+    for (const key of keys) {
+      if (typeof key !== "string" || !key || key === "prototype" || Object.hasOwn(Object.prototype, key)) {
+        throw new Refusal('"removeParams" must contain only valid setting names.');
+      }
+      if (!template.params.some((p) => p.name === key && p.required === false) || !Object.hasOwn(old.params, key) || old.params[key] === undefined) {
+        throw new Refusal(`"${key}" is not an optional override on the source design.`);
+      }
+      if (removals.has(key) || Object.hasOwn(given, key)) throw new Refusal(`"${key}" may only be changed or removed once.`);
+      removals.add(key);
+    }
+  }
+  const changes: { param: string; from?: unknown; to?: unknown }[] = [];
   const same: string[] = [];
   for (const [k, v] of Object.entries(given)) {
     if (JSON.stringify(old.params[k]) === JSON.stringify(v)) same.push(`${k} is already ${String(v)}`);
@@ -444,6 +475,10 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
   }
   const drawnSaid: string[] = [];
   const params = { ...old.params, ...given };
+  for (const key of removals) {
+    delete params[key];
+    changes.push({ param: key, from: old.params[key] });
+  }
   let nextDrawn = old.drawn;
   if (drawn !== undefined) {
     // Check dimensions with the proposed settings and named sizes, and keep the expressions as entered.
@@ -480,15 +515,18 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
   const c = checked(next); // a change the template refuses writes nothing
   const out = path.resolve(where.out ?? path.join(where.folder, fileName(next)));
   if (!first) fromFree(old);
-  writeNew(out, next);
+  const sourceWho = { by: w.by, why: `The version before ${version}, recorded when it was changed` };
+  const removalCheck = removal ? preflightVersionRecords(old, next, w, sourceWho) : undefined;
+  writeNew(out, next, removal?.onWrite);
   // The version it came from goes in the record first, if it is not there yet (a first version comes from none).
   const job = jobName(old);
   const { backup } = recording(() => {
     if (!first && !versions(job, old.item).some((e) => (e.data as { sha256?: string }).sha256 === hashOf(old))) {
-      recordDesign(old, { by: w.by, why: `The version before ${version}, recorded when it was changed` });
+      recordDesign(old, sourceWho);
     }
     recordDesign(next, w, undefined, first ? undefined : old);
-    recordCheck(next, w.by);
+    if (removalCheck) record(removalCheck);
+    else recordCheck(next, w.by);
   });
   // Each change by its path, as compare names them: a list or a group of settings shows the entries that changed (bays[0].w), not the whole list.
   const show = (x: unknown) => (typeof x === "number" ? fraction(x) : typeof x === "string" ? x : JSON.stringify(x));
@@ -662,9 +700,9 @@ function tool(script: string, args: string[]): Tool {
  * The same tool, waited for without holding up this program (the app's server goes on answering while it runs:
  * security review 2026-12-12, finding 6). Its words, refusals and failures read exactly as tool() reads them.
  */
-function toolAsync(script: string, args: string[]): Promise<Tool> {
+function toolAsync(script: string, args: string[], env = process.env): Promise<Tool> {
   return new Promise((ok, no) => {
-    const p = spawn(process.execPath, [path.join(ROOT, "tools", script), ...args], { env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(process.execPath, [path.join(ROOT, "tools", script), ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
     const out: Buffer[] = [], err: Buffer[] = [];
     let n = 0, over = false;
     const take = (into: Buffer[]) => (c: Buffer) => {
@@ -688,7 +726,7 @@ function toolSaid(script: string, t: Tool): Tool {
   // The tool refused (exit 2), or a Refusal escaped it: plain words, exit 2.
   const escaped = t.err.match(/^Refusal: (.+)$/m);
   if (t.code === 2 || escaped) throw new Refusal((escaped?.[1] ?? (t.err.trim() || t.out.trim())) || `tools/${script} refused.`);
-  if (t.code !== 0) throw new Error(`tools/${script} stopped (exit ${t.code}): ${(t.err.trim() || t.out.trim()).split("\n").slice(-5).join(" ")}`);
+  if (t.code !== 0 && !(script === "shop-files.ts" && t.code === SHOP_RECORDING_FAILED)) throw new Error(`tools/${script} stopped (exit ${t.code}): ${(t.err.trim() || t.out.trim()).split("\n").slice(-5).join(" ")}`);
   return t;
 }
 
@@ -708,7 +746,12 @@ export const shopFiles = (rest: string[]): Answer => shop(rest);
  * The same for the app's Shop button: the files are made by the same tool in its own process, and the server waits for
  * it without holding up anyone else (security review 2026-12-12, finding 6).
  */
-export const shopFilesAsync = async (rest: string[]): Promise<Answer> => { await sizedFirst(rest); return shopAnswer(await toolAsync("shop-files.ts", shopArgs(rest))); };
+export async function shopFilesAsync(rest: string[]): Promise<Answer> {
+  await sizedFirst(rest);
+  const folders = listenerFolders.getStore();
+  const env = folders ? { ...process.env, IVALDI_DATA: folders.data, IVALDI_BACKUP: folders.backup ?? "off" } : process.env;
+  return shopAnswer(await toolAsync("shop-files.ts", shopArgs(rest), env));
+}
 
 function shop(rest: string[]): Answer {
   return shopAnswer(tool("shop-files.ts", shopArgs(rest)));
@@ -740,6 +783,11 @@ function shopArgs(rest: string[]): string[] {
  * the files, the job record, the notes and whether each job record was backed up. The words come from the same record.
  */
 function shopAnswer(t: Tool): Answer {
+  if (t.code === SHOP_RECORDING_FAILED) {
+    const folder = readShopRecordingFailure(t.out);
+    if (!folder) throw new Error("The shop files tool gave no valid folder for the output recording failure.");
+    return { exit: 1, json: { ok: false, recordingFailedIn: folder }, text: shopRecordingFailureText(folder) };
+  }
   const r = readShopRun(t.out);
   // tools/shop-files.ts says whether each job record was backed up (QA 2026-12-09, M4).
   const backup: Backup = r.backups.length

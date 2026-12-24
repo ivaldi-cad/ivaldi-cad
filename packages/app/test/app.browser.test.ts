@@ -391,6 +391,24 @@ test("while the first design loads and builds, a splash card shows the mark and 
   noErrors();
 });
 
+test("the two rooms the steel reflects are drawn small, so opening a design does not freeze a page with no graphics card", async () => {
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  await p.addInitScript(() => {
+    const cubes: number[] = (window as unknown as { cubes: number[] }).cubes = [];
+    const make = WebGL2RenderingContext.prototype.texImage2D as (...a: unknown[]) => void;
+    WebGL2RenderingContext.prototype.texImage2D = function (this: WebGL2RenderingContext, ...a: unknown[]) {
+      // One face of each, full size; three.js also keeps an empty one of 1 pixel.
+      if (a[0] === this.TEXTURE_CUBE_MAP_POSITIVE_X && a[1] === 0 && a[3] !== 1) cubes.push(a[3] as number);
+      return make.apply(this, a);
+    };
+  });
+  await p.goto(url);
+  await p.waitForSelector(".view[data-quick-ready=yes]");
+  // The working room and the quick view's studio, each a drawing of the room and the reflection made from it.
+  assert.deepEqual(await p.evaluate(() => (window as unknown as { cubes: number[] }).cubes), [128, 128, 128, 128]);
+  await p.close();
+});
+
 test("Codey's king in Quick view at desktop size, saved for a person to look at", async () => {
   const p = await open();
   await p.getByRole("button", { name: "Quick view" }).click();

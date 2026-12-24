@@ -4,6 +4,25 @@
 // here. They used to be guessed from the tool's printed lines: an indented line was a file, the line before the first
 // one the folder, so a note with an indent in it, or any change of wording, gave the shop a wrong list.
 
+import { safeName } from "@gerarden-cad/core";
+
+/** Internal tool exit for a finalized run whose output record could not be confirmed. */
+export const SHOP_RECORDING_FAILED = 3; // CAD: process exit status
+
+export function shopRecordingFailureText(folder: string): string {
+  return `Shop files were written to ${folder}. The job history entry could not be confirmed. Retrying creates a new run.`;
+}
+
+/** Read only the small failure record and a single safe run-folder name. */
+export function readShopRecordingFailure(text: string): string | undefined {
+  if (text.length > 2048) return; // CAD: failure record size limit
+  try {
+    const folder: unknown = JSON.parse(text)?.recordingFailedIn;
+    if (typeof folder === "string" && folder.length <= 255 && safeName(folder) === folder && // CAD: filename length limit
+        /^.+ - Run [1-9]\d*$/.test(folder)) return folder;
+  } catch { /* malformed failure record */ }
+}
+
 /** Whether one job record reached its backup folder (the job record's backupJob). */
 export interface ShopRunBackup { ok: boolean; message: string }
 

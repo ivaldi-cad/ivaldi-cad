@@ -7,9 +7,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { exportSTEP, getOC, importSTEP } from "replicad";
-import { bar, bedPlatform, buildDesign, cabinet, consoleCase, tableConference, tableLeg, worldBox, type Part } from "@gerarden-cad/core";
+import { bar, bedPlatform, buildDesign, cabinet, checkDrawn, consoleCase, sketchTools as T, tableConference, tableLeg, worldBox, type Part } from "@gerarden-cad/core";
 import { isSolid } from "@gerarden-cad/geom";
-import { boxOf, initKernel, solids, step, volumeOf } from "../src/index.ts";
+import { boxOf, extrudeFeatures, initKernel, replay, solids, step, stepOfBodies, volumeOf } from "../src/index.ts";
 import { readStep } from "./step-file.ts";
 import { CLIENT_A } from "../../core/test/client-a-cabinets.ts";
 import { CLIENT_C } from "../../core/test/client-c-bar.ts";
@@ -30,9 +30,9 @@ const DESIGNS: [string, () => Part[]][] = [
 ];
 
 /** Reads a STEP as a fresh program would: OCCT's own default unit, millimetres, whatever our export set before. */
-async function readFresh(text: string) {
+async function readFresh(blob: Blob) {
   getOC().Interface_Static.SetCVal("xstep.cascade.unit", "MM");
-  return (await importSTEP(new Blob([text]))).solids;
+  return (await importSTEP(blob)).solids;
 }
 
 before(() => initKernel());
@@ -54,10 +54,10 @@ for (const [name, make] of DESIGNS) {
     const built = solids(parts);
     assert.ok(built.length > 0);
     assert.equal(built.length, parts.filter(isSolid).length);
-    const text = await step(built).text();
+    const blob = step(built);
 
     // What Fusion is told: one product per part, by its name, its geometry in inches, its box where the model puts it.
-    const file = readStep(text);
+    const file = readStep(await blob.text());
     assert.equal(file.transforms, 0, "no assembly placements: each part's points are its place in the room");
     assert.equal(file.products.length, built.length, "one product per part, and no bought item");
     file.products.forEach((p, i) => {
@@ -69,7 +69,7 @@ for (const [name, make] of DESIGNS) {
     });
 
     // Read afresh in millimetres: the same solids, the same volume and box, scaled by exactly 25.4.
-    const back = await readFresh(text);
+    const back = await readFresh(blob);
     assert.equal(back.length, built.length);
     back.forEach((s, i) => {
       const { part, shape } = built[i]!;
@@ -88,5 +88,83 @@ test("the reader is not fooled: a STEP written in millimetres reads as millimetr
   assert.deepEqual(p!.unit, { name: "MILLIMETRE", mm: 1 });
   const w = worldBox(built[0]!.part);
   p!.box.forEach((v, k) => assert.ok(Math.abs(v - w[k]! * MM) <= 0.001, `box ${p!.box} against ${w} x 25.4`));
+});
+
+test("STEP preserves the hand of an asymmetric reflected through-hole pair", async () => {
+  const front = (name: string) => T.newSketch(name, "front", [0, 0, 0]);
+  const profile = T.rectangle(front("Profile"), [0, 0], [6, 5]).sketch;
+  const name = "Reflected plate";
+  const box = [0, 6, 0, 0.5, 0, 5];
+  const volume = 15 - Math.PI / 16;
+  const close = (actual: number, expected: number, label: string, limit = 0.001) =>
+    assert.ok(Math.abs(actual - expected) <= limit, `${label}: ${actual} vs ${expected} (limit ${limit})`);
+
+  async function readHoles(seedZ: number, mirrorAt: number) {
+    const circles = T.circle(front("Circles"), [1.5, seedZ], [1.75, seedZ]).sketch;
+    const drawn = checkDrawn([
+      profile, { kind: "extrude", name, sketch: "Profile", distance: 0.5 },
+      circles, { kind: "hole", name: "Drill", sketch: "Circles", into: name, depth: "through", mirror: { axis: "y", at: mirrorAt } },
+    ]);
+    const built = replay(extrudeFeatures(drawn)[name]!);
+    assert.deepEqual(built.steps.map((s) => s.status), ["ok", "ok"], built.steps[1]?.message);
+    assert.ok(built.body);
+    const blob = stepOfBodies([{ name, shape: built.body }]);
+
+    const file = readStep(await blob.text());
+    assert.equal(file.transforms, 0);
+    assert.equal(file.products.length, 1);
+    const [product] = file.products;
+    assert.equal(product!.name, name);
+    assert.deepEqual(product!.unit, { name: "INCH", mm: MM });
+    product!.box.forEach((v, i) => close(v, box[i]!, `STEP bound ${i}`));
+
+    const back = await readFresh(blob);
+    assert.equal(back.length, 1);
+    const [solid] = back;
+    boxOf(solid!).forEach((v, i) => close(v / MM, box[i]!, `imported bound ${i}`));
+    close(volumeOf(solid!) / MM ** 3, volume, "imported volume", 1e-6 * volume);
+    const walls = solid!.faces.filter((face) => face.geomType === "CYLINDRE");
+    assert.equal(walls.length, 2);
+    return walls.map((face) => {
+      const surface = face.surface;
+      const cylinder = surface.wrapped.Cylinder();
+      const origin = cylinder.Location();
+      const axis = cylinder.Axis();
+      const direction = axis.Direction();
+      const bounds = face.boundingBox;
+      const [[, y0], [, y1]] = bounds.bounds;
+      const [dx, dy, dz] = [direction.X(), direction.Y(), direction.Z()];
+      const radius = cylinder.Radius() / MM;
+      const center = [origin.X() / MM, origin.Z() / MM] as const;
+      bounds.delete();
+      direction.delete();
+      axis.delete();
+      origin.delete();
+      cylinder.delete();
+      surface.delete();
+      face.delete();
+      close(y0 / MM, 0, "hole starts on front");
+      close(y1 / MM, 0.5, "hole reaches back");
+      close(dx, 0, "hole axis X");
+      close(Math.abs(dy), 1, "hole axis Y");
+      close(dz, 0, "hole axis Z");
+      close(radius, 0.25, "hole radius");
+      return center;
+    }).sort((a, b) => a[1] - b[1]);
+  }
+
+  function checkCenters(centers: readonly (readonly [number, number])[], expectedZ: readonly number[]) {
+    centers.forEach(([x, z], i) => {
+      close(x, 1.5, `hole ${i + 1} X center`);
+      close(z, expectedZ[i]!, `hole ${i + 1} Z center`);
+    });
+  }
+
+  const expectedZ = [1, 4.5];
+  checkCenters(await readHoles(1, 2.75), expectedZ);
+  // Z -> 5 - Z preserves the box, radii and volume but changes the hand.
+  const wrongHand = await readHoles(4, 2.25);
+  checkCenters(wrongHand, [0.5, 4]);
+  assert.throws(() => checkCenters(wrongHand, expectedZ), /hole 1 Z center/);
 });
 
