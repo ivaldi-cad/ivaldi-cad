@@ -305,7 +305,7 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
       ["R32", "Toe 2: bottom face-frame rail 2 off the floor", "face frame"], ["R31", "Top overhang 1 each side", "top"], ["R17", "Top gussets", "top"]] as const) {
       add({ rule, name: nm, state: "N/A", measured: `a ${isWall(piece) ? "wall panel" : notCase(piece)} has no ${what === "top" ? "case top on legs" : what}`, expected: "" });
     }
-  } else for (const c of carcassChecks(solids, parts.some((p) => p.role.startsWith("sink.")), piece.choices ?? [], hungAs(piece))) add(c);
+  } else for (const c of carcassChecks(solids, parts.flatMap((p) => (p.role.startsWith("sink.") && p.shape === "item" ? (p.bodies ?? []).map(({ box: [a, b] }) => (a + b) / 2) : [])), piece.choices ?? [], hungAs(piece))) add(c);
   // The wall panel's own rules (case-goods-common, wall-hung framed panel, Dave 2026-12-07).
   if (isWall(piece)) for (const c of wallPanelChecks(solids)) add(c);
 
@@ -488,12 +488,12 @@ const TOL = 0.0005;
  * back.*, top.slab, top.gusset.*), never by name (LOG 4 Dec: names repeat).
  * A part a rule needs and cannot find is SKIP: the check could not run.
  */
-/** sinks: the piece has a sink (a bought item, not a solid), so a front gusset may stand beside it on a side rail (R17, Dave 9 Dec). */
+/** sinks: each sink's centre along x (a bought item, not a solid): a front gusset may stand on the side rail beside one (R17, Dave 9 Dec). */
 /** A case on the wall, named as the checks say it: a kitchen upper, or a case that hangs by the client's choice (Client A's display). */
 const hungAs = (piece: Subject): string => piece.kitchen === "upper" ? "a kitchen upper" : (piece.choices ?? []).includes("hang") ? "a case that hangs" : "";
 
 /** upper: how a case that hangs is named, or "" (Dave 2026-12-10, in popups): no toe, its top flush at the back, its 2x2 hanging rail flush with the back legs. */
-function carcassChecks(solids: Solid[], sinks = false, choices: string[] = [], upper = ""): Check[] {
+function carcassChecks(solids: Solid[], sinks: number[] = [], choices: string[] = [], upper = ""): Check[] {
   const out: Check[] = [];
   const role = (p: Solid) => seg(p.role);
   const legs = solids.filter((p) => role(p)[0] === "frame" && role(p)[1] === "leg");
@@ -590,6 +590,16 @@ function carcassChecks(solids: Solid[], sinks = false, choices: string[] = [], u
     const bad: string[] = [];
     const count: Record<string, number> = Object.fromEntries(railSets.map(([k]) => [k, 0]));
     let movedBySink = 0;
+    // The rail decides which rule a gusset on it takes (step 2.31). The front rail stops short of an appliance on the room
+    // floor, so a side rail no run of it reaches stands beside one.
+    const fronts = railSets.filter(([k]) => k.startsWith("front"));
+    const besideAppliance = (["L", "R"] as const).flatMap((s) => sideTop(s).filter((r) => !fronts.some(([, [run]]) => {
+      const f = worldBox(run!), rb = worldBox(r);
+      return s === "L" ? f[0] <= rb[1] + TOL : f[1] >= rb[0] - TOL; // CAD: the boxes' x ends
+    })));
+    // A side rail is beside a sink when no bay stile stands between them: the sink of its end bay, or of the only bay.
+    const stiles = solids.filter((p) => /^face\.stile\.\d+$/.test(p.role)).map((p) => { const [a, b] = worldBox(p); return (a + b) / 2; });
+    const sinkBeside = (s: "L" | "R") => sinks.some((x) => stiles.every((at) => (s === "L" ? at > x : at < x)));
     for (const g of gussets) {
       const b = worldBox(g);
       if (g.stock !== "sheet 11ga" || g.outline?.id !== "top gusset") bad.push(`${g.name}: not the shop's 11 ga gusset`);
@@ -606,7 +616,7 @@ function carcassChecks(solids: Solid[], sinks = false, choices: string[] = [], u
       // Over an appliance on the room floor (the client's choice, Client C v8), a gusset on the side or depth top rail beside the
       // bay holds the top's front, turned as she drew it; it counts on no long rail.
       const onRail = (r: Solid) => { const rb = worldBox(r); return (Math.abs(edge[0]! - rb[1]) < TOL || Math.abs(edge[0]! - rb[0]) < TOL) && b[2] >= rb[2] - TOL && b[3] <= rb[3] + TOL && b[5] <= rb[5] + TOL && b[4] >= rb[4] - TOL; };
-      if (onFloor && !grainY && [...sideTop("L"), ...sideTop("R"), ...depthTop].some(onRail)) {
+      if (onFloor && !grainY && [...besideAppliance, ...depthTop].some(onRail)) {
         besideFloor++;
         if (Math.abs((b[2] + b[3]) / 2 - t[2] - v("ON_FLOOR_GUSSET_Y")) > TOL) bad.push(`${g.name}: centred ${n3((b[2] + b[3]) / 2 - t[2])} back from the top's front edge, wanted ${n3(v("ON_FLOOR_GUSSET_Y"))}`);
         continue;
@@ -618,10 +628,11 @@ function carcassChecks(solids: Solid[], sinks = false, choices: string[] = [], u
         return Math.abs(edge[0]! - (s === "L" ? rb[1] : rb[0])) < TOL && b[2] >= rb[2] - TOL && b[3] <= rb[3] + TOL && b[5] <= rb[5] + TOL && b[4] >= rb[4] - TOL;
       }));
       // Turned onto the side rail as the shop drew it, its slot runs with the grain: it holds the top's front line (Dave, 9 Dec: "as drawn").
-      if (beside && sinks) { count.front!++; movedBySink++; }
+      // It counts with the run of the front rail on its side, and only there beside the sink it stands clear of.
+      if (beside && sinkBeside(beside)) { count[fronts[beside === "L" ? 0 : fronts.length - 1]![0]]!++; movedBySink++; } // CAD: the first or last run
       else {
         if (withGrain) bad.push(`${g.name}: slot runs with the grain`);
-        bad.push(beside ? `${g.name}: on a side rail with no sink in the piece (a gusset moves there only to clear a sink)` : `${g.name}: long edge not on the inside face of a long top rail`);
+        bad.push(beside ? `${g.name}: on a side rail with no sink ${sinks.length ? "beside it" : "in the piece"} (a gusset moves there only to clear a sink)` : `${g.name}: long edge not on the inside face of a long top rail`);
       }
     }
     for (const set of railSets) { const w = wantOf(lenOf(set)); if (count[set[0]] !== w) bad.push(`${count[set[0]]} on the ${set[0]} rail, ${w} wanted`); }
