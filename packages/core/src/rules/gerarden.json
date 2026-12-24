@@ -1,8 +1,8 @@
 {
   "format": "ivaldi-rules@1",
   "id": "gerarden",
-  "version": 2,
-  "date": "2026-12-14",
+  "version": 3,
+  "date": "2026-12-15",
   "name": "Gerarden Fabrication",
   "numbers": {
     "STEEL_DENSITY": { "value": 0.2836, "unit": "lb/in3", "rule": "Std 13" },
@@ -83,6 +83,10 @@
     "CASTER_H": { "value": 3.955, "unit": "in", "rule": "R56", "status": "to-confirm" },
     "CASTER_PLATE": { "value": 3, "unit": "in", "rule": "R56" },
     "CASTER_PLATE_T": { "value": 0.25, "unit": "in", "rule": "R56" },
+    "DRAWER_ROW_SLACK": { "value": 0.5, "unit": "in", "rule": "R53" },
+    "STUD_OC": { "value": 16, "unit": "in", "rule": "CG wall" },
+    "LT_MAX_SPAN": { "value": 60, "unit": "in", "rule": "LT 2" },
+    "LT_GUSSET_PITCH": { "value": 24, "unit": "in", "rule": "R17" },
     "MESH_T": { "value": 0.125, "unit": "in", "rule": "R49b" },
     "GLASS_T": { "value": 0.1875, "unit": "in", "rule": "R61" },
     "MIRROR_T": { "value": 0.25, "unit": "in", "rule": "R61" },

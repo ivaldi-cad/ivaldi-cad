@@ -2,9 +2,10 @@
 // Client C's dart panel v2, hung like the Client U wall console): the wall panel and a kitchen upper (Dave 2026-12-10).
 import type { Outline } from "../outlines.ts";
 import { checkOutline } from "../outlines.ts";
+import { v } from "../constants.ts";
 
 /** Keyhole plates on studs at 16 o.c. (the doc); two, centred (dart panel v2). */
-export const STUD_OC = 16;
+export const STUD_OC = v("STUD_OC");
 export const PLATES = 2;
 /** The plates and pads: 2 x 2 (dart panel v2), as tall as the tube. */
 export const PLATE = 2;
