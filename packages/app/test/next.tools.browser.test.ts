@@ -4,7 +4,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { BAR, mark, tool, TOOLS } from "../src/next/tools.ts";
 import type { Row } from "../src/next/keep.ts";
-import { block, errors, frames, open, openFile, person, plate, SIZES, use } from "./next.page.ts";
+import { block, errors, find, frames, open, openFile, person, plate, SIZES, use } from "./next.page.ts";
 
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
 
@@ -35,12 +35,7 @@ test("a tool that has not moved yet opens the old screen at that tool, and one t
   const who = await person({ viewport: SIZES[1] }), p = await open(who);
   /** Uses a tool by name from Find, and says whether the old screen opened. */
   const press = async (id: string) => {
-    await p.keyboard.press("Control+k");
-    await p.getByRole("combobox", { name: "Find a tool" }).fill(tool(id).name);
-    const hit = p.locator(`#nx-hit-${id}`);
-    assert.match((await hit.textContent())!, /old screen/, id);
-    await hit.click();
-    await frames(p);
+    assert.match(await find(p, id), /old screen/, id);
     return !(await p.locator(".app.next").count());
   };
   await openFile(p, "Plates only", [plate("Floor")]);

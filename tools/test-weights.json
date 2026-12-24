@@ -198,6 +198,7 @@
  "tests/typecheck-coverage.test.mjs": 1,
  "packages/server/test/beds.test.ts": 10,
  "packages/app/test/next.frame.browser.test.ts": 17,
+ "packages/app/test/next.look.browser.test.ts": 58,
  "packages/app/test/next.mouse.browser.test.ts": 16,
  "packages/app/test/next.panels.browser.test.ts": 14,
  "packages/app/test/next.tools.browser.test.ts": 12,

@@ -154,7 +154,7 @@
   /* the view cube */
   .cube { position: absolute; z-index: 3; top: var(--top); right: calc(var(--right, 0px) + var(--m)); width: 96px; height: 96px; pointer-events: auto; touch-action: none; }
   .cube svg { width: 96px; height: 96px; overflow: visible; display: block; } .cube g { cursor: pointer; } .cube .cf { fill: var(--cubef); stroke: var(--mute); stroke-width: 1.1; stroke-linejoin: round; }
-  .cube .cm { fill: none; stroke: var(--cubel); stroke-width: 1.4; } .cube text { font: 600 13px var(--sans); text-anchor: middle; fill: var(--ink); user-select: none; } .cube g:is(:hover, :focus-visible) .cf { fill: var(--tint); } .cube g:is(:hover, :focus-visible) text { fill: var(--ontint); } .nx .cube g:focus-visible { outline: none; } .cube g:focus-visible .cf { stroke: var(--ring); stroke-width: 2.6; }
+  .cube .cm { fill: none; stroke: var(--cubel); stroke-width: 1.4; } .cube text { font: 600 13px var(--sans); text-anchor: middle; fill: var(--ink); user-select: none; } .cube g:is(:hover, :focus-visible) .cf { fill: var(--tint); } .cube g:is(:hover, :focus-visible) text { fill: var(--ontint); } .cube g:is(:hover, :focus-visible) .cm { stroke: var(--ontint); } .nx .cube g:focus-visible { outline: none; } .cube g:focus-visible .cf { stroke: var(--ring); stroke-width: 2.6; }
 
   /* menus and the search */
   .menu { width: 250px; background: var(--solid); border: 1px solid var(--line); border-radius: 11px; box-shadow: var(--shade); padding: 6px; z-index: 20; }

@@ -57,7 +57,7 @@ export function Cube({ viewer, turn }: { viewer: { current: Viewer | null }; tur
     <div class="cube">
       <svg viewBox="0 0 96 96" role="group" aria-label="View cube" onPointerDown={drag}>
         {SIDES.filter(([, n]) => dot(n, BACK) >= EDGE_ON).map(([side, n, u, v]) => (
-          <g role="button" tabIndex={0} aria-label={`Look from the ${side}`} data-side={side} onClick={() => { if (!moved.current) look(side); }}
+          <g role="button" tabindex={0} /* small letters: in a drawing the browser knows no other */ aria-label={`Look from the ${side}`} data-side={side} onClick={() => { if (!moved.current) look(side); }}
             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); look(side); } }}>
             <path class="cf" d={`M${[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => at(n, u, v, x!, y!)).join("L")}Z`} />
             <path class="cm" d={[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => corner(n, u, v, x!, y!)).join("")} />

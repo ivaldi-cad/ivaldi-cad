@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import type http from "node:http";
 import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "playwright";
 import { SCHEMA, sketchTools } from "@gerarden-cad/core";
+import { tool } from "../src/next/tools.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-next-"));
 process.env.IVALDI_DATA = data;
@@ -78,6 +79,15 @@ export async function openDesign(p: Page, name: string): Promise<void> {
 
 export const pane = (p: Page, id: "tree" | "panel" | "glance" | "help") => p.locator(`[data-pane="${id}"]`);
 export const use = (p: Page, id: string) => p.locator(`.bar [data-tool="${id}"]`).click();
+/** Uses any tool by its name, from Find, and gives back what the list said of it. */
+export async function find(p: Page, id: string): Promise<string> {
+  await p.keyboard.press("Control+k");
+  await p.getByRole("combobox", { name: "Find a tool" }).fill(tool(id).name);
+  const hit = p.locator(`#nx-hit-${id}`), says = (await hit.textContent())!;
+  await hit.click();
+  await frames(p);
+  return says;
+}
 export const box = async (p: Page, what: string) => { await frames(p); return (await p.locator(what).first().boundingBox())!; };
 export async function drag(p: Page, from: { x: number; y: number }, dx: number, dy: number): Promise<void> {
   await p.mouse.move(from.x, from.y);
