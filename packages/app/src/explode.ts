@@ -21,6 +21,8 @@ export interface Plan {
   moves: Map<string, Move>;
   /** Assemblies in the order they come off (the ones that move). */
   order: string[];
+  /** Assemblies that would come off but for something in their way. */
+  held: string[];
   /** How long the whole run takes, in milliseconds. */
   ms: number;
 }
@@ -106,13 +108,13 @@ export function planExplode(items: Item[], side: "front" | "back"): Plan {
   const held = new Set<string>();
   for (;;) {
     const plan = lay(items, side, held), stuck = blocked(items, plan.moves);
-    if (stuck === null) return plan;
+    if (stuck === null) return { ...plan, held: [...held] };
     held.add(stuck);
   }
 }
 
 /** The stages, with the held assemblies staying put. The gap between pieces grows with the piece, 3 to 9 inches. */
-function lay(items: Item[], side: "front" | "back", held: Set<string>): Plan {
+function lay(items: Item[], side: "front" | "back", held: Set<string>): Omit<Plan, "held"> {
   const piece = union(items.map((i) => i.box));
   const g = Math.max(GAP, Math.min(9, 0.08 * Math.max(size(piece, 0), size(piece, 1), size(piece, 2))));
   const asm = new Map<string, Item[]>();

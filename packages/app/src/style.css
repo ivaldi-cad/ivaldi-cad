@@ -155,7 +155,7 @@ button.link { padding: 1px 7px; font-size: 12px; margin-left: 6px; color: var(--
 /* UI step 1 (11 Dec 2026, PLAN.md "UI direction"): Fusion's layout ideas, Ivaldi's own look. A toolbar of named
    groups under the header, the browser tree on the left, the view cube top right, Home and Fit bottom centre and the
    timeline along the bottom. Brand B colours and type only; no Fusion icons, colours or names. */
-.toolbar { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0; padding: 4px 6px; background: var(--panel); border-bottom: 1px solid var(--line); position: relative; z-index: 1; }
+.toolbar { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0; padding: 4px 6px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 1; }
 .toolbar .group { display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 2px 12px; border-right: 1px solid var(--line); }
 .toolbar .group .items { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
 .toolbar .group > .label { font: 500 10.5px/1 var(--ui); text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); margin-top: 4px; }
@@ -340,8 +340,9 @@ header .icon svg { width: 18px; height: 18px; }
 .toolbar .pair { margin-left: 0; gap: 2px; }
 .toolbar select[aria-label="Show"] { max-width: 160px; }
 .toolbar input[type=range] { width: 56px; }
-/* The Measure readout floats over the view's top left, so a long reading never grows the ribbon. */
-.toolbar .readout { position: absolute; left: 252px; top: calc(100% + 8px); margin: 0; padding: 5px 10px; white-space: nowrap; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--raised); font-variant-numeric: tabular-nums; }
+/* The readout floats over the view's top left, so a long reading never grows the ribbon. It hangs from its place in the ribbon,
+   which scrolls: placed by the ribbon (position: relative there) it would be cut off with it. */
+.toolbar .readout { position: absolute; left: 252px; align-self: flex-end; transform: translateY(calc(100% + 12px)); margin: 0; padding: 5px 10px; white-space: nowrap; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--raised); font-variant-numeric: tabular-nums; }
 /* Fit the full ribbon at desktop widths where the controls would otherwise scroll. */
 @media (761px <= width <= 1500px) {
   .toolbar .group { padding-inline: 2px; }

@@ -13,7 +13,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { start, designs } from "../../server/src/server.ts";
 import { buildApp } from "../build.mjs";
 import { buildModel } from "../src/model.ts";
-import { fraction, shownName } from "@gerarden-cad/core";
+import { fraction, SCHEMA, shownName, sketchTools as T } from "@gerarden-cad/core";
 
 let server: http.Server, browser: Browser, url = "";
 const errors: string[] = [];
@@ -65,6 +65,11 @@ async function shot(p: Page): Promise<Buffer> {
   await p.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
   return p.locator(".view canvas").screenshot();
 }
+/** The readout is really on the screen: whole over the view, not cut off with the ribbon it hangs from (24 Dec 2026: it was). */
+const seen = (p: Page) => p.locator(".readout").evaluate((e) => {
+  const r = e.getBoundingClientRect(), v = document.querySelector(".view")!.getBoundingClientRect();
+  return r.left >= v.left && r.right <= v.right && r.top >= v.top && [r.left + 3, r.right - 3].every((x) => document.elementFromPoint(x, (r.top + r.bottom) / 2) === e);
+});
 /** Share of pixels that differ between two images of the view, read in the page itself. */
 async function differ(p: Page, a: Buffer, b: Buffer): Promise<number> {
   return p.evaluate(async ([x, y]) => {
@@ -252,6 +257,7 @@ test("measure gives the distance between two clicked points, in fractions and de
   await p.getByRole("button", { name: "Top", exact: true }).click();
   await p.getByRole("button", { name: "Measure" }).click();
   assert.equal(await p.textContent(".readout"), "Click a first point");
+  assert.ok(await seen(p), "seen whole over the view");
   await shot(p);
   const b = (await p.locator(".view canvas").boundingBox())!;
   await p.mouse.click(b.x + b.width * 0.45, b.y + b.height * 0.5);
@@ -501,6 +507,67 @@ test("E pressed the moment the explode ends puts the piece back together (slow c
   await p.keyboard.press("e");
   await p.waitForFunction(() => document.querySelector("button.xbtn")?.textContent === "Explode", undefined, { timeout: 10000 });
   assert.equal(await p.getByLabel("Explode amount").inputValue(), "0");
+  await p.close();
+  noErrors();
+});
+
+// 24 Dec 2026 (step 10.2a): a button that does nothing says why.
+const NOT_APART = "This piece does not come apart yet";
+/** Explode and its slider, on or off, and what each says. */
+const explodeTools = (p: Page) => p.evaluate(() => ['button.xbtn', 'input[aria-label="Explode amount"]'].map((s) => { const e = document.querySelector<HTMLInputElement>(s)!; return [e.disabled, e.title]; }));
+const openFile = (p: Page, design: { item: string }) => p.locator("input[type=file]").setInputFiles({ name: `${design.item}.json`, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(design)) });
+
+test("a piece that does not come apart: Explode and its slider are off and say why, and so does the E key", async () => {
+  const p = await open(0, true);
+  assert.deepEqual(await explodeTools(p), [[false, "Take the piece apart (E)"], [false, ""]]);
+  await openFile(p, { schema: SCHEMA, customer: "Synthetic", job: "Explode", item: "Drawn plate", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [],
+    drawn: [{ kind: "plate", name: "Support", stock: "sheet 16ga", plane: "top", at: [0, 0, 3], w: 8, h: 6 }] } as { item: string });
+  await p.waitForFunction(() => document.querySelector<HTMLButtonElement>("button.xbtn")!.disabled, undefined, { timeout: 10000 });
+  assert.deepEqual(await explodeTools(p), [[true, NOT_APART], [true, NOT_APART]]);
+  assert.doesNotMatch((await p.locator("button.xbtn").getAttribute("class"))!, /fresh/, "nothing to call out");
+  await p.locator("body").click({ position: { x: 5, y: 5 } });
+  await p.keyboard.press("e");
+  await p.locator("[data-news]", { hasText: NOT_APART }).waitFor({ timeout: 5000 });
+  assert.deepEqual([await p.locator("button.xbtn").textContent(), await p.getByLabel("Explode amount").inputValue()], ["Explode", "0"]);
+  await p.getByLabel("Design", { exact: true }).selectOption("0");
+  await p.waitForFunction(() => !document.querySelector<HTMLButtonElement>("button.xbtn")!.disabled, undefined, { timeout: 10000 });
+  assert.deepEqual(await explodeTools(p), [[false, "Take the piece apart (E)"], [false, ""]]);
+  await p.close();
+  noErrors();
+});
+
+test("while a piece is apart, a line over the view names what stays together because something is in its way", async () => {
+  const p = await open(4); // the console: its interior has no straight way up past the gussets
+  const line = p.locator(".readout"), amount = p.getByLabel("Explode amount");
+  assert.equal(await line.count(), 0, "nothing to say while it is together");
+  await amount.fill("0.3");
+  assert.equal(await line.textContent(), "Stays together: Interior");
+  assert.ok(await seen(p), "seen whole over the view");
+  await amount.fill("0");
+  assert.equal(await line.count(), 0, "gone when it is together again");
+  await p.getByLabel("Design", { exact: true }).selectOption("0"); // the king bed: everything that comes off does
+  await p.waitForFunction((n) => document.querySelector(".meta")?.textContent?.startsWith(n), `${buildModel(designs()[0]!.design).parts.length} parts`);
+  await amount.fill("1");
+  assert.equal(await line.count(), 0, "nothing stays because of something in its way");
+  await p.close();
+  noErrors();
+});
+
+test("Explode goes off when a solid gets in the way of everything that comes off, and on again when the way is clear", async () => {
+  const bar = T.rectangle(T.newSketch("Bar end", "front", [10, -6, 20]), [0, 0], [4, 1]).sketch;
+  const table = designs().find((d) => d.name.startsWith("Coffee table"))!.design as { item: string };
+  const p = await open(), amount = p.getByLabel("Explode amount");
+  const off = (is: boolean) => p.waitForFunction((is) => document.querySelector<HTMLButtonElement>("button.xbtn")!.disabled === is, is, { timeout: 10000 });
+  await openFile(p, { ...table, item: "Closed in", drawn: [bar, { kind: "extrude", name: "Bar", sketch: bar.name, distance: 2 }] } as { item: string });
+  await p.locator('.timeline [data-step="Bar"][data-state="built"]').click();
+  await amount.fill("0.5");
+  const distance = p.getByRole("dialog", { name: "Extrude" }).getByLabel("Distance");
+  await distance.fill("20"); // over the top, 2 in above it, and the top is all that comes off this table
+  await off(true);
+  assert.deepEqual(await explodeTools(p), [[true, NOT_APART], [true, NOT_APART]]);
+  assert.deepEqual([await p.locator("button.xbtn").textContent(), await amount.inputValue()], ["Explode", "0"]);
+  await distance.fill("2");
+  await off(false);
   await p.close();
   noErrors();
 });

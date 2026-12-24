@@ -142,7 +142,7 @@ export class Viewer {
   private studioRoom: THREE.Texture | null = null;
   private floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ color: 0x1d2125, opacity: 0.32 }));
   /** The explode, planned once per design (explode.ts); r0 the piece's size together, for the camera. */
-  private plan: Plan | null = null;
+  plan: Plan | null = null;
   private r0 = 1;
   private c0 = new THREE.Vector3();
   /** Pointed at in the view (not a list line): lit softly, nothing ghosted. */
@@ -664,9 +664,6 @@ export class Viewer {
     this.controls.update();
     this.el.dataset.explode = f.toFixed(3); // for the tests
   }
-
-  /** How long the whole explode takes at its one speed, in milliseconds. */
-  get explodeMs(): number { return this.plan?.ms ?? 0; }
 
   /** The middle and size of the piece at an explode value (its parts' boxes, moved). */
   private spread(f: number): { c: THREE.Vector3; r: number } {

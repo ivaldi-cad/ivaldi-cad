@@ -219,10 +219,12 @@ test("an assembly with something in its way stays put, whatever it is called, an
   const door: Item = { id: "d", assembly: "Doors", box: [5, -1, 5, 35, 0, 25] }, over: Item = { id: "o", assembly: "Drawn", box: [10, 10, 33, 12, 12, 40] };
   assert.deepEqual(planExplode([frame, top, door], "front").order, ["Top", "Doors"]);
   const held = planExplode([frame, top, door, over], "front");
-  assert.deepEqual(held.order, ["Doors"]);
+  assert.deepEqual([held.order, held.held], [["Doors"], ["Top"]]);
   assert.deepEqual([0, 0.5, 1].map((f) => at(held, "t", f)), [[0, 0, 0], [0, 0, 0], [0, 0, 0]]);
   // Nothing moves at all: no run, and the slider still answers.
   const none = planExplode([frame], "front");
-  assert.deepEqual([none.order, none.ms, at(none, "f", 1)], [[], 0, [0, 0, 0]]);
+  assert.deepEqual([none.order, none.held, none.ms, at(none, "f", 1)], [[], [], 0, [0, 0, 0]]);
+  const shut = planExplode([frame, top, over], "front");
+  assert.deepEqual([shut.moves.size, shut.held], [0, ["Top"]]);
   assert.deepEqual(planExplode([], "back").order, []);
 });
