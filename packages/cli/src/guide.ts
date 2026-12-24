@@ -98,6 +98,57 @@ export const COMMANDS: Record<string, CommandInfo> = {
     ],
     examples: ['ivaldi override "Bed King 80x85 v2.json" add slat.2 --move 0,1,0 --why "Clear the headboard bolt" --by Brandon', 'ivaldi override "Bed King 80x85 v3.json" list'],
   },
+  plate: {
+    summary: "Add a plate, change one or take one out, with its holes, slots, notches and cut-outs, as the plate form on screen does.",
+    usage: 'ivaldi plate <design.json> add|change|remove <name> [stock="..."] [plane=front|top|side] [at=x,y,z] [w=size] [h=size] [r=size] [--hole x,y,size]... [--slot x,y,long,wide[,r]]... [--notch edge,at,wide,deep]... [--corner x,y[,r]]... --by "Name" --why "..." [--version v3] [--out file.json]',
+    options: ["--by", "--why", "--version", "--out"],
+    repeat: ["--hole", "--slot", "--notch", "--corner"],
+    details: [
+      "<name> is the plate's name: it goes on the cut list and the laser file, and no two steps may share it.",
+      "add needs stock, at, w and h. plane is front (unless given), top or side; at is the plate's lower left corner as X,Y,Z; w is across and h is up.",
+      "Sizes are inches (12, 12-1/2 or 12.5, at most four decimals) or a formula with the design's named sizes, which is kept as typed so the plate follows the size.", // CAD: how a size is typed
+      "Holes, slots and notches are placed from the plate's own lower left corner. --hole is its middle and size across. --slot is its middle, length and width: round ends unless r is given, and r=0 is a square cut-out. --notch is an edge (bottom, right, top or left), how far along it, how wide and how deep. --corner draws the outline corner by corner.",
+      "Also: r= corner radius (0 unless given), chamfer=, toward=yes (the thickness toward you), grain= (a wood panel), finish=, color=, assembly=.",
+      "change takes only what you give it, and name= renames it. A --hole list given with change is the plate's whole list of holes afterwards (the same for --slot, --notch and --corner). holes=none, slots=none, notches=none and corners=none take them all off.",
+      "remove is refused while another step is made from the plate.",
+      "Something that cannot be built, such as a hole off the plate or a name used twice, is refused in plain words and nothing is written.",
+      WHO,
+    ],
+    examples: [
+      'ivaldi plate "Stand v1.json" add "Top" stock="plate 1/4" plane=top at=0,0,30 w=24 h=18 --hole 2,2,3/8 --hole 22,16,3/8 --by Dave --why "The top plate"', // CAD: an example line
+      'ivaldi plate "Stand v2.json" change "Top" --slot 12,9,4,1/2 --by Dave --why "A cable slot"', // CAD: an example line
+    ],
+  },
+  member: {
+    summary: "Add a tube, angle, channel or strap, change one or take one out, with its end cuts and mitres, or make a mitred tube frame round a rectangle.",
+    usage: 'ivaldi member <design.json> add|change|remove <name> [stock="..."] [from=x,y,z] [to=x,y,z] [ends="from,to"] [turn=0|90|180|270] --by "Name" --why "..." [--version v3] [--out file.json]   or   ivaldi member <design.json> frame <name> stock="..." [plane=front|top|side] at=x,y,z w=size h=size --by "Name" --why "..."',
+    options: ["--by", "--why", "--version", "--out"],
+    details: [
+      "<name> goes on the cut list, and no two steps may share it. add needs stock, from and to: the two ends of its centre line as X,Y,Z.",
+      'ends= is how the from end and then the to end are cut, each "square" or "45 long top", "45 long bottom", "45 long left" or "45 long right" (the side with the long point): ends="45 long top,square".', // CAD: the mitre's own name
+      "turn= turns it about its own line a quarter at a time. Also finish=, color=, assembly= (none takes one off), and name= with change renames it.",
+      "frame makes four tubes named <name> Bottom, Top, Left and Right, mitred at the corners with the long points outside, as the Frame form on screen does. Change them one at a time.",
+      "Something that cannot be built, such as a name used twice or a tube too short for its mitres, is refused in plain words and nothing is written.",
+      WHO,
+    ],
+    examples: [
+      'ivaldi member "Stand v1.json" add "Rail" stock="tube 1x1 16ga" from=0,0,0 to=24,0,0 ends="45 long top,square" --by Dave --why "A rail"', // CAD: an example line
+      'ivaldi member "Stand v2.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Dave --why "A side frame"', // CAD: an example line
+    ],
+  },
+  step: {
+    summary: "List the drawn steps, move one earlier or later, turn one off or on, or take one out.",
+    usage: 'ivaldi step <design.json> list   or   ivaldi step <design.json> earlier|later|off|on|remove <name> --by "Name" --why "..." [--version v3] [--out file.json]',
+    options: ["--by", "--why", "--version", "--out"],
+    details: [
+      "Drawn steps are plates, members and frames' tubes, sketches, solids, holes, flanges and the rest, in the order they are built. list shows each with whether it builds; --json gives what each one holds.",
+      "A step does not move above one it is made from, or below one made from it.",
+      "off keeps a step in the design but builds nothing for it; on puts it back. A step made from one that is off waits, and until it is turned on or taken out ivaldi check, cutlist, parts and set refuse the design, saying which step.",
+      "remove is refused while another step is made from it.",
+      WHO,
+    ],
+    examples: ['ivaldi step "Stand v3.json" list', 'ivaldi step "Stand v3.json" off "Rail" --by Dave --why "Try it without the rail"'],
+  },
   check: {
     summary: "Build a design and run every house-rule check: PASS, FAIL, N/A (with why) or SKIP, each with what it measured and expected.",
     usage: "ivaldi check <design.json>",
@@ -215,6 +266,12 @@ export function guide(): string {
     '  ivaldi override "Bed King v2.json" add slat.2 --move 0,1,0 --by Dave --why "Clear the bolt"     writes Bed King v3.json',
     '  ivaldi compare "Bed King v1.json" "Bed King v3.json"   what changed, and what it did to the bed',
     '  ivaldi history "Test King bed"                     every version, who and why',
+    "",
+    "Plates and tubes by typing them",
+    '  ivaldi new blank@1 --customer "Test" --job "Stand" --item "Stand" --by Claude --why "From scratch" --out "Stand v1.json"   nothing built yet',
+    '  ivaldi member "Stand v1.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Claude --why "A side"   a mitred frame; writes Stand v2.json', // CAD: an example line
+    '  ivaldi plate "Stand v2.json" add "Top" stock="sheet 11ga" plane=top at=0,0,30 w=18 h=12 --hole 2,2,3/8 --by Claude --why "The top"', // CAD: an example line
+    '  ivaldi step "Stand v3.json" list                   the drawn steps; ivaldi step moves, turns off or takes out one',
     "",
     'Run "ivaldi help <command>" for one command in full.',
   ].join("\n");
