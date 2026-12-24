@@ -11,7 +11,7 @@ const down: Flange = { ...up, edge: "top", way: "down" };
 const built = (...steps: unknown[]) => drawnParts(checkDrawn(steps), 1)[0]!;
 const refuses = (f: () => unknown, reason: RegExp) => assert.throws(f, (e: unknown) => e instanceof Refusal && reason.test(e.message));
 
-test("a 12 x 6 16ga plate develops opposite up and down bends with uncalibrated provenance", () => {
+test("Part of E50: a new bent part shows which bend rule it uses: a 12 x 6 16ga plate develops opposite up and down bends with uncalibrated provenance", () => {
   const base = Object.freeze(built(rectangle));
   const part = flangePart(base, [up, down], table);
   const { sheetMetal: { flat, geom, bendNote }, ...original } = part;
@@ -59,7 +59,7 @@ test("flanges refuse a plate with cutouts, a shaped or sketch outline, and unsui
   for (const [target, reason] of targets) refuses(() => flangePart(target, [up], table), reason);
 });
 
-test("flanges refuse missing bend rows and invalid flange geometry", () => {
+test("Part of E50: a part needing a row the table lacks is refused and no flat is made: flanges refuse missing bend rows and invalid flange geometry", () => {
   const base = built(rectangle);
   refuses(() => flangePart(built({ ...rectangle, stock: "plate 1/4" }), [up], table), /no row for steel 0\.25/);
   refuses(() => flangePart(base, [], table), /at least one flange/);
