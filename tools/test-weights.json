@@ -102,6 +102,8 @@
  "packages/drawings/test/cases.test.ts": 3,
  "packages/drawings/test/cover.test.ts": 1,
  "packages/drawings/test/cutsheet.test.ts": 1,
+ "packages/drawings/test/errors.e17.test.ts": 15,
+ "packages/drawings/test/errors.e28.test.ts": 33,
  "packages/drawings/test/layouts.test.ts": 1,
  "packages/drawings/test/notes.test.ts": 1,
  "packages/drawings/test/pdf-svg.test.ts": 1,
