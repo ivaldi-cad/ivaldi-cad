@@ -62,7 +62,9 @@ A person can draw, change and reorder a real part without Fusion.
 | 2.4 | Open a STEP or DXF file from the screen (the engine already reads both) | medium | 1.2 | A supplier STEP and a DXF open, show their size and save with the design. |
 | 2.5 | Speed limit for modelled parts | small | nothing | A test that fails when a modelled part goes over its build time limit. |
 | 2.6 | Weigh three parts against Fusion, with fillets only on boxes until step 6.2 | small | 2.2, 2.3 and one of Dave's Windows PCs | Weights match on all three. |
+| | Saved branch `desktop/lead-track-item-70`: parts and cut lists for a design with only modelled solids | | | See `docs/desktop-work-check.md`. |
 | 2.7 | Open up a template piece into steps a person can edit (today: view and roll back only) | medium | 2.1 | Browser test: open up a piece, change a step, the rest rebuilds, house checks still run, save and reopen. |
+| | Saved branch `desktop/item-137-partial`: trial that keeps good solids on screen when another is broken | | | See `docs/desktop-work-check.md`. |
 
 ### 3. Sheet metal on screen
 
@@ -85,6 +87,7 @@ Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
 | 4.1 | Windows installer that works offline (pull requests 97 and 98) | medium | 1.2 | The Windows build job installs, opens, saves and uninstalls on a clean profile. |
+| | Saved branch `desktop/pr108-review-ready`: safer second double-click and folder checks in the launcher | | | See `docs/desktop-work-check.md`. |
 | 4.2 | Screen pass: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
 | 4.3 | Final golden run with the private jobs, and a third-party licence check | small | 1.3, 2.5, 2.6, 4.1, 4.2, a machine with Blender and the design agent folder | Every golden green, zero skips, none re-blessed; security check clean; every shipped library's licence is met, OpenCascade's LGPL included. |
 | 4.4 | Install on the shop PC, review page and Dave's sign-off | small | 4.3 and Dave (decision C) | Ivaldi opens and makes a shop set on the shop PC with no network; Dave signs one shop set per furniture type, dated in PROOF.md. |
