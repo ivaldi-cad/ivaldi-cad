@@ -3,7 +3,7 @@
 // written. saveVersion is the save, the same as "ivaldi set", and the copy that is kept goes on the disk with it, never before.
 import path from "node:path";
 import { dxfIn, unitWords } from "@gerarden-cad/brep";
-import { boughtWeight, checkDesign, decimal, FILE_UNITS, isFileUnit, parseInches, Refusal, type Design, type DrawnBought, type DrawnStep, type FileUnit, type FromFile, type SketchPlane, type Vec3 } from "@gerarden-cad/core";
+import { boughtWeight, checkDesign, decimal, FILE_UNITS, isFileUnit, PrecisionRefusal, Refusal, typedInches, type Design, type DrawnBought, type DrawnStep, type FileUnit, type FromFile, type SketchPlane, type Vec3 } from "@gerarden-cad/core";
 import { readBought, whileInHand } from "@gerarden-cad/server/src/bought.ts";
 import { backUpKept, fingerprint, keep, readOutside, type FileKind } from "@gerarden-cad/server/src/kept.ts";
 import type { DrawnArgs } from "./drawn-commands.ts";
@@ -29,16 +29,16 @@ function settings(words: string[], takes: readonly string[]): Map<string, string
   return out;
 }
 
-const number = (key: string, text: string, read: (t: string) => number): number => {
+const number = (key: string, text: string): number => {
   let n = NaN;
-  try { n = text ? read(text) : NaN; } catch { /* said below */ }
+  try { n = text ? typedInches(text, `${key}=`) : NaN; } catch (e) { if (e instanceof PrecisionRefusal) throw nothing(e.message); }
   if (!Number.isFinite(n)) throw nothing(`${key}= has "${text}", which is not a number${key === "at" ? " of inches, such as 12, 12-1/2 or 12.5" : key === "weight" ? " of pounds, such as 2.5" : " of degrees, such as 90"}.`); // CAD: the ways a number is typed
   return n;
 };
-function three(key: string, text: string, read: (t: string) => number): Vec3 {
+function three(key: string, text: string): Vec3 {
   const [x, y, z, ...more] = text.split(",");
   if (x === undefined || y === undefined || z === undefined || more.length) throw nothing(`${key}= is three numbers, X,Y,Z, such as ${WHERE[key]}.`);
-  return [number(key, x.trim(), read), number(key, y.trim(), read), number(key, z.trim(), read)];
+  return [number(key, x.trim()), number(key, y.trim()), number(key, z.trim())];
 }
 
 /** What was typed, put in a bought part: "none" takes one off, and a weight takes the place of a material, or the other way round. */
@@ -48,9 +48,9 @@ function put(part: DrawnBought, typed: Map<string, string>): DrawnBought {
   for (const [key, text] of typed) {
     if (key === "name") next.name = text;
     else if (text === "none") delete next[key as "at"];
-    else if (key === "at") next.at = three(key, text, parseInches);
-    else if (key === "turn") next.turn = three(key, text, Number);
-    else if (key === "weight") { next.weight = number(key, text, Number); delete next.material; }
+    else if (key === "at") next.at = three(key, text);
+    else if (key === "turn") next.turn = three(key, text);
+    else if (key === "weight") { next.weight = number(key, text); delete next.material; }
     else if (key === "material") { next.material = text; delete next.weight; }
   }
   if (next.turn?.every((n) => n === 0)) delete next.turn;
@@ -105,7 +105,7 @@ async function open(file: string, from: string, words: string[], opt: Record<str
   } else {
     const plane = typed.get("plane"), at = typed.get("at");
     if (plane !== undefined && plane !== "front" && plane !== "top" && plane !== "side") throw nothing(`plane= is front, top or side, not "${plane}".`);
-    const { sketch, unit: read, size, skipped } = dxfIn(bytes, file_, { name, ...(plane ? { plane: plane as SketchPlane } : {}), ...(at ? { at: three("at", at, parseInches) } : {}) }, unit);
+    const { sketch, unit: read, size, skipped } = dxfIn(bytes, file_, { name, ...(plane ? { plane: plane as SketchPlane } : {}), ...(at ? { at: three("at", at) } : {}) }, unit);
     step = { ...sketch, file: source };
     const n = Object.keys(sketch.items).length;
     lines = [`Opened "${file_}" as the sketch "${name}": ${size.map(decimal).join(" x ")} in, ${n} line${n === 1 ? "" : "s"}, arcs and circles, drawn in ${unitWords(read)}${unit ? " as you said" : ""}. On screen a plate can be made from it, or it can be pushed into a solid.`];
