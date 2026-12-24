@@ -5,7 +5,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { Page } from "playwright";
 import { box, built, errors, frames, open, openDesign, openFile, pane, person, plate, SIZES, use } from "./next.page.ts";
-import { keyOf, TOOLS } from "../src/next/tools.ts";
+import { keyOf, TOOLS } from "./next.list.ts";
 
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
 const word = (p: Page) => p.locator(".nx .word");
@@ -162,7 +162,7 @@ test("Part of E60: every key in the list of tools does its tool with the cursor 
   }
   assert.ok(tried > 20, `${tried} keys`);
 
-  // In a box every letter is text.
+  // In a box every letter is text. (Esc put New design away for good, so this window shows the designs.)
   await p.keyboard.press("Control+s");
   const field = p.getByLabel("Find a design"), letters = "slrcdtoxpehqfmjia";
   await field.focus();

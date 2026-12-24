@@ -10,8 +10,8 @@ const WIDE = { least: 5, more: 3 }; // CAD: how wide a size box is, in letters
 
 export const pt = (p: P2) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
 export const path = (pts: P2[], shut = false) => `M${pts.map(pt).join("L")}${shut ? "Z" : ""}`;
-/** A line drawn twice: once wide in the ground's own colour, so it reads on any part behind it. */
-export const Line = ({ d, class: name }: { d: string; class: string }) => <><path class={`case ${name}-case`} d={d} /><path class={name} d={d} /></>;
+/** A line drawn twice: once wide in the ground's own colour, so it reads on any part behind it. That one is named in one word, so no style of the line itself reaches it. */
+export const Line = ({ d, class: name }: { d: string; class: string }) => <><path class={`case ${name.replaceAll(" ", "-")}-case`} d={d} /><path class={name} d={d} /></>;
 /** Something that sits at a place in the picture; next.css keeps it inside the clear part of the window. */
 export const At = ({ p, class: name, children }: { p: P2; class?: string; children: ComponentChildren }) => <div class={`spot ${name ?? ""}`} style={`--x:${p[0].toFixed(1)}px;--y:${p[1].toFixed(1)}px`}>{children}</div>;
 

@@ -119,6 +119,9 @@ export function Next({ c, go, lost, turn }: { c: Ctx; go: Go; lost: boolean; tur
     unseen.current.was = [...here].filter(([, id]) => c.hidden.has(id)).map(([n]) => n);
     if (back.length) c.setHidden(new Set([...c.hidden, ...back.map((n) => here.get(n)!)]));
   }, [c.solids, c.hidden, c.pick]);
+  // Closing the window is "Not now" to a design being started: the next time it shows the designs again.
+  const pageWas = useRef(s.page);
+  useLayoutEffect(() => { if (pageWas.current === "files" && c.starting) c.setStarting(null); pageWas.current = s.page; }, [s.page]);
   // The old screen opens a new design on an empty plate, and may leave a box open that only it can draw.
   useLayoutEffect(() => { if (s.began.current && c.plateEd) { s.began.current = false; c.setPlateEd(null); s.set({ page: null }); } }, [c.plateEd]);
   useEffect(() => { if (c.preview && c.preview.kind !== "extrude" && c.preview.kind !== "hole") c.setPreview(null); }, []);
