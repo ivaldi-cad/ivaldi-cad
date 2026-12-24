@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { coverCamera, coverShot, coverImage, coverParts, coverStyle, BED_COVER, COVER_IMAGE, COVER_PX, COVER_VIEW, PAGE_W } from "@gerarden-cad/drawings";
+import { TEMPLATES } from "@gerarden-cad/core";
+import { coverBounds, coverCamera, coverShot, coverImage, coverParts, coverStyle, BED_COVER, COVER_IMAGE, COVER_PX, COVER_VIEW, PAGE_W } from "@gerarden-cad/drawings";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const DESIGN = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/king.design.json"), "utf8")) as unknown;
@@ -128,4 +129,84 @@ test("a case cover is fitted to the piece: a dresser and a long low console stay
     assert.ok(Math.abs(m[0]! + m[1]! - 39.3) <= 0.5 || Math.abs(m[2]! + m[3]! - 37.5) <= 0.5, `${what}: as large as the picture allows`);
     assert.ok(Math.abs(m[0]! - m[1]! - 1.7) <= 0.5 && Math.abs(m[2]! - m[3]! + 1.3) <= 0.5, `${what}: the spare room shared evenly`);
   }
+});
+
+const pointsOf = (parts: ReturnType<typeof coverShot>["parts"]) => parts.flatMap((p) => Array.from({ length: p.positions.length / 3 }, (_, i) => [...p.positions.slice(3 * i, 3 * i + 3)]));
+
+/** Does the camera stand where its kind's cover view puts it, as seen from the middle of the piece's box? */
+const usualAngle = (template: string, { box, camera }: ReturnType<typeof coverShot>) => {
+  const d = camera.position.map((x, i) => x - (box.min[i]! + box.max[i]!) / 2), v = coverStyle(template).view.toCamera;
+  return Math.hypot(...d.map((x, i) => x / Math.hypot(...d) - v[i]! / Math.hypot(...v))) < 1e-9;
+};
+
+// Step 2.30: a cover holds the whole piece (the platform bed's ran its near footboard leg off the bottom of the picture).
+// Smallest and largest: each template's sizes at the ends of what it takes, and the lop-sided mixes of them.
+test("every template's cover holds the whole piece with a margin, at its smallest and largest size", () => {
+  const bed = (size: string, head_h: number, foot_h: number, rail_z: number) => ({ finish: "black-matte", size, head_h, foot_h, rail_z });
+  const leg = (kind: string, L: number, D: number, H: number) => ({ kind, finish: "raw-permalac", L, D, H });
+  const conf = (size: string, top_l: number, top_w: number) => ({ finish: "black-matte", size, top_l, top_w });
+  const cased = (W: number, D: number, H: number) => ({ W, D, H, finish: "black-matte", back: "open", bays: [{ w: W - 10 }] });
+  const plate = (w: number, h: number) => [{ kind: "plate", name: "P", stock: "sheet 11ga", plane: "front", at: [0, 0, 0], w, h }];
+  const sizes: Record<string, object[]> = {
+    "bed.picket@1": [bed("queen", 16.0625, 16.0625, 12), bed("cal-king", 288, 288, 12), bed("cal-king", 288, 16.0625, 12)],
+    "bed.platform@1": [bed("queen", 26.625, 16.625, 6), bed("cal-king", 289, 289, 6), bed("cal-king", 289, 16.625, 6),
+      { finish: "black-matte", size: "queen" }, { finish: "black-matte", size: "king" }],
+    "table.conference@1": [conf("8ft", 80, 36), conf("12ft", 360, 120), conf("12ft", 360, 36)],
+    "table.leg@1": [leg("coffee", 24, 15.4375, 7.5), leg("end", 22, 15.4375, 3.5625), leg("end", 22, 22, 24), leg("coffee", 48, 24, 18),
+      leg("sofa", 290, 120, 291.5), leg("sofa", 290, 15.4375, 11.5), leg("end", 22, 15.4375, 291.5)],
+    "case.console@1": [cased(20, 12, 14), cased(294, 30, 36), cased(30, 24, 289)],
+    "case.cabinet@1": [cased(20, 12, 14), cased(294, 30, 36), cased(30, 24, 289)],
+    "case.bar@1": [cased(20, 12, 14), cased(294, 30, 36), cased(30, 24, 289)],
+    "blank@1": [plate(1, 1), plate(2, 96), plate(96, 2)],
+  };
+  assert.deepEqual(Object.keys(sizes).sort(), Object.keys(TEMPLATES).sort());
+  const cut: string[] = [];
+  for (const [template, list] of Object.entries(sizes)) for (const params of list) {
+    const design = { schema: "gerarden-cad/design@1", customer: "House", job: "Cover", item: "Piece", version: "v1", qty: 1, template,
+      ...(template === "blank@1" ? { params: {}, drawn: params } : { params }), overrides: [] };
+    const shot = coverShot(design), { parts, px, camera } = shot;
+    const b = coverBounds(pointsOf(parts), camera, px);
+    if (!usualAngle(template, shot)) cut.push(`${template} ${JSON.stringify(params)}: turned from its usual angle`);
+    const margins = [b.left, px.width - b.right, b.top, px.height - b.bottom];
+    // 18 px on the 1649 px picture, the least room round the piece on the shop's console cover, as large on a larger one.
+    if (margins.some((m) => m < (18 * px.width) / 1649)) cut.push(`${template} ${JSON.stringify(params)}: left, right, top, bottom ${margins.map((m) => m.toFixed(0)).join(", ")} px`);
+  }
+  assert.deepEqual(cut, []);
+});
+
+// Step 2.30: a drawn piece lying along the usual line of sight came out as a dot on its own cover.
+test("a drawn piece fills at least half the picture whichever way it lies, and no design file in the repo is turned from its usual angle", () => {
+  const blank = (drawn: object[]) => ({ schema: "gerarden-cad/design@1", customer: "House", job: "Cover", item: "Piece", version: "v1", qty: 1, template: "blank@1", params: {}, drawn, overrides: [] });
+  const tube = (from: number[], to: number[]) => ({ kind: "member", name: "T", stock: "tube 1x1 16ga", from, to });
+  const plate = (name: string, at: number[], w: number, h: number) => ({ kind: "plate", name, stock: "sheet 11ga", plane: "front", at, w, h });
+  // The Tester's two pieces, then a tube along every axis and every diagonal.
+  const pieces: [string, object[]][] = [
+    ["a tube along the usual line of sight", [tube([0, 0, 0.469], [120.4938, 118.2438, 62.9182])]],
+    ["two small plates on that line", [plate("A", [0, 0, 0], 12, 8), plate("B", [619.2, 607.6, 320.9], 0.25, 0.25)]],
+  ];
+  for (const x of [0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) {
+    if (x === 1 || y === 1 || (y === 0 && z === 1)) pieces.push([`a tube along ${x},${y},${z}`, [tube([60, 60, 60], [60 + 48 * x, 60 + 48 * y, 60 + 48 * z])]]);
+  }
+  assert.equal(pieces.length, 15, "the two and the 13 directions");
+  const bad: string[] = [];
+  for (const [what, drawn] of pieces) {
+    const { parts, px, camera } = coverShot(blank(drawn));
+    const b = coverBounds(pointsOf(parts), camera, px);
+    const share = Math.max((b.right - b.left) / px.width, (b.bottom - b.top) / px.height);
+    const margin = Math.min(b.left, px.width - b.right, b.top, px.height - b.bottom);
+    if (share < 0.5 || margin < (18 * px.width) / 1649) bad.push(`${what}: ${(100 * share).toFixed(1)}% of the picture, ${margin.toFixed(0)} px margin`);
+  }
+  assert.deepEqual(bad, []);
+  let held = 0;
+  for (const dir of ["fixtures/beds", "packages/core/test/old-files"]) {
+    for (const file of fs.readdirSync(path.join(ROOT, dir)).filter((f) => /^\d+-.*\.json$|\.design\.json$/.test(f))) {
+      if (file === "17-steps-off-broken-and-waiting.json") continue; // saved with a broken step on purpose: it cannot be built, so it has no cover
+      const design = JSON.parse(fs.readFileSync(path.join(ROOT, dir, file), "utf8")) as { template: string };
+      const shot = coverShot(design);
+      if (!shot.parts.length) continue; // only extruded solids, which the cover does not draw: no camera to hold
+      assert.ok(usualAngle(design.template, shot), `${dir}/${file} is turned from its usual angle`);
+      held++;
+    }
+  }
+  assert.equal(held, 21, "design files with a piece on their cover");
 });

@@ -205,7 +205,7 @@ export const COMMANDS: Record<string, CommandInfo> = {
     examples: ['ivaldi parts "Bed King 80x85 v2.json" --json'],
   },
   shop: {
-    summary: "Make every shop file for a job: laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket beds, consoles, bars and tables so far).",
+    summary: "Make every shop file for a job: laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far).",
     usage: 'ivaldi shop <design.json>[:qty[:tag]] ... --drawn "Name" [--name "Job"] [--subtitle "..."] [--date 12/8/2026] [--saw Name] [--out dir] [--why "..."]',
     options: [],
     details: [
