@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { buildDesign, checkDesign, checkKept, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
+import { buildDesign, checkDesign, checkKept, countSolids, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, solidsWith, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
 import { failed, runChecks } from "@gerarden-cad/geom";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -651,7 +651,7 @@ function checkRecord(input: unknown, by: string, solids: readonly string[]): Omi
     const b = buildDesign(input);
     const checks = runChecks(b.parts, intentOf(b.design));
     const bad = failed(checks);
-    data = { sha256: hashOf(input), result: bad.length ? "fail" : solids.length ? "incomplete" : "pass", parts: b.parts.length, notes: b.notes, checks, failed: bad, ...(solids.length ? { notChecked: solids } : {}) };
+    data = { sha256: hashOf(input), result: bad.length ? "fail" : solids.length ? "incomplete" : "pass", parts: b.parts.length + countSolids(solidsWith(b.parts)), notes: b.notes, checks, failed: bad, ...(solids.length ? { notChecked: solids } : {}) };
   } catch (err) {
     if (!(err instanceof Refusal)) throw err;
     const [customer, job, item, version] = [text("customer"), text("job"), text("item"), text("version")];

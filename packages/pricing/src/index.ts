@@ -11,7 +11,7 @@
 // as zero, and a rate marked placeholder marks every total it reaches.
 import fs from "node:fs";
 import path from "node:path";
-import { FINISH_WORDS, buildDesign, fraction, planSticks, sawnLength, stickLength, stock, v, weight, type Design, type Part } from "@gerarden-cad/core";
+import { FINISH_WORDS, activeSolids, buildDesign, fraction, planSticks, sawnLength, solidsNotInText, stickLength, stock, v, weight, type Design, type Part } from "@gerarden-cad/core";
 
 export interface Rate { value: number; unit: string; date: string; source: string; placeholder: boolean }
 export interface Rates { about?: string; rates: Record<string, Rate> }
@@ -50,9 +50,11 @@ export interface Missing { what: string; key: string; qty: number; unit: string 
 export interface Priced {
   item: string; qty: number; ratesDate: string;
   lines: PriceLine[]; missing: Missing[];
-  /** One piece. All null while any rate is missing: a part priced as nothing would make the margin a lie (QA M11). */
+  /** The modelled solids, by name: there is no price for one yet, so a design with any has no whole price (step 2.8b). */
+  notPriced: string[];
+  /** One piece. All null while any rate is missing or a solid is not priced: a part priced as nothing would make the margin a lie (QA M11). */
   cost: number | null; price: number | null; margin: number | null;
-  /** The build quantity; null while any rate is missing. */
+  /** The build quantity; null when price is. */
   total: { cost: number; price: number } | null;
   /** Rate keys marked placeholder that reach this price. */
   placeholders: string[]; placeholder: boolean; complete: boolean;
@@ -60,7 +62,8 @@ export interface Priced {
 
 const NO_FINISH_WORK = new Set(["raw", "pine-raw"]);
 
-export function priceDesign(design: Design, rates: Rates = loadRates()): Priced {
+/** notPriced: the solids a caller with the kernel found; without one, those the drawn steps leave. */
+export function priceDesign(design: Design, rates: Rates = loadRates(), notPriced: string[] = activeSolids(design.drawn)): Priced {
   const b = buildDesign(design);
   const R = rates.rates;
   const markup = R["materials markup"];
@@ -132,13 +135,13 @@ export function priceDesign(design: Design, rates: Rates = loadRates()): Priced 
 
   const placeholders = [...used].filter((k) => R[k]?.placeholder).sort();
   const head = { item: design.item, qty: design.qty, ratesDate: [...used].map((k) => R[k]!.date).sort().at(-1) ?? "", placeholders, placeholder: placeholders.length > 0 };
-  // Any rate missing: no total, no price and no margin, only the lines that have a cost and what is missing (QA M11).
-  if (missing.length) {
-    return { ...head, lines: lines.map((l) => ({ ...l, price: null })), missing, cost: null, price: null, margin: null, total: null, complete: false };
+  // Any rate missing, or a solid left out: no total, no price and no margin, only the lines that have a cost and what is missing (QA M11).
+  if (missing.length || notPriced.length) {
+    return { ...head, lines: lines.map((l) => ({ ...l, price: null })), missing, notPriced, cost: null, price: null, margin: null, total: null, complete: false };
   }
   const cost = lines.reduce((n, l) => n + l.cost, 0), price = lines.reduce((n, l) => n + l.price!, 0);
   return {
-    ...head, lines, missing, cost, price, margin: price > 0 ? (price - cost) / price : 0,
+    ...head, lines, missing, notPriced, cost, price, margin: price > 0 ? (price - cost) / price : 0,
     // Each piece on its own sticks: a build of several may share a stick's drop, so this is the most it can cost.
     total: { cost: cost * design.qty, price: price * design.qty },
     complete: true,
@@ -152,7 +155,8 @@ const num = (n: number) => (Math.round(n * 100) / 100).toString();
 export function priceText(p: Priced): string {
   const out: string[] = [`${p.item}: cost, price and margin, one piece (build qty ${p.qty}). INTERNAL: never send to a customer.`];
   if (p.placeholder) out.push(`PLACEHOLDER: these rates are not real yet: ${p.placeholders.join(", ")}.`);
-  if (!p.complete) {
+  if (p.notPriced.length) out.push(`INCOMPLETE: ${solidsNotInText(p.notPriced, "this price")} So there is no total, no price and no margin.`);
+  if (p.missing.length) {
     out.push(`INCOMPLETE: ${p.missing.length} rate${p.missing.length === 1 ? "" : "s"} missing, so there is no total, no price and no margin. Add these to the rates file:`);
     for (const m of p.missing) out.push(`  - ${m.what} (rate "${m.key}", ${num(m.qty)} ${m.unit})`);
   }
@@ -171,7 +175,7 @@ export function priceText(p: Priced): string {
   if (p.complete && p.cost !== null && p.price !== null && p.margin !== null && p.total) {
     out.push(`Cost ${usd(p.cost)}   Price ${usd(p.price)}   Margin ${(p.margin * 100).toFixed(1)}%`);
     if (p.qty > 1) out.push(`Build of ${p.qty}: cost ${usd(p.total.cost)}, price ${usd(p.total.price)} (each piece on its own sticks)`);
-  } else out.push("No total, price or margin until every rate above is in the rates file.");
+  } else if (p.missing.length) out.push("No total, price or margin until every rate above is in the rates file.");
   out.push(`Steel is priced on the whole sticks the saw list pulls. Not in these numbers: overhead, design hours, crating, freight. Newest rate used: ${p.ratesDate}.`);
   return out.join("\n");
 }

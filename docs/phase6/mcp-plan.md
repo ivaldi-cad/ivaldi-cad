@@ -53,7 +53,7 @@ Every input below is what the command already takes; the JSON names drop the `--
 | `ivaldi_templates` | `ivaldi templates [template]` | template |
 | `ivaldi_precedents` | `ivaldi precedents` | type, text, size, near (a design file), all (true or false). At least one of type, text or near. |
 | `ivaldi_new` | `ivaldi new` | **template**, **params** (name to value), **customer**, **job**, **item**, **by**, **why**, version, qty, source, out |
-| `ivaldi_set` | `ivaldi set` | **design**, **params** (name to value), **by**, **why**, version, out |
+| `ivaldi_set` | `ivaldi set` | **design**, **by**, **why**, params (name to value), materials (a solid to what it is made of), version, out |
 | `ivaldi_override` | `ivaldi override` | **design**, **action** (add, remove or list), part (for add and remove), move ([x, y, z], for add), why and by (for add and remove), force, version, out |
 | `ivaldi_check` | `ivaldi check` | **design** |
 | `ivaldi_cutlist` | `ivaldi cutlist` | **design** |
@@ -79,8 +79,8 @@ The input schemas, as the SDK will be given them (JSON Schema; `length` is a num
     "template": { "type": "string" }, "params": { "type": "object", "additionalProperties": { "oneOf": [{ "type": "number" }, { "type": "string" }, { "type": "boolean" }, { "type": "array" }, { "type": "object" }] } },
     "customer": { "type": "string" }, "job": { "type": "string" }, "item": { "type": "string" }, "by": { "type": "string" }, "why": { "type": "string" },
     "version": { "type": "string" }, "qty": { "type": "integer", "minimum": 1 }, "source": { "type": "string" }, "out": { "type": "string" } }, "additionalProperties": false },
-  "ivaldi_set": { "type": "object", "required": ["design", "params", "by", "why"], "properties": {
-    "design": { "type": "string" }, "params": { "type": "object", "additionalProperties": { "oneOf": [{ "type": "number" }, { "type": "string" }, { "type": "boolean" }, { "type": "array" }, { "type": "object" }] } },
+  "ivaldi_set": { "type": "object", "required": ["design", "by", "why"], "properties": {
+    "design": { "type": "string" }, "params": { "type": "object", "additionalProperties": { "oneOf": [{ "type": "number" }, { "type": "string" }, { "type": "boolean" }, { "type": "array" }, { "type": "object" }] } }, "materials": { "type": "object", "additionalProperties": { "type": "string" } },
     "by": { "type": "string" }, "why": { "type": "string" }, "version": { "type": "string" }, "out": { "type": "string" } }, "additionalProperties": false },
   "ivaldi_override": { "type": "object", "required": ["design", "action"], "properties": {
     "design": { "type": "string" }, "action": { "enum": ["add", "remove", "list"] }, "part": { "type": "string" },
