@@ -987,7 +987,7 @@ const carrierName = (f: Frame) => `1x1 Hutch Carrier Rail (under the hutch front
  */
 interface Clash { why: string; rail: boolean; strip?: true; bay: number; own: boolean }
 /** A shelf or a floor that would run into the bowl of the sink above it, in that bay (step 2.33). */
-interface Under { part: Part; bay: number }
+interface Under { part: Part; bay: number; below?: Part }
 
 /** A part's underside and top. */
 const bottomOf = (p: Part) => worldBox(p as SheetPart)[4], topOf = (p: Part) => worldBox(p as SheetPart)[5]; // CAD: a box's two z
@@ -1486,7 +1486,9 @@ function underFix(params: Record<string, unknown>, saved: readonly Override[], p
     if (probe && moving) {
       const riding = [...moving].flatMap(boxesOf).map(([x0, x1, y0, y1, z0, z1]): Box => [x0, x1, y0, y1, z0 - bad[0]!, z1 - bad[0]!]);
       const still = probe.parts.filter((p) => !moving.has(p) && !p.role.endsWith(".magnet")).flatMap(boxesOf);
-      for (const [a, b] of clearHeights(riding, still, f.zb, f.zt)) {
+      const lower = hit.find((u) => u.below)?.below;
+      const start = lower && kept.includes(topOf(lower)) ? topOf(lower) : f.zb;
+      for (const [a, b] of clearHeights(riding, still, start, f.zt)) {
         const i0 = Math.ceil(a * 16 - 1e-6), i1 = Math.floor(b * 16 + 1e-6); // CAD: the sixteenths in the range
         const some = i0 <= i1 ? [i0, i1, (i0 + i1) >> 1].find((i) => clear(i / 16)) : undefined; // CAD: in sixteenths
         /** The last clear sixteenth toward an end: the end, else short of what a door catch meets there. */
@@ -1503,7 +1505,7 @@ function underFix(params: Record<string, unknown>, saved: readonly Override[], p
         }
       }
     }
-    const sinks = [...new Set(hit.map((u) => u.bay))].sort((a, b) => a - b), one = sinks.length === 1, many = bad.length > 1, them = many ? "them" : "it";
+    const sinks = [...new Set(hit.filter((u) => !u.below).map((u) => u.bay))].sort((a, b) => a - b), one = sinks.length === 1, many = bad.length > 1, them = many ? "them" : "it";
     const bowl = Math.min(...sinks.map((b) => f.fh - sink(b).h));
     // Apart: the upper one's ledger stands clear of the lower shelf.
     const apart = () => { const shelf = hit[0]!.part, ledger = parts.find((p) => p.role.startsWith("ledger."))!; return ceil16(topOf(shelf) - bottomOf(shelf) + topOf(ledger) - bottomOf(ledger)); };
@@ -1512,9 +1514,13 @@ function underFix(params: Record<string, unknown>, saved: readonly Override[], p
     for (const [a, b] of whole) for (let i = Math.max(a, (low.at(-1) ?? -Infinity) + gap); i <= b && low.length < bad.length; i += gap) low.push(i);
     for (const [a, b] of [...whole].reverse()) for (let i = Math.min(b, (high.at(-1) ?? Infinity) - gap); i >= a && high.length < low.length; i -= gap) high.push(i);
     const at = whole.map(([a, b]) => span(a / 16, b / 16)).join(" or "), room = low.length; // CAD: in sixteenths
-    const roomFor = `there is room under ${one ? "it" : "them"} for only`;
-    words.push(`The ${many ? "shelves" : "shelf"} at ${andList(bad.map((h) => `${typed(h)}"`))} would run into the ${one ? "sink" : "sinks"} in ${segmentWords(sinks)}, whose ${one ? "bowl comes" : "bowls come"} down to ${typed(Math.round(bowl * 1e4) / 1e4)}" up: ` // CAD: to four places
-      + (!at ? `${fine.length ? `no height on a 1/16 is clear of everything, only ${fine.join(" or ")}` : `no height for ${them} is clear of everything`}, so leave ${them} out, or pick a shallower sink.` // CAD: sixteenths
+    const roomFor = sinks.length ? `there is room under ${one ? "it" : "them"} for only` : "there is room for only";
+    const below = hit.find((u) => u.below)?.below;
+    const problem = below
+      ? `in ${segmentWords(seg)} ${below.role.startsWith("floor.") ? `would leave too little room above the floor at ${typed(topOf(below))}" for the ledgers` : `would put a ledger into the shelf at ${typed(topOf(below))}"`}`
+      : `would run into the ${one ? "sink" : "sinks"} in ${segmentWords(sinks)}, whose ${one ? "bowl comes" : "bowls come"} down to ${typed(Math.round(bowl * 1e4) / 1e4)}" up`; // CAD: to four places
+    words.push(`The ${many ? "shelves" : "shelf"} at ${andList(bad.map((h) => `${typed(h)}"`))} ${problem}: `
+      + (!at ? `${fine.length ? `no height on a 1/16 is clear of everything, only ${fine.join(" or ")}` : `no height for ${them} is clear of everything`}, so leave ${them} out${sinks.length ? ", or pick a shallower sink" : ""}.` // CAD: sixteenths
         : !many ? `put the shelf's top at ${at}, or leave it out.`
         : room === 1 ? `${roomFor} one, so keep one with its top at ${at}, or leave them out.`
         : `${room < bad.length ? `${roomFor} ${room}, so keep ${room} and ` : ""}put each one's top at ${at} (at least ${typed(apart())}" apart), or leave them out.`));
@@ -2506,6 +2512,20 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     gussetRules();
   }
   bowlRules();
+  // R42. Test the board and its angle supports against the actual panel below, including a plank's thickness.
+  // A saved move is judged after opening, as for a shelf under a sink.
+  const moved = (p: Part) => saved.some((o) => o.part === p.role || o.part === p.name);
+  compartments.forEach((seg, k) => {
+    let below = parts.find((p) => p.role === `floor.${k + 1}`);
+    for (const shelf of parts.filter((p) => p.role.startsWith(`shelf.${k + 1}.`))) {
+      if (below && !moved(below) && !moved(shelf)) {
+        const base = boxesOf(below)[0]!, key = `ledger.${shelf.role.slice("shelf.".length)}.`;
+        if (parts.some((p) => (p === shelf || p.role.startsWith(key)) && !moved(p) && runsInto(boxesOf(p)[0]!, base)))
+          under.push({ part: shelf, bay: seg[0]!, below });
+      }
+      below = shelf;
+    }
+  });
   return { parts, notes, frame: f, clashes, under };
 }
 

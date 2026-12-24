@@ -191,3 +191,29 @@ test("the test maker puts shelves under sinks, some that fit and some refused, a
   }
   assert.ok(fit >= 20 && refused >= 8 && built >= 8, `${fit} fit, ${refused} refused, ${built} built as named`);
 });
+
+test("a low shelf clears the actual floor and its own ledgers, including the light and door catch (2.42)", () => {
+  for (const floor of ["steel", "plank"]) for (const shelf of ["steel", "wood"]) {
+    const p = (h: number) => ({ W: 34, D: 24, H: 32, back: "open", bays: [{ w: 24, door: { hinge: "L" } }],
+      floor, shelf, shelves: [h], lights: { runs: [h], driver: { x: 6, y: 6, z: 1 }, switch: { x: 8, y: 8, z: 1 } } });
+    const why = said(p(4.25)) ?? "";
+    assert.match(why, /floor.*ledger.*top at/);
+    assert.match(why, /"runs"/);
+    const [lo, hi] = heights(why);
+    assert.equal(lo, (floor === "steel" ? 4 : 4.75) + (shelf === "steel" ? 1.0625 : 1.75));
+    for (const h of [lo, hi]) assert.equal(said(p(h)), undefined, why);
+  }
+});
+
+test("a shelf too near the one below names heights for just the upper one (2.42)", () => {
+  for (const shelf of ["steel", "wood"]) {
+    const p = (h: number) => ({ W: 58, D: 24, H: 32, back: "open", dividers: true, shelf,
+      bays: [{ w: 23, shelves: [10, h] }, { w: 23, shelves: [10] }] });
+    const why = said(p(10.75)) ?? "";
+    assert.match(why, /ledger.*shelf at 10".*top at/);
+    const [lo, hi] = heights(why);
+    assert.equal(lo, shelf === "steel" ? 11.0625 : 11.75);
+    for (const h of [lo, hi]) assert.equal(said(p(h)), undefined, why);
+    assert.equal(said(p(shelf === "steel" ? 11.0598 : 11.75)), undefined);
+  }
+});
