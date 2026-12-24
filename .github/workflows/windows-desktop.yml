@@ -55,7 +55,7 @@ jobs:
     timeout-minutes: 15
     env:
       # The last commit before step 4.6: what people have installed, and what an update has to start from.
-      BEFORE: 371febcbf2c829de6439a48afacc15b970167d0f
+      BEFORE: 43be0f933b9b459617a0433582df8171bfc8e0c1
     steps:
       - uses: actions/checkout@v4
         with:
