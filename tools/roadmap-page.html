@@ -1,15 +1,15 @@
 <!doctype html>
 <html lang="en">
-<!-- Made from PLAN.md by tools/roadmap.mjs. Do not edit docs/roadmap.html by hand: change PLAN.md and run the script. -->
+<!-- Built by tools/roadmap.mjs from PLAN.md and docs/steps/. The built page is never committed. -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ivaldi CAD roadmap</title>
 <style>
-@font-face{font-family:"Barlow";font-weight:400;src:url("../tools/fonts/Barlow-Regular.ttf") format("truetype")}
-@font-face{font-family:"Barlow";font-weight:600;src:url("../tools/fonts/Barlow-SemiBold.ttf") format("truetype")}
-@font-face{font-family:"Barlow";font-weight:700;src:url("../tools/fonts/Barlow-Bold.ttf") format("truetype")}
-@font-face{font-family:"Saira Extra Condensed";font-weight:800;src:url("../tools/fonts/SairaExtraCondensed-ExtraBold.ttf") format("truetype")}
+@font-face{font-family:"Barlow";font-weight:400;src:url("fonts/Barlow-Regular.ttf") format("truetype")}
+@font-face{font-family:"Barlow";font-weight:600;src:url("fonts/Barlow-SemiBold.ttf") format("truetype")}
+@font-face{font-family:"Barlow";font-weight:700;src:url("fonts/Barlow-Bold.ttf") format("truetype")}
+@font-face{font-family:"Saira Extra Condensed";font-weight:800;src:url("fonts/SairaExtraCondensed-ExtraBold.ttf") format("truetype")}
 /*NO_LIGATURES*/
 :root{color-scheme:light dark;--bg:#f4f7f9;--card:#fff;--ink:#1f2933;--mute:#566370;--rule:#d5dee5;--blue:#15b0de;--deep:#0b6f91;--tint:#eaf7fc;
 --done:#2f7d4f;--progress:#0b6f91;--ready:#5b3fb8;--dave:#a34a00;--waiting:#566370;--parked:#7a6a45;--cut:#8a3a3a}
@@ -41,7 +41,7 @@ details>summary::-webkit-details-marker{display:none}
 .aim{margin:10px 0 6px;font-size:17px;max-width:66ch}
 .mile{background:var(--card);border:1px solid var(--rule);border-radius:8px;margin:12px 0}
 .mile>summary{padding:12px 14px;display:grid;grid-template-columns:auto 1fr;gap:2px 12px;align-items:baseline}
-.mile>summary b{font:800 26px/1 "Saira Extra Condensed",sans-serif;color:var(--deep);min-width:1.6em}
+.mile>summary>b{font:800 26px/1 "Saira Extra Condensed",sans-serif;color:var(--deep);min-width:1.6em}
 .mile>summary h3{font-size:24px}.mile>summary .count{grid-column:2}
 .in{padding:0 14px 12px}
 .first>summary h3::after{content:"First beta";font:700 13px Barlow,sans-serif;background:var(--tint);color:var(--deep);border:1px solid var(--blue);border-radius:4px;padding:2px 7px;margin-left:10px;vertical-align:middle;white-space:nowrap}
@@ -55,6 +55,10 @@ details>summary::-webkit-details-marker{display:none}
 dl{margin:0 0 12px;display:grid;grid-template-columns:7.5em 1fr;gap:6px 12px;border-left:4px solid var(--c);padding-left:12px}
 dt{font-weight:600;color:var(--mute)}dd{margin:0}
 ul,ol{margin:0;padding-left:20px}li{margin:3px 0}
+.under{margin-left:16px;border-left:3px solid var(--tint);padding-left:10px}
+.tag{display:inline-block;font-weight:700;font-size:12.5px;background:var(--tint);color:var(--deep);border-radius:4px;padding:0 6px;margin-left:6px;white-space:nowrap}
+.warn{border:2px solid var(--dave);color:var(--dave);font-weight:700;border-radius:8px;padding:10px 14px}
+.built{color:var(--mute);font-size:14px;margin:0 0 14px}
 .jobs{list-style:none;padding:0}.jobs li{padding-left:24px;position:relative}.jobs li::before{content:"\25A1";position:absolute;left:0}.jobs .x::before{content:"\2713";color:var(--done);font-weight:700}
 code{font:14px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--tint);padding:1px 4px;border-radius:3px}
 a{color:var(--deep)}
@@ -63,7 +67,7 @@ a{color:var(--deep)}
 .sub{font-weight:700;margin:12px 0 4px}
 [hidden]{display:none!important}
 .step,.mile{scroll-margin-top:72px}
-@media (max-width:600px){.bar{position:static}.step,.mile{scroll-margin-top:8px}table{font-size:12px;width:100%}th,td{padding:5px 4px 5px 0}th{white-space:normal;vertical-align:bottom}h1{font-size:36px}.step>summary{grid-template-columns:3em 1fr}.step>summary .chip{grid-column:2}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}.mile>summary{gap:2px 6px}}
+@media (max-width:600px){.bar{position:static}.step,.mile{scroll-margin-top:8px}table{font-size:12px;width:100%}th,td{padding:5px 4px 5px 0}th{white-space:normal;overflow-wrap:normal;vertical-align:bottom}th:nth-last-child(-n+2),td:nth-last-child(-n+2){display:none}h1{font-size:36px}.step>summary{grid-template-columns:3em 1fr}.step>summary .chip{grid-column:2}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}.mile>summary{gap:2px 6px}}
 @media print{.bar{display:none}}
 </style>
 </head>
@@ -71,6 +75,8 @@ a{color:var(--deep)}
 <main>
 <h1>Ivaldi <em>CAD</em> roadmap</h1>
 <p class="goal" id="goal"></p>
+<p class="built" id="built"></p>
+<p class="warn" id="warn" role="alert" hidden>GitHub could not be read when this page was built, so "in progress" may be out of date.</p>
 <div class="scroll"><table id="sums"></table></div>
 <p id="jobs"></p>
 <details class="box" id="lanes"><summary>Next in each lane</summary><div class="in"></div></details>
@@ -81,12 +87,15 @@ a{color:var(--deep)}
 <button type="button" data-show="ready" aria-pressed="false">Ready now</button>
 <button type="button" data-show="in progress" aria-pressed="false">In progress</button>
 <button type="button" data-show="needs Dave" aria-pressed="false">Needs Dave</button>
+<button type="button" data-show="new" aria-pressed="false">New since yesterday</button>
+<button type="button" data-show="week" aria-pressed="false">Finished this week</button>
+<button type="button" data-show="found" aria-pressed="false">Found while building</button>
 <select id="lane" aria-label="Lane"><option value="">Every lane</option></select>
 <input id="find" type="search" placeholder="Find a step" aria-label="Find a step">
 </div>
 <p class="found" id="found" role="status"></p>
 <div id="tree"></div>
-<noscript>This page needs JavaScript. PLAN.md holds the same tree as text.</noscript>
+<noscript>This page needs JavaScript. PLAN.md and docs/steps hold the same tree as text.</noscript>
 </main>
 <script>
 const ABOUT = /*ABOUT*/;
@@ -96,7 +105,7 @@ const LANES = [
 const ROWS = [
 /*ROWS*/
 ];
-/*NOW*/
+/*FUNCTIONS*/
 const steps = ROWS.filter((r) => r.n), by = Object.fromEntries(steps.map((s) => [s.n, s]));
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const rich = (t) => esc(t).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
@@ -104,22 +113,28 @@ const ul = (list, tag = "ul") => `<${tag}>${list.map((t) => `<li>${rich(t)}</li>
 const link = (n) => `<a href="#${encodeURIComponent(n)}">${esc(n)}</a>`;
 const chip = (st) => `<span class="chip ${st.replace(" ", "-")}">${st[0].toUpperCase() + st.slice(1)}</span>`;
 for (const s of steps) { s.now = now(s, by); s.dave = s.now === "needs Dave" || (s.now === "waiting" && s.waits.some((w) => w.startsWith("Dave:"))); }
+const day = (back) => new Date(Date.now() - back * 864e5).toLocaleDateString("sv-SE"), today = day(0), yesterday = day(1), week = day(6);
+const isNew = (s) => s.added >= yesterday, under = (s) => !!by[s.parent], isFound = (s) => /^found while/i.test(s.from);
+const SHOW = { new: (s) => isNew(s) || s.finished >= yesterday, week: (s) => s.finished >= week, found: isFound, "needs Dave": (s) => s.dave };
 const ORDER = ["done", "in progress", "ready", "needs Dave", "waiting", "parked", "cut"];
 const tally = (list) => ORDER.map((k) => [k, list.filter((s) => s.now === k).length]);
-const words = (list) => `${list.length} steps: ` + tally(list).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", ");
+const words = (list) => { const p = progress(list, today); return `<b>${p.done} of ${p.total} done</b>, ${p.added} added this week. ` + tally(list).filter(([k, n]) => n && k !== "done").map(([k, n]) => `${n} ${k}`).join(", "); };
 const stepHtml = (s) => {
   const waits = s.waits.map((w) => w.includes(":") ? `<b>${esc(w)}</b>` : `${link(w)} ${esc(by[w].name)} (${by[w].now})`);
   const after = steps.filter((t) => t.waits.includes(s.n)).map((t) => link(t.n)).join(", ");
   const row = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : "";
-  return `<details class="step ${s.now.replace(" ", "-")}" id="${esc(s.n)}"><summary><b>${esc(s.n)}</b><span>${esc(s.name)}</span>${chip(s.now)}</summary><dl>` +
+  return `<details class="step ${s.now.replace(" ", "-")}${under(s) ? " under" : ""}" id="${esc(s.n)}"><summary><b>${esc(s.n)}</b><span>${esc(s.name)}${isNew(s) ? `<i class="tag">New</i>` : ""}${under(s) ? `<i class="tag">Under ${esc(s.parent)}</i>` : ""}${s.placed ? "" : `<i class="tag">Not placed yet</i>`}</span>${chip(s.now)}</summary><dl>` +
+    row("Came from", rich(s.from)) + row("Under", under(s) ? `${link(s.parent)} ${esc(by[s.parent].name)}` : "") + row("Pull request", s.pr ? `<a href="${esc(s.pr.url)}">${s.pr.number}</a>${s.pr.draft ? " (draft)" : ""}` : "") +
     row("When done", rich(s.gives)) + row("Proof", rich(s.proof)) +
     row("Waits for", waits.length ? `<ul>${waits.map((w) => `<li>${w}</li>`).join("")}</ul>` : "Nothing") +
     row("Jobs", s.jobs.length ? `<ul class="jobs">${s.jobs.map((j) => `<li${j.done ? ' class="x"' : ""}>${rich(j.text)}</li>`).join("")}</ul>` : "") +
     row("Open questions", s.open.length ? ul(s.open) : "") +
     row("Files", rich(s.files)) + row("Builds, checks", `${esc(s.builds)} builds, ${esc(s.checks)} checks`) +
-    row("Lane, size", `${esc(s.lane)}, ${esc(s.size)}`) + row("Holds up", after) + row("From", rich(s.from)) + `</dl></details>`;
+    row("Lane, size", `${esc(s.lane)}, ${esc(s.size)}`) + row("Holds up", after) + row("Steps under it", steps.filter((t) => t.parent === s.n).map((t) => `${link(t.n)} ${esc(t.name)}`).join("<br>")) + row("Added", esc(s.added)) + row("Finished", esc(s.finished ?? "")) + `</dl></details>`;
 };
 document.getElementById("goal").textContent = ABOUT.goal;
+document.getElementById("built").textContent = `Built ${new Date(ABOUT.built.at).toLocaleString()}.`;
+document.getElementById("warn").hidden = ABOUT.built.prs;
 { const { today, parked, "not needed": no, ...stages } = ABOUT.jobs, all = Object.values(ABOUT.jobs).reduce((a, b) => a + b, 0);
   document.getElementById("jobs").innerHTML = `<b>Jobs Fusion can do: ${all}.</b> Ivaldi does ${today} today. ${Object.entries(stages).map(([k, n]) => `${esc(k)} adds ${n}`).join(", ")}. ${parked} parked, ${no} not needed. The list is <code>docs/fusion-parity.md</code>.`; }
 document.querySelector("#start .in").innerHTML = ul(ABOUT.start, "ol");
@@ -135,16 +150,18 @@ document.querySelector("#lanes .in").innerHTML = LANES.map((l) => {
 let html = "";
 const groups = [];
 for (const r of ROWS) if (r.stage) groups.push({ ...r, miles: [] }); else if (r.milestone) groups.at(-1).miles.push({ ...r, steps: [] }); else groups.at(-1).miles.at(-1).steps.push(r);
+/** Each step, then the steps found under it. */
+const tree = (list, n) => list.filter((s) => n ? s.parent === n : !list.some((p) => p.n === s.parent)).flatMap((s) => [s, ...tree(list, s.n)]);
 const gate = (g) => `<p class="sub">Exit gate, each one yes or no</p>${ul(g)}`;
 for (const g of groups) {
   g.steps = g.miles.flatMap((m) => m.steps);
   html += `<details class="stage" open><summary><h2>${esc(g.stage)}</h2><span class="count">${words(g.steps)}</span></summary><p class="aim">${rich(g.goal)}</p>${gate(g.gate)}`;
-  for (const m of g.miles) html += `<details class="mile${m.name.includes("(First beta)") ? " first" : ""}"><summary><b>${esc(m.milestone)}</b><h3>${esc(m.name.replace(" (First beta)", ""))}</h3><span class="count">${words(m.steps)}</span></summary><div class="in"><p class="aim">${rich(m.goal)}</p>${gate(m.gate)}${m.notes.length ? `<p class="sub">Notes</p>${ul(m.notes)}` : ""}<p class="sub">Steps</p>${m.steps.map(stepHtml).join("")}</div></details>`;
+  for (const m of g.miles) html += `<details class="mile${m.name.includes("(First beta)") ? " first" : ""}"><summary><b>${esc(m.milestone)}</b><h3>${esc(m.name.replace(" (First beta)", ""))}</h3><span class="count">${words(m.steps)}</span></summary><div class="in"><p class="aim">${rich(m.goal)}</p>${gate(m.gate)}${m.notes.length ? `<p class="sub">Notes</p>${ul(m.notes)}` : ""}<p class="sub">Steps</p>${tree(m.steps).map(stepHtml).join("")}</div></details>`;
   html += "</details>";
 }
 document.getElementById("tree").innerHTML = html;
-document.getElementById("sums").innerHTML = `<tr><th>Stage</th><th>Steps</th>${ORDER.map((k) => `<th>${k[0].toUpperCase() + k.slice(1)}</th>`).join("")}</tr>` +
-  [...groups.map((g) => [g.stage, g.steps]), ["All", steps]].map(([n, list]) => `<tr><td>${esc(n)}</td><td>${list.length}</td>${tally(list).map(([, c]) => `<td>${c || ""}</td>`).join("")}</tr>`).join("");
+document.getElementById("sums").innerHTML = `<tr><th>Stage</th><th>Done</th><th>Added this week</th>${ORDER.slice(1).map((k) => `<th>${k[0].toUpperCase() + k.slice(1)}</th>`).join("")}</tr>` +
+  [...groups.map((g) => [g.stage, g.steps]), ["All", steps]].map(([n, list]) => `<tr><td>${esc(n)}</td><td>${progress(list, today).done} of ${progress(list, today).total}</td><td>${progress(list, today).added || ""}</td>${tally(list).slice(1).map(([, c]) => `<td>${c || ""}</td>`).join("")}</tr>`).join("");
 const lane = document.getElementById("lane"), find = document.getElementById("find"), buttons = [...document.querySelectorAll("[data-show]")];
 lane.innerHTML += [...new Set(steps.map((s) => s.lane))].map((l) => `<option>${esc(l)}</option>`).join("");
 let show = "";
@@ -152,7 +169,7 @@ function filter() {
   const q = find.value.trim().toLowerCase(), on = show || lane.value || q;
   let shown = 0;
   for (const s of steps) {
-    const ok = (!show || (show === "needs Dave" ? s.dave : s.now === show)) && (!lane.value || s.lane === lane.value) && (!q || JSON.stringify(s).toLowerCase().includes(q));
+    const ok = (!show || (SHOW[show] ? SHOW[show](s) : s.now === show)) && (!lane.value || s.lane === lane.value) && (!q || JSON.stringify(s).toLowerCase().includes(q));
     document.getElementById(s.n).hidden = !ok;
     if (ok) shown++;
   }
@@ -161,7 +178,7 @@ function filter() {
     if (d.matches(".mile")) d.open = !!on && !d.hidden;
   }
   const waiting = show === "needs Dave" ? ` ${steps.filter((s) => s.now === "needs Dave").length} now, the rest once other steps land.` : "";
-  document.getElementById("found").textContent = on ? `${shown} ${shown === 1 ? "step" : "steps"} shown.${waiting}` : "Tap a milestone to open it, then a step.";
+  document.getElementById("found").textContent = on ? `${shown} ${shown === 1 ? "step" : "steps"} shown.${waiting}${show === "new" ? " Added or finished since yesterday." : ""}` : "Tap a milestone to open it, then a step.";
 }
 for (const b of buttons) b.onclick = () => { show = b.dataset.show; for (const o of buttons) o.setAttribute("aria-pressed", o === b); filter(); };
 lane.onchange = find.oninput = filter;

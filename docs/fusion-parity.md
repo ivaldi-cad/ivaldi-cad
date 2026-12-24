@@ -10,7 +10,7 @@ The tool names were read from the running program on 24 Dec 2026, 755 of them ac
 - **a step number**: the step in `PLAN.md` that brings it. The step's stage (Alpha, Beta, Final) is the job's stage.
 - **not needed**, with the reason.
 
-The counts on `docs/roadmap.html` come from these tables. `tests/roadmap.test.mjs` fails if a row names a step that does not exist or was cut.
+The counts on the roadmap page come from these tables. `tests/roadmap.test.mjs` fails if a row names a step that does not exist or was cut.
 
 ## Design: sketch
 
@@ -19,10 +19,13 @@ The counts on `docs/roadmap.html` come from these tables. `tests/roadmap.test.mj
 | Draw lines, rectangles, circles, arcs and slots | Line, 2-Point Rectangle, Center Rectangle, Center Diameter Circle, 3-Point Arc, Center Point Arc, Center to Center Slot | today |
 | Draw them in the 3D view, on a plane or a face, catching corners and middles | Create Sketch, Finish Sketch | 2.9 |
 | Lock and size a sketch so it cannot drift | Sketch Dimension, Coincident, Collinear, Concentric, MidPoint, Fix/UnFix, Parallel, Perpendicular, Horizontal/Vertical, Tangent, Equal, Symmetry | today |
-| Let the program lock and size a sketch for you | AutoConstrain, AutoConstrain from datum, Quick Sketch Auto Constraint, Auto Arrange Dimension, Curvature, Polygon | 6.1 |
+| Let the program lock and size a sketch for you | AutoConstrain, AutoConstrain from datum, Quick Sketch Auto Constraint, Auto Arrange Dimension | 6.1 |
+| Lock a curve's bend or a polygon by hand | Curvature, Polygon | 6.1 |
 | Draw any other shape, and text. The other ways to start a rectangle, circle, arc or slot are one tool each with a choice, not a button each | Midpoint Line, 3-Point Rectangle, 2-Point Circle, 3-Point Circle, 2-Tangent Circle, 3-Tangent Circle, Tangent Arc, Circumscribed Polygon, Inscribed Polygon, Edge Polygon, Ellipse, Overall Slot, Center Point Slot, Three Point Arc Slot, Center Point Arc Slot, Fit Point Spline, Control Point Spline, Conic Curve, Point, Text | 6.1 |
-| Trim, offset, round and copy inside a sketch | Trim, Extend, Break, Offset, Sketch Scale, Blend Curve, Equal Distance Chamfer, Distance and Angle Chamfer, Two Distance Chamfer, Fill Gaps | 6.1 |
-| Use the model's own edges in a sketch | Project, Intersect, Include 3D Geometry, Spun Profile | 6.1 |
+| Round, scale and copy inside a sketch | Sketch Scale, Blend Curve, Equal Distance Chamfer, Distance and Angle Chamfer, Two Distance Chamfer, Fill Gaps | 6.1 |
+| Trim, extend, break and offset inside a sketch | Trim, Extend, Break, Offset | 4.9 |
+| Use the model's own edges in a sketch | Project, Intersect, Include 3D Geometry | 4.9 |
+| Take the outline of a turned part into a sketch | Spun Profile | 6.1 |
 | Draw on a curved face | Project To Surface, Intersection Curve, Isoparametric Curve | 7.1 |
 | Trace a photo, or bring in artwork | Canvas, Background Canvas, Insert SVG | 6.1 |
 | Start from a DXF | Insert DXF | 2.4 |
@@ -32,21 +35,25 @@ The counts on `docs/roadmap.html` come from these tables. `tests/roadmap.test.mj
 | Job | Fusion's tools | Where |
 | --- | --- | --- |
 | Push out or spin a sketch into a part that is counted, weighed and checked | Extrude, Revolve | 2.8 |
-| Drill holes | Hole | today |
+| Drill plain, counterbored and countersunk holes | Hole | today |
+| Tap a hole and call out its thread | Hole, with a thread chosen | 4.10 |
 | Join, cut or overlap two shapes | Combine | 2.2 |
 | Repeat or mirror a feature or a part | Rectangular Pattern, Circular Pattern, Mirror | 2.3 |
 | Repeat along a path or over a face | Pattern on Path, Geometric Pattern | 6.2 |
-| Round, bevel, hollow, taper or scale any shape | Fillet, Chamfer, Shell, Draft, Scale | 6.2 |
+| Hollow, taper or scale any shape | Shell, Draft, Scale | 6.2 |
+| Round or bevel an edge of any shape. On a box it works today | Fillet, Chamfer | 4.12 |
 | Run a shape along a path, or blend between two | Sweep, Loft, Pipe, Coil | 6.2 |
 | Add ribs, webs and raised letters | Rib, Web, Emboss | 6.2 |
 | Push, move or swap a face | Press Pull, Edit Face, Offset Face, Replace Face | 6.2 |
-| Split a part, or clean features off it | Split Face, Split Body, Silhouette Split, Remove Features, Remove Faces, Replace with Primitives | 6.2 |
-| Drop in a ready shape. One tool with a choice | Box, Cylinder, Sphere, Torus, Bounding Solid | 6.2 |
+| Split a part, or clean features off it | Split Face, Split Body, Silhouette Split, Remove Features, Remove Faces | 6.2 |
+| Drop in a ready shape. One tool with a choice | Box, Cylinder, Sphere, Torus | 6.2 |
+| Get the stock size of a part. The cut list says it by itself | Bounding Solid | 2.8c |
 | Thread a hole or a rod | Thread, Manage Threads Library | 6.2 |
 | Cut wood joints | Wood_Joints | 6.2 |
 | Put a plane, axis or point anywhere. Three tools with a choice, in place of twenty | User Coordinate System (UCS), Offset Plane, Plane at Angle, Tangent Plane, Midplane, Perpendicular Plane, Plane Through Two Edges, Plane Through Three Points, Plane Along Path, Axis Through Cylinder/Cone/Torus, Axis Perpendicular To Face, Axis Through Two Planes, Axis Through Two Points, Axis Through Edge, Point At Vertex, Point Through Two Edges, Point Through Three Planes, Point At Center Of Circle/Sphere/Torus, Point At Edge And Plane, Point Along Path | 6.2 |
-| Move, turn, line up, copy or delete a part by hand | Move/Copy, Align, Delete, Remove | 2.9e |
-| Go back to any step, change it, and the rest follows. It rebuilds by itself, so nothing has to be told to | Compute All, Compute Unresolved, Create Base Feature, Enable Better Performance | today |
+| Move, turn, line up, copy or delete a part by hand | Move/Copy, Align, Delete, Remove | 4.14 |
+| Go back to any step, change it, and the rest follows. It rebuilds by itself, so nothing has to be told to | Compute All, Compute Unresolved, Enable Better Performance | today |
+| Edit a shape with no history kept | Create Base Feature | 6.2 |
 | Name a size and use it everywhere | Change Parameters, Insert parameters | today |
 | Pick the material and get the right weight | Physical Material, Manage Materials, Center of Mass | 2.8b |
 | Colour it, and put a sticker or logo on it | Appearance, Decal | 10.1 |
@@ -69,10 +76,11 @@ The counts on `docs/roadmap.html` come from these tables. `tests/roadmap.test.mj
 
 | Job | Fusion's tools | Where |
 | --- | --- | --- |
-| Bend a flange and get the flat | Flange (Base/Edge/Contour), Create Flat Pattern | 3.1 |
+| Bend a flange and get the flat | Flange (Base, Edge), Create Flat Pattern | 3.1 |
 | Use your own bend numbers | Sheet Metal Rules, Sheet Metal Rules Library | 3.2 |
-| Hem, jog and fold, and join sheets with a bend | Hem, Lofted Flange, Fold, Jog, Join by Bend | 6.3 |
-| Close, rip and round corners | Corner Closure, Rip, Sheet Metal Fillet, Sheet Metal Chamfer | 6.3 |
+| Hem, jog and fold, and join sheets with a bend | Hem, Flange (Contour), Lofted Flange, Fold, Jog, Join by Bend | 6.3 |
+| Rip a corner, and round or bevel sheet metal | Rip, Sheet Metal Fillet, Sheet Metal Chamfer | 6.3 |
+| Close the corners of a tray | Corner Closure | 4.11 |
 | Unfold, work on the flat, and fold again | Unfold, Refold | 6.3 |
 | Turn a solid into sheet metal | Convert to Sheet Metal | 6.3 |
 | Lay parts out on a sheet | Arrange, Nest Preparation | 6.3 |
@@ -103,11 +111,27 @@ The counts on `docs/roadmap.html` come from these tables. `tests/roadmap.test.mj
 | Use a supplier's part | Insert a manufacturer part | 2.4 |
 | Pick bolts, nuts and supplier parts from a list, and check the bolt is long enough | Insert Fastener, Insert McMaster-Carr Component, Insert TraceParts Supplier Components, Fastener Stack Analysis, Find Similar Components | 11.3 |
 
+## Files, view and scripts
+
+These sit in Fusion's File, right click and view menus, so the toolbar list does not name them. Found by the Fusion Expert.
+
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Open, save, go back to an older version, and lose nothing in a crash | File menu, version history, recovery | today |
+| Save out one part, one face or one sketch | Export, Save As DXF, Save As Mesh | 4.15 |
+| Hide and show a part | Show/Hide | today |
+| Save a view, group parts, show one alone, choose what a click picks | Named Views, Isolate, Group, Selection Filters | 5.10 |
+| Run a script or an add-in | Scripts and Add-Ins | 19.1 |
+
 ## Design: inspect and manage
 
 | Job | Fusion's tools | Where |
 | --- | --- | --- |
-| Measure, cut a section, and find parts that collide | Measure, Section Analysis, Interference, Validate | today |
+| Measure between two points | Measure | today |
+| Measure an angle, a radius, a hole or face to face | Measure | 4.16 |
+| Cut a section view through the piece | Section Analysis | today |
+| Find parts that collide. Plates and members are checked today, modelled solids with this step | Interference | 2.8c |
+| See that a solid is sound, with no open or bad surface | Validate | 2.8c |
 | Colour the parts to tell them apart | Display Component Colors, Edit Component Colors | today |
 | Give parts numbers, list what is bought and made, and see what changed between versions | Bill of Materials, Assign Item Number, Quick Release, History, Change Summary | 6.7 |
 | Pass a change through the people who must agree | Release with Change Order, Change Orders, Dashboard, Details | 11.1 |
@@ -141,8 +165,11 @@ The counts on `docs/roadmap.html` come from these tables. `tests/roadmap.test.mj
 | --- | --- | --- |
 | Get the whole shop drawing set without drawing it | Base View, Projected View, Linear Dimension, Auto Dimension, Parts List, Export PDF, Text, Automation Preferences, Change Automation Settings | today |
 | Add any other view to a drawing | Base View Placeholder, Projected View Placeholder, Auxiliary View, Simple Section View, Section View, Detail View, Break View, Breakout Section View, Crop View, Perspective View, Create Sketch, Rotate, Move, Copy, Delete, Offset, Trim, Extend | 6.8 |
-| Add or change any size. One tool that reads what you point at | Dimension, Tidy Up, Ordinate Dimension, Aligned Dimension, Angular Dimension, Radius Dimension, Diameter Dimension, Jogged Radial Dimension, Arc Length Dimension, Curve Min Max Dimension, Baseline Dimension, Chain Dimension, Arrange Dimensions, Match Dimension, Flip Arrows, Dimension Break, Center Line, Center Mark, Center Mark Pattern, Edge Extension | 6.8 |
-| Add notes and weld, bend, finish and tolerance marks | Note, Leader Note, Hole and Thread Note, Bend Note, Attribute, Surface Texture, Feature Control Frame, Datum Identifier, Welding, Taper and Slope, Edge Symbol, Insert Image, Image | 6.8 |
+| Add or change any size. One tool for straight, angle, radius and diameter; a choice for ordinate, baseline, chain, jogged and arc length | Dimension, Tidy Up, Ordinate Dimension, Aligned Dimension, Angular Dimension, Radius Dimension, Diameter Dimension, Jogged Radial Dimension, Arc Length Dimension, Curve Min Max Dimension, Baseline Dimension, Chain Dimension, Edge Extension | 6.8 |
+| Tidy the sizes on a drawing: line up, match, flip, break | Arrange Dimensions, Match Dimension, Flip Arrows, Dimension Break | 6.8 |
+| Mark the centre of holes and round parts | Center Line, Center Mark, Center Mark Pattern | 6.8 |
+| Add bend, finish and tolerance marks, and every kind of note. One plain note and one size come in 4.13 | Note, Leader Note, Hole and Thread Note, Bend Note, Attribute, Surface Texture, Feature Control Frame, Datum Identifier, Taper and Slope, Edge Symbol, Insert Image, Image | 6.8 |
+| Add a weld mark | Welding | 4.13 |
 | Add tables, balloons and the list of revisions | Table, Table Placeholder, Custom Table, Balloon, Bend Table, Bend Identifier, Hole Table, Revision History, Revision Marker, Revision Cloud, Renumber, Align Balloons, Export CSV | 6.8 |
 | Use your own title block, border, symbols and template | Manage Sketch Symbols, Insert Sketch Symbol, Create Sketch Symbol, Output Drawing Template, Line, 2-Point Rectangle, Center Radius Circle, Ellipse, 3-Point Arc, Leader, Label, Sketch Dimension, Horizontal/Vertical, Coincident, Tangent, Equal, Parallel, Perpendicular, Fix, Concentric, Collinear, Symmetric | 6.8 |
 | Send a drawing sheet as DXF | Export Sheet as DXF | 6.8 |
@@ -161,7 +188,7 @@ The counts on `docs/roadmap.html` come from these tables. `tests/roadmap.test.mj
 | Read the answer: where it bends, how far, and where it is worst | Simulation Results, Guided Results, Results, Undeformed, Actual, Adjusted 0.5x, Adjusted, Adjusted 2x, Adjusted 5x, Mesh View, Wireframe View, Model View, DOF View, Groups View, Toggle Wireframe Visibility, Min/Max Probes, Point Probes, Surface Probes, Show All Probes, Hide All Probes, Delete All Probes, Cutting Planes, Reactions, Center of Mass, Legend Min/Max, Legend Options, 2D Chart, Transparent Surfaces Toggle, Report | 9.9 |
 | Know the answer has settled. It refines by itself and says when it has not | Generate Mesh, Local Mesh Control, Adaptive Mesh Refinement, Show Meshing Issues, Hide Meshing Issues, Convergence Plot | 9.9 |
 | Test a bolted, welded or touching joint | Global Contacts, Manage Contacts, Automatic Contacts, Manual Contacts, Bolt Connector, Rigid Body Connector, Spring Connector, Rigid Bodies, Prescribed Translation, Prescribed Rotation | 12.1 |
-| Make a simpler copy to test | Simplify, New Simulation Model, New Generative Model, Connector Obstacle, Gap Fill | 12.1 |
+| Make a simpler copy to test | Simplify, New Simulation Model, New Generative Model, Connector Obstacle, Gap Fill, Replace with Primitives | 12.1 |
 | Compare two versions side by side | Compare, Synchronize Camera, Synchronize Result Type, Synchronize Min/Max, Two Horizontal Views, Two Vertical Views, One Vertical and Two Horizontal Views, One Horizontal and Two Vertical Views, Four Views, One Horizontal and Three Vertical Views, One Vertical and Three Horizontal Views | 12.1 |
 | See when it buckles, how it shakes and what heat does | Mass Participation Factors, Thermal Loads | 12.2 |
 | See what a drop, a hit or a heavy bend does | Transient Loads, Initial Linear Velocity, Initial Angular Velocity, Angular Global Load, Element Deletion Criteria, Animate | 12.3 |
@@ -241,8 +268,8 @@ Fusion has an electronics area too. Dave did not name it, so it is not planned: 
 
 ## What is not certain
 
-- **Grapher** is in Fusion's Inspect list, but Autodesk's help has no page for it. In their Inventor program it plots motion, so it sits with moving parts.
-- What Fusion does with each tool comes from Autodesk's public help, not from using all 755.
+- **Grapher** is in Fusion's Inspect list, but neither we nor the Fusion Expert found a page for it in Autodesk's help. In their Inventor program it plots motion, so it sits with moving parts. One minute in Fusion on a Windows PC settles it, and no step rests on it.
+- What Fusion does with each tool comes from Autodesk's public help, not from using all 755. The Fusion Expert read this list once (24 Dec 2026) and its fixes are in.
 
 ## Sources
 

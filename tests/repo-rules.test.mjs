@@ -127,7 +127,7 @@ test("the roadmap takes its fonts only from the repo, and prints fi and fl as le
   // A font fetched from the web on one computer and missing on another prints
   // a different roadmap; joined fi and fl glyphs read back from the PDF as
   // other characters, so a search for "file" misses them.
-  const html = fs.readFileSync(path.join(ROOT, "docs", "roadmap.html"), "utf8");
+  const html = fs.readFileSync(path.join(ROOT, "tools", "roadmap-page.html"), "utf8");
   assert.deepEqual(html.match(/https?:\/\/[^"')\s]*fonts\.(googleapis|gstatic)\.com[^"')\s]*/g) ?? [], [], "fonts from the web");
-  assert.ok(html.includes(NO_LIGATURES), "the roadmap's text keeps fi and fl ligatures");
+  assert.ok(html.includes("/*NO_LIGATURES*/"), "the roadmap's text keeps fi and fl ligatures");
 });

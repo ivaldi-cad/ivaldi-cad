@@ -56,4 +56,4 @@ Brief before a lane, stall rule (15 minutes or two red runs: stop and re-plan), 
 
 ## Before you end a session
 
-Tests green with zero skips, the step marked in `PLAN.md` if it landed, commit with the **why**, and tell Dave what came out, what could not be checked and what decision is his.
+Tests green with zero skips, the step's own file in `docs/steps/` marked if it landed, commit with the **why**, and tell Dave what came out, what could not be checked and what decision is his.
