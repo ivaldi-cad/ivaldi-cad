@@ -103,3 +103,26 @@ test("a block in one group with a plate: hidden it still counts and the bar says
   await meta(p, "2 parts, 7.35 lb, built");
   await p.close();
 });
+
+test("two blocks that do not touch, a failed Join: a material the Join refuses is said, and the picker goes back to steel", async () => {
+  const sized = (name: string, x: number) => {
+    const { sketch } = structuredClone(T.rectangle(T.newSketch(name, "top", [x, 0, 0]), [0, 0], [4, 3]));
+    Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 4 }, k7: { size: "l2", value: 3 } });
+    return sketch;
+  };
+  const drawn = [sized("S", 0), sized("S2", 40), { kind: "extrude", name: "Block", sketch: "S", distance: 2 }, { kind: "extrude", name: "Pad", sketch: "S2", distance: 2 }, { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" }];
+  fs.mkdirSync(path.join(data, "designs"), { recursive: true });
+  fs.writeFileSync(path.join(data, "designs/Apart Foot v1.json"), JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Apart Foot", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }));
+  const p = await open(), thrown: string[] = [];
+  p.on("pageerror", (e) => thrown.push(e.message));
+  await p.getByLabel("Design", { exact: true }).selectOption({ label: "Shop Stock: Apart Foot v1 (saved)" });
+  await meta(p, "2 parts, 13.61 lb"); // twice 6.81
+  await tab(p, "Parts");
+  await p.locator("aside").getByRole("button", { name: "Pad", exact: true }).click();
+  await p.getByLabel("Material").selectOption("aluminum");
+  await p.getByText('"Join" joins "Block", which is steel, and "Pad", which is aluminum.').first().waitFor();
+  assert.equal(await p.getByLabel("Material").inputValue(), "steel");
+  await p.locator("[data-solid-weight]", { hasText: /^6\.81 lb$/ }).waitFor();
+  assert.deepEqual(thrown, []);
+  await p.close();
+});

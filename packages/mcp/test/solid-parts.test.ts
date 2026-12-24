@@ -124,3 +124,21 @@ test("a Join of a part an earlier Join used up: the block that stays is counted,
   const shop = await run(["shop", f, "--why", "joined twice", "--drawn", "Test", "--out", path.join(data, "shop")]);
   assert.match(shop.text, /1 solid is not in these shop files yet: Block\./);
 });
+
+test("a material goes on the parts there really are: a used up block follows its part, and one a failed Join left stands on its own", async () => {
+  const args = ["--by", "Test", "--why", "material"];
+  // Pad is in Block, so Block's material is Pad's too, and Pad is no part to give one to.
+  const joined = write("Joined Foot", [sketch, S2, block, pad, join("Join", "Block", "Pad")]);
+  const al = await tool("ivaldi_set", { design: joined, materials: { Block: "aluminum" }, by: "Test", why: "material" });
+  assert.match(al.content[0]!.text, /Wrote/);
+  assert.match((await run(["parts", al.structuredContent.file])).text, /1 parts, 2\.9[23] lb/); // 30 x 0.0975
+  assert.match((await run(["set", joined, "--material", "Pad=aluminum", ...args])).text, /no solid called "Pad".*The solids: Block\./);
+  // 40 in apart, the Join fails and both stay: Pad can be named, and the refusal says what holds it.
+  const apart = write("Apart Foot", [sketch, { ...S2, at: [40, 0, 0] }, block, pad, join("Join", "Block", "Pad")]);
+  const one = await run(["set", apart, "--material", "Pad=aluminum", ...args]);
+  assert.equal(one.exit, 2);
+  assert.match(one.text, /"Join" joins "Block", which is steel, and "Pad", which is aluminum/);
+  const both = await run(["set", apart, "--material", "Pad=aluminum", "--material", "Block=aluminum", ...args]);
+  assert.equal(both.exit, 0, both.text);
+  assert.match((await run(["parts", String(both.json.file)])).text, /2 parts, 4\.68 lb/); // 48 x 0.0975
+});

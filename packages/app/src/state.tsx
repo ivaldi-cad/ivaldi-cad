@@ -14,7 +14,7 @@ import { checkDesign, SCHEMA, type Design } from "@gerarden-cad/core/design";
 import { canMove } from "@gerarden-cad/core/steps";
 import type { NamedSize } from "@gerarden-cad/core/sizes";
 import { isFromSketch, sketchesOf, type DrawnFlange, type DrawnStep, type PlateFromSketch } from "@gerarden-cad/core/drawn";
-import { activeSolids, materialOf, solidPart, solidsWeight, withMaterial, type SolidPart } from "@gerarden-cad/core/solids";
+import { activeSolids, checkMaterials, materialOf, solidPart, solidsWeight, withMaterial, type SolidPart } from "@gerarden-cad/core/solids";
 import { isBoxStep, isModelled, isReplayStep, useSolids, type ReplayStep } from "./solids/solids.tsx";
 import { checkDrawn, drawnParts, rectFrame, type Drawn, type DrawnMember, type DrawnPlate, platesOf, type RectFrame } from "@gerarden-cad/core/drawn";
 import { fraction } from "@gerarden-cad/core/units";
@@ -880,9 +880,15 @@ export function useApp() {
   const assemblies = [...new Set(solids.map((p) => p.assembly))];
   // One rule: a hidden part is still counted and weighed. The top bar says how many there are.
   const hiddenCount = solids.filter((p) => hidden.has(p.id)).length;
-  const setMaterial = (name: string, material: string) => {
-    setDrawnDraft((cur) => withMaterial((cur ?? savedDrawn) as DrawnStep[], name, material) as unknown as Drawn[]);
+  /** False when it is refused: the reason is said, and the picker goes back to what it was. */
+  const setMaterial = (name: string, material: string): boolean => {
+    try {
+      const next = withMaterial(drawn as DrawnStep[], unchecked, name, material);
+      checkMaterials(next);
+      setDrawnDraft(next as unknown as Drawn[]);
+    } catch (e) { say((e as Error).message); return false; }
     say(`${name} is now ${material}`);
+    return true;
   };
   // Shop files are made from the whole saved version, so while the view is rolled back the whole of it is asked about.
   const whole = useSolids(shopping && rolled !== undefined ? shownDesign : undefined, undefined, null, source, drawn, undefined);

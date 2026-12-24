@@ -40,11 +40,16 @@ export const SOLID_MATERIALS: ReadonlyMap<string, number | null> = new Map([
 ]);
 /** A solid with no material named is steel, as every one was before materials could be picked. */
 export const materialOf = (step: DrawnStep | undefined): string => ((step as { material?: string } | undefined)?.material ?? "steel").toLowerCase();
-/** A drawn list with one solid made of another material. Steel leaves the step as an older file has it. */
-export function withMaterial(drawn: readonly DrawnStep[], name: string, material: string): DrawnStep[] {
-  if (!activeSolids(drawn).includes(name)) throw new Refusal(`There is no solid called "${name}" to give a material. The solids: ${activeSolids(drawn).join(", ") || "none"}.`);
+/**
+ * A drawn list with one solid made of another material: one of the solids there are, as the modeller has them. What a Join
+ * used up is the same solid now, so it follows. Steel leaves the step as an older file has it.
+ */
+export function withMaterial(drawn: readonly DrawnStep[], there: readonly string[], name: string, material: string): DrawnStep[] {
+  if (!there.includes(name)) throw new Refusal(`There is no solid called "${name}" to give a material. The solids: ${there.join(", ") || "none"}.`);
+  const same = new Set([name]);
+  for (const s of drawn.toReversed()) if (s.kind === "combine" && s.op === "join" && !s.off && same.has(s.into) && !there.includes(s.tool)) same.add(s.tool);
   return drawn.map((d) => {
-    if (d.name !== name || (d.kind !== "extrude" && d.kind !== "revolve")) return d;
+    if (!same.has(d.name) || (d.kind !== "extrude" && d.kind !== "revolve")) return d;
     const { material: _, ...rest } = d;
     return material.toLowerCase() === "steel" ? rest : { ...rest, material };
   });

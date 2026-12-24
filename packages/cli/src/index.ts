@@ -435,10 +435,11 @@ async function set(a: Args): Promise<Answer> {
   const given = readParams(t, [...pairs, ...(a.many["--param"] ?? [])]);
   const materials = a.many["--material"] ?? [];
   if (Object.keys(given).length === 0 && !materials.length) throw new Refusal(`Say what to change, as name=value (for example foot_h=26).\n${usage(a)}`);
+  const there = materials.length ? await solidsLeftOut(old) : [];
   const drawn = materials.reduce<DrawnStep[] | undefined>((list, m) => {
     const at = m.lastIndexOf("=");
     if (at < 1) throw new Refusal(`--material is a solid and what it is made of, like "Block=aluminum", not "${m}".`);
-    return withMaterial(list ?? [], m.slice(0, at).trim(), m.slice(at + 1).trim());
+    return withMaterial(list ?? [], there, m.slice(0, at).trim(), m.slice(at + 1).trim());
   }, materials.length ? old.drawn ?? [] : undefined);
   const out = a.opt["--out"];
   return saveVersion(old, given, w, { folder: path.dirname(path.resolve(out ?? file!)), ...(out ? { out } : {}), ...(a.opt["--version"]?.trim() ? { version: a.opt["--version"].trim() } : {}) }, drawn);

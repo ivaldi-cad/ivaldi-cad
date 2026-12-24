@@ -64,7 +64,7 @@ export function SolidProps({ c }: { c: Ctx }) {
   return <table class="props"><tbody>
     {[["Name", s.name], ["Assembly", s.assembly], ["Size", s.sizeText || s.why], ["Volume", s.volume === null ? s.why : `${s.volume.toFixed(2)} cu in`]].map(([k, v]) => <tr><th>{k}</th><td>{v}</td></tr>)}
     <tr><th><label for="solid-material">Material</label></th><td><select id="solid-material" value={s.material} disabled={c.drawHeld || c.saving || !!c.preview}
-      onChange={(e) => c.setMaterial(s.name, e.currentTarget.value)}>{materials.map((m) => <option value={m}>{m}{(SOLID_MATERIALS.get(m) ?? null) === null ? " (no weight known)" : ""}</option>)}</select></td></tr>
+      onChange={(e) => { if (!c.setMaterial(s.name, e.currentTarget.value)) e.currentTarget.value = s.material; }}>{materials.map((m) => <option value={m}>{m}{(SOLID_MATERIALS.get(m) ?? null) === null ? " (no weight known)" : ""}</option>)}</select></td></tr>
     <tr><th>Weight</th><td data-solid-weight>{s.weightLb === null ? `Not known: ${s.why}` : `${s.weightLb.toFixed(2)} lb`}</td></tr>
     <tr><th>Checks</th><td>Not checked yet, and not in the shop files</td></tr>
   </tbody></table>;
