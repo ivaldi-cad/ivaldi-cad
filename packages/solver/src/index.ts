@@ -228,46 +228,48 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
 
   // Without a drag: one solve says whether the locks can hold at all.
   const first = await run(base);
+  let out: DrawnSketch, { redundant } = first, still: ReturnType<typeof whatMoves> | undefined;
   try {
     if (first.status === "fight") return unmoved("fight", fightWords(s, first.fights), first.fights);
     if (first.status === "failed") return unmoved("failed", "The solver found no shape that holds every lock. Take the last lock off.");
+    out = applied(s, first.wrapper);
   } finally { first.wrapper.destroy_gcs_module(); }
 
-  let out: DrawnSketch, solved: Run;
   if (opts.drag) {
     const { point, to } = opts.drag;
     const from = s.points[point];
     if (!from) throw new Error(`There is no point ${point} to drag.`);
-    // Pull the point as far toward the pointer as the locks allow: the whole way if they let it, else the furthest step that holds.
-    let t = 1, best: Run | undefined;
-    for (let tries = 0; tries < 12; tries++, t /= 2) {
+    // Where locks only touch, planegcs takes a pull for a fight, up to 12 times a frame. So it is not asked what the locks have settled:
+    // a held point stays, and a sketch that only has its place free slides along.
+    const look = whatMoves(out), slides = look.dof === 2 && !Object.values(s.locks ?? {}).some((k) => "fixed" in k);
+    if (look.touch && (slides || !look.loose.includes(point))) {
+      still = look;
+      if (slides) for (const [id, [x, y]] of Object.entries(out.points)) out.points[id] = [x + to[0] - from[0], y + to[1] - from[1]];
+    }
+    // Pull the point as far toward the pointer as the locks allow: the whole way if they let it, else the furthest step that holds, else it stays.
+    for (let tries = 0, t = 1; !still && tries < 12; tries++, t /= 2) {
       const goal = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
       const r = await run([...base,
         { id: "drag_x", type: "coordinate_x", p_id: point, x: goal[0]!, temporary: true },
         { id: "drag_y", type: "coordinate_y", p_id: point, y: goal[1]!, temporary: true }]);
-      if (r.status === "solved") { best = r; break; }
-      r.wrapper.destroy_gcs_module();
+      try {
+        if (r.status !== "solved") continue;
+        out = applied(s, r.wrapper);
+        redundant = r.redundant;
+        break;
+      } finally { r.wrapper.destroy_gcs_module(); }
     }
-    if (!best) {
-      const r = await run(base);
-      best = r;
-    }
-    solved = best;
-  } else solved = await run(base);
+  }
 
-  try {
-    out = applied(s, solved.wrapper);
-    // A line that shrank to a point, or an arc to nothing, "holds" every lock and means nothing: those locks fight.
-    const squashed = collapsed(out);
-    if (squashed.length) {
-      const fights = await culprits(s, squashed);
-      return unmoved("fight", fightWords(s, fights), fights);
-    }
-    const { dof, loose } = whatMoves(out);
-    const redundant = solved.redundant;
-    const message = dof === 0 ? "Fully sized." : `${dof} ${dof === 1 ? "size" : "sizes"} to go: ${loose.join(", ")} can still move.`;
-    return { sketch: out, status: "solved", dof, loose, fights: [], redundant, message: redundant.length ? `${message} ${redundant.join(", ")} repeat${redundant.length === 1 ? "s" : ""} what other locks say.` : message };
-  } finally { solved.wrapper.destroy_gcs_module(); }
+  // A line that shrank to a point, or an arc to nothing, "holds" every lock and means nothing: those locks fight.
+  const squashed = collapsed(out);
+  if (squashed.length) {
+    const fights = await culprits(s, squashed);
+    return unmoved("fight", fightWords(s, fights), fights);
+  }
+  const { dof, loose } = still ?? whatMoves(out);
+  const message = dof === 0 ? "Fully sized." : `${dof} ${dof === 1 ? "size" : "sizes"} to go: ${loose.join(", ")} can still move.`;
+  return { sketch: out, status: "solved", dof, loose, fights: [], redundant, message: redundant.length ? `${message} ${redundant.join(", ")} repeat${redundant.length === 1 ? "s" : ""} what other locks say.` : message };
 }
 
 /**
