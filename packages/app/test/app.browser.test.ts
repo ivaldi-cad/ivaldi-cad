@@ -568,11 +568,13 @@ test("the readout covers no control at any width, however long the reading", asy
   await p.locator("[data-modelled]").waitFor();
   await p.getByRole("button", { name: "Compare flat" }).waitFor();
   await p.getByRole("button", { name: "Measure" }).click();
-  for (const width of [1400, 1100, 768, 390]) {
+  // The app's own font, and a wide one like Linux's: the view buttons take more room in it.
+  for (const font of ["", "Verdana, 'DejaVu Sans', sans-serif"]) for (const width of [1400, 1100, 768, 390]) {
+    await p.evaluate((f) => document.documentElement.style.setProperty("--ui", f), font);
     await p.setViewportSize({ width, height: 800 });
     for (const words of ["Click a first point", "120-15/16 (X 108-15/16, Y 82-15/16, Z 34-15/16); 120.9375"]) {
       await p.locator(".readout").evaluate((e, t) => { e.textContent = t; }, words);
-      assert.deepEqual(await misplaced(p), [], `${words}, ${width} wide`);
+      assert.deepEqual(await misplaced(p), [], `${words}, ${width} wide, font ${font || "its own"}`);
     }
   }
   await p.close();

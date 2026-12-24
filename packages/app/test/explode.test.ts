@@ -191,9 +191,11 @@ for (const x of ALL) {
     // Between two stops every part goes straight, so the way between them is looked at whole; back is the same way.
     const stops = [...new Set([...POINTS, ...[...plan.moves.values()].flat().flatMap((v) => [v.a, v.b])])].sort((a, b) => a - b);
     const found = meets(shapes, (id, f) => at(plan, id, f), stops), say = (q: Meet) => `[${q.a.assembly}] ${q.a.name} ${q.how} [${q.b.assembly}] ${q.b.name} at ${q.f.toFixed(3)}`;
-    // Allowed, and listed for step 10.2b to judge from the joints: two flat faces passing with no gap.
-    for (const q of found) if (q.how === "slides flush past") t.diagnostic(`${say(q)}, along ${q.way.map((v, k) => Math.abs(v) > 1e-9 ? "XYZ"[k] : "").join("")}`);
-    assert.deepEqual(found.filter((q) => q.how !== "slides flush past").map(say), []);
+    // Allowed, and counted for step 10.2b to judge from the joints: two flat faces passing with no gap. Only the count: a line
+    // for each took a job's output past 64 KB, and its RESULT line was lost.
+    const bad = found.filter((q) => q.how !== "slides flush past");
+    if (found.length > bad.length) t.diagnostic(`flush slides: ${found.length - bad.length}`);
+    assert.deepEqual(bad.map(say), []);
   });
 }
 
