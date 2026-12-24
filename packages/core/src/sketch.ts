@@ -116,6 +116,23 @@ export function lockWords(k: SketchLock): string {
   }
 }
 
+/**
+ * Before 24 Dec 2026 a solve took an arc's size for its diameter, so a version saved then can hold an arc at half the
+ * radius typed. The arcs of a sketch whose points are not at their typed size, each with the words that say so.
+ */
+export function arcsNotAsTyped(sk: DrawnSketch): { arc: string; typed: number; words: string }[] {
+  return Object.values(sk.locks ?? {}).flatMap(({ size, value }) => {
+    const it = typeof size === "string" ? sk.items[size] : undefined;
+    if (!it || !("arc" in it)) return [];
+    const r = dist(sk.points[it.arc[0]]!, sk.points[it.arc[1]]!);
+    if (Math.abs(r - value!) <= 0.001) return []; // CAD: a thousandth of an inch, finer than the laser cuts
+    return [{ arc: size as string, typed: value!, words: `"${sk.name}" was saved with arc ${size} at a radius of ${Number(r.toFixed(4))}, but the size typed for it is ${value}.` }]; // CAD: four decimals said
+  });
+}
+
+/** Did a solve move any point, or change any circle, by more than a millionth of an inch? */
+export const sketchMoved = (a: DrawnSketch, b: DrawnSketch): boolean => Object.entries(a.points).some(([id, p]) => Math.abs(p[0] - b.points[id]![0]) > 1e-6 || Math.abs(p[1] - b.points[id]![1]) > 1e-6) || Object.entries(a.items).some(([id, i]) => "circle" in i && Math.abs(i.d - (b.items[id] as { d: number }).d) > 1e-6); // CAD: a millionth of an inch, below any drawn size
+
 /** Every kind of lock, in the order a person meets them. */
 export const LOCK_KINDS: readonly LockKind[] = ["horizontal", "vertical", "fixed", "coincident", "on", "parallel", "square", "equal", "tangent", "symmetric", "midpoint", "size", "distance", "across", "up", "angle"];
 const LOCK_SAID: Said = { level: ["horizontal"], plumb: ["vertical"], perpendicular: ["square"], length: ["size"], diameter: ["size"], radius: ["size"], dimension: ["size"] };

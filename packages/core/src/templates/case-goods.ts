@@ -337,7 +337,7 @@ export function carcass(params: Record<string, unknown>, nextId?: () => string, 
   }
 
   // ---- hanging (Dave 2026-12-10, in popups; case-goods-common, hanging): an upper's two 11 ga keyhole plates on the back of its
-  // 2x2 hanging rail, 16 apart on studs and centred (the Day console, the dart panel v2), and two 11 ga pads on the back legs' feet
+  // 2x2 hanging rail, 16 apart on studs and centred (an earlier console, the dart panel v2), and two 11 ga pads on the back legs' feet
   // keeping it plumb; it stands 1/8 off the wall. The window in the rail's back wall for the lag head is not modelled (a tube carries
   // only tapped holes so far), as on the wall panel.
   const hangXs = f.hang ? Array.from({ length: PLATES }, (_, k) => P.W / 2 + (k - (PLATES - 1) / 2) * STUD_OC) : [];
@@ -598,7 +598,7 @@ export function readCase(p: Record<string, unknown>): CaseParams {
   if (sides !== "mesh" && open - v("PANEL_UNDER") < 2 * v("STRAP_W")) {
     throw new Refusal(`The sides are too low for a${sides === "wood" ? " wood" : "n HRPO"} panel: ${fraction(open)}" between the side rails leaves a ${fraction(open - v("PANEL_UNDER"))}" panel, too short for its top and bottom straps (R36). Make the case at least ${fraction(ceil16(2 * v("STRAP_W") + v("PANEL_UNDER") + 6.5))}" tall.`);
   }
-  // Split sides (tall dressers, dressers-and-nightstands.md; the Day and showroom tall dresser prints): a 2x2 mid rail centred in
+  // Split sides (tall dressers, dressers-and-nightstands.md; earlier and showroom tall dresser prints): a 2x2 mid rail centred in
   // the side opening and a panel above and below it. Off unless asked (Dave's pick 5, provisional, 9 Dec night; prep question 11a).
   const split = p.side_split ?? false;
   if (typeof split !== "boolean") throw new Refusal(`"side_split" is true or false: true splits each side at a 2x2 mid rail into two stacked panels (tall dressers).`);
@@ -1732,7 +1732,7 @@ export function build(params: Record<string, unknown>): Carcass {
     notes.push(`A framed back: ${openings.length} panel${openings.length === 1 ? "" : "s"} of ${P.side_panels === "hrpo" ? "16 ga HRPO" : P.side_panels === "mesh" ? "#9 mesh" : plankName.replace(/ Plank .*/, "").toLowerCase() + " boards"} like the sides, `
       + `one in each back opening in a 1x1x1/8 angle frame flush with the back frame's back face (angle OD - 5/8, R43${P.side_panels === "mesh" ? "" : "; two straps, R36"}); no backer (where the back is seen, Client B kitchen 8).`);
   }
-  if (P.side_split) notes.push(`Sides split at a 2x2 mid rail at ${fraction(zm)} to ${fraction(zm + MR)}: two panel openings ${fraction(zm - f.zb)} tall each, framed and strapped as one side panel (tall dressers; the Day and showroom prints).`);
+  if (P.side_split) notes.push(`Sides split at a 2x2 mid rail at ${fraction(zm)} to ${fraction(zm + MR)}: two panel openings ${fraction(zm - f.zb)} tall each, framed and strapped as one side panel (tall dressers; earlier and showroom prints).`);
   // ---- the interior (chunk 5d: R42, R57, R62, R67; Brandon's fit rules of 18 Nov): all 16 ga steel, laser cut.
   const sheet = (role: string, assembly: string, name: string, laser: string, where: string, w: number, h: number, r: number, b: Box, xDir: Vec3, yDir: Vec3,
     holes: SheetPart["holes"] = []) => {
