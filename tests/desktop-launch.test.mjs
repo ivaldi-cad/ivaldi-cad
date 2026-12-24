@@ -11,6 +11,17 @@ import { SCHEMA } from "@gerarden-cad/core";
 import { launch } from "../packages/desktop/launch.mjs";
 import { jobName, journalFile, recordDesign } from "../packages/server/src/journal.ts";
 
+function testProfile(script) {
+  const lookup = "$profile = [Environment]::GetFolderPath('UserProfile')";
+  if (!script.includes(lookup)) throw new Error("Windows permission check changed: the test could not find the profile lookup");
+  return script.replace(lookup, "$profile = $env:USERPROFILE");
+}
+
+test("the Windows permission check names a missing profile lookup before launching", () => {
+  testProfile(fs.readFileSync(new URL("../packages/desktop/reopen.mjs", import.meta.url), "utf8"));
+  assert.throws(() => testProfile("changed script"), /Windows permission check.*profile lookup/);
+});
+
 // The desktop program records each port it serves in the Windows profile (%LOCALAPPDATA%\IvaldiCAD-Desktop), so these tests
 // get a profile of their own in a temporary folder. Windows finds the local app data folder through USERPROFILE but not the
 // profile itself, so that one line of the permission check reads the variable; the rest of the check runs as written.
@@ -24,13 +35,13 @@ if (process.platform === "win32") {
   const preload = `data:text/javascript,${encodeURIComponent(`
     import cp from "node:child_process";
     import { syncBuiltinESMExports } from "node:module";
+    ${testProfile}
     for (const method of ["spawn", "execFileSync"]) {
       const original = cp[method];
       cp[method] = (file, args, ...rest) => {
         const i = Array.isArray(args) ? args.indexOf("-EncodedCommand") : -1;
         if (i >= 0) {
-          const script = Buffer.from(args[i + 1], "base64").toString("utf16le")
-            .replace("$profile = [Environment]::GetFolderPath('UserProfile')", "$profile = $env:USERPROFILE");
+          const script = testProfile(Buffer.from(args[i + 1], "base64").toString("utf16le"));
           args = args.with(i + 1, Buffer.from(script, "utf16le").toString("base64"));
         }
         return original(file, args, ...rest);

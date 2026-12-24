@@ -60,21 +60,38 @@ function browserAt(env) {
   return spawnSync(process.execPath, ["-p", BROWSER_PATH], { cwd: ROOT, env, encoding: "utf8" }).stdout.trim();
 }
 
-/**
- * Why the test browser is not here, with the one line that installs it inside the checkout; empty when it is. A browser
- * already there is used: env is told to look in the checkout, so the tests this run starts find it too. Apart from
- * missing(): the quick job on GitHub has no browser and runs no test that needs one.
- */
+function browserProblem(file) {
+  try {
+    if (!fs.statSync(file).isFile()) return `at ${file} is not a regular file`;
+    if (process.platform !== "win32") fs.accessSync(file, fs.constants.X_OK);
+    return "";
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    return `at ${file} is not executable (${error.code})`;
+  }
+}
+
+/** Separate from missing(): the quick job on GitHub has no browser and runs no test that needs one. */
 export function browserMissing(env = process.env, at = browserAt) {
   const file = at(env);
-  if (fs.existsSync(file)) return "";
-  if (!env.PLAYWRIGHT_BROWSERS_PATH && fs.existsSync(at({ ...env, PLAYWRIGHT_BROWSERS_PATH: "0" }))) {
-    env.PLAYWRIGHT_BROWSERS_PATH = "0";
-    return "";
-  }
   if (!file) return "Playwright is not installed: run npm ci in this folder.";
-  const set = process.platform === "win32" ? "$env:PLAYWRIGHT_BROWSERS_PATH=0;" : "PLAYWRIGHT_BROWSERS_PATH=0";
-  return `The test browser (Chromium headless shell) is not at ${file}. Install it inside this checkout${process.platform === "win32" ? " (PowerShell)" : ""}: ${set} npx playwright install chromium-headless-shell`;
+  let problem = browserProblem(file);
+  if (problem === "") return "";
+  const selected = env.PLAYWRIGHT_BROWSERS_PATH;
+  if (!selected) {
+    const inside = browserProblem(at({ ...env, PLAYWRIGHT_BROWSERS_PATH: "0" }));
+    if (inside === "") {
+      env.PLAYWRIGHT_BROWSERS_PATH = "0";
+      return "";
+    }
+    problem = inside ?? problem;
+  }
+  // The setting may come from .env, which the Playwright installer does not read.
+  const windows = process.platform === "win32";
+  const folder = selected && selected !== "0" ? `'${selected.replaceAll("'", windows ? "''" : "'\\''")}'` : "0";
+  const set = windows ? `$env:PLAYWRIGHT_BROWSERS_PATH=${folder};` : `PLAYWRIGHT_BROWSERS_PATH=${folder}`;
+  const why = problem ?? `is not at ${file}`;
+  return `The test browser (Chromium headless shell) ${why}. Install it${windows ? " (PowerShell)" : ""}: ${set} npx playwright install chromium-headless-shell${problem ? " --force" : ""}`;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -2,7 +2,7 @@
 // Skips are failures (HANDOFF 8.3): the run exits non-zero on any skip, todo,
 // cancelled or timed-out test, on a test file with no tests in it, on a type
 // error, and when the counts cannot be read.
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -56,8 +56,27 @@ const tidy = () => {
   if (ownLock) { try { if (JSON.parse(fs.readFileSync(LOCK, "utf8")).pid === process.pid) fs.rmSync(LOCK, { force: true }); } catch { /* gone already */ } ownLock = false; }
 };
 process.on("exit", tidy);
-process.on("SIGINT", () => process.exit(130));
-process.on("SIGTERM", () => process.exit(143));
+// Keep the event loop free to stop the current child, even when only this runner receives the signal.
+let active, stopped;
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+  process.on(signal, () => {
+    if (!active) process.exit(code);
+    stopped ??= code;
+    active.kill(signal);
+  });
+}
+
+function runNode(args, env, live = false) {
+  return new Promise(resolve => {
+    active = execFile(process.execPath, args, { cwd: ROOT, env, maxBuffer: 64 * 2 ** 20 }, (error, stdout) => {
+      active = null;
+      if (stopped) process.exit(stopped); // The child is closed. Never tally an interrupted run.
+      resolve({ status: error ? 1 : 0, stdout });
+    });
+    if (live) active.stdout.pipe(process.stdout, { end: false });
+    active.stderr.pipe(process.stderr, { end: false });
+  });
+}
 
 // 0. What the tests need beyond npm (Blender, the design agent folder, Python with pypdf,
 // ezdxf, Pillow and the test browser): a missing one stops the run here, by name (tools/preflight.mjs). The
@@ -86,10 +105,8 @@ runTmp = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-test-run-"));
 // A type error counts as one failed test.
 let typeErrors = false;
 for (const cfg of /^(\d+)\/\1$/.test(process.env.IVALDI_SHARD ?? "1/1") ? ["tsconfig.json", "tsconfig.app.json", "tsconfig.server.json", "tsconfig.tests.json"] : []) {
-  const tsc = spawnSync(process.execPath, [path.join(ROOT, "node_modules/typescript/bin/tsc"), "-p", cfg], {
-    cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 2 ** 20,
-  });
-  if (tsc.status !== 0) { typeErrors = true; process.stdout.write(`TYPE CHECK FAILED (${cfg})\n${tsc.stdout}${tsc.stderr}\n`); }
+  const tsc = await runNode([path.join(ROOT, "node_modules/typescript/bin/tsc"), "-p", cfg]);
+  if (tsc.status !== 0) { typeErrors = true; process.stdout.write(`TYPE CHECK FAILED (${cfg})\n${tsc.stdout}\n`); }
   else console.log(`type check: clean (${cfg})`);
 }
 
@@ -150,11 +167,10 @@ if (BRIEF) { fs.writeFileSync(FULL_LOG, ""); console.log(`Brief output; the full
 const out = [];
 let status = 0;
 for (const run of runsOf(files, (f) => fs.readFileSync(path.join(ROOT, f), "utf8"))) {
-  const r = spawnSync(process.execPath, ["--test", "--test-reporter=spec", `--test-timeout=${run.limit}`, `--test-concurrency=${CONCURRENCY}`, ...run.files], {
-    cwd: ROOT, env: { ...process.env, IVALDI_BACKUP: "off", TEMP: runTmp, TMP: runTmp, TMPDIR: runTmp, NODE_OPTIONS: nodeOptions, IVALDI_TS_CACHE: TS_CACHE, NODE_COMPILE_CACHE: JS_CACHE }, encoding: "utf8", maxBuffer: 64 * 2 ** 20,
-  });
-  process.stdout.write(BRIEF ? brief(r.stdout) : r.stdout); process.stderr.write(r.stderr);
-  if (BRIEF) fs.appendFileSync(FULL_LOG, r.stdout);
+  const r = await runNode(["--test", "--test-reporter=spec", `--test-timeout=${run.limit}`, `--test-concurrency=${CONCURRENCY}`, ...run.files], {
+    ...process.env, IVALDI_BACKUP: "off", TEMP: runTmp, TMP: runTmp, TMPDIR: runTmp, NODE_OPTIONS: nodeOptions, IVALDI_TS_CACHE: TS_CACHE, NODE_COMPILE_CACHE: JS_CACHE,
+  }, !BRIEF);
+  if (BRIEF) { process.stdout.write(brief(r.stdout)); fs.appendFileSync(FULL_LOG, r.stdout); }
   out.push(r.stdout);
   if (r.status !== 0) status = r.status ?? 1;
 }
