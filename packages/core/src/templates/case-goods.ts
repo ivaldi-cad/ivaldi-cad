@@ -1000,12 +1000,14 @@ function runsInto(a: Box, b: Box): boolean {
 const fits = (ps: readonly Part[], o: Override) => (ps.filter((p) => p.role === o.part).length || ps.filter((p) => p.name === o.part).length) === 1;
 /** Up to a size: the sixteenths, then only the 1/32s between them, then only the 1/64s between those. */
 const grids = (upTo: number) => [16, 32, 64].map((n) => Array.from({ length: Math.floor(upTo * n) }, (_, i) => i + 1).filter((i) => n === 16 || i % 2).map((i) => i / n)); // CAD: the steps tried
+/** A range of sizes, or the one size. */
+const span = (a: number, b: number) => (a === b ? `${typed(a)}"` : `${typed(a)}" to ${typed(b)}"`);
 /** The sizes that work, on the first of the grids (up to the one at `last`) that has any, as words: "5" to 6-1/8" or 20-7/8"", or "11.515625"". */
 function sizesThat(all: number[][], last: number, test: (n: number) => boolean): string {
   for (const grid of all.slice(0, last + 1)) {
     const runs: [number, number][] = [];
     for (const n of grid) if (test(n)) { const run = runs.at(-1); if (run && run[1] === n - grid[0]!) run[1] = n; else runs.push([n, n]); }
-    if (runs.length) return runs.map(([a, b]) => (a === b ? `${typed(a)}"` : `${typed(a)}" to ${typed(b)}"`)).join(" or ");
+    if (runs.length) return runs.map(([a, b]) => span(a, b)).join(" or ");
   }
   return "";
 }
@@ -1373,79 +1375,163 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
   const wrong = own?.judge(made.parts);
   if (wrong) throw new Refusal(wrong());
   if (under.length) throw new Refusal(underFix(params, saved, made.parts, under, own));
-  // The first of each rule is named. One with a part the design moves itself is left to the overlap check, as it always was.
-  const rules = clashes.filter((c) => !c.own);
-  const named = rules.filter((c, i) => rules.findIndex((o) => o.rail === c.rail && o.strip === c.strip) === i);
-  if (named.length) throw new Refusal(`${named.map((c) => c.why).join(". ")}: ${clashFix(params, saved, made.parts, clashes, own)}`);
+  const named = ruled(clashes);
+  if (named.length) throw new Refusal(`${named.join(". ")}: ${clashFix(params, saved, made.parts, clashes, own)}`);
   return made;
+}
+
+/** The first of each rule's words. One with a part the design moves itself is left to the overlap check, as it always was. */
+function ruled(clashes: readonly Clash[]): string[] {
+  const rules = clashes.filter((c) => !c.own);
+  return rules.filter((c, i) => rules.findIndex((o) => o.rail === c.rail && o.strip === c.strip) === i).map((c) => c.why);
+}
+
+/** The most two boxes may share up and down before the overlap check counts them, x by y in plan (runsInto). */
+const mayShare = (x: number, y: number) => Math.min(Math.min(x, y) > 0.002 ? 0.002 : Infinity, 0.001 / (x * y)); // CAD: tolerance
+
+/**
+ * The heights from lo to hi at which boxes riding on a shelf's top (their z measured from it) run into none that stay
+ * put: the ends themselves, not a grid's (review of step 2.33).
+ */
+function clearHeights(riding: readonly Box[], still: readonly Box[], lo: number, hi: number): [number, number][] {
+  let free: [number, number][] = [[lo, hi]];
+  for (const a of riding) for (const b of still) {
+    const x = Math.min(a[1], b[1]) - Math.max(a[0], b[0]), y = Math.min(a[3], b[3]) - Math.max(a[2], b[2]); // CAD: a box's ends
+    if (x <= 0 || y <= 0) continue;
+    const z = mayShare(x, y);
+    if (Math.min(a[5] - a[4], b[5] - b[4]) <= z) continue; // CAD: a box's ends
+    const from = b[4] - a[5] + z, to = b[5] - a[4] - z; // CAD: a box's ends
+    free = free.flatMap(([p, q]) => [...(p <= from ? [[p, Math.min(q, from)]] : []), ...(q >= to ? [[Math.max(p, to), q]] : [])] as [number, number][]);
+  }
+  return free;
 }
 
 /**
  * What to do about a shelf or a floor in a bowl (step 2.33): the shelf heights that are clear of everything, or the case
- * height and the sink depth that clear the floor, each found by building.
+ * height and the sink depth that clear the floor, each found by building; then what is still wrong once that is done.
  */
 function underFix(params: Record<string, unknown>, saved: readonly Override[], parts: readonly Part[], under: readonly Under[], own?: Own): string {
   const P = readCase(params), C = readCarcass(P.carcass), f = frameOf(C);
-  const tried = (p: Record<string, unknown>) => { try { return make(p, saved, own); } catch (e) { if (e instanceof Refusal) return undefined; throw e; } };
+  type Design = Record<string, unknown>;
+  const tried = (p: Design) => { try { return make(p, saved, own); } catch (e) { if (e instanceof Refusal) return undefined; throw e; } };
   const sink = (bay: number) => P.bays[bay]!.sink!;
-  const bays = params.bays as Record<string, unknown>[];
+  const baysOf = (p: Design) => p.bays as Record<string, unknown>[];
   const words: string[] = [];
+  /** Each thing the words say to change, in each of the ways they give. */
+  const changes: ((p: Design) => Design)[][] = [], cleared = new Set<string>();
   const floored = (u: Under) => u.part.role.startsWith("floor.");
   for (const { part, bay } of under.filter((u, i) => floored(u) && under.findIndex((o) => floored(o) && o.bay === u.bay) === i)) {
     const s = sink(bay), top = topOf(part);
     const tall = ceil16(C.H + top - (f.fh - s.h)), deep = Math.floor((f.fh - top) * 16 + 1e-9) / 16; // CAD: sixteenths
-    const clears = (p: Record<string, unknown>) => { const c = tried(p); return !!c && !c.under.some((u) => floored(u) && u.bay === bay); };
+    const taller = (p: Design) => ({ ...p, H: Math.max(tall, p.H as number) });
+    const shallower = (p: Design) => ({ ...p, bays: baysOf(p).map((b, i) => (i === bay ? { ...b, sink: { ...(b.sink as object), h: deep } } : b)) });
+    const clears = (p: Design) => { const c = tried(p); return !!c && !c.under.some((u) => floored(u) && u.bay === bay); };
     const fixes = [
-      ...(clears({ ...params, H: tall }) ? [`make the case at least ${typed(tall)}" tall`] : []),
-      ...(deep > 0 && clears({ ...params, bays: bays.map((b, i) => (i === bay ? { ...b, sink: { ...(b.sink as object), h: deep } } : b)) }) ? [`pick a sink at most ${typed(deep)}" deep`] : []),
+      ...(clears(taller(params)) ? [{ say: `make the case at least ${typed(tall)}" tall`, change: taller }] : []),
+      ...(deep > 0 && clears(shallower(params)) ? [{ say: `pick a sink at most ${typed(deep)}" deep`, change: shallower }] : []),
     ];
-    words.push(`The sink in bay ${bay + 1} is ${typed(s.h)}" deep and would run into the floor under it, whose top is ${typed(top)}" up: ${fixes.join(", or ") || "ask Dave"}.`);
+    words.push(`The sink in bay ${bay + 1} is ${typed(s.h)}" deep and would run into the floor under it, whose top is ${typed(top)}" up: ${fixes.map((x) => x.say).join(", or ") || "ask Dave"}.`);
+    if (fixes.length) { changes.push(fixes.map((x) => x.change)); cleared.add("floor"); }
   }
   // A compartment's shelves at a time: they are its own, and each is as wide as it.
   segmentsOf(P).forEach((seg, k) => {
     const hit = under.filter((u) => u.part.role.startsWith(`shelf.${k + 1}.`));
     if (!hit.length) return;
     const has = segmentShelves(P, seg), bad = has.filter((h) => hit.some((u) => sameHeight(topOf(u.part), h)));
-    const kept = has.filter((h) => !bad.includes(h));
-    /** The design with one shelf at h in place of those in the bowl, its light run moved with it. */
-    const withShelf = (h: number) => {
-      const list = [...kept, h];
-      const p: Record<string, unknown> = P.dividers.length
-        ? { ...params, bays: bays.map((b, i) => (seg.includes(i) ? { ...b, shelves: list } : b)) }
-        : { ...params, shelves: list, bays: bays.map(({ shelves: _, ...b }) => b) };
-      const runs = P.lights && P.lights.runs !== "all" ? P.lights.runs : undefined;
-      if (!runs?.some((r) => bad.some((b) => sameHeight(b, r as number)))) return p;
-      const left = segmentsOf(P).flatMap((other, j) => (j === k ? list : segmentShelves(P, other)));
-      return { ...p, lights: { ...(params.lights as object), runs: [...runs.filter((r) => r === "top" || left.some((x) => sameHeight(x, r))), h] } };
+    const kept = has.filter((h) => !bad.includes(h)), isBad = (r: unknown) => typeof r === "number" && bad.some((h) => sameHeight(h, r));
+    /** The design with these in place of the shelves in the bowl, their light runs moved with them. */
+    const withShelves = (p: Design, at: readonly number[]): Design => {
+      const list = [...kept, ...at];
+      const q: Design = P.dividers.length
+        ? { ...p, bays: baysOf(p).map((b, i) => (seg.includes(i) ? { ...b, shelves: list } : b)) }
+        : { ...p, shelves: list, bays: baysOf(p).map(({ shelves: _, ...b }) => b) };
+      const lights = q.lights as { runs?: unknown } | undefined;
+      if (!Array.isArray(lights?.runs) || !lights.runs.some(isBad)) return q;
+      const runs = [...lights.runs.filter((r) => !isBad(r)), ...at];
+      return { ...q, lights: runs.length ? { ...lights, runs } : undefined };
     };
+    const known = new Map<number, boolean>();
     // Clear: the shelf, its ledgers, its light run and any door catch that moved with it run into nothing.
     const clear = (h: number) => {
-      if (kept.some((x) => sameHeight(x, h))) return false;
-      const c = tried(withShelf(h));
-      const shelf = c?.parts.find((p) => p.role.startsWith(`shelf.${k + 1}.`) && sameHeight(topOf(p), h));
-      if (!c || !shelf) return false;
-      const key = shelf.role.slice("shelf.".length);
-      const stayed = (p: Part) => parts.some((o) => o.role === p.role && String(boxesOf(o)) === String(boxesOf(p)));
-      const moving = new Set(c.parts.filter((p) => p === shelf || p.role.startsWith(`ledger.${key}.`) || p.role === `light.run.${key}` || (p.role.endsWith(".magnet") && !stayed(p))));
-      const rest = c.parts.filter((p) => !moving.has(p)).flatMap(boxesOf);
-      return [...moving].flatMap(boxesOf).every((a) => !rest.some((b) => runsInto(a, b))) && saved.every((o) => fits(c.parts, o) || !fits(parts, o));
+      const had = known.get(h);
+      if (had !== undefined) return had;
+      const c = kept.some((x) => sameHeight(x, h)) ? undefined : tried(withShelves(params, [h]));
+      const moving = c && riders(c.parts, h);
+      let ok = false;
+      if (c && moving) {
+        const stayed = (p: Part) => parts.some((o) => o.role === p.role && String(boxesOf(o)) === String(boxesOf(p)));
+        for (const p of c.parts) if (p.role.endsWith(".magnet") && !stayed(p)) moving.add(p);
+        const rest = c.parts.filter((p) => !moving.has(p)).flatMap(boxesOf);
+        ok = [...moving].flatMap(boxesOf).every((a) => !rest.some((b) => runsInto(a, b))) && saved.every((o) => fits(c.parts, o) || !fits(parts, o));
+      }
+      known.set(h, ok);
+      return ok;
     };
-    const fit: number[] = [];
-    const at = sizesThat(grids(f.zt), 2, (h) => clear(h) && fit.push(h) > 0); // CAD: the finest step tried
-    const sinks = [...new Set(hit.map((u) => u.bay))].sort((a, b) => a - b), one = sinks.length === 1, many = bad.length > 1;
+    /** The shelf whose top is at h, its ledgers and its light run. */
+    function riders(all: readonly Part[], h: number): Set<Part> | undefined {
+      const shelf = all.find((p) => p.role.startsWith(`shelf.${k + 1}.`) && sameHeight(topOf(p), h));
+      if (!shelf) return undefined;
+      const key = shelf.role.slice("shelf.".length);
+      return new Set(all.filter((p) => p === shelf || p.role.startsWith(`ledger.${key}.`) || p.role === `light.run.${key}`));
+    }
+    // The ends from the boxes, then asked of the builder: whole in sixteenths, fine where a range holds none.
+    const whole: [number, number][] = [], fine: string[] = [];
+    const probe = tried(withShelves(params, [bad[0]!])), moving = probe && riders(probe.parts, bad[0]!);
+    if (probe && moving) {
+      const riding = [...moving].flatMap(boxesOf).map(([x0, x1, y0, y1, z0, z1]): Box => [x0, x1, y0, y1, z0 - bad[0]!, z1 - bad[0]!]);
+      const still = probe.parts.filter((p) => !moving.has(p) && !p.role.endsWith(".magnet")).flatMap(boxesOf);
+      for (const [a, b] of clearHeights(riding, still, f.zb, f.zt)) {
+        const i0 = Math.ceil(a * 16 - 1e-6), i1 = Math.floor(b * 16 + 1e-6); // CAD: the sixteenths in the range
+        const some = i0 <= i1 ? [i0, i1, (i0 + i1) >> 1].find((i) => clear(i / 16)) : undefined; // CAD: in sixteenths
+        /** The last clear sixteenth toward an end: the end, else short of what a door catch meets there. */
+        const toward = (end: number, good: number) => {
+          if (clear(end / 16)) return end; // CAD: in sixteenths
+          let no = end, yes = good;
+          while (Math.abs(yes - no) > 1) { const mid = (yes + no) >> 1; if (clear(mid / 16)) yes = mid; else no = mid; } // CAD: in sixteenths
+          return yes;
+        };
+        if (some !== undefined) whole.push([toward(i0, some), toward(i1, some)]);
+        else {
+          const lo = Math.ceil(a * 1e4 - 1e-6) / 1e4, hi = Math.floor(b * 1e4 + 1e-6) / 1e4; // CAD: to four places, inside the range
+          if (lo <= hi && clear(lo) && clear(hi)) fine.push(span(lo, hi));
+        }
+      }
+    }
+    const sinks = [...new Set(hit.map((u) => u.bay))].sort((a, b) => a - b), one = sinks.length === 1, many = bad.length > 1, them = many ? "them" : "it";
     const bowl = Math.min(...sinks.map((b) => f.fh - sink(b).h));
     // Apart: the upper one's ledger stands clear of the lower shelf.
     const apart = () => { const shelf = hit[0]!.part, ledger = parts.find((p) => p.role.startsWith("ledger."))!; return ceil16(topOf(shelf) - bottomOf(shelf) + topOf(ledger) - bottomOf(ledger)); };
-    // How many of them those heights hold, that far apart.
-    let room = 0, next = 0;
-    if (many) for (const h of fit) if (h >= next) { room++; next = h + apart(); }
+    // As many of them as those heights hold, that far apart, from the bottom and from the top, in sixteenths.
+    const gap = many ? Math.round(apart() * 16) : 1, low: number[] = [], high: number[] = []; // CAD: sixteenths
+    for (const [a, b] of whole) for (let i = Math.max(a, (low.at(-1) ?? -Infinity) + gap); i <= b && low.length < bad.length; i += gap) low.push(i);
+    for (const [a, b] of [...whole].reverse()) for (let i = Math.min(b, (high.at(-1) ?? Infinity) - gap); i >= a && high.length < low.length; i -= gap) high.push(i);
+    const at = whole.map(([a, b]) => span(a / 16, b / 16)).join(" or "), room = low.length; // CAD: in sixteenths
     const roomFor = `there is room under ${one ? "it" : "them"} for only`;
-    words.push(`The ${many ? "shelves" : "shelf"} at ${andList(bad.map((h) => `${typed(h)}"`))} would run into the ${one ? "sink" : "sinks"} in ${segmentWords(sinks)}, whose ${one ? "bowl comes" : "bowls come"} down to ${typed(bowl)}" up: `
-      + (!at ? `no height for ${many ? "them" : "it"} is clear of everything, so leave ${many ? "them" : "it"} out, or pick a shallower sink.`
+    words.push(`The ${many ? "shelves" : "shelf"} at ${andList(bad.map((h) => `${typed(h)}"`))} would run into the ${one ? "sink" : "sinks"} in ${segmentWords(sinks)}, whose ${one ? "bowl comes" : "bowls come"} down to ${typed(Math.round(bowl * 1e4) / 1e4)}" up: ` // CAD: to four places
+      + (!at ? `${fine.length ? `no height on a 1/16 is clear of everything, only ${fine.join(" or ")}` : `no height for ${them} is clear of everything`}, so leave ${them} out, or pick a shallower sink.` // CAD: sixteenths
         : !many ? `put the shelf's top at ${at}, or leave it out.`
         : room === 1 ? `${roomFor} one, so keep one with its top at ${at}, or leave them out.`
         : `${room < bad.length ? `${roomFor} ${room}, so keep ${room} and ` : ""}put each one's top at ${at} (at least ${typed(apart())}" apart), or leave them out.`));
+    // The lights name a shelf by its height, so a moved one is a second change.
+    const runs = P.lights && P.lights.runs !== "all" ? P.lights.runs : [];
+    const lit = bad.filter((h) => runs.some((r) => typeof r === "number" && sameHeight(r, h)));
+    if (lit.length) {
+      const names = andList(lit.map((h) => `${typed(h)}"`)), empties = runs.every(isBad) ? ` (leave "lights" out if "runs" then names nothing)` : "";
+      words.push(at ? `Change the lights' "runs" too: the new height in place of ${names}, or take ${names} out with the shelf${empties}.` : `Take ${names} out of the lights' "runs" too${empties}.`);
+    }
+    changes.push([...(at ? [low, high].map((ways) => (p: Design) => withShelves(p, ways.map((i) => i / 16))) : []), (p: Design) => withShelves(p, [])]); // CAD: in sixteenths
+    cleared.add(many ? "shelves" : "shelf");
   });
+  // What the advice leaves wrong, taken each way it is given, is said now rather than at the next try.
+  const wrongWith = (p: Design): string[] => {
+    try {
+      const c = make(p, saved, own), judged = own?.judge(c.parts);
+      return judged ? [judged()] : ruled(c.clashes);
+    } catch (e) { if (e instanceof Refusal) return [e.message]; throw e; }
+  };
+  const ways = Math.max(0, ...changes.map((c) => c.length));
+  const still = [...new Set(Array.from({ length: ways }, (_, w) => wrongWith(changes.reduce((p, c) => c[Math.min(w, c.length - 1)]!(p), params))).flat())];
+  if (still.length) words.push(`That clears the ${andList([...cleared])}, but still wrong: ${still.map((w) => w.replace(/\.$/, "")).join(". ")}.`);
   return words.join(" ");
 }
 

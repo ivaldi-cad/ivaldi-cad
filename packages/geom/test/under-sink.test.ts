@@ -89,6 +89,36 @@ test("a lit shelf is moved with its light run (step 2.33)", () => {
   for (const h of [lo, hi]) assert.equal(said(lit(h, ["top", h])), undefined, `${h} after: ${why}`);
 });
 
+test("the advice for a lit shelf names the change to the lights' runs too (review of step 2.33)", () => {
+  const lit = (h: number | undefined, runs: unknown[]): Design => low({ H: 30, ...(h !== undefined && { shelves: [h] }), lights: { runs, driver: { x: 3, y: 18, z: 28 }, switch: { x: 3, y: 4, z: 28 } } }, { y: 12 });
+  const why = said(lit(24, ["top", 24])) ?? "";
+  assert.match(why, / Change the lights' "runs" too: the new height in place of 24", or take 24" out with the shelf\.$/, why);
+  for (const h of heights(why)) assert.equal(said(lit(h, ["top", h])), undefined, `${h} after: ${why}`);
+  assert.equal(said(lit(undefined, ["top"])), undefined);
+});
+
+test("where no height on a 1/16 is clear, the range that is clear is named (review of step 2.33)", () => {
+  const p = (h: number) => low({ shelves: [h] }, { h: 10.814 });
+  assert.equal(said(p(5.0605)), undefined);
+  const why = said(p(9)) ?? "";
+  const range = /whose bowl comes down to 5\.061" up: no height on a 1\/16 is clear of everything, only ([\d.]+)" to ([\d.]+)", so leave it out, or pick a shallower sink\.$/.exec(why);
+  assert.ok(range, why);
+  const [lo, hi] = [Number(range[1]), Number(range[2])];
+  assert.ok(lo <= 5.0605 && hi >= 5.0605 && hi - lo < 1 / 16, why);
+  for (const h of [lo, hi]) assert.equal(said(p(h)), undefined, `${h} after: ${why}`);
+});
+
+test("the advice for a shelf or a floor says what is still wrong once it is taken (review of step 2.33)", () => {
+  const strip = /That clears the (shelf|floor), but still wrong: The LED strip under the top would run through the sink in bay 1 \(or leave "top" out of the lights' "runs"\)\.$/;
+  const lit = (more: Design, sink: object = {}): Design => low({ H: 30, lights: { runs: "all", driver: { x: 3, y: 18, z: 28 }, switch: { x: 3, y: 4, z: 28 } }, ...more }, { y: 10, ...sink });
+  const why = said(lit({ shelves: [24] })) ?? "";
+  assert.match(why, /^The shelf at 24" would run into/, why);
+  assert.match(why, strip);
+  for (const h of heights(why)) assert.match(said(lit({ shelves: [h] })) ?? "", /^The LED strip under the top/, `${h} after: ${why}`);
+  const floor = said(lit({ H: 17.375, shelves: [] , lights: { runs: ["top"], driver: { x: 3, y: 18, z: 15 }, switch: { x: 3, y: 4, z: 15 } } }, { h: 12 })) ?? "";
+  assert.match(floor, /^The sink in bay 1 is 12" deep and would run into the floor under it.*That clears the floor, but still wrong: The LED strip under the top/, floor);
+});
+
 test("a sink so deep it reaches the floor is refused, with the case height and the sink depth that work (step 2.33)", () => {
   for (const [floor, up] of [["steel", "4"], ["plank", "4-3/4"]] as const) {
     const p = (H: number, h: number) => low({ H, floor }, { h });
