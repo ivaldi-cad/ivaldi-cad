@@ -3,7 +3,7 @@
 > **24 Dec 2026:** the screen and mock-ups named here (look A, the ribbon) are replaced and are not where Ivaldi is heading. Do not use `a-ribbon.png` as the target. New pictures come once Dave picks a screen.
 
 For whoever builds or updates the Ivaldi CAD page on erganegroup.com. Written 12 Dec 2026, brought up to date 13 Dec 2026, from the project's own records
-(`docs/END-RESULT.md`, `docs/roadmap.html`, `docs/best-of-cad.md`, `STATUS.md`, `DECISIONS.md`). Dave Williams (COO)
+(`docs/END-RESULT.md`, `PLAN.md`, `docs/best-of-cad.md`, `STATUS.md`, `DECISIONS.md`). Dave Williams (COO)
 approves the page before it goes live.
 
 ## Read first: what must never appear on the page

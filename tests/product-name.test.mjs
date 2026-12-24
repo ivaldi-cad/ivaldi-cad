@@ -21,7 +21,7 @@ test("the app, the server line and every PDF's Creator say Ivaldi CAD", () => {
 });
 
 test("the product name in the docs is Ivaldi CAD", () => {
-  for (const f of ["CLAUDE.md", "STATUS.md", "PLAN.md", "HANDOFF.md", "docs/roadmap.html"]) {
+  for (const f of ["CLAUDE.md", "STATUS.md", "PLAN.md", "HANDOFF.md", "tools/roadmap-page.html"]) {
     const t = read(f);
     assert.ok(t.includes("Ivaldi CAD"), `${f} names Ivaldi CAD`);
     assert.ok(!/Gerarden CAD(?! \(the old name)/.test(t.replace(/was (called )?Gerarden CAD/g, "")), `${f} still calls it Gerarden CAD`);

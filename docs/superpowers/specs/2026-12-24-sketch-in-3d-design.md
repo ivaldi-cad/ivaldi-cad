@@ -24,7 +24,7 @@ This page is an input to that screen. It covers what must happen under it, not h
 
 **Planes and faces.** A person can pick the front, top or side plane, or any flat face square to the room. The view faces it from outside the part. Which side is out is saved in the sketch's `toward` key, which the file already has. Curved and leaning faces are refused in plain words. If the solid changes later, the sketch stays where it was drawn; following the face is a later step.
 
-**What the server must send.** Today `/api/solids` sends only triangles, which are rounded and cut circles into short lines. For each solid it must also send which triangles make each face, whether that face is flat, and each edge's exact ends, with centre and radius if it is round. Replicad, already installed, has all of it. Plates and members get theirs from the part itself, on the page.
+**What the server must send.** Today `/api/solids` sends only triangles, which are rounded and cut circles into short lines. For each solid it must also send which triangles make each face, whether that face is flat, and each edge's exact ends, with its centre and axis if it is round (not its radius, which cannot tell which way an arc runs). Replicad, already installed, has all of it. Plates and members get theirs from the part itself, on the page.
 
 **What snapping picks.** One engine function, used by the mouse and by commands. It reaches 12 screen pixels (22 for a finger), or almost nothing for a command. The first kind found wins; inside a kind the nearest, then the lowest id:
 
