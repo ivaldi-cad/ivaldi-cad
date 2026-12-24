@@ -13,7 +13,7 @@ import { buildDesign, fraction, intentOf, STOCK, type Design } from "@gerarden-c
 import { runChecks } from "@gerarden-cad/geom";
 import { glbBounds, readGlbJson } from "@gerarden-cad/render";
 import { run } from "@gerarden-cad/cli";
-import { start } from "../src/beds.ts";
+import { inWords, start } from "../src/beds.ts";
 import { bedPreview } from "../src/bed-preview.ts";
 import { KINDS } from "../src/kinds.ts";
 import { BENCH } from "./bench-kind.ts";
@@ -209,6 +209,12 @@ test("every answer at the new address names the template, its version and the de
 
 test("no customer's answer of any kind holds a cost, rate, margin, cut list, part name, stock size or file path", async () => {
   assert.deepEqual(menu.pieces.map((p: any) => p.piece), ALL.map((k) => k.name), "every kind on the list is walked");
+  for (const k of ALL) {
+    const its = [k.label, k.about, k.noun, k.long, k.covers, ...k.picks.map((s) => s.label), ...k.amounts.flatMap((s) => [s.label, s.low, s.high])];
+    assert.ok(its.every((w) => typeof w === "string" && w.trim()), `${k.name} is missing some of its words`);
+  }
+  for (const t of ["Fixture reference /srv/fixtures/bundle.dxf", "See bundle.dxf.", "Kept in /srv/fixtures", "from ./notes/a", "see ~/drawings", "parts/leg.step"]) assert.throws(() => noShop("a planted line", t), t);
+  for (const t of ["model/gltf-binary, base64", "A 1/16 step, e.g. 60-1/8. Black, matte.", "Width: 60.125 in / 24 in"]) noShop("an honest line", t);
   const words = new Set<string>();
   const clean = (what: string, r: Reply) => {
     const { model: m, template, template_version, design_fingerprint, ...said } = r.json;
@@ -290,5 +296,94 @@ test("an answer takes no longer than the engine's own work on the piece, the mid
     const answer = await middle(() => (name === "console" ? piece(name, settings) : ask("POST", "/api/bed", { body: JSON.stringify({ bed: name, settings }) })));
     assert.ok(answer < engine * 1.5 + 25, `${name}: ${answer.toFixed(0)} ms an answer, ${engine.toFixed(0)} ms the engine's work`);
     assert.ok(answer < 500, `${name}: ${answer.toFixed(0)} ms`);
+  }
+});
+
+// ---- what the Tester found: none of these comes from an honest page
+
+/** A request written by hand, for what a client library would tidy up before sending it. */
+const raw = (text: string) => new Promise<string>((ok, no) => {
+  let got = "";
+  const s = net.connect((server.address() as AddressInfo).port, "127.0.0.1", () => s.write(text));
+  // A line cut after the answer came is an answer all the same: the server does not wait for the rest of a huge header.
+  s.setEncoding("utf8").on("data", (c: string) => { got += c; }).on("end", () => ok(got)).on("error", (e) => (got ? ok(got) : no(e)));
+});
+const SHOPS = [["/api/piece/shop", '{"piece":"console","settings":{"finish":"black"}}'], ["/api/bed/shop", '{"bed":"platform","settings":{"size":"queen","finish":"black"}}']] as const;
+
+test("the shop's key sent twice is refused like a wrong one", async () => {
+  for (const [at, body] of SHOPS) {
+    const send = (keys: string[]) => raw(`POST ${at} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n${keys.map((k) => `Authorization: Bearer ${k}\r\n`).join("")}\r\n${body}`);
+    const wrong = await send(["not the key"]);
+    assert.match(wrong, /^HTTP\/1\.1 401 /);
+    assert.match(await send([KEY]), /^HTTP\/1\.1 200 /, at);
+    for (const keys of [[KEY, KEY], [KEY, "not the key"]]) assert.equal((await send(keys)).split("\r\n\r\n")[1], wrong.split("\r\n\r\n")[1], at);
+  }
+});
+
+test("a name given twice is refused, wherever it is, and not built at the last one", async () => {
+  const post = (at: string, body: string) => ask("POST", at, { body, headers: { authorization: `Bearer ${KEY}` } });
+  const console_ = '"piece":"console","settings":{"finish":"black"', bed = '"bed":"platform","settings":{"size":"queen","finish":"black"';
+  for (const [at, body, name] of [
+    ["/api/piece", `{${console_},"width":48,"width":60}}`, "width"],
+    ["/api/piece", `{${console_},"width":48,"wid\\u0074h" : 60}}`, "width"],
+    ["/api/piece/shop", `{${console_}},"piece":"console"}`, "piece"],
+    ["/api/piece", `{${console_}},"settings":{}}`, "settings"],
+    ["/api/piece", `{${console_},"height":{"a":1,"a":2}}}`, "a"],
+    ["/api/bed", `{${bed},"size":"king"}}`, "size"],
+    ["/api/bed/shop", `{${bed},"size":"king"}}`, "size"],
+  ] as const) {
+    const r = await post(at, body);
+    assert.equal(r.status, 400, `${at} ${body}: ${r.text.slice(0, 200)}`);
+    assert.deepEqual(r.json, { ok: false, refusal: `"${name}" was given twice. Send each name once.` }, body);
+  }
+  // The same name in two different objects, or written inside a value, is not twice.
+  assert.equal((await post("/api/piece", `{${console_},"width":48,"depth":18}}`)).status, 200);
+  assert.match((await post("/api/piece", `{${console_},"width":"{\\"a\\":1,\\"a\\":2}"}}`)).json.refusal, /must be a number/);
+});
+
+test("a size is built as typed or refused, and the words never round it", async () => {
+  for (const ask_ of [piece, shop]) {
+    const r = await ask_("console", { finish: "black", width: 60.12345 });
+    assert.equal(r.status, 400, r.text.slice(0, 200));
+    assert.deepEqual(r.json, { ok: false, refusal: "Width: 60.12345 has too many decimal places. Use at most four, such as 60.1235.", setting: "width" });
+  }
+  const words = async (settings: object) => (await piece("console", { finish: "black", ...settings })).json.size_text;
+  assert.equal(await words({ width: 60.12 }), '60.12" wide, 18" deep, 24" tall');
+  assert.equal(await words({ width: 48.001, depth: 14.02, height: 16.04 }), '48.001" wide, 14.02" deep, 16.04" tall');
+  assert.equal(await words({ width: 60.125 }), '60-1/8" wide, 18" deep, 24" tall');
+  assert.deepEqual([12.015625, 0.03125, 24.000000000000004, 1 / 3].map(inWords), ["12-1/64", "1/32", "24", "0.3333"]);
+});
+
+test("the bed's rule for its rails touches no other kind, whatever that kind calls its parts", async () => {
+  const { design } = (await shop("bench", {})).json as { design: Design };
+  const { parts } = buildDesign(design);
+  const renamed = parts.map((p) => ({ ...p, role: p.role.replace(/^leg\./, "side-rail.") }));
+  assert.deepEqual(bedPreview(renamed, BENCH.seen, BENCH.noun), bedPreview(parts, BENCH.seen, BENCH.noun));
+});
+
+test("a field nobody asked for, nesting past any honest request and a header past the limit are each refused in words", async () => {
+  const post = (at: string, body: string) => ask("POST", at, { body, headers: { authorization: `Bearer ${KEY}` } });
+  const deep = "[".repeat(64) + "]".repeat(64);
+  for (const [at, one, asked] of [
+    ["/api/piece", "piece", '"piece":"console","settings":{"finish":"black"}'], ["/api/piece/shop", "piece", '"piece":"console","settings":{"finish":"black"}'],
+    ["/api/bed", "bed", '"bed":"platform","settings":{"size":"queen","finish":"black"}'], ["/api/bed/shop", "bed", '"bed":"platform","settings":{"size":"queen","finish":"black"}'],
+  ] as const) {
+    assert.equal((await post(at, `{${asked}}`)).status, 200, at);
+    for (const [body, refusal] of [
+      [`{${asked},"extra":1}`, `Send only the ${one} and its settings.`],
+      [`{${asked},"extra":${deep}}`, `That is nested too deep to be a ${one}.`],
+    ]) {
+      const r = await post(at, body!);
+      assert.equal(r.status, 400, `${at} ${body!.slice(0, 120)}`);
+      assert.deepEqual(r.json, { ok: false, refusal });
+    }
+  }
+  for (const [text, status, refusal] of [
+    [`GET /api/pieces HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ${"a".repeat(20_000)}\r\n\r\n`, 431, "That request's headers are too long."],
+    ["not a request\r\n\r\n", 400, "That is not a request we can read."],
+  ] as const) {
+    const [head, body] = (await raw(text)).split("\r\n\r\n");
+    assert.match(head!, new RegExp(`^HTTP/1\\.1 ${status} [^]*Content-Type: application/json`));
+    assert.deepEqual(JSON.parse(body!), { ok: false, refusal });
   }
 });

@@ -7,7 +7,7 @@
 // The menu and the model's answer can reach a customer, so they never repeat the engine's own words.
 import http from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { buildDesign, cutList, fraction, intentOf, Refusal, SCHEMA, weight, worldBox, type Design, type Part } from "@gerarden-cad/core";
+import { buildDesign, cutList, decimal, EPS, fraction, intentOf, Refusal, SCHEMA, weight, worldBox, type Design, type Part } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, type Check } from "@gerarden-cad/geom";
 import { bedPreview } from "./bed-preview.ts";
 import { KINDS, type Amount, type Choice, type Kind, type Params, type Pick } from "./kinds.ts";
@@ -22,6 +22,15 @@ const doors = (kinds: Kind[]): Door[] => [
 const STEP = { inches: 1 / 16, count: 1 }; // CAD: sizes are read to a sixteenth
 const r4 = (x: number) => Math.round(x * 1e4) / 1e4; // CAD: rounding, as the commands give it
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** A size in words at the new addresses, never rounded: the fraction when it is one to 1/64, else its decimal to four places. */
+export function inWords(inches: number): string {
+  const n = Math.round(inches * 64); // CAD: sixty-fourths of an inch
+  if (Math.abs(inches - n / 64) > EPS) return decimal(inches); // CAD: sixty-fourths of an inch
+  let top = n % 64, under = 64; // CAD: sixty-fourths of an inch
+  while (top && top % 2 === 0) { top /= 2; under /= 2; }
+  const whole = Math.floor(n / 64); // CAD: sixty-fourths of an inch
+  return top === 0 ? String(whole) : `${whole ? `${whole}-` : ""}${top}/${under}`;
+}
 
 // ---- asking the engine
 
@@ -121,7 +130,7 @@ class Said extends Error {
   status: number; more: object;
   constructor(status: number, words: string, more: object = {}) { super(words); this.status = status; this.more = more; }
 }
-const BAD = 400, NO_KEY = 401, NOT_LOCAL = 403, NOT_FOUND = 404, WRONG_WAY = 405, TOO_SLOW = 408, TOO_BIG = 413, NOT_JSON = 415, HOUSE_RULES = 422, FAULT = 500; // CAD: HTTP status
+const BAD = 400, NO_KEY = 401, NOT_LOCAL = 403, NOT_FOUND = 404, WRONG_WAY = 405, TOO_SLOW = 408, TOO_BIG = 413, NOT_JSON = 415, HOUSE_RULES = 422, LONG_HEADERS = 431, FAULT = 500; // CAD: HTTP status
 const isObject = (o: unknown): o is Record<string, unknown> => typeof o === "object" && o !== null && !Array.isArray(o);
 
 function menu(d: Door, ranges: Ranges): object {
@@ -147,6 +156,7 @@ function menu(d: Door, ranges: Ranges): object {
 function read(d: Door, o: unknown): { k: Kind; p: Params } {
   const k = isObject(o) ? d.kinds.find((x) => x.name === o[d.one]) : undefined;
   if (!k) throw new Said(BAD, `Say which ${d.one}: ${d.kinds.map((x) => x.name).join(" or ")}.`, { choices: d.kinds.map((x) => x.name) });
+  if (Object.keys(o as object).some((name) => name !== d.one && name !== "settings")) throw new Said(BAD, `Send only the ${d.one} and its settings.`);
   const given = (o as { settings?: unknown }).settings ?? {};
   if (!isObject(given)) throw new Said(BAD, "The settings must be a list of names and values.");
   const known = [...k.picks, ...k.amounts].map((s) => s.setting);
@@ -164,6 +174,8 @@ function read(d: Door, o: unknown): { k: Kind; p: Params } {
     const v = Object.hasOwn(given, s.setting) ? given[s.setting] : start[s.param];
     if (typeof v !== "number" || !Number.isFinite(v)) throw new Said(BAD, `${s.label} must be a number${s.unit === "inches" ? " of inches" : ""}.`, { setting: s.setting });
     if (s.unit === "count" && !Number.isInteger(v)) throw new Said(BAD, `${s.label} must be a whole number.`, { setting: s.setting });
+    // The rule for a typed size: four decimal places at most. The bed addresses answer as they always have.
+    if (d.own && !Number.isInteger(v) && Number(decimal(v)) !== v) throw new Said(BAD, `${s.label}: ${v} has too many decimal places. Use at most four, such as ${decimal(v)}.`, { setting: s.setting });
     p[s.param] = v;
   }
   return { k, p };
@@ -196,14 +208,16 @@ function customerAnswer(d: Door, o: unknown, ranges: Ranges, check: Checker): ob
   const { k, p, parts } = make(d, o, ranges, check);
   const boxes = parts.filter(isSolid).map((x) => worldBox(x));
   const ends = [0, 2, 4].map((i) => [Math.min(...boxes.map((x) => x[i]!)), Math.max(...boxes.map((x) => x[i + 1]!))] as const); // CAD: box index
-  const [width, length, height] = ends.map(([low, high]) => r4(high - low)) as [number, number, number];
+  const sizes = ends.map(([low, high]) => high - low);
+  const [width, length, height] = sizes.map(r4) as [number, number, number];
+  const [w, l, h] = d.own ? sizes.map(inWords) : [width, length, height].map(fraction);
   const weight_lb = r4(parts.reduce((n, x) => n + weight(x), 0));
   if (!(weight_lb > 0)) throw new Error(`no weight was worked out for a ${k.name}`);
   // At its own address the model stands on its own origin: the middle of its width and depth, the floor at 0.
   const origin = d.own ? [(ends[0]![0] + ends[0]![1]) / 2, (ends[1]![0] + ends[1]![1]) / 2, 0] : undefined;
   return {
     ok: true, [d.one]: k.name, ...Object.fromEntries(k.picks.filter((s) => s.echo).map((s) => [s.setting, valueOf(s, p)])),
-    units: "inches", width, length, height, size_text: `${fraction(width)}" wide, ${fraction(length)}" ${k.long}, ${fraction(height)}" tall`,
+    units: "inches", width, length, height, size_text: `${w}" wide, ${l}" ${k.long}, ${h}" tall`,
     weight_lb, weight_covers: k.covers,
     model_type: "model/gltf-binary, base64", model: Buffer.from(bedPreview(parts, k.seen, k.noun, origin)).toString("base64"),
     ...(d.own ? madeFrom(k, p) : {}),
@@ -219,6 +233,7 @@ function shopAnswer(d: Door, o: unknown, ranges: Ranges, check: Checker): object
 
 const MAX_BYTES = 16 << 10; // CAD: request size
 const READ_MS = 5000; // CAD: milliseconds to read a request of a few hundred bytes
+const DEEPEST = 8; // CAD: request nesting; an honest one is the request and its settings
 const LOCAL = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
 const same = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 
@@ -232,7 +247,31 @@ async function body(req: http.IncomingMessage, readMs: number, noun: string): Pr
     req.on("end", ok).on("error", no);
   }).finally(() => clearTimeout(late));
   if (n > MAX_BYTES) throw new Said(TOO_BIG, `That is too big to be a ${noun}.`);
-  try { return JSON.parse(Buffer.concat(got).toString("utf8")); } catch { throw new Said(BAD, "That cannot be read: it is not JSON."); }
+  const text = Buffer.concat(got).toString("utf8");
+  let asked: unknown;
+  try { asked = JSON.parse(text); } catch { throw new Said(BAD, "That cannot be read: it is not JSON."); }
+  const wrong = unclear(text, noun);
+  if (wrong) throw new Said(BAD, wrong);
+  return asked;
+}
+
+/**
+ * What JSON.parse lets through and a request may not do: hold one name twice (it quietly reads the last) or nest past any
+ * honest request. The text is JSON that parsed.
+ */
+function unclear(text: string, noun: string): string | undefined {
+  const open: Set<string>[] = []; // the names of each object or list we are inside
+  // Every string is taken whole, so a brace inside one is not counted; a name is a string with a colon after it.
+  for (const [t, quoted, colon] of text.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[{}[\]]/g)) {
+    if (t === "{" || t === "[") { if (open.push(new Set()) > DEEPEST) return `That is nested too deep to be a ${noun}.`; }
+    else if (t === "}" || t === "]") open.pop();
+    else if (colon) {
+      const name = JSON.parse(quoted!) as string;
+      if (open.at(-1)!.has(name)) return `${JSON.stringify(name)} was given twice. Send each name once.`;
+      open.at(-1)!.add(name);
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -249,7 +288,9 @@ export function start(port: number, o: { key?: string | undefined; check?: Check
       [`/api/${d.one}`, { want: "POST", d, say: async (req) => customerAnswer(d, await body(req, readMs, d.one), ranges, check) }],
       [`/api/${d.one}/shop`, {
         want: "POST", d, say: async (req) => {
-          if (!key || !same(req.headers.authorization ?? "", `Bearer ${key}`)) throw new Said(NO_KEY, "That answer needs our key.");
+          // Node keeps the first of two and drops the rest, so they are counted before it is read.
+          const sent = req.headersDistinct.authorization ?? [];
+          if (!key || sent.length !== 1 || !same(sent[0]!, `Bearer ${key}`)) throw new Said(NO_KEY, "That answer needs our key.");
           return shopAnswer(d, await body(req, readMs, d.one), ranges, check);
         },
       }],
@@ -282,7 +323,13 @@ export function start(port: number, o: { key?: string | undefined; check?: Check
       send(FAULT, { ok: false, refusal: `Something went wrong working out that ${routeOf(req)?.d.one ?? "bed"}. Try again.` });
     }).catch((e: unknown) => { console.error(`Ivaldi CAD beds: an answer could not be sent: ${String(e)}`); res.destroy(); });
   });
-  s.on("clientError", (err, socket) => { if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); else socket.destroy(err); }); // CAD: HTTP status
+  // What Node cannot read never reaches the routes, so it is answered here, in the same shape as every other refusal.
+  s.on("clientError", (err: NodeJS.ErrnoException, socket) => {
+    if (!socket.writable) return void socket.destroy(err);
+    const long = err.code === "HPE_HEADER_OVERFLOW", status = long ? LONG_HEADERS : BAD;
+    const out = JSON.stringify({ ok: false, refusal: long ? "That request's headers are too long." : "That is not a request we can read." });
+    socket.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(out)}\r\nConnection: close\r\n\r\n${out}`);
+  });
   // One piece of each kind and size before the first customer, so that customer does not wait for the engine to warm up.
   for (const k of kinds) for (const by of byValues(k)) { const made = passes(k, asItComes(k, by), check); if (made) bedPreview(made.parts, k.seen, k.noun); }
   return new Promise((ok, no) => {

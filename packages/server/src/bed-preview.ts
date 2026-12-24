@@ -50,13 +50,13 @@ function tone(of: LookValues): LookValues {
 
 /** name: the model's own. origin: the point of the piece the model's origin is put on; left out, the piece stays where it is built. */
 export function bedPreview(parts: Part[], seenRoles: RegExp = BED_SEEN, name = "bed", origin: readonly number[] = [0, 0, 0]): Uint8Array {
-  // The rails run on to the boards, over the plates that join them, so no gap shows where a plate was left out.
+  // A bed's rails run on to the boards, over the plates that join them, so no gap shows where a plate was left out.
   const joints = parts.filter((p): p is Solid => isSolid(p) && /-plate\./.test(p.role)).map((p) => worldBox(p));
   const y0 = Math.min(...joints.map((b) => b[2])), y1 = Math.max(...joints.map((b) => b[3])); // CAD: box index
   const drawn = parts.filter((p): p is Solid => shows(p, seenRoles));
   const seen = drawn.map((p) => {
     const b = worldBox(p).map(round);
-    if (/^(side-rail|spine)(\.|$)/.test(p.role)) b.splice(2, 2, y0, y1);
+    if (name === "bed" && /^(side-rail|spine)(\.|$)/.test(p.role)) b.splice(2, 2, y0, y1);
     if (p.shape === "panel") {
       // Level with its frame, front and back: the real step between them is the thickness of the steel.
       const frame = parts.filter(isSolid).find((f) => f.role.startsWith(`${p.role.replace(".panel.", ".frame.")}.`));
