@@ -301,7 +301,11 @@ async function verifyOnce(port, liveRoots) {
   const record = readRecord(file);
   const roots = liveRoots();
   const answer = roots && await challenge(port, record, roots);
-  if (answer === false) throw notPassed(PROOF);
+  if (answer === false) {
+    // A copy that was still starting may have written its record while it was asked: then the key here was the last run's.
+    if (!sameRecord(record, readRecord(file))) return "starting";
+    throw notPassed(PROOF);
+  }
   if (answer !== true) return answer || false;
   await verifyAcl(leaf);
   const current = liveRoots();

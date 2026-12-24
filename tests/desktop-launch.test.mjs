@@ -163,15 +163,15 @@ test("a second double-click while the first is still starting waits for it and s
   assert.equal(said.trim(), `started http://127.0.0.1:${port}`);
 });
 
-/** Makes the launcher's nth Windows permission check started with `method` take 7 s: longer than its first limit. */
-const slowCheck = (method, nth) => `
+/** Makes the launcher's Windows permission checks numbered `nths`, started with `method`, take 7 s: longer than its first limit. */
+const slowCheck = (method, ...nths) => `
   import cp from "node:child_process";
   import { syncBuiltinESMExports } from "node:module";
   const original = cp.${method};
   let seen = 0;
   cp.${method} = (file, args, options) => {
     const i = Array.isArray(args) ? args.indexOf("-EncodedCommand") : -1;
-    if (i >= 0 && ++seen === ${nth}) {
+    if (i >= 0 && [${nths}].includes(++seen)) {
       const script = "Start-Sleep -Seconds 7\\n" + Buffer.from(args[i + 1], "base64").toString("utf16le");
       args = args.with(i + 1, Buffer.from(script, "utf16le").toString("base64"));
     }
@@ -189,9 +189,14 @@ test("a slow check or a busy running copy does not stop a second double-click", 
   // The permission check before the running copy is asked to prove itself, then the one after.
   assert.equal(await second(slowCheck("spawn", 1)), `reopened ${owner.url}`);
   assert.equal(await second(slowCheck("spawn", 2)), `reopened ${owner.url}`);
+  // Both slow in one double-click: the check before the proof, and (the third started, after its retry) the one after.
+  assert.equal(await second(slowCheck("spawn", 1, 3)), `reopened ${owner.url}`);
   // The running copy is too busy to answer for 6 s the first time it is asked.
   owner.server.prependOnceListener("request", () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000));
   assert.equal(await second(), `reopened ${owner.url}`);
+  // A slow check, then a busy running copy.
+  owner.server.prependOnceListener("request", () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000));
+  assert.equal(await second(slowCheck("spawn", 1)), `reopened ${owner.url}`);
 });
 
 test("a slow permission check does not stop Ivaldi CAD starting", async t => {
@@ -202,12 +207,47 @@ test("a slow permission check does not stop Ivaldi CAD starting", async t => {
   for (const method of ["spawn", "execFileSync"]) {
     const child = spawn(...elsewhere(0, data, "off", slowCheck(method, 1)));
     let said = "", failed = "";
-    child.stdout.on("data", chunk => { said += chunk; });
+    const ready = new Promise(resolve => child.stdout.on("data", chunk => { said += chunk; if (/^started .*\n/m.test(said)) resolve(); }));
     child.stderr.on("data", chunk => { failed += chunk; });
-    await Promise.race([once(child.stdout, "data"), once(child, "close")]);
+    await Promise.race([ready, once(child, "close")]);
     if (child.exitCode === null) { child.kill(); await once(child, "exit"); }
     assert.match(said, /^started http:\/\/127\.0\.0\.1:\d+\n/, failed);
   }
+});
+
+test("a second double-click while the first is still writing its record reopens it", async t => {
+  if (process.platform !== "win32") return;
+  const { root, folder, open, use } = fixture(t);
+  const data = folder("Data");
+  use(data);
+  // The last run's record stays on this port: the second window can read it before the first replaces it.
+  const last = await open(), port = portOf(last);
+  await close(last.server);
+  const held = path.join(root, "held"), go = path.join(root, "go");
+  const first = spawn(...elsewhere(port, data, "off", `
+    import fs from "node:fs";
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (String(from).includes(".stage-")) {
+        fs.writeFileSync(${JSON.stringify(held)}, "");
+        while (!fs.existsSync(${JSON.stringify(go)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      }
+      return rename(from, to);
+    };`));
+  t.after(async () => { if (first.exitCode === null) { first.kill(); await once(first, "exit"); } });
+  let said = "";
+  const ready = new Promise(resolve => first.stdout.on("data", chunk => { said += chunk; if (/^started .*\n/m.test(said)) resolve(); }));
+  while (!fs.existsSync(held)) await new Promise(r => setTimeout(r, 50));
+  // The second has read the old record when it first asks: only then does the first write its own and get ready.
+  const request = http.request;
+  t.after(() => { http.request = request; });
+  http.request = (...args) => {
+    http.request = request;
+    const req = request(...args), end = req.end.bind(req);
+    req.end = () => { fs.writeFileSync(go, ""); ready.then(() => end()); return req; };
+    return req;
+  };
+  assert.deepEqual(await open(port), { server: null, url: `http://127.0.0.1:${port}` });
 });
 
 test("a program that never answers on the port is refused, after longer tries", async t => {
