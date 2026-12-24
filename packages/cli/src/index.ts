@@ -635,8 +635,8 @@ async function price(a: Args): Promise<Answer> {
   buildDesign(d); // a refusal in plain words before any pricing
   // Loaded here and only here, so no other command can carry money.
   const pricing = await import("@gerarden-cad/pricing");
-  const priced = pricing.priceDesign(qty ? { ...d, qty } : d);
-  // Exit 1 while a rate is missing: done, but there is no total to give (QA M11).
+  const priced = pricing.priceDesign(qty ? { ...d, qty } : d, undefined, await solidsLeftOut(d));
+  // Exit 1 while a rate is missing or a solid is not priced: done, but there is no total to give (QA M11).
   return { exit: priced.complete ? 0 : 1, json: { internal: "INTERNAL: cost, price and margin. Never send to a customer.", design: ident(d), priced }, text: pricing.priceText(priced) };
 }
 

@@ -21,6 +21,7 @@ test("a 4 x 3 x 2 block and a 4 x 4 plate of 11 ga are 7.35 lb, and the block sa
 
 test("aluminum weighs by its own density, and a material with none shows no weight and says so", async () => {
   near((await cut(design([box("S", 0), block({ material: "aluminum" })]))).weightLb, 2.34); // 24 x 0.0975
+  near((await cut(design([box("S", 0), block({ material: "stainless steel" })]))).weightLb, 6.96); // 24 x 0.29
   const cl = await cut(design([plate, box("S", 0), block({ material: "brass" })]));
   assert.equal(cl.solids![0]!.weightLb, null);
   assert.equal(weightText(cl.weightLb, cl.solids), "0.54 lb, 1 solid not weighed (Block: no known density for brass)");

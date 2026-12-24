@@ -265,7 +265,7 @@ INTERNAL: cost, price and margin of a design from the dated rates file. Never se
 ivaldi price <design.json>[:qty]
 ```
 
-- The only command that shows money. It says PLACEHOLDER where a rate is not real yet. Where a rate is missing it says INCOMPLETE, names each one, gives no total, price or margin, and exits 1.
+- The only command that shows money. It says PLACEHOLDER where a rate is not real yet. Where a rate is missing it says INCOMPLETE, names each one, gives no total, price or margin, and exits 1. A modelled solid has no price yet: it is named and the answer is INCOMPLETE the same way.
 - Steel is priced on the whole sticks (and strap blanks) the saw list pulls for one piece, not on the length of the cuts.
 - Anything with a price on it that leaves the company goes through the quote gate first.
 

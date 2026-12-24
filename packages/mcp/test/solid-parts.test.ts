@@ -1,5 +1,5 @@
 // Step 2.8b: a modelled solid by command and through the connector: the count, the weight and the material pick are one answer.
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -72,4 +72,37 @@ test("a design with nothing drawn has no overall size, not an endless one", asyn
   assert.match(r.text, /: 0 parts, 0\.0 lb \(steel and wood only\)$/);
   assert.equal(r.json.overall, null);
   assert.match((await run(["precedents", "--near", path.join(data, "Empty Foot v1.json")])).text, /no parts with a size/);
+});
+
+test("price names each solid it leaves out and gives no whole price, by command and by connector", async () => {
+  // Invented rates, every one the plate needs: the only thing left out is the solid.
+  const rate = (unit: string) => ({ value: 1, unit, date: "2026-12-24", source: "invented for this test", placeholder: false });
+  const rates = { "steel sheet 11ga": rate("$/lb"), "laser scrap": rate("share"), "hours blank@1": rate("hr"), "labour cost": rate("$/hr"), "labour sell": rate("$/hr") };
+  const isRates = (f: unknown) => /pricing[\\/]rates/.test(String(f));
+  const { existsSync, readFileSync } = fs;
+  mock.method(fs, "existsSync", (f: fs.PathLike) => isRates(f) || existsSync(f));
+  mock.method(fs, "readFileSync", ((f: fs.PathLike, o: "utf8") => (isRates(f) ? JSON.stringify({ rates }) : readFileSync(f, o))) as typeof fs.readFileSync);
+  const [c, d] = InMemoryTransport.createLinkedPair();
+  await createServer({ internal: true }).connect(c);
+  const inside = new Client({ name: "ivaldi-test", version: "0.0.0" });
+  await inside.connect(d);
+  try {
+    const plain = await run(["price", write("Plate Price", [plate])]);
+    assert.equal(plain.exit, 0, plain.text);
+    assert.equal((plain.json.priced as { complete: boolean }).complete, true);
+
+    const f = write("Block Price", [plate, sketch, block]);
+    const cli = await run(["price", f]);
+    assert.equal(cli.exit, 1, "a price that leaves the block out is not a whole price");
+    assert.match(cli.text, /INCOMPLETE: 1 solid is not in this price yet: Block\./);
+    assert.doesNotMatch(cli.text, /rates? missing|Margin \d|rate above/);
+    const { complete, notPriced, missing, cost, price, margin, total } = cli.json.priced as Record<string, unknown>;
+    assert.deepEqual({ complete, notPriced, missing, cost, price, margin, total }, { complete: false, notPriced: ["Block"], missing: [], cost: null, price: null, margin: null, total: null });
+    const via = (await inside.callTool({ name: "ivaldi_price", arguments: { design: f } })) as unknown as Answer;
+    assert.equal(via.content[0]!.text, cli.text);
+    assert.deepEqual(via.structuredContent, JSON.parse(JSON.stringify(cli.json)));
+  } finally {
+    mock.restoreAll();
+    await inside.close();
+  }
 });

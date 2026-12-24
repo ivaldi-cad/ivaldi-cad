@@ -35,9 +35,10 @@ export const nothingToMake = (item: string, solids: readonly string[], what: str
 /** What a solid can be made of, and its weight in lb per cubic inch: null where no figure is sourced yet, so none is guessed. */
 export const SOLID_MATERIALS: ReadonlyMap<string, number | null> = new Map([
   ["steel", v("STEEL_DENSITY")],
-  ["aluminum", 0.0975], // CAD: 6061, 2.70 g/cc, the Aluminum Association's typical figure on the ASM 6061-T6 data sheet, read 2026-12-24
+  ["aluminum", 0.0975], // CAD: estimate, 6061, 2.70 g/cc, the Aluminum Association's typical figure on the ASM 6061-T6 data sheet, read 2026-12-24
   ["pine", v("PINE_DENSITY")], ["black walnut", v("WALNUT_DENSITY")], ["red oak", v("RED_OAK_DENSITY")], ["white oak", v("WHITE_OAK_DENSITY")], ["sugar maple", v("MAPLE_DENSITY")],
-  ["stainless steel", null], ["brass", null],
+  ["stainless steel", 0.29], // CAD: estimate, 304 (UNS S30400), 8.03 g/cc typical, the mill's data sheet, read 2026-12-24: https://www.ulbrich.com/uploads/data-sheets/304-Stainless-Steel-Wire-UNS-S30400-Wire.pdf
+  ["brass", null],
 ]);
 /** A solid with no material named is steel, as every one was before materials could be picked. */
 export const materialOf = (step: DrawnStep | undefined): string => ((step as { material?: string } | undefined)?.material ?? "steel").toLowerCase();
