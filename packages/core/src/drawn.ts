@@ -19,6 +19,7 @@ import type { RuleSet } from "./rules/load.ts";
 import bends from "./bends.json" with { type: "json" };
 import { loadBendTable } from "./bend.ts";
 import { flangePart } from "./flange-part.ts";
+import { checkMaterials } from "./solids.ts";
 import type { Flange } from "./sheet.ts";
 
 export { planeFrame, type SketchPlane } from "./drawn-common.ts";
@@ -71,12 +72,12 @@ const publishedBends = loadBendTable(bends);
  * away from the viewer, toward, or half each way. "new" starts a modelled part; "join" and "cut" change the "new" extrude
  * named by `into`, which comes earlier. No part of its own yet: the server builds the solid (brep extrudeFeatures).
  */
-export interface DrawnExtrude { kind: "extrude"; name: string; sketch: string; distance: number; way?: "away" | "toward" | "both"; op?: "new" | "join" | "cut"; into?: string; off?: boolean }
+export interface DrawnExtrude { kind: "extrude"; name: string; sketch: string; distance: number; way?: "away" | "toward" | "both"; op?: "new" | "join" | "cut"; into?: string; material?: string; off?: boolean }
 /**
  * A sketch turned about one of its own axes (WORKLIST C2): "x" or "y" of the sketch, through its origin, `angle` degrees
  * (360 when left out). "new", "join" and "cut" are as for an extrude, and a join or cut may name a new extrude or revolve.
  */
-export interface DrawnRevolve { kind: "revolve"; name: string; sketch: string; axis: "x" | "y"; angle?: number; op?: "new" | "join" | "cut"; into?: string; off?: boolean }
+export interface DrawnRevolve { kind: "revolve"; name: string; sketch: string; axis: "x" | "y"; angle?: number; op?: "new" | "join" | "cut"; into?: string; material?: string; off?: boolean }
 /** Retain the seed and reflect the named sketch coordinate about at (inches). */
 export interface HoleMirror { axis: "x" | "y"; at: number }
 /** Drill the non-construction circles at their sketched centres and diameters, against the sketch normal or through the part. */
@@ -118,8 +119,8 @@ const GRAINS: Grain[] = ["lengthwise", "vertical", "chevron", "diagonal"];
 // QA BUG-09: the keys each entry may have. Anything else is a misspelling (a "hole" for "holes" would send a plate to
 // the laser without its holes), refused by name with the key it most likely means.
 const PLATE_KEYS = ["kind", "name", "stock", "plane", "at", "w", "h", "r", "holes", "slots", "finish", "color", "assembly", "toward", "chamfer", "notches", "shape", "grain", "sketch", "off"] as const;
-const EXTRUDE_KEYS = ["kind", "name", "sketch", "distance", "way", "op", "into", "off"] as const;
-const REVOLVE_KEYS = ["kind", "name", "sketch", "axis", "angle", "op", "into", "off"] as const;
+const EXTRUDE_KEYS = ["kind", "name", "sketch", "distance", "way", "op", "into", "material", "off"] as const;
+const REVOLVE_KEYS = ["kind", "name", "sketch", "axis", "angle", "op", "into", "material", "off"] as const;
 const HOLE_STEP_KEYS = ["kind", "name", "sketch", "into", "depth", "off", "copies", "mirror"] as const;
 const COMBINE_KEYS = ["kind", "name", "into", "tool", "op", "off"] as const;
 const BOX_EDGE_KEYS = ["kind", "name", "into", "edges", "off"] as const;
@@ -326,6 +327,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
       if (boxHit(ss[a]!, ss[b]!.x, ss[b]!.y, ss[b]!.w / 2, ss[b]!.h / 2)) throw new Refusal(`${what}: slots ${a + 1} and ${b + 1} overlap.`);
     }
   });
+  checkMaterials(list as DrawnStep[]);
   return list as DrawnStep[];
 }
 

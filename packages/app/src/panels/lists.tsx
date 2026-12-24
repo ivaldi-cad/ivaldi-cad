@@ -1,8 +1,9 @@
 import { useEffect } from "preact/hooks";
-import { solidsNotInText } from "@gerarden-cad/core/solids";
+import { SOLID_MATERIALS, solidsNotInText, weightText } from "@gerarden-cad/core/solids";
 import type { CutList } from "@gerarden-cad/core/cutlist";
 import type { Check } from "@gerarden-cad/geom";
 import { checkLine, failingFirst } from "../words.ts";
+import type { Ctx } from "../state.tsx";
 
 /** Where a part sits on the cut list, in words ("Steel (saw): 2x2 Leg 34-1/2"), or null for a part on no line. */
 export function onCutList(cut: CutList, id: string): string | null {
@@ -40,9 +41,33 @@ export function Cut({ cut, hover, selected }: { cut: CutList; hover: (ids: strin
         <tbody>{cut.drawerBoxes.map((l) => row(l.ids, [l.line, l.orderedBy, l.where]))}</tbody></table>}
       {cut.hardware.length > 0 && <table class="list"><caption>Hardware</caption><thead><tr><th>Qty</th><th>Item</th><th>Ordered by</th><th>Where</th></tr></thead>
         <tbody>{cut.hardware.map((l) => row([], [l.qty, l.item, l.orderedBy, l.where]))}</tbody></table>}
-      <p class="hint">Weight {cut.weightLb.toFixed(1)} lb. Point at a line to see its parts.</p>
+      {cut.solids && <table class="list"><caption>Modelled solids (not in the shop files yet)</caption><thead><tr><th>Part</th><th>Size</th><th>Material</th><th>Weight</th></tr></thead>
+        <tbody>{cut.solids.map((s) => row([s.id], [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`]))}</tbody></table>}
+      <p class="hint">Weight {weightText(cut.weightLb, cut.solids)}. Point at a line to see its parts.</p>
     </div>
   );
+}
+
+/** The solids' rows of the Parts tab. */
+export function SolidRows({ c }: { c: Ctx }) {
+  const pick = (id: string) => { c.setSelected(id); c.setTab("part"); };
+  return <>{c.solidRows.map((s) => (
+    <tr class={s.id === c.selected ? "sel" : ""} onMouseEnter={() => c.hover([s.id])} onMouseLeave={() => c.hover([])} onClick={() => pick(s.id)}>
+      <td><button class="pick" onFocus={() => c.hover([s.id])} onBlur={() => c.hover([])} onClick={(e) => { e.stopPropagation(); pick(s.id); }}>{s.name}</button></td><td>{s.assembly}</td>
+    </tr>))}</>;
+}
+
+/** The Part tab for a solid: what it is, and the material it is made of. */
+export function SolidProps({ c }: { c: Ctx }) {
+  const s = c.solidPicked!;
+  const materials = [...new Set([...SOLID_MATERIALS.keys(), s.material])];
+  return <table class="props"><tbody>
+    {[["Name", s.name], ["Assembly", s.assembly], ["Size", s.sizeText || s.why], ["Volume", s.volume === null ? s.why : `${s.volume.toFixed(2)} cu in`]].map(([k, v]) => <tr><th>{k}</th><td>{v}</td></tr>)}
+    <tr><th><label for="solid-material">Material</label></th><td><select id="solid-material" value={s.material} disabled={c.drawHeld || c.saving || !!c.preview}
+      onChange={(e) => { if (!c.setMaterial(s.name, e.currentTarget.value)) e.currentTarget.value = s.material; }}>{materials.map((m) => <option value={m}>{m}{(SOLID_MATERIALS.get(m) ?? null) === null ? " (no weight known)" : ""}</option>)}</select></td></tr>
+    <tr><th>Weight</th><td data-solid-weight>{s.weightLb === null ? `Not known: ${s.why}` : `${s.weightLb.toFixed(2)} lb`}</td></tr>
+    <tr><th>Checks</th><td>Not checked yet, and not in the shop files</td></tr>
+  </tbody></table>;
 }
 
 const FLANGED_ENVELOPE_NOTE = "R83 reports overall rule-check bounds in rounded inch fractions. For flanged plates, those bounds use the base plate before folding.";

@@ -879,23 +879,23 @@ test("move a step, turn one off and add one at the marker: Save and reopen keep 
     await stepRow(p, "Fillet 1", "built").waitFor();
     await stepRow(p, "Rail B", "off").waitFor();
     await volume("23.14");
-    await partCount(p, 2);
+    await partCount(p, 3); // the block is a part since step 2.8b
     await p.locator('.view[data-shown="3"]').waitFor(); // two rails and the block
     assert.deepEqual(await stepNames(p), ["Profile", "Rail A", "Block", "Fillet 1", "Rail B", "Rail C"]);
   };
   try {
     await openSteps(p, "Kept steps", drawn);
     await volume("24.00");
-    await partCount(p, 3);
+    await partCount(p, 4);
 
     await changeStep(p, "Rail A", "Move later");
     assert.deepEqual(await stepNames(p), ["Profile", "Rail A", "Block", "Rail B", "Rail C"]);
     await changeStep(p, "Rail B", "Turn off");
     await stepRow(p, "Rail B", "off").waitFor();
-    await partCount(p, 2);
+    await partCount(p, 3);
 
     await p.getByLabel("Roll back to").selectOption({ label: "step 3: Block" });
-    await partCount(p, 1);
+    await partCount(p, 2);
     await p.locator("[data-fillet]").click();
     const dialog = p.getByRole("dialog", { name: "Fillet" });
     await dialog.getByLabel("Edge group").selectOption("Z");
@@ -924,7 +924,7 @@ test("move a step, turn one off and add one at the marker: Save and reopen keep 
     assert.equal(await p.getByText(/unsaved change/).count(), 0);
     await changeStep(p, "Rail B", "Turn on");
     await stepRow(p, "Rail B", "built").waitFor();
-    await partCount(p, 3);
+    await partCount(p, 4);
   } finally { await p.close(); }
 });
 
