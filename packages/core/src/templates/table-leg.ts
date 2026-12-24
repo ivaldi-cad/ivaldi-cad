@@ -7,15 +7,15 @@
 //   3 top: R17 and R31, 1-1/2 butcher block, 1 in over all round, no border, screwed up through the shop's
 //     slotted 11 ga gussets (R17, table gussets Rotated slot.DXF), 3 per long rail and 2 per short on a coffee or
 //     end table, about one per 2 ft on a sofa table; 2 or 3 in thick as an option.
-//   4 lower level: none, a wood shelf in a low 2x1 frame (as Day), a 2x2 spine stretcher (as Kent) or a 16 ga
+//   4 lower level: none, a wood shelf in a low 2x1 frame (as an earlier table), a 2x2 spine stretcher (as an earlier table) or a 16 ga
 //     steel shelf on ledgers (R42); coffee the wood shelf, sofa the stretcher, end none.
 //   5 wood shelf: on 1x1x1/8 angle ledgers welded inside the low frame, screwed up from below, never notched (R42a).
-//   6 low frame: its bottom 1-1/2 off the floor (as Day), a setting.
+//   6 low frame: its bottom 1-1/2 off the floor (as an earlier table), a setting.
 //   7 spine stretcher: 6 off the floor, a setting.
 //   R5 (raw HRPO, Permalac satin, the default), R32 (plastic leg plugs on the floor, no felt or glides), R42 and
 //   Brandon 18 Nov (a shelf 1/8 under the depth between its walls, 1/4 off them at each end; the long ledgers 2 short of
 //   the space between the legs), R48 (grain along the length), R64 (the cut on every saw line).
-//   Kent's 114 in frame took one middle cross rail; on a sofa table cross rails keep every open span 60 or under.
+//   an earlier 114 in frame took one middle cross rail; on a sofa table cross rails keep every open span 60 or under.
 //
 // World frame: X along the table (0 at the left end of the top), Y across (0 at the front), Z up, floor at 0.
 import { v } from "../constants.ts";
@@ -46,9 +46,9 @@ export const KIND_DEFAULTS: Readonly<Record<Kind, { L: number; D: number; H: num
   end: { L: 24, D: 24, H: 21.5, lower: "none" },
   sofa: { L: 120, D: 16, H: 35, lower: "stretcher" },
 };
-const LOW_Z = 1.5; // Leg tables 6: the low frame's bottom 1-1/2 off the floor, as Day
+const LOW_Z = 1.5; // Leg tables 6: the low frame's bottom 1-1/2 off the floor, as an earlier table
 const STRETCHER_Z = 6; // Leg tables 7: 6 off the floor
-const MAX_SPAN = v("LT_MAX_SPAN"); // Leg tables 2: no open span along a sofa table's frame over 60 (Kent's 114 took one middle cross rail)
+const MAX_SPAN = v("LT_MAX_SPAN"); // Leg tables 2: no open span along a sofa table's frame over 60 (an earlier 114 took one middle cross rail)
 const GUSSET_PITCH = v("LT_GUSSET_PITCH"); // Leg tables 3: about one gusset per 2 ft of rail on a sofa table
 const PLAY = v("FLOOR_END_PLAY"); // R42 (Brandon 18 Nov): 1/4 off the walls at each end
 const UNDER = v("FLOOR_DEPTH_UNDER"); // R42 (Brandon 18 Nov): 1/8 under the depth between the walls
@@ -141,10 +141,10 @@ export function build(params: Record<string, unknown>): Build {
   // The top frame: 2x1 on edge (2 tall, 1 wide) on 2x2 legs, 1.5x1.5 on 1.5 legs (Leg tables 2).
   const frameStock = small ? "tube 1.5x1.5 16ga" : "tube 2x1 16ga";
   const fw = small ? 1.5 : 1, fh = small ? 1.5 : 2;
-  // The low frame's rails lie flat between the legs, as wide as the leg (2x1 flat on 2x2 legs, 1.5x1.5 on 1.5 legs, as Day's).
+  // The low frame's rails lie flat between the legs, as wide as the leg (2x1 flat on 2x2 legs, 1.5x1.5 on 1.5 legs, as an earlier table).
   const lowStock = small ? "tube 1.5x1.5 16ga" : "tube 2x1 16ga";
   const lowH = small ? 1.5 : 1;
-  // The spine stretcher: 2x2 (Leg tables 4, as Kent), the legs' size on 1.5 legs.
+  // The spine stretcher: 2x2 (Leg tables 4, as an earlier table), the legs' size on 1.5 legs.
   const strStock = small ? "tube 1.5x1.5 16ga" : "tube 2x2 16ga";
   const legStock = small ? "tube 1.5x1.5 16ga" : "tube 2x2 16ga";
   const over = v("TOP_OVERHANG"); // R31
@@ -256,7 +256,7 @@ export function build(params: Record<string, unknown>): Build {
   // Cross rails (sofa): 2x1 on edge between the long rails, flush with the frame's top, 90/90.
   crossX.forEach((xc, i) => {
     linear(`frame.cross.${i + 1}`, "Frame", `${fz} Cross Rail ${i + 1} ${decimal(Df - 2 * fw)}`, frameStock, [xc - fw / 2, xc + fw / 2, y0 + fw, y1 - fw, zf, zTop], AX.y, AX.z, [SQ, SQ],
-      `Cross rail inside the top frame, on edge, flush with its top: no open span over ${MAX_SPAN} (Kent's sofa table)`);
+      `Cross rail inside the top frame, on edge, flush with its top: no open span over ${MAX_SPAN} (as an earlier sofa table)`);
   });
 
   // ---- the top (R17, R31, R48): butcher block, 1 in over the frame all round, grain along its length, edges eased 1/8
@@ -345,7 +345,7 @@ export function build(params: Record<string, unknown>): Build {
       + `on four 1x1x1/8 angle ledgers (${fraction(longLen)} front and back, ${fraction(endLen)} at the ends) in a low ${lz} frame ${fraction(P.low_z)} off the floor.`);
   }
   if (P.lower === "stretcher") {
-    // A spine stretcher (Leg tables 4 and 7, as Kent): 2x2 end rails between each pair of legs, the spine down the middle between them.
+    // A spine stretcher (Leg tables 4 and 7, as an earlier table): 2x2 end rails between each pair of legs, the spine down the middle between them.
     const SW = "Stretcher";
     const z0 = P.stretcher_z, z1 = z0 + s;
     const W = `Spine stretcher, its bottom ${fraction(z0)} off the floor`;
