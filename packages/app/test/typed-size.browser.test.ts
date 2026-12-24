@@ -14,6 +14,7 @@ before(async () => {
       import { Sketcher, startSketch } from "../src/sketcher.tsx";
       import { Members, newMember, newFrame } from "../src/member.tsx";
       import { SizesTable } from "../src/sizes.tsx";
+      import { Side } from "../src/panels/side.tsx";
       import { Params } from "../src/params.tsx";
       import { StepsPanel } from "../src/panels/steps.tsx";
       import { SolidDialog } from "../src/solids/solids.tsx";
@@ -26,6 +27,13 @@ before(async () => {
           kind === "member" ? newMember(1, 0) : { ...newPlate(1, 0), w: params.w }), pat: PATTERN }));
         const [draft, setDraft] = useState({});
         const [design, setDesign] = useState({ params: {}, sizes: [{ name: "W", value: 12 }] });
+        const [bad, setBad] = useState({});
+        const [base] = useState({ params: {}, sizes: [{name:"Span",value:12}, {name:"Gap",value:2}] });
+        const [sizes, setSizesDraft] = useState(base.sizes);
+        const [tab, setTab] = useState("params");
+        if (kind === "save") return <Side c={{ base, tab, setTab, tabs:[["params","Settings"],["part","Part"]],
+          shownDesign:{...base,sizes}, sizesChanged:sizes !== base.sizes, setSizesDraft, draft, setDraft,
+          info:{id:"blank", params:[]}, form:{by:"Test", why:"Sizes", whom:{}} }}/>;
         const [sketch, setSketch] = useState(() => startSketch("Drawing"));
         const [preview, setPreview] = useState({ kind, name: "Feature", distance: 1, angle: 90, depth: "through",
           sketch: "Drawing", into: "Base", thickness: 1, r: 1, d: 1 });
@@ -33,7 +41,7 @@ before(async () => {
         if (kind === "plate") return <Sketch {...common} ed={ed} setEd={setEd}/>;
         if (kind === "member") return <Members {...common} ed={ed} setEd={setEd}/>;
         if (kind === "frame") return <Members {...common} frame={ed} setFrame={setEd}/>;
-        if (kind === "sizes") return <SizesTable design={design} onChange={setDesign}/>;
+        if (kind === "sizes") return <SizesTable bad={bad} setBad={setBad} design={design} onChange={setDesign}/>;
         if (kind === "params") return <Params {...common} info={{id:"plate",params:[{name:"w",label:"Width",kind:"inches",about:""}]}}
           params={params} draft={draft} setDraft={setDraft}/>;
         if (kind === "list") return <Params {...common} info={{id:"case",params:[{name:"bays",label:"Bays",kind:"list",about:""}]}}
@@ -257,6 +265,28 @@ test("A plate width and a template setting keep the same named formula", async (
       const { ed, draft } = (window as any).result;
       return (k === "plate" ? ed.item : draft).w;
     }, kind), "Span - 1");
+  }
+  await p.close();
+});
+
+test("Save names the refused size and waits for a correction or a cleared box", async () => {
+  const p = await open("save");
+  const span = box(p, "Value of Span"), gap = box(p, "Value of Gap");
+  const save = p.getByRole("button", { name: "Save as next version" });
+  await span.fill("10 / 3");
+  await span.blur();
+  assert.ok(await save.isEnabled());
+  for (const fix of ["", "12.1235"]) {
+    await reject(p, "Value of Gap");
+    assert.ok(await save.isDisabled());
+    assert.match(await p.locator(".params").innerText(), /Gap/);
+    await p.getByRole("tab", { name: "Part" }).click();
+    await p.getByRole("tab", { name: "Settings" }).click();
+    assert.equal(await gap.inputValue(), "12.12345");
+    await gap.fill(fix);
+    await gap.blur();
+    assert.ok(await save.isEnabled());
+    assert.equal(await gap.inputValue(), fix ? "12-1/8 [12.1235]" : "2");
   }
   await p.close();
 });

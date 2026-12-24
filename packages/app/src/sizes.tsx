@@ -7,7 +7,11 @@ import { deleteSize, renameSize, sizeRows, type NamedSize } from "@gerarden-cad/
 import { invalidSize } from "./boxes.tsx";
 import { editableInches, fractionWithDecimal, typedSize } from "@gerarden-cad/core/units";
 
-export function SizesTable({ design, onChange }: { design: Design; onChange: (next: Design) => void }) {
+export type BadSizes = Record<string, { text: string; message: string }>;
+
+export function SizesTable({ design, onChange, bad, setBad }: {
+  design: Design; onChange: (next: Design) => void; bad: BadSizes; setBad: (next: BadSizes) => void;
+}) {
   const [said, setSaid] = useState("");
   const { rows, error } = sizeRows(design);
   const settings = Object.entries(design.params).filter(([, v]) => typeof v === "number");
@@ -16,6 +20,11 @@ export function SizesTable({ design, onChange }: { design: Design; onChange: (ne
     catch (e) { setSaid(e instanceof Refusal ? e.message : `Not changed: ${(e as Error).message}`); }
   };
   const setAt = (name: string, patch: Partial<NamedSize>) => run(() => ({ ...design, sizes: (design.sizes ?? []).map((s) => (s.name === name ? { ...s, ...patch } : s)) }));
+  const clear = (name: string) => {
+    const next = { ...bad };
+    delete next[name];
+    setBad(next);
+  };
   const add = () => {
     let n = rows.length + 1;
     while (rows.some((r) => r.name.toLowerCase() === `size${n}`)) n++;
@@ -29,13 +38,26 @@ export function SizesTable({ design, onChange }: { design: Design; onChange: (ne
       <table class="props"><thead><tr><th>Name</th><th>Value or formula</th><th>Comes to</th><th>Note</th><th>Used by</th><th /></tr></thead><tbody>
         {settings.map(([k, v]) => <tr class="from-template"><th title="From the template">{k}</th><td class="hint">From the template</td><td>{fractionWithDecimal(v as number)}</td><td /><td /><td /></tr>)}
         {rows.map((r) => (
-          <tr data-name={r.name}>
-            <th><input aria-label={`Name of ${r.name}`} defaultValue={r.name} onChange={(e) => { const to = (e.target as HTMLInputElement).value.trim(); if (to !== r.name) run(() => renameSize(design, r.name, to)); }} /></th>
-            <td><SizeValue key={r.value} row={r} set={(value) => setAt(r.name, { value })} /></td>
+          <tr key={r.name} data-name={r.name}>
+            <th><input disabled={!!bad[r.name]} aria-label={`Name of ${r.name}`} defaultValue={r.name} onChange={(e) => { const to = (e.target as HTMLInputElement).value.trim(); if (to !== r.name) run(() => renameSize(design, r.name, to)); }} /></th>
+            <td><input key={r.value} aria-label={`Value of ${r.name}`} {...invalidSize(!!bad[r.name])}
+              defaultValue={bad[r.name]?.text ?? show(r.value)} onChange={(e) => {
+                const input = e.currentTarget;
+                try {
+                  const value = input.value.trim() ? typedSize(input.value) : r.value;
+                  clear(r.name);
+                  input.value = show(value);
+                  if (value !== r.value) setAt(r.name, { value });
+                } catch (error) {
+                  setBad({ ...bad, [r.name]: { text: input.value, message: (error as Error).message } });
+                }
+              }} />
+              {bad[r.name] && <p class="refusal" role="alert">{bad[r.name]!.message}</p>}
+            </td>
             <td title={r.comes === undefined ? "" : `${r.comes} in`}>{r.comes === undefined ? "" : fractionWithDecimal(r.comes)}</td>
             <td><input aria-label={`Note on ${r.name}`} defaultValue={r.note ?? ""} onChange={(e) => setAt(r.name, { note: (e.target as HTMLInputElement).value })} /></td>
             <td title={r.usedBy.join(", ")}>{r.usedBy.length}</td>
-            <td><button type="button" aria-label={`Delete ${r.name}`} onClick={() => run(() => deleteSize(design, r.name))}>Delete</button></td>
+            <td><button type="button" aria-label={`Delete ${r.name}`} onClick={() => run(() => { const next = deleteSize(design, r.name); clear(r.name); return next; })}>Delete</button></td>
           </tr>
         ))}
       </tbody></table>
@@ -44,19 +66,4 @@ export function SizesTable({ design, onChange }: { design: Design; onChange: (ne
   );
 }
 
-function SizeValue({ row, set }: { row: NamedSize; set: (value: number | string) => void }) {
-  const [bad, setBad] = useState("");
-  const show = (v: number | string) => typeof v === "number" ? editableInches(v) : v;
-  return <>
-    <input aria-label={`Value of ${row.name}`} {...invalidSize(!!bad)} defaultValue={show(row.value)} onChange={(e) => {
-      const input = e.currentTarget;
-      try {
-        const value = typedSize(input.value);
-        setBad("");
-        input.value = show(value);
-        set(value);
-      } catch (error) { setBad((error as Error).message); }
-    }} />
-    {bad && <p class="refusal" role="alert">{bad}</p>}
-  </>;
-}
+const show = (v: number | string) => typeof v === "number" ? editableInches(v) : v;
