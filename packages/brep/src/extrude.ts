@@ -25,7 +25,7 @@ export function extrudeFeatures(drawn: readonly DrawnStep[]): Record<string, Dra
     if (e.kind === "combine" || e.kind === "fillet" || e.kind === "chamfer") {
       const target = parts[e.into];
       if (!target) throw new Error(`${e.name}: "${e.into}" is not an earlier active modelled part.`);
-      if (e.kind === "combine") target.push({ sourceName: e.name, op: "combine", tool: e.tool });
+      if (e.kind === "combine") target.push({ sourceName: e.name, op: "combine", tool: e.tool, mode: e.op });
       else target.push(e.kind === "fillet"
         ? { sourceName: e.name, op: "fillet", edges: e.edges, r: e.r }
         : { sourceName: e.name, op: "chamfer", edges: e.edges, d: e.d });
@@ -74,7 +74,7 @@ export function replayDrawn(drawn: readonly DrawnStep[]) {
   const bySource = new Map(Object.entries(lists).flatMap(([name, list]) => list.map((f) => [f.sourceName, { name, f }] as const)));
   type Part = Replay<DrawnFeature> & { consumed?: { name: string; steps: Replay<DrawnFeature>["steps"] }[] };
   const parts = new Map<string, Part>();
-  const consumed = new Map<string, string>();
+  const consumed = new Map<string, { owner: string; by: string }>();
   for (const step of drawn) {
     if (step.off) continue;
     const entry = bySource.get(step.name);
@@ -82,19 +82,19 @@ export function replayDrawn(drawn: readonly DrawnStep[]) {
     const { name, f } = entry;
     const part = parts.get(name) ?? { steps: [], body: null };
     parts.set(name, part);
-    const owner = consumed.get(name);
-    if (owner) {
-      part.steps.push({ feature: f, status: "broken", message: name + " was consumed by a join into " + owner + "." });
+    const gone = consumed.get(name);
+    if (gone) {
+      part.steps.push({ feature: f, status: "broken", message: `${name} was already consumed by ${gone.by} into ${gone.owner}, so it is no longer a part of its own.` });
       continue;
     }
     const tool = f.op === "combine" ? parts.get(f.tool) : undefined;
     replayStep(part, f, tool?.steps.at(-1)?.status === "ok" ? tool.body ?? undefined : undefined);
     if (f.op === "combine" && part.steps.at(-1)?.status === "ok") {
-      consumed.set(f.tool, name);
+      consumed.set(f.tool, { owner: name, by: f.sourceName });
       tool!.body = null;
     }
   }
-  for (const [tool, owner] of consumed) {
+  for (const [tool, { owner }] of consumed) {
     const history = parts.get(tool)!;
     (parts.get(owner)!.consumed ??= []).push({ name: tool, steps: history.steps }, ...(history.consumed ?? []));
     parts.delete(tool);

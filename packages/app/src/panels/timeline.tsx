@@ -17,8 +17,6 @@ function drawnTitle(step: Extract<DrawnStep, { kind: "plate" | "member" }>, reso
     : `${shown.stock} from ${shown.from.map(drawnInches).join(", ")} to ${shown.to.map(drawnInches).join(", ")}; click to edit`;
 }
 
-const partName = (value: unknown) => typeof value === "string" && value.trim() ? value : "(missing part)";
-
 export function Timeline({ c }: { c: Ctx }) {
   const { askSteps, canCompare, changed, changes, design, designs, draft, drawHeld, drawn, mayLeave, model, openMember, openPlate, openSolid, params, pick, rendering, resolveDrawing, rolled, setChanged, setMarker, setPick, setRendering, setShopping, setSteps, shopFrom, shopping, steps, template, versions, whatChanged } = c;
   const rows: DrawnStep[] = drawn;
@@ -67,8 +65,6 @@ export function Timeline({ c }: { c: Ctx }) {
               : "The folded shape is unavailable in the preview. Use the timeline marker to inspect the part before the bend.";
             return d.kind === "sketch"
               ? <li {...mark} class={`step drawn sketch-step ${state}${later ? " later" : ""}`} title={`${why}Sketch on the ${d.plane}: ${Object.keys(d.points).length} points; open the Sketch tab to edit`}><Icon name="sketch" />Sketch: {d.name}</li>
-              : d.kind === "combine"
-              ? <li {...mark} class={solidClass} title={why + "Join " + partName(d.tool) + " into " + partName(d.into)}><Icon name="plate" />{solidText}</li>
               : solid
               ? <li><button {...mark} class={solidClass} disabled={drawHeld || d.off} title={`${why}${solidTitle(d)}; click to edit`} onClick={() => { setMarker(null); openSolid(d); }}><Icon name="plate" />{solidText}</button></li>
               : d.kind === "plate"
