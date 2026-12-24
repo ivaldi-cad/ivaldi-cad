@@ -1409,7 +1409,7 @@ test("cleared optional parameter survives a browser relaunch alone and with anot
         assert.equal(await reopened.locator('tr[data-name="D"].changed').count(), 0);
       } finally {
         await ctx?.close();
-        fs.rmSync(profile, { recursive: true, force: true });
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
       }
     }
     assert.deepEqual(posts, []);
