@@ -50,7 +50,7 @@ test("a plate and a block from scratch are 2 parts and 7.35 lb, in the tree, the
   await p.locator("[data-modelled]").filter({ hasText: "Extrude 1: 24.00 cu in, 6.81 lb steel" }).waitFor();
   await p.locator("[data-solid-ok]").click();
   await meta(p, "2 parts, 7.35 lb, built");
-  await p.locator(".badge", { hasText: /^1 check failing$/ }).waitFor(); // checked (2.8c): the block starts at the plate's own corner, so they overlap
+  await p.locator(".badge", { hasText: /^every check passes$/ }).waitFor(); // the block lies against the plate, and is checked (2.8c)
 
   await tab(p, "Cut list");
   await p.getByRole("table", { name: /Modelled solids \(not in the shop files yet\)/ }).getByRole("row", { name: /Extrude 1 6 x 1 x 4 steel 6\.81 lb machined from a block/ }).waitFor();
