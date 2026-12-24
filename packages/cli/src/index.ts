@@ -9,7 +9,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeSolids, arcsNotAsTyped, buildAround, buildDesign, nothingToMake, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
+  activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -459,7 +459,7 @@ const totalWeight = (ps: Part[]) => ps.reduce((n, p) => n + weight(p), 0) + soli
 const notWeighed = (ps: Part[]) => solidsWith(ps).filter((s) => s.weightLb === null).map(({ name, why }) => ({ name, why }));
 /** The whole weight as data: null while any solid's is not known, never a sum that leaves it out, with which and why. */
 const weightData = (ps: Part[]) => { const none = notWeighed(ps); return none.length ? { weightLb: null, notWeighed: none } : { weightLb: totalWeight(ps) }; };
-const partCount = (ps: Part[]) => ps.length + solidsWith(ps).length;
+const partCount = (ps: Part[]) => ps.length + countSolids(solidsWith(ps));
 /** What a total covers: "steel and wood only", and the solids by whatever they are made of when there are any. */
 const covers = (ps: Part[]) => (solidsWith(ps).length ? "steel, wood and solids only" : WEIGHT_COVERS);
 const coversNote = (ps: Part[]) => WEIGHT_NOTE.replace(WEIGHT_COVERS, covers(ps));

@@ -6,7 +6,9 @@ import { meshBox } from "@gerarden-cad/geom";
 interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string }[] }
 export interface SolidOut extends History { consumed?: History[]; mesh: { id: string; positions: number[]; indices: number[] }; volume: number; material: string;
   /** null when it is not known, and why says so. */
-  weightLb: number | null; why?: string; box: number[] }
+  weightLb: number | null; why?: string; box: number[];
+  /** The step that was refused or waits, and why: the mesh, volume and weight are the solid as it was before it, and no total takes them. */
+  unbuilt?: string }
 export interface SolidsAnswer { solids: SolidOut[] }
 
 const SCREEN_MESH = { tolerance: 0.005, angularTolerance: 0.2 }; // CAD: screen mesh fineness, inches and radians
@@ -47,10 +49,14 @@ export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promi
     const consumed = r.consumed?.map((h) => ({ name: h.name, steps: rows(h.steps) }));
     const material = materialOf(built.find((d) => d.name === name));
     const m = r.body && brep.measure(r.body), mesh = r.body?.mesh(SCREEN_MESH);
-    const measure = { name, volume: m?.volume ?? null, box: m ? [...m.box] as unknown as Box : null };
+    // A Combine that fails leaves both solids whole, so each still counts; any other step missing makes it another piece than was drawn.
+    const missed = steps.find((s, i) => s.status !== "ok" && r.steps[i]!.feature.op !== "combine");
+    const unbuilt = missed && (missed.status === "skipped" && missed.message?.startsWith("waits on ") ? `${missed.sourceName} ${missed.message}`
+      : missed.status === "skipped" ? `${missed.sourceName} is not built, because a step before it failed` : `${missed.sourceName} does not build: ${missed.message}`);
+    const measure = { name, unbuilt, volume: m?.volume ?? null, box: m ? [...m.box] as unknown as Box : null };
     measures.push(measure);
-    const { weightLb, why } = solidPart(name, material, measure);
-    return { name, mesh: { id: `solid:${name}`, positions: mesh?.vertices ?? [], indices: mesh?.triangles ?? [] }, volume: m?.volume ?? 0, material, weightLb, ...(why ? { why } : {}), box: m ? [...m.box] : [], steps, ...(consumed ? { consumed } : {}) };
+    const { weightLb, why } = solidPart(name, material, { ...measure, unbuilt: undefined }); // of the mesh, as its volume is
+    return { name, mesh: { id: `solid:${name}`, positions: mesh?.vertices ?? [], indices: mesh?.triangles ?? [] }, volume: m?.volume ?? 0, material, weightLb, ...(why ? { why } : {}), ...(unbuilt ? { unbuilt } : {}), box: m ? [...m.box] : [], steps, ...(consumed ? { consumed } : {}) };
   });
   if (design === source) rememberSolids(built, measures); // a rolled back preview may be sized by a step after the marker
   if (drawn.some((step) => step.kind === "flange" && !step.off)) {

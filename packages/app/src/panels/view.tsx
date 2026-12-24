@@ -32,7 +32,7 @@ export function View({ c }: { c: Ctx }) {
       <div class="view-columns" data-narrow-flat={compare && narrowFlat}>
         <div class="view" ref={host}>
           <span class={news ? "said on" : "said"} role="status" data-news>{news}</span>
-          {modelled.parts.length > 0 && <div class="solid-readout" data-modelled>{modelled.parts.map((p) => <div key={p.name}>{p.name}: {p.volume.toFixed(2)} cu in, {p.weightLb === null ? p.why : `${p.weightLb.toFixed(2)} lb ${p.material}`}</div>)}</div>}
+          {modelled.parts.length > 0 && <div class="solid-readout" data-modelled>{modelled.parts.map((p) => <div key={p.name}>{p.name}: {p.volume.toFixed(2)} cu in, {p.unbuilt ? `not weighed: ${p.unbuilt}` : p.weightLb === null ? p.why : `${p.weightLb.toFixed(2)} lb ${p.material}`}</div>)}</div>}
           {!preview && modelled.error && <p class="note" role="alert">{modelled.error}</p>}
           <div class="views">
             <ViewCube viewer={viewer} />

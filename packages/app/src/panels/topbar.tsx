@@ -1,5 +1,5 @@
 import { type Design } from "@gerarden-cad/core/design";
-import { solidsNotCheckedText, weightText } from "@gerarden-cad/core/solids";
+import { countSolids, solidsNotCheckedText, weightText } from "@gerarden-cad/core/solids";
 import { shownName } from "@gerarden-cad/core/catalogue";
 import { Keys, Mark } from "../panels/chrome.tsx";
 import type { Ctx } from "../state.tsx";
@@ -24,7 +24,7 @@ export function TopBar({ c }: { c: Ctx }) {
         <label class="open" title="Open a design file from this computer">Open<input type="file" accept=".json,application/json" onChange={(e) => { const i = e.target as HTMLInputElement; void openFile(i.files?.[0]); i.value = ""; }} /></label>
         {openErr && <span class="opened-error" role="alert">{openErr}</span>}
         {template && <span class="kind" title="What this is sold as (gerardenfabrication.com and Etsy)">{shownName(template, params)}</span>}
-        {model && cut && <span class="meta" title={`${weightText(cut.weightLb, cut.solids)}. A part you hide in the view is still counted and weighed.`}>{model.parts.length + c.solidRows.length} parts, {weightText(cut.weightLb, cut.solids, false)}{c.hiddenCount > 0 && `, ${c.hiddenCount} hidden but counted`}, built in {model.ms.toFixed(0)} ms</span>}
+        {model && cut && <span class="meta" title={`${weightText(cut.weightLb, cut.solids)}. A part you hide in the view is still counted and weighed.`}>{model.parts.length + countSolids(c.solidRows)} parts, {weightText(cut.weightLb, cut.solids, false)}{c.hiddenCount > 0 && `, ${c.hiddenCount} hidden but counted`}, built in {model.ms.toFixed(0)} ms</span>}
         {model && <span class={bad ? "badge bad" : model.parts.length && !left ? "badge good" : "badge"} title={unchecked.join(", ") || undefined}>{bad ? `${bad} check${bad === 1 ? "" : "s"} failing${left && `, ${left}`}` : left ? left : model.parts.length ? "every check passes" : "nothing to check yet"}</span>}
         <span class="spacer" />
         <button class={dark ? "icon on" : "icon"} aria-label="Dark" aria-pressed={dark} title="Dark look (D)" onClick={() => setDark(!dark)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z" /></svg></button>

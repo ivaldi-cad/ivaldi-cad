@@ -148,3 +148,19 @@ test("an answer that names no solid, for a design with one: the block stays, not
   await meta(p, "2 parts, 7.35 lb");
   await p.close();
 });
+
+test("a hole that misses its block: the block is named with the reason, and not counted or weighed", async () => {
+  const s = T.rectangle(T.newSketch("S", "top", [0, 0, 0]), [0, 0], [4, 3]).sketch;
+  Object.assign(s.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 4 }, k7: { size: "l2", value: 3 } });
+  const centre = { ...T.circle(T.newSketch("H", "top", [0, 0, 0]), [30, 1], [30.25, 1]).sketch, locks: { k1: { fixed: "p1" }, k2: { size: "o1", value: 0.5 } } };
+  const drawn = [{ kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [20, 0, 0.1196], w: 4, h: 4 }, s, { kind: "extrude", name: "Block", sketch: "S", distance: 2 }, centre, { kind: "hole", name: "Drill", sketch: "H", into: "Block", depth: "through" }];
+  fs.writeFileSync(path.join(data, "designs/Missed Foot v1.json"), JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Missed Foot", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }));
+  const p = await open();
+  await p.getByLabel("Design", { exact: true }).selectOption({ label: "Shop Stock: Missed Foot v1 (saved)" });
+  await meta(p, "1 parts, 0.54 lb, 1 solid not weighed");
+  await p.locator(".badge", { hasText: /^1 solid not checked yet$/ }).waitFor();
+  await p.locator("[data-modelled]").filter({ hasText: /not weighed: Drill does not build: / }).waitFor();
+  await tab(p, "Cut list");
+  await p.getByRole("row", { name: /Block steel Drill does not build: / }).waitFor();
+  await p.close();
+});

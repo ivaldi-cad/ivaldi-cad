@@ -1,7 +1,7 @@
 // Step 2.8b: a solid is a part with a size, a material and a weight. Every weight is worked by hand from its volume.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildAround, buildDesign, checkDesign, cutList, Refusal, SCHEMA, sketchTools as T, solidsWith, weightText, type CutList, type Design } from "@gerarden-cad/core";
+import { buildAround, buildDesign, checkDesign, countSolids, cutList, Refusal, SCHEMA, sketchTools as T, solidsWith, weightText, type CutList, type Design } from "@gerarden-cad/core";
 import { solidsLeftOut, solidsOf } from "../src/solids.ts";
 
 const design = (drawn: unknown[]) => ({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }) as unknown as Design;
@@ -83,4 +83,30 @@ test("a rolled back preview does not change a design's kept weight, and the app 
     for (const other of [d, waits, drilled]) await solidsOf({ design: other, marker: 2 });
     near(read(d), 6.81);
   }
+});
+
+test("a solid with a step the modeller refuses or leaves waiting counts nothing, weighs nothing, and is named with the reason", async () => {
+  const drill = (x: number) => [T.circle(T.newSketch("Centre", "top", [0, 0, 0]), [x, 1.5], [x + 0.25, 1.5]).sketch, { kind: "hole", name: "Drill", sketch: "Centre", into: "Block", depth: "through" }];
+  const two = (off: boolean, x: number) => design([plate, box("S", 0), box("S2", 1.5), block(), block({}, "Pad", "S2"), { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join", off }, ...drill(x)]);
+  for (const [d, why, pad] of [
+    [two(true, 5), /^Drill waits on Join, which is turned off$/, true], // only the joined Pad has steel there
+    [two(false, 30), /^Drill does not build: .*does not cut the target part/, false],
+  ] as const) {
+    assert.ok((await solidsLeftOut(d)).includes("Block"));
+    const parts = buildDesign(d).parts, cl = cutList(parts), one = cl.solids!.find((s) => s.name === "Block")!;
+    assert.deepEqual([one.weightLb, one.volume, one.sizeText, one.unbuilt], [null, null, "", true]);
+    assert.match(one.why!, why);
+    near(cl.weightLb, pad ? 7.35 : 0.54);
+    assert.equal(countSolids(cl.solids), pad ? 1 : 0);
+    assert.match(weightText(cl.weightLb, cl.solids), /1 solid not weighed \(Block: Drill /);
+    const shown = (await solidsOf({ design: d })).solids.find((s) => s.name === "Block")!;
+    assert.match(shown.unbuilt!, why);
+    assert.ok(shown.mesh.indices.length > 0); // the view still draws it as it was before that step
+  }
+});
+
+test("alike plates stay one line with solids beside them, and each solid has its own line", async () => {
+  const cl = await cut(design([plate, { ...plate, name: "Plate 2", at: [30, 0, 0.1196] }, box("S", 0), box("S2", 40), block(), block({}, "Pad", "S2")]));
+  assert.deepEqual(cl.laser.map((l) => [l.qty, l.where]), [[2, "Plate, Plate 2"]]);
+  assert.deepEqual(cl.solids!.map((s) => s.name), ["Block", "Pad"]);
 });

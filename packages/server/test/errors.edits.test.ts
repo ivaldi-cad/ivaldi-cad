@@ -173,7 +173,7 @@ test("Part of E32: what the preview shows is what is saved and reopened: extrude
     assert.equal(done.length, what === "flange" ? 2 : 1);
     if (what === "flange") {
       near(preview[1]!.volume, TRAY, "the folded tray, by hand");
-      near(preview[1]!.weightLb, TRAY * 0.2836, "its weight");
+      near(preview[1]!.weightLb!, TRAY * 0.2836, "its weight");
       preview[1]!.box.forEach((x, i) => near(x, TRAY_BOX[i]!, `the folded tray, side ${i}`));
     }
     done.forEach((s, i) => { near(s.volume / preview[i]!.volume, 1, `${what}, finished against preview`); assert.deepEqual(s.box, preview[i]!.box); });

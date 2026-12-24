@@ -71,18 +71,22 @@ export function checkMaterials(drawn: readonly DrawnStep[]): void {
 }
 
 /** A solid in the parts list. weightLb is null when it is not known, and why says so: a weight is never guessed. */
-export interface SolidPart { id: string; name: string; assembly: string; material: string; volume: number | null; box: Box | null; sizeText: string; weightLb: number | null; why?: string }
-/** What the kernel measured of one solid; volume is null when it could not be built. */
-export interface SolidMeasure { name: string; volume: number | null; box: Box | null }
+export interface SolidPart { id: string; name: string; assembly: string; material: string; volume: number | null; box: Box | null; sizeText: string; weightLb: number | null; why?: string;
+  /** A step of it was refused or waits, so it is not what was drawn: named, but not counted, sized or weighed. */
+  unbuilt?: true }
+/** What the kernel measured of one solid; volume is null when it could not be built. unbuilt says which step was refused or waits, and why. */
+export interface SolidMeasure { name: string; volume: number | null; box: Box | null; unbuilt?: string | undefined }
 
 export function solidPart(name: string, material: string, m?: SolidMeasure): SolidPart {
-  const density = SOLID_MATERIALS.get(material) ?? null, volume = m?.volume ?? null, box = m?.box ?? null;
-  const why = !m ? "not weighed yet" : volume === null ? "it could not be built" : density === null ? `no known density for ${material}` : undefined;
+  const density = SOLID_MATERIALS.get(material) ?? null, left = m?.unbuilt, volume = left ? null : m?.volume ?? null, box = left ? null : m?.box ?? null;
+  const why = !m ? "not weighed yet" : left ? left : volume === null ? "it could not be built" : density === null ? `no known density for ${material}` : undefined;
   return {
     id: `solid:${name}`, name, assembly: "Modelled", material, volume, box, sizeText: box ? [0, 2, 4].map((i) => fraction(box[i + 1]! - box[i]!)).join(" x ") : "", // CAD: a box is x0 x1 y0 y1 z0 z1
-    weightLb: volume === null || density === null ? null : volume * density, ...(why ? { why } : {}),
+    weightLb: volume === null || density === null ? null : volume * density, ...(why ? { why } : {}), ...(left ? { unbuilt: true as const } : {}),
   };
 }
+/** How many of them are parts: one that is not built as drawn is named and not counted. */
+export const countSolids = (solids: readonly SolidPart[] = []): number => solids.filter((s) => !s.unbuilt).length;
 
 // A build is plain arithmetic and cannot wait for the kernel, so what the kernel measured (server solids.ts) is kept here
 // under the exact steps it measured. A solid nobody has measured has no weight and says so; it never reads as 0 lb.

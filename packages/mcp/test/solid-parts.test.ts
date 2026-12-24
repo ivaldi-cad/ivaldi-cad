@@ -13,6 +13,7 @@ process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { run } = await import("@gerarden-cad/cli");
 const { createServer } = await import("../src/index.ts");
+const { readJournal } = await import("@gerarden-cad/server/src/journal.ts");
 
 type Answer = { content: { text: string }[]; structuredContent?: any };
 const [a, b] = InMemoryTransport.createLinkedPair();
@@ -181,4 +182,20 @@ test("the connector gives each left out solid's whole name, in the words and in 
     const { text } = (await tool(`ivaldi_${command}`, { design: f })).content[0]!;
     for (const name of [one, two]) assert.ok(text.includes(name), `${command}: ${text}`);
   }
+});
+
+test("a hole that misses its block: every command and the connector say the block is not counted or weighed, and why", async () => {
+  const centre = { ...T.circle(T.newSketch("H", "top", [0, 0, 0]), [30, 1], [30.25, 1]).sketch, locks: { k1: { fixed: "p1" }, k2: { size: "o1", value: 0.5 } } };
+  const f = write("Missed Hole", [plate, sketch, block, centre, { kind: "hole", name: "Drill", sketch: "H", into: "Block", depth: "through" }]);
+  for (const command of ["parts", "check", "cutlist"]) {
+    const via = await tool(`ivaldi_${command}`, { design: f });
+    assert.match(via.content[0]!.text, /0\.54 lb, 1 solid not weighed \(Block: Drill does not build: /, command);
+    if (command !== "cutlist") assert.match(via.content[0]!.text, /: 1 parts, /, command);
+  }
+  const check = await tool("ivaldi_check", { design: f });
+  assert.deepEqual([check.structuredContent.result, check.structuredContent.notChecked, check.structuredContent.parts, check.structuredContent.weightLb], ["incomplete", ["Block"], 1, null]);
+  assert.deepEqual((await internal("ivaldi_price", { design: f })).structuredContent.priced.notPriced, ["Block"]);
+  await internal("ivaldi_record", { kind: "design", design: f, by: "Test", why: "missed" });
+  const entry = readJournal("Shop Stock Solids").entries.findLast((e) => e.kind === "check" && e.item === "Missed Hole")!, data = entry.data as Record<string, unknown>;
+  assert.deepEqual([data.result, data.parts, data.notChecked], ["incomplete", 1, ["Block"]]);
 });

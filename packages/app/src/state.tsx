@@ -875,7 +875,7 @@ export function useApp() {
   const solidRows: SolidPart[] = !model ? [] : unchecked.map((name) => {
     const p = answered(modelled).find((x) => x.name === name);
     return solidPart(name, materialOf((drawn as DrawnStep[]).find((d) => d.name === name)),
-      p && { name, volume: p.mesh.indices.length ? p.volume : null, box: p.box?.length ? p.box as unknown as Box : null });
+      p && { name, unbuilt: p.unbuilt, volume: p.mesh.indices.length ? p.volume : null, box: p.box?.length ? p.box as unknown as Box : null });
   });
   const cut = model && { ...model.cut, solids: solidRows.length ? solidRows : undefined, weightLb: model.cut.weightLb - solidsWeight(model.cut.solids ?? []) + solidsWeight(solidRows) };
   const solidPicked = solidRows.find((s) => s.id === selected);
