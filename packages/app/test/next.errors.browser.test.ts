@@ -44,8 +44,10 @@ test("Part of E36: the part that lights up under the pointer is the one a click 
 test("Part of E54: a turn of the view, a panel or the edge of a panel let go outside the window does not go on when the pointer comes back, a finger turns the view, and on a 150 percent screen the picture is sharp, fills the window and follows a resize (no real touch pad, pen or second screen)", async () => {
   const who = await person({ deviceScaleFactor: 1.5, hasTouch: true }), p = await open(who);
   await openFile(p, "Sticky", [plate("Floor", [0, 0, 0.1196], 20, 10)]);
-  const cam = () => p.evaluate(() => [...document.querySelectorAll(".nx .cube .cf")].map((e) => e.getAttribute("d")!.replace(/[\d.]+/g, (n) => Number(n).toFixed(0))).join());
-  const still = async () => { for (let was = "", i = 0; i < 30; i++) { const now = await cam(); if (now === was) return now; was = now; await p.waitForTimeout(200); } throw new Error("the view never stopped turning"); };
+  const cam = () => p.evaluate(() => [...document.querySelectorAll(".nx .cube .cf")].flatMap((e) => e.getAttribute("d")!.match(/[\d.]+/g)!.map(Number)));
+  /** How far the cube's corners moved, in pixels. */
+  const moved = (a: number[], b: number[]) => (a.length === b.length ? Math.max(...a.map((x, i) => Math.abs(x - b[i]!))) : Infinity);
+  const still = async () => { for (let was: number[] = [], i = 0; i < 50; i++) { await frames(p); const now = await cam(); if (moved(now, was) < 0.02) return now; was = now; await p.waitForTimeout(200); } throw new Error("the view never stopped turning"); };
   const cdp = await who.newCDPSession(p);
   const mouse = (type: "mouseMoved" | "mousePressed" | "mouseReleased", x: number, y: number, held: "left" | "middle" | "none", modifiers = 0) =>
     cdp.send("Input.dispatchMouseEvent", { type, x, y, button: held, buttons: type === "mouseReleased" || held === "none" ? 0 : held === "left" ? 1 : 4, modifiers, clickCount: type === "mouseMoved" ? 0 : 1 });
@@ -60,9 +62,9 @@ test("Part of E54: a turn of the view, a panel or the edge of a panel let go out
   const before = await still();
   await letGoOutside(500, 400, "middle", 8); // 8 is Shift
   const turned = await still();
-  assert.notEqual(turned, before, "Shift and the middle button turned it");
+  assert.ok(moved(turned, before) > 3, "Shift and the middle button turned it");
   for (const d of [40, 160, 260]) await mouse("mouseMoved", 400 + d, 420, "none");
-  assert.equal(await still(), turned, "with nothing held the view stays");
+  assert.ok(moved(await still(), turned) < 1, "with nothing held the view stays");
 
   const h = await box(p, '[data-pane="panel"] h2');
   await letGoOutside(h.x + 20, h.y + 8, "left");
@@ -87,7 +89,7 @@ test("Part of E54: a turn of the view, a panel or the edge of a panel let go out
   await touch("touchStart", [{ x: 600, y: 400 }]);
   for (const d of [30, 60, 90]) await touch("touchMove", [{ x: 600 + d, y: 400 }]);
   await touch("touchEnd", []);
-  assert.notEqual(await still(), was, "one finger turns it");
+  assert.ok(moved(await still(), was) > 3, "one finger turns it");
 
   for (const size of [{ width: 1366, height: 768 }, { width: 1100, height: 700 }]) {
     await p.setViewportSize(size);

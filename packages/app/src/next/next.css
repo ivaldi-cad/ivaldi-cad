@@ -1,8 +1,8 @@
 /* The new screen (step S3): the look Dave approved on 24 Dec 2026. Every rule sits under .app.next, so the old screen never
    meets one. Every colour is a name set twice, once for light and once for dark. Blue means one thing: live. Corners 12 on
    panels, 7 on buttons. No words under 13 px. */
-@font-face { font-family: "Ivaldi Barlow"; font-weight: 400; src: url("../../../../tools/fonts/Barlow-Regular.ttf"); }
-@font-face { font-family: "Ivaldi Barlow"; font-weight: 600; src: url("../../../../tools/fonts/Barlow-SemiBold.ttf"); }
+@font-face { font-family: "Ivaldi Barlow"; font-weight: 400; src: url("./Barlow-Regular.ttf"); }
+@font-face { font-family: "Ivaldi Barlow"; font-weight: 600; src: url("./Barlow-SemiBold.ttf"); }
 
 :root:has(.app.next), :root:has(.app.next) :is(body, #root) { height: 100%; margin: 0; overflow: hidden; }
 
