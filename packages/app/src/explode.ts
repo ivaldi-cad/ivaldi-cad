@@ -30,6 +30,9 @@ const SPEED = 8;
 const GAP = 3;
 /** The whole run in milliseconds, at most: a longer one goes faster, every part by the same amount. */
 const LONGEST = 12000;
+/** Two faces this near are level, and going into a part by no more than this is touching it (geom's PENETRATION_IN). */
+const TOUCH = 0.002;
+
 export function boxOf(positions: ArrayLike<number>): Box3 {
   const b: Box3 = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (let i = 0; i < positions.length; i += 3) for (let k = 0; k < 3; k++) {
@@ -58,23 +61,22 @@ function kindOf(name: string): Kind {
 }
 const STAGE: Record<Kind, number> = { up: 0, front: 1, side: 2, head: 2, foot: 2, back: 2, inside: 3, stay: -1 };
 
-/** Two parts this near each other touch (geom's TOUCH_IN). */
-const TOUCH = 0.002;
+const overlaps = (a: Box3, b: Box3, by: number) => [0, 1, 2].every((k) => a[k]! + by < b[k + 3]! && b[k]! + by < a[k + 3]!);
 /**
- * The slider value at which two parts first go into each other, or meet when they were clear of each other together; null
- * when they never do. Each goes straight between the values where either starts or stops, so nothing is stepped over.
+ * The slider value at which two parts first go into each other, or null when they never do; sliding along each other's
+ * face is not going in. Each goes straight between the values where either starts or stops, so nothing is stepped over.
+ * shortcut: boxes, not the real shapes. A slanted part can hold back an assembly that would clear it, and two parts whose
+ * boxes overlap together (a board in its angle frame) are not looked at. Step 10.2b works from the real shapes.
  */
 function meet(p: Item, q: Item, mp: Move | undefined, mq: Move | undefined): number | null {
-  const over = Math.min(...[0, 1, 2].map((k) => Math.min(p.box[k + 3]!, q.box[k + 3]!) - Math.max(p.box[k]!, q.box[k]!)));
-  if (over > TOUCH) return null;
-  const e = TOUCH;
+  if (overlaps(p.box, q.box, TOUCH)) return null;
   const stops = [...new Set([0, ...[mp, mq].flatMap((m) => m ? [m.a, m.b] : [])])].sort((x, y) => x - y);
   for (let n = 1; n < stops.length; n++) {
     const a = stops[n - 1]!, b = stops[n]!, pa = explodeAt(mp, a), pb = explodeAt(mp, b), qa = explodeAt(mq, a), qb = explodeAt(mq, b);
     let from = 0, to = 1; // the share of a..b in which they overlap along x, y and z at once
     for (let k = 0; k < 3; k++) {
       const at = pa[k]! - qa[k]!, go = pb[k]! - qb[k]! - at;
-      const lo = q.box[k]! - p.box[k + 3]! - at + e, hi = q.box[k + 3]! - p.box[k]! - at - e;
+      const lo = q.box[k]! - p.box[k + 3]! - at + TOUCH, hi = q.box[k + 3]! - p.box[k]! - at - TOUCH;
       if (Math.abs(go) < 1e-9) { if (lo >= 0 || hi <= 0) to = -1; }
       else { from = Math.max(from, Math.min(lo / go, hi / go)); to = Math.min(to, Math.max(lo / go, hi / go)); }
     }
@@ -86,9 +88,11 @@ function meet(p: Item, q: Item, mp: Move | undefined, mq: Move | undefined): num
 /** The assembly that first goes through something, or null. */
 function blocked(items: Item[], moves: Map<string, Move>): string | null {
   let first = Infinity, who: string | null = null;
+  // Where each part goes in all: most pairs are never near each other.
+  const reach = items.map(({ id, box }) => { const [x, y, z] = moves.get(id)?.v ?? [0, 0, 0]; return union([box, [box[0] + x, box[1] + y, box[2] + z, box[3] + x, box[4] + y, box[5] + z]]); });
   for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
     const p = items[i]!, q = items[j]!, mp = moves.get(p.id), mq = moves.get(q.id);
-    if (mp === mq) continue;
+    if (mp === mq || !overlaps(reach[i]!, reach[j]!, TOUCH)) continue;
     const t = meet(p, q, mp, mq);
     if (t !== null && t < first) { first = t; who = (mq && t >= mq.a && t < mq.b ? q : p).assembly; }
   }
@@ -163,10 +167,11 @@ function lay(items: Item[], side: "front" | "back", held: Set<string>): Plan {
       // each one outside it as far again as leaves the same gap between them, so none overtakes another.
       for (const [s, its] of [[-1, left], [1, right]] as const) {
         const outer = (i: Item) => s < 0 ? -i.box[0] : i.box[3], inner = (i: Item) => s < 0 ? -i.box[3] : i.box[0];
-        let last: number | null = null; // the outer face of the layer before, where it ends up
-        for (const face of [...new Set(its.map(outer))].sort((x, y) => x - y)) {
-          const layer = its.filter((i) => outer(i) === face), in0 = Math.min(...layer.map(inner));
-          const t: number = (last ?? face) + g - in0;
+        const faces = its.map(outer).sort((x, y) => x - y).filter((f, n, all) => n === 0 || f - all[n - 1]! > TOUCH);
+        let last = faces[0]!; // the outer face of the layer before, where it ends up
+        for (const [n, face] of faces.entries()) {
+          const layer = its.filter((i) => outer(i) >= face && outer(i) < (faces[n + 1] ?? Infinity));
+          const t = last + g - Math.min(...layer.map(inner));
           go(a, [s * t, 0, 0], layer);
           last = face + t;
         }
