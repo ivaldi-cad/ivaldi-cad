@@ -29,6 +29,8 @@ const parts = [
 const moved = (d: Design, by: number) => d.drawn!.map((s) => (s.kind === "plate" && "at" in s ? { ...s, at: [s.at[0] + by, s.at[1], s.at[2]] } : s));
 const entries = () => readJournal("Shop Stock Bloat").entries;
 const from = { schema: SCHEMA, customer: "Shop Stock", job: "Bloat", item: "Stool", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [] };
+/** What a version should hold: the first design with what differs. */
+const version = (more: object = {}) => ({ ...from, drawn: parts, ...more }) as unknown as Design;
 /** One saved version, by its own name: the file holds exactly what it should at exactly that length, and the record has one design entry and one check for it. */
 const holds = (saved: string, want: Design) => {
   const text = fs.readFileSync(path.join(data, saved), "utf8"), name = `${want.item} ${want.version}`;
@@ -44,7 +46,7 @@ const holds = (saved: string, want: Design) => {
 test("E44: 20 times reopened, a part moved 1 in and saved, moved back and saved, then saved for another item: the file is the same size within 1 percent, holds each part once, and the record gains one design entry a version", async () => {
   let at = await save({ from, drawn: parts, first: true });
   assert.equal(at.status, 200, at.o.refusal);
-  const first = holds(at.o.saved, { ...from, drawn: parts } as Design);
+  const first = holds(at.o.saved, version());
   const same1 = (bytes: number) => assert.ok(Math.abs(bytes - first) <= first / 100, `${bytes} bytes, ${first} bytes first`);
   let n = 1;
   for (let i = 0; i < 20; i++) {
@@ -52,7 +54,7 @@ test("E44: 20 times reopened, a part moved 1 in and saved, moved back and saved,
       const d = await reopen(at.o.saved), drawn = moved(d, by);
       at = await save({ from: d, drawn });
       assert.equal(at.status, 200, at.o.refusal);
-      same1(holds(at.o.saved, { ...from, version: `v${++n}`, drawn: by === 1 ? moved({ ...from, drawn: parts } as Design, 1) : parts } as Design));
+      same1(holds(at.o.saved, version({ version: `v${++n}`, drawn: by === 1 ? moved(version(), 1) : parts })));
     }
   }
   const last = await reopen(at.o.saved);
@@ -67,6 +69,6 @@ test("E44: 20 times reopened, a part moved 1 in and saved, moved back and saved,
   const { drawn, ...rest } = last;
   const other = await save({ from: { ...rest, item: "Stool B", version: "v1" }, drawn, first: true });
   assert.equal(other.status, 200, other.o.refusal);
-  same1(holds(other.o.saved, { ...from, item: "Stool B", drawn: parts } as Design));
+  same1(holds(other.o.saved, version({ item: "Stool B" })));
   assert.equal(entries().length, 84);
 });
