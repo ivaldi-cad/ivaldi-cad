@@ -13,7 +13,8 @@
 export type Vec = [number, number, number];
 /** min x, y, z, max x, y, z */
 export type Box3 = [number, number, number, number, number, number];
-export interface Item { id: string; assembly: string; box: Box3 }
+/** walls: a tube's four walls, an angle's two legs, each its own box; a part without them is its box. */
+export interface Item { id: string; assembly: string; box: Box3; walls?: Box3[] }
 /** A part's move: v, straight and at one speed over the slider's window a..b. */
 export interface Move { v: Vec; a: number; b: number }
 export interface Plan {
@@ -27,9 +28,10 @@ export interface Plan {
   ms: number;
 }
 
-const SPEED = 8; // CAD: inches a second on screen; no gap is under GAP, so no move is over in under a quarter of a second
+const SPEED = 8; // CAD: inches a second on screen
 const GAP = 3; // CAD: inches between pieces on screen, at least
-const LONGEST = 12000; // CAD: milliseconds for the whole run, at most; a longer one goes faster, every part by the same amount
+const LONGEST = 12000; // CAD: milliseconds for the whole run; a longer one goes faster, every part by the same amount
+const SHORTEST = 250; // CAD: milliseconds for any one move, at least; it wins over LONGEST
 const TOUCH = 0.002; // CAD: two faces this near are level, and in a part by no more than this is touching it (geom's PENETRATION_IN)
 
 export function boxOf(positions: ArrayLike<number>): Box3 {
@@ -65,22 +67,28 @@ const overlaps = (a: Box3, b: Box3, by: number) => [0, 1, 2].every((k) => a[k]! 
 /**
  * The slider value at which two parts first go into each other, or null when they never do; sliding along each other's
  * face is not going in. Each goes straight between the values where either starts or stops, so nothing is stepped over.
- * shortcut: boxes, not the real shapes. A slanted part can hold back an assembly that would clear it, and two parts whose
- * boxes overlap together (a board in its angle frame) are not looked at. Step 10.2b works from the real shapes.
+ * Two parts whose boxes overlap together can still be clear (a plank inside a tube): then it is wall against wall.
+ * shortcut: boxes, not the real shapes. A slanted part can hold back an assembly that would clear it, and two walls whose
+ * boxes overlap together are not looked at. Step 10.2b works from the real shapes.
  */
 function meet(p: Item, q: Item, mp: Move | undefined, mq: Move | undefined): number | null {
-  if (overlaps(p.box, q.box, TOUCH)) return null;
+  const pairs = !overlaps(p.box, q.box, TOUCH) ? [[p.box, q.box] as const]
+    : (p.walls ?? [p.box]).flatMap((a) => (q.walls ?? [q.box]).filter((b) => !overlaps(a, b, TOUCH)).map((b) => [a, b] as const));
   const stops = [...new Set([0, ...[mp, mq].flatMap((m) => m ? [m.a, m.b] : [])])].sort((x, y) => x - y);
   for (let n = 1; n < stops.length; n++) {
     const a = stops[n - 1]!, b = stops[n]!, pa = explodeAt(mp, a), pb = explodeAt(mp, b), qa = explodeAt(mq, a), qb = explodeAt(mq, b);
-    let from = 0, to = 1; // the share of a..b in which they overlap along x, y and z at once
-    for (let k = 0; k < 3; k++) {
-      const at = pa[k]! - qa[k]!, go = pb[k]! - qb[k]! - at;
-      const lo = q.box[k]! - p.box[k + 3]! - at + TOUCH, hi = q.box[k + 3]! - p.box[k]! - at - TOUCH;
-      if (Math.abs(go) < 1e-9) { if (lo >= 0 || hi <= 0) to = -1; } // CAD: rounding
-      else { from = Math.max(from, Math.min(lo / go, hi / go)); to = Math.min(to, Math.max(lo / go, hi / go)); }
+    let first = Infinity;
+    for (const [pw, qw] of pairs) {
+      let from = 0, to = 1; // the share of a..b in which they overlap along x, y and z at once
+      for (let k = 0; k < 3; k++) {
+        const at = pa[k]! - qa[k]!, go = pb[k]! - qb[k]! - at;
+        const lo = qw[k]! - pw[k + 3]! - at + TOUCH, hi = qw[k + 3]! - pw[k]! - at - TOUCH;
+        if (Math.abs(go) < 1e-9) { if (lo >= 0 || hi <= 0) to = -1; } // CAD: rounding
+        else { from = Math.max(from, Math.min(lo / go, hi / go)); to = Math.min(to, Math.max(lo / go, hi / go)); }
+      }
+      if (from < to) first = Math.min(first, from);
     }
-    if (from < to) return a + from * (b - a);
+    if (first < Infinity) return a + first * (b - a);
   }
   return null;
 }
@@ -187,8 +195,9 @@ function lay(items: Item[], side: "front" | "back", held: Set<string>): Omit<Pla
     const m = { v, a: upTo(stage) / total, b: (upTo(stage) + Math.hypot(...v)) / total };
     for (const i of parts) moves.set(i.id, m);
   }
+  const least = Math.min(...runs.map((r) => Math.hypot(...r.v)));
   const order = [...asm.keys()].filter((a) => kinds.get(a) !== "stay").sort((x, y) => STAGE[kinds.get(x)!] - STAGE[kinds.get(y)!] || boxes.get(y)![5] - boxes.get(x)![5]);
-  return { moves, order, ms: Math.min(LONGEST, total / SPEED * 1000) }; // CAD: milliseconds in a second
+  return { moves, order, ms: Math.max(Math.min(LONGEST, total / SPEED * 1000), SHORTEST * total / least) }; // CAD: milliseconds in a second
 }
 
 /** Where a part is at slider value f. */

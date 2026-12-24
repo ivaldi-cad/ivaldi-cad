@@ -109,9 +109,12 @@ test("the checker itself: a planted crossing is caught between two slider points
 
 // ---- Every template, at more than one size.
 
-const more = (name: string, template: string, params: Record<string, unknown>) =>
-  ({ name, design: { schema: SCHEMA, customer: "House template", job: "Sample", item: name, version: "v1", qty: 1, template, params, overrides: [] } as unknown });
+const more = (name: string, template: string, params: Record<string, unknown>, overrides: { part: string; move: Vec; why: string }[] = []) =>
+  ({ name, design: { schema: SCHEMA, customer: "House template", job: "Sample", item: name, version: "v1", qty: 1, template, params, overrides } as unknown });
 const file = (f: string) => ({ name: f, design: JSON.parse(fs.readFileSync(new URL(`../../core/test/old-files/${f}`, import.meta.url), "utf8")) as unknown });
+// The review of step 10.2a (24 Dec 2026): two small consoles that broke a rule.
+const NARROW = { W: 17.219, D: 8.28125, side_panels: "hrpo", back: "open" };
+const IN_TUBE = "Console, a door plank moved into the front left leg", TALL = "Console with a wall unit 209 high";
 const ALL = [
   ...designs(),
   ...["bed.picket@1", "bed.platform@1"].map((t) => more(`${t} cal-king`, t, { size: "cal-king", finish: "black-matte" })),
@@ -121,9 +124,11 @@ const ALL = [
   more("Coffee table, 60 x 30 x 16", "table.leg@1", { kind: "coffee", L: 60, D: 30, H: 16 }),
   // Drawn parts beside a template's, a console, a bar and a sofa table of other sizes, and two designs drawn from scratch.
   ...["10-picket-bed-moved-part-and-notes", "12-console", "14-bar", "16-leg-table", "7-plate-cutouts-shape-and-wood", "8-members-every-cut-turn-and-stock"].map((f) => file(`${f}.json`)),
+  more(IN_TUBE, "case.console@1", { ...NARROW, H: 17.25, bays: [{ w: 7.219, door: { hinge: "L" } }] }, [{ part: "door.1.box1.plank.1", move: [-3.28975, -0.015, -1.81], why: "a plank inside a tube's box" }]),
+  more(TALL, "case.console@1", { ...NARROW, H: 11.28125, bays: [{ w: 7.219 }], wall_unit: { d: 8.28125, h: 209.21875, mid: 205.09375, crown: "none", bays: [{ w: 7.219, door: { hinge: "L" } }] } }),
 ].map(({ name, design }) => {
   const m = buildModel(design);
-  const items: Item[] = m.shown.map((s) => ({ id: s.mesh.id, assembly: s.assembly, box: boxOf(s.mesh.positions) }));
+  const items: Item[] = m.shown.map((s) => ({ id: s.mesh.id, assembly: s.assembly, box: boxOf(s.mesh.positions), walls: s.walls }));
   return { name, template: (design as { template: string }).template, m, items, plan: planExplode(items, m.side) };
 });
 type One = (typeof ALL)[number];
@@ -153,8 +158,9 @@ for (const x of ALL) {
     if (!plan.order.length) { assert.equal(plan.ms, 0); return; }
     const run = Math.max(...whole) * 100;
     assert.ok(Math.min(...whole) * 100 > run - 1e-6, `${Math.min(...whole) * 100} to ${run} inches along the slider`);
-    assert.ok(plan.ms <= 12000, `${plan.ms} ms`);
-    for (const { id, p } of steps) if (far(p[100]!) > 0) assert.ok(far(p[100]!) / run * plan.ms >= 250, `${id}: ${far(p[100]!)} in of ${run}`);
+    // Over 12 seconds only when the shortest move would else be over in under a quarter of a second.
+    const quickest = Math.min(...steps.map(({ p }) => far(p[100]!)).filter((d) => d > 0)) / run * plan.ms;
+    assert.ok(quickest >= 250 - 1e-6 && (plan.ms <= 12000 || quickest < 250 + 1e-6), `${plan.ms} ms, the shortest move ${quickest} ms`);
   });
 
   test(`${name}: one straight way out for each part, an assembly stays together or parts to the sides, the same part the same gap (part of X02 and X04)`, () => {
@@ -190,6 +196,23 @@ for (const x of ALL) {
     assert.deepEqual(found.filter((q) => q.how !== "slides flush past").map(say), []);
   });
 }
+
+test("a part that starts clear inside a tube's box never goes through the tube's wall, there or back", () => {
+  const { m, plan } = ALL.find((x) => x.name === IN_TUBE)!, shapes = m.parts.filter(isSolid).map((p) => shape(p.id, p.name, p.assembly, pieces(p)));
+  const stops = [...new Set([...POINTS, ...[...plan.moves.values()].flatMap((v) => [v.a, v.b])])].sort((a, b) => a - b);
+  assert.deepEqual(([["Explode", (f) => f], ["Assemble", (f) => 1 - f]] as [string, (f: number) => number][]).flatMap(([way, share]) =>
+    meets(shapes, (id, f) => at(plan, id, share(f)), stops.map(share).sort((a, b) => a - b)).filter((q) => q.how === "goes into").map((q) => `${way}: ${q.a.name} into ${q.b.name} at ${q.f.toFixed(3)}`)), []);
+});
+
+test("no move is over in under a quarter of a second, there or back, even when that takes the run past 12 seconds", () => {
+  const { items, plan } = ALL.find((x) => x.name === TALL)!;
+  assert.deepEqual(([["Explode", (f) => f], ["Assemble", (f) => 1 - f]] as [string, (f: number) => number][]).flatMap(([way, share]) => items.flatMap(({ id }) => {
+    // How long it is on the move: how far it goes, at the most it goes between two of the slider's 101 points.
+    const p = POINTS.map((f) => at(plan, id, share(f))), quick = Math.max(...p.slice(1).map((v, n) => far(v.map((c, k) => c - p[n]![k]!) as Vec))) * 100;
+    const ms = quick ? (far(p[0]!) + far(p[100]!)) / quick * plan.ms : Infinity;
+    return ms < 250 - 1e-6 ? [`${way}: ${id} in ${ms.toFixed(1)} ms`] : [];
+  })), []);
+});
 
 test("the top comes off first and goes up; a console's doors go out the front, a bed's headboard back", () => {
   const one = (re: RegExp) => ALL.find((x) => re.test(x.name))!;
