@@ -9,7 +9,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
+  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -24,6 +24,7 @@ import { describeTemplate, describeTemplates, resolveTemplate, type TemplateInfo
 export { describeTemplate, describeTemplates, type ParamInfo, type TemplateInfo } from "./templates.ts";
 import { indexFile, loadPrecedents, search, shown, agentRoot, type Query } from "./precedents.ts";
 import { drawnCommand } from "./drawn-commands.ts";
+import { openCommand } from "./open-commands.ts";
 // The render package itself loads only when a render runs (render()).
 import type { Device, Preset, RenderResult, Vec3, View } from "@gerarden-cad/render";
 
@@ -182,6 +183,7 @@ function dispatch(command: string, rest: string[], opts: RunOptions): Promise<An
     case "compare": return compare(a);
     case "override": return override(a);
     case "plate": case "member": case "step": return drawnCommand(a, () => who(a));
+    case "open": case "bought": return openCommand(a, () => who(a));
   }
   throw new Error(`no handler for ${command}`);
 }
@@ -462,8 +464,11 @@ const notWeighed = (ps: Part[]) => solidsWith(ps).filter((s) => s.weightLb === n
 /** The whole weight as data: null while any solid's is not known, never a sum that leaves it out, with which and why. */
 const weightData = (ps: Part[]) => { const none = notWeighed(ps); return none.length ? { weightLb: null, notWeighed: none } : { weightLb: totalWeight(ps) }; };
 const partCount = (ps: Part[]) => ps.length + countSolids(solidsWith(ps));
-/** What a total covers: "steel and wood only", and the solids by whatever they are made of when there are any. */
-const covers = (ps: Part[]) => (solidsWith(ps).length ? "steel, wood and solids only" : WEIGHT_COVERS);
+/** What a total covers: "steel and wood only", and the solids by whatever they are made of when there are any, and the bought parts whose file is here. */
+const covers = (ps: Part[]) => {
+  const solids = solidsWith(ps), more = [...(solids.some((s) => !s.bought) ? ["solids"] : []), ...(solids.some((s) => s.bought) ? ["parts from a supplier's file"] : [])];
+  return more.length ? `${["steel", "wood", ...more.slice(0, -1)].join(", ")} and ${more.at(-1)} only` : WEIGHT_COVERS;
+};
 const coversNote = (ps: Part[]) => WEIGHT_NOTE.replace(WEIGHT_COVERS, covers(ps));
 const lbText = (ps: Part[]) => `${weightText(totalWeight(ps), solidsWith(ps))} (${covers(ps)})`;
 
@@ -729,8 +734,9 @@ async function cutlistCmd(a: Args): Promise<Answer> {
   section("Wood", ["QTY", "PART", "SIZE", "WHERE"], cl.wood.map((x) => [String(x.qty), x.part, x.sizeText, x.where]));
   section("Drawer boxes (Brandon orders W x D x H)", ["BOX", "WHERE"], cl.drawerBoxes.map((x) => [x.line, x.where]));
   section("Hardware", ["QTY", "ITEM", "ORDERED BY", "WHERE"], cl.hardware.map((x) => [String(x.qty), x.item, x.orderedBy, x.where]));
-  section("Modelled solids (not in the shop files yet)", ["PART", "SIZE", "MATERIAL", "WEIGHT", "HOW IT IS MADE"], (cl.solids ?? []).map((s) => [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`, s.made]));
-  out.push("", `Weight: ${weightText(cl.weightLb, cl.solids)}, ${covers(ps)} (bought items are not weighed)`);
+  const solids = (cl.solids ?? []).filter((s) => !s.bought), others = ps.some((p) => !isWeighed(p));
+  section("Modelled solids (not in the shop files yet)", ["PART", "SIZE", "MATERIAL", "WEIGHT", "HOW IT IS MADE"], solids.map((s) => [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`, s.made]));
+  out.push("", `${weightLine(cl.weightLb, cl.solids)}, ${covers(ps)}${solids.length === (cl.solids ?? []).length ? " (bought items are not weighed)" : others ? " (other bought items are not weighed)" : ""}`);
   return { json: { design: ident(d), cutList: { ...cl, ...weightData(ps) }, weightNote: coversNote(ps) }, text: out.join("\n") };
 }
 
@@ -748,10 +754,10 @@ async function parts(a: Args): Promise<Answer> {
   }));
   const w = Math.max(0, ...[...list, ...solids].map((p) => p.name.length));
   return {
-    json: { design: ident(d), count: partCount(ps), ...weightData(ps), weightNote: coversNote(ps), overall, parts: [...list, ...solids.map(({ check: _, ...s }) => ({ ...s, shape: "solid" }))] },
+    json: { design: ident(d), count: partCount(ps), ...weightData(ps), weightNote: coversNote(ps), overall, parts: [...list, ...solids.map(({ check: _, ...s }) => ({ ...s, shape: s.bought ? "bought" : "solid" }))] },
     text: [`${label(d)}: ${partCount(ps)} parts, ${lbText(ps)}${overall ? `, overall ${overall.text} (X x Y x Z)` : ""}`,
       ...list.map((p) => `  ${p.id.padEnd(5)} ${p.name.padEnd(w)}  ${p.stock}, ${p.weightLb === null ? "not weighed (bought)" : `${p.weightLb.toFixed(2)} lb`}`),
-      ...solids.map((s) => `  solid ${s.name.padEnd(w)}  ${s.sizeText ? `${s.sizeText} ` : ""}${s.material}, ${s.weightLb === null ? `not weighed (${s.why})` : `${s.weightLb.toFixed(2)} lb`}`)].join("\n"),
+      ...solids.map((s) => `  ${s.bought ? "bought" : "solid"} ${s.name.padEnd(w)}  ${s.sizeText ? `${s.sizeText} ` : ""}${s.bought?.name ?? s.material}, ${s.weightLb === null ? `not weighed (${s.why})` : `${s.weightLb.toFixed(2)} lb`}`)].join("\n"),
   };
 }
 
@@ -762,7 +768,7 @@ async function price(a: Args): Promise<Answer> {
   buildDesign(d); // a refusal in plain words before any pricing
   // Loaded here and only here, so no other command can carry money.
   const pricing = await import("@gerarden-cad/pricing");
-  const priced = pricing.priceDesign(qty ? { ...d, qty } : d, undefined, await solidsLeftOut(d));
+  const priced = pricing.priceDesign(qty ? { ...d, qty } : d, undefined, [...await solidsLeftOut(d), ...activeBought(d.drawn).map((b) => b.name)]); // no rate is known for a bought part
   // Exit 1 while a rate is missing or a solid is not priced: done, but there is no total to give (QA M11).
   return { exit: priced.complete ? 0 : 1, json: { internal: "INTERNAL: cost, price and margin. Never send to a customer.", design: ident(d), priced }, text: pricing.priceText(priced) };
 }
@@ -804,7 +810,7 @@ async function recordCmd(a: Args): Promise<Answer> {
     const to = backupDir(dataDir());
     if (!to) return { json: { copied: 0, to: null }, text: "This data folder has no backup folder (IVALDI_BACKUP is off, or IVALDI_DATA points elsewhere). Nothing copied." };
     const r = backupAll(dataDir(), to);
-    return { exit: r.failed.length ? 1 : 0, json: { copied: r.copied, to, failed: r.failed }, text: [`Copied ${r.copied} job record${r.copied === 1 ? "" : "s"} to ${to}.`, ...r.failed].join("\n") };
+    return { exit: r.failed.length ? 1 : 0, json: { copied: r.copied, files: r.files, to, failed: r.failed }, text: [`Copied ${r.copied} job record${r.copied === 1 ? "" : "s"}${r.files ? ` and ${r.files} file${r.files === 1 ? "" : "s"} opened from outside` : ""} to ${to}.`, ...r.failed].join("\n") };
   }
   if (kind !== undefined && !KINDS.includes(kind)) throw new Refusal(`"${kind}" is not something ivaldi records. Kinds: ${KINDS.join(", ")}, or backup.`);
   positional(a, 2, 2);
