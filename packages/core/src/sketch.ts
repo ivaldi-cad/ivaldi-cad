@@ -4,7 +4,7 @@
 // person meant: a line kept level, a size kept. A sketch makes no part of its own; a plate made from it will (section 4).
 // No solver here: a sketch in a file is taken as drawn.
 import { Refusal } from "./refusal.ts";
-import { EPS, either, isObject, knownKeys, nearOrigin, num, planeFrame, type Said, type SketchPlane } from "./drawn-common.ts";
+import { EPS, FARTHEST, either, isObject, knownKeys, nearOrigin, num, planeFrame, type Said, type SketchPlane } from "./drawn-common.ts";
 import { toWorld, type Vec3 } from "./part.ts";
 
 /** A line between two points, an arc (its centre, start and end, counter-clockwise) or a circle (its centre and diameter), by point id. */
@@ -88,6 +88,7 @@ function checkItem(what: string, id: string, o: unknown, points: Record<string, 
     if (typeof o.circle !== "string") throw new Refusal(`${what}: circle ${id} must name its centre point, such as "p5".`);
     named([o.circle]);
     if (!num(o.d) || (o.d as number) <= 0) throw new Refusal(`${what}: circle ${id} needs a diameter d above 0.`);
+    if ((o.d as number) > FARTHEST) throw new Refusal(`${what}: circle ${id} is more than ${FARTHEST} across, the largest a circle may be.`);
   }
 }
 
