@@ -14,7 +14,7 @@
 - **From:** Dave, 24 Dec 2026: "Let's make a clear switch to private on the roadmap"
 - **Jobs:**
   - [x] Measure where the minutes go: setup, render, browser, the rest
-  - [x] Skip only what a change cannot touch
+  - [x] Skip only what a change cannot touch. The lead's choice, 24 Dec 2026: a document that only light tests read (this plan, the decisions) runs just the light tests, because those always run and no skipped test may depend on what changed. A file not on the list, or a document changed together with one, runs everything, and so does the merge run
   - [x] Fewer, fuller jobs: every job is rounded up to a whole minute
   - [ ] The Windows workflow skips drafts and documents too, and a run on main or in the merge queue is never dropped (found while building GP3a)
   - [x] One required check in place of twelve, so a change to documents does not wait for twelve machines (found while building GP3a)
