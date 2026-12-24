@@ -8,15 +8,18 @@
 - **Size:** medium
 - **Waits for:** 2.17, 2.18
 - **Lane:** Commands
-- **Files:** `.github/workflows/test.yml`, `tools/test.mjs`, `tools/test-run.mjs`, `tools/test-weights.json`
+- **Files:** `.github/workflows/test.yml`, `tools/test.mjs`, `tools/test-run.mjs`, `tools/test-weights.json`, `tools/changed.mjs`, `.github/workflows/windows-desktop.yml`, their tests
 - **Builds:** Worker
 - **Checks:** Senior Developer
 - **From:** Dave, 24 Dec 2026: "Let's make a clear switch to private on the roadmap"
 - **Jobs:**
-  - [ ] Measure where the minutes go: setup, render, browser, the rest
-  - [ ] Skip only what a change cannot touch
-  - [ ] Fewer, fuller jobs: every job is rounded up to a whole minute
+  - [x] Measure where the minutes go: setup, render, browser, the rest
+  - [x] Skip only what a change cannot touch
+  - [x] Fewer, fuller jobs: every job is rounded up to a whole minute
   - [ ] The Windows workflow skips drafts and documents too, and a run on main or in the merge queue is never dropped (found while building GP3a)
-  - [ ] One required check in place of twelve, so a change to documents does not wait for twelve machines (found while building GP3a)
-  - [ ] CLAUDE.md says: mark a pull request ready to run every test; a draft runs only the light ones (found while building GP3a)
-  - [ ] `tools/changed.mjs` run by hand cuts the local history of main short (`git fetch --depth=1`). Only GitHub may do that; by hand it compares with the main that is there (found 24 Dec 2026)
+  - [x] One required check in place of twelve, so a change to documents does not wait for twelve machines (found while building GP3a)
+  - [x] CLAUDE.md says: mark a pull request ready to run every test; a draft runs only the light ones (found while building GP3a)
+  - [x] `tools/changed.mjs` run by hand cuts the local history of main short (`git fetch --depth=1`). Only GitHub may do that; by hand it compares with the main that is there (found 24 Dec 2026)
+- **Notes:**
+  - The one check is called `every test`. The lead switches main in this order, with nothing in the merge line: this step lands; `every test` is added beside the twelve old names, in the ruleset and in the branch protection (both hold the list); one pull request merges under both; then the twelve are taken off. A pull request last tested before this step landed needs a new push to report the new name.
+  - The old names stay until then. Taking them out is GP3b.
