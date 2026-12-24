@@ -19,14 +19,18 @@ export function flatPattern(g: SheetGeom, id = "flat"): FlatPattern {
     const P = at(e), L = edgeLength(p, e), f = by.get(e);
     const prev = EDGES[(i + 3) % 4]!; // CAD: modular edge index (four edges) and a one-millionth-inch join tolerance
     const cornerStart = g.corners.find((c) => c.after === prev), cornerEnd = g.corners.find((c) => c.after === e);
-    if (!f) { pts.push(P(0, 0)); return; }
+    // A relief slot one relief wide of a corner takes the corner with it: the outline never goes out to it and back.
+    const taken = (by.get(prev)?.flange.to ?? 0) > 0 && edgeLength(p, prev) - by.get(prev)!.b - rel < 1e-9; // CAD: 1e-9 in, float noise on an exact relief width
+    if (!f) { if (!taken) pts.push(P(0, 0)); return; }
     const depth = f.setback + rel; // a relief reaches one relief width past where the bend starts
     if (cornerStart) pts.push({ arc: [at(prev)(by.get(prev)!.b, 0), P(f.a, 0), P(cornerStart.cs, cornerStart.cn), P(0, 0)] }); // round the corner relief, arriving from the previous flange
-    else if (f.a > 0) pts.push(P(0, 0), P(f.a - rel, 0), P(f.a - rel, -depth), P(f.a, -depth), P(f.a, 0));
-    else pts.push(P(0, 0));
+    else if (f.a > rel + 1e-9) pts.push(...(taken ? [] : [P(0, 0)]), P(f.a - rel, 0), P(f.a - rel, -depth), P(f.a, -depth), P(f.a, 0)); // CAD: 1e-9 in, float noise on an exact relief width
+    else if (f.a > 0) pts.push(P(0, -depth), P(f.a, -depth), P(f.a, 0));
+    else if (!taken) pts.push(P(0, 0));
     pts.push(P(f.a, f.grow), P(f.b, f.grow));
     if (cornerEnd) return; // the next edge's arc starts from this flange's end
-    if (f.b < L) pts.push(P(f.b, 0), P(f.b, -depth), P(f.b + rel, -depth), P(f.b + rel, 0));
+    if (f.b < L - rel - 1e-9) pts.push(P(f.b, 0), P(f.b, -depth), P(f.b + rel, -depth), P(f.b + rel, 0)); // CAD: 1e-9 in, float noise on an exact relief width
+    else if (f.b < L) pts.push(P(f.b, 0), P(f.b, -depth), P(L, -depth));
     else pts.push(P(L, 0));
   });
   // Walk the points into segments, closing the loop.
@@ -54,10 +58,9 @@ export function flatPattern(g: SheetGeom, id = "flat"): FlatPattern {
   const outer = segs.map((s): Seg => (s.kind === "line" ? line(mv(s.a), mv(s.b)) : { ...s, a: mv(s.a), b: mv(s.b), c: mv(s.c) }));
   const outline: Outline = { id, source: "flat pattern", w: x1 - x0, h: y1 - y0, outer, holes: [] };
   // A bend line ends where it meets a corner relief: the neutral line runs through the circle's centre, so one radius in.
-  const rr = row.inside_r + row.t;
   const bends = g.flanges.map((f): BendLine => {
     const e = f.flange.edge, cs = g.corners.find((c) => c.after === EDGES[(EDGES.indexOf(e) + 3) % 4]), ce = g.corners.find((c) => c.after === e); // CAD: geometry index and bound arithmetic, no shop numbers
-    const a = cs ? cs.cs + rr : f.a, b = ce ? edgeLength(p, e) + ce.cn - rr : f.b;
+    const a = cs ? cs.cs + cs.r : f.a, b = ce ? edgeLength(p, e) + ce.cn - ce.r : f.b;
     return { edge: e, a: mv(edgePoint(p, e, a, -f.d)), b: mv(edgePoint(p, e, b, -f.d)), angle: f.flange.angle, way: f.flange.way };
   });
   return { outline, bends, w: outline.w, h: outline.h, area: outlineArea(outline) };

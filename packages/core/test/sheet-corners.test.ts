@@ -1,12 +1,17 @@
 // Three faults at a bent sheet's corners (step 3.1c). The shared-steel check here reads foldedSteel's prisms, not sheet.ts's own test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { run } from "../../cli/src/index.ts";
 import bends from "../src/bends.json" with { type: "json" };
 import fusion from "../src/bends-fusion.json" with { type: "json" };
-import { bendAllowance, flatPattern, foldedSteel, loadBendTable, outsideSetback, Refusal, sheetGeom, type BendRow, type Edge, type Flange, type Plate, type SheetGeom } from "../src/index.ts";
+import { bendAllowance, checkKept, flatPattern, foldedSteel, loadBendTable, outsideSetback, Refusal, SCHEMA, sheetGeom, stepList, type BendRow, type Design, type DrawnStep, type Edge, type Flange, type Plate, type SheetGeom } from "../src/index.ts";
 
 const rows: readonly BendRow[] = [...loadBendTable(bends).rows, ...loadBendTable(fusion).rows];
 const sixteen = rows[0]!;
+const SHARED_110 = 0.00597; // cubic inches
 const EDGES: readonly Edge[] = ["bottom", "right", "top", "left"];
 const lip = (edge: Edge, more: Partial<Flange> = {}): Flange => ({ edge, height: 2, angle: 90, way: "up", ...more });
 const attempt = (row: BendRow, plate: Plate, fl: readonly Flange[]): SheetGeom | string => {
@@ -15,22 +20,16 @@ const attempt = (row: BendRow, plate: Plate, fl: readonly Flange[]): SheetGeom |
 
 /** A message that names a distance: stopping exactly there is never refused the same way again. */
 function follow(row: BendRow, plate: Plate, fl: readonly Flange[], message: string): void {
-  const m = /stop the (\w+) flange at least ([\d.]+) in short at its "(\w+)" end/.exec(message)
-    ?? /The (\w+) flange stops .* stop at least ([\d.]+) in short/.exec(message);
+  const asked = (m: string) => {
+    const a = /stop the (\w+) flange at least ([\d.]+) in short at its "(\w+)" end/.exec(m)
+      ?? /The (\w+) flange stops .* stop at least ([\d.]+) in short at its "(\w+)" end/.exec(m);
+    return a && { edge: a[1]!, x: Number(a[2]), end: a[3] as "from" | "to" };
+  };
+  const m = asked(message);
   if (!m) return;
-  const [, edge, x, end] = m;
-  const f = fl.find((g) => g.edge === edge)!;
-  // The older message does not name the end: it is the one that is short of less than it asks.
-  const ends = end ? [end as "from" | "to"] : (["from", "to"] as const).filter((k) => (f[k] ?? 0) > 0 && f[k]! < Number(x));
-  const len = edge === "bottom" || edge === "top" ? plate.w : plate.h;
-  for (const k of ends) {
-    const g = { ...f, [k]: Number(x) };
-    if ((g.from ?? 0) + (g.to ?? 0) >= len) continue;
-    const again = attempt(row, plate, fl.map((o) => (o === f ? g : o)));
-    if (typeof again !== "string") continue;
-    const pair = /^The \w+ (flange|and)[^:]*/.exec(message)![0].replace(/[\d.]+ in short.*/, "");
-    assert.ok(!again.startsWith(pair) || !/at least|lean back/.test(again), `asked ${x} of the ${edge} flange, then: ${again}`);
-  }
+  const again = attempt(row, plate, fl.map((f) => (f.edge === m.edge ? { ...f, [m.end]: m.x } : f)));
+  // Another corner or the other end may still be wrong, but never this distance again.
+  if (typeof again === "string") assert.notDeepEqual(asked(again), m, again);
 }
 
 // Convex prisms overlap by more than `by` unless some face normal or edge pair separates them.
@@ -169,4 +168,76 @@ test("many made-up lips keep the three rules", () => {
     made++;
   }
   assert.ok(made > 300, `made ${made}`);
+});
+
+/** Cubic inches two perpendicular flanges' prisms both fill, summed slice by slice in z. */
+function sharedSteel(g: SheetGeom): number {
+  const solids = foldedSteel(g).prisms.map((s) => {
+    const k = Math.abs(s.along[0]) > Math.abs(s.along[1]) ? 0 : 1; // the axis it is swept along
+    const ends = [s.face[0]![k], s.face[0]![k] + s.along[k]];
+    return { k, lo: Math.min(...ends), hi: Math.max(...ends), face: s.face.map((q) => [q[1 - k]!, q[2]] as const) };
+  });
+  const section = (face: readonly (readonly [number, number])[], z: number) => {
+    let lo = Infinity, hi = -Infinity;
+    face.forEach((a, i) => {
+      const b = face[(i + 1) % face.length]!;
+      if ((a[1] - z) * (b[1] - z) > 0 || a[1] === b[1]) return;
+      const x = a[0] + ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1]);
+      lo = Math.min(lo, x); hi = Math.max(hi, x);
+    });
+    return [lo, hi] as const;
+  };
+  const len = (a: readonly [number, number], lo: number, hi: number) => Math.max(0, Math.min(a[1], hi) - Math.max(a[0], lo));
+  let v = 0;
+  for (const p of solids.filter((s) => s.k === 0)) for (const q of solids.filter((s) => s.k === 1)) {
+    const zp = p.face.map((c) => c[1]), zq = q.face.map((c) => c[1]);
+    const z0 = Math.max(Math.min(...zp), Math.min(...zq)), z1 = Math.min(Math.max(...zp), Math.max(...zq));
+    if (z1 <= z0 || len([p.lo, p.hi], Math.min(...q.face.map((c) => c[0])), Math.max(...q.face.map((c) => c[0]))) === 0) continue;
+    if (len([q.lo, q.hi], Math.min(...p.face.map((c) => c[0])), Math.max(...p.face.map((c) => c[0]))) === 0) continue;
+    const dz = (z1 - z0) / 40; // thin prisms, so 40 slices each pair is plenty
+    for (let i = 0; i < 40; i++) {
+      const z = z0 + dz * (i + 0.5);
+      v += len(section(q.face, z), p.lo, p.hi) * len(section(p.face, z), q.lo, q.hi) * dz;
+    }
+  }
+  return v;
+}
+
+test("the old 110 degree, 2 in pair is refused: its two flanges filled the same corner", () => {
+  const plate = { w: 12, h: 6 }, fl = [lip("bottom", { angle: 110 }), lip("right", { angle: 110 })];
+  const said = attempt(sixteen, plate, fl);
+  assert.equal(said, 'The bottom flange at 110 degrees and the right flange at 110 degrees lean back into each other at their corner: stop the bottom flange at least 0.7403 in short at its "to" end, or make one of them 90 degrees or less, or lower.');
+  assert.equal(typeof attempt(sixteen, plate, [{ ...fl[0]!, to: 0.7403 }, fl[1]!]), "object");
+  // The old result, built by hand: a relief circle one inside radius and thickness round, where the neutral lines cross.
+  const [p, q] = fl.map((f) => sheetGeom(sixteen, plate, [f]).flanges[0]!) as [SheetGeom["flanges"][number], SheetGeom["flanges"][number]];
+  const r = sixteen.inside_r + sixteen.t, chord = Math.sqrt(r * r - p.d * p.d);
+  const old: SheetGeom = { row: sixteen, plate, flanges: [{ ...p, b: plate.w - q.d - chord }, { ...q, a: p.d + chord }], corners: [{ after: "bottom", cs: p.d, cn: -q.d, r }] };
+  const shared = sharedSteel(old);
+  assert.ok(Math.abs(shared - SHARED_110) < 0.0005, `the old corner shared ${shared} cubic inches`);
+});
+
+test("an old design that is now refused still opens and saves, unaltered, and says what to change", async () => {
+  const flange = (name: string, edge: Edge): DrawnStep => ({ kind: "flange", name, plate: "Tray", edge, height: 2, angle: 110, way: "up" });
+  const drawn: DrawnStep[] = [{ kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0], w: 12, h: 6 }, flange("Lip A", "bottom"), flange("Lip B", "right")];
+  const design: Design = { schema: SCHEMA, customer: "Shop Stock", job: "Corners", item: "Tray", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn };
+  assert.deepEqual(checkKept(structuredClone(design)), design);
+  const steps = stepList(design);
+  assert.deepEqual(steps.map((x) => x.state), ["built", "built", "broken"]);
+  const x = /stop the bottom flange at least ([\d.]+) in short at its "to" end/.exec(steps[2]!.why!)![1]!;
+  assert.deepEqual(stepList({ ...design, drawn: [drawn[0]!, { ...drawn[1]!, to: Number(x) } as DrawnStep, drawn[2]!] }).map((s) => s.state), ["built", "built", "built"]);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-corners-")), was = { data: process.env.IVALDI_DATA, backup: process.env.IVALDI_BACKUP };
+  process.env.IVALDI_DATA = dir; process.env.IVALDI_BACKUP = "off";
+  try {
+    const file = path.join(dir, "tray.json"), text = JSON.stringify(design);
+    fs.writeFileSync(file, text);
+    const saved = await run(["plate", file, "add", "Spare", "stock=sheet 16ga", "w=4", "h=4", "at=20,0,0", "--by", "Test", "--why", "Corner check"]);
+    assert.equal(saved.json.ok, true, saved.text);
+    const after = JSON.parse(fs.readFileSync(saved.json.file as string, "utf8")) as Design;
+    assert.deepEqual(after.drawn!.slice(0, 3), drawn);
+    assert.equal(fs.readFileSync(file, "utf8"), text);
+  } finally {
+    for (const [k, v] of [["IVALDI_DATA", was.data], ["IVALDI_BACKUP", was.backup]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
