@@ -114,12 +114,18 @@ function steelLines(linear: LinearPart[]): SteelLine[] {
 /** To 1e-5 in: far under any size the shop draws (1/64 is 0.0156) and far over float noise. */
 const r5 = (x: number) => String(Math.round(x * 1e5) / 1e5);
 
+/** A sheet part's holes and slots, to 1e-5 in: the same size with them in other places is another part, laser or mesh. */
+function cutouts(p: SheetPart): string {
+  const holes = p.holes.map((o) => [o.x, o.y, o.d].map(r5).join(",")).sort().join(";");
+  return `${holes}|${(p.slots ?? []).map((o) => [o.x, o.y, o.w, o.h, o.r].map(r5).join(",")).sort().join(";")}`;
+}
+
 function rest(parts: Part[]): Pick<CutList, "laser" | "mesh" | "wood" | "drawerBoxes" | "hardware"> {
   const handCut = (p: SheetPart) => { const s = stock(p.stock); return s.kind === "sheet" && s.handCut === true; };
   const mesh = new Map<string, MeshLine>();
   for (const p of parts.filter((x): x is SheetPart => x.shape === "sheet" && handCut(x))) {
     const s = stock(p.stock);
-    const key = [s.id, toSixteenths(p.w), toSixteenths(p.h), alike(p)].join("|");
+    const key = [s.id, toSixteenths(p.w), toSixteenths(p.h), cutouts(p), alike(p)].join("|");
     const line = mesh.get(key);
     if (line) { line.qty++; line.ids.push(p.id); named(line, p); }
     else mesh.set(key, { ids: [p.id], qty: 1, sheet: s.label, w: p.w, h: p.h, sizeText: `${fractionWithDecimal(p.w)} x ${fractionWithDecimal(p.h)}`, where: p.where });
@@ -134,9 +140,7 @@ function rest(parts: Part[]): Pick<CutList, "laser" | "mesh" | "wood" | "drawerB
     const s = stock(p.stock);
     // One line per laser part: sizes and holes to 1e-5 in, as the laser pack groups its files, so float noise
     // (15.01875 and 15.018749999999997) is one part, and the same size with its holes in other places is two.
-    const holes = p.holes.map((o) => [o.x, o.y, o.d].map(r5).join(",")).sort().join(";");
-    const slots = (p.slots ?? []).map((o) => [o.x, o.y, o.w, o.h, o.r].map(r5).join(",")).sort().join(";");
-    const key = [s.id, r5(p.w), r5(p.h), holes, slots, alike(p)].join("|");
+    const key = [s.id, r5(p.w), r5(p.h), cutouts(p), alike(p)].join("|");
     const line = laser.get(key);
     if (line) { line.qty++; line.ids.push(p.id); named(line, p); }
     else laser.set(key, { ids: [p.id], qty: 1, material: s.label, w: p.w, h: p.h, sizeText: `${fractionWithDecimal(p.w)} x ${fractionWithDecimal(p.h)}`, holes: p.holes.length, where: p.where });

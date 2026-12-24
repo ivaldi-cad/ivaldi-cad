@@ -30,3 +30,13 @@ test("E19: two alike bent plates are one line of 2 with both names", () => {
   const cl = cutList(buildDesign({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn } as unknown as Design).parts);
   assert.deepEqual(cl.laser.map((l) => [l.qty, l.where]), [[2, "Tray A, Tray B (bent)"]]);
 });
+
+test("E19: mesh plates with a hole or a slot, or with it in another place, are not the plain plate's line", () => {
+  const mesh = (name: string, x: number, more = {}) => ({ kind: "plate", name, stock: "mesh #9 1/8", plane: "front", at: [x, 0, 0], w: 8, h: 4, ...more });
+  const hole = (x: number) => ({ holes: [{ x, y: 2, d: 0.5 }] }), slot = (x: number) => ({ slots: [{ x, y: 2, w: 2, h: 0.5, r: 0.25 }] });
+  const drawn = [
+    mesh("Plain", 0), mesh("Holed", 10, hole(2)), mesh("Holed over", 20, hole(6)), mesh("Slotted", 30, slot(2)), mesh("Slotted over", 40, slot(6)), mesh("Holed again", 50, hole(2)),
+  ];
+  const cl = cutList(buildDesign({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn } as unknown as Design).parts);
+  assert.deepEqual(cl.mesh.map((l) => [l.qty, l.where]), [[1, "Plain"], [2, "Holed, Holed again"], [1, "Holed over"], [1, "Slotted"], [1, "Slotted over"]]);
+});
