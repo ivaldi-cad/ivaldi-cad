@@ -152,7 +152,7 @@ function written(loop: Loop, ccw: boolean): Seg[] {
 
 /**
  * The sketch's edges that are not construction, in item order, with every hair closed (step 2.38, E39): two loose ends nearer than HAIR are one point, and
- * a line or an arc shorter than that is left out, its two ends one point. The point is where an arc has it, so the arc stays as drawn; where two arcs
+ * a line or an arc shorter than that is left out, its two ends one point, as long as no end moves by more than HAIR in all. The point is where an arc has it, so the arc stays as drawn; where two arcs
  * meet, the second gets its centre put back as far from the one end as from the other. A sketch with no hair in it comes out just as drawn.
  */
 function edgesOf(s: DrawnSketch): { edges: Edge[]; points: DrawnSketch["points"] } {
@@ -160,14 +160,22 @@ function edgesOf(s: DrawnSketch): { edges: Edge[]; points: DrawnSketch["points"]
   const near = (p: string, q: string) => dist(s.points[p]!, s.points[q]!) < HAIR;
   const drawn = Object.entries(s.items).filter(([, it]) => !it.construction);
   const onArc = new Set(drawn.flatMap(([, it]) => ("arc" in it ? it.arc.slice(1) : [])));
-  const join = (p: string, q: string) => { const [a, b] = [of(p), of(q)]; if (a !== b) { if (onArc.has(b) && !onArc.has(a)) one.set(a, b); else one.set(b, a); } };
+  /** What is one point with each. */
+  const same = new Map(Object.keys(s.points).map((p) => [p, [p]]));
+  /** Makes p and q one point; not when that takes an end farther than a hair from where it was drawn, as many short lines in a row would. */
+  const join = (p: string, q: string): boolean => {
+    const [a, b] = [of(p), of(q)], [stay, go] = onArc.has(b) && !onArc.has(a) ? [b, a] : [a, b];
+    if (stay === go) return true;
+    if (!same.get(go)!.every((x) => near(x, stay))) return false;
+    one.set(go, stay);
+    same.get(stay)!.push(...same.get(go)!);
+    return true;
+  };
   const arcOf = (it: { arc: [string, string, string] }) => { const c = s.points[it.arc[0]]!, a = s.points[it.arc[1]]!, b = s.points[it.arc[2]]!; return { a, b, c, sw: sweep({ kind: "arc", a, b, c, ccw: true }) }; };
   const kept = drawn.filter(([, it]) => {
     if ("circle" in it) return true;
     const [p, q] = "line" in it ? it.line : [it.arc[1], it.arc[2]];
-    if (!near(p, q) || ("arc" in it && arcOf(it).sw > Math.PI)) return true;
-    join(p, q);
-    return false;
+    return !near(p, q) || ("arc" in it && arcOf(it).sw > Math.PI) || !join(p, q);
   });
   const ends = kept.flatMap(([, it]) => ("line" in it ? it.line : "arc" in it ? it.arc.slice(1) : []).map(of));
   const loose = new Set(ends.filter((p) => ends.indexOf(p) === ends.lastIndexOf(p)));

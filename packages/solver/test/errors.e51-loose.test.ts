@@ -63,6 +63,9 @@ test("E51: links folded flat that can part two ways are loose", async () => {
 
 // From the review of step 2.38: what is free was called held. A thing is held only when the locks prove it.
 
+/** Numbers from -1/2 to 1/2, the same ones every time. */
+const dice = () => { let seed = 238; return () => (seed = (seed * 48271) % 2147483647) / 2147483647 - 0.5; };
+
 /** A line `long` in long, level only as its length is its reach, with an arc of radius r standing on its end. */
 const lineAndArc = (long: number, r: number, ...more: SketchLock[]) => sketch({ p1: [0, 0], p2: [long, 0], p3: [long, r], p4: [long, 2 * r] }, { l1: { line: ["p1", "p2"] }, a1: { arc: ["p3", "p2", "p4"] } },
   { across: ["p1", "p2"], value: long }, { size: "l1", value: long }, { distance: ["p3", "l1"], value: r }, { tangent: ["l1", "a1"] }, { distance: ["p3", "p1"], value: Math.hypot(long, r) }, ...more);
@@ -93,8 +96,7 @@ test("E51: in a slot with three points fixed, the two that can only swing up tog
 });
 
 test("E51: a 4 x 2 rectangle with its height free is loose, drawn 300 ways out of true or squashed to next to nothing", async () => {
-  let seed = 238; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647 - 0.5;
-  const s = (high: number, by: number) => sketch({ p1: [by * rnd(), 2 - high + by * rnd()], p2: [4 + by * rnd(), 2 - high + by * rnd()], p3: [4, 2], p4: [0, 2] }, { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, l3: { line: ["p3", "p4"] }, l4: { line: ["p4", "p1"] } },
+  const rnd = dice(), s = (high: number, by: number) => sketch({ p1: [by * rnd(), 2 - high + by * rnd()], p2: [4 + by * rnd(), 2 - high + by * rnd()], p3: [4, 2], p4: [0, 2] }, { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, l3: { line: ["p3", "p4"] }, l4: { line: ["p4", "p1"] } },
     { fixed: "p3" }, { fixed: "p4" }, { parallel: ["l1", "l3"] }, { parallel: ["l2", "l4"] }, { equal: ["l2", "l4"] }, { square: ["l3", "l4"] });
   let held = 0;
   for (let i = 0; i < 300; i++) if ((await looseIn(s(2, 0.4))).join() !== "p1,p2") held++;
@@ -108,6 +110,19 @@ test("E51: links that hang on each other's swing all move, though the last moves
   for (const long of [1, 8, 40, 240]) assert.deepEqual(await looseIn(sketch({ p1: [0, 0], p2: [0, long], p3: [3, long], p4: [3 + long, long], p5: [3 + long, long + 3], p6: [3 + long, 2 * long + 3] },
     { l1: { line: ["p1", "p2"] }, l2: { line: ["p3", "p4"] }, l3: { line: ["p5", "p6"] } }, { fixed: "p1" }, { fixed: "p3" }, { fixed: "p5" }, { size: "l1", value: long }, { size: "l2", value: long }, { size: "l3", value: long },
     { up: ["p2", "p4"], value: 0 }, { across: ["p4", "p6"], value: 0 })), ["p2", "p4", "p6"], `${long} long`);
+});
+
+test("E51: a point that slides on a line is loose where the solver stops a little short of the place that line only just reaches", async () => {
+  const rnd = dice(), near = (x: number, y: number): [number, number] => [x + 0.1 * rnd(), y + 0.1 * rnd()];
+  // p3 turns about p4 on 1 in, and p6 is on that line and level with p4. p3 stays 1 in off the line p6 p7, so it is level with p4 too. p9, on that line and level with p4, slides.
+  const level = () => sketch({ p3: near(1, 1), p4: [0, 1], p6: near(0, 1), p7: [0, 5], p9: near(2, 1) }, { l1: { line: ["p4", "p3"] }, l3: { line: ["p6", "p7"] } },
+    { fixed: "p4" }, { fixed: "p7" }, { up: ["p6", "p7"], value: 4 }, { on: ["p6", "l1"] }, { size: "l1", value: 1 }, { distance: ["p3", "l3"], value: 1 }, { up: ["p4", "p9"], value: 0 }, { on: ["p9", "l1"] });
+  // l1 stays 1 in off p6, so it is level, and p2 on it 2 in from p4 is right under p4. p8, on the line p2 p4 and right over p4, slides.
+  const plumb = () => sketch({ p1: [0, 0], p2: near(4, 0), p4: [4, 2], p6: [0, 1], p8: near(4, 5) }, { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p4"] } },
+    { fixed: "p1" }, { fixed: "p4" }, { fixed: "p6" }, { distance: ["p6", "l1"], value: 1 }, { distance: ["p2", "p4"], value: 2 }, { across: ["p4", "p8"], value: 0 }, { on: ["p8", "l2"] });
+  const held = { p9: 0, p8: 0 };
+  for (let i = 0; i < 50; i++) { if (!(await looseIn(level())).includes("p9")) held.p9++; if (!(await looseIn(plumb())).includes("p8")) held.p8++; }
+  assert.deepEqual(held, { p9: 0, p8: 0 }, "called held, of 50 each");
 });
 
 test("E51: an arc that runs on from a fixed line has its centre held square to the line's end", async () => {

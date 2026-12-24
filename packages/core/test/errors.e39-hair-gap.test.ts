@@ -36,6 +36,8 @@ test("E39: a hair between a line and an arc, or between two arcs, is closed on t
   closed(sketch({ p1: [0, 0], p2: [1, 0], p3: [-1, 0], p4: [-1, h], p5: [1 + h, 0] }, { l1: { line: ["p4", "p5"] }, a1: { arc: ["p1", "p2", "p3"] } }), 2, Math.PI / 2);
   // A round of two half arcs that miss each other at both ends, one of them past the other's circle.
   closed(sketch({ p1: [0, 0], p2: [1, 0], p3: [-1, 0], p4: [0, h], p5: [-1 - h, h], p6: [1 + h, h] }, { a1: { arc: ["p1", "p2", "p3"] }, a2: { arc: ["p4", "p5", "p6"] } }), 2, Math.PI);
+  // The same with the second one drawn a hair to the right: its centre goes back to the middle of the ends it now has.
+  closed(sketch({ p1: [0, 0], p2: [1, 0], p3: [-1, 0], p4: [h, 0], p5: [-1 + h, 0], p6: [1 + h, 0] }, { a1: { arc: ["p1", "p2", "p3"] }, a2: { arc: ["p4", "p5", "p6"] } }), 2, Math.PI);
   // One arc all but the whole way round is a round plate, or a round hole.
   const ring = { p1: [0, 0], p2: [1, 0], p3: [1, -h] } as DrawnSketch["points"];
   closed(sketch(ring, { a1: { arc: ["p1", "p2", "p3"] } }), 2, Math.PI);
@@ -46,6 +48,18 @@ test("E39: a hair between a line and an arc, or between two arcs, is closed on t
 test("E39: a line shorter than a hair is no edge", () => {
   const s = open(0.0000005);
   closed({ ...s, items: { ...s.items, l5: { line: ["p5", "p1"] } } }, 4, 8);
+});
+
+test("E39: a thousand lines shorter than a hair move no corner by more than a hair, or are refused", () => {
+  // Up the left side to 0.0009 in short of the corner, then on in 1,000 lines of 0.0000009 in.
+  const s = open(0.0009); let last = "p5";
+  for (let i = 1; i <= 1000; i++) { const id = i === 1000 ? "p1" : `q${i}`; if (i < 1000) s.points[id] = [0, 0.0009 - i * 9e-7]; s.items[`t${i}`] = { line: [last, id] }; last = id; }
+  const { outer } = profileOf(s).outline, corner = Math.min(...outer.map((g) => Math.hypot(...g.a)));
+  assert.ok(corner < 1e-6, `the corner at 0, 0 is ${corner} in off`);
+  assert.ok(Math.abs(loopArea(outer) - 8) < 1e-6, `area ${loopArea(outer)}`);
+  // Every end the shape has now was drawn within a hair of there.
+  const drawn = Object.values(s.points);
+  for (const g of outer) assert.ok(drawn.some((p) => Math.hypot(p[0] - g.a[0], p[1] - g.a[1]) < 1e-6), `${g.a}`);
 });
 
 test("E39: a real gap of 0.01 in, or of a hair and a bit, is refused by the names of its two ends", () => {
