@@ -2,8 +2,8 @@
 // one, the lowest and a tall one; row E09 of the error list for this bed. platform-bed-changes.test.ts has E16 and E17.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { cutList, drawnName, fraction } from "@gerarden-cad/core";
-import { BEDS, design, make, platesOf, sizes, sizesOn, wanted, type Bed, type Made } from "./platform-bed-helpers.ts";
+import { cutList, drawnName, fraction, fractionWithDecimal } from "@gerarden-cad/core";
+import { BEDS, boxes, design, make, platesOf, sizes, sizesOn, wanted, type Bed, type Made } from "./platform-bed-helpers.ts";
 
 const made = new Map<Bed, Made>();
 for (const k of Object.keys(BEDS) as Bed[]) made.set(k, await make(design(BEDS[k])));
@@ -96,5 +96,20 @@ test("the tapped holes a note places are the parts' own: they meet the holes of 
     const side = platesOf(m.parts).find((p) => /Side Rail/.test(p.laser))!, z = m.parts.find((p) => p.role === "side-plate.L.head") as typeof side;
     const up = [...new Set(side.holes.map((h) => +(z.place.o[2] + h.y).toFixed(4)))].sort((p, q) => p - q);
     for (const b of [1, 2]) assert.ok(m.said[b]!.some((n) => n.includes(`${up.map((x) => `${fraction(x)}"`).join(" and ")} off the floor`)), `${name}: ${up} in ${m.said[b]}`);
+  }
+});
+
+test("each plate's callouts and the slat note are the parts' own: hole count and size, corner and notch radius, room and step between slats", () => {
+  // The king by hand: the side plate has 4 holes of 5/16 and 1/4 corners, the spine plate 2; its slats are 2.5458 apart.
+  assert.deepEqual(king.sheets[4]!.leaders!.map((l) => l.text).sort(), ["2 x \u00d85/16", "4 x \u00d85/16", "R 1/4 TYP", "R 1/4 TYP"]);
+  assert.ok(king.said[4]!.includes("The half round notches, R 1/16, are where the tube's edges go."), king.said[4]!.join("\n"));
+  assert.ok(king.said[0]!.includes("Slats evenly spaced: 2-9/16 [2.5458] between two, 5-9/16 [5.5458] from one's edge to the next one's."), king.said[0]!.join("\n"));
+  for (const [name, m] of made) {
+    const plates = platesOf(m.parts);
+    assert.deepEqual(m.sheets[4]!.leaders!.map((l) => l.text).sort(), plates.flatMap((p) => [...(p.r ? [`R ${fraction(p.r)} TYP`] : []), ...(p.holes.length ? [`${p.holes.length} x \u00d8${fraction(p.holes[0]!.d)}`] : [])]).sort(), name);
+    for (const r of new Set(plates.flatMap((p) => p.notches.map((n) => fraction(n.r))))) assert.ok(m.said[4]!.some((n) => n.includes(`notches, R ${r},`)), `${name}: notch ${r}`);
+    const slats = boxes(m.parts, "slat.").map((b) => [b[2], b[3]] as const).sort((p, q) => p[0] - q[0]);
+    const note = [slats[1]![0] - slats[0]![1], slats[1]![0] - slats[0]![0]].map(fractionWithDecimal);
+    assert.ok(m.said[0]!.includes(`Slats evenly spaced: ${note[0]} between two, ${note[1]} from one's edge to the next one's.`), `${name}: ${note} in ${m.said[0]}`);
   }
 });
