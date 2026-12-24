@@ -10,7 +10,7 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 
 - **Shape:** goal, then stage (Alpha, Beta, Final), then milestone, then step, then jobs. A job is about one small pull request. The **Steps** line of a milestone is their order; step 2.8b is `docs/steps/2.8b.md`.
 - **Detail stops where guessing starts.** Alpha and the first beta are broken into jobs. The rest of the Beta stops at steps with proof. The Final stops at steps with proof and open questions; it is broken down when we get near.
-- **States in a step file:** `done`, `in progress`, `to do`, `needs Dave`, `parked`, `cut`. The page works out the rest: a `to do` step is **in progress** when an open pull request names it, **ready** when everything it waits for is done, **needs Dave** when only his answer is missing, and **waiting** otherwise.
+- **States in a step file:** `done`, `in progress`, `to do`, `needs Dave`, `parked`, `aspirational`, `cut`. Aspirational is a goal kept in sight: no date, nobody builds it, it is left out of the counts and nothing may wait for it. The page works out the rest: a `to do` step is **in progress** when an open pull request names it, **ready** when everything it waits for is done, **needs Dave** when only his answer is missing, and **waiting** otherwise.
 - **Sizes are rough:** small is one change, medium a few, large many. There are no dates, because they would be guesses.
 - **A step keeps its number when it moves.** Numbers do not show the order; the lanes do.
 
@@ -46,7 +46,7 @@ Up to four builders at once, one per lane, and only on ready work. Steps in a la
 | --- | --- | --- |
 | Solids | 2.8a, 2.2, 2.8b, 2.8c, 2.8d, 2.8, 5.3, 2.9g, 2.13, 2.15, 2.4a, 3.1a, 2.3a, 2.7a, 2.3, 2.4, 2.7, 3.1, 3.2, 4.10, 4.12, 4.11, 4.15 | a builder |
 | Pilot | P2, P3, P4, P5, P6, P7 | a builder |
-| Commands | 2.18, 2.19, 2.20, GP3, 2.10, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
+| Commands | GP3a, 2.18, 2.19, 2.20, GP3, 2.10, 2.8e, AI1, AI3, K1, 2.9h, 2.11, 2.12 | a builder |
 | Engine | 2.14, 4.1, 2.9f, 4.6, L1, L2, 4.8 | a builder |
 | Screen | S3, 2.16, K2, S4, L3, 2.9b, 2.9c, 2.9d, 2.9e, 2.9, 4.14, 4.9, 4.16, 4.13, AI4, S5, S6, S7 | a builder, after S2 |
 | Design | S1, P1, S2, 2.17, M0, K3 | Ivaldi Designer, light work beside the builders |
@@ -268,7 +268,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone GP: Go private
 
-**Steps:** GP1, GP2, GP3, GP4, GP5, GP6, GP7
+**Steps:** GP1, GP2, GP3a, GP3, GP4, GP5, GP6, GP7
 
 **Goal:** The heavy testing is done while test machines are free, then the code becomes private, on Dave's word.
 
@@ -294,7 +294,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 - [ ] Every kind of error in `docs/errors/` that a tool here could have has a passing test, or Dave has accepted the gap
 - [ ] A person cuts a part on each supported kind of machine from Ivaldi alone
-- [ ] Every Final job in `docs/fusion-parity.md` can be done in Ivaldi, with a test, at one price and with no paid extra
+- [ ] Every Final job in `docs/fusion-parity.md`, the aspirational ones aside, can be done in Ivaldi, with a test, at one price and with no paid extra
 - [ ] Our bed site quotes and builds a real order with no cost shown in a browser
 - [ ] A second real shop does a job on its own rules without our help
 
@@ -434,7 +434,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ### Milestone 19: Scripts and add-ins
 
-**Steps:** 19.1, 19.2, 19.3, 19.4
+**Steps:** 19.1, 19.2, 19.3
 
 **Goal:** Anyone can teach Ivaldi a new trick, and share it.
 
@@ -538,6 +538,21 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 - [ ] A second real shop does a job on its own rules without our help
 - [ ] One company can never see another's designs, by test
 
+### Milestone 20: Electronics (aspirational)
+
+**Steps:** 19.4
+
+**Goal:** You design the circuit board and the box around it in one program.
+
+**Exit gate:**
+
+- [ ] None yet. It is written when Dave asks for it, and it never holds up the Final or any other step
+
+**Notes:**
+
+- Look first at KiCad: a full, free board program whose file formats are published. Its program is GPL, so none of its code goes inside Ivaldi; reading and writing its files with our own code, or running it beside us, is the way in. Its part libraries are CC BY-SA 4.0, so anything made from them is shared on the same terms (kicad.org, read 24 Dec 2026).
+- Also worth a look, both MIT: tscircuit (boards from code) and tracespace (shows board files; on hold by its maker). Not checked yet: the terms for the Gerber format board makers use, and any circuit simulator.
+
 # Reference
 
 Background for the tree above. Nothing here sets the order.
@@ -549,7 +564,7 @@ Background for the tree above. Nothing here sets the order.
 
 - **Everything Fusion does, at one price:** make, render, animate, manage, simulate, mesh, print, inspect, generative design, plastic, multi axis, metal printing, and scripts. No paid extras (Dave, 24 Dec 2026). The jobs are in `docs/fusion-parity.md`.
 
-**Left out on purpose:** copying Autodesk's names, icons or artwork (its workflow and layout are followed), and the few jobs marked not needed in `docs/fusion-parity.md`, each with its reason. Electronics, Mac and our own trained AI model are parked, with the reason, in the tree (19.4, 9.10, AI9).
+**Left out on purpose:** copying Autodesk's names, icons or artwork (its workflow and layout are followed), and the few jobs marked not needed in `docs/fusion-parity.md`, each with its reason. Mac and our own trained AI model are parked, with the reason, in the tree (9.10, AI9). Electronics is in, but aspirational (19.4).
 
 ## The four products
 

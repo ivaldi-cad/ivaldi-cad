@@ -56,8 +56,8 @@ test("a step to do is in progress, ready, waiting, or needs Dave", () => {
   assert.deepEqual(stepsOf(plan).map((s) => now(s, {})), ["in progress", "in progress"]);
 });
 
-test("progress is done of total, without cut steps, and what was added and finished in the last seven days", () => {
-  const s = [{ state: "done", added: "2026-12-01", finished: "2026-12-18" }, { state: "done", added: "2026-12-01", finished: "2026-12-17" }, { state: "to do", added: "2026-12-24" }, { state: "cut", added: "2026-12-01" }];
+test("progress is done of total, without cut or aspirational steps, and what was added and finished in the last seven days", () => {
+  const s = [{ state: "done", added: "2026-12-01", finished: "2026-12-18" }, { state: "done", added: "2026-12-01", finished: "2026-12-17" }, { state: "to do", added: "2026-12-24" }, { state: "cut", added: "2026-12-01" }, { state: "aspirational", added: "2026-12-24" }];
   assert.deepEqual(progress(s, "2026-12-24"), { done: 2, total: 3, added: 1, finished: 1 });
 });
 

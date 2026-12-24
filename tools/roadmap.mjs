@@ -11,7 +11,7 @@ import { NO_LIGATURES } from "./fonts.mjs";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const FONTS = path.join(ROOT, "tools", "fonts");
 const REPO = "ivaldi-cad/ivaldi-cad";
-export const STATES = ["done", "in progress", "to do", "needs Dave", "parked", "cut"];
+export const STATES = ["done", "in progress", "to do", "needs Dave", "parked", "aspirational", "cut"];
 const FIELDS = { State: "state", Parent: "parent", Added: "added", "When done": "gives", Proof: "proof", Size: "size", "Waits for": "waits", Lane: "lane", Files: "files", Builds: "builds", Checks: "checks", From: "from" };
 const EXTRA = { Finished: "finished", "Test heavy": "heavy" };
 
@@ -102,22 +102,22 @@ export function markOpen(plan, prs) {
   return stray;
 }
 
-/** Done, total (cut steps left out) and added in the last 7 days. day is today as YYYY-MM-DD. The page uses this same function. */
+/** Done, total (cut and aspirational steps left out) and added in the last 7 days. day is today as YYYY-MM-DD. The page uses this same function. */
 export function progress(steps, day) {
-  const week = new Date(Date.parse(day) - 6 * 864e5).toISOString().slice(0, 10), live = steps.filter((s) => s.state !== "cut");
-  return { done: live.filter((s) => s.state === "done").length, total: live.length, added: steps.filter((s) => s.added >= week).length, finished: steps.filter((s) => s.finished >= week).length };
+  const week = new Date(Date.parse(day) - 6 * 864e5).toISOString().slice(0, 10), live = steps.filter((s) => s.state !== "cut" && s.state !== "aspirational");
+  return { done: live.filter((s) => s.state === "done").length, total: live.length, added: steps.filter((s) => s.state !== "aspirational" && s.added >= week).length, finished: steps.filter((s) => s.finished >= week).length };
 }
 
 /** The jobs in docs/fusion-parity.md, counted by the stage of the step that brings each. Throws on a row that names no real step. */
 export function countJobs(text, plan) {
-  const count = { today: 0, ...Object.fromEntries(plan.stages.map((s) => [s.name, 0])), parked: 0, "not needed": 0 };
+  const count = { today: 0, ...Object.fromEntries(plan.stages.map((s) => [s.name, 0])), parked: 0, aspirational: 0, "not needed": 0 };
   const at = Object.fromEntries(plan.stages.flatMap((s) => s.milestones.flatMap((m) => m.steps.map((t) => [t.n, { ...t, stage: s.name }]))));
   for (const [, job, where] of text.matchAll(/^\| (.+?) \| .+ \| (.+?) \|$/gm)) {
     if (job === "Job" || job === "---") continue;
     if (where === "today") count.today++;
     else if (/^not needed: \S/.test(where)) count["not needed"]++;
     else if (!at[where] || at[where].state === "cut") throw new Error(`docs/fusion-parity.md: "${job}" waits for ${where}, which is not a step`);
-    else count[at[where].state === "parked" ? "parked" : at[where].stage]++;
+    else count[["parked", "aspirational"].includes(at[where].state) ? at[where].state : at[where].stage]++;
   }
   return count;
 }
@@ -188,6 +188,7 @@ export function problems(plan) {
     if (s.heavy && s.heavy !== "do while public") out.push(`${s.n}: Test heavy says "do while public" or is left out`);
     if (s.state === "done" && s.jobs.some((j) => !j.done)) out.push(`${s.n}: done, with a job still open`);
     for (const w of s.waits ?? []) if (!w.includes(":") && !by[w]) out.push(`${s.n} waits for ${w}, which is not a step`);
+    for (const w of s.waits ?? []) if (by[w]?.state === "aspirational" && s.state !== "aspirational") out.push(`${s.n} waits for ${w}, which is aspirational and never holds anything up`);
     if (s.state === "in progress") for (const w of s.waits ?? []) if (by[w] && by[w].state !== "done") out.push(`${s.n} is in progress but ${w} is not done`);
   }
   if (out.length) return out;

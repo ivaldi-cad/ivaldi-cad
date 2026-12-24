@@ -264,7 +264,7 @@ Not counted above.
 
 ## Electronics
 
-Fusion has an electronics area too. Dave did not name it, so it is not planned: step 19.4 is parked, and says a board file would open and show, no more. His to overrule.
+Fusion has an electronics area too. Dave, 24 Dec 2026: "I'm gonna say in but aspirational." It is step 19.4: a goal kept in sight, with no date and no jobs yet. Its tools are not counted one by one here.
 
 ## What is not certain
 
