@@ -398,13 +398,14 @@ test("a frame from a sketch: a 25-1/2 x 36 rectangle gives the bar's door frame,
     assert.deepEqual([r(o.place.o), r(o.place.x), r(o.place.y)], [r(t.place.o), r(t.place.x), r(t.place.y)], `${pos} frame`);
     assert.ok(Math.abs(weight(o) - weight(t)) < 1e-9, `${pos} weight`);
   }
-  const lines = cutList(ours).steel.map((l) => `${l.qty} x ${l.cut} ${l.lengthText}`).sort();
-  assert.deepEqual(lines, ["1 x 45/45 25-1/2", "1 x 45/45 25-1/2", "1 x 45/45 36", "1 x 45/45 36"]);
+  // Each pair of alike rails is one line of 2 with both names (step 2.21, E19), as the template's own frame lists them.
+  const lines = cutList(ours).steel.map((l) => `${l.qty} x ${l.cut} ${l.lengthText} ${l.where}`).sort();
+  assert.deepEqual(lines, ["2 x 45/45 25-1/2 Door Bottom, Door Top", "2 x 45/45 36 Door Left, Door Right"]);
   // The same on the top and the side; a frame too small, or not of tube, is refused.
   for (const plane of ["top", "side"] as const) {
     const ms = rectFrame({ name: "F", stock: "tube 1x1 16ga", plane, at: [0, 0, 0], w: 20, h: 10 });
     const ps = buildDesign({ ...withPlates(...ms), template: "blank@1", params: {}, overrides: [] }).parts;
-    assert.deepEqual(cutList(ps).steel.map((l) => `${l.cut} ${l.lengthText}`).sort(), ["45/45 10", "45/45 20"].map((x) => [x, x]).flat().sort());
+    assert.deepEqual(cutList(ps).steel.map((l) => `${l.qty} x ${l.cut} ${l.lengthText}`).sort(), ["2 x 45/45 10", "2 x 45/45 20"]);
   }
   assert.throws(() => rectFrame({ name: "F", stock: "tube 1x1 16ga", plane: "front", at: [0, 0, 0], w: 2, h: 10 }), /too small for 1x1 tube mitred at the corners/);
   assert.throws(() => rectFrame({ name: "F", stock: "angle 1x1x1/8", plane: "front", at: [0, 0, 0], w: 20, h: 10 }), /a frame is drawn in tube/);
