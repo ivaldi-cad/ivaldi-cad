@@ -341,8 +341,8 @@ test("Part of E48: the overall sizes drawn on the view are marked while they are
 
 test("Part of E48: while only the modelled solids are being worked out, the checks and the weight stay marked", async () => {
   const who = await person(), p = await open(who);
-  await openFile(p, "Solid behind", [...block("Block", 4, 4, 1), plate("Lone", [10, 0, 0.1196], 4, 4)]);
-  await done(p, 3);
+  await openFile(p, "Solid behind", [...block("Block", 4, 4, 1), plate("Stay", [5, 0, 0.1196], 4, 4), plate("Lone", [10, 0, 0.1196], 4, 4)]);
+  await done(p, 4);
   await use(p, "cutlist");
   await p.locator(".tabrow button").getByText("Checks", { exact: true }).click();
   let go = () => {};
@@ -355,7 +355,7 @@ test("Part of E48: while only the modelled solids are being worked out, the chec
     assert.equal(await pane(p, "tree").locator(".sum").getAttribute("aria-busy"), "true", "the weight");
     await pane(p, "panel").locator('.counted[aria-busy="true"] .line', { hasText: "No two parts overlap" }).waitFor({ timeout: 2000 });
     go();
-    await done(p, 2);
+    await done(p, 3);
     assert.equal(await p.locator('.app.next [aria-busy="true"]').count(), 0);
   } finally { go(); await who.close(); }
 });
