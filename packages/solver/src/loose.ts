@@ -275,7 +275,7 @@ export function whatMoves(s: DrawnSketch): { dof: number; loose: string[] } {
       if (!rest.length) { for (const u of p.us) moves.add(u); dof += t.n - hold.length; continue; }
       const gone = new Set<number>(); let ways = 0;
       /** Off by d along itself: held there, so that the way back to where it stood is shut. */
-      const shut = (d: Float64Array, by: number): Kept => { const f = (y: X) => sum(t.n, (j) => d[j]! * y[p.us[j]!]!); return { on: p.us, f, was: f(x) + by, big: 1 }; };
+      const shut = (d: Float64Array, by: number): Kept => { const f = (y: X) => sum(t.n, (j) => d[j]! * y[p.us[j]!]!); const goal = f(x) + by; return { on: p.us, f, goal, was: goal, big: 1 }; };
       for (let i = 0; i < STARTS; i++) {
         const d = any(t, stand), size = longest(d), long = Math.hypot(...d);
         back(p.us);
