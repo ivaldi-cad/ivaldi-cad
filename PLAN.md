@@ -8,13 +8,49 @@ Updated 24 Dec 2026. **This page sets the order of work to finished software.** 
 
 **Finished:** a shop designs any furniture or sheet metal part in Ivaldi, checks it against its own rules, and sends it to the floor with no other CAD program.
 
-- **Desktop** (Windows and Linux): the full program, works offline. Every sketch, solid, surface, sheet metal and assembly tool in `docs/fusion-parity.md`.
-- **Browser:** a light edition for templates, plates, members, bends, checks and shop files. Tablet shop view and phone viewer.
-- **Headless:** the same engine by command, Claude connector and hosted service, behind our websites.
+- **One engine, four products:** the desktop flagship, the light browser version, headless, and the furniture websites built on headless. Each has its own section below.
 - **House strengths:** furniture templates, live rule checks in plain words, and drawings, cut lists, laser files, STEP, GLB, renders and quotes straight from the model.
 - **Ready for others:** accounts, private designs, help, and each shop's own rule set.
 
 **Left out on purpose:** plastic part tools, electronics, animation, generative design, and copying Fusion's look. Mac waits until we sell. **After finished:** machine toolpaths (CAM), stress checks and our own AI model.
+
+## One engine, four products (Dave, 24 Dec 2026)
+
+Everything runs on the same engine, so every product makes the same part with the same weight and cut list. Headless grows alongside the desktop, not after version 1. The order of work stays one list: the milestones below. These sections only say which steps belong to which product.
+
+**Rule for every new tool, from 24 Dec 2026:** built in the engine first, then on screen and by command and Claude connector in the same step. It is not done until a test makes the same part both ways and gets the same weight and cut list.
+
+### Desktop: the flagship
+
+Installs on the computer, works offline, and is better than Fusion and SolidWorks for furniture and sheet metal. It works in Fusion's order and habits: sketch on a face, size it, extrude, edit from the timeline. The look, icons and names are ours.
+
+- **Works today:** templates, plates, members, locks and sizes, the timeline, extrude, revolve and hole, house checks, drawings, laser files, STEP and renders, from the double-click launcher.
+- **Steps:** 2.1 to 2.9, 3.1 to 3.3, 4.1 to 4.5, 5.1 to 5.8, 6.1 to 6.4, 7.1, 7.2, 8.1.
+- **Finish line:** every tool on `docs/fusion-parity.md` is on screen with a test, and on five real kinds of shop part Ivaldi takes no more clicks and no more minutes than Fusion to finished shop files (step 4.5).
+
+### Browser: the light version
+
+Opens in any browser with nothing to install. Heavy solid work goes to a server.
+
+- **Works today:** https://ivaldi-cad.github.io/ivaldi-cad/ opens templates, plates, members and checks. Solids, shop files and approval renders are off there, because they need a server.
+- **Steps:** it gets each new light tool from milestones 2 and 3 as it lands, then 8.2, 8.3, 8.4, 8.8.
+- **Finish line:** a person designs from a template, plates, members and bends, sees every check, and gets the same shop files as the desktop, on a computer, a tablet or a phone.
+
+### Headless: the engine with no screen
+
+Commands, the Claude connector and an endpoint, so a person, an AI or a website sends instructions and gets a design back fast.
+
+- **Works today:** 15 commands, and a connector over them, make, change, check, price and list template designs, and make their shop files. They cannot draw a plate, a member or a solid. A king picket bed takes about 0.3 seconds a command on Dave's desktop and 0.5 to 0.75 on our server, nearly all of it start-up: once loaded, the engine builds, checks and lists that bed in about 16 thousandths of a second on our server, which is what the endpoint will give.
+- **Steps:** 2.10, the command half of 2.8b to 2.8e, 2.11, 2.12, the command half of every later tool, 5.6, 8.4.
+- **Finish line:** anything the desktop can make can be made by command, connector or endpoint, with the same weight, cut list and files, inside a tested time limit.
+
+### Websites: built on headless
+
+First the bed configurator, then the whole room builder.
+
+- **Works today:** nothing on the engine yet. The bed site does not use it.
+- **Steps:** 2.12, 8.4, 8.5, 8.6, 8.7.
+- **Finish line:** a customer sets up a bed or a room, sees it and a price, and the server makes the shop files, with no cost shown in the browser.
 
 ## Where it stands (checked 23 Dec 2026, main at be86cf6; solids, install and tests again 24 Dec at 2f9faf1)
 
@@ -34,7 +70,7 @@ The last private golden sweep (15 Dec) had no confirmed golden miss, but two end
 
 ## Milestones to done
 
-Sizes are rough: small is one change, medium a few, large many. Steps run in the order the rows are listed, top to bottom, unless they show no shared dependency. A step keeps its number when it moves, so 2.8 and 2.9 come before 2.3. At most two building jobs and one light one (reading and planning) at once, never on the same files.
+Sizes are rough: small is one change, medium a few, large many. Steps run in the order the rows are listed, top to bottom, unless they show no shared dependency. A step keeps its number when it moves, so 2.8 to 2.12 come before 2.3. At most two building jobs and one light one (reading and planning) at once, never on the same files.
 
 ### 1. Steady main and finished branches
 
@@ -59,22 +95,26 @@ A person can draw, change and reorder a real part without Fusion. Dave tried des
 | 2.1 | Move, turn off and add steps in the timeline (pull request 79, rebuilt on today's main) | medium | 1.2 | Browser test: move a step, turn it off, add one at the marker, save and reopen. |
 | 2.2 | Combine any two solids: join, cut and intersect (today: join two overlapping boxes) | medium | 1.2 | A test per operation with a hand-worked volume. |
 | 2.5 | Speed limit for modelled parts | small | nothing | A test that fails when a modelled part goes over its build time limit. |
+| 2.10 | Plates and members by command and Claude connector, as on screen: add, change, take out, move, turn off (first part of the old 5.5) | medium | 2.1 | A test makes the same plate with holes and the same mitred frame by command, by connector and on screen: same weight, same cut list. Can run beside 2.8a. |
 | 2.8 | **Solid parts are real parts.** Parts made with Extrude or Revolve, and changed by Hole, Fillet, Chamfer, Shell or Combine | large | 2.1, 2.2 (2.8a needs nothing) | Each is in the parts tree, part count, weight, cut list, checks (overlap and floating included) and shop files, in a material Dave picks. Where a file type cannot carry a solid yet, the screen and the file set say so in plain words. Hand-worked weights, and a browser test of Dave's exact steps: a 4 x 4 plate in 11 ga, a 6 x 4 sketch, Extrude 1 as a new part. |
-| 2.8a | Stop the false green | small | nothing | While any solid is not covered by the checks, the top bar does not say every check passes, and the shop run names each solid it leaves out. |
-| 2.8b | Parts tree, count and weight, with a material to pick | medium | 2.1, 2.2, 2.8a | The block reads 2 parts and 7.35 lb with the plate (24 cu in of steel, 6.81 lb, plus 0.54 lb); in another material it weighs by that material's density. |
+| 2.8a | Stop the false green | small | nothing | While any solid is not covered by the checks, the top bar, the check command and the connector do not say every check passes, and the shop run names each solid it leaves out. |
+| 2.8b | Parts tree, count and weight, with a material to pick, in the engine, on screen and by command and connector | medium | 2.1, 2.2, 2.8a, 2.10 | The block reads 2 parts and 7.35 lb with the plate (24 cu in of steel, 6.81 lb, plus 0.54 lb); in another material it weighs by that material's density. Made by command it reads the same. |
 | 2.8c | Cut list and checks | medium | 2.8b | The block is on the cut list; one test each for a solid that overlaps a plate, one that floats and one that is sound. |
 | 2.8d | Shop files | medium | 2.8c | STEP, GLB, STL, cut list and drawings carry the solid; a file type that cannot says so on screen and in the file set. |
+| 2.8e | The solid tools already on screen, by command and connector: extrude, revolve, hole, fillet, chamfer, shell, combine (second part of the old 5.5) | medium | 2.8b, 2.10 | One test per tool: same part both ways, same weight, same cut list. The connector builds, checks and exports a modelled part from words. |
 | | Saved branch `desktop/lead-track-item-70`: parts and cut lists for a design with only modelled solids | | | See `docs/desktop-work-check.md`. |
+| 2.11 | Headless speed limits, one for templates and one for parts with solids | small | 2.5, 2.8e | Tests on GitHub fail past the limit. Starting limits from measurements: 2 s a command for a template (0.5 to 0.75 s measured on our server), 4 s for a part with solids (3 s build limit from 2.5 plus loading the modeller). Tightened to GitHub's own times when built. |
+| 2.12 | Local endpoint: send a design or instructions, get back the model, checks, weight and files | medium | 2.8d, 2.8e | A test sends a bed and a drawn solid part and gets the same answers as the commands, and a loaded endpoint answers a template design in under 0.25 s. It answers on this machine only; a test proves nothing outside can reach it. Hosting it is step 8.4 and waits for decision E. |
 | 2.9 | **Sketch on the 3D model** | large | 2.8 (2.9a needs nothing) | Pick a plane or a face, the view turns to face it, draw with the mouse in the 3D view, and extrude by dragging or typing. The side box stays as a second way in until this is proven. |
 | 2.9a | One page plan with a picture of the screen, using what Three.js and our solver already have | small | nothing | The page is on main before anything is built. No new outside software. |
 | 2.9b | Pick a plane or face and the view turns to face it | medium | 2.8, 2.9a | Browser test: pick a plane, then a face of a solid; the view faces each. |
-| 2.9c | Lines, rectangles, circles, arcs and slots in the 3D view, snapping to points and edges, with a size typed while drawing | large | 2.9b | A browser test per shape: drawn by mouse, snapped, sized by typing, the same sketch as the side box makes. |
-| 2.9d | Extrude by dragging or typing | medium | 2.9c | Browser test: drag and typing the same distance give the same volume. |
+| 2.9c | Lines, rectangles, circles, arcs and slots in the 3D view, snapping to points and edges, with a size typed while drawing | large | 2.9b | A browser test per shape: drawn by mouse, snapped, sized by typing, the same sketch as the side box and the command make. |
+| 2.9d | Extrude by dragging or typing | medium | 2.9c | Browser test: drag and typing the same distance give the same volume, and so does the command. |
 | 2.9e | Place plates and members by clicking points, with typed X, Y, Z kept as the exact way | medium | 2.9b | Browser test: a clicked member and a typed one have the same ends. |
-| 2.3 | Pattern and mirror whole features and parts, in a row and a circle (today: rows and mirrors of holes only) | medium | 1.2 | A test per pattern with a hand-worked volume; browser test. |
-| 2.4 | Open a STEP or DXF file from the screen (the engine already reads both) | medium | 1.2 | A supplier STEP and a DXF open, show their size and save with the design. |
+| 2.3 | Pattern and mirror whole features and parts, in a row and a circle (today: rows and mirrors of holes only) | medium | 1.2 | A test per pattern with a hand-worked volume; browser test; same result by command. |
+| 2.4 | Open a STEP or DXF file from the screen (the engine already reads both) | medium | 1.2 | A supplier STEP and a DXF open, show their size and save with the design, on screen and by command. |
 | 2.6 | Weigh three parts against Fusion, with fillets only on boxes until step 6.2 | small | 2.2, 2.3, 2.8 and one of Dave's Windows PCs | Weights match on all three. |
-| 2.7 | Open up a template piece into steps a person can edit (today: view and roll back only) | medium | 2.1 | Browser test: open up a piece, change a step, the rest rebuilds, house checks still run, save and reopen. |
+| 2.7 | Open up a template piece into steps a person can edit (today: view and roll back only) | medium | 2.1 | Browser test: open up a piece, change a step, the rest rebuilds, house checks still run, save and reopen; same result by command. |
 | | Saved branch `desktop/item-137-partial`: trial that keeps good solids on screen when another is broken | | | See `docs/desktop-work-check.md`. |
 
 ### 3. Sheet metal on screen
@@ -85,8 +125,8 @@ The bend engine, flat pattern, laser bend lines and test bend card are built. Th
 
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| 3.1 | Add and edit a flange on screen (today it can only be reversed) | medium | 1.2 | Browser test: add a flange, change its height, see fold and flat change, save and reopen. |
-| 3.2 | Bend table editor, with a place to type a test bend | medium | 3.1 | A changed row changes the flat; a bad row is refused in plain words. |
+| 3.1 | Add and edit a flange on screen (today it can only be reversed) | medium | 1.2 | Browser test: add a flange, change its height, see fold and flat change, save and reopen; the same flange by command weighs and flattens the same. |
+| 3.2 | Bend table editor, with a place to type a test bend | medium | 3.1 | A changed row changes the flat; a bad row is refused in plain words; a test bend can be typed by command too. |
 | 3.3 | Kyle's test bend | small | Kyle and the brake; version 1 does not wait for it (decision B) | Measured flats typed in; the not calibrated note goes away for those rows. |
 
 ### 4. Version 1: install and sign off
@@ -100,7 +140,8 @@ Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.
 | 4.1 | Windows installer that works offline (pull requests 97 and 98) | medium | 1.2 | The Windows build job installs, opens, saves and uninstalls on a clean profile. |
 | | Saved branch `desktop/pr108-review-ready`: safer second double-click and folder checks in the launcher | | | See `docs/desktop-work-check.md`. |
 | 4.2 | Screen pass: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7 to 2.9, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
-| 4.3 | Final golden run with the private jobs, and a third-party licence check | small | 1.3, 2.5, 2.6, 4.1, 4.2, a machine with Blender and the design agent folder | Every golden green, zero skips, none re-blessed; security check clean; every shipped library's licence is met, OpenCascade's LGPL included. |
+| 4.5 | Proof against Fusion: five parts, clicks and minutes to finished shop files. A flat bracket with holes and slots; a mitred tube frame; a bent tray; a solid block with a pocket, rounded edges and a row of holes; a small table with a tube base and a wood top. Our own sizes, no customer data | medium | 2.3, 2.6, 2.9, 3.1, 3.2 | Five part sheets, Ivaldi's clicks and a timed run are in `docs/`. The Fusion half, by the same person on the same sheets, needs Dave's PC and is on the list with 2.6. SolidWorks only when someone has a copy. A slower result becomes a roadmap step. |
+| 4.3 | Final golden run with the private jobs, and a third-party licence check | small | 1.3, 2.5, 2.6, 4.1, 4.2, the Ivaldi half of 4.5, a machine with Blender and the design agent folder | Every golden green, zero skips, none re-blessed; security check clean; every shipped library's licence is met, OpenCascade's LGPL included. |
 | 4.4 | Install on the shop PC, review page and Dave's sign-off | small | 4.3 and Dave (decision C) | Ivaldi opens and makes a shop set on the shop PC with no network; Dave signs one shop set per furniture type, dated in PROOF.md. |
 
 **Version 1 candidate:** when everything here is done except Dave's sign-off, that exact version is tagged and left alone for him. Milestones 5 to 7 start from it and do not wait for the signature (Dave, 23 Dec 2026). Steps that need a Windows PC, Fusion or Blender are listed together for him once, and work goes on past them.
@@ -117,7 +158,7 @@ The construction answers and leftovers cut from version 1.
 | 5.2 | Shelving template | medium | the version 1 candidate | Builds, passes checks, Dave signs the first set. |
 | 5.3 | Platform bed drawing set | medium | the version 1 candidate | Set laid out and signed. |
 | 5.4 | Finish the conference table: border, spacers, bolts | small | Kyle's sizes | The open parts are on the cut and buy lists; its golden still passes. |
-| 5.5 | Drive modelled parts from the command line and the Claude connector | medium | the version 1 candidate | The connector builds, checks and exports a modelled part from words. |
+| 5.5 | Moved forward into 2.10, 2.8b and 2.8e (Dave, 24 Dec 2026) | | | |
 | 5.6 | All shop numbers in the rule set, proven with a made-up second shop | medium | 1.3 | The same design passes one shop and fails the other, each saying why. |
 | 5.7 | Bring in old Fusion jobs | medium | Dave names three jobs | Three jobs match their cut lists; the rest are listed with why not. |
 | 5.8 | Automatic code quality checks, and split the two largest files | medium | the version 1 candidate | Checks run on every pull request; goldens unchanged by the split. |
@@ -159,7 +200,7 @@ One engine on desktop, browser, tablet, phone and server.
 | 8.3 | Phone viewer with approve a version | medium | 8.4 | Browser test at phone size; opens a job and its cut list, and approves a version. |
 | 8.4 | Hosted service: sign-in and session checks (fixes 1 and 2 of the 12 Dec security review) | large | Dave (decision E) | Security Auditor passes it before it goes live. |
 | 8.5 | Quotes worked out on the server | medium | Dave's real rates (decision E) | Quotes match the shop's; a test proves no cost reaches the browser. |
-| 8.6 | Bed configurator runs on the engine | large | 8.4, 8.5 | A configured bed gives files and a price from the server. |
+| 8.6 | Bed configurator runs on the engine | large | 2.12 to build and test here; 8.4 and 8.5 to go live | A configured bed gives files and a price from the server. |
 | 8.7 | Whole room builder | large | 8.6 | Two pieces build, check and price in one cart. |
 | 8.8 | Shop files in the browser edition: cut list, drawings and laser DXF, with solid work sent to the server | medium | 8.4 | Browser test makes each file on the hosted edition, and they match the desktop's. |
 

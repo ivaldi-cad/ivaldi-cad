@@ -42,6 +42,10 @@ Ivaldi is built on Dave's shared Linux server, not on his old laptop. One browse
 - No more than two helpers at a time, each on its own test files. The Superpowers plugin's parallel-agent and subagent skills follow this too.
 - Close any Blender, watcher or loop you started once it has done its job.
 
+## Every new tool, both ways (24 Dec 2026, Dave)
+
+Build a new tool in the engine first, then on screen and by command and Claude connector in the same step. It is not done until a test makes the same part both ways and gets the same weight and cut list. The way of working follows Fusion (sketch on a face, size it, extrude, edit from the timeline); the look, icons and names are ours.
+
 ## Going fast (14 Dec 2026)
 
 Brief before a lane, stall rule (15 minutes or two red runs: stop and re-plan), run your own tests before every push, a PR packet. `docs/HOW-WE-WORK.md` rules 9 to 14.

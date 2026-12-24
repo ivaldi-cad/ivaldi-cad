@@ -79,7 +79,7 @@ p{margin:0}
 .fig span{font-size:11px;color:var(--mute)}
 
 /* Page 2: phases */
-.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:12px;flex:1 1 auto;grid-auto-rows:minmax(0,1fr);margin-bottom:10px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:12px;flex:1 1 auto;grid-auto-rows:auto;margin-bottom:10px}
 .tile{border:1px solid var(--rule);border-radius:3px;padding:8px 11px;display:flex;flex-direction:column;gap:4px}
 .tile.now{border:2px solid var(--blue);background:linear-gradient(180deg,var(--tint),#fff 60px)}
 .tile .hd{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;align-items:center}
@@ -113,7 +113,7 @@ p{margin:0}
 .layers{display:grid;gap:5px;margin-top:8px}
 .layers div{border:1px solid var(--rule);background:#fff;border-radius:2px;padding:5px 8px;font-size:11.2px}
 .layers b{font-weight:700}
-.surfaces{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.surfaces{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px}
 .surf{border:1.5px solid var(--ink);border-radius:3px;padding:7px 8px;text-align:center;background:#fff}
 .surf svg{width:30px;height:30px;display:block;margin:0 auto 3px}
 .surf b{display:block;font:800 15px/1 "Saira Extra Condensed",sans-serif;text-transform:uppercase}
@@ -206,7 +206,7 @@ p{margin:0}
  <p class="lead">The first build (phases 0 to 7) is finished and signed. These nine milestones run from today to finished software. Version 1 ships at milestone 4. Squares show rough size, not time.</p>
  <div style="margin-top:10px"><div class="stick" id="stick2" style="height:62px"></div></div>
  <div class="tiles" id="tiles"></div>
- <div class="foot"><span>Ivaldi CAD roadmap · 23 Dec 2026</span><span>2 / 6</span></div>
+ <div class="foot"><span>Ivaldi CAD roadmap · 24 Dec 2026</span><span>2 / 6</span></div>
 </section>
 
 <!-- ============ PAGE 3: GO TO MARKET ============ -->
@@ -253,7 +253,7 @@ p{margin:0}
 <!-- ============ PAGE 4: ONE ENGINE, THREE VERSIONS ============ -->
 <section class="page">
  <div class="bar"><span><b>Ivaldi CAD</b> · Product</span><span>Light and fast on purpose</span></div>
- <h2>One engine, <em>three versions</em></h2>
+ <h2>One engine, <em>four products</em></h2>
  <p class="lead">Everything runs on one engine, so the web app, the desktop app and the server always build the same piece the same way. Costs and the exact shop files stay on the server.</p>
  <div class="arch">
   <div class="col">
@@ -275,9 +275,10 @@ p{margin:0}
     </div>
    </div>
    <div class="surfaces">
-    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="3" y="5" width="26" height="20" rx="2"/><path d="M3 10h26"/><circle cx="6.5" cy="7.5" r=".8" fill="#15b0de" stroke="none"/></svg><b>Web (lite)</b><span>Any browser, nothing to install. The everyday tools; heavy solid work goes to the server.</span></div>
-    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="3" y="4" width="26" height="18" rx="2"/><path d="M12 27h8M16 22v5"/></svg><b>Desktop</b><span>Windows and Linux: the full program, and CAM one day. Plus tablet and phone. Works offline.</span></div>
-    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="4" y="4" width="24" height="9" rx="1.5"/><rect x="4" y="17" width="24" height="9" rx="1.5"/><circle cx="8.5" cy="8.5" r="1" fill="#15b0de" stroke="none"/><circle cx="8.5" cy="21.5" r="1" fill="#15b0de" stroke="none"/></svg><b>Headless</b><span>No screen. Server actions, AI, batch jobs.</span></div>
+    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="3" y="5" width="26" height="20" rx="2"/><path d="M3 10h26"/><circle cx="6.5" cy="7.5" r=".8" fill="#15b0de" stroke="none"/></svg><b>Browser</b><span>The light version. Nothing to install; tablet and phone too.</span></div>
+    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="3" y="4" width="26" height="18" rx="2"/><path d="M12 27h8M16 22v5"/></svg><b>Desktop</b><span>The flagship. Installs, works offline, every tool, Fusion's way of working.</span></div>
+    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="4" y="4" width="24" height="9" rx="1.5"/><rect x="4" y="17" width="24" height="9" rx="1.5"/><circle cx="8.5" cy="8.5" r="1" fill="#15b0de" stroke="none"/><circle cx="8.5" cy="21.5" r="1" fill="#15b0de" stroke="none"/></svg><b>Headless</b><span>No screen: commands, Claude, an endpoint. Grows with the desktop.</span></div>
+    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><path d="M4 13l3-8h18l3 8M6 13v14h20V13M13 27v-8h6v8"/><path d="M4 13h24" stroke="#15b0de"/></svg><b>Websites</b><span>On headless: bed configurator, then room builder.</span></div>
    </div>
   </div>
   <div class="col">
@@ -304,7 +305,7 @@ p{margin:0}
    <div class="out"><div class="lab">What we leave out</div><ul><li>Simulation and stress</li><li>Electronics</li><li>Cloud file management</li><li>Animation and generative design</li><li>Hundreds of unused menus</li></ul></div>
   </div>
  </div>
- <div class="foot"><span>Ivaldi CAD roadmap · 13 Dec 2026</span><span>4 / 6</span></div>
+ <div class="foot"><span>Ivaldi CAD roadmap · 24 Dec 2026</span><span>4 / 6</span></div>
 </section>
 
 <!-- ============ PAGE 5: AI ============ -->
@@ -396,9 +397,9 @@ p{margin:0}
 {
 const P=[
  {"n": 1, "name": "Steady main and finished branches", "st": "done", "when": "24 Dec 2026", "w": 1, "what": "Main and the save and shop work pass every test, so every later job can land.", "done": "All 12 GitHub test jobs green on main twice in a row, with no skips beyond the allowed one."},
- {"n": 2, "name": "Finish drawing and solids on screen", "st": "now", "when": "Next: 2.8 solids, then 2.9 sketch in 3D", "w": 12, "what": "First, solid parts count as real parts: in the tree, weight, cut list, checks and shop files, in a picked material (2.8, large). Second, sketching with the mouse on the 3D model (2.9, large, needs 2.8). Then patterns, opening STEP and DXF, and opening up a template piece.", "done": "Three parts drawn from scratch in the 3D view are counted, checked, listed and weigh the same as in Fusion, and an early change rebuilds the rest."},
+ {"n": 2, "name": "Finish drawing and solids on screen", "st": "now", "when": "Next: solids, headless beside them, then sketch in 3D", "w": 15, "what": "Solid parts count as real parts (2.8, large), with plates, members and solids by command and connector beside them (2.10), speed limits and a local endpoint (2.11, 2.12). Then sketching on the 3D model (2.9, large). Then patterns, STEP and DXF, and opening up a template piece.", "done": "Three parts drawn from scratch in the 3D view are counted, checked, listed and weigh the same as in Fusion, and an early change rebuilds the rest."},
  {"n": 3, "name": "Sheet metal on screen", "st": "todo", "when": "", "w": 3, "what": "The bend engine, flat pattern, laser bend lines and test bend card are built. The screen cannot add a bend yet.", "done": "A tray drawn on screen gives a flat file, and its folded size is right after a real bend or is labelled not calibrated."},
- {"n": 4, "name": "Version 1: install and sign off", "st": "todo", "when": "", "w": 3, "what": "Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.", "done": "Every golden job green with zero skips, installed on the shop PC, signed by Dave."},
+ {"n": 4, "name": "Version 1: install and sign off", "st": "todo", "when": "", "w": 4, "what": "Gerarden designs, checks and sends furniture to the shop in Ivaldi alone, timed against Fusion on five parts (4.5).", "done": "Every golden job green with zero skips, installed on the shop PC, signed by Dave."},
  {"n": 5, "name": "Version 1.1: the shop gaps", "st": "todo", "when": "", "w": 8, "what": "The construction answers and leftovers cut from version 1.", "done": "Each new type has a signed set, and a made-up second shop passes and fails by its own rules."},
  {"n": 6, "name": "The full toolset", "st": "todo", "when": "", "w": 11, "what": "Every sketch, solid, sheet metal and assembly tool on docs/fusion-parity.md.", "done": "Every row on that list except surfaces is on screen with a test, or is listed as left out."},
  {"n": 7, "name": "Surfaces and our own renderer", "st": "todo", "when": "", "w": 6, "what": "Curved work, and no other program needed.", "done": "A curved part goes to STEP, and Dave picks our renders with Blender gone."},
