@@ -9,7 +9,8 @@
     "@gerarden-cad/brep": "0.1.0",
     "@gerarden-cad/core": "0.1.0",
     "@gerarden-cad/geom": "0.1.0",
-    "@gerarden-cad/solver": "0.1.0"
+    "@gerarden-cad/solver": "0.1.0",
+    "replicad": "1.2.1"
   },
   "devDependencies": {
     "@types/node": "26.6.11"

@@ -224,35 +224,45 @@ test("ivaldi check names a step that is turned off, so nobody wonders where the 
   });
 });
 
-// PLAN.md step 2.8a: a solid has no check yet, so no answer says every check passes while a design has one.
-test("a design with a solid does not check as passing: check, compare, history and the text of a save name what is not checked", async () => {
+// PLAN.md steps 2.8a and 2.8c: a solid the modeller looked at is checked with the other parts; one with a step that does not
+// build is not, and no answer says every check passes while a design has one.
+const FAR = T.circle(T.newSketch("Far", "front", [0, 0, 0]), [30, 1], [30.25, 1]).sketch;
+FAR.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 0.5 } };
+/** A hole that misses the solid, so the modeller refuses the step. */
+const miss = (into: string) => [FAR, { kind: "hole", name: "Drill", sketch: "Far", into, depth: "through" }];
+
+test("a solid beside a plate checks as passing; with a hole that misses it, check, compare and record say it is not checked and why", async () => {
   await inTemp(async (dir) => {
-    const flat = { ...PAD, at: [0, 0, 0.1196] };
+    const flat = { ...PAD, at: [6, 0, 0.1196] }; // against the block's side
     const sketch = T.rectangle(T.newSketch("S1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch;
     Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 6 }, k7: { size: "l2", value: 4 } }); // fully sized, as a saved sketch is
     const block = [sketch, { kind: "extrude", name: "Extrude 1", sketch: "S1", distance: 1 }];
     const file = (name: string, drawn: unknown[]) => { const f = path.join(dir, name); fs.writeFileSync(f, JSON.stringify(scratch(drawn))); return f; };
-    const plain = await run(["check", file("plain.json", [flat])]);
-    assert.equal(plain.exit, 0);
-    assert.match(plain.text, /PASS: every check passes/);
-    assert.ok(!("notChecked" in plain.json));
-    for (const [name, drawn] of [["mixed.json", [flat, ...block]], ["alone.json", block]] as const) {
-      const r = await run(["check", file(name, [...drawn])]);
-      assert.equal(r.exit, 1, name);
-      assert.doesNotMatch(r.text, /every check passes/);
-      assert.match(r.text, /NOT ALL CHECKED: 1 solid not checked yet \(Extrude 1\)/);
-      assert.equal(r.json.result, "incomplete");
-      assert.deepEqual(r.json.notChecked, ["Extrude 1"]);
+    for (const [name, drawn] of [["plain", [flat]], ["mixed", [flat, ...block]], ["alone", block], ["off", [flat, block[0], { ...block[1], off: true }]]] as const) {
+      const r = await run(["check", file(`${name}.json`, [...drawn])]);
+      assert.equal(r.exit, 0, r.text);
+      assert.match(r.text, /PASS: every check passes/);
+      assert.doesNotMatch(r.text, /not checked/);
+      assert.deepEqual([r.json.result, "notChecked" in r.json], ["pass", false]);
+      assert.equal(/Every solid is sound: measured 1 of 1/.test(r.text), name === "mixed" || name === "alone", name);
     }
-    const off = await run(["check", file("off.json", [flat, block[0], { ...block[1], off: true }])]);
-    assert.equal(off.exit, 0, off.text);
+    const said = /1 solid not checked yet \(Extrude 1: Drill does not build: /, missed = [flat, ...block, ...miss("Extrude 1")];
+    const r = await run(["check", file("missed.json", missed)]);
+    assert.equal(r.exit, 1);
+    assert.doesNotMatch(r.text, /every check passes/);
+    assert.match(r.text, /NOT ALL CHECKED: 1 solid not checked yet/);
+    assert.match(r.text, said);
+    assert.match(r.text, /PASS +4\.3 +No two parts overlap: measured .*; 1 solid not checked yet \(Extrude 1\)/);
+    assert.deepEqual([r.json.result, r.json.notChecked], ["incomplete", ["Extrude 1"]]);
+    assert.match((r.json.whyNotChecked as Record<string, string>)["Extrude 1"]!, /^Drill does not build: /);
     // A failing check still reads as failing, with the solid named after it.
-    const loose = await run(["check", file("fails.json", [flat, { ...flat, name: "Second", at: [1, 1, 0.1196] }, ...block])]);
-    assert.match(loose.text, /FAIL: .*; 1 solid not checked yet \(Extrude 1\)/);
+    const loose = await run(["check", file("fails.json", [...missed, { ...flat, name: "Second", at: [7, 1, 0.1196] }])]);
+    assert.match(loose.text, /FAIL: .*; 1 solid not checked yet \(Extrude 1: Drill/);
     assert.equal(loose.json.result, "fail");
-    assert.match((await compareDesigns(scratch([flat]), scratch([flat, ...block], "v2"))).text, /Checks: PASS -> INCOMPLETE \(1 solid not checked yet: Extrude 1\)/);
-    const recorded = await run(["record", "design", file("record.json", [flat, ...block]), "--by", "Test", "--why", "solid"]);
-    assert.match(recorded.text, /Check: INCOMPLETE, 2 parts, 1 solid not checked yet \(Extrude 1\)\./);
+    assert.match((await compareDesigns(scratch([flat]), scratch([flat, ...block], "v2"))).text, /Checks: PASS -> PASS\n/);
+    assert.match((await compareDesigns(scratch([flat]), scratch(missed, "v2"))).text, /Checks: PASS -> INCOMPLETE \(1 solid not checked yet: Extrude 1: Drill does not build: /);
+    const recorded = await run(["record", "design", file("record.json", missed), "--by", "Test", "--why", "solid"]);
+    assert.match(recorded.text, /Check: INCOMPLETE, 1 parts, 1 solid not checked yet \(Extrude 1: Drill does not build: /);
   });
 });
 
@@ -262,14 +272,16 @@ const sized = (name: string, x = 0) => {
   Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 6 }, k7: { size: "l2", value: 4 } });
   return sketch;
 };
-const FLAT = { ...PAD, at: [0, 0, 0.1196] };
+const FLAT = { ...PAD, at: [6, 0, 0.1196] }; // against the block's side
 const BLOCK = [sized("S1"), { kind: "extrude", name: "Block", sketch: "S1", distance: 1 }];
 
 test("the job record keeps the result Check gives: a failure first, then incomplete with the solids named, and an old pass still reads", async () => {
   await inTemp(async (dir) => {
     const cases = [
-      ["Fails", [FLAT, { ...FLAT, name: "Second", at: [1, 1, 0.1196] }, ...BLOCK], "fail", /FAIL: .+; 1 solid not checked yet \(Block\)/],
-      ["Mixed", [FLAT, ...BLOCK], "incomplete", /INCOMPLETE, 2 parts,.* 1 solid not checked yet \(Block\)/],
+      ["Fails", [FLAT, { ...FLAT, name: "Second", at: [7, 1, 0.1196] }, ...BLOCK, ...miss("Block")], "fail", /FAIL: .+; 1 solid not checked yet \(Block: Drill does not build: /],
+      ["Clash", [{ ...FLAT, at: [5, 0, 0.1196] }, ...BLOCK], "fail", /FAIL: 4\.3 No two parts overlap/],
+      ["Mixed", [FLAT, ...BLOCK, ...miss("Block")], "incomplete", /INCOMPLETE, 1 parts,.* 1 solid not checked yet \(Block: Drill does not build: /],
+      ["Whole", [FLAT, ...BLOCK], "pass", /PASS, 2 parts/],
       ["Plain", [FLAT], "pass", /PASS, 1 parts/],
     ] as const;
     for (const [item, drawn, result, words] of cases) {
@@ -281,31 +293,34 @@ test("the job record keeps the result Check gives: a failure first, then incompl
       assert.match(recorded.text, words);
       const stored = history("Shop Stock Pads").findLast((e) => e.kind === "check")!.data as { result: string; notChecked?: string[] };
       assert.equal(stored.result, result);
-      assert.deepEqual(stored.notChecked, result === "pass" ? undefined : ["Block"]);
+      assert.deepEqual(stored.notChecked, item === "Fails" || item === "Mixed" ? ["Block"] : undefined);
     }
     // An entry stored as a pass before there was an incomplete stays as it was written.
     record({ kind: "check", job: "Shop Stock Pads", item: "Old", version: "v1", by: "Test", why: "old", data: { result: "pass", parts: 7, checks: [], failed: [] } });
+    // Nor does one from before the reason was kept with the name.
+    record({ kind: "check", job: "Shop Stock Pads", item: "Older", version: "v1", by: "Test", why: "old", data: { result: "incomplete", parts: 6, checks: [], failed: [], notChecked: ["Foot"] } });
     const said = [(await run(["history", "Shop Stock Pads"])).text, spawnSync(process.execPath, ["tools/record.ts", "history", "Shop Stock Pads"], { cwd: ROOT, encoding: "utf8" }).stdout];
-    for (const text of said) for (const words of [...cases.map((c) => c[3]), /Old v1 .*PASS, 7 parts/]) assert.match(text, words);
+    for (const text of said) for (const words of [...cases.map((c) => c[3]), /Old v1 .*PASS, 7 parts/, /Older v1 .*INCOMPLETE, 6 parts,.* 1 solid not checked yet \(Foot\)/]) assert.match(text, words);
   });
 });
 
-test("a Join that fails leaves both solids named in check, save, compare, the record and history; one that works leaves one", async () => {
+test("a Join that fails leaves its part not checked, with why, and the other one floating, in check, save, compare, the record and history; one that works passes", async () => {
   await inTemp(async (dir) => {
     const join = (x: number) => [FLAT, ...BLOCK, sized("S2", x), { kind: "extrude", name: "Pad", sketch: "S2", distance: 1 }, { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" }];
-    for (const [item, x, names] of [["Blocks Apart", 40, ["Block", "Pad"]], ["Joined Blocks", 3, ["Block"]]] as const) {
-      const words = `${names.length} solid${names.length > 1 ? "s" : ""} not checked yet`;
-      const from = { ...scratch([FLAT]), item } as Design;
+    for (const [item, x, result, words] of [["Blocks Apart", 40, "fail", /1 solid not checked yet:? \(?Block: Join does not build: /], ["Joined Blocks", -3, "pass", /PASS/]] as const) {
+      const from = { ...scratch([FLAT]), item } as Design, names = result === "pass" ? undefined : ["Block"];
       const saved = await saveVersion(from, {}, { by: "Test", why: "join" }, { folder: dir }, join(x));
-      assert.deepEqual((saved.json.check as { notChecked: string[] }).notChecked, names, item);
-      assert.ok(saved.text.includes(`${words} (${names.join(", ")})`), saved.text);
-      assert.deepEqual((await run(["check", saved.json.file as string])).json.notChecked, names);
+      const check = saved.json.check as { result: string; notChecked?: string[]; failed: { name: string; parts: string[] }[] };
+      assert.deepEqual([check.result, check.notChecked], [result, names], item);
+      assert.deepEqual(check.failed.map((c) => [c.name, c.parts]), result === "pass" ? [] : [["Nothing floats", ["Pad"]]]);
+      assert.match(saved.text, words);
+      const again = (await run(["check", saved.json.file as string])).json;
+      assert.deepEqual([again.result, again.notChecked], [result, names]);
       const compared = await compareDesigns(from, saved.json.design as Design);
-      assert.ok(compared.text.includes(`Checks: PASS -> INCOMPLETE (${words}: ${names.join(", ")})`), compared.text);
-      const stored = history("Shop Stock Pads").findLast((e) => e.kind === "check")!.data as { notChecked: string[] };
-      assert.deepEqual(stored.notChecked, names);
-      const told = (await run(["history", "Shop Stock Pads"])).text;
-      assert.ok(told.includes(`${words} (${names.join(", ")})`), told);
+      assert.match(compared.text, result === "pass" ? /Checks: PASS -> PASS\n/ : /Checks: PASS -> FAIL \(4\.3 Nothing floats\) \(1 solid not checked yet: Block: Join does not build: /);
+      const stored = history("Shop Stock Pads").findLast((e) => e.kind === "check")!.data as { result: string; notChecked?: string[] };
+      assert.deepEqual([stored.result, stored.notChecked], [result, names]);
+      assert.match((await run(["history", "Shop Stock Pads"])).text, words);
     }
   });
 });

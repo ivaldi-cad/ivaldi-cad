@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { buildDesign, checkDesign, checkKept, countSolids, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, solidsWith, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
+import { buildDesign, checkDesign, checkKept, countSolids, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, solidsNotChecked, solidsWith, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
 import { failed, runChecks } from "@gerarden-cad/geom";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -615,7 +615,7 @@ function designRecord(design: Design, who: Who, sha256: string, from?: Design, l
 }
 
 /** Validate the deterministic journal payloads before a versioned override removal writes. */
-export function preflightVersionRecords(old: Design, next: Design, who: Who, sourceWho: Who, solids: readonly string[]): Omit<Entry, "at" | "prev"> {
+export function preflightVersionRecords(old: Design, next: Design, who: Who, sourceWho: Who): Omit<Entry, "at" | "prev"> {
   const validate = (entry: Omit<Entry, "at" | "prev">) => {
     validateRecord(entry);
     recordLine(entry, "", "");
@@ -626,7 +626,7 @@ export function preflightVersionRecords(old: Design, next: Design, who: Who, sou
     validate(designRecord(old, sourceWho, oldHash, undefined, recorded.at(-1)));
   }
   validate(designRecord(next, who, hashOf(next), old));
-  const check = checkRecord(next, who.by, solids);
+  const check = checkRecord(next, who.by);
   validate(check);
   return check;
 }
@@ -634,15 +634,16 @@ export function preflightVersionRecords(old: Design, next: Design, who: Who, sou
 /**
  * Builds the design and runs every house-rule check on it (geom's
  * runChecks, about 30 ms on a bed), and records the result Check gives: fail
- * with the refusal or the failing checks, else incomplete with solids no
- * check covers, else pass. solids is what solidsLeftOut answers: it waits
- * for the kernel, and recording() must not wait, so it is asked first.
+ * with the refusal or the failing checks, else incomplete with the solids
+ * no check covers, else pass. Ask solidsLeftOut first: it waits for the
+ * kernel and recording() must not wait. A solid nobody asked about is
+ * recorded as not checked, never as a pass.
  */
-export function recordCheck(input: unknown, by: string, solids: readonly string[], dir = dataDir()): Entry {
-  return record(checkRecord(input, by, solids), dir);
+export function recordCheck(input: unknown, by: string, dir = dataDir()): Entry {
+  return record(checkRecord(input, by), dir);
 }
 
-function checkRecord(input: unknown, by: string, solids: readonly string[]): Omit<Entry, "at" | "prev"> {
+function checkRecord(input: unknown, by: string): Omit<Entry, "at" | "prev"> {
   const o = (isObject(input) ? input : {}) as Record<string, unknown>;
   const text = (k: string) => (typeof o[k] === "string" && (o[k] as string).trim() ? (o[k] as string) : undefined);
   const base = { kind: "check" as const, by, why: "Built it and ran the house-rule checks" };
@@ -650,8 +651,8 @@ function checkRecord(input: unknown, by: string, solids: readonly string[]): Omi
   try {
     const b = buildDesign(input);
     const checks = runChecks(b.parts, intentOf(b.design));
-    const bad = failed(checks);
-    data = { sha256: hashOf(input), result: bad.length ? "fail" : solids.length ? "incomplete" : "pass", parts: b.parts.length + countSolids(solidsWith(b.parts)), notes: b.notes, checks, failed: bad, ...(solids.length ? { notChecked: solids } : {}) };
+    const bad = failed(checks), solids = solidsWith(b.parts), left = solidsNotChecked(solids);
+    data = { sha256: hashOf(input), result: bad.length ? "fail" : left.names.length ? "incomplete" : "pass", parts: b.parts.length + countSolids(solids), notes: b.notes, checks, failed: bad, ...(left.names.length ? { notChecked: left.names, whyNotChecked: left.why } : {}) };
   } catch (err) {
     if (!(err instanceof Refusal)) throw err;
     const [customer, job, item, version] = [text("customer"), text("job"), text("item"), text("version")];
