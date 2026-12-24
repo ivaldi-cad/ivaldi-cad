@@ -38,7 +38,8 @@ function widthOf(s: Shape3D, fine: typeof FLAT_MESH): number {
   return wide;
 }
 
-/** How thick a thin wrapped piece is at its thickest: from a point on one face to the nearest other face. Its ends are nearer than that to its walls, so they never decide it. */
+/** How thick a thin wrapped piece is at its thickest: from a point on one face to the nearest other face. Its ends are nearer than that to its walls, so they never decide it.
+ * shortcut: every face is asked at 120 points, so a wrapped piece of hundreds of faces takes seconds; ask fewer when a design has one. */
 function thickest(s: Shape3D): number {
   const faces = s.faces, tool = new DistanceTool();
   let most = 0;
@@ -47,6 +48,7 @@ function thickest(s: Shape3D): number {
     for (const u of ALONG) for (const v of ACROSS) {
       const p = makeVertex(face.pointOnSurface(u, v)), d = tool.distanceBetween(p, others);
       if (d > most && tool.distanceBetween(p, face) < 1e-6) most = d; // CAD: inches; a point of the surface past the face's own edge is no point of the piece
+      p.delete();
     }
   }
   return most;
