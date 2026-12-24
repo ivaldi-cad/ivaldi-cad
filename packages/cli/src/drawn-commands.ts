@@ -274,9 +274,8 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
 
   const out = a.opt["--out"], version = a.opt["--version"]?.trim();
   const saved = await saveVersion(old, {}, w, { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) }, next);
-  // What the change left waiting or broken (a plate turned off under its flange), said by name.
-  const stuck = walk(saved.json.design as Design).infos.filter((s) => s.state === "waits" || s.state === "broken")
-    .map((s) => `  "${s.name}" ${s.state === "waits" ? s.why : `does not build: ${s.why}`}.`);
+  // What the change left broken, said by name. With a step that waits (a plate turned off under its flange), the save has said both.
+  const stuck = saved.json.notBuilt ? [] : walk(saved.json.design as Design).infos.filter((s) => s.state === "broken").map((s) => `  "${s.name}" does not build: ${s.why}.`);
   return { ...saved, text: [saved.text, ...stuck].join("\n") };
 }
 

@@ -15,7 +15,7 @@ How it works
 
 Answers
   Plain words by default; add --json to any command for one JSON object on stdout ({ ok, command, ... }).
-  Exit code 0: done. Exit code 1: done, but a check failed (or a tool failed, or precedents found nothing).
+  Exit code 0: done. Exit code 1: done, but a check failed (or a step waits, a tool failed, or precedents found nothing).
   Exit code 2: refused, with the reason in plain words (in JSON: ok false and refusal). Fix what it names and run again.
   No command shows money except price, which is INTERNAL and never goes to a customer.
 
@@ -241,7 +241,7 @@ ivaldi step <design.json> list   or   ivaldi step <design.json> earlier|later|of
 
 - Drawn steps are plates, members and frames' tubes, sketches, solids, holes, flanges and the rest, in the order they are built. list shows each with whether it builds; --json gives what each one holds.
 - A step does not move above one it is made from, or below one made from it.
-- off keeps a step in the design but builds nothing for it; on puts it back. A step made from one that is off waits, and until it is turned on or taken out ivaldi check, cutlist, parts and set refuse the design, saying which step.
+- off keeps a step in the design but builds nothing for it; on puts it back. A step made from one that is off waits. ivaldi check, cutlist, parts and set still open the design: they name each step that is not built, what it waits for and why, as the screen does, and exit 1.
 - remove is refused while another step is made from it.
 - It records the new version in the job record with --by (who) and --why (the reason, in a few words); both are required.
 

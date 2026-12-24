@@ -9,6 +9,9 @@ export type StepState = "built" | "broken" | "off" | "waits";
 /** One line of the timeline: why is set for a broken step (its refusal) and a waiting one; waitsOn names the step it needs. */
 export interface StepInfo { name: string; kind: DrawnStep["kind"]; state: StepState; why?: string; waitsOn?: string }
 
+/** Why a step waits, in the one set of words for it: here for what the list knows, in the server's solids.ts for what only the modeller does. */
+export const waitsWords = (need: string, state: StepState): string => `waits on ${need}, which is ${state === "off" ? "turned off" : state === "waits" ? "waiting" : "broken"}`;
+
 /** The step a step is made from, if it names one (a plate made from a sketch); a later kind adds its own here. */
 const needs = (s: DrawnStep): string | undefined => s.kind === "flange" ? s.plate : (s as { sketch?: string }).sketch;
 const isOff = (s: DrawnStep) => (s as { off?: boolean }).off === true;
@@ -39,7 +42,7 @@ export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } 
     // The sketch it is made from, then the extrude a join or cut changes: the first that did not build is what it waits on.
     const into = (raw as { into?: unknown }).into;
     const need = [needs(raw), typeof into === "string" ? into : undefined, raw.kind === "combine" ? raw.tool : undefined].find((n) => n !== undefined && done.get(n) && done.get(n)!.state !== "built"), was = need === undefined ? undefined : done.get(need);
-    if (was) return info("waits", { waitsOn: need!, why: `waits on ${need}, which is ${was.state === "off" ? "turned off" : was.state === "waits" ? "waiting" : "broken"}` });
+    if (was) return info("waits", { waitsOn: need!, why: waitsWords(need!, was.state) });
     try {
       const step = resolveSizes({ ...design, drawn: [raw] }).design.drawn![0]!;
       checkDrawn([...built, step]);
