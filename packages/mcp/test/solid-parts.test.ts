@@ -122,8 +122,7 @@ test("a Join of a part an earlier Join used up: the block that stays is counted,
   assert.deepEqual({ complete, notPriced, total }, { complete: false, notPriced: ["Block"], total: null });
   const record = await internal("ivaldi_record", { kind: "design", design: f, by: "Test", why: "joined twice" });
   assert.match(record.content[0]!.text, /1 solid not checked yet \(Block\)/);
-  const shop = await run(["shop", f, "--why", "joined twice", "--drawn", "Test", "--out", path.join(data, "shop")]);
-  assert.match(shop.text, /1 solid is not in these shop files yet: Block\./);
+  // What ivaldi shop says of it needs a browser: packages/cli/test/shop-run.test.ts.
 });
 
 test("a material goes on the parts there really are: a used up block follows its part, and one a failed Join left stands on its own", async () => {
