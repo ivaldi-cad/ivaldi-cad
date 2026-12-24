@@ -179,7 +179,7 @@ Build a design and run every house-rule check: PASS, FAIL, N/A (with why) or SKI
 ivaldi check <design.json>
 ```
 
-- Exit code 0 when every check passes, 1 when any check fails or skips (SKIP fails a release), 2 when the design cannot be built (a refusal).
+- Exit code 0 when every check passes, 1 when any check fails or skips (SKIP fails a release) or a solid is not checked yet (it is named), 2 when the design cannot be built (a refusal).
 - It reads only: nothing is recorded.
 
 Example:

@@ -12,6 +12,10 @@ const recordPattern = /^1 ([a-f0-9]{64}) ([a-f0-9]{64})\n$/;
 const recordSize = 132;
 const loopback = "127.0.0.1";
 const budget = 5000;
+const startLimit = 120000; // a first start builds the app, up to a minute, longer on a slow PC
+/** What a copy answers to everything until it is ready. It proves nothing: it only says that waiting is worth it. */
+export const STARTING = { "Ivaldi-Desktop": "starting" };
+const starting = headers => headers["ivaldi-desktop"] === STARTING["Ivaldi-Desktop"];
 const aclOutputLimit = 2048;
 
 // Paths supplied to this fixed script are checked against the OS-known profile.
@@ -201,6 +205,11 @@ function challenge(port, record, roots, timeout) {
       headers: { "Ivaldi-Nonce": nonce, Connection: "close" },
     }, res => {
       const socket = res.socket;
+      if (starting(res.headers)) {
+        res.destroy();
+        resolve("starting");
+        return;
+      }
       const expected = proof(record, nonce, port, socket.localPort, roots);
       let answer = Buffer.alloc(0);
       if (res.statusCode !== 200 || res.headersDistinct["content-length"]?.length !== 1 ||
@@ -224,7 +233,33 @@ function challenge(port, record, roots, timeout) {
   });
 }
 
+/** Whether the program on this port says it is an Ivaldi CAD that is not ready yet. */
+function stillStarting(port) {
+  return new Promise(resolve => {
+    http.get({ host: loopback, port, path: route, agent: false, maxHeaderSize: 2048, signal: AbortSignal.timeout(budget) }, res => {
+      res.destroy();
+      resolve(starting(res.headers));
+    }).on("error", () => resolve(false));
+  });
+}
+
+/** True when the program on this port proves it is Ivaldi CAD on these folders; "starting" when it never got ready. */
 export async function verifyListener(port, liveRoots) {
+  const deadline = performance.now() + startLimit;
+  let told = false;
+  while (performance.now() < deadline) {
+    let result;
+    try { result = await verifyOnce(port, liveRoots); }
+    catch (e) { if (!await stillStarting(port)) throw e; result = "starting"; }
+    if (result !== "starting") return result;
+    if (!told) console.log("Ivaldi CAD is still starting in another window. Waiting for it...");
+    told = true;
+    while (performance.now() < deadline && await stillStarting(port)) await delay(250);
+  }
+  return "starting";
+}
+
+async function verifyOnce(port, liveRoots) {
   const leaf = String(port);
   const file = path.join(directory(), leaf);
   const deadline = performance.now() + budget;
@@ -233,18 +268,16 @@ export async function verifyListener(port, liveRoots) {
     if (ms <= 0) throw new Error("Launcher verification timed out");
     return ms;
   };
-  for (;;) {
-    remaining();
-    try { fs.lstatSync(file); break; } catch (e) { if (e.code !== "ENOENT") throw e; }
-    await delay(100);
-  }
+  // The record is written before a copy is ready, so with none here a copy that is not starting is not one to reopen.
+  if (!fs.existsSync(file) && await stillStarting(port)) return "starting";
   await verifyAcl(leaf, "", remaining());
   const record = readRecord(file);
   const roots = liveRoots();
-  if (!roots || !await challenge(port, record, roots, remaining())) return false;
+  const answer = roots && await challenge(port, record, roots, remaining());
+  if (answer !== true) return answer || false;
   await verifyAcl(leaf, "", remaining());
   const current = liveRoots();
   return !!current && sameRecord(record, readRecord(file)) &&
-    await challenge(port, record, current, remaining()) &&
+    await challenge(port, record, current, remaining()) === true &&
     !!liveRoots() && sameRecord(record, readRecord(file));
 }

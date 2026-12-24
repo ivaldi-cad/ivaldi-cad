@@ -189,6 +189,9 @@ lightningcss, which is MPL-2.0, a licence the brief does not allow (8 Dec 2026).
 
 | Program | Version | Licence | Where | Why |
 |---|---|---|---|---|
+| Node.js | 24.24.0 LTS | MIT and bundled third-party notices | Windows installer, `runtime/`, with its own `LICENSE.txt` | runs the installed app; SHA-256 checked when the installer is built |
+| Inno Setup | 7.1.1 | Inno Setup License (BSD-style) | Windows installer, `Inno Setup License.txt` | builds the installer and is its setup and uninstall program; SHA-256 checked |
+| Go runtime and standard library | as built into esbuild 0.28.2 | BSD-3-Clause | Windows installer, inside `esbuild.exe`, with `LICENSE-GO.txt` beside it | esbuild is written in Go |
 | Blender | 4.5.10 LTS, pinned in winget | GPL | office PC; cloud sessions (`/opt/blender`, installed by the cloud setup, checksum checked) | approval renders (D3) |
 | Microsoft Edge | as installed | Microsoft | office PC | Phase 0 PDF and picture tests only |
 | Python | 3.10.6, already installed | PSF | office PC | runs the DXF and zip read-back in the tests |
