@@ -34,7 +34,7 @@ test("Part of E33: two bent parts of two sizes, two of each, show their own flat
       const [x, y] = extents(file.text);
       near(x!, w, `${name} DXF width`);
       near(y!, h, `${name} DXF length`);
-      assert.ok(cut.some((l) => l.startsWith("Laser,1,16 ga,") && l.includes(`[${h.toFixed(4)}]`) && l.endsWith(`${name} (bent)`)), `${name} on the cut list`);
+      assert.ok(cut.some((l) => l.startsWith(`Laser,1,16 ga,${w} x `) && l.includes(`[${h.toFixed(4)}]`) && l.endsWith(`${name} (bent)`)), `${name} on the cut list, ${w} by ${h.toFixed(4)}`);
       assert.ok(pack.csv.includes(`\r\n${name},${file.name},2,`) && pack.csv.includes(`,${h.toFixed(3)},${w.toFixed(3)}\r\n`), `${name} on the ProNest list`);
     }
   }

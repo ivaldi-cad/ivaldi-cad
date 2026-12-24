@@ -102,8 +102,10 @@ for (const [name, d] of SETS) {
       assert.equal(block, ["NOTES", ...notes].join(" ").replace(/\s+/g, " ").trim(), `${at}: the notes`);
     }
     const cut = cutList(b.parts), list = pages[1 + views.sheets.length]!.runs.map((r) => r.text).join(" ").replaceAll("\u00d7", "x");
-    for (const l of [...cut.steel, ...cut.straps]) assert.ok(list.includes(l.lengthText), `cut list: ${l.lengthText} ${l.where}`);
-    for (const l of [...cut.laser, ...cut.wood]) assert.ok(list.includes(l.sizeText), `cut list: ${l.sizeText} ${l.where}`);
+    // Each row's size as often as rows have it, so one printed row never stands in for two.
+    const sizes = new Map<string, number>();
+    for (const t of [...[...cut.steel, ...cut.straps].map((l) => l.lengthText), ...[...cut.laser, ...cut.wood].map((l) => l.sizeText)]) sizes.set(t, (sizes.get(t) ?? 0) + 1);
+    for (const [t, rows] of sizes) assert.ok(list.split(t).length - 1 >= rows, `cut list: ${t} is on ${list.split(t).length - 1} of its ${rows} rows`);
     for (const x of built) x.shape.delete();
   });
 }

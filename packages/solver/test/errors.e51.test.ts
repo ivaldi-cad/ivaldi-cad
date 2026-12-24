@@ -39,6 +39,8 @@ test("Part of E51: with each of the 15 locks of a slotted plate outline taken of
     const pulled = await solveSketch(loosened, { drag: { point: "p3", to: [8.5, 4.5] } });
     assert.equal(pulled.status, "solved", `${lock}, dragged: ${pulled.message}`);
     assert.deepEqual(Object.keys(pulled.sketch.points), Object.keys(s.points), lock);
+    // What the other locks still hold does not go with the drag.
+    at(pulled.sketch, Object.fromEntries(Object.entries(free.sketch.points).filter(([id]) => !sure.split(" ").includes(id) && id !== may)) as Record<string, [number, number]>, `${lock}: a held point moved`);
     const again = await solveSketch(pulled.sketch);
     assert.equal(again.status, "solved", `${lock}, after the drag: ${again.message}`);
     at(again.sketch, pulled.sketch.points as Record<string, [number, number]>, `${lock}: the locks left do not hold after the drag`);
