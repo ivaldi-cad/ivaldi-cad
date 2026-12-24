@@ -194,5 +194,6 @@
  "tests/speed-limits.test.ts": 10,
  "tests/test-runner.test.mjs": 7,
  "tests/ts-cache.test.mjs": 1,
- "tests/typecheck-coverage.test.mjs": 1
+ "tests/typecheck-coverage.test.mjs": 1,
+ "packages/server/test/beds.test.ts": 10
 }
