@@ -44,9 +44,9 @@ Main and the save and shop work pass every test, so every later job can land.
 
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| 1.1 | Fix the slow start that fails the browser tests | small | Dave's yes (decision A) | The five tests that fail on GitHub pass there; steel looks the same before and after. |
-| 1.2 | Land save, reopen and shop workflows (pull request 108) | small | 1.1 | All 12 jobs green on the exact commit; a saved design reopens and its shop files match. |
-| 1.3 | Land the drawer slack, keyhole and leg table numbers in the rule set (pull request 76) | small | nothing | Rule tests green; a template and its check read the same number. |
+| 1.1 | Fix the slow start that fails the browser tests | small | nothing | **Landed 24 Dec with pull request 108.** The five tests that fail on GitHub pass there; steel looks the same before and after. |
+| 1.2 | Land save, reopen and shop workflows (pull request 108) | small | 1.1 | **Landed 24 Dec.** All 12 jobs green on the exact commit; a saved design reopens and its shop files match. |
+| 1.3 | Land the drawer slack, keyhole and leg table numbers in the rule set (pull request 109, in place of 76) | small | nothing | **Landed 24 Dec.** Rule tests green; a template and its check read the same number. |
 
 ### 2. Finish drawing and solids on screen
 
@@ -74,7 +74,7 @@ The bend engine, flat pattern, laser bend lines and test bend card are built. Th
 | --- | --- | --- | --- | --- |
 | 3.1 | Add and edit a flange on screen (today it can only be reversed) | medium | 1.2 | Browser test: add a flange, change its height, see fold and flat change, save and reopen. |
 | 3.2 | Bend table editor, with a place to type a test bend | medium | 3.1 | A changed row changes the flat; a bad row is refused in plain words. |
-| 3.3 | Kyle's test bend | small | Kyle and the brake; Dave hands him the card (decision B) | Measured flats typed in; the not calibrated note goes away for those rows. |
+| 3.3 | Kyle's test bend | small | Kyle and the brake; version 1 does not wait for it (decision B) | Measured flats typed in; the not calibrated note goes away for those rows. |
 
 ### 4. Version 1: install and sign off
 
@@ -89,6 +89,8 @@ Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.
 | 4.3 | Final golden run with the private jobs, and a third-party licence check | small | 1.3, 2.5, 2.6, 4.1, 4.2, a machine with Blender and the design agent folder | Every golden green, zero skips, none re-blessed; security check clean; every shipped library's licence is met, OpenCascade's LGPL included. |
 | 4.4 | Install on the shop PC, review page and Dave's sign-off | small | 4.3 and Dave (decision C) | Ivaldi opens and makes a shop set on the shop PC with no network; Dave signs one shop set per furniture type, dated in PROOF.md. |
 
+**Version 1 candidate:** when everything here is done except Dave's sign-off, that exact version is tagged and left alone for him. Milestones 5 to 7 start from it and do not wait for the signature (Dave, 23 Dec 2026). Steps that need a Windows PC, Fusion or Blender are listed together for him once, and work goes on past them.
+
 ### 5. Version 1.1: the shop gaps
 
 The construction answers and leftovers cut from version 1.
@@ -97,14 +99,14 @@ The construction answers and leftovers cut from version 1.
 
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| 5.1 | Hatches and locks on case goods | medium | 4.4, Dave (decision D) | A test per hatch and lock; Dave signs a set. |
-| 5.2 | Shelving template | medium | 4.4, Dave (decision D) | Builds, passes checks, Dave signs the first set. |
-| 5.3 | Platform bed drawing set | medium | 4.4, Dave (decision D) | Set laid out and signed. |
+| 5.1 | Hatches and locks on case goods | medium | the version 1 candidate | A test per hatch and lock; Dave signs a set. |
+| 5.2 | Shelving template | medium | the version 1 candidate | Builds, passes checks, Dave signs the first set. |
+| 5.3 | Platform bed drawing set | medium | the version 1 candidate | Set laid out and signed. |
 | 5.4 | Finish the conference table: border, spacers, bolts | small | Kyle's sizes | The open parts are on the cut and buy lists; its golden still passes. |
-| 5.5 | Drive modelled parts from the command line and the Claude connector | medium | 4.4 | The connector builds, checks and exports a modelled part from words. |
+| 5.5 | Drive modelled parts from the command line and the Claude connector | medium | the version 1 candidate | The connector builds, checks and exports a modelled part from words. |
 | 5.6 | All shop numbers in the rule set, proven with a made-up second shop | medium | 1.3 | The same design passes one shop and fails the other, each saying why. |
 | 5.7 | Bring in old Fusion jobs | medium | Dave names three jobs | Three jobs match their cut lists; the rest are listed with why not. |
-| 5.8 | Automatic code quality checks, and split the two largest files | medium | 4.4 | Checks run on every pull request; goldens unchanged by the split. |
+| 5.8 | Automatic code quality checks, and split the two largest files | medium | the version 1 candidate | Checks run on every pull request; goldens unchanged by the split. |
 
 ### 6. The full toolset
 
@@ -114,7 +116,7 @@ Every sketch, solid, sheet metal and assembly tool on docs/fusion-parity.md. Sur
 
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| 6.1 | Full sketcher: polygon (engine has it), ellipse, spline, text, trim, offset, project, any plane; insert SVG and a photo to trace | large | 4.4 | A test per tool. |
+| 6.1 | Full sketcher: polygon (engine has it), ellipse, spline, text, trim, offset, project, any plane; insert SVG and a photo to trace | large | the version 1 candidate | A test per tool. |
 | 6.2 | Full solids: sweep and loft (engine has both), rib, thread, draft, press pull, split and replace face, fillet and shell on any shape, construction planes, axes and points | large | 6.1 | A test per tool with a hand-worked volume. |
 | 6.3 | Full sheet metal: hem, jog, contour and lofted flange, rip, unfold and refold, convert a solid, sheets laid out for nesting | large | 3.2, 6.1 | A test per tool; ProNest takes the files. |
 | 6.4 | Assemblies: components, joints, moving doors and drawers | large | 6.2 | A drawer and a door move in range and collisions are named. |
@@ -128,7 +130,7 @@ Curved work, and no other program needed.
 | Step | Work | Size | Needs | Done when |
 | --- | --- | --- | --- | --- |
 | 7.1 | Surface tools: patch, loft, trim, stitch, thicken, free-form shapes, curvature checks; insert a mesh or decal | large | 6.2 | A test per tool; STEP opens in another program. |
-| 7.2 | Built-in photo renderer in place of Blender | large | 4.4 | Dave picks it side by side; no Blender left in the install. |
+| 7.2 | Built-in photo renderer in place of Blender | large | the version 1 candidate | Dave picks it side by side; no Blender left in the install. |
 
 ### 8. Every screen and the websites
 
@@ -173,14 +175,16 @@ Ivaldi can be sold.
 | Public GitHub tests cannot see the private golden jobs | Step 4.3 runs them before any release |
 | Milestones 6 to 9 are much larger than version 1 | Each ships on its own; version 1 does not wait for them |
 
-## Decisions only Dave can make
+## Decisions
+
+A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E and F wait for Dave.
 
 | | Decision | Options | My pick | If you say nothing |
 | --- | --- | --- | --- | --- |
-| A | Push the start-up fix to the save and shop work and run GitHub's tests? | Yes, or hold | Yes | It stays held; other work carries on beside it |
-| B | Kyle's test bend | Bend before version 1, or ship labelled not calibrated | Ship labelled, bend when the brake is free | My pick (the 23 Dec date in the version 1 plan has passed) |
+| A | Push the start-up fix to the save and shop work and run GitHub's tests? | Yes, or hold | **Settled: yes** | Done, 24 Dec |
+| B | Kyle's test bend | Bend before version 1, or ship labelled not calibrated | **Settled: ship labelled not calibrated** | Kyle bends the card when the brake is free |
 | C | Version 1 sign-off | Sign one set per type, or name what is wrong | Sign after step 4.3 | Nothing is released |
-| D | How we build hatches, locks and shelving, and which platform bed drawing to follow | Send a house example of each, or I draft each for a yes or no | I draft | They stay in version 1.1 |
+| D | How we build hatches, locks and shelving, and which platform bed drawing to follow | Send a house example of each, or I draft each for a yes or no | **Settled: I draft each** | Dave says yes or no later; the work does not wait |
 | E | Host, sign-in service and real rates | Render (already used by our other projects), or another host | Render; I bring the cost first | Nothing is hosted and no money is spent |
 | F | Price, trademark, signing certificate, first outside shop | Decide now, or near launch | Near launch | Waits for milestone 9 |
 
