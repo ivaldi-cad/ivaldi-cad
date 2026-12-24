@@ -88,7 +88,7 @@ test("a damaged draft is offered as damaged by the read the app uses, and its te
       s.setItem("ivaldi.rescue." + slot, raw);
       const storage = new DraftStorage();
       const offer = await storage.read(scope);
-      assert.equal(offer?.kind, "damaged", raw);
+      assert.deepEqual(offer, { kind: "damaged", work: { draft: {}, drawn: null }, text: damaged });
       assert.deepEqual(aside(s), [damaged]);
       await storage.write({ slot: scope.slot, id: "session:2", bytes });
       assert.deepEqual(aside(s), [damaged]);

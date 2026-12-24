@@ -15,6 +15,12 @@ import type { Ctx } from "../state.tsx";
 import { FILL_IN } from "../state.tsx";
 import { catalogueVersions, RETRY_WARNING, type CatalogueVersion, type UnconfirmedSave } from "../save.ts";
 
+function saveText(name: string, text: string): void {
+  const href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  Object.assign(document.createElement("a"), { href, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(href), 60_000); // CAD: a minute for the browser to take the file
+}
+
 function SaveUnconfirmed({ attempt }: { attempt: UnconfirmedSave }) {
   const [inspection, setInspection] = useState<{ attempt: UnconfirmedSave; result: "loading" | "error" | CatalogueVersion[] }>();
   const panel = useRef<HTMLElement>(null);
@@ -90,6 +96,10 @@ export function Side({ c }: { c: Ctx }) {
             <p class="note" role="status">Unsaved changes from before the app closed.{" "}
               <button onClick={restoreRescue}>Restore</button>{" "}
               <button onClick={discardRescue}>Discard</button></p>
+          )}
+          {rescue?.kind === "damaged" && changes === 0 && (
+            <p class="error" role="alert">Unsaved changes from before were damaged and cannot be opened. What is left of them is kept in this browser.{" "}
+              <button onClick={() => saveText("Ivaldi damaged changes.txt", rescue.text)}>Save it to a file</button></p>
           )}
           {durableDraft && <p role="status" data-draft-checkpoint={durableDraft}>Draft checkpoint saved in this browser.</p>}
           {draftUnavailable && <p role="status">Durable draft protection is unavailable in this browser.</p>}

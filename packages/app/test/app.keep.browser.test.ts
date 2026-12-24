@@ -852,6 +852,31 @@ test("a crashed tab loses nothing: the unsaved change comes back with Restore, a
   await ctx.close();
 });
 
+test("unsaved changes that come back damaged are said to be damaged, and what is left can be saved to a file (E30)", async () => {
+  const ctx = await browser.newContext({ reducedMotion: "reduce", acceptDownloads: true });
+  try {
+    const p = await open(1400, ctx);
+    await p.locator("[data-draw-plate]").click();
+    await type(p, "Name", "Cut short");
+    await p.getByRole("button", { name: "Make it a part", exact: true }).click();
+    await p.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("ivaldi.rescue.")));
+    const left = await p.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith("ivaldi.rescue."))!;
+      const whole = localStorage.getItem(key)!;
+      localStorage.setItem(key, whole.slice(0, whole.length / 2)); // the power went half way through the write
+      return localStorage.getItem(key)!;
+    });
+    const q = await open(1400, ctx);
+    await p.close({ runBeforeUnload: false });
+    const said = q.getByRole("alert").filter({ hasText: "Unsaved changes from before were damaged and cannot be opened." });
+    await said.waitFor();
+    assert.equal(await q.getByRole("button", { name: "Restore" }).count(), 0);
+    const [file] = await Promise.all([q.waitForEvent("download"), said.getByRole("button", { name: "Save it to a file" }).click()]);
+    assert.equal(file.suggestedFilename(), "Ivaldi damaged changes.txt");
+    assert.equal(fs.readFileSync(await file.path(), "utf8"), left);
+  } finally { await ctx.close(); }
+});
+
 test("Restore rechecks a draft when another page replaces it after the eligibility read", async () => {
   const design: Design = { schema: SCHEMA, customer: "Synthetic", job: "Drafts", item: "Restore race",
     version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [] };

@@ -39,12 +39,12 @@ export function dropWork(s: Storage, key: string): void { try { s.removeItem(at(
 
 // The legacy mirror is best effort. Only a completed strict transaction earns a receipt.
 export type Checkpoint = { slot: string; id: string; bytes: string | null };
-export type RescueOffer = { work: Work } & ({ kind: "verified"; checkpoint: Checkpoint } | { kind: "unbound" } | { kind: "damaged" });
+export type RescueOffer = { work: Work } & ({ kind: "verified"; checkpoint: Checkpoint } | { kind: "unbound" } | { kind: "damaged"; text: string });
 
 /** Nothing in it can be restored, so the work it carries is empty; the text itself is set aside. */
 function damagedOffer(slot: string, text: string): RescueOffer {
   setAside(localStorage, slot, text);
-  return { work: { draft: {}, drawn: null }, kind: "damaged" };
+  return { work: { draft: {}, drawn: null }, kind: "damaged", text };
 }
 export const hasWork = (w: Work) => Object.keys(w.draft).length > 0 || w.drawn !== null || !!w.sizes;
 
