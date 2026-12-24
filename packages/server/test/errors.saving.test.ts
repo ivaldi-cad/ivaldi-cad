@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
-import { buildDesign, checkKept, cutList, Refusal, SCHEMA, type Design } from "@gerarden-cad/core";
+import { buildDesign, checkKept, cutList, Refusal, SCHEMA, worldBox, type Design, type SheetPart } from "@gerarden-cad/core";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-saving-"));
 process.env.IVALDI_DATA = data;
@@ -98,16 +98,37 @@ test("E23: a copy saved for a second item is on its own: a new size, material an
     assert.equal(r.status, 200, r.o.refusal);
     return r.o;
   };
-  const a = await copy("Table A"), b = await copy("Table B");
-  const was = disk(), list = () => cutList(buildDesign(checkKept(JSON.parse(fs.readFileSync(path.join(data, a.saved), "utf8")))).parts), before = list();
+  const listOf = (d: Design) => cutList(buildDesign(d).parts);
+  const opened = (saved: string) => checkKept(JSON.parse(fs.readFileSync(path.join(data, saved), "utf8")));
+  const designs = (d: Record<string, string>) => Object.fromEntries(Object.entries(d).filter(([f]) => f.startsWith("designs/")));
+
+  // What Table A is, taken before the copy exists.
+  const a = await copy("Table A"), aAlone = designs(disk()), aDesign = opened(a.saved), aList = listOf(aDesign);
+  assert.equal(aList.laser[0]!.w, 24);
+  const unchanged = (when: string) => {
+    const now = disk();
+    for (const [f, was] of Object.entries(aAlone)) assert.equal(now[f], was, `${when}: ${f} is the same byte for byte`);
+    assert.deepEqual(opened(a.saved), aDesign, when);
+    assert.deepEqual(listOf(opened(a.saved)), aList, when);
+  };
+  const b = await copy("Table B"), both = designs(disk());
+  unchanged("the copy made");
+  assert.deepEqual(Object.keys(both).filter((f) => !(f in aAlone)), [b.saved], "one new file, the copy's v1");
+
   const changed = await save({ from: b.design, sizes: [{ name: "W", value: 30 }], drawn: [plate("W", { stock: "plate 1/4", holes: [{ x: 2, y: 2, d: 0.5 }] })] });
   assert.equal(changed.status, 200, changed.o.refusal);
   assert.equal(changed.o.version, "v2");
-  const now = disk();
-  for (const f of Object.keys(was)) if (f.startsWith("designs/")) assert.equal(now[f], was[f], `${f} is the same byte for byte`);
-  assert.deepEqual(Object.keys(now).filter((f) => f.startsWith("designs/") && !(f in was)), [changed.o.saved], "one new version, of the copy only");
-  assert.deepEqual(list(), before);
-  assert.equal(list().laser[0]!.w, 24);
-  assert.equal(cutList(buildDesign(changed.o.design).parts).laser[0]!.w, 30);
+  unchanged("the copy changed");
+  const now = designs(disk());
+  assert.deepEqual(Object.keys(now).filter((f) => !(f in both)), [changed.o.saved], "one new version, of the copy only");
+  assert.equal(now[b.saved], both[b.saved], "the copy's own v1 is the same byte for byte");
+
+  // The copy's v2 opened from its file: the new size, thickness and hole are in the drawing it keeps and in the plate it makes.
+  const v2 = opened(changed.o.saved), top = buildDesign(v2).parts[0] as SheetPart;
+  assert.deepEqual([v2.item, v2.version, v2.sizes, v2.drawn], ["Table B", "v2", [{ name: "W", value: 30 }], [plate("W", { stock: "plate 1/4", holes: [{ x: 2, y: 2, d: 0.5 }] })]]);
+  assert.deepEqual([top.stock, top.w, top.h, top.holes.map(({ x, y, d }) => [x, y, d])], ["plate 1/4", 30, 10, [[2, 2, 0.5]]]);
+  const box = worldBox(top);
+  assert.ok(Math.abs(box[5] - box[4] - 0.25) < 1e-9, `1/4 in thick, not ${box[5] - box[4]}`);
+  assert.deepEqual(listOf(v2).laser.map((l) => [l.material, l.w, l.holes]), [["1/4 plate", 30, 1]]);
   assert.deepEqual((await kept()).filter((e) => e.design.job === "Copies").map((e) => `${e.design.item} ${e.design.version}`).sort(), ["Table A v1", "Table B v1", "Table B v2"]);
 });
