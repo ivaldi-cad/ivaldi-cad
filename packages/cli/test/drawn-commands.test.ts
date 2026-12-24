@@ -153,6 +153,8 @@ test("something typed wrong is refused in words that say what to type, and nothi
   await refused(["plate", f, "change", "Rail", "w=4"], /"Rail" is a member.*ivaldi member/);
   await refused(["plate", f, "delete", "Base"], /add, change or remove.*Usage: ivaldi plate/s);
   await refused(["plate", f, "add", "Top", "w=4", "h=4"], /Give stock=.*at=/s);
+  // The name left out: what follows add is a setting, never the plate's name.
+  await refused(["plate", f, "add", "stock=sheet 11ga", "at=20,0,0", "w=4", "h=4"], /Name the plate after add/);
   await refused(["plate", f, "add", "Top", "stock=sheet 11ga", "at=0,0", "w=4", "h=4"], /at= is three sizes.*at=0,0,0/);
   await refused(["member", f, "add", "Leg", "stock=tube 1x1 16ga", "from=0,0,0"], /Give .*to=/);
   await refused(["member", f, "frame", "Door", "stock=angle 1x1x1/8", "at=0,0,0", "w=24", "h=30"], /a frame is drawn in tube/);
@@ -180,6 +182,16 @@ test("a plate another step uses is not taken out, and a step does not move past 
   assert.match((await run(["step", on.file, "list"])).text, /Lip +flange +built/);
   const lip = await ok(["step", f, "remove", "Lip", "--version", "v10"]);
   assert.deepEqual(names((await ok(["plate", lip.file, "remove", "Base"])).design), []);
+}));
+
+test("a turned-off step is changed and stays off, and what is typed for it is still checked", () => inTemp(async (dir) => {
+  const sketch = { kind: "sketch", name: "S", plane: "front", at: [0, 0, 0], points: {}, items: {}, off: true };
+  const f = written(dir, [sketch, { kind: "plate", name: "Base", stock: "sheet 11ga", sketch: "S", off: true }]);
+  const painted = await ok(["plate", f, "change", "Base", "finish=black-matte"]);
+  assert.deepEqual(painted.design.drawn![1], { kind: "plate", name: "Base", stock: "sheet 11ga", sketch: "S", off: true, finish: "black-matte" });
+  const off = (await ok(["step", (await ok(addBase(await blank("Slab")))).file, "off", "Base"])).file;
+  await no(dir, ["plate", off, "change", "Base", "--hole", "30,4,3/8", ...WHO], /runs off the plate/);
+  assert.equal((await ok(["plate", off, "change", "Base", "w=14"])).design.drawn![0]!.off, true);
 }));
 
 test("E16: a size typed as a named size stays one and follows it, and a renamed plate is followed by what is made from it", () => inTemp(async (dir) => {

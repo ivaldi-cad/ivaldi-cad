@@ -130,6 +130,7 @@ function edit(file: string, step: Fields, words: [string, string][], many: Recor
   if (Array.isArray(step.notches) && !step.notches.length) delete step.notches;
   if (step.toward === false) delete step.toward;
   if (step.turn === 0) delete step.turn;
+  if (step.chamfer === 0) delete step.chamfer;
   if (Array.isArray(step.ends) && step.ends.every((e) => e === "square")) delete step.ends;
 }
 
@@ -167,8 +168,9 @@ function mustBuild(old: Design, next: DrawnStep[], made: Set<string>, renamed?: 
   const tried = next.map((s) => (made.has(s.name) && s.off ? { ...s, off: false } as DrawnStep : s));
   for (const i of walk({ ...old, drawn: tried }).infos) {
     if (i.state === "built" || i.state === "off") continue;
-    const mine = made.has(i.name), was = before.get(i.name);
-    if (mine ? i.state === "waits" && was === "waits" : was !== "built") continue;
+    const mine = made.has(i.name);
+    // Waiting is never what was typed: a plate or member typed here is made from nothing.
+    if (mine ? i.state === "waits" : before.get(i.name) !== "built") continue;
     const why = mine ? i.why! : `With this change "${i.name}" would no longer build: ${i.why}.`;
     throw new Refusal([why, ...HINTS.filter(([says]) => says.test(why)).map(([, hint]) => hint), "Nothing was written."].join(" "));
   }
@@ -193,7 +195,8 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
     if (name !== undefined) throw new Refusal(usage);
     return listSteps(kept(file));
   }
-  if (!name?.trim()) throw new Refusal(`Name the ${a.command === "step" ? "step" : a.command} after ${action}.\n${usage}`);
+  // A setting where the name goes means the name was left out.
+  if (!name?.trim() || /^[a-z]+=/.test(name)) throw new Refusal(`Name the ${a.command} after ${action}.\n${usage}`);
   const typedMore = more.length || Object.keys(a.many).length;
   const takesMore = a.command !== "step" && action !== "remove";
   if (typedMore && !takesMore) throw new Refusal(`"${action}" takes only the name.\n${usage}`);
