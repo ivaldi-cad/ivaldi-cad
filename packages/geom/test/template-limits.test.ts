@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bedPicket, bedPlatform, caseGoods, intentOf, Refusal, wallPanel, type Build, type Part } from "@gerarden-cad/core";
 import { failed, runChecks, type Check } from "../src/index.ts";
-import { makers } from "./furniture-maker.ts";
+import { makers, seeded, varied } from "./furniture-maker.ts";
 
 /** Checks that SKIP on these templates today because what they check is not built yet: none. */
 const KNOWN_SKIPS: string[] = [];
@@ -121,7 +121,6 @@ test("M15: R16 fails a slide plate longer than its own blank, not the 58 strap b
 
 // ---- seeded property tests: inside the ranges builds clean, outside is refused
 
-const seeded = (s: number) => () => ((s = (s * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
 const snap = (x: number) => Math.round(x * 16) / 16;
 const SIZES = ["queen", "king", "cal-king"] as const;
 const FINISHES = ["gold-satin", "black-matte", "raw-permalac"] as const;
@@ -129,11 +128,14 @@ const FINISHES = ["gold-satin", "black-matte", "raw-permalac"] as const;
 test("picket bed: 60 random beds inside the ranges build with no FAIL and no SKIP; 60 outside are refused", () => {
   const rnd = seeded(20261209);
   const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)]!;
-  for (let i = 0; i < 60; i++) {
+  const bed = varied("picket bed", () => {
     // rail_z 1-3/4 up (R67); each board taller than rail_z + 4 (room for a picket) and at most 288 (R16); 1 to 40 pickets; 2 to 26 slats.
     const rail_z = snap(1.75 + 28 * rnd());
-    const p = { size: pick(SIZES), finish: pick(FINISHES), rail_z, head_h: snap(rail_z + 4.0625 + (288 - rail_z - 4.0625) * rnd()),
+    return { size: pick(SIZES), finish: pick(FINISHES), rail_z, head_h: snap(rail_z + 4.0625 + (288 - rail_z - 4.0625) * rnd()),
       foot_h: snap(rail_z + 4.0625 + (288 - rail_z - 4.0625) * rnd()), pickets: 1 + Math.floor(40 * rnd()), slats: 2 + Math.floor(25 * rnd()) };
+  });
+  for (let i = 0; i < 60; i++) {
+    const p = bed();
     assert.deepEqual(problems(checked(PICKET, bedPicket.build, p)), [], JSON.stringify(p));
   }
   for (let i = 0; i < 60; i++) {
@@ -149,12 +151,15 @@ test("picket bed: 60 random beds inside the ranges build with no FAIL and no SKI
 test("platform bed: 60 random beds inside the ranges build with no FAIL and no SKIP; 60 outside are refused", () => {
   const rnd = seeded(91226);
   const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)]!;
-  for (let i = 0; i < 60; i++) {
+  const bed = varied("platform bed", () => {
     // rail_z 1-3/4 up (R67); the mid rail 2 above it; each board tall enough for its panel's two straps (R36) and at most 289 (R16).
     const rail_z = snap(1.75 + 18 * rnd()), head_mid_z = snap(rail_z + 2 + 20 * rnd());
-    const p = { size: pick(SIZES), finish: pick(FINISHES), grain: pick(["chevron", "diagonal"]), rail_z, head_mid_z,
+    return { size: pick(SIZES), finish: pick(FINISHES), grain: pick(["chevron", "diagonal"]), rail_z, head_mid_z,
       head_h: snap(head_mid_z + 10.625 + (289 - head_mid_z - 10.625) * rnd()), foot_h: snap(rail_z + 10.625 + (289 - rail_z - 10.625) * rnd()),
       slats: 2 + Math.floor(25 * rnd()) };
+  });
+  for (let i = 0; i < 60; i++) {
+    const p = bed();
     assert.deepEqual(problems(checked(PLATFORM, bedPlatform.build, p)), [], JSON.stringify(p));
   }
   for (let i = 0; i < 60; i++) {
@@ -170,9 +175,10 @@ test("platform bed: 60 random beds inside the ranges build with no FAIL and no S
 test("wall panel: 60 random panels inside the ranges build with no FAIL and no SKIP; 60 outside are refused", () => {
   const rnd = seeded(7122026);
   const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)]!;
+  // W 22 (two keyhole plates 16 apart, clear of the corners) to 62-3/8 (straps within the 58 blank, R36, R16); H 7-5/8 (R36) to 288 (R16).
+  const panel = varied("wall panel", () => ({ W: snap(22 + (62.375 - 22) * rnd()), H: snap(7.625 + (288 - 7.625) * rnd()), finish: pick(FINISHES) }));
   for (let i = 0; i < 60; i++) {
-    // W 22 (two keyhole plates 16 apart, clear of the corners) to 62-3/8 (straps within the 58 blank, R36, R16); H 7-5/8 (R36) to 288 (R16).
-    const p = { W: snap(22 + (62.375 - 22) * rnd()), H: snap(7.625 + (288 - 7.625) * rnd()), finish: pick(FINISHES) };
+    const p = panel();
     assert.deepEqual(problems(checked(WALL, wallPanel.build, p)), [], JSON.stringify(p));
   }
   for (let i = 0; i < 60; i++) {
