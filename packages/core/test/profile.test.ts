@@ -81,7 +81,9 @@ test("loose ends, twins, branches, crossings and touches are each refused by nam
   refused(open, /^"Sketch 1": line l1 ends at p1 and goes nowhere; join it to another line or make it construction\.$/);
   refused({ ...S0, points: { p1: [0, 0], p2: [2, 0], p3: [1, 0] }, items: { a1: { arc: ["p3", "p2", "p1"] } } }, /^"Sketch 1": arc a1 ends at p2 and goes nowhere; join it to another line or make it construction\.$/);
   const twin = { ...RECT, points: { ...RECT.points, p9: [0, 0] }, items: { ...RECT.items, l4: { line: ["p4", "p9"] } } } as DrawnSketch;
-  refused(twin, /^"Sketch 1": line l1 ends at p1 and goes nowhere; p9 is in the same place: make them one point\.$/);
+  close(loopArea(profileOf(twin).outline.outer), 24); // two loose ends in one place are one point (step 2.38, E39)
+  refused({ ...RECT, points: { ...RECT.points, p8: [-2, 0], p9: [0, 0] }, items: { ...RECT.items, l5: { line: ["p8", "p9"] }, l6: { line: ["p8", "p1"], construction: true } } } as DrawnSketch, /^"Sketch 1": line l5 ends at p8 and goes nowhere; join it to another line or make it construction\.$/);
+  refused({ ...RECT, points: { ...RECT.points, p8: [-2, 0], p9: [0, 0] }, items: { ...RECT.items, l5: { line: ["p9", "p8"] } } } as DrawnSketch, /^"Sketch 1": line l5 ends at p9 and goes nowhere; p1 is in the same place: make them one point\.$/);
   refused(T.line(RECT, "p1", "p3").sketch, /^"Sketch 1": l1, l4 and l5 all meet at p1; a plate's edge passes each point once, so make one of them construction or take it out\.$/);
   refused(T.rectangle(T.rectangle(S0, [0, 0], [4, 4]).sketch, [2, 2], [6, 6]).sketch, /^"Sketch 1": line l2 and line l5 meet away from their ends; a plate's edges meet only end to end, at a point they share\.$/);
   refused(T.circle(RECT, [3, 1], [3, 0]).sketch, /^"Sketch 1": line l1 and circle o1 meet away from their ends; /);
