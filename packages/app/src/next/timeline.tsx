@@ -6,13 +6,13 @@ import { drawnInches } from "../boxes.tsx";
 import { isReplayStep, solidResult } from "../solids/solids.tsx";
 import type { Ctx } from "../state.tsx";
 import { says } from "./bar.tsx";
-import { edit, finish, madeOf, nameOf, oneHole, rollTo, stop } from "./draw.ts";
+import { edit, finish, madeOf, nameOf, oneHole, rollTo, stop } from "./draw.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import { drag } from "./panes.tsx";
 import type { Screen } from "./screen.ts";
 import { sketchWords } from "./shapes.ts";
 import { showSize, showThick } from "./size.ts";
-import { pressTool, tool } from "./tools.ts";
+import { pressTool, tool } from "./tools.tsx";
 
 const ICONS: Partial<Record<DrawnStep["kind"], IconName>> = { sketch: "plane", plate: "plate", member: "member", extrude: "extrude", revolve: "revolve", hole: "hole", fillet: "fillet", chamfer: "chamfer", shell: "shell", combine: "combine", flange: "bend" };
 

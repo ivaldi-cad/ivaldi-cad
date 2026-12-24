@@ -6,7 +6,7 @@ import type { Ctx } from "../state.tsx";
 import type { Viewer } from "../viewer.ts";
 import { Bar } from "./bar.tsx";
 import { Cube, type useTurn } from "./cube.tsx";
-import { comeBack, goAway, markerBack, nameOf, stop } from "./draw.ts";
+import { comeBack, goAway, markerBack, nameOf, stop } from "./draw.tsx";
 import { Files, Rescue } from "./files.tsx";
 import { Find, Help } from "./find.tsx";
 import { TABS, type Page } from "./keep.ts";
@@ -19,7 +19,7 @@ import { useScreen, type Live, type Screen } from "./screen.ts";
 import type { Go } from "./switch.ts";
 import { Timeline } from "./timeline.tsx";
 import { toolWords } from "./tool.tsx";
-import { keyOf, pressTool, tool, TOOLS } from "./tools.ts";
+import { keyOf, pressTool, tool, TOOLS } from "./tools.tsx";
 import { Tree } from "./tree.tsx";
 import { Whole } from "./whole.tsx";
 

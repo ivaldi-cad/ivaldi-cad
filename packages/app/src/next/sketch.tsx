@@ -1,9 +1,9 @@
 // A sketch being drawn (step S3): lines, rectangles and circles by hand on its own page, each size typed where it is measured.
-// The shapes are shapes.ts, what a change does to the design is draw.ts; this file is the hand, the boxes and the picture.
+// The shapes are shapes.ts, what a change does to the design is draw.tsx; this file is the hand, the boxes and the picture.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { At as Place } from "@gerarden-cad/core/sketch-tools";
 import type { Ctx } from "../state.tsx";
-import { change, flat, sketchOf, snap, tryTo, under } from "./draw.ts";
+import { change, flat, sketchOf, snap, tryTo, under } from "./draw.tsx";
 import { At, Line, path, pt, round, ruled, Size } from "./marks.tsx";
 import { at3, onFlat, pixel, type Lens, type P2 } from "./page.ts";
 import { FAR } from "./panes.tsx";

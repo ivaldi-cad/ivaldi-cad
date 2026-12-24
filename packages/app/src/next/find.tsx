@@ -5,7 +5,7 @@ import { store } from "../store.ts";
 import { Icon } from "./icons.tsx";
 import { Pane } from "./panes.tsx";
 import type { Screen } from "./screen.ts";
-import { found, mark, pressTool, TOOLS } from "./tools.ts";
+import { found, mark, pressTool, TOOLS } from "./tools.tsx";
 
 export function Find({ c, s }: { c: Ctx; s: Screen }) {
   const [text, setText] = useState(""), [at, setAt] = useState(0), ref = useRef<HTMLDivElement>(null);

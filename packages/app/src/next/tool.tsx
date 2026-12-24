@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Drawn, DrawnExtrude, DrawnHoleStep } from "@gerarden-cad/core/drawn";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
-import { askSpot, drill, flat, HOLE, into, madeOf, moveHole, oneHole, others, outOf, sketchOf, snap, stop, touching, type Pull } from "./draw.ts";
+import { askSpot, drill, flat, HOLE, into, madeOf, moveHole, oneHole, others, outOf, sketchOf, snap, stop, touching, type Pull } from "./draw.tsx";
 import { Icon } from "./icons.tsx";
 import { At, Line, path, round, ruled, Size } from "./marks.tsx";
 import { along, at3, pixel, type Lens, type P2, type P3 } from "./page.ts";

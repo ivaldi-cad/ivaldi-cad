@@ -1,7 +1,8 @@
 // What the drawing tools do to the design (step S3): start a sketch on a plane or a face, change it through the solver, pull
 // it up, drill a hole, open a step again and let go. Every change goes into the design's own list of steps, by name, as it
 // is at that moment, so an answer that comes late never brings an old list back (E48). The boxes on the screen are in
-// sketch.tsx and tool.tsx.
+// sketch.tsx and tool.tsx. It is a .tsx, as tools.tsx is, because it takes from
+// screen files, which only a browser or the build can load.
 import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnStep } from "@gerarden-cad/core/drawn";
 import { planeFrame, type SketchPlane } from "@gerarden-cad/core/drawn";
 import { Refusal } from "@gerarden-cad/core/design";

@@ -1,16 +1,16 @@
 // The small toolbar beside what is picked (step S3): its name, its main size and the tools for it, off the part when there is
-// room, joined to it by a line. Which tools stand here is in tools.ts, like every other list of tools.
+// room, joined to it by a line. Which tools stand here is in tools.tsx, like every other list of tools.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnStep } from "@gerarden-cad/core/drawn";
 import type { Ctx } from "../state.tsx";
-import { edit, flat, nameOf, oneHole, sketchOf } from "./draw.ts";
+import { edit, flat, nameOf, oneHole, sketchOf } from "./draw.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import { Line, path } from "./marks.tsx";
 import { at3, band, beside, pixel, type Box, type Lens, type P3 } from "./page.ts";
 import type { Screen } from "./screen.ts";
 import { outlines } from "./shapes.ts";
 import { showSize, showThick } from "./size.ts";
-import { mark, pickedStep, PICKS, pressTool, tool } from "./tools.ts";
+import { mark, pickedStep, PICKS, pressTool, tool } from "./tools.tsx";
 
 const SIDES = [["Right", "Left"], ["Back", "Front"], ["Top", "Bottom"]] as const;
 /** The face's own side in the room's words; a leaning one is only a face. */

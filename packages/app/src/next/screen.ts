@@ -8,7 +8,7 @@ import type { P2 } from "./page.ts";
 import { HOME, readKept, writeKept, type Kept, type Page, type PaneId, type Place } from "./keep.ts";
 import type { Shape } from "./shapes.ts";
 import type { Go } from "./switch.ts";
-import type { Tool } from "./tools.ts";
+import type { Tool } from "./tools.tsx";
 
 const NOT_KEPT = "This browser did not keep that setting. It holds until you close the page.";
 const SAID_MS = 6000; // CAD: how long a said line stays, in milliseconds
@@ -75,7 +75,7 @@ export function useScreen(live: Live, go: Go, lost: boolean) {
   const [job, setJob] = useState(false);
   /** A new design was just asked for: the empty plate the old screen would open on it is closed here. */
   const began = useRef(false);
-  /** The newest question asked of the solver; and, for the sketch the design holds, the last one it was content with (draw.ts). */
+  /** The newest question asked of the solver; and, for the sketch the design holds, the last one it was content with (draw.tsx). */
   const asked = useRef(0), good = useRef<{ of: DrawnSketch; sketch: DrawnSketch } | null>(null);
   /** A panel in the hand, or the right window being widened: moved without drawing the screen again at every step. */
   const held = useRef<{ id: PaneId; place: Place } | null>(null);

@@ -5,7 +5,7 @@ import { Icon, Mark } from "./icons.tsx";
 import { ROWS } from "./keep.ts";
 import { ruleTally } from "./lists.tsx";
 import type { Screen } from "./screen.ts";
-import { BAR, mark, pressTool, SPACES, tool, type Tool } from "./tools.ts";
+import { BAR, mark, pressTool, SPACES, tool, type Tool } from "./tools.tsx";
 
 /** The kinds of tool always in sight; the rest open from More. */
 export const MAIN = ["Sketch", "Solid", "Sheet metal"] as const;

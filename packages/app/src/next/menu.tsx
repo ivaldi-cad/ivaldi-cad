@@ -6,8 +6,8 @@ import { MORE } from "./bar.tsx";
 import { LOOKS, TABS, type Look } from "./keep.ts";
 import { px } from "./layout.ts";
 import type { Screen } from "./screen.ts";
-import { rollTo } from "./draw.ts";
-import { BAR, mark, pressTool, tool } from "./tools.ts";
+import { rollTo } from "./draw.tsx";
+import { BAR, mark, pressTool, tool } from "./tools.tsx";
 
 /** checked: shown with a tick (a choice of one is a radio); null is a line between items. */
 export interface Item { label: string; more?: string; checked?: boolean; radio?: boolean; run: () => void }

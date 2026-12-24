@@ -3,7 +3,7 @@
 //  2. `icon` is a name from icons.tsx. `line` is one plain sentence: what it does.
 //  3. `key` is the key to press: "R", "F6", "Ctrl+N"; two keys have a space between them. No two tools share one (a test checks).
 //  4. Works here? Give it `run`. It gets the app's state `c` (state.tsx) and this screen `s` (screen.ts). Add `on` if it stays pressed.
-//     What it does to the design is in draw.ts, its box beside the part in tool.tsx or sketch.tsx.
+//     What it does to the design is in draw.tsx, its box beside the part in tool.tsx or sketch.tsx.
 //  5. Works in the old screen only? Give it `old`: the side tab and the button there. The bar then says "old screen" by itself.
 //  6. Neither? Leave both out. The bar says "later" by itself, and pressing it says so in words.
 //  7. To put it on the bar, add its id to a group in BAR. `short` is a shorter word for the bar only.
@@ -13,7 +13,7 @@
 // 10. Nothing else is edited: no key handler, no menu and no list anywhere else.
 import type { DrawnStep } from "@gerarden-cad/core/drawn";
 import type { Ctx } from "../state.tsx";
-import { drawWith, edit, finish, fixSizes, nameOf, remove, removeShape, startExtrude, startHole } from "./draw.ts";
+import { drawWith, edit, finish, fixSizes, nameOf, remove, removeShape, startExtrude, startHole } from "./draw.tsx";
 import type { IconName } from "./icons.tsx";
 import type { Row } from "./keep.ts";
 import type { Screen } from "./screen.ts";

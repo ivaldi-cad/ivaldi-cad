@@ -5,7 +5,7 @@ import { SaveBar } from "../params.tsx";
 import { draftKept } from "../rescue.ts";
 import type { Ctx } from "../state.tsx";
 import type { Screen } from "./screen.ts";
-import { pressTool, tool } from "./tools.ts";
+import { pressTool, tool } from "./tools.tsx";
 
 /** Who it is for and what it is, the same three words the old screen asks. */
 function Start({ c, s }: { c: Ctx; s: Screen }) {

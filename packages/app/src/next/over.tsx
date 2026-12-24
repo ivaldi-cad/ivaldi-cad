@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
-import { flat, nameOf, nearer, onFace, PLANES, planeSpan, startSketch, usersOf } from "./draw.ts";
+import { flat, nameOf, nearer, onFace, PLANES, planeSpan, startSketch, usersOf } from "./draw.tsx";
 import { Line, path } from "./marks.tsx";
 import { at3, band, pixel, type Lens } from "./page.ts";
 import { corners, PickBar, sideOf } from "./pickbar.tsx";
