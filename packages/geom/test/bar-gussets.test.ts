@@ -1,0 +1,117 @@
+// A bar with an appliance on the room floor never runs a top gusset into the rail, the liner or the sink (step 2.31): it
+// builds with every check passing, or it is refused in words with what works.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { bar, buildDesign, intentOf, Refusal, SCHEMA } from "@gerarden-cad/core";
+import { failed, runChecks } from "../src/index.ts";
+import { makers } from "./furniture-maker.ts";
+
+type Bar = Record<string, unknown> & { D: number; bays: { [key: string]: unknown; sink?: { y: number } }[] };
+
+const SINK = { w: 21.1, d: 13.75, h: 7.25, cutout: [17.75, 12.75], y: 10.5 };
+const fridge = { kind: "fridge", w: 24, h: 34, on_floor: true };
+const beside = (second: object, more: object = {}): Bar => ({ W: 61, D: 24, H: 42, back: "open", dividers: true, ...more, bays: [{ w: 28, appliance: fridge }, { w: 23, ...second }] });
+
+const checked = (p: Bar, parts: ReturnType<typeof bar.build>["parts"]) =>
+  failed(runChecks(parts, intentOf({ template: bar.ID, params: p }))).map((c) => `${c.state} ${c.rule} ${c.name}: ${c.measured} ${(c.parts ?? []).slice(0, 4).join("; ")}`);
+/** The refusal in its own words, or nothing when it builds; what builds passes every check. */
+function said(p: Bar): string | undefined {
+  let parts;
+  try { parts = bar.build(p).parts; } catch (e) { assert.ok(e instanceof Refusal, `${(e as Error).message} ${JSON.stringify(p)}`); return e.message; }
+  assert.deepEqual(checked(p, parts), [], JSON.stringify(p));
+  return undefined;
+}
+const inches = (s: string) => s.split("-").map((x) => (x.includes("/") ? Number(x.split("/")[0]) / Number(x.split("/")[1]) : Number(x))).reduce((a, b) => a + b, 0);
+
+/** The bar as the words say to make it, with each named sink place at its near end and at its far end; nothing when no size is named. */
+function asSaid(p: Bar, why: string): Bar[] {
+  const out = structuredClone(p);
+  // A sink with no place at all names no size to build.
+  if (!/make the bar at least|"gusset_x"\) at|ut the centre line/.test(why.split(" Then: ").at(-1)!)) return [];
+  const deeper = /make the bar at least ([\d/-]+)" deep/.exec(why), centres = /\("gusset_x"\) at (.*?)\.(?: Then:|$)/.exec(why);
+  if (deeper) out.D = inches(deeper[1]!);
+  if (centres) out.gusset_x = [...centres[1]!.matchAll(/([\d/-]+)"/g)].map((m) => inches(m[1]!));
+  const places = [...(why.split(/ut the centre line \("y"\)/)[1] ?? "").matchAll(/sink in bay (\d+) at ([\d/-]+)"(?: to ([\d/-]+)")?/g)];
+  if (!deeper && !centres && !places.length) return [];
+  return [2, 3].map((end) => {
+    const made = structuredClone(out);
+    for (const m of places) made.bays[Number(m[1]) - 1]!.sink!.y = inches(m[end] ?? m[2]!);
+    return made;
+  });
+}
+
+test("a back gusset that would run into the depth rail beside the appliance is refused, naming both and centres that work", () => {
+  const p = beside({ door: { hinge: "L" } });
+  const why = said(p) ?? "";
+  assert.match(why, /^The back top gusset at 30-1\/2" would run into the top depth rail at stile 2 beside the fridge in bay 1: put the back gussets' centres \("gusset_x"\) at .*"\.$/);
+  for (const made of asSaid(p, why)) assert.equal(said(made), undefined);
+});
+
+test("with a sink too, the centres are named and then the sink places, and both ends build", () => {
+  const p = beside({ sink: { ...SINK, y: 14 } });
+  const why = said(p) ?? "";
+  assert.match(why, /depth rail at stile 2 .*\("gusset_x"\) at .*\. Then: The sink in bay 2 .*Put the centre line \("y"\) of the sink in bay 2 at 10-7\/8" to 13-1\/8"\.$/);
+  const made = asSaid(p, why);
+  assert.equal(made.length, 2);
+  for (const q of made) assert.equal(said(q), undefined);
+});
+
+test("a back gusset that would run into an enclosure's liner is refused, naming it and centres that work", () => {
+  const p: Bar = { W: 69.8125, D: 24, H: 43.3125, back: "open", dividers: true, side_panels: "mesh", bays: [{ w: 30.25, appliance: { kind: "freezer", w: 28.875, h: 34.625, on_floor: true, enclosure: true } }, { w: 27.5625 }] };
+  const why = said(p) ?? "";
+  assert.match(why, /^The back top gusset at .*" would run into the freezer's right liner in bay 1: put the back gussets' centres/);
+  for (const made of asSaid(p, why)) assert.equal(said(made), undefined);
+});
+
+test("a bar too shallow for the gussets beside the appliance is refused with the least depth that works", () => {
+  const p = (D: number) => beside({ door: { hinge: "L" } }, { D, gusset_x: [12.1875, 25.375, 48.8125] });
+  assert.match(said(p(11)) ?? "", /side rail beside the fridge in bay 1 would run into the back top rail.*: make the bar at least 12-7\/8" deep\.$/);
+  assert.equal(said(p(12.875)), undefined);
+  assert.match(said(p(12.8125)) ?? "", /make the bar at least 12-7\/8" deep/);
+});
+
+test("a bar deeper than wide with an appliance on the room floor is refused in words", () => {
+  assert.match(said({ W: 32, D: 40, H: 42, back: "open", bays: [{ w: 24, appliance: { kind: "fridge", on_floor: true } }] }) ?? "", /deeper \(40"\) than it is wide \(32"\).*make it at most 32" deep, or ask Dave\.$/);
+});
+
+test("a front rail too short for its gussets side by side is refused with how much wider it has to be", () => {
+  const p = (w: number): Bar => ({ W: 64 + w, D: 24, H: 42, back: "open", dividers: true, bays: [{ w: 27, appliance: { kind: "fridge", on_floor: true } }, { w }, { w: 27, appliance: { kind: "freezer", on_floor: true } }] });
+  const why = said(p(8)) ?? "";
+  const wider = /^The front rail over bay 2 is .*too short for its 3 top gussets side by side \(R17\): make it at least ([\d/-]+)" wider/.exec(why);
+  assert.ok(wider, why);
+  assert.doesNotMatch(said(p(8 + inches(wider[1]!))) ?? "", /too short/);
+});
+
+test("a hutch over an appliance on the room floor is refused in words", () => {
+  assert.match(said(beside({ door: { hinge: "L" } }, { hutch: { d: 8, h: 66, shelves: [54] } })) ?? "", /hutch over an appliance on the room floor is not decided: leave "hutch" out, or ask Dave\./);
+});
+
+test("a front gusset a sink moved on to the side rail stays there, off the sink", () => {
+  const p: Bar = { W: 60, D: 32, H: 41, back: "open", dividers: true, gusset_x: [12, 31.875, 48], bays: [{ w: 23, sink: SINK, door: { hinge: "L" } }, { w: 27, appliance: { kind: "fridge", on_floor: true } }] };
+  assert.equal(said(p), undefined);
+  const roles = bar.build(p).parts.map((x) => x.role);
+  assert.ok(roles.includes("top.gusset.side.L.1") && !roles.includes("top.gusset.front.1"), roles.filter((r) => r.includes("gusset")).join(" "));
+});
+
+test("a saved move of the gusset in the way opens the design, and the overlap check judges it", () => {
+  const p = beside({ door: { hinge: "L" } });
+  const opened = (dx: number) => buildDesign({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: bar.ID, params: p, overrides: [{ part: "top.gusset.back.2", move: [dx, 0, 0], why: "clears" }] }).parts;
+  assert.deepEqual(checked(p, opened(-3)), []);
+  assert.match(checked(p, opened(0.0625)).join(), /No two parts overlap/);
+});
+
+test("the test maker puts appliances on the floor beside sinks, some that fit and some refused, and every size the words name builds", () => {
+  let fit = 0, refused = 0, named = 0;
+  const { aBar } = makers(20261224);
+  for (let i = 0; i < 100; i++) {
+    const p = aBar() as Bar;
+    if (!p.bays.some((b) => b.sink)) continue;
+    const why = said(p);
+    if (why === undefined) { fit++; continue; }
+    refused++;
+    const made = asSaid(p, why);
+    if (made.length) named++;
+    for (const q of made) assert.equal(said(q), undefined, `after: ${why}`);
+  }
+  assert.ok(fit >= 5 && refused >= 20 && named >= 20, `${fit} fit, ${refused} refused, ${named} named a size`);
+});

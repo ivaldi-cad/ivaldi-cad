@@ -98,6 +98,21 @@ export function makers(seed: number) {
     return p;
   }
 
+  /** A bar (case.bar@1) with an appliance on the room floor in an end bay, beside sinks: some fit, some are refused (step 2.31). */
+  function aBar(): Record<string, unknown> {
+    const n = pick([2, 2, 3]), at = pick([0, n - 1]), enclosure = chance(0.25), D = between(chance(0.15) ? 10 : 19, 32);
+    const front = 3 + SINK.d / 2, back = D - 3 - SINK.d / 2;
+    // Given by the client, so the bay may be any width: 4 narrower than the bay, under the top.
+    const applianceBay = (w: number) => ({ w, appliance: { kind: pick(["fridge", "freezer"]), w: w - 4, h: 28, on_floor: true, ...(enclosure && { enclosure: true }) } });
+    const bays = Array.from({ length: n }, (_, i): Record<string, unknown> => i === at
+      ? applianceBay(between(26, 31))
+      : { w: between(22, 28), door: { hinge: pick(["L", "R"]) }, ...(back >= front && chance(0.7) && { sink: { ...SINK, y: between(front, back) } }) });
+    // 2 a stile, 4 for the legs, the top 1 past each end; an end bay on the floor is 2 narrower, but not in an enclosure.
+    const W = bays.reduce((a, b) => a + (b.w as number), 0) + 2 * (n + 1) + 6 - (enclosure ? 0 : 2);
+    // A closed back runs an enclosure's back panel into the backer (not a gusset's fault, a step of its own).
+    return { W, D, H: between(36, 44), back: enclosure ? "open" : pick(["open", "closed"]), dividers: true, finish: pick(CASE.FINISHES), side_panels: "mesh", bays };
+  }
+
   const SIZES = ["queen", "king", "cal-king"] as const, FINISH = ["gold-satin", "black-matte", "raw-permalac"] as const;
   function aPicket(): Record<string, unknown> {
     const rail_z = between(1.75, 29.75);
@@ -124,5 +139,5 @@ export function makers(seed: number) {
       ...(lower === "shelf" || lower === "steel" ? { low_z: between(0, 8) } : {}), ...(lower === "stretcher" ? { stretcher_z: between(0, 12) } : {}),
     };
   }
-  return { aCase: varied("case", aCase), aPicket: varied("picket bed", aPicket), aPlatform: varied("platform bed", aPlatform), allTables, aLegTable: varied("leg table", aLegTable) };
+  return { aCase: varied("case", aCase), aPicket: varied("picket bed", aPicket), aPlatform: varied("platform bed", aPlatform), allTables, aLegTable: varied("leg table", aLegTable), aBar: varied("bar", aBar) };
 }
