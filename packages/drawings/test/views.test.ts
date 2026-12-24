@@ -30,7 +30,7 @@ test("a box seen in each view lands where the projection draws it (the plan view
   const { boxInView, project } = await import("../src/views.ts");
   const king = bed("king").filter((b) => b.part.role === "side-rail.L");
   assert.equal(king.length, 1);
-  for (const dir of ["front", "back", "left", "right", "top"] as const) {
+  for (const dir of ["front", "back", "left", "right", "top", "above"] as const) {
     const drawn = project(king.map((b) => b.shape), dir).box, said = boxInView(dir, boxOf(king[0]!.shape));
     for (const k of ["u0", "u1", "v0", "v1"] as const) assert.ok(Math.abs(drawn[k] - said[k]) < 1e-6, `${dir} ${k}: drawn ${drawn[k]}, boxInView ${said[k]}`);
   }
