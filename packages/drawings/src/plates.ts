@@ -3,11 +3,9 @@
 // drawn on. Sizes: the plate's width and height; where each hole and slot sits, measured from the lower left corner
 // (each position once); a callout per hole size and slot size; the corner radius (a round plate or slot by its
 // diameter). Up to three plates a sheet.
-import type PDFDocument from "pdfkit";
 import { drawnName, drawnOutline, FINISH_WORDS, fraction, Refusal, segPoints, STOCK, type DrawnPlate } from "@gerarden-cad/core";
-import { PAGE_H } from "./sheet.ts";
 import { DIM, type Dim, type Leader } from "./dims.ts";
-import { VIEW_AREA, type ViewSheet } from "./beds.ts";
+import { VIEW_AREA, type Label, type ViewSheet } from "./beds.ts";
 import { at, ptPerInch, SCALES, type Box2, type Placed, type ViewLines } from "./views.ts";
 
 export const PLATES_PER_SHEET = 3;
@@ -92,12 +90,12 @@ function placePlates(boxes: Box2[], pads: [number, number][], names: string[]): 
 }
 
 /** One sheet of drawn plates (at most PLATES_PER_SHEET), side by side at one scale. */
-export function plateSheet(plates: DrawnPlate[]): ViewSheet & { labels: { at: [number, number]; text: string }[] } {
+export function plateSheet(plates: DrawnPlate[]): ViewSheet {
   const lines = plates.map(plateLines);
   const pos = plates.map(positions);
   // Room for the height on the left (one row of sizes and its text) and the up positions on the right.
   const { n, places } = placePlates(lines.map((l) => l.box), pos.map((q) => [DIM.off + DIM.size * 2, DIM.off * q.up.length + DIM.size * 2]), plates.map((d) => d.name));
-  const dims: Dim[] = [], leaders: Leader[] = [], labels: { at: [number, number]; text: string }[] = [];
+  const dims: Dim[] = [], leaders: Leader[] = [], labels: Label[] = [];
   plates.forEach((d, i) => {
     const P = places[i]!, pt = (u: number, v: number) => at(P, u, v), b: Box2 = lines[i]!.box;
     // The plate's size: its width above, its height on the left.
@@ -187,10 +185,3 @@ export function plateNotes(plates: DrawnPlate[], qty: number, per: string): stri
 /** The drawn plates in sheets of PLATES_PER_SHEET. */
 export const plateGroups = (plates: DrawnPlate[]): DrawnPlate[][] =>
   Array.from({ length: Math.ceil(plates.length / PLATES_PER_SHEET) }, (_, i) => plates.slice(i * PLATES_PER_SHEET, (i + 1) * PLATES_PER_SHEET));
-
-/** Each plate's name, centred under it. */
-export function drawPlateLabels(doc: InstanceType<typeof PDFDocument>, labels: { at: [number, number]; text: string }[]): void {
-  doc.save().fillColor("#000000").font("Helvetica-Bold").fontSize(DIM.size);
-  for (const l of labels) doc.text(l.text, l.at[0] - doc.widthOfString(l.text) / 2, PAGE_H - l.at[1], { lineBreak: false });
-  doc.restore();
-}
