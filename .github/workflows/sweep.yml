@@ -1,0 +1,34 @@
+# Thousands of sizes and shapes (step 2.19): tools/sweep.ts builds every template and every kind of modelled solid from a
+# seed. Started by hand only, never by a pull request or a push; run it again when the engine under it changes:
+#   gh workflow run sweep.yml -f count=3000 -f seed=20261210
+# The same count and seed give the same designs. It fails on a problem, and the log shows the simplest design of each kind.
+name: sweep
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: How many designs of each template and of each kind of solid
+        default: "3000"
+        required: true
+      seed:
+        description: The seed, a whole number
+        default: "20261210"
+        required: true
+permissions:
+  contents: read
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Sweep
+        env:
+          COUNT: ${{ inputs.count }}
+          SEED: ${{ inputs.seed }}
+        run: node tools/sweep.ts "$COUNT" "$SEED" --refusals
