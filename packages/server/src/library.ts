@@ -1,0 +1,473 @@
+// The design library (step L1): the folders a person keeps designs in, and one list of every design in them. Node only.
+// The files are the truth and are only ever read here. Two files are kept, in <data>/library/: folders.json, the
+// person's own list, and cache.json, what was last read out of each design, which can be thrown away. Nothing here
+// goes to another computer. A weight or a check result is never kept here (PLAN.md, Milestone L).
+import fs from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { checkKept, Refusal, SCHEMA } from "@gerarden-cad/core";
+import { dataDir, hashOf, oneAtATime } from "./journal.ts";
+
+const WINDOWS = process.platform === "win32";
+/** Larger than any design by far (they are thousands of bytes), and small enough to read without a wait. */
+const LARGEST = 16 * 2 ** 20; // CAD: 16 MB in bytes
+const home = (dir: string) => path.join(dir, "library");
+const listFile = (dir: string) => path.join(home(dir), "folders.json");
+const cacheFile = (dir: string) => path.join(home(dir), "cache.json");
+const own = (dir: string) => path.join(dir, "designs");
+
+// ---- the list of folders
+
+export interface Folder {
+  /** As the person typed it. */
+  path: string;
+  /** Its real place when it was last seen, past any shortcut or short name. */
+  real: string;
+  on: boolean;
+  /** New designs go here. At most one folder has it, and that one is on. */
+  forNew: boolean;
+}
+
+const key = (p: string) => { const r = path.resolve(p); return WINDOWS ? r.toLowerCase() : r; };
+/** The real place of a folder that may not be there: the nearest one above it that is, then the rest. */
+function realOf(p: string): string {
+  let at = path.resolve(p);
+  const rest: string[] = [];
+  for (;;) {
+    try { return path.join(fs.realpathSync.native(at), ...rest); } catch { /* look one up */ }
+    const up = path.dirname(at);
+    if (up === at) return path.resolve(p);
+    rest.unshift(path.basename(at));
+    at = up;
+  }
+}
+const within = (p: string, root: string) => p.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+
+/** Why a file or a folder could not be read, in words. */
+function readWords(err: unknown): string {
+  const { code } = err as NodeJS.ErrnoException;
+  return code === "ENOENT" || code === "ENOTDIR" ? "it is not there"
+    : code === "EACCES" || code === "EPERM" ? "this computer does not let you read it"
+    : code === "EBUSY" ? "another program has it open"
+    : `it could not be read (${code ?? "no reason given"})`;
+}
+
+/** In each file kept here, so another file put in its place is known, and never written over. */
+const LIST_MARK = "library folders", CACHE_MARK = '{"ivaldi":"library cache",';
+
+/** The folders, in the person's order. Before the first change it is Ivaldi's own designs folder. A list that cannot be read is refused in words, and left as it is. */
+export function folders(dir = dataDir()): Folder[] {
+  const file = listFile(dir);
+  const refuse = (why: string) => new Refusal(`The list of library folders cannot be read: ${why}. It is ${file}. Nothing was changed, and your folders and designs are as they were. Put that file right, or move it away to start a new list.`);
+  let text: string;
+  try { text = fs.readFileSync(file, "utf8"); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [{ path: own(dir), real: realOf(own(dir)), on: true, forNew: true }];
+    throw refuse(readWords(e));
+  }
+  let all: { ivaldi?: unknown; folders?: unknown } | null;
+  try { all = JSON.parse(text); } catch { throw refuse(text.trim() ? "the file is damaged" : "the file is empty"); }
+  if (all?.ivaldi !== LIST_MARK) throw refuse("it is not a list Ivaldi made");
+  const list = all.folders;
+  const good = Array.isArray(list) && list.every((f: Partial<Folder> | null) => typeof f?.path === "string" && path.isAbsolute(f.path) && typeof f.real === "string" && typeof f.on === "boolean" && typeof f.forNew === "boolean");
+  if (!good) throw refuse("the file is damaged");
+  return list as Folder[];
+}
+
+/** Writes a file whole beside its place, then puts it there, so a stop halfway leaves the old one. */
+function writeWhole(file: string, text: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const beside = `${file}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(beside, text, { flag: "wx", flush: true });
+    // Windows says no for a moment while a virus scanner reads the old one. CAD: 50 tries 20 ms apart, about 1 s
+    for (let left = 50; ; left--) { // CAD: see above
+      try { fs.renameSync(beside, file); break; } catch (e) {
+        if (!left || !["EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); // CAD: a wait of 20 ms
+      }
+    }
+  } finally { fs.rmSync(beside, { force: true }); }
+}
+
+/** One change to the list at a time, from this program or another. */
+const change = (dir: string, fn: (list: Folder[]) => Folder[]): Folder[] => oneAtATime("Library folders", () => {
+  // The real places are looked up again, as a shortcut may lead elsewhere by now. One that is away keeps the last known.
+  const next = fn(folders(dir).map((f) => (fs.existsSync(f.path) ? { ...f, real: realOf(f.path) } : f)));
+  // folders() has just refused a file that is not ours, so what is written over here is Ivaldi's own list or nothing.
+  writeWhole(listFile(dir), JSON.stringify({ ivaldi: LIST_MARK, folders: next }, null, 2) + "\n");
+  return next;
+}, dir);
+
+function placeOf(list: Folder[], typed: string): number {
+  const by = list.findIndex((f) => key(f.path) === key(typed)), i = by >= 0 ? by : list.findIndex((f) => key(f.real) === key(realOf(typed)));
+  if (i < 0) throw new Refusal(`"${typed}" is not in the list of library folders. The list: ${list.map((f) => f.path).join(", ") || "none"}.`);
+  return i;
+}
+
+export function addFolder(typed: string, dir = dataDir()): Folder[] {
+  if (!typed.trim()) throw new Refusal("Say which folder to add.");
+  const full = path.resolve(typed);
+  try {
+    if (!fs.statSync(full).isDirectory()) throw new Refusal(`"${full}" is a file. Add the folder it is in.`);
+  } catch (e) { throw e instanceof Refusal ? e : new Refusal(`"${full}" cannot be added: ${readWords(e)}.`); }
+  const real = realOf(full), kept = key(realOf(home(dir)));
+  if (key(real) === kept || within(key(real), kept)) throw new Refusal(`"${full}" is the place Ivaldi keeps its own list in, so it cannot be a folder of designs. Move a design in there to another folder first.`);
+  if (within(kept, key(real))) throw new Refusal(`"${full}" holds the place Ivaldi keeps its own list in (${home(dir)}), so it cannot be a folder of designs. Add the folders inside it that hold designs.`);
+  return change(dir, (list) => {
+    for (const f of list) for (const theirs of [key(f.path), key(f.real)]) for (const mine of [key(full), key(real)]) {
+      if (mine === theirs) throw new Refusal(`"${f.path}" is already in the list${f.on ? "" : ", turned off. Turn it on instead"}.`);
+      // Each design is listed once, so no folder of the list holds another.
+      if (within(mine, theirs)) throw new Refusal(`"${full}" is inside "${f.path}", which is in the list, so its designs are listed already.`);
+      if (within(theirs, mine)) throw new Refusal(`"${full}" holds "${f.path}", which is in the list. Take that one out first, and its designs are listed with this one.`);
+    }
+    return [...list, { path: full, real, on: true, forNew: false }];
+  });
+}
+
+/** Takes a folder out of the list. The folder and its files are not touched. */
+export const removeFolder = (typed: string, dir = dataDir()): Folder[] => change(dir, (list) => list.toSpliced(placeOf(list, typed), 1));
+
+/** Turns a folder on or off. One that is off cannot be the one for new designs: they would not show. */
+export const turnFolder = (typed: string, on: boolean, dir = dataDir()): Folder[] => change(dir, (list) => {
+  const i = placeOf(list, typed), f = list[i]!;
+  return list.with(i, { ...f, on, forNew: on && f.forNew });
+});
+
+export const markForNew = (typed: string, dir = dataDir()): Folder[] => change(dir, (list) => {
+  const i = placeOf(list, typed);
+  if (!list[i]!.on) throw new Refusal(`"${list[i]!.path}" is turned off, so new designs in it would not show. Turn it on first.`);
+  return list.map((f, n) => ({ ...f, forNew: n === i }));
+});
+
+// ---- the list of designs
+
+export interface Listed {
+  /** The folder of the list it came from, and its place in there, with / between folders. */
+  folder: string;
+  file: string;
+  /** The file's own name, without .json. */
+  name: string;
+  customer: string;
+  job: string;
+  item: string;
+  version: string;
+  /** When the file last changed, ISO 8601 in UTC; empty until it has been looked at. */
+  changed: string;
+  /** Why it cannot be opened, in words. */
+  cannotOpen?: string;
+  /** Which design it is, as the job record has it (hashOf): a changed design has another one. */
+  sha256?: string;
+  /** Its name was found and the file has not been read yet. */
+  reading?: true;
+  /** It had only just changed when it was read, so another change could look the same: it is read again next time. */
+  again?: true;
+  size: number;
+  mtimeMs: number;
+  ctimeMs: number;
+}
+
+export interface FolderState extends Folder {
+  /** False when the folder is not there now, or cannot be read. */
+  there: boolean;
+  /** How many files are listed from it. Left out while it is being read: nobody knows yet. */
+  designs?: number;
+  /** It is still being read: what is known of it so far is listed, from last time too. */
+  looking?: true;
+  /** What the person should know about it, in words. */
+  notes: string[];
+}
+
+export interface Library {
+  folders: FolderState[];
+  designs: Listed[];
+  /** The list of folders stopped being readable: why. The designs are from before. */
+  trouble?: string;
+  /** The cache could not be kept: why. The list is right all the same, and slower the next time. */
+  note?: string;
+}
+
+interface Scanned { state: FolderState; rows: Listed[]; dirs: string[]; ino: number; network: boolean }
+
+/** A design as it was listed last time, by folder and file. A cache that is damaged, or from another Ivaldi, is none. */
+function readCache(dir: string): Map<string, Listed[]> {
+  const out = new Map<string, Listed[]>();
+  try {
+    const c = JSON.parse(fs.readFileSync(cacheFile(dir), "utf8")) as { reader?: unknown; designs: Listed[] };
+    if (c.reader !== READER) return out;
+    const texts = ["folder", "file", "name", "customer", "job", "item", "version", "changed"] as const;
+    if (!c.designs.every((r) => texts.every((k) => typeof r[k] === "string") && [r.size, r.mtimeMs, r.ctimeMs].every(Number.isFinite))) return out;
+    for (const r of c.designs) { const l = out.get(r.folder); if (l) l.push(r); else out.set(r.folder, [r]); }
+  } catch { out.clear(); }
+  return out;
+}
+/** Raise the number when what a row holds changes. */
+const READER = `${SCHEMA} library 1`;
+/** Keeps the cache, or says why not. A file there that is not Ivaldi's own cache is never written over: it may be a design. */
+function saveCache(dir: string, designs: Listed[]): string | undefined {
+  const file = cacheFile(dir), text = `${CACHE_MARK}${JSON.stringify({ reader: READER, designs }).slice(1)}`;
+  let was: string | undefined;
+  try { was = fs.readFileSync(file, "utf8"); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") return `What was read is not kept for next time: ${file} cannot be read, ${readWords(e)}.`;
+  }
+  if (was === text) return undefined;
+  if (was !== undefined && !was.startsWith(CACHE_MARK)) return `${file} is not a file Ivaldi made, so it was left as it is, and what was read is not kept for next time. Move that file to another folder.`;
+  try { writeWhole(file, text); } catch (e) { return `What was read is not kept for next time: ${file} cannot be written (${(e as NodeJS.ErrnoException).code ?? "no reason given"}).`; }
+  return undefined;
+}
+
+/** Why a file is not a design this Ivaldi opens, in words. */
+function whyNot(raw: unknown, err: unknown): string {
+  if (err instanceof SyntaxError) return "the file is damaged or cut short";
+  if (err instanceof RangeError) return "the file is damaged: lists inside lists without end";
+  if (!(err instanceof Refusal)) return readWords(err);
+  const { schema } = (raw ?? {}) as { schema?: unknown };
+  const at = (s: unknown) => Number(/^gerarden-cad\/design@(\d+)$/.exec(String(s))?.[1]);
+  if (Number.isNaN(at(schema))) return "it is not an Ivaldi design";
+  return at(schema) > at(SCHEMA) ? "it was saved by a newer Ivaldi CAD" : err.message.replace(/\.$/, "").slice(0, 300); // CAD: 300 letters of a reason
+}
+
+/** One file as the list shows it. Undefined when it went away since its name was found. */
+async function look(found: Listed, known: Listed | undefined, stop: AbortSignal): Promise<Listed | undefined> {
+  const full = path.join(found.folder, found.file);
+  const { reading: _, ...row } = found;
+  let raw: unknown;
+  try {
+    const at = Date.now(), s = await fs.promises.stat(full);
+    if (stop.aborted) return undefined;
+    // Some disks keep times to 2 seconds only, so a file that changed in the 3 before it was read may change again and look the same.
+    // shortcut: a program that puts the old time back after a change of the same length is seen only where the disk also keeps
+    // when a file was really last touched (Windows' and Linux's own disks do); read every file each time if that is ever not enough.
+    if (at - Math.max(s.mtimeMs, s.ctimeMs) < 3000) row.again = true; // CAD: 3 seconds
+    Object.assign(row, { size: s.size, mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs, changed: s.mtime.toISOString() });
+    // One that could not be opened is always tried again.
+    if (known && !known.cannotOpen && !known.again && !known.reading && known.size === s.size && known.mtimeMs === s.mtimeMs && known.ctimeMs === s.ctimeMs) return known;
+    if (s.size === 0) return { ...row, cannotOpen: "the file is empty" };
+    if (s.size > LARGEST) return { ...row, cannotOpen: `the file is far too large for a design (${Math.round(s.size / 2 ** 20)} MB)` }; // CAD: bytes in a MB
+    raw = JSON.parse(await fs.promises.readFile(full, "utf8"));
+    const d = checkKept(raw);
+    return { ...row, customer: d.customer, job: d.job, item: d.item, version: d.version, sha256: hashOf(d) };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    // What it does say of itself is still shown, so it can be found.
+    const says = (k: string) => { const v = (raw as Record<string, unknown> | null | undefined)?.[k]; return typeof v === "string" ? v.slice(0, 200) : ""; }; // CAD: 200 letters of a name
+    return { ...row, customer: says("customer"), job: says("job"), item: says("item"), version: says("version"), cannotOpen: whyNot(raw, e) };
+  }
+}
+
+/** On Windows a drive letter that is another computer's folder reads back as \\computer\folder. */
+async function onNetwork(root: string): Promise<boolean> {
+  if (WINDOWS) return (await fs.promises.realpath(root)).startsWith("\\\\");
+  if (process.platform !== "linux") return false;
+  // CAD: the kernel's own numbers for NFS, SMB, CIFS, SMB2, a FUSE drive (Drive and Dropbox mounts) and 9P (Windows folders in WSL)
+  return [0x6969, 0x517b, 0xff534d42, 0xfe534d42, 0x65735546, 0x01021997].includes((await fs.promises.statfs(root)).type >>> 0); // CAD: see above
+}
+
+/**
+ * Everything in one folder. onFound gets the names first, as they are found, then each design again once it is read.
+ * have holds what was known of the folder, and is kept up to date on the way. After stop nothing more is read or told.
+ * It asks for one thing at a time, so a folder that hangs holds up one of Node's four file threads and not the rest.
+ * shortcut: four hanging at once would hold them all; raise UV_THREADPOOL_SIZE at the start if that is ever seen.
+ */
+async function scanFolder(folder: Folder, have: Map<string, Listed>, dir: string, stop: AbortSignal, onFound?: (rows: Listed[]) => void): Promise<Scanned> {
+  const root = folder.path, notes: string[] = [], before = new Map(have);
+  const hand = (rows: Listed[]) => { if (!stop.aborted) onFound?.(rows); };
+  const out: Scanned = { state: { ...folder, there: false, designs: 0, notes }, rows: [], dirs: [], ino: 0, network: false };
+  // Ivaldi's own folder is made by the first save; until then it is empty, not missing.
+  if (key(root) === key(own(dir))) await fs.promises.mkdir(root, { recursive: true }).catch(() => {});
+  try {
+    out.ino = (await fs.promises.stat(root)).ino;
+    await fs.promises.readdir(root);
+  } catch (e) { notes.push(`This folder cannot be read: ${readWords(e)}.`); return out; }
+  const real = key(await fs.promises.realpath(root).catch(() => root)), kept = key(await fs.promises.realpath(home(dir)).catch(() => home(dir)));
+  if (real === kept || within(real, kept)) { notes.push("This is the place Ivaldi keeps its own list in, so nothing in it is listed. Take it out of the list."); return out; }
+  out.state.there = true;
+  out.network = await onNetwork(root).catch(() => false);
+
+  const found: Listed[] = [];
+  let links = 0;
+  for (const at of walkOrder(root)) {
+    if (stop.aborted) return out;
+    let entries: fs.Dirent[];
+    try { entries = await fs.promises.readdir(at.full, { withFileTypes: true }); } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") notes.push(`The folder "${at.rel}" inside it cannot be read: ${readWords(e)}.`);
+      continue;
+    }
+    out.dirs.push(at.full);
+    const here: Listed[] = [];
+    for (const e of entries) {
+      if (e.name.startsWith(".") || e.name === "$RECYCLE.BIN") continue; // a sync program's own copies, and what was thrown away
+      const rel = at.rel ? `${at.rel}/${e.name}` : e.name, full = path.join(at.full, e.name);
+      const design = e.name.toLowerCase().endsWith(".json");
+      if (e.isSymbolicLink()) { if (design || await fs.promises.stat(full).then((s) => s.isDirectory(), () => false)) links++; }
+      else if (e.isDirectory()) { if (e.name.toLowerCase() !== "library" || key(await fs.promises.realpath(full).catch(() => full)) !== kept) at.more.push({ full, rel }); }
+      else if (e.isFile() && design) here.push({ folder: root, file: rel, name: e.name.slice(0, -".json".length), customer: "", job: "", item: "", version: "", changed: "", reading: true, size: 0, mtimeMs: 0, ctimeMs: 0 });
+    }
+    if (stop.aborted) return out;
+    for (const f of here) if (!have.has(f.file)) have.set(f.file, f);
+    if (here.length) { found.push(...here); hand(here); }
+  }
+  if (links) notes.push(`${links === 1 ? "1 link inside it was" : `${links} links inside it were`} not followed: only what is really in the folder is listed.`);
+
+  for (const f of found) {
+    const row = await look(f, before.get(f.file), stop);
+    if (stop.aborted) return out;
+    if (row) { out.rows.push(row); have.set(row.file, row); hand([row]); } else have.delete(f.file);
+  }
+  out.rows.sort(byFile);
+  out.state.designs = out.rows.length;
+  return out;
+}
+
+const byFile = (a: Listed, b: Listed) => (a.file < b.file ? -1 : 1);
+const byName = (rows: Listed[]) => new Map(rows.map((r) => [r.file, r]));
+/** A folder that is not finished, with what is known of it so far. */
+const unfinished = (f: Folder, rows: Listed[]): Scanned => ({ rows, dirs: [], ino: 0, network: false,
+  state: { ...f, there: true, looking: true, notes: ["This folder is still being read, so there may be more in it. Look again in a moment."] } });
+
+interface Place { full: string; rel: string }
+/** The folder, then each one put in more as it is read. A list and not a function calling itself, so no depth is too deep. */
+function* walkOrder(root: string): Generator<Place & { more: Place[] }> {
+  const more: Place[] = [{ full: root, rel: "" }];
+  for (let i = 0; i < more.length; i++) yield { ...more[i]!, more };
+}
+
+const off = (f: Folder): FolderState => ({ ...f, there: true, designs: 0, notes: [] });
+
+/**
+ * Looks in every folder that is on, all at once, and gives the whole list. A folder not finished after waitMs is left there
+ * and says so (looking), with what is known of it; what was read is kept, so the next look gets further.
+ */
+export async function scan(o: { dir?: string; waitMs?: number; onFound?: (rows: Listed[]) => void } = {}): Promise<Library> {
+  const dir = o.dir ?? dataDir(), list = folders(dir), cache = readCache(dir);
+  const done = await Promise.all(list.map(async (f) => {
+    if (!f.on) return undefined;
+    const have = byName(cache.get(f.path) ?? []), stop = new AbortController();
+    let late: NodeJS.Timeout | undefined;
+    const enough = new Promise<undefined>((r) => { late = setTimeout(() => r(undefined), o.waitMs ?? 3000); }); // CAD: 3 seconds
+    const whole = await Promise.race([scanFolder(f, have, dir, stop.signal, o.onFound), enough]);
+    clearTimeout(late);
+    stop.abort();
+    return whole ?? unfinished(f, [...have.values()].sort(byFile));
+  }));
+  const designs = done.flatMap((d) => d?.rows ?? []), note = saveCache(dir, designs.filter((d) => !d.reading));
+  return { folders: list.map((f, i) => done[i]?.state ?? off(f)), designs, ...(note ? { note } : {}) };
+}
+
+export const SORTS = ["name", "customer", "job", "item", "version", "changed", "folder"] as const;
+export type Sort = (typeof SORTS)[number];
+
+const plain = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+const inOrder = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/** The designs that hold every word typed, in the order asked for. One with nothing to sort by goes last, either way round. */
+export function find(designs: Listed[], o: { search?: string; sort?: Sort; reverse?: boolean; folder?: string } = {}): Listed[] {
+  const words = plain(o.search ?? "").split(/\s+/).filter(Boolean), by = o.sort ?? "name", way = o.reverse ? -1 : 1;
+  return designs.filter((d) => {
+    if (o.folder !== undefined && key(d.folder) !== key(o.folder)) return false;
+    if (!words.length) return true;
+    const text = plain([d.customer, d.job, d.item, d.file].join("\n")); // the file ends in the design's name
+    return words.every((w) => text.includes(w));
+  }).sort((a, b) => Number(!a[by]) - Number(!b[by]) || way * inOrder.compare(a[by], b[by]) || inOrder.compare(a.file, b.file) || inOrder.compare(a.folder, b.folder));
+}
+
+// ---- kept up to date
+
+interface Held { folder: Folder; now: Scanned; watchers: Map<string, fs.FSWatcher>; ino: number; busy: boolean; broken: boolean; unwatched: string; stop: AbortController; timer?: NodeJS.Timeout }
+
+/**
+ * The list, kept up to date until close(). onChange gets what was listed last time at once, then the whole list each time
+ * something in it changes. A folder that cannot be watched (a network drive) is looked at again every everyMs, and says so.
+ * After close() nothing more is read or told. One that can be watched is looked at too, ten times less often, for a change the computer did not tell of.
+ */
+export function watchLibrary(o: { onChange: (now: Library) => void; onFound?: (rows: Listed[]) => void; dir?: string; everyMs?: number }): { close: () => void } {
+  const dir = o.dir ?? dataDir(), every = o.everyMs ?? 30000; // CAD: 30 seconds
+  let list = folders(dir), held = new Map<string, Held>(), closed = false, told = "", trouble: string | undefined, note: string | undefined, turn = 0;
+
+  const tell = () => {
+    if (closed) return;
+    const states = list.map((f) => {
+      const h = held.get(f.path);
+      return h ? { ...h.now.state, ...f, notes: [...h.now.state.notes, ...(h.unwatched && h.now.state.there ? [h.unwatched] : [])] } : off(f);
+    });
+    const designs = list.flatMap((f) => held.get(f.path)?.now.rows ?? []);
+    if (!states.some((s) => s.looking)) note = saveCache(dir, designs);
+    const now: Library = { folders: states, designs, ...(trouble ? { trouble } : {}), ...(note ? { note } : {}) };
+    const text = JSON.stringify(now, (k, v: unknown) => (k === "again" ? undefined : v)); // not a change the person sees
+    if (text === told) return;
+    told = text;
+    o.onChange(now);
+  };
+  const drop = (h: Held, gone: (at: string) => boolean = () => true) => { for (const [at, w] of h.watchers) if (gone(at)) { w.close(); h.watchers.delete(at); } };
+  /** Changes come in bursts, so a folder is looked at a moment after the first one. */
+  const soon = (h: Held) => { if (!h.stop.signal.aborted) h.timer ??= setTimeout(() => { h.timer = undefined; if (h.busy) soon(h); else void lookIn(h); }, 200); }; // CAD: a fifth of a second
+
+  /**
+   * Watches the folder. True when something is watched that was not before: what changed just before is then looked for.
+   * Windows watches everything under a folder at once, and one watched by itself could not be renamed. Linux watches each by itself.
+   */
+  const watch = (h: Held): boolean => {
+    const { now } = h, linux = process.platform === "linux";
+    if (!now.state.there || now.ino !== h.ino) drop(h); // another folder may have come in its place
+    h.ino = now.ino;
+    h.unwatched = "";
+    if (!now.state.there) return false;
+    const says = `it is looked at again every ${every / 1000} seconds.`; // CAD: milliseconds in a second
+    if (now.network) { drop(h); h.unwatched = `This folder is on a network or a cloud drive, so ${says}`; return false; }
+    if (h.broken) { h.broken = false; h.unwatched = `This folder cannot be watched, so ${says}`; return false; }
+    const want = new Set(linux ? now.dirs : [h.folder.path]);
+    drop(h, (at) => !want.has(at));
+    let fresh = false;
+    try {
+      for (const at of want) {
+        if (h.watchers.has(at)) continue;
+        const w = fs.watch(at, { recursive: !linux }, (_, name) => {
+          // A folder taken away and put back is a new one to Linux: let the old one go, and the next look finds the new.
+          if (linux && name) for (const gone of [path.join(at, name), ...(name === path.basename(at) ? [at] : [])]) drop(h, (x) => x === gone || within(x, gone));
+          soon(h);
+        });
+        w.on("error", () => { drop(h); h.broken = true; soon(h); });
+        h.watchers.set(at, w);
+        fresh = true;
+      }
+    } catch (e) {
+      drop(h);
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") { soon(h); return false; } // it went away since it was looked at
+      h.unwatched = `This folder cannot be watched, so ${says}`;
+      return false;
+    }
+    return fresh;
+  };
+  const lookIn = async (h: Held) => {
+    if (h.busy || h.stop.signal.aborted) return;
+    h.busy = true;
+    try { h.now = await scanFolder(h.folder, byName(h.now.rows), dir, h.stop.signal, o.onFound); } finally { h.busy = false; }
+    if (h.stop.signal.aborted) return;
+    if (watch(h)) soon(h);
+    tell();
+  };
+  const stop = (h: Held) => { h.stop.abort(); clearTimeout(h.timer); h.timer = undefined; drop(h); };
+  /** Starts on each folder that is on, from what the cache has, and lets the others go. */
+  const take = () => {
+    const cache = readCache(dir), was = held;
+    held = new Map(list.filter((f) => f.on).map((f) => {
+      return [f.path, was.get(f.path) ?? { folder: f, watchers: new Map(), ino: 0, busy: false, broken: false, unwatched: "", stop: new AbortController(), now: unfinished(f, cache.get(f.path) ?? []) }];
+    }));
+    for (const [at, h] of was) if (held.get(at) !== h) stop(h);
+    tell();
+    for (const [at, h] of held) if (was.get(at) !== h) void lookIn(h);
+  };
+  take();
+
+  const again = setInterval(() => {
+    turn++;
+    let next = list;
+    try { next = folders(dir); trouble = undefined; } catch (e) { trouble = (e as Error).message; }
+    if (JSON.stringify(next) !== JSON.stringify(list)) { list = next; take(); } else tell();
+    for (const h of held.values()) {
+      if (h.unwatched || !h.now.state.there || turn % 10 === 0) void lookIn(h); // CAD: every tenth turn
+      // The folder itself moved away, or another put in its place, is not always told of.
+      else if (!h.busy) fs.promises.stat(h.folder.path).then((s) => s.ino, () => -1).then((ino) => { if (ino !== h.ino) void lookIn(h); });
+    }
+  }, every);
+  return { close: () => { closed = true; clearInterval(again); for (const h of held.values()) stop(h); } };
+}
