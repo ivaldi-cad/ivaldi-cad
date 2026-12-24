@@ -39,12 +39,21 @@ test("no file reads a rule while it loads", async () => {
   for (const f of KNOWN.keys()) assert.ok([...readers].some((r) => r.startsWith(`${f}:`)), `${f} is put right: take it out of KNOWN`);
 });
 
-// The screen's own files need a browser to load, so these are read as text. A list of names from the stock is allowed: which
-// stock there is does not change with a set, only its numbers do.
-test("no screen file reads a rule, or a stock's size, while it loads", () => {
-  const bad = files.filter((f) => f.endsWith(".tsx") || STARTS.has(f)).flatMap((f) => fs.readFileSync(path.join(ROOT, f), "utf8").split("\n")
-    .flatMap((line, i) => (/^(export )?(const|let) [\w: ]+= (?!\(|function|async)/.test(line) && (/\bv\("|\bGERARDEN\b|\bC\.[A-Z]/.test(line) || /STOCK/.test(line) && !/\{ id: s\.id, label: s\.label \}/.test(line)) ? [`${f}:${i + 1}`] : [])));
-  assert.deepEqual(bad, []);
+// The screen's own files need a browser to load, and a start does its work as it loads, so these are read as text: each value
+// set at the top of a file, over as many lines as it takes. A list of names from the stock is allowed: which stock there is
+// does not change with a set, only its numbers do.
+// Not seen by this test: a rule read through another name (import { v as size }) or through a function of the file's own; a
+// number typed as plain words (tests/rules-hardcoded.test.mjs counts those, packages/core/test/rules-words.test.ts asks the
+// templates); and a value kept when it is first used (the last test of rules-words.test.ts builds by one set, then another).
+const readsARule = (text: string): string[] => text.replaceAll("\r\n", "\n").split(/\n(?=\S)/).filter((st) => {
+  const value = /^(?:export )?(?:const|let) [^=]+?=\s*([^]*)$/.exec(st)?.[1];
+  if (value === undefined || /^(?:async\b|function\b|live\(|perRules\(|(?:<[^>]*>)?\([^()]*\)[^=]*=>|\w+ =>)/.test(value)) return false;
+  const plain = value.replace(/\/\/.*/g, "").replace(/STOCK\b[^]*?\{ id: s\.id, label: s\.label \}/g, "");
+  return /\bv\("|\bGERARDEN\b|\bC\.[A-Z]|\bSTOCK\b|\bSLIDE_BLANKS\b|\bGAUGE_T\b|\.LIMITS\b|\bstock\(/.test(plain);
+}).map((st) => st.split("\n")[0]!);
+test("no screen file and no start reads a rule, or a stock's size, while it loads", () => {
+  assert.deepEqual(readsARule('const A = [\n  1,\n  v("TOE"),\n];\nconst f = (x: number) => v("TOE");\nconst g = async () => {\n  v("TOE");\n};\nexport const B: number =\n  v("LEG");'), ["const A = [", "export const B: number ="]);
+  assert.deepEqual(files.filter((f) => f.endsWith(".tsx") || STARTS.has(f)).flatMap((f) => readsARule(fs.readFileSync(path.join(ROOT, f), "utf8")).map((l) => `${f}: ${l}`)), []);
 });
 
 test("only the built-in set's own file, the shop table and the default name it: everything else asks which rules are on", () => {
