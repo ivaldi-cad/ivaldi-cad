@@ -21,4 +21,4 @@ One row, one test, with its number first in the title (`X03: ...`). When Dave co
 | X13 No way out, say so | When no straight path gets a part out, it is not pushed through. The take-apart stops there and names the part and what blocks it. The piece may be impossible to put together as drawn, and the shop wants to know before it cuts | A part closed in on purpose: it stays put, and both names are given, on screen and by command |
 | X14 Welded parts move as one | On an assembly sheet a weldment is one piece. The weld sheet is where its parts come apart | A welded frame keeps its shape at every point of the assembly run, and comes apart on the weld sheet |
 
-The first speeds, the lead's pick until Dave has watched the clip: no move shorter than a quarter of a second, and the whole run no longer than 12 seconds.
+The first speeds, the lead's pick until Dave has watched the clip: no move shorter than a quarter of a second, and the whole run no longer than 12 seconds. If the two do not go together, the quarter second wins and the run is a little longer.
