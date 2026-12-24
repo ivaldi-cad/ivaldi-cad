@@ -20,6 +20,10 @@
 // the floor; a 16 ga HRPO liner each side, a 1x1x1/8 angle surround and a 1/8 x 1/2 flat header in front of
 // the face frame, and a 16 ga HRPO back panel with 16 vent slots where the back frame's end stile would be.
 //
+// Gussets (step 2.31): on a bar with an appliance on the room floor, every gusset is clear of every part, or the bar is
+// refused in words with what works (the back gussets' "gusset_x", or a deeper bar). No house rule moves a back or side
+// gusset. A front gusset over a sink moves to the side rail (Dave, 9 Dec), judged on the gussets the bar places.
+//
 // Not built (DECISIONS 2026-12-10): a sink's cut-out and plumbing opening (the shop cuts the top to the
 // sink), a false face (a door over the sink bay meets standards section 10 on a bar), seating brackets
 // (R55) and a foot rail.
@@ -35,7 +39,7 @@ import { OUTLINES, checkOutline, type Outline, type P2, type Seg } from "../outl
 import { stock } from "../stock.ts";
 import { worldBox, type Box, type LinearPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { AX, boxFrame, neg } from "./geom.ts";
-import { build as buildCase, CASE_PARAMS, PARAMS as CARCASS_PARAMS, frameOf, gussetsPerRail, readCarcass, type Frame } from "./case-goods.ts";
+import { boxFootprint, build as buildCase, CASE_PARAMS, PARAMS as CARCASS_PARAMS, depthBetween, frameOf, gussetFootprint, gussetsPerRail, make, readCarcass, shifted, type Footprint, type Carcass, type Frame, type Own } from "./case-goods.ts";
 import { customer as caseCustomer } from "./console.ts";
 
 export const ID = "case.bar@1";
@@ -64,6 +68,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object
 const num = (x: unknown) => typeof x === "number" && Number.isFinite(x) && x > 0;
 /** Up to the next sixteenth (a minimum size must not round down). */
 const ceil16 = (x: number) => Math.ceil(x * 16 - 1e-9) / 16;
+const andList = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 
 /** The bar's appliances by bay (undefined where a bay holds none), and the case parameters without them. */
 export function readBar(params: Record<string, unknown>): { caseParams: Record<string, unknown>; appliances: (Appliance | undefined)[] } {
@@ -74,6 +79,8 @@ export function readBar(params: Record<string, unknown>): { caseParams: Record<s
   appliances.forEach((a, i) => {
     if (a?.enclosure && i !== 0 && i !== bays.length - 1) throw new Refusal(`Bay ${i + 1}: an "enclosure" is built on an end bay only, as Client B's fridge bay (Dave 2026-12-10).`);
   });
+  // The enclosure is built against the back stile beside its bay, which a one-bay bar does not have.
+  if (bays.length === 1 && appliances[0]!.enclosure) throw new Refusal(`Bay 1's ${appliances[0]!.kind} is in an "enclosure", which is built at the end of a bar beside another bay (Client B's fridge bay), so a one-bay bar is not decided: add a bay beside it, or ask Dave.`);
   if (bays.length > 1 && params.dividers !== true) {
     throw new Refusal(`An appliance bay is closed off by a 16 ga divider behind each of its stiles (bars.md): set "dividers": true.`);
   }
@@ -86,6 +93,7 @@ export function readBar(params: Record<string, unknown>): { caseParams: Record<s
   const floorBay = appliances.findIndex((a) => a?.onFloor);
   if (floorBay >= 0 && C.casters) throw new Refusal(`Bay ${floorBay + 1}'s ${appliances[floorBay]!.kind} stands on the room floor, but the bar is on casters, which lift its frame off the floor: an appliance on the room floor under a case on casters is not decided. Ask Dave.`);
   if (floorBay >= 0 && params.back === "framed") throw new Refusal(`Bay ${floorBay + 1}'s ${appliances[floorBay]!.kind} stands on the room floor, which changes the back frame: a framed back beside it is not decided. Ask Dave.`);
+  if (floorBay >= 0 && C.gusset_rails === "sides") throw new Refusal(`Bay ${floorBay + 1}'s ${appliances[floorBay]!.kind} stands on the room floor, but the bar is deeper (${fraction(C.D)}") than it is wide (${fraction(C.W)}"), so its top gussets go on the side rails, and where they go beside an appliance on the room floor is not decided: make it at most ${fraction(C.W)}" deep, or ask Dave.`);
   appliances.forEach((a, i) => {
     if (!a) return;
     // On the room floor nothing is built across the bay's front: clear from the floor to the top's underside (in an enclosure, to its header).
@@ -233,15 +241,150 @@ function ventedBack(w: number, h: number): Outline {
   return o;
 }
 
+/** The bar's own parts on the case (appliances on the room floor), and what it refuses of them (step 2.31). */
+function floorParts(caseParams: Record<string, unknown>, appliances: (Appliance | undefined)[], judge: Own["judge"] = () => undefined): Own {
+  const bays = caseParams.bays as Record<string, unknown>[];
+  return { rework: (c) => { onTheFloor(c.parts, c.frame, bays, appliances); enclose(c.parts, c.frame, bays, appliances); }, judge };
+}
+
+/** A gusset, or a hutch's carrier rail, that would run into another part. */
+interface Hit { g: Part; x: Part }
+/** What the overlap check lets by (interference.ts PENETRATION_IN), so a bar that passes it still opens. */
+const LET_BY = 0.002; // CAD: tolerance
+
+const movesOn = (p: Part, saved: readonly Override[]) => saved.filter((o) => o.part === p.role || o.part === p.name);
+/** A part seen from above with its height, where the saved moves leave it: a gusset's shape, a box, or a bought item's bodies. */
+function footprints(p: Part, saved: readonly Override[]): Footprint[] {
+  const at = p.shape === "item" ? (p.bodies ?? []).map((b) => boxFootprint(b.box)) : [p.shape === "sheet" && p.outline?.id === "top gusset" ? gussetFootprint(p) : boxFootprint(worldBox(p))];
+  return at.map((f) => shifted(f, movesOn(p, saved)));
+}
+const into = (a: Footprint[], b: Footprint[]) => a.some((x) => b.some((y) => depthBetween(x, y) > LET_BY));
+
+function hits(parts: readonly Part[], saved: readonly Override[]): Hit[] {
+  const movers = parts.filter((p) => p.role.startsWith("top.gusset.") || p.role === "hutch.carrier");
+  const shapes = new Map(parts.map((p) => [p, footprints(p, saved)]));
+  return movers.flatMap((g, i) => parts.flatMap((x) => {
+    // Each pair once; a part the design moves itself is left to the overlap check; the sinks' own rules judge the case's gussets and rail.
+    if (x === g || movers.indexOf(x) > -1 && movers.indexOf(x) < i || movesOn(g, saved).length || movesOn(x, saved).length) return [];
+    if (/^sink\./.test(x.role) && !/^top\.gusset\.(side\.[LR]$|depth\.)/.test(g.role)) return [];
+    return into(shapes.get(g)!, shapes.get(x)!) ? [{ g, x }] : [];
+  }));
+}
+
+/** A gusset or a part it runs into, in words. */
+function called(p: Part, appliances: (Appliance | undefined)[]): string {
+  const at = (q: Part) => { const b = worldBox(q as SheetPart); return fraction((b[0] + b[1]) / 2); };
+  const held = (bay: number) => `${appliances[bay]?.kind} in bay ${bay + 1}`;
+  const side = (s: string) => (s === "L" ? "left" : "right");
+  let m: RegExpExecArray | null;
+  if (/^top\.gusset\.back\./.test(p.role)) return `the back top gusset at ${at(p)}"`;
+  if (/^top\.gusset\.front\./.test(p.role)) return `the front top gusset at ${at(p)}"`;
+  if ((m = /^top\.gusset\.side\.([LR])$/.exec(p.role))) return `the top gusset on the ${side(m[1]!)} side rail beside the ${held(m[1] === "L" ? 0 : appliances.length - 1)}`;
+  if ((m = /^top\.gusset\.depth\.(\d+)\.([LR])$/.exec(p.role))) return `the top gusset on the depth rail at stile ${m[1]} beside the ${held(Number(m[1]) - (m[2] === "L" ? 2 : 1))}`;
+  if ((m = /^top\.gusset\.side\.([LR])\./.exec(p.role))) return `the top gusset moved onto the ${side(m[1]!)} side rail to clear a sink`;
+  if ((m = /^depth\.rail\.(\d+)\.(top|bottom)$/.exec(p.role))) return `the ${m[2]} depth rail at stile ${m[1]} beside the ${held(appliances[Number(m[1]) - 2]?.onFloor ? Number(m[1]) - 2 : Number(m[1]) - 1)}`;
+  if ((m = /^appliance\.(\d+)\.(?:liner\.([LR])|back)$/.exec(p.role))) {
+    const [, bay, liner] = m;
+    return `the ${appliances[Number(bay) - 1]!.kind}'s ${liner ? `${side(liner)} liner` : "back panel"} in bay ${bay}`;
+  }
+  if (p.role === "back.rail.top") return "the back top rail";
+  if (p.role === "hutch.carrier") return "the hutch's carrier rail";
+  return `"${p.name}"`;
+}
+
+/** The back gussets' centres, each the nearest to where it stands that is clear of everything, or nothing when they do not fit. */
+function backCentres(c: Carcass, saved: readonly Override[]): number[] | undefined {
+  const back = c.parts.filter((p): p is SheetPart => /^top\.gusset\.back\./.test(p.role)).sort((a, b) => worldBox(a)[0] - worldBox(b)[0]);
+  if (!back.length) return undefined;
+  const gw = OUTLINES.gusset.w, b0 = worldBox(back[0]!), from = (b0[0] + b0[1]) / 2, shape = gussetFootprint(back[0]!);
+  // A sink is not steered round: where a back gusset goes over one is not decided, so its own rule names sink places.
+  const near = c.parts.filter((p) => !/^(top\.gusset\.back|sink)\./.test(p.role)).flatMap((p) => footprints(p, saved))
+    .filter((f) => f.z[0] < shape.z[1] && f.z[1] > shape.z[0]);
+  const clear: number[] = [];
+  for (let k = Math.ceil((c.frame.ix0 + gw / 2) * 16 - 1e-9); k / 16 <= c.frame.ix1 - gw / 2 + 1e-9; k++) { // CAD: the sixteenths along the rail
+    const x = k / 16, there = shifted(shape, [{ move: [x - from, 0, 0] }]); // CAD: sixteenths
+    if (!near.some((f) => depthBetween(there, f) > LET_BY)) clear.push(x);
+  }
+  // From the right, how far along each gusset may stand with room for those after it; then each as near its place as that leaves.
+  const latest: number[] = [];
+  for (let i = back.length - 1; i >= 0; i--) {
+    const x = clear.findLast((n) => i === back.length - 1 || n <= latest[i + 1]! - gw + 1e-9); // CAD: tolerance
+    if (x === undefined) return undefined;
+    latest[i] = x;
+  }
+  const out: number[] = [];
+  for (const [i, g] of back.entries()) {
+    const b = worldBox(g), was = (b[0] + b[1]) / 2;
+    const can = clear.filter((n) => n <= latest[i]! + 1e-9 && (i === 0 || n >= out[i - 1]! + gw - 1e-9)); // CAD: tolerance
+    out.push(can.reduce((a, n) => (Math.abs(n - was) < Math.abs(a - was) ? n : a)));
+  }
+  return out;
+}
+
+/** The farthest a deeper bar is tried. */
+const DEEPER_BY = 16; // CAD: the search's reach
+
+/**
+ * What to do about gussets that run into something: the back gussets' centres that work, else the depth that does (with
+ * centres when both are needed). Each is built and judged before it is named; a refusal that then follows (a sink on a back
+ * gusset) is said after it, so the whole of what works is named at once.
+ */
+function whatWorks(params: Record<string, unknown>, saved: readonly Override[], found: readonly Hit[]): string {
+  const built = (p: Record<string, unknown>) => {
+    try { const r = readBar(p); return make(r.caseParams, saved, floorParts(r.caseParams, r.appliances)); } catch (e) { if (e instanceof Refusal) return undefined; throw e; }
+  };
+  const after = (p: Record<string, unknown>) => {
+    try { build(p, saved); return ""; } catch (e) { if (e instanceof Refusal) return ` Then: ${e.message}`; throw e; }
+  };
+  if (found.some((h) => h.g.role === "hutch.carrier" || h.x.role === "hutch.carrier")) {
+    const { hutch: _h, ...without } = params;
+    return `a hutch over an appliance on the room floor is not decided: leave "hutch" out, or ask Dave.${after(without)}`;
+  }
+  const { D, W } = params as { D: number; W: number };
+  // What works k sixteenths deeper: the depth alone, else with the back gussets' centres.
+  const at = (k: number) => {
+    const d = k ? Math.floor(D * 16 + 1e-9 + k) / 16 : D; // CAD: sixteenths
+    const deeper = { ...params, D: d }, as = built(deeper);
+    if (!as) return undefined;
+    const say = `make the bar at least ${fraction(d)}" deep`;
+    if (k && !hits(as.parts, saved).length) return () => `${say}.${after(deeper)}`;
+    const xs = backCentres(as, saved), moved = xs && { ...deeper, gusset_x: xs }, there = moved && built(moved);
+    if (!there || hits(there.parts, saved).length) return undefined;
+    const centres = `put the back gussets' centres ("gusset_x") at ${andList(xs!.map((x) => `${fraction(x)}"`))}.`;
+    return () => `${k ? `${say} and ${centres}` : centres}${after(moved!)}`;
+  };
+  // Deeper is never worse, up to as deep as wide: out by doubling steps, then halve back to the least that works.
+  const most = Math.max(0, Math.min(DEEPER_BY * 16, Math.floor((W - D) * 16 + 1e-9))); // CAD: sixteenths
+  let low = 0, high = 0, works = at(0);
+  for (let k = 16; !works && low < most; k *= 2) { // CAD: from an inch
+    high = Math.min(k, most);
+    works = at(high);
+    if (!works) low = high;
+  }
+  if (!works) return "no depth or gusset place clears it: ask Dave.";
+  while (high - low > 1) {
+    const mid = (low + high) >> 1, there = at(mid);
+    if (there) { high = mid; works = there; } else low = mid;
+  }
+  return works();
+}
+
 export function build(params: Record<string, unknown>, saved: readonly Override[] = []): Build {
   const { caseParams, appliances } = readBar(params);
-  const c = buildCase(caseParams, saved);
+  const own = appliances.some((a) => a?.onFloor) ? floorParts(caseParams, appliances, (parts) => {
+    const found = hits(parts, saved);
+    if (!found.length) return undefined;
+    return () => {
+      const first = found.filter((h, i) => found.findIndex((o) => o.g === h.g) === i);
+      const why = first.map((h) => `${called(h.g, appliances)} would run into ${called(h.x, appliances)}`);
+      return `${why.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(". ")}: ${whatWorks(params, saved, found)}`;
+    };
+  }) : undefined;
+  const c = buildCase(caseParams, saved, own);
   const choices: string[] = [];
   if (params.top_flush_ends === true) choices.push(`the top flush with the legs at the ends (R31 puts it 1" past them)`);
   if (params.no_toe === true) choices.push(`every bottom rail on the floor, no toe (R32 sets them 2" up)`);
   if (appliances.some((a) => a?.onFloor)) {
-    onTheFloor(c.parts, c.frame, caseParams.bays as Record<string, unknown>[], appliances);
-    enclose(c.parts, c.frame, caseParams.bays as Record<string, unknown>[], appliances);
     choices.push(`the ${appliances.filter((a) => a?.onFloor).map((a) => a!.kind).join(" and ")} on the room floor, with no front rails or floor in ${appliances.filter((a) => a?.onFloor).length === 1 ? "its bay" : "their bays"} (bars.md builds them on a 16 ga floor)`);
     for (const a of appliances) if (a?.enclosure) choices.push(`the ${a.kind} in its enclosure (Client B base v8 r2, Dave 2026-12-10): 16 ga HRPO liners, a 1x1x1/8 angle surround, a 1/8 x 1/2 header and a vented 16 ga HRPO back`);
   }
@@ -351,6 +494,11 @@ function onTheFloor(parts: Part[], f: Frame, bays: Record<string, unknown>[], ap
     linear(topRail, `face.rail.top${k}`, `1x1 Front Top Rail ${decimal(len)}`, [x0, x1, f.faceY, f.faceY + 1, f.zt, f.fh], "x", AX.y, "Top rail, front, over the bays not on the floor");
     linear(botRail, `face.rail.bottom${k}`, `2x1 Front Bottom Rail ${decimal(len)}`, [x0, x1, f.faceY, f.faceY + 1, f.toe, f.zb], "x", AX.z, "Bottom rail, front, under the bays not on the floor");
     const m = gussetsPerRail(len), pitch = len / m;
+    if (pitch < G.w - LET_BY) {
+      const over = Array.from({ length: j - i + 1 }, (_, q) => String(i + q + 1));
+      const [s, verb] = over.length > 1 ? ["s", "make one of them"] : ["", "make it"];
+      throw new Refusal(`The front rail over bay${s} ${andList(over)} is ${fraction(len)}" long, too short for its ${m} top gussets side by side (R17): ${verb} at least ${fraction(ceil16(m * G.w - len))}" wider, and the bar with it.`);
+    }
     for (let q = 0; q < m; q++) {
       const cx = x0 + pitch * (q + 0.5), dx = cx - (gz[0] + gz[1]) / 2;
       const o = gusset.place.o;

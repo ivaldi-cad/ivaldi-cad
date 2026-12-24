@@ -50,3 +50,63 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      # The last commit before step 4.6: what people have installed, and what an update has to start from.
+      BEFORE: 43be0f933b9b459617a0433582df8171bfc8e0c1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Test the step back and the test copy's own folders
+        run: |
+          npm.cmd ci --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test tests/desktop-update.test.mjs tests/desktop-settings.test.mjs
+      - name: Look for the installer people have, which never changes
+        id: before
+        uses: actions/cache/restore@v4
+        with:
+          path: out/people-have
+          key: ivaldi-installer-${{ env.BEFORE }}
+      - name: Build the installer people have
+        if: steps.before.outputs.cache-hit != 'true'
+        run: |
+          git fetch --quiet --depth=1 origin $env:BEFORE
+          git worktree add --quiet --detach out/before $env:BEFORE
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node out/before/packages/desktop/package-windows.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node out/before/packages/desktop/package-installer.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path out/people-have | Out-Null
+          Copy-Item out/before/out/desktop/ivaldi-cad-windows-x64-setup.exe out/people-have
+      - name: Keep the installer people have for the next run
+        if: steps.before.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: out/people-have
+          key: ivaldi-installer-${{ env.BEFORE }}
+      - name: Build this installer, the test copy, and one that cannot start
+        run: |
+          node packages/desktop/package-windows.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node packages/desktop/package-installer.mjs --test --broken
+      - name: Update, stop an update halfway, go back in one step, and run the test copy beside the real one, as a new Windows user with the network blocked
+        run: .\packages\desktop\smoke-update.ps1
+      - name: Keep the tested test copy
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ivaldi-cad-test-windows-x64-setup
+          path: |
+            out/desktop/ivaldi-cad-test-windows-x64-setup.exe
+            out/desktop/ivaldi-cad-test-windows-x64-setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
