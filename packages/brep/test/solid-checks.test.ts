@@ -2,6 +2,7 @@
 // leaves the solid as it was. The cases of step 2.18 are in errors.e*.test.ts; these are the ones it had no test for.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
+import { getOC } from "replicad";
 import { initKernel, measure, replay, volumeOf, type Feature, type PathStep, type PlaneSpec } from "../src/index.ts";
 
 before(() => initKernel());
@@ -123,6 +124,24 @@ test("a thin disc 43 in across and a tube 11 in across through it join into one"
 
 test("a volume with an edge that is not a line or a circle is measured finely", () => // the quick sum says 50.097687
   right(50.097426, turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.5, 0, 4], [0, -4, 0.25, 4], [0, 1], "cut")));
+
+test("measuring a solid leaves nothing behind in the modeller, also when it throws", (t) => {
+  const oc = getOC(), box = replay([block(0, 0, 1, 1, 1)]).body!, rounds = replay([turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.5, 0, 4], [0, -4, 0.25, 4], [0, 1], "cut")]).body!;
+  const held: { isDeleted(): boolean }[] = [], keep = <T,>(made: T) => (held.push(made as never), made);
+  const { Current } = oc.TopExp_Explorer.prototype, { Edge } = oc.TopoDS;
+  t.mock.method(oc.TopExp_Explorer.prototype, "Current", function (this: InstanceType<typeof oc.TopExp_Explorer>) { return keep(Current.call(this)); });
+  const edge = t.mock.method(oc.TopoDS, "Edge", (shape: Parameters<typeof Edge>[0]) => keep(Edge.call(oc.TopoDS, shape)));
+  const left = () => held.filter((o) => !o.isDeleted()).length;
+  for (const solid of [box, rounds]) volumeOf(solid);
+  assert.ok(held.length > 24, "a box alone has 24 edges to look at, each one twice"); // CAD: 12 edges, on two faces each
+  assert.equal(left(), 0);
+  const init = t.mock.method(oc.BRepAdaptor_Curve.prototype, "Initialize", () => { throw new Error("synthetic"); });
+  assert.throws(() => volumeOf(box), /synthetic/);
+  init.mock.restore();
+  edge.mock.mockImplementation(() => { throw new Error("synthetic"); });
+  assert.throws(() => volumeOf(box), /synthetic/);
+  assert.equal(left(), 0);
+});
 
 test("two turned shapes that cross: the step, the measure and the parts list all give the right size", () => {
   // A 6.5 in rod along X and one along Y, both 3.25 in radius, one 3.25 in lower: the quick sum says 79.727169.

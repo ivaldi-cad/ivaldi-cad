@@ -8,7 +8,15 @@ function plainEdges(shape: Shape3D): boolean {
   const walk = new oc.TopExp_Explorer(shape.wrapped, TopAbs_EDGE, TopAbs_SHAPE), curve = new oc.BRepAdaptor_Curve();
   try {
     for (; walk.More(); walk.Next()) {
-      curve.Initialize(oc.TopoDS.Edge(walk.Current()));
+      const found = walk.Current();
+      let edge: ReturnType<typeof oc.TopoDS.Edge> | undefined;
+      try {
+        edge = oc.TopoDS.Edge(found);
+        curve.Initialize(edge);
+      } finally {
+        edge?.delete();
+        found.delete();
+      }
       const type = curve.GetType();
       if (type !== GeomAbs_Line && type !== GeomAbs_Circle) return false;
     }
