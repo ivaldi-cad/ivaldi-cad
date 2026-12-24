@@ -1,0 +1,119 @@
+// Roadmap step 2.13: the holes of one Hole step are cut in one operation. Each case is checked against a hand-worked volume
+// and against the old way, the same holes as separate steps cut one after another.
+import { before, test } from "node:test";
+import assert from "node:assert/strict";
+import { getOC, measureArea } from "replicad";
+import { initKernel, replay, volumeOf, type Feature, type PlaneSpec } from "../src/index.ts";
+
+before(() => initKernel());
+
+type Circle = [x: number, y: number, d?: number];
+type Drill = Extract<Feature, { op: "drill" }>;
+
+const TOP: PlaneSpec = { origin: [0, 0, 1], x: [1, 0, 0], normal: [0, 0, 1] };
+/** 12 x 12 x 1, so its volume is 144. */
+const plate: Feature = { op: "extrude", plane: { ...TOP, origin: [0, 0, 0] }, region: { outer: { rect: [0, 0, 12, 12] } }, depth: 1, mode: "new" };
+const drill = (circles: Circle[], depth: number | "through" = "through"): Drill =>
+  ({ op: "drill", plane: TOP, depth, circles: circles.map(([x, y, d = 0.5], i) => ({ id: `o${i + 1}`, x, y, d })) });
+const oneByOne = (circles: Circle[], depth: number | "through" = "through"): Feature[] =>
+  circles.map(([x, y, d = 0.5]) => ({ op: "hole", plane: TOP, x, y, d, depth }));
+/** Ten by ten, one inch apart. */
+const hundred: Circle[] = Array.from({ length: 100 }, (_, i): Circle => [1.5 + (i % 10), 1.5 + Math.floor(i / 10)]);
+
+/** Builds a list and counts the kernel cuts it took. */
+function counted(list: Feature[]) {
+  const oc = getOC(), Cut = oc.BRepAlgoAPI_Cut;
+  let cuts = 0;
+  oc.BRepAlgoAPI_Cut = new Proxy(Cut, { construct: (target, args) => (cuts++, Reflect.construct(target, args)) });
+  try {
+    return { built: replay(list), cuts };
+  } finally {
+    oc.BRepAlgoAPI_Cut = Cut;
+  }
+}
+
+/**
+ * Both builds succeed with the same solid, and its volume is the hand-worked one. `cuts` is one for each Hole step and one
+ * for each pair of its circles that reach each other: more would mean the step fell back to cutting one by one.
+ */
+function sameAsOneByOne(step: Feature[], separate: Feature[], volume: number, cuts?: number) {
+  const together = counted(step), [a, b] = [together.built, replay(separate)];
+  if (cuts !== undefined) assert.equal(together.cuts, cuts, "kernel cuts");
+  for (const built of [a, b]) assert.deepEqual(built.steps.filter((s) => s.status !== "ok").map((s) => s.message), []);
+  assert.ok(Math.abs(volumeOf(a.body!) - volume) < 1e-6, `volume ${volumeOf(a.body!)}, expected ${volume}`);
+  assert.ok(Math.abs(volumeOf(a.body!) - volumeOf(b.body!)) < 1e-6);
+  assert.ok(Math.abs(measureArea(a.body!) - measureArea(b.body!)) < 1e-6);
+  assert.equal(a.body!.faces.length, b.body!.faces.length);
+  assert.equal(a.body!.solids.length, b.body!.solids.length);
+}
+
+test("100 clear holes are one cut: 144 less 100 quarter-inch radius discs", () => {
+  sameAsOneByOne([plate, drill(hundred)], [plate, ...oneByOne(hundred)], 144 - 100 * Math.PI / 16, 1);
+});
+
+test("two holes that overlap take their shared lens out once", () => {
+  // Radius 0.5, centres 0.5 apart: the lens is 2r^2 acos(d/2r) - (d/2) sqrt(4r^2 - d^2).
+  const lens = Math.PI / 6 - Math.sqrt(3) / 8;
+  const pair: Circle[] = [[3, 3, 1], [3.5, 3, 1], [8, 8, 1]];
+  sameAsOneByOne([plate, drill(pair)], [plate, ...oneByOne(pair)], 144 - 3 * Math.PI / 4 + lens, 2);
+  // A small hole first, then a bigger one around it: each still takes something out.
+  const nested: Circle[] = [[3, 3, 0.5], [3, 3, 1]];
+  sameAsOneByOne([plate, drill(nested)], [plate, ...oneByOne(nested)], 144 - Math.PI / 4, 2);
+  // Edges that only touch.
+  const touching: Circle[] = [[3, 3, 1], [4, 3, 1]];
+  sameAsOneByOne([plate, drill(touching)], [plate, ...oneByOne(touching)], 144 - Math.PI / 2, 2);
+});
+
+test("a hole over an edge, and one over a corner, take out only what is inside the part", () => {
+  const over: Circle[] = [[0, 6, 1], [12, 12, 1], [6, 6, 1]];
+  sameAsOneByOne([plate, drill(over)], [plate, ...oneByOne(over)], 144 - (Math.PI / 8 + Math.PI / 16 + Math.PI / 4), 1);
+});
+
+test("blind holes stop at their depth", () => {
+  const blind: Circle[] = [[2, 2, 1], [5, 5, 1], [5.5, 5, 1]];
+  const lens = Math.PI / 6 - Math.sqrt(3) / 8;
+  sameAsOneByOne([plate, drill(blind, 0.25)], [plate, ...oneByOne(blind, 0.25)], 144 - 0.25 * (3 * Math.PI / 4 - lens), 2);
+});
+
+test("a second Hole step on a plate that already has holes", () => {
+  const next: Circle[] = hundred.slice(0, 9).map(([x, y]) => [x + 0.5, y + 0.5]);
+  sameAsOneByOne([plate, drill(hundred), drill(next)], [plate, ...oneByOne(hundred), ...oneByOne(next)], 144 - 109 * Math.PI / 16, 2);
+});
+
+test("a Hole step with a row of copies", () => {
+  const step: Drill = { ...drill([[2, 6, 1]]), copies: { row: { n: 4, step: [2, 0, 0] } } };
+  sameAsOneByOne([plate, step], [plate, ...oneByOne([[2, 6, 1], [4, 6, 1], [6, 6, 1], [8, 6, 1]])], 144 - Math.PI);
+});
+
+test("a Hole step with a mirror", () => {
+  const step: Drill = { ...drill([[2, 6, 1]]), mirror: { axis: "x", at: 6 } };
+  sameAsOneByOne([plate, step], [plate, ...oneByOne([[2, 6, 1], [10, 6, 1]])], 144 - Math.PI / 2, 1);
+});
+
+/** The Hole step is refused with these words, and the part before it is left whole. */
+function refused(list: Feature[], message: string) {
+  const built = replay(list);
+  const last = built.steps.at(-1)!;
+  assert.equal(last.status, "broken");
+  assert.equal(last.message, message);
+  assert.equal(volumeOf(built.body!), built.steps.at(-2)!.volume);
+}
+const misses = (step: number, id: string) => `Step ${step} (drill): circle ${id} does not cut the target part. Check its centre, sketch plane, and depth.`;
+const takesAll = (id: string) => `Step 2 (drill): circle ${id} removes the whole target part. Use a smaller diameter or depth.`;
+
+test("a hole that misses the part is named, the first one in the order drawn", () => {
+  refused([plate, drill([[2, 2], [20, 20], [4, 4], [30, 30]])], misses(2, "o2"));
+  refused([plate, drill([...hundred, [20, 20]])], misses(2, "o101"));
+});
+
+test("a hole with nothing left to take out is named", () => {
+  refused([plate, drill([[2, 2, 1], [2, 2, 1]])], misses(2, "o2")); // the same circle twice
+  refused([plate, drill([[2, 2, 1], [2, 2, 0.5]])], misses(2, "o2")); // wholly inside an earlier one
+  refused([plate, drill([[2, 2, 1], [6, 6, 1]]), drill([[9, 9, 1], [6, 6, 1]])], misses(3, "o2")); // drilled by an earlier step
+});
+
+test("the hole that removes the whole part is named", () => {
+  refused([plate, drill([[2, 2], [6, 6, 30]])], takesAll("o2"));
+  // Neither circle takes the whole plate alone; the second finishes it.
+  refused([plate, drill([[0, 6, 26], [12, 6, 26]])], takesAll("o2"));
+});
