@@ -73,10 +73,29 @@ test("no heavy test, and no program or tool it uses, reads a document on the saf
 test("the workflow: a draft or a failed document test never reports test (1) to test (12) as passed, and no main or queue run is cancelled", () => {
   const yml = read(".github/workflows/test.yml");
   assert.match(yml, /types: \[opened, synchronize, reopened, ready_for_review\]/);
-  assert.match(yml, /group: tests-\$\{\{ github\.event_name == 'pull_request' && github\.ref \|\| github\.run_id \}\}/);
-  assert.match(yml, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
   // Every test unless told docs or quick, so an empty answer runs everything; the short jobs only on docs.
   assert.match(yml, /if: \$\{\{ !cancelled\(\) && needs\.pick\.outputs\.run != 'docs' && needs\.pick\.outputs\.run != 'quick' \}\}/);
   assert.match(yml, /if: \$\{\{ !cancelled\(\) && needs\.pick\.outputs\.run == 'docs' \}\}/);
   assert.match(yml, /QUICK: \$\{\{ needs\.quick\.result \}\}\n\s+run: .*\[ "\$QUICK" = success \]/);
+});
+
+test("a newer push cancels an older run of the same kind only: never a draft run a ready one or the other way round, and nothing on main or in the queue", () => {
+  const yml = read(".github/workflows/test.yml");
+  // The workflow's own expressions: ==, && and || mean the same in JavaScript for these values.
+  const [group, cancel] = ["group: tests-", "cancel-in-progress: "].map((k) => new Function("github", "format", `return ${yml.split(`  ${k}\${{ `)[1].split(" }}\n")[0]}`));
+  const format = (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => String(a[i]));
+  let id = 0;
+  const run = (event_name, ref, draft) => ({ event_name, ref, run_id: ++id, event: draft === undefined ? {} : { pull_request: { draft } } });
+  /** Whether the second run stops the first, running or waiting. */
+  const stops = (first, second) => group(first, format) === group(second, format);
+  const pull = (draft, n = 1) => run("pull_request", `refs/pull/${n}/merge`, draft);
+  assert.equal(stops(pull(false), pull(true)), false, "a late draft run leaves the full run alone");
+  assert.equal(stops(pull(true), pull(false)), false, "a ready run leaves the draft run alone");
+  for (const draft of [true, false]) {
+    assert.equal(stops(pull(draft), pull(draft)) && cancel(pull(draft), format), true, "a newer push, same kind");
+    assert.equal(stops(pull(draft, 1), pull(draft, 2)), false, "another pull request");
+  }
+  for (const [event, ref] of [["push", "refs/heads/main"], ["merge_group", "refs/heads/gh-readonly-queue/main/pr-1-a"]]) {
+    assert.equal(stops(run(event, ref), run(event, ref)) || cancel(run(event, ref), format), false, event);
+  }
 });

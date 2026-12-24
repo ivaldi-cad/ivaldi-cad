@@ -17,9 +17,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  # A newer push cancels an older run of the same pull request. A run on main or in the merge queue gets a group of its
+  # A newer push cancels an older run of the same pull request and the same kind: a late draft run must not cancel the
+  # full run a ready one started. A run on main or in the merge queue gets a group of its
   # own: in a shared one GitHub drops the run that is waiting when a third arrives (main lost two that way, 24 Dec 2026).
-  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: tests-${{ github.event_name == 'pull_request' && format('{0}-draft-{1}', github.ref, github.event.pull_request.draft) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   pick:
