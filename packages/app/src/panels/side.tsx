@@ -123,7 +123,7 @@ export function Side({ c }: { c: Ctx }) {
           {base && tab === "sketch" && !starting && <Sketch plates={plates} saved={savedPlates} ed={plateEd} setEd={upPlate} drawn={c.drawn} resolveDrawing={c.resolveDrawing} isNew={isNewEd(plateEd)}
             onOpen={openPlate} onTakeOut={takeOut} onCancel={() => { if (mayDrop(plateEd, "plate", isNewEd(plateEd))) { setPlateEd(null); backTo(plateEd, "plate"); } }}
             onCommit={() => { if (plateEd) { commit(isNewEd(plateEd) ? null : plateEd.orig, [plateEd.item]); setPlateEd(null); focusLater(rowOf(plateEd.item.name)); } }}
-            refused={refused} elsewhere={Object.keys(draft).length + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0)} onUndo={undoAll} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave}
+            refused={refused} elsewhere={changes - (drawnChanged ? 1 : 0)} onUndo={undoAll} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave}
             form={form} setForm={setForm} drawHeld={drawHeld} facing={facing}
             pickFace={pickFace} />}
           {base && tab === "members" && <Members members={members} saved={savedMembers} ed={memberEd} setEd={upMember} others={memberOthers} resolveDrawing={c.resolveDrawing} isNew={isNewEd(memberEd)}
@@ -136,7 +136,7 @@ export function Side({ c }: { c: Ctx }) {
               if (!frameEd || !frameMade.ms.length) return;
               commit(null, frameMade.ms, `${frameEd.item.name} is now ${frameMade.ms.length} parts`); setFrameEd(null); focusLater(rowOf(frameMade.ms[0]!.name));
             }}
-            refused={refused} elsewhere={Object.keys(draft).length + (drawnChanged ? 1 : 0)} onUndo={undoAll} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave}
+            refused={refused} elsewhere={changes - (membersChanged ? 1 : 0)} onUndo={undoAll} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave}
             form={form} setForm={setForm} drawHeld={drawHeld} />}
           {model && tab === "part" && (part ? (
             <div>

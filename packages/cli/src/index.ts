@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  buildDesign, walk, checkDesign, checkSavedShells, resolveSizes, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
+  buildAround, buildDesign, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -328,8 +328,8 @@ const label = (d: Design) => `${d.customer} - ${d.item} ${d.version}`;
 const ident = (d: Design) => ({ customer: d.customer, job: d.job, item: d.item, version: d.version, template: d.template, qty: d.qty });
 
 function checked(design: Design) {
-  const b = buildDesign(design);
-  const checks = [...runChecks(b.parts, intentOf(b.design)), ...stepChecks(walk(b.design).infos)]; // a turned-off step is named (D6)
+  const b = buildAround(checkKept(design));
+  const checks = [...runChecks(b.parts, intentOf(b.design)), ...stepChecks(b.steps)]; // a turned-off or broken step is named (D6)
   const bad = failed(checks);
   return { b, checks, bad, result: bad.length ? "fail" as const : "pass" as const };
 }
@@ -446,7 +446,7 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
     if (where.first) throw new Refusal("An override can only be removed when saving a new version of an existing design.");
     const keys = removal.removeParams;
     if (!Array.isArray(keys) || !keys.length) throw new Refusal('"removeParams" must be a nonempty list of optional settings to remove.');
-    old = checkDesign(old);
+    old = checkKept(old);
     for (const field of ["clearedParams", "removeParams"]) {
       if (Object.hasOwn(old, field) || Object.hasOwn(old.params, field)) {
         throw new Refusal(`"${field}" is reserved for override removal requests or browser drafts and cannot appear on the source design.`);
@@ -482,7 +482,7 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
   let nextDrawn = old.drawn;
   if (drawn !== undefined) {
     // Check dimensions with the proposed settings and named sizes, and keep the expressions as entered.
-    const list = checkDesign({ ...old, params, drawn, sizes: sizes === undefined ? old.sizes : sizes }).drawn!;
+    const list = checkKept({ ...old, params, drawn, sizes: sizes === undefined ? old.sizes : sizes }).drawn!;
     const was = old.drawn ?? [];
     if (JSON.stringify(was) === JSON.stringify(list)) same.push(list.length ? `the ${list.length} drawn part${list.length === 1 ? " is" : "s are"} the same` : "nothing is drawn");
     else {
@@ -511,7 +511,7 @@ export function saveVersion(old: Design, given: Record<string, unknown>, w: { by
   }
   const { drawn: _old, sizes: _sizes, ...rest } = old;
   const next: Design = { ...rest, version, params, ...(nextDrawn?.length ? { drawn: nextDrawn } : {}), ...(nextSizes?.length ? { sizes: nextSizes } : {}) };
-  if (next.drawn?.some(s => s.kind === "shell" && !s.off)) checkSavedShells(resolveSizes(checkDesign(next)).design.drawn!);
+  if (next.drawn?.some(s => s.kind === "shell" && !s.off)) checkSavedShells(walk(checkKept(next)).drawn);
   const c = checked(next); // a change the template refuses writes nothing
   const out = path.resolve(where.out ?? path.join(where.folder, fileName(next)));
   if (!first) fromFree(old);

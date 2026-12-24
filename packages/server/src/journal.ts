@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { buildDesign, checkDesign, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
+import { buildDesign, checkDesign, checkKept, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
 import { failed, runChecks } from "@gerarden-cad/geom";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -529,7 +529,7 @@ function drawnText(c: Change): string | undefined {
  * design is refused, so one version is one design (QA 2026-12-09, H4).
  */
 export function recordDesign(input: unknown, who: Who, dir = dataDir(), from?: Design): { entry: Entry; recorded: boolean } {
-  const design = checkDesign(input);
+  const design = checkKept(input);
   const job = jobName(design), h = hashOf(design);
   const all = versions(job, design.item, dir);
   const shaOf = (e: Entry) => (e.data as { sha256?: string }).sha256;

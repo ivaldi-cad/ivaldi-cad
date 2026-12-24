@@ -2,7 +2,7 @@
 // each step of the drawn list came to (built, broken, off, or waiting on another), and canMove says where a step may go.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildAround, buildDesign, canMove, checkDesign, Refusal, rollBack, SCHEMA, sketchTools as T, stepList, type Design } from "../src/index.ts";
+import { buildAround, buildDesign, canMove, checkDesign, checkKept, Refusal, rollBack, SCHEMA, sketchTools as T, stepList, type Design } from "../src/index.ts";
 
 const SK = T.rectangle(T.newSketch("Sketch 1", "front", [0, 0, 0]), [0, 0], [6, 4]).sketch;
 const OPEN = T.newSketch("Sketch 2", "front", [0, 0, 0]); // a sketch with no outline: it builds, a plate cut from it does not
@@ -99,6 +99,75 @@ test("canMove: a hole, cut, fillet or shell stays after the part it changes, and
     assert.throws(() => canMove(list, 1, 3), { name: "Refusal", message: "Work changes Block, so Block stays before Work." });
     assert.doesNotThrow(() => canMove(list, 2, 4));
   }
+});
+
+test("canMove: a change already above its part does not hold back a move that makes the order no worse", () => {
+  const block = { kind: "extrude", name: "Block", sketch: "Sketch 1", distance: 2 };
+  const spacer = { kind: "plate", name: "Spacer", stock: "sheet 11ga", plane: "front", at: [0, 0, 0], w: 2, h: 2 };
+  for (const change of [
+    { kind: "extrude", name: "Change", sketch: "Sketch 1", op: "cut", into: "Block", distance: 1 },
+    { kind: "hole", name: "Change", sketch: "Sketch 1", into: "Block", depth: "through" },
+    { kind: "fillet", name: "Change", into: "Block", edges: { straightAxis: "Z" }, r: 0.25 },
+    { kind: "shell", name: "Change", into: "Block", open: { axis: "Z", side: "max" }, thickness: 0.25 },
+  ]) {
+    const list = [SK, { ...change, off: true }, spacer, block] as never;
+    assert.doesNotThrow(() => canMove(list, 3, 2), `${change.kind}: Block earlier, across Spacer`);
+    assert.doesNotThrow(() => canMove(list, 1, 3), `${change.kind}: Change later, across Spacer`);
+    assert.doesNotThrow(() => canMove(list, 1, 4), `${change.kind}: Change later, past Block`);
+    const right = [SK, block, spacer, { ...change, off: true }] as never;
+    assert.throws(() => canMove(right, 3, 1), /Change changes Block, so it stays after Block/);
+    assert.throws(() => canMove(right, 1, 4), /Change changes Block, so Block stays before Change/);
+  }
+});
+
+const BLOCK = { kind: "extrude", name: "Block", sketch: "Sketch 1", distance: 2 };
+const TRAY = { kind: "shell", name: "Tray", into: "Block", open: { axis: "Z", side: "max" }, thickness: 0.25 };
+const DRILL = { kind: "hole", name: "Drill", sketch: "Holes", into: "Block", depth: "through" };
+const HOLES = T.circle(T.newSketch("Holes", "front", [0, 0, 0]), [1, 1], [1.25, 1]).sketch;
+
+test("checkKept takes a step that is broken or waiting only by its order or a turned-off step, and shop files still refuse it", () => {
+  const cut = { ...BLOCK, name: "Work", op: "cut", into: "Block", distance: 1 };
+  const fillet = { kind: "fillet", name: "Work", into: "Block", edges: { straightAxis: "Z" }, r: 0.25 };
+  const plate = { kind: "plate", name: "Plate", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 };
+  const lip = { kind: "flange", name: "Lip", plate: "Plate", edge: "bottom", height: 2, angle: 90, way: "up" };
+  const join = { kind: "combine", name: "Union", op: "join", into: "Block", tool: "Pad" };
+  const off = (s: object) => ({ ...s, off: true });
+  for (const [drawn, want] of [
+    [[SK, BLOCK, HOLES, DRILL, TRAY], "Tray:broken"],
+    ...[DRILL, cut, fillet, TRAY].map((s) => [[SK, HOLES, off(BLOCK), s], `${s.name}:waits`]),
+    ...[DRILL, cut, fillet, TRAY].map((s) => [[SK, HOLES, s, BLOCK], `${s.name}:broken`]),
+    [[off(SK), FROM_SK], "Base:waits"],
+    [[off(plate), lip], "Lip:waits"],
+    [[SK, BLOCK, { ...BLOCK, name: "Pad", off: true }, join], "Union:waits"],
+  ] as [unknown[], string][]) {
+    const d = blank(drawn);
+    assert.equal(checkKept(d), d);
+    assert.ok(states(d).includes(want), `${want} in ${states(d).join(", ")}`);
+    const name = want.split(":")[0]!;
+    assert.throws(() => buildDesign(d), (e: unknown) => e instanceof Refusal && e.message.includes(`"${name}"`), `shop files refuse ${want}`);
+  }
+});
+
+test("checkKept still refuses a step that is wrong in itself, beside a broken step or not", () => {
+  const order = [SK, BLOCK, HOLES, DRILL, TRAY];
+  assert.doesNotThrow(() => checkKept(blank(order)));
+  for (const [bad, words] of [
+    [{ ...RAIL, from: "nowhere" }, /"Rail"/],
+    [{ ...RAIL, off: "yes" }, /"off" is yes or no/],
+    [{ kind: "widget", name: "Odd" }, /not "widget"/],
+    [{ kind: "widget", name: "Odd", off: true }, /not "widget"/],
+    [{ ...RAIL, name: "block" }, /read alike|name them alike/],
+    [{ ...RAIL, name: "" }, /needs a name/],
+    [BAD, /there is no point p9/],
+    [{ ...DRILL, name: "Drill 2", depth: 0 }, /"Drill 2".*more than 0/],
+    [{ ...DRILL, name: "Drill 2", into: "Nothing" }, /"Drill 2"/],
+    [{ ...TRAY, name: "Tray 2", open: { axis: "Q", side: "max" } }, /"Tray 2".*axis/],
+    [{ ...RAIL, stock: "nope" }, /nope/],
+  ] as [object, RegExp][]) {
+    assert.throws(() => checkKept(blank([...order, bad])), (e: unknown) => e instanceof Refusal && words.test(e.message), JSON.stringify(bad));
+  }
+  for (const drawn of [null, "x", [null], [{ kind: "plate" }]]) assert.throws(() => checkKept({ ...blank([]), drawn }), Refusal);
+  assert.throws(() => checkKept(blank([{ ...BAD, name: "Holes", off: true }, SK, BLOCK, DRILL])), /"Drill"/, "a malformed sketch that is off is not kept for the step that needs it");
 });
 
 test("a repeated name breaks the second step and leaves the first, and the plate that names it, built", () => {

@@ -950,6 +950,79 @@ test("a move that puts a step before what it needs is refused in plain words and
   } finally { await p.close(); }
 });
 
+test("a step broken by a move, or waiting on a turned-off one, keeps the other solids on screen, saves, reopens and stays out of the shop", async () => {
+  const centres = T.circle(T.newSketch("Centres", "top", [0, 0, 0]), [2, 2], [2.25, 2]).sketch;
+  centres.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 1 } };
+  const block = { kind: "extrude", name: "Block", sketch: "Profile", distance: 3, way: "toward" };
+  const tray = { kind: "shell", name: "Tray", into: "Block", open: { axis: "Z", side: "max" }, thickness: 0.5 };
+  const drill = { kind: "hole", name: "Drill", sketch: "Centres", into: "Block", depth: "through" };
+  const far = { kind: "extrude", name: "Far block", sketch: "Far profile", distance: 1, way: "toward" };
+  const sketches = [sizedBox("Profile", [0, 0, 0], 4, 4), centres, sizedBox("Far profile", [12, 0, 0], 2, 3)];
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  const farStays = async () => {
+    await stepRow(p, "Far block", "built").waitFor();
+    await p.locator("[data-modelled]").filter({ hasText: "Far block: 6.00 cu in" }).waitFor();
+    assert.equal(await p.getByText(/result unavailable/i).count(), 0);
+  };
+  try {
+    for (const { item, drawn, step, button, stuck, state, shown } of [
+      { item: "Broken tray", drawn: [...sketches, block, tray, drill, far], step: "Drill", button: "Move earlier", stuck: "Tray", state: "broken", shown: 2 },
+      { item: "Waiting drill", drawn: [...sketches, block, drill, far], step: "Block", button: "Turn off", stuck: "Drill", state: "waits", shown: 1 },
+    ]) {
+      await openSteps(p, item, drawn);
+      await farStays();
+      await changeStep(p, step, button);
+      const check = async () => {
+        await stepRow(p, stuck, state).waitFor();
+        await farStays();
+        await p.locator(`.view[data-shown="${shown}"]`).waitFor();
+      };
+      await check();
+      await p.getByRole("tab", { name: /^Parameters/ }).click();
+      await p.getByLabel("Your name").fill("Test");
+      await p.getByLabel("Why").fill("Keep the work");
+      const [response] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/api/save")),
+        p.getByRole("button", { name: /^Save as/ }).click(),
+      ]);
+      const answer = await response.json();
+      assert.ok(answer.ok, answer.refusal);
+
+      await p.reload();
+      await p.getByLabel("Design", { exact: true }).selectOption({ label: `Shop Stock: ${item} ${answer.version} (saved)` });
+      await check();
+      const shop = await p.evaluate(async (saved) => {
+        const r = await fetch("/api/shop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ saved, by: "Test", why: "Cut it" }) });
+        return { status: r.status, refusal: (await r.json()).refusal as string };
+      }, answer.saved);
+      assert.equal(shop.status, 400);
+      assert.match(shop.refusal, new RegExp(`"${stuck}"`));
+    }
+  } finally { await p.close(); }
+});
+
+test("a member moved past a plate is one unsaved change in Members and Sketch as on the timeline, and can be undone or saved there", async () => {
+  const plate = { kind: "plate", name: "Base", stock: "sheet 11ga", plane: "front", at: [0, 0, 0], w: 6, h: 4 };
+  const p = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: "reduce" });
+  try {
+    await openSteps(p, "Moved member", [plate, stepRail("Rail A", 10)]);
+    for (const tab of [/^Members/, /^Sketch/]) {
+      await p.getByRole("tab", { name: tab }).click();
+      await changeStep(p, "Rail A", "Move earlier");
+      await p.locator(".timeline").getByText("1 unsaved change", { exact: true }).waitFor();
+      assert.deepEqual(await stepNames(p), ["Rail A", "Base"]);
+      const bar = p.locator(".savebar");
+      await bar.getByLabel("Your name").fill("Test");
+      await bar.getByLabel("Why").fill("Reorder");
+      assert.equal(await bar.locator(".count").textContent(), "1 change", `the save bar of ${tab}`);
+      assert.equal(await bar.getByRole("button", { name: /^Save as/ }).isEnabled(), true);
+      await bar.getByRole("button", { name: "Undo changes" }).click();
+      await p.locator(".timeline .draft").waitFor({ state: "detached" });
+      assert.deepEqual(await stepNames(p), ["Base", "Rail A"]);
+    }
+  } finally { await p.close(); }
+});
+
 test("a moved, turned off or added step is one unsaved change each, and an added one goes in at the marker", async () => {
   const drawn = [stepRail("Rail A", 10), sizedBox("Profile", [0, 0, 0], 2, 3), { kind: "plate", name: "Base", stock: "sheet 11ga", sketch: "Profile" },
     sizedBox("Late profile", [10, 0, 0], 1, 1)];
