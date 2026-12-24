@@ -1,7 +1,9 @@
 // What a solved sketch still lets move (step 2.38, rows E51 and E55). Asking planegcs again with each point pinned in turn
-// took a second at 200 locks, and missed a corner that moves only as another turns round a curve: where it stands, at the
-// top of the turn, it is not moving yet. So each lock is written here as an equation, and the sketch is taken one small step
-// in a random mix of every way its locks let it go, then put back on its locks. From there all that can move is moving.
+// took a second at 200 locks, and it calls a point held when it cannot find the way it moves. So each lock is written here as
+// an equation, and a thing is held only when the equations prove it. Whatever is not proved is loose: a held point shown loose
+// is a nuisance, a free one shown held is a wrong part. There are two proofs. Slopes: a mix of locks that stays kept a whole
+// inch along every way left free holds what it says (Group.still). Bends: at the top of its swing a point can only go down, and
+// locks that all bend one way hold it there (Group.ways).
 import type { DrawnSketch, LockKind } from "@gerarden-cad/core";
 
 type X = Float64Array;
@@ -211,7 +213,7 @@ class Group {
       // Made 1 long again: near where a lock only touches it has next to no slope, and still says which way to go. One kept to the last digit says nothing more.
       const rows = more.flatMap((k) => {
         const r = this.slope(k, worked), long = Math.sqrt(sum(n, (j) => r[j]! * r[j]!));
-        return Math.abs(r[n]!) < none || !(long > NONE) ? [] : [r.map((v) => v / long)];
+        return Math.abs(r[n]!) < none || !(long > NONE) ? [] : [r.map((v) => v * (1 / long))];
       }), m = rows.length, left = [...rows, ...worked.map((w) => w.r)].map((r) => Math.abs(r[n]!)), off = Math.hypot(...left);
       if (worked.length < own.length || this.us.some((u, j) => !(Math.abs(this.x[u]! - from[j]!) < reach))) return Infinity;
       // The first goes may lead away before they lead in; after them, four goes that gain next to nothing are the end of it.
@@ -230,14 +232,14 @@ class Group {
   }
 
   /**
-   * The locks worked right down: `own`, each with no other's settled unknown in it, and `spare`, the others with the slopes of `own` taken out, where no slope
-   * is left then, only bends. `made` is how much of each lock is in one.
+   * The locks worked right down: `own`, each with no other's settled unknown in it, and `spare`, those left with no slope once the slopes of `own` are taken
+   * out, only bends. From n + 1 on, a row says how much of each lock is in it. A lock left with a slope too small to trust is in neither.
    */
   private split(locks: Kept[], flat: number) {
     const { n } = this, own = this.work(locks, CLEAR, locks), taken = new Set(own.map((w) => w.k));
     own.forEach((w, i) => { for (const o of own.slice(0, i)) { const by = o.r[w.c]!; if (by) for (let j = 0; j < w.r.length; j++) o.r[j]! -= by * w.r[j]!; } });
-    const spare = () => locks.filter((k) => !taken.has(k)).map((k) => this.slope(k, own, locks)).filter((r) => longest(r.subarray(0, n)) <= flat).map((r) => ({ made: r.subarray(n + 1) }));
-    return { own: own.map(({ k, c, r }) => ({ k, c, r, made: r.subarray(n + 1) })), spare };
+    const spare = () => locks.filter((k) => !taken.has(k)).map((k) => this.slope(k, own, locks)).filter((r) => longest(r.subarray(0, n)) <= flat).map((r) => r.fill(0, 0, n + 1));
+    return { own, spare };
   }
   /**
    * What the slopes hold, whatever the rest does. Every lock is a square at most, so a whole inch along the ways left free shows all its bend. A mix of locks
@@ -245,22 +247,21 @@ class Group {
    */
   still(locks: Kept[], flat: number, random: () => number): number[] {
     locks = [...locks].sort((a, b) => a.on.length - b.on.length); // the plain ones first (across, up, middle): with no bend, what they hold is proved at once
-    const { own, spare } = this.split(locks, flat), now = locks.map((k) => k.f(this.x)), back = this.stand();
-    let more: { made: Float64Array; r?: Float64Array }[] | undefined;
+    const { n } = this, { own, spare } = this.split(locks, flat), now = locks.map((k) => k.f(this.x)), back = this.stand();
+    let flats: Float64Array[] | undefined;
     for (;;) {
-      const way = this.fill(Float64Array.from({ length: this.n }, random), own), far = longest(way), d = way.map((v) => v / (far || 1));
-      this.move(d);
-      const off = locks.map((k, i) => k.f(this.x) - now[i]!), bend = (w: { made: Float64Array }) => sum(off.length, (i) => (off[i] ? w.made[i]! * off[i]! : 0));
+      const way = this.fill(Float64Array.from({ length: n }, random), own), inch = 1 / (longest(way) || 1);
+      this.move(way, inch);
+      const off = locks.map((k, i) => k.f(this.x) - now[i]!);
       back();
-      const bends = own.map(bend), most = longest(Float64Array.from(bends));
-      if (!(most > STILL)) return this.us.filter((_, i) => !(Math.abs(d[i]!) > STILL));
-      // A mix with no slope at all goes first: without it nothing comes free.
-      more ??= spare();
-      const others = more.map(bend), top = longest(Float64Array.from(others)), from = top > BENT ? more : own, by = top > BENT ? others : bends;
-      const at = by.findIndex((v) => Math.abs(v) === (top > BENT ? top : most)), [gone] = from.splice(at, 1), [b] = by.splice(at, 1);
-      const less = (w: { made: Float64Array; r?: Float64Array }, v: number) => { const a = w.r ?? w.made, g = gone!.r ?? gone!.made, skip = a.length - g.length; if (v) for (let j = 0; j < g.length; j++) a[j + skip]! -= v / b! * g[j]!; };
-      own.forEach((w, i) => less(w, bends[i]!));
-      if (top > BENT) more.forEach((w, i) => less(w, others[i]!));
+      const bent = (r: Float64Array) => Math.abs(times(r)), times = (r: Float64Array) => sum(off.length, (i) => r[n + 1 + i]! * off[i]!);
+      if (own.every((w) => bent(w.r) <= STILL)) return this.us.filter((_, i) => Math.abs(inch * way[i]!) <= STILL);
+      flats ??= spare();
+      // The mix that bends most goes, out of the others too, so that they do not bend this way. One with no slope goes first: without it nothing comes free.
+      const most = (rs: Float64Array[]) => rs.reduce((a, r) => (bent(r) > bent(a) ? r : a), new Float64Array(n + 1 + off.length));
+      const slopes = own.map((w) => w.r), none = bent(most(flats)) > BENT, gone = most(none ? flats : slopes), by = 1 / times(gone);
+      for (const r of none ? [...slopes, ...flats] : slopes) { const v = r === gone ? 0 : by * times(r); if (v) for (let j = 0; j < r.length; j++) r[j]! -= v * gone[j]!; }
+      if (none) flats.splice(flats.indexOf(gone), 1); else own.splice(slopes.indexOf(gone), 1);
     }
   }
 
@@ -272,12 +273,12 @@ class Group {
     const { own, spare } = this.split(locks, flat), settled = new Set(own.map((w) => w.c));
     const ways = [...this.us.keys()].filter((c) => !settled.has(c)).map((c) => { const d = new Float64Array(this.n); d[c] = 1; for (const w of own) d[w.c] = -w.r[c]!; return d; });
     const all = ways.map(() => new Float64Array(ways.length));
-    for (const { made } of ways.length ? spare() : []) {
-      const used = locks.filter((_, i) => Math.abs(made[i]!) > STILL);
+    for (const r of ways.length ? spare() : []) {
+      const made = r.subarray(this.n + 1), used = locks.filter((_, i) => Math.abs(made[i]!) > STILL);
       const near = [...ways.keys()].filter((w) => used.some((l) => l.on.some((u) => ways[w]![this.place.get(u)!]))), bends = near.map(() => new Float64Array(near.length));
       for (const l of used) this.bend(l, near.map((w) => ways[w]!), made[locks.indexOf(l)]!, bends);
-      const most = bends.reduce((m, r, i) => (Math.abs(r[i]!) > Math.abs(m) ? r[i]! : m), 0);
-      if (level(bends, Math.sign(most)) < Infinity) bends.forEach((r, i) => r.forEach((v, j) => { all[near[i]!]![near[j]!]! += Math.sign(most) * v; }));
+      const most = bends.reduce((m, b, i) => (Math.abs(b[i]!) > Math.abs(m) ? b[i]! : m), 0);
+      if (level(bends, Math.sign(most)) < Infinity) bends.forEach((b, i) => b.forEach((v, j) => { all[near[i]!]![near[j]!]! += Math.sign(most) * v; }));
     }
     return level(all);
   }
@@ -298,7 +299,7 @@ function level(bends: Float64Array[], up = 1): number {
     for (let i = 1; i < b.length; i++) if (b[i]![i]! > b[c]![c]!) c = i;
     const row = b[c]?.slice(), top = row?.[c] ?? 0;
     if (!row || !(top > BENT)) return b.some((r) => r.some((v) => Math.abs(v) > BENT)) ? Infinity : flat;
-    for (const r of b) { const by = r[c]! / top; if (by) for (let j = 0; j < r.length; j++) r[j]! -= by * row[j]!; }
+    for (const r of b) { const by = r[c]! * (1 / top); if (by) for (let j = 0; j < r.length; j++) r[j]! -= by * row[j]!; }
   }
 }
 /** Sums of m unknowns, the answers in the last place, largest first. What is nothing beside the rest is left at nothing. */
@@ -332,9 +333,9 @@ export function whatMoves(s: DrawnSketch): { dof: number; loose: string[]; touch
   let dof = 0, touch = false;
   for (const { us, locks } of groups([...x0.keys()], kept)) {
     const g = new Group(us, x0), engine = g.stand(), sure = g.work(locks, SURE).map((w) => w.k);
-    const least = SHARE * Math.min(...us.map((u) => room[u]!)), plain = locks.filter((k) => k.on.length < PLAIN);
-    if (least < SHARE * THIN && plain.length < locks.length) {
-      const held = g.still(plain, SURE, random);
+    const short = Math.min(...us.map((u) => room[u]!)), plain = locks.filter((k) => k.on.length < PLAIN);
+    if (short < THIN && plain.length < locks.length) {
+      const held = g.still(plain, FLAT, random);
       for (const u of us) if (!held.includes(u)) moves.add(u);
       dof += Math.max(1, g.n - sure.length);
       continue;
@@ -343,15 +344,16 @@ export function whatMoves(s: DrawnSketch): { dof: number; loose: string[]; touch
     // A lock that touches is off its mark by the square of how far the sketch is from touching, so its slope there is no more than this.
     // A number typed to a few places can miss what the other locks say by a hair and still solve: then each keeps what it is now.
     for (const k of locks) { const now = k.f(x0); if (Math.abs(k.goal - now) > HAIR * k.big) k.was = now; }
-    let flat = Math.max(FLAT, 10 * Math.sqrt(g.settle(sure, locks.filter((k) => !sure.includes(k)), Math.min(NEAR, least)))); // CAD: 5 at a line 1/16 long, doubled
-    if (flat > SURE) { engine(); for (const k of locks) k.was = k.f(x0); flat = SURE; }
+    let flat = Math.max(FLAT, 10 * Math.sqrt(g.settle(sure, locks.filter((k) => !sure.includes(k)), Math.min(NEAR, SHARE * short)))); // CAD: 5 at a line 1/16 long, doubled
+    // Not settled: back to where the engine left it, where no lock is known to be without a slope, so none can hold by its bend.
+    if (flat > SURE) { engine(); for (const k of locks) k.was = k.f(x0); flat = 0; }
 
     const moving = new Set(us);
     for (let left = Infinity; moving.size < left;) {
       left = moving.size;
       for (const p of groups([...moving], locks)) for (const u of new Group(p.us, x0).still(p.locks, flat, random)) moving.delete(u);
       // What a lock names may be held by the way the locks that name nothing else bend.
-      if (flat < SURE) for (let i = 0; i < locks.length; i++) {
+      if (flat) for (let i = 0; i < locks.length; i++) {
         const on = locks[i]!.on.filter((u) => moving.has(u));
         if (!on.length || new Group(on, x0).ways(locks.filter((k) => k.on.some((u) => on.includes(u)) && k.on.every((u) => on.includes(u) || !moving.has(u))), flat)) continue;
         for (const u of on) moving.delete(u);
@@ -361,7 +363,7 @@ export function whatMoves(s: DrawnSketch): { dof: number; loose: string[]; touch
     }
     // The rest is asked piece by piece, as what does not move ties nothing together.
     for (const p of groups([...moving], locks)) {
-      const t = new Group(p.us, x0), slopes = t.n - t.work(p.locks, CLEAR).length, ways = flat < SURE ? t.ways(p.locks, flat) : slopes;
+      const t = new Group(p.us, x0), slopes = t.n - t.work(p.locks, CLEAR).length, ways = flat ? t.ways(p.locks, flat) : slopes;
       touch ||= ways < slopes;
       if (ways) for (const u of p.us) moves.add(u);
       dof += ways;
