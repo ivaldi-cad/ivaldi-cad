@@ -246,7 +246,8 @@ function ventedBack(w: number, h: number): Outline {
 /** The bar's own parts on the case (appliances on the room floor), and what it refuses of them (step 2.31). */
 function floorParts(caseParams: Record<string, unknown>, appliances: (Appliance | undefined)[], judge: Own["judge"] = () => undefined): Own {
   const bays = caseParams.bays as Record<string, unknown>[];
-  return { rework: (c) => { onTheFloor(c.parts, c.frame, bays, appliances); enclose(c.parts, c.frame, bays, appliances); }, judge };
+  return { onFloor: (i) => !!appliances[i]?.onFloor,
+    rework: (c) => { onTheFloor(c.parts, c.frame, bays, appliances); enclose(c.parts, c.frame, bays, appliances); }, judge };
 }
 
 /** A gusset, or a hutch's carrier rail, that would run into another part. */

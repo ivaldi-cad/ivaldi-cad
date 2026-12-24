@@ -191,3 +191,11 @@ test("the test maker puts appliances on the floor beside sinks, some that fit an
   }
   assert.ok(fit >= 5 && refused >= 20 && named >= 20, `${fit} fit, ${refused} refused, ${named} named a size`);
 });
+
+test("a plank floor stops beside the appliance, with no ledger in its opening (2.42)", () => {
+  const p = beside({}, { floor: "plank", gusset_x: [12.1875, 25.375, 48.8125] });
+  assert.equal(said(p), undefined);
+  const ps = bar.build(p).parts;
+  assert.ok(!ps.some((x) => x.role === "floor.1" || x.role.startsWith("ledger.1.floor.")));
+  assert.equal(ps.filter((x) => x.role.startsWith("ledger.2.floor.")).length, 4);
+});

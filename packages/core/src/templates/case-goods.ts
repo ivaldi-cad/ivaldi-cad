@@ -1053,6 +1053,8 @@ export function depthBetween(a: Footprint, b: Footprint): number {
 
 /** What a template built on the case adds to it, so the sinks' rules judge the piece as it is built (step 2.31). */
 export interface Own {
+  /** Plank floors need to omit these bays before their welded ledgers are made. */
+  onFloor: (bay: number) => boolean;
   /** The template's own parts, made before the sinks' rules: the front gussets it places are the ones they move. */
   rework(c: Carcass): void;
   /** What the template cannot take of the built parts, as the words that refuse it. Asked before a sink place is named, and of every place tried. */
@@ -2118,13 +2120,17 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   // Client D's r7, front edge on the face frame); one panel a segment, none under drawers (R42).
   const fd = depthID - v("FLOOR_DEPTH_UNDER");
   const fls = floorLabels(segs.length);
-  const hasFloor = (j: number) => !segDrawers(j);
+  const hasFloor = (j: number) => !segDrawers(j) && !(P.floor === "plank" && own?.onFloor(j));
   // A wood floor or shelf (the client's choice, R42): a board of the panel wood, the shop's name for it ("Ebony Oak Shelf 3/4").
   const woodT = wood.kind === "wood" ? wood.t : NaN, woodName = `${PLANK[C.panel_wood] ?? (wood.kind === "wood" ? wood.species : "Wood")} Shelf ${fraction(woodT)}`;
   const woodBoard = (role: string, name: string, where: string, a: number, b: number, d: number, z0: number) => {
+    // R48: grain along the longer dimension, with the same footprint and top face.
+    const box: Box = [a, b, depthY0, depthY0 + d, z0, z0 + woodT], across = b - a >= d;
+    const w = Math.max(b - a, d), h = Math.min(b - a, d);
     const part: PanelPart = {
-      id: id(), shape: "panel", role, assembly: "Interior", name, stock: C.panel_wood, finish: "stain per job", process: "wood shop", orderedBy: "Brandon",
-      where, w: b - a, h: d, place: boxFrame([a, b, depthY0, depthY0 + d, z0, z0 + woodT], AX.x, AX.y), grain: "lengthwise", mirrored: false,
+      id: id(), shape: "panel", role, assembly: "Interior", name: across ? name : name.replace(/[\d.]+x[\d.]+$/, `${decimal(w)}x${decimal(h)}`),
+      stock: C.panel_wood, finish: "stain per job", process: "wood shop", orderedBy: "Brandon",
+      where, w, h, place: across ? boxFrame(box, AX.x, AX.y) : boxFrame(box, AX.y, neg(AX.x)), grain: "lengthwise", mirrored: false,
     };
     parts.push(part);
   };
@@ -2212,7 +2218,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   if (P.stack) notes.push(`Stacked: the door bay below a 1x1 mid rail at ${fraction(P.stack.mid)} to ${fraction(P.stack.mid + 1)}; open above, no front stiles, the back stiles split at the rail; `
     + `${P.stack.shelves.length} shel${P.stack.shelves.length === 1 ? "f" : "ves"} above${P.stack.shelves.length ? ` at ${P.stack.shelves.map(fraction).join(", ")}` : ""}, across the case on four ledgers each (Client A 7).`);
   // Dividers (R57): 16 ga behind each bay stile, 1/16 under the depth ID, top at the stile top, 1 up off the floor; beside drawers the same for now (Dave, 2026-12-08, 5c Q2).
-  const dz0 = f.zb + v("DIVIDER_UP"), dd = depthID - v("DIVIDER_DEPTH_UNDER");
+  const dz0 = f.zb + (P.floor === "plank" && nFloor ? woodT : 0) + v("DIVIDER_UP"), dd = depthID - v("DIVIDER_DEPTH_UNDER");
   const dls = floorLabels(dividerX.length);
   dividerX.forEach((xc, k) => {
     sheet(`divider.${k + 1}`, "Interior", `16ga Divider${dls[k]} ${decimal(dd)}x${decimal(zr - dz0)}`, "Divider", "Divider, 16 ga, behind the bay stile (R57)", dd, zr - dz0, 0,
