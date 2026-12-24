@@ -1,5 +1,7 @@
 # The sketcher grows up: sketches, shapes and locks (WORKLIST D2, D3, D4)
 
+> **24 Dec 2026:** what this says about the engine stands. Where it places tools in the ribbon, tabs or panels (look A), it is replaced: the new screen is steps S1 to S5 in `PLAN.md`.
+
 13 Dec 2026. Claude's design, approved as Claude's call under Dave's 13 Dec direction ("harder, faster, stronger, and without my input"; DECISIONS). It covers WORKLIST D2 (lines, arcs, circles, rectangles, slots, polygons, fillets in a sketch), D3 (locks and a solver that says what is loose and names locks that fight) and D4 (one size tool, sizes typed while drawing). D5 (named sizes), D6 (the timeline) and E1 (extrude) build on it and are only shaped here.
 
 ## 1. Why, and what good looks like

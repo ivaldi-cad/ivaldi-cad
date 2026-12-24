@@ -1,3 +1,4 @@
+// OLD SCREEN, on hold (Dave, 24 Dec 2026): look A is being replaced (PLAN.md S1 to S5). Add nothing new here.
 // Look A's ribbon icons (H0 step 3, 13 Dec 2026): drawn here as plain SVG on a 24 px grid, 1.6 px stroke in the text
 // colour, so no icon library (outside software, CLAUDE.md) is needed. Decoration only: each tool's word names it.
 const paths: Record<string, string> = {

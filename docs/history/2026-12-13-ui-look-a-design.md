@@ -1,3 +1,5 @@
+> **History, not a plan. Do not work from this page.** `PLAN.md` is the only file that sets the order of work (Dave, 24 Dec 2026). The screen described here (look A, Workshop, the ribbon) is replaced and is not the target.
+
 # The screen made first-rate: look A (WORKLIST H0)
 
 13 Dec 2026. Claude's design, under Dave's 13 Dec direction ("make the UI awesome too!"; "harder, faster, stronger, and without my input"; DECISIONS). It follows app QA Round B (accessibility, narrow windows, plain words), which must be merged first: this pass keeps every Round B guarantee and builds on its roles, focus and contrast.
