@@ -15,6 +15,7 @@
  "packages/app/test/errors.e55.browser.test.ts": 10,
  "packages/app/test/errors.e60.browser.test.ts": 21,
  "packages/app/test/errors.e62.browser.test.ts": 10,
+ "packages/app/test/errors.e64.browser.test.ts": 10,
  "packages/app/test/errors.e58.browser.test.ts": 10,
  "packages/app/test/build.test.ts": 1,
  "packages/app/test/explode.test.ts": 1,
