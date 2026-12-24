@@ -20,6 +20,3 @@
   - [x] One required check in place of twelve, so a change to documents does not wait for twelve machines (found while building GP3a)
   - [x] CLAUDE.md says: mark a pull request ready to run every test; a draft runs only the light ones (found while building GP3a)
   - [x] `tools/changed.mjs` run by hand cuts the local history of main short (`git fetch --depth=1`). Only GitHub may do that; by hand it compares with the main that is there (found 24 Dec 2026)
-- **Notes:**
-  - The one check is called `every test`. The lead switches main in this order, with nothing in the merge line: this step lands; `every test` is added beside the twelve old names, in the ruleset and in the branch protection (both hold the list); one pull request merges under both; then the twelve are taken off. A pull request last tested before this step landed needs a new push to report the new name.
-  - The old names stay until then. Taking them out is GP3b.
