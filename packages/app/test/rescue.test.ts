@@ -1,11 +1,11 @@
 // Autosave (pain points row 2, 14 Dec 2026): unsaved changes are kept in the browser's own storage as they are made, including the legacy mirror.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DraftStorage, draftScope, encodeWork, keepWork, findWork, dropWork } from "../src/rescue.ts";
+import { DraftStorage, damagedKept, draftKept, draftScope, dropDamaged, encodeWork, keepWork, findWork, dropWork, type Work } from "../src/rescue.ts";
 
-const store = (): Storage => {
+const store = (room = { for: (_k: string) => true }): Storage => {
   const m = new Map<string, string>();
-  return new Proxy({ getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }, {
+  return new Proxy({ getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { if (!room.for(k)) throw new Error("quota"); m.set(k, v); }, removeItem: (k: string) => void m.delete(k) }, {
     ownKeys: () => [...m.keys()],
     getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
   }) as unknown as Storage;
@@ -28,10 +28,18 @@ test("nothing is kept for another design, or when there is nothing unsaved", () 
   assert.equal(findWork(s, key), null);
 });
 
-test("a damaged or unwritable store says nothing and breaks nothing", () => {
+const aside = (s: Storage) => Object.keys(s).filter((k) => k.startsWith("ivaldi.rescue-damaged.")).map((k) => s.getItem(k));
+
+test("damaged work is said to be damaged and its text is kept; an unwritable store breaks nothing", () => {
   const s = store();
   s.setItem(`ivaldi.rescue.${key}`, "{not json");
-  assert.equal(findWork(s, key), null);
+  assert.deepEqual(findWork(s, key), { damaged: "{not json" });
+  assert.deepEqual(findWork(s, key), { damaged: "{not json" });
+  assert.deepEqual(aside(s), ["{not json"], "reading it twice keeps one copy");
+  s.setItem(`ivaldi.rescue.${key}`, "{other");
+  findWork(s, key);
+  keepWork(s, key, { draft: { a: 1 }, drawn: null });
+  assert.deepEqual(aside(s).sort(), ["{not json", "{other"], "a second damaged text never replaces the first, and new work replaces neither");
   const full = { ...s, setItem() { throw new Error("quota"); } } as Storage;
   assert.doesNotThrow(() => keepWork(full, key, { draft: { a: 1 }, drawn: null }));
 });
@@ -39,7 +47,7 @@ test("a damaged or unwritable store says nothing and breaks nothing", () => {
 test("changed named sizes are kept too, and alone they are enough to keep (D5)", () => {
   const s = store();
   keepWork(s, key, { draft: {}, drawn: null, sizes: [{ name: "leg", value: "2 + 1/2" }] });
-  assert.deepEqual(findWork(s, key)?.sizes, [{ name: "leg", value: "2 + 1/2" }]);
+  assert.deepEqual((findWork(s, key) as Work).sizes, [{ name: "leg", value: "2 + 1/2" }]);
 });
 
 test("unsupported checkpoint storage keeps legacy drafts without a durable acknowledgment", async () => {
@@ -62,6 +70,94 @@ test("unsupported checkpoint storage keeps legacy drafts without a durable ackno
     if (original) Object.defineProperty(globalThis, "localStorage", original);
     else Reflect.deleteProperty(globalThis, "localStorage");
   }
+});
+
+test("a damaged draft is offered as damaged by the read the app uses, and its text outlives the next draft (E30)", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  try {
+    const work = { draft: { width: 48 }, drawn: null };
+    const scope = await draftScope({ name: key, saved: "designs/test.json", design: { version: "v1" } });
+    const bytes = JSON.stringify(work), whole = JSON.stringify({ slot: scope.slot, id: "session:1", bytes });
+    for (const [slot, raw, damaged] of [
+      [scope.slot, whole.slice(0, whole.length / 2), whole.slice(0, whole.length / 2)],
+      [scope.slot, JSON.stringify({ slot: scope.slot, id: "session:1", bytes: bytes.slice(0, 9) }), bytes.slice(0, 9)],
+      [scope.unbound, bytes.slice(0, 9), bytes.slice(0, 9)],
+    ] as const) {
+      const s = store();
+      Object.defineProperty(globalThis, "localStorage", { configurable: true, value: s });
+      s.setItem("ivaldi.rescue." + slot, raw);
+      const storage = new DraftStorage();
+      const offer = await storage.read(scope);
+      assert.deepEqual(offer, { kind: "damaged", work: { draft: {}, drawn: null }, text: damaged });
+      assert.deepEqual(aside(s), [damaged]);
+      await storage.write({ slot: scope.slot, id: "session:2", bytes });
+      assert.deepEqual(aside(s), [damaged]);
+    }
+  } finally {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
+
+/** Runs fn with a browser's storage of its own. room says whether a write to that key goes through. */
+async function inBrowser(fn: (s: Storage, room: { for: (k: string) => boolean }) => Promise<void>) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const room = { for: (_k: string) => true }, s = store(room);
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: s });
+  try { await fn(s, room); } finally {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+}
+const work = { draft: { width: 48 }, drawn: null }, newer = { draft: { width: 50 }, drawn: null };
+/** What a stopped write leaves: the whole record cut short, or a whole record with its work cut short. */
+const cut = (slot: string) => [
+  JSON.stringify({ slot, id: "session:1", bytes: JSON.stringify(work) }).slice(0, 60),
+  JSON.stringify({ slot, id: "session:1", bytes: JSON.stringify(work).slice(0, 9) }),
+];
+
+test("work made after a damaged draft is kept and offered, and the damaged text stays to be had until it is let go (E30)", async () => {
+  const scope = await draftScope({ name: key, design: { version: "v1" } });
+  for (const raw of cut(scope.slot)) await inBrowser(async (s) => {
+    s.setItem("ivaldi.rescue." + scope.slot, raw);
+    const damaged = (await new DraftStorage().read(scope) as { text: string }).text;
+    await new DraftStorage().write({ slot: scope.slot, id: "session:2", bytes: JSON.stringify(newer) }, false);
+    const after = new DraftStorage();
+    assert.deepEqual((await after.read(scope))?.work, newer, "the newer work never reached the browser's storage");
+    assert.equal(draftKept, true);
+    const [one, ...more] = damagedKept();
+    assert.deepEqual([one?.text, more.length], [damaged, 0]);
+    await dropDamaged(one!);
+    assert.deepEqual(damagedKept(), []);
+    assert.deepEqual((await after.read(scope))?.work, newer, "letting the damaged text go takes nothing else");
+  });
+});
+
+test("a damaged text let go before any newer work does not come back (E30)", async () => {
+  const scope = await draftScope({ name: key, design: { version: "v1" } });
+  for (const [at, raw] of [...cut(scope.slot).map((x) => [scope.slot, x]), [scope.unbound, JSON.stringify(work).slice(0, 9)]] as [string, string][]) await inBrowser(async (s) => {
+    s.setItem("ivaldi.rescue." + at, raw);
+    await new DraftStorage().read(scope);
+    await dropDamaged(damagedKept()[0]!);
+    assert.equal(await new DraftStorage().read(scope), null);
+    assert.deepEqual(damagedKept(), []);
+  });
+});
+
+test("with no room to set damaged text aside, newer work does not take its place, and that is said (E30)", async () => {
+  const scope = await draftScope({ name: key, design: { version: "v1" } });
+  for (const raw of cut(scope.slot)) await inBrowser(async (s, room) => {
+    s.setItem("ivaldi.rescue." + scope.slot, raw);
+    room.for = (k) => !k.includes("damaged");
+    const storage = new DraftStorage();
+    await storage.read(scope);
+    assert.equal(await storage.write({ slot: scope.slot, id: "session:2", bytes: JSON.stringify(newer) }, false), false);
+    assert.equal(s.getItem("ivaldi.rescue." + scope.slot), raw, "the only copy was written over");
+    assert.equal(draftKept, false);
+    room.for = () => true;
+    await storage.write({ slot: scope.slot, id: "session:3", bytes: JSON.stringify(newer) }, false);
+    assert.equal(draftKept, true);
+  });
 });
 
 test("canonical saved content scopes verified fallback and isolates legacy and tombstones", async () => {
