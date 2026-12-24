@@ -14,11 +14,11 @@ import { checkDesign, SCHEMA, type Design } from "@gerarden-cad/core/design";
 import { canMove } from "@gerarden-cad/core/steps";
 import type { NamedSize } from "@gerarden-cad/core/sizes";
 import { isFromSketch, sketchesOf, type DrawnFlange, type DrawnStep, type PlateFromSketch } from "@gerarden-cad/core/drawn";
-import { activeSolids } from "@gerarden-cad/core/solids";
+import { activeSolids, materialOf, solidPart, solidsWeight, type SolidPart } from "@gerarden-cad/core/solids";
 import { isBoxStep, isModelled, isReplayStep, useSolids, type ReplayStep } from "./solids/solids.tsx";
 import { checkDrawn, drawnParts, rectFrame, type Drawn, type DrawnMember, type DrawnPlate, platesOf, type RectFrame } from "@gerarden-cad/core/drawn";
 import { fraction } from "@gerarden-cad/core/units";
-import { worldBox } from "@gerarden-cad/core/part";
+import { worldBox, type Box } from "@gerarden-cad/core/part";
 import { properties } from "./properties.ts";
 import type { Model } from "./model.ts";
 import { Viewer, type Axis, type FaceHit, type Measured, type Shown, type View } from "./viewer.ts";
@@ -862,13 +862,33 @@ export function useApp() {
   // Straight to the viewer, not through an effect, so the picture changes on the very next frame.
   const look = (on: boolean) => { quickRef.current = on; setQuick(on); viewer.current?.quick(on); };
   const part = model?.parts.find((p) => p.id === selected);
-  const assemblies = model ? [...new Set(model.parts.filter((p) => p.shape !== "item").map((p) => p.assembly))] : [];
   const bad = model?.checks.filter((c) => c.state === "FAIL" || c.state === "SKIP").length ?? 0;
   // The solids the checks do not cover. The server's answer knows when a Combine did not work, so its tool is still there;
   // until it comes, and in the preview page with no server, the drawn list says.
   const solidNames = ({ committed }: typeof modelled, listed: string[]) =>
     committed && !committed.error ? committed.parts.filter(isModelled).map((p) => p.name) : listed;
   const unchecked = solidNames(modelled, model?.solids ?? []);
+  // Step 2.8b: the solids as parts, weighed from the server's answer; until it comes each says it is not weighed yet.
+  const solidRows: SolidPart[] = !model ? [] : modelled.committed && !modelled.committed.error
+    ? modelled.committed.parts.filter(isModelled).map((p) => solidPart(p.name, materialOf((drawn as DrawnStep[]).find((d) => d.name === p.name)),
+      { name: p.name, volume: p.mesh.indices.length ? p.volume : null, box: p.box?.length ? p.box as unknown as Box : null }))
+    : model.cut.solids ?? [];
+  const cut = model && { ...model.cut, solids: solidRows.length ? solidRows : undefined, weightLb: model.cut.weightLb - solidsWeight(model.cut.solids ?? []) + solidsWeight(solidRows) };
+  const solidPicked = solidRows.find((s) => s.id === selected);
+  // What the tree and the view can hide: the parts cut from stock, then the solids.
+  const solids = model ? [...model.parts.filter((p) => p.shape !== "item"), ...solidRows] : [];
+  const assemblies = [...new Set(solids.map((p) => p.assembly))];
+  // One rule: a hidden part is still counted and weighed. The top bar says how many there are.
+  const hiddenCount = solids.filter((p) => hidden.has(p.id)).length;
+  /** Steel is what a solid with no material is, so picking it leaves the step as an older file has it. */
+  const setMaterial = (name: string, material: string) => {
+    setDrawnDraft((cur) => ((cur ?? savedDrawn) as DrawnStep[]).map((d) => {
+      if (d.name !== name || (d.kind !== "extrude" && d.kind !== "revolve")) return d;
+      const { material: _, ...rest } = d;
+      return material === "steel" ? rest : { ...rest, material };
+    }) as unknown as Drawn[]);
+    say(`${name} is now ${material}`);
+  };
   // Shop files are made from the whole saved version, so while the view is rolled back the whole of it is asked about.
   const whole = useSolids(shopping && rolled !== undefined ? shownDesign : undefined, undefined, null, source, drawn, undefined);
   const shopSolids = rolled === undefined ? unchecked : solidNames(whole, activeSolids(drawn));
@@ -889,7 +909,6 @@ export function useApp() {
     : changes ? "Save the unsaved changes first: shop files are made from a saved version" : "Save it first: shop files are made from a saved version (change a setting or draw a part, then save it)";
   const canCompare = changes > 0 || versions.findIndex((v) => v.i === pick) > 0;
   const params = (shownDesign as { params?: Record<string, unknown> } | undefined)?.params;
-  const solids = model ? model.parts.filter((p) => p.shape !== "item") : [];
   const toggle = (set: Set<string>, ids: string[], on: boolean) => { const n = new Set(set); for (const id of ids) if (on) n.add(id); else n.delete(id); return n; };
   const tipPart = tip && model?.parts.find((p) => p.id === tip.id);
   const cutLine = part && model ? onCutList(model.cut, part.id) : null;
@@ -912,7 +931,7 @@ export function useApp() {
     { label: "Show everything", run: () => { setOnly(""); setHidden(new Set()); } },
   ] : [];
 
-  return { acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changeStep, changed, changes, commit, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopSolids, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, modelled, openSolid, preview, setPreview, solidBefore: solidBefore.current, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, unchecked, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
+  return { acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changeStep, changed, changes, commit, cut, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, hiddenCount, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMaterial, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopSolids, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, solidPicked, solidRows, modelled, openSolid, preview, setPreview, solidBefore: solidBefore.current, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, unchecked, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
 }
 
 export type Ctx = ReturnType<typeof useApp>;

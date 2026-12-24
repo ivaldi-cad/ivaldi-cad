@@ -12,7 +12,7 @@ import { inches } from "../boxes.tsx";
 import type { Shown } from "../viewer.ts";
 import type { Ctx } from "../state.tsx";
 
-export interface Modelled extends History { volume: number; weightLb: number; mesh: Shown["mesh"]; consumed?: History[] }
+export interface Modelled extends History { volume: number; box: number[]; material: string; weightLb: number | null; why?: string; mesh: Shown["mesh"]; consumed?: History[] }
 interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string }[] }
 const ASSEMBLY = "Modelled";
 // Folded meshes replace an existing drawn part; replayed solids own their own viewer ID.

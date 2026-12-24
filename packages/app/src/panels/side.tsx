@@ -10,7 +10,7 @@ import { Params } from "../params.tsx";
 import { Members, newFrame } from "../member.tsx";
 import { Sketch, type PickedOn } from "../sketch.tsx";
 import { editor } from "../boxes.tsx";
-import { Checks, Cut } from "../panels/lists.tsx";
+import { Checks, Cut, SolidProps, SolidRows } from "../panels/lists.tsx";
 import type { Ctx } from "../state.tsx";
 import { FILL_IN } from "../state.tsx";
 import { catalogueVersions, RETRY_WARNING, type CatalogueVersion, type UnconfirmedSave } from "../save.ts";
@@ -138,7 +138,7 @@ export function Side({ c }: { c: Ctx }) {
             }}
             refused={refused} elsewhere={changes - (membersChanged ? 1 : 0)} onUndo={undoAll} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave}
             form={form} setForm={setForm} drawHeld={drawHeld} />}
-          {model && tab === "part" && (part ? (
+          {model && tab === "part" && (c.solidPicked ? <SolidProps c={c} /> : part ? (
             <div>
               <table class="props"><tbody>{properties(part).map(([k, v]) => <tr><th>{k}</th><td>{v}</td></tr>)}
                 {cutLine && <tr><th>On the cut list</th><td>{cutLine} <button class="link" onClick={() => setTab("cut")}>Show in cut list</button></td></tr>}
@@ -153,9 +153,10 @@ export function Side({ c }: { c: Ctx }) {
                   <td><button class="pick" onFocus={() => hover([p.id])} onBlur={() => hover([])}
                     onClick={(e) => { e.stopPropagation(); if (p.shape !== "item") setSelected(p.id); setTab("part"); }}>{p.name}</button></td><td>{p.assembly}</td>
                 </tr>))}
+              <SolidRows c={c} />
             </tbody></table>
           )}
-          {model && tab === "cut" && <Cut cut={model.cut} hover={hover} selected={selected} />}
+          {c.cut && tab === "cut" && <Cut cut={c.cut} hover={hover} selected={selected} />}
           {model && tab === "checks" && <Checks checks={model.checks} solids={c.unchecked} hasFlangedPlate={model.parts.some((p) => p.shape === "sheet" && !!p.sheetMetal)} />}
         </aside>
   );
