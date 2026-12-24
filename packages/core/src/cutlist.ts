@@ -74,7 +74,10 @@ export const sawnLength = (l: number) => toSixteenths(l) / 16;
 const isDrawn = (p: Part) => p.role.startsWith("drawn.");
 function alike(p: LinearPart | SheetPart | PanelPart): string {
   if (!isDrawn(p)) return p.where;
-  const piece = p.shape === "linear" ? endsKey(p) : p.shape === "sheet" ? [p.r, p.notches, p.diamonds, p.outline?.outer, p.outline?.holes] : null;
+  // A sketched plain rectangle (four lines, every corner a corner of its box) is the same plate as one drawn as a form.
+  const o = p.shape === "sheet" ? p.outline : undefined;
+  const plain = p.shape === "sheet" && o?.outer.length === 4 && !o.holes.length && o.outer.every((e) => e.kind === "line" && [r5(0), r5(p.w)].includes(r5(e.a[0])) && [r5(0), r5(p.h)].includes(r5(e.a[1]))); // CAD: a rectangle has four sides
+  const piece = p.shape === "linear" ? endsKey(p) : p.shape === "sheet" ? [p.r, p.notches, p.diamonds, ...(!o || plain ? [] : [o.outer, o.holes])] : null;
   return JSON.stringify(["drawn", p.finish, p.color, piece], (_k, x) => typeof x === "number" ? r5(x) : x);
 }
 // A drawn size is not rounded to a sixteenth first: two drawn parts share a line only at the same real size (E19).

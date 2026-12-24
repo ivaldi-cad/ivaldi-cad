@@ -1,7 +1,7 @@
 // Step 2.18, row E19: alike parts are one line of the cut list with their count.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDesign, cutList, SCHEMA, type Design } from "@gerarden-cad/core";
+import { buildDesign, cutList, SCHEMA, sketchTools, type Design } from "@gerarden-cad/core";
 
 test("E19: two alike brackets are listed as 2, and the one 1/8 in longer as 1", () => {
   const bracket = (name: string, x: number, w: number) => ({ kind: "plate", name, stock: "sheet 11ga", plane: "front", at: [x, 0, 0], w, h: 3, holes: [{ x: 1, y: 1.5, d: 0.5 }] });
@@ -52,4 +52,11 @@ test("E19: drawn parts 9.97 and 10.03 long are two lines; the same to 1/100,000 
   ];
   const cl = cutList(buildDesign({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn } as unknown as Design).parts);
   for (const lines of [cl.steel, cl.laser, cl.mesh, cl.wood]) assert.deepEqual(lines.map((l) => l.qty).sort(), [1, 2], lines.map((l) => l.where).join(" / "));
+});
+
+test("E19: a plate drawn as a form and the same plate from a sketched rectangle are one line of 2", () => {
+  const sketch = sketchTools.rectangle(sketchTools.newSketch("S", "front", [20, 0, 0]), [0, 0], [6, 3]).sketch;
+  const drawn = [{ kind: "plate", name: "Form", stock: "sheet 11ga", plane: "front", at: [0, 0, 0], w: 6, h: 3 }, sketch, { kind: "plate", name: "Sketched", stock: "sheet 11ga", sketch: "S" }];
+  const cl = cutList(buildDesign({ schema: SCHEMA, customer: "Shop Stock", job: "J", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn } as unknown as Design).parts);
+  assert.deepEqual(cl.laser.map((l) => [l.qty, l.where]), [[2, "Form, Sketched"]]);
 });
