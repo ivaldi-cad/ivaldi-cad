@@ -17,7 +17,7 @@ const find = (cs: Check[], rule: string, name: RegExp) => { const c = cs.find((x
 const CASES: Record<string, unknown>[] = [
   { kind: "coffee" }, { kind: "end" }, { kind: "sofa" },
   { kind: "coffee", lower: "steel" }, { kind: "coffee", lower: "stretcher" }, { kind: "coffee", lower: "none" },
-  { kind: "coffee", legs: "1.5x1.5" }, { kind: "end", legs: "1.5x1.5", lower: "shelf" }, { kind: "coffee", legs: "1.5x1.5", lower: "steel" },
+  { kind: "coffee", legs: "1.5x1.5" }, { kind: "end", legs: "1.5x1.5", lower: "shelf" }, { kind: "end", legs: "1.5x1.5", lower: "none" }, { kind: "coffee", legs: "1.5x1.5", lower: "steel" },
   { kind: "sofa", lower: "shelf" }, { kind: "sofa", lower: "steel", L: 180 }, { kind: "sofa", L: 60 },
   { kind: "coffee", top_t: 3, top_wood: "maple butcher block 1.5", finish: "powder-coat", color: "red" },
 ];
