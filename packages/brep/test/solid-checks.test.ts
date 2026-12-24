@@ -129,3 +129,31 @@ test("two turned shapes that cross: the step, the measure and the parts list all
   const { body, steps } = replay([turned([0, 0, 0], [0, 0, 6.5, 3.25], [1, 0], "new"), turned([3.25, 0, -3.25], [0, -3.25, 3.25, 3.25], [0, 1], "intersect")]);
   for (const volume of [steps[1]!.volume!, measure(body!).volume, volumeOf(body!)]) assert.ok(Math.abs(volume - 79.744181) < 1e-6, `${volume}, worked out 79.744181`);
 });
+
+// Found by the review of step 2.23: a hole as deep as a round bar, on the bar's lower edge, left it full and said done.
+const roundBar = (long: number): Feature => turned([0, 0, 0], [0, 0, long, 1], [1, 0], "new");
+const front: PlaneSpec = { origin: [0, -1, 0], x: [1, 0, 0], normal: [0, -1, 0] };
+const drilled = (depth: number | "through", ...circles: [x: number, y: number, d: number][]): Feature =>
+  ({ op: "drill", plane: front, depth, circles: circles.map(([x, y, d], k) => ({ id: `o${k + 1}`, x, y, d })) });
+const EACH = 2.322999; // cu in a 2 in hole takes there: this and the three below are added up without the modeller
+
+test("a drawn hole that cuts nothing comes out right: one circle, circles apart, and circles that cross", () => {
+  right(2 * Math.PI - EACH, roundBar(2), drilled(2, [1, -1, 2]));
+  built(2 * Math.PI - EACH, roundBar(2), drilled("through", [1, -1, 2]));
+  right(8 * Math.PI - 2 * EACH, roundBar(8), drilled(2, [1, -1, 2], [6, -1, 2]));
+  right(8 * Math.PI - EACH, roundBar(8), drilled(2, [4, -1, 1], [4, -1, 2])); // they cross, so they are cut one by one
+});
+
+test("a plain hole and a countersink on that edge are right; a counterbore is refused there and right a hair above it", () => {
+  const hole = (more: object): Feature => ({ op: "hole", plane: front, x: 1, y: -1, d: 1, depth: 2, ...more });
+  right(2 * Math.PI - 0.446667, roundBar(2), hole({}));
+  refused(/no sound shared piece was found between the hole and the part/, roundBar(2), hole({ bore: { d: 2, depth: 1 } }));
+  built(2 * Math.PI - 1.384833, roundBar(2), hole({ y: -0.99999, bore: { d: 2, depth: 1 } }));
+  right(2 * Math.PI - 0.561342, roundBar(2), hole({ sink: { d: 2, angle: 90 } }));
+});
+
+test("a row and a mirrored pair of drawn holes take out just what they should", () => {
+  const plate = block(0, 0, 8, 2, 1), top: PlaneSpec = at(1), circles = [{ id: "o1", x: 1, y: 1, d: 1 }];
+  built(16 - 4 * Math.PI / 4, plate, { op: "drill", plane: top, depth: "through", circles, copies: { row: { n: 4, step: [2, 0, 0] } } });
+  built(16 - 2 * Math.PI / 4, plate, { op: "drill", plane: top, depth: "through", circles, mirror: { axis: "x", at: 4 } });
+});

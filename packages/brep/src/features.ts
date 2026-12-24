@@ -273,7 +273,7 @@ function holeCircle(p: PlaneSpec, x: number, y: number, d: number, k: number): S
 /** The cylinder a hole takes out: from the face inward, or clear through the part. */
 function holeTool(part: () => Shape3D, p: PlaneSpec, x: number, y: number, d: number, depth: number | "through"): Shape3D {
   if (depth !== "through") return holeCircle(p, x, y, d, 0).extrude(depth) as Shape3D;
-  const [lo, hi] = part().boundingBox.bounds;
+  const [lo, hi] = boxIn(part());
   const projection = (high: boolean) => p.normal.reduce((sum, v, j) =>
     sum + v * (((v >= 0) === high ? hi : lo)[j]! - p.origin[j]!), 0);
   const start = projection(true) + 1; // CAD: extend one inch past each bound to clear both sides
@@ -437,10 +437,10 @@ function combineAgain(target: Shape3D, tool: Shape3D, mode: Combine): Shape3D | 
   return null;
 }
 
-/** Join, cut or intersect two solids. When the kernel's first answer fails a check, it is asked in other ways; when none is sound, the first refusal stands. */
-function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: Combine): Shape3D {
+/** Join, cut or intersect two solids. misses: the step's own words for a tool that takes nothing out. When the kernel's first answer fails a check, it is asked in other ways; when none is sound, the first refusal stands. */
+function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: Combine, misses?: string): Shape3D {
   try {
-    return combineOnce(target, tool, toolName, mode);
+    return combineOnce(target, tool, toolName, mode, misses);
   } catch (e) {
     const made = e instanceof Refusal && !knownApart(target, tool) && combineAgain(target, tool, mode);
     if (!made) throw e;
@@ -449,7 +449,7 @@ function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: C
 }
 
 /** The kernel's own operation. A change of nothing or of the wrong volume is refused; checked() looks at what is left. */
-function combineOnce(target: Shape3D, tool: Shape3D, toolName: string, mode: Combine): Shape3D {
+function combineOnce(target: Shape3D, tool: Shape3D, toolName: string, mode: Combine, misses?: string): Shape3D {
   const kept = volumeIn(target), used = volumeIn(tool), common = united(target, tool, "intersect"), first = measureVolume(common);
   const size = mode === "join" ? Math.max(kept, used) : kept, { shareable, sharedBy, possible } = limits(target, tool, size);
   // The kernel can miss what two round solids share one way round and find it the other, so ask both before saying they are apart.
@@ -460,8 +460,8 @@ function combineOnce(target: Shape3D, tool: Shape3D, toolName: string, mode: Com
     overlap = apart ? 0 : sharedBy(other, second) ? second : NaN; // NaN agrees with nothing
   }
   const unsure = () => new Refusal(`no sound shared piece was found between ${toolName} and the part. If they should overlap, move or resize one of them a little, or make them in another order.`);
-  if (apart && mode !== "join" && !knownApart(target, tool)) throw unsure();
-  if (apart && mode === "cut") throw new Refusal(`${toolName} does not overlap the part it cuts, so nothing would be taken out. Move one until they overlap.`);
+  if (apart && mode !== "join" && !knownApart(target, tool)) throw misses ? new Refusal(misses) : unsure();
+  if (apart && mode === "cut") throw new Refusal(misses ?? `${toolName} does not overlap the part it cuts, so nothing would be taken out. Move one until they overlap.`);
   if (apart && mode === "intersect") throw new Refusal(`${toolName} does not overlap the part, so keeping only what they share leaves nothing. Move one until they overlap.`);
   const made = mode === "join" ? united(target, tool, "fuse") : mode === "cut" ? united(target, tool, "cut") : common;
   const result = made.solids.length === 1 ? made.solids[0]! : made;
@@ -645,16 +645,10 @@ function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D,
         const whole = need();
         const circles = "mirror" in f ? mirroredCircles(whole, f, i === 1 ? base : undefined) : f.circles;
         const oneByOne = (from: Shape3D, list: typeof circles) => {
-          let result = from, volume = measureVolume(from);
+          let result = from;
           for (const { id, x, y, d } of list) {
-            const cut = result.cut(holeTool(() => result, f.plane, x, y, d, f.depth));
-            const remaining = measureVolume(cut);
-            if (remaining <= 0) throw new Error(`${name}: circle ${id} removes the whole target part. Use a smaller diameter or depth.`);
-            if (volume - remaining <= NO_CUT_IN3) {
-              throw new Error(`${name}: circle ${id} does not cut the target part. Check its centre, sketch plane, and depth.`);
-            }
-            result = cut;
-            volume = remaining;
+            result = combineSolids(result, holeTool(() => result, f.plane, x, y, d, f.depth), `circle ${id}`, "cut", `circle ${id} does not cut the target part. Check its centre, sketch plane, and depth.`);
+            if (volumeIn(result) <= 0) throw new Error(`${name}: circle ${id} removes the whole target part. Use a smaller diameter or depth.`);
           }
           return result;
         };

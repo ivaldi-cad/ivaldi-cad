@@ -98,3 +98,11 @@ test("an extrude of a sketch needs it fully sized, as a plate does", async () =>
   await checkSketchesSized([sized(), EX]);
   await refusedWith([T.rectangle(S0, [0, 0], [6, 4]).sketch, EX], /"Foot" is made from "Sketch 1", which is not fully sized/);
 });
+
+test("a sketch lock that holds a formula or a named size is refused in words, naming the lock, never a crash", async () => {
+  for (const value of ["half", "3 + 1", "6"]) {
+    await refusedWith([sized({ size: "l3", value } as unknown as SketchLock), PLATE],
+      new RegExp(`^"Sketch 1": lock k8 holds "${value.replace("+", "\\+")}"\\. A sketch lock takes a plain number, not a named size or a formula yet: type the number\\.$`));
+  }
+  await refusedWith([sized({ size: "l3", value: null } as unknown as SketchLock), PLATE], /lock k8 \(size\) needs a value above 0/);
+});

@@ -9,11 +9,11 @@
 /* The house fonts, from tools/fonts (SIL OFL 1.1), so the PDF is the same on every computer. */
 /* fi and fl as letters, so the PDF's text reads back as typed (tools/fonts.mjs NO_LIGATURES). */
 *{font-variant-ligatures:none!important}
-@font-face{font-family:"Barlow";font-weight:400;font-style:normal;src:url("../tools/fonts/Barlow-Regular.ttf") format("truetype")}
-@font-face{font-family:"Barlow";font-weight:600;font-style:normal;src:url("../tools/fonts/Barlow-SemiBold.ttf") format("truetype")}
-@font-face{font-family:"Barlow";font-weight:700;font-style:normal;src:url("../tools/fonts/Barlow-Bold.ttf") format("truetype")}
-@font-face{font-family:"Saira Extra Condensed";font-weight:700;font-style:normal;src:url("../tools/fonts/SairaExtraCondensed-Bold.ttf") format("truetype")}
-@font-face{font-family:"Saira Extra Condensed";font-weight:800;font-style:normal;src:url("../tools/fonts/SairaExtraCondensed-ExtraBold.ttf") format("truetype")}
+@font-face{font-family:"Barlow";font-weight:400;font-style:normal;src:url("../../tools/fonts/Barlow-Regular.ttf") format("truetype")}
+@font-face{font-family:"Barlow";font-weight:600;font-style:normal;src:url("../../tools/fonts/Barlow-SemiBold.ttf") format("truetype")}
+@font-face{font-family:"Barlow";font-weight:700;font-style:normal;src:url("../../tools/fonts/Barlow-Bold.ttf") format("truetype")}
+@font-face{font-family:"Saira Extra Condensed";font-weight:700;font-style:normal;src:url("../../tools/fonts/SairaExtraCondensed-Bold.ttf") format("truetype")}
+@font-face{font-family:"Saira Extra Condensed";font-weight:800;font-style:normal;src:url("../../tools/fonts/SairaExtraCondensed-ExtraBold.ttf") format("truetype")}
 /* Printable roadmap: six Letter landscape pages, white paper, black ink, electric blue
    (#15B0DE, the Gerarden logo's blue; R30, never orange) for lines and accents only.
    No large inked areas: fills are pale tints, everything else is line work. */
@@ -79,7 +79,7 @@ p{margin:0}
 .fig span{font-size:11px;color:var(--mute)}
 
 /* Page 2: phases */
-.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:12px;flex:1 1 auto;grid-auto-rows:auto;margin-bottom:10px}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:12px;flex:1 1 auto;grid-auto-rows:auto;margin-bottom:10px}
 .tile{border:1px solid var(--rule);border-radius:3px;padding:8px 11px;display:flex;flex-direction:column;gap:4px}
 .tile.now{border:2px solid var(--blue);background:linear-gradient(180deg,var(--tint),#fff 60px)}
 .tile .hd{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;align-items:center}
@@ -165,7 +165,7 @@ p{margin:0}
 <!-- ============ PAGE 1: SUMMARY ============ -->
 <section class="page">
  <div class="cover">
-  <img src="roadmap-assets/gerarden-logo.png" alt="Gerarden Fabrication and Design logo">
+  <img src="../roadmap-assets/gerarden-logo.png" alt="Gerarden Fabrication and Design logo">
   <div>
    <div class="eyebrow">Ivaldi CAD by Ergane Group · Roadmap and go-to-market</div>
    <h1>Ivaldi <em>CAD</em></h1>
@@ -181,10 +181,10 @@ p{margin:0}
  </div>
 
  <div class="shots">
-  <figure class="shot"><img src="roadmap-assets/king-bed.jpg" alt="Codey's king picket bed from Ivaldi CAD" style="object-position:50% 60%"><figcaption><b>The 3D piece</b>Codey's king bed, one design file.</figcaption></figure>
-  <figure class="shot contain"><img src="roadmap-assets/app-exploded.jpg" alt="The Ivaldi CAD app, a bed exploded, every check passing"><figcaption><b>The app</b>Every house rule checked, every build.</figcaption></figure>
-  <figure class="shot contain"><img src="roadmap-assets/drawing-views.jpg" alt="Shop drawing views of the bed"><figcaption><b>Shop drawings</b>Fusion's sheets, line for line.</figcaption></figure>
-  <figure class="shot top"><img src="roadmap-assets/saw-list.jpg" alt="The saw cut list"><figcaption><b>Cut and saw lists</b>To 1/16, sticks planned.</figcaption></figure>
+  <figure class="shot"><img src="../roadmap-assets/king-bed.jpg" alt="Codey's king picket bed from Ivaldi CAD" style="object-position:50% 60%"><figcaption><b>The 3D piece</b>Codey's king bed, one design file.</figcaption></figure>
+  <figure class="shot contain"><img src="../roadmap-assets/app-exploded.jpg" alt="The Ivaldi CAD app, a bed exploded, every check passing"><figcaption><b>The app</b>Every house rule checked, every build.</figcaption></figure>
+  <figure class="shot contain"><img src="../roadmap-assets/drawing-views.jpg" alt="Shop drawing views of the bed"><figcaption><b>Shop drawings</b>Fusion's sheets, line for line.</figcaption></figure>
+  <figure class="shot top"><img src="../roadmap-assets/saw-list.jpg" alt="The saw cut list"><figcaption><b>Cut and saw lists</b>To 1/16, sticks planned.</figcaption></figure>
  </div>
 
  <div class="status">
@@ -202,8 +202,8 @@ p{margin:0}
 <!-- ============ PAGE 2: BUILD PHASES ============ -->
 <section class="page">
  <div class="bar"><span><b>Ivaldi CAD</b> · Roadmap</span><span>Where we are</span></div>
- <h2>From here to done: <em>nine to go</em></h2>
- <p class="lead">The first build (phases 0 to 7) is finished and signed. Milestone 1 is done. The bed pilot (P) runs beside milestone 2. Version 1 ships at milestone 4. Squares show rough size, not time.</p>
+ <h2>From here to done: <em>alpha, beta, final</em></h2>
+ <p class="lead">Alpha is now. Version 1 (milestone 4) is the first beta, in our own shop; 5 and 6 complete the beta. Make (M) is the final version. Squares show rough size, not time.</p>
  <div style="margin-top:10px"><div class="stick" id="stick2" style="height:62px"></div></div>
  <div class="tiles" id="tiles"></div>
  <div class="foot"><span>Ivaldi CAD roadmap · 24 Dec 2026</span><span>2 / 6</span></div>
@@ -403,6 +403,7 @@ const P=[
  {"n": 4, "name": "Version 1: install and sign off", "st": "todo", "when": "", "w": 4, "what": "Gerarden designs, checks and sends furniture to the shop in Ivaldi alone, timed against Fusion on five parts (4.5).", "done": "Every golden job green with zero skips, installed on the shop PC, signed by Dave."},
  {"n": 5, "name": "Version 1.1: the shop gaps", "st": "todo", "when": "", "w": 8, "what": "The construction answers and leftovers cut from version 1.", "done": "Each new type has a signed set, and a made-up second shop passes and fails by its own rules."},
  {"n": 6, "name": "The full toolset", "st": "todo", "when": "", "w": 11, "what": "Every sketch, solid, sheet metal and assembly tool on docs/fusion-parity.md.", "done": "Every row on that list except surfaces is on screen with a test, or is listed as left out."},
+ {"n": "M", "name": "Make: lasers and routers", "st": "todo", "when": "The final version", "w": 14, "what": "From a design to a cut part with no other program. Lasers, then hobby routers, then industry (M1 to M7).", "done": "The same design, cut on a laser and a router from Ivaldi alone, measures right."},
  {"n": 7, "name": "Surfaces and our own renderer", "st": "todo", "when": "", "w": 6, "what": "Curved work, and no other program needed.", "done": "A curved part goes to STEP, and Dave picks our renders with Blender gone."},
  {"n": 8, "name": "Every screen and the websites", "st": "todo", "when": "", "w": 11, "what": "One engine on desktop, browser, tablet, phone and server.", "done": "The bed site, live, quotes and builds a real order on the server with no cost shown in a browser."},
  {"n": 9, "name": "Ready for other shops", "st": "todo", "when": "", "w": 9, "what": "Ivaldi can be sold.", "done": "A second real shop does a job on its own rules without our help."}

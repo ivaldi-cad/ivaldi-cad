@@ -64,7 +64,7 @@ test("no heavy test, and no program or tool it uses, reads a document on the saf
   const programs = execFileSync("git", ["ls-files", "packages/*.ts", "packages/*.tsx", "packages/*.mjs"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((f) => f && !/\/test\//.test(f));
   assert.deepEqual([...new Set([...heavy, ...tools, ...programs])].flatMap((f) => reads(f).map((d) => `${f} reads ${d}`)), []);
   // The tests that read documents today, found by reading every test (24 Dec 2026): the detector sees them and they are light.
-  for (const f of ["tests/brand-files.test.ts", "tests/preflight.test.mjs", "tests/product-name.test.mjs", "tests/repo-rules.test.mjs", "packages/cli/test/phase6.test.ts", "packages/mcp/test/mcp.test.ts"]) {
+  for (const f of ["tests/brand-files.test.ts", "tests/preflight.test.mjs", "tests/product-name.test.mjs", "tests/roadmap.test.mjs", "packages/cli/test/phase6.test.ts", "packages/mcp/test/mcp.test.ts"]) {
     assert.ok(light.includes(f), `${f} is light`);
     assert.ok(reads(f).length, `the detector sees ${f}`);
   }

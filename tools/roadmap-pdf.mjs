@@ -1,6 +1,6 @@
-// Turns docs/roadmap.html into Dave's printable roadmap: six Letter landscape pages, white
+// Turns the December picture (docs/history/roadmap-picture-2026-12-24.html) into Dave's printable roadmap: six Letter landscape pages, white
 // paper, colours kept. Also writes one PNG per page and refuses if anything runs off a page.
-// Usage: node tools/roadmap-pdf.mjs docs/roadmap.html <out.pdf> <png folder>
+// Usage: node tools/roadmap-pdf.mjs docs/history/roadmap-picture-2026-12-24.html <out.pdf> <png folder>
 import { chromium } from "playwright";
 import fs from "node:fs";
 import path from "node:path";
