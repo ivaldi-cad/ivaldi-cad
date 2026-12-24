@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import opencascade from "replicad-opencascadejs";
 import { exportSTEP, getOC, setOC, type Shape3D } from "replicad";
 import { Refusal, requireFoldedGeometry, type Part } from "@gerarden-cad/core";
+import { activeRules } from "@gerarden-cad/core/rules/active";
 import { isSolid, type Solid } from "@gerarden-cad/geom";
 import { runFeatures } from "./features.ts";
 import { measureVolume } from "./volume.ts";
@@ -50,7 +51,7 @@ const kept = new Map<string, Built[]>();
  */
 export function solids(parts: Part[]): Built[] {
   const solid_ = parts.filter(isSolid);
-  const key = JSON.stringify(solid_);
+  const key = `${activeRules().key} ${JSON.stringify(solid_)}`; // a part names its stock, and the rules say how thick that is
   const had = kept.get(key);
   if (had) {
     kept.delete(key); kept.set(key, had); // most recent last

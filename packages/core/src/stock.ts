@@ -2,14 +2,16 @@
 // Sections are sharp-cornered so weights match the shop's stock table
 // (HANDOFF 4.1, design-standards section 13).
 import { v } from "./constants.ts";
+import type { GerardenKey } from "./rules/gerarden.ts";
+import { live, perRules } from "./rules/active.ts";
 
 export type Gauge = "16ga" | "14ga" | "11ga" | "7ga";
-export const GAUGE_T: Record<Gauge, number> = {
+export const GAUGE_T: Record<Gauge, number> = live(() => ({
   "16ga": v("WALL_16GA"),
   "14ga": v("WALL_14GA"),
   "11ga": v("WALL_11GA"),
   "7ga": v("WALL_7GA"),
-};
+}));
 
 /**
  * Who gets each bought line: Kyle or Tone (fasteners), Brandon (bought parts), the client, who supplies it (the Client E vanity's
@@ -44,13 +46,13 @@ const tube = (w: number, h: number, gauge: Gauge = "16ga"): TubeStock => ({
 });
 const sheet = (gauge: Gauge): SheetStock => ({ kind: "sheet", id: `sheet ${gauge}`, label: `${gauge.replace("ga", "")} ga`, t: GAUGE_T[gauge], gauge });
 
-/** A wood offered beside walnut: its id word, the shop's name for it, species, stain and density. */
-const WOODS: readonly { id: string; name: string; species: string; stain?: string; density: number }[] = [
-  { id: "ebony oak", name: "Ebony Oak", species: "red oak", stain: "Ebony", density: v("RED_OAK_DENSITY") },
-  { id: "jacobean oak", name: "Jacobean Oak", species: "red oak", stain: "Jacobean", density: v("RED_OAK_DENSITY") },
-  { id: "white oak", name: "White Oak", species: "white oak", density: v("WHITE_OAK_DENSITY") },
-  { id: "red oak", name: "Red Oak", species: "red oak", density: v("RED_OAK_DENSITY") },
-  { id: "maple", name: "Maple", species: "sugar maple", density: v("MAPLE_DENSITY") },
+/** A wood offered beside walnut: its id word, the shop's name for it, species, stain and the rule that weighs it. */
+const WOODS: readonly { id: string; name: string; species: string; stain?: string; density: GerardenKey }[] = [
+  { id: "ebony oak", name: "Ebony Oak", species: "red oak", stain: "Ebony", density: "RED_OAK_DENSITY" },
+  { id: "jacobean oak", name: "Jacobean Oak", species: "red oak", stain: "Jacobean", density: "RED_OAK_DENSITY" },
+  { id: "white oak", name: "White Oak", species: "white oak", density: "WHITE_OAK_DENSITY" },
+  { id: "red oak", name: "Red Oak", species: "red oak", density: "RED_OAK_DENSITY" },
+  { id: "maple", name: "Maple", species: "sugar maple", density: "MAPLE_DENSITY" },
 ];
 /** Each wood's 3/4 panel board (R36, 5" boards R48a) and its butcher block (R17, R79a), as walnut's. */
 function woods(): WoodStock[] {
@@ -58,18 +60,18 @@ function woods(): WoodStock[] {
     const stain = w.stain === undefined ? {} : { stain: w.stain };
     const words = w.stain === undefined ? w.species : `${w.stain}-stained ${w.species}`;
     return [
-      { kind: "wood", id: `${w.id} 3/4`, label: `${words.charAt(0).toUpperCase()}${words.slice(1)} 3/4`, species: w.species, w: v("BOARD_W"), t: v("PANEL_T"), density: w.density, ...stain },
-      { kind: "wood", id: `${w.id} butcher block 1.5`, label: `${w.name} Butcher Block`, species: w.species, w: v("BUTCHER_STAVE_W"), t: v("TOP_T"), density: w.density, ...stain },
+      { kind: "wood", id: `${w.id} 3/4`, label: `${words.charAt(0).toUpperCase()}${words.slice(1)} 3/4`, species: w.species, w: v("BOARD_W"), t: v("PANEL_T"), density: v(w.density), ...stain },
+      { kind: "wood", id: `${w.id} butcher block 1.5`, label: `${w.name} Butcher Block`, species: w.species, w: v("BUTCHER_STAVE_W"), t: v("TOP_T"), density: v(w.density), ...stain },
     ] satisfies WoodStock[];
   });
 }
 
 // Butcher block tops, a per-job option (DECISIONS 2026-12-08): a bought premade panel cut to size here (R79a), 1-1/2 thick (R17), staves about 1-1/2 wide (R79a).
-const WALNUT_BLOCK: WoodStock = { kind: "wood", id: "walnut butcher block 1.5", label: "Black Walnut Butcher Block", species: "black walnut", w: v("BUTCHER_STAVE_W"), t: v("TOP_T"), density: v("WALNUT_DENSITY") };
+const walnutBlock = (): WoodStock => ({ kind: "wood", id: "walnut butcher block 1.5", label: "Black Walnut Butcher Block", species: "black walnut", w: v("BUTCHER_STAVE_W"), t: v("TOP_T"), density: v("WALNUT_DENSITY") });
 /** The thicker tops a butcher block also comes in (R17: 2 to 3 in is an approved option): "<wood> butcher block 2" and "... 3". */
 export const THICK_TOPS = [2, 3] as const;
 
-const LIST: Stock[] = [
+const list = (): Stock[] => [
   // Tube: the sizes HANDOFF 4.1 names, 16 ga by default; 14, 11 and 7 ga on request.
   ...[[2, 2], [2, 1], [1, 1], [1.5, 1.5], [1.5, 1], [3, 3], [2.5, 2.5], [3, 1]].flatMap(([w, h]) =>
     (["16ga", "14ga", "11ga", "7ga"] as Gauge[]).map((g) => tube(w!, h!, g))),
@@ -101,7 +103,7 @@ const LIST: Stock[] = [
   // here. One piece the top's size, never cut into boards, so it has no board width (w 0, unused for a panel).
   { kind: "wood", id: "walnut slab 1.5", label: "Black Walnut Slab", species: "black walnut", w: 0, t: v("TOP_T"), density: v("WALNUT_DENSITY") },
   // Butcher block tops, a per-job option (DECISIONS 2026-12-08): a bought premade panel cut to size here (R79a), 1-1/2 thick (R17), staves about 1-1/2 wide (R79a).
-  WALNUT_BLOCK,
+  walnutBlock(),
   // The other woods offered (DECISIONS 2026-12-10, "Client A 14: Ebony Oak"): walnut, Ebony-stained red oak, Jacobean-stained oak,
   // white oak, red oak and maple, each as 3/4 panel boards and a butcher block (DECISIONS 2026-12-11, "Tops for the new woods":
   // a slab in walnut only until Brandon names a slab supplier). Ebony and Jacobean are stains on red oak, so each is its own
@@ -110,7 +112,7 @@ const LIST: Stock[] = [
   // Thicker butcher block tops, 2 and 3 thick: an approved option (R17, "Thicker tops (2 to 3 in, as on the Client E suite)"), which
   // the leg tables take (DECISIONS 2026-12-11, "Leg tables 3": "2 or 3 in thick as an option"). Not in TOP_WOODS: the templates
   // that list their tops keep 1-1/2; a leg table names the thickness apart (its top_t).
-  ...[WALNUT_BLOCK, ...woods().filter((w) => / butcher block 1\.5$/.test(w.id))]
+  ...[walnutBlock(), ...woods().filter((w) => / butcher block 1\.5$/.test(w.id))]
     .flatMap((b) => THICK_TOPS.map((t): WoodStock => ({ ...b, id: b.id.replace(/ 1\.5$/, ` ${t}`), t }))),
   // Bought items (R80; DECISIONS 2026-12-07 Q1: fasteners to Kyle or Tone, bought parts to Brandon).
   { kind: "item", id: "bolt 1/4-20x3/4 + lock washer", label: "1/4-20 x 3/4 bolt + lock washer", orderedBy: "Kyle or Tone" },
@@ -191,10 +193,12 @@ export function slabRefusal(top: string): string | undefined {
 /** The wood as the customer reads it: its species, with its stain where the stain is part of the wood ("Ebony-stained red oak"). */
 export const woodWords = (s: WoodStock): string => (s.stain === undefined ? s.species : `${s.stain}-stained ${s.species}`);
 
-export const STOCK: ReadonlyMap<string, Stock> = new Map(LIST.map((s) => [s.id, s]));
+/** The catalogue under the rules that are on. */
+const catalogue = perRules((): ReadonlyMap<string, Stock> => new Map(list().map((s) => [s.id, s])));
+export const STOCK: ReadonlyMap<string, Stock> = live(catalogue);
 
 export function stock(id: string): Stock {
-  const s = STOCK.get(id);
+  const s = catalogue().get(id);
   if (!s) throw new Error(`no such stock: ${id}`);
   return s;
 }
