@@ -27,17 +27,25 @@ A clickable design for PLAN.md step S1. Nothing here is app code. Open `index.ht
 - A mark or box of two colours passes on whichever colour stands out.
 - Not measured: the thin helper lines beside a size, the shaded edges of the part itself, and the browser's own tick boxes.
 
-RESULTS
+**Last full run, 24 Dec 2026.** All eleven parts pass in all four combinations, with nothing skipped.
+
+| | 1366 x 768 light | 1366 x 768 dark | 1600 x 1000 light | 1600 x 1000 dark |
+|---|---|---|---|---|
+| Parts passed | 11 of 11 | 11 of 11 | 11 of 11 | 11 of 11 |
+| Contrasts measured | 5,985 | 5,985 | 6,193 | 6,193 |
+| The seven steps | 7 clicks, 27 keys | 7 clicks, 27 keys | 7 clicks, 27 keys | 7 clicks, 27 keys |
+
+The parts ran one at a time, over several runs. Not tried: a real touch screen, a real graphics card, or any browser but Chromium.
 
 ## What was open from the first three pages
 
 | Open failure | Which was wrong | Proof |
 |---|---|---|
-| Marker did not move with the arrow key | The check | It typed the letters "ArrowLeft" instead of pressing the key. MARKER |
+| Marker did not move with the arrow key | The check | It typed the letters "ArrowLeft" instead of pressing the key. Pressed for real, the marker moves back and forward on B and C as they were. |
 | Hole by keyboard only | Both | The check had the same key fault. The page also jumped from hole size to depth, past X and Y. Fixed here. |
-| Typing a picked edge's length (B) | The check | It expected a 6 x 4 block, but its own earlier step had left it 7 x 3. EDGE |
-| Undo after a pull, pulling a side (C) | The check | The same 7 x 3 design. PULL |
-| Thirty steps in 64 ms, limit 60 | The page | It rebuilt everything on each change. Now a design is built once and kept. SPEED |
+| Typing a picked edge's length (B) | The check | It expected a 6 x 4 block, but its own earlier step had left it 7 x 3. On a 6 x 4 block, B as it was takes 5 and gives 5 x 4. |
+| Undo after a pull, pulling a side (C) | The check | The same 7 x 3 design. On a 6 x 4 block, C as it was pulls to 1 5/8 thick and one undo returns it to 1. The side pull was proven on this page, not on C. |
+| Thirty steps in 64 ms, limit 60 | The page | It rebuilt everything on each change. Now a design is built once and kept. 33 to 46 ms, measured on the busy server. |
 
 The new check also found faults of its own, now fixed: a gap in a face when a hole sat at certain exact places, and a typed line that kept the last command and added the next one to it.
 
