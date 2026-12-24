@@ -104,6 +104,25 @@ test("only what is on the sketch's plane is gathered, once each, measured from i
   assert.equal(on.edges.length, 3);
 });
 
+test("a round edge leaning a hair off the sketch: only its ends that lie on it are caught, not its middle, its edge or its centre", () => {
+  const s = T.newSketch("Top", "top", [10, 20, 30]), cmd: Pointer = { by: "command" };
+  const lean = (y: number, whole = false): ModelEdge => ({ a: [110, 20, 30], b: whole ? [110, 20, 30] : [-90, 20, 30], round: { centre: [10, 20, 30], axis: [0, y, 1] } });
+  const half = snapTargets(s, [lean(0.001)]); // its middle is 0.1 in below the sketch
+  assert.deepEqual(catchPlace(s, half, [0, 100], cmd), { at: [0, 100], kind: "free" });
+  assert.equal(catchPlace(s, half, [60, 80], cmd).kind, "free", "a place along it");
+  assert.deepEqual(half, { corners: [{ at: [100, 0], kind: "corner" }, { at: [-100, 0], kind: "corner" }], edges: [] });
+  assert.deepEqual(snapTargets(s, [lean(0.001, true)]), { corners: [], edges: [] }, "a whole circle");
+  // 0.00001 in off at its middle is still off; a lean only rounding makes is not.
+  assert.equal(catchPlace(s, snapTargets(s, [lean(1e-7)]), [0, 100], cmd).kind, "free");
+  assert.equal(catchPlace(s, snapTargets(s, [lean(1e-12)]), [0, 100], cmd).kind, "middle");
+});
+
+test("a straight edge leaving the sketch by a hair: only its end on it is caught", () => {
+  const on = snapTargets(S0, [edge([0, 0, 0], [100, 0, 0.00001])]), cmd: Pointer = { by: "command" };
+  assert.deepEqual(on, { corners: [{ at: [0, 0], kind: "corner" }], edges: [] });
+  for (const x of [30, 50, 100]) assert.equal(catchPlace(S0, on, [x, 0], cmd).kind, "free");
+});
+
 test("2,000 corners: a move of the mouse is answered in under 5 ms", () => {
   const edges = Array.from({ length: 1000 }, (_, i) => edge([i, 0, 0], [i, 5, 0]));
   const on = snapTargets(S0, edges);

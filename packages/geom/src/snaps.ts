@@ -62,8 +62,9 @@ export function snapTargets(s: Pick<DrawnSketch, "plane" | "at">, edges: readonl
     if (!whole) for (const p of [a, b]) if (flat(p)) corner(p.at, "corner");
     if (!flat(a) || !flat(b)) continue;
     if (!e.round) { const f: FlatEdge = { a: a.at, b: b.at }; out.edges.push({ ...f, middle: middleOf(f) }); continue; }
-    const { axis, centre } = e.round, c = onSketch(s, centre), up = (axis[0] * normal[0]! + axis[1] * normal[1]! + axis[2] * normal[2]!) / Math.hypot(...axis);
-    if (!flat(c) || Math.abs(Math.abs(up) - 1) > EXACT) continue; // a circle standing on the plane only touches it
+    const { axis, centre } = e.round, c = onSketch(s, centre), along = (v: readonly number[]) => axis[0] * v[0]! + axis[1] * v[1]! + axis[2] * v[2]!, up = along(normal);
+    // The furthest the circle gets from the plane: its centre's own distance, and its radius times how much its axis leans.
+    if (Math.abs(c.off) + apart(a.at, c.at) * Math.hypot(along(x), along(y)) / Math.hypot(...axis) > EXACT) continue;
     corner(c.at, "centre");
     const f: FlatEdge = { a: up > 0 ? a.at : b.at, b: up > 0 ? b.at : a.at, centre: c.at, whole };
     out.edges.push({ ...f, middle: middleOf(f) });
