@@ -2,7 +2,7 @@
 // and against the old way, the same holes as separate steps cut one after another.
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
-import { getOC, measureArea } from "replicad";
+import { getOC, measureArea, type Shape3D } from "replicad";
 import { initKernel, replay, volumeOf, type Feature, type PlaneSpec } from "../src/index.ts";
 
 before(() => initKernel());
@@ -32,11 +32,24 @@ function counted(list: Feature[]) {
   }
 }
 
+const rounded = (values: number[]) => values.map((v) => v.toFixed(6)).join(" ");
+
+/** Where the bores are: the axis (x, y) and radius of each cylinder wall, once however the kernel split it. */
+function bores(body: Shape3D): string[] {
+  const oc = getOC();
+  return [...new Set(body.faces.filter((f) => f.geomType === "CYLINDRE").map((f) => {
+    const wall = new oc.BRepAdaptor_Surface(f.wrapped, true).Cylinder(), axis = wall.Axis(), at = axis.Location();
+    assert.ok(Math.abs(Math.abs(axis.Direction().Z()) - 1) < 1e-9, "a bore goes straight down");
+    return rounded([at.X(), at.Y(), wall.Radius()]);
+  }))].sort();
+}
+
 /**
  * Both builds succeed with the same solid, and its volume is the hand-worked one. `cuts` is one for each Hole step, for the
  * circles clear of all others, and one for each circle that reaches another: more would mean it fell back to one by one.
+ * `walls` are the drawn circles that leave a wall in the part: each must have a bore on its own axis, at its own radius.
  */
-function sameAsOneByOne(step: Feature[], separate: Feature[], volume: number, cuts?: number) {
+function sameAsOneByOne(step: Feature[], separate: Feature[], volume: number, walls: Circle[], cuts?: number) {
   const together = counted(step), [a, b] = [together.built, replay(separate)];
   if (cuts !== undefined) assert.equal(together.cuts, cuts, "kernel cuts");
   for (const built of [a, b]) assert.deepEqual(built.steps.filter((s) => s.status !== "ok").map((s) => s.message), []);
@@ -45,55 +58,64 @@ function sameAsOneByOne(step: Feature[], separate: Feature[], volume: number, cu
   assert.ok(Math.abs(measureArea(a.body!) - measureArea(b.body!)) < 1e-6);
   assert.equal(a.body!.faces.length, b.body!.faces.length);
   assert.equal(a.body!.solids.length, b.body!.solids.length);
+  const expected = walls.map(([x, y, d = 0.5]) => rounded([x, y, d / 2])).sort();
+  for (const built of [a, b]) assert.deepEqual(bores(built.body!), expected);
 }
 
 test("100 clear holes are one cut: 144 less 100 quarter-inch radius discs", () => {
-  sameAsOneByOne([plate, drill(hundred)], [plate, ...oneByOne(hundred)], 144 - 100 * Math.PI / 16, 1);
+  sameAsOneByOne([plate, drill(hundred)], [plate, ...oneByOne(hundred)], 144 - 100 * Math.PI / 16, hundred, 1);
+});
+
+test("holes in a pattern that looks different turned or mirrored land where they are drawn", () => {
+  const odd: Circle[] = [[2, 3, 1], [9, 2, 0.5], [3, 9, 0.75], [8, 7, 1.5]];
+  sameAsOneByOne([plate, drill(odd)], [plate, ...oneByOne(odd)], 144 - Math.PI / 4 * (1 + 0.25 + 0.5625 + 2.25), odd, 1);
 });
 
 test("two holes that overlap take their shared lens out once", () => {
   // Radius 0.5, centres 0.5 apart: the lens is 2r^2 acos(d/2r) - (d/2) sqrt(4r^2 - d^2).
   const lens = Math.PI / 6 - Math.sqrt(3) / 8;
   const pair: Circle[] = [[3, 3, 1], [8, 8, 1], [3.5, 3, 1], [10, 2, 1]];
-  sameAsOneByOne([plate, drill(pair)], [plate, ...oneByOne(pair)], 144 - Math.PI + lens, 3);
+  sameAsOneByOne([plate, drill(pair)], [plate, ...oneByOne(pair)], 144 - Math.PI + lens, pair, 3);
   // A small hole first, then a bigger one around it: each still takes something out.
   const nested: Circle[] = [[3, 3, 0.5], [3, 3, 1]];
-  sameAsOneByOne([plate, drill(nested)], [plate, ...oneByOne(nested)], 144 - Math.PI / 4, 2);
+  sameAsOneByOne([plate, drill(nested)], [plate, ...oneByOne(nested)], 144 - Math.PI / 4, [[3, 3, 1]], 2);
   // Edges that only touch.
   const touching: Circle[] = [[3, 3, 1], [4, 3, 1]];
-  sameAsOneByOne([plate, drill(touching)], [plate, ...oneByOne(touching)], 144 - Math.PI / 2, 2);
+  sameAsOneByOne([plate, drill(touching)], [plate, ...oneByOne(touching)], 144 - Math.PI / 2, touching, 2);
 });
 
 test("circles that all reach one another are cut one at a time, as before, and no slower", () => {
   // Twenty circles on one centre, each wider than the last: together they take out what the widest does, 2 inches across.
   const rings: Circle[] = Array.from({ length: 20 }, (_, i): Circle => [6, 6, (i + 1) / 10]);
-  sameAsOneByOne([plate, drill(rings)], [plate, ...oneByOne(rings)], 144 - Math.PI, 20);
+  sameAsOneByOne([plate, drill(rings)], [plate, ...oneByOne(rings)], 144 - Math.PI, [[6, 6, 2]], 20);
 });
 
 test("a hole over an edge, and one over a corner, take out only what is inside the part", () => {
   const over: Circle[] = [[0, 6, 1], [12, 12, 1], [6, 6, 1]];
-  sameAsOneByOne([plate, drill(over)], [plate, ...oneByOne(over)], 144 - (Math.PI / 8 + Math.PI / 16 + Math.PI / 4), 1);
+  sameAsOneByOne([plate, drill(over)], [plate, ...oneByOne(over)], 144 - (Math.PI / 8 + Math.PI / 16 + Math.PI / 4), over, 1);
 });
 
 test("blind holes stop at their depth", () => {
   const blind: Circle[] = [[2, 2, 1], [5, 5, 1], [5.5, 5, 1], [9, 9, 1]];
   const lens = Math.PI / 6 - Math.sqrt(3) / 8;
-  sameAsOneByOne([plate, drill(blind, 0.25)], [plate, ...oneByOne(blind, 0.25)], 144 - 0.25 * (Math.PI - lens), 3);
+  sameAsOneByOne([plate, drill(blind, 0.25)], [plate, ...oneByOne(blind, 0.25)], 144 - 0.25 * (Math.PI - lens), blind, 3);
 });
 
 test("a second Hole step on a plate that already has holes", () => {
   const next: Circle[] = hundred.slice(0, 9).map(([x, y]) => [x + 0.5, y + 0.5]);
-  sameAsOneByOne([plate, drill(hundred), drill(next)], [plate, ...oneByOne(hundred), ...oneByOne(next)], 144 - 109 * Math.PI / 16, 2);
+  sameAsOneByOne([plate, drill(hundred), drill(next)], [plate, ...oneByOne(hundred), ...oneByOne(next)], 144 - 109 * Math.PI / 16, [...hundred, ...next], 2);
 });
 
 test("a Hole step with a row of copies", () => {
   const step: Drill = { ...drill([[2, 6, 1]]), copies: { row: { n: 4, step: [2, 0, 0] } } };
-  sameAsOneByOne([plate, step], [plate, ...oneByOne([[2, 6, 1], [4, 6, 1], [6, 6, 1], [8, 6, 1]])], 144 - Math.PI);
+  const row: Circle[] = [[2, 6, 1], [4, 6, 1], [6, 6, 1], [8, 6, 1]];
+  sameAsOneByOne([plate, step], [plate, ...oneByOne(row)], 144 - Math.PI, row);
 });
 
 test("a Hole step with a mirror", () => {
   const step: Drill = { ...drill([[2, 6, 1]]), mirror: { axis: "x", at: 6 } };
-  sameAsOneByOne([plate, step], [plate, ...oneByOne([[2, 6, 1], [10, 6, 1]])], 144 - Math.PI / 2, 1);
+  const pair: Circle[] = [[2, 6, 1], [10, 6, 1]];
+  sameAsOneByOne([plate, step], [plate, ...oneByOne(pair)], 144 - Math.PI / 2, pair, 1);
 });
 
 /** The Hole step is refused with these words, and the part before it is left whole. */

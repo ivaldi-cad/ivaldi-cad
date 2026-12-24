@@ -65,6 +65,10 @@ test(`every modelled part builds in under ${ONE_MODELLED_PART_MS} ms, once the s
       assert.ok(mesh.positions.length > 0 && mesh.indices.length > 0, `${name}: a mesh to show`);
       const built = [...steps, ...consumed.flatMap((c) => c.steps)].map((s) => `${s.sourceName}: ${s.status}`).sort(); // a joined tool keeps its own steps
       assert.deepEqual(built, expected, `${name}: every step is built`);
+      if (name === "plate with 100 sketched holes") {
+        const left = 11 * 11 * 1 - 100 * Math.PI / 16, { volume } = solids[0]!; // 100 holes of radius 1/4 through 1 inch
+        assert.ok(Math.abs(volume - left) < 1e-6, `${name}: volume ${volume}, expected ${left}`);
+      }
     }
     const ms = times.sort((a, b) => a - b)[1]!; // the middle of three, as in speed-limits.test.ts
     t.diagnostic(`${name}: ${ms.toFixed(0)} ms`);
