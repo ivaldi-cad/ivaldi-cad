@@ -149,6 +149,31 @@ for (const [what, volume, change, ...list] of exact) {
   });
 }
 
+// Step 2.32, found by its review: three solids whose size has a formula, each measured to a hundred-millionth of a cubic inch.
+const near = (volume: number, ...list: Feature[]) => {
+  const last = replay(list).steps.at(-1)!;
+  assert.equal(last.status, "ok", last.message);
+  assert.ok(Math.abs(last.volume! - volume) < 1e-8, `${last.volume}, worked out ${volume}, off by ${last.volume! - volume}`);
+};
+
+test("measured exactly: a tapered block with every edge rounded, where straight, round and other edges meet", () => {
+  // Rounding by r leaves the block drawn in by r on every side, grown again by a ball of r: its size, r times its skin, r^2 times each edge by half its turn, and one ball.
+  const r = 0.25, a = 3 - r - r * Math.SQRT2, b = 1 + r - r * Math.SQRT2; // half the width of the drawn-in block, at its foot and its top
+  const size = (4 / 3) * (a ** 3 - b ** 3), skin = 4 * (a * a + b * b) + 4 * Math.SQRT2 * (a * a - b * b), edges = Math.PI * (3 * a + b + (2 / Math.sqrt(3)) * (a - b));
+  const square = (half: number) => ({ outer: { rect: [-half, -half, half, half] as [number, number, number, number] } });
+  near(size + r * skin + r * r * edges + (4 / 3) * Math.PI * r ** 3,
+    { op: "loft", ruled: true, mode: "new", sections: [{ plane: at(0), region: square(3) }, { plane: at(2), region: square(1) }] }, { op: "fillet", r, edges: "all" });
+});
+
+test("measured exactly: what two round bars of the same size share, 8 ft across", () => // without the strip between the faces, 0.0000028 cu in short
+  near((16 / 3) * 48 ** 3, turned([-60, 0, 0], [0, 0, 120, 48], [1, 0], "new"), turned([0, -60, 0], [0, 0, 48, 120], [0, 1], "intersect")));
+
+test("measured exactly: a ball with a hole through it and a flat on its side", () => // every edge is a circle, but the flat's runs at a slant over the ball
+  near((4 / 3) * Math.PI * (2 ** 2 - 0.5 ** 2) ** 1.5 - (Math.PI * 0.5 ** 2 * (3 * 2 - 0.5)) / 3, // the ball less its hole, less the cap 1/2 in high
+    { op: "revolve", plane: { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, -1, 0] }, region: { outer: { loop: [{ kind: "arc", a: [0, -2], b: [0, 2], c: [0, 0], ccw: true }, { kind: "line", a: [0, 2], b: [0, -2] }] } }, axis: { origin: [0, 0], dir: [0, 1] }, mode: "new" },
+    { op: "extrude", plane: at(-3), region: { outer: { circle: { x: 0, y: 0, r: 0.5 } } }, depth: 6, mode: "cut" },
+    { op: "extrude", plane: at(-3), region: { outer: { rect: [1.5, -3, 4, 3] } }, depth: 6, mode: "cut" }));
+
 test("measuring a solid leaves nothing behind in the modeller, also when it throws", (t) => {
   const oc = getOC(), box = replay([block(0, 0, 1, 1, 1)]).body!, rounds = replay([turned([0, 0, 0], [0, 0, 1, 4], [1, 0], "new"), turned([0.5, 0, 4], [0, -4, 0.25, 4], [0, 1], "cut")]).body!;
   const held: { isDeleted(): boolean }[] = [], keep = <T,>(made: T) => (held.push(made as never), made);

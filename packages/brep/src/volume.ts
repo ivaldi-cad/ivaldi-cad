@@ -2,15 +2,9 @@ import { getOC, localGC, measureVolume as quickVolume, type Shape3D } from "repl
 
 const FINE = 1e-12; // CAD: relative error asked of the measuring; at 1e-9 it still stops too early on some crossing rounds
 
-/** Is this edge a straight line or a circle? */
-function isPlain(curve: { GetType(): unknown }): boolean {
-  const { GeomAbs_Line, GeomAbs_Circle } = getOC().GeomAbs_CurveType, type = curve.GetType();
-  return type === GeomAbs_Line || type === GeomAbs_Circle;
-}
-
 /** Is every edge a straight line or a circle? Walked by hand: shape.edges compares each edge with all the others, which is slow on a plate full of holes. */
 function plainEdges(shape: Shape3D): boolean {
-  const oc = getOC(), { TopAbs_EDGE, TopAbs_SHAPE } = oc.TopAbs_ShapeEnum;
+  const oc = getOC(), { TopAbs_EDGE, TopAbs_SHAPE } = oc.TopAbs_ShapeEnum, { GeomAbs_Line, GeomAbs_Circle } = oc.GeomAbs_CurveType;
   const walk = new oc.TopExp_Explorer(shape.wrapped, TopAbs_EDGE, TopAbs_SHAPE), curve = new oc.BRepAdaptor_Curve();
   try {
     for (; walk.More(); walk.Next()) {
@@ -23,7 +17,8 @@ function plainEdges(shape: Shape3D): boolean {
         edge?.delete();
         found.delete();
       }
-      if (!isPlain(curve)) return false;
+      const type = curve.GetType();
+      if (type !== GeomAbs_Line && type !== GeomAbs_Circle) return false;
     }
     return true;
   } finally {
@@ -32,8 +27,38 @@ function plainEdges(shape: Shape3D): boolean {
   }
 }
 
+const SLANT = 1e-9; // CAD: less than this is rounding, not a slant
+
+/**
+ * Does an edge run at a slant over the grid of a round face, as a flat cut on a ball does when it is off the ball's own axis?
+ * The quick sum drifts there too. A straight or round edge on a flat, a cylinder or a cone always follows the grid, so those
+ * faces are passed over, and an ordinary part pays next to nothing for this.
+ */
+function slantedEdge(shape: Shape3D): boolean {
+  const oc = getOC(), { TopAbs_FACE, TopAbs_EDGE, TopAbs_SHAPE } = oc.TopAbs_ShapeEnum, { GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone } = oc.GeomAbs_SurfaceType;
+  const [r, clear] = localGC();
+  try {
+    const surface = r(new oc.BRepAdaptor_Surface());
+    for (const faces = r(new oc.TopExp_Explorer(shape.wrapped, TopAbs_FACE, TopAbs_SHAPE)); faces.More(); faces.Next()) {
+      const face = r(oc.TopoDS.Face(r(faces.Current())));
+      surface.Initialize(face, false);
+      const type = surface.GetType();
+      if (type === GeomAbs_Plane || type === GeomAbs_Cylinder || type === GeomAbs_Cone) continue;
+      for (const edges = r(new oc.TopExp_Explorer(face, TopAbs_EDGE, TopAbs_SHAPE)); edges.More(); edges.Next()) {
+        const flat = r(new oc.BRepAdaptor_Curve2d(r(oc.TopoDS.Edge(r(edges.Current()))), face));
+        const a = r(flat.Value(flat.FirstParameter())), b = r(flat.Value(flat.LastParameter()));
+        if (flat.GetType() !== oc.GeomAbs_CurveType.GeomAbs_Line || Math.min(Math.abs(b.X() - a.X()), Math.abs(b.Y() - a.Y())) > SLANT) return true;
+      }
+    }
+    return false;
+  } finally {
+    clear();
+  }
+}
+
 const SAME_CORNER = 1e-4; // CAD: ends further apart than this are not one corner; the widest seen in 15,000 solids is 3e-6
 const NO_GAP = 1e-13; // CAD: rounding, too small to change a volume
+const LOOKS = [1, 2, 3, 4, 5, 6]; // CAD: the places along an edge, in sevenths, looked at for a gap; the smallest real one seen is 5e-8 in
 const STRIPS = 256; // CAD: strips in Simpson's rule, about four to each piece of the longest crossing edge seen
 
 /** The area under f from a to b, by Simpson's rule. */
@@ -77,9 +102,12 @@ function leftOut(shape: Shape3D): number {
         (way === TopAbs_FORWARD ? ends : starts).push([b.X(), b.Y()]);
         if (oc.BRep_Tool.Degenerated(edge)) continue; // the tip of a cone has no curve in space
         const curve = r(new oc.BRepAdaptor_Curve(edge));
-        if (isPlain(curve)) continue;
         const onFace = r(new oc.BRepAdaptor_Curve(edge, face));
-        const strip = sum((t) => { curve.D1(t, p, du); return cone(r(new oc.gp_Vec(r(onFace.Value(t)), p)), du); }, curve.FirstParameter(), curve.LastParameter());
+        const first = curve.FirstParameter(), last = curve.LastParameter();
+        // Most edges have no gap at all, and adding up nothing is slow: 50 blocks with every edge rounded took 10 s, not 0.6.
+        const parts = LOOKS.length + 1;
+        if (LOOKS.every((i) => { const t = first + ((last - first) * i) / parts; return r(curve.Value(t)).Distance(r(onFace.Value(t))) < NO_GAP; })) continue;
+        const strip = sum((t) => { curve.D1(t, p, du); return cone(r(new oc.gp_Vec(r(onFace.Value(t)), p)), du); }, first, last);
         missed += way === TopAbs_FORWARD ? strip : -strip;
       }
       const surface = r(new oc.BRepAdaptor_Surface(face, true)), least = surface.FirstUParameter();
@@ -100,9 +128,9 @@ function leftOut(shape: Shape3D): number {
   }
 }
 
-/** A solid's volume. Where an edge is not a straight line or a circle, as where two rounds cross, the quick sum drifts, so it is measured finely and what that leaves out is added. */
+/** A solid's volume. Where an edge is not a straight line or a circle, as where two rounds cross, or runs at a slant over a round face, the quick sum drifts, so it is measured finely and what that leaves out is added. */
 export function measureVolume(shape: Shape3D): number {
-  if (plainEdges(shape)) return quickVolume(shape);
+  if (plainEdges(shape) && !slantedEdge(shape)) return quickVolume(shape);
   const oc = getOC(), props = new oc.GProp_GProps();
   try {
     // Never VolumePropertiesGK, the Gauss-Kronrod one: it hangs for good on ordinary parts.
