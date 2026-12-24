@@ -1,14 +1,14 @@
-// The preview 3D model of a bed for a website: one closed outside skin per material and nothing else. It is not the
+// The preview 3D model of a piece of furniture for a website (first the beds, whose names are kept here): one closed outside skin per material and nothing else. It is not the
 // export's model with the names taken out: separate parts, even unnamed, would give away every cut length. Here all
 // parts are filled in solid and joined, and only faces open to the air are written. A wood panel's pattern is a second
 // tone on that skin, laid out on what is seen of the panel and on nothing else.
 import { worldBox, type Part } from "@gerarden-cad/core";
 import { isSolid, look, LOOKS, type Solid } from "@gerarden-cad/geom";
 import { meshGlb, type LookMesh, type LookValues } from "@gerarden-cad/render";
+import { BED_SEEN } from "./kinds.ts";
 
-/** What is seen of a bed. A part not named here is joinery or out of sight, and is left out. */
-const SEEN = /^((headboard|footboard)\.(post|leg|top-rail|bottom-rail|rail|cap|end-cap|center-post|picket|panel|frame)|side-rail|spine|slat)(\.|$)/;
-export const shows = (p: Part): p is Solid => isSolid(p) && SEEN.test(p.role);
+/** A solid part its kind names as seen. The rest is joinery or out of sight, and is left out. */
+export const shows = (p: Part, seen: RegExp = BED_SEEN): p is Solid => isSolid(p) && seen.test(p.role);
 
 /** Later in the list wins where two overlap, so a panel's hidden edge behind its frame is never written. No part is "pattern": it is the panels' second tone. */
 const MATERIALS = ["panels", "slats", "steel", "pattern"] as const;
@@ -48,11 +48,13 @@ function tone(wood: LookValues): LookValues {
   return { ...wood, color: rgb.reduce((n, c) => (n << 8) + Math.round(c * by + more), 0) }; // CAD: a color
 }
 
-export function bedPreview(parts: Part[]): Uint8Array {
+/** name: the model's own. origin: the point of the piece the model's origin is put on; left out, the piece stays where it is built. */
+export function bedPreview(parts: Part[], seenRoles: RegExp = BED_SEEN, name = "bed", origin: readonly number[] = [0, 0, 0]): Uint8Array {
   // The rails run on to the boards, over the plates that join them, so no gap shows where a plate was left out.
   const joints = parts.filter((p): p is Solid => isSolid(p) && /-plate\./.test(p.role)).map((p) => worldBox(p));
   const y0 = Math.min(...joints.map((b) => b[2])), y1 = Math.max(...joints.map((b) => b[3])); // CAD: box index
-  const seen = parts.filter(shows).map((p) => {
+  const drawn = parts.filter((p): p is Solid => shows(p, seenRoles));
+  const seen = drawn.map((p) => {
     const b = worldBox(p).map(round);
     if (/^(side-rail|spine)(\.|$)/.test(p.role)) b.splice(2, 2, y0, y1);
     if (p.shape === "panel") {
@@ -76,7 +78,7 @@ export function bedPreview(parts: Part[]): Uint8Array {
   const out = MATERIALS.map(() => ({ positions: [] as number[], indices: [] as number[] }));
   const write = (m: number, ring: number[][]) => {
     const { positions, indices } = out[m - 1]!, first = positions.length / 3; // CAD: x, y, z to a corner
-    positions.push(...ring.flat());
+    positions.push(...ring.flatMap((c) => c.map((x, k) => x - origin[k]!)));
     for (let i = 2; i < ring.length; i++) indices.push(first, first + i - 1, first + i);
   };
   for (let d = 0; d < 3; d++) { // CAD: three axes
@@ -109,8 +111,8 @@ export function bedPreview(parts: Part[]): Uint8Array {
       }
     }
   }
-  const looks: Record<string, LookValues> = Object.fromEntries(parts.filter(shows).map((p) => [MATERIALS[materialOf(p) - 1]!, LOOKS[look(p)]]));
+  const looks: Record<string, LookValues> = Object.fromEntries(drawn.map((p) => [MATERIALS[materialOf(p) - 1]!, LOOKS[look(p)]]));
   if (looks.panels) looks.pattern = tone(looks.panels);
-  const meshes: LookMesh[] = MATERIALS.map((name, i) => ({ name, look: name, ...out[i]! })).filter((m) => m.indices.length > 0);
-  return meshGlb(meshes, "bed", looks);
+  const meshes: LookMesh[] = MATERIALS.map((m, i) => ({ name: m, look: m, ...out[i]! })).filter((m) => m.indices.length > 0);
+  return meshGlb(meshes, name, looks);
 }
