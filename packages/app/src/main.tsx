@@ -24,7 +24,7 @@ function App() {
   const { next, old, go, lost } = useSwitch(c), turn = useTurn(c.viewer);
   return (
     <div class={next ? "app next" : "app"}>
-      {old && <TopBar c={c} />}
+      {old && <TopBar c={c} tryNew={() => go("new")} />}
       {old && <Toolbar c={c} />}
       <main>
         {old && <Browser c={c} />}

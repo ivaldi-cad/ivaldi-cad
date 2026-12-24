@@ -6,6 +6,10 @@
 
 :root:has(.app.next), :root:has(.app.next) :is(body, #root) { height: 100%; margin: 0; overflow: hidden; }
 
+/* The one thing the old screen shows of this one: the button that opens it, in words where there is room. A phone keeps the header it had. */
+header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0 9px; } @media (max-width: 1199px) { & span { display: none; } } @media (max-width: 679px) { display: none; } }
+@media (1024px <= width < 1100px) { .app > header { gap: 8px; } } /* room for it where that header is one row and full */
+
 .app.next {
   --sans: "Ivaldi Barlow", Barlow, Bahnschrift, "Arial Narrow", sans-serif; --mono: "IBM Plex Mono", Consolas, "Cascadia Mono", "DejaVu Sans Mono", monospace;
   /* lengths the layout reads (layout.ts, panes.tsx): the margin, the gap under the bar, the least a panel keeps from the rim and stands high, and how wide the right window may be pulled */

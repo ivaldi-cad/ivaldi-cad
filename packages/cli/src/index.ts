@@ -9,7 +9,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
+  activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -440,16 +440,16 @@ const ident = (d: Design) => ({ customer: d.customer, job: d.job, item: d.item, 
 
 async function checked(design: Design) {
   const b = buildAround(checkKept(design));
+  await solidsLeftOut(design); // the solid modeller looks first: the checks are plain arithmetic, and read what it found (step 2.8c)
   const checks = [...runChecks(b.parts, intentOf(b.design)), ...stepChecks(b.steps)]; // a turned-off or broken step is named (D6)
-  const bad = failed(checks);
-  return checkedWith({ b, checks, bad }, await solidsLeftOut(design));
+  const bad = failed(checks), left = solidsNotChecked(solidsWith(b.parts));
+  // With a solid the checks do not cover, a design that fails nothing is incomplete, never a pass (PLAN.md 2.8a).
+  return { b, checks, bad, left, result: bad.length ? "fail" as const : left.names.length ? "incomplete" as const : "pass" as const };
 }
-/** The result, given the solids no check covers yet: with one, a design that fails nothing is incomplete, never a pass (PLAN.md 2.8a). */
-const checkedWith = <T extends { bad: Check[] }>(c: T, solids: string[]) =>
-  ({ ...c, solids, result: c.bad.length ? "fail" as const : solids.length ? "incomplete" as const : "pass" as const });
-const checkJSON = (c: { result: string; bad: Check[]; solids: string[] }) => ({ result: c.result, failed: c.bad, ...(c.solids.length ? { notChecked: c.solids } : {}) });
-const checkSummary = ({ checks, bad, solids }: { checks: Check[]; bad: Check[]; solids: string[] }) => {
-  const left = solids.length ? solidsNotCheckedNamed(solids) : "";
+type Left = ReturnType<typeof solidsNotChecked>;
+const checkJSON = (c: { result: string; bad: Check[]; left: Left }) => ({ result: c.result, failed: c.bad, ...(c.left.names.length ? { notChecked: c.left.names, whyNotChecked: c.left.why } : {}) });
+const checkSummary = ({ checks, bad, left: { names, why } }: { checks: Check[]; bad: Check[]; left: Left }) => {
+  const left = names.length ? solidsNotCheckedNamed(names, why) : "";
   if (bad.length) return `FAIL: ${bad.map((c) => `${c.rule} ${c.name} (${c.state})`).join(", ")}${left && `; ${left}`}`;
   const n = (s: string) => checks.filter((c) => c.state === s).length;
   if (left) return `NOT ALL CHECKED: ${left}; the rest has no failures (${n("PASS")} PASS, ${n("N/A")} N/A)`;
@@ -531,7 +531,7 @@ async function newDesign(a: Args): Promise<Answer> {
   const file = path.resolve(a.opt["--out"] ?? path.join(designFolder(design), fileName(design)));
   const backup = oneAtATime(jobName(design), (mine) => {
     writeNew(file, design, mine);
-    return recordWritten(file, design, () => { recordDesign(design, w); recordCheck(design, w.by, c.solids); });
+    return recordWritten(file, design, () => { recordDesign(design, w); recordCheck(design, w.by); });
   });
   const lb = totalWeight(c.b.parts);
   return {
@@ -662,7 +662,7 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
     if (!first) fromFree(old);
     const sourceWho = { by: w.by, why: `The version before ${version}, recorded when it was changed` };
     // What the job record would refuse is refused here, before the design is written.
-    const check = preflightVersionRecords(first ? next : old, next, w, sourceWho, c.solids);
+    const check = preflightVersionRecords(first ? next : old, next, w, sourceWho);
     const arcs = arcsMoved(old, next); // before the write: a fault here must leave nothing written
     if (!again) {
       if (!first) recordFound(old, where.folder, w.by);
@@ -729,7 +729,7 @@ async function cutlistCmd(a: Args): Promise<Answer> {
   section("Wood", ["QTY", "PART", "SIZE", "WHERE"], cl.wood.map((x) => [String(x.qty), x.part, x.sizeText, x.where]));
   section("Drawer boxes (Brandon orders W x D x H)", ["BOX", "WHERE"], cl.drawerBoxes.map((x) => [x.line, x.where]));
   section("Hardware", ["QTY", "ITEM", "ORDERED BY", "WHERE"], cl.hardware.map((x) => [String(x.qty), x.item, x.orderedBy, x.where]));
-  section("Modelled solids (not in the shop files yet)", ["PART", "SIZE", "MATERIAL", "WEIGHT"], (cl.solids ?? []).map((s) => [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`]));
+  section("Modelled solids (not in the shop files yet)", ["PART", "SIZE", "MATERIAL", "WEIGHT", "HOW IT IS MADE"], (cl.solids ?? []).map((s) => [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`, s.made]));
   out.push("", `Weight: ${weightText(cl.weightLb, cl.solids)}, ${covers(ps)} (bought items are not weighed)`);
   return { json: { design: ident(d), cutList: { ...cl, ...weightData(ps) }, weightNote: coversNote(ps) }, text: out.join("\n") };
 }
@@ -748,7 +748,7 @@ async function parts(a: Args): Promise<Answer> {
   }));
   const w = Math.max(0, ...[...list, ...solids].map((p) => p.name.length));
   return {
-    json: { design: ident(d), count: partCount(ps), ...weightData(ps), weightNote: coversNote(ps), overall, parts: [...list, ...solids.map((s) => ({ ...s, shape: "solid" }))] },
+    json: { design: ident(d), count: partCount(ps), ...weightData(ps), weightNote: coversNote(ps), overall, parts: [...list, ...solids.map(({ check: _, ...s }) => ({ ...s, shape: "solid" }))] },
     text: [`${label(d)}: ${partCount(ps)} parts, ${lbText(ps)}${overall ? `, overall ${overall.text} (X x Y x Z)` : ""}`,
       ...list.map((p) => `  ${p.id.padEnd(5)} ${p.name.padEnd(w)}  ${p.stock}, ${p.weightLb === null ? "not weighed (bought)" : `${p.weightLb.toFixed(2)} lb`}`),
       ...solids.map((s) => `  solid ${s.name.padEnd(w)}  ${s.sizeText ? `${s.sizeText} ` : ""}${s.material}, ${s.weightLb === null ? `not weighed (${s.why})` : `${s.weightLb.toFixed(2)} lb`}`)].join("\n"),
@@ -786,7 +786,7 @@ function summary(e: Entry): string {
   switch (e.kind) {
     case "design": return "changes" in d ? listed || "no change" : "first version";
     case "check": {
-      const left = d.notChecked ? solidsNotCheckedNamed(d.notChecked as string[]) : "";
+      const left = d.notChecked ? solidsNotCheckedNamed(d.notChecked as string[], d.whyNotChecked as Record<string, string> | undefined) : "";
       return d.result === "fail" ? `FAIL: ${d.refusal ?? (d.failed as Check[]).map((c) => `${c.rule} ${c.name}`).join(", ")}${left && `; ${left}`}`
         : `${String(d.result).toUpperCase()}, ${d.parts} parts${left && `, ${left}`}`;
     }
@@ -810,12 +810,12 @@ async function recordCmd(a: Args): Promise<Answer> {
   positional(a, 2, 2);
   const w = who(a);
   const design = readDesign(file!);
-  const solids = await solidsLeftOut(design);
+  await solidsLeftOut(design);
   const { value: { r, entry, chk }, backup } = recording(() => {
     const r = recordDesign(design, w);
     const entry = kind === "design" ? r.entry
       : recordChange(kind as "correction" | "customer-change" | "approval", design, { ...w, ...(a.opt["--set"] ? { set: a.opt["--set"] } : {}) });
-    return { r, entry, chk: r.recorded ? recordCheck(design, w.by, solids) : undefined };
+    return { r, entry, chk: r.recorded ? recordCheck(design, w.by) : undefined };
   });
   const text = kind === "design" && !r.recorded
     ? `Already recorded: ${entry.item} ${entry.version} on ${new Date(entry.at).toLocaleString("en-US")}. Nothing written.`
@@ -1198,7 +1198,7 @@ export async function compareDesigns(a: Design, b: Design, names: [string, strin
       `  Parts: ${effect.parts.before} -> ${effect.parts.after}`,
       `  Weight (${covers(solidsWith(A.b.parts).length ? A.b.parts : B.b.parts)}): ${weightText(lb.before, solidsWith(A.b.parts))} -> ${weightText(lb.after, solidsWith(B.b.parts))}${none.before.length || none.after.length ? "" : lb.before === lb.after ? " (same)" : ` (${lb.after > lb.before ? "+" : ""}${(lb.after - lb.before).toFixed(1)} lb)`}`,
       `  Overall: ${ow.before?.text ?? "none"} -> ${ow.after?.text ?? "none"}${ow.before?.text === ow.after?.text ? " (same)" : ""} (X x Y x Z)`,
-      `  Checks: ${check.before.toUpperCase()} -> ${check.after.toUpperCase()}${B.bad.length ? ` (${B.bad.map((c) => `${c.rule} ${c.name}`).join(", ")})` : ""}${B.solids.length ? ` (${solidsNotCheckedText(B.solids)}: ${B.solids.join(", ")})` : ""}`,
+      `  Checks: ${check.before.toUpperCase()} -> ${check.after.toUpperCase()}${B.bad.length ? ` (${B.bad.map((c) => `${c.rule} ${c.name}`).join(", ")})` : ""}${B.left.names.length ? ` (${solidsNotCheckedText(B.left.names)}: ${withWhy(B.left.names, B.left.why).join("; ")})` : ""}`,
       "", "Cut list:",
       ...(cl.added.length + cl.removed.length + cl.changed.length === 0 ? ["  no line changes"] : []),
       ...cl.changed.map((c) => `  changed: ${changedText(c)}`),
@@ -1309,7 +1309,7 @@ async function override(a: Args): Promise<Answer> {
         recordDesign(old, { by: w.by, why: `The version before ${version}, recorded when it was changed` });
       }
       recordDesign(made, { by: w.by, why }, undefined, old);
-      recordCheck(made, w.by, c.solids);
+      recordCheck(made, w.by);
     });
     return { version, out, arcs, backup, made };
   });

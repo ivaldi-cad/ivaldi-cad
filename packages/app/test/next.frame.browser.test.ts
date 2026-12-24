@@ -7,6 +7,7 @@ import { box, built, errors, near, open, openDesign, openFile, pane, person, pla
 
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
 const isNew = (p: Page) => p.locator(".app.next").count().then((n) => n > 0);
+const tryNew = (p: Page) => p.getByRole("button", { name: "Try the new screen" });
 const oldBar = (p: Page) => p.locator(".toolbar, .bar.old, [data-draw-plate]").first();
 
 test("the old screen is the one that opens, the address opens the new one, and what you chose last is kept after closing", async () => {
@@ -23,12 +24,11 @@ test("the old screen is the one that opens, the address opens the new one, and w
   await p.close();
   p = await open(who, "");
   assert.equal(await isNew(p), false, "looking at it once by its address does not turn it on");
+  await tryNew(p).click();
+  assert.equal(await isNew(p), true, "Try the new screen opens it");
   await p.close();
 
-  p = await who.newPage();
-  await p.addInitScript(() => localStorage.setItem("ivaldi.screen", "new"));
-  await p.goto(url);
-  await built(p);
+  p = await open(who, "");
   assert.equal(await isNew(p), true, "turned on, it is the one that opens");
   await p.goto(`${url}?screen=old`);
   await built(p);
@@ -58,6 +58,9 @@ test("the open design, work that is not saved and a part half drawn come along t
 
   await use(p, "oldscreen");
   assert.equal(await p.getByLabel("Name", { exact: true }).inputValue(), "Half drawn", "what was being drawn is still there");
+  await tryNew(p).click();
+  assert.match((await p.locator(".doc").textContent())!, /Come along v1.*1 not saved/, "the button in the old screen brings it all along too");
+  await use(p, "oldscreen");
   await p.close();
 
   // Closed and opened again, the last screen chosen is the one that opens, by the plain address too.

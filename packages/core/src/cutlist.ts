@@ -10,7 +10,9 @@ import { stock, type Stock } from "./stock.ts";
 import { fractionWithDecimal, fraction, toSixteenths } from "./units.ts";
 import { v } from "./constants.ts";
 import type { FlatPattern } from "./flat.ts";
-import { solidsWeight, solidsWith, type SolidPart } from "./solids.ts";
+import type { DrawnStep } from "./drawn.ts";
+import { profileOf } from "./profile.ts";
+import { materialOf, solidsWeight, solidsWith, type SolidPart } from "./solids.ts";
 
 /** Every line names the parts it counts (ids), so the app can show them. */
 export interface SteelLine { ids: string[]; qty: number; member: string; length: number; lengthText: string; cut: string; where: string }
@@ -26,7 +28,7 @@ export interface BoxLine { ids: string[]; qty: number; size: string; line: strin
  * Slide plates (saw cut from the Blum mount blank, R16) are not straps, and drawer boxes are not hardware.
  */
 export interface CutList { steel: SteelLine[]; laser: LaserLine[]; straps: SteelLine[]; slidePlates: SteelLine[]; mesh: MeshLine[]; wood: WoodLine[]; drawerBoxes: BoxLine[]; hardware: ItemLine[];
-  /** The modelled solids, in the weight but in no section above: how one is cut is not worked out yet (step 2.8d). Left out when there are none. */
+  /** The modelled solids, one line each, two alike as well: the same volume does not make two of them one part. Left out when there are none. */
   solids?: SolidPart[]; weightLb: number }
 
 export const CUT_ORDER = ["45/45", "45/90", "90/90"];
@@ -45,7 +47,7 @@ export function cutList(parts: Part[]): CutList {
   const linear = parts.filter((x): x is LinearPart => x.shape === "linear");
   const isStrap = (p: LinearPart) => stock(p.stock).kind === "strap";
   const isPlate = (p: LinearPart) => p.stock.startsWith("slide plate");
-  const solids = solidsWith(parts);
+  const solids = solidsWith(parts).map(({ check: _, ...line }) => line);
   return {
     steel: steelLines(linear.filter((p) => !isStrap(p))),
     ...rest(parts),
@@ -54,6 +56,28 @@ export function cutList(parts: Part[]): CutList {
     ...(solids.length ? { solids } : {}),
     weightLb: parts.reduce((n, p) => n + weight(p), 0) + solidsWeight(solids),
   };
+}
+
+const METALS: ReadonlySet<string> = new Set(["steel", "stainless steel", "aluminum", "brass"]);
+/**
+ * How a solid is made, said only where its steps leave no doubt: "turned" when every step turns a sketch all the way round
+ * one and the same line, "machined from a block" when it starts as a square cornered block and every later step only takes
+ * metal away. Anything else, and any wood, is "not known": a part with something joined on may as well be welded.
+ */
+export function howMade(name: string, drawn: readonly DrawnStep[]): string {
+  const [first, ...later] = drawn.filter((s) => !s.off && s.kind !== "sketch" && (s.name === name || ("into" in s && s.into === name)));
+  const sketchOf = (s: { sketch: string }) => { const k = drawn.find((d) => d.name === s.sketch); return k?.kind === "sketch" ? k : undefined; };
+  if (!first || !METALS.has(materialOf(first))) return "not known";
+  if (first.kind === "revolve") {
+    const line = (s: DrawnStep) => { const k = s.kind === "revolve" && (s.angle ?? 360) === 360 && sketchOf(s); return k ? JSON.stringify([k.plane, k.at, (s as { axis: string }).axis]) : ""; }; // CAD: degrees, all the way round
+    return line(first) && later.every((s) => line(s) === line(first)) ? "turned" : "not known";
+  }
+  if (first.kind !== "extrude") return "not known";
+  const sketch = sketchOf(first), sides = sketch ? profileOf(sketch).outline.outer : [];
+  const way = sides.map((e) => { const [x, y] = [e.b[0] - e.a[0], e.b[1] - e.a[1]], l = Math.hypot(x, y); return [x / l, y / l] as const; });
+  const square = sides.length === 4 && sides.every((e) => e.kind === "line") && way.every(([x, y], i) => { const [u, w] = way[(i + 1) % 4]!; return Math.abs(x * u + y * w) < 1e-9; }); // CAD: a block has four sides, square to 1e-9
+  const takesAway = (s: DrawnStep) => s.kind === "hole" || s.kind === "chamfer" || s.kind === "fillet" || ((s.kind === "extrude" || s.kind === "revolve" || s.kind === "combine") && s.op === "cut");
+  return square && later.every(takesAway) ? "machined from a block" : "not known";
 }
 
 /**

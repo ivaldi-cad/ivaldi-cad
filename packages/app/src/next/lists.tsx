@@ -1,7 +1,7 @@
 // What the window on the right lists (step S3): the cut list, the shop rules, the checks, the sizes and the parts, all read
 // from the real design. The short rules panel at the top right and the count on the bar read the same rows.
 import { fraction } from "@gerarden-cad/core/units";
-import { solidsNotInText, weightText } from "@gerarden-cad/core/solids";
+import { solidsNotInText, weightText, withWhy } from "@gerarden-cad/core/solids";
 import type { Check } from "@gerarden-cad/geom";
 import { properties } from "../properties.ts";
 import type { Ctx } from "../state.tsx";
@@ -11,7 +11,7 @@ import type { Screen } from "./screen.ts";
 /** A rule of the shop's own set is named by its code (R83, CG2, LT1); the other rows are checks every design gets. */
 const isRule = (r: Check) => /^(R|CG|LT)\d/.test(r.rule);
 const failed = (r: Check) => r.state === "FAIL" || r.state === "SKIP";
-const rowsOf = (c: Ctx, rules: boolean) => failingFirst((c.model?.parts.length ? c.model.checks : []).filter((r) => isRule(r) === rules));
+const rowsOf = (c: Ctx, rules: boolean) => failingFirst((c.solids.length ? c.checks : []).filter((r) => isRule(r) === rules));
 const STATES: Record<Check["state"], [string, string]> = { PASS: ["pass", "\u2713 Pass"], FAIL: ["fail", "\u2717 Fail"], SKIP: ["fail", "\u2717 Not checked"], "N/A": ["none", "\u25CB Does not apply"] };
 
 /** The shop rules in a word for the bar: how many fail, or how many pass. */
@@ -27,7 +27,7 @@ const tallyLine = (rows: Check[]) => {
 const lights = (c: Ctx, ids: string[]) => ({ onMouseEnter: () => c.hover(ids), onMouseLeave: () => c.hover([]), onFocus: () => c.hover(ids), onBlur: () => c.hover([]) });
 
 function Rows({ c, rules, only }: { c: Ctx; rules: boolean; only?: Check[] }) {
-  const rows = only ?? rowsOf(c, rules), named = new Map(c.model?.parts.map((p) => [p.name, p.id]));
+  const rows = only ?? rowsOf(c, rules), named = new Map(c.solids.map((p) => [p.name, p.id]));
   return (
     <ul class="rules">{rows.map((r) => (
       <li class="line" tabIndex={0} {...lights(c, (r.parts ?? []).flatMap((n) => named.get(n) ?? []))}>
@@ -43,7 +43,7 @@ export function Rules({ c }: { c: Ctx }) {
 export function Checks({ c }: { c: Ctx }) {
   const rows = rowsOf(c, false);
   return <>{rows.length ? <>{tallyLine(rows)}<Rows c={c} rules={false} /></> : <p>Nothing to check yet.</p>}
-    {c.unchecked.length > 0 && <p class="warn">{solidsNotInText(c.unchecked, "the checks")}</p>}<p class="fine">A pass covers only the line it is on.</p></>;
+    {c.unchecked.length > 0 && <p class="warn">{solidsNotInText(withWhy(c.unchecked, Object.fromEntries(c.notChecked)), "the checks")}</p>}<p class="fine">A pass covers only the line it is on.</p></>;
 }
 /** The short rules panel beside the part: how it stands, and the first few that fail. */
 export function Glance({ c, s }: { c: Ctx; s: Screen }) {
@@ -72,7 +72,7 @@ export function Cut({ c }: { c: Ctx }) {
       {shown.map(([title, lines]) => <tbody><tr><th colSpan={2} scope="rowgroup">{title}</th></tr>
         {lines.map((l) => <tr class={c.selected && l.ids.includes(c.selected) ? "on" : undefined} tabIndex={0} {...lights(c, l.ids)}><td><b>{l.what}</b> <span class="mono">{l.size}</span><small>{l.where}</small></td><td class="r mono">{l.qty}</td></tr>)}</tbody>)}
       {!!cut.solids?.length && <tbody><tr><th colSpan={2} scope="rowgroup">Modelled solids, not in the shop files yet</th></tr>
-        {cut.solids.map((p) => <tr class={p.id === c.selected ? "on" : undefined} tabIndex={0} {...lights(c, [p.id])}><td><b>{p.name}</b> <span class="mono">{p.sizeText}</span><small>{p.material}</small></td><td class="r mono">{p.weightLb === null ? p.why : `${p.weightLb.toFixed(2)} lb`}</td></tr>)}</tbody>}
+        {cut.solids.map((p) => <tr class={p.id === c.selected ? "on" : undefined} tabIndex={0} {...lights(c, [p.id])}><td><b>{p.name}</b> <span class="mono">{p.sizeText}</span><small>{p.material}. Made: {p.made}</small></td><td class="r mono">{p.weightLb === null ? p.why : `${p.weightLb.toFixed(2)} lb`}</td></tr>)}</tbody>}
       <tfoot><tr><th>Total weight</th><td class="r mono">{weightText(cut.weightLb, cut.solids, false)}</td></tr></tfoot>
     </table>
   );
