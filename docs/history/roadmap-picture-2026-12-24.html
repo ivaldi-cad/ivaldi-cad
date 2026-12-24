@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ivaldi CAD roadmap</title>
+<meta name="claude:search" content="Six-page roadmap and go-to-market plan for Ivaldi CAD by Ergane Group, the light, fast, AI-centric furniture CAD built first for Gerarden Fabrication: where the build stands, the nine milestones to finished software, the go-to-market stages from internal tool to consumer product, one engine with web, desktop and headless versions, the AI path from the AI connector to our own model, and proposed additions with the decisions they need. Printable on Letter landscape.">
+<style>
+/* The house fonts, from tools/fonts (SIL OFL 1.1), so the PDF is the same on every computer. */
+/* fi and fl as letters, so the PDF's text reads back as typed (tools/fonts.mjs NO_LIGATURES). */
+*{font-variant-ligatures:none!important}
+@font-face{font-family:"Barlow";font-weight:400;font-style:normal;src:url("../../tools/fonts/Barlow-Regular.ttf") format("truetype")}
+@font-face{font-family:"Barlow";font-weight:600;font-style:normal;src:url("../../tools/fonts/Barlow-SemiBold.ttf") format("truetype")}
+@font-face{font-family:"Barlow";font-weight:700;font-style:normal;src:url("../../tools/fonts/Barlow-Bold.ttf") format("truetype")}
+@font-face{font-family:"Saira Extra Condensed";font-weight:700;font-style:normal;src:url("../../tools/fonts/SairaExtraCondensed-Bold.ttf") format("truetype")}
+@font-face{font-family:"Saira Extra Condensed";font-weight:800;font-style:normal;src:url("../../tools/fonts/SairaExtraCondensed-ExtraBold.ttf") format("truetype")}
+/* Printable roadmap: six Letter landscape pages, white paper, black ink, electric blue
+   (#15B0DE, the Gerarden logo's blue; R30, never orange) for lines and accents only.
+   No large inked areas: fills are pale tints, everything else is line work. */
+@page{size:11in 8.5in;margin:0}
+:root{--ink:#16181b;--mute:#5b6168;--faint:#8b9199;--rule:#d9dde2;--blue:#15b0de;--blued:#0b7fa3;--tint:#eaf7fc;--tint2:#f4f6f8}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:#e9ebee}
+body{color:var(--ink);font:12.5px/1.45 Barlow,system-ui,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{width:11in;height:8.5in;margin:18px auto;background:#fff;padding:.42in .5in .36in;position:relative;overflow:hidden;display:flex;flex-direction:column;break-after:page}
+@media print{html,body{background:#fff}.page{margin:0;box-shadow:none}}
+h1,h2,h3,.disp{font-family:"Saira Extra Condensed","Barlow Condensed",sans-serif;font-weight:800;line-height:.95;margin:0;letter-spacing:.01em}
+h2{font-size:38px;text-transform:uppercase}
+h2 em,h1 em{font-style:normal;color:var(--blue)}
+h3{font-size:19px;text-transform:uppercase;letter-spacing:.02em}
+p{margin:0}
+.lead{font-size:14.5px;color:var(--mute);max-width:88ch;margin-top:6px}
+.bar{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--blue);padding-bottom:6px;margin-bottom:16px;font:700 11px Barlow,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:var(--mute)}
+.bar b{color:var(--ink)}
+.foot{margin-top:auto;padding-top:8px;border-top:1px solid var(--rule);display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint)}
+.lab{font:700 10px Barlow,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--blued)}
+.chip{display:inline-block;font:700 9.5px/1 Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;padding:4px 7px;border-radius:99px;white-space:nowrap;align-self:flex-start}
+.chip.done{border:1px solid var(--ink);color:var(--ink)}
+.chip.now{background:var(--tint);border:1px solid var(--blue);color:var(--blued)}
+.chip.todo{border:1px dashed var(--faint);color:var(--mute)}
+.chip.prop{border:1px dashed var(--blue);color:var(--blued)}
+.chip.agreed{background:var(--tint);border:1px solid var(--blue);color:var(--blued)}
+
+/* Stick: done = pale steel with hatch, now = blue outline + tint, to do = dashed outline */
+.stick{display:flex;gap:4px;height:54px}
+.pc{flex:var(--w) 1 0;border-radius:2px;display:flex;flex-direction:column;justify-content:flex-end;padding:5px 7px;font:800 21px/1 "Saira Extra Condensed",sans-serif;position:relative;overflow:hidden}
+.pc small{font:600 10.5px/1.1 Barlow,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stick1 .pc{padding:5px 5px}
+#stick1 .pc small{font-size:9.5px;letter-spacing:-.15px}
+.pc.done{background:repeating-linear-gradient(135deg,#e3e6ea 0 5px,#d3d7dc 5px 6px);border:1px solid #9aa1a9}
+.pc.now{background:var(--tint);border:2px solid var(--blue);color:var(--blued)}
+.pc.todo{border:1px dashed var(--faint);color:var(--mute)}
+.key{display:flex;gap:16px;font-size:11px;color:var(--mute);margin-top:6px}
+.key span::before{content:"";display:inline-block;width:13px;height:9px;margin-right:5px;vertical-align:-1px;border-radius:1px}
+.key .k1::before{background:#dfe2e6;border:1px solid #9aa1a9}.key .k2::before{background:var(--tint);border:1.5px solid var(--blue)}.key .k3::before{border:1px dashed var(--faint)}
+
+/* Page 1 */
+.cover{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:22px;align-items:center}
+.cover img{width:92px;display:block}
+.eyebrow{font:700 11px Barlow,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--mute)}
+.cover h1{font-size:84px;text-transform:uppercase;margin:2px 0 2px}
+.cover .tag{font-size:16px;max-width:60ch}
+.stamp{text-align:right;font:700 11px Barlow,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);align-self:start}
+.stamp b{display:block;font:800 28px/1 "Saira Extra Condensed",sans-serif;color:var(--ink);letter-spacing:.02em}
+.why{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px}
+.why div{border-top:3px solid var(--blue);padding-top:8px}
+.why h3{font-size:24px}
+.why p{font-size:13px;color:var(--mute);margin-top:3px}
+.shots{display:grid;grid-template-columns:1.25fr 1fr 1fr 1fr;gap:10px;margin-top:14px}
+.shot{margin:0;border:1px solid var(--rule);border-radius:3px;overflow:hidden;display:flex;flex-direction:column}
+.shot img{display:block;width:100%;height:118px;object-fit:cover}
+.shot.contain img{object-fit:contain;background:#fff}
+.shot.top img{object-position:50% 0}
+.shot figcaption{padding:5px 8px 6px;font-size:11px;color:var(--mute);border-top:2px solid var(--blue)}
+.shot figcaption b{display:block;color:var(--ink);font:800 14px/1.1 "Saira Extra Condensed",sans-serif;text-transform:uppercase;letter-spacing:.03em}
+.status{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:22px;align-items:end;margin-top:14px}
+.figs{display:flex;gap:22px}
+.fig b{display:block;font:800 34px/1 "Saira Extra Condensed",sans-serif;color:var(--blued)}
+.fig span{font-size:11px;color:var(--mute)}
+
+/* Page 2: phases */
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:12px;flex:1 1 auto;grid-auto-rows:auto;margin-bottom:10px}
+.tile{border:1px solid var(--rule);border-radius:3px;padding:8px 11px;display:flex;flex-direction:column;gap:4px}
+.tile.now{border:2px solid var(--blue);background:linear-gradient(180deg,var(--tint),#fff 60px)}
+.tile .hd{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;align-items:center}
+.tile .n{font:800 34px/.8 "Saira Extra Condensed",sans-serif;color:var(--faint)}
+.tile.done .n{color:var(--ink)}.tile.now .n{color:var(--blue)}
+.tile h3{font-size:17px}
+.tile .when{font-size:10.5px;color:var(--mute)}
+.tile p{font-size:11.3px;line-height:1.36}
+.pips{display:flex;gap:2px;align-items:center}
+.pips i{width:9px;height:9px;border:1px solid var(--faint);border-radius:1px}
+.tile.done .pips i{background:#c9ced4;border-color:#8b9199}.tile.now .pips i{background:var(--blue);border-color:var(--blue)}
+.pips em{font-style:normal;font-size:10px;color:var(--mute);margin-left:5px}
+
+/* Page 3: go to market */
+.stairs{width:100%;height:auto;display:block;margin-top:8px}
+.matrix{width:100%;border-collapse:collapse;margin-top:10px;table-layout:fixed}
+.matrix th,.matrix td{border-bottom:1px solid var(--rule);padding:6px 8px;vertical-align:top;text-align:left;font-size:11.3px;line-height:1.35}
+.matrix thead th{font:800 15px/1.05 "Saira Extra Condensed",sans-serif;text-transform:uppercase;letter-spacing:.02em;border-bottom:2px solid var(--ink)}
+.matrix thead th small{display:block;font:600 10px Barlow,sans-serif;letter-spacing:.06em;color:var(--mute);text-transform:none;margin-top:2px}
+.matrix tbody th{font:700 10px Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--blued);width:105px}
+.matrix .now{background:var(--tint)}
+
+/* Page 4: one engine */
+.arch{display:grid;grid-template-columns:1fr 1.35fr 1fr;gap:16px;margin-top:12px;align-items:stretch}
+.col h3{font-size:15px;color:var(--mute);margin-bottom:6px}
+.box{border:1px solid var(--rule);border-radius:3px;padding:7px 9px;margin-bottom:6px;font-size:11.5px}
+.box b{display:block;font:800 14px/1.1 "Saira Extra Condensed",sans-serif;text-transform:uppercase;letter-spacing:.02em}
+.box.ai{border-color:var(--blue)}
+.engine{border:2px solid var(--blue);border-radius:4px;padding:10px 12px;position:relative;background:linear-gradient(180deg,var(--tint),#fff 70px)}
+.engine h3{font-size:22px;color:var(--ink)}
+.layers{display:grid;gap:5px;margin-top:8px}
+.layers div{border:1px solid var(--rule);background:#fff;border-radius:2px;padding:5px 8px;font-size:11.2px}
+.layers b{font-weight:700}
+.surfaces{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px}
+.surf{border:1.5px solid var(--ink);border-radius:3px;padding:7px 8px;text-align:center;background:#fff}
+.surf svg{width:30px;height:30px;display:block;margin:0 auto 3px}
+.surf b{display:block;font:800 15px/1 "Saira Extra Condensed",sans-serif;text-transform:uppercase}
+.surf span{font-size:10.3px;color:var(--mute);line-height:1.25;display:block;margin-top:2px}
+.light{display:grid;grid-template-columns:1.1fr 1fr;gap:18px;margin-top:12px}
+.budget{width:100%;border-collapse:collapse}
+.budget td,.budget th{padding:4px 6px;border-bottom:1px solid var(--rule);font-size:11.2px;text-align:left}
+.budget th{font:700 10px Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+.budget td.v{font-weight:700;white-space:nowrap}
+.kl{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kl ul{margin:4px 0 0;padding-left:15px;font-size:11.2px}
+.kl li{margin:1px 0}
+.kl .out li{color:var(--mute);text-decoration:line-through;text-decoration-color:#b8bec5}
+
+/* Page 5: AI */
+.ladder{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:10px;align-items:stretch}
+.rung{border:1px solid var(--rule);border-top:4px solid var(--blue);border-radius:3px;padding:8px 9px;font-size:11.2px;display:flex;flex-direction:column;gap:3px}
+.rung .n{font:800 26px/.8 "Saira Extra Condensed",sans-serif;color:var(--blue)}
+.rung h3{font-size:16px}
+.rung p{flex:1 1 auto}
+.rung.now{background:var(--tint);border-color:var(--blue)}
+.ai2{display:grid;grid-template-columns:300px minmax(0,1fr);gap:22px;margin-top:12px;align-items:start}
+.flywheel{width:300px;height:auto;display:block}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.list{margin:4px 0 0;padding:0;list-style:none}
+.list li{padding:4px 0 4px 16px;border-bottom:1px solid var(--rule);position:relative;font-size:11.4px}
+.list li::before{content:"";position:absolute;left:2px;top:9px;width:7px;height:7px;border:1.5px solid var(--blue);border-radius:50%}
+.rec{border:1.5px dashed var(--blue);border-radius:3px;padding:8px 10px;margin-top:10px;font-size:11.5px}
+
+/* Page 6: proposals */
+.props{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:10px}
+.prop{border:1px solid var(--rule);border-radius:3px;padding:8px 10px;font-size:11.2px;line-height:1.35;display:flex;flex-direction:column;gap:3px}
+.prop p{flex:1 1 auto}
+.prop h3{font-size:15.5px}
+.prop .ic{width:22px;height:22px;color:var(--blue);flex:none}
+.prop .row{display:flex;gap:8px;align-items:center}
+.prop.agreed{border:2px solid var(--blue);background:linear-gradient(180deg,var(--tint),#fff 50px)}
+.ask{display:grid;grid-template-columns:1.2fr 1fr;gap:18px;margin-top:12px}
+.dec{list-style:none;margin:0;padding:0;counter-reset:d}
+.dec li{counter-increment:d;display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;padding:5px 0;border-bottom:1px solid var(--rule);font-size:11.4px}
+.dec li::before{content:counter(d);width:20px;height:20px;border-radius:50%;border:1.5px solid var(--blue);color:var(--blued);display:grid;place-items:center;font:800 13px "Saira Extra Condensed",sans-serif}
+.gate{border:2px solid var(--ink);border-radius:4px;padding:9px 12px}
+.gate ol{margin:6px 0 0;padding-left:18px;font-size:11.4px}
+.gate li{margin:3px 0}
+</style>
+</head>
+<body>
+
+<!-- ============ PAGE 1: SUMMARY ============ -->
+<section class="page">
+ <div class="cover">
+  <img src="../roadmap-assets/gerarden-logo.png" alt="Gerarden Fabrication and Design logo">
+  <div>
+   <div class="eyebrow">Ivaldi CAD by Ergane Group · Roadmap and go-to-market</div>
+   <h1>Ivaldi <em>CAD</em></h1>
+   <p class="tag">Light, fast, AI-centric furniture CAD. One engine that our shop, our websites, our customers and AI can all drive, without the weight of a general CAD program.</p>
+  </div>
+  <div class="stamp">Roadmap<b>23 Dec 2026</b>Internal</div>
+ </div>
+
+ <div class="why">
+  <div><h3>Light</h3><p>Only what furniture needs: templates, true solids, house rules, drawings, cut lists, laser files. None of the general-purpose weight that slows Fusion down for us.</p></div>
+  <div><h3>Fast</h3><p>A bed builds in a few hundredths of a second and exports a STEP in about 1.5 s. The app loads under 1 MB. Speed limits are written as tests so it stays fast.</p></div>
+  <div><h3>AI-centric</h3><p>Built to take instructions in plain words. Any AI can drive it: Claude, ChatGPT, Antigravity. A second one can check the work.</p></div>
+ </div>
+
+ <div class="shots">
+  <figure class="shot"><img src="../roadmap-assets/king-bed.jpg" alt="Codey's king picket bed from Ivaldi CAD" style="object-position:50% 60%"><figcaption><b>The 3D piece</b>Codey's king bed, one design file.</figcaption></figure>
+  <figure class="shot contain"><img src="../roadmap-assets/app-exploded.jpg" alt="The Ivaldi CAD app, a bed exploded, every check passing"><figcaption><b>The app</b>Every house rule checked, every build.</figcaption></figure>
+  <figure class="shot contain"><img src="../roadmap-assets/drawing-views.jpg" alt="Shop drawing views of the bed"><figcaption><b>Shop drawings</b>Fusion's sheets, line for line.</figcaption></figure>
+  <figure class="shot top"><img src="../roadmap-assets/saw-list.jpg" alt="The saw cut list"><figcaption><b>Cut and saw lists</b>To 1/16, sticks planned.</figcaption></figure>
+ </div>
+
+ <div class="status">
+  <div>
+   <div class="lab" style="margin-bottom:5px">From here to done: nine milestones cut from one stick, each as long as its rough size</div>
+   <div class="stick" id="stick1"></div>
+   <div class="key"><span class="k1">Done</span><span class="k2">Now</span><span class="k3">Still to cut</span></div>
+  </div>
+  <div class="figs" id="figs"></div>
+ </div>
+
+ <div class="foot"><span>Ivaldi CAD by Ergane Group · built first for Gerarden Fabrication &amp; Design, Green Bay, WI</span><span>1 / 6</span></div>
+</section>
+
+<!-- ============ PAGE 2: BUILD PHASES ============ -->
+<section class="page">
+ <div class="bar"><span><b>Ivaldi CAD</b> · Roadmap</span><span>Where we are</span></div>
+ <h2>From here to done: <em>alpha, beta, final</em></h2>
+ <p class="lead">Alpha is now. Version 1 (milestone 4) is the first beta, in our own shop; 5 and 6 complete the beta. Make (M) is the final version. Squares show rough size, not time.</p>
+ <div style="margin-top:10px"><div class="stick" id="stick2" style="height:62px"></div></div>
+ <div class="tiles" id="tiles"></div>
+ <div class="foot"><span>Ivaldi CAD roadmap · 24 Dec 2026</span><span>2 / 6</span></div>
+</section>
+
+<!-- ============ PAGE 3: GO TO MARKET ============ -->
+<section class="page">
+ <div class="bar"><span><b>Ivaldi CAD</b> · Go to market</span><span>Four stages, one engine</span></div>
+ <h2>Go to market: <em>inside out</em></h2>
+ <p class="lead">We use it ourselves first, then it powers our websites, then customers get their own window into it. AI runs through every stage. Each stage starts only when the one before passes its gate.</p>
+ <svg class="stairs" viewBox="0 0 1000 156" role="img" aria-label="Four stages rising left to right: internal tool, our online resources, consumer product, platform for other projects">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#15b0de"/></marker></defs>
+  <g font-family="Barlow, sans-serif" font-size="12" font-weight="700" fill="#0b7fa3" letter-spacing="1.2"><text x="2" y="12">AI INSTRUCTIONS RUN THROUGH EVERY STAGE</text></g>
+  <path d="M2 20 L 996 20" stroke="#15b0de" stroke-width="2" stroke-dasharray="2 5" marker-end="url(#ar)"/>
+  <g font-family="Saira Extra Condensed, sans-serif" font-weight="800">
+   <rect x="2" y="110" width="236" height="44" rx="3" fill="#eaf7fc" stroke="#15b0de" stroke-width="2"/>
+   <text x="14" y="139" font-size="24" fill="#16181b">1  INTERNAL TOOL</text>
+   <text x="232" y="102" font-size="13" fill="#0b7fa3" text-anchor="end" font-family="Barlow, sans-serif" font-weight="700" letter-spacing="1.5">WE ARE HERE</text>
+   <rect x="254" y="82" width="236" height="44" rx="3" fill="#fff" stroke="#16181b" stroke-width="1.5"/>
+   <text x="266" y="111" font-size="24" fill="#16181b">2  OUR ONLINE RESOURCES</text>
+   <rect x="506" y="54" width="236" height="44" rx="3" fill="#fff" stroke="#16181b" stroke-width="1.5"/>
+   <text x="518" y="83" font-size="24" fill="#16181b">3  CONSUMER PRODUCT</text>
+   <rect x="758" y="28" width="238" height="44" rx="3" fill="#fff" stroke="#15b0de" stroke-width="1.5" stroke-dasharray="5 4"/>
+   <text x="770" y="57" font-size="24" fill="#16181b">4  PLATFORM</text>
+   <text x="986" y="57" font-size="12" fill="#0b7fa3" text-anchor="end" font-family="Barlow, sans-serif" font-weight="700" letter-spacing="1">PROPOSED</text>
+  </g>
+  <g stroke="#15b0de" stroke-width="2" fill="none" marker-end="url(#ar)"><path d="M238 120 L252 108"/><path d="M490 92 L504 80"/><path d="M742 64 L756 52"/></g>
+ </svg>
+ <table class="matrix">
+  <colgroup><col style="width:105px"><col><col><col><col></colgroup>
+  <thead><tr><th></th>
+   <th class="now">1 Internal tool<small>Now to version 1</small></th>
+   <th>2 Our online resources<small>After Stage 1's gate</small></th>
+   <th>3 Consumer product<small>After Stage 2 proves out</small></th>
+   <th>4 Platform<small>Proposed, Dave decides</small></th></tr></thead>
+  <tbody>
+   <tr><th>Who uses it</th><td class="now">Dave, the design agent, Kyle and Brandon. Replaces Fusion for furniture.</td><td>Our customers, through our sites: the bed configurator first, then the whole-room builder on the furniture site (bed, media center, end tables and cabinets in one cart) and the Shop System.</td><td>Customers and designers design for themselves inside our rules; trade partners quote with it.</td><td>Our other projects, and maybe other shops, through templates and an API.</td></tr>
+   <tr><th>What ships</th><td class="now">Templates per furniture type, drawings, approval sets, cut lists, laser files, STEP, GLB, pricing.</td><td>The headless engine behind the sites: configure on the page, files and price made on our server after they commit.</td><td>A full web app and a desktop app with a friendly UI: start from a template, change it, see it in 3D, approve it.</td><td>Template kit, API, embeddable configurator for other product lines.</td></tr>
+   <tr><th>Versions</th><td class="now">Web app on our PC, headless tools on the server side.</td><td>Headless for server actions; light preview in the browser.</td><td>A lite web app for everyone, the full desktop app for the shop and pros (works offline).</td><td>All three, plus the API.</td></tr>
+   <tr><th>AI</th><td class="now">AI connector: the design agent builds and checks pieces by instruction.</td><td>Plain-words requests on the sites ("make it 6 inches wider") checked by the same rules.</td><td>AI is the main way in: describe it, get a buildable design and a price.</td><td>Our own model runs the program; others call it through the API.</td></tr>
+   <tr><th>Gate to move on</th><td class="now">Every golden passes, the shop proves it, Dave signs off.</td><td>Configurator live; quotes match the shop's pricing; no cost leaks.</td><td>Paying customers using it without help; support load is manageable.</td><td>A second product line runs on it.</td></tr>
+  </tbody>
+ </table>
+ <div class="foot"><span>Ivaldi CAD roadmap · 13 Dec 2026</span><span>3 / 6</span></div>
+</section>
+
+<!-- ============ PAGE 4: ONE ENGINE, THREE VERSIONS ============ -->
+<section class="page">
+ <div class="bar"><span><b>Ivaldi CAD</b> · Product</span><span>Light and fast on purpose</span></div>
+ <h2>One engine, <em>four products</em></h2>
+ <p class="lead">Everything runs on one engine, so the web app, the desktop app and the server always build the same piece the same way. Costs and the exact shop files stay on the server.</p>
+ <div class="arch">
+  <div class="col">
+   <h3>Ways in</h3>
+   <div class="box ai"><b>Plain words</b>To any AI: Claude, ChatGPT, Antigravity. Our own model later.</div>
+   <div class="box"><b>The UI</b>Pick a template, change sizes, finishes and options.</div>
+   <div class="box"><b>Design files</b>One small file per piece, versioned; old Fusion jobs come in as goldens.</div>
+   <div class="box"><b>Other programs</b>Our sites, the Shop System, the CRM, through the API.</div>
+  </div>
+  <div class="col">
+   <div class="engine">
+    <h3>The Ivaldi engine</h3>
+    <div class="layers">
+     <div><b>Templates</b> per furniture type, from the house rules</div>
+     <div><b>Rules</b>: every house rule checked on every build</div>
+     <div><b>Geometry</b>: true solids, mitres, holes, no overlaps</div>
+     <div><b>Shop outputs</b>: drawings, cut lists, laser files, STEP, GLB</div>
+     <div><b>Pricing</b>: server only, dated rates</div>
+    </div>
+   </div>
+   <div class="surfaces">
+    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="3" y="5" width="26" height="20" rx="2"/><path d="M3 10h26"/><circle cx="6.5" cy="7.5" r=".8" fill="#15b0de" stroke="none"/></svg><b>Browser</b><span>The light version. Nothing to install; tablet and phone too.</span></div>
+    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="3" y="4" width="26" height="18" rx="2"/><path d="M12 27h8M16 22v5"/></svg><b>Desktop</b><span>The flagship. Installs, works offline, every tool, Fusion's way of working.</span></div>
+    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><rect x="4" y="4" width="24" height="9" rx="1.5"/><rect x="4" y="17" width="24" height="9" rx="1.5"/><circle cx="8.5" cy="8.5" r="1" fill="#15b0de" stroke="none"/><circle cx="8.5" cy="21.5" r="1" fill="#15b0de" stroke="none"/></svg><b>Headless</b><span>No screen: commands, Claude, an endpoint. Grows with the desktop.</span></div>
+    <div class="surf"><svg viewBox="0 0 32 32" fill="none" stroke="#16181b" stroke-width="1.8"><path d="M4 13l3-8h18l3 8M6 13v14h20V13M13 27v-8h6v8"/><path d="M4 13h24" stroke="#15b0de"/></svg><b>Websites</b><span>On headless: bed configurator, then room builder.</span></div>
+   </div>
+  </div>
+  <div class="col">
+   <h3>What comes out</h3>
+   <div class="box"><b>For the shop</b>Shop drawings, cut and saw lists, laser DXFs, buy lists.</div>
+   <div class="box"><b>For the customer</b>Approval set, 3D view, renders, a price.</div>
+   <div class="box"><b>For other tools</b>STEP for Fusion, GLB for the web, design files.</div>
+   <div class="box ai"><b>For the AI</b>Every check result, in words it can act on.</div>
+  </div>
+ </div>
+ <div class="light">
+  <div>
+   <div class="lab">Speed we hold ourselves to (today, and the limit; tests built 12 Dec)</div>
+   <table class="budget">
+    <tr><th>Measure</th><th>Today</th><th>Limit</th></tr>
+    <tr><td>Web app first open, as sent</td><td class="v">about 0.4 MB</td><td>0.6 MB (test comes with the screen work)</td></tr>
+    <tr><td>Build any piece, all checks</td><td class="v">0.26 s at most</td><td>1 s each, 4 s for all fourteen (tested)</td></tr>
+    <tr><td>Bed to STEP file</td><td class="v">about 1.5 s</td><td>5 s (proposed)</td></tr>
+    <tr><td>Biggest job, the Client E vanity wall</td><td class="v">22 to 26 s</td><td>30 s, 2 GB (set in Phase 0)</td></tr>
+   </table>
+  </div>
+  <div class="kl">
+   <div><div class="lab">What we keep</div><ul><li>Parametric templates</li><li>True solids and mitres</li><li>House rules on every build</li><li>Drawings and cut lists</li><li>Full CAD: sketches, solids, sheet metal, surfaces (Dave, 12 Dec)</li><li>Laser, STEP, GLB files</li><li>Renders</li></ul></div>
+   <div class="out"><div class="lab">What we leave out</div><ul><li>Simulation and stress</li><li>Electronics</li><li>A cloud of our own for files</li><li>Animation and generative design</li><li>Hundreds of unused menus</li></ul></div>
+  </div>
+ </div>
+ <div class="foot"><span>Ivaldi CAD roadmap · 24 Dec 2026</span><span>4 / 6</span></div>
+</section>
+
+<!-- ============ PAGE 5: AI ============ -->
+<section class="page">
+ <div class="bar"><span><b>Ivaldi CAD</b> · AI</span><span>From a connector to our own model</span></div>
+ <h2>AI first: <em>any AI builds, your rules decide</em></h2>
+ <p class="lead">The program is built to be driven by instructions, with no screen needed. The AI never skips a house rule: everything it makes passes the same checks as a person's design, and a person approves what gets built. It is just as good for someone who never uses AI.</p>
+ <div class="ladder">
+  <div class="rung now"><div class="n">1</div><h3>AI connector</h3><p>Claude, ChatGPT and Codex, and Antigravity each drive Ivaldi from their own app, on your own plan.</p><span class="chip now">AI1</span></div>
+  <div class="rung"><div class="n">2</div><h3>Shop rules window</h3><p>Your rule file in plain words. Each check shown as pass, fail or not covered, with the part lit up.</p><span class="chip todo">AI3, AI4</span></div>
+  <div class="rung"><div class="n">3</div><h3>AI panel, second opinion</h3><p>After version 1. Sign in on the AI company's own page. Pick which one builds. Each step is in the timeline. Another company's AI checks it.</p><span class="chip todo">AI5, AI6</span></div>
+  <div class="rung now"><div class="n">4</div><h3>Our data, our exam</h3><p>Every design, change, correction and approval kept with its reason. The golden jobs become the exam a model must pass.</p><span class="chip agreed">Agreed · building now</span></div>
+  <div class="rung"><div class="n">5</div><h3>Our own model</h3><p>A model tuned on our work runs the program; any other AI stays available. Trusted only after it passes the exam.</p><span class="chip todo">Stage 3 to 4</span></div>
+ </div>
+ <div class="ai2">
+  <svg class="flywheel" viewBox="0 0 330 300" role="img" aria-label="The data flywheel: design, check, build, correct, learn, and back to design">
+   <defs><marker id="ar2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#15b0de"/></marker></defs>
+   <circle cx="165" cy="150" r="102" fill="none" stroke="#d9dde2" stroke-width="1"/>
+   <g fill="none" stroke="#15b0de" stroke-width="2.5" marker-end="url(#ar2)">
+    <path d="M206 57 A102 102 0 0 1 252 104"/><path d="M262 178 A102 102 0 0 1 226 228"/><path d="M180 252 A102 102 0 0 1 146 252"/><path d="M78 222 A102 102 0 0 1 64 168"/><path d="M76 104 A102 102 0 0 1 122 57"/>
+   </g>
+   <g font-family="Saira Extra Condensed, sans-serif" font-weight="800" font-size="17" text-anchor="middle" fill="#16181b">
+    <rect x="125" y="33" width="80" height="30" rx="15" fill="#fff" stroke="#16181b" stroke-width="1.5"/><text x="165" y="54">DESIGN</text>
+    <rect x="227" y="111" width="84" height="30" rx="15" fill="#fff" stroke="#16181b" stroke-width="1.5"/><text x="269" y="132">CHECK</text>
+    <rect x="188" y="226" width="84" height="30" rx="15" fill="#fff" stroke="#16181b" stroke-width="1.5"/><text x="230" y="247">BUILD</text>
+    <rect x="50" y="226" width="96" height="30" rx="15" fill="#fff" stroke="#16181b" stroke-width="1.5"/><text x="98" y="247">CORRECT</text>
+    <rect x="19" y="111" width="84" height="30" rx="15" fill="#eaf7fc" stroke="#15b0de" stroke-width="1.5"/><text x="61" y="132">LEARN</text>
+   </g>
+   <g font-family="Barlow, sans-serif" text-anchor="middle" fill="#5b6168" font-size="11">
+    <text x="165" y="140" font-weight="700" fill="#0b7fa3" letter-spacing="1.5">THE DATA</text><text x="165" y="156" font-weight="700" fill="#0b7fa3" letter-spacing="1.5">FLYWHEEL</text>
+    <text x="165" y="176">every job makes</text><text x="165" y="190">the next one better</text>
+   </g>
+  </svg>
+  <div>
+   <div class="cols2">
+    <div><div class="lab">What we capture from now on (agreed 8 Dec)</div>
+     <ul class="list"><li>Every design file and each version, with why it changed</li><li>Shop corrections (Brandon, Kyle) and customer changes</li><li>Approval sets and what the customer confirmed</li><li>Check results, pass and fail</li><li>Who made each change and why; on this PC, never costs</li></ul></div>
+    <div><div class="lab">Guardrails</div>
+     <ul class="list"><li>AI output goes through the same house-rule checks</li><li>A person approves anything that gets built or sent</li><li>Costs and margins never reach a customer or a browser</li><li>Customer designs stay private to that customer</li><li>Nothing deploys until the goldens pass</li></ul></div>
+   </div>
+   <div class="rec"><span class="lab">Recommendation</span><br>"Our own model" should start as an existing model fine-tuned on our data and graded by our goldens. Training a model from scratch costs far more and needs far more data than one shop makes. Decide when Stage 3 is near; the data we capture from today is what makes either one possible.</div>
+  </div>
+ </div>
+ <div class="foot"><span>Ivaldi CAD roadmap · 24 Dec 2026</span><span>5 / 6</span></div>
+</section>
+
+<!-- ============ PAGE 6: PROPOSALS AND DECISIONS ============ -->
+<section class="page">
+ <div class="bar"><span><b>Ivaldi CAD</b> · Proposed additions</span><span>For Dave to decide</span></div>
+ <h2>What else we should <em>build in</em></h2>
+ <p class="lead">Two are agreed and being built; the other seven wait for Dave's yes. Speed limits were built 12 Dec (page 4).</p>
+ <div class="props">
+  <div class="prop agreed"><div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><h3>Capture data now</h3></div><p>Keep every design, change, correction and approval with its reason. It costs little today and is the only road to our own model.</p><span class="chip agreed">Agreed 8 Dec · building now</span></div>
+  <div class="prop"><div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><h3>Protect the name</h3></div><p>File the Ivaldi CAD trademark (software, classes 9 and 42) before anything is public. ivaldicad.com was free on 8 Dec. Both cost money: your yes first.</p><span class="chip prop">Proposed · before Stage 2</span></div>
+  <div class="prop agreed"><div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 5h11M9 12h11M9 19h11"/><path d="M3.5 5l1.5 1.5L7.5 4M3.5 12l1.5 1.5L7.5 11M3.5 19l1.5 1.5L7.5 18"/></svg><h3>Shop rules as a set</h3></div><p>Every shop number and house check loads from one file of pass or fail rules. Gerarden's set is the default; another shop, or a developer, loads its own without touching the engine.</p><span class="chip agreed">Agreed 12 Dec · building now</span></div>
+  <div class="prop"><div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><path d="M17 13v8M13 17h8"/></svg><h3>Template kit</h3></div><p>A clear way to add a new furniture type or product line (Gorilla Tables, wall panels, other projects) without touching the engine.</p><span class="chip prop">Proposed · Stage 2</span></div>
+  <div class="prop"><div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h10M4 12h16M4 17h7"/><circle cx="17" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg><h3>Shop and office links</h3></div><p>The CNC and laser post-processors we already have, ProNest, HubSpot deals and quotes, QuickBooks costs: one design feeds them all.</p><span class="chip prop">Proposed · Stage 2</span></div>
+  <div class="prop"><div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><h3>Accounts and privacy</h3></div><p>Sign-in, each customer's designs private, roles (customer, designer, shop, owner), backups and a record of who changed what.</p><span class="chip prop">Proposed · before Stage 3</span></div>
+  <div class="prop"><div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h16v12H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg><h3>Versions and e-sign</h3></div><p>Every revision kept and comparable; the customer approves the approval set online, dated, so fabrication starts from a clear yes.</p><span class="chip prop">Proposed · Stage 2</span></div>
+  <div class="prop"><div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg><h3>Bring in old jobs</h3></div><p>Import released Fusion jobs as designs: faster goldens for Phase 5, and years of training data.</p><span class="chip prop">Proposed · Phase 5</span></div>
+  <div class="prop"><div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/></svg><h3>Help and feedback</h3></div><p>Short guides, and a feedback button that files the problem with the design attached, so customers and the shop are never stuck.</p><span class="chip prop">Proposed · Stage 3</span></div>
+ </div>
+ <div class="ask">
+  <div>
+   <div class="lab">Decisions this plan will need from Dave (not now)</div>
+   <ul class="dec">
+    <li>How outside customers pay: free configurator, paid pro seats, pay per use, or a mix. Before Stage 3.</li>
+    <li>Whether other shops may use it, or only Gerarden and our own projects. Before Stage 4.</li>
+    <li>Trademark and domain spend for Ivaldi CAD. Before anything is public.</li>
+    <li>Hosting and its monthly cost. At Phase 8.</li>
+    <li>Fine-tune an existing model or train our own, and its budget. Near Stage 3.</li>
+   </ul>
+  </div>
+  <div class="gate">
+   <div class="lab">The rules that do not change</div>
+   <ol>
+    <li>Nothing goes live until every golden passes and Dave signs off.</li>
+    <li>Costs, rates and margins never reach a browser.</li>
+    <li>No outside accounts, hosting, domains or paid services without Dave's yes.</li>
+    <li>Fusion stays the tool of record until the shop proves Ivaldi.</li>
+    <li>The AI follows the house rules like everyone else.</li>
+   </ol>
+  </div>
+ </div>
+ <div class="foot"><span>Ivaldi CAD roadmap · 13 Dec 2026 · Named for the Sons of Ivaldi, the Norse smiths who made the gods' finest tools</span><span>6 / 6</span></div>
+</section>
+
+<script>
+{
+const P=[
+ {"n": 1, "name": "Steady main and finished branches", "st": "done", "when": "24 Dec 2026", "w": 1, "what": "Main and the save and shop work pass every test, so every later job can land.", "done": "All 12 GitHub test jobs green on main twice in a row, with no skips beyond the allowed one."},
+ {"n": "P", "name": "The bed pilot", "st": "now", "when": "Beside solids, on separate files", "w": 5, "what": "The bed configurator, first product on the headless engine: pick a bed, change it inside the house rules, see it in 3D on a phone, send a request (P1 to P6). Our server only.", "done": "A request sent from a phone over Tailscale leaves the design file, cut list and shop files on our side, with no cost or shop file in the browser."},
+ {"n": 2, "name": "Finish drawing and solids on screen", "st": "now", "when": "Next: solids, new screen, sketch in 3D", "w": 19, "what": "Solids count as real parts, on screen and by command (2.8, 2.10). A new screen: three to choose from, Dave picks one (S1 to S5), with a fast design library (L1 to L3). Sketching on the 3D model in it (2.9). Then patterns, STEP and DXF.", "done": "Three parts drawn from scratch in the 3D view are counted, checked, listed and weigh the same as in Fusion, and an early change rebuilds the rest."},
+ {"n": 3, "name": "Sheet metal on screen", "st": "todo", "when": "", "w": 3, "what": "The bend engine, flat pattern, laser bend lines and test bend card are built. The screen cannot add a bend yet.", "done": "A tray drawn on screen gives a flat file, and its folded size is right after a real bend or is labelled not calibrated."},
+ {"n": 4, "name": "Version 1: install and sign off", "st": "todo", "when": "", "w": 4, "what": "Gerarden designs, checks and sends furniture to the shop in Ivaldi alone, timed against Fusion on five parts (4.5).", "done": "Every golden job green with zero skips, installed on the shop PC, signed by Dave."},
+ {"n": 5, "name": "Version 1.1: the shop gaps", "st": "todo", "when": "", "w": 8, "what": "The construction answers and leftovers cut from version 1.", "done": "Each new type has a signed set, and a made-up second shop passes and fails by its own rules."},
+ {"n": 6, "name": "The full toolset", "st": "todo", "when": "", "w": 11, "what": "Every sketch, solid, sheet metal and assembly tool on docs/fusion-parity.md.", "done": "Every row on that list except surfaces is on screen with a test, or is listed as left out."},
+ {"n": "M", "name": "Make: lasers and routers", "st": "todo", "when": "The final version", "w": 14, "what": "From a design to a cut part with no other program. Lasers, then hobby routers, then industry (M1 to M7).", "done": "The same design, cut on a laser and a router from Ivaldi alone, measures right."},
+ {"n": 7, "name": "Surfaces and our own renderer", "st": "todo", "when": "", "w": 6, "what": "Curved work, and no other program needed.", "done": "A curved part goes to STEP, and Dave picks our renders with Blender gone."},
+ {"n": 8, "name": "Every screen and the websites", "st": "todo", "when": "", "w": 11, "what": "One engine on desktop, browser, tablet, phone and server.", "done": "The bed site, live, quotes and builds a real order on the server with no cost shown in a browser."},
+ {"n": 9, "name": "Ready for other shops", "st": "todo", "when": "", "w": 9, "what": "Ivaldi can be sold.", "done": "A second real shop does a job on its own rules without our help."}
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const total=P.reduce((a,p)=>a+p.w,0), used=P.filter(p=>p.st==="done").reduce((a,p)=>a+p.w,0), now=P.find(p=>p.n===2);
+const stick=(min)=>P.map(p=>`<div class="pc ${p.st}" style="--w:${p.w}">${p.n}${p.w>=min?`<small>${esc(p.name.split(",")[0])}</small>`:""}</div>`).join("");
+document.getElementById("stick1").innerHTML=stick(4);
+document.getElementById("stick2").innerHTML=stick(4);
+const pct=Math.round(100*(used+now.w*.25)/total);
+document.getElementById("figs").innerHTML=[[`${pct}%`,"of the road from here, by rough size"],[`Milestone ${now.n}`,"and the bed pilot, under way"],["Milestone 4","ships version 1"]].map(([b,s])=>`<div class="fig"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
+const label={done:"Done",now:"Now",todo:"To do"};
+document.getElementById("tiles").innerHTML=P.filter(p=>p.st!=="done").map(p=>`<div class="tile ${p.st}"><div class="hd"><div class="n">${p.n}</div><div><h3>${esc(p.name)}</h3>${p.when?`<div class="when">${esc(p.when)}</div>`:""}</div><span class="chip ${p.st}">${label[p.st]}</span></div><div class="pips">${"<i></i>".repeat(p.w)}<em>${p.st==="done"?"done":"rough size"}</em></div><p><span class="lab">Builds </span>${esc(p.what)}</p><p><span class="lab">Done when </span>${esc(p.done)}</p></div>`).join("");
+}
+</script>
+</body>
+</html>
