@@ -53,14 +53,15 @@ test("a loose sketch no plate is made from does not stop a command", async () =>
   assert.equal(r.exit, 0, r.text);
 });
 
+// Before 24 Dec 2026 a solve read an arc's size as a diameter, so a saved 1 in fillet has its points at 1/2 in.
+const filleted = (r: number, typed: number) => {
+  const s = T.fillet(rect, "p3", r).sketch;
+  ([{ fixed: "p1" }, { size: "l1", value: 6 }, { size: "l4", value: 4 }] as SketchLock[]).forEach((k, i) => { s.locks![`k${20 + i}`] = k; });
+  for (const k of Object.values(s.locks!)) if (k.size === "a1") k.value = typed;
+  return s;
+};
+
 test("a plate saved with an arc at half its typed radius makes nothing until it is opened and saved again", async () => {
-  // Before 24 Dec 2026 a solve read an arc's size as a diameter, so a saved 1 in fillet has its points at 1/2 in.
-  const filleted = (r: number, typed: number) => {
-    const s = T.fillet(rect, "p3", r).sketch;
-    ([{ fixed: "p1" }, { size: "l1", value: 6 }, { size: "l4", value: 4 }] as SketchLock[]).forEach((k, i) => { s.locks![`k${20 + i}`] = k; });
-    for (const k of Object.values(s.locks!)) if (k.size === "a1") k.value = typed;
-    return s;
-  };
   const old = write("old-arc.json", design(filleted(0.5, 1)));
   const why = /"Sketch 1" was saved with arc a1 at a radius of 0\.5, but the size typed for it is 1.*Sketch tab.*save the next version/;
   for (const command of ["check", "cutlist", "parts"]) {
@@ -72,4 +73,20 @@ test("a plate saved with an arc at half its typed radius makes nothing until it 
   assert.equal(fs.existsSync(path.join(data, "o3")), false, "nothing is cut from the old arc");
   const good = await cli.run(["cutlist", write("good-arc.json", design(filleted(1, 1)))]);
   assert.equal(good.exit, 0, good.text);
+});
+
+test("ivaldi set and ivaldi override solve the old arc they carry into the next version, and leave the old file as it was", async () => {
+  const { designs } = await import("../../server/src/server.ts");
+  const coffee = (designs() as { name: string; design: Record<string, unknown> }[]).find((d) => /^Coffee table/.test(d.name))!.design;
+  const why = ["--by", "Claude test", "--why", "old arc"];
+  for (const [item, args] of [["Set", ["set", "FILE", "lower=none"]], ["Override", ["override", "FILE", "add", "top.slab", "--move", "0,0,0.0625", "--force"]]] as const) {
+    const f = write(`${item}.json`, { ...coffee, customer: "Shop Stock", job: "Old arc", item, version: "v1", drawn: design(filleted(0.5, 1)).drawn });
+    const bytes = fs.readFileSync(f, "utf8"), out = path.join(data, `${item}-v2.json`);
+    const r = await cli.run([...args.map((x) => (x === "FILE" ? f : x)), ...why, "--out", out]);
+    assert.ok(fs.existsSync(out), r.text);
+    const sk = JSON.parse(fs.readFileSync(out, "utf8")).drawn[0] as ReturnType<typeof filleted>;
+    const [c, a] = (sk.items.a1 as { arc: string[] }).arc.map((p) => sk.points[p]!);
+    assert.ok(Math.abs(Math.hypot(a![0] - c![0], a![1] - c![1]) - 1) < 1e-6, `${item}: the next version holds the 1 in radius`);
+    assert.equal(fs.readFileSync(f, "utf8"), bytes, `${item}: v1 is not touched`);
+  }
 });

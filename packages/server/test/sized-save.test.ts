@@ -63,6 +63,30 @@ test("a sketch saved with its arc at half the typed radius is saved again at the
   assert.ok(Object.values(sketch.locks!).some((k) => k.size === "a1" && k.value === 1), "the size typed is kept");
 });
 
+test("saving only a named size on an old design solves the arc it carries, and leaves v1 as it was", async () => {
+  // v1 as a save before 24 Dec 2026 left it: arc a1 at 1/2 in, its typed size 1. The Sketch tab is never opened, so no drawing is sent.
+  const sketch = T.fillet(rect(), "p3", 0.5).sketch;
+  for (const k of Object.values(sketch.locks!)) if (k.size === "a1") k.value = 1;
+  Object.assign(sketch.locks!, { k20: { fixed: "p1" }, k21: { size: "l1", value: 6 }, k22: { size: "l4", value: 4 } });
+  const from = { ...scratch, item: "Old arc, new size", drawn: [sketch, PLATE] };
+  const v1 = path.join(data, "designs", "old-arc-v1.json"), bytes = JSON.stringify(from);
+  fs.mkdirSync(path.dirname(v1), { recursive: true });
+  fs.writeFileSync(v1, bytes);
+  const { status, o } = await save(undefined, { from, first: false, sizes: [{ name: "gap", value: 2 }] });
+  assert.equal(status, 200, o.refusal);
+  assert.equal(o.design!.version, "v2");
+  const v2 = path.join(data, o.saved!), kept = JSON.parse(fs.readFileSync(v2, "utf8")).drawn[0] as typeof sketch;
+  const [c, a] = (kept.items.a1 as { arc: string[] }).arc.map((p) => kept.points[p]!);
+  assert.ok(Math.abs(Math.hypot(a![0] - c![0], a![1] - c![1]) - 1) < 1e-6, "v2 holds the 1 in radius");
+  assert.equal(fs.readFileSync(v1, "utf8"), bytes, "v1 is not touched");
+  const shop = await (await import("@gerarden-cad/cli")).run(["cutlist", v2]);
+  assert.equal(shop.exit, 0, shop.text);
+  // A drawing already right is carried exactly as it was, digit for digit.
+  const again = await save(undefined, { from: o.design, first: false, sizes: [{ name: "gap", value: 3 }] });
+  assert.equal(again.status, 200, again.o.refusal);
+  assert.deepEqual(again.o.design!.drawn, o.design!.drawn);
+});
+
 test("Save still requires both the extrude profile and Hole placement sketch to be fully sized", async () => {
   const body = { kind: "extrude", name: "Blank", sketch: "Sketch 1", distance: 1 };
   const placement = T.circle(T.newSketch("Centres", "front", [0, 0, 0]), [1, 1], [1.5, 1]).sketch;

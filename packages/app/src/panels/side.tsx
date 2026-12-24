@@ -110,7 +110,7 @@ export function Side({ c }: { c: Ctx }) {
             {starting.refusal && <p class="refusal" role="alert">{starting.refusal}</p>}
             <div class="savebar"><button type="button" onClick={() => { setStarting(null); focusLater(() => drawButton("plate")() ?? document.querySelector<HTMLElement>("[data-new-scratch]")); }}>Cancel</button><span class="count" /><button class="primary" type="submit">Start drawing</button></div>
           </form>}
-          {base && tab === "sketch" && !starting && !plateEd && <Sketcher sketches={sketches} facing={facing} drawHeld={drawHeld || !!c.preview} pickFace={pickFace}
+          {base && tab === "sketch" && !starting && !plateEd && <Sketcher sketches={sketches} saved={sketchesOf(savedDrawn as DrawnStep[])} facing={facing} drawHeld={drawHeld || !!c.preview} pickFace={pickFace}
             viewportHost={c.host} escapeScope={rescueKey}
             onNew={(face) => setDrawnDraft((cur) => {
               const steps = cur ?? savedDrawn;
