@@ -8,7 +8,7 @@ A shop designs any furniture or sheet metal part in Ivaldi, checks it against it
 
 ## How to read this
 
-- **Shape:** goal, then stage (Alpha, Beta, Final), then milestone, then step, then jobs. A job is about one small pull request. The **Steps** line of a milestone is their order; step 2.8b is `docs/steps/2.8b.md`.
+- **Shape:** goal, then stage (Alpha, Beta, Final, For sale), then milestone, then step, then jobs. A job is about one small pull request. The **Steps** line of a milestone is their order; step 2.8b is `docs/steps/2.8b.md`.
 - **Detail stops where guessing starts.** Alpha and the first beta are broken into jobs. The rest of the Beta stops at steps with proof. The Final stops at steps with proof and open questions; it is broken down when we get near.
 - **States in a step file:** `done`, `in progress`, `to do`, `needs Dave`, `parked`, `aspirational`, `cut`. Aspirational is a goal kept in sight: no date, nobody builds it, it is left out of the counts and nothing may wait for it. The page works out the rest: a `to do` step is **in progress** when an open pull request names it, **ready** when everything it waits for is done, **needs Dave** when only his answer is missing, and **waiting** otherwise.
 - **Sizes are rough:** small is one change, medium a few, large many. There are no dates, because they would be guesses.
@@ -224,7 +224,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 **Notes:**
 
 - Steps 4.9 to 4.16 were taken forward out of milestone 6, or are new, after the Fusion Expert's review (24 Dec 2026): without them our own shop would still open Fusion every day.
-- This list is the release bar (Dave, 24 Dec 2026). Quality sets the date: a later date is fine, skipped checks are not. Nobody outside gets a version until all of it is true of that exact version.
+- This list is the release bar (Dave, 24 Dec 2026). Quality sets the date: a later date is fine, skipped checks are not. Until Dave says otherwise it has three users: Dave, our own product websites and Gerarden Fabrication. Nobody else gets a version.
 - This is what older pages call version 1. When everything here is done except Dave's sign-off, that exact version is tagged and left alone for him, and later milestones start from it.
 
 ### Milestone 5: What the first beta left for later
@@ -288,7 +288,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 **Notes:**
 
-- It sits after the full beta (6.6) and before anyone outside gets Ivaldi (9.7, 8.6). GP1 to GP6 are done as soon as they are ready; only the switch waits.
+- It sits after the full beta (6.6), because by then the code is ours and not for sale yet, and nobody else needs to read it. It also comes before a customer orders on our own site (8.6). GP1 to GP6 are done as soon as they are ready; only the switch waits.
 - Nobody changes the visibility before Dave says go. A private repo does not take back copies people already made, and forks stay public.
 - **Test heavy** marks a step to do while this repo is public. It is pulled forward where what it waits for allows, but solids and the bed pilot keep their place. Real tests only: no run just to use free time.
 - Cost if we were private today, measured 24 Dec 2026: the last 14 good runs billed 54 to 65 minutes each, about 35 cents a run at GitHub's Linux rate, and there were 136 runs in 7 days. That is roughly $150 to $200 a month, after $12 free. GP3 is there to cut it.
@@ -296,7 +296,7 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 ## Stage: Final
 
-**Goal:** From a design to a finished part, in your shop, on your site or in someone else's, with no other program.
+**Goal:** From a design to a finished part, in our own shop and on our own websites, with no other program.
 
 **Exit gate:**
 
@@ -304,10 +304,10 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 - [ ] A person cuts a part on each supported kind of machine from Ivaldi alone
 - [ ] Every Final job in `docs/fusion-parity.md`, the aspirational ones aside, can be done in Ivaldi, with a test, at one price and with no paid extra
 - [ ] Our bed site quotes and builds a real order with no cost shown in a browser
-- [ ] A second real shop does a job on its own rules without our help
 
 **Notes:**
 
+- For our own use: Dave, the product websites and Gerarden Fabrication. Selling is the stage after this one.
 - Dave, 24 Dec 2026: "I want this all included." Everything Fusion does, and everything it sells as an extension, at one price. The jobs and where each one lands are in `docs/fusion-parity.md`.
 - The goal is every job, not every button. Where one good tool does the work of several, we build one.
 - The order below is the lead's: Dave's list, with scripts and add-ins moved up, because they are small, use the commands we already have, and let a shop fill a gap before we do.
@@ -535,16 +535,17 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 
 - These wait for Dave's yes on hosting and cost (decision E), not for Make. They start after the full beta (6.6), like the rest of the Final.
 
-### Milestone 9: Ready for other shops
+### Milestone 9: Help, updates and backup
 
-**Steps:** 9.1, 9.8, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, AI8, AI9, 9.10
+**Steps:** 9.8, 9.2, 9.4, 9.6, AI8, AI9
 
-**Goal:** Another shop buys Ivaldi, installs it and does a job without calling us.
+**Goal:** Our own shop and websites run on Ivaldi without calling anyone.
 
 **Exit gate:**
 
-- [ ] A second real shop does a job on its own rules without our help
-- [ ] One company can never see another's designs, by test
+- [ ] A person in our shop finds the answer in the help, with no internet
+- [ ] An old version updates by itself and keeps its designs, and going back takes one step
+- [ ] Our own site's designs come back complete from a backup
 
 ### Milestone 20: Electronics (aspirational)
 
@@ -561,6 +562,39 @@ Only the lead edits `DECISIONS.md` and this file. `tools/test-weights.json` is a
 - Look first at KiCad: a full, free board program whose file formats are published. Its program is GPL, so none of its code goes inside Ivaldi; reading and writing its files with our own code, or running it beside us, is the way in. Its part libraries are CC BY-SA 4.0, so anything made from them is shared on the same terms (kicad.org, read 24 Dec 2026).
 - Also worth a look, both MIT: tscircuit (boards from code) and tracespace (shows board files; on hold by its maker). Not checked yet: the terms for the Gerber format board makers use, and any circuit simulator.
 
+## Stage: For sale
+
+**Goal:** Ivaldi blows everything else out of the water, and other shops can buy it.
+
+**Exit gate:**
+
+- [ ] Every line of the Beta and Final gates is true of the exact version we would sell
+- [ ] Every kind of error in `docs/errors/` passes its test, with no gap let off
+- [ ] Side by side with Fusion on ten real jobs from our shop, wood, steel and sheet metal: Ivaldi is quicker on every one, from a blank screen to files the shop can cut, and every cut list matches
+- [ ] A furniture shop and a sheet metal shop would miss nothing Fusion does: every job in `docs/fusion-parity.md` is done, or marked not needed with a reason Dave agreed to
+- [ ] Everyone in our shop who has used both for a month says they would not go back to Fusion
+- [ ] Every line above links to a recorded test: who, when, which version, the times and the files. No record means no
+- [ ] Dave says yes
+
+**Notes:**
+
+- Dave, 24 Dec 2026: "I don't want to release until it blows everything else out of the water. For sale. I want to use it for my purposes, the website builder purposes, and for Gerarden Fabrication, but that's for now."
+- The list above is the lead's draft of what "blows everything else out of the water" means, yes or no on each line. Dave corrects it whenever he likes. It holds up nothing before this stage.
+- Until he says otherwise nothing is offered to another shop: no outside beta, no price page, no waiting list, no public installer or download.
+- Nothing here is built, bought or asked of anyone before the test (21.1) is a yes and Dave says it is time (decision F).
+
+### Milestone 21: Selling Ivaldi
+
+**Steps:** 21.1, 9.3, 21.2, 9.1, 9.5, 9.7, 9.10
+
+**Goal:** Another shop buys Ivaldi, installs it and does a job without calling us.
+
+**Exit gate:**
+
+- [ ] The yes or no test is a yes on every line
+- [ ] One company can never see another's designs, by test
+- [ ] A second real shop does a job on its own rules without our help
+
 # Reference
 
 Background for the tree above. Nothing here sets the order.
@@ -568,7 +602,7 @@ Background for the tree above. Nothing here sets the order.
 ## What done means
 
 - **House strengths:** furniture templates, live rule checks in plain words, and drawings, cut lists, laser files, STEP, GLB, renders and quotes straight from the model.
-- **Ready for others:** accounts, private designs, help, and each shop's own rule set.
+- **Ready for our own use:** help, updates, backup, work with no account, and what our websites need. Accounts for other companies, a price and buying it come after, in For sale.
 
 - **Everything Fusion does, at one price:** make, render, animate, manage, simulate, mesh, print, inspect, generative design, plastic, multi axis, metal printing, and scripts. No paid extras (Dave, 24 Dec 2026). The jobs are in `docs/fusion-parity.md`.
 
@@ -639,7 +673,7 @@ The last private golden sweep (15 Dec) had no confirmed golden miss, but two end
 
 ## Decisions
 
-A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F, G, H and I wait for Dave, H not until the first beta is done and I not until the beta is.
+A, B and D are settled (23 Dec 2026, `DECISIONS.md`). F is settled too (24 Dec). Only C, E, G, H, I and J wait for Dave, H not until the first beta is done, and I and J not until the beta is.
 
 | | Decision | Options | My pick | If you say nothing |
 | --- | --- | --- | --- | --- |
@@ -649,6 +683,7 @@ A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F, G, H and I w
 | D | How we build hatches, locks and shelving, and which platform bed drawing to follow | Send a house example of each, or I draft each for a yes or no | **Settled: I draft each** | Dave says yes or no later; the work does not wait |
 | E | Host, sign-in service, payment company, real rates and how long old requests are kept | Render (already used by our other projects), or another host | Render; I bring the cost first, when the pilot works end to end (P6) | Nobody is signed up with, nothing is hosted and no money is spent |
 | I | Test machines, and any outside code or cost in the Final | The list from the research page (M0), smallest first | Comes with the list and prices, when the beta is done | Nothing is bought, and M1 waits |
-| F | Price, trademark, signing certificate, first outside shop, and whether we sell before the whole Final is built | Decide now, or near launch. Sell once Make, renders and versions work, with the rest arriving at no extra charge; or wait for all of it | Near launch, and sell early: one price, later parts included | Waits for milestone 9 |
+| F | When Ivaldi goes on sale | Sell early with the rest arriving free, or wait | **Settled: not until it blows everything else out of the water** | It is for Dave, our websites and Gerarden only. Price, trademark, signing certificate and the first outside shop wait in the For sale stage for the test (21.1) and his word |
 | G | The new screen. The look is settled (24 Dec); your go after trying the page is not | Say go, or say what to change (S1, S2) | Comes with the page | Nothing of the new screen is built; the engine and headless steps go on |
 | H | AI inside Ivaldi: which companies, and any paid key | Antigravity first, and the others as their companies answer (`docs/ai-company-terms.md`); or all wait; or none | Each person's own program and plan; we pay for none. OpenRouter (one sign-in, many models, paid by use) is weighed later, not built | The panel is not connected to anything; every AI still works from its own app (AI1) |
+| J | Turn the repo private | Say go, or leave it public for now | Go when the full beta is done: the code is ours and not for sale yet. The Team plan ($4 a month a person) comes to you as its own yes that day | It stays public, and nobody changes it |

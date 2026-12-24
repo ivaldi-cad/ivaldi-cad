@@ -7,7 +7,7 @@ The tool names were read from the running program on 24 Dec 2026, 755 of them ac
 **Where** is one of three things:
 
 - **today**: a person can do it in Ivaldi now. Fusion may still have more options.
-- **a step number**: the step in `PLAN.md` that brings it. The step's stage (Alpha, Beta, Final) is the job's stage.
+- **a step number**: the step in `PLAN.md` that brings it. The step's stage (Alpha, Beta, Final, For sale) is the job's stage.
 - **not needed**, with the reason.
 
 The counts on the roadmap page come from these tables. `tests/roadmap.test.mjs` fails if a row names a step that does not exist or was cut.
