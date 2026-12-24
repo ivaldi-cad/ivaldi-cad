@@ -296,3 +296,15 @@ test("one set of shop files at a time: a second asked for meanwhile is refused i
   const again = await ask({ saved: saved.saved, by: "Claude test", why: "After the two" });
   assert.equal(again.status, 200, ((await again.clone().json()) as { refusal?: string }).refusal);
 });
+
+test("Part of E37: the answer names the part whose letters do not print, and the lists have them as typed", { timeout: 240000 }, async () => {
+  const from = { schema: SCHEMA, template: "blank@1", customer: "Shop Stock", job: "Names", item: "Paper", version: "v1", qty: 1, params: {}, overrides: [] };
+  const drawn = [{ kind: "plate", name: "棚板の脚", stock: "sheet 11ga", plane: "top", at: [0, 0, 0.1196], w: 8, h: 4 }];
+  const saved = await (await fetch(`${base}/api/save`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from, drawn, first: true, params: {}, by: "Test", why: "Odd names" }) })).json() as { saved: string };
+  const r = await ask({ saved: saved.saved, by: "Test", why: "Odd names" });
+  const run = await r.json() as { dir: string; files: string[]; notes: string[]; refusal?: string };
+  assert.equal(r.status, 200, run.refusal);
+  assert.deepEqual(run.notes.filter((n) => n.includes("cannot print")), ['The PDFs cannot print some letters and say so in their place; the lists and files have them as typed: part "棚板の脚".']);
+  const list = run.files.find((f) => f.endsWith("ProNest_Part_List.csv"))!;
+  assert.ok(fs.readFileSync(path.resolve(data, run.dir, list), "utf8").includes("棚板の脚"));
+});
