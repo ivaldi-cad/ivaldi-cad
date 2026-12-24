@@ -60,11 +60,11 @@ process.on("SIGINT", () => process.exit(130));
 process.on("SIGTERM", () => process.exit(143));
 
 // 0. What the tests need beyond npm (Blender, the design agent folder, Python with pypdf,
-// ezdxf and Pillow): a missing one stops the run here, by name (tools/preflight.mjs). The
+// ezdxf, Pillow and the test browser): a missing one stops the run here, by name (tools/preflight.mjs). The
 // design agent folder alone does not (a cloud session has no copy, 13 Dec 2026): the tests
 // that read it skip and say why, and the skips fail the run below.
-const { missing, agentMissing } = await import("./preflight.mjs");
-const lacking = missing().filter((x) => x !== agentMissing());
+const { missing, agentMissing, browserMissing } = await import("./preflight.mjs");
+const lacking = [...missing().filter((x) => x !== agentMissing()), browserMissing()].filter(Boolean);
 if (agentMissing()) console.log(`NOT HERE (its tests skip, and skips fail this run): ${agentMissing()}\n`);
 if (lacking.length) {
   console.log(`MISSING before the tests can run:\n${lacking.map((x) => `  - ${x}`).join("\n")}\n\nRESULT passed 0, failed ${lacking.length}, skipped 0`);
