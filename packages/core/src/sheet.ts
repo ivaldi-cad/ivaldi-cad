@@ -4,7 +4,7 @@
 // calibrateFromTestBend uses). Angles are degrees from flat. "up" bends toward the side the thickness grows to (+z).
 import { bendAllowance, bendDeduction, outsideSetback, type BendRow } from "./bend.ts";
 import { flatPattern } from "./flat.ts";
-import { Refusal } from "./refusal.ts";
+import { KeptRefusal, Refusal } from "./refusal.ts";
 import { deg, MIN_WEB, norm, thinnestWeb, type Entity, type Web } from "./web.ts";
 
 export type Edge = "bottom" | "right" | "top" | "left";
@@ -199,7 +199,7 @@ function build(row: BendRow, plate: Plate, flanges: readonly Flange[], say: bool
     const way = flanges.flatMap((f) => (["from", "to"] as const).filter((end) => (f[end] ?? 0) > 0).map((end) => [f.edge, end] as const))
       .find(([edge, end]) => builtWith(edge, { [end]: 0 }));
     const what = web.web < 1e-9 ? "would cross or touch itself" : `leaves ${+web.web.toFixed(4)} in of steel, under the ${MIN_WEB} in the laser can cut`; // CAD: 1e-9 in, no steel
-    throw new Refusal(`The flat ${what}, ${web.at ? `at ${+web.at[0].toFixed(4)}, ${+web.at[1].toFixed(4)} from its lower left corner` : "somewhere on its edge"}: ${way ? `set the ${way[0]} flange's "${way[1]}" to 0` : "move the stops apart, make the flanges run full or the plate bigger"}.`); // CAD: four decimals
+    throw new KeptRefusal(`The flat ${what}, ${web.at ? `at ${+web.at[0].toFixed(4)}, ${+web.at[1].toFixed(4)} from its lower left corner` : "somewhere on its edge"}: ${way ? `set the ${way[0]} flange's "${way[1]}" to 0` : "move the stops apart, make the flanges run full or the plate bigger"}.`); // CAD: four decimals
   }
   return g;
 }

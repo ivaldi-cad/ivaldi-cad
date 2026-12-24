@@ -2,6 +2,7 @@
 // drawn list came to, so the timeline is drawn from the build's own words, and where a step may be moved to.
 import { checkDrawn, type DrawnStep } from "./drawn.ts";
 import { checkDesign, Refusal, type Design } from "./design.ts";
+import { KeptRefusal } from "./refusal.ts";
 import { resolveSizes } from "./sizes.ts";
 
 export type StepState = "built" | "broken" | "off" | "waits";
@@ -76,7 +77,7 @@ export function checkKept(input: unknown): Design {
       alone.push(s === step ? s : { ...s, off: false } as DrawnStep);
     };
     add(step);
-    try { checkDesign({ ...design, drawn: alone }); } catch (e) { throw e instanceof Refusal && infos[i]!.state === "waits" ? strict : e; }
+    try { checkDesign({ ...design, drawn: alone }); } catch (e) { if (e instanceof KeptRefusal) return; throw e instanceof Refusal && infos[i]!.state === "waits" ? strict : e; }
   });
   checkDesign({ ...design, drawn: list.map((s, i) => (stuck(i) ? { ...s, off: true } : s)) }); // the names, the kinds and every other step
   return design;

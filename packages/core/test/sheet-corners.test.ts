@@ -217,6 +217,24 @@ test("the old 110 degree, 2 in pair is refused: its two flanges filled the same 
   assert.ok(Math.abs(shared - SHARED_110) < 0.0005, `the old corner shared ${shared} cubic inches`);
 });
 
+/** Saving something else into an old design leaves its own steps, and its own file, as they were. */
+async function savesUnaltered(design: Design): Promise<void> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-corners-")), was = { data: process.env.IVALDI_DATA, backup: process.env.IVALDI_BACKUP };
+  process.env.IVALDI_DATA = dir; process.env.IVALDI_BACKUP = "off";
+  try {
+    const file = path.join(dir, "tray.json"), text = JSON.stringify(design);
+    fs.writeFileSync(file, text);
+    const saved = await run(["plate", file, "add", "Spare", "stock=sheet 16ga", "w=4", "h=4", "at=20,0,0", "--by", "Test", "--why", "Corner check"]);
+    assert.equal(saved.json.ok, true, saved.text);
+    const after = JSON.parse(fs.readFileSync(saved.json.file as string, "utf8")) as Design;
+    assert.deepEqual(after.drawn!.slice(0, design.drawn!.length), design.drawn);
+    assert.equal(fs.readFileSync(file, "utf8"), text);
+  } finally {
+    for (const [k, v] of [["IVALDI_DATA", was.data], ["IVALDI_BACKUP", was.backup]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 test("an old design that is now refused still opens and saves, unaltered, and says what to change", async () => {
   const flange = (name: string, edge: Edge): DrawnStep => ({ kind: "flange", name, plate: "Tray", edge, height: 2, angle: 110, way: "up" });
   const drawn: DrawnStep[] = [{ kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0], w: 12, h: 6 }, flange("Lip A", "bottom"), flange("Lip B", "right")];
@@ -227,20 +245,7 @@ test("an old design that is now refused still opens and saves, unaltered, and sa
   const x = /stop the bottom flange at least ([\d.]+) in short at its "to" end/.exec(steps[2]!.why!)![1]!;
   assert.deepEqual(stepList({ ...design, drawn: [drawn[0]!, { ...drawn[1]!, to: Number(x) } as DrawnStep, drawn[2]!] }).map((s) => s.state), ["built", "built", "built"]);
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-corners-")), was = { data: process.env.IVALDI_DATA, backup: process.env.IVALDI_BACKUP };
-  process.env.IVALDI_DATA = dir; process.env.IVALDI_BACKUP = "off";
-  try {
-    const file = path.join(dir, "tray.json"), text = JSON.stringify(design);
-    fs.writeFileSync(file, text);
-    const saved = await run(["plate", file, "add", "Spare", "stock=sheet 16ga", "w=4", "h=4", "at=20,0,0", "--by", "Test", "--why", "Corner check"]);
-    assert.equal(saved.json.ok, true, saved.text);
-    const after = JSON.parse(fs.readFileSync(saved.json.file as string, "utf8")) as Design;
-    assert.deepEqual(after.drawn!.slice(0, 3), drawn);
-    assert.equal(fs.readFileSync(file, "utf8"), text);
-  } finally {
-    for (const [k, v] of [["IVALDI_DATA", was.data], ["IVALDI_BACKUP", was.backup]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  await savesUnaltered(design);
 });
 
 // The four cases from the review of pull request 182.
@@ -272,4 +277,15 @@ test("review: a message never asks for a stop that the plate will not take", () 
     assert.doesNotMatch(said, /in short/);
     assert.equal(typeof attempt(sixteen, { w, h }, fl.map((f) => (f.edge === edge ? { ...f, [end]: 0.7403 } : f))), "string");
   }
+});
+
+test("an old design with a nib the laser cannot cut still opens and saves, and says why", async () => {
+  const drawn: DrawnStep[] = [{ kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0], w: 10, h: 6 },
+    { kind: "flange", name: "Lip A", plate: "Tray", edge: "bottom", height: 2, angle: 135, way: "up", to: 0.1 }];
+  const design: Design = { schema: SCHEMA, customer: "Shop Stock", job: "Corners", item: "Nib", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn };
+  assert.deepEqual(checkKept(structuredClone(design)), design);
+  const steps = stepList(design);
+  assert.deepEqual(steps.map((x) => x.state), ["built", "broken"]);
+  assert.match(steps[1]!.why!, /under the 0\.0625 in the laser can cut.*set the bottom flange's "to" to 0\./);
+  await savesUnaltered(design);
 });
