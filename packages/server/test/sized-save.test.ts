@@ -63,6 +63,15 @@ test("a sketch saved with its arc at half the typed radius is saved again at the
   assert.ok(Object.values(sketch.locks!).some((k) => k.size === "a1" && k.value === 1), "the size typed is kept");
 });
 
+test("a sketch size that holds a named size is refused in words, naming the lock, and nothing is written", async () => {
+  const s = sized();
+  Object.assign(s.locks!, { k6: { size: "l1", value: "half" } });
+  const { status, o } = await save([s, PLATE], { from: { ...scratch, item: "Named lock" }, sizes: [{ name: "half", value: 6 }] });
+  assert.equal(status, 400, o.refusal);
+  assert.match(o.refusal!, /^"Sketch 1": lock k6 holds "half"\. A sketch lock takes a plain number/);
+  assert.ok(!(fs.readdirSync(data, { recursive: true }) as string[]).some((f) => /Named lock/.test(f)));
+});
+
 test("saving only a named size on an old design solves the arc it carries, and leaves v1 as it was", async () => {
   // v1 as a save before 24 Dec 2026 left it: arc a1 at 1/2 in, its typed size 1. The Sketch tab is never opened, so no drawing is sent.
   const sketch = T.fillet(rect(), "p3", 0.5).sketch;
