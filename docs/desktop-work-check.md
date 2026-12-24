@@ -2,7 +2,7 @@
 
 Checked 24 Dec 2026 against main at 5b304ab and the open pull requests. Git was read and compared; no app, build or test was run.
 
-**No folder should be deleted yet.** The committed work in 60 of the 65 folders is safe. Nothing here shows that anyone looked for unsaved files, and one read-only command on the desktop settles that. The other 5 folders also need that command, because no copy of their branch came over.
+**All 65 folders are safe to delete.** Every commit in them is on this server, and all the work worth keeping is on GitHub. The desktop itself was then checked with read-only commands (24 Dec 2026): no unsaved work, no new files, no set-aside changes and no saved designs in any folder. Delete `ivaldi-cad` last, because the other 64 share its git history.
 
 | | Count |
 | --- | --- |
@@ -11,8 +11,8 @@ Checked 24 Dec 2026 against main at 5b304ab and the open pull requests. Git was 
 | Replaced (newer work does the job, or no longer useful) | 2 |
 | Keep (missing from main and still useful) | 5, which are 3 pieces of work |
 | Held back as private | 0 |
-| Folders whose committed work is safe | 60 |
-| Folders not shown to be safe | 5 |
+| Folders safe to delete | 65 |
+| Folders not safe to delete | 0 |
 
 ## The three pieces saved
 
@@ -24,75 +24,75 @@ Before the push, every commit message, author and file name was checked, and eve
 
 ## The 65 folders
 
-"Yes" covers committed work only. It counts once the check below shows nothing worth saving in that folder.
+"Yes" covers committed work and loose files. The check of the desktop is described below the table.
 
 | Folder | Branch | What it holds | Where that work is now | Safe to delete |
 | --- | --- | --- | --- | --- |
-| ivaldi-cad | main | Not known | Its branch is main, but no copy of its latest commit was brought here. | **no**: run the check below first |
-| anhinga | SafetyDav3/task-127-isolated-desktop | Hole row checks in the engine | Already in main (pull request 107) | yes, once the check below is clean |
-| brittlestar | SafetyDav3/lead-130-desktop-resource | Shell a box, saved and rebuilt | Already in main (pull request 107) | yes, once the check below is clean |
-| butterfish | SafetyDav3/c10-baseline-desktop-activity | Not known | No copy of this branch is here or on GitHub. | **no**: run the check below first |
-| cetacean | verify/item-101-committed-timeline | Timeline confirms a solid without asking twice | Already in main (pull request 105) | yes, once the check below is clean |
-| clam | SafetyDav3/lead-track-item-70 | Part, cut list and compare commands for a design with only modelled solids | Saved as `desktop/lead-track-item-70` | yes, once the check below is clean |
-| cormorant | SafetyDav3/lead-161-check-desktop | Same commit as lead-156-hole-mirror | Already in main (pull request 107) | yes, once the check below is clean |
-| eagleray | SafetyDav3/lead-94-desktop-prototype | Trial: Shop refuses if a hole in a named modelled solid is broken | Not worth keeping: Shop does not use modelled solids, and main now says so on each run | yes, once the check below is clean |
-| final-public-215 | SafetyDav3/final-public-215 | The whole save, reopen and shop workflow set, plus four Windows test fixes | Already in main (pull request 108) | yes, once the check below is clean |
-| firefish | SafetyDav3/diagnose-leaffish-merge | Not known | No copy of this branch is here or on GitHub. | **no**: run the check below first |
-| gardeneel | item-115-drawn-edge-features | Fillet and Chamfer in the engine | Already in main (pull request 105) | yes, once the check below is clean |
-| hake | SafetyDav3/lead-156-hole-mirror | Mirrored pair in the Hole dialog | Already in main (pull request 107) | yes, once the check below is clean |
-| hawkfish | SafetyDav3/lead-item-97-hole | Hole tool, and a failed hole shown on its own timeline row | Already in main (pull request 105) | yes, once the check below is clean |
-| hogfish | SafetyDav3/task-187-dxf-exporter | Job record names a changed size | Already in main (pull request 107) | yes, once the check below is clean |
-| humpback | SafetyDav3/audit-desktop-host-ownership | Mirror one hole across a box | Already in main (pull request 107) | yes, once the check below is clean |
-| item-122-c4-first | verify/item-122-c4-first | Pull requests 105 and 106 joined, one order | Already in main (pull request 105) | yes, once the check below is clean |
-| item-122-startup-first | verify/item-122-startup-first | Pull requests 105 and 106 joined, other order | Already in main (pull request 105) | yes, once the check below is clean |
-| item-128-integration | verify/item-128-integration | Hole rows and Join combined | Already in main (pull request 107) | yes, once the check below is clean |
-| item-131-c567 | verify/item-131-c567 | Hole rows, Join and Shell combined in the engine | Already in main (pull request 107) | yes, once the check below is clean |
-| item-137-partial | verify/item-137-partial | Trial: keep good solids on screen when another one is broken, with Join and Shell | Saved as `desktop/item-137-partial` | yes, once the check below is clean |
-| item-141-public | DETACHED | Not known | It was on a bare commit, and nothing here says which one. | **no**: run the check below first |
-| item-199-a4-crash-diagnosis | SafetyDav3/item-199-a4-crash-diagnosis | Browser drafts survive a crash or relaunch | Already in main (pull request 107) | yes, once the check below is clean |
-| item-200-ivaldi-release-integration | SafetyDav3/item-200-ivaldi-release-integration | All the version 1 editor and recovery work together | Already in main (pull request 107) | yes, once the check below is clean |
-| jawfish | SafetyDav3/review-lead-item-70 | Not known | No copy of this branch is here or on GitHub. | **no**: run the check below first |
-| ladyfish | verify/item-150-shell-targets | Shell offers only boxes still there after a Join | Already in main (pull request 107) | yes, once the check below is clean |
-| langouste | SafetyDav3/verify-desktop-capacity-ownership | Join controls on screen | Already in main (pull request 107) | yes, once the check below is clean |
-| leaffish | SafetyDav3/item-120-c4-rollback-test-readiness | Fillet and Chamfer, rollback tests wait for the design list | Already in main (pull request 105) | yes, once the check below is clean |
-| margate | SafetyDav3/task-187-mixed-export-regression | Draft of one version kept when an older one is saved | Already in main (pull request 107) | yes, once the check below is clean |
-| overnight-v1-211-save-fix | SafetyDav3/overnight-v1-211-save-fix | A Save with no clear answer is shown as unconfirmed | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-broken-hole | SafetyDav3/overnight-v1-212-broken-hole | Save, STEP, Shop scope and flange checks combined | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-c10 | SafetyDav3/overnight-v1-212-c10 | Saved Revolve Cut rebuilds after reopen | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-c6-step | SafetyDav3/overnight-v1-212-c6-step | Saved Hole Mirror checked through STEP | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-cleared-override | SafetyDav3/overnight-v1-212-cleared-override | A cleared setting stays cleared in a draft | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-combined-gate | SafetyDav3/overnight-v1-212-combined-gate | Repair of a saved broken hole | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-d5-orientation | SafetyDav3/overnight-v1-212-d5-orientation | Laser DXF turns with an edited flange | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-flange | SafetyDav3/overnight-v1-212-flange | Laser DXF matches an edited flange after reopen | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-g2 | SafetyDav3/overnight-v1-212-g2 | Same commit as overnight-v1-212-c10 | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-integration | SafetyDav3/overnight-v1-212-integration | Same commit as overnight-v1-212-broken-hole | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-integration-final | SafetyDav3/overnight-v1-212-integration-final | Revolve Cut test and keyboard access combined | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-journal-boundary | SafetyDav3/overnight-v1-212-journal-boundary | Job record tests kept apart from server storage | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-late-inspection | SafetyDav3/overnight-v1-212-late-inspection | A late catalogue answer leaves the open design alone | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-plate-shop-parity | SafetyDav3/overnight-v1-212-plate-shop-parity | Shop files follow a saved plate width edit | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-render | SafetyDav3/overnight-v1-212-render | Same commit as overnight-v1-211-save-fix | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-repair-saved | SafetyDav3/overnight-v1-212-repair-saved | Repair of a saved broken hole, test file name fixed | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-restore-clear-save | SafetyDav3/overnight-v1-212-restore-clear-save | Taking out a setting is saved and recorded | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-restore-noop | SafetyDav3/overnight-v1-212-restore-noop | A restored draft survives an edit that changes nothing | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-rules-guard | SafetyDav3/overnight-v1-212-rules-guard | Notes on two constants for the rules test | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-save-access | SafetyDav3/overnight-v1-212-save-access | Unconfirmed Save reached by keyboard | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-save-recovery | SafetyDav3/overnight-v1-212-save-recovery | Unconfirmed Save kept across a list refresh | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-shop | SafetyDav3/overnight-v1-212-shop | Shop says when modelled shapes are left out | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-shop-partial | SafetyDav3/overnight-v1-212-shop-partial | Same commit as overnight-v1-212-plate-shop-parity | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-shop-postrename | SafetyDav3/overnight-v1-212-shop-postrename | Same commit as overnight-v1-212-plate-shop-parity | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-shop-record-warning | SafetyDav3/overnight-v1-212-shop-record-warning | Shop warns when its run could not be recorded | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-shop-state | SafetyDav3/overnight-v1-212-shop-state | Same commit as overnight-v1-212-rules-guard | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-stale-offers | SafetyDav3/overnight-v1-212-stale-offers | An old Restore offer cannot overwrite a newer draft | Already in main (pull request 108) | yes, once the check below is clean |
-| overnight-v1-212-step | SafetyDav3/overnight-v1-212-step | Mirrored holes checked through STEP | Already in main (pull request 108) | yes, once the check below is clean |
-| periwinkle | item-143-hole-row-reopen | Slanted hole row kept on reopen | Already in main (pull request 107) | yes, once the check below is clean |
-| pr108-independent-review | SafetyDav3/pr108-independent-review | An earlier point of pr108-review-ready | Saved as `desktop/pr108-review-ready` | yes, once the check below is clean |
-| pr108-review-ready | SafetyDav3/pr108-review-ready | The launcher and start-up work done after pull request 108 was opened | Saved as `desktop/pr108-review-ready` | yes, once the check below is clean |
-| public-baseline-215 | SafetyDav3/public-baseline-215 | Same commit as overnight-v1-212-restore-clear-save | Already in main (pull request 108) | yes, once the check below is clean |
-| publish-217-reviewed | SafetyDav3/publish-217-reviewed | The branch pull request 108 was opened from | Already in main (pull request 108) | yes, once the check below is clean |
-| sandlance | item-126-combine-browser | Join shown and rolled back in the timeline | Already in main (pull request 107) | yes, once the check below is clean |
-| shrimp | SafetyDav3/verify-desktop-host-ownership | Shell controls on screen | Already in main (pull request 107) | yes, once the check below is clean |
-| sunfish | SafetyDav3/task-133-desktop-capacity | Trial: keep good solids on screen when another one is broken (first version) | Saved as `desktop/item-137-partial` | yes, once the check below is clean |
-| windows-folder-215 | SafetyDav3/windows-folder-215 | Same commit as final-public-215 | Already in main (pull request 108) | yes, once the check below is clean |
+| ivaldi-cad | main | Main at pull request 101 | Already in main (6966174) | yes, last |
+| anhinga | SafetyDav3/task-127-isolated-desktop | Hole row checks in the engine | Already in main (pull request 107) | yes |
+| brittlestar | SafetyDav3/lead-130-desktop-resource | Shell a box, saved and rebuilt | Already in main (pull request 107) | yes |
+| butterfish | SafetyDav3/c10-baseline-desktop-activity | Main at pull request 101. Two files show as changed, by line endings only | Already in main (6966174) | yes |
+| cetacean | verify/item-101-committed-timeline | Timeline confirms a solid without asking twice | Already in main (pull request 105) | yes |
+| clam | SafetyDav3/lead-track-item-70 | Part, cut list and compare commands for a design with only modelled solids | Saved as `desktop/lead-track-item-70` | yes |
+| cormorant | SafetyDav3/lead-161-check-desktop | Same commit as lead-156-hole-mirror | Already in main (pull request 107) | yes |
+| eagleray | SafetyDav3/lead-94-desktop-prototype | Trial: Shop refuses if a hole in a named modelled solid is broken | Not worth keeping: Shop does not use modelled solids, and main now says so on each run | yes |
+| final-public-215 | SafetyDav3/final-public-215 | The whole save, reopen and shop workflow set, plus four Windows test fixes | Already in main (pull request 108) | yes |
+| firefish | SafetyDav3/diagnose-leaffish-merge | Main at pull request 102 | Already in main (1add057) | yes |
+| gardeneel | item-115-drawn-edge-features | Fillet and Chamfer in the engine | Already in main (pull request 105) | yes |
+| hake | SafetyDav3/lead-156-hole-mirror | Mirrored pair in the Hole dialog | Already in main (pull request 107) | yes |
+| hawkfish | SafetyDav3/lead-item-97-hole | Hole tool, and a failed hole shown on its own timeline row | Already in main (pull request 105) | yes |
+| hogfish | SafetyDav3/task-187-dxf-exporter | Job record names a changed size | Already in main (pull request 107) | yes |
+| humpback | SafetyDav3/audit-desktop-host-ownership | Mirror one hole across a box | Already in main (pull request 107) | yes |
+| item-122-c4-first | verify/item-122-c4-first | Pull requests 105 and 106 joined, one order | Already in main (pull request 105) | yes |
+| item-122-startup-first | verify/item-122-startup-first | Pull requests 105 and 106 joined, other order | Already in main (pull request 105) | yes |
+| item-128-integration | verify/item-128-integration | Hole rows and Join combined | Already in main (pull request 107) | yes |
+| item-131-c567 | verify/item-131-c567 | Hole rows, Join and Shell combined in the engine | Already in main (pull request 107) | yes |
+| item-137-partial | verify/item-137-partial | Trial: keep good solids on screen when another one is broken, with Join and Shell | Saved as `desktop/item-137-partial` | yes |
+| item-141-public | DETACHED | Main at pull request 105 | Already in main (1a74475) | yes |
+| item-199-a4-crash-diagnosis | SafetyDav3/item-199-a4-crash-diagnosis | Browser drafts survive a crash or relaunch | Already in main (pull request 107) | yes |
+| item-200-ivaldi-release-integration | SafetyDav3/item-200-ivaldi-release-integration | All the version 1 editor and recovery work together | Already in main (pull request 107) | yes |
+| jawfish | SafetyDav3/review-lead-item-70 | Main at pull request 101 | Already in main (6966174) | yes |
+| ladyfish | verify/item-150-shell-targets | Shell offers only boxes still there after a Join | Already in main (pull request 107) | yes |
+| langouste | SafetyDav3/verify-desktop-capacity-ownership | Join controls on screen | Already in main (pull request 107) | yes |
+| leaffish | SafetyDav3/item-120-c4-rollback-test-readiness | Fillet and Chamfer, rollback tests wait for the design list | Already in main (pull request 105) | yes |
+| margate | SafetyDav3/task-187-mixed-export-regression | Draft of one version kept when an older one is saved | Already in main (pull request 107) | yes |
+| overnight-v1-211-save-fix | SafetyDav3/overnight-v1-211-save-fix | A Save with no clear answer is shown as unconfirmed | Already in main (pull request 108) | yes |
+| overnight-v1-212-broken-hole | SafetyDav3/overnight-v1-212-broken-hole | Save, STEP, Shop scope and flange checks combined | Already in main (pull request 108) | yes |
+| overnight-v1-212-c10 | SafetyDav3/overnight-v1-212-c10 | Saved Revolve Cut rebuilds after reopen | Already in main (pull request 108) | yes |
+| overnight-v1-212-c6-step | SafetyDav3/overnight-v1-212-c6-step | Saved Hole Mirror checked through STEP | Already in main (pull request 108) | yes |
+| overnight-v1-212-cleared-override | SafetyDav3/overnight-v1-212-cleared-override | A cleared setting stays cleared in a draft | Already in main (pull request 108) | yes |
+| overnight-v1-212-combined-gate | SafetyDav3/overnight-v1-212-combined-gate | Repair of a saved broken hole | Already in main (pull request 108) | yes |
+| overnight-v1-212-d5-orientation | SafetyDav3/overnight-v1-212-d5-orientation | Laser DXF turns with an edited flange | Already in main (pull request 108) | yes |
+| overnight-v1-212-flange | SafetyDav3/overnight-v1-212-flange | Laser DXF matches an edited flange after reopen | Already in main (pull request 108) | yes |
+| overnight-v1-212-g2 | SafetyDav3/overnight-v1-212-g2 | Same commit as overnight-v1-212-c10 | Already in main (pull request 108) | yes |
+| overnight-v1-212-integration | SafetyDav3/overnight-v1-212-integration | Same commit as overnight-v1-212-broken-hole | Already in main (pull request 108) | yes |
+| overnight-v1-212-integration-final | SafetyDav3/overnight-v1-212-integration-final | Revolve Cut test and keyboard access combined | Already in main (pull request 108) | yes |
+| overnight-v1-212-journal-boundary | SafetyDav3/overnight-v1-212-journal-boundary | Job record tests kept apart from server storage | Already in main (pull request 108) | yes |
+| overnight-v1-212-late-inspection | SafetyDav3/overnight-v1-212-late-inspection | A late catalogue answer leaves the open design alone | Already in main (pull request 108) | yes |
+| overnight-v1-212-plate-shop-parity | SafetyDav3/overnight-v1-212-plate-shop-parity | Shop files follow a saved plate width edit | Already in main (pull request 108) | yes |
+| overnight-v1-212-render | SafetyDav3/overnight-v1-212-render | Same commit as overnight-v1-211-save-fix | Already in main (pull request 108) | yes |
+| overnight-v1-212-repair-saved | SafetyDav3/overnight-v1-212-repair-saved | Repair of a saved broken hole, test file name fixed | Already in main (pull request 108) | yes |
+| overnight-v1-212-restore-clear-save | SafetyDav3/overnight-v1-212-restore-clear-save | Taking out a setting is saved and recorded | Already in main (pull request 108) | yes |
+| overnight-v1-212-restore-noop | SafetyDav3/overnight-v1-212-restore-noop | A restored draft survives an edit that changes nothing | Already in main (pull request 108) | yes |
+| overnight-v1-212-rules-guard | SafetyDav3/overnight-v1-212-rules-guard | Notes on two constants for the rules test | Already in main (pull request 108) | yes |
+| overnight-v1-212-save-access | SafetyDav3/overnight-v1-212-save-access | Unconfirmed Save reached by keyboard | Already in main (pull request 108) | yes |
+| overnight-v1-212-save-recovery | SafetyDav3/overnight-v1-212-save-recovery | Unconfirmed Save kept across a list refresh | Already in main (pull request 108) | yes |
+| overnight-v1-212-shop | SafetyDav3/overnight-v1-212-shop | Shop says when modelled shapes are left out | Already in main (pull request 108) | yes |
+| overnight-v1-212-shop-partial | SafetyDav3/overnight-v1-212-shop-partial | Same commit as overnight-v1-212-plate-shop-parity | Already in main (pull request 108) | yes |
+| overnight-v1-212-shop-postrename | SafetyDav3/overnight-v1-212-shop-postrename | Same commit as overnight-v1-212-plate-shop-parity | Already in main (pull request 108) | yes |
+| overnight-v1-212-shop-record-warning | SafetyDav3/overnight-v1-212-shop-record-warning | Shop warns when its run could not be recorded | Already in main (pull request 108) | yes |
+| overnight-v1-212-shop-state | SafetyDav3/overnight-v1-212-shop-state | Same commit as overnight-v1-212-rules-guard | Already in main (pull request 108) | yes |
+| overnight-v1-212-stale-offers | SafetyDav3/overnight-v1-212-stale-offers | An old Restore offer cannot overwrite a newer draft | Already in main (pull request 108) | yes |
+| overnight-v1-212-step | SafetyDav3/overnight-v1-212-step | Mirrored holes checked through STEP | Already in main (pull request 108) | yes |
+| periwinkle | item-143-hole-row-reopen | Slanted hole row kept on reopen | Already in main (pull request 107) | yes |
+| pr108-independent-review | SafetyDav3/pr108-independent-review | An earlier point of pr108-review-ready | Saved as `desktop/pr108-review-ready` | yes |
+| pr108-review-ready | SafetyDav3/pr108-review-ready | The launcher and start-up work done after pull request 108 was opened | Saved as `desktop/pr108-review-ready` | yes |
+| public-baseline-215 | SafetyDav3/public-baseline-215 | Same commit as overnight-v1-212-restore-clear-save | Already in main (pull request 108) | yes |
+| publish-217-reviewed | SafetyDav3/publish-217-reviewed | The branch pull request 108 was opened from | Already in main (pull request 108) | yes |
+| sandlance | item-126-combine-browser | Join shown and rolled back in the timeline | Already in main (pull request 107) | yes |
+| shrimp | SafetyDav3/verify-desktop-host-ownership | Shell controls on screen | Already in main (pull request 107) | yes |
+| sunfish | SafetyDav3/task-133-desktop-capacity | Trial: keep good solids on screen when another one is broken (first version) | Saved as `desktop/item-137-partial` | yes |
+| windows-folder-215 | SafetyDav3/windows-folder-215 | Same commit as final-public-215 | Already in main (pull request 108) | yes |
 
 ### Why the backup note says 60
 
@@ -100,29 +100,15 @@ The note says 60 of 65 folders hold work that is not on GitHub. 60 folders do ha
 
 The other 21 of the 81 branches have no folder of their own.
 
-### What was not checked: unsaved files
+### The check of the desktop itself
 
-The list that came over names folders and branches only. Nothing here proves that anyone looked for changed, new or ignored files. This matters: unless told otherwise, Ivaldi saves designs in a `data` folder inside its own folder (`packages/server/src/journal.ts:60`), and git ignores that folder, so saved designs could be sitting in any of the 65. Private settings (`.env`) are ignored the same way.
+Run on the desktop on 24 Dec 2026, reading only. Nothing was changed or deleted there.
 
-Run this in PowerShell on the desktop. It only reads:
-
-```powershell
-$dirs = @(Get-Item D:\Projects\ivaldi-cad) + @(Get-ChildItem "$env:USERPROFILE\orca\workspaces\ivaldi-cad" -Directory)
-foreach ($d in $dirs) {
-  "== $($d.Name)"
-  git -C $d.FullName --no-optional-locks log -1 --format='%H %s'
-  git -C $d.FullName --no-optional-locks status --short --branch --ignored | Where-Object { $_ -notmatch 'node_modules/|/dist/' }
-  "commits not on GitHub: $(git -C $d.FullName rev-list --count HEAD --not --remotes)"
-}
-"== shared by all folders"
-git -C D:\Projects\ivaldi-cad stash list
-git -C D:\Projects\ivaldi-cad for-each-ref --format='%(objectname) %(refname)' refs/heads
-```
-
-- `M`, `A`, `D` or `??` is work that was never committed. `!!` is an ignored file or folder: look inside any `data/`, `private-data/`, `goldens/`, `out/` or `.env`.
-- The first line under each folder is its commit. For the 5 unknown folders, that commit must be on GitHub or on this server before the folder goes.
-- Any line under `stash list` is set-aside work that no branch holds.
-- The output can name customers. Do not paste it into this repo.
+- 65 folders on disk, the same 65 as the list. Every folder's commit is on this server, and so are all 86 of the desktop's branches and tags.
+- No new files, no set-aside changes (`git stash list` is empty) and no `data` folder, which is where Ivaldi saves designs by default.
+- `butterfish` shows two changed files. With line endings ignored there is no difference.
+- Four folders hold ignored files that can go: test pictures, test logs with one small test script, and built preview pages, in `final-public-215`, `humpback`, `pr108-review-ready` and `public-baseline-215`.
+- Not looked at: anything outside these 65 folders.
 
 ## The 81 branches
 
