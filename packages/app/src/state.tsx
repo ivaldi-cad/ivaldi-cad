@@ -152,6 +152,8 @@ export function useApp() {
   // END-RESULT B7: a new design from scratch: who it is for and what it is, then the first plate.
   // bad: the box a refusal names, marked while it shows (UX-04, final review).
   const [starting, setStarting] = useState<{ customer: string; job: string; item: string; refusal: string; bad?: string } | null>(null);
+  const startingNow = useRef(starting);
+  startingNow.current = starting; // the form as it stands when the server answers
   // UI step 3: what changed between two versions, as the server's compare answers it (or its refusal), while shown.
   const [changed, setChanged] = useState<{ from: string; to: string; text: string } | null>(null);
   // A part opened up into steps (V1 item 5): the server builds them; a click on a step rolls the part back to it.
@@ -713,6 +715,13 @@ export function useApp() {
     const refuse = (refusal: string, bad?: string) => setStarting((now) => (now ? { ...now, refusal, bad } : now));
     const empty = (["customer", "job", "item"] as const).filter((k) => !s[k].trim()).map((k) => k[0]!.toUpperCase() + k.slice(1));
     if (empty.length) { refuse(`${FILL_IN}${empty.length === 1 ? empty[0] : `${empty.slice(0, -1).join(", ")} and ${empty[empty.length - 1]}`}`); return; }
+    // Let go of while the server was asked, the design is not wanted any more; with other names in the form, not this one (step S3).
+    const overtaken = () => {
+      const now = startingNow.current;
+      if (now && (["customer", "job", "item"] as const).every((k) => now[k].trim() === s[k].trim())) return false;
+      refuse("The names changed while they were checked. Press Start drawing again.");
+      return true;
+    };
     let ok: Design;
     try {
       ok = checkDesign({ schema: SCHEMA, customer: s.customer.trim(), job: s.job.trim(), item: s.item.trim(), version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [] }) as Design;
@@ -727,8 +736,9 @@ export function useApp() {
       const r = await fetch(`/api/versions?${q}`);
       if (!r.ok) throw new Error("no answer");
       const had = (await r.json()) as { said: string };
+      if (overtaken()) return;
       if (had.said) { refuse(had.said); return; }
-    } catch { refuse("The app could not check with its server which versions this item already has. Try again."); return; }
+    } catch { if (!overtaken()) refuse("The app could not check with its server which versions this item already has. Try again."); return; }
     if (!mayLeave()) return;
     firstPlate.current = true;
     addDesign({ name: `${ok.customer}: ${ok.item} ${ok.version} (new, not saved)`, design: ok, fresh: true });
