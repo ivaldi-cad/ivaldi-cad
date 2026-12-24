@@ -3,11 +3,14 @@
 //     end cuts as planes). Exact for steel and wood. A sheet is its whole
 //     outline here, holes and corner radii left in, so a check that uses
 //     pieces can only see a sheet as larger than it is, never smaller.
+//     A bent sheet is folded: its flat, bends and legs (core sheet.ts), seen up
+//     to 0.0001 in smaller outside a bend and 0.01 in beside a corner relief.
 //   mesh: triangles for the screen; sheets with their holes, notches and radii.
 import { sectionRects, stock } from "@gerarden-cad/core/stock";
-import { type Face as PartFace, type LinearPart, type Part, type SheetPart } from "@gerarden-cad/core/part";
-import { boxPoly, clipAll, place, plane, planesOf, type Plane, type Poly } from "./convex.ts";
-import { sheetLoops, triangulate } from "./outline.ts";
+import { cross, type Face as PartFace, type LinearPart, type Part, type Placement, type SheetPart, type Vec3 } from "@gerarden-cad/core/part";
+import { foldedSteel } from "@gerarden-cad/core/sheet";
+import { boxPoly, clipAll, dot, place, plane, planesOf, sub, type Plane, type Poly } from "./convex.ts";
+import { sheetLoops, triangulate, type P2 } from "./outline.ts";
 
 export type Solid = Exclude<Part, { shape: "item" }>;
 export interface Piece { poly: Poly; planes: Plane[] }
@@ -92,9 +95,26 @@ export function endPlanes(p: LinearPart): Plane[] {
   return out;
 }
 
-/** A shaped sheet (an outline, or a strip formed to one) as triangular prisms: its exact shape, each piece convex. */
-function sheetPrisms(p: SheetPart, t: number): Piece[] {
-  const { outer, holes } = sheetLoops(p.formed ? { ...p, outline: p.formed.outline } : p);
+/** A convex face swept along a vector square to it, as one piece placed in the world. The face may wind either way. */
+function prism(face: readonly Vec3[], along: Vec3, at: Placement): Piece {
+  const length = Math.hypot(...along), u: Vec3 = [along[0] / length, along[1] / length, along[2] / length];
+  // Counter-clockwise seen from the far end: its area then points the way it is swept.
+  const base = face.reduce((sum, p, i) => sum + dot(cross(p, face[(i + 1) % face.length]!), u), 0) > 0 ? face : [...face].reverse();
+  const far = base.map((p): Vec3 => [p[0] + along[0], p[1] + along[1], p[2] + along[2]]);
+  const poly: Poly = { faces: [
+    { n: [-u[0], -u[1], -u[2]], pts: [base[0]!, ...base.slice(1).reverse()] },
+    { n: u, pts: far },
+    ...base.map((a, i) => {
+      const j = (i + 1) % base.length, n = cross(sub(base[j]!, a), u), l = Math.hypot(...n);
+      return { n: [n[0] / l, n[1] / l, n[2] / l] as Vec3, pts: [a, base[j]!, far[j]!, far[i]!] };
+    }),
+  ] };
+  const w = place(poly, at);
+  return { poly: w, planes: planesOf(w) };
+}
+
+/** An outline less its holes, t thick, as triangular prisms: its exact shape, each piece convex. */
+function triPrisms(outer: readonly P2[], holes: readonly (readonly P2[])[], t: number, at: Placement): Piece[] {
   const flat = [...outer, ...holes.flat()];
   const tris = triangulate(outer, holes);
   const out: Piece[] = [];
@@ -102,27 +122,21 @@ function sheetPrisms(p: SheetPart, t: number): Piece[] {
     const [a, b, c] = [flat[tris[i]!]!, flat[tris[i + 1]!]!, flat[tris[i + 2]!]!];
     // Skip slivers: three points in a line hold no steel.
     if (Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) < 1e-12) continue;
-    const P = (q: readonly number[], z: number) => [q[0]!, q[1]!, z] as [number, number, number];
-    const side = (u: readonly number[], v: readonly number[]) => {
-      const n: [number, number, number] = [v[1]! - u[1]!, -(v[0]! - u[0]!), 0];
-      const l = Math.hypot(n[0], n[1]);
-      return { n: [n[0] / l, n[1] / l, 0] as [number, number, number], pts: [P(u, 0), P(v, 0), P(v, t), P(u, t)] };
-    };
-    const poly: Poly = { faces: [
-      { n: [0, 0, -1], pts: [P(a, 0), P(c, 0), P(b, 0)] },
-      { n: [0, 0, 1], pts: [P(a, t), P(b, t), P(c, t)] },
-      side(a, b), side(b, c), side(c, a),
-    ] };
-    const w = place(poly, p.place);
-    out.push({ poly: w, planes: planesOf(w) });
+    out.push(prism([[a[0], a[1], 0], [b[0], b[1], 0], [c[0], c[1], 0]], [0, 0, t], at));
   }
   return out;
 }
 
 export function pieces(p: Solid): Piece[] {
+  if (p.shape === "sheet" && p.sheetMetal) {
+    const { geom } = p.sheetMetal, steel = foldedSteel(geom);
+    return [...triPrisms(steel.flat, [], geom.row.t, p.place), ...steel.prisms.map((x) => prism(x.face, x.along, p.place))];
+  }
+  // A shaped sheet: an outline, or a strip formed to one.
   if (p.shape === "sheet" && (p.outline || p.formed)) {
     const s = stock(p.stock);
-    return sheetPrisms(p, p.formed ? p.formed.depth : s.kind === "sheet" ? s.t : NaN);
+    const { outer, holes } = sheetLoops(p.formed ? { ...p, outline: p.formed.outline } : p);
+    return triPrisms(outer, holes, p.formed ? p.formed.depth : s.kind === "sheet" ? s.t : NaN, p.place);
   }
   const cuts = p.shape === "linear" ? endPlanes(p) : [];
   return localBoxes(p)
