@@ -35,3 +35,14 @@ test("Part of E16: template settings, precedent size and move coordinates check 
     assert.equal(r.exit, 2);
   }
 });
+
+test("Part of E16: a bought part's place, turn and weight take the same rule", async () => {
+  const file = path.join(data, "Bought v1.json");
+  const part = { kind: "bought", name: "Caster", file: { name: "caster.step", sha256: "0".repeat(64) } };
+  fs.writeFileSync(file, JSON.stringify({ ...readDesign(await blank("Bought")), item: "Bought", drawn: [part] }));
+  for (const [key, typed] of [["at", "12.12345,0,0"], ["turn", "12.12345,0,0"], ["weight", "12.12345"]]) {
+    const r = await run(["bought", file, "change", "Caster", `${key}=${typed}`, ...who]);
+    assert.match(r.text, new RegExp(`${key}=12.12345 has too many decimal places. Type at most four`));
+    assert.equal(r.exit, 2);
+  }
+});

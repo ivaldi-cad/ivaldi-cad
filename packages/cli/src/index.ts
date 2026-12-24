@@ -9,7 +9,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, parseInches, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
+  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, typedInches, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -397,6 +397,11 @@ export function nextVersion(v: string): string {
   return `${m[1]}${Number(m[2]) + 1}${m[3]}`;
 }
 
+/** A typed length by the one rule (typedSize); the words for what is no length at all are the caller's. */
+function typedLength(text: string, label: string, not: string): number {
+  try { return typedInches(text, label); } catch (e) { throw e instanceof PrecisionRefusal ? e : new Refusal(not); }
+}
+
 /** name=value pairs, read the way the template's parameter list says. */
 function readParams(t: TemplateInfo, pairs: string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -409,7 +414,7 @@ function readParams(t: TemplateInfo, pairs: string[]): Record<string, unknown> {
     if (!p) throw new Refusal(`The ${t.title.toLowerCase()} has no setting called "${name}". Its settings: ${t.params.map((x) => x.name).join(", ")}. See "ivaldi templates ${t.id}".`);
     if (name in out) throw new Refusal(`"${name}" is given twice; give it once.`);
     if (p.kind === "inches") {
-      try { out[name] = parseInches(raw); } catch { throw new Refusal(`"${name}" must be a length in inches, like 24, 24-1/2 or 24.5, not "${raw}".`); }
+      out[name] = typedLength(raw, `${name}=`, `"${name}" must be a length in inches, like 24, 24-1/2 or 24.5, not "${raw}".`);
     } else if (p.kind === "count") {
       if (!/^\d+$/.test(raw)) throw new Refusal(`"${name}" must be a whole number, not "${raw}".`);
       out[name] = Number(raw);
@@ -1061,9 +1066,7 @@ async function precedents(a: Args): Promise<Answer> {
   const text = (a.opt["--text"] ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   if (a.opt["--size"] !== undefined && a.opt["--near"] !== undefined) throw new Refusal(`Give either --size or --near, not both: --near already ranks by the design's overall size.`);
   let size: number | undefined;
-  if (a.opt["--size"] !== undefined) {
-    try { size = parseInches(a.opt["--size"]); } catch { throw new Refusal(`--size must be a length in inches, like 82 or 82-1/2, not "${a.opt["--size"]}".`); }
-  }
+  if (a.opt["--size"] !== undefined) size = typedLength(a.opt["--size"], "--size ", `--size must be a length in inches, like 82 or 82-1/2, not "${a.opt["--size"]}".`);
   let near: { file: string; design: Design; overall: NonNullable<ReturnType<typeof overallOf>> } | undefined;
   if (a.opt["--near"] !== undefined) {
     const design = readDesign(a.opt["--near"]);
@@ -1234,9 +1237,7 @@ function readMove(raw: string | undefined): [number, number, number] {
   if (raw === undefined) throw new Refusal(`Say where to move it: --move x,y,z in inches (for example 0,1,0 moves it 1" along Y, away from the front).`);
   const bits = raw.split(",").map((x) => x.trim());
   if (bits.length !== 3 || bits.some((x) => x === "")) throw new Refusal(`--move takes three lengths, x,y,z in inches (for example 0,1,0 or 0,0,-1/8), not "${raw}".`);
-  const m = bits.map((x) => {
-    try { return parseInches(x); } catch { throw new Refusal(`--move takes three lengths, x,y,z in inches (for example 0,1,0 or 0,0,-1/8); "${x}" is not a length.`); }
-  }) as [number, number, number];
+  const m = bits.map((x) => typedLength(x, "--move ", `--move takes three lengths, x,y,z in inches (for example 0,1,0 or 0,0,-1/8); "${x}" is not a length.`)) as [number, number, number];
   if (m.every((x) => x === 0)) throw new Refusal(`--move ${raw} moves nothing. Give how far to move the part along X, Y and Z.`);
   return m;
 }
