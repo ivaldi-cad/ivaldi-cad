@@ -118,6 +118,7 @@ export const TOOLS: Tool[] = [
   { id: "undo", name: "Undo", key: "Ctrl+Z", icon: "undo", group: "Design", line: "Takes back the last change." },
   { id: "redo", name: "Redo", key: "Ctrl+Y", icon: "redo", group: "Design", line: "Puts back what Undo took." },
   { id: "job", name: "Whole job", icon: "whole", group: "Design", line: "Shows the model, the checks, the drawings, the laser files and the cut list side by side.", run: (c, s) => { finish(c, s); s.setJob(!s.job); }, on: (_, s) => s.job },
+  { id: "typed", name: "Type a command", key: "/", icon: "find", group: "Design", line: "Does a tool and its sizes from one typed line." },
   { id: "ai", name: "Ask AI", icon: "ai", group: "Design", line: "A place kept for asking an AI." },
 
   { id: "edit", name: "Edit", icon: "edit", group: "Design", line: "Opens a step again, with its sizes.", run: (c, s) => edit(c, s, pickedStep(c, s)!.name), held: onStep },

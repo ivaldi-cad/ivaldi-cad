@@ -10,6 +10,8 @@ export function readSize(text: string): number | null {
   // 4-1/2 is four and a half here, as on every drawing; a formula would ask whether a half is taken off.
   try { const n = evalFormula(text.replace(/\s*(?:in\.?|inch|inches)$/i, "").replace(/(\d)-(\d+\/\d+)/g, "$1 $2"), {}); return Number.isFinite(n) ? n : null; } catch { return null; }
 }
+/** What is said of a size that cannot be read. */
+export const notSize = (text: string | undefined, more = ""): string => `"${text ?? ""}" is not a size here. Write 4, 4.5, 4-1/2, 3/8 or 11 ga${more}.`; // CAD: examples of how a size is written
 /** A size that reads back as itself: a fraction to the sixteenth, or its decimal when it is off them. */
 export const showSize = (n: number): string => (isSixteenth(n) ? fraction(n) : decimal(n));
 /** A thickness: by its gauge when it is one. */

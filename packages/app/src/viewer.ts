@@ -24,6 +24,7 @@ export interface Shown { mesh: Mesh; look: Look; assembly: string; /** For the e
 export interface FaceHit { id: string; point: Vec3; normal: Vec3; box: Box }
 /** Two clicks this close in time (ms) are a double-click: about the usual system setting (Windows' default is 500). */
 const DOUBLE_CLICK_MS = 500;
+const PICKED = { hex: 0x0ba0cc, of: 0.5 }; // CAD: the approved page's own tint of what is picked, so the steel still shows through
 const LEAST_CLEAR = 1 / 3; // CAD: the share of the view a piece is framed in when windows cover the rest
 const NOTCH = 120; // CAD: one notch of a mouse wheel, as every browser counts it
 const SLIDE_MS = 300; // CAD: a touch pad's slide sends its next step sooner than this, in milliseconds
@@ -328,6 +329,7 @@ export class Viewer {
 
   /** cameraKey() as view() or fit() left it (null before the first framing). */
   private framedAt: string | null = null;
+  private straight = false;
 
   private resize(): void {
     const w = this.el.clientWidth, h = this.el.clientHeight;
@@ -462,7 +464,8 @@ export class Viewer {
     if (this.selected && !this.meshes.has(this.selected)) this.selected = null;
     this.quick(this.quickOn); // also paints
     // A view framed on nothing (a design from scratch) frames the first parts drawn.
-    if (!keepView || wasEmpty) this.view("iso");
+    // A page looked straight at (the new screen's sketch, step S3) stays as it is.
+    if (!keepView || (wasEmpty && !this.straight)) this.view("iso");
     // Make the quick view's light and materials while nothing else is going on, so the switch itself is quick.
     delete this.el.dataset.quickReady;
     if (typeof requestIdleCallback === "function") requestIdleCallback(() => this.prepare(), { timeout: 1000 });
@@ -617,6 +620,7 @@ export class Viewer {
     this.camera.lookAt(c);
     this.controls.update();
     this.el.dataset.far = this.camera.position.distanceTo(c).toFixed(3);
+    this.straight = !!only && v !== "iso";
     this.framedAt = only ? null : this.cameraKey(); // a page looked at stays as it is when a panel or the window changes
   }
 
@@ -881,8 +885,8 @@ export class Viewer {
     for (const [id, m] of this.meshes) for (const mat of [m.userData.work, m.userData.quick] as (THREE.MeshStandardMaterial | undefined)[]) {
       if (!mat) continue;
       const on = id === this.selected ? 0.9 : this.hovered.has(id) ? 0.6 : id === this.pre ? 0.35 : 0;
-      mat.emissive.setHex(on ? 0x1f7fd0 : 0x000000);
-      mat.emissiveIntensity = on;
+      mat.emissive.setHex(!on ? 0x000000 : this.page ? PICKED.hex : 0x1f7fd0);
+      mat.emissiveIntensity = this.page ? on * PICKED.of : on;
       // While a list line is pointed at, every other part turns to glass; so does everything outside show-only in X-ray.
       const ghost = (this.hovered.size > 0 && !this.hovered.has(id)) || (this.xray && !!this.only && m.userData.assembly !== this.only);
       mat.transparent = ghost;

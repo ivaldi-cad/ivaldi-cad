@@ -17,11 +17,12 @@ const STATES: Record<Check["state"], [string, string]> = { PASS: ["pass", "\u271
 /** The shop rules in a word for the bar: how many fail, or how many pass. */
 export function ruleTally(c: Ctx): { state: string; text: string } | null {
   const rows = rowsOf(c, true), bad = rows.filter(failed).length;
-  return !rows.length ? null : bad ? { state: "fail", text: `\u2717 ${bad} fail` } : { state: "pass", text: `\u2713 ${rows.filter((r) => r.state === "PASS").length}` };
+  const pass = rows.filter((r) => r.state === "PASS").length;
+  return bad ? { state: "fail", text: `\u2717 ${bad} fail` } : pass ? { state: "pass", text: `\u2713 ${pass}` } : null;
 }
 const tallyLine = (rows: Check[]) => {
   const n = (state: Check["state"]) => rows.filter((r) => r.state === state).length;
-  return <p class="tally"><span class="st pass">{"\u2713"} {n("PASS")} pass</span>{rows.some(failed) && <span class="st fail">{"\u2717"} {rows.filter(failed).length} fail</span>}{n("N/A") > 0 && <span class="st">{"\u25CB"} {n("N/A")} do not apply</span>}</p>;
+  return <p class="tally">{n("PASS") > 0 && <span class="st pass">{"\u2713"} {n("PASS")} pass</span>}{rows.some(failed) && <span class="st fail">{"\u2717"} {rows.filter(failed).length} fail</span>}{n("N/A") > 0 && <span class="st">{"\u25CB"} {n("N/A")} do not apply</span>}</p>;
 };
 /** Point at a row and the parts it names light up in the view. */
 const lights = (c: Ctx, ids: string[]) => ({ onMouseEnter: () => c.hover(ids), onMouseLeave: () => c.hover([]), onFocus: () => c.hover(ids), onBlur: () => c.hover([]) });
@@ -36,9 +37,9 @@ function Rows({ c, rules, only }: { c: Ctx; rules: boolean; only?: Check[] }) {
       </li>))}</ul>
   );
 }
-export function Rules({ c }: { c: Ctx }) {
+export function Rules({ c, plain }: { c: Ctx; plain?: boolean }) {
   const rows = rowsOf(c, true);
-  return rows.length ? <>{tallyLine(rows)}<Rows c={c} rules /></> : <p>No shop rule covers this design yet.</p>;
+  return rows.length ? <>{!plain && tallyLine(rows)}<Rows c={c} rules /></> : <p>No shop rule covers this design yet.</p>;
 }
 export function Checks({ c }: { c: Ctx }) {
   const rows = rowsOf(c, false);

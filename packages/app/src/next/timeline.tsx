@@ -5,12 +5,14 @@ import { shownName } from "@gerarden-cad/core/catalogue";
 import { drawnInches } from "../boxes.tsx";
 import { isReplayStep, solidResult } from "../solids/solids.tsx";
 import type { Ctx } from "../state.tsx";
-import { edit, finish, nameOf, oneHole, rollTo, stop } from "./draw.ts";
+import { says } from "./bar.tsx";
+import { edit, finish, madeOf, nameOf, oneHole, rollTo, stop } from "./draw.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { drag } from "./panes.tsx";
 import type { Screen } from "./screen.ts";
 import { sketchWords } from "./shapes.ts";
 import { showSize, showThick } from "./size.ts";
+import { pressTool, tool } from "./tools.ts";
 
 const ICONS: Partial<Record<DrawnStep["kind"], IconName>> = { sketch: "plane", plate: "plate", member: "member", extrude: "extrude", revolve: "revolve", hole: "hole", fillet: "fillet", chamfer: "chamfer", shell: "shell", combine: "combine", flange: "bend" };
 
@@ -44,6 +46,9 @@ const SAYS: Record<string, string> = { broken: "\u2717 broken", off: "off", wait
 export function Timeline({ c, s }: { c: Ctx; s: Screen }) {
   const steps = c.drawn as DrawnStep[], template = c.template && c.template !== "blank@1" ? shownName(c.template, c.params) : null, states = statesOf(c), at = c.rolled ?? steps.length;
   const hand = c.preview?.name ?? (s.doing?.kind === "sketch" ? s.doing.name : s.step), made = c.selected && !s.step ? nameOf(c, c.selected) : null;
+  // The step being made stands lit where it will go, before it is one of the design's.
+  const making = c.preview && !steps.some((d) => d.name === c.preview!.name) ? c.preview : null, goes = making ? madeOf(c, making as never).next.findIndex((d) => d.name === making.name) : -1;
+  const coming = making && <span key="coming" class="step on" data-making={making.name}><Icon name={ICONS[making.kind] ?? "part"} /><b>{making.name}</b><span class="mono">{stepSize(c, making)}</span></span>;
   const press = (d: DrawnStep) => {
     finish(c, s); stop(c, s);
     const part = "into" in d && d.into ? d.into : d.name;
@@ -73,14 +78,15 @@ export function Timeline({ c, s }: { c: Ctx; s: Screen }) {
         {template && <span class="step" key="template"><Icon name="library" /><b>{template}</b><span class="mono">template</span></span>}
         {steps.flatMap((d, i) => {
           const { state, why, later } = states[i]!;
-          return [i === at && marker, <button key={d.name} class={`step ${state}${later ? " later" : ""}${hand === d.name ? " on" : made === d.name ? " made" : ""}`} data-step={d.name} data-state={state} aria-pressed={hand === d.name} title={why || undefined} aria-busy={state === "pending" || undefined}
+          return [i === goes && coming, i === at && marker, <button key={d.name} class={`step ${state}${later ? " later" : ""}${hand === d.name ? " on" : made === d.name ? " made" : ""}`} data-step={d.name} data-state={state} aria-pressed={hand === d.name} title={why || undefined} aria-busy={state === "pending" || undefined}
             onClick={() => press(d)} onDblClick={() => edit(c, s, d.name)} onContextMenu={(e) => { e.preventDefault(); menu(d, e.clientX, e.clientY); }}
             onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); menu(d, r.left, r.top); } }}>
             <Icon name={ICONS[d.kind] ?? "part"} /><b>{d.name}</b><span class="mono">{SAYS[state] ?? (hand === d.name && s.doing?.kind === "sketch" && s.doing.shape ? "drawing" : stepSize(c, d))}</span></button>];
         })}
-        {at === steps.length && marker}
+        {goes === steps.length && coming}{at === steps.length && marker}
         {!template && !steps.length && <span class="void">Each step you make lands here, by name and size.</span>}
       </div>
+      <button class="prompt" data-tool="typed" title={says(tool("typed"))} onClick={() => pressTool(tool("typed"), c, s)}>Type a command <small>later</small></button>
     </footer>
   );
 }

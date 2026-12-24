@@ -20,13 +20,15 @@ import type { OldPlace } from "./switch.ts";
 export type Pull = DrawnExtrude | DrawnHoleStep;
 /** Where a sketch goes: its plane, its zero, and whether out is toward whoever looks at that plane. */
 export interface On { plane: SketchPlane; at: P3; toward?: boolean | undefined }
-/** way: which way across and up each one is shown from zero, so that together they stand before the piece. */
-export const PLANES: { name: string; on: On; way: P2 }[] = [
-  { name: "Ground", on: { plane: "top", at: [0, 0, 0], toward: true }, way: [1, -1] }, { name: "Front", on: { plane: "front", at: [0, 0, 0], toward: true }, way: [1, 1] }, { name: "Right", on: { plane: "side", at: [0, 0, 0], toward: true }, way: [-1, 1] },
+export const PLANES: { name: string; on: On }[] = [
+  { name: "Ground", on: { plane: "top", at: [0, 0, 0], toward: true } }, { name: "Front", on: { plane: "front", at: [0, 0, 0], toward: true } }, { name: "Right", on: { plane: "side", at: [0, 0, 0], toward: true } },
 ];
 const PAGE = { least: 6, share: 0.8 }; // CAD: a plane is shown at least 6 inches wide, or most of the piece's longest side
 /** How wide the planes to draw on are shown, in inches. */
 export function planeSpan(c: Ctx): number { const b = c.viewer.current?.bounds(); return Math.max(PAGE.least, ...(b ? [0, 1, 2].map((i) => (b[2 * i + 1]! - b[2 * i]!) * PAGE.share) : [])); }
+
+/** Which way the corner view stands from zero, along X and Y: the three planes reach that way, so they stand before the piece. */
+export const nearer = (c: Ctx) => (c.model?.side === "front" ? -1 : 1);
 
 export const steps = (c: Ctx) => c.drawn as DrawnStep[];
 export const sketchOf = (c: Ctx, name: string) => c.sketches.find((k) => k.name === name);
@@ -57,14 +59,15 @@ const refusal = (a: Exclude<Awaited<ReturnType<typeof solve>>, string>) => `That
 export async function change(c: Ctx, s: Screen, was: DrawnSketch, now: DrawnSketch): Promise<void> {
   const ask = ++s.asked.current;
   if (s.good.current?.name !== was.name) s.good.current = was;
-  swap(c, was.name, now);
+  if (now !== was) swap(c, was.name, now);
   const a = await solve(now);
   if (ask !== s.asked.current) return;
   const bad = typeof a === "string" ? a : a.status !== "solved" ? refusal(a) : "";
   if (bad || typeof a === "string") { swap(c, was.name, s.good.current); s.say(bad, true); return; }
   s.good.current = a.sketch;
   s.say(null);
-  swap(c, was.name, a.sketch);
+  // The same answer is not written again: the modeller asks about a design once, and would not know the copy as its own.
+  if (JSON.stringify(a.sketch) !== JSON.stringify(now)) swap(c, was.name, a.sketch);
   s.setDoing((d) => (d?.kind === "sketch" && d.name === was.name ? { ...d, dof: a.dof, loose: a.loose } : d));
 }
 /** A change that a rule of the sketch itself refuses says so, and changes nothing. */
@@ -126,8 +129,8 @@ export function drawWith(c: Ctx, s: Screen, shape: Shape | null): void {
   if (face) return onFace(c, s, face, shape);
   if (!c.solids.length && shape) return startSketch(c, s, PLANES[0]!.on, shape);
   s.setDoing({ kind: "plane", shape });
-  const w = planeSpan(c), b = c.viewer.current?.bounds() ?? [0, 0, 0, 0, 0, 0];
-  c.viewer.current?.view("iso", [Math.min(0, b[0]!), Math.max(w, b[1]!), Math.min(-w, b[2]!), Math.max(0, b[3]!), Math.min(0, b[4]!), Math.max(w, b[5]!)]); // CAD: a box is x0 x1 y0 y1 z0 z1
+  const w = planeSpan(c), n = nearer(c) * w, b = c.viewer.current?.bounds() ?? [0, 0, 0, 0, 0, 0];
+  c.viewer.current?.view("iso", [Math.min(0, n, b[0]!), Math.max(0, n, b[1]!), Math.min(0, n, b[2]!), Math.max(0, n, b[3]!), Math.min(0, b[4]!), Math.max(w, b[5]!)]); // CAD: a box is x0 x1 y0 y1 z0 z1
   askFace(c, (f) => onFace(c, s, f, shape));
 }
 export function onFace(c: Ctx, s: Screen, f: FaceHit, shape: Shape | null): void {

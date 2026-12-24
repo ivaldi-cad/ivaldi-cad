@@ -16,7 +16,7 @@ export const says = (t: Tool, m = mark(t)) => `${t.name}${t.key ? ` (${t.key.spl
 
 function ToolButton({ id, c, s }: { id: string; c: Ctx; s: Screen }) {
   const t = tool(id), m = mark(t), on = t.on?.(c, s);
-  const tally = id === "rules" ? ruleTally(c) : null;
+  const tally = id === "rules" ? ruleTally(c) ?? (c.solids.length ? null : { state: "", text: "\u25CB no rules" }) : null;
   return (
     <button class={`tool${on ? " on" : ""}${m ? ` ${m === "later" ? "soon" : "old"}` : ""}`} data-tool={id} aria-pressed={t.on && !!on} title={says(t)} onClick={() => pressTool(t, c, s)}>
       {tally ? <span class="two"><Icon name={t.icon} /><span class={`st ${tally.state}`}>{tally.text}</span></span> : <Icon name={t.icon} />}
@@ -36,7 +36,7 @@ function End({ id, c, s, menu, children }: { id: string; c: Ctx; s: Screen; menu
 }
 
 export function Bar({ c, s }: { c: Ctx; s: Screen }) {
-  const { kept, job } = s, sketch = s.doing?.kind === "sketch" ? s.doing : null, name = c.design.item ? `${c.design.item} ${c.design.version ?? ""}`.trim() : "No design open";
+  const { kept, job } = s, sketch = s.doing?.kind === "sketch" ? s.doing : null, name = c.design.item ? `${c.design.item} ${c.firstSave ? "" : c.design.version ?? ""}`.trim() : "No design open";
   return (
     <header class="ui bar">
       <h1 class="sr">Ivaldi CAD</h1>

@@ -11,9 +11,10 @@ import { along, at3, pixel, type Lens, type P2, type P3 } from "./page.ts";
 import { drag } from "./panes.tsx";
 import type { Screen } from "./screen.ts";
 import { outlines } from "./shapes.ts";
-import { readSize, showSize, showThick } from "./size.ts";
+import { notSize, readSize, showSize, showThick } from "./size.ts";
 
 const STEM = 72, HEAD = 10, BESIDE = 48, OVER = 28; // CAD: pixels: how long the arrow is, how wide its head, how far right of its size the choices stand, and how far past the arrow the size does
+const GAUGE_HINT = "or a gauge, such as 11 ga"; // CAD: an example of how a thickness is written
 const LEAST = 1 / 16; // CAD: the thinnest a dragged arrow leaves, in inches
 const WAYS = [["new", "New part"], ["join", "Join"], ["cut", "Cut"]] as const;
 const other = { toward: "away", away: "toward", both: "both" } as const;
@@ -33,16 +34,14 @@ export function toolWords(c: Ctx): { text: string; bad?: boolean } | null {
 /** Keeps the step or lets go of it. Enter before the modeller has answered is kept until it does. */
 function useKeep(c: Ctx, s: Screen, step: Pull) {
   const [want, setWant] = useState(false), made = madeOf(c, step);
-  const home = () => c.host.current?.querySelector("canvas")?.focus({ preventScroll: true });
   useEffect(() => {
     if (!want) return;
     if (made.wrong) return setWant(false);
     if (!made.ok) return;
     c.acceptSolid(made.next as Drawn[]);
     c.setPreview(null); c.setSelected(null); s.setDoing(null); s.say(null);
-    home();
   });
-  return { want, made, keep: () => setWant(true), wait: () => setWant(false), drop: () => { stop(c, s); home(); } };
+  return { want, made, keep: () => setWant(true), wait: () => setWant(false), drop: () => stop(c, s) };
 }
 const OkNo = ({ held, busy, keep, drop }: { held: boolean; busy: boolean; keep: () => void; drop: () => void }) => <>
   <button class="go ok" aria-label="Keep it" title="Keep it (Enter)" aria-busy={busy} disabled={held} onClick={keep}><Icon name="finish" /></button><button class="no" aria-label="Let it go" title="Let it go (Esc)" onClick={drop}><Icon name="close" /></button></>;
@@ -83,12 +82,12 @@ function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
     <svg class="over pull" aria-hidden="true"><path class="stem-case" d={path([a, top])} /><path class="stem" d={path([a, top])} /><circle cx={a[0]} cy={a[1]} r={HEAD - 2} />
       <path class="head" d={path([end(STEM + HEAD), [top[0] - u[1] * HEAD, top[1] + u[0] * HEAD], [top[0] + u[1] * HEAD, top[1] - u[0] * HEAD]], true)} /><path class="hold" d={path([a, end(STEM + HEAD)])} onPointerDown={pull} /></svg>
     <div class="floats" role="group" aria-label="Extrude">
-      <At p={size}><Size label={op === "cut" ? "Deep" : "Thick"} value={showThick(step.distance)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(`"${text}" is not a size here. Write 1, 1-1/2, 3/8 or 11 ga.`, true) : keep())} /></At>
+      <At p={size}><Size label={op === "cut" ? "Deep" : "Thick"} value={showThick(step.distance)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(notSize(text), true) : keep())} /></At>
       <At p={[size[0] + BESIDE, size[1]]} class="opts">
         <span class="switch" role="group" aria-label="What it makes">{WAYS.map(([v, l]) => <button aria-pressed={op === v} disabled={v !== "new" && !rest.length} title={v !== "new" && !rest.length ? "There is no other solid yet" : undefined} onClick={() => pickOp(v)}>{l}</button>)}</span>
         {op !== "new" && rest.length > 1 && <select aria-label="Part" value={step.into} onChange={(e) => { wait(); c.setPreview({ ...step, into: e.currentTarget.value }); }}>{rest.map((name) => <option>{name}</option>)}</select>}
         <OkNo held={bad || !!made.wrong} busy={want} keep={keep} drop={drop} />
-        <span class="hint">or a gauge, such as 11 ga</span>
+        <span class="hint">{GAUGE_HINT}</span>
       </At>
     </div>
   </>;
@@ -106,7 +105,7 @@ function HoleBox({ c, s, lens, step }: { c: Ctx; s: Screen; lens: Lens; step: Dr
     if (n === null || (f === "d" && (n as number) <= 0)) return;
     if (f === "deep") { if (n !== "through" && flatOut) return s.say("From this side a hole can only go all the way. Drill it from the other side to stop it part way.", true); c.setPreview({ ...step, depth: n }); } else moveHole(c, h, f === "x" ? [n as number, at[1]] : f === "y" ? [at[0], n as number] : at, f === "d" ? n as number : d);
   };
-  const done = () => (why ? s.say(`"${text[why]}" is not a size here. Write 1, 1-1/2 or 3/8${why === "deep" ? ", or through" : ""}.`, true) : keep());
+  const done = () => (why ? s.say(notSize(text[why], why === "deep" ? ", or through" : ""), true) : keep());
   const X = ruled(px, [0, 0], [at[0], 0], [0, at[1] < 0 ? 1 : -1]), Y = ruled(px, [0, 0], [0, at[1]], [at[0] < 0 ? 1 : -1, 0]), D = round(px, at, d / 2);
   return <>
     <svg class="over" aria-hidden="true"><path class="guide" d={`${path([px(at), px([at[0], 0])])}${path([px(at), px([0, at[1]])])}`} />{X.art}{Y.art}{D.art}</svg>
@@ -127,7 +126,7 @@ export function HoleSpot({ c, s }: { c: Ctx; s: Screen }) {
   const size = d === undefined ? HOLE : readSize(d), depth = deep === undefined ? "through" : readDeep(deep), bad = !size || size < 0 || !depth;
   useEffect(() => {
     if (!face) return;
-    if (bad) s.say(`"${!size || size < 0 ? d : deep}" is not a size here. Write 3/8 or 1/2.`, true);
+    if (bad) s.say(notSize(!size || size < 0 ? d : deep), true);
     if (bad || !drill(c, s, face, size, depth)) askSpot(c, s);
   }, [face]);
   const point = () => s.say("Point at a flat face to drill.");

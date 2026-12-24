@@ -26,7 +26,7 @@ export function Tree({ c, s }: { c: Ctx; s: Screen }) {
   const part = (p: Ctx["solids"][number]) => row(p.id, "where" in p && byHand(p) ? p.where : p.name, [p.id], () => { s.pick({}); c.setSelected(p.id); });
   const groups = [...new Set(solids.filter((p) => !byHand(p)).map((p) => p.assembly))];
   return (
-    <Pane s={s} id="tree" name="Parts" onClose={() => s.set({ tree: false })} sum={c.cut && solids.length > 0 && <span class="sum" title={`${weightText(c.cut.weightLb, c.cut.solids)}. A hidden part is still counted and weighed.`}><span class="mono">{weightText(c.cut.weightLb)}</span> total</span>}>
+    <Pane s={s} id="tree" name="Parts" onClose={() => s.set({ tree: false })} sum={c.cut && solids.length > 0 && <span class="sum" title={`${weightText(c.cut.weightLb, c.cut.solids)}. A hidden part is still counted and weighed.`}>{c.cut.solids.some((p) => p.weightLb === null) ? "not all weighed" : <><span class="mono">{weightText(c.cut.weightLb)}</span> total</>}</span>}>
       {solids.length ? <ul class="scroll">
         {solids.filter(byHand).map((p) => <li>{part(p)}</li>)}
         {groups.map((a) => {

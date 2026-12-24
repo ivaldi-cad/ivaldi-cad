@@ -2,6 +2,7 @@
 // before that was never saved is offered back where it is seen at once, not only in this panel.
 import { useState } from "preact/hooks";
 import { SaveBar } from "../params.tsx";
+import { draftKept } from "../rescue.ts";
 import type { Ctx } from "../state.tsx";
 import type { Screen } from "./screen.ts";
 import { pressTool, tool } from "./tools.ts";
@@ -37,7 +38,7 @@ export function Files({ c, s }: { c: Ctx; s: Screen }) {
 
 /** Work that was never saved, from before the app closed; and a save that was never answered. */
 export function Rescue({ c, s }: { c: Ctx; s: Screen }) {
-  const r = c.changes === 0 ? c.rescue : null, lost = c.draftCleanupError || (c.draftUnavailable ? "This browser cannot keep unsaved work right now. Save is the way to keep it." : "");
+  const r = c.changes === 0 ? c.rescue : null, lost = c.draftCleanupError || (c.draftUnavailable && !draftKept ? "This browser cannot keep unsaved work right now. Save is the way to keep it." : "");
   const old = <button onClick={() => s.go("old", { tab: "params" })}>See it in the old screen</button>;
   const says = c.unconfirmedSave ? <><p>The app did not hear whether the last save worked. Your changes are kept.</p><div class="btns">{old}</div></>
     : r?.kind === "verified" ? <><p>There are changes from before the app closed that were not saved.</p><div class="btns"><button class="go" onClick={c.restoreRescue}>Bring them back</button><button onClick={c.discardRescue}>Throw them away</button></div></>

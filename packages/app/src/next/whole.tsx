@@ -8,7 +8,7 @@ import { sheetLoops } from "@gerarden-cad/geom";
 import type { Ctx } from "../state.tsx";
 import { answerOf, UNREACHABLE } from "../words.ts";
 import { path } from "./marks.tsx";
-import { Checks, Cut, hasRules, Rules, ruleTally } from "./lists.tsx";
+import { Checks, Cut, Rules, ruleTally } from "./lists.tsx";
 import type { P2 } from "./page.ts";
 import type { Screen } from "./screen.ts";
 
@@ -39,11 +39,11 @@ export function Whole({ c, s }: { c: Ctx; s: Screen }) {
     setAsking(false);
   };
   const named = (kind: RegExp) => files?.files.filter((f) => kind.test(f)) ?? [];
-  const list = (kind: RegExp) => { const l = named(kind); return l.length > 0 && <><ul class="made">{l.map((f) => <li class="mono">{f}</li>)}</ul><p class="fine">In {files!.dir}</p></>; };
+  const list = (kind: RegExp) => { const l = named(kind); return l.length > 0 && <><ul class="names">{l.map((f) => <li class="mono">{f}</li>)}</ul><p class="fine">In {files!.dir}</p></>; };
   /** How the files are made: from a saved version, by name. Without one it says what is missing. */
   const offer = !files && <div class="offer">{!saved ? <p class="fine">{c.shopWhy}.</p> : !c.form.by.trim() ? <p class="fine">Type your name under Open and save first: it goes on the files.</p>
     : <button disabled={asking} onClick={() => void make()}>{asking ? "Making the files" : "Make the shop files"}</button>}{refusal && <p class="warn" role="alert">{refusal}</p>}</div>;
-  const tally = hasRules(c) ? ruleTally(c) : null;
+  const tally = ruleTally(c);
   return (
     <div class="whole" role="group" aria-label="Whole job">
       <Tile id="model" name="Model" note={c.solids.length ? "Pick a part to see its tools" : ""} />
@@ -57,7 +57,7 @@ export function Whole({ c, s }: { c: Ctx; s: Screen }) {
           <p class="fine">Drawings that follow the model on this page come later.</p></div>
       </Tile>
       <Tile id="cuts" name="Cut list" note={cut && c.solids.length ? weightText(cut.weightLb, cut.solids, false) : ""}><div class="scroll"><Cut c={c} /></div></Tile>
-      <Tile id="rules" name="Shop rules" note={tally && <span class={`st ${tally.state}`}>{tally.text}{tally.state === "pass" ? " pass" : ""}</span>}><div class="scroll"><Rules c={c} /><h3>Checks</h3><Checks c={c} /></div></Tile>
+      <Tile id="rules" name="Shop rules" note={tally && <span class={`st ${tally.state}`}>{tally.text}{tally.state === "pass" ? " pass" : ""}</span>}><div class="scroll"><Rules c={c} plain={!!tally} /><h3>Checks</h3><Checks c={c} /></div></Tile>
       <Tile id="strength" name="Strength" note="Comes later"><p class="fine">How a piece bends under a load. Nothing is worked out yet.</p></Tile>
     </div>
   );

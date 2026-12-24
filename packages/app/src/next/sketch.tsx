@@ -9,7 +9,7 @@ import { at3, onFlat, pixel, type Lens, type P2 } from "./page.ts";
 import { FAR } from "./panes.tsx";
 import type { Doing, Screen } from "./screen.ts";
 import { dims, groups, hangsWith, heldAt, outlines, whereIs, withPlace, withShape, withSize, type Dim } from "./shapes.ts";
-import { readSize } from "./size.ts";
+import { notSize, readSize } from "./size.ts";
 
 const CATCH = 10, LEVEL = 8, MARK = 8, NODE = 4.5, PAIR = [-96, 34] as const; // CAD: pixels: how near counts as on it, as level, the mark at zero and under the pointer, a corner's square, and where the start's boxes stand
 const GRID = { inches: [1, 6, 12, 48], least: 14, most: 120 }; // CAD: the page's squares in inches, the smallest that is at least 14 pixels wide, and never more lines than this
@@ -51,7 +51,7 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const size = (f: string) => (text[f] === undefined ? undefined : readSize(text[f]));
   const type = (f: string) => (t: string) => setText((now) => ({ ...now, [f]: t })), clear = (...fs: string[]) => setText((now) => Object.fromEntries(Object.entries(now).filter(([f]) => !fs.includes(f))));
   const wrong = (f: string, more = 0) => { const n = size(f); return n === null || (n !== undefined && more > 0 && n <= 0); };
-  const refuse = (f: string) => s.say(`"${text[f]}" is not a size here. Write 4, 4.5, 4-1/2 or 3/8.`, true);
+  const refuse = (f: string) => s.say(notSize(text[f]), true);
 
   /** The place under the pointer: on a point that is there, level or plumb with where the line began, or on the nearest sixteenth. */
   const point = (at: P2): { at: Place; p: P2 } => {
@@ -84,7 +84,7 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
       const now = withShape(k, shape!, from!, e.at, { w: text.w !== undefined, h: text.h !== undefined }), made = Object.keys(now.items).at(-1)!, it = now.items[made]!;
       setOn(made); setText({}); setTip(null);
       // A line goes on from where it ended, until it comes back to a place that was there.
-      setFrom("line" in it && typeof e.at !== "string" ? it.line[1] : null);
+      setFrom(shape === "line" && "line" in it && typeof e.at !== "string" ? it.line[1] : null);
       void change(c, s, k, now);
     });
   };

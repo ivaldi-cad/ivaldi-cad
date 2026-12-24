@@ -15,6 +15,7 @@ import { mark, pickedStep, PICKS, pressTool, tool } from "./tools.ts";
 const SIDES = [["Right", "Left"], ["Back", "Front"], ["Top", "Bottom"]] as const;
 /** The face's own side in the room's words; a leaning one is only a face. */
 const sideOf = (n: readonly number[]) => { const i = n.findIndex((x) => Math.abs(x) > SQUARE); return i < 0 ? "Face" : SIDES[i]![n[i]! > 0 ? 0 : 1]; };
+const DOT = 5; // CAD: the dot where the line leaves what is picked, in pixels
 const SQUARE = 0.99; // CAD: how nearly a face must look one way to be called by it
 
 /** The size that matters most for what is picked, and the step it is typed in. */
@@ -51,4 +52,4 @@ export function PickBar({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
     </div>
   </>;
 }
-const DOT = 5; // CAD: the dot where the line leaves what is picked, in pixels
+
