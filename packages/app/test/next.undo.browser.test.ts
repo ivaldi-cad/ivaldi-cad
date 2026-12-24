@@ -7,7 +7,7 @@ import path from "node:path";
 import { build } from "esbuild";
 import type { Page } from "playwright";
 import type { Ctx } from "../src/state.tsx";
-import { block, errors, frames, open, openFile, person, plate, size, use } from "./next.page.ts";
+import { block, done, drag, errors, frames, open, openDesign, openFile, person, plate, size, use } from "./next.page.ts";
 
 declare global { interface Window { app: Ctx } }
 const dir = path.resolve(import.meta.dirname, "../src");
@@ -116,20 +116,245 @@ test("E48: the modeller's answer arrives five seconds late after changing a size
     const send = window.fetch.bind(window);
     window.fetch = (url, o) => send(url, url === "/api/solids" ? { ...o, signal: undefined } : o);
   });
+  let ready = () => {};
+  const held = new Promise<void>((resolve) => { ready = resolve; });
   const late = p.waitForEvent("requestfinished", (r) => r.url().endsWith("/api/solids") && r.postDataJSON().design.drawn[1].distance === 4);
   await p.route("**/api/solids", async (r) => {
     if (r.request().postDataJSON().design.drawn[1].distance !== 4) return r.continue();
     const response = await r.fetch();
     assert.equal((await response.json()).solids[0].volume, 24);
+    ready();
     await new Promise((resolve) => setTimeout(resolve, 5000));
     await r.fulfill({ response });
   });
-  const asked = p.waitForRequest("**/api/solids");
   await p.evaluate(() => window.app.setDrawnDraft([window.app.drawn[0]!, { ...window.app.drawn[1], distance: 4 } as never]));
-  await asked;
+  await Promise.race([held, late.then(() => assert.fail("answer already delivered"))]);
   await key(p);
+  await p.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("ivaldi.rescue.") && JSON.parse(localStorage[k]).bytes === null));
+  assert.deepEqual(await stop(p), was);
+  const beforeAnswer = await p.evaluate(() => JSON.stringify(localStorage));
   await late;
   await frames(p);
+  assert.equal(await p.evaluate(() => JSON.stringify(localStorage)), beforeAnswer);
   assert.deepEqual(await stop(p), was);
   assert.equal(await p.locator('[role="alert"]').count(), 0);
+});
+
+test("A drag is one change. Picking and looking around leave redo alone. A new edit replaces it.", async (t) => {
+  const p = await page("Pull", block("Block", 6, 4, 1));
+  t.after(() => p.context().close());
+  const start = await stop(p);
+  await use(p, "files");
+  await step(p, "Block").dblclick();
+  const hold = (await p.locator(".over.pull .hold").boundingBox())!;
+  await drag(p, { x: hold.x + hold.width / 2, y: hold.y + hold.height / 2 }, 0, -40);
+  await key(p);
+  await p.locator(".nx .word", { hasText: /Finish or cancel/ }).waitFor();
+  await p.getByRole("button", { name: "Keep it" }).click();
+  await done(p, 2);
+  const pulled = await stop(p);
+  assert.notEqual(pulled.design, start.design);
+  await use(p, "undo");
+  assert.deepEqual(await stop(p), start);
+  await step(p, "Block").click();
+  await p.keyboard.press("Home");
+  await use(p, "cutlist");
+  assert.ok(await p.locator('[data-tool="undo"]').isDisabled());
+  await use(p, "redo");
+  assert.deepEqual(await stop(p), pulled);
+  await key(p);
+  await stop(p);
+  assert.ok(await p.evaluate(() => window.app.setMaterial("Block", "aluminum")));
+  assert.ok(await p.locator('[data-tool="redo"]').isDisabled());
+  await key(p);
+  assert.deepEqual(await stop(p), start);
+});
+
+test("Typing a hole size, keeping it and cancelling the next one leave exactly one change", async (t) => {
+  const p = await page("Drilled", [...block("Slab", 6, 4, 1),
+    { kind: "sketch", name: "Centre", plane: "top", at: [0, 0, 1], toward: true, points: { p1: [2, 2] },
+      items: { o1: { circle: "p1", d: 0.5 } }, locks: { k1: { fixed: "p1" }, k2: { size: "o1", value: 0.5 } } },
+    { kind: "hole", name: "Hole", sketch: "Centre", into: "Slab", depth: "through" }]);
+  t.after(() => p.context().close());
+  const start = await stop(p);
+  await step(p, "Hole").dblclick();
+  const field = size(p, "Size");
+  await field.focus();
+  await field.press("Control+a");
+  await p.keyboard.type("1.25");
+  await field.press("Enter");
+  await done(p, 4);
+  const bigger = await stop(p);
+  assert.match(bigger.design, /"d":1.25/);
+  await use(p, "undo");
+  assert.deepEqual(await stop(p), start);
+  await step(p, "Hole").dblclick();
+  await field.fill("1");
+  await field.press("Escape");
+  await done(p, 4);
+  assert.deepEqual(await stop(p), start);
+  assert.ok(await p.locator('[data-tool="undo"]').isDisabled());
+  await use(p, "redo");
+  assert.deepEqual(await stop(p), bigger);
+});
+
+test("A setting typed and entered, native text undo, the old keys and recovery after undo", async (t) => {
+  const who = await person();
+  t.after(() => who.close());
+  let p = await open(who);
+  await openDesign(p, "Coffee table");
+  await use(p, "oldscreen");
+  await p.getByRole("tab", { name: /^Parameters/ }).click();
+  const length = p.getByLabel("Length", { exact: true }), saved = await length.inputValue();
+  await length.selectText();
+  await p.keyboard.type("51");
+  await length.press("Enter");
+  await length.blur();
+  await key(p);
+  assert.equal(await length.inputValue(), saved);
+  await key(p, "Control+Shift+z");
+  assert.equal(await length.inputValue(), "51");
+  await p.getByRole("button", { name: "Add a size" }).click();
+  const note = p.getByLabel("Note on size1");
+  await note.fill("Shelf width");
+  await note.blur();
+  await key(p);
+  assert.equal(await note.inputValue(), "");
+  const name = p.getByLabel("Name of size1");
+  await name.fill("shelfWidth"); await name.blur();
+  await key(p);
+  assert.equal(await name.inputValue(), "size1");
+  await p.getByRole("button", { name: "Try the new screen" }).click();
+  await use(p, "files");
+  const why = p.locator(".nx").getByLabel("Why", { exact: true });
+  await why.focus();
+  await p.keyboard.type("A");
+  assert.equal(await why.inputValue(), "A");
+  await why.press("Control+z");
+  assert.equal(await why.inputValue(), "");
+  assert.equal(await p.locator(".doc small").textContent(), "2 not saved");
+  await use(p, "undo");
+  assert.equal(await p.locator(".doc small").textContent(), "1 not saved");
+  await p.waitForFunction(() => Object.keys(localStorage).some((k) => {
+    if (!k.startsWith("ivaldi.rescue.")) return false;
+    const work = JSON.parse(JSON.parse(localStorage[k]).bytes);
+    return work?.draft.L === 51 && !work.sizes;
+  }));
+  await p.close({ runBeforeUnload: false });
+  p = await open(who);
+  await openDesign(p, "Coffee table");
+  await p.getByRole("button", { name: "Bring them back" }).click();
+  assert.equal(await p.locator(".doc small").textContent(), "1 not saved");
+  await use(p, "files");
+  await p.locator(".nx").getByRole("button", { name: "Undo changes" }).click();
+  for (const id of ["undo", "redo"]) assert.ok(await p.locator(`[data-tool="${id}"]`).isDisabled());
+  assert.equal(await p.locator(".doc small").count(), 0);
+});
+
+test("The marker returns with the edit, the saved version starts empty and undo waits while saving", async (t) => {
+  const p = await page("Saved", [plate("Bottom"), plate("Top", [0, 0, 5])]);
+  t.after(() => p.context().close());
+  const marker = p.getByRole("slider", { name: "Built up to here" });
+  await marker.press("ArrowLeft");
+  await p.evaluate((d) => window.app.commit(null, [d as never]), plate("Middle", [0, 0, 3]));
+  assert.equal(await marker.getAttribute("aria-valuenow"), "3");
+  await key(p);
+  assert.equal(await marker.getAttribute("aria-valuenow"), "1");
+  await key(p, "Control+y");
+  assert.equal(await marker.getAttribute("aria-valuenow"), "3");
+  await p.getByLabel("Your name").fill("Test");
+  await p.getByLabel("Why", { exact: true }).fill("Insert a shelf");
+  let send = () => {};
+  const held = new Promise<void>((resolve) => { send = resolve; });
+  await p.route("**/api/save", async (r) => { await held; await r.continue(); });
+  await p.getByRole("button", { name: "Save as next version" }).click();
+  try {
+    await key(p);
+    assert.match((await p.locator(".nx .word").textContent())!, /saving/);
+    assert.ok(await p.locator('[data-tool="undo"]').isDisabled());
+    assert.equal(await marker.getAttribute("aria-valuenow"), "3");
+  } finally { send(); }
+  await p.locator(".nx .saved").waitFor();
+  assert.equal(await p.locator(".doc small").count(), 0);
+  assert.ok(await p.locator('[data-tool="undo"]').isDisabled());
+  await step(p, "Middle").click();
+  await p.keyboard.press("Delete");
+  await key(p);
+  assert.ok(await p.locator('[data-tool="redo"]').isEnabled());
+  await openFile(p, "Other", [plate("Other")]);
+  for (const id of ["undo", "redo"]) assert.ok(await p.locator(`[data-tool="${id}"]`).isDisabled());
+});
+
+test("Only the last 100 changes are kept", async (t) => {
+  const p = await page("Limit", [plate("Bottom")]);
+  t.after(() => p.context().close());
+  const oldest = await p.evaluate(async () => {
+    for (let n = 1; n <= 101; n++) {
+      window.app.setSizesDraft([{ name: "span", value: n }]);
+      await Promise.resolve();
+    }
+    for (let i = 0; i < 100; i++) {
+      window.app.travel("undo");
+      await Promise.resolve();
+    }
+    return window.app.shownDesign?.sizes?.[0]?.value;
+  });
+  assert.equal(oldest, 1);
+  assert.ok(await p.locator('[data-tool="undo"]').isDisabled());
+});
+
+test("One old-screen sketch drag can have several solved positions, and one undo", async (t) => {
+  const p = await page("Corner", block("Block", 6, 4, 1));
+  t.after(() => p.context().close());
+  const start = await stop(p);
+  await use(p, "oldscreen");
+  await p.getByRole("tab", { name: /^Sketch/ }).click();
+  const corner = p.locator('[data-point="p3"]');
+  await corner.scrollIntoViewIfNeeded();
+  const box = (await corner.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  for (const dx of [8, 16, 24]) {
+    const answer = p.waitForResponse((r) => r.url().endsWith("/api/solve") && r.request().postDataJSON().drag?.point === "p3");
+    await p.mouse.move(x + dx, y - dx);
+    const { sketch } = await (await answer).json();
+    await p.waitForFunction((x) => window.app.sketches[0]!.points.p3![0] === x, sketch.points.p3[0]);
+  }
+  await p.mouse.up();
+  const dragged = await stop(p);
+  assert.notEqual(dragged.design, start.design);
+  await key(p);
+  assert.deepEqual(await stop(p), start);
+  await key(p, "Control+y");
+  assert.deepEqual(await stop(p), dragged);
+});
+
+test("A new sketch and its first rectangle undo together, and a typed width and solver response undo together", async (t) => {
+  const p = await page("Draw", block("Block", 6, 4, 1));
+  t.after(() => p.context().close());
+  const start = await stop(p);
+  await use(p, "files");
+  await use(p, "plane");
+  await p.getByRole("button", { name: "Draw on the ground plane" }).press("Enter");
+  await p.locator(".tools.drawing").waitFor();
+  await p.keyboard.press("r");
+  await p.keyboard.type("10"); await p.keyboard.press("Tab"); await p.keyboard.type("0"); await p.keyboard.press("Enter");
+  await p.keyboard.type("5"); await p.keyboard.press("Tab"); await p.keyboard.type("3"); await p.keyboard.press("Enter");
+  await p.locator('.floats[data-stage="starts"]').waitFor();
+  assert.ok(await p.locator('[data-tool="undo"]').isDisabled());
+  await use(p, "finish");
+  await done(p, 3);
+  const rectangle = await stop(p);
+  await step(p, "Sketch 1").dblclick();
+  await size(p, "Width").fill("7"); await p.keyboard.press("Enter");
+  await step(p, "Sketch 1").locator(".mono").getByText("7 x 3").waitFor();
+  await use(p, "finish");
+  await done(p, 3);
+  const wider = await stop(p);
+  await use(p, "undo");
+  assert.deepEqual(await stop(p), rectangle);
+  await use(p, "undo");
+  assert.deepEqual(await stop(p), start);
+  await use(p, "redo"); await use(p, "redo");
+  assert.deepEqual(await stop(p), wider);
 });

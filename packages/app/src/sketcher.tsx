@@ -90,7 +90,9 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
   const [kind, setKind] = useState<LockKind>("horizontal");
   const [on, setOn] = useState("");
   const [value, setValue] = useState("");
-  const drag = useRef<{ point: string; busy: boolean; last: [number, number] | null } | null>(null);
+  // Keep the edit callback from pointer down so all the solver replies in one drag share one undo.
+  type Drag = { point: string; busy: boolean; last: [number, number] | null; pull: (d: Drag, to: [number, number]) => Promise<void> };
+  const drag = useRef<Drag | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const escapeStage = useRef<"" | "drawing" | "return">("");
@@ -317,8 +319,8 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
         {Object.entries(s.points).map(([id, p]) => (
           <circle key={id} class={`pt${loose.has(id) ? " loose" : ""}${fightingGeometry.has(id) ? " fights" : ""}`} data-point={id} data-x={q(p[0])} data-y={q(p[1])} cx={X(p[0])} cy={Y(p[1])} r={dot}
             tabIndex={0} aria-label={`Point ${id} at ${q(p[0])}, ${q(p[1])}`}
-            onPointerDown={(e) => { if (tool) return; (e.target as Element).setPointerCapture(e.pointerId); drag.current = { point: id, busy: false, last: null }; e.preventDefault(); }}
-            onPointerMove={(e) => { if (drag.current?.point === id) void pull(drag.current, at(e)); }}
+            onPointerDown={(e) => { if (tool) return; (e.target as Element).setPointerCapture(e.pointerId); drag.current = { point: id, busy: false, last: null, pull }; e.preventDefault(); }}
+            onPointerMove={(e) => { if (drag.current?.point === id) void drag.current.pull(drag.current, at(e)); }}
             onPointerUp={() => { drag.current = null; }} onClick={() => pick(id)} onKeyDown={(e) => { if (e.key === "Enter") pick(id); }} />
         ))}
       </svg>
