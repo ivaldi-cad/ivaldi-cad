@@ -136,18 +136,20 @@ function shellBox(body: Shape3D, open: DrawnShell["open"], thickness: number): S
   return result;
 }
 
-const SIXTEENTHS = 16;
+const SIXTEENTHS = 16; // CAD: the house fraction, sixteenths to the inch
+const MOST_EDGES = 60; // CAD: edges the modeller can round quickly enough to try several sizes
 /** The next size down that does fit, found by building it, halving the gap each time. */
 function largestFit(body: Shape3D, size: number, dress: (d: number) => Shape3D): string {
   const [lo, hi] = body.boundingBox.bounds;
   let fits = 0, fails = Math.ceil(Math.min(size, Math.max(...hi.map((v, k) => v - lo[k]!))) * SIXTEENTHS);
-  // shortcut: a part of over 60 edges gets no size, because each try can take a second; raise it when rounds build faster.
-  if (body.edges.length > 60 || fails < 2) return TRY.fillet;
+  // shortcut: a part of over MOST_EDGES edges gets no size, because each try can take a second; raise it when rounds build faster.
+  if (body.edges.length > MOST_EDGES || fails < 2) return TRY.fillet;
   while (fails - fits > 1) {
     const mid = Math.floor((fits + fails) / 2);
     try { dress(mid / SIXTEENTHS); fits = mid; } catch { fails = mid; }
   }
-  return fits ? `The largest that fits, to 1/16 in, is ${fraction(fits / SIXTEENTHS)} in.` : "Not even 1/16 in fits: an edge picked may be smooth already. Pick other edges.";
+  return fits ? `The largest that fits, to 1/16 in, is ${fraction(fits / SIXTEENTHS)} in.` // CAD: sizes are tried in sixteenths
+    : "Not even 1/16 in fits: an edge picked may be smooth already. Pick other edges."; // CAD: the smallest size tried
 }
 
 function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selector: EdgeSel): Shape3D {
@@ -337,21 +339,28 @@ function united(a: Shape3D, b: Shape3D, how: "fuse" | "cut" | "intersect"): Shap
 
 /** Join, cut or intersect two solids with the kernel's own operation. A change of nothing or of the wrong volume is refused; checked() looks at what is left. */
 function combineSolids(target: Shape3D, tool: Shape3D, toolName: string, mode: Exclude<Mode, "new">): Shape3D {
-  const kept = volumeIn(target), used = volumeIn(tool), common = united(target, tool, "intersect"), overlap = measureVolume(common);
-  const apart = !(overlap > 1e-9); // CAD: a volume under a billionth of a cubic inch is no overlap
+  const kept = volumeIn(target), used = volumeIn(tool), common = united(target, tool, "intersect"), first = measureVolume(common);
+  const none = 1e-9; // CAD: a volume under a billionth of a cubic inch is no overlap
+  // The kernel can miss what two round solids share one way round and find it the other, so ask both before saying they are apart.
+  const overlap = first > none ? first : measureVolume(united(tool, target, "intersect")), apart = !(overlap > none);
   if (apart && mode === "cut") throw new Refusal(`${toolName} does not overlap the part it cuts, so nothing would be taken out. Move one until they overlap.`);
   if (apart && mode === "intersect") throw new Refusal(`${toolName} does not overlap the part, so keeping only what they share leaves nothing. Move one until they overlap.`);
   const made = mode === "join" ? united(target, tool, "fuse") : mode === "cut" ? united(target, tool, "cut") : common;
   const result = made.solids.length === 1 ? made.solids[0]! : made;
+  // Two whole solids that share steel are one part, so a join that leaves them apart is the modeller's failure, not a gap.
+  if (mode === "join" && !apart && result.solids.length > 1 && target.solids.length === 1 && tool.solids.length === 1) {
+    throw new Refusal(`${toolName} and the part share steel, but the modeller could not make one sound part of them. Move one of them a little, or make them in another order.`);
+  }
   // Two operations must agree. Take the measured change first: added to a big volume, a small overlap is lost in rounding.
   const volume = volumeIn(result), size = mode === "join" ? Math.max(kept, used) : kept;
   const left = mode === "intersect" ? measureVolume(target.cut(tool)) : volume;
   const noise = 1e-14 * size; // CAD: relative rounding in a measured volume
   const agrees = (shared: number) => {
     const [got, expected] = mode === "join" ? [volume - kept, used - shared] : [kept - left, shared];
-    // CAD: relative errors the kernel leaves where two curved faces cross: of the smaller solid, or of the whole part when that
-    // is under a tenth of what each solid brings, so neither one can go missing.
-    const curved = Math.max(1e-4 * Math.min(kept, used), Math.min(1e-6 * size, expected / 10, mode === "join" ? (kept - shared) / 10 : Infinity));
+    // The volume error the kernel leaves where two curved faces cross: a share of the smaller solid, or of the whole part when
+    // that is under a tenth of what each solid brings, so neither one can go missing.
+    const brings = Math.min(expected, mode === "join" ? kept - shared : Infinity) / 10; // CAD: a tenth, so a lost piece never passes
+    const curved = Math.max(1e-4 * Math.min(kept, used), Math.min(1e-6 * size, brings)); // CAD: relative volume errors, measured in the step 2.19 sweep
     // Under half the change, so a result that did not change never passes. A join may add nothing: the tool can be wholly inside.
     const limit = mode === "join" && expected <= noise ? curved : Math.min(curved, expected / 2);
     if (limit < noise) throw new Refusal(`one of the two solids, or what they share, is too small beside the other to check the ${mode}. Resize or move one of the two.`);
@@ -406,14 +415,14 @@ function checked(prior: Shape3D | null, made: Shape3D, f: Feature, toolName = "t
  */
 function crossesItself(body: Shape3D): boolean {
   const { vertices: v, triangles: t } = body.mesh({ tolerance: 0.001, angularTolerance: 0.1 }); // CAD: inches and radians, finer than a wall of 1/64 in
-  const at = (k: number) => new Float64Array([v[3 * t[k]!]!, v[3 * t[k]! + 1]!, v[3 * t[k]! + 2]!]);
-  const tris = Array.from({ length: t.length / 3 }, (_, i) => {
-    const a = at(3 * i), b = at(3 * i + 1), c = at(3 * i + 2);
+  const at = (k: number) => new Float64Array([v[3 * t[k]!]!, v[3 * t[k]! + 1]!, v[3 * t[k]! + 2]!]); // CAD: three coordinates a corner
+  const tris = Array.from({ length: t.length / 3 }, (_, i) => { // CAD: three corners a triangle
+    const a = at(3 * i), b = at(3 * i + 1), c = at(3 * i + 2); // CAD: three corners a triangle
     const e = b.map((x, k) => x - a[k]!), g = c.map((x, k) => x - a[k]!);
     return { a, e, g, n: [e[1]! * g[2]! - e[2]! * g[1]!, e[2]! * g[0]! - e[0]! * g[2]!, e[0]! * g[1]! - e[1]! * g[0]!] as const };
   });
   // Looking along a direction no drawing uses, so a line of sight does not run along a face or through an edge.
-  const [dx, dy, dz] = [0.5377, 0.3619, 0.7615];
+  const [dx, dy, dz] = [0.5377, 0.3619, 0.7615]; // CAD: a direction, no unit
   /** Skins crossed on the way out, less those crossed on the way in: 1 inside, 0 outside. */
   const depth = (x: number, y: number, z: number) => {
     let count = 0;
@@ -432,15 +441,16 @@ function crossesItself(body: Shape3D): boolean {
   const wrong = ({ a, e, g, n }: (typeof tris)[number], u: number, w: number) => {
     const size = Math.hypot(...n);
     if (size < 1e-9) return false; // CAD: a sliver with no clear facing, square inches
-    const off = (side: number) => depth(...([0, 1, 2].map((k) => a[k]! + u * e[k]! + w * g[k]! + side * 1e-6 * n[k]! / size) as [number, number, number])); // CAD: a millionth of an inch off the skin
+    const off = (side: number) => depth(...([0, 1, 2].map((k) => a[k]! + u * e[k]! + w * g[k]! + (side * 1e-6 / size) * n[k]!) as [number, number, number])); // CAD: a millionth of an inch off the skin
     return off(1) !== 0 || off(-1) !== 1;
   };
-  const every = Math.ceil(tris.length / 500), step = tris.reduce((sum, { n }) => sum + Math.hypot(...n), 0) / 500;
+  const PLACES = 500; // CAD: places to look from, for each of the two ways of spreading them
+  const every = Math.ceil(tris.length / PLACES), step = tris.reduce((sum, { n }) => sum + Math.hypot(...n), 0) / PLACES;
   let i = 0, due = step / 2;
   return tris.some((tri, k) => {
-    if (k % every === 0 && wrong(tri, 1 / 3, 1 / 3)) return true;
+    if (k % every === 0 && wrong(tri, 1 / 3, 1 / 3)) return true; // CAD: the middle of a triangle
     for (due -= Math.hypot(...tri.n); due < 0; due += step) {
-      const u = (++i * 0.7549) % 1, w = (i * 0.5698) % 1; // spreads the places evenly, and the same way every time
+      const u = (++i * 0.7549) % 1, w = (i * 0.5698) % 1; // CAD: spreads the places evenly, and the same way every time
       if (u + w > 1 ? wrong(tri, 1 - u, 1 - w) : wrong(tri, u, w)) return true;
     }
     return false;

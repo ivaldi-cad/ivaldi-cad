@@ -84,3 +84,13 @@ test("two round shapes that cross are not refused for the small error the modell
   assert.equal(steps[1]!.status, "ok", steps[1]!.message);
   assert.ok(Math.abs(steps[1]!.volume! - 651440.637871168) < 1e-6 * 651440, "the sweep's own figure, worked out without the modeller");
 });
+
+test("two solids that share steel, when the modeller cannot work with them, are never said to be apart", () => {
+  // Step 2.19's sweep: a disc 2 in across turned about X, and a rod 1 in across turned about a line along Y at z -1, across
+  // its rim. They share 0.2233 cu in, and the modeller sees it only one way round. Step 2.25 makes them build: 4.489056 joined.
+  const disc: Feature = { op: "revolve", plane: { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, -1, 0] }, region: { outer: { rect: [0, 0, 1, 1] } }, axis: { origin: [0, 0], dir: [1, 0] }, angle: 360, mode: "new" };
+  const rod = (mode: "join" | "cut" | "intersect"): Feature =>
+    ({ op: "revolve", plane: { origin: [0.5, 0, -1], x: [1, 0, 0], normal: [0, 0, 1] }, region: { outer: { rect: [0, -2, 0.5, 0] } }, axis: { origin: [0, 0], dir: [0, 1] }, angle: 360, mode });
+  refused(/\(revolve\): the new shape and the part share steel, but the modeller could not make one sound part of them\. Move one of them a little, or make them in another order\./, disc, rod("join"));
+  for (const mode of ["cut", "intersect"] as const) refused(/did not produce one valid solid of the expected volume/, disc, rod(mode));
+});
