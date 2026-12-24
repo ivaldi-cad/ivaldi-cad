@@ -80,7 +80,7 @@ for (const name of Object.keys(BEDS) as Bed[]) {
       const text = p.runs.map((r) => r.text).join(" ");
       assert.deepEqual(p.size, [1224, 792]);
       for (const t of ["Gerarden Fabrication", "House template - Platform Bed v1", "David Williams", "12/24/2026", `${i + 1}/7`, `${cut.weightLb.toFixed(1)} lb steel+wood`]) assert.ok(text.includes(t), `sheet ${i + 1}: ${t}`);
-      assert.ok(!/[\u2013\u2014]/.test(text), `sheet ${i + 1}: no long dash`);
+      for (const dash of [0x2013, 0x2014]) assert.ok(!text.includes(String.fromCharCode(dash)), `sheet ${i + 1}: no long dash`);
     });
     m.sheets.forEach((s, i) => {
       const n = i + 2, { runs, segs } = pages[i + 1]!, at = `${name}, sheet ${n}`;
