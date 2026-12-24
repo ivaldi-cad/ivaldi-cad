@@ -44,6 +44,6 @@ test("a bought part weighs what was typed, or its volume in the material named; 
   assert.deepEqual(boughtWeight({ material: "Steel" }, good), { weightLb: 10 * SOLID_MATERIALS.get("steel")! });
   assert.deepEqual(boughtWeight({}, good), { weightLb: null, why: "weight not known" });
   assert.deepEqual(boughtWeight({ material: "steel" }, bad), { weightLb: null, why: "weight not known: its surface is open" });
-  assert.deepEqual(boughtWeight({ material: "steel" }), { weightLb: null, why: "weight not known: its file was not read" });
+  assert.deepEqual(boughtWeight({ material: "steel" }), { weightLb: null, why: "weight not known: not worked out yet" });
   assert.deepEqual(boughtWeight({ material: "rubber" }, good), { weightLb: null, why: "weight not known: no known density for rubber" });
 });

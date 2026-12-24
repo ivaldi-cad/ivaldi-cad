@@ -1,7 +1,9 @@
 // WORKLIST C1: the solids of a design's extrude steps, for the 3D view. OpenCascade runs here, so the page sends the design
 // and gets back each modelled part as a mesh with its volume and weight. Nothing is read from or written to disk.
 // Step 2.8c: and with every check of the design, the solids in them, so the page shows the rows the commands give.
-import { activeSolids, buildAround, checkKept, howMade, intentOf, materialOf, Refusal, rememberSolids, rollBack, solidPart, solidsMeasured, solidsNotChecked, solidsWith, toWorld, v, walk, type Box, type Design, type Part, type SolidMeasure } from "@gerarden-cad/core";
+// Step 2.4a: and the bought parts, each from the kept copy of its supplier's file.
+import { activeBought, activeSolids, buildAround, checkKept, howMade, intentOf, materialOf, Refusal, rememberSolids, rollBack, solidPart, solidsMeasured, solidsNotChecked, solidsWith, toWorld, v, walk, type Box, type Design, type Part, type SolidMeasure } from "@gerarden-cad/core";
+import type { Shape3D } from "replicad";
 import type { Modelled } from "./solid-checks.ts";
 import { meshBox, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 
@@ -26,12 +28,12 @@ const SCREEN_MESH = { tolerance: 0.005, angularTolerance: 0.2 }; // CAD: screen 
 export async function solidsLeftOut(input: Design): Promise<string[]> {
   let design: Design, parts: Part[];
   try { ({ design, parts } = buildAround(checkKept(input))); } catch (e) { if (e instanceof Refusal) return []; throw e; }
-  if (!activeSolids(design.drawn).length) return [];
+  if (!activeSolids(design.drawn).length && !activeBought(design.drawn).length) return [];
   try { await solidsOf({ design }); }
   catch (e) { // refused by the kernel's side, or there is no kernel: still named, not weighed and not checked
     if (!(e instanceof Refusal)) console.error(`The solid modeller failed, so no solid is checked: ${(e as Error)?.message ?? String(e)}`);
   }
-  return solidsWith(parts).map((s) => s.name);
+  return solidsWith(parts).filter((s) => !s.bought).map((s) => s.name); // a bought part is not made, so nothing of it is left out
 }
 
 const upTo = (o: { design?: unknown; marker?: unknown }) => { const source = checkKept(o.design); return { source, design: o.marker === undefined ? source : rollBack(source, Number(o.marker)) }; };
@@ -42,6 +44,17 @@ export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promi
     try { rememberSolids(buildAround(upTo(o).design).parts); } catch { /* it does not build, so nothing was kept of it */ }
     throw e;
   }
+}
+
+/** One mesh of the bodies of a part. */
+function meshOf(shapes: readonly Shape3D[]): { positions: number[]; indices: number[] } {
+  const positions: number[] = [], indices: number[] = [];
+  for (const shape of shapes) {
+    const { vertices, triangles } = shape.mesh(SCREEN_MESH), from = positions.length / 3; // CAD: three numbers a corner
+    for (const x of vertices) positions.push(x);
+    for (const i of triangles) indices.push(i + from);
+  }
+  return { positions, indices };
 }
 
 async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<SolidsAnswer> {
@@ -58,6 +71,8 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
     drawn = await solveSolidPreviewSketches(drawn);
   }
   await brep.initKernel();
+  const { boughtShapes, readAll } = await import("./bought.ts"), bought = activeBought(built), files = await readAll(bought);
+  // Nothing waits from here to rememberSolids: of two looks at once, the one that ends last is the one that looked last.
   const replayed = Array.from(brep.replayDrawn(drawn));
   let around: ReturnType<typeof buildAround> | undefined;
   try { around = buildAround(design); } catch (e) { // the parts beside the solids are refused: the solids still show, and nothing says they are checked
@@ -85,10 +100,24 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
     const { weightLb, why } = solidPart(name, material, { ...measure, unbuilt: undefined }); // of the mesh, as its volume is
     return { name, mesh: { id: `solid:${name}`, positions: mesh?.vertices ?? [], indices: mesh?.triangles ?? [] }, volume: m?.volume ?? 0, material, weightLb, made: unbuilt ? "not known" : made, ...(why ? { why } : {}), ...(unbuilt ? { unbuilt } : {}), box: m ? [...m.box] : [], steps, ...(consumed ? { consumed } : {}) };
   });
+  // One whose file is missing, was changed or cannot be read is named with the reason, and the rest is as it was.
+  for (const step of bought) {
+    const { name } = step, m: SolidMeasure = { name, volume: null, box: null, made: "bought" };
+    let mesh = { positions: [] as number[], indices: [] as number[] };
+    try {
+      const { shapes, box, volume, bad } = boughtShapes(step, files.get(name)!);
+      Object.assign(m, { box, bad, volume: bad ? null : volume });
+      ready.push(...shapes.map((shape, i) => ({ name, shape, key: JSON.stringify([step.file.sha256, step.file.unit, step.turn, step.at, i]), bought: { bad } })));
+      mesh = meshOf(shapes);
+    } catch (e) { if (!(e instanceof Refusal)) throw e; m.unbuilt = e.message; }
+    measures.push(m);
+    const { material, weightLb, why } = solidPart(name, materialOf(step), m, step);
+    solids.push({ name, mesh: { id: `solid:${name}`, ...mesh }, volume: m.volume ?? 0, material, weightLb, made: "bought", ...(why ? { why } : {}), ...(m.unbuilt ? { unbuilt: m.unbuilt } : {}), box: [...m.box ?? []], steps: [] });
+  }
   let checks: Check[] | undefined;
-  if (around && activeSolids(built).length) {
+  if (around && (activeSolids(built).length || bought.length)) {
     const found = checkSolids(ready, around.parts);
-    for (const m of measures) { const check = found.get(m.name); if (check) m.check = check; }
+    for (const m of measures) { const check = found.get(m.name); if (check && !m.bad) m.check = check; }
     if (design === source) rememberSolids(around.parts, measures); // a rolled back preview may be sized by a step after the marker
     const listed = solidsMeasured(built, measures), { why } = solidsNotChecked(listed);
     for (const s of solids) if (Object.hasOwn(why, s.name)) s.notChecked = why[s.name]!;

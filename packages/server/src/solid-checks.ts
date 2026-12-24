@@ -159,23 +159,25 @@ function others(parts: readonly Part[]): Other[] {
   });
 }
 
-/** A solid as the modeller built it. key: the steps that made it, for the same steps make the same shape. left: a step of it that did not work, and why. */
-export interface Modelled { name: string; key: string; shape: Shape3D; left?: string | undefined }
+/** A solid as the modeller built it. key: the steps that made it, for the same steps make the same shape. left: a step of it that did not work, and why.
+ * bought: one body of a bought part, whose bodies all have its name, and what is wrong with the part's surface. Its file was looked at as it was read. */
+export interface Modelled { name: string; key: string; shape: Shape3D; left?: string | undefined; bought?: { bad?: string | undefined } }
 
 /** Every solid against every part and every other solid. The parts that hold no solid are the business of analyse() in geom. */
 export function checkSolids(solids: readonly Modelled[], parts: readonly Part[]): Map<string, SolidCheck> {
   const found = new Map<string, SolidCheck>();
   const beside = others(parts);
   const each = solids.map((s): Other => ({ id: solidId(s.name), name: s.name, board: false, box: brep.boxOf(s.shape), bodies: [{ key: s.key, make: () => s.shape }] }));
-  const sound = solids.map((s) => { try { return unsound(s.shape); } catch { return "its surface cannot be read"; } });
+  const sound = solids.map((s) => { if (s.bought) return s.bought.bad; try { return unsound(s.shape); } catch { return "its surface cannot be read"; } });
+  const all = new Map(solids.map((s) => [s.name, new Map<string, SolidMeet>()]));
   solids.forEach((s, i) => found.set(s.name, { meets: [], ...(sound[i] ? { bad: sound[i], why: sound[i] } : s.left !== undefined ? { why: s.left } : {}) }));
   const tooNear = (name: string, other: string, depth: number) => { const c = found.get(name)!; c.near = true; c.why ??= `it goes into ${other} by about ${depth.toFixed(5)} in, too near the limit of ${PENETRATION_IN} to tell`; }; // CAD: decimals shown
   const unsure = (name: string, other: string) => { const c = found.get(name)!; c.why ??= `the modeller cannot tell how it meets ${other}`; };
   solids.forEach((s, i) => {
-    if (sound[i]) return;
-    const a = each[i]!, meets = new Map<string, SolidMeet>();
+    const a = each[i]!, meets = all.get(s.name)!;
+    if (sound[i]) { for (const b of each.slice(i + 1)) if (near(a.box, b.box, TOUCH_IN)) unsure(b.name, s.name); return; }
     for (const b of [...each.slice(i + 1), ...beside]) {
-      if (!near(a.box, b.box, TOUCH_IN)) continue;
+      if (b.id === a.id || !near(a.box, b.box, TOUCH_IN)) continue; // the bodies of one bought part are one thing
       const other = b.id.startsWith("solid:") ? b.name : undefined;
       if (other !== undefined && found.get(other)!.bad) { unsure(s.name, other); continue; }
       for (const body of b.bodies) {
@@ -189,10 +191,10 @@ export function checkSolids(solids: readonly Modelled[], parts: readonly Part[])
         if (m.gap > TOUCH_IN) continue;
         if (m.near) for (const [x, y] of [[s.name, b.name], ...(other === undefined ? [] : [[other, s.name]])] as [string, string][]) tooNear(x, y, m.depth);
         const was = meets.get(b.id);
-        meets.set(b.id, { a: a.id, b: b.id, volume: (was?.volume ?? 0) + m.volume, depth: Math.max(was?.depth ?? 0, m.depth), touch: true, bears: m.bears });
+        meets.set(b.id, { a: a.id, b: b.id, volume: (was?.volume ?? 0) + m.volume, depth: Math.max(was?.depth ?? 0, m.depth), touch: true, bears: !!was?.bears || m.bears });
       }
     }
-    found.get(s.name)!.meets.push(...meets.values());
   });
+  for (const [name, meets] of all) found.get(name)!.meets.push(...meets.values());
   return found;
 }

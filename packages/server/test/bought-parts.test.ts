@@ -1,0 +1,169 @@
+// Step 2.4a: a part from a supplier's STEP file in a whole design: its real shape in the checks, one bought line on the cut list, its
+// weight typed, worked out or not known, and a kept copy that is missing or was changed. The files are ones we write ourselves
+// (brep outside-files.ts), and the numbers are worked by hand: a 2-1/2 in round bar through a 2 in hole 1 in deep shares
+// pi / 4 x (2.5 squared - 2 squared) = 1.76715 cu in with what is round it.
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { buildDesign, cutList, SCHEMA, sketchTools as T, stockWeight, v, type Design, type DrawnBought } from "@gerarden-cad/core";
+import { initKernel, runFeatures } from "@gerarden-cad/brep";
+import type { Check } from "@gerarden-cad/geom";
+import { block, open, stepBytes, UP, type Bodies } from "../../brep/test/outside-files.ts";
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-bought-")), data = path.join(root, "data");
+fs.mkdirSync(data);
+process.env.IVALDI_DATA = data;
+process.env.IVALDI_BACKUP = "off";
+const { solidsLeftOut, solidsOf } = await import("../src/solids.ts");
+const { keep, fingerprint, keptAt } = await import("../src/kept.ts");
+const { boughtShapes, readAll } = await import("../src/bought.ts");
+const { run } = await import("@gerarden-cad/cli");
+before(() => initKernel());
+after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+type Vec = [number, number, number];
+const design = (drawn: unknown[], more: object = {}) => ({ schema: SCHEMA, customer: "Shop Stock", job: "Bought parts", item: "I", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn, ...more }) as unknown as Design;
+/** A STEP of these bodies in inches, its copy kept, and the step that names it. */
+async function bought(name: string, bodies: Bodies, more: Partial<DrawnBought> = {}, file = "caster.step"): Promise<DrawnBought> {
+  const bytes = await stepBytes(bodies);
+  keep(bytes, "step");
+  return { kind: "bought", name, file: { name: file, sha256: fingerprint(bytes) }, ...more };
+}
+/** 4 x 4 x 1 with a 2 in hole through its middle: 16 - pi cu in. */
+const collar = () => runFeatures([{ op: "extrude", plane: UP, region: { outer: { rect: [0, 0, 4, 4] }, holes: [{ circle: { x: 2, y: 2, r: 1 } }] }, depth: 1, mode: "new" }]);
+const COLLAR = 16 - Math.PI;
+const bar = (name: string, at: Vec, long: number, d: number) => {
+  const { sketch } = T.circle(T.newSketch(`${name} end`, "top", at), [0, 0], [d / 2, 0]);
+  sketch.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: d } };
+  return [sketch, { kind: "extrude", name, sketch: sketch.name, distance: long, way: "toward" }];
+};
+/** A 1/4 in plate, its top face at z. */
+const plate = (name: string, x: number, z: number, w = 4) => ({ kind: "plate", name, stock: "plate 1/4", plane: "top", at: [x, 0, z], w, h: 4 });
+const OVERLAP = "No two parts overlap", FLOATS = "Nothing floats", SOUND = "Every solid is sound";
+async function look(d: Design) {
+  const { checks, solids } = await solidsOf({ design: d });
+  const row = (name: string): Check => { const c = checks?.find((x) => x.name === name); assert.ok(c, `a row for ${name}`); return c; };
+  return { solids, checks, row, says: (name: string) => [row(name).state, ...(row(name).parts ?? [])] };
+}
+const write = (d: Design) => { const f = path.join(data, `${d.item} v1.json`); fs.writeFileSync(f, JSON.stringify(d)); return f; };
+const command = async (what: string, d: Design) => { const r = await run([what, write(d)]); return { ...r, json: r.json as Record<string, any> }; };
+
+test("a bought part is checked on its real shape, not its box: a bar through its hole is clear of it, a thicker one shares 1.76715 cu in", async () => {
+  const part = await bought("Collar", [{ shape: collar() }]);
+  const clear = await look(design([part, ...bar("Pin", [2, 2, 0], 3, 1)]));
+  assert.deepEqual(clear.says(OVERLAP), ["PASS"]);
+  assert.equal(clear.says(FLOATS)[0], "FAIL"); // the bar touches nothing
+  const into = await look(design([part, ...bar("Pin", [2, 2, 0], 3, 2.5)]));
+  assert.equal(into.says(OVERLAP)[0], "FAIL");
+  assert.match(into.row(OVERLAP).parts!.join(), /(Pin x Collar|Collar x Pin) \(they share 1\.76715 in3\)/);
+  // In the middle of its own box, where there is only air.
+  assert.equal((await look(design([part, plate("Shelf", 0, 1.25)]))).says(FLOATS)[0], "PASS");
+  assert.match((await look(design([part, plate("Shelf", 0, 1.26)]))).says(FLOATS).join(), /FAIL,.*(Shelf|Collar)/);
+  assert.match((await look(design([part, plate("Shelf", 0, 1)]))).row(OVERLAP).parts!.join(), /Collar.*Shelf.*\(they share 3\.2146\d in3\)/); // 1/4 in of it, less the hole
+});
+
+test("the bodies of one bought part are never tried against each other, and what stands on either is held by the part", async () => {
+  const two = await bought("Caster", [{ shape: block(0, 0, 0, 4, 4, 2) }, { shape: block(3, 0, 0, 4, 4, 2) }]); // they share 1 x 4 x 2
+  const { says, solids } = await look(design([two, plate("Left", 0, 2.25, 2), plate("Right", 5, 2.25, 2)]));
+  assert.deepEqual([says(OVERLAP), says(FLOATS), says(SOUND)], [["PASS"], ["PASS"], ["PASS"]]);
+  assert.deepEqual(solids.map((s) => [s.name, s.notChecked, s.box.map((x) => Math.round(x * 1e6) / 1e6 + 0)]), [["Caster", undefined, [0, 7, 0, 4, 0, 2]]]);
+  // Two of them side by side do clash, and are one pair, however many bodies each has.
+  const beside = await look(design([two, { ...two, name: "Caster 2", at: [6, 0, 0] }]));
+  assert.deepEqual(beside.says(OVERLAP).map((s) => s.replace(/x Caster 2|2 x Caster/, "and the other")), ["FAIL", "Caster and the other (they share 8.00000 in3)"]);
+});
+
+test("a bad surface in a supplier's file reads as not checked, with the reason, and never as a pass", async () => {
+  const part = await bought("Caster", [{ shape: open(block(0, 0, 0, 4, 4, 2), "solid") }], { material: "steel" });
+  const d = design([part, plate("Shelf", 0, 2.25), ...bar("Post", [2, 2, 2.25], 3, 1)]), { solids, row, checks } = await look(d);
+  assert.equal(solids.find((s) => s.name === "Caster")!.notChecked, "its surface is open");
+  assert.match(row(OVERLAP).measured, /1 solid not checked yet \(Caster\)/);
+  assert.match(row(SOUND).measured, /^1 of 1 modelled solids are one closed, sound solid; 1 solid not checked yet \(Caster\)$/); // the bar, and not the caster
+  assert.equal(checks!.some((c) => c.state === "FAIL"), false);
+  const r = await command("check", d);
+  assert.deepEqual([r.exit, r.json.result, r.json.notChecked, r.json.whyNotChecked], [1, "incomplete", ["Caster"], { Caster: "its surface is open" }]);
+  assert.match(r.text, /NOT ALL CHECKED: 1 solid not checked yet \(Caster: its surface is open\)/);
+  // Its volume cannot be trusted, so no weight is worked out from it.
+  assert.match(r.text, /1 bought part not weighed \(Caster: weight not known: its surface is open\)/);
+  // A solid beside it cannot be told about either.
+  assert.match((await look(design([part, ...bar("Post", [2, 2, 2], 3, 1)]))).solids.find((s) => s.name === "Post")!.notChecked!, /^the modeller cannot tell how it meets Caster$/);
+});
+
+test("on the cut list it is a bought line with its count: one line for two alike, two for two weights, never cut, never a laser part", async (t) => {
+  const part = await bought("Caster 1", [{ shape: collar() }], { weight: 2.5 }), at = (x: number): { at: Vec } => ({ at: [x, 0, 0] });
+  const all = [part, { ...part, name: "Caster 2", ...at(5) }, { ...part, name: "Caster 3", ...at(10), weight: 3 }, { ...part, name: "Caster 4", ...at(15), weight: undefined, material: "steel" }, { ...part, name: "Caster 5", ...at(20), weight: undefined }];
+  const d = JSON.parse(JSON.stringify(design([...all, plate("Shelf", 0, 1.25, 24)]))) as Design;
+  assert.deepEqual(await solidsLeftOut(d), [], "it is bought, so the shop files leave nothing out");
+  const parts = buildDesign(d).parts, cut = cutList(parts), steel = COLLAR * v("STEEL_DENSITY"), shelf = 24 * 4 * 0.25 * v("STEEL_DENSITY");
+  assert.deepEqual(cut.hardware.map((l) => [l.qty, l.item, l.where]), [
+    [2, "caster.step, 2.5 lb each", "Caster 1, Caster 2"], [1, "caster.step, 3 lb each", "Caster 3"],
+    [1, `caster.step, steel, ${Math.round(steel * 1e4) / 1e4} lb each`, "Caster 4"], [1, "caster.step, weight not known", "Caster 5"]]);
+  assert.deepEqual([cut.laser.length, cut.laser[0]!.where, cut.steel, cut.wood], [1, "Shelf", [], []]);
+  assert.ok(Math.abs(cut.weightLb - (2.5 + 2.5 + 3 + steel + shelf)) < 1e-6, String(cut.weightLb));
+  assert.ok(Math.abs(stockWeight(cut) - shelf) < 1e-9, "the shop's own weight is what it cuts");
+  const r = await command("cutlist", d);
+  assert.match(r.text, /Hardware\n.*\n +2 +caster\.step, 2\.5 lb each .* Caster 1, Caster 2\n/);
+  assert.doesNotMatch(r.text, /Modelled solids/);
+  assert.match(r.text, new RegExp(`Weight: ${cut.weightLb.toFixed(2)} lb, 1 bought part not weighed \\(Caster 5: weight not known\\), steel, wood and parts from a supplier's file only$`));
+  assert.deepEqual([r.json.cutList.weightLb, r.json.cutList.notWeighed], [null, [{ name: "Caster 5", why: "weight not known" }]]);
+  const list = await command("parts", d);
+  assert.equal(list.json.count, 6);
+  assert.match(list.text, /bought Caster 1 +4 x 4 x 1 caster\.step, 2\.50 lb\n/);
+  assert.match(list.text, /bought Caster 5 +4 x 4 x 1 caster\.step, not weighed \(weight not known\)$/);
+  // No price is guessed for it: the price says it is not in it. The rates are private, so this one stands in for them.
+  const { existsSync, readFileSync } = fs, rates = (f: unknown) => /pricing.rates\.json$/.test(String(f));
+  t.mock.method(fs, "existsSync", (f: fs.PathLike) => rates(f) || existsSync(f));
+  t.mock.method(fs, "readFileSync", ((f: fs.PathLike, o: "utf8") => (rates(f) ? '{"rates":{}}' : readFileSync(f, o))) as typeof fs.readFileSync);
+  assert.match((await command("price", d)).text, /INCOMPLETE: 5 solids are not in this price yet: Caster 1, .* So there is no total, no price and no margin\./);
+});
+
+test("a design moved to a computer without the kept copy, or with a changed one, says which file is missing and shows the rest; with it back, it is whole again", async () => {
+  const part = await bought("Caster", [{ shape: collar() }], { material: "steel" }, "wheel.step"), d = design([{ ...part, at: [0, 0, 0.25] }, plate("Shelf", 0, 0.25)], { item: "Moved" });
+  const file = keptAt(part.file.sha256, "step"), copy = fs.readFileSync(file), whole = await command("check", d), was = fs.readFileSync(path.join(data, "Moved v1.json"), "utf8");
+  assert.deepEqual([whole.exit, whole.json.result], [0, "pass"], whole.text);
+  for (const [why, spoil] of [["is not on this computer", () => fs.rmSync(file)], ["was changed after it was kept, so it is not used", () => fs.writeFileSync(file, "another part")]] as const) {
+    spoil();
+    const r = await command("check", d), words = `the kept copy of "wheel.step" ${why}`;
+    assert.deepEqual([r.exit, r.json.result, r.json.notChecked, r.json.parts], [1, "incomplete", ["Caster"], 2], "what was found with the copy there does not stand");
+    assert.ok(r.json.whyNotChecked.Caster.startsWith(words), r.json.whyNotChecked.Caster);
+    assert.match(r.text, new RegExp(`Caster: weight not known: ${words}`));
+    const { solids, row } = await look(d), [caster] = solids;
+    assert.deepEqual([caster!.name, caster!.mesh.indices.length, caster!.weightLb, caster!.unbuilt?.startsWith(words)], ["Caster", 0, null, true]);
+    assert.match(row(FLOATS).measured, /1 solid not checked yet \(Caster\)/);
+    const list = await command("cutlist", d);
+    assert.equal(list.json.ok, true);
+    assert.match(list.text, /wheel\.step, steel, weight not known/);
+    assert.match(list.text, /Laser\n/);
+    // A weight that was typed is still what one weighs.
+    assert.equal((await command("parts", design([{ ...part, material: undefined, weight: 2 }], { item: "Typed" }))).json.weightLb, 2);
+  }
+  assert.equal(fs.readFileSync(path.join(data, "Moved v1.json"), "utf8"), was, "the design is not changed");
+  // The copy goes while the files of the design are being read: what was read of it is not used.
+  fs.writeFileSync(file, copy);
+  const read = (await readAll([part])).get("Caster")!;
+  assert.equal(boughtShapes(part, read).shapes.length, 1);
+  fs.rmSync(file);
+  assert.throws(() => boughtShapes(part, read), /the kept copy of "wheel\.step" is not on this computer/);
+  fs.writeFileSync(file, copy);
+  assert.equal((await command("check", d)).json.result, "pass");
+});
+
+test("saved, the first file deleted, and opened again by another run of the program: the same part, to 0.001 in and by formula", async () => {
+  const theirs = path.join(root, "collar.step"), who = ["--by", "Test", "--why", "Opened again"];
+  fs.writeFileSync(theirs, await stepBytes([{ shape: collar() }], "mm"));
+  const blank = await run(["new", "blank@1", "--customer", "Shop Stock", "--job", "Bought parts", "--item", "Again", ...who]);
+  const saved = await run(["open", blank.json.file as string, theirs, "at=1,2,0", "turn=0,0,90", "material=steel", ...who]);
+  assert.equal(saved.exit, 0, saved.text);
+  const first = await run(["parts", saved.json.file as string]);
+  fs.rmSync(theirs);
+  const { stdout } = await promisify(execFile)(process.execPath, [path.resolve(import.meta.dirname, "../../cli/src/ivaldi.ts"), "parts", saved.json.file as string, "--json"], { env: process.env });
+  const again = JSON.parse(stdout) as { parts: { name: string; shape: string; box: number[]; volume: number; weightLb: number; bought: object }[] };
+  assert.deepEqual(again.parts, JSON.parse(JSON.stringify(first.json.parts)));
+  const [part] = again.parts;
+  assert.equal(part!.shape, "bought");
+  part!.box.forEach((x, i) => assert.ok(Math.abs(x - [1, 5, 2, 6, 0, 1][i]!) < 0.001, `${part!.box}`));
+  assert.ok(Math.abs(part!.volume / COLLAR - 1) < 1e-5, `${part!.volume} cu in, by formula ${COLLAR}`);
+});

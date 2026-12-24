@@ -45,10 +45,10 @@ export function backUpKept(file: string, backup = backupDir(path.dirname(path.di
   }
 }
 
-/** The kept copy a design names, its fingerprint checked. One that is missing or was changed is refused by name. */
-export function readKept(what: string, from: FromFile, kind: FileKind, dir = dataDir()): Uint8Array {
+/** The kept copy a design names, its fingerprint checked. One that is missing or was changed is refused by the file's name; the words go after the part's. */
+export function readKept(from: FromFile, kind: FileKind, dir = dataDir()): Uint8Array {
   const file = keptAt(from.sha256, kind, dir), refuse = (why: string) =>
-    new Refusal(`"${what}": the kept copy of "${from.name}" ${why}. Copy ${nameOf(from.sha256, kind)} into ${path.dirname(file)} from the computer the design came from, or open "${from.name}" again. The design is as it was.`);
+    new Refusal(`the kept copy of "${from.name}" ${why}. Copy ${nameOf(from.sha256, kind)} into ${path.dirname(file)} from the computer the design came from, or open "${from.name}" again`);
   let bytes;
   try { bytes = new Uint8Array(fs.readFileSync(file)); } catch (e) { throw refuse((e as NodeJS.ErrnoException).code === "ENOENT" ? "is not on this computer" : `could not be read (${(e as Error).message})`); }
   if (fingerprint(bytes) !== from.sha256) throw refuse("was changed after it was kept, so it is not used");

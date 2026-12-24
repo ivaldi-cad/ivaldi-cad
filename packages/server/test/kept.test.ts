@@ -11,8 +11,8 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-kept-")), dir = path.
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 const bytes = new Uint8Array(Buffer.from("a supplier's part")), sha256 = fingerprint(bytes), from = { name: "caster.step", sha256 };
 const names = (where: string) => (fs.existsSync(path.join(where, "files")) ? fs.readdirSync(path.join(where, "files")) : []);
-const read = () => readKept("Caster", from, "step", dir);
-const refused = (what: RegExp) => assert.throws(read, (e: unknown) => { assert.ok(e instanceof Refusal, String(e)); assert.match(e.message, what); assert.match(e.message, /^"Caster": the kept copy of "caster\.step" .* The design is as it was\.$/); return true; });
+const read = () => readKept(from, "step", dir);
+const refused = (what: RegExp) => assert.throws(read, (e: unknown) => { assert.ok(e instanceof Refusal, String(e)); assert.match(e.message, what); assert.match(e.message, /^the kept copy of "caster\.step" .*, or open "caster\.step" again$/); return true; });
 
 test("a copy is kept under its fingerprint, once, and read back the same; undo takes away only what it put there", () => {
   refused(/is not on this computer\. Copy [0-9a-f]{64}\.step into /);

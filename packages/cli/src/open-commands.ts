@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { dxfIn, STEP_MOST } from "@gerarden-cad/brep";
 import { boughtWeight, checkDesign, decimal, FILE_UNITS, isFileUnit, parseInches, Refusal, UNIT_WORDS, type Design, type DrawnBought, type DrawnStep, type FileUnit, type FromFile, type SketchPlane, type Vec3 } from "@gerarden-cad/core";
-import { readBought } from "@gerarden-cad/server/src/bought.ts";
+import { readBought, whileInHand } from "@gerarden-cad/server/src/bought.ts";
 import { backUpKept, fingerprint, keep, type FileKind } from "@gerarden-cad/server/src/kept.ts";
 import type { DrawnArgs } from "./drawn-commands.ts";
 import { COMMANDS } from "./guide.ts";
@@ -120,7 +120,7 @@ async function open(file: string, from: string, words: string[], opt: Record<str
 
   // The copy goes on the disk with the design, after everything that can refuse it, and comes off again if the save fails.
   let copy: ReturnType<typeof keep> | undefined, saved: Answer;
-  try { saved = await save(file, old, [...list, step], w, opt, () => { copy = keep(bytes, kind); }); }
+  try { saved = await whileInHand(bytes, () => save(file, old, [...list, step], w, opt, () => { copy = keep(bytes, kind); })); }
   catch (e) { if (!(e as { notRecorded?: string }).notRecorded) copy?.undo(); throw e; } // notRecorded: the design is on the disk
   copy ??= keep(bytes, kind); // the same version was there already
   const backup = backUpKept(copy.file);

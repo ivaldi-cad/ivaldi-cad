@@ -4,7 +4,6 @@ import { knownKeys, nearOrigin, num } from "./drawn-common.ts";
 import { checkFromFile, type FromFile } from "./from-file.ts";
 import type { Vec3 } from "./part.ts";
 import { Refusal } from "./refusal.ts";
-import { SOLID_MATERIALS } from "./solids.ts";
 
 export interface DrawnBought {
   kind: "bought"; name: string; file: FromFile; off?: boolean;
@@ -26,16 +25,4 @@ export function checkBought(what: string, d: Record<string, unknown>): void {
   if (d.turn !== undefined && !(three(d.turn) && d.turn.every((n) => Math.abs(n) <= 360))) throw new Refusal(`${what}: "turn" is how far it is turned about X, then Y, then Z, as [x, y, z] degrees, each from -360 to 360.`);
   if (d.weight !== undefined && !(num(d.weight) && (d.weight as number) > 0)) throw new Refusal(`${what}: "weight" is what one weighs, in pounds, above 0, not ${JSON.stringify(d.weight)}.`);
   if (d.weight !== undefined && d.material !== undefined) throw new Refusal(`${what} has a weight typed and a material to work it out from: give one or the other.`);
-}
-
-/** What the modeller found of a bought part: its volume, and why that cannot be trusted. */
-export interface BoughtMeasure { volume: number; bad?: string | undefined }
-/** What one weighs: as typed, or worked out from its material and a volume that can be trusted. Null, with why, when it is not known. */
-export function boughtWeight(step: Pick<DrawnBought, "weight" | "material">, m?: BoughtMeasure): { weightLb: number; why?: undefined } | { weightLb: null; why: string } {
-  if (step.weight !== undefined) return { weightLb: step.weight };
-  const not = (why?: string) => ({ weightLb: null, why: `weight not known${why ? `: ${why}` : ""}` });
-  if (step.material === undefined) return not();
-  const density = SOLID_MATERIALS.get(step.material.toLowerCase());
-  if (!density) return not(`no known density for ${step.material}`);
-  return !m ? not("its file was not read") : m.bad ? not(m.bad) : { weightLb: m.volume * density };
 }
