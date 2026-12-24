@@ -15,7 +15,7 @@ import * as brep from "@gerarden-cad/brep";
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-real-shapes-"));
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
-const { checkSolids, unsound } = await import("../src/solid-checks.ts");
+const { checkSolids, meeting, unsound } = await import("../src/solid-checks.ts");
 const { solidsOf } = await import("../src/solids.ts");
 const { run } = await import("@gerarden-cad/cli");
 const { createServer } = await import("@gerarden-cad/mcp");
@@ -86,25 +86,34 @@ test("a body with no two sides alike is not taken for round: it stays its box, n
   const flat: ItemPart = { ...bolt(), bodies: [{ name: "odd", what: "bolt", box: [0.875, 1.125, 0.9, 1.1, 0, 2] }] };
   const check = checkSolids([through(0.3125)], [flat]).get("Block")!;
   assert.ok(check.meets[0]!.volume > 0, "its corners are in the block");
+  const cube: ItemPart = { ...bolt(), bodies: [{ name: "cube", what: "bolt head", box: [0.875, 1.125, 0.875, 1.125, 0, 0.25] }] };
+  assert.ok(checkSolids([through(0.3125)], [cube]).get("Block")!.meets[0]!.volume > 0, "all three alike: which way it runs is not known");
+});
+
+test("a 1/2 in magnet in a 9/16 in pocket along y is no clash: it is a round disc (step 2.49)", () => {
+  const plane = { origin: [0, 0, 0] as Vec3, x: [0, 0, 1] as Vec3, normal: [0, 1, 0] as Vec3 };
+  const block = { name: "Block", key: "block y", shape: brep.runFeatures([{ op: "extrude", plane, region: { outer: { rect: [0, 0, 2, 2] }, holes: [{ circle: { x: 1, y: 1, r: 0.28125 } }] }, depth: 2, mode: "new" }]) };
+  const magnet: ItemPart = { ...bolt(), bodies: [{ name: "magnet", what: "magnet", box: [0.75, 1.25, 0, 0.125, 0.75, 1.25] }] };
+  assert.deepEqual(checkSolids([block], [magnet]).get("Block")!.meets.filter((m) => m.volume > 0), []);
 });
 
 // ---- the standing hutch's tie bolts: a whole design, so the screen, the command and the connector
 
 const HUTCH = { W: 92, D: 23, H: 48, standing: true, side_panels: "wood", back: "closed", dividers: false, shelves: [16.5598, 31.0598],
   bays: [19, 19, 19, 19].map((w, i) => ({ w, door: { hinge: i % 2 ? "R" : "L", boxes: [{ fill: "glass", h: 42 }] } })) };
-/** A sketched and sized rectangle, w x d, its low corner at `at`; hole: a circle that wide in its middle. */
-function sized(name: string, at: [number, number, number], w: number, d: number, hole = 0) {
+/** A sketched and sized rectangle, w x d, its low corner at `at`, with a circle that wide at each place. */
+function sized(name: string, at: [number, number, number], w: number, d: number, holes: [number, number, number][] = []) {
   let { sketch } = T.rectangle(T.newSketch(`${name} end`, "top", at), [0, 0], [w, d]);
   Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: w }, k7: { size: "l2", value: d } });
-  if (hole) {
-    ({ sketch } = T.circle(sketch, [w / 2, d / 2], [(w + hole) / 2, d / 2]));
-    Object.assign(sketch.locks ??= {}, { k8: { fixed: "p5" }, k9: { size: "o1", value: hole } });
+  for (const [i, [x, y, wide]] of holes.entries()) {
+    ({ sketch } = T.circle(sketch, [x, y], [x + wide / 2, y]));
+    Object.assign(sketch.locks ??= {}, { [`k${8 + 2 * i}`]: { fixed: Object.keys(sketch.points).at(-1)! }, [`k${9 + 2 * i}`]: { size: Object.keys(sketch.items).at(-1)!, value: wide } });
   }
   return sketch;
 }
 const extruded = (name: string, sketch: { name: string }, distance: number) => [sketch, { kind: "extrude", name, sketch: sketch.name, distance, way: "toward" }];
 /** The piece of the base's 1-1/2 top under the front left leg, x 0..4 and y 0..4, with a hole over the tie bolt at 2, 2 or none. */
-const baseTop = (d: number) => extruded("Base top", sized("Base top", [0, 0, -1.5], 4, 4, d), 1.5);
+const baseTop = (d: number) => extruded("Base top", sized("Base top", [0, 0, -1.5], 4, 4, d ? [[2, 2, d]] : []), 1.5);
 /** The same rows on screen, by command and through the connector; the answer to the overlap row. */
 async function everywhere(d: Design) {
   const { checks, solids } = await solidsOf({ design: d });
@@ -126,6 +135,18 @@ test("a standing hutch's 5/16 tie bolt fits the 3/8 hole in a modelled base top,
   const solid = await everywhere(design(baseTop(0), hutch));
   assert.equal(solid.row.state, "FAIL");
   assert.match(solid.row.parts!.join(), /bolt.*Base top|Base top.*bolt/);
+});
+
+test("the hutch's whole base top, drilled 3/8 for both tie bolts and both pins, is no clash; a pin with no hole is one (step 2.49)", async () => {
+  const hutch = { template: "case.console@1", params: HUTCH };
+  const top = (holes: [number, number][]) => design(extruded("Base top", sized("Base top", [0, 0, -1.5], 92, 23, holes.map(([x, y]) => [x, y, 0.375])), 1.5), hutch);
+  const all: [number, number][] = [[2, 2], [90, 2], [2, 21], [90, 21]];
+  const fits = await everywhere(top(all));
+  assert.equal(fits.solids[0]!.notChecked, undefined);
+  assert.doesNotMatch(fits.row.parts?.join() ?? "", /Base top/);
+  const short = await everywhere(top(all.slice(0, 3))); // no hole for the pin under the back right leg
+  assert.equal(short.row.state, "FAIL");
+  assert.match(short.row.parts!.join(), /locating pin.*Base top|Base top.*locating pin/);
 });
 
 // ---- flanges that run part of an edge
@@ -173,4 +194,54 @@ test("the check's folded shape is the 3D view's: one sound solid with its box an
     const volume = Math.hypot(...area(steel.flat)) / 2 * row.t + steel.prisms.reduce((n, x) => n + Math.abs(area(x.face).reduce((m, a, i) => m + a * x.along[i]!, 0)) / 2, 0);
     assert.ok(Math.abs(brep.volumeOf(shape) - volume) < 0.005 * volume, `${what}: ${brep.volumeOf(shape)} for ${volume}`);
   }
+});
+
+// ---- beside a corner relief: the flat's circle comes back toward the corner as the bend starts, so the steel reaches further there than the leg does
+
+const TABLE = loadBendTable(bends), THICK = bendRow(TABLE, "steel", 0.1793);
+const corner = (angle: number, other = angle): Flange[] => [{ edge: "bottom", height: 3, angle, way: "up" }, { edge: "right", height: 3, angle: other, way: "up" }];
+
+test("3/16 plate, two flanges at a corner: a post 0.02 into the steel beside the relief is a clash, at 81 and 90 degrees", async () => {
+  // Worked from the flat: where each bend starts (the setback in from its edge) the steel runs on to x = real; the leg stops short of that.
+  for (const [angle, real, setback, into] of [[81, 11.5595, 0.3063, 0.0205], [90, 11.539, 0.3586, 0.0182]] as const) {
+    const flanges = corner(angle).map((f) => ({ kind: "flange", name: f.edge, plate: "Base", ...f }));
+    const post = (x0: number, x1: number, y0: number, y1: number) => everywhere(design([{ kind: "plate", name: "Base", stock: "sheet 7ga", plane: "top", at: [0, 0, 0.1793], w: 12, h: 8 }, ...flanges,
+      ...extruded("Stop", sized("Stop", [x0, y0, 0], x1 - x0, y1 - y0), 0.1)]));
+    const near = 12 - real; // the same distance from the corner, along the other edge
+    for (const [what, p] of [["the bottom flange's end", [real - into, real + 0.05, setback - 0.03, setback - 0.001]], ["the right flange's start", [12 - setback + 0.001, 12 - setback + 0.03, near - 0.05, near + into]]] as const) {
+      const { row } = await post(...(p as [number, number, number, number]));
+      assert.equal(row.state, "FAIL", `${angle} degrees, ${what}`);
+      assert.match(row.parts!.join(), /Base.*Stop|Stop.*Base/);
+    }
+  }
+});
+
+test("the same with a 1/2 in radius in the bend row, where the leg stops 0.11 to 0.13 short", () => {
+  for (const [angle, real, setback] of [[81, 11.2779, 0.5802], [90, 11.26, 0.6793]] as const) {
+    const shape = brep.foldedSolid(sheetGeom({ ...THICK, inside_r: 0.5 }, { w: 12, h: 8 }, corner(angle)), true);
+    const post = brep.runFeatures([{ op: "extrude", plane: { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, 0, 1] }, region: { outer: { rect: [real - 0.02, setback - 0.03, real + 0.02, setback - 0.001] } }, depth: 0.1, mode: "new" }]);
+    const m = meeting(shape, post)!;
+    assert.ok(m.volume > 0 && m.depth > 0.002, `${angle}: ${JSON.stringify(m)}`);
+  }
+});
+
+test("at any angle and radius the shape beside a corner relief reaches as far as the flat's steel does, and stays one sound solid", () => {
+  const rows = [THICK, { ...THICK, inside_r: 0.5 }, bendRow(TABLE, "steel", 0.0598)];
+  const pairs = [[1, 1], [10, 10], [45, 45], [81, 81], [90, 90], [100, 45], [135, 30], [30, 135]] as const; // past 90, two alike lean into each other and the plate is refused
+  let built = 0;
+  for (const row of rows) for (const [a, b] of pairs) {
+    const g = sheetGeom(row, { w: 12, h: 8 }, corner(a, b)), shape = brep.foldedSolid(g, true), what = `${row.t} r${row.inside_r}, ${a} beside ${b}`;
+    built++;
+    assert.equal(unsound(shape), undefined, what);
+    const [p, q] = g.flanges, c = g.corners[0]!;
+    /** How far from the corner relief's centre line the flat's circle stands, where a bend starts. */
+    const chord = (f: typeof p) => Math.sqrt(c.r ** 2 - (f!.d - f!.setback) ** 2), h = 0.0003;
+    const ends: Vec3[] = [[12 + c.cn - chord(p) - h, p!.setback - h, row.t / 2], [12 - q!.setback + h, c.cs + chord(q) + h, row.t / 2]];
+    for (const [x, y, z] of ends) { // a crumb 0.0002 across, wholly in the flat's steel: all of it is in the shape
+      const crumb = brep.runFeatures([{ op: "extrude", plane: { origin: [0, 0, z - 1e-4], x: [1, 0, 0], normal: [0, 0, 1] }, region: { outer: { rect: [x - 1e-4, y - 1e-4, x + 1e-4, y + 1e-4] } }, depth: 2e-4, mode: "new" }]);
+      const inside = crumb.intersect(shape);
+      assert.ok(inside.solids.length && brep.volumeOf(inside) > 0.99 * 8e-12, `${what}: ${x} ${y} ${z} is outside`);
+    }
+  }
+  assert.equal(built, rows.length * pairs.length);
 });

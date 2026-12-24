@@ -4,10 +4,12 @@
 // shortcut: reliefs (corner arcs, partial-flange slots) are in the flat, not cut into the folded solid of the STEP, and a partial
 // flange is refused there; upgrade when a real part needs its folded relief. The checks fold one (partWay, step 2.36): the plain
 // plate as the 3D view has it, its reliefs cut, and each flange over its own run.
-// shortcut: beside a corner relief the bend keeps the leg's run all the way round, where the flat's circle does not: inside
-// that notch the shape is up to 0.05 in over the part, and 0.02 under it, on 3/16 plate; upgrade when a part meets there.
+// shortcut: beside a corner relief the bend keeps the leg's run all the way round, where the flat's circle stops it short, so
+// inside that notch the shape is over the part, never under it: the safe side, at worst a clash that is not there. On 3/16
+// plate it is up to 0.05 in over with bends to 90 degrees, and up to 0.6 in with one past that (135 beside a shallow one). Cut
+// the relief into the bend when a part has to sit in that notch.
 import { Plane, draw, type Drawing, type Shape3D } from "replicad";
-import { Refusal, edgeLength, edgePoint, foldedSteel, type FlatPattern, type SheetGeom } from "@gerarden-cad/core";
+import { EDGES, Refusal, edgeLength, edgePoint, foldedSteel, type FlatPattern, type SheetGeom } from "@gerarden-cad/core";
 import { loop, rect } from "./draw2d.ts";
 import { stepOfBodies } from "./solid.ts";
 
@@ -20,15 +22,16 @@ export function flatSolid(f: FlatPattern, t: number): Shape3D {
   return body;
 }
 
-/** One flange's cross-section in (n outward from the virtual sharp, z up): the bend arc, then the leg. */
-function crossSection(g: SheetGeom, i: number): Drawing {
-  const f = g.flanges[i]!, t = g.row.t, R = g.row.inside_r, A = rad(f.flange.angle), up = f.flange.way === "up";
+/** One flange's cross-section in (n outward from the virtual sharp, z up): the bend arc, then the leg. bend: the arc alone, that far round. */
+function crossSection(g: SheetGeom, i: number, bend?: number): Drawing {
+  const f = g.flanges[i]!, t = g.row.t, R = g.row.inside_r, A = bend ?? rad(f.flange.angle), up = f.flange.way === "up";
   const nc = -f.setback, zc = t + R, L = f.flange.height - f.setback; // arc centre, and the straight leg past the arc
   const at = (r: number, th: number): [number, number] => { const z = zc - r * Math.cos(th); return [nc + r * Math.sin(th), up ? z : t - z]; };
   const dir: [number, number] = [Math.cos(A), up ? Math.sin(A) : -Math.sin(A)];
   const out = (p: [number, number]): [number, number] => [p[0] + L * dir[0], p[1] + L * dir[1]];
   const q0 = at(R + t, 0), q1 = at(R + t, A), p0 = at(R, 0), p1 = at(R, A);
-  return draw(q0).threePointsArcTo(q1, at(R + t, A / 2)).lineTo(out(q1)).lineTo(out(p1)).lineTo(p1).threePointsArcTo(p0, at(R, A / 2)).close();
+  const arc = draw(q0).threePointsArcTo(q1, at(R + t, A / 2));
+  return (bend === undefined ? arc.lineTo(out(q1)).lineTo(out(p1)).lineTo(p1) : arc.lineTo(p1)).threePointsArcTo(p0, at(R, A / 2)).close();
 }
 
 /** The folded part as one solid: base at Z 0 and plate thickness t, flanges rising (up) or dropping (down) at their angle. partWay: for the checks, take a flange that does not run its whole edge. */
@@ -50,8 +53,22 @@ export function foldedSolid(g: SheetGeom, partWay = false): Shape3D {
     const e = f.flange.edge;
     const [ox, oy] = edgePoint(g.plate, e, f.b, 0), [sx, sy] = edgePoint(g.plate, e, f.b + 1, 0), [nx, ny] = edgePoint(g.plate, e, f.b, 1);
     const along: [number, number, number] = [sx - ox, sy - oy, 0]; // the plane faces back toward the flange's start, so its up is Z
-    const plane = new Plane([ox, oy, 0], [nx - ox, ny - oy, 0], [-along[0], -along[1], 0]);
-    body = body.fuse(crossSection(g, i).sketchOnPlane(plane).extrude(f.b - f.a) as unknown as Shape3D);
+    const out: [number, number, number] = [nx - ox, ny - oy, 0];
+    /** The cross-section along the edge from one place to another. */
+    const run = (from: number, to: number, bend?: number) => {
+      const [x, y] = edgePoint(g.plate, e, to, 0);
+      return crossSection(g, i, bend).sketchOnPlane(new Plane([x, y, 0], out, [-along[0], -along[1], 0])).extrude(to - from) as unknown as Shape3D;
+    };
+    body = body.fuse(run(f.a, f.b));
+    if (!partWay) return;
+    // Beside a corner relief the flat's circle comes back toward the corner as the bend starts, so the steel reaches further
+    // there than the leg does: fuse that much of the bend over its widest run, which is where it starts.
+    const far = (rad(f.flange.angle) * (f.allowance - f.setback)) / f.allowance; // past this the circle is back at the leg's end
+    for (const [after, from, to] of [[EDGES[(EDGES.indexOf(e) + 3) % 4], f.a, -1], [e, f.b, 1]] as const) { // CAD: the corner before this edge, and the one after
+      const c = g.corners.find((x) => x.after === after);
+      const extra = c ? Math.sqrt(c.r ** 2 - f.d ** 2) - Math.sqrt(c.r ** 2 - (f.setback - f.d) ** 2) : 0;
+      if (extra > 1e-6) body = body.fuse(run(Math.min(from, from + to * extra), Math.max(from, from + to * extra), far)); // CAD: 1e-6 in, far under what the check reads
+    }
   });
   return body;
 }

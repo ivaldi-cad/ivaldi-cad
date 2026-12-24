@@ -146,7 +146,7 @@ function folded(p: SheetPart): Shape3D {
 const boxShape = ([x0, x1, y0, y1, z0, z1]: Box): Shape3D =>
   brep.runFeatures([{ op: "extrude", plane: { origin: [0, 0, z0], x: [1, 0, 0], normal: [0, 0, 1] }, region: { outer: { rect: [x0, y0, x1, y1] } }, depth: z1 - z0, mode: "new" }]);
 
-const ROUND = new Set(["bolt", "bolt head", "nut"]); // the bodies of a bought item that are round, whatever box they are given as
+const ROUND = new Set(["bolt", "bolt head", "nut", "pin", "magnet"]); // the names of the round bodies of a bought item (part.ts ItemBody)
 
 /**
  * A round body as the round bar its box holds: along the one side that is not like the other two, as wide as those. A head
@@ -168,8 +168,8 @@ interface Other { id: string; name: string; board: boolean; box: readonly number
 function others(parts: readonly Part[]): Other[] {
   return parts.flatMap((p): Other[] => {
     const { id, name } = p;
-    // shortcut: a bought item is the box or boxes the checks know it by, but for a bolt, its head and its nut (step 2.36); make
-    // the others round (a pin, a hinge) when a solid has a hole for one (step 2.49).
+    // shortcut: a bought item is the box or boxes the checks know it by, but for its round bodies (steps 2.36 and 2.49); give a
+    // hinge or a handle its own shape when a solid is made to take one.
     if (p.shape === "item") return (p.bodies ?? []).map(({ what, box }) => {
       const round = ROUND.has(what) ? roundBar(box) : undefined;
       return { id, name, board: false, box, bodies: [{ key: `${round ? "round" : "box"} ${box.join()}`, make: round ?? (() => boxShape(box)) }] };
