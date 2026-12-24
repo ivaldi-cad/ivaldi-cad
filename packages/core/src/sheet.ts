@@ -50,10 +50,14 @@ function up(v: number): number {
   return k / 1e4; // CAD: four decimals
 }
 
-/** The last number that builds on the way from `good` to `bad`, in steps of 1/per; nothing when `good` does not build. Only a number that built is given back. */
+/** The last number that builds on the way from `good` to `bad`, in steps of 1/per; nothing when none is found. Only a number that built is given back. */
 function lastGood(good: number, bad: number, per: number, ok: (v: number) => boolean): number | undefined {
-  let a = Math.round(good * per), b = Math.round(bad * per);
-  if (!ok(a / per)) return undefined;
+  const from = Math.round(good * per), to = Math.round(bad * per);
+  if (ok(to / per)) return to / per; // `bad` itself does not build, and may lie between two steps
+  // A very short lip may not build beside the lip at its end, so the start is the first place on the way that does.
+  // shortcut: 16 places, so a stretch under a 16th of the way can be missed and is not offered; look closer when one is met. CAD: a count, not a size
+  let a = Array.from({ length: 16 }, (_, i) => from + Math.trunc(((to - from) * i) / 16)).find((k) => ok(k / per)), b = to; // CAD: the same 16
+  if (a === undefined) return undefined;
   while (Math.abs(b - a) > 1) { const m = Math.trunc((a + b) / 2); if (ok(m / per)) a = m; else b = m; } // CAD: halving
   return a / per;
 }
@@ -216,7 +220,7 @@ function build(row: BendRow, plate: Plate, flanges: readonly Flange[], say: bool
       offer("height", 1e4, up(Math.max(p.setback, p.deduction, q.setback, q.deduction) + 1e-4), "in high"); // CAD: four decimals, one place past the bound
       offer("angle", 1, 90, "degrees"); // CAD: whole degrees; square flanges never meet
       const across = e === "bottom" ? plate.h : plate.w, wide = (v: number) => (e === "bottom" ? { w: plate.w, h: v } : { w: v, h: plate.h });
-      // shortcut: not held against the largest sheet the laser takes, which flangePart refuses by its own words; pass that size in when lips of 18 in and up are real.
+      // shortcut: not held against the largest sheet the laser takes, which flangePart refuses by its own words; pass that size in with step 3.1e.
       const least = lastGood(up(leans(g, p) + leans(g, q)), across, 1e4, (v) => builds(wide(v), flanges)); // CAD: four decimals
       if (least !== undefined) ways.push(`make the plate at least ${least} in from its ${e} edge to its ${o} edge`);
     }

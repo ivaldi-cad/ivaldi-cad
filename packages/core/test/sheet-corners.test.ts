@@ -335,6 +335,27 @@ test("where something else is wrong as well, it says no one change builds and wh
   assert.match(attempt(sixteen, NARROW, fl.map((f) => ({ ...f, angle: 90 }))) as string, /under the 0\.0625 in the laser can cut/);
 });
 
+test("a size between two steps is offered the step beside it when that builds: a whole degree, or the fourth decimal", () => {
+  // By hand: 2-1/16 in lips miss each other at 102 degrees and meet at 103; at 102.4 the least plate is 1.002593, and at 135 the last height is 0.647307.
+  assert.ok(reach(sixteen, 102, 2.0625) <= 0.5 && reach(sixteen, 103, 2.0625) > 0.5 && reach(sixteen, 135, 0.6473) <= 0.5 && reach(sixteen, 135, 0.64732) > 0.5);
+  for (const [h, angle, height, words] of [[1, 102.4, 2.0625, "at most 102 degrees"], [1, 135, 0.64732, "at most 0.6473 in high"], [1.00258, 102.4, 2.0625, "at least 1.0026 in from"]] as const) {
+    const plate = { w: 10, h }, fl = [lip("bottom", { angle, height }), lip("top", { angle, height })], said = attempt(sixteen, plate, fl) as string;
+    assert.match(said, MEET);
+    assert.ok(said.includes(words), `${words}: ${said}`);
+    for (const o of offers(plate, fl, said)) assert.equal(typeof attempt(sixteen, o.plate, o.fl), "object", o.say);
+    for (const o of offers(plate, fl, said, 1)) assert.match(attempt(sixteen, o.plate, o.fl) as string, MEET, `one step past "${o.say}"`);
+  }
+});
+
+test("where a very short lip does not build beside the lip at its end, the height that does is still offered", () => {
+  for (const edge of ["left", "right"] as const) {
+    const fl = [lip(edge, { height: 0.25 }), ...leaning], said = attempt(sixteen, NARROW, fl) as string;
+    assert.match(said, /: make both flanges at most 0\.6473 in high, or make both flanges at most 102 degrees, or make the plate at least 2\.913 in from its bottom edge to its top edge\.$/);
+    for (const o of offers(NARROW, fl, said)) assert.equal(typeof attempt(sixteen, o.plate, o.fl), "object", o.say);
+    for (const o of offers(NARROW, fl, said, 1)) assert.match(attempt(sixteen, o.plate, o.fl) as string, MEET, `one step past "${o.say}"`);
+  }
+});
+
 test("lips whose ends only touch share no steel and are made, as at a corner; a hair more is refused", () => {
   // The height at which two 135 degree lips meet over the middle of the plate, by hand.
   const s = outsideSetback(sixteen, 135), touch = s + sixteen.inside_r + (0.5 - s) * Math.SQRT2;
