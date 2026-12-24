@@ -114,7 +114,7 @@ async function canMove(s: DrawnSketch, repeats: string[], what: string, rnd: () 
   return false;
 }
 
-// 4,335 more were tried once for step 2.38; docs/steps/2.38.md has what came of it.
+// 10,772 others were tried once for step 2.38; docs/steps/2.38.md has what came of it.
 for (const shaken of [false, true]) test(`E51: in 40 made-up sketches${shaken ? ", pulled out of true and solved," : ""} just the things that can move are shown loose`, async () => {
   const wrong: string[] = []; let loose = 0, held = 0;
   for (let seed = 1; seed <= 40; seed++) {
