@@ -16,6 +16,8 @@ Clickable designs for PLAN.md step S1. Nothing here is app code. Open `index.htm
 
 **Check.** `heavy node docs/screens/check.mjs` drives all three with a real mouse and keyboard. Add a page letter for one (`a`, `bc`), and `--shots` to retake `shots/`. It does not judge looks.
 
+**Source.** The pages are built from `src/`: edit there, then run `node docs/screens/src/build.mjs`. Never edit `a.html`, `b.html` or `c.html` by hand.
+
 The font is Barlow from `tools/fonts`, carried inside each page.
 
 ## Where this stands (24 Dec 2026, on hold)
