@@ -149,7 +149,9 @@ test("Part of E16: one saved design, its named size changed from 24 to 30 and ba
   assert.deepEqual(rest[2], rest[0], "back at 24 every part is as it was");
 });
 
-test("E32: what the preview shows is what is saved and reopened: extrude, hole, row, mirror, join, rounded edges and flange", async () => {
+// Not here, because it needs the form on the screen: OK pressed at once, Cancel, a late answer in the form, and dragging. The app's
+// own browser tests press those for some of the tools. There is no command that adds a step.
+test("Part of E32: what the preview shows is what is saved and reopened: extrude, hole, row, mirror, join, rounded edges and flange", async () => {
   const S = rect("S", 0, 6, 4), block = { kind: "extrude", name: "Block", sketch: "S", distance: 2, way: "toward" };
   const hole = { kind: "hole", name: "Hole", sketch: "C", into: "Block", depth: "through" };
   const cases: [string, unknown[], number][] = [
@@ -160,12 +162,32 @@ test("E32: what the preview shows is what is saved and reopened: extrude, hole, 
     ["join", [S, block, rect("S2", 5, 3, 4), { ...block, name: "Pad", sketch: "S2" }, { kind: "combine", name: "Union", into: "Block", tool: "Pad", op: "join" }], 64],
     ["rounded edge", [S, block, { kind: "fillet", name: "Rounds", into: "Block", edges: { straightAxis: "Z" }, r: 0.25 }], 48 - 2 * ROUNDS],
     ["flange", [S, block, { kind: "plate", name: "Tray", stock: "sheet 11ga", plane: "front", at: [0, 20, 0], w: 10, h: 6 }, { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: 2, angle: 90, way: "up" }], 48]];
+  // The folded tray by hand. 11 ga is 0.1196 in, bent at an inside radius of the same, so the bend takes 0.2392 in off each leg: a
+  // 6 in and a 2 in leg less that, and a quarter ring between them, all 10 in long: 9.3329 cu in.
+  // It stands 6 in high at 20 in back, its lip 2 in to the front from the back face.
+  const t = 0.1196, TRAY = 10 * ((6 - 2 * t) * t + (2 - 2 * t) * t + Math.PI / 4 * ((2 * t) ** 2 - t ** 2)), TRAY_BOX = [0, 10, 18 + t, 20 + t, 0, 6];
   for (const [what, drawn, volume] of cases) {
     const d = design(`Preview ${what}`, drawn);
     const preview = await solidsOf(d), done = await solidsOf(await reopened(d));
     near(preview[0]!.volume, volume, `${what}, by hand`);
     assert.equal(done.length, what === "flange" ? 2 : 1);
+    if (what === "flange") {
+      near(preview[1]!.volume, TRAY, "the folded tray, by hand");
+      near(preview[1]!.weightLb, TRAY * 0.2836, "its weight");
+      preview[1]!.box.forEach((x, i) => near(x, TRAY_BOX[i]!, `the folded tray, side ${i}`));
+    }
     done.forEach((s, i) => { near(s.volume / preview[i]!.volume, 1, `${what}, finished against preview`); assert.deepEqual(s.box, preview[i]!.box); });
     assert.ok(done[0]!.steps.every((s) => s.status === "ok"));
   }
+});
+
+test("A preview saves nothing, and a save sent while an older preview is still being worked out keeps the last size (part of E32)", async () => {
+  const of = (distance: number) => design("Last size", [rect("S", 0, 6, 4), { kind: "extrude", name: "Block", sketch: "S", distance, way: "toward" }]);
+  const files = () => (fs.readdirSync(data, { recursive: true }) as string[]).sort();
+  const was = files();
+  near((await solidsOf(of(1)))[0]!.volume, 24, "the preview at 1 in");
+  assert.deepEqual(files(), was, "looked at and left: nothing is written");
+  const [late, now] = await Promise.all([solidsOf(of(1)), reopened(of(2))]);
+  near(late[0]!.volume, 24, "the late answer is for the size it was asked");
+  near((await solidsOf(now))[0]!.volume, 48, "the saved step has the last size");
 });
