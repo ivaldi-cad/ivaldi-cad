@@ -1,6 +1,196 @@
-# Ivaldi CAD: the plan (Phase 0, 7 Dec 2026)
+# Ivaldi CAD: the roadmap
 
-> The product is **Ivaldi CAD** (Dave, 8 Dec 2026), after the Sons of Ivaldi, the Norse smiths who made the gods' finest tools. It was Gerarden CAD until then; the code name `gerarden-cad` (folders, packages, repo) stays for now.
+> The product is **Ivaldi CAD** (Dave, 8 Dec 2026), after the Sons of Ivaldi, the Norse smiths who made the gods' finest tools. The code name `gerarden-cad` stays in package names.
+
+Updated 23 Dec 2026. **This page sets the order of work to finished software.** The picture is `docs/roadmap.html`. `docs/END-RESULT.md` is the full target, `docs/V1.md` the version 1 scope. `docs/V1-PLAN.md`, `STATUS.md` and `docs/WORKLIST.md` keep the detail and history; where their order or dates differ, this page wins.
+
+## What done means
+
+**Finished:** a shop designs any furniture or sheet metal part in Ivaldi, checks it against its own rules, and sends it to the floor with no other CAD program.
+
+- **Desktop** (Windows and Linux): the full program, works offline. Every sketch, solid, surface, sheet metal and assembly tool in `docs/fusion-parity.md`.
+- **Browser:** a light edition for templates, plates, members, bends, checks and shop files. Tablet shop view and phone viewer.
+- **Headless:** the same engine by command, Claude connector and hosted service, behind our websites.
+- **House strengths:** furniture templates, live rule checks in plain words, and drawings, cut lists, laser files, STEP, GLB, renders and quotes straight from the model.
+- **Ready for others:** accounts, private designs, help, and each shop's own rule set.
+
+**Left out on purpose:** plastic part tools, electronics, animation, generative design, and copying Fusion's look. Mac waits until we sell. **After finished:** machine toolpaths (CAM), stress checks and our own AI model.
+
+## Where it stands (checked 23 Dec 2026, main at be86cf6)
+
+| Area | Working | Missing |
+| --- | --- | --- |
+| Templates and checks | Beds, tables, case goods, consoles, bars, wall panels. The live king bed builds with every check passing | Shelving, hatches, locks |
+| Drawing | Plates, members, frames; line, rectangle, circle, arc and slot; locks and named sizes | Polygon on screen (engine has it), spline, trim, offset |
+| Solids | Extrude, revolve, hole. Fillet, chamfer and shell on rectangular boxes only; Join on two overlapping boxes only | Those four on other shapes; cut and intersect in Combine; patterns beyond holes; sweep and loft on screen |
+| Timeline | Edit a step, roll back, plain words for a broken step | Move, turn off, add at the marker |
+| Sheet metal | Flange engine, reliefs, flat view, laser bend lines, test bend card | Adding a flange or editing the bend table on screen; a real test bend |
+| Shop files | Drawings, cut and saw lists, laser DXF, STEP, GLB, renders | Platform bed set |
+| Install | Double-click launcher; installer built in pull requests 97 and 98 | Neither pull request merged |
+| Live preview | https://ivaldi-cad.github.io/ivaldi-cad/ opens with no page errors | Shop files and approval renders are off there (they need the local server) |
+| Tests | Main on this server: 1,543 passed, 7 failed, 2 skipped. All 7 are browser timeouts | Main's last GitHub run is red |
+
+The last private golden sweep (15 Dec) had no confirmed golden miss, but two end-to-end tests could not run without Blender. It was not run again today.
+
+## Milestones to done
+
+Sizes are rough: small is one change, medium a few, large many. Steps run in order unless they show no shared dependency. At most two jobs at once, never on the same files.
+
+### 1. Steady main and finished branches
+
+Main and the save and shop work pass every test, so every later job can land.
+
+**Proof:** All 12 GitHub test jobs green on main twice in a row, with no skips beyond the allowed one.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| 1.1 | Fix the slow start that fails the browser tests | small | nothing | **Landed 24 Dec with pull request 108.** The five tests that fail on GitHub pass there; steel looks the same before and after. |
+| 1.2 | Land save, reopen and shop workflows (pull request 108) | small | 1.1 | **Landed 24 Dec.** All 12 jobs green on the exact commit; a saved design reopens and its shop files match. |
+| 1.3 | Land the drawer slack, keyhole and leg table numbers in the rule set (pull request 109, in place of 76) | small | nothing | **Landed 24 Dec.** Rule tests green; a template and its check read the same number. |
+
+### 2. Finish drawing and solids on screen
+
+A person can draw, change and reorder a real part without Fusion.
+
+**Proof:** Three parts drawn from scratch weigh the same as in Fusion, and an early change rebuilds the rest.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| 2.1 | Move, turn off and add steps in the timeline (pull request 79, rebuilt on today's main) | medium | 1.2 | Browser test: move a step, turn it off, add one at the marker, save and reopen. |
+| 2.2 | Combine any two solids: join, cut and intersect (today: join two overlapping boxes) | medium | 1.2 | A test per operation with a hand-worked volume. |
+| 2.3 | Pattern and mirror whole features and parts, in a row and a circle (today: rows and mirrors of holes only) | medium | 1.2 | A test per pattern with a hand-worked volume; browser test. |
+| 2.4 | Open a STEP or DXF file from the screen (the engine already reads both) | medium | 1.2 | A supplier STEP and a DXF open, show their size and save with the design. |
+| 2.5 | Speed limit for modelled parts | small | nothing | A test that fails when a modelled part goes over its build time limit. |
+| 2.6 | Weigh three parts against Fusion, with fillets only on boxes until step 6.2 | small | 2.2, 2.3 and one of Dave's Windows PCs | Weights match on all three. |
+| 2.7 | Open up a template piece into steps a person can edit (today: view and roll back only) | medium | 2.1 | Browser test: open up a piece, change a step, the rest rebuilds, house checks still run, save and reopen. |
+
+### 3. Sheet metal on screen
+
+The bend engine, flat pattern, laser bend lines and test bend card are built. The screen cannot add a bend yet.
+
+**Proof:** A tray drawn on screen gives a flat file, and its folded size is right after a real bend or is labelled not calibrated.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| 3.1 | Add and edit a flange on screen (today it can only be reversed) | medium | 1.2 | Browser test: add a flange, change its height, see fold and flat change, save and reopen. |
+| 3.2 | Bend table editor, with a place to type a test bend | medium | 3.1 | A changed row changes the flat; a bad row is refused in plain words. |
+| 3.3 | Kyle's test bend | small | Kyle and the brake; version 1 does not wait for it (decision B) | Measured flats typed in; the not calibrated note goes away for those rows. |
+
+### 4. Version 1: install and sign off
+
+Gerarden designs, checks and sends furniture to the shop in Ivaldi alone.
+
+**Proof:** Every golden job green with zero skips, installed on the shop PC, signed by Dave.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| 4.1 | Windows installer that works offline (pull requests 97 and 98) | medium | 1.2 | The Windows build job installs, opens, saves and uninstalls on a clean profile. |
+| 4.2 | Screen pass: light, dark, small screen, keyboard only, every new tool | medium | 2.1 to 2.4, 2.7, 3.1, 3.2 | Tester walks each screen; every high and medium finding fixed with a test first. |
+| 4.3 | Final golden run with the private jobs, and a third-party licence check | small | 1.3, 2.5, 2.6, 4.1, 4.2, a machine with Blender and the design agent folder | Every golden green, zero skips, none re-blessed; security check clean; every shipped library's licence is met, OpenCascade's LGPL included. |
+| 4.4 | Install on the shop PC, review page and Dave's sign-off | small | 4.3 and Dave (decision C) | Ivaldi opens and makes a shop set on the shop PC with no network; Dave signs one shop set per furniture type, dated in PROOF.md. |
+
+**Version 1 candidate:** when everything here is done except Dave's sign-off, that exact version is tagged and left alone for him. Milestones 5 to 7 start from it and do not wait for the signature (Dave, 23 Dec 2026). Steps that need a Windows PC, Fusion or Blender are listed together for him once, and work goes on past them.
+
+### 5. Version 1.1: the shop gaps
+
+The construction answers and leftovers cut from version 1.
+
+**Proof:** Each new type has a signed set, and a made-up second shop passes and fails by its own rules.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| 5.1 | Hatches and locks on case goods | medium | the version 1 candidate | A test per hatch and lock; Dave signs a set. |
+| 5.2 | Shelving template | medium | the version 1 candidate | Builds, passes checks, Dave signs the first set. |
+| 5.3 | Platform bed drawing set | medium | the version 1 candidate | Set laid out and signed. |
+| 5.4 | Finish the conference table: border, spacers, bolts | small | Kyle's sizes | The open parts are on the cut and buy lists; its golden still passes. |
+| 5.5 | Drive modelled parts from the command line and the Claude connector | medium | the version 1 candidate | The connector builds, checks and exports a modelled part from words. |
+| 5.6 | All shop numbers in the rule set, proven with a made-up second shop | medium | 1.3 | The same design passes one shop and fails the other, each saying why. |
+| 5.7 | Bring in old Fusion jobs | medium | Dave names three jobs | Three jobs match their cut lists; the rest are listed with why not. |
+| 5.8 | Automatic code quality checks, and split the two largest files | medium | the version 1 candidate | Checks run on every pull request; goldens unchanged by the split. |
+
+### 6. The full toolset
+
+Every sketch, solid, sheet metal and assembly tool on docs/fusion-parity.md. Surfaces are milestone 7.
+
+**Proof:** Every row on that list except surfaces is on screen with a test, or is listed as left out.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| 6.1 | Full sketcher: polygon (engine has it), ellipse, spline, text, trim, offset, project, any plane; insert SVG and a photo to trace | large | the version 1 candidate | A test per tool. |
+| 6.2 | Full solids: sweep and loft (engine has both), rib, thread, draft, press pull, split and replace face, fillet and shell on any shape, construction planes, axes and points | large | 6.1 | A test per tool with a hand-worked volume. |
+| 6.3 | Full sheet metal: hem, jog, contour and lofted flange, rip, unfold and refold, convert a solid, sheets laid out for nesting | large | 3.2, 6.1 | A test per tool; ProNest takes the files. |
+| 6.4 | Assemblies: components, joints, moving doors and drawers | large | 6.2 | A drawer and a door move in range and collisions are named. |
+
+### 7. Surfaces and our own renderer
+
+Curved work, and no other program needed.
+
+**Proof:** A curved part goes to STEP, and Dave picks our renders with Blender gone.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| 7.1 | Surface tools: patch, loft, trim, stitch, thicken, free-form shapes, curvature checks; insert a mesh or decal | large | 6.2 | A test per tool; STEP opens in another program. |
+| 7.2 | Built-in photo renderer in place of Blender | large | the version 1 candidate | Dave picks it side by side; no Blender left in the install. |
+
+### 8. Every screen and the websites
+
+One engine on desktop, browser, tablet, phone and server.
+
+**Proof:** The bed site quotes and builds a real order on the server with no cost shown in a browser.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| 8.1 | Linux desktop build | small | 4.1 | Installs and passes the same smoke test as Windows. |
+| 8.2 | Tablet shop view that works offline once a job is loaded | large | 8.4 | Kyle or Brandon uses it on the floor. |
+| 8.3 | Phone viewer with approve a version | medium | 8.4 | Browser test at phone size; opens a job and its cut list, and approves a version. |
+| 8.4 | Hosted service: sign-in and session checks (fixes 1 and 2 of the 12 Dec security review) | large | Dave (decision E) | Security Auditor passes it before it goes live. |
+| 8.5 | Quotes worked out on the server | medium | Dave's real rates (decision E) | Quotes match the shop's; a test proves no cost reaches the browser. |
+| 8.6 | Bed configurator runs on the engine | large | 8.4, 8.5 | A configured bed gives files and a price from the server. |
+| 8.7 | Whole room builder | large | 8.6 | Two pieces build, check and price in one cart. |
+| 8.8 | Shop files in the browser edition: cut list, drawings and laser DXF, with solid work sent to the server | medium | 8.4 | Browser test makes each file on the hosted edition, and they match the desktop's. |
+
+### 9. Ready for other shops
+
+Ivaldi can be sold.
+
+**Proof:** A second real shop does a job on its own rules without our help.
+
+| Step | Work | Size | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| 9.1 | Company accounts, roles and private designs | large | 8.4 | Security Auditor passes; one company cannot see another's designs. |
+| 9.2 | Help, guides and a feedback button | medium | 4.4 | Ivaldi Designer follows the guides from start to finish with no other help. |
+| 9.3 | Price, licence and trademark | medium | Dave (decision F) | Dave decides each, in DECISIONS.md. |
+| 9.4 | Signed installer and update delivery | medium | 4.1, Dave (decision F: a signing certificate costs money) | Windows shows our name on install; an old version updates and keeps its designs. |
+| 9.5 | Purchase and licence delivery | medium | 9.3 | A test purchase gives a working licence, with no real charge. |
+| 9.6 | Backup and restore | medium | 8.4 | A deleted test company's designs come back complete from a backup. |
+| 9.7 | First outside shop | medium | 9.1 to 9.6 and Dave picks the shop | That shop finishes a job in Ivaldi. |
+
+## Risks
+
+| Risk | What we do |
+| --- | --- |
+| Browser tests time out on slow machines, so good work cannot land | Step 1.1 first. If it is not enough, delay the second map until the first design is drawn |
+| Bend sizes come from published numbers, not our brake | Every bent part says not calibrated until step 3.3 |
+| The solid modeller (OpenCascade) is slow in a browser and is not our own code | Heavy solids stay on the desktop and server; speed limits are tests; replacing it is weighed after version 1 |
+| Public GitHub tests cannot see the private golden jobs | Step 4.3 runs them before any release |
+| Milestones 6 to 9 are much larger than version 1 | Each ships on its own; version 1 does not wait for them |
+
+## Decisions
+
+A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E and F wait for Dave.
+
+| | Decision | Options | My pick | If you say nothing |
+| --- | --- | --- | --- | --- |
+| A | Push the start-up fix to the save and shop work and run GitHub's tests? | Yes, or hold | **Settled: yes** | Done, 24 Dec |
+| B | Kyle's test bend | Bend before version 1, or ship labelled not calibrated | **Settled: ship labelled not calibrated** | Kyle bends the card when the brake is free |
+| C | Version 1 sign-off | Sign one set per type, or name what is wrong | Sign after step 4.3 | Nothing is released |
+| D | How we build hatches, locks and shelving, and which platform bed drawing to follow | Send a house example of each, or I draft each for a yes or no | **Settled: I draft each** | Dave says yes or no later; the work does not wait |
+| E | Host, sign-in service and real rates | Render (already used by our other projects), or another host | Render; I bring the cost first | Nothing is hosted and no money is spent |
+| F | Price, trademark, signing certificate, first outside shop | Decide now, or near launch | Near launch | Waits for milestone 9 |
+
+---
+
+# Background and earlier phases (Phase 0, 7 Dec 2026)
 
 **Result: the plan holds, but the 3D engine passed its speed test only narrowly.**
 
@@ -14,7 +204,7 @@
 
 Pictures: `docs/phase0/spike-king.png`, `spike-vanity.png` (private data repo, it shows a job), `fusion-import-king.png`. Detail: `docs/phase0/plan-detail.md`.
 
-**What happens next:** Phase 1 builds the part model and Codey's picket king and queen to match their goldens. Phase 2 makes the engine faster (build each part once, not five times) and re-times it on real parts, on battery too. Then drawings and laser files, renders, every other furniture type, the Claude interface, and shop proof. Nothing goes live until every golden passes and you sign off.
+**What happened next:** Phases 1 to 7 were built and signed by 11 Dec 2026. The milestones above replace the rest of the old phase list.
 
 **Already decided:** see `DECISIONS.md` (every answer you have given, dated).
 

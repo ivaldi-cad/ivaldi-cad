@@ -14,6 +14,7 @@ import { PROVENANCE } from "../src/rules/provenance.ts";
 import { C, v } from "../src/constants.ts";
 
 // [key, value, unit, rule]
+const ENTERED = new Set(["CASTER_PLATE_T", "DRAWER_ROW_SLACK", "STUD_OC", "LT_MAX_SPAN", "LT_GUSSET_PITCH"]);
 const PINNED: readonly (readonly [string, number, string, string])[] = [
   ["STEEL_DENSITY", 0.2836, "lb/in3", "Std 13"],
   ["WALL_16GA", 0.0598, "in", "R1, R2"],
@@ -97,6 +98,10 @@ const PINNED: readonly (readonly [string, number, string, string])[] = [
   ["CASTER_H", 3.955, "in", "R56"],
   ["CASTER_PLATE", 3, "in", "R56"],
   ["CASTER_PLATE_T", 0.25, "in", "R56"],
+  ["DRAWER_ROW_SLACK", 0.5, "in", "R53"],
+  ["STUD_OC", 16, "in", "CG wall"],
+  ["LT_MAX_SPAN", 60, "in", "LT 2"],
+  ["LT_GUSSET_PITCH", 24, "in", "R17"],
   ["MESH_T", 0.125, "in", "R49b"],
   ["GLASS_T", 0.1875, "in", "R61"],
   ["MIRROR_T", 0.25, "in", "R61"],
@@ -238,16 +243,16 @@ const RULES: readonly (readonly [string, string, string])[] = [
 const flat = { ...gerarden.numbers, ...gerarden.machines.laser, ...gerarden.machines.saw } as Record<string, { value: number; unit: string; rule: string; status?: string }>;
 const src = { ...sources.numbers, ...sources.machines.laser, ...sources.machines.saw } as Record<string, { source: string; date: string; dated: string; note?: string }>;
 
-test("Gerarden's set holds the 142 numbers (the 141 of the shop table at 070426e, then CASTER_PLATE_T, RS3 D-10): value, unit and rule, key by key", () => {
-  assert.equal(PINNED.length, 142);
+test("Gerarden's set holds the 146 numbers (the 141 of the shop table at 070426e, then CASTER_PLATE_T, DRAWER_ROW_SLACK, STUD_OC, LT_MAX_SPAN, LT_GUSSET_PITCH, RS3 D-10): value, unit and rule, key by key", () => {
+  assert.equal(PINNED.length, 146);
   assert.deepEqual(Object.keys(flat).sort(), PINNED.map(([k]) => k).sort());
   for (const [k, value, unit, rule] of PINNED) assert.deepEqual([flat[k]!.value, flat[k]!.unit, flat[k]!.rule], [value, unit, rule], k);
 });
-test("the four machine numbers sit under machines.laser and machines.saw; the other 138 under numbers", () => {
+test("the four machine numbers sit under machines.laser and machines.saw; the other 142 under numbers", () => {
   assert.deepEqual(Object.keys(gerarden.machines), ["laser", "saw"]);
   assert.deepEqual(Object.keys(gerarden.machines.laser), ["LASER_SHEET_W", "LASER_SHEET_L"]);
   assert.deepEqual(Object.keys(gerarden.machines.saw), ["SAW_KERF", "STICK_LENGTH"]);
-  assert.equal(Object.keys(gerarden.numbers).length, 138);
+  assert.equal(Object.keys(gerarden.numbers).length, 142);
 });
 test("the 17 rule fields that named a document or job moved into the source (D-17); 36 numbers now name no code", () => {
   for (const [k, doc] of Object.entries(MOVED)) { assert.equal(flat[k]!.rule, "", k); assert.ok(src[k]!.source.startsWith(`${doc}. `), k); }
@@ -259,13 +264,13 @@ test("status: estimate on the five wood weights, to-confirm on the caster height
 });
 test("every number keeps its source and date from the shop table, dated sourced (CASTER_PLATE_T entered, D-10), the notes with them", () => {
   assert.deepEqual(Object.keys(src).sort(), Object.keys(flat).sort());
-  for (const [k, s] of Object.entries(src)) { assert.ok(s.source.length > 10, k); assert.match(s.date, /^2026-1[12]-\d{2}$/, k); assert.equal(s.dated, k === "CASTER_PLATE_T" ? "entered" : "sourced", k); }
+  for (const [k, s] of Object.entries(src)) { assert.ok(s.source.length > 10, k); assert.match(s.date, /^2026-1[12]-\d{2}$/, k); assert.equal(s.dated, ENTERED.has(k) ? "entered" : "sourced", k); }
   assert.deepEqual(Object.keys(src).filter((k) => src[k]!.note !== undefined).sort(),
     ["CABLE_SLOT_R", "CASTER_H", "CORD_HOLE_UP", "MAPLE_DENSITY", "PINE_DENSITY", "RED_OAK_DENSITY", "WALNUT_DENSITY", "WHITE_OAK_DENSITY"]);
   assert.equal(sources.id, "gerarden");
 });
-test("the header: ivaldi-rules@1, gerarden, version 2 of 2026-12-14 (CASTER_PLATE_T, D-10), Gerarden Fabrication", () => {
-  assert.deepEqual([gerarden.format, gerarden.id, gerarden.version, gerarden.date, gerarden.name], ["ivaldi-rules@1", "gerarden", 2, "2026-12-14", "Gerarden Fabrication"]);
+test("the header: ivaldi-rules@1, gerarden, version 3 of 2026-12-15 (D-10), Gerarden Fabrication", () => {
+  assert.deepEqual([gerarden.format, gerarden.id, gerarden.version, gerarden.date, gerarden.name], ["ivaldi-rules@1", "gerarden", 3, "2026-12-15", "Gerarden Fabrication"]);
 });
 test("the rules: the 51 engine checks with today's codes and names, all on; R32 on two checks (D-1)", () => {
   assert.deepEqual(gerarden.rules.map((r) => [r.check, r.code, r.name]), RULES);
@@ -277,7 +282,7 @@ test("Gerarden's loaded set reads every pinned number, key by key", () => {
   for (const [k, value, unit, rule] of PINNED) assert.deepEqual([GERARDEN.num(k), GERARDEN.entry(k).unit, GERARDEN.entry(k).rule], [value, unit, rule], k);
   assert.deepEqual([GERARDEN.rule("legs.floor")!.code, GERARDEN.rule("carcass.toe")!.code], ["R32", "R32"]);
 });
-test("PROVENANCE gives each of the 142 numbers its source and date, the moved document names and the notes with them", () => {
+test("PROVENANCE gives each of the 146 numbers its source and date, the moved document names and the notes with them", () => {
   assert.deepEqual(Object.keys(PROVENANCE).sort(), PINNED.map(([k]) => k).sort());
   assert.ok(PROVENANCE.ON_FLOOR_GUSSET_Y.source.startsWith("Client C v7 job note. Over an appliance on the room floor"));
   assert.ok(PROVENANCE.CASTER_H.note!.startsWith("the WEIBIDA's own mounted height"));
@@ -299,7 +304,7 @@ test("core's index does not export the provenance, so no app bundle can hold it"
   assert.equal("GERARDEN" in core, true);
 });
 test("C and v() give every pinned number, and C carries value, unit and rule only, frozen", () => {
-  assert.equal(Object.keys(C).length, 142);
+  assert.equal(Object.keys(C).length, 146);
   for (const [k, value, unit, rule] of PINNED) { assert.deepEqual(C[k as keyof typeof C], { value, unit, rule }, k); assert.equal(v(k as keyof typeof C), value, k); }
   assert.ok(Object.isFrozen(C) && Object.isFrozen(C.TOE));
 });

@@ -1,7 +1,7 @@
 // The v1 tool (tools/rules-gerarden-v1.ts) made Gerarden's rule set once, from the shop table at 070426e. After v1
 // the two files are the record: a dated edit makes version 2, and a re-run of the tool must then refuse and write
 // nothing, never quietly put version 1 back (RS2 final review). RULES_V1_OUT points the tool at a scratch folder.
-// Version 2 (14 Dec 2026, RS3 D-10: CASTER_PLATE_T) is live, so version 1's bytes are kept in tests/fixtures/rules-gerarden-v1.
+// Version 3 (15 Dec 2026, RS3 D-10) is live, so version 1's bytes are kept in tests/fixtures/rules-gerarden-v1.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -41,12 +41,12 @@ test("a re-run over version 1 writes the same bytes into the folder it is pointe
   assert.deepEqual(read(dir), read(V1));
 });
 test("a re-run over a later version refuses, says why, and writes nothing", () => {
-  const dir = scratch(RULES); // the live set, version 2
-  assert.match(read(dir)[0]!, /"version": 2,/);
+  const dir = scratch(RULES); // the live set, version 3
+  assert.match(read(dir)[0]!, /"version": 3,/);
   const before = read(dir);
   const r = run(dir);
   assert.equal(r.status, 2, r.stdout + r.stderr);
-  assert.match(r.stderr, /version 2/);
+  assert.match(r.stderr, /version 3/);
   assert.match(r.stderr, /never re-run/);
   assert.deepEqual(read(dir), before);
 });
