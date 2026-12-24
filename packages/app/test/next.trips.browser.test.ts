@@ -235,3 +235,34 @@ test("every kept setting is checked for its kind and its allowed words, and star
   assert.deepEqual(read(good), good, "what is right is kept");
   await who.close();
 });
+
+test("Enter in the same moment as a half drawn circle is back keeps it, and the page goes on (step S12)", async () => {
+  const who = await person(), p = await open(who);
+  await openFile(p, "Enter at once", block("Plate", 6, 4, 1));
+  await p.getByRole("button", { name: "Close Open and save" }).click();
+  await draw(p, "c");
+  await size(p, "Centre X").fill("20"); await size(p, "Centre Y").fill("2"); await p.keyboard.press("Enter");
+  await size(p, "Across").fill("1-1/2");
+  await old(p);
+  // The redraw that brings the box back brings the key with it, before anything that waits for a frame: a slow computer does the same.
+  const pressed = p.evaluate(() => new Promise<void>((done) => {
+    const see = new MutationObserver(() => {
+      const box = document.querySelector('.floats [aria-label="Across"]');
+      if (!box) return;
+      see.disconnect();
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      done();
+    });
+    see.observe(document.body, { childList: true, subtree: true });
+    document.querySelector<HTMLElement>('[aria-label="Try the new screen"]')!.click();
+  }));
+  // A page that redraws without end answers nothing, not even that it is stuck.
+  const page = await Promise.race([
+    pressed.then(() => p.locator('.floats[data-stage="starts"]').waitFor()).then(() => "goes on"),
+    new Promise((ok) => setTimeout(() => ok("stands still"), 5000)),
+  ]);
+  assert.equal(page, "goes on");
+  await use(p, "finish");
+  assert.equal((await done(p, 3)).at(-1), "Sketch 1 1-1/2 across");
+  await who.close();
+});
