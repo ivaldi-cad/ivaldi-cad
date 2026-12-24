@@ -18,8 +18,8 @@ export function readShopRecordingFailure(text: string): string | undefined {
   if (text.length > 2048) return; // CAD: failure record size limit
   try {
     const folder: unknown = JSON.parse(text)?.recordingFailedIn;
-    if (typeof folder === "string" && folder.length <= 255 && safeName(folder) === folder && // CAD: filename length limit
-        /^.+ - Run [1-9]\d*$/.test(folder)) return folder;
+    const job = typeof folder === "string" ? /^(.+) - Run [1-9]\d*$/.exec(folder)?.[1] : undefined;
+    if (job !== undefined && safeName(job) === job) return folder as string;
   } catch { /* malformed failure record */ }
 }
 

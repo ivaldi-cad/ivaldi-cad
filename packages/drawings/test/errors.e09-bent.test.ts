@@ -22,5 +22,5 @@ test("E09: the outside sizes on a drawing of the same tray leaned 30 degrees bac
   const d = { schema: SCHEMA, customer: "Shop Stock", job: "J", item: "Tray", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn } as unknown as Design;
   const tray = buildDesign(d).parts[0] as SheetPart;
   const leaned = { ...tray, place: placement(tray.place.o, [1, 0, 0], [0, Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)]) };
-  assert.equal(scratchNotes(d, [leaned]).spec[0], `Overall 10" W x 6-1/8" D x 4-11/16" H.`);
+  assert.equal(scratchNotes(d, [leaned]).spec[0], `Overall 10" W x 6-1/8 [6.1524]" D x 4-11/16 [4.6883]" H.`);
 });

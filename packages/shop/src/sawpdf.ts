@@ -121,7 +121,7 @@ function heading(doc: Doc, y: number, big: string, small: string): number {
 
 /** The saw cut list PDF. Resolves to the file's bytes. */
 export function sawListPDF(s: SawList, h: SawHead): Promise<Uint8Array> {
-  const doc = new PaperDocument({ size: "LETTER", margin: 0, autoFirstPage: false, info: { Title: `${h.title} - Saw Cut List`, Author: "Gerarden Fabrication", Creator: "Ivaldi CAD" } });
+  const doc = new PaperDocument({ size: "LETTER", margin: 0, autoFirstPage: false, date: h.date, info: { Title: `${h.title} - Saw Cut List`, Author: "Gerarden Fabrication", Creator: "Ivaldi CAD" } });
   const parts: Buffer[] = [];
   doc.on("data", (b: Buffer) => parts.push(b));
   const done = new Promise<Uint8Array>((ok) => doc.on("end", () => ok(new Uint8Array(Buffer.concat(parts)))));

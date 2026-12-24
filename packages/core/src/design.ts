@@ -74,12 +74,28 @@ export function nameText(field: string, s: string): string {
   return s;
 }
 
-/** A text made safe as one file or folder name: no path, no character Windows refuses, never empty. */
-export const safeName = (s: string): string => {
-  const name = [...s].map((ch) => { const code = ch.codePointAt(0)!; return code === EM_CODE ? "-" : isControl(code) || WINDOWS_REFUSES.includes(ch) ? "_" : ch; }).join("")
-    .replace(/^[ .]+|[ .]+$/g, "") || "_";
+/** The longest file name a disk takes, and the most of it a name may use when what comes after it (" - Run 12", ".json") is not given. */
+const LONGEST = 255, STEM = 220; // CAD: bytes in a file name
+
+/**
+ * A text made safe as one file or folder name with its ending: no path, no character Windows refuses, no name Windows
+ * keeps for itself, never empty, never too long. A name cut short carries a mark made from the whole of it, so two long
+ * names that differ only at their ends stay two files; the ending is always whole.
+ */
+export const safeName = (s: string, ending = ""): string => {
+  let name = [...s].map((ch) => { const code = ch.codePointAt(0)!; return code === EM_CODE ? "-" : isControl(code) || WINDOWS_REFUSES.includes(ch) ? "_" : ch; }).join("")
+    .replace(ending ? /^[ .]+/g : /^[ .]+|[ .]+$/g, "") || "_";
   // Windows will not make a file or folder called CON, PRN, AUX, NUL, COM1 to COM9 or LPT1 to LPT9, with or without an extension.
-  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name) ? `_${name}` : name;
+  if (/^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[\d\u00b9\u00b2\u00b3]) *(\.|$)/i.test(name + ending)) name = `_${name}`;
+  const bytes = (t: string) => [...t].reduce((n, c) => n + (c < "\u0080" ? 1 : c < "\u0800" ? 2 : c.length === 1 ? 3 : 4), 0); // CAD: bytes to a letter in UTF-8
+  const room = ending ? LONGEST - bytes(ending) : STEM;
+  if (bytes(name) > room) {
+    const mark = `~${[0, 1].map((k) => [...s].reduce((h, c) => Math.imul(h ^ c.codePointAt(0)!, 0x01000193) >>> 0, 0x811c9dc5 + k).toString(16).padStart(8, "0")).join("")}`; // CAD: a hash (FNV-1a), twice over
+    const cs = [...name];
+    while (bytes(cs.join("")) > room - mark.length) cs.pop();
+    name = cs.join("").replace(/[ .]+$/, "") + mark;
+  }
+  return name + ending;
 };
 
 const REQUIRED: (keyof Design)[] = ["schema", "customer", "job", "item", "version", "qty", "template", "params", "overrides"];

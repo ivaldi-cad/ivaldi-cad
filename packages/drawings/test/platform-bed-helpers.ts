@@ -39,7 +39,7 @@ export const around = (bs: readonly (readonly number[])[]) => [0, 1, 2, 3, 4, 5]
 export const platesOf = (parts: Part[]) => [...new Map(parts.filter((p): p is SheetPart => p.shape === "sheet").reverse().map((p) => [p.laser, p])).values()].reverse();
 
 export type Sizes = { h: number[]; v: number[] };
-const sorted = (xs: number[]) => xs.map((x) => +x.toFixed(3)).sort((a, b) => a - b);
+const sorted = (xs: number[]) => xs.map((x) => +x.toFixed(4)).sort((a, b) => a - b);
 export const sizes = (h: number[], v: number[]): Sizes => ({ h: sorted(h), v: sorted(v) });
 export const sizesOn = (s: { dims: { axis: "h" | "v"; value: number }[] }): Sizes => {
   const of = (a: "h" | "v") => s.dims.filter((d) => d.axis === a).map((d) => d.value);

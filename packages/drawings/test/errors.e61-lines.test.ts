@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import PDFDocument from "pdfkit";
-import { fraction, SCHEMA, type Design, type DrawnPlate } from "@gerarden-cad/core";
+import { fractionWithDecimal, SCHEMA, type Design, type DrawnPlate } from "@gerarden-cad/core";
 import { shopDrawingSet } from "../src/index.ts";
 import { plateGroups, plateNotes, plateSheet } from "../src/plates.ts";
 import { NOTES_BOX } from "../src/notes.ts";
@@ -34,6 +34,13 @@ const CASES: [string, DrawnPlate[]][] = [
   ["holes close to the corner of a large plate", [plate({ w: 96, h: 48, holes: holes(4, (i) => [0.5 + 0.5 * i, 0.5 + 0.5 * i]) })]],
   ["ten hole sizes", [plate({ holes: holes(10, (i) => [1 + i, 2], (i) => 0.125 + i / 16) })]],
   ["three plates whose callouts and names are wider than they are", [1, 2, 3].map((k) => plate({ name: `Mounting Plate for the Long Left Hand Rail of the Lower Middle Drawer Number ${k}`, w: 2, h: 2, notches: [{ edge: "top", at: 1, w: 0.5, depth: 0.25 }] }))],
+  // The Tester's plates (24 Dec 2026): a fraction at the end of a 1:1 gap, sizes with their exact size in brackets, more sizes than a sheet holds.
+  ["a 6 x 4-1/16 plate", [plate({ w: 6, h: 4.0625 })]],
+  ["a plate of sizes that are no sixteenths", [plate({ w: 4.03, h: 2.04, holes: [{ x: 1.02, y: 1.04, d: 0.25 }, { x: 2.01, y: 1.04, d: 0.27 }] })]],
+  ["a 15/64 position and a height with the longest fraction", [plate({ w: 6, h: 3.234375, holes: [{ x: 0.234375, y: 2, d: 0.25 }, { x: 3, y: 1.55, d: 0.25 }, { x: 4, y: 2.61, d: 0.25 }] })]],
+  ["37 holes up a 2 x 24 plate", [plate({ w: 2, h: 24, holes: holes(37, (i) => [1, 0.5 + 0.4375 * i]) })]],
+  ["three 3 x 10 plates of 11 holes", [1, 2, 3].map((k) => plate({ name: `Strip ${k}`, w: 3, h: 10, holes: holes(11, (i) => [1, 0.5 + 0.5 * i]) }))],
+  ["120 holes, all their own sizes across and up", [plate({ w: 48, h: 96, holes: holes(120, (i) => [1 + 4.5 * (i % 10) + 0.007 * i, 1 + 7.5 * Math.floor(i / 10) + 0.011 * i], (i) => 0.25 + (i % 20) / 100) })]],
 ];
 for (const [name, drawn] of CASES) test(`Part of E61: ${name}: on the PDF no text lies on another, on a line or off its area, and every size is drawn or named in the notes (no bevel, weld mark or centre lines on a sheet yet)`, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e61-")), file = path.join(dir, "set.pdf");
@@ -43,34 +50,37 @@ for (const [name, drawn] of CASES) test(`Part of E61: ${name}: on the PDF no tex
   const py = (...a: string[]) => JSON.parse(execFileSync("python", [path.join(import.meta.dirname, "../../../tools", a[0]!), ...a.slice(1)], { encoding: "utf8", maxBuffer: 2 ** 27 }));
   try {
     const pages = py("pdf_runs.py", file) as { runs: { text: string; x: number; y: number; size: number }[] }[], groups = plateGroups(drawn);
-    assert.equal(pages.length, 2 + groups.length);
+    let at = 2;
     const font = new PDFDocument();
-    groups.forEach((g, i) => {
-      const segs = py("pdf_svg.py", file, String(2 + i), "-") as [number, number, number, number, number][];
+    groups.forEach((g) => {
+      const page = at++, more = [pages[page]!];
+      while (pages[at]?.runs.some((r) => r.text.includes(`The notes of sheet ${page + 1}, continued.`))) more.push(pages[at++]!);
+      const segs = py("pdf_svg.py", file, String(page), "-") as [number, number, number, number, number][];
       assert.ok(!segs.some((s) => Math.abs(s[4] - DIM.line) < 0.01 && Math.min(s[1], s[3]) < VIEW_AREA.y0), "a size's line runs into the notes or the title block");
-      const runs = pages[2 + i]!.runs.filter((r) => r.y > VIEW_AREA.y0);
+      const runs = pages[page]!.runs.filter((r) => r.y > VIEW_AREA.y0);
       // Each text as the box of its figures, just over half a point in: figures, bars and arrows are drawn that close on purpose.
-      const boxes = runs.map((r) => ({ text: r.text, x0: r.x + 0.55, x1: r.x + font.font(/^Mounting|^Plate/.test(r.text) ? "Helvetica-Bold" : "Helvetica").fontSize(r.size).widthOfString(r.text) - 0.55, y0: r.y + 0.5, y1: r.y + 0.716 * r.size - 0.5 }));
+      const boxes = runs.map((r) => ({ text: r.text, x0: r.x + 0.55, x1: r.x + font.font(/^Mounting|^Plate|^Strip/.test(r.text) ? "Helvetica-Bold" : "Helvetica").fontSize(r.size).widthOfString(r.text) - 0.55, y0: r.y + 0.5, y1: r.y + 0.716 * r.size - 0.5 }));
       for (const [k, a] of boxes.entries()) {
         assert.ok(a.x0 >= VIEW_AREA.x0 && a.x1 <= VIEW_AREA.x1 && a.y1 <= VIEW_AREA.y1, `"${a.text}" is off the drawing area`);
         for (const b of boxes.slice(k + 1)) assert.ok(!(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1), `"${a.text}" and "${b.text}" overlap`);
-        for (const [x0, y0, x1, y1] of segs) for (let t = 0; t <= 1; t += 1 / 256) {
+        for (const [x0, y0, x1, y1] of segs) for (let t = 0, n = Math.ceil(2 * Math.hypot(x1 - x0, y1 - y0)) + 1; t <= 1; t += 1 / n) { // every half point
           const x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
           assert.ok(!(x > a.x0 && x < a.x1 && y > a.y0 && y < a.y1), `a line runs through "${a.text}" at ${x.toFixed(0)}, ${y.toFixed(0)}`);
         }
       }
       // Nothing is left off without a word: each position is a size on the sheet or a word in the notes, which are on the page.
       const sheet = plateSheet(g), notes = plateNotes(g, 1, "PIECE").join(" ");
-      const printed = pages[2 + i]!.runs.filter((r) => r.x >= NOTES_BOX.x0 && r.x < 622 && r.y < NOTES_BOX.y1).map((r) => r.text).join(" ").replace(/\s+/g, " ");
+      const printed = more.flatMap((p, k) => p.runs.filter((r) => r.x >= NOTES_BOX.x0 && r.x < 622 && (k > 0 || r.y < NOTES_BOX.y1))).map((r) => r.text).join(" ").replace(/ More notes on the next sheet\.|NOTES |The notes of sheet \d+, continued\. /g, "").replace(/\s+/g, " ");
       const drawnSize = (axis: "h" | "v", v: number) => sheet.dims.some((d) => d.axis === axis && Math.abs(d.value - v) < 1e-3);
       for (const p of g) {
         for (const [axis, v, word] of [["h", p.w, "wide"], ["v", p.h, "high"], ...(p.holes ?? []).flatMap((o) => [["h", o.x, "across"], ["v", o.y, "up"]]), ...(p.notches ?? []).map((n) => ["h", n.at, "across"])] as ["h" | "v", number, string][]) {
-          const said = `${fraction(v)} ${word}`;
+          const said = `${fractionWithDecimal(v)} ${word}`;
           assert.ok(drawnSize(axis, v) || (notes.includes(said) && printed.includes(said)), `${said} is neither drawn nor said`);
         }
-        for (const d of new Set((p.holes ?? []).map((o) => fraction(o.d)))) assert.ok(sheet.leaders!.some((l) => l.text.endsWith(`Ø${d}`)) || printed.includes(`Ø${d}`), `Ø${d} is neither drawn nor said`);
+        for (const d of new Set((p.holes ?? []).map((o) => fractionWithDecimal(o.d)))) assert.ok(sheet.leaders!.some((l) => l.text.endsWith(`Ø${d}`)) || printed.includes(`Ø${d}`), `Ø${d} is neither drawn nor said`);
       }
     });
+    assert.equal(at, pages.length, "every page is a plate sheet or its notes");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -79,4 +89,17 @@ test("E61: the six holes lose no size to the notes, and a sheet that was clean k
   assert.deepEqual(six.left, [[]]);
   assert.deepEqual(six.dims.filter((d) => d.axis === "h").map((d) => +d.value.toFixed(3)), [12, 1, 1.375, 1.75, 2.125, 2.5, 2.875, 9]);
   assert.ok(plateSheet([plate({ holes: holes(2, (i) => [2 + 8 * i, 2]) })]).dims.every((d) => d.clear === undefined));
+});
+
+test("Part of E61: a size prints as the cut list has it, and holes and slots share a callout only when every exact size is the same", () => {
+  const calls = (o: object) => plateSheet([plate(o)]).leaders!.map((l) => l.text).sort();
+  assert.deepEqual(calls({ holes: [{ x: 2, y: 2, d: 0.25 }, { x: 5, y: 2, d: 0.27 }, { x: 8, y: 2, d: 0.25 }] }), ["2 x \u00d81/4", "\u00d81/4 [0.27]"]);
+  assert.deepEqual(calls({ h: 6, slots: [{ x: 3, y: 3, w: 2, h: 1, r: 0 }, { x: 8, y: 3, w: 2, h: 1, r: 0.25 }] }), ["2 x 1 SLOT", "2 x 1 SLOT, R 1/4"]);
+  assert.deepEqual(calls({ notches: [{ edge: "top", at: 3, w: 1, depth: 0.5 }, { edge: "top", at: 8, w: 1.02, depth: 0.5 }] }), ["1 [1.02] x 1/2 DEEP NOTCH", "1 x 1/2 DEEP NOTCH"]);
+  assert.match(plateNotes([plate({ w: 4.03, h: 2.04 })], 1, "PIECE")[0]!, /^Plate 4 \[4\.03\] x 2-1\/16 \[2\.04\]: /);
+});
+
+test("Part of E61: a plate drawn alone and a group of them never refuse for the number of sizes", () => {
+  const strip = (k: number) => plate({ name: `Strip ${k}`, w: 3, h: 10, holes: holes(11, (i) => [1, 0.5 + 0.5 * i]) });
+  assert.deepEqual(plateGroups([strip(1), strip(2), strip(3)]).map((g) => g.length), [1, 1, 1]);
 });

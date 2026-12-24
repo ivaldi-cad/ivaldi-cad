@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import PDFDocument from "pdfkit";
 import { buildDesign, checkDesign, SCHEMA } from "@gerarden-cad/core";
-import { shopDrawingSet } from "@gerarden-cad/drawings";
+import { approvalSet, shopDrawingSet } from "@gerarden-cad/drawings";
 import { notPrinted, printable, sawList, sawListPDF } from "@gerarden-cad/shop";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -79,4 +79,28 @@ test("a text Helvetica holds is drawn in Helvetica alone, as before", async () =
   const pdf = Buffer.from(await saw(piece(["Top"], ["Leg à côté"]))).toString("latin1");
   assert.ok(!pdf.includes("Barlow"));
   assert.ok(Buffer.from(await saw(piece(["Top"], ["Příčka"]))).toString("latin1").includes("Barlow"));
+});
+
+test("Part of E37: a letter the font would swap for another is said in its place: a no-break hyphen, a soft hyphen, a narrow space; a true hyphen prints", async () => {
+  const p = piece(["Tab\u2011A", "Nut\u00adB", "Arm\u202fC", "Leg\u2010D"], ["Rail\u2011E"]);
+  const sheet = words(read(await drawing(p))), list = words(read(await saw(p)));
+  for (const s of ["Tab[1 letter not printed]A 8 x 4", "Nut[1 letter not printed]B 8 x 4", "Arm[1 letter not printed]C 8 x 4", "Leg\u2010D 8 x 4"]) assert.ok(sheet.includes(s), s);
+  assert.ok(list.replaceAll("\n", " ").includes("Rail[1 letter not printed]E"));
+  const line = notPrinted([p]).join();
+  for (const s of ["Tab\u2011A", "Nut\u00adB", "Arm\u202fC", "Rail\u2011E"]) assert.ok(line.includes(`part "${s}"`), s);
+  assert.ok(!line.includes("Leg"));
+});
+
+test("the same design gives the same papers, byte for byte, whatever the clock says, and another design another id", async () => {
+  const p = piece(["Shelf"], ["Leg"]), q = piece(["Shelf", "Cleat"], ["Leg", "Post"]);
+  const all = async (x: typeof p) => [await drawing(x), await saw(x), await approvalSet(x.design, { drawn: "Test", date: "12/24/2026", cover: COVER })].map((b) => Buffer.from(b).toString("latin1"));
+  const one = await all(p);
+  await new Promise((ok) => setTimeout(ok, 1100)); // a PDF's date is to the second
+  const two = await all(p), other = await all(q);
+  const id = (s: string) => /\/ID \[(.*?)\]/s.exec(s)![1];
+  one.forEach((s, i) => {
+    assert.ok(s === two[i], `paper ${i + 1} differs`);
+    assert.match(s, /\(D:20261224120000Z\)/, "its date is the one printed on it");
+    assert.notEqual(id(s), id(other[i]!));
+  });
 });

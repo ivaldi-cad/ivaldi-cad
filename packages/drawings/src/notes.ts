@@ -15,8 +15,10 @@ export const NOTES_TEXT = { head: 9, body: 8.4, pitch: 13.75 };
 
 const PAD = 4, BULLET = 9;
 
+interface NoteLine { text: string; bullet: boolean }
+
 /** The lines as they will be drawn (bullets wrapped to the block), or an error if they do not fit. */
-export function layoutNotes(doc: Doc, notes: string[]): { text: string; bullet: boolean }[] {
+export function layoutNotes(doc: Doc, notes: string[]): NoteLine[] {
   const out = wrapNotes(doc, notes);
   const room = notesRoom();
   if (out.length > room) throw new Refusal(`The notes take ${out.length} lines; the notes block holds ${room}. Shorten them or move some to another sheet.`);
@@ -24,7 +26,7 @@ export function layoutNotes(doc: Doc, notes: string[]): { text: string; bullet: 
 }
 
 /** How many lines the notes block holds under its heading. */
-export const notesRoom = () => Math.floor((NOTES_BOX.y1 - NOTES_BOX.y0 - PAD - NOTES_TEXT.pitch) / NOTES_TEXT.pitch);
+export const notesRoom = (high = NOTES_BOX.y1 - NOTES_BOX.y0) => Math.floor((high - PAD - NOTES_TEXT.pitch) / NOTES_TEXT.pitch);
 
 /**
  * Notes for two sheets where the first sheet's may run long (a console with
@@ -38,10 +40,10 @@ export function spillNotes(doc: Doc, a: string[], b: string[]): [string[], strin
   return [x, y];
 }
 
-function wrapNotes(doc: Doc, notes: string[]): { text: string; bullet: boolean }[] {
+function wrapNotes(doc: Doc, notes: string[]): NoteLine[] {
   const width = NOTES_BOX.x1 - NOTES_BOX.x0 - 2 * PAD - BULLET;
   doc.font("Helvetica").fontSize(NOTES_TEXT.body);
-  const out: { text: string; bullet: boolean }[] = [];
+  const out: NoteLine[] = [];
   for (const n of notes) {
     let line = "";
     let first = true;
@@ -63,10 +65,22 @@ function wrapNotes(doc: Doc, notes: string[]): { text: string; bullet: boolean }
   return out;
 }
 
-export function drawNotes(doc: Doc, notes: string[]): void {
-  const lines = layoutNotes(doc, notes);
+/** The notes of sheet number `sheet` in pages: what its own block holds, then what a whole sheet each of `more` points high holds. */
+export function notePages(doc: Doc, notes: string[], sheet: number, more: number): NoteLine[][] {
+  const lines = wrapNotes(doc, notes), room = notesRoom();
+  if (lines.length <= room) return [lines];
+  const pages = [[...lines.splice(0, room - 1), { text: "More notes on the next sheet.", bullet: true }]];
+  const each = notesRoom(more) - 1;
+  while (lines.length) pages.push([{ text: `The notes of sheet ${sheet}, continued.`, bullet: true }, ...lines.splice(0, each)]);
+  return pages;
+}
+
+export const drawNotes = (doc: Doc, notes: string[]): void => drawNoteLines(doc, layoutNotes(doc, notes));
+
+/** Lines of notes under their heading, from the top of the notes block or from `top` on a sheet of notes alone. */
+export function drawNoteLines(doc: Doc, lines: NoteLine[], top = NOTES_BOX.y1): void {
   const x = NOTES_BOX.x0 + PAD;
-  let y = NOTES_BOX.y1 - PAD - 0.716 * NOTES_TEXT.head;
+  let y = top - PAD - 0.716 * NOTES_TEXT.head;
   const put = (s: string, at: number) => doc.text(s, at, PAGE_H - y, { baseline: "alphabetic", lineBreak: false });
   doc.save().fillColor("#000000").font("Helvetica-Bold").fontSize(NOTES_TEXT.head);
   put("NOTES", x);

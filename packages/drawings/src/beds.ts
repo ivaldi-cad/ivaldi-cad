@@ -11,9 +11,9 @@
 //            overall length, headboard and footboard heights, and the clear
 //            height under the side rails.
 import type PDFDocument from "pdfkit";
-import { fraction } from "@gerarden-cad/core";
+import { fractionWithDecimal } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
-import { DIM, drawDim, drawLeader, type Dim, type Leader } from "./dims.ts";
+import { dimText, fitsAcross, DIM, drawDim, drawLeader, type Dim, type Leader } from "./dims.ts";
 import { FRAME, PAGE_H, TITLE_BLOCK } from "./sheet.ts";
 import { SCALES, at, boxInView, drawView, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
 
@@ -113,7 +113,9 @@ export function boardsSheet(built: Built[]): ViewSheet {
     if (i === 0) {
       // Clear space between the post and the first picket, just under the top rail.
       const ty = pt(0, top_.box.v0)[1];
-      dims.push({ a: pt(postL.box.u1, top_.box.v0), b: pt(pick.box.u0, top_.box.v0), axis: "h", at: ty - DIM.off, value: pick.box.u0 - postL.box.u1 });
+      const room: Dim = { a: pt(postL.box.u1, top_.box.v0), b: pt(pick.box.u0, top_.box.v0), axis: "h", at: ty - DIM.off, value: pick.box.u0 - postL.box.u1 };
+      // With its exact size in brackets it is wider than the space, among the pickets: the notes say it then, as they always do.
+      if (!dimText(room.value).exact || fitsAcross(room)) dims.push(room);
       // Clear height under the bottom rail, beside the post.
       dims.push({ a: pt(postL.box.u1, l.v0), b: pt(postL.box.u1, bottom.box.v0), axis: "v", at: pt(postL.box.u1, 0)[0] + DIM.off, value: bottom.box.v0 - l.v0 });
     }
@@ -151,5 +153,5 @@ export function sideSheet(built: Built[]): ViewSheet {
 export function bedNotes(item: string, qty: number, built: Built[], notes: string[]): string[] {
   const bs = built.map((b) => boxOf(b.shape));
   const span = (i: number) => Math.max(...bs.map((b) => b[i + 1]!)) - Math.min(...bs.map((b) => b[i]!));
-  return [`${item}: ${fraction(span(0))} W x ${fraction(span(2))} L x ${fraction(span(4))} H overall. BUILD QTY ${qty}.`, ...notes];
+  return [`${item}: ${fractionWithDecimal(span(0))} W x ${fractionWithDecimal(span(2))} L x ${fractionWithDecimal(span(4))} H overall. BUILD QTY ${qty}.`, ...notes];
 }

@@ -5,9 +5,8 @@
 // diameter). Up to three plates a sheet. No size or name stands on another, on a line or on the plate, or off the drawing
 // area (row E61): a sheet that comes out clean is left as it is, else its plates are drawn with room for them, and what
 // still has no place is said in the notes.
-import { drawnName, drawnOutline, FINISH_WORDS, fraction, Refusal, segPoints, STOCK, type DrawnPlate } from "@gerarden-cad/core";
-import { PaperDocument } from "@gerarden-cad/shop";
-import { DIM, dimMarks, leaderMarks, type Dim, type Leader, type Line, type Rect } from "./dims.ts";
+import { drawnName, drawnOutline, FINISH_WORDS, fractionWithDecimal, Refusal, segPoints, STOCK, type DrawnPlate } from "@gerarden-cad/core";
+import { DIM, dimMarks, dimText, leaderMarks, sides, ruler, type Dim, type Leader, type Line, type Rect } from "./dims.ts";
 import { VIEW_AREA, type Label, type ViewSheet } from "./beds.ts";
 import { at, ptPerInch, SCALES, type Box2, type Placed, type ViewLines } from "./views.ts";
 
@@ -50,7 +49,8 @@ const isRound = (w: number, h: number, r: number) => Math.abs(w - h) < 1e-6 && r
 /** How many of each: "4 x" before a callout when there is more than one. */
 const times = (n: number) => (n > 1 ? `${n} x ` : "");
 
-const once = (xs: number[]) => [...new Set(xs.map((x) => +x.toFixed(4)))].filter((x) => x > 1e-6).sort((a, b) => a - b);
+/** Each position once, itself and not rounded, so its exact size prints as the cut list has it. */
+const once = (xs: number[]) => [...new Map(xs.map((x) => [x.toFixed(4), x])).values()].filter((x) => x > 1e-6).sort((a, b) => a - b); // CAD: rounding
 
 /**
  * The positions a plate's sheet sizes, from its lower left corner: each hole, slot, notch centre and corner of a free
@@ -62,24 +62,19 @@ function positions(d: DrawnPlate): { across: number[]; up: number[] } {
   const ns = d.notches ?? [], corners = d.shape ?? [];
   const across = [...cuts.map((c) => c[0]), ...ns.filter((n) => n.edge === "bottom" || n.edge === "top").map((n) => n.at), ...corners.map((p) => p.x)];
   const up = [...cuts.map((c) => c[1]), ...ns.filter((n) => n.edge === "left" || n.edge === "right").map((n) => n.at), ...corners.map((p) => p.y)];
-  return { across: once(across).filter((u) => u !== +d.w.toFixed(4)), up: once(up).filter((v) => v !== +d.h.toFixed(4)) };
+  return { across: once(across).filter((u) => u.toFixed(4) !== d.w.toFixed(4)), up: once(up).filter((v) => v.toFixed(4) !== d.h.toFixed(4)) }; // CAD: rounding
 }
 
 /**
  * The plates side by side at the largest scale that fits, each with room for its sizes: its height on the left, its
  * up positions on the right, so one plate's sizes never run into the next plate's.
  */
-function placePlates(boxes: Box2[], pads: [number, number][], names: string[], room?: Room): { n: number; places: Placed[] } | undefined {
+function placePlates(boxes: Box2[], pads: [number, number][], room?: Room): { n: number; places: Placed[] } | undefined {
   const W = VIEW_AREA.x1 - VIEW_AREA.x0, H = VIEW_AREA.y1 - VIEW_AREA.y0;
   const padW = pads.reduce((t, p) => t + p[0] + p[1], 0);
   const h = Math.max(...boxes.map((b) => b.v1 - b.v0));
   const n = SCALES.find((k) => boxes.reduce((t, b) => t + (b.u1 - b.u0) * ptPerInch(k), 0) + padW <= 0.9 * W && (room ? boxes.every((b, i) => room.below + (b.v1 - b.v0) * ptPerInch(k) + room.above[i]! <= H) : h * ptPerInch(k) <= 0.75 * H));
-  // QA BUG-03: said in plain words, naming the plates, so the shop files are refused rather than failing on the server.
-  if (n === undefined && room) return undefined;
-  if (n === undefined) {
-    const list = names.map((x) => `"${x}"`), many = list.length > 1;
-    throw new Refusal(`${many ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)} do` : `${list[0]} does`} not fit a drawing sheet at any standard scale, even 1:${SCALES.at(-1)}; draw ${many ? "them" : "it"} in smaller pieces.`);
-  }
+  if (n === undefined) return undefined;
   const s = ptPerInch(n);
   const space = (W - boxes.reduce((t, b) => t + s * (b.u1 - b.u0), 0) - padW) / (boxes.length + 1);
   const spare = room ? H - room.below - Math.max(...boxes.map((b, i) => (b.v1 - b.v0) * s + room.above[i]!)) : 0; // CAD: points left over
@@ -96,9 +91,6 @@ function placePlates(boxes: Box2[], pads: [number, number][], names: string[], r
 
 /** Points kept under the plates for their position sizes and names, and over each for its width and callouts. */
 interface Room { below: number; above: number[] }
-
-/** For measuring text; nothing is drawn on it. */
-const ruler = new PaperDocument({ autoFirstPage: false });
 
 /** A name in lines no wider than the sheet, cut at a space where it has one. */
 function nameLines(name: string): string[] {
@@ -149,8 +141,10 @@ function labelMarks(l: Label): Marks {
 /** A sheet of drawn plates; left: what had no place on it, in words, plate by plate. */
 export interface PlateSheet extends ViewSheet { left: string[][] }
 
-/** The most rows of position sizes under a plate, and of callouts over it; columns on its right. More go in the notes. */
-const MOST = 12, COLUMNS = 24; // CAD: rows on the sheet
+/** The most a plate has of each on a sheet: rows of position sizes under it, columns of them on its right, callouts over it. More go in the notes. */
+interface Most { rows: number; columns: number; calls: number }
+/** First fewer rows, then fewer of all, to the plate and its own two sizes alone: a plate that can be cut always gets a drawing. */
+const MOST: Most[] = [...[12, 10, 8, 6, 4, 2, 0].map((rows) => ({ rows, columns: 24, calls: 12 })), ...[16, 8, 4, 0].map((n) => ({ rows: Math.min(n, 4), columns: n, calls: Math.min(n, 12) }))]; // CAD: rows on the sheet
 /** How far right of its hole a callout may start, points: the usual place first. */
 const ELBOWS = [14, 40, 70, 110, 160, -20, -60, -110, -160, -240, -320]; // CAD: places on the sheet, points
 
@@ -158,33 +152,29 @@ const ELBOWS = [14, 40, 70, 110, 160, -20, -60, -110, -160, -240, -320]; // CAD:
 function callouts(d: DrawnPlate): { text: string; from: [number, number] }[] {
   const ns = d.notches ?? [], corners = d.shape ?? [];
   const pt = (u: number, v: number): [number, number] => [u, v];
-  const sizes = new Map<string, { n: number; from: [number, number] }>();
+  const sizes = new Map<string, { n: number; from: [number, number]; text: string }>();
+  // Two share a callout only when every size of them is the same, printed alike or not.
+  const call = (text: string, of: number[], from: [number, number]) => {
+    const k = [text, ...of.map((x) => x.toFixed(6))].join("|"), s = sizes.get(k) ?? { n: 0, from, text }; // CAD: rounding
+    s.n++; sizes.set(k, s);
+  };
   // From the highest of each size (then the leftmost), so the line up to its callout crosses nothing of the plate.
   const high = <T extends { x: number; y: number }>(xs: T[]) => [...xs].sort((p, q) => q.y - p.y || p.x - q.x);
   // A round slot is a hole to the shop: called by its diameter, and counted with the holes of its size.
   const round = (d.slots ?? []).filter((o) => isRound(o.w, o.h, o.r));
-  for (const o of high([...(d.holes ?? []), ...round.map((sl) => ({ x: sl.x, y: sl.y, d: sl.w }))])) {
-    const k = `Ø${fraction(o.d)}`;
-    const s = sizes.get(k) ?? { n: 0, from: pt(o.x + o.d / 2 * Math.SQRT1_2, o.y + o.d / 2 * Math.SQRT1_2) };
-    s.n++; sizes.set(k, s);
-  }
-  for (const o of high((d.slots ?? []).filter((sl) => !round.includes(sl)))) {
-    const k = `${fraction(o.w)} x ${fraction(o.h)} SLOT`;
-    const s = sizes.get(k) ?? { n: 0, from: pt(o.x + o.w / 2 - o.r + o.r * Math.SQRT1_2, o.y + o.r * Math.SQRT1_2) };
-    s.n++; sizes.set(k, s);
-  }
+  for (const o of high([...(d.holes ?? []), ...round.map((sl) => ({ x: sl.x, y: sl.y, d: sl.w }))])) call(`Ø${fractionWithDecimal(o.d)}`, [o.d], pt(o.x + o.d / 2 * Math.SQRT1_2, o.y + o.d / 2 * Math.SQRT1_2));
+  for (const o of high((d.slots ?? []).filter((sl) => !round.includes(sl))))
+    call(`${fractionWithDecimal(o.w)} x ${fractionWithDecimal(o.h)} SLOT${o.r > 1e-9 ? `, R ${fractionWithDecimal(o.r)}` : ""}`, [o.w, o.h, o.r], pt(o.x + o.w / 2 - o.r + o.r * Math.SQRT1_2, o.y + o.r * Math.SQRT1_2));
   for (const n of ns) {
     // From the middle of the notch's floor.
     const mid: [number, number] = n.edge === "bottom" ? [n.at, n.depth] : n.edge === "top" ? [n.at, d.h - n.depth] : n.edge === "left" ? [n.depth, n.at] : [d.w - n.depth, n.at];
-    const k = `${fraction(n.w)} x ${fraction(n.depth)} DEEP NOTCH`;
-    const s = sizes.get(k) ?? { n: 0, from: pt(...mid) };
-    s.n++; sizes.set(k, s);
+    call(`${fractionWithDecimal(n.w)} x ${fractionWithDecimal(n.depth)} DEEP NOTCH`, [n.w, n.depth], mid);
   }
   // The corners, from the top left one: a chamfer from its middle, a radius from its arc's middle.
   const r = d.r ?? 0, ch = d.chamfer ?? 0;
-  if (ch > 1e-9) sizes.set(`${fraction(ch)} x 45° CHAMFER TYP`, { n: 1, from: pt(ch / 2, d.h - ch / 2) });
+  if (ch > 1e-9) call(`${fractionWithDecimal(ch)} x 45° CHAMFER TYP`, [ch], pt(ch / 2, d.h - ch / 2));
   // A round plate (a foot pad) is a disc to the shop: its diameter, not its corner radius.
-  else if (r > 1e-9) sizes.set(isRound(d.w, d.h, r) ? `Ø${fraction(d.w)}` : `R ${fraction(r)} TYP`, { n: 1, from: pt(r - r * Math.SQRT1_2, d.h - r + r * Math.SQRT1_2) });
+  else if (r > 1e-9) call(isRound(d.w, d.h, r) ? `Ø${fractionWithDecimal(d.w)}` : `R ${fractionWithDecimal(r)} TYP`, [r, 0], pt(r - r * Math.SQRT1_2, d.h - r + r * Math.SQRT1_2)); // its own callout: a hole as big is not the plate
   // Each rounded corner of a free outline, from its arc's middle, one callout per radius.
   const o = corners.length ? drawnOutline(d) : undefined;
   // From the highest arc of each radius (then the leftmost), as for holes, so its line crosses the least of the plate.
@@ -201,26 +191,31 @@ function callouts(d: DrawnPlate): { text: string; from: [number, number] }[] {
   const c0 = loop[0]?.kind === "arc" ? loop[0].c : undefined;
   const disc = c0 !== undefined && arcs.every((g) => Math.abs(g.rr - arcs[0]!.rr) < 1e-6)
     && loop.every((g) => g.kind === "arc" && Math.hypot(g.c[0] - c0[0], g.c[1] - c0[1]) < 1e-6);
-  if (disc) { const g = high(arcs)[0]!; sizes.set(`Ø${fraction(2 * g.rr)}`, { n: 1, from: pt(g.x, g.y) }); }
-  else for (const g of high(arcs)) {
-    const k = `R ${fraction(g.rr)}`, s = sizes.get(k) ?? { n: 0, from: pt(g.x, g.y) };
-    s.n++; sizes.set(k, s);
-  }
-  return [...sizes].map(([k, c]) => ({ text: `${times(c.n)}${k}`, from: c.from }));
+  if (disc) { const g = high(arcs)[0]!; call(`Ø${fractionWithDecimal(2 * g.rr)}`, [g.rr, 0], pt(g.x, g.y)); }
+  else for (const g of high(arcs)) call(`R ${fractionWithDecimal(g.rr)}`, [g.rr], pt(g.x, g.y));
+  return [...sizes.values()].map((c) => ({ text: `${times(c.n)}${c.text}`, from: c.from }));
 }
 
 /** One sheet of drawn plates (at most PLATES_PER_SHEET), side by side at one scale. */
 export function plateSheet(plates: DrawnPlate[]): PlateSheet {
-  const usual = draft(plates)!, boxes = (s: Draft) => s.views.map(({ lines: l, place: p }): Rect => [...at(p, l.box.u0, l.box.v0), ...at(p, l.box.u1, l.box.v1)]);
-  const all = usual.items.map(({ marks }) => marks), on = boxes(usual);
+  const sheet = layPlates(plates);
+  if (sheet) return sheet;
+  // QA BUG-03: said in plain words, naming the plates, so the shop files are refused rather than failing on the server.
+  const list = plates.map((p) => `"${p.name}"`), many = list.length > 1;
+  throw new Refusal(`${many ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)} do` : `${list[0]} does`} not fit a drawing sheet at any standard scale, even 1:${SCALES.at(-1)}; draw ${many ? "them" : "it"} in smaller pieces.`);
+}
+
+function layPlates(plates: DrawnPlate[]): PlateSheet | undefined {
+  const usual = draft(plates), boxes = (s: Draft) => s.views.map(({ lines: l, place: p }): Rect => [...at(p, l.box.u0, l.box.v0), ...at(p, l.box.u1, l.box.v1)]);
   const none = plates.map((): string[] => []);
-  if (!usual.items.some((it, i) => clashes(it.marks, all.filter((_, j) => j !== i), on))) {
+  const all = usual?.items.map(({ marks }) => marks) ?? [], on = usual ? boxes(usual) : [];
+  if (usual && !usual.items.some((it, i) => clashes(it.marks, all.filter((_, j) => j !== i), on))) {
     const { items: _, over: __, ...sheet } = usual;
     return { ...sheet, left: none };
   }
   let d: Draft | undefined;
-  for (let most = MOST; !d && most >= 0; most -= 2) d = draft(plates, most); // CAD: rows given up at a time
-  if (!d) throw new Refusal(`${plates.map((p) => `"${p.name}"`).join(" and ")} cannot be drawn on a sheet with room for the sizes; draw ${plates.length > 1 ? "them" : "it"} in smaller pieces.`);
+  for (const most of MOST) if ((d = draft(plates, most))) break;
+  if (!d) return undefined;
   // Each in turn takes the first place where it is clear of the plates and of all that is placed already.
   const plate = boxes(d), placed: Marks[] = [], left = d.over.map((o) => [...o]);
   const dims: Dim[] = [], leaders: Leader[] = [], labels: Label[] = [];
@@ -240,22 +235,26 @@ export function plateSheet(plates: DrawnPlate[]): PlateSheet {
 interface Item { plate: number; words: string; marks: Marks; dim?: Dim; leader?: Leader; label?: Label }
 interface Draft extends ViewSheet { items: Item[]; /** What is past the most a plate may have, in words. */ over: string[][] }
 
-/** The sheet with everything in its usual place; with most, at a scale that leaves room for that many rows (none: undefined). */
-function draft(plates: DrawnPlate[], most?: number): Draft | undefined {
+/** The sheet with everything in its usual place; with most, at a scale that leaves room for that many. Undefined: no scale fits. */
+function draft(plates: DrawnPlate[], most?: Most): Draft | undefined {
   const lines = plates.map(plateLines);
   const over = plates.map((): string[] => []), items: Item[] = [];
   const pos = plates.map(positions).map(({ across, up }, i) => {
     if (most === undefined) return { across, up };
-    over[i]!.push(...across.slice(most).map((u) => `${fraction(u)} across`), ...up.slice(COLUMNS).map((v) => `${fraction(v)} up`));
-    return { across: across.slice(0, most), up: up.slice(0, COLUMNS) };
+    over[i]!.push(...across.slice(most.rows).map((u) => `${fractionWithDecimal(u)} across`), ...up.slice(most.columns).map((v) => `${fractionWithDecimal(v)} up`));
+    return { across: across.slice(0, most.rows), up: up.slice(0, most.columns) };
   });
   const names = plates.map((d) => (most === undefined ? [drawnName(d)] : nameLines(drawnName(d))));
   const room = most === undefined ? undefined : {
     below: Math.max(...pos.map((q, i) => DIM.off * (q.across.length + 1) + 6 + (DIM.size + 2) * names[i]!.length)), // CAD: the name's place, points
-    above: plates.map((d) => DIM.off * 1.8 + 16 * Math.min(callouts(d).length, MOST)), // CAD: the callouts' rows, points
+    above: plates.map((d) => DIM.off * 1.8 + 16 * Math.min(callouts(d).length, most.calls)), // CAD: the callouts' rows, points
   };
   // Room for the height on the left (one row of sizes and its text) and the up positions on the right.
-  const laid = placePlates(lines.map((l) => l.box), pos.map((q) => [DIM.off + DIM.size * 2, DIM.off * q.up.length + DIM.size * 2]), plates.map((d) => d.name), room);
+  // An upright size's exact size in brackets reaches further right than the usual step, so what is right of it moves out.
+  const past = (v: number, next: number) => (dimText(v).exact ? Math.max(DIM.off, sides(v)[1] + next + DIM.gap) : DIM.off);
+  const steps = pos.map((q) => q.up.map((v, k) => (k ? past(q.up[k - 1]!, sides(v)[0]) : DIM.off)));
+  const left = plates.map((d) => past(d.h, 0));
+  const laid = placePlates(lines.map((l) => l.box), pos.map((q, i) => [left[i]! + DIM.size * 2, steps[i]!.reduce((t, x) => t + x, 0) + Math.max(DIM.size * 2, sides(q.up.at(-1) ?? 0)[1])]), room);
   if (!laid) return undefined;
   const { n, places } = laid;
   const dims: Dim[] = [], leaders: Leader[] = [], labels: Label[] = [];
@@ -263,20 +262,21 @@ function draft(plates: DrawnPlate[], most?: number): Draft | undefined {
     const size = (x: Dim, words: string) => { dims.push(x); items.push({ plate: i, words, marks: dimMarks(ruler, x), dim: x }); };
     const P = places[i]!, pt = (u: number, v: number) => at(P, u, v), b: Box2 = lines[i]!.box;
     // The plate's size: its width above, its height on the left.
-    size({ a: pt(0, d.h), b: pt(d.w, d.h), axis: "h", at: pt(0, d.h)[1] + DIM.off, value: d.w }, `${fraction(d.w)} wide`);
-    size({ a: pt(0, 0), b: pt(0, d.h), axis: "v", at: pt(0, 0)[0] - DIM.off, value: d.h }, `${fraction(d.h)} high`);
+    size({ a: pt(0, d.h), b: pt(d.w, d.h), axis: "h", at: pt(0, d.h)[1] + DIM.off, value: d.w }, `${fractionWithDecimal(d.w)} wide`);
+    size({ a: pt(0, 0), b: pt(0, d.h), axis: "v", at: pt(0, 0)[0] - left[i]!, value: d.h }, `${fractionWithDecimal(d.h)} high`);
     // Where the holes, slots, notches and corners sit, from the lower left corner: each across position once below,
     // each up position once on the right, nearest first.
     const { across: acrossDims, up: upDims } = pos[i]!;
-    acrossDims.forEach((u, k) => size({ a: pt(0, 0), b: pt(u, 0), axis: "h", at: pt(0, 0)[1] - DIM.off * (k + 1), value: u }, `${fraction(u)} across`));
-    upDims.forEach((v, k) => size({ a: pt(b.u1, 0), b: pt(b.u1, v), axis: "v", at: pt(b.u1, 0)[0] + DIM.off * (k + 1), value: v }, `${fraction(v)} up`));
+    acrossDims.forEach((u, k) => size({ a: pt(0, 0), b: pt(u, 0), axis: "h", at: pt(0, 0)[1] - DIM.off * (k + 1), value: u }, `${fractionWithDecimal(u)} across`));
+    let out = pt(b.u1, 0)[0];
+    upDims.forEach((v, k) => size({ a: pt(b.u1, 0), b: pt(b.u1, v), axis: "v", at: out += steps[i]![k]!, value: v }, `${fractionWithDecimal(v)} up`));
     // The callouts stand above the plate, past its width, so no text crosses a line of the plate.
     let up = 0;
     const above = pt(0, d.h)[1] + DIM.off * 1.8;
     // The rightmost start takes the lowest row: each line then stays left of the callouts below it.
     const calls = callouts(d).map((c) => ({ ...c, from: pt(...c.from) }));
     for (const { text, from } of calls.sort((p, q) => q.from[0] - p.from[0])) {
-      if (up >= (most === undefined ? Infinity : MOST)) { over[i]!.push(text); continue; }
+      if (up >= (most?.calls ?? Infinity)) { over[i]!.push(text); continue; }
       const x: Leader = { from, to: [from[0] + 14, above + 16 * up++], text };
       leaders.push(x); items.push({ plate: i, words: text, marks: leaderMarks(ruler, x), leader: x });
     }
@@ -313,4 +313,4 @@ export function plateNotes(plates: DrawnPlate[], qty: number, per: string): stri
 /** The drawn plates in sheets of PLATES_PER_SHEET; plates that would crowd each other off a sheet get one each. */
 export const plateGroups = (plates: DrawnPlate[]): DrawnPlate[][] =>
   Array.from({ length: Math.ceil(plates.length / PLATES_PER_SHEET) }, (_, i) => plates.slice(i * PLATES_PER_SHEET, (i + 1) * PLATES_PER_SHEET))
-    .flatMap((g) => (g.length > 1 && plateSheet(g).left.some((l) => l.length) ? g.map((d) => [d]) : [g]));
+    .flatMap((g) => (g.length > 1 && (layPlates(g)?.left.some((l) => l.length) ?? true) ? g.map((d) => [d]) : [g]));

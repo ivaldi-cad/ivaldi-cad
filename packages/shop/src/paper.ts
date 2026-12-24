@@ -2,18 +2,22 @@
 // letters of Western Europe. A text with others (a Polish or a Czech name) is set in Barlow, the house font in tools/fonts.
 // Letters neither font has are said in plain words where they stand, never as a box, a question mark or a code:
 // "[4 Japanese letters not printed]". notPrinted names them in the answer, so a person knows before printing.
+import { createHash, type Hash } from "node:crypto";
 import path from "node:path";
 import PDFDocument from "pdfkit";
 import type { Piece } from "./lists.ts";
 
 const BARLOW = path.resolve(import.meta.dirname, "../../../tools/fonts/Barlow");
+/** A soft hyphen shows nothing until a line breaks at it; pdfkit prints a plain hyphen for it, and for U+2010, U+2011 and a space for U+202F. */
+const SOFT = "\u00ad";
 /** What a PDF's Helvetica holds past plain and accented Latin: the quotes, dashes and signs of Windows-1252, by code point. */
-const SIGNS = new Set([338, 339, 352, 353, 376, 381, 382, 402, 710, 732, 8208, 8209, 8211, 8212, 8216, 8217, 8218, 8220, 8221, 8222, 8224, 8225, 8226, 8230, 8239, 8240, 8249, 8250, 8364, 8482]); // CAD: code points
-const inHelvetica = (c: string) => /[\t\n\r\x20-\x7e\xa0-\xff]/.test(c) || SIGNS.has(c.codePointAt(0)!);
+const SIGNS = new Set([338, 339, 352, 353, 376, 381, 382, 402, 710, 732, 8211, 8212, 8216, 8217, 8218, 8220, 8221, 8222, 8224, 8225, 8226, 8230, 8240, 8249, 8250, 8364, 8482]); // CAD: code points
+const inHelvetica = (c: string) => c !== SOFT && /[\t\n\r\x20-\x7e\xa0-\xff]/.test(c) || SIGNS.has(c.codePointAt(0)!);
 
 /** Whether Barlow has a letter: asked of the font itself, opened the first time a text needs it. */
 let barlow: { hasGlyphForCodePoint(c: number): boolean } | undefined;
 const inBarlow = (c: string) => {
+  if (c === SOFT) return false;
   barlow ??= (new PDFDocument().font(`${BARLOW}-Regular.ttf`) as unknown as { _font: { font: typeof barlow } })._font.font!;
   return barlow.hasGlyphForCodePoint(c.codePointAt(0)!);
 };
@@ -39,8 +43,29 @@ export function printable(s: string): string {
   return out;
 }
 
-/** pdfkit's document, with every text and every measure of it in letters that print. A text Helvetica holds is untouched. */
+interface Inside { _write(data: string | Uint8Array): void; _finalize(): void; _id: Uint8Array }
+const pdfkit = PDFDocument.prototype as unknown as Inside;
+
+/**
+ * pdfkit's document, with every text and every measure of it in letters that print. A text Helvetica holds is untouched.
+ * The same paper is the same file, byte for byte: its date is the one printed on it (10/8/2026), never the clock's, and its
+ * id is made from what is in it.
+ */
 export class PaperDocument extends PDFDocument {
+  // Not a field with a value: pdfkit writes the first bytes before one would be set.
+  declare private sofar?: Hash;
+  constructor({ date = "", ...o }: PDFKit.PDFDocumentOptions & { date?: string } = {}) {
+    const day = new Date(`${date} 12:00 UTC`);
+    super({ ...o, info: { ...o.info, CreationDate: Number.isNaN(day.getTime()) ? new Date(0) : day } });
+  }
+  _write(data: string | Uint8Array): void {
+    (this.sofar ??= createHash("md5")).update(data);
+    pdfkit._write.call(this, data);
+  }
+  _finalize(): void {
+    (this as unknown as Inside)._id = new Uint8Array(this.sofar!.copy().digest());
+    pdfkit._finalize.call(this);
+  }
   /** Does f with s as it prints, in Barlow if Helvetica does not hold it. */
   #set<T>(s: string, f: (s: string) => T): T {
     const p = printable(s), face = (this as unknown as { _font: { name: string } })._font.name;
