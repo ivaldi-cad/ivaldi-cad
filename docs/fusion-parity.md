@@ -1,119 +1,254 @@
-# Fusion parity: every design and sheet metal tool, and where Ivaldi stands
+# Every job Fusion does, and where Ivaldi does it
 
-Dave, 12 Dec 2026: "we want all the cad and sheet metal features that fusion has" (DECISIONS 2026-12-12, "Fusion parity").
-This is the checklist for that. The tool lists come from Autodesk's public Fusion help (Design workspace: Sketch, Solid,
-Surface, Sheet Metal, Construct, Assemble, Inspect, Insert), read 12 Dec 2026; sources at the bottom. Only what each tool
-does is taken from it: Ivaldi's names, icons and look are our own (PLAN, "UI direction").
+Dave, 24 Dec 2026: Fusion has "a design space, generative design, render, animation, simulation, manufacture ... I want to make sure that we're covering all of these bases in our end product. On top of that, the extensions that Fusion wants to charge you for ... I want this all included." One price, everything in it.
 
-Status: **have** = Ivaldi does it today; **in core** = built and tested in the engine, not on screen yet; **step N** = the build step in `docs/END-RESULT.md` that brings it. Brought up to date 13 Dec 2026 (WORKLIST B, C, D1, D2, R).
+The tool names were read from the running program on 24 Dec 2026, 755 of them across eight work areas. Names only: Ivaldi's names, icons and look are our own. The goal is that a person can do every **job** Fusion can, not that we copy every button. Where one tool of ours does the work of several, the row says so.
 
-## Sketch
+**Where** is one of three things:
 
-| Tool | Status |
-| --- | --- |
-| Line, rectangle (2-point, 3-point, centre), circle (centre, 2-point, 3-point, tangent), arc (3-point, centre, tangent), polygon, ellipse, slot (5 kinds), spline (fit point, control point), conic, point, text | have on plates: a rectangle, a free outline of lines and true arcs, round holes and slots (B1, B2, B9); in core (D2, 13 Dec): line, circle, arc (centre and 3-point), rectangle (2-point and centre), polygon, slot, on screen in step 3; step 3: ellipse, spline, conic, point, text, the tangent forms |
-| Fillet, chamfer, trim, extend, break, offset, mirror, rectangular and circular pattern, scale, construction lines | have on plates: rounded and chamfered corners, square notches (B9), a row, a grid and a bolt circle of holes (B8); in core: sketch fillet (D2); step 3: the rest |
-| Project and include edges, intersect, project to surface, intersection curve | step 3 |
-| Sizes (dimensions), typed in inches and fractions | have (fractions and sums in every size box, B2) |
-| Locks: coincident, collinear, concentric, midpoint, fix, parallel, perpendicular, horizontal, vertical, tangent, smooth, equal, symmetric | step 3 (D3): a sketch solver of our own, or a permissive one taken in as our own copy if the open-source sweep (A13) finds one worth it; an outside library we only depend on still needs Dave's yes (D7). The lock kinds are in the sketch format already (D2) |
-| Sketch on a plane or any flat face; 3D sketch | have: the room's planes, and any flat face square to the room (D1, 13 Dec); step 3: leaning faces, 3D sketch |
-| Import DXF and SVG into a sketch | step 3 |
+- **today**: a person can do it in Ivaldi now. Fusion may still have more options.
+- **a step number**: the step in `PLAN.md` that brings it. The step's stage (Alpha, Beta, Final) is the job's stage.
+- **not needed**, with the reason.
 
-## Solid: create
+The counts on `docs/roadmap.html` come from these tables. `tests/roadmap.test.mjs` fails if a row names a step that does not exist or was cut.
 
-| Tool | Status |
-| --- | --- |
-| Extrude (with taper and thin walls), revolve, sweep (with guide rail), loft (with rails), rib, web, emboss | step 4 |
-| Hole (simple, counterbore, countersink, tapped), thread (cosmetic and modelled) | step 4 |
-| Box, cylinder, sphere, torus, coil, pipe | step 4 |
-| Rectangular, circular and on-a-path patterns; mirror | step 4 |
-| Thicken, boundary fill | step 6 (with surfaces) |
-| Every create tool can join, cut, intersect, or make a new body or part | step 4 |
-| **Ivaldi extra:** plate (outline + stock), member (line + tube or angle profile) | have: plates (B, 12 Dec); members with square or 45 ends, snapped ends and frames from a rectangle, on the saw list (C1 to C4, 12 Dec) |
-| **Ivaldi extra:** house templates (beds, consoles, cabinets, tables, bars, wall panels) | have |
+## Design: sketch
 
-## Solid: modify
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Draw lines, rectangles, circles, arcs and slots | Line, 2-Point Rectangle, Center Rectangle, Center Diameter Circle, 3-Point Arc, Center Point Arc, Center to Center Slot | today |
+| Draw them in the 3D view, on a plane or a face, catching corners and middles | Create Sketch, Finish Sketch | 2.9 |
+| Lock and size a sketch so it cannot drift | Sketch Dimension, Coincident, Collinear, Concentric, MidPoint, Fix/UnFix, Parallel, Perpendicular, Horizontal/Vertical, Tangent, Equal, Symmetry | today |
+| Let the program lock and size a sketch for you | AutoConstrain, AutoConstrain from datum, Quick Sketch Auto Constraint, Auto Arrange Dimension, Curvature, Polygon | 6.1 |
+| Draw any other shape, and text. The other ways to start a rectangle, circle, arc or slot are one tool each with a choice, not a button each | Midpoint Line, 3-Point Rectangle, 2-Point Circle, 3-Point Circle, 2-Tangent Circle, 3-Tangent Circle, Tangent Arc, Circumscribed Polygon, Inscribed Polygon, Edge Polygon, Ellipse, Overall Slot, Center Point Slot, Three Point Arc Slot, Center Point Arc Slot, Fit Point Spline, Control Point Spline, Conic Curve, Point, Text | 6.1 |
+| Trim, offset, round and copy inside a sketch | Trim, Extend, Break, Offset, Sketch Scale, Blend Curve, Equal Distance Chamfer, Distance and Angle Chamfer, Two Distance Chamfer, Fill Gaps | 6.1 |
+| Use the model's own edges in a sketch | Project, Intersect, Include 3D Geometry, Spun Profile | 6.1 |
+| Draw on a curved face | Project To Surface, Intersection Curve, Isoparametric Curve | 7.1 |
+| Trace a photo, or bring in artwork | Canvas, Background Canvas, Insert SVG | 6.1 |
+| Start from a DXF | Insert DXF | 2.4 |
 
-| Tool | Status |
-| --- | --- |
-| Press pull, fillet (incl. full round), chamfer, shell, draft, scale | step 4 |
-| Combine (join, cut, intersect) | step 4 (the engine does this today for checks) |
-| Offset face, replace face, split face, split body, silhouette split | step 4 |
-| Move and copy, align, delete, remove features, remove faces | step 4 |
-| Physical material, appearance, materials library | have in part (stock, finishes, looks); full library step 4 |
-| Change parameters (named, linked sizes) | have for templates; for drawn parts step 3 (D5, design written 13 Dec) |
-| Compute all, edit any feature from the timeline, roll back | step 3 (D6, design written 13 Dec) |
+## Design: solids
 
-## Surface
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Push out or spin a sketch into a part that is counted, weighed and checked | Extrude, Revolve | 2.8 |
+| Drill holes | Hole | today |
+| Join, cut or overlap two shapes | Combine | 2.2 |
+| Repeat or mirror a feature or a part | Rectangular Pattern, Circular Pattern, Mirror | 2.3 |
+| Repeat along a path or over a face | Pattern on Path, Geometric Pattern | 6.2 |
+| Round, bevel, hollow, taper or scale any shape | Fillet, Chamfer, Shell, Draft, Scale | 6.2 |
+| Run a shape along a path, or blend between two | Sweep, Loft, Pipe, Coil | 6.2 |
+| Add ribs, webs and raised letters | Rib, Web, Emboss | 6.2 |
+| Push, move or swap a face | Press Pull, Edit Face, Offset Face, Replace Face | 6.2 |
+| Split a part, or clean features off it | Split Face, Split Body, Silhouette Split, Remove Features, Remove Faces, Replace with Primitives | 6.2 |
+| Drop in a ready shape. One tool with a choice | Box, Cylinder, Sphere, Torus, Bounding Solid | 6.2 |
+| Thread a hole or a rod | Thread, Manage Threads Library | 6.2 |
+| Cut wood joints | Wood_Joints | 6.2 |
+| Put a plane, axis or point anywhere. Three tools with a choice, in place of twenty | User Coordinate System (UCS), Offset Plane, Plane at Angle, Tangent Plane, Midplane, Perpendicular Plane, Plane Through Two Edges, Plane Through Three Points, Plane Along Path, Axis Through Cylinder/Cone/Torus, Axis Perpendicular To Face, Axis Through Two Planes, Axis Through Two Points, Axis Through Edge, Point At Vertex, Point Through Two Edges, Point Through Three Planes, Point At Center Of Circle/Sphere/Torus, Point At Edge And Plane, Point Along Path | 6.2 |
+| Move, turn, line up, copy or delete a part by hand | Move/Copy, Align, Delete, Remove | 2.9e |
+| Go back to any step, change it, and the rest follows. It rebuilds by itself, so nothing has to be told to | Compute All, Compute Unresolved, Create Base Feature, Enable Better Performance | today |
+| Name a size and use it everywhere | Change Parameters, Insert parameters | today |
+| Pick the material and get the right weight | Physical Material, Manage Materials, Center of Mass | 2.8b |
+| Colour it, and put a sticker or logo on it | Appearance, Decal | 10.1 |
+| Find any tool by typing its name | Modeling Tools | today |
+| Ask an AI to build it | Automated Modeling | AI5 |
+| Keep one piece in many sizes, in a table, with rules on what is allowed | Configure, Display Configuration Table, Create Configuration Rules | 11.4 |
+| Get editable steps back from a shape that has none | Find Features, Generate Timeline | 13.3 |
 
-| Tool | Status |
-| --- | --- |
-| Extrude, revolve, sweep, loft, ruled, patch, offset | step 6 |
-| Trim, untrim, extend, stitch, unstitch, reverse normal | step 6 |
-| Free-form (sculpted) shapes | step 6 |
+## Design: surfaces and free forms
 
-## Sheet metal
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Build, trim and stitch skins, then give them thickness | Patch, Ruled, Untrim, Stitch, Unstitch, Merge, Reverse Normal, Thicken, Boundary Fill | 7.1 |
+| Sculpt a smooth shape by pushing and pulling it | Create Form, Quadball, Plane, Face, Edit Form, Edit By Curve, Insert Edge, Subdivide, Insert Point, Merge Edge, Bridge, Fill Hole, Erase And Fill, Weld Vertices, UnWeld Edges, Crease, UnCrease, Bevel Edge, Slide Edge, Smooth, Cylindrify, Pull, Flatten, Straighten, Match, Interpolate, Freeze, UnFreeze, Insert T-Spline | 7.3 |
+| Keep a sculpted shape symmetrical, then turn it into a solid | Mirror - Internal, Circular - Internal, Mirror - Duplicate, Circular - Duplicate, Clear Symmetry, Isolate Symmetry, Display Mode, Repair Body, Make Uniform, Convert | 7.3 |
+| See if a curve is smooth. One tool with a choice of view | Curvature Comb Analysis, Curvature Map Analysis, Environment Map Analysis, Isocurve Analysis, Zebra Analysis | 7.4 |
+| See if a shape can be cut or moulded: taper, reach and tightest corner | Draft Analysis, Accessibility Analysis, Minimum Radius Analysis | 7.4 |
 
-| Tool | Status |
-| --- | --- |
-| Rules: thickness, bend radius, K factor, minimum gap, bend relief (round, straight, tear; width, depth, remnant), 2-bend corner relief (round, square, tear, trim to bend, linear, arc and laser weld; size, placement), 3-bend corner relief | step 5 (the shop's numbers from Kyle) |
-| Base flange (flat sheet from a closed outline) | have (a drawn plate is this, unbent) |
-| Edge flange (angle, height, where measured, bend position, mitred corners, partial width) | step 5 |
-| Contour flange (open outline, several bends at once) | step 5 |
-| Lofted flange (brake formed or die formed) | step 5 |
-| Hem: flat, open, rolled, teardrop, rope, double | step 5 |
-| Bend (on a sketch line), fold | step 5 |
-| Rip (face, edge, between points), corner closure (gap or overlap), join by bend | step 5 |
-| Sheet metal fillet and chamfer (on thickness edges) | step 5 |
-| Unfold and refold (add holes while flat) | step 5 |
-| Flat pattern with bend lines, bend zones and centre lines; drawings of it; DXF to the laser | step 5 (laser DXF itself: have) |
-| Convert a solid to sheet metal | step 5 |
-| Per-feature overrides of the rule (bend radius, relief, corners) | step 5 |
+## Design: sheet metal
 
-## Construct
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Bend a flange and get the flat | Flange (Base/Edge/Contour), Create Flat Pattern | 3.1 |
+| Use your own bend numbers | Sheet Metal Rules, Sheet Metal Rules Library | 3.2 |
+| Hem, jog and fold, and join sheets with a bend | Hem, Lofted Flange, Fold, Jog, Join by Bend | 6.3 |
+| Close, rip and round corners | Corner Closure, Rip, Sheet Metal Fillet, Sheet Metal Chamfer | 6.3 |
+| Unfold, work on the flat, and fold again | Unfold, Refold | 6.3 |
+| Turn a solid into sheet metal | Convert to Sheet Metal | 6.3 |
+| Lay parts out on a sheet | Arrange, Nest Preparation | 6.3 |
 
-| Tool | Status |
-| --- | --- |
-| Planes: offset, at an angle, tangent, midplane, through two edges, through three points, tangent to a face at a point, along a path | step 3 |
-| Axes: through a cylinder, cone or torus; perpendicular at a point; through two planes; through two points; along an edge; perpendicular to a face | step 3 |
-| Points: at a vertex, two edges, three planes, centre of a circle or sphere, edge and plane, along a path | step 3 |
+## Design: mesh and 3D printing
 
-## Assemble
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Bring in a scan or an STL, repair and clean it | Insert Mesh, Tessellate, Create Base Mesh Feature, Repair, Generate Face Groups, Combine Face Groups, Create Face Group, Display Mesh Face Groups, Direct Edit, Remesh, Reduce, Smooth Boundary, Close Cracks | 13.1 |
+| Cut, join and shape a mesh | Plane Cut, Mesh Align, Attract to Reference, Texture Extrude, Separate, Scale Mesh | 13.1 |
+| Turn a mesh into a real part | Convert Mesh, Convert To Quad Mesh, Create Mesh Section Sketch, Fit Curves to Mesh Section | 13.3 |
+| Send a part to a 3D printer | 3D Print | 13.2 |
+| Fill a part with a lattice or give it a texture | Volumetric Model, Volumetric Lattice, Volumetric Texture, Solidity Offset, Solidity Along Path, Add Lattice, Convert Volumetric Model to Mesh | 13.4 |
 
-| Tool | Status |
-| --- | --- |
-| Components (parts and sub-assemblies) | have in part (the parts tree groups); full components step 4 |
-| Joints, as-built joints, joint origins, rigid groups, drive joints, motion links, contact sets, motion study | step 4 (doors and drawers that swing and slide: Ivaldi checks their travel today, R68) |
+## Design: plastic
 
-## Inspect
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Make a plastic part that snaps, screws and closes | Boss, Snap Fit, Lip, Rest, Assign Plastic Rule, Manage Plastic Rules, Design Advice | 16.1 |
 
-| Tool | Status |
-| --- | --- |
-| Measure, section, interference (collisions), centre of mass, component colours | have (centre of mass: step 4) |
-| Curvature comb, zebra, draft, curvature map, accessibility, minimum radius | step 6 |
-| **Ivaldi extra:** house rule checks on every change, weight, cut list | have |
-| **Ivaldi extra:** a shop's rules load as a pass or fail set, each with its numbers, source and date; Gerarden's is the default (RS2, 13 Dec) | have (the engine reads more of its rules from the set step by step, RS3) |
+## Design: assemblies and bought parts
 
-## Insert
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Build a piece from parts and other designs | New Component, Add To Assembly, Insert Component, Insert Local, Derive, Insert Derive | 6.4 |
+| Say how parts meet: hinge, slide, or fixed | Create Relationships, Align Constraint, Angle Constraint, Center Constraint, Tangent Constraint, Joint, As-Built Joint, Rigid Group, Joint Origin, Duplicate With Joints, Navigator, Component Connection Analysis, Edit Component Connection Analysis, Assembly Statistics | 6.4 |
+| Open the doors and drawers and see what they hit | Drive Joints, Motion Link, Motion Study, Enable Contact Sets, Enable All Contact, Disable Contact, New Contact Set, Capture Position, Revert Position, Grapher | 6.4 |
+| Use a supplier's part | Insert a manufacturer part | 2.4 |
+| Pick bolts, nuts and supplier parts from a list, and check the bolt is long enough | Insert Fastener, Insert McMaster-Carr Component, Insert TraceParts Supplier Components, Fastener Stack Analysis, Find Similar Components | 11.3 |
 
-| Tool | Status |
-| --- | --- |
-| Insert DXF, SVG, a canvas (photo to trace), a decal, a mesh | step 3 (DXF, SVG, canvas), step 6 (mesh, decal) |
-| Bought parts from a catalogue | have in part (hinges, magnets, handles, plugs); a full catalogue later |
-| Open and save STEP | have (save); open step 4 |
+## Design: inspect and manage
 
-## Left out on purpose
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Measure, cut a section, and find parts that collide | Measure, Section Analysis, Interference, Validate | today |
+| Colour the parts to tell them apart | Display Component Colors, Edit Component Colors | today |
+| Give parts numbers, list what is bought and made, and see what changed between versions | Bill of Materials, Assign Item Number, Quick Release, History, Change Summary | 6.7 |
+| Pass a change through the people who must agree | Release with Change Order, Change Orders, Dashboard, Details | 11.1 |
+| Hand out tasks and see them on any screen | New Task, Related Tasks, Open on the Web | 11.2 |
+| Put sizes, tolerances and notes on the 3D part itself | Hole and Thread, Leader Note, Dimension, Geometric Tolerance, General Note | 14.1 |
+| Automate a repeated job without writing code | System Modeler, System Modeler Documentation | 19.3 |
+| Score a design for its effect on the climate | Sustainability Insights | not needed: it rests on another company's numbers. We show weight, sheet used and waste |
+| Work with a circuit board | Create Linked PCB, Derive PCB, Create Unlinked PCB | 19.4 |
+| Model the space a fluid fills | Fluid Volume | 15.3 |
 
-- Fusion's plastic-part tools (boss, snap fit, lip, rest): a paid Fusion extension for moulded plastic, not our work.
-- CAM, simulation and generative design: other Fusion workspaces, not the design and sheet metal tools Dave asked for. Machine toolpaths come after the beta (PLAN.md, milestone M); stress checks after sheet metal (END-RESULT, Dave 12 Dec).
+## Render
 
-## Sources (Autodesk Fusion help, read 12 Dec 2026)
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Set the look, the lights and the scene | Physical Material, Appearance, Scene Settings, Light, Decal, Texture Map Controls, Move/Copy, Dielectric Priority Control | 10.1 |
+| Take a quick picture of the 3D view | In-canvas Render, In-canvas Render Settings, Capture Image... | 10.1 |
+| Make a finished photo | Render | 7.2 |
+| Show the piece in a room with an AI picture | AI Visualization | 10.4 |
 
-- Edit In Place reference (the full tool list by panel): https://help.autodesk.com/view/NINVFUS/ENU/?guid=ASM-EDIT-IN-PLACE-SUPPORTED-COMMANDS
-- Solids from sketches: https://help.autodesk.com/view/NINVFUS/ENU/?guid=SLD-CREATE-SOLID-FROM-SKETCH
-- Modify tools for solid bodies: https://help.autodesk.com/view/NINVFUS/ENU/?guid=SLD-MODIFY-SOLID-BODY
-- Sheet metal flanges: https://help.autodesk.com/view/NINVFUS/ENU/?guid=SM-FLANGES
-- Sheet metal rule reference: https://help.autodesk.com/view/NINVFUS/ENU/?guid=SM-RULES-REF
-- Sheet metal flat patterns: https://help.autodesk.com/view/NINVFUS/ENU/?guid=GUID-121F6E58-0459-4552-85EF-319F44324AE6
-- Sheet metal rip: https://help.autodesk.com/view/NINVFUS/ENU/?guid=SM-RIP-COMMAND
-- Sheet Metal Features (API, the full sheet metal feature set): https://help.autodesk.com/view/NINVFUS/ENU/?guid=GUID-2F399638-0156-4F57-8935-BCC4B208AF54
+## Animation
+
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Take the piece apart on screen and put it back | Auto Explode: One Level, Auto Explode: All Levels | today |
+| Lay out an exploded view your way, for a drawing | Manual Explode, Restore Home, Transform Components | 10.2 |
+| Make a video that shows how it goes together | New Storyboard, Show/Hide, Appearance, View, Publish Video | 10.3 |
+
+## Drawing
+
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Get the whole shop drawing set without drawing it | Base View, Projected View, Linear Dimension, Auto Dimension, Parts List, Export PDF, Text, Automation Preferences, Change Automation Settings | today |
+| Add any other view to a drawing | Base View Placeholder, Projected View Placeholder, Auxiliary View, Simple Section View, Section View, Detail View, Break View, Breakout Section View, Crop View, Perspective View, Create Sketch, Rotate, Move, Copy, Delete, Offset, Trim, Extend | 6.8 |
+| Add or change any size. One tool that reads what you point at | Dimension, Tidy Up, Ordinate Dimension, Aligned Dimension, Angular Dimension, Radius Dimension, Diameter Dimension, Jogged Radial Dimension, Arc Length Dimension, Curve Min Max Dimension, Baseline Dimension, Chain Dimension, Arrange Dimensions, Match Dimension, Flip Arrows, Dimension Break, Center Line, Center Mark, Center Mark Pattern, Edge Extension | 6.8 |
+| Add notes and weld, bend, finish and tolerance marks | Note, Leader Note, Hole and Thread Note, Bend Note, Attribute, Surface Texture, Feature Control Frame, Datum Identifier, Welding, Taper and Slope, Edge Symbol, Insert Image, Image | 6.8 |
+| Add tables, balloons and the list of revisions | Table, Table Placeholder, Custom Table, Balloon, Bend Table, Bend Identifier, Hole Table, Revision History, Revision Marker, Revision Cloud, Renumber, Align Balloons, Export CSV | 6.8 |
+| Use your own title block, border, symbols and template | Manage Sketch Symbols, Insert Sketch Symbol, Create Sketch Symbol, Output Drawing Template, Line, 2-Point Rectangle, Center Radius Circle, Ellipse, 3-Point Arc, Leader, Label, Sketch Dimension, Horizontal/Vertical, Coincident, Tangent, Equal, Parallel, Perpendicular, Fix, Concentric, Collinear, Symmetric | 6.8 |
+| Send a drawing sheet as DXF | Export Sheet as DXF | 6.8 |
+| Draw a table of sizes for one piece | Configuration Table, Replace with Configured Aspect | 11.4 |
+| Save a drawing as DWG | Export DWG | not needed: DXF opens in the same programs, and the free DWG code is GPL, which we cannot ship |
+| Release a drawing and see its changes | Assign Item Number, Quick Release, Change Summary, Measure, History | 6.7 |
+| Pass a drawing change through the people who must agree | Release with Change Order, Dashboard, Details, Change Orders, New Task, Related Tasks, Open on the Web | 11.1 |
+| Refresh a drawing by hand | Refresh, Refresh Properties, Drawing Debug | not needed: ours are made from the model each time, so they cannot be old |
+| Draw a circuit board's layers and drills | Layer Stack View, Copper View, Drills View, Layer Stack Table, Drills Table | 19.4 |
+
+## Simulation
+
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| See whether a shelf or a bed holds the load you type | New Simulation Study, Copy Study, Update Simulation Study, Study Materials, Material Properties, Manage Physical Materials, Display Study Material Colors, Structural Constraints, Structural Loads, Linear Global Load, Toggle Gravity On, Toggle Gravity Off, Edit Gravity, Point Mass (Auto), Point Mass (Manual), Load Case Attributes, Safety Factor Thresholds, Settings, Pre-check, Data Check, Solve, Job Status, Solve Details, Midsurface Shell, Offset Shell, Shell from Surface | 9.9 |
+| Read the answer: where it bends, how far, and where it is worst | Simulation Results, Guided Results, Results, Undeformed, Actual, Adjusted 0.5x, Adjusted, Adjusted 2x, Adjusted 5x, Mesh View, Wireframe View, Model View, DOF View, Groups View, Toggle Wireframe Visibility, Min/Max Probes, Point Probes, Surface Probes, Show All Probes, Hide All Probes, Delete All Probes, Cutting Planes, Reactions, Center of Mass, Legend Min/Max, Legend Options, 2D Chart, Transparent Surfaces Toggle, Report | 9.9 |
+| Know the answer has settled. It refines by itself and says when it has not | Generate Mesh, Local Mesh Control, Adaptive Mesh Refinement, Show Meshing Issues, Hide Meshing Issues, Convergence Plot | 9.9 |
+| Test a bolted, welded or touching joint | Global Contacts, Manage Contacts, Automatic Contacts, Manual Contacts, Bolt Connector, Rigid Body Connector, Spring Connector, Rigid Bodies, Prescribed Translation, Prescribed Rotation | 12.1 |
+| Make a simpler copy to test | Simplify, New Simulation Model, New Generative Model, Connector Obstacle, Gap Fill | 12.1 |
+| Compare two versions side by side | Compare, Synchronize Camera, Synchronize Result Type, Synchronize Min/Max, Two Horizontal Views, Two Vertical Views, One Vertical and Two Horizontal Views, One Horizontal and Two Vertical Views, Four Views, One Horizontal and Three Vertical Views, One Vertical and Three Horizontal Views | 12.1 |
+| See when it buckles, how it shakes and what heat does | Mass Participation Factors, Thermal Loads | 12.2 |
+| See what a drop, a hit or a heavy bend does | Transient Loads, Initial Linear Velocity, Initial Angular Velocity, Angular Global Load, Element Deletion Criteria, Animate | 12.3 |
+| Take away the metal a part does not need | Target Body, Preserve Region, Shape Optimization Criteria, Symmetry Plane, New Simulation Study From Generative Design | 15.1 |
+| See how plastic fills a mould | Molding Process, Return to Moldflow | 16.2 |
+| Hand the study to a bigger paid program | Send Study to Ansys® Mechanical™, Send Study to Ansys® Discovery™, Export Study to Ansys® Setup, Solver Data, Return to Previous Workspace | not needed: it needs that company's licence. Our STEP file opens there |
+
+## Generative design
+
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Say what must stay, what must be clear and what it carries | New Generative Study, Copy Study, Study Settings, Edit Model, Preserve Geometry, Obstacle Geometry, Solid Obstacle Geometry, Starting Shape, Symmetry Plane, Obstacle Offset, Solid Obstacle Offset, Structural Constraints, Structural Loads, Angular Global Load, Linear Global Load, Load Case Attributes, Point Mass (Manual), Study Materials, Study Material, Manage Physical Materials, Preserve Geometry View, Obstacle Geometry View, Starting Shape View | 15.1 |
+| Get several shapes, each one your machines can make | Objectives, Manufacturing, Pre-check, Previewer, Generate, Job Status, Generate Details | 15.2 |
+| Compare them and turn the best into a part you can edit | Explore Generative Results, Thumbnail View, Properties View, Scatter Plot View, Table View, Model View, Transparent View, Stress View, Design Preview, Export CSV, Compare, Add to Favorites, Add Label, Design from Outcome, Mesh Design from Outcome | 15.2 |
+| Shape the path a fluid or air takes | Fluid Preserve Geometry, Fluid Starting Shape, Pressure View, Flow Line View | 15.3 |
+
+## Manufacture: set up, check and send
+
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Set up a job on a machine | New Setup, Create NC Program, New Folder, New Pattern, Manual NC, New Setup Group, Tool Orientation, Insert Manufacturing Data, Create Manufacturing Model | M1 |
+| Change a cut by hand | Trim, Delete Passes, Leads and Links, Replace Tool, Move Entry Positions, Feedrate | M1 |
+| See every cut, how long it takes and what is wrong, then write the machine file | Generate, Simulate, Post Process, Machining Time, Toolpaths, Stock, NC Code, Issues, Exit Simulation | M1 |
+| Watch the whole machine cut in 3D and see any crash | Simulate with Machine, Machine, Holder, Shaft, Flute, Hide Tool, Section Analysis, Stock to Model, Simulate Faster (GPU), Automatic In-Process Stock Generation, Clear In-Process Stock Cache, Generate Setup based GPU IPS | M5 |
+| Keep your tools, machines, materials and favourite settings | Form Mill, Turning Tool Holder, Tool Block, Milling Tool Holder, Tool Library, Stock Materials Library, Machine Library, Post Library, Template Library, Task Manager, Export Defaults, Import Defaults, Reset Defaults | M8 |
+| Print the sheet the operator works from | Setup Sheet, Setup Sheet Configurations | M8 |
+| Automate a repeated machine job without writing code | System Modeler, System Modeler Documentation | 19.3 |
+| Let the program plan the cuts | Feature Recognition, Hole Recognition, Automated CAM | M11 |
+
+## Manufacture: cut
+
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Cut profiles on a laser, plasma or water table | 2D Profile | M2 |
+| Lay a whole job out on sheets and use the leftovers | Component Sources, Create Nest Study, Process Material Library, Material and Packaging Presets, Automatic Naming | M12 |
+| Rout pockets, profiles, slots and letters | 2D Adaptive Roughing, 2D Offset Roughing (Pocket), Face, 2D Contour, Slot, Trace, Thread, Bore, Circular, Engrave, 2D Chamfer | M4 |
+| Drill | Drill, Hole Manager, Hole Machining | M4 |
+| Mill a curved shape. We offer rough, finish and clean up, and pick the pattern to suit the shape; a pro can choose it | 3D Adaptive Roughing, 3D Offset Roughing (Pocket), Model Area Clearance, Steep and Shallow, Flat, Wall, Rib, Parallel, Scallop, 3D Contour, Ramp, Pencil, Horizontal, Spiral, Radial, Morphed Spiral, Project, Blend, Morph, Corner, Flow (Old), Flow, 3D Chamfer, Deburr, Geodesic | M9 |
+| Turn a part on a lathe | Turning Face, Turning Profile Roughing, Turning Profile Finishing, Turning Groove Roughing, Turning Groove Finishing, Turning Profile, Turning Adaptive Roughing, Turning Groove, Turning Single Groove, Turning Thread, Turning Chamfer, Turning Part, Turning Trace, Bar Pull, Tool Call | M10 |
+| Tilt or turn the part and mill each side | 3+2 Roughing, Rotary Offset Roughing (Pocket), Rotary Parallel, Rotary Contour | 17.1 |
+| Mill with five axes moving at once | Multi-Axis Roughing, Swarf, Advanced Swarf, Multi-Axis Contour, Multi-Axis Finishing | 17.2 |
+| Pass a part between two spindles | Subspindle Grab, Subspindle Return | 17.3 |
+
+## Manufacture: 3D print
+
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Place parts on the bed, add supports, slice and print in plastic | New Setup from G-Code, Move Components, Minimize Build Height, Automatic Orientation, Arrange, Sub-Nest Group, Place on Platform, Interference Analysis, Volume Support, Surround Volume by Polyline Support, Bar Support, Edge with Bar Support, Lattice Support, Manual Support, Convert Automatic Support, Delete Supports, Simulate Additive Toolpath, Print Statistics, Platform Statistics, Slice Analysis, 3MF Scene Export, Print Setting Library | 13.2 |
+| Hold and build a part in metal | Solid Volume Support, Solid Bar Support, Down Oriented Point Bar Support, Polyline Support, Edge with Polyline Support, Cluster Contour with Polyline Support, Medial Axis with Polyline Support, Base Plate Support, Setter Support, Lateral Support, Create Machine Build File | 18.1 |
+| See how metal will warp, and correct for it | Study, PreCheck, Solve, View Mesh, View Results, Toggle Element Edges, Toggle Min/Max Probes, Open Results Folder, Export Compensated, Export Compensated STL, Export Warped STL, Export Color 3MF | 18.2 |
+| Build a part up with a moving head | Feature Construction | 18.3 |
+
+## Manufacture: inspect
+
+| Job | Fusion's tools | Where |
+| --- | --- | --- |
+| Find the part with a probe | Probe WCS | 14.2 |
+| Fill in an inspection sheet by hand | Create Manual Inspection, Record Manual Inspection | 14.1 |
+| Measure the part on the machine and get a report | Probe Geometry, Inspect Surface, Create Inspection Plan, Import Inspection Results, Live Connection, Inspection Report | 14.3 |
+| Cut to where the part really sits | Part Alignment, Live Part Alignment, Edit Alignment, Post For Alignment, Show Part Alignment Information, Show Results, Post with Alignment, Exit Part Alignment, Post For Live Alignment, Exit Live Part Alignment | 14.3 |
+| Use a measuring machine | CMM Inspection Setup, Align CAD to Part, Manual Inspect Surface, Scan Surface | 14.4 |
+
+## Ours, with no match in Fusion
+
+Not counted above.
+
+- House templates: beds, consoles, cabinets, tables, bars and wall panels, opened up into steps you can change (2.7).
+- A plate with a stock and a member with a profile, which go straight to the laser file and the saw list.
+- House rules that check every design on every change, and each shop's own rule set (AI4).
+- The whole shop set from the model: drawings, cut list, laser files.
+- Score, fill and photo engraving on a laser (M2, M2b, M3), and running the machine from the same program (M6).
+- Everything by command and by any AI, not only on screen.
+
+## Electronics
+
+Fusion has an electronics area too. Dave did not name it, so it is not planned: step 19.4 is parked, and says a board file would open and show, no more. His to overrule.
+
+## What is not certain
+
+- **Grapher** is in Fusion's Inspect list, but Autodesk's help has no page for it. In their Inventor program it plots motion, so it sits with moving parts.
+- What Fusion does with each tool comes from Autodesk's public help, not from using all 755.
+
+## Sources
+
+- The tool list: read from the running program, 24 Dec 2026.
+- Study types, and which cost tokens: https://help.autodesk.com/view/NINVFUS/ENU/?guid=GUID-8CC26683-A6DD-4FDC-80BD-0DC40D7ACAF2 and https://help.autodesk.com/view/NINVFUS/ENU/?guid=GUID-97268379-A0C4-4426-8929-2FB3F3FB439C
+- Inspect tools: https://help.autodesk.com/view/NINVFUS/ENU/?guid=SLD-INSPECT-TOOLS
+- System Modeler: https://help.autodesk.com/view/NINVFUS/ENU/?guid=SYSM-OVERVIEW
+- What the design extension adds: https://help.autodesk.com/view/NINVFUS/ENU/?guid=UI-EXT-MGR-DOC-F360PDE-FINDSIMILAR
+- Sheet metal rules and flanges (read 12 Dec 2026): https://help.autodesk.com/view/NINVFUS/ENU/?guid=SM-RULES-REF and https://help.autodesk.com/view/NINVFUS/ENU/?guid=SM-FLANGES

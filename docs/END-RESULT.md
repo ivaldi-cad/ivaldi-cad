@@ -15,7 +15,7 @@ Dave, 13 Dec 2026: "This is going to be the next generation of CAD and tools lik
 
 | Question | Answer |
 | --- | --- |
-| How deep does the modelling go? | **Everything Fusion's design and sheet metal tools do**, plus free-form surfaces. The tool-by-tool checklist is `docs/fusion-parity.md`. |
+| How deep does the modelling go? | **Everything Fusion does, in every work area, extensions included, at one price** (Dave, 24 Dec 2026: "I want this all included"). Every job, not every button: `docs/fusion-parity.md` lists each one and the step that brings it. |
 | What happens to the house templates? | **Kept beside free modelling.** A template piece can be opened up and edited by hand; the house rules still check everything. |
 | Who is it for? | **Gerarden first, then sold** to other shops (the roadmap's later stages). |
 | In what order? | **Shop parts first, then grow:** draw a plate, then a tube or angle, then grow the same sketcher into full solids, sheet metal and surfaces. Every step ships something usable. |
@@ -99,7 +99,8 @@ or more. The geometry engine for it is already in the project (OpenCascade, used
 
 - **Mac:** not yet; add it when we sell.
 - **Make, the machine side (CAM):** part of the final version, no longer "one day" (Dave, 24 Dec 2026: "our final version needs to compete against these other tools, so we need to be able to program CAM"). Lasers first, then hobby routers, then industry; easy for a beginner, with every setting there for a pro. It starts after the beta (PLAN.md, milestone M). Until then the laser and the saw take files. It lives in the desktop app.
-- **Stress checks:** later, after sheet metal.
+- **Render, animation, manage, simulation, mesh and 3D printing, inspection, generative design, plastic, multi axis, metal printing, scripts and add-ins:** all in the final version (Dave, 24 Dec 2026), after the beta, in the order in PLAN.md. This replaces "left out on purpose" for plastic, animation, simulation, generative design and CAM. No paid extensions. Electronics is not planned; Dave may overrule.
+- **Stress checks:** the first step of Simulation (PLAN.md 9.9). Ivaldi shows how far a piece bends and how its stress compares with the material's published limit. It never says a design is safe.
 - **Quoting:** done in the program (Dave, 12 Dec: "Quoting will be done in the program"). The house rule holds: costs, rates and margins are worked out on the server only, dated and sourced, and never reach a screen's code. The price a person may see comes back as a number from the server, and the quote gate's four checks (gfd-quote-gate) run before anything priced leaves.
 - **How we sell it: ideas to workshop near launch, not decided** (Dave, 12 Dec: "we can workshop pricing models when we get closer to launch, but i just want you to understand the full scope. we need this for our use first though"). Pay once and own it, with two years of updates (Dave, 12 Dec: "pay an up front cost and own the software with 2 years of update model"). People are tired of CAD subscriptions; this is the answer to that.
 - **For developers (same, to workshop near launch):** a usage or subscription plan for those who build on it: website integrations (a configurator like our bed site), headless work and the web service (Dave, 12 Dec: "some sort of usage or subscription plan for devs who want it for website intigrations and headless work"). People at a desk buy once; machines that call it pay as they use it.

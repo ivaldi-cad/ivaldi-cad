@@ -72,6 +72,7 @@ a{color:var(--deep)}
 <h1>Ivaldi <em>CAD</em> roadmap</h1>
 <p class="goal" id="goal"></p>
 <div class="scroll"><table id="sums"></table></div>
+<p id="jobs"></p>
 <details class="box" id="lanes"><summary>Next in each lane</summary><div class="in"></div></details>
 <details class="box" id="start"><summary>How to start a step</summary><div class="in"></div></details>
 <details class="box" id="rules"><summary>Rules for every step</summary><div class="in"></div></details>
@@ -119,6 +120,8 @@ const stepHtml = (s) => {
     row("Lane, size", `${esc(s.lane)}, ${esc(s.size)}`) + row("Holds up", after) + row("From", rich(s.from)) + `</dl></details>`;
 };
 document.getElementById("goal").textContent = ABOUT.goal;
+{ const { today, parked, "not needed": no, ...stages } = ABOUT.jobs, all = Object.values(ABOUT.jobs).reduce((a, b) => a + b, 0);
+  document.getElementById("jobs").innerHTML = `<b>Jobs Fusion can do: ${all}.</b> Ivaldi does ${today} today. ${Object.entries(stages).map(([k, n]) => `${esc(k)} adds ${n}`).join(", ")}. ${parked} parked, ${no} not needed. The list is <code>docs/fusion-parity.md</code>.`; }
 document.querySelector("#start .in").innerHTML = ul(ABOUT.start, "ol");
 document.querySelector("#rules .in").innerHTML = ul(ABOUT.rules);
 document.querySelector("#lanes .in").innerHTML = LANES.map((l) => {

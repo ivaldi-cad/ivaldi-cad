@@ -1,4 +1,4 @@
-// Reads the tree in PLAN.md and writes docs/roadmap.html from it, so the two cannot disagree.
+// Reads the tree in PLAN.md and the Fusion jobs in docs/fusion-parity.md, and writes docs/roadmap.html from them, so they cannot disagree.
 // node tools/roadmap.mjs          write the page
 // node tools/roadmap.mjs --check  fail if the page is not what PLAN.md makes
 // node tools/roadmap.mjs --ready  print the ready steps of each lane and what waits for Dave
@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { NO_LIGATURES } from "./fonts.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const PLAN = path.join(ROOT, "PLAN.md"), PAGE = path.join(ROOT, "docs", "roadmap.html");
+const PLAN = path.join(ROOT, "PLAN.md"), JOBS = path.join(ROOT, "docs", "fusion-parity.md"), PAGE = path.join(ROOT, "docs", "roadmap.html");
 export const STATES = ["done", "in progress", "to do", "needs Dave", "parked", "cut"];
 const FIELDS = { State: "state", "When done": "gives", Proof: "proof", Size: "size", "Waits for": "waits", Lane: "lane", Files: "files", Builds: "builds", Checks: "checks", From: "from" };
 
@@ -60,6 +60,20 @@ export function now(step, byNumber) {
   return open.every((w) => w.startsWith("Dave:")) ? "needs Dave" : "waiting";
 }
 
+/** The jobs in docs/fusion-parity.md, counted by the stage of the step that brings each. Throws on a row that names no real step. */
+export function countJobs(text, plan) {
+  const count = { today: 0, ...Object.fromEntries(plan.stages.map((s) => [s.name, 0])), parked: 0, "not needed": 0 };
+  const at = Object.fromEntries(plan.stages.flatMap((s) => s.milestones.flatMap((m) => m.steps.map((t) => [t.n, { ...t, stage: s.name }]))));
+  for (const [, job, where] of text.matchAll(/^\| (.+?) \| .+ \| (.+?) \|$/gm)) {
+    if (job === "Job" || job === "---") continue;
+    if (where === "today") count.today++;
+    else if (/^not needed: \S/.test(where)) count["not needed"]++;
+    else if (!at[where] || at[where].state === "cut") throw new Error(`docs/fusion-parity.md: "${job}" waits for ${where}, which is not a step`);
+    else count[at[where].state === "parked" ? "parked" : at[where].stage]++;
+  }
+  return count;
+}
+
 const pathsOf = (step) => [...(step.files ?? "").matchAll(/`([^`]+)`/g)].map((m) => m[1].replace(/\/$/, ""));
 
 /** Everything wrong with the tree, in words. */
@@ -100,7 +114,7 @@ export function problems(plan) {
 
 /** One step a line, so two pull requests that finish different steps merge without a clash. */
 const json = (v) => JSON.stringify(v).replace(/</g, "\\u003c");
-export function pageOf(plan) {
+export function pageOf(plan, jobs) {
   const rows = [];
   for (const s of plan.stages) {
     rows.push({ stage: s.name, goal: s.goal, gate: s.gate });
@@ -112,7 +126,7 @@ export function pageOf(plan) {
   return fs.readFileSync(path.join(import.meta.dirname, "roadmap-page.html"), "utf8")
     .replace("/*NO_LIGATURES*/", () => NO_LIGATURES)
     .replace("/*NOW*/", () => now.toString())
-    .replace("/*ABOUT*/", () => json({ goal: plan.goal, start: plan.start, rules: plan.rules }))
+    .replace("/*ABOUT*/", () => json({ goal: plan.goal, start: plan.start, rules: plan.rules, jobs }))
     .replace("/*LANES*/", () => plan.lanes.map(json).join(",\n"))
     .replace("/*ROWS*/", () => rows.map(json).join(",\n"));
 }
@@ -120,7 +134,7 @@ export function pageOf(plan) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const plan = readPlan(fs.readFileSync(PLAN, "utf8")), wrong = problems(plan);
   if (wrong.length) { console.error(wrong.join("\n")); process.exit(1); }
-  const steps = stepsOf(plan), by = Object.fromEntries(steps.map((s) => [s.n, s])), page = pageOf(plan);
+  const steps = stepsOf(plan), by = Object.fromEntries(steps.map((s) => [s.n, s])), jobs = countJobs(fs.readFileSync(JOBS, "utf8"), plan), page = pageOf(plan, jobs);
   if (process.argv.includes("--check")) {
     if (fs.readFileSync(PAGE, "utf8") !== page) { console.error("docs/roadmap.html is not what PLAN.md makes. Run: node tools/roadmap.mjs"); process.exit(1); }
   } else if (process.argv.includes("--ready")) {
@@ -133,5 +147,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       for (const m of s.milestones) for (const t of m.steps) { const k = now(t, by); count[k] = (count[k] ?? 0) + 1; }
       console.log(`${s.name}: ${Object.values(count).reduce((a, b) => a + b, 0)} steps, ${Object.entries(count).map(([k, v]) => `${v} ${k}`).join(", ")}`);
     }
+    console.log(`Fusion jobs: ${Object.entries(jobs).map(([k, v]) => `${v} ${k}`).join(", ")}`);
   } else { fs.writeFileSync(PAGE, page); console.log(`docs/roadmap.html: ${steps.length} steps`); }
 }

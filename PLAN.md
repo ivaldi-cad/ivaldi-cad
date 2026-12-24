@@ -202,6 +202,7 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
   - [ ] The page Dave picked, on real answers from the endpoint
   - [ ] The 3D view with turn and zoom, and the size lines
   - [ ] Refusals in plain words with the nearest size that works
+  - [ ] Offer only the sizes Dave set (P1). The endpoint offers every size that can be cut, up to a 288 in headboard (found while building P2)
   - [ ] The small faults seen in the pictures: the Platform bed button touching the headboard in A, two buttons touching in C
 
 #### P5 Send a request
@@ -775,7 +776,7 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 
 #### 2.9f Snapping and placing, in the engine
 
-- **State:** to do
+- **State:** in progress
 - **When done:** The mouse will catch corners, middles and level lines.
 - **Proof:** One test per snap rule and per shape; 2,000 corners in under 5 ms. Part 1 of the page plan.
 - **Size:** medium
@@ -1144,7 +1145,7 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 **Exit gate:**
 
 - [ ] The release bar is met for the first beta, and again for the full one
-- [ ] Every sketch, solid, sheet metal and assembly tool on `docs/fusion-parity.md` is on screen with a test, or listed as left out
+- [ ] Every Beta job in `docs/fusion-parity.md` is on screen with a test
 - [ ] A quote can be made in the program with no cost shown in a browser
 - [ ] An AI connected inside Ivaldi builds, and a second one from another company checks it
 - [ ] On five real kinds of shop part, Ivaldi takes no more clicks and no more minutes than Fusion
@@ -1508,7 +1509,8 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 
 **Exit gate:**
 
-- [ ] Every row of `docs/fusion-parity.md` except surfaces is on screen with a test, or listed as left out
+- [ ] Every Beta job in `docs/fusion-parity.md` is on screen with a test
+- [ ] A person adds a view, a size and a weld mark to a drawing, and they stay when the model changes
 - [ ] A quote matches the shop's own, and no cost reaches a browser
 - [ ] The release bar is met again, by the full beta
 
@@ -1529,7 +1531,7 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 
 - **State:** to do
 - **When done:** You sweep, loft, thread, draft and round any shape.
-- **Proof:** A test per tool with a hand-worked volume: sweep, loft, rib, thread, draft, press pull, split and replace face, fillet and shell on any shape, construction planes, axes and points.
+- **Proof:** A test per tool with a hand-worked volume: sweep, loft, rib, thread, draft, press pull, split and replace face, fillet and shell on any shape, construction planes, axes and points, wood joints.
 - **Size:** large
 - **Waits for:** 6.1
 - **Lane:** Solids
@@ -1577,13 +1579,39 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - **Checks:** Tester
 - **From:** gap found 24 Dec 2026: Dave wants quotes in the beta, and only the price command existed
 
+#### 6.7 Part numbers, what to buy, and versions
+
+- **State:** to do
+- **When done:** You number the parts, list what is bought and made, and see what changed since the last version.
+- **Proof:** Test: a design gives a list of made and bought parts with counts; a second version names every change; an approved version cannot be changed, only followed by a new one. By command too.
+- **Size:** medium
+- **Waits for:** 6.4
+- **Lane:** Solids
+- **Files:** new `packages/core/src/bom.ts`, `packages/server/src/journal.ts`, new `packages/cli/src/version-commands.ts`, new `packages/app/src/next/versions.tsx`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: the simple half of Manage. Lead's pick to put it in the Beta, because a shop needs it before it can leave Fusion
+
+#### 6.8 Drawings you can add to
+
+- **State:** to do
+- **When done:** You add a view, a size, a weld mark or a note to the drawing Ivaldi made.
+- **Proof:** Test per tool: views, sizes, notes, weld, bend and finish marks, tables, balloons, your own title block. What you added stays when the model changes, and anything that lost its edge is named. PDF and DXF out.
+- **Size:** large
+- **Waits for:** 2.8d, 6.2
+- **Lane:** Screen
+- **Files:** `packages/drawings/src`, new `packages/app/src/next/drawing.tsx`, new `packages/cli/src/drawing-commands.ts`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** gap found 24 Dec 2026: Fusion's Drawing work area had no step. Lead's pick for the Beta
+
 #### 6.6 The full beta meets the release bar
 
 - **State:** to do
 - **When done:** The whole toolset is as solid as the first beta.
 - **Proof:** The release bar in milestone 4, checked line by line on that exact version.
 - **Size:** medium
-- **Waits for:** 5.1, 5.2, 5.4, 5.6, 5.7, 5.8, 5.9, L4, AI5, AI6, 6.2, 6.3, 6.4, 6.5, 4.7
+- **Waits for:** 5.1, 5.2, 5.4, 5.6, 5.7, 5.8, 5.9, L4, AI5, AI6, 6.2, 6.3, 6.4, 6.5, 6.7, 6.8, 4.7
 - **Lane:** Proof
 - **Files:** `PROOF.md`
 - **Builds:** Lead
@@ -1597,8 +1625,18 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 **Exit gate:**
 
 - [ ] A person cuts a part on each supported kind of machine from Ivaldi alone
+- [ ] Every Final job in `docs/fusion-parity.md` can be done in Ivaldi, with a test, at one price and with no paid extra
 - [ ] Our bed site quotes and builds a real order with no cost shown in a browser
 - [ ] A second real shop does a job on its own rules without our help
+
+**Notes:**
+
+- Dave, 24 Dec 2026: "I want this all included." Everything Fusion does, and everything it sells as an extension, at one price. The jobs and where each one lands are in `docs/fusion-parity.md`.
+- The goal is every job, not every button. Where one good tool does the work of several, we build one.
+- The order below is the lead's: Dave's list, with scripts and add-ins moved up, because they are small, use the commands we already have, and let a shop fill a gap before we do.
+- Milestones 8 and 9 do not wait for the ones above them, only for what their own steps name.
+- **Outside code:** facts and licences are in `docs/research/final-open-source-2026-12-24.md`. GPL and AGPL code never goes inside Ivaldi. "Beside us" means a separate program the person installs, that we hand a file to. Nothing is added without Dave's yes (decision I).
+- **Cloud:** everything here runs on the person's own computer unless its step says otherwise.
 
 ### Milestone M: Make: from a design to a cut part
 
@@ -1609,6 +1647,7 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - [ ] The same design, cut from Ivaldi alone on a laser and on a router, measures right
 - [ ] A beginner does the first one with the simple way in
 - [ ] Every supported machine has an air cut and a scrap test signed by a person
+- [ ] A curved part is milled and a round one is turned, each measured right by a person
 
 **Notes:**
 
@@ -1618,7 +1657,8 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - GPL code cannot go into a program we sell closed. Nothing is added without Dave's yes.
 - Inches only stays. A machine file that must be in millimetres is converted as it is written.
 - The router (M4) does not wait for photos and the camera (M3). The two can run in either order.
-- Laying parts out on a sheet is built once, in 6.3, and Make uses it.
+- Laying parts out on a sheet is built once, in 6.3. M12 grows it to whole jobs.
+- Order in here: laser, router, then mill, lathe and nesting. Machines Gerarden owns come first.
 - The facts behind these steps are in `docs/research/make-2026-12-24.md`.
 - What today's engine lacks: text, splines, SVG and photos (6.1), engraving lines (all laser output is on one layer), and a place in the rule file for tools, speeds, feeds and power, or for any machine but a laser and a saw. That place is the first job of M1.
 
@@ -1736,11 +1776,81 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - **From:** Dave, 24 Dec 2026
 - **Open question:** Does running a machine live in the same program, or beside it?
 
+#### M8 Your tools, machines and settings, kept
+
+- **State:** to do
+- **When done:** You pick from your own tools and materials, and the operator gets a sheet to work from.
+- **Proof:** A tool, a machine and a favourite setup saved in the shop's rule file, shared with 5.9 and used in a second job. The setup sheet lists stock, zero, tools and time, and matches the machine file.
+- **Size:** medium
+- **Waits for:** M4, 5.9
+- **Lane:** Make
+- **Files:** `packages/make`, `packages/core/src/rules`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+#### M12 Nest a whole job
+
+- **State:** to do
+- **When done:** You lay out every part of a job on sheets and lengths, and use the leftovers.
+- **Proof:** Hand-checked layouts for a mixed job: counts right, grain kept, no overlap, leftovers saved and offered next time. A test compares the waste with a published nesting set.
+- **Size:** large
+- **Waits for:** 6.3, M2
+- **Lane:** Make
+- **Files:** new `packages/make/src/nest.ts`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Do we keep ProNest for our own laser even when this works?
+
+#### M9 Mill a curved shape
+
+- **State:** to do
+- **When done:** You mill a shaped part, roughed, finished and cleaned up, without choosing from twenty patterns.
+- **Proof:** No gouge and no uncut spot above the limit you typed, checked against the model by M5. A person signs an air cut and a scrap part.
+- **Size:** large
+- **Waits for:** M5, 7.1
+- **Lane:** Make
+- **Files:** `packages/make`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** OpenCAMLib (LGPL, kept separate) for the first version, or our own?
+
+#### M10 Turn a part on a lathe
+
+- **State:** to do
+- **When done:** You face, profile, groove, thread and drill a round part.
+- **Proof:** Hand-worked paths per cut. A person signs an air cut and a scrap part, and its diameters measure right.
+- **Size:** large
+- **Waits for:** M5
+- **Lane:** Make
+- **Files:** `packages/make`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Whose lathe do we test on? Gerarden has none on record.
+- **Open question:** The one free lathe engine found (LibLathe) is GPL, so this is our own work.
+
+#### M11 Ivaldi plans the cutting
+
+- **State:** to do
+- **When done:** You press one button and get a whole plan to read before anything is written.
+- **Proof:** On ten known parts the plan cuts every feature, uses only tools you own, and passes M5. It is always shown first; a person says yes.
+- **Size:** large
+- **Waits for:** M8, M9
+- **Lane:** Make
+- **Files:** `packages/make`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Rules first, an AI on top later: is that enough for a first version?
+
 #### M7 Industry
 
 - **State:** to do
 - **When done:** A real shop runs its plasma or fiber table and its big router from Ivaldi.
-- **Proof:** Each control has its own signed test. Plasma and fiber, tool changes, 3D surfacing, common industrial controls. ProNest keeps taking our files meanwhile.
+- **Proof:** Each control has its own signed test. Plasma and fiber, tool changes, common industrial controls. ProNest keeps taking our files meanwhile.
 - **Size:** large
 - **Waits for:** M5, 6.3, Dave: name the machines
 - **Lane:** Make
@@ -1750,20 +1860,20 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - **From:** Dave, 24 Dec 2026
 - **Open question:** Which control first, and who lets us test on theirs?
 
-### Milestone 7: Curved work and our own renders
+### Milestone 7: Curved work
 
-**Goal:** You model curved shapes and make the customer's pictures with nothing else installed.
+**Goal:** You model any curved shape, and it can still be built.
 
 **Exit gate:**
 
 - [ ] A curved part goes to STEP and opens in another program
-- [ ] Dave picks our renders, with Blender gone
+- [ ] A sculpted shape becomes a solid that is counted, weighed and checked
 
 #### 7.1 Surface tools
 
 - **State:** to do
 - **When done:** You patch, loft, trim and thicken curved shapes.
-- **Proof:** A test per tool; STEP opens in another program. Patch, loft, trim, stitch, thicken, free-form, curvature checks, insert a mesh or decal.
+- **Proof:** A test per tool; STEP opens in another program. Patch, ruled, loft, trim, extend, stitch, thicken, fill, draw on a curved face.
 - **Size:** large
 - **Waits for:** 6.2
 - **Lane:** Solids
@@ -1772,6 +1882,47 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - **Checks:** Tester
 - **From:** Dave's roadmap, 23 Dec 2026
 - **Open question:** Which of these does our furniture really need first?
+
+#### 7.3 Free forms
+
+- **State:** to do
+- **When done:** You push and pull a soft shape until it looks right, then make it solid.
+- **Proof:** A test per tool, and one sculpted headboard turned into a solid with a hand-checked volume. Symmetry holds while you pull.
+- **Size:** large
+- **Waits for:** 7.1
+- **Lane:** Solids
+- **Files:** new `packages/brep/src/form.ts`, new `packages/app/src/next/form.tsx`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** OpenSubdiv does the smoothing. Turning its shape into an exact solid is the hard part: how close is close enough?
+
+#### 7.4 Is it smooth, and can it be made?
+
+- **State:** to do
+- **When done:** You see bumps in a curve, and the places a tool or a mould cannot reach.
+- **Proof:** Known shapes give the known answer: a sphere, a cone, a wall with 2 degrees of taper, an inside corner of 1/8 in.
+- **Size:** small
+- **Waits for:** 7.1
+- **Lane:** Solids
+- **Files:** new `packages/brep/src/curvature.ts`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+### Milestone 10: Render and animation
+
+**Goal:** You make the pictures and the assembly video a customer or a builder needs, with nothing else installed.
+
+**Exit gate:**
+
+- [ ] Dave picks our photo over the one we make today, with Blender gone
+- [ ] A person builds a piece from our exploded drawing or video alone
+
+**Notes:**
+
+- **Builds on:** Cycles, the renderer inside Blender (Apache 2.0, so it can go inside), and MaterialX for looks (Apache 2.0). Video: the encoder in our own window if it is good enough; FFmpeg only as a separate library in its LGPL form.
+- **Where it runs:** all on the person's computer. Only 10.4 sends a picture out, to the AI the person connected, and only when they press the button.
 
 #### 7.2 Our own photo renderer
 
@@ -1786,6 +1937,614 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - **Checks:** Tester
 - **From:** Dave's roadmap, 23 Dec 2026
 - **Open question:** Is a slower, better picture worth more than a quick one?
+
+#### 10.1 Looks, lights and scenes
+
+- **State:** to do
+- **When done:** You pick the finish, the light and the room, and see it in the 3D view.
+- **Proof:** Each finish in the shop's list looks the same in the 3D view and the photo, side by side. A sticker or logo sits where you put it and survives a change.
+- **Size:** medium
+- **Waits for:** 7.2
+- **Lane:** Engine
+- **Files:** `packages/render`, new `packages/app/src/next/scene.tsx`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+#### 10.2 Exploded views
+
+- **State:** to do
+- **When done:** You pull the parts apart in the order they go together, and it lands on the drawing with numbers.
+- **Proof:** Browser test: explode, set the order, put it on a drawing with balloons that match the parts list, change a size, and it still matches. Today Explode only plays on screen.
+- **Size:** medium
+- **Waits for:** 6.7, 6.8
+- **Lane:** Screen
+- **Files:** `packages/app/src/explode.ts`, `packages/drawings/src`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+#### 10.3 Assembly video
+
+- **State:** to do
+- **When done:** You make a short video that shows how it goes together.
+- **Proof:** The same steps give the same frames twice. It opens on Windows, a phone and a browser. A person who has not seen the piece builds it from the video.
+- **Size:** medium
+- **Waits for:** 10.1, 10.2
+- **Lane:** Engine
+- **Files:** new `packages/render/src/film.ts`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Which video format? The common one (H.264) may carry patent fees, the free ones do not play everywhere.
+
+#### 10.4 The piece in the customer's room
+
+- **State:** to do
+- **When done:** You put the piece in a photo of a room with your own AI.
+- **Proof:** It goes through the AI connection from AI5. It says what it will send first, it sends no name or price, and the picture is marked as made by AI and never used for sizes.
+- **Size:** small
+- **Waits for:** AI5, 10.1
+- **Lane:** Commands
+- **Files:** `packages/app/src/next/ai.tsx`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Which of the connected AIs can make pictures on the person's own plan?
+
+### Milestone 11: Manage
+
+**Goal:** Everyone in the shop works from the right version, and a change is agreed before it is built.
+
+**Exit gate:**
+
+- [ ] A part cannot reach the floor from a version nobody released
+- [ ] Two people cannot approve different versions of one change
+
+**Notes:**
+
+- The simple half is in the Beta: part numbers, what to buy, and versions (6.7).
+- **Builds on:** our own journal and drawings. No outside code needed.
+- **Where it runs:** a shared or synced folder is enough for one shop (5.9). The phone and web views need the hosted service (8.4).
+
+#### 11.1 Changes that need a yes
+
+- **State:** to do
+- **When done:** You ask for a change, the right people say yes, and only then does it reach the floor.
+- **Proof:** Test: a change with one no is not released; every yes keeps who, when and why; the old version stays readable.
+- **Size:** medium
+- **Waits for:** 6.7, 5.9
+- **Lane:** Engine
+- **Files:** `packages/server/src/journal.ts`, new `packages/app/src/next/changes.tsx`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Who says yes in a two person shop? It must be able to be one person.
+
+#### 11.2 Tasks and one board
+
+- **State:** to do
+- **When done:** You hand a job to someone and see where everything stands.
+- **Proof:** Browser test: hand out, finish and reopen a task from the desktop and from a phone.
+- **Size:** medium
+- **Waits for:** 11.1, 8.4
+- **Lane:** Web
+- **Files:** `packages/server`, new `packages/app/src/next/board.tsx`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Many shops have this in another program. Do we build it, or connect to theirs?
+
+#### 11.3 Bolts and supplier parts from a list
+
+- **State:** to do
+- **When done:** You pick a bolt or a hinge, and it is counted and long enough.
+- **Proof:** Sizes checked against the published inch standard. A bolt that is too short or too long is named. Works with no internet for the built in list. Finds a part you already have by its shape.
+- **Size:** medium
+- **Waits for:** 2.4, 6.4, 6.7
+- **Lane:** Solids
+- **Files:** new `packages/core/src/fasteners.ts`, `packages/core/src/catalogue.ts`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** May we show a supplier's own catalogue inside Ivaldi? Their terms decide, and Dave says yes first.
+
+#### 11.4 One piece in many sizes
+
+- **State:** to do
+- **When done:** You keep a table of sizes for one piece, and it refuses a size that cannot be built.
+- **Proof:** Test: ten rows build, check and list; a row that breaks a rule is refused in plain words; the drawing carries the table.
+- **Size:** medium
+- **Waits for:** 6.7, 6.8
+- **Lane:** Solids
+- **Files:** new `packages/core/src/configs.ts`, new `packages/app/src/next/configs.tsx`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+### Milestone 12: Simulation
+
+**Goal:** You see how a piece bends and where it is weakest, before you build it.
+
+**Exit gate:**
+
+- [ ] Every kind of study matches its published, hand solved cases, by test
+- [ ] No screen, file, command or AI answer ever says a design is safe, by test
+- [ ] A person who is not an engineer reads the answer and its limits back correctly
+
+**Notes:**
+
+- **A wrong answer can hurt someone, so it gets the same care as machines.** Every answer shows the load typed, the material and where its numbers come from, what was left out, and how sure the answer is.
+- It never says safe, approved or will hold. It says how far it bends and how that stress compares with the material's published limit. A person decides.
+- Unknown material, load or joint means no answer, never a guess. An answer that has not settled is shown as not settled, with no number to trust.
+- It never stands in for an engineer. Anything over people's heads, a child's bed, or a building part says so on the page.
+- **Builds on:** MFEM (BSD) to solve, and Netgen (LGPL, kept separate) or fTetWild (MPL) to cut the part into small pieces. CalculiX, Elmer and Gmsh are GPL: never inside. We may run CalculiX in our own tests to compare answers, and never ship it.
+- **Where it runs:** all on the person's computer. Fusion runs its own in the cloud and charges tokens for most kinds of study.
+
+#### 9.9 Will this shelf or bed hold
+
+- **State:** to do
+- **When done:** You type a load on a shelf or a bed and see how far it bends and where it is worst.
+- **Proof:** Within 2 percent of hand solved cases: a loaded beam, a plate held on its edges, a plate with a hole, and two of the published NAFEMS tests. Thin sheet and tube included. The page shows the limits. The Senior Developer checks the cases, not only the code.
+- **Size:** large
+- **Waits for:** 6.4
+- **Lane:** Simulation
+- **Files:** new `packages/sim`
+- **Builds:** Worker
+- **Checks:** Senior Developer, then Tester
+- **From:** Dave's roadmap, 23 Dec 2026; brought back from parked by Dave, 24 Dec 2026
+- **Open question:** Whose published numbers for steel, wood and plywood? Wood varies most, so its answer may need a wide range.
+
+#### 12.1 Bolts, welds and two versions side by side
+
+- **State:** to do
+- **When done:** You test a joint, and see if the new version is better than the old one.
+- **Proof:** Published bolt group and weld cases, hand solved. A joint you did not describe is refused, not assumed. Two versions show at the same scale.
+- **Size:** large
+- **Waits for:** 9.9
+- **Lane:** Simulation
+- **Files:** `packages/sim`
+- **Builds:** Worker
+- **Checks:** Senior Developer, then Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** How is a weld described by a person who welds, not one who calculates?
+
+#### 12.2 Buckling, shaking and heat
+
+- **State:** to do
+- **When done:** You see when a leg folds, if a table shakes, and what heat does.
+- **Proof:** Published cases: a column that folds, a beam that rings, a bar heated at one end.
+- **Size:** medium
+- **Waits for:** 9.9
+- **Lane:** Simulation
+- **Files:** `packages/sim`
+- **Builds:** Worker
+- **Checks:** Senior Developer, then Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+#### 12.3 Drops, hits and bending for good
+
+- **State:** to do
+- **When done:** You see what a drop or a heavy bend leaves behind.
+- **Proof:** Published impact and yield cases. It says plainly that these are rougher than 9.9.
+- **Size:** large
+- **Waits for:** 12.1
+- **Lane:** Simulation
+- **Files:** `packages/sim`
+- **Builds:** Worker
+- **Checks:** Senior Developer, then Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Is an ordinary shop computer fast enough? If not, this is the first that may need a server, and its cost goes to Dave.
+
+### Milestone 13: Mesh and 3D printing
+
+**Goal:** You bring in a scan, fix it, make it a real part, or print it.
+
+**Exit gate:**
+
+- [ ] A broken scan becomes a closed part with a known volume
+- [ ] A part prints right the first time on a printer we name
+
+**Notes:**
+
+- **Builds on:** Manifold (Apache 2.0) for clean cuts and joins, lib3mf (BSD) for print files, QuadriFlow (BSD) and Geogram (BSD) for reshaping, OpenVDB (Apache 2.0) for lattices. MeshLab, and parts of CGAL and libigl, are GPL: not used.
+- **Slicing:** PrusaSlicer, OrcaSlicer and Cura are AGPL. They stay beside us: we hand them a 3MF file. For our own, Kiri:Moto (MIT) slices plastic.
+- **Where it runs:** all on the person's computer.
+
+#### 13.1 Repair and edit a mesh
+
+- **State:** to do
+- **When done:** You open a scan or an STL, close its holes and cut it to size.
+- **Proof:** Broken test files come out closed with a known volume. Units are asked when the file does not say.
+- **Size:** large
+- **Waits for:** 6.2
+- **Lane:** Solids
+- **Files:** new `packages/mesh`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+#### 13.2 Print a part in plastic
+
+- **State:** to do
+- **When done:** You place it, add supports, and print.
+- **Proof:** The 3MF opens in three slicers with the right size in inches. Our own sliced file prints a part a person measures.
+- **Size:** large
+- **Waits for:** 13.1, M1
+- **Lane:** Make
+- **Files:** `packages/mesh`, `packages/make`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Do we need our own slicer at all, when the free ones are very good and work from our file?
+
+#### 13.3 Turn a mesh into a real part
+
+- **State:** to do
+- **When done:** A scan or a dead STEP becomes steps you can change.
+- **Proof:** Test shapes come back as flats, holes and bends within 0.005 in, and what could not be read is named.
+- **Size:** large
+- **Waits for:** 13.1, 7.3
+- **Lane:** Solids
+- **Files:** `packages/mesh`, `packages/brep/src`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** How much can be found by rule, and where does an AI help?
+
+#### 13.4 Lattices and textures
+
+- **State:** to do
+- **When done:** You fill a part with a lattice or give a face a grip.
+- **Proof:** A known lattice weighs what the sum says. The file stays small enough to open.
+- **Size:** medium
+- **Waits for:** 13.1
+- **Lane:** Solids
+- **Files:** `packages/mesh`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+### Milestone 14: Inspection and probing
+
+**Goal:** You prove the part matches the drawing, by hand or on the machine.
+
+**Exit gate:**
+
+- [ ] A person measures a part from our sheet, and a bad one is caught
+- [ ] A probe never moves by a bot, and a missed touch stops the job
+
+**Notes:**
+
+- The safety gate in milestone M covers probing: a probe moves a real machine.
+- **Builds on:** our own work, small_gicp (MIT) to line a measured part up with its model, and the open QIF format for results (Boost licence).
+- **Where it runs:** all on the person's computer.
+
+#### 14.1 Tolerances, and an inspection sheet
+
+- **State:** to do
+- **When done:** You put the size that matters on the part, and get a sheet to fill in at the bench.
+- **Proof:** Test: each tolerance shows on the part, the drawing and the sheet. A typed size outside it turns red.
+- **Size:** medium
+- **Waits for:** 6.8
+- **Lane:** Solids
+- **Files:** new `packages/core/src/tolerance.ts`, new `packages/app/src/next/inspect.tsx`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+#### 14.2 Find the part with a probe
+
+- **State:** to do
+- **When done:** The machine finds the corner, and your cuts land where they should.
+- **Proof:** On a stand-in first: a touch that never comes, one that comes early and a loose wire each stop safely. Then a person signs a real one.
+- **Size:** medium
+- **Waits for:** M6
+- **Lane:** Make
+- **Files:** `packages/make`, `packages/machine`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+#### 14.3 Measure it on the machine, and cut to where it sits
+
+- **State:** to do
+- **When done:** You check the part before you unclamp it, and correct for a crooked one.
+- **Proof:** A part set down crooked on purpose is measured, corrected and cut right, signed by a person. The report matches a hand check.
+- **Size:** large
+- **Waits for:** 14.1, 14.2, M9
+- **Lane:** Make
+- **Files:** `packages/make`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+#### 14.4 Use a measuring machine
+
+- **State:** to do
+- **When done:** You send the plan to a measuring machine and read its results.
+- **Proof:** A published QIF sample goes out and back with nothing lost.
+- **Size:** medium
+- **Waits for:** 14.3, Dave: whose machine
+- **Lane:** Make
+- **Files:** `packages/make`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Does anyone we would sell to in the first years own one?
+
+### Milestone 19: Scripts and add-ins
+
+**Goal:** Anyone can teach Ivaldi a new trick, and share it.
+
+**Exit gate:**
+
+- [ ] A person who did not build Ivaldi writes an add-in from our guide alone
+- [ ] A bad add-in cannot read your files or reach the internet unless you said it may
+
+**Notes:**
+
+- Moved up from the end of Dave's list: the commands are most of it already.
+- **Builds on:** our own commands and AI connector, and QuickJS (MIT) to run a script shut in a box.
+- **Where it runs:** all on the person's computer. A place to share add-ins needs the hosted service (8.4).
+
+#### 19.1 Scripts
+
+- **State:** to do
+- **When done:** You record what you did, change it, and run it again.
+- **Proof:** Test: a recorded job replays on another design with the same result as by hand. A script cannot open a file or the network without a yes.
+- **Size:** medium
+- **Waits for:** 6.6, 2.12
+- **Lane:** Commands
+- **Files:** new `packages/scripts`
+- **Builds:** Worker
+- **Checks:** Security Auditor, then Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+#### 19.2 Add-ins on screen
+
+- **State:** to do
+- **When done:** You add a button someone else made.
+- **Proof:** An add-in puts a tool on screen, is turned off in one step, and a broken one never stops Ivaldi opening.
+- **Size:** medium
+- **Waits for:** 19.1
+- **Lane:** Commands
+- **Files:** `packages/scripts`, new `packages/app/src/next/addins.tsx`
+- **Builds:** Worker
+- **Checks:** Security Auditor, then Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Who checks an add-in before others can get it?
+
+#### 19.3 Automate without code
+
+- **State:** to do
+- **When done:** You join steps together with lines and run them as one.
+- **Proof:** A person who does not code builds a ten step job from the guide. It runs the same as the script.
+- **Size:** medium
+- **Waits for:** 19.1
+- **Lane:** Commands
+- **Files:** `packages/scripts`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Is a picture of joined boxes better than asking your AI to write the script?
+
+#### 19.4 Open a circuit board file
+
+- **State:** parked
+- **When done:** You see a board and fit a box around it.
+- **Proof:** Parked 24 Dec 2026: electronics is not planned. Dave did not name it; it is here for him to overrule. If he does, a board file opens and shows, no more.
+- **Size:** small
+- **Waits for:** 6.4
+- **Lane:** Commands
+- **Files:** named when it starts
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** in Fusion, not named by Dave, 24 Dec 2026
+
+### Milestone 15: Generative design
+
+**Goal:** You say what a part must carry, and pick from shapes your own machines can make.
+
+**Exit gate:**
+
+- [ ] Every shape offered passes the same checks as one drawn by hand
+- [ ] Every shape offered can be made on a machine in the shop's own list
+
+**Notes:**
+
+- It stands on Simulation: a shape is only as good as the test behind it, and the same warnings show.
+- **Builds on:** MFEM (BSD), with ideas from pyMOTO and TopOpt.jl (both MIT).
+- **Where it runs:** on the person's computer, slowly. Many shapes at once is the one job here that a server would make much better: Dave decides, with the cost first (decision E).
+
+#### 15.1 Take away what is not needed
+
+- **State:** to do
+- **When done:** You mark what must stay and what it carries, and the rest thins out.
+- **Proof:** Matches published shape cases, such as the loaded bracket and the bridge. The result still passes 9.9.
+- **Size:** large
+- **Waits for:** 9.9, 13.1
+- **Lane:** Simulation
+- **Files:** `packages/sim`
+- **Builds:** Worker
+- **Checks:** Senior Developer, then Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+#### 15.2 Several shapes to choose from
+
+- **State:** to do
+- **When done:** You compare a laser cut, a routed and a printed answer, and edit the one you like.
+- **Proof:** Each shape keeps to its machine's rules, by test: flat sheet, tool reach, no closed pocket. The pick opens as steps you can change.
+- **Size:** large
+- **Waits for:** 15.1, 13.3, M9
+- **Lane:** Simulation
+- **Files:** `packages/sim`, new `packages/app/src/next/choices.tsx`
+- **Builds:** Worker
+- **Checks:** Senior Developer, then Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** On the person's computer overnight, or on a server in an hour?
+
+#### 15.3 Paths for air and fluid
+
+- **State:** to do
+- **When done:** You shape a duct or a channel, and see how it flows.
+- **Proof:** Published flow cases in a pipe and round a corner.
+- **Size:** large
+- **Waits for:** 15.1
+- **Lane:** Simulation
+- **Files:** `packages/sim`
+- **Builds:** Worker
+- **Checks:** Senior Developer, then Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** SU2 (LGPL, kept separate) is the only fit found. OpenFOAM is GPL. Does anyone we sell to need this?
+
+### Milestone 16: Plastic parts
+
+**Goal:** You design a plastic part that snaps shut and comes out of its mould.
+
+**Exit gate:**
+
+- [ ] A printed snap lid opens and closes fifty times
+
+**Notes:**
+
+- **Builds on:** our own solids. **Where it runs:** on the person's computer.
+
+#### 16.1 Snaps, bosses, lips and rests
+
+- **State:** to do
+- **When done:** You add a snap or a screw post, and it follows the plastic's own rules.
+- **Proof:** A test per tool with a hand-worked volume. Wall too thin, or no taper, is named in plain words.
+- **Size:** medium
+- **Waits for:** 6.2, 7.4
+- **Lane:** Solids
+- **Files:** new `packages/brep/src/plastic.ts`, `packages/core/src/rules`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+#### 16.2 See the mould fill
+
+- **State:** to do
+- **When done:** You see where plastic stops short or leaves a mark.
+- **Proof:** Published filling cases. It says it is a guide, not a promise.
+- **Size:** large
+- **Waits for:** 16.1, 12.2
+- **Lane:** Simulation
+- **Files:** `packages/sim`
+- **Builds:** Worker
+- **Checks:** Senior Developer, then Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** No free engine we can ship was found: OpenFOAM is GPL. Our own, or beside us, or say no?
+
+### Milestone 17: Multi axis milling
+
+**Goal:** You mill every side of a part in one clamping.
+
+**Exit gate:**
+
+- [ ] A part milled on four and on five axes measures right, signed by a person
+
+**Notes:**
+
+- The safety gate in milestone M applies, and more: here the machine can hit itself.
+- **Builds on:** our own work on M9. No free engine for this was found that we may ship.
+- **Where it runs:** on the person's computer.
+
+#### 17.1 Turn the part, then cut
+
+- **State:** to do
+- **When done:** You mill each side, or wrap a cut round a post.
+- **Proof:** M5 shows the whole machine and stops on a planted crash of each kind. A person signs an air cut and a scrap part.
+- **Size:** large
+- **Waits for:** M9
+- **Lane:** Make
+- **Files:** `packages/make`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Whose four axis machine do we test on?
+
+#### 17.2 Five axes at once
+
+- **State:** to do
+- **When done:** You finish a deep curved part with a short tool.
+- **Proof:** As 17.1, on a five axis machine, with the head and table in the picture.
+- **Size:** large
+- **Waits for:** 17.1
+- **Lane:** Make
+- **Files:** `packages/make`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Whose machine, and would its maker help?
+
+#### 17.3 Lathes with two spindles
+
+- **State:** to do
+- **When done:** A part passes from one spindle to the other by itself.
+- **Proof:** As 17.1, on a lathe that hands over. Both spindles must be shown to hold before one lets go.
+- **Size:** medium
+- **Waits for:** M10, 17.1
+- **Lane:** Make
+- **Files:** `packages/make`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+### Milestone 18: Metal printing
+
+**Goal:** You prepare a metal print that comes out the size you drew.
+
+**Exit gate:**
+
+- [ ] A metal part printed by a service from our file measures right
+
+**Notes:**
+
+- **Builds on:** PySLM (LGPL, kept separate) for paths, MFEM (BSD) for warping. Most makers keep their file format closed.
+- **Where it runs:** on the person's computer; warping may need a server, and that waits for Dave.
+
+#### 18.1 Hold it and build it
+
+- **State:** to do
+- **When done:** You turn the part the best way up, add supports and get a build file.
+- **Proof:** Volume, supports and height match a hand-worked part. A print service accepts the file.
+- **Size:** large
+- **Waits for:** 13.2
+- **Lane:** Make
+- **Files:** `packages/make`, `packages/mesh`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Which maker's format first, and will they give it to us?
+
+#### 18.2 See it warp, and correct it
+
+- **State:** to do
+- **When done:** You see how the heat will bend it, and get a shape that bends back right.
+- **Proof:** Published warping cases, then one printed part measured by a person.
+- **Size:** large
+- **Waits for:** 18.1, 12.2
+- **Lane:** Simulation
+- **Files:** `packages/sim`
+- **Builds:** Worker
+- **Checks:** Senior Developer, then Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+
+#### 18.3 Build up with a moving head
+
+- **State:** to do
+- **When done:** You add metal to a part on a machine that moves in every direction.
+- **Proof:** As 17.2, on a machine that adds metal.
+- **Size:** large
+- **Waits for:** 18.1, 17.2
+- **Lane:** Make
+- **Files:** `packages/make`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Dave, 24 Dec 2026: everything Fusion does, one price
+- **Open question:** Is anyone asking? This is the last step in the tree for a reason.
 
 ### Milestone 8: Every screen and our websites
 
@@ -2050,19 +2809,6 @@ Only the lead edits `DECISIONS.md` and the shape of this file. `tools/test-weigh
 - **Checks:** Tester
 - **From:** Dave's idea, 24 Dec 2026
 
-#### 9.9 Stress checks
-
-- **State:** parked
-- **When done:** You see whether a shelf will hold.
-- **Proof:** Parked 24 Dec 2026: no goal here needs it yet. It comes back when a customer job does.
-- **Size:** large
-- **Waits for:** 6.4
-- **Lane:** Solids
-- **Files:** named when it starts
-- **Builds:** Worker
-- **Checks:** Tester
-- **From:** Dave's roadmap, 23 Dec 2026
-
 #### 9.10 Mac edition
 
 - **State:** parked
@@ -2085,7 +2831,9 @@ Background for the tree above. Nothing here sets the order.
 - **House strengths:** furniture templates, live rule checks in plain words, and drawings, cut lists, laser files, STEP, GLB, renders and quotes straight from the model.
 - **Ready for others:** accounts, private designs, help, and each shop's own rule set.
 
-**Left out on purpose:** plastic part tools, electronics, animation, generative design, and copying Autodesk's icons or artwork (its workflow and layout are followed). Mac, stress checks and our own trained AI model are parked, with the reason, in the tree (9.10, 9.9, AI9).
+- **Everything Fusion does, at one price:** make, render, animate, manage, simulate, mesh, print, inspect, generative design, plastic, multi axis, metal printing, and scripts. No paid extras (Dave, 24 Dec 2026). The jobs are in `docs/fusion-parity.md`.
+
+**Left out on purpose:** copying Autodesk's names, icons or artwork (its workflow and layout are followed), and the few jobs marked not needed in `docs/fusion-parity.md`, each with its reason. Electronics, Mac and our own trained AI model are parked, with the reason, in the tree (19.4, 9.10, AI9).
 
 ## The four products
 
@@ -2094,7 +2842,7 @@ Background for the tree above. Nothing here sets the order.
 Installs on the computer, works offline, and is better than Fusion and SolidWorks for furniture and sheet metal. It follows Fusion's workflow and layout as closely as is useful, and is ours: sketch on a face, size it, extrude, edit from the timeline. The look, icons and names are ours.
 
 - **Works today:** templates, plates, members, locks and sizes, the timeline, extrude, revolve and hole, house checks, drawings, laser files, STEP and renders, from the double-click launcher.
-- **Finish line:** every tool on `docs/fusion-parity.md` is on screen with a test, and on five real kinds of shop part Ivaldi takes no more clicks and no more minutes than Fusion to finished shop files (step 4.5).
+- **Finish line:** every job on `docs/fusion-parity.md` can be done, with a test, and on five real kinds of shop part Ivaldi takes no more clicks and no more minutes than Fusion to finished shop files (step 4.5).
 
 ### Browser: the light version
 
@@ -2146,7 +2894,9 @@ The last private golden sweep (15 Dec) had no confirmed golden miss, but two end
 | The new screen drops something that works today | S4 works from a written list, and the old screen stays until S5 |
 | Work drifts back to an old plan or the old screen | This page is the only order of work; old plans are in `docs/history/` and say so |
 | A cutting machine hurts someone or starts a fire | The safety gate in milestone M: no bot moves a machine, no guess, a signed scrap test per driver |
-| Milestones 6 to 9 and Make are much larger than the first beta | Each ships on its own; the first beta does not wait for them |
+| The Final is many times larger than the first beta, and could pull work off it | Nothing in the Final starts before the Beta is done, except what the tree says can. Each milestone ships on its own |
+| A stress answer is trusted when it should not be, and someone is hurt | Milestone 12: published cases by test, limits always shown, never the word safe, no answer on an unknown |
+| GPL code gets into the product we sell | The licence page names what may go inside. The third party list is checked in 4.3 and again before any sale |
 
 ## Decisions
 
@@ -2159,7 +2909,7 @@ A, B and D are settled (23 Dec 2026, `DECISIONS.md`). Only C, E, F, G, H and I w
 | C | The first beta sign-off | Sign one set per type, or name what is wrong | Sign after step 4.3 | Nothing is released |
 | D | How we build hatches, locks and shelving, and which platform bed drawing to follow | Send a house example of each, or I draft each for a yes or no | **Settled: I draft each** | Dave says yes or no later; the work does not wait |
 | E | Host, sign-in service, payment company, real rates and how long old requests are kept | Render (already used by our other projects), or another host | Render; I bring the cost first, when the pilot works end to end (P6) | Nobody is signed up with, nothing is hosted and no money is spent |
-| I | Test machines for Make, and any outside code or cost in it | The list from the research page (M0), smallest first | Comes with the list and prices, when the beta is done | Nothing is bought, and M1 waits |
-| F | Price, trademark, signing certificate, first outside shop | Decide now, or near launch | Near launch | Waits for milestone 9 |
+| I | Test machines, and any outside code or cost in the Final | The list from the research page (M0), smallest first | Comes with the list and prices, when the beta is done | Nothing is bought, and M1 waits |
+| F | Price, trademark, signing certificate, first outside shop, and whether we sell before the whole Final is built | Decide now, or near launch. Sell once Make, renders and versions work, with the rest arriving at no extra charge; or wait for all of it | Near launch, and sell early: one price, later parts included | Waits for milestone 9 |
 | G | Which new screen | One of three clickable pages (S1) | Comes with the pictures | Nothing of the new screen is built; the engine and headless steps go on |
 | H | AI inside Ivaldi: which companies, and any paid key | Antigravity first, and the others as their companies answer (`docs/ai-company-terms.md`); or all wait; or none | Each person's own program and plan; we pay for none. OpenRouter (one sign-in, many models, paid by use) is weighed later, not built | The panel is not connected to anything; every AI still works from its own app (AI1) |
