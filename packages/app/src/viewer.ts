@@ -641,13 +641,13 @@ export class Viewer {
   }
 
   /**
-   * Pull the piece apart: 0 together, 1 every part laid out, in stages (explode.ts). The camera keeps its angle and
+   * Pull the piece apart: 0 together, 1 every assembly out, in stages (explode.ts). The camera keeps its angle and
    * pulls back as the piece grows, so the whole of it stays in view; together again, it is exactly where it was.
    */
   explode(f: number): void {
     if (!this.plan) return;
     const before = this.spread(this.apart);
-    for (const m of this.meshes.values()) m.position.set(...explodeAt(this.plan.moves.get(m.userData.id) ?? [], f));
+    for (const m of this.meshes.values()) m.position.set(...explodeAt(this.plan.moves.get(m.userData.id), f));
     this.apart = f;
     this.shownStamp++;
     // Pulled apart, parts drop below the floor: the floor steps aside.
@@ -665,13 +665,16 @@ export class Viewer {
     this.el.dataset.explode = f.toFixed(3); // for the tests
   }
 
+  /** How long the whole explode takes at its one speed, in milliseconds. */
+  get explodeMs(): number { return this.plan?.ms ?? 0; }
+
   /** The middle and size of the piece at an explode value (its parts' boxes, moved). */
   private spread(f: number): { c: THREE.Vector3; r: number } {
     if (f === 0 || !this.plan) return { c: this.c0.clone(), r: this.r0 };
     const b = new THREE.Box3(), t = new THREE.Box3();
     for (const m of this.meshes.values()) {
       const g = m.geometry.boundingBox!;
-      b.union(t.copy(g).translate(new THREE.Vector3(...explodeAt(this.plan.moves.get(m.userData.id) ?? [], f))));
+      b.union(t.copy(g).translate(new THREE.Vector3(...explodeAt(this.plan.moves.get(m.userData.id), f))));
     }
     return { c: b.getCenter(new THREE.Vector3()), r: Math.max(this.r0, b.getSize(new THREE.Vector3()).length() / 2) };
   }

@@ -812,7 +812,8 @@ export function useApp() {
   function play() {
     if (playRef.current) return stopPlay();
     const from = apartRef.current, to = from >= 0.5 ? 0 : 1;
-    const dur = 250 + 3200 * Math.abs(to - from), t0 = performance.now();
+    // As long as the distance takes at the one speed, and never so short that it pops.
+    const dur = Math.max(250, (viewer.current?.explodeMs ?? 0) * Math.abs(to - from)), t0 = performance.now();
     const step = (now: number) => {
       const k = Math.min(1, (now - t0) / dur);
       // The ref is written here and at the slider, never from an effect: an effect runs after the paint, or at the
