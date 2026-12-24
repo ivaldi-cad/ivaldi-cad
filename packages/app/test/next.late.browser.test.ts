@@ -17,17 +17,17 @@ const type = async (p: Page, box: string, text: string) => { await size(p, box).
 const undo = (p: Page) => pane(p, "panel").getByRole("button", { name: "Undo changes" }).click(); // Open and save stays open from the file
 
 /** Holds back the next answer that `match` is about; `late` lets it come, and waits until the page has had it. */
-async function hold(p: Page, where: string, match = /./, answer?: object) {
+async function hold(p: Page, where: string, match = /^/, answer?: object) {
   let go = () => {}, met = () => {}, once = true;
-  const held = new Promise<void>((r) => { met = r; }), free = new Promise<void>((r) => { go = r; });
-  await p.route(`**${where}`, async (r) => {
+  const held = new Promise<void>((r, no) => { met = r; setTimeout(() => no(new Error(`${where} was not asked`)), 10_000).unref(); }), free = new Promise<void>((r) => { go = r; setTimeout(r, 30_000).unref(); }); // a test that stops half way lets it go too
+  await p.route((u) => u.pathname === where, async (r) => {
     if (!once || !match.test(r.request().postData() ?? "")) return r.fallback();
     once = false;
     const a = answer ? { status: 400, json: answer } : { response: await r.fetch() };
     met(); await free;
     await r.fulfill(a).catch(() => {});
   });
-  return { held, late: async () => { const came = p.waitForEvent("requestfinished", (r) => r.url().endsWith(where) && match.test(r.postData() ?? "")); go(); await came; await p.waitForTimeout(300); await frames(p); } };
+  return { held, late: async () => { const came = p.waitForEvent("requestfinished", (r) => new URL(r.url()).pathname === where && match.test(r.postData() ?? "")); go(); await came; await p.waitForTimeout(300); await frames(p); } };
 }
 
 test("a late answer to Fix sizes changes nothing once another size was typed", async () => {
@@ -128,7 +128,7 @@ test("a late refusal of the shop files is not said over work that came back sinc
   await p.getByRole("button", { name: "Bring them back" }).waitFor();
   await use(p, "job");
   const make = p.getByRole("button", { name: "Make the shop files" }).first();
-  const old = await hold(p, "/api/shop", /./, { ok: false, refusal: refused });
+  const old = await hold(p, "/api/shop", /^/, { ok: false, refusal: refused });
   await make.click();
   await old.held;
   await p.getByRole("button", { name: "Bring them back" }).click();
@@ -172,5 +172,47 @@ test("the same size typed again asks nothing: Keep it stays on, and Enter keeps"
   assert.equal(await word(p), "Cuts Slab, right through.");
   await p.keyboard.press("Enter");
   await done(p, 6);
+  await who.close();
+});
+
+for (const screen of ["new", "old"]) test(`a new design opens when its names are free, and not once it was let go of or named anew while the server was asked, in the ${screen} screen`, async () => {
+  const who = await person(), p = await open(who, `?screen=${screen}`), asks = "/api/versions", isNew = screen === "new";
+  const title = () => p.evaluate((isNew) => (isNew ? document.querySelector(".doc b")!.textContent : document.querySelector<HTMLSelectElement>('select[aria-label="Design"]')!.selectedOptions[0]!.textContent)!, isNew);
+  const form = p.getByRole("form", { name: /^New design/ });
+  const start = async (item: string) => {
+    if (isNew) await p.keyboard.press("Control+n"); else await p.locator("[data-new-scratch]").first().click();
+    for (const [k, v] of [["Customer", "Shop Stock"], ["Job", "Late form"], ["Item", item]]) await form.getByLabel(k!, { exact: true }).fill(v!);
+    const a = await hold(p, asks);
+    await form.getByRole("button", { name: "Start drawing" }).click();
+    await a.held;
+    return a;
+  };
+  const was = await title();
+
+  let answer = await start("Not wanted");
+  await form.getByRole("button", { name: isNew ? "Not now" : "Cancel" }).click();
+  await answer.late();
+  assert.equal(await title(), was, "the button that lets go of it does");
+
+  answer = await start("Window closed");
+  if (isNew) await p.getByRole("button", { name: "Close Open and save" }).click(); else await p.locator("[data-draw-plate]").click();
+  await answer.late();
+  assert.equal(await title(), was, "so does closing the window, and in the old screen the plate that takes its place");
+  if (!isNew) await p.keyboard.press("Escape");
+
+  answer = await start("First name");
+  await form.getByLabel("Item", { exact: true }).fill("Second name");
+  await answer.late();
+  assert.equal(await title(), was, "the names are other ones now");
+  assert.match((await form.getByRole("alert").textContent())!, /names changed.*Press Start drawing/i, "and it says so, for nothing opened");
+  assert.equal(await form.getByLabel("Item", { exact: true }).inputValue(), "Second name");
+
+  // The names are what counts, not what the form said meanwhile: changed and changed back, they are the ones asked about.
+  answer = await start("Wanted");
+  await form.getByLabel("Item", { exact: true }).fill("Wante");
+  await form.getByLabel("Item", { exact: true }).fill("Wanted");
+  await answer.late();
+  assert.match(await title(), /Wanted/, "the design that was asked for opens");
+  assert.equal(await form.count(), 0);
   await who.close();
 });
