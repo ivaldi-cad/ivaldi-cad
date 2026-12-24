@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { coverCamera, coverShot, coverImage, coverParts, coverStyle, BED_COVER, COVER_IMAGE, COVER_PX, COVER_VIEW, PAGE_W } from "@gerarden-cad/drawings";
+import { TEMPLATES } from "@gerarden-cad/core";
+import { coverBounds, coverCamera, coverShot, coverImage, coverParts, coverStyle, BED_COVER, COVER_IMAGE, COVER_PX, COVER_VIEW, PAGE_W } from "@gerarden-cad/drawings";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const DESIGN = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/king.design.json"), "utf8")) as unknown;
@@ -128,4 +129,39 @@ test("a case cover is fitted to the piece: a dresser and a long low console stay
     assert.ok(Math.abs(m[0]! + m[1]! - 39.3) <= 0.5 || Math.abs(m[2]! + m[3]! - 37.5) <= 0.5, `${what}: as large as the picture allows`);
     assert.ok(Math.abs(m[0]! - m[1]! - 1.7) <= 0.5 && Math.abs(m[2]! - m[3]! + 1.3) <= 0.5, `${what}: the spare room shared evenly`);
   }
+});
+
+// Step 2.30: a cover holds the whole piece (the platform bed's ran its near footboard leg off the bottom of the picture).
+// Smallest and largest: each template's sizes at the ends of what it takes, and the lop-sided mixes of them.
+test("every template's cover holds the whole piece with a margin, at its smallest and largest size", () => {
+  const bed = (size: string, head_h: number, foot_h: number, rail_z: number) => ({ finish: "black-matte", size, head_h, foot_h, rail_z });
+  const leg = (kind: string, L: number, D: number, H: number) => ({ kind, finish: "raw-permalac", L, D, H });
+  const conf = (size: string, top_l: number, top_w: number) => ({ finish: "black-matte", size, top_l, top_w });
+  const cased = (W: number, D: number, H: number) => ({ W, D, H, finish: "black-matte", back: "open", bays: [{ w: W - 10 }] });
+  const plate = (w: number, h: number) => [{ kind: "plate", name: "P", stock: "sheet 11ga", plane: "front", at: [0, 0, 0], w, h }];
+  const sizes: Record<string, object[]> = {
+    "bed.picket@1": [bed("queen", 16.0625, 16.0625, 12), bed("cal-king", 288, 288, 12), bed("cal-king", 288, 16.0625, 12)],
+    "bed.platform@1": [bed("queen", 26.625, 16.625, 6), bed("cal-king", 289, 289, 6), bed("cal-king", 289, 16.625, 6),
+      { finish: "black-matte", size: "queen" }, { finish: "black-matte", size: "king" }],
+    "table.conference@1": [conf("8ft", 80, 36), conf("12ft", 360, 120), conf("12ft", 360, 36)],
+    "table.leg@1": [leg("coffee", 24, 15.4375, 7.5), leg("end", 22, 15.4375, 3.5625), leg("end", 22, 22, 24), leg("coffee", 48, 24, 18),
+      leg("sofa", 290, 120, 291.5), leg("sofa", 290, 15.4375, 11.5), leg("end", 22, 15.4375, 291.5)],
+    "case.console@1": [cased(20, 12, 14), cased(294, 30, 36), cased(30, 24, 289)],
+    "case.cabinet@1": [cased(20, 12, 14), cased(294, 30, 36), cased(30, 24, 289)],
+    "case.bar@1": [cased(20, 12, 14), cased(294, 30, 36), cased(30, 24, 289)],
+    "blank@1": [plate(1, 1), plate(2, 96), plate(96, 2)],
+  };
+  assert.deepEqual(Object.keys(sizes).sort(), Object.keys(TEMPLATES).sort());
+  const cut: string[] = [];
+  for (const [template, list] of Object.entries(sizes)) for (const params of list) {
+    const design = { schema: "gerarden-cad/design@1", customer: "House", job: "Cover", item: "Piece", version: "v1", qty: 1, template,
+      ...(template === "blank@1" ? { params: {}, drawn: params } : { params }), overrides: [] };
+    const { parts, px, camera } = coverShot(design);
+    const points = parts.flatMap((p) => Array.from({ length: p.positions.length / 3 }, (_, i) => [...p.positions.slice(3 * i, 3 * i + 3)]));
+    const b = coverBounds(points, camera, px);
+    const margins = [b.left, px.width - b.right, b.top, px.height - b.bottom];
+    // 18 px on the 1649 px picture, the least room round the piece on the shop's console cover, as large on a larger one.
+    if (margins.some((m) => m < (18 * px.width) / 1649)) cut.push(`${template} ${JSON.stringify(params)}: left, right, top, bottom ${margins.map((m) => m.toFixed(0)).join(", ")} px`);
+  }
+  assert.deepEqual(cut, []);
 });
