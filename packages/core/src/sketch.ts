@@ -5,6 +5,7 @@
 // No solver here: a sketch in a file is taken as drawn.
 import { Refusal } from "./refusal.ts";
 import { EPS, FARTHEST, either, isObject, knownKeys, nearOrigin, num, planeFrame, type Said, type SketchPlane } from "./drawn-common.ts";
+import { checkFromFile, type FromFile } from "./from-file.ts";
 import { toWorld, type Vec3 } from "./part.ts";
 
 /** A line between two points, an arc (its centre, start and end, counter-clockwise) or a circle (its centre and diameter), by point id. */
@@ -18,16 +19,19 @@ export interface DrawnSketch {
   points: Record<string, [number, number]>; items: Record<string, SketchItem>; locks?: Record<string, SketchLock>;
   /** Turned off (WORKLIST D6): the step stays in the file but makes nothing, and a plate made from it waits. */
   off?: boolean;
+  /** The file it came from (step 2.4a). The sketch is drawn from its own points: this only names the kept copy. */
+  file?: FromFile;
 }
 
 /** The keys a sketch may have (QA BUG-09): anything else is refused by name. */
-export const SKETCH_KEYS = ["kind", "name", "plane", "at", "toward", "points", "items", "locks", "off"] as const;
+export const SKETCH_KEYS = ["kind", "name", "plane", "at", "toward", "points", "items", "locks", "off", "file"] as const;
 /** Words other CAD programs use for a sketch's keys (QA F6). */
 const SKETCH_SAID: Said = { constraints: ["locks"], dimensions: ["locks", "a size is a lock"], origin: ["at"], entities: ["items"], curves: ["items"] };
 
 /** Checks a sketch step's own keys and insides; what is "Sketch 1" quoted. Throws a Refusal. */
 export function checkSketch(what: string, d: Record<string, unknown>): void {
   knownKeys(what, "a sketch", d, SKETCH_KEYS, SKETCH_SAID);
+  if (d.file !== undefined) checkFromFile(what, d.file);
   // Where it sits, in a plate's words.
   if (d.plane !== "front" && d.plane !== "top" && d.plane !== "side") throw new Refusal(`${what}: draw it on the front, top or side, not "${String(d.plane)}".`);
   if (!Array.isArray(d.at) || d.at.length !== 3 || !d.at.every(num)) throw new Refusal(`${what}: "at" must be the sketch's origin as [x, y, z] inches.`);

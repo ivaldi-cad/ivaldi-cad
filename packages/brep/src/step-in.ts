@@ -103,7 +103,7 @@ function lookThrough(text: string, refuse: (why: string) => Refusal, most: typeo
  */
 export async function openStep(bytes: Uint8Array, name: string, typed?: FileUnit, most = STEP_MOST): Promise<StepIn> {
   const refuse = (why: string) => new Refusal(`"${name}" ${why}. Nothing was brought in.`);
-  if (bytes.length > most.megabytes * 1e6) throw refuse(`is ${(bytes.length / 1e6).toFixed(1)} MB, and the most Ivaldi opens is ${most.megabytes} MB. Ask for a simpler one`);
+  if (bytes.length > most.megabytes * 1e6) throw refuse(`is ${(bytes.length / 1e6).toFixed(1)} MB, and the most Ivaldi opens is ${most.megabytes} MB. Ask for a simpler one`); // CAD: bytes in a megabyte
   const { unit: said, count, shells } = lookThrough(Buffer.from(bytes).toString("latin1"), refuse, most);
   if (said && typed && said !== typed) throw refuse(`says it is drawn in ${UNIT_WORDS[said]}, not ${UNIT_WORDS[typed]}. Leave the unit out`);
   const unit = said ?? typed;

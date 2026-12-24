@@ -18,10 +18,10 @@ export interface FromFile { name: string; sha256: string;
 const FILE_KEYS = ["name", "sha256", "unit"] as const;
 /** Checks the "file" of a drawn step. The fingerprint is 64 hex letters and nothing else, so it can never be a path. */
 export function checkFromFile(what: string, f: unknown): void {
-  if (!isObject(f)) throw new Refusal(`${what}: "file" must be the file it came from, as { "name": "caster.step", "sha256": its fingerprint }.`);
+  if (!isObject(f)) throw new Refusal(`${what}: "file" must be the file it came from, as { "name": "caster.step", "sha256": its fingerprint }.`); // CAD: the key's own name
   knownKeys(what, `"file"`, f, FILE_KEYS);
   if (typeof f.name !== "string" || !f.name) throw new Refusal(`${what}: "file" needs "name", the name of the file it came from.`);
   nameText("name", f.name);
-  if (typeof f.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(f.sha256)) throw new Refusal(`${what}: "sha256" is the fingerprint of "${f.name}": 64 letters, 0 to 9 and a to f.`);
-  if (f.unit !== undefined && !isFileUnit(f.unit)) throw new Refusal(`${what}: "unit" is the unit of "${f.name}", ${either(Object.keys(FILE_UNITS))}, not ${JSON.stringify(f.unit)}.`);
+  if (typeof f.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(f.sha256)) throw new Refusal(`${what}: "sha256" is the fingerprint of "${f.name}": 64 letters, 0 to 9 and a to f.`); // CAD: a SHA-256
+  if (f.unit !== undefined && !isFileUnit(f.unit)) throw new Refusal(`${what}: "unit" is the unit of "${f.name}", one of ${either(Object.keys(FILE_UNITS))}, not ${JSON.stringify(f.unit)}.`);
 }

@@ -13,6 +13,7 @@ import { checkOutline, pointInPolygon, segPoints, type Outline, type P2, type Se
 import { sectionRects, STOCK, type Stock } from "./stock.ts";
 import { decimal, fraction } from "./units.ts";
 import { checkSketch, SKETCH_KEYS, type DrawnSketch } from "./sketch.ts";
+import { checkFromFile, type FromFile } from "./from-file.ts";
 import { profileOf } from "./profile.ts";
 import { GERARDEN } from "./rules/gerarden.ts";
 import type { RuleSet } from "./rules/load.ts";
@@ -59,7 +60,7 @@ export interface PlateFromSketch { kind: "plate"; name: string; stock: string; s
  * A step of the drawn list: a part (a plate or a member), a plate made from a sketch, or a sketch (WORKLIST D2), which
  * makes no part of its own.
  */
-export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch | DrawnExtrude | DrawnRevolve | DrawnHoleStep | DrawnFlange | DrawnFillet | DrawnChamfer | DrawnCombine | DrawnShell;
+export type DrawnStep = Drawn | PlateFromSketch | DrawnSketch | DrawnExtrude | DrawnRevolve | DrawnHoleStep | DrawnFlange | DrawnFillet | DrawnChamfer | DrawnCombine | DrawnShell | DrawnBought;
 /**
  * Two modelled parts made into one (roadmap step 2.2). `into` is kept, under its own name; `tool` is used up. "join" adds the
  * tool, "cut" takes the tool's shape out of `into`, "intersect" keeps only what they share.
@@ -98,6 +99,19 @@ export interface DrawnShell {
   open: { axis: "X" | "Y" | "Z"; side: "min" | "max" };
   thickness: number;
 }
+/**
+ * A part that is bought, with the real shape its supplier's STEP file gives it (step 2.4a). It is never cut: it is one line
+ * among the bought items. Its size and volume are not here: they come from the file, whose copy is kept (from-file.ts).
+ */
+export interface DrawnBought {
+  kind: "bought"; name: string; file: FromFile; off?: boolean;
+  /** Degrees about X, then Y, then Z, for a file drawn with another side up. Left out, it is not turned. */
+  turn?: Vec3;
+  /** Where the front left bottom corner of its outside box goes, after the turn. Left out, it is where the file has it. */
+  at?: Vec3;
+  /** Pounds each, typed. Or a material, and the weight is worked out from its volume. With neither, its weight is not known. */
+  weight?: number; material?: string;
+}
 /** Is this step a plate made from a sketch (it names one), rather than one drawn by the plate form? */
 export const isFromSketch = (d: DrawnStep): d is PlateFromSketch => d.kind === "plate" && Object.hasOwn(d, "sketch");
 /** Only the plates of a drawn list drawn by the plate form (the sketch and the plate sheet draw these), none made from a sketch. */
@@ -127,6 +141,7 @@ const COMBINE_KEYS = ["kind", "name", "into", "tool", "op", "off"] as const;
 const BOX_EDGE_KEYS = ["kind", "name", "into", "edges", "off"] as const;
 const SHELL_KEYS = ["kind", "name", "into", "open", "thickness", "off"] as const;
 const FLANGE_KEYS = ["kind", "name", "plate", "edge", "height", "angle", "way", "from", "to", "off"] as const;
+const BOUGHT_KEYS = ["kind", "name", "file", "at", "turn", "weight", "material", "off"] as const;
 const MEMBER_KEYS = ["kind", "name", "stock", "from", "to", "turn", "finish", "color", "assembly", "ends", "off"] as const;
 const HOLE_KEYS = ["x", "y", "d"] as const, SLOT_KEYS = ["x", "y", "w", "h", "r"] as const;
 const NOTCH_KEYS = ["edge", "at", "w", "depth"] as const, CORNER_KEYS = ["x", "y", "r"] as const;
@@ -146,7 +161,7 @@ const SLOT_SAID: Said = {
 const NOTCH_SAID: Said = { deep: ["depth"], wide: ["w"], width: ["w"] };
 const CORNER_SAID: Said = { radius: ["r"], rad: ["r"] };
 /** Every key a drawn plate, member or sketch may have, for a step whose kind is missing or wrong. */
-const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS, ...REVOLVE_KEYS, ...HOLE_STEP_KEYS, ...FLANGE_KEYS, ...BOX_EDGE_KEYS, ...COMBINE_KEYS, ...SHELL_KEYS, "d"])];
+const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_KEYS, ...EXTRUDE_KEYS, ...REVOLVE_KEYS, ...HOLE_STEP_KEYS, ...FLANGE_KEYS, ...BOX_EDGE_KEYS, ...COMBINE_KEYS, ...SHELL_KEYS, ...BOUGHT_KEYS, "d"])];
 
 /**
  * Checks the "drawn" list of a design file against a rule set (the laser sheet), Gerarden's by default; throws a Refusal
@@ -158,12 +173,12 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
   // sketch shares the name space (a plate made from it names it), so each name keeps the kind of step it came from.
   const names = new Map<string, { name: string; kind: DrawnStep["kind"] }>();
   // QA CODE-06: each kind counted on its own, so the first member is member 1 wherever it sits in the list.
-  const count = { plate: 0, member: 0, sketch: 0, extrude: 0, revolve: 0, hole: 0, flange: 0, fillet: 0, chamfer: 0, combine: 0, shell: 0 };
+  const count = { plate: 0, member: 0, sketch: 0, extrude: 0, revolve: 0, hole: 0, flange: 0, fillet: 0, chamfer: 0, combine: 0, shell: 0, bought: 0 };
   list.forEach((x, i) => {
     const d = x as Record<string, unknown>;
     const at = `Drawn part ${i + 1}`;
     if (!isObject(d)) throw new Refusal(`${at} must be an object.`);
-    if (d.kind !== "plate" && d.kind !== "member" && d.kind !== "sketch" && d.kind !== "extrude" && d.kind !== "revolve" && d.kind !== "hole" && d.kind !== "flange" && d.kind !== "fillet" && d.kind !== "chamfer" && d.kind !== "combine" && d.kind !== "shell") {
+    if (d.kind !== "plate" && d.kind !== "member" && d.kind !== "sketch" && d.kind !== "extrude" && d.kind !== "revolve" && d.kind !== "hole" && d.kind !== "flange" && d.kind !== "fillet" && d.kind !== "chamfer" && d.kind !== "combine" && d.kind !== "shell" && d.kind !== "bought") {
       // QA F7: a misspelt "kind" is named as any misspelt key is; a part with none is told what it can be.
       knownKeys(at, "it", d, PART_KEYS);
       if (d.kind === undefined || d.kind === null) throw new Refusal(`${at} has no kind; it is a "plate", a "member" or a "sketch".`);
@@ -191,6 +206,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
     // A turned-off step builds nothing, so it is checked when it is turned on (a plate that names it says so, sketchBefore).
     if (d.off === true) return;
     if (kind === "sketch") { checkSketch(what, d); return; }
+    if (kind === "bought") { checkBought(what, d); return; }
     if (kind === "extrude" || kind === "revolve") { checkExtrude(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
     if (kind === "hole") { checkHoleStep(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1)); return; }
     if (kind === "combine") {
@@ -596,7 +612,7 @@ export function drawnParts(list: readonly DrawnStep[], firstId: number): (SheetP
     flanges.set(d.plate, group);
   }
   return list.flatMap((d, i): (SheetPart | PanelPart | LinearPart)[] => {
-    if (d.kind === "sketch" || d.kind === "extrude" || d.kind === "revolve" || d.kind === "hole" || d.kind === "flange" || d.kind === "fillet" || d.kind === "chamfer" || d.kind === "combine" || d.kind === "shell" || d.off === true) return [];
+    if (d.kind === "sketch" || d.kind === "extrude" || d.kind === "revolve" || d.kind === "hole" || d.kind === "flange" || d.kind === "fillet" || d.kind === "chamfer" || d.kind === "combine" || d.kind === "shell" || d.kind === "bought" || d.off === true) return [];
     const id = `d${firstId + i}`, role = `drawn.${i + 1}`;
     if (d.kind === "member") return [memberPart(d, id, role)];
     if (isFromSketch(d)) return [sketchPlatePart(d, list, id, role)];
@@ -613,6 +629,17 @@ export function drawnParts(list: readonly DrawnStep[], firstId: number): (SheetP
 }
 
 const flangeSpec = ({ edge, height, angle, way, from, to }: Flange): Flange => ({ edge, height, angle, way, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) });
+
+function checkBought(what: string, d: Record<string, unknown>): void {
+  knownKeys(what, "a bought part", d, BOUGHT_KEYS);
+  checkFromFile(what, d.file);
+  const three = (v: unknown): v is number[] => Array.isArray(v) && v.length === 3 && v.every(num); // CAD: x, y and z
+  if (d.at !== undefined && !three(d.at)) throw new Refusal(`${what}: "at" is where the front left bottom corner of its outside box goes, after the turn, as [x, y, z] inches.`);
+  if (d.at !== undefined) nearOrigin(what, "its corner", d.at as number[]);
+  if (d.turn !== undefined && !(three(d.turn) && d.turn.every((n) => Math.abs(n) <= 360))) throw new Refusal(`${what}: "turn" is how far it is turned about X, then Y, then Z, as [x, y, z] degrees, each from -360 to 360.`);
+  if (d.weight !== undefined && !(num(d.weight) && (d.weight as number) > 0)) throw new Refusal(`${what}: "weight" is what one weighs, in pounds, above 0, not ${JSON.stringify(d.weight)}.`);
+  if (d.weight !== undefined && d.material !== undefined) throw new Refusal(`${what} has a weight typed and a material to work it out from: give one or the other.`);
+}
 
 function checkFlange(what: string, d: Record<string, unknown>, before: readonly DrawnStep[], rules: RuleSet): void {
   knownKeys(what, "a flange", d, FLANGE_KEYS);
