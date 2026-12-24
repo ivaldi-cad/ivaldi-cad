@@ -13,8 +13,8 @@ type V3 = [number, number, number];
 const EYE: Partial<Record<ViewDir, { eye: V3; right: V3; up: V3 }>> = {
   front: { eye: [0, -1, 0], right: [1, 0, 0], up: [0, 0, 1] },
   back: { eye: [0, 1, 0], right: [-1, 0, 0], up: [0, 0, 1] },
-  left: { eye: [1, 0, 0], right: [0, 1, 0], up: [0, 0, 1] },
-  above: { eye: [0, 0, 1], right: [-1, 0, 0], up: [0, -1, 0] },
+  right: { eye: [1, 0, 0], right: [0, 1, 0], up: [0, 0, 1] },
+  top: { eye: [0, 0, 1], right: [-1, 0, 0], up: [0, -1, 0] },
 };
 const dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -96,7 +96,7 @@ test("E11: a 2 in block and a 4 x 4 x 1/4 plate, from each side the bed's views 
   const plate = [4, 4, 4, 4], both = [2, 2, 2, 2, 4, 4, 4, 4];
   const cases: [ViewDir, V3, V3, V3, V3][] = [ // the plate's corners, and the block's on the side the eye should be
     ["front", [0, 0, 0], [4, 0.25, 4], [1, -2, 1], [3, 0, 3]], ["back", [0, 0, 0], [4, 0.25, 4], [1, 0.25, 1], [3, 2.25, 3]],
-    ["left", [0, 0, 0], [0.25, 4, 4], [0.25, 1, 1], [2.25, 3, 3]], ["above", [0, 0, 0], [4, 4, 0.25], [1, 1, 0.25], [3, 3, 2.25]],
+    ["right", [0, 0, 0], [0.25, 4, 4], [0.25, 1, 1], [2.25, 3, 3]], ["top", [0, 0, 0], [4, 4, 0.25], [1, 1, 0.25], [3, 3, 2.25]],
   ];
   for (const [dir, a, b, c, d] of cases) {
     const k = EYE[dir]!.eye.findIndex((x) => x), through = (p: V3): V3 => p.map((x, i) => (i === k ? 0.25 - x : x)) as V3;
@@ -116,11 +116,11 @@ test("E11: a 2 in block and a 4 x 4 x 1/4 plate, from each side the bed's views 
 
 const views = (built: Built[], parts: Parameters<typeof platesOf>[0]) => {
   const of = (re: RegExp, not = /^$/) => built.filter((b) => re.test(b.part.role) && !not.test(b.part.role)).map((b) => b.shape);
-  const board = (b: string) => [["back", of(new RegExp(`^${b}\\.`))], ["left", of(new RegExp(`^${b}\\.`), /\.(leg|end-cap)\.R$/)]] as const;
+  const board = (b: string) => [["back", of(new RegExp(`^${b}\\.`))], ["right", of(new RegExp(`^${b}\\.`), /\.(leg|end-cap)\.R$/)]] as const;
   const L = /^(side-rail\.L|side-plate\.L\..*|ledger\.L)$/;
-  return [[["left", of(/./)], ["above", of(/./)]], board("headboard"), board("footboard"),
-    [["left", of(L)], ["front", of(L, /\.head$/)], ["left", of(/^spine/)], ["front", of(/^spine/, /\.head$/)]],
-    platesOf(parts).map((p) => [p.place.x[0] ? "front" : "left", [built.find((b) => b.part.id === p.id)!.shape]] as const)] as readonly (readonly (readonly [ViewDir, Shape3D[]])[])[];
+  return [[["right", of(/./)], ["top", of(/./)]], board("headboard"), board("footboard"),
+    [["right", of(L)], ["front", of(L, /\.head$/)], ["right", of(/^spine/)], ["front", of(/^spine/, /\.head$/)]],
+    platesOf(parts).map((p) => [p.place.x[0] ? "front" : "right", [built.find((b) => b.part.id === p.id)!.shape]] as const)] as readonly (readonly (readonly [ViewDir, Shape3D[]])[])[];
 };
 for (const name of ["king", "lowest, fewest slats", "tall, most slats", "narrow"] as Bed[]) {
   test(`E11: ${name}: every view shows what is seen of its parts from there, all of it and nothing hidden`, async () => {

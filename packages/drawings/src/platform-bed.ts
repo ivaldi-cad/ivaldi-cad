@@ -8,7 +8,7 @@
 //   sheet 6: the laser cut plates, flat, as large as the sheet takes.
 // The cut list follows. Every size is read off the parts' exact solids; nothing here decides construction. The tapped
 // holes are not cut in the solids, so no view shows them: the notes place them, worked out from the parts.
-// The view called "left" looks from +X (views.ts): side R is nearer, and side rail L shows the side its ledger is on.
+// Seen from the right end (+X): side R is nearer, and side rail L shows the side its ledger is on.
 import { cutList, fraction, fractionWithDecimal, Refusal, toWorld, type Design, type ItemPart, type LinearPart, type Part, type SheetPart } from "@gerarden-cad/core";
 import type { Built } from "@gerarden-cad/brep";
 import { DIM } from "./dims.ts";
@@ -86,14 +86,14 @@ function arrange(what: string, rows: View[][]): ViewSheet {
 
 /** The slats seen from above, from the head end. */
 function slatsOf(built: Built[]): Box2[] {
-  const slats = seen(only(built, starts("slat.")), "above").map((q) => q.box).sort((a, b) => b.v1 - a.v1);
+  const slats = seen(only(built, starts("slat.")), "top").map((q) => q.box).sort((a, b) => b.v1 - a.v1);
   if (slats.length < 2) throw new Error("the drawing found no two slats");
   return slats;
 }
 
 /** Sheet 2: the whole bed from the side, headboard on the left, and from above, headboard at the top. */
 function wholeSheet(built: Built[]): ViewSheet {
-  const { lines: side, ps } = view(built, "left"), { lines: plan, ps: pt } = view(built, "above");
+  const { lines: side, ps } = view(built, "right"), { lines: plan, ps: pt } = view(built, "top");
   const head = pick(ps, starts("headboard."), "headboard"), foot = pick(ps, starts("footboard."), "footboard"), rail = pick(ps, starts("side-rail."), "side rail");
   const [cl, cr] = both(pt, "headboard.end-cap."), spine = one(pt, "spine").box;
   const [l, r] = both(pt, "side-rail."), hb = pick(pt, starts("headboard."), "headboard"), fb = pick(pt, starts("footboard."), "footboard");
@@ -121,7 +121,7 @@ function wholeSheet(built: Built[]): ViewSheet {
 /** Sheets 3 and 4: one board from the side its panels show on, and from the end with the near leg and end cap off. */
 function boardSheet(built: Built[], b: "headboard" | "footboard"): ViewSheet {
   const all = only(built, starts(`${b}.`)), open = only(all, (r) => r !== `${b}.leg.R` && r !== `${b}.end-cap.R`);
-  const { lines: face, ps } = view(all, "back"), { lines: end, ps: pe } = view(open, "left");
+  const { lines: face, ps } = view(all, "back"), { lines: end, ps: pe } = view(open, "right");
   const [cl, cr] = both(ps, `${b}.end-cap.`), [l, r] = both(ps, `${b}.leg.`);
   const frames = ["L", "R"].map((s) => pick(ps, starts(`${b}.frame.${s}.`), `${b} panel frame ${s}`)).sort((p, q) => p.u0 - q.u0), f = frames[0]!;
   const rails = (b === "headboard" ? ["bottom", "mid", "top"] : ["bottom", "top"]).map((r) => one(pe, `${b}.rail.${r}`).box), top = rails.at(-1)!;
@@ -146,7 +146,7 @@ function boardSheet(built: Built[], b: "headboard" | "footboard"): ViewSheet {
 /** Sheet 5: the left side rail from the bed side and the center spine from its side, each with its end, near plate off. */
 function railSheet(built: Built[]): ViewSheet {
   const row = (parts: Built[], tube: string, plates: string, name: string, end: (tube: Box2, plate: Box2, ps: Seen[], box: Box2) => Rel[]): View[] => {
-    const { lines: long, ps } = view(parts, "left"), { lines: near, ps: pe } = view(only(parts, (r) => r !== `${plates}.head`), "front");
+    const { lines: long, ps } = view(parts, "right"), { lines: near, ps: pe } = view(only(parts, (r) => r !== `${plates}.head`), "front");
     const t = one(ps, tube).box, [h, f] = [one(ps, `${plates}.head`).box, one(ps, `${plates}.foot`).box];
     return [
       { lines: long, name, sizes: [
@@ -182,7 +182,7 @@ function flatSheet(built: Built[], plates: SheetPart[]): ViewSheet {
   const s = plateSheet(plates.map((p) => ({ kind: "plate", name: p.laser, stock: p.stock, plane: "front", at: [0, 0, 0], w: p.w, h: p.h, r: p.r, holes: p.holes })));
   const views = s.views.map(({ place }, i) => {
     // A plate stands up, its width across the bed or along it.
-    const p = plates[i]!, lines = project([built.find((b) => b.part.id === p.id)!.shape], p.place.x[0] ? "front" : "left");
+    const p = plates[i]!, lines = project([built.find((b) => b.part.id === p.id)!.shape], p.place.x[0] ? "front" : "right");
     return { lines, place: { ...place, x: place.x - place.s * lines.box.u0, y: place.y - place.s * lines.box.v0 } };
   });
   return { ...s, views, dims: s.dims.map((d) => ({ ...d, clear: 1 })), shop: true };
