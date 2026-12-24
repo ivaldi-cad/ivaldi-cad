@@ -203,6 +203,7 @@
  "tests/brand-files.test.ts": 1,
  "tests/brep-view-orientation.test.mjs": 1,
  "tests/compare-renders.test.mjs": 11,
+ "tests/desktop-package.test.mjs": 1,
  "tests/fonts.test.mjs": 1,
  "tests/journal-rules.test.mjs": 1,
  "tests/modelled-part-speed.test.ts": 14,
