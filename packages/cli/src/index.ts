@@ -9,13 +9,14 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part, type StepInfo,
+  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
 import {
   backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, oneAtATime, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
 } from "@gerarden-cad/server/src/journal.ts";
+import type { StepInfo } from "@gerarden-cad/core";
 import { lookOver, solidsLeftOut } from "@gerarden-cad/server/src/solids.ts";
 import { COMMANDS, commandGuide, guide } from "./guide.ts";
 // The connector (packages/mcp) reads the same words for its tool descriptions.
