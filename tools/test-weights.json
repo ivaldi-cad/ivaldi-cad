@@ -182,6 +182,7 @@
  "tests/compare-renders.test.mjs": 11,
  "tests/fonts.test.mjs": 1,
  "tests/journal-rules.test.mjs": 1,
+ "tests/modelled-part-speed.test.ts": 14,
  "tests/no-shop-data.test.mjs": 1,
  "tests/preflight.test.mjs": 1,
  "tests/product-name.test.mjs": 2,
