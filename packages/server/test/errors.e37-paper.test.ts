@@ -75,6 +75,20 @@ test("Part of E37: a name of 200 letters prints whole, inside the page, on the d
   }
 });
 
+test("Part of E37: the shop files' own answer names the part whose letters do not print, and the lists have them as typed", { timeout: 240000 }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-paper-"));
+  try {
+    const file = path.join(dir, "design.json");
+    fs.writeFileSync(file, JSON.stringify(piece(["棚板の脚"], []).design));
+    const r = spawnSync(process.execPath, [path.join(ROOT, "tools/shop-files.ts"), file, "--drawn", "Test", "--out", path.join(dir, "out"), "--why", "names", "--json"],
+      { encoding: "utf8", env: { ...process.env, IVALDI_DATA: dir, IVALDI_BACKUP: "off" } });
+    assert.equal(r.status, 0, r.stderr);
+    const run = JSON.parse(r.stdout) as { dir: string; files: string[]; notes: string[] };
+    assert.deepEqual(run.notes.filter((n) => n.includes("cannot print")), ['The PDFs cannot print some letters and say so in their place; the lists and files have them as typed: part "棚板の脚".']);
+    assert.ok(fs.readFileSync(path.join(run.dir, run.files.find((f) => f.endsWith("ProNest_Part_List.csv"))!), "utf8").includes("棚板の脚"));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("a text Helvetica holds is drawn in Helvetica alone, as before", async () => {
   const pdf = Buffer.from(await saw(piece(["Top"], ["Leg à côté"]))).toString("latin1");
   assert.ok(!pdf.includes("Barlow"));

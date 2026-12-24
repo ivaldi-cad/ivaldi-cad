@@ -130,7 +130,7 @@ function crosses([[x0, y0], [x1, y1]]: Line, [l, b, r, t]: Rect): boolean {
   }
   return lo < hi;
 }
-const overlap = (a: Rect, b: Rect) => a[0] < b[2] - SLACK && b[0] < a[2] - SLACK && a[1] < b[3] - SLACK && b[1] < a[3] - SLACK;
+const overlap = (a: Rect, b: Rect) => a[0] < b[2] - SLACK && b[0] < a[2] - SLACK && a[1] < b[3] - SLACK && b[1] < a[3] - SLACK; // CAD: corners of a box, by index
 
 /** Whether a text stands on a line of its own, off the drawing area, on a plate, on one of these others, or one's line runs through the other. */
 function clashes(m: Marks, others: Marks[], plates: Rect[]): boolean {
