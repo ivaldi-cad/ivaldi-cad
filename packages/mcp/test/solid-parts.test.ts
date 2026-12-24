@@ -21,10 +21,28 @@ const client = new Client({ name: "ivaldi-test", version: "0.0.0" });
 await client.connect(b);
 const tool = async (name: string, args: Record<string, unknown>) => (await client.callTool({ name, arguments: args })) as unknown as Answer;
 
-const sketch = T.rectangle(T.newSketch("S", "top", [0, 0, 0]), [0, 0], [4, 3]).sketch;
-Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 4 }, k7: { size: "l2", value: 3 } });
+const rect = (name: string, x: number) => {
+  const { sketch } = T.rectangle(T.newSketch(name, "top", [x, 0, 0]), [0, 0], [4, 3]);
+  Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 4 }, k7: { size: "l2", value: 3 } });
+  return sketch;
+};
+const sketch = rect("S", 0), S2 = rect("S2", 1);
 const plate = { kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [20, 0, 0.1196], w: 4, h: 4 };
 const block = { kind: "extrude", name: "Block", sketch: "S", distance: 2 };
+const pad = { ...block, name: "Pad", sketch: "S2" };
+const join = (name: string, into: string, tool: string) => ({ kind: "combine", name, into, tool, op: "join" });
+// Invented rates, every one the plate needs, so the only thing a price can leave out is a solid.
+const rate = (unit: string) => ({ value: 1, unit, date: "2026-12-24", source: "invented for this test", placeholder: false });
+const rates = { "steel sheet 11ga": rate("$/lb"), "laser scrap": rate("share"), "hours blank@1": rate("hr"), "labour cost": rate("$/hr"), "labour sell": rate("$/hr") };
+const isRates = (f: unknown) => /pricing[\\/]rates/.test(String(f));
+const { existsSync, readFileSync } = fs;
+mock.method(fs, "existsSync", (f: fs.PathLike) => isRates(f) || existsSync(f));
+mock.method(fs, "readFileSync", ((f: fs.PathLike, o: "utf8") => (isRates(f) ? JSON.stringify({ rates }) : readFileSync(f, o))) as typeof fs.readFileSync);
+const [c, d] = InMemoryTransport.createLinkedPair();
+await createServer({ internal: true }).connect(c);
+const inside = new Client({ name: "ivaldi-test", version: "0.0.0" });
+await inside.connect(d);
+const internal = async (name: string, args: Record<string, unknown>) => (await inside.callTool({ name, arguments: args })) as unknown as Answer;
 const write = (item: string, drawn: unknown[]) => {
   const f = path.join(data, `${item} v1.json`);
   fs.writeFileSync(f, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }));
@@ -75,34 +93,34 @@ test("a design with nothing drawn has no overall size, not an endless one", asyn
 });
 
 test("price names each solid it leaves out and gives no whole price, by command and by connector", async () => {
-  // Invented rates, every one the plate needs: the only thing left out is the solid.
-  const rate = (unit: string) => ({ value: 1, unit, date: "2026-12-24", source: "invented for this test", placeholder: false });
-  const rates = { "steel sheet 11ga": rate("$/lb"), "laser scrap": rate("share"), "hours blank@1": rate("hr"), "labour cost": rate("$/hr"), "labour sell": rate("$/hr") };
-  const isRates = (f: unknown) => /pricing[\\/]rates/.test(String(f));
-  const { existsSync, readFileSync } = fs;
-  mock.method(fs, "existsSync", (f: fs.PathLike) => isRates(f) || existsSync(f));
-  mock.method(fs, "readFileSync", ((f: fs.PathLike, o: "utf8") => (isRates(f) ? JSON.stringify({ rates }) : readFileSync(f, o))) as typeof fs.readFileSync);
-  const [c, d] = InMemoryTransport.createLinkedPair();
-  await createServer({ internal: true }).connect(c);
-  const inside = new Client({ name: "ivaldi-test", version: "0.0.0" });
-  await inside.connect(d);
-  try {
-    const plain = await run(["price", write("Plate Price", [plate])]);
-    assert.equal(plain.exit, 0, plain.text);
-    assert.equal((plain.json.priced as { complete: boolean }).complete, true);
+  const plain = await run(["price", write("Plate Price", [plate])]);
+  assert.equal(plain.exit, 0, plain.text);
+  assert.equal((plain.json.priced as { complete: boolean }).complete, true);
 
-    const f = write("Block Price", [plate, sketch, block]);
-    const cli = await run(["price", f]);
-    assert.equal(cli.exit, 1, "a price that leaves the block out is not a whole price");
-    assert.match(cli.text, /INCOMPLETE: 1 solid is not in this price yet: Block\./);
-    assert.doesNotMatch(cli.text, /rates? missing|Margin \d|rate above/);
-    const { complete, notPriced, missing, cost, price, margin, total } = cli.json.priced as Record<string, unknown>;
-    assert.deepEqual({ complete, notPriced, missing, cost, price, margin, total }, { complete: false, notPriced: ["Block"], missing: [], cost: null, price: null, margin: null, total: null });
-    const via = (await inside.callTool({ name: "ivaldi_price", arguments: { design: f } })) as unknown as Answer;
-    assert.equal(via.content[0]!.text, cli.text);
-    assert.deepEqual(via.structuredContent, JSON.parse(JSON.stringify(cli.json)));
-  } finally {
-    mock.restoreAll();
-    await inside.close();
-  }
+  const f = write("Block Price", [plate, sketch, block]);
+  const cli = await run(["price", f]);
+  assert.equal(cli.exit, 1, "a price that leaves the block out is not a whole price");
+  assert.match(cli.text, /INCOMPLETE: 1 solid is not in this price yet: Block\./);
+  assert.doesNotMatch(cli.text, /rates? missing|Margin \d|rate above/);
+  const { complete, notPriced, missing, cost, price, margin, total } = cli.json.priced as Record<string, unknown>;
+  assert.deepEqual({ complete, notPriced, missing, cost, price, margin, total }, { complete: false, notPriced: ["Block"], missing: [], cost: null, price: null, margin: null, total: null });
+  const via = await internal("ivaldi_price", { design: f });
+  assert.equal(via.content[0]!.text, cli.text);
+  assert.deepEqual(via.structuredContent, JSON.parse(JSON.stringify(cli.json)));
+});
+
+test("a Join of a part an earlier Join used up: the block that stays is counted, weighed and named everywhere", { timeout: 240000 }, async () => {
+  // Join puts Pad into Block (5 x 3 x 2, 30 cu in). Again is refused, because Pad is gone, so Block stays.
+  const f = write("Twice Joined", [plate, sketch, S2, block, pad, join("Join", "Block", "Pad"), join("Again", "Pad", "Block")]);
+  const parts = await internal("ivaldi_parts", { design: f });
+  assert.match(parts.content[0]!.text, /: 2 parts, 9\.05 lb /); // 30 x 0.2836 = 8.508, and the plate's 0.543
+  const check = await internal("ivaldi_check", { design: f });
+  assert.equal(check.structuredContent.result, "incomplete");
+  assert.deepEqual(check.structuredContent.notChecked, ["Block"]);
+  const { complete, notPriced, total } = (await internal("ivaldi_price", { design: f })).structuredContent.priced;
+  assert.deepEqual({ complete, notPriced, total }, { complete: false, notPriced: ["Block"], total: null });
+  const record = await internal("ivaldi_record", { kind: "design", design: f, by: "Test", why: "joined twice" });
+  assert.match(record.content[0]!.text, /1 solid not checked yet \(Block\)/);
+  const shop = await run(["shop", f, "--why", "joined twice", "--drawn", "Test", "--out", path.join(data, "shop")]);
+  assert.match(shop.text, /1 solid is not in these shop files yet: Block\./);
 });

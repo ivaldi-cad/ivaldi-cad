@@ -8,14 +8,12 @@ import { Refusal } from "./refusal.ts";
 import { fraction } from "./units.ts";
 
 /**
- * The names of the solids in a drawn list as a build takes it (a step that is off, or rolled back, is off there): each new
- * extrude and revolve, less those a Combine uses up. A Combine is taken to work here; only the kernel knows when it does
- * not (server solids.ts solidsLeftOut).
+ * The solids a drawn list may have, as a build takes it (a step that is off, or rolled back, is off there): each new extrude
+ * and revolve. Only the modeller knows which of them a Combine used up (server solids.ts solidsLeftOut), and its answer is
+ * the one that counts. Where it was not asked, this names those too: too many, never too few.
  */
 export function activeSolids(drawn: readonly DrawnStep[] = []): string[] {
-  const on = drawn.filter((s) => !s.off);
-  const used = new Set(on.flatMap((s) => (s.kind === "combine" ? [s.tool] : [])));
-  return on.filter((s) => (s.kind === "extrude" || s.kind === "revolve") && (s.op ?? "new") === "new" && !used.has(s.name)).map((s) => s.name);
+  return drawn.filter((s) => !s.off && (s.kind === "extrude" || s.kind === "revolve") && (s.op ?? "new") === "new").map((s) => s.name);
 }
 
 /** "1 solid not checked yet". */
