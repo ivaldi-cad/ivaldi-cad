@@ -5,7 +5,7 @@
 // line, fractions stacked to the nearest 1/16, a size that is no sixteenth with its exact size after it in brackets, as
 // the cut list has it. A dimension too short for its arrows and text puts the arrows outside, pointing in.
 import type PDFDocument from "pdfkit";
-import { EPS, fractionWithDecimal, toSixteenths } from "@gerarden-cad/core";
+import { dimensionSize } from "@gerarden-cad/core";
 import { PaperDocument } from "@gerarden-cad/shop";
 import { PAGE_H } from "./sheet.ts";
 
@@ -26,11 +26,6 @@ const STACK = { up: 5.7, down: 5.9 };
 const EXACT = 4;
 
 const Y = (y: number) => PAGE_H - y;
-
-/** A real clearance that would read as zero gets its decimal alone, on the line and in the notes. */
-export function dimensionSize(inches: number): string {
-  return Math.abs(inches) > EPS && toSixteenths(inches) === 0 ? inches.toFixed(4) : fractionWithDecimal(inches); // CAD: four decimal places on paper
-}
 
 /** 3.5294 -> { whole: "3", num: "1", den: "2", exact: "[3.5294]" }; 0.01 -> { whole: "0.0100" }. */
 export function dimText(inches: number): { whole: string; num?: string; den?: string; exact?: string } {
