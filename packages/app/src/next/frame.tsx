@@ -85,13 +85,13 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
   const glance = !s.job && kept.glance && hasRules(c) && (!!kept.at.glance || (s.roomy && !taken));
 
   const covered = useRef<{ viewer: Viewer | null; was: string }>({ viewer: null, was: "" });
-  const place = () => {
-    const cover = layOut(root.current!, kept, held.current), was = JSON.stringify(cover), v = viewer.current;
+  const place = () => layOut(root.current!, kept, held.current, (cover) => {
+    const was = JSON.stringify(cover), v = viewer.current;
     if (!v || (covered.current.viewer === v && covered.current.was === was)) return;
     covered.current = { viewer: v, was };
     v.setCover(cover);
     v.pageMouse(true);
-  };
+  });
   const latest = useRef({ c, s, place });
   latest.current = { c, s, place };
   useLayoutEffect(place);
