@@ -19,6 +19,11 @@
   .repeat, .cutsizes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .repeat > :not(label) { grid-column: 1 / -1; } .repeat button { justify-content: center; } :is(.repeat, .cutsizes) label { display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--mute); } .repeat .sz { width: 100% !important; }
   .cutcard { display: grid; gap: 5px; background: var(--pane); border: 1px solid var(--deep); border-radius: 10px; box-shadow: var(--shade); padding: 6px 9px 8px; font-size: 14px; } .cutcard label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--mute); } .cutcard .sz { max-width: 150px; } .cutcard select { font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--edge); border-radius: 7px; min-height: 30px; }
   .cutout { fill: var(--solid); fill-opacity: .55; stroke: var(--ink); stroke-width: 2; pointer-events: all; cursor: pointer; } .cutout:hover { stroke: var(--deep); stroke-width: 3; } .cutout.on { stroke: var(--deep); stroke-width: 3.4; } .aiming .cutout { pointer-events: none; }
+  .opts.spot.card { transform: none; max-width: 390px; } .oks { display: flex; gap: 4px; }
+  .axisline { fill: none; stroke: var(--deep); stroke-width: 2; stroke-dasharray: 14 4 3 4; } .axis:not(.on) .axisline { stroke-width: 1.4; } .axis .hit { fill: none; stroke: transparent; stroke-width: 18; pointer-events: stroke; cursor: pointer; } .axis:hover .axisline { stroke-width: 3.4; } .axis.on .axisline { stroke-width: 3; } .holes .axis .hit { cursor: grab; touch-action: none; }
+  .turngrip { fill: var(--solid); stroke: var(--deep); stroke-width: 3; pointer-events: all; cursor: grab; touch-action: none; } .turngrip:hover { stroke-width: 5; }
+  .take { pointer-events: all; cursor: pointer; } .take:hover .shape { stroke: var(--deep); fill: #15B0DE55; }
+  .holes .copy { fill: transparent; pointer-events: all; cursor: grab; touch-action: none; } .holes .still .copy { cursor: default; }
   .copy { fill: none; stroke: var(--deep); stroke-width: 2; stroke-dasharray: 5 3; } .copy.bad { stroke: var(--fail); }
   .cuttag { font: 14px var(--mono); text-anchor: middle; fill: var(--ink); stroke: var(--solid); stroke-width: 4px; paint-order: stroke; }
   .floats.free .cutcard { transform: none; left: 0; top: 0; }
@@ -32,7 +37,7 @@
 @media (max-width: 760px) { .app.next .floats.free .spot { left: auto; } }
 /* What was refused is said over the view: while a place is being clicked it lets the click through to what is under it. */
 .app.next:has(.over.aiming) .word { pointer-events: none; }
-/* Its name on two lines, so the row fits at 1366. shortcut: a short word for it in core words/tools.ts takes this away. */
-.app.next .bar .tool[data-tool=frame] > span { width: 6ch; white-space: normal; line-height: 1.05; }
 /* Every tool that works here is wider than one that comes later: the row still fits at 1366, also with the longest marks. */
 @media (max-width: 1499px) { .app.next .bar .tools .tool { min-width: 50px; padding: 0 3px; } }
+/* A size box is in the window by half its own width, as what is typed in it makes it wider. */
+@media (min-width: 701px) and (min-height: 501px) { .app.next .floats:not(.free) .spot:not(.pair, .opts) { --in: max(52px, var(--half, 0px) + 8px); left: clamp(var(--in), var(--x), 100% - var(--in)); } }

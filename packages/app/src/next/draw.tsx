@@ -3,17 +3,19 @@
 // is at that moment, so an answer that comes late never brings an old list back (E48). The boxes on the screen are in
 // sketch.tsx and tool.tsx. It is a .tsx, as tools.tsx is, because it takes from
 // screen files, which only a browser or the build can load.
-import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnPlate, DrawnStep } from "@gerarden-cad/core/drawn";
+import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnPlate, DrawnRevolve, DrawnStep } from "@gerarden-cad/core/drawn";
 import { isFromSketch, planeFrame, type SketchPlane } from "@gerarden-cad/core/drawn";
 import { Refusal } from "@gerarden-cad/core/design";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { sketchOnFace } from "@gerarden-cad/core/sketch-face";
 import { addLock, newSketch } from "@gerarden-cad/core/sketch-tools";
+import { decimal } from "@gerarden-cad/core/units";
+import { needs } from "@gerarden-cad/core/words/tools";
 import { differs, editor, sizedStep } from "../editing.ts";
 import { newFrame } from "../member.ts";
 import { changed, isWood, noRepeat, patternHeld, putOnFace, SAY, type Cut, type PickedOn } from "../plate.ts";
 import { nextSketchName, solve } from "../sketcher.tsx";
-import { solidResult } from "../solids/solids.tsx";
+import { applyPreview, hasCircles, isNewPart, isSolid, placeBefore, profilesOf, rowDirections, rowFields, solidResult, withRow, type SolidStep } from "../solids/rules.ts";
 import type { Ctx } from "../state.tsx";
 import type { FaceHit, View } from "../viewer.ts";
 import { at3, onFlat, type Flat, type P2, type P3 } from "./page.ts";
@@ -21,7 +23,7 @@ import { EMPTY, type How, type Live, type Screen } from "./screen.ts";
 import { hangsWith, looseLocks, outlines, withShape, without, type Shape } from "./shapes.ts";
 import type { OldPlace } from "./switch.ts";
 
-export type Pull = DrawnExtrude | DrawnHoleStep;
+export type Pull = SolidStep;
 /** Where a sketch goes: its plane, its zero, and whether out is toward whoever looks at that plane. */
 export interface On { plane: SketchPlane; at: P3; toward?: boolean | undefined }
 export const PLANES: { name: string; on: On }[] = [
@@ -309,27 +311,48 @@ export function sketchFor(c: Ctx, s: Screen): DrawnSketch | undefined {
   const shut = c.sketches.filter((k) => !k.off && outlines(k).some((o) => o.closed) && steps(c).indexOf(k as never) < (c.rolled ?? c.drawn.length));
   return shut.find((k) => k.name === s.step) ?? shut.filter((k) => !usersOf(c, k.name).length).at(-1);
 }
-export function startExtrude(c: Ctx, s: Screen): void {
+/** Opens the box of a new step made from that sketch. */
+function startFrom(c: Ctx, s: Screen, make: (k: DrawnSketch) => Pull): void {
   const drawn = finish(c, s), k = sketchFor(c, { ...s, step: drawn ?? s.step });
   stop(c, s);
   if (!k) return s.say(c.sketches.length ? "Every closed sketch is used already. Draw another, or pick one in the timeline to use it again." : "This needs a closed sketch first. Start one with New sketch.");
-  reopen(c, s, { kind: "extrude", name: stepName(c, "Extrude"), sketch: k.name, distance: 1, way: outOf(k) });
+  reopen(c, s, make(k));
+}
+export const startExtrude = (c: Ctx, s: Screen) => startFrom(c, s, (k) => ({ name: stepName(c, "Extrude"), sketch: k.name, kind: "extrude", distance: 1, way: outOf(k) }));
+export const startRevolve = (c: Ctx, s: Screen) => startFrom(c, s, (k) => ({ name: stepName(c, "Revolve"), sketch: k.name, kind: "revolve", axis: "y" }));
+/** The steps a solid step stands on: those before it, or before where it will go. */
+const before = (c: Ctx, step: Pull) => { const all = steps(c), at = all.findIndex((d) => d.name === step.name); return all.slice(0, at < 0 ? placeBefore(all, c.solidBefore) : at); };
+/** The sketches a step can be made from: the closed ones, or those with circles for a hole. */
+export const profiles = (c: Ctx, step: Pull) => profilesOf(c.sketches, before(c, step), step.kind === "hole").filter((k) => step.kind === "hole" || k.name === step.sketch || outlines(k).some((o) => o.closed));
+/** The step made from another sketch. An extrude that went out of its page, or into it, still does. */
+export function onSketch<T extends DrawnExtrude | DrawnRevolve>(c: Ctx, step: T, k: DrawnSketch): T {
+  const was = sketchOf(c, step.sketch), turned = step.kind === "extrude" && step.way !== "both" && was && outOf(was) !== outOf(k);
+  return { ...step, sketch: k.name, ...(turned && { way: (step.way ?? "away") === "away" ? "toward" : "away" }) };
 }
 /** A step's own box beside the part. was: the sketch to go back to when it is let go of, null when the step brought it. */
 function reopen(c: Ctx, s: Screen, step: Pull, was?: DrawnSketch | null): void {
   s.pick({}); s.hush((of) => !!of);
-  s.setDoing({ kind: "solid", was });
+  s.setDoing({ kind: "solid" });
   c.openSolid(step);
+  c.modelled.typed.current = {};
+  hold(c, s, step, was);
+}
+function hold(c: Ctx, s: Screen, step: Pull, was: DrawnSketch | null | undefined): void {
+  const group = c.solidAction.current;
+  c.modelled.before.current = step.kind === "hole" && was !== undefined ? { step: step.name, fresh: was === null, back: () => swap(s.live.c, step.sketch, was, group) } : null;
 }
 
+export const FROM_BELOW = "From this side a hole can only go all the way. Drill it from the other side to stop it part way.";
 export const HOLE = 0.375; // CAD: the size a new hole starts at, in inches, as on the approved page
 /** Points at a face for a new hole, or drills where a face was just picked. */
 export function startHole(c: Ctx, s: Screen): void {
   if (c.plateEd && c.base && !s.doing && !c.preview) return aimCut(c, s, "hole");
-  finish(c, s);
-  const face = s.face;
+  const drawn = finish(c, s), face = s.face, k = profilesOf(c.sketches, steps(c).slice(0, c.rolled), true).find((x) => x.name === (drawn ?? s.step));
   stop(c, s);
-  if (!c.solidRows.length) return s.say("This needs a solid first. Pull a sketch up with Extrude to make one.");
+  if (!c.solidRows.length) return s.say(needs.solid);
+  // A sketch with circles that was just drawn or picked says where: all of them are drilled.
+  const part = k && touching(c, k, c.solidRows.map((p) => p.name));
+  if (k && part) return reopen(c, s, { name: stepName(c, "Hole"), sketch: k.name, kind: "hole", into: part, depth: "through" }, k);
   if (face && drill(c, s, face, HOLE, "through")) return;
   askSpot(c, s);
 }
@@ -346,7 +369,7 @@ export function drill(c: Ctx, s: Screen, f: FaceHit, d: number, depth: number | 
   tryTo(s, () => {
     const on = sketchOnFace(f, solid.name), page = flat(on), off = f.point.map((n, i) => n - on.at[i]!) as P3, dot = (a: P3) => off[0] * a[0] + off[1] * a[1] + off[2] * a[2];
     const c0: P2 = [snap(dot(page.u)), snap(dot(page.v))], k = withShape(newSketch(nextSketchName(c.drawn.map((x) => x.name)), on.plane, on.at, on.toward), "circle", c0, [c0[0] + d / 2, c0[1]], { w: true });
-    if (depth !== "through" && !on.toward) return s.say("From this side a hole can only go all the way. Drill it from the other side to stop it part way.", true);
+    if (depth !== "through" && !on.toward) return s.say(FROM_BELOW, true);
     add(c, k);
     reopen(c, s, { kind: "hole", name: stepName(c, "Hole"), sketch: k.name, into: solid.name, depth }, null);
     made = true;
@@ -357,9 +380,36 @@ const SIXTEENTHS = 16; // CAD: the pointer lands on a sixteenth of an inch
 export const snap = (n: number) => Math.round(n * SIXTEENTHS) / SIXTEENTHS + 0;
 export const under = (lens: Parameters<typeof onFlat>[0], k: On, at: P2): P2 => onFlat(lens, flat(k), at);
 
-/** A hole this screen can change: one circle, held by its middle and with its size set, once. */
+/** The circles a hole drills, each by its middle and how far across it is. */
+export const circlesOf = (k: DrawnSketch) => Object.values(k.items).flatMap((i) => ("circle" in i && !i.construction ? [{ at: k.points[i.circle]!, d: i.d }] : []));
+/** The part a step works on, as its sketch sees it: from where to where, across and up. */
+export function spanOn(c: Ctx, k: DrawnSketch, name: string): [P2, P2] | null {
+  const id = c.solidRows.find((r) => r.name === name)?.id, b = id && c.viewer.current?.bounds(id), { u, v } = flat(k);
+  if (!b) return null;
+  const on = (dir: P3): P2 => { const ends = [0, 1].map((e) => dir.reduce((n, x, i) => n + x * (b[2 * i + (x > 0 ? e : 1 - e)]! - k.at[i]!), 0)); return [Number(decimal(ends[0]!)), Number(decimal(ends[1]!))]; };
+  return [on(u), on(v)];
+}
+/** A hole once, in a row or with its mirror. What the design has of it already comes back as it was; else a first one, about the middle of the part, that its boxes then change. */
+export function repeat(c: Ctx, step: DrawnHoleStep, how: "once" | "row" | "mirror"): void {
+  const { copies: _, mirror: __, ...one } = step, k = sketchOf(c, step.sketch), saved = steps(c).find((d) => d.name === step.name && d.kind === "hole") as DrawnHoleStep | undefined;
+  if (!k || how === "once") return c.setPreview(one);
+  if (how === "row" ? step.copies : step.mirror) return;
+  if (saved && (how === "row" ? saved.copies : saved.mirror)) return c.setPreview({ ...saved, ...one });
+  if (how === "row") return c.setPreview(withRow(one, rowFields(null), { enabled: true }, rowDirections[k.plane], null).step);
+  const hole = circlesOf(k)[0], span = spanOn(c, k, step.into), [x, y] = (span ?? [[0, 0], [0, 0]]).map(([a, b]) => (a + b) / 2) as P2;
+  c.setPreview({ ...one, mirror: hole && Math.abs(x - hole.at[0]) <= hole.d / 2 ? { axis: "y", at: y } : { axis: "x", at: x } });
+}
+/** The Pattern and Mirror tools: they work on the hole that is open, or that is picked. */
+export function repeatPicked(c: Ctx, s: Screen, how: "row" | "mirror"): void {
+  const open = c.preview, step = open ?? steps(c).find((d) => d.name === s.step);
+  if (step?.kind !== "hole") return s.say(needs.repeat);
+  if (!open) edit(c, s, step.name);
+  if (open || (!step.off && hasBox(c, step))) repeat(c, step, how);
+}
+
+/** A hole whose place and size are typed beside it: one circle, held by its middle and with its size set, once. */
 export function oneHole(c: Ctx, d: DrawnStep): { k: DrawnSketch; item: string; at: string } | null {
-  const k = d.kind === "hole" && !d.copies && !d.mirror ? sketchOf(c, d.sketch) : undefined, ids = Object.keys(k?.items ?? {}), i = ids.length === 1 ? k!.items[ids[0]!]! : null;
+  const k = d.kind === "hole" ? sketchOf(c, d.sketch) : undefined, ids = Object.keys(k?.items ?? {}), i = ids.length === 1 ? k!.items[ids[0]!]! : null;
   const locks = Object.values(k?.locks ?? {});
   return i && "circle" in i && locks.length === 2 && locks.some((l) => l.fixed === i.circle) && locks.some((l) => l.size === ids[0]) ? { k: k!, item: ids[0]!, at: i.circle } : null;
 }
@@ -378,8 +428,7 @@ export function edit(c: Ctx, s: Screen, name: string): void {
   if (d.kind === "sketch") { s.asked.current++; s.good.current = null; c.setTab("part"); open(c, s, d, null, false); return; }
   if (d.kind === "plate") { if (isFromSketch(d)) return edit(c, s, d.sketch); s.pick({}); c.setSelected(null); return c.openPlate(d); }
   if (d.kind === "member") { s.pick({}); c.setSelected(null); return c.openMember(d); }
-  const hole = oneHole(c, d);
-  if (d.kind === "extrude" || hole) return reopen(c, s, d as Pull, hole?.k);
+  if (hasBox(c, d)) return reopen(c, s, d as Pull, d.kind === "hole" ? sketchOf(c, d.sketch) : undefined);
   s.go("old", oldStep(d.name));
 }
 export const oldStep = (name: string): OldPlace => ({ press: `.timeline button[data-step=${JSON.stringify(name)}]` });
@@ -409,21 +458,20 @@ export function remove(c: Ctx, s: Screen, name: string): void {
 
 /** What a solid step comes to with everything else as it is: the design's steps with it in, and whether the server built it. */
 export function madeOf(c: Ctx, step: Pull): { next: DrawnStep[]; ok: boolean; wrong: string } {
-  const all = steps(c), at = all.findIndex((d) => d.kind === step.kind && d.name === step.name), before = all.findIndex((d) => d.name === c.solidBefore), m = c.modelled;
-  const next = at < 0 ? all.toSpliced(before < 0 ? all.length : before, 0, step) : all.with(at, step), got = solidResult(next, m.previewParts, step);
+  const m = c.modelled, next = applyPreview(steps(c), step, c.solidBefore), got = solidResult(next, m.previewParts, step);
   const wrong = m.pending ? "" : m.error || (got && got.status !== "ok" ? got.message || got.words : "") || (!got || !m.verifiedPreview ? "The solid modeller has not answered for this one." : "");
   return { next, ok: !wrong && !m.pending && got?.status === "ok", wrong };
 }
-/** The solids a step could go into: the ones that stand without it. */
-export const others = (c: Ctx, step: Pull) => c.solidRows.map((p) => p.name).filter((n) => n !== step.name);
+/** The solids a step could go into: the ones made before it. */
+export const others = (c: Ctx, step: Pull) => { const made = before(c, step).filter(isNewPart).map((d) => d.name); return c.solidRows.map((p) => p.name).filter((n) => made.includes(n)); };
 /** The one its sketch lies on, else the last one made. */
 export function touching(c: Ctx, k: DrawnSketch, names: string[]): string | undefined {
   const p = outlines(k).flatMap((o) => o.pts).map((q) => at3(flat(k), q));
   return names.find((n) => { const b = c.viewer.current?.bounds(c.solidRows.find((r) => r.name === n)!.id); return b && [0, 1, 2].every((i) => Math.min(...p.map((q) => q[i]!)) <= b[2 * i + 1]! + NEAR && Math.max(...p.map((q) => q[i]!)) >= b[2 * i]! - NEAR); }) ?? names.at(-1);
 }
 
-/** Whether this screen has the box for a step: an extrude, or a single round hole. */
-const hasBox = (c: Ctx, step: DrawnStep) => step.kind === "extrude" || !!oneHole(c, step);
+/** Whether this screen has the box for a step: an extrude, a revolve or a hole whose sketch is there. */
+const hasBox = (c: Ctx, step: DrawnStep) => isSolid(step) && !!sketchOf(c, step.sketch) && (step.kind !== "hole" || hasCircles(sketchOf(c, step.sketch)!));
 /** This screen opens: what waited goes on, and what only the old one can draw waits there. */
 export function comeBack(c: Ctx, s: Screen): void {
   const d = s.doing, k = d?.kind === "sketch" && sketchOf(c, d.name);
@@ -431,7 +479,16 @@ export function comeBack(c: Ctx, s: Screen): void {
   if (d?.kind === "plane") askPlane(c, s, d.shape);
   if (d?.kind === "spot") askSpot(c, s);
   if (d?.kind === "solid" && !c.preview) s.setDoing(null);
-  if (!c.preview || hasBox(c, c.preview as DrawnStep)) return;
+  if (c.modelled.blocked) {
+    c.modelled.setInvalidHole(null);
+    s.say(`A number of the row or the mirror of ${c.preview!.name} could not be read in the old screen, so it was left out. Set it again here.`, true);
+  }
+  if (!c.preview) return;
+  if (hasBox(c, c.preview as DrawnStep)) {
+    // Opened in the old screen: what is changed here is let go of with it.
+    if (c.preview.kind === "hole" && !c.modelled.before.current) hold(c, s, c.preview, sketchOf(c, c.preview.sketch));
+    return;
+  }
   s.live.aside = c.preview;
   c.setPreview(null);
   s.say(`${c.preview.name} is half made in the old screen. It waits there.`);
@@ -447,6 +504,9 @@ export function goAway(c: Ctx, s: Screen): void {
   markerBack(c, s);
   if (s.doing?.kind === "plane" || s.doing?.kind === "spot") c.setFacing(false);
   if (s.live.aside && !c.preview) c.openSolid(s.live.aside);
+  const red = c.preview && document.querySelector<HTMLInputElement>(".floats .sz.err");
+  if (red) c.modelled.setLeft(`${red.getAttribute("aria-label")} "${red.value}" could not be read in the new screen, so ${c.preview!.name} still has the size before it.`);
+  c.modelled.typed.current = {};
   s.live.aside = null;
 }
 
@@ -454,7 +514,8 @@ export function goAway(c: Ctx, s: Screen): void {
 export function stop(c: Ctx, s: Screen, undone = false): void {
   if (c.facing) c.setFacing(false);
   if (c.preview) {
-    if (!undone && s.doing?.kind === "solid" && s.doing.was !== undefined && c.preview.kind === "hole") swap(c, c.preview.sketch, s.doing.was, c.solidAction.current);
+    if (!undone) c.modelled.before.current?.back();
+    c.modelled.before.current = null;
     c.setPreview(null); c.setSelected(null);
   }
   if (s.doing && s.doing.kind !== "sketch") s.setDoing(null);

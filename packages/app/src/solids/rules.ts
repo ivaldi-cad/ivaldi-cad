@@ -1,0 +1,194 @@
+// What the Extrude, Revolve, Hole, edge, Shell and Combine boxes compute, take, refuse and say, for both screens (moved out of
+// solids.tsx in step S4, piece A4). A box only shows these and calls them, so the two screens cannot make two different steps.
+import { shellBoxLengths, type DrawnShell } from "@gerarden-cad/core/drawn";
+import type { DrawnCombine, DrawnChamfer, DrawnExtrude, DrawnFillet, DrawnHoleStep, DrawnRevolve, DrawnStep } from "@gerarden-cad/core/drawn";
+import { FARTHEST } from "@gerarden-cad/core/drawn-common";
+import type { DrawnSketch } from "@gerarden-cad/core/sketch";
+import { fraction, PrecisionRefusal } from "@gerarden-cad/core/units";
+import { inches } from "../editing.ts";
+import type { Shown } from "../viewer.ts";
+
+export interface Modelled extends History { volume: number; box: number[]; material: string; weightLb: number | null; why?: string; made?: string; unbuilt?: string; notChecked?: string; mesh: Shown["mesh"]; consumed?: History[] }
+interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string }[] }
+// Folded meshes replace an existing drawn part; replayed solids own their own viewer ID.
+export const isModelled = (part: Modelled) => part.mesh.id.startsWith("solid:");
+export type SolidStep = DrawnExtrude | DrawnRevolve | DrawnHoleStep;
+export type EdgeStep = DrawnFillet | DrawnChamfer;
+export type Feature = SolidStep | EdgeStep | DrawnShell;
+export type ReplayStep = Feature | DrawnCombine;
+export const solidLabel = { combine: "Combine", extrude: "Extrude", revolve: "Revolve", hole: "Hole", fillet: "Fillet", chamfer: "Chamfer", shell: "Shell" } as const;
+export const isSolid = (step: DrawnStep): step is SolidStep => step.kind === "extrude" || step.kind === "revolve" || step.kind === "hole";
+export const isEdgeStep = (step: DrawnStep): step is EdgeStep => step.kind === "fillet" || step.kind === "chamfer";
+export const isBoxStep = (step: DrawnStep): step is EdgeStep | DrawnShell => isEdgeStep(step) || step.kind === "shell";
+export const isReplayStep = (step: DrawnStep): step is ReplayStep => isSolid(step) || isBoxStep(step) || step.kind === "combine";
+export const isNewPart = (step: DrawnStep): step is DrawnExtrude | DrawnRevolve =>
+  (step.kind === "extrude" || step.kind === "revolve") && !step.off && (step.op ?? "new") === "new";
+export const hasCircles = (sketch: DrawnSketch) => Object.values(sketch.items).some((item) => "circle" in item && !item.construction);
+
+export const targetOf = (s: ReplayStep) =>
+  (s.kind === "extrude" || s.kind === "revolve") && (s.op ?? "new") === "new" ? s.name : s.into;
+
+export function solidResult(steps: readonly DrawnStep[], parts: readonly Modelled[], step: ReplayStep) {
+  if (step.off || !steps.includes(step)) return undefined;
+  const target = targetOf(step);
+  const matches = parts.filter(isModelled).flatMap((part) => [part, ...(part.consumed ?? [])]).filter((part) => part.name === target);
+  const rows = matches[0]?.steps;
+  if (matches.length !== 1 || !Array.isArray(rows)) return undefined;
+  // Confirm the complete set for this target before using any of its statuses.
+  const expected = new Set(steps.filter((s) => isReplayStep(s) && !s.off && targetOf(s) === target).map((s) => s.name));
+  for (const row of rows) {
+    if (!expected.delete(row?.sourceName)) return undefined;
+  }
+  if (expected.size) return undefined;
+  return rows.find((row) => row.sourceName === step.name);
+}
+
+/** Where a new step goes: before the step called `name`, or at the end. */
+export const placeBefore = (drawn: readonly DrawnStep[], name: string | undefined) => {
+  const at = drawn.findIndex((d) => d.name === name);
+  return at < 0 ? drawn.length : at;
+};
+
+/** Put an edited feature back in the same place so the steps that depend on it still follow it; a new one goes in before the step called `newBefore`. */
+export function applyPreview(drawn: readonly DrawnStep[], step: ReplayStep, newBefore: string | undefined): DrawnStep[] {
+  const at = drawn.findIndex((d) => d.kind === step.kind && d.name === step.name);
+  return at < 0 ? drawn.toSpliced(placeBefore(drawn, newBefore), 0, step) : drawn.with(at, step);
+}
+
+export const WAYS = [["away", "Away from you"], ["toward", "Toward you"], ["both", "Both ways"]] as const;
+export const AXES = [["y", "Its up axis (y)"], ["x", "Its across axis (x)"]] as const;
+export const OPS = [["new", "New part"], ["join", "Join to a part"], ["cut", "Cut from a part"]] as const;
+
+export const COMBINES = [["join", "Join"], ["cut", "Cut"], ["intersect", "Intersect"]] as const;
+
+export const DIST = "The distance is how far it is pushed, in inches, more than 0.";
+const TURN = "The angle is how far it turns, in degrees, more than 0 and at most 360.";
+export const DEPTH = `Enter a depth greater than 0 and at most ${FARTHEST} inches, or type through.`;
+export const EDGE_AXES = ["X", "Y", "Z"] as const;
+export const MAX_ROW = 32; // CAD: checkDrillRow bounds the total number of holes including the seed
+export const BOX_INITIAL_SIZE = 0.125; // CAD: initial dialog value in inches, subject to replay for the chosen box
+export const BOX_HELP = "Choose an earlier new solid. The selected group includes all straight edges parallel to the given world axis on a rectangular box.";
+export const SHELL_HELP = "Choose an unmodified rectangular extrusion aligned with the world axes. Remove one face and thicken the remaining walls inward.";
+export function shellTargets(before: readonly DrawnStep[], replay: readonly DrawnStep[], parts: readonly Modelled[] | undefined) {
+  return before.filter((s): s is DrawnExtrude => {
+    if (!isNewPart(s) || s.kind !== "extrude" || before.some(d => !d.off && "into" in d && d.into === s.name)) return false;
+    // Only a successful earlier Join consumes its tool. Check the complete replay
+    // history, but never use a later Join to decide eligibility at an edited Shell.
+    for (const step of before) {
+      if (step.kind !== "combine" || step.off || step.tool !== s.name) continue;
+      if (!parts || solidResult(replay, parts, s)?.status !== "ok") return false;
+      const status = solidResult(replay, parts, step)?.status;
+      if (status !== "broken" && status !== "skipped") return false;
+    }
+    try { shellBoxLengths(s.name, s, before); return true; } catch { return false; }
+  });
+}
+
+/** The parts a Combine can use: made before it, and not used up by an earlier Combine. Without replay results every step is taken as built. */
+export function combineTargets(before: readonly DrawnStep[], replay: readonly DrawnStep[], parts: readonly Modelled[] | undefined): string[] {
+  const status = (step: ReplayStep) => parts ? solidResult(replay, parts, step)?.status : "ok";
+  return before.filter(isNewPart).filter((part) => before.every((step) => {
+    if (step.off || !isReplayStep(step)) return true;
+    if (step.kind === "combine" && step.tool === part.name) return status(step) === "broken" || status(step) === "skipped";
+    return targetOf(step) !== part.name || status(step) === "ok";
+  })).map((part) => part.name);
+}
+
+export const MIRROR_AXES = [["x", "x (across)"], ["y", "y (up)"]] as const;
+export const HOLE_HELP = "The sketch sets the centres and diameters. A depth in inches starts at the sketch plane and drills away from you in the sketch view. Through cuts across the full part along the same axis.";
+export const MIRROR_HELP = "Use one through hole on a rectangular extrusion. Reflect the selected sketch coordinate about the offset from the sketch origin.";
+export const DIAGONAL = "This row uses a saved custom direction.";
+export const ROW_HELP = "Use a rectangular box. Count includes the first hole. Spacing is centre to centre.";
+export const rowDirections = {
+  top: ["+X", "-X", "+Y", "-Y"],
+  front: ["+X", "-X", "+Z", "-Z"],
+  side: ["+Y", "-Y", "+Z", "-Z"],
+};
+
+export function rowFields(step: DrawnHoleStep | null) {
+  const row = step?.copies?.row;
+  const vector = row?.step;
+  const axis = Array.isArray(vector) && vector.filter(Boolean).length === 1 ? vector.findIndex(v => v !== 0) : -1;
+  // Keep a saved diagonal intact. Its length alone cannot recover the signed components.
+  const diagonal = Array.isArray(vector) && axis < 0 ? step : null;
+  return { enabled: !!row, count: String(row?.n ?? 2), spacing: Array.isArray(vector) ? String(Math.hypot(...vector)) : "2",
+    direction: axis < 0 ? "" : (vector![axis]! < 0 ? "-" : "+") + EDGE_AXES[axis], diagonal };
+}
+
+const EVERY_TURN = 360; // CAD: degrees of a whole turn, which a revolve without an angle makes
+/** What was typed for a distance, a depth or a spacing, or for an angle (turn). Null when it is not one. */
+export const readAmount = (t: string, turn = false): number | null => {
+  if (turn && t.includes('"')) return null;
+  try { const d = inches(t); return Number.isFinite(d) && d > 0 && (!turn || d <= EVERY_TURN) ? d : null; } catch { return null; }
+};
+/** Why a number with too many places was not taken; "" for anything else. */
+export const tooFine = (t: string) => { try { inches(t); } catch (e) { if (e instanceof PrecisionRefusal) return e.message; } return ""; };
+export const badCount = (t: string) => !/^\d+$/.test(t.trim()) || Number(t) < 2 || Number(t) > MAX_ROW;
+export const badAngle = (t: string) => tooFine(t) || TURN;
+export const angleOf = (step: DrawnRevolve) => step.angle ?? EVERY_TURN;
+
+/** The sketches a step at this place in the list can be made from. */
+export const profilesOf = (sketches: readonly DrawnSketch[], before: readonly DrawnStep[], hole: boolean) => sketches.filter((s) => !s.off && before.includes(s) && (!hole || hasCircles(s)));
+/** A row and a mirror start from one circle alone. */
+export const oneCircle = (sketch: DrawnSketch) => Object.values(sketch.items).filter(item => "circle" in item && !item.construction).length === 1;
+
+/** A hole's mirror as its boxes show it. at: the offset that was read last, undefined while there is none. */
+export function mirrorFields(step: DrawnHoleStep | null) {
+  const saved = step?.mirror;
+  return { enabled: !!saved, axis: saved?.axis ?? "x" as const, offset: String(saved?.at ?? ""), at: saved?.at };
+}
+/** The hole with its mirror changed. bad: why it could not be, and the step is then the hole without one. */
+export function withMirror(preview: DrawnHoleStep, reflection: ReturnType<typeof mirrorFields>, patch: Partial<ReturnType<typeof mirrorFields>>): { draft: ReturnType<typeof mirrorFields>; step: DrawnHoleStep; bad: string } {
+  const draft = { ...reflection, ...patch };
+  if (patch.offset !== undefined) {
+    try { draft.at = inches(patch.offset); } catch { draft.at = undefined; }
+  }
+  const { mirror: _, ...base } = preview;
+  if (!draft.enabled) return { draft, step: base, bad: "" };
+  if (draft.at === undefined || !Number.isFinite(draft.at)) {
+    return { draft, step: base, bad: tooFine(draft.offset) || "Enter a signed offset in inches from the sketch origin. Zero is allowed." };
+  }
+  return { draft, step: { ...base, mirror: { axis: draft.axis, at: draft.at } }, bad: "" };
+}
+/** The hole with its row changed, as withMirror. axes: the ways its sketch lets a row go. savedStep: the hole as the design has it. */
+export function withRow(preview: DrawnHoleStep, fields: ReturnType<typeof rowFields>, patch: Partial<ReturnType<typeof rowFields>>, axes: readonly string[], savedStep: DrawnHoleStep | null): { draft: ReturnType<typeof rowFields>; step: DrawnHoleStep; bad: string } {
+  const draft = { ...fields, ...patch };
+  if (draft.diagonal && (draft.diagonal.sketch !== preview.sketch || draft.diagonal.into !== preview.into)) draft.diagonal = null;
+  if (!axes.includes(draft.direction)) draft.direction = axes[0] ?? "";
+  const { copies: _, ...base } = preview;
+  if (!draft.enabled) return { draft, step: base, bad: "" };
+  if (draft.diagonal) return { draft, step: draft.diagonal, bad: "" };
+  // A saved spacing left alone is not typed again, however many places it has.
+  const saved = rowFields(savedStep).spacing;
+  const n = Number(draft.count), spacing = draft.spacing === saved ? Number(draft.spacing) : readAmount(draft.spacing);
+  const direction = draft.direction;
+  if (badCount(draft.count) || !spacing || spacing > FARTHEST) {
+    return { draft, step: base, bad: badCount(draft.count)
+      ? `Enter a whole count from 2 to ${MAX_ROW}, including the seed.`
+      : tooFine(draft.spacing) || `Enter spacing greater than 0 and at most ${FARTHEST} inches.` };
+  }
+  const step: [number, number, number] = [0, 0, 0];
+  step["XYZ".indexOf(direction[1]!)] = direction.startsWith("-") ? -spacing : spacing;
+  return { draft, step: { ...base, copies: { row: { n, step } } }, bad: "" };
+}
+
+export const partName = (value: unknown) => typeof value === "string" && value.trim() ? value : "(missing part)";
+/** One line for the timeline: what a solid step comes to. */
+export const solidTitle = (d: ReplayStep): string => {
+  if (d.kind === "combine") {
+    const into = partName(d.into), tool = partName(d.tool);
+    return d.op === "cut" ? `Cut ${tool} out of ${into}` : d.op === "intersect" ? `Keep what ${into} and ${tool} share` : `Join ${tool} into ${into}`;
+  }
+  if (d.kind === "fillet" || d.kind === "chamfer") {
+    // Tolerant file opening can leave a malformed step on the Timeline.
+    const axis = d.edges?.straightAxis, size = d.kind === "fillet" ? d.r : d.d;
+    const edges = axis === "X" || axis === "Y" || axis === "Z" ? `straight edges parallel to ${axis}` : "edges";
+    const target = typeof d.into === "string" && d.into ? ` on ${d.into}` : "";
+    const amount = Number.isFinite(size) && size > 0 ? `, ${size} in ${d.kind === "fillet" ? "radius" : "distance"}` : "";
+    return `${d.kind === "fillet" ? "Rounds" : "Chamfers"} ${edges}${target}${amount}`;
+  }
+  if (d.kind === "shell") return `Hollows ${d.into} inward by ${d.thickness} in, opening the ${d.open?.side} ${d.open?.axis} face`;
+  if (d.kind === "hole") return `Drills circles from ${d.sketch} into ${d.into}, ${d.depth === "through" ? "through" : `${d.depth} in deep`}`;
+  if (d.kind === "revolve") return `Turns ${d.sketch} ${d.angle ?? 360} degrees about its ${d.axis} axis${d.op === "join" ? ", joined" : d.op === "cut" ? ", cut" : ""}${d.into ? ` into ${d.into}` : ""}`;
+  return `${d.op === "join" ? "Joins" : d.op === "cut" ? "Cuts" : "Pushes out"} ${d.sketch} ${typeof d.distance === "number" ? fraction(d.distance) : d.distance} ${d.way === "toward" ? "toward you" : d.way === "both" ? "both ways" : "away from you"}${d.into ? ` into ${d.into}` : ""}`;
+};
