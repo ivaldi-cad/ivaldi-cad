@@ -158,8 +158,9 @@ test("a view that runs off the drawing area is never taken for a clear sheet", (
 });
 
 test("a piece whose sizes find no clear place at any scale is refused in plain words, never drawn wrong", () => {
-  const w = Array.from({ length: 18 }, (_, i) => 6.1 + 0.1 * i), W = w.reduce((a, b) => a + b, 0) + 17 * 2; // CAD: 18 bays, no two alike
-  const { design, parts, notes } = buildDesign(piece("eighteen bays", CONSOLE, { W: W + 10, D: 24, H: 36, back: "open", bays: [{ w: W }], wall_unit: { d: 12, h: 104, mid: 90, bays: w.map((x) => ({ w: x })) } }));
+  // Eight bays, no two alike, over a unit so tall that only the smallest scale takes its view: no room for their rows of sizes.
+  const w = [7.1, 7.2, 7.3, 7.4, 7.6, 7.7, 7.8, 7.9], W = 60 + 7 * 2; // CAD: the bays and the stiles between them
+  const { design, parts, notes } = buildDesign(piece("eight bays", CONSOLE, { W: W + 10, D: 24, H: 36, back: "open", bays: [{ w: W }], wall_unit: { d: 12, h: 270, mid: 200, bays: w.map((x) => ({ w: x })) } }));
   const built = solids(parts);
   assert.throws(() => viewSheets(design, parts, notes, built, "Shop drawing sets"), { name: "Refusal", message: "The front does not fit a drawing sheet at any standard scale, even 1:48." });
   for (const b of built) b.shape.delete();
