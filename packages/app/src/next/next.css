@@ -182,6 +182,9 @@ header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0
   .cut { border-collapse: collapse; width: 100%; } .cut :is(th, td) { padding: 6px 10px 6px 0; text-align: left; font-weight: 400; border-bottom: 1px solid var(--line); vertical-align: top; } .cut th { font-size: 14px; color: var(--mute); padding-top: 12px; }
   .cut :is(th, td).r { text-align: right; padding-right: 0; } .cut small { display: block; font-size: 13px; color: var(--mute); } .cut tfoot :is(th, td) { border-bottom: 0; font-weight: 600; color: var(--ink); padding-top: 10px; }
   .cut tr.on { background: var(--tint); } .cut tr.on :is(td, small) { color: var(--ontint); }
+  .cut .show { border: 0; background: none; display: block; width: 100%; padding: 0; min-height: 0; text-align: left; white-space: normal; color: inherit; } .cut tbody tr:has(.show) { cursor: pointer; }
+  .about { grid-column: 1 / -1; background: var(--solid); color: var(--ink); border: 1px solid var(--edge); border-radius: 7px; padding: 8px 10px; margin: 6px 0 2px; } .about .facts { margin: 0; gap: 3px 12px; font-size: 14px; } .about .facts dd { font-size: 14px; } .about dd button { display: block; min-height: 28px; margin-top: 3px; padding: 2px 9px; font-size: 14px; } .about .warn { margin: 4px 0 0; }
+  .about select { width: 100%; min-height: 28px; font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--edge); border-radius: 7px; }
   .facts { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; margin: 0 0 14px; } .facts dt { color: var(--mute); } .facts dd { margin: 0; font-family: var(--mono); font-size: 13.5px; text-align: right; overflow-wrap: anywhere; }
   .facts.words { grid-template-columns: auto 1fr; } .facts.words dd { font: inherit; text-align: left; } .facts dt kbd + kbd { margin-left: 8px; } .facts small { font-size: 13px; color: var(--mute); margin-left: 8px; }
 
@@ -222,6 +225,7 @@ header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0
 
   /* the whole job, side by side: the model's tile is a window onto the live view */
   &:has(.job) { background: var(--jobbg); } &:has(.job) .view { clip-path: inset(var(--window, 0) round 12px); }
+  .job :is([data-pane=tree], .rule) { display: none; } /* nothing in them is worked out, read out or reached, and they keep their place */
   .whole { position: absolute; inset: var(--top) var(--m) var(--m); display: grid; gap: 8px; grid-template: 60% minmax(0, 1fr) 92px / 41fr 35fr 24fr; }
   .tile { background: var(--solid); border: 1px solid var(--line); border-radius: 12px; padding: 0 14px 10px; pointer-events: auto; display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; } .tile .cap { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 10px 0 6px; flex: none; } .tile .note { font-size: 14px; color: var(--mute); white-space: nowrap; } .tile .scroll { flex: 1; min-height: 0; }
   .t-model { background: none; pointer-events: none; } .t-model :is(h2, .note) { background: var(--pane); border-radius: 6px; padding: 1px 7px; margin-left: -7px; } .t-model .note:empty { display: none; } .t-model .back { align-self: flex-start; background: var(--pane); border-radius: 6px; padding: 3px 7px; margin: 0 0 0 -7px; } .t-laser { grid-area: 2 / 1 / 4 / 2; } .t-drawings { grid-area: 1 / 2; } .t-cuts { grid-area: 2 / 2 / 4 / 3; } .t-rules { grid-area: 1 / 3 / 3 / 4; } .t-strength { grid-area: 3 / 3; } .t-strength p { margin: 0; line-height: 1.25; }

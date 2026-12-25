@@ -4,6 +4,7 @@ import type { Ctx } from "../state.tsx";
 import { asked } from "./asked.ts";
 import { edit, finish, remove, removeShape } from "./draw.tsx";
 import type { Screen } from "./screen.ts";
+import { PICKS as MAKE } from "./tools-make.tsx";
 import { button, pickedStep, type Action } from "./tools-shared.tsx";
 
 /** A page of the window on the right: open it, or close it when it is the one open. */
@@ -18,6 +19,9 @@ const into = (id: NonNullable<Screen["page"]>) => ({ ...page(id), run: (c: Ctx, 
   s.toggle(id);
 } });
 const onStep = (c: Ctx, s: Screen) => (pickedStep(c, s) ? c.saving ? needs.saving : undefined : c.selected ? needs.template : needs.step);
+
+/** The parts list, with the card of the picked part open in it and the keyboard on its line. */
+export const showPart = (c: Ctx, s: Screen) => { c.focusLater(() => document.querySelector<HTMLElement>('[data-pane="panel"] .line.on .show')); if (s.page !== "parts") s.toggle("parts"); };
 
 function historyTool(way: "undo" | "redo") {
   return {
@@ -42,6 +46,7 @@ export const actions: Action[] = [
   { id: "checks", icon: "checks", group: "Shop", ...page("checks") },
   { id: "sizes", icon: "sizes", group: "Shop", ...page("sizes"), run: sizes },
   { id: "parts", icon: "parts", group: "Shop", ...page("parts") },
+  { id: "about", icon: "help", group: "Shop", run: showPart, held: (c) => (c.selected ? undefined : needs.part) },
   { id: "shopfiles", icon: "cutlist", group: "Shop", ...into("shop"), held: (c, s) => saved(c, s, "shop", c.shopWhy) },
   { id: "renders", icon: "appearance", group: "Shop", ...into("pictures"), held: (c, s) => saved(c, s, "pictures", pictureWhy(c.shopWhy)) },
 
@@ -76,9 +81,10 @@ export const BAR = {
 };
 
 export const PICKS = {
-  part: ["edit", "pattern", "combine", "hide"],
+  ...{ face: [...MAKE.face, "about"] }, // the face's own tools, and all about its part
+  part: ["edit", "pattern", "combine", "hide", "about"],
   step: ["edit", "pattern", "off", "del"],
-};
+} as { part: string[]; step: string[] };
 
 /** The workspaces beside the design's name: the ones Ivaldi has open their tool in the old screen. */
 export const SPACES: { name: string; tool?: string; line?: string }[] = [

@@ -8,6 +8,7 @@ import { px } from "./layout.ts";
 import type { Screen } from "./screen.ts";
 import { rollTo } from "./draw.tsx";
 import { BAR, mark, pressTool, tool } from "./tools.tsx";
+import { showPart } from "./tools-read.tsx";
 
 /** checked: shown with a tick (a choice of one is a radio); null is a line between items. */
 export interface Item { label: string; more?: string; checked?: boolean; radio?: boolean; run: () => void }
@@ -79,6 +80,7 @@ export function BarMenu({ c, s }: { c: Ctx; s: Screen }) {
   const m = c.menu, p = m && c.solids.find((x) => x.id === m.id);
   if (!p || !m) return null;
   return <Menu key={`part ${p.id}`} title={p.name} at={m} onClose={() => c.setMenu(null)} items={[
+    { label: "What is it", run: () => { c.setSelected(p.id); s.setJob(false); showPart(c, s); } },
     { label: "Show in the cut list", run: () => { c.setSelected(p.id); if (s.page !== "cut") s.toggle("cut"); } },
     { label: "Hide it", run: () => c.setHidden(c.toggle(c.hidden, [p.id], true)) },
     { label: "Show everything", run: () => { c.setOnly(""); c.setHidden(new Set()); } },

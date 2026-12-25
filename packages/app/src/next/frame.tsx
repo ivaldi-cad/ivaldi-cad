@@ -1,5 +1,6 @@
 // The new screen's frame (step S3): the 3D view fills the window and everything else floats over it. This file puts the
 // parts in place and listens to the keys; each part of the screen is a small file of its own beside it.
+import type { VNode } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { readout } from "../panels/tools.tsx";
 import type { Ctx } from "../state.tsx";
@@ -47,7 +48,7 @@ function Panel({ c, s, id }: { c: Ctx; s: Screen; id: Page }) {
   return (
     <Pane s={s} id="panel" name={{ ...TABS, ...PAGES }[id]} label="Window" onClose={() => s.set({ page: null })}>
       {!alone && <div class="tabrow" role="group" aria-label="Lists">{(Object.keys(TABS) as (keyof typeof TABS)[]).map((k) => <button aria-pressed={k === id} onClick={() => s.set({ page: k })}>{TABS[k]}</button>)}</div>}
-      <div class="body">{id === "cut" && c.rolled !== undefined && <p class="back">The timeline is rolled back to step {c.rolled}. This counts the piece as it stands there, not the whole design.</p>}{id === "files" ? <Files c={c} s={s} /> : id === "shop" ? <ShopFiles c={c} /> : id === "pictures" ? <Pictures c={c} /> : id === "changed" ? <WhatChanged c={c} /> : id === "cut" ? <Cut c={c} /> : id === "rules" ? <Rules c={c} /> : id === "checks" ? <Checks c={c} /> : id === "sizes" ? <Sizes c={c} s={s} /> : <Parts c={c} />}</div>
+      <div class="body">{id === "cut" && c.rolled !== undefined && <p class="back">The timeline is rolled back to step {c.rolled}. This counts the piece as it stands there, not the whole design.</p>}{id === "files" ? <Files c={c} s={s} /> : id === "shop" ? <ShopFiles c={c} /> : id === "pictures" ? <Pictures c={c} /> : id === "changed" ? <WhatChanged c={c} /> : id === "cut" ? <Cut c={c} /> : id === "rules" ? <Rules c={c} /> : id === "checks" ? <Checks c={c} /> : id === "sizes" ? <Sizes c={c} s={s} /> : <Parts c={c} s={s} />}</div>
     </Pane>
   );
 }
@@ -165,6 +166,11 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
     return () => { view.removeEventListener("pointerdown", down); view.removeEventListener("pointermove", move); view.removeEventListener("pointerup", up); };
   }, []);
 
+  // The parts list and the timeline stay in the page while the whole job is open, so they are not built anew and keep their place (S13a).
+  // The very same elements: a change of the design is not drawn in them until they are back. next.css hides them.
+  const lists = useRef<{ tree?: VNode; line?: VNode }>({});
+  if (!s.job) lists.current = { ...(kept.tree ? { tree: <Tree c={c} s={s} /> } : {}), line: <Timeline c={c} s={s} /> };
+
   // Light or dark is worn by this screen alone: the old one keeps its own setting.
   useLayoutEffect(() => { root.current!.parentElement!.dataset.look = s.look; }, [s.look]);
 
@@ -189,14 +195,14 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
       {s.job && <Whole c={c} s={s} />}
       <Over c={c} s={s} />
       <Rescue c={c} s={s} />
-      {s.job ? null : kept.tree ? <Tree c={c} s={s} /> : <button class="ui treeback" onClick={() => s.set({ tree: true })}>Parts list</button>}
+      {kept.tree ? lists.current.tree : !s.job && <button class="ui treeback" onClick={() => s.set({ tree: true })}>Parts list</button>}
       <Cube viewer={viewer} turn={turn} />
       {s.page && !s.job && <Panel c={c} s={s} id={s.page} />}
       {kept.help && <Help c={c} s={s} />}
       {glance && <Pane s={s} id="glance" name="Shop rules" label="Shop rules, short" onClose={() => s.set({ glance: false })}><Glance c={c} s={s} /></Pane>}
       {c.listed && !c.designs.length && !c.error && <section class="ui start" aria-label="Start"><h2>Nothing here yet</h2><p>Start a design, or open one from this computer.</p><div class="btns"><button class="go" onClick={() => pressTool(tool("new"), c, s)}>New design</button><button onClick={() => s.toggle("files")}>Open</button></div></section>}
       <Word c={c} s={s} />
-      {!s.job && <Timeline c={c} s={s} />}
+      {lists.current.line}
       {s.finding && <Find c={c} s={s} />}
       <BarMenu c={c} s={s} />
     </div>

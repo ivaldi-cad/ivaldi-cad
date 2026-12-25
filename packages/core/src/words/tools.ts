@@ -66,6 +66,7 @@ export const toolWords = {
   checks: { name: "Checks", line: "Shows the checks on the design as it is now.", more: "Each one says pass, fail, does not apply or not checked, and what was measured. Not checked never means pass. On screen, shop rules have their own list. By command, Ivaldi builds the design and runs every check. N/A means does not apply. SKIP means not checked." },
   sizes: { name: "Named sizes", line: "Lists the design's settings and named sizes.", more: "A named size can set several parts at once." },
   parts: { name: "Parts", line: "Lists the parts with their stock and weight.", more: "By command, also the part count, total weight and overall size." },
+  about: { name: "What is it", line: "Says all about the part you pick: its size, material, weight and cut list line." },
   shopfiles: { name: "Shop files", line: "Makes the laser files, saw list and drawings.", more: "Includes laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far). Solids made with Extrude or Revolve are not in these files yet." },
   renders: { name: "Renders", line: "Makes finished pictures of the piece.", more: "Four pictures for the customer to approve, all to the same scale. They take minutes." },
 

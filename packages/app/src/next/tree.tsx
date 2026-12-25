@@ -1,6 +1,7 @@
 // The parts list (step S3): the design's real parts. A part made by hand has a line of its own; the many parts of a
 // template share a line for each assembly, which opens to show them. The eye hides them in the view, never in the weight.
-import { weightText } from "@gerarden-cad/core/solids";
+import { countSolids, weightText } from "@gerarden-cad/core/solids";
+import { partCount } from "../part-facts.ts";
 import type { Ctx } from "../state.tsx";
 import { Icon } from "./icons.tsx";
 import { behind } from "./lists.tsx";
@@ -28,6 +29,7 @@ export function Tree({ c, s }: { c: Ctx; s: Screen }) {
   const groups = [...new Set(solids.filter((p) => !byHand(p)).map((p) => p.assembly))];
   return (
     <Pane s={s} id="tree" name="Parts" onClose={() => s.set({ tree: false })} sum={c.cut && solids.length > 0 && <span class="sum" aria-busy={behind(c)} title={`${weightText(c.cut.weightLb, c.cut.solids)}. A hidden part is still counted and weighed.`}>{(c.cut.solids ?? []).some((p) => p.weightLb === null) ? "not all weighed" : <><span class="mono">{weightText(c.cut.weightLb)}</span> total</>}</span>}>
+      {c.model && solids.length > 0 && <p class="fine counted" aria-busy={behind(c)}>{partCount(c.model.parts.length + countSolids(c.solidRows), c.hiddenCount)}</p>}
       {solids.length ? <ul class="scroll counted" aria-busy={behind(c)}>
         {solids.filter(byHand).map((p) => <li>{part(p)}</li>)}
         {groups.map((a) => {
