@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { FINISH_WORDS, type Finish } from "@gerarden-cad/core/part";
 import type { DrawnPlate } from "@gerarden-cad/core/drawn";
 import { drawnInches, howToFix, refusals, SAVING, sizedStep } from "../editing.ts";
-import { biteWords, bitesInto, boxName, boxText, CORNER_KEYS, cornerAfter, ENDS, GRAIN_ASK, GRAIN_WORDS, isChamfered, isWood, PLANES, plateProblem, prune, SAY, SHAPES, settleAll, settleBox, sheets, sitsOn, typeBox, withCorners, withEnds, withGrain, withOutline, withStock, withToward, woods, type Before, type PlateEd } from "../plate.ts";
+import { biteWords, bitesInto, boxName, boxText, cornerAfter, ENDS, GRAIN_ASK, GRAIN_WORDS, hidesRed, isChamfered, isWood, keepPlace, moveRows, PLANES, plateProblem, prune, SAY, SHAPES, settleAll, settleBox, sheets, sitsOn, typeBox, withCorners, withEnds, withGrain, withOutline, withStock, withToward, woods, type Before, type PlateEd } from "../plate.ts";
 import type { Ctx } from "../state.tsx";
 import { askFace, flat, putPlate } from "./draw.tsx";
 import "./make.css";
@@ -35,18 +35,18 @@ export function Plating({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | nu
   const leave = (key: string) => () => { const was = hand.current?.key === key ? hand.current.was : plate; hand.current = null; c.upPlate((e) => settleBox(e, key, was, resolve)); };
   const cancel = () => {
     if (!c.mayDrop(ed, "plate", isNew)) return;
-    c.setFacing(false); c.setPlateEd(null); c.setTab("part");
+    c.setFacing(false); s.pick({}); c.setPlateEd(null); c.setTab("part");
     c.focusLater(() => (isNew ? null : find(`.nx [data-step=${JSON.stringify(orig!.name)}]`)) ?? find(".nx .bar [data-tool=plate]"));
   };
   const finish = () => {
     if (c.saving || c.drawHeld) return;
-    const next = settleAll(ed, hand.current, resolve), wrong = refusals(next).length > 0 || !!plateProblem(next.item, orig, c.drawn, resolve);
+    const next = settleAll(ed, hand.current, resolve), wrong = !!next.faceBad || refusals(next).length > 0 || !!plateProblem(next.item, orig, c.drawn, resolve);
     hand.current = null;
     if (wrong) {
       c.upPlate(() => next);
-      return c.focusLater(() => find(`.floats.free .err, ${PANEL} .err`) ?? (isWood(next.item.stock) && !next.item.grain ? find(`${PANEL} [aria-label=Grain]`) : find(`${PANEL} [aria-label=Name]`)));
+      return c.focusLater(() => (next.faceBad ? find(`${PANEL} [data-keep-place]`) : null) ?? find(`.floats.free .err, ${PANEL} .err`) ?? (isWood(next.item.stock) && !next.item.grain ? find(`${PANEL} [aria-label=Grain]`) : find(`${PANEL} [aria-label=Name]`)));
     }
-    c.setFacing(false);
+    c.setFacing(false); s.pick({}); // the face it was put on was picked for this plate alone
     c.commit(isNew ? null : orig, [next.item]);
     c.setPlateEd(null); c.setTab("part"); s.say(null);
     c.focusLater(() => find(`.nx [data-step=${JSON.stringify(next.item.name)}]`));
@@ -106,7 +106,7 @@ export function Plating({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | nu
   const show = lens && sized && !sized.shape && !c.facing, W = show && ruled(px, [0, 0], [sized.w, 0], [0, -1]), H = show && ruled(px, [sized.w, 0], [sized.w, sized.h], [1, 0]);
   const near = W && H && Math.abs(W.box[0] - H.box[0]) < APART.x && Math.abs(W.box[1] - H.box[1]) < APART.y;
   const flatOut = !plate.shape && (!sized || (c.viewer.current && !c.viewer.current.ok)); // nowhere to stand in the view
-  const chamfered = isChamfered(plate, sized), corners = plate.shape;
+  const chamfered = isChamfered(plate), corners = plate.shape, holds = (next: DrawnPlate) => (hidesRed(ed, next) ? { disabled: true, title: SAY.red } : {});
   const deep = Object.keys(ed.bad).some((k) => k !== "w" && k !== "h");
   return <>
     {lens && sized && <svg class="over" aria-hidden="true">{wood && !plate.grain && <Line class="shape loose" d={path([[0, 0], [sized.w, 0], [sized.w, sized.h], [0, sized.h]].map((q) => px(q as P2)), true)} />}{W && W.art}{H && H.art}
@@ -117,30 +117,31 @@ export function Plating({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | nu
         {flatOut && <Row name="Size">{box("w", true)}<span>x</span>{box("h")}</Row>}
         <Row name="Name"><input aria-label="Name" value={plate.name} autocomplete="off" spellcheck={false} onInput={(e) => put({ ...plate, name: e.currentTarget.value })} /></Row>
         <Row name="Material"><select aria-label="Material" value={plate.stock} onChange={(e) => put(withStock(plate, e.currentTarget.value))}>
-          <optgroup label="Steel">{sheets().map((x) => <option value={x.id}>{x.label}</option>)}</optgroup><optgroup label="Wood">{woods().map((x) => <option value={x.id}>{x.label}</option>)}</optgroup></select></Row>
+          <optgroup label="Steel">{sheets().map((x) => <option value={x.id}>{x.label}</option>)}</optgroup><optgroup label="Wood" {...holds(withStock(plate, woods()[0]!.id))}>{woods().map((x) => <option value={x.id}>{x.label}</option>)}</optgroup></select></Row>
         {wood && <Row name="Grain"><select aria-label="Grain" value={plate.grain ?? ""} onChange={(e) => put(withGrain(plate, e.currentTarget.value))}><option value="">{GRAIN_ASK}</option>{GRAIN_WORDS.map(([k, w]) => <option value={k}>{w}</option>)}</select></Row>}
         <div class="prow"><span class="switch" role="group" aria-label="Sketch plane">{PLANES.map(([k, l, about]) => <button aria-pressed={plate.plane === k} title={about} onClick={() => put({ ...plate, plane: k })}>{l}</button>)}</span>
-          <button data-pick-face class="tog" aria-pressed={c.facing} disabled={!sized && !c.facing} title={SAY.pickLine} onClick={() => { c.upPlate(({ faceBad: _, ...e }) => e); if (c.facing) c.setFacing(false); else askFace(c, (f) => putPlate(s.live.c, f)); }}>{SAY.pick}</button></div>
+          <button data-pick-face class="tog" aria-pressed={c.facing} disabled={!sized && !c.facing} title={SAY.pickLine} onClick={() => { if (c.facing) c.setFacing(false); else askFace(c, (f) => putPlate(s.live.c, f)); }}>{SAY.pick}</button></div>
         {c.facing && <p class="fine" role="status" data-picking>{SAY.picking}</p>}
         {sitsOn(ed, sized) && <p class="fine" role="status" data-on-face>{ed.onFace!.words}</p>}
         <details open={more || deep} onToggle={(e) => setMore(e.currentTarget.open)}><summary>{wood ? "Finish and place" : "Corners, outline and place"}</summary>
           <Row name="Finish"><select aria-label="Finish" value={plate.finish ?? "raw"} onChange={(e) => put({ ...plate, finish: e.currentTarget.value as Finish })}>{Object.entries(FINISH_WORDS).map(([k, w]) => <option value={k}>{w}</option>)}</select></Row>
-          {!wood && <Row name="Shape"><select aria-label="Shape" value={corners ? "corners" : "rectangle"} onChange={(e) => put(withOutline(plate, e.currentTarget.value as keyof typeof SHAPES))}>{Object.entries(SHAPES).map(([k, w]) => <option value={k}>{w}</option>)}</select></Row>}
-          {!wood && !corners && <Row name="Corners"><select aria-label="Corners" value={chamfered ? "chamfer" : "round"} onChange={(e) => put(withEnds(plate, e.currentTarget.value as keyof typeof ENDS))}>{Object.entries(ENDS).map(([k, w]) => <option value={k}>{w}</option>)}</select>{box(chamfered ? "c" : "r")}</Row>}
+          {!wood && <Row name="Shape"><select aria-label="Shape" {...holds(withOutline(plate, corners ? "rectangle" : "corners"))} value={corners ? "corners" : "rectangle"} onChange={(e) => put(withOutline(plate, e.currentTarget.value as keyof typeof SHAPES))}>{Object.entries(SHAPES).map(([k, w]) => <option value={k}>{w}</option>)}</select></Row>}
+          {!wood && !corners && <Row name="Corners"><select aria-label="Corners" {...holds(withEnds(plate, chamfered ? "round" : "chamfer"))} value={chamfered ? "chamfer" : "round"} onChange={(e) => put(withEnds(plate, e.currentTarget.value as keyof typeof ENDS))}>{Object.entries(ENDS).map(([k, w]) => <option value={k}>{w}</option>)}</select>{box(chamfered ? "c" : "r")}</Row>}
           {corners && <>
             <p class="fine"><span data-size>{drawnInches(sized?.w ?? plate.w)} x {drawnInches(sized?.h ?? plate.h)}</span>, {SAY.reach}. Corners go {SAY.corners}.</p>
             <div class="corners" role="group" aria-label="Corners"><i /><i>x</i><i>y</i><i>radius</i><i /><i />{corners.map((_, i) => <><b>{i + 1}</b>{["cx", "cy", "cr"].map((f) => box(f + i))}
-              <button aria-label={`Add a corner after ${i + 1}`} title={SAY.after} disabled={!sized} onClick={() => { if (sized?.shape) put(cornerAfter(plate, i, sized, resolve), CORNER_KEYS); }}>+</button>
-              <button aria-label={`Take out corner ${i + 1}`} title={corners.length <= FEWEST ? SAY.three : undefined} disabled={corners.length <= FEWEST} onClick={() => put(withCorners(plate, corners.toSpliced(i, 1), resolve), CORNER_KEYS)}>x</button></>)}</div></>}
+              <button aria-label={`Add a corner after ${i + 1}`} title={SAY.after} disabled={!sized} onClick={() => { if (sized?.shape) { const next = cornerAfter(plate, i, sized, resolve); c.upPlate((e) => moveRows(e, next, "corner", i, 1)); } }}>+</button>
+              <button aria-label={`Take out corner ${i + 1}`} title={corners.length <= FEWEST ? SAY.three : undefined} disabled={corners.length <= FEWEST} onClick={() => c.upPlate((e) => moveRows(e, withCorners(plate, corners.toSpliced(i, 1), resolve), "corner", i, -1))}>x</button></>)}</div></>}
           <label class="tick"><input type="checkbox" aria-label="Thickness toward you" checked={plate.toward === true} onChange={(e) => put(withToward(plate, e.currentTarget.checked))} /><span>Thickness {SAY.toward}</span></label>
           <p class="fine">{SAY.corner}</p>
           <div class="place">{["X", "Y", "Z"].map((a, k) => <label>{a} {box(`at${k}`)}</label>)}</div>
         </details>
       </div>
       <div class="pfoot">
-        {[...(ed.faceBad ? [ed.faceBad] : []), ...(into && sized ? [biteWords(sized, ed.onFace!.name)] : []), ...said, ...(problem ? [howToFix(problem)] : [])].map((t) => <p class="refusal" role="alert">{t}</p>)}
+        <div class="says">{[...(ed.faceBad ? [ed.faceBad] : []), ...(into && sized ? [biteWords(sized, ed.onFace!.name)] : []), ...said, ...(problem ? [howToFix(problem)] : [])].map((t) => <p class="refusal" role="alert">{t}</p>)}</div>
+        {ed.faceBad && <button class="stay" data-keep-place title={SAY.stayLine} onClick={() => c.upPlate(keepPlace)}>{SAY.stay}</button>}
         {c.saving && <p class="fine" role="status">{SAVING}</p>}
-        <div class="btns"><button class="go" disabled={!!problem || said.length > 0 || c.saving || c.drawHeld} onClick={finish}>{isNew ? SAY.make : SAY.update}</button><button onClick={cancel}>Cancel</button></div>
+        <div class="btns"><button class="go" disabled={!!problem || !!ed.faceBad || said.length > 0 || c.saving || c.drawHeld} onClick={finish}>{isNew ? SAY.make : SAY.update}</button><button onClick={cancel}>Cancel</button></div>
       </div>
     </Pane>
   </>;

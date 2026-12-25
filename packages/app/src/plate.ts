@@ -8,7 +8,7 @@ import type { Finish, Grain } from "@gerarden-cad/core/part";
 import { Refusal } from "@gerarden-cad/core/design";
 import { editableInches, fraction } from "@gerarden-cad/core/units";
 import { STOCK } from "@gerarden-cad/core/stock";
-import { boxWords, drop, howToFix, readBox, sizedStep, type Ed, type ResolveDrawing } from "./editing.ts";
+import { boxWords, drop, howToFix, readBox, sizedStep, type Ed, type ResolveDrawing, type Texts } from "./editing.ts";
 
 /** The sheets and plates a plate can be cut from, as the stock list names them. */
 export const sheets = () => [...STOCK.values()].filter((s) => s.kind === "sheet").map((s) => ({ id: s.id, label: s.label }));
@@ -32,6 +32,7 @@ export const SAY = {
   corner: "Where the plate's lower-left corner sits, on the face you see",
   corners: "in order round the plate, from its lower-left corner; a radius rounds a corner",
   after: "A new corner halfway to the next one", three: "A plate needs at least 3 corners",
+  red: "Put the size in red right first", stay: "Keep where it was", stayLine: "The plate stays where it was before that face was picked",
   make: "Make it a part", update: "Update the part",
 };
 
@@ -67,13 +68,29 @@ export type PlateEd = Ed<DrawnPlate> & { pat: Pattern; onFace?: PutOn; faceBad?:
 function shownKeys(p: DrawnPlate, pat: Pattern): (k: string) => boolean {
   const wood = isWood(p.stock), holes = (p.holes ?? []).length;
   const n = (re: RegExp, count: number) => (k: string) => { const m = k.match(re); return !!m && Number(m[1]) < count; };
-  const fixed = new Set(["at0", "at1", "at2", ...(p.shape ? [] : ["w", "h", ...(wood ? [] : [(p.chamfer ?? 0) > 0 ? "c" : "r"])]),
+  const fixed = new Set(["at0", "at1", "at2", ...(p.shape ? [] : ["w", "h", ...(wood ? [] : [isChamfered(p) ? "c" : "r"])]),
     ...(holes ? (pat.kind === "circle" ? ["pdia"] : pat.kind === "grid" ? ["ps", "pt"] : ["ps"]) : [])]);
   const rows = [n(/^h[xyd](\d+)$/, holes), n(/^s[xywh](\d+)$/, (p.slots ?? []).length), n(/^n[awd](\d+)$/, p.shape ? 0 : (p.notches ?? []).length), n(/^c[xyr](\d+)$/, (p.shape ?? []).length)];
   return (k) => fixed.has(k) || rows.some((r) => r(k));
 }
 /** The editor with only the boxes it shows; a change to the plate or the pattern also drops a pattern's refusal. */
 export const prune = (e: PlateEd, family?: RegExp): PlateEd => { const keep = shownKeys(e.item, e.pat); return drop(e, (k) => k === "pattern" || !keep(k) || !!family?.test(k)); };
+
+/** A refused size of the plate would lose its box, and the size from before would stand without a word: that change waits. */
+export const hidesRed = (e: PlateEd, next: DrawnPlate): boolean => { const keep = shownKeys(next, e.pat); return Object.keys(e.bad).some((k) => OWN.test(k) && !keep(k)); };
+const ROWS = { corner: "c[xyr]", hole: "h[xyd]", slot: "s[xywh]", notch: "n[awd]" } as const;
+/** The plate with a row put in after row i (by 1), or row i taken out (by -1): what is typed and refused in the other rows moves with them. */
+export function moveRows(e: PlateEd, item: DrawnPlate, what: keyof typeof ROWS, i: number, by: 1 | -1): PlateEd {
+  const key = new RegExp(`^(${ROWS[what]})(\\d+)$`), to = (n: number) => (n > i ? n + by : n);
+  const move = (t: Texts, words = (s: string) => s): Texts => Object.fromEntries(Object.entries(t).flatMap(([k, s]) => {
+    const m = k.match(key);
+    return !m ? [[k, s]] : by < 0 && Number(m[2]) === i ? [] : [[m[1]! + to(Number(m[2])), words(s)]];
+  }));
+  const named = (s: string) => s.replace(new RegExp(`\\b(${what}) (\\d+)`, "gi"), (_, w: string, n: string) => `${w} ${to(Number(n) - 1) + 1}`);
+  return prune({ ...e, item, typed: move(e.typed), bad: move(e.bad, named) });
+}
+/** The last face was refused, and the person keeps the place the plate had. */
+export const keepPlace = ({ faceBad: _, ...e }: PlateEd): PlateEd => e;
 
 /**
  * The plate on a face picked (WORKLIST D1): flat on it, its thickness out of the part and its corner on the face's (or where
@@ -118,7 +135,7 @@ export function withStock(plate: DrawnPlate, stock: string): DrawnPlate {
     const { shape: _s, notches: _n, ...plain } = rest;
     return { ...plain, stock, r: 0, ...((plate.finish ?? "raw") === "raw" ? { finish: "stain per job" as Finish } : {}) };
   }
-  return { ...rest, stock, ...(plate.chamfer ? { chamfer: plate.chamfer } : {}), ...(plate.finish === "stain per job" ? { finish: "raw" as Finish } : {}) };
+  return { ...rest, stock, ...(isChamfered(plate) ? { chamfer: plate.chamfer! } : {}), ...(plate.finish === "stain per job" ? { finish: "raw" as Finish } : {}) };
 }
 /** Which way the grain runs; "" when that is not said. */
 export function withGrain(plate: DrawnPlate, grain: string): DrawnPlate {
@@ -137,15 +154,14 @@ export function withEnds(plate: DrawnPlate, to: keyof typeof ENDS): DrawnPlate {
   const { chamfer: _c, ...rest } = plate;
   return to === "chamfer" ? { ...rest, r: 0, chamfer: typeof plate.r === "string" ? plate.r : Math.max(plate.r ?? 0, 0.25) } : { ...rest, r: plate.chamfer ?? plate.r ?? 0 }; // CAD: a chamfer starts at 1/4 at least
 }
-export const isChamfered = (plate: DrawnPlate, sized: DrawnPlate | null | undefined): boolean => (sized ? (sized.chamfer ?? 0) > 0 : !!plate.chamfer);
+/** Which of the two was picked. Never how big it is: 0 is on the way to 0.5. (A design from before may hold a chamfer of 0 beside a radius: that one is round.) */
+export function isChamfered(plate: DrawnPlate): boolean { return plate.chamfer !== undefined && !plate.r; }
 /** The thickness toward whoever looks at the plane, or away. */
 export function withToward(plate: DrawnPlate, on: boolean): DrawnPlate {
   const { toward: _, ...rest } = plate;
   return on ? { ...rest, toward: true } : rest;
 }
 
-/** The boxes of a plate's corners: their numbers shift when one is put in or taken out. */
-export const CORNER_KEYS = /^c[xyr]\d+$/;
 const midpoint = (a: DrawnCorner, b: DrawnCorner): DrawnCorner => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 /** Drawn corner by corner (END-RESULT B9): its width and height are how far its corners reach. */
 export function withCorners(plate: DrawnPlate, shape: DrawnCorner[], resolve: ResolveDrawing): DrawnPlate {
@@ -177,6 +193,7 @@ export function withBox(plate: DrawnPlate, key: string, v: number | string, reso
   const [, f, i] = /^(\D+)(\d+)?$/.exec(key)!, n = Number(i);
   if (f === "at") return { ...plate, at: plate.at.with(n, v as number) as [number, number, number] };
   if (/^c[xyr]$/.test(f!)) return withCorners(plate, plate.shape!.map((p, k) => { if (k !== n) return p; const c = { ...p, [f![1]!]: v }; if (!c.r) delete c.r; return c; }), resolve);
+  if (f === "r") { const { chamfer: _, ...rest } = plate; return { ...rest, r: v as number }; }
   return { ...plate, [f === "c" ? "chamfer" : f!]: v };
 }
 /** A box's name, as it is read out and as a refusal says it. */

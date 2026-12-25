@@ -3,6 +3,8 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import type { Page } from "playwright";
+import { buildModel } from "../src/model.ts";
+import { dxfText, profile } from "../../shop/src/dxf.ts";
 import { block, box, built, errors, find, frames, holdBuilder, letGo, LOOKS, middle, open, person, plate, size, SIZES, tidy, use, word } from "./next.page.ts";
 import { begin, button, corner, field, more, panel, put, save, says, startPlate } from "./next.plate.ts";
 import { contrast } from "./next.contrast.ts";
@@ -445,4 +447,184 @@ test("a plate waits for the design just picked, and says so", async (t) => {
   assert.match((await word(p))!, /Wait a moment: the design just picked is being built/);
   assert.equal(await panel(p).count(), 0);
   await letGo(p);
+});
+
+/** Types in a box the way a person does: all of it picked, then one key at a time. */
+async function keys(p: Page, label: string, text: string, root = p.locator(".nx")): Promise<void> {
+  await root.getByLabel(label, { exact: true }).click();
+  await p.keyboard.press("Control+a");
+  for (const k of text) { await p.keyboard.press(k); await frames(p); }
+}
+/** The laser's file of a part of a saved design. */
+function laser(file: string, name: string): string {
+  const part = buildModel(JSON.parse(file)).parts.find((x) => "where" in x && x.where === name)!;
+  return dxfText(profile(part as never), "test");
+}
+const count = (dxf: string, what: string) => dxf.split(/\r?\n/).filter((l) => l === what).length;
+
+test("the corners stay the kind that was picked while a size is typed key by key, and the laser cuts eight lines, the same from both screens", async (t) => {
+  const cuts: string[] = [];
+  for (const isNew of [true, false]) {
+    const p = await open(await person());
+    t.after(() => p.context().close());
+    await begin(p, isNew ? "Bevel new" : "Bevel old", [plate("Floor", [0, 0, 0.1196], 24, 12)]);
+    if (isNew) { await startPlate(p); await more(p); } else { await use(p, "oldscreen"); await p.locator("[data-draw-plate]").click(); await p.locator(".sketch-view").waitFor(); }
+    const root = p.locator(isNew ? ".nx" : ".sketch"), box = root.getByLabel("Chamfer", { exact: true });
+    await root.getByLabel("Corners", { exact: true }).selectOption("chamfer");
+    // Nothing at all, and nought, are on the way to a size: neither is another kind of corner.
+    for (const text of ["", "0"]) {
+      await keys(p, "Chamfer", text || "1", root); if (!text) await p.keyboard.press("Backspace");
+      await p.keyboard.press("Tab"); await frames(p);
+      assert.equal(await box.inputValue(), text);
+      assert.equal(await root.getByLabel("Corners", { exact: true }).inputValue(), "chamfer", `after "${text}"`);
+    }
+    // Another material leaves them the kind they are too.
+    const sheet = root.getByLabel("Material", { exact: true }), was = await sheet.inputValue();
+    await sheet.selectOption({ index: 0 }); await sheet.selectOption(was);
+    assert.equal(await box.count(), 1, "another sheet");
+    await keys(p, "Chamfer", "0.5", root);
+    assert.equal(await box.inputValue(), "0.5");
+    await p.keyboard.press("Enter");
+    if (!isNew) await root.getByRole("button", { name: "Make it a part" }).click();
+    await built(p);
+    cuts.push(laser(await save(p), "Plate 2"));
+  }
+  assert.deepEqual([count(cuts[0]!, "LINE"), count(cuts[0]!, "ARC")], [8, 0]);
+  assert.equal(cuts[0], cuts[1]);
+});
+
+test("a face that was picked belongs to its own plate: the next one starts beside the piece, after Make, Cancel and Escape", async (t) => {
+  const p = await open(await person());
+  t.after(() => p.context().close());
+  await begin(p, "Again", [plate("Floor", [0, 0, 0.1196], 24, 12)]);
+  const fresh = async (when: string) => {
+    await startPlate(p);
+    assert.equal(await panel(p).locator("[data-on-face]").count(), 0, when);
+    assert.deepEqual(await corner(p), ["30", "0", "0"], when);
+    assert.equal(await panel(p).getByRole("button", { name: "Front", exact: true }).getAttribute("aria-pressed"), "true", when);
+  };
+  for (const how of ["Escape", "Cancel", "Make"]) {
+    await fresh(`before ${how}`);
+    await put(p, "Corner X", "8");
+    await pick(p, "top");
+    await panel(p).locator("[data-on-face]").waitFor();
+    // A click on a part while the plate is open is for that plate's sake too.
+    const v = await middle(p); await p.mouse.click(v.x, v.y); await frames(p);
+    await put(p, "Corner X", "8");
+    if (how === "Make") { await make(p, "Plate 2"); break; }
+    p.once("dialog", (d) => void d.accept());
+    if (how === "Cancel") await button(p, "Cancel").click(); else { await field(p, "Name").focus(); await p.keyboard.press("Escape"); }
+    await panel(p).waitFor({ state: "detached" });
+  }
+  await built(p);
+  await fresh("after Make");
+});
+
+test("while a face is refused nothing is made, until another is picked or the old place is kept on purpose, in both screens", async (t) => {
+  const p = await open(await person());
+  t.after(() => p.context().close());
+  await begin(p, "Lean", [{ kind: "member", name: "Tab", stock: "strap 1/8x1.5", from: [0, 0.75, 0.0625], to: [4, 0.75, 0.0625], ends: ["45 long left", "square"] }]);
+  await startPlate(p);
+  await more(p);
+  for (const [label, v] of [["Corner X", "0"], ["Width", "1"], ["Height", "1/8"], ["Corner radius", "0"]] as const) await put(p, label, v);
+  await pick(p, "left");
+  const go = button(p, "Make it a part"), leans = panel(p).getByText(/leans 45 degrees off square/);
+  await leans.waitFor();
+  assert.ok(await go.isDisabled());
+  await field(p, "Name").focus(); await p.keyboard.press("Enter"); await frames(p);
+  assert.equal(await panel(p).count(), 1, "Enter makes nothing either");
+  assert.equal(await focused(p), "Keep where it was");
+  // To start picking and stop again answers nothing.
+  await panel(p).getByRole("button", { name: "Pick a face" }).click(); await p.keyboard.press("Escape"); await frames(p);
+  assert.ok(await go.isDisabled(), "after picking was stopped");
+  await use(p, "oldscreen");
+  await p.locator(".sketch-view").waitFor();
+  assert.ok(await p.locator(".sketch").getByRole("button", { name: "Make it a part" }).isDisabled(), "the old screen");
+  await p.locator(".sketch").getByRole("button", { name: "Keep where it was" }).waitFor();
+  await p.goBack();
+  await leans.waitFor();
+  await button(p, "Keep where it was").click();
+  assert.equal(await leans.count(), 0);
+  assert.equal(await button(p, "Keep where it was").count(), 0);
+  await make(p, "Plate 1");
+});
+
+test("what was refused stays in its box, red, through a change anywhere else, and moves with its corner", async (t) => {
+  const p = await open(await person());
+  t.after(() => p.context().close());
+  await begin(p, "Stays", [{ ...plate("Bevel", [0, 0, 0.1196], 8, 6), chamfer: "edge" }], { sizes: [{ name: "edge", value: 0.5 }] });
+  const red = async (label: string, text: string, root = panel(p)) => {
+    const b = root.getByLabel(label, { exact: true });
+    assert.deepEqual([await b.inputValue(), await b.getAttribute("aria-invalid")], [text, "true"], label);
+    assert.ok(await root.getByRole("button", { name: /^(Make it a|Update the) part$/ }).isDisabled(), label);
+  };
+  // A chamfer that is a named size.
+  await step(p, "Bevel").dblclick();
+  await more(p);
+  assert.equal(await field(p, "Corners").inputValue(), "chamfer");
+  await keys(p, "Chamfer", "abc"); await p.keyboard.press("Tab");
+  await field(p, "Finish").selectOption("black-matte");
+  await red("Chamfer", "abc");
+  // What would take the box away waits for it.
+  for (const label of ["Shape", "Corners"]) assert.ok(await field(p, label).isDisabled(), label);
+  await field(p, "Chamfer").focus(); await p.keyboard.press("Escape");
+  assert.equal(await field(p, "Chamfer").inputValue(), "edge");
+  assert.ok(await field(p, "Shape").isEnabled(), "let go on purpose");
+  p.once("dialog", (d) => void d.accept()); // the finish was changed
+  await button(p, "Cancel").click();
+  await panel(p).waitFor({ state: "detached" });
+  // Corner by corner.
+  await startPlate(p);
+  await more(p);
+  await field(p, "Shape").selectOption("corners");
+  await keys(p, "Corner 2 x", "4.12345"); await p.keyboard.press("Tab");
+  await keys(p, "Corner 3 y", "abc"); await p.keyboard.press("Tab");
+  await button(p, "Add a corner after 3").click();
+  await red("Corner 2 x", "4.12345"); await red("Corner 3 y", "abc");
+  await button(p, "Add a corner after 1").click();
+  await red("Corner 3 x", "4.12345"); await red("Corner 4 y", "abc");
+  assert.match(await says(p), /Corner 4 y: "abc"/, "the words name the corner it is now");
+  assert.equal(await field(p, "Corner 2 x").getAttribute("aria-invalid"), null);
+  await button(p, "Take out corner 1").click();
+  await red("Corner 2 x", "4.12345"); await red("Corner 3 y", "abc");
+  await button(p, "Take out corner 3").click();
+  assert.doesNotMatch(await says(p), /abc/, "a corner taken out takes its own with it");
+  await keys(p, "Corner 2 x", "4.125"); await p.keyboard.press("Tab");
+  assert.equal(await says(p), "");
+  assert.ok(await button(p, "Make it a part").isEnabled());
+  // The rows of the old screen keep theirs the same way.
+  await use(p, "oldscreen");
+  await p.locator(".sketch-view").waitFor();
+  const old = p.locator(".sketch");
+  for (let i = 0; i < 2; i++) await old.getByRole("button", { name: "Add a hole" }).click();
+  await keys(p, "Hole 2 x", "abc", old); await p.keyboard.press("Tab");
+  await old.getByRole("button", { name: "Take out hole 1" }).click();
+  await red("Hole 1 x", "abc", old);
+  await old.locator(".refusal").getByText(/^Hole 1 x: "abc"/).waitFor();
+});
+
+test("many refusals scroll in a place of their own, and the form and the buttons stay in sight at 1366 x 768, light and dark", async (t) => {
+  for (const look of LOOKS) {
+    const p = await open(await person({ viewport: SIZES[0], colorScheme: look, bypassCSP: true }));
+    t.after(() => p.context().close());
+    await begin(p, `Many ${look}`, [plate("Floor", [0, 0, 0.1196], 24, 12)]);
+    await startPlate(p);
+    await more(p);
+    await field(p, "Shape").selectOption("corners");
+    for (let i = 1; i <= 4; i++) for (const a of ["x", "y"]) { await keys(p, `Corner ${i} ${a}`, "1/0"); await p.keyboard.press("Tab"); }
+    assert.equal(await panel(p).getByRole("alert").count(), 8);
+    const form = await box(p, '[data-pane="plate"] .body');
+    assert.ok(form.height >= 240, `${look}: the form is ${form.height} high`);
+    /** What a click at the middle of it would land on. */
+    const there = (what: ReturnType<typeof field>) => what.evaluate((e) => { const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit === e || e.contains(hit); });
+    for (const name of ["Cancel", "Make it a part"]) assert.ok(await there(button(p, name)), `${look}: ${name}`);
+    for (const label of ["Name", "Corner 1 x", "Corner 4 y"]) { await field(p, label).scrollIntoViewIfNeeded(); assert.ok(await there(field(p, label)), `${look}: ${label}`); }
+    for (const which of ["first", "last"] as const) { const m = panel(p).getByRole("alert")[which](); await m.scrollIntoViewIfNeeded(); assert.ok(await there(m), `${look}: the ${which} message`); }
+    await tidy(p, look);
+    assert.ok(await contrast(p, look) > 20);
+    // Each can be put right where it stands.
+    for (const [i, x, y] of [[1, "0", "0"], [2, "4", "0"], [3, "4", "4"], [4, "0", "4"]] as const) { await keys(p, `Corner ${i} x`, x); await p.keyboard.press("Tab"); await keys(p, `Corner ${i} y`, y); await p.keyboard.press("Tab"); }
+    assert.equal(await says(p), "");
+    assert.ok(await button(p, "Make it a part").isEnabled());
+  }
 });
