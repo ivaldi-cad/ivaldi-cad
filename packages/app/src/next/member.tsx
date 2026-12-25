@@ -32,9 +32,11 @@ const off = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 // ---- what a click lands on
 
 interface Corner { p: P3; name: string }
+/** A part that is not seen, by its eye in the list or by "show only": nothing of it is offered to a click, or named. */
+const unseen = (c: Ctx, id: string) => c.hidden.has(id) || !!c.only && !c.xray && c.solids.find((x) => x.id === id)?.assembly !== c.only;
 /** The sharp corners of the parts as built, where three flat faces that lean away from each other meet; those of a rounded edge are none. */
 function sharp(c: Ctx, own: string | undefined): Corner[] {
-  return [...c.model?.shown ?? [], ...c.modelled.shown].filter(({ mesh }) => !c.hidden.has(mesh.id) && nameOf(c, mesh.id) !== own).flatMap(({ mesh: { id, positions: q, indices } }) => {
+  return [...c.model?.shown ?? [], ...c.modelled.shown].filter(({ mesh }) => !unseen(c, mesh.id) && nameOf(c, mesh.id) !== own).flatMap(({ mesh: { id, positions: q, indices } }) => {
     const at = (i: number): P3 => [q[3 * i]!, q[3 * i + 1]!, q[3 * i + 2]!], seen = new Map<string, { p: P3; ways: P3[] }>(); // CAD: three numbers to a place
     for (let t = 0; t < indices.length; t += 3) { // CAD: three corners to a triangle
       const all = [at(indices[t]!), at(indices[t + 1]!), at(indices[t + 2]!)] as const, [u, v] = [1, 2].map((k) => all[k]!.map((x, i) => x - all[0][i]!)) as [P3, P3];
@@ -191,6 +193,8 @@ const Lands = ({ at, says, bad }: { at: P2; says: string; bad: boolean }) => <te
 const tried = <T,>(make: () => T): { made?: T; bad: string } => { try { return { made: make(), bad: "" }; } catch (e) { return { bad: (e as Error).message }; } };
 /** The members an end can snap to: the ones that are there where this one goes. */
 const targetsOf = (c: Ctx, orig: DrawnMember | null) => c.members.filter((m) => m !== orig && !m.off && (c.rolled === undefined || c.drawn.indexOf(m) < c.rolled));
+/** Those of them that are seen: only these are offered. An end that already met one that is hidden since still meets it. */
+const offeredOf = (c: Ctx, targets: DrawnMember[]) => { const gone = new Set(c.solids.filter((x) => unseen(c, x.id)).map((x) => nameOf(c, x.id))); return targets.filter((m) => !gone.has(m.name)); };
 
 const Foot = ({ c, says, go, held, onGo, onCancel }: { c: Ctx; says: string[]; go: string; held: boolean; onGo: () => void; onCancel: () => void }) => <div class="pfoot">
   <div class="says">{says.map((t) => <p class="refusal" role="alert">{t}</p>)}</div>
@@ -202,14 +206,14 @@ const Foot = ({ c, says, go, held, onGo, onCancel }: { c: Ctx; says: string[]; g
 
 export function Membering({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | null; ed: MemberEd }) {
   const { item: m, orig, on, aim } = ed, resolve = c.resolveDrawing, isNew = c.isNewEd(ed), own = isNew ? undefined : orig?.name;
-  const sized = useMemo(() => sizedStep(m, resolve), [m, resolve]), targets = useMemo(() => targetsOf(c, orig), [c.members, c.drawn, c.rolled, orig]), solid = useMemo(() => targets.flatMap((t) => sizedStep(t, resolve) ?? []), [targets, resolve]);
+  const sized = useMemo(() => sizedStep(m, resolve), [m, resolve]), targets = useMemo(() => targetsOf(c, orig), [c.members, c.drawn, c.rolled, orig]), offered = useMemo(() => offeredOf(c, targets), [targets, c.solids, c.hidden, c.only, c.xray]), solid = useMemo(() => offered.flatMap((t) => sizedStep(t, resolve) ?? []), [offered, resolve]);
   const problem = useMemo(() => { const at = orig ? c.drawn.indexOf(orig) : -1; return memberProblem(m, at < 0 ? c.drawn : c.memberOthers, resolve, at < 0 ? undefined : at); }, [m, orig, c.drawn, c.memberOthers, resolve]);
   const { act, settle, untype, go, box } = useHand<DrawnMember, MemberEd>(MEMBER, ed, c.upMember, resolve, s.say), said = refusals(ed);
   const put = (x: DrawnMember, group?: string) => act((e) => drop({ ...e, item: x }, (k) => k === "snap"), group);
   const show = (k: End | undefined) => c.upMember((e) => ({ ...e, on: k, aim: undefined }));
   const long = () => c.focusLater(() => find(`.nx [aria-label=${MEMBER.name(LENGTH)}]`));
 
-  const corners = useMemo(() => (aim ? sharp(c, own) : []), [!aim, c.model, c.modelled.shown, c.hidden, own]);
+  const corners = useMemo(() => (aim ? sharp(c, own) : []), [!aim, c.model, c.modelled.shown, c.hidden, c.only, c.xray, own]);
   const base = aim === "to" ? ed.first?.p ?? sized?.from : aim && !ed.fresh ? sized?.to : undefined;
   const landing = (at: P2) => (lens && aim && sized ? under(c, lens, at, solid, corners, own, base) : null);
   const press = (at: P2) => {
@@ -261,7 +265,7 @@ export function Membering({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | 
   useKeys({ c, s, ed, back, finish, keep, go });
   useInSight(c, lens, sized ? [sized.from, sized.to] : [], !!aim);
   const toward = (k: End, choice: string) => {
-    const [i, how] = choice.split(":"), target = targets[Number(i)];
+    const [i, how] = choice.split(":"), target = offered[Number(i)];
     if (!target) return;
     const { made, bad } = tried(() => snapped(m, k, target, how as "face", resolve));
     if (!made) return act((e) => ({ ...e, bad: { ...e.bad, snap: bad } }));
@@ -276,7 +280,7 @@ export function Membering({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | 
   const length = (first?: boolean) => box(LENGTH, finish, { first: !!first, would: directed });
   const sizes = (k: End, word: string, first: boolean) => <>
     <div class="place">{["X", "Y", "Z"].map((a, i) => <label>{a} {box(k + i, keep, { first: first && !i })}</label>)}</div>
-    {targets.length > 0 && <select aria-label={`Snap ${k} end`} value="" onChange={(e) => { toward(k, e.currentTarget.value); e.currentTarget.value = ""; }}><option value="">snap to...</option>{targets.flatMap((t, i) => SNAP_WORDS.map(([how, words]) => <option value={`${i}:${how}`}>{t.name}: {words}</option>))}</select>}
+    {offered.length > 0 && <select aria-label={`Snap ${k} end`} value="" onChange={(e) => { toward(k, e.currentTarget.value); e.currentTarget.value = ""; }}><option value="">snap to...</option>{offered.flatMap((t, i) => SNAP_WORDS.map(([how, words]) => <option value={`${i}:${how}`}>{t.name}: {words}</option>))}</select>}
     <select aria-label={`${word} end`} value={endsOf(m)[k === "from" ? 0 : 1]} onChange={(e) => put(withCut(m, k === "from" ? 0 : 1, e.currentTarget.value as MemberEnd))}>{MEMBER_ENDS.map((x) => <option value={x}>{END_WORDS[x]}</option>)}</select>
   </>;
   const seen = sized && lens ? memberCorners(sized).flat().map((p) => pixel(lens, p)) : [], stands = lens && !!sized;
@@ -288,7 +292,7 @@ export function Membering({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | 
       {now && ENDS.map(([k, word]) => { const [x, y] = pixel(lens, now[k]); return <><circle class={on === k ? "endmark on" : "endmark"} data-mark={k} cx={x} cy={y} r={DOT} onClick={() => show(on === k ? undefined : k)} />{!aim && <text class="cuttag" x={x} y={y - OVER}>{word}</text>}</>; })}
       {tip && land && <Lands at={tip} says={land.says} bad={wrong} />}
     </svg>}
-    {ruler && <div class="floats free" role="group" aria-label="Member"><At p={ruler.box} tag="Length">{length(true)}</At></div>}
+    {ruler && <div class="floats free" role="group" aria-label="Member"><At p={ruler.box} tag="Length" off={ENDS.map(([k]) => pixel(lens!, now![k]))}>{length(true)}</At></div>}
     {stands && on && !aim && <Card key={on} name={`Its ${on} end`} part={band(seen)}>{sizes(on, on === "from" ? "From" : "To", true)}</Card>}
     <Pane s={s} id="plate" name={isNew ? "New member" : `Editing ${orig!.name}`} label="Member" onClose={cancel}>
       <div class="body plating">
@@ -329,7 +333,7 @@ export function Framing({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | nu
   const { item: f, aim } = ed, resolve = c.resolveDrawing, { ms, why } = c.frameMade, said = refusals(ed);
   const { act, settle, untype, go, box } = useHand<RectFrame, FrameEd>(FRAME, ed, c.upFrame, resolve, s.say);
   const put = (x: RectFrame, group?: string) => act((e) => ({ ...e, item: x }), group);
-  const solid = useMemo(() => targetsOf(c, null).flatMap((t) => sizedStep(t, resolve) ?? []), [c.members, c.drawn, c.rolled, resolve]), corners = useMemo(() => (aim ? sharp(c, undefined) : []), [!aim, c.model, c.modelled.shown, c.hidden]);
+  const solid = useMemo(() => offeredOf(c, targetsOf(c, null)).flatMap((t) => sizedStep(t, resolve) ?? []), [c.members, c.drawn, c.rolled, c.solids, c.hidden, c.only, c.xray, resolve]), corners = useMemo(() => (aim ? sharp(c, undefined) : []), [!aim, c.model, c.modelled.shown, c.hidden, c.only, c.xray]);
   const width = () => c.focusLater(() => find(`.nx [aria-label="${FRAME.name("fw")}"]`));
 
   /** The frame a click there would make, and its words; null where there is nothing to click. */

@@ -3,9 +3,9 @@
 // panel only shows these and calls them, so the two screens can never make two different members.
 import { sawnLength } from "@gerarden-cad/core/cutlist";
 import { checkDrawn, isMemberStock, memberFrame, rectFrame, snapEnd, type Drawn, type DrawnMember, type MemberEnd, type RectFrame, type SketchPlane, type SnapTo, type Turn } from "@gerarden-cad/core/drawn";
-import { editableInches, EPS, fraction, fractionWithDecimal } from "@gerarden-cad/core/units";
+import { editableInches, EPS, fraction, fractionWithDecimal, settled } from "@gerarden-cad/core/units";
 import { sectionRects, STOCK, stickLength } from "@gerarden-cad/core/stock";
-import { boxWords, drop, howToFix, readBox, sizedStep, type Ed, type ResolveDrawing } from "./editing.ts";
+import { BoxRefusal, boxWords, drop, howToFix, readBox, sizedStep, type Ed, type ResolveDrawing } from "./editing.ts";
 
 /** The profiles a member can be sawn from, by kind, as the stock list names them; the slide plate is not one (QA CODE-05). */
 export const profiles = () => (["tube", "angle", "channel", "strap"] as const).map((k) => [k, [...STOCK.values()].filter((s) => s.kind === k && isMemberStock(s)).map((s) => ({ id: s.id, label: s.label }))] as const);
@@ -110,13 +110,23 @@ export const LENGTH = "len";
 export const endKeys = (k: End): string[] => [0, 1, 2].map((i) => k + i); // CAD: X, Y and Z
 const endOf = (key: string): [End, number] => [key.slice(0, -1) as End, Number(key.at(-1))];
 
-/** The member with another length: its start stays, and its other end goes along its line. What it does not have to move keeps its named size. */
+const STEPS = [0, 1, -1, 2, -2]; // CAD: ten thousandths of an inch an end may stand beside its line, each way
+/**
+ * The member with another length: its start stays, and its other end goes along its line. What it does not have to move keeps its named size.
+ * An end is kept to four decimals each way, which can make the member a hair shorter than was typed, and a sixteenth shorter
+ * at the saw; so it goes to the place nearest its line where the cut list reads the length that was typed.
+ */
 function withLength(m: DrawnMember, long: number, resolve: ResolveDrawing): DrawnMember {
-  const sized = resolve([m])[0]!, { x } = memberFrame(sized), from = m.from as (number | string)[];
+  if (!(long > 0)) throw new BoxRefusal(SAY.noLength(editableInches(long)));
+  const sized = resolve([m])[0]!, { x } = memberFrame(sized), from = m.from as (number | string)[], stays = x.map((d) => Math.abs(d) < EPS);
+  const ways = x.map((d, i) => (stays[i] ? [sized.to[i]! - sized.from[i]!] : STEPS.map((n) => settled(Number((d * long).toFixed(4)) + n / 1e4)))); // CAD: decimals a size is kept to
+  const aside = (by: number[]) => Math.hypot(...by.map((v, i) => (stays[i] ? 0 : v - x[i]! * long)));
+  const best = ways[0]!.flatMap((a) => ways[1]!.flatMap((b) => ways[2]!.map((c) => [a, b, c]))).filter((by) => fractionWithDecimal(Math.hypot(...by)) === fractionWithDecimal(long)).sort((a, b) => aside(a) - aside(b))[0];
+  if (!best) throw new BoxRefusal(SAY.notCut(editableInches(long)));
   return { ...m, to: m.to.map((was, i) => {
-    const by = Number((x[i]! * long).toFixed(4)), start = from[i]!; // CAD: decimals a size is kept to
-    if (Math.abs(x[i]!) < EPS) return was;
-    return typeof start === "string" ? `(${start}) ${by < 0 ? "-" : "+"} ${Math.abs(by)}` : Number((start + by).toFixed(4)); // CAD: decimals a size is kept to
+    const by = best[i]!, start = from[i]!;
+    if (stays[i]) return was;
+    return typeof start === "string" ? `(${start}) ${by < 0 ? "-" : "+"} ${Math.abs(by)}` : settled(start + by);
   }) as P3 };
 }
 export const MEMBER: Boxed<DrawnMember> = {
@@ -232,6 +242,8 @@ export const SAY = {
   start: "Click where it starts in the 3D view: an end of another one, a corner, or the ground.", end: "Click where it ends; near an axis it runs along it.", keys: "Or type it. Escape stops.",
   corner: "Click the frame's lower left corner in the 3D view.", size: "Click the corner across from it, or pull it there.",
   place: "Click its place", placeLine: "Click where this end goes in the 3D view", nowhere: "There is nothing there to put it on. Click an end, a corner, a face or the ground, or press Escape to stop.",
+  noLength: (long: string) => `Length: "${long}" is no length: type one over 0. To turn the member round, type the places of its two ends.`,
+  notCut: (long: string) => `Length: no end this way makes it exactly ${long}. Type the place of its To end, or another length.`,
   about: "The line is the profile's middle (an angle's heel); its height stands as near upright as the line allows",
   frame: "Four tubes mitred at the corners, long points outside.", make: "Make it a part", update: "Update the part", frames: "Make the frame",
   butts: (name: string) => `butts against ${name}`, meets: (name: string, k: End) => `${name}, its ${k} end`, along: (long: string, axis: number) => `${long} along ${AXES[axis]}`,

@@ -8,7 +8,7 @@ import { cutListCSV } from "@gerarden-cad/shop";
 import { buildModel } from "../src/model.ts";
 import { built, errors, find, frames, holdBuilder, letGo, LOOKS, near, open, person, SIZES, tidy, use, word } from "./next.page.ts";
 import { begin, button, field, panel, save, says, startPlate } from "./next.plate.ts";
-import { boxed, focused, hover, keys, lands, lens, make, markAt, openEnd, post, press, SCENE, setEnd, sizesIn, start, step, stepOf, type P3 } from "./next.member.ts";
+import { boxed, focused, hover, inSight, keys, lands, lens, LONG, make, markAt, openEnd, post, press, SCENE, setEnd, sizesIn, start, step, stepOf, type P3 } from "./next.member.ts";
 import { contrast } from "./next.contrast.ts";
 
 after(() => assert.deepEqual(errors, []));
@@ -181,6 +181,62 @@ test("what is typed and refused stays in its box in red, Make waits, and nothing
   // Enter opens the end that is wrong.
   await boxed(p, "Length").focus(); await p.keyboard.press("Enter"); await frames(p);
   assert.match(await focused(p), /^(Length|From X)$/);
+});
+
+test("a slanted member is cut to the length that was typed, and a length under nothing is refused, not turned round", async (t) => {
+  const p = await opened(t, "Slant");
+  await start(p);
+  await setEnd(p, "from", [0, 0, 0]); await setEnd(p, "to", [2, 3, 0]);
+  await field(p, "Name").fill("Slant");
+  await keys(p, "Length", "10.0938");
+  assert.equal(await long(p), "10-1/8 [10.0938] long");
+  const was = await panel(p).locator("[data-end=to]").textContent();
+  await keys(p, "Length", "-10");
+  assert.match(await says(p), /Length: "-10" is no length/);
+  assert.deepEqual([await boxed(p, "Length").inputValue(), await panel(p).locator("[data-end=to]").textContent(), await p.locator(".pfoot .go").isDisabled()], ["-10", was, true]);
+  await keys(p, "Length", "10.0938");
+  await make(p, "Slant");
+  const line = cutList(buildModel(JSON.parse(await save(p))).parts).steel.find((l) => l.where.includes("Slant"))!;
+  assert.equal(line.lengthText, "10-1/8 [10.0938]", "what the saw is set to is what was typed");
+});
+
+for (const tool of ["member", "frame"] as const) test(`what is hidden is not offered to a ${tool}: no end of it, no corner and no name, also when it is hidden while the tool is open`, async (t) => {
+  const p = await opened(t, `Hidden ${tool}`), eye = p.getByRole("button", { name: "Show Post A", exact: true }), says = async (q: [number, number]) => { await hover(p, q); return await p.locator("[data-lands]").count() ? await lands(p) ?? "" : ""; };
+  const A: P3 = [2, 2, 30], B: P3 = [40, 2, 30], cancel = async () => { p.once("dialog", (d) => void d.accept()); await button(p, "Cancel").click(); await panel(p).waitFor({ state: "detached" }); };
+  let at: (q: P3) => [number, number];
+  if (tool === "member") { at = await lens(p); await start(p); }
+  else {
+    // Its view makes room for the new frame, so where the posts end is read off the frame itself: its size line starts at its corner.
+    await start(p, "frame");
+    const seen = new Map<P3, [number, number]>();
+    for (const q of [A, B]) { for (const [i, a] of ["X", "Y", "Z"].entries()) { await field(p, `Frame corner ${a}`).fill(String(q[i])); await field(p, `Frame corner ${a}`).blur(); } await built(p); await frames(p); seen.set(q, await p.locator(".over .ext").first().evaluate((e) => { const r = e.closest("svg")!.getBoundingClientRect(), [x, y] = e.getAttribute("d")!.slice(1).split(/[ L]/).map(Number); return [x! + r.left, y! + r.top] as [number, number]; })); }
+    at = (q) => seen.get(q)!;
+    const click = panel(p).locator("[data-place=corner]"); if (await click.getAttribute("aria-pressed") !== "true") await click.click();
+  }
+  assert.match(await says(at(A)), /Post A/, "seen, it is offered");
+  await eye.click(); assert.doesNotMatch(await says(at(A)), /Post A/, "hidden while the tool is open");
+  assert.match(await says(at(B)), /Post B/, "the one that is seen still is");
+  if (tool === "member") { await openEnd(p, "from"); assert.deepEqual([...new Set((await boxed(p, "Snap from end").locator("option").allTextContents()).map((x) => x.split(":")[0]))], ["snap to...", "Post B"]); await panel(p).locator("[data-place=from]").click(); }
+  await eye.click(); assert.match(await says(at(A)), /Post A/, "seen again");
+  if (tool === "frame") return;
+  await eye.click(); await cancel(); await start(p); assert.doesNotMatch(await says(at(A)), /Post A/, "hidden before the tool");
+});
+
+for (const look of LOOKS) test(`${look} at 1366 x 768: what is refused in a box covers no mark and stays in the window, with one box red and with all seven`, async (t) => {
+  const p = await opened(t, `Refused ${look}`, SCENE, {}, { viewport: SIZES[0], colorScheme: look });
+  for (const [what, from, to] of [["as it starts", null, null], ["flat", [6, -8, 1], [20, -8, 1]], ["toward the back", [30, -10, 1], [30, 8, 1]], ["upright", [50, 0, 0], [50, 0, 20]], ["slanted", [20, 0, 2], [32, 0, 9]]] as [string, P3 | null, P3 | null][]) {
+    await start(p);
+    if (from) { await setEnd(p, "to", to!); await setEnd(p, "from", from); }
+    await field(p, "Name").fill("Slat"); await p.keyboard.press("Escape"); await built(p); await frames(p);
+    await inSight(p, `${what}, nothing red`);
+    await boxed(p, "Length").fill(LONG); await boxed(p, "Length").blur(); assert.equal(await boxed(p, "Length").inputValue(), LONG, "all of it is still there"); await inSight(p, `${what}, its length red`);
+    for (const k of ["from", "to"] as const) { await setEnd(p, k, [LONG, LONG, LONG]); await inSight(p, `${what}, ${k} red`); }
+    p.once("dialog", (d) => void d.accept());
+    await button(p, "Cancel").click(); await panel(p).waitFor({ state: "detached" });
+  }
+  await start(p, "frame");
+  for (const x of ["Frame width", "Frame height"]) await keys(p, x, LONG);
+  await inSight(p, "a frame's two sides red");
 });
 
 test("Undo takes back one change, whole: a click, a size, a name, a snap, and what the old screen did; Redo brings each back", async (t) => {

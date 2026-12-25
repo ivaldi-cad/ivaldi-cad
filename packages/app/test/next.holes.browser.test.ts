@@ -7,6 +7,7 @@ import { buildModel } from "../src/model.ts";
 import { dxfText, profile } from "../../shop/src/dxf.ts";
 import { box, built, errors, frames, LOOKS, open, person, plate, size, SIZES, tidy, url, use, word } from "./next.page.ts";
 import { begin, button, corner, field, more, panel, put, save, says, startPlate } from "./next.plate.ts";
+import { inSight, LONG } from "./next.member.ts";
 import { contrast } from "./next.contrast.ts";
 
 after(() => assert.deepEqual(errors, []));
@@ -813,4 +814,18 @@ test("light and dark at 1366 x 768: nothing covers a box or the plate, every wor
       await button(p, "Cancel").click(); await panel(p).waitFor({ state: "detached" });
     }
   }
+});
+
+for (const look of LOOKS) test(`${look} at 1366 x 768: what is refused in the boxes of a plate and its holes stays in the window and covers no cut-out`, async (t) => {
+  const p = await open(await person({ viewport: SIZES[0], colorScheme: look }));
+  t.after(() => p.context().close());
+  await begin(p, `Refused ${look}`, [{ ...FLOOR, holes: [{ x: 2, y: 6, d: 1 }, { x: 22, y: 6, d: 1 }] }]);
+  await step(p, "Floor").dblclick(); await panel(p).waitFor(); await built(p);
+  await inSight(p, "nothing red");
+  for (const what of ["Width", "Height"]) { const b = inCard(p, what); await b.fill(LONG); await b.blur(); }
+  await inSight(p, "its two sides red");
+  await panel(p).locator("[data-cut=hole2]").click(); await card(p).waitFor();
+  for (const b of await card(p).locator("input").all()) { await b.fill(LONG); await b.blur(); }
+  assert.equal(await p.locator(".floats .err").count(), 5, "every box in the view is red");
+  await inSight(p, "its sides and a hole red");
 });

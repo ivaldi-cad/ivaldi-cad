@@ -27,7 +27,7 @@
   .copy { fill: none; stroke: var(--deep); stroke-width: 2; stroke-dasharray: 5 3; } .copy.bad { stroke: var(--fail); }
   .cuttag { font: 14px var(--mono); text-anchor: middle; fill: var(--ink); stroke: var(--solid); stroke-width: 4px; paint-order: stroke; }
   .floats.free .cutcard { transform: none; left: 0; top: 0; }
-  .floats.free .spot:not(.cutcard) { left: clamp(var(--left) + 60px, var(--x), var(--left) + var(--room) - 60px); }
+  .floats.free .spot:not(.cutcard) { --in: max(60px, var(--half, 0px) + 8px); left: clamp(var(--left) + var(--in), var(--x), var(--left) + var(--room) - var(--in)); }
   .endmark { fill: var(--solid); stroke: var(--deep); stroke-width: 2.5; pointer-events: all; cursor: pointer; } .endmark:hover, .endmark.on { stroke-width: 5; } .aiming .endmark { pointer-events: none; } .cuttag.no { fill: var(--fail); }
   .endcard { width: 236px; } .endcard .place { display: flex; gap: 6px; } .endcard .place label { flex: 1; gap: 4px; min-width: 0; } .endcard .place .sz { width: 100% !important; min-width: 0; font-size: 14px; } .endcard select { width: 100%; }
   .cutline > [data-end] { flex-wrap: wrap; justify-content: flex-start; text-align: left; } .cutline > [data-end] span { white-space: normal; overflow: visible; }

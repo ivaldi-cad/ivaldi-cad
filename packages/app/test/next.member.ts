@@ -1,7 +1,7 @@
 // What the browser tests of members and frames in the new screen share (step S4, piece A3).
 import assert from "node:assert/strict";
 import type { Page } from "playwright";
-import { built, frames, use } from "./next.page.ts";
+import { built, frames, tidy, use } from "./next.page.ts";
 import { panel } from "./next.plate.ts";
 
 export type P3 = [number, number, number];
@@ -60,6 +60,18 @@ export async function lens(p: Page): Promise<(q: P3) => [number, number]> {
   const s = m.map((r, i) => r[11]! / r[i]!);
   return ([x, y, z]) => { const d = s[8]! * x + s[9]! * y + s[10]! * z + 1; return [(s[0]! * x + s[1]! * y + s[2]! * z + s[3]!) / d, (s[4]! * x + s[5]! * y + s[6]! * z + s[7]!) / d]; };
 }
+/** What is typed in every box that stands in the view keeps it in the window, off the other boxes, and off the marks that are clicked. */
+export async function inSight(p: Page, when: string): Promise<void> {
+  await frames(p); await tidy(p, when);
+  assert.deepEqual(await p.evaluate(() => {
+    const out: string[] = [], name = (e: Element) => e.getAttribute("aria-label") ?? "", boxes = [...document.querySelectorAll<HTMLElement>(".nx .floats .spot")].map((e) => ({ e, r: e.getBoundingClientRect() }));
+    for (const { e, r } of boxes) if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) out.push(`${e.dataset.tag ?? name(e)} runs out of the window`);
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => { if (a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom) out.push(`${a.e.dataset.tag ?? name(a.e)} lies over ${b.e.dataset.tag ?? name(b.e)}`); }));
+    for (const e of document.querySelectorAll<HTMLElement>(".nx .floats :is(input, select), .nx :is([data-mark], [data-cutout])")) { const r = e.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (at !== e && !e.contains(at)) out.push(`${e.dataset.mark ?? e.dataset.cutout ?? name(e)} is covered by ${at?.getAttribute("aria-label") ?? at?.className ?? at?.tagName}`); }
+    return out;
+  }), [], when);
+}
+export const LONG = "this is far too long to be a size of any kind";
 export const hover = async (p: Page, q: [number, number]) => { await p.mouse.move(q[0] + 1, q[1]); await p.mouse.move(...q); await frames(p); };
 export const press = async (p: Page, q: [number, number]) => { await hover(p, q); await p.mouse.click(...q); await frames(p); };
 /** The sizes in a line of words, as numbers: a pointer is only as fine as a pixel, so a test reads where it came and holds the screen to that. */
