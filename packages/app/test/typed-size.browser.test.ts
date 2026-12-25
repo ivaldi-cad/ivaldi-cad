@@ -118,7 +118,10 @@ test("Part of E16: plate, corners, cuts and hole patterns", async () => {
   await check(p, "Slot 1 x", "Slot 1 y", "Slot 1 length", "Slot 1 width");
   await p.getByText("Add a notch", { exact: true }).click();
   await check(p, "Notch 1 at", "Notch 1 width", "Notch 1 depth");
+  const asked: string[] = [];
+  p.on("dialog", (d) => { asked.push(d.message()); return d.accept(); }); // the notch would go, so it asks
   await box(p, "Shape").selectOption("corners");
+  assert.match(asked.join(), /notch/i);
   await check(p, "Corner 1 x", "Corner 1 y", "Corner 1 radius");
   await p.close();
 });
