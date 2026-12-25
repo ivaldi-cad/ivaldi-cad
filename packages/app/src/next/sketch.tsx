@@ -24,7 +24,8 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const drawn = useRef(shape);
   useLayoutEffect(() => { if (drawn.current !== shape) { setFrom(null); setText({}); } drawn.current = shape; }, [shape]); // before the first key can come
   // Taken back by "Undo changes" it is gone, or it is another one now, and what is loose in that has not been asked yet.
-  useEffect(() => { if (!k) { s.setDoing(null); if (inHand) s.say(`${doing.name} is not in the design any more, so the half drawn ${inHand} went with it.`); } else if (s.good.current?.of !== k) void change(c, s, k, k); }, [k]);
+  // This waits for a frame, and a key may come first: a sketch the design no longer holds is never put back (step S12).
+  useEffect(() => { if (!k) { s.setDoing(null); if (inHand) s.say(`${doing.name} is not in the design any more, so the half drawn ${inHand} went with it.`); } else if (s.good.current?.of !== k && sketchOf(s.live.c, k.name) === k) void change(c, s, k, k); }, [k]);
   const latest = useRef({ move: (_: P2) => {}, press: (_: P2) => {} });
   // The left button draws; the others still move the view. The view's own picking sleeps, and the box being typed in keeps the keyboard.
   useEffect(() => {

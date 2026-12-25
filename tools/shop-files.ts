@@ -23,7 +23,7 @@ import { failed, runChecks } from "@gerarden-cad/geom";
 import { SCRATCH_TEMPLATE, approvalName, approvalSet, hasShopSet, renderCover, setName, shopDrawingSet } from "@gerarden-cad/drawings";
 import { renameSettled } from "./rename-settled.ts";
 import { backupJob, journalFile, jobName, recordCheck, recordDesign, recordOutput } from "../packages/server/src/journal.ts";
-import { solidsLeftOut } from "../packages/server/src/solids.ts";
+import { onlyIfBuilt } from "../packages/server/src/solids.ts";
 import { cutListCSV, exportName, exportsOf, notPrinted, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, zip, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Piece, type ShopRun } from "@gerarden-cad/shop";
 
 const refuse = (msg: string): never => { console.error(msg); process.exit(2); };
@@ -71,13 +71,19 @@ const saved = new Map<Piece, Date>();
 // The solids each piece has that no shop file covers yet (PLAN.md 2.8a).
 const leftOut = new Map<Piece, string[]>();
 const bad: string[] = [];
-for (const { file, qty, tag } of specs) {
+const read = [];
+for (const spec of specs) {
   let raw: unknown;
-  try { raw = JSON.parse(fs.readFileSync(file!, "utf8")); } catch { refuse(`"${file}" is not a readable design file.`); }
-  let b: ReturnType<typeof buildDesign> | undefined, no: unknown, at = "";
+  try { raw = JSON.parse(fs.readFileSync(spec.file!, "utf8")); } catch { refuse(`"${spec.file}" is not a readable design file.`); }
+  let b: ReturnType<typeof buildDesign> | undefined, no: unknown, solids: string[] = [];
   try { b = buildDesign(raw); } catch (e) { no = e; }
+  // Every piece is looked at before any is recorded: one step that is not built, in any of them, and nothing is written.
+  try { if (b) solids = await onlyIfBuilt(b.design); } catch (e) { if (e instanceof Refusal) refuse(e.message); throw e; }
+  read.push({ ...spec, raw, b, no, solids });
+}
+for (const { file, qty, tag, raw, b, no, solids } of read) {
+  let at = "";
   // A design drawn from scratch with nothing drawn yet has nothing to make, so nothing is recorded either (QA R-08).
-  const solids = b ? await solidsLeftOut(b.design) : [];
   if (b && b.parts.length === 0) refuse(`${path.basename(file!)}: ${nothingToMake(b.design.item, solids, "shop files").message} Nothing was written.`);
   try {
     // Recorded, with its check, before a refusal is said: a design that will not build is in the job record too.

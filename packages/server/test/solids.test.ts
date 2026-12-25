@@ -202,7 +202,7 @@ test("solids replay returns exact drawn source names for each target and status"
   assert.equal(independent!.name, other.name);
   assert.deepEqual(results(primary!), [[block.name, "ok"], [round.name, "ok"], [drill.name, "broken"], [cut.name, "skipped"]]);
   assert.match(primary!.steps[2]!.message!, /does not cut the target part/);
-  assert.match(primary!.steps[3]!.message!, /step 3 failed first/);
+  assert.equal(primary!.steps[3]!.message, `waits on ${drill.name}, which is broken: ${primary!.steps[2]!.message}`);
   assert.ok(Math.abs(primary!.volume - (20 + Math.PI)) < 1e-6);
   assert.deepEqual(results(independent!), [[other.name, "ok"], [bevel.name, "ok"]]);
 
