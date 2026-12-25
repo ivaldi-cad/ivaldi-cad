@@ -192,7 +192,7 @@ function dispatch(command: string, rest: string[], opts: RunOptions): Promise<An
     case "precedents": return precedents(a);
     case "compare": return compare(a);
     case "override": return override(a);
-    case "plate": case "member": case "step": case "size": return drawnCommand(a, () => who(a));
+    case "plate": case "member": case "flange": case "step": case "size": return drawnCommand(a, () => who(a));
     case "sketch": case "extrude": case "revolve": case "hole": case "fillet": case "chamfer": case "shell": case "combine": return solidCommand(a, () => who(a));
     case "open": case "bought": return openCommand(a, () => who(a));
   }
