@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnRevolve } from "@gerarden-cad/core/drawn";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { decimal } from "@gerarden-cad/core/units";
-import { angleOf, AXES, badAngle, badCount, combineWords, comes, DIAGONAL, MAX_ROW, MIRROR_AXES, mirrorFields, orNamed, partName, readAmount, rowDirections, rowFields, WAYS as SIDES, withMirror, withRow, type SolidStep } from "../solids/rules.ts";
+import { angleOf, AXES, badAngle, badCount, badTop, combineWords, comes, DIAGONAL, MAX_ROW, MIRROR_AXES, mirrorFields, newTop, orNamed, partName, readAmount, readTop, rowDirections, rowFields, topBox, topOf, TOPS, topSizes, topWords, WAYS as SIDES, withMirror, withRow, withTop, type SolidStep } from "../solids/rules.ts";
 import { sizedStep } from "../editing.ts";
 import type { Ctx } from "../state.tsx";
 import { askSpot, circlesOf, drill, flat, FROM_BELOW, HOLE, into, madeOf, moveHole, nameOf, oneHole, onSketch, others, outOf, profiles, repeat, sketchOf, snap, spanOn, stop, touching, under, usersOf, type Pull } from "./draw.tsx";
@@ -39,7 +39,7 @@ export function toolWords(c: Ctx): { text: string; bad?: boolean } | null {
   if (wrong) return { text: wrong, bad: true };
   if (step.kind === "hole") {
     const k = sketchOf(c, step.sketch), many = k ? circlesOf(k).length : 0, row = step.copies && rowFields(step);
-    return { text: `Cuts ${step.into}, ${step.depth === "through" ? "right through" : `${showSize(step.depth)} deep`}${row ? `, ${row.count} in a row, ${showSize(Number(row.spacing))} apart` : step.mirror ? ", and the same on the other side of the line" : many > 1 ? `, ${many} holes` : ""}.` };
+    return { text: `Cuts ${step.into}, ${step.depth === "through" ? "right through" : `${showSize(step.depth)} deep`}${row ? `, ${row.count} in a row, ${showSize(Number(row.spacing))} apart` : step.mirror ? ", and the same on the other side of the line" : many > 1 ? `, ${many} holes` : ""}${topWords(step, showSize)}.` };
   }
   if (step.kind === "combine") return { text: combineWords(step) };
   if (step.kind === "shell") return { text: `Hollows ${step.into}, open at the ${sideOf([0, 1, 2].map((i) => ("XYZ"[i] === step.open.axis ? (step.open.side === "max" ? 1 : -1) : 0))).toLowerCase()}, with a wall of ${exactSize(step.thickness)}.` }; // CAD: X, Y and Z
@@ -236,11 +236,18 @@ function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
   const row = step.copies ? rowFields(step) : null, axes = rowDirections[k.plane], fields = mirrorFields(step), mirror = step.mirror, how = row ? "row" : mirror ? "mirror" : "once";
   // Drilled up from below: its sketch looks into the part, so it can only go all the way.
   const { current: mine } = c.modelled.before, flatOut = !k.toward && mine?.step === step.name && mine.fresh;
+  const top = topOf(step), sizes = topSizes(step);
+  /** What is typed in one of the two boxes of a wider top, read as every size here; null for what is none. */
+  const inTop = (f: "across" | "more", t: string): number | null => {
+    const which = f === "across" ? 0 : 1, plain = which && top === "countersink" ? null : readSize(t), n = top ? readTop(top, which, plain === null ? t : decimal(plain)) : null;
+    return n !== null && (comes(n, c.resolveDrawing) ?? 0) > 0 ? n : null;
+  };
   /** The step with what is typed in a box of the row or the mirror; what is wrong with that is said in the old screen's own words. */
   const inRow = (patch: Partial<NonNullable<typeof row>>) => withRow(step, row!, patch, axes, step), inMirror = (patch: Partial<typeof fields>) => withMirror(step, fields, patch);
   const fault = (f: string, t: string): string => {
     if (f === "count" || f === "spacing") return row ? inRow({ [f]: t }).bad : "";
     if (f === "offset") return mirror ? inMirror({ offset: t }).bad : "";
+    if (f === "across" || f === "more") return top && inTop(f, t) === null ? badTop(top, f === "across" ? 0 : 1, t) : "";
     const n = f === "deep" ? readDeep(c, t) : readSize(t);
     if (f === "deep" && n !== null && n !== "through" && flatOut) return FROM_BELOW;
     return n === null || (f === "d" && (n as number) <= 0) ? notSize(t, f === "deep" ? ", or through" : "") : "";
@@ -259,6 +266,7 @@ function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
     if (bad) return;
     if (f === "count" || f === "spacing") return put(inRow({ [f]: t }).step);
     if (f === "offset") return put(inMirror({ offset: t }).step);
+    if (f === "across" || f === "more") return put(withTop(step, top!, f === "across" ? 0 : 1, inTop(f, t)!));
     const n = f === "deep" ? readDeep(c, t) : readSize(t);
     if (f === "deep") c.setPreview({ ...step, depth: n! }); else moveHole(c, h!, f === "x" ? [n as number, at[1]] : f === "y" ? [at[0], n as number] : at, f === "d" ? n as number : d);
   };
@@ -291,6 +299,8 @@ function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
         <label>Deep <Size label="Deep" value={step.depth} text={text.deep} first={!h} bad={wrong("deep")} onText={type("deep")} onKeep={done} /></label>
         <button class="tog" aria-pressed={step.depth === "through"} onClick={() => { const { deep: _, ...rest } = text; setText(rest); tell(rest); put({ ...step, depth: "through" }); }}>All the way</button>
         <Choose label="Part" value={step.into} all={others(c, step)} pick={(into) => put({ ...step, into })} />
+        <select aria-label="Top" value={top ?? "plain"} onChange={(e) => { const { across: _, more: __, ...rest } = text; setText(rest); tell(rest); put(newTop(step, e.currentTarget.value as typeof TOPS[number][0], k)); }}>{TOPS.map(([v, l]) => <option value={v}>{l}</option>)}</select>
+        {top && <><label>Across {box("across", "Across", sizes[0])}</label><label>{topBox[top]} {box("more", topBox[top], sizes[1])}</label></>}
         <span class="switch" role="group" aria-label="How many">{COPIES.map(([v, l]) => <button aria-pressed={how === v} onClick={() => { if (v !== how) { wait(); repeat(c, step, v); } }}>{l}</button>)}</span>
         {row?.diagonal ? <span class="hint" data-kept>{DIAGONAL} {row.count} holes, {showSize(Number(row.spacing))} apart.</span> : row && <>
           <label>Count {box("count", "Count", row.count)}</label><label>Spacing {box("spacing", "Spacing", Number(row.spacing))}</label>

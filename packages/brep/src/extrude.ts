@@ -1,9 +1,11 @@
 // WORKLIST C1: the extrude steps of a drawn list, as the features the kernel builds. A sketch's closed loops (core
 // profileOf) are the region; the sketch's own place and plane say where it sits, so a solid is exactly where it was drawn.
-import { planeFrame, profileOf, waitsWords, type DrawnSketch, type DrawnStep, type Seg } from "@gerarden-cad/core";
+import { BOX_CLEARANCE, COUNTERSINK, cross, decimal, planeFrame, profileOf, waitsWords, type DrawnHoleStep, type DrawnSketch, type DrawnStep, type Seg, type Vec3 } from "@gerarden-cad/core";
 import { replayStep, type Feature, type Replay } from "./features.ts";
+import { coneDepth } from "./read.ts";
 
-type DrawnFeature = Feature & { sourceName: string };
+/** A Hole step keeps its counterbore or countersink here for replayTopped. The modeller's own steps do not know them, and refuse them. */
+type DrawnFeature = Feature & { sourceName: string } & Pick<DrawnHoleStep, "counterbore" | "countersink">;
 
 /**
  * The features of each modelled part, by the name of the "new" extrude or revolve that starts it (a revolve turns about the sketch's x or y axis); a join or cut goes to the part its
@@ -43,7 +45,8 @@ export function extrudeFeatures(drawn: readonly DrawnStep[]): Record<string, Dra
       // Preserve both keys for replay to reject conflicts, even when an unchecked caller supplied undefined.
       const hasCopies = e.copies !== undefined || ("mirror" in e && "copies" in e);
       parts[e.into]!.push({ sourceName: e.name, op: "drill", plane: { origin: sk.at, x, normal: n }, depth: e.depth, circles,
-        ...(hasCopies && { copies: e.copies }), ...("mirror" in e && { mirror: e.mirror }) });
+        ...(hasCopies && { copies: e.copies }), ...("mirror" in e && { mirror: e.mirror }),
+        ...(e.counterbore && { counterbore: e.counterbore }), ...(e.countersink && { countersink: e.countersink }) });
       continue;
     }
     const pr = profileOf(sk), [a, b] = pr.shift;
@@ -66,6 +69,62 @@ export function extrudeFeatures(drawn: readonly DrawnStep[]): Record<string, Dra
     (parts[into] ??= []).push(feature);
   }
   return parts;
+}
+
+type Drill = Extract<Feature, { op: "drill" }>;
+const ABOVE = 0.01; // CAD: inches over the sketch's plane that must be air for a top to be cut from there
+/** Every hole of a Hole step in its sketch's own x and y, the row's and the mirror's too. */
+function everyHole({ circles, copies, mirror, plane: { x, normal } }: Drill): Drill["circles"] {
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  if (copies) { const { n, step } = copies.row, u = dot(step, x), v = dot(step, cross(normal, x)); return Array.from({ length: n }, (_, i) => circles.map((c) => ({ ...c, id: `${c.id} copy ${i + 1}`, x: c.x + i * u, y: c.y + i * v }))).flat(); }
+  return mirror ? circles.flatMap((c) => [c, { ...c, id: `${c.id} mirrored`, [mirror.axis]: 2 * mirror.at - c[mirror.axis] }]) : circles;
+}
+
+/**
+ * A Hole step with a wider top (step 2.8g). The holes are drilled alone first, so what is wrong with them is said as for any
+ * hole, a row and a mirror too. Then the tops are cut into the part as it was and the holes drilled again under them: each cut
+ * is checked for taking something out, so a top in the air, and one that leaves nothing of its hole, are both seen.
+ */
+function replayTopped(part: Replay<DrawnFeature>, feature: DrawnFeature): void {
+  const { counterbore, countersink, ...f } = feature as DrawnFeature & Drill;
+  const { body: prior, steps: before } = part, word = counterbore ? "counterbore" : "countersink";
+  const on = (body: typeof prior, one: Feature) => { const r: Replay<Feature> = { steps: [...before], body }; replayStep(r, one); return { ...r.steps.at(-1)!, body: r.body }; };
+  const plain = on(prior, f);
+  if (plain.status !== "ok") { part.steps.push({ ...plain, feature }); return; }
+  const broken = (message: string) => { part.steps.push({ feature, status: "broken", message }); };
+  const { sourceName: _, copies: __, mirror: ___, ...bare } = f, holes = everyHole(f), { d: wide } = (counterbore ?? countersink)!;
+  const narrow = holes.find((c) => !(wide > c.d + BOX_CLEARANCE));
+  if (narrow) return broken(`the ${word} is ${decimal(wide)} across and the hole ${decimal(narrow.d)}. Make the ${word} wider than the hole, or the hole smaller.`);
+  // Up from the sketch's plane, where the screw goes in: looked at only when some of the part is up there. Upside down the plane's y runs the other way.
+  const [low, high] = prior!.boundingBox.bounds, over = bare.plane.normal.reduce((sum, v, k) => sum + v * ((v > 0 ? high : low)[k]! - bare.plane.origin[k]!), 0);
+  const up = { origin: bare.plane.origin, x: bare.plane.x, normal: bare.plane.normal.map((v) => -v) as unknown as Vec3 };
+  if (over > ABOVE && holes.some((c) => on(prior, { ...bare, plane: up, depth: ABOVE, circles: [{ ...c, y: -c.y }] }).status === "ok")) {
+    return broken(`the ${word} starts at the sketch, which is inside the part there, so no screw could get in. Put the sketch on the face the screw goes in at.`);
+  }
+  let tops: Feature[];
+  if (counterbore) tops = [{ ...bare, depth: counterbore.depth, circles: holes.map((c) => ({ ...c, d: wide })) }];
+  else {
+    const { angle = COUNTERSINK.angle } = countersink!, { origin, x, normal } = bare.plane, y = cross(normal, x);
+    const deep = holes.map((c) => coneDepth(wide, c.d, angle));
+    if (typeof f.depth === "number" && Math.max(...deep) >= f.depth) return broken(`the countersink goes ${decimal(Math.max(...deep))} deep and the hole ${decimal(f.depth)}, so nothing is left of the hole under it. Make the hole deeper, or the countersink smaller.`);
+    // The cone, turned about the hole's own middle line: wide at the sketch, as wide as the hole at its bottom.
+    tops = holes.map((c, i) => ({
+      op: "revolve", mode: "cut", axis: { origin: [0, 0], dir: [0, 1] }, angle: 360, // CAD: all the way round
+      plane: { origin: [0, 1, 2].map((k) => origin[k]! + c.x * x[k]! + c.y * y[k]!) as unknown as Vec3, x, normal: cross(x, normal) },
+      region: { outer: { polygon: [[0, 0], [wide / 2, 0], [c.d / 2, -deep[i]!], [0, -deep[i]!]] } },
+    }));
+  }
+  let body = prior;
+  // shortcut: countersinks are cut one at a time, so 64 in one step take 10 s; cut them together when a drawing with more of them gets slow.
+  for (const top of tops) {
+    const cut = on(body, top);
+    if (cut.status !== "ok") return broken(/does not (cut|overlap) the/.test(cut.message!) ? `the ${word} takes nothing out: it starts at the sketch and goes away from you, and the part is not there. Put the sketch on the face the screw goes in at.` : cut.message!);
+    body = cut.body;
+  }
+  const drilled = on(body, { ...bare, circles: holes });
+  if (drilled.status !== "ok") return broken(/does not cut the/.test(drilled.message!) ? `the ${word} goes as deep as the part or deeper, so nothing is left of the hole under it. Make it ${counterbore ? "less deep" : "smaller"}, or the part thicker.` : drilled.message!);
+  part.steps.push({ feature, status: "ok", volume: drilled.volume });
+  part.body = drilled.body;
 }
 
 /**
@@ -102,7 +161,8 @@ export function replayDrawn(drawn: readonly DrawnStep[], trial = false) {
       continue;
     }
     const tool = f.op === "combine" ? parts.get(f.tool) : undefined;
-    replayStep(part, f, tool?.steps.at(-1)?.status === "ok" ? tool.body ?? undefined : undefined);
+    if (f.counterbore || f.countersink) replayTopped(part, f);
+    else replayStep(part, f, tool?.steps.at(-1)?.status === "ok" ? tool.body ?? undefined : undefined);
     const last = part.steps.at(-1)!;
     if (last.status === "broken" && !trial) {
       const join = waitsOn(drawn, at, name);

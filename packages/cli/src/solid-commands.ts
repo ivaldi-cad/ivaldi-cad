@@ -3,7 +3,7 @@
 // step may be, the solid modeller tries every change before it is kept, and saveVersion is the save.
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { buildAround, checkKept, decimal, PrecisionRefusal, Refusal, sketchTools as T, solidsWeight, solidsWith, SOLID_MATERIALS, typedSize, walk, weight, withMaterial, type Design, type DrawnSketch, type DrawnStep, type SolidPart } from "@gerarden-cad/core";
+import { buildAround, checkKept, COUNTERSINK, decimal, PrecisionRefusal, Refusal, sketchTools as T, solidsWeight, solidsWith, SOLID_MATERIALS, typedSize, walk, weight, withMaterial, type Design, type DrawnSketch, type DrawnStep, type SolidPart } from "@gerarden-cad/core";
 import { either, FARTHEST, SMALLEST } from "@gerarden-cad/core/drawn-common";
 import { placeShape, type Caught } from "@gerarden-cad/core/sketch-draw";
 import { lookOver } from "@gerarden-cad/server/src/solids.ts";
@@ -15,7 +15,7 @@ type Fields = Record<string, unknown>;
 
 /** A plain number in its range, named by its box: a place, or a size of a sketch's shape. */
 function number(box: string, text: string, least: number, most: number, unit = "inches"): number {
-  const must = `${box} must be ${least > 0 ? "at least 1/16" : least < 0 ? `from ${least}` : "more than 0"} ${least < 0 ? "to" : "and at most"} ${most} ${unit}, not "${text.trim()}".`; // CAD: 1/16 is core SMALLEST
+  const must = `${box} must be ${least > 0 ? `at least ${least === SMALLEST ? "1/16" : least}` : least < 0 ? `from ${least}` : "more than 0"} ${least < 0 ? "to" : "and at most"} ${most} ${unit}, not "${text.trim()}".`; // CAD: 1/16 is core SMALLEST
   let n: number | string;
   try { n = typedSize(text, `${box} `); } catch (e) { throw e instanceof PrecisionRefusal ? e : new Refusal(must); }
   if (typeof n === "string") throw new Refusal(`${must} A named size or a formula with one does not work here yet: type the number.`);
@@ -23,11 +23,23 @@ function number(box: string, text: string, least: number, most: number, unit = "
   return n;
 }
 /** A size box of a solid step (step 2.8h): a number in its range, or a formula with named sizes, which core works out. */
-const sized = (box: string, text: string, most = FARTHEST, unit?: string) => {
+const sized = (box: string, text: string, most = FARTHEST, unit?: string, least = 0) => {
   try { if (typeof typedSize(text) === "string") return text.trim(); } catch { /* number() refuses it, with the range */ }
-  return number(box, text, 0, most, unit);
+  return number(box, text, least, most, unit);
 };
 const length = (box: string, text: string) => sized(box, text);
+/** A hole's wider top (step 2.8g): its sizes with commas between, each a key, what it is called and how it is read; none takes it off. */
+const topOf = (box: string, typed: string, how: string, least: number, sizes: [key: string, called: string, read: (box: string, text: string) => unknown][]) => {
+  if (/^none$/i.test(typed.trim())) return undefined;
+  const parts = typed.split(",");
+  if (parts.length < least || parts.length > sizes.length) throw new Refusal(`${box} is ${how}, or none to take it off, not "${typed}".`);
+  return Object.fromEntries(parts.map((p, i) => { const [key, called, read] = sizes[i]!; return [key, read(`${box} ${called}`, p)]; }));
+};
+const counterbore = (box: string, typed: string) => topOf(box, typed, "how far across and how deep, such as counterbore=1,1/4", 2, [["d", "across", length], ["depth", "deep", length]]); // CAD: an example, and its two sizes
+const countersink = (box: string, typed: string) => {
+  const c = topOf(box, typed, `how far across, and its angle when that is not ${COUNTERSINK.angle} degrees, such as countersink=1 or countersink=1,90`, 1, [["d", "across", length], ["angle", "angle", (b, t) => sized(b, t, COUNTERSINK.most, "degrees", COUNTERSINK.least)]]); // CAD: an example
+  return c && { ...c, angle: c.angle ?? COUNTERSINK.angle };
+};
 const place = (box: string, text: string) => number(box, text, -FARTHEST, FARTHEST);
 export const oneOf = <V>(box: string, text: string, all: Readonly<Record<string, V>>): V => {
   const key = Object.keys(all).find((k) => k.toLowerCase() === text.trim().toLowerCase());
@@ -51,7 +63,7 @@ const TAKES: Record<string, Takes> = {
   sketch: { reads: { plane: (b, t) => oneOf(b, t, PLANES), at: point }, need: { plane: "plane=top" } },
   extrude: { reads: { sketch: text, distance: length, way: (b, t) => oneOf(b, t, WAYS), ...MADE }, need: { sketch: 'sketch="Outline"', distance: "distance=1" } }, // CAD: an example
   revolve: { reads: { sketch: text, axis: (b, t) => oneOf(b, t, same("x", "y")), angle: (b, t) => sized(b, t, 360, "degrees"), ...MADE }, need: { sketch: 'sketch="Outline"', axis: "axis=y" } }, // CAD: once round, in degrees
-  hole: { reads: { sketch: text, into: text, depth: (b, t) => (/^through$/i.test(t.trim()) ? "through" : length(`${b} (or through)`, t)) }, need: { sketch: 'sketch="Bolt"', into: 'into="Block"' } },
+  hole: { reads: { sketch: text, into: text, depth: (b, t) => (/^through$/i.test(t.trim()) ? "through" : length(`${b} (or through)`, t)), counterbore, countersink }, need: { sketch: 'sketch="Bolt"', into: 'into="Block"' } },
   fillet: { reads: { into: text, edges, r: length }, need: { into: 'into="Block"', edges: "edges=Z", r: "r=1/4" } }, // CAD: an example
   chamfer: { reads: { into: text, edges, d: length }, need: { into: 'into="Block"', edges: "edges=Z", d: "d=1/8" } }, // CAD: an example
   shell: { reads: { into: text, open: (b, t) => oneOf(b, t, OPEN), thickness: length }, need: { into: 'into="Block"', open: "open=top", thickness: "thickness=1/8" } }, // CAD: an example
@@ -63,7 +75,6 @@ function point(box: string, typed: string): number[] {
   if (parts.length !== "XYZ".length) throw new Refusal(`${box} is three sizes, X,Y,Z, such as at=0,0,30.`); // CAD: an example of a place
   return parts.map((p, i) => place(`${box} ${"XYZ"[i]}`, p));
 }
-const LATER = /^(bore|counterbore|cbore|sink|countersink|csink)$/;
 
 /** Each shape flag, and the values typed after it. */
 const SHAPES: Record<string, { keys: string[]; typed: string; put: (s: DrawnSketch, v: number[]) => Promise<DrawnSketch> }> = {
@@ -120,11 +131,12 @@ export function put(kind: string, step: Fields, words: [string, string][], addin
     if (key === "name" && !adding) {
       if (!typed.trim() || SETTING.test(typed) || typed.startsWith("--")) throw new Refusal(`"${typed}" cannot be a name: it is empty, or reads as a setting or an option. Type another name.`);
       step.name = typed;
-    } else if (kind === "hole" && LATER.test(key)) {
-      throw new Refusal(`${key}= does not work yet: a hole has no counterbore or countersink of its own. For a counterbore, add a second hole from a wider circle at the same middle, with its own depth=.`);
     } else if (!Object.hasOwn(reads, key)) {
       throw new Refusal(`"${name}": ${kind === "extrude" ? "an" : "a"} ${kind} takes ${Object.keys(reads).join("=, ")}=${adding ? "" : ", and name= to rename it"}, not ${key}=.`);
-    } else step[key] = reads[key]!(`${key}=`, typed);
+    } else {
+      const value = reads[key]!(`${key}=`, typed);
+      if (value === undefined) delete step[key]; else step[key] = value;
+    }
   }
   const { op, into } = step;
   if (kind !== "combine" && op !== undefined && op !== "new" && words.some(([k]) => k === "material")) {

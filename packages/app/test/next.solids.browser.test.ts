@@ -387,7 +387,7 @@ test("by Tab alone, every box, button and list of the card is reached in the ord
   await round("Thick", ["New part", "Both ways", ...ends]);
   await p.keyboard.press("Escape");
   await step(p, "Hole 1").dblclick(); await use(p, "pattern"); await ready(p);
-  await round("X", ["Y", "Size", "Deep", "All the way", "Once", "Row", "Mirror", "Count", "Spacing", "Direction", ...ends]);
+  await round("X", ["Y", "Size", "Deep", "All the way", "Top", "Once", "Row", "Mirror", "Count", "Spacing", "Direction", ...ends]);
   const turned = p.waitForResponse((r) => /"step":\[0,/.test(r.request().postData() ?? "")); // the way passed over does not fit, so Keep is grey until this one is built
   await to("Direction"); await p.keyboard.press("ArrowDown"); await p.keyboard.press("ArrowDown"); assert.equal(await p.locator(".floats").getByLabel("Direction").inputValue(), "+Y"); await turned; await ready(p);
   await size(p, "X").focus(); await p.keyboard.press("Shift+Tab"); await p.keyboard.press("Shift+Tab");

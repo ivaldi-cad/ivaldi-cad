@@ -167,11 +167,40 @@ test("a size cannot be renamed to the word for a hole that goes all the way: a d
   await no(dir, ["size", file, "change", "deep", "name=through"], /"through" is the word for a hole that goes all the way/);
 }));
 
+test("a hole takes a counterbore or a countersink, follows a named size with it, changes to the other and loses it: volume and weight by hand, and what cannot be is refused by name", () => inTemp(async (dir) => {
+  const HALF = ["sketch", "add", "Bolt", "plane=top", "at=0,0,1", "--circle", "3,2,1/2"], { file } = await build(await blank(), [["size", "add", "head", "value=1"], OUTLINE, BLOCK, HALF]);
+  const top = (d: Design) => { const { counterbore, countersink } = d.drawn!.at(-1) as unknown as Record<string, unknown>; return { ...(counterbore ? { counterbore } : {}), ...(countersink ? { countersink } : {}) }; };
+  /** The block, its hole and what the wider top takes beside it: a ring 1/4 deep, or a cone that ends as wide as the hole. */
+  const rest = 24 - Math.PI / 16, ring = Math.PI / 4 * (1 - 0.25) / 4, cone = (D: number, angle: number) => { const h = (D - 0.5) / 2 / Math.tan(angle * Math.PI / 360); return Math.PI * h / 12 * (D * D + D / 2 + 0.25) - Math.PI / 16 * h; };
+  const exact = (solids: Solid[], volume: number) => { one(solids, "Block", volume); assert.ok(Math.abs(solids[0]!.volume! - volume) < 1e-6, `${solids[0]!.volume}, by hand ${volume}`); };
+  const bored = await ok(["hole", file, "add", "Bolt hole", "sketch=Bolt", "into=Block", "counterbore=1,1/4", "--version", "v20"]);
+  assert.deepEqual(top(bored.design), { counterbore: { d: 1, depth: 0.25 } });
+  exact(bored.solids, rest - ring);
+  const sunk = await ok(["hole", file, "add", "Bolt hole", "sketch=Bolt", "into=Block", "countersink=1", "--version", "v30"]);
+  assert.deepEqual(top(sunk.design), { countersink: { d: 1, angle: 82 } }, "82 degrees is written down when it is not typed");
+  exact(sunk.solids, rest - cone(1, 82));
+  const other = await ok(["hole", bored.file, "change", "Bolt hole", "counterbore=none", "countersink=head,90"]);
+  assert.deepEqual(top(other.design), { countersink: { d: "head", angle: 90 } });
+  exact(other.solids, rest - cone(1, 90));
+  const { file: wider } = await ok(["size", other.file, "change", "head", "value=5/4"]);
+  await no(dir, ["size", wider, "remove", "head"], /head is used by Bolt hole countersink d/);
+  await no(dir, ["size", wider, "change", "head", "value=1/4"], /"Bolt hole"[^]*Make the countersink wider than the hole/);
+  exact((await ok(["hole", wider, "change", "Bolt hole", "countersink=head"])).solids, rest - cone(1.25, 82));
+  const plain = await ok(["hole", wider, "change", "Bolt hole", "countersink=none", "--version", "v40"]);
+  assert.deepEqual(plain.design.drawn!.at(-1), { kind: "hole", name: "Bolt hole", depth: "through", sketch: "Bolt", into: "Block" }, "the plain hole as it always was");
+  exact(plain.solids, rest);
+  for (const [typed, words] of [
+    ["counterbore=3/8,1/4", /"Bolt hole".*the counterbore is 0\.375 across and the hole 0\.5/], ["counterbore=1,1", /"Bolt hole".*as deep as the part or deeper/], ["countersink=4", /"Bolt hole".*as deep as the part or deeper/],
+    ["countersink=1,8.2", /"Bolt hole".*countersink= angle must be at least 60 and at most 120 degrees, not "8\.2"/], ["countersink=1,180", /angle must be at least 60 and at most 120 degrees/], ["countersink=1,head", /"Bolt hole".*angle must be from 60 to 120 degrees/],
+    ["counterbore=1", /counterbore= is how far across and how deep/], ["countersink=1,82,1", /countersink= is how far across, and its angle/],
+  ] as const) await no(dir, ["hole", plain.file, "change", "Bolt hole", typed], words);
+  await no(dir, ["hole", bored.file, "change", "Bolt hole", "countersink=1"], /"Bolt hole".*a counterbore or a countersink, not both/);
+}));
+
 test("what cannot be done is refused by the step's name and the place, and nothing is written", () => inTemp(async (dir) => {
   const { file } = await build(await blank(), [OUTLINE, BLOCK, BOLT, DRILL]);
   for (const [argv, words] of [
-    [["hole", "add", "Side", "sketch=Bolt", "into=Block", "bore=2"], /bore= does not work yet: a hole has no counterbore or countersink/],
-    [["hole", "add", "Side", "sketch=Bolt", "into=Block", "sink=2"], /sink= does not work yet/],
+    [["hole", "add", "Side", "sketch=Bolt", "into=Block", "bore=2"], /"Side": a hole takes sketch=, into=, depth=, counterbore=, countersink=, not bore=/],
     [["hole", "add", "Side", "sketch=Bolt", "into=Nothing"], /"Side".*"Nothing"/],
     [["hole", "add", "Side", "into=Block"], /"Side": give sketch=/],
     [["fillet", "add", "Round", "into=Block", "edges=Z", "r=1/4"], /"Round".*box/i], // the hole is in it already
@@ -221,7 +250,7 @@ test("a material is refused where a step has none of its own: intersect, join an
 test("a material is not a setting of a sketch or of a tool that makes no part, with change as with add", () => inTemp(async (dir) => {
   const { file } = await build(await blank(), [OUTLINE, BLOCK, BOLT, DRILL]);
   for (const material of ["aluminum", "cheese"]) {
-    await no(dir, ["hole", file, "change", "Bolt hole", `material=${material}`], /"Bolt hole": a hole takes sketch=, into=, depth=, and name= to rename it, not material=/);
+    await no(dir, ["hole", file, "change", "Bolt hole", `material=${material}`], /"Bolt hole": a hole takes sketch=, into=, depth=, counterbore=, countersink=, and name= to rename it, not material=/);
     await no(dir, ["sketch", file, "change", "Outline", `material=${material}`], /"Outline": a sketch takes .* not material=/);
   }
   let versions = 20;

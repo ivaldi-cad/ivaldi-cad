@@ -136,7 +136,15 @@ function mapDrawn(steps: readonly DrawnStep[], f: Visit, offToo = false): DrawnS
     }
     else if (o.kind === "extrude") one(o, "distance", nm);
     else if (o.kind === "revolve") one(o, "angle", nm);
-    else if (o.kind === "hole" && o.depth !== "through") one(o, "depth", nm); // the word for all the way, not a name
+    else if (o.kind === "hole") {
+      if (o.depth !== "through") one(o, "depth", nm); // the word for all the way, not a name
+      for (const top of ["counterbore", "countersink"]) {
+        if (typeof o[top] !== "object" || !o[top]) continue;
+        const c = { ...o[top] } as Record<string, unknown>;
+        for (const k of ["d", "depth", "angle"]) one(c, k, `${nm} ${top}`);
+        o[top] = c;
+      }
+    }
     else if (o.kind === "fillet") one(o, "r", nm);
     else if (o.kind === "chamfer") one(o, "d", nm);
     else if (o.kind === "shell") one(o, "thickness", nm);

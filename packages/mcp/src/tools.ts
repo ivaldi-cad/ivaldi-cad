@@ -232,7 +232,9 @@ export const TOOLS: ToolDef[] = [
   }, shapeFlags),
   solid("extrude", "the step's name, and the part's when it is a new one", { ...NAMES, distance: length("how far it is pushed: inches as a number or a text, or a formula with named sizes, kept as typed"), way: { enum: ["away", "toward", "both"] }, ...NEW_PART }),
   solid("revolve", "the step's name, and the part's when it is a new one", { ...NAMES, axis: { enum: ["x", "y"], description: "the line it turns about: across or up through the sketch's zero point" }, angle: length(`degrees, all the way round when left out; ${BY_NAME}`), ...NEW_PART }),
-  solid("hole", "the step's name", { ...NAMES, depth: length(`inches, or "through"; ${BY_NAME}`) }),
+  solid("hole", "the step's name", { ...NAMES, depth: length(`inches, or "through"; ${BY_NAME}`),
+    counterbore: { ...listOf(length(), 2), description: `a wider top with a flat bottom on every hole, for a bolt head: [across, deep], each inches ${BY_NAME}; "none" takes it off` },
+    countersink: length('a wider top with sloped sides on every hole, for a flat head screw: how far across at the face, or "1,90" for one 1 in across that is not at 82 degrees; each may be a formula with named sizes; "none" takes it off') }), // CAD: an example, and the angle core COUNTERSINK has
   solid("fillet", "the step's name", { into: NAMES.into, edges: AXIS, r: length(`the radius; ${BY_NAME}`), name: NAMES.name }),
   solid("chamfer", "the step's name", { into: NAMES.into, edges: AXIS, d: length(`how far along each face; ${BY_NAME}`), name: NAMES.name }),
   solid("shell", "the step's name", { into: NAMES.into, open: { enum: ["top", "bottom", "front", "back", "left", "right"], description: "the face that is left open" }, thickness: length(`the wall; ${BY_NAME}`), name: NAMES.name }),

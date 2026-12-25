@@ -1,6 +1,6 @@
 // What the Extrude, Revolve, Hole, edge, Shell and Combine boxes compute, take, refuse and say, for both screens (moved out of
 // solids.tsx in step S4, piece A4). A box only shows these and calls them, so the two screens cannot make two different steps.
-import { shellBoxLengths, type DrawnShell } from "@gerarden-cad/core/drawn";
+import { COUNTERSINK, shellBoxLengths, type DrawnShell } from "@gerarden-cad/core/drawn";
 import type { DrawnCombine, DrawnChamfer, DrawnExtrude, DrawnFillet, DrawnHoleStep, DrawnRevolve, DrawnStep } from "@gerarden-cad/core/drawn";
 import { FARTHEST } from "@gerarden-cad/core/drawn-common";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
@@ -189,7 +189,7 @@ export function withRow(preview: DrawnHoleStep, fields: ReturnType<typeof rowFie
   if (!axes.includes(draft.direction)) draft.direction = axes[0] ?? "";
   const { copies: _, ...base } = preview;
   if (!draft.enabled) return { draft, step: base, bad: "" };
-  if (draft.diagonal) return { draft, step: draft.diagonal, bad: "" };
+  if (draft.diagonal) return { draft, step: { ...base, copies: draft.diagonal.copies! }, bad: "" };
   // A saved spacing left alone is not typed again, however many places it has.
   const saved = rowFields(savedStep).spacing;
   const n = Number(draft.count), spacing = draft.spacing === saved ? Number(draft.spacing) : readAmount(draft.spacing);
@@ -203,6 +203,33 @@ export function withRow(preview: DrawnHoleStep, fields: ReturnType<typeof rowFie
   step["XYZ".indexOf(direction[1]!)] = direction.startsWith("-") ? -spacing : spacing;
   return { draft, step: { ...base, copies: { row: { n, step } } }, bad: "" };
 }
+
+/** The wider top of a hole (step 2.8g). Both screens call the first box Across, and the second by this name. */
+export const TOPS = [["plain", "Plain"], ["counterbore", "Counterbore"], ["countersink", "Countersink"]] as const;
+export const topBox = { counterbore: "Top depth", countersink: "Top angle" } as const;
+export type Top = keyof typeof topBox;
+export const topOf = (step: DrawnHoleStep): Top | undefined => (step.counterbore ? "counterbore" : step.countersink ? "countersink" : undefined);
+/** Its two sizes: how far across, and how deep a counterbore or what angle a countersink. */
+export const topSizes = ({ counterbore, countersink }: DrawnHoleStep): [number, number] => (counterbore ? [counterbore.d, counterbore.depth] : [countersink?.d ?? 0, countersink?.angle ?? COUNTERSINK.angle]);
+/** The hole with a top of this kind at the sizes it starts with: twice as far across as its widest circle, and half as deep. */
+export const newTop = ({ counterbore: _, countersink: __, ...plain }: DrawnHoleStep, kind: Top | "plain", sketch: DrawnSketch): DrawnHoleStep => {
+  const wide = Math.max(...Object.values(sketch.items).map((i) => ("circle" in i && !i.construction ? i.d : 0)));
+  return kind === "plain" ? plain : { ...plain, ...(kind === "counterbore" ? { counterbore: { d: 2 * wide, depth: wide / 2 } } : { countersink: { d: 2 * wide, angle: COUNTERSINK.angle } }) };
+};
+/** One of the two sizes as it is typed, 0 the first: as readUnits, and null for a number that is out of its range. */
+export const readTop = (kind: Top, which: number, t: string): number | null => {
+  const angle = kind === "countersink" && which === 1, n = readUnits(t, angle);
+  return typeof n === "number" && (angle ? n < COUNTERSINK.least || n > COUNTERSINK.most : n > FARTHEST) ? null : n;
+};
+export const badTop = (kind: Top, which: number, t: string): string => tooFine(t) || (which === 0 ? `Enter how far across the ${kind} is, greater than 0 and at most ${FARTHEST} inches.`
+  : kind === "counterbore" ? `Enter how deep the counterbore is, greater than 0 and at most ${FARTHEST} inches.`
+  : `Enter an angle for the countersink from ${COUNTERSINK.least} to ${COUNTERSINK.most} degrees. An inch flat head screw takes ${COUNTERSINK.angle}.`);
+export const withTop = (step: DrawnHoleStep, kind: Top, which: number, n: number): DrawnHoleStep => ({ ...step, [kind]: { ...step[kind], [which === 0 ? "d" : kind === "counterbore" ? "depth" : "angle"]: n } });
+/** What is said of it after the hole's own words, "" for a plain one. */
+export const topWords = (step: DrawnHoleStep, show: (n: number) => string): string => {
+  const kind = topOf(step), [d, more] = topSizes(step);
+  return kind ? `, with a ${kind} ${show(d)} across ${kind === "counterbore" ? `and ${show(more)} deep` : `at ${more} degrees`}` : "";
+};
 
 export const partName = (value: unknown) => typeof value === "string" && value.trim() ? value : "(missing part)";
 /** A size on the timeline: a formula as typed. */
@@ -222,7 +249,7 @@ export const solidTitle = (d: ReplayStep): string => {
     return `${d.kind === "fillet" ? "Rounds" : "Chamfers"} ${edges}${target}${amount}`;
   }
   if (d.kind === "shell") return `Hollows ${d.into} inward by ${inWords(d.thickness)}, opening the ${d.open?.side} ${d.open?.axis} face`;
-  if (d.kind === "hole") return `Drills circles from ${d.sketch} into ${d.into}, ${d.depth === "through" ? "through" : `${inWords(d.depth)} deep`}`;
+  if (d.kind === "hole") return `Drills circles from ${d.sketch} into ${d.into}, ${d.depth === "through" ? "through" : `${inWords(d.depth)} deep`}${topWords(d, inWords)}`;
   if (d.kind === "revolve") return `Turns ${d.sketch} ${d.angle ?? 360} degrees about its ${d.axis} axis${d.op === "join" ? ", joined" : d.op === "cut" ? ", cut" : ""}${d.into ? ` into ${d.into}` : ""}`;
   return `${d.op === "join" ? "Joins" : d.op === "cut" ? "Cuts" : "Pushes out"} ${d.sketch} ${typeof d.distance === "number" ? fraction(d.distance) : d.distance} ${d.way === "toward" ? "toward you" : d.way === "both" ? "both ways" : "away from you"}${d.into ? ` into ${d.into}` : ""}`;
 };

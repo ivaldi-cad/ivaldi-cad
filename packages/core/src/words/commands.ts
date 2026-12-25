@@ -255,11 +255,12 @@ export const commandEntries = {
   },
   hole: {
     tool: toolWords.hole,
-    usage: 'ivaldi hole <design.json> add|change|remove <name> [sketch="..."] [into="..."] [depth=through|size] --by "Name" --why "..." [--version v3] [--out file.json]',
+    usage: 'ivaldi hole <design.json> add|change|remove <name> [sketch="..."] [into="..."] [depth=through|size] [counterbore=across,deep|none] [countersink=across[,degrees]|none] --by "Name" --why "..." [--version v3] [--out file.json]',
     details: [
       "add needs sketch=, whose circles give the middle and size of each hole, and into=, the part to drill.",
       "depth= is through (unless given) or inches from the sketch's plane, going away from you as the plane is seen: down on top, to the back on front, to the left on side. So put the sketch on the face to drill, such as at=0,0,1 for a block 1 inch high.", // CAD: an example of a place
-      "A counterbore or a countersink is not a setting yet. A wider hole of its own depth, from a second circle at the same middle, makes a counterbore.",
+      "counterbore=1,1/4 gives every hole of the step a wider top with a flat bottom, 1 in across and 1/4 deep, for a bolt head. countersink=1 gives it one with sloped sides, 1 in across at the face, for a flat head screw: 82 degrees unless you give another from 60 to 120, as countersink=1,90. A hole takes one of the two, and none takes it off.", // CAD: examples, and the range core COUNTERSINK has
+      "The wider top starts at the sketch and goes the way the hole goes, so draw the sketch on the face the screw goes in at.",
       "A row or a mirror of holes made on screen is kept when the hole is changed; neither can be typed yet.",
       ...SOLID,
     ],

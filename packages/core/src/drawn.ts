@@ -89,7 +89,13 @@ export interface DrawnHoleStep {
   mirror?: HoleMirror;
   /** One through circle on a box. Count includes the seed, step is in world inches in the sketch plane. */
   copies?: { row: { n: number; step: Vec3 } };
+  /** A wider top on every hole of the step, one of the two, d across at the sketch's plane and going in from there (step 2.8g). */
+  counterbore?: { d: number; depth: number };
+  /** angle is that of the whole cone, in degrees: COUNTERSINK's own when left out. */
+  countersink?: { d: number; angle?: number };
 }
+/** The inch flat head screw's countersink, and the narrowest and widest cutter there is a use for. */
+export const COUNTERSINK = { angle: 82, least: 60, most: 120 } as const; // CAD: degrees
 /** Dress the straight edges parallel to a world axis on an earlier modelled box. */
 interface DrawnBoxEdges { name: string; into: string; edges: { straightAxis: "X" | "Y" | "Z" }; off?: boolean }
 export interface DrawnFillet extends DrawnBoxEdges { kind: "fillet"; r: number }
@@ -124,7 +130,7 @@ const GRAINS: Grain[] = ["lengthwise", "vertical", "chevron", "diagonal"];
 const PLATE_KEYS = ["kind", "name", "stock", "plane", "at", "w", "h", "r", "holes", "slots", "finish", "color", "assembly", "toward", "chamfer", "notches", "shape", "grain", "sketch", "off"] as const;
 const EXTRUDE_KEYS = ["kind", "name", "sketch", "distance", "way", "op", "into", "material", "off"] as const;
 const REVOLVE_KEYS = ["kind", "name", "sketch", "axis", "angle", "op", "into", "material", "off"] as const;
-const HOLE_STEP_KEYS = ["kind", "name", "sketch", "into", "depth", "off", "copies", "mirror"] as const;
+const HOLE_STEP_KEYS = ["kind", "name", "sketch", "into", "depth", "off", "copies", "mirror", "counterbore", "countersink"] as const;
 const COMBINE_KEYS = ["kind", "name", "into", "tool", "op", "off"] as const;
 const BOX_EDGE_KEYS = ["kind", "name", "into", "edges", "off"] as const;
 const SHELL_KEYS = ["kind", "name", "into", "open", "thickness", "off"] as const;
@@ -487,6 +493,7 @@ function checkHoleStep(what: string, d: Record<string, unknown>, before: readonl
   if (d.depth !== "through" && !(typeof d.depth === "number" && d.depth > 0 && d.depth <= FARTHEST)) {
     throw new Refusal(`${what}: "depth" must be more than 0 and at most ${FARTHEST} in, or "through".`);
   }
+  checkHoleTop(what, d);
   const target = before.find((s) => s.name === d.into);
   if (!target || (target.kind !== "extrude" && target.kind !== "revolve") || (target.op ?? "new") !== "new") {
     throw new Refusal(`${what}: choose an earlier new extrude or revolve for the part to drill ("into" is ${d.into === undefined ? "missing" : JSON.stringify(d.into)}).`);
@@ -495,6 +502,26 @@ function checkHoleStep(what: string, d: Record<string, unknown>, before: readonl
   if (d.copies !== undefined) {
     const { x, y } = planeFrame(sketch.plane, sketch.at, 0);
     checkDrillRow(what, d.copies, circles.length, d.depth, cross3(x, y));
+  }
+}
+
+/** The wider top of a Hole step, as far as the step alone says. The modeller has the solved circles, so it holds the top against the hole and the part. */
+function checkHoleTop(what: string, { counterbore, countersink, depth }: Record<string, unknown>): void {
+  if (counterbore !== undefined && countersink !== undefined) throw new Refusal(`${what}: a hole takes a counterbore or a countersink, not both.`);
+  const size = (word: string, v: unknown) => { if (typeof v !== "number" || !(v > 0 && v <= FARTHEST)) throw new Refusal(`${what}: the ${word} must be more than 0 and at most ${FARTHEST} in.`); };
+  if (counterbore !== undefined) {
+    if (!isObject(counterbore)) throw new Refusal(`${what}: a counterbore needs "d", how far across it is, and "depth", how deep, in inches.`);
+    knownKeys(what, "a counterbore", counterbore, ["d", "depth"]);
+    size("counterbore's size across", counterbore.d);
+    size("counterbore's depth", counterbore.depth);
+    if (typeof depth === "number" && (counterbore.depth as number) >= depth) throw new Refusal(`${what}: the counterbore is ${decimal(counterbore.depth as number)} deep and the hole ${decimal(depth)}, so nothing is left of the hole under it. Make the hole deeper, or the counterbore less deep.`);
+  }
+  if (countersink !== undefined) {
+    if (!isObject(countersink)) throw new Refusal(`${what}: a countersink needs "d", how far across it is in inches, and may have "angle", in degrees.`);
+    knownKeys(what, "a countersink", countersink, ["d", "angle"]);
+    size("countersink's size across", countersink.d);
+    const { angle = COUNTERSINK.angle } = countersink;
+    if (typeof angle !== "number" || !(angle >= COUNTERSINK.least && angle <= COUNTERSINK.most)) throw new Refusal(`${what}: the countersink's angle must be from ${COUNTERSINK.least} to ${COUNTERSINK.most} degrees, all the way across the cone. ${COUNTERSINK.angle} is for an inch flat head screw.`);
   }
 }
 

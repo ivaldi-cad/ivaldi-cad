@@ -9,8 +9,8 @@ import { Icon } from "../icons.tsx";
 import type { Shown } from "../viewer.ts";
 import type { Ctx } from "../state.tsx";
 import {
-  angleOf, applyPreview, AXES, badAngle, badBoxSize, badCount, BOX_HELP, boxSize, COMBINE_HELP, COMBINES, combineWords, combineTargets, DEPTH, DIAGONAL, DIST, EDGE_AXES, hasCircles, HOLE_HELP, isBoxStep, isModelled, isNewPart, isReplayStep,
-  MIRROR_AXES, MIRROR_HELP, mirrorFields, newCombine, newEdges, newShell, NO_SHELL_TARGET, noResult, oneCircle, OPS, partName, placeBefore, profilesOf, readAmount, readUnits, ROW_HELP, rowDirections, rowFields, SHELL_HELP, shellTargets, solidLabel, solidResult, tooFine, WAYS, withMirror, withRow,
+  angleOf, applyPreview, AXES, badAngle, badBoxSize, badCount, badTop, BOX_HELP, boxSize, COMBINE_HELP, COMBINES, combineWords, combineTargets, DEPTH, DIAGONAL, DIST, EDGE_AXES, hasCircles, HOLE_HELP, isBoxStep, isModelled, isNewPart, isReplayStep,
+  MIRROR_AXES, MIRROR_HELP, mirrorFields, newCombine, newEdges, newShell, newTop, NO_SHELL_TARGET, noResult, oneCircle, OPS, partName, placeBefore, profilesOf, readAmount, readTop, readUnits, ROW_HELP, rowDirections, rowFields, SHELL_HELP, shellTargets, solidLabel, solidResult, tooFine, topBox, topOf, TOPS, topSizes, WAYS, withMirror, withRow, withTop,
   type EdgeStep, type Feature, type Modelled, type ReplayStep,
 } from "./rules.ts";
 export { isBoxStep, isModelled, isReplayStep, solidLabel, solidResult, solidTitle, type ReplayStep } from "./rules.ts";
@@ -277,6 +277,11 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
   const mirror = hole && reflection.enabled;
   const row = hole && fields.enabled;
   const diagonal = row && fields.diagonal;
+  const top = hole ? topOf(preview) : undefined;
+  const topNow = hole ? topSizes(preview).map(String) : [];
+  const [topTyped, setTopTyped] = useState(topNow);
+  // A size it has already is not typed again, however many places it has.
+  const badAt = top ? topTyped.findIndex((t, i) => t !== topNow[i] && readTop(top, i, t) === null) : -1, topBad = top && badAt >= 0 ? badTop(top, badAt, topTyped[badAt]!) : "";
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     // Opened in the place of a hole that the new screen had changed: that one is let go of.
@@ -330,14 +335,14 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
   const error = modelled.error || (result && result.status !== "ok" ? result.message || result.words : "")
     || (shell && !news.some(s => s.name === preview.into) ? NO_SHELL_TARGET : "")
     || ((box || hole) && !modelled.pending && (!modelled.verifiedPreview || !result) ? noResult(preview.kind) : "");
-  const canCommit = !bad && !error && result?.status === "ok" && (!(box || hole) || modelled.verifiedPreview);
+  const canCommit = !bad && !topBad && !error && result?.status === "ok" && (!(box || hole) || modelled.verifiedPreview);
   const close = () => {
     setPreview(null);
     c.focusLater(() => at < 0 ? document.querySelector(`[data-${preview.kind}]`) : stepButton(preview.name));
   };
   const drop = () => { modelled.before.current?.back(); close(); };
   const ok = () => { if (canCommit) { acceptSolid(next as Drawn[]); close(); } };
-  return <section class="solid-dialog" style={row || mirror ? { maxHeight: "calc(100vh - 180px)", overflowY: "auto" } : undefined} role="dialog" aria-label={Kind} onKeyDown={(e) => { if (e.key === "Escape") drop(); }}>
+  return <section class="solid-dialog" style={row || mirror || top ? { maxHeight: "calc(100vh - 180px)", overflowY: "auto" } : undefined} role="dialog" aria-label={Kind} onKeyDown={(e) => { if (e.key === "Escape") drop(); }}>
       <header>{Kind}</header>
       {box ? <>
         <p id="solid-box-help">{shell ? SHELL_HELP : BOX_HELP}</p>
@@ -364,6 +369,14 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
       {preview.kind === "extrude" && <label>Direction <select aria-label="Direction" value={preview.way ?? "away"} onChange={(e) => setPreview({ ...preview, way: e.currentTarget.value as DrawnExtrude["way"] })}>{WAYS.map(([v, l]) => <option value={v}>{l}</option>)}</select></label>}
       {!box && !hole && <label>Operation <select aria-label="Operation" value={preview.op ?? "new"} onChange={(e) => { const op = e.currentTarget.value as "new" | "join" | "cut"; const { into: _, ...rest } = preview; setPreview(op === "new" ? { ...rest, op } : { ...rest, op, into: news[0]?.name }); }}>{OPS.map(([v, l]) => <option value={v} disabled={v !== "new" && !news.length}>{l}</option>)}</select></label>}
       {!box && (hole || (preview.op ?? "new") !== "new") && <label>Part <select disabled={row || (mirror && !!bad)} aria-label="Part" value={preview.into ?? ""} onChange={(e) => setPreview({ ...preview, into: e.currentTarget.value })}>{news.map((s) => <option value={s.name}>{s.name}</option>)}</select></label>}
+      {hole && seed && <>
+        <label>Top <select aria-label="Top" value={top ?? "plain"} onChange={(e) => { const now = newTop(preview, e.currentTarget.value as typeof TOPS[number][0], seed); setTopTyped(topSizes(now).map(String)); right(/^(Across|Top)/); setPreview(now); }}>{TOPS.map(([v, l]) => <option value={v}>{l}</option>)}</select></label>
+        {top && ["Across", topBox[top]].map((label, i) => <label>{label} <input aria-label={label} aria-invalid={badAt === i ? "true" : undefined} class={badAt === i ? "num bad" : "num"} value={topTyped[i]} onInput={(e) => {
+          const t = e.currentTarget.value, n = readTop(top, i, t);
+          setTopTyped(topTyped.with(i, t));
+          if (n !== null) { if (label === "Across") right(/^Across/); else right(/^Top/); setPreview(withTop(preview, top, i, n)); }
+        }} /></label>)}
+      </>}
       {hole && <>
         <label>Row <input type="checkbox" checked={row} disabled={mirror || (!row && (!!bad || !single || preview.depth !== "through"))}
           onChange={e => changeRow({ enabled: e.currentTarget.checked })} /></label>
@@ -391,7 +404,7 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
           </select></label>
         </>}
       </>}
-      {(bad || error) && <p class="refusal" role="alert">{bad || error}</p>}
+      {(bad || topBad || error) && <p class="refusal" role="alert">{bad || topBad || error}</p>}
       {modelled.left && <p role="status">{modelled.left}</p>}
       {modelled.pending && <span role="status">Building preview...</span>}
       <footer><button data-solid-ok disabled={!canCommit} onClick={ok}>OK</button><button data-solid-cancel onClick={drop}>Cancel</button></footer>

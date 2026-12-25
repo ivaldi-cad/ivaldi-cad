@@ -73,6 +73,10 @@ const BOXES: [string, string, (v: string) => string[], boolean?][] = [
   ["distance=", "extrude", (v) => ["extrude", "add", "New", "sketch=S", `distance=${v}`]],
   ["angle=", "revolve", (v) => ["revolve", "add", "New", "sketch=S", "axis=y", `angle=${v}`]],
   ["depth=", "hole", (v) => ["hole", "add", "New", "sketch=S", "into=Block", `depth=${v}`]],
+  ["counterbore= across", "hole", (v) => ["hole", "add", "New", "sketch=S", "into=Block", `counterbore=${v},1/4`]],
+  ["counterbore= deep", "hole", (v) => ["hole", "add", "New", "sketch=S", "into=Block", `counterbore=2,${v}`]],
+  ["countersink= across", "hole", (v) => ["hole", "add", "New", "sketch=S", "into=Block", `countersink=${v}`]],
+  ["countersink= angle", "hole", (v) => ["hole", "add", "New", "sketch=S", "into=Block", `countersink=2,${v}`]],
   ["r=", "fillet", (v) => ["fillet", "add", "New", "into=Block", "edges=Z", `r=${v}`]],
   ["d=", "chamfer", (v) => ["chamfer", "add", "New", "into=Block", "edges=Z", `d=${v}`]],
   ["thickness=", "shell", (v) => ["shell", "add", "New", "into=Block", "open=top", `thickness=${v}`]],
@@ -90,7 +94,7 @@ for (const [named, command, line, place] of BOXES) test(`E40: ${command} ${named
   for (const v of ["0", "-1", "", "0.0000001", "100000", "1/0", "abc"]) {
     if (place && (v === "0" || v === "-1")) continue;
     // The size box of a solid step can hold a name, so there abc is a name nobody has given a size.
-    if (command !== "sketch" && v === "abc") { await no(box, line(v), new RegExp(`New ${named.slice(0, -1)}: "abc" is not a named size`)); continue; }
+    if (command !== "sketch" && v === "abc") { await no(box, line(v), new RegExp(`New ${named.split("=")[0]}.*: "abc" is not a named size`)); continue; }
     const said = new RegExp(`"New".*(${named})`, "i");
     await no(box, line(v), said);
     await no(box, line(v), v === "0.0000001" ? /decimal|more than 0|at least|whole number/i : /more than 0|at least|from -?\d|whole number/i);
