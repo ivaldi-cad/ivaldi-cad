@@ -11,9 +11,9 @@ import type { Build, CustomerNotes, Override } from "../design.ts";
 import { FINISH_WORDS, type Box, type Part } from "../part.ts";
 import { isButcherBlock, stock, woodWords } from "../stock.ts";
 import { v } from "../constants.ts";
-import { fraction } from "../units.ts";
+import { EPS, fraction } from "../units.ts";
 import { build as buildCase, CASE_PARAMS, frameOf, readCarcass, readCase, segmentShelves, segmentsOf, segmentWords, type BaySpec, type CarcassParams, type CaseParams, type DoorFill } from "./case-goods.ts";
-import { boxesOf, boxOf, outside, said } from "./geom.ts";
+import { an, boxesOf, boxOf, outside, said, shown } from "./geom.ts";
 
 export const ID = "case.console@1";
 /** Every setting a console takes, in the order the case builder reads them. */
@@ -25,29 +25,29 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
 }
 
 /**
- * Each bay as its parts stand: the ends of its opening at the front, and its clear width there, at the back and between its
- * dividers. They are one size until a part is moved by hand. An end bay on the room floor has no end stile at the front
- * (case.bar@1): it opens to the leg, and its back frame stands behind what it holds.
+ * The ends of each bay at its narrowest, front to back: between everything that stands at its two sides, and with `lined` the
+ * liners and surround of what it holds too. An end bay on the room floor has no end stile at the front (case.bar@1): the one
+ * at the back stands behind what the bay holds. x0 is past x1 where a moved part has closed the bay.
  */
-export function openings(P: Pick<CaseParams, "bays" | "dividers">, parts: readonly Part[]): { x0: number; x1: number; widths: number[] }[] {
+export function openings(P: Pick<CaseParams, "bays" | "dividers">, parts: readonly Part[], lined = false): { x0: number; x1: number }[] {
   return P.bays.map((_, i) => {
-    const sides = [i ? i + 1 : "L", i < P.bays.length - 1 ? i + 2 : "R"], find = (role: (side: string | number) => string) => sides.map((s) => boxOf(parts, role(s)));
-    const [l, r] = find((s) => `face.stile.${s}`), [bl, br] = find((s) => `back.stile.${s}`), [dl, dr] = find((s) => `divider.${P.dividers.indexOf(Number(s)) + 1}`), [ll, lr] = find((s) => `frame.leg.F${s}`);
-    const x0 = (l ?? ll)![1], x1 = (r ?? lr)![0];
-    const widths = [x1 - x0, Math.min(x1, dr?.[0] ?? x1) - Math.max(x0, dl?.[1] ?? x0), ...(l && r && bl && br ? [br[0] - bl[1]] : [])];
-    return { x0, x1, widths: widths.map((w) => Math.max(0, w)) };
+    const at = (side: string | number, hand: string) => boxesOf(parts, new RegExp(`^((face\\.stile|${boxOf(parts, `face.stile.${side}`) ? "back\\.stile|" : ""}depth\\.rail|side\\.rail|sidepanel)\\.${side}|frame\\.leg\\.[FB]${side}|divider\\.${P.dividers.indexOf(Number(side)) + 1}`
+      + `${lined ? `|appliance\\.${i + 1}\\.(liner|surround)\\.${hand}` : ""})(\\.|$)`));
+    return { x0: Math.max(...at(i ? i + 1 : "L", "L").map((b) => b[1])), x1: Math.min(...at(i < P.bays.length - 1 ? i + 2 : "R", "R").map((b) => b[0])) };
   });
 }
 
-/** How far the top stands past the legs. One size reads 1" overhang; else each side is told. A side it is flush with by choice (at the ends, or at the wall) is told only when it is not. */
+/** How far the top stands past the legs. One size reads 1" overhang; else each side is told. A side it is flush with by choice (at the ends, or at the wall) is told only when the sides differ. */
 function overhang(C: CarcassParams, parts: readonly Part[]): string {
   const f = frameOf(C), [x0, x1, y0, y1] = boxOf(parts, "top.slab")!, legs = (at: string, past: (leg: Box) => number) => boxesOf(parts, new RegExp(`^frame\\.leg\\.${at}$`)).map(past);
   const sides: [string, number, number[]][] = [
     ["left", f.fx0, legs(".L", (b) => b[0] - x0)], ["right", C.W - f.fx1, legs(".R", (b) => x1 - b[1])],
     ["front", f.fy0, legs("F.", (b) => b[2] - y0)], ["back", C.D - f.fy1, legs("B.", (b) => y1 - b[3])], // CAD: a box's ends, by index
   ];
-  const told = sides.map(([side, set, past]) => ({ side, set, past: said(past) })).filter((s) => s.set || s.past !== said([0])), sizes = new Set(told.map((s) => s.past));
-  return sizes.size === 1 ? `${told[0]!.past} overhang` : `overhang ${told.map((s) => `${s.past} ${s.side}`).join(", ")}`;
+  const told = sides.map(([side, set, past]) => (!set && past.every((x) => Math.abs(x) < EPS) ? `flush ${side}` : said(past, (s) => `${s} ${side}`)));
+  if (told.includes("as drawn")) return "overhang as drawn";
+  const sizes = new Set(sides.flatMap(([, set, past]) => (set ? [said(past)] : [])));
+  return sizes.size === 1 && sides.every(([side, set], k) => set || told[k] === `flush ${side}`) ? `${[...sizes][0]} overhang` : `overhang ${told.join(", ")}`;
 }
 
 /**
@@ -79,10 +79,10 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
     const sD = U.bays.filter((b) => b.shelves.length).length, sO = U.bays.filter((b) => b.wood_shelves.length).length; // how many doors and open bays have shelves
     const holds = [nD ? plural(nD, "mirror door", "mirror doors") : "", steel ? `${plural(steel, "steel shelf", "steel shelves")} behind ${nD === 1 ? "it" : sD < nD ? `${sD} of them` : "them"}` : "",
       inTop ? `${plural(inTop, `${topWood} shelf`, `${topWood} shelves`)} in ${sO < nO ? `${sO} of ` : ""}the ${nO === 1 ? "open bay" : `${nO} open bays`}` : nO ? plural(nO, "open bay", "open bays") : ""];
-    unit = `Behind the ${caseSize} case, a wall unit ${sized(/^wall\.post\./)}${U.crown === "plain" ? ` with a ${species} crown` : ""}: ${holds.filter(Boolean).join(", ")}.`;
+    unit = `Behind the ${caseSize} case, a wall unit ${sized(/^wall\.post\./)}${U.crown === "plain" ? ` with ${an(species)} crown` : ""}: ${holds.filter(Boolean).join(", ")}.`;
   } else if (P.hutch) {
     const [w, d] = outside(boxesOf(parts, /^hutch\.post\./)), n = P.hutch.shelves.length;
-    unit = `On the ${caseSize} case, an open hutch ${inch(w)} W x ${inch(d)} D, its top ${inch(outside(boxesOf(parts, /^hutch\./))[2])} above the floor${n ? `: ${plural(n, `${topWood} shelf`, `${topWood} shelves`)}` : ""}.`;
+    unit = `On the ${caseSize} case, an open hutch ${inch(w)} W x ${inch(d)} D, its top ${said([boxOf(parts, "hutch.top")![5]], (s) => `${s} above the floor`)}${n ? `: ${plural(n, `${topWood} shelf`, `${topWood} shelves`)}` : ""}.`; // CAD: a box's ends, by index
   }
 
   const doors = P.bays.filter((b) => b.door), drawers = P.bays.filter((b) => b.drawers), open = P.bays.filter((b, i) => !b.door && !b.drawers && !held[i]);
@@ -91,11 +91,12 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
   const nDrawers = nStack + nRow;
   const nSteelFaces = drawers.filter((b) => b.drawers!.fill === "hrpo").reduce((n, b) => n + b.drawers!.faces.length, 0);
   // A door's boxes bottom to top: "a black walnut panel below a steel mesh panel".
-  const doorWords = (b: BaySpec) => b.door!.boxes.map((x) => `${/^[aeiou]/i.test(fill(x.fill)) ? "an" : "a"} ${fill(x.fill)}`).join(" below ");
+  const doorWords = (b: BaySpec) => b.door!.boxes.map((x) => an(fill(x.fill))).join(" below ");
   const allSame = doors.every((b) => doorWords(b) === doorWords(doors[0]!));
-  const bays = openings(P, parts), width = (b: BaySpec) => said(bays[P.bays.indexOf(b)]!.widths);
+  const bays = openings(P, parts), width = (b: BaySpec, words?: (size: string) => string, drawn?: string) => { const { x0, x1 } = bays[P.bays.indexOf(b)]!; return said([x1 - x0], words, drawn); };
   const between = open.length === 1 && P.bays.indexOf(open[0]!) > 0 && P.bays.indexOf(open[0]!) < P.bays.length - 1;
-  const openWords = open.length === 1 ? `an ${width(open[0]!)} open bay${between ? " between" : ""}` : `${open.length} open bays (${open.map(width).join(", ")})`;
+  const openBay = `open bay${between ? " between" : ""}`, openList = open.map((b) => width(b)).join(", ");
+  const openWords = open.length === 1 ? an(width(open[0]!, (w) => `${w} ${openBay}`, `${openBay}, as drawn`)) : `${open.length} open bays (${openList})`;
   const fronts: string[] = [];
   if (doors.length) fronts.push(`${plural(nDoors, "door", "doors")}, ${allSame ? `${nDoors === 1 ? "" : "each "}${doorWords(doors[0]!)}` : `with ${(["wood", "mesh", "hrpo", "glass", "mirror"] as const).filter((k) => doors.some((b) => b.door!.boxes.some((x) => x.fill === k))).map((k) => fill(k).replace(/ panel$/, "")).join(" and ")} panels`}`);
   const rowWords = nRow && nStack ? `: ${nRow} across the top, ${nStack} in the ${drawers.length === 1 ? "middle bay" : "drawer bays"}` : "";
@@ -114,18 +115,20 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
   if (nDrawers) spec.push(`Soft-close full-extension slides${handles ? "; stainless bar handles" : ""}.`);
   else if (handles) spec.push("Stainless bar handles.");
   // One shelf a height in each compartment: bays with no divider between them share it (Dave 2026-12-10, Client A 4). Each is
-  // told where it stands: the bays it reaches into, and its top above the floor. `set` is its height as given, by which a light names it.
-  const shelfAt = (key: string, set: number) => {
-    const [x0, x1, , , , top] = boxOf(parts, `shelf.${key}`)!;
-    return { set, top, over: bays.flatMap((b, i) => (x0 < b.x1 && x1 > b.x0 ? [i] : [])) };
+  // told where it stands: the bays it reaches into, and its top above the floor. `set` is its height as given, by which a light
+  // names it; `kept` is false once it has left the case or its place in it (under a stacked case's mid rail, or over it).
+  const legs = boxesOf(parts, /^frame\.leg\./), under = boxOf(parts, "top.slab")![4], mid = P.stack?.mid ?? under; // CAD: a box's ends, by index
+  const shelfAt = (key: string, set: number, lo: number, hi: number) => {
+    const [x0, x1, y0, y1, , top] = boxOf(parts, `shelf.${key}`)!, over = bays.flatMap((b, i) => (x0 < b.x1 && x1 > b.x0 ? [i] : []));
+    return { set, top, over, kept: over.length > 0 && top > lo && top <= hi && legs.some((b) => b[3] > y0) && legs.some((b) => b[2] < y1) }; // CAD: a box's ends, by index
   };
-  const inside = segmentsOf(P).flatMap((seg, k) => segmentShelves(P, seg).map((h, j) => shelfAt(`${k + 1}.${j + 1}`, h))), shelves = inside.length;
+  const inside = segmentsOf(P).flatMap((seg, k) => segmentShelves(P, seg).map((h, j) => shelfAt(`${k + 1}.${j + 1}`, h, 0, mid))), shelves = inside.length;
   const shelfWord = P.shelf === "wood" ? `${species} shel` : "steel shel", shelfN = (n: number) => `${n} ${shelfWord}${n === 1 ? "f" : "ves"}`;
-  const above = (P.stack?.shelves ?? []).map((h, j) => shelfAt(`open.${j + 1}`, h));
+  const above = (P.stack?.shelves ?? []).map((h, j) => shelfAt(`open.${j + 1}`, h, mid, under));
   if (above.length) spec.push(`${shelves ? `${shelfN(shelves)} behind the doors; ` : ""}${above.length} open ${shelfWord}${above.length === 1 ? "f" : "ves"} above them.`.replace(/^./, (ch) => ch.toUpperCase()));
   else if (shelves) spec.push(`${shelfN(shelves)}.`);
   const cords = P.bays.filter((b) => b.cord_hole).length + (P.cord_holes?.length ?? 0), slots = P.slots ?? [];
-  const slotWords = slots.length === 1 ? `a ${inch(slots[0]!.w)} x ${inch(slots[0]!.h)} cable slot` : slots.length ? `${slots.length} cable slots` : "";
+  const slotWords = slots.length === 1 ? an(`${inch(slots[0]!.w)} x ${inch(slots[0]!.h)} cable slot`) : slots.length ? `${slots.length} cable slots` : "";
   const backCuts = [cords ? plural(cords, "cord hole", "cord holes") : "", slotWords].filter(Boolean).join(" and ");
   // A framed back (an island, Client B kitchen 8): the side panels' fill in a frame like the sides.
   const framedBack = P.side_panels === "hrpo" ? "steel panel back" : P.side_panels === "mesh" ? "steel mesh back" : `${species} plank back`;
@@ -135,25 +138,27 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
   const anyShelf = P.shelves.length > 0 || P.bays.some((b) => b.shelves.length > 0) || (P.stack?.shelves.length ?? 0) > 0;
   const litTop = lit ? (lit.runs === "all" ? !P.drawer_row : lit.runs.includes("top")) : false;
   const litShelves = !lit ? [] : lit.runs === "all" ? null : lit.runs.filter((r): r is number => typeof r === "number");
-  const litAt = [...new Set(litShelves?.flatMap((h) => [...inside, ...above].filter((s) => Math.abs(s.set - h) < 1e-4).map((s) => inch(s.top))))]; // CAD: tolerance
-  const shelfLights = litShelves === null ? (anyShelf ? "every shelf" : "") : litAt.length ? `the shel${litAt.length === 1 ? "f" : "ves"} at ${litAt.join(", ")}` : "";
+  const tops = (list: typeof inside) => list.map((s) => s.top).sort((a, b) => a - b).map(inch);
+  const litOnes = [...inside, ...above].filter((s) => litShelves?.some((h) => Math.abs(s.set - h) < 1e-4)); // CAD: tolerance
+  const shelfLights = litShelves === null ? (anyShelf ? "every shelf" : "") : litOnes.length ? `the shel${litOnes.length === 1 ? "f" : "ves"} ${litOnes.every((s) => s.kept) ? `at ${[...new Set(tops(litOnes))].join(", ")}` : "as drawn"}` : "";
   const litWords = [litTop ? "the top" : "", shelfLights].filter(Boolean).join(" and ");
   if (lit) spec.push(`LED strip lights under ${litWords}, wired by our electrician; the switch hidden in the cabinet.`);
   spec.push(`Steel: ${FINISH_WORDS[C.finish]}. Wood: ${species}${stain}.`);
 
   const kind = (b: BaySpec, i: number) => held[i] ?? (b.door ? (b.door.pair ? "pair of doors" : "door") : b.drawers ? `${plural(b.drawers.faces.length, "drawer", "drawers")}` : "open");
   const confirm = [`Overall size (${size} shown).`];
-  if (P.bays.length > 1) confirm.push(`Bays left to right (${P.bays.map((b, i) => `${width(b)} ${kind(b, i)}`).join(", ")} shown)${nRow ? `, under a row of ${plural(nRow, "drawer", "drawers")}` : ""}.`);
-  if (open.length) confirm.push(`Open bay width${open.length === 1 ? "" : "s"} for your equipment (${open.map(width).join(", ")} clear shown).`);
-  const at = (list: typeof inside) => list.map((s) => s.top).sort((a, b) => a - b).map(inch).join(", ");
-  const place = (s: { over: number[] }) => (s.over.length ? segmentWords(s.over) : "outside the bays");
-  if (shelves) {
+  if (P.bays.length > 1) confirm.push(`Bays left to right ${shown(P.bays.map((b, i) => width(b, (w) => `${w} ${kind(b, i)}`, `${kind(b, i)} as drawn`)).join(", "))}${nRow ? `, under a row of ${plural(nRow, "drawer", "drawers")}` : ""}.`);
+  if (open.length) confirm.push(`Open bay width${open.length === 1 ? "" : "s"} for your equipment ${shown(openList, " clear shown")}.`);
+  const at = (list: typeof inside) => tops(list).join(", ");
+  const place = (s: { over: number[] }) => segmentWords(s.over);
+  if (![...inside, ...above].every((s) => s.kept)) confirm.push("Shelf heights (as drawn).");
+  else if (shelves) {
     const where = P.shelves.length ? at(inside)
-      : [...new Set(inside.sort((a, b) => (a.over[0] ?? Infinity) - (b.over[0] ?? Infinity)).map(place))].map((w) => `${w} at ${at(inside.filter((s) => place(s) === w))}`).join("; ");
+      : [...new Set(inside.sort((a, b) => a.over[0]! - b.over[0]!).map(place))].map((w) => `${w} at ${at(inside.filter((s) => place(s) === w))}`).join("; ");
     confirm.push(`Shelf heights (${where}${above.length ? ` behind the doors; ${at(above)} open above` : ""} shown).`);
   } else if (above.length) confirm.push(`Shelf heights (${at(above)} open above shown).`);
   if (P.cord_holes?.length || slots.length) confirm.push(`Cord holes${slots.length ? ` and the cable slot${slots.length === 1 ? "" : "s"}` : ""} where your equipment needs them (shown)?`);
-  if (lit) confirm.push(`Lights under ${litWords} (shown), or none?`);
+  if (lit) confirm.push(`Lights under ${litWords}${litWords.endsWith("as drawn") ? "" : " (shown)"}, or none?`);
   confirm.push(`Finish: ${FINISH_WORDS[C.finish]}, or another colour?`);
   return { spec, confirm };
 }

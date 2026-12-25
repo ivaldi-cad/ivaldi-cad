@@ -144,4 +144,12 @@ test("a light under a shelf moved by hand is told at the shelf's own height (ste
     params: { ...HUTCH, lights }, overrides: [{ part: "shelf.1.2", move: [0, 0, 2], why: "test" }] }).customer!;
   assert.ok(spec.includes(`LED strip lights under the shelf at 33-1/16", wired by our electrician; the switch hidden in the cabinet.`), spec.join("\n"));
   assert.ok(confirm.includes(`Lights under the shelf at 33-1/16" (shown), or none?`), confirm.join("\n"));
+  // Two bays: every shelf that is lit, low to high; two at one height are still two; one that left the case has no height.
+  const two = (runs: number[], move: [number, number, number]) => buildDesign({ schema: SCHEMA, customer: "Client A", job: "Lights", item: "Case", version: "v1", qty: 1, template: consoleCase.ID,
+    params: { W: 48, D: 20, H: 36, back: "closed", dividers: true, bays: [{ w: 16, shelves: [14, 24] }, { w: 20, shelves: [14] }], lights: { runs, driver: { x: 24, y: 10, z: 30 }, switch: { x: 24, y: 5, z: 30 } } },
+    overrides: [{ part: "shelf.1.1", move, why: "test" }] }).customer!.confirm.find((l) => l.startsWith("Lights"));
+  assert.equal(two([14], [0, 0, 4]), `Lights under the shelves at 14", 18" (shown), or none?`);
+  assert.equal(two([14, 24], [0, 0, 10]), `Lights under the shelves at 14", 24" (shown), or none?`);
+  assert.equal(two([14], [0, 0, 0]), `Lights under the shelves at 14" (shown), or none?`);
+  assert.equal(two([14], [0, 0, -20]), `Lights under the shelves as drawn, or none?`);
 });

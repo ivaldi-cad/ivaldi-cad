@@ -38,8 +38,17 @@ export function outside(bs: readonly Box[]): [number, number, number] {
   return [hi(1) - lo(0), hi(3) - lo(2), hi(5)]; // CAD: a box's ends, by index
 }
 
-/** A size as the customer reads it: 18", or 18" to 20" where the parts give more than one. Never the middle of them. */
-export function said(sizes: readonly number[]): string {
-  const [least, most] = [Math.min(...sizes), Math.max(...sizes)].map((x) => `${fraction(x)}"`);
-  return least === most ? least! : `${least} to ${most}`;
+/**
+ * A size as the customer reads it, in its `words`: 18", or 18" to 20" where the parts give more than one, never the middle of
+ * them. Where a moved part has left its place and no size is true (zero or less), the line says "as drawn" (`drawn`) instead.
+ */
+export function said(sizes: readonly number[], words = (size: string) => size, drawn = "as drawn"): string {
+  const [least, most] = [Math.min(...sizes), Math.max(...sizes)].map((x) => fraction(x));
+  return Math.min(...sizes) <= 0 || least === "0" ? drawn : words(least === most ? `${least}"` : `${least}" to ${most}"`);
 }
+
+/** What a question to the customer shows: `(18" shown)`, or `(as drawn)`. */
+export const shown = (what: string, after = " shown"): string => `(${what}${what.endsWith("as drawn") ? "" : after})`;
+
+/** Words with a or an before them, as they are spoken: an 18" opening, a 16" one, an open bay. */
+export const an = (words: string): string => `${/^(8\d?|11|18)(?!\d)|^[aeiou]/i.test(words) ? "an" : "a"} ${words}`; // CAD: eight, eleven, eighteen, eighty

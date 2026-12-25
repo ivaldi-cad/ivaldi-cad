@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { buildDesign, caseGoods, consoleCase, SCHEMA, TEMPLATES, type Design } from "../src/index.ts";
 import { Refusal } from "../src/design.ts";
+import { an } from "../src/templates/geom.ts";
 
 const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.case.json"), "utf8")).params;
 const design = (params: Record<string, unknown>): Design => ({ schema: SCHEMA, customer: "Client D", job: "Mae Media Console", item: "Console", version: "v3 r7", qty: 1, template: consoleCase.ID, params, overrides: [] });
@@ -86,24 +87,35 @@ test("the shelf heights the customer confirms are the shelves' own", () => {
   assert.equal(heights(TWO, ["shelf.2.1", [0, 0, 2.5]]), `Shelf heights (bay 1 at 14", 24"; bay 2 at 16-1/2" shown).`);
   // A shelf is told in the bay it stands in.
   assert.equal(heights(TWO, ["shelf.1.2", [20, 0, 0]]), `Shelf heights (bay 1 at 14"; bay 2 at 14", 24" shown).`);
-  assert.equal(heights(TWO, ["shelf.1.2", [60, 0, 0]]), `Shelf heights (bay 1 at 14"; bay 2 at 14"; outside the bays at 24" shown).`);
+  // One that left the case, or its place in it, has no height to sign: beside it, behind it, under the floor, up from behind the doors.
+  for (const move of [[60, 0, 0], [0, 50, 0], [0, 0, -20], [0, 0, 30]] as const) assert.equal(heights(TWO, ["shelf.1.1", [...move]]), "Shelf heights (as drawn).", String(move));
+  assert.equal(heights(one, ["shelf.1.1", [60, 0, 0]]), "Shelf heights (as drawn).");
   // A stacked case: behind the doors and open above.
   const stacked = { W: 42, D: 24, H: 96, back: "closed", shelves: [17.25], stack: { mid: 30, shelves: [43.5, 69.5] }, bays: [{ w: 32, door: { pair: "flange", boxes: [{ fill: "mesh", h: 24.5 }] } }] };
   assert.equal(heights(stacked, ["shelf.1.1", [0, 0, 1]], ["shelf.open.2", [0, 0, -3]]), `Shelf heights (18-1/4" behind the doors; 43-1/2", 66-1/2" open above shown).`);
+  assert.equal(heights(stacked, ["shelf.1.1", [0, 0, 25]]), "Shelf heights (as drawn).");
+  assert.equal(heights(stacked, ["shelf.open.1", [0, 0, -20]]), "Shelf heights (as drawn).");
 });
 
-test("the bay widths the customer reads are those between the stiles as they stand, and a bay that is not square says so", () => {
+test("the bay widths the customer reads are those between the parts as they stand, at the narrowest", () => {
   const read = (...moves: Moves) => { const c = moved(TWO, ...moves); return [line(c.spec, "2 open bays"), line(c.confirm, "Bays left"), line(c.confirm, "Open bay")]; };
   assert.deepEqual(read(), [`2 open bays (16", 20").`, `Bays left to right (16" open, 20" open shown).`, `Open bay widths for your equipment (16", 20" clear shown).`]);
   const both: Moves = [["face.stile.2", [3, 0, 0]], ["back.stile.2", [3, 0, 0]], ["divider.1", [3, 0, 0]]];
   assert.deepEqual(read(...both), [`2 open bays (19", 17").`, `Bays left to right (19" open, 17" open shown).`, `Open bay widths for your equipment (19", 17" clear shown).`]);
-  // The front stile alone, then the back one alone, then the divider alone: both widths, never the middle.
-  assert.equal(read(["face.stile.2", [0.5, 0, 0]])[1], `Bays left to right (16" to 16-1/2" open, 19-1/2" to 20" open shown).`);
-  assert.equal(read(["back.stile.2", [-2, 0, 0]])[1], `Bays left to right (14" to 16" open, 20" to 22" open shown).`);
-  assert.equal(read(["divider.1", [4, 0, 0]])[2], `Open bay widths for your equipment (16", 17" to 20" clear shown).`);
+  // The front stile alone, the back one, the divider, a plank of the side: the narrowest place, where the equipment has to pass.
+  assert.equal(read(["face.stile.2", [0.5, 0, 0]])[1], `Bays left to right (16" open, 19-1/2" open shown).`);
+  assert.equal(read(["back.stile.2", [-2, 0, 0]])[1], `Bays left to right (14" open, 20" open shown).`);
+  assert.equal(read(["divider.1", [4, 0, 0]])[2], `Open bay widths for your equipment (16", 17" clear shown).`);
+  assert.equal(read(["sidepanel.L.plank.1", [6, 0, 0]])[1], `Bays left to right (12-1/8" open, 20" open shown).`);
+  // A bay closed up by its stile has no width to sign.
+  assert.deepEqual(read(["face.stile.2", [-20, 0, 0]], ["back.stile.2", [-20, 0, 0]], ["divider.1", [-20, 0, 0]]),
+    [`2 open bays (as drawn, 40").`, `Bays left to right (open as drawn, 40" open shown).`, `Open bay widths for your equipment (as drawn, 40" clear shown).`]);
+  assert.equal(read(["face.stile.2", [30, 0, 0]])[1], `Bays left to right (16" open, open as drawn).`);
   // One open bay between two doors, as Client D's.
   const d = moved(CLIENT_D, ["face.stile.3", [-2, 0, 0]], ["back.stile.3", [-2, 0, 0]], ["divider.2", [-2, 0, 0]]);
-  assert.equal(line(d.spec, "2 doors"), `2 doors, each a black walnut panel below a steel mesh panel; an 16" open bay between.`);
+  assert.equal(line(d.spec, "2 doors"), `2 doors, each a black walnut panel below a steel mesh panel; a 16" open bay between.`);
+  assert.equal(line(moved(CLIENT_D, ["face.stile.3", [-20, 0, 0]]).spec, "2 doors"), `2 doors, each a black walnut panel below a steel mesh panel; an open bay between, as drawn.`);
+  assert.equal(moved({ W: 30, D: 20, H: 36, back: "closed", bays: [{ w: 20 }] }).spec[2], `A 20" open bay.`);
   assert.equal(line(d.confirm, "Bays left"), `Bays left to right (12-1/2" door, 16" open, 14-1/2" door shown).`);
   assert.equal(line(d.confirm, "Open bay"), `Open bay width for your equipment (16" clear shown).`);
 });
@@ -117,5 +129,22 @@ test("the top's overhang the customer reads is the one it has over the legs", ()
   // A top flush at the ends by choice is not told there, until it is moved.
   const flush = { ...TWO, W: 46, top_flush_ends: true };
   assert.equal(top(flush), `1" overhang.`);
-  assert.equal(top(flush, ["top.slab", [1, 0, 0]]), `overhang -1" left, 1" right, 1" front, 1" back.`);
+  assert.equal(top(flush, ["frame.leg.FL", [1, 0, 0]], ["frame.leg.BL", [1, 0, 0]]), `overhang 1" left, flush right, 1" front, 1" back.`);
+  assert.equal(top({ W: 45, D: 24, H: 36, back: "closed", hang: true, bays: [{ w: 35 }] }, ["frame.leg.BL", [0, -1, 0]], ["frame.leg.BR", [0, -1, 0]]), `overhang 1" left, 1" right, 1" front, 1" back.`);
+  // A leg out past the top, or level with an edge that had an overhang: no number.
+  assert.equal(top(flush, ["top.slab", [1, 0, 0]]), "overhang as drawn.");
+  assert.equal(top(TWO, ["top.slab", [1, 0, 0]]), "overhang as drawn.");
+});
+
+test("the height of a hutch's top the customer reads is its top's own", () => {
+  const hutch = { W: 45, D: 24, H: 36, back: "closed", bays: [{ w: 35 }], hutch: { d: 8, h: 84, shelves: [50] } };
+  const its = (...moves: Moves) => /its top (.*?)(?: above the floor)?:/.exec(moved(hutch, ...moves).spec[1]!)![1];
+  assert.equal(its(), `84"`);
+  assert.equal(its(["hutch.top", [0, 0, -4]]), `80"`);
+  assert.equal(its(["hutch.shelf.1", [0, 0, 35]]), `84"`);
+});
+
+test("a size takes a or an as it is spoken", () => {
+  for (const s of [`8"`, `8-1/2"`, `11"`, `11-3/4"`, `11/16"`, `18"`, `18-1/4"`, `80"`, `84-1/2"`, `89"`, "open bay"]) assert.equal(an(s), `an ${s}`);
+  for (const s of [`1"`, `1-1/8"`, `7/8"`, `10"`, `16"`, `20"`, `28"`, `78"`, `90"`, `110"`, `118"`, `180"`, "door"]) assert.equal(an(s), `a ${s}`);
 });
