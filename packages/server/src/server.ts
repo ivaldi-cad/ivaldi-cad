@@ -7,7 +7,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { timeline } from "./timeline.ts";
 import { solidsOf } from "./solids.ts";
-import { asker, Closed, inLine, shut } from "./modeller.ts";
+import { asker, Closed, inLine, saving, shut } from "./modeller.ts";
 import { SCHEMA, checkSketch, type DrawnSketch, bar, bedPlatform, checkKept, consoleCase, Refusal, safeName, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
 import { dataDir, hashOf, history, jobName, listenerFolders, plainOf, readJournal, type Entry, type StorageFolders } from "./journal.ts";
 
@@ -249,8 +249,8 @@ export function handler(req: http.IncomingMessage, res: http.ServerResponse): vo
 
 function answer(req: http.IncomingMessage, res: http.ServerResponse): void {
   const url = new URL(req.url ?? "/", "http://localhost");
-  if (req.method === "POST" && url.pathname === "/api/save") { save(req, res); return; }
-  if (req.method === "POST" && url.pathname === "/api/save/v2") { save(req, res, true); return; }
+  if (req.method === "POST" && url.pathname === "/api/save") { saving.run(true, save, req, res); return; }
+  if (req.method === "POST" && url.pathname === "/api/save/v2") { saving.run(true, save, req, res, true); return; }
   if (req.method === "POST" && url.pathname === "/api/compare") { compare(req, res); return; }
   if (req.method === "POST" && url.pathname === "/api/solve") { solveReq(req, res); return; }
   if (req.method === "POST" && url.pathname === "/api/timeline") { timelineReq(req, res); return; }
@@ -305,6 +305,7 @@ function body(req: http.IncomingMessage, max: number): Promise<string> {
 
 const json = (res: http.ServerResponse, status: number, o: unknown) => {
   if (res.headersSent) { res.destroy(); return; }
+  if (asker.getStore()?.aborted) res.setHeader("connection", "close"); // a closed server is not left waiting for this connection to idle out
   res.writeHead(status, { "content-type": TYPES[".json"]!, "cache-control": "no-store" }).end(JSON.stringify(o));
 };
 
@@ -324,8 +325,20 @@ function fromThisApp(req: http.IncomingMessage, res: http.ServerResponse, what: 
   return true;
 }
 
+/** The last save of each job that is not answered yet, by its data folder and the name of its record. */
+const saves = new Map<string, Promise<void>>();
+/** Saves of one job take turns, from their check to their record, in the order they came: a quick check would else put a newer save under an older one. Gives what ends the turn. */
+async function turnToSave(job: string): Promise<() => void> {
+  const before = saves.get(job);
+  let end!: () => void;
+  const mine = new Promise<void>((ok) => { end = ok; });
+  saves.set(job, mine);
+  await before;
+  return () => { end(); if (saves.get(job) === mine) saves.delete(job); };
+}
+
 async function save(req: http.IncomingMessage, res: http.ServerResponse, removing = false): Promise<void> {
-  let writeStarted = false;
+  let writeStarted = false, endTurn = () => {};
   try {
     if (!fromThisApp(req, res, "Saving")) return;
     let raw: string;
@@ -361,6 +374,7 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
     } else if (old.customer === HOUSE && !first) {
       throw new Refusal("This is a house template, and a save never changes one: say who it is for (the customer, the job and the item) and it is saved as their v1. Nothing was written.");
     }
+    endTurn = await turnToSave(`${dataDir()}|${jobName(old).toLowerCase()}`);
     // The same first save again, after its answer was lost, is the v1 that is there: saveVersion compares the two (E22).
     const had = first ? versionsOf(old.customer, old.job, old.item) : [];
     const taken = had.length ? `${alreadyHas(old.item, had)} Nothing was written.` : undefined;
@@ -394,7 +408,7 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
         ? "The server could not confirm that the design and job record were saved."
         : `The save failed on this computer; nothing was written. ${told ? `${told.todo}. ${told.why} If` : "Try again; if"} it keeps happening, tell Dave.`, ...(written ? { notRecorded: written } : {}) });
     }
-  }
+  } finally { endTurn(); }
 }
 
 /**
@@ -460,24 +474,26 @@ async function solidsReq(req: http.IncomingMessage, res: http.ServerResponse): P
     json(res, 200, { ok: true, ...(await solidsOf(o ?? {}, gone.signal)) }); // CAD: HTTP status and request size
   } catch (e) {
     if (gone.signal.aborted) return; // the page hung up: there is nobody to answer
-    // Closing is not the page's mistake, and the closed server is not left waiting for this connection to idle out.
-    if (e instanceof Closed) { res.setHeader("connection", "close"); json(res, 503, { ok: false, refusal: e.message }); } // CAD: HTTP status
+    if (e instanceof Closed) json(res, 503, { ok: false, refusal: e.message }); // CAD: HTTP status; closing is not the page's mistake
     else if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message }); // CAD: HTTP status and request size
     else { console.error(`Ivaldi CAD server: the solids failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The solids could not be built on this computer. Try again; if it keeps happening, tell Dave." }); } // CAD: HTTP status and request size
   }
 }
 
-/** The timeline screen's questions (V1 item 5): open a part up into steps, or replay a list of steps (timeline.ts). */
+/** The timeline screen's questions (V1 item 5): open a part up into steps, or replay a list of steps (timeline.ts). It waits its turn and is dropped as the solids are (step 2.37a). */
 async function timelineReq(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const gone = new AbortController();
+  res.on("close", () => { if (!res.writableEnded) gone.abort(); });
   try {
     if (!fromThisApp(req, res, "The timeline")) return;
     let o: Parameters<typeof timeline>[0];
     try { o = JSON.parse(await body(req, 2 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a design or a list of steps (it is not JSON)."); }
-    if (busy.timeline) { refuseBusy(res, "The timeline is already being built on this computer: wait for it to finish, then try again."); return; }
-    busy.timeline = true;
-    try { json(res, 200, { ok: true, ...(await timeline(o ?? {})) }); } finally { busy.timeline = false; }
+    if (inLine().waiting >= 20) { refuseBusy(res, "The timeline is already being built on this computer: wait for it to finish, then try again."); return; } // CAD: the most questions that wait their turn
+    json(res, 200, { ok: true, ...(await timeline(o ?? {}, gone.signal)) }); // CAD: HTTP status
   } catch (e) {
-    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
+    if (gone.signal.aborted) return; // the page hung up: there is nobody to answer
+    if (e instanceof Closed) json(res, 503, { ok: false, refusal: e.message }); // CAD: HTTP status, as for the solids
+    else if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
     else { console.error(`Ivaldi CAD server: the timeline failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The timeline could not be built on this computer. Try again; if it keeps happening, tell Dave." }); }
   }
 }
@@ -488,7 +504,7 @@ async function timelineReq(req: http.IncomingMessage, res: http.ServerResponse):
  * it. Until there is a sign-in (finding 1) this server has one person, so the turn is the server's; with sign-in it
  * becomes each person's. The turn is taken after the request is read and checked, so a slow or bad request never holds it.
  */
-const busy = { shop: false, render: false, timeline: false };
+const busy = { shop: false, render: false };
 function refuseBusy(res: http.ServerResponse, refusal: string): void {
   json(res, 429, { ok: false, refusal });
 }

@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type http from "node:http";
+import type { AddressInfo } from "node:net";
 import { buildAround, SCHEMA, sketchTools as T, solidsNotChecked, solidsWith, type Design } from "@gerarden-cad/core";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-modeller-faults-"));
@@ -14,6 +15,7 @@ process.env.IVALDI_BACKUP = "off";
 const { start } = await import("../src/server.ts");
 const { onlyIfBuilt, solidsOf } = await import("../src/solids.ts");
 const { inLine, MODELLER } = await import("../src/modeller.ts");
+const { history } = await import("../src/journal.ts");
 MODELLER.thread = new URL("./modeller-faulty.ts", import.meta.url);
 MODELLER.always = true; // what is asked here goes to the thread, as a page's question does
 let server: http.Server;
@@ -46,6 +48,10 @@ for (const [how, what, said, seconds] of [
     const was = threads().at(-1);
     fs.writeFileSync(path.join(data, "fault"), how);
     MODELLER.seconds = seconds;
+    const r = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/save`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: { ...design, job: how, drawn: undefined }, drawn: design.drawn, first: true, params: {}, by: "Test", why: "Saved meanwhile" }) });
+    assert.match((await r.json() as { text: string }).text, /NOT ALL CHECKED: /, "a save says so too, whatever an older look found");
+    const check = history(`Shop Stock ${how}`).find((e) => e.kind === "check")!.data as { result: string; notChecked: string[] };
+    assert.deepEqual([check.result, check.notChecked], ["incomplete", ["Block"]], "and so does the job record");
     await assert.rejects(solidsOf({ design }), { name: "Error", message: said });
     assert.deepEqual(notChecked(), { Block: "the solid modeller has not looked at it" }, "what an earlier look found does not stand");
     await assert.rejects(onlyIfBuilt(design), { message: `Block v1 was not looked at, so it may have steps that are not built. The solid modeller failed, so no solid is checked: ${said}. Nothing was written.` });
