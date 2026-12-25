@@ -43,7 +43,7 @@ export function sawnFrom(design: Design, { line: { name, material, box } }: Shop
   const label = `${material[0]!.toUpperCase()}${material.slice(1)}`;
   if (step.kind === "revolve") {
     const along = planeFrame(sketch.plane, [0, 0, 0], 0)[step.axis].findIndex((x) => Math.abs(x) > 0.5); // CAD: which way a unit axis points
-    return { member: `${label} round, ${fractionWithDecimal(size[(along + 1) % 3]!)} across`, length: size[along]! };
+    return { member: `${label} round, ${fractionWithDecimal(size[(along + 1) % 3]!)} across`, length: size[along]! }; // CAD: the next of the three axes
   }
   // A rectangle drawn at an angle in its sketch has a box bigger than itself.
   const used = Object.values(sketch.items).flatMap((i) => ("line" in i && !i.construction ? [i.line.map((p) => sketch.points[p]!)] : []));
@@ -55,7 +55,7 @@ export function sawnFrom(design: Design, { line: { name, material, box } }: Shop
 /** The saw cut list across every piece of a job: steel members, then straps from their blanks, then slide plates (R64), then the modelled solids that are sawn. */
 export function sawList(pieces: Piece[]): SawList {
   // kind 0: sawn steel on 24 ft sticks; 1: straps on the strap blank; 2: slide plates, one to a Blum mount blank (R16); 3: modelled solids.
-  type Acc = { member: string; kind: 0 | 1 | 2 | 3; order: number; rows: Map<string, SawRow & { counts: Map<string, number> }> };
+  type Acc = { member: string; kind: 0 | 1 | 2 | 3; order: number; rows: Map<string, SawRow & { counts: Map<string, number> }> }; // CAD: the kinds above
   const members = new Map<string, Acc>();
   const notHere: SawList["notHere"] = [];
   let order = 0;
@@ -85,7 +85,7 @@ export function sawList(pieces: Piece[]): SawList {
       const from = sawnFrom(pc.design, s), { id, name } = s.line;
       if (typeof from === "string") { notHere.push({ name, why: from }); continue; }
       drawn.add(id);
-      add([{ ...from, ids: [id], qty: 1, lengthText: "", cut: "90/90", where: name }], 3);
+      add([{ ...from, ids: [id], qty: 1, lengthText: "", cut: "90/90", where: name }], 3); // CAD: both ends square, and the kind above
     }
   }
   const out: SawMember[] = [...members.values()].sort((a, b) => a.kind - b.kind || a.order - b.order).map((m) => {
@@ -96,7 +96,7 @@ export function sawList(pieces: Piece[]): SawList {
     // A slide plate's blank is tapped for its slide, so each plate is cut from its own blank (R16). The blank's length is not
     // in the house docs (18, 20, 24 or 26), so stick is 0: no drop is worked out.
     if (m.kind === 2) return { member: m.member, pcs: cuts.length, rows, stick: 0, stickLabel: "Blum mount blank, one per plate", sticks: cuts.map((c) => [c]) };
-    if (m.kind === 3) return { member: m.member, pcs: cuts.length, rows, stick: 0, stickLabel: "finished size, stock not picked", sticks: cuts.map((c) => [c]), solid: true };
+    if (m.kind === 3) return { member: m.member, pcs: cuts.length, rows, stick: 0, stickLabel: "finished size, stock not picked", sticks: cuts.map((c) => [c]), solid: true }; // CAD: the kind above
     // Each member on the stick its stock is bought in (channel on 20 ft, tube and angle on 24 ft, straps on the blank).
     const st = [...STOCK.values()].find((x) => x.label === m.member);
     const stick = st ? stickLength(st) : m.kind === 1 ? v("STRAP_BLANK") : v("STICK_LENGTH");

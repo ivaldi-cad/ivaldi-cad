@@ -93,7 +93,7 @@ test("a saved plate and block: a clash is named with how much they share, a touc
   await panel.getByLabel("Why").fill("solids left out");
   await panel.getByRole("button", { name: "Make them" }).click();
   const made = panel.getByRole("region", { name: "Shop results" });
-  await made.getByText("Saved Foot v1: 1 solid is not in the views of the whole piece, the saw list, the cover picture or the customer's approval set yet: Extrude 1.").waitFor({ timeout: 120000 });
+  await made.getByText("Saved Foot v1: 1 solid is not in the laser files yet: Extrude 1. Extrude 1: it is 1 in thick, and no sheet on the laser list is.").waitFor({ timeout: 120000 });
   assert.match((await made.locator("pre").textContent())!, /Solids left out\.txt/);
   await p.close();
 });
