@@ -25,6 +25,14 @@ interface Look { left: string[]; notBuilt: StepInfo[];
   unseen?: string }
 const MODELLER_FAILED = "The solid modeller failed, so no solid is checked: ";
 
+/** What the modeller says of each step, by the step's name: its own history, or that of a solid it was used up in. */
+const saidOf = (solids: readonly SolidOut[]) => new Map(solids.flatMap((s) => [s, ...(s.consumed ?? [])]).flatMap((h) => h.steps).map((s) => [s.sourceName, s]));
+/** The steps as the screen's timeline marks them: as the list has them, and over that what only the modeller refuses of one the list takes for built. */
+const asModelled = (steps: readonly StepInfo[], said: ReturnType<typeof saidOf>): StepInfo[] => steps.map((i) => {
+  const s = i.state === "built" ? said.get(i.name) : undefined;
+  return s && s.status !== "ok" ? { ...i, state: s.status === "skipped" ? "waits" : "broken", why: s.message!, ...(s.waitsOn ? { waitsOn: s.waitsOn } : {}) } : i;
+});
+
 async function look(input: Design): Promise<Look> {
   let built: ReturnType<typeof buildAround>, solids: SolidOut[] = [], unseen: string | undefined;
   try { built = buildAround(checkKept(input)); } catch (e) { if (e instanceof Refusal) return { left: [], notBuilt: [] }; throw e; }
@@ -33,12 +41,7 @@ async function look(input: Design): Promise<Look> {
     try { ({ solids } = await solidsOf({ design: input })); }
     catch (e) { unseen = e instanceof Refusal ? e.message : `${MODELLER_FAILED}${(e as Error)?.message ?? String(e)}`; } // refused by the kernel's side, or there is no kernel
   }
-  const said = new Map(solids.flatMap((s) => [s, ...(s.consumed ?? [])]).flatMap((h) => h.steps).map((s) => [s.sourceName, s]));
-  const notBuilt = built.steps.flatMap((i): StepInfo[] => {
-    const s = i.state === "built" ? said.get(i.name) : undefined;
-    if (s && s.status !== "ok") return [{ ...i, state: s.status === "skipped" ? "waits" : "broken", why: s.message!, ...(s.waitsOn ? { waitsOn: s.waitsOn } : {}) }];
-    return i.state === "waits" || i.state === "broken" ? [i] : [];
-  });
+  const said = saidOf(solids), notBuilt = asModelled(built.steps, said).filter((i) => i.state === "waits" || i.state === "broken");
   const lost = made.filter((name) => !said.has(name));
   unseen ??= lost.length ? `The solid modeller gave no answer for ${lost.join(", ")}` : undefined;
   return { left: solidsWith(built.parts).filter((s) => !s.bought).map((s) => s.name), notBuilt, ...(unseen ? { unseen } : {}) }; // a bought part is not made, so nothing of it is left out
@@ -173,7 +176,7 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
     if (design === source) rememberSolids(around.parts, measures); // a rolled back preview may be sized by a step after the marker
     const listed = solidsMeasured(built, measures), { why } = solidsNotChecked(listed);
     for (const s of solids) if (Object.hasOwn(why, s.name)) s.notChecked = why[s.name]!;
-    checks = [...runChecks(around.parts, intentOf(around.design), listed), ...stepChecks(around.steps)];
+    checks = [...runChecks(around.parts, intentOf(around.design), listed), ...stepChecks(asModelled(around.steps, saidOf(solids)))];
   }
   if (drawn.some((step) => step.kind === "flange" && !step.off)) {
     for (const part of around!.parts) {
