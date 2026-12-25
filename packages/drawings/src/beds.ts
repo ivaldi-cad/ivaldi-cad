@@ -13,7 +13,7 @@
 import type PDFDocument from "pdfkit";
 import { fractionWithDecimal } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
-import { fitsAcross, DIM, drawDim, drawLeader, type Dim, type Leader } from "./dims.ts";
+import { fitsAcross, DIM, dimensionSize, dimText, drawDim, drawLeader, type Dim, type Leader } from "./dims.ts";
 import { FRAME, PAGE_H, TITLE_BLOCK } from "./sheet.ts";
 import { SCALES, at, boxInView, drawView, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
 
@@ -114,8 +114,10 @@ export function boardsSheet(built: Built[]): ViewSheet {
       // Clear space between the post and the first picket, just under the top rail.
       const ty = pt(0, top_.box.v0)[1];
       const room: Dim = { a: pt(postL.box.u1, top_.box.v0), b: pt(pick.box.u0, top_.box.v0), axis: "h", at: ty - DIM.off, value: pick.box.u0 - postL.box.u1 };
-      // Among the pickets there is no room past the space for its exact size: the notes of this sheet always give it (bed-picket.ts).
-      dims.push(fitsAcross(room) ? room : { ...room, bare: true });
+      // A decimal alone cannot fit between the pickets. Give it a line above the overall width.
+      // Other crowded sizes keep the fraction here and the exact size in the notes.
+      if (dimText(room.value).whole.includes(".")) dims.push({ ...room, at: top + 2 * DIM.off });
+      else dims.push(fitsAcross(room) ? room : { ...room, bare: true });
       // Clear height under the bottom rail, beside the post.
       dims.push({ a: pt(postL.box.u1, l.v0), b: pt(postL.box.u1, bottom.box.v0), axis: "v", at: pt(postL.box.u1, 0)[0] + DIM.off, value: bottom.box.v0 - l.v0 });
     }
@@ -153,5 +155,6 @@ export function sideSheet(built: Built[]): ViewSheet {
 export function bedNotes(item: string, qty: number, built: Built[], notes: string[]): string[] {
   const bs = built.map((b) => boxOf(b.shape));
   const span = (i: number) => Math.max(...bs.map((b) => b[i + 1]!)) - Math.min(...bs.map((b) => b[i]!));
-  return [`${item}: ${fractionWithDecimal(span(0))} W x ${fractionWithDecimal(span(2))} L x ${fractionWithDecimal(span(4))} H overall. BUILD QTY ${qty}.`, ...notes];
+  const said = notes.map(n => n.replace(/ 0 \[(0\.\d+)\] clear between$/, (_, gap) => ` ${dimensionSize(Number(gap))} clear between`));
+  return [`${item}: ${fractionWithDecimal(span(0))} W x ${fractionWithDecimal(span(2))} L x ${fractionWithDecimal(span(4))} H overall. BUILD QTY ${qty}.`, ...said];
 }

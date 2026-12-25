@@ -136,6 +136,7 @@
  "packages/drawings/test/pdf-svg.test.ts": 1,
  "packages/drawings/test/sheet.test.ts": 1,
  "packages/drawings/test/shop-dimensions.test.ts": 130,
+ "packages/drawings/test/shop-options.test.ts": 194,
  "packages/drawings/test/shopset.test.ts": 16,
  "packages/drawings/test/solids-once.test.ts": 2,
  "packages/drawings/test/tables.test.ts": 9,
