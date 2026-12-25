@@ -36,7 +36,7 @@ function whyNone(c: Ctx, { folded, target, part }: ReturnType<typeof flatOf>): s
   const one = mine[0]!, i = steps(c).indexOf(one), st = c.currentSteps?.[i], who = target ? name : one.plate;
   if (c.rolled !== undefined && i >= c.rolled) return `${who} has no flat pattern here: the timeline is rolled back to before ${one.name}.`;
   if (mine.every((d) => d.off)) return `${who} has no flat pattern: ${one.name} is turned off.`;
-  if (st && st.state !== "built") return `${who} has no flat pattern: ${one.name} is not built. ${st.why ?? ""}`;
+  if (st && st.state !== "built") return `${who} has no flat pattern: ${one.name} is not built${st.why ? `: ${st.why}` : "."}`;
   return `${who} has no flat pattern: its folded shape could not be built. ${c.modelled.error}`;
 }
 
@@ -84,7 +84,7 @@ function Card({ s, name, children }: { s: Screen; name: string; children: Compon
 function FlangeCard({ c, s, d }: { c: Ctx; s: Screen; d: Flange }) {
   const built = c.currentSteps?.[steps(c).indexOf(d)], { bend, status } = flangeFacts(c, d, built?.state === "built"), was = useRef("");
   if (bend) was.current = "";
-  const held = c.saving ? needs.saving : c.drawHeld ? HELD : built?.state === "built" ? "" : built ? `It is not built, so it cannot be turned round. ${built.why ?? ""}` : c.workerErr || c.refused || "It is being built.";
+  const held = c.saving ? needs.saving : c.drawHeld ? HELD : built?.state === "built" ? "" : built ? `It is not built, so it cannot be turned round${built.why ? `: ${built.why}` : "."}` : c.workerErr || c.refused || "It is being built.";
   return <Card s={s} name={d.name}>
     <p>{bend ? <>Bends {d.plate} <b class="mono">{bendWords(bend)}</b>. {status}</> : `Bends ${d.plate}. ${held}`}</p>
     <div class="btns">

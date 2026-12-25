@@ -196,11 +196,11 @@ test("Part of E48: a flat that is still being built is not shown as the new one,
   await find(p, "off");
   await none(p, /^Tray has no flat pattern: Lip is turned off/);
   await find(p, "off"); await flat(p).getByText("down 90°").waitFor();
-  await p.keyboard.press("Control+k"); await p.keyboard.type("Sizes"); await p.keyboard.press("Enter");
+  await find(p, "sizes");
   const span = pane(p, "panel").getByLabel("Value of span", { exact: true });
   await span.fill("0"); await span.press("Enter"); await frames(p);
   await flatTool(p, "light");
-  await none(p, /^No flat pattern: the design is not possible as it is\. \S/);
+  await none(p, /^Tray has no flat pattern: Lip is not built: waits on Tray, which is broken$/);
   await openFile(p, "Wait two", [plate("Plain")]);
   await flatTool(p, "light").catch(() => {});
   assert.equal(await drawing(p).count(), 0);
