@@ -8,7 +8,7 @@ export interface Solved { status: string; dof: number | null; message: string; l
 const NO_SOLVER = "The app could not get an answer from its server. Try again.";
 const START_WIDTH = 6, START_HEIGHT = 4; // CAD: inches in the starter rectangle
 /** A place as the solver is asked for it. */
-export const q = (n: number) => Math.round(n * 1e4) / 1e4;
+export const q = (n: number) => Math.round(n * 1e4) / 1e4; // CAD: a coordinate is read to 1/10000 in
 
 /** A new sketch's name: Sketch 1, Sketch 2 and on, the first not in use. */
 export const nextSketchName = (names: readonly string[]) => { let n = 1; while (names.includes(`Sketch ${n}`)) n++; return `Sketch ${n}`; };

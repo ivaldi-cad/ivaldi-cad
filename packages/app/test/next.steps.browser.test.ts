@@ -714,7 +714,7 @@ test("an answer that never comes holds up nothing: not another design with a ske
   await p.clock.install();
   await b.type([["Width", "8"], ["Height", "4.5"], ["Width", "13"]]);
   await p.clock.runFor(10_000); // the page's clock runs on while the sizes are typed, so half of the 20 seconds is left for a slow computer
-  assert.equal(await word(p), "Click a line to see its sizes. Finish sketch goes back to the model.", "it still waits");
+  assert.equal(await word(p), "Click a line to see its sizes, or two points to size between them. Drag a point to move it. Finish sketch goes back to the model.", "it still waits");
   b.free();
   await p.clock.runFor(10_500);
   await says(p, /^Height 4-1\/2 was taken back\. The app could not get an answer from its server\. Try again\.$/); // 8 was typed again, so nobody waits for it

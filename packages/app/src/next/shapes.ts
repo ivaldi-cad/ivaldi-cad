@@ -166,7 +166,7 @@ export function outlines(s: DrawnSketch, guides = false): Outline[] {
 export interface Dim { item: string; word: string; value: number; set: boolean; a: P2; b: P2; round: boolean; out: P2; part: number }
 /** The sizes worth showing: each one that is set, and for the rest one of every pair that must be the same anyway. */
 export function dims(s: DrawnSketch, group: string[]): Dim[] {
-  const held = (kind: "horizontal" | "vertical", id: string) => Object.values(s.locks ?? {}).some((k) => k[kind] === id), out: (Dim & { way: string })[] = [];
+  const held = (kind: "horizontal" | "vertical", id: string) => Object.values(s.locks ?? {}).some((k) => k[kind] === id), out: (Dim & { way: string; long?: number })[] = [];
   const places = [...new Set(group.flatMap((k) => ends(s, k)))].map((k) => s.points[k]!), mid = [0, 1].map((n) => places.reduce((t, q) => t + q[n]!, 0) / places.length);
   /** What a line or an arc touches without a corner: the two sides of a slot touch the same two ends, and its ends the same two sides. */
   const touches = (id: string) => Object.values(s.locks ?? {}).flatMap(({ tangent: t }) => (Array.isArray(t) && t.includes(id) ? t.filter((x) => x !== id) : [])).sort().join();
@@ -182,11 +182,12 @@ export function dims(s: DrawnSketch, group: string[]): Dim[] {
       continue;
     }
     const a = s.points[i.line[0]]!, b = s.points[i.line[1]]!, way = pair ?? (held("horizontal", id) ? "Width" : held("vertical", id) ? "Height" : id);
-    if (!set && out.some((d) => d.way === way && Math.abs(d.value - value) < SAME)) continue;
-    const n: P2 = [(b[1] - a[1]) / (value || 1), (a[0] - b[0]) / (value || 1)], off = ((a[0] + b[0]) / 2 - mid[0]!) * n[0] + ((a[1] + b[1]) / 2 - mid[1]!) * n[1];
-    out.push({ item: id, word: pair || way === id ? "Length" : way, value, set, a, b, round: false, out: off < -SAME ? [-n[0], -n[1]] : n, way, part: 1 });
+    const long = measure(s, id); // as it is drawn: a size that was just typed is ahead of the drawing until the solver answers
+    if (!set && out.some((d) => d.way === way && Math.abs((d.long ?? d.value) - long) < SAME)) continue;
+    const n: P2 = [(b[1] - a[1]) / (long || 1), (a[0] - b[0]) / (long || 1)], off = ((a[0] + b[0]) / 2 - mid[0]!) * n[0] + ((a[1] + b[1]) / 2 - mid[1]!) * n[1];
+    out.push({ item: id, word: pair || way === id ? "Length" : way, value, set, a, b, round: false, out: off < -SAME ? [-n[0], -n[1]] : n, way, long, part: 1 });
   }
-  return out.map(({ way: _, ...d }) => d);
+  return out.map(({ way: _, long: _long, ...d }) => d);
 }
 
 /** What still has a size to set, in the order "Fix sizes" sets them: every size as it stands, then where each group is held. */
