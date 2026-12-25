@@ -87,7 +87,8 @@ test(".env.example names every setting a person can change, and npm test, the ap
     else if (/\.(ts|mjs)$/.test(e.name) && !/test/.test(f)) for (const [, n] of fs.readFileSync(f, "utf8").matchAll(/process\.env\.(IVALDI_[A-Z_]+)/g)) used.add(n);
   } };
   walk(path.join(ROOT, "packages")); walk(path.join(ROOT, "tools"));
-  const internal = new Set(["IVALDI_STUB_BLENDER_SECONDS", "IVALDI_STUB_BLENDER_LOG", "IVALDI_PROGRESS_MS", "IVALDI_TEST_GPU_FAULT", "IVALDI_TS_CACHE", "IVALDI_SHARD", "IVALDI_FINISHED"]);
+  // Said by one program to the next, never by a person (IVALDI_RULES_*: a command to the tool it starts, core/src/rules/told.ts).
+  const internal = new Set(["IVALDI_STUB_BLENDER_SECONDS", "IVALDI_STUB_BLENDER_LOG", "IVALDI_PROGRESS_MS", "IVALDI_TEST_GPU_FAULT", "IVALDI_TS_CACHE", "IVALDI_SHARD", "IVALDI_FINISHED", "IVALDI_RULES_FILE", "IVALDI_RULES_KEY"]);
   for (const n of used) if (!internal.has(n)) assert.match(example, new RegExp(`^#?${n}=`, "m"), `${n} is in .env.example`);
   assert.doesNotMatch(example, /(KEY|TOKEN|PASSWORD|SECRET)=\S/i, "no secret value in the example");
   for (const f of ["tools/test.mjs", "tools/preflight.mjs"]) assert.match(fs.readFileSync(path.join(ROOT, f), "utf8"), /loadEnvFile/, f);

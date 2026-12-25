@@ -4,7 +4,7 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate as turn } from "node:timers/promises";
 import gerarden from "../src/rules/gerarden.json" with { type: "json" };
-import { buildDesign, caseGoods, GAUGE_T, GERARDEN, loadRuleSet, SLIDE_BLANKS, STOCK, tableLeg, v, wallPanel, weight, type Design, type RuleSet } from "../src/index.ts";
+import { buildDesign, caseGoods, checkDesign, GAUGE_T, GERARDEN, loadRuleSet, SLIDE_BLANKS, SOLID_MATERIALS, stepList, STOCK, tableLeg, v, wallPanel, weight, type Design, type RuleSet } from "../src/index.ts";
 import { activeRules, useRules } from "../src/rules/active.ts";
 import { withRules } from "../src/rules/scope.ts";
 
@@ -65,6 +65,23 @@ test("a build under way when the set changes answers for one set, not two", asyn
   assert.deepEqual(await mine, [gerardens, gerardens, "gerarden"]);
   assert.deepEqual(await theirs, [shops, shops, "test-shop"]);
   assert.equal(activeRules().id, "test-shop");
+});
+
+test("a drawn plate is held to the laser sheet of the shop whose rules are on, whole and step by step, and a solid weighs what its steel does", () => {
+  const plate = { ...CASE, template: "blank@1", params: {}, sizes: [{ name: "wide", value: 50 }], drawn: [{ kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "front", w: "wide", h: 100, r: 0, at: [0, 0, 0] }] } as unknown as Design;
+  const own = (change: (s: J) => void): RuleSet => { const s: J = structuredClone(gerarden); Object.assign(s, { id: "test-shop", name: "Test Shop" }); change(s); return loadRuleSet(s); };
+  const small = own((s) => { s.machines.laser.LASER_SHEET_W.value = 48; s.numbers.STEEL_DENSITY.value *= 2; });
+  assert.equal(checkDesign(plate), plate);
+  assert.equal(stepList(plate)[0]!.state, "built");
+  withRules(small, () => {
+    assert.throws(() => checkDesign(plate), /largest sheet the laser takes, 48 x 120/);
+    assert.match(stepList(plate)[0]!.why!, /largest sheet the laser takes, 48 x 120/);
+    assert.equal(SOLID_MATERIALS.get("steel"), 2 * GERARDEN.num("STEEL_DENSITY"));
+  });
+  assert.equal(SOLID_MATERIALS.get("steel"), GERARDEN.num("STEEL_DENSITY"));
+  // A refusal said again with the named sizes keeps its words.
+  const waits = own((s) => { delete s.machines.laser.LASER_SHEET_W.value; s.machines.laser.LASER_SHEET_W.status = "waiting"; });
+  withRules(waits, () => assert.throws(() => checkDesign(plate), /^Refusal: Test Shop has not given LASER_SHEET_W yet \(it is marked waiting\), and this needs it\. \(Named sizes in use: wide = 50\.\)$/));
 });
 
 test("a set's key tells it from any other: by its name, its version and its values", () => {

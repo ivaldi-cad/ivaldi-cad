@@ -29,6 +29,7 @@ const argumentsOf: Record<string, Pick<CommandInfo, "options" | "repeat" | "flag
   open: { options: ["--by", "--why", "--version", "--out"] },
   bought: { options: ["--by", "--why", "--version", "--out"] },
   record: { options: ["--by", "--why", "--set"] },
+  rules: { options: ["--by", "--why"] },
 };
 
 export const COMMANDS: Record<string, CommandInfo> = Object.fromEntries(

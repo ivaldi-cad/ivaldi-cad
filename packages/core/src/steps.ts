@@ -3,6 +3,7 @@
 import { checkDrawn, checkSides, type DrawnStep } from "./drawn.ts";
 import { checkDesign, Refusal, type Design } from "./design.ts";
 import { KeptRefusal } from "./refusal.ts";
+import { activeRules } from "./rules/active.ts";
 import { resolveSizes } from "./sizes.ts";
 import { waitsWords } from "./words/steps.ts";
 export { waitsWords };
@@ -40,7 +41,7 @@ export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } 
   // a lip too many for the sheet breaks itself, not the good ones before it.
   const withLips = (raw: DrawnStep, was: Refusal): Refusal => {
     if (raw.kind !== "flange") return was;
-    try { checkDrawn([...built, resolved(design, raw)], undefined, lipsOf(design)); } catch (e) { if (e instanceof Refusal) return e; throw e; }
+    try { checkDrawn([...built, resolved(design, raw)], activeRules(), lipsOf(design)); } catch (e) { if (e instanceof Refusal) return e; throw e; }
     return was;
   };
   const infos = drawn.map((raw) => {
@@ -57,7 +58,7 @@ export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } 
     if (was) return info("waits", { waitsOn: need!, why: waitsWords(need!, was.state) });
     try {
       const step = resolved(design, raw);
-      checkDrawn([...built, step]);
+      checkDrawn([...built, step], activeRules());
       built.push(step);
       out[out.length - 1] = step;
       return info("built");

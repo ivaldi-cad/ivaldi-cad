@@ -2,8 +2,10 @@
 // Sections are sharp-cornered so weights match the shop's stock table
 // (HANDOFF 4.1, design-standards section 13).
 import { v } from "./constants.ts";
+import { Refusal } from "./refusal.ts";
 import type { GerardenKey } from "./rules/gerarden.ts";
 import { live, perRules } from "./rules/active.ts";
+import { asSize } from "./rules/words.ts";
 
 export type Gauge = "16ga" | "14ga" | "11ga" | "7ga";
 export const GAUGE_T: Record<Gauge, number> = live(() => ({
@@ -154,10 +156,11 @@ const list = (): Stock[] => [
   // Lights (design-standards R63, Dave 2026-11-20; DECISIONS 2026-12-10, Client A 11; Dave 2026-12-11 in popups): generic parts for
   // our electrician, who wires them and picks the models. A run is its 24 V strip in its 1/2 x 5/16 aluminum channel, bought and
   // fitted together (one item, so the strip in its channel is never a clash); the driver is sized by the strip's watts.
-  { kind: "item", id: "led run 24v", label: "24 V LED strip in a 1/2 x 5/16 aluminum channel", orderedBy: "Electrician" },
+  // Read only when asked for, so a shop still waiting for one of these numbers is held up by the lights alone.
+  { kind: "item", id: "led run 24v", get label() { return `24 V LED strip in a ${asSize(v("LED_CHANNEL_W"))} x ${asSize(v("LED_CHANNEL_H"))} aluminum channel`; }, orderedBy: "Electrician" },
   { kind: "item", id: "led driver 24v", label: "24 V Class 2 LED driver", orderedBy: "Electrician" },
   { kind: "item", id: "led switch", label: "Switch for the lights (the electrician's pick)", orderedBy: "Electrician" },
-  { kind: "item", id: "grommet 1/2", label: "Grommet for a 1/2 wire hole", orderedBy: "Electrician" },
+  { kind: "item", id: "grommet 1/2", get label() { return `Grommet for a ${asSize(v("GROMMET_HOLE_D"))} wire hole`; }, orderedBy: "Electrician" },
 ];
 
 /**
@@ -201,6 +204,18 @@ export function stock(id: string): Stock {
   const s = catalogue().get(id);
   if (!s) throw new Error(`no such stock: ${id}`);
   return s;
+}
+
+/** The shop numbers that are the size of a stock a part is cut from, with that stock. */
+const CUT_FROM = {
+  LEG: "tube 2x2 16ga", HANG_RAIL: "tube 2x2 16ga", SIDE_MID_RAIL: "tube 2x2 16ga", STILE_W: "tube 2x1 16ga", DRAWER_ROW_RAIL_H: "tube 2x1 16ga", // CAD: ids of the stock list
+  DOOR_FRAME: "tube 1x1 16ga", DOOR_CENTRE_TUBE: "tube 1x1 16ga", DRAWER_RAIL_H: "tube 1x1 16ga", ENCLOSURE_HEADER: "strap 1/8x1/2", // CAD: ids of the stock list
+} as const satisfies Partial<Record<GerardenKey, string>>;
+/** One of those numbers, for a part that needs it: the size of its stock, or a refusal by name, as no part can be another size than its stock. */
+export function cutSize(key: keyof typeof CUT_FROM): number {
+  const n = v(key), s = stock(CUT_FROM[key]), w = s.kind === "tube" || s.kind === "strap" ? s.w : NaN;
+  if (Math.abs(n - w) > 1e-9) throw new Refusal(`${key} is ${asSize(n)}" in the shop's rules, but that part is cut from ${s.label}, ${asSize(w)}" wide, and the stock has none of ${asSize(n)}" for it: nothing is built with that number.`); // CAD: how close two sizes must be to be one
+  return n;
 }
 
 /** Cross-section area (in2), sharp corners. */
