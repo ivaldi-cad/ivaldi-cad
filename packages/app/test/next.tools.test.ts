@@ -19,8 +19,8 @@ test("every tool on the bar and every workspace is in the list, and each says wh
   for (const id of [...Object.values(BAR).flat(2), ...Object.values(PICKS).flat(), ...SPACES.flatMap((w) => w.tool ?? [])]) assert.ok(tool(id), id);
   assert.equal(mark(tool("measure")), "");
   assert.equal(mark(tool("extrude")), "");
-  assert.equal(mark(tool("revolve")), "old screen");
-  assert.equal(mark(tool("mirror")), "later");
+  assert.equal(mark(tool("fillet")), "old screen");
+  assert.equal(mark(tool("move")), "later");
 });
 
 test("the search puts a name that starts with what was typed first, and finds a tool by what it does", () => {

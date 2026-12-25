@@ -15,7 +15,7 @@ export const path = (pts: P2[], shut = false) => `M${pts.map(pt).join("L")}${shu
 export const Line = ({ d, class: name }: { d: string; class: string }) => <><path class={`case ${name.replaceAll(" ", "-")}-case`} d={d} /><path class={name} d={d} /></>;
 /**
  * Something that sits at a place in the picture; the style sheets keep it inside the clear part of the window, by half its own width
- * (--half). tag: its box's name, shown where the window is too small for it to stand at its place. off: marks it moves up or down from.
+ * (--half). tag: its box's name, shown where the window is too small for it to stand at its place. off: marks it moves up or down from, and with them the boxes that stand before it.
  */
 export function At({ p, class: name, tag, off, children }: { p: P2; class?: string; tag?: string; off?: P2[]; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -23,9 +23,11 @@ export function At({ p, class: name, tag, off, children }: { p: P2; class?: stri
     const el = ref.current!, w = el.offsetWidth / 2, h = el.offsetHeight / 2 + FREE;
     el.style.setProperty("--half", `${w}px`);
     if (!off) return;
-    const stands = getComputedStyle(el), near = off.filter((m) => Math.abs(m[0] - parseFloat(stands.left)) < w + FREE), put = (y: number) => el.style.setProperty("--y", `${y}px`);
+    const stands = getComputedStyle(el), x = parseFloat(stands.left), before = [...el.parentElement!.querySelectorAll<HTMLElement>(":scope > .spot[data-tag]")];
+    const boxes = before.slice(0, before.indexOf(el)).map((e) => { const its = getComputedStyle(e); return { x: parseFloat(its.left), y: parseFloat(its.top), w: e.offsetWidth / 2, h: e.offsetHeight / 2 - FREE / 2 }; });
+    const near = [...off.map(([x, y]) => ({ x, y, w: 0, h: 0 })), ...boxes].filter((m) => Math.abs(m.x - x) < w + m.w + FREE), put = (y: number) => el.style.setProperty("--y", `${y}px`);
     // Tried where it would stand: near the window's side the style sheet moves it back.
-    const free = [p[1], ...near.flatMap((m) => [m[1] - h - 1, m[1] + h + 1])].sort((a, b) => Math.abs(a - p[1]) - Math.abs(b - p[1])).some((y) => { put(y); return near.every((m) => Math.abs(m[1] - parseFloat(stands.top)) > h); });
+    const free = [p[1], ...near.flatMap((m) => [m.y - m.h - h - 1, m.y + m.h + h + 1])].sort((a, b) => Math.abs(a - p[1]) - Math.abs(b - p[1])).some((y) => { put(y); return near.every((m) => Math.abs(m.y - parseFloat(stands.top)) > h + m.h); });
     if (!free) put(p[1]);
   }); // its own width changes with what is typed in it
   return <div ref={ref} class={`spot ${name ?? ""}`} data-tag={tag} style={`--x:${p[0].toFixed(1)}px;--y:${p[1].toFixed(1)}px`}>{children}</div>;
@@ -45,9 +47,17 @@ export function round(px: See, m: P2, r: number) {
   return { box: b, art: <Line class="dimline" d={path([e, b])} /> };
 }
 
+/** Tab goes round the boxes, buttons and lists that are open together, in the order they are seen; those that belong to a panel (free) go on to it. */
+export function tabRound(e: KeyboardEvent): void {
+  const at = e.target as HTMLElement, set = e.key === "Tab" && !e.ctrlKey && !e.altKey && at.closest(".floats:not(.free)");
+  if (!set) return;
+  const all = [...set.querySelectorAll<HTMLElement>(":is(input, button, select):enabled")];
+  e.preventDefault(); e.stopPropagation();
+  all[(all.indexOf(at) + (e.shiftKey ? all.length - 1 : 1)) % all.length]!.focus();
+}
 /**
  * A size box. Until something is typed it follows what the hand does, all of it picked, so the first key takes its place.
- * Enter keeps it; Tab goes round the boxes that are open together, or on to the panel they belong to (free).
+ * Enter keeps it.
  */
 export function Size({ label, value, text, first, bad, onText, onKeep, onLeave }: { label: string; value: number | string; text: string | undefined; first?: boolean | undefined; bad?: boolean | undefined; onText: (t: string) => void; onKeep: () => void; onLeave?: () => void }) {
   const ref = useRef<HTMLInputElement>(null), shown = text ?? (typeof value === "number" ? showSize(value) : value);
@@ -57,11 +67,6 @@ export function Size({ label, value, text, first, bad, onText, onKeep, onLeave }
     onFocus={(e) => e.currentTarget.select()} onInput={(e) => onText(e.currentTarget.value)} onBlur={onLeave}
     onKeyDown={(e) => {
       if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); onKeep(); }
-      if (e.key !== "Tab" || e.ctrlKey || e.altKey) return;
-      const set = e.currentTarget.closest(".floats:not(.free)");
-      if (!set) return;
-      const all = [...set.querySelectorAll<HTMLInputElement>(".sz")], i = all.indexOf(e.currentTarget);
-      e.preventDefault(); e.stopPropagation();
-      all[(i + (e.shiftKey ? all.length - 1 : 1)) % all.length]!.focus();
+      tabRound(e);
     }} />;
 }

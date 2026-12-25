@@ -2,69 +2,24 @@
 // page sends the design (with the step being set up as a preview) and gets each part back as a mesh; every edit to a
 // sketch or a step asks again, so the solid follows the sketch. A newer ask replaces an older one.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { shellBoxLengths, type DrawnShell } from "@gerarden-cad/core/drawn";
-import type { Drawn, DrawnCombine, DrawnChamfer, DrawnExtrude, DrawnFillet, DrawnHoleStep, DrawnRevolve, DrawnStep } from "@gerarden-cad/core/drawn";
+import type { Drawn, DrawnCombine, DrawnExtrude, DrawnHoleStep, DrawnRevolve, DrawnShell, DrawnStep } from "@gerarden-cad/core/drawn";
 import { FARTHEST } from "@gerarden-cad/core/drawn-common";
 import type { Check } from "@gerarden-cad/geom";
-import type { DrawnSketch } from "@gerarden-cad/core/sketch";
-import { fraction, PrecisionRefusal } from "@gerarden-cad/core/units";
 import { Icon } from "../icons.tsx";
-import { inches } from "../boxes.tsx";
 import type { Shown } from "../viewer.ts";
 import type { Ctx } from "../state.tsx";
+import {
+  angleOf, applyPreview, AXES, badAngle, badCount, BOX_HELP, BOX_INITIAL_SIZE, COMBINES, combineTargets, DEPTH, DIAGONAL, DIST, EDGE_AXES, hasCircles, HOLE_HELP, isBoxStep, isModelled, isNewPart, isReplayStep,
+  MIRROR_AXES, MIRROR_HELP, mirrorFields, oneCircle, OPS, partName, placeBefore, profilesOf, readAmount, ROW_HELP, rowDirections, rowFields, SHELL_HELP, shellTargets, solidLabel, solidResult, tooFine, WAYS, withMirror, withRow,
+  type EdgeStep, type Feature, type Modelled, type ReplayStep,
+} from "./rules.ts";
+export { isBoxStep, isModelled, isReplayStep, solidLabel, solidResult, solidTitle, type ReplayStep } from "./rules.ts";
 
-export interface Modelled extends History { volume: number; box: number[]; material: string; weightLb: number | null; why?: string; made?: string; unbuilt?: string; notChecked?: string; mesh: Shown["mesh"]; consumed?: History[] }
-interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string }[] }
 const ASSEMBLY = "Modelled";
-// Folded meshes replace an existing drawn part; replayed solids own their own viewer ID.
-export const isModelled = (part: Modelled) => part.mesh.id.startsWith("solid:");
 const SOLIDS_BUSY_STATUS = 429; // CAD: HTTP status returned while the server is building another solid
 const SOLIDS_RETRY_LIMIT = 7; // CAD: cap on retries for one preview request
 const SOLIDS_RETRY_INITIAL_MS = 250; // CAD: first retry delay in milliseconds
 const SOLIDS_RETRY_MAX_MS = 1000; // CAD: maximum delay between retries in milliseconds
-export type SolidStep = DrawnExtrude | DrawnRevolve | DrawnHoleStep;
-type EdgeStep = DrawnFillet | DrawnChamfer;
-type Feature = SolidStep | EdgeStep | DrawnShell;
-export type ReplayStep = Feature | DrawnCombine;
-export const solidLabel = { combine: "Combine", extrude: "Extrude", revolve: "Revolve", hole: "Hole", fillet: "Fillet", chamfer: "Chamfer", shell: "Shell" } as const;
-export const isSolid = (step: DrawnStep): step is SolidStep => step.kind === "extrude" || step.kind === "revolve" || step.kind === "hole";
-export const isEdgeStep = (step: DrawnStep): step is EdgeStep => step.kind === "fillet" || step.kind === "chamfer";
-export const isBoxStep = (step: DrawnStep): step is EdgeStep | DrawnShell => isEdgeStep(step) || step.kind === "shell";
-export const isReplayStep = (step: DrawnStep): step is ReplayStep => isSolid(step) || isBoxStep(step) || step.kind === "combine";
-const isNewPart = (step: DrawnStep): step is DrawnExtrude | DrawnRevolve =>
-  (step.kind === "extrude" || step.kind === "revolve") && !step.off && (step.op ?? "new") === "new";
-const hasCircles = (sketch: DrawnSketch) => Object.values(sketch.items).some((item) => "circle" in item && !item.construction);
-
-const targetOf = (s: ReplayStep) =>
-  (s.kind === "extrude" || s.kind === "revolve") && (s.op ?? "new") === "new" ? s.name : s.into;
-
-export function solidResult(steps: readonly DrawnStep[], parts: readonly Modelled[], step: ReplayStep) {
-  if (step.off || !steps.includes(step)) return undefined;
-  const target = targetOf(step);
-  const matches = parts.filter(isModelled).flatMap((part) => [part, ...(part.consumed ?? [])]).filter((part) => part.name === target);
-  const rows = matches[0]?.steps;
-  if (matches.length !== 1 || !Array.isArray(rows)) return undefined;
-  // Confirm the complete set for this target before using any of its statuses.
-  const expected = new Set(steps.filter((s) => isReplayStep(s) && !s.off && targetOf(s) === target).map((s) => s.name));
-  for (const row of rows) {
-    if (!expected.delete(row?.sourceName)) return undefined;
-  }
-  if (expected.size) return undefined;
-  return rows.find((row) => row.sourceName === step.name);
-}
-
-/** Where a new step goes: before the step called `name`, or at the end. */
-const placeBefore = (drawn: readonly DrawnStep[], name: string | undefined) => {
-  const at = drawn.findIndex((d) => d.name === name);
-  return at < 0 ? drawn.length : at;
-};
-
-/** Put an edited feature back in the same place so the steps that depend on it still follow it; a new one goes in before the step called `newBefore`. */
-function applyPreview(drawn: readonly DrawnStep[], step: ReplayStep, newBefore: string | undefined): DrawnStep[] {
-  const at = drawn.findIndex((d) => d.kind === step.kind && d.name === step.name);
-  return at < 0 ? drawn.toSpliced(placeBefore(drawn, newBefore), 0, step) : drawn.with(at, step);
-}
-
 type Replay = { request: string; source: object; restoring: boolean };
 /** checks: the whole design's, the solids in them, as the server worked them out (step 2.8c). */
 type ReplayAnswer = { replay: Replay; parts: Modelled[]; error: string; checks?: Check[] | undefined };
@@ -73,6 +28,18 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const drawn = design?.drawn ?? [];
   const sent = preview ? { ...design, drawn: applyPreview(drawn, preview, newBefore) } : design;
   const [invalidHole, setInvalidHole] = useState<DrawnHoleStep | null>(null);
+  /** A size of the new screen's box that could not be read there, in words: the box here opens without it. */
+  const [left, setLeft] = useState("");
+  /** What is typed in the new screen's boxes, by box: it is there again after the whole job was looked at. */
+  const typed = useRef<Record<string, string>>({});
+  /** What puts a hole's sketch back as it was before the hole was opened: both screens do when it is let go of. fresh: the hole brought that sketch. */
+  const before = useRef<{ step: string; fresh: boolean; back: () => void } | null>(null);
+  /** The step in hand as it was opened. */
+  const opened = useRef(preview);
+  if (!preview) { typed.current = {}; before.current = null; }
+  if (opened.current?.name !== preview?.name) opened.current = preview;
+  /** Whether something was typed in the step in hand that leaving the design would lose. */
+  const unkept = () => !!preview && (JSON.stringify(preview) !== JSON.stringify(drawn.find((d) => d.name === preview.name) ?? opened.current) || !!document.querySelector(".floats .sz.err, .solid-dialog .num.bad"));
   const blocked = !!preview && preview === invalidHole;
   const invalidWall = preview?.kind === "shell" && !(preview.thickness > 0);
   const request = !blocked && !invalidWall && sent && (preview || drawn.some((step, i) =>
@@ -194,45 +161,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const shown = useMemo<Shown[]>(() => displayedParts ? displayedParts.filter((p) => p.mesh.indices.length > 0).map((p) => ({ mesh: p.mesh, look: "raw", assembly: ASSEMBLY })) : [], [displayedParts]);
   const folded = useMemo(() => current?.parts.filter((part) => !isModelled(part) && part.mesh.indices.length > 0), [current]);
   const unverified = !preview && got?.replay === replay && !committed;
-  return { combineChoices, combineOK, combineError, parts: displayedParts ?? [], previewParts: current?.parts ?? [], error: current?.error ?? "", pending: !!request && !current, shown, folded, committed, unverified, verifiedPreview, acceptPreview, acceptSaved, setInvalidHole };
-}
-
-const WAYS = [["away", "Away from you"], ["toward", "Toward you"], ["both", "Both ways"]] as const;
-const AXES = [["y", "Its up axis (y)"], ["x", "Its across axis (x)"]] as const;
-const OPS = [["new", "New part"], ["join", "Join to a part"], ["cut", "Cut from a part"]] as const;
-
-const COMBINES = [["join", "Join"], ["cut", "Cut"], ["intersect", "Intersect"]] as const;
-
-const DIST = "The distance is how far it is pushed, in inches, more than 0.", TURN = "The angle is how far it turns, in degrees, more than 0 and at most 360.";
-const DEPTH = `Enter a depth greater than 0 and at most ${FARTHEST} inches, or type through.`;
-const EDGE_AXES = ["X", "Y", "Z"] as const;
-const MAX_ROW = 32; // CAD: checkDrillRow bounds the total number of holes including the seed
-const BOX_INITIAL_SIZE = 0.125; // CAD: initial dialog value in inches, subject to replay for the chosen box
-const BOX_HELP = "Choose an earlier new solid. The selected group includes all straight edges parallel to the given world axis on a rectangular box.";
-const SHELL_HELP = "Choose an unmodified rectangular extrusion aligned with the world axes. Remove one face and thicken the remaining walls inward.";
-function shellTargets(before: readonly DrawnStep[], replay: readonly DrawnStep[], parts: readonly Modelled[] | undefined) {
-  return before.filter((s): s is DrawnExtrude => {
-    if (!isNewPart(s) || s.kind !== "extrude" || before.some(d => !d.off && "into" in d && d.into === s.name)) return false;
-    // Only a successful earlier Join consumes its tool. Check the complete replay
-    // history, but never use a later Join to decide eligibility at an edited Shell.
-    for (const step of before) {
-      if (step.kind !== "combine" || step.off || step.tool !== s.name) continue;
-      if (!parts || solidResult(replay, parts, s)?.status !== "ok") return false;
-      const status = solidResult(replay, parts, step)?.status;
-      if (status !== "broken" && status !== "skipped") return false;
-    }
-    try { shellBoxLengths(s.name, s, before); return true; } catch { return false; }
-  });
-}
-
-/** The parts a Combine can use: made before it, and not used up by an earlier Combine. Without replay results every step is taken as built. */
-function combineTargets(before: readonly DrawnStep[], replay: readonly DrawnStep[], parts: readonly Modelled[] | undefined): string[] {
-  const status = (step: ReplayStep) => parts ? solidResult(replay, parts, step)?.status : "ok";
-  return before.filter(isNewPart).filter((part) => before.every((step) => {
-    if (step.off || !isReplayStep(step)) return true;
-    if (step.kind === "combine" && step.tool === part.name) return status(step) === "broken" || status(step) === "skipped";
-    return targetOf(step) !== part.name || status(step) === "ok";
-  })).map((part) => part.name);
+  return { combineChoices, combineOK, combineError, parts: displayedParts ?? [], previewParts: current?.parts ?? [], error: current?.error ?? "", pending: !!request && !current, shown, folded, committed, unverified, verifiedPreview, acceptPreview, acceptSaved, setInvalidHole, blocked, left, setLeft, typed, before, unkept };
 }
 
 export function SolidTool({ c, kind }: { c: Ctx; kind: ReplayStep["kind"] }) {
@@ -282,22 +211,6 @@ export function SolidTool({ c, kind }: { c: Ctx; kind: ReplayStep["kind"] }) {
   return <button class="tool" {...{ [`data-${kind}`]: true }} disabled={drawHeld || (kind === "combine" ? !c.modelled.committed || !!c.modelled.committed.error || c.modelled.combineChoices.length < 2 : edges || kind === "shell" ? !target : !sketch || (hole && !target))} aria-expanded={preview?.kind === kind} title={title} onClick={open}><Icon name="plate" /><span>{label}</span></button>;
 }
 
-const rowDirections = {
-  top: ["+X", "-X", "+Y", "-Y"],
-  front: ["+X", "-X", "+Z", "-Z"],
-  side: ["+Y", "-Y", "+Z", "-Z"],
-};
-
-function rowFields(step: DrawnHoleStep | null) {
-  const row = step?.copies?.row;
-  const vector = row?.step;
-  const axis = Array.isArray(vector) && vector.filter(Boolean).length === 1 ? vector.findIndex(v => v !== 0) : -1;
-  // Keep a saved diagonal intact. Its length alone cannot recover the signed components.
-  const diagonal = Array.isArray(vector) && axis < 0 ? step : null;
-  return { enabled: !!row, count: String(row?.n ?? 2), spacing: Array.isArray(vector) ? String(Math.hypot(...vector)) : "2",
-    direction: axis < 0 ? "" : (vector![axis]! < 0 ? "-" : "+") + EDGE_AXES[axis], diagonal };
-}
-
 export function SolidDialog({ c, preview }: { c: Ctx; preview: ReplayStep }) {
   if (preview.kind !== "combine") return <FeatureDialog c={c} preview={preview} />;
   const { combineChoices: choices, combineOK, combineError, pending } = c.modelled;
@@ -345,100 +258,66 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
   const steps = drawn as DrawnStep[];
   const at = steps.findIndex((step) => step.name === preview.name);
   const before = steps.slice(0, at < 0 ? placeBefore(steps, c.solidBefore) : at);
-  const profiles = sketches.filter((s) => !s.off && before.includes(s) && (!hole || hasCircles(s)));
+  const profiles = profilesOf(sketches, before, hole);
   const next = applyPreview(steps, preview, c.solidBefore);
   const news = !shell ? before.filter(isNewPart)
     : modelled.committed && c.rolled === undefined ? shellTargets(before, steps, modelled.committed.parts)
     : shellTargets(before, next, modelled.verifiedPreview ? modelled.previewParts : undefined);
-  const [text, setText] = useState(String(shell ? preview.thickness : preview.kind === "fillet" ? preview.r : preview.kind === "chamfer" ? preview.d : hole ? preview.depth : turn ? preview.angle ?? 360 : preview.distance));
+  const [text, setText] = useState(String(shell ? preview.thickness : preview.kind === "fillet" ? preview.r : preview.kind === "chamfer" ? preview.d : hole ? preview.depth : turn ? angleOf(preview) : preview.distance));
   const [bad, setBad] = useState("");
   const [fields, setFields] = useState(() => rowFields(hole ? preview : null));
   const seed = hole && profiles.find(s => s.name === preview.sketch);
   const axes = seed ? rowDirections[seed.plane] : [];
-  const single = seed && Object.values(seed.items).filter(item => "circle" in item && !item.construction).length === 1;
-  const [reflection, setReflection] = useState(() => {
-    const saved = hole ? preview.mirror : undefined;
-    return { enabled: !!saved, axis: saved?.axis ?? "x", offset: String(saved?.at ?? ""), at: saved?.at };
-  });
+  const single = seed && oneCircle(seed);
+  const [reflection, setReflection] = useState(() => mirrorFields(hole ? preview : null));
   const mirror = hole && reflection.enabled;
   const row = hole && fields.enabled;
   const diagonal = row && fields.diagonal;
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { input.current?.focus(); }, []);
-  const read = (t: string): number | null => {
-    if (turn && t.includes('"')) return null;
-    try { const d = inches(t); return Number.isFinite(d) && d > 0 && (!turn || d <= 360) ? d : null; } catch { return null; }
-  };
-  // Why a number with too many places was not taken; "" for anything else.
-  const tooFine = (t: string) => { try { inches(t); } catch (e) { if (e instanceof PrecisionRefusal) return e.message; } return ""; };
-  const badCount = (t: string) => !/^\d+$/.test(t.trim()) || Number(t) < 2 || Number(t) > MAX_ROW;
+  useEffect(() => {
+    // Opened in the place of a hole that the new screen had changed: that one is let go of.
+    const other = modelled.before.current;
+    if (other && other.step !== preview.name) { modelled.before.current = null; other.back(); }
+    input.current?.focus();
+    return () => modelled.setLeft("");
+  }, []);
+  /** What the new screen could not read is put right in this box, so the note of it goes. */
+  const right = (label: RegExp) => { if (label.test(modelled.left)) modelled.setLeft(""); };
+  const read = (t: string) => readAmount(t, turn);
   const changeMirror = (patch: Partial<typeof reflection>) => {
     if (!hole || row) return;
-    const draft = { ...reflection, ...patch };
-    if (patch.offset !== undefined) {
-      try { draft.at = inches(patch.offset); } catch { draft.at = undefined; }
-    }
+    const { draft, step, bad } = withMirror(preview, reflection, patch);
     setReflection(draft);
-    const { mirror: _, ...base } = preview;
-    if (!draft.enabled) {
-      setBad("");
-      setPreview(base);
-      return;
-    }
-    if (draft.at === undefined || !Number.isFinite(draft.at)) {
-      setBad(tooFine(draft.offset) || "Enter a signed offset in inches from the sketch origin. Zero is allowed.");
-      modelled.setInvalidHole(base);
-      setPreview(base);
-      return;
-    }
-    setBad("");
-    setPreview({ ...base, mirror: { axis: draft.axis, at: draft.at } });
+    setBad(bad);
+    if (bad) modelled.setInvalidHole(step);
+    else if (patch.offset !== undefined || !draft.enabled) right(/^Offset/);
+    setPreview(step);
   };
   const changeRow = (patch: Partial<typeof fields>) => {
     if (!hole || mirror) return;
-    const draft = { ...fields, ...patch };
-    if (draft.diagonal && (draft.diagonal.sketch !== preview.sketch || draft.diagonal.into !== preview.into)) draft.diagonal = null;
-    if (!axes.includes(draft.direction)) draft.direction = axes[0] ?? "";
+    const { draft, step, bad } = withRow(preview, fields, patch, axes, (steps[at] ?? null) as DrawnHoleStep | null);
     setFields(draft);
-    const { copies: _, ...base } = preview;
-    if (!draft.enabled) {
-      setBad("");
-      setPreview(base);
-      return;
-    }
-    if (draft.diagonal) {
-      setPreview(draft.diagonal);
-      return;
-    }
-    // A saved spacing left alone is not typed again, however many places it has.
-    const saved = rowFields((steps[at] ?? null) as DrawnHoleStep | null).spacing;
-    const n = Number(draft.count), spacing = draft.spacing === saved ? Number(draft.spacing) : read(draft.spacing);
-    const direction = draft.direction;
-    if (badCount(draft.count) || !spacing || spacing > FARTHEST) {
-      setBad(badCount(draft.count)
-        ? `Enter a whole count from 2 to ${MAX_ROW}, including the seed.`
-        : tooFine(draft.spacing) || `Enter spacing greater than 0 and at most ${FARTHEST} inches.`);
-      // Key the invalid draft to this dialog alone, never the saved Timeline object.
-      modelled.setInvalidHole(base);
-      setPreview(base);
-      return;
-    }
-    const step: [number, number, number] = [0, 0, 0];
-    step["XYZ".indexOf(direction[1]!)] = direction.startsWith("-") ? -spacing : spacing;
-    setBad("");
-    setPreview({ ...base, copies: { row: { n, step } } });
+    setBad(bad);
+    // Key the invalid draft to this dialog alone, never the saved Timeline object.
+    if (bad) modelled.setInvalidHole(step);
+    else if (!draft.enabled) right(/^(Count|Spacing)/);
+    else if (patch.count !== undefined) right(/^Count/);
+    else if (patch.spacing !== undefined) right(/^Spacing/);
+    setPreview(step);
   };
   const changeUnits = (value: string) => {
     setText(value);
     const n = read(value);
     if (hole && value.trim().toLowerCase() === "through") {
       setBad("");
+      right(/^Deep/);
       setPreview({ ...preview, depth: "through" });
     } else if (n === null || ((box || hole) && n > FARTHEST)) {
       if (shell) setPreview({ ...preview, thickness: 0 });
-      setBad(tooFine(value) || (box ? `Enter a ${unitsLabel.toLowerCase()} greater than 0 and at most ${FARTHEST} inches.` : hole ? DEPTH : turn ? TURN : DIST));
+      setBad((turn && badAngle(value)) || tooFine(value) || (box ? `Enter a ${unitsLabel.toLowerCase()} greater than 0 and at most ${FARTHEST} inches.` : hole ? DEPTH : DIST));
     } else {
       setBad("");
+      right(/^(Deep|Thick|Angle)/);
       setPreview(shell ? { ...preview, thickness: n } : preview.kind === "fillet" ? { ...preview, r: n } : preview.kind === "chamfer" ? { ...preview, d: n }
         : hole ? { ...preview, depth: n } : turn ? { ...preview, angle: n } : { ...preview, distance: n });
     }
@@ -452,8 +331,9 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
     setPreview(null);
     c.focusLater(() => at < 0 ? document.querySelector(`[data-${preview.kind}]`) : stepButton(preview.name));
   };
+  const drop = () => { modelled.before.current?.back(); close(); };
   const ok = () => { if (canCommit) { acceptSolid(next as Drawn[]); close(); } };
-  return <section class="solid-dialog" style={row || mirror ? { maxHeight: "calc(100vh - 180px)", overflowY: "auto" } : undefined} role="dialog" aria-label={Kind} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+  return <section class="solid-dialog" style={row || mirror ? { maxHeight: "calc(100vh - 180px)", overflowY: "auto" } : undefined} role="dialog" aria-label={Kind} onKeyDown={(e) => { if (e.key === "Escape") drop(); }}>
       <header>{Kind}</header>
       {box ? <>
         <p id="solid-box-help">{shell ? SHELL_HELP : BOX_HELP}</p>
@@ -473,7 +353,7 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
           {EDGE_AXES.map((axis) => <option value={axis}>All straight edges parallel to {axis}</option>)}
         </select></label>}
       </> : <label>{hole ? "Circle sketch" : "Profile"} <select disabled={row || (mirror && !!bad)} value={preview.sketch} onChange={(e) => setPreview({ ...preview, sketch: e.currentTarget.value })}>{profiles.map((s) => <option value={s.name}>{s.name}</option>)}</select></label>}
-      {hole && <p id="hole-depth-help">The sketch sets the centres and diameters. A depth in inches starts at the sketch plane and drills away from you in the sketch view. Through cuts across the full part along the same axis.</p>}
+      {hole && <p id="hole-depth-help">{HOLE_HELP}</p>}
       {turn && <label>Axis <select aria-label="Axis" value={preview.axis} onChange={(e) => setPreview({ ...preview, axis: e.currentTarget.value as DrawnRevolve["axis"] })}>{AXES.map(([v, l]) => <option value={v}>{l}</option>)}</select></label>}
       <label>{unitsLabel} <input disabled={row || mirror} ref={input} aria-label={unitsLabel} aria-describedby={hole ? "hole-depth-help" : box ? "solid-box-help" : undefined} aria-invalid={bad && !row && !mirror ? "true" : undefined} class={bad && !row && !mirror ? "num bad" : "num"} value={text} onInput={(e) => changeUnits(e.currentTarget.value)}
         onBlur={(e) => { const n = read(e.currentTarget.value); if (n !== null) setText(String(n)); }} />{box && " in"}</label>
@@ -486,20 +366,19 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
         <label>Mirror <input type="checkbox" checked={mirror} disabled={row || (!mirror && (!!bad || !single || preview.depth !== "through"))}
           onChange={e => changeMirror({ enabled: e.currentTarget.checked })} /></label>
         {mirror && <>
-          <p>Use one through hole on a rectangular extrusion. Reflect the selected sketch coordinate about the offset from the sketch origin.</p>
+          <p>{MIRROR_HELP}</p>
           <label>Sketch axis <select value={reflection.axis} onChange={e => changeMirror({ axis: e.currentTarget.value as "x" | "y" })}>
-            <option value="x">x (across)</option>
-            <option value="y">y (up)</option>
+            {MIRROR_AXES.map(([v, l]) => <option value={v}>{l}</option>)}
           </select></label>
           <label>Offset (in) <input aria-invalid={bad ? "true" : undefined} class={bad ? "num bad" : "num"} value={reflection.offset} onInput={e => changeMirror({ offset: e.currentTarget.value })}
             onBlur={() => { const at = reflection.at; if (at !== undefined) setReflection({ ...reflection, offset: String(at) }); }} /></label>
         </>}
         {diagonal && <>
-          <p>This row uses a saved custom direction.</p>
+          <p>{DIAGONAL}</p>
           <label>Spacing (in) <input class="num" readOnly value={fields.spacing} /></label>
         </>}
         {row && !diagonal && <>
-          <p>Use a rectangular box. Count includes the first hole. Spacing is centre to centre.</p>
+          <p>{ROW_HELP}</p>
           <label>Count <input aria-invalid={bad && badCount(fields.count) ? "true" : undefined} class="num" inputMode="numeric" value={fields.count} onInput={e => changeRow({ count: e.currentTarget.value })} /></label>
           <label>Spacing (in) <input aria-invalid={bad && !badCount(fields.count) ? "true" : undefined} class="num" value={fields.spacing} onInput={e => changeRow({ spacing: e.currentTarget.value })}
             onBlur={() => { const d = read(fields.spacing); if (d !== null) setFields({ ...fields, spacing: String(d) }); }} /></label>
@@ -509,28 +388,8 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
         </>}
       </>}
       {(bad || error) && <p class="refusal" role="alert">{bad || error}</p>}
+      {modelled.left && <p role="status">{modelled.left}</p>}
       {modelled.pending && <span role="status">Building preview...</span>}
-      <footer><button data-solid-ok disabled={!canCommit} onClick={ok}>OK</button><button data-solid-cancel onClick={close}>Cancel</button></footer>
+      <footer><button data-solid-ok disabled={!canCommit} onClick={ok}>OK</button><button data-solid-cancel onClick={drop}>Cancel</button></footer>
     </section>;
 }
-
-const partName = (value: unknown) => typeof value === "string" && value.trim() ? value : "(missing part)";
-/** One line for the timeline: what a solid step comes to. */
-export const solidTitle = (d: ReplayStep): string => {
-  if (d.kind === "combine") {
-    const into = partName(d.into), tool = partName(d.tool);
-    return d.op === "cut" ? `Cut ${tool} out of ${into}` : d.op === "intersect" ? `Keep what ${into} and ${tool} share` : `Join ${tool} into ${into}`;
-  }
-  if (d.kind === "fillet" || d.kind === "chamfer") {
-    // Tolerant file opening can leave a malformed step on the Timeline.
-    const axis = d.edges?.straightAxis, size = d.kind === "fillet" ? d.r : d.d;
-    const edges = axis === "X" || axis === "Y" || axis === "Z" ? `straight edges parallel to ${axis}` : "edges";
-    const target = typeof d.into === "string" && d.into ? ` on ${d.into}` : "";
-    const amount = Number.isFinite(size) && size > 0 ? `, ${size} in ${d.kind === "fillet" ? "radius" : "distance"}` : "";
-    return `${d.kind === "fillet" ? "Rounds" : "Chamfers"} ${edges}${target}${amount}`;
-  }
-  if (d.kind === "shell") return `Hollows ${d.into} inward by ${d.thickness} in, opening the ${d.open?.side} ${d.open?.axis} face`;
-  if (d.kind === "hole") return `Drills circles from ${d.sketch} into ${d.into}, ${d.depth === "through" ? "through" : `${d.depth} in deep`}`;
-  if (d.kind === "revolve") return `Turns ${d.sketch} ${d.angle ?? 360} degrees about its ${d.axis} axis${d.op === "join" ? ", joined" : d.op === "cut" ? ", cut" : ""}${d.into ? ` into ${d.into}` : ""}`;
-  return `${d.op === "join" ? "Joins" : d.op === "cut" ? "Cuts" : "Pushes out"} ${d.sketch} ${typeof d.distance === "number" ? fraction(d.distance) : d.distance} ${d.way === "toward" ? "toward you" : d.way === "both" ? "both ways" : "away from you"}${d.into ? ` into ${d.into}` : ""}`;
-};

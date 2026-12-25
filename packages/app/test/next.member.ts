@@ -67,7 +67,7 @@ export async function inSight(p: Page, when: string): Promise<void> {
     const out: string[] = [], name = (e: Element) => e.getAttribute("aria-label") ?? "", boxes = [...document.querySelectorAll<HTMLElement>(".nx .floats .spot")].map((e) => ({ e, r: e.getBoundingClientRect() }));
     for (const { e, r } of boxes) if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) out.push(`${e.dataset.tag ?? name(e)} runs out of the window`);
     boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => { if (a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom) out.push(`${a.e.dataset.tag ?? name(a.e)} lies over ${b.e.dataset.tag ?? name(b.e)}`); }));
-    for (const e of document.querySelectorAll<HTMLElement>(".nx .floats :is(input, select), .nx :is([data-mark], [data-cutout])")) { const r = e.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (at !== e && !e.contains(at)) out.push(`${e.dataset.mark ?? e.dataset.cutout ?? name(e)} is covered by ${at?.getAttribute("aria-label") ?? at?.className ?? at?.tagName}`); }
+    for (const e of document.querySelectorAll<HTMLElement>(".nx .floats :is(input, select), .nx :is([data-mark], [data-cutout], .turngrip, .hold)")) { const r = e.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (at && at !== e && !e.contains(at)) out.push(`${e.dataset.mark ?? e.dataset.cutout ?? (name(e) || e.getAttribute("class"))} is covered by ${at?.getAttribute("aria-label") ?? at?.getAttribute("class") ?? at?.tagName}`); }
     return out;
   }), [], when);
 }

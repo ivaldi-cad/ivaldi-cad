@@ -52,6 +52,7 @@
  "packages/app/test/next.shop.browser.test.ts": 88,
  "packages/app/test/next.shop.test.ts": 1,
  "packages/app/test/next.sizes.browser.test.ts": 45,
+ "packages/app/test/next.solids.browser.test.ts": 150,
  "packages/app/test/next.steps.browser.test.ts": 88,
  "packages/app/test/next.tools.browser.test.ts": 23,
  "packages/app/test/next.tools.test.ts": 1,
