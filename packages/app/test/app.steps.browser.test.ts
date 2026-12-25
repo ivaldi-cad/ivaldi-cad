@@ -24,7 +24,6 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-steps-"));
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { start } = await import("../../server/src/server.ts");
-const { hashOf } = await import("../../server/src/journal.ts");
 const { buildApp } = await import("../build.mjs");
 
 let server: http.Server, browser: Browser, url = "";
@@ -42,6 +41,9 @@ function shopAsk(r: { request(): { postDataJSON(): unknown } }): object {
   assert.match(ask, /^[0-9a-f-]{36}$/);
   return sent;
 }
+
+/** The fingerprint the list of designs gives with a saved version. */
+const printOf = async (saved: string) => ((await (await fetch(`${url}api/designs`)).json()) as { saved?: string; print?: string }[]).find((d) => d.saved === saved)!.print;
 
 test("Shop warns only after a finalized run's output append fails", { timeout: 240000 }, async (t) => {
   const customer = "Synthetic", job = "Recording Control", item = "Recorded Plate", by = "QA 212";
@@ -1179,7 +1181,7 @@ test("Shop laser DXF matches the edited flange width after Save and fresh reopen
       panel.getByRole("button", { name: "Make them" }).click(),
     ]);
     assert.equal(response.status(), 200, await response.text());
-    assert.deepEqual(shopAsk(response), { saved, print: hashOf(JSON.parse(fs.readFileSync(path.join(data, saved), "utf8"))), by, why: shopWhy });
+    assert.deepEqual(shopAsk(response), { saved, print: await printOf(saved), by, why: shopWhy });
     const { dir, files } = await response.json() as { dir: string; files: string[] };
     const note = `This Shop run includes the developed laser DXF for ${item} and omits its 3D exports and drawing sets.`;
     await panel.getByText(note, { exact: true }).waitFor();
@@ -1301,7 +1303,7 @@ test("Shop artifacts follow an ordinary plate width edit across Save and catalog
       panel.getByRole("button", { name: "Make them" }).click(),
     ]);
     assert.equal(response.status(), 200, await response.text());
-    assert.deepEqual(shopAsk(response), { saved, print: hashOf(JSON.parse(fs.readFileSync(path.join(data, saved), "utf8"))), by, why: shopWhy });
+    assert.deepEqual(shopAsk(response), { saved, print: await printOf(saved), by, why: shopWhy });
     const { dir, files, notes } = await response.json() as { dir: string; files: string[]; notes: string[] };
     assert.deepEqual(notes, []);
     assert.equal(dir, `shop/${jobName} - Run ${number}`);
@@ -1466,7 +1468,7 @@ test("a saved width edit turns the Shop laser outline and its asymmetric bend to
       panel.getByRole("button", { name: "Make them" }).click(),
     ]);
     assert.equal(response.status(), 200, await response.text());
-    assert.deepEqual(shopAsk(response), { saved, print: hashOf(JSON.parse(fs.readFileSync(path.join(data, saved), "utf8"))), by, why });
+    assert.deepEqual(shopAsk(response), { saved, print: await printOf(saved), by, why });
     const { dir, files } = await response.json() as { dir: string; files: string[] };
     const run = path.join(data, dir);
     assert.equal(dir, `shop/${customer} ${job} - Run ${runNumber}`);
