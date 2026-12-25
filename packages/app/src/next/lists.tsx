@@ -25,7 +25,7 @@ function useGrace<T>(c: Ctx, now: T): T {
   useEffect(() => { if (!on) return setLate(false); const t = setTimeout(() => setLate(true), GRACE); return () => clearTimeout(t); }, [on]);
   return on && !late && held.current?.pick === c.pick ? held.current.value : now;
 }
-const GRACE = 400; // milliseconds, the wait of the underline in next.css
+const GRACE = 400; // CAD: milliseconds, the wait of the underline in next.css
 /** A list read from the built piece, marked while it is behind. */
 const counted = <P extends { c: Ctx }>(List: (p: P) => VNode) => (p: P) => <div class="counted" aria-busy={behind(p.c)}><List {...p} /></div>;
 const failed = (r: Check) => r.state === "FAIL" || r.state === "SKIP";
