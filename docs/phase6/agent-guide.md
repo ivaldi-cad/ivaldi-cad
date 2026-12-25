@@ -8,7 +8,7 @@ For an AI agent: everything below can be done with no screen. For Dave: this is 
 Ivaldi CAD: parametric furniture CAD for Gerarden Fabrication, driven by commands with no screen.
 
 How it works
-  A design is a small JSON file: a template, its parameters, the customer, job, item and version.
+  A design is a small JSON file: a template, its settings, the customer, job, item and version.
   The parts, cut list and checks are built from it every time, never stored in it.
   Inches everywhere (decimal; fractions to 1/16 on cut lists). Z is up, floor at Z = 0.
   Every version is a new file; no file is ever written over.
@@ -21,30 +21,30 @@ Answers
   No command shows money except price, which is INTERNAL and never goes to a customer.
 
 Commands
-  help        This guide, or one command in full.
-  templates   List the templates and every parameter: kind, default and allowed values.
+  help        Lists the keys and the mouse on screen, or the commands on the command line. Type ivaldi help followed by a command to read about that command.
+  templates   List the templates and their settings. See the kind, default and allowed values for each setting.
   precedents  What Gerarden has already built of a type: name, type, size, date, status and where its files are. Run it before designing anything new.
-  new         Make a new design from a template and write it as a design file (version v1 unless --version).
-  set         Change parameters of a design and write the result as the next version, beside the old one.
+  new         Starts a new design. By command, choose a template. Ivaldi saves the first version as v1 unless you name it. On screen, the design starts empty.
+  set         Change settings of a design and write the result as the next version, beside the old one.
   override    Move one part from where the template puts it, as a named edit with a reason; take one back out; or list them. Each edit is a new version and goes through every check.
-  plate       Add a plate, change one or take one out, with its holes, slots, notches and cut-outs, as the plate form on screen does.
-  member      Add a tube, angle, channel or strap, change one or take one out, with its end cuts and mitres, or make a mitred tube frame round a rectangle.
+  plate       Draws a flat steel plate or wood panel, with its holes. Add holes, slots, notches and cut-outs. You can change the plate or take it out.
+  member      Places tube or angle between two points. You can also use channel or strap. Change a member, take one out or make a mitred tube frame round a rectangle.
   step        List the drawn steps, move one earlier or later, turn one off or on, or take one out.
   open        Open a supplier's STEP file into a design as a bought part with its real shape, or a DXF as a sketch that can be edited.
   bought      Move or turn a bought part, name it, or say what it weighs or is made of.
-  check       Build a design and run every house-rule check: PASS, FAIL, N/A (with why) or SKIP, each with what it measured and expected.
-  cutlist     The cut list: steel by member and cut, laser parts, straps, wood, hardware and the weight.
-  parts       Part count, weight and overall size (X x Y x Z), then every part with its stock and weight.
-  shop        Make every shop file for a job: laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far).
-  render      Approval pictures of a design, rendered in Blender with no window (transparent PNGs, same scale for every design).
+  check       Shows the checks on the design as it is now. Each one says pass, fail, does not apply or not checked, and what was measured. Not checked never means pass. On screen, shop rules have their own list. By command, Ivaldi builds the design and runs every check. N/A means does not apply. SKIP means not checked.
+  cutlist     Lists every part with its size, material and count. Covers steel by member and cut, laser parts, straps, wood, hardware and the weight.
+  parts       Lists the parts with their stock and weight. By command, also the part count, total weight and overall size.
+  shop        Makes the laser files, saw list and drawings. Includes laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far). Solids made with Extrude or Revolve are not in these files yet.
+  render      Makes finished pictures of the piece. Four pictures for the customer to approve, all to the same scale. They take minutes.
   price       INTERNAL: cost, price and margin of a design from the dated rates file. Never send it to a customer.
   record      Record a design version, a shop correction, a customer change or a customer approval in the job record, with who and why.
-  compare     What changed between two versions of a design (parameters, overrides, qty, drawing) and what it did: part count, weight, overall size, checks and the cut-list lines added, removed or changed.
+  compare     Shows what changed between two versions. Compare settings, moved parts, quantity and drawings. See how the changes affect the part count, weight, overall size and checks. See cut list lines added, removed or changed.
   history     Everything recorded for a job: each version, check, file set, correction and approval, with who, why and what changed.
 
 A design, start to finish
   ivaldi precedents bed --size 80                    what we have already built of the type: read it first
-  ivaldi templates                                   what can be made, and its parameters
+  ivaldi templates                                   what can be made, and its settings
   ivaldi new bed.picket@1 --param size=king --param finish=gold-satin --customer "Test" --job "King bed" --item "Bed King" --by Claude --why "From the sketch" --out "Bed King v1.json"
   ivaldi set "Bed King v1.json" foot_h=26 --by Dave --why "Taller footboard"     writes Bed King v2.json
   ivaldi check "Bed King v2.json"                    every house-rule check with its numbers
@@ -65,7 +65,7 @@ Run "ivaldi help <command>" for one command in full.
 
 ## ivaldi help
 
-This guide, or one command in full.
+Lists the keys and the mouse on screen, or the commands on the command line. Type ivaldi help followed by a command to read about that command.
 
 ```text
 ivaldi help [command]
@@ -80,14 +80,14 @@ ivaldi help set
 
 ## ivaldi templates
 
-List the templates and every parameter: kind, default and allowed values.
+List the templates and their settings. See the kind, default and allowed values for each setting.
 
 ```text
 ivaldi templates [template]
 ```
 
 - Kinds: inches (24, 24-1/2 or 24.5), count (a whole number), choice (one of the allowed values), list (JSON text, as bays=[{"w":12.5},{"w":18}]), yes/no (yes or no), yes/no/list (yes, no or a list as JSON, as dividers=[3,4]) and text.
-- A bed needs size and finish; a console needs W, D, H, bays and back. Every other parameter falls back to its default.
+- A bed needs size and finish; a console needs W, D, H, bays and back. Every other setting falls back to its default.
 - Some bed defaults depend on the size (shown per size). What a template does not build yet is listed and refused in plain words.
 
 Examples:
@@ -123,13 +123,13 @@ ivaldi precedents --type bed --text "Client H"
 
 ## ivaldi new
 
-Make a new design from a template and write it as a design file (version v1 unless --version).
+Starts a new design. By command, choose a template. Ivaldi saves the first version as v1 unless you name it. On screen, the design starts empty.
 
 ```text
 ivaldi new <template> --param name=value ... --customer "..." --job "..." --item "..." --by "Name" --why "..." [--version v1] [--qty 1] [--source "where the sizes came from"] [--out file.json]
 ```
 
-- Only the parameters given are stored; the template fills in the rest from its defaults.
+- Only the settings given are stored; the template fills in the rest from its defaults.
 - The design is built and checked before anything is written; a design the template refuses is never written.
 - Without --out the file goes to <data>/designs/<customer>/<job>/<item> <version>.json (data is IVALDI_DATA, else data/ in the repo).
 - A file that already exists is never written over. --out must be a .json file inside the data folder or the folder the command runs in.
@@ -144,7 +144,7 @@ ivaldi new bed.picket@1 --param size=king --param finish=gold-satin --customer "
 
 ## ivaldi set
 
-Change parameters of a design and write the result as the next version, beside the old one.
+Change settings of a design and write the result as the next version, beside the old one.
 
 ```text
 ivaldi set <design.json> name=value ... [--material "Solid=aluminum"] --by "Name" --why "..." [--version v2] [--out file.json]
@@ -187,7 +187,7 @@ ivaldi override "Bed King 80x85 v3.json" list
 
 ## ivaldi plate
 
-Add a plate, change one or take one out, with its holes, slots, notches and cut-outs, as the plate form on screen does.
+Draws a flat steel plate or wood panel, with its holes. Add holes, slots, notches and cut-outs. You can change the plate or take it out.
 
 ```text
 ivaldi plate <design.json> add|change|remove <name> [stock="..."] [plane=front|top|side] [at=x,y,z] [w=size] [h=size] [r=size] [--hole x,y,size]... [--slot x,y,long,wide[,r]]... [--notch edge,at,wide,deep]... [--corner x,y[,r]]... --by "Name" --why "..." [--version v3] [--out file.json]
@@ -212,7 +212,7 @@ ivaldi plate "Stand v2.json" change "Top" --slot 12,9,4,1/2 --by Dave --why "A c
 
 ## ivaldi member
 
-Add a tube, angle, channel or strap, change one or take one out, with its end cuts and mitres, or make a mitred tube frame round a rectangle.
+Places tube or angle between two points. You can also use channel or strap. Change a member, take one out or make a mitred tube frame round a rectangle.
 
 ```text
 ivaldi member <design.json> add|change|remove <name> [stock="..."] [from=x,y,z] [to=x,y,z] [ends="from,to"] [turn=0|90|180|270] --by "Name" --why "..." [--version v3] [--out file.json]   or   ivaldi member <design.json> frame <name> stock="..." [plane=front|top|side] at=x,y,z w=size h=size --by "Name" --why "..."
@@ -298,7 +298,7 @@ ivaldi bought "Stand v2.json" change "Caster" weight=2.5 --by Dave --why "Weighe
 
 ## ivaldi check
 
-Build a design and run every house-rule check: PASS, FAIL, N/A (with why) or SKIP, each with what it measured and expected.
+Shows the checks on the design as it is now. Each one says pass, fail, does not apply or not checked, and what was measured. Not checked never means pass. On screen, shop rules have their own list. By command, Ivaldi builds the design and runs every check. N/A means does not apply. SKIP means not checked.
 
 ```text
 ivaldi check <design.json>
@@ -315,7 +315,7 @@ ivaldi check "Bed King 80x85 v2.json" --json
 
 ## ivaldi cutlist
 
-The cut list: steel by member and cut, laser parts, straps, wood, hardware and the weight.
+Lists every part with its size, material and count. Covers steel by member and cut, laser parts, straps, wood, hardware and the weight.
 
 ```text
 ivaldi cutlist <design.json>
@@ -332,7 +332,7 @@ ivaldi cutlist "Bed King 80x85 v2.json"
 
 ## ivaldi parts
 
-Part count, weight and overall size (X x Y x Z), then every part with its stock and weight.
+Lists the parts with their stock and weight. By command, also the part count, total weight and overall size.
 
 ```text
 ivaldi parts <design.json>
@@ -348,7 +348,7 @@ ivaldi parts "Bed King 80x85 v2.json" --json
 
 ## ivaldi shop
 
-Make every shop file for a job: laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far).
+Makes the laser files, saw list and drawings. Includes laser DXFs and zip, saw cut list (PDF, page, CSV), cut lists, steel and buy lists, STEP, GLB, shop drawing set and customer approval set (picket and platform beds, consoles, bars, tables and designs drawn from scratch so far). Solids made with Extrude or Revolve are not in these files yet.
 
 ```text
 ivaldi shop <design.json>[:qty[:tag]] ... --drawn "Name" [--name "Job"] [--subtitle "..."] [--date 12/8/2026] [--saw Name] [--out dir] [--why "..."]
@@ -366,12 +366,13 @@ ivaldi shop "Bed Queen v1.json:2:Queens" "Bed King v1.json:1:King" --drawn Claud
 
 ## ivaldi render
 
-Approval pictures of a design, rendered in Blender with no window (transparent PNGs, same scale for every design).
+Makes finished pictures of the piece. Four pictures for the customer to approve, all to the same scale. They take minutes.
 
 ```text
 ivaldi render <design.json> [--view iso-left|front|iso-right|back|all] [--width 2400] [--samples N] [--device auto|gpu|cpu] [--out dir]
 ```
 
+- Use --view to make just one picture.
 - Takes tools/render.ts's options, also --preset approval|lit|staged, --frame WxDxH, --look walnut=oak, --mattress and --keep. About 20 seconds a picture at a small size, longer at full size.
 - One Blender at a time on this PC: a render that has to wait says what it is waiting for, as it waits, and each picture's line says how long it waited and when the CPU rendered it because the graphics card could not. Ctrl+C stops it and ends Blender.
 
@@ -420,7 +421,7 @@ ivaldi record correction "Bed King 80x85 v1 r2.json" --by Brandon --why "Footboa
 
 ## ivaldi compare
 
-What changed between two versions of a design (parameters, overrides, qty, drawing) and what it did: part count, weight, overall size, checks and the cut-list lines added, removed or changed.
+Shows what changed between two versions. Compare settings, moved parts, quantity and drawings. See how the changes affect the part count, weight, overall size and checks. See cut list lines added, removed or changed.
 
 ```text
 ivaldi compare <a.json> <b.json>

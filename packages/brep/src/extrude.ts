@@ -1,6 +1,6 @@
 // WORKLIST C1: the extrude steps of a drawn list, as the features the kernel builds. A sketch's closed loops (core
 // profileOf) are the region; the sketch's own place and plane say where it sits, so a solid is exactly where it was drawn.
-import { planeFrame, profileOf, type DrawnSketch, type DrawnStep, type Seg } from "@gerarden-cad/core";
+import { planeFrame, profileOf, waitsWords, type DrawnSketch, type DrawnStep, type Seg } from "@gerarden-cad/core";
 import { replayStep, type Feature, type Replay } from "./features.ts";
 
 type DrawnFeature = Feature & { sourceName: string };
@@ -106,7 +106,7 @@ export function replayDrawn(drawn: readonly DrawnStep[], trial = false) {
     const last = part.steps.at(-1)!;
     if (last.status === "broken" && !trial) {
       const join = waitsOn(drawn, at, name);
-      if (join !== undefined) Object.assign(last, { status: "skipped", message: `waits on ${join}, which is turned off` });
+      if (join !== undefined) Object.assign(last, { status: "skipped", message: waitsWords(join, "off") });
     }
     if (f.op === "combine" && part.steps.at(-1)?.status === "ok") {
       consumed.set(f.tool, { owner: name, by: f.sourceName });
