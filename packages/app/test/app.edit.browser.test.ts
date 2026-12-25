@@ -334,7 +334,7 @@ test("the Sizes table: a named size drives a template setting through a formula,
   await p.getByLabel("Value of size1").fill("SIZE1 + 1");
   await p.getByLabel("Value of size1").press("Enter");
   assert.equal(await p.locator(".sizes-table .refusal").textContent(), "size1 uses itself in its own formula, so it has no value.");
-  assert.deepEqual([await p.locator(".sizes-table tr[data-name=size1] td:nth-child(4)").textContent(), await weight()], ["45", w2]);
+  assert.deepEqual([await p.locator(".sizes-table tr[data-name=size1] td:nth-child(3)").textContent(), await weight()], ["45", w2]);
   assert.match((await p.locator(".params .refusal").textContent())!, /Fix or clear size1 in Sizes before saving/);
   await p.getByLabel("Value of size1").fill("45");
   await p.getByLabel("Value of size1").press("Enter");
