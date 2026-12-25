@@ -1,7 +1,7 @@
 // A hutch that stands on a base (Client A's china hutch; DECISIONS 2026-12-10, Client A 5: "Add a standing hutch setting: no toe,
 // 1/8 leg plates, front two tapped 5/16-18 for tie bolts up through the base top, 3/8 pins under the back two, matching holes in
 // the base top"). Placed as Client A's file draws them: each leg 1/8 short on its plate, a 5/16-18 x 1-3/4 hex bolt with its head
-// and washer under the base's 1-1/2 top, a 3/8 x 3/4 pin welded under each back plate; the base's top drilled 3/8 at the hutch's
+// and washer under the base's 1-1/2 top (at the size of the standard ones since step 2.51: his file has both 0.625 across), a 3/8 x 3/4 pin welded under each back plate; the base's top drilled 3/8 at the hutch's
 // leg centres, the hutch centred on it and flush at the back. Shop numbers are literals (HANDOFF 8.3).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -37,7 +37,8 @@ test("two tie bolts up through the base top into the front plates; two pins weld
   const ps = consoleCase.build(HUTCH).parts;
   assert.deepEqual(bodies(ps, "stand.bolt.FL"), [
     "5/16-18 x 1.75 Hex Bolt (up through the base top) FL 1.8438,2.1563,1.8438,2.1563,-1.5,0.125",
-    "5/16 Bolt Head + Washer FL 1.6875,2.3125,1.6875,2.3125,-1.75,-1.5",
+    "5/16 Flat Washer FL 1.5625,2.4375,1.5625,2.4375,-1.583,-1.5",
+    "5/16 Hex Bolt Head FL 1.7115,2.2885,1.7115,2.2885,-1.786,-1.583",
   ]);
   assert.deepEqual(bodies(ps, "stand.pin.BR"), ["3/8 Locating Pin x 0.75 (welded under BR plate) 89.8125,90.1875,20.8125,21.1875,-0.75,0"]);
   assert.equal(ps.filter((p) => /^stand\.(bolt|pin)\./.test(p.role)).length, 4);
