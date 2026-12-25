@@ -77,6 +77,7 @@ export function Plating({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | nu
     const key = hand.current?.key ?? Object.keys(ed.typed).find((k) => document.activeElement?.getAttribute("aria-label") === boxName(k));
     if (key) { const was = hand.current?.was ?? ed; hand.current = null; return c.upPlate(() => prune(was, new RegExp(`^${key}$`))); }
     if (!ed.aim && !ed.repeat && !ed.on) return cancel();
+    if (ed.aim) s.say(null);
     add(ed.aim ?? ed.on?.kind);
     c.upPlate((e) => (e.aim ? { ...e, aim: undefined } : e.repeat ? noRepeat(e) : { ...e, on: undefined, group: undefined }));
   };
@@ -128,7 +129,7 @@ export function Plating({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | nu
   useLayoutEffect(() => {
     if (facing.current === c.facing) return;
     facing.current = c.facing;
-    (c.facing ? find(".nx .face") : (ed.faceBad ? null : find(".floats.free .sz")) ?? find(`${PANEL} [data-pick-face]`))?.focus();
+    (c.facing ? find(".nx .face") : (ed.aim ? find(`${PANEL} [data-middle]`) : ed.faceBad ? null : find(".floats.free .sz")) ?? find(`${PANEL} [data-pick-face]`))?.focus();
   }, [c.facing]);
   useLayoutEffect(() => { if (plate.shape) find(`${PANEL} [aria-label=Material]`)?.focus(); }, []);
 
@@ -145,7 +146,7 @@ export function Plating({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | nu
     {lens && sized && !c.facing && <CutView {...cut} lens={lens} sized={sized} edge={wood && !plate.grain} sizes={W && H ? [W.box, near ? [W.box[0] + APART.x, H.box[1]] : H.box] : []} />}
     {lens && sized && <svg class="over" aria-hidden="true">{W && W.art}{H && H.art}
       {sized.shape?.map((q, i) => { const [x, y] = px([q.x, q.y]); return <text class="cornermark" x={x + MARK} y={y - MARK / 2}>{i + 1}</text>; })}</svg>}
-    {W && H && !flatOut && <div class="floats free" role="group" aria-label="Plate"><At p={W.box} tag="Width">{box("w", !ed.on && !ed.aim)}</At><At p={near ? [W.box[0] + APART.x, H.box[1]] : H.box} tag="Height">{box("h")}</At></div>}
+    {W && H && !flatOut && <div class="floats free" role="group" aria-label="Plate"><At p={W.box} tag="Width">{box("w", true)}</At><At p={near ? [W.box[0] + APART.x, H.box[1]] : H.box} tag="Height">{box("h")}</At></div>}
     <Pane s={s} id="plate" name={isNew ? "New plate" : `Editing ${orig!.name}`} label="Plate" onClose={cancel}>
       <div class="body plating">
         {flatOut && <Row name="Size">{box("w", true)}<span>x</span>{box("h")}</Row>}

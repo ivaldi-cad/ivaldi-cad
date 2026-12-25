@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import type { Page } from "playwright";
 import { buildModel } from "../src/model.ts";
 import { dxfText, profile } from "../../shop/src/dxf.ts";
-import { box, built, errors, frames, LOOKS, open, person, plate, size, SIZES, tidy, use, word } from "./next.page.ts";
+import { box, built, errors, frames, LOOKS, open, person, plate, size, SIZES, tidy, url, use, word } from "./next.page.ts";
 import { begin, button, field, more, panel, put, save, says, startPlate } from "./next.plate.ts";
 import { contrast } from "./next.contrast.ts";
 
@@ -96,6 +96,7 @@ test("a click off the plate adds nothing and says so, Escape stops the placing, 
   assert.deepEqual(await rows(p), []);
   await p.keyboard.press("Escape"); await frames(p);
   assert.equal(await panel(p).locator("[data-aiming]").count(), 0);
+  assert.equal(await word(p), "", "the words go with it");
   assert.equal(await panel(p).count(), 1, "the plate stays open");
   await p.locator('.bar [data-tool="hole"]').click();
   assert.match(await says(p), /Click where the hole goes on the plate/);
@@ -193,6 +194,40 @@ test("the same plates made on both screens are the same design file and the same
     assert.deepEqual(count(now!), want, name);
     assert.equal(now, old, name);
   }
+});
+
+test("the keyboard stays where the hand is: on the line that opens and closes a hole", async (t) => {
+  const p = await open(await person());
+  t.after(() => p.context().close());
+  await begin(p, "Focus", [FLOOR]);
+  await start(p, "12", "8");
+  await add(p, true, "hole", {});
+  const line = panel(p).locator('[data-cut="hole1"]'), on = () => p.evaluate(() => (document.activeElement as HTMLElement).dataset.cut);
+  await line.click(); assert.equal(await focused(p), "Hole 1 size");
+  await line.click(); await frames(p); assert.equal(await on(), "hole1");
+  await button(p, "Add a slot").click(); await frames(p); assert.equal(await focused(p), "Put it in the middle");
+  // The tool's own key while a face is being picked: the picking stops and the hole is placed.
+  await p.keyboard.press("Escape"); await panel(p).getByRole("button", { name: "Pick a face" }).click();
+  await button(p, "Add a hole").click(); await frames(p);
+  assert.equal(await focused(p), "Put it in the middle");
+  assert.equal(await panel(p).locator("[data-picking]").count(), 0);
+});
+
+test("where the browser cannot draw 3D the panel alone does it all", async (t) => {
+  const who = await person();
+  await who.addInitScript(() => { const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...more: never[]) { return /webgl/.test(kind) ? null : (real as (...a: unknown[]) => unknown).call(this, kind, ...more); } as never; });
+  const p = await who.newPage();
+  t.after(() => who.close());
+  p.setDefaultTimeout(Number(process.env.WAIT ?? 20_000));
+  await p.goto(`${url}?screen=new`); await p.locator(".bar").waitFor();
+  await p.locator(".groups").getByRole("button", { name: "Sheet metal", exact: true }).click();
+  await p.locator('.bar [data-tool="plate"]').click(); await panel(p).waitFor();
+  await keys(p, "Width", "12"); await keys(p, "Height", "8");
+  await button(p, "Add a hole").click(); await button(p, "Put it in the middle").click();
+  await keys(p, "Hole 1 size", "1/2"); await keys(p, "Hole 1 x", "1"); await keys(p, "Hole 1 y", "1");
+  await button(p, "Copy to four corners").click();
+  assert.deepEqual(await rows(p), ["Hole 1 1/2 at 1, 1", "Hole 2 1/2 at 11, 1", "Hole 3 1/2 at 1, 7", "Hole 4 1/2 at 11, 7"]);
+  assert.ok(await button(p, "Make it a part").isEnabled());
 });
 
 test("a pattern shows every copy before it is taken, one that leaves the plate is refused in words, and the plate waits for it", async (t) => {
