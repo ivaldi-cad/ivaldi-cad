@@ -6,7 +6,7 @@ import { solidsNotInText } from "@gerarden-cad/core/solids";
 import { ask } from "./words.ts";
 
 /** What cannot show a modelled solid yet: the same words as the run's own notes (packages/shop run.ts). */
-const NOT_SHOWN = "the saw list, the cover picture or the customer's approval set";
+const NOT_SHOWN = "the views of the whole piece, the saw list, the cover picture or the customer's approval set";
 
 interface Made { ok: boolean; dir?: string; files?: string[]; notes?: string[]; backup?: { ok: boolean; message: string }; refusal?: string; recordingFailedIn?: string }
 

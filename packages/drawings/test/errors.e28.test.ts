@@ -117,7 +117,7 @@ for (const [name, d] of SETS) {
   });
 }
 
-test("E28: modelled solids on the shop set: the PDF's list has every one and its sheet, and each sheet holds every view line at its scale, size, name and note (no section, detail, drawing-only sketch line or sheet over 11 x 17: step 6.8 brings those)", async () => {
+test("Part of E28: modelled solids on the shop set: the PDF's list has every one and its sheet, and each sheet holds every view line at its scale, size, name and note (no section, detail, drawing-only sketch line or sheet over 11 x 17: step 6.8 brings those)", async () => {
   // An outline of 6 x 4 with a rounded corner and a round hole, 1 in thick, and a plain 2 x 2 x 3 block beside it.
   const shape = { kind: "sketch", name: "S", plane: "top", at: [0, 0, 0], points: { p1: [0, 0], p2: [6, 0], p3: [6, 3], p4: [5, 3], p5: [5, 4], p6: [0, 4], p7: [2, 2] },
     items: { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, a1: { arc: ["p4", "p3", "p5"] }, l3: { line: ["p5", "p6"] }, l4: { line: ["p6", "p1"] }, o1: { circle: "p7", d: 1 } } };

@@ -405,7 +405,7 @@ function width(loop: readonly Seg[]): number {
  * which finds a narrow round end. A sharp corner of the air is a corner, not a gap: it is not measured. Like the laser's,
  * the 10 degree facing reads a curve drawn as many short lines up to about 1.5 percent narrow; a true arc reads exactly.
  */
-function narrowest(loop: readonly Seg[]): number {
+export function narrowest(loop: readonly Seg[]): number {
   let best = width(loop);
   const n = loop.length;
   const across = (e: Seg, f: Seg, p: P2, q: P2) => {

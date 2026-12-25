@@ -1,7 +1,9 @@
 // Step 2.8d: the solids a design was modelled with (Extrude, Revolve, and what Hole, Fillet, Chamfer, Shell and Combine made of
 // them) as the shop's files take them: each one's exact shape in its place, and its flat outline when the laser can cut it.
 // A part bought with its supplier's file goes with them, to stand in the 3D files; nothing is made for it.
-import { cross, decimal, fractionWithDecimal, loopArea, Refusal, segPoints, STOCK, type DrawnStep, type P2, type Seg, type SheetStock, type SolidPart } from "@gerarden-cad/core";
+import { EPS, SMALLEST } from "@gerarden-cad/core/drawn-common";
+import { activeRules } from "@gerarden-cad/core/rules/active";
+import { cross, decimal, fractionWithDecimal, loopArea, narrowest, plateFits, Refusal, segPoints, STOCK, type DrawnStep, type P2, type Seg, type SheetStock, type SolidPart } from "@gerarden-cad/core";
 import { boxOf, replayDrawn, volumeOf, type Built } from "@gerarden-cad/brep";
 import { MIN_WEB, profile, thinnestWeb, type Profile } from "./dxf.ts";
 
@@ -73,16 +75,27 @@ export function flatOf(shape: Shape, { name, material, volume }: Pick<SolidPart,
   const move = (p: P2): P2 => [+(p[0] - x0).toFixed(9), +(p[1] - y0).toFixed(9)]; // CAD: float noise of the kernel
   const moved = (g: Seg): Seg => (g.kind === "line" ? { kind: "line", a: move(g.a), b: move(g.b) } : { ...g, a: move(g.a), b: move(g.b), c: move(g.c) });
   const w = +(Math.max(...pts.map((p) => p[0])) - x0).toFixed(9), h = +(Math.max(...pts.map((p) => p[1])) - y0).toFixed(9); // CAD: as above
+  // What a drawn plate is asked (core drawn.ts), in its words: the laser's sheet, and the smallest side, hole and slot.
+  try { plateFits("", sheet, w, h, activeRules()); } catch (e) { if (!(e instanceof Refusal)) throw e; return e.message.replace(/^: |\.$/g, ""); }
   // A round hole is a circle to the laser, so it is cut in one go; anything else is its own run of lines and arcs.
   const round = holes.map((l) => { const [a, b] = l; return l.length === 2 && a!.kind === "arc" && b!.kind === "arc" && Math.hypot(a!.c[0] - b!.c[0], a!.c[1] - b!.c[1]) < SAME && Math.abs(Math.abs(loopArea(l)) - Math.PI * radius(a!) ** 2) < SAME ? a! : undefined; });
   const pr = profile({ w, h, r: 0, notches: [], holes: round.flatMap((a) => { if (!a) return []; const [x, y] = move(a.c); return [{ x, y, d: +(2 * radius(a)).toFixed(9) }]; }), // CAD: a diameter, less float noise
     outline: { id: name, source: "a modelled solid", w, h, outer: outer!.map(moved), holes: holes.filter((_, i) => !round[i]).map((l) => l.map(moved)) } });
+  for (const [i, { d }] of pr.entities.flatMap((e) => (e.kind === "circle" ? [{ d: 2 * e.r }] : [])).entries()) if (d < SMALLEST - EPS) return `hole ${i + 1} is ${decimal(d)} across, too small to cut; a hole must be at least 1/16`;
+  for (const [i, l] of holes.filter((_, k) => !round[k]).entries()) {
+    const across = narrowest(loopArea(l) > 0 ? l.toReversed().map(back) : l); // its air on the right
+    if (across < SMALLEST - EPS) return `slot ${i + 1} is ${decimal(across)} across at its narrowest, too small to cut; a slot must be at least 1/16 across`;
+  }
   const web = thinnestWeb(pr);
+  if (web.off) return `${web.between} is off the part, outside its edge, so the laser would cut it in the air`;
   if (web.web < MIN_WEB - 1e-9) return web.point !== undefined ? `the steel at ${web.between} narrows to nothing` : `the steel between ${web.between} is ${decimal(web.web)} in, under the ${MIN_WEB} in the laser can cut`; // CAD: float noise, as the plates' own test
   return { stock: sheet.id, label: sheet.label, profile: pr };
 }
 
 const radius = (g: Extract<Seg, { kind: "arc" }>) => Math.hypot(g.a[0] - g.c[0], g.a[1] - g.c[1]);
+
+/** A line or an arc run the other way. */
+const back = (s: Seg): Seg => (s.kind === "line" ? { ...s, a: s.b, b: s.a } : { ...s, a: s.b, b: s.a, ccw: !s.ccw });
 
 /** The edges of one closed wire as lines and arcs, end to end; a whole circle is two halves. Undefined when one is another curve. */
 function loopOf(edges: Shape["edges"], at: (p: { x: number; y: number; z: number }) => P2): Seg[] | undefined {
@@ -99,7 +112,7 @@ function loopOf(edges: Shape["edges"], at: (p: { x: number; y: number; z: number
     const end = out.at(-1)!.b, i = left.findIndex((s) => near(s.a, end) || near(s.b, end));
     if (i < 0) return undefined;
     const [s] = left.splice(i, 1) as [Seg];
-    out.push(near(s.a, end) ? s : s.kind === "line" ? { ...s, a: s.b, b: s.a } : { ...s, a: s.b, b: s.a, ccw: !s.ccw });
+    out.push(near(s.a, end) ? s : back(s));
   }
   return out;
 }

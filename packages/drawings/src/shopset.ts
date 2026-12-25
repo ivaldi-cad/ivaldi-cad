@@ -5,7 +5,7 @@
 // sheet carries the small Ivaldi CAD by Ergane Group mark (mark.ts); the approval set does not.
 import { activeSolids, buildDesign, cutList, isFromSketch, nothingToMake, platesOf, Refusal, safeName, solidsNotInText, stockWeight, type Design, type Part } from "@gerarden-cad/core";
 import { initKernel, solids, type Built } from "@gerarden-cad/brep";
-import { exportName, PaperDocument, type ShopSolid } from "@gerarden-cad/shop";
+import { exportName, PaperDocument, solidWeight, type ShopSolid } from "@gerarden-cad/shop";
 import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
 import { bedNotes, boardsSheet, drawViewSheet, sideSheet, VIEW_AREA, type ViewSheet } from "./beds.ts";
 import { caseFrontSheet, barFrontSheet, caseNotes, caseShapes, caseSideBackSheet } from "./cases.ts";
@@ -140,8 +140,8 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   // Every part's exact solid is made, as for a template set, so a part that cannot be made stops the set here.
   const built = solids(b.parts);
   const { sheets, notes, per } = scratch ? { sheets: [], notes: [[], []], per: "PIECE" } : viewSheets(design, b.parts, b.notes, built, "Shop drawing sets");
-  // The cover pictures the plates and members. A design with none has no cover, and no cut list but the list of its solids.
-  const some = b.parts.length > 0, png = o.cover ?? (some ? await renderCover(design) : undefined);
+  // The cover pictures the plates and members, so a design with none has no cover, and a cut list only when it buys something.
+  const cl = cutList(b.parts), some = b.parts.length > 0, png = o.cover ?? (some ? await renderCover(design) : undefined);
   // Drawn plates (END-RESULT B5) get sheets of their own after the cut list, so where a note says it is stays true.
   const plates = plateGroups(platesOf(design.drawn));
   const doc = new PaperDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, date: o.date, info: { Title: `${exportName(design)} - Shop Drawing`, Author: o.drawn, Creator: "Ivaldi CAD" } });
@@ -154,19 +154,17 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   const viewNotesOn = notesFrom(2, sheets.length ? [...spillNotes(doc, notes[0]!, notes[1]!), ...notes.slice(2)] : []);
   // The cut list follows the cover and the view sheets: sheet 4 of most template sets, 7 of the platform bed's, 2 of a design
   // from scratch, and as many more as the view sheets' notes take sheets of their own.
-  const cutAt = (png ? 2 : 1) + viewNotesOn.flat().length, cut = { build: design.qty, per }, cuts = some ? cutSheetPages(b.parts, cut) : [];
+  const cutAt = (png ? 2 : 1) + viewNotesOn.flat().length, cut = { build: design.qty, per }, cuts = some || cl.hardware.length ? cutSheetPages(b.parts, cut) : [];
   for (const l of viewNotesOn.flat(2)) if (l.text === "Cut list on sheet 4.") l.text = `Cut list on sheet ${cutAt}.`;
   const plateNotesOn = notesFrom(cutAt + cuts.length, plates.map((g) => plateNotes(g, design.qty, per)));
   const lists = Math.ceil(groups.length / LISTED), solidsAt = cutAt + cuts.length + plateNotesOn.flat().length + lists;
   const solidNotesOn = notesFrom(solidsAt, groups.map((g) => solidNotes(g, design.qty, per)));
   const solidOn = groups.map((_, i) => solidsAt + solidNotesOn.slice(0, i).flat().length);
   const count = solidsAt - 1 + solidNotesOn.flat().length;
-  const made = groups.flat(), notWeighed = made.filter((s) => s.line.weightLb === null).length;
-  const stockLb = stockWeight(cutList(b.parts)), lb = stockLb + made.reduce((t, s) => t + (s.line.weightLb ?? 0), 0);
   const field = (sheet: number, scale: string): TitleFields => ({
     project: o.project ?? "Gerarden Fabrication", title: exportName(design), drawn: o.drawn, date: o.date,
     // What the weight covers, in the cell (Dave, 9 Dec 2026): bought parts have no sourced weight (core WEIGHT_NOTE).
-    scale, weight: made.length ? `${lb.toFixed(2)} lb${notWeighed ? `, ${notWeighed} not weighed` : ""}` : `${stockLb.toFixed(1)} lb steel+wood`, sheet, sheets: count,
+    scale, weight: cl.solids?.length ? solidWeight(cl).short : `${stockWeight(cl).toFixed(1)} lb steel+wood`, sheet, sheets: count,
   });
 
   const parts: Buffer[] = [];

@@ -64,7 +64,7 @@ const names = (g: readonly ShopSolid[]) => g.map((s) => s.line.name).join(", ");
 export function solidNotes(g: readonly ShopSolid[], qty: number, per: string): string[] {
   const s = g[0]!, [w, d, h] = solidSizes(s.line);
   return [
-    `${names(g)}: ${s.line.material}, ${w} W x ${d} D x ${h} H overall, ${lb(s)}${g.length > 1 ? " each" : ""}. QTY ${g.length} PER ${per}, BUILD ${qty}.`,
+    `${names(g)}: ${s.line.material}, ${w} W x ${d} D x ${h} H overall, ${lb(s)}${g.length > 1 ? " each" : ""}. QTY ${g.length} PER ${per}, BUILD ${g.length * qty}.`,
     ...(s.flat || s.line.made === "not known" ? [] : [`How it is made: ${s.line.made}.`]),
     s.flat ? `Cut on the laser from ${s.flat.label}: its outline is in the Laser folder.` : `Not in the laser files: ${s.notFlat}.`,
     "Overall sizes only. Take every other size from the STEP file in Exports.",

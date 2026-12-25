@@ -20,7 +20,7 @@ const { keep, fingerprint, keptAt } = await import("../../server/src/kept.ts");
 before(() => initKernel());
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-const LEFT = "the saw list, the cover picture or the customer's approval set";
+const LEFT = "the views of the whole piece, the saw list, the cover picture or the customer's approval set";
 const WHO = ["--by", "Test", "--why", "Solid files"];
 const rect = (name: string, at: [number, number, number], w: number, h: number) => {
   const s = structuredClone(T.rectangle(T.newSketch(name, "top", at), [0, 0], [w, h]).sketch);
@@ -123,4 +123,11 @@ test("a bought part stands in the 3D files and on the list as bought, with no sh
   assert.equal(gone.exit, 0, gone.text);
   assert.match(gone.read(/^Solids left out\.txt$/), /1 solid is not in the STEP, GLB and STL yet: Caster\. Caster: .*is not on this computer/);
   assert.deepEqual(readStep(gone.read(/\.step$/)).products.map((p) => p.name), ["Drawn / Plate 4 x 4"]);
+});
+
+test("a solid added to a template's piece is named as not in its views, in the run and in the folder", { timeout: 240000 }, async () => {
+  const file = path.join(root, "Bed v1.json");
+  fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Files", item: "Bed", version: "v1", qty: 1, template: "table.leg@1", params: { kind: "coffee" }, overrides: [], drawn: box("Block", [-3, 0, 5], 3, 2, 1) }));
+  const s = await shop(file);
+  for (const said of [s.text, s.names.length ? s.read(/^Solids left out\.txt$/) : ""]) assert.match(said, /1 solid is not in the views of the whole piece, the saw list/, s.text);
 });

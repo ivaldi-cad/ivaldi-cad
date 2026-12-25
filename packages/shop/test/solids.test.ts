@@ -119,7 +119,13 @@ test("the cut list and the steel list hold each solid: its size, how it is made 
   assert.deepEqual(brandon.map((r) => [r.qty, r.what, r.size]), [[3, "red oak for Foot", "2 x 2 x 1 finished"]]);
   // A solid nobody can weigh is named, and is never 0 lb.
   const brass = await made(design([PLATE, ...box("Block", [0, 0, 0], 6, 4, 1, { material: "brass" })]));
-  assert.match(cutListCSV(cutList(brass.parts), brass.solids), /not weighed: no known density for brass\r\n\r\nWeight \(lb\),0\.54,without Block\r\n$/);
+  assert.match(cutListCSV(cutList(brass.parts), brass.solids), /not weighed: no known density for brass\r\n\r\nWeight,"0\.54 lb for the parts that are weighed, 1 solid not weighed \(Block: no known density for brass\)"\r\n$/);
+  // Metals are Kyle and Tone's, one we have no weight for too; every other material is Brandon's.
+  for (const [material, who] of [["cherry", "brandon"], ["walnut", "brandon"], ["ebony oak", "brandon"], ["brass", "kyleTone"], ["4140 steel", "kyleTone"], ["bronze", "kyleTone"]] as const) {
+    const lists = orderLists([await made(design(box("Top", [0, 0, 0], 6, 4, 1, { material })))]);
+    assert.deepEqual([lists.kyleTone.length, lists.brandon.length], who === "brandon" ? [0, 1] : [1, 0], material);
+    assert.equal(lists[who][0]!.what, `${material} for Top`);
+  }
 });
 
 /** What the laser has of one solid: its file, or why there is none. */
@@ -148,6 +154,29 @@ test("a flat, square cut solid of a sheet we have is cut by its outline and hole
   assert.deepEqual(disc.files.map((f) => f.name), ["Block 4 x 4 - 0.25in - QTY 2.dxf"]);
 });
 
+test("a half disc, a D and a lens with a hole or a slot in them go to the laser: an edge of two pieces is an edge", async (t) => {
+  const two = (points: object, items: object) => [{ kind: "sketch", name: "S", plane: "top", at: [0, 0, 0], points, items }, { kind: "extrude", name: "Block", sketch: "S", distance: 0.25, way: "toward" }];
+  const slot = box("Slit", [-0.5, 0.75, 0], 1, 0.5, 0.25, { op: "cut", into: "Block" });
+  const D = two({ p1: [-2, 0], p2: [2, 0], p3: [0, 0] }, { l1: { line: ["p1", "p2"] }, a1: { arc: ["p3", "p2", "p1"] } });
+  // Two arcs of 2.5 about (0, -1.5) and (0, 1.5), through (-2, 0) and (2, 0): 2 high.
+  const lens = two({ p1: [-2, 0], p2: [2, 0], p3: [0, -1.5], p4: [0, 1.5] }, { a1: { arc: ["p3", "p2", "p1"] }, a2: { arc: ["p4", "p1", "p2"] } });
+  for (const [what, drawn, w, h, cut] of [
+    ["a D with a hole", [...D, ...hole("Block", [0, 0, 0], [0, 1], 0.5)], 4, 2, 3],
+    ["a D with a slot", [...D, ...slot], 4, 2, 6],
+    ["a lens with a hole", [...lens, ...hole("Block", [0, 0, 0], [0, 0], 0.5)], 4, 2, 3],
+    ["a half disc turned", [rect("S", "front", [0, 0, 0], 2, 0.25), { kind: "revolve", name: "Block", sketch: "S", axis: "y", angle: 180 }, ...hole("Block", [0, 0, 0], [0, 1], 0.5)], 4, 2, undefined],
+  ] as const) await t.test(what, async () => {
+    const got = await laser(drawn as unknown as unknown[]);
+    assert.equal(got.why, undefined);
+    assert.equal(got.files[0]!.name, `Block ${w} x ${h} - 0.25in - QTY 2.dxf`);
+    assert.deepEqual(looseEnds(got.files[0]!.text), []);
+    if (cut) assert.equal(got.flat!.profile.entities.length, cut);
+  });
+  await t.test("and a hole too near its edge still says so", async () => {
+    assert.equal((await laser([...D, ...hole("Block", [0, 0, 0], [0, 0.3], 0.5)])).why, "the steel between hole 1 and the edge is 0.05 in, under the 0.0625 in the laser can cut");
+  });
+});
+
 test("a solid the laser cannot cut has no laser file, and says why in plain words; no thickness or material is guessed", async (t) => {
   const thin = box("Block", [0, 0, 0], 6, 4, 0.1196);
   const cases: [string, unknown[], string][] = [
@@ -159,6 +188,15 @@ test("a solid the laser cannot cut has no laser file, and says why in plain word
     ["two thicknesses", [...thin, ...box("Pad", [0, 0, 0.1196], 2, 2, 0.1196), { kind: "combine", name: "J", into: "Block", tool: "Pad", op: "join" }], "it is not flat, of one thickness and square cut"],
     ["a bevelled edge", [...box("Block", [0, 0, 0], 6, 4, 0.25), { kind: "chamfer", name: "C", into: "Block", edges: { straightAxis: "X" }, d: 0.0625 }], "it is not flat, of one thickness and square cut"],
     ["a hole too near the edge", [...thin, ...hole("Block", [0, 0, 0], [0.3, 2], 0.5)], "the steel between hole 1 and the edge is 0.05 in, under the 0.0625 in the laser can cut"],
+    // The rules of a drawn plate: the 60 x 120 sheet either way round, and no hole or slot under 1/16.
+    ["bigger than the sheet", box("Block", [0, 0, 0], 80, 140, 0.25), "at 80 x 140 it will not fit the largest sheet the laser takes, 60 x 120 either way round; draw it in pieces that fit"],
+    ["too long one way", box("Block", [0, 0, 0], 121, 10, 0.25), "at 121 x 10 it will not fit the largest sheet the laser takes, 60 x 120 either way round; draw it in pieces that fit"],
+    ["the whole sheet, long way across", box("Block", [0, 0, 0], 120, 60, 0.25), ""],
+    ["the whole sheet, long way up", box("Block", [0, 0, 0], 60, 120, 0.25), ""],
+    ["a tiny hole", [...thin, ...hole("Block", [0, 0, 0], [3, 2], 0.02)], "hole 1 is 0.02 across, too small to cut; a hole must be at least 1/16"],
+    ["the smallest hole", [...thin, ...hole("Block", [0, 0, 0], [3, 2], 0.0625)], ""],
+    ["a thin slot", [...thin, ...box("Slit", [2, 2, 0], 2, 0.05, 0.1196, { op: "cut", into: "Block" })], "slot 1 is 0.05 across at its narrowest, too small to cut; a slot must be at least 1/16 across"],
+    ["the thinnest slot", [...thin, ...box("Slit", [2, 2, 0], 2, 0.0625, 0.1196, { op: "cut", into: "Block" })], ""],
   ];
   for (const [what, drawn, why] of cases) await t.test(what, async () => {
     const got = await laser(drawn);

@@ -218,7 +218,7 @@ test("Shop puts each solid in the files that can hold it, names those that canno
   assert.doesNotMatch(plain.cutList.toString(), /Modelled|Block/);
   assert.deepEqual(mixed.laserList, plain.laserList);
   // 2.8a: the solid left out is named in the run's notes, and the folder itself says so in a plain text file.
-  const said = "Plate and Block v1: 1 solid is not in the saw list, the cover picture or the customer's approval set yet: Block.";
+  const said = "Plate and Block v1: 1 solid is not in the views of the whole piece, the saw list, the cover picture or the customer's approval set yet: Block.";
   assert.ok(mixed.notes.includes(said), JSON.stringify(mixed.notes));
   assert.match(mixed.left!, new RegExp(said));
   assert.ok(!plain.notes.some((note) => /solid/.test(note)), JSON.stringify(plain.notes));
@@ -228,9 +228,9 @@ test("Shop puts each solid in the files that can hold it, names those that canno
   const second = (at: number[]) => [{ ...profile, name: "Second profile", at }, { kind: "extrude", name: "Pad", sketch: "Second profile", distance: 1.5, way: "toward" },
     { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" }];
   const joined = await run("Joined Blocks", [plate, ...accessory.slice(0, 2), ...second([13, 0, 0])]);
-  assert.match(joined.left!, /1 solid is not in the saw list, the cover picture or the customer's approval set yet: Block\./);
+  assert.match(joined.left!, /1 solid is not in the views of the whole piece, the saw list, the cover picture or the customer's approval set yet: Block\./);
   const apart = await run("Blocks Apart", [plate, ...accessory.slice(0, 2), ...second([0, 6, 0]).slice(0, 2)]);
-  assert.match(apart.left!, /2 solids are not in the saw list, the cover picture or the customer's approval set yet: Block, Pad\./);
+  assert.match(apart.left!, /2 solids are not in the views of the whole piece, the saw list, the cover picture or the customer's approval set yet: Block, Pad\./);
 
   // A Combine of the two that stand apart does not build, so nothing is made (step 2.28).
   const failed = await fetch(`${base}/api/save`, {

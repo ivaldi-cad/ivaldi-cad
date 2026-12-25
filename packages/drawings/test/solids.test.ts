@@ -6,14 +6,16 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildDesign, SCHEMA, sketchTools as T, solidsWith, walk, type Design } from "@gerarden-cad/core";
+import { buildDesign, cutList, SCHEMA, sketchTools as T, solidsWith, walk, type Design } from "@gerarden-cad/core";
 import { initKernel } from "@gerarden-cad/brep";
-import { shopSolids } from "@gerarden-cad/shop";
+import { cutListCSV, shopSolids } from "@gerarden-cad/shop";
 import { shopDrawingSet } from "@gerarden-cad/drawings";
 import { solidsOf } from "../../server/src/solids.ts";
 import { solidGroups, solidSheet } from "../src/solids.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
+/** A one point grey PNG for a cover: the cover test draws the real picture. */
+const DOT = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
 const O = { drawn: "Claude", date: "12/25/2026" };
 type Vec = [number, number, number];
 const block = (name: string, at: Vec, w: number, h: number, deep: number, more: object = {}) => {
@@ -69,7 +71,7 @@ test("a design of solids alone gets a set with no cover: the list, then a sheet 
   assert.equal(text.length, 3);
   // 24 cu in is 6.81 lb; 6 x 4 x 0.1196 is 2.8704 cu in, 0.81 lb. In all 14.43.
   assert.match(text[0]!, /MODELLED PARTS, PER PIECE .*2 Block, Twin 6 x 1 x 4 steel 6\.81 lb machined from a block 2 .*1 Shim 6 x 1\/8 \[0\.1196\] x 4 steel 0\.81 lb laser, 11 ga 3$/);
-  assert.match(text[1]!, /Block, Twin: steel, 6 W x 1 D x 4 H overall, 6\.81 lb each\. QTY 2 PER PIECE, BUILD 3\./);
+  assert.match(text[1]!, /Block, Twin: steel, 6 W x 1 D x 4 H overall, 6\.81 lb each\. QTY 2 PER PIECE, BUILD 6\./);
   assert.match(text[1]!, /Not in the laser files: it is 1 in thick, and no sheet on the laser list is\./);
   assert.match(text[2]!, /Shim: .* QTY 1 PER PIECE, BUILD 3\..*Cut on the laser from 11 ga/);
   text.forEach((t, i) => { assert.match(t, /14\.43 lb/); assert.ok(t.includes(`${i + 1}/3`)); assert.doesNotMatch(t, /not in this drawing set/); });
@@ -80,4 +82,31 @@ test("a solid the set is not given is still named as left out, and one too big f
   await assert.rejects(shopDrawingSet(design, { ...O, modelled: solids.slice(0, 1) }), /has only solids \(Pad\), and its drawing set cannot be made from solids yet/);
   const { solids: big } = await made(block("Mast", [0, 0, 0], 4, 600, 1));
   assert.throws(() => solidSheet(big), /"Mast" does not fit a drawing sheet at any standard scale, even 1:48/);
+});
+
+test("the title block and the cut list say one weight: a bought part counts, and nothing weighed is not known, never 0", async () => {
+  const PLATE = { kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [10, 0, 0.1196], w: 4, h: 4 };
+  const caster = { kind: "bought", name: "Caster", file: { name: "caster.step", sha256: "a".repeat(64) }, weight: 2 };
+  // By hand: the plate 0.54 lb, the block 6.81 lb, the caster 2 lb as typed.
+  for (const [what, drawn, row, cell] of [
+    ["plate, block and caster", [PLATE, ...block("Block", [0, 0, 0], 6, 4, 1), caster], "9.35 lb", "9.35 lb"],
+    ["plate and caster", [PLATE, caster], "2.54 lb", "2.54 lb"],
+    ["plate and a brass block", [PLATE, ...block("Block", [0, 0, 0], 6, 4, 1, { material: "brass" })], "0.54 lb for the parts that are weighed, 1 solid not weighed (Block: no known density for brass)", "0.54 lb, 1 not weighed"],
+    ["a brass block alone", block("Block", [0, 0, 0], 6, 4, 1, { material: "brass" }), "weight not known, 1 solid not weighed (Block: no known density for brass)", "weight not known"],
+  ] as const) {
+    const d = { schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Foot", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn } as unknown as Design;
+    await solidsOf({ design: d }).catch(() => undefined);
+    const { parts } = buildDesign(d), lines = solidsWith(parts), solids = shopSolids(walk(d).drawn, lines), cut = cutList(parts);
+    assert.ok(cutListCSV(cut, solids).endsWith(`\r\nWeight,${row.includes(",") ? `"${row}"` : row}\r\n`), `${what}: ${cutListCSV(cut, solids)}`);
+    pages(await shopDrawingSet(d, { ...O, modelled: solids, ...(parts.length ? { cover: DOT } : {}) })).forEach((t, i) => assert.ok(t.includes(` ${cell} ${i + 1}/`), `${what}: ${t}`));
+  }
+});
+
+test("a bought part beside solids alone is on the set's hardware sheet", async () => {
+  const caster = { kind: "bought", name: "Caster", file: { name: "caster.step", sha256: "a".repeat(64) }, weight: 2 };
+  const { design, solids } = await made([...block("Block", [0, 0, 0], 6, 4, 1), caster]);
+  const text = pages(await shopDrawingSet(design, { ...O, modelled: solids }));
+  assert.equal(text.length, 3, "the hardware, the list of solids and the block");
+  assert.match(text[0]!, /HARDWARE, PER PIECE .*Caster/);
+  assert.match(text[1]!, /1 Block .* 3$/);
 });
