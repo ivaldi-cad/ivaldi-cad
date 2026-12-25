@@ -94,6 +94,19 @@ test("by keyboard alone: a line is found, locked level, sized, looked at in the 
 });
 
 const FIXED = [{ fixed: "p1" }, { size: "l1", value: 6 }, { size: "l2", value: 4 }].reduce((s, lock) => T.addLock(s, lock).sketch, T.rectangle(T.newSketch("Box", "top", [0, 0, 0]), [0, 0], [6, 4]).sketch);
+test("Size puts the card of the locks away and shows the sizes again, and only the one in use is lit", async (t) => {
+  const p = await opened(t, "Size after locks", [FIXED]), lit = () => p.locator(".tools.drawing :is([data-tool=size], [data-tool=locks])[aria-pressed=true]").evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.tool));
+  await edit(p, "Box");
+  assert.deepEqual(await lit(), ["size"]);
+  await use(p, "locks"); await card(p).waitFor();
+  assert.deepEqual(await lit(), ["locks"]);
+  await use(p, "size"); await frames(p);
+  assert.equal(await card(p).count(), 0);
+  assert.deepEqual(await lit(), ["size"]);
+  assert.equal(await size(p, "Width").inputValue(), "6");
+  assert.deepEqual(errors, []);
+});
+
 test("a lock that fights the others is taken back in words, with those it fights marked red until the next change", async (t) => {
   const p = await opened(t, "One too many", [FIXED]);
   await edit(p, "Box"); await use(p, "locks");

@@ -24,7 +24,7 @@ export const actions: Action[] = [
   { id: "arc", icon: "arc", group: "Sketch", ...draws("arc") },
   { id: "slot", icon: "slot", group: "Sketch", ...draws("slot") },
   { id: "polygon", icon: "polygon", group: "Sketch" },
-  { id: "size", icon: "size", group: "Sketch", run: (c, s) => (s.doing?.kind === "sketch" ? s.setDoing({ ...s.doing, shape: null, fresh: false }) : pickedStep(c, s) ? edit(c, s, pickedStep(c, s)!.name) : s.say(needs.size)), on: (_, s) => s.doing?.kind === "sketch" && !s.doing.shape && !s.doing.fresh },
+  { id: "size", icon: "size", group: "Sketch", run: (c, s) => (s.doing?.kind === "sketch" ? s.setDoing({ ...s.doing, shape: null, fresh: false, locks: false }) : pickedStep(c, s) ? edit(c, s, pickedStep(c, s)!.name) : s.say(needs.size)), on: (_, s) => s.doing?.kind === "sketch" && !s.doing.shape && !s.doing.fresh && !s.doing.locks },
   { id: "locks", icon: "locks", group: "Sketch", run: (_, s) => toggleLocks(s), on: (_, s) => s.doing?.kind === "sketch" && !!s.doing.locks, held: inSketch },
   { id: "lock", icon: "lock", group: "Sketch", run: (c, s) => void fixSizes(c, s), held: inSketch },
   { id: "trim", icon: "trim", group: "Sketch" },
