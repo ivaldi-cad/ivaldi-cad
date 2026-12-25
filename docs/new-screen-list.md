@@ -52,7 +52,7 @@ Two lanes that share no file after piece 0. Lane A is what you make, lane B is w
 | A1. Plates: material, grain, size, outline, corners, place, face | new `plate.tsx`, `over.tsx`, `draw.tsx`, `tools-make.tsx`; the rules out of `packages/app/src/sketch.tsx` |
 | A2. Plates: holes, patterns, slots, notches | `plate.tsx`; `packages/app/src/sketch.tsx` |
 | A3. Members and frames, with a tool line for the frame | new `member.tsx`, `over.tsx`, `draw.tsx`, `icons.tsx`, `tools-make.tsx`; the rules out of `packages/app/src/member.tsx` |
-| A4. Revolve; Extrude half each way and its profile; every circle at once; holes in a row and mirrored (or take 2.3 before S5) | `tool.tsx`, `draw.tsx`, `over.tsx`, `tools-make.tsx` |
+| A4. Revolve; Extrude half each way and its profile; every circle at once; holes in a row and mirrored (or take 2.3 before S5). Also: at 1366 x 768 the options of Extrude cover its Thick box when the part is near the right edge, as they stop there and the box does not (`.opts.spot` in `next.css`; seen running in piece B1, and not caused by it) | `tool.tsx`, `draw.tsx`, `over.tsx`, `tools-make.tsx` |
 | A5. Fillet, chamfer, shell and combine | new `change.tsx`, `draw.tsx`, `over.tsx`, `tools-make.tsx` |
 | A6. Sketch: arc, slot, locks, drag a point, size between two points, the words about an old arc | `sketch.tsx`, `shapes.ts`, `draw.tsx`, `tools-make.tsx`; the solving out of `packages/app/src/sketcher.tsx` |
 
