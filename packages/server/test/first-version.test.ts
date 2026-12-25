@@ -96,3 +96,80 @@ test("the versions an item already has: the design list's (a house template's v1
   assert.deepEqual(await has("Nobody", "Nothing", "Coffee table"), []);
   assert.deepEqual(await has("", "", ""), []);
 });
+
+test("E22, E37: the server, command and connector find just this job's versions with only the records on disk", async () => {
+  const { run } = await import("@gerarden-cad/cli");
+  const { callTool } = await import("@gerarden-cad/mcp");
+  const { record: write } = await import("../src/journal.ts");
+  const customer = "Test", item = "Shelf", prefix = "B".repeat(120);
+  for (const [a, b] of [["机", "棚"], [prefix + "1", prefix + "2"], ["Bed 1/2", "Bed 1:2"], ["Room", "Róom"]] as const) {
+    for (const [job, version] of [[a, "v1"], [b, "v2"]] as const) {
+      write({ kind: "design", job: `${customer} ${job}`, item, version, by: "Test", why: "Check the list", data: {} });
+    }
+    for (const [job, version] of [[a, "v1"], [b, "v2"]] as const) {
+      const full = `${customer} ${job}`;
+      assert.deepEqual(await has(customer, job, item), [version]);
+      const command = await run(["history", full]);
+      assert.deepEqual((command.json.entries as { version: string }[]).map((e) => e.version), [version]);
+      const answer = await callTool("ivaldi_history", { job: full });
+      assert.deepEqual(answer.structuredContent?.entries, command.json.entries);
+    }
+  }
+});
+
+const table = (job: string, version = "v1", L = 48) => ({
+  schema: SCHEMA, customer: "QA", job, item: "Shelf", version, qty: 1, template: "table.leg@1", params: { kind: "coffee", L }, overrides: [],
+});
+const who = { by: "Test", why: "Check restored versions" };
+
+test("E22: an old backup beside a newer record leaves both versions taken, even without the designs", async () => {
+  const { recordDesign, journalFile, history, verify } = await import("../src/journal.ts");
+  const { run } = await import("@gerarden-cad/cli");
+  const job = "QA 机", old = path.join(data, "old"), v1 = table("机");
+  recordDesign(v1, who, old);
+  recordDesign(table("机", "v2", 50), who);
+  assert.deepEqual(await has("QA", "机", "Shelf"), ["v2"]);
+  const first = path.join(data, "journal", "QA _.jsonl");
+  fs.copyFileSync(journalFile(job, old), first, fs.constants.COPYFILE_EXCL);
+  assert.deepEqual(await has("QA", "机", "Shelf"), ["v1", "v2"]);
+  const source = path.join(data, "Shelf v1.json");
+  fs.writeFileSync(source, JSON.stringify(v1));
+  const made = await run(["set", source, "L=52", "--by", who.by, "--why", who.why]);
+  assert.equal(made.json.version, "v3", made.text);
+  assert.equal(journalFile(job), first);
+  assert.deepEqual(history(job).filter(e => e.kind === "design").map(e => e.version), ["v1", "v2", "v3"]);
+  assert.ok(verify(job).ok);
+  recordDesign(table("机", "v2", 54), who, path.join(data, "other"));
+  fs.copyFileSync(journalFile(job, path.join(data, "other")), path.join(data, "journal", "Other copy.jsonl"));
+  const both = await run(["history", job]);
+  assert.equal((both.json.entries as {version: string}[]).filter(e => e.version === "v2").length, 2);
+  assert.match(both.text, /Shelf v2.*different designs/i);
+  assert.ok(verify(job).ok, "both independent chains are still intact");
+});
+
+test("E37: capitals keep one job with and without design files, but an accent starts another", async () => {
+  const { recordDesign } = await import("../src/journal.ts");
+  const { run } = await import("@gerarden-cad/cli");
+  const { callTool } = await import("@gerarden-cad/mcp");
+  recordDesign(table("Beds"), who);
+  const lower = table("beds");
+  for (const present of [false, true]) {
+    if (present) {
+      const folder = path.join(data, "designs", "QA", "Beds");
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, "Shelf v1.json"), JSON.stringify(table("Beds")));
+    }
+    assert.deepEqual(await has("qa", "beds", "Shelf"), ["v1"]);
+    assert.equal((await save({ from: lower, params: { L: 50 }, first: true, ...who })).status, 400);
+    const reply = await callTool("ivaldi_new", { template: lower.template, customer: "QA", job: lower.job, item: lower.item, params: lower.params, ...who });
+    assert.match(String(reply.structuredContent?.refusal), /already/);
+  }
+  assert.equal((await save({ from: table("Béds"), params: { L: 50 }, first: true, ...who })).status, 200);
+  const reply = await callTool("ivaldi_history", { job: "QA beds" });
+  assert.deepEqual((reply.structuredContent?.entries as {job: string}[]).map(e => e.job), ["QA Beds"]);
+  const source = path.join(data, "Beds v1.json");
+  fs.writeFileSync(source, JSON.stringify(table("Beds")));
+  const result = await run(["set", source, "L=53", "--by", who.by, "--why", who.why]);
+  assert.equal(result.json.version, "v2", result.text);
+  assert.deepEqual(await has("QA", "beds", "Shelf"), ["v1", "v2"]);
+});
