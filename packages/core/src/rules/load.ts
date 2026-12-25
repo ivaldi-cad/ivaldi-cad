@@ -112,7 +112,17 @@ function named(path: Path, root: Obj): string {
   return path.join(".");
 }
 
+const texts = new WeakMap<RuleSet, string>();
+/** The text a set was read from, so a thread or another program can be given the same set and read it again (step 2.37). The sources are not in it. */
+export const ruleText = (set: RuleSet): string => texts.get(set)!;
+
 export function loadRuleSet(json: unknown, sources?: unknown): RuleSet {
+  const set = read(json, sources);
+  texts.set(set, JSON.stringify(json));
+  return set;
+}
+
+function read(json: unknown, sources: unknown): RuleSet {
   // (1) Not an object.
   if (!isObj(json)) throw new Refusal("Rule set: this is not a rule set; a set is a parsed JSON object (read the file and parse it first).");
   const set = json;

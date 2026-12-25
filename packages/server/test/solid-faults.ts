@@ -22,3 +22,6 @@ registerHooks({
 });
 /** Both really are wrapped: a fault nobody meets would make a test pass for nothing. */
 export const inPlace = (): boolean => wrapped.size === 2;
+// A fault is made in this program only, so while one is set the modeller works here and not on the server's thread (step 2.37).
+const { MODELLER } = await import("../src/modeller.ts");
+MODELLER.here = () => !!(fault.replay || fault.checks);
