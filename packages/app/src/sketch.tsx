@@ -8,92 +8,19 @@
 // come and go with its tab and nothing is lost; the app asks before anything unfinished is dropped. So are the words
 // saying which face the plate was put on, and why a face was refused (D1 review R6, 13 Dec 2026).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { plateOnFace, runsInto, type Solid } from "@gerarden-cad/geom";
-import { boltCircle, checkDrawn, drawnOutline, type Drawn, type DrawnCorner, type DrawnNotch, type PlateEdge, holeGrid, holeRow, type DrawnPlate, type SketchPlane } from "@gerarden-cad/core/drawn";
-import { faceWords, type PickedFace } from "@gerarden-cad/core/sketch-face";
-import { FINISH_WORDS, type Grain, type Finish } from "@gerarden-cad/core/part";
-import { Refusal } from "@gerarden-cad/core/design";
+import { boltCircle, drawnOutline, type Drawn, type DrawnNotch, type PlateEdge, holeGrid, holeRow, type DrawnPlate } from "@gerarden-cad/core/drawn";
+import { FINISH_WORDS, type Finish } from "@gerarden-cad/core/part";
 import { segPoints } from "@gerarden-cad/core/outlines";
 import { fraction } from "@gerarden-cad/core/units";
-import { STOCK } from "@gerarden-cad/core/stock";
 import { SaveBar, type SaveAnswer, type SaveFor, type SaveForm, type SetSaveForm } from "./params.tsx";
 import { drawnInches, drop, HELD, howToFix, readTyped, refusals, SAVING, sizeBox, sizedStep, type Boxes, type Ed, type ResolveDrawing, type Update } from "./boxes.tsx";
+import { biteWords, bitesInto, boxName, boxValue, cornerAfter, ENDS, GRAIN_ASK, GRAIN_WORDS, hidesRed, isChamfered, isWood as woodStock, keepPlace, moveRows, PLANES, plateProblem, prune, putOnFace, SAY, SHAPES, sheets, sitsOn, withBox, withCorners, withEnds, withGrain, withOutline, withStock, withToward, woods, type Pattern, type PickedOn, type PlateEd } from "./plate.ts";
 
 export { inches } from "./boxes.tsx";
-
-/** The sheets and plates a plate can be cut from, as the stock list names them. */
-const SHEETS = [...STOCK.values()].filter((s) => s.kind === "sheet").map((s) => ({ id: s.id, label: s.label }));
-/** The woods a panel can be cut from (END-RESULT B6): each wood's 3/4 panel and butcher block. */
-const WOODS = [...STOCK.values()].filter((s) => s.kind === "wood").map((s) => ({ id: s.id, label: s.label }));
-const GRAIN_WORDS: [Grain, string][] = [["lengthwise", "lengthwise (along the width)"], ["vertical", "vertical (along the height)"], ["chevron", "chevron"], ["diagonal", "diagonal"]];
-const PLANES: [SketchPlane, string, string][] = [
-  ["front", "Front", "Seen from the front: across is X, up is Z; the thickness goes back"],
-  ["top", "Top", "Seen from above: across is X, up the screen is Y; the thickness goes down"],
-  ["side", "Side", "Seen from the right: across is Y, up is Z; the thickness goes left"],
-];
+// What a plate is, takes and refuses is in plate.ts, which the new screen reads too (step S4).
+export { newPlate, PATTERN, type PickedOn, type PlateEd } from "./plate.ts";
 
 const fr = (x: number) => fraction(x);
-
-/**
- * A face picked in the 3D view for the plate (WORKLIST D1), with the name of its part, to say where the plate sits, and the
- * part itself, to put the plate where it touches it (D1 review R2).
- */
-export type PickedOn = PickedFace & { name: string; part?: Solid | undefined };
-
-/** A new plate beside the piece (so it runs into nothing), 4 x 4 of 11 ga with a 1/4 corner. */
-export function newPlate(n: number, right: number): DrawnPlate {
-  return { kind: "plate", name: `Plate ${n}`, stock: "sheet 11ga", plane: "front", at: [Math.ceil(right) + 6, 0, 0], w: 4, h: 4, r: 0.25, holes: [], slots: [] };
-}
-
-/** A hole pattern from hole 1 (END-RESULT B8): a row across or up, a grid, or a bolt circle round hole 1's centre. */
-export interface Pattern { kind: "across" | "up" | "grid" | "circle"; n: number; m: number; s: number; t: number; dia: number }
-export const PATTERN: Pattern = { kind: "across", n: 4, m: 2, s: 1, t: 1, dia: 2 };
-/**
- * Where a face put the plate (WORKLIST D1): its words, and the plane, corner and thickness it gave, to say while it is still
- * there; and the part it is on, by name and as built, to say when the plate as sized runs into it (D1 review R5).
- */
-export interface PutOn { words: string; plane: SketchPlane; at: [number, number, number]; toward: boolean; name: string; part?: Solid | undefined }
-/**
- * The plate being drawn, with the pattern being set up for it, the face it was put on and why the last face picked was
- * refused (D1 review R6: kept here, not in the panel, so a trip to another tab keeps them; a new editor starts without).
- */
-export type PlateEd = Ed<DrawnPlate> & { pat: Pattern; onFace?: PutOn; faceBad?: string };
-
-const midpoint = (a: DrawnCorner, b: DrawnCorner): DrawnCorner => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-
-/**
- * The boxes a plate's editor shows, by key. A refusal or text for a box no longer shown (a hole taken out, a shape turned
- * back to a rectangle, a pattern of another kind) goes with it, so it can never hold the part.
- */
-function shownKeys(p: DrawnPlate, pat: Pattern): (k: string) => boolean {
-  const wood = STOCK.get(p.stock)?.kind === "wood", holes = (p.holes ?? []).length;
-  const n = (re: RegExp, count: number) => (k: string) => { const m = k.match(re); return !!m && Number(m[1]) < count; };
-  const fixed = new Set(["at0", "at1", "at2", ...(p.shape ? [] : ["w", "h", ...(wood ? [] : [(p.chamfer ?? 0) > 0 ? "c" : "r"])]),
-    ...(holes ? (pat.kind === "circle" ? ["pdia"] : pat.kind === "grid" ? ["ps", "pt"] : ["ps"]) : [])]);
-  const rows = [n(/^h[xyd](\d+)$/, holes), n(/^s[xywh](\d+)$/, (p.slots ?? []).length), n(/^n[awd](\d+)$/, p.shape ? 0 : (p.notches ?? []).length), n(/^c[xyr](\d+)$/, (p.shape ?? []).length)];
-  return (k) => fixed.has(k) || rows.some((r) => r(k));
-}
-/** The editor with only the boxes it shows; a change to the plate or the pattern also drops a pattern's refusal. */
-const prune = (e: PlateEd, family?: RegExp): PlateEd => { const keep = shownKeys(e.item, e.pat); return drop(e, (k) => k === "pattern" || !keep(k) || !!family?.test(k)); };
-
-/**
- * The plate on a face picked (WORKLIST D1): flat on it, its thickness out of the part and its corner on the face's (or where
- * the face was clicked, when a plate on the face's corner would not touch the part: geom plateOnFace), the corner boxes'
- * text and refusals gone with the corner they were for; or, for a face that is refused, the plate as it was and why.
- */
-export function putOnFace(e: PlateEd, f: PickedOn, sized = e.item): PlateEd {
-  const { onFace: _o, faceBad: _b, ...was } = e;
-  let o: ReturnType<typeof plateOnFace>;
-  try { o = plateOnFace(f, sized, f.part, f.name); } catch (err) {
-    if (!(err instanceof Refusal)) throw err;
-    return { ...was, faceBad: err.message };
-  }
-  const typed = { ...e.typed }, bad = { ...e.bad };
-  for (const k of ["at0", "at1", "at2"]) { delete typed[k]; delete bad[k]; }
-  const { toward: _, ...rest } = e.item;
-  return prune({ ...was, typed, bad, item: { ...rest, plane: o.plane, at: o.at, ...(o.toward ? { toward: true } : {}) },
-    onFace: { words: faceWords(o.side, f.name, o.corner), plane: o.plane, at: o.at, toward: o.toward, name: f.name, part: f.part } });
-}
 
 export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew, onOpen, onTakeOut, onCancel, onCommit, refused, elsewhere, onUndo, onSave, saving, saveFor, first, form, setForm, drawHeld, facing = false, pickFace }: {
   /** The plates as they are now (saved, with any unsaved change). */
@@ -129,20 +56,11 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
     const current = sizedStep(e.item, resolveDrawing);
     return current ? putOnFace(e, f, current) : e;
   });
-  const problem = useMemo(() => {
-    if (!plate) return "";
-    // Use the plate's commit position so later steps can still validate against it.
-    const at = original ? drawn.indexOf(original) : -1;
-    const next = [...drawn];
-    if (at < 0) next.push(plate);
-    else next[at] = plate;
-    try { checkDrawn(resolveDrawing(next)); return ""; } catch (e) { return (e as Error).message; }
-  }, [plate, original, drawn, resolveDrawing]);
-  // The plate still on the face it was put on, and whether, as sized now, it runs into that part (D1 review R5). It is
-  // never resized to fit: that would be choosing its size for the person.
+  const problem = useMemo(() => (plate ? plateProblem(plate, original!, drawn, resolveDrawing) : ""), [plate, original, drawn, resolveDrawing]);
+  // The plate still on the face it was put on, and whether, as sized now, it runs into that part (D1 review R5).
   const faced = ed?.onFace;
-  const sits = !!faced && !!sized && sized.plane === faced.plane && sized.at.every((x, k) => x === faced.at[k]) && (sized.toward === true) === faced.toward;
-  const into = useMemo(() => sits && !!sized && !!faced?.part && runsInto(sized, faced.part), [sits, sized, faced]);
+  const sits = !!ed && sitsOn(ed, sized);
+  const into = useMemo(() => !!ed && bitesInto(ed, sized), [sits, sized, faced]);
   const changes = JSON.stringify(plates) === JSON.stringify(saved) ? 0 : 1;
 
   if (!ed || !plate) {
@@ -155,7 +73,7 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
             const shown = sizedStep(p, resolveDrawing) ?? p;
             return <tr>
               <td>{p.name}{!saved.some((s) => JSON.stringify(s) === JSON.stringify(p)) && <span class="unsaved"> (not saved)</span>}</td>
-              <td>{drawnInches(shown.w)} x {drawnInches(shown.h)}, {SHEETS.find((s) => s.id === p.stock)?.label ?? p.stock}</td>
+              <td>{drawnInches(shown.w)} x {drawnInches(shown.h)}, {sheets().find((s) => s.id === p.stock)?.label ?? p.stock}</td>
               <td class="acts"><button onClick={() => onOpen(p)}>Edit</button>
                 <button disabled={saving} onClick={() => onTakeOut(p)}>Take out</button></td>
             </tr>;
@@ -175,6 +93,8 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
       resolveDrawing([next]); // Check the names now, keep the formula in the design.
       put(next);
     } : undefined);
+  /** A box of the plate itself, not of its cut-outs (plate.ts). */
+  const own = (key: string) => box(key, boxValue(plate, key), (x) => put(withBox(plate, key, x, resolveDrawing)), boxName(key));
   const pat = ed.pat;
   const badCount = (n: number) => !Number.isInteger(n) || n < 1;
   const setPat = (p: Pattern) => setEd((e) => {
@@ -185,20 +105,14 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
   });
   const said = refusals(ed);
   const holes = plate.holes ?? [], slots = plate.slots ?? [], notches = plate.notches ?? [];
-  const isWood = STOCK.get(plate.stock)?.kind === "wood";
+  const isWood = woodStock(plate.stock);
   // A plate drawn corner by corner (END-RESULT B9): its width and height are how far its corners reach.
   const corners = plate.shape;
-  const putCorners = (shape: DrawnCorner[], family?: RegExp) => {
-    const next = { ...plate, shape };
-    const points = sizedStep(next, resolveDrawing)?.shape;
-    if (points) {
-      if (typeof next.w === "number") next.w = Math.max(...points.map((p) => p.x));
-      if (typeof next.h === "number") next.h = Math.max(...points.map((p) => p.y));
-    }
-    put(next, family);
-  };
-  const chamfered = sized ? (sized.chamfer ?? 0) > 0 : !!plate.chamfer;
-  const ok = !problem && said.length === 0;
+  const chamfered = isChamfered(plate);
+  const ok = !problem && !ed.faceBad && said.length === 0;
+  /** A row put in or taken out, and a choice that waits while it would take a red box away (plate.ts). */
+  const move = (p: DrawnPlate, what: Parameters<typeof moveRows>[2], i: number, by: 1 | -1) => setEd((e) => moveRows(e, p, what, i, by));
+  const holds = (next: DrawnPlate) => (hidesRed(ed, next) ? { disabled: true, title: SAY.red } : {});
   return (
     <div class="sketch">
       <div class="sketch-head">
@@ -206,75 +120,56 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
         <span class="planes" role="group" aria-label="Sketch plane">
           {PLANES.map(([k, label, about]) => <button class={plate.plane === k ? "on" : ""} aria-pressed={plate.plane === k} title={about} onClick={() => put({ ...plate, plane: k })}>{label}</button>)}
         </span>
-        {pickFace && <button class={facing ? "on" : ""} disabled={!sized && !facing} aria-pressed={facing} title="Click a face of a part in the 3D view: the plate goes on it, flat, its corner on the face's corner (Escape stops)"
-          onClick={() => { setEd(({ faceBad: _, ...e }) => e); pickFace(facing ? null : picked); }}>Pick a face</button>}
+        {pickFace && <button class={facing ? "on" : ""} disabled={!sized && !facing} aria-pressed={facing} title={SAY.pickLine}
+          onClick={() => pickFace(facing ? null : picked)}>{SAY.pick}</button>}
       </div>
-      {facing && <p class="hint picking" data-picking role="status">Click a face of a part in the 3D view; Escape stops.</p>}
+      {facing && <p class="hint picking" data-picking role="status">{SAY.picking}</p>}
       {sits && <p class="on-face" data-on-face role="status">{faced!.words}</p>}
-      {into && sized && <p class="warn" data-runs-into role="alert">As drawn, {fr(sized.w)} x {fr(sized.h)}, it runs into {faced!.name}: the plate is bigger than the face it sits on. Make it smaller or pick another face.</p>}
-      {ed.faceBad && <p class="refusal" role="alert">{ed.faceBad}</p>}
+      {into && sized && <p class="warn" data-runs-into role="alert">{biteWords(sized, faced!.name)}</p>}
+      {ed.faceBad && <><p class="refusal" role="alert">{ed.faceBad}</p><button title={SAY.stayLine} onClick={() => setEd(keepPlace)}>{SAY.stay}</button></>}
       {sized && <SketchView plate={sized} />}
       {said.map((t) => <p class="refusal" role="alert">{t}</p>)}
       {problem && <p class="refusal" role="alert">{howToFix(problem)}</p>}
       <table class="props"><tbody>
         <tr><th><label for="plate-name">Name</label></th><td><input id="plate-name" aria-label="Name" value={plate.name} onInput={(e) => put({ ...plate, name: (e.target as HTMLInputElement).value })} /></td></tr>
-        <tr><th>Material</th><td><select aria-label="Material" value={plate.stock} onChange={(e) => {
-          const stock = (e.target as HTMLSelectElement).value, { grain: _g, chamfer: _c, ...rest } = plate;
-          // To wood: a plain rectangle (round corners, a shape and notches go, as the wood list has none of them: QA CODE-04;
-          // holes stay, refused until taken out), its grain asked. To steel: the grain goes.
-          if (STOCK.get(stock)?.kind === "wood") {
-            const { shape: _s, notches: _n, ...plain } = rest;
-            put({ ...plain, stock, r: 0, ...((plate.finish ?? "raw") === "raw" ? { finish: "stain per job" as Finish } : {}) });
-          } else put({ ...rest, stock, ...(plate.chamfer ? { chamfer: plate.chamfer } : {}), ...(plate.finish === "stain per job" ? { finish: "raw" as Finish } : {}) });
-        }}>
-          <optgroup label="Steel">{SHEETS.map((s) => <option value={s.id}>{s.label}</option>)}</optgroup>
-          <optgroup label="Wood">{WOODS.map((s) => <option value={s.id}>{s.label}</option>)}</optgroup></select></td></tr>
-        {isWood && <tr><th>Grain</th><td><select aria-label="Grain" value={plate.grain ?? ""} onChange={(e) => { const g = (e.target as HTMLSelectElement).value as Grain | ""; const { grain: _g, ...rest } = plate; put(g ? { ...rest, grain: g } : rest); }}>
-          <option value="">which way does it run?</option>
+        <tr><th>Material</th><td><select aria-label="Material" value={plate.stock} onChange={(e) => put(withStock(plate, (e.target as HTMLSelectElement).value))}>
+          <optgroup label="Steel">{sheets().map((s) => <option value={s.id}>{s.label}</option>)}</optgroup>
+          <optgroup label="Wood" {...holds(withStock(plate, woods()[0]!.id))}>{woods().map((s) => <option value={s.id}>{s.label}</option>)}</optgroup></select></td></tr>
+        {isWood && <tr><th>Grain</th><td><select aria-label="Grain" value={plate.grain ?? ""} onChange={(e) => put(withGrain(plate, (e.target as HTMLSelectElement).value))}>
+          <option value="">{GRAIN_ASK}</option>
           {GRAIN_WORDS.map(([k, w]) => <option value={k}>{w}</option>)}</select></td></tr>}
         <tr><th>Finish</th><td><select aria-label="Finish" value={plate.finish ?? "raw"} onChange={(e) => put({ ...plate, finish: (e.target as HTMLSelectElement).value as Finish })}>
           {Object.entries(FINISH_WORDS).map(([k, w]) => <option value={k}>{w}</option>)}</select></td></tr>
-        {!isWood && <tr><th>Shape</th><td><select aria-label="Shape" value={plate.shape ? "corners" : "rectangle"} onChange={(e) => {
-          const { shape: _s, chamfer: _c, notches: _n, ...rest } = plate;
-          if ((e.target as HTMLSelectElement).value === "corners") {
-            // From the rectangle as it is: its four corners, each rounded as its corners were.
-            const r = plate.r ?? 0, at = (x: number, y: number) => (typeof r === "string" || r > 0 ? { x, y, r } : { x, y });
-            put({ ...rest, r: 0, shape: [at(0, 0), at(plate.w, 0), at(plate.w, plate.h), at(0, plate.h)] });
-          } else put({ ...rest, r: plate.shape?.[0]?.r ?? 0 });
-        }}><option value="rectangle">a rectangle</option><option value="corners">corner by corner</option></select></td></tr>}
+        {!isWood && <tr><th>Shape</th><td><select aria-label="Shape" {...holds(withOutline(plate, plate.shape ? "rectangle" : "corners"))} value={plate.shape ? "corners" : "rectangle"} onChange={(e) => put(withOutline(plate, (e.target as HTMLSelectElement).value as keyof typeof SHAPES))}>{Object.entries(SHAPES).map(([k, w]) => <option value={k}>{w}</option>)}</select></td></tr>}
         {plate.shape
-          ? <tr><th>Size</th><td class="row"><span data-size>{drawnInches(sized?.w ?? plate.w)} x {drawnInches(sized?.h ?? plate.h)}</span><span class="hint">as far as its corners reach</span></td></tr>
-          : <tr><th>Size</th><td class="row">{box("w", plate.w, (w) => put({ ...plate, w }), "Width")}<span>x</span>{box("h", plate.h, (h) => put({ ...plate, h }), "Height")}
+          ? <tr><th>Size</th><td class="row"><span data-size>{drawnInches(sized?.w ?? plate.w)} x {drawnInches(sized?.h ?? plate.h)}</span><span class="hint">{SAY.reach}</span></td></tr>
+          : <tr><th>Size</th><td class="row">{own("w")}<span>x</span>{own("h")}
           {!isWood && <><span>corners</span>
-          <select aria-label="Corners" value={chamfered ? "chamfer" : "round"} onChange={(e) => {
-            const { chamfer: _c, ...rest } = plate;
-            put((e.target as HTMLSelectElement).value === "chamfer" ? { ...rest, r: 0, chamfer: typeof plate.r === "string" ? plate.r : Math.max(plate.r ?? 0, 0.25) } : { ...rest, r: plate.chamfer ?? plate.r ?? 0 });
-          }}><option value="round">round</option><option value="chamfer">chamfered</option></select>
-          {chamfered ? box("c", plate.chamfer!, (chamfer) => put({ ...plate, chamfer }), "Chamfer") : box("r", plate.r ?? 0, (r) => put({ ...plate, r }), "Corner radius")}</>}</td></tr>}
+          <select aria-label="Corners" {...holds(withEnds(plate, chamfered ? "round" : "chamfer"))} value={chamfered ? "chamfer" : "round"} onChange={(e) => put(withEnds(plate, (e.target as HTMLSelectElement).value as keyof typeof ENDS))}>{Object.entries(ENDS).map(([k, w]) => <option value={k}>{w}</option>)}</select>
+          {own(chamfered ? "c" : "r")}</>}</td></tr>}
         <tr><th>Thickness</th><td><label class="check"><input type="checkbox" aria-label="Thickness toward you" checked={plate.toward === true}
-          onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const { toward: _, ...rest } = plate; put(on ? { ...rest, toward: true } : rest); }} />
-          toward you (the plate sits on the face it is drawn against)</label></td></tr>
-        <tr><th title="Where the plate's lower-left corner sits, on the face you see">Corner at</th><td class="row">
-          {(["X", "Y", "Z"] as const).map((a, k) => <>{<span>{a}</span>}{box(`at${k}`, plate.at[k]!, (x) => { const at = [...plate.at] as [number, number, number]; at[k] = x; put({ ...plate, at }); }, `Corner ${a}`)}</>)}
+          onChange={(e) => put(withToward(plate, (e.target as HTMLInputElement).checked))} />
+          {SAY.toward}</label></td></tr>
+        <tr><th title={SAY.corner}>Corner at</th><td class="row">
+          {(["X", "Y", "Z"] as const).map((a, k) => <>{<span>{a}</span>}{own(`at${k}`)}</>)}
         </td></tr>
       </tbody></table>
 
       <div class="cutouts">
         {corners && <>
-          <div class="cut-head"><b>Corners</b><span class="hint">in order round the plate, from its lower-left corner; a radius rounds a corner</span>
-            <button disabled={!sized} onClick={() => { const points = sized?.shape; if (points) putCorners([...corners, midpoint(points.at(-1)!, points[0]!)]); }}>Add a corner</button>
+          <div class="cut-head"><b>Corners</b><span class="hint">{SAY.corners}</span>
+            <button disabled={!sized} onClick={() => { if (sized?.shape) put(cornerAfter(plate, corners.length - 1, sized, resolveDrawing)); }}>Add a corner</button>
           </div>
-          {corners.map((o, i) => {
-            const set = (c: Partial<DrawnCorner>) => putCorners(corners.map((p, k) => { if (k !== i) return p; const n = { ...p, ...c }; if (!n.r) delete n.r; return n; }));
+          {corners.map((_, i) => {
             return (
               <div class="cut-row" data-corner={i + 1}>
-                <span class="n">{i + 1}</span><span>x</span>{box(`cx${i}`, o.x, (x) => set({ x }), `Corner ${i + 1} x`)}
-                <span>y</span>{box(`cy${i}`, o.y, (y) => set({ y }), `Corner ${i + 1} y`)}
-                <span>radius</span>{box(`cr${i}`, o.r ?? 0, (r) => set({ r }), `Corner ${i + 1} radius`)}
-                <button aria-label={`Add a corner after ${i + 1}`} title="A new corner halfway to the next one" disabled={!sized}
-                  onClick={() => { const points = sized?.shape; if (points) putCorners([...corners.slice(0, i + 1), midpoint(points[i]!, points[(i + 1) % points.length]!), ...corners.slice(i + 1)], /^c[xyr]\d+$/); }}>+</button>
-                <button aria-label={`Take out corner ${i + 1}`} disabled={corners.length <= 3} title={corners.length <= 3 ? "A plate needs at least 3 corners" : undefined}
-                  onClick={() => putCorners(corners.filter((_, k) => k !== i), /^c[xyr]\d+$/)}>x</button>
+                <span class="n">{i + 1}</span><span>x</span>{own(`cx${i}`)}
+                <span>y</span>{own(`cy${i}`)}
+                <span>radius</span>{own(`cr${i}`)}
+                <button aria-label={`Add a corner after ${i + 1}`} title={SAY.after} disabled={!sized}
+                  onClick={() => { if (sized?.shape) move(cornerAfter(plate, i, sized, resolveDrawing), "corner", i, 1); }}>+</button>
+                <button aria-label={`Take out corner ${i + 1}`} disabled={corners.length <= 3} title={corners.length <= 3 ? SAY.three : undefined}
+                  onClick={() => move(withCorners(plate, corners.filter((_, k) => k !== i), resolveDrawing), "corner", i, -1)}>x</button>
               </div>);
           })}
         </>}
@@ -316,7 +211,7 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
             <span class="n">{i + 1}</span><span>x</span>{box(`hx${i}`, o.x, (x) => put({ ...plate, holes: holes.map((h, k) => k === i ? { ...h, x } : h) }), `Hole ${i + 1} x`)}
             <span>y</span>{box(`hy${i}`, o.y, (y) => put({ ...plate, holes: holes.map((h, k) => k === i ? { ...h, y } : h) }), `Hole ${i + 1} y`)}
             <span>size</span>{box(`hd${i}`, o.d, (d) => put({ ...plate, holes: holes.map((h, k) => k === i ? { ...h, d } : h) }), `Hole ${i + 1} size`)}
-            <button aria-label={`Take out hole ${i + 1}`} onClick={() => put({ ...plate, holes: holes.filter((_, k) => k !== i) }, /^h[xyd]\d+$/)}>x</button>
+            <button aria-label={`Take out hole ${i + 1}`} onClick={() => move({ ...plate, holes: holes.filter((_, k) => k !== i) }, "hole", i, -1)}>x</button>
           </div>))}
         <div class="cut-head"><b>Slots</b><span class="hint">by their centre; round ends</span>
           <button disabled={!sized} onClick={() => { if (sized) put({ ...plate, slots: [...slots, { x: sized.w / 2, y: sized.h / 2, w: 1.5, h: 0.375, r: 0.1875 }] }); }}>Add a slot</button>
@@ -336,7 +231,7 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
               <span>y</span>{box(`sy${i}`, o.y, (y) => set({ y }), `Slot ${i + 1} y`)}
               <span>long</span>{box(`sw${i}`, o.w, (w) => set({ w }), `Slot ${i + 1} length`)}
               <span>wide</span>{box(`sh${i}`, o.h, (h) => set({ h }), `Slot ${i + 1} width`)}
-              <button aria-label={`Take out slot ${i + 1}`} onClick={() => put({ ...plate, slots: slots.filter((_, k) => k !== i) }, /^s[xywh]\d+$/)}>x</button>
+              <button aria-label={`Take out slot ${i + 1}`} onClick={() => move({ ...plate, slots: slots.filter((_, k) => k !== i) }, "slot", i, -1)}>x</button>
             </div>);
         })}
         {!corners && <><div class="cut-head"><b>Notches</b><span class="hint">square, into an edge; placed by their middle from the lower-left corner</span>
@@ -352,15 +247,15 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
               <span>at</span>{box(`na${i}`, o.at, (at) => set({ at }), `Notch ${i + 1} at`)}
               <span>wide</span>{box(`nw${i}`, o.w, (w) => set({ w }), `Notch ${i + 1} width`)}
               <span>deep</span>{box(`nd${i}`, o.depth, (depth) => set({ depth }), `Notch ${i + 1} depth`)}
-              <button aria-label={`Take out notch ${i + 1}`} onClick={() => { const { notches: _n, ...rest } = plate; const left = notches.filter((_, k) => k !== i); put(left.length ? { ...rest, notches: left } : rest, /^n[awd]\d+$/); }}>x</button>
+              <button aria-label={`Take out notch ${i + 1}`} onClick={() => { const { notches: _n, ...rest } = plate; const left = notches.filter((_, k) => k !== i); move(left.length ? { ...rest, notches: left } : rest, "notch", i, -1); }}>x</button>
             </div>);
         })}</>}
       </div>
 
       <div class="savebar">
         <button onClick={onCancel}>Cancel</button>
-        <span class="count">{saving ? SAVING : ok ? "Ready" : said.length ? "Fix the size in red first" : "Fix the problem above first"}</span>
-        <button class="primary" disabled={!ok || saving} onPointerDown={readTyped} onClick={onCommit}>{isNew ? "Make it a part" : "Update the part"}</button>
+        <span class="count">{saving ? SAVING : ok ? "Ready" : said.length ? "Fix the size in red first" : ed.faceBad ? "Pick another face, or keep where it was" : "Fix the problem above first"}</span>
+        <button class="primary" disabled={!ok || saving} onPointerDown={readTyped} onClick={onCommit}>{isNew ? SAY.make : SAY.update}</button>
       </div>
     </div>
   );

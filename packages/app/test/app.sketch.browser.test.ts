@@ -303,6 +303,12 @@ test("a walnut panel: wood offered with the steel, the grain asked before it is 
   await p.getByLabel("Grain").selectOption("lengthwise");
   assert.equal(await p.locator(".sketch .refusal").count(), 0);
   assert.match((await p.locator("[data-grain]").textContent())!, /grain lengthwise/);
+  // A side past 1000 in is refused as it is typed, on wood too (step 2.46g, E40).
+  await type(p, "Width", "100000");
+  await p.locator(".sketch .refusal").getByText(/its width is 100000 in; it must be at most 1000 in/).waitFor();
+  assert.ok(await p.getByRole("button", { name: "Make it a part" }).isDisabled());
+  await type(p, "Width", "24");
+  assert.equal(await p.locator(".sketch .refusal").count(), 0);
   // A hole is refused on wood for now: the wood shop cuts it.
   await p.getByRole("button", { name: "Add a hole" }).click();
   await p.locator(".sketch .refusal").getByText(/a wood panel is drawn as a plain rectangle for now/).waitFor();
@@ -310,6 +316,42 @@ test("a walnut panel: wood offered with the steel, the grain asked before it is 
   await p.getByRole("button", { name: "Make it a part" }).click();
   await p.waitForFunction((n) => document.querySelector(".meta")?.textContent?.startsWith(`${n + 1} parts`), before);
   await p.locator(".timeline .step.drawn").getByText("Plate: Shelf Back").waitFor();
+  assert.deepEqual(errors, []);
+  await p.close();
+});
+
+// Step 2.46g, E40: a design saved with two panels past 1000 in, before there was a limit, is worked on like any other.
+test("two old panels 1200 in long: one is put right, and a plate, a member and a frame are drawn, with the other left as it is", async () => {
+  const p = await open(), f = path.join(data, "Two Panels.json");
+  const old = (name: string, z: number) => ({ kind: "plate", name, stock: "walnut 3/4", grain: "lengthwise", plane: "top", at: [0, 0, z], w: 1200, h: 20 });
+  fs.writeFileSync(f, JSON.stringify({ schema: SCHEMA, customer: "Test", job: "Far", item: "Two Panels", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [old("Panel 1", 0), old("Panel 2", 10)] }));
+  await p.locator("input[type=file]").setInputFiles(f);
+  const count = (n: number) => p.waitForFunction((n) => document.querySelector(".meta")?.textContent?.startsWith(`${n} parts`), n);
+  await count(2);
+  const said = p.locator(".sketch .refusal");
+  await p.locator(".timeline .step.drawn").getByText("Plate: Panel 1").click();
+  await type(p, "Width", "1200.5");
+  await said.getByText('"Panel 1": its width is 1200.5 in; it must be at most 1000 in, the farthest anything here may be.').waitFor();
+  assert.ok(await p.getByRole("button", { name: "Update the part" }).isDisabled());
+  await type(p, "Width", "48");
+  assert.equal(await said.count(), 0);
+  await p.getByRole("button", { name: "Update the part" }).click();
+  await p.locator("[data-draw-plate]").click();
+  await type(p, "Name", "Shelf");
+  await type(p, "Corner X", "0"); // a new part starts to the right of the others, which here is past 1000 in from the origin
+  await type(p, "Width", "24");
+  await type(p, "Height", "12");
+  await p.getByRole("button", { name: "Make it a part" }).click();
+  await count(3);
+  await p.locator("[data-draw-member]").click();
+  await type(p, "Name", "Rail");
+  for (const [k, v] of [["From X", "0"], ["To X", "24"]]) await type(p, k!, v!);
+  await p.getByRole("button", { name: "Make it a part" }).click();
+  await count(4);
+  await p.locator("[data-draw-frame]").click();
+  await type(p, "Frame corner X", "0");
+  await p.getByRole("group", { name: "Frame from a rectangle" }).getByRole("button", { name: "Make the frame" }).click();
+  await count(8);
   assert.deepEqual(errors, []);
   await p.close();
 });

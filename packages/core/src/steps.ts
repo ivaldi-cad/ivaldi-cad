@@ -1,6 +1,6 @@
 // WORKLIST D5/D6 plan 2 (docs/superpowers/specs/2026-12-13-sizes-timeline-design.md, section 5): what each step of the
 // drawn list came to, so the timeline is drawn from the build's own words, and where a step may be moved to.
-import { checkDrawn, type DrawnStep } from "./drawn.ts";
+import { checkDrawn, checkSides, type DrawnStep } from "./drawn.ts";
 import { checkDesign, Refusal, type Design } from "./design.ts";
 import { KeptRefusal } from "./refusal.ts";
 import { resolveSizes } from "./sizes.ts";
@@ -101,6 +101,13 @@ export function checkKept(input: unknown): Design {
   });
   checkDesign({ ...design, drawn: list.map((s, i) => (stuck(i) ? { ...s, off: true } : s)) }); // the names, the kinds and every other step
   return design;
+}
+
+/** What a save asks beside checkKept (step 2.46g): the sides of the plates, on or off, against the design it was opened from. */
+export function checkRange(old: Design, next: Design): void {
+  // One whose sizes cannot be worked out stays as typed: its name still counts, and nothing is measured against it.
+  const sized = (design: Design) => (design.drawn ?? []).map((s) => { try { return resolved(design, s); } catch (e) { if (e instanceof Refusal) return s; throw e; } });
+  checkSides(sized(old), sized(next));
 }
 
 /**

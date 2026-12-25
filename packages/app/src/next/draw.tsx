@@ -4,11 +4,13 @@
 // sketch.tsx and tool.tsx. It is a .tsx, as tools.tsx is, because it takes from
 // screen files, which only a browser or the build can load.
 import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnStep } from "@gerarden-cad/core/drawn";
-import { planeFrame, type SketchPlane } from "@gerarden-cad/core/drawn";
+import { isFromSketch, planeFrame, type SketchPlane } from "@gerarden-cad/core/drawn";
 import { Refusal } from "@gerarden-cad/core/design";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { sketchOnFace } from "@gerarden-cad/core/sketch-face";
 import { addLock, newSketch } from "@gerarden-cad/core/sketch-tools";
+import { sizedStep } from "../editing.ts";
+import { putOnFace, type PickedOn } from "../plate.ts";
 import { nextSketchName, solve } from "../sketcher.tsx";
 import { solidResult } from "../solids/solids.tsx";
 import type { Ctx } from "../state.tsx";
@@ -234,10 +236,26 @@ export function onFace(c: Ctx, s: Screen, f: FaceHit, shape: Shape | null): void
 }
 export const nameOf = (c: Ctx, id: string) => { const p = c.solids.find((x) => x.id === id); return p ? ("where" in p && p.role.startsWith("drawn.") ? p.where : p.name) : id; };
 /** The next click on a face goes to this tool. */
-function askFace(c: Ctx, then: (f: FaceHit) => void): void {
+export function askFace(c: Ctx, then: (f: FaceHit) => void): void {
   c.setMeasuring(false);
   c.faceThen.current = then as never;
   c.setFacing(true);
+}
+
+/** A new plate, or the one that is half drawn (step S4, its panel is in plate.tsx). A face that was just picked is where it goes. */
+export function startPlate(c: Ctx, s: Screen): void {
+  if (!c.base) return s.set({ page: "files" });
+  const face = s.face, half = !!c.plateEd;
+  finish(c, s); stop(c, s);
+  s.pick({}); s.say(null); c.setSelected(null);
+  c.openPlate(null);
+  if (face && !half) putPlate(c, face);
+}
+/** The plate being drawn goes on a face, or says why it cannot and stays where it was. */
+export function putPlate(c: Ctx, f: FaceHit): void {
+  const part = c.model?.parts.find((p) => p.id === f.id), on: PickedOn = { ...f, name: part?.name ?? nameOf(c, f.id), part: part && part.shape !== "item" ? part : undefined };
+  c.setFacing(false);
+  c.upPlate((e) => { const sized = sizedStep(e.item, c.resolveDrawing); return sized ? putOnFace(e, on, sized) : e; });
 }
 
 /** Leaves the sketch. One with nothing in it goes; the view turns back to the corner. */
@@ -326,6 +344,7 @@ export function edit(c: Ctx, s: Screen, name: string): void {
   if (d.off) return s.say(`${d.name} is turned off. Turn it on first.`);
   if (c.rolled !== undefined) c.setMarker(null);
   if (d.kind === "sketch") { s.asked.current++; s.good.current = null; c.setTab("part"); open(c, s, d, null, false); return; }
+  if (d.kind === "plate") { if (isFromSketch(d)) return edit(c, s, d.sketch); s.pick({}); c.setSelected(null); return c.openPlate(d); }
   const hole = oneHole(c, d);
   if (d.kind === "extrude" || hole) return reopen(c, s, d as Pull, hole?.k);
   s.go("old", oldStep(d.name));
