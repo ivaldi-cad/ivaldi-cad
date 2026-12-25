@@ -22,7 +22,7 @@ export const toolWords = {
   revolve: { name: "Revolve", line: "Spins a shape around a line to make a round part.", more: "Pick a closed sketch, its up or across axis, and how far to turn." },
   loft: { name: "Sweep, loft", short: "Sweep", line: "Runs a shape along a path, or blends one shape into another.", more: "A sweep follows a path. A loft joins the outlines at two or more places." },
   hole: { name: "Hole", key: "H", line: "Drills a round hole in a flat face.", more: "Pick a face and place the centre. Set the size across and how deep to drill. It drills solids. A plate gets its holes where the plate is drawn." },
-  frame: { name: "Draw a frame", line: "Makes four tubes meet at mitred corners.", more: "Pick the tube, the plane and the lower left corner. Set the width and height of the rectangle." },
+  frame: { name: "Draw a frame", short: "Frame", line: "Makes four tubes meet at mitred corners.", more: "Pick the tube, the plane and the lower left corner. Set the width and height of the rectangle." },
   member: { name: "Tube and angle", short: "Tube", line: "Places tube or angle between two points.", more: "You can also use channel or strap. Change a member, take one out or make a mitred tube frame round a rectangle." },
   pull: { name: "Push pull", key: "Q", line: "Changes the size of what you pick, the way it was made.", more: "Pick a face to change the size that put it there." },
   fillet: { name: "Fillet", key: "F", line: "Rounds all the edges of a box that run one way.", more: "Pick the box, the direction (X, Y or Z) and the radius. One edge alone cannot be picked yet." },

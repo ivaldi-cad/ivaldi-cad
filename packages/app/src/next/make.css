@@ -32,5 +32,3 @@
 @media (max-width: 760px) { .app.next .floats.free .spot { left: auto; } }
 /* What was refused is said over the view: while a place is being clicked it lets the click through to what is under it. */
 .app.next:has(.over.aiming) .word { pointer-events: none; }
-/* Its name on two lines, so the row fits at 1366. shortcut: a short word for it in core words/tools.ts takes this away. */
-.app.next .bar .tool[data-tool=frame] > span { width: 6ch; white-space: normal; line-height: 1.05; }
