@@ -16,7 +16,7 @@ import {
   type Part, type Placement, type SheetPart, type BoardPart, type Vec3, FINISH_WORDS,
 } from "../part.ts";
 import { stock } from "../stock.ts";
-import { alike, AX, boxesOf, boxFrame, boxOf, DRAWN, floorOf, neg, outside, said, shown, told, toLocal, written, type Note } from "./geom.ts";
+import { alike, AX, boxesOf, boxFrame, boxOf, DRAWN, floorOf, inPlace, neg, outside, rooms, said, shown, told, toLocal, withNotes, type Note } from "./geom.ts";
 
 export const ID = "bed.picket@1";
 
@@ -281,41 +281,42 @@ export function build(params: Record<string, unknown>): Build {
   item("leg-plugs", "leg plug 2x2", 4, "posts");
 
   notes.push(() => {
-    const floor = floorOf(parts), [from, to] = [4, 5].map((k) => alike(boxesOf(parts, /^side-rail\./).map((b) => b[k]! - floor))); // CAD: a box's ends, by index
-    return `Side rails 2x2 x ${dimensionSize(railLen)} at ${[from, to].includes(DRAWN) ? `the heights ${DRAWN}` : `${from}-${to}"`} (${told([clearUnder(parts)], (s) => `${s}" clear under the bed`, `clear height ${DRAWN}`)})`;
+    const floor = floorOf(parts), rails = boxesOf(parts, /^side-rail\./), [from, to] = [4, 5].map((k) => alike(rails.map((b) => b[k]! - floor))); // CAD: a box's ends, by index
+    return `Side rails 2x2 x ${dimensionSize(railLen)} at ${[from, to].includes(DRAWN) || !inPlace(rails, 2, boxesOf(parts, POSTS)) ? `the heights ${DRAWN}` : `${from}-${to}"`} (${told([clearUnder(parts)], (s) => `${s}" clear under the bed`, `clear height ${DRAWN}`)})`;
   });
   notes.push(() => {
-    const { between, level } = slatsIn(parts);
-    return `${P.slats} pine slats 3x1 x ${dimensionSize(slatLen)}, ${between ? `loose on 1x1x1/8 angle ledgers inside the rails${level ? ", flush with the rail tops" : ""}` : `placed ${DRAWN}`}`;
+    const { between, resting, level } = slatsIn(parts);
+    return `${P.slats} pine slats 3x1 x ${dimensionSize(slatLen)}, ${between && resting ? `loose on 1x1x1/8 angle ledgers inside the rails${level ? ", flush with the rail tops" : ""}` : `placed ${DRAWN}`}`;
   });
   notes.push(`Mattress: ${SIZES[P.size].mattress}. Finish: ${finish}. Slats stay raw pine. Bolts raw.`);
 
-  return { parts, get notes() { return written(notes); } };
+  return withNotes({ parts }, notes);
 }
 
 // ---- how the shop's notes and the customer's lines measure the finished bed (steps 2.44g and 2.44h)
 
-/** Between the posts and the pickets of a board, left to right, each from the farthest right edge so far. No gap has a true size once a picket is out of its board. */
+const POSTS = /^(head|foot)board\.post\.[LR]$/;
+
+/** Between the posts and the pickets of a board, left to right. */
 function gapsOf(parts: readonly Part[], board: string): number[] {
-  const posts = boxesOf(parts, new RegExp(`^${board}\\.post\\.`)), pickets = boxesOf(parts, new RegExp(`^${board}\\.picket\\.`));
-  if (pickets.some((p) => [0, 2, 4].some((k) => posts.every((b) => p[k]! >= b[k + 1]!) || posts.every((b) => p[k + 1]! <= b[k]!)))) return [0]; // CAD: a box's ends, by index
-  const [first, ...rest] = [...posts, ...pickets].sort((a, b) => a[0] - b[0]);
-  let edge = first![1];
-  return rest.flatMap((b) => { const gap = b[0] - edge; edge = Math.max(edge, b[1]); return gap > EPS ? [gap] : []; });
+  const at = (role: string) => boxesOf(parts, new RegExp(`^${board}\\.${role}$`)).map((b) => [b]);
+  return rooms([...at("post\\.L"), ...at("picket\\.\\d+"), ...at("post\\.R")], 0, boxesOf(parts, new RegExp(`^${board}\\.`))).map((r) => r.size);
 }
 
-/** The lowest thing under the bed, above the floor. The posts and the side rail plates at them stand beside it, as does a leg drawn to the floor. */
+/** The lowest thing under the bed, above the floor. The posts and the side rail plates at them stand beside it, as does a leg drawn to the floor, and what has left the bed. */
 function clearUnder(parts: readonly Part[]): number {
-  const floor = floorOf(parts), low = (role: RegExp) => boxesOf(parts, role).map((b) => b[4] - floor); // CAD: a box's ends, by index
+  const floor = floorOf(parts), posts = boxesOf(parts, POSTS), low = (role: RegExp) => boxesOf(parts, role).filter((b) => inPlace([b], 2, posts)).map((b) => b[4] - floor); // CAD: a box's ends, by index
   return Math.min(...low(/^(?!(head|foot)board\.post\.|side-plate\.|drawn\.)/), ...low(/^drawn\./).filter((z) => z > EPS));
 }
 
-/** Whether every slat rests between the side rails, and is level with their tops. */
-function slatsIn(parts: readonly Part[]): { between: boolean; level: boolean } {
-  const slats = boxesOf(parts, /^slat\./), [l, r] = [boxOf(parts, "side-rail.L")!, boxOf(parts, "side-rail.R")!];
+/** Whether every slat is between the side rails, over the ledgers at them; rests on those; and is level with the rails' tops. */
+function slatsIn(parts: readonly Part[]): { between: boolean; resting: boolean; level: boolean } {
+  const slats = boxesOf(parts, /^slat\./), sides = ["L", "R"].map((s) => [boxOf(parts, `side-rail.${s}`)!, boxOf(parts, `ledger.${s}`)!] as const), [l, r] = [sides[0]![0], sides[1]![0]];
+  const every = (test: (s: Box, rail: Box, ledger: Box) => boolean) => slats.every((s) => sides.every(([rail, ledger]) => test(s, rail, ledger)));
   return {
-    between: slats.every((s) => s[0] > l[1] - EPS && s[1] < r[0] + EPS && [l, r].every((b) => s[2] > b[2] - EPS && s[3] < b[3] + EPS && s[4] < b[5] && s[5] > b[4])), // CAD: a box's ends, by index
-    level: slats.every((s) => [l, r].every((b) => Math.abs(s[5] - b[5]) < EPS)), // CAD: a box's ends, by index
+    between: sides.every((side) => inPlace(side, 1)) && slats.every((s) => s[0] > l[1] - EPS && s[1] < r[0] + EPS) && every((s, b) => s[2] > b[2] - EPS && s[3] < b[3] + EPS && s[4] < b[5] && s[5] > b[4]), // CAD: a box's ends, by index
+    resting: every((s, _, b) => Math.abs(s[4] - b[5]) < EPS && s[0] < b[1] && s[1] > b[0]), // CAD: a box's ends, by index
+    level: every((s, b) => Math.abs(s[5] - b[5]) < EPS), // CAD: a box's ends, by index
   };
 }
 

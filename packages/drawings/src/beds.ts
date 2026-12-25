@@ -100,8 +100,8 @@ export function boardsSheet(built: Built[], past = 0): ViewSheet {
   boards.forEach((b, i) => {
     const P = places[i]!;
     const ps = seen(sub(built, b.key), b.dir);
-    // This board's own outline (the view also shows what is behind it).
-    const l = { u0: Math.min(...ps.map((q) => q.box.u0)), u1: Math.max(...ps.map((q) => q.box.u1)), v0: Math.min(...ps.map((q) => q.box.v0)), v1: Math.max(...ps.map((q) => q.box.v1)) };
+    // This board's own outline (the view also shows what is behind it), on the floor the bed stands on.
+    const l = { u0: Math.min(...ps.map((q) => q.box.u0)), u1: Math.max(...ps.map((q) => q.box.u1)), v0: lines[i]!.own.v0, v1: Math.max(...ps.map((q) => q.box.v1)) };
     const pt = (u: number, v: number) => at(P, u, v);
     // Overall width above, overall height on the left.
     dims.push({ a: pt(l.u0, l.v1), b: pt(l.u1, l.v1), axis: "h", at: top + DIM.off, value: l.u1 - l.u0 });

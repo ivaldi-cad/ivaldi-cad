@@ -131,9 +131,9 @@ test("the top's overhang the customer reads is the one it has over the legs", ()
   assert.equal(top(flush), `1" overhang.`);
   assert.equal(top(flush, ["frame.leg.FL", [1, 0, 0]], ["frame.leg.BL", [1, 0, 0]]), `overhang 1" left, flush right, 1" front, 1" back.`);
   assert.equal(top({ W: 45, D: 24, H: 36, back: "closed", hang: true, bays: [{ w: 35 }] }, ["frame.leg.BL", [0, -1, 0]], ["frame.leg.BR", [0, -1, 0]]), `overhang 1" left, 1" right, 1" front, 1" back.`);
-  // A leg out past the top, or level with an edge that had an overhang: no number.
+  // A leg level with an edge that had an overhang is flush there; one out past the top has no number.
+  assert.equal(top(TWO, ["top.slab", [1, 0, 0]]), `overhang flush left, 2" right, 1" front, 1" back.`);
   assert.equal(top(flush, ["top.slab", [1, 0, 0]]), "overhang as drawn.");
-  assert.equal(top(TWO, ["top.slab", [1, 0, 0]]), "overhang as drawn.");
 });
 
 test("the height of a hutch's top the customer reads is its top's own", () => {
@@ -187,7 +187,7 @@ test("the shop's note on a door gives the door, its boxes, the opening behind it
   const door = (...moves: Moves) => shop(CLIENT_D, "Door L", ...moves);
   has(door(), "Door L: 13 x 11-1/4 over a 12-1/2 x 10-3/4 opening, ", "bottom to top walnut 4-3/4, mesh 4-1/2;");
   has(door(["door.L.tube.top", [0, 0, 1]]), "Door L: 13 x 12-1/4 over a 12-1/2 x 10-3/4 opening, ");
-  has(door(["face.rail.top", [0, 0, -1]], ["face.stile.2", [-1, 0, 0]]), "Door L: 13 x 11-1/4 over a 11-1/2 x 9-3/4 opening, ");
+  has(door(["face.rail.top", [0, 0, -1]], ["face.stile.2", [-1, 0, 0]]), "Door L: 13 x 11-1/4 over an 11-1/2 x 9-3/4 opening, ");
   has(door(["back.stile.2", [-1, 0, 0]], ["divider.1", [-1, 0, 0]]), "Door L: 13 x 11-1/4 over a 12-1/2 x 10-3/4 opening, "); // the front frame's, which the door lies over
   has(door(["door.L.box2.frame.top", [0, 0, 0.5]]), "walnut 4-3/4, mesh 5;");
   const one = { W: 30, D: 20, H: 36, back: "closed", shelves: [18], bays: [{ w: 20, door: { hinge: "L" } }] };

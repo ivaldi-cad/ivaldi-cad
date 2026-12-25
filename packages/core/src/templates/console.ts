@@ -12,16 +12,16 @@ import { FINISH_WORDS, type Part } from "../part.ts";
 import { isButcherBlock, stock, woodWords } from "../stock.ts";
 import { v } from "../constants.ts";
 import { fraction } from "../units.ts";
-import { bayOpenings, build as buildCase, CASE_ONLY, CASE_PARAMS, overhang, readCarcass, readCase, segmentWords, shelvesAt, type BaySpec, type DoorFill } from "./case-goods.ts";
-import { an, outside, said, shown } from "./geom.ts";
+import { ACROSS, bayOpenings, CASE_ONLY, CASE_PARAMS, draft, overhang, readCarcass, readCase, shelfList, shelvesAt, topsOf, type BaySpec, type DoorFill } from "./case-goods.ts";
+import { an, highOf, outside, said, shown, withNotes } from "./geom.ts";
 
 export const ID = "case.console@1";
 /** Every setting a console takes, in the order the case builder reads them. */
 export const PARAMS = CASE_PARAMS;
 
 export function build(params: Record<string, unknown>, saved: readonly Override[] = []): Build {
-  const c = buildCase(params, saved);
-  return { parts: c.parts, get notes() { return c.notes; } };
+  const c = draft(params, saved);
+  return withNotes({ parts: c.parts }, c.lines);
 }
 
 /**
@@ -56,7 +56,7 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
     unit = `Behind the ${caseSize} case, a wall unit ${sized(/^wall\.post\./)}${U.crown === "plain" ? ` with ${an(species)} crown` : ""}: ${holds.filter(Boolean).join(", ")}.`;
   } else if (P.hutch) {
     const [w, d] = outside(parts, /^hutch\.post\./), n = P.hutch.shelves.length;
-    unit = `On the ${caseSize} case, an open hutch ${inch(w)} W x ${inch(d)} D, its top ${said([outside(parts, /^hutch\.top$/)[2]], (s) => `${s} above the floor`)}${n ? `: ${plural(n, `${topWood} shelf`, `${topWood} shelves`)}` : ""}.`;
+    unit = `On the ${caseSize} case, an open hutch ${inch(w)} W x ${inch(d)} D, its top ${said([highOf(parts, /^hutch\.top$/, /^hutch\.post\./)], (s) => `${s} above the floor`)}${n ? `: ${plural(n, `${topWood} shelf`, `${topWood} shelves`)}` : ""}.`;
   }
 
   const doors = P.bays.filter((b) => b.door), drawers = P.bays.filter((b) => b.drawers), open = P.bays.filter((b, i) => !b.door && !b.drawers && !held[i]);
@@ -67,7 +67,7 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
   // A door's boxes bottom to top: "a black walnut panel below a steel mesh panel".
   const doorWords = (b: BaySpec) => b.door!.boxes.map((x) => an(fill(x.fill))).join(" below ");
   const allSame = doors.every((b) => doorWords(b) === doorWords(doors[0]!));
-  const bays = bayOpenings(P, parts), width = (b: BaySpec, words?: (size: string) => string, drawn?: string) => { const { x0, x1 } = bays[P.bays.indexOf(b)]!; return said([x1 - x0], words, drawn); };
+  const bays = bayOpenings(P, parts), width = (b: BaySpec, words?: (size: string) => string, drawn?: string) => said([bays[P.bays.indexOf(b)]!.size], words, drawn);
   const between = open.length === 1 && P.bays.indexOf(open[0]!) > 0 && P.bays.indexOf(open[0]!) < P.bays.length - 1;
   const openBay = `open bay${between ? " between" : ""}`, openList = open.map((b) => width(b)).join(", ");
   const openWords = open.length === 1 ? an(width(open[0]!, (w) => `${w} ${openBay}`, `${openBay}, as drawn`)) : `${open.length} open bays (${openList})`;
@@ -105,9 +105,8 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
   const anyShelf = P.shelves.length > 0 || P.bays.some((b) => b.shelves.length > 0) || (P.stack?.shelves.length ?? 0) > 0;
   const litTop = lit ? (lit.runs === "all" ? !P.drawer_row : lit.runs.includes("top")) : false;
   const litShelves = !lit ? [] : lit.runs === "all" ? null : lit.runs.filter((r): r is number => typeof r === "number");
-  const tops = (list: typeof inside) => list.map((s) => s.top).sort((a, b) => a - b).map(inch);
   const litOnes = [...inside, ...above].filter((s) => litShelves?.some((h) => Math.abs(s.set - h) < 1e-4)); // CAD: tolerance
-  const shelfLights = litShelves === null ? (anyShelf ? "every shelf" : "") : litOnes.length ? `the shel${litOnes.length === 1 ? "f" : "ves"} ${litOnes.every((s) => s.kept) ? `at ${[...new Set(tops(litOnes))].join(", ")}` : "as drawn"}` : "";
+  const shelfLights = litShelves === null ? (anyShelf ? "every shelf" : "") : litOnes.length ? `the shel${litOnes.length === 1 ? "f" : "ves"} ${topsOf(litOnes).length ? `at ${[...new Set(topsOf(litOnes).map(inch))].join(", ")}` : "as drawn"}` : "";
   const litWords = [litTop ? "the top" : "", shelfLights].filter(Boolean).join(" and ");
   if (lit) spec.push(`LED strip lights under ${litWords}, wired by our electrician; the switch hidden in the cabinet.`);
   spec.push(`Steel: ${FINISH_WORDS[C.finish]}. Wood: ${species}${stain}.`);
@@ -116,14 +115,12 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
   const confirm = [`Overall size (${size} shown).`];
   if (P.bays.length > 1) confirm.push(`Bays left to right ${shown(P.bays.map((b, i) => width(b, (w) => `${w} ${kind(b, i)}`, `${kind(b, i)} as drawn`)).join(", "))}${nRow ? `, under a row of ${plural(nRow, "drawer", "drawers")}` : ""}.`);
   if (open.length) confirm.push(`Open bay width${open.length === 1 ? "" : "s"} for your equipment ${shown(openList, " clear shown")}.`);
-  const at = (list: typeof inside) => tops(list).join(", ");
-  const place = (s: { over: number[] }) => segmentWords(s.over);
+  const at = (list: number[]) => list.map(inch).join(", ");
   if (![...inside, ...above].every((s) => s.kept)) confirm.push("Shelf heights (as drawn).");
   else if (shelves) {
-    const where = P.shelves.length ? at(inside)
-      : [...new Set(inside.sort((a, b) => a.over[0]! - b.over[0]!).map(place))].map((w) => `${w} at ${at(inside.filter((s) => place(s) === w))}`).join("; ");
-    confirm.push(`Shelf heights (${where}${above.length ? ` behind the doors; ${at(above)} open above` : ""} shown).`);
-  } else if (above.length) confirm.push(`Shelf heights (${at(above)} open above shown).`);
+    const list = shelfList(P, inside), where = list.map((s) => (list.length === 1 && s.where === ACROSS ? "" : `${s.where} at `) + at(s.tops)).join("; ");
+    confirm.push(`Shelf heights (${where}${above.length ? ` behind the doors; ${at(topsOf(above))} open above` : ""} shown).`);
+  } else if (above.length) confirm.push(`Shelf heights (${at(topsOf(above))} open above shown).`);
   if (P.cord_holes?.length || slots.length) confirm.push(`Cord holes${slots.length ? ` and the cable slot${slots.length === 1 ? "" : "s"}` : ""} where your equipment needs them (shown)?`);
   if (lit) confirm.push(`Lights under ${litWords}${litWords.endsWith("as drawn") ? "" : " (shown)"}, or none?`);
   confirm.push(`Finish: ${FINISH_WORDS[C.finish]}, or another colour?`);

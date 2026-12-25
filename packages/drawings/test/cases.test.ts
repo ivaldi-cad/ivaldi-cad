@@ -139,4 +139,29 @@ test("a leg let down under the floor counts in the height on the front and the s
   }
 });
 
+// The review of step 2.44h: the front measures from the floor to the top of everything and to the top of the legs, and a bed's two
+// boards from the bed's floor, as the shop's note and the customer's line do.
+test("the heights on the front, and on a bed's boards, are the note's and the customer's, whichever part was moved", () => {
+  const inches = (s: string) => { const [, whole, n, d] = /^(\d+)(?:-(\d+)\/(\d+))?$/.exec(s)!; return Number(whole) + (n ? Number(n) / Number(d) : 0); };
+  const plain = { W: 48, D: 20, H: 36, back: "closed", bays: [{ w: 38 }] }, [CASE, BAR, BED] = ["case.console@1", "case.bar@1", "bed.picket@1"];
+  const T: [string, Record<string, unknown>, string, number, number[]][] = [
+    [CASE, plain, "top.slab", -40, [40, 40]], [CASE, plain, "top.slab", 1, [37, 34.5]], [CASE, plain, "face.rail.bottom", 40, [44, 34.5]], [CASE, plain, "frame.leg.BL", 0.5, [36, 35]],
+    [BAR, CLIENT_C, "top.slab", -40, [40, 40]], [BAR, CLIENT_C, "top.slab", 1, [37, 34.5]], [BED, { size: "king", finish: "gold-satin" }, "footboard.post.L", -5, [49, 27]],
+  ];
+  for (const [template, params, part, dz, high] of T) {
+    const at = `${template} ${part} ${dz}`, bed = template === BED;
+    const b = buildDesign({ schema: SCHEMA, customer: "House", job: "Sizes", item: "Piece", version: "v1", qty: 1, template, params, overrides: [{ part, move: [0, 0, dz], why: "test" }] } as Design);
+    const built = solids(b.parts), { sheets } = viewSheets(b.design, b.parts, b.notes, built, "Shop drawing sets");
+    for (const s of built) s.shape.delete();
+    const said = (re: RegExp, l: string) => re.exec(l)!.slice(1).map(inches);
+    assert.deepEqual(bed ? [said(/^\w+: ([\d/-]+) tall/, b.notes[0]!)[0], said(/^\w+: ([\d/-]+) tall/, b.notes[1]!)[0]] : said(/ x ([\d/-]+) H; frame .* x ([\d/-]+); inside/, b.notes[0]!), high, at);
+    assert.deepEqual(said(bed ? /headboard ([\d/-]+)" tall, footboard ([\d/-]+)" tall/ : / x ([\d/-]+)" H\.$/, b.customer!.spec[0]!), bed ? high : high.slice(0, 1), at);
+    for (const sheet of bed ? sheets : sheets.slice(0, 1)) {
+      const up = sheet.dims.filter((d) => d.axis === "v").map((d) => Math.round(d.value * 1e4) / 1e4);
+      for (const v of high) assert.ok(up.includes(v), `${at}: ${v} is not on the sheet: ${up.join(", ")}`);
+      assert.ok(up.every((v) => v > 0), `${at}: a height of nothing: ${up.join(", ")}`);
+    }
+  }
+});
+
 export type { Design, ViewSheet };

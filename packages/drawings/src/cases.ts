@@ -2,8 +2,8 @@
 // as on the shop's Fusion set of Client D's Mae media console r7 (golden,
 // goldens/drawings/):
 //   sheet 2: the front at one scale (1:5 there): the top's width above; the
-//            overall height and the legs' height (floor to the underside of
-//            the top) on the left; the frame width (outside the legs) and,
+//            overall height (floor to the top of everything) and the legs'
+//            height on the left; the frame width (outside the legs) and,
 //            one row lower, the width of each different bay below (a door's
 //            width, an open bay's opening, a drawer face's width; equal bays
 //            once, the right-hand one); on the right the bottom rail's height
@@ -22,7 +22,7 @@
 // Never a dimension to a shelf (R78: the Client A hutch's wrong "44"): shelf
 // heights are in the notes. Hinges, handles and the drawer boxes are bought
 // items; they are drawn as the boxes of their bodies.
-import { dimensionSize, fractionWithDecimal, toWorld, type ItemPart, type Part, type SheetPart } from "@gerarden-cad/core";
+import { caseGoods, dimensionSize, fractionWithDecimal, toWorld, type ItemPart, type Part, type SheetPart } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
 import { makeBox, type Shape3D } from "replicad";
 import { clearNumbers } from "./clear.ts";
@@ -59,8 +59,8 @@ export const pick = (ps: Seen[], test: (role: string) => boolean, what: string):
   return union(xs);
 };
 
-/** All the piece's own parts, bought ones and solids left out: whole.ts adds the size with the solids. */
-const own = (c: CaseShapes, dir: ViewDir) => union(c.built.filter((b) => !isSolidRole(b.part.role)).map((b) => ({ role: b.part.role, box: boxInView(dir, boxOf(b.shape)) })));
+/** All the piece's own parts with these roles, bought ones and solids left out: whole.ts adds the size with the solids. */
+const own = (c: CaseShapes, dir: ViewDir, role = /./) => union(c.built.filter((b) => !isSolidRole(b.part.role) && role.test(b.part.role)).map((b) => ({ role: b.part.role, box: boxInView(dir, boxOf(b.shape)) })));
 /** The floor, or what a standing hutch stands on (its bolts go through that): under 0 where a part is let down there, as the notes count it. A case on casters counts them (core). */
 const floorOf = (all: Box2) => Math.min(0, all.v0);
 /** The posts of the hutch on the top or the wall unit behind the case, if there is one. */
@@ -154,16 +154,16 @@ export function caseFrontSheet(c: CaseShapes): ViewSheet {
   const lines = whole(c.built, "front", c.items.map((i) => i.shape));
   const ps = seen(c, "front");
   const top = pick(ps, (r) => r.startsWith("top.slab"), "top");
-  const legs = pick(ps, (r) => /^frame\.leg\.F/.test(r), "front legs");
+  const legs = pick(ps, (r) => /^frame\.leg\./.test(r), "legs");
   const rail = pick(ps, (r) => r === "face.rail.bottom", "bottom face rail");
-  const all = own(c, "front"), floor = floorOf(all), posts = postsOf(ps);
+  const all = own(c, "front"), floor = floorOf(all), posts = postsOf(ps), high = posts ? own(c, "front", caseGoods.CASE_ONLY).v1 : all.v1;
   const under = (row: number) => (P: Placed) => at(P, 0, floor)[1] - row * OFF, left = (row: number) => (P: Placed) => at(P, top.u0, 0)[0] - row * OFF;
   const rels: Rel[] = [
     // Something stands over the top: the top's width goes under the case, and the posts', on the legs' lines, stands for the frame's.
     posts ? { axis: "h", a: [top.u0, top.v0], b: [top.u1, top.v0], at: under(2) }
       : { axis: "h", a: [top.u0, top.v1], b: [top.u1, top.v1], at: (P) => at(P, 0, top.v1)[1] + OFF },
-    { axis: "v", a: [top.u0, floor], b: [top.u0, top.v1], at: left(3) },
-    { axis: "v", a: [legs.u0, floor], b: [legs.u0, top.v0], at: (P) => at(P, legs.u0, 0)[0] - 2 * OFF },
+    { axis: "v", a: [top.u0, floor], b: [top.u0, high], at: left(3) },
+    { axis: "v", a: [legs.u0, floor], b: [legs.u0, legs.v1], at: (P) => at(P, legs.u0, 0)[0] - 2 * OFF },
     ...(posts ? upperSizes(ps, posts, all, top, left) : [{ axis: "h", a: [legs.u0, floor], b: [legs.u1, floor], at: under(1) } as Rel]),
   ];
   // As on the side, give the height under the rail only when it stands off the floor.
@@ -220,7 +220,7 @@ function upperSizes(ps: Seen[], posts: Box2, all: Box2, top: Box2, left: (row: n
 /**
  * Sheet 2 of a bar (case.bar@1), as Client C's wet bar v8 set (goldens/drawings/): the top's width on top and, a row
  * under it, each appliance bay's opening (leg or stile to stile); the overall height and the frame's height (floor to the
- * top's underside) on the left; the top's thickness on the right; under the view each door's width, beside each door its
+ * top of the legs) on the left; the top's thickness on the right; under the view each door's width, beside each door its
  * height; a drawer bay's face widths under the view and their heights on the right; an open bay on a bottom rail its
  * opening under the view. Every appliance bay is dimensioned, as hers.
  */
@@ -228,12 +228,12 @@ export function barFrontSheet(c: CaseShapes): ViewSheet {
   const lines = whole(c.built, "front", c.items.map((i) => i.shape));
   const ps = seen(c, "front");
   const top = pick(ps, (r) => r.startsWith("top.slab"), "top");
-  const legs = pick(ps, (r) => /^frame\.leg\.F/.test(r), "front legs");
-  const floor = floorOf(own(c, "front"));
+  const legs = pick(ps, (r) => /^frame\.leg\./.test(r), "legs");
+  const all = own(c, "front"), floor = floorOf(all);
   const rels: Rel[] = [
     { axis: "h", a: [top.u0, top.v1], b: [top.u1, top.v1], at: (P) => at(P, 0, top.v1)[1] + 2 * OFF },
-    { axis: "v", a: [top.u0, floor], b: [top.u0, top.v1], at: (P) => at(P, Math.min(top.u0, legs.u0), 0)[0] - 3 * OFF },
-    { axis: "v", a: [legs.u0, floor], b: [legs.u0, top.v0], at: (P) => at(P, Math.min(top.u0, legs.u0), 0)[0] - 2 * OFF },
+    { axis: "v", a: [top.u0, floor], b: [top.u0, all.v1], at: (P) => at(P, Math.min(top.u0, legs.u0), 0)[0] - 3 * OFF },
+    { axis: "v", a: [legs.u0, floor], b: [legs.u0, legs.v1], at: (P) => at(P, Math.min(top.u0, legs.u0), 0)[0] - 2 * OFF },
     { axis: "v", a: [top.u1, top.v0], b: [top.u1, top.v1], at: (P) => at(P, Math.max(top.u1, legs.u1), 0)[0] + OFF },
   ];
   // The bays between the front legs and the face stiles.

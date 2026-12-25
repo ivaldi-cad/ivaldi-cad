@@ -179,8 +179,8 @@ test("every size the customer reads is the finished bed's, also when a part is m
   const none = lines(["footboard.top-rail", [0, -85, 0]]);
   assert.equal(fits(none), `Made for a King 76" x 80" mattress, but the room between the headboard and the footboard is as drawn.`);
   assert.equal(asks(none), `Mattress size (King 76" x 80", but the room between the headboard and the footboard is as drawn).`);
-  // A picket pushed into the post leaves one wide gap beside it; one out of its board leaves no gap to give a number to.
-  assert.match(pickets(lines(["headboard.picket.1", [-5, 0, 0]]))!, /, 3-1\/2" to 8-1\/16" apart\.$/);
+  // A picket pushed into the post or into its neighbour, and one out of its board, leave no gap to give a number to.
+  assert.match(pickets(lines(["headboard.picket.1", [-5, 0, 0]]))!, / on the footboard, as drawn\.$/);
   for (const move of [[0, 30, 0], [0, 0, 40], [-20, 0, 0]] as const) assert.match(pickets(lines(["headboard.picket.3", [...move]]))!, / on the footboard, as drawn\.$/, String(move));
   // Heights are from the floor the bed stands on, also when a post is let down under it, as the drawing beside them has it.
   const down = lines(["headboard.post.L", [0, 0, -5]]);
@@ -213,7 +213,8 @@ test("the shop's notes give the finished bed's sizes, also when a part is moved 
   assert.match(notes(["headboard.bottom-rail", [0, 0, -15]])[2]!, / at 15-17" \(clear height as drawn\)\. As drawn: see the elevations\.$/);
   // Slats that are not where they were made are not said to be.
   assert.match(slats!, /, loose on 1x1x1\/8 angle ledgers inside the rails, flush with the rail tops$/);
-  assert.match(notes(["slat.4", [0, 0, 0.5]])[3]!, /, loose on 1x1x1\/8 angle ledgers inside the rails$/);
+  assert.match(notes(["side-rail.L", [0, 0, 0.5]])[3]!, /, loose on 1x1x1\/8 angle ledgers inside the rails$/);
+  assert.match(notes(["slat.4", [0, 0, 0.5]])[3]!, /, placed as drawn\. As drawn: see the elevations\.$/);
   assert.match(notes(["slat.4", [50, 0, 0]])[3]!, /, placed as drawn\. As drawn: see the elevations\.$/);
   // A post let down under the floor: every height is off the floor the bed then stands on.
   const down = notes(["headboard.post.L", [0, 0, -5]]);

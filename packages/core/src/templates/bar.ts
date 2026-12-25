@@ -39,8 +39,8 @@ import { decimal, dimensionSize, EPS, fraction } from "../units.ts";
 import { OUTLINES, checkOutline, type Outline, type P2, type Seg } from "../outlines.ts";
 import { stock } from "../stock.ts";
 import { worldBox, type Box, type LinearPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
-import { an, AX, boxesOf, boxFrame, DRAWN, floorOf, neg, said, told, written, type Note } from "./geom.ts";
-import { boxFootprint, build as buildCase, CASE_PARAMS, DEFAULTS, PARAMS as CARCASS_PARAMS, depthBetween, frameOf, gussetCentres, gussetFootprint, gussetsPerRail, make, readCarcass, shifted, type Footprint, type Carcass, type Frame, type Own } from "./case-goods.ts";
+import { an, AX, boxesOf, boxFrame, DRAWN, floorOf, neg, roomBetween, said, told, withNotes, type Note } from "./geom.ts";
+import { boxFootprint, draft, CASE_PARAMS, DEFAULTS, PARAMS as CARCASS_PARAMS, depthBetween, frameOf, gussetCentres, gussetFootprint, gussetsPerRail, make, readCarcass, shifted, type Footprint, type Carcass, type Frame, type Own } from "./case-goods.ts";
 import { customer as caseCustomer } from "./console.ts";
 import { bayOpenings, readCase, shelfHeights, type CaseParams } from "./case-goods.ts";
 
@@ -313,7 +313,7 @@ function called(p: Part, appliances: (Appliance | undefined)[]): string {
 }
 
 /** The back gussets' centres, each the nearest to where it stands that is clear of everything, or nothing when they do not fit. */
-function backCentres(c: Carcass, saved: readonly Override[], avoidSinks: boolean): number[] | undefined {
+function backCentres(c: Pick<Carcass, "parts" | "frame">, saved: readonly Override[], avoidSinks: boolean): number[] | undefined {
   const back = c.parts.filter((p): p is SheetPart => /^top\.gusset\.back\./.test(p.role)).sort((a, b) => worldBox(a)[0] - worldBox(b)[0]);
   if (!back.length) return undefined;
   const b0 = worldBox(back[0]!), from = (b0[0] + b0[1]) / 2, shape = gussetFootprint(back[0]!);
@@ -434,7 +434,7 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
       return `${why.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(". ")}: ${whatWorks(params, saved, found)}`;
     };
   }) : undefined;
-  const c = buildCase(caseParams, saved, own);
+  const c = draft(caseParams, saved, own);
   const choices: string[] = [];
   if (params.top_flush_ends === true) choices.push(`the top flush with the legs at the ends (R31 puts it 1" past them)`);
   if (params.no_toe === true) choices.push(`every bottom rail on the floor, no toe (R32 sets them 2" up)`);
@@ -443,7 +443,7 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
     for (const a of appliances) if (a?.enclosure) choices.push(`the ${a.kind} in its enclosure (Client B base v8 r2, Dave 2026-12-10): 16 ga HRPO liners, a 1x1x1/8 angle surround, a 1/8 x 1/2 header and a vented 16 ga HRPO back`);
   }
   if (choices.length) c.lines.push(`The client's choices, each leaving a house rule (Dave, 2026-12-10: settings, off unless a job asks): ${choices.join("; ")}.`);
-  if (!appliances.some(Boolean)) return { parts: c.parts, get notes() { return c.notes; } };
+  if (!appliances.some(Boolean)) return withNotes({ parts: c.parts }, c.lines);
   // The case calls an appliance's bay open: here it is called by what it holds.
   const lead = /^(Bays left to right: )([^;]*)/;
   const named = (n: string) => n.replace(lead, (_, start: string, list: string) => start + list.split(", ").map((w, i) => (appliances[i] ? w.replace("open", appliances[i]!.kind) : w)).join(", "));
@@ -460,7 +460,7 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
   });
   if (appliances.some((a) => a && !a.enclosure)) notes.push("No header, false front or filler above an appliance: the gap above it stays open and vents (bars.md). Check the appliance's front vent clears the bottom rail.");
   if (appliances.some((a) => a?.enclosure)) notes.push("An enclosed appliance vents through the 16 slots of its back panel: check its maker's clearances against the enclosure.");
-  return { parts: c.parts, get notes() { return written(notes); } };
+  return withNotes({ parts: c.parts }, notes);
 }
 
 /**
@@ -468,10 +468,10 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
  * comes over the bay and above all that comes under it, on the case's floor the back rails too.
  */
 function held(P: CaseParams, parts: readonly Part[], a: Appliance, i: number): { w: number; h: number } {
-  const { x0, x1 } = bayOpenings(P, parts, true)[i]!, rail = a.onFloor ? "face\\.rail" : "(face|back)\\.rail";
+  const { x0, x1, size } = bayOpenings(P, parts, true)[i]!, floor = floorOf(parts), rail = a.onFloor ? "face\\.rail" : "(face|back)\\.rail";
   const across = (roles: string) => boxesOf(parts, new RegExp(`^(${roles})(\\.|$)`)).filter((b) => b[0] < x1 - EPS && b[1] > x0 + EPS);
-  const over = across(`${rail}\\.top|top\\.slab|appliance\\.${i + 1}\\.header`).map((b) => b[4]), below = across(`${rail}\\.bottom|floor`).map((b) => b[5]); // CAD: a box's ends, by index
-  return { w: x1 - x0, h: Math.min(...over) - Math.max(floorOf(parts), ...below) };
+  const over = across(`${rail}\\.top|top\\.slab|appliance\\.${i + 1}\\.header`), below = [[-Infinity, Infinity, -Infinity, Infinity, floor, floor] as Box, ...across(`${rail}\\.bottom|floor`)];
+  return { w: size, h: roomBetween(below, over, 2, boxesOf(parts, /^frame\.leg\.[FB][LR]$/)) };
 }
 
 /** The approval set's notes: the case's, with each appliance bay named and its hold given, and the make and model asked (bars.md "Ask per job"). */
