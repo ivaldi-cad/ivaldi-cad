@@ -2,8 +2,9 @@
 // on its plate, there is no toe, and the plates are the legs' feet, not sheets on a floor (R67). A plate taken away is caught.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { consoleCase, intentOf, type ItemBody, type Part } from "@gerarden-cad/core";
-import { runChecks } from "../src/index.ts";
+import { consoleCase, intentOf, type ItemBody, type ItemPart, type Part } from "@gerarden-cad/core";
+import { analyse, runChecks } from "../src/index.ts";
+import { CLIENT_A } from "../../core/test/client-a-cabinets.ts";
 
 const H = { W: 92, D: 23, H: 48, standing: true, side_panels: "wood", back: "closed", dividers: false, shelves: [16.5598, 31.0598],
   bays: [19, 19, 19, 19].map((w, i) => ({ w, door: { hinge: i % 2 ? "R" : "L", boxes: [{ fill: "glass", h: 42 }] } })) };
@@ -36,4 +37,18 @@ test("the tie bolt through its plate's tapped hole is not an overlap; moved 1/8 
     assert.equal(c.state, "FAIL");
     assert.ok(c.parts!.some((x) => /hex bolt .* x 1\/8 Leg Bottom Plate 2x2 FL/.test(x)), c.parts!.join("\n"));
   }
+});
+
+// Step 2.51: a standard wide 5/16 flat washer is 7/8 across and 0.083 thick, a hex head 0.577 across its corners and 0.203 high
+// (ASME B18.21.1 and B18.2.1). The hutch stands 2 in from the base's left end and flush at its back, on its 37-1/2 top.
+test("the tie bolts' washers and heads, at their real size, clear all of the base they come up through", () => {
+  const base = consoleCase.build(CLIENT_A.base).parts, hutch = consoleCase.build(CLIENT_A.hutch).parts, at = [2, 2, 37.5];
+  const move = (dx: number) => hutch.filter((p): p is ItemPart => p.shape === "item" && p.role.startsWith("stand.bolt."))
+    .map((p) => ({ ...p, id: `hutch ${p.id}`, bodies: p.bodies!.filter((b) => b.what === "bolt head").map((b) => ({ ...b, box: b.box.map((x, i) => x + at[i >> 1]! + (i < 2 ? dx : 0)) as unknown as ItemBody["box"] })) }));
+  const heads = move(0);
+  assert.deepEqual(heads.map((p) => p.bodies.length), [2, 2]);
+  assert.deepEqual(analyse([...base, ...heads]).clashes, []);
+  // The left one's washer is 9/16 from the base's side rail: 0.55 nearer it still clears, 0.6 nearer the washer is in it and its head is not.
+  assert.deepEqual(analyse([...base, ...move(-0.55)]).clashes, []);
+  assert.ok(analyse([...base, ...move(-0.6)]).clashes.length > 0);
 });
