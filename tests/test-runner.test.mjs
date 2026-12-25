@@ -16,11 +16,11 @@
 // the sum of its tests' own limits, plus 10 minutes for those that set none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BROWSER, HANG, brief, fileLimit, runsOf, shardFiles, tally } from "../tools/test-run.mjs";
+import { BROWSER, HANG, brief, fileLimit, machineLost, ranOnce, runsOf, shardFiles, tally } from "../tools/test-run.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const runner = fs.readFileSync(path.join(ROOT, "tools/test.mjs"), "utf8");
@@ -162,4 +162,67 @@ test("brief: keeps counts, failures and skips, drops passes and stack frames", (
   assert.match(out, /ℹ fail 1/);
   assert.match(out, /AssertionError/);
   assert.doesNotMatch(out, /fine|ℹ suites|at Test\.run/);
+});
+
+// GitHub's own words, from the two jobs it cut off on 24 Dec 2026 (runs 51677936855 and 51686957169) and one whole machine that went.
+const SHUT = "##[error]The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled.";
+const GONE = "The hosted runner lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error.";
+const logOf = (...lines) => lines.map((l) => `2026-12-24T23:59:59.1234567Z ${l}\n`).join("");
+
+test("a lost machine: GitHub shut it down before the tests ended, or it is gone and only GitHub's note is left", () => {
+  const job = (log, over = {}) => machineLost({ conclusion: "failure", log, notes: ["Process completed with exit code 143."], ...over });
+  const end = [SHUT, "##[error]Process completed with exit code 143."];
+  assert.equal(job(logOf("✔ a (1ms)", ...end)), true);
+  assert.equal(job(logOf("npm ci", ...end)), true, "before the first test");
+  assert.equal(job(logOf("✔ a (1ms)", SHUT, "✖ b (3ms)")), true, "a test the shutdown itself stopped");
+  assert.equal(job("", { notes: [GONE] }), true, "no steps and no log");
+  // An answer, or any other reason, is red and is never run again.
+  assert.equal(job(logOf("✖ a (1ms)", ...end)), false, "a test had failed");
+  assert.equal(job(logOf("  ✖ a (1ms)", ...end)), false, "a test inside a test had failed");
+  assert.equal(job(logOf("TYPE CHECK FAILED (tsconfig.json)", ...end)), false);
+  assert.equal(job(logOf("RESULT passed 3, failed 0, skipped 0", ...end)), false, "the run had ended");
+  assert.equal(job(logOf("RESULT passed 3, failed 1, skipped 0", "##[error]Process completed with exit code 1.")), false);
+  assert.equal(job(logOf("no RESULT line: the run did not finish", "##[error]Process completed with exit code 1.")), false, "our own runner crashed");
+  assert.equal(job(logOf("##[error]Process completed with exit code 143.")), false, "143 alone: something of ours stopped it");
+  assert.equal(job(logOf(`✔ it prints ${SHUT} (1ms)`)), false, "a test that prints the words");
+  assert.equal(job(logOf("✔ a (1ms)", "##[error]The operation was canceled."), { conclusion: "cancelled", notes: ["The job has exceeded the maximum execution time of 1h0m0s"] }), false, "a time limit");
+  for (const conclusion of ["cancelled", "timed_out", "skipped", "success", null]) assert.equal(job(logOf(...end), { conclusion }), false, String(conclusion));
+  assert.equal(job(""), false, "no log and no note");
+});
+
+test("the job's own script stopped from outside with SIGTERM leaves no RESULT and is a lost machine; its npm stopped alone is not", async () => {
+  const script = fs.readFileSync(path.join(ROOT, ".github/workflows/test.yml"), "utf8").replaceAll("\r\n", "\n").split("- name: Test suite\n")[1].split(/^      - /m)[0].split("run: |\n")[1].replace(/^ {10}/gm, "");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-lost-"));
+  try {
+    // An npm that passes one test, says who it is and never ends.
+    fs.writeFileSync(path.join(dir, "npm"), "#!/bin/bash\necho '✔ a (1ms)'\necho \"pid $$\"\nexec sleep 60\n", { mode: 0o755 });
+    const stop = (whole) => new Promise((resolve, reject) => {
+      const child = spawn("bash", ["-e", "-c", script], { cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+      let said = "", npm;
+      child.on("error", reject);
+      child.stdout.on("data", (d) => {
+        said += d;
+        if (npm || !(npm = Number(said.match(/^pid (\d+)\n/m)?.[1]))) return;
+        if (whole) child.kill("SIGTERM");
+        process.kill(npm, "SIGTERM");
+      });
+      child.on("close", (code, signal) => resolve({ code: signal ? 128 + os.constants.signals[signal] : code, said }));
+    });
+    // GitHub's runner says it was shut down, then how its child ended.
+    const log = ({ code, said }, ...first) => logOf(...said.trim().split("\n"), ...first, `##[error]Process completed with exit code ${code}.`);
+    const shut = await stop(true);
+    assert.equal(shut.code, 143);
+    assert.doesNotMatch(shut.said, /RESULT/);
+    assert.equal(machineLost({ conclusion: "failure", log: log(shut, SHUT), notes: [] }), true);
+    const crash = await stop(false);
+    assert.equal(crash.code, 1);
+    assert.match(crash.said, /no RESULT line: the run did not finish/);
+    assert.equal(machineLost({ conclusion: "failure", log: log(crash), notes: [] }), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("each test file ran once: one nobody finished is named, and so is one that ran twice", () => {
+  assert.equal(ranOnce(["a", "b"], [["b"], ["a"]]), "");
+  assert.equal(ranOnce(["a", "b"], [["a"]]), "no job finished b");
+  assert.equal(ranOnce(["a"], [["a"], ["a"]]), "more than one job ran a");
 });

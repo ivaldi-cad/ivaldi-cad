@@ -10,7 +10,7 @@ import { run } from "../../cli/src/index.ts";
 import { createServer } from "../../mcp/src/index.ts";
 import bends from "../src/bends.json" with { type: "json" };
 import fusion from "../src/bends-fusion.json" with { type: "json" };
-import { bendAllowance, checkKept, flatPattern, foldedSteel, loadBendTable, outsideSetback, Refusal, SCHEMA, sheetGeom, stepList, type BendRow, type Design, type DrawnStep, type Edge, type Flange, type Plate, type SheetGeom } from "../src/index.ts";
+import { bendAllowance, bendDeduction, buildAround, checkKept, flatPattern, foldedSteel, loadBendTable, outsideSetback, Refusal, SCHEMA, sheetGeom, stepList, type BendRow, type Design, type DrawnStep, type Edge, type Flange, type Plate, type SheetGeom } from "../src/index.ts";
 
 const rows: readonly BendRow[] = [...loadBendTable(bends).rows, ...loadBendTable(fusion).rows];
 const sixteen = rows[0]!;
@@ -290,6 +290,45 @@ test("an old design with a nib the laser cannot cut still opens and saves, and s
   assert.deepEqual(steps.map((x) => x.state), ["built", "broken"]);
   assert.match(steps[1]!.why!, /under the 0\.0625 in the laser can cut.*set the bottom flange's "to" to 0\./);
   await savesUnaltered(design);
+});
+
+test("a saved design with such a nib on a plate that is also too big for the largest sheet still opens and saves (step 3.1e)", async () => {
+  const drawn: DrawnStep[] = [{ kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0], w: 119, h: 4 }, { kind: "flange", name: "Lip", plate: "Tray", edge: "right", height: 2, angle: 90, way: "up", to: 0.1 }];
+  const design: Design = { schema: SCHEMA, customer: "Shop Stock", job: "Corners", item: "Tray", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn };
+  assert.deepEqual(checkKept(structuredClone(design)), design);
+  const lip = stepList(design)[1]!;
+  assert.equal(lip.state, "broken");
+  assert.match(lip.why!, /the developed flat at 120\.8923 x 4 will not fit the largest sheet/);
+  await savesUnaltered(design);
+  // Too big and nothing else is refused outright, as before.
+  assert.throws(() => checkKept({ ...design, drawn: [drawn[0]!, { ...drawn[1]!, to: 0 } as DrawnStep] }), /will not fit the largest sheet/);
+});
+
+// Worked from designs that open without the step 3.1e check: lips a hair over their bends on a plate a hair inside the sheet.
+test("saved designs a hair inside the largest sheet still open, with the flat they had (step 3.1e)", () => {
+  const saved = (drawn: DrawnStep[]): Design => ({ schema: SCHEMA, customer: "Shop Stock", job: "Corners", item: "Tray", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn });
+  const opens = (drawn: DrawnStep[], states: string, what: string) => {
+    const design = saved(drawn);
+    assert.deepEqual(checkKept(structuredClone(design)), design, what);
+    assert.equal(stepList(design).map((x) => x.state).join(), states, what);
+    return (buildAround(design).parts[0] as { sheetMetal: { flat: { w: number; h: number } } }).sheetMetal.flat;
+  };
+  const round: Record<Edge, Edge> = { bottom: "right", right: "top", top: "left", left: "bottom" };
+  for (const [stock, row] of [["sheet 16ga", rows[0]!], ["sheet 14ga", rows[1]!], ["sheet 11ga", rows[2]!], ["sheet 7ga", rows[3]!]] as const) {
+    const high = (angle: number) => Math.max(outsideSetback(row, angle), bendDeduction(row, angle)) + 0.00003, adds = (angle: number) => high(angle) - bendDeduction(row, angle);
+    const w = 59.99999 - adds(90) - adds(135), h = 119.99999 - adds(135) - adds(90);
+    const lips = ([["bottom", 135, "up"], ["right", 90, "down"], ["top", 90, "up"], ["left", 135, "down"]] as const).map(([edge, angle, way]) => ({ edge, angle, way, height: high(angle) }));
+    for (const [what, p, fl] of [["as drawn", { w, h }, lips], ["last lip first", { w, h }, [...lips].reverse()], ["a quarter turn round", { w: h, h: w }, lips.map((f) => ({ ...f, edge: round[f.edge] }))]] as const) {
+      // Legs this short leave a nib at a corner, so the third lip and the fifth are kept, not built.
+      const flat = opens([{ kind: "plate", name: "Tray", stock, plane: "top", at: [0, 0, 0], ...p }, ...fl.map((f): DrawnStep => ({ kind: "flange", name: `Lip ${f.edge}`, plate: "Tray", ...f }))], "built,built,broken,built,broken", `${stock}, ${what}`);
+      const added = (...edges: Edge[]) => [fl[0]!, fl[2]!].filter((f) => edges.includes(f.edge)).reduce((sum, f) => sum + adds(f.angle), 0);
+      assert.ok(Math.abs(flat.w - (p.w + added("left", "right"))) < 1e-6 && Math.abs(flat.h - (p.h + added("bottom", "top"))) < 1e-6, `${stock}, ${what}: ${flat.w} x ${flat.h}`);
+    }
+  }
+  // A nib kept on one lip, and a lip further down the list that the two together would be too long with.
+  const plate: DrawnStep = { kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0], w: 118, h: 4 };
+  const flat = opens([plate, { kind: "flange", name: "Lip", plate: "Tray", edge: "right", height: 2, angle: 90, way: "up", to: 0.1 }, { kind: "flange", name: "End", plate: "Tray", edge: "left", height: 2, angle: 90, way: "up" }], "built,broken,built", "a kept nib and a later lip");
+  assert.ok(Math.abs(flat.w - (118 + 2 - bendDeduction(sixteen, 90))) < 1e-6 && flat.h === 4, `${flat.w} x ${flat.h}`);
 });
 
 // Step 3.1d: lips on opposite edges. Worked by hand: past 90 degrees a lip H high at angle A reaches S - R sin A - (H - S) cos A
