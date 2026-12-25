@@ -1,7 +1,7 @@
 // WORKLIST D3 (sketcher spec section 5): Ivaldi's own sketch solver interface. planegcs (FreeCAD's 2D constraint solver,
 // LGPL-2.1+, a separate WASM library) is the engine behind it; nothing outside this file knows that, so it can be swapped.
 // A sketch goes in, a solved copy comes out with what is loose and which locks fight. The sketch given is never changed.
-import { Algorithm, init_planegcs_module, GcsWrapper, SolveStatus, type SketchPrimitive } from "@salusoft89/planegcs";
+import { init_planegcs_module, GcsWrapper, SolveStatus, type SketchPrimitive } from "@salusoft89/planegcs";
 import { checkSketch, isFromSketch, LOCK_KINDS, lockWords, Refusal, sketchesOf, type DrawnSketch, type DrawnStep, type LockKind, type SketchLock } from "@gerarden-cad/core";
 import { isObject } from "@gerarden-cad/core/drawn-common";
 import { pieces, whatMoves } from "./loose.ts";
@@ -29,8 +29,8 @@ export interface SolveResult {
 
 type Prim = SketchPrimitive;
 type ModuleType = Awaited<ReturnType<typeof init_planegcs_module>>;
-/** The engine, and how to put it back as it was when it had just loaded. */
-interface Engine { mod: ModuleType; renew: () => void }
+/** The engine, how to put it back as it was when it had just loaded, and whether it broke off in the middle of a question. */
+interface Engine { mod: ModuleType; renew: () => void; broke?: boolean }
 let loading: Promise<Engine> | undefined;
 let wasmFile: string | undefined;
 /** Where the WASM file is, for a page or server that keeps it somewhere the package's own folder is not (a URL or a path). Before the first solve only. */
@@ -40,13 +40,13 @@ export function configureSolver(o: { wasmFile: string }): void {
 }
 /** Has anything been solved yet? The WASM loads on the first solve and not before, so a page that never solves never pays for it. */
 export const solverLoaded = (): boolean => loading !== undefined;
-/** The engine, loaded once per process or page, on the first solve. */
-const engine = (): Promise<Engine> => (loading ??= load());
+/** The engine, loaded once per process or page, on the first solve. One that would not load is tried again at the next. */
+const engine = (): Promise<Engine> => (loading ??= load().catch((e) => { loading = undefined; throw e; }));
 
 /** What Node and a page give that this package's plain types do not name. */
 interface Wasm { compile(b: unknown): Promise<unknown>; Instance: new (m: unknown, imports: unknown) => { exports: Record<string, unknown> }; Memory: new () => { buffer: ArrayBuffer } }
-interface Platform { WebAssembly: Wasm; URL: new (u: string) => unknown; fetch(u: string): Promise<{ arrayBuffer(): Promise<unknown> }>; process?: { getBuiltinModule?(m: string): { readFileSync(f: unknown): unknown } } }
-const PAGE = 65536; // CAD: bytes in a page of WASM memory
+interface Platform { WebAssembly: Wasm; URL: new (u: string) => unknown; fetch(u: string): Promise<{ ok: boolean; status: number; arrayBuffer(): Promise<unknown> }>; process?: { getBuiltinModule?(m: string): { readFileSync(f: unknown): unknown } } }
+const PAGE = 16384; // CAD: numbers of four bytes in a page of WASM memory
 /** Is there anything in this page? Of the engine's 337 two are not empty. A plain loop: 22 million bytes go by it. */
 const holds = (page: Int32Array): boolean => { for (let i = 0; i < page.length; i++) if (page[i] !== 0) return true; return false; };
 
@@ -58,7 +58,8 @@ const holds = (page: Int32Array): boolean => { for (let i = 0; i < page.length; 
 async function load(): Promise<Engine> {
   const { WebAssembly: W, URL, fetch, process } = globalThis as unknown as Platform, fs = process?.getBuiltinModule?.("node:fs");
   const file = wasmFile ?? (import.meta as unknown as { resolve(f: string): string }).resolve("@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm");
-  const wasm = await W.compile(fs ? fs.readFileSync(file.startsWith("file:") ? new URL(file) : file) : await (await fetch(file)).arrayBuffer());
+  const got = async () => { const res = await fetch(file); if (!res.ok) throw new Error(`${res.status}: ${file}`); return res.arrayBuffer(); };
+  const wasm = await W.compile(fs ? fs.readFileSync(file.startsWith("file:") ? new URL(file) : file) : await got());
   let memory!: { buffer: ArrayBuffer };
   const instantiateWasm = (imports: unknown, done: (i: unknown) => void) => {
     const made = new W.Instance(wasm, imports);
@@ -67,9 +68,9 @@ async function load(): Promise<Engine> {
     return {};
   };
   const mod = await init_planegcs_module({ print: () => {}, printErr: () => {}, instantiateWasm } as unknown as Parameters<typeof init_planegcs_module>[0]);
-  const kept: [number, Uint8Array][] = [];
-  for (let at = 0; at < memory.buffer.byteLength; at += PAGE) { const page = memory.buffer.slice(at, at + PAGE); if (holds(new Int32Array(page))) kept.push([at, new Uint8Array(page)]); }
-  return { mod, renew: () => { const now = new Uint8Array(memory.buffer); for (const [at, page] of kept) now.set(page, at); } };
+  const kept: [number, Int32Array][] = [], all = new Int32Array(memory.buffer);
+  for (let at = 0; at < all.length; at += PAGE) { const page = all.subarray(at, at + PAGE); if (holds(page)) kept.push([at, page.slice()]); }
+  return { mod, renew: () => { for (const [at, page] of kept) all.set(page, at); } };
 }
 
 /** How close every lock must hold, in inches, and how many steps the solver may take to get there. */
@@ -215,21 +216,31 @@ function quietly<T>(f: () => T): T {
   try { return f(); } finally { c.log = log; }
 }
 
-/** One solve of a sketch, by the engine as it was just loaded. All is read out before anything else can ask it, and the next solve wipes what is left. */
-async function run(s: DrawnSketch, prims = primitivesOf(s), way: Algorithm = Algorithm.DogLeg): Promise<Run> {
-  const { mod, renew } = await engine();
-  renew();
-  const wrapper = new GcsWrapper(new mod.GcsSystem(), mod);
-  wrapper.push_primitives_and_params(prims);
-  wrapper.set_convergence_threshold(CONVERGED);
-  wrapper.set_max_iterations(MOST_STEPS);
-  return quietly(() => {
-    const code = wrapper.solve(way), ok = code === SolveStatus.Success || code === SolveStatus.Converged;
-    const fights = wrapper.has_gcs_conflicting_constraints() ? wrapper.get_gcs_conflicting_constraints() : [];
-    const redundant = wrapper.has_gcs_redundant_constraints() ? wrapper.get_gcs_redundant_constraints() : [];
-    if (fights.length) return { status: "fight", sketch: s, fights: uniq(fights.map(lockOf)), redundant: [], spare: true };
-    return { status: ok ? "solved" : "failed", sketch: ok ? applied(s, wrapper) : s, fights: [], redundant: uniq(redundant.map(lockOf)), spare: redundant.length > 0 || wrapper.has_gcs_partially_redundant_constraints() };
-  });
+/**
+ * One solve of a sketch, by the engine as it was just loaded. All is read out before anything else can ask it, and the next solve wipes what is left.
+ * An engine that breaks off (out of memory) keeps its place in its own stack, which is not in its memory: it is thrown away, also for those already waiting for it.
+ */
+async function run(s: DrawnSketch, prims = primitivesOf(s)): Promise<Run> {
+  let own: Engine;
+  do own = await engine(); while (own.broke);
+  own.renew();
+  try {
+    return quietly(() => {
+      const wrapper = new GcsWrapper(new own.mod.GcsSystem(), own.mod);
+      wrapper.push_primitives_and_params(prims);
+      wrapper.set_convergence_threshold(CONVERGED);
+      wrapper.set_max_iterations(MOST_STEPS);
+      const code = wrapper.solve(), ok = code === SolveStatus.Success || code === SolveStatus.Converged;
+      const fights = wrapper.has_gcs_conflicting_constraints() ? wrapper.get_gcs_conflicting_constraints() : [];
+      const redundant = wrapper.has_gcs_redundant_constraints() ? wrapper.get_gcs_redundant_constraints() : [];
+      if (fights.length) return { status: "fight", sketch: s, fights: uniq(fights.map(lockOf)), redundant: [], spare: true };
+      return { status: ok ? "solved" : "failed", sketch: ok ? applied(s, wrapper) : s, fights: [], redundant: uniq(redundant.map(lockOf)), spare: redundant.length > 0 || wrapper.has_gcs_partially_redundant_constraints() };
+    });
+  } catch (e) {
+    own.broke = true;
+    loading = undefined;
+    throw e;
+  }
 }
 
 /** The sketch with the solved points and circle sizes written back (a copy). */
@@ -254,21 +265,6 @@ const SMALLEST = 1e-6;
 function collapsed(s: DrawnSketch): string[] {
   const P = s.points, d = (a: string, b: string) => Math.hypot(P[a]![0] - P[b]![0], P[a]![1] - P[b]![1]);
   return Object.entries(s.items).filter(([, it]) => "line" in it ? d(it.line[0], it.line[1]) < SMALLEST : "arc" in it ? d(it.arc[0], it.arc[1]) < SMALLEST || d(it.arc[1], it.arc[2]) < SMALLEST : it.d < SMALLEST).map(([id]) => id);
-}
-/** How far a solve moved things in all: every point's way, and what each circle grew or shrank to each side. */
-const moved = (from: DrawnSketch, to: DrawnSketch): number => Object.entries(from.points).reduce((sum, [id, [x, y]]) => sum + Math.hypot(to.points[id]![0] - x, to.points[id]![1] - y), 0)
-  + Object.entries(from.items).reduce((sum, [id, it]) => sum + ("circle" in it ? Math.abs((to.items[id] as typeof it).d - it.d) / 2 : 0), 0);
-/**
- * Where a sketch has to move and more than one place holds its locks, the engine's usual way moves a few points and lets the rest stand, and which few hangs on
- * how its numbers lie. Its other way takes the shortest step each time. The place nearest to what was drawn stands, unless less is held
- * for sure there (step 2.38: a plate needs its sketch fully sized); as near as each other, the usual one.
- */
-async function nearest(s: DrawnSketch, first: DrawnSketch): Promise<DrawnSketch> {
-  const way = moved(s, first);
-  if (way < SMALLEST) return first;
-  const other = await run(s, undefined, Algorithm.LevenbergMarquardt);
-  return other.status === "solved" && !collapsed(other.sketch).length && moved(s, other.sketch) < way - SMALLEST
-    && whatMoves(first).dof >= whatMoves(other.sketch).dof ? other.sketch : first;
 }
 /** The locks that name any of these items. */
 function lockIdsOn(s: DrawnSketch, items: string[]): string[] {
@@ -317,8 +313,7 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
     const first = await run(s, base);
     if (first.status === "fight") return unmoved("fight", fightWords(s, first.fights), first.fights);
     if (first.status === "failed") return unmoved("failed", "The solver found no shape that holds every lock. Take the last lock off.");
-    // In a drag the pull says where things go.
-    [out, redundant] = [opts.drag ? first.sketch : await nearest(s, first.sketch), first.redundant];
+    ({ sketch: out, redundant } = first);
   }
 
   if (opts.drag) {

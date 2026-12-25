@@ -3,7 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { sketchTools as T, type DrawnSketch, type SketchLock } from "@gerarden-cad/core";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { type DrawnSketch, type SketchLock } from "@gerarden-cad/core";
 import { solveSketch, type SolveOptions } from "../src/index.ts";
 
 type P = [number, number];
@@ -89,8 +93,80 @@ test("E15: a sketch solves to the same place first after a start, again, and aft
   assert.deepEqual([...wrong], [], `${wrong.size} answers landed elsewhere`);
 });
 
-test("E15: where more than one place holds the locks, the nearer of the engine's two ways stands: a 2 in arc typed 1 1/2 keeps its centre and its ends come in 1/2 in each", async () => {
-  const s = T.addLock(T.arcThrough(T.newSketch("S", "top", [0, 0, 0]), [2, 0], [0, 2], [-2, 0]).sketch, { size: "a1", value: 1.5 }).sketch;
-  const { sketch: { points } } = await solveSketch(s), way = Object.entries(s.points).map(([id, [x, y]]) => Math.hypot(points[id]![0] - x, points[id]![1] - y));
-  assert.deepEqual(way.map((w) => Math.round(w * 1e6) / 1e6).sort(), [0, 0.5, 0.5]);
+test("E15: a solve keeps the shape that was drawn: a square is not folded flat, a rectangle does not cross itself, a triangle is not mirrored", async () => {
+  const shape = (points: P[], locks: SketchLock[]) => sketch(Object.fromEntries(points.map((p, i) => [`p${i + 1}`, p])), Object.fromEntries(points.map((_, i) => [`l${i + 1}`, { line: [`p${i + 1}`, `p${(i + 1) % points.length + 1}`] }])), Object.fromEntries(locks.map((k, i) => [`k${i + 1}`, k])));
+  const shapes: [string, number, DrawnSketch][] = [
+    ["square", 9, shape([[0, 0], [4.2, 0.7], [2, 4], [0.8, 1.5]], [{ fixed: "p1" }, { equal: ["l1", "l2"] }, { equal: ["l2", "l3"] }, { equal: ["l3", "l4"] }, { square: ["l1", "l2"] }, { size: "l1", value: 3 }])],
+    ["rectangle", 6, shape([[0, 0], [5.166675722453729, 3.185739713423146], [2.0768739033195662, 4.1915084913119705], [0.7687024433858372, 1.5215437999857566]],
+      [{ fixed: "p1" }, { size: "l1", value: 3 }, { size: "l2", value: 2 }, { size: "l3", value: 3 }, { size: "l4", value: 2 }, { square: ["l1", "l2"] }])],
+    ["triangle", 3.0973324007354677 * 4.394674068549648 / 2, shape([[0.09033661521971226, -0.7373474899213761], [3.3775425399653614, -1.2954602383542806], [1.254957259632647, 3.4407939503435045]],
+      [{ square: ["l1", "l2"] }, { size: "l1", value: 3.0973324007354677 }, { size: "l2", value: 4.394674068549648 }, { horizontal: "l3" }])],
+  ];
+  // Counter-clockwise is more than 0. Folded flat is 0, crossed is less than all of it, mirrored is below 0.
+  const area = (at: P[]) => at.reduce((sum, [x, y], i) => { const [u, v] = at[(i + 1) % at.length]!; return sum + (x * v - u * y) / 2; }, 0);
+  for (const [name, inside, s] of shapes) {
+    const r = await solveSketch(s), got = area(Object.values(r.sketch.points) as P[]);
+    assert.ok(r.status === "solved" && Math.abs(got - inside) < 1e-6, `${name}: ${r.status}, ${got} sq in, not ${inside}`);
+  }
+});
+
+/** The solver loaded anew, with an engine of its own. */
+const anew = (name: string) => import(new URL(`../src/index.ts?${name}`, import.meta.url).href) as Promise<typeof import("../src/index.ts")>;
+
+test("E15: after the engine ran out of memory, in a row and at once, the next ask has a fresh engine and gives its answer to the bit", async (t) => {
+  // 200 squares, each hung on the corner of the one before: more than the engine has memory for.
+  const points: Record<string, P> = { p0: [0, 0] }, items: DrawnSketch["items"] = {}, locks: Record<string, SketchLock> = { k0: { fixed: "p0" } };
+  for (let n = 0, p = 0; n < 200; n++, p += 3) {
+    [[1.04, 0], [1, 1.03], [0, 0.98]].forEach(([x, y], i) => { points[`p${p + i + 1}`] = [n + x!, n + y!]; });
+    const corners = [n ? p - 1 : 0, p + 1, p + 2, p + 3]; // on the far corner of the square before
+    corners.forEach((c, i) => { items[`l${4 * n + i}`] = { line: [`p${c}`, `p${corners[(i + 1) % 4]}`] }; locks[`k${5 * n + i + 1}`] = i % 2 ? { vertical: `l${4 * n + i}` } : { horizontal: `l${4 * n + i}` }; });
+    locks[`k${5 * n + 5}`] = { size: `l${4 * n}`, value: 1 };
+  }
+  const huge = sketch(points, items, locks), W = (globalThis as unknown as { WebAssembly: { Instance: new (...a: unknown[]) => object } }).WebAssembly, Instance = W.Instance;
+  let engines = 0;
+  t.after(() => { W.Instance = Instance; });
+  W.Instance = class extends Instance { constructor(...a: unknown[]) { super(...a); engines++; } };
+  const fresh = await (await anew("fresh")).solveSketch(OFF_1_2), solver = await anew("aborts");
+  engines = 0;
+  for (let n = 0; n < 5; n++) await assert.rejects(solver.solveSketch(huge), /OOM/);
+  assert.deepEqual(await solver.solveSketch(OFF_1_2), fresh);
+  assert.equal(engines, 6, "five were thrown away");
+  const [a, b, last] = await Promise.allSettled([solver.solveSketch(huge), solver.solveSketch(huge), solver.solveSketch(OFF_1_2)]);
+  assert.deepEqual([a.status, b.status, last], ["rejected", "rejected", { status: "fulfilled", value: fresh }]);
+  assert.equal(engines, 8, "none asked at the same time gets one that broke");
+});
+
+const WASM = fileURLToPath(import.meta.resolve("@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm"));
+
+test("E15: an engine file that is missing is looked for again at the next ask", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "e15-")), file = join(dir, "engine.wasm"), solver = await anew("missing");
+  t.after(() => rmSync(dir, { recursive: true }));
+  solver.configureSolver({ wasmFile: file });
+  await assert.rejects(solver.solveSketch(LEVEL), /ENOENT/);
+  assert.equal(solver.solverLoaded(), false);
+  copyFileSync(WASM, file);
+  assert.equal((await solver.solveSketch(LEVEL)).status, "solved");
+});
+
+test("E15: in a page, an engine file the site does not give is named with its status, and fetched again at the next ask", async (t) => {
+  const solver = await anew("page"), has = process.getBuiltinModule, get = globalThis.fetch, asked: string[] = [];
+  t.after(() => { process.getBuiltinModule = has; globalThis.fetch = get; });
+  Object.assign(process, { getBuiltinModule: undefined });
+  globalThis.fetch = (async (url: string) => { asked.push(url); return asked.length === 1 ? new Response("<html>Not Found</html>", { status: 404 }) : new Response(readFileSync(WASM)); }) as typeof fetch;
+  solver.configureSolver({ wasmFile: "https://example.test/engine.wasm" });
+  await assert.rejects(solver.solveSketch(LEVEL), /404.*https:\/\/example\.test\/engine\.wasm/);
+  assert.equal((await solver.solveSketch(LEVEL)).status, "solved");
+  assert.equal(asked.length, 2);
+});
+
+test("E15: loading copies only what the engine's memory holds, two pages of 337", async (t) => {
+  let copied = 0;
+  const all = Object.getPrototypeOf(Int32Array.prototype) as { slice: (...a: unknown[]) => { byteLength: number } }, one = ArrayBuffer.prototype as unknown as typeof all;
+  for (const kind of [all, one]) {
+    const slice = kind.slice;
+    t.after(() => { kind.slice = slice; });
+    kind.slice = function (...a) { const r = slice.apply(this, a); copied += r.byteLength; return r; };
+  }
+  await (await anew("copies")).solveSketch(LEVEL);
+  assert.ok(copied >= 2 * 65536 && copied < 4 * 65536, `${copied} bytes copied`);
 });
