@@ -50,9 +50,11 @@ const NO_ANSWER = "The app could not get an answer from its server. Try again.";
 /** What each part of a build is, by its id. An id is only a place in the list, which another part can have in the next build. */
 type Who = Map<string, string>;
 /** A template's part is its role; a drawn part and a solid are the step that makes them (steps says which that is). */
-const whoIn = (m: Model, drawn: readonly DrawnStep[], steps: WeakMap<object, string>): Who => new Map([
-  ...drawn.filter((d) => d.kind !== "plate" && d.kind !== "member").map((d) => [solidId(d.name), steps.get(d)!] as const),
-  ...m.parts.map((p) => [p.id, p.role.startsWith("drawn.") ? steps.get(drawn.find((d) => d.name === p.where)!)! : p.role] as const)]);
+function whoIn(m: Model, drawn: readonly DrawnStep[], steps: WeakMap<object, string>): Who {
+  const step = new Map(drawn.map((d) => [d.name, steps.get(d)!]));
+  return new Map([...drawn.filter((d) => d.kind !== "plate" && d.kind !== "member").map((d) => [solidId(d.name), step.get(d.name)!] as const),
+    ...m.parts.map((p) => [p.id, p.role.startsWith("drawn.") ? step.get(p.where)! : p.role] as const)]);
+}
 /** An id of one build as the same part's id in the next (QA review R4). A part that is gone becomes what it is, and gets its id back from the build that has it again (E62). */
 function follow(from: Who, to: Who): (id: string) => string {
   const at = new Map([...to].map(([id, who]) => [who, id]));
@@ -79,7 +81,8 @@ export function useApp() {
     // The 4 s start when the words show, not when they are said: set together, a computer busy for 4 s ran both at once.
     newsTimer.current = [setTimeout(() => { setNews(text); newsTimer.current = [setTimeout(() => setNews(""), 4000)]; }, 50)];
   };
-  useLayoutEffect(() => onNotKept(() => say(NOT_KEPT)), []);
+  // Shown at once, not on the next tick: on the new screen it lies behind that screen's own line, and must not come up after it.
+  useLayoutEffect(() => onNotKept(() => { say(NOT_KEPT); setNews(NOT_KEPT); }), []);
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("checks");
   const [only, setOnly] = useState<string>("");

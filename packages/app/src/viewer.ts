@@ -193,6 +193,7 @@ export class Viewer {
       return;
     }
     this.ok = true;
+    this.renderer.setPixelRatio(dots());
     this.renderer.setClearColor(0x000000, 0);
     el.appendChild(this.renderer.domElement);
     this.camera.up.set(0, 0, 1);
@@ -300,7 +301,7 @@ export class Viewer {
         // The camera moving or gliding (OrbitControls says so) is a change too.
         if (this.controls.update()) this.dirty = true;
         // Moved to a screen with other dots, or zoomed: the view can keep its size, and then nothing else tells of it (E54).
-        if (this.renderer.getPixelRatio() !== dots()) { this.resize(); this.dirty = true; }
+        if (this.renderer.getPixelRatio() !== dots()) { this.renderer.setPixelRatio(dots()); this.dirty = true; }
         if (!this.dirty) return;
         this.dirty = false;
         draw();
@@ -334,7 +335,6 @@ export class Viewer {
   private straight = false;
 
   private resize(): void {
-    this.renderer.setPixelRatio(dots()); // before the way out below, so a view with no size is not asked again at every frame
     const w = this.el.clientWidth, h = this.el.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);

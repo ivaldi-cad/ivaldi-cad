@@ -48,7 +48,7 @@ for (const screen of ["old", "new"] as const) {
   };
   const eye = (p: Page, name: string) => p.getByRole("button", { name: screen === "old" ? new RegExp(`^Visible: ${name}\\b`) : new RegExp(`^Show ${name}$`) });
 
-  test(`E62: a hidden part is still hidden after a roll back past it and forward again (${screen} screen)`, async (t) => {
+  test(`Part of E62: a hidden part is still hidden after a roll back past it and forward again (${screen} screen; no fading, detail view or folds)`, async (t) => {
     const p = await start(rails);
     t.after(() => p.context().close());
     await eye(p, "C").click();
@@ -63,7 +63,7 @@ for (const screen of ["old", "new"] as const) {
     assert.equal(await eye(p, "C").getAttribute("aria-pressed"), "false", "and its eye is shut");
   });
 
-  test(`E62: a hidden part is hidden again when Undo, Redo, Undo changes or a step turned on brings it back (${screen} screen)`, async (t) => {
+  test(`Part of E62: a hidden part is hidden again when Undo, Redo, Undo changes or a step turned on brings it back (${screen} screen; no fading, detail view or folds)`, async (t) => {
     const p = await start(rails);
     t.after(() => p.context().close());
     await eye(p, "C").click();
@@ -101,7 +101,7 @@ for (const screen of ["old", "new"] as const) {
     assert.deepEqual(await hidden(p), ["D"], "one that is shown again stays shown");
   });
 
-  test(`E62: a part that is renamed, turned into another kind or made anew under a hidden part's name shows, and the hidden one comes back hidden (${screen} screen)`, async (t) => {
+  test(`Part of E62: a part that is renamed, turned into another kind or made anew under a hidden part's name shows, and the hidden one comes back hidden (${screen} screen; no fading, detail view or folds)`, async (t) => {
     const p = await start([...rails, ...block("Block", 2, 2, 2).map((d) => (d.kind === "sketch" ? { ...d, at: [20, 0, 0] } : d))]);
     t.after(() => p.context().close());
     await eye(p, "C").click();
@@ -131,7 +131,7 @@ for (const screen of ["old", "new"] as const) {
     assert.deepEqual(await hidden(p), ["C", "Block"], "the ones that were hidden");
   });
 
-  test(`E62: a hidden part of a template is the same part after a setting numbers the parts anew, or takes it away and Undo brings it back (${screen} screen)`, async (t) => {
+  test(`Part of E62: a hidden part of a template is the same part after a setting numbers the parts anew, or takes it away and Undo brings it back (${screen} screen; no fading, detail view or folds)`, async (t) => {
     const p = await start(rails);
     t.after(() => p.context().close());
     await p.evaluate(() => window.app.setPick(window.app.designs.findIndex((d) => d.name.startsWith("Low dresser"))));
