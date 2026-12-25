@@ -90,7 +90,7 @@ for (const look of LOOKS) test(`the flat stands beside the folded part and follo
   assert.equal(await step(p, "Tray").getAttribute("aria-pressed"), "true");
 });
 
-test("Part of E50: the flat on screen is the laser file's, line for line, and the one worked out by hand from the bend table; with named sizes and a formula", { timeout: 180_000 }, async (t) => {
+test("Part of E33: the flat on screen is the laser file's, line for line, and the one worked out by hand from the bend table; with named sizes and a formula", { timeout: 180_000 }, async (t) => {
   const p = await start(t), file = path.join(data, "designs", "Synthetic", "Bent job", "Tray v1.json");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Synthetic", job: "Bent job", item: "Tray", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], sizes, drawn: [{ ...tray, holes: [{ x: 3, y: 3, d: 0.5 }] }, lip] }));
