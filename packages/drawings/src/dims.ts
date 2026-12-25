@@ -48,6 +48,8 @@ export interface Dim {
    * size in brackets is too wide to share its gap, so it always keeps clear, at the right or top when none is given.
    */
   clear?: 1 | -1;
+  /** The number stands past the line's end, where clear says, however long the line is. */
+  past?: true;
   /** Its exact size does not fit in the line: the fraction stands alone, and the notes of the same sheet give the exact size. */
   bare?: true;
 }
@@ -78,12 +80,12 @@ function side(d: Dim) {
 }
 
 /** How far from the middle of its gap a number of this cover stands: 0, or past the arrows when the gap cannot hold it. */
-const stands = (gap: number, covers: number, clear: Dim["clear"]) =>
-  (clear && gap < covers + DIM.padX ? clear * (gap / 2 + 2 * DIM.arrow + DIM.padX + covers / 2) : 0);
+const stands = (gap: number, covers: number, clear: Dim["clear"], past?: true) =>
+  (clear && (past || gap < covers + DIM.padX) ? clear * (gap / 2 + 2 * DIM.arrow + DIM.padX + covers / 2) : 0);
 
 /** The bottom and top of an upright size's number on the sheet. */
 export function numberSpan(d: Dim): [number, number] {
-  const h = tall(d.value), y = (d.a[1] + d.b[1]) / 2 + stands(Math.abs(d.b[1] - d.a[1]), h, side(d));
+  const h = tall(d.value), y = (d.a[1] + d.b[1]) / 2 + stands(Math.abs(d.b[1] - d.a[1]), h, side(d), d.past);
   return [y - h / 2, y + h / 2];
 }
 
@@ -112,11 +114,8 @@ export const fitsAcross = (d: Dim): boolean => text(ruler, d.value).w + 2 * DIM.
 
 /** Where a size's number stands on the sheet, its extension lines (own), and those with its dimension line and tails (lines). */
 export function dimMarks(doc: Doc, d: Dim): { box: Rect; own: Line[]; lines: Line[] } {
-  const h = d.axis === "h", k = h ? 0 : 1, t = text(doc, d.value, d.bare);
-  const mid = (d.a[k]! + d.b[k]!) / 2 + stands(Math.abs(d.b[k]! - d.a[k]!), h ? t.w : t.h, side(d));
-  const [cx, cy] = h ? [mid, d.at] : [d.at, mid];
+  const h = d.axis === "h", k = h ? 0 : 1, t = text(doc, d.value, d.bare), [x0, cy] = place(d, t);
   const own = extensions(d), lo = Math.min(d.a[k]!, d.b[k]!) - 2 * DIM.arrow, hi = Math.max(d.a[k]!, d.b[k]!) + 2 * DIM.arrow;
-  const x0 = cx - (h ? t.w : t.nw) / 2;
   return { box: [x0, cy - t.h / 2, x0 + t.w, cy + t.h / 2], own, lines: [...own, h ? [[lo, d.at], [hi, d.at]] : [[d.at, lo], [d.at, hi]]] };
 }
 
@@ -126,8 +125,8 @@ export function leaderMarks(doc: Doc, l: Leader): { box: Rect; lines: Line[] } {
   return { box: [x, l.to[1] - CAP / 2, x + doc.font("Helvetica").fontSize(DIM.size).widthOfString(l.text), l.to[1] + CAP / 2], lines: [[l.from, l.to]] };
 }
 
-/** Width of the dimension text, of its number alone (nw), its height, and a function drawing it from x0, its middle at cy. */
-function text(doc: Doc, inches: number, bare?: true): { w: number; nw: number; h: number; draw: (x0: number, cy: number) => void } {
+/** Width of the dimension text, of its number alone (nw), its height, and from x0, its middle at cy, the boxes of its figures and a function drawing it. */
+function text(doc: Doc, inches: number, bare?: true): { w: number; nw: number; h: number; boxes: (x0: number, cy: number) => Rect[]; draw: (x0: number, cy: number) => void } {
   const { exact, ...t } = dimText(inches);
   doc.font("Helvetica").fontSize(DIM.size);
   const ww = t.whole ? doc.widthOfString(t.whole) : 0;
@@ -138,6 +137,12 @@ function text(doc: Doc, inches: number, bare?: true): { w: number; nw: number; h
   return {
     w, nw,
     h: tall(inches),
+    boxes: (x0, cy) => {
+      const base = cy - CAP / 2, mid = x0 + ww + bar / 2;
+      const box = (wide: number, x: number, y: number): Rect => [x, y, x + wide, y + CAP];
+      const half = (s: string, y: number) => { const wide = doc.font("Helvetica").fontSize(DIM.size).widthOfString(s); return box(wide, mid - wide / 2, y); };
+      return [...(t.whole ? [box(ww, x0, base)] : []), ...(t.num ? [half(t.num, base + STACK.up), half(t.den!, base - STACK.down)] : []), ...(ew ? [box(ew, x0 + nw + space, base)] : [])];
+    },
     draw: (x0, cy) => {
       const base = cy - CAP / 2;
       const put = (s: string, x: number, y: number) => doc.text(s, x, Y(y), { baseline: "alphabetic", lineBreak: false });
@@ -177,27 +182,43 @@ function arrowAlong(doc: Doc, tip: Pt, dx: number, dy: number): void {
   doc.lineWidth(0.25).polygon([tip[0], Y(tip[1])], [bx - dy * DIM.half, Y(by + dx * DIM.half)], [bx + dy * DIM.half, Y(by - dx * DIM.half)]).fillAndStroke();
 }
 
+/** What of a size is drawn along its line: the arrows, each its tip and the way it points, and the pieces of the line. */
+function strokes(doc: Doc, d: Dim): { arrows: [Pt, number, number][]; pieces: Line[] } {
+  const h = d.axis === "h", k = h ? 0 : 1, t = text(doc, d.value, d.bare);
+  const lo = Math.min(d.a[k]!, d.b[k]!), hi = Math.max(d.a[k]!, d.b[k]!), mid = (lo + hi) / 2;
+  const room = h ? t.w + 2 * DIM.padX : t.h + 2 * DIM.padY;
+  const P = (along: number): Pt => (h ? [along, d.at] : [d.at, along]);
+  const [ux, uy] = h ? [1, 0] : [0, 1];
+  const tail = 2 * DIM.arrow;
+  if (d.past && hi - lo > tail) return { arrows: [[P(lo), -ux, -uy], [P(hi), ux, uy]], pieces: [[P(lo + DIM.arrow), P(hi - DIM.arrow)], d.clear === -1 ? [P(lo), P(lo - tail)] : [P(hi), P(hi + tail)]] };
+  if (hi - lo >= room + tail) return { arrows: [[P(lo), -ux, -uy], [P(hi), ux, uy]], pieces: [[P(lo + DIM.arrow), P(mid - room / 2)], [P(mid + room / 2), P(hi - DIM.arrow)]] };
+  // Too short: arrows outside pointing in, with a tail as long as an arrow.
+  return { arrows: [[P(lo), ux, uy], [P(hi), -ux, -uy]], pieces: [[P(lo - DIM.arrow), P(lo - tail)], [P(hi + DIM.arrow), P(hi + tail)]] };
+}
+
+/** Where a size's number stands: its left end and its middle level. */
+function place(d: Dim, t: { w: number; nw: number; h: number }): [number, number] {
+  const h = d.axis === "h", k = h ? 0 : 1;
+  const mid = (d.a[k]! + d.b[k]!) / 2 + stands(Math.abs(d.b[k]! - d.a[k]!), h ? t.w : t.h, side(d), d.past);
+  return h ? [mid - t.w / 2, d.at] : [d.at - t.nw / 2, mid];
+}
+
+/** All a size puts on the sheet, as it is drawn: a box round each of its figures, its extension lines, and along its line the arrows' edges and the pieces between them. */
+export function dimInk(d: Dim): { boxes: Rect[]; extensions: Line[]; along: Line[] } {
+  const t = text(ruler, d.value, d.bare), { arrows, pieces } = strokes(ruler, d);
+  const edges = arrows.flatMap(([[x, y], dx, dy]): Line[] => {
+    const bx = x - dx * DIM.arrow, by = y - dy * DIM.arrow, p: Pt = [bx - dy * DIM.half, by + dx * DIM.half], q: Pt = [bx + dy * DIM.half, by - dx * DIM.half];
+    return [[[x, y], p], [p, q], [q, [x, y]]];
+  });
+  return { boxes: t.boxes(...place(d, t)), extensions: extensions(d), along: [...edges, ...pieces] };
+}
+
 export function drawDim(doc: Doc, d: Dim): void {
   doc.save().strokeColor("#000000").fillColor("#000000").lineCap("butt");
-  const h = d.axis === "h";
+  const { arrows, pieces } = strokes(doc, d), t = text(doc, d.value, d.bare);
   for (const [p, q] of extensions(d)) seg(doc, ...p, ...q);
-  const lo = Math.min(h ? d.a[0] : d.a[1], h ? d.b[0] : d.b[1]);
-  const hi = Math.max(h ? d.a[0] : d.a[1], h ? d.b[0] : d.b[1]);
-  const t = text(doc, d.value, d.bare);
-  const room = h ? t.w + 2 * DIM.padX : t.h + 2 * DIM.padY;
-  const mid = (lo + hi) / 2;
-  const P = (along: number): Pt => (h ? [along, d.at] : [d.at, along]);
-  const line = (a: number, b: number) => { const [x0, y0] = P(a), [x1, y1] = P(b); seg(doc, x0, y0, x1, y1); };
-  const [ux, uy] = h ? [1, 0] : [0, 1];
-  if (hi - lo >= room + 2 * DIM.arrow) {
-    arrow(doc, P(lo), -ux, -uy); arrow(doc, P(hi), ux, uy);
-    line(lo + DIM.arrow, mid - room / 2); line(mid + room / 2, hi - DIM.arrow);
-  } else {
-    // Too short: arrows outside pointing in, with a tail as long as an arrow.
-    arrow(doc, P(lo), ux, uy); arrow(doc, P(hi), -ux, -uy);
-    line(lo - DIM.arrow, lo - 2 * DIM.arrow); line(hi + DIM.arrow, hi + 2 * DIM.arrow);
-  }
-  const [cx, cy] = P(mid + stands(hi - lo, h ? t.w : t.h, side(d)));
-  t.draw(cx - (h ? t.w : t.nw) / 2, cy);
+  for (const a of arrows) arrow(doc, ...a);
+  for (const [p, q] of pieces) seg(doc, ...p, ...q);
+  t.draw(...place(d, t));
   doc.restore();
 }
