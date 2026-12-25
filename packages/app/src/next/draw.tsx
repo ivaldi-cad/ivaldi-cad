@@ -9,7 +9,8 @@ import { Refusal } from "@gerarden-cad/core/design";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { sketchOnFace } from "@gerarden-cad/core/sketch-face";
 import { addLock, newSketch } from "@gerarden-cad/core/sketch-tools";
-import { sizedStep } from "../editing.ts";
+import { differs, editor, sizedStep } from "../editing.ts";
+import { newFrame } from "../member.ts";
 import { changed, isWood, noRepeat, patternHeld, putOnFace, SAY, type Cut, type PickedOn } from "../plate.ts";
 import { nextSketchName, solve } from "../sketcher.tsx";
 import { solidResult } from "../solids/solids.tsx";
@@ -251,6 +252,21 @@ export function startPlate(c: Ctx, s: Screen): void {
   c.openPlate(null);
   if (face && !half) putPlate(c, face);
 }
+/** A new member, or the one that is half drawn (its panel is in member.tsx): the next click in the view is where it starts. */
+export function startMember(c: Ctx, s: Screen): void {
+  if (!c.base) return s.set({ page: "files" });
+  finish(c, s); stop(c, s);
+  s.pick({}); s.say(null); c.setSelected(null);
+  c.openMember(null);
+  c.upMember((e) => (e.orig || differs(e) || e.past ? e : { ...e, aim: "from", fresh: true }));
+}
+/** A new frame, or the one that is half drawn: the next click is its lower left corner. */
+export function startFrame(c: Ctx, s: Screen): void {
+  if (!c.base) return s.set({ page: "files" });
+  finish(c, s); stop(c, s);
+  s.pick({}); s.say(null); c.setSelected(null); c.setStarting(null); c.setTab("members");
+  if (!c.frameEd) c.setFrameEd({ ...editor(null, () => newFrame(c.members.length + 1, c.startFor("frame"))), aim: "corner" });
+}
 const ROOM = 0.12; // CAD: the share of a plate left clear on each side of it, for its sizes and the card of what is open
 /** Looks straight at the plate being drawn, and at nothing else. */
 export function lookPlate(c: Ctx, sized: DrawnPlate): void {
@@ -361,6 +377,7 @@ export function edit(c: Ctx, s: Screen, name: string): void {
   if (c.rolled !== undefined) c.setMarker(null);
   if (d.kind === "sketch") { s.asked.current++; s.good.current = null; c.setTab("part"); open(c, s, d, null, false); return; }
   if (d.kind === "plate") { if (isFromSketch(d)) return edit(c, s, d.sketch); s.pick({}); c.setSelected(null); return c.openPlate(d); }
+  if (d.kind === "member") { s.pick({}); c.setSelected(null); return c.openMember(d); }
   const hole = oneHole(c, d);
   if (d.kind === "extrude" || hole) return reopen(c, s, d as Pull, hole?.k);
   s.go("old", oldStep(d.name));

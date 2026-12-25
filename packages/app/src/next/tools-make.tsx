@@ -2,7 +2,7 @@ import type { DrawnStep } from "@gerarden-cad/core/drawn";
 import { needs, toolWords } from "@gerarden-cad/core/words/tools";
 import type { Ctx } from "../state.tsx";
 import { HELD } from "../editing.ts";
-import { drawWith, edit, finish, fixSizes, startExtrude, startHole, startPlate } from "./draw.tsx";
+import { drawWith, edit, finish, fixSizes, startExtrude, startFrame, startHole, startMember, startPlate } from "./draw.tsx";
 import type { Screen } from "./screen.ts";
 import type { Shape } from "./shapes.ts";
 import type { OldPlace } from "./switch.ts";
@@ -40,8 +40,8 @@ export const actions: Action[] = [
   { id: "revolve", icon: "revolve", group: "Solid", ...button("[data-revolve]"), held: flat },
   { id: "loft", icon: "loft", group: "Solid" },
   { id: "hole", icon: "hole", group: "Solid", run: startHole, on: (c, s) => s.doing?.kind === "spot" || c.preview?.kind === "hole" || c.plateEd?.aim === "hole" },
-  { id: "frame", icon: "member", group: "Solid", old: { tab: "members", press: "[data-draw-frame]" }, held: (c) => c.memberEd ? needs.finish : undefined },
-  { id: "member", icon: "member", group: "Solid", ...button("[data-draw-member]") },
+  { id: "frame", icon: "frame", group: "Solid", run: startFrame, on: (c) => !!c.frameEd, held: (c) => (c.memberEd ? needs.finish : c.drawHeld ? HELD : undefined) },
+  { id: "member", icon: "member", group: "Solid", run: startMember, on: (c) => !!c.memberEd, held: (c) => (c.drawHeld ? HELD : undefined) },
   { id: "pull", icon: "pull", group: "Solid" },
   { id: "fillet", icon: "fillet", group: "Solid", ...button("[data-fillet]"), held: solid },
   { id: "chamfer", icon: "chamfer", group: "Solid", ...button("[data-chamfer]"), held: solid },
@@ -72,7 +72,7 @@ export const actions: Action[] = [
 
 export const BAR = {
   Sketch: [["plane"], ["line", "rect", "circle", "arc", "slot", "polygon"], ["size", "locks", "lock"], ["trim", "offset", "guide", "project"]],
-  Solid: [["plane", "extrude", "revolve", "loft", "hole", "member"], ["fillet", "chamfer", "shell", "combine"], ["pattern", "mirror"], ["measure", "section"], ["cutlist", "rules"]],
+  Solid: [["plane", "extrude", "revolve", "loft", "hole", "member", "frame"], ["fillet", "chamfer", "shell", "combine"], ["pattern", "mirror"], ["measure", "section"], ["cutlist", "rules"]],
   "Sheet metal": [["plane", "plate"], ["flange", "relief", "unfold"], ["extrude", "hole"], ["cutlist", "rules"]],
   Surface: [["plane"], ["patch", "thicken", "stitch"]],
   Mesh: [["meshin", "reduce", "solidify"]],

@@ -8,10 +8,10 @@ import { FINISH_WORDS, type Finish } from "@gerarden-cad/core/part";
 import { STOCK } from "@gerarden-cad/core/stock";
 import { SaveBar, type SaveAnswer, type SaveFor, type SaveForm, type SetSaveForm } from "./params.tsx";
 import { drop, HELD, howToFix, readTyped, refusals, SAVING, sizeBox, type Ed, type ResolveDrawing, type Update } from "./boxes.tsx";
-import { END_WORDS, endsOf, FRAME_PLANES, KIND_WORDS, lengthSaid, memberProblem, profiles, SNAP_WORDS, snapped, tubes, TURN_WORDS, withCut, withTurn } from "./member.ts";
+import { END_WORDS, endsOf, FRAME_PLANES, KIND_WORDS, lengthSaid, memberProblem, profiles, SNAP_WORDS, snapped, stepped, tubes, TURN_WORDS, withCut, withTurn } from "./member.ts";
 export { newFrame, newMember } from "./member.ts";
 
-export function Members({ members, saved, ed, setEd, others, resolveDrawing, isNew, frame, setFrame, frameMade, onOpen, onTakeOut, onCancel, onCommit, onFrame, onFrameCancel, onFrameMake, refused, elsewhere, onUndo, onSave, saving, saveFor, first, form, setForm, drawHeld }: {
+export function Members({ members, saved, ed, setEd: upMember, others, resolveDrawing, isNew, frame, setFrame: upFrame, frameMade, onOpen, onTakeOut, onCancel, onCommit, onFrame, onFrameCancel, onFrameMake, refused, elsewhere, onUndo, onSave, saving, saveFor, first, form, setForm, drawHeld }: {
   members: DrawnMember[]; saved: DrawnMember[];
   /** The member being drawn, kept by the app; null when none is. */
   ed: Ed<DrawnMember> | null; setEd: Update<Ed<DrawnMember>>;
@@ -30,6 +30,8 @@ export function Members({ members, saved, ed, setEd, others, resolveDrawing, isN
   drawHeld: boolean;
 }) {
   const m = ed?.item ?? null;
+  // Each change here is one step of the Undo the new screen has while a part is open.
+  const setEd = (f: (e: Ed<DrawnMember>) => Ed<DrawnMember>, group?: string) => upMember((e) => stepped(f(e), e, group)), setFrame = (f: (e: Ed<RectFrame>) => Ed<RectFrame>, group?: string) => upFrame((e) => stepped(f(e), e, group));
   const problem = useMemo(() => (m ? memberProblem(m, others, resolveDrawing) : ""), [m, others, resolveDrawing]);
   const changes = JSON.stringify(members) === JSON.stringify(saved) ? 0 : 1;
   const label = (id: string) => STOCK.get(id)?.label ?? id;
@@ -37,7 +39,7 @@ export function Members({ members, saved, ed, setEd, others, resolveDrawing, isN
 
   if (!ed || !m) {
     const fb = (key: string, now: number, set: (x: number) => void, words: string) => sizeBox(frame!, setFrame, key, now, set, words);
-    const putFrame = (f: RectFrame) => setFrame((e) => ({ ...e, item: f }));
+    const putFrame = (f: RectFrame, group?: string) => setFrame((e) => ({ ...e, item: f }), group);
     const fsaid = frame ? refusals(frame) : [];
     return (
       <div class="sketch members">
@@ -47,7 +49,7 @@ export function Members({ members, saved, ed, setEd, others, resolveDrawing, isN
         {frame && <div class="frame-form" role="group" aria-label="Frame from a rectangle">
           <p class="hint">A rectangle drawn like a plate (its lower-left corner, its width and height), made into four tubes mitred at the corners, long points outside.</p>
           <table class="props"><tbody>
-            <tr><th>Name</th><td><input aria-label="Frame name" value={frame.item.name} onInput={(e) => putFrame({ ...frame.item, name: (e.target as HTMLInputElement).value })} /></td></tr>
+            <tr><th>Name</th><td><input aria-label="Frame name" value={frame.item.name} onInput={(e) => putFrame({ ...frame.item, name: (e.target as HTMLInputElement).value }, "name")} /></td></tr>
             <tr><th>Tube</th><td><select aria-label="Frame tube" value={frame.item.stock} onChange={(e) => putFrame({ ...frame.item, stock: (e.target as HTMLSelectElement).value })}>
               {tubes().map((t) => <option value={t.id}>{t.label}</option>)}</select></td></tr>
             <tr><th>Drawn on</th><td><select aria-label="Frame plane" value={frame.item.plane} onChange={(e) => putFrame({ ...frame.item, plane: (e.target as HTMLSelectElement).value as SketchPlane })}>
@@ -75,7 +77,7 @@ export function Members({ members, saved, ed, setEd, others, resolveDrawing, isN
     );
   }
 
-  const put = (x: DrawnMember) => setEd((e) => drop({ ...e, item: x }, (k) => k === "snap"));
+  const put = (x: DrawnMember, group?: string) => setEd((e) => drop({ ...e, item: x }, (k) => k === "snap"), group);
   const box = (key: string, now: number, set: (x: number) => void, words: string) => sizeBox(ed, setEd, key, now, set, words);
   const bad = refusals(ed);
   const ok = !problem && bad.length === 0;
@@ -103,7 +105,7 @@ export function Members({ members, saved, ed, setEd, others, resolveDrawing, isN
       {bad.map((t) => <p class="refusal" role="alert">{t}</p>)}
       {problem && <p class="refusal" role="alert">{howToFix(problem)}</p>}
       <table class="props"><tbody>
-        <tr><th><label for="member-name">Name</label></th><td><input id="member-name" aria-label="Name" value={m.name} onInput={(e) => put({ ...m, name: (e.target as HTMLInputElement).value })} /></td></tr>
+        <tr><th><label for="member-name">Name</label></th><td><input id="member-name" aria-label="Name" value={m.name} onInput={(e) => put({ ...m, name: (e.target as HTMLInputElement).value }, "name")} /></td></tr>
         <tr><th>Material</th><td><select aria-label="Material" value={m.stock} onChange={(e) => put({ ...m, stock: (e.target as HTMLSelectElement).value })}>
           {profiles().map(([k, list]) => <optgroup label={KIND_WORDS[k]}>{list.map((s) => <option value={s.id}>{s.label}</option>)}</optgroup>)}</select></td></tr>
         <tr><th>Finish</th><td><select aria-label="Finish" value={m.finish ?? "raw"} onChange={(e) => put({ ...m, finish: (e.target as HTMLSelectElement).value as Finish })}>
