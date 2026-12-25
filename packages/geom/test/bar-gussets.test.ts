@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bar, buildDesign, cabinet, intentOf, Refusal, SCHEMA, worldBox, type LinearPart } from "@gerarden-cad/core";
 import { failed, runChecks } from "../src/index.ts";
-import { makers } from "./furniture-maker.ts";
+import { makers, oddSize, offers, requestedParts, type OddDesign } from "./furniture-maker.ts";
 
 type Bar = Record<string, unknown> & { D: number; bays: { [key: string]: unknown; sink?: { [key: string]: unknown; y: number } }[] };
 
@@ -190,4 +190,258 @@ test("the test maker puts appliances on the floor beside sinks, some that fit an
     for (const q of made) assert.equal(said(q), undefined, `after: ${why}`);
   }
   assert.ok(fit >= 5 && refused >= 20 && named >= 20, `${fit} fit, ${refused} refused, ${named} named a size`);
+});
+
+test("E16: a plank floor stops beside the appliance, with no ledger in its opening (2.42)", () => {
+  const p = beside({}, { floor: "plank", gusset_x: [12.1875, 25.375, 48.8125] });
+  assert.equal(said(p), undefined);
+  const ps = bar.build(p).parts;
+  assert.ok(!ps.some((x) => x.role === "floor.1" || x.role.startsWith("ledger.1.floor.")));
+  assert.equal(ps.filter((x) => x.role.startsWith("ledger.2.floor.")).length, 4);
+});
+
+const led = { driver: { x: 6, y: 6, z: 1 }, switch: { x: 8, y: 8, z: 1 } };
+const manual = [12.1875, 25.375, 48.8125];
+const enclosed = { w: 28, appliance: { ...fridge, enclosure: true } };
+
+test("E16: the offered appliance height starts on the plank, including the restored frame (2.42)", () => {
+  const p = { W: 34, D: 24, H: 36, back: "open", floor: "plank", bays: [{ w: 28, appliance: fridge }] };
+  const why = said(p) ?? "";
+  const [q] = offers(p, why);
+  assert.ok(q);
+  const parts = bar.build(q).parts;
+  const z = (role: string) => worldBox(parts.find((part) => part.role === role) as LinearPart);
+  assert.equal(z("face.rail.top")[4] - z("floor.1")[5], fridge.h);
+  assert.match(said({ ...q, H: q.H - 1 / 16 }) ?? "", /make the bar at least/);
+  assert.deepEqual(checked(q, parts), []);
+});
+
+for (const [kind, seed, issue, words] of [
+  ["bar", 24305, "a depth rail, a low shelf and a sink on another gusset", /depth rail.*"gusset_x".*shelf.*centre line \("y"\)/],
+  ["cabinet", 24209, "a front gusset with no room on the side and a low shelf", /shelf.*front gusset.*centre line \("y"\)/],
+  ["bar", 24547, "a middle sink on a front gusset", /middle bay.*centre line \("y"\)/],
+  ["cabinet", 24278, "a sink squeezed between the top light and a back gusset", /back top gusset.*"top".*centre line \("y"\)/],
+  ["bar", 25371, "a light and a back gusset both in the bowl above a low shelf", /shelf.*back top gusset.*centre line \("y"\)/],
+  ["bar", 24279, "every bay on the room floor in a bar deeper than wide", /front rails.*"on_floor"/],
+] as const) test("E05, E47: every offer builds for " + issue, () => {
+  const t = kind === "bar" ? bar : cabinet, p = oddSize(kind, seed, "original");
+  let why = "";
+  try { t.build(p); } catch (e) { assert.ok(e instanceof Refusal); why = e.message; }
+  assert.match(why, words);
+  const edits = offers(p, why);
+  assert.ok(edits.length);
+  for (const q of edits) {
+    const parts = t.build(q).parts;
+    assert.deepEqual(failed(runChecks(parts, intentOf({ template: t.ID, params: q }))), [], why);
+  }
+});
+
+test("E05: the top light cannot cross a depth rail or liner, but a shelf run fits (2.42)", () => {
+  for (const enclosure of [false, true]) {
+    const p = beside({ shelves: [16] }, { lights: led, gusset_x: manual });
+    if (enclosure) { p.W = 63; p.bays[0] = enclosed; }
+    const why = said(p) ?? "";
+    assert.match(why, enclosure ? /LED.*liner.*"runs".*16/ : /LED.*depth rail.*"runs".*16/);
+    assert.equal(said({ ...p, lights: { ...led, runs: [16] } }), undefined);
+    assert.match(said({ ...p, lights: { ...led, runs: ["top"] } }) ?? "", /leave "lights" out/);
+    assert.equal(said({ ...p, lights: undefined }), undefined);
+  }
+});
+
+test("E05: a closed back covers the enclosure vents, the same size with an open back builds (2.42)", () => {
+  const p = { ...beside({}, { W: 63, gusset_x: manual }), bays: [enclosed, { w: 23 }] };
+  assert.match(said({ ...p, back: "closed" }) ?? "", /backer.*vented back panel.*bay 1.*"open"/);
+  assert.equal(said(p), undefined);
+});
+
+test("E05: the divider beside an enclosure cannot share the next appliance's bottom depth rail (2.42)", () => {
+  const p = { W: 91, D: 24, H: 42, back: "open", dividers: true, gusset_x: [12, 27, 52, 78],
+    bays: [enclosed, { w: 26, appliance: fridge }, { w: 23 }] };
+  assert.match(said(p) ?? "", /divider.*bottom depth rail.*bay 2.*"on_floor".*91"/);
+  assert.equal(said({ ...p, bays: [enclosed, { w: 26, appliance: { ...fridge, on_floor: false } }, { w: 23 }] }), undefined);
+});
+
+test("E05, E47: every bay on the room floor leaves no face rails, including two enclosures on one back stile (2.42)", () => {
+  for (const [W, bays] of [[34, [{ w: 28, appliance: fridge }]], [64, [{ w: 28, appliance: fridge }, { w: 28, appliance: fridge }]], [68, [enclosed, enclosed]]] as const) {
+    const p = { W, D: 24, H: 36, back: "open", dividers: bays.length > 1, bays: [...bays] };
+    const why = said(p) ?? "";
+    assert.match(why, bays[0] === enclosed ? /back bottom rail.*back stile/ : /front rails/);
+    const size = /([\d/-]+)" wide.*?([\d/-]+)" tall/.exec(why);
+    assert.ok(size, why);
+    assert.equal(said({ ...p, W: inches(size[1]!), H: inches(size[2]!), bays: bays.map(() => ({ w: 28, appliance: { ...fridge, on_floor: false } })) }), undefined, why);
+  }
+});
+
+const single = { W: 34, D: 24, H: 36, back: "open", bays: [{ w: 24, door: { hinge: "L" } }], shelf: "steel" };
+
+function cabinetEdits(p: OddDesign, words: RegExp) {
+  let why = "";
+  try { cabinet.build(p); } catch (e) { assert.ok(e instanceof Refusal); why = e.message; }
+  assert.match(why, words);
+  const choices = offers(p, why);
+  assert.ok(choices.length);
+  for (const q of choices) {
+    const parts = cabinet.build(q).parts;
+    assert.deepEqual(failed(runChecks(parts, intentOf({ template: cabinet.ID, params: q }))), [], why);
+  }
+  return choices;
+}
+
+test("a middle sink with no clear centre line gets four tested R17 gusset centres, even with a low shelf", () => {
+  for (const shelves of [[], [4.25]]) {
+    const p = { W: 82, D: 21, H: 36, back: "open", side_panels: "mesh", dividers: true,
+      bays: [{ w: 22, shelves }, { w: 24, sink: SINK }, { w: 22 }] };
+    for (const q of cabinetEdits(p, /front gusset.*bay 2.*"gusset_x"/)) {
+      assert.ok(Array.isArray(q.gusset_x) && q.gusset_x.length === 4);
+      assert.equal(q.D, p.D);
+      assert.deepEqual(q.bays[1]!.sink, SINK);
+    }
+  }
+});
+
+test("when even the gussets cannot fit beside the sink, name a tested front-to-back size and its cut-out", () => {
+  const p = { ...single, D: 20, bays: [{ w: 24, sink: { ...SINK, w: 24, y: 10 } }] };
+  for (const q of cabinetEdits(p, /less front to back.*"d".*cut-out/)) {
+    assert.equal(q.D, p.D);
+    assert.equal(q.bays[0]!.sink!.h, SINK.h);
+    assert.ok(q.bays[0]!.sink!.d! < SINK.d);
+  }
+});
+
+test("the shelf carrying the catch needs room for the magnet under the top rail", () => {
+  for (const h of [33.3125, 33.375, 33.4375, 33.5]) {
+    const options = cabinetEdits({ ...single, shelves: [h] }, /door catch.*top rail.*to 33-1\/4"/);
+    assert.ok(options.some((q) => q.shelves?.includes(33.25)));
+  }
+  for (const p of [{ ...single, shelves: [33.25] }, { ...single, shelves: [18, 33.5] },
+    { ...single, shelf: "wood", shelves: [33.5] }, { ...single, bays: [{ w: 24 }], shelves: [33.5] }]) {
+    assert.deepEqual(failed(runChecks(cabinet.build(p).parts, intentOf({ template: cabinet.ID, params: p }))), []);
+  }
+});
+
+test("a shallow case names the depth that fits the shelf light ahead of the back ledger", () => {
+  const p = { ...single, shelves: [16], lights: led };
+  for (const D of [8, 8.0625, 8.125, 8.1875, 8.4375])
+    cabinetEdits({ ...p, D }, /LED.*back ledger.*8-1\/2" deep/);
+  for (const q of [{ ...p, D: 8.5 }, { ...p, D: 8.125, lights: undefined }])
+    assert.deepEqual(failed(runChecks(cabinet.build(q).parts, intentOf({ template: cabinet.ID, params: q }))), []);
+});
+
+for (const [what, covered] of [
+  ["minimum depth", (p: OddDesign) => p.D === 8],
+  ["sink under 22 deep", (p: OddDesign) => p.D < 22 && p.bays.some((b) => b.sink)],
+  ["shelf under the top rail", (p: OddDesign) => [p, ...p.bays].some((b) => b.shelves?.some((h) => h >= p.H - 2.6875))],
+  ["drawer", (p: OddDesign) => p.bays.some((b) => b.drawers)],
+] as const) test("the odd-size sweep tries " + what, () => {
+  for (const kind of ["bar", "cabinet"] as const) {
+    let seen = false;
+    for (let seed = 24200; seed < 27200 && !seen; seed++) seen = covered(oddSize(kind, seed));
+    assert.ok(seen, kind);
+  }
+});
+
+// No door here. Its magnet would give away the missing shelf to R59.
+const lit = { ...single, bays: [{ w: 24 }], shelves: [16], lights: led };
+test("the sweep spots a missing shelf even when its ledgers and light disappear with it", () => {
+  const parts = cabinet.build(lit).parts;
+  const lost = parts.filter((p) => !/^(shelf|ledger|light\.run)\.1\.1/.test(p.role));
+  assert.match(requestedParts(lit, lost).join(), /shelf\.1\.1/);
+  assert.deepEqual(requestedParts(lit, parts), []);
+});
+
+test("the sweep spots a top light with no length", () => {
+  const parts = cabinet.build(lit).parts;
+  const top = parts.find((p) => p.role === "light.run.top")!;
+  assert.ok(top.shape === "item" && top.bodies?.length);
+  for (const body of top.bodies) body.box = [body.box[0], body.box[0], body.box[2], body.box[3], body.box[4], body.box[5]];
+  assert.match(requestedParts(lit, parts).join(), /light\.run\.top/);
+});
+
+test("the sweep asks for each door, drawer and sink", () => {
+  const p = { ...single, W: 86, dividers: true, bays: [...single.bays, { w: 24, drawers: { faces: [7, 22.5] } }, { w: 24, sink: { ...SINK, y: 12 } }] };
+  const parts = cabinet.build(p).parts;
+  for (const role of ["door.1", "drawer.2-2", "sink.1"])
+    assert.ok(requestedParts(p, parts.filter((part) => !part.role.startsWith(role))).some((s) => s.includes(role)));
+  assert.deepEqual(requestedParts(p, parts), []);
+});
+
+const onlyDrawers = { ...beside({ drawers: { faces: [7, 28.5] } }, { gusset_x: manual }), W: 61, H: 42 };
+test("R42: the drawer bay and a fridge on the room floor need no floor panels", () => {
+  const seed = oddSize("bar", 24278);
+  let why = "";
+  try { bar.build(seed); } catch (e) { assert.ok(e instanceof Refusal); why = e.message; }
+  assert.match(why, /"gusset_x"/);
+  for (const p of [onlyDrawers, ...offers(seed, why)]) {
+    const parts = bar.build(p).parts;
+    assert.ok(!parts.some((part) => part.role.startsWith("floor.")));
+    assert.deepEqual(checked(p, parts), []);
+  }
+});
+
+test("R42: removing the only required floor still fails in a mixed bar, under a fridge or under shelves", () => {
+  const mixed = { ...onlyDrawers, W: 87, bays: [...onlyDrawers.bays, { w: 24 }], gusset_x: [12, 25, 48, 70] };
+  for (const [t, p] of [[bar, mixed], [bar, { ...single, bays: [{ w: 24, appliance: { ...fridge, w: 20, h: 25, on_floor: false } }] }],
+    [cabinet, { ...single, bays: [{ w: 24 }], shelves: [16] }]] as const) {
+    const intent = intentOf({ template: t.ID, params: p });
+    assert.ok(intent.expects.includes("floor"));
+    const parts = t.build(p).parts;
+    assert.deepEqual(failed(runChecks(parts, intent)), []);
+    const missing = parts.filter((part) => !part.role.startsWith("floor."));
+    assert.equal(missing.length, parts.length - 1);
+    assert.ok(failed(runChecks(missing, intent)).some((c) => c.rule === "R42" && c.measured.includes("no floor")));
+  }
+  for (const on_floor of [undefined, false, 1, "true"])
+    assert.ok(intentOf({ template: bar.ID, params: { bays: [{ appliance: { on_floor } }] } }).expects.includes("floor"));
+});
+
+test("R17: an appliance gusset past the end of its rail needs a deeper bar, including a shelf light", () => {
+  for (const p of [{ ...beside({}, { gusset_x: manual }), W: 61, H: 42, D: 8 }, oddSize("bar", 26271)]) {
+    const why = said(p) ?? "";
+    assert.match(why, /gusset.*rail.*make the bar at least 12-7\/8" deep/);
+    for (const q of offers(p, why)) assert.equal(said(q), undefined, why);
+  }
+});
+
+test("R17: a hand layout can keep the same sink by turning the end gussets onto the side rails", () => {
+  const p = { ...single, D: 21, bays: [{ w: 24, sink: { ...SINK, y: 10 } }] };
+  const parts = cabinet.build({ ...p, gusset_x: [5, 9, 25] }).parts;
+  assert.deepEqual(failed(runChecks(parts, intentOf({ template: cabinet.ID, params: p }))), []);
+  for (const q of cabinetEdits(p, /front gusset.*"gusset_x"/)) {
+    assert.deepEqual(q.bays, p.bays);
+    assert.ok(Array.isArray(q.gusset_x) && q.gusset_x.length === 3);
+  }
+});
+
+test("the sweep requires the switch, driver and each requested light run", () => {
+  const parts = cabinet.build(lit).parts;
+  for (const role of ["light.driver", "light.switch", "light.run.1.1", "light.run.top"])
+    assert.ok(requestedParts(lit, parts.filter((p) => p.role !== role)).some((s) => s.includes(role)), role);
+});
+
+test("a shallow sink beside a floor appliance gets one tested back layout, even with a second clash at the depth rail", () => {
+  for (const gusset_x of [undefined, manual]) {
+    const p = { ...beside({ sink: { ...SINK, y: 11 } }, { D: 21, gusset_x }), W: 61, H: 42 };
+    assert.equal(said({ ...p, gusset_x: [8, 14, 20] }), undefined);
+    const why = said(p) ?? "";
+    assert.match(why, /back top gusset.*"gusset_x"/);
+    assert.equal(why.match(/"gusset_x"/g)?.length, 1);
+    assert.doesNotMatch(why, /less front to back/);
+    for (const q of offers(p, why)) {
+      assert.deepEqual(q.bays, p.bays);
+      assert.equal(said(q), undefined);
+    }
+  }
+});
+
+test("R42: a minimum-depth case needs positive end ledgers on shelves and plank floors", () => {
+  for (const p of [oddSize("cabinet", 26198), { ...single, D: 8, floor: "plank" }]) {
+    for (const q of cabinetEdits(p, /end ledger would have no length.*8-1\/16" deep/)) {
+      const ledgers = cabinet.build(q).parts.filter((part) => part.role.startsWith("ledger."));
+      assert.equal(ledgers.length, 4);
+      assert.ok(ledgers.every((part) => part.shape === "linear" && part.length > 0));
+    }
+  }
+  // The minimum itself still works with a steel floor and no ledgers.
+  const plain = { ...single, D: 8 };
+  assert.deepEqual(failed(runChecks(cabinet.build(plain).parts, intentOf({ template: cabinet.ID, params: plain }))), []);
 });

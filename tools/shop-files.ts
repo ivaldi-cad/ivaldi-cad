@@ -24,7 +24,7 @@ import { SCRATCH_TEMPLATE, approvalName, approvalSet, hasShopSet, renderCover, s
 import { renameSettled } from "./rename-settled.ts";
 import { backupJob, journalFile, jobName, recordCheck, recordDesign, recordOutput } from "../packages/server/src/journal.ts";
 import { solidsLeftOut } from "../packages/server/src/solids.ts";
-import { cutListCSV, exportName, exportsOf, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, zip, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Piece, type ShopRun } from "@gerarden-cad/shop";
+import { cutListCSV, exportName, exportsOf, notPrinted, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, zip, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Piece, type ShopRun } from "@gerarden-cad/shop";
 
 const refuse = (msg: string): never => { console.error(msg); process.exit(2); };
 const EM = String.fromCharCode(0x2014);
@@ -34,7 +34,7 @@ const asJson = args.includes("--json");
 if (asJson) args.splice(args.indexOf("--json"), 1);
 const opt = (k: string) => { const i = args.indexOf(k); if (i < 0) return undefined; const v = args[i + 1]; args.splice(i, 2); return v; };
 const name = opt("--name"), subtitle = opt("--subtitle") ?? "", saw = opt("--saw") ?? "";
-const date = opt("--date") ?? new Date().toLocaleDateString("en-US");
+const given = opt("--date");
 const drawn = opt("--drawn");
 const why = opt("--why") ?? "Shop files made";
 const out = path.resolve(opt("--out") ?? path.resolve(import.meta.dirname, "../out"));
@@ -42,14 +42,14 @@ if (args.length === 0) refuse("Give one or more design files, as file[:qty[:tag]
 if (!drawn) refuse('Give --drawn "Name" for DRAWN in the drawing title block.');
 
 // Every option, before anything is made.
-for (const [k, v] of [["--drawn", drawn], ["--name", name], ["--subtitle", subtitle], ["--saw", saw], ["--date", date], ["--why", why]] as const) {
+for (const [k, v] of [["--drawn", drawn], ["--name", name], ["--subtitle", subtitle], ["--saw", saw], ["--date", given], ["--why", why]] as const) {
   if (v?.includes(EM)) refuse(`${k} has an em dash in it; the house rule is never to use one. Use a plain hyphen instead. Nothing was written.`);
   if (v !== undefined && /[\u0000-\u001f\u007f]/.test(v)) refuse(`${k} has a line break or other control character in it. Nothing was written.`);
 }
-{
-  const m = date.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+if (given !== undefined) {
+  const m = given.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   const d = m ? new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])) : undefined;
-  if (!m || !d || d.getMonth() !== Number(m[1]) - 1 || d.getDate() !== Number(m[2])) refuse(`--date must be a date, as 12/9/2026, not "${date}". Nothing was written.`);
+  if (!m || !d || d.getMonth() !== Number(m[1]) - 1 || d.getDate() !== Number(m[2])) refuse(`--date must be a date, as 12/9/2026, not "${given}". Nothing was written.`);
 }
 if (name !== undefined) {
   try { nameText("--name", name); } catch (e) { if (e instanceof Refusal) refuse(`${e.message} Nothing was written.`); throw e; }
@@ -66,20 +66,22 @@ const specs = args.map((a) => {
 
 // Build and check every piece first: a design that fails, or a check that is skipped, makes nothing.
 const pieces: Piece[] = [];
+// The day each piece's version was saved in the job record: the date on its papers, so the same design makes the same papers.
+const saved = new Map<Piece, Date>();
 // The solids each piece has that no shop file covers yet (PLAN.md 2.8a).
 const leftOut = new Map<Piece, string[]>();
 const bad: string[] = [];
 for (const { file, qty, tag } of specs) {
   let raw: unknown;
   try { raw = JSON.parse(fs.readFileSync(file!, "utf8")); } catch { refuse(`"${file}" is not a readable design file.`); }
-  let b: ReturnType<typeof buildDesign> | undefined, no: unknown;
+  let b: ReturnType<typeof buildDesign> | undefined, no: unknown, at = "";
   try { b = buildDesign(raw); } catch (e) { no = e; }
   // A design drawn from scratch with nothing drawn yet has nothing to make, so nothing is recorded either (QA R-08).
   const solids = b ? await solidsLeftOut(b.design) : [];
   if (b && b.parts.length === 0) refuse(`${path.basename(file!)}: ${nothingToMake(b.design.item, solids, "shop files").message} Nothing was written.`);
   try {
     // Recorded, with its check, before a refusal is said: a design that will not build is in the job record too.
-    recordDesign(raw, who);
+    at = recordDesign(raw, who).entry.at;
     recordCheck(raw, who.by);
     if (no !== undefined) throw no;
   } catch (e) { if (e instanceof Refusal) refuse(`${path.basename(file!)}: ${e.message}`); throw e; }
@@ -88,6 +90,7 @@ for (const { file, qty, tag } of specs) {
   // A solid so near a limit that it may be over is no pass: the files wait until it is settled (PLAN.md 2.8c).
   for (const s of solidsWith(b!.parts)) if (s.check?.near) bad.push(`${b!.design.item} ${b!.design.version}: ${s.name} is not checked: ${s.check.why}`);
   pieces.push({ design: b!.design, parts: b!.parts, ...(qty ? { qty: Number(qty) } : {}), ...(tag ? { tag } : {}) });
+  saved.set(pieces.at(-1)!, new Date(at));
   if (solids.length) leftOut.set(pieces.at(-1)!, solids);
 }
 if (bad.length) {
@@ -96,7 +99,10 @@ if (bad.length) {
 }
 
 const first = pieces[0]!.design;
-const job = safeName(name ?? `${first.customer} ${first.job}`);
+const dayOf = (d: Date) => given ?? d.toLocaleDateString("en-US");
+const date = dayOf(new Date(Math.max(...[...saved.values()].map(Number))));
+// The papers carry the whole name; the folder and the files the name a disk takes.
+const title = name ?? `${first.customer} ${first.job}`, job = safeName(title);
 // The run is made in a folder of its own, then named "<job> - Run <n>" once every file is in it.
 fs.mkdirSync(out, { recursive: true });
 const making = fs.mkdtempSync(path.join(out, `${job} - partial `));
@@ -127,12 +133,12 @@ try {
   put(path.join("Laser", `${job} - Laser DXFs.zip`), zip(laser));
 
   const s = sawList(pieces);
-  put(`${job} - Saw Cut List.html`, sawListHTML(s, { title: job, subtitle, date, saw }));
+  put(`${job} - Saw Cut List.html`, sawListHTML(s, { title, subtitle, date, saw }));
   put(`${job} - Saw Cut List.csv`, sawListCSV(s));
-  put(`${job} - Saw Cut List.pdf`, Buffer.from(await sawListPDF(s, { title: job, subtitle, date, saw })));
+  put(`${job} - Saw Cut List.pdf`, Buffer.from(await sawListPDF(s, { title, subtitle, date, saw })));
   for (const pc of pieces) {
     const d = pc.design, n = pc.qty ?? d.qty;
-    put(`${d.customer} - ${d.item} ${d.version} - Cut List${n > 1 ? ` (QTY ${n})` : ""}.csv`, cutListCSV(cutList(pc.parts)), pc);
+    put(safeName(exportName(d), ` - Cut List${n > 1 ? ` (QTY ${n})` : ""}.csv`), cutListCSV(cutList(pc.parts)), pc);
   }
   const o = orderLists(pieces);
   put(`${job} - Steel list (Kyle and Tone).csv`, orderCSV(o.kyleTone));
@@ -142,11 +148,12 @@ try {
     notes.push(...said);
     put("Solids left out.txt", [...said, "Make them another way until Ivaldi CAD can. The design file in Exports still has them.", ""].join("\r\n"));
   }
+  notes.push(...notPrinted(pieces, { job: title, subtitle, saw, "drawn by": drawn }));
   const flatOnly = new Set(pieces.filter((pc) => pc.parts.some((p) => p.shape === "sheet" && p.sheetMetal)));
   for (const pc of pieces) {
     if (flatOnly.has(pc)) {
       const d = pc.design;
-      put(path.join("Exports", `${exportName(d)}.design.json`), JSON.stringify(d, null, 2) + "\n", pc);
+      put(path.join("Exports", safeName(exportName(d), ".design.json")), JSON.stringify(d, null, 2) + "\n", pc);
       notes.push(`This Shop run includes the developed laser DXF for ${d.item} and omits its 3D exports and drawing sets.`);
       continue;
     }
@@ -164,7 +171,7 @@ try {
     }
     const d = { ...pc.design, qty: pc.qty ?? pc.design.qty };
     const cover = await renderCover(d);
-    put(path.join("Drawings", setName(d)), Buffer.from(await shopDrawingSet(d, { drawn: drawn!, date, cover, solids: leftOut.get(pc) ?? [] })), pc);
+    put(path.join("Drawings", setName(d)), Buffer.from(await shopDrawingSet(d, { drawn: drawn!, date: dayOf(saved.get(pc)!), cover, solids: leftOut.get(pc) ?? [] })), pc);
     // The customer's set needs the words the customer reads (drawing.customer); leg tables have none yet (WORKLIST A9). A
     // design drawn from scratch has its words made from what is drawn (QA NEW-05, Dave 12 Dec 2026), so it always has one.
     if (!(d.template === SCRATCH_TEMPLATE || buildDesign(d).customer)) {
@@ -174,7 +181,7 @@ try {
     // A customer set that cannot be made (shop words in a name a person typed, "Welding Table") is said in plain words and
     // the shop's own files are kept: they need no customer words (QA R2-02; main kept them when scratch designs had no set).
     let approval: Uint8Array;
-    try { approval = await approvalSet(d, { drawn: drawn!, date, cover, solids: leftOut.get(pc) ?? [] }); } catch (e) {
+    try { approval = await approvalSet(d, { drawn: drawn!, date: dayOf(saved.get(pc)!), cover, solids: leftOut.get(pc) ?? [] }); } catch (e) {
       if (!(e instanceof Refusal)) throw e;
       notes.push(`No approval set for ${d.item}. ${e.message} The shop files are made.`);
       continue;

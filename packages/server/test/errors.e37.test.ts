@@ -47,7 +47,7 @@ test("Part of E37: names with accents, Japanese letters, an ampersand and 200 le
 
   const { parts } = buildDesign(design);
   assert.deepEqual(parts.map((p) => p.where), [...PLATES, ...TUBES]);
-  const full = [...PLATES.map((n) => `${n} 8 x 4`), ...TUBES.map((n) => `${n} 11-7/8`)];
+  const full = [...PLATES.map((n) => `${n} 8 x 4`), ...TUBES.map((n) => `${n} 11-7/8 [11.8804]`)];
   const out = await exportsOf(design);
   assert.deepEqual(readStep(new TextDecoder().decode(out.step)).products.map((p) => p.name), full.map((n) => `Drawn / ${n}`));
   const view = new DataView(out.glb.buffer, out.glb.byteOffset);

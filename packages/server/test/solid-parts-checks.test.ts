@@ -99,12 +99,15 @@ test("0.06 cu in: a block into the bent up lip of a plate, which the flat plate 
   assert.deepEqual([against.says(OVERLAP), against.says(FLOATS)], [["PASS"], ["PASS"]]);
 });
 
-test("a block near a flange the modeller cannot fold is named with the reason, never passed; far from it the block is checked", async () => {
+test("a block into a part way flange on a standing plate clashes (step 2.36); far from it the block is checked and clear", async () => {
   const bent = [{ kind: "plate", name: "Base", stock: "sheet 16ga", plane: "front", at: [0, 0, 0], w: 12, h: 6 }, { kind: "flange", name: "Lip", plate: "Base", edge: "bottom", height: 1.5, angle: 90, way: "up", from: 2, to: 3 }];
-  const near = await look(design([...bent, ...block("Stop", [1, -1.2, 0], 1, 1, 1)])); // the lip reaches from y 0 to -1.44
-  assert.match(near.solids.find((s) => s.name === "Stop")!.notChecked!, /^the modeller cannot tell how it meets Base/);
-  assert.match(near.row(OVERLAP).measured, /1 solid not checked yet \(Stop\)/);
-  for (const y of [100, 1]) assert.equal((await look(design([...bent, ...block("Stop", [1, y, 0], 1, 1, 1)]))).solids.find((s) => s.name === "Stop")!.notChecked, undefined, `${y - 0.0598} in behind the plate`);
+  const near = await look(design([...bent, ...block("Stop", [1.5, -1.2, 0], 1, 1, 1)])); // the lip reaches from y 0 to -1.44, x 2 to 9
+  assert.equal(near.solids.find((s) => s.name === "Stop")!.notChecked, undefined);
+  assert.match(near.row(OVERLAP).parts!.join(), /Base.*Stop|Stop.*Base/);
+  for (const y of [100, 1]) {
+    const far = await look(design([...bent, ...block("Stop", [1, y, 0], 1, 1, 1)]));
+    assert.deepEqual([far.solids.find((s) => s.name === "Stop")!.notChecked, far.says(OVERLAP)], [undefined, ["PASS"]], `${y - 0.0598} in behind the plate`);
+  }
 });
 
 test("a bar on a table's wood top is held, one sunk 1/4 in into it clashes; on a bed slat it stands, beside one it floats", async () => {

@@ -92,7 +92,7 @@ for (const size of SIZES) for (const look of LOOKS) {
     // A part picked, one hidden, a panel moved over the piece and the words at the bottom.
     await p.locator('[data-pane="panel"] .line .show').nth(1).click();
     await p.locator('[data-pane="tree"] .eye').nth(1).click();
-    await use(p, "undo");
+    await p.keyboard.press("Control+z"); // Nothing to undo.
     n += await contrast(p, "a part picked, one hidden, and a line of words");
     await use(p, "help");
     n += await contrast(p, "Help", true);

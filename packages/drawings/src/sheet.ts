@@ -43,6 +43,17 @@ function label(doc: Doc, s: string, x: number, y: number, size: number, maxW = I
   doc.text(s, x, Y(y), opts);
 }
 
+/** Points over and under the big values' baseline: to their field's name, and to the line under it. */
+const BIG = { over: 22, under: { project: 6, title: 44 } }; // CAD: places in the title block, points
+
+/** The project or the title: squeezed as label does, but one so long that nobody could read it runs on in small lines. */
+function big(doc: Doc, s: string, x: number, y: number, maxW: number, under: number): void {
+  const w = doc.fontSize(TEXT.big).widthOfString(s);
+  if (w <= 3 * maxW) return label(doc, s, x, y, TEXT.big, maxW); // CAD: a third of its width is the least a line can be read at
+  const size = [10, 9, 8, 7, 6, 5].find((k) => doc.fontSize(k).heightOfString(s, { width: maxW }) <= BIG.over + under) ?? 4; // CAD: text sizes, points
+  doc.fontSize(size).text(s, x, Y(y + BIG.over), { width: maxW });
+}
+
 // Text heights of the Fusion drawing, read from its PDF: field names and the
 // drawn line 10 pt, the short values 12 pt, project and title 24 pt.
 export const TEXT = { field: 10.06, value: 12.07, big: 24.14 };
@@ -79,8 +90,8 @@ export function drawSheet(doc: Doc, f: TitleFields): void {
     ["CODE", 867.8, 70.5], ["DWG NO", 930.9, 70.5], ["REV", 1150.9, 70.5]] as const) label(doc, s, x, y, TEXT.field);
   // Values.
   const wide = t.x1 - 814.3 - 2;
-  label(doc, f.project, 814.3, 169.9, TEXT.big, wide);
-  label(doc, f.title, 814.3, 127.4, TEXT.big, wide);
+  big(doc, f.project, 814.3, 169.9, wide, BIG.under.project); // CAD: place in the title block, points
+  big(doc, f.title, 814.3, 127.4, wide, BIG.under.title); // CAD: place in the title block, points
   label(doc, f.drawn, 686.0, 32.7, TEXT.field, 756.7 - 686.0 - 3);
   label(doc, f.date, 756.7, 32.7, TEXT.field, 810.7 - 756.7 - 2);
   label(doc, "B", 820.0, 51.5, TEXT.value);

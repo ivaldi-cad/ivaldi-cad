@@ -3,14 +3,13 @@
 // cut list (a console: 2 the front, 3 the side and the back, as Client D's r7). ASME B landscape with the title block on every sheet. SCALE is
 // filled on the view sheets and WEIGHT on all (DECISIONS 2026-12-08, Q4). Every
 // sheet carries the small Ivaldi CAD by Ergane Group mark (mark.ts); the approval set does not.
-import PDFDocument from "pdfkit";
-import { activeSolids, buildDesign, cutList, isFromSketch, nothingToMake, platesOf, Refusal, solidsNotInText, stockWeight, type Design, type Part } from "@gerarden-cad/core";
+import { activeSolids, buildDesign, cutList, isFromSketch, nothingToMake, platesOf, Refusal, safeName, solidsNotInText, stockWeight, type Design, type Part } from "@gerarden-cad/core";
 import { initKernel, solids, type Built } from "@gerarden-cad/brep";
-import { exportName } from "@gerarden-cad/shop";
+import { exportName, PaperDocument } from "@gerarden-cad/shop";
 import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
-import { bedNotes, boardsSheet, drawViewSheet, sideSheet, type ViewSheet } from "./beds.ts";
+import { bedNotes, boardsSheet, drawViewSheet, sideSheet, VIEW_AREA, type ViewSheet } from "./beds.ts";
 import { caseFrontSheet, barFrontSheet, caseNotes, caseShapes, caseSideBackSheet } from "./cases.ts";
-import { drawNotes, spillNotes } from "./notes.ts";
+import { drawNoteLines, drawNotes, notePages, spillNotes } from "./notes.ts";
 import { CUT_COLUMNS, drawCutSheet } from "./cutsheet.ts";
 import { coverImage, drawCover } from "./cover.ts";
 import { platformBedSheets } from "./platform-bed.ts";
@@ -34,7 +33,7 @@ export interface SetOptions {
 }
 
 /** The set's file name as the shop names them: "<customer> - <item> <version> - Shop Drawing (QTY n).pdf". */
-export const setName = (d: Design) => `${exportName(d)} - Shop Drawing (QTY ${d.qty}).pdf`;
+export const setName = (d: Design) => safeName(exportName(d), ` - Shop Drawing (QTY ${d.qty}).pdf`);
 
 /** The console's notes that go on sheet 3, with the side and back views (Client D's r7). */
 const BACK_NOTES = /^(Interior|Shelves|Shelf ledgers|Back|Floor|Finish)\b/;
@@ -142,13 +141,16 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   const plates = plateGroups(platesOf(design.drawn));
   // The cut list follows the cover and the view sheets: sheet 4 of most template sets, 7 of the platform bed's, 2 of a design from scratch.
   const cutAt = 2 + sheets.length;
+  const doc = new PaperDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, date: o.date, info: { Title: `${exportName(design)} - Shop Drawing`, Author: o.drawn, Creator: "Ivaldi CAD" } });
+  // Each plate sheet's notes, and the sheets of notes alone that follow it when they are more than its block holds.
+  const plateNotesOn: ReturnType<typeof notePages>[] = [];
+  for (const g of plates) plateNotesOn.push(notePages(doc, plateNotes(g, design.qty, per), cutAt + 1 + plateNotesOn.flat().length, VIEW_AREA.y1 - VIEW_AREA.y0));
   const field = (sheet: number, scale: string): TitleFields => ({
     project: o.project ?? "Gerarden Fabrication", title: exportName(design), drawn: o.drawn, date: o.date,
     // What the weight covers, in the cell (Dave, 9 Dec 2026): bought parts have no sourced weight (core WEIGHT_NOTE).
-    scale, weight: `${stockWeight(cutList(b.parts)).toFixed(1)} lb steel+wood`, sheet, sheets: cutAt + plates.length,
+    scale, weight: `${stockWeight(cutList(b.parts)).toFixed(1)} lb steel+wood`, sheet, sheets: cutAt + plateNotesOn.flat().length,
   });
 
-  const doc = new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, info: { Title: `${exportName(design)} - Shop Drawing`, Author: o.drawn, Creator: "Ivaldi CAD" } });
   const parts: Buffer[] = [];
   doc.on("data", (x: Buffer) => parts.push(x));
   const done = new Promise<void>((ok) => doc.on("end", ok));
@@ -169,13 +171,16 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   drawCutSheet(doc, b.parts, { build: design.qty, per });
   // Above the tables, inside the frame; the count comes first, so a list of names too long for two lines still says how many.
   if (left.length) doc.font("Helvetica-Bold").fontSize(10).fillColor("#C00000").text(solidsNotInText(left, "this drawing set"), CUT_COLUMNS.left.x0, PAGE_H - 758, { width: CUT_COLUMNS.right.x1 - CUT_COLUMNS.left.x0, height: 24, ellipsis: true }); // CAD: text size and place on the sheet, points
+  let at = cutAt;
   plates.forEach((group, i) => {
     const s = plateSheet(group);
-    doc.addPage();
-    drawSheet(doc, field(cutAt + 1 + i, s.scale));
-    drawMark(doc);
-    drawViewSheet(doc, s);
-    drawNotes(doc, plateNotes(group, design.qty, per));
+    plateNotesOn[i]!.forEach((lines, k) => {
+      doc.addPage();
+      drawSheet(doc, field(++at, k ? "" : s.scale));
+      drawMark(doc);
+      if (!k) drawViewSheet(doc, s);
+      drawNoteLines(doc, lines, k ? VIEW_AREA.y1 : undefined);
+    });
   });
   doc.end();
   await done;

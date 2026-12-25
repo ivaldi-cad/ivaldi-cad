@@ -13,6 +13,7 @@ import { Sketch, type PickedOn } from "../sketch.tsx";
 import { editor } from "../boxes.tsx";
 import { Checks, Cut, SolidProps, SolidRows } from "../panels/lists.tsx";
 import type { Ctx } from "../state.tsx";
+import { useHistoryHold } from "../next/history.ts";
 import { FILL_IN } from "../state.tsx";
 import { damagedKept, damagedOf, draftKept, dropDamaged, type Damaged } from "../rescue.ts";
 import { catalogueVersions, RETRY_WARNING, type CatalogueVersion, type UnconfirmedSave } from "../save.ts";
@@ -79,6 +80,7 @@ export function Side({ c }: { c: Ctx }) {
   useLayoutEffect(() => setBadSizes({}), [base]);
   const undoAll = () => { setBadSizes({}); c.undoAll(); };
   const badName = Object.keys(badSizes)[0];
+  useHistoryHold(!!badName);
   const refused = badName ? `Fix or clear ${badName} in Sizes before saving.` : c.refused;
   const [, looked] = useState(0);
   const damaged = damagedKept();

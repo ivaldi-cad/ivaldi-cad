@@ -12,8 +12,8 @@ after(() => king.built.forEach((b) => b.shape.delete()));
 test("E17: a slat moved by hand moves its sizes, and the note then lists every space", async () => {
   const m = await make({ ...design({ size: "king" }), overrides: [{ part: "slat.2", move: [0, 0.5, 0], why: "clear of a bolt" }] });
   assert.deepEqual(m.sheets.map(sizesOn), wanted(m.parts));
-  assert.ok(sizesOn(m.sheets[0]!).v.includes(3.046) && !sizesOn(m.sheets[0]!).v.includes(2.546), "2.5458 + 0.5 between the first two");
-  assert.ok(m.said[0]!.some((n) => n.startsWith("Room between the slats, from the head: 3-1/16, 2-1/16, 2-9/16,")), m.said[0]!.join("\n"));
+  assert.ok(sizesOn(m.sheets[0]!).v.includes(3.0458) && !sizesOn(m.sheets[0]!).v.includes(2.5458), "2.5458 + 0.5 between the first two");
+  assert.ok(m.said[0]!.some((n) => n.startsWith("Room between the slats, from the head: 3-1/16 [3.0458], 2-1/16 [2.0458], 2-9/16 [2.5458],")), m.said[0]!.join("\n"));
 });
 
 test("E17: with a part gone that a size points at, the part is named and no sheet is made", () => {
