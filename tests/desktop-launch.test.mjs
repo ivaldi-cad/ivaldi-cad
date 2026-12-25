@@ -10,6 +10,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { SCHEMA } from "@gerarden-cad/core";
 import { launch } from "../packages/desktop/launch.mjs";
+import { sayWhileStarting } from "../packages/desktop/still-starting.mjs";
 import { jobName, journalFile, recordDesign } from "../packages/server/src/journal.ts";
 
 function testProfile(script) {
@@ -206,7 +207,7 @@ test("a second double-click while the first is still starting waits for it and s
   assert.equal(said.trim(), `started http://127.0.0.1:${port}`);
 });
 
-/** Makes the launcher's questions to Windows numbered `nths` take 7 s each: longer than a running copy gets to answer the first time. */
+/** Makes the launcher's questions to Windows numbered `nths` take 7 s each: longer than a running copy gets to answer the first time. Each PowerShell it starts is said on stderr. */
 const slowCheck = (...nths) => `
   import cp from "node:child_process";
   import { syncBuiltinESMExports } from "node:module";
@@ -214,6 +215,7 @@ const slowCheck = (...nths) => `
   cp.spawn = (file, args, options) => {
     const i = Array.isArray(args) ? args.indexOf("-EncodedCommand") : -1;
     if (i >= 0) {
+      console.error("PowerShell");
       const script = Buffer.from(args[i + 1], "base64").toString("utf16le"), loop = "[Console]::In.ReadLine())) {";
       if (!script.includes(loop)) throw new Error("Windows permission check changed: the test could not find where it is asked");
       args = args.with(i + 1, Buffer.from(script.replace(loop, loop + "\\nif (@(${nths}) -contains ++$asks) { Start-Sleep -Seconds 7 }"), "utf16le").toString("base64"));
@@ -228,7 +230,11 @@ test("a slow check or a busy running copy does not stop a second double-click", 
   const data = folder("Data");
   use(data);
   const owner = await open(), port = portOf(owner);
-  const second = async before => (await promisify(execFile)(...elsewhere(port, data, "off", before))).stdout.trim();
+  const second = async before => {
+    const { stdout, stderr } = await promisify(execFile)(...elsewhere(port, data, "off", before));
+    assert.equal(stderr, before ? "PowerShell\n" : "", "a slow answer is waited for, not asked again of a new PowerShell");
+    return stdout.trim();
+  };
   // The permission check before the running copy is asked to prove itself, then the one after.
   assert.equal(await second(slowCheck(1)), `reopened ${owner.url}`);
   assert.equal(await second(slowCheck(2)), `reopened ${owner.url}`);
@@ -255,7 +261,67 @@ test("a slow permission check does not stop Ivaldi CAD starting", async t => {
     await Promise.race([ready, once(child, "close")]);
     if (child.exitCode === null) { child.kill(); await once(child, "exit"); }
     assert.match(said, /^started http:\/\/127\.0\.0\.1:\d+\n/, failed);
+    assert.equal(failed, "PowerShell\n", "a slow answer is waited for, not asked again of a new PowerShell");
   }
+});
+
+test("the window says that it is still starting after 3 s and every 5 s after that, until it has", t => {
+  const said = t.mock.method(console, "log", () => {}).mock;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(performance, "now", () => 0); // the program has only just begun
+  const done = sayWhileStarting();
+  const lines = [3000, 4999, 1, 5000, 5000].map(ms => { t.mock.timers.tick(ms); return said.callCount(); });
+  assert.deepEqual(lines, [1, 1, 2, 3, 4]);
+  for (const { arguments: [line] } of said.calls) assert.match(line, /^Ivaldi CAD is still starting\. It is waiting for its own program files\. \d+ seconds so far\.$/);
+  done();
+  t.mock.timers.tick(20000);
+  assert.equal(said.callCount(), 4);
+});
+
+test("while it starts, the window says which of the things it can wait for it is waiting for", async t => {
+  if (process.platform !== "win32") return;
+  const { folder, open, use, servers } = fixture(t);
+  const data = folder("Data");
+  use(data);
+  // Twenty times a second what the window would say at that moment.
+  const often = `const { startingWords } = await import(${JSON.stringify(new URL("../packages/desktop/still-starting.mjs", import.meta.url).href)});
+    setInterval(() => console.log(startingWords()), 50).unref();`;
+  /** What it waited for, in that order. The start itself may fail, or go on as a server of its own. */
+  const waited = async (port, before = "") => {
+    const child = spawn(...elsewhere(port, data, "off", before + often));
+    let said = "";
+    const ready = new Promise(resolve => child.stdout.on("data", chunk => { said += chunk; if (/^started .*\n/m.test(said)) resolve(); }));
+    await Promise.race([ready, once(child, "close")]);
+    if (child.exitCode === null) { child.kill(); await once(child, "exit"); }
+    return [...said.matchAll(/It is waiting for (.*)\.$/gm)].map(([, what]) => what).filter((what, i, all) => what !== all[i - 1]);
+  };
+  const files = "its own program files", windows = "Windows to say that nobody else can open its folder";
+  const has = (all, ...some) => { for (const what of some) assert.ok(all.includes(what), `${what}? It said: ${all.join(" | ")}`); };
+
+  has(await waited(0, `import fs from "node:fs"; const there = fs.existsSync; fs.existsSync = file => !/dist.index\\.html$/.test(file) && there(file);`), "the app to be built", windows);
+
+  const owner = await open(), port = portOf(owner);
+  const busy = ms => owner.server.prependOnceListener("request", () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms));
+  busy(1000);
+  has(await waited(port), windows, "the Ivaldi CAD that is already open to answer");
+  await close(owner.server);
+
+  const first = spawn(...elsewhere(port, data, "off", slowCheck(1)));
+  t.after(async () => { if (first.exitCode === null) { first.kill(); await once(first, "exit"); } });
+  while (!await fetch(`http://127.0.0.1:${port}`).then(r => r.status === 503, () => false)) await new Promise(r => setTimeout(r, 50));
+  has(await waited(port), "the Ivaldi CAD that is starting in another window");
+
+  // Another program there, which takes a second to answer. First with no record of a start on that port, and then with one that Windows says no to.
+  const other = http.createServer((_req, res) => setTimeout(() => res.end("Different program"), 1000)).listen(0, "127.0.0.1");
+  servers.add(other);
+  await once(other, "listening");
+  const place = other.address().port, asks = `the program on port ${place} to say whether it is Ivaldi CAD`;
+  const none = await waited(place);
+  assert.equal(none.filter(what => what !== files)[0], asks, none.join(" | "));
+  const record = path.join(process.env.LOCALAPPDATA, "IvaldiCAD-Desktop", String(place));
+  fs.writeFileSync(record, "");
+  const refusedFolder = await waited(place, slowCheck(1).replace("Start-Sleep -Seconds 7", "Start-Sleep -Milliseconds 300; exit 1"));
+  assert.deepEqual(refusedFolder.filter(what => what !== files), [windows, asks]);
 });
 
 test("a second double-click while the first is still writing its record reopens it", async t => {
@@ -471,7 +537,7 @@ test("a start asks Windows with one PowerShell, and a folder others can open is 
   const own = path.join(process.env.LOCALAPPDATA, "IvaldiCAD-Desktop"), record = path.join(own, String(port));
   const icacls = (...args) => execFileSync(path.join(process.env.SystemRoot, "System32", "icacls.exe"), args, { windowsHide: true, stdio: "ignore" });
   const everyone = "*S-1-1-0", share = place => icacls(place, "/grant", `${everyone}:R`), unshare = place => icacls(place, "/remove:g", everyone);
-  t.after(() => { for (const place of [own, record]) if (fs.existsSync(place)) unshare(place); });
+  t.after(() => { for (const place of [process.env.LOCALAPPDATA, own, record]) if (fs.existsSync(place)) unshare(place); });
   for (const place of [process.env.LOCALAPPDATA, own, record]) {
     share(place);
     await cost(() => assert.rejects(open(port), { message: NOT_VERIFIED }));

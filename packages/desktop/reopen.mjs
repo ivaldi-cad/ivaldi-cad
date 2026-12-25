@@ -267,9 +267,11 @@ function challenge(port, record, roots) {
 
 /** Whether the program on this port says it is an Ivaldi CAD that is not ready yet. */
 function stillStarting(port) {
+  waitsFor(`the program on port ${port} to say whether it is Ivaldi CAD`);
   return new Promise(resolve => {
     http.get({ host: loopback, port, path: route, agent: false, maxHeaderSize: 2048, signal: AbortSignal.timeout(budget) }, res => {
       res.destroy();
+      if (starting(res.headers)) waitsFor("the Ivaldi CAD that is starting in another window");
       resolve(starting(res.headers));
     }).on("error", () => resolve(false));
   });
@@ -289,7 +291,6 @@ async function waitForListener(verifyAcl, port, liveRoots) {
     if (result !== "starting") return result;
     if (!told) console.log("Ivaldi CAD is still starting in another window. Waiting for it...");
     told = true;
-    waitsFor("the Ivaldi CAD that is starting in another window");
     while (performance.now() < deadline && await stillStarting(port)) await delay(250);
   }
   return "starting";
