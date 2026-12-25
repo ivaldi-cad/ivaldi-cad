@@ -152,9 +152,10 @@ const PART_KEYS = [...new Set<string>([...PLATE_KEYS, ...MEMBER_KEYS, ...SKETCH_
 
 /**
  * Checks the "drawn" list of a design file against a rule set (the laser sheet), Gerarden's by default; throws a Refusal
- * naming what is wrong and where.
+ * naming what is wrong and where. The timeline looks at one step, the last of the list it gives, those before it checked
+ * already: `lips` is then every lip of the design, and those on that step's plate count for the size of its flat.
  */
-export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[] {
+export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN, lips?: readonly DrawnStep[]): DrawnStep[] {
   if (!Array.isArray(list)) throw new Refusal(`"drawn" must be a list of drawn plates, members and sketches.`);
   // QA CODE-07: names compared as the laser files are, without regard to case, so "Tab" and "tab" are refused here. A
   // sketch shares the name space (a plate made from it names it), so each name keeps the kind of step it came from.
@@ -224,7 +225,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
       return;
     }
     if (kind === "fillet" || kind === "chamfer") { checkBoxEdges(what, kind, d, list.slice(0, i) as DrawnStep[]); return; }
-    if (kind === "flange") { checkFlange(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1), rules); return; }
+    if (kind === "flange") { checkFlange(what, d, list.slice(0, i) as DrawnStep[], lips ? (i === list.length - 1 ? lips : []) : list.slice(i + 1), rules); return; }
     if (d.kind === "member") { checkMember(what, d); return; }
     knownKeys(what, "a drawn plate", d, PLATE_KEYS, PLATE_SAID);
     // The steps before it are checked; a plate made from a sketch finds its sketch among them.
@@ -347,7 +348,7 @@ function plateStock(what: string, stock: unknown): Stock {
  * either way round (DECISIONS 2026-12-12), read from the rule set given. A wood panel and hand-cut expanded mesh (R72) are
  * not limited: neither is decided (QA F8; the mesh sheet's size is Dave's to say). Throws a Refusal.
  */
-function plateFits(what: string, s: Stock, w: number, h: number, rules: RuleSet): void {
+export function plateFits(what: string, s: Stock, w: number, h: number, rules: RuleSet): void {
   if (w < SMALLEST - EPS || h < SMALLEST - EPS) throw new Refusal(`${what}: at ${decimal(w)} x ${decimal(h)} it is too small to cut; each side must be at least 1/16.`);
   const [sheetW, sheetL] = [rules.num("LASER_SHEET_W"), rules.num("LASER_SHEET_L")];
   if (s.kind === "sheet" && s.handCut !== true && !((w <= sheetW + EPS && h <= sheetL + EPS) || (w <= sheetL + EPS && h <= sheetW + EPS))) {

@@ -5,6 +5,7 @@ export * from "./lists.ts";
 export * from "./sawhtml.ts";
 export * from "./glb.ts";
 export * from "./stl.ts";
+export * from "./solids.ts";
 export * from "./exports.ts";
 export * from "./paper.ts";
 export * from "./sawpdf.ts";
