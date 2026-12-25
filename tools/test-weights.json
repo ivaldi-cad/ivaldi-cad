@@ -1,4 +1,5 @@
 {
+ "packages/app/test/app.solids-whole-way.browser.test.ts": 60,
  "packages/app/test/app.solids-left-out.browser.test.ts": 15,
  "packages/app/test/app.solid-parts.browser.test.ts": 21,
  "packages/app/test/app.remove-params.browser.test.ts": 40,
