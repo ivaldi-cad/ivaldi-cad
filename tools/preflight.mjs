@@ -1,7 +1,7 @@
 // What the test suite needs on the machine beyond npm (QA 2026-12-09, M26):
-// Blender 4.5 for renders, the design agent folder for precedents, and
+// Blender 4.5 for renders, the design agent folder for precedents,
 // Python with pypdf, ezdxf and Pillow (tools/requirements.txt) for reading PDFs and
-// DXFs back. npm test runs this first, so a missing one fails in seconds, by
+// DXFs back, and the headless browser the app tests start. npm test runs this first, so a missing one fails in seconds, by
 // name, instead of as dozens of failures minutes later.
 // Usage: node tools/preflight.mjs   (exit 1 and a list when anything is missing)
 import { spawnSync } from "node:child_process";
@@ -53,8 +53,49 @@ export function missing(env = process.env, python = "python") {
   return out;
 }
 
+const BROWSER_PATH = "require('playwright-core/lib/coreBundle').registry.registry.findExecutable('chromium-headless-shell').executablePath()";
+
+/** The file Playwright would start for the app tests with this env; empty when the npm packages are not installed. */
+function browserAt(env) {
+  return spawnSync(process.execPath, ["-p", BROWSER_PATH], { cwd: ROOT, env, encoding: "utf8" }).stdout.trim();
+}
+
+function browserProblem(file) {
+  try {
+    if (!fs.statSync(file).isFile()) return `at ${file} is not a regular file`;
+    if (process.platform !== "win32") fs.accessSync(file, fs.constants.X_OK);
+    return "";
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    return `at ${file} is not executable (${error.code})`;
+  }
+}
+
+/** Separate from missing(): the quick job on GitHub has no browser and runs no test that needs one. */
+export function browserMissing(env = process.env, at = browserAt) {
+  const file = at(env);
+  if (!file) return "Playwright is not installed: run npm ci in this folder.";
+  let problem = browserProblem(file);
+  if (problem === "") return "";
+  const selected = env.PLAYWRIGHT_BROWSERS_PATH;
+  if (!selected) {
+    const inside = browserProblem(at({ ...env, PLAYWRIGHT_BROWSERS_PATH: "0" }));
+    if (inside === "") {
+      env.PLAYWRIGHT_BROWSERS_PATH = "0";
+      return "";
+    }
+    problem = inside ?? problem;
+  }
+  // The setting may come from .env, which the Playwright installer does not read.
+  const windows = process.platform === "win32";
+  const folder = selected && selected !== "0" ? `'${selected.replaceAll("'", windows ? "''" : "'\\''")}'` : "0";
+  const set = windows ? `$env:PLAYWRIGHT_BROWSERS_PATH=${folder};` : `PLAYWRIGHT_BROWSERS_PATH=${folder}`;
+  const why = problem ?? `is not at ${file}`;
+  return `The test browser (Chromium headless shell) ${why}. Install it${windows ? " (PowerShell)" : ""}: ${set} npx playwright install chromium-headless-shell${problem ? " --force" : ""}`;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const m = missing();
+  const m = [...missing(), browserMissing()].filter(Boolean);
   if (m.length) { console.log(`MISSING before the tests can run:\n${m.map((x) => `  - ${x}`).join("\n")}`); process.exit(1); }
-  console.log("preflight: Blender, the design agent folder, Python, pypdf, ezdxf and Pillow are all there");
+  console.log("preflight: Blender, the design agent folder, Python, pypdf, ezdxf, Pillow and the test browser are all there");
 }

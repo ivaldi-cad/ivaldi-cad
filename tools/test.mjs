@@ -2,7 +2,7 @@
 // Skips are failures (HANDOFF 8.3): the run exits non-zero on any skip, todo,
 // cancelled or timed-out test, on a test file with no tests in it, on a type
 // error, and when the counts cannot be read.
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -56,15 +56,34 @@ const tidy = () => {
   if (ownLock) { try { if (JSON.parse(fs.readFileSync(LOCK, "utf8")).pid === process.pid) fs.rmSync(LOCK, { force: true }); } catch { /* gone already */ } ownLock = false; }
 };
 process.on("exit", tidy);
-process.on("SIGINT", () => process.exit(130));
-process.on("SIGTERM", () => process.exit(143));
+// Keep the event loop free to stop the current child, even when only this runner receives the signal.
+let active, stopped;
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+  process.on(signal, () => {
+    if (!active) process.exit(code);
+    stopped ??= code;
+    active.kill(signal);
+  });
+}
+
+function runNode(args, env, live = false) {
+  return new Promise(resolve => {
+    active = execFile(process.execPath, args, { cwd: ROOT, env, maxBuffer: 64 * 2 ** 20 }, (error, stdout) => {
+      active = null;
+      if (stopped) process.exit(stopped); // The child is closed. Never tally an interrupted run.
+      resolve({ status: error ? 1 : 0, stdout });
+    });
+    if (live) active.stdout.pipe(process.stdout, { end: false });
+    active.stderr.pipe(process.stderr, { end: false });
+  });
+}
 
 // 0. What the tests need beyond npm (Blender, the design agent folder, Python with pypdf,
-// ezdxf and Pillow): a missing one stops the run here, by name (tools/preflight.mjs). The
+// ezdxf, Pillow and the test browser): a missing one stops the run here, by name (tools/preflight.mjs). The
 // design agent folder alone does not (a cloud session has no copy, 13 Dec 2026): the tests
 // that read it skip and say why, and the skips fail the run below.
-const { missing, agentMissing } = await import("./preflight.mjs");
-const lacking = missing().filter((x) => x !== agentMissing());
+const { missing, agentMissing, browserMissing } = await import("./preflight.mjs");
+const lacking = [...missing().filter((x) => x !== agentMissing()), browserMissing()].filter(Boolean);
 if (agentMissing()) console.log(`NOT HERE (its tests skip, and skips fail this run): ${agentMissing()}\n`);
 if (lacking.length) {
   console.log(`MISSING before the tests can run:\n${lacking.map((x) => `  - ${x}`).join("\n")}\n\nRESULT passed 0, failed ${lacking.length}, skipped 0`);
@@ -86,10 +105,8 @@ runTmp = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-test-run-"));
 // A type error counts as one failed test.
 let typeErrors = false;
 for (const cfg of /^(\d+)\/\1$/.test(process.env.IVALDI_SHARD ?? "1/1") ? ["tsconfig.json", "tsconfig.app.json", "tsconfig.server.json", "tsconfig.tests.json"] : []) {
-  const tsc = spawnSync(process.execPath, [path.join(ROOT, "node_modules/typescript/bin/tsc"), "-p", cfg], {
-    cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 2 ** 20,
-  });
-  if (tsc.status !== 0) { typeErrors = true; process.stdout.write(`TYPE CHECK FAILED (${cfg})\n${tsc.stdout}${tsc.stderr}\n`); }
+  const tsc = await runNode([path.join(ROOT, "node_modules/typescript/bin/tsc"), "-p", cfg]);
+  if (tsc.status !== 0) { typeErrors = true; process.stdout.write(`TYPE CHECK FAILED (${cfg})\n${tsc.stdout}\n`); }
   else console.log(`type check: clean (${cfg})`);
 }
 
@@ -156,11 +173,10 @@ const reporters = ["--test-reporter=spec", "--test-reporter-destination=stdout",
 const out = [];
 let status = 0;
 for (const run of runsOf(files, (f) => fs.readFileSync(path.join(ROOT, f), "utf8"))) {
-  const r = spawnSync(process.execPath, ["--test", ...reporters, `--test-timeout=${run.limit}`, `--test-concurrency=${CONCURRENCY}`, ...run.files], {
-    cwd: ROOT, env: { ...process.env, IVALDI_BACKUP: "off", IVALDI_FINISHED: undefined, TEMP: runTmp, TMP: runTmp, TMPDIR: runTmp, NODE_OPTIONS: nodeOptions, IVALDI_TS_CACHE: TS_CACHE, NODE_COMPILE_CACHE: JS_CACHE }, encoding: "utf8", maxBuffer: 64 * 2 ** 20,
-  });
-  process.stdout.write(BRIEF ? brief(r.stdout) : r.stdout); process.stderr.write(r.stderr);
-  if (BRIEF) fs.appendFileSync(FULL_LOG, r.stdout);
+  const r = await runNode(["--test", ...reporters, `--test-timeout=${run.limit}`, `--test-concurrency=${CONCURRENCY}`, ...run.files], {
+    ...process.env, IVALDI_BACKUP: "off", IVALDI_FINISHED: undefined, TEMP: runTmp, TMP: runTmp, TMPDIR: runTmp, NODE_OPTIONS: nodeOptions, IVALDI_TS_CACHE: TS_CACHE, NODE_COMPILE_CACHE: JS_CACHE,
+  }, !BRIEF);
+  if (BRIEF) { process.stdout.write(brief(r.stdout)); fs.appendFileSync(FULL_LOG, r.stdout); }
   out.push(r.stdout);
   if (FINISHED) fs.appendFileSync(FINISHED, fs.readFileSync(partList));
   if (r.status !== 0) status = r.status ?? 1;
@@ -181,4 +197,4 @@ try {
 } catch { console.log("GOLDENS: goldens/MANIFEST.json could not be read"); }
 // 2: only the skips are wrong. GitHub's job lets that pass when each is for the design agent folder (.github/workflows/test.yml).
 const ran = status === 0 && failed === 0 && passed > 0;
-process.exit(!ran ? 1 : skipped === 0 ? 0 : 2);
+process.exitCode = !ran ? 1 : skipped === 0 ? 0 : 2; // Let queued writes, including RESULT, drain before exit.
