@@ -25,7 +25,7 @@ for (const [what, a, b] of [
   ["short Japanese names", "机", "棚"],
   ["long Japanese names", "棚".repeat(200) + "東", "棚".repeat(200) + "西"],
   ["one mark", "Bed 1/2", "Bed 1:2"],
-  ["case alone", "Test Room", "test room"],
+  ["an accent", "Test Room", "Test Róom"],
   ["a device name and its old spelling", "CON", "_CON"],
   ["a dot and a space", "Bed.", "Bed "],
 ] as const) test(`E37, E23: two records for two jobs with ${what}, even on a disk that ignores case`, (t) => {
@@ -60,7 +60,6 @@ test("E37: a plain name stays byte for byte and a new record and its lock fit on
     assert.ok(Buffer.byteLength(name + ".new.lock." + crypto.randomUUID()) <= 255);
     assert.ok(Buffer.byteLength(name + ".4294967295.12345678.tmp") <= 255);
   }
-  assert.notEqual(journalFile("机 A", dir).toLowerCase(), journalFile("机 a", dir).toLowerCase());
 });
 
 // The old writer chained the physical lines, even when two jobs landed in the same file.
@@ -75,7 +74,7 @@ function oldRecord(dir: string, stem: string, ...entries: ReturnType<typeof desi
   return file;
 }
 
-test("E22: a case variant written while waiting for the first lock keeps its own file", (t) => {
+test("E22: a case variant written while waiting for the first lock is the same job", (t) => {
   const dir = temp(), open = fs.openSync;
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   let waiting = true;
@@ -87,8 +86,31 @@ test("E22: a case variant written while waiting for the first lock keeps its own
     return open(...args);
   });
   record(design("room", "v2"), dir, false);
-  assert.notEqual(journalFile("room", dir).toLowerCase(), journalFile("Room", dir).toLowerCase());
-  assert.deepEqual(lines(dir, "Room").map((l) => JSON.parse(l).version), ["v1"]);
+  assert.equal(journalFile("room", dir), journalFile("Room", dir));
+  assert.deepEqual(lines(dir, "Room").map((l) => JSON.parse(l).job), ["Room", "room"]);
+});
+
+test("E18: restore a backup under another name when a different job owns its old name", (t) => {
+  const dir = temp(), old = path.join(dir, "old"), backup = path.join(dir, "backup");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const job = "QA Café", other = "QA Caf_";
+  oldRecord(old, other, design(job, "v1"));
+  assert.ok(backupJob(job, old, backup).ok);
+  record(design(other, "v4"), dir, false);
+  const occupied = journalFile(other, dir), before = fs.readFileSync(occupied);
+  const restored = path.join(dir, "journal", "Restored (1).jsonl");
+  fs.copyFileSync(path.join(backup, "QA Caf_.jsonl"), restored, fs.constants.COPYFILE_EXCL);
+  assert.deepEqual(history(job, dir).map(e => e.version), ["v1"]);
+  record(design(job, "v2"), dir, false);
+  assert.equal(journalFile(job, dir), restored);
+  assert.deepEqual(fs.readFileSync(occupied), before);
+  const second = oldRecord(dir, "Second", design(job, "v3"), design(job, "v4"));
+  assert.ok(verify(job, dir).ok);
+  fs.writeFileSync(second, fs.readFileSync(second, "utf8").replace("v3", "v5"));
+  assert.equal(verify(job, dir).ok, false);
+  assert.match(verify(job, dir).message, /Second.jsonl/);
+  assert.ok(backupJob(job, dir, backup).ok);
+  assert.deepEqual(fs.readdirSync(backup).sort(), ["QA Caf_.jsonl", "Restored (1).jsonl", "Second.jsonl"]);
 });
 
 test("E22: a cut first line in a plain file is still reported when the save is retried", (t) => {

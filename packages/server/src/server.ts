@@ -191,27 +191,15 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
  */
 export function versionsOf(customer: string, job: string, item: string): string[] {
   if (!customer.trim() || !job.trim() || !item.trim()) return [];
-  let name = jobName({ customer: customer.trim(), job: job.trim() });
-  const listed = new Map<string, Set<string>>();
+  const name = jobName({ customer: customer.trim(), job: job.trim() });
+  const found = new Set<string>();
   for (const e of designs()) {
     const d = e.design as Partial<Design>;
-    if (!d.customer || !d.job || !same(d.customer, customer) || !same(d.job, job)) continue;
-    const key = jobName({ customer: d.customer, job: d.job });
-    if (!listed.has(key)) listed.set(key, new Set());
-    if (d.item && same(d.item, item) && d.version) listed.get(key)!.add(d.version);
+    if (d.customer && d.job && d.item && d.version && same(d.customer, customer) && same(d.job, job) && same(d.item, item)) found.add(d.version);
   }
-  // The file name need not be the job's name, and an old file may contain more than one job.
-  let entries: Entry[] = [];
   try {
-    entries = history(name);
-    // Keep the list's case-insensitive search when it names just one job and there is no exact match.
-    if (!entries.length && !listed.has(name) && listed.size === 1) {
-      name = [...listed.keys()][0]!;
-      entries = history(name);
-    }
+    for (const e of history(name)) if (e.kind === "design" && same(e.item, item)) found.add(e.version);
   } catch (err) { if (!(err instanceof Refusal)) throw err; } // no job record can have that name
-  const found = listed.get(name) ?? new Set<string>();
-  for (const e of entries) if (e.kind === "design" && same(e.item, item)) found.add(e.version);
   return [...found].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 }
 
