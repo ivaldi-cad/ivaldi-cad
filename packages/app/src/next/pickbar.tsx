@@ -31,7 +31,7 @@ export function PickBar({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const d = pickedStep(c, s), k = s.step ? sketchOf(c, s.step) : undefined, kind = s.face ? "face" : k ? "sketch" : s.step ? "step" : "part", size = mainSize(c, d);
   const name = s.face ? `${sideOf(s.face.normal)} of ${nameOf(c, s.face.id)}` : s.step ?? nameOf(c, c.selected!);
   const icon: IconName = s.face ? "pickface" : k ? "plane" : d?.kind === "hole" ? "pickhole" : "part";
-  const box = s.face ? s.face.box : c.selected ? v.bounds(c.selected) : v.bounds(), all = v.bounds();
+  const box = s.face ? s.face.seen ?? s.face.box : c.selected ? v.bounds(c.selected) : v.bounds(), all = v.bounds();
   const seen = (p: P3[]) => band(p.map((q) => pixel(lens, q))), picked = k ? seen(outlines(k).flatMap((o) => o.pts).map((q) => at3(flat(k), q))) : box ? seen(corners(box)) : [];
   const key = JSON.stringify([picked, name, size, lens.w, lens.h, s.kept, s.page, s.word?.text]);
   useLayoutEffect(() => {

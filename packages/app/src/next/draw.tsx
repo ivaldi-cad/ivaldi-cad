@@ -347,7 +347,7 @@ export const HOLE = 0.375; // CAD: the size a new hole starts at, in inches, as 
 /** Points at a face for a new hole, or drills where a face was just picked. */
 export function startHole(c: Ctx, s: Screen): void {
   if (c.plateEd && c.base && !s.doing && !c.preview) return aimCut(c, s, "hole");
-  const drawn = finish(c, s), face = s.face, k = profilesOf(c.sketches, steps(c).slice(0, c.rolled), true).find((x) => x.name === (drawn ?? s.step));
+  const drawn = finish(c, s), face = s.face && c.viewer.current!.sees(s.face.id, s.face.point) ? s.face : undefined, k = profilesOf(c.sketches, steps(c).slice(0, c.rolled), true).find((x) => x.name === (drawn ?? s.step));
   stop(c, s);
   if (!c.solidRows.length) return s.say(needs.solid);
   // A sketch with circles that was just drawn or picked says where: all of them are drilled.
@@ -368,7 +368,9 @@ export function drill(c: Ctx, s: Screen, f: FaceHit, d: number, depth: number | 
   if (!solid) { s.say(`${nameOf(c, f.id)} is not a solid, so this tool cannot drill it. A plate takes its holes where it is drawn: open the plate, then press Hole.`, true); return false; }
   tryTo(s, () => {
     const on = sketchOnFace(f, solid.name), page = flat(on), off = f.point.map((n, i) => n - on.at[i]!) as P3, dot = (a: P3) => off[0] * a[0] + off[1] * a[1] + off[2] * a[2];
-    const c0: P2 = [snap(dot(page.u)), snap(dot(page.v))], k = withShape(newSketch(nextSketchName(c.drawn.map((x) => x.name)), on.plane, on.at, on.toward), "circle", c0, [c0[0] + d / 2, c0[1]], { w: true });
+    const exact: P2 = [dot(page.u), dot(page.v)], near: P2 = [snap(exact[0]), snap(exact[1])];
+    // Beside a slice the nearest sixteenth can be in what is cut away: the place that was clicked is taken then.
+    const c0: P2 = c.viewer.current!.sees(f.id, at3(page, near)) ? near : [Number(decimal(exact[0])), Number(decimal(exact[1]))], k = withShape(newSketch(nextSketchName(c.drawn.map((x) => x.name)), on.plane, on.at, on.toward), "circle", c0, [c0[0] + d / 2, c0[1]], { w: true });
     if (depth !== "through" && !on.toward) return s.say(FROM_BELOW, true);
     add(c, k);
     reopen(c, s, { kind: "hole", name: stepName(c, "Hole"), sketch: k.name, into: solid.name, depth }, null);
