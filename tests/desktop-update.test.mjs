@@ -261,7 +261,7 @@ test("the watcher keeps apart from what it watches, before the others, and that 
   put(file, `import os from "node:os"; import { execFileSync } from "node:child_process"; import { watch } from ${JSON.stringify(pathToFileURL(path.join(desktop, "smoke-app.mjs")).href)};
     const stop = await watch(), may = (id) => execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "${mask}(" + id + ").ProcessorAffinity"], { windowsHide: true }).toString().trim();
     // As the drawing program of Edge does: it gives itself every processor there is.
-    let wide = ""; try { wide = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "$me = [Diagnostics.Process]::GetCurrentProcess(); try { $me.ProcessorAffinity = ${may} } catch { }; [long][Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity"], { windowsHide: true }).toString().trim(); } catch { }
+    let wide = ""; try { wide = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "$me = [Diagnostics.Process]::GetCurrentProcess(); try { $me.ProcessorAffinity = ${may} } catch { }; Start-Sleep 1; [long][Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity"], { windowsHide: true }).toString().trim(); } catch { }
     console.log(JSON.stringify({ wide, first: os.getPriority(stop.id) === os.constants.priority.PRIORITY_HIGH, its: may(stop.id), own: may(process.pid), looks: (await stop()).length }));`);
   const { stdout } = await run(process.env.ComSpec, ["/d", "/s", "/c", `"start "" /b /wait /affinity ${(may & -may).toString(16)} "${process.execPath}" "${file}""`], { windowsVerbatimArguments: true, windowsHide: true });
   const { wide, first, its, own, looks } = JSON.parse(stdout);

@@ -7,7 +7,8 @@
 # Windows tells all of this about every program to anyone. Only for the processors a program may use is it asked for a
 # right, the most limited one there is, which also a program that lets nobody in gives.
 # $Apart: the number of a program. It and all it starts from now on are held to the processors that program has: the
-# drawing program of Edge takes every one there is otherwise. The watcher itself keeps to the other processors, and goes
+# drawing program of Edge gives itself every one there is, and is put back at the next look. (Windows can also refuse it,
+# with a limit on the job, but then Edge waits for ever and draws nothing: run 51832005152.) The watcher itself keeps to the other processors, and goes
 # before any other program there, so that it takes nothing from what it watches and a busy machine does not hold it up.
 param([int]$Apart)
 $ErrorActionPreference = "Stop"
@@ -20,7 +21,8 @@ public static class Programs {
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll")] static extern bool GetProcessAffinityMask(IntPtr process, out UIntPtr may, out UIntPtr all);
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr security, string name);
-    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int what, IntPtr limits, int size);
+    [DllImport("kernel32.dll")] static extern bool IsProcessInJob(IntPtr program, IntPtr job, out bool said);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetProcessAffinityMask(IntPtr program, UIntPtr may);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr program);
     static int size = 48 << 14; // whole times 48: Windows wants that for the processors
     static IntPtr room = Marshal.AllocHGlobal(size);
@@ -32,24 +34,28 @@ public static class Programs {
             Marshal.FreeHGlobal(room); size *= 2; room = Marshal.AllocHGlobal(size);
         }
     }
+    static IntPtr job; // knows all that the held program started, also when what started it has ended
+    static UIntPtr held;
     static string May(int id) {
         IntPtr program = OpenProcess(0x1000, false, id); // PROCESS_QUERY_LIMITED_INFORMATION
         if (program == IntPtr.Zero) return "0";
-        UIntPtr may, all; bool said = GetProcessAffinityMask(program, out may, out all);
+        UIntPtr may, all; bool said = GetProcessAffinityMask(program, out may, out all), ours;
+        if (said && job != IntPtr.Zero && may != held && IsProcessInJob(program, job, out ours) && ours) {
+            IntPtr back = OpenProcess(0x200, false, id); // PROCESS_SET_INFORMATION
+            if (SetProcessAffinityMask(back, held)) may = held;
+            CloseHandle(back);
+        }
         CloseHandle(program);
         return said ? may.ToUInt64().ToString("x") : "0";
     }
     /// Holds a program and all it starts to the processors it has. Answers with the other ones.
     public static IntPtr Hold(int id) {
-        UIntPtr may, all;
-        IntPtr program = OpenProcess(0x1101, false, id), job = CreateJobObject(IntPtr.Zero, null), limits = Marshal.AllocHGlobal(64);
-        if (!GetProcessAffinityMask(program, out may, out all)) throw new Exception("Windows does not say which processors there are");
-        for (int i = 0; i < 64; i += 8) Marshal.WriteInt64(limits, i, 0);
-        Marshal.WriteInt32(limits, 16, 0x10); // JOB_OBJECT_LIMIT_AFFINITY
-        Marshal.WriteInt64(limits, 48, unchecked((long)may.ToUInt64()));
-        if (!SetInformationJobObject(job, 2, limits, 64) || !AssignProcessToJobObject(job, program))
-            throw new Exception("Windows does not hold the programs to their processors: " + Marshal.GetLastWin32Error());
-        return new IntPtr(unchecked((long)(all.ToUInt64() & ~may.ToUInt64())));
+        UIntPtr all;
+        IntPtr program = OpenProcess(0x1101, false, id);
+        if (!GetProcessAffinityMask(program, out held, out all)) throw new Exception("Windows does not say which processors there are");
+        job = CreateJobObject(IntPtr.Zero, null);
+        if (!AssignProcessToJobObject(job, program)) throw new Exception("Windows does not say what the program starts: " + Marshal.GetLastWin32Error());
+        return new IntPtr(unchecked((long)(all.ToUInt64() & ~held.ToUInt64())));
     }
     public static string Look() {
         var line = new StringBuilder("{\"at\":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + ",\"idle\":[");
