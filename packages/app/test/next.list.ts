@@ -1,5 +1,4 @@
-// The new screen's one list of tools, for the tests: it leads to files that hold JSX, which node cannot read, so it is
-// bundled here the way the app bundles it.
+// Bundle tools.tsx as the app does so tests see both lanes in screen order, including code from JSX files.
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
