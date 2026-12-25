@@ -20,10 +20,10 @@ export async function nodeIsBlocked(blocked) {
   console.log(`Bundled Node ${process.version} cannot reach ${blocked}:443 (${reached}).`);
 }
 
-/** The launcher and every program under it, with the seconds of work each has done. */
-const programs = (launcher) => promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-  `$ids = @(${launcher}); Get-CimInstance Win32_Process | Sort-Object CreationDate | Where-Object { $_.ProcessId -in $ids -or $_.ParentProcessId -in $ids } | ForEach-Object { $ids += $_.ProcessId; '{0}, {1:0.0} s of work' -f $_.Name, (($_.KernelModeTime + $_.UserModeTime) / 1e7) }`],
-  { windowsHide: true, timeout: 60000 }).then(({ stdout }) => stdout.trim().replaceAll("\r\n", "; "), (error) => `Its programs could not be listed: ${error.message}`);
+/** Does `each`, in PowerShell, with the launcher and every program under it, also when the launcher itself has ended. `since`: Windows gives old numbers out again. */
+const programs = (launcher, since, each, signal) => promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+  `$ids = @(${launcher}); $since = [DateTimeOffset]::FromUnixTimeMilliseconds(${since}).LocalDateTime; Get-CimInstance Win32_Process | Sort-Object CreationDate | Where-Object { $_.CreationDate -ge $since -and ($_.ProcessId -in $ids -or $_.ParentProcessId -in $ids) } | ForEach-Object { $ids += $_.ProcessId; ${each} }`],
+  { windowsHide: true, timeout: 60000, signal }).then(({ stdout }) => stdout.trim().replaceAll("\r\n", "; "), (error) => `Its programs could not be listed: ${error.message}`);
 
 /**
  * Double-clicks the launcher, less the browser. Answers with the address it says, and whether it started or reopened.
@@ -32,16 +32,22 @@ const programs = (launcher) => promisify(execFile)("powershell.exe", ["-NoProfil
  * the log says how long it took. At a quarter of that the log also says which programs are at it: still starting, or stuck.
  */
 export function start(launcher, port, limit = 120000) {
-  const began = performance.now(), seconds = () => `${((performance.now() - began) / 1000).toFixed(1)} s`;
+  const since = Date.now(), began = performance.now(), seconds = () => `${((performance.now() - began) / 1000).toFixed(1)} s`;
   const child = spawn(process.env.ComSpec, ["/d", "/s", "/c", `""${launcher}" --no-browser <nul"`], {
     cwd: path.resolve(path.dirname(launcher), "../.."), env: port === undefined ? process.env : { ...process.env, PORT: String(port) }, windowsVerbatimArguments: true, windowsHide: true,
   });
   const closed = once(child, "close");
-  let output = "", answered = false;
+  const look = new AbortController();
+  let output = "", answered = false, looked;
   const said = new Promise((resolve, reject) => {
-    const slow = setTimeout(async () => console.log(`No address after ${seconds()}, and the launcher still runs. ${await programs(child.pid)}`), limit / 4);
-    const timer = setTimeout(() => reject(new Error(`The launcher gave no address in ${limit / 1000} s, and still ran: ${output}`)), limit);
-    const settle = () => { clearTimeout(slow); clearTimeout(timer); };
+    const slow = setTimeout(() => {
+      const after = seconds();
+      looked = programs(child.pid, since, "'{0}, {1:0.0} s of work' -f $_.Name, (($_.KernelModeTime + $_.UserModeTime) / 1e7)", look.signal)
+        .then((found) => { if (!look.signal.aborted) console.log(`No address after ${after}, and the launcher still runs. ${found}`); });
+    }, limit / 4);
+    // The look has its own end, 60 s, and its answer belongs in the log before the failure.
+    const timer = setTimeout(async () => { await looked; settle(); reject(new Error(`The launcher gave no address in ${limit / 1000} s, and still ran: ${output}`)); }, limit);
+    const settle = () => { clearTimeout(slow); clearTimeout(timer); look.abort(); };
     const collect = (chunk) => {
       output += chunk;
       const match = output.match(/Ivaldi CAD is (already )?running at (http:\/\/127\.0\.0\.1:[1-9]\d*)/);
@@ -49,11 +55,18 @@ export function start(launcher, port, limit = 120000) {
     };
     child.stdout.on("data", collect);
     child.stderr.on("data", collect);
-    child.once("close", (code) => { settle(); reject(new Error(`The launcher stopped (${code}): ${output}`)); });
+    const stopped = (code) => { settle(); reject(new Error(`The launcher stopped (${code}): ${output}`)); };
+    child.once("close", stopped);
+    // A program it started may live on and hold its output open: then "close" never comes.
+    child.once("exit", (code) => setTimeout(stopped, 5000, code).unref());
   });
   const stop = async () => {
-    if (child.exitCode === null) await promisify(execFile)(path.join(process.env.SystemRoot, "System32", "taskkill.exe"), ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true });
-    await closed;
+    const ended = child.exitCode === null && await promisify(execFile)(path.join(process.env.SystemRoot, "System32", "taskkill.exe"), ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, timeout: 10000 }).then(() => true, () => false);
+    // A launcher that ended by itself, maybe only just now, may have left programs behind.
+    if (!ended) await programs(child.pid, since, "Stop-Process -Id $_.ProcessId -Force");
+    let timer;
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`The launcher, or a program it started, still ran 10 s after it was ended: ${output}`)), 10000); });
+    try { await Promise.race([closed, late]); } finally { clearTimeout(timer); }
   };
   return { said, stop, closed };
 }

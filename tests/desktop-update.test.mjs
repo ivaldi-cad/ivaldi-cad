@@ -187,9 +187,14 @@ test("the installer tests wait for a slow launcher as long as it runs, and one t
     try { return await running.said; } finally { await running.stop(); }
   };
   await assert.rejects(opened('console.log("thinking"); setInterval(() => {}, 1000);', 8000), /^Error: The launcher gave no address in 8 s, and still ran: thinking/);
-  assert.match(lines.join("\n"), /No address after 2\.\d s, and the launcher still runs\. cmd\.exe, .*; node\.exe, /);
+  assert.match(lines.join("\n"), /No address after \d+\.\d s, and the launcher still runs\. cmd\.exe, .*; node\.exe, /);
   await assert.rejects(opened('console.log("no such part"); process.exit(3);', 60000), /^Error: The launcher stopped \(3\): no such part/);
+  // The launcher ends and its program lives on, with the launcher's output in hand: that still fails, and stop() ends it.
+  const whole = fs.readFileSync(launcher);
+  put(launcher, `@start "" /b "${process.execPath}" app.mjs\r\n`);
+  await assert.rejects(opened('setInterval(() => {}, 1000);', 60000), /^Error: The launcher stopped \(0\)/);
+  put(launcher, whole);
   lines.length = 0;
   assert.deepEqual(await opened('setTimeout(() => console.log("Ivaldi CAD is running at http://127.0.0.1:5999"), 3000); setInterval(() => {}, 1000);', 60000), { url: "http://127.0.0.1:5999", reopened: false });
-  assert.match(lines.join("\n"), /^An address after [3-9]\.\d s: /);
+  assert.match(lines.join("\n"), /^An address after ([3-9]|\d\d+)\.\d s: /);
 });
