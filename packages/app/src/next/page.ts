@@ -65,22 +65,29 @@ function over(r: Box, ring: P2[]): boolean {
 
 const GAPS = [30, 48, 70, 100, 140, 190, 250, 320]; // CAD: how far from what is picked the toolbar is tried, in pixels
 const LEAD = 14, ROOM = 6; // CAD: pixels its line keeps from its corner, and pixels left clear round it
-const COST = { up: 60, side: 90, blocked: 1e4, whole: 700, picked: 1e6 } as const; // CAD: what each place costs, so below is taken before above, and over the part only when nowhere else is left
+const COST = { up: 60, side: 90, blocked: 1e6, whole: 700, picked: 1e4 } as const; // CAD: what each place costs, so below is taken before above, and over the part only when nowhere else is left
 /**
  * Where a small toolbar stands beside what is picked: inside the clear part of the view, off the whole piece when there is
- * room, never over what is picked while any other place is left. Also where its line starts and ends.
+ * room, over what is picked only when no other place is clear, and over a panel last of all. Also where its line starts and ends. When none of the places
+ * near the part is clear, every place that touches a side of something is tried: if any place is clear, one of those is.
  */
 export function beside(size: { w: number; h: number }, picked: P2[], piece: P2[], clear: Box, blocks: Box[]): { x: number; y: number; from: P2; to: P2 } {
   const { w, h } = size, mids = picked.map((p, i): P2 => { const q = picked[(i + 1) % picked.length]!; return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; });
   const mid: P2 = [mids.reduce((n, p) => n + p[0], 0) / mids.length, mids.reduce((n, p) => n + p[1], 0) / mids.length];
   const hold = (lo: number, v: number, hi: number) => Math.max(lo, Math.min(hi, v));
   let best: { cost: number; x: number; y: number; from: P2; to: P2 } | null = null;
-  for (const a of mids) for (const [dx, dy, tax] of [[0, 1, 0], [0, -1, COST.up], [1, 0, COST.side], [-1, 0, COST.side]] as const) for (const gap of GAPS) {
-    const x = hold(clear.x, a[0] + dx * (gap + w / 2) - w / 2, clear.x + clear.w - w), y = hold(clear.y, a[1] + dy * (gap + h / 2) - h / 2, clear.y + clear.h - h);
+  const stand = (a: P2, dx: number, atX: number, atY: number, tax: number) => {
+    const x = hold(clear.x, atX, clear.x + clear.w - w), y = hold(clear.y, atY, clear.y + clear.h - h);
     const to: P2 = [dx ? (dx > 0 ? x : x + w) : hold(x + LEAD, a[0], x + w - LEAD), hold(y, a[1], y + h)], wide = { x: x - ROOM, y: y - ROOM, w: w + 2 * ROOM, h: h + 2 * ROOM };
     const cost = Math.hypot(to[0] - a[0], to[1] - a[1]) + tax + Math.hypot(a[0] - mid[0], a[1] - mid[1]) / 2
       + (blocks.some((b) => hits(wide, b)) ? COST.blocked : 0) + (over(wide, piece) ? COST.whole : 0) + (over(wide, picked) ? COST.picked : 0);
     if (!best || cost < best.cost) best = { cost, x, y, from: a, to };
+  };
+  for (const a of mids) for (const [dx, dy, tax] of [[0, 1, 0], [0, -1, COST.up], [1, 0, COST.side], [-1, 0, COST.side]] as const) for (const gap of GAPS) stand(a, dx, a[0] + dx * (gap + w / 2) - w / 2, a[1] + dy * (gap + h / 2) - h / 2, tax);
+  if (best!.cost >= COST.picked) {
+    const px = picked.map((p) => p[0]), py = picked.map((p) => p[1]), all = [...blocks, { x: Math.min(...px), y: Math.min(...py), w: Math.max(...px) - Math.min(...px), h: Math.max(...py) - Math.min(...py) }];
+    const xs = [clear.x, clear.x + clear.w - w, mid[0] - w / 2, ...all.flatMap((b) => [Math.ceil(b.x + b.w) + ROOM, Math.floor(b.x) - ROOM - w])], ys = [clear.y, clear.y + clear.h - h, mid[1] - h / 2, ...all.flatMap((b) => [Math.ceil(b.y + b.h) + ROOM, Math.floor(b.y) - ROOM - h])];
+    for (const a of mids) for (const x of xs) for (const y of ys) stand(a, a[1] < y || a[1] > y + h ? 0 : Math.sign(x + w / 2 - a[0]), x, y, 0);
   }
   return best!;
 }

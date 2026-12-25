@@ -3,6 +3,7 @@ import { countSolids, solidsNotCheckedText, weightText, withWhy } from "@gerarde
 import { shownName } from "@gerarden-cad/core/catalogue";
 import { Keys, Mark } from "../panels/chrome.tsx";
 import type { Ctx } from "../state.tsx";
+import { builtIn } from "../view-words.ts";
 
 const WAITS = { font: "600 12.5px/1.3 var(--ui)", maxWidth: "200px" }; // CAD: two short lines in the header, so no button moves out of it
 
@@ -27,7 +28,7 @@ export function TopBar({ c, waits, tryNew }: { c: Ctx; waits: string; tryNew: ()
         <label class="open" title="Open a design file from this computer">Open<input type="file" accept=".json,application/json" onChange={(e) => { const i = e.target as HTMLInputElement; void openFile(i.files?.[0]); i.value = ""; }} /></label>
         {openErr && <span class="opened-error" role="alert">{openErr}</span>}
         {template && <span class="kind" title="What this is sold as (gerardenfabrication.com and Etsy)">{shownName(template, params)}</span>}
-        {model && cut && <span class="meta" title={`${weightText(cut.weightLb, cut.solids)}. A part you hide in the view is still counted and weighed.`}>{model.parts.length + countSolids(c.solidRows)} parts, {weightText(cut.weightLb, cut.solids, false)}{c.hiddenCount > 0 && `, ${c.hiddenCount} hidden but counted`}, built in {model.ms.toFixed(0)} ms</span>}
+        {model && cut && <span class="meta" title={`${weightText(cut.weightLb, cut.solids)}. A part you hide in the view is still counted and weighed.`}>{model.parts.length + countSolids(c.solidRows)} parts, {weightText(cut.weightLb, cut.solids, false)}{c.hiddenCount > 0 && `, ${c.hiddenCount} hidden but counted`}, {builtIn(model.ms)}</span>}
         {model && <span class={bad ? "badge bad" : drawn && !left ? "badge good" : "badge"} title={withWhy(unchecked, Object.fromEntries(c.notChecked)).join("; ") || undefined}>{bad ? `${bad} check${bad === 1 ? "" : "s"} failing${left && `, ${left}`}` : left ? left : drawn ? "every check passes" : "nothing to check yet"}</span>}
         <span class="spacer" />
         {waits && <span class="waits" role="status" style={WAITS}>{waits}</span>}

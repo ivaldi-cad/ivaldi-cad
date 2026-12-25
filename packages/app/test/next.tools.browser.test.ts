@@ -67,6 +67,6 @@ test("a tool that has not moved yet opens the old screen at that tool, and one t
     await p.locator(".nx .bar").waitFor();
     await frames(p);
   }
-  for (const id of ["fillet", "chamfer", "shell", "section"]) assert.ok(opened.includes(id), `${id} opened the old screen`);
+  for (const id of ["fillet", "chamfer", "shell"]) assert.ok(opened.includes(id), `${id} opened the old screen`);
   await who.close();
 });

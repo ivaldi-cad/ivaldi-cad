@@ -37,7 +37,7 @@ export function PickBar({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   useLayoutEffect(() => {
     const el = ref.current!, root = el.closest<HTMLElement>(".nx")!, r = root.getBoundingClientRect(), of = (q: string): Box[] => [...root.querySelectorAll<HTMLElement>(q)].map((e) => { const b = e.getBoundingClientRect(); return { x: b.left - r.left, y: b.top - r.top, w: b.width, h: b.height }; });
     if (!picked.length) return setAt(null);
-    const [bar] = of(".bar"), [rule] = of(".rule"), m = bar!.x, top = bar!.y + bar!.h + m, blocks = of(".pane, .cube, .word, .treeback");
+    const [bar] = of(".bar"), [rule] = of(".rule"), m = bar!.x, top = bar!.y + bar!.h + m, blocks = of(".pane, .cube, .word, .treeback, .views");
     setAt(beside({ w: el.offsetWidth, h: el.offsetHeight }, picked, all ? seen(corners(all)) : picked, { x: m, y: top, w: r.width - 2 * m, h: rule!.y - m - top }, blocks));
   }, [key]);
   const more = (e: MouseEvent) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(), p = { x: b.left, y: b.bottom }; if (s.step) s.setMenu({ step: s.step, ...p }); else c.setMenu({ id: c.selected!, ...p }); };
