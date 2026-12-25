@@ -82,6 +82,8 @@ const ARC_TURN = 2 * Math.PI;
 
 const lockKind = (k: SketchLock): LockKind => (Object.keys(k) as (LockKind | "value")[]).find((x) => x !== "value") as LockKind;
 
+/** In a drag, the work that finding repeats may do in a frame: this much, and a quarter of the numbers the engine fills in, which stays under a tenth of what the frame takes. */
+const FRAME = 10_000; // CAD: a count, of numbers
 /** What the solver is told: the sketch's points, items and locks as planegcs primitives, points first (a line names lower ids). */
 function primitivesOf(s: DrawnSketch): Prim[] {
   const out: Prim[] = [];
@@ -386,7 +388,7 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
 
   const { dof, loose } = still ?? whatMoves(out);
   // The engine says which lock it left out. Where locks only touch that one may be needed all the same, so it is only the word that something may repeat.
-  if (redundant.length) redundant = repeats(asked ?? out, !!opts.drag);
+  if (redundant.length) redundant = repeats(asked ?? out, opts.drag && FRAME + base.length * Object.keys(s.locks!).length / 4); // CAD: a share of a count
   const message = dof === 0 ? "Fully sized." : `${dof} ${dof === 1 ? "size" : "sizes"} to go: ${loose.join(", ")} can still move.`;
   return { sketch: { ...out, points: asListed(out.points, given.points), items: asListed(out.items, given.items), ...(given.locks && { locks: asListed(out.locks!, given.locks) }) }, status: "solved", dof, loose, fights: [], redundant, message: redundant.length ? `${message} ${redundant.join(", ")} repeat${redundant.length === 1 ? "s" : ""} what other locks say.` : message };
 }

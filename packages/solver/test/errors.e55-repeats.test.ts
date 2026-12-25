@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { sketchTools as T, type DrawnSketch, type SketchLock } from "@gerarden-cad/core";
 import { solveSketch, type SolveOptions } from "../src/index.ts";
 import { fixedWork, LIMIT, middle } from "./fixed-work.ts";
+import { GcsWrapper } from "@salusoft89/planegcs";
 
 type P = [number, number];
 const sketch = (points: Record<string, P>, items: DrawnSketch["items"], ...locks: SketchLock[]): DrawnSketch =>
@@ -112,4 +113,93 @@ test("E55: among 200 locks that only touch the few that repeat are named, and a 
   // Each of the two can go, and both.
   const few = touching(10, { horizontal: "l5" }, { vertical: "l8" }), r = await solved(few);
   assert.deepEqual([r.redundant, await wrongIn(r.sketch, r.redundant)], [["k21", "k22"], []]);
+});
+
+// From the review of step 2.16f. Each of these was seen to fail on the code reviewed.
+
+/** Sliders on crossed lines, each `rise` out of level or plumb in 50, and each pushing the next one: the last goes next to nowhere when the first goes an inch, and still it goes. */
+function sliders(lines: number, rise: number, ...more: SketchLock[]): DrawnSketch {
+  const points: Record<string, P> = {}, items: DrawnSketch["items"] = {}, locks: SketchLock[] = [];
+  for (let i = 0; i < lines; i++) {
+    const [a, b, c] = [1, 2, 3].map((n) => `p${3 * i + n}`) as [string, string, string], [w, h] = i % 2 ? [rise, 50] : [50, rise];
+    points[a] = [i - w, i - h]; points[b] = [i + w, i + h]; points[c] = [i, i];
+    items[`l${i + 1}`] = { line: [a, b] };
+    locks.push({ fixed: a }, { fixed: b }, { on: [c, `l${i + 1}`] });
+    if (i) locks.push({ [i % 2 ? "up" : "across"]: [`p${3 * i}`, c], value: 1 } as SketchLock);
+  }
+  const last = [`p${3 * lines - 2}`, `p${3 * lines}`] as [string, string];
+  return sketch(points, items, ...locks, { [lines % 2 ? "up" : "across"]: last, value: rise } as SketchLock, ...more);
+}
+
+test("E55: a lock that stops a slider is no repeat however little it moves the one it is on: chains of 2 to 8 lines at slopes from 1/2 to 1/1000, still and dragged", async () => {
+  const wrong: string[] = [];
+  for (let lines = 2; lines <= 8; lines++) for (const rise of [25, 5, 0.5, 0.05]) {
+    // By hand: the first slider moved t, the last moves t times the slope as often as there are lines, so the lock on it keeps t at 0. Only the size of a line fixed at both ends says nothing.
+    const s = sliders(lines, rise, { size: "l1", value: 2 * Math.hypot(50, rise) }), id = `k${4 * lines + 1}`;
+    for (const opts of [{}, { drag: { point: "p3", to: [1, rise / 50] as P } }]) { const r = await solved(s, opts); if (r.redundant.join() !== id) wrong.push(`${lines} lines, slope ${rise / 50}: ${r.redundant || "none"}, not ${id}`); }
+  }
+  assert.deepEqual(wrong, []);
+  // A point on a line that rises next to nothing is stopped by its height too. The line's own end on it says nothing.
+  for (const e of [1e-14, 1e-12, 1e-10, 1e-9, 1e-8, 1e-6, 0.01]) {
+    const r = await solved(sketch({ p1: [0, 0], p2: [2, 2 * e], p3: [1, e] }, { l1: { line: ["p1", "p2"] }, l2: { line: ["p1", "p3"] } }, { across: ["p1", "p2"], value: 2 }, { up: ["p1", "p2"], value: 2 * e }, { on: ["p3", "l1"] }, { up: ["p1", "p3"], value: e }, { on: ["p1", "l1"] }));
+    assert.deepEqual(r.redundant, ["k5"], `a rise of ${e}`);
+  }
+});
+
+test("E55, a guard on what was so before: links that hang on each other's swing: the lock that stops the last one, which moves by the fourth power of the first, is no repeat", async () => {
+  for (const long of [1, 8, 40]) {
+    const s = sketch({ p1: [0, 0], p2: [0, long], p3: [3, long], p4: [3 + long, long], p5: [3 + long, long + 3], p6: [3 + long, 2 * long + 3] }, { l1: { line: ["p1", "p2"] }, l2: { line: ["p3", "p4"] }, l3: { line: ["p5", "p6"] } },
+      { fixed: "p1" }, { fixed: "p3" }, { fixed: "p5" }, { size: "l1", value: long }, { size: "l2", value: long }, { size: "l3", value: long }, { up: ["p2", "p4"], value: 0 }, { across: ["p4", "p6"], value: 0 }, { up: ["p5", "p6"], value: long }, { distance: ["p1", "p2"], value: long });
+    const { redundant } = await solved(s);
+    assert.ok(redundant.every((id) => id === "k10"), `${long} long: ${redundant}`);
+  }
+});
+
+/** Lines from one point: in a row, sized and as far across, or round it, sized and as long from end to end. */
+function star(lines: number, round: boolean, ...more: SketchLock[]): DrawnSketch {
+  const points: Record<string, P> = { p1: [0, 0] }, items: DrawnSketch["items"] = {}, locks: SketchLock[] = [];
+  for (let i = 1; i <= lines; i++) {
+    const ends = ["p1", `p${i + 1}`] as [string, string];
+    points[ends[1]] = round ? [i * Math.cos(i), i * Math.sin(i)] : [i, 0];
+    items[`l${i}`] = { line: ends };
+    locks.push({ size: `l${i}`, value: i }, round ? { distance: ends, value: i } : { across: ends, value: i });
+  }
+  return sketch(points, items, ...locks, ...more);
+}
+/** What f takes of this program's processor time, in fixed works, the least of a few goes. */
+async function works(f: () => Promise<unknown>, goes = 5): Promise<number> {
+  const spent = async (what: () => unknown) => { const from = process.cpuUsage(); await what(); const { user, system } = process.cpuUsage(from); return user + system; };
+  let least = Infinity;
+  for (let i = 0; i < goes; i++) { const work = await spent(fixedWork); least = Math.min(least, await spent(f) / work); }
+  return least;
+}
+
+test("E55: the search for repeats has an end: no solve of 200 locks that share a point, touch or hang between two fixed points takes over a tenth of a second for it", async (t) => {
+  const ends: SketchLock[] = [{ fixed: "p2" }, { fixed: "p3" }];
+  for (const [name, s] of Object.entries({ "99 in a row": star(99, false, ...ends), "40 in a row": star(40, false, ...ends), "99 round": star(99, true), "a chain between two fixed points": touching(99, { fixed: "p1" }, { fixed: "p100" }) })) {
+    const took = await works(() => solved(s), 3);
+    t.diagnostic(`${name}: ${took.toFixed(1)} fixed works`);
+    assert.ok(took < 8, `${name} took ${took.toFixed(1)} fixed works`); // main takes 1 to 2 of the 16 ms, and a tenth of a second is 6
+  }
+  // The same work, so the same answer, every time.
+  const s = star(99, true), names = (await solved(s)).redundant.join();
+  for (let i = 0; i < 3; i++) assert.equal((await solved(s)).redundant.join(), names);
+});
+
+test("E55: a drag beside 30 locks that repeat stays under 50 ms a frame, and names no other lock than the solve before it", async (t) => {
+  let r = await solved(star(30, true)); const all = r.redundant, each: number[] = [];
+  assert.equal(all.length, 30);
+  for (let n = 1; n <= 9; n++) each.push(await works(async () => { r = await solved(r.sketch, { drag: { point: "p3", to: [2, 0.01 * n] } }); }, 1));
+  t.diagnostic(`a frame is ${middle(each).toFixed(2)} fixed works`);
+  assert.ok(middle(each) < LIMIT, `a drag frame took ${middle(each).toFixed(1)} fixed works`);
+  assert.ok(r.redundant.every((id) => all.includes(id)), r.redundant.join());
+});
+
+test("E55: a drag that comes back to where it was names the lock a fresh solve names, and on the way no needed one", async () => {
+  // With l1 level, up says what on says and k4 is what stops p3; at any other slope each of the last two can go.
+  let s = sketch({ p1: [0, 0], p2: [2, 1], p3: [0, 0] }, { l1: { line: ["p1", "p2"] }, l2: { line: ["p3", "p2"] } }, { fixed: "p1" }, { on: ["p3", "l1"] }, { up: ["p1", "p3"], value: 0 }, { across: ["p1", "p3"], value: 0 });
+  const said: string[] = [];
+  for (const y of [1, 0, 1]) { const r = await solved(s, { drag: { point: "p2", to: [2, y] } }); said.push(r.redundant.join()); s = r.sketch; }
+  assert.deepEqual([said[0], said[2], (await solved(s)).redundant.join()], ["k4", "k4", "k4"]);
+  assert.notEqual(said[1], "k4");
 });
