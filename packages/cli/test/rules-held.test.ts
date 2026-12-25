@@ -117,6 +117,12 @@ test("a check under a shop's own rules says pass, fail or not covered for every 
   assert.match(r.text, /NOT COVERED +R67 +Sheet parts .*: Test Shop has not given SHEET_OFF_FLOOR yet/);
   assert.match(r.text, /NOT ALL CHECKED: NOT COVERED: R67 Sheet parts/); // a number that is waiting is never a pass
   assert.deepEqual([r.exit, r.json.result, r.json.rules, (r.json.notCovered as J[]).every((c) => /has not given/.test(c.measured))], [1, "incomplete", "test-shop@1", true]);
+  const d = JSON.parse(fs.readFileSync(design, "utf8"));
+  d.drawn.push({ kind: "plate", name: "Through", stock: "plate 1/8", at: [20, 8, 20], w: 6, h: 6, plane: "side" }, { kind: "plate", name: "Across", stock: "plate 1/8", at: [17, 11, 20], w: 6, h: 6, plane: "front" }); // CAD: two plates that cross
+  fs.writeFileSync(design, JSON.stringify(d));
+  const crossed = await run(["check", design]);
+  assert.match(crossed.text, /^  FAIL +4\.3 +No two parts overlap: measured .*; expected .*; parts: Through 6 x 6 x Across 6 x 6$/m);
+  assert.equal(crossed.json.result, "fail");
 });
 
 test("a design file is read by the shop's own limits, also to look up its history; a job by its name needs no rules", async () => {

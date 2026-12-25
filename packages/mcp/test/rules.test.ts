@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { GERARDEN, loadRuleSet, SCHEMA } from "@gerarden-cad/core";
+import { useRules } from "@gerarden-cad/core/rules/active";
 import { loadShop, rulesOn, useBuiltIn } from "@gerarden-cad/core/rules/store";
 import gerarden from "../../core/src/rules/gerarden.json" with { type: "json" };
 
@@ -39,7 +40,8 @@ test("a shop's set put on while the connector runs reaches no answer of it: it s
   assert.equal(before.bad, false, before.text);
   const half = ask("ivaldi_check", { design }); // begun, and then the set changes
   loadShop(data, file, { by: "Pat", why: "a test" }, loadRuleSet(s).key);
-  assert.deepEqual(await half, before);
+  useRules(loadRuleSet(s)); // and in this program too, as a screen does: the answer holds the set it began with
+  try { assert.deepEqual(await half, before); } finally { useRules(GERARDEN); }
   for (const made of [await ask("ivaldi_check", { design }), await ask("ivaldi_templates", {}), await ask("ivaldi_shop", { pieces: [{ design }], drawn: "Pat", out })]) {
     assert.equal(made.bad, true); assert.match(made.text, /^Test Shop's own rules are on \(test-shop@1\), and this program cannot hold them yet, so nothing was built or checked/);
   }
