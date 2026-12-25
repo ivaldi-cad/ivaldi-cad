@@ -52,6 +52,11 @@ export function fractionWithDecimal(inches: number): string {
   return rounded === "?" || Number.isInteger(Number(exact) * 16) ? rounded : `${rounded} [${exact}]`; // CAD: sixteenths to the inch
 }
 
+/** A size in words, on a drawing's lines and in every note: a real one that would read as zero gets its decimal alone, 0.0100. */
+export function dimensionSize(inches: number): string {
+  return Math.abs(inches) > EPS && toSixteenths(inches) === 0 ? inches.toFixed(4) : fractionWithDecimal(inches); // CAD: four decimal places on paper
+}
+
 /**
  * Parses "80-5/8", "80 5/8", "5/16", "44", "80.6414", and the cut-list form "80-5/8 [80.6414]" (fractionWithDecimal) as
  * its exact decimal, so a size shown that way reads back unchanged (QA BUG-08); its two halves must agree to 1/32.

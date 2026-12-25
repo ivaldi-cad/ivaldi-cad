@@ -7,7 +7,7 @@
 // The floor is Z = 0.
 import { EPS, fractionWithDecimal } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
-import { DIM, dimensionSize, type Dim } from "./dims.ts";
+import { DIM, type Dim } from "./dims.ts";
 import { layout, pickScale, type ViewSheet } from "./beds.ts";
 import { at, boxInView, project, type Box2, type ViewDir } from "./views.ts";
 
@@ -81,9 +81,5 @@ export function legTableNotes(item: string, qty: number, all: Built[], notes: st
   // A box is [x0, x1, y0, y1, z0, z1].
   const span = (k: number) => Math.max(...bs.map((b) => b[2 * k + 1]!)) - Math.min(...bs.map((b) => b[2 * k]!));
   const first = `${item}: ${fractionWithDecimal(span(0))} L x ${fractionWithDecimal(span(1))} W x ${fractionWithDecimal(Math.max(...bs.map((b) => b[5]!)))} H overall. BUILD QTY ${qty}.`;
-  // The template's floor note rounds to sixteenths. A small clearance can also read as zero there.
-  const lower = all.find(b => b.part.role === "stretcher.spine" || b.part.role === "low.rail.front");
-  const height = lower && boxOf(lower.shape)[4] - FLOOR; // CAD: lower Z in the solid's bounding box
-  const said = height === undefined ? notes : notes.map(n => n.replace(" 0 off the floor", height > EPS ? ` ${dimensionSize(height)} off the floor` : " on the floor"));
-  return [[first, ...said], [first, "Cut list on sheet 4."]];
+  return [[first, ...notes], [first, "Cut list on sheet 4."]];
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fraction, fractionWithDecimal, decimal, parseInches, isSixteenth, toSixteenths } from "../src/units.ts";
+import { dimensionSize, fraction, fractionWithDecimal, decimal, parseInches, isSixteenth, toSixteenths } from "../src/units.ts";
 
 test("fractions to the nearest 1/16, the way the shop reads them", () => {
   assert.equal(fraction(80.6414), "80-5/8");
@@ -49,4 +49,15 @@ test("the cut-list form reads back as its exact decimal; one whose two halves di
   assert.equal(parseInches("7/16 [0.4489]"), 0.4489);
   assert.throws(() => parseInches("7/16 [5]"), /not a length/);
   assert.throws(() => parseInches("[0.4489]"), /not a length/);
+});
+
+test("a size that is no sixteenth has its exact size beside it, and one that is never does, however the computer rounds it", () => {
+  assert.equal(dimensionSize(40.37), "40-3/8 [40.37]");
+  assert.equal(dimensionSize(18.34375), "18-3/8 [18.3438]");
+  assert.equal(dimensionSize(0.0085), "0.0085");
+  assert.equal(dimensionSize(0), "0");
+  // Sums that miss a sixteenth by a hair in the computer: 0.30000000000000004 + 0.2, and one a hundred thousand times worse.
+  assert.equal(dimensionSize(0.1 + 0.2 + 0.2), "1/2");
+  assert.equal(dimensionSize(3.7 - 0.2), "3-1/2");
+  for (const off of [1e-15, 1e-9, 1e-5, 4e-5]) for (const x of [3.5, 10, 77.0625]) for (const y of [x - off, x + off]) assert.doesNotMatch(dimensionSize(y), /\[/, String(y));
 });

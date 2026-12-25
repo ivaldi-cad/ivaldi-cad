@@ -38,7 +38,7 @@
 import { SLIDE_BLANKS, SLIDE_SIZES, v } from "../constants.ts";
 import { live, perRules } from "../rules/active.ts";
 import { asSize, stickWords } from "../rules/words.ts";
-import { decimal, fraction, fractionWithDecimal } from "../units.ts";
+import { decimal, dimensionSize, fraction, fractionWithDecimal } from "../units.ts";
 import { Refusal, type Override } from "../design.ts";
 import { cross, localSize, placement, toWorld, worldBox, type Box, type EndCut, type Finish, type ItemBody, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { TOP_FOR_PANEL, TOPS_FOR_PANEL, TOP_WOODS as ALL_TOPS, isButcherBlock, slabRefusal, stock } from "../stock.ts";
@@ -450,20 +450,20 @@ export function carcass(params: Record<string, unknown>, nextId?: () => string, 
   item("top-screws", "screw GRK 1-1/4 T15", v("GUSSET_SCREWS") * 2 * P.gusset_at.length, "top, up through the gussets (R17)");
 
   const notes = [
-    `Case ${fraction(P.W)} W x ${fraction(P.D)} D x ${fraction(P.H)} H; frame ${fraction(f.fx1 - f.fx0)} x ${fraction(f.fy1 - f.fy0)} x ${fraction(f.fh)}; inside between the legs ${fraction(span)} x ${fraction(depth)}; opening ${fraction(oh)} tall (${fraction(f.zb)} to ${fraction(f.zt)} off the floor).`,
-    `Top: ${top.label} ${fraction(tt)}, ${fraction(P.W)} x ${fraction(P.D)}, 1" overhang all round, ${block ? "" : `straight edges eased ${ease}, `}grain along the ${deep ? "depth (the longer side)" : "length"}${P.top_stain ? `, ${P.top_stain} stain` : ""}; `
-      + `${P.gusset_at.length} gussets on each ${deep ? "side top rail" : "long rail"} at ${P.gusset_at.map(fraction).join(", ")}${P.gusset_stated ? "" : " (spaced evenly, half a pitch at each end)"}.`,
+    `Case ${dimensionSize(P.W)} W x ${dimensionSize(P.D)} D x ${dimensionSize(P.H)} H; frame ${dimensionSize(f.fx1 - f.fx0)} x ${dimensionSize(f.fy1 - f.fy0)} x ${dimensionSize(f.fh)}; inside between the legs ${dimensionSize(span)} x ${dimensionSize(depth)}; opening ${dimensionSize(oh)} tall (${dimensionSize(f.zb)} to ${dimensionSize(f.zt)} off the floor).`,
+    `Top: ${top.label} ${dimensionSize(tt)}, ${dimensionSize(P.W)} x ${dimensionSize(P.D)}, 1" overhang all round, ${block ? "" : `straight edges eased ${ease}, `}grain along the ${deep ? "depth (the longer side)" : "length"}${P.top_stain ? `, ${P.top_stain} stain` : ""}; `
+      + `${P.gusset_at.length} gussets on each ${deep ? "side top rail" : "long rail"} at ${P.gusset_at.map(dimensionSize).join(", ")}${P.gusset_stated ? "" : " (spaced evenly, half a pitch at each end)"}.`,
   ];
   if (P.holes_for_hutch) {
     // The hutch's leg centres are 2 in from its top's edges (1 over, a 2x2 leg); it sits centred and flush at the back (Client A 5).
     const h = P.holes_for_hutch, edge = v("TOP_OVERHANG") + v("LEG") / 2, hx0 = (P.W - h.W) / 2;
-    notes.push(`Top drilled for the hutch standing on it (${fraction(h.W)} x ${fraction(h.D)}, centred, flush at the back): 3/8 holes at x ${fraction(hx0 + edge)} and ${fraction(hx0 + h.W - edge)}, `
-      + `${fraction(P.D - h.D + edge)} in from the front for the tie bolts and ${fraction(edge)} in from the back for the pins (Client A 5).`);
+    notes.push(`Top drilled for the hutch standing on it (${dimensionSize(h.W)} x ${dimensionSize(h.D)}, centred, flush at the back): 3/8 holes at x ${dimensionSize(hx0 + edge)} and ${dimensionSize(hx0 + h.W - edge)}, `
+      + `${dimensionSize(P.D - h.D + edge)} in from the front for the tie bolts and ${dimensionSize(edge)} in from the back for the pins (Client A 5).`);
   }
-  if (P.casters) notes.push(`On 4 locking casters (R56: the WBD WEIBIDA 3" plate swivel caster for islands and heavy pieces), each under a 1/4 x ${fraction(v("CASTER_PLATE"))} x ${fraction(v("CASTER_PLATE"))} mount plate `
-    + `welded on a leg's foot; no toe: the legs and bottom rails start ${fractionWithDecimal(f.lift)} up, on the plates (Client B kitchen 9, Dave 2026-12-10).`);
+  if (P.casters) notes.push(`On 4 locking casters (R56: the WBD WEIBIDA 3" plate swivel caster for islands and heavy pieces), each under a 1/4 x ${dimensionSize(v("CASTER_PLATE"))} x ${dimensionSize(v("CASTER_PLATE"))} mount plate `
+    + `welded on a leg's foot; no toe: the legs and bottom rails start ${dimensionSize(f.lift)} up, on the plates (Client B kitchen 9, Dave 2026-12-10).`);
   if (P.standing) notes.push(`Stands on a base: each leg on a 1/8 plate, the front two tapped 5/16-18 for tie bolts up through the base's top, a 3/8 x 3/4 pin welded under each back plate into the top (Client A 5).`);
-  if (f.hang) notes.push(`Hangs on ${PLATES} keyhole plates ${studOc()}" apart on its 2x2 back top rail (at x ${hangXs.map(fraction).join(" and ")}), 3/8 lags in studs by the installer; `
+  if (f.hang) notes.push(`Hangs on ${PLATES} keyhole plates ${studOc()}" apart on its 2x2 back top rail (at x ${hangXs.map(dimensionSize).join(" and ")}), 3/8 lags in studs by the installer; `
     + `2 pads on the back legs' feet; it stands 1/8 off the wall (Dave 2026-12-10).`);
   return { parts, notes, frame: f };
 }
@@ -1925,9 +1925,9 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
         { name: `${hn} - bar`, what: "bar", box: [hx - hr, hx + hr, hy - v("HANDLE_BAR_UP") - v("HANDLE_D"), hy - v("HANDLE_BAR_UP"), hz - v("HANDLE_BAR_L") / 2, hz + v("HANDLE_BAR_L") / 2] },
       ]);
     }
-    notes.push(`${nm}: ${fraction(a1 - a0)} x ${fraction(z1 - z0)} over a ${fraction(ox1 - ox0)} x ${fraction(zt - zb)} opening, hinged ${door.hinge === "L" ? "left" : "right"} on ${joints.length} hinges; `
-      + `angle boxes bottom to top ${door.boxes.map((bx) => `${bx.fill === "hrpo" ? "HRPO" : fillName(bx.fill).toLowerCase()} ${fraction(bx.h)}`).join(", ")}; `
-      + `${sharedTab ? "magnet on the top tube, catching on the pair's shared tab under the rail" : catchShelf === undefined ? "magnet catch on the latch stile" : `magnet catching on the shelf at ${fraction(catchShelf)}`}; `
+    notes.push(`${nm}: ${dimensionSize(a1 - a0)} x ${dimensionSize(z1 - z0)} over a ${dimensionSize(ox1 - ox0)} x ${dimensionSize(zt - zb)} opening, hinged ${door.hinge === "L" ? "left" : "right"} on ${joints.length} hinges; `
+      + `angle boxes bottom to top ${door.boxes.map((bx) => `${bx.fill === "hrpo" ? "HRPO" : fillName(bx.fill).toLowerCase()} ${dimensionSize(bx.h)}`).join(", ")}; `
+      + `${sharedTab ? "magnet on the top tube, catching on the pair's shared tab under the rail" : catchShelf === undefined ? "magnet catch on the latch stile" : `magnet catching on the shelf at ${dimensionSize(catchShelf)}`}; `
       + `${door.handle === "stainless" ? `stainless handle, vertical on the latch tube ${P.kitchen === "base" ? "near the door's top (a kitchen base, R38)" : P.kitchen === "upper" ? "near the door's bottom (a kitchen upper, R38)" : "at mid-height"}` : "no handle"}.`);
   };
   doors.forEach(({ i, door, half }, k) => {
@@ -1961,13 +1961,13 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
         w: tw, h: th, r: 0, place: boxFrame([cx - tw / 2, cx + tw / 2, f.faceY + mt, f.faceY + mt + t11, zr - th, zr], AX.x, AX.z), holes: [], notches: [],
       });
       notes.push(`Bay ${i + 1}: a pair of doors meeting 1/8 apart with no centre member; a 1/8 x 1 flange welded ${on} onto the back of Door ${L} laps a full 1/2 behind Door ${R}, so Door ${R} opens first `
-        + `(R58: one door would be ${fraction(b1 - b0 + 2 * OV)}" wide; Client A's tower, Dave 2026-12-10 and 2026-12-11). Both magnets close on one 11 ga tab under the rail.`);
+        + `(R58: one door would be ${dimensionSize(b1 - b0 + 2 * OV)}" wide; Client A's tower, Dave 2026-12-10 and 2026-12-11). Both magnets close on one 11 ga tab under the rail.`);
     }
     if (half === 0 && !flange) {
       linear({ role: `face.centre.${i + 1}`, assembly: "Frame", name: `1x1 Door Center ${decimal(zr - f.zb)}`, stock: "tube 1x1 16ga", process: "saw",
         where: "Door pair centre tube, in the face frame rail to rail at the bay's centre (R58; Client B base, Dave 2026-12-10)",
         length: zr - f.zb, place: boxFrame([cx - CT / 2, cx + CT / 2, f.faceY, f.faceY + 1, f.zb, zr], AX.z, AX.x), ends: [SQ, SQ] });
-      notes.push(`Bay ${i + 1}: a pair of doors meeting on a 1x1 centre tube (R58: one door would be ${fraction(b1 - b0 + 2 * OV)}" wide; Client B base v8 r2, Dave 2026-12-10).`);
+      notes.push(`Bay ${i + 1}: a pair of doors meeting on a 1x1 centre tube (R58: one door would be ${dimensionSize(b1 - b0 + 2 * OV)}" wide; Client B base v8 r2, Dave 2026-12-10).`);
     }
     makeDoor({ door, nm: doors.length === 1 ? "Door" : `Door ${L}`, role: `door.${L}`, ox0, ox1, zb: f.zb, zt: zr, faceY: f.faceY, fy0: f.fy0,
       // A magnet catches on a steel shelf only (R59, section 6): behind wood shelves the door keeps its tab on the latch stile.
@@ -1987,7 +1987,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   const boxStock = stock("drawer box");
   if (boxStock.kind !== "item") throw new Error("drawer box is not a bought item");
   // One drawer in an opening ox0..ox1 x rz0..rz1: its slide plates, face, box, slides, strap and handle.
-  const makeDrawer = (nm: string, role: string, ox0: number, ox1: number, rz0: number, rz1: number, dr: Pick<DrawerSpec, "handle" | "fill">): void => {
+  const makeDrawer = (nm: string, role: string, ox0: number, ox1: number, rz0: number, rz1: number, dr: Pick<DrawerSpec, "handle" | "fill">): ItemPart => {
     // Slide plates (R16): 1/8 x 1-5/8 on the rail, against each stile, the face-frame outside depth - 1/2, saw cut from the stock blank.
     for (const [s, x0] of [["L", ox0], ["R", ox1 - PLT]] as const) {
       linear({
@@ -2043,13 +2043,19 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
         ]);
       }
     }
+    return boxItem;
+  };
+  /** A box's width in the notes: all of it, and as the cut list orders it, to two decimals (R53), when that is not all of it. */
+  const boxWide = (box: ItemPart): string => {
+    const xs = box.bodies!.flatMap((b) => [b.box[0], b.box[1]]), w = Math.max(...xs) - Math.min(...xs);
+    return `${dimensionSize(w)} wide${n2(w) === decimal(w) ? "" : ` (ordered as ${n2(w)})`}`;
   };
   for (const { b, i } of drawerBays) {
     const dr = b.drawers!;
     const [ox0, ox1] = openings[i]!;
     const bayNm = drawerBays.length === 1 ? "Drawer" : `Drawer ${i + 1}`;
     const rows = rowNames(dr.faces.length);
-    let zTop = zr;
+    let zTop = zr, box!: ItemPart;
     dr.faces.forEach((fh, k) => {
       const nm = `${bayNm}${rows[k]}`, role = `drawer.${i + 1}-${k + 1}`;
       const rz1 = zTop, rz0 = zTop - (fh - 2 * OV);
@@ -2062,11 +2068,11 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
           });
         }
       }
-      makeDrawer(nm, role, ox0, ox1, rz0, rz1, dr);
+      box = makeDrawer(nm, role, ox0, ox1, rz0, rz1, dr);
       zTop = rz0 - RH;
     });
-    notes.push(`${bayNm}s: ${dr.faces.length} in bay ${i + 1}, faces top to bottom ${dr.faces.map(fraction).join(", ")}; boxes ${bd}" deep on ${bd}" Blum slides, `
-      + `on 1/8 slide plates ${fraction(py1 - py0)} long; ${dr.handle === "stainless" ? "stainless handle centred on each face" : "no handles"}.`);
+    notes.push(`${bayNm}s: ${dr.faces.length} in bay ${i + 1}, faces top to bottom ${dr.faces.map(dimensionSize).join(", ")}; boxes ${boxWide(box)}, ${bd}" deep on ${bd}" Blum slides, `
+      + `on 1/8 slide plates ${dimensionSize(py1 - py0)} long; ${dr.handle === "stainless" ? "stainless handle centred on each face" : "no handles"}.`);
   }
   // ---- the drawer row across the top (Client A 3, DECISIONS 2026-12-10): a 2x1 rail under it front and back between the end
   // stiles, its drawers equal between 2x1 stiles from the rail to the top rail, each drawer as a bay's (its face the opening + 1/4).
@@ -2083,12 +2089,12 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       }
     }
     const tags = n === 1 ? [""] : n === 2 ? ["L", "R"] : n === 3 ? ["L", "C", "R"] : Array.from({ length: n }, (_, k) => String(k + 1));
-    tags.forEach((t, k) => {
+    const boxes = tags.map((t, k) => {
       const ox0 = rx0 + k * (dw + SW);
-      makeDrawer(`Drawer Long${t ? ` ${t}` : ""}`, `drawer.row${t ? `-${t}` : ""}`, ox0, ox0 + dw, rz0, rz1, row);
+      return makeDrawer(`Drawer Long${t ? ` ${t}` : ""}`, `drawer.row${t ? `-${t}` : ""}`, ox0, ox0 + dw, rz0, rz1, row);
     });
-    notes.push(`A drawer row across the top: ${n} drawer${n === 1 ? "" : "s"}, faces ${fraction(row.face)} tall over a ${fraction(rz1 - rz0)}" opening, on a 2x1 rail front and back at ${fraction(zr)} to ${fraction(rz0)}`
-      + `${n > 1 ? `, 2x1 stiles between them` : ""}; each ${fraction(dw)}" wide, box ${bd}" deep on ${bd}" Blum slides; the bays below stop under the rail (Client A 3).`);
+    notes.push(`A drawer row across the top: ${n} drawer${n === 1 ? "" : "s"}, faces ${dimensionSize(row.face)} tall over a ${dimensionSize(rz1 - rz0)}" opening, on a 2x1 rail front and back at ${dimensionSize(zr)} to ${dimensionSize(rz0)}`
+      + `${n > 1 ? `, 2x1 stiles between them` : ""}; each ${dimensionSize(dw)}" wide, box ${boxWide(boxes[0]!)}, ${bd}" deep on ${bd}" Blum slides; the bays below stop under the rail (Client A 3).`);
   }
 
   let gussetRules = () => {};
@@ -2202,7 +2208,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       });
     };
     notes.push(`Sinks: the client's undermount sink${sinkBays.length === 1 ? "" : "s"} (client-supplied) in bay${sinkBays.length === 1 ? "" : "s"} ${sinkBays.map(({ i }) => i + 1).join(" and ")}, centred across the bay, `
-      + `${sinkBays.map(({ b }) => fraction(b.sink!.y)).filter((v, j, a) => a.indexOf(v) === j).join(", ")}" back from the top's front edge to the centre line; the top cut to ${[...cuts].join(", ")}.`
+      + `${sinkBays.map(({ b }) => dimensionSize(b.sink!.y)).filter((v, j, a) => a.indexOf(v) === j).join(", ")}" back from the top's front edge to the centre line; the top cut to ${[...cuts].join(", ")}.`
       + `${fauc.length ? ` Faucet holes: ${fauc.join(", ")}; where they sit comes from the client's faucet sheet and is not drawn (CONFIRM).` : ""}`);
   }
 
@@ -2241,7 +2247,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     notes.push(`A framed back: ${openings.length} panel${openings.length === 1 ? "" : "s"} of ${P.side_panels === "hrpo" ? "16 ga HRPO" : P.side_panels === "mesh" ? "#9 mesh" : plankName.replace(/ Plank .*/, "").toLowerCase() + " boards"} like the sides, `
       + `one in each back opening in a 1x1x1/8 angle frame flush with the back frame's back face (angle OD - ${asSize(v("PANEL_UNDER"))}, R43${P.side_panels === "mesh" ? "" : "; two straps, R36"}); no backer (where the back is seen, Client B kitchen 8).`);
   }
-  if (P.side_split) notes.push(`Sides split at a 2x2 mid rail at ${fraction(zm)} to ${fraction(zm + MR)}: two panel openings ${fraction(zm - f.zb)} tall each, framed and strapped as one side panel (tall dressers; earlier and showroom prints).`);
+  if (P.side_split) notes.push(`Sides split at a 2x2 mid rail at ${dimensionSize(zm)} to ${dimensionSize(zm + MR)}: two panel openings ${dimensionSize(zm - f.zb)} tall each, framed and strapped as one side panel (tall dressers; earlier and showroom prints).`);
   // ---- the interior (chunk 5d: R42, R57, R62, R67; Brandon's fit rules of 18 Nov): all 16 ga steel, laser cut.
   const sheet = (role: string, assembly: string, name: string, laser: string, where: string, w: number, h: number, r: number, b: Box, xDir: Vec3, yDir: Vec3,
     holes: SheetPart["holes"] = []) => {
@@ -2316,7 +2322,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   segs.forEach((_, k) => {
     const hs = segShelves(k);
     if (!hs.length) return;
-    shelfNotes.push(`${P.dividers.length ? segmentWords(segBays(k)) : "across the case"} at ${hs.map(fraction).join(", ")}`);
+    shelfNotes.push(`${P.dividers.length ? segmentWords(segBays(k)) : "across the case"} at ${hs.map(dimensionSize).join(", ")}`);
     hs.forEach((h, j) => {
       const [a, b] = panelX(k, (n) => segShelves(n).some((x) => Math.abs(x - h) < 1e-9));
       spots.push({ key: `${k + 1}.${j + 1}`, words: `Shelf${fls[k]}${hs.length > 1 ? ` ${j + 1}` : ""}`, h, a, b, under: h - (P.shelf === "wood" ? woodT : t16) });
@@ -2350,8 +2356,8 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       ledgers4(key, label, a, b, h - t16);
     });
   }
-  if (P.stack) notes.push(`Stacked: the door bay below a 1x1 mid rail at ${fraction(P.stack.mid)} to ${fraction(P.stack.mid + 1)}; open above, no front stiles, the back stiles split at the rail; `
-    + `${P.stack.shelves.length} shel${P.stack.shelves.length === 1 ? "f" : "ves"} above${P.stack.shelves.length ? ` at ${P.stack.shelves.map(fraction).join(", ")}` : ""}, across the case on four ledgers each (Client A 7).`);
+  if (P.stack) notes.push(`Stacked: the door bay below a 1x1 mid rail at ${dimensionSize(P.stack.mid)} to ${dimensionSize(P.stack.mid + 1)}; open above, no front stiles, the back stiles split at the rail; `
+    + `${P.stack.shelves.length} shel${P.stack.shelves.length === 1 ? "f" : "ves"} above${P.stack.shelves.length ? ` at ${P.stack.shelves.map(dimensionSize).join(", ")}` : ""}, across the case on four ledgers each (Client A 7).`);
   // Dividers (R57): 16 ga behind each bay stile, 1/16 under the depth ID, top at the stile top, 1 up off the floor; beside drawers the same for now (Dave, 2026-12-08, 5c Q2).
   const dz0 = f.zb + (P.floor === "plank" && nFloor ? woodT : 0) + v("DIVIDER_UP"), dd = depthID - v("DIVIDER_DEPTH_UNDER");
   const dls = floorLabels(dividerX.length);
@@ -2444,7 +2450,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     + `${P.back === "closed" ? `16 ga backer on the outside of the back frame${backerCuts()}` : P.back === "framed" ? "back framed (no backer)" : "back open"}.`);
   if (shelfNotes.length) {
     notes.push(`Shelves: ${shelfNotes.join("; ")} (tops above the floor), 16 ga, ${asSize(v("FLOOR_DEPTH_UNDER"))} under the depth ID (R42).`);
-    notes.push(`Shelf ledgers: 1x1x1/8 angle under each end of every shelf, front to back, the depth ID less 2 (${fraction(ledgerLen)}), welded to the divider or side (R42; the earlier builds, Dave 2026-12-10).`);
+    notes.push(`Shelf ledgers: 1x1x1/8 angle under each end of every shelf, front to back, the depth ID less 2 (${dimensionSize(ledgerLen)}), welded to the divider or side (R42; the earlier builds, Dave 2026-12-10).`);
   }
 
   // ---- the hutch (Client E coffee bar v1; R42a): a 1x1 post frame standing on the top, its back posts flush with the back of the
@@ -2485,8 +2491,8 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     };
     Hh.shelves.forEach((t, i) => board(`hutch.shelf.${i + 1}`, "Shelf", [x0, x1, y0 + 1, C.D - 1, t - T, t], "Hutch shelf on its rail ring, flush to the 1x1 outside, no notches (R42a)"));
     board("hutch.top", "Hutch Top", [0, C.W, y0 - v("TOP_OVERHANG"), C.D, postTop, Hh.h], "Hutch top, 1\" over the posts at the sides and front, flush at the back (R31)");
-    notes.push(`Hutch: ${fraction(Hh.d)}" deep post frame (R42a) on the top, ${fraction(Hh.h)}" to the top of its ${fraction(T)} ${top.label.toLowerCase()} top; `
-      + `${Hh.shelves.length ? `shelves at ${Hh.shelves.map(fraction).join(", ")} (tops above the floor)` : "no shelves"}; front posts over a carrier rail in the base. `
+    notes.push(`Hutch: ${dimensionSize(Hh.d)}" deep post frame (R42a) on the top, ${dimensionSize(Hh.h)}" to the top of its ${dimensionSize(T)} ${top.label.toLowerCase()} top; `
+      + `${Hh.shelves.length ? `shelves at ${Hh.shelves.map(dimensionSize).join(", ")} (tops above the floor)` : "no shelves"}; front posts over a carrier rail in the base. `
       + `Fastening the hutch to the base is not decided (the job proposes 1/4-20 bolts, CONFIRM).`);
   }
   // ---- the wall unit (Client E master vanity wall v2, signed 8 Dec; built as its Fusion model drew it, with the house rules since):
@@ -2596,7 +2602,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
           e - a, fdW, 0, [a, e, inY0, inY0 + fdW, t - t16, t], AX.x, AX.y);
         ledgersW(`wall.ledger.${i + 1}.${j + 1}`, bn, a, e, t - t16);
       });
-      if (b.shelves.length) shelfNotesW.push(`${bn} at ${b.shelves.map(fraction).join(", ")}`);
+      if (b.shelves.length) shelfNotesW.push(`${bn} at ${b.shelves.map(dimensionSize).join(", ")}`);
       if (b.door) sheet(`wall.cubbyfloor.${i + 1}`, I, `16ga Cubby Floor over Mirror${dlab[k] ? ` ${dlab[k]}` : ""} ${decimal(e - a)}x${decimal(fdW)}`, "Cubby Floor",
         "Cubby floor over the mirror door, 16 ga, on the mid rails (R42, R57)", e - a, fdW, 0, [a, e, inY0, inY0 + fdW, U.mid + 2 - t16, U.mid + 2], AX.x, AX.y);
       // The open bay's shelves in the top's wood, between the dividers' faces, the full depth (as drawn).
@@ -2612,7 +2618,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
         parts.push(part);
         ledgersW(`wall.woodledger.${i + 1}.${j + 1}`, `Cubby ${short}`, wa, we, t - T);
       });
-      if (b.wood_shelves.length) shelfNotesW.push(`bay ${i + 1} (open) in ${short.toLowerCase()} at ${b.wood_shelves.map(fraction).join(", ")}`);
+      if (b.wood_shelves.length) shelfNotesW.push(`bay ${i + 1} (open) in ${short.toLowerCase()} at ${b.wood_shelves.map(dimensionSize).join(", ")}`);
     });
 
     // Mirror doors: the case's doors (overlay R8 and R9, tube and angle box R36, hinges R52, catch R59, handle R38) with a 1/4 mirror
@@ -2639,13 +2645,13 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       board("wall.crown.R", "Side Fascia R", [fx1 - t, fx1, y0, y1, U.h, U.h + ch], AX.y, AX.z, "Crown side fascia (as drawn)");
       board("wall.crown.cap", "Cap", [fx0 - co, fx1 + co, y0 - t - co, y1, U.h + ch, U.h + ch + t], AX.x, AX.y, "Crown cap, over the fascias (as drawn)");
     }
-    notes.push(`Wall unit: ${fraction(C.W)} x ${fraction(U.d)}, posts floor to ${fraction(U.h)}${U.crown === "plain" ? `, a plain ${(PLANK[C.panel_wood] ?? "wood").toLowerCase()} crown to ${fraction(U.h + v("CROWN_H") + (stock(C.panel_wood).kind === "wood" ? (stock(C.panel_wood) as { t: number }).t : 0))} (profile not picked)` : ""}; `
-      + `bays left to right ${U.bays.map((b) => `${fraction(b.w)} ${b.door ? "mirror door" : "open"}`).join(", ")}; mirror doors from the counter rail to the mid rail at ${fraction(U.mid)}, cubbies above.`);
+    notes.push(`Wall unit: ${dimensionSize(C.W)} x ${dimensionSize(U.d)}, posts floor to ${dimensionSize(U.h)}${U.crown === "plain" ? `, a plain ${(PLANK[C.panel_wood] ?? "wood").toLowerCase()} crown to ${dimensionSize(U.h + v("CROWN_H") + (stock(C.panel_wood).kind === "wood" ? (stock(C.panel_wood) as { t: number }).t : 0))} (profile not picked)` : ""}; `
+      + `bays left to right ${U.bays.map((b) => `${dimensionSize(b.w)} ${b.door ? "mirror door" : "open"}`).join(", ")}; mirror doors from the counter rail to the mid rail at ${dimensionSize(U.mid)}, cubbies above.`);
     if (shelfNotesW.length) notes.push(`Wall unit shelves: ${shelfNotesW.join("; ")} (tops above the floor); each on four welded 1x1x1/8 angle ledgers, the walnut cubby shelves too: one under each end, the depth less ${asSize(v("LEDGER_UNDER"))} (Dave, 2026-12-10: "All shelves get welded in place"), and one along its front and back, ${asSize(v("LEDGER_LONG_SHORT"))} short of the space (Dave, 2026-12-11: "Yes, every shelf" and "2 short, as R42").`);
     notes.push(`Wall unit side rails at the floor and the counter are 2x2 and at the top 2x1, as the model drew them (the shop's sheet names them 2x1 and 1x1).`);
   }
-  notes.push(`Bays left to right: ${P.bays.map((b) => `${fraction(b.w)} ${b.door ? "door" : b.drawers ? `${b.drawers.faces.length} drawer${b.drawers.faces.length === 1 ? "" : "s"}` : "open"}`).join(", ")}; ${P.bays.length + 1} stiles front and back. `
-    + `Sides: ${P.side_panels === "wood" ? `${wood.label} boards` : P.side_panels === "hrpo" ? "16 ga HRPO panels" : "#9 mesh"} in one angle frame ${fraction(f.fy1 - f.fy0 - 4)} x ${fraction(oh)}, 1" in from the legs.`);
+  notes.push(`Bays left to right: ${P.bays.map((b) => `${dimensionSize(b.w)} ${b.door ? "door" : b.drawers ? `${b.drawers.faces.length} drawer${b.drawers.faces.length === 1 ? "" : "s"}` : "open"}`).join(", ")}; ${P.bays.length + 1} stiles front and back. `
+    + `Sides: ${P.side_panels === "wood" ? `${wood.label} boards` : P.side_panels === "hrpo" ? "16 ga HRPO panels" : "#9 mesh"} in one angle frame ${dimensionSize(f.fy1 - f.fy0 - 4)} x ${dimensionSize(oh)}, 1" in from the legs.`);
   if (P.lights) lights(P.lights, { parts, notes, frame: f }, spots, !P.drawer_row, ly0, A, walls, id);
   if (own) {
     own.rework({ parts, notes, frame: f });
@@ -2798,7 +2804,7 @@ function lights(L: LightsSpec, c: Carcass, spots: { key: string; words: string; 
       where: `In the ${half} hole ${p.shape === "sheet" ? "through" : "in"} ${p.name}${legWords} at ${pointWords(centre)} (the job's wire route, R63)`, qty: 1 });
   });
   for (const [p, hs] of made) p.name = `${p.name} (${hs.length} x ${half} grommet hole${hs.length === 1 ? "" : "s"})`;
-  notes.push(`Lights (R63): ${runs.length} run${runs.length === 1 ? "" : "s"} of 24 V LED strip in a ${fraction(LC)} x ${fraction(LH)} aluminum channel (${runs.map((x) => x.words.toLowerCase()).join(", ")}), `
+  notes.push(`Lights (R63): ${runs.length} run${runs.length === 1 ? "" : "s"} of 24 V LED strip in a ${dimensionSize(LC)} x ${dimensionSize(LH)} aluminum channel (${runs.map((x) => x.words.toLowerCase()).join(", ")}), `
     + `${decimal(strip / 12)} ft of strip; a 24 V Class 2 driver at ${pointWords(L.driver)} and the switch at ${pointWords(L.switch)}, hidden in the case; `
     + `${L.grommets.length} grommeted ${half} wire hole${L.grommets.length === 1 ? "" : "s"}. Our electrician wires it; his time and the parts go on the quote, and whether the client wants lights is asked per job (R63).`);
 }
