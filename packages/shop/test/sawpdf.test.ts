@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { inflateSync } from "node:zlib";
 import { buildDesign, SCHEMA, type Design } from "@gerarden-cad/core";
 import { sawList, sawListPDF, sawSolidWords, type Piece, type SawList, type ShopSolid } from "@gerarden-cad/shop";
 
@@ -103,19 +104,51 @@ test("what is not on the saw list and runs over the page goes on at the top of t
   assert.equal(lines, 60);
 });
 
+/** The boxes to check on each page, 9 points square, off the page's own drawing orders. */
+const boxesOn = (pdf: Uint8Array): number[] => {
+  const raw = Buffer.from(pdf).toString("latin1"), pages: string[] = [];
+  for (const m of raw.matchAll(/\/FlateDecode\n>>\nstream\n([\s\S]*?)\nendstream/g)) {
+    const text = inflateSync(Buffer.from(m[1]!, "latin1")).toString("latin1");
+    if (/ re\n/.test(text)) pages.push(text);
+  }
+  return pages.map((t) => (t.match(/ 9 9 re\n/g) ?? []).length);
+};
+const saw = async (...rows: [qty: number, length: number, cut: string, where: string][]) => {
+  const total = rows.reduce((n, r) => n + r[0], 0);
+  const list: SawList = { members: [{ member: "2x2 tube", pcs: total, rows: rows.map(([qty, length, cut, where]) => ({ qty, length, lengthText: String(length), cut, where, tags: "Rack" })), stick: 288, stickLabel: "24' sticks", sticks: [[60]] }], total, notHere: [] };
+  const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gcad-saw-")), "names.pdf"), pdf = await sawListPDF(list, { title: "Rack", subtitle: "", date: "12/25/2026", saw: "" });
+  fs.writeFileSync(p, pdf);
+  const pages = runs(p), FOOTER_RULE = 0.58 * 72, FOOTER_TEXT = 0.4 * 72;
+  for (const [i, pg] of pages.entries()) {
+    assert.deepEqual(pg.runs.filter(([y]) => y < FOOTER_RULE + 2 && Math.abs(y - FOOTER_TEXT) > 0.5), [], `page ${i + 1}: text on or below the footer rule`);
+    assert.ok(pg.runs.some(([, t]) => /WHERE IT GOES|STICK PLAN/.test(t)), `page ${i + 1} of ${pages.length} has no table`);
+  }
+  assert.ok(pages[0]!.runs.some(([, t]) => t.includes("WHERE IT GOES")), "the first page starts the cuts");
+  const text = pages.flatMap((pg) => pg.runs.map(([, t]) => t.trim()));
+  return { pages, boxes: boxesOn(pdf), text, all: text.join(" ").replace(/\s+/g, " ").replaceAll("(continued) ", "") };
+};
+const rackOf = (n: number) => Array.from({ length: n }, (_, i) => `Rack upright ${i + 1} of the back row`).join(", ");
+
 // Step 2.44c: parts alike share a row with every name on it, which ran past the foot of the page and took the count with it.
-test("a row of names longer than a page goes on in the next one, above the footer; the count, length and box stand once", async () => {
-  for (const n of [40, 150, 900]) {
-    const names = Array.from({ length: n }, (_, i) => `Rack upright ${i + 1} of the back row`).join(", ");
-    const row = (qty: number, length: number, where: string) => ({ qty, length, lengthText: String(length), cut: "90/90", where, tags: "Rack" });
-    const list: SawList = { members: [{ member: "2x2 tube", pcs: n + 7, rows: [row(n, 72, names), row(7, 71, "Last")], stick: 288, stickLabel: "24' sticks", sticks: [[72]] }], total: n + 7, notHere: [] };
-    const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gcad-saw-")), "names.pdf");
-    fs.writeFileSync(p, await sawListPDF(list, { title: "Rack", subtitle: "", date: "12/25/2026", saw: "" }));
-    const pages = runs(p), FOOTER_RULE = 0.58 * 72, FOOTER_TEXT = 0.4 * 72;
-    for (const [i, pg] of pages.entries()) assert.deepEqual(pg.runs.filter(([y]) => y < FOOTER_RULE + 2 && Math.abs(y - FOOTER_TEXT) > 0.5), [], `${n} names, page ${i + 1}: text on or below the footer rule`);
-    const text = pages.flatMap((pg) => pg.runs.map(([, t]) => t));
-    assert.equal(text.join(" ").replace(/\s+/g, " ").replaceAll("(continued) ", "").match(/upright \d+/g)!.length, n, "every name once");
-    for (const once of [String(n), "72", "7", "71"]) assert.equal(text.filter((t) => t.trim() === once).length, 1, `${n} names: ${once} stands once`);
+test("a row of names longer than a page goes on in the next one, above the footer; the count, length, cut and box stand once, and no page is empty", async () => {
+  for (const n of [40, 118, 121, 125, 130, 150, 900]) {
+    const { pages, boxes, text, all } = await saw([n, 72, "90/90", rackOf(n)], [7, 71, "45/90", "Last"]);
+    assert.deepEqual(all.match(/upright \d+/g), Array.from({ length: n }, (_, i) => `upright ${i + 1}`), "every name once, in order");
+    for (const once of [String(n), "72", "90/90", "7", "71", "45/90"]) assert.equal(text.filter((t) => t === once).length, 1, `${n} names: ${once} stands once`);
+    assert.equal(boxes.length, pages.length);
+    assert.equal(boxes.reduce((a, b) => a + b, 0), 2, `${n} names: a box for each row and no more`);
     assert.equal(pages.length > 1, n > 40);
   }
+});
+
+test("two rows of 160 names, one after the other: page 1 starts the first, and each has one box", async () => {
+  const { boxes, all } = await saw([160, 72, "90/90", rackOf(160)], [161, 71, "45/90", rackOf(161)]);
+  assert.equal(all.match(/upright \d+/g)!.length, 321);
+  assert.equal(boxes.reduce((a, b) => a + b, 0), 2);
+});
+
+test("a comma near the start of a long word is no place to cut: the page is filled", async () => {
+  const { pages, all } = await saw([1, 72, "90/90", `First short item, ${"Z".repeat(5000)}`]);
+  assert.equal(all.match(/Z/g)!.length, 5000);
+  assert.ok(pages[0]!.runs.map(([, t]) => t).join("").match(/Z/g)!.length > 1500, "page 1 is filled");
 });

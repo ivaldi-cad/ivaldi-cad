@@ -108,15 +108,15 @@ function rows(doc: Doc, widths: number[], head: string[], body: Cell[][]): Table
   return { draw, height, hh, hs };
 }
 
-/** A text in pieces that each stand on one page: a row of names longer than a page goes on in the next one (step 2.44c). */
-function pieces(doc: Doc, text: string, font: string, size: number, width: number, most: number): string[] {
-  const fits = (s: string) => doc.font(font).fontSize(size).heightOfString(s, { width: width - 2 * PAD }) <= most;
+/** A text in pieces that each stand on one page: a row of names longer than a page goes on in the next one (step 2.44c). first: the room for the first of them. */
+function pieces(doc: Doc, text: string, font: string, size: number, width: number, most: number, first: number): string[] {
+  const fits = (s: string) => doc.font(font).fontSize(size).heightOfString(s, { width: width - 2 * PAD }) <= (out.length ? most : first);
   const out: string[] = [];
   while (!fits(text)) {
     let lo = 1, hi = text.length; // the most letters that fit, by halves
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(text.slice(0, mid))) lo = mid; else hi = mid; }
-    // Between two names if there are any, else between two words.
-    const cut = [text.lastIndexOf(", ", lo - 1) + 1, text.lastIndexOf(" ", lo)].find((at) => at > NEXT.length) ?? lo;
+    // Between two names, else between two words, where that fills at least half of the room.
+    const cut = [text.lastIndexOf(", ", lo - 1) + 1, text.lastIndexOf(" ", lo)].find((at) => at > Math.max(NEXT.length, lo / 2)) ?? lo; // CAD: half of the room
     out.push(text.slice(0, cut));
     text = NEXT + text.slice(cut).trimStart();
   }
@@ -141,7 +141,7 @@ export function sawListPDF(s: SawList, h: SawHead): Promise<Uint8Array> {
   const parts: Buffer[] = [];
   doc.on("data", (b: Buffer) => parts.push(b));
   const done = new Promise<Uint8Array>((ok) => doc.on("end", () => ok(new Uint8Array(Buffer.concat(parts)))));
-  let page = 0, y = 0;
+  let page = 0, y = 0, placed = false;
   const newPage = () => { doc.addPage(); header(doc, h, ++page); y = TOP; };
   const fit = (need: number) => { if (y + need > BOTTOM) newPage(); };
   /**
@@ -152,7 +152,10 @@ export function sawListPDF(s: SawList, h: SawHead): Promise<Uint8Array> {
    * after: room the table needs below its last row.
    */
   const place = (t: Table, gap: number, head: (cont: boolean) => number, after = 0) => {
-    if (17 + gap + t.height + after <= BOTTOM - TOP) { fit(17 + gap + t.height + after); y = head(false); y = t.draw(y); return; }
+    // Under the intro alone a table starts at once, split if it has to be: page 1 is never the intro and nothing else.
+    const under = page === 1 && !placed && y + 17 + gap + t.height + after > BOTTOM; // CAD: page layout, points
+    placed = true;
+    if (!under && 17 + gap + t.height + after <= BOTTOM - TOP) { fit(17 + gap + t.height + after); y = head(false); y = t.draw(y); return; }
     let i = 0;
     while (i < t.hs.length) {
       if (y + gap + 17 + t.hh + t.hs[i]! > BOTTOM) newPage();
@@ -180,9 +183,11 @@ export function sawListPDF(s: SawList, h: SawHead): Promise<Uint8Array> {
   y += 4;
 
   const cw = [0.35, 0.5, 0.9, 0.65, 4.9].map((x) => x * IN);
-  for (const m of s.members) {
+  // What a row may take of a page, and of what the intro leaves on this one, under the heading and the column heads.
+  const most = BOTTOM - TOP - 60, left = BOTTOM - y - 48; // CAD: page layout, points
+  for (const [i, m] of s.members.entries()) {
     // The box to check, the count, the length and the cut stand once, beside the first of the names.
-    const body: Cell[][] = m.rows.flatMap((r) => pieces(doc, `${r.where}  [${r.tags}]`, "Helvetica", 9.5, cw[4]!, BOTTOM - TOP - 60).map((where, k): Cell[] => [ // CAD: text size, and room for the heading, points
+    const body: Cell[][] = m.rows.flatMap((r, j) => pieces(doc, `${r.where}  [${r.tags}]`, "Helvetica", 9.5, cw[4]!, most, i || j || left < 100 ? most : left).map((where, k): Cell[] => [ // CAD: text size, and room for the heading, points
       { text: "", font: "Helvetica", size: 9, align: "center", check: k === 0 },
       { text: k ? "" : String(r.qty), font: "Helvetica-Bold", size: 11, align: "center" },
       { text: k ? "" : r.lengthText, font: "Helvetica-Bold", size: 11, align: "center" },

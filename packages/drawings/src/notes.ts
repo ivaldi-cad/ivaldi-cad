@@ -39,12 +39,20 @@ export function wrapText(doc: Doc, text: string, width: number): string[] {
   const out: string[] = [];
   let line = "";
   // A word longer than a line (a name of 200 letters) runs on in the next one.
+  // Where it breaks is found by halves, never less than a letter, however narrow the line.
   const cut = (w: string): string[] => {
     if (doc.widthOfString(w) <= width) return [w];
-    const cs = [...w];
-    let k = cs.length - 1;
-    while (k > 1 && doc.widthOfString(cs.slice(0, k).join("")) > width) k--;
-    return [cs.slice(0, k).join(""), ...cut(cs.slice(k).join(""))];
+    const cs = [...w], lines: string[] = [], fits = (from: number, n: number) => doc.widthOfString(cs.slice(from, from + n).join("")) <= width;
+    for (let from = 0; from < cs.length;) {
+      const left = cs.length - from;
+      let lo = 1, hi = 2;
+      while (hi <= left && fits(from, hi)) { lo = hi; hi *= 2; }
+      hi = Math.min(hi, left + 1);
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(from, mid)) lo = mid; else hi = mid; }
+      lines.push(cs.slice(from, from + lo).join(""));
+      from += lo;
+    }
+    return lines;
   };
   for (const word of text.split(/\s+/).filter(Boolean).flatMap(cut)) {
     const next = line ? `${line} ${word}` : word;

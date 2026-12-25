@@ -122,6 +122,8 @@ for (const [i, d] of [...supplied, ...made].entries()) {
     const { design, parts, notes } = buildDesign(d), built = solids(parts);
     const { sheets } = viewSheets(design, parts, notes, built, "Shop drawing sets");
     for (const b of built) b.shape.delete();
+    // 1:64 is for what finds no clear place at 1:48: this one did before there was a 1:64 (step 2.44c).
+    if (d.item === "largest wall unit") assert.deepEqual(sheets.map((s) => s.scale), ["1:48", "1:48"]);
     await t.test("overall width, depth and height", () => {
       const [x0, x1, y0, y1, , z1] = around(steel(parts)); // the height is off the floor, as the note says it
       assert.deepEqual({ width: sized(sheets, X, 0, x0, x1), depth: sized(sheets, Y, 1, y0, y1), height: sized(sheets, Z, 2, 0, z1) }, { width: true, depth: true, height: true }, `${x1 - x0} x ${y1 - y0} x ${z1}`);

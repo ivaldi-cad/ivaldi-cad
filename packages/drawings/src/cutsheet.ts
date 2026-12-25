@@ -30,6 +30,8 @@ const COL_GAP = 6;
 
 /** A cell squeezed to less than this of its natural width takes more lines instead, this far apart, points (step 2.44c). */
 const LEAST = 0.45, LINE_H = 9; // CAD: text on the sheet
+/** The last column is left this much, points, or what its longest text takes, where the columns before it leave it no room. */
+const LAST_ROOM = 90; // CAD: text on the sheet
 
 /** The two columns, PDF points. The Fusion picture starts the left tables at
  * x 43.1, 1.5 pt over the frame line; ours start inside the frame. */
@@ -115,30 +117,30 @@ function put(doc: Doc, s: string, x: number, y: number, maxW: number): void {
   doc.text(s, x, Y(y), opts);
 }
 
-/** Text x of each column: the Fusion place, moved right only where the column
- * before it holds something too long to clear it. */
-function columnsX(doc: Doc, t: Table, x0: number): number[] {
-  const xs: number[] = [];
-  t.at.forEach((a, i) => {
-    let x = x0 + a;
-    if (i > 0) {
-      const prev = xs[i - 1]!;
-      doc.font("Helvetica-Bold").fontSize(CUT_TEXT.head);
-      let w = doc.widthOfString(t.head[i - 1]!);
-      doc.font("Helvetica").fontSize(CUT_TEXT.body);
-      for (const r of t.rows) w = Math.max(w, doc.widthOfString(r[i - 1]!));
-      x = Math.max(x, prev + w + COL_GAP);
-    }
-    xs.push(x);
-  });
+/** Text x of each column: the Fusion place, moved right only where the column before it holds something too long to clear
+ * it, and never so far that the last one has no room: then the widest columns are held to one width, and wrap. */
+function columnsX(doc: Doc, t: Table, x0: number, x1: number): number[] {
+  doc.font("Helvetica-Bold").fontSize(CUT_TEXT.head);
+  const heads = t.head.map((h) => doc.widthOfString(h));
+  doc.font("Helvetica").fontSize(CUT_TEXT.body);
+  const wide = heads.map((w, i) => t.rows.reduce((m, r) => Math.max(m, doc.widthOfString(r[i]!)), w));
+  const place = (most: number) => {
+    const xs: number[] = [];
+    t.at.forEach((a, i) => xs.push(i ? Math.max(x0 + a, xs[i - 1]! + Math.min(wide[i - 1]!, most) + COL_GAP) : x0 + a));
+    return xs;
+  };
+  const far = (squeeze: number) => x1 - 3 - Math.max(heads.at(-1)!, Math.min(squeeze * wide.at(-1)!, LAST_ROOM)); // CAD: a column's place on the sheet, points
+  let xs = place(Infinity);
+  if (xs.at(-1)! > far(LEAST)) for (let most = x1 - x0; xs.at(-1)! > far(1); most--) xs = place(most);
   return xs;
 }
 
 /** Where a table's columns start, the room each has, every cell in the lines it takes, and how many lines over one stand above each row's bottom. */
 function lay(doc: Doc, t: Table, x0: number, x1: number) {
-  const xs = columnsX(doc, t, x0), room = (i: number) => (i + 1 < xs.length ? xs[i + 1]! - COL_GAP : x1 - 3) - xs[i]!;
+  const xs = columnsX(doc, t, x0, x1), room = (i: number) => (i + 1 < xs.length ? xs[i + 1]! - COL_GAP : x1 - 3) - xs[i]!;
   doc.font("Helvetica").fontSize(CUT_TEXT.body);
-  const cells = t.rows.map((r) => r.map((c, i) => (LEAST * doc.widthOfString(c) > room(i) ? wrapText(doc, c, room(i)) : [c])));
+  // A column before the last has less room than its text only where it is held back, and wraps; the last one is squeezed first.
+  const cells = t.rows.map((r) => r.map((c, i) => ((i + 1 < r.length ? 1 : LEAST) * doc.widthOfString(c) > room(i) + 0.01 ? wrapText(doc, c, room(i)) : [c]))); // CAD: rounding, points
   let n = 0;
   const over = cells.map((r) => (n += Math.max(...r.map((c) => c.length)) - 1));
   return { xs, room, cells, /** How far under the head the bottom of row k is, counted from 1. */ down: (k: number) => k * ROW_H + (over[k - 1] ?? 0) * LINE_H };
@@ -202,10 +204,9 @@ export function cutSheetPages(parts: Part[], o: CutSheetOptions): { left: Table[
 
 /**
  * Draws the cut list tables of sheet 4 on the current page, or with `sheet` those of the sheets after it (cutSheetPages
- * counts them); a list that goes on says so. It does not draw the frame or title block: call drawSheet(doc, fields) for those.
+ * counts them, and hands them over if they are made already); a list that goes on says so. It does not draw the frame or title block: call drawSheet(doc, fields) for those.
  */
-export function drawCutSheet(doc: Doc, parts: Part[], o: CutSheetOptions, sheet = 0): void {
-  const pages = cutSheetPages(parts, o);
+export function drawCutSheet(doc: Doc, parts: Part[], o: CutSheetOptions, sheet = 0, pages = cutSheetPages(parts, o)): void {
   doc.save().lineCap("butt");
   for (const k of ["left", "right"] as const) {
     const c = CUT_COLUMNS[k];
