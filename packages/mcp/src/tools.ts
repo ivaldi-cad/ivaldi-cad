@@ -43,7 +43,7 @@ const DESIGN = str("a design file (.json), as a full path");
 // either way (docs/phase6/end-to-end.md). The command line gets them as text.
 const PARAMS: Schema = {
   type: "object", additionalProperties: { oneOf: [{ type: "number" }, { type: "string" }, { type: "boolean" }, { type: "array" }, { type: "object" }] },
-  description: 'setting name to value, as { "size": "king", "foot_h": "26-1/2" }; lengths in inches as a number or a text; a list as a JSON array, as { "bays": [{ "w": 12.5 }, { "w": 18 }] }; yes or no as true or false',
+  description: 'setting name to value, as { "size": "king", "foot_h": "26-1/2" }; {} for none; lengths in inches as a number or a text; a list as a JSON array, as { "bays": [{ "w": 12.5 }, { "w": 18 }] }; yes or no as true or false',
 };
 const BY = str("who, by name");
 const WHY = str("the reason, in a few words");
@@ -135,7 +135,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "ivaldi_templates", command: "templates", internal: false,
-    inputSchema: obj({ template: str("one template, as bed.platform@1") }),
+    inputSchema: obj({ template: str("one template, as bed.platform@1; without it, every template with every setting, which is very long") }),
     argv: (i) => ["templates", ...word(i, "template")],
   },
   {
@@ -338,7 +338,7 @@ export function description(t: ToolDef): string {
     `Command line: ${i.usage}`,
     `Example${i.examples.length > 1 ? "s" : ""} (command line): ${i.examples.join("   ")}`,
     "",
-    "The inputs are the command's options without the --. The answer is the command's plain words, with its --json object as the structured content. A refusal comes back as an error with the reason in plain words: fix what it names and call again.",
+    "The inputs are boxes, not a command line: what the command takes as name=value goes inside params, and --rect, --circle, --hole and the like are lists beside it (rects, circles, holes). The answer is the command's plain words, with its --json object as the structured content. A refusal comes back as an error with the reason in plain words: fix what it names and call again.",
   ].join("\n");
 }
 

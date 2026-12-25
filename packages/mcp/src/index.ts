@@ -1,4 +1,4 @@
-// The Claude connector (MCP server, Phase 6, docs/phase6/mcp-plan.md). Each
+// The connector for any AI (MCP server, Phase 6, docs/phase6/mcp-plan.md). Each
 // ivaldi command is one tool; a call builds the argument list the command line
 // would get and calls the command's own run(), so the connector and the
 // command line cannot say different things. stdio only (server.ts): no port,
@@ -23,7 +23,7 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { guide, run, type Result } from "@gerarden-cad/cli";
+import { describeTemplates, run, type Result } from "@gerarden-cad/cli";
 import { description, InputRefusal, inputProblems, TOOLS, type ToolDef } from "./tools.ts";
 
 export { TOOLS, description, inputProblems, type ToolDef } from "./tools.ts";
@@ -35,7 +35,7 @@ export const NAME = "ivaldi-cad";
 export const VERSION = "0.1.0";
 
 export interface Options {
-  /** Offer the internal tools (price, record, shop, render): Dave's own Claude, on this PC. */
+  /** Offer the internal tools (price, record, shop, render): Dave's own AI, on this PC. */
   internal?: boolean;
   /** Milliseconds between progress beats; else IVALDI_PROGRESS_MS, else BEAT_MS. */
   beatMs?: number;
@@ -49,21 +49,59 @@ export function offered(opts: Options = {}): ToolDef[] {
   return TOOLS.filter((t) => opts.internal === true || !t.internal);
 }
 
-/** The words Claude reads when it connects: the command guide, and how the connector answers. */
+/**
+ * The words your AI reads when it connects. Some apps read only the first 512 letters and some cut at 4,096
+ * (packages/mcp/test/ai-words.test.ts), so how to begin and end comes first; ivaldi_help has the whole guide.
+ */
 export function instructions(opts: Options = {}): string {
   return [
-    guide(),
+    "Ivaldi CAD makes parts and furniture in inches. Start with ivaldi_new: from scratch is template blank@1 with params {}. "
+      + "Each change saves a new version: give the file the last answer names as design in the next call. "
+      + "A step's settings go inside params; its shapes (rects, circles, holes, slots) are lists beside params. "
+      + "End with ivaldi_check, ivaldi_parts (weights) and ivaldi_cutlist.",
+    "The house checks decide, not you: say a design passes only when ivaldi_check says PASS, and tell the person every FAIL and SKIP as it stands. You can draft a change of a rule with ivaldi_rules; only a person can put one on.",
     "",
-    "The connector",
-    "  Each command above is one tool, named ivaldi_<command>; its inputs are the command's options without the --.",
+    "Which tool",
+    "  A solid: ivaldi_sketch draws the shape on a plane, then ivaldi_extrude pulls it or ivaldi_revolve turns it. For a hole, sketch a circle on the face, then ivaldi_hole.",
+    "  Sheet or a wood panel: ivaldi_plate, with its holes; ivaldi_flange bends an edge. Tube, angle, channel or strap: ivaldi_member.",
+    "  Stock goes by its short name, as sheet 11ga, plate 1/4, tube 1x1 16ga or walnut 3/4; one that is not there is refused with some that are.", // CAD: how a stock is typed
+    "  A named size: ivaldi_size. A length that takes a formula takes the name in place of the number.",
+    `  Furniture: ivaldi_new with a template (${describeTemplates().map((t) => t.id).join(", ")}). Ask ivaldi_templates for the settings of one, by its name: the list of all of them is very long.`,
+    "  One tool in full: ivaldi_help with its command, as sketch. Without a command it gives everything, which is very long.",
+    "",
+    "How it is measured",
+    "  Inches, as 12, 12.5 or 12-1/2. X is length, Y is depth from the front, Z is up from the floor at 0.", // CAD: how a size is typed
+    "",
+    "Answers",
+    "  A refusal comes back as an error in plain words, and nothing was written: fix what it names and call again.",
+    "  A failed check, or no precedent found, is an answer, not an error.",
     "  Give files as full paths. A relative path is read from the Ivaldi CAD folder.",
-    "  A refusal comes back as an error in plain words. A failed check, or no precedent found, is an answer, not an error.",
     opts.internal
       ? "  This connector is INTERNAL: it has price, record, shop and render. Price answers never go to a customer.\n"
         + `  Shop and render take a minute or more: ask for progress (a progressToken) and they send a beat every ${BEAT_MS / 1000} s saying what they are doing.\n`
         + "  One Blender at a time on this PC: a render waits for any other render to finish first, and its beats say so. Cancelling the call stops it."
       : "  This connector has no price, record, shop or render tools.",
   ].join("\n");
+}
+
+/** Where a box an AI guessed wrong goes: it reads the command line in the examples and puts a setting beside params, or a list inside it. */
+function whereItGoes(tool: ToolDef, given: unknown): string {
+  const top = tool.inputSchema.properties ?? {}, set = top.params;
+  if (!set || given === null || typeof given !== "object") return "";
+  const inside = (given as { params?: unknown }).params, out: string[] = [];
+  const list = (k: string) => [k, `${k}s`].find((n) => top[n]?.type === "array");
+  const beside = (k: string) => {
+    const n = list(k)!, row = Object.keys(top[n]!.items?.properties ?? {});
+    out.push(`Give ${n} beside params, not inside it, as a list of { ${row.join(", ")} }.`);
+  };
+  if (inside === undefined && tool.inputSchema.required?.includes("params")) out.push("Give params as { setting: value }, or {} for none.");
+  for (const k of Object.keys(given)) {
+    if (k in top) continue;
+    if (list(k)) beside(k);
+    else if (set.properties?.[k] || set.additionalProperties) out.push(`Put ${k} inside params.`);
+  }
+  if (inside && typeof inside === "object") for (const k of Object.keys(inside)) if (!set.properties?.[k] && list(k)) beside(k);
+  return out.map((x) => `${x} `).join("");
 }
 
 /** Marks only the price command's answer carries. */
@@ -83,7 +121,7 @@ export async function callTool(name: string, input: unknown, opts: Options = {},
   }
   const given = input ?? {};
   const problems = inputProblems(tool.inputSchema, given, "");
-  if (problems.length) return refusal(`${problems.join(" ")} See ivaldi_help with command "${tool.command}".`);
+  if (problems.length) return refusal(`${problems.join(" ")} ${whereItGoes(tool, given)}See ivaldi_help with command "${tool.command}".`);
   let argv: string[];
   try { argv = tool.argv(given as Record<string, unknown>); } catch (err) {
     if (err instanceof InputRefusal) return refusal(err.message);
@@ -113,7 +151,9 @@ export function createServer(opts: Options = {}): Server {
       title: `ivaldi ${t.command}${t.internal ? " (internal)" : ""}`,
       description: description(t),
       inputSchema: t.inputSchema as { type: "object"; [k: string]: unknown },
-      annotations: { readOnlyHint: READ_ONLY.has(t.command), openWorldHint: false },
+      // Every version is a new file and none is written over, so an app need not stop a person at each step. The inside tools say nothing.
+      annotations: { readOnlyHint: READ_ONLY.has(t.command), openWorldHint: false, ...(t.internal ? {} : { destructiveHint: false }) },
+      _meta: { "anthropic/maxResultSizeChars": LONGEST },
     })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
@@ -125,6 +165,9 @@ export function createServer(opts: Options = {}): Server {
   });
   return server;
 }
+
+/** Letters in the longest answer. An app that looks for this puts one over 50,000 in a file its AI may not open; the lists of every template and every command are 57,000 and 54,000. */
+const LONGEST = 100_000;
 
 /** Commands that write nothing. */
 const READ_ONLY = new Set(["help", "templates", "precedents", "check", "cutlist", "parts", "compare", "history", "price"]);
