@@ -23,15 +23,16 @@ const VERBS: Record<string, string[]> = {
 const SIZE_HINT = "Type a size in inches, such as 12, 12-1/2 or 12.5, or the name of a named size."; // CAD: the ways a size is typed, not a shop size
 /** Words added to core's refusal, saying what to type. */
 const HINTS: [RegExp, string][] = [
-  [/runs off the plate|runs into|overlap/, "Move it or make the plate bigger: --hole x,y,size or --slot x,y,long,wide, or w= and h=."],
+  [/runs off the plate|runs into|\d overlap\.$/, // core's words for the cut-outs of a plate, not the modeller's for two solids
+     "Move it or make the plate bigger: --hole x,y,size or --slot x,y,long,wide, or w= and h=."],
   [/are called "/, "Type another name."],
   [/is not a named size|was expected/, SIZE_HINT],
   [/which is not fully sized/, "Size the sketch on screen."],
 ];
 /** A refusal that says what to do, and that nothing was saved. */
-const refused = (why: string) => new Refusal([why, ...HINTS.filter(([says]) => says.test(why)).map(([, hint]) => hint), "Nothing was written."].join(" "));
+export const refused = (why: string) => new Refusal([why, ...HINTS.filter(([says]) => says.test(why)).map(([, hint]) => hint), "Nothing was written."].join(" "));
 /** name=value. Where the name goes it is read as the name left out, so no step is given a name like it. */
-const SETTING = /^[a-z]+=/;
+export const SETTING = /^[a-z]+=/;
 
 const SIZE_KEYS = new Set(["w", "h", "r", "chamfer"]), POINT_KEYS = new Set(["at", "from", "to"]), CLEARABLE = new Set(["finish", "color", "assembly"]);
 /** Each cut-out flag: the design file's list, and the values typed after it, in order. The last `optional` may be left out. */
@@ -43,7 +44,7 @@ const ROWS: Record<string, { key: string; keys: string[]; optional: number; type
 };
 
 /** A size as typed: a number, or a formula with named sizes, kept as typed so it follows them (E16). */
-function size(label: string, text: string): number | string {
+export function size(label: string, text: string): number | string {
   if (!text.trim()) throw new Refusal(`${label} is empty. ${SIZE_HINT}`);
   return typedSize(text, label);
 }
@@ -73,7 +74,7 @@ function value(key: string, text: string): unknown {
 }
 
 /** The name=value words of a line, each given once. */
-function settings(words: string[], example = "w=12"): [string, string][] {
+export function settings(words: string[], example = "w=12"): [string, string][] {
   const out = new Map<string, string>();
   for (const word of words) {
     const at = word.indexOf("=");
@@ -171,7 +172,7 @@ function frame(name: string, words: [string, string][]): DrawnStep[] {
  * Nothing typed here may leave a step that does not build: the steps made or changed must build (one turned off is tried
  * turned on), and no step that built before may stop. Refused in core's words, before anything is written.
  */
-function mustBuild(old: Design, next: DrawnStep[], made: Set<string>, renamed?: { from: string; to: string }): void {
+export function mustBuild(old: Design, next: DrawnStep[], made: Set<string>, renamed?: { from: string; to: string }): void {
   const before = new Map(walk(old).infos.map((i) => [renamed && i.name === renamed.from ? renamed.to : i.name, i.state]));
   const tried = next.map((s) => (made.has(s.name) && s.off ? { ...s, off: false } as DrawnStep : s));
   for (const i of walk({ ...old, drawn: tried }).infos) {
@@ -184,7 +185,7 @@ function mustBuild(old: Design, next: DrawnStep[], made: Set<string>, renamed?: 
 }
 
 /** The design, as the screen opens it: a step that does not build (its plate turned off) is kept, so it can be put right. */
-function kept(file: string): Design {
+export function kept(file: string): Design {
   let raw: unknown;
   try { raw = JSON.parse(fs.readFileSync(file, "utf8")); } catch { return readDesign(file); } // no file, or not a design: refused in its words
   return checkKept(raw);
@@ -228,10 +229,45 @@ function resized(old: Design, action: string, typed: string, words: [string, str
 /** A size reaches steps nobody named here, so the template, the list and the solid modeller all try it before the save: no step that built may stop. */
 async function sizesHold(old: Design, next: Design): Promise<void> {
   buildAround(checkKept(next));
-  const stuck = (await lookOver(next)).notBuilt;
+  await stillBuilds(old, (await lookOver(next)).notBuilt);
+}
+/** No step that built before may stop. stuck: the steps that do not build now. One that did not build before is let be, so a broken design can be mended step by step. */
+export async function stillBuilds(old: Design, stuck: readonly { name: string; why?: string }[]): Promise<void> {
   if (!stuck.length) return;
   const before = new Set((await lookOver(old)).notBuilt.map((s) => s.name)), broke = stuck.find((s) => !before.has(s.name));
   if (broke) throw new Refusal(`With this change "${broke.name}" would no longer build: ${broke.why!.replace(/\.$/, "")}.`);
+}
+
+/** The step called this. unnamed: what is said when a setting stands where the name goes. */
+export function named(list: readonly DrawnStep[], name: string, unnamed: string): DrawnStep {
+  // A name made on screen that starts with -- would be read as an option, so it is typed with a space before it.
+  const at = (typed: string) => list.find((s) => s.name.toLowerCase() === typed.toLowerCase());
+  const found = at(name) ?? (name.startsWith(" --") ? at(name.slice(1)) : undefined);
+  if (found) return found;
+  // A setting where the name goes, and no step is called that: the name was left out.
+  if (SETTING.test(name)) throw new Refusal(unnamed);
+  throw new Refusal(`There is no drawn step called "${name}". ${list.length ? `The steps are: ${list.map((s) => `${s.name} (${s.kind})`).join(", ")}.` : "There are no drawn steps yet."}`);
+}
+
+/** The command a step is changed with, for one typed after another command. */
+export const useInstead = (found: DrawnStep, file: string) => `use ivaldi ${found.kind in COMMANDS ? found.kind : "step"} "${file}" ...`;
+
+const USES = ["plate", "sketch", "into", "tool"];
+/** The list after a step got a new name: whatever is made from it follows (E16). */
+export const follow = (list: readonly DrawnStep[], from: string, to: string): DrawnStep[] => list.map((s) => {
+  const out = { ...s } as Fields;
+  for (const k of USES) if (out[k] === from) out[k] = to;
+  return out as unknown as DrawnStep;
+});
+
+/** The list without a step, which stays while another one is made from it. */
+export function without(list: readonly DrawnStep[], found: DrawnStep, file: string): DrawnStep[] {
+  const user = list.map((s) => s as unknown as Fields).find((s) => USES.some((k) => s[k] === found.name));
+  if (user) {
+    const how = user.into === found.name ? "changes" : "is made from";
+    throw new Refusal(`"${String(user.name)}" ${how} "${found.name}", so "${found.name}" stays. Take "${String(user.name)}" out first: ivaldi step "${file}" remove "${String(user.name)}".`);
+  }
+  return list.filter((s) => s !== found);
 }
 
 /** ivaldi plate, ivaldi member, ivaldi step and ivaldi size: <design.json> <what to do> <name> ... */
@@ -284,15 +320,9 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
     next = [...list, ...tubes];
     for (const t of tubes) made.add(t.name);
   } else {
-    // A name made on screen that starts with -- would be read as an option, so it is typed with a space before it.
-    const at = (typed: string) => list.findIndex((s) => s.name.toLowerCase() === typed.toLowerCase());
-    const i = at(name) < 0 && name.startsWith(" --") ? at(name.slice(1)) : at(name);
-    const found = list[i];
-    // A setting where the name goes, and no step is called that: the name was left out.
-    if (!found && SETTING.test(name)) throw new Refusal(`${unnamed}.\n${usage}`);
-    if (!found) throw new Refusal(`There is no drawn step called "${name}". ${list.length ? `The steps are: ${list.map((s) => `${s.name} (${s.kind})`).join(", ")}.` : "There are no drawn steps yet."}`);
+    const found = named(list, name, `${unnamed}.\n${usage}`), i = list.indexOf(found);
     if (a.command !== "step" && found.kind !== a.command) {
-      throw new Refusal(`"${found.name}" is a ${found.kind}, not a ${a.command}: use ivaldi ${found.kind === "plate" || found.kind === "member" ? found.kind : "step"} "${file}" ...`);
+      throw new Refusal(`"${found.name}" is ${found.kind === "extrude" ? "an" : "a"} ${found.kind}, not a ${a.command}: ${useInstead(found, file)}`);
     }
     if (action === "change") {
       if (!typedMore) throw new Refusal(`Say what to change, as name=value.\n${usage}`);
@@ -303,20 +333,10 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
       made.add(changed.name);
       if (changed.name !== found.name) {
         renamed = { from: found.name, to: changed.name };
-        // Whatever is made from it follows the new name (E16).
-        next = next.map((s) => {
-          const out = { ...s } as Fields;
-          for (const k of ["plate", "sketch", "into", "tool"]) if (out[k] === found.name) out[k] = changed.name;
-          return out as unknown as DrawnStep;
-        });
+        next = follow(next, found.name, changed.name);
       }
     } else if (action === "remove") {
-      const user = list.map((s) => s as unknown as Fields).find((s) => ["plate", "sketch", "into", "tool"].some((k) => s[k] === found.name));
-      if (user) {
-        const how = user.into === found.name ? "changes" : "is made from";
-        throw new Refusal(`"${String(user.name)}" ${how} "${found.name}", so "${found.name}" stays. Take "${String(user.name)}" out first: ivaldi step "${file}" remove "${String(user.name)}".`);
-      }
-      next = list.toSpliced(i, 1);
+      next = without(list, found, file);
     } else if (action === "earlier" || action === "later") {
       const to = action === "earlier" ? i - 1 : i + 1;
       if (to < 0 || to >= list.length) throw new Refusal(`"${found.name}" is already the ${action === "earlier" ? "first" : "last"} step.`);
@@ -334,6 +354,9 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   // never saved on. Turning a step off is how such a design is put right, so that is saved even while another step fails.
   try { next = ((await solvedDrawing({ ...old, drawn: next })) as DrawnStep[] | undefined) ?? next; }
   catch (e) { if (action !== "off") throw e instanceof Refusal ? refused(e.message) : e; }
+  if (action === "earlier" || action === "later" || action === "remove") {
+    try { await stillBuilds(old, (await lookOver({ ...old, drawn: next })).notBuilt); } catch (e) { throw e instanceof Refusal ? refused(e.message) : e; }
+  }
 
   return saveVersion(old, {}, w, where, next);
 }
