@@ -11,18 +11,15 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { drawnOutline, type Drawn, type DrawnNotch, type PlateEdge, type DrawnPlate } from "@gerarden-cad/core/drawn";
 import { FINISH_WORDS, type Finish } from "@gerarden-cad/core/part";
 import { segPoints } from "@gerarden-cad/core/outlines";
-import { fraction } from "@gerarden-cad/core/units";
 import { SaveBar, type SaveAnswer, type SaveFor, type SaveForm, type SetSaveForm } from "./params.tsx";
 import { drawnInches, drop, HELD, howToFix, readTyped, refusals, SAVING, sizeBox, sizedStep, type Boxes, type Ed, type ResolveDrawing, type Update } from "./boxes.tsx";
-import { addCut, biteWords, bitesInto, boxName, boxValue, cornerAfter, DRAWN, EDGES, ENDS, fourCorners, GRAIN_ASK, GRAIN_WORDS, hidesRed, HOLE_KEYS, isChamfered, isWood as woodStock, keepPlace, moveRows, patternBad, patterned, PATTERNS, PLANES, plateProblem, prune, putOnFace, SAY, SHAPES, sheets, sitsOn, takeOutCut, withBox, withCorners, withEnds, withGrain, withOutline, withStock, withToward, woods, type Pattern, type PickedOn, type PlateEd } from "./plate.ts";
+import { addCut, biteWords, bitesInto, boxName, boxValue, cornerAfter, DRAWN, EDGES, ENDS, fourCorners, GRAIN_ASK, GRAIN_WORDS, hidesRed, HOLE_KEYS, isChamfered, isWood as woodStock, keepPlace, losesWords, moveRows, patternBad, patterned, PATTERNS, PLANES, plateProblem, prune, putOnFace, redIn, SAY, SHAPES, sheets, sitsOn, stepped, takeOutCut, withBox, withCorners, withEnds, withGrain, withOutline, withStock, withToward, woods, type Pattern, type PickedOn, type PlateEd } from "./plate.ts";
 
 export { inches } from "./boxes.tsx";
 // What a plate is, takes and refuses is in plate.ts, which the new screen reads too (step S4).
 export { newPlate, PATTERN, type PickedOn, type PlateEd } from "./plate.ts";
 
-const fr = (x: number) => fraction(x);
-
-export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew, onOpen, onTakeOut, onCancel, onCommit, refused, elsewhere, onUndo, onSave, saving, saveFor, first, form, setForm, drawHeld, facing = false, pickFace }: {
+export function Sketch({ plates, saved, ed, setEd: update, drawn, resolveDrawing, isNew, onOpen, onTakeOut, onCancel, onCommit, refused, elsewhere, onUndo, onSave, saving, saveFor, first, form, setForm, drawHeld, facing = false, pickFace }: {
   /** The plates as they are now (saved, with any unsaved change). */
   plates: DrawnPlate[];
   /** The plates the open version has, to tell an unsaved plate. */
@@ -50,6 +47,8 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
   // when the saved version opens.
   const plate = ed?.item ?? null;
   const original = ed?.orig;
+  // What is changed here is a step of the new screen's Undo too, or that would jump over it (step S4, piece A2).
+  const setEd = (f: (e: PlateEd) => PlateEd, group?: string) => update((e) => stepped(f(e), e, group));
   const sized = useMemo(() => plate && sizedStep(plate, resolveDrawing), [plate, resolveDrawing]);
   /** A face picked: the plate goes on it (or the refusal is said, and nothing moves), on the editor as it is then. */
   const picked = (f: PickedOn) => setEd((e) => {
@@ -86,7 +85,9 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
   }
 
   // Every change to the plate drops the boxes it no longer shows, and a pattern's refusal (the plate is not that pattern).
-  const put = (p: DrawnPlate, family?: RegExp) => setEd((e) => prune({ ...e, item: p }, family));
+  const put = (p: DrawnPlate, family?: RegExp, group?: string) => setEd((e) => prune({ ...e, item: p }, family), group);
+  /** Another material or shape: the cut-outs that would go with it are named first, and a no leaves the list where it was (now). */
+  const turn = (p: DrawnPlate, list: HTMLSelectElement, now: string) => { const asks = losesWords(plate, p); if (!asks || window.confirm(asks)) put(p); else list.value = now; };
   const box = (key: string, now: number, set: (x: number) => void, label: string) => sizeBox(ed, setEd as Update<Boxes & PlateEd>, key, now, set, label,
     key === "w" || key === "h" ? (text) => {
       const next = { ...plate, [key]: text };
@@ -97,13 +98,13 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
   const own = (key: string) => box(key, boxValue(plate, key), (x) => put(withBox(plate, key, x, resolveDrawing)), boxName(key));
   const pat = ed.pat;
   const badCount = (n: number) => !!patternBad({ ...pat, kind: "across", n });
-  const setPat = (p: Pattern) => setEd((e) => {
-    const next = prune({ ...e, pat: p });
+  const setPat = (p: Pattern, count?: "pn" | "pm") => setEd((e) => {
+    const next = prune({ ...e, pat: p }, count && new RegExp(count));
     // A count refusal belongs to the proposed pattern. Picking a face clears it too.
     if (patternBad(p)) next.bad.pattern = patternBad(p);
     return next;
-  });
-  const said = refusals(ed);
+  }, count);
+  const said = refusals(ed), red = redIn(ed, "hole");
   const holes = plate.holes ?? [], slots = plate.slots ?? [], notches = plate.notches ?? [];
   const isWood = woodStock(plate.stock);
   // A plate drawn corner by corner (END-RESULT B9): its width and height are how far its corners reach.
@@ -131,8 +132,8 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
       {said.map((t) => <p class="refusal" role="alert">{t}</p>)}
       {problem && <p class="refusal" role="alert">{howToFix(problem)}</p>}
       <table class="props"><tbody>
-        <tr><th><label for="plate-name">Name</label></th><td><input id="plate-name" aria-label="Name" value={plate.name} onInput={(e) => put({ ...plate, name: (e.target as HTMLInputElement).value })} /></td></tr>
-        <tr><th>Material</th><td><select aria-label="Material" value={plate.stock} onChange={(e) => put(withStock(plate, (e.target as HTMLSelectElement).value))}>
+        <tr><th><label for="plate-name">Name</label></th><td><input id="plate-name" aria-label="Name" value={plate.name} onInput={(e) => put({ ...plate, name: (e.target as HTMLInputElement).value }, undefined, "name")} /></td></tr>
+        <tr><th>Material</th><td><select aria-label="Material" value={plate.stock} onChange={(e) => turn(withStock(plate, e.currentTarget.value), e.currentTarget, plate.stock)}>
           <optgroup label="Steel">{sheets().map((s) => <option value={s.id}>{s.label}</option>)}</optgroup>
           <optgroup label="Wood" {...holds(withStock(plate, woods()[0]!.id))}>{woods().map((s) => <option value={s.id}>{s.label}</option>)}</optgroup></select></td></tr>
         {isWood && <tr><th>Grain</th><td><select aria-label="Grain" value={plate.grain ?? ""} onChange={(e) => put(withGrain(plate, (e.target as HTMLSelectElement).value))}>
@@ -140,7 +141,7 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
           {GRAIN_WORDS.map(([k, w]) => <option value={k}>{w}</option>)}</select></td></tr>}
         <tr><th>Finish</th><td><select aria-label="Finish" value={plate.finish ?? "raw"} onChange={(e) => put({ ...plate, finish: (e.target as HTMLSelectElement).value as Finish })}>
           {Object.entries(FINISH_WORDS).map(([k, w]) => <option value={k}>{w}</option>)}</select></td></tr>
-        {!isWood && <tr><th>Shape</th><td><select aria-label="Shape" {...holds(withOutline(plate, plate.shape ? "rectangle" : "corners"))} value={plate.shape ? "corners" : "rectangle"} onChange={(e) => put(withOutline(plate, (e.target as HTMLSelectElement).value as keyof typeof SHAPES))}>{Object.entries(SHAPES).map(([k, w]) => <option value={k}>{w}</option>)}</select></td></tr>}
+        {!isWood && <tr><th>Shape</th><td><select aria-label="Shape" {...holds(withOutline(plate, plate.shape ? "rectangle" : "corners"))} value={plate.shape ? "corners" : "rectangle"} onChange={(e) => turn(withOutline(plate, e.currentTarget.value as keyof typeof SHAPES), e.currentTarget, plate.shape ? "corners" : "rectangle")}>{Object.entries(SHAPES).map(([k, w]) => <option value={k}>{w}</option>)}</select></td></tr>}
         {plate.shape
           ? <tr><th>Size</th><td class="row"><span data-size>{drawnInches(sized?.w ?? plate.w)} x {drawnInches(sized?.h ?? plate.h)}</span><span class="hint">{SAY.reach}</span></td></tr>
           : <tr><th>Size</th><td class="row">{own("w")}<span>x</span>{own("h")}
@@ -175,7 +176,7 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
         </>}
         <div class="cut-head"><b>Holes</b><span class="hint">{SAY.holes}</span>
           <button disabled={!sized} onClick={() => { if (sized) put(addCut(plate, "hole", sized)); }}>{SAY.hole}</button>
-          {holes.length === 1 && <button disabled={!sized} title={SAY.fourLine}
+          {holes.length === 1 && <button disabled={!sized || red.length > 0} title={red.length ? SAY.redHole(red) : SAY.fourLine}
             onClick={() => { if (sized) put(fourCorners(plate, sized)); }}>{SAY.four}</button>}
         </div>
         {holes.length >= 1 && <div class="cut-row pattern" role="group" aria-label="Hole pattern">
@@ -183,14 +184,14 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
           <select aria-label="Pattern" value={pat.kind} onChange={(e) => setPat({ ...pat, kind: (e.target as HTMLSelectElement).value as Pattern["kind"] })}>
             {PATTERNS.map(([k, w]) => <option value={k}>{w}</option>)}
           </select>
-          <input aria-label="How many" aria-invalid={badCount(pat.n) || undefined} class="num" type="number" min={1} step={1} value={pat.n} onInput={(e) => setPat({ ...pat, n: Number((e.target as HTMLInputElement).value) })} />
-          {pat.kind === "grid" && <><span>by</span><input aria-label="Rows" aria-invalid={badCount(pat.m) || undefined} class="num" type="number" min={1} step={1} value={pat.m} onInput={(e) => setPat({ ...pat, m: Number((e.target as HTMLInputElement).value) })} /></>}
+          <input aria-label="How many" aria-invalid={badCount(pat.n) || "pn" in ed.bad || undefined} class="num" type="number" min={1} step={1} value={ed.typed.pn ?? pat.n} onInput={(e) => setPat({ ...pat, n: Number((e.target as HTMLInputElement).value) }, "pn")} />
+          {pat.kind === "grid" && <><span>by</span><input aria-label="Rows" aria-invalid={badCount(pat.m) || "pm" in ed.bad || undefined} class="num" type="number" min={1} step={1} value={ed.typed.pm ?? pat.m} onInput={(e) => setPat({ ...pat, m: Number((e.target as HTMLInputElement).value) }, "pm")} /></>}
           {pat.kind === "circle"
             ? <><span>on a</span>{box("pdia", pat.dia, (dia) => setPat({ ...pat, dia }), "Bolt circle diameter")}<span>circle</span></>
             : <><span>every</span>{box("ps", pat.s, (s) => setPat({ ...pat, s }), "Spacing")}</>}
           {pat.kind === "grid" && <><span>rows every</span>{box("pt", pat.t, (t) => setPat({ ...pat, t }), "Row spacing")}</>}
           {/* A box that could not be read holds the pattern too (QA CODE-02): it would be made from the old value. */}
-          <button disabled={!sized || said.length > (ed.bad.pattern ? 1 : 0)} title={SAY.patternLine} onClick={() => {
+          <button disabled={!sized || said.length > (ed.bad.pattern ? 1 : 0)} title={red.length ? SAY.redHole(red) : SAY.patternLine} onClick={() => {
             if (!sized) return;
             try { put(patterned(plate, sized, pat), HOLE_KEYS); } catch (e) { const t = (e as Error).message; setEd((x) => ({ ...x, bad: { ...x.bad, pattern: t } })); }
           }}>{SAY.pattern}</button>
@@ -274,7 +275,7 @@ export function SketchView({ plate }: { plate: DrawnPlate }) {
   const holes = plate.holes ?? [], slots = plate.slots ?? [];
   const sizes = [...new Set(holes.map((o) => o.d))];
   return (
-    <svg ref={ref} class="sketch-view" viewBox={vb.join(" ")} role="img" aria-label={`Sketch of ${plate.name}: ${fr(w)} by ${fr(h)}, ${holes.length} holes, ${slots.length} slots`}>
+    <svg ref={ref} class="sketch-view" viewBox={vb.join(" ")} role="img" aria-label={`Sketch of ${plate.name}: ${drawnInches(w)} by ${drawnInches(h)}, ${holes.length} holes, ${slots.length} slots`}>
       <defs><marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth={fs * 0.55} markerHeight={fs * 0.55} orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="sk-dim-ink" /></marker></defs>
       <path d={outline} class="sk-outline" />
       {holes.map((o) => <circle cx={o.x} cy={Y(o.y)} r={o.d / 2} class="sk-cut" />)}
@@ -283,9 +284,9 @@ export function SketchView({ plate }: { plate: DrawnPlate }) {
       {/* overall width, under the plate; height, to its right; thin extension lines from the plate to each */}
       <path d={`M0,${h + fs * 0.3} V${h + pad * 0.55} M${w},${h + fs * 0.3} V${h + pad * 0.55} M${w + fs * 0.3},0 H${w + pad * 0.55} M${w + fs * 0.3},${h} H${w + pad * 0.55}`} class="sk-dim ext" />
       <line x1={0} y1={h + pad * 0.45} x2={w} y2={h + pad * 0.45} class="sk-dim" marker-start="url(#arrow)" marker-end="url(#arrow)" />
-      <text x={w / 2} y={h + pad * 0.45 - fs * 0.4} class="sk-dim-text" text-anchor="middle" font-size={tu}>{fr(w)}</text>
+      <text x={w / 2} y={h + pad * 0.45 - fs * 0.4} class="sk-dim-text" text-anchor="middle" font-size={tu}>{drawnInches(w)}</text>
       <line x1={w + pad * 0.45} y1={0} x2={w + pad * 0.45} y2={h} class="sk-dim" marker-start="url(#arrow)" marker-end="url(#arrow)" />
-      <text x={w + pad * 0.45 + fs * 0.4} y={h / 2} class="sk-dim-text" font-size={tu} dominant-baseline="middle">{fr(h)}</text>
+      <text x={w + pad * 0.45 + fs * 0.4} y={h / 2} class="sk-dim-text" font-size={tu} dominant-baseline="middle">{drawnInches(h)}</text>
       {r > 0 && <text x={w} y={-fs * 0.6} class="sk-dim-text" font-size={tu} text-anchor="end">{DRAWN.radius(r)}</text>}
       {plate.grain && <text x={0} y={-fs * 0.6} class="sk-dim-text" font-size={tu} data-grain>grain {plate.grain}</text>}
       {(plate.chamfer ?? 0) > 0 && <text x={w} y={-fs * 0.6} class="sk-dim-text" font-size={tu} text-anchor="end">{DRAWN.chamfer(plate.chamfer!)}</text>}
@@ -293,7 +294,7 @@ export function SketchView({ plate }: { plate: DrawnPlate }) {
         const n = holes.filter((o) => o.d === d).length;
         return <text x={w / 2} y={h + pad * 0.45 + fs * (1.9 + k * 1.15)} class="sk-dim-text" font-size={tu} text-anchor="middle">{DRAWN.holes(n, d)}</text>;
       })}
-      {slots.map((o) => <text x={o.x} y={Y(o.y) - o.h / 2 - fs * 0.4} class="sk-dim-text small" font-size={tu} text-anchor="middle">{DRAWN.slot(o.w, o.h)}</text>)}
+      {slots.map((o) => <text x={o.x} y={Y(o.y) - o.h / 2 - fs * 0.4} class="sk-dim-text small" font-size={tu} text-anchor="middle">{DRAWN.slot(o)}</text>)}
     </svg>
   );
 }

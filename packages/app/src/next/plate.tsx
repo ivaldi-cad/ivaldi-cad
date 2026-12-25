@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { FINISH_WORDS, type Finish } from "@gerarden-cad/core/part";
 import type { DrawnPlate } from "@gerarden-cad/core/drawn";
 import { drawnInches, howToFix, refusals, SAVING, sizedStep } from "../editing.ts";
-import { biteWords, bitesInto, boxName, boxText, changed, cornerAfter, cutKeys, isPat, noRepeat, patText, takeOutCut, ENDS, GRAIN_ASK, GRAIN_WORDS, hidesRed, isChamfered, isWood, keepPlace, moveRows, PLANES, plateProblem, prune, SAY, SHAPES, settleAll, settleBox, sheets, sitsOn, travel, typeBox, withCorners, withEnds, withGrain, withOutline, withStock, withToward, woods, type Before, type PlateEd } from "../plate.ts";
+import { biteWords, bitesInto, boxName, boxText, changed, cornerAfter, cutKeys, groupOf, isPat, losesWords, noRepeat, patText, takeOutCut, ENDS, GRAIN_ASK, GRAIN_WORDS, hidesRed, isChamfered, isWood, keepPlace, moveRows, PLANES, plateProblem, prune, SAY, SHAPES, settleAll, settleBox, sheets, sitsOn, travel, typeBox, withCorners, withEnds, withGrain, withOutline, withStock, withToward, woods, type Before, type PlateEd } from "../plate.ts";
 import type { Ctx } from "../state.tsx";
 import { CutPanel, CutView } from "./cuts.tsx";
 import { askFace, flat, lookPlate, putPlate } from "./draw.tsx";
@@ -32,16 +32,18 @@ export function Plating({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | nu
   const [more, setMore] = useState(false), hand = useRef<Before | null>(null), said = refusals(ed);
   const act = (f: (e: PlateEd) => PlateEd, group?: string) => c.upPlate((e) => changed(f(e), e, group));
   const put = (p: DrawnPlate, group?: string) => act((e) => prune({ ...e, item: p }), group);
+  /** Another material or shape. The cut-outs that would go with it are named first; a no leaves the plate, and the list (it was at now), as they were. */
+  const turn = (p: DrawnPlate, list: HTMLSelectElement, now: string) => { const asks = losesWords(plate, p); if (!asks || window.confirm(`${asks} Undo brings back what goes.`)) put(p); else list.value = now; };
 
   const type = (key: string) => (text: string) => {
     if (hand.current?.key !== key) hand.current = { key, was: ed };
-    const { was } = hand.current, group = was.group?.startsWith("new ") ? was.group : `box ${key}`; // a new hole and its sizes are one change
-    c.upPlate((e) => changed(typeBox(e, key, text, was, resolve), e, group));
+    const { was } = hand.current;
+    c.upPlate((e) => changed(typeBox(e, key, text, was, resolve), e, groupOf(was, key)));
   };
   const leave = (key: string) => () => {
     const was = hand.current?.key === key ? hand.current.was : null;
     hand.current = null;
-    if (was) c.upPlate((e) => { const next = settleBox(e, key, was, resolve), same = next.item === was.item && next.pat === was.pat && !(key in next.bad); return same ? { ...next, past: was.past, ahead: was.ahead, group: was.group } : { ...next, group: was.group?.startsWith("new ") ? was.group : undefined }; });
+    if (was) c.upPlate((e) => { const next = settleBox(e, key, was, resolve), same = next.item === was.item && next.pat === was.pat && !(key in next.bad); return same ? { ...next, past: was.past, ahead: was.ahead, group: was.group } : { ...next, group: groupOf(was, key) === was.group ? was.group : undefined }; });
   };
   const away = () => { if (ed.looked) c.viewer.current?.view("iso"); };
   const cancel = () => {
@@ -151,7 +153,7 @@ export function Plating({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | nu
       <div class="body plating">
         {flatOut && <Row name="Size">{box("w", true)}<span>x</span>{box("h")}</Row>}
         <Row name="Name"><input aria-label="Name" value={plate.name} autocomplete="off" spellcheck={false} onInput={(e) => put({ ...plate, name: e.currentTarget.value }, "name")} /></Row>
-        <Row name="Material"><select aria-label="Material" value={plate.stock} onChange={(e) => put(withStock(plate, e.currentTarget.value))}>
+        <Row name="Material"><select aria-label="Material" value={plate.stock} onChange={(e) => turn(withStock(plate, e.currentTarget.value), e.currentTarget, plate.stock)}>
           <optgroup label="Steel">{sheets().map((x) => <option value={x.id}>{x.label}</option>)}</optgroup><optgroup label="Wood" {...holds(withStock(plate, woods()[0]!.id))}>{woods().map((x) => <option value={x.id}>{x.label}</option>)}</optgroup></select></Row>
         {wood && <Row name="Grain"><select aria-label="Grain" value={plate.grain ?? ""} onChange={(e) => put(withGrain(plate, e.currentTarget.value))}><option value="">{GRAIN_ASK}</option>{GRAIN_WORDS.map(([k, w]) => <option value={k}>{w}</option>)}</select></Row>}
         <div class="prow"><span class="switch" role="group" aria-label="Sketch plane">{PLANES.map(([k, l, about]) => <button aria-pressed={plate.plane === k} title={about} onClick={() => { put({ ...plate, plane: k }); if (ed.looked && sized) lookPlate(c, { ...sized, plane: k }); }}>{l}</button>)}</span>
@@ -161,7 +163,7 @@ export function Plating({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | nu
         <CutPanel {...cut} />
         <details open={more || deep} onToggle={(e) => setMore(e.currentTarget.open)}><summary>{wood ? "Finish and place" : "Corners, outline and place"}</summary>
           <Row name="Finish"><select aria-label="Finish" value={plate.finish ?? "raw"} onChange={(e) => put({ ...plate, finish: e.currentTarget.value as Finish })}>{Object.entries(FINISH_WORDS).map(([k, w]) => <option value={k}>{w}</option>)}</select></Row>
-          {!wood && <Row name="Shape"><select aria-label="Shape" {...holds(withOutline(plate, corners ? "rectangle" : "corners"))} value={corners ? "corners" : "rectangle"} onChange={(e) => put(withOutline(plate, e.currentTarget.value as keyof typeof SHAPES))}>{Object.entries(SHAPES).map(([k, w]) => <option value={k}>{w}</option>)}</select></Row>}
+          {!wood && <Row name="Shape"><select aria-label="Shape" {...holds(withOutline(plate, corners ? "rectangle" : "corners"))} value={corners ? "corners" : "rectangle"} onChange={(e) => turn(withOutline(plate, e.currentTarget.value as keyof typeof SHAPES), e.currentTarget, corners ? "corners" : "rectangle")}>{Object.entries(SHAPES).map(([k, w]) => <option value={k}>{w}</option>)}</select></Row>}
           {!wood && !corners && <Row name="Corners"><select aria-label="Corners" {...holds(withEnds(plate, chamfered ? "round" : "chamfer"))} value={chamfered ? "chamfer" : "round"} onChange={(e) => put(withEnds(plate, e.currentTarget.value as keyof typeof ENDS))}>{Object.entries(ENDS).map(([k, w]) => <option value={k}>{w}</option>)}</select>{box(chamfered ? "c" : "r")}</Row>}
           {corners && <>
             <p class="fine"><span data-size>{drawnInches(sized?.w ?? plate.w)} x {drawnInches(sized?.h ?? plate.h)}</span>, {SAY.reach}. Corners go {SAY.corners}.</p>

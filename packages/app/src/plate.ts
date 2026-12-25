@@ -2,7 +2,8 @@
 // and woods it can be cut from, what turning to wood takes off, its outline, the face it sits on, and the words for each. A
 // panel only shows these and calls them, so the two screens can never make two different plates.
 import { plateOnFace, runsInto, type Solid } from "@gerarden-cad/geom";
-import { boltCircle, checkDrawn, holeGrid, holeRow, type Drawn, type DrawnCorner, type DrawnPlate, type PlateEdge, type SketchPlane } from "@gerarden-cad/core/drawn";
+import { profile, thinText, tooThin } from "@gerarden-cad/core/cut";
+import { boltCircle, checkDrawn, drawnParts, holeGrid, holeRow, type Drawn, type DrawnCorner, type DrawnPlate, type DrawnSlot, type PlateEdge, type SketchPlane } from "@gerarden-cad/core/drawn";
 import { faceWords, type PickedFace } from "@gerarden-cad/core/sketch-face";
 import type { Finish, Grain } from "@gerarden-cad/core/part";
 import { Refusal } from "@gerarden-cad/core/design";
@@ -38,6 +39,9 @@ export const SAY = {
   four: "Copy to four corners", fourLine: "Copy the hole to the other three corners, the same distance in from each edge",
   repeat: "Repeat hole 1", pattern: "Make the pattern", patternLine: "Put the holes in the pattern from hole 1 (a bolt circle is centred on it); the other holes are replaced",
   waits: "Make the pattern first, or let it go.",
+  redHole: (boxes: string[]) => `Put ${listed(boxes)} right first, then hole 1 can be copied.`,
+  redPattern: (boxes: string[]) => `Put ${listed(boxes)} right first, or let the pattern go.`,
+  noCorners: "Drawn corner by corner, a plate takes no notches: each is drawn as corners.",
   aim: { hole: "Click where the hole goes on the plate.", slot: "Click where the middle of the slot goes on the plate.", notch: "Click the edge the notch goes into." }, aimKeys: "Escape stops.", sizes: { x: "From left", y: "From bottom", size: "Size", length: "Long", width: "Wide", at: "Along", depth: "Deep" } as Record<string, string>, middle: "Put it in the middle",
   off: "That is not on the plate. Click on it, or press Escape to stop.", wood: "The wood shop cuts plain panels: a wood plate takes no holes, slots or notches.",
   make: "Make it a part", update: "Update the part",
@@ -92,18 +96,21 @@ export const PATTERNS: [Pattern["kind"], string][] = [["across", "a row across"]
 export const EDGES: PlateEdge[] = ["bottom", "right", "top", "left"];
 export const cutsOf = (p: DrawnPlate, kind: Cut): unknown[] => p[LISTS[kind]] ?? [];
 export const cutName = (kind: Cut, i: number): string => `${kind[0]!.toUpperCase()}${kind.slice(1)} ${i + 1}`;
-/** A cut-out in one line, its sizes as they were typed. */
-export function cutWords(p: DrawnPlate, kind: Cut, i: number): string {
-  const said = drawnInches;
+/** Whether a slot's ends are round: a cut-out may have smaller corners of its own. */
+const roundEnds = (o: Pick<DrawnSlot, "w" | "h" | "r">): boolean => Math.abs(o.r - Math.min(o.w, o.h) / 2) <= EPS;
+/** A cut-out in one line, its sizes as they were typed; a slot whose ends are not round, as built (sized), says its corners. */
+export function cutWords(p: DrawnPlate, kind: Cut, i: number, sized?: DrawnPlate): string {
+  const said = drawnInches, built = sized?.slots?.[i];
   if (kind === "hole") { const o = p.holes![i]!; return `${said(o.d)} at ${said(o.x)}, ${said(o.y)}`; }
-  if (kind === "slot") { const o = p.slots![i]!; return `${said(o.w)} x ${said(o.h)} at ${said(o.x)}, ${said(o.y)}`; }
+  if (kind === "slot") { const o = p.slots![i]!; return `${said(o.w)} x ${said(o.h)} at ${said(o.x)}, ${said(o.y)}${built && !roundEnds(built) ? `, corners R ${said(o.r)}` : ""}`; }
   const o = p.notches![i]!;
   return `${said(o.w)} x ${said(o.depth)}, ${o.edge} at ${said(o.at)}`;
 }
-/** The words that stand on the drawing beside a size. */
+/** The words that stand on the drawing beside a size: the size as its box says it. */
 export const DRAWN = {
-  radius: (r: number) => `R ${fraction(r)} corners`, chamfer: (c: number) => `${fraction(c)} x 45 chamfers`, slot: (w: number, h: number) => `${fraction(w)} x ${fraction(h)} slot`,
-  holes: (n: number, d: number) => `${n > 1 ? `${n} x ` : ""}${fraction(d)} hole${n > 1 ? "s" : ""}`, notch: (w: number, d: number) => `${fraction(w)} x ${fraction(d)} notch`,
+  radius: (r: number) => `R ${drawnInches(r)} corners`, chamfer: (c: number) => `${drawnInches(c)} x 45 chamfers`,
+  slot: (o: Pick<DrawnSlot, "w" | "h" | "r">): string => `${drawnInches(o.w)} x ${drawnInches(o.h)} slot${roundEnds(o) ? "" : `, ${DRAWN.radius(o.r)}`}`,
+  holes: (n: number, d: number) => `${n > 1 ? `${n} x ` : ""}${drawnInches(d)} hole${n > 1 ? "s" : ""}`, notch: (w: number, d: number) => `${drawnInches(w)} x ${drawnInches(d)} notch`,
 };
 /** A new one, last in its list, in the middle of the plate or where it is put. A notch goes into an edge. */
 export function addCut(p: DrawnPlate, kind: Cut, sized: DrawnPlate, at: [number, number] = [sized.w / 2, sized.h / 2], edge: PlateEdge = "top"): DrawnPlate {
@@ -134,16 +141,29 @@ export function patterned(p: DrawnPlate, sized: DrawnPlate, pat: Pattern): Drawn
     : pat.kind === "grid" ? holeGrid(o, pat.n, pat.m, pat.s, pat.t) : boltCircle(o, pat.n, pat.dia);
   return { ...p, holes: made.map((h, i) => (i === 0 && pat.kind !== "circle" ? seed : { ...h, d: seed.d })) };
 }
+/** The boxes of a pattern, and the refusal of its counts that the old screen keeps under one key. */
+const ofPattern = (key: string): boolean => isPat(key) || key === "pattern";
 /** Hole 1 is no longer being repeated: what was typed for the pattern goes with it. */
-export const noRepeat = (e: PlateEd): PlateEd => (e.repeat ? { ...drop(e, isPat), repeat: undefined } : e);
+export const noRepeat = (e: PlateEd): PlateEd => (e.repeat ? { ...drop(e, ofPattern), repeat: undefined } : e);
 /** The boxes of one cut-out, the one that is typed in first at the front. */
 export const cutKeys = (kind: Cut, i: number): string[] => ({ hole: ["hd", "hx", "hy"], slot: ["sw", "sh", "sx", "sy"], notch: ["nw", "nd", "na"] })[kind].map((f) => f + i);
 /** The boxes of the holes a pattern replaces. */
 export const HOLE_KEYS = /^h[xyd]\d+$/;
+/** The boxes in red of the holes, or of the pattern, by name. */
+export const redIn = (e: PlateEd, what: "hole" | "pattern"): string[] => Object.keys(e.bad).filter((k) => (what === "hole" ? HOLE_KEYS.test(k) : isPat(k))).map(boxName);
+/** Why the pattern that is open cannot be left for something else: what is typed in red in it would go without a word. "" when it can. */
+export const patternHeld = (e: PlateEd): string => { const red = e.repeat ? redIn(e, "pattern") : []; return red.length ? SAY.redPattern(red) : ""; };
 
 const bare = ({ past: _p, ahead: _a, group: _g, ...e }: PlateEd): PlateEd => e;
 /** A change that Undo takes back whole. One about the same thing as the last (group) joins it: a new hole and its sizes are one. */
 export const changed = (e: PlateEd, was: PlateEd, group?: string): PlateEd => (group && group === was.group ? { ...e, past: was.past!, ahead: [], group } : { ...e, past: [...was.past ?? [], bare(was)], ahead: [], group });
+/** The change that typing in a box belongs to: a new cut-out's own boxes are one with it, every other box is a change of its own. */
+export const groupOf = ({ on, group }: PlateEd, key: string): string => (group?.startsWith("new ") && on && cutKeys(on.kind, on.i).includes(key) ? group : `box ${key}`);
+/** What the old screen did, as a step of the same Undo, so the new screen never jumps over it. Text that is not read yet is no change, and does not come back with one. */
+export function stepped(e: PlateEd, was: PlateEd, group?: string): PlateEd {
+  if (e.item === was.item && e.pat === was.pat && Object.keys(e.bad).every((k) => k in was.bad)) return e;
+  return changed(e, drop(was, (k) => !(k in was.bad)), group);
+}
 /** One change back, or forward again. */
 export function travel(e: PlateEd, way: "past" | "ahead"): PlateEd {
   const from = e[way] ?? [], to = from.at(-1);
@@ -168,8 +188,8 @@ function shownKeys(p: DrawnPlate, pat: Pattern): (k: string) => boolean {
 export const prune = (e: PlateEd, family?: RegExp): PlateEd => { const keep = shownKeys(e.item, e.pat); const next = drop(e, (k) => k === "pattern" || !keep(k) || !!family?.test(k));
   return { ...next, ...(e.on && e.on.i >= cutsOf(e.item, e.on.kind).length ? { on: undefined } : {}), ...(e.repeat && !e.item.holes?.length ? { repeat: undefined } : {}) }; };
 
-/** A refused size of the plate would lose its box, and the size from before would stand without a word: that change waits. */
-export const hidesRed = (e: PlateEd, next: DrawnPlate): boolean => { const keep = shownKeys(next, e.pat); return Object.keys(e.bad).some((k) => OWN.test(k) && !keep(k)); };
+/** A refused size of the plate, or of its pattern, would lose its box, and the size from before would stand without a word: that change waits. */
+export const hidesRed = (e: PlateEd, next: DrawnPlate): boolean => { const keep = shownKeys(next, e.pat); return Object.keys(e.bad).some((k) => (OWN.test(k) || isPat(k)) && !keep(k)); };
 const ROWS = { corner: "c[xyr]", hole: "h[xyd]", slot: "s[xywh]", notch: "n[awd]" } as const;
 /** The plate with a row put in after row i (by 1), or row i taken out (by -1): what is typed and refused in the other rows moves with them. */
 export function moveRows(e: PlateEd, item: DrawnPlate, what: keyof typeof ROWS, i: number, by: 1 | -1): PlateEd {
@@ -215,20 +235,36 @@ export function plateProblem(plate: DrawnPlate, orig: DrawnPlate | null, drawn: 
   const at = orig ? drawn.indexOf(orig) : -1, next = [...drawn];
   if (at < 0) next.push(plate);
   else next[at] = plate;
-  try { checkDrawn(resolve(next)); return ""; } catch (e) { return (e as Error).message; }
+  try { return thinSteel(checkDrawn(resolve(next))[at < 0 ? next.length - 1 : at] as DrawnPlate); } catch (e) { return (e as Error).message; }
+}
+/** What the laser cannot cut of a plate that is right in every other way, by the rule its shop file is refused by (core cut.ts); "" when nothing is, and for wood. Never asked of a design file: one that has such a plate still opens. */
+function thinSteel(plate: DrawnPlate): string {
+  const [part] = drawnParts([plate], 0), web = part?.shape === "sheet" && part.process === "laser" ? tooThin(profile(part)) : undefined;
+  return web ? thinText(`"${plate.name}"`, web, "") : "";
 }
 
 /**
- * Cut from another sheet or wood. To wood: a plain rectangle (round corners, a shape and notches go, as the wood list has
- * none of them: QA CODE-04; holes stay, refused until taken out), its grain asked. To steel: the grain goes.
+ * Cut from another sheet or wood. To wood: a plain rectangle (round corners, a shape and every cut-out go, as the wood list
+ * has none of them: QA CODE-04; losesWords names them first), its grain asked. To steel: the grain goes.
  */
 export function withStock(plate: DrawnPlate, stock: string): DrawnPlate {
   const { grain: _g, chamfer: _c, ...rest } = plate;
   if (isWood(stock)) {
     const { shape: _s, notches: _n, ...plain } = rest;
-    return { ...plain, stock, r: 0, ...((plate.finish ?? "raw") === "raw" ? { finish: "stain per job" as Finish } : {}) };
+    return { ...plain, ...(plate.holes ? { holes: [] } : {}), ...(plate.slots ? { slots: [] } : {}), stock, r: 0, ...((plate.finish ?? "raw") === "raw" ? { finish: "stain per job" as Finish } : {}) };
   }
   return { ...rest, stock, ...(isChamfered(plate) ? { chamfer: plate.chamfer! } : {}), ...(plate.finish === "stain per job" ? { finish: "raw" as Finish } : {}) };
+}
+const listed = (all: string[]): string => (all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : all.join(""));
+/** What is asked before a plate becomes one that cannot have its cut-outs: each kind that goes, by name and number; "" when none does. */
+export function losesWords(was: DrawnPlate, next: DrawnPlate): string {
+  const gone = (Object.keys(LISTS) as Cut[]).flatMap((kind) => {
+    const n = cutsOf(was, kind).length;
+    return !n || cutsOf(next, kind).length ? [] : [n > 1 ? `${LISTS[kind]} 1 ${n > 2 ? "to" : "and"} ${n}` : `${kind} 1`]; // CAD: two are both named, more from the first to the last
+  });
+  if (!gone.length) return "";
+  if (was.shape && !next.shape) gone.push("its own outline");
+  return `${isWood(next.stock) ? SAY.wood : SAY.noCorners} This takes ${listed(gone)} away. Go on?`;
 }
 /** Which way the grain runs; "" when that is not said. */
 export function withGrain(plate: DrawnPlate, grain: string): DrawnPlate {
@@ -283,11 +319,15 @@ export function boxValue(plate: DrawnPlate, key: string): number {
 /** The same as text: typed back as it is shown, it is the same size to the last decimal (QA BUG-08). */
 export function boxText(plate: DrawnPlate, key: string): string { const v: number | string = boxValue(plate, key); return typeof v === "string" ? v : editableInches(v); }
 const halfOf = (v: number | string) => (typeof v === "string" ? `(${v}) / 2` : v / 2);
-/** A slot with another length or width. Its ends stay round when they were; a cut-out with smaller corners keeps those. */
+/**
+ * A slot with another length or width. Its ends stay round when they were; a cut-out with smaller corners keeps those. A radius
+ * that is a name or a formula is never touched, but for the half of its own width that is written here when that is a name.
+ */
 function withSlot(plate: DrawnPlate, n: number, field: "w" | "h", v: number | string, resolve: ResolveDrawing): DrawnPlate["slots"] extends (infer S)[] | undefined ? S : never {
   const o = plate.slots![n]!, was = sizedStep(plate, resolve)?.slots?.[n], next = { ...o, [field]: v };
   const now = sizedStep({ ...plate, slots: plate.slots!.with(n, next as typeof o) }, resolve)?.slots?.[n];
-  if (!now || !was || Math.abs(was.r - Math.min(was.w, was.h) / 2) > EPS) return next as typeof o;
+  const r: number | string = o.r;
+  if (!now || !was || (typeof r === "string" ? r !== halfOf(was.w < was.h ? o.w : o.h) : !roundEnds(was))) return next as typeof o;
   return { ...next, r: halfOf(now.w < now.h ? next.w : next.h) } as typeof o;
 }
 /** The plate with another size in one box. */
@@ -315,7 +355,7 @@ export function boxName(key: string): string {
 /** What is wrong with a plate by itself: whatever stands beside it, and before its name and its grain are said. "" when nothing is. */
 export function plateAlone(plate: DrawnPlate, resolve: ResolveDrawing): string {
   const said = { ...plate, name: plate.name.trim() || "Plate", ...(isWood(plate.stock) && !plate.grain ? { grain: "lengthwise" as Grain } : {}) };
-  try { checkDrawn(resolve([said])); return ""; } catch (e) { return (e as Error).message; }
+  try { return thinSteel(checkDrawn(resolve([said]))[0] as DrawnPlate); } catch (e) { return (e as Error).message; }
 }
 const OWN = /^(at[012]|[whrc]|c[xyr]\d+|h[xyd]\d+|s[xywh]\d+|n[awd]\d+)$/; // the boxes of the plate and its cut-outs, not of a pattern
 const FORMULA = /^([wh]|h[xyd]\d+|s[xywh]\d+|n[awd]\d+)$/; // the boxes that take a named size here
@@ -339,7 +379,7 @@ const shown = (e: PlateEd, key: string) => (isPat(key) ? patText(e.pat, key) : b
 export function typeBox(e: PlateEd, key: string, text: string, was: PlateEd, resolve: ResolveDrawing): PlateEd {
   const typed = { ...e.typed, [key]: text };
   try {
-    if (isPat(key)) return { ...drop(e, (k) => k === key), typed, pat: readPat(was.pat, key, text) };
+    if (isPat(key)) return { ...drop(e, (k) => k === key || k === "pattern"), typed, pat: readPat(was.pat, key, text) };
     const item = readInto(was.item, key, text, resolve);
     if (fits(item, was.item, resolve)) return { ...drop(e, (k) => k === key), typed, item };
   } catch { /* half typed: it is read again when the box is left */ }

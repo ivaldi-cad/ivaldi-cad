@@ -2,8 +2,8 @@
 // named the way Kyle receives them ("<part> <size> - <gauge> - QTY n.dxf"),
 // a ProNest_Part_List.csv with the Gorilla Tables columns, and a zip of it all.
 // Nothing is written if any part has a web of steel too thin to cut.
-import { decimal, nearestStep, Refusal, safeName, stock, thinText, type Design, type Part, type SheetPart } from "@gerarden-cad/core";
-import { dxfText, flatProfile, MIN_WEB, profile, thinnestWeb, type Profile } from "./dxf.ts";
+import { decimal, nearestStep, Refusal, safeName, stock, thinText, tooThin, type Design, type Part, type SheetPart } from "@gerarden-cad/core";
+import { dxfText, flatProfile, profile, type Profile } from "./dxf.ts";
 import { csvCell } from "./csvcell.ts";
 import type { ShopSolid } from "./solids.ts";
 
@@ -44,8 +44,8 @@ export function laserPack(pieces: JobPiece[], folder?: string): LaserPack {
       }
       const bent = p.sheetMetal;
       const pr = bent ? flatProfile(bent.flat, bent.bendNote) : profile(p);
-      const web = thinnestWeb(pr);
-      if (web.web < MIN_WEB - 1e-9) throw new Refusal(thinText(p.name, web));
+      const web = tooThin(pr);
+      if (web) throw new Refusal(thinText(p.name, web));
       const bendKey = bent ? JSON.stringify([
         bent.flat.bends.map((b, i) => JSON.stringify([pr.marks![i], b.angle])).sort(),
         bent.bendNote, bent.geom.row,

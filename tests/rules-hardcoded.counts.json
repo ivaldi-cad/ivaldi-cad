@@ -118,7 +118,7 @@
 "packages/shop/src/exports.ts":{"numbers":0,"words":0,"units":0},
 "packages/shop/src/glb.ts":{"numbers":43,"words":0,"units":0},
 "packages/shop/src/index.ts":{"numbers":0,"words":0,"units":0},
-"packages/shop/src/laser.ts":{"numbers":12,"words":1,"units":0},
+"packages/shop/src/laser.ts":{"numbers":11,"words":1,"units":0},
 "packages/shop/src/lists.ts":{"numbers":4,"words":3,"units":0},
 "packages/shop/src/piecespec.ts":{"numbers":0,"words":0,"units":0},
 "packages/shop/src/run.ts":{"numbers":0,"words":0,"units":0},

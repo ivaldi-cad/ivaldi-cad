@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { drawnOutline, type DrawnPlate, type PlateEdge } from "@gerarden-cad/core/drawn";
 import { pointInPolygon, segPoints } from "@gerarden-cad/core/outlines";
 import { howToFix } from "../editing.ts";
-import { addCut, boxName, cutKeys, cutName, cutsOf, cutWords, DRAWN, EDGES, fourCorners, HOLE_KEYS, isPat, isWood, noRepeat, patKeys, patterned, PATTERNS, plateAlone, prune, SAY, takeOutCut, type Cut, type Pattern, type PlateEd } from "../plate.ts";
+import { addCut, boxName, cutKeys, cutName, cutsOf, cutWords, DRAWN, EDGES, fourCorners, HOLE_KEYS, isWood, noRepeat, patKeys, patterned, patternHeld, PATTERNS, plateAlone, prune, redIn, SAY, takeOutCut, type Cut, type Pattern, type PlateEd } from "../plate.ts";
 import type { Ctx } from "../state.tsx";
 import { aimCut, flat, snap } from "./draw.tsx";
 import { Line, path, ruled } from "./marks.tsx";
@@ -43,7 +43,7 @@ function cutShape(p: DrawnPlate, kind: Cut, i: number): P2[] {
 }
 const all = (p: DrawnPlate) => KINDS.flatMap((kind) => cutsOf(p, kind).map((_, i) => ({ kind, i })));
 /** Opens one cut-out: its sizes stand beside the plate. */
-const pick = (c: Ctx, kind: Cut, i: number) => c.upPlate((e) => ({ ...noRepeat(e), on: { kind, i }, aim: undefined, group: undefined }));
+const pick = ({ c, s, ed }: Hand, kind: Cut, i: number) => { const held = patternHeld(ed); if (held) s.say(held, true); else c.upPlate((e) => ({ ...noRepeat(e), on: { kind, i }, aim: undefined, group: undefined })); };
 const place = ({ act }: Hand, kind: Cut, i: number, item: (e: PlateEd) => DrawnPlate) => act((e) => ({ ...e, item: item(e), on: { kind, i }, aim: undefined }), `new ${kind} ${i}`);
 /** The holes a pattern would make, and what is wrong with them. */
 function copies(ed: PlateEd, sized: DrawnPlate | undefined, resolve: Ctx["resolveDrawing"]): { made?: DrawnPlate; bad: string } {
@@ -55,7 +55,7 @@ function Sizes({ ed, box, act, first }: Pick<Hand, "ed" | "box" | "act"> & { fir
   const { kind, i } = ed.on!, keys = cutKeys(kind, i), said = (key: string) => boxName(key).split(" ").at(-1)!;
   return <>
     {keys.map((key, n) => <label><span>{SAY.sizes[said(key)] ?? said(key)}</span>{box(key, first && !n)}</label>)}
-    {kind === "notch" && <label><span>Edge</span><select aria-label={`${cutName(kind, i)} edge`} value={ed.item.notches![i]!.edge} onChange={(e) => { const edge = e.currentTarget.value as PlateEdge; act((x) => ({ ...x, item: { ...x.item, notches: x.item.notches!.map((o, k) => (k === i ? { ...o, edge } : o)) } })); }}>{EDGES.map((k) => <option value={k}>{k}</option>)}</select></label>}
+    {kind === "notch" && <label><span>Edge</span><select aria-label={`${cutName(kind, i)} edge`} value={ed.item.notches![i]!.edge} onChange={(e) => { const edge = e.currentTarget.value as PlateEdge; act((x) => ({ ...x, item: { ...x.item, notches: x.item.notches!.map((o, k) => (k === i ? { ...o, edge } : o)) } }), ed.group?.startsWith("new ") ? ed.group : undefined); }}>{EDGES.map((k) => <option value={k}>{k}</option>)}</select></label>}
   </>;
 }
 
@@ -67,32 +67,36 @@ export function CutPanel(h: Hand & { lens: Lens | null }) {
   useLayoutEffect(() => { if (ed.repeat) root.current!.querySelector<HTMLElement>("[aria-label=Pattern]")!.focus(); }, [ed.repeat]);
   useLayoutEffect(() => { root.current?.querySelector(".cutline.on")?.scrollIntoView({ block: "nearest" }); }, [on?.kind, on?.i]);
   if (wood && !list.length) return null; // the wood shop cuts plain panels
-  const set = (next: Partial<Pattern>) => c.upPlate((e) => prune({ ...e, pat: { ...e.pat, ...next } }));
-  const take = () => {
-    const next = h.settle(), { made, bad } = copies(next, sized, c.resolveDrawing);
-    if (!made || bad || Object.keys(next.bad).some(isPat)) return c.upPlate(() => next);
-    act(() => noRepeat(prune({ ...next, item: patterned(next.item, sized!, next.pat), on: undefined }, HOLE_KEYS)));
+  const set = (next: Partial<Pattern>) => act((e) => prune({ ...e, pat: { ...e.pat, ...next } }));
+  const red = redIn(ed, "hole"), redPat = redIn(ed, "pattern");
+  /** Hole 1 as it is typed, copied: the box in the hand is read first, and a size in red keeps its box and holds the copy. */
+  const copy = (to: (e: PlateEd) => PlateEd | null) => {
+    const next = h.settle(), made = redIn(next, "hole").length || patternHeld(next) ? null : to(next);
+    if (!made) return c.upPlate(() => next);
+    act(() => noRepeat(made));
     c.focusLater(() => root.current!.querySelector<HTMLElement>("[data-add=hole]"));
   };
+  const take = (e: PlateEd) => { const { made, bad } = copies(e, sized, c.resolveDrawing); return made && !bad ? prune({ ...e, item: patterned(e.item, sized!, e.pat), on: undefined }, HOLE_KEYS) : null; };
   return <div class="cuts" role="group" aria-label="Holes, slots and notches" ref={root}>
     {!wood && <div class="prow adds">{KINDS.filter((k) => k !== "notch" || !plate.shape).map((k) => <button data-add={k} class="tog" aria-label={SAY[k]} title={`${SAY[k]}, ${SAY[`${k}${k === "notch" ? "es" : "s"}` as "holes"]}`} aria-pressed={aim === k} disabled={!sized} onClick={() => { if (aim === k) c.upPlate((e) => ({ ...e, aim: undefined })); else aimCut(c, s, k); }}>{words[k]}</button>)}</div>}
     {aim && <><p class="fine" role="status" data-aiming>{lens && `${SAY.aim[aim]} `}{SAY.aimKeys}</p>
       <button data-middle disabled={!sized} onClick={() => { if (sized) place(h, aim, cutsOf(plate, aim).length, (e) => addCut(e.item, aim, sized)); }}>{SAY.middle}</button></>}
     {list.length > 0 && !ed.repeat && <div class="cutlist">{list.map(({ kind, i }) => {
       const open = on?.kind === kind && on.i === i, red = cutKeys(kind, i).some((k) => k in ed.bad);
-      return <div class={`cutline${open ? " on" : ""}${red ? " red" : ""}`} key={`${kind}${i}`}><button aria-expanded={open} data-cut={`${kind}${i + 1}`} onClick={() => (open ? c.upPlate((e) => ({ ...e, on: undefined, group: undefined })) : pick(c, kind, i))}><b>{cutName(kind, i)}</b> <span>{cutWords(plate, kind, i)}</span></button>
+      return <div class={`cutline${open ? " on" : ""}${red ? " red" : ""}`} key={`${kind}${i}`}><button aria-expanded={open} data-cut={`${kind}${i + 1}`} onClick={() => (open ? c.upPlate((e) => ({ ...e, on: undefined, group: undefined })) : pick(h, kind, i))}><b>{cutName(kind, i)}</b> <span>{cutWords(plate, kind, i, sized)}</span></button>
         {(open || wood) && <button aria-label={`Take out ${kind} ${i + 1}`} title={`Take out ${kind} ${i + 1}`} onClick={() => { act((e) => takeOutCut(e, kind, i)); c.focusLater(() => root.current?.querySelector<HTMLElement>(`[data-add=${kind}], .cutline button`) ?? null); }}>x</button>}
         {open && !lens && <div class="cutsizes"><Sizes ed={ed} box={box} act={act} first /></div>}</div>;
     })}</div>}
     {!wood && holes.length > 0 && <div class="prow">
-      {holes.length === 1 && <button class="tog" title={SAY.fourLine} disabled={!sized} onClick={() => { act((e) => ({ ...noRepeat(e), item: fourCorners(e.item, sized!), on: undefined })); c.focusLater(() => root.current!.querySelector<HTMLElement>("[data-add=hole]")); }}>{SAY.four}</button>}
-      <button class="tog" data-repeat aria-pressed={!!ed.repeat} disabled={!sized} onClick={() => c.upPlate((e) => (e.repeat ? noRepeat(e) : { ...e, repeat: true, on: undefined, aim: undefined, group: undefined }))}>{SAY.repeat}</button></div>}
+      {holes.length === 1 && <button class="tog" title={SAY.fourLine} disabled={!sized || red.length > 0 || !!patternHeld(ed)} onClick={() => copy((e) => ({ ...e, item: fourCorners(e.item, sized!), on: undefined }))}>{SAY.four}</button>}
+      <button class="tog" data-repeat aria-pressed={!!ed.repeat} disabled={!sized || (!ed.repeat && red.length > 0)} onClick={() => { const next = h.settle(); c.upPlate(() => (next.repeat ? noRepeat(next) : redIn(next, "hole").length ? next : { ...next, repeat: true, on: undefined, aim: undefined, group: undefined })); }}>{SAY.repeat}</button></div>}
+    {!wood && (red.length > 0 || (redPat.length > 0 && !ed.repeat)) && <p class="fine" role="status" data-waits>{red.length ? SAY.redHole(red) : SAY.redPattern(redPat)}</p>}
     {ed.repeat && holes.length > 0 && <div class="repeat" role="group" aria-label="Hole pattern">
-      <select aria-label="Pattern" value={pat.kind} onChange={(e) => set({ kind: e.currentTarget.value as Pattern["kind"] })}>{PATTERNS.map(([k, w]) => <option value={k}>{w}</option>)}</select>
+      <select aria-label="Pattern" value={pat.kind} disabled={redPat.length > 0} title={redPat.length ? SAY.red : undefined} onChange={(e) => set({ kind: e.currentTarget.value as Pattern["kind"] })}>{PATTERNS.map(([k, w]) => <option value={k}>{w}</option>)}</select>
       {patKeys(pat.kind).map((k) => <label><span>{boxName(k)}</span>{box(k)}</label>)}
       {draft.bad && <p class="refusal" role="alert">{draft.bad}</p>}
       {holes.length > 1 && <p class="fine">{SAY.patternLine}.</p>}
-      <button data-make-pattern title={SAY.patternLine} disabled={!draft.made || !!draft.bad || Object.keys(ed.bad).some(isPat)} onClick={take}>{SAY.pattern}</button></div>}
+      <button data-make-pattern title={SAY.patternLine} disabled={!draft.made || !!draft.bad || red.length + redPat.length > 0} onClick={() => copy(take)}>{SAY.pattern}</button></div>}
   </div>;
 }
 
@@ -143,7 +147,7 @@ export function CutView(h: Hand & { lens: Lens; sized: DrawnPlate; edge: boolean
   return <>
     <svg class={aim ? "over cutview aiming" : "over cutview"} aria-hidden="true">
       <Line class={h.edge ? "shape loose" : "shape"} d={path(rim.map(px), true)} />
-      {seen.map((q, i) => <path class={i === k ? "cutout on" : "cutout"} data-cutout={`${list[i]!.kind}${list[i]!.i + 1}`} d={path(q, true)} onClick={() => { if (!aim) pick(c, list[i]!.kind, list[i]!.i); }} />)}
+      {seen.map((q, i) => <path class={i === k ? "cutout on" : "cutout"} data-cutout={`${list[i]!.kind}${list[i]!.i + 1}`} d={path(q, true)} onClick={() => { if (!aim) pick(h, list[i]!.kind, list[i]!.i); }} />)}
       {draft.made?.holes!.map((_, i) => <Line class={draft.bad ? "copy bad" : "copy"} d={path(cutShape(draft.made!, "hole", i).map(px), true)} />)}
       {ghost && <g data-would><Line class="copy" d={path(ghost.map(px), true)} /></g>}
       {rulers.map((r) => r.art)}
@@ -163,7 +167,7 @@ function tags(p: DrawnPlate, list: { kind: Cut; i: number }[], seen: P2[][], rim
   for (const { n, at } of alike.values()) {
     const b = boxes[at], { kind, i } = list[at]!;
     if (!b || at === open) continue;
-    const text = kind === "hole" ? DRAWN.holes(n, p.holes![i]!.d) : kind === "slot" ? DRAWN.slot(p.slots![i]!.w, p.slots![i]!.h) : DRAWN.notch(p.notches![i]!.w, p.notches![i]!.depth);
+    const text = kind === "hole" ? DRAWN.holes(n, p.holes![i]!.d) : kind === "slot" ? DRAWN.slot(p.slots![i]!) : DRAWN.notch(p.notches![i]!.w, p.notches![i]!.depth);
     const w = text.length * TAG.letter, x = b.x + (b.w - w) / 2, y = b.y + (b.h - TAG.high) / 2, h = TAG.high, full = [...boxes, ...held, ...edge, ...out];
     const spots = TAG.off.flatMap((off): Box[] => [{ x, y: b.y - h - off, w, h }, { x, y: b.y + b.h + off, w, h }, { x: b.x + b.w + off, y, w, h }, { x: b.x - w - off, y, w, h }]);
     const free = spots.findIndex((t) => !full.some((q) => t.x < q.x + q.w && q.x < t.x + t.w && t.y < q.y + q.h && q.y < t.y + t.h)), t = spots[Math.max(free, 0)]!;

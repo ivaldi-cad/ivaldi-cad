@@ -2,11 +2,11 @@
 // is one of them, by mouse and by keyboard, and the same plate from both screens as the same design file and the same laser file.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import type { Page } from "playwright";
+import type { Dialog, Page } from "playwright";
 import { buildModel } from "../src/model.ts";
 import { dxfText, profile } from "../../shop/src/dxf.ts";
 import { box, built, errors, frames, LOOKS, open, person, plate, size, SIZES, tidy, url, use, word } from "./next.page.ts";
-import { begin, button, field, more, panel, put, save, says, startPlate } from "./next.plate.ts";
+import { begin, button, corner, field, more, panel, put, save, says, startPlate } from "./next.plate.ts";
 import { contrast } from "./next.contrast.ts";
 
 after(() => assert.deepEqual(errors, []));
@@ -444,25 +444,59 @@ test("a hole that is a named size or a formula is kept as it was typed, follows 
   assert.deepEqual(count(laser(JSON.stringify(bigger), "Plate 2")), [4, 4, 6], "a bigger bolt: the ends are still round");
 });
 
-test("wood takes no holes: none is offered, the Hole tool says why, and those a plate has can be taken out", async (t) => {
-  const p = await open(await person());
+/** Does it while the app asks something, answers, and gives back what was asked; "" when nothing was. */
+async function asked(p: Page, yes: boolean, what: () => Promise<unknown>): Promise<string> {
+  let said = "";
+  const answer = (d: Dialog) => { said = d.message(); void (yes ? d.accept() : d.dismiss()); };
+  p.on("dialog", answer);
+  await what(); await frames(p);
+  p.off("dialog", answer);
+  return said;
+}
+/** The plate that is there, opened on either screen; what holds its boxes comes back. */
+async function edit(p: Page, isNew: boolean, name: string) {
+  if (isNew) { await step(p, name).dblclick(); await panel(p).waitFor(); return p.locator(".nx"); }
+  if (await p.locator(".app.next").count()) await use(p, "oldscreen");
+  await p.locator(".timeline .step.drawn").getByText(`Plate: ${name}`).click(); await p.locator(".sketch-view").waitFor();
+  return p.locator(".sketch");
+}
+const ON_BOTH = [["the new screen", true], ["the old screen", false]] as const;
+
+test("turned to wood, or drawn corner by corner, a plate names each cut-out that goes before it goes; no keeps them, and Undo brings them back", async (t) => {
+  const p = await open(await person()), key = p.keyboard;
   t.after(() => p.context().close());
-  await begin(p, "Wood", [FLOOR]);
-  await start(p, "12", "8", false);
-  await add(p, true, "hole", {}); await add(p, true, "notch", {});
-  await field(p, "Material").selectOption((await panel(p).locator('optgroup[label="Wood"] option').first().getAttribute("value"))!);
-  await field(p, "Grain").selectOption("lengthwise");
-  for (const name of ["Add a hole", "Add a slot", "Add a notch"]) assert.equal(await button(p, name).count(), 0, name);
-  assert.deepEqual(await rows(p), ["Hole 1 3/8 at 6, 4"], "a hole is never dropped without a word");
-  assert.ok(await button(p, "Make it a part").isDisabled());
-  assert.ok((await says(p)).length > 20);
-  await p.locator('.bar [data-tool="hole"]').click();
-  assert.match((await word(p))!, /a wood plate takes no holes, slots or notches/);
-  await button(p, "Take out hole 1").click(); await frames(p);
-  assert.equal(await panel(p).locator(".cuts").count(), 0);
-  await make(p, "Plate 2");
-  const made = stepOf(await save(p), "Plate 2");
-  assert.ok(!made.holes?.length && !made.notches);
+  const all = { ...plate("All", [0, 0, 0.1196], 12, 8), holes: [{ x: 1, y: 1, d: 0.375 }, { x: 3, y: 1, d: 0.375 }], slots: [{ x: 6, y: 4, w: 2, h: 0.5, r: 0.25 }], notches: [{ edge: "left", at: 5, w: 1, depth: 0.5 }] };
+  const { holes: _h, slots: _s, ...one } = all;
+  for (const [where, isNew] of ON_BOTH) {
+    await begin(p, `Wood ${where}`, [all, { ...one, name: "One", at: [20, 0, 0.1196] }]);
+    for (const [name, inWood, inCorners] of [["All", /takes holes 1 and 2, slot 1 and notch 1 away/, /takes notch 1 away/], ["One", /takes notch 1 away/, /takes notch 1 away/]] as const) {
+      const root = await edit(p, isNew, name), box = (l: string) => root.getByLabel(l, { exact: true }), cuts = async () => (isNew ? (await rows(p)).length : root.locator("[data-hole], [data-slot], [data-notch]").count());
+      if (isNew) await more(p);
+      const n = await cuts(), id = (await root.locator('optgroup[label="Wood"] option').first().getAttribute("value"))!;
+      for (const [label, to, was, words] of [["Material", id, "sheet 11ga", inWood], ["Shape", "corners", "rectangle", inCorners]] as const) {
+        const about = `${where}, ${name}, ${label}`;
+        assert.match(await asked(p, false, () => box(label).selectOption(to)), words, about);
+        assert.deepEqual([await box(label).inputValue(), await cuts()], [was, n], `${about}: no`);
+        assert.match(await asked(p, true, () => box(label).selectOption(to)), words, about);
+        assert.deepEqual([await box(label).inputValue(), await cuts()], [to, label === "Material" ? 0 : n - 1], `${about}: yes`);
+        // The old screen has no Undo of its own for a plate being drawn: its change is a step of the new screen's.
+        if (!isNew) { await p.goBack(); await panel(p).waitFor(); }
+        await panel(p).locator("summary").focus(); await key.press("Control+z"); await frames(p);
+        assert.equal((await rows(p)).length, n, `${about}: Undo`);
+        if (!isNew) { await use(p, "oldscreen"); await p.locator(".sketch-view").waitFor(); }
+      }
+      // Wood is all there is left to say of it: nothing is refused but the grain.
+      await asked(p, true, () => box("Material").selectOption(id)); await box("Grain").selectOption("lengthwise"); await frames(p);
+      assert.ok(await root.getByRole("button", { name: "Update the part" }).isEnabled(), `${where}, ${name}`);
+      if (isNew) for (const no of ["Add a hole", "Add a slot", "Add a notch"]) assert.equal(await button(p, no).count(), 0, no);
+      if (isNew && name === "All") { await p.locator('.bar [data-tool="hole"]').click(); assert.match((await word(p))!, /a wood plate takes no holes, slots or notches/); }
+      await root.getByRole("button", { name: "Update the part" }).click(); await built(p);
+    }
+    const file = await save(p);
+    for (const name of ["All", "One"]) { const made = stepOf(file, name); assert.ok(!made.holes?.length && !made.slots?.length && !made.notches, `${where}, ${name}`); }
+    if (!isNew) await p.goBack();
+    await p.locator(".rule").waitFor();
+  }
 });
 
 test("a hole is changed after the plate is drawn corner by corner, and one the new edge leaves out is refused", async (t) => {
@@ -497,6 +531,201 @@ test("an old plate with holes, slots and notches opened and kept unchanged is th
   await panel(p).locator('[data-cut="slot1"]').click(); await keys(p, "Slot 1 length", "4");
   await make(p, "Old");
   assert.deepEqual(stepOf(await save(p), "Old").slots, [{ x: 6, y: 4, w: 4, h: 2, r: 0.25 }], "a cut-out with small corners is not made a slot");
+});
+
+test("a size in red stays in its box, and hole 1 is not repeated or copied until it is put right or dropped, whatever is done meanwhile", async (t) => {
+  const p = await open(await person()), key = p.keyboard;
+  t.after(() => p.context().close());
+  await begin(p, "Red", [FLOOR]);
+  for (const [label, text, good] of [["Hole 1 x", "1.12345", "1"], ["Hole 1 size", "0.12345", "3/8"]] as const) {
+    await start(p, "12", "8");
+    await add(p, true, "hole", { "Hole 1 x": "1", "Hole 1 y": "2" });
+    const line = (what: string) => panel(p).locator(`[data-cut="${what}"]`), four = button(p, "Copy to four corners"), again = panel(p).locator("[data-repeat]"), old = p.locator(".sketch");
+    await line("hole1").click(); await keys(p, label, text);
+    /** It is there, red, named, and nothing is made from the size before. */
+    const waits = async (when: string) => {
+      if (!await inCard(p, label).count()) await line("hole1").click();
+      assert.deepEqual([await inCard(p, label).inputValue(), await inCard(p, label).getAttribute("aria-invalid")], [text, "true"], when);
+      assert.ok(await again.isDisabled(), `${when}: Repeat`);
+      if (await four.count()) assert.ok(await four.isDisabled(), `${when}: four corners`);
+      assert.match(await says(p), new RegExp(`Put ${label} right first`), when);
+      assert.ok(await button(p, "Make it a part").isDisabled(), `${when}: Make`);
+    };
+    await waits("as it was typed");
+    await line("hole1").click(); await waits("closed and opened");
+    await add(p, true, "slot", { "Slot 1 y": "6" }); await waits("a slot beside it");
+    await line("slot1").click(); await waits("another one open");
+    await key.press("Control+z"); await frames(p); await waits("the slot's size taken back"); // the slot and its size are one
+    assert.deepEqual((await rows(p)).length, 1);
+    await key.press("Control+y"); await frames(p); await waits("and brought again");
+    await line("slot1").click(); await button(p, "Take out slot 1").click(); await waits("a neighbour taken out");
+    await use(p, "oldscreen"); await old.locator(".sketch-view").or(p.locator(".sketch-view")).first().waitFor();
+    assert.equal(await old.getByLabel(label, { exact: true }).inputValue(), text, "on the old screen");
+    for (const name of ["Copy to four corners", "Make the pattern"]) assert.ok(await old.getByRole("button", { name }).isDisabled(), `the old screen: ${name}`);
+    await p.goBack(); await panel(p).waitFor(); await waits("the old screen and back");
+    // Dropped, all of it can go on, and every copy has the size that is there.
+    await inCard(p, label).focus(); await key.press("Escape"); await frames(p);
+    assert.equal(await inCard(p, label).inputValue(), good);
+    assert.equal(await panel(p).locator("[data-waits]").count(), 0);
+    await repeat(p, true, "across", {});
+    assert.equal((await rows(p)).length, 4);
+    await make(p, `Plate ${label === "Hole 1 x" ? 2 : 3}`);
+  }
+});
+
+test("a pattern that is open waits for a hole put in red on the old screen, and is not let go while a box of its own is red", async (t) => {
+  const p = await open(await person());
+  t.after(() => p.context().close());
+  await begin(p, "Red pattern", [FLOOR]);
+  await start(p, "12", "8");
+  await add(p, true, "hole", { "Hole 1 x": "2", "Hole 1 y": "2" });
+  const again = panel(p).locator("[data-repeat]"), take = button(p, "Make the pattern"), old = p.locator(".sketch");
+  await again.click(); await use(p, "oldscreen"); await p.locator(".sketch-view").waitFor();
+  await keys(p, "Hole 1 size", "0.12345", old); await p.goBack(); await panel(p).waitFor();
+  assert.ok(await take.isDisabled());
+  assert.match(await says(p), /Put Hole 1 size right first/);
+  await again.click(); await panel(p).locator('[data-cut="hole1"]').click();
+  await inCard(p, "Hole 1 size").focus(); await p.keyboard.press("Escape"); await frames(p);
+  // A count in red: neither another tool, a hole that is clicked, the four corners nor another pattern takes it away.
+  await again.click(); await keys(p, "How many", "2.5");
+  const stays = async (when: string) => { assert.deepEqual([await field(p, "How many").inputValue(), await field(p, "How many").getAttribute("aria-invalid")], ["2.5", "true"], when); };
+  await p.locator('.bar [data-tool="hole"]').click(); await stays("the Hole tool");
+  assert.match((await word(p))!, /Put How many right first/);
+  await button(p, "Add a slot").click(); await stays("Add a slot");
+  await p.locator('[data-cutout="hole1"]').click(); await stays("a hole clicked in the view");
+  assert.ok(await button(p, "Copy to four corners").isDisabled());
+  assert.ok(await field(p, "Pattern").isDisabled());
+  await use(p, "oldscreen"); await p.locator(".sketch-view").waitFor();
+  assert.equal(await old.getByLabel("How many", { exact: true }).inputValue(), "2.5", "on the old screen");
+  await old.getByLabel("How many", { exact: true }).fill("3"); await frames(p);
+  assert.equal(await old.locator(".refusal").count(), 0, "it can be put right there");
+  await old.getByLabel("How many", { exact: true }).fill("0"); await p.goBack(); await panel(p).waitFor();
+  await keys(p, "How many", "3");
+  assert.equal(await says(p).then((s) => s.replace("Make the pattern first, or let it go.", "").trim()), "", "and one refused there can be put right here");
+  await take.click(); await frames(p);
+  assert.equal((await rows(p)).length, 3);
+});
+
+test("a slot keeps a radius that is a name on both screens, says so when it no longer fits, and one step back takes a width with the radius that followed it", async (t) => {
+  const p = await open(await person()), key = p.keyboard;
+  t.after(() => p.context().close());
+  const sizes = [{ name: "edge", value: 0.25 }, { name: "bolt", value: 0.5 }], cut = { x: 6, y: 4, w: 2, h: 0.5 };
+  for (const [where, isNew] of ON_BOTH) {
+    await begin(p, `Radius ${where}`, [{ ...plate("Named", [0, 0, 0.1196], 12, 8), slots: [{ ...cut, r: "edge" }] }, { ...plate("Half", [20, 0, 0.1196], 12, 8), slots: [{ ...cut, r: "edge / 2" }] }], { sizes });
+    for (const name of ["Named", "Half"]) {
+      const root = await edit(p, isNew, name);
+      if (isNew) await panel(p).locator('[data-cut="slot1"]').click();
+      await keys(p, "Slot 1 width", "1/16", root);
+      assert.match((await root.locator(".refusal").allTextContents()).join(), /slot 1's corner radius must be from 0 to half its smaller side/, `${where}, ${name}`);
+      if (isNew) assert.equal(await inCard(p, "Slot 1 width").getAttribute("aria-invalid"), "true");
+      assert.ok(await root.getByRole("button", { name: "Update the part" }).isDisabled());
+      await keys(p, "Slot 1 width", "1/2", root); await keys(p, "Slot 1 length", "3", root);
+      await root.getByRole("button", { name: "Update the part" }).click(); await built(p);
+    }
+    const file = await save(p);
+    assert.deepEqual([stepOf(file, "Named").slots, stepOf(file, "Half").slots], [[{ ...cut, w: 3, r: "edge" }], [{ ...cut, w: 3, r: "edge / 2" }]], where);
+    if (!isNew) await p.goBack();
+    await p.locator(".rule").waitFor();
+  }
+  // The half the screen writes itself goes on following its own width, by name or not.
+  await begin(p, "Follows", [FLOOR], { sizes });
+  await start(p, "12", "8");
+  await add(p, true, "slot", { "Slot 1 width": "bolt" });
+  const line = panel(p).locator('[data-cut="slot1"]'), rim = () => p.locator('[data-cutout="slot1"]').getAttribute("d"), was = await rim();
+  await line.click(); await keys(p, "Slot 1 width", "3/4"); await key.press("Enter"); await frames(p);
+  assert.deepEqual([await rows(p), await p.locator(".cuttag").allTextContents()], [["Slot 1 1-1/2 x 3/4 at 6, 4"], ["1-1/2 x 3/4 slot"]], "its ends are round");
+  await key.press("Control+z"); await frames(p);
+  assert.deepEqual([await rows(p), await rim()], [["Slot 1 1-1/2 x bolt at 6, 4"], was]);
+  await make(p, "Plate 2");
+  assert.equal(stepOf(await save(p), "Plate 2").slots[0].r, "(bolt) / 2");
+});
+
+test("the words on the plate say a size as its line does, on both screens", async (t) => {
+  const p = await open(await person());
+  t.after(() => p.context().close());
+  const at = { ...plate("Odd", [0, 0, 0.1196], 12, 8), r: 0.26, holes: [{ x: 2, y: 2, d: 0.4 }], slots: [{ x: 7, y: 5, w: 2.03, h: 0.5, r: 0.125 }], notches: [{ edge: "left", at: 5, w: 1.03, depth: 0.52 }] };
+  await begin(p, "Words both", [at, { ...plate("Cut", [20, 0, 0.1196], 12, 8), chamfer: 0.26 }]);
+  const drawing = (root: ReturnType<Page["locator"]>) => root.locator(".cuttag, .sk-dim-text").allTextContents();
+  for (const [where, isNew] of ON_BOTH) for (const [name, words] of [["Odd", ["R 1/4 [0.26] corners", "3/8 [0.4] hole", "2 [2.03] x 1/2 slot, R 1/8 corners", ...(isNew ? ["1 [1.03] x 1/2 [0.52] notch"] : [])]], ["Cut", ["1/4 [0.26] x 45 chamfers"]]] as const) {
+    const root = await edit(p, isNew, name), seen = await drawing(root);
+    for (const w of words) assert.ok(seen.includes(w), `${where}, ${name}: "${w}" is not in ${seen.join(" | ")}`);
+    if (isNew && name === "Odd") assert.deepEqual(await rows(p), ["Hole 1 3/8 [0.4] at 2, 2", "Slot 1 2 [2.03] x 1/2 at 7, 5, corners R 1/8", "Notch 1 1 [1.03] x 1/2 [0.52], left at 5"]);
+    await root.getByRole("button", { name: "Cancel", exact: true }).click(); await frames(p);
+    if (!isNew) await p.goBack();
+    await p.locator(".rule").waitFor();
+  }
+});
+
+test("one Undo takes back one change: the width typed beside a new hole, the kind of pattern, a face, and what was changed on the old screen", async (t) => {
+  const p = await open(await person()), key = p.keyboard;
+  t.after(() => p.context().close());
+  await begin(p, "One each", [FLOOR]);
+  await start(p, "12", "8");
+  await button(p, "Add a hole").click(); await button(p, "Put it in the middle").click();
+  await keys(p, "Hole 1 x", "3"); // and its card stays open
+  await put(p, "Width", "16"); await keys(p, "Hole 1 y", "5");
+  const now = async () => [await size(p, "Width").inputValue(), ...await rows(p)], back = async () => { await panel(p).locator("summary").focus(); await key.press("Control+z"); await frames(p); return now(); };
+  assert.deepEqual(await now(), ["16", "Hole 1 3/8 at 3, 5"]);
+  assert.deepEqual(await back(), ["16", "Hole 1 3/8 at 3, 4"]);
+  assert.deepEqual(await back(), ["12", "Hole 1 3/8 at 3, 4"], "the width alone");
+  assert.deepEqual(await back(), ["12"], "then the hole with its own sizes");
+  for (let i = 0; i < 3; i++) await key.press("Control+y");
+  await frames(p); assert.deepEqual(await now(), ["16", "Hole 1 3/8 at 3, 5"]);
+  // Changed on the old screen in between: none of it is jumped over.
+  const old = p.locator(".sketch");
+  await use(p, "oldscreen"); await p.locator(".sketch-view").waitFor();
+  await keys(p, "Hole 1 y", "6", old); await keys(p, "Hole 1 x", "abc", old); await old.getByLabel("Name", { exact: true }).fill("Lid");
+  await p.goBack(); await panel(p).waitFor();
+  await add(p, true, "slot", {});
+  assert.deepEqual(await back(), ["16", "Hole 1 3/8 at 3, 6"]);
+  assert.equal(await field(p, "Name").inputValue(), "Lid");
+  assert.match(await says(p), /Hole 1 x: "abc" is not inches/, "what was refused there is still there");
+  await back(); assert.equal(await field(p, "Name").inputValue(), "Plate 2");
+  assert.match(await says(p), /"abc" is not inches/);
+  assert.deepEqual(await back(), ["16", "Hole 1 3/8 at 3, 6"]); assert.equal(await says(p), "");
+  assert.deepEqual(await back(), ["16", "Hole 1 3/8 at 3, 5"]);
+  // The kind of a pattern is a change as its boxes are.
+  await panel(p).locator("[data-repeat]").click(); await field(p, "Pattern").selectOption("grid"); await keys(p, "Rows", "3");
+  await back(); assert.deepEqual([await field(p, "Pattern").inputValue(), await field(p, "Rows").inputValue()], ["grid", "2"]);
+  await back(); assert.equal(await field(p, "Pattern").inputValue(), "across");
+  await panel(p).locator("[data-repeat]").click();
+  // A face the plate is put on.
+  const place = await corner(p);
+  await button(p, "Pick a face").click(); await p.locator(".nx .face").first().focus(); await key.press("Enter"); await frames(p);
+  assert.notDeepEqual(await corner(p), place);
+  assert.deepEqual(await back(), ["16", "Hole 1 3/8 at 3, 5"]);
+  assert.deepEqual(await corner(p), place);
+});
+
+test("a hole that leaves too little steel is refused at its box before the part is made, on both screens, and a design that has one opens and keeps it", async (t) => {
+  const p = await open(await person());
+  t.after(() => p.context().close());
+  const thin = { ...plate("Thin", [0, 0, 0.1196], 12, 8), holes: [{ x: 0.1875, y: 2, d: 0.375 }] }, said = /the steel between hole 1 and the edge is 0", under the 0\.0625" the laser can cut\. It is at 0, 2 from the plate's lower left corner: move hole 1 in from the edge or make it smaller/;
+  await begin(p, "Thin steel", [thin]);
+  await start(p, "12", "8");
+  await add(p, true, "hole", { "Hole 1 y": "2" });
+  await panel(p).locator('[data-cut="hole1"]').click(); await keys(p, "Hole 1 x", "3/16");
+  assert.deepEqual([await inCard(p, "Hole 1 x").inputValue(), await inCard(p, "Hole 1 x").getAttribute("aria-invalid")], ["3/16", "true"]);
+  assert.match(await says(p), said);
+  assert.ok(await button(p, "Make it a part").isDisabled());
+  await keys(p, "Hole 1 x", "1/4"); assert.equal(await says(p), "", "1/16 is enough");
+  // A row that ends too near the other side is refused before it is made.
+  await panel(p).locator("[data-repeat]").click(); await keys(p, "How many", "2"); await keys(p, "Spacing", "11.53");
+  assert.match(await says(p), /the steel between hole 2 and the edge is 0\.0325"/);
+  assert.ok(await button(p, "Make the pattern").isDisabled());
+  await panel(p).locator("[data-repeat]").click();
+  await make(p, "Plate 2");
+  // The one that was there: nothing of it is lost, and it is said as soon as it is opened.
+  for (const [where, isNew] of ON_BOTH) {
+    const root = await edit(p, isNew, "Thin");
+    assert.match((await root.locator(".refusal").allTextContents()).join(), said, where);
+    assert.ok(await root.getByRole("button", { name: "Update the part" }).isDisabled(), where);
+    if (isNew) { await button(p, "Cancel").click(); await panel(p).waitFor({ state: "detached" }); continue; }
+    await keys(p, "Hole 1 x", "1/4", root); assert.ok(await root.getByRole("button", { name: "Update the part" }).isEnabled(), where);
+    await keys(p, "Hole 1 x", "3/16", root); assert.ok(await root.getByRole("button", { name: "Update the part" }).isDisabled(), where);
+    await asked(p, true, () => root.getByRole("button", { name: "Cancel", exact: true }).click());
+  }
+  assert.deepEqual(stepOf(await save(p), "Thin"), thin);
 });
 
 test("half done it waits through the old screen: the plate, its holes and what is typed", async (t) => {

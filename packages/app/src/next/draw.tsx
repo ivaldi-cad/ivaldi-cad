@@ -10,7 +10,7 @@ import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { sketchOnFace } from "@gerarden-cad/core/sketch-face";
 import { addLock, newSketch } from "@gerarden-cad/core/sketch-tools";
 import { sizedStep } from "../editing.ts";
-import { isWood, noRepeat, putOnFace, SAY, type Cut, type PickedOn } from "../plate.ts";
+import { changed, isWood, noRepeat, patternHeld, putOnFace, SAY, type Cut, type PickedOn } from "../plate.ts";
 import { nextSketchName, solve } from "../sketcher.tsx";
 import { solidResult } from "../solids/solids.tsx";
 import type { Ctx } from "../state.tsx";
@@ -259,8 +259,9 @@ export function lookPlate(c: Ctx, sized: DrawnPlate): void {
 }
 /** The next click on the plate being drawn is where this goes. */
 export function aimCut(c: Ctx, s: Screen, kind: Cut): void {
-  const { item, looked } = c.plateEd!, sized = sizedStep(item, c.resolveDrawing);
+  const { item, looked } = c.plateEd!, sized = sizedStep(item, c.resolveDrawing), held = patternHeld(c.plateEd!);
   if (isWood(item.stock)) return s.say(SAY.wood, true);
+  if (held) return s.say(held, true);
   c.setFacing(false); s.say(null);
   if (sized && !looked) lookPlate(c, sized);
   c.upPlate((e) => ({ ...noRepeat(e), aim: kind, on: undefined, group: undefined, looked: true }));
@@ -269,7 +270,7 @@ export function aimCut(c: Ctx, s: Screen, kind: Cut): void {
 export function putPlate(c: Ctx, f: FaceHit): void {
   const part = c.model?.parts.find((p) => p.id === f.id), on: PickedOn = { ...f, name: part?.name ?? nameOf(c, f.id), part: part && part.shape !== "item" ? part : undefined };
   c.setFacing(false);
-  c.upPlate((e) => { const sized = sizedStep(e.item, c.resolveDrawing); return sized ? putOnFace(e, on, sized) : e; });
+  c.upPlate((e) => { const sized = sizedStep(e.item, c.resolveDrawing), next = sized ? putOnFace(e, on, sized) : e; return next.item === e.item ? next : changed(next, e); });
 }
 
 /** Leaves the sketch. One with nothing in it goes; the view turns back to the corner. */

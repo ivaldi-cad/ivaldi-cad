@@ -4,7 +4,7 @@
 import { sweep, type P2, type Seg } from "./outlines.ts";
 import type { SheetPart } from "./part.ts";
 import { decimal } from "./units.ts";
-import { deg, MIN_WEB, norm, type Entity, type Loop, type Profile, type Web } from "./web.ts";
+import { deg, MIN_WEB, norm, thinnestWeb, type Entity, type Loop, type Profile, type Web } from "./web.ts";
 
 type Sheet = Pick<SheetPart, "w" | "h" | "r" | "holes" | "notches" | "outline" | "slots">;
 
@@ -135,14 +135,19 @@ function tidy(run: readonly Seg[]): Seg[] {
   return out;
 }
 
-/** Steel too thin to cut, in plain words (QA R-09): what, how thin, where on the plate from its lower left corner, and what to do. */
-export function thinText(name: string, w: Web): string {
+/** The steel in a cut that is too thin for the laser; undefined when there is none. A shop file is refused by this, and so is a plate before it is made. */
+export function tooThin(pr: Profile): Web | undefined {
+  const web = thinnestWeb(pr);
+  return web.web < MIN_WEB - 1e-9 ? web : undefined; // CAD: float noise on the limit
+}
+
+/** Steel too thin to cut, in plain words (QA R-09): what, how thin, where on the plate from its lower left corner, and what to do. none: what it means for the files, where files were asked for. */
+export function thinText(name: string, w: Web, none = " No laser files were written."): string {
   const at = w.at ? `${decimal(w.at[0])}, ${decimal(w.at[1])}` : "";
-  const none = "No laser files were written.";
-  if (w.off) return `${name}: ${w.between} at ${at} is off the plate, outside its edge, so the laser would cut it in the air. ${none} Move it onto the plate.`;
+  if (w.off) return `${name}: ${w.between} at ${at} is off the plate, outside its edge, so the laser would cut it in the air.${none} Move it onto the plate.`;
   const where = w.at ? ` ${w.point !== undefined ? "The point" : "It"} is at ${at} from the plate's lower left corner${w.point !== undefined ? ` and is ${w.point} degrees` : ""}: ${w.fix}` : "";
-  if (w.point !== undefined) return `${name}: the steel at ${w.between} narrows to 0", under the ${MIN_WEB}" the laser can cut. ${none}${where}`;
+  if (w.point !== undefined) return `${name}: the steel at ${w.between} narrows to 0", under the ${MIN_WEB}" the laser can cut.${none}${where}`;
   // A hair under the limit reads as the limit at four places ("0.0625, under the 0.0625"): said to five then.
   const thin = decimal(w.web) === decimal(MIN_WEB) ? w.web.toFixed(5) : decimal(w.web);
-  return `${name}: the steel between ${w.between} is ${thin}", under the ${MIN_WEB}" the laser can cut. ${none}${where}`;
+  return `${name}: the steel between ${w.between} is ${thin}", under the ${MIN_WEB}" the laser can cut.${none}${where}`;
 }
