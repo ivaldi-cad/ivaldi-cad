@@ -11,7 +11,7 @@
 // Seen from the right end (+X): side R is nearer, and side rail L shows the side its ledger is on.
 import { cutList, fractionWithDecimal, Refusal, toWorld, type Design, type ItemPart, type LinearPart, type Part, type SheetPart } from "@gerarden-cad/core";
 import type { Built } from "@gerarden-cad/brep";
-import { DIM, numberSpan, sides } from "./dims.ts";
+import { DIM, dimensionSize, numberSpan, sides } from "./dims.ts";
 import { VIEW_AREA, bedNotes, one, seen, type Seen, type ViewSheet } from "./beds.ts";
 import { pick, reach, toDim, type Rel } from "./cases.ts";
 import { plateSheet } from "./plates.ts";
@@ -226,7 +226,7 @@ export function platformBedSheets(design: Design, parts: Part[], notes: string[]
     sheets: [wholeSheet(built), boardSheet(built, "headboard"), boardSheet(built, "footboard"), railSheet(built), flatSheet(built, plates.map((q) => q.p))],
     notes: [
       [first, ...notes.filter((n) => !/^(Headboard|Footboard):/.test(n)),
-        even ? `Slats evenly spaced: ${fractionWithDecimal(gaps[0]!)} between two, ${fractionWithDecimal(slats[0]!.v1 - slats[1]!.v1)} from one's edge to the next one's.` : `Room between the slats, from the head: ${gaps.map(fractionWithDecimal).join(", ")}.`,
+        even ? `Slats evenly spaced: ${dimensionSize(gaps[0]!)} between two, ${fractionWithDecimal(slats[0]!.v1 - slats[1]!.v1)} from one's edge to the next one's.` : `Room between the slats, from the head: ${gaps.map(dimensionSize).join(", ")}.`,
         `Comes apart for shipping: headboard, footboard, ${rails} side rails, center spine, ${slats.length} loose slats. ${bolts ? `${bolts.qty} x ${bolts.name} join them.` : ""}`],
       ...boards,
       [`Side rail: ${say(rails)}, one left and one right. Center spine: ${say(1)}.`, ...of(/^Side rails/)],

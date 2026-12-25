@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { COMMANDS, run } from "../packages/cli/src/index.ts";
 import { markdownGuide } from "../packages/cli/src/guide.ts";
-import { commandWords } from "../packages/core/src/words/commands.ts";
+import { commandWords } from "../packages/cli/src/command-words.ts";
+import { commandEntries } from "../packages/core/src/words/commands.ts";
 import { toolWords } from "../packages/core/src/words/tools.ts";
 import { description, TOOLS } from "../packages/mcp/src/tools.ts";
 
@@ -13,6 +14,8 @@ test("the command list, help pages and connector give each tool the same words",
   assert.equal(page, markdownGuide());
   const names = Object.keys(commandWords);
   assert.deepEqual(Object.keys(COMMANDS), names);
+  assert.deepEqual(names.filter(name => name !== "price"), Object.keys(commandEntries));
+  assert.deepEqual(names.slice(names.indexOf("render"), names.indexOf("record") + 1), ["render", "price", "record"]);
   assert.deepEqual(TOOLS.map(t => t.command).sort(), names.toSorted());
   const list = await run(["help"]);
   for (const t of TOOLS) {

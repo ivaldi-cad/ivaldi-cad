@@ -1,6 +1,6 @@
-// The CLI owns the option parser and the layout. Tool descriptions come from core.
+// The CLI owns the option parser and the layout. Shared tool descriptions come from core.
 // Run node packages/cli/src/write-guide.ts after editing the words.
-import { answerWords, commandWords } from "@gerarden-cad/core/words/commands";
+import { answerWords, commandWords } from "./command-words.ts";
 
 export interface CommandInfo {
   summary: string;
