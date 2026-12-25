@@ -8,7 +8,7 @@ import { decimal } from "@gerarden-cad/core/units";
 import { angleOf, AXES, badAngle, badCount, badTop, combineWords, comes, DIAGONAL, MAX_ROW, MIRROR_AXES, mirrorFields, newTop, orNamed, partName, readAmount, readTop, rowDirections, rowFields, topBox, topOf, TOPS, topSizes, topWords, WAYS as SIDES, withMirror, withRow, withTop, type SolidStep } from "../solids/rules.ts";
 import { sizedStep } from "../editing.ts";
 import type { Ctx } from "../state.tsx";
-import { askSpot, circlesOf, drill, flat, FROM_BELOW, HOLE, into, madeOf, moveHole, nameOf, oneHole, onSketch, others, outOf, profiles, repeat, sketchOf, snap, spanOn, stop, touching, under, usersOf, type Pull } from "./draw.tsx";
+import { askSpot, circlesOf, drill, flat, FROM_BELOW, HOLE, into, madeOf, moveHole, nameOf, oneHole, onSketch, others, outOf, profiles, repeat, sketchOf, snap, spanOn, stop, thickOf, touching, under, usersOf, type Pull } from "./draw.tsx";
 import { Icon } from "./icons.tsx";
 import { At, Line, path, round, ruled, Size, tabRound } from "./marks.tsx";
 import { along, at3, farOff, onFlat, pixel, type Flat, type Lens, type P2, type P3 } from "./page.ts";
@@ -16,7 +16,7 @@ import { drag } from "./panes.tsx";
 import { sideOf } from "./pickbar.tsx";
 import type { Doing, Screen } from "./screen.ts";
 import { outlines } from "./shapes.ts";
-import { exactSize, notSize, readSize, showSize, showThick } from "./size.ts";
+import { exactSize, notSize, readSize, showSize } from "./size.ts";
 
 const STEM = 72, HEAD = 10, BESIDE = 48, OVER = 28, EDGE = 8, GRIP = 8; // CAD: pixels: how long the arrow is, how wide its head, how far right of its size the choices stand, how far past the arrow the size does, what is left clear round a card, and the grip of a turn
 const SIDE_COUNT = 4; // CAD: a card stands on one of four sides, or in a lower corner
@@ -44,21 +44,24 @@ export function toolWords(c: Ctx): { text: string; bad?: boolean } | null {
   if (step.kind === "combine") return { text: combineWords(step) };
   if (step.kind === "shell") return { text: `Hollows ${step.into}, open at the ${sideOf([0, 1, 2].map((i) => ("XYZ"[i] === step.open.axis ? (step.open.side === "max" ? 1 : -1) : 0))).toLowerCase()}, with a wall of ${exactSize(step.thickness)}.` }; // CAD: X, Y and Z
   if (step.kind === "fillet" || step.kind === "chamfer") return { text: `${step.kind === "fillet" ? "Rounds" : "Cuts off"} the four edges of ${step.into} that run along ${step.edges.straightAxis}, ${step.kind === "fillet" ? `${exactSize(step.r)} in radius` : `${exactSize(step.d)} from each side`}.` };
-  const op = step.op ?? "new", far = step.kind === "revolve" ? `turned ${degrees(step)} degrees about ${AXES.find(([v]) => v === step.axis)?.[1].toLowerCase()}` : `${showThick(step.distance)} ${op === "cut" ? "deep" : "thick"}${step.way === "both" ? ", half each way" : ""}`;
+  const op = step.op ?? "new", far = step.kind === "revolve" ? `turned ${degrees(step)} degrees about ${AXES.find(([v]) => v === step.axis)?.[1].toLowerCase()}` : `${thickOf(c, step)} ${op === "cut" ? "deep" : "thick"}${step.way === "both" ? ", half each way" : ""}`;
   return { text: op === "new" ? `A new part, ${far}.` : `${op === "join" ? "Adds to" : "Cuts"} ${step.into}, ${far}.` };
 }
 
-/** Keeps the step or lets go of it. Enter before the modeller has answered is kept until it does. */
+/** Keeps the step or lets go of it. Enter before the modeller has answered is kept until it does, and so is what was started after it (draw.tsx, leave). */
 export function useKeep(c: Ctx, s: Screen, step: Pull) {
-  const [want, setWant] = useState(false), made = madeOf(c, step);
+  const [want, setWant] = useState(false), made = madeOf(c, step), { live } = s;
   useEffect(() => {
     if (!want) return;
-    if (made.wrong) return setWant(false);
+    if (made.wrong) { if (live.keep?.next) s.say(null); live.keep = null; return setWant(false); }
     if (!made.ok) return;
+    const next = live.keep?.next;
+    live.keep = null;
     c.acceptSolid(made.next as Drawn[]);
     c.setPreview(null); c.setSelected(null); s.setDoing(null); s.say(null);
+    if (next) void Promise.resolve().then(() => next(live.c, live.s!)); // the screen is drawn with the kept step by then
   });
-  return { want, made, keep: () => setWant(true), wait: () => setWant(false), drop: () => stop(c, s) };
+  return { want, made, keep: () => { live.keep ??= {}; setWant(true); }, wait: () => { live.keep = null; setWant(false); }, drop: () => stop(c, s) };
 }
 /** What is typed in the boxes of the tool in hand, by box. */
 export function useTyped(c: Ctx) {
@@ -178,7 +181,7 @@ function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
     <svg class="over pull" aria-hidden="true"><path class="stem-case" d={path([a, top])} /><path class="stem" d={path([a, top])} /><circle cx={a[0]} cy={a[1]} r={HEAD - 2} />
       <path class="head" d={path([end(STEM + HEAD), [top[0] - u[1] * HEAD, top[1] + u[0] * HEAD], [top[0] + u[1] * HEAD, top[1] - u[0] * HEAD]], true)} /><path class="hold" d={path([a, end(STEM + HEAD)])} onPointerDown={pull} /></svg>
     <div class="floats" role="group" aria-label="Extrude">
-      <At p={size} tag={op === "cut" ? "Deep" : "Thick"} off={[a, end(STEM / 2), top]}><Size label={op === "cut" ? "Deep" : "Thick"} value={showThick(step.distance)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(notSize(text), true) : keep())} /></At>
+      <At p={size} tag={op === "cut" ? "Deep" : "Thick"} off={[a, end(STEM / 2), top]}><Size label={op === "cut" ? "Deep" : "Thick"} value={thickOf(c, step)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(notSize(text), true) : keep())} /></At>
       <Card p={size}>
         <Makes op={op} rest={rest} into={step.into} pick={pickOp} part={(into) => { wait(); c.setPreview({ ...step, into }); }} />
         <button class="tog" aria-pressed={step.way === "both"} title="Half of it goes to each side of the sketch" onClick={both}>{SIDES.find(([v]) => v === "both")![1]}</button>

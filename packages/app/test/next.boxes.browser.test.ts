@@ -4,7 +4,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import type { Locator, Page } from "playwright";
 import { SCHEMA } from "@gerarden-cad/core";
-import { done, drag, errors, find, frames, LOOKS, open, pane, person, size, tidy, use, word } from "./next.page.ts";
+import { done, drag, errors, find, frames, LOOKS, middle, open, pane, person, size, tidy, use, word } from "./next.page.ts";
 import { begin, save } from "./next.plate.ts";
 import { focused, inSight, LONG, step, stepOf } from "./next.member.ts";
 import { contrast } from "./next.contrast.ts";
@@ -387,4 +387,119 @@ for (const look of LOOKS) test(`every box of these tools at 1366 x 768 in the ${
   }
   await use(p, "combine"); await frames(p); await clear(p, "combine"); await tidy(p, "combine"); await contrast(p, "combine");
   await choose(p, "Kept", "Block"); await choose(p, "Used up", "Post"); await sees("combined");
+});
+
+// The review of piece A5: three faults, each as it was found.
+const DEEP = { sizes: [{ name: "deep", value: 2 }] };
+/** The block, as deep as a size with a name says, or a sum with one. */
+const named = (distance: string, name = "Block", x = 0) => { const [outline, pulled] = stand(name, x); return [outline!, { ...pulled!, distance }]; };
+const drawnNow = async (p: Page) => JSON.parse(await save(p)).drawn as Record<string, any>[];
+/** Every number that is drawn, or shown on a step or in a box, is one, and what is worked with is inside the window, under the bar. */
+const whole = async (p: Page, when: string) => {
+  await clear(p, when);
+  assert.deepEqual(await p.evaluate(() => {
+    const bar = document.querySelector(".bar")!.getBoundingClientRect(), out: string[] = [];
+    for (const e of document.querySelectorAll(".over *")) for (const a of e.attributes) if (/NaN|Infinity/.test(a.value)) out.push(`${e.getAttribute("class")} ${a.name}`);
+    for (const e of document.querySelectorAll(".floats .spot, .turngrip, .pull .head")) { const r = e.getBoundingClientRect(); if (!(r.left >= 0 && r.right <= innerWidth && r.top >= bar.bottom - 1 && r.bottom <= innerHeight)) out.push(`${e.getAttribute("class")} at ${r.left}, ${r.top}`); }
+    for (const e of document.querySelectorAll(".rule, .floats, .word, .pickbar")) if (/NaN/.test(e.textContent!)) out.push(e.textContent!);
+    for (const e of document.querySelectorAll<HTMLInputElement>(".floats input")) if (/NaN/.test(e.value)) out.push(e.ariaLabel!);
+    return out;
+  }), [], when);
+};
+
+/** Looks straight at a side of the piece and clicks it. */
+const face = async (p: Page, side: string) => {
+  await p.keyboard.press("Home"); await frames(p);
+  // The cube shows three sides at a time: it is turned until this one is seen.
+  const it = p.locator(`.cube [data-side="${side}"]`);
+  await p.locator(".view canvas").focus();
+  for (let i = 0; i < 60 && !await it.count(); i++) { await p.keyboard.press(side === "bottom" ? "ArrowDown" : "ArrowRight"); await frames(p); }
+  await it.press("Enter");
+  await frames(p); await find(p, "fit"); await frames(p);
+  const m = await middle(p); await p.mouse.click(m.x, m.y);
+};
+
+for (const [deep, high] of [["deep", 2], ["deep / 2", 1]] as const) test(`every side of a box as deep as "${deep}" opens where it was picked, and the front is saved as the front`, async (t) => {
+  const p = await open(await person()); t.after(() => p.context().close());
+  await begin(p, `Open ${high}`, named(deep), DEEP);
+  await p.locator('.view[data-shown="1"]').waitFor();
+  for (const side of ["Top", "Bottom", "Left", "Right", "Back", "Front"]) {
+    await face(p, side.toLowerCase());
+    await p.locator(".pickbar b", { hasText: `${side} of Block` }).waitFor();
+    await p.locator('.pickbar [data-tool="shell"]').click(); await ready(p);
+    assert.equal(await p.locator(".floats").getByLabel("Open side", { exact: true }).inputValue(), side);
+    await says(p, new RegExp(`open at the ${side.toLowerCase()}`));
+    if (side !== "Front") { await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" }); }
+  }
+  await press(p, "Keep it"); await done(p, 3);
+  const steps = await drawnNow(p);
+  assert.deepEqual(steps[2]!.open, { axis: "Y", side: "min" });
+  assert.equal(steps[1]!.distance, deep, "the name of the size stays in the file");
+});
+
+for (const colorScheme of LOOKS) test(`Extrude, Fillet, Chamfer, Shell and Combine draw a box as deep as a named size, or half of it, as it stands (${colorScheme})`, async (t) => {
+  const p = await open(await person({ colorScheme })); t.after(() => p.context().close());
+  for (const [deep, high] of [["deep", 2], ["deep / 2", 1]] as const) {
+    await begin(p, `Drawn ${high} ${colorScheme}`, [...named(deep), ...named(deep, "Second", 6)], DEEP);
+    await p.locator('.view[data-shown="2"]').waitFor(); await find(p, "fit");
+    assert.match((await step(p, "Block").textContent())!, new RegExp(`${high} thick`));
+    for (const tool of ["fillet", "chamfer", "shell"]) {
+      await use(p, tool); await still(p); await whole(p, `${tool} ${deep}`);
+      // The upright edges are as long as the box is deep: its sizes in the picture come from the same sum.
+      if (tool !== "shell") { const long = await edge(p, "Second", "X").locator(".edgeline").count(); assert.equal(long, 4); }
+      await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" });
+    }
+    await use(p, "combine"); await choose(p, "Kept", "Block"); await choose(p, "Used up", "Second"); await ready(p); await whole(p, `combine ${deep}`);
+    p.once("dialog", (d) => void d.accept());
+    await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" });
+    await step(p, "Block").click(); await p.locator(".pickbar .main", { hasText: String(high) }).waitFor(); await whole(p, "picked");
+    await step(p, "Block").dblclick(); await size(p, "Thick").waitFor(); await ready(p);
+    assert.equal(await size(p, "Thick").inputValue(), String(high)); await says(p, new RegExp(`${high} thick`)); await whole(p, `extrude ${deep}`);
+    await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" });
+    assert.ok(!await unsaved(p), "looked at only");
+    await use(p, "shell"); await press(p, "Let it go");
+  }
+});
+
+/** Holds back every answer of the modeller from here on, until it is let go. */
+const holdSolids = async (p: Page) => { let go = () => {}; const held = new Promise<void>((r) => { go = r; }); await p.route("**/api/solids", async (r) => { await held; await r.continue(); }); return go; };
+const TWO = [...BLOCK, ...POST];
+for (const [tool, label, kind, first] of [["fillet", "Radius", "fillet", TWO], ["chamfer", "Distance", "chamfer", TWO], ["shell", "Wall", "shell", TWO], ["combine", "", "combine", TWO], ["extrude", "Thick", "extrude", [...BLOCK, rect("Free", "top", [12, 0, 0], [0, 0], 2, 2)]], ["revolve", "Angle", "revolve", [...BLOCK, rect("Free", "front", [12, 0, 0], [1, 1], 2, 2)]]] as const) test(`${tool}: a Keep that waits for the modeller is finished before the next tool starts, which then works on what was made`, async (t) => {
+  const p = await opened(t, `Kept first ${tool}`, first as object[]);
+  await use(p, tool); if (tool !== "combine") await ready(p); else { await choose(p, "Kept", "Block"); await choose(p, "Used up", "Post"); }
+  const go = await holdSolids(p);
+  if (label) await size(p, label).fill(tool === "revolve" ? "90" : "3/8"); else await p.locator(".floats").getByRole("button", { name: "Cut", exact: true }).click();
+  if (label) await p.keyboard.press("Enter"); else await press(p, "Keep it");
+  await p.locator('.floats .ok[aria-busy="true"]').waitFor();
+  await use(p, "chamfer"); await frames(p);
+  await says(p, / is kept first\.$/);
+  go();
+  await p.locator(`.rule [data-step]`).nth(first.length).waitFor();
+  await p.waitForFunction(() => !document.querySelector('.floats [aria-busy="true"]'));
+  // The next tool came by itself, or says why it cannot work on what is there now.
+  await p.locator('.floats[aria-label="Chamfer"]').or(p.locator(".nx .word", { hasText: /plain box/ })).first().waitFor();
+  await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" });
+  const made = (await drawnNow(p)).slice(first.length);
+  assert.deepEqual(made.map((d) => d.kind), [kind]);
+  assert.equal(made[0]!.r ?? made[0]!.d ?? made[0]!.thickness ?? made[0]!.distance ?? made[0]!.angle ?? made[0]!.op, tool === "revolve" ? 90 : tool === "combine" ? "cut" : 0.375);
+});
+
+test("a size that was typed and not kept is not thrown away without a word: the same tool again leaves it, another tool, the timeline and the marker ask first", async (t) => {
+  const p = await opened(t, "Asked first", [...BLOCK, ...POST]), asked: string[] = [];
+  let yes = false;
+  p.on("dialog", (d) => { asked.push(d.message()); void (yes ? d.accept() : d.dismiss()); });
+  await use(p, "fillet"); await still(p); await size(p, "Radius").fill("3/8"); await ready(p);
+  await use(p, "fillet"); await frames(p);
+  assert.equal(await size(p, "Radius").inputValue(), "3/8"); assert.equal(await focused(p), "Radius"); assert.deepEqual(asked, []);
+  await use(p, "shell"); await step(p, "Post").click(); await step(p, "Post").dblclick(); await step(p, "Post").click({ button: "right" });
+  assert.ok(asked.length >= 4, asked.join());
+  for (const a of asked) assert.match(a, /^Leave without keeping it\? Fillet 1 is not in the design yet; it will be lost\.$/);
+  assert.equal(await size(p, "Radius").inputValue(), "3/8", "no: it is still there"); assert.equal(await p.locator(".menu").count(), 0);
+  yes = true;
+  await use(p, "shell"); await p.locator('.floats[aria-label="Shell"]').waitFor(); await ready(p);
+  assert.equal(await size(p, "Wall").inputValue(), "1/8");
+  const n = asked.length;
+  await use(p, "chamfer"); await p.locator('.floats[aria-label="Chamfer"]').waitFor(); assert.equal(asked.length, n, "nothing was typed, so nothing is asked");
+  await size(p, "Distance").fill("3/8"); await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" }); assert.equal(asked.length, n, "Escape is the answer itself");
+  assert.ok(!await unsaved(p));
 });

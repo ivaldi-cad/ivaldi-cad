@@ -317,15 +317,17 @@ test("shop files are made only of the file the page has open: changed since, or 
 });
 
 test("a save never writes over a saved file that was changed on the disk", async () => {
-  const save = async (from: object, w: number, first = false) => { const r = await fetch(`${base}/api/save`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from, drawn: dish(w, "Kept").drawn, first, params: {}, by: "Test", why: "Changed" }) }); return { status: r.status, ...await r.json() } as { status: number; version?: string; refusal?: string }; };
+  const save = async (from: object, w: number, first = false) => { const r = await fetch(`${base}/api/save`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from, drawn: dish(w, "Kept").drawn, first, params: {}, by: "Test", why: "Changed" }) }); return { status: r.status, ...await r.json() } as { status: number; version?: string; refusal?: string; sameVersion?: string }; };
   const { drawn: _, ...blank } = dish(24, "Kept");
   assert.equal((await save(blank, 24, true)).version, "v1");
   const file = path.join(data, keep(dish(33, "Kept"))), was = fs.readFileSync(file, "utf8");
   assert.equal((await save(dish(24, "Kept"), 26)).version, "v2", "what the page had goes on as the next version");
-  // The changed file is opened: its v1 is not the v1 of the job record.
-  assert.match((await save(dish(33, "Kept"), 35)).refusal ?? "", /^Shelf v1 is already in the job record .* as a different design, .*Nothing was written\./);
+  // The changed file is opened: its v1 is not the v1 of the job record. Both are kept, the answer says so, and what comes from it is the next free version (step L2b).
+  const other = await save(dish(33, "Kept"), 35);
+  assert.equal(other.version, "v3", other.refusal);
+  assert.match(other.sameVersion ?? "", /^The job record has 2 different designs called Shelf v1: .* All are kept\. v3 comes from /);
   assert.equal(fs.readFileSync(file, "utf8"), was);
-  assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ["Shelf v1.json", "Shelf v2.json"]);
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ["Shelf v1.json", "Shelf v2.json", "Shelf v3.json"]);
 });
 
 test("a run whose answer never reached the page can be asked for again by the page's own number, and one nobody knows says so", { timeout: 240000 }, async () => {
