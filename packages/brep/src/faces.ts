@@ -16,7 +16,7 @@
 // The last item of a sketch deleted and another drawn gets the same id again (core nextId), and so the same name.
 //
 // Only types come from the modeller, so plates and members (partFaces) can be read in a browser.
-import { cross, edgeLength, edgePoint, onSketch, placement, profileOf, requireFoldedGeometry, stock, toWorld, type DrawnSketch, type DrawnStep, type CutSheet, type Edge, type LinearPart, type Placement, type SheetPart, type Vec3 } from "@gerarden-cad/core";
+import { cross, EDGES, edgeLength, edgePoint, onSketch, placement, profileOf, requireFoldedGeometry, stock, toWorld, type DrawnSketch, type DrawnStep, type CutSheet, type Edge, type LinearPart, type Placement, type SheetPart, type Vec3 } from "@gerarden-cad/core";
 import { loopArea, pointInPolygon, segPoints, sweep, type P2, type Seg } from "@gerarden-cad/core/outlines";
 import { pieces, sectionOf, type ModelEdge, type Solid } from "@gerarden-cad/geom";
 import type { Copies, Feature, PlaneSpec, Profile, Region, Replay } from "./features.ts";
@@ -174,15 +174,15 @@ interface Side { seg: Seg; id: string; loose?: true }
 const line = (a: P2, b: P2): Seg => ({ kind: "line", a, b });
 /** A circle as two halves, which named() makes one again. */
 const circle = (x: number, y: number, r: number, id: string): Side[] => [[1, -1], [-1, 1]].map(([s, e]) => ({ id, seg: { kind: "arc", a: [x + s! * r, y], b: [x + e! * r, y], c: [x, y], ccw: true } }));
-/** A box, anticlockwise from its lower left, its corners rounded by r. Rounds that take a whole side make it one end, named as that side. */
+/** A box, anticlockwise from its lower left, its corners rounded by r. Rounds that take a whole side make it one end, named as that side; if they take all four it is one circle, a "round" (draw2d roundRect). */
 function box(x0: number, y0: number, x1: number, y1: number, r = 0): Side[] {
-  const w = x1 - x0, h = y1 - y0, noLine = [w, h, w, h].map((long) => long - 2 * r <= 1e-9); // CAD: nothing left between the rounds
+  const w = x1 - x0, h = y1 - y0, noLine = [w, h, w, h].map((long) => long - 2 * r <= 2e-6), disc = noLine.every(Boolean); // CAD: nothing left between the rounds, as roundRect reads it
   const at: P2[] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], way: P2[] = [[1, 0], [0, 1], [-1, 0], [0, -1]], words = ["bottom", "right", "top", "left"];
   const on = (p: P2, t: P2, k: number): P2 => [p[0] + k * t[0], p[1] + k * t[1]];
   return words.flatMap((id, i) => {
     const j = (i + 1) % 4, end = at[j]!, t = way[i]!, u = way[j]!, a = on(end, t, -r); // CAD: four sides
     return [...(noLine[i] ? [] : [{ id, seg: line(on(at[i]!, t, r), a) }]),
-      ...(r > 0 ? [{ id: noLine[i] ? id : noLine[j] ? words[j]! : "round", seg: { kind: "arc" as const, a, b: on(end, u, r), c: on(a, u, r), ccw: true } }] : [])];
+      ...(r > 0 ? [{ id: disc ? "round" : noLine[i] ? id : noLine[j] ? words[j]! : "round", seg: { kind: "arc" as const, a, b: on(end, u, r), c: on(a, u, r), ccw: true } }] : [])];
   });
 }
 /** Lines are numbered round the loop. An arc is a "round", known by the sides it joins, so rounding one corner renumbers nothing. */
@@ -356,26 +356,42 @@ function madeBy(f: Feature, id: Called | undefined): Bare[] {
  */
 function bentSurfaces(p: SheetPart, drawn: readonly DrawnStep[]): Made[] {
   const g: CutSheet = p.sheetMetal!.geom, { t, inside_r: R } = g.row, { x, y } = p.place, Z = cross(x, y), made: Bare[] = [];
-  const room = (v: Vec3) => toWorld(p.place, v), way = (v: Vec3) => add(room(v), p.place.o, -1);
+  const room = (v: Vec3) => toWorld(p.place, v);
   const plate = [box(0, 0, g.plate.w, g.plate.h)], up = pushed({ origin: p.place.o, x, normal: Z }, t);
   /** The holes and slots of the plate or of one lip. One that is the only one there is known for certain: of two, only a number in a list says which. */
-  const walls = (path: Path, edge?: string, who = "") => [true, false].flatMap((hole) => (g.cuts ?? []).filter((c) => c.edge === edge && !!c.hole === hole).flatMap((c, i, { length }) => {
+  const walls = (path: Path, edge?: string, who = "", unlisted = false) => [true, false].flatMap((hole) => (g.cuts ?? []).filter((c) => c.edge === edge && !!c.hole === hole).flatMap((c, i, { length }) => {
     const id = `${hole ? "hole" : "slot"}${length > 1 ? ` ${i + 1}` : ""}`;
     const loop = hole ? circle(c.x, c.y, c.r, id) : box(c.x - c.w / 2, c.y - c.h / 2, c.x + c.w / 2, c.y + c.h / 2, c.r).map((s) => ({ ...s, id: `${id} ${s.id}` })); // CAD: half its size each way
-    return sidesOf(path, [facing(loop, true)], (s) => ({ label: who + s.id, ...flag(length > 1) }));
+    return sidesOf(path, [facing(loop, true)], (s) => ({ label: who + s.id, ...flag(unlisted || length > 1) }));
   }));
-  made.push(cap("near", room([0, 0, t]), Z, up, plate), cap("far", room([0, 0, 0]), by(Z, -1), up, plate), ...sidesOf(up, plate, (s) => ({ label: s.id })), ...walls(up));
+  made.push(cap("near", room([0, 0, t]), Z, up, plate), cap("far", room([0, 0, 0]), by(Z, -1), up, plate));
   /** Lines through the plate, the material on their left, from places along an edge and out from it. */
   const cutAlong = (edge: Edge, ids: string[], pts: P2[], loose: boolean) => made.push(...sidesOf(up, [ids.map((id, i) => ({ id, seg: line([...edgePoint(g.plate, edge, ...pts[i]!)], [...edgePoint(g.plate, edge, ...pts[i + 1]!)]) }))], (s) => ({ label: s.id, ...flag(loose) })));
-  g.notches?.forEach((n) => {
-    // Two in one edge are only told by their number, like holes.
-    const same = g.notches!.filter((m) => m.edge === n.edge), id = `${n.edge} notch${same.length > 1 ? ` ${same.indexOf(n) + 1}` : ""}`;
-    const from = (n.edge === "top" || n.edge === "left" ? edgeLength(g.plate, n.edge) - n.at : n.at) - n.w / 2, to = from + n.w; // CAD: half its width
-    cutAlong(n.edge, [`${id} start`, `${id} floor`, `${id} finish`], [[from, 0], [from, -n.depth], [to, -n.depth], [to, 0]], same.length > 1);
+  // Edge by edge, so the order of the steps in the design changes no name.
+  const lips = EDGES.flatMap((edge) => g.flanges.filter((f) => f.flange.edge === edge)).map((f) => {
+    const { edge } = f.flange, step = drawn.find((d) => d.kind === "flange" && !d.off && d.plate === p.where && d.edge === edge);
+    return { f, step, who: `${step ? plainStep(step.name) : `${edge} lip`} > ` };
   });
-  for (const f of g.flanges) {
-    const { edge, angle } = f.flange, rise = f.flange.way === "up" ? 1 : -1, step = drawn.find((d) => d.kind === "flange" && !d.off && d.plate === p.where && d.edge === edge);
-    const who = `${step ? plainStep(step.name) : `${edge} lip`} > `, word = (s: Side) => ({ label: who + s.id, ...flag(!step) });
+  for (const edge of EDGES) {
+    const long = edgeLength(g.plate, edge), lip = lips.find((l) => l.f.flange.edge === edge), notches = (g.notches ?? []).filter((n) => n.edge === edge);
+    /** Where the edge is broken, from its start to its end, and what the walls there are called. */
+    const cuts = lip ? [{ from: lip.f.flange.from ? lip.f.a - t : 0, to: lip.f.flange.to ? lip.f.b + t : long, start: `${lip.who}start relief side`, finish: `${lip.who}finish relief side`, loose: !lip.step }]
+      : notches.map((n, i) => {
+        // Two in one edge are only told by their number, like holes.
+        const id = `${edge} notch${notches.length > 1 ? ` ${i + 1}` : ""}`, loose = notches.length > 1;
+        const from = (edge === "top" || edge === "left" ? long - n.at : n.at) - n.w / 2, to = from + n.w; // CAD: half its width
+        cutAlong(edge, [`${id} start`, `${id} floor`, `${id} finish`], [[from, 0], [from, -n.depth], [to, -n.depth], [to, 0]], loose);
+        return { from, to, start: `${id} start`, finish: `${id} finish`, loose };
+      }).sort((m, n) => m.from - n.from);
+    // What is left of a broken edge is told by what broke it, even if it is all that is left: not by its neighbour, which may come and go.
+    if (!cuts.length) cutAlong(edge, [edge], [[0, 0], [long, 0]], false);
+    cuts.forEach((c, i) => { const from = cuts[i - 1]?.to ?? 0; if (c.from - from > SAME) cutAlong(edge, [`${edge} beside ${c.start}`], [[from, 0], [c.from, 0]], c.loose); });
+    const last = cuts.at(-1);
+    if (last && long - last.to > SAME) cutAlong(edge, [`${edge} beside ${last.finish}`], [[last.to, 0], [long, 0]], last.loose);
+  }
+  made.push(...walls(up));
+  for (const { f, step, who } of lips) {
+    const { edge, angle } = f.flange, rise = f.flange.way === "up" ? 1 : -1, word = (s: Side) => ({ label: who + s.id, ...flag(!step) });
     // The cross-section: how far out from the plate's edge, then Z. The lip is measured from where the two outside faces would cross.
     const A = angle * Math.PI / 180, dir: P2 = [Math.cos(A), rise * Math.sin(A)], long = f.flange.height - f.setback; // CAD: degrees
     const c: P2 = [-f.setback, rise > 0 ? t + R : -R], at = (r: number, a: number): P2 => [c[0] + r * Math.sin(a), c[1] - rise * r * Math.cos(a)], on = (q: P2, k: number): P2 => [q[0] + k * dir[0], q[1] + k * dir[1]];
@@ -385,15 +401,18 @@ function bentSurfaces(p: SheetPart, drawn: readonly DrawnStep[]): Made[] {
       { id: "near", seg: line(on(n1, long), n1) }, { id: "bend near", seg: { kind: "arc", a: n1, b: n0, c, ccw: rise < 0 } }, { id: "root", seg: line(n0, f0) }], false);
     const spot = (s: number, n: number, z = 0): Vec3 => room([...edgePoint(g.plate, edge, s, n), z]), along = add(spot(1, 0), spot(0, 0), -1), out = add(spot(0, 1), spot(0, 0), -1);
     const run = pushed({ origin: spot(f.b, 0), x: out, normal: by(along, -1) }, f.b - f.a);
-    const ends = [cap(`${who}start`, spot(f.a, 0), by(along, -1), run, [section]), cap(`${who}finish`, spot(f.b, 0), along, run, [section])];
-    made.push(...sidesOf(run, [[...section].sort((a, b) => (a.id < b.id ? -1 : 1))], word), ...ends.map((m) => ({ ...m, ...flag(!step) }))); // in one order, up or down
+    // Beside a corner relief the fold can put a second end a few millionths of an inch past this one (sheet-step), which is no end of the lip.
+    const end = (word: string, at: Vec3, normal: Vec3): Bare => { const c = cap(who + word, at, normal, run, [section]); return { ...c, ...flag(!step), off: (q) => (Math.abs(c.off(q)) < 5e-7 ? 0 : Infinity) }; }; // CAD: inches, under the least the fold adds, 1e-6
+    // The root is inside the steel, where the bend runs on into the plate. The rest goes in one order, up or down.
+    const skin = section.filter((s) => s.id !== "root").sort((a, b) => (a.id < b.id ? -1 : 1));
+    made.push(...sidesOf(run, [skin], word), end("start", spot(f.a, 0), by(along, -1)), end("finish", spot(f.b, 0), along));
     // A stopped end has a slot beside it, as wide as the steel is thick and that much deeper than the bend. The lip's side runs on down it.
     const { a, b, setback } = f, deep = -setback - t;
     if (f.flange.from) cutAlong(edge, ["start relief side", "start relief floor", "start"].map((id) => who + id), [[a - t, 0], [a - t, deep], [a, deep], [a, -setback]], !step);
     if (f.flange.to) cutAlong(edge, ["finish", "finish relief floor", "finish relief side"].map((id) => who + id), [[b, -setback], [b, deep], [b + t, deep], [b + t, 0]], !step);
     // A lip's holes are placed along the plate's edge and up its outside leg, and go in from the near face.
     const foot = on(n1, -f.setback), leg = add(by(out, dir[0]), Z, dir[1]);
-    made.push(...walls(pushed({ origin: spot(0, foot[0], foot[1]), x: along, normal: cross(along, leg) }, t), edge, who));
+    made.push(...walls(pushed({ origin: spot(0, foot[0], foot[1]), x: along, normal: cross(along, leg) }, t), edge, who, !step));
   }
   return made.map((m, order) => ({ ...m, order }));
 }

@@ -6,8 +6,8 @@ import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { checkDrawn, drawnParts, placement, sheetGeom, type CutSheet, type SheetPart, type Vec3 } from "@gerarden-cad/core";
 import { foldedSolid, initKernel } from "../src/index.ts";
-import { facesOf, type Skin } from "../src/faces.ts";
-import { flat, names, near, pick, round } from "./skin.ts";
+import { facesOf, partFaces, type Skin } from "../src/faces.ts";
+import { flat, middle, names, near, pick, round } from "./skin.ts";
 
 before(() => initKernel());
 
@@ -149,8 +149,8 @@ test("a notch in a free edge: its floor and two walls, told by the edge they are
   flat(s, "top notch floor", [0, 1, 0], 5.5);
   flat(s, "top notch start", [-1, 0, 0], -7.5);
   flat(s, "top notch finish", [1, 0, 0], 6.5);
-  for (const side of ["left", "right"]) flat(s, `top beside ${side}`, [0, 1, 0], 6);
-  near(pick(s.corners, "near + top beside right + top notch start").at, [7.5, 6, T], "the notch's right corner");
+  for (const side of ["start", "finish"]) flat(s, `top beside top notch ${side}`, [0, 1, 0], 6);
+  near(pick(s.corners, "near + top notch start + top beside top notch start").at, [7.5, 6, T], "the notch's right corner");
   const moved = bent(list({ at: 4, w: 2, depth: 0.75 }));
   for (const k of ["faces", "edges", "corners"] as const) assert.deepEqual(names(moved[k]), names(s[k]));
   flat(moved, "top notch start", [-1, 0, 0], -5);
@@ -171,7 +171,7 @@ test("a lip stopped short: its own two sides, the slots that free it, and what i
   flat(s, "Lip > start relief floor", [0, -1, 0], -0.3588);
   flat(s, "Lip > finish relief side", [-1, 0, 0], -11.1196);
   flat(s, "Lip > finish relief floor", [0, -1, 0], -0.3588);
-  for (const side of ["left", "right"]) flat(s, `bottom beside ${side}`, [0, -1, 0], 0);
+  for (const side of ["start", "finish"]) flat(s, `bottom beside Lip > ${side} relief side`, [0, -1, 0], 0);
   flat(s, "left", [-1, 0, 0], 0);
   assert.equal(s.faces.length, 5 + 2 + 6 + 5 + 1); // near, far, left, right, top; 2 of the front; the slots and sides; the lip's 5; the hole
   // Stopped a slot's width short, the slot takes the plate's corner with it.
@@ -188,14 +188,14 @@ test("two holes in one lip are only told by their number in the list, so they ar
   assert.equal(pick(two.faces, "Lip > slot left").loose, undefined, "nor is the lip's only slot");
   const cut = { edge: "top", w: 1, depth: 0.5 };
   const notched = bent([plate({ notches: [{ ...cut, at: 3 }, { ...cut, at: 9 }, { ...cut, edge: "right", at: 3 }] }), lip()]);
-  const known = notched.faces.filter((f) => f.name.includes("notch") && !f.loose && !f.name.startsWith("top beside") && !f.name.startsWith("right beside"));
-  assert.deepEqual(names(known), ["right notch finish", "right notch floor", "right notch start"]);
+  const known = notched.faces.filter((f) => f.name.includes("notch") && !f.loose);
+  assert.deepEqual(names(known), ["right beside right notch finish", "right beside right notch start", "right notch finish", "right notch floor", "right notch start"]);
 });
 
 test("a lip the design's list does not have is loose: nothing says which step made it", () => {
   const drawn = checkDrawn([plate(), lip(), lip({ name: "Other", edge: "top", from: 3, to: 1 })]), [part] = drawnParts(drawn, 1) as SheetPart[];
   const s = facesOf({ steps: [], body: foldedSolid(part!.sheetMetal!.geom, true), bent: part! }, drawn.slice(0, 2));
-  assert.deepEqual(s.faces.filter((f) => f.loose).map((f) => f.name).sort(), [...LIP, ...["start", "finish"].flatMap((x) => [x, `${x} relief floor`, `${x} relief side`])].map((x) => `top lip > ${x}`).sort());
+  assert.deepEqual(s.faces.filter((f) => f.loose).map((f) => f.name).sort(), [...[...LIP, ...["start", "finish"].flatMap((x) => [x, `${x} relief floor`, `${x} relief side`])].map((x) => `top lip > ${x}`), "top beside top lip > finish relief side", "top beside top lip > start relief side"].sort());
 });
 
 /** Every sure name the two share is on the same surface in both, and a corner in the same place. */
@@ -297,4 +297,156 @@ test("a lip on the same edge of another plate, or one switched off, does not len
   const part = drawnParts(drawn, 1).find((p) => p.where === "Base") as SheetPart;
   const s = facesOf({ steps: [], body: foldedSolid(part.sheetMetal!.geom), bent: part }, drawn);
   assert.deepEqual(sure(s), [...LIP.map((x) => `Lip > ${x}`), "far", "left", "near", "right", "top"].sort());
+});
+
+// ---- the review's cases
+
+const RIGHT = lip({ name: "Right", edge: "right" }), LEFT = lip({ name: "Left", edge: "left" }), STOP = 0.3588; // the least stop beside a full lip: its bend, 0.2392, and a slot, 0.1196
+const only = (s: Skin, k: "faces" | "edges" | "corners") => names(s[k].filter((x) => !x.loose));
+/** Both have the same sure names, and they are the same things. */
+function alike(a: Skin, b: Skin, what: string): void {
+  for (const k of ["faces", "edges", "corners"] as const) assert.deepEqual(only(b, k), only(a, k), `${what}: ${k}`);
+  agree(a, b, what);
+}
+
+test("a lip stopped at the least distance beside a full one: the slot's wall is its own, though it is level with where the other bend starts", () => {
+  for (const list of [[LEFT, lip({ from: STOP, to: 1 })], [lip({ from: STOP, to: 1 }), LEFT]]) {
+    const s = bent([plate(), ...list]);
+    assert.deepEqual(loose(s), []);
+    flat(s, "Lip > start relief side", [1, 0, 0], 0.2392);
+  }
+});
+
+const meeting = (angle: number, way = "down") => bent([plate({ h: 12 }), lip({ name: "Front", angle }), { ...RIGHT, angle, way }]);
+/** Two lips that meet: the plate's two faces and its two free sides, and seven faces each but for the ends that run to a free side. */
+const MEET = ["near", "far", "top", "left", "Front > finish", "Right > start", ...["Front", "Right"].flatMap((w) => LIP.map((x) => `${w} > ${x}`))].sort();
+for (const angle of [2, 60, 90, 103, 103.11, 105, 110, 120, 135]) test(`two lips that meet, one up and one down at ${angle}: what the corner relief leaves is loose, all else is named`, () => {
+  const s = meeting(angle);
+  assert.deepEqual(only(s, "faces"), MEET);
+  assert.ok(s.faces.some((f) => f.loose), "the relief is there");
+  // An edge or a corner that touches a loose face is loose, and there are some.
+  const known = new Set(only(s, "faces"));
+  for (const k of ["edges", "corners"] as const) {
+    const touch = (s[k] as { name: string; loose?: true; faces: string[] }[]).filter((x) => x.faces.some((f) => !known.has(f)));
+    assert.ok(touch.length > 3 && touch.every((x) => x.loose), `${k} by the relief`);
+  }
+  assert.ok(!pick(s.edges, "Front > far + Front > tip").loose, "an edge away from it is not");
+});
+
+test("where a corner relief sticks out by a few millionths of an inch, a lip's end keeps its name", () => {
+  for (const [s, near1, what] of [[meeting(1, "up"), meeting(2, "up"), "1 degree"], [meeting(103.115), meeting(103.11), "103.115 degrees"]] as const) {
+    assert.deepEqual(only(s, "faces"), MEET, what);
+    assert.deepEqual(only(near1, "faces"), MEET, what);
+    for (const [name, way] of [["Front > finish", [1, 0, 0]], ["Right > start", [0, -1, 0]]] as const) { const f = pick(s.faces, name); assert.ok(f.kind === "flat"); near(f.normal, way, `${what}: ${name}`); }
+  }
+});
+
+test("the order of the lips in the design changes no sure name", () => {
+  for (const [what, a, b] of [
+    ["a stopped lip beside a full one", LEFT, lip({ from: 3, to: 1 })],
+    ["two stopped lips", lip({ name: "Left", edge: "left", to: T }), lip({ from: 1.5, to: 1 })],
+    ["two that meet", RIGHT, lip()],
+  ] as const) {
+    const one = bent([plate({ h: 8 }), a, b]), other = bent([plate({ h: 8 }), b, a]);
+    alike(one, other, what);
+  }
+});
+
+test("what is left of a plate's edge is told by the stop or the notch that broke it, so a lip beside it that comes and goes changes nothing", () => {
+  const stopped = lip({ from: 3, to: 1 }), was = bent([plate(), stopped]);
+  const pieces = ["bottom beside Lip > finish relief side", "bottom beside Lip > start relief side"];
+  for (const s of [was, bent([plate(), stopped, LEFT]), bent([plate(), stopped, RIGHT]), bent([plate(), stopped, lip({ name: "Left", edge: "left", from: 1, to: 1 })])]) {
+    assert.deepEqual(only(s, "faces").filter((n) => n.startsWith("bottom")), pieces);
+    agree(was, s, "a lip beside it");
+  }
+  // With one piece left it still says which: the left one never has the name of the right one.
+  assert.deepEqual(names(bent([plate(), lip({ from: 3 })]).faces).filter((n) => n.startsWith("bottom")), [pieces[1]]);
+  assert.deepEqual(names(bent([plate(), lip({ to: 3 })]).faces).filter((n) => n.startsWith("bottom")), [pieces[0]]);
+  // The same for a notch, in the middle or out to a corner.
+  const cut = (at: number, more: More[] = []) => names(bent([plate({ notches: [{ edge: "top", at, w: 1, depth: 0.5 }] }), lip(), ...more]).faces).filter((n) => n.startsWith("top beside"));
+  for (const more of [[], [LEFT], [RIGHT]]) assert.deepEqual(cut(7, more), ["top beside top notch finish", "top beside top notch start"]);
+  assert.deepEqual(cut(0.5), ["top beside top notch start"]); // out to the left corner: the right piece is left
+  assert.deepEqual(cut(11.5), ["top beside top notch finish"]);
+});
+
+test("a stopped lip on another edge, put in and taken out again: the first lip and its slots keep every sure name", () => {
+  const first = lip({ from: 3, to: 1, holes: [HOLE] }), was = bent([plate(), first]);
+  for (const [edge, side] of [["left", "left"], ["top", "top"], ["right", "right"]] as const) {
+    const more = bent([plate(), lip({ name: "New", edge, from: 1, to: 1 }), first]), gone = only(was, "faces").filter((n) => !only(more, "faces").includes(n));
+    assert.deepEqual(gone, [side], `only the edge it bends (${edge}) is not whole any more`);
+    agree(was, more, edge);
+  }
+});
+
+test("the only hole or slot in a lip the design's list does not have is as loose as the lip", () => {
+  const drawn = checkDrawn([plate(), lip(), lip({ name: "Other", edge: "top", holes: [HOLE], slots: [{ x: 3, y: 1, w: 1, h: 0.5, r: 0.25 }] })]), [part] = drawnParts(drawn, 1) as SheetPart[];
+  const s = facesOf({ steps: [], body: foldedSolid(part!.sheetMetal!.geom, true), bent: part! }, drawn.slice(0, 2)), cut = s.faces.filter((f) => /hole|slot/.test(f.name));
+  assert.deepEqual(names(cut), ["hole", "slot bottom", "slot left", "slot right", "slot top"].map((x) => `top lip > ${x}`));
+  assert.ok(cut.every((f) => f.loose));
+});
+
+test("a slot as wide as it is high with full round corners is one round wall with one name", () => {
+  const disc = { w: 0.5, h: 0.5, r: 0.25 }, list = [plate({ slots: [{ x: 4, y: 4, ...disc }] }), lip({ slots: [{ x: 6, y: 1, ...disc }] })], s = bent(list);
+  assert.deepEqual(loose(s), []);
+  near(round(s, "slot round").centre, [4, 4, T / 2], "in the plate");
+  near(round(s, "Lip > slot round").centre, [6, T / 2, 1], "in the lip");
+  // The same in a flat plate, where a slot goes by its number.
+  const one = partFaces(drawnParts(checkDrawn([list[0]!]), 1)[0] as SheetPart);
+  assert.deepEqual(names(one.faces.filter((f) => f.name.startsWith("slot"))), ["slot 1 round"]);
+  assert.equal(pick(one.faces, "slot 1 round").loose, true);
+});
+
+test("a slot with small round corners has four walls and four rounds, each told by the two walls it joins", () => {
+  const s = bent([plate(), lip({ slots: [{ x: 3, y: 1, w: 1, h: 0.5, r: 0.125 }] })]);
+  assert.deepEqual(loose(s), []);
+  assert.equal(s.faces.length, 10 + 8);
+  near(round(s, "Lip > slot round beside Lip > slot top and Lip > slot right").centre, [3.375, T / 2, 1.125], "its upper right round");
+  near(round(s, "Lip > slot round beside Lip > slot left and Lip > slot bottom").centre, [2.625, T / 2, 0.875], "its lower left round");
+});
+
+test("two slots in one place are loose; one hole to two and back never lends a sure name to the wrong one", () => {
+  const slot = { x: 3, y: 1, w: 1, h: 0.5, r: 0.25 }, s = bent([plate({ slots: [slot, { ...slot, x: 9 }].map((q) => ({ ...q, y: 3 })) }), lip({ slots: [slot, { ...slot, x: 9 }] })]);
+  assert.equal(s.faces.filter((f) => f.name.includes("slot") && f.loose).length, 4 * 4);
+  assert.ok(!only(s, "faces").some((n) => n.includes("slot")));
+  const other = { ...HOLE, x: 9 }, with1 = (...holes: More[]) => bent([plate(), lip({ holes })]);
+  assert.deepEqual([with1(HOLE), with1(HOLE, other), with1(HOLE)].map((x) => only(x, "faces").filter((n) => n.includes("hole"))), [["Lip > hole"], [], ["Lip > hole"]]);
+});
+
+for (const angle of [1, 105, 120, 135]) test(`one lip at ${angle} degrees has the names it has at 90, its tip where it is worked out to be`, () => {
+  const was = bent([plate(), lip({ holes: [HOLE] })]), a = angle * Math.PI / 180;
+  for (const way of ["up", "down"] as const) {
+    const s = bent([plate(), lip({ angle, way, holes: [HOLE] })]), up = way === "up" ? 1 : -1;
+    assert.deepEqual(loose(s), []);
+    for (const k of ["faces", "edges", "corners"] as const) assert.deepEqual(names(s[k]), names(was[k]));
+    // 2 along the lip from where the outside faces cross, which is at Y 0 and Z 0, or Z 0.1196 for one that goes down.
+    flat(s, "Lip > tip", [0, -Math.cos(a), up * Math.sin(a)], 2 + (up < 0 ? -Math.sin(a) * T : 0));
+    // Up, the near face is inside the bend; down, it is outside.
+    assert.deepEqual([round(s, "Lip > bend near").hollow, round(s, "Lip > bend far").hollow], [up > 0, up < 0], way);
+  }
+});
+
+test("a round edge of a turned and a leaning bent plate: its centre, its axis and which way it runs", () => {
+  // The bend's inside edge at the left end. In the plate it is a quarter round 0, 0.2392, 0.2392 of radius 0.1196, and its
+  // middle is towards Y 0, Z 0. Not its middle but the three quarters' would be on the other side of the centre.
+  const list = [plate(), lip({ holes: [HOLE] })], half = 0.2392 - 0.1196 * Math.SQRT1_2;
+  const places: [Skin, (x: number, y: number, z: number) => Vec3][] = [
+    [bent(list), (x, y, z) => [x, y, z]],
+    [bent([plate({ plane: "front", at: [10, 20, 5] }), list[1]!]), (x, y, z) => [10 + x, 20 + T - z, 5 + y]],
+    [bent(list, (p) => ({ ...p, place: placement([10, 20, 5], [0.6, 0, 0.8], [0, 1, 0]) })), (x, y, z) => [10 + 0.6 * x - 0.8 * z, 20 + y, 5 + 0.8 * x + 0.6 * z]],
+  ];
+  for (const [s, at] of places) {
+    const o = at(0, 0, 0), dir = (v: Vec3) => v.map((c, k) => c - o[k]!), e = pick(s.edges, "left + Lip > bend near"), rim = pick(s.edges, "Lip > near + Lip > hole");
+    near(e.round!.centre, at(0, 0.2392, 0.2392), "the bend's centre");
+    near(middle(e), at(0, half, half), "the bend's middle");
+    near(e.round!.axis.map(Math.abs), dir(at(1, 0, 0)).map(Math.abs), "the bend's axis");
+    near(rim.round!.centre, at(6, T, 1), "the hole's centre inside");
+    near(rim.round!.axis.map(Math.abs), dir(at(0, 1, 0)).map(Math.abs), "the hole's axis");
+  }
+});
+
+test("a lip moved to another edge takes its names with it, and the edge it leaves is whole again", () => {
+  const s = bent([plate(), lip({ edge: "right", holes: [{ ...HOLE, x: 3 }] })]);
+  assert.deepEqual(names(s.faces), [...LIP.map((x) => `Lip > ${x}`), "Lip > hole", "bottom", "far", "left", "near", "top"].sort());
+  flat(s, "Lip > far", [1, 0, 0], 12);
+  near(round(s, "Lip > hole").centre, [12 - T / 2, 3, 1], "its hole, 3 up the right edge");
 });
