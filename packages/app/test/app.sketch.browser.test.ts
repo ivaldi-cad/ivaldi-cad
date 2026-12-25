@@ -303,6 +303,12 @@ test("a walnut panel: wood offered with the steel, the grain asked before it is 
   await p.getByLabel("Grain").selectOption("lengthwise");
   assert.equal(await p.locator(".sketch .refusal").count(), 0);
   assert.match((await p.locator("[data-grain]").textContent())!, /grain lengthwise/);
+  // A side past 1000 in is refused as it is typed, on wood too (step 2.46g, E40).
+  await type(p, "Width", "100000");
+  await p.locator(".sketch .refusal").getByText(/at 100000 x 12 it is too big; each side must be at most 1000 in/).waitFor();
+  assert.ok(await p.getByRole("button", { name: "Make it a part" }).isDisabled());
+  await type(p, "Width", "24");
+  assert.equal(await p.locator(".sketch .refusal").count(), 0);
   // A hole is refused on wood for now: the wood shop cuts it.
   await p.getByRole("button", { name: "Add a hole" }).click();
   await p.locator(".sketch .refusal").getByText(/a wood panel is drawn as a plain rectangle for now/).waitFor();
