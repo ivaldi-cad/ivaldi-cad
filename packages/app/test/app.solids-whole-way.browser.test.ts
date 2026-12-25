@@ -99,9 +99,7 @@ test("a 4 x 4 plate and a 6 x 4 sketch pushed out 1 in, from nothing to the shop
   await lock(p, "Sketch 1", "size", "l2", "4");
   await card(p, "Sketch 1").getByText("Fully sized").waitFor();
   await p.locator("[data-extrude]").click();
-  const dialog = p.getByRole("dialog", { name: "Extrude" });
-  assert.equal(await dialog.getByLabel("Operation").inputValue(), "new"); // a new part
-  await dialog.getByLabel("Distance").fill("1");
+  await p.getByLabel("Distance").fill("1"); // a new part, the one choice while there is no solid
   await p.locator("[data-modelled]").filter({ hasText: `Extrude 1: 24.00 cu in, ${lb(BLOCK_LB)} steel` }).waitFor();
   await p.locator("[data-solid-ok]").click();
 
