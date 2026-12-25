@@ -454,9 +454,11 @@ export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: s
   owners.delete(path.basename(file));
   fs.appendFileSync(file, guard + line + "\n", { encoding: "utf8", flag: "a" });
   if (held) {
-    if (!held.has(file) || backup) held.set(file, backup || false);
+    for (const part of backup ? journalFiles(e.job, dir) : [file]) {
+      if (!held.has(part) || backup) held.set(part, backup || false);
+    }
   } else if (backup) {
-    const r = backupFile(file, backup);
+    const r = backupJob(e.job, dir, backup);
     if (!r.ok) console.warn(`The entry is kept on this PC, but the Drive backup missed: ${r.message} Run "node tools/record.ts backup" once the Drive is back.`);
   }
   return entry;
@@ -729,7 +731,7 @@ export function recordDesign(input: unknown, who: Who, dir = dataDir(), from?: D
   return { entry: record(designRecord(design, who, h, from, lastData), dir), recorded: true };
 }
 
-function designRecord(design: Design, who: Who, sha256: string, from?: Design, last?: { design: Design }): Omit<Entry, "at" | "prev"> {
+export function designRecord(design: Design, who: Who, sha256: string, from?: Design, last?: { design: Design }): Omit<Entry, "at" | "prev"> {
   const data: Record<string, unknown> = { sha256, design };
   if (from) {
     data.from = { version: from.version, sha256: hashOf(from) };
@@ -739,13 +741,13 @@ function designRecord(design: Design, who: Who, sha256: string, from?: Design, l
 }
 
 /** Validate the deterministic journal payloads before a versioned override removal writes. */
-export function preflightVersionRecords(old: Design, next: Design, who: Who, sourceWho: Who): Omit<Entry, "at" | "prev"> {
+export function preflightVersionRecords(old: Design, next: Design, who: Who, sourceWho: Who, dir = dataDir()): Omit<Entry, "at" | "prev"> {
   const validate = (entry: Omit<Entry, "at" | "prev">) => {
     validateRecord(entry);
     recordLine(entry, "", "");
   };
   const oldHash = hashOf(old);
-  const recorded = versions(jobName(old), old.item).map((entry) => entry.data as { sha256: string; design: Design });
+  const recorded = versions(jobName(old), old.item, dir).map((entry) => entry.data as { sha256: string; design: Design });
   if (!recorded.some((data) => data.sha256 === oldHash)) {
     validate(designRecord(old, sourceWho, oldHash, undefined, recorded.at(-1)));
   }
