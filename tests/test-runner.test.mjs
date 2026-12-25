@@ -153,22 +153,28 @@ test("the 6 CI jobs together run every test file once, and none takes much longe
   const real = testFiles().map((f) => f.replaceAll("\\", "/")), quiet = (f) => isQuiet(f, read(f)), cost = (f) => weights[f] ?? 3, sum = (l) => l.reduce((a, f) => a + cost(f), 0);
   const beside = Array.from({ length: 6 }, (_, i) => shardFiles(real, i + 1, 6, weights, 5, quiet));
   assert.deepEqual(beside.flat().sort(), [...real].sort(), "every file lands in exactly one job, quiet ones too");
-  const took = beside.map((j) => { const q = j.filter(quiet); return sum(j.filter((f) => !quiet(f))) + Math.max(0, ...q.map(cost), sum(q) / QUIET_GAIN); });
+  const took = beside.map((j) => { const q = j.filter(quiet), longest = Math.max(0, ...q.map(cost)); return sum(j.filter((f) => !quiet(f))) + longest + (sum(q) - longest) / QUIET_GAIN; });
   assert.ok(Math.max(...took) - Math.min(...took) < 60, `jobs are balanced: ${took.map(Math.round).join(", ")}`);
+  // The heaviest quiet file goes beside little, or it nears the limit of a file; and no job gets two of the heaviest.
+  const at = (f) => beside.find((j) => j.includes(f)), heaviest = real.filter(quiet).sort((a, b) => cost(b) - cost(a)).slice(0, 3);
+  assert.ok(sum(at(heaviest[0]).filter(quiet)) < 1.2 * cost(heaviest[0]), `${heaviest[0]} has little beside it: ${at(heaviest[0]).filter(quiet).length} quiet files`);
+  assert.equal(new Set(heaviest.map(at)).size, 3, `the heaviest quiet files each go to a job of their own: ${heaviest.join(", ")}`);
   const mean = load.reduce((a, b) => a + b, 0) / 6;
   assert.ok(Math.max(...load) <= Math.max(...Object.values(weights) , mean) * 1.15 + 60, `jobs are balanced: ${load.join(", ")}`);
-  assert.match(runner, /shardFiles\(files, shard\[0\], shard\[1\], weights, /, "tools/test.mjs deals files out by weight");
+  assert.match(runner, /shardFiles\(files, shard\[0\], shard\[1\], weights, undefined, QUIET > CONCURRENCY \? \(f\) => isQuiet\(f, read\(f\)\) : undefined\)/, "tools/test.mjs deals files out by weight, and knows which go side by side");
 });
 
 test("only a file that names no page, clock, timer or time limit goes beside others, and doubt keeps it alone", () => {
   const ok = 'import { test } from "node:test";\ntest("a", () => {});\n';
   assert.equal(isQuiet("tests/a.test.mjs", ok), true);
-  for (const word of ['import { chromium } from "playwright"', "Date.now()", "performance.now()", "process.hrtime()", "setTimeout(f, 1)", "setInterval(f, 1)", "{ timeout: 5000 }", "// draws in a browser", "// a time limit of 5 s", 'from "node:timers/promises"', "await delay(5)", "renderCover(d)", "// Blender"]) assert.equal(isQuiet("tests/a.test.mjs", `${ok}${word}\n`), false, word);
+  for (const word of ['import { chromium } from "playwright"', "Date.now()", "performance.now()", "process.hrtime()", "setTimeout(f, 1)", "setInterval(f, 1)", "{ timeout: 5000 }", "// draws in a browser", "// a time limit of 5 s", 'from "node:timers/promises"', "await delay(5)", "renderCover(d)", "// Blender", "await openStep(bytes, name)", "await readAll(steps)", 'import { stepText } from "../../brep/test/outside-files.ts"', '"ISO-10303-21;"']) assert.equal(isQuiet("tests/a.test.mjs", `${ok}${word}\n`), false, word);
   assert.equal(isQuiet("packages/app/test/a.browser.test.ts", ok), false);
   const runs = runsOf(testFiles(), read), quiet = runs.filter((r) => r.quiet).flatMap((r) => r.files);
   assert.equal(runs.filter((r) => r.quiet).length, 1);
   assert.deepEqual(quiet.filter((f) => /\.browser\.|packages\/render\//.test(f)), []);
   for (const f of ["packages/mcp/test/progress.test.ts", "tests/speed-limits.test.ts", "tests/modelled-part-speed.test.ts", "packages/server/test/modeller.test.ts"]) assert.ok(!quiet.includes(path.normalize(f)), `${f} holds a time limit`);
+  // The program gives up on a STEP file after 10 s, and these open one: by the command, through the connector and in a whole design.
+  for (const f of ["packages/cli/test/open-commands.test.ts", "packages/mcp/test/open-commands.test.ts", "packages/server/test/bought-parts.test.ts"]) assert.ok(!quiet.includes(path.normalize(f)), `${f} opens a STEP file`);
   // One that draws a page with no word of it finds no browser there, and the path it fails on says what to do.
   assert.match(runner, /run\.quiet && \{ PLAYWRIGHT_BROWSERS_PATH: NO_PAGE \}/);
   const r = spawnSync(process.execPath, ["-e", "require('playwright').chromium.launch().then(() => process.exit(3), (e) => { console.log(e.message); })"], { cwd: ROOT, env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: NO_PAGE }, encoding: "utf8" });

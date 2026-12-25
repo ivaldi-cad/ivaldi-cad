@@ -17,12 +17,12 @@ test("documents only is docs, draft or not; one other file makes it code", () =>
   const docs = ["PLAN.md", "docs/steps/2.1.md", "docs/roadmap.html", "docs/Ivaldi CAD Roadmap.pdf"];
   assert.equal(pr(docs), "docs");
   assert.equal(pr(docs, true), "docs");
-  for (const f of ["packages/core/src/bed.ts", "packages/app/build.mjs", "tests/roadmap.test.mjs", "tools/roadmap.mjs", "tools/test-weights.json"]) {
+  for (const f of ["packages/core/src/bed.ts", "tests/roadmap.test.mjs", "tools/roadmap.mjs", "tools/test-weights.json"]) {
     assert.equal(pr([...docs, f]), "part", f);
     assert.equal(pr([f], true), "quick", f);
   }
   // What runs the tests, and what no import tells about.
-  for (const f of ["package.json", "package-lock.json", ".github/workflows/windows-desktop.yml", "tools/test-run.mjs", "tools/changed.mjs", "tools/finished.mjs", "tools/preflight.mjs", "tools/ts-cache.mjs", "tools/setup-cloud.sh", "packages/app/src/next/next.css", "fixtures/beds/king.design.json", "packages/core/src/a.ts\n.md", ".github/workflows/test.yml", "tools/test.mjs", "tests/fixtures/d2/README.md", "docs/history/ui-options/a.mjs", "docs/phase0/fusion-import.json",
+  for (const f of ["package.json", "package-lock.json", ".github/workflows/windows-desktop.yml", "tools/test-run.mjs", "tools/changed.mjs", "tools/finished.mjs", "tools/preflight.mjs", "tools/ts-cache.mjs", "tools/goldens-manifest.mjs", "packages/app/build.mjs", "tools/setup-cloud.sh", "packages/app/src/next/next.css", "fixtures/beds/king.design.json", "packages/core/src/a.ts\n.md", ".github/workflows/test.yml", "tools/test.mjs", "tests/fixtures/d2/README.md", "docs/history/ui-options/a.mjs", "docs/phase0/fusion-import.json",
     "docs/roadmap-assets/gerarden-logo.png", ".claude/agents/a.md", "README.md", "THIRD_PARTY.md", "packages/PLAN.md", "docs", "xdocs/a.md", "docs/a.md\n.ts", "new-thing"]) {
     assert.equal(pr([...docs, f]), "all", f);
     assert.equal(pr([...docs, "packages/core/src/bed.ts", f]), "all", f);
@@ -114,7 +114,7 @@ test("no heavy test, and no program or tool it uses, reads a document on the saf
 });
 
 // Two test files, a in job 1 and b in job 2.
-const gate = (n, from = {}) => gateOf(n, ["a", "b"], { event: n.pick?.outputs?.run === "passed" ? "push" : "pull_request", ...from });
+const gate = (n, from = {}) => gateOf(n, { light: ["a"], heavy: ["b"] }, { event: n.pick?.outputs?.run === "passed" ? "push" : "pull_request", ...from });
 const ran = (...files) => Object.fromEntries(["ran1", "ran2"].map((k, i) => [k, files[i] ? JSON.stringify(files[i]) : ""]));
 const needs = (run, pick, full, quick, outputs = full === "success" ? ran(["a"], ["b"]) : {}) => ({ pick: { result: pick, outputs: run ? { run } : {} }, test: { result: full, outputs },
   lost: { result: "skipped", outputs: {} }, again: { result: "skipped", outputs: {} }, quick: { result: quick, outputs: {} } });
@@ -265,10 +265,11 @@ test("the check is built on what node ran: green when every test file finished",
 });
 
 test("the part before the line runs the files chosen for it and no others, and one that never ends is red", () => {
-  const green = judged({ "tests/b.test.mjs": 'throw new Error("not chosen");\n' }, undefined, ["tests/a.test.mjs", "packages/p/test/c.test.ts"]);
+  const all = ["tests/a.test.mjs", "tests/b.test.mjs", "packages/p/test/c.test.ts"];
+  const green = judged({ "tests/x.browser.test.ts": 'throw new Error("not chosen");\n', "tests/b.test.mjs": ok + 'if (process.env.IVALDI_ONLY) throw new Error("a runner that a test starts would run this list, not its own");\n' }, undefined, all);
   assert.deepEqual([green.ends, green.status], [[0], 0], green.said);
   assert.match(green.said, /This was the part before the line, not the whole suite/);
-  assert.deepEqual(judged({ "tests/red.test.mjs": quiet }, undefined, ["tests/a.test.mjs", "tests/red.test.mjs"]), { ends: [0], status: 1, said: "no job finished tests/red.test.mjs" });
+  assert.deepEqual(judged({ "tests/red.test.mjs": quiet }, undefined, [...all, "tests/red.test.mjs"]), { ends: [0], status: 1, said: "no job finished tests/red.test.mjs" });
 });
 
 // In each of these the runs themselves end green: only the list of what node finished gives the file away.
@@ -288,7 +289,14 @@ test("the part before the line is green only when each file chosen for it ran on
   assert.equal(gate(part(["a"])), "");
   assert.match(gate(part(["a", "b"], ran(["a"]))), /^no job finished b$/);
   assert.match(gate(part(["a"], {}, "failure")), /^test ended in failure/);
-  assert.throws(() => gate(needs("part", "success", "success", "skipped")), "no list of what was chosen");
+  // What was chosen is a list of test files with every light one in it, whatever ran.
+  for (const list of [undefined, "", "a", "{}", "null", '"a"', "[]"]) {
+    const n = needs("part", "success", "success", "skipped", ran(["a"]));
+    n.pick.outputs.part = list;
+    assert.match(gate(n), /^the pick job gave no list of the files of the part$/, String(list));
+  }
+  assert.equal(gate(part(["a", "x"])), "the part names what is no test file: x");
+  assert.equal(gate(part(["b"])), "the part leaves out the light tests a");
   const lost = { ...part(["a"], {}, "failure"), lost: { result: "success", outputs: { shards: "[1]" } }, again: { result: "success", outputs: ran(["a"]) } };
   assert.equal(gate(lost), "", "its lost machine is made good too");
   for (const n of [part(["a", "b"]), needs("docs", "success", "skipped", "success"), needs("quick", "success", "skipped", "success")]) {
@@ -300,23 +308,38 @@ test("the part before the line is green only when each file chosen for it ran on
 });
 
 test("the run's page says in plain words whether it was the whole suite", () => {
-  const say = (run, part) => meaning({ pick: { outputs: { run, part } } }, { light: ["a"], heavy: ["b", "c"] });
-  assert.match(say("all", ""), /^This was the whole suite: all 3 test files, each run once\.$/);
-  assert.match(say("part", '["a","c"]'), /^This was the part before the line, not the whole suite: .* 1 light test files and 1 of the 2 heavy ones \(c\)\. The merge line runs the whole suite/);
-  for (const run of ["docs", "quick"]) assert.match(say(run, ""), /not the whole suite/);
-  assert.match(say("passed", ""), /the merge line ran the whole suite on this very commit/);
+  // Counted from what ran, whatever was chosen.
+  const say = (run, ...lists) => meaning({ pick: { outputs: { run, part: '["a","b","c"]' } }, test: { outputs: ran(...lists) } }, { light: ["a"], heavy: ["b", "c"] });
+  assert.match(say("all", ["a", "c"], ["b"]), /^This was the whole suite: all 3 test files, each run once\.$/);
+  assert.match(say("part", ["a", "c"]), /^This was the part before the line, not the whole suite: .* 1 light test files and 1 of the 2 heavy ones \(c\)\. The merge line runs the whole suite/);
+  assert.match(say("part", ["c"]), / 0 light test files and 1 of/);
+  for (const run of ["docs", "quick"]) assert.match(say(run), /not the whole suite/);
+  assert.match(say("passed"), /the merge line ran the whole suite on this very commit/);
 });
 
-test("the heavy tests a change touches: those it changed, then those that import a changed file, as many as fit", () => {
+test("the heavy tests a change touches: those it changed, then those that import a changed file, then those that name one, as many as fit", () => {
   const heavy = ["packages/p/test/big.test.ts", "packages/p/test/own.test.ts", "packages/q/test/uses.test.ts", "packages/q/test/slow.test.ts", "packages/q/test/far.test.ts"];
-  const source = { "packages/q/test/uses.test.ts": 'import { a } from "../../p/src/a.ts";', "packages/q/test/slow.test.ts": 'const a = await import("@gerarden-cad/p/a");', "packages/q/test/far.test.ts": 'import "../src/b.ts"; // ../../p/src/a.ts' };
+  const source = { "packages/q/test/uses.test.ts": 'import { a } from "../../p/src/a.ts";', "packages/q/test/slow.test.ts": 'const a = await import("@gerarden-cad/p/a");', "packages/q/test/far.test.ts": 'import "../src/far.ts";' };
   const weights = { "packages/p/test/big.test.ts": 70, "packages/p/test/own.test.ts": 20, "packages/q/test/uses.test.ts": 5, "packages/q/test/slow.test.ts": 40 };
   const pick = (files, room) => touched(files, [...heavy], weights, (f) => source[f] ?? "", room);
   assert.deepEqual(pick(["packages/p/src/a.ts", heavy[1]], 100), { run: [heavy[1], heavy[2], heavy[3]], left: [] });
   assert.deepEqual(pick(["packages/p/src/a.ts", heavy[1]], 30), { run: [heavy[1], heavy[2]], left: [heavy[3]] });
   assert.deepEqual(pick([heavy[0], heavy[1]], 60), { run: [heavy[1]], left: [heavy[0]] }, "what does not fit is named, never lost");
-  assert.deepEqual(pick(["packages/p/src/b.ts"]), { run: [], left: [] });
+  assert.deepEqual(pick(["packages/p/src/z.ts"]), { run: [], left: [] });
   assert.deepEqual(touched([heavy[4]], heavy, {}, () => "", 3).run, [heavy[4]], "one without a weight counts as the runner counts it");
+  assert.deepEqual(touched([heavy[4]], heavy, {}, () => "", 2).left, [heavy[4]]);
+  // The quickest first, whatever order they come in, so the most tests fit.
+  const three = heavy.slice(0, 3);
+  assert.deepEqual(touched(three, three, Object.fromEntries(three.map((f, i) => [f, [50, 20, 35][i]])), () => "", 60), { run: [three[1], three[2]], left: [three[0]] });
+});
+
+test("a heavy test that starts or opens a changed file by its name is touched too, after those that import it", () => {
+  const heavy = ["packages/q/test/a.test.ts", "packages/q/test/b.test.ts", "packages/q/test/c.test.ts"];
+  const by = (text, file = "packages/p/src/size.ts") => touched([file], heavy, {}, (f) => (f === heavy[0] ? text : "")).run;
+  for (const text of ['spawn(process.execPath, ["packages/p/src/size.ts"])', 'new URL("../../p/src/size.ts", import.meta.url)', 'path.join(ROOT, "src", "size.ts")', "// what size.ts says"]) assert.deepEqual(by(text), [heavy[0]], text);
+  for (const text of ["typed-size.ts", "old.size.ts", "resize.ts", "size.tsx", "size.ts-old", "sizeXts", "size"]) assert.deepEqual(by(`read("${text}")`), [], text);
+  const source = { [heavy[0]]: "size.ts", [heavy[2]]: 'import "../../p/src/size.ts";' };
+  assert.deepEqual(touched(["packages/p/src/size.ts"], heavy, {}, (f) => source[f] ?? "", 3), { run: [heavy[2]], left: [heavy[0]] });
 });
 
 test("an import means the same file to the choosing as to node, in every heavy test", () => {
@@ -356,7 +379,7 @@ test("the pick command, as the workflow runs it: the part, the label, the line, 
     const code = { "packages/p/src/a.ts": "2\n" }, part = pick(code);
     assert.equal(part.run, "part");
     assert.deepEqual(JSON.parse(part.part), ["packages/p/test/a.test.ts", "packages/p/test/b.test.ts"], "the light one and the heavy one that fits");
-    assert.match(part.said, /run now:\n  packages\/p\/test\/b\.test\.ts\nTouched too.*line:\n  packages\/p\/test\/c\.test\.ts\nNot touched.*line:\n  packages\/p\/test\/d\.test\.ts\n/);
+    assert.match(part.said, /run now:\n  packages\/p\/test\/b\.test\.ts\nThe same, but past 10 minutes.*line:\n  packages\/p\/test\/c\.test\.ts\nNot named or imported directly.*line:\n  packages\/p\/test\/d\.test\.ts\n/);
     assert.equal(part.windows, "yes", "a package it does not know");
     for (const [why, files, env] of [["the label", code, { FULL: "true" }], ["the line", code, { GITHUB_EVENT_NAME: "merge_group" }], ["a push", code, { GITHUB_EVENT_NAME: "push" }],
       ["a file it does not know", { "packages/p/src/a.css": "" }], ["the runner", { "tools/test-run.mjs": `${read("tools/test-run.mjs")}\n` }]]) {
@@ -371,10 +394,12 @@ test("the pick command, as the workflow runs it: the part, the label, the line, 
 });
 
 test("the check itself ends red, not only the function", () => {
-  const run = (n) => spawnSync(process.execPath, ["tools/changed.mjs", "gate"], { cwd: ROOT, env: { ...process.env, GITHUB_EVENT_NAME: "merge_group", GITHUB_STEP_SUMMARY: "", NEEDS: n }, encoding: "utf8" }).status;
+  const run = (n, env) => spawnSync(process.execPath, ["tools/changed.mjs", "gate"], { cwd: ROOT, env: { ...process.env, GITHUB_EVENT_NAME: "merge_group", FULL: "false", GITHUB_STEP_SUMMARY: "", NEEDS: n, ...env }, encoding: "utf8" }).status;
   const { light, heavy } = testFiles(), files = ran(light, heavy), part = needs("part", "success", "success", "skipped", ran(light));
   part.pick.outputs.part = JSON.stringify(light);
   assert.equal(run(JSON.stringify(part)), 1, "a part in the merge line");
+  assert.equal(run(JSON.stringify(part), { GITHUB_EVENT_NAME: "pull_request" }), 0);
+  assert.equal(run(JSON.stringify(part), { GITHUB_EVENT_NAME: "pull_request", FULL: "true" }), 1, "a part with the label full");
   assert.equal(run(JSON.stringify(needs("all", "success", "success", "skipped", files))), 0);
   assert.equal(run(JSON.stringify(needs("all", "success", "success", "skipped", ran(light)))), 1);
   assert.equal(run(JSON.stringify(needs("all", "success", "cancelled", "skipped"))), 1);
@@ -409,6 +434,7 @@ test("the workflow: the one check always runs and waits for every test job; a lo
   const shards = says(matrix, "all");
   for (const run of ["all", undefined, ""]) assert.deepEqual([says(matrix, run), says(by, run)], [[1, 2, 3, 4, 5, 6], 6], "the jobs and the number they divide by agree");
   assert.ok(job("test").includes("IVALDI_ONLY: ${{ needs.pick.outputs.part }}\n"));
+  assert.ok(job("test").includes('IVALDI_QUIET_CONCURRENCY: "3"\n'), "the quiet files go three at once");
   for (const [i, n] of shards.entries()) assert.ok(job("test").includes(`      ran${n}: \${{ steps.ran.outputs.ran${i + 1} }}\n`), `job ${n} can say what it ran`);
   assert.match(job("lost"), /needs: test\n    if: \$\{\{ !cancelled\(\) && needs\.test\.result == 'failure' \}\}\n/);
   assert.match(job("lost"), /permissions:\n      contents: read\n      actions: read\n      checks: read\n/);
@@ -477,6 +503,10 @@ test("a change Windows can feel starts its jobs on a pull request, and so does a
   const reached = [...code, ...code.filter((f) => /^(packages\/desktop|tests)\/.*\.mjs$/.test(f)).flatMap((f) => importsOf(f, read(f))).filter((f) => files.includes(f))];
   assert.ok(["packages/server/src/journal.ts", "packages/app/build.mjs", "packages/core/src/index.ts"].every((f) => reached.includes(f)));
   assert.deepEqual([...new Set(reached)].filter((f) => !isFeltOnWindows(f)), []);
+  // The Windows jobs build the app: what build.mjs opens by name. And edge.mjs changes which browser render.ts starts.
+  const opened = [...read("packages/app/build.mjs").matchAll(/"([\w./-]+\.\w+)"/g)].flatMap(([, f]) => [`packages/app/${f}`, `packages/app/src/${f}`, `tools/fonts/${f}`]).filter((f) => files.includes(f));
+  assert.ok(["main.tsx", "worker.ts", "index.html", "style.css", "favicon.svg"].every((f) => opened.includes(`packages/app/src/${f}`)), opened.join(", "));
+  assert.deepEqual([...opened, "packages/drawings/src/render.ts"].filter((f) => !isFeltOnWindows(f)), []);
 });
 
 for (const [file, name] of [["test.yml", "tests"], ["windows-desktop.yml", "windows-desktop"]]) test(`${file}: a newer push cancels an older run of the same kind only: never a draft run a ready one or the other way round, and nothing on main or in the queue`, () => {

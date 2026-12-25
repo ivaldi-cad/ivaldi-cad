@@ -4,8 +4,8 @@
 - **Parent:** GP3
 - **Added:** 2026-12-25
 - **Finished:** 2026-12-25
-- **When done:** The whole suite runs once, in the merge line, on the exact commit that lands. A ready pull request takes one test machine, and a Windows machine only for a change Windows can feel. Nothing lands on main with fewer checks than before.
-- **Proof:** Tests show that a line run is the whole suite whatever changed, that the green check of a pull request never stands for a line run, and that an answer nobody knows runs everything. Three full runs in a row on the branch with the quiet files side by side, all green (run 51805714675, and run 51808715884 twice). The files without a browser or a limit of their own took 1,213, 1,451 and 1,519 s, against 1,454 to 1,860 s in six good runs before: about 270 s less a run. The whole suite took 5,634 to 6,546 s against 5,652 to 6,876 s, because the browser tests differ more than that from one machine to the next. A ready pull request with a small code change took one test job of 10.4 minutes and no Windows machine (run 51805866286).
+- **When done:** The whole suite runs once, in the merge line, on the exact commit that lands. A ready pull request takes one test machine, and a Windows machine only for a change Windows can feel. Every test file still runs, and must pass, before a change lands. On Windows one thing is lost for now: a pull request that changes none of the files the Windows jobs open, build from, change or start by their own path starts no Windows machine, so a Windows break from the rest of the code shows first in the merge line, and until GP3d is in it does not stop the merge there.
+- **Proof:** Tests show that a line run is the whole suite whatever changed, that the green check of a pull request never stands for a line run, and that an answer nobody knows runs everything. Three full runs in a row on the branch with the quiet files side by side, all green (run 51805714675, and run 51808715884 twice). The files without a browser or a limit of their own took 1,213, 1,451 and 1,519 s, against 1,454 to 1,860 s in six good runs before: about 270 s less a run. The whole suite took 5,634 to 6,546 s against 5,652 to 6,876 s, because the browser tests differ more than that from one machine to the next. A ready pull request with a small code change took one test job of 10.4 minutes and no Windows machine (run 51805866286). Not shown: how a Windows break in the rest of the code is stopped. In the merge line it is seen, not stopped; that is GP3d. Which heavy tests a change touches goes by a direct import or by the changed file's name in the test's text, and nothing further: a test that reaches the file through another file is left to the merge line.
 - **Size:** medium
 - **Waits for:** GP3b
 - **Lane:** Commands
@@ -14,7 +14,7 @@
 - **Checks:** Tester
 - **From:** Dave, Dec 25 2026: runs wait for a machine; make that lasting
 - **Jobs:**
-  - [x] A ready pull request runs one job: types, the light tests and the heavy tests its change touches, about 10 minutes of them, and names what it left to the line
+  - [x] A ready pull request runs one job: types, the light tests and the heavy tests that import or name a file it changes, about 10 minutes of them, and names what it left to the line
   - [x] The check says in plain words whether it was the whole suite, and is green for less than that on a pull request only
   - [x] The label `full` runs everything on a pull request
   - [x] The Windows jobs start on a pull request only for a change they can feel; in the line and on main always

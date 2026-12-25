@@ -1,5 +1,5 @@
 # Runs the whole test suite (npm test) once, in the merge queue, on the exact commit that lands (step GP3c), and on every push
-# to main that no merge run tested. A ready pull request runs the light tests and the heavy ones its change touches in one job;
+# to main that no merge run tested. A ready pull request runs the light tests and the heavy ones that import or name a changed file, in one job;
 # one that changes the runner, a workflow or anything tools/changed.mjs does not know, or has the label `full`, runs the whole
 # suite too. A draft, or a change to documents only, runs the light tests. All of it
 # on a GitHub Linux runner, with nothing from Dave's PC (WORKLIST A11).
