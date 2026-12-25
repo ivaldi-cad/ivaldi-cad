@@ -9,14 +9,14 @@
 import { v } from "../constants.ts";
 import { asSize, stickWords } from "../rules/words.ts";
 import { live } from "../rules/active.ts";
-import { decimal, dimensionSize, fraction } from "../units.ts";
-import { Refusal, type Build } from "../design.ts";
+import { decimal, dimensionSize, EPS, fraction } from "../units.ts";
+import { Refusal, type Build, type CustomerNotes } from "../design.ts";
 import {
   cross, faceToward, placement, type Box, type EndCut, type Feature, type Finish, type ItemPart, type LinearPart,
   type Part, type Placement, type SheetPart, type BoardPart, type Vec3, FINISH_WORDS,
 } from "../part.ts";
 import { stock } from "../stock.ts";
-import { AX, boxFrame, neg, toLocal } from "./geom.ts";
+import { AX, boxesOf, boxFrame, boxOf, neg, outside, said, shown, toLocal } from "./geom.ts";
 
 export const ID = "bed.picket@1";
 
@@ -284,26 +284,53 @@ export function build(params: Record<string, unknown>): Build {
   notes.push(`${P.slats} pine slats 3x1 x ${dimensionSize(slatLen)}, loose on 1x1x1/8 angle ledgers inside the rails, flush with the rail tops`);
   notes.push(`Mattress: ${SIZES[P.size].mattress}. Finish: ${finish}. Slats stay raw pine. Bolts raw.`);
 
-  // ---- the customer's notes for the approval set, in their words (no gauges, cuts or rule codes)
+  return { parts, notes };
+}
+
+/** The customer's notes for the approval set, in their words (no gauges, cuts or rule codes). `parts`, the finished bed (build.ts hands them in, moved and drawn ones too), give every size. */
+export function customer(params: Record<string, unknown>, parts: readonly Part[] = build(params).parts): CustomerNotes {
+  const P = readParams(params), inch = (x: number) => `${fraction(x)}"`, at = (role: RegExp) => boxesOf(parts, role);
+  // Heights are off the floor the bed stands on, as the drawing has them: that of a post let down under it.
+  const all = at(/./), floor = Math.min(0, ...all.map((b) => b[4])), [W, L] = outside(all); // CAD: a box's ends, by index
+  const head = inch(outside(at(/^headboard\./))[2] - floor), foot = inch(outside(at(/^footboard\./))[2] - floor);
+  // Between the posts and the pickets of each board, left to right, each from the farthest right edge so far. No gap has a true size once a picket is out of its board.
+  const gaps = ["headboard", "footboard"].flatMap((board) => {
+    const posts = at(new RegExp(`^${board}\\.post\\.`)), pickets = at(new RegExp(`^${board}\\.picket\\.`));
+    if (pickets.some((p) => [0, 2, 4].some((k) => posts.every((b) => p[k]! >= b[k + 1]!) || posts.every((b) => p[k + 1]! <= b[k]!)))) return [0]; // CAD: a box's ends, by index
+    const [first, ...rest] = [...posts, ...pickets].sort((a, b) => a[0] - b[0]);
+    let edge = first![1];
+    return rest.flatMap((b) => { const gap = b[0] - edge; edge = Math.max(edge, b[1]); return gap > EPS ? [gap] : []; });
+  });
+  // The lowest thing under the bed. The posts and the side rail plates at them stand beside it, as does a leg drawn to the floor.
+  const low = [Math.min(...at(/^(?!(head|foot)board\.post\.|side-plate\.|drawn\.)/).map((b) => b[4]), ...at(/^drawn\./).map((b) => b[4]).filter((z) => z > floor + EPS)) - floor]; // CAD: a box's ends, by index
+  // The room for the mattress: on the side rails, or between them where one stands over the slats; and between the two boards.
+  const [mw, ml] = SIZES[P.size].mattress.match(/\d+(\.\d+)?/g)!.map(Number), slats = at(/^slat\./), [l, r] = [boxOf(parts, "side-rail.L")!, boxOf(parts, "side-rail.R")!];
+  const over = (rail: Box) => slats.every((s) => rail[5] > s[5] + EPS); // CAD: a box's ends, by index
+  const lacks = ([
+    [(over(r) ? r[0] : r[1]) - (over(l) ? l[1] : l[0]), mw!, `${over(l) || over(r) ? "between" : "across"} the side rails`],
+    [Math.min(...at(/^footboard\./).map((b) => b[2])) - Math.max(...at(/^headboard\./).map((b) => b[3])), ml!, "between the headboard and the footboard"], // CAD: a box's ends, by index
+  ] as const).filter(([room, need]) => room < need - EPS).map(([room, , where]) => said([room], (s) => `only ${s} ${where}`, `the room ${where} is as drawn`));
+  const but = lacks.length ? `, but ${lacks.join(" and ")}` : "";
+  const between = slats.every((s) => s[0] > l[1] - EPS && s[1] < r[0] + EPS && [l, r].every((b) => s[2] > b[2] - EPS && s[3] < b[3] + EPS && s[4] < b[5] && s[5] > b[4])); // CAD: a box's ends, by index
+  const level = slats.every((s) => [l, r].every((b) => Math.abs(s[5] - b[5]) < EPS)); // CAD: a box's ends, by index
   const mattress = SIZES[P.size].mattress.replace(/(\d+(?:\.\d+)?) x (\d+(?:\.\d+)?)$/, (_, a: string, b: string) => `${a}" x ${b}"`);
-  const steelWords = FINISH_WORDS[finish];
-  const customer = {
+  const steelWords = FINISH_WORDS[P.finish];
+  return {
     spec: [
-      `Overall ${fraction(W)}" W x ${fraction(L)}" L; headboard ${fraction(P.head_h)}" tall, footboard ${fraction(P.foot_h)}" tall.`,
-      `Fits a ${mattress} mattress.`,
-      `All steel frame: ${P.pickets} square pickets on the headboard and on the footboard, ${fraction(gap)}" apart.`,
-      `${fraction(RZ)}" clear under the bed.`,
-      `${P.slats} pine slats rest inside the side rails, level with the rail tops.`,
+      `Overall ${inch(W)} W x ${inch(L)} L; headboard ${head} tall, footboard ${foot} tall.`,
+      `${but ? "Made for" : "Fits"} a ${mattress} mattress${but}.`,
+      `All steel frame: ${P.pickets} square pickets on the headboard and on the footboard, ${said(gaps, (s) => `${s} apart`)}.`,
+      said(low, (s) => `${s} clear under the bed.`, "Clear height under the bed as drawn."),
+      `${P.slats} pine slats${between ? ` rest inside the side rails${level ? ", level with the rail tops" : ""}` : ", as drawn"}.`,
       `Headboard, footboard, side rails and center spine bolt together.`,
       `Steel: ${steelWords}. Slats: raw pine.`,
     ],
     confirm: [
-      `Mattress size (${mattress} shown).`,
-      `Headboard height (${fraction(P.head_h)}" shown).`,
-      `Footboard height (${fraction(P.foot_h)}" shown).`,
-      `Clear height under the bed (${fraction(RZ)}" shown).`,
+      `Mattress size ${shown(mattress + but)}.`,
+      `Headboard height (${head} shown).`,
+      `Footboard height (${foot} shown).`,
+      `Clear height under the bed ${shown(said(low))}.`,
       `Finish: ${steelWords}, or another colour?`,
     ],
   };
-  return { parts, notes, customer };
 }

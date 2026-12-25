@@ -133,6 +133,27 @@ export const commandEntries = {
       'ivaldi member "Stand v2.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Dave --why "A side frame"', // CAD: an example line
     ],
   },
+  flange: {
+    tool: toolWords.flange,
+    usage: 'ivaldi flange <design.json> add|change|remove <name> [plate="..."] [edge=bottom|right|top|left] [height=size] [angle=degrees] [way=up|down] [from=size] [to=size] --by "Name" --why "..." [--version v3] [--out file.json]',
+    details: [
+      "add needs plate= (a plain rectangular steel plate drawn earlier, with square corners and no holes, slots or notches), edge= and height=. An edge holds one flange.",
+      "edge= is as you look at the plate on its plane, with its lower left corner at at=. up bends toward you as you look at that plane (up on top, to the front on front, to the right on side) and down away from you.",
+      "height= is the outside size of the leg, from the plate's face on the outside of the bend to the leg's end. The plate's own w= and h= are its outside size with the edges bent square.",
+      "angle= is degrees from flat: 90 is square (unless given), less is short of it, more leans back over the plate, from 1 to 135.", // CAD: degrees
+      "from= and to= stop the flange short of the start and the end of its edge, going round the plate the way a clock does not: left to right along the bottom, up the right, right to left along the top, down the left. Left out or 0, it runs to the corner.",
+      "height=, angle=, from= and to= take inches (degrees for the angle) or a formula with the design's named sizes, which is kept as typed so the flange follows the size.",
+      "The inside radius and the K factor come from the bend table, by the plate's steel and thickness, and cannot be typed. Reliefs are cut one thickness wide, and a round one where two flanges meet at a corner.",
+      "The answer gives the flat the plate is cut from, before and after: its size, its weight, and each fold line with its way and angle from the flat's lower left corner. The cut list and the laser file have the same numbers.",
+      "change takes only what you give it, and name= renames it. remove makes the edge flat again. ivaldi step turns a flange off, moves it or lists the steps.",
+      "A flange that cannot be bent or cut is refused in plain words with the change that would build, when there is one, and nothing is written.",
+      WHO,
+    ],
+    examples: [
+      'ivaldi flange "Tray v2.json" add "Front lip" plate="Base" edge=bottom height=2 --by Dave --why "A lip at the front"', // CAD: an example line
+      'ivaldi flange "Tray v3.json" change "Front lip" angle=75 --by Dave --why "Lean it out"', // CAD: an example line
+    ],
+  },
   step: {
     tool: { name: "Drawn steps", line: "List the drawn steps, move one earlier or later, turn one off or on, or take one out." },
     usage: 'ivaldi step <design.json> list   or   ivaldi step <design.json> earlier|later|off|on|remove <name> --by "Name" --why "..." [--version v3] [--out file.json]',
@@ -140,7 +161,7 @@ export const commandEntries = {
       "Drawn steps are plates, members and frames' tubes, sketches, solids, holes, flanges and the rest, in the order they are built. list shows each with whether it builds; --json gives what each one holds.",
       "A step does not move above one it is made from, or below one made from it.",
       "remove is refused while another step is made from it.",
-      "earlier, later and remove are refused when a step that built before would no longer build: the answer names it and why, and nothing is written.",
+      "earlier, later, on and remove are refused when a step that built before would no longer build: the answer names it and why, and nothing is written. on is refused too when the step itself does not build; one that waits on a step still off may be turned on.",
       WHO,
     ],
     examples: ['ivaldi step "Stand v3.json" list', 'ivaldi step "Stand v3.json" off "Rail" --by Dave --why "Try it without the rail"'],

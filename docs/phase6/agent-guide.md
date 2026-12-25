@@ -29,6 +29,7 @@ Commands
   override    Move one part from where the template puts it, as a named edit with a reason; take one back out; or list them. Each edit is a new version and goes through every check.
   plate       Draws a flat steel plate or wood panel, with its holes. Add holes, slots, notches and cut-outs. You can change the plate or take it out.
   member      Places tube or angle between two points. You can also use channel or strap. Change a member, take one out or make a mitred tube frame round a rectangle.
+  flange      Folds an edge of the sheet up or down. The bend line marks where the fold starts.
   step        List the drawn steps, move one earlier or later, turn one off or on, or take one out.
   size        List the named sizes and what uses each, add or change one, or take one out.
   sketch      Draws rectangles, circles, slots and polygons on a plane, for a solid to be made from. Each size typed is kept, so nothing in the sketch is loose.
@@ -66,6 +67,7 @@ Plates and tubes by typing them
   ivaldi new blank@1 --customer "Test" --job "Stand" --item "Stand" --by Claude --why "From scratch" --out "Stand v1.json"   nothing built yet
   ivaldi member "Stand v1.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Claude --why "A side"   a mitred frame; writes Stand v2.json
   ivaldi plate "Stand v2.json" add "Top" stock="sheet 11ga" plane=top at=0,0,30 w=18 h=12 --hole 2,2,3/8 --by Claude --why "The top"
+  ivaldi flange "Stand v3.json" add "Lip" plate="Top" edge=bottom height=2 --by Claude --why "A lip at the front"   an edge bent up (the plate has no holes); the answer gives the flat, the fold lines and the weight
   ivaldi step "Stand v3.json" list                   the drawn steps; ivaldi step moves, turns off or takes out one
   ivaldi open "Stand v3.json" "caster.step" at=0,0,0 --by Claude --why "The caster we buy"   a supplier's STEP as a bought part, or a DXF as a sketch
 
@@ -247,6 +249,33 @@ ivaldi member "Stand v1.json" add "Rail" stock="tube 1x1 16ga" from=0,0,0 to=24,
 ivaldi member "Stand v2.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Dave --why "A side frame"
 ```
 
+## ivaldi flange
+
+Folds an edge of the sheet up or down. The bend line marks where the fold starts.
+
+```text
+ivaldi flange <design.json> add|change|remove <name> [plate="..."] [edge=bottom|right|top|left] [height=size] [angle=degrees] [way=up|down] [from=size] [to=size] --by "Name" --why "..." [--version v3] [--out file.json]
+```
+
+- add needs plate= (a plain rectangular steel plate drawn earlier, with square corners and no holes, slots or notches), edge= and height=. An edge holds one flange.
+- edge= is as you look at the plate on its plane, with its lower left corner at at=. up bends toward you as you look at that plane (up on top, to the front on front, to the right on side) and down away from you.
+- height= is the outside size of the leg, from the plate's face on the outside of the bend to the leg's end. The plate's own w= and h= are its outside size with the edges bent square.
+- angle= is degrees from flat: 90 is square (unless given), less is short of it, more leans back over the plate, from 1 to 135.
+- from= and to= stop the flange short of the start and the end of its edge, going round the plate the way a clock does not: left to right along the bottom, up the right, right to left along the top, down the left. Left out or 0, it runs to the corner.
+- height=, angle=, from= and to= take inches (degrees for the angle) or a formula with the design's named sizes, which is kept as typed so the flange follows the size.
+- The inside radius and the K factor come from the bend table, by the plate's steel and thickness, and cannot be typed. Reliefs are cut one thickness wide, and a round one where two flanges meet at a corner.
+- The answer gives the flat the plate is cut from, before and after: its size, its weight, and each fold line with its way and angle from the flat's lower left corner. The cut list and the laser file have the same numbers.
+- change takes only what you give it, and name= renames it. remove makes the edge flat again. ivaldi step turns a flange off, moves it or lists the steps.
+- A flange that cannot be bent or cut is refused in plain words with the change that would build, when there is one, and nothing is written.
+- It records the new version in the job record with --by (who) and --why (the reason, in a few words); both are required.
+
+Examples:
+
+```text
+ivaldi flange "Tray v2.json" add "Front lip" plate="Base" edge=bottom height=2 --by Dave --why "A lip at the front"
+ivaldi flange "Tray v3.json" change "Front lip" angle=75 --by Dave --why "Lean it out"
+```
+
 ## ivaldi step
 
 List the drawn steps, move one earlier or later, turn one off or on, or take one out.
@@ -259,7 +288,7 @@ ivaldi step <design.json> list   or   ivaldi step <design.json> earlier|later|of
 - A step does not move above one it is made from, or below one made from it.
 - off keeps a step in the design but builds nothing for it; on puts it back. A step made from one that is off waits, and until it is turned on or taken out the design is not finished: ivaldi check, cutlist, parts and set name each step that is not built, what it waits for and why, as the screen does, and exit 1, and nothing goes out of it (ivaldi shop, price, render and record approval refuse it).
 - remove is refused while another step is made from it.
-- earlier, later and remove are refused when a step that built before would no longer build: the answer names it and why, and nothing is written.
+- earlier, later, on and remove are refused when a step that built before would no longer build: the answer names it and why, and nothing is written. on is refused too when the step itself does not build; one that waits on a step still off may be turned on.
 - It records the new version in the job record with --by (who) and --why (the reason, in a few words); both are required.
 
 Examples:
