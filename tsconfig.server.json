@@ -7,6 +7,8 @@
   },
   "include": [
     "packages/core/src/rules/scope.ts",
+    "packages/core/src/rules/store.ts",
+    "packages/core/src/rules/told.ts",
     "packages/server/src/**/*.ts",
     "packages/brep/src/**/*.ts",
     "packages/shop/src/**/*.ts",

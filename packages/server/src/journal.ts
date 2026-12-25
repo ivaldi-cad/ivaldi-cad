@@ -21,7 +21,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { buildDesign, checkDesign, checkKept, countSolids, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, safeName, solidsNotChecked, solidsWith, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
-import { failed, runChecks } from "@gerarden-cad/geom";
+import { fails, runChecks } from "@gerarden-cad/geom";
 import { backUpKept, keptIn } from "./kept.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -988,7 +988,7 @@ export function designRecord(design: Design, who: Who, sha256: string, from?: De
   if (from) {
     data.from = { version: from.version, sha256: hashOf(from) };
     data.changes = designChanges(from, design);
-  } else if (last) data.changes = designChanges(last.design, design);
+  } else if (last?.design) data.changes = designChanges(last.design, design); // an older record may not have kept it
   return { kind: "design", job: jobName(design), item: design.item, version: design.version, by: who.by, why: who.why, data };
 }
 
@@ -1000,7 +1000,7 @@ export function preflightVersionRecords(old: Design, next: Design, who: Who, sou
   };
   const oldHash = hashOf(old);
   const recorded = versions(jobName(old), old.item, dir).map((entry) => entry.data as { sha256: string; design: Design });
-  if (!recorded.some((data) => data.sha256 === oldHash)) {
+  if (!recorded.some((data) => data?.sha256 === oldHash)) {
     validate(designRecord(old, sourceWho, oldHash, undefined, recorded.at(-1)));
   }
   validate(designRecord(next, who, hashOf(next), old));
@@ -1013,7 +1013,7 @@ export function preflightVersionRecords(old: Design, next: Design, who: Who, sou
  * Builds the design and runs every house-rule check on it (geom's
  * runChecks, about 30 ms on a bed), and records the result Check gives: fail
  * with the refusal or the failing checks, else incomplete with the solids
- * no check covers, else pass. Ask solidsLeftOut first: it waits for the
+ * no check covers or the checks a shop's own rules cannot answer, else pass. Ask solidsLeftOut first: it waits for the
  * kernel and recording() must not wait. A solid nobody asked about is
  * recorded as not checked, never as a pass.
  */
@@ -1029,8 +1029,8 @@ function checkRecord(input: unknown, by: string): Omit<Entry, "at" | "prev"> {
   try {
     const b = buildDesign(input);
     const checks = runChecks(b.parts, intentOf(b.design));
-    const bad = failed(checks), solids = solidsWith(b.parts), left = solidsNotChecked(solids);
-    data = { sha256: hashOf(input), result: bad.length ? "fail" : left.names.length ? "incomplete" : "pass", parts: b.parts.length + countSolids(solids), notes: b.notes, checks, failed: bad, ...(left.names.length ? { notChecked: left.names, whyNotChecked: left.why } : {}) };
+    const { bad, notCovered } = fails(checks), solids = solidsWith(b.parts), left = solidsNotChecked(solids);
+    data = { sha256: hashOf(input), result: bad.length ? "fail" : notCovered?.length || left.names.length ? "incomplete" : "pass", parts: b.parts.length + countSolids(solids), notes: b.notes, checks, failed: bad, ...(notCovered?.length ? { notCovered } : {}), ...(left.names.length ? { notChecked: left.names, whyNotChecked: left.why } : {}) };
   } catch (err) {
     if (!(err instanceof Refusal)) throw err;
     const [customer, job, item, version] = [text("customer"), text("job"), text("item"), text("version")];

@@ -3,6 +3,7 @@
 import type { Part } from "./part.ts";
 import { checkDrawn, type DrawnStep } from "./drawn.ts";
 import { Refusal } from "./refusal.ts";
+import { activeRules } from "./rules/active.ts";
 import { resolveSizes, type NamedSize } from "./sizes.ts";
 
 export { Refusal } from "./refusal.ts";
@@ -142,7 +143,7 @@ export function checkDesign(d: unknown, around = false, lips?: readonly DrawnSte
     if (around && o.drawn !== undefined && !(Array.isArray(o.drawn) && o.drawn.every((x) => typeof x === "object" && x !== null && typeof x.name === "string"))) {
       throw new Refusal(`"drawn" must be a list of drawn plates, members and sketches, each with a name.`);
     }
-    try { if (o.drawn !== undefined && !around) checkDrawn(r.design.drawn, undefined, lips); }
+    try { if (o.drawn !== undefined && !around) checkDrawn(r.design.drawn, activeRules(), lips); }
     catch (e) {
       const used = Object.entries(r.usedBy).filter(([, w]) => w.length).map(([n]) => `${n} = ${r.values[n]}`);
       throw e instanceof Refusal && used.length ? new (e.constructor as typeof Refusal)(`${e.message} (Named sizes in use: ${used.join(", ")}.)`) : e;
