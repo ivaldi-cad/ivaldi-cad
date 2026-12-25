@@ -8,12 +8,16 @@ import { withRules } from "@gerarden-cad/core/rules/scope";
 import { listenerFolders } from "./journal.ts";
 import { Dropped, type Reply, type Sent } from "./modeller.ts";
 import { modelled, type Ask } from "./solids.ts";
+import { built } from "./timeline.ts";
 
 const reply = (r: Reply) => parentPort!.postMessage(r);
 let last: RuleSet | undefined; // the set of the question before, kept so that what is worked out from it is kept too
+// Loaded as the thread starts, so one that stands ready is. A kernel that will not load is said by the question that needs it.
+if (parentPort) import("@gerarden-cad/brep").then((brep) => brep.initKernel()).catch(() => {});
 // With no parent this file was only loaded, as tests/rules-at-load.test.ts loads every file, and there is nothing to answer.
-parentPort?.on("message", async ({ ask, data, rules, drop }: Sent) => {
-  const work = () => modelled(ask as Ask, () => { if (Atomics.load(drop, 0)) throw new Dropped(); });
+parentPort?.on("message", async ({ what, ask, data, rules, drop }: Sent) => {
+  const stop = () => { if (Atomics.load(drop, 0)) throw new Dropped(); };
+  const work = () => (what === "timeline" ? built(ask as Parameters<typeof built>[0], stop) : modelled(ask as Ask, stop));
   try {
     last = [activeRules(), last].find((s) => s?.key === rules.key) ?? loadRuleSet(JSON.parse(rules.text));
     const set = last;

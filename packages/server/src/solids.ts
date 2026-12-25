@@ -7,7 +7,7 @@ import { activeBought, activeSolids, buildAround, checkKept, howMade, intentOf, 
 import type { Shape3D } from "replicad";
 import type { Modelled } from "./solid-checks.ts";
 import { activeRules } from "@gerarden-cad/core/rules/active";
-import { asker, askBeside, Dropped, MODELLER } from "./modeller.ts";
+import { askBeside, beside, Dropped } from "./modeller.ts";
 import { meshBox, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 
 interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string; waitsOn?: string }[] }
@@ -89,10 +89,6 @@ export type Ask = { design?: unknown; marker?: unknown };
 /** What one look gives: the answer, and what to remember of the design it was asked about (left out when there is nothing). */
 export interface Looked { answer: SolidsAnswer; measures?: SolidMeasure[] }
 
-// Only what comes through a server goes to a thread. In a command or the connector nobody waits behind the modeller, and a
-// thread would only make it start slower.
-const beside = () => (asker.getStore() !== undefined || MODELLER.always) && !MODELLER.here();
-
 // The second thread can end two looks in the other order (step 2.37). What a look found is remembered when it ends, and then
 // what each look asked after it had found is remembered over it again: the memory reads as if they had ended as asked.
 let asked = 0;
@@ -128,7 +124,7 @@ export async function solidsOf(o: Ask, gone?: AbortSignal): Promise<SolidsAnswer
     // The threads take the questions in the order asked. Each answer is remembered here as it arrives: of two looks at the same
     // design, the one that was asked last is the one remembered.
     const { key } = activeRules(); // the set the question goes with
-    const { answer, measures } = await askBeside<Looked>({ design: o.design, marker: o.marker }, gone);
+    const { answer, measures } = await askBeside<Looked>("solids", { design: o.design, marker: o.marker }, gone);
     // Other shop rules can go on while a question is under way: what the old ones found is not remembered.
     if (measures && activeRules().key === key) remember(measures);
     return answer;

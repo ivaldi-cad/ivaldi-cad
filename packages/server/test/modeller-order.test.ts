@@ -117,15 +117,15 @@ test("an older look that fails late does not take away what a newer one found", 
   assert.equal(found(), 2);
 });
 
-test("never more than two threads, and a page that hangs up takes only its own question", { timeout: 30_000 }, async () => {
+test("never more than two at work and a thread ready for a save, and a page that hangs up takes only its own question", { timeout: 30_000 }, async () => {
   MODELLER.patience = SOON;
   const three = pages(3);
   try {
     await until(() => inLine().going === 2 && inLine().waiting === 1);
-    assert.equal(inLine().threads, 2);
+    assert.equal(inLine().threads, 3);
     three.all[0]!.abort();
     await until(() => inLine().waiting === 0);
-    assert.deepEqual(inLine(), { going: 2, waiting: 0, threads: 2 });
+    assert.deepEqual(inLine(), { going: 2, waiting: 0, threads: 3 });
   } finally { three.leave(); }
   await idle();
 });
@@ -140,7 +140,7 @@ async function oneThread() {
   MODELLER.idle = KEPT;
 }
 
-test("a second thread is let go once it has been idle, and none is started while nothing waits", { timeout: 30_000 }, async () => {
+test("a second thread and the one for saves are let go once idle, and none is started while nothing waits", { timeout: 30_000 }, async () => {
   await oneThread();
   const alone = pages(1);
   await until(() => !!inLine().going);

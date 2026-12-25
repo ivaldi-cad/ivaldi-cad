@@ -110,7 +110,7 @@
 "packages/render/src/queue.ts":{"numbers":23,"words":0,"units":0},
 "packages/render/src/watchdog.ts":{"numbers":7,"words":0,"units":0},
 "packages/server/src/journal.ts":{"numbers":2,"words":2,"units":0},
-"packages/server/src/server.ts":{"numbers":118,"words":0,"units":4},
+"packages/server/src/server.ts":{"numbers":117,"words":0,"units":4},
 "packages/server/src/timeline.ts":{"numbers":3,"words":0,"units":0},
 "packages/shop/src/csvcell.ts":{"numbers":0,"words":0,"units":0},
 "packages/shop/src/dxf.ts":{"numbers":16,"words":0,"units":0},

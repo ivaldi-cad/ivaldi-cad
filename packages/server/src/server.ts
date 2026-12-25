@@ -7,7 +7,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { timeline } from "./timeline.ts";
 import { solidsOf } from "./solids.ts";
-import { asker, Closed, inLine, shut } from "./modeller.ts";
+import { asker, Closed, inLine, saving, shut } from "./modeller.ts";
 import { SCHEMA, checkSketch, type DrawnSketch, bar, bedPlatform, checkKept, consoleCase, Refusal, safeName, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
 import { dataDir, hashOf, history, jobName, listenerFolders, plainOf, readJournal, type Entry, type StorageFolders } from "./journal.ts";
 
@@ -249,8 +249,8 @@ export function handler(req: http.IncomingMessage, res: http.ServerResponse): vo
 
 function answer(req: http.IncomingMessage, res: http.ServerResponse): void {
   const url = new URL(req.url ?? "/", "http://localhost");
-  if (req.method === "POST" && url.pathname === "/api/save") { save(req, res); return; }
-  if (req.method === "POST" && url.pathname === "/api/save/v2") { save(req, res, true); return; }
+  if (req.method === "POST" && url.pathname === "/api/save") { saving.run(true, save, req, res); return; }
+  if (req.method === "POST" && url.pathname === "/api/save/v2") { saving.run(true, save, req, res, true); return; }
   if (req.method === "POST" && url.pathname === "/api/compare") { compare(req, res); return; }
   if (req.method === "POST" && url.pathname === "/api/solve") { solveReq(req, res); return; }
   if (req.method === "POST" && url.pathname === "/api/timeline") { timelineReq(req, res); return; }
@@ -467,17 +467,20 @@ async function solidsReq(req: http.IncomingMessage, res: http.ServerResponse): P
   }
 }
 
-/** The timeline screen's questions (V1 item 5): open a part up into steps, or replay a list of steps (timeline.ts). */
+/** The timeline screen's questions (V1 item 5): open a part up into steps, or replay a list of steps (timeline.ts). It waits its turn and is dropped as the solids are (step 2.37a). */
 async function timelineReq(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const gone = new AbortController();
+  res.on("close", () => { if (!res.writableEnded) gone.abort(); });
   try {
     if (!fromThisApp(req, res, "The timeline")) return;
     let o: Parameters<typeof timeline>[0];
     try { o = JSON.parse(await body(req, 2 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a design or a list of steps (it is not JSON)."); }
-    if (busy.timeline) { refuseBusy(res, "The timeline is already being built on this computer: wait for it to finish, then try again."); return; }
-    busy.timeline = true;
-    try { json(res, 200, { ok: true, ...(await timeline(o ?? {})) }); } finally { busy.timeline = false; }
+    if (inLine().waiting >= 20) { refuseBusy(res, "The timeline is already being built on this computer: wait for it to finish, then try again."); return; } // CAD: the most questions that wait their turn
+    json(res, 200, { ok: true, ...(await timeline(o ?? {}, gone.signal)) }); // CAD: HTTP status
   } catch (e) {
-    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
+    if (gone.signal.aborted) return; // the page hung up: there is nobody to answer
+    if (e instanceof Closed) { res.setHeader("connection", "close"); json(res, 503, { ok: false, refusal: e.message }); } // CAD: HTTP status, as for the solids
+    else if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message });
     else { console.error(`Ivaldi CAD server: the timeline failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The timeline could not be built on this computer. Try again; if it keeps happening, tell Dave." }); }
   }
 }
@@ -488,7 +491,7 @@ async function timelineReq(req: http.IncomingMessage, res: http.ServerResponse):
  * it. Until there is a sign-in (finding 1) this server has one person, so the turn is the server's; with sign-in it
  * becomes each person's. The turn is taken after the request is read and checked, so a slow or bad request never holds it.
  */
-const busy = { shop: false, render: false, timeline: false };
+const busy = { shop: false, render: false };
 function refuseBusy(res: http.ServerResponse, refusal: string): void {
   json(res, 429, { ok: false, refusal });
 }
