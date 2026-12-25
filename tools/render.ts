@@ -13,11 +13,12 @@
 // Usage: node tools/render.ts <design.json | model.glb> [--preset approval|lit|staged] [--view iso-left|front|iso-right|back|all] [--out dir] [--width 2400] [--samples N] [--device auto|gpu|cpu] [--frame WxDxH] [--look walnut=oak] [--mattress] [--keep]
 import fs from "node:fs";
 import path from "node:path";
-import { checkDesign } from "@gerarden-cad/core";
+import { checkDesign, Refusal } from "@gerarden-cad/core";
 import {
   DEFAULT_SAMPLES, DEFAULT_WIDTH, FRAME_SIZE, PRESETS, frameSizeFor, VIEWS, glbExtras, parseFrameSize, parseLookSwap, renderDesign, renderGlb,
   type Device, type Preset, type RenderOptions, type RenderResult, type Vec3, type View,
 } from "@gerarden-cad/render";
+import { onlyIfBuilt } from "../packages/server/src/solids.ts";
 
 const USAGE = "Usage: node tools/render.ts <design.json | model.glb> [--preset approval|lit|staged] [--view iso-left|front|iso-right|back|all] [--out dir] [--width 2400] [--samples N] [--device auto|gpu|cpu] [--frame WxDxH] [--look walnut=oak] [--mattress] [--keep]";
 const args = process.argv.slice(2);
@@ -64,6 +65,7 @@ if (/\.glb$/i.test(file)) {
   render = (o) => renderGlb(bytes, { ...o, item: name, ...(frame ? { frame } : {}) });
 } else {
   const design = checkDesign(JSON.parse(fs.readFileSync(file, "utf8")));
+  try { await onlyIfBuilt(design); } catch (e) { if (!(e instanceof Refusal)) throw e; console.error(e.message); process.exit(2); }
   name = `${design.customer} - ${design.item} ${design.version}`;
   box = frame ?? frameSizeFor(design);
   render = (o) => renderDesign(design, { ...o, ...(frame ? { frame } : {}) });

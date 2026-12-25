@@ -273,10 +273,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   catch (e) { if (action !== "off") throw e instanceof Refusal ? refused(e.message) : e; }
 
   const out = a.opt["--out"], version = a.opt["--version"]?.trim();
-  const saved = await saveVersion(old, {}, w, { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) }, next);
-  // What the change left broken, said by name. With a step that waits (a plate turned off under its flange), the save has said both.
-  const stuck = saved.json.notBuilt ? [] : walk(saved.json.design as Design).infos.filter((s) => s.state === "broken").map((s) => `  "${s.name}" does not build: ${s.why}.`);
-  return { ...saved, text: [saved.text, ...stuck].join("\n") };
+  return saveVersion(old, {}, w, { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) }, next);
 }
 
 /** Every drawn step in order, with its state and, for --json, what it holds. */

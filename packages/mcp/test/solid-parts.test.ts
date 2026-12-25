@@ -113,14 +113,16 @@ test("price names each solid it leaves out and gives no whole price, by command 
   assert.deepEqual(via.structuredContent, JSON.parse(JSON.stringify(cli.json)));
 });
 
-test("a Join of a part an earlier Join used up: the block that stays is counted, weighed, checked and priced as left out", { timeout: 240000 }, async () => {
+test("a Join of a part an earlier Join used up: the block that stays is counted, weighed and checked as left out, and nothing is priced until that Join is gone", { timeout: 240000 }, async () => {
   // Join puts Pad into Block (5 x 3 x 2, 30 cu in). Again is refused, because Pad is gone, so Block stays.
   const f = write("Twice Joined", [plate, sketch, S2, block, pad, join("Join", "Block", "Pad"), join("Again", "Pad", "Block")]);
   const parts = await internal("ivaldi_parts", { design: f });
   assert.match(parts.content[0]!.text, /: 2 parts, 9\.05 lb /); // 30 x 0.2836 = 8.508, and the plate's 0.543
   const check = await internal("ivaldi_check", { design: f });
   assert.deepEqual([check.structuredContent.result, check.structuredContent.notChecked], ["incomplete", ["Block"]]);
-  const { complete, notPriced, total } = (await internal("ivaldi_price", { design: f })).structuredContent.priced;
+  assert.match((await internal("ivaldi_price", { design: f })).content[0]!.text, /^Twice Joined v1 is not finished: 1 step is not built\. Nothing was written\.\n {4}"Again" does not build: /);
+  const once = write("Once Joined", [plate, sketch, S2, block, pad, join("Join", "Block", "Pad")]);
+  const { complete, notPriced, total } = (await internal("ivaldi_price", { design: once })).structuredContent.priced;
   assert.deepEqual({ complete, notPriced, total }, { complete: false, notPriced: ["Block"], total: null });
   const record = await internal("ivaldi_record", { kind: "design", design: f, by: "Test", why: "joined twice" });
   assert.match(record.content[0]!.text, /1 solid not checked yet \(Block: Again /);
@@ -141,7 +143,8 @@ test("a material goes on the parts there really are: a used up block follows its
   assert.equal(one.exit, 2);
   assert.match(one.text, /"Join" joins "Block", which is steel, and "Pad", which is aluminum/);
   const both = await run(["set", apart, "--material", "Pad=aluminum", "--material", "Block=aluminum", ...args]);
-  assert.equal(both.exit, 0, both.text);
+  assert.equal(both.exit, 1, both.text); // written, and not finished: its Join does not build
+  assert.match(both.text, /^Wrote .*\n[^]*\n  NOT FINISHED: 1 step is not built\.\n {4}"Join" does not build: /);
   assert.match((await run(["parts", String(both.json.file)])).text, /3 parts, 5\.22 lb/); // 48 x 0.0975, and the plate's 0.543
 });
 
@@ -176,7 +179,9 @@ test("the connector gives each left out solid's whole name, in the words and in 
   const check = await tool("ivaldi_check", { design: f });
   assert.ok(check.content[0]!.text.includes(`2 solids not checked yet (${one}: Drill does not build: `) && check.content[0]!.text.includes(`; ${two}: Drill 2 `), check.content[0]!.text);
   assert.deepEqual(check.structuredContent.notChecked, [one, two]);
-  const price = await internal("ivaldi_price", { design: f });
+  assert.match((await internal("ivaldi_price", { design: f })).content[0]!.text, /^Long Names v1 is not finished: 2 steps are not built\. Nothing was written\.\n {4}"Drill" does not build: .*\n {4}"Drill 2" does not build: /);
+  const built = write("Long Names Built", [plate, sketch, { ...S2, at: [4, 0, 0] }, { ...block, name: one }, { ...pad, name: two }]);
+  const price = await internal("ivaldi_price", { design: built });
   assert.ok(price.content[0]!.text.includes(`2 solids are not in this price yet: ${both}.`), price.content[0]!.text);
   assert.deepEqual(price.structuredContent.priced.notPriced, [one, two]);
   for (const command of ["parts", "cutlist"]) {
@@ -194,7 +199,7 @@ test("a hole that misses its block: every command and the connector say the bloc
   }
   const check = await tool("ivaldi_check", { design: f });
   assert.deepEqual([check.structuredContent.result, check.structuredContent.notChecked, check.structuredContent.parts, check.structuredContent.weightLb], ["incomplete", ["Block"], 1, null]);
-  assert.deepEqual((await internal("ivaldi_price", { design: f })).structuredContent.priced.notPriced, ["Block"]);
+  assert.match((await internal("ivaldi_price", { design: f })).content[0]!.text, /^Missed Hole v1 is not finished: 1 step is not built\. Nothing was written\.\n {4}"Drill" does not build: /);
   await internal("ivaldi_record", { kind: "design", design: f, by: "Test", why: "missed" });
   const entry = readJournal("Shop Stock Solids").entries.findLast((e) => e.kind === "check" && e.item === "Missed Hole")!, data = entry.data as Record<string, unknown>;
   assert.deepEqual([data.result, data.parts, data.notChecked], ["incomplete", 1, ["Block"]]);

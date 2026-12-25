@@ -39,23 +39,27 @@ const written = (item: string, drawn: unknown[], sizes?: Design["sizes"]) => {
 const four = (file: string) => [["check", file], ["cutlist", file], ["parts", file], ["set", file, "--material", "Left=aluminum", "--by", "Test", "--why", "waiting"]];
 /** What the screen's timeline is sent for each step that is not built: the words it shows. */
 const onScreen = async (design: Design) => (await solidsOf({ design })).solids.flatMap((s) => s.steps).filter((s) => s.status !== "ok")
-  .map((s) => ({ name: s.sourceName, state: s.status === "skipped" ? "waits" : "broken", why: s.message }));
+  .map((s) => ({ name: s.sourceName, state: s.status === "skipped" ? "waits" : "broken", why: s.message, ...(s.waitsOn ? { waitsOn: s.waitsOn } : {}) }));
+type Stuck = { name: string; state: string; why: string; waitsOn?: string };
+/** What the data says of each step not built, its kind left out: the screen has that from the list. */
+const inData = (json: Record<string, unknown>) => (json.notBuilt as (Stuck & { kind: string })[] | undefined)?.map(({ kind: _, ...s }) => s);
 
 /** All four commands name each step in the screen's words, in the text and the data, and end with exit code 1. */
-async function allFour(item: string, drawn: unknown[], want: { name: string; state: string; why: string }[], sizes?: Design["sizes"]) {
+async function allFour(item: string, drawn: unknown[], want: Stuck[], sizes?: Design["sizes"]) {
   const { design, file } = written(item, drawn, sizes);
   assert.deepEqual(await onScreen(design), want, `${item} on screen`);
   for (const command of four(file)) {
     const r = await run(command), what = `${item}, ${command[0]}`;
     assert.equal(r.exit, 1, `${what}: ${r.text}`);
-    assert.deepEqual((r.json.notBuilt as { name: string; state: string; why: string }[] | undefined)?.map(({ name, state, why }) => ({ name, state, why })), want, what);
+    assert.deepEqual(inData(r.json), want, what);
     for (const s of want) assert.ok(r.text.includes(`\n    "${s.name}" ${s.state === "waits" ? "" : "does not build: "}${s.why.replace(/\.$/, "")}.`), `${what} does not say ${s.name}: ${r.text}`);
     assert.match(r.text, new RegExp(`\n  NOT FINISHED: ${want.length === 1 ? "1 step is" : `${want.length} steps are`} not built\\.\n`), what);
     assert.doesNotMatch(r.text, /every check passes/, what);
   }
   assert.notEqual((await run(["check", file])).json.result, "pass");
 }
-const waits = (name: string, why: string) => ({ name, state: "waits", why });
+/** The one it waits on is named in the words and by itself, as for a flange (core steps.ts). */
+const waits = (name: string, why: string) => ({ name, state: "waits", why, waitsOn: "Join" });
 const APART = "Step 2 (combine): Right does not touch the part along a face, so they cannot be one part. Move one until they meet or overlap.";
 
 test("E53: a hole in the steel a turned off join brought in waits for that join, and so does the next one, by all four commands", async () => {
@@ -76,7 +80,7 @@ test("a hole after a join the modeller refused waits for that join, with the mod
   for (const command of ["check", "cutlist", "parts"]) {
     const r = await run([command, file]);
     assert.equal(r.exit, 1, r.text);
-    assert.deepEqual((r.json.notBuilt as { name: string; state: string; why: string }[]).map(({ name, state, why }) => ({ name, state, why })), want);
+    assert.deepEqual(inData(r.json), want);
     assert.ok(r.text.includes(`\n    "Join" does not build: ${APART}\n    "Cut" ${why}\n    "Drill" ${why}\n`), r.text);
     assert.ok(r.text.includes(`Left: Cut ${why}`), r.text); // the line of its solid says it in the same words
   }
@@ -103,12 +107,13 @@ test("turning the join off by command says at once which hole waits, and turning
   assert.ok(!("notBuilt" in on.json));
 });
 
-test("with no step that waits every answer is as it was: a hole in Left's own steel passes, one that misses is broken and not waiting", async () => {
-  for (const [item, x, exits, result] of [["Own steel", 1, [0, 0, 0, 0], "pass"], ["Missed", 20, [1, 0, 0, 0], "incomplete"]] as const) {
-    const { file } = written(item, [...pushed(1, { off: true }), ...drill("Drill", x)]), answers = [];
-    for (const command of four(file)) answers.push(await run(command));
-    assert.deepEqual(answers.map((r) => r.exit), exits, item);
-    assert.equal(answers[0]!.json.result, result);
-    for (const r of answers) { assert.ok(!("notBuilt" in r.json)); assert.doesNotMatch(r.text, /NOT FINISHED|waits on/); }
+test("a hole in Left's own steel passes beside a join that is off, and one that misses is broken, not waiting, and named by all four commands", async () => {
+  const { file } = written("Own steel", [...pushed(1, { off: true }), ...drill("Drill", 1)]);
+  for (const command of four(file)) {
+    const r = await run(command);
+    assert.equal(r.exit, 0, r.text);
+    assert.ok(!("notBuilt" in r.json));
+    assert.doesNotMatch(r.text, /NOT FINISHED|waits on/);
   }
+  await allFour("Missed", [...pushed(1, { off: true }), ...drill("Drill", 20)], [{ name: "Drill", state: "broken", why: "Step 2 (drill): circle o1 does not cut the target part. Check its centre, sketch plane, and depth." }]);
 });

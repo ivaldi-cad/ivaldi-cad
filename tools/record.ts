@@ -8,7 +8,7 @@
 // Example: node tools/record.ts correction fixtures/beds/king.design.json --by Brandon --why "Footboard posts 1/8 short"
 import fs from "node:fs";
 import { Refusal, solidsNotCheckedNamed, type Design } from "@gerarden-cad/core";
-import { solidsLeftOut } from "../packages/server/src/solids.ts";
+import { onlyIfBuilt, solidsLeftOut } from "../packages/server/src/solids.ts";
 import { backupAll, backupDir, changeText, dataDir, history, jobName, recordChange, recordCheck, recordDesign, type Change, type Entry } from "../packages/server/src/journal.ts";
 
 const USAGE = 'Usage: node tools/record.ts <design|correction|customer-change|approval> <design.json> --by "Name" --why "..." [--set "<approval PDF file name>"]\n       node tools/record.ts history <job name | design.json>\n       node tools/record.ts backup';
@@ -60,6 +60,7 @@ try {
   } else {
     if (!by || !why) { console.error(`Give --by "Name" and --why "the reason".\n${USAGE}`); process.exit(2); }
     const design = readDesign(target);
+    if (kind === "approval") await onlyIfBuilt(design); // an approval lets it out
     // The design version first; a new version also gets its check recorded.
     const r = recordDesign(design, { by, why });
     if (kind === "design") {

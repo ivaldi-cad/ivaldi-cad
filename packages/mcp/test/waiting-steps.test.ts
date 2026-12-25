@@ -16,7 +16,7 @@ const { run } = await import("@gerarden-cad/cli");
 const { createServer } = await import("../src/index.ts");
 type Answer = { isError?: boolean; content: { text: string }[]; structuredContent: Record<string, unknown>; _meta: Record<string, unknown> };
 const [a, b] = InMemoryTransport.createLinkedPair();
-await createServer({ internal: false }).connect(a);
+await createServer({ internal: true }).connect(a);
 const client = new Client({ name: "ivaldi-test", version: "0.0.0" });
 await client.connect(b);
 const tool = async (name: string, args: Record<string, unknown>) => (await client.callTool({ name, arguments: args })) as unknown as Answer;
@@ -53,5 +53,22 @@ test("a step that waits: check, cutlist, parts and set give an AI the command's 
     for (const text of [cli.text, via.content[0]!.text]) assert.match(text, words, `${item}, set`);
     assert.deepEqual([via._meta["ivaldi/exit"], cli.exit], [1, 1]);
     assert.deepEqual(via.structuredContent.notBuilt, JSON.parse(JSON.stringify(cli.json.notBuilt)));
+  }
+});
+
+test("shop, price, render and record approval: an AI gets the command's own refusal of a design with a step that is not built, and nothing is written", async () => {
+  const file = path.join(data, "Refused v1.json"), out = path.join(data, "out"); // of the test above: only the modeller knows its Join does not build
+  const whole = () => Object.fromEntries((fs.readdirSync(data, { recursive: true }) as string[]).sort().map((f) => { const at = path.join(data, f); return [f, fs.statSync(at).isFile() ? fs.readFileSync(at, "base64") : "folder"]; }));
+  const was = whole();
+  for (const [name, args, command] of [
+    ["ivaldi_shop", { pieces: [{ design: file }], drawn: "Test", out }, ["shop", file, "--drawn", "Test", "--out", out]],
+    ["ivaldi_price", { design: file }, ["price", file]],
+    ["ivaldi_render", { design: file, view: "front", width: 64, samples: 1, out }, ["render", file, "--view", "front", "--width", "64", "--samples", "1", "--out", out]],
+    ["ivaldi_record", { kind: "approval", design: file, by: "Test", why: "yes" }, ["record", "approval", file, "--by", "Test", "--why", "yes"]],
+  ] as const) {
+    const via = await tool(name, args), cli = await run([...command]);
+    assert.match(cli.text, /^Refused v1 is not finished: 2 steps are not built\. Nothing was written\.\n {4}"Join" does not build: .+\n {4}"Drill" waits on Join, which is broken: /, name);
+    assert.deepEqual([via.content[0]!.text, via._meta["ivaldi/exit"], via.isError, cli.exit], [cli.text, 2, true, 2], name);
+    assert.deepEqual(whole(), was, name);
   }
 });
