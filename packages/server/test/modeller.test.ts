@@ -114,16 +114,22 @@ test("the thread reads a bought part's kept copy from the data folder of the pro
   } finally { desk.close(); fs.rmSync(theirs, { recursive: true, force: true }); }
 });
 
-test("while another set of shop rules is on, the answer is by that set", async () => {
+test("a shop rule that a solid's check reads is changed, and the next answer follows it", async () => {
+  // A 1/2 in square core down the middle of a 1 in square tube touches nothing. With a 0.3 in wall the same core is in the steel.
   const theirs = structuredClone(gerarden) as { id: string; numbers: Record<string, { value: number }> };
   theirs.id = "test-shop";
-  theirs.numbers.STEEL_DENSITY!.value = 0.5;
-  const folded = design([{ kind: "plate", name: "Tray", stock: "sheet 11ga", plane: "front", at: [0, 20, 0], w: 10, h: 6 }, { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: 2, angle: 90, way: "up" }]);
-  useRules(loadRuleSet(theirs));
+  theirs.numbers.WALL_16GA!.value = 0.3;
+  const sleeved = design([{ kind: "member", name: "Sleeve", stock: "tube 1x1 16ga", from: [0, 0, 0], to: [0, 0, 24] }, ...box("Core", [-0.25, -0.25, 0], 0.5, 0.5, 12)]);
+  const overlap = async () => (await solidsOf({ design: sleeved })).checks!.find((c) => c.name === "No two parts overlap")!.state;
+  assert.equal(await overlap(), "PASS");
   try {
-    const [tray] = (await solidsOf({ design: folded })).solids;
-    assert.ok(Math.abs(tray!.weightLb! / tray!.volume - 0.5) < 1e-9, `${tray!.weightLb! / tray!.volume} lb a cubic inch`);
+    useRules(loadRuleSet(theirs));
+    assert.equal(await overlap(), "FAIL");
+    const asked = overlap();
+    useRules(GERARDEN);
+    assert.equal(await asked, "FAIL", "asked under their rules, so answered by them, though others were on by then");
   } finally { useRules(GERARDEN); }
+  assert.equal(await overlap(), "PASS");
 });
 
 /** How many programs a program has started. */

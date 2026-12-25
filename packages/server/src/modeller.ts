@@ -3,6 +3,8 @@
 // step is stopped by ending it (brep step-in.ts reads a STEP file the same way).
 import { Worker } from "node:worker_threads";
 import { Refusal } from "@gerarden-cad/core";
+import { activeRules } from "@gerarden-cad/core/rules/active";
+import { ruleText } from "@gerarden-cad/core/rules/load";
 import { dataDir } from "./journal.ts";
 
 /** thread and here are for the tests: another thread to stand in, and a made up fault that is in this program only. */
@@ -18,7 +20,15 @@ export class Dropped extends Refusal {
   constructor() { super("A newer change took the place of this question."); }
 }
 
-export interface Sent { ask: unknown; /** The data folder the asker reads, where the kept copies of files are. */ data: string; /** Set to 1 when nobody waits any more: the thread stops at the next solid. */ drop: Int32Array }
+export interface Sent {
+  ask: unknown;
+  /** The data folder the asker reads, where the kept copies of files are. */
+  data: string;
+  /** The shop rules that were on when it was asked: the answer is made under this set and no other. */
+  rules: { key: string; text: string };
+  /** Set to 1 when nobody waits any more: the thread stops at the next solid. */
+  drop: Int32Array;
+}
 export type Reply = { answer: unknown } | { refusal: string } | { failed: string };
 interface Question { sent: Sent; done(answer: unknown): void; fail(e: Error): void }
 
@@ -71,8 +81,10 @@ function start(): Worker {
 /** Asks the thread, after the questions asked before this one. gone: the asker no longer waits for the answer. */
 export function askBeside<T>(ask: unknown, gone?: AbortSignal): Promise<T> {
   if (gone?.aborted) return Promise.reject(new Dropped());
+  const set = activeRules();
   return new Promise<T>((done, fail) => {
-    const q: Question = { sent: { ask, data: dataDir(), drop: new Int32Array(new SharedArrayBuffer(4)) }, done: done as (a: unknown) => void, fail }; // CAD: bytes of one flag
+    const sent: Sent = { ask, data: dataDir(), rules: { key: set.key, text: ruleText(set) }, drop: new Int32Array(new SharedArrayBuffer(4)) }; // CAD: bytes of one flag
+    const q: Question = { sent, done: done as (a: unknown) => void, fail };
     gone?.addEventListener("abort", () => {
       const at = line.indexOf(q);
       if (at >= 0) line.splice(at, 1);

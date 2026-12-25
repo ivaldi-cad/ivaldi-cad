@@ -4,7 +4,9 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import type http from "node:http";
-import { buildAround, SCHEMA, sketchTools as T, solidsWith, type Design } from "@gerarden-cad/core";
+import { buildAround, GERARDEN, loadRuleSet, rememberSolids, SCHEMA, sketchTools as T, solidsWith, type Design } from "@gerarden-cad/core";
+import { useRules } from "@gerarden-cad/core/rules/active";
+import gerarden from "../../core/src/rules/gerarden.json" with { type: "json" };
 import { start } from "../src/server.ts";
 import { MODELLER } from "../src/modeller.ts";
 import { solidsOf } from "../src/solids.ts";
@@ -33,4 +35,14 @@ test("an older look that nobody waits for any more ends first, and its late answ
   await assert.rejects(older);
   await newer; // after the older one's late answer, which the queue waits for before it sends this one
   assert.equal(found(), 2);
+});
+
+test("shop rules that change while a question is under way: what was found under the old ones is not remembered", async () => {
+  rememberSolids(buildAround(design("v1")).parts); // nothing is known of it
+  const asked = solidsOf({ design: design("v1") });
+  try {
+    useRules(loadRuleSet({ ...structuredClone(gerarden), id: "test-shop" }));
+    await asked;
+  } finally { useRules(GERARDEN); }
+  assert.equal(found(), null);
 });

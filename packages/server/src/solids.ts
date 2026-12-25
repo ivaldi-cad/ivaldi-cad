@@ -83,8 +83,8 @@ const upTo = (o: { design?: unknown; marker?: unknown }) => { const source = che
 
 /** What one question to the modeller is. */
 export type Ask = { design?: unknown; marker?: unknown };
-/** What one look gives: the answer, what to remember of the design it was asked about (left out when there is nothing), and the shop rules it was built by. */
-export interface Looked { answer: SolidsAnswer; measures?: SolidMeasure[]; rules: string }
+/** What one look gives: the answer, and what to remember of the design it was asked about (left out when there is nothing). */
+export interface Looked { answer: SolidsAnswer; measures?: SolidMeasure[] }
 
 // The program that answers the page is the one that is listening. In any other (a command, the connector) nobody waits behind
 // the modeller, and a thread would only make it start slower.
@@ -99,11 +99,10 @@ export async function solidsOf(o: Ask, gone?: AbortSignal): Promise<SolidsAnswer
     if (!beside()) return (await modelled(o)).answer;
     // The thread takes one question at a time, in the order asked, and each answer is remembered here as it arrives: of two
     // looks at the same design, the one that looked last is the one remembered.
-    const { answer, measures, rules } = await askBeside<Looked>({ design: o.design, marker: o.marker }, gone);
-    // shortcut: the thread has the built-in shop rules only, so while another set is on here the work is done again here; send
-    // the set with the question when the server can turn one on.
-    if (rules !== activeRules().key) return (await modelled(o)).answer;
-    if (measures) rememberSolids(buildAround(upTo(o).design).parts, measures);
+    const { key } = activeRules(); // the set the question goes with
+    const { answer, measures } = await askBeside<Looked>({ design: o.design, marker: o.marker }, gone);
+    // Other shop rules can go on while a question is under way: what the old ones found is not remembered.
+    if (measures && activeRules().key === key) rememberSolids(buildAround(upTo(o).design).parts, measures);
     return answer;
   } catch (e) {
     if (!(e instanceof Dropped)) try { rememberSolids(buildAround(upTo(o).design).parts); } catch { /* it does not build, so nothing was kept of it */ }
@@ -224,5 +223,5 @@ export async function modelled(o: Ask, stop: () => void = () => {}): Promise<Loo
       }
     }
   }
-  return { answer: { solids, ...(checks ? { checks } : {}) }, ...(remember ? { measures: remember } : {}), rules: activeRules().key };
+  return { answer: { solids, ...(checks ? { checks } : {}) }, ...(remember ? { measures: remember } : {}) };
 }
