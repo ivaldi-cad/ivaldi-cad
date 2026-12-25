@@ -11,6 +11,8 @@ import { compareVersions, parts, unsavedName, type Version } from "../what-chang
 import { asked, askFor, news, others, reasons, useAsked, useSeen, type Kind } from "./asked.ts";
 import { StillOpen } from "./files.tsx";
 
+const SETTLE_MS = 300; // CAD: how long the design rests before it is compared again, in milliseconds
+
 /** Asks for the shop files of a saved version, here and on the Whole job page. */
 export function makeShop(c: Ctx, saved: string, why: string): void {
   const by = c.form.by.trim(), job = c.base;
@@ -87,7 +89,7 @@ export function Pictures({ c }: { c: Ctx }) {
   </div>;
 }
 
-const NOW = "now", SETTLE_MS = 300; // CAD: how long the design rests before it is compared again, in milliseconds
+const NOW = "now";
 /** The two versions picked, by the design that was open: another one starts with its own. */
 let picked: { of: string; from: string; to: string } | null = null;
 

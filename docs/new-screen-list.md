@@ -13,18 +13,18 @@ Step S4 moves every tool to the new screen, and step S5 then deletes the old one
 | 1. Templates, sizes and named sizes | 23 | 0 | 0 | 0 | 23 | 0 |
 | 2. Plates, members and frames | 27 | 23 | 0 | 3 | 53 | 2 |
 | 3. Extrude, revolve, hole, fillet, chamfer, shell and combine | 13 | 14 | 2 | 5 | 34 | 3 |
-| 4. Checks, cut list, shop files, approval and renders | 20 | 6 | 0 | 11 | 37 | 4 |
+| 4. Checks, cut list, shop files, approval and renders | 26 | 0 | 0 | 11 | 37 | 3 |
 | 5. Sheet metal and the flat view | 3 | 7 | 0 | 3 | 13 | 1 |
 | 6. Looks, window sizes and the switch | 9 | 0 | 0 | 0 | 9 | 1 |
-| 7. Fits none of the S4 jobs | 88 | 14 | 0 | 18 | 120 | 8 |
-| **All** | 183 | 64 | 2 | 40 | 289 | 19 |
+| 7. Fits none of the S4 jobs | 89 | 13 | 0 | 18 | 120 | 8 |
+| **All** | 190 | 57 | 2 | 40 | 289 | 18 |
 
 - **works**: you can do it in the new screen.
 - **goes to the old screen**: the new screen has the button, and it opens the old screen at that tool.
 - **later**: the new screen has the button, and it only says that it comes later, though the old screen can do it today.
 - **missing**: nothing in the new screen leads to it, or it does not tell you.
 
-Of the 183 lines that work, 63 have a browser test for the old screen only. S5 deletes those tests, so each needs one in the new screen first.
+Of the 190 lines that work, 60 have a browser test for the old screen only. S5 deletes those tests, so each needs one in the new screen first.
 
 ## The ten most likely to be forgotten
 
@@ -33,7 +33,7 @@ Of the 183 lines that work, 63 have a browser test for the old screen only. S5 d
 3. **Draw a frame.** It is not in the new list of tools at all, not even as "later". It is a button inside the old Members tab, where only someone who knows it will look.
 4. **Holes in a row and mirrored holes.** The old Hole box makes both today. The new Pattern and Mirror tools say "later", so they look like something new. They come with step 2.3, and S5 does not wait for 2.3. The same trap holds for opening up a template part (2.7) and for the flat view (3.1).
 5. **Bend it the other way.** It is a small button on the old timeline. In the new screen, Edit on a flange goes to the old screen and nothing opens there (read in the code, not run).
-6. **What shop files say when something goes wrong.** When the job record was not copied to its backup, the Whole job page shows the files and does not say so. When the files are written but the job record could not be confirmed, it says nothing at all: no folder, no warning, and the button stays at "Making the files" (read in the code, not run). The page also writes the same reason every time, and names only the DXF and PDF files. **Piece B1 put the first two right**; the reason and the other files are B3.
+6. **What shop files say when something goes wrong.** When the job record was not copied to its backup, the Whole job page shows the files and does not say so. When the files are written but the job record could not be confirmed, it says nothing at all: no folder, no warning, and the button stays at "Making the files" (read in the code, not run). The page also writes the same reason every time, and names only the DXF and PDF files. **Put right by pieces B1 and B3.**
 7. **Parts moved by hand.** The old timeline shows each moved part and why it was moved. The new one does not, there is no test for it, and no template shows it unless someone moved a part.
 8. **Damaged work, and a save nobody confirmed.** Saving damaged work to a file and looking in the catalogue are seen only on a bad day, so no one misses them while trying out the new screen. **Put right by piece B1.**
 9. **An old arc that moves.** The old screen warns before it opens a sketch whose arc is not as it was typed. The new one moves it without a word. Dragging a point and sizing between two points are gone too.
@@ -60,7 +60,7 @@ Two lanes that share no file after piece 0. Lane A is what you make, lane B is w
 |---|---|
 | B1. What must never be wrong or lost: the count on the bar (S5 waits for it), damaged work, a save nobody confirmed, a backup that was missed, a job record that could not be confirmed. **Done** | `bar.tsx`, `lists.tsx`, `files.tsx`, `whole.tsx` |
 | B2. Settings and named sizes, with Try again. **Done** | new `settings.tsx`, `lists.tsx`, `tools-read.tsx`; the rules out of `packages/app/src/params.tsx` and `sizes.tsx` |
-| B3. Shop files, renders and What changed | new `shop.tsx`, `whole.tsx`, `frame.tsx`, `keep.ts`, `tools-read.tsx` |
+| B3. Shop files, renders and What changed. **Done** | new `shop.tsx`, `asked.ts`, `whole.tsx`, `frame.tsx`, `keep.ts`, `tools-read.tsx` |
 | B4. All about a part or a solid: its facts, material and volume, its steps, the cut list line, the right click menu | `lists.tsx`, `menu.tsx`, `tree.tsx` |
 | B5. The view: section, show only, X-ray, finished look, the pull apart slider, the name at the mouse, the spacebar | new `views.tsx`, `frame.tsx`, `tree.tsx`, `tools-read.tsx` |
 | B6. The flat view, and the timeline: bend the other way, moved parts, versions, the missing words | new `flat.tsx`, `timeline.tsx`, `frame.tsx` |
@@ -235,19 +235,19 @@ Three things for whoever plans S5:
 | Open up a template part and read how it was built, step by step, each with its state | Right click a part, Open up into steps | `panels/steps.tsx`: StepsPanel; `state.tsx`: askSteps | `app.access`: Open up into steps: the part's steps show on the timeline, and a click on a ...; `app.access`: Open up into steps on a real part: the server's steps are shown as built | **missing** | 2.7 |
 | Roll that one part back to one of its steps | Steps panel, click a step | `panels/steps.tsx`: StepsPanel | `app.access`: Open up into steps: the part's steps show on the timeline, and a click on a ... | **missing** | 2.7 |
 | Read that part's volume, surface and box, and cut it at a height for the area of the cut | Steps panel, Cut at height | `panels/steps.tsx`: StepsPanel | no test | **missing** |  |
-| Make the shop files of a saved version | Make shop files on the toolbar, Make them | `shop.tsx`: ShopPanel | `app.edit`: Make shop files: a saved version's shop files, with who and why; not for a ... | **works**: on the Whole job page. The Shop files tool itself still opens the old screen | S7 |
-| Say why the files are made; it goes in the job record | Shop panel, Why | `shop.tsx`: ShopPanel | `app.edit`: Make shop files: a saved version's shop files, with who and why; not for a ... | **goes to the old screen**: the Whole job page writes the same words every time | S7 |
-| Read why shop files cannot be made yet | Hover the grey button | `state.tsx`: shopWhy | `app.edit`: Make shop files: a saved version's shop files, with who and why; not for a ...; `next.tools`: a tool that has not moved yet opens the old screen at that tool, and one that ... | **works** |  |
-| Read which folder the files are in, and what to know about them | Shop panel | `shop.tsx`: ShopPanel | `app.edit`: Make shop files: a saved version's shop files, with who and why; not for a ... | **works** |  |
-| See every file that was made: laser files, saw list, steel and buy lists, STEP, GLB, drawings | Shop panel, the list | `shop.tsx`: ShopPanel | `app.edit`: Make shop files: a saved version's shop files, with who and why; not for a ...; `app.access`: a saved table's Shop results fit and are reachable by keyboard at 683 x 728 | **goes to the old screen**: the Whole job page names only the DXF and PDF files | S7 |
-| Be told which solids the shop files leave out | Shop panel, before and after | `shop.tsx`: ShopPanel; `state.tsx`: shopSolids | `app.solids-left-out`: a saved plate and block: a clash is named with how much they share, a touch ...; `app.solids-left-out`: a saved Join of two solids that do not touch: its part is not checked and ... | **works**: said, but the solids are not named | 2.8d |
+| Make the shop files of a saved version | Make shop files on the toolbar, Make them | `shop.tsx`: ShopPanel | `app.edit`: Make shop files: a saved version's shop files, with who and why; not for a ...; `next.shop`: shop files: which version, why, every file by its plain name, ...; the same shop run from both screens: the same files, ... | **works**: Shop files, and the Whole job page | S7 |
+| Say why the files are made; it goes in the job record | Shop panel, Why | `shop.tsx`: ShopPanel | `app.edit`: Make shop files: a saved version's shop files, with who and why; not for a ...; `next.shop`: shop files: which version, why, ...; the Whole job page and the panel tell of one run ... | **works**: the Whole job page takes the reason typed there | S7 |
+| Read why shop files cannot be made yet | Hover the grey button | `state.tsx`: shopWhy | `app.edit`: Make shop files: a saved version's shop files, with who and why; not for a ...; `next.tools`: a tool that has not moved yet opens the old screen at that tool, and one that ...; `next.shop`: a server that is off, a page of markup and a refusal are said in words, ... | **works** |  |
+| Read which folder the files are in, and what to know about them | Shop panel | `shop.tsx`: ShopPanel | `app.edit`: Make shop files: a saved version's shop files, with who and why; not for a ...; `next.shop`: shop files: which version, why, every file by its plain name, the folder and what to know | **works** |  |
+| See every file that was made: laser files, saw list, steel and buy lists, STEP, GLB, drawings | Shop panel, the list | `shop.tsx`: ShopPanel | `app.edit`: Make shop files: a saved version's shop files, with who and why; not for a ...; `app.access`: a saved table's Shop results fit and are reachable by keyboard at 683 x 728; `next.shop`: shop files: which version, why, every file by its plain name, ...; `next.shop.test`: every file of a run is listed once, ... | **works**: by kind, each with what it is for | S7 |
+| Be told which solids the shop files leave out | Shop panel, before and after | `shop.tsx`: ShopPanel; `state.tsx`: shopSolids | `app.solids-left-out`: a saved plate and block: a clash is named with how much they share, a touch ...; `app.solids-left-out`: a saved Join of two solids that do not touch: its part is not checked and ...; `next.shop`: the Whole job page and the panel tell of one run: ... the solids by name, ... | **works**: by name, also on the Whole job page | 2.8d |
 | Be told that the job record was not copied to its backup folder | Shop panel, warning beside the folder | `shop.tsx`: ShopPanel | `next.never-lost`: a backup that was missed is said, after a save and after a shop run, ... | **works**: in Open and save and on the Whole job page, on every piece of that job, also after a reload, until a later copy is made. The old screen does not say it after a save | S7 |
 | Be told that the files were written but the job record could not be confirmed | Shop panel, red line with the folder | `shop.tsx`: ShopPanel | `app.steps`: Shop warns only after a finalized run's output append fails; `next.never-lost`: a job record that could not be confirmed is said with the folder, ... | **works**: in Open and save and on the Whole job page, for that version and folder, also after a reload, until "I have looked" | S7 |
-| Shop files that are refused, or a server that is off, say so in words | Shop panel, red line | `shop.tsx`: ShopPanel; `words.ts`: ask | `app.access`: M19: the ... panel, its server ...: a plain sentence, no TypeError or ...; `next.late`: a late refusal of the shop files is not said over work that came back since | **works** |  |
-| Make the four approval pictures of a saved version | Approval renders on the toolbar, Render them | `renders.tsx`: RenderPanel | `app.edit`: Approval renders: a saved version's pictures, shown in the app; not for a ... | **goes to the old screen** |  |
-| Read that pictures take minutes and wait for another render | Renders panel | `renders.tsx`: RenderPanel | no test | **goes to the old screen** |  |
-| See the pictures, and open one in its own tab | Renders panel, click a picture | `renders.tsx`: RenderPanel | `app.edit`: Approval renders: a saved version's pictures, shown in the app; not for a ... | **goes to the old screen** |  |
-| Pictures that are refused say why | Renders panel, red line | `renders.tsx`: RenderPanel; `words.ts`: ask | `app.access`: M19: the ... panel, its server ...: a plain sentence, no TypeError or ... | **goes to the old screen** |  |
+| Shop files that are refused, or a server that is off, say so in words | Shop panel, red line | `shop.tsx`: ShopPanel; `words.ts`: ask | `app.access`: M19: the ... panel, its server ...: a plain sentence, no TypeError or ...; `next.late`: a late refusal of the shop files is not said over work that came back since; `next.shop`: asked for one version and answered after another design was opened: ...; a server that is off, ... | **works**: also when another design was opened meanwhile |  |
+| Make the four approval pictures of a saved version | Approval renders on the toolbar, Render them | `renders.tsx`: RenderPanel | `app.edit`: Approval renders: a saved version's pictures, shown in the app; not for a ...; `next.shop`: pictures: four of a saved version, ... | **works**: Renders |  |
+| Read that pictures take minutes and wait for another render | Renders panel | `renders.tsx`: RenderPanel | `next.shop`: pictures: four of a saved version, that they take minutes, ... | **works** |  |
+| See the pictures, and open one in its own tab | Renders panel, click a picture | `renders.tsx`: RenderPanel | `app.edit`: Approval renders: a saved version's pictures, shown in the app; not for a ...; `next.shop`: pictures: four of a saved version, ... one opens in a tab of its own | **works** |  |
+| Pictures that are refused say why | Renders panel, red line | `renders.tsx`: RenderPanel; `words.ts`: ask | `app.access`: M19: the ... panel, its server ...: a plain sentence, no TypeError or ...; `next.shop`: pictures that are refused say why, only with their own version; ... | **works** |  |
 
 ## 5. Sheet metal and the flat view
 
@@ -283,7 +283,7 @@ Three things for whoever plans S5:
 
 ## 7. Fits none of the S4 jobs
 
-S4 has no job for these. 32 of them do not work in the new screen yet, so S4 needs a job for them too, or they fall between S4 and S5.
+S4 has no job for these. 31 of them do not work in the new screen yet, so S4 needs a job for them too, or they fall between S4 and S5.
 
 ### 7a. Designs, saving and versions
 
@@ -324,7 +324,7 @@ S4 has no job for these. 32 of them do not work in the new screen yet, so S4 nee
 | Be told when this browser cannot keep unsaved work | Side panel, red line | `panels/side.tsx`: Side; `rescue.ts`: draftKept | `app.keep`: when the browser has no room to keep new work beside a damaged draft, the ...; `rescue.test`: with no room to set damaged text aside, newer work does not take its place ... | **works** |  |
 | Be asked before the page closes with work not saved | A question from the browser | `state.tsx`: useApp | `app.keep`: BUG-04: an unfinished plate is never dropped without asking: a timeline step ...; `errors.e49`: Part of E49: the page left with unsaved work asks once, Cancel keeps ...; `next.errors-job`: Part of E49: closed with a tool open and work not saved it asks once, Cancel ... | **works** |  |
 | See the versions of this piece side by side and open one | Timeline, last part | `panels/timeline.tsx`: Timeline | `app.edit`: the timeline lists the piece's versions; a click opens one, and What changed ... | **missing**: each version can still be opened from the list of designs | L3 |
-| Read what changed since the version before, and what it did | What changed, on the timeline | `state.tsx`: whatChanged; `panels/timeline.tsx`: Timeline | `app.edit`: the timeline lists the piece's versions; a click opens one, and What changed ... | **goes to the old screen** |  |
+| Read what changed since the version before, and what it did | What changed, on the timeline | `state.tsx`: whatChanged; `panels/timeline.tsx`: Timeline | `app.edit`: the timeline lists the piece's versions; a click opens one, and What changed ...; `next.shop`: what changed: between any two saved versions, ...; what changed: a late answer about other versions is not shown, ... | **works**: between any two versions, and to the work not saved yet |  |
 
 ### 7b. Sketches
 

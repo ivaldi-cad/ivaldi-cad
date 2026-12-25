@@ -137,7 +137,7 @@ test("the same shop run from both screens: the same files, letter for letter, an
   assert.deepEqual(is, was);
 });
 
-test("asked for one version and answered after another design was opened: the answer is said by name, and shown only with its own version", { timeout: 120_000 }, async (t) => {
+test("Part of E48: asked for one version and answered after another design was opened: the answer is said by name, and shown only with its own version", { timeout: 120_000 }, async (t) => {
   const one = put("Late", "One"), two = put("Late", "Two"), p = await start(t);
   const FAULTS: [string, (r: Route) => Promise<void>, RegExp, string][] = [
     ["made", (r) => r.fulfill({ json: { ok: true, dir: "shop/Synthetic Late - Run 7", files: ["Laser/Late part - QTY 1.dxf"], notes: [] } }), / are made\. Open it and press Shop files to see them\.$/, "Late part - QTY 1"],
@@ -176,7 +176,7 @@ test("asked for one version and answered after another design was opened: the an
   assert.equal(await panel(p).getByText(/One v1/).count(), 0);
 });
 
-test("a server that is off, a page of markup and a refusal are said in words, stay when something else is looked at, and go with the next try", async (t) => {
+test("Part of E47: a server that is off, a page of markup and a refusal are said in words, stay when something else is looked at, and go with the next try", async (t) => {
   const name = put("Faults", "Off"), p = await start(t);
   await openDesign(p, name);
   await show(p, "Shop files");
@@ -229,7 +229,7 @@ test("the Whole job page and the panel tell of one run: the reason typed there, 
   const name = put("Whole", "Whole foot", withBlock()), p = await start(t), sent: { why: string }[] = [];
   await p.route("**/api/shop", (r) => { sent.push(r.request().postDataJSON() as { why: string }); return r.fulfill({ status: 400, json: { ok: false, refusal: `Refused ${sent.length}.` } }); });
   await openDesign(p, name);
-  await p.locator('.rule [data-step="Shelf"]').click(); await p.keyboard.press("Home");
+  for (const n of [2, 1]) { await p.locator(".marker").press("ArrowLeft"); await p.waitForFunction((n) => document.querySelector(".marker")?.getAttribute("aria-valuenow") === String(n), n); }
   await show(p, "Shop files");
   const says = "1 solid is not in the views of the whole piece, the saw list, the cover picture or the customer's approval set yet: Pad.";
   await panel(p).getByText(says).waitFor();
@@ -286,9 +286,12 @@ test("pictures that are refused say why, only with their own version; a piece of
   await show(p, "Renders");
   assert.equal(await panel(p).getByRole("alert").textContent(), "Not made: Blender is not on this computer.");
   await p.unroute("**/api/render");
+  // The server names the pictures after the design file alone, so both jobs get the same four files. No render here: that is in the two tests above.
+  await p.route("**/api/render", (r) => r.fulfill({ json: { ok: true, pictures: ["iso-left", "front", "iso-right", "back"].map((view) => ({ view, file: `renders/Twin name v1/${view}.png`, width: 4, height: 3, seconds: 1 })) } }));
+  await p.route("**/api/picture?*", (r) => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"/>' }));
   assert.equal(here, there, "two designs the list calls the same");
   const pick = async (n: number) => { await p.locator(".doc").click(); await p.getByLabel("Find a design").fill(here); await p.locator(".line .show").nth(n).click(); await p.locator(".line").nth(n).and(p.locator(".on")).waitFor(); await p.getByRole("button", { name: "Close Open and save" }).click(); await show(p, "Renders"); };
-  for (const n of [0, 1]) { await pick(n); await make.click(); await panel(p).locator(".shots img").nth(3).waitFor({ timeout: 60_000 }); }
+  for (const n of [0, 1]) { await pick(n); await make.click(); await panel(p).locator(".shots img").nth(3).waitFor(); }
   await pick(0);
   assert.equal(await panel(p).locator(".shots img").count(), 0, "never the other job's pictures under this one's name");
 });
@@ -336,7 +339,7 @@ for (const look of LOOKS) test(`what changed: between any two saved versions, an
   assert.ok(!(await panel(p).textContent())!.includes("Parts: 2 -> 1"), "it does not stay when the change is taken back");
 });
 
-test("what changed: a late answer about other versions is not shown, and a refusal or a server that is off is said in words", async (t) => {
+test("Part of E48: what changed: a late answer about other versions is not shown, and a refusal or a server that is off is said in words", async (t) => {
   const job = "Changed late", v1 = put(job, "Slow");
   const v2 = put(job, "Slow", [plate("Shelf", [0, 0, 0.1196], 30, 8)], "v2"), alone = put("Changed alone", "Alone too"), p = await start(t), changes = panel(p).getByRole("region", { name: "The changes" });
   await openDesign(p, v2);

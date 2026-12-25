@@ -22,7 +22,7 @@ export async function makeFiles(saved: string, job: Parameters<typeof heardBacku
 
 /** The files of a run by kind (tools/shop-files.ts names them): what each kind is for, and each file by a plain name. */
 const KINDS: { name: string; line: string; files: [RegExp, string | null][] }[] = [
-  { name: "Laser files", line: "Each DXF is one part to cut, with how many in its name.", files: [[/^Laser\/.*\.zip$/i, "All of the laser files in one"], [/^Laser\/ProNest_Part_List\.csv$/i, "The part list for ProNest"], [/^Laser\//i, null]] },
+  { name: "Laser files", line: "Each DXF is one part to cut, with how many in its name.", files: [[/^Laser\/.*\.zip$/i, "All of the laser files in one"], [/^Laser\/ProNest_Part_List\.csv$/i, "The part list for ProNest"], [/^Laser\//i, null]] }, // CAD: a file's own name, not a rule
   { name: "Saw list and cut lists", line: "What to cut on the saw, and every part of the piece.", files: [[/Saw Cut List\.pdf$/i, "Saw list, to print"], [/Saw Cut List\.html$/i, "Saw list, to read on a screen"], [/Saw Cut List\.csv$/i, "Saw list, for a spreadsheet"], [/ - Cut List( \(QTY \d+\))?\.csv$/i, "Cut list of the piece, for a spreadsheet"]] },
   { name: "Steel and buy lists", line: "What to order, for a spreadsheet.", files: [[/ - Steel list \(.*\)\.csv$/i, "Steel to order"], [/ - Buy list \(.*\)\.csv$/i, "Hardware and the rest to buy"]] },
   { name: "Drawings", line: "To print. Nothing is sent to anybody from here.", files: [[/ - Customer Approval\.pdf$/i, "Approval set, for the customer to sign"], [/^Drawings\/.*\.pdf$/i, "Shop drawings"]] },
