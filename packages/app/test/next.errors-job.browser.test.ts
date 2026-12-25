@@ -308,6 +308,8 @@ test("Part of E48: the underline of an old number waits 0.4 s, so a quick build 
     await takeOut(p, "B");
     assert.equal(await sum.getAttribute("aria-busy"), "true", `${reducedMotion}: said at once`);
     const seen = await sum.evaluate((e) => {
+      // Marked afresh here: on a slow machine the 0.4 s are over before this looks, and a wait that has ended is not in the list.
+      e.removeAttribute("aria-busy"); e.getAnimations(); e.setAttribute("aria-busy", "true");
       const all = e.getAnimations(), at = (ms: number) => { for (const a of all) { a.pause(); a.currentTime = ms; } const s = getComputedStyle(e); return s.textDecorationColor === s.color; };
       return { delays: all.map((a) => a.effect!.getTiming().delay), early: at(399), late: at(400) };
     });

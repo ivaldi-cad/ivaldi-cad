@@ -17,6 +17,7 @@ import {
   backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, oneAtATime, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
 } from "@gerarden-cad/server/src/journal.ts";
 import type { StepInfo } from "@gerarden-cad/core";
+import { stepWords } from "@gerarden-cad/core/words/steps";
 import { lookOver, onlyIfBuilt, solidsLeftOut, stuckLines, stuckText } from "@gerarden-cad/server/src/solids.ts";
 import { COMMANDS, commandGuide, guide } from "./guide.ts";
 // The connector (packages/mcp) reads the same words for its tool descriptions.
@@ -190,7 +191,7 @@ function dispatch(command: string, rest: string[], opts: RunOptions): Promise<An
     case "precedents": return precedents(a);
     case "compare": return compare(a);
     case "override": return override(a);
-    case "plate": case "member": case "step": return drawnCommand(a, () => who(a));
+    case "plate": case "member": case "step": case "size": return drawnCommand(a, () => who(a));
     case "open": case "bought": return openCommand(a, () => who(a));
   }
   throw new Error(`no handler for ${command}`);
@@ -475,7 +476,7 @@ const ident = (d: Design) => ({ customer: d.customer, job: d.job, item: d.item, 
 /** The steps of a design that are not built, as the screen's timeline marks them: nothing made from it is whole. The solid modeller looks on the way. */
 const stuckIn = async (design: Design): Promise<StepInfo[]> => (await lookOver(design)).notBuilt;
 const stuckJSON = (stuck: StepInfo[]) => (stuck.length ? { notBuilt: stuck } : {});
-const notFinished = (stuck: StepInfo[]) => (stuck.length ? [`  NOT FINISHED: ${stuckText(stuck)}`, ...stuckLines(stuck)] : []);
+const notFinished = (stuck: StepInfo[]) => (stuck.length ? [`  ${stepWords.unfinished}: ${stuckText(stuck)}`, ...stuckLines(stuck)] : []);
 
 async function checked(design: Design) {
   const b = buildAround(checkKept(design));

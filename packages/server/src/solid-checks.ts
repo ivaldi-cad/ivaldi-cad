@@ -5,6 +5,7 @@
 import { cast, DistanceTool, getOC, makeCompound, makeVertex, measureDistanceBetween, Transformation, type Shape3D } from "replicad";
 import * as brep from "@gerarden-cad/brep";
 import { cross, solidId, worldBox, type Box, type Part, type SheetPart, type SolidCheck, type SolidMeet } from "@gerarden-cad/core";
+import { activeRules } from "@gerarden-cad/core/rules/active";
 import { near, OVERLAP_IN3, PENETRATION_IN, TOUCH_IN } from "@gerarden-cad/geom";
 
 const NONE = 1e-9; // CAD: cubic inches; less than a billionth is no overlap
@@ -129,8 +130,10 @@ export function unsound(s: Shape3D): string | undefined {
 
 // What was worked out for the same shapes is not worked out again: on screen every change asks about the whole design.
 const MOST = 2000; // CAD: shapes and pairs kept, some designs' worth
+const keyed = (key: string) => `${activeRules().key} ${key}`; // a part names its stock, and the rules say how thick that is
 const shapes = new Map<string, Shape3D>(), pairs = new Map<string, (Meeting & { bears: boolean }) | null>();
-function kept<T>(from: Map<string, T>, key: string, make: () => T): T {
+function kept<T>(from: Map<string, T>, of: string, make: () => T): T {
+  const key = keyed(of);
   if (from.has(key)) return from.get(key)!;
   if (from.size >= MOST) from.clear();
   const made = make();
@@ -186,12 +189,16 @@ export interface Modelled { name: string; key: string; shape: Shape3D; left?: st
 
 /**
  * The most the checks do for bought parts, whose files nobody drew to be quick: a body of 1500 faces took 31 s against one plate, one of 500 took 6 s.
- * shortcut: the modeller cannot be stopped inside a pair, so these are looked at between pairs; raise them once the checks run on a thread of their own.
+ * shortcut: the modeller cannot be stopped inside a pair, so these are looked at between pairs. In the server the checks now run
+ * on a thread of their own (step 2.37), so these could be raised there; a command still waits on them.
  */
 const BOUGHT_MOST = { faces: 1000, seconds: 15 }; // CAD: from timing them, docs/steps/2.4a.md
 
-/** Every solid against every part and every other solid. The parts that hold no solid are the business of analyse() in geom. */
-export function checkSolids(solids: readonly Modelled[], parts: readonly Part[]): Map<string, SolidCheck> {
+/**
+ * Every solid against every part and every other solid. The parts that hold no solid are the business of analyse() in geom.
+ * stop: asked before each pair, and throws when nobody waits for the answer any more.
+ */
+export function checkSolids(solids: readonly Modelled[], parts: readonly Part[], stop: () => void = () => {}): Map<string, SolidCheck> {
   const found = new Map<string, SolidCheck>();
   const beside = others(parts);
   const each = solids.map((s): Other => ({ id: solidId(s.name), name: s.name, board: false, box: brep.boxOf(s.shape), bodies: [{ key: s.key, make: () => s.shape }], ...(s.bought ? { faces: s.shape.faces.length } : {}) }));
@@ -215,7 +222,8 @@ export function checkSolids(solids: readonly Modelled[], parts: readonly Part[])
       const other = b.id.startsWith("solid:") ? b.name : undefined;
       if (other !== undefined && found.get(other)!.bad) { unsure(s.name, other); continue; }
       for (const body of b.bodies) {
-        const pair = `${a.bodies[0]!.key}|${body.key}`, slow = pairs.has(pair) ? undefined : tooSlow(a, b);
+        stop();
+        const pair = `${a.bodies[0]!.key}|${body.key}`, slow = pairs.has(keyed(pair)) ? undefined : tooSlow(a, b);
         if (slow) { found.get(s.name)!.why ??= slow; if (other !== undefined) found.get(other)!.why ??= tooSlow(b, a); continue; }
         const m = kept(pairs, pair, () => {
           try {

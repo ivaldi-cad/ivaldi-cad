@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import PDFDocument from "pdfkit";
 import { buildDesign, fraction } from "@gerarden-cad/core";
-import { drawSheet, drawCutSheet, cutSheetTables, CUT_TEXT, PAGE_W, PAGE_H, TITLE_BLOCK } from "@gerarden-cad/drawings";
+import { drawSheet, drawCutSheet, cutSheetPages, cutSheetTables, CUT_TEXT, PAGE_W, PAGE_H, TITLE_BLOCK } from "@gerarden-cad/drawings";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const KING = path.join(ROOT, "fixtures/beds/king.design.json");
@@ -165,11 +165,23 @@ test("the queen builds two: the steel title says so, and its rows are the queen'
   assert.ok(left[0]!.rows.some((r) => r.join("|") === "12|1×1 tube|28|90/90|Headboard picket"));
 });
 
-test("a cut list too long for one sheet is refused in plain words, before anything is drawn", () => {
-  const b = king();
-  const many = Array.from({ length: 60 }, (_, k) => b.parts.map((p) => ({ ...p, id: `${p.id}#${k}`, where: `${p.where} ${k}` }))).flat();
+test("a cut list too long for one sheet continues on the next, every row once and in order under its title and heads", () => {
+  const b = king(), o = { build: 1, per: "BED" };
+  const many = Array.from({ length: 12 }, (_, k) => b.parts.map((p) => ({ ...p, id: `${p.id}#${k}`, where: `${p.where} ${k}` }))).flat();
+  const pages = cutSheetPages(many, o), all = cutSheetTables(many, o);
+  assert.ok(pages.length > 2, `${pages.length} sheets`);
+  for (const k of ["left", "right"] as const) {
+    const parts = pages.flatMap((p) => p[k]);
+    for (const t of all[k]) {
+      const own = parts.filter((q) => q.title.replace(", continued", "") === t.title);
+      assert.deepEqual(own.map((q) => q.title), own.map((_, i) => (i ? `${t.title}, continued` : t.title)));
+      assert.deepEqual(own.flatMap((q) => q.rows), t.rows);
+      for (const q of own) { assert.ok(q.rows.length > 0); assert.deepEqual(q.head, t.head); }
+    }
+  }
   const doc = new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0 });
-  assert.throws(() => drawCutSheet(doc, many, { build: 1, per: "BED" }), /too long for one sheet/);
+  pages.forEach((_, i) => drawCutSheet(doc, many, o, i));
+  assert.equal(cutSheetPages(b.parts, o).length, 1);
 });
 
 test("a drawer console's sheet 4 has the R64 slide plate and drawer box tables: plates after the straps, boxes as Brandon orders them before the hardware", () => {

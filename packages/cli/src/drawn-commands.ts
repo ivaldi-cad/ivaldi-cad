@@ -1,11 +1,16 @@
 // Step 2.10: plates and members by command and by AI, as the form on screen makes them, and any drawn step moved, turned
 // off or on, or taken out. This file only reads what was typed: core's checkDrawn is the rule for what a step may be, and
 // saveVersion is the save (the same as "ivaldi set": one save at a time for a job, a new version, who and why recorded).
+// Step 2.34: the design's named sizes too, by the functions the screen's Sizes table uses (core sizes.ts).
 import fs from "node:fs";
 import path from "node:path";
-import { canMove, checkKept, typedSize, rectFrame, Refusal, walk, type Design, type DrawnStep, type RectFrame } from "@gerarden-cad/core";
+import { buildAround, canMove, checkKept, deleteSize, fractionWithDecimal, typedSize, rectFrame, Refusal, renameSize, sizeRows, walk, type Design, type DrawnStep, type NamedSize, type RectFrame } from "@gerarden-cad/core";
+import { editDistance } from "@gerarden-cad/core/drawn-common";
+import { stepWords } from "@gerarden-cad/core/words/steps";
+import { lookOver } from "@gerarden-cad/server/src/solids.ts";
 import { COMMANDS } from "./guide.ts";
 import { readDesign, saveVersion, solvedDrawing, type Answer } from "./index.ts";
+import { describeTemplate } from "./templates.ts";
 
 export interface DrawnArgs { command: string; pos: string[]; opt: Record<string, string>; many: Record<string, string[]> }
 type Who = { by: string; why: string };
@@ -13,6 +18,7 @@ type Fields = Record<string, unknown>;
 
 const VERBS: Record<string, string[]> = {
   plate: ["add", "change", "remove"], member: ["add", "change", "remove", "frame"], step: ["list", "earlier", "later", "off", "on", "remove"],
+  size: ["list", "add", "change", "remove"],
 };
 const SIZE_HINT = "Type a size in inches, such as 12, 12-1/2 or 12.5, or the name of a named size."; // CAD: the ways a size is typed, not a shop size
 /** Words added to core's refusal, saying what to type. */
@@ -67,11 +73,11 @@ function value(key: string, text: string): unknown {
 }
 
 /** The name=value words of a line, each given once. */
-function settings(words: string[]): [string, string][] {
+function settings(words: string[], example = "w=12"): [string, string][] {
   const out = new Map<string, string>();
   for (const word of words) {
     const at = word.indexOf("=");
-    if (at < 1) throw new Refusal(`"${word}" is not a setting. Type name=value, such as w=12, and put quotes round a value with spaces.`);
+    if (at < 1) throw new Refusal(`"${word}" is not a setting. Type name=value, such as ${example}, and put quotes round a value with spaces.`);
     const key = word.slice(0, at);
     if (out.has(key)) throw new Refusal(`${key}= is given twice; give it once.`);
     out.set(key, word.slice(at + 1));
@@ -184,7 +190,51 @@ function kept(file: string): Design {
   return checkKept(raw);
 }
 
-/** ivaldi plate, ivaldi member and ivaldi step: <design.json> <what to do> <name> ... */
+/** The design with every step on: a switched off flange is not worked out, and still holds the sizes it names (E16). */
+const allOn = (d: Design): Design => ({ ...d, drawn: (d.drawn ?? []).map((s) => ({ ...s, off: false })) });
+
+/** A new name for a size is no setting of the template, also not one left at its default: that setting could never be typed again. */
+function notASetting(d: Design, name: string): void {
+  if (describeTemplate(d.template).params.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new Refusal(`"${name}" is a setting of the template already, so it cannot be a named size too.`);
+}
+
+/** The design with one named size added, changed, renamed or taken out. */
+function resized(old: Design, action: string, typed: string, words: [string, string][]): Design {
+  const sizes = old.sizes ?? [], given: Partial<NamedSize> = {};
+  for (const [key, text] of words) {
+    if (key === "value") given.value = size("value=", text);
+    else if (key === "note" || (key === "name" && action === "change")) given[key] = text;
+    else throw new Refusal(`A named size takes value= and note=, and name= with change, not ${key}=.`);
+  }
+  if (action === "add") {
+    notASetting(old, typed);
+    if (given.value === undefined) throw new Refusal("Give value= for a new size, such as value=24."); // CAD: an example line
+    return { ...old, sizes: [...sizes, { name: typed, value: given.value, ...given }] };
+  }
+  const found = sizes.find((s) => s.name.toLowerCase() === typed.toLowerCase());
+  if (!found) {
+    const far = (s: NamedSize) => editDistance(typed.toLowerCase(), s.name.toLowerCase());
+    throw new Refusal(`There is no named size "${typed}". ${sizes.length ? `The named sizes, nearest first: ${sizes.toSorted((a, b) => far(a) - far(b)).map((s) => s.name).join(", ")}.` : "There are none in this design yet."}`);
+  }
+  if (action === "change" && !words.length) throw new Refusal("Say what to change, as name=value, such as value=24."); // CAD: an example line
+  if (action === "remove") return { ...old, sizes: deleteSize(allOn(old), found.name).sizes! };
+  const { name = found.name, ...rest } = given;
+  const changed = { ...old, sizes: sizes.map((s) => (s === found ? { ...s, ...rest } : s)) };
+  if (name === found.name) return changed;
+  notASetting(old, name);
+  return renameSize(changed, found.name, name);
+}
+
+/** A size reaches steps nobody named here, so the template, the list and the solid modeller all try it before the save: no step that built may stop. */
+async function sizesHold(old: Design, next: Design): Promise<void> {
+  buildAround(checkKept(next));
+  const stuck = (await lookOver(next)).notBuilt;
+  if (!stuck.length) return;
+  const before = new Set((await lookOver(old)).notBuilt.map((s) => s.name)), broke = stuck.find((s) => !before.has(s.name));
+  if (broke) throw new Refusal(`With this change "${broke.name}" would no longer build: ${broke.why!.replace(/\.$/, "")}.`);
+}
+
+/** ivaldi plate, ivaldi member, ivaldi step and ivaldi size: <design.json> <what to do> <name> ... */
 export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer> {
   const [file, action, name, ...more] = a.pos;
   const verbs = VERBS[a.command]!;
@@ -194,18 +244,31 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   }
   if (action === "list") {
     if (name !== undefined) throw new Refusal(usage);
-    return listSteps(kept(file));
+    return a.command === "size" ? listSizes(kept(file)) : listSteps(kept(file));
   }
   const unnamed = `Name the ${a.command} after ${action}`;
   if (!name?.trim()) throw new Refusal(`${unnamed}.\n${usage}`);
-  if ((action === "add" || action === "frame") && SETTING.test(name)) throw new Refusal(`${unnamed}: "${name}" reads as a setting.\n${usage}`);
+  if ((action === "add" || action === "frame" || a.command === "size") && SETTING.test(name)) throw new Refusal(`${unnamed}: "${name}" reads as a setting.\n${usage}`);
   const typedMore = more.length || Object.keys(a.many).length;
   const takesMore = a.command !== "step" && action !== "remove";
   if (typedMore && !takesMore) throw new Refusal(`"${action}" takes only the name.\n${usage}`);
   const w = who();
   const old = kept(file);
   const list = old.drawn ?? [];
-  const words = settings(more);
+  const words = settings(more, a.command === "size" ? "value=24" : undefined); // CAD: an example line
+  const out = a.opt["--out"], version = a.opt["--version"]?.trim();
+  const where = { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) };
+  if (a.command === "size") {
+    let sized: Design;
+    try {
+      sized = resized(old, action, name, words);
+      const drawn = (await solvedDrawing(sized)) as DrawnStep[] | undefined; // first, so the look is at the sketches the save writes
+      if (drawn) sized = { ...sized, drawn };
+      await sizesHold(old, sized);
+    } catch (e) { throw e instanceof Refusal ? new Refusal(`${e.message} Nothing was written.`) : e; }
+    // A rename reaches the template's settings too.
+    return saveVersion(old, Object.fromEntries(Object.entries(sized.params).filter(([k, v]) => old.params[k] !== v)), w, where, sized.drawn, sized.sizes);
+  }
 
   let next: DrawnStep[];
   const made = new Set<string>();
@@ -261,7 +324,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
       next = list.toSpliced(i, 1).toSpliced(to, 0, found);
     } else {
       const off = action === "off";
-      if (!!found.off === off) throw new Refusal(`"${found.name}" is already ${off ? "turned off" : "on"}.`);
+      if (!!found.off === off) throw new Refusal(`"${found.name}" is already ${off ? stepWords.off : "on"}.`);
       const { off: _off, ...rest } = found;
       next = list.with(i, (off ? { ...rest, off: true } : rest) as DrawnStep);
     }
@@ -272,8 +335,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   try { next = ((await solvedDrawing({ ...old, drawn: next })) as DrawnStep[] | undefined) ?? next; }
   catch (e) { if (action !== "off") throw e instanceof Refusal ? refused(e.message) : e; }
 
-  const out = a.opt["--out"], version = a.opt["--version"]?.trim();
-  return saveVersion(old, {}, w, { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) }, next);
+  return saveVersion(old, {}, w, where, next);
 }
 
 /** Every drawn step in order, with its state and, for --json, what it holds. */
@@ -286,4 +348,16 @@ function listSteps(d: Design): Answer {
       ? infos.map((s, i) => `  ${i + 1}. ${s.name.padEnd(wide)}  ${s.kind.padEnd("chamfer".length)}  ${s.state}${s.why ? `: ${s.why}` : ""}`).join("\n")
       : "There are no drawn steps in this design.",
   };
+}
+
+/** Every named size in order: what was typed, what it comes to and what uses it. */
+function listSizes(d: Design): Answer {
+  const { rows, error } = sizeRows(allOn(d));
+  const wide = Math.max(0, ...rows.map((s) => s.name.length));
+  const lines = rows.map((s) => {
+    const comes = typeof s.value === "number" ? s.value : s.comes; // one that cannot be worked out says only what was typed
+    return [`  ${s.name.padEnd(wide)} `, ...(typeof s.value === "string" ? [s.value] : []), ...(comes === undefined ? [] : [`${typeof s.value === "string" ? "= " : ""}${fractionWithDecimal(comes)}`]),
+      ...(error ? [] : [s.usedBy.length ? ` used by ${s.usedBy.join(", ")}` : " not used"]), ...(s.note ? [`(${s.note})`] : [])].join(" ");
+  });
+  return { json: { sizes: rows, ...(error ? { error } : {}) }, text: [...lines, ...(error ? [error] : [])].join("\n") || "There are no named sizes in this design." };
 }

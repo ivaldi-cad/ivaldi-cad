@@ -1,5 +1,5 @@
 // Writes the Phase 6 short guide, docs/phase6/agent-guide.md, from guide.ts.
-// Run it after changing guide.ts: node packages/cli/src/write-guide.ts
+// Run it after changing core words or guide.ts: node packages/cli/src/write-guide.ts
 // (a test fails while the two differ).
 import fs from "node:fs";
 import path from "node:path";
