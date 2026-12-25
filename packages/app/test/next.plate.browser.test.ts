@@ -79,8 +79,8 @@ test("by keyboard alone: start, sizes, material, grain, make, edit, one step bac
   assert.equal(await focused(p), "Height");
   await key.type("10"); await key.press("Tab");
   const seen: string[] = [];
-  for (let i = 0; i < 9; i++) { seen.push(await focused(p)); await key.press("Tab"); }
-  assert.deepEqual(seen.slice(2), ["Name", "Material", "Front", "Top", "Side", "Pick a face", "Corners, outline and place"], "every control is reached, in order");
+  for (let i = 0; i < 12; i++) { seen.push(await focused(p)); await key.press("Tab"); }
+  assert.deepEqual(seen.slice(2), ["Name", "Material", "Front", "Top", "Side", "Pick a face", "Add a hole", "Add a slot", "Add a notch", "Corners, outline and place"], "every control is reached, in order");
   // Letters typed in a box are its own: none of them starts a tool.
   await field(p, "Name").focus(); await key.press("Control+a"); await key.type("Seat ERLBM?");
   assert.equal(await field(p, "Name").inputValue(), "Seat ERLBM?");

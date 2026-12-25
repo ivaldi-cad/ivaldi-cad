@@ -4,67 +4,19 @@
 // "ivaldi set" runs (packages/cli saveVersion), so the app and the command can never save differently.
 import { useHistoryHold } from "./next/history.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { editableInches, PrecisionRefusal, LIST_HINT, typedList, typedSize } from "@gerarden-cad/core/units";
 import { invalidSize, SAVING } from "./boxes.tsx";
 import type { SaveAnswer, SaveFor } from "./save.ts";
+import type { Ctx } from "./state.tsx";
+import { emptyBox, fallback, foldHelp, inUse, noChoice, oldSaveWaits, SAY, settingNow, shownSetting as show, typedSetting, wasWords, withSetting, type Draft, type ParamInfo, type TemplateInfo } from "./settings.ts";
 export type { SaveAnswer, SaveFor } from "./save.ts";
+export type { Draft, ParamInfo, TemplateInfo } from "./settings.ts";
 
-/** One setting as the server describes it (packages/cli/src/templates.ts, ParamInfo). */
-export interface ParamInfo { name: string; label: string; kind: string; required: boolean; default?: unknown; defaultBySize?: Record<string, unknown>; sizeBy?: string; allowed?: string[]; about: string }
-export interface TemplateInfo { id: string; title: string; params: ParamInfo[] }
-export type Draft = Record<string, unknown>;
 /**
  * What the save bars ask: who saves, why, and who a house template is for. Kept by the app, not by each bar, so what was
  * typed on one tab is on the others and survives a tab change (QA review R7); a save clears why and who it is for.
  */
 export interface SaveForm { by: string; why: string; whom: SaveFor }
 export type SetSaveForm = (f: (x: SaveForm) => SaveForm) => void;
-
-const show = (p: ParamInfo, v: unknown): string =>
-  v === undefined ? "" : p.kind === "inches" && typeof v === "number" ? editableInches(v) : typeof v === "string" ? v : JSON.stringify(v);
-
-/** A setting's help as one short line and the rest: the line ends at the first semicolon, sentence end or bracket (UX-05). */
-export function foldHelp(about: string): { short: string; rest: string } {
-  const m = /;\s|\.\s|\s\(/.exec(about);
-  if (!m) return { short: about, rest: "" };
-  const cut = about[m.index] === "." ? m.index + 1 : m.index;
-  return { short: about.slice(0, cut), rest: about.slice(cut).replace(/^[;\s]+/, "") };
-}
-
-/** Reads what was typed the way the setting's kind says; throws words when it cannot. */
-function read(p: ParamInfo, text: string): unknown {
-  const t = text.trim();
-  if (p.kind === "inches") {
-    try {
-      const value = typedSize(t, `${p.name}=`);
-      if (typeof value === "number" || /^[\w\s.+\-*/()'"]+$/.test(value)) return value;
-      throw new Error();
-    } catch (error) {
-      if (error instanceof PrecisionRefusal) throw error;
-      throw new Error(`${p.label}: "${t}" is not inches. Write 50, 50.5, 50-1/2 or a formula such as width - 2 * leg.`);
-    }
-  }
-  if (p.kind === "count") {
-    if (!/^\d+$/.test(t)) throw new Error(`${p.label}: "${t}" is not a whole number.`);
-    return Number(t);
-  }
-  if (p.kind === "text" || p.kind === "choice") return t;
-  let v: unknown;
-  if (p.kind === "list" || p.kind === "settings") v = typedList(t, p.name);
-  else try { v = JSON.parse(t); } catch { v = undefined; }
-  if (v === undefined) throw new Error(`${p.label}: that is not readable. Write it as the design file does (JSON), for example [{"w": 12}]. ${LIST_HINT}`);
-  return v;
-}
-
-/** Compare parsed parameter values without collapsing undefined, null or distinct numbers into the same JSON. */
-function sameParamValue(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== "object" || a === null || typeof b !== "object" || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
-  const entries = Object.entries(a);
-  const other = Object.entries(b);
-  return entries.length === other.length && entries.every(([key, value], i) =>
-    key === other[i]![0] && sameParamValue(value, other[i]![1]));
-}
 
 /**
  * Undo, the count of unsaved changes, who and why, and Save as next version: one bar, shown under the Parameters and
@@ -123,6 +75,18 @@ export function SaveBar({ count, held, onUndo, onSave, saving, saveFor, first, f
   );
 }
 
+/** What was typed in the new screen and not taken holds Save here too. Its box shows the design's own size here, so this line is the way out. */
+export function HeldText({ c }: { c: Ctx }) {
+  const held = oldSaveWaits(c);
+  if (!held) return null;
+  const drop = () => {
+    held.drop();
+    c.setForm((f) => ({ ...f })); // every save bar asks again
+    if (!oldSaveWaits(c)) c.focusLater(() => document.querySelector<HTMLElement>('aside [role="tab"][aria-selected="true"]'));
+  };
+  return <p class="error" role="alert">{held.words} Put it right in the new screen under Sizes, or <button disabled={c.saving} aria-label={`Drop it: ${held.first}`} onClick={drop}>Drop it</button></p>;
+}
+
 export function Params({ info, params, draft, setDraft, refused, onSave, saving, others = 0, onUndo = () => setDraft({}), saveFor, first, form, setForm }: {
   info: TemplateInfo | undefined; params: Record<string, unknown>; draft: Draft; setDraft: (d: Draft) => void; refused: string;
   onSave: (by: string, why: string, as?: SaveFor) => Promise<SaveAnswer>; saving: boolean; saveFor?: { item: string } | undefined; first?: boolean | undefined;
@@ -143,27 +107,16 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
     seen.current = { id: info?.id, params };
     setTyped({}); setErrors({});
   }, [info?.id, params]);
-  if (!info) return <p class="hint">Reading the template's settings.</p>;
+  if (!info) return <p class="hint">{SAY.reading}</p>;
   const changed = Object.keys(draft);
-  const value = (p: ParamInfo) => (p.name in draft ? draft[p.name] : params[p.name]);
-  // The default in use: one for every size, or the one for this design's size (or its kind, for the leg tables: sizeBy).
-  const sizeKey = (p: ParamInfo) => { const k = p.sizeBy ?? "size"; const v = k in draft ? draft[k] : params[k]; return typeof v === "string" ? v : undefined; };
-  const fallback = (p: ParamInfo) => p.default ?? (p.defaultBySize && sizeKey(p) !== undefined ? p.defaultBySize[sizeKey(p)!] : undefined);
-  const inUse = (p: ParamInfo) => `${show(p, fallback(p))} (${p.default === undefined && sizeKey(p) ? `${sizeKey(p)} ` : ""}default)`;
-  const set = (p: ParamInfo, v: unknown) => {
-    const next = { ...draft };
-    if (JSON.stringify(v) === JSON.stringify(params[p.name]) || (v === "" && params[p.name] === undefined)) delete next[p.name];
-    else next[p.name] = v;
-    const had = Object.hasOwn(draft, p.name);
-    if (had === Object.hasOwn(next, p.name) && (!had || sameParamValue(draft[p.name], next[p.name]))) return;
-    setDraft(next);
-  };
+  const now = { params, draft }, value = (p: ParamInfo) => settingNow(p, now);
+  const set = (p: ParamInfo, v: unknown) => { const next = withSetting(p, v, now); if (next) setDraft(next); };
   const clearTyped = (name: string) => setTyped((t) => { const n = { ...t }; delete n[name]; return n; });
   const commit = (p: ParamInfo, text: string) => {
     if (typed[p.name] === undefined && text === show(p, value(p))) return;
     try {
       setErrors((x) => ({ ...x, [p.name]: "" }));
-      set(p, text.trim() === "" && !p.required ? undefined : read(p, text));
+      set(p, typedSetting(p, text));
       clearTyped(p.name);
     } catch (e) { setErrors((x) => ({ ...x, [p.name]: (e as Error).message })); }
   };
@@ -171,20 +124,20 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
   // opens (QA review R3).
   return (
     <div class="params">
-      <p class="hint">{info.title}: change a setting and the piece is rebuilt at once. Inches take 50, 50.5 or 50-1/2.</p>
+      <p class="hint">{info.title}: change a setting and the piece is rebuilt at once. {SAY.inches}</p>
       {(refused || bad) && <p class="refusal" role="alert">{bad || refused}</p>}
       <table class="props"><tbody>
         {info.params.map((p) => {
-          const v = value(p), id = `param-${p.name}`, was = params[p.name];
+          const v = value(p), id = `param-${p.name}`, none = p.kind === "choice" && p.allowed ? noChoice(p, now) : undefined;
           const input = p.kind === "choice" && p.allowed
             ? <select id={id} aria-label={p.label} disabled={saving} value={String(v ?? "")} onChange={(e) => set(p, (e.target as HTMLSelectElement).value || undefined)}>
-                {(v === undefined || !p.required) && <option value="">{fallback(p) !== undefined ? `default (${show(p, fallback(p))})` : p.allowed.includes("none") ? "default" : "none"}</option>}
+                {none !== undefined && <option value="">{none}</option>}
                 {p.allowed.map((a) => <option value={a}>{a}</option>)}
               </select>
             : p.kind === "yes/no"
               ? <input id={id} aria-label={p.label} type="checkbox" disabled={saving} checked={v === true} onChange={(e) => set(p, (e.target as HTMLInputElement).checked ? true : undefined)} />
               : <input id={id} aria-label={p.label} disabled={saving} class={p.kind === "list" || p.kind === "settings" || p.kind === "yes/no/list" ? "json" : ""}
-                  {...invalidSize(!!errors[p.name])} value={typed[p.name] ?? show(p, v)} placeholder={fallback(p) !== undefined ? inUse(p) : p.required ? "required" : "default"}
+                  {...invalidSize(!!errors[p.name])} value={typed[p.name] ?? show(p, v)} placeholder={emptyBox(p, now)}
                   onInput={(e) => { const t = (e.target as HTMLInputElement).value; setTyped((x) => ({ ...x, [p.name]: t })); }}
                   onChange={(e) => commit(p, (e.target as HTMLInputElement).value)}
                   // The browser sends no change if the user types the original text back before leaving.
@@ -196,7 +149,7 @@ export function Params({ info, params, draft, setDraft, refused, onSave, saving,
               <th><label for={id} title={p.name}>{p.label}</label><div class="about">{short}</div>
                 {rest && <button type="button" class="more" aria-expanded={more} onClick={() => setOpen((o) => ({ ...o, [p.name]: !more }))}>{more ? "Less" : "More"}</button>}
                 {rest && more && <div class="about about-more">{rest}</div>}</th>
-              <td>{input}{v === undefined && fallback(p) !== undefined && <div class="in-use">{inUse(p)}</div>}{p.name in draft && <div class="was">was {was === undefined ? "the default" : show(p, was)}</div>}</td>
+              <td>{input}{v === undefined && fallback(p, now) !== undefined && <div class="in-use">{inUse(p, now)}</div>}{p.name in draft && <div class="was">{wasWords(p, params)}</div>}</td>
             </tr>
           );
         })}

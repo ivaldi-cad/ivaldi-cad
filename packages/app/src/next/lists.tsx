@@ -4,7 +4,6 @@ import type { VNode } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { activeRules } from "@gerarden-cad/core/rules/active";
 import { CHECK_IDS } from "@gerarden-cad/core/rules/schema";
-import { fraction } from "@gerarden-cad/core/units";
 import { solidsNotCheckedNamed, solidsNotInText, weightText, withWhy } from "@gerarden-cad/core/solids";
 import type { Check } from "@gerarden-cad/geom";
 import { properties } from "../properties.ts";
@@ -126,16 +125,7 @@ function CutTable({ c }: { c: Ctx }) {
   );
 }
 
-export function Sizes({ c, s }: { c: Ctx; s: Screen }) {
-  const words = (v: unknown, inches = true) => (typeof v === "number" && inches ? fraction(v) : typeof v === "string" ? v : v === undefined ? "not set" : JSON.stringify(v));
-  const named = (c.shownDesign as { sizes?: { name: string; value: number | string; note?: string }[] } | undefined)?.sizes ?? [], settings = c.info?.params ?? [];
-  if (!named.length && !settings.length) return <p>This design has no settings and no named sizes yet.</p>;
-  return <>
-    {named.length > 0 && <><h3>Named sizes</h3><dl class="facts">{named.map((z) => <><dt>{z.name}</dt><dd>{words(z.value)}</dd></>)}</dl></>}
-    {settings.length > 0 && <><h3>Settings</h3><dl class="facts">{settings.map((p) => <><dt>{p.label}</dt><dd>{words(c.params?.[p.name] ?? p.default, p.kind === "inches")}</dd></>)}</dl></>}
-    <button onClick={() => s.go("old", { tab: "params" })}>Change them in the old screen</button>
-  </>;
-}
+export { Settings as Sizes } from "./settings.tsx";
 
 export const Parts = counted(PartList);
 function PartList({ c }: { c: Ctx }) {
