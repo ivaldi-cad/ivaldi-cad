@@ -386,6 +386,12 @@ for (const restored of [false, true]) for (const L of [48, 52]) {
       }
       if (restored && L === 52) {
         const route = "**/api/save/v2";
+        /** The draft is as it was, and the save nobody answered is kept beside it, and nothing else. */
+        const besideAttempt = async () => {
+          const { records, mirror } = await stored(page, slot);
+          assert.deepEqual({ records: records.slice(0, 1), mirror }, work);
+          assert.deepEqual(records.slice(1).map((r) => r.slot), ["unanswered:" + slot]);
+        };
         await page.route(route, (r) => r.fulfill({ status: 200, json: {
           ok: true, from: "v1", version: "v2", design: { ...source, version: "v2", params: { ...source.params, L } },
           saved: `designs/Synthetic/${source.job}/${item} v2.json`, changes: [{ param: "L", from: 48, to: L }],
@@ -393,7 +399,7 @@ for (const restored of [false, true]) for (const L of [48, 52]) {
         assert.equal((await submit()).status(), 200);
         await page.getByRole("region", { name: "Unconfirmed Save" }).waitFor();
         assert.deepEqual(posts, ["/api/save/v2"]);
-        assert.deepEqual(await stored(page, slot), work);
+        await besideAttempt();
         assert.deepEqual(fs.readdirSync(folder), [item + " v1.json"]);
         assert.deepEqual(fs.readFileSync(journal), prefix);
         const retry = page.waitForEvent("dialog");
@@ -403,7 +409,7 @@ for (const restored of [false, true]) for (const L of [48, 52]) {
         await dialog.dismiss();
         await click;
         assert.deepEqual(posts, ["/api/save/v2"]);
-        assert.deepEqual(await stored(page, slot), work);
+        await besideAttempt();
         await page.unroute(route);
         page.once("dialog", (dialog) => dialog.accept());
       }

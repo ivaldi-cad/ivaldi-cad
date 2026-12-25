@@ -1,6 +1,7 @@
 // Autosave (pain points row 2, 14 Dec 2026): unsaved changes are kept in the browser's own storage as they are made, including the legacy mirror.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { heardBackup, notRecorded, settle, stillOpen } from "../src/still-open.ts";
 import { DraftStorage, damagedKept, draftKept, draftScope, dropDamaged, encodeWork, keepWork, findWork, dropWork, type Work } from "../src/rescue.ts";
 
 const store = (room = { for: (_k: string) => true }): Storage => {
@@ -239,4 +240,59 @@ test("the scoped mirror distinguishes a clear from an absent key and a null valu
     if (original) Object.defineProperty(globalThis, "localStorage", original);
     else Reflect.deleteProperty(globalThis, "localStorage");
   }
+});
+
+/** Runs it with this as the browser's storage. */
+async function within(s: Storage, run: () => unknown): Promise<void> {
+  const was = Object.getOwnPropertyDescriptor(globalThis, "localStorage"), send = Object.getOwnPropertyDescriptor(globalThis, "dispatchEvent");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: s });
+  Object.defineProperty(globalThis, "dispatchEvent", { configurable: true, value: () => true });
+  try { await run(); } finally {
+    for (const [name, old] of [["localStorage", was], ["dispatchEvent", send]] as const) if (old) Object.defineProperty(globalThis, name, old); else Reflect.deleteProperty(globalThis, name);
+  }
+}
+
+test("a save nobody answered is kept beside the draft, the older one stays, only itself is settled, and half a record still warns", () => within(store(), async () => {
+  const storage = new DraftStorage(), scope = await draftScope({ name: key, saved: "designs/test.json", design: { version: "v1" } });
+  const first = { id: "a", target: { customer: "Synthetic", job: "J", item: "I" }, sourceVersion: { version: "v1", saved: "designs/test.json" } };
+  assert.equal(await storage.attempt(scope), null);
+  await storage.attempt(scope, (held) => held ?? first);
+  await storage.attempt(scope, (held) => held ?? { ...first, id: "b" });
+  await storage.attempt(scope, (held) => (held?.id === "b" ? null : held));
+  assert.deepEqual(await new DraftStorage().attempt(scope), first);
+  assert.equal(await storage.read(scope), null, "it is never taken for a draft");
+  const other = await draftScope({ name: key, saved: "designs/test.json", design: { version: "v2" } });
+  assert.equal(await storage.attempt(other), null);
+  const slot = Object.keys(localStorage).find((k) => localStorage.getItem(k)!.includes("Synthetic"))!, whole = localStorage.getItem(slot)!;
+  localStorage.setItem(slot, whole.slice(0, whole.length / 2));
+  assert.deepEqual(await storage.attempt(scope), { id: "damaged", target: undefined, sourceVersion: undefined });
+  localStorage.setItem(slot, whole);
+  await storage.attempt(scope, (held) => (held?.id === "a" ? null : held));
+  assert.equal(await storage.attempt(scope), null);
+}));
+
+test("what is still open is told by job and by run, only a copy that was made settles a missed backup, and with no room it is said to be not kept", async () => {
+  const job = { customer: "Synthetic", job: "J" }, missed = { ok: false, message: "Could not reach the backup folder." };
+  await within(store(), () => {
+    heardBackup(job, missed);
+    notRecorded("designs/a v1.json", "shop/Run 1");
+    notRecorded("designs/a v1.json", "shop/Run 2");
+    const kinds = (j: typeof job, saved?: string) => stillOpen(j, saved).map((o) => (o.kind === "record" ? o.dir : o.why));
+    assert.deepEqual(kinds({ customer: "SYNTHETIC", job: "j" }, "designs/a v1.json"), [missed.message, "shop/Run 1", "shop/Run 2"]);
+    assert.deepEqual(kinds(job, "designs/a v2.json"), [missed.message]);
+    assert.deepEqual(kinds({ customer: "Synthetic", job: "K" }, "designs/k v1.json"), []);
+    assert.deepEqual(kinds(job), [], "a design that was never saved has no record");
+    for (const message of ["No backup folder for this data folder, so nothing was copied.", "Nothing new was written, so nothing needed backing up."]) heardBackup(job, { ok: true, message });
+    heardBackup(job, undefined);
+    assert.equal(kinds(job, "designs/a v2.json").length, 1, "nothing was copied");
+    heardBackup(job, { ok: true, message: "Backed up to X and read back: it matches." });
+    settle(stillOpen(job, "designs/a v1.json")[0]!.key);
+    assert.deepEqual(kinds(job, "designs/a v1.json"), ["shop/Run 2"]);
+  });
+  await within(store({ for: () => false }), () => {
+    heardBackup(job, missed);
+    assert.deepEqual(stillOpen(job, "designs/a v1.json").map((o) => o.kept), [false]);
+    settle(stillOpen(job, "designs/a v1.json")[0]!.key);
+    assert.deepEqual(stillOpen(job, "designs/a v1.json"), []);
+  });
 });

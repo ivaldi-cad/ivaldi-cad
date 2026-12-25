@@ -941,8 +941,13 @@ test("after a damaged draft the next work is kept and offered, and the damaged t
       await r.getByRole("button", { name: "Restore" }).click();
       await r.locator(".timeline .step.drawn").getByText("Plate: New plate").waitFor();
       await said.waitFor(); // still there with changes open
-      if (inner) await said.getByRole("button", { name: "Discard" }).click();
-      else await Promise.all([r.waitForEvent("download"), said.getByRole("button", { name: "Save it to a file" }).click()]);
+      if (!inner) {
+        // Saving it to a file keeps it: the page is never told whether the file arrived.
+        await Promise.all([r.waitForEvent("download"), said.getByRole("button", { name: "Save it to a file" }).click()]);
+        await r.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        assert.ok(await said.isVisible(), "only Discard lets it go");
+      }
+      await said.getByRole("button", { name: "Discard" }).click();
       await said.waitFor({ state: "detached" });
       const t = await open(1400, ctx);
       await r.close({ runBeforeUnload: false });
