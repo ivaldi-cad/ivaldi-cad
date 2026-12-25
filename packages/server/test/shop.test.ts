@@ -3,9 +3,11 @@
 // as the design list gives it) can be made: the request never names a path of its own. Only this app on this computer.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { inflateRawSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
@@ -306,4 +308,30 @@ test("one set of shop files at a time: a second asked for meanwhile is refused i
   // Once it is made, the next is made too: the turn is given back.
   const again = await ask({ saved: saved.saved, by: "Claude test", why: "After the two" });
   assert.equal(again.status, 200, ((await again.clone().json()) as { refusal?: string }).refusal);
+});
+
+test("Part of E37: the answer names the part whose letters do not print, and the lists have them as typed", { timeout: 240000 }, async () => {
+  const from = { schema: SCHEMA, template: "blank@1", customer: "Shop Stock", job: "Names", item: "Paper", version: "v1", qty: 1, params: {}, overrides: [] };
+  const drawn = [{ kind: "plate", name: "棚板の脚", stock: "sheet 11ga", plane: "top", at: [0, 0, 0.1196], w: 8, h: 4 }];
+  const saved = await (await fetch(`${base}/api/save`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from, drawn, first: true, params: {}, by: "Test", why: "Odd names" }) })).json() as { saved: string };
+  const r = await ask({ saved: saved.saved, by: "Test", why: "Odd names" });
+  const run = await r.json() as { dir: string; files: string[]; notes: string[]; refusal?: string };
+  assert.equal(r.status, 200, run.refusal);
+  assert.deepEqual(run.notes.filter((n) => n.includes("cannot print")), ['The PDFs cannot print some letters and say so in their place; the lists and files have them as typed: part "棚板の脚".']);
+  const list = run.files.find((f) => f.endsWith("ProNest_Part_List.csv"))!;
+  assert.ok(fs.readFileSync(path.resolve(data, run.dir, list), "utf8").includes("棚板の脚"));
+});
+
+test("a shop name of 239 letters and a part called COM1.x are written, every file name one a disk takes, and a second run makes the same papers", { timeout: 240000 }, async () => {
+  const dir = path.join(data, "long"), file = path.join(dir, "d.json"), name = "N".repeat(239);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, template: "blank@1", customer: "Shop Stock", job: "Long", item: "I", version: "v1", qty: 1, params: {}, overrides: [], drawn: [{ kind: "plate", name: "COM1.x", stock: "sheet 11ga", plane: "top", at: [0, 0, 0.1196], w: 8, h: 4 }] }));
+  const run = async () => JSON.parse((await promisify(execFile)(process.execPath, [path.resolve(import.meta.dirname, "../../../tools/shop-files.ts"), file, "--drawn", "Test", "--name", name, "--out", dir, "--json"])).stdout) as { dir: string; files: string[] };
+  const a = await run(), b = await run();
+  assert.notEqual(a.dir, b.dir);
+  for (const part of [path.basename(a.dir), ...a.files.flatMap((f) => f.split(/[\\/]/))]) assert.ok(Buffer.byteLength(part) <= 255 && !/^(com|lpt)\d *(\.|$)/i.test(part), part);
+  assert.ok(fs.readFileSync(path.join(a.dir, a.files.find((f) => f.endsWith("Saw Cut List.html"))!), "utf8").includes(name), "the whole name is on the paper");
+  const papers = a.files.filter((f) => f.endsWith(".pdf"));
+  assert.equal(papers.length, 3);
+  for (const f of papers) assert.ok(fs.readFileSync(path.join(a.dir, f)).equals(fs.readFileSync(path.join(b.dir, f))), `${f.slice(-40)} differs`);
 });

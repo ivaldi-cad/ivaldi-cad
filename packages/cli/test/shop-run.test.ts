@@ -31,6 +31,8 @@ const tree = (dir: string) => (fs.readdirSync(dir, { recursive: true }) as strin
 test("output recording failure evidence names only a bounded, safe run folder", () => {
   const read = (folder: unknown) => readShopRecordingFailure(JSON.stringify({ recordingFailedIn: folder }));
   assert.equal(read("Synthetic Job - Run 2"), "Synthetic Job - Run 2");
+  // Run folders main made: a job name of 221 to 246 letters, and names this version writes another way.
+  for (const job of ["a".repeat(221), "a".repeat(246), "con .x Tables", "CONIN$ .x", "\u68da".repeat(200)]) assert.equal(read(`${job} - Run 2`), `${job} - Run 2`);
   for (const invalid of [
     null, 2, ["Synthetic Job - Run 2"], "../Synthetic Job - Run 2", "/out/Synthetic Job - Run 2",
     "C:\\out\\Synthetic Job - Run 2", "C:Synthetic Job - Run 2", "shop\\..\\Synthetic Job - Run 2",

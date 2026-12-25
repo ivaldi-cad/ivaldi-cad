@@ -9,7 +9,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
+  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, storedName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -250,8 +250,9 @@ function splitPiece(arg: string): { file: string; qty?: number; tag?: string } {
 }
 
 /** Where a job's designs live in the data folder: designs/<customer>/<job>. */
-export const designFolder = (d: Pick<Design, "customer" | "job">) => path.join(dataDir(), "designs", safeName(d.customer), safeName(d.job));
-const fileName = (d: Design) => `${safeName(`${d.item} ${d.version}`)}.json`;
+export const designFolder = (d: Pick<Design, "customer" | "job">) => path.join(dataDir(), "designs", stored(d.customer), stored(d.job));
+const stored = (s: string, ending = "") => storedName(s, ending, process.platform === "win32");
+const fileName = (d: Design) => stored(`${d.item} ${d.version}`, ".json");
 
 /** The real path of a file that may not exist yet: its nearest folder that does, resolved through links, then the rest. */
 function realOf(file: string): string {

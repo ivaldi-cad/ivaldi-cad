@@ -42,7 +42,8 @@ test("Part of E57: one named mesh per part, as many as the parts: every bed's GL
     g.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
     assert.equal(meshes.length, solids.length, design.item);
     const names = (g.parser.json as { nodes: { name: string }[] }).nodes.map((n) => n.name);
-    for (const p of solids) assert.ok(names.includes(`${p.assembly} / ${p.name}`), p.name);
+    // Alike parts carry which one they are after the name: "Headboard / Picket 28 (2 of 9)".
+    for (const p of solids) assert.ok(names.some((n) => n.replace(/ \(\d+ of \d+\)$/, "") === `${p.assembly} / ${p.name}`), p.name);
     const byId = new Map(meshes.map((m) => [m.userData.id as string, m]));
     for (const p of solids) {
       const m = byId.get(p.id);

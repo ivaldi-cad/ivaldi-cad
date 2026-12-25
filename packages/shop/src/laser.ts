@@ -2,7 +2,7 @@
 // named the way Kyle receives them ("<part> <size> - <gauge> - QTY n.dxf"),
 // a ProNest_Part_List.csv with the Gorilla Tables columns, and a zip of it all.
 // Nothing is written if any part has a web of steel too thin to cut.
-import { decimal, Refusal, stock, type Design, type Part, type SheetPart } from "@gerarden-cad/core";
+import { decimal, Refusal, safeName, stock, type Design, type Part, type SheetPart } from "@gerarden-cad/core";
 import { dxfText, flatProfile, MIN_WEB, profile, thinnestWeb, type Profile, type Web } from "./dxf.ts";
 import { csvCell } from "./csvcell.ts";
 
@@ -74,13 +74,13 @@ export function laserPack(pieces: JobPiece[], folder?: string): LaserPack {
   const stems = new Map<string, boolean>();
   for (const g of files) {
     // A shop standard part keeps the size its own file is named with (the gusset's "3.72 x 1"); the CSV keeps the true size.
-    const stem = `${g.part} ${g.fileSize ?? `${nameSize(g.profile.long)} x ${nameSize(g.profile.short)}`} - ${gaugeText(g.stock)}`;
+    const size = ` ${g.fileSize ?? `${nameSize(g.profile.long)} x ${nameSize(g.profile.short)}`} - ${gaugeText(g.stock)}`, stem = g.part + size;
     const key = stem.toLowerCase();
     const bent = g.profile.marks !== undefined;
     // A different quantity cannot distinguish two bend instructions for the same named blank.
     if (stems.has(key) && (bent || stems.get(key))) throw new Refusal(`Two different laser parts would both be called "${stem}": give one of them its own name.`);
     stems.set(key, bent);
-    g.name = `${stem} - QTY ${g.qty}.dxf`;
+    g.name = safeName(g.part, `${size} - QTY ${g.qty}.dxf`);
     g.text = dxfText(g.profile, comment);
   }
   const names = new Set<string>();
