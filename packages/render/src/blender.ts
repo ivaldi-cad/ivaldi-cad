@@ -11,7 +11,7 @@ import { INCH } from "@gerarden-cad/shop";
 import { checkFits, FRAME_SIZE, frameSizeFor, framingBox, SENSOR_MM, showSide, viewCamera, type Box, type Side, type Vec3, type View } from "./framing.ts";
 import { glbBounds, glbExtras, glbLooks, meshGlb } from "./meshglb.ts";
 import { panelBoard, panelJoint, partsBounds, renderMeshes } from "./model.ts";
-import { takeTurn } from "./queue.ts";
+import { blenderRunning, takeTurn, type TicketBlender } from "./queue.ts";
 import { WATCHDOG } from "./watchdog.ts";
 
 /** Where winget put the pinned Blender (docs/phase0/plan-detail.md). */
@@ -269,51 +269,72 @@ function blender(): { program: string; pre: string[] } {
 
 const hex = (c: number) => "#" + c.toString(16).padStart(6, "0");
 
-/** How long after the time limit a watchdog that has not ended its Blender is itself ended, seconds. Twice this fits in the turn's hold time. */
+/** How long a watchdog has to end its Blender, after the time limit or a stop, before it is taken to stand still, seconds. Twice this fits in the turn's hold time. */
 const WATCHDOG_LATE = 15; // CAD: a waiting time, seconds
 
-/** How long after the watchdog has gone its output may stay open, ms: a program Blender started can hold it for good. */
-const OUTPUT_LEFT = 2000; // CAD: a waiting time, ms
+/** The longest time limit a timer can hold (2^31 - 1 ms), seconds. */
+const LONGEST_LIMIT = Math.floor((2 ** 31 - 1) / 1000) - WATCHDOG_LATE; // CAD: a timer's own limit
+
+/** Once the watchdog has gone, a program Blender left behind can hold its output open: read until it is silent this long, ms, and at most this many times as long. */
+const OUTPUT_SILENT = 2000, OUTPUT_LOOKS = 5; // CAD: a waiting time, ms
 
 /**
  * Runs Blender under the watchdog (watchdog.ts): it ends Blender when the time
  * limit is up, or when this program ends or gives up (signal), so no Blender is
  * ever left holding the graphics card with nobody waiting for it. Told the
- * Blender's program number as it starts (started), for the queue ticket.
- * It always ends (step 2.52): soon after the watchdog does, whoever still holds
- * the output, and soon after the time limit when the watchdog stands still.
+ * Blender it started (started), for the queue ticket. It always ends (step
+ * 2.52), also when the watchdog stands still or its output is held open.
  */
-function run(exe: { program: string; pre: string[] }, args: string[], seconds: number, signal?: AbortSignal, started?: (pid: number) => void): Promise<{ code: number | null; log: string }> {
+function run(exe: { program: string; pre: string[] }, args: string[], seconds: number, signal: AbortSignal | undefined, started: (b: TicketBlender) => void): Promise<{ code: number | null; log: string }> {
   return new Promise((resolve, reject) => {
     const p = spawn(process.execPath, [WATCHDOG, String(seconds), exe.program, ...exe.pre, ...args], { stdio: ["pipe", "pipe", "pipe"] });
-    let log = "", told = 0;
+    let log = "", child: TicketBlender | undefined, finished = false, looking: NodeJS.Timeout | undefined;
     p.stdout.on("data", (d) => {
       log += d;
-      const pid = told ? undefined : /^IVALDI WATCHDOG STARTED (\d+)\r?$/m.exec(log)?.[1];
-      if (pid) { told = Number(pid); started?.(Number(pid)); }
+      const pid = child ? undefined : /^IVALDI WATCHDOG STARTED (\d+)\r?\n/m.exec(log)?.[1];
+      if (pid) started(child = { pid: Number(pid), image: path.basename(exe.program) });
     });
     p.stderr.on("data", (d) => (log += d));
-    // Closing the watchdog's pipe is how to stop the render.
-    const stop = () => p.stdin.end();
-    signal?.addEventListener("abort", stop, { once: true });
-    // Given up before there was anything to stop: no "abort" comes any more.
-    if (signal?.aborted) stop();
-    p.stdin.on("error", () => { /* the watchdog has gone already */ });
-    const late = setTimeout(() => {
-      log += `\nIVALDI WATCHDOG TIME UP ${seconds}\n`;
-      // Blender first: while its watchdog is there, the number is still Blender's.
-      if (told) try { process.kill(told, "SIGKILL"); } catch { /* it has gone */ }
+    // The watchdog stands still: do its work. First hear what has happened already, if this program was the one that stood still.
+    const late = () => setImmediate(() => {
+      if (p.exitCode !== null || p.signalCode !== null) return;
+      const runs = !!child && blenderRunning(child);
+      finished = !!child && !runs;
+      if (!finished) log += `\nIVALDI WATCHDOG ${signal?.aborted ? "STOPPED" : "TIME UP"}\n`;
+      if (runs) try { process.kill(child!.pid, "SIGKILL"); } catch { /* it has just gone */ }
       p.kill("SIGKILL");
-    }, (seconds + WATCHDOG_LATE) * 1000); // CAD: seconds to ms
-    const done = () => { clearTimeout(late); signal?.removeEventListener("abort", stop); };
-    p.on("error", (e) => { done(); reject(e); });
-    p.on("exit", () => {
-      done();
-      // Closing our end brings "close". After one more look at the pipes, so words already said are read.
-      setTimeout(() => setImmediate(() => { p.stdout.destroy(); p.stderr.destroy(); }), OUTPUT_LEFT).unref();
     });
-    p.on("close", (code) => resolve({ code, log }));
+    let timer = setTimeout(late, (seconds + WATCHDOG_LATE) * 1000); // CAD: seconds to ms
+    // Closing the watchdog's pipe is how to stop the render.
+    const stop = () => {
+      p.stdin.end();
+      clearTimeout(timer);
+      timer = setTimeout(late, WATCHDOG_LATE * 1000); // CAD: seconds to ms
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+    const over = () => { clearTimeout(timer); signal?.removeEventListener("abort", stop); };
+    p.stdin.on("error", () => { /* the watchdog has gone already */ });
+    p.on("error", (e) => { over(); reject(e); });
+    p.on("exit", () => {
+      over();
+      let heard = log.length, looks = 0;
+      // Each look comes after the pipes were read once more, so words already said are never cut off.
+      looking = setInterval(() => setImmediate(() => {
+        if (log.length === heard || ++looks >= OUTPUT_LOOKS) { p.stdout.destroy(); p.stderr.destroy(); }
+        heard = log.length;
+      }), OUTPUT_SILENT);
+    });
+    p.on("close", (code) => {
+      clearInterval(looking);
+      // Blender had ended by itself before its watchdog was ended: its own last word tells how.
+      resolve({ code: finished && /^IVALDI WROTE /m.test(log) ? 0 : code, log });
+    });
   });
+}
+
+function stoppedWords(signal?: AbortSignal): string {
+  const why = signal?.reason instanceof Error ? signal.reason.message : signal?.reason ? String(signal.reason) : "its caller gave up";
+  return `The render was stopped: ${why}.`;
 }
 
 /** Why a Blender run the watchdog ended was ended, in plain words, or null if it was not. */
@@ -321,10 +342,7 @@ function watchdogEnded(log: string, seconds: number, signal?: AbortSignal): stri
   if (/^IVALDI WATCHDOG TIME UP/m.test(log)) {
     return `Blender ran past its time limit (${seconds} s) and was stopped, so nothing was written. The graphics card may be stuck: see whether another Blender is running.`;
   }
-  if (/^IVALDI WATCHDOG STOPPED/m.test(log)) {
-    const why = signal?.reason instanceof Error ? signal.reason.message : signal?.reason ? String(signal.reason) : "its caller gave up";
-    return `The render was stopped: ${why}.`;
-  }
+  if (/^IVALDI WATCHDOG STOPPED/m.test(log)) return stoppedWords(signal);
   const cannot = /^IVALDI WATCHDOG CANNOT START (.+)$/m.exec(log)?.[1];
   return cannot ? `Blender could not be started: ${cannot.trim()}` : null;
 }
@@ -414,6 +432,8 @@ async function renderModel(model: Uint8Array, job: { item: string; bounds: Box; 
   if (job.mattress && preset === "staged") throw new Error(STAGED_MATTRESS);
   const swap = checkLookSwap({ ...(o.looks ?? {}) });
   const width = o.width ?? DEFAULT_WIDTH, height = Math.round(width / ASPECT), samples = o.samples ?? DEFAULT_SAMPLES;
+  const limit = o.timeoutSeconds ?? RENDER_TIME_LIMIT;
+  if (!(limit > 0 && limit <= LONGEST_LIMIT)) throw new Error(`The time limit of a render must be more than 0 and at most ${LONGEST_LIMIT} seconds, not ${limit}.`);
   const box = framingBox(job.bounds, o.frame);
   checkFits(job.bounds, box);
   // The mattress is framed by the same fixed box: it must fit it too (R79).
@@ -455,7 +475,6 @@ async function renderModel(model: Uint8Array, job: { item: string; bounds: Box; 
     looks: Object.fromEntries(Object.entries(LOOKS).map(([k, v]) => [k, { color: hex(v.color), metalness: v.metalness, roughness: v.roughness }])),
   }, null, 2) + "\n");
 
-  const limit = o.timeoutSeconds ?? RENDER_TIME_LIMIT;
   // One Blender at a time on this PC: wait for this render's turn (queue.ts).
   // It may hold the card for a graphics card run and a CPU one after it.
   let turn: Awaited<ReturnType<typeof takeTurn>> | undefined;
@@ -466,13 +485,14 @@ async function renderModel(model: Uint8Array, job: { item: string; bounds: Box; 
     o.onStart?.();
     const held = turn;
     const attempt = async (device: Device) => {
+      if (o.signal?.aborted) throw new Error(stoppedWords(o.signal));
       // A render that stalled so long its turn was cleared and given to
       // another never starts a second Blender beside that one's (QA M27).
       if (!held.stillHeld()) throw new Error("This render lost its turn on the graphics card (it stalled so long that another render was let go first), so Blender was not started: run it again.");
       // The Blender's number goes in the queue ticket: the card is held while it runs, whatever happens to this program.
       const r = await run(exe, ["-b", "--factory-startup", "-noaudio", "-P", RENDER_PY, "--",
         glbFile, preset, o.view, out, "--scene", sceneFile, "--samples", String(samples), "--device", device], limit, o.signal,
-        (pid) => held.running(pid, path.basename(exe.program)));
+        (b) => held.running(b.pid, b.image));
       const ended = watchdogEnded(r.log, limit, o.signal);
       if (ended) throw new Error(ended);
       return r;
@@ -512,6 +532,7 @@ async function renderModel(model: Uint8Array, job: { item: string; bounds: Box; 
     };
   } finally {
     turn?.release();
-    if (!o.keep) fs.rmSync(work, { recursive: true, force: true });
+    // A program Blender left behind can hold the folder: it then stays in the temp folder, and what the render came to is still told.
+    if (!o.keep) try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch { /* left there */ } // CAD: tries, and ms between them
   }
 }
