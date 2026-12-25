@@ -457,24 +457,26 @@ async function heldSketch(p: Page, item: string, wide = 6) {
   const outline = block("Spare", wide, 4, 1)[0] as { locks: object };
   await start(p, item, [plate("Shelf"), { ...outline, at: [10, 0, 0], locks: { ...outline.locks, k8: { size: "l2", value: 4 }, k9: { size: "l4", value: 4 } } }]);
   const S = "Spare outline", shut: (() => void)[] = [];
-  let shutNow = false, answer: object | undefined;
+  let gate: Promise<void> | undefined, holds = 0, answer: object | undefined;
   await p.route("**/api/solve", async (r) => {
-    const a = answer, got = await r.fetch();
-    if (shutNow) await new Promise<void>((ok) => shut.push(ok));
+    const a = answer, wait = gate, got = await r.fetch();
+    if (wait) { holds++; await wait; holds--; }
     await r.fulfill(a ? { json: a } : { response: got }).catch(() => {});
   });
-  const go = async () => { shutNow = false; for (const ok of shut.splice(0)) ok(); await p.waitForLoadState("networkidle"); await frames(p); };
+  const go = async () => { gate = undefined; for (const ok of shut.splice(0)) ok(); await p.waitForLoadState("networkidle"); await frames(p); };
   return { S, go,
     /** Types these before any answer comes, which is this one for all of them when it is given. */
     type: async (sizes: [string, string][], say?: object) => {
       if (!await p.locator(".tools.drawing").count()) await step(p, S).dblclick();
       await p.locator(".tools [role=status]").getByText(/loose|Sizes set/).waitFor();
-      shutNow = true; answer = say;
+      gate ??= new Promise((ok) => shut.push(ok)); answer = say;
       for (const [label, n] of sizes) { await size(p, label).first().fill(n); await p.keyboard.press("Enter"); }
     },
     answers: (a?: object) => { answer = a; },
     /** From now on answers come at once; those held back stay held. */
-    free: () => { shutNow = false; answer = undefined; },
+    free: () => { gate = undefined; answer = undefined; },
+    /** Waits until a question that was asked is really held back. */
+    met: async () => { while (!holds) await p.waitForTimeout(20); },
     is: async (words: string) => { await step(p, S).locator(".mono").filter({ hasText: words }).waitFor(); },
   };
 }
@@ -506,7 +508,7 @@ test("sizes typed quickly are worked out in the order they were typed: an imposs
 });
 
 test("a size typed again before the solver has answered takes the place of the one before it at once: refused, it goes back to the last sketch that was right, and Undo lands on the one before, which is asked then, on the old screen too (step S12a)", async () => {
-  const who = await person(), p = await open(who), { go, type, free, is } = await heldSketch(p, "Typed again"), asked: string[] = [];
+  const who = await person(), p = await open(who), { go, type, free, met, is } = await heldSketch(p, "Typed again"), asked: string[] = [];
   const width = (body: string) => String((Object.values(JSON.parse(body).sketch.locks) as { size?: string; value?: number }[]).find((l) => l.size === "l1")?.value ?? "none");
   p.on("request", (r) => { if (r.url().endsWith("/api/solve")) asked.push(width(r.postData()!)); });
   await p.route("**/api/solve", (r) => (width(r.request().postData()!) === "99" ? r.fulfill({ json: { ok: false, refusal: "It cannot be there." } }) : r.fallback()));
@@ -514,7 +516,7 @@ test("a size typed again before the solver has answered takes the place of the o
 
   // The answer for 7 is held back, and the next one is refused.
   await type([["Width", "7"]]);
-  free();
+  await met(); free();
   await put("Width", "99");
   await says(p, /^Width 99 was taken back\. The sketch was refused: It cannot be there\.$/);
   await is("6 x 4");
@@ -527,7 +529,7 @@ test("a size typed again before the solver has answered takes the place of the o
 
   // The next one is good. Undo gives 7, which is asked now and drawn at its size, and Redo is still there.
   await type([["Width", "7"]]);
-  free();
+  await met(); free();
   await put("Width", "9");
   await is("9 x 4");
   await go();
