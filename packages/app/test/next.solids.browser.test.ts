@@ -398,14 +398,14 @@ test("by Tab alone, every box, button and list of the card is reached in the ord
 });
 
 test("a hole or a page that is asked for while a save is on its way still waits for its face when the save lands, and the next click gives it", async (t) => {
-  const p = await opened(t, "Saved meanwhile", BLOCK), saving = (on: boolean) => p.waitForFunction((on) => (window as unknown as { app: { saving: boolean } }).app.saving === on, on);
+  const p = await opened(t, "Saved meanwhile", BLOCK), saving = p.getByRole("button", { name: "Saving", exact: true });
   const landsUnder = async (tool: () => Promise<void>) => {
     let land = () => {};
     const free = new Promise<void>((r) => { land = r; });
     await p.route("**/api/designs", async (r) => { await free; await r.continue(); }, { times: 1 });
-    await save(p); await saving(true);
+    await save(p); await saving.waitFor();
     await tool();
-    land(); await saving(false); await frames(p);
+    land(); await saving.waitFor({ state: "detached" }); await frames(p);
   };
   await step(p, "Block").dblclick(); await size(p, "Thick").fill("1"); await keep(p, 2);
   const m = await middle(p);
