@@ -45,7 +45,11 @@ test("a tool that has not moved yet opens the old screen at that tool, and one t
     return !(await p.locator(".app.next").count());
   };
   await openFile(p, "Plates only", [plate("Floor")]);
-  for (const [id, says] of [["fillet", /solid first/], ["chamfer", /solid first/], ["shell", /solid first/], ["combine", /two solids/], ["unfold", /nothing to unfold/]] as const) {
+  for (const [id, says] of [["fillet", /solid first/], ["chamfer", /solid first/], ["shell", /solid first/], ["combine", /two solids/]] as const) {
+    assert.doesNotMatch(await find(p, id), /old screen/, `${id} works here`);
+    assert.match((await p.locator(".nx .word").textContent())!, says, id);
+  }
+  for (const [id, says] of [["unfold", /nothing to unfold/]] as const) {
     assert.equal(await press(id), false, `${id} stays here`);
     assert.match((await p.locator(".nx .word").textContent())!, says, id);
   }
@@ -62,11 +66,10 @@ test("a tool that has not moved yet opens the old screen at that tool, and one t
     opened.push(t.id);
     const at = t.old!.press;
     if (at) assert.ok(await p.locator(at).first().isEnabled(), `${t.name} is there to use`);
-    if (["extrude", "fillet", "chamfer", "shell"].includes(t.id)) { await p.locator("[data-solid-dialog], .solid-dialog, dialog, [role=dialog]").first().waitFor(); await p.keyboard.press("Escape"); }
     await p.goBack();
     await p.locator(".nx .bar").waitFor();
     await frames(p);
   }
-  for (const id of ["fillet", "chamfer", "shell", "section"]) assert.ok(opened.includes(id), `${id} opened the old screen`);
+  assert.ok(opened.includes("section"), "section opened the old screen");
   await who.close();
 });

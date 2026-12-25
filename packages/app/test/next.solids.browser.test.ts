@@ -4,60 +4,15 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import type { Locator, Page } from "playwright";
-import { SCHEMA, sketchTools as T } from "@gerarden-cad/core";
+import { SCHEMA } from "@gerarden-cad/core";
 import { readSize } from "../src/next/size.ts";
-import { box, built, done, drag, errors, find, frames, LOOKS, near, open, person, plate, size, tidy, use, word } from "./next.page.ts";
+import { box, built, done, drag, errors, find, frames, LOOKS, near, open, person, size, tidy, use, word } from "./next.page.ts";
 import { begin, save } from "./next.plate.ts";
 import { focused, inSight, LONG, step, stepOf } from "./next.member.ts";
 import { contrast } from "./next.contrast.ts";
+import { along, BLOCK, BORE, centre, choose, clear, half, holds, HOLE, keep, kept, MARK, old, opened, press, ready, rect, RING, says, spot, stand, tabTo, unsaved, volumes } from "./next.solid.ts";
 
 after(() => assert.deepEqual(errors, []));
-/** A rectangle with every size set. */
-const rect = (name: string, plane: "top" | "front", at: [number, number, number], [x, y]: [number, number], w: number, h: number) => { const k = T.rectangle(T.newSketch(name, plane, at), [x, y], [x + w, y + h]).sketch; return { ...k, locks: { ...k.locks, k5: { fixed: "p1" }, k6: { size: "l1", value: w }, k7: { size: "l2", value: h } } }; };
-/** A rectangle in the front plane, 1 to 3 out from the up axis and 1 to 4 up. */
-const half = (name = "Half", x = 1) => rect(name, "front", [0, 0, 0], [x, 1], 2, 3);
-/** A block 8 by 4 by 2 that stands on the ground, its left side this far along. */
-const stand = (name: string, x = 0) => [rect(`${name} outline`, "top", [x, 0, 0], [0, 0], 8, 4), { kind: "extrude", name, sketch: `${name} outline`, distance: 2, way: "toward" }];
-const BLOCK = stand("Block");
-/** Round holes to drill, on the top of the block. */
-const spot = (name: string, ...at: [number, number][]) => ({ kind: "sketch", name, plane: "top", at: [0, 0, 2] as number[], toward: true,
-  points: Object.fromEntries(at.map((q, i) => [`p${i + 1}`, q])), items: Object.fromEntries(at.map((_, i) => [`o${i + 1}`, { circle: `p${i + 1}`, d: 0.5 }])),
-  locks: Object.fromEntries(at.flatMap((_, i) => [[`k${2 * i + 1}`, { fixed: `p${i + 1}` }], [`k${2 * i + 2}`, { size: `o${i + 1}`, value: 0.5 }]])) });
-const HOLE = { name: "Hole 1", sketch: "Spot", kind: "hole", into: "Block", depth: "through" };
-const RING = { name: "Ring", sketch: "Half", kind: "revolve", axis: "y" };
-const BORE = Math.PI * 0.25 ** 2 * 2, MARK = plate("Mark", [5, -3, 0], 1, 1);
-
-const opened = async (t: { after: (f: () => Promise<void>) => void }, item: string, drawn: object[], o = {}): Promise<Page> => {
-  const p = await open(await person(o));
-  t.after(() => p.context().close());
-  await begin(p, item, drawn);
-  return p;
-};
-/** Waits until what stands in the hand is built and can be kept. */
-const ready = (p: Page) => p.locator(".floats .ok:not([disabled])").waitFor().then(() => frames(p));
-const says = (p: Page, what: RegExp) => p.locator(".nx .word").filter({ hasText: what }).waitFor();
-const press = (p: Page, name: string) => p.locator(".floats").getByRole("button", { name, exact: true }).click();
-const choose = (p: Page, label: string, value: string) => p.locator(".floats").getByLabel(label, { exact: true }).selectOption(value);
-/** Goes to a box, button or list by Tab alone. */
-const tabTo = async (p: Page, name: string) => { for (let i = 0; i < 20 && await focused(p) !== name; i++) await p.keyboard.press("Tab"); assert.equal(await focused(p), name); };
-const keep = async (p: Page, n: number) => { await ready(p); await p.keyboard.press("Enter"); return done(p, n); };
-/** The volume of a part as the modeller gives it for the design as it stands, by its name. */
-const volumes = (p: Page) => { const got: Record<string, number> = {}; p.on("response", (r) => { if (r.url().endsWith("/api/solids") && r.ok()) void r.json().then((a: { solids?: { name: string; volume: number }[] }) => { for (const s of a.solids ?? []) got[s.name] = s.volume; }).catch(() => {}); }); return got; };
-const holds = async (got: Record<string, number>, name: string, want: number, what: string) => { for (let i = 0; i < 100 && !(Math.abs((got[name] ?? 0) - want) < 1e-4); i++) await new Promise((r) => setTimeout(r, 50)); near(got[name] ?? 0, want, 1e-4, what); };
-/** A place on a drawn line, that far along it. */
-const along = (line: Locator, share: number) => line.last().evaluate((e, share) => { const p = e as unknown as SVGPathElement, q = p.getPointAtLength(p.getTotalLength() * share), m = p.getScreenCTM()!; return { x: q.x * m.a + m.e, y: q.y * m.d + m.f }; }, share);
-/** The middle of something in the view, once the view stands still: it moves by itself to bring a new part into sight. */
-const centre = async (what: Locator) => {
-  let b = (await what.boundingBox())!;
-  for (let same = 0, i = 0; same < 5 && i < 200; i++) { await frames(what.page()); const now = (await what.boundingBox())!; same = Math.hypot(now.x - b.x, now.y - b.y) < 0.01 ? same + 1 : 0; b = now; }
-  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-};
-/** The boxes of the tool in hand cover nothing of each other, and none of them is outside the window. */
-const clear = async (p: Page, when: string) => {
-  await frames(p);
-  assert.deepEqual(await p.evaluate(() => { const all = [...document.querySelectorAll(".floats .spot")].map((e) => [e.querySelector("input")?.getAttribute("aria-label"), e.getBoundingClientRect()] as const); return all.flatMap(([a, r], i) => [...(r.left < 0 || r.right > innerWidth || r.bottom > innerHeight ? [`${a} is outside`] : []), ...all.slice(i + 1).filter(([, q]) => Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1).map(([b]) => `${a} and ${b}`)]); }), [], when);
-};
-
 test("by mouse: Revolve takes a sketch, another one is clicked in the view, the axis is clicked, the angle is pulled, and the solid turns with it", async (t) => {
   const p = await opened(t, "Turned by hand", [MARK, half(), half("Other", 5)]), got = volumes(p);
   await use(p, "revolve");
@@ -335,7 +290,6 @@ async function under(p: Page): Promise<void> {
   await p.keyboard.press("Enter");
   await size(p, "X").waitFor(); await size(p, "X").fill("1"); await size(p, "Y").fill("1"); await ready(p);
 }
-const kept = (p: Page) => p.getByRole("button", { name: "Keep it" }).isEnabled();
 const holeOf = async (p: Page) => stepOf(await save(p), "Hole 1");
 
 test("a depth that is refused from below never turns into another one: once, in a row and mirrored it waits, red, until all the way is picked or typed", async (t) => {
@@ -385,8 +339,6 @@ test("Both ways and back leaves an extrude its way and its size: one that goes d
   await ready(p); await p.keyboard.press("Escape");
 });
 
-const unsaved = async (p: Page) => await p.locator(".doc small").count() > 0;
-const old = (p: Page) => p.locator(".solid-dialog");
 test("Cancel on the old screen, and Escape on this one, give a hole back as it was before it was opened, whichever screen opened it", async (t) => {
   const ROW = { ...HOLE, copies: { row: { n: 3, step: [2, 0, 0] } } };
   const p = await opened(t, "There and back", [...BLOCK, spot("Spot", [1, 1]), ROW]);

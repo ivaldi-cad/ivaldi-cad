@@ -9,8 +9,8 @@ import { Icon } from "../icons.tsx";
 import type { Shown } from "../viewer.ts";
 import type { Ctx } from "../state.tsx";
 import {
-  angleOf, applyPreview, AXES, badAngle, badCount, BOX_HELP, BOX_INITIAL_SIZE, COMBINES, combineTargets, DEPTH, DIAGONAL, DIST, EDGE_AXES, hasCircles, HOLE_HELP, isBoxStep, isModelled, isNewPart, isReplayStep,
-  MIRROR_AXES, MIRROR_HELP, mirrorFields, oneCircle, OPS, partName, placeBefore, profilesOf, readAmount, ROW_HELP, rowDirections, rowFields, SHELL_HELP, shellTargets, solidLabel, solidResult, tooFine, WAYS, withMirror, withRow,
+  angleOf, applyPreview, AXES, badAngle, badBoxSize, badCount, BOX_HELP, boxSize, COMBINE_HELP, COMBINES, combineWords, combineTargets, DEPTH, DIAGONAL, DIST, EDGE_AXES, hasCircles, HOLE_HELP, isBoxStep, isModelled, isNewPart, isReplayStep,
+  MIRROR_AXES, MIRROR_HELP, mirrorFields, newCombine, newEdges, newShell, NO_SHELL_TARGET, noResult, oneCircle, OPS, partName, placeBefore, profilesOf, readAmount, ROW_HELP, rowDirections, rowFields, SHELL_HELP, shellTargets, solidLabel, solidResult, tooFine, WAYS, withMirror, withRow,
   type EdgeStep, type Feature, type Modelled, type ReplayStep,
 } from "./rules.ts";
 export { isBoxStep, isModelled, isReplayStep, solidLabel, solidResult, solidTitle, type ReplayStep } from "./rules.ts";
@@ -26,7 +26,9 @@ type ReplayAnswer = { replay: Replay; parts: Modelled[]; error: string; checks?:
 
 export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: number | undefined, preview: ReplayStep | null, source: object, committedDrawn: Drawn[], newBefore: string | undefined) {
   const drawn = design?.drawn ?? [];
-  const sent = preview ? { ...design, drawn: applyPreview(drawn, preview, newBefore) } : design;
+  // The new screen asks for the two solids of a Combine one click at a time: until then the design is asked for as it stands.
+  const unpicked = preview?.kind === "combine" && (preview.into === "" || preview.tool === ""), tried = unpicked ? null : preview;
+  const sent = tried ? { ...design, drawn: applyPreview(drawn, tried, newBefore) } : design;
   const [invalidHole, setInvalidHole] = useState<DrawnHoleStep | null>(null);
   /** A size of the new screen's box that could not be read there, in words: the box here opens without it. */
   const [left, setLeft] = useState("");
@@ -38,13 +40,18 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const opened = useRef(preview);
   if (!preview) { typed.current = {}; before.current = null; }
   if (opened.current?.name !== preview?.name) opened.current = preview;
-  /** Whether something was typed in the step in hand that leaving the design would lose. */
-  const unkept = () => !!preview && (JSON.stringify(preview) !== JSON.stringify(drawn.find((d) => d.name === preview.name) ?? opened.current) || !!document.querySelector(".floats .sz.err, .solid-dialog .num.bad"));
+  const held = useRef({ preview, drawn });
+  held.current = { preview, drawn };
+  /** Whether something was typed in the step in hand that leaving the design would lose, asked at any later moment. */
+  const [unkept] = useState(() => () => {
+    const { preview, drawn } = held.current;
+    return !!preview && (JSON.stringify(preview) !== JSON.stringify(drawn.find((d) => d.name === preview.name) ?? opened.current) || !!document.querySelector(".floats .sz.err, .solid-dialog .num.bad"));
+  });
   const blocked = !!preview && preview === invalidHole;
   const invalidWall = preview?.kind === "shell" && !(preview.thickness > 0);
-  const request = !blocked && !invalidWall && sent && (preview || drawn.some((step, i) =>
+  const request = !blocked && !invalidWall && sent && (tried || drawn.some((step, i) =>
     isReplayStep(step) || (step.kind === "bought" && !step.off) || (step.kind === "flange" && !step.off && (marker === undefined || i < marker))))
-    ? JSON.stringify({ design: sent, ...(marker !== undefined && !preview ? { marker } : {}) }) : "";
+    ? JSON.stringify({ design: sent, ...(marker !== undefined && !tried ? { marker } : {}) }) : "";
   const [got, setGot] = useState<ReplayAnswer | null>(null);
   const checked = useRef<{ source: object; answer: ReplayAnswer } | null>(null);
   const accepted = useRef<{ drawn: Drawn[]; answer: ReplayAnswer } | null>(null);
@@ -94,7 +101,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const acceptSaved = (next: Drawn[]) => { savedFrom.current = { drawn: next, source }; };
   // An unchanged preview can become the committed answer when its exact bytes
   // still match after closing. The marker only enters the committed payload.
-  if (!preview && got?.replay === replay && replay.source === source) {
+  if (!tried && got?.replay === replay && replay.source === source) {
     checked.current = { source, answer: got };
   }
   useEffect(() => {
@@ -151,7 +158,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const combineOK = !!(holder && holder.mesh.indices?.length && verifiedPreview && current && combine && tool && isReplayStep(tool) && combined?.status === "ok"
     && solidResult(steps, current.parts, tool)?.status === "ok"
     && !current.parts.some((part) => isModelled(part) && part.name === combine.tool));
-  const combineError = combine && !combineOK && current ? current.error || combined?.message || "The new Combine result could not be checked." : "";
+  const combineError = combine && !unpicked && !combineOK && current ? current.error || combined?.message || "The new Combine result could not be checked." : "";
   // Keep the last committed mesh while a preview builds or is refused.
   const refusedShell = preview?.kind === "shell" && (!verifiedPreview ||
     solidResult(sent?.drawn ?? [], current?.parts ?? [], preview)?.status !== "ok");
@@ -176,7 +183,7 @@ export function SolidTool({ c, kind }: { c: Ctx; kind: ReplayStep["kind"] }) {
   const target = kind === "shell" ? boxes.at(-1) : hole || edges ? before.filter(isNewPart).at(-1) : undefined;
   const label = solidLabel[kind];
   const sketch = sketches.filter((s) => !s.off && before.includes(s as never) && (!hole || hasCircles(s))).at(-1);
-  const title = kind === "combine" ? "Join, cut or intersect two solids" : kind === "shell" ? SHELL_HELP : edges ? BOX_HELP : hole ? (!target ? "Make a new extrude or revolve to drill" : !sketch ? "Draw circles in a sketch to place and size the holes" : "Drill the sketch circles into a part")
+  const title = kind === "combine" ? COMBINE_HELP : kind === "shell" ? SHELL_HELP : edges ? BOX_HELP : hole ? (!target ? "Make a new extrude or revolve to drill" : !sketch ? "Draw circles in a sketch to place and size the holes" : "Drill the sketch circles into a part")
     : kind === "revolve" ? "Turn a sketch about its axis: new part, join or cut" : "Push a sketch into a solid: new part, join or cut";
   const open = () => {
     let n = 1;
@@ -185,20 +192,19 @@ export function SolidTool({ c, kind }: { c: Ctx; kind: ReplayStep["kind"] }) {
     if (kind === "combine") {
       const [into, tool] = c.modelled.combineChoices;
       if (!into || !tool) return;
-      openSolid({ kind, name, into, tool, op: "join" });
+      openSolid(newCombine(name, into, tool));
       c.focusLater(() => document.querySelector("[data-combine-target]"));
       return;
     } else if (kind === "shell") {
       if (!target) return;
       c.setMarker(null);
-      openSolid({ kind, name, into: target.name, open: { axis: "Z", side: "max" }, thickness: BOX_INITIAL_SIZE });
+      openSolid(newShell(name, target.name));
       return;
     }
-    if (edges) {
+    if (kind === "fillet" || kind === "chamfer") {
       if (!target) return;
       c.setMarker(null);
-      const step = { name, into: target.name, edges: { straightAxis: "X" as const } };
-      openSolid(kind === "fillet" ? { ...step, kind, r: BOX_INITIAL_SIZE } : { ...step, kind, d: BOX_INITIAL_SIZE });
+      openSolid(newEdges(kind, name, target.name));
       return;
     }
     if (!sketch) return;
@@ -240,9 +246,7 @@ export function SolidDialog({ c, preview }: { c: Ctx; preview: ReplayStep }) {
     <label>Target (keep) <select data-combine-target value={listed(into)} onChange={(e) => c.setPreview({ ...preview, into: e.currentTarget.value })}>{options(into)}</select></label>
     <label>Tool (consume) <select value={listed(tool)} onChange={(e) => c.setPreview({ ...preview, tool: e.currentTarget.value })}>{options(tool)}</select></label>
     <button onClick={() => c.setPreview({ ...preview, into: tool, tool: into })}>Swap target and tool</button>
-    <p>{op === "cut" ? `${partName(into)} is kept, with the shape of ${partName(tool)} taken out of it.`
-      : op === "intersect" ? `Only what the two share is kept, as ${partName(into)}.`
-      : `The two become one part, ${partName(into)}.`} {partName(tool)} is used up.</p>
+    <p>{combineWords(preview)}</p>
     {pending && <span role="status">Building preview...</span>}
     {combineError && <p class="refusal" role="alert">{combineError}</p>}
     <footer><button data-solid-ok disabled={!combineOK} onClick={ok}>OK</button><button data-solid-cancel onClick={close}>Cancel</button></footer>
@@ -253,7 +257,7 @@ const stepButton = (name: string) => [...document.querySelectorAll<HTMLButtonEle
 
 function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
   const shell = preview.kind === "shell", box = isBoxStep(preview), hole = preview.kind === "hole", turn = preview.kind === "revolve", Kind = solidLabel[preview.kind];
-  const unitsLabel = shell ? "Wall thickness" : preview.kind === "fillet" ? "Radius" : hole ? "Depth" : turn ? "Angle" : "Distance";
+  const unitsLabel = isBoxStep(preview) ? boxSize[preview.kind] : hole ? "Depth" : turn ? "Angle" : "Distance";
   const { drawn, modelled, setPreview, acceptSolid, sketches } = c;
   const steps = drawn as DrawnStep[];
   const at = steps.findIndex((step) => step.name === preview.name);
@@ -314,18 +318,18 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
       setPreview({ ...preview, depth: "through" });
     } else if (n === null || ((box || hole) && n > FARTHEST)) {
       if (shell) setPreview({ ...preview, thickness: 0 });
-      setBad((turn && badAngle(value)) || tooFine(value) || (box ? `Enter a ${unitsLabel.toLowerCase()} greater than 0 and at most ${FARTHEST} inches.` : hole ? DEPTH : DIST));
+      setBad(isBoxStep(preview) ? badBoxSize(preview.kind, value) : (turn && badAngle(value)) || tooFine(value) || (hole ? DEPTH : DIST));
     } else {
       setBad("");
-      right(/^(Deep|Thick|Angle)/);
+      right(/^(Deep|Thick|Angle|Radius|Distance|Wall)/);
       setPreview(shell ? { ...preview, thickness: n } : preview.kind === "fillet" ? { ...preview, r: n } : preview.kind === "chamfer" ? { ...preview, d: n }
         : hole ? { ...preview, depth: n } : turn ? { ...preview, angle: n } : { ...preview, distance: n });
     }
   };
   const result = solidResult(next, modelled.previewParts, preview);
   const error = modelled.error || (result && result.status !== "ok" ? result.message || result.words : "")
-    || (shell && !news.some(s => s.name === preview.into) ? "Choose an eligible rectangular extrusion." : "")
-    || ((box || hole) && !modelled.pending && (!modelled.verifiedPreview || !result) ? `The build result for this ${hole ? "hole" : shell ? "shell" : "edge finish"} is unavailable.` : "");
+    || (shell && !news.some(s => s.name === preview.into) ? NO_SHELL_TARGET : "")
+    || ((box || hole) && !modelled.pending && (!modelled.verifiedPreview || !result) ? noResult(preview.kind) : "");
   const canCommit = !bad && !error && result?.status === "ok" && (!(box || hole) || modelled.verifiedPreview);
   const close = () => {
     setPreview(null);
