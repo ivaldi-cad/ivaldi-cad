@@ -50,6 +50,18 @@ function up(v: number): number {
   return k / 1e4; // CAD: four decimals
 }
 
+/** The last number that builds on the way from `good` to `bad`, in steps of 1/per; nothing when none is found. Only a number that built is given back. */
+function lastGood(good: number, bad: number, per: number, ok: (v: number) => boolean): number | undefined {
+  const from = Math.round(good * per), to = Math.round(bad * per);
+  if (ok(to / per)) return to / per; // `bad` itself does not build, and may lie between two steps
+  // A very short lip may not build beside the lip at its end, so the start is the first place on the way that does.
+  // shortcut: 16 places, so a stretch under a 16th of the way can be missed and is not offered; look closer when one is met. CAD: a count, not a size
+  let a = Array.from({ length: 16 }, (_, i) => from + Math.trunc(((to - from) * i) / 16)).find((k) => ok(k / per)), b = to; // CAD: the same 16
+  if (a === undefined) return undefined;
+  while (Math.abs(b - a) > 1) { const m = Math.trunc((a + b) / 2); if (ok(m / per)) a = m; else b = m; } // CAD: halving
+  return a / per;
+}
+
 /** Works out every flange of a plate, or refuses in plain words. */
 export function sheetGeom(row: BendRow, plate: Plate, flanges: readonly Flange[]): SheetGeom {
   return build(row, plate, flanges, true);
@@ -193,6 +205,28 @@ function build(row: BendRow, plate: Plate, flanges: readonly Flange[], say: bool
     if (!(g.b - g.a > 0) || !(hi - lo > 0)) throw new Refusal(`The ${g.flange.edge} flange has nothing left between its corner reliefs: the edge is too short for them.`);
   }
   const g = { row, plate, flanges: out, corners };
+  for (const [e, o] of [["bottom", "top"], ["left", "right"]] as const) {
+    const p = by.get(e), q = by.get(o);
+    if (!p || !q || !meet(g, p, q)) continue;
+    const pair = [p.flange, q.flange], ways: string[] = [];
+    if (say) {
+      // Both held to one number: a flange already under it stays as it is, and is not named.
+      const held = (key: "height" | "angle", most: number) => flanges.map((f) => (pair.includes(f) ? { ...f, [key]: Math.min(f[key], most) } : f));
+      const offer = (key: "height" | "angle", per: number, good: number, unit: string) => {
+        const most = lastGood(good, Math.max(p.flange[key], q.flange[key]), per, (v) => builds(plate, held(key, v)));
+        const over = pair.filter((f) => most !== undefined && f[key] > most);
+        if (over.length) ways.push(`make ${over.length > 1 ? "both flanges" : `the ${over[0]!.edge} flange`} at most ${most} ${unit}`);
+      };
+      offer("height", 1e4, up(Math.max(p.setback, p.deduction, q.setback, q.deduction) + 1e-4), "in high"); // CAD: four decimals, one place past the bound
+      offer("angle", 1, 90, "degrees"); // CAD: whole degrees; square flanges never meet
+      const across = e === "bottom" ? plate.h : plate.w, wide = (v: number) => (e === "bottom" ? { w: plate.w, h: v } : { w: v, h: plate.h });
+      // shortcut: not held against the largest sheet the laser takes, which flangePart refuses by its own words; pass that size in with step 3.1e.
+      const least = lastGood(up(leans(g, p) + leans(g, q)), across, 1e4, (v) => builds(wide(v), flanges)); // CAD: four decimals
+      if (least !== undefined) ways.push(`make the plate at least ${least} in from its ${e} edge to its ${o} edge`);
+    }
+    const lip = (x: Raw) => `${x.flange.edge} flange (${x.flange.height} in at ${x.flange.angle} degrees)`;
+    throw new Refusal(`The ${lip(p)} and the ${lip(q)} run into each other: ${ways.join(", or ") || "no one change builds the whole plate, so bring them back to 90 degrees first"}.`);
+  }
   const web = cuttable(g);
   if (web) {
     // The one change to a stop that lets the plate build, if there is one.
@@ -240,24 +274,45 @@ function within(face: readonly Pt[], from: number, to: number): [number, number]
   return lo <= hi ? [lo, hi] : undefined;
 }
 
+const TOUCH = 1e-7; // CAD: in, faces that only touch share no steel
+
+/** A flange's slices, each with where it runs along the edge, counted the way `of` turns it, and how far in it reaches. */
+const spans = (g: SheetGeom, f: FlangeGeom, of: (lo: number, hi: number) => readonly [number, number]) => slices(g, f).map((s) => {
+  const a = run(g, f, s.n[0]), b = run(g, f, s.n[1]), [from, to] = of(Math.min(a[0], b[0]), Math.max(a[1], b[1]));
+  return { face: s.face, from, to, deep: Math.max(...s.face.map((c) => c[0])) };
+});
+
+/** Whether two convex faces share more than an edge or a point: no side of either has all of the other beyond it. */
+const share = (a: readonly Pt[], b: readonly Pt[]): boolean => [a, b].every((face) => face.every((p, i) => {
+  const q = face[(i + 1) % face.length]!, l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  const off = (s: readonly Pt[]) => s.map((c) => ((c[0] - p[0]) * (q[1] - p[1]) - (c[1] - p[1]) * (q[0] - p[0])) / l);
+  const x = off(a), y = off(b);
+  return Math.min(Math.max(...x), Math.max(...y)) - Math.max(Math.min(...x), Math.min(...y)) > TOUCH;
+}));
+
+/** Whether two flanges on opposite edges claim the same steel: both sections in p's frame, where both run. */
+function meet(g: SheetGeom, p: FlangeGeom, q: FlangeGeom): boolean {
+  const L = edgeLength(g.plate, p.flange.edge), across = p.flange.edge === "bottom" ? g.plate.h : g.plate.w, pDeep = leans(g, p), qDeep = leans(g, q);
+  if (pDeep + qDeep <= across) return false; // always so for two flanges up to 90 degrees: each reaches only its own bend's start
+  const a = spans(g, p, (lo, hi) => [lo, hi]).filter((x) => x.deep > across - qDeep);
+  const b = spans(g, q, (lo, hi) => [L - hi, L - lo]).filter((y) => y.deep > across - pDeep).map((y) => ({ ...y, face: y.face.map((c): Pt => [across - c[0], c[1]]) }));
+  return a.some((x) => b.some((y) => Math.min(x.to, y.to) - Math.max(x.from, y.from) > TOUCH && x.deep + y.deep > across && share(x.face, y.face)));
+}
+
 /**
  * Whether two flanges at one corner claim the same steel: p ends at it, q starts at it. A point is in both where, at one
  * height, how far in p reaches lies on q's run, counted from the corner, and how far in q reaches lies on p's.
  */
 function clash(g: SheetGeom, p: FlangeGeom, q: FlangeGeom): boolean {
-  const L = edgeLength(g.plate, p.flange.edge), touch = 1e-7; // CAD: in, faces that only touch share no steel
-  const spans = (f: FlangeGeom, of: (lo: number, hi: number) => readonly [number, number]) => slices(g, f).map((s) => {
-    const a = run(g, f, s.n[0]), b = run(g, f, s.n[1]), [from, to] = of(Math.min(a[0], b[0]), Math.max(a[1], b[1]));
-    return { face: s.face, from, to, deep: Math.max(...s.face.map((c) => c[0])) };
-  });
-  let a = spans(p, (lo, hi) => [L - hi, L - lo]), b = spans(q, (lo, hi) => [lo, hi]);
+  const L = edgeLength(g.plate, p.flange.edge);
+  let a = spans(g, p, (lo, hi) => [L - hi, L - lo]), b = spans(g, q, (lo, hi) => [lo, hi]);
   // Only a slice that reaches in as far as the other's run starts can share anything: the rest are not looked at.
   const near = Math.min(...b.map((y) => y.from)), far = Math.min(...a.map((x) => x.from));
   a = a.filter((x) => x.deep > near); b = b.filter((y) => y.deep > far);
   return a.some((x) => b.some((y) => {
     if (x.deep <= y.from || y.deep <= x.from) return false;
-    const u = within(x.face, y.from + touch, y.to - touch), v = u && within(y.face, x.from + touch, x.to - touch);
-    return !!v && Math.min(u![1], v[1]) - Math.max(u![0], v[0]) > touch;
+    const u = within(x.face, y.from + TOUCH, y.to - TOUCH), v = u && within(y.face, x.from + TOUCH, x.to - TOUCH);
+    return !!v && Math.min(u![1], v[1]) - Math.max(u![0], v[0]) > TOUCH;
   }));
 }
 

@@ -48,7 +48,7 @@ test("a shape half drawn waits while the old screen is open, which says so, and 
 
   await size(p, "Height").focus();
   await p.keyboard.press("Enter");
-  await step(p, "Sketch 1").locator(".mono").getByText("6-1/8 x 4-1/16").waitFor({ state: "attached" }).catch(() => {});
+  await p.locator('.floats[data-stage="starts"]').waitFor(); // the rectangle is in, and the tool waits for the next one
   await use(p, "finish");
   assert.equal((await done(p, 3)).at(-1), "Sketch 1 6-1/8 x 4-1/16");
   await old(p);
@@ -233,5 +233,36 @@ test("every kept setting is checked for its kind and its allowed words, and star
   for (const at of [[1, 2], "tree", { tree: [1, 2] }, { tree: { x: "1", y: 2 } }, { tree: { x: [1], y: 2 } }, { tree: null }, { other: { x: 1, y: 2 } }]) assert.deepEqual(read({ at }).at, {}, `at: ${JSON.stringify(at)}`);
   const good = { look: "dark", folded: true, row: "Mesh", tree: false, glance: false, help: true, page: "files", wide: 400, at: { panel: { x: 5, y: 6 } } };
   assert.deepEqual(read(good), good, "what is right is kept");
+  await who.close();
+});
+
+test("Enter in the same moment as a half drawn circle is back keeps it, and the page goes on (step S12)", async () => {
+  const who = await person(), p = await open(who);
+  await openFile(p, "Enter at once", block("Plate", 6, 4, 1));
+  await p.getByRole("button", { name: "Close Open and save" }).click();
+  await draw(p, "c");
+  await size(p, "Centre X").fill("20"); await size(p, "Centre Y").fill("2"); await p.keyboard.press("Enter");
+  await size(p, "Across").fill("1-1/2");
+  await old(p);
+  // The redraw that brings the box back brings the key with it, before anything that waits for a frame: a slow computer does the same.
+  const pressed = p.evaluate(() => new Promise<void>((done) => {
+    const see = new MutationObserver(() => {
+      const box = document.querySelector('.floats [aria-label="Across"]');
+      if (!box) return;
+      see.disconnect();
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      done();
+    });
+    see.observe(document.body, { childList: true, subtree: true });
+    document.querySelector<HTMLElement>('[aria-label="Try the new screen"]')!.click();
+  }));
+  // A page that redraws without end answers nothing, not even that it is stuck.
+  const page = await Promise.race([
+    pressed.then(() => p.locator('.floats[data-stage="starts"]').waitFor()).then(() => "goes on"),
+    new Promise((ok) => setTimeout(() => ok("stands still"), 5000)),
+  ]);
+  assert.equal(page, "goes on");
+  await use(p, "finish");
+  assert.equal((await done(p, 3)).at(-1), "Sketch 1 1-1/2 across");
   await who.close();
 });

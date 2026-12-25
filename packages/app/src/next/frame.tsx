@@ -6,7 +6,7 @@ import type { Ctx } from "../state.tsx";
 import type { Viewer } from "../viewer.ts";
 import { Bar } from "./bar.tsx";
 import { Cube, type useTurn } from "./cube.tsx";
-import { comeBack, goAway, markerBack, nameOf, stop } from "./draw.tsx";
+import { change, comeBack, goAway, markerBack, nameOf, stop } from "./draw.tsx";
 import { Files, Rescue } from "./files.tsx";
 import { Find, Help } from "./find.tsx";
 import { TABS, type Page } from "./keep.ts";
@@ -77,6 +77,8 @@ function letGo(c: Ctx, s: Screen) {
 
 export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; lost: boolean; turn: ReturnType<typeof useTurn> }) {
   const s = useScreen(live, go, lost), root = useRef<HTMLDivElement>(null);
+  // Undo took a size back before the solver had answered, or another sketch was opened: once the design holds it again and no tool is open, it is asked again (step S12).
+  useLayoutEffect(() => { const k = s.doing ? undefined : c.sketches.find((k) => live.owed.has(k) && s.good.current?.of !== k); if (k) void change(c, s, k, k); }, [c.sketches, s.doing]);
   const { kept, held } = s, { viewer } = c;
   // The short rules panel hangs at the right edge while no other window stands there; moved, it stays where it is.
   const taken = (kept.help && !kept.at.help) || (s.page && !kept.at.panel);

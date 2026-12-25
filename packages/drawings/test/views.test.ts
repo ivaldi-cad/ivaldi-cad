@@ -14,10 +14,10 @@ const bed = (k: string) => solids(buildDesign(JSON.parse(fs.readFileSync(path.jo
 
 test("dimension text: to the nearest 1/16, fraction stacked apart from the whole inches", () => {
   assert.deepEqual(dimText(80), { whole: "80" });
-  assert.deepEqual(dimText(3.5294), { whole: "3", num: "1", den: "2" });
-  assert.deepEqual(dimText(80.6414), { whole: "80", num: "5", den: "8" });
+  assert.deepEqual(dimText(3.5294), { whole: "3", num: "1", den: "2", exact: "[3.5294]" });
+  assert.deepEqual(dimText(80.6414), { whole: "80", num: "5", den: "8", exact: "[80.6414]" });
   assert.deepEqual(dimText(0.3125), { whole: "", num: "5", den: "16" });
-  assert.deepEqual(dimText(11.97), { whole: "12" });
+  assert.deepEqual(dimText(11.97), { whole: "12", exact: "[11.97]" });
 });
 
 test("the scale is the largest standard one at which the views fit; a piece too big for any scale is refused", () => {

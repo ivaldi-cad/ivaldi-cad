@@ -2,6 +2,14 @@
 // Longer notes, usage and examples stay with the command. The CLI owns all argument handling.
 import { toolWords, type Words } from "./tools.ts";
 
+export const answerWords = [
+  "Plain words by default; add --json to any command for one JSON object on stdout ({ ok, command, ... }).",
+  "Exit code 0: done. Exit code 1: done, but a check failed (or a step is not built, a tool failed, or precedents found nothing).",
+  "Exit code 2: refused, with the reason in plain words (in JSON: ok false and refusal). Fix what it names and run again.",
+  "A design with a step that is not built (broken, or waiting on another one): check, cutlist, parts and set name each such step and why, and exit 1. shop, price, render and record approval refuse it, name the same steps, and write nothing.",
+  "No command shows money except price, which is INTERNAL and never goes to a customer.",
+];
+
 interface CommandWords {
   tool: Words;
   usage: string;
@@ -122,7 +130,7 @@ const entries: Record<string, CommandWords> = {
     details: [
       "Drawn steps are plates, members and frames' tubes, sketches, solids, holes, flanges and the rest, in the order they are built. list shows each with whether it builds; --json gives what each one holds.",
       "A step does not move above one it is made from, or below one made from it.",
-      "off keeps a step in the design but builds nothing for it; on puts it back. A step made from one that is off waits, and until it is turned on or taken out ivaldi check, cutlist, parts and set refuse the design, saying which step.",
+      "off keeps a step in the design but builds nothing for it; on puts it back. A step made from one that is off waits, and until it is turned on or taken out the design is not finished: ivaldi check, cutlist, parts and set name each step that is not built, what it waits for and why, as the screen does, and exit 1, and nothing goes out of it (ivaldi shop, price, render and record approval refuse it).",
       "remove is refused while another step is made from it.",
       WHO,
     ],
@@ -161,7 +169,7 @@ const entries: Record<string, CommandWords> = {
     tool: toolWords.checks,
     usage: "ivaldi check <design.json>",
     details: [
-      "Exit code 0 when every check passes, 1 when any check fails or skips (SKIP fails a release) or a modelled solid or bought part could not be checked (it is named with the reason, and the answer is INCOMPLETE, never a pass), 2 when the design cannot be built (a refusal).",
+      "Exit code 0 when every check passes, 1 when any check fails or skips (SKIP fails a release) or a modelled solid or bought part could not be checked (it is named with the reason, and the answer is INCOMPLETE, never a pass) or a step is not built (it is named with the reason), 2 when the design cannot be opened (a refusal).",
       "It reads only: nothing is recorded.",
     ],
     examples: ['ivaldi check "Bed King 80x85 v2.json" --json'],
@@ -213,6 +221,7 @@ const entries: Record<string, CommandWords> = {
     usage: 'ivaldi record <design|correction|customer-change|approval> <design.json> --by "Name" --why "..." [--set "approval PDF name"]   or   ivaldi record backup',
     details: [
       "The design version is recorded first (once); a new version also gets its check result recorded.",
+      "An approval is refused while a step of the design is not built. The other kinds are kept all the same, with the check that says it is not whole.",
       "backup copies every job record, and every kept copy of a file opened from outside, to the company Drive (each is also copied as it is made).",
       "The job record never keeps money.",
     ],

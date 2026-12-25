@@ -168,8 +168,8 @@ test("a round plate and a round slot are called out by diameter, as the shop rea
   const said = (d: object) => plateSheet([{ kind: "plate", name: "Foot Pad", stock: "sheet 11ga", plane: "top", at: [0, 0, 0.1196], w: 4, h: 4, ...d } as never]).leaders!.map((l) => l.text).sort();
   assert.deepEqual(said({ r: 2, slots: [{ x: 2, y: 2, w: 0.5, h: 0.5, r: 0.25 }] }), ["Ø1/2", "Ø4"]);
   assert.deepEqual(said({ r: 2, holes: [{ x: 2, y: 1, d: 0.5 }], slots: [{ x: 2, y: 3, w: 0.5, h: 0.5, r: 0.25 }] }), ["2 x Ø1/2", "Ø4"]);
-  assert.deepEqual(said({ r: 1.5, slots: [{ x: 2, y: 2, w: 0.5, h: 0.5, r: 0.2 }] }), ["1/2 x 1/2 SLOT", "R 1-1/2 TYP"]);
-  assert.deepEqual(said({ w: 6, r: 2, slots: [{ x: 3, y: 2, w: 1, h: 0.5, r: 0.25 }] }), ["1 x 1/2 SLOT", "R 2 TYP"]);
+  assert.deepEqual(said({ r: 1.5, slots: [{ x: 2, y: 2, w: 0.5, h: 0.5, r: 0.2 }] }), ["1/2 x 1/2 SLOT, R 3/16 [0.2]", "R 1-1/2 TYP"]);
+  assert.deepEqual(said({ w: 6, r: 2, slots: [{ x: 3, y: 2, w: 1, h: 0.5, r: 0.25 }] }), ["1 x 1/2 SLOT, R 1/4", "R 2 TYP"]);
   // QA R2-06: the same disc drawn corner by corner (as the app's Shape list turns a round pad into its four corners) is the
   // same circle to the laser, so it is called the same: by its diameter. Corners only nearly round keep their radius.
   const corners = (r: number) => ({ shape: [{ x: 0, y: 0, r }, { x: 4, y: 0, r }, { x: 4, y: 4, r }, { x: 0, y: 4, r }] });

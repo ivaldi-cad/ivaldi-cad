@@ -17,6 +17,7 @@
 // A wall panel (wall.*) has its own two (the angle frame 1 behind the face, the
 // keyhole plates 16 o.c. with their pads); the carcass rules are N/A on it.
 import { cutCode, toWorld, worldBox, type Box, type ItemBody, type ItemPart, type Part, type PanelPart, type SheetPart, type Vec3 } from "@gerarden-cad/core/part";
+import { stepWords } from "@gerarden-cad/core/words/steps";
 import { decimal, fraction as fmtInches, IN_PER_FT } from "@gerarden-cad/core/units";
 import type { StepInfo } from "@gerarden-cad/core/steps";
 import { SLIDE_BLANKS, v } from "@gerarden-cad/core/constants";
@@ -1646,6 +1647,6 @@ export const failed = (cs: Check[]) => cs.filter((c) => c.state === "FAIL" || c.
  */
 export function stepChecks(steps: readonly StepInfo[]): Check[] {
   return steps.filter((s) => s.state !== "built").map((s) => s.state === "off"
-    ? { rule: "STEP", name: `Step "${s.name}"`, state: "N/A", measured: "turned off", expected: "" }
-    : { rule: "STEP", name: `Step "${s.name}"`, state: "FAIL", measured: s.state === "broken" ? s.why! : `${s.why}`, expected: "the step builds" });
+    ? { rule: "STEP", name: stepWords.checkName(s.name), state: "N/A", measured: stepWords.off, expected: "" }
+    : { rule: "STEP", name: stepWords.checkName(s.name), state: "FAIL", measured: s.state === "broken" ? s.why! : `${s.why}`, expected: stepWords.expected });
 }

@@ -9,7 +9,7 @@
 import { v } from "../constants.ts";
 import { asSize, stickWords } from "../rules/words.ts";
 import { live } from "../rules/active.ts";
-import { decimal, fraction } from "../units.ts";
+import { decimal, fraction, fractionWithDecimal } from "../units.ts";
 import { Refusal, type Build } from "../design.ts";
 import {
   cross, faceToward, placement, type Box, type EndCut, type Feature, type Finish, type ItemPart, type LinearPart,
@@ -280,7 +280,7 @@ export function build(params: Record<string, unknown>): Build {
   item("bolts", "bolt 1/4-20x3/4 + lock washer", 4 * 4 + 2 * 2, "16 rail plates to posts + 4 spine plates to bottom rails");
   item("leg-plugs", "leg plug 2x2", 4, "posts");
 
-  notes.push(`Side rails 2x2 x ${fraction(railLen)} at ${fraction(RZ)}-${fraction(RZ + FRAME)}" (${fraction(RZ)}" clear under the bed)`);
+  notes.push(`Side rails 2x2 x ${fractionWithDecimal(railLen)} at ${fractionWithDecimal(RZ)}-${fractionWithDecimal(RZ + FRAME)}" (${fractionWithDecimal(RZ)}" clear under the bed)`);
   notes.push(`${P.slats} pine slats 3x1 x ${fraction(slatLen)}, loose on 1x1x1/8 angle ledgers inside the rails, flush with the rail tops`);
   notes.push(`Mattress: ${SIZES[P.size].mattress}. Finish: ${finish}. Slats stay raw pine. Bolts raw.`);
 

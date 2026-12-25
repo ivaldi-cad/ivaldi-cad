@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { canMove, checkKept, typedSize, rectFrame, Refusal, walk, type Design, type DrawnStep, type RectFrame } from "@gerarden-cad/core";
+import { stepWords } from "@gerarden-cad/core/words/steps";
 import { COMMANDS } from "./guide.ts";
 import { readDesign, saveVersion, solvedDrawing, type Answer } from "./index.ts";
 
@@ -261,7 +262,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
       next = list.toSpliced(i, 1).toSpliced(to, 0, found);
     } else {
       const off = action === "off";
-      if (!!found.off === off) throw new Refusal(`"${found.name}" is already ${off ? "turned off" : "on"}.`);
+      if (!!found.off === off) throw new Refusal(`"${found.name}" is already ${off ? stepWords.off : "on"}.`);
       const { off: _off, ...rest } = found;
       next = list.with(i, (off ? { ...rest, off: true } : rest) as DrawnStep);
     }
@@ -273,11 +274,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   catch (e) { if (action !== "off") throw e instanceof Refusal ? refused(e.message) : e; }
 
   const out = a.opt["--out"], version = a.opt["--version"]?.trim();
-  const saved = await saveVersion(old, {}, w, { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) }, next);
-  // What the change left waiting or broken (a plate turned off under its flange), said by name.
-  const stuck = walk(saved.json.design as Design).infos.filter((s) => s.state === "waits" || s.state === "broken")
-    .map((s) => `  "${s.name}" ${s.state === "waits" ? s.why : `does not build: ${s.why}`}.`);
-  return { ...saved, text: [saved.text, ...stuck].join("\n") };
+  return saveVersion(old, {}, w, { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) }, next);
 }
 
 /** Every drawn step in order, with its state and, for --json, what it holds. */

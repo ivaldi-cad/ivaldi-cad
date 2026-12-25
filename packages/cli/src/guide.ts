@@ -1,6 +1,6 @@
 // The CLI owns the option parser and the layout. Tool descriptions come from core.
 // Run node packages/cli/src/write-guide.ts after editing the words.
-import { commandWords } from "@gerarden-cad/core/words/commands";
+import { answerWords, commandWords } from "@gerarden-cad/core/words/commands";
 
 export interface CommandInfo {
   summary: string;
@@ -46,10 +46,7 @@ export function guide(): string {
     "  Every version is a new file; no file is ever written over.",
     "",
     "Answers",
-    "  Plain words by default; add --json to any command for one JSON object on stdout ({ ok, command, ... }).",
-    "  Exit code 0: done. Exit code 1: done, but a check failed (or a tool failed, or precedents found nothing).",
-    "  Exit code 2: refused, with the reason in plain words (in JSON: ok false and refusal). Fix what it names and run again.",
-    "  No command shows money except price, which is INTERNAL and never goes to a customer.",
+    ...answerWords.map((line) => `  ${line}`),
     "",
     "Commands",
     ...Object.entries(COMMANDS).map(([c, i]) => `  ${c.padEnd(w)}  ${i.summary}`),

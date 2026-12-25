@@ -6,7 +6,7 @@
 - **When done:** Every place on the new screen reads the one text.
 - **Proof:** Look for every name, line and reason from core in all files of `next/`. Compare what each place actually shows. See the test fail for each of the six changes below.
 - **Size:** medium
-- **Waits for:** K1, S12: finish the sketch changes, S13: finish the screen changes
+- **Waits for:** K1, S12, S13: finish the screen changes
 - **Lane:** Screen
 - **Files:** `packages/app/src/next/`, `packages/app/src/state.tsx`, `packages/core/src/words/`, tests
 - **Builds:** Worker

@@ -4,6 +4,8 @@ import { checkDrawn, type DrawnStep } from "./drawn.ts";
 import { checkDesign, Refusal, type Design } from "./design.ts";
 import { KeptRefusal } from "./refusal.ts";
 import { resolveSizes } from "./sizes.ts";
+import { waitsWords } from "./words/steps.ts";
+export { waitsWords };
 
 export type StepState = "built" | "broken" | "off" | "waits";
 /** One line of the timeline: why is set for a broken step (its refusal) and a waiting one; waitsOn names the step it needs. */
@@ -39,7 +41,7 @@ export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } 
     // The sketch it is made from, then the extrude a join or cut changes: the first that did not build is what it waits on.
     const into = (raw as { into?: unknown }).into;
     const need = [needs(raw), typeof into === "string" ? into : undefined, raw.kind === "combine" ? raw.tool : undefined].find((n) => n !== undefined && done.get(n) && done.get(n)!.state !== "built"), was = need === undefined ? undefined : done.get(need);
-    if (was) return info("waits", { waitsOn: need!, why: `waits on ${need}, which is ${was.state === "off" ? "turned off" : was.state === "waits" ? "waiting" : "broken"}` });
+    if (was) return info("waits", { waitsOn: need!, why: waitsWords(need!, was.state) });
     try {
       const step = resolveSizes({ ...design, drawn: [raw] }).design.drawn![0]!;
       checkDrawn([...built, step]);

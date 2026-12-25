@@ -74,12 +74,42 @@ export function nameText(field: string, s: string): string {
   return s;
 }
 
-/** A text made safe as one file or folder name: no path, no character Windows refuses, never empty. */
-export const safeName = (s: string): string => {
-  const name = [...s].map((ch) => { const code = ch.codePointAt(0)!; return code === EM_CODE ? "-" : isControl(code) || WINDOWS_REFUSES.includes(ch) ? "_" : ch; }).join("")
-    .replace(/^[ .]+|[ .]+$/g, "") || "_";
+/** The longest file name a disk takes, and the most of it a name may use when what comes after it (" - Run 12", ".json") is not given. */
+const LONGEST = 255, STEM = 222; // CAD: bytes in a file name; 222 leaves room for the longest, " - Steel list (Kyle and Tone).csv"
+
+/** Every character a disk refuses in a name, put as one it takes. */
+const taken = (s: string) => [...s].map((ch) => { const code = ch.codePointAt(0)!; return code === EM_CODE ? "-" : isControl(code) || WINDOWS_REFUSES.includes(ch) ? "_" : ch; }).join("");
+const bytes = (t: string) => [...t].reduce((n, c) => n + (c < "\u0080" ? 1 : c < "\u0800" ? 2 : c.length === 1 ? 3 : 4), 0); // CAD: bytes to a letter in UTF-8
+/** The name when it fits the room; else cut short with a mark made from the whole text, so two long names that differ only at their ends stay two. */
+const fit = (name: string, whole: string, room: number, size = bytes): string => {
+  if (size(name) <= room) return name;
+  const mark = `~${[0, 1].map((k) => [...whole].reduce((h, c) => Math.imul(h ^ c.codePointAt(0)!, 0x01000193) >>> 0, 0x811c9dc5 + k).toString(16).padStart(8, "0")).join("")}`; // CAD: a hash (FNV-1a), twice over
+  const cs = [...name];
+  while (size(cs.join("")) > room - mark.length) cs.pop();
+  return cs.join("").replace(/[ .]+$/, "") + mark;
+};
+
+/**
+ * The folder or file name a design is stored under: its customer, its job, or its item and version with ".json". Designs
+ * are looked for by it, so this rule never changes: every name a disk could hold before is given as it always was. Only a
+ * longer one is cut. Windows counts letters (UTF-16), other disks bytes, so a long Japanese name can be whole on one and cut on the other.
+ */
+export const storedName = (s: string, ending = "", windows = false): string => {
+  const name = taken(s).replace(/^[ .]+|[ .]+$/g, "") || "_";
   // Windows will not make a file or folder called CON, PRN, AUX, NUL, COM1 to COM9 or LPT1 to LPT9, with or without an extension.
-  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name) ? `_${name}` : name;
+  return fit(/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name) ? `_${name}` : name, s, LONGEST - ending.length, windows ? (t) => t.length : bytes) + ending;
+};
+
+/**
+ * A text made safe as one file or folder name with its ending: no path, no character Windows refuses, no name Windows
+ * keeps for itself, never empty, never too long; the ending is always whole. For files made new each time: a stored
+ * design is found again by storedName.
+ */
+export const safeName = (s: string, ending = ""): string => {
+  let name = taken(s).replace(ending ? /^[ .]+/g : /^[ .]+|[ .]+$/g, "") || "_";
+  // More than storedName: the console's own names, raised digits, and a space before the dot.
+  if (/^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[\d\u00b9\u00b2\u00b3]) *(\.|$)/i.test(name + ending)) name = `_${name}`;
+  return fit(name, s, ending ? LONGEST - bytes(ending) : STEM) + ending;
 };
 
 const REQUIRED: (keyof Design)[] = ["schema", "customer", "job", "item", "version", "qty", "template", "params", "overrides"];

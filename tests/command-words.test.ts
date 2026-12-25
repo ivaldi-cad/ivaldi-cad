@@ -55,3 +55,10 @@ test("the short command list covers the choices and explains both unchecked resu
     assert.doesNotMatch([summary(name), ...commandWords[name]!.details].join(" "), /parameters?/i);
   }
 });
+
+test("the list, solid modeller, checks and commands keep no second text for an unfinished step", () => {
+  for (const file of ["core/src/steps.ts", "brep/src/extrude.ts", "geom/src/checks.ts", "cli/src/index.ts", "cli/src/drawn-commands.ts", "cli/src/guide.ts"]) {
+    const source = readFileSync(new URL(`../packages/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /waits on \$\{|"turned off"|NOT FINISHED:|A design with a step that is not built/, file);
+  }
+});
