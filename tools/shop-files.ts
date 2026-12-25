@@ -20,7 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { activeBought, buildDesign, cutList, intentOf, nameText, nothingToMake, Refusal, safeName, solidsNotChecked, solidsNotInText, solidsWith, walk, type Design, type Part } from "@gerarden-cad/core";
 import { failed, runChecks } from "@gerarden-cad/geom";
-import { SCRATCH_TEMPLATE, approvalName, approvalSet, hasShopSet, layShopSet, renderCover, setName, shopDrawingSet, type LaidSet } from "@gerarden-cad/drawings";
+import { DISK, SCRATCH_TEMPLATE, approvalName, approvalSet, hasShopSet, layShopSet, renderCover, setName, shopDrawingSet, type LaidSet } from "@gerarden-cad/drawings";
 import { renameSettled } from "./rename-settled.ts";
 import { backupJob, journalFile, jobName, plainOf, recordCheck, recordDesign, recordOutput } from "../packages/server/src/journal.ts";
 import { boughtShapes, readAll } from "../packages/server/src/bought.ts";
@@ -162,10 +162,6 @@ for (const pc of pieces) if (!flatOnly.has(pc) && hasShopSet(pc.design.template)
 }
 
 /** What a disk or a folder did not let be done, in words with the name of the file or folder; undefined for any other error. */
-const DISK: Record<string, string> = {
-  ENOSPC: "the disk is full", EDQUOT: "the disk is full", EACCES: "this computer does not let it be written there, or another program has it open", EPERM: "this computer does not let it be written there, or another program has it open",
-  EROFS: "the disk can only be read", EBUSY: "another program has it open", ENOTDIR: "a file stands where its folder should be", EEXIST: "a file of that name is there already",
-};
 const disk = (file: string, e: unknown): Refusal | undefined => {
   const { code, message } = e as NodeJS.ErrnoException, why = DISK[code ?? ""] ?? Object.entries(DISK).find(([k]) => message?.includes(`${k}:`))?.[1];
   return why && !(e instanceof Refusal) ? new Refusal(`"${file}" could not be written: ${why}. The shop files were stopped there.`) : undefined;

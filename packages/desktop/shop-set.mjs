@@ -1,6 +1,7 @@
 // Makes the shop sets of the Windows job once more, here, and compares every file with what the installed program made there:
 //   node packages/desktop/shop-set.mjs <the folder the job handed over>
 // The designs come from this same commit; only the day they were saved, which the papers carry, is read from that folder.
+// smoke-update.mjs runs the installed program in UTC, so the day is the same one here, whatever the hour and the time zone.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -9,9 +10,9 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { designs } from "../server/src/server.ts";
 import { readPng } from "../render/src/png.ts";
-import { DRAWN, OWN, SUPPLIED } from "./shop-designs.mjs";
+import { DRAWN, FILES, OWN, SUPPLIED } from "./shop-designs.mjs";
 
-/** The files in a zip by name, unpacked. Throws on one that does not open. */
+/** The files in a zip by name, unpacked. Throws on one that does not open, or could give two people two different files. */
 export function unzip(zip) {
   const end = zip.lastIndexOf("PK\x05\x06", undefined, "latin1"), files = {};
   if (end < 0) throw new Error("no zip");
@@ -21,7 +22,10 @@ export function unzip(zip) {
     const start = from + 30 + zip.readUInt16LE(from + 26) + zip.readUInt16LE(from + 28), body = zip.subarray(start, start + zip.readUInt32LE(at + 20));
     const data = zip.readUInt16LE(at + 10) ? zlib.inflateRawSync(body) : body;
     if (zlib.crc32(data) !== zip.readUInt32LE(at + 16)) throw new Error("a file in the zip is broken");
-    files[zip.toString("utf8", at + 46, at + 46 + name)] = data;
+    const file = zip.toString("utf8", at + 46, at + 46 + name);
+    if (Object.hasOwn(files, file)) throw new Error(`"${file}" is in the zip twice`);
+    if (!data.length) throw new Error(`"${file}" in the zip is empty`);
+    files[file] = data;
     at += 46 + name + extra + comment;
   }
   return files;
@@ -29,7 +33,7 @@ export function unzip(zip) {
 
 /**
  * A PDF as a reader opens it: by its own list of where every object is. Every object's words with its stream unpacked, as
- * two versions of Node may pack the same bytes in two ways; its pictures apart, by the number of their object; the size of every sheet.
+ * two versions of Node may pack the same bytes in two ways; the dots of its pictures apart, by the number of their object; the size of every sheet.
  */
 export function readPdf(pdf) {
   const text = pdf.toString("latin1"), list = text.slice(Number(text.match(/startxref\s+(\d+)\s+%%EOF\s*$/)?.[1] ?? NaN));
@@ -42,8 +46,9 @@ export function readPdf(pdf) {
     if (!text.startsWith(`${n} 0 obj\n`, at[n])) throw new Error(`object ${n} of the PDF is not where its list says`);
     const words = text.slice(at[n], packed ? body : over), size = Number(words.match(/\/Length (\d+)/)?.[1]), raw = packed && pdf.subarray(body + 8, body + 8 + size);
     if (packed && !text.startsWith("\nendstream", body + 8 + size)) throw new Error(`object ${n} of the PDF is not as long as it says`);
-    if (/\/Subtype \/Image/.test(words)) pictures[n] = readPng(asPng(words, raw));
-    else objects[n] = words.replace(/\/Length \d+/, "") + (packed ? (/\/FlateDecode/.test(words) ? zlib.inflateSync(raw) : raw).toString("latin1") : "");
+    const picture = /\/Subtype \/Image/.test(words);
+    if (picture) pictures[n] = readPng(asPng(words, raw));
+    objects[n] = words.replace(/\/Length \d+/, "") + (packed && !picture ? (/\/FlateDecode/.test(words) ? zlib.inflateSync(raw) : raw).toString("latin1") : "");
     if (/\/Type \/Page\n/.test(words)) sheets.push(words.match(/\/MediaBox \[(.*?)\]/)[1]);
   }
   return { objects, pictures, sheets };
@@ -76,9 +81,13 @@ export function apart(a, b) {
  * Each entry is its own words and the mark of every entry it points at, so a colour on the wrong part is another entry.
  */
 function readStep(text) {
+  if (!/\nENDSEC;\s+END-ISO-10303-21;\s*$/.test(text)) throw new Error("it has lost its end");
   const [header, data] = text.split("\nDATA;"), entries = new Map(), marks = new Map();
   // Words in quotes are kept as they are; elsewhere a space or a new line means nothing.
-  for (const [, n, words] of data.matchAll(/#(\d+)\s*=((?:'[^']*'|[^';])*);/g)) entries.set(n, words.replace(/('[^']*')|\s+/g, (_, quoted) => quoted?.replace(/\r?\n/g, "") ?? ""));
+  for (const [, n, words] of data.matchAll(/#(\d+)\s*=((?:'[^']*'|[^';])*);/g)) {
+    if (entries.has(n)) throw new Error(`#${n} is there twice`);
+    entries.set(n, words.replace(/('[^']*')|\s+/g, (_, quoted) => quoted?.replace(/\r?\n/g, "") ?? ""));
+  }
   const mark = (n, from) => {
     if (!entries.has(n)) throw new Error(`#${from} points at #${n}, which is not there`);
     if (!marks.has(n)) marks.set(n, createHash("sha256").update(entries.get(n).replace(/('[^']*')|#(\d+)/g, (_, quoted, to) => quoted ?? `#${mark(to, n)}`)).digest("hex").slice(0, 16));
@@ -100,18 +109,21 @@ const files = (folder) => fs.readdirSync(folder, { recursive: true, withFileType
  */
 export const COVER = { average: 0.1, most: 8 };
 
-/** Every way in which the shop set in folder `made` is not the one in `here`, in words, and what was looked at. */
-export function compare(made, here) {
+/** Every way in which the shop set in folder `made` is not the one in `here`, or does not hold the files `must`, in words, and what was looked at. */
+export function compare(made, here, must) {
   const wrong = [], seen = [], a = files(made), b = files(here);
-  for (const file of new Set([...a, ...b])) {
-    if (!a.includes(file) || !b.includes(file)) { wrong.push(`${file}: only ${a.includes(file) ? "in the installed program's set" : "in the set made here"}`); continue; }
+  for (const file of new Set([...must, ...a, ...b])) {
+    if (!a.includes(file) || !b.includes(file)) { wrong.push(`${file}: ${a.includes(file) ? "only in the installed program's set" : b.includes(file) ? "only in the set made here" : "in neither set"}`); continue; }
     try {
       const two = [made, here].map((folder) => fs.readFileSync(path.join(folder, file)));
+      if (two.some((bytes) => !bytes.length)) { wrong.push(`${file}: is empty`); continue; }
       const pdf = file.endsWith(".pdf") && two.map(readPdf), [x, y] = pdf ? pdf.map((p) => p.objects) : two.map((bytes) => same(file, bytes));
       for (const part of new Set([...Object.keys(x), ...Object.keys(y)])) if (x[part] !== y[part]) {
         const [m, h] = [x, y].map((all) => (all[part] ?? "nothing").split("\n")), line = m.findIndex((l, i) => l !== h[i]);
         wrong.push(`${file}${part && `, ${part}`}, line ${line + 1}: ${JSON.stringify((m[line] ?? "").slice(0, 200))}, and here ${JSON.stringify((h[line] ?? "").slice(0, 200))}`);
       }
+      // The zip is what goes to the laser: every file the set must hold in its folder is in it.
+      if (file.endsWith(".zip")) for (const other of must) if (other !== file && path.posix.dirname(other) === path.posix.dirname(file) && !Object.hasOwn(x, path.posix.basename(other))) wrong.push(`${file}: ${path.posix.basename(other)} is not in it`);
       if (!pdf) { seen.push(file); continue; }
       if (pdf[0].sheets.join() !== pdf[1].sheets.join()) wrong.push(`${file}: sheets of ${pdf[0].sheets.join(", ")}, and here of ${pdf[1].sheets.join(", ")}`);
       seen.push(`${file}: ${pdf[0].sheets.length} sheets of ${[...new Set(pdf[0].sheets)].join(" and ")} points`);
@@ -128,6 +140,13 @@ export function compare(made, here) {
   return { wrong, seen };
 }
 
+/** The day on the papers of a design saved then, in UTC. The comparison runs right after the job, so more than a day off is another job's. */
+export function dayOf(at, now = new Date()) {
+  const [saved, today] = [new Date(at), now].map((d) => d.toLocaleDateString("en-US", { timeZone: "UTC" }));
+  if (Math.abs(Date.parse(`${saved} UTC`) - Date.parse(`${today} UTC`)) > 86400000) throw new Error(`The papers were saved on ${saved}, and today is ${today}`);
+  return saved;
+}
+
 if (process.argv[1] === import.meta.filename) {
   const ROOT = path.resolve(import.meta.dirname, "../.."), handed = path.resolve(process.argv[2]), work = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-shop-set-"));
   const bed = { ...designs().find((d) => d.name === SUPPLIED.from).design, ...SUPPLIED.as };
@@ -141,8 +160,8 @@ if (process.argv[1] === import.meta.filename) {
     if (runs.length !== 1 || !saved) throw new Error(`${name}: ${runs.length} shop sets, and ${saved ? "a" : "no"} job record of it, were handed over`);
     const file = path.join(work, `${item}.json`), out = path.join(work, item);
     fs.writeFileSync(file, JSON.stringify(design));
-    execFileSync(process.execPath, [path.join(ROOT, "tools/shop-files.ts"), file, "--drawn", "Installer test", "--date", new Date(saved.at).toLocaleDateString("en-US"), "--out", out], { env: { ...process.env, IVALDI_DATA: path.join(work, "data"), IVALDI_BACKUP: "off" }, stdio: ["ignore", "ignore", "inherit"] });
-    const { wrong, seen } = compare(path.join(handed, runs[0], "../.."), path.join(out, fs.readdirSync(out)[0]));
+    execFileSync(process.execPath, [path.join(ROOT, "tools/shop-files.ts"), file, "--drawn", "Installer test", "--date", dayOf(saved.at), "--out", out], { env: { ...process.env, IVALDI_DATA: path.join(work, "data"), IVALDI_BACKUP: "off" }, stdio: ["ignore", "ignore", "inherit"] });
+    const { wrong, seen } = compare(path.join(handed, runs[0], "../.."), path.join(out, fs.readdirSync(out)[0]), FILES[item]);
     console.log(`${name}: ${seen.filter((s) => !s.startsWith(" ")).length} files looked at\n  ${seen.join("\n  ")}`);
     for (const w of wrong) console.log(`NOT THE SAME: ${w}`);
     bad += wrong.length;
