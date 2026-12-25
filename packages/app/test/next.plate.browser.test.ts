@@ -206,6 +206,7 @@ const TURN = { from: [0, 20, 0], to: [20, 0, 0] };
 async function pick(p: Page, side: string): Promise<void> {
   await panel(p).getByRole("button", { name: "Pick a face" }).click();
   await panel(p).locator("[data-picking]").waitFor();
+  assert.equal(await p.locator(".floats .sz").count(), 0, "no size box stands between the hand and a face");
   // The arrow keys turn the view until the cube shows that side.
   for (let i = 0; i < 8 && !await p.locator(`.nx .cube [data-side="${side}"]`).count(); i++) { await p.locator(".view canvas").focus(); await p.keyboard.press("ArrowRight"); await frames(p); }
   await p.locator(`.nx .cube [data-side="${side}"]`).first().click();

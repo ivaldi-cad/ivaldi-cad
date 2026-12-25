@@ -102,7 +102,8 @@ export function Plating({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | nu
 
   const box = (key: string, first?: boolean) => <Size label={boxName(key)} value={boxText(plate, key)} text={ed.typed[key]} first={first} bad={key in ed.bad} onText={type(key)} onKeep={finish} onLeave={leave(key)} />;
   const flatPage = sized && flat(sized), px = (q: P2) => pixel(lens!, at3(flatPage!, q));
-  const W = lens && sized && !sized.shape && ruled(px, [0, 0], [sized.w, 0], [0, -1]), H = lens && sized && !sized.shape && ruled(px, [sized.w, 0], [sized.w, sized.h], [1, 0]);
+  // While a face is picked the sizes step aside: they would stand between the hand and the part.
+  const show = lens && sized && !sized.shape && !c.facing, W = show && ruled(px, [0, 0], [sized.w, 0], [0, -1]), H = show && ruled(px, [sized.w, 0], [sized.w, sized.h], [1, 0]);
   const near = W && H && Math.abs(W.box[0] - H.box[0]) < APART.x && Math.abs(W.box[1] - H.box[1]) < APART.y;
   const flatOut = !plate.shape && (!sized || (c.viewer.current && !c.viewer.current.ok)); // nowhere to stand in the view
   const chamfered = isChamfered(plate, sized), corners = plate.shape;
