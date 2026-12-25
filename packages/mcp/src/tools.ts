@@ -103,7 +103,7 @@ const HOLE = ["x", "y", "d"], SLOT = ["x", "y", "w", "h", "r"], NOTCH = ["edge",
 const NAMES = { sketch: str("the sketch it is made from"), into: str("the part it changes"), name: str("its new name, with change") };
 const AXIS: Schema = { enum: ["X", "Y", "Z"], description: "the four edges that run along this axis" };
 const NEW_PART = { op: { enum: ["new", "join", "cut", "intersect"], description: "a new part (unless given), or joined to, cut from or crossed with the part into names; intersect with add only" }, material: str("what a new part is made of") };
-/** The tool of one solid command: add, change or remove a step by its name. shapes: a sketch's own lists, and what they give the command. */
+/** The tool of one solid command, or of a flange: add, change or remove a step by its name. shapes: a sketch's own lists, and what they give the command. */
 const solid = (command: string, about: string, settings_: Record<string, Schema>, shapes: Record<string, Schema> = {}, flags: (i: Input) => string[] = () => []): ToolDef => ({
   name: `ivaldi_${command}`, command, internal: false,
   inputSchema: obj({
@@ -191,6 +191,12 @@ export const TOOLS: ToolDef[] = [
     }, ["design", "action", "name", "by", "why"]),
     argv: (i) => drawnArgs("member", i, settings(i)),
   },
+  solid("flange", "the flange's name", {
+    plate: str("the plate it bends an edge of"), edge: { enum: ["bottom", "right", "top", "left"], description: "as you look at the plate, its lower left corner at its at" },
+    height: length("the leg's outside height: inches as a number or a text, or a formula with named sizes, kept as typed"), angle: length("degrees from flat, 90 when left out"),
+    way: { enum: ["up", "down"], description: "up, toward you as you look at the plate's plane, when left out" },
+    from: length("how far it stops short of the start of its edge, going round the plate the way a clock does not"), to: length("how far it stops short of the end of its edge"), name: NAMES.name,
+  }),
   {
     name: "ivaldi_step", command: "step", internal: false,
     inputSchema: obj({

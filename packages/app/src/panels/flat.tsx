@@ -1,5 +1,6 @@
 import type { FlatPattern } from "@gerarden-cad/core/flat";
 import { sweep, type Seg } from "@gerarden-cad/core/outlines";
+import { decimal } from "@gerarden-cad/core/units";
 
 function pathOf(loop: readonly Seg[]): string {
   const start = loop[0];
@@ -27,12 +28,12 @@ export function FlatView({ flat, name, note, bends }: {
         <path d={[flat.outline.outer, ...flat.outline.holes].map(pathOf).join(" ")} fill-rule="evenodd" vector-effect="non-scaling-stroke" />
         {flat.bends.map(({ edge, a, b, way, angle }) =>
           <line key={edge} data-bend={edge} class={way} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} vector-effect="non-scaling-stroke">
-            <title>{edge} bend {way} {angle}°</title>
+            <title>{edge} bend {way} {decimal(angle)}°</title>
           </line>)}
       </g>
     </svg>
     <ul class="flat-bends">{flat.bends.map(({ edge, way, angle }, i) =>
-      <li key={edge} class={way}>{bends[i] ?? edge} · {way} {angle}°</li>)}</ul>
+      <li key={edge} class={way}>{bends[i] ?? edge} · {way} {decimal(angle)}°</li>)}</ul>
     <p class="hint">{note}</p>
   </>;
 }
