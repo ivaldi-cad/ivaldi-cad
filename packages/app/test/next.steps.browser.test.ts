@@ -225,9 +225,9 @@ test("the timeline: the marker by mouse and by key, a step opened by a double cl
   await p.keyboard.press("Delete");
   await shown(2);
   await menu("Floor", "Edit");
-  await p.locator(".app.next").waitFor({ state: "detached" });
-  await p.getByLabel("Name", { exact: true }).waitFor();
-  assert.equal(await p.getByLabel("Name", { exact: true }).inputValue(), "Floor", "the old screen, at that member");
+  await p.locator("[data-pane=plate]").getByText("Editing Floor").waitFor();
+  assert.equal(await p.locator(".app.next").count(), 1, "it opens here (step S4, piece A3)");
+  assert.equal(await p.getByLabel("Name", { exact: true }).inputValue(), "Floor");
   await who.close();
 });
 

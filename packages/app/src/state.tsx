@@ -24,6 +24,7 @@ import type { Model } from "./model.ts";
 import { Viewer, type Axis, type FaceHit, type Measured, type Shown, type View } from "./viewer.ts";
 import { type Draft, type SaveAnswer, type SaveFor, type SaveForm, type TemplateInfo } from "./params.tsx";
 import { Members, newMember } from "./member.tsx";
+import { frameTubes as tubesOf, type FrameEd, type MemberEd } from "./member.ts";
 import { newPlate, PATTERN, Sketch, type PickedOn, type PlateEd } from "./sketch.tsx";
 import { differs, drawingSizes, editor, sizedStep, type Ed, type Update } from "./boxes.tsx";
 import { canonicalDesign, DraftStorage, draftScope, encodeWork, hasWork, sameOffer, type Checkpoint, type DraftScope, type RescueOffer } from "./rescue.ts";
@@ -227,8 +228,8 @@ export function useApp() {
   // The plate, member and frame being drawn, with what was typed for each (QA BUG-04): kept here, so a tab change, a pick
   // in the 3D view, a menu jump or a timeline step never drops one; anything that would is asked first.
   const [plateEd, setPlateEd] = useState<PlateEd | null>(null);
-  const [memberEd, setMemberEd] = useState<Ed<DrawnMember> | null>(null);
-  const [frameEd, setFrameEd] = useState<Ed<RectFrame> | null>(null);
+  const [memberEd, setMemberEd] = useState<MemberEd | null>(null);
+  const [frameEd, setFrameEd] = useState<FrameEd | null>(null);
   const [unconfirmedSaves, setUnconfirmedSaves] = useState(() => new Map<string | Entry, UnconfirmedSave>());
   const unconfirmedSave = saveSourceKey === undefined ? undefined : unconfirmedSaves.get(saveSourceKey);
   const [openErr, setOpenedFile] = useState("");
@@ -565,8 +566,8 @@ export function useApp() {
   // in its place, so the list never gets a gap (QA BUG-05).
   const isNewEd = (e: Ed<Drawn> | null) => !!e && (!e.orig || !drawn.includes(e.orig));
   const upPlate: Update<PlateEd> = (f) => setPlateEd((e) => (e ? f(e) : e));
-  const upMember: Update<Ed<DrawnMember>> = (f) => setMemberEd((e) => (e ? f(e) : e));
-  const upFrame: Update<Ed<RectFrame>> = (f) => setFrameEd((e) => (e ? f(e) : e));
+  const upMember: Update<MemberEd> = (f) => setMemberEd((e) => (e ? f(e) : e));
+  const upFrame: Update<FrameEd> = (f) => setFrameEd((e) => (e ? f(e) : e));
   /**
    * Where a new part of a kind starts (QA UX-03): past the piece, every drawn part and the parts still being drawn in the
    * other editors (QA review R2: a plate left open and a new member started at the same X).
@@ -578,10 +579,7 @@ export function useApp() {
   const besides = (e: Ed<Drawn> | null) => (e?.orig ? drawn.filter((d) => d !== e.orig) : drawn);
   const memberOthers = useMemo(() => besides(memberEd), [drawn, memberEd?.orig]);
   // A frame from a rectangle (WORKLIST C4): its four tubes, checked beside the rest, or why they cannot be made.
-  const frameMade = useMemo(() => {
-    if (!frameEd) return { ms: [] as DrawnMember[], why: "" };
-    try { const ms = rectFrame(frameEd.item); checkDrawn([...drawn, ...ms]); return { ms, why: "" }; } catch (e) { return { ms: [] as DrawnMember[], why: (e as Error).message }; }
-  }, [frameEd?.item, drawn]);
+  const frameMade = useMemo(() => (frameEd ? tubesOf(frameEd.item, drawn, resolveDrawing) : { ms: [] as DrawnMember[], why: "" }), [frameEd?.item, drawn, resolveDrawing]);
   // Unsaved work: the design's changes, and each part being drawn that something was done to.
   const pending = changes + [plateEd, memberEd, frameEd].filter((e) => differs(e)).length;
   /** Before the open design is left (another design, a version, a file, a new design): asked when anything would be lost. */
@@ -715,7 +713,7 @@ export function useApp() {
     return `${way === "undo" ? "Undid" : "Redid"} ${stop.label}.`;
   };
   // The parts being drawn, shown in the view as ghosts (QA UX-01), made by the worker; the newest ask is the one kept.
-  const ghostList = useMemo(() => [...(plateEd ? [plateEd.item] : []), ...(memberEd ? [memberEd.item] : []), ...frameMade.ms], [plateEd?.item, memberEd?.item, frameMade]);
+  const ghostList = useMemo(() => [...(plateEd ? [plateEd.item] : []), ...(memberEd ? [sizedStep(memberEd.item, resolveDrawing)].flatMap((m) => m ?? []) : []), ...frameMade.ms], [plateEd?.item, memberEd?.item, frameMade, resolveDrawing]);
   const ghostSeq = useRef(0);
   useEffect(() => {
     const n = ++ghostSeq.current, w = worker.current;
