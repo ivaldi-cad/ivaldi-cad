@@ -26,12 +26,10 @@ export function flangePart(base: Part, flanges: readonly Flange[], table: BendTa
   if (flanges.length === 0) throw new Refusal(`${who}: give the plate at least one flange.`);
 
   const row = bendRow(table, "steel", stock.t);
-  const geom = sheetGeom(row, { w: base.w, h: base.h }, flanges.map((flange) => ({ ...flange })));
-  const flat = flatPattern(geom, base.id);
   const sheetW = rules.num("LASER_SHEET_W"), sheetL = rules.num("LASER_SHEET_L");
   const fits = (w: number, h: number) => w <= sheetW + EPS && h <= sheetL + EPS;
-  if (!fits(flat.w, flat.h) && !fits(flat.h, flat.w)) {
-    throw new Refusal(`${who}: the developed flat at ${decimal(flat.w)} x ${decimal(flat.h)} will not fit the largest sheet the laser takes, ${sheetW} x ${sheetL} either way round.`);
-  }
+  const geom = sheetGeom(row, { w: base.w, h: base.h }, flanges.map((flange) => ({ ...flange })), (w, h) => (fits(w, h) || fits(h, w) ? undefined
+    : `${who}: the developed flat at ${decimal(w)} x ${decimal(h)} will not fit the largest sheet the laser takes, ${sheetW} x ${sheetL} either way round.`));
+  const flat = flatPattern(geom, base.id);
   return { ...base, sheetMetal: { flat, geom, bendNote: bendNote(table) } };
 }

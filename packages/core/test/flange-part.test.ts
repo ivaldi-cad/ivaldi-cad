@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fusion from "../src/bends-fusion.json" with { type: "json" };
+import bends from "../src/bends.json" with { type: "json" };
 import gerarden from "../src/rules/gerarden.json" with { type: "json" };
-import { checkDrawn, checkOutline, drawnParts, flangePart, loadBendTable, loadRuleSet, Refusal, sketchTools, type DrawnPlate, type Flange, type Part } from "../src/index.ts";
+import { bendDeduction, checkDrawn, checkOutline, drawnParts, flangePart, loadBendTable, loadRuleSet, outsideSetback, Refusal, sketchTools, type DrawnPlate, type Edge, type Flange, type Part, type Plate } from "../src/index.ts";
 
 const table = loadBendTable(fusion);
 const rectangle: DrawnPlate = { kind: "plate", name: "Control", stock: "sheet 16ga", plane: "front", at: [2, 3, 4], w: 12, h: 6 };
@@ -67,4 +68,103 @@ test("Part of E50: a part needing a row the table lacks is refused and no flat i
   refuses(() => flangePart(base, [{ ...up, height: 0.1 }], table), /does not clear its own bend/);
   refuses(() => flangePart(base, [{ ...up, from: 0.02 }], table), /bend relief/);
   refuses(() => flangePart(flangePart(base, [up], table), [down], table), /unflanged base/);
+});
+
+// Step 3.1e: a change that is offered also fits the largest sheet the laser takes, 60 x 120.
+const inUse = loadBendTable(bends); // the one a design is made with
+type Offer = [kind: string, plate: Plate, flanges: readonly Flange[]];
+/** Every change a message names a number for, made to the plate and its flanges. */
+function changes(m: string, p: Plate, fl: readonly Flange[]): Offer[] {
+  const out: Offer[] = [], N = "(\\d+(?:\\.\\d+)?)";
+  const read = (re: string) => new RegExp(re).exec(m)?.slice(1);
+  const on = (edge: string, c: Partial<Flange>) => fl.map((f) => (f.edge === edge ? { ...f, ...c } : f)), across = (edge: string, v: number): Plate => (/bottom|top/.test(edge) ? { ...p, h: v } : { ...p, w: v });
+  let x = read(`^The (\\w+) flange is .*make it at least ${N} in`);
+  if (x) out.push(["height at least", p, on(x[0]!, { height: Number(x[1]) })]);
+  x = read(`^The (\\w+) flange stops .*less than its bend relief: set "(\\w+)" to ${N}(?: or ${N})?`);
+  if (x) for (const v of x.slice(2)) if (v !== undefined) out.push(["stop of nothing or one relief", p, on(x[0]!, { [x[1]!]: Number(v) })]);
+  x = read(`^The (\\w+) flange(?: and the \\w+ flange)? need a plate .*make it at least ${N} in`);
+  if (x) out.push(["plate over its bends", across(x[0]!, Number(x[1])), fl]);
+  x = read(`^The (\\w+) flange stops .*: stop at least ${N} in short at its "(\\w+)" end`) ?? read(`stop the (\\w+) flange at least ${N} in short at its "(\\w+)" end`);
+  if (x) out.push(["stop at least", p, on(x[0]!, { [x[2]!]: Number(x[1]) })]);
+  x = read('^The (\\w+) flange stops .*run it to the corner \\(set its "(\\w+)" to 0\\)') ?? read('set the (\\w+) flange\'s "(\\w+)" to 0');
+  if (x) out.push(["stop to 0", p, on(x[0]!, { [x[1]!]: 0 })]);
+  x = read("make the (\\w+) flange 90 degrees");
+  if (x) out.push(["one flange at 90", p, on(x[0]!, { angle: 90 })]);
+  const pair = read("^The (\\w+) flange \\(.*? and the (\\w+) flange \\(");
+  for (const [, one, v, unit] of m.matchAll(new RegExp(`make (?:both flanges|the (\\w+) flange) at most ${N} (in high|degrees)`, "g"))) {
+    const k = unit === "degrees" ? "angle" : "height";
+    out.push([`${k} at most`, p, fl.map((f) => ((one ? f.edge === one : pair!.includes(f.edge)) ? { ...f, [k]: Math.min(f[k], Number(v)) } : f))]);
+  }
+  x = read(`make the plate at least ${N} in from its (\\w+) edge`);
+  if (x) out.push(["plate at least", across(x[1]!, Number(x[0])), fl]);
+  return out;
+}
+const said = (f: () => unknown): string => { try { f(); return ""; } catch (e) { if (e instanceof Refusal) return e.message; throw e; } };
+const TURN: Record<Edge, Edge> = { bottom: "right", right: "top", top: "left", left: "bottom" };
+/** The same plate a quarter turn round. */
+const turned = (p: Plate, fl: readonly Flange[]): [Plate, Flange[]] => [{ w: p.h, h: p.w }, fl.map((f) => ({ ...f, edge: TURN[f.edge] }))];
+
+test("a flat too long for the largest sheet is said with its size and the sheet's, and nothing that does not help is offered (step 3.1e)", () => {
+  const lean = (height: number): Flange[] => [{ edge: "bottom", way: "up", angle: 135, height }, { edge: "top", way: "up", angle: 135, height }];
+  const end = (height: number): Flange => ({ edge: "right", way: "up", angle: 90, height });
+  const D = (angle: number) => bendDeduction(inUse.rows[0]!, angle), at = (x: number) => String(+x.toFixed(4));
+  const cases: [string, Plate, Flange[], number, number][] = [ // each with the least flat it can have, by hand
+    ["the end lip alone makes it too long", { w: 119, h: 1 }, [...lean(2), end(1.75)], 119 + 1.75 - D(90), 1 + 2 * (2 - D(135))],
+    ["a lip too low for its bend, on a whole sheet", { w: 120, h: 60 }, [{ ...up, height: 0.05 }], 120, 60 + 0.1197 - D(90)],
+    ["a plate too narrow for the bends of two long lips", { w: 100, h: 0.2 }, [{ ...up, height: 30 }, { ...down, height: 30 }], 100, 0.2393 + 2 * (30 - D(90))],
+  ];
+  for (const [what, p, fl, w, h] of cases) {
+    const name = (q: Plate) => built({ ...rectangle, ...q }).name;
+    assert.equal(said(() => flangePart(built({ ...rectangle, ...p }), fl, inUse)), `"${name(p)}": the developed flat at ${at(w)} x ${at(h)} will not fit the largest sheet the laser takes, 60 x 120 either way round.`, what);
+    const [q, gl] = turned(p, fl);
+    assert.equal(said(() => flangePart(built({ ...rectangle, ...q }), gl, inUse)), `"${name(q)}": the developed flat at ${at(h)} x ${at(w)} will not fit the largest sheet the laser takes, 60 x 120 either way round.`, `${what}, turned`);
+  }
+  // With an end lip that does fit, the three offers are there and each is made.
+  const p = { w: 119, h: 1 }, fl = [...lean(2), end(1)], m = said(() => flangePart(built({ ...rectangle, ...p }), fl, inUse)), all = changes(m, p, fl);
+  assert.deepEqual(all.map(([kind]) => kind), ["height at most", "angle at most", "plate at least"], m);
+  for (const [kind, q, gl] of all) assert.equal(said(() => flangePart(built({ ...rectangle, ...q }), gl, inUse)), "", kind);
+
+  // Something else wrong as well: back to 90 degrees is only said where that flat fits, as square lips take more of the sheet.
+  for (const [height, first] of [[29.5, "bring them back to 90 degrees"], [29.8, "make them lower"]] as const) {
+    const q = { w: 100, h: 1 }, both = lean(height).map((f, i) => (i ? f : { ...f, to: 0.1 })), words = said(() => flangePart(built({ ...rectangle, ...q }), both, inUse)); // 0.1 leaves a nib the laser cannot cut
+    assert.ok(words.endsWith(`: no one change builds the whole plate, so ${first} first.`), words);
+    assert.match(said(() => flangePart(built({ ...rectangle, ...q }), both.map((f) => (first === "make them lower" ? { ...f, height: 0.5 } : { ...f, angle: 90 })), inUse)), /under the 0\.0625 in the laser can cut/);
+  }
+});
+
+test("no change that a message offers is refused by the next check: made-up plates near the largest sheet, both ways round, by the way a design takes (step 3.1e)", () => {
+  let seed = 20261225; // fixed, so the run repeats
+  const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647, pick = <T>(a: readonly T[]): T => a[Math.floor(next() * a.length)]!, r4 = (x: number) => +x.toFixed(4);
+  const steps = (stock: string, p: Plate, fl: readonly Flange[]) => [{ ...rectangle, stock, ...p }, ...fl.map((f, i) => ({ kind: "flange", name: `Lip ${i}`, plate: "Control", ...f }))];
+  const offered: Record<string, number> = {}; let made = 0, tooBig = 0;
+  for (let n = 0; n < 2000; n++) {
+    const [stock, row] = pick([["sheet 16ga", inUse.rows[0]!], ["sheet 14ga", inUse.rows[1]!], ["sheet 11ga", inUse.rows[2]!], ["sheet 7ga", inUse.rows[3]!]] as const), fault = pick(["low", "stop", "narrow", "lean", "lean", "nib"] as const);
+    const fl = pick<Edge[]>([["bottom"], ["bottom", "top"], ["bottom", "right"], ["right", "bottom", "top"], ["left", "bottom", "right", "top"]]).map((edge) => {
+      const angle = pick([90, 90, 45, 120, 135, 135, 100 + Math.floor(35 * next())]);
+      return { edge, angle, way: pick(["up", "up", "down"] as const), height: r4(Math.max(outsideSetback(row, angle), bendDeduction(row, angle)) + 0.02 + pick([0.3, 2, 6]) * next()) } as { -readonly [K in keyof Flange]: Flange[K] };
+    });
+    const one = pick(fl), stop = pick(["from", "to"] as const);
+    if (fault === "low") one.height = r4(outsideSetback(row, one.angle) * next());
+    if (fault === "stop") one[stop] = r4(4 * row.t * next());
+    if (fault === "lean") for (const f of fl) if (f.edge === "bottom" || f.edge === "top") { f.angle = pick([135, 135, 120]); f.height = r4(f.height + 1.5); }
+    if (fault === "nib") one[stop] = r4(row.t + 0.06 * next());
+    // The flat ends at the sheet's length or width, give or take a hair; across the lips the plate is often narrow, and then sometimes with lips so long that they reach the sheet's width.
+    const grow = (...edges: Edge[]) => fl.filter((f) => edges.includes(f.edge)).reduce((sum, f) => sum + Math.max(0, f.height - bendDeduction(row, f.angle)), 0), hair = () => pick([-3, -0.3, -0.05, 0.02, 0.1]) * next();
+    const [long, short] = pick([[120, 60], [60, 120]] as const), thin = fault === "narrow" ? 8 * row.t * next() : 0.3 + 3 * next(), narrow = fault === "narrow" || fault === "lean" || next() < 0.5;
+    if (narrow && next() < 0.2) for (const f of fl) if (f.edge === "bottom" || f.edge === "top") f.height = r4((short - thin + hair()) / fl.filter((x) => x.edge === "bottom" || x.edge === "top").length + bendDeduction(row, f.angle));
+    let p: Plate = { w: r4(long - grow("left", "right") + hair()), h: r4(narrow ? thin : short - grow("bottom", "top") + hair()) }, list: Flange[] = fl;
+    if (next() < 0.5) [p, list] = turned(p, fl);
+    if (p.w < 0.07 || p.h < 0.07) continue;
+    // A step is refused with the lips up to its own.
+    let m = "", upTo: Flange[] = [];
+    for (let i = 1; i <= list.length && !m; i++) { upTo = list.slice(0, i); m = said(() => checkDrawn(steps(stock, p, upTo))); }
+    if (!m) { const { w, h } = (drawnParts(checkDrawn(steps(stock, p, list)), 1)[0] as ReturnType<typeof flangePart>).sheetMetal.flat; assert.ok(Math.min(w, h) <= 60 + 1e-6 && Math.max(w, h) <= 120 + 1e-6, `${w} x ${h} is past the sheet`); made++; continue; }
+    if (/largest sheet/.test(m)) tooBig++;
+    for (const [kind, q, gl] of changes(m, p, upTo)) {
+      assert.equal(said(() => checkDrawn(steps(stock, q, gl))), "", `${kind}, ${stock} ${JSON.stringify(p)} ${JSON.stringify(upTo)}: ${m}`);
+      offered[kind] = (offered[kind] ?? 0) + 1;
+    }
+  }
+  const kinds = ["height at least", "stop of nothing or one relief", "plate over its bends", "stop at least", "stop to 0", "one flange at 90", "height at most", "angle at most", "plate at least"];
+  assert.ok(made > 100 && tooBig > 100 && kinds.every((k) => offered[k]! >= 10), JSON.stringify({ made, tooBig, offered }));
 });

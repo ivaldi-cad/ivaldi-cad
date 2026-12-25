@@ -292,6 +292,18 @@ test("an old design with a nib the laser cannot cut still opens and saves, and s
   await savesUnaltered(design);
 });
 
+test("a saved design with such a nib on a plate that is also too big for the largest sheet still opens and saves (step 3.1e)", async () => {
+  const drawn: DrawnStep[] = [{ kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0], w: 119, h: 4 }, { kind: "flange", name: "Lip", plate: "Tray", edge: "right", height: 2, angle: 90, way: "up", to: 0.1 }];
+  const design: Design = { schema: SCHEMA, customer: "Shop Stock", job: "Corners", item: "Tray", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn };
+  assert.deepEqual(checkKept(structuredClone(design)), design);
+  const lip = stepList(design)[1]!;
+  assert.equal(lip.state, "broken");
+  assert.match(lip.why!, /the developed flat at 120\.8923 x 4 will not fit the largest sheet/);
+  await savesUnaltered(design);
+  // Too big and nothing else is refused outright, as before.
+  assert.throws(() => checkKept({ ...design, drawn: [drawn[0]!, { ...drawn[1]!, to: 0 } as DrawnStep] }), /will not fit the largest sheet/);
+});
+
 // Step 3.1d: lips on opposite edges. Worked by hand: past 90 degrees a lip H high at angle A reaches S - R sin A - (H - S) cos A
 // in from its edge (S the setback, R the inside radius), and two alike meet where that is half the plate.
 const NARROW: Plate = { w: 10, h: 1 }, leaning = [lip("bottom", { angle: 135 }), lip("top", { angle: 135 })];
