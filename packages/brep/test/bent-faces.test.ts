@@ -450,3 +450,21 @@ test("a lip moved to another edge takes its names with it, and the edge it leave
   flat(s, "Lip > far", [1, 0, 0], 12);
   near(round(s, "Lip > hole").centre, [12 - T / 2, 3, 1], "its hole, 3 up the right edge");
 });
+
+test("a hair of steel the fold leaves gives no second name to a wall and no second piece to an edge", () => {
+  // At 53.13 degrees the back lip's bend starts 0.1195997 in, and the left lip's slot has its wall 0.1196 in: a strip of 3 ten-millionths.
+  const back = lip({ name: "Back", edge: "top", angle: 53.13, from: 2 }), left = (from: number) => lip({ name: "Left", edge: "left", angle: 43.43, way: "down", from });
+  const strip = bent([plate({ w: 20, h: 12 }), back, left(0.2392)]);
+  // The fold does not join the back lip to the plate there, so the crack between them is a face too (step 2.9j). It is the only loose one.
+  assert.ok(strip.faces.filter((f) => f.loose).every((f) => f.name.startsWith("face #")));
+  assert.deepEqual(only(strip, "faces"), only(bent([plate({ w: 20, h: 12 }), back, left(0.2393)]), "faces").map((n) => (n === "top beside Left > start relief side" ? "Back > finish" : n)).sort());
+  flat(strip, "Left > start relief side", [0, -1, 0], -11.8804);
+  flat(strip, "Left > start", [0, 1, 0], 11.7608);
+  // Just past 103 degrees a corner relief leaves a stub of 3 millionths on the line where the bend starts.
+  const edge = "near + Right > bend near";
+  for (const angle of [103, 103.116, 103.2]) {
+    const s = bent([plate({ stock: "sheet 7ga", at: [0, 0, 0.1793], w: 8, h: 9 }), lip({ name: "Front", angle: 45, height: 0.749 }), lip({ name: "Right", edge: "right", angle, way: "down", height: 1.452, to: 1.5 })]);
+    assert.deepEqual(names(s.edges.filter((e) => e.name.startsWith(edge))), [edge], `${angle}`);
+    assert.equal(pick(s.edges, edge).loose, undefined, `${angle}`);
+  }
+});

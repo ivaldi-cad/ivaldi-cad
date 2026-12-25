@@ -12,7 +12,9 @@
 // the same name. So whatever follows a face also checks that its own point still lies on what is left, or says it lost it.
 // A bent plate has no steps: its surfaces are worked out again from its sizes, and a lip has the name of the flange step that the
 // design has on that edge ("Lip > near", "Lip > bend far"). There a hole, slot or notch with no other of its kind beside it is
-// certain, and has no number in its name; replacing it by another in one change is the same as moving it.
+// certain, and has no number in its name; replacing it by another in one change is the same as moving it. What is left of a plate
+// edge that a stopped lip or a notch breaks is told by that ("bottom beside Lip > start relief side"), never by its neighbour. A
+// lip's end that is level with a side of the plate is one face with it, under the side's name, for as long as some of that is left.
 // The last item of a sketch deleted and another drawn gets the same id again (core nextId), and so the same name.
 //
 // Only types come from the modeller, so plates and members (partFaces) can be read in a browser.
@@ -110,8 +112,8 @@ function tellApart(list: { base: string; sure: boolean; loose?: boolean; beside:
   return out.map((n) => (times.get(n.name)! > 1 ? { ...n, loose: true } : n));
 }
 
-/** From faces and edges as they come, in any pieces, to whole ones with names. */
-function named(raw: RawFace[], rawEdges: RawEdge[]): Skin {
+/** From faces and edges as they come, in any pieces, to whole ones with names. onePlace: a label stands for one place, so two on one surface with one label are one face. */
+function named(raw: RawFace[], rawEdges: RawEdge[], onePlace = false): Skin {
   // One face to a surface: the modeller and an outline both leave some in halves.
   const whole = sets(raw.length), place = places();
   const ends = raw.map((): Vec3[] => []);
@@ -119,6 +121,8 @@ function named(raw: RawFace[], rawEdges: RawEdge[]): Skin {
   // Level where they meet is not enough: over 10 ft a bend too slight to see is a few thousandths. So the far ends of each are tried on the other.
   const level = (i: number, j: number) => { const { surface: s } = raw[i]!; return s.kind !== "flat" || ends[j]!.every((p) => Math.abs(dot(s.normal, add(p, ends[i]![0]!, -1))) <= SAME); };
   for (const { sides: [i, j] } of rawEdges) if (whole.top(i) !== whole.top(j) && sameSurface(raw[i]!.surface, raw[j]!.surface) && level(i, j) && level(j, i)) whole.join(i, j);
+  const labelled = new Map<string, number>();
+  if (onePlace) raw.forEach((f, i) => { const j = labelled.get(f.label); if (j === undefined) labelled.set(f.label, i); else if (f.sure && sameSurface(raw[j]!.surface, f.surface)) whole.join(i, j); });
   const first = new Map<number, RawFace>();
   raw.forEach((f, i) => { const t = whole.top(i), was = first.get(t); if (!was || (!f.loose === !was.loose ? f.order < was.order : !f.loose)) first.set(t, { ...f, surface: was?.surface ?? f.surface }); });
   const live = new Set(rawEdges.map((e): RawEdge & { from: number; to: number } => ({ ...e, sides: e.sides.map(whole.top).sort((i, j) => first.get(i)!.order - first.get(j)!.order || i - j) as [number, number], from: place(e.a), to: place(e.b) }))
@@ -529,7 +533,9 @@ export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Ski
     return from ? { label: from.label, order: from.order, sure: true, loose: from.loose || unknown || fit.length !== 1, surface } : { label: "face", order: Infinity, sure: false, surface };
   });
   // The modeller's own seam down a round face has that one face on both sides, and is no edge.
-  return named(raw, edges.filter((e) => e.sides.size === 2).map(({ shape: _, middle: __, sides, ...e }) => ({ ...e, sides: [...sides] as [number, number] })));
+  // Nor is a hair the fold of a bent plate leaves, whose ends and middle are one place.
+  const hair = (e: Kept) => !!part.bent && gap(e.a, e.b) <= SAME && gap(e.a, e.middle) <= SAME;
+  return named(raw, edges.filter((e) => e.sides.size === 2 && !hair(e)).map(({ shape: _, middle: __, sides, ...e }) => ({ ...e, sides: [...sides] as [number, number] })), !!part.bent);
 }
 
 // ---- plates and members, from the part itself
