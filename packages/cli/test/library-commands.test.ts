@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { SCHEMA, type Design } from "@gerarden-cad/core";
-import { hashOf, history, readJournal, record, designRecord, verify } from "@gerarden-cad/server/src/journal.ts";
+import { hashOf, history, journalFile, readJournal, record, designRecord, verify } from "@gerarden-cad/server/src/journal.ts";
 import { openLibraryDesign, saveLibraryDesign, scan } from "@gerarden-cad/server/src/library.ts";
 import { designFolder, readDesign, run, saveVersion } from "../src/index.ts";
 import { libraryCommand } from "../src/library-commands.ts";
@@ -152,4 +152,115 @@ test("L2b: with two designs of one version in the record, set, override and the 
   assert.deepEqual(twos.map((e) => [(e.data as { sha256: string }).sha256, e.version]), [red, blue, green].map((d) => [hashOf(d), "v2"]), "each once, none renamed");
   assert.deepEqual(files(), before);
   assert.ok(verify("QA Room").ok);
+});
+
+const shelf = (version: string, H: number): Design => ({ schema: SCHEMA, customer: "QA", job: "Room", item: "Shelf", version, qty: 1, template: "table.leg@1", params: { kind: "coffee", L: 48, H }, overrides: [] });
+const sha = (e: { data?: unknown }) => (e.data as { sha256?: string }).sha256;
+const from = (e: { data?: unknown }) => (e.data as { from?: { sha256: string } }).from?.sha256;
+const designs = () => history("QA Room").filter((e) => e.kind === "design");
+/** Red v2 and blue v2 as files in one folder a command may write in. */
+function two(t: TestContext) {
+  const { root, put } = place(t), folder = path.join(root, "data", "shared"), red = shelf("v2", 18), blue = shelf("v2", 20);
+  put("data/shared/red.json", red); put("data/shared/blue.json", blue);
+  const cmd = (command: string, name: string, more: string[], by: string, why = `from ${name}`) => run([command, path.join(folder, `${name}.json`), ...more, "--by", by, "--why", why]);
+  return { folder, put, red, blue, cmd, files: () => fs.readdirSync(folder).sort() };
+}
+
+test("L2b: red and blue changed to the same sizes are two saves, each with its own name, reason and source, and each pressed again is itself", async (t) => {
+  for (const blueKept of [true, false]) await t.test(blueKept ? "both in the record" : "blue in a file only", async (t) => {
+    const { red, blue, cmd, files } = two(t);
+    for (const d of blueKept ? [red, blue] : [red]) record(designRecord(d, { by: "Start", why: "test" }, hashOf(d)));
+    const one = await cmd("set", "red", ["H=22"], "Alice");
+    assert.deepEqual([one.json.version, one.json.already], ["v3", undefined], one.text);
+    const press = await cmd("set", "red", ["H=22"], "Alice");
+    assert.deepEqual([press.json.version, press.json.already], ["v3", true], press.text);
+    const other = await cmd("set", "blue", ["H=22"], "Bob");
+    assert.deepEqual([other.json.version, other.json.already], ["v4", undefined], other.text);
+    const again = await cmd("set", "blue", ["H=22"], "Bob");
+    assert.deepEqual([again.json.version, again.json.already, again.json.sameVersion], ["v4", true, other.json.sameVersion], again.text);
+    assert.ok((other.json.sameVersion as string).endsWith(`(${hashOf(blue).slice(0, 16)}).`), other.text);
+    const [v3, v4] = designs().slice(-2);
+    assert.deepEqual([v3, v4].map((e) => e!.version), blueKept ? ["v3", "v4"] : ["v2", "v4"]);
+    assert.deepEqual([v4!.by, v4!.why, from(v4!)], ["Bob", "from blue", hashOf(blue)]);
+    const kept3 = designs().find((e) => e.version === "v3")!;
+    assert.deepEqual([kept3.by, kept3.why, from(kept3)], ["Alice", "from red", hashOf(red)]);
+    assert.deepEqual(files(), ["Shelf v3.json", "Shelf v4.json", "blue.json", "red.json"]);
+  });
+});
+
+test("L2b: a save from red that was stopped is not taken by blue, and red pressed again finishes it", async (t) => {
+  const { red, blue, cmd, files } = two(t), real = fs.appendFileSync;
+  let n = 0;
+  const stop = t.mock.method(fs, "appendFileSync", ((...a: Parameters<typeof real>) => { if (++n > 1) throw new Error("put in by the test"); real(...a); }) as never);
+  const cut = await cmd("set", "red", ["H=22"], "Alice"); // red is in the record, v3 is in its file only
+  stop.mock.restore();
+  assert.equal(cut.exit, 1, cut.text);
+  assert.deepEqual(designs().map(sha), [hashOf(red)]);
+  const other = await cmd("set", "blue", ["H=22"], "Bob");
+  assert.equal(other.json.version, "v4", other.text);
+  assert.equal(from(designs().at(-1)!), hashOf(blue));
+  assert.equal(designs().find((e) => sha(e) === hashOf(blue))!.why, "The version before v4, recorded when it was changed");
+  const again = await cmd("set", "red", ["H=22"], "Alice");
+  assert.equal(again.json.version, "v3", again.text);
+  assert.ok((again.json.sameVersion as string).endsWith(`(${hashOf(red).slice(0, 16)}).`), again.text);
+  assert.deepEqual(files(), ["Shelf v3.json", "Shelf v4.json", "blue.json", "red.json"]);
+});
+
+test("L2b: a record of an older Ivaldi with no mark or no design is named in plain words, and every save from it is whole", async (t) => {
+  const red = shelf("v2", 18), blue = shelf("v2", 20);
+  const cases: [string, [string, unknown][], "red" | "blue", RegExp][] = [
+    ["nothing kept, then red", [["v2", {}], ["v2", { sha256: hashOf(red), design: red }]], "red", /^An older Ivaldi recorded Shelf v2 without the design itself: the one Old recorded at \S+\. That may be the same design or another\. v3 comes from the one Old recorded at \S+ \([0-9a-f]{16}\)\.$/],
+    ["no data at all", [["v2", undefined]], "red", /^An older Ivaldi recorded Shelf v2 without/],
+    ["an older v1 too", [["v1", {}], ["v2", {}], ["v2", { sha256: hashOf(red), design: red }]], "red", /^An older Ivaldi recorded Shelf v2 without/],
+    ["the design and no mark", [["v2", { design: red }]], "red", /^$/],
+    ["the mark and no design", [["v2", { sha256: hashOf(red) }]], "blue", /^The job record has 2 different designs called Shelf v2: /],
+    ["nothing kept, and blue is new", [["v2", {}]], "blue", /^An older Ivaldi recorded Shelf v2 without/],
+  ];
+  for (const [what, old, name, words] of cases) for (const way of ["set", "override", "library"]) await t.test(`${what}: ${way}`, async (t) => {
+    const { folder, cmd, files } = two(t), file = journalFile("QA Room").replace(/~[^~]*$/, ".jsonl");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, old.map(([version, data]) => JSON.stringify({ at: "2026-01-02T03:04:05.000Z", kind: "design", job: "QA Room", item: "Shelf", version, by: "Old", why: "old", data, prev: "" }) + "\n").join(""));
+    const before = designs().length;
+    let said: string;
+    if (way === "library") {
+      await type(["add", folder]);
+      const row = (await scan()).designs.flatMap((x) => [x, ...x.copies ?? []]).find((x) => x.file === `${name}.json`)!, opened = await openLibraryDesign(row);
+      const { message } = await saveLibraryDesign(opened, { ...opened.design, qty: 5 }, { by: "QA", why: "more" });
+      said = message.replace(/^QA saved Shelf v3 at \S+\. ?/, "").replace(/ ?No backup folder.*$/, "");
+    } else {
+      const r = await (way === "set" ? cmd("set", name, ["L=50"], "QA") : cmd("override", name, ["add", "top.slab", "--move", "0,0,0.01", "--force"], "QA"));
+      assert.equal(r.json.version, "v3", r.text);
+      said = (r.json.sameVersion as string | undefined) ?? "";
+    }
+    assert.match(said, words);
+    assert.equal(files().length, 3);
+    assert.equal(from(designs().at(-1)!), hashOf(name === "red" ? red : blue));
+    const known = old.some(([, d]) => { const o = d as { sha256?: string; design?: Design } | undefined; return name === "red" && (o?.sha256 || o?.design); });
+    assert.equal(designs().length, before + (known ? 1 : 2), "the source goes in once");
+    assert.equal(history("QA Room").at(-1)!.kind, "check");
+  });
+});
+
+test("BUG-10: what the job record refuses is refused by set and by override before any file is written", async (t) => {
+  const { put, cmd, files, red } = two(t), dash = `up ${String.fromCharCode(0x2014)} down`;
+  put("data/shared/money.json", { ...red, cost: 5 });
+  record(designRecord(red, { by: "Start", why: "test" }, hashOf(red)));
+  const before = files(), lines = history("QA Room").length;
+  for (const [command, more] of [["set", ["L=50"]], ["override", ["add", "top.slab", "--move", "0,0,0.01", "--force"]]] as const) for (const [name, by, why, words] of [
+    ["red", dash, "why", /em dash/], ["red", "QA", dash, /em dash/], ["money", "QA", "why", /never keeps money/],
+  ] as const) {
+    const r = await cmd(command, name, [...more], by, why);
+    assert.equal(r.exit, 2, `${command}: ${r.text}`);
+    assert.match(r.text, words);
+    assert.deepEqual(files(), before, `${command}: nothing was written`);
+    assert.equal(history("QA Room").length, lines);
+  }
+});
+
+test("L2b: a command does not give a version that a library save in the folder has", async (t) => {
+  const { put, cmd, red } = two(t), v3 = shelf("v3", 30);
+  put(`data/shared/Shelf v3 ${hashOf(v3).slice(0, 16)}.json`, v3); // its record is on another computer
+  record(designRecord(red, { by: "Start", why: "test" }, hashOf(red)));
+  assert.equal((await cmd("set", "red", ["L=50"], "QA")).json.version, "v4");
+  assert.equal((await cmd("override", "red", ["add", "top.slab", "--move", "0,0,0.01", "--force"], "QA")).json.version, "v5");
 });

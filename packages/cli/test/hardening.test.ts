@@ -168,6 +168,7 @@ test("H4: two changes from v1 become v2 and v3, each recorded against the versio
   assert.equal(o.code, 0);
   // A version given by hand that is already recorded with other content is refused.
   refused(ivaldi(["set", made.body.file, "slats=12", "--version", "v2", "--by", "QA", "--why", "t", "--out", "other v2.json"], dir), /v2/, "a used version");
+  assert.ok(!fs.existsSync(path.join(dir, "other v2.json")), "nothing was written");
 });
 
 test("QA 12 Dec BUG-10, step L2b: a change from a different v1 of the same item is recorded with its file, and the answer names both", () => {

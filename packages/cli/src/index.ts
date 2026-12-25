@@ -18,7 +18,7 @@ import {
 } from "@gerarden-cad/server/src/journal.ts";
 import type { StepInfo } from "@gerarden-cad/core";
 import { stepWords } from "@gerarden-cad/core/words/steps";
-import { recordSource } from "@gerarden-cad/server/src/library.ts";
+import { beforeWords, cameFrom, entryMark, inLibrary, recordSource } from "@gerarden-cad/server/src/library.ts";
 import { lookOver, onlyIfBuilt, solidsLeftOut, stuckLines, stuckText } from "@gerarden-cad/server/src/solids.ts";
 import { COMMANDS, commandGuide, guide } from "./guide.ts";
 // The connector (packages/mcp) reads the same words for its tool descriptions.
@@ -309,7 +309,7 @@ function countUp(old: Design, folder: string): { there: string[]; free: string }
   const taken = new Set(versions(jobName(old), old.item).map((e) => e.version));
   const there: string[] = [];
   let free = nextVersion(old.version);
-  while (taken.has(free) || fs.existsSync(path.join(folder, fileName({ ...old, version: free })))) { there.push(free); free = nextVersion(free); }
+  while (taken.has(free) || fs.existsSync(path.join(folder, fileName({ ...old, version: free }))) || inLibrary(folder, old.item, free)) { there.push(free); free = nextVersion(free); }
   return { there, free };
 }
 
@@ -317,13 +317,16 @@ function countUp(old: Design, folder: string): { there: string[]; free: string }
  * The newest version, when its file already holds this very design: the same Save again, after its answer was lost or its
  * job record could not be written, is that version and not a second copy (E22). Someone who wants the same twice gets one.
  * An older one counts too while its check is not in the record: that is the Save that was cut short, pressed again.
+ * One that came from another design is that one's save, however alike the two came out (step L2b).
  */
-function savedAlready(draft: Design, folder: string, first: boolean): string | undefined {
+function savedAlready(old: Design, draft: Design, folder: string, first: boolean): string | undefined {
   const there = first ? [draft.version] : countUp(draft, folder).there;
   const checks = new Set(readJournal(jobName(draft)).entries.filter((e) => e.kind === "check" && e.item === draft.item).map((e) => e.version));
   return there.findLast((version, i) => {
     if (i < there.length - 1 && checks.has(version)) return false;
-    try { return hashOf(JSON.parse(fs.readFileSync(path.join(folder, fileName({ ...draft, version })), "utf8"))) === hashOf({ ...draft, version }); } catch { return false; } // no such file, or not a design
+    const next = { ...draft, version };
+    try { if (hashOf(JSON.parse(fs.readFileSync(path.join(folder, fileName(next)), "utf8"))) !== hashOf(next)) return false; } catch { return false; } // no such file, or not a design
+    return first || cameFrom(next, old) !== false;
   });
 }
 
@@ -688,7 +691,7 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   // From looking for the version to the end of the record, one save at a time for a job, in this program or another, and nothing waits (E22).
   let twins = "";
   const { again, version, next, out, arcs, known, backup } = oneAtATime(job, (mine) => {
-    const again = where.out || where.version ? undefined : savedAlready(draft, where.folder, first);
+    const again = where.out || where.version ? undefined : savedAlready(old, draft, where.folder, first);
     const version = again ?? (first ? old.version : where.version || freeVersion(old, where.folder));
     if (!first && version === old.version) throw new Refusal(`The new version must have a new name, not "${version}" again.`);
     if (first && !again) {
@@ -698,7 +701,7 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
     }
     const next: Design = { ...draft, version };
     const out = path.resolve(where.out ?? path.join(where.folder, fileName(next)));
-    const sourceWho = { by: w.by, why: `The version before ${version}, recorded when it was changed` };
+    const sourceWho = { by: w.by, why: beforeWords(version) };
     // What the job record would refuse is refused here, before the design is written.
     const check = preflightVersionRecords(first ? next : old, next, w, sourceWho);
     const arcs = arcsMoved(old, next); // before the write: a fault here must leave nothing written
@@ -706,10 +709,10 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
       writeNew(out, next, mine, () => { const kept = first ? "" : recordFound(old, next, where.folder, w.by); where.onWrite?.(); return kept; });
     }
     // The version it came from goes in the record first, if it is not there yet (a first version comes from none).
-    const kept = (kind: Entry["kind"], d: Design) => readJournal(job).entries.some((e) => e.kind === kind && e.item === d.item && (e.data as { sha256?: string }).sha256 === hashOf(d));
+    const kept = (kind: Entry["kind"], d: Design) => readJournal(job).entries.some((e) => e.kind === kind && e.item === d.item && entryMark(e) === hashOf(d));
     const known = !!again && kept("design", next);
     const backup = recordWritten(out, next, () => {
-      if (!first) twins = recordSource(old, version, w.by);
+      if (!first && (!known || cameFrom(next, old))) twins = recordSource(old, version, w.by); // nothing is said of a source the record does not know
       if (!known) recordDesign(next, w, undefined, first ? undefined : old);
       if (!again || !kept("check", next)) record(check);
     });
@@ -1337,12 +1340,14 @@ async function override(a: Args): Promise<Answer> {
     if (version === old.version) throw new Refusal(`The new version must have a new name, not "${version}" again.`);
     const made: Design = { ...draft, version };
     const out = path.resolve(a.opt["--out"] ?? path.join(path.dirname(path.resolve(file)), fileName(made)));
+    // What the job record would refuse is refused here, before the design is written.
+    const check = preflightVersionRecords(old, made, { by: w.by, why }, { by: w.by, why: beforeWords(version) });
     const arcs = arcsMoved(old, made);
     writeNew(out, made, mine, () => recordFound(old, made, path.dirname(out), w.by));
     const backup = recordWritten(out, made, () => {
       twins = recordSource(old, version, w.by);
       recordDesign(made, { by: w.by, why }, undefined, old);
-      recordCheck(made, w.by);
+      record(check);
     });
     return { version, out, arcs, backup, made };
   });
