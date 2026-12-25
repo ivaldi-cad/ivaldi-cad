@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
 import type { At } from "@gerarden-cad/core/sketch-tools";
+import type { Made } from "../shop.tsx";
 import type { FaceHit } from "../viewer.ts";
 import type { P2 } from "./page.ts";
 import { HOME, readKept, writeKept, type Kept, type Page, type PaneId, type Place } from "./keep.ts";
@@ -80,6 +81,8 @@ export function useScreen(live: Live, go: Go, lost: boolean) {
   const [menu, setMenu] = useState<{ step: string; x: number; y: number } | null>(null);
   /** The whole job side by side, instead of the model alone. */
   const [job, setJob] = useState(false);
+  /** The shop files asked for on that page, from which saved version, and the answer: it is not lost while the model is looked at. */
+  const [shop, setShop] = useState<{ from: string; made?: Made } | null>(null);
   /** A new design was just asked for: the empty plate the old screen would open on it is closed here. */
   const began = useRef(false);
   /** The newest press of "Fix sizes"; and the sketch whose loose sizes are counted (draw.tsx). */
@@ -114,6 +117,6 @@ export function useScreen(live: Live, go: Go, lost: boolean) {
   const look = kept.look === "auto" ? (dark ? "dark" : "light") : kept.look;
   /** Room for the short rules panel beside the part. */
   const roomy = useMedia("(min-width: 1500px) and (min-height: 820px)");
-  return { menu, setMenu, doing, setDoing, face: picked.face, step: picked.step, pick, job, setJob, began, asked, good, kept, set, page, toggle, putBack, pop, setPop, finding, setFinding, word, say, hush, held, live, go, dark, look, roomy };
+  return { menu, setMenu, doing, setDoing, face: picked.face, step: picked.step, pick, job, setJob, shop, setShop, began, asked, good, kept, set, page, toggle, putBack, pop, setPop, finding, setFinding, word, say, hush, held, live, go, dark, look, roomy };
 }
 export type Screen = ReturnType<typeof useScreen>;

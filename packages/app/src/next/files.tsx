@@ -1,9 +1,12 @@
 // Open and save (step S3): start a design, save the one that is open, and open any other, here or from a file. Work from
 // before that was never saved is offered back where it is seen at once, not only in this panel.
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
+import { DamagedWork, SaveUnconfirmed } from "../panels/side.tsx";
 import { SaveBar } from "../params.tsx";
 import { draftKept } from "../rescue.ts";
+import { NotRecorded } from "../shop.tsx";
 import type { Ctx } from "../state.tsx";
+import { onStillOpen, settle, stillOpen } from "../still-open.ts";
 import type { Screen } from "./screen.ts";
 import { pressTool, tool } from "./tools.tsx";
 
@@ -18,13 +21,28 @@ function Start({ c, s }: { c: Ctx; s: Screen }) {
   </form>;
 }
 
+/**
+ * What is still open about the version on the screen and its job, here and on the Whole job page. A missed backup goes when a
+ * later copy is made: a later record copies the whole of it again. A record nobody could confirm goes when somebody has looked.
+ */
+export function StillOpen({ c }: { c: Ctx }) {
+  const [, looked] = useState(0);
+  useEffect(() => onStillOpen(() => looked((n) => n + 1)), []);
+  return <>{stillOpen(c.base, c.designs[c.pick]?.saved).map((o) => <p key={o.key} class="warn" role="alert">
+    {o.kind === "backup" ? <>Backup missed: {o.why} The job record is kept on this computer, and the next save or shop run of this job copies all of it again. If that is missed too, tell Dave.</>
+      : <><NotRecorded dir={o.dir} /> <button onClick={() => settle(o.key)}>I have looked</button></>}
+    {!o.kept && " This browser cannot keep this notice: it goes when you close the page."}</p>)}</>;
+}
+
 export function Files({ c, s }: { c: Ctx; s: Screen }) {
   const [find, setFind] = useState("");
   const list = c.designs.map((d, i) => ({ name: d.name, i, broken: "cannotOpen" in d })).filter((d) => d.name.toLowerCase().includes(find.trim().toLowerCase()));
   if (c.starting) return <Start c={c} s={s} />;
   return <>
-    <p>{c.changes ? `${c.changes} change${c.changes === 1 ? "" : "s"} not saved. This browser keeps ${c.changes === 1 ? "it" : "them"} until you save.` : c.designs[c.pick]?.saved ? "Saved." : "This one is not saved as a job yet."}</p>
-    {c.model && <SaveBar count={c.changes} held={!!c.refused} onUndo={c.undoAll} onSave={c.saveVersion} saving={c.saving} saveFor={c.saveFor} first={c.firstSave} form={c.form} setForm={c.setForm} />}
+    <p>{c.unconfirmedSave ? "The last save is not certain." : c.changes ? `${c.changes} change${c.changes === 1 ? "" : "s"} not saved. This browser keeps ${c.changes === 1 ? "it" : "them"} until you save.` : c.designs[c.pick]?.saved ? "Saved." : "This one is not saved as a job yet."}</p>
+    {/* Not only once the piece is built: the version just saved is built anew, and what Save said would go. */}
+    {c.base && <SaveBar count={c.changes} held={!!c.refused} onUndo={c.undoAll} onSave={c.saveVersion} saving={c.saving} saveFor={c.saveFor} first={c.firstSave} form={c.form} setForm={c.setForm} />}
+    <StillOpen c={c} />
     <div class="btns">
       <button onClick={() => pressTool(tool("new"), c, s)}>New design</button>
       <label class="btn">Open a file<input type="file" accept=".json,application/json" onChange={(e) => { const i = e.currentTarget; void c.openFile(i.files?.[0]); i.value = ""; }} /></label>
@@ -36,14 +54,14 @@ export function Files({ c, s }: { c: Ctx; s: Screen }) {
   </>;
 }
 
-/** Work that was never saved, from before the app closed; and a save that was never answered. */
-export function Rescue({ c, s }: { c: Ctx; s: Screen }) {
+/** Work that was never saved, from before the app closed; damaged work; and a save that was never answered. With none of them there is no card. */
+export function Rescue({ c }: { c: Ctx; s: Screen }) {
   const r = c.changes === 0 ? c.rescue : null, lost = c.draftCleanupError || (c.draftUnavailable && !draftKept ? "This browser cannot keep unsaved work right now. Save is the way to keep it." : "");
-  const old = <button onClick={() => s.go("old", { tab: "params" })}>See it in the old screen</button>;
-  const says = c.unconfirmedSave ? <><p>The app did not hear whether the last save worked. Your changes are kept.</p><div class="btns">{old}</div></>
-    : r?.kind === "verified" ? <><p>There are changes from before the app closed that were not saved.</p><div class="btns"><button class="go" onClick={c.restoreRescue}>Bring them back</button><button onClick={c.discardRescue}>Throw them away</button></div></>
-    : r?.kind === "unbound" ? <><p>An older draft is here. Which version it belongs to cannot be told.</p><div class="btns"><button onClick={c.restoreRescue}>Look at the older draft</button></div></>
-    : r?.kind === "damaged" ? <><p>Changes from before were damaged and cannot be opened. What is left of them is kept.</p><div class="btns">{old}</div></>
-    : lost ? <p>{lost}</p> : null;
-  return says && <section class="ui rescue" role="status" aria-label="Work that was not saved">{says}</section>;
+  return <section class="ui rescue" role="status" aria-label="Work that was not saved">
+    {c.unconfirmedSave && <SaveUnconfirmed attempt={c.unconfirmedSave} />}
+    <DamagedWork c={c} />
+    {r?.kind === "verified" && <><p>There are changes from before the app closed that were not saved.</p><div class="btns"><button class="go" onClick={c.restoreRescue}>Bring them back</button><button onClick={c.discardRescue}>Throw them away</button></div></>}
+    {r?.kind === "unbound" && <><p>An older draft is here. Which version it belongs to cannot be told.</p><div class="btns"><button onClick={c.restoreRescue}>Look at the older draft</button></div></>}
+    {lost && <p>{lost}</p>}
+  </section>;
 }
