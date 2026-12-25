@@ -40,7 +40,7 @@ test("a first feature that is not new, or a second new, says so in plain words",
 });
 
 test("revolve a rectangle a full turn and a quarter turn", () => {
-  const rev = (angle?: number): Feature => ({ op: "revolve", plane: { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, -1, 0] }, region: { outer: { rect: [1, 0, 2, 3] } }, axis: { origin: [0, 0], dir: [0, 1] }, angle, mode: "new" });
+  const rev = (angle?: number): Feature => ({ op: "revolve", plane: { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, -1, 0] }, region: { outer: { rect: [1, 0, 2, 3] } }, axis: { origin: [0, 0], dir: [0, 1] }, ...(angle !== undefined && { angle }), mode: "new" });
   close(volumeOf(runFeatures([rev()])), Math.PI * 3 * 3);
   close(volumeOf(runFeatures([rev(90)])), Math.PI * 3 * 3 / 4);
 });
