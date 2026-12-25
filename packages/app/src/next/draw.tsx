@@ -182,12 +182,13 @@ async function answer(live: Live, { k, on, i }: NonNullable<ReturnType<typeof du
 /**
  * A point in the hand: of which sketch, the sketch it was taken in (was), as the solver left it since (now), where it goes next
  * (to), and the solver's work on it. The drawing alone shows it on its way (show); the design takes it once, when it is let go
- * of (land), so a move costs no more than the drawing. over: nothing more comes of it here.
+ * of (land), so a move costs no more than the drawing. design: the one it was begun in, as another can hold the very same sketch. over: nothing more comes of it here.
  */
-export interface Grab { name: string; point: string; typed?: boolean; show?: (now: Solved | null) => void; to?: P2 | undefined; asked?: P2 | undefined; was?: DrawnSketch; now?: Solved; busy?: boolean; rest?: Promise<Solved | string | null>; over?: boolean }
+export interface Grab { name: string; point: string; design?: object; typed?: boolean; show?: (now: Solved | null) => void; to?: P2 | undefined; asked?: P2 | undefined; was?: DrawnSketch; now?: Solved; busy?: boolean; rest?: Promise<Solved | string | null>; over?: boolean }
 /** Pulls a point, and the sketch follows as far as its locks let it. One question at a time: the last place the hand reached is asked for when the one before is back. */
 export function pull(s: Screen, g: Grab, to: P2): void {
   g.to = to;
+  g.design ??= s.live.design;
   s.live.pull = g;
   if (!g.busy) g.rest = follow(s, g);
 }
@@ -197,6 +198,7 @@ async function follow(s: Screen, g: Grab): Promise<Solved | string | null> {
   let a: Solved | string | null = null;
   g.busy = true;
   while (!g.was && waits(live, g.name).length) { if (g.over) return null; await new Promise((r) => setTimeout(r, 20)); } // CAD: milliseconds; a size that was just typed comes first
+  if (g.design !== live.design) return null;
   g.was ??= sketchOf(live.c, g.name);
   while (g.was && g.to) {
     const from = g.now?.sketch ?? g.was;
@@ -224,7 +226,10 @@ export function land(s: Screen, g: Grab): DrawnSketch | undefined {
   if (g.over) return cur;
   g.over = true; live.pull = null;
   g.show?.(null);
-  if (!cur || (g.was && !same(cur, g.was))) return cur; // another design, or undone since (E48)
+  if (g.design !== live.design || !cur || (g.was && !same(cur, g.was))) { // another design, or undone since (E48)
+    if (to || last) s.say(`The pull of ${point} in ${name} was not kept: that sketch is not open as it was any more.`, true);
+    return cur;
+  }
   const said = (made: DrawnSketch) => {
     const [a, b] = [cur.points[point]!, made.points[point]!];
     if (same(a, b)) s.say(`${point} is held by its locks, so it stays where it is.`);

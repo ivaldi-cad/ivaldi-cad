@@ -2,10 +2,12 @@
 // two points, and the points for a hand on the keys. The locks have a file of their own, next.locks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import type { Page } from "playwright";
 import { SCHEMA, sketchTools as T } from "@gerarden-cad/core";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
-import { done, errors, find, frames, LOOKS, near, open, person, size, tidy, use, word } from "./next.page.ts";
+import { done, errors, find, frames, LOOKS, near, open, openFile, person, size, tidy, use, word } from "./next.page.ts";
 import { begin, save } from "./next.plate.ts";
 import { focused, inSight, LONG, stepOf } from "./next.member.ts";
 import { contrast } from "./next.contrast.ts";
@@ -398,5 +400,76 @@ test("a named size in a box of a sketch is refused in words that say what it tak
   await size(p, "Length").fill("reach"); await p.keyboard.press("Enter");
   await says(p, /^Length: "reach" is not a size here\. A sketch takes no named sizes yet\. Write 4, 4\.5, 4-1\/2, 3\/8 or 11 ga\.$/);
   assert.equal(await points(p), 4);
+  assert.deepEqual(errors, []);
+});
+
+/** A sketch with a change to save, the window to save it from open, and its upper right corner held by the mouse, pulled to 9, 5. */
+async function pulling(t: Parameters<typeof opened>[0], item: string, solver = 0) {
+  const p = await opened(t, item, [RECT]);
+  await edit(p, "Loose"); await size(p, "Width").fill("7"); await p.keyboard.press("Enter"); await rest(p);
+  await toMarks(p); await pick(p, /^Point p3/); await p.keyboard.press("Escape"); await frames(p);
+  await use(p, "locks"); await p.getByRole("button", { name: /^Take off: l\d is 7/ }).click(); await rest(p); await use(p, "size");
+  await p.locator(".doc").click(); await p.getByLabel("Your name").fill("Test"); await p.getByLabel("Why").last().fill("While it is pulled");
+  await frames(p);
+  const to = await page(p);
+  await pulled(p, to([7, 4]), to([9, 5]), 3);
+  await rest(p); assert.deepEqual(await place(p, "p3"), [9, 5]);
+  if (solver) await p.route("**/api/solve", async (r) => { const a = await r.fetch(); await new Promise((f) => setTimeout(f, solver)); await r.fulfill({ response: a }).catch(() => {}); });
+  return { p, to, press: () => p.getByRole("button", { name: /^Save as/ }).last().press("Enter"), corner: (text: string) => stepOf(text, "Loose").points.p3 };
+}
+const onDisk = (saved: string) => fs.readFileSync(path.join(process.env.IVALDI_DATA!, saved), "utf8");
+const unsaved = (p: Page) => p.locator(".doc small").count();
+
+test("saved with the button still down on a pull: the file has the sketch from before it, and the pull is an unsaved change once it is let go of", async (t) => {
+  const { p, to, press, corner } = await pulling(t, "Save in a pull");
+  const [r] = await Promise.all([p.waitForResponse("**/api/save"), press()]), { saved } = await r.json() as { saved: string };
+  await p.waitForFunction(() => !document.querySelector(".doc small")); // the saved version is open
+  assert.deepEqual(corner(onDisk(saved)), [7, 4], "a whole sketch, as it was before the pull");
+  await p.mouse.move(...to([9, 6]), { steps: 3 }); await rest(p);
+  await p.mouse.up(); await rest(p);
+  assert.deepEqual([await place(p, "p3"), await unsaved(p)], [[9, 6], 1], `the pull goes on, and counts as not saved: ${await word(p)}`);
+  await finish(p); await done(p, 2);
+  assert.deepEqual(corner(await save(p)), [9, 6], "and the next version has it");
+  assert.deepEqual(errors, []);
+});
+
+for (const solver of [0, 600]) test(`a pull let go of while the save is under way is an unsaved change after it${solver ? ", its answer still on its way too" : ""}`, async (t) => {
+  const { p, to, press, corner } = await pulling(t, `Let go in a save ${solver}`, solver);
+  let go = () => {}; const free = new Promise<void>((r) => { go = r; }); let met = () => {}; const held = new Promise<void>((r) => { met = r; });
+  await p.route("**/api/save", async (r) => { const a = await r.fetch(); met(); await free; await r.fulfill({ response: a }); });
+  const answer = p.waitForResponse("**/api/save");
+  await press(); await held;
+  await p.mouse.move(...to([9, 6]), { steps: 2 }); await p.mouse.up(); await frames(p);
+  go();
+  const { saved } = await (await answer).json() as { saved: string };
+  await p.getByRole("button", { name: /^Save as/ }).last().waitFor(); await rest(p);
+  assert.deepEqual(corner(onDisk(saved)), [7, 4]);
+  await p.waitForFunction(() => { const d = document.querySelector<SVGElement>('.over [data-point="p3"]')?.dataset; return d?.x === "9" && d.y === "6"; });
+  assert.equal(await unsaved(p), 1, "it counts as not saved");
+  assert.match((await p.locator(".app").textContent())!, /Newer unsaved changes are still on the source design/);
+  await p.unrouteAll();
+  await finish(p); await done(p, 2);
+  assert.deepEqual(corner(await save(p)), [9, 6]);
+  assert.deepEqual(errors, []);
+});
+
+for (const early of [false, true]) test(`another design with a sketch of the same name and sizes, opened with the button down on a pull, is not changed by it, and it is said that the pull was not kept${early ? "; so too for a pull that still waited for a typed size" : ""}`, async (t) => {
+  const p = await opened(t, "First of two", [RECT]);
+  p.on("dialog", (d) => void d.accept());
+  await edit(p, "Loose"); await rest(p); await p.locator(".doc").click(); await frames(p);
+  const to = await page(p);
+  let go = () => {}; const free = new Promise<void>((r) => { go = r; });
+  if (early) {
+    await p.route("**/api/solve", async (r) => { const a = await r.fetch(); await free; await r.fulfill({ response: a }).catch(() => {}); });
+    await size(p, "Width").fill("6 1/2"); await p.keyboard.press("Enter"); await frames(p);
+  }
+  await pulled(p, to([6, 4]), to([9, 5]), 3); if (!early) await rest(p);
+  await openFile(p, "Second of two", [PLATE, RECT]);
+  const said = await word(p);
+  go(); await p.mouse.move(...to([8, 6]), { steps: 2 }); await p.mouse.up(); await rest(p); await p.waitForTimeout(300);
+  assert.equal(await unsaved(p), 0, "nothing of it is in the other design");
+  assert.match(said ?? "", /^The pull of p3 in Loose was not kept/);
+  await edit(p, "Loose"); await rest(p);
+  assert.deepEqual(await place(p, "p3"), [6, 4]);
   assert.deepEqual(errors, []);
 });
