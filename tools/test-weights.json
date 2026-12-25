@@ -106,6 +106,7 @@
  "packages/cli/test/rules-held.test.ts": 21,
  "packages/cli/test/errors.rule-files.test.ts": 8,
  "packages/core/test/typed-size.test.ts": 1,
+ "packages/core/test/renamed-sizes.test.ts": 2,
  "packages/core/test/band.test.ts": 1,
  "packages/core/test/bar-enclosure.test.ts": 1,
  "packages/core/test/bar-switch-on.test.ts": 1,
