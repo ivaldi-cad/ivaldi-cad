@@ -133,3 +133,43 @@ test("a bent plate is refused in words: its flat would be a lie, and the modelle
   const list: DrawnStep[] = [plate({ stock: "sheet 11ga" }), { kind: "flange", name: "Lip", plate: "Plate", edge: "top", height: 1, angle: 90, way: "up" }];
   assert.throws(() => partFaces(made(list[1]!, list)), /Folded geometry for Plate/);
 });
+
+test("holes, slots, notches and typed corners of a plate go by their number, so they are loose; its sides are not", () => {
+  const holes = [{ x: 1, y: 1, d: 0.5 }, { x: 4, y: 3, d: 0.5 }], two = partFaces(made(plate({ holes }))), one = partFaces(made(plate({ holes: holes.slice(1) })));
+  assert.deepEqual([two, one].map((s) => round(s, "hole 1").centre[0]), [1, 4]); // the first taken out: hole 1 is another hole
+  for (const s of [two, one]) {
+    assert.ok(pick(s.faces, "hole 1").loose && pick(s.edges, "near + hole 1").loose);
+    assert.ok(["near", "far", "bottom", "right", "top", "left"].every((n) => !pick(s.faces, n).loose));
+  }
+  const p = made(plate({ slots: [{ x: 3, y: 2, w: 2, h: 0.5, r: 0.25 }] })) as SheetPart, cut = partFaces({ ...p, notches: [{ x: 3, y: 0, r: 0.5 }] });
+  assert.ok(cut.faces.filter((f) => /^(slot|notch)/.test(f.name)).length === 5 && cut.faces.filter((f) => /^(slot|notch)/.test(f.name)).every((f) => f.loose));
+  const typed = partFaces(made(plate({ shape: [{ x: 0, y: 0 }, { x: 6, y: 0 }, { x: 6, y: 4 }, { x: 0, y: 4, r: 1 }] })));
+  assert.equal(typed.faces.length, 7);
+  assert.ok(typed.faces.filter((f) => !["near", "far"].includes(f.name)).every((f) => f.loose));
+  const bar = made({ kind: "member", name: "Bar", stock: "strap 1/8x1", from: [0, 0, 0], to: [10, 0, 0] }) as LinearPart;
+  const notched = partFaces({ ...bar, features: [{ kind: "notch", face: "-y", at: 2, length: 3, depth: 0.0625 }] });
+  assert.ok(notched.faces.every((f) => !!f.loose === f.name.startsWith("notch")), names(notched.faces).join("; "));
+});
+
+test("a side that bends 0.0024 in over 240 in is two faces, and the corner between them is where it was drawn", () => {
+  const plan = { ...outline("Plan", [[0, 0], [120, 0], [240, 0.0048], [240, 20], [0, 20]]), plane: "front" as const }, from: DrawnStep = { kind: "plate", name: "Plate", stock: "plate 1/4", sketch: "Plan" };
+  const s = partFaces(made(from, [plan, from]), plan);
+  assert.deepEqual([s.faces.length, s.edges.length, s.corners.length], [7, 15, 10]);
+  near(pick(s.corners, "near + l1 + l2").at, [120, 0, 0]);
+});
+
+test("a tube with a grommet hole: its rim and centre on the outside and on the inside of the wall", () => {
+  const p = made(tube()) as LinearPart, s = partFaces({ ...p, features: [{ kind: "grommet hole", d: 0.5, face: "+z", at: 3, across: 0.5 }] });
+  assert.deepEqual([s.faces.length, s.edges.length, s.corners.length], [11, 26, 16]);
+  near(pick(s.edges, "+z + hole 1").round!.centre, [3, 0, 0.5]);
+  near(pick(s.edges, "inside -z + hole 1").round!.centre, [3, 0, 0.5 - 0.0598]);
+  const wall = round(s, "hole 1");
+  near(wall.centre, [3, 0, 0.5 - 0.0299]);
+  assert.deepEqual([wall.kind, wall.r, wall.hollow, wall.loose], ["cylinder", 0.25, true, true]);
+});
+
+test("a member's edges go to the snapping as they are: the four corners of its top", () => {
+  const on = snapTargets({ plane: "top", at: [0, 0, 0.5] }, partFaces(made(tube())).edges);
+  assert.deepEqual(on.corners.map((c) => `${c.kind} ${c.at.join(" ")}`).sort(), ["corner 0 -0.5", "corner 0 0.5", "corner 10 -0.5", "corner 10 0.5"]);
+  assert.equal(on.edges.length, 4);
+});

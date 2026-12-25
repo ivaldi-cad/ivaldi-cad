@@ -5,9 +5,12 @@
 // looks at whoever looks at the sketch, and "Block > far"), or what the step does ("Drill > o1", "Ease > round"). Where one
 // such surface is left in pieces, each piece is told by what is beside it ("Block > near beside Block > l4"). An edge is
 // named by its two faces and a corner by all it joins. Nothing rests on a size, a place or the order the modeller gives.
-// What cannot be told that way is numbered and marked loose: it is there to pick, but nothing may follow it by its name.
-// A face that goes away takes its name with it. The last item of a sketch deleted and another drawn gets the same id again
-// (core nextId), and so the same name; a plate's holes, slots and typed corners are known by their number in its list.
+// What cannot be told that way for certain is marked loose: it is there to pick, but nothing may follow it by its name. So is
+// all that is known by its number in a list: a step with no name, a plate's holes, slots, notches and typed corners, a side
+// of an outline with no sketch. A face two steps could have made is loose too, unless an edge of it is where only one reaches.
+// A name stands for the surface, and the face is what is left of it: a cut that moves can leave the other end of a face under
+// the same name. So whatever follows a face also checks that its own point still lies on what is left, or says it lost it.
+// The last item of a sketch deleted and another drawn gets the same id again (core nextId), and so the same name.
 //
 // Only types come from the modeller, so plates and members (partFaces) can be read in a browser.
 import { cross, onSketch, placement, profileOf, requireFoldedGeometry, stock, toWorld, type DrawnSketch, type DrawnStep, type LinearPart, type Placement, type SheetPart, type Vec3 } from "@gerarden-cad/core";
@@ -15,7 +18,7 @@ import { loopArea, pointInPolygon, segPoints, sweep, type P2, type Seg } from "@
 import { pieces, sectionOf, type ModelEdge, type Solid } from "@gerarden-cad/geom";
 import type { Copies, Feature, PlaneSpec, Profile, Region, Replay } from "./features.ts";
 
-/** loose: numbered only because nothing tells it from others like it. A change can give its name to another, so never follow it. */
+/** loose: nothing says for certain that this name will stay with it. A change can give its name to another, so never follow it. */
 interface Named { name: string; loose?: true }
 /** Flat: a place on it (one of its own edge) and the way it looks, out of the material. Round: the middle of its axis, the axis, the radius there, and whether the material is outside it. */
 type Surface = { kind: "flat"; at: Vec3; normal: Vec3 } | { kind: "cylinder" | "cone" | "sphere" | "torus"; centre: Vec3; axis: Vec3; r: number; hollow: boolean } | { kind: "other" };
@@ -40,8 +43,8 @@ const turned = (v: Vec3, axis: Vec3, t: number): Vec3 => add(add(by(v, Math.cos(
 
 // ---- naming, the same for every kind of part
 
-/** order: which was made first. sure: false when nothing says what made it. */
-interface RawFace { label: string; order: number; sure: boolean; surface: Surface }
+/** order: which was made first. sure: false when nothing says what made it. loose: its label is only a guess or a number in a list. */
+interface RawFace { label: string; order: number; sure: boolean; loose?: boolean; surface: Surface }
 interface RawEdge { a: Vec3; b: Vec3; round?: ModelEdge["round"]; curve?: true; sides: [number, number] }
 
 /** Numbers places, one number to all within SAME of each other. */
@@ -71,66 +74,87 @@ const sameSurface = (a: Surface, b: Surface): boolean => {
   return a.kind === "cylinder" && b.kind === "cylinder" && a.hollow === b.hollow && Math.abs(a.r - b.r) <= SAME && Math.hypot(...cross(a.axis, add(a.centre, b.centre, -1))) <= SAME;
 };
 
-/** Names for things some of which share one: a shared one is told apart by what is beside it, the first made that no other of them has, else the first pair, else a number. */
-function tellApart(list: { base: string; sure: boolean; beside: string[] }[]): Named[] {
+const flag = (loose: boolean | undefined) => (loose ? { loose: true as const } : {});
+/** An id or a step's name as it goes into a longer name: in quotes if it holds, or is, a word or mark that names are made of. */
+const plain = (id: string) => (/^[\w.-]+$/.test(id) && !/^(near|far|start|finish|hole|round|bevel|bottom|right|top|left)$/.test(id) ? id : JSON.stringify(id));
+const plainStep = (name: string) => (/[>+#"]|\b(beside|and)\b/.test(name) ? JSON.stringify(name) : name);
+
+/**
+ * Names for things some of which share one: a shared one is told apart by what is beside it, the first made that no other of them
+ * has, else the first pair, else a number. One that is certain goes before one that is loose, which makes the name loose.
+ */
+function tellApart(list: { base: string; sure: boolean; loose?: boolean; beside: Named[] }[]): Named[] {
   const groups = new Map<string, number[]>();
-  list.forEach((x, i) => groups.set(x.base, [...(groups.get(x.base) ?? []), i]));
-  const out: Named[] = list.map((x) => ({ name: x.base }));
+  list.forEach((x, i) => { const g = groups.get(x.base); if (g) g.push(i); else groups.set(x.base, [i]); });
+  const out: Named[] = list.map((x) => ({ name: x.base, ...flag(x.loose) }));
   for (const [base, group] of groups) {
-    const only = (words: string[], i: number) => group.every((j) => j === i || !words.every((w) => list[j]!.beside.includes(w)));
     const unsure = !list[group[0]!]!.sure, untold: number[] = [];
     if (group.length === 1 && !unsure) continue;
+    const having = new Map<string, Set<number>>();
+    for (const i of group) for (const { name } of list[i]!.beside) { const has = having.get(name); if (has) has.add(i); else having.set(name, new Set([i])); }
+    const only = (words: Named[], i: number) => { const [a, b] = words.map((w) => having.get(w.name)!); return b ? ![...a!].some((j) => j !== i && b.has(j)) : a!.size === 1; };
     for (const i of group) {
-      const { beside } = list[i]!, one = beside.find((w) => only([w], i));
-      const two = one === undefined ? beside.flatMap((w, k) => beside.slice(k + 1).map((v) => [w, v])).find((pair) => only(pair, i)) : [one];
-      if (unsure || !two) untold.push(i); else out[i] = { name: `${base} beside ${two.join(" and ")}` };
+      const beside = [...list[i]!.beside].sort((x, y) => Number(!!x.loose) - Number(!!y.loose)), one = beside.find((w) => only([w], i));
+      let told = one && [one];
+      for (let k = 0; !told && !unsure && k < beside.length; k++) { const v = beside.slice(k + 1).find((x) => only([beside[k]!, x], i)); if (v) told = [beside[k]!, v]; }
+      if (unsure || !told) untold.push(i); else out[i] = { name: `${base} beside ${told.map((w) => w.name).join(" and ")}`, ...flag(list[i]!.loose || told.some((w) => w.loose)) };
     }
     untold.forEach((i, k) => { out[i] = { name: `${base} #${k + 1}`, loose: true }; });
   }
-  return out;
+  // Whatever was typed into a design, one name never stands for two without saying so.
+  const times = new Map<string, number>();
+  for (const { name } of out) times.set(name, (times.get(name) ?? 0) + 1);
+  return out.map((n) => (times.get(n.name)! > 1 ? { ...n, loose: true } : n));
 }
 
 /** From faces and edges as they come, in any pieces, to whole ones with names. */
 function named(raw: RawFace[], rawEdges: RawEdge[]): Skin {
   // One face to a surface: the modeller and an outline both leave some in halves.
   const whole = sets(raw.length), place = places();
-  for (const { sides: [i, j] } of rawEdges) if (sameSurface(raw[i]!.surface, raw[j]!.surface)) whole.join(i, j);
+  const ends = raw.map((): Vec3[] => []);
+  for (const { a, b, sides } of rawEdges) for (const i of sides) ends[i]!.push(a, b);
+  // Level where they meet is not enough: over 10 ft a bend too slight to see is a few thousandths. So the far ends of each are tried on the other.
+  const level = (i: number, j: number) => { const { surface: s } = raw[i]!; return s.kind !== "flat" || ends[j]!.every((p) => Math.abs(dot(s.normal, add(p, ends[i]![0]!, -1))) <= SAME); };
+  for (const { sides: [i, j] } of rawEdges) if (whole.top(i) !== whole.top(j) && sameSurface(raw[i]!.surface, raw[j]!.surface) && level(i, j) && level(j, i)) whole.join(i, j);
   const first = new Map<number, RawFace>();
-  raw.forEach((f, i) => { const t = whole.top(i), was = first.get(t); if (!was || f.order < was.order) first.set(t, { ...f, surface: was?.surface ?? f.surface }); });
-  let edges = rawEdges.map((e): RawEdge & { from: number; to: number } => ({ ...e, sides: e.sides.map(whole.top).sort((i, j) => first.get(i)!.order - first.get(j)!.order || i - j) as [number, number], from: place(e.a), to: place(e.b) }))
-    .filter((e) => e.sides[0] !== e.sides[1]);
+  raw.forEach((f, i) => { const t = whole.top(i), was = first.get(t); if (!was || (!f.loose === !was.loose ? f.order < was.order : !f.loose)) first.set(t, { ...f, surface: was?.surface ?? f.surface }); });
+  const live = new Set(rawEdges.map((e): RawEdge & { from: number; to: number } => ({ ...e, sides: e.sides.map(whole.top).sort((i, j) => first.get(i)!.order - first.get(j)!.order || i - j) as [number, number], from: place(e.a), to: place(e.b) }))
+    .filter((e) => e.sides[0] !== e.sides[1]));
   // One edge to a line or a circle: where only two pieces between the same two faces meet, there is no corner.
-  const at = new Map<number, typeof edges>();
-  for (const e of edges) for (const p of new Set([e.from, e.to])) at.set(p, [...(at.get(p) ?? []), e]);
+  type Edge = RawEdge & { from: number; to: number };
+  const at = new Map<number, Edge[]>();
+  for (const e of live) for (const p of new Set([e.from, e.to])) { const here = at.get(p); if (here) here.push(e); else at.set(p, [e]); }
   for (const [p, [e, f, more]] of at) {
     if (!e || !f || more || e.curve || f.curve || !e.round !== !f.round || e.sides.join() !== f.sides.join()) continue;
-    const back = (x: typeof e) => ({ ...x, a: x.b, b: x.a, from: x.to, to: x.from, ...(x.round ? { round: { centre: x.round.centre, axis: by(x.round.axis, -1) } } : {}) });
+    const back = (x: Edge) => ({ ...x, a: x.b, b: x.a, from: x.to, to: x.from, ...(x.round ? { round: { centre: x.round.centre, axis: by(x.round.axis, -1) } } : {}) });
     // Head to tail through p. Round ones both run anticlockwise about one axis, so the second is turned to the first's.
     const g = f.round && dot(e.round!.axis, f.round.axis) < 0 ? back(f) : f, [h, t] = e.to === p && g.from === p ? [e, g] : g.to === p && e.from === p ? [g, e] : e.to === p ? [e, back(g)] : [back(e), g];
+    // One line only if the place they meet at is on the line from end to end, and one circle only if both are of it.
+    const c = h.round && t.round, long = gap(h.a, t.b);
+    if (c ? gap(h.round!.centre, c.centre) > SAME || Math.abs(gap(h.a, c.centre) - gap(t.b, c.centre)) > SAME : long <= SAME || gap(h.a, h.b) + gap(h.b, t.b) - long > SAME || Math.hypot(...cross(add(h.b, h.a, -1), add(t.b, h.a, -1))) / long > SAME) continue;
     const one = { ...h, b: t.b, to: t.to };
-    edges = edges.filter((x) => x !== e && x !== f).concat(one);
+    live.delete(e); live.delete(f); live.add(one);
     for (const q of new Set([e.from, e.to, f.from, f.to])) at.set(q, at.get(q)!.filter((x) => x !== e && x !== f).concat(q === one.from || q === one.to ? one : []));
   }
 
+  const edges = [...live];
   const ids = [...first.keys()].sort((i, j) => first.get(i)!.order - first.get(j)!.order || i - j);
-  const beside = new Map(ids.map((i) => [i, new Set<number>()])), edgeAt = new Map<number, Vec3>();
+  const rank = new Map(ids.map((i, k) => [i, k])), beside = new Map(ids.map((i) => [i, new Set<number>()])), edgeAt = new Map<number, Vec3>();
   for (const { sides: [i, j], a } of edges) { beside.get(i)!.add(j); beside.get(j)!.add(i); for (const k of [i, j]) if (!edgeAt.has(k)) edgeAt.set(k, a); }
-  const inOrder = (list: Iterable<number>) => [...new Set(list)].sort((i, j) => ids.indexOf(i) - ids.indexOf(j));
+  const inOrder = (list: Iterable<number>) => [...new Set(list)].sort((i, j) => rank.get(i)! - rank.get(j)!);
   const spot = (i: number): Vec3 => { const { surface: s } = first.get(i)!; return edgeAt.get(i) ?? ("centre" in s ? s.centre : [0, 0, 0]); };
-  const told = tellApart(ids.map((i) => { const f = first.get(i)!; return { base: f.label, sure: f.sure, beside: inOrder(beside.get(i)!).map((j) => first.get(j)!.label) }; }));
+  const told = tellApart(ids.map((i) => { const f = first.get(i)!; return { base: f.label, sure: f.sure, loose: f.loose, beside: inOrder(beside.get(i)!).map((j) => { const { label: name, loose, sure } = first.get(j)!; return { name, ...flag(loose || !sure) }; }) }; }));
   const called = new Map(ids.map((i, k) => [i, told[k]!]));
   const faces = ids.map((i): PartFace => { const { surface: s } = first.get(i)!; return { ...called.get(i)!, ...(s.kind === "flat" ? { ...s, at: spot(i) } : s) }; });
 
   /** An edge or a corner is no surer than the faces it is named by. */
-  const join = (list: number[]) => ({ base: list.map((i) => called.get(i)!.name).join(" + "), loose: list.some((i) => called.get(i)!.loose) });
-  const nameAll = (list: { sides: number[]; beside: number[] }[]): Named[] => {
-    const bases = list.map((x) => join(x.sides));
-    return tellApart(list.map((x, k) => ({ base: bases[k]!.base, sure: true, beside: x.beside.map((i) => called.get(i)!.name) })))
-      .map((n, k) => (bases[k]!.loose || list[k]!.beside.some((i) => n.name.includes(" beside ") && called.get(i)!.loose) ? { ...n, loose: true } : n));
-  };
+  const nameAll = (list: { sides: number[]; beside: number[] }[]): Named[] => tellApart(list.map((x) => {
+    const by = x.sides.map((i) => called.get(i)!);
+    return { base: by.map((n) => n.name).join(" + "), sure: true, loose: by.some((n) => n.loose), beside: x.beside.map((i) => called.get(i)!) };
+  }));
   const round = (e: (typeof edges)[number]) => e.round && e.from === e.to; // a whole circle ends nowhere
   const meet = new Map<number, { at: Vec3; faces: number[] }>();
-  for (const e of edges) if (!round(e)) for (const [p, v] of [[e.from, e.a], [e.to, e.b]] as const) meet.set(p, { at: v, faces: inOrder([...(meet.get(p)?.faces ?? []), ...e.sides]) });
+  for (const e of edges) if (!round(e)) for (const [p, v] of [[e.from, e.a], [e.to, e.b]] as const) meet.set(p, { at: v, faces: inOrder([...(meet.get(p)?.faces ?? []), ...e.sides]) }); // a corner joins only a few
   const names = nameAll(edges.map((e) => ({ sides: e.sides, beside: inOrder([e.from, e.to].flatMap((p) => meet.get(p)?.faces ?? [])).filter((i) => !e.sides.includes(i)) })));
   const list = edges.map(({ a, b, round: r, curve, sides }, k) => ({ curve, e: { ...names[k]!, a, b, ...(r ? { round: r } : {}), faces: sides.map((i) => called.get(i)!.name) as [string, string] } }));
   const corners = [...meet.values()], cornerNames = nameAll(corners.map((c) => ({ sides: c.faces, beside: [] })));
@@ -142,7 +166,8 @@ function named(raw: RawFace[], rawEdges: RawEdge[]): Skin {
 
 // ---- outlines: lines and arcs with a word for each
 
-interface Side { seg: Seg; id: string }
+/** loose: known only by its number in a list. */
+interface Side { seg: Seg; id: string; loose?: true }
 const line = (a: P2, b: P2): Seg => ({ kind: "line", a, b });
 /** A circle as two halves, which named() makes one again. */
 const circle = (x: number, y: number, r: number, id: string): Side[] => [[1, -1], [-1, 1]].map(([s, e]) => ({ id, seg: { kind: "arc", a: [x + s! * r, y], b: [x + e! * r, y], c: [x, y], ccw: true } }));
@@ -158,11 +183,11 @@ function box(x0: number, y0: number, x1: number, y1: number, r = 0): Side[] {
   });
 }
 /** Lines are numbered round the loop. An arc is a "round", known by the sides it joins, so rounding one corner renumbers nothing. */
-const loopSides = (loop: readonly Seg[]): Side[] => { let n = 0; return loop.map((seg) => ({ seg, id: seg.kind === "line" ? `side ${++n}` : "round" })); };
+const loopSides = (loop: readonly Seg[]): Side[] => { let n = 0; return loop.map((seg) => ({ seg, id: seg.kind === "line" ? `side ${++n}` : "round", loose: true })); };
 /** Run so that the material is on its left. */
 function facing(loop: Side[], hole: boolean): Side[] {
   if (loopArea(loop.map((s) => s.seg)) > 0 !== hole) return loop;
-  return [...loop].reverse().map(({ seg: s, id }) => ({ id, seg: s.kind === "line" ? line(s.b, s.a) : { ...s, a: s.b, b: s.a, ccw: !s.ccw } }));
+  return [...loop].reverse().map(({ seg: s, ...rest }) => ({ ...rest, seg: s.kind === "line" ? line(s.b, s.a) : { ...s, a: s.b, b: s.a, ccw: !s.ccw } }));
 }
 const off2 = (s: Seg, q: P2): number => {
   if (s.kind === "arc") return (Math.hypot(q[0] - s.c[0], q[1] - s.c[1]) - Math.hypot(s.a[0] - s.c[0], s.a[1] - s.c[1])) * (s.ccw ? 1 : -1);
@@ -189,37 +214,51 @@ function middle2(s: Seg): P2 {
   const t = sweep(s) / 2, x = s.a[0] - s.c[0], y = s.a[1] - s.c[1];
   return [s.c[0] + x * Math.cos(t) - y * Math.sin(t), s.c[1] + x * Math.sin(t) + y * Math.cos(t)];
 }
-/** What a sketch calls the line, arc or circle that runs through a place in the room. Edges of an outline meet only at their ends, so it is the nearest to a side's middle. */
-function itemAt(sk: DrawnSketch): (p: Vec3) => string {
-  const at = (id: string): P2 => sk.points[id]!;
-  const items = Object.entries(sk.items).filter(([, it]) => !it.construction).map(([id, it]) => ({ id, segs: "line" in it ? [line(at(it.line[0]), at(it.line[1]))]
+type Called = (middle: Vec3, centre?: Vec3) => string | undefined;
+/**
+ * What a sketch calls the line, arc or circle that runs through a place in the room: a side's middle, and its centre if it is round.
+ * Edges of an outline meet only at their ends. Looked up by centre or by middle; a side that is only part of its line is looked for.
+ */
+function itemAt(sk: DrawnSketch): Called {
+  const at = (id: string): P2 => sk.points[id]!, place = places(), flat = (p: P2) => place([p[0], p[1], 0]);
+  const items = Object.entries(sk.items).filter(([, it]) => !it.construction).map(([id, it]) => ({ id: plain(id), segs: "line" in it ? [line(at(it.line[0]), at(it.line[1]))]
     : "arc" in it ? [{ kind: "arc" as const, c: at(it.arc[0]), a: at(it.arc[1]), b: at(it.arc[2]), ccw: true }] : circle(...at(it.circle) as [number, number], it.d / 2, id).map((s) => s.seg) })); // CAD: a radius is half a diameter
-  return (p) => { const q = onSketch(sk, p).at, far = (it: (typeof items)[number]) => Math.min(...it.segs.map((s) => far2(s, q))); return items.reduce((best, it) => (far(it) < far(best) ? it : best)).id; };
+  const known = new Map<number, typeof items>();
+  for (const it of items) { const [s] = it.segs, k = flat(it.segs.length > 1 && s!.kind === "arc" ? s!.c : middle2(s!)), here = known.get(k); if (here) here.push(it); else known.set(k, [it]); }
+  return (p, c) => {
+    const q = onSketch(sk, p).at, far = (it: (typeof items)[number]) => Math.min(...it.segs.map((s) => far2(s, q)));
+    const by = [c && onSketch(sk, c).at, q].flatMap((v) => (v && known.get(flat(v))) ?? []).find((it) => far(it) <= SAME);
+    const best = by ?? items.reduce((x, it) => (far(it) < far(x) ? it : x));
+    return far(best) <= LOOSE ? best.id : undefined;
+  };
 }
 
 // ---- solids: the surfaces each step makes, and the modeller's faces found among them
 
-/** One surface a step makes. off: how far out from it a place is; out: the way out of the steel there; on: whether the step made the surface there. */
-interface Made { label: string; order: number; off(p: Vec3): number; out(p: Vec3): Vec3; on(p: Vec3): boolean }
+/** Which plane or which line it turns about, to look it up by: its way out or the way it runs, and a place on it. */
+interface Key { way: Vec3; at: Vec3; flat: boolean }
+/** One surface a step makes. key: none when it is neither flat nor straight and round. off: how far out from it a place is; out: the way out of the steel there; on: whether the step made the surface there. */
+interface Made { label: string; loose?: boolean; order: number; key?: Key; off(p: Vec3): number; out(p: Vec3): Vec3; on(p: Vec3): boolean }
 type Bare = Omit<Made, "order">;
 
 const loopOf = (p: Profile): Side[] => "rect" in p ? box(...p.rect) : "circle" in p ? circle(p.circle.x, p.circle.y, p.circle.r, "round")
   : "slot" in p ? box(p.slot.x - p.slot.w / 2, p.slot.y - p.slot.h / 2, p.slot.x + p.slot.w / 2, p.slot.y + p.slot.h / 2, p.slot.r) // CAD: half its size each way
     : loopSides("loop" in p ? p.loop : p.polygon.map((a, i) => line(a, p.polygon[(i + 1) % p.polygon.length]!)));
-const loopsOf = (r: Region): Side[][] => [facing(loopOf(r.outer), false), ...(r.holes ?? []).map((h, i) => facing(loopOf(h).map((s) => ({ ...s, id: `hole ${i + 1} ${s.id}` })), true))];
+const loopsOf = (r: Region): Side[][] => [facing(loopOf(r.outer), false), ...(r.holes ?? []).map((h, i) => facing(loopOf(h).map((s) => ({ ...s, id: `hole ${i + 1} ${s.id}`, loose: true as const })), true))];
 
-/** An outline pushed or turned. flat: a place in the outline's own plane, and how far along the push it is; lift: a direction there, back in the room. */
-interface Path { flat(p: Vec3): [P2, number]; lift(v: P2, p: Vec3): Vec3; long: number }
-function sidesOf(path: Path, loops: Side[][], word: (s: Side) => string): Bare[] {
+/** An outline pushed or turned. flat: a place in the outline's own plane, and how far along the push it is, from least to most; lift: a direction there, back in the room; key: what a side of it lies on. */
+interface Path { flat(p: Vec3): [P2, number]; lift(v: P2, p: Vec3): Vec3; span: P2; key(s: Seg): Key | undefined }
+function sidesOf(path: Path, loops: Side[][], word: (s: Side) => { label: string; loose?: boolean }): Bare[] {
   return loops.flat().map((s) => ({
-    label: word(s), off: (p) => off2(s.seg, path.flat(p)[0]), out: (p) => path.lift(out2(s.seg, path.flat(p)[0]), p),
-    on: (p) => { const [q, w] = path.flat(p); return far2(s.seg, q) <= LOOSE && w >= -LOOSE && w <= path.long + LOOSE; },
+    ...word(s), key: path.key(s.seg), off: (p) => off2(s.seg, path.flat(p)[0]), out: (p) => path.lift(out2(s.seg, path.flat(p)[0]), p),
+    on: (p) => { const [q, w] = path.flat(p); return far2(s.seg, q) <= LOOSE && w >= path.span[0] - LOOSE && w <= path.span[1] + LOOSE; },
   }));
 }
-/** The flat end of a push or a turn. */
-function cap(label: string, at: Vec3, normal: Vec3, path: Path, loops: Side[][]): Bare {
+/** The flat end of a push or a turn. toward: the side of the axis a turn's end is on. */
+function cap(label: string, at: Vec3, normal: Vec3, path: Path, loops: Side[][], toward?: Vec3): Bare {
   const rings = loops.map((l) => l.flatMap((s) => segPoints(s.seg)));
-  return { label, off: (p) => dot(normal, add(p, at, -1)), out: () => normal, on: (p) => {
+  return { label, key: { way: normal, at, flat: true }, off: (p) => dot(normal, add(p, at, -1)), out: () => normal, on: (p) => {
+    if (toward && dot(toward, add(p, at, -1)) < -LOOSE) return false;
     const [q] = path.flat(p);
     return loops.some((l) => l.some((s) => far2(s.seg, q) <= LOOSE)) || rings.every((r, i) => pointInPolygon(r, q[0], q[1]) === (i === 0));
   } };
@@ -231,17 +270,19 @@ function frame(p: PlaneSpec): { o: Vec3; X: Vec3; Y: Vec3; N: Vec3 } {
 }
 function pushed(plane: PlaneSpec, long: number): Path {
   const { o, X, Y, N } = frame(plane);
-  return { long, flat: (p) => { const d = add(p, o, -1); return [[dot(d, X), dot(d, Y)], dot(d, N)]; }, lift: (v) => add(by(X, v[0]), Y, v[1]) };
+  const lift = (v: P2) => add(by(X, v[0]), Y, v[1]), room = (p: P2) => add(o, lift(p));
+  return { span: [Math.min(0, long), Math.max(0, long)], lift, flat: (p) => { const d = add(p, o, -1); return [[dot(d, X), dot(d, Y)], dot(d, N)]; },
+    key: (s) => (s.kind === "line" ? { way: lift(out2(s, s.a)), at: room(s.a), flat: true } : { way: N, at: room(s.c), flat: false }) };
 }
 
 /**
  * Turned about an axis: the outline's own plane is how far along the axis, then how far out from it.
- * shortcut: it does not say how far round a place is, so two part turns as wide about one axis and apart read as pieces of the first, measure the turn when that is drawn.
+ * shortcut: it does not say how far round a place is, so two part turns as wide about one axis are both loose, measure the turn when that is drawn.
  */
 function turning(at: Vec3, axis: Vec3): Path {
   const out = (p: Vec3) => { const d = add(p, at, -1); return add(d, axis, -dot(d, axis)); };
   return {
-    long: 0, lift: (v, p) => { const r = out(p); return add(by(axis, v[0]), r, v[1] / (Math.hypot(...r) || 1)); },
+    span: [0, 0], key: (s) => (s.kind === "line" ? { way: axis, at: add(at, axis, s.a[0]), flat: Math.abs(s.a[0] - s.b[0]) <= SAME } : undefined), lift: (v, p) => { const r = out(p); return add(by(axis, v[0]), r, v[1] / (Math.hypot(...r) || 1)); },
     flat: (p) => [[dot(add(p, at, -1), axis), Math.hypot(...out(p))], 0],
   };
 }
@@ -258,12 +299,13 @@ function drilled(h: Hole, word: string): Bare[] {
     ...(h.bore ? [{ id: `${word} shoulder`, seg: line([from, r], [from, w]) }, { id: `${word} counterbore`, seg: line([from, w], [0, w]) }] : []),
     ...(h.sink ? [{ id: `${word} countersink`, seg: line([from, r], [0, w]) }] : []),
   ];
-  return sidesOf(turning(add(add(o, X, h.x), Y, h.y), by(N, -1)), [sides], (s) => s.id);
+  return sidesOf(turning(add(add(o, X, h.x), Y, h.y), by(N, -1)), [sides], (s) => ({ label: s.id }));
 }
 
 /** The same surface moved: back takes a place to where it was, turn a direction to where it is. */
 const movedTo = (m: Bare, more: string, back: (p: Vec3) => Vec3, turn: (v: Vec3) => Vec3): Bare =>
-  ({ label: m.label + more, off: (p) => m.off(back(p)), out: (p) => turn(m.out(back(p))), on: (p) => m.on(back(p)) });
+  // Back is a turn and a shift, so a place goes forward by the turn from where the room's own zero comes back to.
+  ({ label: m.label + more, loose: m.loose, key: m.key && { ...m.key, way: turn(m.key.way), at: turn(add(m.key.at, back([0, 0, 0]), -1)) }, off: (p) => m.off(back(p)), out: (p) => turn(m.out(back(p))), on: (p) => m.on(back(p)) });
 function copied(made: Bare[], c: Copies | undefined, mirror: { origin: Vec3; normal: Vec3 } | undefined): Bare[] {
   let all = made;
   if (c) all = Array.from({ length: "row" in c ? c.row.n : c.circle.n }, (_, i) => {
@@ -278,56 +320,76 @@ function copied(made: Bare[], c: Copies | undefined, mirror: { origin: Vec3; nor
 }
 
 /** The skin of what one step pushes, turns or drills, before it is joined or cut. id: what a sketch calls the line through a place. */
-function madeBy(f: Feature, id: ((p: Vec3) => string) | undefined): Bare[] {
+function madeBy(f: Feature, id: Called | undefined): Bare[] {
+  const word = (s: Side, room: (p: P2) => Vec3) => { const hit = id?.(room(middle2(s.seg)), s.seg.kind === "arc" ? room(s.seg.c) : undefined); return hit === undefined ? { label: s.id, loose: s.loose } : { label: hit }; };
   if (f.op === "extrude") {
     const { o, X, Y, N } = frame(f.plane), loops = loopsOf(f.region), path = pushed(f.plane, f.depth);
-    const word = (s: Side) => { const m = middle2(s.seg); return id ? id(add(add(o, X, m[0]), Y, m[1])) : s.id; };
-    return copied([cap("near", add(o, N, f.depth), N, path, loops), cap("far", o, by(N, -1), path, loops), ...sidesOf(path, loops, word)], f.copies, f.mirror);
+    // A push below 0 goes the other way from the plane: near is still the end that looks along the plane's normal.
+    return copied([cap("near", add(o, N, path.span[1]), N, path, loops), cap("far", add(o, N, path.span[0]), by(N, -1), path, loops), ...sidesOf(path, loops, (s) => word(s, (p) => add(add(o, X, p[0]), Y, p[1])))], f.copies, f.mirror);
   }
   if (f.op === "revolve") {
     const { o, X, Y } = frame(f.plane), [dx, dy] = f.axis.dir, l = Math.hypot(dx, dy), D: P2 = [dx / l, dy / l], A = f.axis.origin;
     const room = (p: P2) => add(add(o, X, p[0]), Y, p[1]), flat = loopsOf(f.region);
     const out = (p: P2) => (p[1] - A[1]) * D[0] - (p[0] - A[0]) * D[1], way = flat[0]!.reduce((far, { seg }) => { const at = out(middle2(seg)); return Math.abs(at) > Math.abs(far) ? at : far; }, 0) < 0 ? -1 : 1;
     const put = (p: P2): P2 => [(p[0] - A[0]) * D[0] + (p[1] - A[1]) * D[1], way * out(p)];
-    const loops = flat.map((loop, i) => facing(loop.map(({ seg: s, id: word }) => ({ id: id ? id(room(middle2(s))) : word, seg: s.kind === "line" ? line(put(s.a), put(s.b)) : { ...s, a: put(s.a), b: put(s.b), c: put(s.c), ccw: s.ccw === (way > 0) } })), i > 0));
+    const loops = flat.map((loop, i) => facing(loop.map((side) => ({ side, s: side.seg })).map(({ side, s }) => ({ id: word(side, room).label, ...flag(word(side, room).loose), seg: s.kind === "line" ? line(put(s.a), put(s.b)) : { ...s, a: put(s.a), b: put(s.b), c: put(s.c), ccw: s.ccw === (way > 0) } })), i > 0));
     const axis = add(by(X, D[0]), Y, D[1]), start = by(add(by(X, -D[1]), Y, D[0]), way), at = room(A), t = (f.angle ?? 360) * Math.PI / 180, path = turning(at, axis); // CAD: degrees
-    const ends = TURN - t > 1e-9 ? [cap("start", at, cross(start, axis), path, loops), cap("finish", at, turned(cross(axis, start), axis, t), path, loops)] : []; // CAD: a whole turn, but for rounding
-    return copied([...ends, ...sidesOf(path, loops, (s) => s.id)], f.copies, f.mirror);
+    const back = by(cross(start, axis), Math.sign(t)), end = turned(start, axis, t); // out of the steel at the start, whichever way it turns
+    const ends = TURN - Math.abs(t) > 1e-9 ? [cap("start", at, back, path, loops, start), cap("finish", at, turned(by(back, -1), axis, t), path, loops, end)] : []; // CAD: a whole turn, but for rounding
+    return copied([...ends, ...sidesOf(path, loops, (s) => ({ label: s.id, loose: s.loose }))], f.copies, f.mirror);
   }
   if (f.op === "hole") return copied(drilled(f, "hole"), f.copies, f.mirror);
   if (f.op !== "drill") return [];
   return f.circles.flatMap(({ id: word, ...c }) => {
-    const hole = (more: string, at: { x: number; y: number }) => drilled({ plane: f.plane, depth: f.depth, d: c.d, ...at }, word).map((m) => ({ ...m, label: m.label + more }));
+    const hole = (more: string, at: { x: number; y: number }) => drilled({ plane: f.plane, depth: f.depth, d: c.d, ...at }, plain(word)).map((m) => ({ ...m, label: m.label + more }));
     return [...copied(hole("", c), f.copies, undefined), ...(f.mirror ? hole(" mirror", { ...c, [f.mirror.axis]: 2 * f.mirror.at - c[f.mirror.axis] }) : [])]; // CAD: as far on the other side
   });
 }
 
 /** A solid as the modeller left it (brep replay or replayDrawn), with what its Combines used up. */
 export type BuiltSolid = Replay & { consumed?: { name: string; steps: Replay["steps"] }[] };
-type Dress = { label: string; order: number; takes(s: Surface): boolean };
+/** takes: whether a step that dresses edges could have made a face of that shape; fits: whether two of its own part's faces meet as that needs. */
+type Dress = { label: string; loose: boolean; order: number; takes(s: Surface): boolean; fits(s: Surface, places: Vec3[]): boolean };
+
+/** Two of these surfaces that a round of radius r or a bevel of size d lies between, at one of the places given. */
+function between(own: Made[], s: Surface, size: number, places: Vec3[]): boolean {
+  if (s.kind === "cylinder") {
+    const need = s.hollow ? size : -size; // the round's middle is that far in from both faces, or out from them
+    return places.some((p) => { const c = add(s.centre, s.axis, dot(s.axis, add(p, s.centre, -1))); return own.filter((m) => Math.abs(m.off(c) - need) <= SAME && m.on(add(c, m.out(c), -need))).length > 1; });
+  }
+  if (s.kind !== "flat") return true; // shortcut: a round or a bevel along a curve is not tried, so two steps that could have made it leave it loose
+  return places.some((p) => {
+    // Set back as far on both faces, a bevel looks half way between them, and how far it is under the two adds up to the same all over it.
+    const close = own.filter((m) => Math.abs(m.off(p)) < size + SAME && dot(m.out(p), s.normal) > 0 && m.on(add(p, m.out(p), -m.off(p)))).map((m) => ({ n: m.out(p), off: m.off(p) }));
+    return close.some((a, i) => close.slice(i + 1).some((b) => gap(unit(add(a.n, b.n)), s.normal) <= SAME && Math.abs(Math.abs(a.off + b.off) - size * Math.hypot(...cross(a.n, b.n))) <= SAME));
+  });
+}
 
 /** Every surface the steps make, first made first, and the steps that dress edges, whose faces have no outline of their own. */
-function surfacesOf(part: BuiltSolid, drawn: readonly DrawnStep[]): { made: Made[]; dress: Dress[] } {
+function surfacesOf(part: BuiltSolid, drawn: readonly DrawnStep[]): { made: Made[]; dress: Dress[]; unknown: boolean } {
   const made: Made[] = [], dress: Dress[] = [], used = new Map((part.consumed ?? []).map((c) => [c.name, c.steps]));
   const sketchOf = (step: string) => { const s = drawn.find((d) => d.name === step); return s && "sketch" in s ? drawn.find((d): d is DrawnSketch => d.kind === "sketch" && d.name === s.sketch) : undefined; };
-  let order = 0;
+  let order = 0, unknown = false;
   const turnedIn = (m: Bare, cut: boolean): Bare => (cut ? { ...m, off: (p) => -m.off(p), out: (p) => by(m.out(p), -1) } : m);
-  const walk = (steps: Replay["steps"], cut: boolean) => steps.forEach(({ feature: f, status }, i) => {
+  const walk = (steps: Replay["steps"], cut: boolean) => { const from = made.length, dressed = dress.length; steps.forEach(({ feature: f, status }, i) => {
     if (status !== "ok") return;
-    const step = "sourceName" in f ? String(f.sourceName) : `Step ${i + 1}`, own = made.length;
+    const loose = !("sourceName" in f), step = "sourceName" in f ? plainStep(String(f.sourceName)) : `Step ${i + 1}`, own = made.length;
+    // A step dresses only its own part as it was then. An edge an earlier one had dressed has no surface here to try, so then it may always fit.
+    const fits = (size: number) => { const sides = made.slice(from, own), any = unknown || dress.length > dressed; return (s: Surface, places: Vec3[]) => any || between(sides, s, size, places); };
     if (f.op === "combine") return walk(used.get(f.tool) ?? [], cut !== (f.mode === "cut"));
-    if (f.op === "fillet") dress.push({ label: `${step} > round`, order: order++, takes: (s) => s.kind !== "flat" && s.kind !== "other" && (s.kind !== "cylinder" || Math.abs(s.r - f.r) <= SAME) });
-    else if (f.op === "chamfer") dress.push({ label: `${step} > bevel`, order: order++, takes: (s) => s.kind === "flat" || s.kind === "cone" });
+    if (f.op === "fillet") dress.push({ label: `${step} > round`, loose, order: order++, fits: fits(f.r), takes: (s) => s.kind !== "flat" && s.kind !== "other" && (s.kind !== "cylinder" || Math.abs(s.r - f.r) <= SAME) });
+    else if (f.op === "chamfer") dress.push({ label: `${step} > bevel`, loose, order: order++, fits: fits(f.d), takes: (s) => s.kind === "flat" || s.kind === "cone" });
     else if (f.op === "shell") {
       // The inside of a wall is its outside moved in by the thickness, looking the other way.
-      for (const m of made.slice(0, own)) made.push({ label: `${step} > inside ${m.label}`, order: order++, off: (p) => -m.off(p) - f.thickness, out: (p) => by(m.out(p), -1), on: (p) => m.on(add(p, m.out(p), f.thickness)) });
+      for (const m of made.slice(0, own)) made.push({ label: `${step} > inside ${m.label}`, loose: loose || m.loose, order: order++, key: m.key && (m.key.flat ? { ...m.key, at: add(m.key.at, m.out(m.key.at), -f.thickness) } : m.key), off: (p) => -m.off(p) - f.thickness, out: (p) => by(m.out(p), -1), on: (p) => m.on(add(p, m.out(p), f.thickness)) });
     } else {
       const sk = f.op === "drill" ? undefined : sketchOf(step), takes = f.op === "hole" || f.op === "drill" || ("mode" in f && f.mode === "cut");
-      for (const m of madeBy(f, sk && itemAt(sk))) made.push({ ...turnedIn(m, cut !== takes), label: `${step} > ${m.label}`, order: order++ });
+      for (const m of madeBy(f, sk && itemAt(sk))) made.push({ ...turnedIn(m, cut !== takes), label: `${step} > ${m.label}`, loose: loose || m.loose, order: order++ });
+      if (made.length === own) unknown = true; // a loft or a sweep
     }
-  });
+  }); };
   walk(part.steps, false);
-  return { made, dress };
+  return { made, dress, unknown };
 }
 
 const tuple = (p: { X(): number; Y(): number; Z(): number; delete(): void }): Vec3 => { const v: Vec3 = [p.X(), p.Y(), p.Z()]; p.delete(); return v; };
@@ -335,6 +397,14 @@ const tuple = (p: { X(): number; Y(): number; Z(): number; delete(): void }): Ve
 function ring(at: (turn: number) => Vec3): { centre: Vec3; axis: Vec3; r: number } {
   const [a, b, c] = [0, TURN / 3, 2 * TURN / 3].map(at) as [Vec3, Vec3, Vec3], centre = by(add(add(a, b), c), 1 / 3); // CAD: three places
   return { centre, axis: unit(cross(add(b, a, -1), add(c, a, -1))), r: gap(a, centre) };
+}
+
+/** The surfaces that lie on the plane or turn about the line of a face, by key; all of them for a face with no key. */
+function lookup(made: Made[]): (k: Key | undefined) => Made[] {
+  const ways = places(), spots = places(), known = new Map<string, Made[]>(), odd = made.filter((m) => !m.key);
+  const key = ({ way, at, flat }: Key, k: number) => { const t = dot(way, at); return `${flat} ${ways(by(way, k))} ${spots(flat ? by(way, t) : add(at, way, -t))}`; };
+  for (const m of made) if (m.key) for (const k of [1, -1]) { const at = key(m.key, k), here = known.get(at); if (here) here.push(m); else known.set(at, [m]); } // a line runs both ways
+  return (k) => (k ? [...(known.get(key(k, 1)) ?? []), ...odd] : made);
 }
 
 const ROUND = { CYLINDRE: "cylinder", CONE: "cone", SPHERE: "sphere", TORUS: "torus" } as const;
@@ -346,7 +416,7 @@ const ROUND = { CYLINDRE: "cylinder", CONE: "cone", SPHERE: "sphere", TORUS: "to
  */
 export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Skin {
   if (!part.body) return { faces: [], edges: [], curves: [], corners: [] };
-  const { made, dress } = surfacesOf(part, drawn), solid = part.body.faces;
+  const { made, dress, unknown } = surfacesOf(part, drawn), on = lookup(made), solid = part.body.faces;
   type Kept = Omit<RawEdge, "sides"> & { middle: Vec3; shape: { isSame(o: never): boolean }; sides: Set<number> };
   const byHash = new Map<number, Kept[]>(), edges: Kept[] = [];
   const ofFace = solid.map((face, i) => face.edges.map((shape) => {
@@ -372,9 +442,18 @@ export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Ski
       const { centre, axis, r } = ring((t) => tuple(s.Value(uMin + t, (vMin + vMax) / 2))); // CAD: the middle
       surface = { kind: ROUND[type as keyof typeof ROUND], centre, axis, r, hollow: dot(n, add(p, centre, -1)) < 0 };
     }
-    const from = made.find((m) => spots.every((q) => Math.abs(m.off(q)) <= SAME) && dot(m.out(p), n) > 0 && ofFace[i]!.some((e) => m.on(e.middle)))
-      ?? dress.find((d) => d.takes(surface));
-    return from ? { label: from.label, order: from.order, sure: true, surface } : { label: "face", order: Infinity, sure: false, surface };
+    const mids = ofFace[i]!.map((e) => e.middle), hits = new Map<string, Made[]>(); // both halves of a circle are one
+    for (const m of on(surface.kind === "flat" ? { way: n, at: p, flat: true } : surface.kind === "cylinder" || surface.kind === "cone" ? { way: surface.axis, at: surface.centre, flat: false } : undefined))
+      if (spots.every((q) => Math.abs(m.off(q)) <= SAME) && dot(m.out(p), n) > 0 && mids.some((q) => m.on(q))) hits.set(m.label, [...(hits.get(m.label) ?? []), m]);
+    const could = [...hits.values()];
+    if (could.length) {
+      // Where an edge runs that only one of them reaches, that one made the face. Else any could have.
+      const alone = could.length === 1 ? 0 : Math.min(...mids.map((q) => could.flatMap((ms, k) => (ms.some((m) => m.on(q)) ? [k] : []))).filter((l) => l.length === 1).map(([k]) => k!));
+      const { label, order, loose } = could[Number.isFinite(alone) ? alone : 0]![0]!;
+      return { label, order, sure: true, loose: loose || !Number.isFinite(alone), surface };
+    }
+    const might = dress.filter((d) => d.takes(surface)), fit = might.length > 1 ? might.filter((d) => d.fits(surface, [p, ...mids])) : might, from = fit[0] ?? might[0];
+    return from ? { label: from.label, order: from.order, sure: true, loose: from.loose || unknown || fit.length !== 1, surface } : { label: "face", order: Infinity, sure: false, surface };
   });
   // The modeller's own seam down a round face has that one face on both sides, and is no edge.
   return named(raw, edges.filter((e) => e.sides.size === 2).map(({ shape: _, middle: __, sides, ...e }) => ({ ...e, sides: [...sides] as [number, number] })));
@@ -386,11 +465,11 @@ export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Ski
 function slab(loops: Side[][], t: number, place: Placement): Skin {
   const at = (p: P2, z: number) => toWorld(place, [p[0], p[1], z]), Z = cross(place.x, place.y), way = (v: P2) => add(by(place.x, v[0]), place.y, v[1]);
   const faces: RawFace[] = [], edges: RawEdge[] = [];
-  const face = (label: string, surface: Surface) => faces.push({ label, order: faces.length, sure: true, surface }) - 1;
+  const face = (label: string, surface: Surface, loose?: boolean) => faces.push({ label, order: faces.length, sure: true, loose, surface }) - 1;
   const near = face("near", { kind: "flat", at: at([0, 0], t), normal: Z }), far = face("far", { kind: "flat", at: at([0, 0], 0), normal: by(Z, -1) });
   for (const loop of loops) {
-    const sides = loop.map(({ seg: s, id }) => face(id, s.kind === "line" ? { kind: "flat", at: at(s.a, 0), normal: way(out2(s, s.a)) }
-      : { kind: "cylinder", centre: at(s.c, t / 2), axis: Z, r: Math.hypot(s.a[0] - s.c[0], s.a[1] - s.c[1]), hollow: !s.ccw })); // CAD: the middle of the thickness
+    const sides = loop.map(({ seg: s, id, loose }) => face(id, s.kind === "line" ? { kind: "flat", at: at(s.a, 0), normal: way(out2(s, s.a)) }
+      : { kind: "cylinder", centre: at(s.c, t / 2), axis: Z, r: Math.hypot(s.a[0] - s.c[0], s.a[1] - s.c[1]), hollow: !s.ccw }, loose)); // CAD: the middle of the thickness
     loop.forEach(({ seg: s }, i) => {
       for (const [z, cap] of [[t, near], [0, far]] as const) edges.push({ a: at(s.a, z), b: at(s.b, z), sides: [cap, sides[i]!], ...(s.kind === "arc" ? { round: { centre: at(s.c, z), axis: s.ccw ? Z : by(Z, -1) } } : {}) });
       edges.push({ a: at(s.a, 0), b: at(s.a, t), sides: [sides.at(i - 1)!, sides[i]!] });
@@ -404,16 +483,17 @@ function bitten(outer: Side[], n: SheetPart["notches"][number], id: string): Sid
   const c: P2 = [n.x, n.y], i = outer.findIndex(({ seg }) => seg.kind === "line" && far2(seg, c) <= SAME), hit = outer[i];
   if (!hit) return outer;
   const { a, b } = hit.seg, [x, y] = out2(hit.seg, a), p: P2 = [c[0] + y * n.r, c[1] - x * n.r], q: P2 = [c[0] - y * n.r, c[1] + x * n.r]; // the side runs a quarter turn on from the way out
-  const parts: Side[] = [{ id: hit.id, seg: line(a, p) }, { id, seg: { kind: "arc", a: p, b: q, c, ccw: false } }, { id: hit.id, seg: line(q, b) }];
+  const parts: Side[] = [{ ...hit, seg: line(a, p) }, { id, loose: true, seg: { kind: "arc", a: p, b: q, c, ccw: false } }, { ...hit, seg: line(q, b) }];
   return [...outer.slice(0, i), ...parts.filter(({ seg: s }) => Math.hypot(s.a[0] - s.b[0], s.a[1] - s.b[1]) > SAME), ...outer.slice(i + 1)];
 }
 
-function plateLoops(p: SheetPart, id: ((p: Vec3) => string) | undefined): Side[][] {
-  const o = p.formed?.outline ?? p.outline, word = (s: Side): Side => { const m = middle2(s.seg); return id ? { ...s, id: id(toWorld(p.place, [m[0], m[1], 0])) } : s; };
+function plateLoops(p: SheetPart, id: Called | undefined): Side[][] {
+  const o = p.formed?.outline ?? p.outline, room = (q: P2) => toWorld(p.place, [q[0], q[1], 0]);
+  const word = (s: Side): Side => { const hit = id?.(room(middle2(s.seg)), s.seg.kind === "arc" ? room(s.seg.c) : undefined); return hit === undefined ? s : { seg: s.seg, id: hit }; };
   const outer = o ? facing(loopSides(o.outer).map(word), false) : p.notches.reduce((l, n, i) => bitten(l, n, `notch ${i + 1}`), box(0, 0, p.w, p.h, p.r));
   const cuts = (o?.holes ?? []).map((h, i) => loopSides(h).map((s) => word({ ...s, id: `opening ${i + 1} ${s.id}` })));
-  const cut = [...(p.formed ? [] : p.holes.map((h, i) => circle(h.x, h.y, h.d / 2, `hole ${i + 1}`).map((s) => (o ? word(s) : s)))), // CAD: a radius is half a diameter
-    ...(p.formed ? [] : (p.slots ?? []).map((q, i) => box(q.x - q.w / 2, q.y - q.h / 2, q.x + q.w / 2, q.y + q.h / 2, q.r).map((s) => ({ ...s, id: `slot ${i + 1} ${s.id}` }))))]; // CAD: half its size each way
+  const cut = [...(p.formed ? [] : p.holes.map((h, i) => circle(h.x, h.y, h.d / 2, `hole ${i + 1}`).map((s) => ({ ...s, loose: true as const })).map((s) => (o ? word(s) : s)))), // CAD: a radius is half a diameter
+    ...(p.formed ? [] : (p.slots ?? []).map((q, i) => box(q.x - q.w / 2, q.y - q.h / 2, q.x + q.w / 2, q.y + q.h / 2, q.r).map((s) => ({ ...s, id: `slot ${i + 1} ${s.id}`, loose: true as const }))))]; // CAD: half its size each way
   return [outer, ...[...cuts, ...cut].map((l) => facing(l, true))];
 }
 
@@ -467,11 +547,26 @@ function memberSkin(p: LinearPart): Skin {
   const tops = [...new Set(found.map((e) => face.top(e.poly)))], out = (v: Vec3) => toWorld(p.place, v), o = p.place.o;
   const raw = tops.map((i): RawFace => {
     const { n, pts } = polys[i]!, label = memberWord(p, n, pts[0]!), way = WAYS.indexOf(label);
-    return { label, order: way < 0 ? WAYS.length : way, sure: true, surface: { kind: "flat", at: out(pts[0]!), normal: add(out(n), o, -1) } };
+    return { label, order: way < 0 ? WAYS.length : way, sure: true, loose: label.startsWith("notch "), surface: { kind: "flat", at: out(pts[0]!), normal: add(out(n), o, -1) } };
   });
   const pairs = new Map<string, typeof found>();
   for (const e of found) pairs.set(e.key, [...(pairs.get(e.key) ?? []), e]);
-  return named(raw, [...pairs.values()].map(([e, f]) => ({ a: out(e!.a), b: out(e!.b), sides: [tops.indexOf(face.top(e!.poly)), tops.indexOf(face.top(f!.poly))] })));
+  const edges = [...pairs.values()].map(([e, f]): RawEdge => ({ a: out(e!.a), b: out(e!.b), sides: [tops.indexOf(face.top(e!.poly)), tops.indexOf(face.top(f!.poly))] }));
+  // A grommet hole goes through the one wall it is in, which the pieces leave whole: from the face it is on to the first that looks back.
+  p.features.filter((f) => f.kind === "grommet hole").forEach((f, k) => {
+    const j = f.face[1] === "y" ? 1 : 2, up = f.face[0] === "+", top = up ? sectionOf(p)[j - 1]! : 0, way1 = up ? 1 : -1;
+    const c: Vec3 = j === 1 ? [f.at, top, f.across] : [f.at, f.across, top], n: Vec3 = j === 1 ? [0, way1, 0] : [0, 0, way1];
+    const under = polys.map((q, i) => ({ i, turn: dot(q.n, n), deep: dot(n, add(c, q.pts[0]!, -1)) })).filter(({ i, turn, deep }) => {
+      const { n: m, pts } = polys[i]!, at = add(c, n, -deep);
+      return Math.abs(turn) > 1 - 1e-9 && deep > -SAME && tops.includes(face.top(i)) && pts.every((a, t) => dot(cross(m, unit(add(pts[(t + 1) % pts.length]!, a, -1))), add(at, a, -1)) >= -SAME); // CAD: square to the hole but for rounding
+    }).sort((x, y) => x.deep - y.deep);
+    const inTo = under.find((u) => u.turn > 0), outOf = under.find((u) => u.turn < 0 && inTo && u.deep > inTo.deep), r = f.d / 2; // CAD: a radius is half a diameter
+    if (!inTo || !outOf) return;
+    const way = add(out(n), o, -1), at = (deep: number) => out(add(c, n, -deep)), side: Vec3 = add(out([1, 0, 0]), o, -1);
+    const wall = raw.push({ label: `hole ${k + 1}`, order: WAYS.length + 1, sure: true, loose: true, surface: { kind: "cylinder", centre: at((inTo.deep + outOf.deep) / 2), axis: way, r, hollow: true } }) - 1; // CAD: the middle of the wall
+    for (const u of [inTo, outOf]) { const centre = at(u.deep), a = add(centre, side, r); edges.push({ a, b: a, round: { centre, axis: way }, sides: [tops.indexOf(face.top(u.i)), wall] }); }
+  });
+  return named(raw, edges);
 }
 
 /**
