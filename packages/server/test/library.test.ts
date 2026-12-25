@@ -141,7 +141,7 @@ test("a virus scanner that holds the list for a moment does not lose a change, a
   assert.equal(folders(dir).length, 2);
   refusals = Infinity;
   const was = fs.readFileSync(list, "utf8");
-  assert.throws(() => addFolder(folder("two"), dir), /EPERM/);
+  assert.throws(() => addFolder(folder("two"), dir), /was not changed: .*another program holds it \(EPERM\)/);
   assert.equal(fs.readFileSync(list, "utf8"), was);
   assert.deepEqual(fs.readdirSync(path.dirname(list)), ["folders.json"], "no spare copy is left");
 });

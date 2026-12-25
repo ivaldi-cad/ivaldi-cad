@@ -375,15 +375,23 @@ test("E22, E30: Save pressed again finishes the save that was stopped: one file,
     assert.deepEqual(fs.readFileSync(path.join(backup, copy!)), fs.readFileSync(journalFile("QA Room", pc.dir)));
     fs.rmSync(backup, { recursive: true }); // it was away, and the next Save makes it again
   }
+  // E47: a backup that cannot be made is said, and the next Save makes it.
+  fs.writeFileSync(backup, "in the way");
+  const missed = await library.saveLibraryDesign(opened, edit, who, pc.dir);
+  assert.equal(missed.backup.ok, false);
+  assert.match(missed.message, /could not reach the backup folder/i);
+  fs.unlinkSync(backup);
+  assert.equal((await library.saveLibraryDesign(opened, edit, who, pc.dir)).backup.ok, true);
+  assert.equal(fs.readdirSync(backup).length, 1);
   process.env.IVALDI_BACKUP = "off";
-  // Another person, another start and going back to an earlier edit are each a save of their own.
+  // Another person, another edit and another start are each a save of their own. The same edit stays that one save, whatever came after it.
   const save = async (from: typeof opened, qty: number, by = who.by) => (await library.saveLibraryDesign(from, { ...from.design, qty }, { by, why: "More" }, pc.dir)).saved;
   assert.equal((await save(opened, 2, "Red")).design.version, "v3");
   const v4 = await save(opened, 3);
   assert.equal(v4.design.version, "v4");
   assert.equal((await save(await listed(pc, v4.file), 2)).design.version, "v5");
-  assert.equal((await save(opened, 2)).design.version, "v6", "v4 came after v2, so the newest must say 2 again");
-  assert.equal(saves(pc.folder).length, 5);
+  assert.equal((await save(opened, 2)).design.version, "v2");
+  assert.equal(saves(pc.folder).length, 4);
 });
 
 test("E22: two programs save at the same moment: the same edit is one version, also when the first is stopped, and two edits are both kept and shown", async t => {

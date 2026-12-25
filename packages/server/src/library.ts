@@ -48,7 +48,7 @@ const within = (p: string, root: string) => p.startsWith(root.endsWith(path.sep)
 function readWords(err: unknown, doing = "read"): string {
   const { code } = err as NodeJS.ErrnoException;
   return code === "ENOENT" || code === "ENOTDIR" ? "it is not there"
-    : code === "EACCES" || code === "EPERM" || code === "EROFS" ? `this computer does not let you ${doing} it`
+    : code === "EACCES" || code === "EPERM" || code === "EROFS" ? `this computer does not let you ${doing} it${doing === "read" ? "" : ", or another program holds it"}`
     : code === "EBUSY" ? "another program has it open"
     : code === "ENOSPC" ? "the disk is full"
     : `it could not be ${doing === "read" ? doing : "written"} (${code ?? "no reason given"})`;
@@ -101,7 +101,9 @@ const change = (dir: string, fn: (list: Folder[]) => Folder[]): Folder[] => oneA
   // The real places are looked up again, as a shortcut may lead elsewhere by now. One that is away keeps the last known.
   const next = fn(folders(dir).map((f) => (fs.existsSync(f.path) ? { ...f, real: realOf(f.path) } : f)));
   // folders() has just refused a file that is not ours, so what is written over here is Ivaldi's own list or nothing.
-  writeWhole(listFile(dir), JSON.stringify({ ivaldi: LIST_MARK, folders: next }, null, 2) + "\n");
+  try { writeWhole(listFile(dir), JSON.stringify({ ivaldi: LIST_MARK, folders: next }, null, 2) + "\n"); } catch (e) {
+    throw new Refusal(`The list of library folders was not changed: ${readWords(e, "write to")} (${(e as NodeJS.ErrnoException).code ?? "no reason given"}). It is ${listFile(dir)}. Try again in a moment.`);
+  }
   return next;
 }, dir);
 
@@ -248,7 +250,8 @@ type Attributes = (files: string[], stop: AbortSignal) => Promise<number[]>;
 const OFFLINE = 0x1000; // CAD: Windows' mark of a file whose contents are not on this computer
 // Node does not tell. Windows' own dir does, for every directory at once: about 30 ms, where starting PowerShell took 260.
 // /s would follow a link round in a ring. The names go in as variables that are filled in last, so none is read as a command.
-// shortcut: dir knows the offline mark only, and OneDrive's guide gives it to every online-only file; ask for the recall marks too if a sync program sets only those.
+// shortcut: dir knows the offline mark only. OneDrive's online-only files are reported to have it beside the recall mark. The files
+// of a sync program that sets recall alone would be downloaded when the list is made; ask for that mark too if one ever does.
 const windowsAttributes: Attributes = (files, signal) => new Promise((resolve, reject) => {
   const dirs = [...new Set(files.map((f) => path.dirname(f)))];
   const names = dirs.map((d, i) => [`IVALDI_${i}`, d.length > 240 && !d.startsWith("\\\\") ? path.toNamespacedPath(d) : d]); // CAD: Windows' own limit is 260 letters
@@ -460,7 +463,7 @@ export function find(designs: Listed[], o: { search?: string; sort?: Sort; rever
 
 function checkAvailable(row: Listed) {
   if (row.syncing) throw new Refusal(`"${row.file}" is still coming. Wait for it to finish and try again.`);
-  if (row.cannotOpen) throw new Refusal(row.cannotOpen);
+  if (row.cannotOpen) throw new Refusal(`"${row.file}" cannot be opened: ${row.cannotOpen.replace(/\.$/, "")}.`);
 }
 
 const whole = (row: Listed) => path.join(row.folder, row.file);
@@ -483,9 +486,9 @@ async function readLocal(row: Listed) {
     const design = checkKept(JSON.parse(await fs.promises.readFile(whole(row), "utf8")));
     if (hashOf(design) === row.sha256) return design;
   } catch (e) {
-    if (!(e instanceof SyntaxError)) throw e instanceof Refusal ? e : new Refusal(`"${row.file}" cannot be opened: ${readWords(e)}. Choose it again in the list.`);
+    if (!(e instanceof SyntaxError)) throw e instanceof Refusal ? e : new Refusal(`"${row.file}" cannot be opened: ${readWords(e)}. Nothing was written. Choose the design again in the list.`);
   }
-  throw new Refusal(`"${row.file}" changed while it was being opened, or is still coming. Choose it again in the list.`);
+  throw new Refusal(`"${row.file}" changed while it was being opened, or is still coming. Nothing was written. Choose the design again in the list.`);
 }
 
 export async function openLibraryDesign(row: Listed, dir = dataDir()) {
@@ -507,8 +510,8 @@ interface Saved { saved: Copy; choices: Copy[]; message: string; backup: Backup 
 
 /**
  * The original is never touched. Each edit is a file of its own, also when two computers picked the same version offline.
- * Save pressed again finishes the save that was stopped, as the command does (savedAlready in packages/cli): this person's
- * newest save from the design they opened, or an older one whose check is not in the record yet, when it holds this very edit.
+ * Save pressed again finishes the save that was stopped, as the command does (savedAlready in packages/cli): a file with this
+ * very edit, by this person, of the design they opened, is that save. Only its version and its time may differ.
  */
 export async function saveLibraryDesign(opened: Opened, edited: Design, who: Who, dir = dataDir()): Promise<Saved> {
   const { nextVersion } = await import("@gerarden-cad/cli");
@@ -534,8 +537,7 @@ export async function saveLibraryDesign(opened: Opened, edited: Design, who: Who
 
     const at = new Date().toISOString(), source = { ...draft.source, savedBy: by, savedFrom: from };
     const edit = (d: Design) => hashOf({ ...d, version: "", source: { ...d.source, savedAt: "" } });
-    const own = siblings.filter(({ design: { source: s } }) => s?.savedFrom === from && s.savedBy === by).sort((a, b) => (a.design.source!.savedAt! < b.design.source!.savedAt! ? -1 : 1));
-    const again = own.findLast((s, i) => edit(s.design) === edit({ ...draft, source }) && (i === own.length - 1 || !kept("check", s.row.sha256!)));
+    const again = siblings.find((s) => edit(s.design) === edit({ ...draft, source }));
 
     const taken = new Set([...siblings.map((s) => s.design.version), ...past.map((e) => e.version)]);
     let version = nextVersion(old.version);
@@ -557,7 +559,7 @@ export async function saveLibraryDesign(opened: Opened, edited: Design, who: Who
         if (now !== from) throw new Refusal(`"${here.file}" changed or went away as you saved. Nothing was written. Choose the design again in the list.`);
         if (fs.existsSync(full)) throw new Refusal("Another file arrived as you saved. Nothing was written. Check the list and try again.");
       });
-    } catch (e) { throw e instanceof Refusal ? e : new Refusal(`Nothing was saved in "${place}": ${readWords(e, "write to")}. Your change is still open. Put that right and save again.`); }
+    } catch (e) { throw e instanceof Refusal ? e : new Refusal(`Nothing was saved in "${place}": ${readWords(e, "write to")}. Put that right and save again.`); }
     const saved = again ? copy(again) : { file: path.posix.join(path.posix.dirname(here.file), name), design, by, at };
     let backup;
     try {
