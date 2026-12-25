@@ -634,7 +634,7 @@ test("A-B-A saves on the intended ports and preserves the originals and other jo
 
 const checkout = path.resolve(import.meta.dirname, "..");
 
-test("Part of E45: a missing part is named: the double-click names the missing step when the packages were never installed (not tried: German or Japanese Windows, a comma decimal sign, 2 processor cores, no graphics card, no network, a user name with a space and an accent, opening within 30 s, drawing a plate, saving, making a drawing)", async t => {
+test("Part of E45: a missing part is named: the double-click names the missing step when the packages were never installed (packages/desktop/smoke-clean-profile.ps1 tries on GitHub's Windows machine: German and Japanese regional settings, 2 processor cores, no graphics card, no network, a user name with a space and an accent, opening within 30 s, saving; not tried: Windows itself in German or Japanese, drawing a plate, making a drawing)", async t => {
   const { root } = fixture(t);
   const desktop = path.join(root, "packages", "desktop");
   fs.mkdirSync(desktop, { recursive: true });

@@ -9,6 +9,49 @@ import { promisify } from "node:util";
 /** The Edge that came with Windows, drawing 3D with no graphics card. */
 export const EDGE = { channel: "msedge", args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] };
 
+/** The largest design that comes with Ivaldi CAD (tests/desktop-update.test.mjs looks that it is), as the list and the top bar name it. */
+export const LARGEST = { name: "Client E: Vanity Wall v2 (vanity and wall unit)", parts: 307 };
+
+/**
+ * Watches what this program starts, from now until `stop`, which answers with all it saw: the time, how many of their
+ * threads were at work and how many stood in line for a processor, and who else was at work (smoke-watch.ps1).
+ */
+export async function watch(apart = true) {
+  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "smoke-watch.ps1"),
+    "-Root", String(process.pid), ...apart ? ["-Apart"] : []], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  const closed = once(child, "close");
+  let said = "", wrong = "";
+  child.stderr.on("data", (chunk) => { wrong += chunk; });
+  const first = new Promise((resolve) => child.stdout.on("data", (chunk) => { said += chunk; if (said.includes("\n")) resolve(); }));
+  await Promise.race([first, closed.then(() => { throw new Error(`Nothing can watch the programs: ${wrong}`); })]);
+  return async () => {
+    child.kill();
+    await closed;
+    return said.split(/\r?\n/).slice(0, -1).map((line) => { const [at, work, inLine, who] = line.split(" "); return { at: Number(at), work: Number(work), inLine: Number(inLine), who: who ? [...new Set(who.split(","))] : [] }; });
+  };
+}
+
+/**
+ * Whether a start was slow, or the machine it ran on was busy. Time is the machine's only while Ivaldi stood ready to work
+ * and not one of its programs had a processor, because other programs had them all. All other time is Ivaldi's own, whatever
+ * it did: at work, asleep, or waiting for Windows or the disk. `looks` is what `watch` saw; one look speaks for the time
+ * since the last one, for a second at most, and time nobody looked at is Ivaldi's too.
+ */
+export function judge(began, ended, looks, limit = 30) {
+  let last = began, busy = 0;
+  const others = new Map();
+  for (const { at, work, inLine, who } of looks) {
+    if (at <= began || at > ended) continue;
+    if (inLine && !work) busy += Math.min(at - last, 1000);
+    last = at;
+    for (const name of who) others.set(name, (others.get(name) ?? 0) + 1);
+  }
+  const took = (ended - began) / 1000, own = took - busy / 1000;
+  const most = [...others].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, times]) => `${name} ${times}x`).join(", ");
+  return { took, own, ok: own <= limit, words: `${took.toFixed(1)} s, of which Ivaldi itself ${own.toFixed(1)} s and in line behind other programs ${(busy / 1000).toFixed(1)} s. ` +
+    `Limit ${limit} s. Others at work in ${looks.length} looks: ${most || "nobody"}.` };
+}
+
 export async function nodeIsBlocked(blocked) {
   const reached = await new Promise((resolve) => {
     const socket = net.connect({ host: blocked, port: 443, timeout: 4000 });

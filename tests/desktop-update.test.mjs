@@ -2,13 +2,16 @@
 // proven on GitHub's Windows machine by packages/desktop/smoke-update.ps1. Anything Windows only says so and returns.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { door, listing, marker, REAL, TEST, TEST_STYLE, testPage } from "../packages/desktop/copies.mjs";
-import { start as doubleClick } from "../packages/desktop/smoke-app.mjs";
+import { judge, LARGEST, start as doubleClick, watch } from "../packages/desktop/smoke-app.mjs";
+import { buildDesign } from "@gerarden-cad/core";
+import { designs } from "../packages/server/src/server.ts";
 
 const desktop = path.resolve(import.meta.dirname, "../packages/desktop");
 const run = promisify(execFile);
@@ -197,4 +200,51 @@ test("the installer tests wait for a slow launcher as long as it runs, and one t
   lines.length = 0;
   assert.deepEqual(await opened('setTimeout(() => console.log("Ivaldi CAD is running at http://127.0.0.1:5999"), 3000); setInterval(() => {}, 1000);', 60000), { url: "http://127.0.0.1:5999", reopened: false });
   assert.match(lines.join("\n"), /^An address after ([3-9]|\d\d+)\.\d s: /);
+});
+
+test("the timed start opens the largest design that comes with Ivaldi CAD", () => {
+  const parts = designs().filter(({ saved }) => !saved).map(({ name, design }) => ({ name, parts: buildDesign(design).parts.length }));
+  assert.deepEqual(parts.sort((a, b) => b.parts - a.parts)[0], LARGEST);
+});
+
+test("a start is slow only by its own time: what it did, slept or waited for, and not the time other programs had every processor", () => {
+  const looks = (...seen) => seen.map(([work, inLine], i) => ({ at: (i + 1) * 1000, work, inLine, who: ["other"] }));
+  const own = (seen, ended = seen.length * 1000) => judge(0, ended, looks(...seen), 3).own;
+  assert.equal(own([[1, 0], [0, 0], [1, 2], [2, 0]]), 4, "at work, asleep, and one at work while the next one waits");
+  assert.equal(own([[0, 1], [0, 3], [1, 0], [0, 1]]), 1, "ready to work, and no processor for any of them");
+  assert.equal(own([[0, 1]], 9000), 8, "nobody looked for 8 s");
+  assert.equal(judge(0, 9000, [{ at: 9000, work: 0, inLine: 1, who: [] }], 3).own, 8, "one look speaks for a second at most");
+  assert.equal(judge(0, 4000, looks([1, 0], [1, 0], [1, 0], [1, 0]), 3).ok, false);
+  assert.equal(judge(0, 4000, looks([1, 0], [0, 1], [1, 0], [1, 0]), 3).ok, true);
+  assert.match(judge(0, 4000, looks([1, 0], [0, 1], [1, 0], [1, 0]), 3).words, /^4\.0 s, of which Ivaldi itself 3\.0 s and in line behind other programs 1\.0 s\. Limit 3 s\. Others at work in 4 looks: other 4x\.$/);
+});
+
+test("the timed start is red for a launcher that is slow, also on a busy machine, and not for the busy machine", async (t) => {
+  if (process.platform !== "win32") return;
+  const root = folder(t), launcher = path.join(root, "packages/desktop/Ivaldi CAD.cmd"), app = path.join(root, "app.mjs"), load = path.join(root, "load.mjs"), busy = path.join(root, "busy");
+  t.mock.method(console, "log", () => {});
+  // One processor for all of it, the first of those this test may use. The other programs are started by a cmd that ends, so they are nobody's; they stop with the file.
+  const may = BigInt((await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "[long][Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity"], { windowsHide: true })).stdout.trim());
+  const one = `/affinity ${(may & -may).toString(16)}`;
+  put(launcher, `@start "" /b /wait ${one} "${process.execPath}" app.mjs\r\n`);
+  put(load, `import fs from "node:fs"; const end = Date.now() + 60000; while (Date.now() < end && fs.existsSync(${JSON.stringify(busy)})) for (let i = 0; i < 1e7; i++);`);
+  const other = async () => {
+    put(busy, "");
+    for (let i = 0; i < 6; i++) await once(spawn(process.env.ComSpec, ["/d", "/s", "/c", `"start "" /b ${one} "${process.execPath}" "${load}""`], { windowsVerbatimArguments: true, windowsHide: true, stdio: "ignore" }), "exit");
+  };
+  t.after(() => fs.rmSync(busy, { force: true }));
+  const timed = async (script) => {
+    put(app, `${script}; console.log("Ivaldi CAD is running at http://127.0.0.1:5999"); setInterval(() => {}, 1000);`);
+    const stop = await watch(false), began = Date.now(), running = doubleClick(launcher, undefined, 60000);
+    try { await running.said; return judge(began, Date.now(), await stop(), 4); } finally { await stop(); await running.stop(); }
+  };
+  const sleeps = "await new Promise((resolve) => setTimeout(resolve, 5000))", works = "while (process.cpuUsage().user < 1e6) for (let i = 0; i < 1e6; i++)";
+  const slow = await timed(sleeps);
+  assert.equal(slow.ok, false, slow.words);
+  await other();
+  const held = await timed(works);
+  assert.ok(held.took > 4 && held.ok, `The machine was busy, not the launcher: ${held.words}`);
+  const both = await timed(sleeps);
+  assert.equal(both.ok, false, both.words);
+  t.diagnostic(`slow: ${slow.words} | busy machine: ${held.words} | both: ${both.words}`);
 });

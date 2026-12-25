@@ -1,17 +1,40 @@
 // Run by smoke-clean-profile.ps1 with the installed app's own Node, as the new Windows user:
-//   node.exe smoke-installer.mjs <launcher> save|find <address the firewall must block>
+//   node.exe smoke-installer.mjs <launcher> open|save|find <address the firewall must block>
+// "open" is the first start there ever was: from the double-click to the largest design on screen in 30 s (step 4.17c).
 // "save" clicks a design through to Save, closes the app, starts it again and finds the design. "find" only finds it.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
-import { EDGE, nodeIsBlocked, start } from "./smoke-app.mjs";
+import { EDGE, judge, LARGEST, nodeIsBlocked, start, watch } from "./smoke-app.mjs";
 
 const [launcher, phase, blocked] = process.argv.slice(2);
-assert.ok(phase === "save" || phase === "find");
+assert.ok(["open", "save", "find"].includes(phase));
 const app = path.resolve(path.dirname(launcher), "../..");
 const data = path.join(process.env.LOCALAPPDATA, "Ivaldi CAD", "data");
 const design = path.join(data, "designs", "Installer test", "Smoke", "Sample bed v1.json");
+
+if (phase === "open") {
+  const stop = await watch();
+  const began = Date.now(), running = start(launcher, 0);
+  let browser;
+  try {
+    const { url } = await running.said;
+    browser = await chromium.launch(EDGE); // after the address, as the launcher does it
+    const page = await browser.newPage({ serviceWorkers: "block", viewport: { width: 1400, height: 900 } });
+    page.setDefaultTimeout(120000); // whether it took too long is for `judge` to say
+    await page.goto(url);
+    await page.getByLabel("Design", { exact: true }).selectOption({ label: LARGEST.name });
+    await page.locator(".meta", { hasText: new RegExp(`^${LARGEST.parts} parts`) }).waitFor();
+    await page.locator(".badge.good").waitFor();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const { ok, words } = judge(began, Date.now(), await stop());
+    console.log(`COLD START, regional settings ${Intl.DateTimeFormat().resolvedOptions().locale}: from the double-click to "${LARGEST.name}" on screen took ${words}`);
+    assert.ok(ok, "Ivaldi itself took longer than 30 s to open");
+  } finally { await stop(); await browser?.close(); await running.stop(); }
+  process.exit();
+}
+
 assert.match(path.relative(app, process.execPath), /^(v\\[0-9a-f]{8}\\)?runtime\\node\.exe$/i);
 
 await nodeIsBlocked(blocked);
