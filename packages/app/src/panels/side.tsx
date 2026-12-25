@@ -73,7 +73,7 @@ export function SaveUnconfirmed({ attempt }: { attempt: UnconfirmedSave }) {
   </section>;
 }
 
-/** Damaged work, by the name of its design, on both screens: it stays until the person saves it to a file or lets it go. */
+/** Damaged work, by the name of its design, on both screens: it stays until the person lets it go. Saving it to a file keeps it: no page is told whether the file arrived. */
 export function DamagedWork({ c: { changes, rescue } }: { c: Ctx }) {
   const [, looked] = useState(0);
   const damaged = damagedKept();
@@ -81,7 +81,7 @@ export function DamagedWork({ c: { changes, rescue } }: { c: Ctx }) {
   return <>
     {damaged.map((d) => (
       <p key={d.copy} class="error" role="alert">Unsaved changes from before were damaged and cannot be opened. What is left of them ({damagedOf(d)}) is kept in this browser.{" "}
-        <button onClick={() => { saveText("Ivaldi damaged changes.txt", d.text); letGo(d); }}>Save it to a file</button>{" "}
+        <button onClick={() => saveText("Ivaldi damaged changes.txt", d.text)}>Save it to a file</button>{" "}
         <button onClick={() => letGo(d)}>Discard</button></p>
     ))}
     {rescue?.kind === "damaged" && changes === 0 && !damaged.some((d) => d.text === rescue.text) && (

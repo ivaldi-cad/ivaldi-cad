@@ -99,7 +99,7 @@ export function Timeline({ c }: { c: Ctx }) {
             title={canCompare ? "What changed from the version before, and what it did" : "There is no version before this one and nothing changed yet"}>What changed</button></li>
         </ol>
         {rendering && shopFrom && <RenderPanel saved={shopFrom} name={designs[pick]!.name} onClose={() => setRendering(false)} />}
-        {shopping && shopFrom && <ShopPanel saved={shopFrom} name={designs[pick]!.name} solids={c.shopSolids} onClose={() => setShopping(false)} />}
+        {shopping && shopFrom && <ShopPanel saved={shopFrom} job={c.base} name={designs[pick]!.name} solids={c.shopSolids} onClose={() => setShopping(false)} />}
         {steps && <StepsPanel s={steps} onRollBack={(i) => void askSteps(steps.part, { features: steps.features, upTo: i })} onSection={(at) => void askSteps(steps.part, { features: steps.features, ...(steps.upTo !== undefined ? { upTo: steps.upTo } : {}), section: { plane: "XY", at } })} onClose={() => setSteps(null)} />}
         {changed && <section class="changes" aria-label="What changed">
           <header><span>From {changed.from} to {changed.to}</span><button onClick={() => setChanged(null)}>Close</button></header>

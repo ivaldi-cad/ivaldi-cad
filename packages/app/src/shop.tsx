@@ -3,6 +3,7 @@
 // piece's cut list, STEP, GLB and drawings), into the data folder's shop folder, with who and why in the job record.
 import { useState } from "preact/hooks";
 import { solidsNotInText } from "@gerarden-cad/core/solids";
+import { heardBackup, notRecorded } from "./still-open.ts";
 import { ask } from "./words.ts";
 
 export interface Made { ok: boolean; dir?: string; files?: string[]; notes?: string[]; backup?: { ok: boolean; message: string }; refusal?: string; recordingFailedIn?: string }
@@ -10,7 +11,15 @@ export interface Made { ok: boolean; dir?: string; files?: string[]; notes?: str
 /** The files are there and their job record is not certain, on both screens. */
 export const NotRecorded = ({ dir }: { dir: string }) => <>Shop files were written to <b>{dir}</b>. The job history entry could not be confirmed. Retrying creates a new run.</>;
 
-export function ShopPanel({ saved, name, solids, onClose }: { saved: string; name: string; solids: string[]; onClose: () => void }) {
+/** Asks for a saved version's shop files, on either screen, and keeps what the answer leaves open about its job. */
+export async function makeFiles(saved: string, job: Parameters<typeof heardBackup>[0], by: string, why: string): Promise<Made> {
+  const made: Made = await ask<Made>("/api/shop", { saved, by, why });
+  heardBackup(job, made.backup);
+  if (made.recordingFailedIn) notRecorded(saved, made.recordingFailedIn);
+  return made;
+}
+
+export function ShopPanel({ saved, job, name, solids, onClose }: { saved: string; job: Parameters<typeof makeFiles>[1]; name: string; solids: string[]; onClose: () => void }) {
   const [by, setBy] = useState(() => { try { return localStorage.getItem("ivaldi.by") ?? ""; } catch { return ""; } });
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
@@ -19,7 +28,7 @@ export function ShopPanel({ saved, name, solids, onClose }: { saved: string; nam
     setBusy(true);
     try { localStorage.setItem("ivaldi.by", by.trim()); } catch { /* this computer keeps nothing */ }
     // A server that is off, or answers with a page of markup, is said in plain words (QA M19, final review).
-    try { setMade(await ask<Made>("/api/shop", { saved, by: by.trim(), why: why.trim() })); } finally { setBusy(false); }
+    try { setMade(await makeFiles(saved, job, by.trim(), why.trim())); } finally { setBusy(false); }
   };
   return (
     <section class="changes shop" aria-label="Shop files">

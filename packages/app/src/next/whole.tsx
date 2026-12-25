@@ -5,9 +5,8 @@ import type { ComponentChildren } from "preact";
 import { weightText } from "@gerarden-cad/core/solids";
 import { sheetLoops } from "@gerarden-cad/geom";
 import type { Ctx } from "../state.tsx";
-import { ask } from "../words.ts";
-import { NotRecorded, type Made } from "../shop.tsx";
-import { BackupMissed } from "./files.tsx";
+import { makeFiles } from "../shop.tsx";
+import { StillOpen } from "./files.tsx";
 import { path } from "./marks.tsx";
 import { behind, Checks, Cut, Rules, ruleTally } from "./lists.tsx";
 import type { P2 } from "./page.ts";
@@ -33,14 +32,14 @@ export function Whole({ c, s }: { c: Ctx; s: Screen }) {
   const laser = cut?.laser ?? [], sheets = new Map((c.model?.parts ?? []).filter((p) => p.shape === "sheet").map((p) => [p.id, p])), solids = c.solidRows.some((p) => !p.bought);
   const make = async (from: string) => {
     setShop({ from });
-    const made = await ask<Made>("/api/shop", { saved: from, by: c.form.by.trim(), why: "The whole job, from the new screen" });
+    const made = await makeFiles(from, c.base, c.form.by.trim(), "The whole job, from the new screen");
     setShop((q) => (q?.from === from ? { from, made } : q));
   };
   const named = (kind: RegExp) => files?.files?.filter((f) => kind.test(f)) ?? [];
   const list = (kind: RegExp) => { const l = named(kind); return l.length > 0 && <><ul class="names">{l.map((f) => <li class="mono">{f}</li>)}</ul><p class="fine">In {files!.dir}</p></>; };
   /** How the files are made: from a saved version, by name. Without one it says what is missing. */
   const offer = !files && <div class="offer">{!saved ? <p class="fine">{c.shopWhy}.</p> : !c.form.by.trim() ? <p class="fine">Type your name under Open and save first: it goes on the files.</p>
-    : <button disabled={asking} onClick={() => void make(saved)}>{asking ? "Making the files" : "Make the shop files"}</button>}{made && <p class="warn" role="alert">{made.recordingFailedIn ? <NotRecorded dir={made.recordingFailedIn} /> : made.refusal}</p>}</div>;
+    : <button disabled={asking} onClick={() => void make(saved)}>{asking ? "Making the files" : "Make the shop files"}</button>}{made?.refusal && <p class="warn" role="alert">{made.refusal}</p>}</div>;
   const tally = ruleTally(c), back = s.live.back, working = c.currentSteps === undefined || c.modelled.pending;
   return (
     <div class="whole" role="group" aria-label="Whole job">
@@ -51,7 +50,7 @@ export function Whole({ c, s }: { c: Ctx; s: Screen }) {
         <div class="end"><button class="soon" onClick={() => s.say("Sending to a machine comes later. The laser files are made here and carried over.")}>Send to the laser</button><span class="note">Comes later</span></div>
       </Tile>
       <Tile id="drawings" name="Drawings" note={named(/\.pdf$/i).length ? "Made from the saved version" : ""}>
-        <div class="scroll">{files?.backup && !files.backup.ok && <BackupMissed why={files.backup.message} />}{list(/\.pdf$/i) || <p>{c.solids.length ? "The shop drawings are made with the shop files, from a saved version." : "The drawings come with the first part."}</p>}{offer}{solids && <p class="fine">{NO_SOLIDS}</p>}{files?.notes?.map((n) => <p class="fine">{n}</p>)}
+        <div class="scroll"><StillOpen c={c} />{list(/\.pdf$/i) || <p>{c.solids.length ? "The shop drawings are made with the shop files, from a saved version." : "The drawings come with the first part."}</p>}{offer}{solids && <p class="fine">{NO_SOLIDS}</p>}{files?.notes?.map((n) => <p class="fine">{n}</p>)}
           <p class="fine">Drawings that follow the model on this page come later.</p></div>
       </Tile>
       <Tile id="cuts" name="Cut list" busy={behind(c)} note={cut && c.solids.length ? weightText(cut.weightLb, cut.solids, false) : ""}><div class="scroll"><Cut c={c} /></div></Tile>
