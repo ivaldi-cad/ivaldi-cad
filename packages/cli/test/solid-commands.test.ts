@@ -256,10 +256,15 @@ test("a plate or member command on a solid names the solid's own command", () =>
   await no(dir, ["member", file, "change", "Outline", "stock=tube 1x1 16ga"], /"Outline" is a sketch, not a member: use ivaldi sketch /);
 }));
 
-test("a sketch opened from a DXF is pushed away from you when the way is not said, as on screen, and the help says so", () => inTemp(async (dir) => {
-  // As ivaldi open keeps one: no side of it is said to be out. next/draw.tsx outOf reads the same thing on screen.
-  const { toward: _, ...from } = onScreen("rect", "top", [0, 0, 0], ["rect", [0, 0], [6, 4]]), file = path.join(dir, "Dxf v1.json");
-  fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Dxf", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [from] }));
-  assert.equal(step((await ok(["extrude", file, "add", "Block", "sketch=rect", "distance=1"])).design, "Block").way, "away");
-  assert.match((await run(["help", "extrude"])).text, /the other way round for one opened from a DXF/);
+test("a 6 x 4 rectangle opened from a DXF on the ground and pushed 1 in stands on it when the way is not said, and a cut goes into it", () => inTemp(async (dir) => {
+  const from = path.join(dir, "outline.dxf"); // CAD: a 6 x 4 closed polyline in inches
+  fs.writeFileSync(from, [0, "SECTION", 2, "HEADER", 9, "$INSUNITS", 70, 1, 0, "ENDSEC", 0, "SECTION", 2, "ENTITIES", 0, "LWPOLYLINE", 8, 0, 90, 4, 70, 1, 10, 0, 20, 0, 10, 6, 20, 0, 10, 6, 20, 4, 10, 0, 20, 4, 0, "ENDSEC", 0, "EOF"].join("\n"));
+  const { file, design, solids } = await build(await blank(), [["open", from, "name=Outline", "plane=top"], BLOCK]);
+  assert.equal(step(design, "Block").way, "toward");
+  one(solids, "Block", 24);
+  assert.equal((await run(["check", file])).json.result, "pass", "its base is on the ground, not 1 in under it");
+  const cut = await build(file, [["open", from, "name=Top", "plane=top", "at=0,0,1"], ["extrude", "add", "Cut", "sketch=Top", "distance=1/4", "op=cut", "into=Block"]]);
+  assert.equal(step(cut.design, "Cut").way, "away");
+  one(cut.solids, "Block", 24 * 0.75);
+  assert.doesNotMatch((await run(["help", "extrude"])).text, /the other way round/);
 }));

@@ -209,7 +209,7 @@ export const commandEntries = {
     details: [
       "add needs sketch= and distance=. op=new (unless given) makes a new part; join adds to the part into= names, cut takes out of it.",
       "op=intersect, with add only, keeps what the new shape and the part into= names share. It makes two steps: the new shape, and the Combine that crosses them.",
-      "way= is seen from the side the plane is named for: toward you (up on top, to the front on front, to the right on side), away from you, or half each way (both). Left out, a new part, a join or an intersect goes out of what the sketch is drawn on and a cut goes into it, as on screen: toward you and away from you for a sketch made with ivaldi sketch, the other way round for one opened from a DXF, which does not say which side is out.",
+      "way= is seen from the side the plane is named for: toward you (up on top, to the front on front, to the right on side), away from you, or half each way (both). Left out, a new part, a join or an intersect goes out of what the sketch is drawn on and a cut goes into it, as on screen: toward you and away from you for a sketch made with ivaldi sketch or ivaldi open.",
       "change keeps the way it goes, unless it turns a part or a join into a cut or a cut into one of those: then the way is as for a new one, and the answer says so.",
       "distance= is inches or a formula with the design's named sizes, which is kept as typed so the part follows the size.",
       SOLID_MATERIAL,
