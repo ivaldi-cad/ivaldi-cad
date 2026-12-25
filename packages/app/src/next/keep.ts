@@ -46,3 +46,4 @@ export function writeKept(k: Kept): boolean {
   const text = JSON.stringify(k);
   return store("ivaldi.next", text) === text;
 }
+// Proof run of step GP3c: this line is never merged.
