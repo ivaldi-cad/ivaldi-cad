@@ -87,6 +87,21 @@ test("a push to main is skipped only when a merge run passed every test on that 
   for (const event of ["merge_group", "workflow_dispatch"]) assert.equal(decide({ event, merged: 7 }), "all", event);
 });
 
+test("of two merge runs on one commit the newest decides, and one still going leaves nothing out", () => {
+  // Each run: how its job ended (null: still going, undefined: not there yet), and the run's own state. GitHub's order is not relied on.
+  const id = (...runs) => { const list = runs.map(([conclusion, status = "completed"], i) => ({ id: i + 1, event: "merge_group", head_sha: "abc", status, run_started_at: `2026-12-25T2${i}:00:00Z`, conclusion }));
+    return [list, [...list].reverse()].map((workflow_runs) => mergeRunOf("abc", (at) => at.includes("/runs?") ? { workflow_runs } : { jobs: [list[Number(at.match(/runs\/(\d+)/)[1]) - 1].conclusion].filter((c) => c !== undefined).map((c) => ({ name: "every test", conclusion: c })) })); };
+  assert.deepEqual(id(["success"], ["failure"]), [undefined, undefined], "passed, then failed");
+  assert.deepEqual(id(["failure"], ["success"]), [2, 2], "failed, then passed");
+  assert.deepEqual(id(["success"], ["cancelled"]), [undefined, undefined]);
+  for (const going of [[null, "in_progress"], [undefined, "queued"]]) {
+    assert.deepEqual(id(["success"], going), [undefined, undefined], "the newer one is going");
+    assert.deepEqual(id(going, ["success"]), [undefined, undefined], "the older one is going");
+  }
+  // GitHub lands a commit when the check is green, about a second before it calls the run itself finished.
+  assert.deepEqual(id(["success", "in_progress"]), [1, 1], "its jobs have all ended");
+});
+
 test("every file in the repo that is not words, code with imports, a style sheet of the app or a type settings file runs everything", () => {
   const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
   const parts = files.filter((f) => pr([f]) === "part"), skips = files.filter((f) => pr([f]) === "docs");
@@ -106,7 +121,7 @@ test("no heavy test, and no program or tool it uses, reads a document on the saf
   const reads = (f) => [...read(f).replace(/^\s*(\/\/|\*).*$/gm, "").matchAll(/(["'`])((?:(?!\1).)+)\1/g)].map((m) => m[2]).filter((s) => s === "docs" || isDocument(s));
   const tools = heavy.flatMap((f) => [...read(f).matchAll(/tools\/[\w-]+\.(?:mjs|ts)/g)].map((m) => m[0])).filter((f) => fs.existsSync(path.join(ROOT, f)));
   const programs = execFileSync("git", ["ls-files", "packages/*.ts", "packages/*.tsx", "packages/*.mjs"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((f) => f && !/\/test\//.test(f));
-  const wrong = (files) => files.flatMap((f) => reads(f).map((d) => `${f} reads ${d}${/\.test\./.test(f) && !isHeavy(f, {}) ? ", and is heavy only by its weight: add it to READERS in tools/changed.mjs" : ""}`));
+  const wrong = (files) => files.flatMap((f) => reads(f).map((d) => `${f} reads ${d}${/\.test\./.test(f) && !isHeavy(f, {}, read(f)) ? ", and is heavy only by its weight: add it to READERS in tools/changed.mjs" : ""}`));
   assert.deepEqual(wrong([...new Set([...heavy, ...tools, ...programs])]), []);
   // A refresh of the weights can lift another one over 10 s (step GP3f): the answer names it and says what to do.
   assert.equal(wrong(["packages/mcp/test/mcp.test.ts"])[0].replace(/reads \S+,/, "reads it,"), "packages/mcp/test/mcp.test.ts reads it, and is heavy only by its weight: add it to READERS in tools/changed.mjs");
@@ -119,13 +134,23 @@ test("no heavy test, and no program or tool it uses, reads a document on the saf
 
 test("the document readers that are light whatever they weigh read a document, and open no browser and build no app", () => {
   for (const f of READERS) {
-    assert.equal(isHeavy(f, { [f]: 900 }), false, `${f} is light at any weight`);
+    assert.equal(isHeavy(f, { [f]: 900 }, read(f)), false, `${f} is light at any weight`);
     assert.match(read(f), /docs\/|\b[A-Z]+\.md\b/, `${f} reads a document, or it has no place on the list`);
     // The file with the test helpers it imports. One that gets there through a program fails in the light job, which has no browser.
     const texts = [f, ...importsOf(f, read(f)).filter((i) => /^(packages\/\w+\/test|tests)\//.test(i))].map(read).join("\n");
     assert.doesNotMatch(texts, /playwright|chromium|renderCover|build\.mjs|npm run build/i, `${f} opens a browser or builds the app: it is heavy`);
   }
-  assert.equal(isHeavy("packages/mcp/test/mcp.test.ts", { "packages/mcp/test/mcp.test.ts": 10 }), true, "any other file of 10 s is heavy");
+  assert.equal(isHeavy("packages/mcp/test/mcp.test.ts", { "packages/mcp/test/mcp.test.ts": 10 }, "// a time limit"), true, "any other file of 10 s is heavy");
+});
+
+test("a quiet file is heavy by what it takes of the clock, as the groups count it: three go at once, so 26 s is under 10", () => {
+  const f = "packages/geom/test/a.test.ts", heavy = (seconds, source) => isHeavy(f, { [f]: seconds }, source);
+  assert.deepEqual([heavy(26, ""), heavy(27, "")], [false, true]);
+  assert.deepEqual([heavy(9, "// browser"), heavy(10, "// browser")], [false, true], "one that runs alone takes all its seconds");
+  assert.equal(isHeavy("packages/app/test/a.browser.test.ts", {}, ""), true);
+  // A fault behind these shows on a draft, not first in the merge line.
+  const { light } = testFiles();
+  for (const t of ["packages/brep/test/step-readback.test.ts", "packages/geom/test/case-checks.test.ts", "packages/core/test/flange-part.test.ts", "packages/drawings/test/tables.test.ts"]) assert.ok(light.includes(t), t);
 });
 
 // Two test files, a in job 1 and b in job 2.

@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { UNKNOWN_WEIGHT, machineLost, ranOnce } from "./test-run.mjs";
+import { QUIET_GAIN, UNKNOWN_WEIGHT, isQuiet, machineLost, ranOnce } from "./test-run.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -105,14 +105,18 @@ export const isFeltOnWindows = (file) => NEAR.includes(file) || !(isDocument(fil
 /** Whether the Windows jobs run: always in the line, on main, by hand and for the label `full`. */
 export const needsWindows = ({ event, full = false, files }) => event !== "pull_request" || full || !files?.length || files.some(isFeltOnWindows);
 
-/** The id of the merge run in which every test passed on this exact commit, if there is one; or another workflow's, in which these jobs all did. `api` reads a GitHub address of this repo. */
+/**
+ * The id of the merge run in which every test passed on this exact commit, if there is one; or another workflow's, in which these jobs all did.
+ * Of two the newest decides, and while one is going there is none. A run whose jobs have all ended is done: GitHub says so
+ * of the run itself a second later. `api` reads a GitHub address of this repo.
+ */
 export function mergeRunOf(sha, api, workflow = "test.yml", names = ["every test"]) {
-  const { workflow_runs } = api(`actions/workflows/${workflow}/runs?event=merge_group&head_sha=${sha}`);
-  return workflow_runs.find((r) => {
-    if (r.event !== "merge_group" || r.head_sha !== sha) return false;
-    const { jobs } = api(`actions/runs/${r.id}/jobs?per_page=100`);
-    return names.every((name) => { const own = jobs.filter((j) => j.name === name); return own.length > 0 && own.every((j) => j.conclusion === "success"); });
-  })?.id;
+  const runs = api(`actions/workflows/${workflow}/runs?event=merge_group&head_sha=${sha}`).workflow_runs.filter((r) => r.event === "merge_group" && r.head_sha === sha)
+    .sort((a, b) => Date.parse(b.run_started_at) - Date.parse(a.run_started_at))
+    .map((r) => { const { jobs } = api(`actions/runs/${r.id}/jobs?per_page=100`); return { ...r, own: names.map((name) => jobs.filter((j) => j.name === name)) }; });
+  const is = (r, good) => r.own.every((l) => l.length > 0 && l.every(good));
+  if (!runs.length || runs.some((r) => r.status !== "completed" && !is(r, (j) => j.conclusion))) return undefined;
+  return is(runs[0], (j) => j.conclusion === "success") ? runs[0].id : undefined;
 }
 
 /** The jobs of windows-desktop.yml that run on Windows. It is not a required check, so a commit can land with one of them red. */
@@ -195,7 +199,7 @@ export function changedFiles(event, cwd = ROOT) {
   return git("diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0").filter(Boolean);
 }
 
-// Heavy: the browser and render tests, any file of 10 s or more (tools/test-weights.json), and these, which start a
+// Heavy: the browser and render tests, any file of 10 s or more by the clock (tools/test-weights.json; a quiet one goes beside others), and these, which start a
 // browser or build the app under another name. A new one not listed fails the quick job, which has no browser.
 const HEAVY = new Set([
   "packages/app/test/build.test.ts", "packages/app/test/preview.test.ts", "packages/app/test/tools.test.ts",
@@ -205,13 +209,14 @@ const HEAVY = new Set([
 ]);
 // Light whatever they weigh: a change to documents only runs just the light tests, and these read a document (step GP3f). None may open a browser or build the app.
 export const READERS = new Set(["packages/cli/test/phase6.test.ts"]);
-export const isHeavy = (file, weights) => /\.browser\.test\.ts$|^packages\/render\//.test(file) || HEAVY.has(file) || (!READERS.has(file) && (weights[file] ?? UNKNOWN_WEIGHT) >= 10);
+export const isHeavy = (file, weights, source) => /\.browser\.test\.ts$|^packages\/render\//.test(file) || HEAVY.has(file) || (!READERS.has(file) && (weights[file] ?? UNKNOWN_WEIGHT) / (isQuiet(file, source) ? QUIET_GAIN : 1) >= 10);
 
 /** Every tracked test file, light and heavy. */
 export function testFiles() {
   const weights = JSON.parse(fs.readFileSync(path.join(ROOT, "tools/test-weights.json"), "utf8"));
   const files = execFileSync("git", ["ls-files", "-z", "tests", "packages"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter((f) => /\.test\.(mjs|ts)$/.test(f));
-  return { light: files.filter((f) => !isHeavy(f, weights)), heavy: files.filter((f) => isHeavy(f, weights)) };
+  const heavy = files.filter((f) => isHeavy(f, weights, fs.readFileSync(path.join(ROOT, f), "utf8")));
+  return { light: files.filter((f) => !heavy.includes(f)), heavy };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -14,26 +14,34 @@ import { testFiles } from "./changed.mjs";
 
 const FILE = path.resolve(import.meta.dirname, "test-weights.json"), RUNS = 3;
 
-/** The seconds of every test file in a run's log (`gh run view --log`), or null when it is not a whole run dealt over groups. */
-export function timesOf(log) {
-  const lines = log.split(/\r?\n/).map((l) => l.replace(/^[^\t]*\t[^\t]*\t\S+Z /, ""));
-  const groups = new Set(lines.flatMap((l) => l.match(/^ *IVALDI_SHARD: \d+\/(\d+)$/)?.[1] ?? [])), seen = new Set(), times = new Map();
-  let listed = 0;
-  for (const [i, l] of lines.entries()) {
-    const [, group, count] = l.match(/^test job (\d+) ran these (\d+) test files to the end/) ?? [];
-    if (!group) continue;
-    seen.add(group);
-    // A log cut off inside the last number has no line after it.
-    if (lines[i + 1 + Number(count)] === undefined) return null;
-    listed += Number(count);
-    for (const row of lines.slice(i + 1, i + 1 + Number(count))) {
-      const [, file, seconds] = row.match(/^(\S+\.test\.(?:mjs|ts)) (\d+)$/) ?? [];
-      if (file) times.set(file, Number(seconds));
-    }
-  }
-  const [count] = groups;
-  return groups.size === 1 && count > 1 && seen.size === Number(count) && listed > 0 && times.size === listed ? times : null;
+/**
+ * What one test job's log says: its group, the number of groups and the seconds of each file; or null when it is not whole.
+ * The list is the one of the job's last step (tools/changed.mjs ran), not what a test prints before it, and it is whole only
+ * when GitHub's own next words follow the last row: a number cut short has something else there.
+ */
+function listOf({ name, log }) {
+  const lines = log.split(/\r?\n/).map((l) => l.match(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z (.*)$/)?.[1]);
+  const at = lines.lastIndexOf("##[group]Run node tools/changed.mjs ran");
+  if (at < 0) return null;
+  const step = lines.slice(at), head = step.indexOf("##[endgroup]") + 1;
+  const group = name.match(/^test \((\d+)\)(?: again)?$/)[1];
+  const count = step.slice(0, head).map((l) => l?.match(/^ +IVALDI_SHARD: (\d+)\/(\d+)$/)).find((m) => m?.[1] === group)?.[2];
+  const [, of, files] = step[head]?.match(/^test job (\d+) ran these (\d+) test files to the end/) ?? [], listed = Number(files);
+  const rows = step.slice(head + 1, head + 1 + listed).map((l) => l?.match(/^(\S+\.test\.(?:mjs|ts)) (\d+)$/));
+  if (!count || of !== group || !listed || rows.some((r) => !r) || step[head + 1 + listed] !== "Post job cleanup.") return null;
+  return { group: Number(group), count: Number(count), rows: rows.map(([, f, s]) => [f, Number(s)]) };
 }
+
+/** The seconds of every test file in a run, from the logs of its jobs that passed, or null when any of its groups is not there once and whole. */
+export function timesOf(jobs) {
+  const lists = jobs.filter(isTestJob).map(listOf), count = lists[0]?.count;
+  // The part before the line is one group: not a whole run.
+  if (!(count > 1) || lists.length !== count || lists.some((l) => l?.count !== count)) return null;
+  if (lists.map((l) => l.group).sort((a, b) => a - b).some((g, i) => g !== i + 1)) return null;
+  const rows = lists.flatMap((l) => l.rows), times = new Map(rows);
+  return times.size === rows.length ? times : null;
+}
+const isTestJob = (j) => /^test \(\d+\)(?: again)?$/.test(j.name) && j.conclusion === "success";
 
 /** The weights by these runs' times for the test files there are now, and the files that no run timed. */
 export function newWeights(runs, old, files) {
@@ -51,12 +59,30 @@ export function newWeights(runs, old, files) {
 export const written = (weights) => `${JSON.stringify(Object.fromEntries(Object.entries(weights).sort(([a], [b]) => (a < b ? -1 : 1))), null, 1)}\n`;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  // Anything gh or git cannot say throws here, before the file is touched.
-  const gh = (...args) => execFileSync("gh", args, { encoding: "utf8", timeout: 120_000, maxBuffer: 256 * 2 ** 20 });
+  // Anything gh, GitHub or git cannot say throws here, before the file is touched.
+  const gh = (...args) => execFileSync("gh", args, { encoding: "utf8", timeout: 60_000 }).trim();
+  const token = gh("auth", "token"), { nameWithOwner } = JSON.parse(gh("repo", "view", "--json", "nameWithOwner"));
+  // Each job's own log, as in tools/changed.mjs lost. `gh run view --log` reads the logs of the steps, which GitHub puts away
+  // after about an hour, and then it prints nothing and says all is well.
+  const get = async (at) => {
+    const r = await fetch(`${process.env.GITHUB_API_URL ?? "https://api.github.com"}/repos/${nameWithOwner}/actions/${at}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(60_000) });
+    if (!r.ok) throw new Error(`${at} could not be read: ${r.status}`);
+    return r;
+  };
+  const jobsOf = async (id) => {
+    const all = [];
+    for (let page = 1; ; page++) {
+      const { jobs, total_count } = await (await get(`runs/${id}/jobs?per_page=100&page=${page}`)).json();
+      all.push(...jobs);
+      if (all.length >= total_count) break;
+      if (!jobs.length) throw new Error(`GitHub gave ${all.length} of the ${total_count} jobs of run ${id}`);
+    }
+    return Promise.all(all.filter(isTestJob).map(async (j) => ({ ...j, log: await (await get(`jobs/${j.id}/logs`)).text() })));
+  };
   const runs = [];
   for (const { databaseId: id } of JSON.parse(gh("run", "list", "--workflow", "test.yml", "--event", "merge_group", "--status", "success", "--limit", "10", "--json", "databaseId"))) {
-    const times = timesOf(gh("run", "view", String(id), "--log"));
-    console.log(times ? `merge run ${id}: ${times.size} test files` : `merge run ${id} is not whole, or its log holds no file times: left out`);
+    const times = timesOf(await jobsOf(id));
+    console.log(times ? `merge run ${id}: ${times.size} test files` : `merge run ${id} is not whole, or its logs hold no file times: left out`);
     if (times) runs.push(times);
     if (runs.length === RUNS) break;
   }
