@@ -30,7 +30,7 @@ export function useSwitch(c: Ctx) {
   };
   useEffect(() => {
     history.replaceState({ screen: next ? "new" : "old" }, "");
-    const onBack = () => show(isNew());
+    const onBack = () => { setLost(false); show(isNew()); }; // Back and Forward keep nothing, so nothing is lost by them (E58)
     addEventListener("popstate", onBack);
     return () => removeEventListener("popstate", onBack);
   }, []);

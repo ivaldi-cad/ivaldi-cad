@@ -163,6 +163,8 @@ header .try-new { @media (min-width: 1200px) { width: auto; gap: 6px; padding: 0
 
   [data-pane=tree] { .sum { color: var(--mute); font-size: 13px; white-space: nowrap; } .sum .mono { font-size: 13px; } .fine { padding: 0 14px; margin: 0 0 4px; } }
   [data-pane=tree] ul { list-style: none; margin: 0; padding: 0 5px; } [data-pane=tree] ul ul { padding: 0 0 0 14px; } .scroll { overflow: auto; min-height: 0; }
+  /* A row or a step out of sight has no style worked out, so a long design does not hold the screen (step S13a); its outline stays inside, where it is not cut off. */
+  [data-pane=tree] .row { content-visibility: auto; contain-intrinsic-height: auto 32px; } .track button.step { content-visibility: auto; contain-intrinsic-width: auto 120px; } .nx .row :focus-visible { outline-offset: -2px; }
   .row { display: flex; align-items: center; border-radius: 7px; margin-bottom: 1px; }
   .row:hover { background: var(--hover); } .row.on { background: var(--tint); color: var(--ontint); }
   .row .pick { border: 0; background: none; padding: 2px 2px 2px 8px; flex: 1; min-width: 0; text-align: left; } .row .pick:hover { background: none; }

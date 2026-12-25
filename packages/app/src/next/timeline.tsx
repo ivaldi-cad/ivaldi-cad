@@ -8,6 +8,7 @@ import type { Ctx } from "../state.tsx";
 import { says } from "./bar.tsx";
 import { edit, finish, madeOf, nameOf, oneHole, rollTo, stop } from "./draw.tsx";
 import { Icon, type IconName } from "./icons.tsx";
+import { waiting } from "./lists.tsx";
 import { drag } from "./panes.tsx";
 import type { Screen } from "./screen.ts";
 import { sketchWords } from "./shapes.ts";
@@ -29,15 +30,21 @@ export function stepSize(c: Ctx, d: DrawnStep): string {
   return d.kind === "combine" ? d.op : "";
 }
 
-/** What became of each step, asked as the old screen's timeline asks it: a solid is only built once the modeller has said so. */
+/**
+ * What became of each step, asked as the old screen's timeline asks it: a solid is only built once the modeller has said so, and no
+ * step is built, broken or waiting by the piece as it was: until the new one is in, it is pending. A refused change leaves the last good piece, and its marks.
+ */
 function statesOf(c: Ctx): { state: string; why: string; later: boolean }[] {
-  const rows = c.drawn as DrawnStep[], { committed, unverified } = c.modelled;
+  const rows = c.drawn as DrawnStep[], { committed, unverified } = c.modelled, open = waiting(c) && !c.workerErr ? "pending" : "unknown", was = c.refused && !c.building ? c.model?.steps : undefined;
   const built = (c.rolled === undefined ? rows : rows.slice(0, c.rolled)).filter((_, i) => c.currentSteps?.[i]?.state === "built");
   return rows.map((d, i) => {
-    const solid = isReplayStep(d), later = c.rolled !== undefined && i >= c.rolled, st = solid ? c.currentSteps?.[i] : c.model?.steps.find((x) => x.name === d.name);
-    if (d.off || !solid || later || (st && st.state !== "built")) return { state: d.off ? "off" : later && solid ? "built" : st?.state ?? "built", why: st?.why ?? "", later };
+    const solid = isReplayStep(d), later = c.rolled !== undefined && i >= c.rolled, st = c.currentSteps?.[i] ?? (solid ? undefined : was?.find((x) => x.name === d.name));
+    if (d.off || later) return { state: solid && !d.off ? "built" : "off", why: "", later };
+    if (st && (!solid || st.state !== "built")) return { state: st.state, why: st.why ?? "", later };
+    const lost = committed?.error || unverified;
+    if (!solid || (!st && !lost)) return { state: open, why: "", later };
     const got = committed ? solidResult(built, committed.parts, d) : undefined;
-    const state = committed?.error || unverified ? "unknown" : !c.currentSteps ? "pending" : got ? ({ ok: "built", broken: "broken", skipped: "waits" } as Record<string, string>)[got.status] ?? "unknown" : committed ? "unknown" : "pending";
+    const state = lost ? "unknown" : got ? ({ ok: "built", broken: "broken", skipped: "waits" } as Record<string, string>)[got.status] ?? "unknown" : committed ? "unknown" : "pending";
     return { state, why: got?.message ?? committed?.error ?? "", later };
   });
 }
