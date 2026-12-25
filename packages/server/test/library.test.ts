@@ -217,7 +217,7 @@ test("part of E38 (the design file; STEP and DXF come in with step 2.4): each da
   for (let i = 0; i < 100; i++) { const at = (i * 7919) % good.length; put(one, `swapped/${i}.json`, `${good.slice(0, at)}${"#}7x\""[i % 5]}${good.slice(at + 1)}`); }
   addFolder(one, dir);
   const was = everything(one), t0 = performance.now(), before = process.memoryUsage().rss;
-  const { designs } = await scan({ dir, waitMs: 60000 });
+  const designs = (await scan({ dir, waitMs: 60000 })).designs.flatMap((d) => [d, ...d.copies ?? []]); // a swapped letter can leave the same design
   assert.ok(performance.now() - t0 < 10000, "within 10 s");
   assert.ok(process.memoryUsage().rss - before < 2 ** 30, "under 1 GB");
   const why = new Map(designs.map((d) => [d.file, d.cannotOpen]));
@@ -234,7 +234,7 @@ test("part of E38 (the design file; STEP and DXF come in with step 2.4): each da
 test("a file that may not be read is listed with the reason, and is tried again the next time", async (t) => {
   const { dir, folder } = place(t), one = folder("one");
   put(one, "a.json");
-  put(one, "b.json");
+  put(one, "b.json", madeUp(2));
   addFolder(one, dir);
   const read = fs.promises.readFile;
   const m = t.mock.method(fs.promises, "readFile", (async (...a: Parameters<typeof read>) => {

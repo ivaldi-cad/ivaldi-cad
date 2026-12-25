@@ -731,7 +731,7 @@ export function recordDesign(input: unknown, who: Who, dir = dataDir(), from?: D
   return { entry: record(designRecord(design, who, h, from, lastData), dir), recorded: true };
 }
 
-function designRecord(design: Design, who: Who, sha256: string, from?: Design, last?: { design: Design }): Omit<Entry, "at" | "prev"> {
+export function designRecord(design: Design, who: Who, sha256: string, from?: Design, last?: { design: Design }): Omit<Entry, "at" | "prev"> {
   const data: Record<string, unknown> = { sha256, design };
   if (from) {
     data.from = { version: from.version, sha256: hashOf(from) };
