@@ -148,3 +148,83 @@ test("a size takes a or an as it is spoken", () => {
   for (const s of [`8"`, `8-1/2"`, `11"`, `11-3/4"`, `11/16"`, `18"`, `18-1/4"`, `80"`, `84-1/2"`, `89"`, "open bay"]) assert.equal(an(s), `an ${s}`);
   for (const s of [`1"`, `1-1/8"`, `7/8"`, `10"`, `16"`, `20"`, `28"`, `78"`, `90"`, `110"`, `118"`, `180"`, "door"]) assert.equal(an(s), `a ${s}`);
 });
+
+// Step 2.44h: the shop's notes give the sizes of the finished parts, as the customer's lines and the drawing beside them do.
+const shop = (params: Record<string, unknown>, start: string, ...moves: Moves) =>
+  line(buildDesign({ ...design(params), overrides: moves.map(([part, move]) => ({ part, move, why: "test" })) }).notes, start)!;
+const has = (note: string, ...words: string[]) => { for (const w of words) assert.ok(note.includes(w), `"${w}" is not in: ${note}`); };
+const SEE = " As drawn: see the elevations.";
+
+test("the shop's note on the case gives its size, its frame and its opening as the parts stand (step 2.44h)", () => {
+  const first = (...moves: Moves) => shop(TWO, "Case ", ...moves);
+  assert.equal(first(), "Case 48 W x 20 D x 36 H; frame 46 x 18 x 34-1/2; inside between the legs 42 x 14; opening 29-1/2 tall (4 to 33-1/2 off the floor).");
+  has(first(["top.slab", [0, 0, 1]]), "Case 48 W x 20 D x 37 H; frame 46 x 18 x 34-1/2;");
+  has(first(["frame.leg.FL", [2, 0, 0]], ["frame.leg.BL", [2, 0, 0]]), "frame 44 x 18 x 34-1/2; inside between the legs 40 x 14;");
+  has(first(["face.rail.bottom", [0, 0, 2]]), "opening 27-1/2 tall (6 to 33-1/2 off the floor).");
+  assert.equal(first(["face.rail.bottom", [0, 0, 40]]), `Case 48 W x 20 D x 44 H; frame 46 x 18 x 34-1/2; inside between the legs 42 x 14; opening as drawn.${SEE}`);
+});
+
+test("the shop's note on the top gives its overhang, and a gusset moved by hand where it stands (step 2.44h)", () => {
+  const top = (...moves: Moves) => shop(TWO, "Top: ", ...moves);
+  has(top(), `, 1" overhang all round, `, "; 3 gussets on each long rail at 10, 24, 38 (spaced evenly, half a pitch at each end).");
+  has(top(["top.slab", [0.5, 0, 0]]), `, overhang 1/2" left, 1-1/2" right, 1" front, 1" back, `, "; gussets at 9-1/2, 23-1/2, 37-1/2 on the front and back rails.");
+  has(top(["top.gusset.front.2", [3, 0, 0]]), `, 1" overhang all round, `, "; gussets at 10, 27, 38 on the front rail and at 10, 24, 38 on the back rail.");
+  has(top(["top.slab", [15, 0, 0]]), "; gussets as drawn on the front and back rails.", SEE);
+});
+
+test("the shop's notes on bays, shelves and sides give what the parts leave (step 2.44h)", () => {
+  const bays = (...moves: Moves) => shop(TWO, "Bays left", ...moves), shelves = (...moves: Moves) => shop(TWO, "Shelves", ...moves);
+  has(bays(), "Bays left to right: 16 open, 20 open; 3 stiles front and back. ", ` in one angle frame 14 x 29-1/2, 1" in from the legs.`);
+  has(bays(["face.stile.2", [-1, 0, 0]]), "Bays left to right: 15 open, 20 open;");
+  has(bays(["face.stile.2", [-20, 0, 0]]), "Bays left to right: open as drawn, 20 open;", SEE);
+  has(bays(["sidepanel.L.frame.top", [0, 0, 1]]), "in one angle frame 14 x 29-1/2 to 30-1/2, ");
+  has(shelves(), "Shelves: bay 1 at 14, 24; bay 2 at 14 (tops above the floor)");
+  has(shelves(["shelf.1.1", [0, 0, 2.53]]), "Shelves: bay 1 at 16-1/2 [16.53], 24; bay 2 at 14 (tops above the floor)");
+  has(shelves(["shelf.1.1", [0, 50, 0]]), "Shelves: bay 1 as drawn; bay 2 at 14 (tops above the floor)", SEE);
+});
+
+test("the shop's note on a door gives the door, its boxes, the opening behind it and the shelf it closes on (step 2.44h)", () => {
+  const door = (...moves: Moves) => shop(CLIENT_D, "Door L", ...moves);
+  has(door(), "Door L: 13 x 11-1/4 over a 12-1/2 x 10-3/4 opening, ", "bottom to top walnut 4-3/4, mesh 4-1/2;");
+  has(door(["door.L.tube.top", [0, 0, 1]]), "Door L: 13 x 12-1/4 over a 12-1/2 x 10-3/4 opening, ");
+  has(door(["face.rail.top", [0, 0, -1]], ["face.stile.2", [-1, 0, 0]]), "Door L: 13 x 11-1/4 over a 11-1/2 x 9-3/4 opening, ");
+  has(door(["back.stile.2", [-1, 0, 0]], ["divider.1", [-1, 0, 0]]), "Door L: 13 x 11-1/4 over a 12-1/2 x 10-3/4 opening, "); // the front frame's, which the door lies over
+  has(door(["door.L.box2.frame.top", [0, 0, 0.5]]), "walnut 4-3/4, mesh 5;");
+  const one = { W: 30, D: 20, H: 36, back: "closed", shelves: [18], bays: [{ w: 20, door: { hinge: "L" } }] };
+  has(shop(one, "Door"), "magnet catching on the shelf at 18;");
+  has(shop(one, "Door", ["shelf.1.1", [0, 0, 5]]), "magnet as drawn, its shelf moved away;", SEE);
+  // A pair on a flange: the gap, the weld and the lap.
+  const pair = { W: 42, D: 24, H: 96, back: "closed", shelves: [17.25], stack: { mid: 30, shelves: [43.5, 69.5] }, bays: [{ w: 32, door: { pair: "flange", boxes: [{ fill: "mesh", h: 24.5 }] } }] };
+  has(shop(pair, "Bay 1"), "doors meeting 1/8 apart ", " welded 3/8 onto ", " laps a full 1/2 behind ");
+  has(shop(pair, "Bay 1", ["door.L.flange", [0.125, 0, 0]]), "doors meeting 1/8 apart ", " welded 1/4 onto ", " laps a full 5/8 behind ");
+  has(shop(pair, "Stacked"), "mid rail at 30 to 31;", "2 shelves above at 43-1/2, 69-1/2,");
+  has(shop(pair, "Stacked", ["face.rail.mid", [0, 0, 1]]), "below a 1x1 mid rail as drawn; open above", SEE);
+  has(shop(pair, "Stacked", ["face.rail.mid", [0, 0, 1]], ["back.rail.mid", [0, 0, 1]], ["shelf.open.1", [0, 0, -2]]), "mid rail at 31 to 32;", "2 shelves above at 41-1/2, 69-1/2,");
+});
+
+test("the shop's notes on drawers, a hutch and a wall unit give their sizes as they stand (step 2.44h)", () => {
+  const chest = { W: 30, D: 24, H: 36, back: "closed", bays: [{ w: 20, drawers: { faces: [10, 19.5] } }] };
+  has(shop(chest, "Drawers"), "faces top to bottom 10, 19-1/2;");
+  has(shop(chest, "Drawers", ["drawer.1-1.face.frame.top", [0, 0, 0.5]]), "faces top to bottom 10-1/2, 19-1/2;");
+  const hutch = { W: 45, D: 24, H: 36, back: "closed", bays: [{ w: 35 }], hutch: { d: 8, h: 84, shelves: [50] } };
+  has(shop(hutch, "Hutch"), `Hutch: 8" deep post frame (R42a) on the top, 84" to the top of its `, "shelves at 50 (tops above the floor);");
+  has(shop(hutch, "Hutch", ["hutch.top", [0, 0, -4]], ["hutch.shelf.1", [0, 0, 5]], ["hutch.post.FL", [0, -1, 0]]), `Hutch: 9" deep `, `, 80" to the top of its `, "shelves at 55 (tops");
+  const wall = { W: 77, D: 24, H: 36, back: "open", dividers: true, bays: [{ w: 23 }, { w: 17 }, { w: 23 }],
+    wall_unit: { d: 12, h: 104, mid: 90, bays: [{ w: 26, door: { hinge: "L" }, shelves: [51, 64] }, { w: 11, wood_shelves: [55.5] }, { w: 26, door: { hinge: "R" }, shelves: [51] }] } };
+  has(shop(wall, "Wall unit: "), "Wall unit: 75 x 12, posts floor to 104, a plain walnut crown to 107-3/4 ", "bays left to right 26 mirror door, 11 open, 26 mirror door;", "to the mid rail at 90, ");
+  has(shop(wall, "Wall unit: ", ["wall.post.FR", [2, 0, 0]], ["wall.divider.1", [-1, 0, 0]], ["wall.rail.mid.front", [0, 0, -2]]), "Wall unit: 77 x 12, ", "bays left to right 25 mirror door, 11 open, 26 mirror door;", "to the mid rail at 88, ");
+  has(shop(wall, "Wall unit: ", ["wall.crown.cap", [0, 0, 2]]), " crown to 109-3/4 ");
+  has(shop(wall, "Wall unit shelves"), "Mirror Bay L at 51, 64; bay 2 (open) in ", " at 55-1/2; Mirror Bay R at 51 (tops above the floor)");
+  has(shop(wall, "Wall unit shelves", ["wall.shelf.1.2", [0, 0, 3]]), "Mirror Bay L at 51, 67;");
+  has(shop(wall, "Mirror Door L", ["wall.rail.mid.front", [0, 0, -2]]), " over a 26 x 50 opening, ");
+});
+
+test("a leg let down under the floor counts in the shop's overall height and in the customer's alike (step 2.44h)", () => {
+  const down: Moves = [["frame.leg.FL", [0, 0, -4]]];
+  has(shop(TWO, "Case ", ...down), "Case 48 W x 20 D x 40 H; frame 46 x 18 x 38-1/2;", "opening 29-1/2 tall (8 to 37-1/2 off the floor).");
+  has(shop(TWO, "Shelves", ...down), "bay 1 at 18, 28; bay 2 at 18 (tops above the floor)");
+  const c = moved(TWO, ...down);
+  assert.equal(c.spec[0], `Overall 48" W x 20" D x 40" H.`);
+  assert.equal(c.confirm[0], `Overall size (48" W x 20" D x 40" H shown).`);
+  assert.equal(line(c.confirm, "Shelf heights"), `Shelf heights (bay 1 at 18", 28"; bay 2 at 18" shown).`);
+});

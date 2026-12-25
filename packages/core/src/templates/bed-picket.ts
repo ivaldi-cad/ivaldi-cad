@@ -16,7 +16,7 @@ import {
   type Part, type Placement, type SheetPart, type BoardPart, type Vec3, FINISH_WORDS,
 } from "../part.ts";
 import { stock } from "../stock.ts";
-import { AX, boxesOf, boxFrame, boxOf, neg, outside, said, shown, toLocal } from "./geom.ts";
+import { alike, AX, boxesOf, boxFrame, boxOf, DRAWN, floorOf, neg, outside, said, shown, told, toLocal, written, type Note } from "./geom.ts";
 
 export const ID = "bed.picket@1";
 
@@ -120,7 +120,7 @@ export function build(params: Record<string, unknown>): Build {
   const RZ = P.rail_z;
   const finish = P.finish;
   const parts: Part[] = [];
-  const notes: string[] = [];
+  const notes: Note[] = [];
 
   // ---- refusals, in plain words
   const picketH = (H: number) => H - FRAME - (RZ + FRAME);
@@ -198,7 +198,7 @@ export function build(params: Record<string, unknown>): Build {
       linear(`${r}.picket.${i + 1}`, assembly, `1x1 Picket ${assembly} ${decimal(ph)}`, "tube 1x1 16ga",
         [x, x + PICKET, y0 + 0.5, y1 - 0.5, RZ + FRAME, H - FRAME], "z", AX.x, [SQ, SQ], `${assembly} picket`);
     }
-    notes.push(`${assembly}: ${dimensionSize(H)} tall, ${P.pickets} pickets 1x1 x ${dimensionSize(ph)}, ${dimensionSize(gap)} clear between`);
+    notes.push(() => `${assembly}: ${told([outside(parts, new RegExp(`^${r}\\.`))[2]])} tall, ${P.pickets} pickets 1x1 x ${dimensionSize(ph)}, ${told(gapsOf(parts, r), (s) => `${s} clear between`, `spacing ${DRAWN}`)}`);
   }
 
   // ---- side rails with the standard 7 ga side rail plate on each end, angle slat ledgers inside
@@ -280,29 +280,51 @@ export function build(params: Record<string, unknown>): Build {
   item("bolts", "bolt 1/4-20x3/4 + lock washer", 4 * 4 + 2 * 2, "16 rail plates to posts + 4 spine plates to bottom rails");
   item("leg-plugs", "leg plug 2x2", 4, "posts");
 
-  notes.push(`Side rails 2x2 x ${dimensionSize(railLen)} at ${dimensionSize(RZ)}-${dimensionSize(RZ + FRAME)}" (${dimensionSize(RZ)}" clear under the bed)`);
-  notes.push(`${P.slats} pine slats 3x1 x ${dimensionSize(slatLen)}, loose on 1x1x1/8 angle ledgers inside the rails, flush with the rail tops`);
+  notes.push(() => {
+    const floor = floorOf(parts), [from, to] = [4, 5].map((k) => alike(boxesOf(parts, /^side-rail\./).map((b) => b[k]! - floor))); // CAD: a box's ends, by index
+    return `Side rails 2x2 x ${dimensionSize(railLen)} at ${[from, to].includes(DRAWN) ? `the heights ${DRAWN}` : `${from}-${to}"`} (${told([clearUnder(parts)], (s) => `${s}" clear under the bed`, `clear height ${DRAWN}`)})`;
+  });
+  notes.push(() => {
+    const { between, level } = slatsIn(parts);
+    return `${P.slats} pine slats 3x1 x ${dimensionSize(slatLen)}, ${between ? `loose on 1x1x1/8 angle ledgers inside the rails${level ? ", flush with the rail tops" : ""}` : `placed ${DRAWN}`}`;
+  });
   notes.push(`Mattress: ${SIZES[P.size].mattress}. Finish: ${finish}. Slats stay raw pine. Bolts raw.`);
 
-  return { parts, notes };
+  return { parts, get notes() { return written(notes); } };
+}
+
+// ---- how the shop's notes and the customer's lines measure the finished bed (steps 2.44g and 2.44h)
+
+/** Between the posts and the pickets of a board, left to right, each from the farthest right edge so far. No gap has a true size once a picket is out of its board. */
+function gapsOf(parts: readonly Part[], board: string): number[] {
+  const posts = boxesOf(parts, new RegExp(`^${board}\\.post\\.`)), pickets = boxesOf(parts, new RegExp(`^${board}\\.picket\\.`));
+  if (pickets.some((p) => [0, 2, 4].some((k) => posts.every((b) => p[k]! >= b[k + 1]!) || posts.every((b) => p[k + 1]! <= b[k]!)))) return [0]; // CAD: a box's ends, by index
+  const [first, ...rest] = [...posts, ...pickets].sort((a, b) => a[0] - b[0]);
+  let edge = first![1];
+  return rest.flatMap((b) => { const gap = b[0] - edge; edge = Math.max(edge, b[1]); return gap > EPS ? [gap] : []; });
+}
+
+/** The lowest thing under the bed, above the floor. The posts and the side rail plates at them stand beside it, as does a leg drawn to the floor. */
+function clearUnder(parts: readonly Part[]): number {
+  const floor = floorOf(parts), low = (role: RegExp) => boxesOf(parts, role).map((b) => b[4] - floor); // CAD: a box's ends, by index
+  return Math.min(...low(/^(?!(head|foot)board\.post\.|side-plate\.|drawn\.)/), ...low(/^drawn\./).filter((z) => z > EPS));
+}
+
+/** Whether every slat rests between the side rails, and is level with their tops. */
+function slatsIn(parts: readonly Part[]): { between: boolean; level: boolean } {
+  const slats = boxesOf(parts, /^slat\./), [l, r] = [boxOf(parts, "side-rail.L")!, boxOf(parts, "side-rail.R")!];
+  return {
+    between: slats.every((s) => s[0] > l[1] - EPS && s[1] < r[0] + EPS && [l, r].every((b) => s[2] > b[2] - EPS && s[3] < b[3] + EPS && s[4] < b[5] && s[5] > b[4])), // CAD: a box's ends, by index
+    level: slats.every((s) => [l, r].every((b) => Math.abs(s[5] - b[5]) < EPS)), // CAD: a box's ends, by index
+  };
 }
 
 /** The customer's notes for the approval set, in their words (no gauges, cuts or rule codes). `parts`, the finished bed (build.ts hands them in, moved and drawn ones too), give every size. */
 export function customer(params: Record<string, unknown>, parts: readonly Part[] = build(params).parts): CustomerNotes {
   const P = readParams(params), inch = (x: number) => `${fraction(x)}"`, at = (role: RegExp) => boxesOf(parts, role);
   // Heights are off the floor the bed stands on, as the drawing has them: that of a post let down under it.
-  const all = at(/./), floor = Math.min(0, ...all.map((b) => b[4])), [W, L] = outside(all); // CAD: a box's ends, by index
-  const head = inch(outside(at(/^headboard\./))[2] - floor), foot = inch(outside(at(/^footboard\./))[2] - floor);
-  // Between the posts and the pickets of each board, left to right, each from the farthest right edge so far. No gap has a true size once a picket is out of its board.
-  const gaps = ["headboard", "footboard"].flatMap((board) => {
-    const posts = at(new RegExp(`^${board}\\.post\\.`)), pickets = at(new RegExp(`^${board}\\.picket\\.`));
-    if (pickets.some((p) => [0, 2, 4].some((k) => posts.every((b) => p[k]! >= b[k + 1]!) || posts.every((b) => p[k + 1]! <= b[k]!)))) return [0]; // CAD: a box's ends, by index
-    const [first, ...rest] = [...posts, ...pickets].sort((a, b) => a[0] - b[0]);
-    let edge = first![1];
-    return rest.flatMap((b) => { const gap = b[0] - edge; edge = Math.max(edge, b[1]); return gap > EPS ? [gap] : []; });
-  });
-  // The lowest thing under the bed. The posts and the side rail plates at them stand beside it, as does a leg drawn to the floor.
-  const low = [Math.min(...at(/^(?!(head|foot)board\.post\.|side-plate\.|drawn\.)/).map((b) => b[4]), ...at(/^drawn\./).map((b) => b[4]).filter((z) => z > floor + EPS)) - floor]; // CAD: a box's ends, by index
+  const [W, L] = outside(parts, /./), [head, foot] = [/^headboard\./, /^footboard\./].map((board) => inch(outside(parts, board)[2]));
+  const gaps = ["headboard", "footboard"].flatMap((board) => gapsOf(parts, board)), low = [clearUnder(parts)];
   // The room for the mattress: on the side rails, or between them where one stands over the slats; and between the two boards.
   const [mw, ml] = SIZES[P.size].mattress.match(/\d+(\.\d+)?/g)!.map(Number), slats = at(/^slat\./), [l, r] = [boxOf(parts, "side-rail.L")!, boxOf(parts, "side-rail.R")!];
   const over = (rail: Box) => slats.every((s) => rail[5] > s[5] + EPS); // CAD: a box's ends, by index
@@ -311,8 +333,7 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
     [Math.min(...at(/^footboard\./).map((b) => b[2])) - Math.max(...at(/^headboard\./).map((b) => b[3])), ml!, "between the headboard and the footboard"], // CAD: a box's ends, by index
   ] as const).filter(([room, need]) => room < need - EPS).map(([room, , where]) => said([room], (s) => `only ${s} ${where}`, `the room ${where} is as drawn`));
   const but = lacks.length ? `, but ${lacks.join(" and ")}` : "";
-  const between = slats.every((s) => s[0] > l[1] - EPS && s[1] < r[0] + EPS && [l, r].every((b) => s[2] > b[2] - EPS && s[3] < b[3] + EPS && s[4] < b[5] && s[5] > b[4])); // CAD: a box's ends, by index
-  const level = slats.every((s) => [l, r].every((b) => Math.abs(s[5] - b[5]) < EPS)); // CAD: a box's ends, by index
+  const { between, level } = slatsIn(parts);
   const mattress = SIZES[P.size].mattress.replace(/(\d+(?:\.\d+)?) x (\d+(?:\.\d+)?)$/, (_, a: string, b: string) => `${a}" x ${b}"`);
   const steelWords = FINISH_WORDS[P.finish];
   return {

@@ -59,10 +59,10 @@ export const pick = (ps: Seen[], test: (role: string) => boolean, what: string):
   return union(xs);
 };
 
-/** The floor, or what a standing hutch stands on (its bolts go through that); a case on casters counts them (core). */
-const FLOOR = 0;
 /** All the piece's own parts, bought ones left out, as the overall size counts them. */
 const whole = (c: CaseShapes, dir: ViewDir) => union(c.built.map((b) => ({ role: b.part.role, box: boxInView(dir, boxOf(b.shape)) })));
+/** The floor, or what a standing hutch stands on (its bolts go through that): under 0 where a part is let down there, as the notes count it. A case on casters counts them (core). */
+const floorOf = (all: Box2) => Math.min(0, all.v0);
 /** The posts of the hutch on the top or the wall unit behind the case, if there is one. */
 const postsOf = (ps: Seen[]): Box2 | undefined => {
   const posts = ps.filter((q) => /^(hutch|wall)\.post\./.test(q.role));
@@ -156,7 +156,7 @@ export function caseFrontSheet(c: CaseShapes): ViewSheet {
   const top = pick(ps, (r) => r.startsWith("top.slab"), "top");
   const legs = pick(ps, (r) => /^frame\.leg\.F/.test(r), "front legs");
   const rail = pick(ps, (r) => r === "face.rail.bottom", "bottom face rail");
-  const floor = FLOOR, all = whole(c, "front"), posts = postsOf(ps);
+  const all = whole(c, "front"), floor = floorOf(all), posts = postsOf(ps);
   const under = (row: number) => (P: Placed) => at(P, 0, floor)[1] - row * OFF, left = (row: number) => (P: Placed) => at(P, top.u0, 0)[0] - row * OFF;
   const rels: Rel[] = [
     // Something stands over the top: the top's width goes under the case, and the posts', on the legs' lines, stands for the frame's.
@@ -204,7 +204,7 @@ export function caseFrontSheet(c: CaseShapes): ViewSheet {
 function upperSizes(ps: Seen[], posts: Box2, all: Box2, top: Box2, left: (row: number) => Rel["at"]): Rel[] {
   let over = 0, out = 3; // CAD: rows of sizes, the case's own heights take three
   const across = (u0: number, u1: number, row: number): Rel => ({ axis: "h", a: [u0, all.v1], b: [u1, all.v1], at: (P) => at(P, 0, all.v1)[1] + row * OFF });
-  const up = (v: number): Rel => ({ axis: "v", a: [posts.u0, FLOOR], b: [posts.u0, v], at: left(++out) });
+  const up = (v: number): Rel => ({ axis: "v", a: [posts.u0, floorOf(all)], b: [posts.u0, v], at: left(++out) });
   const stiles = ps.filter((q) => /^wall\.(stile\.[LR]|divider\.\d+)$/.test(q.role)).map((q) => q.box).sort((a, b) => a.u0 - b.u0);
   const bays = new Map(stiles.slice(1).map((q, i) => [dimensionSize(q.u0 - stiles[i]!.u1), [stiles[i]!.u1, q.u0] as const]));
   if (stiles.length) over++;
@@ -229,7 +229,7 @@ export function barFrontSheet(c: CaseShapes): ViewSheet {
   const ps = seen(c, "front");
   const top = pick(ps, (r) => r.startsWith("top.slab"), "top");
   const legs = pick(ps, (r) => /^frame\.leg\.F/.test(r), "front legs");
-  const floor = FLOOR;
+  const floor = floorOf(whole(c, "front"));
   const rels: Rel[] = [
     { axis: "h", a: [top.u0, top.v1], b: [top.u1, top.v1], at: (P) => at(P, 0, top.v1)[1] + 2 * OFF },
     { axis: "v", a: [top.u0, floor], b: [top.u0, top.v1], at: (P) => at(P, Math.min(top.u0, legs.u0), 0)[0] - 3 * OFF },
@@ -278,7 +278,7 @@ export function barFrontSheet(c: CaseShapes): ViewSheet {
 export function caseNotes(item: string, qty: number, built: Built[], notes: string[]): string[] {
   const bs = built.map((b) => boxOf(b.shape));
   const span = (i: number) => Math.max(...bs.map((b) => b[i + 1]!)) - Math.min(...bs.map((b) => b[i]!));
-  const high = Math.max(...bs.map((b) => b[5])) - FLOOR; // the casters under a case are bought, and count
+  const high = Math.max(...bs.map((b) => b[5])) - Math.min(0, ...bs.map((b) => b[4])); // CAD: a box's ends, by index. The casters under a case are bought, and count
   return [`${item}: ${fractionWithDecimal(span(0))} W x ${fractionWithDecimal(span(2))} D x ${fractionWithDecimal(high)} H overall. BUILD QTY ${qty}.`, ...notes];
 }
 
@@ -299,7 +299,7 @@ export function caseSideBackSheet(c: CaseShapes, parts: Part[], front: ViewSheet
   const top = pick(ps, (r) => r.startsWith("top.slab"), "top");
   const legs = pick(ps, (r) => /^frame\.leg\.(FR|BR)$/.test(r), "right legs");
   const srail = pick(ps, (r) => /^side\.rail\.R\.bottom$/.test(r), "right side bottom rail");
-  const floor = FLOOR, all = whole(c, "right"), posts = postsOf(ps);
+  const all = whole(c, "right"), floor = floorOf(all), posts = postsOf(ps);
   // A wall unit stands behind the case: the small heights go in front of it. A hutch stands over the top, whose depth goes under.
   const behind = ps.some((q) => q.role.startsWith("wall.post.")), over = posts !== undefined && !behind;
   const beside = (b: Box2, v0: number, v1: number): Rel => ({ axis: "v", a: [behind ? b.u0 : b.u1, v0], b: [behind ? b.u0 : b.u1, v1], at: (P) => (behind ? at(P, b.u0, 0)[0] - OFF : at(P, b.u1, 0)[0] + OFF) });

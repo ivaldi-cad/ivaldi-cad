@@ -8,12 +8,12 @@
 // case-goods-common.md, through case-goods.ts; golden: Client D's Mae media
 // console v3 r7 (goldens/consoles/).
 import type { Build, CustomerNotes, Override } from "../design.ts";
-import { FINISH_WORDS, type Box, type Part } from "../part.ts";
+import { FINISH_WORDS, type Part } from "../part.ts";
 import { isButcherBlock, stock, woodWords } from "../stock.ts";
 import { v } from "../constants.ts";
-import { EPS, fraction } from "../units.ts";
-import { build as buildCase, CASE_PARAMS, frameOf, readCarcass, readCase, segmentShelves, segmentsOf, segmentWords, type BaySpec, type CarcassParams, type CaseParams, type DoorFill } from "./case-goods.ts";
-import { an, boxesOf, boxOf, outside, said, shown } from "./geom.ts";
+import { fraction } from "../units.ts";
+import { bayOpenings, build as buildCase, CASE_ONLY, CASE_PARAMS, overhang, readCarcass, readCase, segmentWords, shelvesAt, type BaySpec, type DoorFill } from "./case-goods.ts";
+import { an, outside, said, shown } from "./geom.ts";
 
 export const ID = "case.console@1";
 /** Every setting a console takes, in the order the case builder reads them. */
@@ -21,33 +21,7 @@ export const PARAMS = CASE_PARAMS;
 
 export function build(params: Record<string, unknown>, saved: readonly Override[] = []): Build {
   const c = buildCase(params, saved);
-  return { parts: c.parts, notes: c.notes };
-}
-
-/**
- * The ends of each bay at its narrowest, front to back: between everything that stands at its two sides, and with `lined` the
- * liners and surround of what it holds too. An end bay on the room floor has no end stile at the front (case.bar@1): the one
- * at the back stands behind what the bay holds. x0 is past x1 where a moved part has closed the bay.
- */
-export function openings(P: Pick<CaseParams, "bays" | "dividers">, parts: readonly Part[], lined = false): { x0: number; x1: number }[] {
-  return P.bays.map((_, i) => {
-    const at = (side: string | number, hand: string) => boxesOf(parts, new RegExp(`^((face\\.stile|${boxOf(parts, `face.stile.${side}`) ? "back\\.stile|" : ""}depth\\.rail|side\\.rail|sidepanel)\\.${side}|frame\\.leg\\.[FB]${side}|divider\\.${P.dividers.indexOf(Number(side)) + 1}`
-      + `${lined ? `|appliance\\.${i + 1}\\.(liner|surround)\\.${hand}` : ""})(\\.|$)`));
-    return { x0: Math.max(...at(i ? i + 1 : "L", "L").map((b) => b[1])), x1: Math.min(...at(i < P.bays.length - 1 ? i + 2 : "R", "R").map((b) => b[0])) };
-  });
-}
-
-/** How far the top stands past the legs. One size reads 1" overhang; else each side is told. A side it is flush with by choice (at the ends, or at the wall) is told only when the sides differ. */
-function overhang(C: CarcassParams, parts: readonly Part[]): string {
-  const f = frameOf(C), [x0, x1, y0, y1] = boxOf(parts, "top.slab")!, legs = (at: string, past: (leg: Box) => number) => boxesOf(parts, new RegExp(`^frame\\.leg\\.${at}$`)).map(past);
-  const sides: [string, number, number[]][] = [
-    ["left", f.fx0, legs(".L", (b) => b[0] - x0)], ["right", C.W - f.fx1, legs(".R", (b) => x1 - b[1])],
-    ["front", f.fy0, legs("F.", (b) => b[2] - y0)], ["back", C.D - f.fy1, legs("B.", (b) => y1 - b[3])], // CAD: a box's ends, by index
-  ];
-  const told = sides.map(([side, set, past]) => (!set && past.every((x) => Math.abs(x) < EPS) ? `flush ${side}` : said(past, (s) => `${s} ${side}`)));
-  if (told.includes("as drawn")) return "overhang as drawn";
-  const sizes = new Set(sides.flatMap(([, set, past]) => (set ? [said(past)] : [])));
-  return sizes.size === 1 && sides.every(([side, set], k) => set || told[k] === `flush ${side}`) ? `${[...sizes][0]} overhang` : `overhang ${told.join(", ")}`;
+  return { parts: c.parts, get notes() { return c.notes; } };
 }
 
 /**
@@ -70,9 +44,9 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
   const topT = top.kind === "wood" ? top.t : 1.5;
   const stain = C.top_stain ? `, ${C.top_stain} stain` : "";
   const fill = (f: DoorFill) => (f === "mesh" ? "steel mesh panel" : f === "hrpo" ? "steel panel" : f === "glass" ? "glass panel" : f === "mirror" ? "mirror panel" : `${species} panel`);
-  const sized = (role: RegExp) => { const [w, d, h] = outside(boxesOf(parts, role)); return `${inch(w)} W x ${inch(d)} D x ${inch(h)} H`; };
+  const sized = (role: RegExp) => { const [w, d, h] = outside(parts, role); return `${inch(w)} W x ${inch(d)} D x ${inch(h)} H`; };
   const U = P.wall_unit, topWood = isButcherBlock(C.top_wood) ? top.label.toLowerCase() : `solid ${top.kind === "wood" ? top.species : "wood"}`;
-  const size = sized(/./), caseSize = sized(/^(?!wall\.|hutch\.|drawn\.)/);
+  const size = sized(/./), caseSize = sized(CASE_ONLY);
   let unit = "";
   if (U) {
     const nD = U.bays.filter((b) => b.door).length, nO = U.bays.length - nD, steel = U.bays.flatMap((b) => b.shelves).length, inTop = U.bays.flatMap((b) => b.wood_shelves).length;
@@ -81,8 +55,8 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
       inTop ? `${plural(inTop, `${topWood} shelf`, `${topWood} shelves`)} in ${sO < nO ? `${sO} of ` : ""}the ${nO === 1 ? "open bay" : `${nO} open bays`}` : nO ? plural(nO, "open bay", "open bays") : ""];
     unit = `Behind the ${caseSize} case, a wall unit ${sized(/^wall\.post\./)}${U.crown === "plain" ? ` with ${an(species)} crown` : ""}: ${holds.filter(Boolean).join(", ")}.`;
   } else if (P.hutch) {
-    const [w, d] = outside(boxesOf(parts, /^hutch\.post\./)), n = P.hutch.shelves.length;
-    unit = `On the ${caseSize} case, an open hutch ${inch(w)} W x ${inch(d)} D, its top ${said([boxOf(parts, "hutch.top")![5]], (s) => `${s} above the floor`)}${n ? `: ${plural(n, `${topWood} shelf`, `${topWood} shelves`)}` : ""}.`; // CAD: a box's ends, by index
+    const [w, d] = outside(parts, /^hutch\.post\./), n = P.hutch.shelves.length;
+    unit = `On the ${caseSize} case, an open hutch ${inch(w)} W x ${inch(d)} D, its top ${said([outside(parts, /^hutch\.top$/)[2]], (s) => `${s} above the floor`)}${n ? `: ${plural(n, `${topWood} shelf`, `${topWood} shelves`)}` : ""}.`;
   }
 
   const doors = P.bays.filter((b) => b.door), drawers = P.bays.filter((b) => b.drawers), open = P.bays.filter((b, i) => !b.door && !b.drawers && !held[i]);
@@ -93,7 +67,7 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
   // A door's boxes bottom to top: "a black walnut panel below a steel mesh panel".
   const doorWords = (b: BaySpec) => b.door!.boxes.map((x) => an(fill(x.fill))).join(" below ");
   const allSame = doors.every((b) => doorWords(b) === doorWords(doors[0]!));
-  const bays = openings(P, parts), width = (b: BaySpec, words?: (size: string) => string, drawn?: string) => { const { x0, x1 } = bays[P.bays.indexOf(b)]!; return said([x1 - x0], words, drawn); };
+  const bays = bayOpenings(P, parts), width = (b: BaySpec, words?: (size: string) => string, drawn?: string) => { const { x0, x1 } = bays[P.bays.indexOf(b)]!; return said([x1 - x0], words, drawn); };
   const between = open.length === 1 && P.bays.indexOf(open[0]!) > 0 && P.bays.indexOf(open[0]!) < P.bays.length - 1;
   const openBay = `open bay${between ? " between" : ""}`, openList = open.map((b) => width(b)).join(", ");
   const openWords = open.length === 1 ? an(width(open[0]!, (w) => `${w} ${openBay}`, `${openBay}, as drawn`)) : `${open.length} open bays (${openList})`;
@@ -115,16 +89,9 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
   if (nDrawers) spec.push(`Soft-close full-extension slides${handles ? "; stainless bar handles" : ""}.`);
   else if (handles) spec.push("Stainless bar handles.");
   // One shelf a height in each compartment: bays with no divider between them share it (Dave 2026-12-10, Client A 4). Each is
-  // told where it stands: the bays it reaches into, and its top above the floor. `set` is its height as given, by which a light
-  // names it; `kept` is false once it has left the case or its place in it (under a stacked case's mid rail, or over it).
-  const legs = boxesOf(parts, /^frame\.leg\./), under = boxOf(parts, "top.slab")![4], mid = P.stack?.mid ?? under; // CAD: a box's ends, by index
-  const shelfAt = (key: string, set: number, lo: number, hi: number) => {
-    const [x0, x1, y0, y1, , top] = boxOf(parts, `shelf.${key}`)!, over = bays.flatMap((b, i) => (x0 < b.x1 && x1 > b.x0 ? [i] : []));
-    return { set, top, over, kept: over.length > 0 && top > lo && top <= hi && legs.some((b) => b[3] > y0) && legs.some((b) => b[2] < y1) }; // CAD: a box's ends, by index
-  };
-  const inside = segmentsOf(P).flatMap((seg, k) => segmentShelves(P, seg).map((h, j) => shelfAt(`${k + 1}.${j + 1}`, h, 0, mid))), shelves = inside.length;
+  // told where it stands.
+  const { inside, above } = shelvesAt(P, parts), shelves = inside.length;
   const shelfWord = P.shelf === "wood" ? `${species} shel` : "steel shel", shelfN = (n: number) => `${n} ${shelfWord}${n === 1 ? "f" : "ves"}`;
-  const above = (P.stack?.shelves ?? []).map((h, j) => shelfAt(`open.${j + 1}`, h, mid, under));
   if (above.length) spec.push(`${shelves ? `${shelfN(shelves)} behind the doors; ` : ""}${above.length} open ${shelfWord}${above.length === 1 ? "f" : "ves"} above them.`.replace(/^./, (ch) => ch.toUpperCase()));
   else if (shelves) spec.push(`${shelfN(shelves)}.`);
   const cords = P.bays.filter((b) => b.cord_hole).length + (P.cord_holes?.length ?? 0), slots = P.slots ?? [];

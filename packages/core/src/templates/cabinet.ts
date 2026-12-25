@@ -17,7 +17,7 @@ export const PARAMS = CASE_PARAMS;
 
 export function build(params: Record<string, unknown>, saved: readonly Override[] = []): Build {
   const c = buildCase(params, saved);
-  return { parts: c.parts, notes: c.notes };
+  return { parts: c.parts, get notes() { return c.notes; } };
 }
 
 export { customer };
