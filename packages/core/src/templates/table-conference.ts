@@ -19,7 +19,7 @@
 // World frame: X along the table (0 at the left end of the top, border included), Y across (0 at the
 // front), Z up, floor at 0. Pedestal 1 stands at the left with its bracket arms toward the middle;
 // pedestal 2 is the same pedestal turned half round about the table's centre, as in the NMFR model.
-import { decimal, fraction } from "../units.ts";
+import { decimal, dimensionSize, fraction } from "../units.ts";
 import { Refusal, type Build } from "../design.ts";
 import { FINISH_WORDS, placement, type Box, type ItemBody, type EndCut, type Finish, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { isButcherBlock, slabRefusal, stock, TOP_WOODS as ALL_TOPS } from "../stock.ts";
@@ -354,15 +354,15 @@ export function build(params: Record<string, unknown>): Build {
   item("subframe-bolts", "bolt subframe", 4, "2 a pedestal: up through the pedestal's top plates into the mounting plate");
   item("feet", "foot hex threaded", 4, "2 a pedestal, threaded into the foot plates", feet);
 
-  const archLen = fraction(ARCH.w);
+  const archLen = dimensionSize(ARCH.w);
   const steelNote = P.color ? `${P.color} powder coat` : P.finish;
   const base = P.size.replace("ft", " ft");
   notes.push(custom
-    ? `Custom conference table on the standard ${base} base: top ${fraction(L)} x ${fraction(W)} with the border, wood ${fraction(tw)} x ${fraction(td)} x ${fraction(tt)}, 31 high. Steel: ${steelNote}.`
-    : `${base} standard conference table: top ${fraction(L)} x ${W} with the border, wood ${fraction(tw)} x ${fraction(td)} x ${fraction(tt)}, 31 high. Steel: ${steelNote}.`);
-  notes.push(`Twin 1/4 archways ${archLen} long, ${fraction(ARCH_GAP)} from each pedestal's inside face; pedestals 36 x 27 x 4 plate shells on threaded hex feet.`);
-  notes.push(`Subframe ${fraction(sub)} x ${fraction(SUB_W)} x 2${custom ? ", centred under the top" : ""}: 2x1x1/8 channel, tall, legs out, 45/45; 2x1 tube stringers and cross pieces (Codey's print).`);
-  notes.push(`Mounting plates: 2x 1/4 x 4 x ${fraction(plateLen)} across the subframe over each pedestal, between the channel webs and flush with its bottom, ${P.plate_holes === "round" ? "2 round 1/2 holes each (as this job was drawn)" : "2 slots 3/4 x 1-1/4 each, along the plate"}; the stringers notch 4 x 1/4 over them; the cross pieces stand tight beside them on the table's centre side. Locate them from the pedestal spacing, not a jig (tables.md).`);
+    ? `Custom conference table on the standard ${base} base: top ${dimensionSize(L)} x ${dimensionSize(W)} with the border, wood ${dimensionSize(tw)} x ${dimensionSize(td)} x ${dimensionSize(tt)}, 31 high. Steel: ${steelNote}.`
+    : `${base} standard conference table: top ${dimensionSize(L)} x ${W} with the border, wood ${dimensionSize(tw)} x ${dimensionSize(td)} x ${dimensionSize(tt)}, 31 high. Steel: ${steelNote}.`);
+  notes.push(`Twin 1/4 archways ${archLen} long, ${dimensionSize(ARCH_GAP)} from each pedestal's inside face; pedestals 36 x 27 x 4 plate shells on threaded hex feet.`);
+  notes.push(`Subframe ${dimensionSize(sub)} x ${dimensionSize(SUB_W)} x 2${custom ? ", centred under the top" : ""}: 2x1x1/8 channel, tall, legs out, 45/45; 2x1 tube stringers and cross pieces (Codey's print).`);
+  notes.push(`Mounting plates: 2x 1/4 x 4 x ${dimensionSize(plateLen)} across the subframe over each pedestal, between the channel webs and flush with its bottom, ${P.plate_holes === "round" ? "2 round 1/2 holes each (as this job was drawn)" : "2 slots 3/4 x 1-1/4 each, along the plate"}; the stringers notch 4 x 1/4 over them; the cross pieces stand tight beside them on the table's centre side. Locate them from the pedestal spacing, not a jig (tables.md).`);
   notes.push("Not built yet, waiting on Kyle: the 1.5 steel border round the top (its section), the archway spacers, bolt sizes, and the tapped hole size for the feet.");
   // ---- the customer's notes for the approval set, in their words (no gauges, cuts or rule codes)
   const steelWords = P.color ? `${P.color} ${FINISH_WORDS[P.finish]}` : FINISH_WORDS[P.finish];

@@ -61,7 +61,7 @@ test("Client A's base: each shelf's end ledgers at its walls (the side and the d
 test("every door closes on the shared shelf behind it (R59), and the notes and the customer's words count two shelves", () => {
   const c = caseGoods.build(BASE);
   assert.match(c.notes.join("\n"), /16 ga floor in 2 panels split under 2 dividers, none under the drawers \(R42\)/);
-  assert.match(c.notes.join("\n"), /Shelves: bays 1 and 2 at 15-9\/16; bays 4 and 5 at 15-9\/16 /);
+  assert.match(c.notes.join("\n"), /Shelves: bays 1 and 2 at 15-9\/16 \[15\.5598\]; bays 4 and 5 at 15-9\/16 \[15\.5598\] /);
   const words = customer(BASE);
   assert.ok(words.spec.includes("2 steel shelves."), words.spec.join("\n"));
   assert.ok(words.confirm.some((s) => s === `Shelf heights (bays 1 and 2 at 15-9/16"; bays 4 and 5 at 15-9/16" shown).`), words.confirm.join("\n"));

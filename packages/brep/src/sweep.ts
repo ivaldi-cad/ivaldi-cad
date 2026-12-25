@@ -264,22 +264,3 @@ export function once(key: string, at: Plane, start: Pt, make: () => { shape: Sha
   }
   return { shape: placed(found.shape, at, start), volume: found.volume };
 }
-
-const FINEST = 1e-12; // CAD: inches; two paths this close are one path, moved
-/** A point of a path as given, which may be anything at all: two numbers, or refused. A third one dropped would leave a rising path flat. */
-function pointOf(p: unknown, what: string): Pt {
-  if (Array.isArray(p) && p.length === 2 && p.every((v) => Number.isFinite(v))) return p as unknown as Pt; // CAD: a count, across and up
-  const read = [p].flat().map((v) => (typeof v === "string" ? JSON.stringify(v) : String(v ?? "nothing"))).join(", ").slice(0, 60); // CAD: a count of letters
-  throw new Refusal(`${what} (${read}). A sweep's path lies on its plane, so each point of it is two numbers, across that plane and up it. Give two for each, and tilt the plane if the path must climb.`);
-}
-/** The path from its own start, so the same path anywhere on the plane reads the same. */
-export const fromStart = (path: readonly PathStep[], from: Pt): PathStep[] => {
-  const [x, y] = pointOf(from, "the path starts at");
-  const by = (p: unknown, what: string) => { const [a, b] = pointOf(p, what); return [a - x, b - y].map((v) => Math.round(v / FINEST) * FINEST) as [number, number]; };
-  if (!Array.isArray(path) || !path.length) throw new Refusal("the path is empty. Give it at least one line or arc.");
-  return path.map((s: { line?: unknown; arc?: { via?: unknown; to?: unknown } } | null, i) => {
-    const piece = `piece ${i + 1} of the path`;
-    if (!s?.line === !s?.arc) throw new Refusal(`${piece} is not one line or one arc. Give each piece of the path as one or the other.`);
-    return s!.arc ? { arc: { via: by(s!.arc.via, `${piece}, an arc, passes through`), to: by(s!.arc.to, `${piece}, an arc, ends at`) } } : { line: by(s!.line, `${piece}, a line, ends at`) };
-  });
-};

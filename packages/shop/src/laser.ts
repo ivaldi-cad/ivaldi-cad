@@ -2,7 +2,7 @@
 // named the way Kyle receives them ("<part> <size> - <gauge> - QTY n.dxf"),
 // a ProNest_Part_List.csv with the Gorilla Tables columns, and a zip of it all.
 // Nothing is written if any part has a web of steel too thin to cut.
-import { decimal, Refusal, safeName, stock, type Design, type Part, type SheetPart } from "@gerarden-cad/core";
+import { decimal, nearestStep, Refusal, safeName, stock, type Design, type Part, type SheetPart } from "@gerarden-cad/core";
 import { dxfText, flatProfile, MIN_WEB, profile, thinnestWeb, type Profile, type Web } from "./dxf.ts";
 import { csvCell } from "./csvcell.ts";
 
@@ -22,7 +22,7 @@ export function gaugeText(stockId: string): string {
   return s.gauge ?? `${decimal(s.t)}in`;
 }
 
-const sig = (p: Profile) => JSON.stringify(p.entities, (_k, v) => typeof v === "number" ? Math.round(v * 1e5) / 1e5 : v);
+const sig = (p: Profile) => JSON.stringify(p.entities, (_k, v) => typeof v === "number" ? nearestStep(v, 1e5) / 1e5 : v);
 
 
 

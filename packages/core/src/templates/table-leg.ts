@@ -21,7 +21,7 @@
 import { v } from "../constants.ts";
 import { asSize, stickWords } from "../rules/words.ts";
 import { live } from "../rules/active.ts";
-import { decimal, fraction, IN_PER_FT } from "../units.ts";
+import { decimal, dimensionSize, fraction, IN_PER_FT } from "../units.ts";
 import { Refusal, type Build } from "../design.ts";
 import { type Box, type EndCut, type Finish, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { stock, THICK_TOPS, TOP_WOODS as ALL_TOPS, isButcherBlock } from "../stock.ts";
@@ -226,6 +226,7 @@ export function build(params: Record<string, unknown>): Build {
 
   const parts: Part[] = [];
   const notes: string[] = [];
+  const offFloor = (z: number) => dimensionSize(z) === "0" ? "on the floor" : `${dimensionSize(z)} off the floor`;
   const steel = { finish: P.finish, ...(P.color ? { color: P.color } : {}), orderedBy: "Kyle or Tone" as const };
   let n = 0;
   const id = () => `p${++n}`;
@@ -345,8 +346,8 @@ export function build(params: Record<string, unknown>): Build {
       linear(`ledger.low.${k}`, LOWER, `${LEDGER} ${word} ${decimal(longLen)}`, "angle 1x1x1/8", [wl + ls, wr - ls, ay0, ay0 + A, ledgerTop - A, ledgerTop], along, up, [SQ, SQ],
         "Shelf ledger, under the front and back edges, welded to the low rail, 2 short of the space between the legs (R42)");
     }
-    notes.push(`Lower shelf: ${steelShelf ? "16 ga steel, welded" : `${stock(P.top_wood).label} ${fraction(shelfT)}`} ${fraction(sw)} x ${fraction(sd)} (${asSize(play())} off the legs at each end, ${asSize(under())} under the ${fraction(yb - yf)} between the legs, R42), `
-      + `on four 1x1x1/8 angle ledgers (${fraction(longLen)} front and back, ${fraction(endLen)} at the ends) in a low ${lz} frame ${fraction(P.low_z)} off the floor.`);
+    notes.push(`Lower shelf: ${steelShelf ? "16 ga steel, welded" : `${stock(P.top_wood).label} ${dimensionSize(shelfT)}`} ${dimensionSize(sw)} x ${dimensionSize(sd)} (${asSize(play())} off the legs at each end, ${asSize(under())} under the ${dimensionSize(yb - yf)} between the legs, R42), `
+      + `on four 1x1x1/8 angle ledgers (${dimensionSize(longLen)} front and back, ${dimensionSize(endLen)} at the ends) in a low ${lz} frame ${offFloor(P.low_z)}.`);
   }
   if (P.lower === "stretcher") {
     // A spine stretcher (Leg tables 4 and 7, as an earlier table): 2x2 end rails between each pair of legs, the spine down the middle between them.
@@ -372,11 +373,11 @@ export function build(params: Record<string, unknown>): Build {
 
   const name = kind === "coffee" ? "Coffee table" : kind === "end" ? "End table" : "Sofa table";
   notes.unshift(
-    `${name} ${fraction(L)} x ${fraction(D)} x ${fraction(H)}: ${top.label} top ${fraction(tt)}, 1" over the frame all round, edges eased 1/8, grain along the length; `
-      + `${sz} legs ${fraction(legLen)} under a ${fraction(Lf)} x ${fraction(Df)} ${fz} frame on edge, mitred 45/45. Steel: ${P.color ? `${P.color} powder coat` : P.finish}.`,
-    `${nGussets} gussets: ${longAt.length} on each long rail${kind === "sofa" ? ` (one per ${fraction(gussetPitch() / IN_PER_FT)} ft, rounded up in each open span)` : ""}, ${shortAt.length} on each short rail; ${v("GUSSET_SCREWS") * nGussets} GRK 1-1/4 screws.`,
+    `${name} ${dimensionSize(L)} x ${dimensionSize(D)} x ${dimensionSize(H)}: ${top.label} top ${dimensionSize(tt)}, 1" over the frame all round, edges eased 1/8, grain along the length; `
+      + `${sz} legs ${dimensionSize(legLen)} under a ${dimensionSize(Lf)} x ${dimensionSize(Df)} ${fz} frame on edge, mitred 45/45. Steel: ${P.color ? `${P.color} powder coat` : P.finish}.`,
+    `${nGussets} gussets: ${longAt.length} on each long rail${kind === "sofa" ? ` (one per ${dimensionSize(gussetPitch() / IN_PER_FT)} ft, rounded up in each open span)` : ""}, ${shortAt.length} on each short rail; ${v("GUSSET_SCREWS") * nGussets} GRK 1-1/4 screws.`,
   );
-  if (nCross) notes.push(`${nCross} cross rail${nCross === 1 ? "" : "s"} inside the frame: ${nCross + 1} open spans of ${fraction(bay)} (none over ${maxSpan()}).`);
-  if (P.lower === "stretcher") notes.push(`Spine stretcher ${fraction(P.stretcher_z)} off the floor: end rails ${fraction(yb - yf)}, spine ${fraction(wr - wl)}.`);
+  if (nCross) notes.push(`${nCross} cross rail${nCross === 1 ? "" : "s"} inside the frame: ${nCross + 1} open spans of ${dimensionSize(bay)} (none over ${maxSpan()}).`);
+  if (P.lower === "stretcher") notes.push(`Spine stretcher ${offFloor(P.stretcher_z)}: end rails ${dimensionSize(yb - yf)}, spine ${dimensionSize(wr - wl)}.`);
   return { parts, notes };
 }

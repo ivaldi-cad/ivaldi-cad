@@ -5,7 +5,8 @@ import { CompoundSketch, FaceFinder, Plane, Vector, Solid, cast, draw, drawCircl
 import type { DrawnHoleStep, Seg, Vec3 } from "@gerarden-cad/core";
 import { BOX_CLEARANCE, Refusal, fraction, RECTANGLE_EDGE_COUNT, checkDrillRow, checkHoleMirror, cross, shellCavity, type DrawnShell } from "@gerarden-cad/core";
 import { loop, rect, roundRect } from "./draw2d.ts";
-import { agrees, fromStart, hollow, mitred, once, outlineOf, sweepWork, workedOut } from "./sweep.ts";
+import { agrees, hollow, mitred, once, outlineOf, sweepWork, workedOut } from "./sweep.ts";
+import { checkFeature, fromStart } from "./read.ts";
 import { measureVolume } from "./volume.ts";
 
 type Pt = [number, number];
@@ -678,6 +679,7 @@ function sweptAlone(path: PathStep[], f: Extract<Feature, { op: "sweep" }>, soun
 
 /** Applies one feature to the part so far (null before the first). A refusal names the step and says what to change. */
 function applyStep(prior: Shape3D | null, f: Feature, i: number, tool?: Shape3D, base?: Feature): Shape3D {
+  checkFeature(f, i);
   const name = `Step ${i + 1} (${f.op})`;
   const toolName = f.op === "combine" ? f.tool : f.op === "hole" ? "the hole" : "the new shape";
   let body = prior;
