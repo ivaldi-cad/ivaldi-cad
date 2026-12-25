@@ -8,11 +8,12 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { noShop } from "./leak.ts";
-import { design, KEY, PICKET, send, serve } from "./endpoint-ask.ts";
+import { design, KEY, left, ownTmp, PICKET, send, serve } from "./endpoint-ask.ts";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-door-test-"))), data = path.join(root, "data");
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
+ownTmp(root);
 // A library with something in it, so a write to it shows.
 fs.mkdirSync(path.join(data, "files"), { recursive: true });
 for (const f of ["precedents.json", "jobs.jsonl", path.join("files", `${"a".repeat(64)}.step`)]) fs.writeFileSync(path.join(data, f), "as it was");
@@ -41,11 +42,9 @@ const OURS = ["/api/design", "/api/commands", "/api/shop-files"];
 const bodyFor = (p: string, d: object = PICKET) => JSON.stringify({ design: d, ...(p === "/api/commands" ? { commands: [["step", "list"]] } : {}) });
 const tree = (dir: string) => (fs.readdirSync(dir, { recursive: true }) as string[]).sort().map((f) => { const at = path.join(dir, f); return fs.statSync(at).isFile() ? `${f}: ${fs.readFileSync(at, "utf8")}` : f; });
 const pause = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
-/** Another test file asks beside this one, so only folders that are new since here count, and they are given a moment to go. */
-const noFolderLeft = async (was: Set<string>, mine: (f: string) => boolean = () => true) => {
-  const now = () => fs.readdirSync(os.tmpdir()).filter((f) => /^ivaldi-endpoint-\w{6}$/.test(f) && !was.has(f) && mine(f));
-  for (let i = 0; now().length && i < 100; i++) await pause(20);
-  assert.deepEqual(now(), []);
+const noFolderLeft = async () => {
+  for (let i = 0; left().length && i < 100; i++) await pause(20); // one that is stopped goes a moment later
+  assert.deepEqual(left(), []);
 };
 
 test("nothing but this computer can reach it: it is on 127.0.0.1 and none of this computer's other addresses", async () => {
@@ -143,7 +142,7 @@ test("E38, E40: too much, too deep, twice or no number at all is refused in word
 });
 
 test("E37: no name in a request leads out of its folder: nothing is read there, and the library and the job record are not touched", async () => {
-  const was = tree(data), beside = tree(root), tmp = new Set(fs.readdirSync(os.tmpdir()));
+  const was = tree(data), beside = tree(root);
   const secret = path.join(root, "secret.step");
   fs.writeFileSync(secret, "a secret of this computer");
   for (const name of ["../../../out", "/tmp/out", "..\\..\\out", "C:\\out", "a\u0000b", "CON", "x ".repeat(60), "Tisch für Zoë & <Söhne> \"1\"", "机", "--out", "."]) {
@@ -168,7 +167,7 @@ test("E37: no name in a request leads out of its folder: nothing is read there, 
   fs.rmSync(secret);
   assert.deepEqual(tree(data), was);
   assert.deepEqual(tree(root), beside);
-  await noFolderLeft(tmp);
+  await noFolderLeft();
 });
 
 /** A server whose threads are the stand-in, with limits turned down. */
@@ -182,7 +181,6 @@ async function withStandIn(limits: Partial<typeof LIMITS>, go: (x: Awaited<Retur
 const item = (what: string) => ({ design: { item: what } });
 
 test("E35: a long question holds up nobody else, and is stopped at its limit, which it says", async () => {
-  const tmp = new Set(fs.readdirSync(os.tmpdir()));
   await withStandIn({ seconds: 3 }, async (x) => {
     const t0 = performance.now(), took = async (p: Promise<{ status: number; json: any }>) => { const r = await p; return { ...r, ms: performance.now() - t0 }; };
     const long = [took(x.ask("shop-files", item("busy"))), took(x.ask("design", item("long")))];
@@ -198,11 +196,10 @@ test("E35: a long question holds up nobody else, and is stopped at its limit, wh
     }
     assert.equal((await x.ask("design", item("after"))).status, 200);
   });
-  await noFolderLeft(tmp);
+  await noFolderLeft();
 });
 
 test("only so many wait, one set of shop files is made at a time, and one whose asker has left gives its place back", async () => {
-  const tmp = new Set(fs.readdirSync(os.tmpdir()));
   await withStandIn({ threads: 2, waiting: 1, seconds: 30 }, async (x) => {
     const leavers = [new AbortController(), new AbortController(), new AbortController()];
     const ask = (what: string, i: number, k: string) => x.ask(what, item(k), leavers[i]!.signal).then((r) => r.status, () => "left");
@@ -230,7 +227,7 @@ test("only so many wait, one set of shop files is made at a time, and one whose 
     leavers[1]!.abort();
     assert.equal(await second, "left");
   });
-  await noFolderLeft(tmp);
+  await noFolderLeft();
 });
 
 test("one that breaks, stops or eats all its memory is answered in words, with nothing of the program's own, and the next one works", async () => {

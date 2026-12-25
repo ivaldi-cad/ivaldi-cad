@@ -6,18 +6,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { glbBounds } from "@gerarden-cad/render";
-import { design, KEY, PICKET, send, serve, SOLID } from "./endpoint-ask.ts";
+import { design, KEY, left, ownTmp, PICKET, send, serve, SOLID } from "./endpoint-ask.ts";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-endpoint-shop-test-")));
 process.env.IVALDI_DATA = path.join(root, "data");
 process.env.IVALDI_BACKUP = "off";
+ownTmp(root);
 const { run, shopFilesAsync } = await import("@gerarden-cad/cli");
 let s: Awaited<ReturnType<typeof serve>>;
 before(async () => { fs.mkdirSync(path.join(root, "data")); s = await serve(); });
 after(() => { s.server.close(); fs.rmSync(root, { recursive: true, force: true }); });
 
-/** Folders of other runs of this test on the same computer. */
-const mine = new Set(fs.readdirSync(os.tmpdir()));
 const file = (item: string, d: object) => { const f = path.join(root, `${item}.json`); fs.writeFileSync(f, JSON.stringify(d)); return f; };
 const ON = { drawn: "Test", date: "12/25/2026" };
 /** When a STEP, a PDF or a file in a zip was written, and a PDF's own number, which are the only words that may differ. */
@@ -106,6 +105,6 @@ test("E35: when the asker leaves, the shop files stop, whatever they had started
   leaver.abort();
   assert.equal(await asked, "left");
   await until("the programs end", () => started().length === 0);
-  await until("the folder goes", () => !fs.readdirSync(os.tmpdir()).some((f) => f.startsWith("ivaldi-endpoint-") && !f.startsWith("ivaldi-endpoint-shop-test-") && !mine.has(f)));
+  await until("the folder goes", () => !left().length);
   assert.equal((await s.ask("shop-files", { design: design("Empty", {}), ...ON })).status, 422, "not 429: the turn was given back");
 });

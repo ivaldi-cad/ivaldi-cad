@@ -1,6 +1,9 @@
 // What the tests of the local endpoint (step 2.12) share: a server with our key, a question to it, and designs to send.
+import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
 import { SCHEMA, sketchTools as T } from "@gerarden-cad/core";
 import { start } from "../src/beds.ts";
 
@@ -45,3 +48,12 @@ export const SOLID = design("Foot", { drawn: [
   { kind: "fillet", name: "Rounded", into: "Block", edges: { straightAxis: "Z" }, r: 0.5 },
   bolt("Bolt", [3, 2, 1], 0.5), { kind: "hole", name: "Bolt hole", sketch: "Bolt", into: "Block", depth: "through" },
 ] });
+
+/** A test file's own folder for temporary files, so the check that no question leaves one behind sees only its own, whatever runs beside it. */
+export function ownTmp(root: string): void {
+  const tmp = path.join(root, "tmp");
+  fs.mkdirSync(tmp);
+  for (const k of ["TMPDIR", "TEMP", "TMP"]) process.env[k] = tmp; // Linux and Mac, then Windows
+}
+/** The folders questions left behind. */
+export const left = () => fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("ivaldi-endpoint-"));

@@ -46,4 +46,4 @@ A number is 10,000 at most, a list 5,000 entries, a text 2,000 letters, one ques
 
 Three questions are worked on at once, each on a thread of its own, away from the one that answers a customer, so a long one holds up nobody. Only one of the three may be shop files. A question whose asker leaves is stopped.
 
-A template answers in under 0.25 s, a bed in about 0.1 s. The first question after a start takes about 1 s more. The biggest pieces take longer, because their checks do: the vanity wall about 0.4 s. Shop files take 15 to 30 s.
+Every template in the list answers in under 0.25 s on the machine that limit was set on; on our shared server at its busiest a bed takes 0.05 to 0.1 s, the vanity wall and the 10 ft conference table 0.4 s. The first question after a start takes about 1 s more. Shop files take 15 to 30 s.

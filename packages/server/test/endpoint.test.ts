@@ -10,11 +10,12 @@ import { initKernel } from "@gerarden-cad/brep";
 import { glbBounds, readGlbJson } from "@gerarden-cad/render";
 import { block, stepBytes } from "../../brep/test/outside-files.ts";
 import { fixedWork, middle } from "../../solver/test/fixed-work.ts";
-import { design, PICKET, PLATFORM, serve, SOLID } from "./endpoint-ask.ts";
+import { design, left, ownTmp, PICKET, PLATFORM, serve, SOLID } from "./endpoint-ask.ts";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-endpoint-test-")));
 process.env.IVALDI_DATA = path.join(root, "data");
 process.env.IVALDI_BACKUP = "off";
+ownTmp(root);
 const { run } = await import("@gerarden-cad/cli");
 const { designs } = await import("../src/server.ts");
 const { fingerprint, keep } = await import("../src/kept.ts");
@@ -28,7 +29,6 @@ let n = 0;
 const written = (d: object) => { const dir = path.join(root, "data", `case ${++n}`); fs.mkdirSync(dir, { recursive: true }); const f = path.join(dir, "design.json"); fs.writeFileSync(f, JSON.stringify(d)); return f; };
 /** Every file under a folder with what is in it. */
 const everything = (dir: string) => Object.fromEntries((fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(dir, f)).isFile()).map((f) => [f, fingerprint(fs.readFileSync(path.join(dir, f)))]));
-const left = () => fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("ivaldi-endpoint-") && !f.startsWith("ivaldi-endpoint-test-"));
 
 await initKernel();
 const caster = await stepBytes([{ shape: block(0, 0, 0, 2, 3, 4) }]);
@@ -160,17 +160,20 @@ test("a design the commands refuse is refused in the same words, for every quest
 
 // 0.25 s, said in fixed works (packages/solver/test/fixed-work.ts), which took 16 ms where the limit was set: a slow machine slows both.
 const WORKS = 250 / 16;
-test(`a template answers in under 0.25 s on a warm endpoint: ${WORKS} times a fixed piece of work timed beside it`, async (t) => {
-  for (const [what, d] of [["picket bed", PICKET], ["platform bed", PLATFORM]] as const) {
+test(`a template answers in under 0.25 s on a warm endpoint: ${WORKS} times a fixed piece of work timed beside it`, { timeout: 120000 }, async (t) => {
+  const slow: string[] = [];
+  for (const d of designs()) {
     const each: number[] = [], ms: number[] = [];
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 6; i++) {
       const w0 = performance.now(); fixedWork(); const w = performance.now() - w0, t0 = performance.now();
-      const r = await s.ask("design", { design: d });
+      const r = await s.ask("design", { design: d.design });
       const took = performance.now() - t0;
       assert.equal(r.status, 200);
-      if (i > 1) { each.push(took / w); ms.push(took); }
+      if (i) { each.push(took / w); ms.push(took); }
     }
-    t.diagnostic(`${what}: ${middle(ms).toFixed(0)} ms, ${middle(each).toFixed(1)} fixed works`);
-    assert.ok(middle(each) < WORKS, `${what} took ${middle(each).toFixed(1)} fixed works (${middle(ms).toFixed(0)} ms), the most is ${WORKS}`);
+    const line = `${d.name}: ${middle(ms).toFixed(0)} ms, ${middle(each).toFixed(1)} fixed works`;
+    t.diagnostic(line);
+    if (middle(each) >= WORKS) slow.push(line);
   }
+  assert.deepEqual(slow, []);
 });
