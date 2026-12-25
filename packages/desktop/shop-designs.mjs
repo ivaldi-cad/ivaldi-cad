@@ -1,5 +1,5 @@
 // What the Windows job makes shop files of, on screen (smoke-update.mjs) and once more on Linux (shop-set.mjs).
-const own = (item, drawn) => ({ schema: "gerarden-cad/design@1", customer: "Installer test", job: "Shop", item, version: "v1", qty: 2, template: "blank@1", params: {}, overrides: [], drawn });
+const own = (item, drawn, qty = 2) => ({ schema: "gerarden-cad/design@1", customer: "Installer test", job: "Shop", item, version: "v1", qty, template: "blank@1", params: {}, overrides: [], drawn });
 // On the plate, which is a quarter inch thick.
 const sketch = (name, points, items, locks) => ({ kind: "sketch", name, plane: "top", at: [0, 0, 0.25], points, items, locks });
 
@@ -23,3 +23,12 @@ export const OWN = [
     { kind: "flange", name: "Back lip", plate: "Tray", edge: "top", height: 1, angle: 45, way: "down" },
   ]),
 ];
+
+/**
+ * The plate drawn on screen with Windows set to each of these (E45). Its 1-1/2 is typed as a fraction, its 1.5 with a point:
+ * where a comma is the decimal sign, both must still be the one size, and the files the same as the ones made in English.
+ */
+export const LANGUAGES = ["de-DE", "ja-JP"];
+export const DRAWN = LANGUAGES.map((language) => own(`Plate f\u00FCr ${language}`, [
+  { kind: "plate", name: "Plate", stock: "plate 1/4", plane: "front", at: [0, 0, 0], w: 6, h: 1.5, holes: [{ x: 1.5, y: 0.75, d: 0.375 }] },
+], 1));

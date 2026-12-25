@@ -9,7 +9,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { designs } from "../server/src/server.ts";
 import { readPng } from "../render/src/png.ts";
-import { OWN, SUPPLIED } from "./shop-designs.mjs";
+import { DRAWN, OWN, SUPPLIED } from "./shop-designs.mjs";
 
 /** The files in a zip by name, unpacked. Throws on one that does not open. */
 export function unzip(zip) {
@@ -133,7 +133,7 @@ if (process.argv[1] === import.meta.filename) {
   const bed = { ...designs().find((d) => d.name === SUPPLIED.from).design, ...SUPPLIED.as };
   const all = files(handed);
   let bad = 0;
-  for (const design of [bed, ...OWN]) {
+  for (const design of [bed, ...OWN, ...DRAWN]) {
     const { customer, item, version } = design, name = `${customer} - ${item} ${version}`;
     // Its set is the folder with this design in its Exports, and the day is the one its job record has.
     const runs = all.filter((f) => f.endsWith(`/Exports/${name}.design.json`)), saved = all.filter((f) => f.endsWith(".jsonl")).flatMap((f) => fs.readFileSync(path.join(handed, f), "utf8").trim().split("\n").map((l) => JSON.parse(l)))

@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { door, listing, marker, REAL, TEST, TEST_STYLE, testPage } from "../packages/desktop/copies.mjs";
+import { door, listing, marker, needed, REAL, TEST, TEST_STYLE, testPage } from "../packages/desktop/copies.mjs";
 import { judge, LARGEST, start as doubleClick, understand, watch } from "../packages/desktop/smoke-app.mjs";
 import { buildDesign } from "@gerarden-cad/core";
 import { designs } from "../packages/server/src/server.ts";
@@ -30,7 +30,6 @@ function install(home, copy, id = "11111111") {
   const root = path.join(home, "v", id);
   for (const file of ["index.html", "app.js", "app.css", "style.css", "favicon.svg", "worker.js"]) put(path.join(root, "packages/app/dist", file), "");
   put(path.join(root, "package-lock.json"), '{"packages":{}}');
-  put(path.join(root, ".ivaldi-offline"), "");
   put(path.join(root, ".ivaldi-installed"), marker(copy));
   for (const file of ["start.mjs", "copies.mjs", "still-starting.mjs"]) put(path.join(root, "packages/desktop", file), fs.readFileSync(path.join(desktop, file)));
   put(path.join(root, "packages/desktop/launch.mjs"), `export async function main() {
@@ -38,6 +37,7 @@ function install(home, copy, id = "11111111") {
     console.log(JSON.stringify({ data, backup, port, cwd: process.cwd() }));
     return !process.env.QA_REOPENED;
   }`);
+  put(path.join(root, ".ivaldi-offline"), needed(root));
   return { root, start: path.join(root, "packages/desktop/start.mjs") };
 }
 async function start(app, env = {}) {
@@ -99,13 +99,33 @@ test("E58: the person's own .env stays with the program, and means the same fold
   assert.equal(fs.readFileSync(path.join(home, ".env"), "utf8"), "PORT=5999\nIVALDI_DATA=my designs\nIVALDI_BACKUP=off\n");
 });
 
-test("a version without the new screen's style file says it is not complete, and one from before that file still starts", async (t) => {
+test("E45: a part of the program that is missing is named at the start, one of each kind, and an older version is asked only for its own parts", async (t) => {
   const root = folder(t), home = path.join(root, "Programs", REAL.name), env = { LOCALAPPDATA: path.join(root, "Local") };
-  const now = install(home, REAL, "22222222"), before = install(home, REAL, "11111111");
-  for (const app of [now, before]) fs.rmSync(path.join(app.root, "packages/app/dist/app.css"));
-  await assert.rejects(start(now, env), /The installed app is incomplete. Run Ivaldi CAD Setup again./);
-  // Each version is asked by the start.mjs in its own folder, and the one from before has never heard of app.css.
-  fs.writeFileSync(before.start, fs.readFileSync(before.start, "utf8").replace('"app.css", ', ""));
+  const now = install(home, REAL, "22222222"), before = install(home, REAL, "11111111"), list = path.join(now.root, ".ivaldi-offline");
+  const parts = {
+    "the page": "packages/app/dist/app.css", "a font": "tools/fonts/Barlow-Regular.ttf",
+    "the sketch solver": "node_modules/@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm",
+    "the 3D engine": "node_modules/replicad-opencascadejs/dist/replicad_single.wasm", "a program file": "packages/desktop/copies.mjs",
+  };
+  for (const file of Object.values(parts)) if (!fs.existsSync(path.join(now.root, file))) put(path.join(now.root, file), "");
+  // What nothing reads may go: a person who tidies up, or a virus scanner, stops nothing with it.
+  for (const file of ["node_modules/replicad/README.md", "node_modules/replicad/index.d.ts"]) put(path.join(now.root, file), "");
+  fs.writeFileSync(list, needed(now.root));
+  fs.rmSync(path.join(now.root, "node_modules/replicad"), { recursive: true });
+  const says = (words) => assert.rejects(start(now, env), (error) => { assert.equal(error.stderr, `Ivaldi CAD could not start: a part of it is missing: ${words}\n`); return error.code === 1; });
+  await start(now, env);
+  for (const [name, file] of Object.entries(parts)) {
+    const at = path.join(now.root, file);
+    fs.renameSync(at, at + ".gone");
+    await says(`${name} (${file}). Run Ivaldi CAD Setup again.`);
+    fs.renameSync(at + ".gone", at);
+  }
+  // A whole folder gone, and a second kind with it: each kind once, and how many more.
+  fs.rmSync(path.join(now.root, "packages/app"), { recursive: true });
+  fs.rmSync(path.join(now.root, parts["the 3D engine"]));
+  await says(`the 3D engine (${parts["the 3D engine"]}), the page (packages/app/dist/app.css), and 5 more files. Run Ivaldi CAD Setup again.`);
+  fs.rmSync(path.join(now.root, ".ivaldi-installed"));
+  await says(`the 3D engine (${parts["the 3D engine"]}), the page (packages/app/dist/app.css), and 5 more files. Extract the whole ZIP again.`);
   assert.equal((await start(before, env)).data, path.join(env.LOCALAPPDATA, "Ivaldi CAD", "data"));
 });
 

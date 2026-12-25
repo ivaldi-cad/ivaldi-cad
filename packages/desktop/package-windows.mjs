@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { needed } from "./copies.mjs";
 
 if (process.platform !== "win32") throw new Error("Build the offline ZIP on Windows.");
 
@@ -42,12 +43,12 @@ try {
   const unlicensed = shipped.filter((name) => !fs.readdirSync(path.join(stage, name)).some((file) => /^(licen[cs]e|copying)/i.test(file)));
   if (unlicensed.length) throw new Error(`No licence file in: ${unlicensed.join(", ")}`);
   console.log(`${shipped.length} npm packages shipped, each with its licence file.`);
-  fs.writeFileSync(path.join(stage, ".ivaldi-offline"), "");
 
   // Workspace junctions point into the staging folder. The launcher recreates them after extraction.
   for (const [name, workspace] of Object.entries(packages)) {
     if (workspace.link) fs.unlinkSync(path.join(stage, name));
   }
+  fs.writeFileSync(path.join(stage, ".ivaldi-offline"), needed(stage));
   fs.mkdirSync(output, { recursive: true });
   const built = path.join(output, `ivaldi-cad-windows.${process.pid}.zip`);
   try {
