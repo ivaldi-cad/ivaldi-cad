@@ -111,7 +111,7 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
     if (n === undefined) return;
     if (wrong(f, 1)) return refuse(f, d.word);
     clear(f);
-    tryTo(s, () => change(c, s, k, { of: of(f), what: `${d.word} ${showSize(n!)}`, needs: [d.item], make: (k) => withSize(k, d.item, n!) }));
+    tryTo(s, () => change(c, s, k, { of: of(f), what: `${d.word} ${showSize(n!)}`, needs: [d.item], typed: f, make: (k) => withSize(k, d.item, n!) }));
   };
   const setPlace = () => {
     const x = size("cx"), y = size("cy");
@@ -119,7 +119,7 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
     const f = x === undefined || wrong("cy") ? "cy" : "cx";
     if (wrong(f)) return refuse(f);
     clear("cx", "cy");
-    tryTo(s, () => change(c, s, k, { of: of(f), what: `${called(f)} ${showSize((x ?? y)!)}`, needs: group!, make: (k) => { const { at } = heldAt(k, group!); return withPlace(k, group!, [x ?? at[0], y ?? at[1]]); } }));
+    tryTo(s, () => change(c, s, k, { of: of(f), what: `${called(f)} ${showSize((x ?? y)!)}`, needs: group!, typed: `${x === undefined ? "" : "cx"}${y === undefined ? "" : "cy"} ${group}`, make: (k) => { const { at } = heldAt(k, group!); return withPlace(k, group!, [x ?? at[0], y ?? at[1]]); } }));
   };
 
   // The shape in hand, with a size line for each size it takes.
