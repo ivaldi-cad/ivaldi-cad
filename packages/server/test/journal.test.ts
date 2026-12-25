@@ -77,9 +77,9 @@ test("the journal file name is safe for any job name, and stays inside the journ
   const dir = temp();
   const f = journalFile("../..\\evil: job?*", dir);
   assert.equal(path.dirname(f), path.join(dir, "journal"));
-  assert.match(path.basename(f), /^[A-Za-z0-9 ._-]+\.jsonl$/);
+  assert.match(path.basename(f), /^[A-Za-z0-9 ._-]+~[0-9a-f]{16}\.jsonl$/);
   assert.ok(!path.basename(f).startsWith("."));
-  assert.equal(path.basename(journalFile("Codey Gerarden Airbnb beds", dir)), "Codey Gerarden Airbnb beds.jsonl");
+  assert.match(path.basename(journalFile("Codey Gerarden Airbnb beds", dir)), /^Codey Gerarden Airbnb beds~[0-9a-f]{16}\.jsonl$/);
 });
 
 test("a design is stored whole with its sha256, and the same design is not written twice", () => {

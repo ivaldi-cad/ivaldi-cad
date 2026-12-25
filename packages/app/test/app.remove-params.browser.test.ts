@@ -10,6 +10,7 @@ import { chromium, type Browser, type BrowserContext, type Page, type Request, t
 import { Refusal, SCHEMA, type Design } from "@gerarden-cad/core";
 import { canonicalDesign, draftScope, type Checkpoint } from "../src/rescue.ts";
 import { buildModel } from "../src/model.ts";
+import { recordOf } from "./job-record.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-remove-browser-"));
 process.env.IVALDI_DATA = data;
@@ -222,7 +223,7 @@ test("a late journal refusal preserves the clear and says what was written, and 
   fs.writeFileSync(file, JSON.stringify(source));
   const recorded = await run(["record", "design", file, "--by", "QA", "--why", "Source"]);
   assert.equal(recorded.exit, 0, recorded.text);
-  const journal = path.join(data, `journal/${source.customer} ${source.job}.jsonl`);
+  const journal = path.join(data, recordOf(data, `${source.customer} ${source.job}`));
   const prefix = fs.readFileSync(journal);
   const entry = designs().find((row) => row.saved && (row.design as Design).job === source.job)!;
   const { slot } = await draftScope(entry);
@@ -283,10 +284,7 @@ for (const restored of [false, true]) for (const L of [48, 52]) {
     fs.writeFileSync(sourceFile, original);
     const recorded = await run(["record", "design", sourceFile, "--by", "QA", "--why", "Source"]);
     assert.equal(recorded.exit, 0, recorded.text);
-    const jobRecord = fs.readdirSync(data, { recursive: true, encoding: "utf8" })
-      .find((file) => path.basename(file) === `${source.customer} ${source.job}.jsonl`);
-    assert.ok(jobRecord);
-    const journal = path.join(data, jobRecord);
+    const journal = path.join(data, recordOf(data, `${source.customer} ${source.job}`));
     const prefix = fs.readFileSync(journal);
     const entry = designs().find((row) => row.saved && (row.design as Design).item === item)!;
     const { slot } = await draftScope(entry);

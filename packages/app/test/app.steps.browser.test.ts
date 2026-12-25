@@ -18,6 +18,7 @@ import { meshBox } from "@gerarden-cad/geom";
 import { looseEnds } from "../../shop/test/dxf-read.ts";
 import { readStep } from "../../brep/test/step-file.ts";
 import type { SolidsAnswer } from "../../server/src/solids.ts";
+import { recordOf } from "./job-record.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-steps-"));
 process.env.IVALDI_DATA = data;
@@ -39,7 +40,6 @@ test("Shop warns only after a finalized run's output append fails", { timeout: 2
   const jobName = `${customer} ${job}`, out = path.join(data, "shop");
   const final = (n: number) => path.join(out, `${jobName} - Run ${n}`);
   const display = (n: number) => `shop/${jobName} - Run ${n}`;
-  const log = path.join(data, `journal/${jobName}.jsonl`);
   const hash = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
   const inventory = (dir: string) => Object.fromEntries(fs.readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile()).map((e) => {
@@ -87,6 +87,7 @@ test("Shop warns only after a finalized run's output append fails", { timeout: 2
   await page.reload();
   await open("v2");
 
+  const log = path.join(data, recordOf(data, jobName));
   const proof = path.join(data, "recording-fault.json"), preload = path.join(data, "recording-fault.mjs");
   const tool = path.resolve(import.meta.dirname, "../../../tools/shop-files.ts");
   fs.writeFileSync(preload, `
@@ -1232,7 +1233,7 @@ test("Shop laser DXF matches the edited flange width after Save and fresh reopen
     assert.equal(bend.find(({ type }) => type === "TEXT")!.groups.get("1"), "UP 90");
 
     const sha256 = createHash("sha256").update(bytes).digest("hex");
-    const journal = fs.readFileSync(path.join(data, "journal/Synthetic Nominal Bend.jsonl"), "utf8").trim().split("\n")
+    const journal = fs.readFileSync(path.join(data, recordOf(data, "Synthetic Nominal Bend")), "utf8").trim().split("\n")
       .map((line) => JSON.parse(line) as { kind: string; item: string; version: string; by: string; why: string;
         data: { from?: { version: string }; files?: { name: string; bytes: number; sha256: string }[] } });
     assert.deepEqual(journal.map(({ kind, item: recordedItem, version }) => [kind, recordedItem, version]), [
@@ -1364,7 +1365,7 @@ test("Shop artifacts follow an ordinary plate width edit across Save and catalog
   assert.deepEqual(inventory(v1.folder), [...v1.bytes.keys()]);
   for (const [name, bytes] of v1.bytes) assert.deepEqual(fs.readFileSync(path.join(v1.folder, name)), bytes, name);
 
-  const journal = fs.readFileSync(path.join(data, "journal/Synthetic Plate Parity.jsonl"), "utf8").trim().split("\n")
+  const journal = fs.readFileSync(path.join(data, recordOf(data, "Synthetic Plate Parity")), "utf8").trim().split("\n")
     .map((line) => JSON.parse(line) as { kind: string; item: string; version: string; by: string; why: string;
       data: { from?: { version: string }; result?: string; files?: { name: string; bytes: number; sha256: string }[] } });
   assert.deepEqual(journal.map((entry) => [entry.kind, entry.item, entry.version]), [

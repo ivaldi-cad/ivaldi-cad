@@ -16,6 +16,7 @@ process.env.IVALDI_BACKUP = "off";
 const { run } = await import("@gerarden-cad/cli");
 const { createServer } = await import("../src/index.ts");
 const { solidsOf } = await import("@gerarden-cad/server/src/solids.ts");
+const { journalFile } = await import("@gerarden-cad/server/src/journal.ts");
 const said = mock.method(console, "error", () => undefined);
 const [a, b] = InMemoryTransport.createLinkedPair();
 await createServer({ internal: false }).connect(a);
@@ -109,7 +110,7 @@ test("a modeller that stops, or gives no answer for one solid: no approval is re
     ["stopped", () => { throw new Error("made up failure"); }, "The solid modeller failed, so no solid is checked: made up failure."],
     ["lost", (r: Map<string, unknown>) => { r.delete("Right"); return r; }, "The solid modeller gave no answer for Right."],
   ] as const) {
-    const f = write(`Out ${what}`, two()), approve = ["record", "approval", f, "--by", "Test", "--why", "yes"], journal = path.join(data, "journal", "Shop Stock Missing.jsonl");
+    const f = write(`Out ${what}`, two()), approve = ["record", "approval", f, "--by", "Test", "--why", "yes"], journal = journalFile("Shop Stock Missing", data);
     fault.replay = undefined;
     await run(["record", "design", f, "--by", "Test", "--why", what]);
     const was = fs.readFileSync(journal, "utf8");

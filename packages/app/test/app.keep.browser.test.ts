@@ -18,6 +18,7 @@ import type http from "node:http";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { SCHEMA, sketchTools as T, tableLeg, worldBox, type Design } from "@gerarden-cad/core";
 import { canonicalDesign, draftScope, type Checkpoint } from "../src/rescue.ts";
+import { recordOf } from "./job-record.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-keep-"));
 process.env.IVALDI_DATA = data;
@@ -1533,21 +1534,20 @@ for (const [label, later, dirty, newer] of [
       assert.deepEqual(fs.readFileSync(original), sourceBytes);
       const written = path.join(data, reply.saved);
       assert.deepEqual(JSON.parse(fs.readFileSync(written, "utf8")), successor);
-      const after = new Map(inventory());
-      assert.deepEqual([...after.keys()].filter((file) => !originals.has(file)), [written]);
-      for (const [file, bytes] of originals) if (file !== journal) assert.deepEqual(after.get(file), bytes);
-      assert.deepEqual(fs.readFileSync(journal).subarray(0, prefix.length), prefix);
-      const lines = fs.readFileSync(journal, "utf8").trimEnd().split("\n");
+      const after = new Map(inventory()), own = path.join(data, recordOf(data, job));
+      assert.deepEqual([...after.keys()].filter((file) => !originals.has(file)), [written, own].sort());
+      for (const [file, bytes] of originals) assert.deepEqual(after.get(file), bytes);
+      const lines = fs.readFileSync(own, "utf8").trimEnd().split("\n");
       const entries = lines.map((line, i) => {
         const entry = JSON.parse(line);
         assert.equal(entry.prev, sha(lines[i - 1] ?? ""));
         return entry;
       });
-      assert.deepEqual(entries.map((row) => [row.kind, row.version]), [["design", "v1"], ["design", "v2"], ["check", "v2"]]);
-      const record = entries[1]!.data as { from: unknown; sha256: string };
+      assert.deepEqual(entries.map((row) => [row.kind, row.version]), [["design", "v2"], ["check", "v2"]]);
+      const record = entries[0]!.data as { from: unknown; sha256: string };
       assert.deepEqual(record.from, { version: "v1", sha256: sourceDigest });
       assert.equal(record.sha256, sha(canonicalDesign(successor)));
-      assert.equal(entries[2]!.data.sha256, record.sha256);
+      assert.equal(entries[1]!.data.sha256, record.sha256);
       assert.deepEqual(posts, ["/api/save"]);
       assert.equal(await notice.textContent(), "Saved as v2. The list of designs did not refresh."
         + (newer ? " Newer unsaved changes are still on the source design." : ""));

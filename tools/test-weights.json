@@ -216,6 +216,7 @@
  "packages/server/test/modeller-order.test.ts": 3,
  "packages/cli/test/library-commands.test.ts": 5,
  "packages/server/test/journal-faults.test.ts": 1,
+ "packages/server/test/journal-shared.test.ts": 6,
  "packages/server/test/journal.test.ts": 1,
  "packages/server/test/render.test.ts": 5,
  "packages/server/test/security.test.ts": 1,
