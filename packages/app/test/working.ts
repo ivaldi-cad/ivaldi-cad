@@ -9,6 +9,7 @@ export async function working(p: Page, what: () => Promise<unknown>) {
   const browser = p.context().browser()!;
   await browser.startTracing(p, { categories: ["disabled-by-default-devtools.timeline"] });
   await what();
+  await p.evaluate(() => new Promise((r) => setTimeout(r))); // the last task is over, so the trace holds it
   const { traceEvents: es } = JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: { name: string; pid: number; tid: number; tdur?: number; args: { name?: string } }[] };
   const tasks = (thread: string) => {
     const on = new Set(es.filter((e) => e.name === "thread_name" && e.args.name === thread).map((e) => `${e.pid}:${e.tid}`));
