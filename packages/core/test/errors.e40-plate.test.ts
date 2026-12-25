@@ -12,20 +12,19 @@ const refusedAs = (d: Design, words: RegExp, read: (d: Design) => unknown = buil
 
 for (const [what, plate] of [["wood", PANEL], ["mesh", MESH]] as const) {
   test(`E40: a ${what} panel is taken up to 1000 in either way, and one past it is refused in words that name it and the limit`, () => {
-    for (const side of ["w", "h"]) {
+    for (const [side, named] of [["w", "width"], ["h", "height"]] as const) {
       assert.doesNotThrow(() => buildDesign(design([{ ...plate, [side]: 1000 }])));
       for (const [bad, read] of [[1000.0625, "1000-1/16"], [100000, "100000"]] as const) {
-        const size = side === "w" ? `${read} x 20` : `48 x ${read}`;
-        refusedAs(design([{ ...plate, [side]: bad }]), new RegExp(`^"Panel": at ${size} it is too big; each side must be at most 1000 in, the farthest anything here may be\\.$`));
+        refusedAs(design([{ ...plate, [side]: bad }]), new RegExp(`^"Panel": its ${named} is ${read} in; it must be at most 1000 in, the farthest anything here may be\\.$`));
       }
-      refusedAs(design([{ ...plate, [side]: 1e21 }]), /^"Panel": it is too big; each side must be at most 1000 in/); // no figure a person can read
+      refusedAs(design([{ ...plate, [side]: 1e21 }]), new RegExp(`^"Panel": its ${named} is far too big; it must be at most 1000 in`)); // no figure a person can read
       for (const bad of [0, -1, 1e-7, "", "1/0", "abc", NaN, Infinity, null]) refusedAs(design([{ ...plate, [side]: bad }]), /Panel/);
     }
   });
 }
 
 test("E40: a named size that takes a panel past the limit is refused with the size in the words", () => {
-  refusedAs(design([{ ...PANEL, w: "long * 2" }], { sizes: [{ name: "long", value: 501 }] }), /^"Panel": at 1002 x 20 it is too big; .* \(Named sizes in use: long = 501\.\)$/);
+  refusedAs(design([{ ...PANEL, w: "long * 2" }], { sizes: [{ name: "long", value: 501 }] }), /^"Panel": its width is 1002 in; .* \(Named sizes in use: long = 501\.\)$/);
 });
 
 test("E40: a plate past the limit with anything else wrong in it is refused, never kept: no saved design holds a size that is not a number", () => {
@@ -35,7 +34,7 @@ test("E40: a plate past the limit with anything else wrong in it is refused, nev
 });
 
 test("E40: a design saved with a plate past the limit still opens, names that step, builds the rest and can be saved, and no shop file is made of it", () => {
-  for (const [bad, words] of [[{ ...PANEL, w: 1200 }, /^"Panel": at 1200 x 20 it is too big/], [{ ...MESH, h: 1200 }, /^"Panel": at 48 x 1200 it is too big/],
+  for (const [bad, words] of [[{ ...PANEL, w: 1200 }, /^"Panel": its width is 1200 in;/], [{ ...MESH, h: 1200 }, /^"Panel": its height is 1200 in;/],
     [{ ...PANEL, at: [0, 0, 100000] }, /^"Panel": its corner is at Z 100000, more than 1000 in from the origin/]] as const) {
     const d = design([bad, RAIL]);
     assert.deepEqual(checkKept(structuredClone(d)), d, "every byte of it is kept");

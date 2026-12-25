@@ -366,7 +366,9 @@ type Range = Pick<DrawnPlate, "at" | "w" | "h">;
 export function plateRange(what: string, { at, w, h }: Range, was?: Range): void {
   const past = (now: number, then = 0) => Math.abs(now) > Math.max(FARTHEST, Math.abs(then));
   nearOrigin(what, "its corner", at.map((v, k) => (past(v, was?.at[k]) ? v : 0)), KeptRefusal);
-  if (past(w, was?.w) || past(h, was?.h)) throw new KeptRefusal(`${what}: ${readable(w) && readable(h) ? `at ${fraction(w)} x ${fraction(h)} ` : ""}it is too big; each side must be ${FAR}.`);
+  for (const [side, now, then] of [["width", w, was?.w], ["height", h, was?.h]] as const) {
+    if (past(now, then)) throw new KeptRefusal(`${what}: its ${side} is ${readable(now) ? `${fraction(now)} in` : "far too big"}; it must be ${FAR}.`);
+  }
 }
 
 /** A plate's finish, colour and assembly, checked alike on a plate drawn by the form and one made from a sketch. Throws a Refusal. */

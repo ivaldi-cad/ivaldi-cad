@@ -25,7 +25,7 @@ test("E40: a saved design with a panel 1200 in long, or one 100000 in away, is o
   const old = { "Long v1.json": file("Long", [panel({ w: 1200 })]), "Away v1.json": file("Away", [panel({ at: [100000, 0, 0] })]) };
   for (const [name, d] of Object.entries(old)) fs.writeFileSync(path.join(dir, name), JSON.stringify(d));
   const list = await (await fetch(`${url}/api/designs`)).json() as { name: string; design: Design; cannotOpen?: true }[];
-  for (const [item, words] of [["Long", /"Panel": at 1200 x 20 it is too big; each side must be at most 1000 in/], ["Away", /"Panel": its corner is at X 100000, more than 1000 in/]] as const) {
+  for (const [item, words] of [["Long", /"Panel": its width is 1200 in; it must be at most 1000 in/], ["Away", /"Panel": its corner is at X 100000, more than 1000 in/]] as const) {
     const row = list.find((d) => d.name.includes(item));
     assert.ok(row && !row.cannotOpen, `${item}: ${row?.name}`);
     assert.match(buildAround(row.design).steps[0]!.why!, words);
@@ -47,14 +47,14 @@ async function refused(old: Design, drawn: unknown[], words: RegExp, sizes?: unk
   assert.deepEqual(written(), was, "refused, and still wrote");
 }
 const RAIL = { kind: "member", name: "Rail", stock: "tube 1x1 16ga", from: [0, 0, 0.5], to: [24, 0, 0.5] };
-const BIG = /^"Panel": at .* it is too big; each side must be at most 1000 in/, FAR = /^"Panel": its corner is at [XYZ] -?\d+, more than 1000 in from the origin/;
+const BIG = /^"Panel": its (width|height) is .* in; it must be at most 1000 in/, FAR = /^"Panel": its corner is at [XYZ] -?\d+, more than 1000 in from the origin/;
 
 test("E40: Save refuses a new plate past the limit, drawn so, turned on so or taken there by a named size", async () => {
   await refused(from("New", []), [panel({ w: 1200 })], BIG);
   await refused(from("New", []), [panel({ at: [0, -100000, 0] })], FAR);
   await refused(from("New", [panel({})]), [panel({ h: 1000.0625 })], BIG);
   await refused(from("New", [panel({ w: 1200, off: true })]), [panel({ w: 1200 })], BIG);
-  await refused(from("New", [panel({ w: 1200 })]), [panel({ w: 1200 }), panel({ name: "Panel 2", w: 1200 })], /^"Panel 2": at 1200 x 20 it is too big/);
+  await refused(from("New", [panel({ w: 1200 })]), [panel({ w: 1200 }), panel({ name: "Panel 2", w: 1200 })], /^"Panel 2": its width is 1200 in;/);
   const long = (value: number) => [{ name: "long", value }];
   await refused(from("Sized", [panel({ w: "long" })], { sizes: long(48) }), [panel({ w: "long" })], BIG, long(1200));
   await refused(from("Sized", [panel({ at: ["long", 0, 0] })], { sizes: long(48) }), [panel({ at: ["long", 0, 0] })], FAR, long(1200));

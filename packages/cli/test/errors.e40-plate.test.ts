@@ -23,7 +23,7 @@ const cut = (flag: string, of: string) => (v: string) => [...STEEL, "at=0,0,0", 
 /** Each box, how a refusal may call it, the command around it, and the values that make sense there: a place may be 0 or less, square corners are 0. */
 const BOXES: [string, RegExp, (v: string) => string[], string[]?][] = [
   ...([["steel", STEEL], ["wood", WOOD], ["mesh", MESH]] as const).flatMap(([what, of]): [string, RegExp, (v: string) => string[]][] => [
-    [`${what} w=`, /\bw(=|:)|width|\d x \d/, (v) => sized(of, v, true)], [`${what} h=`, /\bh(=|:)|height|\d x \d/, (v) => sized(of, v, false)]]),
+    [`${what} w=`, /\bw(=|:)|width|at \d+ x \d/, (v) => sized(of, v, true)], [`${what} h=`, /\bh(=|:)|height|at \d+ x \d/, (v) => sized(of, v, false)]]),
   ["r=", /\br(=|:)|corner radius/, (v) => [...sized(STEEL, "12", true), `r=${v}`], ["0"]],
   ["chamfer=", /chamfer/, (v) => [...sized(STEEL, "12", true), `chamfer=${v}`], ["0"]],
   ...["X", "Y", "Z"].map((axis, k): [string, RegExp, (v: string) => string[], string[]] => [`at= ${axis}`, new RegExp(`\\bat(=|:)|corner is at ${axis}`), (v) => [...WOOD, `at=${[1, 1, 1].with(k, NaN).join(",").replace("NaN", v)}`, "w=12", "h=8"], ["0", "-1"]]),
@@ -51,7 +51,7 @@ test("E40: a named size that would take a wood panel past 1000 in is refused by 
   assert.equal(panel.json.ok, true, panel.text);
   const was = files(), r = await run(["size", panel.json.file as string, "change", "long", "value=1200", ...WHO]);
   assert.equal(r.exit, 2, r.text);
-  assert.match(r.text, /"Panel".* each side must be at most 1000 in/);
+  assert.match(r.text, /"Panel" would no longer build: its width is 1200 in; it must be at most 1000 in/);
   assert.deepEqual(files(), was);
 });
 
@@ -61,7 +61,7 @@ test("E40: a design saved with a panel 1200 in long opens by command, says which
   const rail = { kind: "member", name: "Rail", stock: "tube 1x1 16ga", from: [0, 0, 0.5], to: [24, 0, 0.5] };
   fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Errors", item: "Old", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [panel, rail] }));
   const list = await run(["step", file, "list"]);
-  assert.match(list.text, /Panel.*1200 x 20 it is too big; each side must be at most 1000 in/s);
+  assert.match(list.text, /Panel.*its width is 1200 in; it must be at most 1000 in/s);
   const other = await run(["member", file, "change", "Rail", "to=30,0,0.5", ...WHO]); // another step may still change, and the panel stays as it is
   assert.equal(other.json.ok, true, other.text);
   assert.equal((other.json.design as { drawn: { w: number }[] }).drawn[0]!.w, 1200);
@@ -74,5 +74,5 @@ test("E40: a design saved with a panel 1200 in long opens by command, says which
   assert.deepEqual(files(), was);
   const right = await run(["plate", other.json.file as string, "change", "Panel", "w=120", ...WHO]);
   assert.equal(right.json.ok, true, right.text);
-  assert.doesNotMatch((await run(["step", right.json.file as string, "list"])).text, /too big/);
+  assert.doesNotMatch((await run(["step", right.json.file as string, "list"])).text, /at most 1000 in/);
 });

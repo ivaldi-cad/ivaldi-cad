@@ -95,7 +95,7 @@ test("the connector refuses a wrong call in words that say what to type, and wri
     ["ivaldi_plate", { design: f, action: "change", name: "Base", holes: [{ x: 12, y: 4, d: 0.375 }] }, /hole 1 at 12, 4 runs off the plate.*--hole x,y,size/s],
     ["ivaldi_plate", { design: f, action: "change", name: "Base", holes: [{ x: 1, y: 1, size: 0.375 }] }, /holes\[0\]\.d is required.*"holes\[0\]\.size" is not an input here\. The inputs: x, y, d\./s],
     ["ivaldi_plate", { design: f, action: "change", name: "Base", params: { width: 14 } }, /did you mean "w"/],
-    ["ivaldi_plate", { design: f, action: "add", name: "Lid", params: { stock: "walnut 3/4", grain: "lengthwise", at: [0, 0, 0], w: 100000, h: 8 } }, /"Lid": at 100000 x 8 it is too big; each side must be at most 1000 in/], // E40
+    ["ivaldi_plate", { design: f, action: "add", name: "Lid", params: { stock: "walnut 3/4", grain: "lengthwise", at: [0, 0, 0], w: 100000, h: 8 } }, /"Lid": its width is 100000 in; it must be at most 1000 in/], // E40
     ["ivaldi_plate", { design: f, action: "change", name: "Base", params: { at: [100000, 0, 0] } }, /"Base": its corner is at X 100000, more than 1000 in from the origin/],
     ["ivaldi_member", { design: f, action: "change", name: "Rail", params: { ends: ["45 round", "square"] } }, /its from end is cut "square".*not "45 round"/],
     ["ivaldi_member", { design: f, action: "change", name: "Rail", params: { stock: "round 1 16ga" } }, /there is no stock called "round 1 16ga".*such as "tube 1x1 16ga"/s],
