@@ -499,6 +499,8 @@ test("E22: a sync puts an older record back just as the add fails: the entry is 
 const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 const lineOf = (file: string, n = -1) => fs.readFileSync(file, "utf8").trim().split("\n").at(n)!;
 const noteAt = (pc: Computer) => { const last = path.join(pc.home, ".ivaldi", "last"), all = fs.readdirSync(last); assert.equal(all.length, 1, all.join()); return path.join(last, all[0]!); };
+/** To the next millisecond: an entry whose file is put back or gone cannot be seen here, so only its time puts it before the next one. */
+const tick = () => { for (const t = Date.now(); Date.now() === t;); };
 /** Two turns of one writer, as after a record was put back: [one] in the first, whose last line was "two", and [three] in the second. */
 function twoTurns() {
   const a = computer(), backup = temp();
@@ -506,7 +508,7 @@ function twoTurns() {
   const first = own(a), older = fs.readFileSync(first);
   add(a, "two", backup);
   const two = lineOf(first);
-  fs.writeFileSync(first, older);
+  fs.writeFileSync(first, older); tick();
   add(a, "three", backup);
   const second = own(a);
   assert.notEqual(second, first);
@@ -531,6 +533,7 @@ test("E22: the newest file is put back by a sync, or is gone, or came back cut: 
     add(a, "four", backup);
     if (back === "gone") fs.rmSync(second); else fs.writeFileSync(second, back === "older" ? older : older.subarray(0, 20));
     const was = back === "gone" ? undefined : fs.readFileSync(second);
+    tick();
     add(a, "five", backup);
     if (was) assert.deepEqual(fs.readFileSync(second), was); else assert.ok(!fs.existsSync(second), "its name is not used again: the sync may bring it back");
     assert.match(own(a), /[.]3[.]jsonl$/);
