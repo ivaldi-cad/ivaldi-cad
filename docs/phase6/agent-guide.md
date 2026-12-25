@@ -136,7 +136,7 @@ ivaldi rules [check <file> | load <file> | built-in | draft TOE=3 | drafts | sho
 - A draft does nothing until a person approves it. Only a person puts rules on: load, built-in and approve need someone typing at a terminal, and the AI connector has none of the three.
 - This does not stop an AI that can run commands on this computer as you. It can open a terminal or change the files itself, so give such an AI its own login if that matters.
 - While a shop's own rules are on, every answer of the ivaldi command ends with whose they are; with the built-in ones it says nothing more. The screen builds by the built-in rules until step AI3b, and the connector builds nothing until then.
-- Prices never go in a rule file.
+- Money never goes in a rule file.
 
 Examples:
 

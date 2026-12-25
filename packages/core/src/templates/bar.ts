@@ -37,7 +37,7 @@ import { v } from "../constants.ts";
 import { asSize } from "../rules/words.ts";
 import { decimal, dimensionSize, EPS, fraction } from "../units.ts";
 import { OUTLINES, checkOutline, type Outline, type P2, type Seg } from "../outlines.ts";
-import { stock } from "../stock.ts";
+import { cutSize, stock } from "../stock.ts";
 import { worldBox, type Box, type LinearPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { an, AX, boxesOf, boxFrame, DRAWN, floorOf, neg, roomBetween, said, told, withNotes, type Note } from "./geom.ts";
 import { boxFootprint, draft, CASE_PARAMS, DEFAULTS, PARAMS as CARCASS_PARAMS, depthBetween, frameOf, gussetCentres, gussetFootprint, gussetsPerRail, make, readCarcass, shifted, type Footprint, type Carcass, type Frame, type Own } from "./case-goods.ts";
@@ -108,7 +108,7 @@ export function readBar(params: Record<string, unknown>): { caseParams: Record<s
   appliances.forEach((a, i) => {
     if (!a) return;
     // On the room floor nothing is built across the bay's front: clear from the floor to the top's underside (in an enclosure, to its header).
-    const clear = a.enclosure ? f.fh - v("ENCLOSURE_HEADER") : a.onFloor ? f.fh : barOpening(f, params);
+    const clear = a.enclosure ? f.fh - cutSize("ENCLOSURE_HEADER") : a.onFloor ? f.fh : barOpening(f, params);
     // In an enclosure, the clear width is inside the surround.
     const bw = (bays[i]!.w as number) - (a.enclosure ? 2 * v("ENCLOSURE_INSET") : 0);
     if (a.given && bw < a.w - 1e-9) throw new Refusal(`Bay ${i + 1} is ${fraction(bw)}" wide, narrower than the ${fraction(a.w)}" ${a.kind} it holds.`);
@@ -436,8 +436,8 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
   }) : undefined;
   const c = draft(caseParams, saved, own);
   const choices: string[] = [];
-  if (params.top_flush_ends === true) choices.push(`the top flush with the legs at the ends (R31 puts it 1" past them)`);
-  if (params.no_toe === true) choices.push(`every bottom rail on the floor, no toe (R32 sets them 2" up)`);
+  if (params.top_flush_ends === true) choices.push(`the top flush with the legs at the ends (R31 puts it ${asSize(v("TOP_OVERHANG"))}" past them)`);
+  if (params.no_toe === true) choices.push(`every bottom rail on the floor, no toe (R32 sets them ${asSize(v("TOE"))}" up)`);
   if (appliances.some((a) => a?.onFloor)) {
     choices.push(`the ${appliances.filter((a) => a?.onFloor).map((a) => a!.kind).join(" and ")} on the room floor, with no front rails or floor in ${appliances.filter((a) => a?.onFloor).length === 1 ? "its bay" : "their bays"} (bars.md builds them on a 16 ga floor)`);
     for (const a of appliances) if (a?.enclosure) choices.push(`the ${a.kind} in its enclosure (Client B base v8 r2, Dave 2026-12-10): 16 ga HRPO liners, a 1x1x1/8 angle surround, a 1/8 x 1/2 header and a vented 16 ga HRPO back`);
@@ -459,7 +459,7 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
       + `${a.given ? "" : ` (the hold: ${dimensionSize(a.w)} W x ${dimensionSize(a.h)} H, bars.md)`}.`);
   });
   if (appliances.some((a) => a && !a.enclosure)) notes.push("No header, false front or filler above an appliance: the gap above it stays open and vents (bars.md). Check the appliance's front vent clears the bottom rail.");
-  if (appliances.some((a) => a?.enclosure)) notes.push("An enclosed appliance vents through the 16 slots of its back panel: check its maker's clearances against the enclosure.");
+  if (appliances.some((a) => a?.enclosure)) notes.push(`An enclosed appliance vents through the ${4 * v("VENT_ROWS")} slots of its back panel: check its maker's clearances against the enclosure.`); // CAD: two slots a row, at the top and the bottom
   return withNotes({ parts: c.parts }, notes);
 }
 

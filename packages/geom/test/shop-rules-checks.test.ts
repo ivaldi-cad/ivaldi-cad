@@ -58,21 +58,28 @@ test("a rule turned off, or left out of the shop's file, is on the list as not c
   assert.deepEqual(failed(rows), []);
 });
 
+/** The numbers that decide a row of CASE, in the order of the schema. */
+const DECIDE = `STRAP_BLANK SHEET_OFF_FLOOR PANEL_UNDER STRAP_UNDER TOP_OVERHANG TOE FACE_RECESS BACK_RECESS GUSSET_PER_RAIL GUSSET_BASE_W GUSSET_STEP_W DOOR_OVERLAP
+  DOOR_REVEAL DOOR_MAX_W SIDE_RECESS LEDGER_UNDER LEDGER_LONG_SHORT HINGE_FROM_END HINGE_THIRD_OVER PLANK_SHELF_UNDER FLOOR_DEPTH_UNDER FLOOR_END_PLAY
+  FLOOR_SPLIT_GAP DIVIDER_DEPTH_UNDER DIVIDER_UP BACKER_LAP BACKER_R BACKER_HOLE_D BACKER_HOLE_EDGE BACKER_HOLE_MAX SLIDE_PLATE_SHORT SLIDE_BLANK_12
+  SLIDE_BLANK_15 SLIDE_BLANK_18 SLIDE_BLANK_21 BOX_W_UNDER BOX_H_UNDER BOX_UP DRAWER_TOP_MIN DRAWER_TOP_MAX DOOR_SWING SWING_STEP TRAVEL_STEP
+  STICK_LENGTH`.split(/\s+/);
 test("a number still waiting: every row it decides is not covered and holds up a release; no other answer changes with it", () => {
   const p = made(CASE, GERARDEN), before = under(shop(), p);
-  let seen = 0;
+  const decide = new Set<string>();
   for (const k of Object.keys(NUMBER_SCHEMA).filter((x) => !STOCK_NUMBERS.includes(x))) {
     const waiting = under(shop((s) => wait(s, k)), p);
     assert.deepEqual(waiting.map((c) => c.name), before.map((c) => c.name), k);
-    if (!waiting.some((c) => c.state === "SKIP")) continue; // no check on this piece asks for it
+    if (!waiting.some((c) => c.state === "SKIP")) continue; // the list below says which these may be
     const changed = under(shop((s) => { entry(s, k).value *= NUMBER_SCHEMA[k]!.unit === "each" ? 2 : 1.5; }), p);
     waiting.forEach((c, i) => {
       if (changed[i]!.state === before[i]!.state && changed[i]!.expected === before[i]!.expected) return;
-      seen++;
+      decide.add(k);
       assert.deepEqual([c.state, verdict(c), c.measured], ["SKIP", "not covered", `not covered: Test Shop has not given ${k} yet`], `${k}: ${c.name}`);
     });
   }
-  assert.ok(seen > 40, `only ${seen} rows depend on a number`);
+  // Each by name: a check that stops asking for its number (or writes our own in its place) drops out of this list.
+  assert.deepEqual([...decide], DECIDE);
 });
 
 test("the length in brackets in R16 is the shop's own stick, as the limit is, and goes back with the rules (AI3a)", () => {
