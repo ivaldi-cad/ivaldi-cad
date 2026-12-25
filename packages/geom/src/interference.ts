@@ -54,7 +54,7 @@ function boxContact(box: readonly number[], ends: readonly number[], gap = TOUCH
 /**
  * Whether contact() is sure to say "touch", by the corners alone, as at most mitres and tube ends of a case: what the two share
  * reaches from one corner to another well over the height that counts as level. A corner of a counts when it is well inside b with
- * the gap round it, and one of b when it is in or on a: a point just inside a is then beside it.
+ * the gap round it, and one of b when it is in or on a: a point just inside a is then beside it, if a is blunt.
  */
 function onlyTouches(a: Piece, b: Piece, gap = TOUCH_IN): boolean {
   let low = Infinity, high = -Infinity;
@@ -67,15 +67,28 @@ function onlyTouches(a: Piece, b: Piece, gap = TOUCH_IN): boolean {
 }
 
 /**
+ * Whether a piece has no corner so sharp that a point within a hair of all its faces can still lie far past it, as at a needle's
+ * tip. From any point on such a piece half the gap towards its middle is well inside it, a hundred times what clip() cuts to.
+ */
+function isBlunt(p: Piece, gap = TOUCH_IN): boolean {
+  const corners = cornersOf(p), middle = [0, 1, 2].map((i) => corners.reduce((s, q) => s + q[i]!, 0) / corners.length) as unknown as Vec3; // CAD: three axes
+  const deep = Math.min(...p.planes.map(({ n, d }) => d - dot(n, middle))), far = Math.max(...corners.map((q) => Math.hypot(q[0] - middle[0], q[1] - middle[1], q[2] - middle[2])));
+  return deep * gap / 2 > 1.2e-7 * far; // CAD: half the gap; a hundred times what clip() cuts to, and the hair onlyTouches() gives
+}
+
+/** Which axis a face is exactly square to, 0, 1 or 2, or -1: a turn of 1e-9 still leaves n[i] at 1, one of 3 degrees about Z a hair under it. */
+const squareTo = (n: Vec3) => [0, 1, 2].findIndex((i) => Math.abs(n[i]!) === 1 && n[(i + 1) % 3] === 0 && n[(i + 2) % 3] === 0); // CAD: three axes
+/**
  * Where a piece ends along X, Y and Z, by its own faces that are exactly square to them; open where it has none. A face a hair
  * off is not taken: along its length it stands somewhere else, the further out the more.
  */
 function squareEnds(planes: readonly Plane[]): number[] {
   const e = [-Infinity, Infinity, -Infinity, Infinity, -Infinity, Infinity]; // laid out as a box: x0 x1 y0 y1 z0 z1
-  for (const { n, d } of planes) for (let i = 0; i < 3; i++) { // CAD: three axes
-    if (n[(i + 1) % 3] !== 0 || n[(i + 2) % 3] !== 0) continue; // CAD: the other two axes; a turn of 1e-9 still leaves n[i] at 1
-    if (n[i] === 1) e[2 * i + 1] = Math.min(e[2 * i + 1]!, d); // CAD: places in a box
-    else if (n[i] === -1) e[2 * i] = Math.max(e[2 * i]!, -d); // CAD: places in a box
+  for (const { n, d } of planes) {
+    const i = squareTo(n);
+    if (i < 0) continue;
+    if (n[i]! > 0) e[2 * i + 1] = Math.min(e[2 * i + 1]!, d); // CAD: places in a box
+    else e[2 * i] = Math.max(e[2 * i]!, -d); // CAD: places in a box
   }
   return e;
 }
@@ -86,7 +99,7 @@ const outside = (box: readonly number[], ends: readonly number[], by: number) =>
 const mayBear = (box: readonly number[], ends: readonly number[], gap = TOUCH_IN) => [0, 1].every((i) =>
   Math.min(box[2 * i + 1]!, ends[2 * i + 1]! + gap) - Math.max(box[2 * i]!, ends[2 * i]! - gap) > 2 * gap - 1e-6); // CAD: places in a box; a hair to the safe side: a pair in doubt is worked out
 /** Whether a piece stands straight up, each face exactly upright or exactly level: what two such pieces share is then as high as their heights share, all over. */
-const upright = (p: Piece) => p.planes.every(({ n }) => n[2] === 0 || (n[0] === 0 && n[1] === 0));
+const upright = (p: Piece) => p.planes.every(({ n }) => n[2] === 0 || squareTo(n) === 2);
 /** Whether two upright pieces share more height than counts as level, so that contact() cannot say "bears". */
 const sharesHeight = (box: readonly number[], ends: readonly number[], gap = TOUCH_IN) =>
   Math.min(box[5]!, ends[5]! + gap) - Math.max(box[4]!, ends[4]! - gap) > 2 * gap + 1e-6; // CAD: places in a box; a hair to the safe side
@@ -220,7 +233,7 @@ function workOut(A: Item, B: Item): PairResult {
   const cannotBear = () => flat ??= ![...new Set(bs.map((b) => b.p.flats ?? b.p.planes))].some((faces) => mayBear(A.box, squareEnds(faces)));
   for (const pa of as) {
     const box = pieceBox(pa);
-    let corners: Vec3[] | undefined, square: boolean | undefined, stands: boolean | undefined;
+    let corners: Vec3[] | undefined, square: boolean | undefined, stands: boolean | undefined, blunt: boolean | undefined;
     for (const b of bs) {
       if (!near(box, b.box, TOUCH_IN) || outside(box, b.ends ??= squareEnds(b.p.planes), TOUCH_IN)) continue;
       if (!apart && !outside(box, b.box, 0)) {
@@ -231,7 +244,7 @@ function workOut(A: Item, B: Item): PairResult {
       // They meet as soon as one pair of pieces does; after that only a pair that may bear can add to it (step 2.11).
       if (r.touch && (r.bears || !mayBear(box, b.ends) || (sharesHeight(box, b.ends) && (stands ??= upright(pa)) && (b.upright ??= upright(b.p))))) continue;
       square ??= isBox(pa, squareEnds(pa.planes));
-      const k = square && isBox(b.p, b.ends) ? boxContact(box, b.ends) : onlyTouches(pa, b.p) ? "touch" : contact(pa, b.p, TOUCH_IN, corners ??= cornersOf(pa));
+      const k = square && isBox(b.p, b.ends) ? boxContact(box, b.ends) : (blunt ??= isBlunt(pa)) && onlyTouches(pa, b.p) ? "touch" : contact(pa, b.p, TOUCH_IN, corners ??= cornersOf(pa));
       if (k !== "none") r.touch = true;
       if (k === "bears") r.bears = true;
       if (apart && r.touch && (r.bears || cannotBear())) return r;
