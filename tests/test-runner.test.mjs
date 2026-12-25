@@ -143,13 +143,13 @@ test("the browser app test files get 30 minutes: on a 2 core runner their 60 tes
   assert.equal(runs.find((r) => r.files.includes(files[1])).limit, HANG);
 });
 
-test("the 12 CI jobs together run every test file once, and none takes much longer than the heaviest file or the mean (14 Dec 2026)", () => {
+test("the 6 CI jobs together run every test file once, and none takes much longer than the heaviest file or the mean (14 Dec 2026)", () => {
   const weights = JSON.parse(fs.readFileSync(path.join(ROOT, "tools/test-weights.json"), "utf8"));
   const files = [...Object.keys(weights), "tests/new-file-not-yet-weighed.test.mjs"];
-  const jobs = Array.from({ length: 12 }, (_, i) => shardFiles(files, i + 1, 12, weights));
+  const jobs = Array.from({ length: 6 }, (_, i) => shardFiles(files, i + 1, 6, weights));
   assert.deepEqual(jobs.flat().sort(), [...files].sort(), "every file lands in exactly one job");
-  const load = jobs.map((j, i) => j.reduce((a, f) => a + (weights[f] ?? 3), 0) + (i === 11 ? 60 : 0));
-  const mean = load.reduce((a, b) => a + b, 0) / 12;
+  const load = jobs.map((j, i) => j.reduce((a, f) => a + (weights[f] ?? 3), 0) + (i === 5 ? 5 : 0));
+  const mean = load.reduce((a, b) => a + b, 0) / 6;
   assert.ok(Math.max(...load) <= Math.max(...Object.values(weights) , mean) * 1.15 + 60, `jobs are balanced: ${load.join(", ")}`);
   assert.match(runner, /shardFiles\(files, shard\[0\], shard\[1\], weights\)/, "tools/test.mjs deals files out by weight");
 });

@@ -44,16 +44,16 @@ export const into = (k: DrawnSketch) => (k.toward ? "away" : "toward") as "towar
 export const usersOf = (c: Ctx, name: string) => steps(c).filter((d) => ("sketch" in d && d.sketch === name) || ("into" in d && d.into === name) || ("tool" in d && d.tool === name) || ("plate" in d && d.plate === name));
 
 /** Puts a sketch in the place of the one of its name, or takes it out (null). */
-function swap(c: Ctx, name: string, now: DrawnSketch | null): void {
+function swap(c: Ctx, name: string, now: DrawnSketch | null, group?: object): void {
   c.setDrawnDraft((cur) => {
     const list = (cur ?? c.savedDrawn) as DrawnStep[], i = list.findIndex((d) => d.kind === "sketch" && d.name === name);
     // The same sketch again is no change: the modeller is asked once about a design, and would not know the copy as its own.
     if (i < 0 || JSON.stringify(list[i]) === JSON.stringify(now)) return cur;
     return (now ? list.with(i, now) : list.toSpliced(i, 1)) as Drawn[];
-  });
+  }, c.preview?.kind === "hole" ? "editing " + c.preview.name : undefined, group);
 }
 /** A new step goes in at the timeline's marker, or at the end. */
-const add = (c: Ctx, step: DrawnStep) => c.setDrawnDraft(steps(c).toSpliced(c.rolled ?? c.drawn.length, 0, step) as Drawn[]);
+const add = (c: Ctx, step: DrawnStep, group?: object) => c.setDrawnDraft(steps(c).toSpliced(c.rolled ?? c.drawn.length, 0, step) as Drawn[], undefined, group);
 const stepName = (c: Ctx, word: string) => { let n = 1; while (steps(c).some((d) => d.name.toLowerCase() === `${word} ${n}`.toLowerCase())) n++; return `${word} ${n}`; };
 
 /** What the server says of a sketch that cannot be as asked, in one sentence. */
@@ -69,7 +69,7 @@ async function ask(s: Screen, k: DrawnSketch, question = k): Promise<Awaited<Ret
 /** The sketch to go back to when k is refused: the last one the solver was content with, while k still waits for its answer. */
 const goodFor = (s: Screen, k: DrawnSketch) => (s.good.current?.of === k ? s.good.current.sketch : k);
 /** Puts a sketch in, and holds beside it the one to go back to. */
-function put(c: Ctx, s: Screen, k: DrawnSketch, good = k): void { swap(c, k.name, k); s.good.current = { of: k, sketch: good }; }
+function put(c: Ctx, s: Screen, k: DrawnSketch, good = k, group?: object): void { swap(c, k.name, k, group); s.good.current = { of: k, sketch: good }; }
 /**
  * A sketch changed by hand or by a typed size. It shows at once; the solver then moves what has to move, and a size that
  * fights the others is taken back and said. Only the newest ask is listened to.
@@ -79,11 +79,14 @@ export async function change(c: Ctx, s: Screen, was: DrawnSketch, now: DrawnSket
   if (JSON.stringify(now) === JSON.stringify(was)) now = was;
   // What was said before goes now, not when the answer comes: that may be after a refusal nobody has read yet (step S12). A sketch that is just back has nothing old to wipe.
   if (s.good.current) s.say(null);
-  put(c, s, now, good);
+  // The empty sketch and its first shape are one change. A solver correction belongs to the same gesture.
+  const group = Object.keys(was.items).length ? {} : was;
+  put(c, s, now, good, group);
   const a = await ask(s, now);
   if (!a) return;
-  if (typeof a === "string" || a.status !== "solved") { put(c, s, good); s.say(typeof a === "string" ? a : refusal(a), true, true); return; }
-  put(c, s, JSON.stringify(a.sketch) === JSON.stringify(now) ? now : a.sketch);
+  if (typeof a === "string" || a.status !== "solved") { put(c, s, good, good, group); s.say(typeof a === "string" ? a : refusal(a), true, true); return; }
+  const solved = JSON.stringify(a.sketch) === JSON.stringify(now) ? now : a.sketch;
+  put(c, s, solved, solved, group);
   s.setDoing((d) => (d?.kind === "sketch" && d.name === was.name ? { ...d, dof: a.dof, loose: a.loose } : d));
 }
 /** A change that a rule of the sketch itself refuses says so, and changes nothing. */
@@ -128,7 +131,7 @@ export function startSketch(c: Ctx, s: Screen, on: On, shape: Shape | null): voi
   const k = newSketch(nextSketchName(c.drawn.map((d) => d.name)), on.plane, on.at, on.toward);
   s.asked.current++; s.good.current = { of: k, sketch: k };
   c.setTab("part"); // the old screen's own sketch panel asks the solver too, and two of them would answer each other
-  add(c, k);
+  add(c, k, k);
   open(c, s, k, shape, true);
 }
 function open(c: Ctx, s: Screen, k: DrawnSketch, shape: Shape | null, fresh: boolean): void {
@@ -170,7 +173,7 @@ function askFace(c: Ctx, then: (f: FaceHit) => void): void {
 export function finish(c: Ctx, s: Screen): string | null {
   if (s.doing?.kind !== "sketch") return null;
   const k = sketchOf(c, s.doing.name), kept = k && Object.keys(k.items).length > 0;
-  if (k && !kept) swap(c, k.name, null);
+  if (k && !kept) swap(c, k.name, null, k);
   s.setDoing(null); s.set({ row: "Solid" }); s.say(null);
   c.viewer.current?.view("iso", c.viewer.current.bounds() || !kept ? undefined : boundsOf(k));
   if (kept) s.pick({ step: k.name });
@@ -241,7 +244,7 @@ export function oneHole(c: Ctx, d: DrawnStep): { k: DrawnSketch; item: string; a
 }
 /** The same hole at another place or size. It is held by its middle, so there is nothing for the solver to work out. */
 export function moveHole(c: Ctx, h: NonNullable<ReturnType<typeof oneHole>>, at: P2, d: number): void {
-  swap(c, h.k.name, { ...h.k, points: { ...h.k.points, [h.at]: at }, items: { [h.item]: { circle: h.at, d } }, locks: Object.fromEntries(Object.entries(h.k.locks!).map(([id, l]) => [id, l.size ? { ...l, value: d } : l])) });
+  swap(c, h.k.name, { ...h.k, points: { ...h.k.points, [h.at]: at }, items: { [h.item]: { circle: h.at, d } }, locks: Object.fromEntries(Object.entries(h.k.locks!).map(([id, l]) => [id, l.size ? { ...l, value: d } : l])) }, c.solidAction.current);
 }
 
 /** Opens a step again: here when this screen knows it, else in the old screen at that step. */
@@ -271,7 +274,7 @@ export function rollTo(c: Ctx, s: Screen, n: number): void {
   finish(c, s); stop(c, s);
   c.setMarker(n >= c.drawn.length ? null : Math.max(1, n));
 }
-/** Takes a step out, unless another one stands on it: there is no undo yet (step 2.16), so nothing breaks by one press. */
+/** Takes a step out, unless another one stands on it: keep the remaining steps buildable, even with Undo. */
 export function remove(c: Ctx, s: Screen, name: string): void {
   const d = c.drawn.find((x) => x.name === name), by = usersOf(c, name);
   if (!d || c.saving) return;
@@ -328,7 +331,7 @@ export function goAway(c: Ctx, s: Screen): void {
 export function stop(c: Ctx, s: Screen, undone = false): void {
   if (c.facing) c.setFacing(false);
   if (c.preview) {
-    if (!undone && s.doing?.kind === "solid" && s.doing.was !== undefined && c.preview.kind === "hole") swap(c, c.preview.sketch, s.doing.was);
+    if (!undone && s.doing?.kind === "solid" && s.doing.was !== undefined && c.preview.kind === "hole") swap(c, c.preview.sketch, s.doing.was, c.solidAction.current);
     c.setPreview(null); c.setSelected(null);
   }
   if (s.doing && s.doing.kind !== "sketch") s.setDoing(null);

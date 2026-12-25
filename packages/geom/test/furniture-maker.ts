@@ -2,7 +2,7 @@
 // be repeated exactly. Used by tools/sweep.ts (thousands, on demand) and template-limits.test.ts (a few dozen, every test run).
 // Each maker builds a design to be accepted: bays that fill the width, drawer faces that fill their opening shortest on top
 // (R37), doors no wider than 30 (R58), shelves only where a shelf may go (R42), and one value in five on an end of its range.
-import { caseGoods, tableConference, v } from "@gerarden-cad/core";
+import { caseGoods, parseInches, tableConference, v, worldBox, type Part } from "@gerarden-cad/core";
 
 /** Numbers from 0 to 1, the same for the same seed. imul: a plain multiply drops digits and soon repeats. */
 export const seeded = (s: number) => () => ((s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff) / 2 ** 31);
@@ -142,4 +142,173 @@ export function makers(seed: number) {
     };
   }
   return { aCase: varied("case", aCase), aPicket: varied("picket bed", aPicket), aPlatform: varied("platform bed", aPlatform), allTables, aLegTable: varied("leg table", aLegTable), aBar: varied("bar", aBar) };
+}
+
+// The original range keeps the six regression seeds from the first sweep reproducible.
+// The sweep itself always uses the full range, right up to the opening and down to the gusset limit.
+export function oddSize(kind: "bar" | "cabinet", seed: number, range: "full" | "original" = "full"): OddDesign {
+  const original = range === "original";
+  const rnd = seeded(seed), chance = (p: number) => rnd() < p;
+  const between = (lo: number, hi: number) => Math.round((lo + rnd() * (hi - lo)) * 16) / 16;
+  const n = 1 + Math.floor(4 * rnd()), D = between(original ? 13 : 8, 32), H = between(20, 48);
+  const frame = caseGoods.frameMath(100, D, H); // only the depth and opening height matter here
+  const bowl = { w: 21.1, d: 13.75, h: 7.25, cutout: [17.75, 12.75] };
+  const near = original ? 10 : frame.faceY + 1 + bowl.d / 2, far = original ? D - 10 : frame.backY - 1 - bowl.d / 2;
+  const dividers = n > 1 && chance(0.75), floor = chance(0.4) ? "plank" : "steel";
+  const shelves = () => {
+    const h = chance(0.4) ? between(4.125, 6.5) : between(6, original ? H - 6 : frame.zt);
+    return chance(0.5) || h === frame.zt ? [h] : [h, between(h + 0.0625, Math.min(h + 3, frame.zt))];
+  };
+  let ends = 2;
+  const bays = Array.from({ length: n }, (_, i) => {
+    const w = between(22, 29);
+    if (kind === "bar" && (dividers || n === 1) && chance(0.55)) {
+      const end = i === 0 || i === n - 1, on_floor = chance(0.85);
+      const enclosure = on_floor && end && n > 1 && chance(0.45);
+      if (end && on_floor && !enclosure) ends -= n === 1 ? 2 : 1;
+      return { w, appliance: { kind: chance(0.5) ? "fridge" : "freezer", w: w - 4, h: H - 8, on_floor, enclosure } };
+    }
+    const open = frame.zt - frame.zb;
+    if (!original && dividers && w <= caseGoods.maxDrawerBay() && open >= 14 &&
+        D >= caseGoods.minDrawerD() && D <= caseGoods.maxDrawerD() && chance(0.15))
+      return { w, drawers: { faces: [7, open - 7] } };
+    return { w, ...(chance(0.5) && { door: { hinge: chance(0.5) ? "L" : "R" } }),
+      ...(dividers && chance(0.5) && { shelves: shelves() }),
+      ...((original ? D >= 22 : near <= far) && chance(0.2) && { sink: { ...bowl, y: between(near, far) } }) };
+  });
+  const W = bays.reduce((sum, b) => sum + b.w, 0) + (n - 1 + ends) * v("STILE_W") + 6;
+  return { W, D, H, bays, back: chance(0.5) ? "open" : "closed", side_panels: "mesh", dividers, floor,
+    shelf: chance(0.5) ? "wood" : "steel", ...(!dividers && !bays.some((b) => b.appliance) && chance(0.7) && { shelves: shelves() }),
+    ...(chance(0.4) && { lights: { driver: { x: 8, y: 8, z: 1 }, switch: { x: 6, y: 6, z: 1 } } }) };
+}
+
+export type OddDesign = Record<string, unknown> & {
+  W: number; D: number; H: number;
+  bays: {
+    w?: number;
+    appliance?: { enclosure?: boolean; on_floor: boolean };
+    shelves?: number[];
+    door?: object;
+    drawers?: { faces: number[] };
+    sink?: { y: number; d?: number; h?: number; cutout?: number[] };
+  }[];
+  shelves?: number[];
+  lights?: Record<string, unknown> & { runs?: (number | "top")[] };
+};
+
+/** Interference alone cannot see a whole assembly that was dropped or a light of zero length.
+ * Recover the expected roles from the request, independently of the parts that survived. */
+export function requestedParts(p: OddDesign, parts: readonly Part[]): string[] {
+  const problems: string[] = [], byRole = new Map(parts.map((part) => [part.role, part]));
+  const want = (role: string, height?: number) => {
+    const part = byRole.get(role);
+    if (!part) { problems.push("Missing " + role); return; }
+    if (role === "light.switch" || role === "light.driver") {
+      if (part.shape !== "item" || !(part.qty > 0)) problems.push("No quantity for " + role);
+      return;
+    }
+    const boxes = part.shape === "item" ? part.bodies?.map((b) => b.box) : [worldBox(part)];
+    if (!boxes?.length || boxes.some((b) => !b.every(Number.isFinite) || b[1] <= b[0] || b[3] <= b[2] || b[5] <= b[4]) ||
+        (part.shape === "linear" && !(part.length > 0)) ||
+        ((part.shape === "sheet" || part.shape === "panel") && !(part.w > 0 && part.h > 0))) problems.push("No length for " + role);
+    if (height !== undefined && boxes?.[0]?.[5] !== height) problems.push("Wrong height for " + role);
+  };
+  const lit = (h: number | "top") => p.lights && (!p.lights.runs || p.lights.runs.includes(h));
+  if (p.lights) { want("light.driver"); want("light.switch"); }
+  if (lit("top")) want("light.run.top");
+  (p.dividers ? p.bays : [p]).forEach((bay, i) => {
+    [...(bay.shelves ?? [])].sort((a, b) => a - b).forEach((h, j) => {
+      const key = (i + 1) + "." + (j + 1);
+      want("shelf." + key, h);
+      for (const side of ["L", "R", "F", "B"]) want("ledger." + key + "." + side);
+      if (lit(h)) want("light.run." + key);
+    });
+  });
+  const frame = (key: string) => {
+    for (const side of ["bottom", "top", "left", "right"]) want(key + "." + side);
+  };
+  const labels = (n: number) => n === 2 ? ["L", "R"] : n === 3 ? ["L", "C", "R"] : Array.from({ length: n }, (_, i) => String(i + 1));
+  for (const label of labels(p.bays.filter((b) => b.door).length)) frame("door." + label + ".tube");
+  for (const label of labels(p.bays.filter((b) => b.sink).length)) want("sink." + label);
+  p.bays.forEach((bay, i) => bay.drawers?.faces.forEach((_, j) => {
+    const key = "drawer." + (i + 1) + "-" + (j + 1);
+    frame(key + ".face.frame");
+    want(key + ".box");
+  }));
+  return problems;
+}
+
+const sizes = (s: string) => [...s.matchAll(/([\d./-]+)"/g)].map((m) => parseInches(m[1]!));
+
+/** Read the words the person gets, without asking the builder for a second hint.
+ * Try both ends of every range, each omission and the combinations across bays. */
+export function offers(params: OddDesign, why: string) {
+  const p = structuredClone(params);
+  const frame = /set "on_floor" and "enclosure" to false in (.*?) and make the bar ([\d./-]+)" wide and ([\d./-]+)" tall/.exec(why);
+  if (frame) {
+    p.W = parseInches(frame[2]!);
+    p.H = parseInches(frame[3]!);
+    const which = frame[1]!.match(/\d+/g)?.map(Number);
+    p.bays.forEach((b, i) => {
+      if (frame[1] === "every bay" || which?.includes(i + 1)) Object.assign(b.appliance!, { on_floor: false, enclosure: false });
+    });
+  }
+  if (why.includes('set "back" to "open"')) p.back = "open";
+  const runs = /set the lights' "runs" to (\[.*?\])/.exec(why);
+  if (runs) p.lights!.runs = JSON.parse(runs[1]!);
+  if (why.includes('and leave "lights" out')) delete p.lights;
+  const deeper = /make the (?:bar|case) at least ([\d./-]+)" deep/.exec(why);
+  if (deeper) p.D = parseInches(deeper[1]!);
+  const centres = /\("gusset_x"\) at (.*?")\./.exec(why);
+  if (centres) p.gusset_x = sizes(centres[1]!);
+  for (const m of why.matchAll(/sink in bay (\d+) with less front to back, "d" ([\d./-]+)", cut-out depth ([\d./-]+)" and "y" ([\d./-]+)"/g)) {
+    const sink = p.bays[Number(m[1]) - 1]!.sink!;
+    sink.d = parseInches(m[2]!);
+    sink.cutout![1] = parseInches(m[3]!);
+    sink.y = parseInches(m[4]!);
+  }
+  let ways = [p];
+  for (const m of why.matchAll(/The shel(?:f|ves) at (.*?) (?:in|would run into the sinks? in) bays? (\d+).*?: (.*?)(?:, or leave (?:it|them) out|so leave (?:it|them) out)/g)) {
+    const old = sizes(m[1]!), bay = Number(m[2]) - 1, edit = m[3]!;
+    const at = /top at (.*?)(?: \(at least|$)/.exec(edit);
+    const gap = /at least ([\d./-]+)" apart/.exec(edit);
+    const options: number[][] = [[]];
+    for (const range of at?.[1]?.split(" or ") ?? []) {
+      const ends = sizes(range);
+      for (const h of ends) {
+        const step = gap ? parseInches(gap[1]!) : 0;
+        options.push(step ? (h === ends[0] ? [h, h + step] : [h - step, h]) : [h]);
+      }
+    }
+    ways = ways.flatMap((w) => options.map((hs) => {
+      const q = structuredClone(w), target = q.dividers ? q.bays[bay]! : q;
+      target.shelves = [...target.shelves!.filter((h) => !old.includes(h)), ...hs];
+      if (q.lights?.runs && q.lights.runs.some((h) => typeof h === "number" && old.includes(h))) {
+        q.lights.runs = [...new Set([...q.lights.runs.filter((h) => h === "top" || !old.includes(h)), ...hs])];
+        if (!q.lights.runs.length) delete q.lights;
+      }
+      return q;
+    }));
+  }
+  const beforeSink = ways;
+  for (const m of why.matchAll(/of the sink in bay (\d+) at (.*?")(?=, and |\.|$)/g)) {
+    ways = ways.flatMap((w) => sizes(m[2]!).map((y) => {
+      const q = structuredClone(w);
+      q.bays[Number(m[1]) - 1]!.sink!.y = y;
+      return q;
+    }));
+  }
+  const omitTop = why.includes('Leave "top" out');
+  if (omitTop || why.includes('or leave "top" out')) {
+    const unlit = (omitTop ? ways : beforeSink).map((w) => {
+      const q = structuredClone(w);
+      const keep = q.shelves ?? q.bays.flatMap((b) => b.shelves ?? []);
+      if (keep.length) q.lights!.runs = [...new Set(keep)];
+      else delete q.lights;
+      return q;
+    });
+    ways = omitTop || ways === beforeSink ? unlit : ways.concat(unlit);
+  }
+  if (!ways.length || ways.some((q) => JSON.stringify(q) === JSON.stringify(params))) throw new Error("No usable offer");
+  return ways;
 }

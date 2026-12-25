@@ -28,8 +28,9 @@ function ToolButton({ id, c, s }: { id: string; c: Ctx; s: Screen }) {
 /** A button at the top right: its icon over its word. One that is not here yet says so beside its icon. */
 function End({ id, c, s, menu, children }: { id: string; c: Ctx; s: Screen; menu?: boolean; children?: ComponentChildren }) {
   const t = tool(id), later = mark(t) === "later", on = t.on?.(c, s);
+  const why = t.held?.(c, s);
   return (
-    <button class={later ? "later8" : undefined} data-tool={id} title={says(t)} aria-haspopup={menu ? "menu" : undefined} aria-expanded={menu ? !!on : undefined} aria-pressed={!menu && t.on ? !!on : undefined} onClick={() => pressTool(t, c, s)}>
+    <button disabled={!!why} aria-label={why ? `${t.name}. ${why}` : undefined} class={later ? "later8" : undefined} data-tool={id} title={why ?? says(t)} aria-haspopup={menu ? "menu" : undefined} aria-expanded={menu ? !!on : undefined} aria-pressed={!menu && t.on ? !!on : undefined} onClick={() => pressTool(t, c, s)}>
       {children ?? <><Icon name={t.icon} /><span class="lbl">{t.short ?? t.name}{later && <small>later</small>}</span></>}
     </button>
   );

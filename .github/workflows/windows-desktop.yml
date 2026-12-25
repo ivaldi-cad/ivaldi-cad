@@ -1,6 +1,9 @@
 name: Windows desktop
+# A draft and a pull request that changes documents only start no Windows machine (tools/changed.mjs, step GP3); a run on
+# main, in the merge queue or by hand always does everything.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   merge_group:
@@ -8,10 +11,27 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: windows-desktop-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # As in test.yml: a newer push drops the older run of the same pull request and kind; main and the queue lose nothing.
+  group: windows-desktop-${{ github.event_name == 'pull_request' && format('{0}-draft-{1}', github.ref, github.event.pull_request.draft) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.pick.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: pick
+        name: Everything, or nothing for documents and drafts
+        env:
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: node tools/changed.mjs
   package:
+    needs: pick
+    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -50,7 +70,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
-  update:
+  # Building and testing the update are two jobs, one after the other, each with its own 15 minutes: together they took
+  # 10 to 14, and a slow machine was cut off while building (run 51636563144). The run on main saves the installer people
+  # have, and every later run finds it there; what a merge run saves only that run can see.
+  update-build:
+    needs: pick
+    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' }}
     runs-on: windows-latest
     timeout-minutes: 15
     env:
@@ -98,6 +123,35 @@ jobs:
           node packages/desktop/package-windows.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node packages/desktop/package-installer.mjs --test --broken
+      - name: Hand the installers to the test
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: update-test-installers
+          path: |
+            out/people-have/*.exe
+            out/desktop/*.exe
+            out/desktop/*.sha256
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  update:
+    needs: update-build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: The browser driver the test uses
+        run: npm.cmd ci --ignore-scripts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: update-test-installers
+          path: out
       - name: Update, stop an update halfway, go back in one step, and run the test copy beside the real one, as a new Windows user with the network blocked
         run: .\packages\desktop\smoke-update.ps1
       - name: Keep the tested test copy

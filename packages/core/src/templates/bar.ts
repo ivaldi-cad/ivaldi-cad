@@ -40,8 +40,9 @@ import { OUTLINES, checkOutline, type Outline, type P2, type Seg } from "../outl
 import { stock } from "../stock.ts";
 import { worldBox, type Box, type LinearPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { AX, boxFrame, neg } from "./geom.ts";
-import { boxFootprint, build as buildCase, CASE_PARAMS, PARAMS as CARCASS_PARAMS, depthBetween, frameOf, gussetFootprint, gussetsPerRail, make, readCarcass, shifted, type Footprint, type Carcass, type Frame, type Own } from "./case-goods.ts";
+import { boxFootprint, build as buildCase, CASE_PARAMS, DEFAULTS, PARAMS as CARCASS_PARAMS, depthBetween, frameOf, gussetCentres, gussetFootprint, gussetsPerRail, make, readCarcass, shifted, type Footprint, type Carcass, type Frame, type Own } from "./case-goods.ts";
 import { customer as caseCustomer } from "./console.ts";
+import { readCase, shelfHeights } from "./case-goods.ts";
 
 export const ID = "case.bar@1";
 /** Every setting a bar takes: the case builder's; a bay's "appliance" is read here. */
@@ -71,6 +72,12 @@ const num = (x: unknown) => typeof x === "number" && Number.isFinite(x) && x > 0
 const ceil16 = (x: number) => Math.ceil(x * 16 - 1e-9) / 16;
 const andList = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 
+/** Steel finishes flush with the bottom rail. A plank sits on top of it. */
+function barOpening(f: Frame, params: Record<string, unknown>): number {
+  const wood = stock((params.panel_wood ?? DEFAULTS.panel_wood) as string);
+  return f.zt - f.zb - (params.floor === "plank" && wood.kind === "wood" ? wood.t : 0);
+}
+
 /** The bar's appliances by bay (undefined where a bay holds none), and the case parameters without them. */
 export function readBar(params: Record<string, unknown>): { caseParams: Record<string, unknown>; appliances: (Appliance | undefined)[] } {
   const bays = params.bays;
@@ -85,7 +92,7 @@ export function readBar(params: Record<string, unknown>): { caseParams: Record<s
   if (bays.length > 1 && params.dividers !== true) {
     throw new Refusal(`An appliance bay is closed off by a 16 ga divider behind each of its stiles (bars.md): set "dividers": true.`);
   }
-  // The clear opening, from the bay's floor (the top of the bottom rail) to the underside of the top rail.
+  // The clear opening, from the bay's finished floor to the underside of the top rail.
   const carcassIn: Record<string, unknown> = {};
   for (const k of CARCASS_PARAMS) if (params[k] !== undefined) carcassIn[k] = params[k];
   const C = readCarcass(carcassIn);
@@ -94,11 +101,14 @@ export function readBar(params: Record<string, unknown>): { caseParams: Record<s
   const floorBay = appliances.findIndex((a) => a?.onFloor);
   if (floorBay >= 0 && C.casters) throw new Refusal(`Bay ${floorBay + 1}'s ${appliances[floorBay]!.kind} stands on the room floor, but the bar is on casters, which lift its frame off the floor: an appliance on the room floor under a case on casters is not decided. Ask Dave.`);
   if (floorBay >= 0 && params.back === "framed") throw new Refusal(`Bay ${floorBay + 1}'s ${appliances[floorBay]!.kind} stands on the room floor, which changes the back frame: a framed back beside it is not decided. Ask Dave.`);
-  if (floorBay >= 0 && C.gusset_rails === "sides") throw new Refusal(`Bay ${floorBay + 1}'s ${appliances[floorBay]!.kind} stands on the room floor, but the bar is deeper (${fraction(C.D)}") than it is wide (${fraction(C.W)}"), so its top gussets go on the side rails, and where they go beside an appliance on the room floor is not decided: make it at most ${fraction(C.W)}" deep, or ask Dave.`);
+  // When all the appliances fit but none leaves a front rail, shortening the case alone cannot work.
+  // floorConflicts offers a complete frame instead, including its end stiles.
+  const allFitOnFloor = appliances.every((a, i) => a?.onFloor && a.w <= (bays[i]!.w as number));
+  if (floorBay >= 0 && C.gusset_rails === "sides" && !allFitOnFloor) throw new Refusal(`Bay ${floorBay + 1}'s ${appliances[floorBay]!.kind} stands on the room floor, but the bar is deeper (${fraction(C.D)}") than it is wide (${fraction(C.W)}"), so its top gussets go on the side rails, and where they go beside an appliance on the room floor is not decided: make it at most ${fraction(C.W)}" deep, or ask Dave.`);
   appliances.forEach((a, i) => {
     if (!a) return;
     // On the room floor nothing is built across the bay's front: clear from the floor to the top's underside (in an enclosure, to its header).
-    const clear = a.enclosure ? f.fh - v("ENCLOSURE_HEADER") : a.onFloor ? f.fh : f.zt - f.zb;
+    const clear = a.enclosure ? f.fh - v("ENCLOSURE_HEADER") : a.onFloor ? f.fh : barOpening(f, params);
     // In an enclosure, the clear width is inside the surround.
     const bw = (bays[i]!.w as number) - (a.enclosure ? 2 * v("ENCLOSURE_INSET") : 0);
     if (a.given && bw < a.w - 1e-9) throw new Refusal(`Bay ${i + 1} is ${fraction(bw)}" wide, narrower than the ${fraction(a.w)}" ${a.kind} it holds.`);
@@ -246,11 +256,13 @@ function ventedBack(w: number, h: number): Outline {
 /** The bar's own parts on the case (appliances on the room floor), and what it refuses of them (step 2.31). */
 function floorParts(caseParams: Record<string, unknown>, appliances: (Appliance | undefined)[], judge: Own["judge"] = () => undefined): Own {
   const bays = caseParams.bays as Record<string, unknown>[];
-  return { rework: (c) => { onTheFloor(c.parts, c.frame, bays, appliances); enclose(c.parts, c.frame, bays, appliances); }, judge };
+  return { onFloor: (i) => !!appliances[i]?.onFloor,
+    backCentres: (c, saved) => backCentres(c, saved, true),
+    rework: (c) => { onTheFloor(c.parts, c.frame, bays, appliances); enclose(c.parts, c.frame, bays, appliances); }, judge };
 }
 
 /** A gusset, or a hutch's carrier rail, that would run into another part. */
-interface Hit { g: Part; x: Part }
+interface Hit { g: Part; x: Part; past?: true }
 /** What the overlap check lets by (interference.ts PENETRATION_IN), so a bar that passes it still opens. */
 const LET_BY = 0.002; // CAD: tolerance
 
@@ -269,7 +281,13 @@ function hits(parts: readonly Part[], saved: readonly Override[]): Hit[] {
     // Each pair once; a part the design moves itself is left to the overlap check; the sinks' own rules judge the case's gussets and rail.
     if (x === g || movers.indexOf(x) > -1 && movers.indexOf(x) < i || movesOn(g, saved).length || movesOn(x, saved).length) return [];
     if (/^sink\./.test(x.role) && !/^top\.gusset\.(side\.[LR]$|depth\.)/.test(g.role)) return [];
-    return into(shapes.get(g)!, shapes.get(x)!) ? [{ g, x }] : [];
+    const a = shapes.get(g)!, b = shapes.get(x)!;
+    if (into(a, b)) return [{ g, x }];
+    // In a very shallow frame the whole gusset can be beyond the back rail.
+    // R17 still needs its long edge supported all the way to the end.
+    if (x.role === "back.rail.top" && /^top\.gusset\.(side\.[LR]$|depth\.)/.test(g.role)
+        && a[0]!.y[1] > b[0]!.y[0] + 0.0005) return [{ g, x, past: true }]; // CAD: R17 rail tolerance
+    return [];
   }));
 }
 
@@ -295,32 +313,17 @@ function called(p: Part, appliances: (Appliance | undefined)[]): string {
 }
 
 /** The back gussets' centres, each the nearest to where it stands that is clear of everything, or nothing when they do not fit. */
-function backCentres(c: Carcass, saved: readonly Override[]): number[] | undefined {
+function backCentres(c: Carcass, saved: readonly Override[], avoidSinks: boolean): number[] | undefined {
   const back = c.parts.filter((p): p is SheetPart => /^top\.gusset\.back\./.test(p.role)).sort((a, b) => worldBox(a)[0] - worldBox(b)[0]);
   if (!back.length) return undefined;
-  const gw = OUTLINES.gusset.w, b0 = worldBox(back[0]!), from = (b0[0] + b0[1]) / 2, shape = gussetFootprint(back[0]!);
-  // A sink is not steered round: where a back gusset goes over one is not decided, so its own rule names sink places.
-  const near = c.parts.filter((p) => !/^(top\.gusset\.back|sink)\./.test(p.role)).flatMap((p) => footprints(p, saved))
-    .filter((f) => f.z[0] < shape.z[1] && f.z[1] > shape.z[0]);
-  const clear: number[] = [];
-  for (let k = Math.ceil((c.frame.ix0 + gw / 2) * 16 - 1e-9); k / 16 <= c.frame.ix1 - gw / 2 + 1e-9; k++) { // CAD: the sixteenths along the rail
-    const x = k / 16, there = shifted(shape, [{ move: [x - from, 0, 0] }]); // CAD: sixteenths
-    if (!near.some((f) => depthBetween(there, f) > LET_BY)) clear.push(x);
-  }
-  // From the right, how far along each gusset may stand with room for those after it; then each as near its place as that leaves.
-  const latest: number[] = [];
-  for (let i = back.length - 1; i >= 0; i--) {
-    const x = clear.findLast((n) => i === back.length - 1 || n <= latest[i + 1]! - gw + 1e-9); // CAD: tolerance
-    if (x === undefined) return undefined;
-    latest[i] = x;
-  }
-  const out: number[] = [];
-  for (const [i, g] of back.entries()) {
-    const b = worldBox(g), was = (b[0] + b[1]) / 2;
-    const can = clear.filter((n) => n <= latest[i]! + 1e-9 && (i === 0 || n >= out[i - 1]! + gw - 1e-9)); // CAD: tolerance
-    out.push(can.reduce((a, n) => (Math.abs(n - was) < Math.abs(a - was) ? n : a)));
-  }
-  return out;
+  const b0 = worldBox(back[0]!), from = (b0[0] + b0[1]) / 2, shape = gussetFootprint(back[0]!);
+  const near = c.parts.filter((p) => !p.role.startsWith("top.gusset.back.") && (avoidSinks || !p.role.startsWith("sink."))).flatMap((p) => footprints(p, saved))
+    .filter((f) => f.z[0] < shape.z[1] && f.z[1] > shape.z[0] && f.y[0] < shape.y[1] && f.y[1] > shape.y[0]);
+  const centres = back.map((g) => { const b = worldBox(g); return (b[0] + b[1]) / 2; });
+  return gussetCentres(c.frame, centres, (x) => {
+    const there = shifted(shape, [{ move: [x - from, 0, 0] }]);
+    return !near.some((f) => depthBetween(there, f) > LET_BY);
+  });
 }
 
 /** The farthest a deeper bar is tried. */
@@ -350,7 +353,12 @@ function whatWorks(params: Record<string, unknown>, saved: readonly Override[], 
     if (!as) return undefined;
     const say = `make the bar at least ${fraction(d)}" deep`;
     if (k && !hits(as.parts, saved).length) return () => `${say}.${after(deeper)}`;
-    const xs = backCentres(as, saved), moved = xs && { ...deeper, gusset_x: xs }, there = moved && built(moved);
+    // If the bowl cannot fit between the rows, try to clear it and the appliance
+    // framing with one set of centres. Otherwise keep the usual sink-place search.
+    const room = as.frame.backY - as.frame.faceY - 2 - 2 * OUTLINES.gusset.h;
+    const tight = as.parts.some((p) => p.shape === "item" && p.role.startsWith("sink.") && p.bodies?.some(({ box }) => box[3] - box[2] > room)); // CAD: box's y ends
+    const xs = (tight ? backCentres(as, saved, true) : undefined) ?? backCentres(as, saved, false);
+    const moved = xs && { ...deeper, gusset_x: xs }, there = moved && built(moved);
     if (!there || hits(there.parts, saved).length) return undefined;
     const centres = `put the back gussets' centres ("gusset_x") at ${andList(xs!.map((x) => `${fraction(x)}"`))}.`;
     return () => `${k ? `${say} and ${centres}` : centres}${after(moved!)}`;
@@ -371,14 +379,58 @@ function whatWorks(params: Record<string, unknown>, saved: readonly Override[], 
   return works();
 }
 
+/** These conflicts have no approved joint or split run. Try the explicit alternative and report any further edits too.
+ * Each retry removes a floor conflict, a backer or the top run. It never changes the requested build. */
+function floorConflicts(params: Record<string, unknown>, caseParams: Record<string, unknown>, appliances: (Appliance | undefined)[], saved: readonly Override[]) {
+  const n = appliances.length, all = appliances.every((a) => a?.onFloor);
+  const enclosed = appliances.findIndex((a) => a?.enclosure);
+  const shared = appliances.flatMap((a, i) => a?.onFloor && !a.enclosure && (appliances[i - 1]?.enclosure || appliances[i + 1]?.enclosure) ? [i] : []);
+  if (!all && !shared.length && !(enclosed >= 0 && params.back === "closed") && !params.lights) return;
+  const P = readCase(caseParams), f = frameOf(readCarcass(P.carcass));
+  const offer = (why: string, changes: Record<string, unknown>) => {
+    try { build({ ...params, ...changes }, saved); }
+    catch (e) { if (e instanceof Refusal) throw new Refusal(`${why} Then: ${e.message}`); throw e; }
+    throw new Refusal(why);
+  };
+  if (all || shared.length) {
+    let W = f.W, H = f.H;
+    const bays = (params.bays as Record<string, unknown>[]).map((b, i) => {
+      if (!all && !shared.includes(i)) return b;
+      const a = appliances[i]!;
+      if (!a.enclosure) W += v("STILE_W") * (Number(i === 0) + Number(i === n - 1));
+      H = Math.max(H, ceil16(f.H + a.h - barOpening(f, params)));
+      return { ...b, appliance: { ...(b.appliance as object), on_floor: false, enclosure: false } };
+    });
+    const why = [
+      ...(all ? ["Every bay on the room floor leaves no front rails to carry the top gussets or support the floor (R17, R32, R42)"] : []),
+      ...(n === 2 && appliances.every((a) => a?.enclosure) ? ["The back bottom rail would end inside the shared back stile"] : []),
+      ...shared.map((i) => `The enclosure divider would run into the bottom depth rail beside bay ${i + 1}`),
+    ];
+    const which = all ? "every bay" : `bay ${andList(shared.map((i) => String(i + 1)))}`;
+    offer(`${why.join(". ")}. That frame is not decided. To use the bar floor, set "on_floor" and "enclosure" to false in ${which} and make the bar ${asSize(W)}" wide and ${asSize(H)}" tall.`, { W, H, bays });
+  }
+  if (enclosed >= 0 && P.back === "closed")
+    offer(`The backer would cover the vented back panel in bay ${enclosed + 1}. A split backer is not decided. Keep the ${asSize(f.W)}" width and set "back" to "open".`, { back: "open" });
+  const runs = P.lights?.runs;
+  if (runs && (runs === "all" ? !P.drawer_row : runs.includes("top"))) {
+    const keep = runs === "all" ? shelfHeights(P) : runs.filter((r): r is number => typeof r === "number");
+    const at = appliances.findIndex((a) => a?.onFloor);
+    const obstacle = enclosed >= 0 ? `enclosure liner in bay ${enclosed + 1}` : `top depth rail beside bay ${at + 1}`;
+    const edit = keep.length ? `set the lights' "runs" to [${keep.join(", ")}]` : 'leave "lights" out';
+    offer(`The LED strip under the top would cross the ${obstacle}. A split run is not decided (R63). Keep the ${asSize(f.W)}" width and ${edit}.`,
+      { lights: keep.length ? { ...(params.lights as object), runs: keep } : undefined });
+  }
+}
+
 export function build(params: Record<string, unknown>, saved: readonly Override[] = []): Build {
   const { caseParams, appliances } = readBar(params);
+  if (appliances.some((a) => a?.onFloor)) floorConflicts(params, caseParams, appliances, saved);
   const own = appliances.some((a) => a?.onFloor) ? floorParts(caseParams, appliances, (parts) => {
     const found = hits(parts, saved);
     if (!found.length) return undefined;
     return () => {
       const first = found.filter((h, i) => found.findIndex((o) => o.g === h.g) === i);
-      const why = first.map((h) => `${called(h.g, appliances)} would run into ${called(h.x, appliances)}`);
+      const why = first.map((h) => `${called(h.g, appliances)} would run ${h.past ? "past" : "into"} ${called(h.x, appliances)}`);
       return `${why.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(". ")}: ${whatWorks(params, saved, found)}`;
     };
   }) : undefined;
@@ -403,7 +455,7 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
   appliances.forEach((a, i) => {
     if (!a) return;
     const what = a.given ? `${a.kind}${a.model ? ` ${a.model}` : ""} (${fraction(a.w)} W x ${fraction(a.h)} H)` : a.kind;
-    const clear = a.enclosure ? c.frame.fh - v("ENCLOSURE_HEADER") : a.onFloor ? c.frame.fh : c.frame.zt - c.frame.zb;
+    const clear = a.enclosure ? c.frame.fh - v("ENCLOSURE_HEADER") : a.onFloor ? c.frame.fh : barOpening(c.frame, params);
     const ow = (bays[i]!.w as number) - (a.enclosure ? 2 * v("ENCLOSURE_INSET") : 0);
     notes.push(`Bay ${i + 1}, ${what}: HOLD ${fraction(ow)} in OPENING${a.enclosure ? " inside the surround" : ""}, ${fraction(clear)}" clear from the floor to the ${a.enclosure ? "header (on the room floor, in its enclosure)" : a.onFloor ? "top's underside (on the room floor)" : "top rail"}`
       + `${a.given ? "" : ` (the hold: ${fraction(a.w)} W x ${fraction(a.h)} H, bars.md)`}.`);

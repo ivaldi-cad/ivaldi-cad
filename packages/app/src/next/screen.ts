@@ -49,6 +49,8 @@ export function useLive(c: Ctx): Live {
     live.steps = c.savedDrawn;
     if (!c.saving) Object.assign(live, { doing: null, hand: EMPTY, aside: null });
   }
+  // On the old screen a suspended sketch still owns the half-drawn shape.
+  c.waitingTool.current = waiting(live);
   return live;
 }
 const SHAPES = { line: "line", rect: "rectangle", circle: "circle" } as const;

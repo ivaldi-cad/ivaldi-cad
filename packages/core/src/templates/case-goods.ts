@@ -787,7 +787,7 @@ export function readCase(p: Record<string, unknown>): CaseParams {
 /** A point as the refusals and the cut list give it: "x 84, y 18, z 2-1/2". */
 const pointWords = (p: Vec3) => `x ${fractionWithDecimal(p[0])}, y ${fractionWithDecimal(p[1])}, z ${fractionWithDecimal(p[2])}`;
 /** Every shelf height in the case, lowest first: the case's, its bays', and a stacked case's open shelves. */
-const shelfHeights = (P: CaseParams): number[] => [...P.shelves, ...P.bays.flatMap((b) => b.shelves), ...(P.stack?.shelves ?? [])]
+export const shelfHeights = (P: CaseParams): number[] => [...P.shelves, ...P.bays.flatMap((b) => b.shelves), ...(P.stack?.shelves ?? [])]
   .sort((a, b) => a - b).filter((h, i, a) => i === 0 || h - a[i - 1]! > 1e-9);
 /** The same shelf height, as typed: within a ten-thousandth. */
 const sameHeight = (a: number, b: number) => Math.abs(a - b) < 1e-4;
@@ -910,6 +910,7 @@ function readWallUnit(x: unknown, C: CarcassParams, f: Frame): WallUnitSpec {
 }
 
 const SINK_KEYS = ["w", "d", "h", "cutout", "y", "faucet", "about"];
+const outsideFrame = (y0: number, y1: number, f: Frame) => y0 < f.faceY + 1 - 1e-9 || y1 > f.backY - 1 + 1e-9;
 function readSink(x: unknown, bay: number, w: number, f: Frame): SinkSpec {
   const need = `The sink in bay ${bay} needs "w", "d" and "h" (its outside size from the client's sheet), "cutout": [w, d] (the top's cut-out) and "y" (its centre line back from the top's front edge), in inches.`;
   if (!isObj(x)) throw new Refusal(need);
@@ -923,7 +924,7 @@ function readSink(x: unknown, bay: number, w: number, f: Frame): SinkSpec {
     throw new Refusal(`The cut-out in bay ${bay} (${fraction(s.cutout[0])} x ${fraction(s.cutout[1])}) must be smaller than the sink (${fraction(s.w)} x ${fraction(s.d)}): an undermount sink's rim sits under the top round its cut-out.`);
   }
   const y0 = s.y - s.d / 2, y1 = s.y + s.d / 2, in0 = f.faceY + 1, in1 = f.backY - 1;
-  if (y0 < in0 - 1e-9 || y1 > in1 + 1e-9) {
+  if (outsideFrame(y0, y1, f)) {
     throw new Refusal(`The sink in bay ${bay} runs from ${fraction(y0)}" to ${fraction(y1)}" back, but the inside runs from ${fraction(in0)}" to ${fraction(in1)}" (behind the face frame, in front of the back frame): move its centre line ("y") or pick a shallower sink.`);
   }
   if (x.about !== undefined) {
@@ -987,7 +988,7 @@ const carrierName = (f: Frame) => `1x1 Hutch Carrier Rail (under the hutch front
  */
 interface Clash { why: string; rail: boolean; strip?: true; bay: number; own: boolean }
 /** A shelf or a floor that would run into the bowl of the sink above it, in that bay (step 2.33). */
-interface Under { part: Part; bay: number }
+interface Under { part: Part; bay: number; below?: Part; catch?: true }
 
 /** A part's underside and top. */
 const bottomOf = (p: Part) => worldBox(p as SheetPart)[4], topOf = (p: Part) => worldBox(p as SheetPart)[5]; // CAD: a box's two z
@@ -1051,8 +1052,42 @@ export function depthBetween(a: Footprint, b: Footprint): number {
   return least;
 }
 
+/** Dave's turn onto the adjacent side rail. The search and the build must use the same corner and setback. */
+function sideTurn(f: Frame, bay: number, last: number, c: number, z0: number, z1: number) {
+  const side = last === 0 ? (c - f.fx0 <= f.fx1 - c ? "L" : "R") : bay === 0 ? "L" : bay === last ? "R" : null;
+  if (!side) return;
+  const G = OUTLINES.gusset, d = side === "L" ? c - (f.fx0 + 2) : (f.fx1 - 2) - c, y = f.faceY + 1 + G.h + d;
+  const box: Box = side === "L" ? [f.fx0 + 2, f.fx0 + 2 + G.h, y - G.w / 2, y + G.w / 2, z0, z1] : [f.fx1 - 2 - G.h, f.fx1 - 2, y - G.w / 2, y + G.w / 2, z0, z1];
+  return { side, box };
+}
+
+/** Keep the R17 count and nearest available positions, with room for all the following gussets. */
+export function gussetCentres(f: Frame, centres: readonly number[], fitsAt: (x: number) => boolean): number[] | undefined {
+  const gw = OUTLINES.gusset.w, clear: number[] = [];
+  for (let k = Math.ceil((f.ix0 + gw / 2) * 16 - 1e-9); k / 16 <= f.ix1 - gw / 2 + 1e-9; k++) { // CAD: the sixteenths along the rail
+    if (fitsAt(k / 16)) clear.push(k / 16); // CAD: sixteenths
+  }
+  // From the right, how far along each gusset may stand with room for those after it; then each as near its place as that leaves.
+  const latest: number[] = [];
+  for (let i = centres.length - 1; i >= 0; i--) {
+    const x = clear.findLast((n) => i === centres.length - 1 || n <= latest[i + 1]! - gw + 1e-9); // CAD: tolerance
+    if (x === undefined) return undefined;
+    latest[i] = x;
+  }
+  const out: number[] = [];
+  for (const [i, was] of centres.entries()) {
+    const can = clear.filter((n) => n <= latest[i]! + 1e-9 && (i === 0 || n >= out[i - 1]! + gw - 1e-9)); // CAD: tolerance
+    out.push(can.reduce((a, n) => (Math.abs(n - was) < Math.abs(a - was) ? n : a)));
+  }
+  return out;
+}
+
 /** What a template built on the case adds to it, so the sinks' rules judge the piece as it is built (step 2.31). */
 export interface Own {
+  /** Plank floors need to omit these bays before their welded ledgers are made. */
+  onFloor: (bay: number) => boolean;
+  /** Beside an appliance the back centres are independent of the front spans. */
+  backCentres(c: Carcass, saved: readonly Override[]): number[] | undefined;
   /** The template's own parts, made before the sinks' rules: the front gussets it places are the ones they move. */
   rework(c: Carcass): void;
   /** What the template cannot take of the built parts, as the words that refuse it. Asked before a sink place is named, and of every place tried. */
@@ -1065,8 +1100,14 @@ export interface Own {
  * nothing the 1/32s are tried too, then the 1/64s. parts, clashes: the case as it stands.
  */
 function clashFix(params: Record<string, unknown>, saved: readonly Override[], parts: readonly Part[], clashes: readonly Clash[], own?: Own): string {
-  const { D, hutch, bays } = params as { D: number; hutch?: { d: number }; bays: { sink?: { y: number } }[] };
+  const { D, hutch, bays } = params as { D: number; hutch?: { d: number }; bays: { sink?: { y: number; d: number } }[] };
+  const P = readCase(params), C = readCarcass(P.carcass), f = frameOf(C);
   const built = (d?: number, y?: number, bay?: number) => {
+    // Reject positions outside the opening just as readSink does, before rebuilding each trial.
+    if (bay !== undefined && y !== undefined) {
+      const half = bays[bay]!.sink!.d / 2;
+      if (outsideFrame(y - half, y + half, f)) return undefined;
+    }
     const moved = bays.map((b, i) => (i === bay ? { ...b, sink: { ...b.sink, y } } : b));
     try { return make({ ...params, ...(hutch && { hutch: { ...hutch, d } }), bays: moved }, saved, own); } catch (e) { if (e instanceof Refusal) return undefined; throw e; }
   };
@@ -1108,6 +1149,64 @@ function clashFix(params: Record<string, unknown>, saved: readonly Override[], p
       const both = place(upTo, d);
       if (both) return `Make the hutch ${typed(d)}" deep and p${both}`;
     }
+  }
+  // A top channel can close the last gap in front of a back gusset. Retry without that run only.
+  let unlit = "";
+  if (parts.some((p) => p.role === "light.run.top")) {
+    const runs = P.lights!.runs;
+    const keep = runs === "all" ? shelfHeights(P) : runs.filter((r) => r !== "top");
+    const q = { ...params, lights: keep.length ? { ...(params.lights as object), runs: keep } : undefined };
+    const c = make(q, saved, own);
+    const edit = `Leave "top" out of the lights' "runs" (leave "lights" out if no runs remain).`;
+    if (!ruled(c.clashes).length) return edit;
+    const next = clashFix(q, saved, c.parts, c.clashes, own);
+    if (next.startsWith("Put the centre line")) return `${edit} ${next}`;
+    if (next.startsWith("Put ") || next.startsWith("Pick ")) unlit = `${edit} ${next}`;
+  }
+  // A hand layout is an offer only. On a floor bar the front centres belong to the
+  // individual rail spans, so gusset_x controls only the back row.
+  const clean = (q: Record<string, unknown>) => {
+    try {
+      const c = make(q, saved, own);
+      return !c.under.length && !c.clashes.length && !own?.judge(c.parts) && saved.every((o) => fits(c.parts, o) || !fits(parts, o));
+    } catch (e) { if (e instanceof Refusal) return false; throw e; }
+  };
+  const G = OUTLINES.gusset, front = f.faceY + 1 + G.h, back = f.backY - 1 - G.h;
+  if (!hutch && own) {
+    const c = built(), xs = c && own.backCentres(c, saved);
+    if (xs && clean({ ...params, gusset_x: xs }))
+      return `Put the back gussets' centres ("gusset_x") at ${andList(xs.map((x) => `${typed(x)}"`))}.`;
+  }
+  if (!hutch && C.gusset_rails === "front-back" && !own) {
+    const bowls = parts.filter((p) => p.role.startsWith("sink.")).flatMap(boxesOf);
+    const baysWithSinks = P.bays.flatMap((b, i) => b.sink ? [i] : []);
+    const rear = gussetFootprint(parts.find((p) => p.role === "top.gusset.back.1") as SheetPart);
+    const xs = gussetCentres(f, C.gusset_at, (x) => !bowls.some((b, i) => {
+      if (x + G.w / 2 <= b[0] || x - G.w / 2 >= b[1]) return false;
+      if (b[2] < front) {
+        const turn = sideTurn(f, baysWithSinks[i]!, bays.length - 1, x, ...rear.z);
+        if (!turn || turn.box[3] > back || bowls.some((other) => runsInto(turn.box, other))) return true; // CAD: box's far y
+      }
+      return b[3] > back && depthBetween(shifted(rear, [{ move: [x - C.gusset_at[0]!, 0, 0] }]), boxFootprint(b)) > 0.002; // CAD: tolerance
+    }));
+    if (xs && clean({ ...params, gusset_x: xs }))
+      return `Put the front and back gussets' centres ("gusset_x") at ${andList(xs.map((x) => `${typed(x)}"`))}.`;
+  }
+  if (unlit) return unlit;
+  if (!hutch && C.gusset_rails === "front-back") {
+    // An example replacement, never a new cut line for the original sink. Keep
+    // the cut-out when it fits, otherwise keep the example's rim allowance.
+    const edits: string[] = [];
+    const smaller = bays.map((b, i) => {
+      const s = P.bays[i]!.sink;
+      if (!s || !clashes.some((c) => c.bay === i)) return b;
+      const d = Math.min(s.d, back - front), y = (front + back) / 2;
+      const cut = s.cutout[1] < d ? s.cutout[1] : d - (s.d - s.cutout[1]);
+      edits.push(d === s.d ? `Put the centre line ("y") of the sink in bay ${i + 1} at ${typed(y)}".`
+        : `Pick a sink in bay ${i + 1} with less front to back, "d" ${typed(d)}", cut-out depth ${typed(cut)}" and "y" ${typed(y)}". Confirm the cut-out on the new sink's sheet.`);
+      return { ...b, sink: { ...b.sink, d, y, cutout: [s.cutout[0], cut] } };
+    });
+    if (edits.length && clean({ ...params, bays: smaller })) return edits.join(" ");
   }
   return `No ${hutch ? "hutch depth or " : ""}place on a 1/64 clears it: make the case deeper or pick a shallower sink.`; // CAD: the finest step tried
 }
@@ -1380,16 +1479,49 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
   const { clashes, under, ...made } = make(params, saved, own);
   const wrong = own?.judge(made.parts);
   if (wrong) throw new Refusal(wrong());
-  if (under.length) throw new Refusal(underFix(params, saved, made.parts, under, own));
+  // At minimum depth the front and back ledgers can meet. Check the actual
+  // channels too, including a top run over the back gussets (R42, R63).
+  const f = made.frame, room = f.backY - f.faceY - 2 - v("LEDGER_UNDER");
+  if (room < v("LED_CHANNEL_W")) {
+    const still = made.parts.filter((p) => !saved.some((o) => o.part === p.role || o.part === p.name));
+    const shelf = still.some((p) => p.role.startsWith("light.run.") && p.role !== "light.run.top" &&
+      still.some((r) => r.role === p.role.replace("light.run.", "ledger.") + ".B" && runsInto(boxesOf(p)[0]!, boxesOf(r)[0]!)));
+    const top = still.find((p) => p.role === "light.run.top");
+    const back = top && still.some((g) => g.shape === "sheet" && g.role.startsWith("top.gusset.back.") &&
+      depthBetween(gussetFootprint(g), boxFootprint(boxesOf(top)[0]!)) > 0.002); // CAD: tolerance
+    const short = made.parts.some((p) => p.role.startsWith("ledger.") && p.shape === "linear" && p.length <= 0);
+    if (shelf || back || short) {
+      const why = shelf ? "The LED channel under the shelf would run into its back ledger"
+        : back ? "The LED channel under the top would run into a back gusset"
+        : "The end ledger would have no length";
+      const D = ceil16(f.D - room + (shelf || back ? v("LED_CHANNEL_W") : 1 / 16)); // CAD: next sixteenth
+      let more = "";
+      try { build({ ...params, D }, saved, own); }
+      catch (e) { if (!(e instanceof Refusal)) throw e; more = ` Then: ${e.message}`; }
+      throw new Refusal(`${why}: make the case at least ${typed(D)}" deep.${more}`);
+    }
+  }
+  if (under.length) {
+    const { advice, sample } = underFix(params, saved, made.parts, under, own);
+    // A shelf spans the depth, so changing its height does not change the sink places that clear a gusset.
+    const more = clashes.some((c) => !c.own && !c.strip) ? ` ${clashFix(sample, saved, made.parts, clashes, own)}` : "";
+    throw new Refusal(advice + more);
+  }
   const named = ruled(clashes);
-  if (named.length) throw new Refusal(`${named.join(". ")}: ${clashFix(params, saved, made.parts, clashes, own)}`);
+  if (named.length) {
+    const lastRun = clashes.every((c) => c.strip) && !made.parts.some((p) => p.role.startsWith("light.run.") && p.role !== "light.run.top");
+    const fix = clashFix(params, saved, made.parts, clashes, own);
+    throw new Refusal(`${named.join(". ")}: ${fix}${lastRun ? ' If omitting the top run, leave "lights" out.' : ""}`);
+  }
   return made;
 }
 
 /** The first of each rule's words. One with a part the design moves itself is left to the overlap check, as it always was. */
 function ruled(clashes: readonly Clash[]): string[] {
   const rules = clashes.filter((c) => !c.own);
-  return rules.filter((c, i) => rules.findIndex((o) => o.rail === c.rail && o.strip === c.strip) === i).map((c) => c.why);
+  const stripOnly = rules.every((c) => c.strip);
+  return rules.filter((c, i) => rules.findIndex((o) => o.rail === c.rail && o.strip === c.strip) === i)
+    .map((c) => c.strip && stripOnly ? `${c.why} (or leave "top" out of the lights' "runs")` : c.why);
 }
 
 /** The most two boxes may share up and down before the overlap check counts them, x by y in plan (runsInto). */
@@ -1416,7 +1548,7 @@ function clearHeights(riding: readonly Box[], still: readonly Box[], lo: number,
  * What to do about a shelf or a floor in a bowl (step 2.33): the shelf heights that are clear of everything, or the case
  * height and the sink depth that clear the floor, each found by building; then what is still wrong once that is done.
  */
-function underFix(params: Record<string, unknown>, saved: readonly Override[], parts: readonly Part[], under: readonly Under[], own?: Own): string {
+function underFix(params: Record<string, unknown>, saved: readonly Override[], parts: readonly Part[], under: readonly Under[], own?: Own) {
   const P = readCase(params), C = readCarcass(P.carcass), f = frameOf(C);
   type Design = Record<string, unknown>;
   const tried = (p: Design) => { try { return make(p, saved, own); } catch (e) { if (e instanceof Refusal) return undefined; throw e; } };
@@ -1464,7 +1596,7 @@ function underFix(params: Record<string, unknown>, saved: readonly Override[], p
       const c = kept.some((x) => sameHeight(x, h)) ? undefined : tried(withShelves(params, [h]));
       const moving = c && riders(c.parts, h);
       let ok = false;
-      if (c && moving) {
+      if (c && moving && !c.under.some((u) => u.catch && moving.has(u.part))) {
         const stayed = (p: Part) => parts.some((o) => o.role === p.role && String(boxesOf(o)) === String(boxesOf(p)));
         for (const p of c.parts) if (p.role.endsWith(".magnet") && !stayed(p)) moving.add(p);
         const rest = c.parts.filter((p) => !moving.has(p)).flatMap(boxesOf);
@@ -1486,7 +1618,9 @@ function underFix(params: Record<string, unknown>, saved: readonly Override[], p
     if (probe && moving) {
       const riding = [...moving].flatMap(boxesOf).map(([x0, x1, y0, y1, z0, z1]): Box => [x0, x1, y0, y1, z0 - bad[0]!, z1 - bad[0]!]);
       const still = probe.parts.filter((p) => !moving.has(p) && !p.role.endsWith(".magnet")).flatMap(boxesOf);
-      for (const [a, b] of clearHeights(riding, still, f.zb, f.zt)) {
+      const lower = hit.find((u) => u.below)?.below;
+      const start = lower && kept.includes(topOf(lower)) ? topOf(lower) : f.zb;
+      for (const [a, b] of clearHeights(riding, still, start, f.zt)) {
         const i0 = Math.ceil(a * 16 - 1e-6), i1 = Math.floor(b * 16 + 1e-6); // CAD: the sixteenths in the range
         const some = i0 <= i1 ? [i0, i1, (i0 + i1) >> 1].find((i) => clear(i / 16)) : undefined; // CAD: in sixteenths
         /** The last clear sixteenth toward an end: the end, else short of what a door catch meets there. */
@@ -1503,7 +1637,7 @@ function underFix(params: Record<string, unknown>, saved: readonly Override[], p
         }
       }
     }
-    const sinks = [...new Set(hit.map((u) => u.bay))].sort((a, b) => a - b), one = sinks.length === 1, many = bad.length > 1, them = many ? "them" : "it";
+    const sinks = [...new Set(hit.filter((u) => !u.below && !u.catch).map((u) => u.bay))].sort((a, b) => a - b), one = sinks.length === 1, many = bad.length > 1, them = many ? "them" : "it";
     const bowl = Math.min(...sinks.map((b) => f.fh - sink(b).h));
     // Apart: the upper one's ledger stands clear of the lower shelf.
     const apart = () => { const shelf = hit[0]!.part, ledger = parts.find((p) => p.role.startsWith("ledger."))!; return ceil16(topOf(shelf) - bottomOf(shelf) + topOf(ledger) - bottomOf(ledger)); };
@@ -1512,9 +1646,15 @@ function underFix(params: Record<string, unknown>, saved: readonly Override[], p
     for (const [a, b] of whole) for (let i = Math.max(a, (low.at(-1) ?? -Infinity) + gap); i <= b && low.length < bad.length; i += gap) low.push(i);
     for (const [a, b] of [...whole].reverse()) for (let i = Math.min(b, (high.at(-1) ?? Infinity) - gap); i >= a && high.length < low.length; i -= gap) high.push(i);
     const at = whole.map(([a, b]) => span(a / 16, b / 16)).join(" or "), room = low.length; // CAD: in sixteenths
-    const roomFor = `there is room under ${one ? "it" : "them"} for only`;
-    words.push(`The ${many ? "shelves" : "shelf"} at ${andList(bad.map((h) => `${typed(h)}"`))} would run into the ${one ? "sink" : "sinks"} in ${segmentWords(sinks)}, whose ${one ? "bowl comes" : "bowls come"} down to ${typed(Math.round(bowl * 1e4) / 1e4)}" up: ` // CAD: to four places
-      + (!at ? `${fine.length ? `no height on a 1/16 is clear of everything, only ${fine.join(" or ")}` : `no height for ${them} is clear of everything`}, so leave ${them} out, or pick a shallower sink.` // CAD: sixteenths
+    const roomFor = sinks.length ? `there is room under ${one ? "it" : "them"} for only` : "there is room for only";
+    const below = hit.find((u) => u.below)?.below;
+    const problem = hit.some((u) => u.catch)
+      ? `in ${segmentWords(seg)} would put the door catch magnet into the top rail`
+      : below
+      ? `in ${segmentWords(seg)} ${below.role.startsWith("floor.") ? `would leave too little room above the floor at ${typed(topOf(below))}" for the ledgers` : `would put a ledger into the shelf at ${typed(topOf(below))}"`}`
+      : `would run into the ${one ? "sink" : "sinks"} in ${segmentWords(sinks)}, whose ${one ? "bowl comes" : "bowls come"} down to ${typed(Math.round(bowl * 1e4) / 1e4)}" up`; // CAD: to four places
+    words.push(`The ${many ? "shelves" : "shelf"} at ${andList(bad.map((h) => `${typed(h)}"`))} ${problem}: `
+      + (!at ? `${fine.length ? `no height on a 1/16 is clear of everything, only ${fine.join(" or ")}` : `no height for ${them} is clear of everything`}, so leave ${them} out${sinks.length ? ", or pick a shallower sink" : ""}.` // CAD: sixteenths
         : !many ? `put the shelf's top at ${at}, or leave it out.`
         : room === 1 ? `${roomFor} one, so keep one with its top at ${at}, or leave them out.`
         : `${room < bad.length ? `${roomFor} ${room}, so keep ${room} and ` : ""}put each one's top at ${at} (at least ${typed(apart())}" apart), or leave them out.`));
@@ -1536,9 +1676,11 @@ function underFix(params: Record<string, unknown>, saved: readonly Override[], p
     } catch (e) { if (e instanceof Refusal) return [e.message]; throw e; }
   };
   const ways = Math.max(0, ...changes.map((c) => c.length));
-  const still = [...new Set(Array.from({ length: ways }, (_, w) => wrongWith(changes.reduce((p, c) => c[Math.min(w, c.length - 1)]!(p), params))).flat())];
+  const examples = Array.from({ length: ways }, (_, w) => changes.reduce((p, c) => c[Math.min(w, c.length - 1)]!(p), params));
+  const still = [...new Set(examples.flatMap(wrongWith))];
+  if (still.some((w) => w.includes('or leave "top" out'))) words.push('If removing the top run leaves no runs, leave "lights" out.');
   if (still.length) words.push(`That clears the ${andList([...cleared])}, but still wrong: ${still.map((w) => w.replace(/\.$/, "")).join(". ")}.`);
-  return words.join(" ");
+  return { advice: words.join(" "), sample: examples[0] ?? params };
 }
 
 /** The case as asked, with what in it would run into a sink. saved: the design's own moves, made after the build. */
@@ -1698,6 +1840,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   const doors = P.bays.flatMap((b, i): DoorOf[] => !b.door ? [] : b.door.pair
     ? [{ b, i, door: { ...b.door, hinge: "L" as const }, half: 0 as const }, { b, i, door: { ...b.door, hinge: "R" as const }, half: 1 as const }]
     : [{ b, i, door: b.door, half: undefined }]);
+  const catches = new Map<string, number>();
   const labels = doors.length === 1 ? ["1"] : doors.length === 2 ? ["L", "R"] : doors.length === 3 ? ["L", "C", "R"] : doors.map((_, k) => String(k + 1));
   const front = plane(0, 1, 1, f.fy0);
   const fillName = (k: DoorFill) => k === "mesh" ? "Mesh" : k === "hrpo" ? "HRPO" : k === "glass" ? "Glass" : k === "mirror" ? "Mirror" : (PLANK[C.panel_wood] ?? "Wood");
@@ -1751,6 +1894,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     const behind = sharedTab ? [] : shelves;
     const catchShelf = behind.length ? [...behind].sort((p, q) => Math.abs(p - (z0 + z1) / 2) - Math.abs(q - (z0 + z1) / 2) || p - q)[0] : undefined;
     const zm = sharedTab ? z1 - FR / 2 : catchShelf === undefined ? (z0 + z1) / 2 : catchShelf - t16 / 2;
+    if (catchShelf !== undefined && zm + mr > zt) catches.set(`${role}.magnet`, catchShelf);
     const my0 = catchShelf === undefined ? faceY : shelfY - mt;
     const latchIn = door.hinge === "L" ? ox1 : ox0, ma = door.hinge === "L" ? a1 - FR / 2 : a0 + FR / 2;
     item(`${role}.magnet`, asm.catches, "magnet bolt", sharedTab ? "door catch, in the latch-side door tube at the top, closing on the pair's shared tab (R59; Dave, 2026-12-11)"
@@ -1994,19 +2138,18 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
         const front: Box = [c - G.w / 2, c + G.w / 2, fy0, behind, z0, z1];
         const hit = sinkBays.find(({ i: bi }) => hits(front, sinkBox(bi)));
         if (!hit) return;
-        // A template's own front gussets are not moved by "gusset_x": its sink places are searched for instead.
+        // A hutch also constrains the turn onto the side rail. Keep its manual gusset instructions.
+        // Without it, try sink positions against the whole frame before naming any edits.
         const stays = (why: string, fix: string) => {
-          if (!own) throw new Refusal(`${why}${fix}`);
+          if (!own && P.hutch) throw new Refusal(`${why}${fix}`);
           clashes.push({ why, rail: false, bay: hit.i, own: false });
         };
-        const last = P.bays.length - 1;
-        const side = P.bays.length === 1 ? (c - f.fx0 <= f.fx1 - c ? "L" : "R") : hit.i === 0 ? "L" : hit.i === last ? "R" : null;
-        if (!side) {
+        const turn = sideTurn(f, hit.i, P.bays.length - 1, c, z0, z1);
+        if (!turn) {
           return stays(`The front gusset at ${fraction(c)}" runs into the sink in bay ${hit.i + 1}, a middle bay with no side rail beside it`,
             `. A gusset over a sink moves onto the side rail beside it (Dave, 9 Dec), so a sink in a middle bay is not decided yet: state "gusset_x" so no front gusset sits over the sink, or ask Dave.`);
         }
-        const d = side === "L" ? c - (f.fx0 + 2) : (f.fx1 - 2) - c, y = behind + d;
-        const box: Box = side === "L" ? [f.fx0 + 2, f.fx0 + 2 + G.h, y - G.w / 2, y + G.w / 2, z0, z1] : [f.fx1 - 2 - G.h, f.fx1 - 2, y - G.w / 2, y + G.w / 2, z0, z1];
+        const { side, box } = turn;
         if (box[3] > backLine + 1e-9 || sinkBays.some(({ i: bi }) => hits(box, sinkBox(bi)))) {
           return stays(`The front gusset at ${fraction(c)}" runs into the sink in bay ${hit.i + 1}, and moved onto the ${side === "L" ? "left" : "right"} side rail it would ${box[3] > backLine + 1e-9 ? "run into the back gussets" : "still run into a sink"}`,
             `: state "gusset_x" with this gusset nearer the ${side === "L" ? "left" : "right"} end.`);
@@ -2054,7 +2197,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
         for (const p of parts) {
           if (!/^(shelf|floor)\.|^light\.run\.top$/.test(p.role) || moved(p) || !boxesOf(p).some((a) => bowl.some((b) => runsInto(a, b)))) continue;
           if (p.role !== "light.run.top") under.push({ part: p, bay: i });
-          else clashes.push({ why: `The LED strip under the top would run through the sink in bay ${i + 1} (or leave "top" out of the lights' "runs")`, rail: false, strip: true, bay: i, own: false });
+          else clashes.push({ why: `The LED strip under the top would run through the sink in bay ${i + 1}`, rail: false, strip: true, bay: i, own: false });
         }
       });
     };
@@ -2112,13 +2255,17 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   // Client D's r7, front edge on the face frame); one panel a segment, none under drawers (R42).
   const fd = depthID - v("FLOOR_DEPTH_UNDER");
   const fls = floorLabels(segs.length);
-  const hasFloor = (j: number) => !segDrawers(j);
+  const hasFloor = (j: number) => !segDrawers(j) && !(P.floor === "plank" && own?.onFloor(j));
   // A wood floor or shelf (the client's choice, R42): a board of the panel wood, the shop's name for it ("Ebony Oak Shelf 3/4").
   const woodT = wood.kind === "wood" ? wood.t : NaN, woodName = `${PLANK[C.panel_wood] ?? (wood.kind === "wood" ? wood.species : "Wood")} Shelf ${fraction(woodT)}`;
   const woodBoard = (role: string, name: string, where: string, a: number, b: number, d: number, z0: number) => {
+    // R48: grain along the longer dimension, with the same footprint and top face.
+    const box: Box = [a, b, depthY0, depthY0 + d, z0, z0 + woodT], across = b - a >= d;
+    const w = Math.max(b - a, d), h = Math.min(b - a, d);
     const part: PanelPart = {
-      id: id(), shape: "panel", role, assembly: "Interior", name, stock: C.panel_wood, finish: "stain per job", process: "wood shop", orderedBy: "Brandon",
-      where, w: b - a, h: d, place: boxFrame([a, b, depthY0, depthY0 + d, z0, z0 + woodT], AX.x, AX.y), grain: "lengthwise", mirrored: false,
+      id: id(), shape: "panel", role, assembly: "Interior", name: across ? name : name.replace(/[\d.]+x[\d.]+$/, `${decimal(w)}x${decimal(h)}`),
+      stock: C.panel_wood, finish: "stain per job", process: "wood shop", orderedBy: "Brandon",
+      where, w, h, place: across ? boxFrame(box, AX.x, AX.y) : boxFrame(box, AX.y, neg(AX.x)), grain: "lengthwise", mirrored: false,
     };
     parts.push(part);
   };
@@ -2206,7 +2353,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   if (P.stack) notes.push(`Stacked: the door bay below a 1x1 mid rail at ${fraction(P.stack.mid)} to ${fraction(P.stack.mid + 1)}; open above, no front stiles, the back stiles split at the rail; `
     + `${P.stack.shelves.length} shel${P.stack.shelves.length === 1 ? "f" : "ves"} above${P.stack.shelves.length ? ` at ${P.stack.shelves.map(fraction).join(", ")}` : ""}, across the case on four ledgers each (Client A 7).`);
   // Dividers (R57): 16 ga behind each bay stile, 1/16 under the depth ID, top at the stile top, 1 up off the floor; beside drawers the same for now (Dave, 2026-12-08, 5c Q2).
-  const dz0 = f.zb + v("DIVIDER_UP"), dd = depthID - v("DIVIDER_DEPTH_UNDER");
+  const dz0 = f.zb + (P.floor === "plank" && nFloor ? woodT : 0) + v("DIVIDER_UP"), dd = depthID - v("DIVIDER_DEPTH_UNDER");
   const dls = floorLabels(dividerX.length);
   dividerX.forEach((xc, k) => {
     sheet(`divider.${k + 1}`, "Interior", `16ga Divider${dls[k]} ${decimal(dd)}x${decimal(zr - dz0)}`, "Divider", "Divider, 16 ga, behind the bay stile (R57)", dd, zr - dz0, 0,
@@ -2506,6 +2653,32 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     gussetRules();
   }
   bowlRules();
+  // R42. Test the board and its angle supports against the actual panel below, including a plank's thickness.
+  // A saved move is judged after opening, as for a shelf under a sink.
+  const moved = (p: Part) => saved.some((o) => o.part === p.role || o.part === p.name);
+  // Only the steel shelf the door actually catches on can carry its magnet into the rail (R59).
+  const high = catches.size ? parts.filter((p) => catches.has(p.role) && !moved(p) &&
+    parts.some((r) => r.role.startsWith("face.rail.top") && !moved(r) && runsInto(boxesOf(p)[0]!, boxesOf(r)[0]!))) : [];
+  compartments.forEach((seg, k) => {
+    const floor = parts.find((p) => p.role === `floor.${k + 1}`);
+    let previous: Part | undefined;
+    for (const shelf of parts.filter((p) => p.role.startsWith(`shelf.${k + 1}.`))) {
+      if (!moved(shelf) && high.some((p) => {
+        const [x0, x1] = boxesOf(shelf)[0]!, [a, b] = boxesOf(p)[0]!;
+        return sameHeight(catches.get(p.role)!, topOf(shelf)) && a < x1 && b > x0;
+      })) under.push({ part: shelf, bay: seg[0]!, catch: true });
+      // The previous shelf can be buried in a plank. Removing it must not expose another low shelf.
+      for (const below of [floor, previous]) {
+        if (!below || moved(below) || moved(shelf)) continue;
+        const base = boxesOf(below)[0]!, key = `ledger.${shelf.role.slice("shelf.".length)}.`;
+        if (parts.some((p) => (p === shelf || p.role.startsWith(key)) && !moved(p) && runsInto(boxesOf(p)[0]!, base))) {
+          under.push({ part: shelf, bay: seg[0]!, below });
+          break;
+        }
+      }
+      previous = shelf;
+    }
+  });
   return { parts, notes, frame: f, clashes, under };
 }
 
