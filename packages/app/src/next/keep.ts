@@ -6,8 +6,10 @@ export const LOOKS = { light: "Light", dark: "Dark", auto: "Follow the computer"
 export type Look = keyof typeof LOOKS;
 /** The tabs of the window on the right. */
 export const TABS = { cut: "Cut list", rules: "Shop rules", checks: "Checks", sizes: "Sizes", parts: "Parts" } as const;
-/** What that window can show: a tab, or the open and save page. */
-export type Page = keyof typeof TABS | "files";
+/** The pages of that window that stand alone, without the tabs. */
+export const PAGES = { files: "Open and save", shop: "Shop files", pictures: "Approval pictures", changed: "What changed" } as const;
+/** What that window can show: a tab, or a page of its own. */
+export type Page = keyof typeof TABS | keyof typeof PAGES;
 export const ROWS = ["Sketch", "Solid", "Sheet metal", "Surface", "Mesh", "Plastic", "Assembly", "Inspect"] as const;
 export type Row = (typeof ROWS)[number];
 export type PaneId = "tree" | "panel" | "glance" | "help" | "plate";
@@ -36,7 +38,7 @@ export function readKept(): Kept {
     look: oneOf(Object.keys(LOOKS) as Look[], was.look) ?? START.look,
     row: oneOf(ROWS, was.row) ?? START.row,
     folded: yes("folded"), tree: yes("tree"), glance: yes("glance"), help: yes("help"),
-    page: oneOf([...Object.keys(TABS), "files"] as Page[], was.page) ?? START.page,
+    page: oneOf([...Object.keys(TABS), ...Object.keys(PAGES)] as Page[], was.page) ?? START.page,
     wide: Number.isFinite(was.wide) && was.wide as number > 0 ? was.wide as number : START.wide, at,
   };
 }

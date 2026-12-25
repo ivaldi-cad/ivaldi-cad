@@ -16,3 +16,13 @@ export async function compareVersions(from: Version, to: Version): Promise<{ fro
     return { ...about, ok: false, text: NO_ANSWER };
   }
 }
+
+/** The answer in its own parts: a line that is not set in is the heading of those under it. */
+export function parts(text: string): { head: string; lines: string[] }[] {
+  const out: { head: string; lines: string[] }[] = [];
+  for (const line of text.split("\n")) {
+    if (/^\s/.test(line) && out.length) out.at(-1)!.lines.push(line.trim());
+    else if (line.trim()) out.push({ head: line.trim(), lines: [] });
+  }
+  return out;
+}

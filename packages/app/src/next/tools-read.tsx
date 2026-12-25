@@ -1,5 +1,7 @@
 import { needs, spaces } from "@gerarden-cad/core/words/tools";
+import { pictureWhy } from "../pictures.ts";
 import type { Ctx } from "../state.tsx";
+import { asked } from "./asked.ts";
 import { edit, finish, remove, removeShape } from "./draw.tsx";
 import type { Screen } from "./screen.ts";
 import { button, pickedStep, type Action } from "./tools-shared.tsx";
@@ -8,7 +10,13 @@ import { button, pickedStep, type Action } from "./tools-shared.tsx";
 const page = (id: NonNullable<Screen["page"]>) => ({ run: (_: Ctx, s: Screen) => s.toggle(id), on: (_: Ctx, s: Screen) => s.page === id });
 /** The settings open with the keyboard in them, on a button: a list that had it would take the next letter for a choice. */
 const sizes = (c: Ctx, s: Screen) => { if (s.page !== "sizes") c.focusLater(() => document.querySelector(".settings button")); s.toggle("sizes"); };
-const saved = (c: Ctx) => (c.shopFrom ? undefined : `${c.shopWhy}.`);
+/** Made from a saved version. What was asked of the open one can still be read when it has changed since. */
+const saved = (c: Ctx, s: Screen, id: "shop" | "pictures", why: string) => (c.shopFrom || s.page === id || asked(id, c.designs[c.pick]?.saved) ? undefined : `${why}.`);
+/** Opens a page with the keyboard in it: in its first empty box, or on what comes first. */
+const into = (id: NonNullable<Screen["page"]>) => ({ ...page(id), run: (c: Ctx, s: Screen) => {
+  if (s.page !== id) c.focusLater(() => { const all = [...document.querySelectorAll<HTMLInputElement>('[data-pane="panel"] .ask :is(input, select, button)')]; return all.find((e) => e.value === "" && e.tagName === "INPUT") ?? all.at(id === "changed" ? 0 : -1) ?? null; });
+  s.toggle(id);
+} });
 const onStep = (c: Ctx, s: Screen) => (pickedStep(c, s) ? c.saving ? needs.saving : undefined : c.selected ? needs.template : needs.step);
 
 function historyTool(way: "undo" | "redo") {
@@ -34,13 +42,13 @@ export const actions: Action[] = [
   { id: "checks", icon: "checks", group: "Shop", ...page("checks") },
   { id: "sizes", icon: "sizes", group: "Shop", ...page("sizes"), run: sizes },
   { id: "parts", icon: "parts", group: "Shop", ...page("parts") },
-  { id: "shopfiles", icon: "cutlist", group: "Shop", ...button("[data-shop]"), held: saved },
-  { id: "renders", icon: "appearance", group: "Shop", ...button("[data-render]"), held: saved },
+  { id: "shopfiles", icon: "cutlist", group: "Shop", ...into("shop"), held: (c, s) => saved(c, s, "shop", c.shopWhy) },
+  { id: "renders", icon: "appearance", group: "Shop", ...into("pictures"), held: (c, s) => saved(c, s, "pictures", pictureWhy(c.shopWhy)) },
 
   { id: "new", icon: "plate", group: "Design", run: (c, s) => { c.setStarting({ customer: "", job: "", item: "", refusal: "" }); s.set({ page: "files" }); }, on: (c, s) => !!c.starting && s.page === "files" },
   { id: "files", icon: "library", group: "Design", ...page("files") },
   { id: "library", icon: "library", group: "Design", ...page("files") },
-  { id: "changed", icon: "oldscreen", group: "Design", ...button(".step.compare"), held: (c) => (c.canCompare ? undefined : needs.previous) },
+  { id: "changed", icon: "parts", group: "Design", ...into("changed"), held: (c, s) => (c.changes || c.versions.length > 1 || s.page === "changed" ? undefined : needs.previous) },
   { id: "undo", icon: "undo", group: "Design", ...historyTool("undo") },
   { id: "redo", icon: "redo", group: "Design", ...historyTool("redo") },
   { id: "job", icon: "whole", group: "Design", run: (c, s) => { finish(c, s); s.setJob(!s.job); }, on: (_, s) => s.job },
