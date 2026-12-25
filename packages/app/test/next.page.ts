@@ -99,9 +99,20 @@ export async function drag(p: Page, from: { x: number; y: number }, dx: number, 
 }
 export const near = (saw: number, want: number, off: number, what: string) => assert.ok(Math.abs(saw - want) <= off, `${what}: ${saw}, and ${want} was meant`);
 
-/** Every step of the timeline by name and by how it stands, once all of them are built and no tool is open. */
+/** Holds back what the page asks of its own builder from here on, until letGo. crash is the builder stopping instead. */
+export const holdBuilder = (p: Page) => p.evaluate(() => {
+  const send = Worker.prototype.postMessage, held: [Worker, unknown][] = [];
+  Worker.prototype.postMessage = function (this: Worker, m: unknown) { held.push([this, m]); };
+  Object.assign(window, {
+    letGo: () => { Worker.prototype.postMessage = send; for (const [w, m] of held) w.postMessage(m); },
+    crash: () => held[0]![0].dispatchEvent(new ErrorEvent("error", { message: "stopped for the test" })),
+  });
+});
+export const letGo = (p: Page) => p.evaluate(() => (window as unknown as { letGo: () => void }).letGo());
+export const crash = (p: Page) => p.evaluate(() => (window as unknown as { crash: () => void }).crash());
+/** Every step of the timeline by name and by how it stands, once all of them are built, no tool is open and no weight or count is still the last piece's. */
 export async function done(p: Page, n: number): Promise<string[]> {
-  await p.waitForFunction((n) => { const all = [...document.querySelectorAll<HTMLElement>(".rule [data-step]")]; return all.length === n && all.every((e) => e.dataset.state === "built") && !document.querySelector(".rule [data-making], .floats"); }, n);
+  await p.waitForFunction((n) => { const all = [...document.querySelectorAll<HTMLElement>(".rule [data-step]")]; return all.length === n && all.every((e) => e.dataset.state === "built") && !document.querySelector('.rule [data-making], .floats, .app.next [aria-busy="true"]'); }, n);
   await frames(p);
   return p.locator(".rule [data-step]").evaluateAll((all) => all.map((e) => `${e.querySelector("b")!.textContent} ${e.querySelector(".mono")!.textContent}`));
 }

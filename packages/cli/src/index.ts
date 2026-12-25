@@ -16,7 +16,8 @@ import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecor
 import {
   backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, oneAtATime, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
 } from "@gerarden-cad/server/src/journal.ts";
-import { solidsLeftOut } from "@gerarden-cad/server/src/solids.ts";
+import type { StepInfo } from "@gerarden-cad/core";
+import { lookOver, onlyIfBuilt, solidsLeftOut, stuckLines, stuckText } from "@gerarden-cad/server/src/solids.ts";
 import { COMMANDS, commandGuide, guide } from "./guide.ts";
 // The connector (packages/mcp) reads the same words for its tool descriptions.
 export { COMMANDS, guide, type CommandInfo } from "./guide.ts";
@@ -241,6 +242,13 @@ export function readDesign(file: string): Design {
   return checkDesign(raw);
 }
 
+/** The same for check, cutlist, parts and set: a design with a step that is not built opens, as the screen opens it, and they name the step. One the screen does not open either is refused in the words above. */
+function openUnfinished(file: string): Design {
+  try { return readDesign(file); } catch (e) {
+    try { return checkKept(JSON.parse(fs.readFileSync(file, "utf8"))); } catch { throw e; }
+  }
+}
+
 /** "design.json", "design.json:2" or "design.json:2:Queens". */
 function splitPiece(arg: string): { file: string; qty?: number; tag?: string } {
   const m = arg.match(/^(.+?\.json)(?::(\d+))?(?::(.+))?$/i);
@@ -328,9 +336,10 @@ function savedAlready(draft: Design, folder: string, first: boolean): string | u
 /**
  * Before a new version is made, every version of the item that is in its folder and not in the job record goes in the
  * record, as it is (E22): a save whose record could not be written is otherwise passed by and never recorded. The one the
- * change comes from is left to the save itself. Only the design: its check goes in when that save is pressed again.
+ * change comes from is left to the save itself. Only the design: its check goes in when that save is pressed again. Gives
+ * the words for a new version that is not made after all: the record is never taken back.
  */
-function recordFound(old: Design, folder: string, by: string): void {
+function recordFound(old: Design, next: Design, folder: string, by: string): string {
   const job = jobName(old), had = new Set(versions(job, old.item).map((e) => e.version));
   const found = !fs.existsSync(folder) ? [] : fs.readdirSync(folder).filter((f) => f.endsWith(".json")).flatMap((f) => {
     try {
@@ -340,13 +349,18 @@ function recordFound(old: Design, folder: string, by: string): void {
       return fileName(d) === f && jobName(d) === job && d.version !== old.version && !had.has(d.version) ? [d] : [];
     } catch { return []; } // it cannot be opened: left alone, and the list of designs names it
   }).sort((a, b) => a.version.localeCompare(b.version, "en", { numeric: true }));
+  if (found.some((d) => d.version === next.version && hashOf(d) !== hashOf(next))) {
+    throw new Refusal(`${next.item} ${next.version} is already there as a different design, in "${path.join(folder, fileName(next))}". Give the new one its own version with --version, or leave --version out for the next free one.`);
+  }
+  const kept: string[] = [];
   recording(() => {
     for (const d of found) {
-      try { recordDesign(d, { by, why: `${d.version} was found written but not recorded, so it was recorded before the next version` }); } catch (e) {
+      try { recordDesign(d, { by, why: `${d.version} was found written but not recorded, so it was recorded before the next version` }); kept.push(d.version); } catch (e) {
         if (!(e instanceof Refusal)) throw e; // the record cannot be written, so nothing new is made
       }
     }
   });
+  return kept.length ? `Nothing of this save was written or recorded. ${kept.join(", ")} ${kept.length === 1 ? "was" : "were"} there already and in no record, and ${kept.length === 1 ? "it is" : "they are"} in the job record now.` : "";
 }
 
 /** Keeps a written design in the job record. When that cannot be done the answer says the file is there, never that nothing was written (E22). */
@@ -369,30 +383,35 @@ function clearSpares(folder: string): void {
 /**
  * Writes a design as a new file and reads it back. A file that is already there is never written over (HANDOFF 4.7).
  * It is written whole beside its place first, so a disk that fills up leaves no half file and does not take the name (E22).
- * Run it inside oneAtATime: mine is that lock, looked at last thing before the file gets its name.
+ * Run it inside oneAtATime: mine is that lock, looked at last thing before the file gets its name. onWrite runs when the
+ * whole text is on the disk and only its name is left to give, so what it records is not recorded for a save that is refused.
+ * Should the name fail all the same, the answer ends with the words onWrite gave: what is recorded by then stays.
  */
-function writeNew(file: string, design: Design, mine: () => boolean, onWrite?: () => void): void {
+function writeNew(file: string, design: Design, mine: () => boolean, onWrite?: () => string): void {
   const text = JSON.stringify(design, null, 2) + "\n";
   if (text.includes(EM_DASH)) throw new Refusal(`The design has an em dash in it; the house rule is never to use one. Use a plain hyphen instead.`);
   allowedOut(file);
   const there = () => new Refusal(`"${file}" already exists. A version is never written over: give --out a new file name, or --version a new version.`);
-  if (fs.existsSync(file)) throw there();
+  if (fs.statSync(file, { throwIfNoEntry: false })) throw there(); // a name the disk cannot take (too long) stops here too, before the record
   versionFree(design);
-  onWrite?.();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   clearSpares(path.dirname(file));
   const beside = path.join(path.dirname(file), `${randomUUID()}.tmp`);
+  let kept = "";
   try {
     fs.writeFileSync(beside, text, { encoding: "utf8", flag: "wx", flush: true });
     if (fs.readFileSync(beside, "utf8") !== text) throw new Error(`"${file}" did not read back as it was written. Check the drive before using it.`);
     if (!mine()) throw new Refusal(`Another save for "${jobName(design)}" went ahead while this one was stopped. Nothing was written. Try again.`);
+    kept = onWrite?.() ?? "";
     // A link, not a rename: a rename would replace a file another save put there a moment ago.
     try { fs.linkSync(beside, file); } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "EEXIST") throw e;
       fs.copyFileSync(beside, file, fs.constants.COPYFILE_EXCL); // a disk that has no links (a USB stick)
     }
   } catch (e) {
-    throw (e as NodeJS.ErrnoException).code === "EEXIST" ? there() : e;
+    const no = (e as NodeJS.ErrnoException).code === "EEXIST" ? there() : e as Error;
+    if (kept) no.message = `${no.message.replace(/\.$/, "")}. ${kept}`;
+    throw no;
   } finally {
     try { fs.rmSync(beside, { force: true }); } catch { /* a spare copy, never listed; the design itself is in place or refused */ }
   }
@@ -453,13 +472,18 @@ const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
 const label = (d: Design) => `${d.customer} - ${d.item} ${d.version}`;
 const ident = (d: Design) => ({ customer: d.customer, job: d.job, item: d.item, version: d.version, template: d.template, qty: d.qty });
 
+/** The steps of a design that are not built, as the screen's timeline marks them: nothing made from it is whole. The solid modeller looks on the way. */
+const stuckIn = async (design: Design): Promise<StepInfo[]> => (await lookOver(design)).notBuilt;
+const stuckJSON = (stuck: StepInfo[]) => (stuck.length ? { notBuilt: stuck } : {});
+const notFinished = (stuck: StepInfo[]) => (stuck.length ? [`  NOT FINISHED: ${stuckText(stuck)}`, ...stuckLines(stuck)] : []);
+
 async function checked(design: Design) {
   const b = buildAround(checkKept(design));
-  await solidsLeftOut(design); // the solid modeller looks first: the checks are plain arithmetic, and read what it found (step 2.8c)
+  const stuck = await stuckIn(design); // the solid modeller looks first: the checks are plain arithmetic, and read what it found (step 2.8c)
   const checks = [...runChecks(b.parts, intentOf(b.design)), ...stepChecks(b.steps)]; // a turned-off or broken step is named (D6)
   const bad = failed(checks), left = solidsNotChecked(solidsWith(b.parts));
   // With a solid the checks do not cover, a design that fails nothing is incomplete, never a pass (PLAN.md 2.8a).
-  return { b, checks, bad, left, result: bad.length ? "fail" as const : left.names.length ? "incomplete" as const : "pass" as const };
+  return { b, checks, bad, left, stuck, result: bad.length ? "fail" as const : left.names.length ? "incomplete" as const : "pass" as const };
 }
 type Left = ReturnType<typeof solidsNotChecked>;
 const checkJSON = (c: { result: string; bad: Check[]; left: Left }) => ({ result: c.result, failed: c.bad, ...(c.left.names.length ? { notChecked: c.left.names, whyNotChecked: c.left.why } : {}) });
@@ -565,7 +589,7 @@ async function set(a: Args): Promise<Answer> {
   if (a.pos.length < 1) throw new Refusal(usage(a));
   const [file, ...pairs] = a.pos;
   const w = who(a);
-  const old = readDesign(file!);
+  const old = openUnfinished(file!);
   const t = describeTemplate(resolveTemplate(old.template));
   const given = readParams(t, [...pairs, ...(a.many["--param"] ?? [])], old.sizes);
   const materials = a.many["--material"] ?? [];
@@ -684,8 +708,7 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
     const check = preflightVersionRecords(first ? next : old, next, w, sourceWho);
     const arcs = arcsMoved(old, next); // before the write: a fault here must leave nothing written
     if (!again) {
-      if (!first) recordFound(old, where.folder, w.by);
-      writeNew(out, next, mine, where.onWrite);
+      writeNew(out, next, mine, () => { const kept = first ? "" : recordFound(old, next, where.folder, w.by); where.onWrite?.(); return kept; });
     }
     // The version it came from goes in the record first, if it is not there yet (a first version comes from none).
     const kept = (kind: Entry["kind"], d: Design) => readJournal(job).entries.some((e) => e.kind === kind && e.item === d.item && (e.data as { sha256?: string }).sha256 === hashOf(d));
@@ -706,25 +729,25 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   const drawnLine = drawnSaid.filter(Boolean);
   if (drawnLine.length) said.push(`drawn: ${drawnLine.join(", ")}`);
   return {
-    exit: c.bad.length || !backup.ok ? 1 : 0,
-    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, ...(known ? { already: true } : {}), ...(arcs.length ? { arcs } : {}), design: next, parts: partCount(c.b.parts), check: checkJSON(c), job, backup },
+    exit: c.bad.length || c.stuck.length || !backup.ok ? 1 : 0,
+    json: { file: out, ...(first ? {} : { from: old.version }), version, changes, ...(known ? { already: true } : {}), ...(arcs.length ? { arcs } : {}), design: next, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
     text: [again ? `Already saved as ${out}: nothing changed since, so no second copy was made.` : `Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`, ...arcs.map((x) => `  ${x}`),
-      `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`,
+      `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`, ...notFinished(c.stuck),
       known ? `  Already in the job record for "${job}".` : `  Recorded in the job record for "${job}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),
   };
 }
 
 async function check(a: Args): Promise<Answer> {
   const [file] = positional(a, 1, 1);
-  const d = readDesign(file!);
+  const d = openUnfinished(file!);
   const c = await checked(d);
   // The kernel, only for a design with a solid: it knows when a Combine did not work and its tool is still there.
   const w = Math.max(...c.checks.map((x) => x.rule.length));
   const lines = c.checks.map((x) => `  ${x.state.padEnd(4)}  ${x.rule.padEnd(w)}  ${x.name}: measured ${x.measured}${x.expected ? `; expected ${x.expected}` : ""}${x.parts?.length ? `; parts: ${x.parts.join(", ")}` : ""}`);
   return {
     exit: c.result === "pass" ? 0 : 1,
-    json: { design: ident(d), parts: partCount(c.b.parts), ...weightData(c.b.parts), checks: c.checks, ...checkJSON(c) },
-    text: [`${label(d)} (${d.template}): ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. ${checkSummary(c)}.`, ...lines].join("\n"),
+    json: { design: ident(d), parts: partCount(c.b.parts), ...weightData(c.b.parts), ...stuckJSON(c.stuck), checks: c.checks, ...checkJSON(c) },
+    text: [`${label(d)} (${d.template}): ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. ${checkSummary(c)}.`, ...notFinished(c.stuck), ...lines].join("\n"),
   };
 }
 
@@ -735,10 +758,9 @@ function table(rows: string[][]): string[] {
 
 async function cutlistCmd(a: Args): Promise<Answer> {
   const [file] = positional(a, 1, 1);
-  const d = readDesign(file!);
-  await solidsLeftOut(d);
-  const ps = buildDesign(d).parts, cl = cutList(ps);
-  const out: string[] = [`${label(d)}: cut list for one piece (build qty ${d.qty})`];
+  const d = openUnfinished(file!), stuck = await stuckIn(d);
+  const ps = buildAround(d).parts, cl = cutList(ps);
+  const out: string[] = [`${label(d)}: cut list for one piece (build qty ${d.qty})`, ...notFinished(stuck)];
   const section = (title: string, head: string[], rows: string[][]) => { if (rows.length) out.push("", title, ...table([head, ...rows])); };
   const steel = (l: typeof cl.steel) => l.map((x) => [String(x.qty), x.member, x.lengthText, x.cut, x.where]);
   section("Steel (saw)", ["QTY", "MEMBER", "LENGTH (LP)", "CUT", "WHERE"], steel(cl.steel));
@@ -751,15 +773,14 @@ async function cutlistCmd(a: Args): Promise<Answer> {
   const solids = (cl.solids ?? []).filter((s) => !s.bought), others = ps.some((p) => !isWeighed(p));
   section("Modelled solids (not in the shop files yet)", ["PART", "SIZE", "MATERIAL", "WEIGHT", "HOW IT IS MADE"], solids.map((s) => [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`, s.made]));
   out.push("", `${weightLine(cl.weightLb, cl.solids)}, ${covers(ps)}${solids.length === (cl.solids ?? []).length ? " (bought items are not weighed)" : others ? " (other bought items are not weighed)" : ""}`);
-  return { json: { design: ident(d), cutList: { ...cl, ...weightData(ps) }, weightNote: coversNote(ps) }, text: out.join("\n") };
+  return { exit: stuck.length ? 1 : 0, json: { design: ident(d), ...stuckJSON(stuck), cutList: { ...cl, ...weightData(ps) }, weightNote: coversNote(ps) }, text: out.join("\n") };
 }
 
 
 async function parts(a: Args): Promise<Answer> {
   const [file] = positional(a, 1, 1);
-  const d = readDesign(file!);
-  await solidsLeftOut(d);
-  const ps = buildDesign(d).parts, solids = solidsWith(ps);
+  const d = openUnfinished(file!), stuck = await stuckIn(d);
+  const ps = buildAround(d).parts, solids = solidsWith(ps);
   const overall = overallOf(ps);
   const list = ps.map((p) => ({
     id: p.id, name: p.name, role: p.role, assembly: p.assembly, shape: p.shape, stock: p.stock, process: p.process, finish: p.finish,
@@ -768,8 +789,9 @@ async function parts(a: Args): Promise<Answer> {
   }));
   const w = Math.max(0, ...[...list, ...solids].map((p) => p.name.length));
   return {
-    json: { design: ident(d), count: partCount(ps), ...weightData(ps), weightNote: coversNote(ps), overall, parts: [...list, ...solids.map(({ check: _, ...s }) => ({ ...s, shape: s.bought ? "bought" : "solid" }))] },
-    text: [`${label(d)}: ${partCount(ps)} parts, ${lbText(ps)}${overall ? `, overall ${overall.text} (X x Y x Z)` : ""}`,
+    exit: stuck.length ? 1 : 0,
+    json: { design: ident(d), ...stuckJSON(stuck), count: partCount(ps), ...weightData(ps), weightNote: coversNote(ps), overall, parts: [...list, ...solids.map(({ check: _, ...s }) => ({ ...s, shape: s.bought ? "bought" : "solid" }))] },
+    text: [`${label(d)}: ${partCount(ps)} parts, ${lbText(ps)}${overall ? `, overall ${overall.text} (X x Y x Z)` : ""}`, ...notFinished(stuck),
       ...list.map((p) => `  ${p.id.padEnd(5)} ${p.name.padEnd(w)}  ${p.stock}, ${p.weightLb === null ? "not weighed (bought)" : `${p.weightLb.toFixed(2)} lb`}`),
       ...solids.map((s) => `  ${s.bought ? "bought" : "solid"} ${s.name.padEnd(w)}  ${s.sizeText ? `${s.sizeText} ` : ""}${s.bought?.name ?? s.material}, ${s.weightLb === null ? `not weighed (${s.why})` : `${s.weightLb.toFixed(2)} lb`}`)].join("\n"),
   };
@@ -780,9 +802,10 @@ async function price(a: Args): Promise<Answer> {
   const { file, qty } = splitPiece(arg!);
   const d = readDesign(file);
   buildDesign(d); // a refusal in plain words before any pricing
+  const left = await onlyIfBuilt(d);
   // Loaded here and only here, so no other command can carry money.
   const pricing = await import("@gerarden-cad/pricing");
-  const priced = pricing.priceDesign(qty ? { ...d, qty } : d, undefined, [...await solidsLeftOut(d), ...activeBought(d.drawn).map((b) => b.name)]); // no rate is known for a bought part
+  const priced = pricing.priceDesign(qty ? { ...d, qty } : d, undefined, [...left, ...activeBought(d.drawn).map((b) => b.name)]); // no rate is known for a bought part
   // Exit 1 while a rate is missing or a solid is not priced: done, but there is no total to give (QA M11).
   return { exit: priced.complete ? 0 : 1, json: { internal: "INTERNAL: cost, price and margin. Never send to a customer.", design: ident(d), priced }, text: pricing.priceText(priced) };
 }
@@ -830,7 +853,8 @@ async function recordCmd(a: Args): Promise<Answer> {
   positional(a, 2, 2);
   const w = who(a);
   const design = readDesign(file!);
-  await solidsLeftOut(design);
+  // An approval lets the design out. The other kinds keep what happened, also to one that is not finished, with its check.
+  await (kind === "approval" ? onlyIfBuilt : solidsLeftOut)(design);
   const { value: { r, entry, chk }, backup } = recording(() => {
     const r = recordDesign(design, w);
     const entry = kind === "design" ? r.entry
@@ -998,6 +1022,7 @@ async function render(rest: string[], o: RunOptions): Promise<Answer> {
   const file = rest[at[0]!]!;
   const design = readDesign(file);
   buildDesign(design); // refuse a bad design before Blender starts
+  await onlyIfBuilt(design);
   const R = await import("@gerarden-cad/render");
   const usage = `Usage: ${COMMANDS.render!.usage}`;
   const flags: Record<string, string> = {};
@@ -1318,8 +1343,7 @@ async function override(a: Args): Promise<Answer> {
     const out = path.resolve(a.opt["--out"] ?? path.join(path.dirname(path.resolve(file)), fileName(made)));
     fromFree(old);
     const arcs = arcsMoved(old, made);
-    recordFound(old, path.dirname(out), w.by);
-    writeNew(out, made, mine);
+    writeNew(out, made, mine, () => recordFound(old, made, path.dirname(out), w.by));
     const backup = recordWritten(out, made, () => {
       if (!versions(job, old.item).some((e) => (e.data as { sha256?: string }).sha256 === hashOf(old))) {
         recordDesign(old, { by: w.by, why: `The version before ${version}, recorded when it was changed` });
@@ -1332,10 +1356,10 @@ async function override(a: Args): Promise<Answer> {
   const name = partFor(c.b.parts, edit.part)?.name ?? target?.name ?? edit.part;
   const did = action === "add" ? `added an override on ${edit.part} (${name}): moved ${moveText(edit.move)} (X, Y, Z)` : `removed the override on ${edit.part} (${name})`;
   return {
-    exit: c.bad.length || !backup.ok ? 1 : 0,
-    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, ...(arcs.length ? { arcs } : {}), design: made, parts: partCount(c.b.parts), check: checkJSON(c), job, backup },
+    exit: c.bad.length || c.stuck.length || !backup.ok ? 1 : 0,
+    json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, ...(arcs.length ? { arcs } : {}), design: made, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
     text: [`Wrote ${out}`, `  ${label(made)}, from ${old.version}: ${did}. Why: ${w.why}`, ...arcs.map((x) => `  ${x}`),
-      `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`,
+      `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`, ...notFinished(c.stuck),
       ...(broken.length ? [`  FORCED past a failed check: ${names}. It is in the job record.`] : []),
       `  Recorded in the job record for "${job}", by ${w.by}: ${why}`, `  ${backupText(backup)}`].join("\n"),
   };

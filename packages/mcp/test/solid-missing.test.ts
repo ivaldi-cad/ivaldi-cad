@@ -103,3 +103,21 @@ test("a pass, then a failure: the old result is gone, for every design with the 
     assert.deepEqual(solidsNotChecked(solidsWith(buildDesign(JSON.parse(fs.readFileSync(one, "utf8"))).parts)).names, ["Left", "Right"]);
   }
 });
+
+test("a modeller that stops, or gives no answer for one solid: no approval is recorded, in the modeller's own words, and nothing is called stuck", async () => {
+  for (const [what, replay, words] of [
+    ["stopped", () => { throw new Error("made up failure"); }, "The solid modeller failed, so no solid is checked: made up failure."],
+    ["lost", (r: Map<string, unknown>) => { r.delete("Right"); return r; }, "The solid modeller gave no answer for Right."],
+  ] as const) {
+    const f = write(`Out ${what}`, two()), approve = ["record", "approval", f, "--by", "Test", "--why", "yes"], journal = path.join(data, "journal", "Shop Stock Missing.jsonl");
+    fault.replay = undefined;
+    await run(["record", "design", f, "--by", "Test", "--why", what]);
+    const was = fs.readFileSync(journal, "utf8");
+    fault.replay = replay;
+    const r = await run(approve);
+    assert.deepEqual([r.exit, r.text], [2, `Out ${what} v1 was not looked at, so it may have steps that are not built. ${words} Nothing was written.`]);
+    assert.equal(fs.readFileSync(journal, "utf8"), was);
+    fault.replay = undefined;
+    assert.equal((await run(approve)).exit, 0);
+  }
+});
