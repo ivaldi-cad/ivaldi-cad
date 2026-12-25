@@ -6,14 +6,17 @@
 // such surface is left in pieces, each piece is told by what is beside it ("Block > near beside Block > l4"). An edge is
 // named by its two faces and a corner by all it joins. Nothing rests on a size, a place or the order the modeller gives.
 // What cannot be told that way for certain is marked loose: it is there to pick, but nothing may follow it by its name. So is
-// all that is known by its number in a list: a step with no name, a plate's holes, slots, notches and typed corners, a side
+// all that is known by its number in a list: a step with no name, a flat plate's holes, slots, notches and typed corners, a side
 // of an outline with no sketch. A face two steps could have made is loose too, unless an edge of it is where only one reaches.
 // A name stands for the surface, and the face is what is left of it: a cut that moves can leave the other end of a face under
 // the same name. So whatever follows a face also checks that its own point still lies on what is left, or says it lost it.
+// A bent plate has no steps: its surfaces are worked out again from its sizes, and a lip has the name of the flange step that the
+// design has on that edge ("Lip > near", "Lip > bend far"). There a hole, slot or notch with no other of its kind beside it is
+// certain, and has no number in its name; replacing it by another in one change is the same as moving it.
 // The last item of a sketch deleted and another drawn gets the same id again (core nextId), and so the same name.
 //
 // Only types come from the modeller, so plates and members (partFaces) can be read in a browser.
-import { cross, edgePoint, onSketch, placement, profileOf, requireFoldedGeometry, stock, toWorld, type DrawnSketch, type DrawnStep, type CutSheet, type LinearPart, type Placement, type SheetPart, type Vec3 } from "@gerarden-cad/core";
+import { cross, edgeLength, edgePoint, onSketch, placement, profileOf, requireFoldedGeometry, stock, toWorld, type DrawnSketch, type DrawnStep, type CutSheet, type Edge, type LinearPart, type Placement, type SheetPart, type Vec3 } from "@gerarden-cad/core";
 import { loopArea, pointInPolygon, segPoints, sweep, type P2, type Seg } from "@gerarden-cad/core/outlines";
 import { pieces, sectionOf, type ModelEdge, type Solid } from "@gerarden-cad/geom";
 import type { Copies, Feature, PlaneSpec, Profile, Region, Replay } from "./features.ts";
@@ -362,6 +365,14 @@ function bentSurfaces(p: SheetPart, drawn: readonly DrawnStep[]): Made[] {
     return sidesOf(path, [facing(loop, true)], (s) => ({ label: who + s.id, ...flag(length > 1) }));
   }));
   made.push(cap("near", room([0, 0, t]), Z, up, plate), cap("far", room([0, 0, 0]), by(Z, -1), up, plate), ...sidesOf(up, plate, (s) => ({ label: s.id })), ...walls(up));
+  /** Lines through the plate, the material on their left, from places along an edge and out from it. */
+  const cutAlong = (edge: Edge, ids: string[], pts: P2[], loose: boolean) => made.push(...sidesOf(up, [ids.map((id, i) => ({ id, seg: line([...edgePoint(g.plate, edge, ...pts[i]!)], [...edgePoint(g.plate, edge, ...pts[i + 1]!)]) }))], (s) => ({ label: s.id, ...flag(loose) })));
+  g.notches?.forEach((n) => {
+    // Two in one edge are only told by their number, like holes.
+    const same = g.notches!.filter((m) => m.edge === n.edge), id = `${n.edge} notch${same.length > 1 ? ` ${same.indexOf(n) + 1}` : ""}`;
+    const from = (n.edge === "top" || n.edge === "left" ? edgeLength(g.plate, n.edge) - n.at : n.at) - n.w / 2, to = from + n.w; // CAD: half its width
+    cutAlong(n.edge, [`${id} start`, `${id} floor`, `${id} finish`], [[from, 0], [from, -n.depth], [to, -n.depth], [to, 0]], same.length > 1);
+  });
   for (const f of g.flanges) {
     const { edge, angle } = f.flange, rise = f.flange.way === "up" ? 1 : -1, step = drawn.find((d) => d.kind === "flange" && !d.off && d.plate === p.where && d.edge === edge);
     const who = `${step ? plainStep(step.name) : `${edge} lip`} > `, word = (s: Side) => ({ label: who + s.id, ...flag(!step) });
@@ -374,7 +385,12 @@ function bentSurfaces(p: SheetPart, drawn: readonly DrawnStep[]): Made[] {
       { id: "near", seg: line(on(n1, long), n1) }, { id: "bend near", seg: { kind: "arc", a: n1, b: n0, c, ccw: rise < 0 } }, { id: "root", seg: line(n0, f0) }], false);
     const spot = (s: number, n: number, z = 0): Vec3 => room([...edgePoint(g.plate, edge, s, n), z]), along = add(spot(1, 0), spot(0, 0), -1), out = add(spot(0, 1), spot(0, 0), -1);
     const run = pushed({ origin: spot(f.b, 0), x: out, normal: by(along, -1) }, f.b - f.a);
-    made.push(...sidesOf(run, [[...section].sort((a, b) => (a.id < b.id ? -1 : 1))], word), cap(`${who}start`, spot(f.a, 0), by(along, -1), run, [section]), cap(`${who}finish`, spot(f.b, 0), along, run, [section]));
+    const ends = [cap(`${who}start`, spot(f.a, 0), by(along, -1), run, [section]), cap(`${who}finish`, spot(f.b, 0), along, run, [section])];
+    made.push(...sidesOf(run, [[...section].sort((a, b) => (a.id < b.id ? -1 : 1))], word), ...ends.map((m) => ({ ...m, ...flag(!step) }))); // in one order, up or down
+    // A stopped end has a slot beside it, as wide as the steel is thick and that much deeper than the bend. The lip's side runs on down it.
+    const { a, b, setback } = f, deep = -setback - t;
+    if (f.flange.from) cutAlong(edge, ["start relief side", "start relief floor", "start"].map((id) => who + id), [[a - t, 0], [a - t, deep], [a, deep], [a, -setback]], !step);
+    if (f.flange.to) cutAlong(edge, ["finish", "finish relief floor", "finish relief side"].map((id) => who + id), [[b, -setback], [b, deep], [b + t, deep], [b + t, 0]], !step);
     // A lip's holes are placed along the plate's edge and up its outside leg, and go in from the near face.
     const foot = on(n1, -f.setback), leg = add(by(out, dir[0]), Z, dir[1]);
     made.push(...walls(pushed({ origin: spot(0, foot[0], foot[1]), x: along, normal: cross(along, leg) }, t), edge, who));
@@ -448,7 +464,8 @@ const ROUND = { CYLINDRE: "cylinder", CONE: "cone", SPHERE: "sphere", TORUS: "to
 /**
  * The faces, edges and corners of a finished solid. drawn: the design's list, so a face has the name its sketch gives the line
  * that made it; without it an outline's lines are numbered, which only a change of the outline itself can shift.
- * shortcut: a loft's and a sweep's own faces, and a bent plate's, are found but only numbered, name them when one can be drawn on.
+ * shortcut: a loft's and a sweep's own faces, and the small flat ones the fold makes a round corner relief of, are found but only
+ * numbered, name them when one can be drawn on.
  */
 export function facesOf(part: BuiltSolid, drawn: readonly DrawnStep[] = []): Skin {
   if (!part.body) return { faces: [], edges: [], curves: [], corners: [] };
