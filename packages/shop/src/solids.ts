@@ -3,7 +3,7 @@
 // A part bought with its supplier's file goes with them, to stand in the 3D files; nothing is made for it.
 import { EPS, SMALLEST } from "@gerarden-cad/core/drawn-common";
 import { activeRules } from "@gerarden-cad/core/rules/active";
-import { cross, decimal, fractionWithDecimal, loopArea, narrowest, plateFits, Refusal, segPoints, STOCK, type DrawnStep, type P2, type Seg, type SheetStock, type SolidPart } from "@gerarden-cad/core";
+import { cross, decimal, fraction, fractionWithDecimal, loopArea, narrowest, plateFits, Refusal, segPoints, STOCK, type DrawnStep, type P2, type Seg, type SheetStock, type SolidPart } from "@gerarden-cad/core";
 import { boxOf, replayDrawn, volumeOf, type Built } from "@gerarden-cad/brep";
 import { MIN_WEB, profile, thinnestWeb, type Profile } from "./dxf.ts";
 
@@ -81,10 +81,10 @@ export function flatOf(shape: Shape, { name, material, volume }: Pick<SolidPart,
   const round = holes.map((l) => { const [a, b] = l; return l.length === 2 && a!.kind === "arc" && b!.kind === "arc" && Math.hypot(a!.c[0] - b!.c[0], a!.c[1] - b!.c[1]) < SAME && Math.abs(Math.abs(loopArea(l)) - Math.PI * radius(a!) ** 2) < SAME ? a! : undefined; });
   const pr = profile({ w, h, r: 0, notches: [], holes: round.flatMap((a) => { if (!a) return []; const [x, y] = move(a.c); return [{ x, y, d: +(2 * radius(a)).toFixed(9) }]; }), // CAD: a diameter, less float noise
     outline: { id: name, source: "a modelled solid", w, h, outer: outer!.map(moved), holes: holes.filter((_, i) => !round[i]).map((l) => l.map(moved)) } });
-  for (const [i, { d }] of pr.entities.flatMap((e) => (e.kind === "circle" ? [{ d: 2 * e.r }] : [])).entries()) if (d < SMALLEST - EPS) return `hole ${i + 1} is ${decimal(d)} across, too small to cut; a hole must be at least 1/16`;
+  for (const [i, { d }] of pr.entities.flatMap((e) => (e.kind === "circle" ? [{ d: 2 * e.r }] : [])).entries()) if (d < SMALLEST - EPS) return `hole ${i + 1} is ${decimal(d)} across, too small to cut; a hole must be at least ${fraction(SMALLEST)}`;
   for (const [i, l] of holes.filter((_, k) => !round[k]).entries()) {
     const across = narrowest(loopArea(l) > 0 ? l.toReversed().map(back) : l); // its air on the right
-    if (across < SMALLEST - EPS) return `slot ${i + 1} is ${decimal(across)} across at its narrowest, too small to cut; a slot must be at least 1/16 across`;
+    if (across < SMALLEST - EPS) return `slot ${i + 1} is ${decimal(across)} across at its narrowest, too small to cut; a slot must be at least ${fraction(SMALLEST)} across`;
   }
   const web = thinnestWeb(pr);
   if (web.off) return `${web.between} is off the part, outside its edge, so the laser would cut it in the air`;

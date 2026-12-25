@@ -127,7 +127,7 @@ test("a bought part stands in the 3D files and on the list as bought, with no sh
 
 test("a solid added to a template's piece is named as not in its views, in the run and in the folder", { timeout: 240000 }, async () => {
   const file = path.join(root, "Bed v1.json");
-  fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Files", item: "Bed", version: "v1", qty: 1, template: "table.leg@1", params: { kind: "coffee" }, overrides: [], drawn: box("Block", [-3, 0, 5], 3, 2, 1) }));
+  fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Files", item: "Bed", version: "v1", qty: 1, template: "table.leg@1", params: { kind: "coffee" }, overrides: [], drawn: box("Block", [3, 1, 5], 3, 2, 1) }));
   const s = await shop(file);
   for (const said of [s.text, s.names.length ? s.read(/^Solids left out\.txt$/) : ""]) assert.match(said, /1 solid is not in the views of the whole piece, the saw list/, s.text);
 });
