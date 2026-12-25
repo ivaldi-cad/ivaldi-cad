@@ -35,16 +35,19 @@ export function useMedia(query: string): boolean {
 /** A shape half drawn: where it began, what is typed, and where the pointer was. */
 export interface Hand { from: At | null; text: Record<string, string>; tip: { at: At; p: P2 } | null }
 export const EMPTY: Hand = { from: null, text: {}, tip: null };
+/** A change of a sketch: how it is made on one, what it needs to be there, and the size it is about, by its key and in words. */
+export interface How { make: (k: DrawnSketch) => DrawnSketch; needs: string[]; of: string; what: string }
 /**
  * What outlives this screen while the old one is open: the newest state of the app, for an answer or a click that comes later;
  * what the hands were on here; a box of the old screen that only it can draw, which waits for the way back; and, while the
- * Whole job is open, where the timeline's marker was, and the tool taken from the bar that waits for it. And every sketch
- * changed that the solver has not answered for: the one to go back to when it is refused, and the change it is to Undo.
+ * Whole job is open, where the timeline's marker was, and the tool taken from the bar that waits for it. And of every
+ * sketch that was changed: what it was, how it was changed, its one step of Undo, and what the solver made of it (done); the
+ * sketches being asked about, by name; and the screen that hears the answer.
  */
-export interface Live { owed: WeakMap<DrawnSketch, { good: DrawnSketch; group: object }>; c: Ctx; steps: Ctx["savedDrawn"]; doing: Doing | null; hand: Hand; aside: Ctx["preview"]; back: { at: number; drawn: Ctx["drawn"] } | null; then: Tool | null }
+export interface Live { owed: WeakMap<DrawnSketch, How & { was: DrawnSketch; group: object; done?: DrawnSketch }>; out: Map<string, Promise<void>>; s: Screen | null; c: Ctx; steps: Ctx["savedDrawn"]; doing: Doing | null; hand: Hand; aside: Ctx["preview"]; back: { at: number; drawn: Ctx["drawn"] } | null; then: Tool | null }
 /** Kept by the app itself, over both screens. Another design has nothing in the hand; the same one, saved, goes on. */
 export function useLive(c: Ctx): Live {
-  const live = useRef<Live>({ owed: new WeakMap(), c, steps: c.savedDrawn, doing: null, hand: EMPTY, aside: null, back: null, then: null }).current;
+  const live = useRef<Live>({ owed: new WeakMap(), out: new Map(), s: null, c, steps: c.savedDrawn, doing: null, hand: EMPTY, aside: null, back: null, then: null }).current;
   live.c = c;
   if (live.steps !== c.savedDrawn) {
     live.steps = c.savedDrawn;
@@ -67,7 +70,8 @@ export function useScreen(live: Live, go: Go, lost: boolean) {
   const [kept, setKept] = useState(readKept);
   const [pop, setPop] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
-  const [word, setWord] = useState<{ text: string; bad?: boolean } | null>(() => (lost ? { text: NOT_KEPT, bad: true } : null));
+  const [said, setSaid] = useState<{ text: string; bad: boolean; of?: string | undefined }[]>(() => (lost ? [{ text: NOT_KEPT, bad: true }] : []));
+  const word = said.length ? { text: said.map((w) => w.text).join(" "), bad: said.some((w) => w.bad) } : null;
   const [doing, setDoing] = useState(live.doing);
   live.doing = doing;
   /** The face or the step that is picked; a part alone is the app's own (c.selected). */
@@ -78,16 +82,17 @@ export function useScreen(live: Live, go: Go, lost: boolean) {
   const [job, setJob] = useState(false);
   /** A new design was just asked for: the empty plate the old screen would open on it is closed here. */
   const began = useRef(false);
-  /** The newest question asked of the solver; and, for the sketch the design holds, the last one it was content with (draw.tsx). */
-  const asked = useRef(0), good = useRef<{ of: DrawnSketch; sketch: DrawnSketch } | null>(null);
+  /** The newest press of "Fix sizes"; and the sketch whose loose sizes are counted (draw.tsx). */
+  const asked = useRef(0), good = useRef<DrawnSketch | null>(null);
   /** A panel in the hand, or the right window being widened: moved without drawing the screen again at every step. */
   const held = useRef<{ id: PaneId; place: Place } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  /** One line of plain words at the bottom of the view; a problem stays until something else is said. late: an answer to something asked before, which stands behind a problem said since. */
-  const say = (text: string | null, bad = false, late = false) => {
+  /** One line of plain words at the bottom of the view; a problem stays until something else is said. of: the size it is about. That takes the place of what was said of the same size, and stands behind the last problem with another one. */
+  const say = (text: string | null, bad = false, of?: string) => {
     clearTimeout(timer.current);
-    setWord((was) => (!text ? null : late && was?.bad ? { text: `${was.text} ${text}`, bad: true } : { text, bad }));
-    if (text && !bad) timer.current = setTimeout(() => setWord((now) => (now?.bad ? now : null)), SAID_MS);
+    const keep = (more: typeof said, stays: (w: (typeof said)[number]) => unknown) => setSaid((was) => { const now = [...was.filter(stays), ...more].slice(-2); return now.length || was.length ? now : was; });
+    keep(text ? [{ text, bad, of }] : [], (w) => of && w.bad && w.of !== of && (text || w.of));
+    if (text && !bad) timer.current = setTimeout(() => keep([], (w) => w.bad), SAID_MS);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   const latest = useRef(kept);

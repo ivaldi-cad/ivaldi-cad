@@ -78,7 +78,7 @@ test("a sketch nothing is made from yet is saved at the size typed, by Save and 
   const old = path.join(data, "designs", "loose-old-v1.json");
   fs.writeFileSync(old, JSON.stringify({ ...from, item: "Loose old", drawn: [typed] }));
   const { run } = await import("@gerarden-cad/cli"), w = ["--by", "Claude test", "--why", "sized check"];
-  const by = await run(["plate", old, "add", "Shelf", "stock=sheet 11ga", "plane=top", "at=0,0,1", "w=2", "h=2", ...w]);
+  const by = await run(["plate", old, "add", "Shelf", "stock=sheet 11ga", "plane=top", "at=0,0,0.1196", "w=2", "h=2", ...w]);
   assert.equal(by.exit, 0, by.text);
   assert.ok(Math.abs(across((by.json.design as { drawn: unknown[] }).drawn[0]) - 7) < 1e-6, "and by command");
 

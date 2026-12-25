@@ -454,8 +454,8 @@ test("a size undone before the solver has answered stays undone when the answer 
 
 /** A 6 x 4 sketch that nothing is made from, both its sides set to 4, open with its answers held back until "go". */
 async function heldSketch(p: Page, item: string) {
-  const [outline] = block("Spare", 6, 4, 1) as [{ locks: object }];
-  await start(p, item, [...held("Block", 2, 2, 1), { ...outline, at: [10, 0, 0], locks: { ...outline.locks, k8: { size: "l2", value: 4 }, k9: { size: "l4", value: 4 } } }]);
+  const outline = block("Spare", 6, 4, 1)[0] as { locks: object };
+  await start(p, item, [plate("Shelf"), { ...outline, at: [10, 0, 0], locks: { ...outline.locks, k8: { size: "l2", value: 4 }, k9: { size: "l4", value: 4 } } }]);
   const S = "Spare outline", shut: (() => void)[] = [];
   let shutNow = false, answer: object | undefined;
   await p.route("**/api/solve", async (r) => {

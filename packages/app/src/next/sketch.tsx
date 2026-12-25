@@ -9,7 +9,7 @@ import { at3, onFlat, pixel, type Lens, type P2 } from "./page.ts";
 import { FAR } from "./panes.tsx";
 import { halfDrawn, type Doing, type Screen } from "./screen.ts";
 import { dims, groups, hangsWith, heldAt, outlines, whereIs, withPlace, withShape, withSize, type Dim } from "./shapes.ts";
-import { notSize, readSize } from "./size.ts";
+import { notSize, readSize, showSize } from "./size.ts";
 
 const CATCH = 10, LEVEL = 8, MARK = 8, NODE = 4.5, PAIR = [-96, 34] as const; // CAD: pixels: how near counts as on it, as level, the mark at zero and under the pointer, a corner's square, and where the start's boxes stand
 const GRID = { inches: [1, 6, 12, 48], least: 14, most: 120 }; // CAD: the page's squares in inches, the smallest that is at least 14 pixels wide, and never more lines than this
@@ -23,9 +23,8 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const on = doing.item, setOn = (item: string) => s.setDoing((d) => (d?.kind === "sketch" ? { ...d, item } : d));
   const drawn = useRef(shape);
   useLayoutEffect(() => { if (drawn.current !== shape) { setFrom(null); setText({}); } drawn.current = shape; }, [shape]); // before the first key can come
-  // Taken back by "Undo changes" it is gone, or it is another one now, and what is loose in that has not been asked yet.
-  // This waits for a frame, and a key may come first: a sketch the design no longer holds is never put back (step S12).
-  useEffect(() => { if (!k) { s.setDoing(null); if (inHand) s.say(`${doing.name} is not in the design any more, so the half drawn ${inHand} went with it.`); } else if (s.good.current?.of !== k && sketchOf(s.live.c, k.name) === k) void change(c, s, k, k); }, [k]);
+  // Taken back by "Undo changes" it is gone.
+  useEffect(() => { if (!k) { s.setDoing(null); if (inHand) s.say(`${doing.name} is not in the design any more, so the half drawn ${inHand} went with it.`); } }, [k]);
   const latest = useRef({ move: (_: P2) => {}, press: (_: P2) => {} });
   // The left button draws; the others still move the view. The view's own picking sleeps, and the box being typed in keeps the keyboard.
   useEffect(() => {
@@ -55,7 +54,9 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const size = (f: string) => (text[f] === undefined ? undefined : readSize(text[f]));
   const type = (f: string) => (t: string) => setText((now) => ({ ...now, [f]: t })), clear = (...fs: string[]) => setText((now) => Object.fromEntries(Object.entries(now).filter(([f]) => !fs.includes(f))));
   const wrong = (f: string, more = 0) => { const n = size(f); return n === null || (n !== undefined && more > 0 && n <= 0); };
-  const refuse = (f: string) => s.say(notSize(text[f]), true);
+  /** A box by its key and by the word it wears; a problem with it is said under both. */
+  const of = (f: string) => `${k.name} ${f}`, called = (f: string) => live.find((d) => d.f === f)?.label ?? (f === "turn" ? "Angle" : `${f.length > 1 ? corner : began} ${f.at(-1)!.toUpperCase()}`);
+  const refuse = (f: string, name = called(f)) => s.say(`${name}: ${notSize(text[f])}`, true, of(f));
 
   /** The place under the pointer: on a point that is there, level or plumb with where the line began, or on the nearest sixteenth. */
   const point = (at: P2): { at: Place; p: P2 } => {
@@ -87,11 +88,11 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
     const e = end(hand);
     if (shape === "rect" ? e.p[0] === start![0] || e.p[1] === start![1] : e.p[0] === start![0] && e.p[1] === start![1]) return s.say(shape === "rect" && (text.w || text.h) ? "Type the other size too, or click where it ends." : "Click where it ends, or type its size.");
     tryTo(s, () => {
-      const now = withShape(k, shape!, from!, e.at, { w: text.w !== undefined, h: text.h !== undefined }), made = Object.keys(now.items).at(-1)!, it = now.items[made]!;
+      const now = change(c, s, k, { of: of("shape"), what: `The ${shape === "rect" ? "rectangle" : shape}`, needs: [from!, e.at].filter((p) => typeof p === "string"),
+        make: (k) => withShape(k, shape!, from!, e.at, { w: text.w !== undefined, h: text.h !== undefined }) }), made = Object.keys(now.items).at(-1)!, it = now.items[made]!;
       setOn(made); setText({}); setTip(null);
       // A line goes on from where it ended, until it comes back to a place that was there.
       setFrom(shape === "line" && "line" in it && typeof e.at !== "string" ? it.line[1] : null);
-      void change(c, s, k, now);
     });
   };
   latest.current = {
@@ -104,19 +105,21 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   };
 
   const all = groups(k), group = on && k.items[on] ? hangsWith(k, on) : all.at(-1), held = group && heldAt(k, group), loose = new Set(doing.loose);
+  const began = shape === "circle" ? "Centre" : "Start", corner = group && "circle" in k.items[group[0]!]! ? "Centre" : "Corner";
   const setSize = (d: Dim) => {
     const f = `s:${d.item}`, n = size(f);
     if (n === undefined) return;
-    if (wrong(f, 1)) return refuse(f);
+    if (wrong(f, 1)) return refuse(f, d.word);
     clear(f);
-    if (n !== d.value || !d.set) tryTo(s, () => void change(c, s, k, withSize(k, d.item, n!)));
+    tryTo(s, () => change(c, s, k, { of: of(f), what: `${d.word} ${showSize(n!)}`, needs: [d.item], make: (k) => withSize(k, d.item, n!) }));
   };
   const setPlace = () => {
     const x = size("cx"), y = size("cy");
     if (x === undefined && y === undefined) return;
-    if (wrong("cx") || wrong("cy")) return refuse(wrong("cx") ? "cx" : "cy");
+    const f = x === undefined || wrong("cy") ? "cy" : "cx";
+    if (wrong(f)) return refuse(f);
     clear("cx", "cy");
-    tryTo(s, () => void change(c, s, k, withPlace(k, group!, [x ?? held!.at[0], y ?? held!.at[1]])));
+    tryTo(s, () => change(c, s, k, { of: of(f), what: `${called(f)} ${showSize((x ?? y)!)}`, needs: group!, make: (k) => { const { at } = heldAt(k, group!); return withPlace(k, group!, [x ?? at[0], y ?? at[1]]); } }));
   };
 
   // The shape in hand, with a size line for each size it takes.
@@ -127,7 +130,7 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   ] : shape === "circle" ? [{ f: "w", label: "Across", value: 2 * (e.p[0] - start[0]), ...round(px, start, e.p[0] - start[0]) }]
     : [{ f: "w", label: "Length", value: Math.hypot(e.p[0] - start[0], e.p[1] - start[1]), ...ruled(px, start, e.p, [(e.p[1] - start[1]) || 0, (start[0] - e.p[0]) || -1]) }];
   const rest = start || !group ? [] : dims(k, group).map((d) => ({ d, ...(d.round ? round(px, d.a, Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1])) : ruled(px, d.a, d.b, d.out)) }));
-  const zero = px([0, 0]), aim = tip ? px(tip.p) : zero, corner = held && px(held.at);
+  const zero = px([0, 0]), aim = tip ? px(tip.p) : zero, foot = held && px(held.at);
 
   return <>
     <svg class="over" aria-hidden="true">
@@ -142,14 +145,14 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
       {[...live, ...rest].map((d) => d.art)}
     </svg>
     <div class="floats" data-stage={start ? "ends" : shape ? "starts" : "rests"}>
-      {shape && !start && <At p={[aim[0] + PAIR[0], aim[1] + PAIR[1]]} class="pair"><span>{shape === "circle" ? "Centre" : "Start"}</span>
-        {(["x", "y"] as const).map((f, i) => <label>{f.toUpperCase()} <Size label={`${shape === "circle" ? "Centre" : "Start"} ${f.toUpperCase()}`} value={tip?.p[i] ?? 0} text={text[f]} bad={wrong(f)} onText={type(f)} onKeep={() => begin(tip?.at ?? [0, 0])} /></label>)}</At>}
+      {shape && !start && <At p={[aim[0] + PAIR[0], aim[1] + PAIR[1]]} class="pair"><span>{began}</span>
+        {(["x", "y"] as const).map((f, i) => <label>{f.toUpperCase()} <Size label={`${began} ${f.toUpperCase()}`} value={tip?.p[i] ?? 0} text={text[f]} bad={wrong(f)} onText={type(f)} onKeep={() => begin(tip?.at ?? [0, 0])} /></label>)}</At>}
       {live.map((d, i) => <At p={d.box} tag={d.label}><Size label={d.label} value={d.value} text={text[d.f]} first={i === 0} bad={wrong(d.f, 1)} onText={type(d.f)} onKeep={() => done()} /></At>)}
-      {start && shape !== "line" && <At p={[px(start)[0] + PAIR[0], px(start)[1]]} class="pair"><span>{shape === "circle" ? "Centre" : "Start"}</span>
-        {([0, 1] as const).map((i) => <label>{"XY"[i]} <Size label={`${shape === "circle" ? "Centre" : "Start"} ${"XY"[i]}`} value={start[i]} text={text["xy"[i]!]} bad={wrong("xy"[i]!)} onText={restart(i)} onKeep={() => done()} /></label>)}</At>}
+      {start && shape !== "line" && <At p={[px(start)[0] + PAIR[0], px(start)[1]]} class="pair"><span>{began}</span>
+        {([0, 1] as const).map((i) => <label>{"XY"[i]} <Size label={`${began} ${"XY"[i]}`} value={start[i]} text={text["xy"[i]!]} bad={wrong("xy"[i]!)} onText={restart(i)} onKeep={() => done()} /></label>)}</At>}
       {start && e && shape === "line" && <At p={[px(start)[0] + PAIR[0], px(start)[1] + PAIR[1]]} class="pair"><label>Angle <Size label="Angle" value={Math.round(Math.atan2(e.p[1] - start[1], e.p[0] - start[0]) * HALF_TURN / Math.PI)} text={text.turn} bad={wrong("turn")} onText={type("turn")} onKeep={() => done()} /></label></At>}
       {rest.map(({ d, box }, i) => <At p={box} tag={d.word}><Size label={d.word} value={d.value} text={text[`s:${d.item}`]} first={i === 0 && !shape && !doing.fresh} bad={wrong(`s:${d.item}`, 1)} onText={type(`s:${d.item}`)} onKeep={() => setSize(d)} onLeave={() => setSize(d)} /></At>)}
-      {!shape && corner && <At p={[corner[0] + PAIR[0], corner[1]]} class="pair"><span>{"circle" in k.items[group![0]!]! ? "Centre" : "Corner"}</span>
+      {!shape && foot && <At p={[foot[0] + PAIR[0], foot[1]]} class="pair"><span>{corner}</span>
         {(["cx", "cy"] as const).map((f, i) => <label>{f[1]!.toUpperCase()} <Size label={`Place ${f[1]!.toUpperCase()}`} value={held.at[i]!} text={text[f]} bad={wrong(f)} onText={type(f)} onKeep={setPlace} onLeave={setPlace} /></label>)}</At>}
     </div>
   </>;
