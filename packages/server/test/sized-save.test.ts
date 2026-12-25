@@ -63,6 +63,33 @@ test("a sketch saved with its arc at half the typed radius is saved again at the
   assert.ok(Object.values(sketch.locks!).some((k) => k.size === "a1" && k.value === 1), "the size typed is kept");
 });
 
+test("a sketch nothing is made from yet is saved at the size typed, by Save and by command, and one whose sizes fight is not saved (step S12a)", async () => {
+  // 6 x 4 on its points and 7 typed for it: what the screen holds until the solver answers.
+  const typed = rect(), across = (d: unknown) => { const { p1, p2 } = (d as { points: Record<string, number[]> }).points; return Math.hypot(p2![0]! - p1![0]!, p2![1]! - p1![1]!); };
+  typed.locks!.k9 = { size: "l1", value: 7 };
+  const from = { ...scratch, item: "Loose sketch" };
+  const { status, o } = await save([typed], { from });
+  assert.equal(status, 200, o.refusal);
+  const v1 = path.join(data, o.saved!), on = (file: string) => JSON.parse(fs.readFileSync(file, "utf8")).drawn[0];
+  assert.ok(Math.abs(across(on(v1)) - 7) < 1e-6, "drawn at 7 on the disk");
+  assert.deepEqual(on(v1).locks, typed.locks);
+
+  // A version from before this step, that holds the two apart, is put right by the next command that saves it.
+  const old = path.join(data, "designs", "loose-old-v1.json");
+  fs.writeFileSync(old, JSON.stringify({ ...from, item: "Loose old", drawn: [typed] }));
+  const { run } = await import("@gerarden-cad/cli"), w = ["--by", "Claude test", "--why", "sized check"];
+  const by = await run(["plate", old, "add", "Shelf", "stock=sheet 11ga", "plane=top", "at=0,0,1", "w=2", "h=2", ...w]);
+  assert.equal(by.exit, 0, by.text);
+  assert.ok(Math.abs(across((by.json.design as { drawn: unknown[] }).drawn[0]) - 7) < 1e-6, "and by command");
+
+  const files = () => (fs.readdirSync(data, { recursive: true }) as string[]).sort(), before = files();
+  const fights = { ...typed, locks: { ...typed.locks, k10: { size: "l3", value: 6 } } }; // front 7, back 6, both level and square
+  const no = await save([fights], { from: { ...scratch, item: "Fights" } });
+  assert.equal(no.status, 400);
+  assert.match(no.o.refusal!, /^"Sketch 1" cannot be drawn at its sizes: .*fight.*Nothing was written\.$/);
+  assert.deepEqual(files(), before);
+});
+
 test("a sketch size that holds a named size is refused in words, naming the lock, and nothing is written", async () => {
   const s = sized();
   Object.assign(s.locks!, { k6: { size: "l1", value: "half" } });

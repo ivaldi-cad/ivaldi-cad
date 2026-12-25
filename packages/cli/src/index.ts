@@ -9,7 +9,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
+  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, checkSketch, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, safeName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -111,8 +111,15 @@ async function sizedFirst(rest: string[]): Promise<void> {
  */
 export async function solvedDrawing(old: Design, drawn?: unknown): Promise<unknown> {
   const list = drawn === undefined ? old.drawn : drawn;
-  if (!Array.isArray(list) || !list.some((d) => d && typeof d === "object" && "sketch" in d)) return drawn;
-  const solved = await (await import("@gerarden-cad/solver")).checkSketchesSized(list as DrawnStep[]);
+  if (!Array.isArray(list) || !list.some((d) => d && typeof d === "object" && ("sketch" in d || d.kind === "sketch"))) return drawn;
+  const { checkSketchesSized, solveSketch } = await import("@gerarden-cad/solver"), solved = await checkSketchesSized(list as DrawnStep[]);
+  // A sketch nothing is made from yet may stay loose, but it too is drawn at the sizes it has (step S12a). One turned off may be damaged.
+  for (const [i, d] of solved.entries()) if (d?.kind === "sketch" && !d.off && !solved.some((x) => x && !x.off && "sketch" in x && x.sketch === d.name)) {
+    checkSketch(JSON.stringify(d.name), { ...d });
+    const r = await solveSketch(d);
+    if (r.status !== "solved") throw new Refusal(`"${d.name}" cannot be drawn at its sizes: ${r.message} Nothing was written.`);
+    if (sketchMoved(d, r.sketch)) solved[i] = r.sketch;
+  }
   if (drawn !== undefined) return solved;
   const next = solved.map((d, i) => (d !== list[i] && d.kind === "sketch" && sketchMoved(list[i] as DrawnSketch, d) ? d : list[i] as DrawnStep));
   return next.some((d, i) => d !== list[i]) ? next : undefined;
