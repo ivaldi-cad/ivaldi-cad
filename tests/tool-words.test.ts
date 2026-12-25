@@ -25,8 +25,10 @@ test("each screen tool has its own name, key and help, and every entry belongs t
 
 // An identical copy is a second source too. It would pass the value comparison until one of them changed.
 test("the screen defines no tool words of its own", () => {
-  const source = readFileSync(new URL("../packages/app/src/next/tools.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /\b(?:name|short|key|line|more)\s*:\s*["'`]/);
+  for (const file of ["tools.tsx", "tools-make.tsx", "tools-read.tsx", "tools-shared.tsx"]) {
+    const source = readFileSync(new URL(`../packages/app/src/next/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /\b(?:name|short|key|line|more)\s*:\s*["'`]/, file);
+  }
 });
 
 test("the Undo key and both Redo keys in Help find the right actions", () => {

@@ -1,7 +1,7 @@
 // Step 2.46. A centred square has the right volume even if it ends facing the wrong way.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CompoundSketch, type Face, type Shape3D } from "replicad";
+import { Sketch, drawCircle, type Plane, type Shape3D } from "replicad";
 import { initKernel, replay, type Feature, type Profile } from "../src/index.ts";
 import { sweepWork } from "../src/sweep.ts";
 
@@ -97,15 +97,42 @@ test("a bored bar at a slight turn in nine starting directions", () => {
   for (let i = 0; i < 9; i++) bored(i * 2 * Math.PI / 9, 0.0005, 1, 0.125);
 });
 
-test("when a mitred tube comes back solid the bore is cut out instead", t => {
-  // Both legs come back valid but without the hole. Only the volume check can tell.
-  const legs = t.mock.method(CompoundSketch.prototype, "extrudeUntil", function (this: CompoundSketch, joint: Face) {
-    return this.outerSketch.extrudeUntil(joint);
+test("when a mitred tube comes back with too narrow a bore the bore is cut out instead", t => {
+  // The modeller sweeps both legs of the outside, then both legs of the bore a thousandth of an inch too narrow. The tube is
+  // valid, so only the volume check can tell. The bore swept again to cut with is right.
+  const real = Sketch.prototype.sweepSketch as (this: Sketch, outline: (pl: Plane) => Sketch, config: object) => unknown;
+  let legs = 0;
+  t.mock.method(Sketch.prototype, "sweepSketch", function (this: Sketch, outline: (pl: Plane) => Sketch, config: object) {
+    legs++;
+    return real.call(this, legs === 3 || legs === 4 ? pl => drawCircle(0.249).sketchOnPlane(pl) as Sketch : outline, config);
   });
   const cuts = sweepWork.cut;
   bored(0, 0.005, 1, 0.25);
-  assert.equal(legs.mock.callCount(), 2);
+  assert.equal(legs, 6);
   assert.equal(sweepWork.cut - cuts, 1);
+});
+
+test("a bored bar with two slight turns is put together without a cut and ends square", () => {
+  const cuts = sweepWork.cut, r = 0.3;
+  const { steps: [step], body } = replay([{
+    op: "sweep", plane: { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, 0, 1] }, from: [0, 0], mode: "new",
+    path: [{ line: [5, 0] }, { line: [10, 0.0025] }, { line: [15, 0.0025] }],
+    profile: { outer: { rect: [-0.5, -0.5, 0.5, 0.5] }, holes: [{ circle: { x: 0, y: 0, r } }] },
+  }]);
+  assert.equal(step!.status, "ok", step!.message);
+  try {
+    assert.equal(sweepWork.cut - cuts, 0);
+    assert.ok(Math.abs(step!.volume! - (1 - Math.PI * r ** 2) * (10 + Math.hypot(5, 0.0025))) < 1e-6);
+    for (const x of [0, 15]) {
+      const y = x && 0.0025, end = squareEnd(body!, x, y, 0), corners = end.outerWire().edges.flatMap(e => [e.startPoint, e.endPoint]);
+      for (const side of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) {
+        const error = Math.min(...corners.map(p => Math.hypot(p.x - x, p.y - y - side, p.z - z)));
+        assert.ok(error <= 1e-6, `corner at side ${side}, height ${z} is ${error} in out`);
+      }
+    }
+  } finally {
+    body!.delete();
+  }
 });
 
 for (const turn of [0.0002, 0.0003, 0.0005, 0.0008, 0.001]) {

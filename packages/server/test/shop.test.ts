@@ -12,7 +12,7 @@ import { inflateRawSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
 import { buildDesign, checkDesign, SCHEMA, sketchTools as T, walk, type Design } from "@gerarden-cad/core";
-import { replayDrawn, sheetStep, stepOfBodies } from "@gerarden-cad/brep";
+import { initKernel, replayDrawn, sheetStep, stepOfBodies } from "@gerarden-cad/brep";
 import { exportsOf } from "@gerarden-cad/shop";
 import { readStep } from "../../brep/test/step-file.ts";
 import { looseEnds } from "../../shop/test/dxf-read.ts";
@@ -128,6 +128,7 @@ test("a saved mixed design previews the fold and exports only the named modelled
   const foldedPreview = preview.solids.find((s) => s.mesh.id === tray.id)!;
   assert.ok(foldedPreview.box[5]! - foldedPreview.box[4]! > 1, "the preview contains the upright lip");
 
+  await initKernel(); // the server's modeller loads the kernel on its own thread (step 2.37), so this test loads its own
   const bodies = [...replayDrawn(walk(design).drawn)].flatMap(([name, { body }]) => body ? [{ name, shape: body }] : []);
   const ordinary = readStep(await stepOfBodies(bodies).text()).products;
   assert.deepEqual(ordinary.map((p) => p.name), ["Block"]);
