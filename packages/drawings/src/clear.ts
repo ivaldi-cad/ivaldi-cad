@@ -59,6 +59,22 @@ const viewLines = (s: ViewSheet) => s.views.flatMap(({ lines, place }) => lines.
   return { pieces, box: around(pieces) };
 }));
 
+/**
+ * The whole piece's sizes its views have to give (whole.ts), each once on a sheet: over the view and left of it, past what is there.
+ * One size seen from two sides is the same way along the piece, not along the paper: a width may be as much as a length.
+ */
+function wholeSizes(s: ViewSheet): Dim[] {
+  const out: Dim[] = [], given: { along: "x" | "y" | "z"; value: number }[] = [];
+  for (const { lines: { dir, box, overall = [] }, place } of s.views) for (const o of overall) {
+    const h = o.axis === "h", value = h ? o.b[0] - o.a[0] : o.b[1] - o.a[1];
+    const along = h ? (dir === "left" || dir === "right" ? "y" : "x") : dir === "top" ? "y" : "z";
+    if (given.some((g) => g.along === along && Math.abs(g.value - value) < 1e-6)) continue; // CAD: the same size, inches
+    given.push({ along, value });
+    out.push({ a: at(place, ...o.a), b: at(place, ...o.b), axis: o.axis, at: h ? at(place, 0, box.v1)[1] + DIM.off : at(place, box.u0, 0)[0] - DIM.off, value });
+  }
+  return out;
+}
+
 /** The sheet with every number clear and in the drawing area, or undefined when they do not all find room at this scale. */
 export function clearNumbers(s: ViewSheet, { x0, y0, x1, y1 }: { x0: number; y0: number; x1: number; y1: number }): ViewSheet | undefined {
   const area: Rect = [x0, y0, x1, y1];
@@ -72,10 +88,10 @@ export function clearNumbers(s: ViewSheet, { x0, y0, x1, y1 }: { x0: number; y0:
   /** Two lines of sizes over one another, or side by side with less than the least room; in a chain one begins where the other ends. */
   const over = (a: Ink, b: Ink) => a.along.length > 0 && b.along.length > 0 && meet(band(a), band(b));
 
-  const items = [...s.dims.map((d) => ({ d, l: undefined, ink: sizeInk(d) })), ...(s.leaders ?? []).map((l) => ({ d: undefined, l, ink: calloutInk(l) }))];
+  const sizes = wholeSizes(s), items = [...[...s.dims, ...sizes].map((d) => ({ d, l: undefined, ink: sizeInk(d) })), ...(s.leaders ?? []).map((l) => ({ d: undefined, l, ink: calloutInk(l) }))];
   type Item = (typeof items)[number];
   const onSheet = (ink: Ink) => [...ink.boxes, around(ink.lines)].every((b) => inside(b, area));
-  const bad = items.filter((x) => !onSheet(x.ink) || onOwn(x.ink, ON) || onView(x.ink, ON) || items.some((o) => o !== x && onOther(x.ink, o.ink, ON)));
+  const bad = items.filter((x) => (x.d && sizes.includes(x.d)) || !onSheet(x.ink) || onOwn(x.ink, ON) || onView(x.ink, ON) || items.some((o) => o !== x && onOther(x.ink, o.ink, ON)));
   if (!bad.length) return s;
 
   /** The side of its view a size stands on, 0 in it: the view's edges there, and a name for all the sizes on that side. */

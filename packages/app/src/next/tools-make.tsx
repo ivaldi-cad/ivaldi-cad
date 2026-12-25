@@ -39,7 +39,7 @@ export const actions: Action[] = [
   { id: "extrude", icon: "extrude", group: "Solid", run: startExtrude, on: (c) => c.preview?.kind === "extrude" },
   { id: "revolve", icon: "revolve", group: "Solid", ...button("[data-revolve]"), held: flat },
   { id: "loft", icon: "loft", group: "Solid" },
-  { id: "hole", icon: "hole", group: "Solid", run: startHole, on: (c, s) => s.doing?.kind === "spot" || c.preview?.kind === "hole" },
+  { id: "hole", icon: "hole", group: "Solid", run: startHole, on: (c, s) => s.doing?.kind === "spot" || c.preview?.kind === "hole" || c.plateEd?.aim === "hole" },
   { id: "frame", icon: "member", group: "Solid", old: { tab: "members", press: "[data-draw-frame]" }, held: (c) => c.memberEd ? needs.finish : undefined },
   { id: "member", icon: "member", group: "Solid", ...button("[data-draw-member]") },
   { id: "pull", icon: "pull", group: "Solid" },

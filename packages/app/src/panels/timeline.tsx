@@ -1,6 +1,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { isFromSketch, type DrawnStep } from "@gerarden-cad/core/drawn";
 import { shownName } from "@gerarden-cad/core/catalogue";
+import { decimal } from "@gerarden-cad/core/units";
 import { Icon } from "../icons.tsx";
 import { ShopPanel } from "../shop.tsx";
 import { RenderPanel } from "../renders.tsx";
@@ -74,7 +75,7 @@ export function Timeline({ c }: { c: Ctx }) {
               ? <li><button {...mark} class={`step drawn ${state}${later ? " later" : ""}`} title={why + titles[i]} onClick={() => openPlate(d)}><Icon name="plate" />Plate: {d.name}</button></li>
               : d.kind === "flange"
               ? <li {...mark} class={`step drawn ${state}${later ? " later" : ""}`} title={`${why}Bends ${d.plate}.${state === "built" ? ` ${foldStatus}` : ""}`}>
-                  <Icon name="plate" />Flange: {d.name}{bend ? ` · ${bend.way} ${bend.angle}°` : ""}
+                  <Icon name="plate" />Flange: {d.name}{bend ? ` · ${bend.way} ${decimal(bend.angle)}°` : ""}
                   {!d.off && !later && <button aria-label={`Reverse ${d.name}`} title="Reverse the bend direction"
                     disabled={drawHeld || c.saving || state !== "built"} onClick={() => c.reverseFlange(d)}>Reverse</button>}
                 </li>

@@ -29,9 +29,9 @@ export const TEMPLATES: Record<string, (params: Record<string, unknown>, saved?:
   [blank.ID]: blank.build,
 };
 
-/** The cases' customer lines. The customer signs the size in them, so they are written from the finished parts, moved and drawn ones too. */
-const CASE_LINES: Record<string, (params: Record<string, unknown>, parts: readonly Part[]) => CustomerNotes> = {
-  [consoleCase.ID]: consoleCase.customer, [cabinet.ID]: cabinet.customer, [bar.ID]: bar.customer,
+/** The customer's lines. The customer signs the sizes in them, so they are written from the finished parts, moved and drawn ones too. */
+const LINES: Record<string, (params: Record<string, unknown>, parts: readonly Part[]) => CustomerNotes> = {
+  [picket.ID]: picket.customer, [consoleCase.ID]: consoleCase.customer, [cabinet.ID]: cabinet.customer, [bar.ID]: bar.customer,
 };
 
 export function buildDesign(input: unknown): Build & { design: Design } {
@@ -59,7 +59,7 @@ function buildFrom(design: Design): Build & { design: Design } {
     out.parts.push(...drawnParts(design.drawn, out.parts.length + 1));
     keepSolids(out.parts, design.drawn);
   }
-  const lines = CASE_LINES[design.template];
+  const lines = LINES[design.template];
   if (lines) out.customer = lines(design.params, out.parts);
   const c = design.drawing?.customer;
   if (c && (c.spec || c.confirm)) {

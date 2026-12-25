@@ -1,6 +1,6 @@
 // Open and save (step S3): start a design, save the one that is open, and open any other, here or from a file. Work from
 // before that was never saved is offered back where it is seen at once, not only in this panel.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { DamagedWork, SaveUnconfirmed } from "../panels/side.tsx";
 import { SaveBar } from "../params.tsx";
 import { draftKept } from "../rescue.ts";
@@ -29,7 +29,10 @@ function Start({ c, s }: { c: Ctx; s: Screen }) {
 export function StillOpen({ c }: { c: Ctx }) {
   const [, looked] = useState(0);
   useEffect(() => onStillOpen(() => looked((n) => n + 1)), []);
-  return <>{stillOpen(c.base, c.designs[c.pick]?.saved).map((o) => <p key={o.key} class="warn" role="alert">
+  const saved = c.designs[c.pick]?.saved, open = stillOpen(c.base, saved), last = useRef<HTMLParagraphElement>(null);
+  // Seen without looking for it: it can be long, and what Save says comes in above it and pushes it down.
+  useEffect(() => last.current?.scrollIntoView({ block: "nearest" }), [JSON.stringify(open), saved, c.saving]);
+  return <>{open.map((o) => <p key={o.key} ref={last} class="warn" role="alert">
     {o.kind === "backup" ? <>Backup missed: {o.why} The job record is kept on this computer, and the next save or shop run of this job copies all of it again. If that is missed too, tell Dave.</>
       : <><NotRecorded dir={o.dir} /> <button onClick={() => settle(o.key)}>I have looked</button></>}
     {!o.kept && " This browser cannot keep this notice: it goes when you close the page."}</p>)}</>;

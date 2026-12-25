@@ -14,7 +14,15 @@
   .plating .tick { align-items: flex-start; line-height: 1.3; }
   .plating .place { display: flex; gap: 6px; } .plating .place label { flex: 1; color: var(--mute); } .plating .place .sz { width: 100% !important; font-size: 14px; }
   .pfoot { flex: none; padding: 8px 14px 0; } .pfoot p { margin: 0 0 6px; line-height: 1.3; overflow-wrap: anywhere; } .pfoot .says { max-height: 126px; overflow: auto; } .pfoot .stay { margin-bottom: 6px; } .pfoot .btns { margin: 0; } .pfoot .go:disabled { background: none; border-color: var(--edge); color: var(--soon); }
-  .floats.free .spot { left: clamp(var(--left) + 60px, var(--x), var(--left) + var(--room) - 60px); }
+  .cuts { display: flex; flex-direction: column; gap: 6px; } .cuts .adds .tog { flex: 1; justify-content: center; } .plating .cuts .prow > .tog:first-child { flex: 1; justify-content: center; color: var(--ink); } .plating .cuts .prow > .tog[aria-pressed=true] { color: var(--ontint); }
+  .cuts .prow { flex-wrap: wrap; } .cutlist { max-height: 140px; overflow: auto; display: flex; flex-direction: column; } .cutline { display: flex; flex-wrap: wrap; flex: none; } .cutline > button { min-height: 28px; padding: 2px 6px; border-color: transparent; background: none; } .cutline > [data-cut] { flex: 1; min-width: 0; } .cutline [data-cut] b { flex: none; } .cutline [data-cut] span { font: 13px var(--mono); color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .cutline.on { background: var(--tint); border-radius: 7px; } .cutline.on :is(b, span, button) { color: var(--ontint); } .cutline.red [data-cut] b { color: var(--fail); }
+  .repeat, .cutsizes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .repeat > :not(label) { grid-column: 1 / -1; } .repeat button { justify-content: center; } :is(.repeat, .cutsizes) label { display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--mute); } .repeat .sz { width: 100% !important; }
+  .cutcard { display: grid; gap: 5px; background: var(--pane); border: 1px solid var(--deep); border-radius: 10px; box-shadow: var(--shade); padding: 6px 9px 8px; font-size: 14px; } .cutcard label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--mute); } .cutcard .sz { max-width: 150px; } .cutcard select { font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--edge); border-radius: 7px; min-height: 30px; }
+  .cutout { fill: var(--solid); fill-opacity: .55; stroke: var(--ink); stroke-width: 2; pointer-events: all; cursor: pointer; } .cutout:hover { stroke: var(--deep); stroke-width: 3; } .cutout.on { stroke: var(--deep); stroke-width: 3.4; } .aiming .cutout { pointer-events: none; }
+  .copy { fill: none; stroke: var(--deep); stroke-width: 2; stroke-dasharray: 5 3; } .copy.bad { stroke: var(--fail); }
+  .cuttag { font: 14px var(--mono); text-anchor: middle; fill: var(--ink); stroke: var(--solid); stroke-width: 4px; paint-order: stroke; }
+  .floats.free .cutcard { transform: none; left: 0; top: 0; }
+  .floats.free .spot:not(.cutcard) { left: clamp(var(--left) + 60px, var(--x), var(--left) + var(--room) - 60px); }
   .cornermark { font: 600 15px var(--mono); fill: var(--ink); stroke: var(--solid); stroke-width: 4px; paint-order: stroke; }
 }
 @media (max-width: 760px) { .app.next .floats.free .spot { left: auto; } }
