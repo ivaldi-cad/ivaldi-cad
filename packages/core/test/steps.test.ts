@@ -270,3 +270,14 @@ test("a save refused for a lip wrong in itself offers no height that the plate's
   assert.match(refused(), /make it at least 0\.1197 in\.$/);
   assert.equal(refused(lip("right", 0.3)), tooBig("60.0043", "118", "Tray 59-13/16 [59.8] x 118"));
 });
+
+test("a save is refused for the step that is wrong, not for an earlier lip of its own that would be too big with the others (step 3.1f)", () => {
+  // Lip1 square on the left makes 59.8923 wide, Lip3 on the right 59.3923, both 60.2846. Lip2 names a lip as its plate, which is what is wrong.
+  const one = lip("left", 1, { name: "Lip1" }), two = lip("top", 1, { name: "Lip2", plate: "Lip1" }), three = lip("right", 0.5, { name: "Lip3" });
+  const words = '"Lip2": a flange needs an earlier active plate drawn as a plain rectangle. Its plate is "Lip1".';
+  const refused = (d: Design) => { try { checkKept(d); return ""; } catch (e) { assert.ok(e instanceof Refusal); return e.message; } };
+  assert.equal(refused(blank([SHEET(59), two, { ...one, off: true }, three])), words, "Lip1 off");
+  assert.equal(refused(blank([SHEET(59), one, three, two])), words, "Lip1 on, Lip2 last");
+  // The named sizes in use are still said after the words.
+  assert.equal(refused(blank([SHEET(59.8), lip("left", "low"), lip("right", 0.3)], [{ name: "low", value: 0.05 }])), `${tooBig("60.0043", "118", "Tray 59-13/16 [59.8] x 118")} (Named sizes in use: low = 0.05.)`);
+});

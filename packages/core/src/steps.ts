@@ -95,7 +95,7 @@ export function checkKept(input: unknown): Design {
     try { checkDesign({ ...design, drawn: alone }); } catch (e) {
       if (e instanceof KeptRefusal) return;
       if (e instanceof Refusal && infos[i]!.state === "waits") throw strict;
-      if (step.kind === "flange") checkDesign({ ...design, drawn: [...alone, ...lipsOf(design)] }); // refused at the same step, its plate's other lips counted
+      if (step.kind === "flange") checkDesign({ ...design, drawn: alone }, false, lipsOf(design)); // the same step, last in the list, its plate's other lips counted
       throw e;
     }
   });
