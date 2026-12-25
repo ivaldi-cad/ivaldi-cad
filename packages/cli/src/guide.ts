@@ -22,6 +22,7 @@ const argumentsOf: Record<string, Pick<CommandInfo, "options" | "repeat" | "flag
   plate: { options: ["--by", "--why", "--version", "--out"], repeat: ["--hole", "--slot", "--notch", "--corner"] },
   member: { options: ["--by", "--why", "--version", "--out"] },
   step: { options: ["--by", "--why", "--version", "--out"] },
+  size: { options: ["--by", "--why", "--version", "--out"] },
   open: { options: ["--by", "--why", "--version", "--out"] },
   bought: { options: ["--by", "--why", "--version", "--out"] },
   record: { options: ["--by", "--why", "--set"] },

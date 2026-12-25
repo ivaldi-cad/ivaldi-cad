@@ -30,6 +30,7 @@ Commands
   plate       Draws a flat steel plate or wood panel, with its holes. Add holes, slots, notches and cut-outs. You can change the plate or take it out.
   member      Places tube or angle between two points. You can also use channel or strap. Change a member, take one out or make a mitred tube frame round a rectangle.
   step        List the drawn steps, move one earlier or later, turn one off or on, or take one out.
+  size        List the named sizes and what uses each, add or change one, or take one out.
   open        Open a supplier's STEP file into a design as a bought part with its real shape, or a DXF as a sketch that can be edited.
   bought      Move or turn a bought part, name it, or say what it weighs or is made of.
   check       Shows the checks on the design as it is now. Each one says pass, fail, does not apply or not checked, and what was measured. Not checked never means pass. On screen, shop rules have their own list. By command, Ivaldi builds the design and runs every check. N/A means does not apply. SKIP means not checked.
@@ -251,6 +252,31 @@ Examples:
 ```text
 ivaldi step "Stand v3.json" list
 ivaldi step "Stand v3.json" off "Rail" --by Dave --why "Try it without the rail"
+```
+
+## ivaldi size
+
+List the named sizes and what uses each, add or change one, or take one out.
+
+```text
+ivaldi size <design.json> list   or   ivaldi size <design.json> add|change|remove <name> [value=size] [note="..."] [name=new] --by "Name" --why "..." [--version v3] [--out file.json]
+```
+
+- A named size can stand in any size of a plate or a member, how far a sketch is pulled, a flange and a template's settings. Change it and everything that uses it follows, in one new version. A sketch's own sizes take plain numbers.
+- <name> is letters, digits and underscores, starting with a letter. Capitals do not count, and no two named sizes may share one, nor may one have the name of a template setting.
+- value= is inches (12, 12-1/2 or 12.5, at most four decimals) or a formula with other named sizes and settings, such as value="deck / 2 - 1", which is kept as typed. add needs it. note= is a few words about it.
+- change takes only what you give it. name= renames it, and every formula that uses it follows.
+- remove is refused while anything uses it, and the answer names what does.
+- A value that a part, a solid or the template cannot be built with is refused: the answer names the part and why, and nothing is written.
+- When the solid modeller does not start, no solid can be tried, so the change is saved and the answer names every solid that is not checked.
+- It records the new version in the job record with --by (who) and --why (the reason, in a few words); both are required.
+
+Examples:
+
+```text
+ivaldi size "Stand v3.json" list
+ivaldi size "Stand v3.json" add deck value=24 --by Dave --why "The top and the rails share it"
+ivaldi size "Stand v4.json" change deck value=30 --by Dave --why "A wider stand"
 ```
 
 ## ivaldi open

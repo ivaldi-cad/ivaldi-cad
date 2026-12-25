@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
-import { extrudeFeatures, replay, volumeOf } from "@gerarden-cad/brep";
+import { extrudeFeatures, initKernel, replay, volumeOf } from "@gerarden-cad/brep";
 import { checkDrawn, SCHEMA, sketchTools as T } from "@gerarden-cad/core";
 
 test("a mirrored Hole survives Save and reopen, rebuilds from locks and rolls back as one step", async (t) => {
@@ -64,6 +64,7 @@ test("a mirrored Hole survives Save and reopen, rebuilds from locks and rolls ba
   await verify(4, 20 - Math.PI / 8);
 
   await t.test("Row spacing and Mirror offset rebuild independently across versions alongside an ordinary Hole", async () => {
+    await initKernel(); // the server's modeller loads the kernel on its own thread (step 2.37), so this test loads its own
     const targets = ["Row block", "Mirror block", "Plain block"];
     const blocks = targets.map(name => ({ ...body, name }));
     let prior = { ...from, item: "Pairs" };

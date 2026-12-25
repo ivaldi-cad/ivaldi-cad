@@ -2,9 +2,12 @@
 // and gets back each modelled part as a mesh with its volume and weight. Nothing is read from or written to disk.
 // Step 2.8c: and with every check of the design, the solids in them, so the page shows the rows the commands give.
 // Step 2.4a: and the bought parts, each from the kept copy of its supplier's file.
+// Step 2.37: in the server this runs on threads beside the program (modeller.ts), so nobody waits behind a long check.
 import { activeBought, activeSolids, buildAround, checkKept, howMade, intentOf, materialOf, Refusal, rememberSolids, resolveSizes, rollBack, solidPart, solidsMeasured, solidsNotChecked, solidsWith, toWorld, v, waitsWords, walk, type Box, type Design, type DrawnStep, type SolidMeasure, type StepInfo } from "@gerarden-cad/core";
 import type { Shape3D } from "replicad";
 import type { Modelled } from "./solid-checks.ts";
+import { activeRules } from "@gerarden-cad/core/rules/active";
+import { asker, askBeside, Dropped, MODELLER } from "./modeller.ts";
 import { meshBox, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 
 interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string; waitsOn?: string }[] }
@@ -78,12 +81,58 @@ export async function onlyIfBuilt(design: Design): Promise<string[]> {
 
 const upTo = (o: { design?: unknown; marker?: unknown }) => { const source = checkKept(o.design); return { source, design: o.marker === undefined ? source : rollBack(source, Number(o.marker)) }; };
 
-/** Modelled solids and supported folded sheet parts, built to the marker if one is given. A failure takes away what an earlier look at the same steps found. */
-export async function solidsOf(o: { design?: unknown; marker?: unknown }): Promise<SolidsAnswer> {
-  try { return await lookAt(o); } catch (e) {
-    try { rememberSolids(buildAround(upTo(o).design).parts); } catch { /* it does not build, so nothing was kept of it */ }
+/** What one question to the modeller is. */
+export type Ask = { design?: unknown; marker?: unknown };
+/** What one look gives: the answer, and what to remember of the design it was asked about (left out when there is nothing). */
+export interface Looked { answer: SolidsAnswer; measures?: SolidMeasure[] }
+
+// Only what comes through a server goes to a thread. In a command or the connector nobody waits behind the modeller, and a
+// thread would only make it start slower.
+const beside = () => (asker.getStore() !== undefined || MODELLER.always) && !MODELLER.here();
+
+// The second thread can end two looks in the other order (step 2.37). What a look found is remembered when it ends, and then
+// what each look asked after it had found is remembered over it again: the memory reads as if they had ended as asked.
+let asked = 0;
+const under = new Set<number>(); // the numbers of the looks not ended, oldest first
+// shortcut: each look that ends while an older one is under way is held until that one ends, MODELLER.seconds at most; keep
+// only the newest of each design if that ever weighs.
+let later: { n: number; keep(): void }[] = []; // in the order asked
+function turn(): (keep?: () => void) => void {
+  const n = ++asked;
+  under.add(n);
+  return (keep) => {
+    under.delete(n);
+    if (keep) {
+      const at = later.findIndex((l) => l.n > n);
+      later.splice(at < 0 ? later.length : at, 0, { n, keep });
+      for (const l of later) if (l.n >= n) l.keep();
+    }
+    const [oldest = Infinity] = under;
+    later = later.filter((l) => l.n > oldest); // the others have no older look left that could write over them
+  };
+}
+
+/**
+ * Modelled solids and supported folded sheet parts, built to the marker if one is given. A failure takes away what an earlier
+ * look at the same steps found. gone: the one who asks has stopped waiting, so the question is dropped, and forgets nothing.
+ */
+export async function solidsOf(o: Ask, gone?: AbortSignal): Promise<SolidsAnswer> {
+  const ended = turn();
+  let keep: (() => void) | undefined;
+  const remember = (measures?: SolidMeasure[]) => { const { parts } = buildAround(upTo(o).design); keep = () => rememberSolids(parts, measures); };
+  try {
+    if (!beside()) return (await modelled(o)).answer;
+    // The threads take the questions in the order asked. Each answer is remembered here as it arrives: of two looks at the same
+    // design, the one that was asked last is the one remembered.
+    const { key } = activeRules(); // the set the question goes with
+    const { answer, measures } = await askBeside<Looked>({ design: o.design, marker: o.marker }, gone);
+    // Other shop rules can go on while a question is under way: what the old ones found is not remembered.
+    if (measures && activeRules().key === key) remember(measures);
+    return answer;
+  } catch (e) {
+    if (!(e instanceof Dropped)) try { remember(); } catch { /* it does not build, so nothing was kept of it */ }
     throw e;
-  }
+  } finally { ended(keep); }
 }
 
 /** One mesh of the bodies of a part. */
@@ -102,7 +151,8 @@ function sized(design: Design, step: DrawnStep): DrawnStep {
   try { return resolveSizes({ ...design, drawn: [step] }).design.drawn![0]!; } catch (e) { if (e instanceof Refusal) return step; throw e; }
 }
 
-async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<SolidsAnswer> {
+/** The modeller's own work, in whichever program or thread asks. stop: throws when nobody waits for the answer any more. */
+export async function modelled(o: Ask, stop: () => void = () => {}): Promise<Looked> {
   const brep = await import("@gerarden-cad/brep");
   const { stepWords } = await import("./timeline.ts");
   const { checkSolids } = await import("./solid-checks.ts"); // it loads the kernel, as brep does
@@ -118,7 +168,8 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
   }
   await brep.initKernel();
   const { boughtShapes, readAll } = await import("./bought.ts"), bought = activeBought(built), files = await readAll(bought);
-  // Nothing waits from here to rememberSolids: of two looks at once, the one that ends last is the one that looked last.
+  stop();
+  // Nothing waits from here to rememberSolids: of two looks at once in one program, the one that ends last looked last.
   const replayed = Array.from(brep.replayDrawn(drawn));
   let around: ReturnType<typeof buildAround> | undefined;
   try { around = buildAround(design); } catch (e) { // the parts beside the solids are refused: the solids still show, and nothing says they are checked
@@ -126,6 +177,7 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
   }
   const measures: SolidMeasure[] = [], ready: Modelled[] = [];
   const solids: SolidOut[] = replayed.map(([name, r]) => {
+    stop();
     // The screen's timeline, the lists and the commands all give a step these words. One that waits names what stopped the part, once
     // however long the chain. The modeller calls every step the list left out turned off, and the list knows which only waits.
     const rows = (list: typeof r.steps) => {
@@ -154,6 +206,7 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
   });
   // One whose file is missing, was changed or cannot be read is named with the reason, and the rest is as it was.
   for (const step of bought) {
+    stop();
     const { name } = step, m: SolidMeasure = { name, volume: null, box: null, made: "bought" };
     let mesh = { positions: [] as number[], indices: [] as number[] };
     try {
@@ -166,17 +219,18 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
     const { material, weightLb, why } = solidPart(name, materialOf(step), m, step);
     solids.push({ name, mesh: { id: `solid:${name}`, ...mesh }, volume: m.volume ?? 0, material: step.weight === undefined ? material : "as typed", weightLb, made: "bought", ...(why ? { why } : {}), ...(m.unbuilt ? { unbuilt: m.unbuilt } : {}), box: [...m.box ?? []], steps: [] });
   }
-  let checks: Check[] | undefined;
+  let checks: Check[] | undefined, remember: SolidMeasure[] | undefined;
   if (around && (activeSolids(built).length || bought.length)) {
-    const found = checkSolids(ready, around.parts);
+    const found = checkSolids(ready, around.parts, stop);
     for (const m of measures) { const check = found.get(m.name); if (check && !m.bad) m.check = check; }
-    if (design === source) rememberSolids(around.parts, measures); // a rolled back preview may be sized by a step after the marker
+    if (design === source) rememberSolids(around.parts, remember = measures); // a rolled back preview may be sized by a step after the marker
     const listed = solidsMeasured(built, measures), { why } = solidsNotChecked(listed);
     for (const s of solids) if (Object.hasOwn(why, s.name)) s.notChecked = why[s.name]!;
     checks = [...runChecks(around.parts, intentOf(around.design), listed), ...stepChecks(around.steps)];
   }
   if (drawn.some((step) => step.kind === "flange" && !step.off)) {
     for (const part of around!.parts) {
+      stop();
       if (part.shape !== "sheet" || !part.sheetMetal) continue;
       try {
         const body = brep.foldedSolid(part.sheetMetal.geom);
@@ -194,5 +248,5 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
       }
     }
   }
-  return { solids, ...(checks ? { checks } : {}) };
+  return { answer: { solids, ...(checks ? { checks } : {}) }, ...(remember ? { measures: remember } : {}) };
 }
