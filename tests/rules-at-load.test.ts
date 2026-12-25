@@ -13,11 +13,7 @@ import { GERARDEN } from "../packages/core/src/rules/gerarden.ts";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const files = fs.globSync("packages/*/src/**/*.{ts,tsx}", { cwd: ROOT }).map((f) => f.split(path.sep).join("/")).sort();
 /** Programs that start work as soon as they load: they hold no table, only the start. */
-const STARTS = new Set(["packages/cli/src/ivaldi.ts", "packages/cli/src/write-guide.ts", "packages/mcp/src/server.ts", "packages/mcp/src/worker.ts", "packages/app/src/worker.ts", "packages/brep/src/step-in-worker.ts", "packages/render/src/watchdog.ts"]);
-/** Allowed for now, with why. Take each out as it is put right: the test says when. */
-const KNOWN = new Map([
-  ["packages/core/src/solids.ts", "what each solid material weighs: waits for pull request 177, which has the file open"],
-]);
+const STARTS = new Set(["packages/cli/src/ivaldi.ts", "packages/cli/src/write-guide.ts", "packages/mcp/src/server.ts", "packages/mcp/src/worker.ts", "packages/app/src/worker.ts", "packages/brep/src/step-in-worker.ts", "packages/render/src/watchdog.ts", "packages/core/src/rules/told.ts"]);
 
 Error.stackTraceLimit = 50;
 const readers = new Set<string>();
@@ -33,9 +29,7 @@ test("no file reads a rule while it loads", async () => {
   const loaded = files.filter((f) => f.endsWith(".ts") && !STARTS.has(f));
   assert.ok(loaded.length > 60, `only ${loaded.length} files found`);
   for (const f of loaded) await import(pathToFileURL(path.join(ROOT, f)).href);
-  const bad = [...readers].filter((r) => ![...KNOWN.keys()].some((f) => r.startsWith(`${f}:`)));
-  assert.deepEqual(bad, []);
-  for (const f of KNOWN.keys()) assert.ok([...readers].some((r) => r.startsWith(`${f}:`)), `${f} is put right: take it out of KNOWN`);
+  assert.deepEqual([...readers], []);
 });
 
 // The screen's own files need a browser to load, and a start does its work as it loads, so these are read as text: each value
@@ -56,7 +50,8 @@ test("no screen file and no start reads a rule, or a stock's size, while it load
 });
 
 test("only the built-in set's own file, the shop table and the default name it: everything else asks which rules are on", () => {
-  const may = new Set(["packages/core/src/rules/gerarden.ts", "packages/core/src/rules/active.ts", "packages/core/src/constants.ts", "packages/core/src/drawn.ts"]); // drawn.ts: its default waits for 177
+  const may = new Set(["packages/core/src/rules/gerarden.ts", "packages/core/src/rules/active.ts", "packages/core/src/constants.ts", "packages/core/src/drawn.ts", // drawn.ts: its default goes in step AI3b
+    "packages/core/src/rules/store.ts", "packages/geom/src/checks.ts", "packages/cli/src/index.ts", "packages/cli/src/rules-commands.ts"]); // what is on when nothing is loaded; the names the rows are written with
   const bad = files.filter((f) => !may.has(f) && /\bGERARDEN\b(?! <)/.test(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/"[^"\n]*"/g, "")));
   assert.deepEqual(bad.filter((f) => !/packages\/shop\/src\/saw(html|pdf)\.ts/.test(f)), []); // the brand on the saw list
 });

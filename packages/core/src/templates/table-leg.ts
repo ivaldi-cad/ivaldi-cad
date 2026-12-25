@@ -24,7 +24,7 @@ import { live } from "../rules/active.ts";
 import { decimal, dimensionSize, fraction, IN_PER_FT } from "../units.ts";
 import { Refusal, type Build } from "../design.ts";
 import { type Box, type EndCut, type Finish, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
-import { stock, THICK_TOPS, TOP_WOODS as ALL_TOPS, isButcherBlock } from "../stock.ts";
+import { cutSize, stock, THICK_TOPS, TOP_WOODS as ALL_TOPS, isButcherBlock } from "../stock.ts";
 import { OUTLINES } from "../outlines.ts";
 import { AX, boxFrame, neg } from "./geom.ts";
 import { FINISHES as HOUSE_FINISHES } from "./bed-picket.ts";
@@ -140,8 +140,8 @@ export function build(params: Record<string, unknown>): Build {
   const P = readParams(params);
   const { L, D, H } = P;
   const kind = P.kind;
-  const s = P.legs === "2x2" ? v("LEG") : 1.5; // leg size (R1; standards 1.1)
-  const small = s !== v("LEG");
+  const s = P.legs === "2x2" ? cutSize("LEG") : 1.5; // leg size (R1; standards 1.1)
+  const small = P.legs !== "2x2";
   // The top frame: 2x1 on edge (2 tall, 1 wide) on 2x2 legs, 1.5x1.5 on 1.5 legs (Leg tables 2).
   const frameStock = small ? "tube 1.5x1.5 16ga" : "tube 2x1 16ga";
   const fw = small ? 1.5 : 1, fh = small ? 1.5 : 2;
@@ -340,11 +340,11 @@ export function build(params: Record<string, unknown>): Build {
     const LEDGER = "1x1x1/8 Angle Shelf Ledger";
     for (const [k, word, ax0, ax1, along, up] of [["L", "Left", wl, wl + A, AX.y, AX.x], ["R", "Right", wr - A, wr, neg(AX.y), neg(AX.x)]] as const) {
       linear(`ledger.low.${k}`, LOWER, `${LEDGER} ${word} ${decimal(endLen)}`, "angle 1x1x1/8", [ax0, ax1, ly0, ly0 + endLen, ledgerTop - A, ledgerTop], along, up, [SQ, SQ],
-        "Shelf ledger, under each end, welded to the low rail, the depth between the legs less 2 (R42)");
+        `Shelf ledger, under each end, welded to the low rail, the depth between the legs less ${asSize(v("LEDGER_UNDER"))} (R42)`);
     }
     for (const [k, word, ay0, along, up] of [["F", "Front", yf, neg(AX.x), AX.y], ["B", "Back", yb - A, AX.x, neg(AX.y)]] as const) {
       linear(`ledger.low.${k}`, LOWER, `${LEDGER} ${word} ${decimal(longLen)}`, "angle 1x1x1/8", [wl + ls, wr - ls, ay0, ay0 + A, ledgerTop - A, ledgerTop], along, up, [SQ, SQ],
-        "Shelf ledger, under the front and back edges, welded to the low rail, 2 short of the space between the legs (R42)");
+        `Shelf ledger, under the front and back edges, welded to the low rail, ${asSize(v("LEDGER_LONG_SHORT"))} short of the space between the legs (R42)`);
     }
     notes.push(`Lower shelf: ${steelShelf ? "16 ga steel, welded" : `${stock(P.top_wood).label} ${dimensionSize(shelfT)}`} ${dimensionSize(sw)} x ${dimensionSize(sd)} (${asSize(play())} off the legs at each end, ${asSize(under())} under the ${dimensionSize(yb - yf)} between the legs, R42), `
       + `on four 1x1x1/8 angle ledgers (${dimensionSize(longLen)} front and back, ${dimensionSize(endLen)} at the ends) in a low ${lz} frame ${offFloor(P.low_z)}.`);
@@ -373,7 +373,7 @@ export function build(params: Record<string, unknown>): Build {
 
   const name = kind === "coffee" ? "Coffee table" : kind === "end" ? "End table" : "Sofa table";
   notes.unshift(
-    `${name} ${dimensionSize(L)} x ${dimensionSize(D)} x ${dimensionSize(H)}: ${top.label} top ${dimensionSize(tt)}, 1" over the frame all round, edges eased 1/8, grain along the length; `
+    `${name} ${dimensionSize(L)} x ${dimensionSize(D)} x ${dimensionSize(H)}: ${top.label} top ${dimensionSize(tt)}, ${asSize(v("TOP_OVERHANG"))}" over the frame all round, edges eased ${asSize(v("TOP_EDGE_EASE"))}, grain along the length; `
       + `${sz} legs ${dimensionSize(legLen)} under a ${dimensionSize(Lf)} x ${dimensionSize(Df)} ${fz} frame on edge, mitred 45/45. Steel: ${P.color ? `${P.color} powder coat` : P.finish}.`,
     `${nGussets} gussets: ${longAt.length} on each long rail${kind === "sofa" ? ` (one per ${dimensionSize(gussetPitch() / IN_PER_FT)} ft, rounded up in each open span)` : ""}, ${shortAt.length} on each short rail; ${v("GUSSET_SCREWS") * nGussets} GRK 1-1/4 screws.`,
   );
