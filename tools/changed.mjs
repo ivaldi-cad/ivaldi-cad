@@ -1,6 +1,7 @@
-// What a GitHub run has to test, from the files it changes (step GP3a, 24 Dec 2026).
-//   node tools/changed.mjs        decides: writes run=all, run=docs or run=quick for .github/workflows/test.yml
+// What a GitHub run has to test, from the files it changes (steps GP3a and GP3, 24 Dec 2026).
+//   node tools/changed.mjs        decides: writes run=all, docs, quick or passed for test.yml and windows-desktop.yml
 //   node tools/changed.mjs light  lists the light test files, which docs and quick run
+//   node tools/changed.mjs gate   the last job of test.yml: fails unless every job that had to run ran and passed
 // Anything it cannot work out runs everything.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -18,22 +19,46 @@ export const isDocument = (file) => DOCUMENT.test(file);
 
 /**
  * all: every test. docs: only documents changed, so the light tests settle it. quick: a draft with code in it gets the
- * light tests now and every test when it is ready. A push to main always runs everything: the error list reads its log.
+ * light tests now and every test when it is ready. The merge queue and a push to main run everything, documents too.
+ * passed: a push to main of the very commit a merge run just passed (its id in `merged`) has nothing left to prove.
  */
-export function decide({ event, draft = false, files }) {
-  if (!["pull_request", "merge_group"].includes(event) || !files?.length) return "all";
+export function decide({ event, draft = false, files, merged }) {
+  if (event === "push" && merged) return "passed";
+  if (event !== "pull_request" || !files?.length) return "all";
   if (files.every(isDocument)) return "docs";
-  return event === "pull_request" && draft ? "quick" : "all";
+  return draft ? "quick" : "all";
 }
 
-/** The files a run changes against main, a renamed file under both its names. Throws when git cannot say. */
+/** The id of the merge run in which every test passed on this exact commit, if there is one. `api` reads a GitHub address of this repo. */
+export function mergeRunOf(sha, api) {
+  const { workflow_runs } = api(`actions/workflows/test.yml/runs?event=merge_group&head_sha=${sha}`);
+  return workflow_runs.find((r) => r.event === "merge_group" && r.head_sha === sha
+    && api(`actions/runs/${r.id}/jobs?per_page=100`).jobs.some((j) => j.name === "every test" && j.conclusion === "success"))?.id;
+}
+
+/**
+ * Why the one required check is red, or "" when it is green. `needs` is GitHub's own record of the jobs before it. The
+ * only skips with a reason: the full jobs on documents or a draft, the light job when every test runs, and both when a
+ * merge run passed this very commit. A job it does not know is red: say here what is expected of it.
+ */
+export function gate(needs) {
+  const run = needs.pick?.outputs?.run;
+  const want = { all: { pick: "success", test: "success", quick: "skipped" }, docs: { pick: "success", test: "skipped", quick: "success" }, passed: { pick: "success", test: "skipped", quick: "skipped" } };
+  want.quick = want.docs;
+  if (!Object.hasOwn(want, run)) return `the pick job did not say what to run (it ended in ${needs.pick?.result})`;
+  const unknown = Object.keys(needs).filter((job) => !Object.hasOwn(want.all, job)).map((job) => `${job} is a job the check does not know`);
+  return [...unknown, ...Object.entries(want[run]).filter(([job, result]) => needs[job]?.result !== result)
+    .map(([job, result]) => `${job} ended in ${needs[job]?.result}, not ${result}`)].join("; ");
+}
+
+/** The files a pull request changes, or by hand the files this branch changes; a renamed file under both its names. Throws when git cannot say. */
 export function changedFiles(event, cwd = ROOT) {
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 2 ** 20 });
   let base = "HEAD^1";
   // GitHub checks a pull request out merged into its base; with no second parent this is some other commit.
   if (event === "pull_request") git("rev-parse", "--verify", "HEAD^2");
-  // The queue may stack this change on others that have not landed: compare with main itself, so theirs count too.
-  else { git("fetch", "--depth=1", "origin", "main"); base = "FETCH_HEAD"; }
+  // By hand: the main that is already here. Never a fetch: --depth=1 once cut the local history short.
+  else base = git("merge-base", "origin/main", "HEAD").trim();
   return git("diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0").filter(Boolean);
 }
 
@@ -56,12 +81,23 @@ export function testFiles() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv[2] === "light") console.log(testFiles().light.join("\n"));
-  else {
+  else if (process.argv[2] === "gate") {
+    const wrong = gate(JSON.parse(process.env.NEEDS));
+    console.log(wrong || "every job that had to run ran and passed");
+    if (wrong) process.exitCode = 1;
+  } else {
     const event = process.env.GITHUB_EVENT_NAME;
-    let files;
-    try { files = changedFiles(event); } catch (e) { console.log(`The changed files could not be worked out: ${e.message}`); }
-    const run = decide({ event, draft: process.env.DRAFT === "true", files });
-    console.log(`${event}: run ${run}\n${(files ?? []).map((f) => `${isDocument(f) ? "document" : "code    "} ${f}`).join("\n")}`);
-    fs.appendFileSync(process.env.GITHUB_OUTPUT, `run=${run}\n`);
+    let files, merged;
+    // The queue and main run everything whatever changed.
+    if (!event || event === "pull_request") try { files = changedFiles(event); } catch (e) { console.log(`The changed files could not be worked out: ${e.message}`); }
+    // Only test.yml gives a token: the Windows run on main always runs, and keeps the installer others start from.
+    if (event === "push" && process.env.GH_TOKEN) try {
+      merged = mergeRunOf(process.env.GITHUB_SHA, (at) => JSON.parse(execFileSync("gh", ["api", `repos/${process.env.GITHUB_REPOSITORY}/${at}`], { encoding: "utf8", timeout: 60_000, maxBuffer: 64 * 2 ** 20 })));
+      // tools/roadmap.mjs reads this line to find the log with the tests in it.
+      console.log(merged ? `every test passed on this commit in merge run ${merged}` : "no merge run passed this commit");
+    } catch (e) { console.log(`The merge run could not be looked up: ${e.message}`); }
+    const run = decide({ event, draft: process.env.DRAFT === "true", files, merged });
+    console.log(`${event ?? "by hand"}: run ${run}\n${(files ?? []).map((f) => `${isDocument(f) ? "document" : "code    "} ${f}`).join("\n")}`);
+    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `run=${run}\n`);
   }
 }
