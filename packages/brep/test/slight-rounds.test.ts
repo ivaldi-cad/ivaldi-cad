@@ -32,7 +32,7 @@ function holds(what: string, list: Feature[], wants: number[]): Shape3D {
 /** How far the solid's edges may be from its faces, as the modeller itself says: the widest of them. */
 const loosest = (body: Shape3D) => Math.max(...body.edges.map((e) => getOC().BRep_Tool.Tolerance(getOC().TopoDS.Edge(e.wrapped))));
 
-for (const turn of [0.003, 0.009, -0.009, 0.0002]) for (const op of ["fillet", "chamfer"] as const) {
+for (const turn of [0.003, 0.009, -0.009, 0.0002, 0.02]) for (const op of ["fillet", "chamfer"] as const) {
   test(`a bar with a corner of ${turn} rad and a ${op} over it can be cut and joined`, () => {
     const start = 10 - 40 * off(op, 0.1); // four edges, 10 in each: a mitre takes from one side what it gives the other
     const list = [bar(legs(turn)), dressed(op, 0.1, long), hole(2), block], rounded = replay(list, { upTo: 1 }).body!;
@@ -87,6 +87,14 @@ test("a tube, two slight corners close together, an inside corner and an extrude
   assert.equal(drilled!.status, "ok", drilled!.message);
   assert.ok(Math.abs(rounded!.volume! - drilled!.volume! - HOLE / 2) < 1e-6);
   assert.ok(flat!.volume! > rounded!.volume!);
+});
+
+test("a square tube rounded inside and out gains what it loses, and is not told nothing changed", () => {
+  for (const turn of [0, 0.009]) for (const op of ["fillet", "chamfer"] as const) {
+    const body = holds(`turn ${turn}, ${op}`, [bar(legs(turn), square(0.5), [square(0.3)]), dressed(op, 0.1, long)], [6.4, 6.4]);
+    // The two ends, the floor and roof outside and in (flat, so one face over both legs), and on each leg two sides and four corners, outside and in.
+    assert.equal(body.faces.length, 2 + 4 + 12 * (turn ? 2 : 1), `turn ${turn}, ${op}`);
+  }
 });
 
 test("rounding over a slight corner leaves the step before as it was", () => {

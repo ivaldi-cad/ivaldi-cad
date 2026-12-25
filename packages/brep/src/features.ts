@@ -169,11 +169,12 @@ interface Leg {
 /** A place where two edges that are rounded or bevelled together meet at a slight corner. x runs half way between the two, y to the side and z square to both. */
 interface SlightCorner { at: Vec3; x: Pt3; y: Pt3; z: Pt3; turn: number; legs: [Leg, Leg] }
 const CLEAR = 1e-6; // CAD: inches; a gap wider than the kernel's own looseness
+const SMOOTH = 0.01; // CAD: radians; under this the modeller rounds straight on past a corner, over it and up to about 0.2 it makes nothing sound
 /** An angle and a place, as a refusal says them. */
 const degrees = (radians: number) => Number(((Math.abs(radians) * 180) / Math.PI).toPrecision(2)); // CAD: degrees in half a turn
 const place = (p: readonly number[]) => `(${p.map((v) => Math.round(v * 1e4) / 1e4 || 0).join(", ")})`; // CAD: inches to four places
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const sized = (a: Vec3, long: number): [number, number, number] => { const by = long / Math.hypot(...a); return [a[0] * by, a[1] * by, a[2] * by]; };
+const sized = (a: Vec3, long: number): Pt3 => { const by = long / Math.hypot(...a); return [a[0] * by, a[1] * by, a[2] * by]; };
 
 function circleOf(edge: Edge): { middle: Vec3; axis: Vec3 } | null {
   if (edge.geomType !== "CIRCLE") return null;
@@ -281,13 +282,16 @@ class HardCorner extends Error {
  * edge. That is moved on along each leg to fill its block again, and the skins are sewn together with the partings left out.
  */
 function dressCorners(body: Shape3D, op: "fillet" | "chamfer", size: number, runs: Chains): Shape3D {
+  const worst = runs.corners.reduce((a, b) => (b.turn > a.turn ? b : a));
+  if (worst.turn < SMOOTH) {
+    let fits = false;
+    try { fits = isValid(body[op](size, (finder) => finder.inList(runs.chain))); } catch { /* it does not fit */ }
+    if (!fits) throw new Refusal("too big for the edges themselves, slight corner or not");
+  }
   for (const past of [3.1 * size, 1.1 * size]) { // CAD: clear of the round on most edges, then only just, for a part with something close to the corner
     try { return dressAround(body, op, size, runs, past); } catch { /* the modeller could not, so another width, and then words */ }
   }
-  let fits = false;
-  try { fits = isValid(body[op](size, (finder) => finder.inList(runs.chain))); } catch { /* too big for the edges themselves, slight corner or not */ }
-  if (!fits) throw new Refusal("too big");
-  throw new HardCorner(runs.corners.reduce((a, b) => (b.turn > a.turn ? b : a)));
+  throw new HardCorner(worst);
 }
 
 /** The same, with blocks that reach this far past the corners to the side. Throws when what comes out is not one sound solid. */
@@ -721,7 +725,8 @@ function checked(prior: Shape3D | null, made: Shape3D, f: Feature, toolName = "t
   if (!(volume > 0) || !isValid(solid)) throw new Refusal(`the ${f.op} did not produce one valid solid. ${TRY[f.op]}`);
   if (!prior) return solid;
   const moved = volume - volumeIn(prior), removes = mode === "cut" || f.op === "hole" || f.op === "drill" || f.op === "shell";
-  if (removes ? !(moved < -NO_CUT_IN3) : (f.op === "fillet" || f.op === "chamfer") && !(Math.abs(moved) > NO_CUT_IN3)) {
+  // A tube rounded inside and out can lose as much as it gains, so a round that nets to nothing still counts when it made faces.
+  if (removes ? !(moved < -NO_CUT_IN3) : (f.op === "fillet" || f.op === "chamfer") && !(Math.abs(moved) > NO_CUT_IN3) && solid.faces.length === prior.faces.length) {
     throw new Refusal(`the ${f.op} ${removes ? "took nothing out of" : "changed nothing on"} the part. ${TRY[f.op]}`);
   }
   return solid;
@@ -1019,7 +1024,8 @@ function applyStep(prior: Shape3D | null, given: Feature, i: number, tool?: Shap
             return { shape: made, volume: volumeIn(made) };
           } catch (e) {
             const why = e instanceof Refusal ? e.message : `the modeller could not make this shape. ${TRY.sweep}`;
-            throw new Refusal(why + (/^corner \d/.test(why) ? "" : cornerInTheWay(path, f.from, (pair) => sweptAlone(pair, f, sound))));
+            const corner = /^corner \d/.test(why) ? "" : cornerInTheWay(path, f.from, (pair) => sweptAlone(pair, f, sound));
+            throw corner ? new Refusal(why + corner) : e;
           }
         });
         volumes.set(shape, volume);
