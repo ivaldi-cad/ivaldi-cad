@@ -1,6 +1,6 @@
 // WORKLIST D5/D6 plan 2 (docs/superpowers/specs/2026-12-13-sizes-timeline-design.md, section 5): what each step of the
 // drawn list came to, so the timeline is drawn from the build's own words, and where a step may be moved to.
-import { checkDrawn, type DrawnStep } from "./drawn.ts";
+import { checkDrawn, plateRange, platesOf, type DrawnStep } from "./drawn.ts";
 import { checkDesign, Refusal, type Design } from "./design.ts";
 import { KeptRefusal } from "./refusal.ts";
 import { resolveSizes } from "./sizes.ts";
@@ -16,10 +16,11 @@ const needs = (s: DrawnStep): string | undefined => s.kind === "flange" ? s.plat
 const isOff = (s: DrawnStep) => (s as { off?: boolean }).off === true;
 
 const resolved = (design: Design, raw: DrawnStep): DrawnStep => resolveSizes({ ...design, drawn: [raw] }).design.drawn![0]!;
-/** Every lip of the design that is on, its sizes worked out; one whose sizes cannot be has no size to count. */
-const lipsOf = (design: Design): DrawnStep[] => (design.drawn ?? []).filter((s) => s.kind === "flange" && !isOff(s)).flatMap((s) => {
+/** Every step of a kind that is on, its sizes worked out; one whose sizes cannot be has no size to count. */
+const sized = (design: Design, kind: DrawnStep["kind"]): DrawnStep[] => (design.drawn ?? []).filter((s) => s.kind === kind && !isOff(s)).flatMap((s) => {
   try { return [resolved(design, s)]; } catch (e) { if (e instanceof Refusal) return []; throw e; }
 });
+const lipsOf = (design: Design): DrawnStep[] => sized(design, "flange");
 
 /**
  * One line per step of the design's drawn list, in order. Each step builds on its own: a refusal breaks that step only, a
@@ -101,6 +102,15 @@ export function checkKept(input: unknown): Design {
   });
   checkDesign({ ...design, drawn: list.map((s, i) => (stuck(i) ? { ...s, off: true } : s)) }); // the names, the kinds and every other step
   return design;
+}
+
+/**
+ * What a save asks beside checkKept (step 2.46g), which keeps a plate past the limit because an old design may hold one: no plate
+ * is past it, or further past it, that was not so in the design the save was opened from. A plate is found there by its name.
+ */
+export function checkRange(old: Design, next: Design): void {
+  const was = platesOf(sized(old, "plate"));
+  for (const p of platesOf(sized(next, "plate"))) plateRange(`"${p.name}"`, p, was.find((o) => o.name === p.name));
 }
 
 /**
