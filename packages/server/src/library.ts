@@ -7,7 +7,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { buildDesign, checkKept, Refusal, safeName, SCHEMA, type Design } from "@gerarden-cad/core";
-import { backupJob, dataDir, designRecord, hashOf, history, jobName, oneAtATime, preflightVersionRecords, realOf, record, recording, type Backup, type Kind, type Who } from "./journal.ts";
+import { backupJob, dataDir, designRecord, hashOf, history, jobName, oneAtATime, preflightVersionRecords, readWords, realOf, record, recording, type Backup, type Kind, type Who } from "./journal.ts";
 
 const WINDOWS = process.platform === "win32";
 /** Larger than any design by far (they are thousands of bytes), and small enough to read without a wait. */
@@ -31,16 +31,6 @@ export interface Folder {
 
 const key = (p: string) => { const r = path.resolve(p); return WINDOWS ? r.toLowerCase() : r; };
 const within = (p: string, root: string) => p.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
-
-/** Why a file or a folder could not be read, or written, in words. */
-function readWords(err: unknown, doing = "read"): string {
-  const { code } = err as NodeJS.ErrnoException;
-  return code === "ENOENT" || code === "ENOTDIR" ? "it is not there"
-    : code === "EACCES" || code === "EPERM" || code === "EROFS" ? `this computer does not let you ${doing} it${doing === "read" ? "" : ", or another program holds it"}`
-    : code === "EBUSY" ? "another program has it open"
-    : code === "ENOSPC" ? "the disk is full"
-    : `it could not be ${doing === "read" ? doing : "written"} (${code ?? "no reason given"})`;
-}
 
 /** In each file kept here, so another file put in its place is known, and never written over. */
 const LIST_MARK = "library folders", CACHE_MARK = '{"ivaldi":"library cache",';

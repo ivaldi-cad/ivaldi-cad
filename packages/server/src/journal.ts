@@ -98,7 +98,43 @@ export function backupDir(dir: string, platform: string = process.platform): str
  */
 export function backupJob(job: string, dir = dataDir(), backup = backupDir(dir)): Backup {
   if (!backup) return { ok: true, message: NO_BACKUP };
-  return backupHeld(new Map(journalFiles(job, dir).files.map((file) => [file, backup])));
+  let files: string[];
+  try { ({ files } = journalFiles(job, dir)); } catch (err) { return { ok: false, message: (err as Error).message }; } // the entry is in by now, so this is no failed save
+  return backupHeld(new Map(files.map((file) => [file, backup])));
+}
+
+/** Why a file or a folder could not be read, or written, in words. */
+export function readWords(err: unknown, doing = "read"): string {
+  const { code } = err as NodeJS.ErrnoException;
+  return code === "ENOENT" || code === "ENOTDIR" ? "it is not there"
+    : code === "EACCES" || code === "EPERM" || code === "EROFS" ? `this computer does not let you ${doing} it${doing === "read" ? "" : ", or another program holds it"}`
+    : code === "EBUSY" ? "another program has it open"
+    : code === "ENOSPC" ? "the disk is full"
+    : `it could not be ${doing === "read" ? doing : "written"} (${code ?? "no reason given"})`;
+}
+
+/** Windows gives no file that a sync program or a virus scanner has open: it is asked for again for a second or three. */
+function patient<T>(fn: () => T): T {
+  for (let n = 0; ; n++) {
+    try { return fn(); } catch (e) {
+      if (n >= 200 || !["EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e; // CAD: 200 tries, about 1 s, or 3 where Windows naps longer
+    }
+    nap();
+  }
+}
+/** Reads or takes away a file: undefined when it is not there. Never for writing, where that is a failure. */
+function ifThere<T>(fn: () => T): T | undefined {
+  try { return patient(fn); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw e; }
+}
+/** The same words for a record that cannot be read or added to, with the system's own after them. Not a Refusal: what was asked for is right. */
+function inWords(at: string, doing: "read" | "write to", err: unknown): unknown {
+  const { code, message } = err as NodeJS.ErrnoException;
+  if (!code) return err;
+  return Object.assign(new Error(`"${at}" could not be ${doing === "read" ? "read" : "written, so nothing was added"}: ${readWords(err, doing)}. Try again in a moment. (${message})`, { cause: err }), { code });
+}
+/** The text of a record, or undefined when it is not there. */
+function textOf(file: string): string | undefined {
+  try { return ifThere(() => fs.readFileSync(file, "utf8")); } catch (e) { throw inWords(file, "read", e); }
 }
 
 const NO_BACKUP = "No backup folder for this data folder (IVALDI_BACKUP is off, or IVALDI_DATA points elsewhere), so nothing was copied.";
@@ -116,9 +152,9 @@ function backupFile(file: string, backup: string): Backup {
   let tmp: string | undefined;
   try {
     if (!fs.existsSync(file)) return { ok: true, message: "Nothing recorded yet." };
-    const local = fs.readFileSync(file);
+    const local = patient(() => fs.readFileSync(file));
     if (fs.existsSync(copy)) {
-      const there = fs.readFileSync(copy);
+      const there = patient(() => fs.readFileSync(copy));
       if (there.length > local.length && there.subarray(0, local.length).equals(local) && othersHold(file, local, me)) {
         return { ok: true, message: `The backup at ${copy} already holds all of this PC's copy, and more. It stays as it is.` };
       }
@@ -133,16 +169,17 @@ function backupFile(file: string, backup: string): Backup {
     fs.mkdirSync(backup, { recursive: true });
     tmp = path.join(backup, `${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`);
     fs.writeFileSync(tmp, local, { flag: "wx" });
-    fs.renameSync(tmp, copy);
+    const made = tmp;
+    patient(() => fs.renameSync(made, copy));
     tmp = undefined;
-    if (!fs.readFileSync(copy).equals(local)) {
+    if (!patient(() => fs.readFileSync(copy)).equals(local)) {
       return { ok: false, message: `The backup of ${name} was written to ${copy}, but reading it back does not give the same bytes. Tell Dave.` };
     }
     return { ok: true, message: `Backed up to ${copy} and read back: it matches.` };
   } catch (err) {
-    return { ok: false, message: `Could not reach the backup folder ${backup} (${(err as Error).message}).` };
+    return { ok: false, message: `Could not reach the backup folder ${backup} to copy ${name}: ${readWords(err, "write to")} (${(err as Error).message}).` };
   } finally {
-    if (tmp) fs.rmSync(tmp, { force: true });
+    if (tmp) try { fs.rmSync(tmp, { force: true }); } catch { /* held: a spare file, never read, and no reason to say the entry is not kept */ }
   }
 }
 
@@ -221,7 +258,7 @@ function writer(dir: string): string {
 
 /** The number, made once: of two first starts at the same moment one makes it and the other reads it. */
 function writerId(file: string): string | undefined {
-  const read = () => { try { return /^[0-9a-f-]{36}$/.exec(fs.readFileSync(file, "utf8").trim())?.[0]; } catch { return undefined; } }; // CAD: the letters in a UUID
+  const read = () => /^[0-9a-f-]{36}$/.exec(ifThere(() => fs.readFileSync(file, "utf8"))?.trim() ?? "")?.[0]; // CAD: the letters in a UUID
   const make = () => fs.writeFileSync(file, crypto.randomUUID() + "\n", { flag: "wx" });
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -232,8 +269,8 @@ function writerId(file: string): string | undefined {
     }
     fs.rmSync(file); // damaged: a new number is a new writer, which loses nothing
     make();
-  } catch { /* It cannot be kept: this program is then a writer of its own, which loses nothing. */ }
-  return read();
+    return read();
+  } catch { return undefined; } // It cannot be read or kept: this program is then a writer of its own, which loses nothing.
 }
 
 // The last line this writer wrote for a job, and in which of its files, kept beside its number. A file that no longer holds
@@ -242,14 +279,14 @@ const noteFile = (me: string, job: string) => path.join(path.dirname(known!.file
 function noteOf(me: string, job: string): string | undefined {
   const file = noteFile(me, job);
   if (known!.notes) return known!.notes.get(file);
-  try { return fs.readFileSync(file, "utf8"); } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? undefined : ""; }
+  try { return ifThere(() => fs.readFileSync(file, "utf8")); } catch { return ""; }
 }
 function setNote(me: string, job: string, note: string | undefined): void {
   const file = noteFile(me, job);
   if (known!.notes) { if (note === undefined) known!.notes.delete(file); else known!.notes.set(file, note); return; }
   if (note === undefined) { fs.rmSync(file, { force: true }); return; }
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, note);
+  patient(() => fs.writeFileSync(file, note));
 }
 
 function markedName(job: string, mark: string, end: string): string {
@@ -297,8 +334,9 @@ function ownersOf(name: string, file: string): Map<string, number> | undefined {
   const was = owners.get(name);
   if (was && was.stat.size === stat.size && was.stat.mtimeMs === stat.mtimeMs &&
       was.stat.ctimeMs === stat.ctimeMs && was.stat.ino === stat.ino) return was.jobs;
-  const jobs = new Map<string, number>();
-  for (const { l } of linesOf(fs.readFileSync(file, "utf8"))) {
+  const jobs = new Map<string, number>(), text = textOf(file);
+  if (text === undefined) { owners.delete(name); return undefined; } // gone since
+  for (const { l } of linesOf(text)) {
     try {
       const e = JSON.parse(l), job = e?.job;
       if (typeof job === "string") jobs.set(job.toLowerCase(), placeOf(e, jobs.get(job.toLowerCase()) ?? 0));
@@ -330,7 +368,7 @@ function journalFiles(job: string, dir: string, reading = false): { own: string;
   const me = writer(dir), note = noteOf(me, job), mine = (n: number) => matches.find((f) => turnOf(f, me) === n);
   const [, noted, hash] = /^(\d+) ([0-9a-f]{64})$/.exec(note ?? "") ?? []; // CAD: the letters in a sha256
   let turn = Number(noted ?? Math.max(1, ...matches.map((f) => turnOf(f, me))));
-  if (note !== undefined && !(mine(turn) && linesOf(fs.readFileSync(mine(turn)!, "utf8")).findLast(({ l }) => sha256(l) === hash))) turn++;
+  if (note !== undefined && !(mine(turn) && linesOf(textOf(mine(turn)!) ?? "").findLast(({ l }) => sha256(l) === hash))) turn++;
   const end = `~${me}${turn > 1 ? `.${turn}` : ""}.jsonl`, own = mine(turn) ?? path.join(folder, newName(job, names, end));
   // The name of a cut file says whose it is, also of a copy the sync made, so it is read and reported.
   const start = fold(path.basename(own).slice(0, -end.length));
@@ -438,7 +476,7 @@ let inside: { job: string; place: string; mine: () => boolean } | undefined;
  */
 export function oneAtATime<T>(job: string, fn: (mine: () => boolean) => T, dir = dataDir()): T {
   const folder = path.join(dir, "journal");
-  fs.mkdirSync(folder, { recursive: true });
+  try { fs.mkdirSync(folder, { recursive: true }); } catch (e) { throw inWords(folder, "write to", e); }
   // One lock for the job, whoever writes and however it is spelled.
   const lock = lockJournal(path.join(folder, sha256(job.toLowerCase())), job);
   const outer = inside;
@@ -448,6 +486,9 @@ export function oneAtATime<T>(job: string, fn: (mine: () => boolean) => T, dir =
   } finally { inside = outer; lock.unlock(); }
 }
 
+/** Locks of this program that another program held as they were let go. Nobody waits for them. */
+const left = new Set<string>();
+
 /**
  * Whether a lock was left behind. It says the computer, the process number and a mark of its own. shortcut: Windows uses
  * process numbers again, so a lock is taken over after 2 minutes even when its number is in use; upgrade if a save ever
@@ -455,6 +496,7 @@ export function oneAtATime<T>(job: string, fn: (mine: () => boolean) => T, dir =
  * seen here with no change, in ms. That is what counts for a lock with a time still to come, from another clock.
  */
 function leftBehind(lock: string, text: string, stood: number): boolean {
+  if (left.has(text)) return true;
   let age: number;
   try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { return false; } // gone already
   const [host, pid] = text.split("\n");
@@ -471,17 +513,7 @@ function leftBehind(lock: string, text: string, stood: number): boolean {
 function lockJournal(file: string, job: string): { mine: () => boolean; unlock: () => void } {
   const lock = `${file}.lock`, text = `${os.hostname()}\n${process.pid}\n${crypto.randomUUID()}`;
   // Only a lock that is not there reads as none: one Windows will not open for a moment is asked again, or its owner would leave it behind.
-  const patient = <T>(fn: () => T): T | undefined => {
-    for (let n = 0; ; n++) {
-      try { return fn(); } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-        if (n >= 200) throw e; // CAD: 200 tries, about 1 s
-      }
-      nap();
-    }
-  };
-  const read = (f: string) => patient(() => fs.readFileSync(f, "utf8"));
-  const remove = (f: string) => patient(() => fs.unlinkSync(f));
+  const read = textOf, remove = (f: string) => ifThere(() => fs.unlinkSync(f));
   const mine = () => read(lock) === text;
   const t0 = performance.now(); // never set back, as the computer's clock can be
   let seen = "", since = t0;
@@ -492,12 +524,13 @@ function lockJournal(file: string, job: string): { mine: () => boolean; unlock: 
       const fd = fs.openSync(lock, "wx");
       try { fs.writeSync(fd, text); } catch (e) { fs.closeSync(fd); remove(lock); throw e; }
       fs.closeSync(fd);
-      return { mine, unlock: () => { if (mine()) remove(lock); } };
+      // Held as it is let go: what was done under it is done, so that is no failure.
+      return { mine, unlock: () => { try { if (mine()) remove(lock); } catch { left.add(text); } } };
     } catch (err) {
       // Windows says "not permitted" for a moment while the last one's lock is going; a folder that takes no files says it on and on.
       const { code } = err as NodeJS.ErrnoException;
       denied = code === "EPERM" ? denied ?? Date.now() : undefined;
-      if (code !== "EEXIST" && !(denied !== undefined && Date.now() - denied < 1000)) throw err; // CAD: 1 s of "not permitted" is a real no
+      if (code !== "EEXIST" && !(denied !== undefined && Date.now() - denied < 1000)) throw inWords(path.dirname(lock), "write to", err); // CAD: 1 s of "not permitted" is a real no
     }
     const was = read(lock);
     if (seen !== `${was} ${stamp()}`) { seen = `${was} ${stamp()}`; since = performance.now(); }
@@ -555,7 +588,7 @@ export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: s
   const older = files[0] === file && fs.existsSync(file) ? lockJournal(file, e.job) : undefined;
   let entry: Entry;
   try {
-    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "", at = new Date();
+    const before = textOf(file) ?? "", at = new Date();
     const last = (list: string[]) => Math.max(0, ...list.map((f) => owners.get(path.basename(f))?.jobs.get(inside!.job) ?? 0));
     const others = last(files.filter((f) => f !== file)), after = others >= Math.max(at.getTime(), last([file])) ? new Date(others + 1).toISOString() : undefined;
     const made = recordLine(e, at.toISOString(), sha256(linesOf(before).at(-1)?.l ?? ""), after);
@@ -570,9 +603,9 @@ export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: s
     // Close a cut line first so the new entry stands on its own.
     const guard = before && !before.endsWith("\n") ? "\n" : "";
     owners.delete(path.basename(file));
-    try { fs.appendFileSync(file, guard + made.line + "\n", { encoding: "utf8", flag: "a" }); } catch (err) {
+    try { patient(() => fs.appendFileSync(file, guard + made.line + "\n", { encoding: "utf8", flag: "a" })); } catch (err) {
       try { setNote(me, e.job, was); } catch { /* one more file, as above */ }
-      throw err;
+      throw inWords(file, "write to", err);
     }
   } finally { older?.unlock(); }
   if (held) {
@@ -628,7 +661,7 @@ export function verify(job: string, dir = dataDir()): Chain {
 }
 
 function checkFile(job: string, file: string) {
-  const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  const text = textOf(file) ?? "";
   const chain = chainOf(job, text);
   if (!chain.ok) chain.message += " File: " + path.basename(file);
   return { text, chain };

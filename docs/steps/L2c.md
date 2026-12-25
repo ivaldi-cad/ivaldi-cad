@@ -1,0 +1,23 @@
+# L2c Two computers share the job records on Windows
+
+- **State:** done
+- **Parent:** L2
+- **Added:** 2026-12-25
+- **Finished:** 2026-12-25
+- **When done:** On Windows no job record entry is lost, nothing says it is saved when it is not or the other way round, and an entry that cannot be saved says so in plain words and can be tried again.
+- **Proof:** `journal-windows.test.ts`, 19 tests, run on Windows 11 with a real second program that holds the files. 13 of them fail on the program before this step. On Linux the same 19 run, and there the test gives the answers Windows gives, as no program can hold a file there.
+- **Size:** small
+- **Waits for:** L2a
+- **Lane:** Engine
+- **Files:** `packages/server/src/journal.ts`, `packages/server/src/library.ts`, `packages/server/test/journal-windows.test.ts`
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** Found in L2a, which was proven on Linux only. The shop's computers run Windows, where a file another program has open cannot be read, added to, renamed over or taken away.
+- **Jobs:**
+  - [x] The journal and library tests from before, one file at a time on Windows: every one passes, 194 tests in 14 files.
+  - [x] Cured: an entry that was in the record was said to have failed, and pressing Save again would have put it in twice. It happened when a virus scanner had the record open just before the backup, the lock as it was let go, or the new backup copy before it had its name. The entry now counts as kept, and only the backup is said to have missed.
+  - [x] Cured: a record, a backup copy or this computer's own notes that another program has open for a moment stopped the save, or started one more file. They are now asked for again for up to about three seconds.
+  - [x] Cured: a file that stays held, a record marked read only and a folder this computer may not write in gave the system's own words only. Now it says which file, why, that nothing was added and to try again. The system's words stand after that.
+  - [x] Cured: this computer's number, held by another program as Ivaldi started, was taken for a damaged one, taken away and made new. It now stays as it is.
+  - [x] Right already, each with a test: two programs that add 50 entries each to one job while a third keeps reading every file, for one person and for two; names that differ only in capitals; job names that end in a dot or a space, or are CON, NUL and the like; folders of more than 260 letters; an older copy put back with its old time.
+  - [x] Not proven: a real sync program or virus scanner, a network drive, and two real computers. A lock that stays held after a save is let go is passed over by the same program at once. Another program waits for it for up to two minutes, and says to try again.
