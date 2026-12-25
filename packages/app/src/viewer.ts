@@ -891,16 +891,21 @@ export class Viewer {
     const p = m.worldToLocal(hit.point.clone());
     // toNonIndexed keeps the triangles in order: the hit's triangle is the mesh's triangle of the same number.
     const { box } = flatFace(src, hit.faceIndex);
-    const left = this.left(m, box as Box, [n.x, n.y, n.z]);
-    return { id: m.userData.id as string, point: [p.x, p.y, p.z], normal: [n.x, n.y, n.z], box, ...(left && this.renderer.clippingPlanes.length ? { seen: left.box } : {}) };
+    const left = this.renderer.clippingPlanes.length ? this.left(m, box as Box, [n.x, n.y, n.z]) : null;
+    return { id: m.userData.id as string, point: [p.x, p.y, p.z], normal: [n.x, n.y, n.z], box, ...(left ? { seen: left.box } : {}) };
   }
 
-  /** Every flat face of a shown part that is square to the room, as faceAt gives one, for picking it by keys (step S3). */
+  /** Every flat face of a shown part that is square to the room, as faceAt gives one, for picking it by keys (step S3). Kept until what is shown changes: a turn of the view asks at every drawing. */
   facesOf(id: string): FaceHit[] {
     const m = this.meshes.get(id);
     if (!m?.visible || this.glass(m)) return [];
-    return flatFaces(m.userData.mesh as Mesh).flatMap(({ normal, box }) => { const left = this.left(m, box as Box, normal as unknown as Vec3); return left ? [{ id, normal: [...normal] as Vec3, box: box as Box, point: left.point, ...(this.renderer.clippingPlanes.length ? { seen: left.box } : {}) }] : []; });
+    if (this.faces.id === id && this.faces.stamp === this.shownStamp) return this.faces.all;
+    this.el.dataset.faces = String(Number(this.el.dataset.faces ?? 0) + 1); // for the tests: how often they were worked out
+    const all = flatFaces(m.userData.mesh as Mesh).flatMap(({ normal, box }) => { const left = this.left(m, box as Box, normal as unknown as Vec3); return left ? [{ id, normal: [...normal] as Vec3, box: box as Box, point: left.point, ...(this.renderer.clippingPlanes.length ? { seen: left.box } : {}) }] : []; });
+    this.faces = { id, stamp: this.shownStamp, all };
+    return all;
   }
+  private faces: { id: string; stamp: number; all: FaceHit[] } = { id: "", stamp: 0, all: [] };
 
   /** Whether a part can be seen, or that place of it: not hidden, not glass and not sliced away. One that is not in the view at all, as while it is built anew, is not called hidden. */
   sees(id: string, place?: Vec3): boolean {
@@ -915,12 +920,15 @@ export class Viewer {
   private left(m: THREE.Mesh, face: Box, n: Vec3): { box: Box; point: Vec3 } | null {
     const pos = m.geometry.getAttribute("position"), planes = this.renderer.clippingPlanes, normal = new THREE.Vector3(...n), near = 1e-4; // CAD: inches; the drawn copy of a mesh is rounded
     const mid = (b: THREE.Box3) => b.getCenter(new THREE.Vector3()), whole = new THREE.Box3(new THREE.Vector3(face[0], face[2], face[4]), new THREE.Vector3(face[1], face[3], face[5])).expandByScalar(near); // CAD: a box is x0 x1 y0 y1 z0 z1
-    const pieces: THREE.Vector3[][] = [];
+    const pieces: THREE.Vector3[][] = [], xyz = pos.array, lo = whole.min.toArray(), hi = whole.max.toArray();
+    // Told by the bare numbers first: most triangles of a part with many holes are not on this face.
+    const onIt = (from: number) => { for (let k = 0; k < 9; k++) if (xyz[from + k]! < lo[k % 3]! || xyz[from + k]! > hi[k % 3]!) return false; return true; }; // CAD: three corners of three numbers to a triangle
     let level: number | undefined;
     for (let t = 0; t < pos.count; t += 3) { // CAD: three corners to a triangle
+      if (!onIt(3 * t)) continue; // CAD: three numbers to a corner
       let ring = [0, 1, 2].map((i) => new THREE.Vector3().fromBufferAttribute(pos, t + i));
       const out = new THREE.Triangle(ring[0]!, ring[1]!, ring[2]!).getNormal(new THREE.Vector3());
-      if (Math.abs(out.dot(normal)) < 1 - near || !ring.every((p) => whole.containsPoint(p))) continue;
+      if (Math.abs(out.dot(normal)) < 1 - near) continue;
       level ??= ring[0]!.dot(normal);
       if (Math.abs(ring[0]!.dot(normal) - level) > near) continue;
       for (const pl of planes) {
