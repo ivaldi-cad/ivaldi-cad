@@ -6,8 +6,18 @@
 
 import { storedName } from "@gerarden-cad/core";
 
-/** What cannot show a modelled solid yet, in words (step 2.8d). The screen says the same before a run (app shop.tsx). */
-export const NOT_SHOWN = "the views of the whole piece, the saw list, the cover picture or the customer's approval set";
+/**
+ * What may leave out a modelled solid or a bought part: the one list (step 2.8f). A run names each one from it with why, and the
+ * screen says rule before a run (app shop.tsx has the same words).
+ */
+export const NO_SOLID = {
+  laser: "the laser files",
+  saw: "the saw list",
+  /** A bought part whose file cannot be read has no shape to show. */
+  shape: "the STEP, GLB, STL, drawings and pictures",
+  bent: "the STEP, GLB, STL, drawings and pictures, as a bent plate stops those,",
+  rule: "The laser cuts a solid only when it is flat, of one thickness, square cut and from a sheet we have. The saw list has one only when it is a square cornered block with cuts in it or is turned all the way round. The run names any other and says why.",
+} as const;
 
 /** Internal tool exit for a finalized run whose output record could not be confirmed. */
 export const SHOP_RECORDING_FAILED = 3; // CAD: process exit status
