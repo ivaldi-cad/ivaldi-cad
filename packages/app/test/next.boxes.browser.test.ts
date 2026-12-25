@@ -269,14 +269,14 @@ test("a part that is hidden is not offered and catches no click, one that stands
 });
 
 test("a Combine that leaves nothing, or whose solid is gone, says so, cannot be kept, and the solids stay as they were", async (t) => {
-  const p = await opened(t, "Leaves nothing", [...BLOCK, ...stand("Far", 12), ...stand("Third", 24), { kind: "combine", name: "Combine 1", into: "Third", tool: "Gone", op: "cut" }]);
+  const p = await opened(t, "Leaves nothing", [...BLOCK, ...stand("Far", 12), ...stand("Third", 24), rect("Fourth outline", "top", [28, 1, 0], [0, 0], 2, 2), { kind: "extrude", name: "Fourth", sketch: "Fourth outline", distance: 4, way: "toward", off: true }, { kind: "combine", name: "Combine 1", into: "Third", tool: "Fourth", op: "cut" }]);
   await use(p, "combine"); await choose(p, "Kept", "Block"); await choose(p, "Used up", "Far"); await press(p, "Intersect");
   await p.locator(".nx .word.bad").waitFor(); assert.match((await word(p))!, /nothing|share|touch|leaves/i);
   assert.ok(!await kept(p)); assert.equal(await p.locator(".view").getAttribute("data-shown"), "3", "all three are still there");
   await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" });
   await step(p, "Combine 1").dblclick();
   await p.locator(".nx .word.bad").waitFor();
-  assert.match((await p.locator(".floats").getByLabel("Used up").locator("option:checked").textContent())!, /Gone.*unavailable/);
+  assert.match((await p.locator(".floats").getByLabel("Used up").locator("option:checked").textContent())!, /Fourth.*unavailable/);
   assert.ok(!await kept(p));
   await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" });
   assert.ok(!await unsaved(p));
