@@ -196,7 +196,8 @@ test("a point of a path that is not two numbers is refused by name, not trimmed 
   for (const [point, read] of [[[5], "(5)"], [[], "()"], [["5", "0"], '("5", "0")'], [[5, null], "(5, nothing)"], [[5, NaN], "(5, NaN)"], [[Infinity, 0], "(Infinity, 0)"], [7, "(7)"], ["far", '("far")']] as const) refused([{ line: point }], [0, 0], `ends at ${read}`, rule);
   refused([{ arc: { to: [4, 0] } }], [0, 0], "passes through (nothing)", rule);
   for (const piece of [{ line: [5, 0], arc: { via: [2, 1], to: [4, 0] } }, { spline: [[2, 1], [4, 0]] }, { line: null }, null, 5]) refused([{ line: [5, 0] }, piece], [0, 0], "piece 2 of the path is not one line or one arc");
-  for (const path of [[], undefined, {}]) refused(path, [0, 0], "the path is empty");
+  refused([], [0, 0], "the path is empty. Give it at least one line or arc.");
+  for (const [path, read] of [[undefined, "(nothing)"], [{}, "({})"], ["x", '("x")']] as const) refused(path, [0, 0], `the path is ${read}. Give a list of lines and arcs.`);
 });
 
 const over = (x: number, z: number): PlaneSpec => ({ origin: [x, 0, z], x: [1, 0, 0], normal: [0, 0, 1] });

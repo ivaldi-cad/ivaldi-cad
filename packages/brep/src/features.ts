@@ -196,7 +196,6 @@ function dressEdges(body: Shape3D, op: "fillet" | "chamfer", size: number, selec
 function drillRow(body: Shape3D, f: Extract<Feature, { op: "drill" }>): Shape3D {
   checkDrillRow("Hole row", f.copies, f.circles.length, f.depth, f.plane.normal);
   const { x, y, d } = f.circles[0]!;
-  if (!Number.isFinite(d) || d <= 0) throw new Error("A hole row needs a finite diameter above 0.");
   const { sides } = boxGeometry(body, "A hole row requires a rectangular box solid.");
   const { n, step } = f.copies!.row;
   if (Math.hypot(...step) <= d + distanceTolerance) throw new Error("Holes in a row must not touch or overlap.");

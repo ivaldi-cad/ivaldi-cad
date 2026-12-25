@@ -2,6 +2,7 @@
 // the place and what was read, and say what to give. Before, many of these built a wrong shape without a word.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { initKernel, replay, replayStep, runFeatures, type Feature, type PlaneSpec } from "../src/index.ts";
 
 before(() => initKernel());
@@ -144,7 +145,7 @@ test("a step this program does not know, and words it does not read, are refused
   // A missing mode was read as "keep only the overlap".
   const { mode: _, ...noMode } = box as unknown as Record<string, unknown>;
   assert.match(refused(on(box, noMode as unknown as Feature), "no mode"), /the mode is \(nothing\)/);
-  assert.match(refused(changed("row", "copies.row.n", 2.5), "n 2.5"), /the row's n is \(2\.5\)\. Give how many copies: a whole number, 1 or more\./);
+  assert.match(refused(changed("row", "copies.row.n", 2.5), "n 2.5"), /the row's n is \(2\.5\)\. Give how many copies: a whole number, 1 to 100\./);
   assert.match(refused(changed("filletTop", "edges", { plane: "XY", at: 2, dir: "Z" }), "two ways"), /edges has "plane", "at" and "dir"/);
   assert.match(refused(changed("shell", "open", { plane: "XY", at: 2, side: "max" }), "two ways"), /the opening has "plane", "at" and "side"/);
   assert.match(refused(changed("extrude", "region.outer", { rect: [0, 0, 4, 4], circle: circle.circle }), "two shapes"), /the outline has "rect" and "circle"\. Give it one of /);
@@ -181,4 +182,100 @@ test("what may be left out still may", () => {
     if (bad.status !== "ok") assert.match(bad.message!, /separate pieces/);
   }
   assert.equal(replay(changed("extrude", "region.holes", [])).steps[0]!.status, "ok");
+});
+
+// Step 2.46e: a size or a count that cannot be meant. [the step, where, the values no part can have, the words for that place]
+const NEVER: [string, string, number[], RegExp][] = [
+  ["disc", "region.outer.circle.r", [0, -1, 1e-9], /the outline's circle r/], ["extrude", "region.holes.0.circle.r", [0, -0.5], /hole 1's circle r/],
+  ["slot", "region.outer.slot.w", [0, -3], /slot w/], ["slot", "region.outer.slot.h", [0, -2], /slot h/], ["slot", "region.outer.slot.r", [-0.5], /slot r/],
+  ["row", "copies.row.n", [0, -1, 101, 1e9], /the row's n .* 1 to 100/], ["turned", "copies.circle.n", [0, 101], /the circle of copies's n .* 1 to 100/],
+  ["turned", "copies.circle.angle", [0, 361, -720], /the circle of copies's angle/], ["revolve", "angle", [0, 361, 450, -361], /the angle/],
+  ["hole", "d", [0, -1], /the hole's d/], ["hole", "depth", [0, -1], /the depth/], ["hole", "bore.d", [0, -2], /the counterbore's d/], ["hole", "bore.depth", [0, -0.5], /the counterbore's depth/],
+  ["sink", "sink.d", [0, -2], /the countersink's d/], ["sink", "sink.angle", [0, -90, 180, 200, 450], /the countersink's angle/],
+  ["drill", "circles.0.d", [0, -0.5], /circle c1's d/], ["drill", "depth", [0, -1], /the depth/],
+];
+for (const [step, where, values, place] of NEVER) {
+  test(`${step}: ${where} of ${values.join(", ")} is refused by name, with what was read`, () => {
+    for (const v of values) {
+      const message = refused(changed(step, where, v), `${where} ${v}`);
+      assert.match(message, place);
+      assert.ok(message.includes(`(${v}). Give `), message);
+    }
+  });
+}
+
+test("a rectangle with no width or height, and a direction or a step of no length, are refused by name", () => {
+  for (const flat of [[0, 0, 0, 4], [0, 4, 4, 4]]) assert.match(refused(changed("extrude", "region.outer.rect", flat), "flat"), /the outline's rectangle is \(.*\)\. Give four numbers.* must not be 0/);
+  for (const [step, where, place] of [["extrude", "plane.x", /the plane's x direction is/], ["extrude", "plane.normal", /the plane's normal is/], ["row", "copies.row.step", /the row's step is/],
+    ["turned", "copies.circle.axis", /the circle of copies's axis is/], ["mirrored", "mirror.normal", /the mirror's normal is/], ["revolve", "axis.dir", /the axis's direction is/]] as const) {
+    const message = refused(changed(step, where, where === "axis.dir" ? [0, 0] : [0, 0, 0]), where);
+    assert.match(message, place);
+    assert.match(message, /\(0, 0(, 0)?\)\. Give (two|three) numbers.* They must not all be 0/);
+  }
+});
+
+test("a fillet, a chamfer and a wall of 0 or less are still refused where they are built", () => {
+  for (const [step, where] of [["fillet", "r"], ["filletGroup", "r"], ["chamfer", "d"], ["shell", "thickness"], ["shellBox", "thickness"]] as const) {
+    for (const v of [0, -0.25]) assert.match(refused(changed(step, where, v), `${where} ${v}`), /above 0|positive size|must exceed/);
+  }
+});
+
+test("the odd sizes that do mean something still build", () => {
+  const volume = (list: Feature[]) => { const last = replay(list).steps.at(-1)!; assert.equal(last.status, "ok", last.message); return last.volume!; };
+  const near = (got: number, want: number) => assert.ok(Math.abs(got - want) < 1e-6, `${got}, should be ${want}`);
+  near(volume(changed("polygon", "depth", -2)), 12); // the other way
+  near(volume(changed("extrude", "region", { outer: { rect: [4, 4, 0, 0] } })), 32); // the corners in the other order
+  near(volume(changed("slot", "region.outer.slot.r", 0)), 12); // square corners
+  for (const angle of [360, -360]) near(volume(changed("revolve", "angle", angle)), 9 * Math.PI);
+  near(volume(changed("revolve", "angle", -90)), 9 * Math.PI / 4);
+  near(volume(changed("row", "copies.row.n", 1)), 1);
+});
+
+test("a size of nothing is answered at once, where it held the modeller for ever", () => {
+  // In a program of its own, stopped after 30 s: while the modeller hangs, no clock in this one runs.
+  for (const list of [changed("extrude", "depth", 0), changed("extrude", "depth", 1e-300), changed("hole", "d", 1e-12), changed("drill", "circles.0.d", 1e-300)]) {
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", `import { initKernel, replay } from "../src/index.ts";
+      await initKernel(); console.log(replay(${JSON.stringify(list)}).steps.at(-1).message);`], { cwd: import.meta.dirname, encoding: "utf8", timeout: 30_000 });
+    assert.equal(r.signal, null, `${JSON.stringify(list.at(-1))} was still going after 30 s`);
+    assert.match(r.stdout, /^Step \d \(\w+\): .* is \(.*\)\. Give .*0\.0000001 or less counts as 0\./, r.stderr);
+  }
+});
+
+// The seven faults found in the review of pull request 222.
+test("a piece of a path with a line and an empty arc, or the other way round, is refused", () => {
+  const arc = { via: [7, 1], to: [8, 3] };
+  for (const empty of [null, false, 0, ""]) {
+    for (const piece of [{ line: [5, 0], arc: empty }, { line: empty, arc }]) assert.match(refused(changed("sweep", "path.0", piece), JSON.stringify(piece)), /piece 1 of the path is not one line or one arc: .*(null|false|0|"")/);
+  }
+});
+
+test("a drill circle needs an id", () => {
+  for (const id of [undefined, null, 5, "", ["c1"]]) assert.match(refused(changed("drill", "circles.1.id", id), `id ${id}`), /circle 2's id is \(.*\)\. Give it a name/);
+});
+
+test("a field that is there with nothing in it is refused by name, not taken for a real one", () => {
+  const inside = (list: Feature[], where: string) => where.split(".").reduce((o, k) => (o as Record<string, never>)[k]!, list.at(-1) as unknown) as object;
+  const there = (name: string, where: string, key: string) => changed(name, where, { ...inside(STEPS[name]!, where), [key]: undefined });
+  for (const [name, where, key] of [["disc", "region.outer", "rect"], ["polygon", "region.outer", "circle"], ["turned", "copies", "row"], ["row", "copies", "circle"], ["fillet", "edges", "straightAxis"],
+    ["filletTop", "edges", "dir"], ["shell", "open", "axis"], ["sweep", "path.0", "arc"], ["sweep", "path.1", "line"]] as const) {
+    assert.match(refused(there(name, where, key), `${where} ${key}`), new RegExp(`'s ${key} is \\(nothing\\)\\. Give it a value, or take the field out\\.`));
+  }
+});
+
+test("a drilled hole's copies are a row and nothing else, and the words say so", () => {
+  const circle = { n: 2, origin: [0, 0, 0], axis: [0, 0, 1] };
+  assert.match(refused(changed("drillRow", "copies", { circle }), "circle"), /copies has no "circle"; it takes row\./);
+  for (const copies of [{}, "x"]) assert.match(refused(changed("drillRow", "copies", copies), "copies"), /copies (has|is) .*\. Give a row\.$/);
+  assert.match(refused(changed("row", "copies", {}), "copies"), /copies has nothing\. Give a row or a circle\.$/);
+});
+
+test("a path that is no list, and an arc that is no arc, are said as they were read", () => {
+  for (const [path, read] of [["x", '"x"'], [null, "nothing"], [5, "5"]] as const) assert.ok(refused(changed("sweep", "path", path), "path").endsWith(`the path is (${read}). Give a list of lines and arcs.`));
+  for (const [arc, read] of [["hello", '"hello"'], [[7, 1], "7, 1"], [123, "123"]] as const) assert.ok(refused(changed("sweep", "path.1.arc", arc), "arc").endsWith(`piece 2 of the path's arc is (${read}). Give it with "via" and "to".`));
+});
+
+test("an empty place in a list is refused, not stepped over", () => {
+  assert.match(refused(changed("polygon", "region.outer.polygon", [[0, 0], , [0, 3]]), "polygon"), /corner 2 is \(nothing\)/);
+  assert.match(refused(changed("extrude", "region.holes", new Array(2)), "holes"), /hole 1 is \(nothing\)/);
+  assert.match(refused(changed("extrude", "plane.origin", [0, , 0]), "origin"), /the plane's origin is \(0, nothing, 0\)/);
 });

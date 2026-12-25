@@ -11,7 +11,6 @@ type Section = { area: number; box: Measure["box"] } | null;
 /** `measure` is the part as built to the marker (null when no step built); `section` is there only when one was asked for. */
 export interface TimelineAnswer { part?: string; features: Feature[]; steps: StepOut[]; measure: Measure | null; section?: Section }
 
-const OPS = new Set(["extrude", "revolve", "hole", "loft", "sweep", "fillet", "chamfer", "shell"]);
 /** Most steps one list may have: a part is a handful, so a list this long is a mistake or an attack. */
 export const MOST_STEPS = 200;
 
@@ -41,10 +40,7 @@ export function stepWords(f: Feature): string {
 function checkList(list: unknown, checkFeature: (step: unknown, i: number) => void): Feature[] {
   if (!Array.isArray(list)) throw new Refusal("Give a list of steps to build.");
   if (list.length > MOST_STEPS) throw new Refusal(`That list has ${list.length} steps; the most this builds is ${MOST_STEPS}.`);
-  list.forEach((f, i) => {
-    if (!f || typeof f !== "object" || !OPS.has((f as { op?: unknown }).op as string)) throw new Refusal(`Step ${i + 1} is not a step this program knows.`);
-    checkFeature(f, i);
-  });
+  list.forEach(checkFeature);
   return list as Feature[];
 }
 
