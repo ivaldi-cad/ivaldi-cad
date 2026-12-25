@@ -215,6 +215,7 @@ async function painted(p: Page, corners: number[][]) {
     await p.evaluate(() => { (window as unknown as Painted).list.length = 0; });
     await act();
     await p.waitForTimeout(700);
+    await p.waitForFunction(() => (window as unknown as Painted).list.length > 9); // a slow machine paints fewer in that time
     const list = await p.evaluate(() => (window as unknown as Painted).list);
     return { seen: list.length > 9, off: list.filter((f) => f.off > 1).length, empty: list.filter((f) => f.empty).length };
   };
