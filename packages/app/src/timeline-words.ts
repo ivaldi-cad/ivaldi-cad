@@ -20,6 +20,8 @@ export const noFile = (committed: { parts: readonly { name: string; unbuilt?: st
 export const WAITS_FILE = "waiting for its file";
 export const KEEPS = "Steps after it are out of the view; saving keeps every step.";
 export const REVERSE = "Reverse the bend direction";
+/** The part a move by hand is about, found as core finds it: by its role, or else by its name. */
+export const movedPart = ({ model }: { model: { parts: readonly Part[] } | null | undefined }, key: string) => model?.parts.find((p) => p.role === key) ?? model?.parts.find((p) => p.name === key);
 export const movedName = (i: number) => `Move ${i + 1}`;
 /** Another version of the piece, or the open one again when it was changed elsewhere: opened, after a question when work would be lost. */
 export function openVersion(c: { pick: number; outdated: unknown; mayLeave: () => boolean; setPick: (i: number) => void }, i: number): void {

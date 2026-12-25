@@ -3,8 +3,10 @@
 import { isFromSketch, type DrawnStep } from "@gerarden-cad/core/drawn";
 import { shownName } from "@gerarden-cad/core/catalogue";
 import { drawnInches } from "../boxes.tsx";
+import { bendWords } from "../flat-words.ts";
 import { isReplayStep, solidResult } from "../solids/solids.tsx";
 import type { Ctx } from "../state.tsx";
+import { flangeFacts, movedName, movedPart, noFile, openVersion, WAITS_FILE } from "../timeline-words.ts";
 import { says } from "./bar.tsx";
 import { edit, finish, madeOf, nameOf, oneHole, rollTo, stop } from "./draw.tsx";
 import { Icon, type IconName } from "./icons.tsx";
@@ -27,6 +29,7 @@ export function stepSize(c: Ctx, d: DrawnStep): string {
   if (d.kind === "chamfer") return drawnInches(d.d);
   if (d.kind === "shell") return drawnInches(d.thickness);
   if (d.kind === "sketch") return sketchWords(d);
+  if (d.kind === "bought") return d.file.name;
   return d.kind === "combine" ? d.op : "";
 }
 
@@ -62,6 +65,11 @@ export function Timeline({ c, s }: { c: Ctx; s: Screen }) {
     c.setSelected(c.solids.find((p) => nameOf(c, p.id) === part)?.id ?? null);
     s.pick({ step: d.name });
   };
+  const pressMoved = (part: string, i: number) => {
+    finish(c, s); stop(c, s);
+    c.setSelected(movedPart(c, part)?.id ?? null);
+    s.pick({}); s.setPop(`move ${i}`);
+  };
   const menu = (d: DrawnStep, x: number, y: number) => { press(d); s.setMenu({ step: d.name, x, y }); };
   const roll = (e: PointerEvent) => {
     if (e.button) return;
@@ -83,16 +91,19 @@ export function Timeline({ c, s }: { c: Ctx; s: Screen }) {
       <b>Timeline</b>
       <div class="track">
         {template && <span class="step" key="template"><Icon name="library" /><b>{template}</b><span class="mono">template</span></span>}
+        {(c.design.overrides ?? []).map((o, i) => <button key={movedName(i)} class="step" data-moved={i} title={o.why} aria-expanded={s.pop === `move ${i}`} onClick={() => pressMoved(o.part, i)}><Icon name="move" /><b>{movedName(i)}</b><span class="mono">{o.part}</span></button>)}
         {steps.flatMap((d, i) => {
-          const { state, why, later } = states[i]!;
-          return [i === goes && coming, i === at && marker, <button key={d.name} class={`step ${state}${later ? " later" : ""}${hand === d.name ? " on" : made === d.name ? " made" : ""}`} data-step={d.name} data-state={state} aria-pressed={hand === d.name} title={why || undefined} aria-busy={state === "pending" || undefined}
+          const { state, why, later } = states[i]!, { bend, status } = flangeFacts(c, d, c.currentSteps?.[i]?.state === "built"), waits = noFile(c.modelled.committed, d);
+          return [i === goes && coming, i === at && marker, <button key={d.name} class={`step ${state}${later ? " later" : ""}${hand === d.name ? " on" : made === d.name ? " made" : ""}`} data-step={d.name} data-state={state} aria-pressed={hand === d.name} title={why || waits || (bend && status) || undefined} aria-busy={state === "pending" || undefined}
             onClick={() => press(d)} onDblClick={() => edit(c, s, d.name)} onContextMenu={(e) => { e.preventDefault(); menu(d, e.clientX, e.clientY); }}
             onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); menu(d, r.left, r.top); } }}>
-            <Icon name={ICONS[d.kind] ?? "part"} /><b>{d.name}</b><span class="mono">{SAYS[state] ?? (hand === d.name && s.doing?.kind === "sketch" && s.doing.shape ? "drawing" : stepSize(c, d))}</span></button>];
+            <Icon name={ICONS[d.kind] ?? "part"} /><b>{d.name}</b><span class="mono">{(waits && WAITS_FILE) || (bend && !later && bendWords(bend)) || (SAYS[state] ?? (hand === d.name && s.doing?.kind === "sketch" && s.doing.shape ? "drawing" : stepSize(c, d)))}</span></button>];
         })}
         {goes === steps.length && coming}{at === steps.length && marker}
         {!template && !steps.length && <span class="void">Each step you make lands here, by name and size.</span>}
       </div>
+      {c.versions.length > 1 && <div class="versions" role="group" aria-label="Versions">{c.versions.map((v) => <button class="step" aria-current={v.i === c.pick ? "true" : undefined} title={v.i === c.pick ? "This one is open" : `Open ${c.designs[v.i]!.name}`} onClick={() => openVersion(c, v.i)}>{v.version}</button>)}</div>}
+      {c.changes > 0 && <button class="step unsaved" title="Shows what is not saved yet" onClick={() => { if (s.page !== "changed") pressTool(tool("changed"), c, s); }}><Icon name="edit" />{c.changes} not saved</button>}
       <button class="prompt" data-tool="typed" title={says(tool("typed"))} onClick={() => pressTool(tool("typed"), c, s)}>Type a command <small>later</small></button>
     </footer>
   );
