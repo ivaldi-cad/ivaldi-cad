@@ -54,11 +54,11 @@ test("the print says what each appliance bay holds, and that the gap above vents
 test("a client's appliance is held at its own size, named on the print", () => {
   // At 41 the opening is 34-1/2: her XO fridge (34-1/4) and Summit freezer (34) fit; the house 35 hold would not.
   const door41 = { ...MESH_DOOR, boxes: [{ fill: "mesh", h: 33 }] };
-  const b = bar.build({ ...HOUSE, H: 41, bays: [{ w: 25, appliance: { kind: "fridge", model: "XO XOU24BCGSX", w: 24, h: 34.25 } }, { w: 25, door: door41 }, { w: 25, appliance: { kind: "freezer", model: "Summit SCFF532D", w: 23.625, h: 34 } }] });
+  const p = { ...HOUSE, H: 41, bays: [{ w: 25, appliance: { kind: "fridge", model: "XO XOU24BCGSX", w: 24, h: 34.25 } }, { w: 25, door: door41 }, { w: 25, appliance: { kind: "freezer", model: "Summit SCFF532D", w: 23.625, h: 34 } }] }, b = bar.build(p), asks = bar.customer(p).confirm;
   const n = b.notes.join("\n");
   assert.match(n, /Bay 1, fridge XO XOU24BCGSX \(24 W x 34-1\/4 H\): HOLD 25 in OPENING, 34-1\/2" clear from the floor to the top rail\./);
   assert.match(n, /Bay 3, freezer Summit SCFF532D \(23-5\/8 W x 34 H\): HOLD 25 in OPENING, 34-1\/2" clear/);
-  assert.ok(b.customer!.confirm.includes(`Your fridge: XO XOU24BCGSX (24" W x 34-1/4" H; a 25" W opening held).`), b.customer!.confirm.join("\n"));
+  assert.ok(asks.includes(`Your fridge: XO XOU24BCGSX (24" W x 34-1/4" H; a 25" W opening held).`), asks.join("\n"));
   refuses({ ...HOUSE, H: 41 }, /^Bay 1 holds a fridge 35" tall \(the house hold/);
 });
 
@@ -97,7 +97,7 @@ test("the cut list carries no appliance: the customer's fridge and freezer are l
 });
 
 test("the customer's approval notes name the holds and ask for the appliances' make and model", () => {
-  const c = bar.build(HOUSE).customer!;
+  const c = bar.customer(HOUSE);
   assert.ok(c.spec.includes(`Fridge bay and freezer bay, each holding a 25" W x 35" H opening for your under-counter appliance; nothing above it, so it vents.`), c.spec.join("\n"));
   assert.ok(c.confirm.includes(`Your fridge's make and model (a 25" W x 35" H opening held).`), c.confirm.join("\n"));
   assert.ok(c.confirm.includes(`Your freezer's make and model (a 25" W x 35" H opening held).`), c.confirm.join("\n"));
@@ -108,7 +108,7 @@ test("the customer's approval notes name the holds and ask for the appliances' m
 // panel's top and bottom edges. bars.md (Client C v3, Dave 2026-11-11): "16 ga HRPO sides with straps". Her v8: 23-3/8 x 30-7/8 in a
 // 24 x 31-1/2 frame, the sheet 1/8 in behind the angle's face, the straps (23-5/8) right behind the sheet; the laser file a plain rectangle.
 test("HRPO side panels: one 16 ga laser sheet at angle OD - 5/8, behind the flange, on two straps flush with its edges", () => {
-  const b = bar.build({ ...HOUSE, D: 30, side_panels: "hrpo" });
+  const p = { ...HOUSE, D: 30, side_panels: "hrpo" }, b = bar.build(p), { spec } = bar.customer(p);
   for (const s of ["L", "R"]) {
     const sheets = b.parts.filter((p) => p.role.startsWith(`sidepanel.${s}.`) && p.shape === "sheet");
     assert.equal(sheets.length, 1, s);
@@ -138,7 +138,7 @@ test("HRPO side panels: one 16 ga laser sheet at angle OD - 5/8, behind the flan
   const cl = cutList(b.parts);
   assert.ok(cl.laser.some((l) => l.qty === 2 && l.material === "16 ga" && l.sizeText === "23-3/8 x 34-7/8"), JSON.stringify(cl.laser));
   assert.match(b.notes.join("\n"), /Sides: 16 ga HRPO panels in one angle frame 24 x 35-1\/2, 1" in from the legs\./);
-  assert.ok(b.customer!.spec.some((x) => /^Steel panel sides; steel back panel/.test(x)), b.customer!.spec.join("\n"));
+  assert.ok(spec.some((x) => /^Steel panel sides; steel back panel/.test(x)), spec.join("\n"));
 });
 
 test("a console takes HRPO sides too (R43 is every case good's); a low case is refused as for wood, for the straps", () => {
