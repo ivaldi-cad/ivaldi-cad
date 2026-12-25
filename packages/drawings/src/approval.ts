@@ -238,7 +238,7 @@ export function withSolids(design: Design, notes: CustomerNotes, modelled: reado
   const own = (typed?.spec ? buildDesign({ ...design, drawing: undefined }).customer! : notes).spec[0]!;
   const { size, bigger } = sizeWith(own, kind === "bed" ? "WLH" : kind === "table" ? "LWH" : "WDH", built);
   // The template's own first line has the size of the piece without them, which stays true as that.
-  const [first, ...more] = notes.spec, spec = bigger ? [`Overall ${size}, with the added parts.`, added, first!.replace(/^Overall /, "Without the added parts: "), ...more] : [first!, added, ...more];
+  const more = notes.spec.slice(1), spec = bigger ? [`Overall ${size}, with the added parts.`, added, own.replace(/^Overall /, "Without the added parts: "), ...more] : [own, added, ...more];
   // The size that was asked about, a table's too, is not the one that is signed.
   const asked = bigger ? [`Overall size (${size} shown, with the added parts).`, ...notes.confirm.filter((l) => !/^(Overall|Table) size \(/.test(l))] : notes.confirm;
   return { spec: typed?.spec ?? spec, confirm: typed?.confirm ?? [...asked, ...confirm] };

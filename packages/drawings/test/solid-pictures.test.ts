@@ -199,6 +199,11 @@ test("only the size line of the customer's notes becomes the one without the add
   assert.match(now.spec[2]!, /^Without the added parts: 80" W x 85" L/);
 });
 
+test("a list of customer's lines somebody left empty stays empty with an added part", async () => {
+  const { b, design, solids, built } = await shaped({ ...king(), drawn: block("Step", [30, 85, 0], 20, 8, 14, { way: "away" }), drawing: { customer: { spec: [] } } } as Design);
+  assert.deepEqual(withSolids(design, b.customer!, solids, built).spec, []);
+});
+
 test("a hanging case's depth reads the same with a block that does not change it, and counts one that does", async () => {
   const bays = [17, 17, 17, 17].map((w, i) => ({ w, door: { hinge: i % 2 ? "R" : "L", boxes: [{ fill: "glass", h: 30 }] } }));
   const hung = (drawn: unknown[]) => foot(drawn, { template: "case.console@1", params: { W: 84, D: 12, H: 36, hang: true, side_panels: "wood", back: "closed", dividers: false, bays } });
