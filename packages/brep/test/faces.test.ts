@@ -1,0 +1,193 @@
+// Step 2.9g: the faces, edges and corners of a finished solid, and names that last. Every number here is worked out from the drawing.
+import { before, test } from "node:test";
+import assert from "node:assert/strict";
+import type { DrawnStep, Vec3 } from "@gerarden-cad/core";
+import { snapTargets } from "@gerarden-cad/geom";
+import { initKernel, replay, type Feature } from "../src/index.ts";
+import { facesOf } from "../src/faces.ts";
+import { block, circles, drill, flat, middle, names, near, outline, pick, round, skin } from "./skin.ts";
+
+before(() => initKernel());
+
+test("a drilled block has 6 flat faces, 1 curved one and the exact hole centre", () => {
+  const s = skin([...block(), ...drill]);
+  assert.equal(s.faces.filter((f) => f.kind === "flat").length, 6);
+  flat(s, "Block > l1", [0, -1, 0], 0);
+  flat(s, "Block > l2", [1, 0, 0], 6);
+  flat(s, "Block > l3", [0, 1, 0], 4);
+  flat(s, "Block > l4", [-1, 0, 0], 0);
+  flat(s, "Block > near", [0, 0, 1], 1);
+  flat(s, "Block > far", [0, 0, -1], 0);
+  assert.equal(s.faces.length, 7);
+  const wall = round(s, "Drill > o1");
+  assert.equal(wall.kind, "cylinder");
+  near(wall.centre, [1, 1, 0.5], "the middle of the hole"); // half way through 1 in
+  near(wall.axis.map(Math.abs), [0, 0, 1], "its axis");
+  near([wall.r], [0.25], "its radius");
+  assert.equal(wall.hollow, true, "the steel is outside it");
+  // A box has 12 edges and 8 corners. The hole adds a circle at each end and no corner: the modeller's own seam down its wall is no edge.
+  assert.equal(s.edges.length, 14);
+  assert.equal(s.corners.length, 8);
+  assert.equal(s.curves.length, 0);
+  const rim = pick(s.edges, "Block > near + Drill > o1");
+  near(rim.round!.centre, [1, 1, 1], "the hole's centre on top");
+  near(rim.a, rim.b, "a whole circle's end");
+  near(pick(s.corners, "Block > near + Block > l2 + Block > l3").at, [6, 4, 1], "the back right top corner");
+  assert.ok([...s.faces, ...s.edges, ...s.corners].every((x) => !x.loose), "every name lasts");
+});
+
+test("the edges go to the snapping as they are: the corners and the hole's centre on the top", () => {
+  const s = skin([...block(), ...drill]);
+  const on = snapTargets({ plane: "top", at: [0, 0, 1] }, s.edges);
+  assert.deepEqual(on.corners.map((c) => `${c.kind} ${c.at.map((x) => Math.round(x * 1e6) / 1e6 + 0).join(" ")}`).sort(), ["centre 1 1", "corner 0 0", "corner 0 4", "corner 6 0", "corner 6 4"]);
+});
+
+test("a rounded edge says which way it runs: the quarter outside the block's corner, not the three quarters inside", () => {
+  const s = skin([...block(), { kind: "fillet", name: "Ease", into: "Block", edges: { straightAxis: "Z" }, r: 0.25 }]);
+  assert.equal(s.faces.length, 10);
+  const wall = round(s, "Ease > round beside Block > l2 and Block > l3");
+  near([wall.centre[0], wall.centre[1]], [5.75, 3.75], "the round's centre");
+  assert.equal(wall.hollow, false);
+  const e = pick(s.edges, "Block > near + Ease > round beside Block > l2 and Block > l3");
+  near(e.round!.centre, [5.75, 3.75, 1], "the edge's centre");
+  near(middle(e), [5.75 + 0.25 * Math.SQRT1_2, 3.75 + 0.25 * Math.SQRT1_2, 1], "its middle");
+});
+
+test("a half round could run either way with the same ends, centre and radius: a bite goes in and a bump goes out", () => {
+  // Four corners as the block's, the right side broken by a half circle round 6, 2 from 6, 1 to 6, 3.
+  const plan = (arc: [string, string, string]): DrawnStep[] => [{
+    kind: "sketch", name: "Plan", plane: "top", at: [0, 0, 0],
+    points: { p1: [0, 0], p2: [6, 0], p3: [6, 1], p4: [6, 3], p5: [6, 4], p6: [0, 4], p7: [6, 2] },
+    items: { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, a1: { arc }, l3: { line: ["p4", "p5"] }, l4: { line: ["p5", "p6"] }, l5: { line: ["p6", "p1"] } },
+  }, block()[1]!];
+  const bite = skin(plan(["p7", "p4", "p3"])), bump = skin(plan(["p7", "p3", "p4"]));
+  for (const [s, x, hollow] of [[bite, 5, true], [bump, 7, false]] as const) {
+    const e = pick(s.edges, "Block > near + Block > a1");
+    near(e.round!.centre, [6, 2, 1], "the centre");
+    near(middle(e), [x, 2, 1], "the middle");
+    assert.equal(round(s, "Block > a1").hollow, hollow);
+  }
+});
+
+test("a turned and moved part: its faces, its hole and its corners where they really are", () => {
+  // The plane leans: x runs 0.6 across and 0.8 up, its normal is -0.8, 0, 0.6, so its y is the room's y. 5 x 5 x 2 from 10, 20, 5.
+  const plane = { origin: [10, 20, 5] as Vec3, x: [0.6, 0, 0.8] as Vec3, normal: [-0.8, 0, 0.6] as Vec3 };
+  const list: Feature[] = [
+    { op: "extrude", plane, region: { outer: { rect: [0, 0, 5, 5] } }, depth: 2, mode: "new" },
+    // From the far side of the 2 in: the face is at 10 - 1.6, 20, 5 + 1.2.
+    { op: "hole", plane: { ...plane, origin: [8.4, 20, 6.2] }, x: 2, y: 3, d: 1, depth: "through" },
+  ];
+  const s = facesOf(replay(list));
+  assert.equal(s.faces.length, 7);
+  flat(s, "Step 1 > near", [-0.8, 0, 0.6], -0.8 * 8.4 + 0.6 * 6.2);
+  flat(s, "Step 1 > right", [0.6, 0, 0.8], 0.6 * 13 + 0.8 * 9); // 5 along x from the corner is 13, 20, 9
+  const rim = pick(s.edges, "Step 1 > near + Step 2 > hole");
+  near(rim.round!.centre, [8.4 + 2 * 0.6, 23, 6.2 + 2 * 0.8], "the hole's centre on its face");
+  near(pick(s.edges, "Step 1 > far + Step 2 > hole").round!.centre, [10 + 2 * 0.6, 23, 5 + 2 * 0.8], "and on the other");
+  near(pick(s.corners, "Step 1 > near + Step 1 > right + Step 1 > top").at, [8.4 + 3, 25, 6.2 + 4], "the corner");
+});
+
+test("a blind hole with a counterbore and a countersink has a floor, a shoulder and a cone", () => {
+  const plane = { origin: [0, 0, 2] as Vec3, x: [1, 0, 0] as Vec3, normal: [0, 0, 1] as Vec3 };
+  const s = facesOf(replay([
+    { op: "extrude", plane: { ...plane, origin: [0, 0, 0] }, region: { outer: { rect: [0, 0, 6, 4] } }, depth: 2, mode: "new" },
+    { op: "hole", plane, x: 1, y: 1, d: 0.5, depth: 1.5, bore: { d: 1, depth: 0.5 } },
+    { op: "hole", plane, x: 4, y: 2, d: 0.5, depth: "through", sink: { d: 1, angle: 90 } },
+  ] satisfies Feature[]));
+  flat(s, "Step 2 > hole floor", [0, 0, 1], 0.5);
+  flat(s, "Step 2 > hole shoulder", [0, 0, 1], 1.5);
+  assert.equal(round(s, "Step 2 > hole counterbore").r.toFixed(6), "0.500000");
+  const cone = round(s, "Step 3 > hole countersink"); // 1/2 in wide at the face down to 1/4 at 1/4 in deep, a 90 degree sink
+  assert.equal(cone.kind, "cone");
+  near([cone.centre[0], cone.centre[1]], [4, 2], "the countersink's axis");
+  assert.equal(s.faces.length, 6 + 4 + 2);
+  assert.ok(s.faces.every((f) => !f.loose), names(s.faces).join("; "));
+});
+
+test("a sketch turned about its axis: rings, walls and, short of a whole turn, its two ends", () => {
+  // On the front, 1 to 2 out from the upright axis and 3 tall, a quarter of the way round.
+  const plan = (angle?: number): DrawnStep[] => [{ ...outline("Plan", [[1, 0], [2, 0], [2, 3], [1, 3]]), plane: "front" }, { kind: "revolve", name: "Ring", sketch: "Plan", axis: "y", ...(angle ? { angle } : {}) }];
+  const whole = skin(plan(), "Ring");
+  assert.deepEqual(names(whole.faces), ["Ring > l1", "Ring > l2", "Ring > l3", "Ring > l4"]);
+  flat(whole, "Ring > l3", [0, 0, 1], 3);
+  const outside = round(whole, "Ring > l2"), bore = round(whole, "Ring > l4");
+  assert.deepEqual([outside.hollow, bore.hollow, outside.r.toFixed(6), bore.r.toFixed(6)], [false, true, "2.000000", "1.000000"]);
+  assert.equal(whole.edges.length, 4); // two circles at the top and two at the foot
+  const quarter = skin(plan(90), "Ring");
+  assert.deepEqual(names(quarter.faces), ["Ring > finish", "Ring > l1", "Ring > l2", "Ring > l3", "Ring > l4", "Ring > start"]);
+  flat(quarter, "Ring > start", [0, quarter.faces.some((f) => f.name === "Ring > start" && f.kind === "flat" && f.normal[1] > 0) ? 1 : -1, 0], 0);
+  assert.equal(pick(quarter.faces, "Ring > finish").kind, "flat");
+});
+
+test("the same part built again gives the same names, and one size changed moves the faces and keeps the names", () => {
+  const steps = (w: number): DrawnStep[] => [...block(w), ...drill];
+  const was = skin(steps(6)), again = skin(steps(6)), wider = skin(steps(8));
+  assert.deepEqual(again, was);
+  for (const k of ["faces", "edges", "corners"] as const) assert.deepEqual(names(wider[k]), names(was[k]));
+  assert.ok(was.faces.length);
+  flat(wider, "Block > l2", [1, 0, 0], 8);
+  flat(wider, "Block > l4", [-1, 0, 0], 0);
+});
+
+test("two steps end level: the face is the first step's, and the second has its own again when it grows", () => {
+  const steps = (tall: number): DrawnStep[] => [...block(), outline("Pad", [[2, 1], [9, 1], [9, 3], [2, 3]]), { kind: "extrude", name: "Tab", sketch: "Pad", distance: tall, way: "toward", op: "join", into: "Block" }];
+  const level = skin(steps(1)), taller = skin(steps(2));
+  assert.ok(!names(level.faces).includes("Tab > near"));
+  flat(level, "Block > near", [0, 0, 1], 1);
+  flat(taller, "Block > near", [0, 0, 1], 1);
+  flat(taller, "Tab > near", [0, 0, 1], 2);
+});
+
+test("two faces level but apart are each their own step's, not two pieces of the first", () => {
+  // A post at each end of the block: the two tops are at 3 in and never meet.
+  const post = (name: string, x: number, tall: number): DrawnStep[] => [outline(`${name} plan`, [[x, 1], [x + 1, 1], [x + 1, 2], [x, 2]]), { kind: "extrude", name, sketch: `${name} plan`, distance: tall, way: "toward", op: "join", into: "Block" }];
+  const s = skin([...block(), ...post("Left", 1, 3), ...post("Right", 4, 3)]);
+  flat(s, "Left > near", [0, 0, 1], 3);
+  flat(s, "Right > near", [0, 0, 1], 3);
+});
+
+test("a face cut in two: each piece is named by what is beside it, and a size does not swap them", () => {
+  // A slot 1 in wide right across the block from front to back, its floor half way down.
+  const steps = (x: number): DrawnStep[] => [...block(), outline("Slot plan", [[x, -1], [x + 1, -1], [x + 1, 5], [x, 5]], [0, 0, 0.5]), { kind: "extrude", name: "Slot", sketch: "Slot plan", distance: 2, way: "toward", op: "cut", into: "Block" }];
+  for (const x of [1, 4]) {
+    const s = skin(steps(x)), left = pick(s.faces, "Block > near beside Block > l4"), right = pick(s.faces, "Block > near beside Block > l2");
+    assert.ok(left.kind === "flat" && right.kind === "flat");
+    assert.ok(left.at[0] <= x + 1e-6 && right.at[0] >= x + 1 - 1e-6, `left at ${left.at}, right at ${right.at}, slot from ${x}`);
+    flat(s, "Slot > far", [0, 0, 1], 0.5);
+    flat(s, "Slot > l2", [-1, 0, 0], -(x + 1));
+  }
+});
+
+test("a hollowed block, and a part used up by a cut: the faces are the steps' that made them", () => {
+  const s = skin([...block(), { kind: "shell", name: "Hollow", into: "Block", open: { axis: "Z", side: "max" }, thickness: 0.25 }]);
+  assert.equal(s.faces.length, 11); // five outside, the rim, five inside
+  flat(s, "Block > near", [0, 0, 1], 1);
+  flat(s, "Hollow > inside Block > far", [0, 0, 1], 0.25);
+  flat(s, "Hollow > inside Block > l2", [-1, 0, 0], -5.75);
+  const cut = skin([...block(), outline("Bar plan", [[2, 1], [3, 1], [3, 2], [2, 2]]), { kind: "extrude", name: "Bar", sketch: "Bar plan", distance: 3, way: "toward" }, { kind: "combine", name: "Punch", into: "Block", tool: "Bar", op: "cut" }]);
+  assert.equal(cut.faces.length, 10);
+  flat(cut, "Bar > l2", [-1, 0, 0], -3); // the bar's right side is the left-looking wall of the opening
+});
+
+test("a row and a mirror of a hole: each copy has its own name", () => {
+  const row = skin([...block(), drill[0]!, { ...drill[1]!, copies: { row: { n: 3, step: [2, 0, 0] } } } as DrawnStep]);
+  for (const [name, x] of [["Drill > o1", 1], ["Drill > o1 copy 2", 3], ["Drill > o1 copy 3", 5]] as const) near(round(row, name).centre, [x, 1, 0.5], name);
+  const both = skin([...block(), drill[0]!, { ...drill[1]!, mirror: { axis: "x", at: 3 } } as DrawnStep]);
+  near(round(both, "Drill > o1 mirror").centre, [5, 1, 0.5], "the mirrored hole");
+});
+
+test("a round side crossed by a round hole: its edge is neither straight nor round, so the snapping is not told it is", () => {
+  const s = skin([circles("Plan", [0, 0, 0], [0, 0, 2]), { kind: "extrude", name: "Bar", sketch: "Plan", distance: 4, way: "toward" },
+    { ...circles("Dot", [0, 0, 0], [0, 2, 1]), plane: "front" }, { kind: "hole", name: "Drill", sketch: "Dot", into: "Bar", depth: "through" }], "Bar");
+  assert.deepEqual(names(s.faces), ["Bar > far", "Bar > near", "Bar > o1", "Drill > o1"]);
+  assert.equal(s.edges.length, 2); // the bar's two rims, each one whole circle
+  assert.ok(s.curves.length >= 2 && s.curves.every((c) => c.faces.join() === "Bar > o1,Drill > o1"));
+});
+
+test("a shape no name can be worked out for is still there, its names marked as ones not to follow", () => {
+  const plane = (z: number) => ({ origin: [0, 0, z] as Vec3, x: [1, 0, 0] as Vec3, normal: [0, 0, 1] as Vec3 });
+  const s = facesOf(replay([{ op: "loft", sections: [{ plane: plane(0), region: { outer: { rect: [0, 0, 4, 4] } } }, { plane: plane(3), region: { outer: { rect: [1, 1, 3, 3] } } }], ruled: true, mode: "new" }]));
+  assert.equal(s.faces.length, 6);
+  assert.equal(new Set(names(s.faces)).size, 6);
+  assert.ok(s.faces.every((f) => f.loose));
+});

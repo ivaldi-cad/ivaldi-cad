@@ -304,5 +304,6 @@
  "packages/solver/test/errors.e55.test.ts": 3,
  "packages/core/test/errors.e39-hair-gap.test.ts": 1,
  "packages/shop/test/errors.e39.test.ts": 1,
- "packages/app/test/errors.e55-drag.browser.test.ts": 8
+ "packages/app/test/errors.e55-drag.browser.test.ts": 8,
+ "packages/brep/test/faces.test.ts": 2
 }
