@@ -188,6 +188,8 @@ test("two holes in one lip are only told by their number in the list, so they ar
   assert.equal(pick(two.faces, "Lip > slot left").loose, undefined, "nor is the lip's only slot");
   const cut = { edge: "top", w: 1, depth: 0.5 };
   const notched = bent([plate({ notches: [{ ...cut, at: 3 }, { ...cut, at: 9 }, { ...cut, edge: "right", at: 3 }] }), lip()]);
+  const back = bent([plate({ notches: [{ ...cut, at: 9 }, { ...cut, at: 3 }] }), lip()]); // whichever is listed first, the three pieces of the edge are found
+  assert.equal(back.faces.filter((f) => f.kind === "flat" && f.loose && f.name.startsWith("top beside")).length, 3);
   const known = notched.faces.filter((f) => f.name.includes("notch") && !f.loose);
   assert.deepEqual(names(known), ["right beside right notch finish", "right beside right notch start", "right notch finish", "right notch floor", "right notch start"]);
 });
@@ -337,6 +339,7 @@ test("where a corner relief sticks out by a few millionths of an inch, a lip's e
   for (const [s, near1, what] of [[meeting(1, "up"), meeting(2, "up"), "1 degree"], [meeting(103.115), meeting(103.11), "103.115 degrees"]] as const) {
     assert.deepEqual(only(s, "faces"), MEET, what);
     assert.deepEqual(only(near1, "faces"), MEET, what);
+    assert.equal(s.faces.length, near1.faces.length, `${what}: what sticks out is still a loose face of its own, not part of the lip's end`);
     for (const [name, way] of [["Front > finish", [1, 0, 0]], ["Right > start", [0, -1, 0]]] as const) { const f = pick(s.faces, name); assert.ok(f.kind === "flat"); near(f.normal, way, `${what}: ${name}`); }
   }
 });
@@ -346,6 +349,7 @@ test("the order of the lips in the design changes no sure name", () => {
     ["a stopped lip beside a full one", LEFT, lip({ from: 3, to: 1 })],
     ["two stopped lips", lip({ name: "Left", edge: "left", to: T }), lip({ from: 1.5, to: 1 })],
     ["two that meet", RIGHT, lip()],
+    ["one whose slot ends at the other's bend, so that corners join both", LEFT, lip({ from: STOP, to: 1 })],
   ] as const) {
     const one = bent([plate({ h: 8 }), a, b]), other = bent([plate({ h: 8 }), b, a]);
     alike(one, other, what);
