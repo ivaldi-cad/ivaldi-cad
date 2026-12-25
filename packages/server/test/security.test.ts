@@ -65,7 +65,7 @@ test("a failed render says so in plain words and shows no folder or raw message"
   const coffee = designs().find((d) => /^Coffee table/.test(d.name))!.design;
   await cli.saveVersion(coffee as never, { lower: "none" }, { by: "Claude test", why: "render fails" }, { folder: cli.designFolder(coffee as never) });
   const saved = designs().find((d) => d.saved)!;
-  const r = await fetch(`http://127.0.0.1:${port}/api/render`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ saved: saved.saved, view: "front" }) });
+  const r = await fetch(`http://127.0.0.1:${port}/api/render`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ saved: saved.saved, print: saved.print, view: "front" }) });
   const o = (await r.json()) as { ok: boolean; refusal: string };
   assert.equal(o.ok, false);
   assert.doesNotMatch(o.refusal, /secret-folder-name|broken-blender|crashed|[A-Za-z]:\\|\/tmp\//, o.refusal);

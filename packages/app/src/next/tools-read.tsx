@@ -1,7 +1,7 @@
 import { needs, spaces } from "@gerarden-cad/core/words/tools";
 import { pictureWhy } from "../pictures.ts";
 import type { Ctx } from "../state.tsx";
-import { asked } from "./asked.ts";
+import { about, asked } from "./asked.ts";
 import { edit, finish, remove, removeShape } from "./draw.tsx";
 import type { Screen } from "./screen.ts";
 import { button, pickedStep, type Action } from "./tools-shared.tsx";
@@ -11,7 +11,7 @@ const page = (id: NonNullable<Screen["page"]>) => ({ run: (_: Ctx, s: Screen) =>
 /** The settings open with the keyboard in them, on a button: a list that had it would take the next letter for a choice. */
 const sizes = (c: Ctx, s: Screen) => { if (s.page !== "sizes") c.focusLater(() => document.querySelector(".settings button")); s.toggle("sizes"); };
 /** Made from a saved version. What was asked of the open one can still be read when it has changed since. */
-const saved = (c: Ctx, s: Screen, id: "shop" | "pictures", why: string) => (c.shopFrom || s.page === id || asked(id, c.designs[c.pick]?.saved) ? undefined : `${why}.`);
+const saved = (c: Ctx, s: Screen, id: "shop" | "pictures", why: string) => (c.shopFrom || s.page === id || asked(id, about(c.designs[c.pick])) ? undefined : `${why}.`);
 /** Opens a page with the keyboard in it: in its first empty box, or on what comes first. */
 const into = (id: NonNullable<Screen["page"]>) => ({ ...page(id), run: (c: Ctx, s: Screen) => {
   if (s.page !== id) c.focusLater(() => { const all = [...document.querySelectorAll<HTMLInputElement>('[data-pane="panel"] .ask :is(input, select, button)')]; return all.find((e) => e.value === "" && e.tagName === "INPUT") ?? all.at(id === "changed" ? 0 : -1) ?? null; });

@@ -328,6 +328,7 @@ for (const view of SIZES) test(`the whole job at ${view.width} x ${view.height}:
   await p.getByRole("button", { name: /^Save as/ }).click();
   await p.waitForFunction(() => !document.querySelector(".doc small"));
   if (!await p.locator(".whole").count()) await use(p, "job");
+  await tile("Laser").getByLabel("Why", { exact: true }).fill("Files for the shop");
   await tile("Laser").getByRole("button", { name: "Make the shop files" }).click();
   await tile("Drawings").locator(".names li").first().waitFor({ timeout: 120_000 }); // the server starts a browser of its own to print the drawings
   const dxf = await tile("Laser").locator(".names li").allTextContents(), pdf = await tile("Drawings").locator(".names li").allTextContents();

@@ -4,6 +4,7 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Rendered } from "../pictures.ts";
 import type { Made } from "../shop-files.ts";
+import type { AsOpened } from "../words.ts";
 import type { Screen } from "./screen.ts";
 
 interface Answers { shop: Made; pictures: Rendered }
@@ -14,8 +15,12 @@ export interface Asked<K extends Kind = Kind> { kind: K; saved: string; name: st
 const all = new Map<string, Asked>(), CHANGED = "ivaldi-asked";
 const key = (kind: Kind, saved: string) => `${kind} ${saved}`;
 const changed = () => dispatchEvent(new Event(CHANGED));
-/** The reason typed for a version's shop files. */
-export const reasons = new Map<string, string>();
+/** The version a question is about: its file and what that held, so that an answer never stands under what the file became since. */
+export const about = (d: AsOpened | undefined) => (d?.saved ? `${d.saved} ${d.print}` : undefined);
+/** The reason typed for a version's shop files, the same wherever it is asked. */
+const reasons = new Map<string, string>();
+export const reason = (saved: string | undefined) => reasons.get(saved ?? "") ?? "";
+export const giveReason = (saved: string, why: string) => { reasons.set(saved, why); changed(); };
 
 export const asked = <K extends Kind>(kind: K, saved: string | undefined) => (saved === undefined ? undefined : all.get(key(kind, saved)) as Asked<K> | undefined);
 /** Those about other versions that still have something to say: they are not done, or nobody has seen the answer. */
@@ -28,9 +33,6 @@ export async function askFor<K extends Kind>(kind: K, saved: string, name: strin
   all.set(key(kind, saved), mine as Asked);
   changed();
   mine.answer = await ask();
-  // Two jobs can have a piece of the same name, and the server keeps the pictures of both in one folder: the older ones are gone.
-  const files = new Set((mine.answer as Rendered).pictures?.map((p) => p.file));
-  for (const [k, a] of all) if (a !== mine && a.kind === "pictures" && (a.answer as Rendered | undefined)?.pictures?.some((p) => files.has(p.file))) all.delete(k);
   changed();
 }
 
@@ -53,6 +55,7 @@ export function news(a: Asked, open: string | undefined): string {
   const [what, tool] = WHAT[a.kind], made = a.answer as Made | undefined, where = `${a.saved === open ? "Press" : "Open it and press"} ${tool} to`;
   if (!made) return `The ${what} of ${a.name} are being made.`;
   if (made.recordingFailedIn) return `The ${what} of ${a.name} were written, but their job record is not certain. ${where} read more.`;
+  if (made.unsure) return `Ivaldi does not know whether the ${what} of ${a.name} were made. ${where} read more.`;
   return made.ok ? `The ${what} of ${a.name} are made. ${where} see them.` : `The ${what} of ${a.name} were not made. ${where} read why.`;
 }
 const NEWS = "asked ";

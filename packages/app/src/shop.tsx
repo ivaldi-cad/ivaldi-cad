@@ -4,12 +4,13 @@
 import { useState } from "preact/hooks";
 import { leftOut, makeFiles, type Made } from "./shop-files.ts";
 import { store } from "./store.ts";
+import type { AsOpened } from "./words.ts";
 export type { Made } from "./shop-files.ts";
 
 /** The files are there and their job record is not certain, on both screens. */
 export const NotRecorded = ({ dir }: { dir: string }) => <>Shop files were written to <b>{dir}</b>. The job history entry could not be confirmed. Retrying creates a new run.</>;
 
-export function ShopPanel({ saved, job, name, solids, onClose }: { saved: string; job: Parameters<typeof makeFiles>[1]; name: string; solids: string[]; onClose: () => void }) {
+export function ShopPanel({ file, heard, job, name, solids, onClose }: { file: AsOpened; heard: (asked: Promise<Made>) => Promise<Made>; job: Parameters<typeof makeFiles>[1]; name: string; solids: string[]; onClose: () => void }) {
   const [by, setBy] = useState(() => store("ivaldi.by") ?? "");
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
@@ -18,7 +19,7 @@ export function ShopPanel({ saved, job, name, solids, onClose }: { saved: string
     setBusy(true);
     store("ivaldi.by", by.trim());
     // A server that is off, or answers with a page of markup, is said in plain words (QA M19, final review).
-    try { setMade(await makeFiles(saved, job, by.trim(), why.trim())); } finally { setBusy(false); }
+    try { setMade(await heard(makeFiles(file, job, by.trim(), why.trim()))); } finally { setBusy(false); }
   };
   return (
     <section class="changes shop" aria-label="Shop files">
@@ -37,7 +38,7 @@ export function ShopPanel({ saved, job, name, solids, onClose }: { saved: string
           </div>
         : <p class="refusal" role="alert">{made.recordingFailedIn
           ? <NotRecorded dir={made.recordingFailedIn} />
-          : <>Not made: {made.refusal}</>}</p>)}
+          : <>{!made.unsure && "Not made: "}{made.refusal}</>}</p>)}
     </section>
   );
 }

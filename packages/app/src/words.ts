@@ -29,10 +29,13 @@ export function wordsOf(t: string): string {
 }
 
 /** A refusal, as every answer that is not the one asked for reads. */
-export interface Refused { ok: false; refusal: string }
+export interface Refused { ok: false; refusal: string; lost?: true; changed?: true }
+/** What a page says of a saved version it asks about: its place in the data folder, and the fingerprint the list gave with it. */
+export interface AsOpened { saved?: string | undefined; print?: string | undefined }
 /**
  * The server's answer to an ask: the answer itself when it is one (JSON with ok), whatever its status; otherwise a
- * refusal in the server's own words, or that it gave no reason. Never a SyntaxError from a page of markup.
+ * refusal in the server's own words, or that it gave no reason. Never a SyntaxError from a page of markup. lost: no answer came, so
+ * what was asked for may have been done all the same.
  */
 export async function answerOf<T extends { ok: boolean }>(r: Response): Promise<T | Refused> {
   let t = "";
@@ -41,14 +44,14 @@ export async function answerOf<T extends { ok: boolean }>(r: Response): Promise<
     const j = JSON.parse(t) as unknown;
     if (j && typeof j === "object" && typeof (j as { ok?: unknown }).ok === "boolean") return j as T;
   } catch { /* not JSON */ }
-  return { ok: false, refusal: wordsOf(t) };
+  return { ok: false, refusal: wordsOf(t), lost: true };
 }
 /** Send JSON to the server and read its answer (answerOf); a server that cannot be reached is UNREACHABLE. */
 export async function ask<T extends { ok: boolean }>(url: string, body: unknown): Promise<T | Refused> {
   let r: Response;
   try {
     r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  } catch { return { ok: false, refusal: UNREACHABLE }; }
+  } catch { return { ok: false, refusal: UNREACHABLE, lost: true }; }
   return answerOf<T>(r);
 }
 
