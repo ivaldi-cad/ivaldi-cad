@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import { buildDesign, checkKept, Refusal, safeName, SCHEMA, type Design } from "@gerarden-cad/core";
+import { buildDesign, checkKept, checkRange, Refusal, safeName, SCHEMA, type Design } from "@gerarden-cad/core";
 import { backupJob, dataDir, designRecord, hashOf, history, jobName, oneAtATime, preflightVersionRecords, readWords, realOf, record, recording, type Backup, type Kind, type Who } from "./journal.ts";
 
 const WINDOWS = process.platform === "win32";
@@ -496,6 +496,7 @@ export async function saveLibraryDesign(opened: Opened, edited: Design, who: Who
   const old = checkKept(opened.design), draft = checkKept(edited), job = jobName(old), from = hashOf(old), by = who.by.trim();
   if (!samePiece(draft, old) || draft.version !== old.version) throw new Refusal("Change the design you opened. The new version is named when it is saved.");
   if (from === hashOf(draft)) throw new Refusal("Nothing changed. No new version was saved.");
+  checkRange(old, draft);
   buildDesign(draft);
   const place = path.dirname(whole(opened.row)), start = safeName(old.item).slice(0, 40); // CAD: letters enough to know the item's files by
   const names = () => { try { return fs.readdirSync(place).filter((n) => n.startsWith(start)).join("\n"); } catch { return ""; } };

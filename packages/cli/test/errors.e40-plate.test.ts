@@ -51,28 +51,29 @@ test("E40: a named size that would take a wood panel past 1000 in is refused by 
   assert.equal(panel.json.ok, true, panel.text);
   const was = files(), r = await run(["size", panel.json.file as string, "change", "long", "value=1200", ...WHO]);
   assert.equal(r.exit, 2, r.text);
-  assert.match(r.text, /"Panel" would no longer build: its width is 1200 in; it must be at most 1000 in/);
+  assert.match(r.text, /"Panel": its width is 1200 in; it must be at most 1000 in/);
   assert.deepEqual(files(), was);
 });
 
-test("E40: a design saved with a panel 1200 in long opens by command, says which step is wrong, and can be put right", async () => {
+test("E40: a design saved with two panels 1200 in long is worked on by command as any other, and neither is made longer", async () => {
   const file = path.join(dir, "Old v1.json");
-  const panel = { kind: "plate", name: "Panel", stock: "walnut 3/4", grain: "lengthwise", plane: "top", at: [0, 0, 0], w: 1200, h: 20 };
-  const rail = { kind: "member", name: "Rail", stock: "tube 1x1 16ga", from: [0, 0, 0.5], to: [24, 0, 0.5] };
-  fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Errors", item: "Old", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [panel, rail] }));
-  const list = await run(["step", file, "list"]);
-  assert.match(list.text, /Panel.*its width is 1200 in; it must be at most 1000 in/s);
-  const other = await run(["member", file, "change", "Rail", "to=30,0,0.5", ...WHO]); // another step may still change, and the panel stays as it is
-  assert.equal(other.json.ok, true, other.text);
-  assert.equal((other.json.design as { drawn: { w: number }[] }).drawn[0]!.w, 1200);
+  const panel = (name: string) => ({ kind: "plate", name, stock: "walnut 3/4", grain: "lengthwise", plane: "top", at: [0, 0, 0], w: 1200, h: 20 });
+  fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Errors", item: "Old", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [panel("Panel 1"), panel("Panel 2")] }));
+  assert.doesNotMatch((await run(["step", file, "list"])).text, /1000 in|does not build/);
   const was = files();
-  for (const worse of ["w=1300", "at=1200,0,0"]) {
-    const r = await run(["plate", other.json.file as string, "change", "Panel", worse, ...WHO]);
+  for (const [verb, name, ...words] of [["change", "Panel 1", "w=1300"], ["change", "Panel 1", "h=1300"], ["change", "Panel 1", "name=Top", "w=1300"], ["add", "Panel 3", "stock=walnut 3/4", "grain=lengthwise", "at=0,0,0", "w=1200", "h=20"]] as const) {
+    const r = await run(["plate", file, verb, name, ...words, ...WHO]);
     assert.equal(r.exit, 2, r.text);
-    assert.match(r.text, /"Panel": .*1000 in/);
+    assert.match(r.text, /its (width|height) is 1[23]00 in; it must be at most 1000 in/);
   }
   assert.deepEqual(files(), was);
-  const right = await run(["plate", other.json.file as string, "change", "Panel", "w=120", ...WHO]);
-  assert.equal(right.json.ok, true, right.text);
-  assert.doesNotMatch((await run(["step", right.json.file as string, "list"])).text, /at most 1000 in/);
+  let at = file;
+  for (const line of [["plate", "change", "Panel 1", "w=48"], ["plate", "add", "Shelf", "stock=walnut 3/4", "grain=lengthwise", "at=0,0,0", "w=24", "h=12"], ["member", "add", "Rail", "stock=tube 1x1 16ga", "from=0,0,0", "to=24,0,0"],
+    ["member", "frame", "Door", "stock=tube 1x1 16ga", "at=0,0,0", "w=24", "h=36"], ["plate", "change", "Panel 2", "name=Top Panel"], ["step", "off", "Top Panel"], ["step", "on", "Top Panel"]]) {
+    const [command, ...rest] = line, r = await run([command!, at, ...rest, ...WHO]);
+    assert.equal(r.json.ok, true, `${line.join(" ")}: ${r.text}`);
+    at = r.json.file as string;
+  }
+  const drawn = (JSON.parse(fs.readFileSync(at, "utf8")) as { drawn: { name: string; w: number }[] }).drawn;
+  assert.deepEqual(drawn.slice(0, 2).map((s) => [s.name, s.w]), [["Panel 1", 48], ["Top Panel", 1200]]);
 });

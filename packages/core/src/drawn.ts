@@ -7,7 +7,7 @@
 // its outline, round holes and place are the sketch's (profile.ts), and it goes down
 // the same road as any plate with an outline.
 import { nameText, Refusal } from "./design.ts";
-import { EPS, FAR, FARTHEST, either, isObject, knownKeys, listed, nearOrigin, num, planeFrame, readable, SMALLEST, type Said, type SketchPlane } from "./drawn-common.ts";
+import { EPS, FAR, FARTHEST, either, isObject, knownKeys, listed, nearOrigin, num, pastFarthest, planeFrame, readable, SMALLEST, type Said, type SketchPlane } from "./drawn-common.ts";
 import { FINISH_WORDS, placement, type EndCut, type Finish, type Grain, type LinearPart, type PanelPart, type Placement, type SheetPart, type Vec3 } from "./part.ts";
 import { checkOutline, pointInPolygon, segPoints, type Outline, type P2, type Seg } from "./outlines.ts";
 import { sectionRects, STOCK, type Stock } from "./stock.ts";
@@ -17,7 +17,6 @@ import { BOUGHT_KEYS, checkBought, type DrawnBought } from "./bought.ts";
 import { profileOf } from "./profile.ts";
 import { GERARDEN } from "./rules/gerarden.ts";
 import type { RuleSet } from "./rules/load.ts";
-import { KeptRefusal } from "./refusal.ts";
 import bends from "./bends.json" with { type: "json" };
 import { loadBendTable } from "./bend.ts";
 import { flangePart } from "./flange-part.ts";
@@ -242,6 +241,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN, lips?: read
     } else if (d.grain !== undefined) throw new Refusal(`${what}: grain is for wood; ${s.label} has none.`);
     if (d.plane !== "front" && d.plane !== "top" && d.plane !== "side") throw new Refusal(`${what}: draw it on the front, top or side, not "${String(d.plane)}".`);
     if (!Array.isArray(d.at) || d.at.length !== 3 || !d.at.every(num)) throw new Refusal(`${what}: "at" must be the corner's place as [x, y, z] inches.`);
+    nearOrigin(what, "its corner", d.at as number[]);
     if (!num(d.w) || !num(d.h) || (d.w as number) <= 0 || (d.h as number) <= 0) throw new Refusal(`${what}: the width and height must be sizes above 0.`);
     const w = d.w as number, h = d.h as number;
     plateFits(what, s, w, h, rules);
@@ -331,7 +331,6 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN, lips?: read
     for (let a = 0; a < ss.length; a++) for (let b = a + 1; b < ss.length; b++) {
       if (boxHit(ss[a]!, ss[b]!.x, ss[b]!.y, ss[b]!.w / 2, ss[b]!.h / 2)) throw new Refusal(`${what}: slots ${a + 1} and ${b + 1} overlap.`);
     }
-    plateRange(what, d as unknown as DrawnPlate); // last, so a plate that is also wrong another way is never kept
   });
   checkMaterials(list as DrawnStep[]);
   return list as DrawnStep[];
@@ -347,7 +346,7 @@ function plateStock(what: string, stock: unknown): Stock {
 /**
  * A plate's size, w by h, is one its maker can cut: at least 1/16 each side, and within the largest sheet the laser takes,
  * either way round (DECISIONS 2026-12-12), read from the rule set given. A wood panel and hand-cut expanded mesh (R72) have
- * no shop size yet: neither is decided (QA F8; the mesh sheet's size is Dave's to say); plateRange holds them. Throws a Refusal.
+ * no shop size yet: neither is decided (QA F8; the mesh sheet's size is Dave's to say); checkSides holds them. Throws a Refusal.
  */
 export function plateFits(what: string, s: Stock, w: number, h: number, rules: RuleSet): void {
   if (w < SMALLEST - EPS || h < SMALLEST - EPS) throw new Refusal(`${what}: at ${decimal(w)} x ${decimal(h)} it is too small to cut; each side must be at least 1/16.`);
@@ -357,17 +356,32 @@ export function plateFits(what: string, s: Stock, w: number, h: number, rules: R
   }
 }
 
-type Range = Pick<DrawnPlate, "at" | "w" | "h">;
+/** How far each plate of a list reaches: its own width and height, or those of its sketch as solved. One that cannot be worked out is not here; checkDrawn says why. */
+const sidesOf = (list: readonly DrawnStep[]) => list.flatMap((d) => {
+  if (d.kind !== "plate") return [];
+  try {
+    const { w, h } = isFromSketch(d) ? profileOf(list.find((s): s is DrawnSketch => s.kind === "sketch" && s.name === d.sketch)!).outline : d;
+    return [{ name: d.name, w, h }];
+  } catch { return []; }
+});
+
 /**
- * The range of a plate drawn by the form (step 2.46g): its corner within FARTHEST of the origin on each axis, and no side longer
- * than that. A design saved past it before there was a limit still opens, with that step broken, so this is a KeptRefusal. `was`
- * is the same plate in the design a save was opened from: what was past the limit there, and is no further past it now, is let be.
+ * No side of a plate is longer than FARTHEST (step 2.46g). Asked where a plate is made or changed, by a save, a command or the
+ * plate editor, and never where a design is opened or built, so one saved with a longer panel before there was a limit is as good
+ * as it was. `old` is the drawn list the change was made from, sizes worked out in both: a side past the limit there, and no longer
+ * now, is let be. A plate is found there by its name, in any case; one renamed is one whose name is gone, each counted once.
  */
-export function plateRange(what: string, { at, w, h }: Range, was?: Range): void {
-  const past = (now: number, then = 0) => Math.abs(now) > Math.max(FARTHEST, Math.abs(then));
-  nearOrigin(what, "its corner", at.map((v, k) => (past(v, was?.at[k]) ? v : 0)), KeptRefusal);
-  for (const [side, now, then] of [["width", w, was?.w], ["height", h, was?.h]] as const) {
-    if (past(now, then)) throw new KeptRefusal(`${what}: its ${side} is ${readable(now) ? `${fraction(now)} in` : "far too big"}; it must be ${FAR}.`);
+export function checkSides(old: readonly DrawnStep[], next: readonly DrawnStep[]): void {
+  const low = (s: { name: string }) => s.name.toLowerCase(), names = new Set(next.map(low)), was = sidesOf(old);
+  const gone = was.filter((o) => !names.has(low(o))).sort((a, b) => a.w * a.h - b.w * b.h); // the smallest that will do, so a longer one is left for a longer plate
+  const longer = (now: number, then = 0) => now > FARTHEST && !(now <= then);
+  for (const p of sidesOf(next)) {
+    if (!longer(p.w) && !longer(p.h)) continue;
+    const renamed = gone.findIndex((o) => !longer(p.w, o.w) && !longer(p.h, o.h));
+    const mine = was.find((o) => low(o) === low(p)) ?? (renamed < 0 ? undefined : gone.splice(renamed, 1)[0]);
+    for (const [side, now, then] of [["width", p.w, mine?.w], ["height", p.h, mine?.h]] as const) {
+      if (longer(now, then)) throw new Refusal(`"${p.name}": its ${side} is ${readable(now) ? `${pastFarthest(now)} in` : "far too big"}; it must be ${FAR}.`);
+    }
   }
 }
 

@@ -9,7 +9,7 @@
 // saying which face the plate was put on, and why a face was refused (D1 review R6, 13 Dec 2026).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { plateOnFace, runsInto, type Solid } from "@gerarden-cad/geom";
-import { boltCircle, checkDrawn, drawnOutline, type Drawn, type DrawnCorner, type DrawnNotch, type PlateEdge, holeGrid, holeRow, type DrawnPlate, type SketchPlane } from "@gerarden-cad/core/drawn";
+import { boltCircle, checkDrawn, checkSides, drawnOutline, type Drawn, type DrawnCorner, type DrawnNotch, type PlateEdge, holeGrid, holeRow, type DrawnPlate, type SketchPlane } from "@gerarden-cad/core/drawn";
 import { faceWords, type PickedFace } from "@gerarden-cad/core/sketch-face";
 import { FINISH_WORDS, type Grain, type Finish } from "@gerarden-cad/core/part";
 import { Refusal } from "@gerarden-cad/core/design";
@@ -136,7 +136,7 @@ export function Sketch({ plates, saved, ed, setEd, drawn, resolveDrawing, isNew,
     const next = [...drawn];
     if (at < 0) next.push(plate);
     else next[at] = plate;
-    try { checkDrawn(resolveDrawing(next)); return ""; } catch (e) { return (e as Error).message; }
+    try { checkDrawn(resolveDrawing(next)); checkSides(original ? [sizedStep(original, resolveDrawing) ?? original] : [], resolveDrawing([plate])); return ""; } catch (e) { return (e as Error).message; }
   }, [plate, original, drawn, resolveDrawing]);
   // The plate still on the face it was put on, and whether, as sized now, it runs into that part (D1 review R5). It is
   // never resized to fit: that would be choosing its size for the person.

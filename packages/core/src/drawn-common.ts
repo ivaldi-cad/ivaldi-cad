@@ -59,11 +59,13 @@ export const FAR = `at most ${FARTHEST} in, the farthest anything here may be`;
  * digits that tells a shop nothing, so the refusal says what is wrong without it.
  */
 export const readable = (x: number) => Math.abs(x) < 1e6;
-/** Refuses a point further than FARTHEST from the origin on any axis; `Why` is KeptRefusal for one a saved design still opens with. */
-export function nearOrigin(what: string, word: string, p: readonly number[], Why = Refusal): void {
+/** A figure past the limit, never said as the limit itself: 1000.000001 to its last digit, where four places would say 1000. */
+export const pastFarthest = (x: number): string => (Math.abs(Number(decimal(x))) > FARTHEST ? decimal(x) : String(x));
+/** Refuses a point further than FARTHEST from the origin on any axis. */
+export function nearOrigin(what: string, word: string, p: readonly number[]): void {
   p.forEach((c, k) => {
     const axis = "XYZ"[k]!;
-    if (Math.abs(c) > FARTHEST) throw new Why(`${what}: ${word} is ${readable(c) ? `at ${axis} ${decimal(c)}` : `far out on ${axis}`}, more than ${FARTHEST} in from the origin; keep every drawn part within ${FARTHEST} in of it on X, Y and Z.`);
+    if (Math.abs(c) > FARTHEST) throw new Refusal(`${what}: ${word} is ${readable(c) ? `at ${axis} ${pastFarthest(c)}` : `far out on ${axis}`}, more than ${FARTHEST} in from the origin; keep every drawn part within ${FARTHEST} in of it on X, Y and Z.`);
   });
 }
 
