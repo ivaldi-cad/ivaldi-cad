@@ -20,16 +20,19 @@ export function layOut(root: HTMLElement, kept: Kept, held: Screen["held"]["curr
   const top = bar.offsetTop + bar.offsetHeight + gap, foot = rule ? H - rule.offsetTop + gap : m;
   root.style.setProperty("--top", `${top}px`);
   const cover = { left: 0, top, right: 0, bottom: foot };
+  const tree = root.querySelector<HTMLElement>("[data-pane=tree]"), back = root.querySelector<HTMLElement>(".treeback");
   let beside = 0; // what stands beside the cube; the short rules panel hangs under it
   for (const el of root.querySelectorAll<HTMLElement>("[data-pane]")) {
     const id = el.dataset.pane as PaneId, moved = held?.id === id ? held.place : kept.at[id];
-    const drop = id === "glance" && !moved ? px(root, "--under-cube") : 0;
+    const drop = moved ? 0 : id === "glance" ? px(root, "--under-cube") : id === "plate" && back ? back.offsetHeight + gap : 0;
     el.style.maxHeight = `${Math.max(px(root, "--least"), H - top - foot - drop)}px`;
-    const home = { x: id === "tree" ? m : W - m - el.offsetWidth, y: top + drop }, p = inside(root, el, moved ?? home);
+    // The plate's panel stands beside the parts list while that is in its place, and under its button when it is closed. In a narrow window it stands over it.
+    const by = id === "plate" && tree && !kept.at.tree && held?.id !== "tree" ? m + tree.offsetWidth + gap : m, fits = W - by - el.offsetWidth >= el.offsetWidth;
+    const home = { x: id === "tree" ? m : id === "plate" ? (fits ? by : m) : W - m - el.offsetWidth, y: top + drop }, p = inside(root, el, moved ?? home);
     el.style.left = `${p.x}px`;
     el.style.top = `${p.y}px`;
     if (moved) continue;
-    if (id === "tree") { cover.left = m + el.offsetWidth; continue; }
+    if (id === "tree" || id === "plate") { cover.left = Math.max(cover.left, home.x + el.offsetWidth); continue; }
     cover.right = Math.max(cover.right, m + el.offsetWidth);
     if (id !== "glance") beside = m + el.offsetWidth;
   }
@@ -42,6 +45,7 @@ export function layOut(root: HTMLElement, kept: Kept, held: Screen["held"]["curr
     beside = cover.right;
   }
   root.style.setProperty("--cube", `${cover.top}px`);
+  root.style.setProperty("--left", `${cover.left}px`);
   root.style.setProperty("--right", `${beside}px`);
   root.style.setProperty("--foot", `${cover.bottom}px`);
   root.style.setProperty("--room", `${W - cover.left - cover.right}px`);

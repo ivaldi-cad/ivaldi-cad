@@ -31,7 +31,7 @@ export function round(px: See, m: P2, r: number) {
 
 /**
  * A size box. Until something is typed it follows what the hand does, all of it picked, so the first key takes its place.
- * Enter keeps it; Tab goes round the boxes that are open together.
+ * Enter keeps it; Tab goes round the boxes that are open together, or on to the panel they belong to (free).
  */
 export function Size({ label, value, text, first, bad, onText, onKeep, onLeave }: { label: string; value: number | string; text: string | undefined; first?: boolean | undefined; bad?: boolean | undefined; onText: (t: string) => void; onKeep: () => void; onLeave?: () => void }) {
   const ref = useRef<HTMLInputElement>(null), shown = text ?? (typeof value === "number" ? showSize(value) : value);
@@ -42,7 +42,9 @@ export function Size({ label, value, text, first, bad, onText, onKeep, onLeave }
     onKeyDown={(e) => {
       if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); onKeep(); }
       if (e.key !== "Tab" || e.ctrlKey || e.altKey) return;
-      const all = [...e.currentTarget.closest(".floats")!.querySelectorAll<HTMLInputElement>(".sz")], i = all.indexOf(e.currentTarget);
+      const set = e.currentTarget.closest(".floats:not(.free)");
+      if (!set) return;
+      const all = [...set.querySelectorAll<HTMLInputElement>(".sz")], i = all.indexOf(e.currentTarget);
       e.preventDefault(); e.stopPropagation();
       all[(i + (e.shiftKey ? all.length - 1 : 1)) % all.length]!.focus();
     }} />;

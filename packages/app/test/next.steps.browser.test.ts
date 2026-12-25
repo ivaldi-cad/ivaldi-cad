@@ -187,7 +187,7 @@ test("the part stays in sight and the view where you left it while the modeller 
 
 test("the timeline: the marker by mouse and by key, a step opened by a double click or its menu, turned off and on, moved, refused a delete that something stands on, and a step this screen does not know opens in the old one", async () => {
   const who = await person(), p = await open(who), shown = (n: number) => p.locator(`.view[data-shown="${n}"]`).waitFor();
-  await start(p, "Steps", [plate("Floor"), ...held("Block", 6, 4, 1), plate("Lid", [0, 0, 4])]);
+  await start(p, "Steps", [{ kind: "member", name: "Floor", stock: "tube 1x1 16ga", from: [0, 0, 0], to: [8, 0, 0] }, ...held("Block", 6, 4, 1), plate("Lid", [0, 0, 4])]);
   await shown(3);
   const marker = p.getByRole("slider", { name: "Built up to here" }), at = () => marker.getAttribute("aria-valuenow");
   const from = (await marker.boundingBox())!, to = (await step(p, "Floor").boundingBox())!;
@@ -227,7 +227,7 @@ test("the timeline: the marker by mouse and by key, a step opened by a double cl
   await menu("Floor", "Edit");
   await p.locator(".app.next").waitFor({ state: "detached" });
   await p.getByLabel("Name", { exact: true }).waitFor();
-  assert.equal(await p.getByLabel("Name", { exact: true }).inputValue(), "Floor", "the old screen, at that plate");
+  assert.equal(await p.getByLabel("Name", { exact: true }).inputValue(), "Floor", "the old screen, at that member");
   await who.close();
 });
 

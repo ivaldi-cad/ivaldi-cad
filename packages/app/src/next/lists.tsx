@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { activeRules } from "@gerarden-cad/core/rules/active";
 import { CHECK_IDS } from "@gerarden-cad/core/rules/schema";
 import { fraction } from "@gerarden-cad/core/units";
-import { solidsNotInText, weightText, withWhy } from "@gerarden-cad/core/solids";
+import { solidsNotCheckedNamed, solidsNotInText, weightText, withWhy } from "@gerarden-cad/core/solids";
 import type { Check } from "@gerarden-cad/geom";
 import { properties } from "../properties.ts";
 import type { Ctx } from "../state.tsx";
@@ -18,6 +18,10 @@ export const behind = (c: Ctx) => (!!c.model && (!!c.workerErr || c.building || 
 export const waiting = (c: Ctx) => (!!c.shownDesign && !c.buildError && (!!c.workerErr || c.building || c.modelled.pending || (!c.currentSteps && !c.refused))) || undefined;
 /** The word for that, in place of a pass: one that stopped building will give no answer. */
 const pending = (c: Ctx) => (waiting(c) ? (c.workerErr ? "not checked" : "checking") : undefined);
+/** What stands in place of a pass, in words: how many solids are being checked, or could not be. Checking is not clean. */
+const open = (c: Ctx) => { const word = pending(c), n = c.unchecked.length; return !n ? word : word === "checking" ? `checking ${n}` : `${n} not checked`; };
+/** Which solids those are, and why, for the pointer that rests on the bar. Empty when every one is checked. */
+export const uncheckedNamed = (c: Ctx) => (c.unchecked.length ? `${solidsNotCheckedNamed(c.unchecked, Object.fromEntries(c.notChecked))}.` : "");
 /** `now`; but for the first 0.4 s of a wait, what stood for this design before it, so that a quick build does not flash (E48). Another design's is never kept. */
 function useGrace<T>(c: Ctx, now: T): T {
   const on = !!waiting(c) && !c.workerErr, held = useRef<{ pick: number; value: T } | null>(null), [late, setLate] = useState(false);
@@ -26,6 +30,11 @@ function useGrace<T>(c: Ctx, now: T): T {
   return on && !late && held.current?.pick === c.pick ? held.current.value : now;
 }
 const GRACE = 400; // CAD: milliseconds, the wait of the underline in next.css
+/** Those solids on a page, red once no answer is on its way any more. */
+function Unchecked({ c }: { c: Ctx }) {
+  const said = useGrace(c, c.unchecked.length ? solidsNotInText(withWhy(c.unchecked, Object.fromEntries(c.notChecked)), "the checks") : "");
+  return said ? <p class={pending(c) === "checking" ? "fine" : "warn"}>{said}</p> : null;
+}
 /** A list read from the built piece, marked while it is behind. */
 const counted = <P extends { c: Ctx }>(List: (p: P) => VNode) => (p: P) => <div class="counted" aria-busy={behind(p.c)}><List {...p} /></div>;
 const failed = (r: Check) => r.state === "FAIL" || r.state === "SKIP";
@@ -46,15 +55,15 @@ const rowsOf = (c: Ctx, rules: boolean) => { const theirs = ruleCodes(); return 
 const spokenFor = (c: Ctx) => { const theirs = ruleCodes(); return allRows(c).filter((r) => theirs.has(r.rule) || failed(r)); };
 const STATES: Record<Check["state"], [string, string]> = { PASS: ["pass", "\u2713 Pass"], FAIL: ["fail", "\u2717 Fail"], SKIP: ["fail", "\u2717 Not checked"], "N/A": ["none", "\u25CB Does not apply"] };
 
-/** The checks in a word for the bar: how many fail, or how many shop rules pass. No pass is given while the answer is not in. */
+/** The checks in a word for the bar: how many fail, or how many shop rules pass. No pass is given while an answer is not in, or a solid is not checked. */
 export function ruleTally(c: Ctx): { state: string; text: string } | null {
   const rows = spokenFor(c), bad = rows.filter(failed).length;
-  const pass = rows.filter((r) => r.state === "PASS").length, said = pending(c);
+  const pass = rows.filter((r) => r.state === "PASS").length, said = open(c);
   return bad ? { state: "fail", text: `\u2717 ${bad} fail` } : said ? { state: "", text: said } : pass ? { state: "pass", text: `\u2713 ${pass}` } : null;
 }
 export const useRuleTally = (c: Ctx) => useGrace(c, ruleTally(c));
 function Tally({ c, rows }: { c: Ctx; rows: Check[] }) {
-  const n = (state: Check["state"]) => rows.filter((r) => r.state === state).length, said = useGrace(c, pending(c));
+  const n = (state: Check["state"]) => rows.filter((r) => r.state === state).length, said = useGrace(c, open(c));
   return <p class="tally" role="status">{said ? <span class="st">{said}</span> : n("PASS") > 0 && <span class="st pass">{"\u2713"} {n("PASS")} pass</span>}{rows.some(failed) && <span class="st fail">{"\u2717"} {rows.filter(failed).length} fail</span>}{!said && n("N/A") > 0 && <span class="st">{"\u25CB"} {n("N/A")} do not apply</span>}</p>;
 }
 /** Point at a row and the parts it names light up in the view. */
@@ -74,20 +83,20 @@ function Rows({ c, rules, only }: { c: Ctx; rules: boolean; only?: Check[] }) {
 export const Rules = counted(RuleList);
 function RuleList({ c, plain }: { c: Ctx; plain?: boolean }) {
   const rows = rowsOf(c, true);
-  return rows.length ? <>{!plain && <Tally c={c} rows={rows} />}<Rows c={c} rules /></> : <p>No shop rule covers this design yet.</p>;
+  return <>{!plain && <Unchecked c={c} />}{rows.length ? <>{!plain && <Tally c={c} rows={rows} />}<Rows c={c} rules /></> : <p>No shop rule covers this design yet.</p>}</>;
 }
 export const Checks = counted(CheckList);
 function CheckList({ c }: { c: Ctx }) {
   const rows = rowsOf(c, false);
   return <>{rows.length ? <><Tally c={c} rows={rows} /><Rows c={c} rules={false} /></> : <p>Nothing to check yet.</p>}
-    {c.unchecked.length > 0 && <p class="warn">{solidsNotInText(withWhy(c.unchecked, Object.fromEntries(c.notChecked)), "the checks")}</p>}<p class="fine">A pass covers only the line it is on.</p></>;
+    <Unchecked c={c} /><p class="fine">A pass covers only the line it is on.</p></>;
 }
 /** The short rules panel beside the part: how it stands, and the first few that fail. */
 export function Glance({ c, s }: { c: Ctx; s: Screen }) {
   const rows = useGrace(c, spokenFor(c)), few = rows.filter(failed).slice(0, 2);
   return <div class="body counted" aria-busy={waiting(c)}><Tally c={c} rows={rows} />{few.length > 0 && <Rows c={c} rules only={few} />}<button onClick={() => s.toggle("rules")}>See every rule</button></div>;
 }
-export const hasRules = (c: Ctx) => spokenFor(c).length > 0;
+export const hasRules = (c: Ctx) => spokenFor(c).length > 0 || c.unchecked.length > 0;
 
 export const Cut = counted(CutTable);
 function CutTable({ c }: { c: Ctx }) {

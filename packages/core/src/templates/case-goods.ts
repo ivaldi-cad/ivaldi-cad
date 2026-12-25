@@ -39,12 +39,12 @@ import { SLIDE_BLANKS, SLIDE_SIZES, v } from "../constants.ts";
 import { boxSize, orderedSize } from "../cutlist.ts";
 import { live, perRules } from "../rules/active.ts";
 import { asSize, stickWords } from "../rules/words.ts";
-import { decimal, dimensionSize, fraction, fractionWithDecimal } from "../units.ts";
+import { decimal, dimensionSize, EPS, fraction, fractionWithDecimal } from "../units.ts";
 import { Refusal, type Override } from "../design.ts";
 import { cross, localSize, placement, toWorld, worldBox, type Box, type EndCut, type Finish, type ItemBody, type ItemPart, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { TOP_FOR_PANEL, TOPS_FOR_PANEL, TOP_WOODS as ALL_TOPS, isButcherBlock, slabRefusal, stock } from "../stock.ts";
 import { OUTLINES, segPoints } from "../outlines.ts";
-import { AX, boxFrame, neg } from "./geom.ts";
+import { alike, an, AX, boxesOf as boxesAt, boxFrame, boxOf, by, DRAWN, extent, floorOf, highOf, inPlace, neg, outside, roomBetween, rooms, said, told, withNotes, type Note, type Room } from "./geom.ts";
 import { KEYHOLE_PLATE, PLATE, PLATES, studOc } from "./keyhole.ts";
 
 /** The id the rule checks know a case good by: every case-goods template id starts "case.". */
@@ -267,12 +267,19 @@ export function readCarcass(p: Record<string, unknown>): CarcassParams {
   return out;
 }
 
-export interface Carcass { parts: Part[]; notes: string[]; frame: Frame }
+/** `notes` are written from the parts at their first read: a part moved after the build is in them. */
+export interface Carcass { parts: Part[]; readonly notes: string[]; frame: Frame }
+/** The same with `lines`, what writes its notes, for the template that adds its own. */
+export interface Drafted { parts: Part[]; lines: Note[]; frame: Frame }
 
 /** Builds the carcass. `nextId` lets a template that calls it keep one id sequence. */
 /** A stacked case (Client A 7): the 1x1 mid rail's underside; the front stiles stop under it, the back ones split at it. */
 export interface CarcassStack { mid: number }
-export function carcass(params: Record<string, unknown>, nextId?: () => string, stack?: CarcassStack): Carcass {
+export function carcass(params: Record<string, unknown>): Carcass {
+  const { parts, lines, frame } = draftCarcass(params);
+  return withNotes({ parts, frame }, lines);
+}
+function draftCarcass(params: Record<string, unknown>, nextId?: () => string, stack?: CarcassStack, saved: readonly Override[] = []): Drafted {
   const P = readCarcass(params);
   const f = frameOf(P);
   const parts: Part[] = [];
@@ -450,10 +457,29 @@ export function carcass(params: Record<string, unknown>, nextId?: () => string, 
   }
   item("top-screws", "screw GRK 1-1/4 T15", v("GUSSET_SCREWS") * 2 * P.gusset_at.length, "top, up through the gussets (R17)");
 
-  const notes = [
-    `Case ${dimensionSize(P.W)} W x ${dimensionSize(P.D)} D x ${dimensionSize(P.H)} H; frame ${dimensionSize(f.fx1 - f.fx0)} x ${dimensionSize(f.fy1 - f.fy0)} x ${dimensionSize(f.fh)}; inside between the legs ${dimensionSize(span)} x ${dimensionSize(depth)}; opening ${dimensionSize(oh)} tall (${dimensionSize(f.zb)} to ${dimensionSize(f.zt)} off the floor).`,
-    `Top: ${top.label} ${dimensionSize(tt)}, ${dimensionSize(P.W)} x ${dimensionSize(P.D)}, 1" overhang all round, ${block ? "" : `straight edges eased ${ease}, `}grain along the ${deep ? "depth (the longer side)" : "length"}${P.top_stain ? `, ${P.top_stain} stain` : ""}; `
-      + `${P.gusset_at.length} gussets on each ${deep ? "side top rail" : "long rail"} at ${P.gusset_at.map(dimensionSize).join(", ")}${P.gusset_stated ? "" : " (spaced evenly, half a pitch at each end)"}.`,
+  const legs = (at: string) => boxesAt(parts, new RegExp(`^frame\\.leg\\.${at}$`));
+  /** Where these sit along the top (its middle, from the top's low end), while they are all under it and on this rail. */
+  const along = (mine: readonly Box[], rail: readonly Box[], way: 0 | 1): number[] => {
+    const top = boxOf(parts, "top.slab")!, lo = 2 * way, hi = lo + 1;
+    const on = inPlace([...mine, top], way, rail) && mine.every((m) => [rail, [top]].every((bs) => bs.some((b) => m[hi]! > b[lo]! && m[lo]! < b[hi]!)));
+    return mine.map((b) => (on ? (b[lo]! + b[hi]!) / 2 - top[lo]! : 0)).sort((a, b) => a - b);
+  };
+  const under = { left: "side.rail.L.top", right: "side.rail.R.top", front: "face.rail.top", back: "back.rail.top" };
+  /** The gussets where they stand, from the top's left end (or its front), once one or the top has been moved by hand. */
+  const gussetsMoved = () => {
+    if (!parts.some((p) => /^top\.(slab$|gusset\.)/.test(p.role) && saved.some((o) => o.part === p.role || o.part === p.name))) return undefined;
+    const rows = sets.map(([s]) => [s, along(boxesAt(parts, ofRole(`top.gusset.${s}`)), boxesAt(parts, ofRole(under[s])), deep ? 1 : 0)] as const).filter(([, at]) => at.length).map(([s, at]) => [s, listed(at)] as const);
+    return `gussets ${new Set(rows.map(([, at]) => at)).size === 1 && rows.length > 1 ? `${rows[0]![1]} on the ${rows.map(([s]) => s).join(" and ")} rails` : rows.map(([s, at]) => `${at} on the ${s} rail`).join(" and ")}`;
+  };
+  const notes: Note[] = [
+    () => {
+      const size = (role: RegExp) => outside(parts, role).map((x) => told([x])), [w, d, h] = size(parts.some((p) => /^(wall|hutch)\./.test(p.role)) ? CASE_ONLY : /./), floor = floorOf(parts);
+      const low = faceRails(parts, "bottom"), high = faceRails(parts, "top"), [from, to, tall] = [alike(low.map((b) => b[5] - floor)), alike(high.map((b) => b[4] - floor)), told([roomBetween(low, high, 2, boxesAt(parts, FACE))])]; // CAD: a box's ends, by index
+      return `Case ${w} W x ${d} D x ${h} H; frame ${size(LEGS).join(" x ")}; inside between the legs ${by([told([roomBetween(legs(".L"), legs(".R"), 0)]), told([roomBetween(legs("F."), legs("B."), 1)])])}; `
+        + `opening ${[from, to, tall].includes(DRAWN) ? DRAWN : `${tall} tall (${from} to ${to} off the floor)`}.`;
+    },
+    () => `Top: ${top.label} ${dimensionSize(tt)}, ${dimensionSize(P.W)} x ${dimensionSize(P.D)}, ${overhang(P, parts, (x) => `${dimensionSize(x)}"`).replace(/^\S+ overhang$/, "$& all round")}, ${block ? "" : `straight edges eased ${ease}, `}grain along the ${deep ? "depth (the longer side)" : "length"}${P.top_stain ? `, ${P.top_stain} stain` : ""}; `
+      + `${gussetsMoved() ?? `${P.gusset_at.length} gussets on each ${deep ? "side top rail" : "long rail"} at ${P.gusset_at.map(dimensionSize).join(", ")}${P.gusset_stated ? "" : " (spaced evenly, half a pitch at each end)"}`}.`,
   ];
   if (P.holes_for_hutch) {
     // The hutch's leg centres are 2 in from its top's edges (1 over, a 2x2 leg); it sits centred and flush at the back (Client A 5).
@@ -461,12 +487,17 @@ export function carcass(params: Record<string, unknown>, nextId?: () => string, 
     notes.push(`Top drilled for the hutch standing on it (${dimensionSize(h.W)} x ${dimensionSize(h.D)}, centred, flush at the back): 3/8 holes at x ${dimensionSize(hx0 + edge)} and ${dimensionSize(hx0 + h.W - edge)}, `
       + `${dimensionSize(P.D - h.D + edge)} in from the front for the tie bolts and ${dimensionSize(edge)} in from the back for the pins (Client A 5).`);
   }
-  if (P.casters) notes.push(`On 4 locking casters (R56: the WBD WEIBIDA 3" plate swivel caster for islands and heavy pieces), each under a 1/4 x ${dimensionSize(v("CASTER_PLATE"))} x ${dimensionSize(v("CASTER_PLATE"))} mount plate `
-    + `welded on a leg's foot; no toe: the legs and bottom rails start ${dimensionSize(f.lift)} up, on the plates (Client B kitchen 9, Dave 2026-12-10).`);
+  const feet = () => { const floor = floorOf(parts); return [...boxesAt(parts, LEGS), ...boxesAt(parts, /^(face|back|side)\.rail\.(.*\.)?bottom(\.|$)/)].map((b) => b[4] - floor); }; // CAD: a box's ends, by index
+  if (P.casters) notes.push(() => `On 4 locking casters (R56: the WBD WEIBIDA 3" plate swivel caster for islands and heavy pieces), each under a 1/4 x ${dimensionSize(v("CASTER_PLATE"))} x ${dimensionSize(v("CASTER_PLATE"))} mount plate `
+    + `welded on a leg's foot; no toe: the legs and bottom rails start ${told(feet(), (s) => `${s} up`)}, on the plates (Client B kitchen 9, Dave 2026-12-10).`);
   if (P.standing) notes.push(`Stands on a base: each leg on a 1/8 plate, the front two tapped 5/16-18 for tie bolts up through the base's top, a 3/8 x 3/4 pin welded under each back plate into the top (Client A 5).`);
-  if (f.hang) notes.push(`Hangs on ${PLATES} keyhole plates ${studOc()}" apart on its 2x2 back top rail (at x ${hangXs.map(dimensionSize).join(" and ")}), 3/8 lags in studs by the installer; `
-    + `2 pads on the back legs' feet; it stands 1/8 off the wall (Dave 2026-12-10).`);
-  return { parts, notes, frame: f };
+  if (f.hang) notes.push(() => {
+    const at = along(boxesAt(parts, ofRole("hang.plate")), boxesAt(parts, /^(back\.rail\.top|frame\.leg\.B[LR])$/), 0);
+    const pads = boxesAt(parts, /^hang\./), back = legs("B."), off = inPlace(pads, 1, back) ? pads.map((b) => b[3] - Math.max(...back.map((l) => l[3]))) : [0]; // CAD: a box's ends, by index
+    return `Hangs on ${PLATES} keyhole plates ${told(at.slice(1).map((x, i) => x - at[i]!), (s) => `${s}" apart`)} on its 2x2 back top rail (${listed(at).replace("at", "at x").replace(", ", " and ")}), 3/8 lags in studs by the installer; `
+      + `2 pads on the back legs' feet; it stands ${said(off, (s) => `${s} off the wall`, DRAWN, fraction)} (Dave 2026-12-10).`;
+  });
+  return { parts, lines: notes, frame: f };
 }
 
 // =====================================================================================
@@ -580,6 +611,82 @@ export function segmentsOf(P: Pick<CaseParams, "bays" | "dividers">): number[][]
 export const segmentShelves = (P: Pick<CaseParams, "bays" | "dividers" | "shelves">, seg: number[]): number[] => P.dividers.length ? P.bays[seg[0]!]!.shelves : P.shelves;
 /** A compartment in words: "bay 3", "bays 1 and 2". */
 export const segmentWords = (seg: number[]): string => `bay${seg.length === 1 ? "" : "s"} ${andList(seg.map((i) => String(i + 1)))}`;
+
+/** The case alone, without what stands on it or behind it. */
+export const CASE_ONLY = /^(?!wall\.|hutch\.|drawn\.)/;
+const LEGS = /^frame\.leg\.[FB][LR]$/;
+const WALL_POSTS = /^wall\.post\./;
+/** The parts whose role is this one, or goes on from it with a dot ("door.L.tube"). */
+const ofRole = (role: string) => new RegExp(`^${role.replaceAll(".", "\\.")}(\\.|$)`);
+/** The front frame, which the doors lie over. */
+const FACE = /^(face\.|frame\.leg\.F[LR]$)/;
+/** The rails of the front frame with this name, whole or in pieces. */
+const faceRails = (parts: readonly Part[], name: string) => boxesAt(parts, ofRole(`face.rail.${name}`));
+/** Where a rail stands above the floor: "at 27 to 29". */
+const railAt = (parts: readonly Part[], role: RegExp): string => {
+  const floor = floorOf(parts), rails = boxesAt(parts, role), [from, to] = [4, 5].map((k) => alike(rails.map((b) => b[k]! - floor))); // CAD: a box's ends, by index
+  return from === DRAWN || to === DRAWN || !inPlace(rails, 2, boxesAt(parts, LEGS)) ? DRAWN : `at ${from} to ${to}`;
+};
+/** Places in a row: "at 14, 24". */
+const listed = (places: readonly number[]): string => { const at = places.map((x) => told([x])); return !at.length || at.includes(DRAWN) ? DRAWN : `at ${at.join(", ")}`; };
+
+// ---- how the notes measure the finished case: the customer's (console.ts, bar.ts, steps 2.44e and 2.44g) and the shop's below (step 2.44h)
+
+/**
+ * Each bay at its narrowest, front to back: between everything that stands at its two sides, and with `lined` the liners and
+ * surrounds of what the bays hold too. An end bay on the room floor has no end stile at the front (case.bar@1): the one at the
+ * back stands behind what the bay holds.
+ */
+export function bayOpenings(P: Pick<CaseParams, "bays" | "dividers">, parts: readonly Part[], lined = false): Room[] {
+  const n = P.bays.length, at = (k: number) => {
+    const side = k ? (k < n ? k + 1 : "R") : "L";
+    return boxesAt(parts, new RegExp(`^((face\\.stile|${boxOf(parts, `face.stile.${side}`) ? "back\\.stile|" : ""}depth\\.rail|side\\.rail|sidepanel)\\.${side}|frame\\.leg\\.[FB]${side}|divider\\.${P.dividers.indexOf(k + 1) + 1}`
+      + `${lined ? `|appliance\\.(${k}\\.(liner|surround)\\.R|${k + 1}\\.(liner|surround)\\.L)` : ""})(\\.|$)`));
+  };
+  return rooms(Array.from({ length: n + 1 }, (_, k) => at(k)), 0);
+}
+
+/** How far the top stands past the legs. One size reads 1" overhang; else each side is told. A side it is flush with by choice (at the ends, or at the wall) is told only when the sides differ. */
+export function overhang(C: CarcassParams, parts: readonly Part[], size?: (x: number) => string): string {
+  const f = frameOf(C), top = boxOf(parts, "top.slab")!, [x0, x1, y0, y1] = top, at = (which: string) => boxesAt(parts, new RegExp(`^frame\\.leg\\.${which}$`));
+  const stands = ([[".L", ".R"], ["F.", "B."]] as const).map(([low, high], way) => roomBetween(at(low), at(high), way as 0 | 1) > 0 && inPlace([top], way as 0 | 1, boxesAt(parts, LEGS)));
+  const legs = (which: string, way: 0 | 1, past: (leg: Box) => number) => at(which).map((b) => (stands[way] ? past(b) : -1));
+  const sides: [string, number, number[]][] = [
+    ["left", f.fx0, legs(".L", 0, (b) => b[0] - x0)], ["right", C.W - f.fx1, legs(".R", 0, (b) => x1 - b[1])],
+    ["front", f.fy0, legs("F.", 1, (b) => b[2] - y0)], ["back", C.D - f.fy1, legs("B.", 1, (b) => y1 - b[3])], // CAD: a box's ends, by index
+  ];
+  const sidesTold = sides.map(([side, , past]) => (past.every((x) => Math.abs(x) < EPS) ? `flush ${side}` : said(past, (s) => `${s} ${side}`, DRAWN, size)));
+  if (sidesTold.includes(DRAWN)) return `overhang ${DRAWN}`;
+  const sizes = new Set(sides.flatMap(([, set, past]) => (set ? [said(past, undefined, DRAWN, size)] : [])));
+  return sizes.size === 1 && !sizes.has(DRAWN) && sides.every(([side, set], k) => set || sidesTold[k] === `flush ${side}`) ? `${[...sizes][0]} overhang` : `overhang ${sidesTold.join(", ")}`;
+}
+
+/** A shelf as it stands: its compartment, its height as set (by which a light names it), its top above the floor, the bays it reaches into, and whether it is still in the case and in its place there. */
+export interface ShelfAt { seg: number; set: number; top: number; over: number[]; kept: boolean }
+
+/** The case's shelves, compartment by compartment, and a stacked case's open ones above its mid rail. One under a stacked case's mid rail, or over it, is out of its place on the other side. */
+export function shelvesAt(P: CaseParams, parts: readonly Part[]): { inside: ShelfAt[]; above: ShelfAt[] } {
+  const bays = bayOpenings(P, parts), legs = boxesAt(parts, LEGS), under = boxOf(parts, "top.slab")![4], floor = floorOf(parts); // CAD: a box's ends, by index
+  const foot = floorOf(parts.filter((p) => p.role.startsWith("frame.leg."))); // a shelf let down under the feet is no longer in the case
+  const mids = P.stack ? boxesAt(parts, /^(face|back)\.rail\.mid$/).map((b) => b[4]) : [under]; // CAD: a box's ends, by index
+  const at = (key: string, seg: number, set: number, lo: number, hi: number): ShelfAt => {
+    const box = boxOf(parts, `shelf.${key}`)!, [x0, x1, , , , top] = box, over = bays.flatMap((b, i) => (x0 < b.x1 && x1 > b.x0 ? [i] : []));
+    return { seg, set, top: top - floor, over, kept: over.length > 0 && top > lo && top <= hi && inPlace([box], 2, legs) };
+  };
+  return { inside: segmentsOf(P).flatMap((seg, k) => segmentShelves(P, seg).map((h, j) => at(`${k + 1}.${j + 1}`, k, h, foot, Math.min(...mids)))), above: (P.stack?.shelves ?? []).map((h, j) => at(`open.${j + 1}`, -1, h, Math.max(...mids), under)) };
+}
+
+/** Tops of shelves, lowest first: none once one of them has left the case or its place in it. */
+export const topsOf = (list: readonly ShelfAt[]): number[] => (list.every((s) => s.kept) ? list.map((s) => s.top).sort((a, b) => a - b) : []);
+
+/** Where a reader finds the shelves behind the fronts, left to right: a bay, or the bays a shelf reaches into, once, and the tops of the shelves there. */
+export function shelfList(P: CaseParams, inside: readonly ShelfAt[]): { where: string; tops: number[] }[] {
+  const segs = segmentsOf(P), found = inside.map((s) => ({ s, bays: s.kept ? s.over : segs[s.seg]! })).sort((a, b) => a.bays[0]! - b.bays[0]!);
+  const words = (bays: number[]) => (!P.dividers.length && bays.length === P.bays.length ? ACROSS : segmentWords(bays));
+  return [...new Set(found.map((f) => words(f.bays)))].map((where) => ({ where, tops: topsOf(found.filter((f) => words(f.bays) === where).map((f) => f.s)) }));
+}
+/** Where a shelf stands that runs through every bay. */
+export const ACROSS = "across the case";
 
 export function readCase(p: Record<string, unknown>): CaseParams {
   if (p.drawers !== undefined) throw new Refusal(`Drawers go in a bay: give the bay "drawers": { "faces": [...] }, its face heights top to bottom.`);
@@ -1088,9 +1195,9 @@ export interface Own {
   /** Plank floors need to omit these bays before their welded ledgers are made. */
   onFloor: (bay: number) => boolean;
   /** Beside an appliance the back centres are independent of the front spans. */
-  backCentres(c: Carcass, saved: readonly Override[]): number[] | undefined;
+  backCentres(c: Pick<Carcass, "parts" | "frame">, saved: readonly Override[]): number[] | undefined;
   /** The template's own parts, made before the sinks' rules: the front gussets it places are the ones they move. */
-  rework(c: Carcass): void;
+  rework(c: Pick<Carcass, "parts" | "frame">): void;
   /** What the template cannot take of the built parts, as the words that refuse it. Asked before a sink place is named, and of every place tried. */
   judge(parts: readonly Part[]): (() => string) | undefined;
 }
@@ -1476,8 +1583,13 @@ const dotV = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
  * Shelves are to come. `saved`: the design's saved moves, so a clash is judged where the parts end up. `own`: what a
  * template built on this case adds to it.
  */
-export function build(params: Record<string, unknown>, saved: readonly Override[] = [], own?: Own): Carcass {
-  const { clashes, under, ...made } = make(params, saved, own);
+export function build(params: Record<string, unknown>, saved: readonly Override[] = []): Carcass {
+  const { parts, lines, frame } = draft(params, saved);
+  return withNotes({ parts, frame }, lines);
+}
+/** The same build for the template on top of it, which writes the notes with its own. */
+export function draft(params: Record<string, unknown>, saved: readonly Override[] = [], own?: Own): Drafted {
+  const made = make(params, saved, own), { clashes, under } = made;
   const wrong = own?.judge(made.parts);
   if (wrong) throw new Refusal(wrong());
   // At minimum depth the front and back ledgers can meet. Check the actual
@@ -1497,7 +1609,7 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
         : "The end ledger would have no length";
       const D = ceil16(f.D - room + (shelf || back ? v("LED_CHANNEL_W") : 1 / 16)); // CAD: next sixteenth
       let more = "";
-      try { build({ ...params, D }, saved, own); }
+      try { draft({ ...params, D }, saved, own); }
       catch (e) { if (!(e instanceof Refusal)) throw e; more = ` Then: ${e.message}`; }
       throw new Refusal(`${why}: make the case at least ${typed(D)}" deep.${more}`);
     }
@@ -1685,15 +1797,15 @@ function underFix(params: Record<string, unknown>, saved: readonly Override[], p
 }
 
 /** The case as asked, with what in it would run into a sink. saved: the design's own moves, made after the build. */
-export function make(params: Record<string, unknown>, saved: readonly Override[] = [], own?: Own): Carcass & { clashes: Clash[]; under: Under[] } {
+export function make(params: Record<string, unknown>, saved: readonly Override[] = [], own?: Own): Drafted & { clashes: Clash[]; under: Under[] } {
   const P = readCase(params);
   const C = readCarcass(P.carcass);
   let n = 0;
   const id = () => `p${++n}`;
-  const base = carcass(P.carcass, id, P.stack);
+  const base = draftCarcass(P.carcass, id, P.stack, saved);
   const f = base.frame;
   const parts = base.parts;
-  const notes = [...base.notes];
+  const notes = base.lines;
   const clashes: Clash[] = [];
   const steel = { finish: C.finish, orderedBy: "Kyle or Tone" as const };
   const SQ: EndCut = { angle: 90 }, MITRE: EndCut = { angle: 45, long: "-z" };
@@ -1848,9 +1960,9 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   // One door over an opening ox0..ox1, zb..zt in a face frame whose front is at faceY, the door's face at fy0; shelfY the front
   // of the shelves behind it (R59 catches on the nearest). The case's doors and the wall unit's mirror doors are built here.
   // sharedTab: one of a flange pair, its magnet on the top tube closing on the tab the pair shares under the rail (DECISIONS 2026-12-11).
-  interface DoorAt { door: DoorSpec; nm: string; role: string; ox0: number; ox1: number; zb: number; zt: number; faceY: number; fy0: number; shelfY: number; shelves: number[];
+  interface DoorAt { door: DoorSpec; nm: string; /** The opening behind the door as the parts leave it, across and up. */ opening: () => number[]; /** The role its shelves' own go on from. */ shelfRole: string; role: string; ox0: number; ox1: number; zb: number; zt: number; faceY: number; fy0: number; shelfY: number; shelves: number[];
     asm: { doors: string; hinges: string; catches: string }; sharedTab?: true }
-  const makeDoor = ({ door, nm, role, ox0, ox1, zb, zt, faceY, fy0, shelfY, shelves, asm, sharedTab }: DoorAt) => {
+  const makeDoor = ({ door, nm, opening, shelfRole, role, ox0, ox1, zb, zt, faceY, fy0, shelfY, shelves, asm, sharedTab }: DoorAt) => {
     const face = plane(0, 1, 1, fy0);
     const a0 = ox0 - OV, a1 = ox1 + OV, z0 = zb - OV, z1 = zt + OV;
     frame4(face, "tube 1x1 16ga", a0, a1, z0, z1, `${role}.tube`, (pos, len) => `1x1 Tube - ${nm} ${pos} ${decimal(len)} LP`, asm.doors,
@@ -1926,11 +2038,26 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
         { name: `${hn} - bar`, what: "bar", box: [hx - hr, hx + hr, hy - v("HANDLE_BAR_UP") - v("HANDLE_D"), hy - v("HANDLE_BAR_UP"), hz - v("HANDLE_BAR_L") / 2, hz + v("HANDLE_BAR_L") / 2] },
       ]);
     }
-    notes.push(`${nm}: ${dimensionSize(a1 - a0)} x ${dimensionSize(z1 - z0)} over a ${dimensionSize(ox1 - ox0)} x ${dimensionSize(zt - zb)} opening, hinged ${door.hinge === "L" ? "left" : "right"} on ${joints.length} hinges; `
-      + `angle boxes bottom to top ${door.boxes.map((bx) => `${bx.fill === "hrpo" ? "HRPO" : fillName(bx.fill).toLowerCase()} ${dimensionSize(bx.h)}`).join(", ")}; `
-      + `${sharedTab ? "magnet on the top tube, catching on the pair's shared tab under the rail" : catchShelf === undefined ? "magnet catch on the latch stile" : `magnet catching on the shelf at ${dimensionSize(catchShelf)}`}; `
+    // The shelf the magnet closes on, while it is still behind it.
+    const caughtAt = () => {
+      const s = boxOf(parts, `${shelfRole}.${shelves.indexOf(catchShelf!) + 1}`)!;
+      return Math.abs(s[5] - catchShelf!) < EPS && Math.abs(s[2] - shelfY) < EPS && s[0] < ma && s[1] > ma ? `magnet catching on the shelf at ${told([s[5] - floorOf(parts)])}` : `magnet ${DRAWN}, its shelf moved away`; // CAD: a box's ends, by index
+    };
+    const size = (of: string, way: 0 | 2) => told([extent(parts, ofRole(`${role}.${of}`), way, role.startsWith("wall.") ? WALL_POSTS : LEGS)]), open = () => by(opening().map((x) => told([x])));
+    notes.push(() => `${nm}: ${by([size("tube", 0), size("tube", 2)])} over ${open() === DRAWN ? `an opening ${DRAWN}` : an(`${open()} opening`)}, hinged ${door.hinge === "L" ? "left" : "right"} on ${joints.length} hinges; `
+      + `angle boxes bottom to top ${door.boxes.map((bx, j) => `${bx.fill === "hrpo" ? "HRPO" : fillName(bx.fill).toLowerCase()} ${size(`box${j + 1}.frame`, 2)}`).join(", ")}; `
+      + `${sharedTab ? "magnet on the top tube, catching on the pair's shared tab under the rail" : catchShelf === undefined ? "magnet catch on the latch stile" : caughtAt()}; `
       + `${door.handle === "stainless" ? `stainless handle, vertical on the latch tube ${P.kitchen === "base" ? "near the door's top (a kitchen base, R38)" : P.kitchen === "upper" ? "near the door's bottom (a kitchen upper, R38)" : "at mid-height"}` : "no handle"}.`);
   };
+  // A door lies over the front frame alone: what stands behind it narrows its bay, not its opening. A bay's openings, two with a pair's centre tube between them.
+  const openIn = (i: number): Room[] => {
+    const ends = (k: number) => boxesAt(parts, k && k < P.bays.length ? ofRole(`face.stile.${k + 1}`) : new RegExp(`^(face\\.stile\\.|frame\\.leg\\.F)${k ? "R" : "L"}$`));
+    const row = [...P.bays, null].flatMap((b, k) => [{ k, boxes: ends(k) }, ...(b ? [{ k, boxes: boxesAt(parts, ofRole(`face.centre.${k + 1}`)) }] : [])]).filter((g) => g.boxes.length);
+    return rooms(row.map((g) => g.boxes), 0, boxesAt(parts, FACE)).filter((_, k) => row[k]!.k === i);
+  };
+  /** The whole opening of a bay, through its centre tube. */
+  const across = (i: number) => { const r = openIn(i); return r.every((x) => x.size > 0) ? r.at(-1)!.x1 - r[0]!.x0 : 0; };
+  const oneDoor = (i: number) => told([across(i)], () => `${dimensionSize(across(i) + 2 * OV)}" wide`);
   doors.forEach(({ i, door, half }, k) => {
     const L = labels[k]!;
     const [b0, b1] = openings[i]!, cx = (b0 + b1) / 2;
@@ -1961,16 +2088,26 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
         laser: "Pair Magnet Tab", stock: "sheet 11ga", process: "laser", ...steel, where: "Magnet tab for both doors of the pair, welded under the rail (R59; Client A's tower, Dave 2026-12-11)",
         w: tw, h: th, r: 0, place: boxFrame([cx - tw / 2, cx + tw / 2, f.faceY + mt, f.faceY + mt + t11, zr - th, zr], AX.x, AX.z), holes: [], notches: [],
       });
-      notes.push(`Bay ${i + 1}: a pair of doors meeting 1/8 apart with no centre member; a 1/8 x 1 flange welded ${on} onto the back of Door ${L} laps a full 1/2 behind Door ${R}, so Door ${R} opens first `
-        + `(R58: one door would be ${dimensionSize(b1 - b0 + 2 * OV)}" wide; Client A's tower, Dave 2026-12-10 and 2026-12-11). Both magnets close on one 11 ga tab under the rail.`);
+      notes.push(() => {
+        const [l, r] = [L, R].map((d) => boxesAt(parts, ofRole(`door.${d}.tube`))) as [Box[], Box[]], flap = boxesAt(parts, ofRole(`door.${L}.flange`));
+        const [x0, x1] = [Math.max(...l.map((b) => b[1])), Math.min(...r.map((b) => b[0]))], on = inPlace([...l, ...r, ...flap], 0) ? flap[0]! : [x0, x1] as const;
+        return `Bay ${i + 1}: a pair of doors meeting ${told([roomBetween(l, r, 0)], (s) => `${s} apart`)} with no centre member; a 1/8 x 1 flange welded ${told([x0 - on[0]])} onto the back of Door ${L} laps ${told([on[1] - x1], (s) => `a full ${s}`)} behind Door ${R}, so Door ${R} opens first `
+          + `(R58: one door would be ${oneDoor(i)}; Client A's tower, Dave 2026-12-10 and 2026-12-11). Both magnets close on one 11 ga tab under the rail.`;
+      });
     }
     if (half === 0 && !flange) {
       linear({ role: `face.centre.${i + 1}`, assembly: "Frame", name: `1x1 Door Center ${decimal(zr - f.zb)}`, stock: "tube 1x1 16ga", process: "saw",
         where: "Door pair centre tube, in the face frame rail to rail at the bay's centre (R58; Client B base, Dave 2026-12-10)",
         length: zr - f.zb, place: boxFrame([cx - CT / 2, cx + CT / 2, f.faceY, f.faceY + 1, f.zb, zr], AX.z, AX.x), ends: [SQ, SQ] });
-      notes.push(`Bay ${i + 1}: a pair of doors meeting on a 1x1 centre tube (R58: one door would be ${dimensionSize(b1 - b0 + 2 * OV)}" wide; Client B base v8 r2, Dave 2026-12-10).`);
+      notes.push(() => `Bay ${i + 1}: a pair of doors meeting on a 1x1 centre tube (R58: one door would be ${oneDoor(i)}; Client B base v8 r2, Dave 2026-12-10).`);
     }
-    makeDoor({ door, nm: doors.length === 1 ? "Door" : `Door ${L}`, role: `door.${L}`, ox0, ox1, zb: f.zb, zt: zr, faceY: f.faceY, fy0: f.fy0,
+    // Each of a pair has its side of the centre tube, or of the opening's middle where there is none.
+    const opening = () => {
+      const all = openIn(i), { x0, x1 } = { x0: all[0]!.x0, x1: all.at(-1)!.x1 };
+      const rails = ["bottom", ...(P.stack ? ["mid"] : P.drawer_row ? ["drawerrow"] : []), "top"].map((name) => faceRails(parts, name).filter((r) => r[0] < x1 && r[1] > x0));
+      return [half !== undefined && flange ? across(i) / 2 - mid : all[half ?? 0]!.size, rooms(rails, 2, boxesAt(parts, FACE))[0]!.size];
+    };
+    makeDoor({ door, opening, shelfRole: `shelf.${segOf(i) + 1}`, nm: doors.length === 1 ? "Door" : `Door ${L}`, role: `door.${L}`, ox0, ox1, zb: f.zb, zt: zr, faceY: f.faceY, fy0: f.fy0,
       // A magnet catches on a steel shelf only (R59, section 6): behind wood shelves the door keeps its tab on the latch stile.
       shelfY: depthY0, shelves: P.shelf === "wood" ? [] : segShelves(segOf(i)), asm: { doors: "Doors", hinges: "Hinges", catches: "Door Catches" }, ...(flange ? { sharedTab: true as const } : {}) });
   });
@@ -2071,7 +2208,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       box = makeDrawer(nm, role, ox0, ox1, rz0, rz1, dr);
       zTop = rz0 - RH;
     });
-    notes.push(`${bayNm}s: ${dr.faces.length} in bay ${i + 1}, faces top to bottom ${dr.faces.map(dimensionSize).join(", ")}; boxes ${boxWide(box)}, ${bd}" deep on ${bd}" Blum slides, `
+    notes.push(() => `${bayNm}s: ${dr.faces.length} in bay ${i + 1}, faces top to bottom ${dr.faces.map((_, k) => told([extent(parts, ofRole(`drawer.${i + 1}-${k + 1}.face.frame`), 2, LEGS)])).join(", ")}; boxes ${boxWide(box)}, ${bd}" deep on ${bd}" Blum slides, `
       + `on 1/8 slide plates ${dimensionSize(py1 - py0)} long; ${dr.handle === "stainless" ? "stainless handle centred on each face" : "no handles"}.`);
   }
   // ---- the drawer row across the top (Client A 3, DECISIONS 2026-12-10): a 2x1 rail under it front and back between the end
@@ -2093,8 +2230,9 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       const ox0 = rx0 + k * (dw + SW);
       return makeDrawer(`Drawer Long${t ? ` ${t}` : ""}`, `drawer.row${t ? `-${t}` : ""}`, ox0, ox0 + dw, rz0, rz1, row);
     });
-    notes.push(`A drawer row across the top: ${n} drawer${n === 1 ? "" : "s"}, faces ${dimensionSize(row.face)} tall over a ${dimensionSize(rz1 - rz0)}" opening, on a 2x1 rail front and back at ${dimensionSize(zr)} to ${dimensionSize(rz0)}`
-      + `${n > 1 ? `, 2x1 stiles between them` : ""}; each ${dimensionSize(dw)}" wide, box ${boxWide(boxes[0]!)}, ${bd}" deep on ${bd}" Blum slides; the bays below stop under the rail (Client A 3).`);
+    const between = () => rooms(Array.from({ length: n + 1 }, (_, k) => boxesAt(parts, k && k < n ? ofRole(`face.stile.row${k}`) : new RegExp(`^(face\\.stile\\.|frame\\.leg\\.F)${k ? "R" : "L"}$`))), 0, boxesAt(parts, FACE)).map((r) => r.size);
+    notes.push(() => `A drawer row across the top: ${n} drawer${n === 1 ? "" : "s"}, faces ${told(tags.map((t) => extent(parts, ofRole(`drawer.row${t ? `-${t}` : ""}.face.frame`), 2, LEGS)), (s) => `${s} tall`)} over ${told([roomBetween(faceRails(parts, "drawerrow"), faceRails(parts, "top"), 2, boxesAt(parts, FACE))], (s) => `a ${s}" opening`, `an opening ${DRAWN}`)}, on a 2x1 rail front and back ${railAt(parts, /^(face|back)\.rail\.drawerrow$/)}`
+      + `${n > 1 ? `, 2x1 stiles between them` : ""}; each ${told(between(), (s) => `${s}" wide`)}, box ${boxWide(boxes[0]!)}, ${bd}" deep on ${bd}" Blum slides; the bays below stop under the rail (Client A 3).`);
   }
 
   let gussetRules = () => {};
@@ -2247,7 +2385,8 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     notes.push(`A framed back: ${openings.length} panel${openings.length === 1 ? "" : "s"} of ${P.side_panels === "hrpo" ? "16 ga HRPO" : P.side_panels === "mesh" ? "#9 mesh" : plankName.replace(/ Plank .*/, "").toLowerCase() + " boards"} like the sides, `
       + `one in each back opening in a 1x1x1/8 angle frame flush with the back frame's back face (angle OD - ${asSize(v("PANEL_UNDER"))}, R43${P.side_panels === "mesh" ? "" : "; two straps, R36"}); no backer (where the back is seen, Client B kitchen 8).`);
   }
-  if (P.side_split) notes.push(`Sides split at a 2x2 mid rail at ${dimensionSize(zm)} to ${dimensionSize(zm + MR)}: two panel openings ${dimensionSize(zm - f.zb)} tall each, framed and strapped as one side panel (tall dressers; earlier and showroom prints).`);
+  const sideRail = (s: string, name: string) => boxesAt(parts, ofRole(`side.rail.${s}.${name}`));
+  if (P.side_split) notes.push(() => `Sides split at a 2x2 mid rail ${railAt(parts, /^side\.rail\.[LR]\.mid$/)}: two panel openings ${told(["L", "R"].flatMap((s) => rooms(["bottom", "mid", "top"].map((name) => sideRail(s, name)), 2, boxesAt(parts, LEGS)).map((r) => r.size)), (s) => `${s} tall each`)}, framed and strapped as one side panel (tall dressers; earlier and showroom prints).`);
   // ---- the interior (chunk 5d: R42, R57, R62, R67; Brandon's fit rules of 18 Nov): all 16 ga steel, laser cut.
   const sheet = (role: string, assembly: string, name: string, laser: string, where: string, w: number, h: number, r: number, b: Box, xDir: Vec3, yDir: Vec3,
     holes: SheetPart["holes"] = []) => {
@@ -2316,13 +2455,11 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   // Shelves (R42; Dave, 2026-12-08): 16 ga, the top at the height given above the floor, laid out as the floor; welded in on angle
   // ledgers (Dave, 2026-12-10, prep question 8: copy the earlier builds, Client B base v8r2 r3): a 1x1x1/8 angle under each end, front to
   // back, the depth ID less 2, centred, its top at the shelf's underside, its upright leg against the divider or side it welds to.
-  const shelfNotes: string[] = [];
   // Every shelf, for its light run (R63): its key, its words on the run, its height as given, its ends and its underside.
   const spots: { key: string; words: string; h: number; a: number; b: number; under: number }[] = [];
   segs.forEach((_, k) => {
     const hs = segShelves(k);
     if (!hs.length) return;
-    shelfNotes.push(`${P.dividers.length ? segmentWords(segBays(k)) : "across the case"} at ${hs.map(dimensionSize).join(", ")}`);
     hs.forEach((h, j) => {
       const [a, b] = panelX(k, (n) => segShelves(n).some((x) => Math.abs(x - h) < 1e-9));
       spots.push({ key: `${k + 1}.${j + 1}`, words: `Shelf${fls[k]}${hs.length > 1 ? ` ${j + 1}` : ""}`, h, a, b, under: h - (P.shelf === "wood" ? woodT : t16) });
@@ -2356,8 +2493,8 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       ledgers4(key, label, a, b, h - t16);
     });
   }
-  if (P.stack) notes.push(`Stacked: the door bay below a 1x1 mid rail at ${dimensionSize(P.stack.mid)} to ${dimensionSize(P.stack.mid + 1)}; open above, no front stiles, the back stiles split at the rail; `
-    + `${P.stack.shelves.length} shel${P.stack.shelves.length === 1 ? "f" : "ves"} above${P.stack.shelves.length ? ` at ${P.stack.shelves.map(dimensionSize).join(", ")}` : ""}, across the case on four ledgers each (Client A 7).`);
+  if (P.stack) notes.push(() => `Stacked: the door bay below a 1x1 mid rail ${railAt(parts, /^(face|back)\.rail\.mid$/)}; open above, no front stiles, the back stiles split at the rail; `
+    + `${P.stack!.shelves.length} shel${P.stack!.shelves.length === 1 ? "f" : "ves"} above${P.stack!.shelves.length ? ` ${listed(topsOf(shelvesAt(P, parts).above))}` : ""}, across the case on four ledgers each (Client A 7).`);
   // Dividers (R57): 16 ga behind each bay stile, 1/16 under the depth ID, top at the stile top, 1 up off the floor; beside drawers the same for now (Dave, 2026-12-08, 5c Q2).
   const dz0 = f.zb + (P.floor === "plank" && nFloor ? woodT : 0) + v("DIVIDER_UP"), dd = depthID - v("DIVIDER_DEPTH_UNDER");
   const dls = floorLabels(dividerX.length);
@@ -2448,11 +2585,16 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
   notes.push(`Interior: ${nFloor === 0 ? "no floor (drawers, R42)" : `16 ga floor${segs.length > 1 ? ` in ${nFloor} panel${nFloor === 1 ? "" : "s"} split under ${dividerX.length} dividers${nFloor < segs.length ? ", none under the drawers (R42)" : ""}` : " in one panel"}`}`
     + `${P.dividers.length ? "" : P.bays.length > 1 ? ", the inside open through (no dividers)" : ""}; `
     + `${P.back === "closed" ? `16 ga backer on the outside of the back frame${backerCuts()}` : P.back === "framed" ? "back framed (no backer)" : "back open"}.`);
-  if (shelfNotes.length) {
-    notes.push(`Shelves: ${shelfNotes.join("; ")} (tops above the floor), 16 ga, ${asSize(v("FLOOR_DEPTH_UNDER"))} under the depth ID (R42).`);
+  if (segs.some((_, k) => segShelves(k).length)) {
+    notes.push(() => `Shelves: ${shelfList(P, shelvesAt(P, parts).inside).map(({ where, tops }) => `${where} ${listed(tops)}`).join("; ")} (tops above the floor), 16 ga, ${asSize(v("FLOOR_DEPTH_UNDER"))} under the depth ID (R42).`);
     notes.push(`Shelf ledgers: 1x1x1/8 angle under each end of every shelf, front to back, the depth ID less 2 (${dimensionSize(ledgerLen)}), welded to the divider or side (R42; the earlier builds, Dave 2026-12-10).`);
   }
 
+  /** The tops of a hutch's or a wall unit's shelves above the floor, while each stands between these posts, in its bay (its middle between x0 and x1) and its band of it (its top over `low`, no higher than `high`). */
+  const onPosts = (role: RegExp, posts: Box[], { x0, x1 }: Pick<Room, "x0" | "x1">, low: number, high: number) => {
+    const shelves = boxesAt(parts, role), floor = floorOf(parts), kept = inPlace(shelves, 2, posts) && shelves.every((s) => { const x = (s[0] + s[1]) / 2; return x > x0 && x < x1 && s[5] > low && s[5] <= high; }); // CAD: a box's ends, by index
+    return listed(kept ? shelves.map((s) => s[5] - floor).sort((a, b) => a - b) : []); // CAD: a box's ends, by index
+  };
   // ---- the hutch (Client E coffee bar v1; R42a): a 1x1 post frame standing on the top, its back posts flush with the back of the
   // top, its side posts 1" in like the legs (R31). Front and back rails run between the posts, recessed inside them; side rails
   // run in the plane of the side posts. Each shelf, and the hutch top, is the top's wood: the shelves W x (d - 2), flush with the
@@ -2491,8 +2633,9 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     };
     Hh.shelves.forEach((t, i) => board(`hutch.shelf.${i + 1}`, "Shelf", [x0, x1, y0 + 1, C.D - 1, t - T, t], "Hutch shelf on its rail ring, flush to the 1x1 outside, no notches (R42a)"));
     board("hutch.top", "Hutch Top", [0, C.W, y0 - v("TOP_OVERHANG"), C.D, postTop, Hh.h], "Hutch top, 1\" over the posts at the sides and front, flush at the back (R31)");
-    notes.push(`Hutch: ${dimensionSize(Hh.d)}" deep post frame (R42a) on the top, ${dimensionSize(Hh.h)}" to the top of its ${dimensionSize(T)} ${top.label.toLowerCase()} top; `
-      + `${Hh.shelves.length ? `shelves at ${Hh.shelves.map(dimensionSize).join(", ")} (tops above the floor)` : "no shelves"}; front posts over a carrier rail in the base. `
+    const onHutch = () => { const posts = boxesAt(parts, /^hutch\.post\./), at = (k: number) => posts.map((b) => b[k]!); return onPosts(/^hutch\.shelf\./, posts, { x0: Math.min(...at(0)), x1: Math.max(...at(1)) }, Math.max(...at(4)), Math.min(...at(5))); }; // CAD: a box's ends, by index
+    notes.push(() => `Hutch: ${told([outside(parts, /^hutch\.post\./)[1]])}" deep post frame (R42a) on the top, ${told([highOf(parts, /^hutch\.top$/, /^hutch\.post\./)], (s) => `${s}" to the top of`, `the top ${DRAWN} of`)} its ${dimensionSize(T)} ${top.label.toLowerCase()} top; `
+      + `${Hh.shelves.length ? `shelves ${onHutch()} (tops above the floor)` : "no shelves"}; front posts over a carrier rail in the base. `
       + `Fastening the hutch to the base is not decided (the job proposes 1/4-20 bolts, CONFIRM).`);
   }
   // ---- the wall unit (Client E master vanity wall v2, signed 8 Dec; built as its Fusion model drew it, with the house rules since):
@@ -2574,7 +2717,17 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     const doorBays = U.bays.map((b, i) => ({ b, i })).filter((d) => d.b.door);
     const dlab = doorBays.length === 1 ? [""] : doorBays.length === 2 ? ["L", "R"] : doorBays.map((_, k) => String(k + 1));
     const top = stock(C.top_wood), T = top.kind === "wood" ? top.t : NaN, short = WOOD_SHORT[C.top_wood] ?? top.label;
-    const shelfNotesW: string[] = [];
+    const shelfNotesW: (() => string)[] = [];
+    /** Each bay at its narrowest, between everything at its two sides, as the case's own (bayOpenings); `front`, the front frame alone, as a door has it. */
+    const bayRooms = (front = false) => {
+      const ends = front ? "stile\\.S|post\\.FS" : "(stile|side|sidepanel)\\.S|post\\.[FB]S", n = U.bays.length;
+      return rooms(Array.from({ length: n + 1 }, (_, k) => boxesAt(parts, k && k < n ? new RegExp(`^wall\\.divider\\.${k}(${front ? "$" : "\\.|$"})`) : new RegExp(`^wall\\.(${ends.replaceAll("S", k ? "R" : "L")})(\\.|$)`))), 0);
+    };
+    /** A bay's shelves of one kind, between the counter rail and the rail over them. */
+    const onWall = (i: number, kind: string, over: "mid" | "top") => {
+      const rail = (name: string) => boxesAt(parts, ofRole(`wall.rail.${name}`));
+      return onPosts(new RegExp(`^wall\\.${kind}\\.${i + 1}\\.`), boxesAt(parts, WALL_POSTS), bayRooms()[i]!, Math.max(...rail("counter").map((b) => b[5])), Math.min(...rail(over).map((b) => b[4]))); // CAD: a box's ends, by index
+    };
     const wallsW = [ix0, ix1, ...divX.flatMap((xc) => [xc - t16 / 2, xc + t16 / 2])], lenW = depth - v("LEDGER_UNDER"), lyW = inY0 + v("LEDGER_UNDER") / 2;
     const angW = stock("angle 1x1x1/8"), AW = angW.kind === "angle" ? angW.a : NaN;
     const ledgersW = (prefix: string, label: string, a: number, e: number, under: number) => {
@@ -2602,7 +2755,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
           e - a, fdW, 0, [a, e, inY0, inY0 + fdW, t - t16, t], AX.x, AX.y);
         ledgersW(`wall.ledger.${i + 1}.${j + 1}`, bn, a, e, t - t16);
       });
-      if (b.shelves.length) shelfNotesW.push(`${bn} at ${b.shelves.map(dimensionSize).join(", ")}`);
+      if (b.shelves.length) shelfNotesW.push(() => `${bn} ${onWall(i, "shelf", "mid")}`);
       if (b.door) sheet(`wall.cubbyfloor.${i + 1}`, I, `16ga Cubby Floor over Mirror${dlab[k] ? ` ${dlab[k]}` : ""} ${decimal(e - a)}x${decimal(fdW)}`, "Cubby Floor",
         "Cubby floor over the mirror door, 16 ga, on the mid rails (R42, R57)", e - a, fdW, 0, [a, e, inY0, inY0 + fdW, U.mid + 2 - t16, U.mid + 2], AX.x, AX.y);
       // The open bay's shelves in the top's wood, between the dividers' faces, the full depth (as drawn).
@@ -2618,7 +2771,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
         parts.push(part);
         ledgersW(`wall.woodledger.${i + 1}.${j + 1}`, `Cubby ${short}`, wa, we, t - T);
       });
-      if (b.wood_shelves.length) shelfNotesW.push(`bay ${i + 1} (open) in ${short.toLowerCase()} at ${b.wood_shelves.map(dimensionSize).join(", ")}`);
+      if (b.wood_shelves.length) shelfNotesW.push(() => `bay ${i + 1} (open) in ${short.toLowerCase()} ${onWall(i, "woodshelf", "top")}`);
     });
 
     // Mirror doors: the case's doors (overlay R8 and R9, tube and angle box R36, hinges R52, catch R59, handle R38) with a 1/4 mirror
@@ -2626,7 +2779,8 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
     doorBays.forEach(({ b, i }, k) => {
       const [ox0, ox1] = wOpen[i]!;
       const nm = `Mirror Door${dlab[k] ? ` ${dlab[k]}` : ""}`;
-      makeDoor({ door: { hinge: b.door!.hinge, boxes: [{ fill: "mirror", h: U.mid - zc - 2 + 2 * OV - 2 * FR }], handle: b.door!.handle }, nm, role: `wall.door.${dlab[k] || "1"}`,
+      makeDoor({ door: { hinge: b.door!.hinge, boxes: [{ fill: "mirror", h: U.mid - zc - 2 + 2 * OV - 2 * FR }], handle: b.door!.handle }, nm, shelfRole: `wall.shelf.${i + 1}`,
+        opening: () => [bayRooms(true)[i]!.size, rooms(["counter", "mid", "top"].map((name) => boxesAt(parts, ofRole(`wall.rail.${name}.front`))), 2, boxesAt(parts, WALL_POSTS))[0]!.size], role: `wall.door.${dlab[k] || "1"}`,
         ox0, ox1, zb: zc + 2, zt: U.mid, faceY: y0 + 1, fy0: y0, shelfY: inY0, shelves: b.shelves, asm: { doors: "Mirror Doors", hinges: "Hinges", catches: "Door Catches" } });
     });
 
@@ -2645,16 +2799,25 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       board("wall.crown.R", "Side Fascia R", [fx1 - t, fx1, y0, y1, U.h, U.h + ch], AX.y, AX.z, "Crown side fascia (as drawn)");
       board("wall.crown.cap", "Cap", [fx0 - co, fx1 + co, y0 - t - co, y1, U.h + ch, U.h + ch + t], AX.x, AX.y, "Crown cap, over the fascias (as drawn)");
     }
-    notes.push(`Wall unit: ${dimensionSize(x1 - x0)} x ${dimensionSize(U.d)}, posts floor to ${dimensionSize(U.h)}${U.crown === "plain" ? `, a plain ${(PLANK[C.panel_wood] ?? "wood").toLowerCase()} crown to ${dimensionSize(U.h + v("CROWN_H") + (stock(C.panel_wood).kind === "wood" ? (stock(C.panel_wood) as { t: number }).t : 0))} (profile not picked)` : ""}; `
-      + `bays left to right ${U.bays.map((b) => `${dimensionSize(b.w)} ${b.door ? "mirror door" : "open"}`).join(", ")}; mirror doors from the counter rail to the mid rail at ${dimensionSize(U.mid)}, cubbies above.`);
-    if (shelfNotesW.length) notes.push(`Wall unit shelves: ${shelfNotesW.join("; ")} (tops above the floor); each on four welded 1x1x1/8 angle ledgers, the walnut cubby shelves too: one under each end, the depth less ${asSize(v("LEDGER_UNDER"))} (Dave, 2026-12-10: "All shelves get welded in place"), and one along its front and back, ${asSize(v("LEDGER_LONG_SHORT"))} short of the space (Dave, 2026-12-11: "Yes, every shelf" and "2 short, as R42").`);
+    const midRail = () => { const rail = boxesAt(parts, /^wall\.rail\.mid\.front$/); return told([inPlace(rail, 2, boxesAt(parts, WALL_POSTS)) ? rail[0]![4] - floorOf(parts) : 0]); }; // CAD: a box's ends, by index
+    notes.push(() => `Wall unit: ${outside(parts, WALL_POSTS).slice(0, 2).map((x) => told([x])).join(" x ")}, posts floor to ${told([outside(parts, WALL_POSTS)[2]])}${U.crown === "plain" ? `, a plain ${(PLANK[C.panel_wood] ?? "wood").toLowerCase()} crown to ${told([highOf(parts, /^wall\.crown\./, WALL_POSTS)])} (profile not picked)` : ""}; `
+      + `bays left to right ${U.bays.map((b, i) => { const kind = b.door ? "mirror door" : "open"; return told([bayRooms()[i]!.size], (s) => `${s} ${kind}`, `${kind} ${DRAWN}`); }).join(", ")}; mirror doors from the counter rail to the mid rail at ${midRail()}, cubbies above.`);
+    if (shelfNotesW.length) notes.push(() => `Wall unit shelves: ${shelfNotesW.map((w) => w()).join("; ")} (tops above the floor); each on four welded 1x1x1/8 angle ledgers, the walnut cubby shelves too: one under each end, the depth less ${asSize(v("LEDGER_UNDER"))} (Dave, 2026-12-10: "All shelves get welded in place"), and one along its front and back, ${asSize(v("LEDGER_LONG_SHORT"))} short of the space (Dave, 2026-12-11: "Yes, every shelf" and "2 short, as R42").`);
     notes.push(`Wall unit side rails at the floor and the counter are 2x2 and at the top 2x1, as the model drew them (the shop's sheet names them 2x1 and 1x1).`);
   }
-  notes.push(`Bays left to right: ${P.bays.map((b) => `${dimensionSize(b.w)} ${b.door ? "door" : b.drawers ? `${b.drawers.faces.length} drawer${b.drawers.faces.length === 1 ? "" : "s"}` : "open"}`).join(", ")}; ${P.bays.length + 1} stiles front and back. `
-    + `Sides: ${P.side_panels === "wood" ? `${wood.label} boards` : P.side_panels === "hrpo" ? "16 ga HRPO panels" : "#9 mesh"} in one angle frame ${dimensionSize(f.fy1 - f.fy0 - 4)} x ${dimensionSize(oh)}, 1" in from the legs.`);
-  if (P.lights) lights(P.lights, { parts, notes, frame: f }, spots, !P.drawer_row, ly0, A, walls, id);
+  // The end bays of a bar on the room floor have no end stile in front.
+  const stiles = () => { const [front, back] = ["face", "back"].map((s) => boxesAt(parts, new RegExp(`^${s}\\.stile\\.([LR]|\\d+)$`)).length); return front === back ? `${front} stiles front and back` : `${front} stile${front === 1 ? "" : "s"} in front and ${back} at the back`; };
+  /** The sides' angle frame, both sides: its depth and height, and how far it stands in from its legs. */
+  const sideFrame = () => {
+    const sides = ["L", "R"].map((s) => ({ s, role: new RegExp(`^sidepanel\\.${s}\\.(.*\\.)?frame\\.`), legs: boxesAt(parts, new RegExp(`^frame\\.leg\\.[FB]${s}$`)) })), size = by(([1, 2] as const).map((way) => told(sides.map(({ role }) => extent(parts, role, way, LEGS)))));
+    const past = sides.flatMap(({ s, role, legs }) => { const bars = boxesAt(parts, role); return inPlace([...bars, ...legs]) ? bars.flatMap((x) => legs.map((b) => (s === "L" ? x[0] - b[0] : b[1] - x[1]))) : [0]; });
+    return size === DRAWN ? DRAWN : `${size}, ${told(past, (s) => `${s}" in from the legs`, `in from the legs ${DRAWN}`)}`;
+  };
+  notes.push(() => `Bays left to right: ${bayOpenings(P, parts).map((r, i) => { const { door, drawers } = P.bays[i]!, kind = door ? "door" : drawers ? `${drawers.faces.length} drawer${drawers.faces.length === 1 ? "" : "s"}` : "open"; return told([r.size], (s) => `${s} ${kind}`, `${kind} ${DRAWN}`); }).join(", ")}; ${stiles()}. `
+    + `Sides: ${P.side_panels === "wood" ? `${wood.label} boards` : P.side_panels === "hrpo" ? "16 ga HRPO panels" : "#9 mesh"} in one angle frame ${sideFrame()}.`);
+  if (P.lights) lights(P.lights, { parts, lines: notes, frame: f }, spots, !P.drawer_row, ly0, A, walls, id);
   if (own) {
-    own.rework({ parts, notes, frame: f });
+    own.rework({ parts, frame: f });
     n = Math.max(n, ...parts.map((p) => Number(p.id.slice(1)))); // the template took ids of its own
     gussetRules();
   }
@@ -2685,7 +2848,7 @@ export function make(params: Record<string, unknown>, saved: readonly Override[]
       previous = shelf;
     }
   });
-  return { parts, notes, frame: f, clashes, under };
+  return { parts, lines: notes, frame: f, clashes, under };
 }
 
 /** A world point in a part's own frame (the inverse of toWorld). */
@@ -2703,8 +2866,8 @@ const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
  * puts them (no bodies: their size is the electrician's pick), the driver named for the feet of strip it feeds. A 1/2 hole for
  * each grommet the job lists, in the tube or sheet it names at the point it gives, and the grommet in it.
  */
-function lights(L: LightsSpec, c: Carcass, spots: { key: string; words: string; h: number; a: number; b: number; under: number }[], topOk: boolean, ly0: number, A: number, walls: number[], id: () => string): void {
-  const { parts, notes, frame: f } = c;
+function lights(L: LightsSpec, c: Drafted, spots: { key: string; words: string; h: number; a: number; b: number; under: number }[], topOk: boolean, ly0: number, A: number, walls: number[], id: () => string): void {
+  const { parts, lines: notes, frame: f } = c;
   const LC = v("LED_CHANNEL_W"), LH = v("LED_CHANNEL_H"), SW = v("LED_STRIP_W"), ST = v("LED_STRIP_T"), GD = v("GROMMET_HOLE_D");
   const chan = `${fraction(LC)}x${fraction(LH)}`;
   const bought = (stockId: string) => { const s = stock(stockId); if (s.kind !== "item") throw new Error(`${stockId} is not a bought item`); return s; };
