@@ -269,9 +269,9 @@ test("two rounds as wide on two boxes made one: each has the name of the step th
   near(at("Ease > round beside Block > l2 and Block > l3"), [5.75, 3.75]);
   assert.equal(s.faces.filter((f) => f.name.startsWith("Soft")).length, 4);
   const bevel = (name: string, into: string): DrawnStep => ({ kind: "chamfer", name, into, edges: { straightAxis: "Z" }, d: 0.25 });
-  const b = skin([...block(), bevel("Break", "Block"), ...slab("Bar", [4, 9], [1, 3], [0, 2]), bevel("Nick", "Bar"), { kind: "combine", name: "Weld", into: "Block", tool: "Bar", op: "join" }]);
-  flat(b, "Nick > bevel beside Block > far and Bar > l3", [Math.SQRT1_2, Math.SQRT1_2, 0], 11.75 * Math.SQRT1_2); // through 9, 2.75 and 8.75, 3
-  assert.equal(pick(b.faces, "Nick > bevel beside Block > far and Bar > l3").loose, undefined);
+  const b = skin([...block(), bevel("Break", "Block"), ...slab("Bar", [4, 9], [1, 3], [0, 2]), bevel("Trim", "Bar"), { kind: "combine", name: "Weld", into: "Block", tool: "Bar", op: "join" }]);
+  flat(b, "Trim > bevel beside Block > far and Bar > l3", [Math.SQRT1_2, Math.SQRT1_2, 0], 11.75 * Math.SQRT1_2); // through 9, 2.75 and 8.75, 3
+  assert.equal(pick(b.faces, "Trim > bevel beside Block > far and Bar > l3").loose, undefined);
 });
 
 test("a step known only by its number is loose: a hole put in before it takes its name", () => {
