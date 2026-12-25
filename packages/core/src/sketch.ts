@@ -122,6 +122,28 @@ export function lockWords(k: SketchLock): string {
 }
 
 /**
+ * Why a lock can never hold, whatever the others say: it points at one thing twice, so nothing would be left of a line, an arc or a circle. Nothing when it
+ * can. checkSketch lets it by, but for one that names the same id twice: a drawing saved with one must still open.
+ */
+export function neverHolds(k: SketchLock, items: Record<string, SketchItem>): string | undefined {
+  const [kind, named] = Object.entries(k).find(([x]) => x !== "value") as [LockKind, string | string[]];
+  if (typeof named === "string") return undefined;
+  const [a, b, c] = named as [string, string, string], twice = named.find((x, i) => named.indexOf(x) !== i);
+  if (twice) return ` names ${twice} twice`;
+  const on = (id: string): string[] => { const it = items[id]; return !it ? [] : "line" in it ? it.line : "arc" in it ? it.arc : [it.circle]; };
+  const isLine = (id: string) => "line" in (items[id] ?? {}), both = (x: string, y: string) => Object.keys(items).find((id) => on(id).includes(x) && on(id).includes(y));
+  let gone: string | undefined;
+  const own = kind === "symmetric" ? [a, b].find((p) => on(c).includes(p)) : undefined;
+  if (kind === "coincident" || own) gone = both(a, b);
+  if ((kind === "square" || kind === "angle") && on(a).every((p) => on(b).includes(p))) gone = a;
+  if ((kind === "midpoint" && on(b).includes(a)) || (kind === "on" && !isLine(b) && on(b)[0] === a)) gone = b;
+  if (kind === "tangent" && isLine(a) !== isLine(b)) { const [line, arc] = isLine(a) ? [a, b] : [b, a]; if (on(line).every((p) => on(arc).includes(p))) gone = line; }
+  if (kind === "distance" && isLine(b) && on(b).includes(a)) return ` cannot hold: ${a} is an end of ${b}`;
+  if (gone) return ` cannot hold: nothing would be left of ${gone}`;
+  return own && ` cannot hold: ${own} is an end of ${c}, so its mirror image is ${own} itself`;
+}
+
+/**
  * Before 24 Dec 2026 a solve took an arc's size for its diameter, so a version saved then can hold an arc at half the
  * radius typed. The arcs of a sketch whose points are not at their typed size, each with the words that say so.
  */
