@@ -4,13 +4,12 @@ import { checkDrawn, type DrawnStep } from "./drawn.ts";
 import { checkDesign, Refusal, type Design } from "./design.ts";
 import { KeptRefusal } from "./refusal.ts";
 import { resolveSizes } from "./sizes.ts";
+import { waitsWords } from "./words/steps.ts";
+export { waitsWords };
 
 export type StepState = "built" | "broken" | "off" | "waits";
 /** One line of the timeline: why is set for a broken step (its refusal) and a waiting one; waitsOn names the step it needs. */
 export interface StepInfo { name: string; kind: DrawnStep["kind"]; state: StepState; why?: string; waitsOn?: string }
-
-/** Why a step waits, in the one set of words for it: here for what the list knows, in the server's solids.ts for what only the modeller does. */
-export const waitsWords = (need: string, state: StepState): string => `waits on ${need}, which is ${state === "off" ? "turned off" : state === "waits" ? "waiting" : "broken"}`;
 
 /** The step a step is made from, if it names one (a plate made from a sketch); a later kind adds its own here. */
 const needs = (s: DrawnStep): string | undefined => s.kind === "flange" ? s.plate : (s as { sketch?: string }).sketch;

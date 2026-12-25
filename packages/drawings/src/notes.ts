@@ -2,9 +2,8 @@
 // drawings put theirs (a picture of text there, 568.9 x 159.5 pt at 43.1, 43.1;
 // measured from "Codey Gerarden - Bed King 80x85 v1 r2 - Shop Drawing").
 // Ours is real text: a bold NOTES heading and one bullet per note, wrapped to
-// the block. Notes that do not fit are refused in plain words, never clipped.
+// the block. Notes that do not fit continue on a sheet of notes alone, never clipped.
 import type PDFDocument from "pdfkit";
-import { Refusal } from "@gerarden-cad/core";
 import { PAGE_H } from "./sheet.ts";
 
 type Doc = InstanceType<typeof PDFDocument>;
@@ -15,15 +14,7 @@ export const NOTES_TEXT = { head: 9, body: 8.4, pitch: 13.75 };
 
 const PAD = 4, BULLET = 9;
 
-interface NoteLine { text: string; bullet: boolean }
-
-/** The lines as they will be drawn (bullets wrapped to the block), or an error if they do not fit. */
-export function layoutNotes(doc: Doc, notes: string[]): NoteLine[] {
-  const out = wrapNotes(doc, notes);
-  const room = notesRoom();
-  if (out.length > room) throw new Refusal(`The notes take ${out.length} lines; the notes block holds ${room}. Shorten them or move some to another sheet.`);
-  return out;
-}
+export interface NoteLine { text: string; bullet: boolean }
 
 /** How many lines the notes block holds under its heading. */
 export const notesRoom = (high = NOTES_BOX.y1 - NOTES_BOX.y0) => Math.floor((high - PAD - NOTES_TEXT.pitch) / NOTES_TEXT.pitch);
@@ -32,50 +23,65 @@ export const notesRoom = (high = NOTES_BOX.y1 - NOTES_BOX.y0) => Math.floor((hig
  * Notes for two sheets where the first sheet's may run long (a console with
  * many doors and drawers): its last notes move to the second sheet, after that
  * sheet's first line, until the first fits. The first line of each (the piece
- * and its size) stays.
+ * and its size) stays, and a note the second sheet has already is not put there twice.
  */
 export function spillNotes(doc: Doc, a: string[], b: string[]): [string[], string[]] {
   const x = [...a], y = [...b];
-  while (x.length > 1 && wrapNotes(doc, x).length > notesRoom()) y.splice(1, 0, x.pop()!);
+  while (x.length > 1 && wrapNotes(doc, x).length > notesRoom()) {
+    const n = x.pop()!;
+    if (!y.includes(n)) y.splice(1, 0, n);
+  }
   return [x, y];
 }
 
-function wrapNotes(doc: Doc, notes: string[]): NoteLine[] {
-  const width = NOTES_BOX.x1 - NOTES_BOX.x0 - 2 * PAD - BULLET;
-  doc.font("Helvetica").fontSize(NOTES_TEXT.body);
-  const out: NoteLine[] = [];
-  for (const n of notes) {
-    let line = "";
-    let first = true;
-    // A word longer than a line (a name of 200 letters) runs on in the next one.
-    const cut = (w: string): string[] => {
-      if (doc.widthOfString(w) <= width) return [w];
-      const cs = [...w];
-      let k = cs.length - 1;
-      while (k > 1 && doc.widthOfString(cs.slice(0, k).join("")) > width) k--;
-      return [cs.slice(0, k).join(""), ...cut(cs.slice(k).join(""))];
-    };
-    for (const word of n.split(/\s+/).filter(Boolean).flatMap(cut)) {
-      const next = line ? `${line} ${word}` : word;
-      if (line && doc.widthOfString(next) > width) { out.push({ text: line, bullet: first }); first = false; line = word; }
-      else line = next;
-    }
-    if (line) out.push({ text: line, bullet: first });
+/** One text in lines of at most `width` points, in the font set. */
+export function wrapText(doc: Doc, text: string, width: number): string[] {
+  const out: string[] = [];
+  let line = "";
+  // A word longer than a line (a name of 200 letters) runs on in the next one.
+  const cut = (w: string): string[] => {
+    if (doc.widthOfString(w) <= width) return [w];
+    const cs = [...w];
+    let k = cs.length - 1;
+    while (k > 1 && doc.widthOfString(cs.slice(0, k).join("")) > width) k--;
+    return [cs.slice(0, k).join(""), ...cut(cs.slice(k).join(""))];
+  };
+  for (const word of text.split(/\s+/).filter(Boolean).flatMap(cut)) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && doc.widthOfString(next) > width) { out.push(line); line = word; }
+    else line = next;
   }
+  if (line) out.push(line);
   return out;
 }
 
-/** The notes of sheet number `sheet` in pages: what its own block holds, then what a whole sheet each of `more` points high holds. */
-export function notePages(doc: Doc, notes: string[], sheet: number, more: number): NoteLine[][] {
-  const lines = wrapNotes(doc, notes), room = notesRoom();
-  if (lines.length <= room) return [lines];
-  const pages = [[...lines.splice(0, room - 1), { text: "More notes on the next sheet.", bullet: true }]];
-  const each = notesRoom(more) - 1;
-  while (lines.length) pages.push([{ text: `The notes of sheet ${sheet}, continued.`, bullet: true }, ...lines.splice(0, each)]);
+function wrapNotes(doc: Doc, notes: string[]): NoteLine[] {
+  doc.font("Helvetica").fontSize(NOTES_TEXT.body);
+  return notes.flatMap((n) => wrapText(doc, n, NOTES_BOX.x1 - NOTES_BOX.x0 - 2 * PAD - BULLET).map((text, i) => ({ text, bullet: i === 0 })));
+}
+
+/**
+ * Lines over as many sheets as they take: `room` on their own sheet, then `each` on a sheet of lines alone, with the words
+ * that send a reader on (`more`) and back (`from`). A note that does not fit goes to the next sheet whole; only one longer
+ * than a sheet of its own, beside those words, is split.
+ */
+export function overSheets<L extends NoteLine>(lines: L[], room: number, each: number, more: L, from: L): L[][] {
+  const pages: L[][] = [];
+  for (let left = lines; left.length || !pages.length;) {
+    const head = pages.length ? [from] : [], holds = (pages.length ? each : room) - head.length;
+    const last = left.findLastIndex((l, i) => l.bullet && i < holds); // the last note that starts here may run past the end
+    const next = left.findIndex((l, i) => i > 0 && l.bullet), first = next < 0 ? left.length : next; // the lines of the note this sheet starts with
+    const waits = !pages.length && first <= each - (next < 0 ? 1 : 2);
+    const n = left.length <= holds ? left.length : last > 0 ? last : waits ? 0 : holds - 1;
+    pages.push([...head, ...left.slice(0, n), ...(n < left.length ? [more] : [])]);
+    left = left.slice(n);
+  }
   return pages;
 }
 
-export const drawNotes = (doc: Doc, notes: string[]): void => drawNoteLines(doc, layoutNotes(doc, notes));
+/** The notes of sheet number `sheet` in pages: what its own block holds, then what a whole sheet each of `more` points high holds. */
+export const notePages = (doc: Doc, notes: string[], sheet: number, more: number): NoteLine[][] =>
+  overSheets(wrapNotes(doc, notes), notesRoom(), notesRoom(more), { text: "More notes on the next sheet.", bullet: true }, { text: `The notes of sheet ${sheet}, continued.`, bullet: true });
 
 /** Lines of notes under their heading, from the top of the notes block or from `top` on a sheet of notes alone. */
 export function drawNoteLines(doc: Doc, lines: NoteLine[], top = NOTES_BOX.y1): void {

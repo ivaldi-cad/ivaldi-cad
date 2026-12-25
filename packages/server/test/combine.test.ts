@@ -1,5 +1,5 @@
 // C5: two 9 cubic inch boxes sharing 4.5 cubic inches.
-import { test, before, after } from "node:test";
+import { test, before, after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
@@ -8,12 +8,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getOC, Solid } from "replicad";
+import { initKernel } from "@gerarden-cad/brep";
 import type { SolidOut } from "../src/solids.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-combine-"));
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { start } = await import("../src/server.ts");
+const { MODELLER } = await import("../src/modeller.ts");
+// A kernel failure faked in this program does not reach the thread the server's modeller runs on (step 2.37), so the two
+// tests that fake one have the design looked at here.
+async function inThisProgram(t: TestContext) { t.mock.method(MODELLER, "here", () => true); await initKernel(); }
 let server: http.Server, base = "";
 before(async () => { server = await start(0); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
 after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true }); });
@@ -131,6 +136,7 @@ test("Combine cannot use the last good shape of a broken tool", async () => {
 });
 
 test("Combine preserves both prior bodies on kernel refusal", async (t) => {
+  await inThisProgram(t);
   t.mock.method(Solid.prototype, "fuse", () => { throw new Error("synthetic fuse refusal"); });
   const solids = await replay([...boxes(), join]);
   both(solids);
@@ -169,6 +175,7 @@ test("Save and reopen the two definitions and Combine through the design catalog
 });
 
 test("Combine rejects a kernel result that silently drops the tool", async (t) => {
+  await inThisProgram(t);
   t.mock.method(Solid.prototype, "fuse", function (this: Solid) { return this.clone(); });
   // The other ways a failed join is tried (step 2.25) ask the kernel itself, so its own join drops the tool too.
   const oc = getOC() as unknown as Record<string, unknown>, real = oc.BRepAlgoAPI_Fuse;
