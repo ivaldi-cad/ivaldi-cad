@@ -3,13 +3,13 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnStep } from "@gerarden-cad/core/drawn";
 import type { Ctx } from "../state.tsx";
-import { edit, flat, nameOf, oneHole, sketchOf } from "./draw.tsx";
+import { edit, flat, nameOf, oneHole, sketchOf, thickOf } from "./draw.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import { Line, path } from "./marks.tsx";
 import { at3, band, beside, pixel, type Box, type Lens, type P3 } from "./page.ts";
 import type { Screen } from "./screen.ts";
 import { outlines } from "./shapes.ts";
-import { showSize, showThick } from "./size.ts";
+import { showSize } from "./size.ts";
 import { mark, pickedStep, PICKS, pressTool, tool } from "./tools.tsx";
 
 const SIDES = [["Right", "Left"], ["Back", "Front"], ["Top", "Bottom"]] as const;
@@ -20,7 +20,7 @@ const SQUARE = 0.99; // CAD: how nearly a face must look one way to be called by
 
 /** The size that matters most for what is picked, and the step it is typed in. */
 function mainSize(c: Ctx, d: DrawnStep | undefined): { word: string; says: string } | null {
-  if (d?.kind === "extrude") return { word: d.op === "cut" ? "Deep" : "Thick", says: showThick(d.distance) };
+  if (d?.kind === "extrude") return { word: d.op === "cut" ? "Deep" : "Thick", says: thickOf(c, d) };
   const h = d && oneHole(c, d), i = h?.k.items[h.item];
   return i && "circle" in i ? { word: "Size", says: showSize(i.d) } : null;
 }

@@ -6,13 +6,13 @@ import { drawnInches } from "../boxes.tsx";
 import { isReplayStep, solidResult } from "../solids/solids.tsx";
 import type { Ctx } from "../state.tsx";
 import { says } from "./bar.tsx";
-import { edit, finish, madeOf, nameOf, oneHole, rollTo, stop } from "./draw.tsx";
+import { edit, finish, leave, madeOf, nameOf, oneHole, rollTo, stop, thickOf } from "./draw.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import { waiting } from "./lists.tsx";
 import { drag } from "./panes.tsx";
 import type { Screen } from "./screen.ts";
 import { sketchWords } from "./shapes.ts";
-import { showSize, showThick } from "./size.ts";
+import { showSize } from "./size.ts";
 import { pressTool, tool } from "./tools.tsx";
 
 const ICONS: Partial<Record<DrawnStep["kind"], IconName>> = { sketch: "plane", plate: "plate", member: "member", extrude: "extrude", revolve: "revolve", hole: "hole", fillet: "fillet", chamfer: "chamfer", shell: "shell", combine: "combine", flange: "bend" };
@@ -21,7 +21,7 @@ const ICONS: Partial<Record<DrawnStep["kind"], IconName>> = { sketch: "plane", p
 export function stepSize(c: Ctx, d: DrawnStep): string {
   if (d.kind === "plate") return isFromSketch(d) ? d.sketch : `${drawnInches(d.w)} x ${drawnInches(d.h)}`;
   if (d.kind === "member") return d.stock;
-  if (d.kind === "extrude") return `${showThick(d.distance)} ${d.op === "cut" ? "deep" : "thick"}`;
+  if (d.kind === "extrude") return `${thickOf(c, d)} ${d.op === "cut" ? "deep" : "thick"}`;
   if (d.kind === "hole") { const h = oneHole(c, d), i = h?.k.items[h.item]; return i && "circle" in i ? `${showSize(i.d)} at ${h!.k.points[h!.at]!.map(showSize).join(", ")}` : d.depth === "through" ? "through" : `${drawnInches(d.depth)} deep`; }
   if (d.kind === "fillet") return drawnInches(d.r);
   if (d.kind === "chamfer") return drawnInches(d.d);
@@ -56,13 +56,14 @@ export function Timeline({ c, s }: { c: Ctx; s: Screen }) {
   // The step being made stands lit where it will go, before it is one of the design's.
   const making = c.preview && !steps.some((d) => d.name === c.preview!.name) ? c.preview : null, goes = making ? madeOf(c, making as never).next.findIndex((d) => d.name === making.name) : -1;
   const coming = making && <span key="coming" class="step on" data-making={making.name}><Icon name={ICONS[making.kind] ?? "part"} /><b>{making.name}</b><span class="mono">{stepSize(c, making)}</span></span>;
-  const press = (d: DrawnStep) => {
+  const press = (d: DrawnStep, then?: () => void) => leave(c, s, (c, s) => {
     finish(c, s); stop(c, s);
     const part = "into" in d && d.into ? d.into : d.name;
     c.setSelected(c.solids.find((p) => nameOf(c, p.id) === part)?.id ?? null);
     s.pick({ step: d.name });
-  };
-  const menu = (d: DrawnStep, x: number, y: number) => { press(d); s.setMenu({ step: d.name, x, y }); };
+    then?.();
+  });
+  const menu = (d: DrawnStep, x: number, y: number) => press(d, () => s.setMenu({ step: d.name, x, y }));
   const roll = (e: PointerEvent) => {
     if (e.button) return;
     e.preventDefault();

@@ -8,7 +8,7 @@ import { FINISH_WORDS, type Finish } from "@gerarden-cad/core/part";
 import { differs, drawnInches, drop, howToFix, refusals, SAVING, sizedStep, type Ed, type ResolveDrawing, type Update } from "../editing.ts";
 import { changed, END_WORDS, endKeys, endsOf, FRAME, FRAME_PLANES, frameTubes, KIND_WORDS, landed, LENGTH, lengthSaid, MEMBER, memberCorners, memberProblem, offFace, profiles, SAY, settleAll, settleBox, SNAP_WORDS, snapped, travel, tubes, TURN_WORDS, typeBox, withCut, withTurn, type Before, type Boxed, type End, type FrameEd, type Land, type MemberEd } from "../member.ts";
 import type { Ctx } from "../state.tsx";
-import { flat, nameOf, snap } from "./draw.tsx";
+import { flat, nameOf, snap, unseen } from "./draw.tsx";
 import { At, Line, path, ruled, Size } from "./marks.tsx";
 import "./make.css";
 import { along, at3, band, beside, onFlat, pixel, type Box, type Lens, type P2, type P3 } from "./page.ts";
@@ -32,8 +32,6 @@ const off = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 // ---- what a click lands on
 
 interface Corner { p: P3; name: string }
-/** A part that is not seen, by its eye in the list or by "show only": nothing of it is offered to a click, or named. */
-const unseen = (c: Ctx, id: string) => c.hidden.has(id) || !!c.only && !c.xray && c.solids.find((x) => x.id === id)?.assembly !== c.only;
 /** The sharp corners of the parts as built, where three flat faces that lean away from each other meet; those of a rounded edge are none. */
 function sharp(c: Ctx, own: string | undefined): Corner[] {
   return [...c.model?.shown ?? [], ...c.modelled.shown].filter(({ mesh }) => !unseen(c, mesh.id) && nameOf(c, mesh.id) !== own).flatMap(({ mesh: { id, positions: q, indices } }) => {
