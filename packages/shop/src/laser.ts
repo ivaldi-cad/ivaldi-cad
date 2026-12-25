@@ -5,8 +5,9 @@
 import { decimal, nearestStep, Refusal, safeName, stock, type Design, type Part, type SheetPart } from "@gerarden-cad/core";
 import { dxfText, flatProfile, MIN_WEB, profile, thinnestWeb, type Profile, type Web } from "./dxf.ts";
 import { csvCell } from "./csvcell.ts";
+import type { ShopSolid } from "./solids.ts";
 
-export interface JobPiece { design: Design; parts: Part[]; qty?: number }
+export interface JobPiece { design: Design; parts: Part[]; qty?: number; /** Its modelled solids: a flat one is cut here (step 2.8d). */ solids?: readonly ShopSolid[] }
 export interface LaserFile { name: string; part: string; qty: number; stock: string; t: number; profile: Profile; text: string; /** The shop's own size for a standard part's file name. */ fileSize?: string }
 export interface LaserPack { folder: string; files: LaserFile[]; csv: string }
 
@@ -66,6 +67,12 @@ export function laserPack(pieces: JobPiece[], folder?: string): LaserPack {
       if (g) { g.qty += n; continue; }
       const s = stock(p.stock);
       groups.set(key, { name: "", part: p.laser, qty: n, stock: p.stock, t: s.kind === "sheet" ? s.t : 0, profile: pr, text: "", ...(p.outline?.fileSize ? { fileSize: p.outline.fileSize } : {}) });
+    }
+    for (const { line, flat } of piece.solids ?? []) {
+      if (!flat) continue;
+      const key = JSON.stringify([line.name, flat.stock, sig(flat.profile), ""]), g = groups.get(key), s = stock(flat.stock);
+      if (g) g.qty += n;
+      else groups.set(key, { name: "", part: line.name, qty: n, stock: flat.stock, t: s.kind === "sheet" ? s.t : 0, profile: flat.profile, text: "" });
     }
   }
   const files = [...groups.values()];

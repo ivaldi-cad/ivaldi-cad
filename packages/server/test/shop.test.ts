@@ -151,7 +151,7 @@ test("a saved mixed design previews the fold and exports only the named modelled
   assert.ok(result.notes.includes("This Shop run includes the developed laser DXF for Tray and block and omits its 3D exports and drawing sets."));
 });
 
-test("Shop names each solid it leaves out while keeping a supported plate's files", async () => {
+test("Shop puts each solid in the files that can hold it, names those that cannot, and keeps a supported plate's files", async () => {
   const from = { schema: SCHEMA, template: "blank@1", customer: "Synthetic", job: "Shop Scope", item: "Plain Plate", version: "v1", qty: 1, params: {}, overrides: [] };
   const plate = { kind: "plate", name: "Plate", stock: "sheet 16ga", plane: "top", at: [0, 0, 0.0598], w: 12, h: 6 };
   const profile = T.rectangle(T.newSketch("Block profile", "top", [12, 0, 0]), [0, 0], [2, 3]).sketch;
@@ -193,7 +193,7 @@ test("Shop names each solid it leaves out while keeping a supported plate's file
     };
     assert.deepEqual(checkDesign(JSON.parse(artifact(/\.design\.json$/).toString())).drawn, design.drawn);
     const products = readStep(artifact(/\.step$/).toString()).products;
-    assert.deepEqual(products.map((p) => p.name), ["Drawn / Plate 12 x 6"]);
+    assert.deepEqual(products.map((p) => p.name), ["Drawn / Plate 12 x 6", ...solids.solids.map((s) => `Modelled / ${s.name}`)]);
     const dxf = artifact(/\.dxf$/).toString();
     assert.deepEqual(looseEnds(dxf, "0"), []);
     for (const suffix of [/Shop Drawing.*\.pdf$/, /Customer Approval\.pdf$/]) {
@@ -209,12 +209,16 @@ test("Shop names each solid it leaves out while keeping a supported plate's file
   assert.deepEqual(mixed.solids.map((s) => s.name), ["Block"]);
   assert.deepEqual(mixed.solids[0]!.steps.map((s) => [s.sourceName, s.status]), [["Block", "ok"], ["Through Hole", "ok"]]);
   assert.ok(Math.abs(mixed.solids[0]!.volume - (9 - Math.PI * 0.25 ** 2 * 1.5)) < 1e-6);
-  assert.deepEqual(mixed.products, plain.products);
+  assert.deepEqual(mixed.products[0], plain.products[0]);
   assert.equal(mixed.dxf, plain.dxf);
-  assert.deepEqual(mixed.cutList, plain.cutList);
+  // The plate's own rows stand as they were, and the block has one of its own (step 2.8d).
+  const rows = (b: Buffer) => b.toString().split("\r\n").filter((r) => /Plate/.test(r));
+  assert.deepEqual(rows(mixed.cutList), rows(plain.cutList));
+  assert.match(mixed.cutList.toString(), /Block/);
+  assert.doesNotMatch(plain.cutList.toString(), /Modelled|Block/);
   assert.deepEqual(mixed.laserList, plain.laserList);
   // 2.8a: the solid left out is named in the run's notes, and the folder itself says so in a plain text file.
-  const said = "Plate and Block v1: 1 solid is not in these shop files yet: Block.";
+  const said = "Plate and Block v1: 1 solid is not in the saw list, the cover picture or the customer's approval set yet: Block.";
   assert.ok(mixed.notes.includes(said), JSON.stringify(mixed.notes));
   assert.match(mixed.left!, new RegExp(said));
   assert.ok(!plain.notes.some((note) => /solid/.test(note)), JSON.stringify(plain.notes));
@@ -224,9 +228,9 @@ test("Shop names each solid it leaves out while keeping a supported plate's file
   const second = (at: number[]) => [{ ...profile, name: "Second profile", at }, { kind: "extrude", name: "Pad", sketch: "Second profile", distance: 1.5, way: "toward" },
     { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" }];
   const joined = await run("Joined Blocks", [plate, ...accessory.slice(0, 2), ...second([13, 0, 0])]);
-  assert.match(joined.left!, /1 solid is not in these shop files yet: Block\./);
+  assert.match(joined.left!, /1 solid is not in the saw list, the cover picture or the customer's approval set yet: Block\./);
   const apart = await run("Blocks Apart", [plate, ...accessory.slice(0, 2), ...second([0, 6, 0]).slice(0, 2)]);
-  assert.match(apart.left!, /2 solids are not in these shop files yet: Block, Pad\./);
+  assert.match(apart.left!, /2 solids are not in the saw list, the cover picture or the customer's approval set yet: Block, Pad\./);
 
   // A Combine of the two that stand apart does not build, so nothing is made (step 2.28).
   const failed = await fetch(`${base}/api/save`, {
@@ -239,19 +243,21 @@ test("Shop names each solid it leaves out while keeping a supported plate's file
   assert.match((await no.json() as { refusal: string }).refusal, /^Join Apart v1 is not finished: 1 step is not built\. Nothing was written\.\n {4}"Join" does not build: .*Pad does not touch the part along a face/);
   assert.deepEqual(fs.readdirSync(path.join(data, "shop")), kept);
 
-  // A design with only a solid is refused with the true reason, and nothing is written.
+  // A design with only a solid has every file but the two that cannot show one, and the run says which (step 2.8d).
   const save = await fetch(`${base}/api/save`, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ from: { ...from, item: "Block Alone" }, drawn: accessory, first: true, params: {}, by: "Test", why: "Shop scope" }),
   });
   const alone = await save.json() as { saved: string; refusal?: string };
   assert.equal(save.status, 200, alone.refusal);
-  const before = fs.readdirSync(path.join(data, "shop"));
   const response = await ask({ saved: alone.saved, by: "Test", why: "Shop scope" });
-  assert.equal(response.status, 400);
-  const { refusal } = await response.json() as { refusal: string };
-  assert.match(refusal, /Block Alone has only solids \(Block\), and its shop files cannot be made from solids yet\. Nothing was written\./);
-  assert.deepEqual(fs.readdirSync(path.join(data, "shop")), before);
+  const made = await response.json() as { dir: string; files: string[]; notes: string[]; refusal?: string };
+  assert.equal(response.status, 200, made.refusal);
+  const step = made.files.find((f) => /\.step$/.test(f))!;
+  assert.deepEqual(readStep(fs.readFileSync(path.join(data, made.dir, step), "utf8")).products.map((p) => p.name), ["Modelled / Block"]);
+  assert.ok(made.files.some((f) => /Shop Drawing.*\.pdf$/.test(f)));
+  assert.ok(!made.files.some((f) => /Customer Approval\.pdf$/.test(f)));
+  assert.ok(made.notes.some((n) => /^No approval set for Block Alone: it has only modelled solids \(Block\)/.test(n)), JSON.stringify(made.notes));
 });
 
 test("Shop makes a saved version's shop files in the data folder, with who and why in the job record", async () => {

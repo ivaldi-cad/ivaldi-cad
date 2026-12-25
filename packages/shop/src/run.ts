@@ -6,6 +6,9 @@
 
 import { storedName } from "@gerarden-cad/core";
 
+/** What cannot show a modelled solid yet, in words (step 2.8d). The screen says the same before a run (app shop.tsx). */
+export const NOT_SHOWN = "the saw list, the cover picture or the customer's approval set";
+
 /** Internal tool exit for a finalized run whose output record could not be confirmed. */
 export const SHOP_RECORDING_FAILED = 3; // CAD: process exit status
 

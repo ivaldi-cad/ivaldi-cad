@@ -765,7 +765,7 @@ async function cutlistCmd(a: Args): Promise<Answer> {
   section("Drawer boxes (Brandon orders W x D x H)", ["BOX", "WHERE"], cl.drawerBoxes.map((x) => [x.line, x.where]));
   section("Hardware", ["QTY", "ITEM", "ORDERED BY", "WHERE"], cl.hardware.map((x) => [String(x.qty), x.item, x.orderedBy, x.where]));
   const solids = (cl.solids ?? []).filter((s) => !s.bought), others = ps.some((p) => !isWeighed(p));
-  section("Modelled solids (not in the shop files yet)", ["PART", "SIZE", "MATERIAL", "WEIGHT", "HOW IT IS MADE"], solids.map((s) => [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`, s.made]));
+  section("Modelled solids", ["PART", "SIZE", "MATERIAL", "WEIGHT", "HOW IT IS MADE"], solids.map((s) => [s.name, s.sizeText, s.material, s.weightLb === null ? s.why! : `${s.weightLb.toFixed(2)} lb`, s.made]));
   out.push("", `${weightLine(cl.weightLb, cl.solids)}, ${covers(ps)}${solids.length === (cl.solids ?? []).length ? " (bought items are not weighed)" : others ? " (other bought items are not weighed)" : ""}`);
   return { exit: stuck.length ? 1 : 0, json: { design: ident(d), ...stuckJSON(stuck), cutList: { ...cl, ...weightData(ps) }, weightNote: coversNote(ps) }, text: out.join("\n") };
 }
@@ -966,7 +966,7 @@ function shopArgs(rest: string[]): string[] {
     }
     const d = readDesign(p.file);
     // refuse a bad design before anything is made, and one with nothing drawn yet (QA R-08: as the drawing set does)
-    // (a design with only solids is refused by the tool, which asks the kernel for their names)
+    // (a design with only solids has files of its own: the tool makes them)
     const b = buildDesign(d);
     if (b.parts.length === 0 && !activeSolids(b.design.drawn).length) throw new Refusal(`${nothingToMake(d.item, [], "shop files").message} Nothing was written.`);
     // The tool reads "file:qty:tag" and takes a colon before a backslash for one of those,
