@@ -24,7 +24,7 @@ test("a section through a ring is the ring's area; a section that misses is noth
   const s = sectionAt(ring, "XY", 2.5)!;
   close(s.area, Math.PI * 3, "ring area");
   assert.deepEqual(s.box.map((v) => Math.round(v * 1e6) / 1e6), [-2, 2, -2, 2, 2.5, 2.5]);
-  assert.equal(sectionAt(ring, "XY", 9), null);
+  for (const at of [9, 9999, -9999]) assert.equal(sectionAt(ring, "XY", at), null, `${at} in up`);
   close(sectionAt(ring, "YZ", 1.5)!.area > 0 ? 1 : 0, 1, "side section exists");
 });
 
