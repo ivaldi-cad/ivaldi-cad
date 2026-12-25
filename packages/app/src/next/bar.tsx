@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import type { Ctx } from "../state.tsx";
 import { Icon, Mark } from "./icons.tsx";
 import { ROWS } from "./keep.ts";
-import { behind, ruleTally } from "./lists.tsx";
+import { useRuleTally, waiting } from "./lists.tsx";
 import type { Screen } from "./screen.ts";
 import { BAR, mark, pressTool, SPACES, tool, type Tool } from "./tools.tsx";
 
@@ -16,13 +16,18 @@ export const says = (t: Tool, m = mark(t)) => `${t.name}${t.key ? ` (${t.key.spl
 
 function ToolButton({ id, c, s }: { id: string; c: Ctx; s: Screen }) {
   const t = tool(id), m = mark(t), on = t.on?.(c, s);
-  const tally = id === "rules" ? ruleTally(c) ?? (c.solids.length ? null : { state: "", text: "\u25CB no rules" }) : null;
   return (
     <button class={`tool${on ? " on" : ""}${m ? ` ${m === "later" ? "soon" : "old"}` : ""}`} data-tool={id} aria-pressed={t.on && !!on} title={says(t)} onClick={() => pressTool(t, c, s)}>
-      {tally ? <span class="two"><Icon name={t.icon} /><span class={`st ${tally.state}`} aria-busy={behind(c)}>{tally.text}</span></span> : <Icon name={t.icon} />}
+      {id === "rules" ? <RulesIcon c={c} icon={t.icon} /> : <Icon name={t.icon} />}
       <span>{t.short ?? t.name}</span>{m && <small>{m}</small>}
     </button>
   );
+}
+
+/** The icon of the shop rules with how they stand. */
+function RulesIcon({ c, icon }: { c: Ctx; icon: Tool["icon"] }) {
+  const tally = useRuleTally(c) ?? (c.solids.length ? null : { state: "", text: "\u25CB no rules" });
+  return tally ? <span class="two"><Icon name={icon} /><span class={`st ${tally.state}`} aria-busy={waiting(c)}>{tally.text}</span></span> : <Icon name={icon} />;
 }
 
 /** A button at the top right: its icon over its word. One that is not here yet says so beside its icon. */

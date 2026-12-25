@@ -20,7 +20,7 @@ import { Refusal, type Build } from "../design.ts";
 import { v } from "../constants.ts";
 import { asSize, stickWords } from "../rules/words.ts";
 import { live } from "../rules/active.ts";
-import { decimal, fraction } from "../units.ts";
+import { decimal, dimensionSize, fraction } from "../units.ts";
 import { cross, placement, type Box, type EndCut, type Finish, type LinearPart, type PanelPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
 import { stock } from "../stock.ts";
 import { AX, boxFrame, neg } from "./geom.ts";
@@ -166,9 +166,9 @@ export function build(params: Record<string, unknown>): Build {
   });
 
   const notes = [
-    `Wall panel ${fraction(P.W)} W x ${fraction(P.H)} H x ${fraction(TUBE + t11)} off the wall; 2x2 16 ga tube frame mitred 45/45; angle frame ${fraction(a1 - a0)} x ${fraction(z1 - z0)} with its flange ${fraction(RECESS)}" back from the face.`,
-    `Panel: ${fraction(pa1 - pa0)} x ${fraction(pz1 - pz0)} ${plankName.toLowerCase()} (angle OD - ${asSize(v("PANEL_UNDER"))}), ${boardWidths(pa1 - pa0).map(fraction).join(" + ")}, grain vertical; two straps ${fraction(len)}, flush with its top and bottom edges (R36).`,
-    `Hangs on ${PLATES} keyhole plates ${studOc()}" apart (at x ${xs.map(fraction).join(" and ")}), 3/8 lags in studs by the installer; ${PLATES} pads on the bottom tube.`,
+    `Wall panel ${dimensionSize(P.W)} W x ${dimensionSize(P.H)} H x ${dimensionSize(TUBE + t11)} off the wall; 2x2 16 ga tube frame mitred 45/45; angle frame ${dimensionSize(a1 - a0)} x ${dimensionSize(z1 - z0)} with its flange ${dimensionSize(RECESS)}" back from the face.`,
+    `Panel: ${dimensionSize(pa1 - pa0)} x ${dimensionSize(pz1 - pz0)} ${plankName.toLowerCase()} (angle OD - ${asSize(v("PANEL_UNDER"))}), ${boardWidths(pa1 - pa0).map(dimensionSize).join(" + ")}, grain vertical; two straps ${dimensionSize(len)}, flush with its top and bottom edges (R36).`,
+    `Hangs on ${PLATES} keyhole plates ${studOc()}" apart (at x ${xs.map(dimensionSize).join(" and ")}), 3/8 lags in studs by the installer; ${PLATES} pads on the bottom tube.`,
   ];
   return { parts, notes };
 }

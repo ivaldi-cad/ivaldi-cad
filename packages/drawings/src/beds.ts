@@ -13,7 +13,7 @@
 import type PDFDocument from "pdfkit";
 import { fractionWithDecimal } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
-import { fitsAcross, DIM, dimensionSize, dimText, drawDim, drawLeader, type Dim, type Leader } from "./dims.ts";
+import { fitsAcross, DIM, dimText, drawDim, drawLeader, type Dim, type Leader } from "./dims.ts";
 import { FRAME, PAGE_H, TITLE_BLOCK } from "./sheet.ts";
 import { SCALES, at, boxInView, drawView, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
 
@@ -155,6 +155,5 @@ export function sideSheet(built: Built[]): ViewSheet {
 export function bedNotes(item: string, qty: number, built: Built[], notes: string[]): string[] {
   const bs = built.map((b) => boxOf(b.shape));
   const span = (i: number) => Math.max(...bs.map((b) => b[i + 1]!)) - Math.min(...bs.map((b) => b[i]!));
-  const said = notes.map(n => n.replace(/ 0 \[(0\.\d+)\] clear between$/, (_, gap) => ` ${dimensionSize(Number(gap))} clear between`));
-  return [`${item}: ${fractionWithDecimal(span(0))} W x ${fractionWithDecimal(span(2))} L x ${fractionWithDecimal(span(4))} H overall. BUILD QTY ${qty}.`, ...said];
+  return [`${item}: ${fractionWithDecimal(span(0))} W x ${fractionWithDecimal(span(2))} L x ${fractionWithDecimal(span(4))} H overall. BUILD QTY ${qty}.`, ...notes];
 }
