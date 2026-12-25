@@ -1,0 +1,344 @@
+// Revolve, both ways, every circle of a sketch, a row and a mirror of a hole in the new screen (step S4, piece A4): each line of
+// docs/new-screen-list.md that is one of them, by mouse and by keyboard, the same step from both screens as the same design file,
+// and its volume worked out by hand.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import type { Locator, Page } from "playwright";
+import { sketchTools as T } from "@gerarden-cad/core";
+import { readSize } from "../src/next/size.ts";
+import { box, done, drag, errors, find, frames, LOOKS, near, open, person, plate, size, tidy, use, word } from "./next.page.ts";
+import { begin, save } from "./next.plate.ts";
+import { focused, step, stepOf } from "./next.member.ts";
+import { contrast } from "./next.contrast.ts";
+
+after(() => assert.deepEqual(errors, []));
+/** A rectangle with every size set. */
+const rect = (name: string, plane: "top" | "front", at: [number, number, number], [x, y]: [number, number], w: number, h: number) => { const k = T.rectangle(T.newSketch(name, plane, at), [x, y], [x + w, y + h]).sketch; return { ...k, locks: { ...k.locks, k5: { fixed: "p1" }, k6: { size: "l1", value: w }, k7: { size: "l2", value: h } } }; };
+/** A rectangle in the front plane, 1 to 3 out from the up axis and 1 to 4 up. */
+const half = (name = "Half", x = 1) => rect(name, "front", [0, 0, 0], [x, 1], 2, 3);
+/** A block 8 by 4 by 2 that stands on the ground, its left side this far along. */
+const stand = (name: string, x = 0) => [rect(`${name} outline`, "top", [x, 0, 0], [0, 0], 8, 4), { kind: "extrude", name, sketch: `${name} outline`, distance: 2, way: "toward" }];
+const BLOCK = stand("Block");
+/** Round holes to drill, on the top of the block. */
+const spot = (name: string, ...at: [number, number][]) => ({ kind: "sketch", name, plane: "top", at: [0, 0, 2] as number[], toward: true,
+  points: Object.fromEntries(at.map((q, i) => [`p${i + 1}`, q])), items: Object.fromEntries(at.map((_, i) => [`o${i + 1}`, { circle: `p${i + 1}`, d: 0.5 }])),
+  locks: Object.fromEntries(at.flatMap((_, i) => [[`k${2 * i + 1}`, { fixed: `p${i + 1}` }], [`k${2 * i + 2}`, { size: `o${i + 1}`, value: 0.5 }]])) });
+const HOLE = { name: "Hole 1", sketch: "Spot", kind: "hole", into: "Block", depth: "through" };
+const RING = { name: "Ring", sketch: "Half", kind: "revolve", axis: "y" };
+const BORE = Math.PI * 0.25 ** 2 * 2, MARK = plate("Mark", [5, -3, 0], 1, 1);
+
+const opened = async (t: { after: (f: () => Promise<void>) => void }, item: string, drawn: object[], o = {}): Promise<Page> => {
+  const p = await open(await person(o));
+  t.after(() => p.context().close());
+  await begin(p, item, drawn);
+  return p;
+};
+/** Waits until what stands in the hand is built and can be kept. */
+const ready = (p: Page) => p.locator(".floats .ok:not([disabled])").waitFor().then(() => frames(p));
+const says = (p: Page, what: RegExp) => p.locator(".nx .word").filter({ hasText: what }).waitFor();
+const press = (p: Page, name: string) => p.locator(".floats").getByRole("button", { name, exact: true }).click();
+const choose = (p: Page, label: string, value: string) => p.locator(".floats").getByLabel(label, { exact: true }).selectOption(value);
+const keep = async (p: Page, n: number) => { await ready(p); await p.keyboard.press("Enter"); return done(p, n); };
+/** The volume of a part as the modeller gives it for the design as it stands, by its name. */
+const volumes = (p: Page) => { const got: Record<string, number> = {}; p.on("response", (r) => { if (r.url().endsWith("/api/solids") && r.ok()) void r.json().then((a: { solids?: { name: string; volume: number }[] }) => { for (const s of a.solids ?? []) got[s.name] = s.volume; }).catch(() => {}); }); return got; };
+const holds = async (got: Record<string, number>, name: string, want: number, what: string) => { for (let i = 0; i < 100 && !(Math.abs((got[name] ?? 0) - want) < 1e-4); i++) await new Promise((r) => setTimeout(r, 50)); near(got[name] ?? 0, want, 1e-4, what); };
+/** A place on a drawn line, that far along it. */
+const along = (line: Locator, share: number) => line.last().evaluate((e, share) => { const p = e as unknown as SVGPathElement, q = p.getPointAtLength(p.getTotalLength() * share), m = p.getScreenCTM()!; return { x: q.x * m.a + m.e, y: q.y * m.d + m.f }; }, share);
+const centre = async (what: Locator) => { const b = (await what.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+/** The boxes of the tool in hand cover nothing of each other, and none of them is outside the window. */
+const clear = async (p: Page, when: string) => {
+  await frames(p);
+  assert.deepEqual(await p.evaluate(() => { const all = [...document.querySelectorAll(".floats .spot")].map((e) => [e.querySelector("input")?.getAttribute("aria-label"), e.getBoundingClientRect()] as const); return all.flatMap(([a, r], i) => [...(r.left < 0 || r.right > innerWidth || r.bottom > innerHeight ? [`${a} is outside`] : []), ...all.slice(i + 1).filter(([, q]) => Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1).map(([b]) => `${a} and ${b}`)]); }), [], when);
+};
+
+test("by mouse: Revolve takes a sketch, another one is clicked in the view, the axis is clicked, the angle is pulled, and the solid turns with it", async (t) => {
+  const p = await opened(t, "Turned by hand", [MARK, half(), half("Other", 5)]), got = volumes(p);
+  await use(p, "revolve");
+  await ready(p);
+  assert.equal(await p.locator(".rule [data-making]").count(), 1);
+  assert.match((await word(p))!, /^A new part, turned 360 degrees about its up axis \(y\)\.$/);
+  await holds(got, "Revolve 1", Math.PI * (49 - 25) * 3, "a whole ring from 5 to 7 out");
+  const other = p.locator('[data-take="Half"]');
+  await p.mouse.click(...Object.values(await centre(other)) as [number, number]);
+  await holds(got, "Revolve 1", Math.PI * (9 - 1) * 3, "the ring of the sketch that was clicked, from 1 to 3 out");
+  await ready(p);
+  const axis = await along(p.locator('[data-axis="x"] .hit'), 0.02);
+  await p.mouse.click(axis.x, axis.y);
+  await says(p, /about its across axis \(x\)/);
+  await holds(got, "Revolve 1", Math.PI * (16 - 1) * 2, "about the other axis, from 1 to 4 out");
+  const up = await along(p.locator('[data-axis="y"] .hit'), 0.02);
+  await p.mouse.click(up.x, up.y);
+  await says(p, /about its up axis \(y\)/);
+  await size(p, "Angle").fill("90");
+  await holds(got, "Revolve 1", 6 * Math.PI, "a quarter");
+  await drag(p, await centre(p.locator(".turngrip")), -60, 0);
+  const pulled = Number(await size(p, "Angle").inputValue());
+  assert.ok(pulled > 95 && pulled < 180 && Number.isInteger(pulled), `${pulled}: pulled on round, to a whole degree`);
+  await holds(got, "Revolve 1", 24 * Math.PI * pulled / 360, "and the solid is that much of the ring");
+  await size(p, "Angle").fill("180");
+  await holds(got, "Revolve 1", 12 * Math.PI, "half a ring");
+  await press(p, "Keep it");
+  await done(p, 4);
+  assert.deepEqual(stepOf(await save(p), "Revolve 1"), { name: "Revolve 1", sketch: "Half", kind: "revolve", axis: "y", angle: 180 });
+});
+
+test("by keyboard: a pin is spun and joined to a block, opened again, cut out of it instead, and let go of; a bad angle says why and is not kept", async (t) => {
+  const pin = rect("Pin outline", "front", [4, 2, 0], [0, 1], 0.5, 3);
+  const p = await opened(t, "Pin", [...BLOCK, pin]), got = volumes(p);
+  await find(p, "revolve");
+  await ready(p);
+  assert.equal(await focused(p), "Angle");
+  await holds(got, "Revolve 1", Math.PI * 0.25 * 3, "a pin 1 across and 3 long");
+  for (const bad of ["0", "361", "half", '90"']) {
+    await size(p, "Angle").fill(bad);
+    assert.ok(await p.getByRole("button", { name: "Keep it" }).isDisabled(), bad);
+    await p.keyboard.press("Enter");
+    await says(p, /^The angle is how far it turns, in degrees, more than 0 and at most 360\.$/);
+  }
+  await size(p, "Angle").fill("360");
+  await p.locator(".floats").getByRole("button", { name: "Join" }).press("Enter");
+  await says(p, /^Adds to Block, turned 360 degrees/);
+  await holds(got, "Block", 64 + Math.PI * 0.25 * 2, "the 2 inches of the pin over the block");
+  await size(p, "Angle").focus();
+  await keep(p, 4);
+  await step(p, "Revolve 1").focus();
+  await p.keyboard.press("Enter");
+  await p.keyboard.press("Enter");
+  if (!await p.locator(".floats").count()) await step(p, "Revolve 1").dblclick();
+  await p.locator(".floats").getByRole("button", { name: "Cut", exact: true }).press("Enter");
+  await holds(got, "Block", 64 - Math.PI * 0.25, "the inch of the pin inside the block, taken out");
+  await p.keyboard.press("Escape");
+  await p.locator(".floats").waitFor({ state: "detached" });
+  assert.equal(stepOf(await save(p), "Revolve 1").op, "join", "let go of: as it was");
+});
+
+test("an extrude goes half each way, by the button and by the arrow, and is made from another sketch when it is there already; nothing is said that is not so", async (t) => {
+  const small = rect("Small", "top", [0, 0, 0], [0, 0], 2, 2);
+  const p = await opened(t, "Both ways", [...BLOCK, small]), got = volumes(p);
+  await use(p, "extrude");
+  await ready(p);
+  await press(p, "Both ways");
+  await says(p, /^A new part, 1 thick, half each way\.$/);
+  await ready(p);
+  const top = async () => (await box(p, ".pull circle")).y, was = await top();
+  await drag(p, await centre(p.locator(".pull .hold")), 0, -40);
+  const thick = readSize(await size(p, "Thick").inputValue())!;
+  near(was - await top(), 40, 3, "its end stays in the hand, though only half of it goes that way");
+  await holds(got, "Extrude 1", 4 * thick, "and it is that thick in all");
+  await size(p, "Thick").fill("3");
+  await keep(p, 4);
+  await step(p, "Block").dblclick();
+  await size(p, "Thick").waitFor();
+  assert.equal(await p.locator('.floats [aria-label="Profile"]').count(), 0, "no sketch before it but its own");
+  await p.keyboard.press("Escape");
+  await step(p, "Extrude 1").dblclick();
+  await choose(p, "Profile", "Block outline");
+  await holds(got, "Extrude 1", 32 * 3, "the block's outline, 3 thick");
+  await size(p, "Thick").focus();
+  await keep(p, 4);
+  assert.deepEqual(stepOf(await save(p), "Extrude 1"), { name: "Extrude 1", sketch: "Block outline", kind: "extrude", distance: 3, way: "both" });
+});
+
+test("every circle of a sketch is drilled at once; a row is made with Pattern, counted, turned and pulled apart; what falls off the part is said before it is kept", async (t) => {
+  const p = await opened(t, "Rows", [...stand("Spare", 10), ...BLOCK, spot("Three", [11, 3], [13, 3], [15, 3]), spot("Spot", [1, 1])]), got = volumes(p);
+  await use(p, "pattern");
+  await says(p, /^Pick a hole in the timeline first\..* step 2\.3a\.$/);
+  await step(p, "Three").click();
+  await use(p, "hole");
+  await says(p, /^Cuts Spare, right through, 3 holes\.$/);
+  await holds(got, "Spare", 64 - 3 * BORE, "three holes, in the part they lie on");
+  await keep(p, 7);
+  await step(p, "Spot").click();
+  await p.keyboard.press("h");
+  await ready(p);
+  await use(p, "pattern");
+  await says(p, /2 in a row, 2 apart/);
+  await holds(got, "Block", 64 - 2 * BORE, "two");
+  await size(p, "Count").fill("5");
+  await says(p, /instance 5 touches an edge, clips or misses/);
+  assert.equal(await p.locator(".copy.bad").count(), 4);
+  assert.ok(await p.getByRole("button", { name: "Keep it" }).isDisabled(), "said before it is kept");
+  await size(p, "Count").fill("one");
+  await p.keyboard.press("Enter");
+  await says(p, /^Enter a whole count from 2 to 32, including the seed\.$/);
+  await size(p, "Count").fill("4");
+  await size(p, "Spacing").fill("1");
+  await holds(got, "Block", 64 - 4 * BORE, "a row of four");
+  await ready(p);
+  const last = p.locator('[data-copy="3"]'), first = await centre(p.locator('[data-copy="1"]')), from = await centre(last);
+  await drag(p, from, (from.x - first.x) / 2, (from.y - first.y) / 2);
+  const apart = readSize(await size(p, "Spacing").inputValue())!;
+  near(apart, 4 / 3, 0.07, "the last of the four, pulled an inch on, moves each by a third of that");
+  await size(p, "Spacing").fill("1");
+  await choose(p, "Direction", "+Y");
+  await says(p, /instance 4 touches/);
+  await size(p, "Count").fill("3");
+  await size(p, "Spacing").fill("3/4");
+  await holds(got, "Block", 64 - 3 * BORE, "three up the block");
+  await keep(p, 8);
+  await p.keyboard.press("Control+z");
+  assert.equal((await done(p, 7)).length, 7, "one Undo for the row");
+  await p.keyboard.press("Control+y");
+  await done(p, 8);
+  assert.deepEqual(stepOf(await save(p), "Hole 2"), { ...HOLE, name: "Hole 2", copies: { row: { n: 3, step: [0, 0.75, 0] } } });
+});
+
+test("a hole is mirrored about a line, by the keys and by pulling the line and the copy, and a mirrored one is changed here", async (t) => {
+  const p = await opened(t, "Mirrors", [...BLOCK, spot("Spot", [1, 1]), HOLE]), got = volumes(p);
+  await step(p, "Hole 1").click();
+  await find(p, "mirror");
+  await ready(p);
+  assert.equal(await size(p, "Offset").inputValue(), "4", "about the middle of the part to begin with");
+  await holds(got, "Block", 64 - 2 * BORE, "a mirrored pair");
+  const line = p.locator(".holes .axis .hit"), at = await along(line, 0.98), was = await centre(p.locator(".copy"));
+  await drag(p, at, -60, 12);
+  const pulled = readSize(await size(p, "Offset").inputValue())!;
+  assert.ok(pulled < 3.9, `${pulled}: the line pulled to the left`);
+  assert.ok((await centre(p.locator(".copy"))).x < was.x - 80, "the copy goes twice as far");
+  await size(p, "Offset").fill("nowhere");
+  await p.keyboard.press("Enter");
+  await says(p, /^Enter a signed offset in inches from the sketch origin/);
+  await size(p, "Offset").fill("1");
+  await says(p, /must not overlap or touch/);
+  await choose(p, "Sketch axis", "y");
+  await size(p, "Offset").fill("2");
+  await holds(got, "Block", 64 - 2 * BORE, "the other way");
+  await keep(p, 4);
+  await step(p, "Hole 1").dblclick();
+  await size(p, "Offset").fill("1-3/4");
+  await keep(p, 4);
+  assert.deepEqual(stepOf(await save(p), "Hole 1"), { ...HOLE, mirror: { axis: "y", at: 1.75 } });
+});
+
+test("a saved row that runs at a slant and a saved revolve without an angle are opened, looked at and closed, and are the same letter for letter; so is a spacing with many places", async (t) => {
+  const slant = { ...HOLE, copies: { row: { n: 3, step: [1.1, 0.7, 0] } } }, fine = { ...HOLE, name: "Fine", sketch: "Low", into: "Second", copies: { row: { n: 2, step: [1.23456789, 0, 0] } } };
+  const drawn = [...BLOCK, spot("Spot", [1, 1.5]), slant, ...stand("Second", 10), spot("Low", [12, 1]), fine, half("Half", 20), RING], p = await opened(t, "Kept", drawn);
+  await done(p, drawn.length);
+  for (const [name, look] of [["Hole 1", /3 in a row/], ["Ring", /turned 360 degrees/], ["Fine", /2 in a row, 1\.2346 apart/]] as const) {
+    await step(p, name).dblclick();
+    await ready(p);
+    await says(p, look);
+    if (name === "Hole 1") {
+      assert.match((await p.locator(".floats [data-kept]").textContent())!, /^This row uses a saved custom direction\./);
+      assert.equal(await p.locator(".copy").count(), 2);
+      await press(p, "Once"); await says(p, /right through\.$/); await press(p, "Row"); await says(p, /3 in a row/);
+      await size(p, "X").focus();
+    }
+    await keep(p, drawn.length);
+    assert.equal(await p.locator(".doc small").count(), 0, `${name}: nothing to save`);
+  }
+  // One more step, so that there is something to save.
+  await step(p, "Fine").click();
+  await p.keyboard.press("Delete");
+  await done(p, drawn.length - 1);
+  const saved = JSON.parse(await save(p)).drawn as object[];
+  assert.deepEqual(saved.map((d) => JSON.stringify(d)), drawn.filter((d) => d !== fine).map((d) => JSON.stringify(d)));
+});
+
+test("the same steps made on both screens are the same design file but for name and time: half a ring, half each way, two circles at once, a row of four and a mirrored pair", async (t) => {
+  const files: string[] = [], up = rect("Up", "top", [0, 6, 0], [0, 0], 1, 1);
+  const drawn = [...BLOCK, ...stand("Second", 10), ...stand("Third", 20), half("Half", 40), up, spot("Two", [6, 1], [7, 1]), spot("Spot", [11, 1]), spot("Seed", [21, 1])];
+  for (const isNew of [false, true]) {
+    const p = await opened(t, isNew ? "Same new" : "Same old", drawn), got = volumes(p);
+    if (isNew) {
+      const from = async (sketch: string, tool: string) => { await step(p, sketch).click(); await use(p, tool); await ready(p); };
+      await from("Half", "revolve"); await size(p, "Angle").fill("180"); await keep(p, 13);
+      await from("Up", "extrude"); await press(p, "Both ways"); await size(p, "Thick").fill("3"); await keep(p, 14);
+      await from("Two", "hole"); await keep(p, 15);
+      await from("Spot", "hole"); await press(p, "Row"); await size(p, "Count").fill("4"); await size(p, "Spacing").fill("1"); await keep(p, 16);
+      await from("Seed", "hole"); await press(p, "Mirror"); await size(p, "Offset").fill("24-1/4"); await keep(p, 17);
+    } else {
+      await use(p, "oldscreen");
+      await p.locator("[data-revolve]").waitFor();
+      const make = async (kind: string, sketch: string, into: string, more: (d: Locator) => Promise<void>) => {
+        await p.locator(`[data-${kind}]`).click();
+        const d = p.locator(".solid-dialog");
+        await d.getByLabel(kind === "hole" ? "Circle sketch" : "Profile").selectOption(sketch);
+        if (kind === "hole") await d.getByLabel("Part").selectOption(into);
+        await more(d);
+        await d.locator("[data-solid-ok]:not([disabled])").click();
+        await d.waitFor({ state: "detached" });
+      };
+      await make("revolve", "Half", "", (d) => d.getByLabel("Angle").fill("180"));
+      await make("extrude", "Up", "", async (d) => { await d.getByLabel("Direction").selectOption("both"); await d.getByLabel("Distance").fill("3"); });
+      await make("hole", "Two", "Block", async () => {});
+      await make("hole", "Spot", "Second", async (d) => { await d.getByLabel("Row", { exact: true }).check(); await d.getByLabel("Count").fill("4"); await d.getByLabel("Spacing").fill("1"); });
+      await make("hole", "Seed", "Third", async (d) => { await d.getByLabel("Mirror", { exact: true }).check(); await d.getByLabel("Offset").fill("24-1/4"); });
+    }
+    await holds(got, "Block", 64 - 2 * BORE, "two holes");
+    await holds(got, "Second", 64 - 4 * BORE, "a row of four");
+    await holds(got, "Third", 64 - 2 * BORE, "a mirrored pair");
+    await holds(got, "Revolve 1", Math.PI * (42 ** 2 - 40 ** 2) * 3 / 2, "half a ring");
+    await holds(got, "Extrude 1", 3, "half each way");
+    files.push(await save(p));
+  }
+  const bare = (f: string) => { const { drawn } = JSON.parse(f); return JSON.stringify(drawn); };
+  assert.equal(bare(files[1]!), bare(files[0]!), "letter for letter");
+  const rest = (f: string) => { const { drawn: _, item, job, revision, createdAt, savedAt, ...o } = JSON.parse(f); return o; };
+  assert.deepEqual(Object.keys(rest(files[1]!)), Object.keys(rest(files[0]!)));
+});
+
+test("Part of E48: the modeller's answer for a spacing, held back while a newer one is typed, never shows over it, and a hole cannot be kept on it", async (t) => {
+  const p = await opened(t, "Late row", [...BLOCK, spot("Spot", [1, 1]), HOLE]);
+  let go = () => {}; const free = new Promise<void>((r) => { go = r; });
+  await p.route("**/api/solids", async (r) => { if (/"step":\[2\.5,/.test(r.request().postData()!)) await free; await r.continue().catch(() => {}); });
+  await step(p, "Hole 1").dblclick();
+  await use(p, "pattern");
+  await ready(p);
+  await size(p, "Spacing").fill("2.5");
+  await p.waitForRequest((r) => /"step":\[2\.5,/.test(r.postData() ?? ""));
+  assert.ok(!await p.locator(".copy.bad").count());
+  await size(p, "Spacing").fill("9");
+  await says(p, /instance 2 touches an edge/);
+  go();
+  await p.waitForTimeout(400);
+  assert.match((await word(p))!, /instance 2 touches an edge/);
+  assert.ok(await p.getByRole("button", { name: "Keep it" }).isDisabled());
+  await size(p, "Spacing").fill("3");
+  await keep(p, 4);
+  assert.deepEqual(stepOf(await save(p), "Hole 1").copies, { row: { n: 2, step: [3, 0, 0] } });
+});
+
+test("a number that is red when the other screen opens is not lost without a word, on the way there and on the way back", async (t) => {
+  const p = await opened(t, "Red over", [...BLOCK, spot("Spot", [1, 1]), HOLE]);
+  await step(p, "Hole 1").dblclick();
+  await use(p, "pattern");
+  await size(p, "Count").fill("99");
+  await use(p, "oldscreen");
+  const old = p.locator(".solid-dialog");
+  await old.getByRole("status").filter({ hasText: /Count "99" could not be read in the new screen/ }).waitFor();
+  assert.equal(await old.getByLabel("Count").inputValue(), "2");
+  await old.getByLabel("Count").fill("77");
+  await p.goBack();
+  await says(p, /could not be read in the old screen, so it was left out/);
+  await p.locator(".floats").waitFor();
+  await press(p, "Row");
+  await ready(p);
+  await p.keyboard.press("Escape");
+});
+
+for (const look of LOOKS) test(`every box of these tools at 1366 x 768 in the ${look} look: nothing covers a size box, runs out of the window or is hard to read, also with the part near the right edge`, async (t) => {
+  const p = await opened(t, `Looks ${look}`, [...BLOCK, half("Half", 9), spot("Spot", [1, 1]), HOLE], { bypassCSP: true, colorScheme: look });
+  await step(p, "Half").click();
+  await use(p, "revolve"); await ready(p); await size(p, "Angle").fill("120"); await ready(p);
+  await clear(p, "a revolve"); await tidy(p, "a revolve"); await contrast(p, "a revolve");
+  if (look === "light") await p.screenshot({ path: "../../out/a4-revolve.png" });
+  await p.keyboard.press("Escape");
+  await step(p, "Hole 1").dblclick();
+  await use(p, "pattern"); await size(p, "Count").fill("4"); await size(p, "Spacing").fill("1-1/2"); await ready(p);
+  await clear(p, "a row"); await tidy(p, "a row"); await contrast(p, "a row");
+  if (look === "dark") await p.screenshot({ path: "../../out/a4-row.png" });
+  await use(p, "mirror"); await ready(p);
+  await clear(p, "a mirror"); await tidy(p, "a mirror"); await contrast(p, "a mirror");
+  if (look === "light") await p.screenshot({ path: "../../out/a4-mirror.png" });
+  await p.keyboard.press("Escape");
+  await step(p, "Block").dblclick(); await ready(p);
+  await clear(p, "an extrude"); await contrast(p, "an extrude");
+  // Slid to the right edge with the middle button, as a person does; the size box goes with the part.
+  const view = await box(p, ".view");
+  for (const far of [380, 220]) {
+    await p.mouse.move(view.x + 700, view.y + 300); await p.mouse.down({ button: "middle" }); await p.mouse.move(view.x + 700 + far, view.y + 300, { steps: 4 }); await p.mouse.up({ button: "middle" });
+    await clear(p, `an extrude ${far} further to the right`);
+  }
+  assert.ok((await size(p, "Thick").boundingBox())!.x > 1000, "it is near the edge");
+});

@@ -28,6 +28,8 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const drawn = design?.drawn ?? [];
   const sent = preview ? { ...design, drawn: applyPreview(drawn, preview, newBefore) } : design;
   const [invalidHole, setInvalidHole] = useState<DrawnHoleStep | null>(null);
+  /** A size of the new screen's box that could not be read there, in words: the box here opens without it. */
+  const [left, setLeft] = useState("");
   const blocked = !!preview && preview === invalidHole;
   const invalidWall = preview?.kind === "shell" && !(preview.thickness > 0);
   const request = !blocked && !invalidWall && sent && (preview || drawn.some((step, i) =>
@@ -149,7 +151,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const shown = useMemo<Shown[]>(() => displayedParts ? displayedParts.filter((p) => p.mesh.indices.length > 0).map((p) => ({ mesh: p.mesh, look: "raw", assembly: ASSEMBLY })) : [], [displayedParts]);
   const folded = useMemo(() => current?.parts.filter((part) => !isModelled(part) && part.mesh.indices.length > 0), [current]);
   const unverified = !preview && got?.replay === replay && !committed;
-  return { combineChoices, combineOK, combineError, parts: displayedParts ?? [], previewParts: current?.parts ?? [], error: current?.error ?? "", pending: !!request && !current, shown, folded, committed, unverified, verifiedPreview, acceptPreview, acceptSaved, setInvalidHole };
+  return { combineChoices, combineOK, combineError, parts: displayedParts ?? [], previewParts: current?.parts ?? [], error: current?.error ?? "", pending: !!request && !current, shown, folded, committed, unverified, verifiedPreview, acceptPreview, acceptSaved, setInvalidHole, blocked, left, setLeft };
 }
 
 export function SolidTool({ c, kind }: { c: Ctx; kind: ReplayStep["kind"] }) {
@@ -262,7 +264,7 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
   const row = hole && fields.enabled;
   const diagonal = row && fields.diagonal;
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { input.current?.focus(); }, []);
+  useEffect(() => { input.current?.focus(); return () => modelled.setLeft(""); }, []);
   const read = (t: string) => readAmount(t, turn);
   const changeMirror = (patch: Partial<typeof reflection>) => {
     if (!hole || row) return;
@@ -361,6 +363,7 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
         </>}
       </>}
       {(bad || error) && <p class="refusal" role="alert">{bad || error}</p>}
+      {modelled.left && <p role="status">{modelled.left}</p>}
       {modelled.pending && <span role="status">Building preview...</span>}
       <footer><button data-solid-ok disabled={!canCommit} onClick={ok}>OK</button><button data-solid-cancel onClick={close}>Cancel</button></footer>
     </section>;

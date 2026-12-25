@@ -29,8 +29,8 @@ export const toolWords = {
   chamfer: { name: "Chamfer", line: "Cuts off all the edges of a box that run one way, at an angle.", more: "Pick the box, the direction (X, Y or Z) and the distance. One edge alone cannot be picked yet." },
   shell: { name: "Shell", line: "Hollows a solid and leaves a wall.", more: "Pick the box, which end is open and how thick the wall is." },
   combine: { name: "Combine", line: "Joins two parts, or cuts one with the other.", more: "Choose which part to keep. The other part supplies the shape to add or cut away." },
-  pattern: { name: "Pattern", line: "Repeats a step in a row, a grid or a circle.", more: "Set the number of copies and the space between them." },
-  mirror: { name: "Mirror", line: "Makes the same step on the other side of a plane.", more: "Each point ends up as far from the plane as it started." },
+  pattern: { name: "Pattern", line: "Repeats a hole in a row. Parts and other features come with step 2.3a.", more: "Pick the hole in the timeline. Set the number of holes, the space between them and which way the row goes." },
+  mirror: { name: "Mirror", line: "Makes the same hole on the other side of a line. Parts and other features come with step 2.3a.", more: "Pick the hole in the timeline. The two holes end up as far from the line as each other." },
   move: { name: "Move", key: "M", line: "Moves or turns a part.", more: "Use a distance to shift it or an angle to turn it." },
 
   plate: { name: "Draw a plate", short: "Plate", line: "Draws a flat steel plate or wood panel, with its holes.", more: "Add holes, slots, notches and cut-outs. You can change the plate or take it out." },
@@ -103,6 +103,7 @@ export const needs = {
   step: "Pick a part or a step of the timeline first.",
   closed: "This needs a closed sketch first. Start one with New sketch.",
   solid: "This needs a solid first. Pull a sketch up with Extrude to make one.",
+  repeat: "Pick a hole in the timeline first. A plate repeats its holes in its own panel. Parts and other features come with step 2.3a.",
   two: "This needs two solids. This design has fewer.",
   fold: "No part of this design is folded, so there is nothing to unfold.",
   finish: "Finish or cancel the open tool first.",

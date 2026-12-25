@@ -1,19 +1,23 @@
 // The box beside the part while a solid is made or changed (step S3): an extrude's arrow and size, a hole's place and size.
 // Every number goes into the step at once and the real modeller answers for it; only what it built can be kept.
-import { useEffect, useRef, useState } from "preact/hooks";
-import type { Drawn, DrawnExtrude, DrawnHoleStep } from "@gerarden-cad/core/drawn";
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnRevolve } from "@gerarden-cad/core/drawn";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
+import { decimal } from "@gerarden-cad/core/units";
+import { angleOf, AXES, badAngle, DIAGONAL, MIRROR_AXES, mirrorFields, readAmount, rowDirections, rowFields, WAYS as SIDES, withMirror, withRow } from "../solids/rules.ts";
 import type { Ctx } from "../state.tsx";
-import { askSpot, drill, flat, HOLE, into, madeOf, moveHole, oneHole, others, outOf, sketchOf, snap, stop, touching, type Pull } from "./draw.tsx";
+import { askSpot, circlesOf, drill, flat, HOLE, into, madeOf, moveHole, oneHole, onSketch, others, outOf, profiles, repeat, sketchOf, snap, spanOn, stop, touching, under, usersOf, type Pull } from "./draw.tsx";
 import { Icon } from "./icons.tsx";
 import { At, Line, path, round, ruled, Size } from "./marks.tsx";
-import { along, at3, pixel, type Lens, type P2, type P3 } from "./page.ts";
+import { along, at3, onFlat, pixel, type Flat, type Lens, type P2, type P3 } from "./page.ts";
 import { drag } from "./panes.tsx";
 import type { Doing, Screen } from "./screen.ts";
 import { outlines } from "./shapes.ts";
 import { notSize, readSize, showSize, showThick } from "./size.ts";
 
-const STEM = 72, HEAD = 10, BESIDE = 48, OVER = 28; // CAD: pixels: how long the arrow is, how wide its head, how far right of its size the choices stand, and how far past the arrow the size does
+const STEM = 72, HEAD = 10, BESIDE = 48, OVER = 28, EDGE = 8, GRIP = 8; // CAD: pixels: how long the arrow is, how wide its head, how far right of its size the choices stand, how far past the arrow the size does, what is left clear round a card, and the grip of a turn
+const PAST = 0.75, WHOLE = 360, HALF = 180, STEPS = 48; // CAD: inches an axis runs past the sketch; degrees of a whole turn and of half a turn; the straight pieces a drawn turn has
 const GAUGE_HINT = "or a gauge, such as 11 ga"; // CAD: an example of how a thickness is written
 const LEAST = 1 / 16; // CAD: the thinnest a dragged arrow leaves, in inches
 const WAYS = [["new", "New part"], ["join", "Join"], ["cut", "Cut"]] as const;
@@ -23,12 +27,15 @@ const readDeep = (t: string): number | "through" | null => { if (/^(through|all|
 /** What the step in hand does, in one line, from the step itself. */
 export function toolWords(c: Ctx): { text: string; bad?: boolean } | null {
   const step = c.preview;
-  if (step?.kind !== "extrude" && step?.kind !== "hole") return null;
+  if (step?.kind !== "extrude" && step?.kind !== "revolve" && step?.kind !== "hole") return null;
   const { wrong } = madeOf(c, step);
   if (wrong) return { text: wrong, bad: true };
-  if (step.kind === "hole") return { text: `Cuts ${step.into}, ${step.depth === "through" ? "right through" : `${showSize(step.depth)} deep`}.` };
-  const op = step.op ?? "new", thick = showThick(step.distance);
-  return { text: op === "new" ? `A new part, ${thick} thick.` : op === "join" ? `Adds to ${step.into}, ${thick} thick.` : `Cuts ${step.into}, ${thick} deep.` };
+  if (step.kind === "hole") {
+    const k = sketchOf(c, step.sketch), many = k ? circlesOf(k).length : 0, row = step.copies && rowFields(step);
+    return { text: `Cuts ${step.into}, ${step.depth === "through" ? "right through" : `${showSize(step.depth)} deep`}${row ? `, ${row.count} in a row, ${showSize(Number(row.spacing))} apart` : step.mirror ? ", and the same on the other side of the line" : many > 1 ? `, ${many} holes` : ""}.` };
+  }
+  const op = step.op ?? "new", far = step.kind === "revolve" ? `turned ${decimal(angleOf(step))} degrees about ${AXES.find(([v]) => v === step.axis)?.[1].toLowerCase()}` : `${showThick(step.distance)} ${op === "cut" ? "deep" : "thick"}${step.way === "both" ? ", half each way" : ""}`;
+  return { text: op === "new" ? `A new part, ${far}.` : `${op === "join" ? "Adds to" : "Cuts"} ${step.into}, ${far}.` };
 }
 
 /** Keeps the step or lets go of it. Enter before the modeller has answered is kept until it does. */
@@ -43,16 +50,52 @@ function useKeep(c: Ctx, s: Screen, step: Pull) {
   });
   return { want, made, keep: () => setWant(true), wait: () => setWant(false), drop: () => stop(c, s) };
 }
-const OkNo = ({ held, busy, keep, drop }: { held: boolean; busy: boolean; keep: () => void; drop: () => void }) => <>
-  <button class="go ok" aria-label="Keep it" title="Keep it (Enter)" aria-busy={busy} disabled={held} onClick={keep}><Icon name="finish" /></button><button class="no" aria-label="Let it go" title="Let it go (Esc)" onClick={drop}><Icon name="close" /></button></>;
+const OkNo = ({ held, busy, keep, drop }: { held: boolean; busy: boolean; keep: () => void; drop: () => void }) => <span class="oks">
+  <button class="go ok" aria-label="Keep it" title="Keep it (Enter)" aria-busy={busy} disabled={held} onClick={keep}><Icon name="finish" /></button><button class="no" aria-label="Let it go" title="Let it go (Esc)" onClick={drop}><Icon name="close" /></button></span>;
+
+const meet = (a: DOMRect | { left: number; top: number; right: number; bottom: number }, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+/**
+ * The choices of a tool, beside the size they belong to: on its right, else left, under or over it, where they cover no size box
+ * and nothing that is pulled, and no panel while there is room. The side they stand on is kept while it still does.
+ */
+function Card({ p, children }: { p: P2; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null), side = useRef(0);
+  useLayoutEffect(() => {
+    const el = ref.current!, root = el.closest<HTMLElement>(".nx")!, o = el.parentElement!.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, of = (q: string) => [...root.querySelectorAll(q)].filter((e) => e !== el).map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+    const top = of(".bar")[0]!.bottom - o.top + EDGE, low = of(".rule")[0]!.top - o.top - EDGE - h, hold = (lo: number, v: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    const sizes = of(".floats .spot"), rest = [...of(".word, .pane, .cube"), ...of(".over :is(.copy, .turngrip, .head, .take, .hit)")];
+    const all = [[p[0] + BESIDE, p[1] - h / 2], [p[0] - BESIDE - w, p[1] - h / 2], [p[0] - w / 2, p[1] + OVER], [p[0] - w / 2, p[1] - OVER - h], [EDGE, low], [o.width, low]].map(([x, y], i) => { // CAD: the 4 sides, then the two lower corners
+      const left = hold(EDGE, x!, o.width - EDGE - w), y0 = hold(top, y!, low), r = { left: left + o.left, top: y0 + o.top, right: left + o.left + w, bottom: y0 + o.top + h }, hit = (l: DOMRect[]) => l.filter((b) => meet(r, b)).length;
+      return { i, left, y0, cost: [hit(sizes), hit(rest), i === side.current && i < 4 ? 0 : 1 + i] };
+    }).sort((a, b) => a.cost[0]! - b.cost[0]! || a.cost[1]! - b.cost[1]! || a.cost.at(-1)! - b.cost.at(-1)!);
+    side.current = all[0]!.i;
+    Object.assign(el.style, { left: `${all[0]!.left}px`, top: `${all[0]!.y0}px` });
+  });
+  return <div class="spot opts card" ref={ref}>{children}</div>;
+}
+/** A new part, or a join or cut, and of which part. */
+const Makes = ({ op, rest, into, pick, part }: { op: "new" | "join" | "cut"; rest: string[]; into: string | undefined; pick: (op: "new" | "join" | "cut") => void; part: (name: string) => void }) => <>
+  <span class="switch" role="group" aria-label="What it makes">{WAYS.map(([v, l]) => <button aria-pressed={op === v} disabled={v !== "new" && !rest.length} title={v !== "new" && !rest.length ? "There is no other solid yet" : undefined} onClick={() => pick(v)}>{l}</button>)}</span>
+  {op !== "new" && <Choose label="Part" value={into} all={rest} pick={part} />}</>;
+/** One of these names, when there is more than one to choose from. */
+const Choose = ({ label, value, all, pick }: { label: string; value: string | undefined; all: string[]; pick: (name: string) => void }) => all.length < 2 && all[0] === value ? null : <select aria-label={label} value={value} onChange={(e) => pick(e.currentTarget.value)}>{!all.includes(value!) && <option value={value} disabled>{value} (unavailable)</option>}{all.map((name) => <option value={name}>{name}</option>)}</select>;
+/** The other sketches it could be made from, to click in the view: those nothing is made from yet, so that none hides behind its own part. */
+const Others = ({ c, lens, step, pick }: { c: Ctx; lens: Lens; step: DrawnExtrude | DrawnRevolve; pick: (k: DrawnSketch) => void }) => <svg class="over" aria-hidden="true">
+  {profiles(c, step).filter((k) => k.name !== step.sketch && !usersOf(c, k.name).length).map((k) => <g class="take" data-take={k.name} onClick={() => pick(k)}>{outlines(k).map((o) => <Line class="shape closed" d={path(o.pts.map((p) => pixel(lens, at3(flat(k), p))), o.closed)} />)}</g>)}</svg>;
 
 export function SolidBox({ c, s, lens, step }: { c: Ctx; s: Screen; lens: Lens; step: Pull }) {
-  const k = sketchOf(c, step.sketch), target = step.kind === "extrude" && (step.op ?? "new") === "new" ? step.name : step.into!;
+  const k = sketchOf(c, step.sketch), target = step.kind !== "hole" && (step.op ?? "new") === "new" ? step.name : step.into!;
   // The part being made or changed is the one that shows blue.
   const id = c.modelled.previewParts.find((p) => p.name === target)?.mesh.id;
-  useEffect(() => { if (id) c.setSelected(id); }, [id]);
+  useEffect(() => {
+    if (!id) return;
+    c.setSelected(id);
+    // A part that was not there yet is brought into sight, once the view has it.
+    if (target === step.name && !c.drawn.some((d) => d.name === target)) requestAnimationFrame(() => c.viewer.current?.keepInSight([id]));
+  }, [id]);
   if (!k) return null;
-  return step.kind === "hole" ? <HoleBox c={c} s={s} lens={lens} step={step} /> : <PullBox c={c} s={s} lens={lens} step={step} k={k} />;
+  const all = { c, s, lens, k };
+  return step.kind === "hole" ? <HoleBox {...all} step={step} /> : step.kind === "revolve" ? <TurnBox {...all} step={step} /> : <PullBox c={c} s={s} lens={lens} step={step} k={k} />;
 }
 
 function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step: DrawnExtrude; k: DrawnSketch }) {
@@ -68,6 +111,8 @@ function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
     wait();
     c.setPreview(to === "new" ? { ...bare, op: to, way: plus.current } : { ...bare, op: to, way: plus.current, into: name! });
   };
+  const remake = (name: string) => { const to = sketchOf(c, name)!, now = onSketch(c, step, to); wait(); if (plus.current !== "both" && now.way !== step.way) plus.current = other[plus.current]; c.setPreview(now); };
+  const both = () => { plus.current = plus.current !== "both" ? "both" : op === "cut" ? into(k) : outOf(k); wait(); c.setPreview({ ...step, way: plus.current }); };
   const page = flat(k), places = outlines(k).flatMap((o) => o.pts), mid = [0, 1].map((i) => (Math.min(...places.map((p) => p[i]!)) + Math.max(...places.map((p) => p[i]!))) / 2) as P2;
   const dir = page.n.map((x) => (step.way === "toward" || step.way === "both" ? x : -x)) as P3, from = at3(page, mid), reach = step.way === "both" ? step.distance / 2 : step.distance;
   const tip = from.map((x, i) => x + dir[i]! * reach) as P3, a = pixel(lens, tip), b = pixel(lens, tip.map((x, i) => x + dir[i]!) as P3), l = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -75,47 +120,126 @@ function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
   const pull = (e: PointerEvent) => {
     if (e.button) return;
     e.preventDefault(); e.stopPropagation();
-    const r = c.host.current!.getBoundingClientRect(), at = (x: number, y: number): P2 => [x - r.left, y - r.top], was = along(lens, from, dir, at(e.clientX, e.clientY)), sign = step.way === plus.current ? 1 : -1;
-    drag(e, e.currentTarget as unknown as HTMLElement, (dx, dy) => { const d = snap(step.distance + along(lens, from, dir, at(e.clientX + dx, e.clientY + dy)) - was) || LEAST; setText(undefined); put(d * sign); }, () => {});
+    const r = c.host.current!.getBoundingClientRect(), at = (x: number, y: number): P2 => [x - r.left, y - r.top], was = along(lens, from, dir, at(e.clientX, e.clientY)), sign = step.way === plus.current ? 1 : -1, ends = step.way === "both" ? 2 : 1; // CAD: half of it goes each way
+    drag(e, e.currentTarget as unknown as HTMLElement, (dx, dy) => { const d = snap(step.distance + (along(lens, from, dir, at(e.clientX + dx, e.clientY + dy)) - was) * ends) || LEAST; setText(undefined); put(d * sign); }, () => {});
   };
   return <>
+    <Others c={c} lens={lens} step={step} pick={(to) => remake(to.name)} />
     <svg class="over pull" aria-hidden="true"><path class="stem-case" d={path([a, top])} /><path class="stem" d={path([a, top])} /><circle cx={a[0]} cy={a[1]} r={HEAD - 2} />
       <path class="head" d={path([end(STEM + HEAD), [top[0] - u[1] * HEAD, top[1] + u[0] * HEAD], [top[0] + u[1] * HEAD, top[1] - u[0] * HEAD]], true)} /><path class="hold" d={path([a, end(STEM + HEAD)])} onPointerDown={pull} /></svg>
     <div class="floats" role="group" aria-label="Extrude">
       <At p={size} tag={op === "cut" ? "Deep" : "Thick"}><Size label={op === "cut" ? "Deep" : "Thick"} value={showThick(step.distance)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(notSize(text), true) : keep())} /></At>
-      <At p={[size[0] + BESIDE, size[1]]} class="opts">
-        <span class="switch" role="group" aria-label="What it makes">{WAYS.map(([v, l]) => <button aria-pressed={op === v} disabled={v !== "new" && !rest.length} title={v !== "new" && !rest.length ? "There is no other solid yet" : undefined} onClick={() => pickOp(v)}>{l}</button>)}</span>
-        {op !== "new" && rest.length > 1 && <select aria-label="Part" value={step.into} onChange={(e) => { wait(); c.setPreview({ ...step, into: e.currentTarget.value }); }}>{rest.map((name) => <option>{name}</option>)}</select>}
+      <Card p={size}>
+        <Makes op={op} rest={rest} into={step.into} pick={pickOp} part={(into) => { wait(); c.setPreview({ ...step, into }); }} />
+        <button class="tog" aria-pressed={step.way === "both"} title="Half of it goes to each side of the sketch" onClick={both}>{SIDES.find(([v]) => v === "both")![1]}</button>
+        <Choose label="Profile" value={step.sketch} all={profiles(c, step).map((x) => x.name)} pick={remake} />
         <OkNo held={bad || !!made.wrong} busy={want} keep={keep} drop={drop} />
         <span class="hint">{GAUGE_HINT}</span>
-      </At>
+      </Card>
     </div>
   </>;
 }
 
-function HoleBox({ c, s, lens, step }: { c: Ctx; s: Screen; lens: Lens; step: DrawnHoleStep }) {
-  const { want, made, keep, wait, drop } = useKeep(c, s, step), [text, setText] = useState<Record<string, string>>({}), h = oneHole(c, step);
-  if (!h) return null;
-  const at = h.k.points[h.at]!, d = (h.k.items[h.item] as { d: number }).d, page = flat(h.k), px = (p: P2) => pixel(lens, at3(page, p));
-  const read = (f: string, t: string) => (f === "deep" ? readDeep(t) : readSize(t)), wrong = (f: string) => { const t = text[f]; if (t === undefined) return false; const n = read(f, t); return n === null || (f === "d" && (n as number) <= 0); };
-  const why = Object.keys(text).find(wrong), flatOut = !h.k.toward;
+/** A place that far round a turn: its page starts at the outline's far side and turns the way the modeller does. */
+const around = (r: number, deg: number): P2 => [r * Math.cos(deg * Math.PI / HALF), r * Math.sin(deg * Math.PI / HALF)];
+
+function TurnBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step: DrawnRevolve; k: DrawnSketch }) {
+  const { want, made, keep, wait, drop } = useKeep(c, s, step), [text, setText] = useState<string>(), op = step.op ?? "new", rest = others(c, step), angle = angleOf(step);
+  const bad = text !== undefined && readAmount(text, true) === null, put = (now: DrawnRevolve) => { wait(); s.say(null); c.setPreview(now); };
+  const type = (t: string) => { setText(t); s.say(null); const angle = readAmount(t, true); if (angle) put({ ...step, angle }); else wait(); };
+  const pickOp = (to: typeof op) => { const { into: was, ...bare } = step, name = was ?? touching(c, k, rest); put(to === "new" ? { ...bare, op: to } : { ...bare, op: to, into: name! }); };
+  const pickAxis = (axis: DrawnRevolve["axis"]) => put({ ...step, axis });
+  const page = flat(k), places = [[0, 0] as P2, ...outlines(k).flatMap((o) => o.pts)], span = (i: number) => [Math.min(...places.map((p) => p[i]!)), Math.max(...places.map((p) => p[i]!))] as P2;
+  // Across the axis is the way out to the far side of the outline; along it is its middle.
+  const run = step.axis === "x" ? 0 : 1, [lo, hi] = span(1 - run), far = Math.abs(lo) > hi ? lo : hi, r = Math.abs(far) || 1, drawn = places.slice(1).map((p) => p[run]!), mid = (Math.min(...drawn) + Math.max(...drawn)) / 2;
+  const dir = run ? page.v : page.u, out = (run ? page.u : page.v).map((x) => (far < 0 ? -x : x)) as P3, turn: Flat = { o: at3(page, run ? [0, mid] : [mid, 0]), u: out, v: [dir[1] * out[2] - dir[2] * out[1], dir[2] * out[0] - dir[0] * out[2], dir[0] * out[1] - dir[1] * out[0]] };
+  const px = (deg: number, more = 0) => pixel(lens, at3(turn, around(r + more, deg))), end = px(angle), hub = pixel(lens, turn.o), l = Math.hypot(end[0] - hub[0], end[1] - hub[1]) || 1, box: P2 = [end[0] + (end[0] - hub[0]) / l * BESIDE, end[1] + (end[1] - hub[1]) / l * BESIDE];
+  const pull = (e: PointerEvent) => {
+    if (e.button) return;
+    e.preventDefault(); e.stopPropagation();
+    const b = c.host.current!.getBoundingClientRect(), at = (x: number, y: number) => { const [a, d] = onFlat(lens, turn, [x - b.left, y - b.top]); return Math.atan2(d, a) * HALF / Math.PI; };
+    let was = at(e.clientX, e.clientY), sum = angle;
+    drag(e, e.currentTarget as unknown as HTMLElement, (dx, dy) => { const now = at(e.clientX + dx, e.clientY + dy); sum += ((now - was + WHOLE + HALF) % WHOLE) - HALF; was = now; setText(undefined); put({ ...step, angle: Math.max(1, Math.min(WHOLE, Math.round(sum))) }); }, () => {});
+  };
+  return <>
+    <Others c={c} lens={lens} step={step} pick={(to) => put(onSketch(c, step, to))} />
+    <svg class="over turn" aria-hidden="true">
+      {AXES.map(([v]) => { const i = v === "x" ? 0 : 1, [a, b] = span(i), at = (n: number) => pixel(lens, at3(page, i ? [0, n] : [n, 0])), d = path([at(a - PAST), at(b + PAST)]); return <g class={step.axis === v ? "axis on" : "axis"} data-axis={v} onClick={() => pickAxis(v)}><Line class="axisline" d={d} /><path class="hit" d={d} /></g>; })}
+      <Line class="dimline" d={path(Array.from({ length: STEPS + 1 }, (_, i) => px(angle * i / STEPS)))} /><Line class="guide" d={`${path([hub, px(0)])}${path([hub, end])}`} />
+      <circle class="turngrip" cx={end[0]} cy={end[1]} r={GRIP} onPointerDown={pull} /></svg>
+    <div class="floats" role="group" aria-label="Revolve">
+      <At p={box} tag="Angle"><Size label="Angle" value={decimal(angle)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(badAngle(text), true) : keep())} /></At>
+      <Card p={box}>
+        <span class="switch" role="group" aria-label="Axis">{AXES.map(([v, l]) => <button aria-pressed={step.axis === v} onClick={() => pickAxis(v)}>{l}</button>)}</span>
+        <Makes op={op} rest={rest} into={step.into} pick={pickOp} part={(into) => put({ ...step, into })} />
+        <Choose label="Profile" value={step.sketch} all={profiles(c, step).map((x) => x.name)} pick={(name) => put(onSketch(c, step, sketchOf(c, name)!))} />
+        <OkNo held={bad || !!made.wrong} busy={want} keep={keep} drop={drop} />
+        <span class="hint">degrees, or pull the round grip</span>
+      </Card>
+    </div>
+  </>;
+}
+
+const COPIES = [["once", "Once"], ["row", "Row"], ["mirror", "Mirror"]] as const;
+function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step: DrawnHoleStep; k: DrawnSketch }) {
+  const { want, made, keep, wait, drop } = useKeep(c, s, step), [text, setText] = useState<Record<string, string>>({}), h = oneHole(c, step), all = circlesOf(k), { at, d } = all[0]!, page = flat(k), px = (p: P2) => pixel(lens, at3(page, p));
+  const row = step.copies ? rowFields(step) : null, axes = rowDirections[k.plane], fields = mirrorFields(step), mirror = step.mirror, how = row ? "row" : mirror ? "mirror" : "once";
+  // What was typed for a row or a mirror goes with it.
+  useLayoutEffect(() => setText(({ count: _, spacing: __, offset: ___, ...t }) => t), [how]);
+  /** The step with what is typed in a box of the row or the mirror; what is wrong with that is said in the old screen's own words. */
+  const inRow = (patch: Partial<NonNullable<typeof row>>) => withRow(step, row!, patch, axes, step), inMirror = (patch: Partial<typeof fields>) => withMirror(step, fields, patch);
+  const fault = (f: string, t: string): string => {
+    if (f === "count" || f === "spacing") return row ? inRow({ [f]: t }).bad : "";
+    if (f === "offset") return mirror ? inMirror({ offset: t }).bad : "";
+    const n = f === "deep" ? readDeep(t) : readSize(t);
+    return n === null || (f === "d" && (n as number) <= 0) ? notSize(t, f === "deep" ? ", or through" : "") : "";
+  };
+  const wrong = (f: string) => text[f] !== undefined && !!fault(f, text[f]!), why = Object.keys(text).find(wrong), flatOut = !k.toward && s.doing?.kind === "solid" && s.doing.was === null;
+  const put = (now: DrawnHoleStep) => { wait(); c.setPreview(now); };
   const type = (f: string) => (t: string) => {
     setText((now) => ({ ...now, [f]: t })); s.say(null); wait();
-    const n = read(f, t);
-    if (n === null || (f === "d" && (n as number) <= 0)) return;
-    if (f === "deep") { if (n !== "through" && flatOut) return s.say("From this side a hole can only go all the way. Drill it from the other side to stop it part way.", true); c.setPreview({ ...step, depth: n }); } else moveHole(c, h, f === "x" ? [n as number, at[1]] : f === "y" ? [at[0], n as number] : at, f === "d" ? n as number : d);
+    if (fault(f, t)) return;
+    if (f === "count" || f === "spacing") return put(inRow({ [f]: t }).step);
+    if (f === "offset") return put(inMirror({ offset: t }).step);
+    const n = f === "deep" ? readDeep(t) : readSize(t);
+    if (f === "deep") { if (n !== "through" && flatOut) return s.say("From this side a hole can only go all the way. Drill it from the other side to stop it part way.", true); c.setPreview({ ...step, depth: n! }); } else moveHole(c, h!, f === "x" ? [n as number, at[1]] : f === "y" ? [at[0], n as number] : at, f === "d" ? n as number : d);
   };
-  const done = () => (why ? s.say(notSize(text[why], why === "deep" ? ", or through" : ""), true) : keep());
+  const done = () => (why ? s.say(fault(why, text[why]!), true) : keep()), box = (f: string, label: string, value: number | string) => <Size label={label} value={value} text={text[f]} bad={wrong(f)} onText={type(f)} onKeep={done} />;
   const X = ruled(px, [0, 0], [at[0], 0], [0, at[1] < 0 ? 1 : -1]), Y = ruled(px, [0, 0], [0, at[1]], [at[0] < 0 ? 1 : -1, 0]), D = round(px, at, d / 2);
+  // The copies as they will be cut: each is the first one moved, or turned over about the line.
+  const way = (step.copies?.row.step ?? [0, 0, 0]) as P3, rings = outlines(k).filter((o) => o.items.some((id) => "circle" in k.items[id]!)).map((o) => o.pts), over = (p: P2): P2 => (mirror?.axis === "x" ? [2 * mirror.at - p[0], p[1]] : [p[0], 2 * mirror!.at - p[1]]); // CAD: as far past the line as it is before it
+  const copies = row ? Array.from({ length: Number(row.count) - 1 }, (_, i) => rings[0]!.map((p) => pixel(lens, at3(page, p).map((x, j) => x + way[j]! * (i + 1)) as P3))) : mirror ? [rings[0]!.map((p) => px(over(p)))] : [];
+  const span = mirror && spanOn(c, k, step.into), line = span && (mirror.axis === "x" ? [[mirror.at, span[1][0] - PAST], [mirror.at, span[1][1] + PAST]] : [[span[0][0] - PAST, mirror.at], [span[0][1] + PAST, mirror.at]]) as P2[];
+  /** Pulls the copies apart, or the line they are turned about: i is the copy in the hand, 0 the line. */
+  const pull = (i: number) => (e: PointerEvent) => {
+    if (e.button || row?.diagonal) return;
+    e.preventDefault(); e.stopPropagation();
+    const b = c.host.current!.getBoundingClientRect(), m = mirror?.axis === "x" ? 0 : 1, long = Number(row?.spacing) || 1, dir = way.map((x) => x / long) as P3, share = row ? i : i ? 2 : 1; // CAD: a turned copy goes twice as far as its line
+    const to = (x: number, y: number) => { const p: P2 = [x - b.left, y - b.top]; return (row ? along(lens, at3(page, at), dir, p) : under(lens, k, p)[m]) / share; }, was = to(e.clientX, e.clientY);
+    drag(e, e.currentTarget as unknown as HTMLElement, (dx, dy) => {
+      const by = to(e.clientX + dx, e.clientY + dy) - was;
+      setText(({ spacing: _, offset: __, ...t }) => t); s.say(null);
+      put(row ? inRow({ spacing: String(Math.max(LEAST, snap(long + by))) }).step : inMirror({ offset: String(snap(mirror!.at + by)) }).step);
+    }, () => {});
+  };
   return <>
-    <svg class="over" aria-hidden="true"><Line class="guide" d={`${path([px(at), px([at[0], 0])])}${path([px(at), px([0, at[1]])])}`} />{X.art}{Y.art}{D.art}</svg>
+    <svg class="over holes" aria-hidden="true">{h ? <><Line class="guide" d={`${path([px(at), px([at[0], 0])])}${path([px(at), px([0, at[1]])])}`} />{X.art}{Y.art}{D.art}</> : rings.map((pts) => <Line class="shape on" d={path(pts.map(px), true)} />)}
+      {line && <g class="axis on" onPointerDown={pull(0)}><Line class="axisline" d={path(line.map(px))} /><path class="hit" d={path(line.map(px))} /></g>}
+      {copies.map((pts, i) => <g class={row?.diagonal ? "still" : ""} data-copy={i + 1} onPointerDown={pull(i + 1)}><Line class={made.wrong ? "copy bad" : "copy"} d={path(pts, true)} /></g>)}</svg>
     <div class="floats" role="group" aria-label="Hole">
-      {([["x", "X", X.box, at[0]], ["y", "Y", Y.box, at[1]], ["d", "Size", D.box, d]] as const).map(([f, label, p, value], i) => <At p={p} tag={label}><Size label={label} value={value} text={text[f]} first={!i} bad={wrong(f)} onText={type(f)} onKeep={done} /></At>)}
-      <At p={[D.box[0] + BESIDE, D.box[1]]} class="opts">
-        <label>Deep <Size label="Deep" value={step.depth} text={text.deep} bad={wrong("deep")} onText={type("deep")} onKeep={done} /></label>
-        <button class="tog" aria-pressed={step.depth === "through"} onClick={() => { setText(({ deep: _, ...t }) => t); wait(); c.setPreview({ ...step, depth: "through" }); }}>All the way</button>
+      {h && ([["x", "X", X.box, at[0]], ["y", "Y", Y.box, at[1]], ["d", "Size", D.box, d]] as const).map(([f, label, p, value], i) => <At p={p} tag={label}><Size label={label} value={value} text={text[f]} first={!i} bad={wrong(f)} onText={type(f)} onKeep={done} /></At>)}
+      <Card p={D.box}>
+        <label>Deep <Size label="Deep" value={step.depth} text={text.deep} first={!h} bad={wrong("deep")} onText={type("deep")} onKeep={done} /></label>
+        <button class="tog" aria-pressed={step.depth === "through"} onClick={() => { setText(({ deep: _, ...t }) => t); put({ ...step, depth: "through" }); }}>All the way</button>
+        <Choose label="Part" value={step.into} all={others(c, step)} pick={(into) => put({ ...step, into })} />
+        <span class="switch" role="group" aria-label="How many">{COPIES.map(([v, l]) => <button aria-pressed={how === v} onClick={() => { if (v !== how) { wait(); s.say(null); repeat(c, step, v); } }}>{l}</button>)}</span>
+        {row?.diagonal ? <span class="hint" data-kept>{DIAGONAL} {row.count} holes, {showSize(Number(row.spacing))} apart.</span> : row && <>
+          <label>Count {box("count", "Count", row.count)}</label><label>Spacing {box("spacing", "Spacing", Number(row.spacing))}</label>
+          <select aria-label="Direction" value={row.direction} onChange={(e) => put(inRow({ direction: e.currentTarget.value }).step)}>{axes.map((a) => <option value={a}>{a}</option>)}</select></>}
+        {mirror && <><select aria-label="Sketch axis" value={mirror.axis} onChange={(e) => put(inMirror({ axis: e.currentTarget.value as "x" | "y" }).step)}>{MIRROR_AXES.map(([v, l]) => <option value={v}>{l}</option>)}</select>
+          <label>Offset {box("offset", "Offset", mirror.at)}</label></>}
         <OkNo held={!!why || !!made.wrong} busy={want} keep={done} drop={drop} />
-      </At>
+      </Card>
     </div>
   </>;
 }
