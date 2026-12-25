@@ -2,8 +2,8 @@
 // parts in place and listens to the keys; each part of the screen is a small file of its own beside it.
 import type { VNode } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import { readout } from "../panels/tools.tsx";
 import type { Ctx } from "../state.tsx";
+import { readout } from "../view-words.ts";
 import type { Viewer } from "../viewer.ts";
 import { about, isNews, useNews } from "./asked.ts";
 import { Bar } from "./bar.tsx";
