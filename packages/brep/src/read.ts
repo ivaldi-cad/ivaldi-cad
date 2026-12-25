@@ -3,7 +3,7 @@
 // "4" counted as 4, a misspelt field skipped. So every field of a step is read here before the modeller sees it, and a value
 // it cannot use is refused in words that name the step, the place and what was read, and say what to give.
 import { BOX_CLEARANCE, DRILL_ROW, Refusal, sweep } from "@gerarden-cad/core";
-import { FARTHEST, either, isObject, knownKeys, listed } from "@gerarden-cad/core/drawn-common";
+import { FAR, FARTHEST, either, isObject, knownKeys, listed } from "@gerarden-cad/core/drawn-common";
 import type { Feature, PathStep } from "./features.ts";
 
 type Pt = readonly [number, number];
@@ -23,7 +23,6 @@ function numbers(v: unknown, count: number, what: string, give: string): number[
 function finite(v: unknown, what: string, give: string) {
   if (!Number.isFinite(v)) no(`${what} ${seen(v)}. ${give}`);
 }
-const FAR = `at most ${FARTHEST} in, the farthest anything here may be`;
 /** A distance or a place: one number of inches, no farther than a design may reach. A shape far bigger holds the modeller for ever. */
 function number(v: unknown, what: string, give = "Give one number, in inches.") {
   finite(v, what, give);

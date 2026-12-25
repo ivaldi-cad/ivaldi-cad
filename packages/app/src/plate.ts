@@ -4,6 +4,7 @@
 import { plateOnFace, runsInto, type Solid } from "@gerarden-cad/geom";
 import { checkDrawn, type Drawn, type DrawnCorner, type DrawnPlate, type SketchPlane } from "@gerarden-cad/core/drawn";
 import { faceWords, type PickedFace } from "@gerarden-cad/core/sketch-face";
+import { checkSides } from "@gerarden-cad/core/drawn";
 import type { Finish, Grain } from "@gerarden-cad/core/part";
 import { Refusal } from "@gerarden-cad/core/design";
 import { editableInches, fraction } from "@gerarden-cad/core/units";
@@ -119,6 +120,7 @@ export const biteWords = (sized: DrawnPlate, name: string): string => `As drawn,
 
 /** The plate as the design file will be checked, beside the other drawn parts (names must differ), in the place it is kept at so later steps still check against it; "" when nothing is wrong. */
 export function plateProblem(plate: DrawnPlate, orig: DrawnPlate | null, drawn: Drawn[], resolve: ResolveDrawing): string {
+  try { checkSides(orig ? [sizedStep(orig, resolve) ?? orig] : [], resolve([plate])); } catch (e) { return (e as Error).message; }
   const at = orig ? drawn.indexOf(orig) : -1, next = [...drawn];
   if (at < 0) next.push(plate);
   else next[at] = plate;
