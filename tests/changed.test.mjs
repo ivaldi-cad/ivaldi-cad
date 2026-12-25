@@ -17,12 +17,12 @@ test("documents only is docs, draft or not; one other file makes it code", () =>
   const docs = ["PLAN.md", "docs/steps/2.1.md", "docs/roadmap.html", "docs/Ivaldi CAD Roadmap.pdf"];
   assert.equal(pr(docs), "docs");
   assert.equal(pr(docs, true), "docs");
-  for (const f of ["packages/core/src/bed.ts", "tests/roadmap.test.mjs", "tools/roadmap.mjs", "tools/test-weights.json"]) {
+  for (const f of ["packages/core/src/bed.ts", "tests/roadmap.test.mjs", "tools/roadmap.mjs", "tools/test-weights.json", "packages/app/src/next/next.css", "packages/app/src/style.css", "tsconfig.json", "tsconfig.app.json"]) {
     assert.equal(pr([...docs, f]), "part", f);
     assert.equal(pr([f], true), "quick", f);
   }
   // What runs the tests, and what no import tells about.
-  for (const f of ["package.json", "package-lock.json", ".github/workflows/windows-desktop.yml", "tools/test-run.mjs", "tools/changed.mjs", "tools/finished.mjs", "tools/preflight.mjs", "tools/ts-cache.mjs", "tools/goldens-manifest.mjs", "packages/app/build.mjs", "tools/setup-cloud.sh", "packages/app/src/next/next.css", "fixtures/beds/king.design.json", "packages/core/src/a.ts\n.md", ".github/workflows/test.yml", "tools/test.mjs", "tests/fixtures/d2/README.md", "docs/history/ui-options/a.mjs", "docs/phase0/fusion-import.json",
+  for (const f of ["package.json", "package-lock.json", ".github/workflows/windows-desktop.yml", "tools/test-run.mjs", "tools/changed.mjs", "tools/finished.mjs", "tools/preflight.mjs", "tools/ts-cache.mjs", "tools/goldens-manifest.mjs", "packages/app/build.mjs", "tools/setup-cloud.sh", "packages/desktop/a.css", "packages/app/a.css", "packages/app/src/a.css.map", "packages/app/tsconfig.json", "xtsconfig.json", "fixtures/beds/king.design.json", "packages/core/src/a.ts\n.md", ".github/workflows/test.yml", "tools/test.mjs", "tests/fixtures/d2/README.md", "docs/history/ui-options/a.mjs", "docs/phase0/fusion-import.json",
     "docs/roadmap-assets/gerarden-logo.png", ".claude/agents/a.md", "README.md", "THIRD_PARTY.md", "packages/PLAN.md", "docs", "xdocs/a.md", "docs/a.md\n.ts", "new-thing"]) {
     assert.equal(pr([...docs, f]), "all", f);
     assert.equal(pr([...docs, "packages/core/src/bed.ts", f]), "all", f);
@@ -87,11 +87,12 @@ test("a push to main is skipped only when a merge run passed every test on that 
   for (const event of ["merge_group", "workflow_dispatch"]) assert.equal(decide({ event, merged: 7 }), "all", event);
 });
 
-test("every file in the repo that is not words or code with imports runs everything", () => {
+test("every file in the repo that is not words, code with imports, a style sheet of the app or a type settings file runs everything", () => {
   const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
   const parts = files.filter((f) => pr([f]) === "part"), skips = files.filter((f) => pr([f]) === "docs");
   assert.deepEqual(files.filter((f) => !parts.includes(f) && !skips.includes(f) && pr([f]) !== "all"), []);
-  assert.deepEqual(parts.filter((f) => !/\.(ts|tsx|mjs)$/.test(f)), ["tests/rules-hardcoded.counts.json", "tools/test-weights.json"]);
+  assert.deepEqual(parts.filter((f) => !/\.(ts|tsx|mjs)$/.test(f)), ["packages/app/src/next/make.css", "packages/app/src/next/next.css", "packages/app/src/style.css", "tests/rules-hardcoded.counts.json", "tools/test-weights.json",
+    "tsconfig.app.json", "tsconfig.json", "tsconfig.server.json", "tsconfig.tests.json"]);
   assert.deepEqual(parts.filter((f) => /^\.github|tools\/(test|changed)/.test(f)), ["tools/test-weights.json"]);
   // The list of counts: only light tests read it, and they always run.
   assert.deepEqual(testFiles().heavy.filter((f) => read(f).includes("rules-hardcoded.counts")), []);
@@ -340,6 +341,48 @@ test("a heavy test that starts or opens a changed file by its name is touched to
   for (const text of ["typed-size.ts", "old.size.ts", "resize.ts", "size.tsx", "size.ts-old", "sizeXts", "size"]) assert.deepEqual(by(`read("${text}")`), [], text);
   const source = { [heavy[0]]: "size.ts", [heavy[2]]: 'import "../../p/src/size.ts";' };
   assert.deepEqual(touched(["packages/p/src/size.ts"], heavy, {}, (f) => source[f] ?? "", 3), { run: [heavy[2]], left: [heavy[0]] });
+});
+
+test("a style sheet touches the heavy tests that open the screen it is for, told from what loads it", () => {
+  const { heavy } = testFiles(), opened = (...files) => touched(files, heavy, {}, read, Infinity).run;
+  const next = opened("packages/app/src/next/next.css"), make = opened("packages/app/src/next/make.css"), old = opened("packages/app/src/style.css");
+  // Every test of the new screen by its name, and those that open it under another name; make.css is reached through the panels.
+  const named = heavy.filter((f) => /\/next\.[\w-]+\.browser\.test\.ts$/.test(f)), both = ["errors.e54-screen", "errors.e58-kept", "errors.e62-rollback", "next.frame", "next.late", "next.look", "next.trips"].map((f) => `packages/app/test/${f}.browser.test.ts`);
+  assert.ok(named.length > 15);
+  assert.deepEqual([...next].sort(), [...new Set([...named, ...both])].sort());
+  assert.deepEqual([...make].sort(), [...next].sort());
+  for (const f of [...both, "packages/app/test/app.browser.test.ts", "packages/mcp/test/solid-three-ways.browser.test.ts"]) assert.ok(old.includes(f), f);
+  assert.deepEqual(old.filter((f) => next.includes(f)).sort(), [...both].sort(), "only what opens both screens is touched by both");
+  // Every heavy test that builds the app and starts a browser belongs to a screen.
+  assert.deepEqual(heavy.filter((f) => /\.browser\.test\.ts$/.test(f) && /buildApp|next\.\w+\.ts"/.test(read(f)) && !next.includes(f) && !old.includes(f)), []);
+  // A sheet nothing loads, as one that was deleted: both screens.
+  assert.deepEqual(opened("packages/app/src/gone.css").sort(), [...new Set([...next, ...old])].filter((f) => /\.browser\./.test(f)).sort());
+});
+
+test("a style sheet's tests take only the time that the tests of the other changed files leave", () => {
+  const heavy = ["own", "using", "naming", "short", "long"].map((n) => `packages/app/test/${n}.test.ts`), opens = 'import { chromium } from "playwright"; import "../build.mjs"; goto("?screen=new");';
+  const source = { "packages/app/src/main.tsx": 'import "./panel.tsx";', "packages/app/src/panel.tsx": 'import "./a.css";', "packages/app/src/index.html": '<link href="style.css">',
+    [heavy[0]]: opens, [heavy[1]]: 'import "../src/code.ts";', [heavy[2]]: '"code.ts"', [heavy[3]]: 'import "./helper.ts";', [heavy[4]]: opens, "packages/app/test/helper.ts": opens };
+  const weights = Object.fromEntries(heavy.map((f, i) => [f, [100, 90, 80, 10, 20][i]]));
+  const pick = (room, ...files) => touched([...files, "packages/app/src/a.css"], heavy, weights, (f) => source[f] ?? "", room);
+  assert.deepEqual(pick(300, heavy[0], "packages/app/src/code.ts"), { run: heavy, left: [] });
+  assert.deepEqual(pick(285, heavy[0], "packages/app/src/code.ts"), { run: heavy.slice(0, 4), left: [heavy[4]] });
+  assert.deepEqual(pick(270, heavy[0], "packages/app/src/code.ts"), { run: heavy.slice(0, 3), left: heavy.slice(3) });
+  assert.deepEqual(pick(35), { run: [heavy[3], heavy[4]], left: [heavy[0]] });
+});
+
+test("a changed tsconfig is settled before the line: the part and the light run check the types by every one of them, and a type error is red", () => {
+  const all = execFileSync("git", ["ls-files", "tsconfig*.json"], { cwd: ROOT, encoding: "utf8" }).trim().split("\n").sort();
+  const loop = read(".github/workflows/test.yml").match(/for p in (.*); do npx tsc -p \$p; done/)[1];
+  assert.deepEqual(loop.split(" ").sort(), all, "a draft, and documents only");
+  // The part is one job, 1/1: the runner itself, with a tsc that writes down what it is asked and finds an error in one of them.
+  const tests = ["tests/a.test.mjs"], asked = path.join(os.tmpdir(), `ivaldi-tsc-${process.pid}.txt`);
+  const tsc = (bad) => (put) => put("node_modules/typescript/bin/tsc", `const p = process.argv.at(-1); require("node:fs").appendFileSync(${JSON.stringify(asked)}, p + "\\n"); process.exit(p === ${JSON.stringify(bad)} ? 2 : 0);`);
+  try {
+    assert.deepEqual(judged({}, tsc(), tests).ends, [0]);
+    assert.deepEqual(fs.readFileSync(asked, "utf8").trim().split("\n").sort(), all);
+    for (const bad of all) assert.deepEqual(judged({}, tsc(bad), tests).ends, [1], bad);
+  } finally { fs.rmSync(asked, { force: true }); }
 });
 
 test("an import means the same file to the choosing as to node, in every heavy test", () => {
