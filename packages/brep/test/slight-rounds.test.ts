@@ -191,6 +191,26 @@ test("a path that cannot be swept for a corner beside a bend says which corner, 
   assert.match(third!.message!, /Corner 3 of the path, at \(14, 8\), is in the way/);
 });
 
+test("a path that crosses itself is told so first, though a corner on it cannot be swept either", () => {
+  const loop: [number, number][] = [[-5, 0], [-5, 4], [-8, 4], [-8, -4], [0, -4], [0, 0]], said = (points: [number, number][]) => {
+    const { steps: [step] } = replay([{ ...bar([...points.map((line): PathStep => ({ line })), ...beside(0.011, 1.5)]), from: [-10, 0] } as Feature]);
+    assert.equal(step!.status, "broken");
+    return step!.message!;
+  };
+  assert.match(said(loop), /^Step 1 \(sweep\): the sweep runs through itself: piece 1 of the path crosses piece 4\./);
+  assert.doesNotMatch(said(loop), /in the way/);
+  // The bar's own width crosses, though the line down its middle does not: the fourth piece passes 0.4 in from the start of the first.
+  assert.match(said([[-5, 0], [-5, 4], [-10.4, 4], [-10.4, -4], [0, -4], [0, 0]]), /runs through itself: piece 1 of the path crosses piece 4\./);
+  // A bend of 320 degrees comes back through the leg it follows, past a corner that cannot be swept.
+  const h = 0.011 + Math.PI / 2, up = beside(0.011, 1.5), [x, y] = (up[1] as { arc: { to: [number, number] } }).arc.to, far: [number, number] = [x + 8 * Math.cos(h), y + 8 * Math.sin(h)];
+  const on = (a: number): [number, number] => [far[0] + 1.5 * (Math.sin(h + a) - Math.sin(h)), far[1] + 1.5 * (Math.cos(h) - Math.cos(h + a))];
+  const { steps: [curled] } = replay([bar([...up, { line: far }, { arc: { via: on(2.8), to: on(5.6) } }])]);
+  assert.match(curled!.message!, /runs through itself: piece 3 of the path crosses piece 4\./);
+  // Two slight corners 0.005 in apart are no crossing, and clear of itself the corner is named as before.
+  assert.doesNotMatch(said([[-5, 0], [-4.995, 0.0001], [0, 0]]), /runs through itself/);
+  assert.match(said([[-5, 0], [-5, 4], [-12, 4], [-12, -4], [0, -4], [0, 0]]), /Corner 7 of the path, at \(10, 0\), is in the way/);
+});
+
 test("a path that crosses itself, or a bend too tight in itself, blames no corner", () => {
   for (const path of [[{ line: [5, 0] }, { line: [5, 3] }, { line: [2, 3] }, { line: [2, -3] }], [{ line: [5, 0] }, { arc: { via: [5.2, 0.05], to: [5.25, 0.25] } }]] as PathStep[][]) {
     const { steps: [step] } = replay([bar(path)]);

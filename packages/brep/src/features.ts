@@ -917,6 +917,41 @@ function sweptAlone(path: PathStep[], f: Extract<Feature, { op: "sweep" }>, soun
   }
 }
 
+const THROUGH_ITSELF = "runs through itself";
+const endsOf = (path: PathStep[]): Pt[] => path.map((s) => ("line" in s ? s.line : s.arc.to));
+/** Which way each piece of a path heads where it starts and where it ends, in radians. */
+function headsOf(path: PathStep[]): [number, number][] {
+  const ends = endsOf(path), way = (a: Pt, b: Pt) => Math.atan2(b[1] - a[1], b[0] - a[0]);
+  return path.map((s, i) => { const a = ends[i - 1] ?? [0, 0], b = ends[i]!, along = way(a, b); if ("line" in s) return [along, along]; const bow = nearest(way(a, s.arc.via) - way(s.arc.via, b)); return [along + bow, along - bow]; });
+}
+/** An angle without its whole turns. */
+const nearest = (off: number) => off - 2 * Math.PI * Math.round(off / (2 * Math.PI)); // CAD: a whole turn
+
+/** Two pieces of a path that meet, moved to start at (0, 0), the second turned by this much about where they meet. */
+function pairOf(path: PathStep[], i: number, next: number, by: number): [PathStep, PathStep] {
+  const ends = endsOf(path), from = ends[i - 1] ?? [0, 0], c = ends[i]!;
+  return [[path[i]!, 0], [path[next]!, by]].map(([s, a]) => {
+    const by = a as number, put = (p: Pt): Pt => { const x = p[0] - c[0], y = p[1] - c[1]; return [c[0] - from[0] + x * Math.cos(by) - y * Math.sin(by), c[1] - from[1] + x * Math.sin(by) + y * Math.cos(by)]; }, step = s as PathStep;
+    return "line" in step ? { line: put(step.line) } : { arc: { via: put(step.arc.via), to: put(step.arc.to) } };
+  }) as [PathStep, PathStep];
+}
+
+/** Which two pieces of a path run through each other, in words, or nothing. Each is swept alone, so a corner that cannot be swept does not hide it. */
+function crossing(path: PathStep[], swept: (path: PathStep[]) => Shape3D): string {
+  const heads = headsOf(path), ends = endsOf(path), closed = Math.hypot(...ends.at(-1)!) <= CLEAR;
+  /** How far the path turns in all from the start of one piece to the end of another. Under a quarter turn it cannot come back on itself, and pieces that overlap there do so by their square ends alone. */
+  const turned = (i: number, j: number) => heads.slice(i, j + 1).reduce((sum, [from, to], k) => sum + Math.abs(to - from) + (k ? Math.abs(nearest(from - heads[i + k - 1]![1])) : 0), 0);
+  const alone = path.map((_, i) => { try { const [x, y] = ends[i - 1] ?? [0, 0]; return swept([pairOf(path, i, i, 0)[0]]).translate(x, y, 0) as Shape3D; } catch { return null; } }); // a bend too tight in itself says so elsewhere
+  /** Two that meet overlap a little there, so they are swept as one, with the turn between them taken out. Only a bend of over half a turn can come back on its neighbour. */
+  const meets = (i: number, j: number) => { try { swept(pairOf(path, i, j, heads[i]![1] - heads[j]![0])); return false; } catch (e) { return e instanceof Refusal && e.message.includes(THROUGH_ITSELF); } };
+  const shares = (a: Shape3D, b: Shape3D) => boxIn(a)[0].every((v, k) => v < boxIn(b)[1][k]! && boxIn(b)[0][k]! < boxIn(a)[1][k]!) && withTools("Common", a, [b], false).solids.reduce((sum, s) => sum + measureVolume(s), 0) > NO_CUT_IN3;
+  for (const [i, a] of alone.entries()) for (const [j, b] of alone.entries()) {
+    if (!a || !b || j <= i || turned(i, j) < Math.PI / 2 || (closed && i === 0 && j === path.length - 1)) continue;
+    if (j === i + 1 ? turned(i, j) > Math.PI && meets(i, j) : shares(a, b)) return `the sweep ${THROUGH_ITSELF}: piece ${i + 1} of the path crosses piece ${j + 1}. ${TRY.sweep}`;
+  }
+  return "";
+}
+
 const MOST_TRIED = 12; // CAD: a count of corners
 /**
  * The corner that keeps a path from being swept, in words (roadmap step 2.46c). It is one where the two pieces that meet cannot be
@@ -924,21 +959,15 @@ const MOST_TRIED = 12; // CAD: a count of corners
  * shortcut: it looks at the first 12 corners, a quarter of a second each; look at more if longer paths are refused with no corner named.
  */
 function cornerInTheWay(path: PathStep[], start: Pt, swept: (path: PathStep[]) => unknown): string {
-  const ends = path.map((s) => ("line" in s ? s.line : s.arc.to)), way = (a: Pt, b: Pt) => Math.atan2(b[1] - a[1], b[0] - a[0]);
-  /** Which way a piece heads where it starts and where it ends. */
-  const heads = (i: number) => { const s = path[i]!, a = ends[i - 1] ?? [0, 0], b = ends[i]!, along = way(a, b); if ("line" in s) return [along, along] as const; const bow = way(a, s.arc.via) - way(s.arc.via, b); return [along + bow, along - bow] as const; };
+  const ends = endsOf(path), heads = headsOf(path);
   const works = (pair: PathStep[]) => { try { swept(pair); return true; } catch { return false; } };
   const closed = path.length > 1 && Math.hypot(...ends.at(-1)!) <= CLEAR; // back at its start, so the last piece meets the first
   for (let i = 0, tried = 0; i < path.length - (closed ? 0 : 1) && tried < MOST_TRIED; i++) {
-    const next = (i + 1) % path.length, off = heads(next)[0] - heads(i)[1], turn = off - 2 * Math.PI * Math.round(off / (2 * Math.PI)); // CAD: a whole turn
+    const next = (i + 1) % path.length, turn = nearest(heads[next]![0] - heads[i]![1]);
     if (Math.abs(turn) < CLEAR) continue;
     tried++;
-    const from = ends[i - 1] ?? [0, 0], c = ends[i]!, moved = (s: PathStep, by: number): PathStep => {
-      const put = (p: Pt): Pt => { const x = p[0] - c[0], y = p[1] - c[1]; return [c[0] - from[0] + x * Math.cos(by) - y * Math.sin(by), c[1] - from[1] + x * Math.sin(by) + y * Math.cos(by)]; };
-      return "line" in s ? { line: put(s.line) } : { arc: { via: put(s.arc.via), to: put(s.arc.to) } };
-    };
-    const [one, two] = [moved(path[i]!, 0), path[next]!];
-    if (!works([one, moved(two, 0)]) && works([one, moved(two, -turn)])) return ` Corner ${i + 1} of the path, at ${place([c[0] + start[0], c[1] + start[1]])}, is in the way: it turns by ${degrees(turn)} degrees. Take that turn out, and its two pieces can be swept.`;
+    const c = ends[i]!;
+    if (!works(pairOf(path, i, next, 0)) && works(pairOf(path, i, next, -turn))) return ` Corner ${i + 1} of the path, at ${place([c[0] + start[0], c[1] + start[1]])}, is in the way: it turns by ${degrees(turn)} degrees. Take that turn out, and its two pieces can be swept.`;
   }
   return "";
 }
@@ -985,7 +1014,7 @@ function applyStep(prior: Shape3D | null, given: Feature, i: number, tool?: Shap
   };
   const sound = (t: Shape3D) => {
     checked(null, t, f);
-    if (crossesItself(t)) throw new Refusal(`the ${f.op} runs through itself. ${TRY[f.op]}`);
+    if (crossesItself(t)) throw new Refusal(`the ${f.op} ${THROUGH_ITSELF}. ${TRY[f.op]}`);
     return t;
   };
   try {
@@ -1062,7 +1091,8 @@ function applyStep(prior: Shape3D | null, given: Feature, i: number, tool?: Shap
           } catch (e) {
             const why = e instanceof Refusal ? e.message : `the modeller could not make this shape. ${TRY.sweep}`;
             const corner = /^corner \d/.test(why) ? "" : cornerInTheWay(path, f.from, (pair) => sweptAlone(pair, f, sound));
-            throw corner ? new Refusal(why + corner) : e;
+            const crosses = corner || /^corner \d/.test(why) ? crossing(path, (piece) => sweptAlone(piece, { ...f, profile: { outer: f.profile.outer } }, sound)) : "";
+            throw crosses ? new Refusal(crosses) : corner ? new Refusal(why + corner) : e;
           }
         });
         volumes.set(shape, volume);

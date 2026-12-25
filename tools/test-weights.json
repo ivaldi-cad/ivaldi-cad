@@ -63,7 +63,7 @@
  "packages/brep/test/open-up.test.ts": 1,
  "packages/brep/test/quick-sweep.test.ts": 12,
  "packages/brep/test/slight-paths.test.ts": 10,
- "packages/brep/test/slight-rounds.test.ts": 50,
+ "packages/brep/test/slight-rounds.test.ts": 100,
  "packages/brep/test/slight-sweep.test.ts": 5,
  "packages/brep/test/solids-once.test.ts": 2,
  "packages/brep/test/step-readback.test.ts": 9,
