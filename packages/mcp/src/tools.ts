@@ -183,6 +183,15 @@ export const TOOLS: ToolDef[] = [
     argv: (i) => drawnArgs("step", i),
   },
   {
+    name: "ivaldi_size", command: "size", internal: false,
+    inputSchema: obj({
+      design: DESIGN, action: { enum: ["list", "add", "change", "remove"] }, name: str("the named size (all but list)"),
+      params: { ...obj({ value: length("inches as a number or a text, or a formula with other named sizes, kept as typed"), note: str("a few words about it"), name: str("its new name, with change") }), description: "what to set, for add and change" },
+      by: BY, why: WHY, version: str("the new version's name"), out: OUT,
+    }, ["design", "action"]),
+    argv: (i) => drawnArgs("size", i, settings(i)),
+  },
+  {
     name: "ivaldi_open", command: "open", internal: false,
     inputSchema: obj({
       design: DESIGN, file: str("the supplier's STEP (.step, .stp) or DXF (.dxf) file, as a full path"),

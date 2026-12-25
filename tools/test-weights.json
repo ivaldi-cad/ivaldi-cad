@@ -187,6 +187,7 @@
  "packages/geom/test/wood-interior-checks.test.ts": 1,
  "packages/mcp/test/typed-size.browser.test.ts": 6,
  "packages/mcp/test/mcp.test.ts": 1,
+ "packages/mcp/test/named-size.test.ts": 4,
  "packages/mcp/test/progress.test.ts": 312,
  "packages/mcp/test/render-turn.test.ts": 3,
  "packages/render/test/case-goods-render.test.ts": 201,
