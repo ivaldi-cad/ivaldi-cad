@@ -11,10 +11,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
-import { OWN, SUPPLIED } from "./shop-designs.mjs";
+import { FILES, OWN, SUPPLIED } from "./shop-designs.mjs";
 import { EDGE, nodeIsBlocked, start } from "./smoke-app.mjs";
 
 const [phase, blocked, launcher, port, data, testLauncher] = process.argv.slice(2);
+process.env.TZ = "UTC"; // for the program too: the day on its papers is the one shop-set.mjs works out
 await nodeIsBlocked(blocked);
 
 if (phase === "broken") {
@@ -94,6 +95,10 @@ async function shopFiles(page, { customer, item, version }) {
   await shop.getByRole("button", { name: "Make them" }).click();
   await shop.locator(".made, .refusal").waitFor({ timeout: 120000 });
   assert.equal(await shop.locator(".refusal").count(), 0, await shop.innerText());
+  // Each file is really there and holds something; whether it is the right one is seen on Linux.
+  const root = path.join(data, "shop"), runs = fs.readdirSync(root).filter((run) => fs.existsSync(path.join(root, run, "Exports", `${customer} - ${item} ${version}.design.json`)));
+  assert.equal(runs.length, 1, runs.join());
+  assert.deepEqual(FILES[item].filter((file) => !fs.statSync(path.join(root, runs[0], file), { throwIfNoEntry: false })?.size), [], `${item}: files that are missing or empty`);
   console.log(`${item}: made ${(await shop.locator("pre").innerText()).trim().split("\n").length} shop files with no network in ${((Date.now() - began) / 1000).toFixed(1)} s.`);
   await shop.getByRole("button", { name: "Close" }).click();
 }

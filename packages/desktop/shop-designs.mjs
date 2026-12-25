@@ -23,3 +23,23 @@ export const OWN = [
     { kind: "flange", name: "Back lip", plate: "Tray", edge: "top", height: 1, angle: 45, way: "down" },
   ]),
 ];
+
+// The files of every design here that depend on nothing in it: the lists, the saw list, the zip for the laser and the design itself.
+const papers = (job, piece, count = "") => [
+  `${piece} - Cut List${count}.csv`, `${job} - Buy list (Brandon).csv`, `${job} - Steel list (Kyle and Tone).csv`, ...["csv", "html", "pdf"].map((kind) => `${job} - Saw Cut List.${kind}`),
+  `Laser/${job} - Laser DXFs.zip`, "Laser/ProNest_Part_List.csv", `Exports/${piece}.design.json`,
+];
+const models = (piece) => ["glb", "step", "stl"].map((kind) => `Exports/${piece}.${kind}`);
+/** The files the shop set of each design must hold, by its item. One that is missing both there and here would be no difference. */
+export const FILES = {
+  "Sample bed": [
+    ...papers("Installer test Smoke", "Installer test - Sample bed v2"), ...models("Installer test - Sample bed v2"), "Drawings/Installer test - Sample bed v2 - Shop Drawing (QTY 1).pdf",
+    ...["End Cap 2 x 1 - 0.125in - QTY 4", "Std Bed Plate Center Spine 4.5 x 1 - 7ga - QTY 2", "Std Bed Plate Side Rail 4.5 x 2 - 7ga - QTY 4"].map((plate) => `Laser/${plate}.dxf`),
+  ],
+  "Drilled block": [
+    ...papers("Installer test Shop", "Installer test - Drilled block v1", " (QTY 2)"), ...models("Installer test - Drilled block v1"), "Laser/Top plate 12 x 8 - 0.25in - QTY 2.dxf", "Solids left out.txt",
+    "Drawings/Installer test - Drilled block v1 - Customer Approval.pdf", "Drawings/Installer test - Drilled block v1 - Shop Drawing (QTY 2).pdf",
+  ],
+  // A bent part has no 3D files and no drawings yet.
+  "Bent tray": [...papers("Installer test Shop", "Installer test - Bent tray v1", " (QTY 2)"), "Laser/Tray 12 x 8.859 - 16ga - QTY 2.dxf"],
+};
