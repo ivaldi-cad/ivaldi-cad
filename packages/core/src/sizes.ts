@@ -228,17 +228,17 @@ export function resolveSizes(design: Design): Resolved {
   return { design: changed || params !== design.params ? { ...design, params, ...(numbers ? { drawn: numbers } : {}) } : design, values, usedBy, off };
 }
 
-/** Rewrites every formula that names `from`, in the sizes, the template's settings and the drawn size boxes. */
-function rewrite(design: Design, from: string, to: string): Design {
-  const re = new RegExp(String.raw`(?<![A-Za-z0-9_])${from}(?![A-Za-z0-9_])`, "gi");
-  const fix = (v: unknown) => (typeof v === "string" ? v.replace(re, () => to) : v);
+/** Gives named sizes other names, [old, new], in the sizes and in every formula of the template's settings and the drawn size boxes. */
+export function withNames(design: Design, names: readonly (readonly [string, string])[]): Design {
+  const to = new Map(names.map(([from, name]) => [from.toLowerCase(), name]));
+  const fix = (v: unknown) => (typeof v === "string" ? v.replace(/[A-Za-z0-9_]+/g, (n) => to.get(n.toLowerCase()) ?? n) : v);
   // A setting is a formula only when every name in it is a size (resolveSizes); any other text is a choice, left as typed.
   const sizeNames = new Set(design.sizes?.map((s) => s.name.toLowerCase()));
   const setting = (v: unknown) => (typeof v === "string" && formulaNames(v).every((n) => sizeNames.has(n.toLowerCase())) ? fix(v) : v);
   return {
     ...design,
     params: Object.fromEntries(Object.entries(design.params).map(([k, v]) => [k, setting(v)])),
-    sizes: design.sizes?.map((s) => (s.name.toLowerCase() === from.toLowerCase() ? { ...s, name: to } : { ...s, value: fix(s.value) as string | number })),
+    sizes: design.sizes?.map((s) => ({ ...s, name: to.get(s.name.toLowerCase()) ?? s.name, value: fix(s.value) as string | number })),
     ...(Array.isArray(design.drawn) ? { drawn: mapDrawn(design.drawn, fix) } : {}),
   };
 }
@@ -249,9 +249,45 @@ export function renameSize(design: Design, from: string, to: string): Design {
   const found = design.sizes?.find((s) => s.name.toLowerCase() === from.toLowerCase());
   if (!found) throw new Refusal(`There is no named size "${from}".`);
   if (to.toLowerCase() === "through") throw new Refusal(`"through" is the word for a hole that goes all the way, so it cannot be the new name of a size.`); // a depth of that name would turn into it
-  const out = rewrite(design, found.name, to);
+  const out = withNames(design, [[found.name, to]]);
   resolveSizes(out); // refuses a bad or repeated name before anything is kept
   return out;
+}
+
+/** Every box that can hold a formula, by where it is. */
+function boxes(design: Design): [string, unknown][] {
+  const out: [string, unknown][] = [];
+  const add = (v: unknown, where: string) => { out.push([where, v]); return v; };
+  for (const s of design.sizes ?? []) add(s.value, `size ${s.name}`);
+  for (const [k, v] of Object.entries(design.params)) add(v, `setting ${k}`);
+  if (Array.isArray(design.drawn)) mapDrawn(design.drawn, add);
+  const seen = new Map<string, number>(); // x, y and z of one place have one label
+  return out.map(([where, v]) => { const n = seen.get(where) ?? 0; seen.set(where, n + 1); return [`${where} #${n}`, v]; });
+}
+
+/**
+ * The named sizes that were certainly renamed from design a to design b, as [old, new]. A new size goes at the end of the
+ * list and a rename keeps its place, so a gone one and a new one belong together only between the same neighbours, and
+ * then with two of three signs: a size that stayed comes after them, the value is the same, and all that used the old
+ * name uses the new one. With fewer it can as well be another size.
+ */
+export function renamedSizes(a: Design, b: Design): [string, string][] {
+  const was = a.sizes ?? [], now = b.sizes ?? [], key = (s: NamedSize) => s.name.toLowerCase();
+  const inA = new Map(was.map((s) => [key(s), s.name])), inB = new Set(now.map(key));
+  const letters = now.flatMap((s): [string, string][] => { const old = inA.get(key(s)); return old !== undefined && old !== s.name ? [[old, s.name]] : []; });
+  const stayed = (list: NamedSize[], other: { has(k: string): boolean }) => list.map(key).filter((k) => other.has(k)).join();
+  if (stayed(was, inB) !== stayed(now, inA)) return letters;
+  const between = (list: NamedSize[], other: { has(k: string): boolean }) => list.reduce<NamedSize[][]>((runs, s) => { if (other.has(key(s))) runs.push([]); else runs.at(-1)!.push(s); return runs; }, [[]]);
+  const gone = between(was, inB), came = between(now, inA);
+  const pairs = gone.flatMap((run, i) => (run.length === came[i]!.length ? run.map((from, j) => ({ from, to: came[i]![j]!, before: i < gone.length - 1 })) : []));
+  if (!pairs.length) return letters;
+  const told = withNames(a, [...letters, ...pairs.map(({ from, to }) => [from.name, to.name] as const)]);
+  const old = boxes(a), next = boxes(told), then = new Map(boxes(b));
+  return [...letters, ...pairs.filter(({ from, to, before }) => {
+    const users = next.filter(([where, v], i) => v !== old[i]![1] && then.has(where) && formulaNames(old[i]![1] as string).some((n) => n.toLowerCase() === key(from)));
+    const same = told.sizes![was.indexOf(from)]!.value === to.value, follow = users.length > 0 && users.every(([where, v]) => then.get(where) === v);
+    return [before, same, follow].filter(Boolean).length >= 2;
+  }).map(({ from, to }): [string, string] => [from.name, to.name])];
 }
 
 /** Deletes a named size nothing uses; refuses one in use, listing what uses it. */
