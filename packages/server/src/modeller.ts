@@ -9,7 +9,8 @@ import { activeRules } from "@gerarden-cad/core/rules/active";
 import { ruleText } from "@gerarden-cad/core/rules/load";
 import { dataDir } from "./journal.ts";
 
-/** thread and here are for the tests: another thread to stand in, and a made up fault that is in this program only. */
+/** thread, always and here are for the tests: another thread to stand in, calls made in the program itself sent to it as a
+ * request's are, and a made up fault that is in this program only. */
 export const MODELLER = {
   thread: new URL("./modeller-worker.ts", import.meta.url),
   /** The longest one question may take. The slowest real design measured, the biggest STEP file allowed against a plate, takes 18 s (docs/steps/2.4a.md). */
@@ -18,6 +19,7 @@ export const MODELLER = {
   patience: 0.5, // CAD: seconds
   /** How long the second thread is kept with nothing to do. */
   idle: 60, // CAD: seconds
+  always: false,
   here: (): boolean => false,
 };
 

@@ -86,9 +86,9 @@ export type Ask = { design?: unknown; marker?: unknown };
 /** What one look gives: the answer, and what to remember of the design it was asked about (left out when there is nothing). */
 export interface Looked { answer: SolidsAnswer; measures?: SolidMeasure[] }
 
-// The program that answers the page is the one that is listening, or still on a request that came in while it was. In any other
-// (a command, the connector) nobody waits behind the modeller, and a thread would only make it start slower.
-const beside = () => (asker.getStore() !== undefined || process.getActiveResourcesInfo().includes("TCPServerWrap")) && !MODELLER.here();
+// Only what comes through a server goes to a thread. In a command or the connector nobody waits behind the modeller, and a
+// thread would only make it start slower.
+const beside = () => (asker.getStore() !== undefined || MODELLER.always) && !MODELLER.here();
 
 // The second thread can end two looks in the other order (step 2.37). What a look found is remembered when it ends, and then
 // what each look asked after it had found is remembered over it again: the memory reads as if they had ended as asked.

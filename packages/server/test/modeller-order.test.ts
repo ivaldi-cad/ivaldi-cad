@@ -21,6 +21,7 @@ const { inLine, MODELLER } = await import("../src/modeller.ts");
 const { solidsOf } = await import("../src/solids.ts");
 
 MODELLER.thread = new URL("./modeller-stand-in.ts", import.meta.url);
+MODELLER.always = true; // what is asked here goes to the thread, as a page's question does
 const NEVER = 1e6, SOON = 0.01; // CAD: seconds; with NEVER there is one thread, with SOON a second is there for whoever waits
 let server: http.Server;
 before(async () => { server = await start(0); });

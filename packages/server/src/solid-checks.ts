@@ -223,7 +223,7 @@ export function checkSolids(solids: readonly Modelled[], parts: readonly Part[],
       if (other !== undefined && found.get(other)!.bad) { unsure(s.name, other); continue; }
       for (const body of b.bodies) {
         stop();
-        const pair = `${a.bodies[0]!.key}|${body.key}`, slow = pairs.has(pair) ? undefined : tooSlow(a, b);
+        const pair = `${a.bodies[0]!.key}|${body.key}`, slow = pairs.has(keyed(pair)) ? undefined : tooSlow(a, b);
         if (slow) { found.get(s.name)!.why ??= slow; if (other !== undefined) found.get(other)!.why ??= tooSlow(b, a); continue; }
         const m = kept(pairs, pair, () => {
           try {

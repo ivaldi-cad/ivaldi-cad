@@ -15,8 +15,9 @@ const { start } = await import("../src/server.ts");
 const { onlyIfBuilt, solidsOf } = await import("../src/solids.ts");
 const { inLine, MODELLER } = await import("../src/modeller.ts");
 MODELLER.thread = new URL("./modeller-faulty.ts", import.meta.url);
+MODELLER.always = true; // what is asked here goes to the thread, as a page's question does
 let server: http.Server;
-before(async () => { server = await start(0); }); // a program that listens is what has the modeller beside it
+before(async () => { server = await start(0); });
 after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
 const { sketch } = T.rectangle(T.newSketch("S", "top", [0, 0, 0]), [0, 0], [4, 3]);

@@ -24,6 +24,7 @@ const { modelled, onlyIfBuilt, solidsOf } = await import("../src/solids.ts");
 const { Dropped, inLine, MODELLER } = await import("../src/modeller.ts");
 const { fingerprint, keep } = await import("../src/kept.ts");
 const NEVER = 1e6; // CAD: seconds
+MODELLER.always = true; // what is asked here goes to the thread, as a page's question does
 MODELLER.patience = NEVER; // one thread: the line these tests watch is the whole line (the second is in modeller-order.test.ts)
 let server: http.Server;
 before(async () => { server = await start(0); });
