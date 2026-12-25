@@ -76,6 +76,8 @@ async function load(): Promise<Engine> {
 /** How close every lock must hold, in inches, and how many steps the solver may take to get there. */
 const CONVERGED = 1e-10;
 const MOST_STEPS = 400;
+/** The second time a question is asked it gets fewer: locks that truly fight use them all up, half a second in a chain of 200. Every answer found in 400 was found in 100. */
+const SECOND_STEPS = 100; // CAD: a count
 const ARC_TURN = 2 * Math.PI;
 
 const lockKind = (k: SketchLock): LockKind => (Object.keys(k) as (LockKind | "value")[]).find((x) => x !== "value") as LockKind;
@@ -220,7 +222,7 @@ function quietly<T>(f: () => T): T {
  * One solve of a sketch, by the engine as it was just loaded. All is read out before anything else can ask it, and the next solve wipes what is left.
  * An engine that breaks off (out of memory) keeps its place in its own stack, which is not in its memory: it is thrown away, also for those already waiting for it.
  */
-async function run(s: DrawnSketch, prims = primitivesOf(s)): Promise<Run> {
+async function run(s: DrawnSketch, prims = primitivesOf(s), steps = MOST_STEPS): Promise<Run> {
   let own: Engine;
   do own = await engine(); while (own.broke);
   own.renew();
@@ -229,7 +231,7 @@ async function run(s: DrawnSketch, prims = primitivesOf(s)): Promise<Run> {
       const wrapper = new GcsWrapper(new own.mod.GcsSystem(), own.mod);
       wrapper.push_primitives_and_params(prims);
       wrapper.set_convergence_threshold(CONVERGED);
-      wrapper.set_max_iterations(MOST_STEPS);
+      wrapper.set_max_iterations(steps);
       const code = wrapper.solve(), ok = code === SolveStatus.Success || code === SolveStatus.Converged;
       const fights = wrapper.has_gcs_conflicting_constraints() ? wrapper.get_gcs_conflicting_constraints() : [];
       const redundant = wrapper.has_gcs_redundant_constraints() ? wrapper.get_gcs_redundant_constraints() : [];
@@ -304,10 +306,16 @@ function fightWords(s: DrawnSketch, ids: string[]): string {
   return `These locks fight: ${ids.map((k) => `${k} (${s.locks?.[k] ? lockWords(s.locks[k]!) : "a lock"})`).join(", ")}. Take one off.`;
 }
 
+const idOrder = (a: string, b: string): number => a.length - b.length || (a < b ? -1 : 1);
 /** By id, l2 before l10: the engine picks what gives way, and which lock is one too many, by the order it is told in, so that may not hang on a file's. */
-const byName = <T>(o: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1)));
+function byName<T>(o: Record<string, T>): Record<string, T> {
+  const ids = Object.keys(o);
+  return ids.every((id, i) => !i || idOrder(ids[i - 1]!, id) < 0) ? o : Object.fromEntries(ids.sort(idOrder).map((id) => [id, o[id]!]));
+}
 /** In the order the given one has them. */
-const asListed = <T>(o: Record<string, T>, given: Record<string, T>): Record<string, T> => Object.fromEntries(Object.keys(given).map((id) => [id, o[id]!]));
+const asListed = <T>(o: Record<string, T>, given: Record<string, T>): Record<string, T> => (byName(given) === given ? o : Object.fromEntries(Object.keys(given).map((id) => [id, o[id]!])));
+/** The last question that got no answer either way round: while a sketch whose locks fight is dragged, it is asked again every frame. */
+let refused = "";
 
 /** Solves a sketch: holds every lock, moving the points as little as it can; says what is loose, and which locks fight. */
 export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): Promise<SolveResult> {
@@ -328,9 +336,10 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
     let first = await run(s, base);
     // Where locks only touch, the engine leaves out the last of those that look alike, and says they fight when the rest do not hold that one too.
     // Told the other way round it leaves out the first: only what holds neither way is refused.
-    if (first.status !== "solved") {
-      const back = primitivesOf({ ...s, locks: Object.fromEntries(Object.entries(s.locks ?? {}).reverse()) }), second = await run(s, back);
-      if (second.status === "solved" && !collapsed(second.sketch, s).length) [first, base] = [second, back];
+    const question = first.status === "solved" ? refused : JSON.stringify(base);
+    if (question !== refused) {
+      const back = primitivesOf({ ...s, locks: Object.fromEntries(Object.entries(s.locks ?? {}).reverse()) }), second = await run(s, back, SECOND_STEPS);
+      if (second.status === "solved" && !collapsed(second.sketch, s).length) [first, base] = [second, back]; else refused = question;
     }
     if (first.status === "fight") return unmoved("fight", fightWords(s, first.fights), first.fights);
     if (first.status === "failed") return unmoved("failed", "The solver found no shape that holds every lock. Take the last lock off.");

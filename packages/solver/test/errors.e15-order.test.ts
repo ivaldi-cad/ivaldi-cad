@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkSketch, Refusal, type DrawnSketch, type SketchLock } from "@gerarden-cad/core";
+import { GcsWrapper } from "@salusoft89/planegcs";
 import { solveSketch, type SolveOptions } from "../src/index.ts";
 
 type P = [number, number];
@@ -36,7 +37,7 @@ const listed = <T>(o: Record<string, T>, R?: () => number): Record<string, T> =>
 const LISTS = ["points", "items", "locks"] as const;
 const anew = (s: DrawnSketch, which: readonly (typeof LISTS)[number][], R?: () => number) => ({ ...s, ...Object.fromEntries(which.map((m) => [m, listed<unknown>(s[m]!, R)])) }) as DrawnSketch;
 
-test("E15: 400 made-up sketches, half of them also dragged, solve to the same place with the same words when their locks, or all their lists, stand in another order", async (t) => {
+test("E15, part of E51: 400 made-up sketches, half of them also dragged, solve to the same place and show the same things loose when their locks, or all their lists, stand in another order", async (t) => {
   const wrong: string[] = [], got = { solved: 0, fight: 0, failed: 0 };
   let moved = 0;
   for (let seed = 1; seed <= 400; seed++) {
@@ -59,7 +60,7 @@ test("E15: 400 made-up sketches, half of them also dragged, solve to the same pl
   assert.ok(moved > 150 && got.fight > 100, `enough had to move, and enough fought: ${JSON.stringify({ ...got, moved })}`);
 });
 
-test("E15: a sketch that can be solved is not called a fight for the order of its locks: p1 goes up where p6 only touches 1 in from p3", async () => {
+test("E15, part of E51: a sketch that can be solved is not called a fight for the order of its locks: p1 goes up where p6 only touches 1 in from p3", async () => {
   // By hand: p4 and p6 are plumb over p1, p6 stays at (3, 4) as p3 is 1 in from it, and with p4 at (3, y) the arc puts p5 at y - sqrt((y - 4)^2 - 1), p1 5 in under it.
   const s = (...locks: [string, SketchLock][]): DrawnSketch => ({ ...sketch({ p1: [3, 0], p2: [3, 3], p3: [2, 4], p4: [3, 5], p5: [2, 5], p6: [3, 4], p7: [0, 0] }, { l1: { line: ["p1", "p2"] }, l2: { line: ["p4", "p1"] }, a1: { arc: ["p4", "p5", "p6"] } }), locks: Object.fromEntries(locks) });
   const locks: [string, SketchLock][] = ([{ across: ["p1", "p6"], value: 0 }, { fixed: "p3" }, { fixed: "p2" }, { across: ["p4", "p6"], value: 0 }, { on: ["p6", "l1"] }, { across: ["p3", "p4"], value: 1 }, { distance: ["p3", "p6"], value: 1 }, { distance: ["p3", "l2"], value: 1 },
@@ -152,4 +153,19 @@ test("E15: locks that flatten a line between them are a fight, by name, and in 6
   }
   assert.deepEqual(wrong, []);
   assert.ok(solved > 200, `${solved} solved`);
+});
+
+test("Part of E55: a sketch whose locks fight is asked both ways round once, not in every frame of a drag", async (t) => {
+  const engine = GcsWrapper.prototype, solve = engine.solve;
+  let asked = 0;
+  t.after(() => { engine.solve = solve; });
+  engine.solve = function (...a) { asked++; return solve.apply(this, a); };
+  const s = sketch({ p1: [0, 0], p2: [4, 1], p3: [9, 9] }, { l1: { line: ["p1", "p2"] } }, { size: "l1", value: 3 }, { distance: ["p1", "p2"], value: 5 }), each: number[] = [];
+  for (let n = 1; n <= 4; n++) {
+    asked = 0;
+    const r = await solveSketch(s, { drag: { point: "p2", to: [4 + n / 10, 1] } });
+    assert.deepEqual([r.status, r.fights, r.sketch], ["fight", ["k1", "k2"], s], r.message);
+    each.push(asked);
+  }
+  assert.deepEqual(each, [2, 1, 1, 1]);
 });

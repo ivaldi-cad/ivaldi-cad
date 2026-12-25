@@ -126,8 +126,9 @@ export function lockWords(k: SketchLock): string {
  * can. checkSketch lets it by, but for one that names the same id twice: a drawing saved with one must still open.
  */
 export function neverHolds(k: SketchLock, items: Record<string, SketchItem>): string | undefined {
-  const [kind, named] = Object.entries(k).find(([x]) => x !== "value") as [LockKind, string | string[]], [a, b, c] = [named].flat() as [string, string, string], ids = [named].flat();
-  const twice = ids.find((x, i) => ids.indexOf(x) !== i);
+  const [kind, named] = Object.entries(k).find(([x]) => x !== "value") as [LockKind, string | string[]];
+  if (typeof named === "string") return undefined;
+  const [a, b, c] = named as [string, string, string], twice = named.find((x, i) => named.indexOf(x) !== i);
   if (twice) return ` names ${twice} twice`;
   const on = (id: string): string[] => { const it = items[id]; return !it ? [] : "line" in it ? it.line : "arc" in it ? it.arc : [it.circle]; };
   const isLine = (id: string) => "line" in (items[id] ?? {}), both = (x: string, y: string) => Object.keys(items).find((id) => on(id).includes(x) && on(id).includes(y));
