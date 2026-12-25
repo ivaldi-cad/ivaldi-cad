@@ -2,12 +2,12 @@
 // and gets back each modelled part as a mesh with its volume and weight. Nothing is read from or written to disk.
 // Step 2.8c: and with every check of the design, the solids in them, so the page shows the rows the commands give.
 // Step 2.4a: and the bought parts, each from the kept copy of its supplier's file.
-import { activeBought, activeSolids, buildAround, checkKept, howMade, intentOf, materialOf, Refusal, rememberSolids, rollBack, solidPart, solidsMeasured, solidsNotChecked, solidsWith, toWorld, v, walk, type Box, type Design, type Part, type SolidMeasure } from "@gerarden-cad/core";
+import { activeBought, activeSolids, buildAround, checkKept, howMade, intentOf, materialOf, Refusal, rememberSolids, resolveSizes, rollBack, solidPart, solidsMeasured, solidsNotChecked, solidsWith, toWorld, v, waitsWords, walk, type Box, type Design, type DrawnStep, type SolidMeasure, type StepInfo } from "@gerarden-cad/core";
 import type { Shape3D } from "replicad";
 import type { Modelled } from "./solid-checks.ts";
 import { meshBox, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 
-interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string }[] }
+interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string; waitsOn?: string }[] }
 export interface SolidOut extends History { consumed?: History[]; mesh: { id: string; positions: number[]; indices: number[] }; volume: number; material: string;
   /** null when it is not known, and why says so. */
   weightLb: number | null; why?: string; box: number[]; made?: string;
@@ -20,20 +20,60 @@ export interface SolidsAnswer { solids: SolidOut[]; checks?: Check[] }
 
 const SCREEN_MESH = { tolerance: 0.005, angularTolerance: 0.2 }; // CAD: screen mesh fineness, inches and radians
 
-/**
- * The solids of a design its shop files leave out, measured and checked on the way, so the build after it knows their
- * weights and what they hit. A Combine that does not work uses nothing up, and only the kernel knows. A design that will not
- * build leaves none out: whoever checks it says why it will not build.
- */
-export async function solidsLeftOut(input: Design): Promise<string[]> {
-  let design: Design, parts: Part[];
-  try { ({ design, parts } = buildAround(checkKept(input))); } catch (e) { if (e instanceof Refusal) return []; throw e; }
-  if (!activeSolids(design.drawn).length && !activeBought(design.drawn).length) return [];
-  try { await solidsOf({ design }); }
-  catch (e) { // refused by the kernel's side, or there is no kernel: still named, not weighed and not checked
-    if (!(e instanceof Refusal)) console.error(`The solid modeller failed, so no solid is checked: ${(e as Error)?.message ?? String(e)}`);
+interface Look { left: string[]; notBuilt: StepInfo[];
+  /** Why the modeller could not look at all of it, in words. Left out when it did. */
+  unseen?: string }
+const MODELLER_FAILED = "The solid modeller failed, so no solid is checked: ";
+
+async function look(input: Design): Promise<Look> {
+  let built: ReturnType<typeof buildAround>, solids: SolidOut[] = [], unseen: string | undefined;
+  try { built = buildAround(checkKept(input)); } catch (e) { if (e instanceof Refusal) return { left: [], notBuilt: [] }; throw e; }
+  const made = activeSolids(built.design.drawn);
+  if (made.length || activeBought(built.design.drawn).length) {
+    try { ({ solids } = await solidsOf({ design: input })); }
+    catch (e) { unseen = e instanceof Refusal ? e.message : `${MODELLER_FAILED}${(e as Error)?.message ?? String(e)}`; } // refused by the kernel's side, or there is no kernel
   }
-  return solidsWith(parts).filter((s) => !s.bought).map((s) => s.name); // a bought part is not made, so nothing of it is left out
+  const said = new Map(solids.flatMap((s) => [s, ...(s.consumed ?? [])]).flatMap((h) => h.steps).map((s) => [s.sourceName, s]));
+  const notBuilt = built.steps.flatMap((i): StepInfo[] => {
+    const s = i.state === "built" ? said.get(i.name) : undefined;
+    if (s && s.status !== "ok") return [{ ...i, state: s.status === "skipped" ? "waits" : "broken", why: s.message!, ...(s.waitsOn ? { waitsOn: s.waitsOn } : {}) }];
+    return i.state === "waits" || i.state === "broken" ? [i] : [];
+  });
+  const lost = made.filter((name) => !said.has(name));
+  unseen ??= lost.length ? `The solid modeller gave no answer for ${lost.join(", ")}` : undefined;
+  return { left: solidsWith(built.parts).filter((s) => !s.bought).map((s) => s.name), notBuilt, ...(unseen ? { unseen } : {}) }; // a bought part is not made, so nothing of it is left out
+}
+
+/**
+ * What the modeller says of a design, for whoever builds and checks it next. left: the solids its shop files leave out,
+ * measured and checked on the way, so that build knows their weights and what they hit; a Combine that does not work uses
+ * nothing up, and only the kernel knows. notBuilt: each step that is broken or waits, as the screen's timeline marks it. A
+ * design with no solid is not sent to the modeller. One that will not build gives neither: whoever checks it says why. With
+ * no modeller its solids are still named, not weighed and not checked.
+ */
+export async function lookOver(input: Design): Promise<Look> {
+  const seen = await look(input);
+  if (seen.unseen?.startsWith(MODELLER_FAILED)) console.error(seen.unseen);
+  return seen;
+}
+/** Only the solids left out. */
+export const solidsLeftOut = async (input: Design): Promise<string[]> => (await lookOver(input)).left;
+
+/** Each step that is not built, a line for each, in the words of the screen's timeline. */
+export const stuckLines = (stuck: readonly StepInfo[]): string[] => stuck.map((s) => `    "${s.name}" ${s.state === "waits" ? "" : "does not build: "}${s.why!.replace(/\.$/, "")}.`);
+/** "2 steps are not built." */
+export const stuckText = (stuck: readonly StepInfo[]): string => `${stuck.length} step${stuck.length === 1 ? " is" : "s are"} not built.`;
+
+/**
+ * The one check before anything goes out of a design (shop files, a price, a picture, an approval), after core has read it:
+ * checkDesign refuses a step the list knows is not built, and this one a step only the modeller knows. Asked before anything
+ * is written. Gives the solids the shop files leave out.
+ */
+export async function onlyIfBuilt(design: Design): Promise<string[]> {
+  const { left, notBuilt, unseen } = await look(design), name = `${design.item} ${design.version}`;
+  if (unseen) throw new Refusal(`${name} was not looked at, so it may have steps that are not built. ${unseen.replace(/\.$/, "")}. Nothing was written.`);
+  if (notBuilt.length) throw new Refusal([`${name} is not finished: ${stuckText(notBuilt)} Nothing was written.`, ...stuckLines(notBuilt)].join("\n"));
+  return left;
 }
 
 const upTo = (o: { design?: unknown; marker?: unknown }) => { const source = checkKept(o.design); return { source, design: o.marker === undefined ? source : rollBack(source, Number(o.marker)) }; };
@@ -57,12 +97,18 @@ function meshOf(shapes: readonly Shape3D[]): { positions: number[]; indices: num
   return { positions, indices };
 }
 
+/** A step that is off keeps its formulas in the list. The modeller tries a turned off join to see whether a later step waits on it, so it needs the numbers; one with none to give stays as it is. */
+function sized(design: Design, step: DrawnStep): DrawnStep {
+  try { return resolveSizes({ ...design, drawn: [step] }).design.drawn![0]!; } catch (e) { if (e instanceof Refusal) return step; throw e; }
+}
+
 async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<SolidsAnswer> {
   const brep = await import("@gerarden-cad/brep");
   const { stepWords } = await import("./timeline.ts");
   const { checkSolids } = await import("./solid-checks.ts"); // it loads the kernel, as brep does
   const { source, design } = upTo(o);
-  let { drawn } = walk(design);
+  const { infos, drawn: list } = walk(design);
+  let drawn = list.map((step) => (step.off ? sized(design, step) : step));
   const built = drawn; // as a build takes them, before the preview sizing below
   // Keep preview sizing across rollback, with only active consumers at the marker driving the solve. A hole that does not
   // build sizes nothing, so the steps that build are all that decides the shape of a design that is not rolled back.
@@ -80,15 +126,21 @@ async function lookAt(o: { design?: unknown; marker?: unknown }): Promise<Solids
   }
   const measures: SolidMeasure[] = [], ready: Modelled[] = [];
   const solids: SolidOut[] = replayed.map(([name, r]) => {
-    const rows = (list: typeof r.steps) => list.map((s) => ({ sourceName: s.feature.sourceName, words: stepWords(s.feature), status: s.status, ...(s.message ? { message: s.message } : {}) }));
+    // The screen's timeline, the lists and the commands all give a step these words. One that waits names what stopped the part, once
+    // however long the chain. The modeller calls every step the list left out turned off, and the list knows which only waits.
+    const rows = (list: typeof r.steps) => {
+      const stop = list.find((s) => s.status !== "ok"), left = infos.find((i) => stop?.message === waitsWords(i.name, "off"));
+      const waits = stop?.status === "broken" ? { message: `${waitsWords(stop.feature.sourceName, "broken")}: ${stop.message}`, waitsOn: stop.feature.sourceName }
+        : left && { message: waitsWords(left.name, left.state), waitsOn: left.name };
+      return list.map((s): History["steps"][number] => ({ sourceName: s.feature.sourceName, words: stepWords(s.feature), status: s.status, ...(s.status === "skipped" && waits ? waits : s.message ? { message: s.message } : {}) }));
+    };
     const steps = rows(r.steps);
     const consumed = r.consumed?.map((h) => ({ name: h.name, steps: rows(h.steps) }));
     const material = materialOf(built.find((d) => d.name === name));
     const m = r.body && brep.measure(r.body), mesh = r.body?.mesh(SCREEN_MESH);
     // A Combine that fails leaves both solids whole, so each still counts, but the one it was to change is not as drawn, nor is one with a refused step of a part it used up; any other step missing makes it another piece than was drawn.
     const missed = steps.find((s, i) => s.status !== "ok" && r.steps[i]!.feature.op !== "combine"), apart = [...steps, ...(consumed ?? []).flatMap((h) => h.steps)].find((s) => s.status !== "ok");
-    const said = (s: typeof missed) => s && (s.status === "skipped" && s.message?.startsWith("waits on ") ? `${s.sourceName} ${s.message}`
-      : s.status === "skipped" ? `${s.sourceName} is not built, because a step before it failed` : `${s.sourceName} does not build: ${s.message}`);
+    const said = (s: typeof missed) => s && `${s.sourceName} ${s.status === "skipped" ? "" : "does not build: "}${s.message}`;
     const unbuilt = said(missed);
     const made = howMade(name, built);
     // Used up only by a Combine that built. Any other solid with no answer of its own is missing, and reads as not checked.

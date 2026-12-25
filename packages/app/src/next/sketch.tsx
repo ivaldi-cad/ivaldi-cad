@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { At as Place } from "@gerarden-cad/core/sketch-tools";
 import type { Ctx } from "../state.tsx";
-import { change, flat, sketchOf, snap, tryTo, under } from "./draw.tsx";
+import { change, flat, sizeKey, sketchOf, snap, tryTo, under } from "./draw.tsx";
 import { At, Line, path, pt, round, ruled, Size } from "./marks.tsx";
 import { at3, onFlat, pixel, type Lens, type P2 } from "./page.ts";
 import { FAR } from "./panes.tsx";
@@ -55,7 +55,7 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const type = (f: string) => (t: string) => setText((now) => ({ ...now, [f]: t })), clear = (...fs: string[]) => setText((now) => Object.fromEntries(Object.entries(now).filter(([f]) => !fs.includes(f))));
   const wrong = (f: string, more = 0) => { const n = size(f); return n === null || (n !== undefined && more > 0 && n <= 0); };
   /** A box by its key and by the word it wears; a problem with it is said under both. */
-  const of = (f: string) => `${k.name} ${f}`, called = (f: string) => live.find((d) => d.f === f)?.label ?? (f === "turn" ? "Angle" : `${f.length > 1 ? corner : began} ${f.at(-1)!.toUpperCase()}`);
+  const of = (f: string) => sizeKey(k.name, f), called = (f: string) => live.find((d) => d.f === f)?.label ?? (f === "turn" ? "Angle" : `${f.length > 1 ? corner : began} ${f.at(-1)!.toUpperCase()}`);
   const refuse = (f: string, name = called(f)) => s.say(`${name}: ${notSize(text[f])}`, true, of(f));
 
   /** The place under the pointer: on a point that is there, level or plumb with where the line began, or on the nearest sixteenth. */
@@ -77,7 +77,7 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   const begin = (at: Place) => {
     if (wrong("x") || wrong("y")) return refuse(wrong("x") ? "x" : "y");
     const p = whereIs(k, at), x = size("x"), y = size("y");
-    setText({}); setTip(null); s.say(null);
+    setText({}); setTip(null); s.hush((of) => !!of);
     setFrom(x === undefined && y === undefined ? at : [x ?? p[0], y ?? p[1]]);
   };
   /** The start typed again while the shape is in hand: it moves there at once. */

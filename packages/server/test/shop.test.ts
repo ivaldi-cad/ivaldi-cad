@@ -219,13 +219,24 @@ test("Shop names each solid it leaves out while keeping a supported plate's file
   assert.ok(!plain.notes.some((note) => /solid/.test(note)), JSON.stringify(plain.notes));
   assert.equal(plain.left, undefined);
 
-  // Used up by a Combine that works, a solid is not named; when the two do not meet (both stand against the plate), the Combine fails and both are left out.
+  // Used up by a Combine that works, a solid is not named; two that stand apart, both against the plate, are both left out.
   const second = (at: number[]) => [{ ...profile, name: "Second profile", at }, { kind: "extrude", name: "Pad", sketch: "Second profile", distance: 1.5, way: "toward" },
     { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" }];
   const joined = await run("Joined Blocks", [plate, ...accessory.slice(0, 2), ...second([13, 0, 0])]);
   assert.match(joined.left!, /1 solid is not in these shop files yet: Block\./);
-  const apart = await run("Blocks Apart", [plate, ...accessory.slice(0, 2), ...second([0, 6, 0])]);
+  const apart = await run("Blocks Apart", [plate, ...accessory.slice(0, 2), ...second([0, 6, 0]).slice(0, 2)]);
   assert.match(apart.left!, /2 solids are not in these shop files yet: Block, Pad\./);
+
+  // A Combine of the two that stand apart does not build, so nothing is made (step 2.28).
+  const failed = await fetch(`${base}/api/save`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ from: { ...from, item: "Join Apart" }, drawn: [plate, ...accessory.slice(0, 2), ...second([0, 6, 0])], first: true, params: {}, by: "Test", why: "Shop scope" }),
+  });
+  const kept = fs.readdirSync(path.join(data, "shop"));
+  const no = await ask({ saved: (await failed.json() as { saved: string }).saved, by: "Test", why: "Shop scope" });
+  assert.equal(no.status, 400);
+  assert.match((await no.json() as { refusal: string }).refusal, /^Join Apart v1 is not finished: 1 step is not built\. Nothing was written\.\n {4}"Join" does not build: .*Pad does not touch the part along a face/);
+  assert.deepEqual(fs.readdirSync(path.join(data, "shop")), kept);
 
   // A design with only a solid is refused with the true reason, and nothing is written.
   const save = await fetch(`${base}/api/save`, {

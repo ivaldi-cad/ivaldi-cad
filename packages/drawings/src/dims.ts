@@ -5,7 +5,7 @@
 // line, fractions stacked to the nearest 1/16, a size that is no sixteenth with its exact size after it in brackets, as
 // the cut list has it. A dimension too short for its arrows and text puts the arrows outside, pointing in.
 import type PDFDocument from "pdfkit";
-import { fractionWithDecimal } from "@gerarden-cad/core";
+import { EPS, fractionWithDecimal, toSixteenths } from "@gerarden-cad/core";
 import { PaperDocument } from "@gerarden-cad/shop";
 import { PAGE_H } from "./sheet.ts";
 
@@ -27,9 +27,14 @@ const EXACT = 4;
 
 const Y = (y: number) => PAGE_H - y;
 
-/** 3.5294 -> { whole: "3", num: "1", den: "2", exact: "[3.5294]" }; 80 -> { whole: "80" }: fractionWithDecimal in its pieces. */
+/** A real clearance that would read as zero gets its decimal alone, on the line and in the notes. */
+export function dimensionSize(inches: number): string {
+  return Math.abs(inches) > EPS && toSixteenths(inches) === 0 ? inches.toFixed(4) : fractionWithDecimal(inches); // CAD: four decimal places on paper
+}
+
+/** 3.5294 -> { whole: "3", num: "1", den: "2", exact: "[3.5294]" }; 0.01 -> { whole: "0.0100" }. */
 export function dimText(inches: number): { whole: string; num?: string; den?: string; exact?: string } {
-  const [size = "", exact] = fractionWithDecimal(inches).split(" "), [, whole = "", num, den] = size.match(/^(?:(\d+)-)?(\d+)\/(\d+)$/) ?? [];
+  const [size = "", exact] = dimensionSize(inches).split(" "), [, whole = "", num, den] = size.match(/^(?:(\d+)-)?(\d+)\/(\d+)$/) ?? [];
   return { ...(num ? { whole, num, den: den! } : { whole: size }), ...(exact ? { exact } : {}) };
 }
 
@@ -72,7 +77,10 @@ const CAP = 0.716 * DIM.size;
 const tall = (inches: number) => (dimText(inches).num ? CAP + STACK.up + STACK.down : CAP);
 
 /** Which end a number keeps clear at. */
-const side = (d: Dim) => d.clear ?? (!d.bare && dimText(d.value).exact ? 1 : undefined);
+function side(d: Dim) {
+  const t = dimText(d.value);
+  return d.clear ?? (t.whole.includes(".") || (!d.bare && t.exact) ? 1 : undefined);
+}
 
 /** How far from the middle of its gap a number of this cover stands: 0, or past the arrows when the gap cannot hold it. */
 const stands = (gap: number, covers: number, clear: Dim["clear"]) =>

@@ -452,9 +452,9 @@ test("a size undone before the solver has answered stays undone when the answer 
   await who.close();
 });
 
-/** A 6 x 4 sketch that nothing is made from, both its sides set to 4, open with its answers held back until "go". */
-async function heldSketch(p: Page, item: string) {
-  const outline = block("Spare", 6, 4, 1)[0] as { locks: object };
+/** A sketch 4 deep that nothing is made from, both its sides set to 4, open with its answers held back until "go". */
+async function heldSketch(p: Page, item: string, wide = 6) {
+  const outline = block("Spare", wide, 4, 1)[0] as { locks: object };
   await start(p, item, [plate("Shelf"), { ...outline, at: [10, 0, 0], locks: { ...outline.locks, k8: { size: "l2", value: 4 }, k9: { size: "l4", value: 4 } } }]);
   const S = "Spare outline", shut: (() => void)[] = [];
   let shutNow = false, answer: object | undefined;
@@ -473,6 +473,8 @@ async function heldSketch(p: Page, item: string) {
       for (const [label, n] of sizes) { await size(p, label).first().fill(n); await p.keyboard.press("Enter"); }
     },
     answers: (a?: object) => { answer = a; },
+    /** From now on answers come at once; those held back stay held. */
+    free: () => { shutNow = false; answer = undefined; },
     is: async (words: string) => { await step(p, S).locator(".mono").filter({ hasText: words }).waitFor(); },
   };
 }
@@ -574,5 +576,70 @@ test("Save while the solver still has to answer: the file holds the sketch at it
   await is("8 x 4");
   assert.equal(await unsaved(), 0);
   assert.ok(await off(p, "undo"));
+  await who.close();
+});
+
+test("an answer that never comes holds up nothing: not another design with a sketch of the same name, not the next size, and after 20 seconds it is no answer (step S12a)", async () => {
+  const who = await person(), p = await open(who), a = await heldSketch(p, "Never A");
+  p.on("dialog", (d) => void d.accept()); // leave without saving
+  await a.type([["Width", "7"]]);
+  await use(p, "finish");
+  const b = await heldSketch(p, "Never B", 10);
+  await b.type([]);
+  b.free();
+  await size(p, "Width").first().fill("11"); await p.keyboard.press("Enter");
+  await b.is("11 x 4");
+
+  // The size it was about is undone, and another one is typed.
+  await b.type([["Width", "12"]]);
+  await use(p, "finish"); await use(p, "undo");
+  await b.is("11 x 4");
+  b.free();
+  await step(p, b.S).dblclick();
+  await size(p, "Width").first().fill("9"); await p.keyboard.press("Enter");
+  await b.is("9 x 4");
+  await a.go(); await b.go();
+  await b.is("9 x 4");
+  assert.equal(await p.locator(".tools [role=status]").textContent().then((t) => /loose|Sizes set/.test(t!)), true);
+
+  await p.clock.install();
+  await b.type([["Width", "8"], ["Height", "4.5"], ["Width", "13"]]);
+  await p.clock.runFor(19_000);
+  assert.equal(await word(p), "Click a line to see its sizes. Finish sketch goes back to the model.", "it still has a second");
+  b.free();
+  await p.clock.runFor(1_500);
+  await says(p, /^Width 8 was taken back\. The app could not get an answer from its server\. Try again\. Height 4-1\/2 does not fit the others/);
+  await b.is("13 x 4");
+  await who.close();
+});
+
+test("a refusal nobody has read outlives Finish: it goes when that size is typed again, or another sketch or design is opened (step S12a)", async () => {
+  const who = await person(), p = await open(who), { S, go, type, free } = await heldSketch(p, "Unread"), no = { ok: false, refusal: "It cannot be there." };
+  p.on("dialog", (d) => void d.accept());
+  const both = /^Height: "bananas" is not a size here\. .*Width 7 was taken back\. The sketch was refused: It cannot be there\.$/, none = () => p.waitForFunction(() => !/bananas|Width 7/.test(document.querySelector(".nx .word")!.textContent!));
+  const refused = async () => { await type([["Width", "7"], ["Height", "bananas"]], no); await go(); await says(p, both); free(); };
+  await refused();
+  await use(p, "finish");
+  await says(p, both);
+  await step(p, S).dblclick();
+  await size(p, "Height").first().waitFor();
+  await says(p, both);
+  await size(p, "Height").first().fill("4"); await p.keyboard.press("Enter");
+  await says(p, /^Width 7 was taken back\. The sketch was refused: It cannot be there\.$/);
+  await use(p, "finish");
+  await says(p, /^Width 7 was taken back/);
+  await use(p, "plane"); await p.keyboard.press("Enter"); // the first plane is in hand
+  await p.locator(".tools.drawing").waitFor();
+  await none();
+  await use(p, "finish");
+
+  await refused();
+  await p.route("**/api/solids", (r) => r.fulfill({ json: { ok: false, refusal: "It cannot be made." } }));
+  await use(p, "finish");
+  await use(p, "extrude");
+  await says(p, /^Height: "bananas" .*Width 7 was taken back.*It cannot be made\./);
+  await p.keyboard.press("Escape");
+  await openFile(p, "Another", [plate("Shelf")]);
+  await none();
   await who.close();
 });

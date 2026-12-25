@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
 import { flat, nameOf, nearer, onFace, PLANES, planeSpan, startSketch, usersOf } from "./draw.tsx";
+import { behind } from "./lists.tsx";
 import { Line, path } from "./marks.tsx";
 import { at3, band, pixel, type Lens } from "./page.ts";
 import { corners, PickBar, sideOf } from "./pickbar.tsx";
@@ -70,6 +71,13 @@ export function Over({ c, s }: { c: Ctx; s: Screen }) {
     v.watch((m) => setLens({ m, w: c.host.current!.clientWidth, h: c.host.current!.clientHeight }));
     return () => v.watch(null);
   }, [v, busy]);
+  // The overall sizes drawn on the view are the last build's as long as the numbers beside it are (E48); the view carries the mark for them.
+  const old = behind(c);
+  useLayoutEffect(() => {
+    const view = c.host.current!;
+    view.ariaBusy = old ? "true" : null;
+    return () => { view.ariaBusy = null; };
+  }, [old]);
   if (!lens || !busy) return null;
   return <>
     {sketches.length > 0 && <svg class="over" aria-hidden="true">{sketches.flatMap((k) => outlines(k).map((o) => <Line class={k.name === s.step ? "shape on" : "shape"} d={path(o.pts.map((p) => pixel(lens, at3(flat(k), p))), o.closed)} />))}</svg>}

@@ -90,12 +90,37 @@ test("a sketch nothing is made from yet is saved at the size typed, by Save and 
   assert.deepEqual(files(), before);
 });
 
-test("a sketch whose locks fight is drawn as typed only when every length and angle typed is the one drawn (step S12a)", () => {
-  const s = rect(), is = (lock: object) => drawnAsTyped({ ...s, items: { ...s.items, a9: { arc: ["p1", "p2", "p4"] }, o9: { circle: "p1", d: 2 } }, locks: { ...s.locks, k99: lock } } as DrawnSketch);
-  for (const [lock, value, wrong] of [
-    [{ size: "l1" }, 6, 7], [{ size: "a9" }, 6, 3], [{ size: "o9" }, 2, 1], [{ distance: ["p1", "p3"] }, Math.hypot(6, 4), 6],
-    [{ across: ["p1", "p3"] }, 6, 4], [{ up: ["p1", "p3"] }, 4, 6], [{ angle: ["l1", "l4"] }, 90, 60], [{ angle: ["l1", "l3"] }, 0, 45],
-  ] as [object, number, number][]) assert.deepEqual([is({ ...lock, value }), is({ ...lock, value: wrong })], [true, false], JSON.stringify(lock));
+/** p1 to p2 is 2 across and 1 up, l2 stands square on l1's 100 in, p5 is 1 in over l1; an arc of 2 in and a circle of 3. Every point is held, so no lock can move one; a circle gives way, so the right size stands beside a wrong one. */
+const held = (...locks: SketchLock[]) => {
+  const points = { p1: [0, 0], p2: [2, 1], p3: [100, 0], p4: [0, 100], p5: [40, 1], p6: [10, 10], p7: [12, 10], p8: [10, 12], p9: [20, 20] } as unknown as DrawnSketch["points"];
+  const all = [...Object.keys(points).map((fixed) => ({ fixed })), ...locks];
+  return { kind: "sketch", name: "Sketch 1", plane: "top", at: [0, 0, 0], points, items: { l1: { line: ["p1", "p3"] }, l2: { line: ["p1", "p4"] }, a1: { arc: ["p6", "p7", "p8"] }, o1: { circle: "p9", d: 3 } },
+    locks: Object.fromEntries(all.map((k, i) => [`k${i + 1}`, k])) } as DrawnSketch;
+};
+test("every kind of lock with a size is measured as the solver measures it: drawn right it is kept, drawn wrong it is refused in words and nothing is written (step S12a)", async () => {
+  // Each as it is drawn, then a hundredth off, then the other way round where a side counts.
+  const sizes: [SketchLock, number, ...number[]][] = [
+    [{ size: "l1" }, 100, 100.01], [{ size: "a1" }, 2, 2.01], [{ size: "o1" }, 3, 3.01],
+    [{ distance: ["p1", "p2"] }, Math.hypot(2, 1), 2.25], [{ distance: ["p5", "l1"] }, 1, 1.01, 3],
+    [{ across: ["p1", "p2"] }, 2, 2.01, -2], [{ across: ["p2", "p1"] }, -2, -2.01, 2], [{ up: ["p1", "p2"] }, 1, 1.01, -1], [{ up: ["p2", "p1"] }, -1, -1.01, 1],
+    // An angle is the one two lines cross at, whichever way each was drawn. 0.01 degrees is 0.017 in at the end of 100 in.
+    [{ angle: ["l1", "l2"] }, 90, 90.01, 89.97, 60], [{ angle: ["l2", "l1"] }, 90, 89.97],
+  ];
+  // The level line held plumb as well: they fight whatever the size says.
+  const all = held(...sizes.map(([lock, right]) => ({ ...lock, value: right })), { vertical: "l1" });
+  const kept = await save([all], { from: { ...scratch, item: "Every size right" } });
+  assert.equal(kept.status, 200, kept.o.refusal);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data, kept.o.saved!), "utf8")).drawn[0], all, "as it was");
+  const files = () => (fs.readdirSync(data, { recursive: true }) as string[]).sort(), before = files();
+  for (const [lock, right, ...wrong] of sizes) {
+    assert.ok(drawnAsTyped(held({ ...lock, value: right })), JSON.stringify(lock));
+    for (const value of wrong) {
+      const what = JSON.stringify({ ...lock, value }), { status, o } = await save([held({ ...lock, value: right }, { ...lock, value })], { from: { ...scratch, item: "One size wrong" } });
+      assert.equal(status, 400, what);
+      assert.match(o.refusal!, /^"Sketch 1" cannot be drawn at its sizes: .*Nothing was written\.$/, what);
+    }
+  }
+  assert.deepEqual(files(), before);
 });
 
 test("a sketch size that holds a named size is refused in words, naming the lock, and nothing is written", async () => {

@@ -92,7 +92,7 @@ test("0.00205 in: no shop file is written for a pin too big for its hole, nor fo
   }
 });
 
-test("ivaldi shop names the block that stays when a second Join asks for a part the first one used up", { timeout: 240000 }, () => {
+test("ivaldi shop names the block that is left when a Join used the other one up, and refuses a second Join that asks for it", { timeout: 240000 }, () => {
   const rect = (name: string, x: number) => {
     const { sketch } = T.rectangle(T.newSketch(name, "top", [x, 0, 0]), [0, 0], [4, 3]);
     Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 4 }, k7: { size: "l2", value: 3 } });
@@ -100,7 +100,16 @@ test("ivaldi shop names the block that stays when a second Join asks for a part 
   };
   const block = { kind: "extrude", name: "Block", sketch: "S", distance: 2, way: "toward" };
   const join = { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" };
-  const { dir, file, env } = setUp([{ ...PLATE, at: [5, 0, 0] }, rect("S", 0), rect("S2", 1), block, { ...block, name: "Pad", sketch: "S2" }, join, { ...join, name: "Again", into: "Pad", tool: "Block" }]);
-  const r = spawnSync(process.execPath, [path.join(ROOT, "packages/cli/src/ivaldi.ts"), "shop", file, "--drawn", "Verify", "--out", path.join(dir, "out"), "--why", "joined twice"], { env, encoding: "utf8" });
-  assert.match(r.stdout + r.stderr, /1 solid is not in these shop files yet: Block\./);
+  const once = [{ ...PLATE, at: [5, 0, 0] }, rect("S", 0), rect("S2", 1), block, { ...block, name: "Pad", sketch: "S2" }, join];
+  const shop = (drawn: unknown[]) => {
+    const { dir, file, env } = setUp(drawn), out = path.join(dir, "out");
+    return { out, ...spawnSync(process.execPath, [path.join(ROOT, "packages/cli/src/ivaldi.ts"), "shop", file, "--drawn", "Verify", "--out", out, "--why", "joined twice"], { env, encoding: "utf8" }) };
+  };
+  const good = shop(once);
+  assert.equal(good.status, 0, good.stderr);
+  assert.match(good.stdout + good.stderr, /1 solid is not in these shop files yet: Block\./);
+  const twice = shop([...once, { ...join, name: "Again", into: "Pad", tool: "Block" }]);
+  assert.equal(twice.status, 2);
+  assert.match(twice.stdout + twice.stderr, /1 step is not built\. Nothing was written\.\n {4}"Again" does not build: Pad was already consumed by Join into Block, so it is no longer a part of its own\./);
+  assert.equal(fs.existsSync(twice.out), false);
 });

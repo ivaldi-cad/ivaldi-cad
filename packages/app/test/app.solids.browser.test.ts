@@ -1259,7 +1259,7 @@ test("Timeline keys a working fillet, a failed Hole and its skipped cut to their
     assert.match((await row("Rounded Edges").getAttribute("title"))!, /straight edges parallel to Y on Primary Block, 0.25 in radius/);
     assert.match((await row("Active Hole").getAttribute("title"))!, /circle o1 does not cut the target part/);
     assert.equal(await row("Later Cut").getAttribute("data-state"), "waits");
-    assert.match((await row("Later Cut").getAttribute("title"))!, /^Not built: step 3 failed first\./);
+    assert.match((await row("Later Cut").getAttribute("title"))!, /^waits on Active Hole, which is broken: Step 3 \(drill\): circle o1 does not cut the target part\. Check its centre, sketch plane, and depth\./);
     assert.equal(await row("Independent Block").getAttribute("data-state"), "built");
     assert.doesNotMatch((await row("Independent Block").getAttribute("title"))!, /failed|does not cut/);
     assert.equal(await row("Suppressed Join").getAttribute("data-state"), "off");
@@ -1270,11 +1270,11 @@ test("Timeline keys a working fillet, a failed Hole and its skipped cut to their
     await marker.selectOption("4");
     await p.locator('.timeline [data-step="Later Cut"].later.off').waitFor();
     assert.ok(await row("Later Cut").isEnabled());
-    assert.doesNotMatch((await row("Later Cut").getAttribute("title"))!, /failed first/);
+    assert.doesNotMatch((await row("Later Cut").getAttribute("title"))!, /waits on/);
     assert.ok(await row("Suppressed Join").isDisabled());
     await marker.selectOption(String(drawn.length));
     await p.locator('.timeline [data-step="Later Cut"].waits').waitFor();
-    assert.match((await row("Later Cut").getAttribute("title"))!, /^Not built: step 3 failed first\./);
+    assert.match((await row("Later Cut").getAttribute("title"))!, /^waits on Active Hole, which is broken: Step 3 \(drill\): circle o1 does not cut the target part\. Check its centre, sketch plane, and depth\./);
 
     // Change the marker while keeping all the active operations in range.
     // Each request gets the same parts, with a different set of source keys.
@@ -1396,7 +1396,7 @@ test("C8 upstream sketch edit breaks Hole, then repair survives Save and server 
     const [broken] = await Promise.all([replay(p, 2), resize(5, 2)]);
     await check(p, "7.95", "broken", "waits");
     assert.match((await row(p, "Active Hole", "broken").getAttribute("title"))!, /circle o1 does not cut the target part/);
-    assert.match((await row(p, "Later Cut", "waits").getAttribute("title"))!, /^Not built: step 3 failed first\./);
+    assert.match((await row(p, "Later Cut", "waits").getAttribute("title"))!, /^waits on Active Hole, which is broken: Step 3 \(drill\): circle o1 does not cut the target part\. Check its centre, sketch plane, and depth\./);
     assert.deepEqual(broken[1], baseline[1]);
 
     [repaired] = await Promise.all([replay(p, 6), resize(2, 6)]);
@@ -1525,7 +1525,7 @@ test("Part of E56: a hole off its part is marked broken on the timeline, and put
       const row = p.locator(`.timeline [data-step="${name}"][data-state="${state}"]`);
       await row.waitFor();
       if (broken && name === "Active Hole") assert.match((await row.getAttribute("title"))!, /circle o1 does not cut the target part/);
-      if (broken && name === "Later Cut") assert.match((await row.getAttribute("title"))!, /^Not built: step 3 failed first\./);
+      if (broken && name === "Later Cut") assert.match((await row.getAttribute("title"))!, /^waits on Active Hole, which is broken: Step 3 \(drill\): circle o1 does not cut the target part\. Check its centre, sketch plane, and depth\./);
     }
     assert.deepEqual(solids.map((solid) => solid.name).sort(), ["Independent Block", "Primary Block"]);
     const primary = solids.find((solid) => solid.name === "Primary Block")!;
