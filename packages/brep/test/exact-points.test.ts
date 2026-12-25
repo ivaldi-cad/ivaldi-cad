@@ -74,13 +74,13 @@ const FIELDS: [string, string, Kind, RegExp, string?][] = [
   ["hole", "x", "size", /the hole's x/], ["hole", "y", "size", /the hole's y/], ["hole", "d", "size", /the hole's d/], ["hole", "depth", "size", /the depth/],
   ["hole", "bore", "thing", /the counterbore/], ["hole", "bore.d", "size", /the counterbore's d/], ["hole", "bore.depth", "size", /the counterbore's depth/],
   ["sink", "sink", "thing", /the countersink/], ["sink", "sink.d", "size", /the countersink's d/], ["sink", "sink.angle", "size", /the countersink's angle/],
-  ["drill", "depth", "size", /the depth/], ["drill", "circles", "list", /circles/], ["drill", "circles.0.x", "size", /circle c1's x/],
+  ["drill", "depth", "size", /the depth/, "text"], ["drill", "circles", "list", /circles/], ["drill", "circles.0.x", "size", /circle c1's x/],
   ["drill", "circles.0.y", "size", /circle c1's y/], ["drill", "circles.0.d", "size", /circle c1's d/],
   ["drillRow", "copies.row.n", "size", /the row's n/], ["drillRow", "copies.row.step", "numbers", /the row's step/],
   ["drillMirror", "mirror", "thing", /the mirror/], ["drillMirror", "mirror.axis", "word", /the mirror's axis/], ["drillMirror", "mirror.at", "size", /the mirror's at/],
   ["loft", "sections", "list", /sections/], ["loft", "sections.0.plane.origin", "numbers", /section 1's plane's origin/],
   ["loft", "sections.1.region.outer.rect", "numbers", /section 2: the outline's rectangle/], ["loft", "ruled", "word", /ruled/, "few"], ["loft", "mode", "word", /the mode/],
-  ["sweep", "from", "numbers", /the path starts at/], ["sweep", "path", "list", /path/], ["sweep", "path.0.line", "numbers", /piece 1 of the path/],
+  ["sweep", "from", "numbers", /the path starts at/], ["sweep", "path", "list", /path/], ["sweep", "path.0.line", "numbers", /piece 1 of the path/, "nothing"],
   ["sweep", "path.1.arc.via", "numbers", /passes through/], ["sweep", "path.1.arc.to", "numbers", /piece 2 of the path, an arc, ends at/],
   ["sweep", "profile", "thing", /the profile/], ["sweep", "profile.outer.rect", "numbers", /the outline's rectangle/], ["sweep", "mode", "word", /the mode/],
   ["fillet", "r", "size", /the fillet's r/], ["fillet", "edges", "thing", /edges/], ["fillet", "edges.dir", "word", /edges/],
@@ -139,10 +139,10 @@ test("a misspelt or spare field is named, not skipped", () => {
 });
 
 test("a step this program does not know, and words it does not read, are refused", () => {
-  for (const op of ["extrud", "", null, 7, ["extrude"]]) assert.match(refused(on(box, { ...box, op } as unknown as Feature), `op ${JSON.stringify(op)}`), /not a step this program knows/);
+  for (const op of ["extrud", "", null, 7, ["extrude"]]) assert.match(replay(on(box, { ...box, op } as unknown as Feature)).steps.at(-1)!.message!, /^Step 2[^:]*: this is not a step this program knows: op is /, `op ${JSON.stringify(op)}`);
   assert.match(refused(on(box, { ...box, mode: "cutt" } as unknown as Feature), "mode"), /the mode is \("cutt"\)\. Give "new", "join", "cut" or "intersect"\./);
   // A missing mode was read as "keep only the overlap".
-  const { mode: _, ...noMode } = box as Record<string, unknown>;
+  const { mode: _, ...noMode } = box as unknown as Record<string, unknown>;
   assert.match(refused(on(box, noMode as unknown as Feature), "no mode"), /the mode is \(nothing\)/);
   assert.match(refused(changed("row", "copies.row.n", 2.5), "n 2.5"), /the row's n is \(2\.5\)\. Give how many copies: a whole number, 1 or more\./);
   assert.match(refused(changed("filletTop", "edges", { plane: "XY", at: 2, dir: "Z" }), "two ways"), /edges has "plane", "at" and "dir"/);
@@ -152,6 +152,7 @@ test("a step this program does not know, and words it does not read, are refused
 
 test("the words name the step, the place and what was read, and say what to give", () => {
   const says = (list: Feature[], want: string) => assert.equal(refused(list, want), want);
+  says(changed("sweep", "path.0.line", null), 'Step 1 (sweep): piece 1 of the path is not one line or one arc: ({"line":null}) was read. Give each piece of the path as one or the other.');
   says(changed("extrude", "plane.origin", [0, 0]), "Step 1 (extrude): the plane's origin is (0, 0). Give three numbers: X, Y and Z.");
   says(changed("hole", "d", "1"), 'Step 2 (hole): the hole\'s d is ("1"). Give one number, in inches.');
   says(changed("extrude", "region.outer.rect", [0, 0, 4, 4, 1]), "Step 1 (extrude): the outline's rectangle is (0, 0, 4, 4, 1). Give four numbers: left, bottom, right and top (x0, y0, x1, y1).");
