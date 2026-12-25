@@ -13,7 +13,7 @@
  "packages/app/test/app.edit.browser.test.ts": 54,
  "packages/app/test/app.keep.browser.test.ts": 265,
  "packages/app/test/app.sketch.browser.test.ts": 189,
- "packages/app/test/app.solids.browser.test.ts": 217,
+  "packages/app/test/app.solids.browser.test.ts": 217,
  "packages/app/test/app.steps.browser.test.ts": 139,
  "packages/app/test/errors.e36.browser.test.ts": 6,
  "packages/app/test/errors.e48.browser.test.ts": 6,
@@ -318,6 +318,5 @@
  "packages/core/test/errors.e39-hair-gap.test.ts": 1,
  "packages/shop/test/errors.e39.test.ts": 1,
  "packages/app/test/errors.e55-drag.browser.test.ts": 8,
- "packages/app/test/next.part.browser.test.ts": 72,
  "packages/brep/test/faces.test.ts": 2
 }
