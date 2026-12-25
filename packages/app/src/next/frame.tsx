@@ -13,7 +13,7 @@ import { Files, Rescue } from "./files.tsx";
 import { Find, Help } from "./find.tsx";
 import { PAGES, TABS, type Page } from "./keep.ts";
 import { layOut } from "./layout.ts";
-import { Checks, Cut, Glance, hasRules, Parts, Rules, Sizes } from "./lists.tsx";
+import { behind, Checks, Cut, Glance, hasRules, Parts, Rules, Sizes } from "./lists.tsx";
 import { BarMenu } from "./menu.tsx";
 import { Over } from "./over.tsx";
 import { FAR, Pane } from "./panes.tsx";
@@ -167,9 +167,10 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
   }, []);
 
   // The parts list and the timeline stay in the page while the whole job is open, so they are not built anew and keep their place (S13a).
-  // The very same elements: a change of the design is not drawn in them until they are back. next.css hides them.
-  const lists = useRef<{ tree?: VNode; line?: VNode }>({});
-  if (!s.job) lists.current = { ...(kept.tree ? { tree: <Tree c={c} s={s} /> } : {}), line: <Timeline c={c} s={s} /> };
+  // The very same elements: a change of the design is not drawn in them until they are back, but for the end of a build that
+  // was going on when they were left, or their marks would say it still is. next.css hides them.
+  const lists = useRef<{ late?: boolean; tree?: VNode; line?: VNode }>({}), late = behind(c);
+  if (!s.job || (lists.current.late && !late)) lists.current = { late, ...(kept.tree ? { tree: <Tree c={c} s={s} /> } : {}), line: <Timeline c={c} s={s} /> };
 
   // Light or dark is worn by this screen alone: the old one keeps its own setting.
   useLayoutEffect(() => { root.current!.parentElement!.dataset.look = s.look; }, [s.look]);

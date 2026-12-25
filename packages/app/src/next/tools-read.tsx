@@ -4,7 +4,6 @@ import type { Ctx } from "../state.tsx";
 import { about, asked } from "./asked.ts";
 import { edit, finish, remove, removeShape } from "./draw.tsx";
 import type { Screen } from "./screen.ts";
-import { PICKS as MAKE } from "./tools-make.tsx";
 import { button, pickedStep, type Action } from "./tools-shared.tsx";
 
 /** A page of the window on the right: open it, or close it when it is the one open. */
@@ -81,10 +80,9 @@ export const BAR = {
 };
 
 export const PICKS = {
-  ...{ face: [...MAKE.face, "about"] }, // the face's own tools, and all about its part
-  part: ["edit", "pattern", "combine", "hide", "about"],
+  part: ["edit", "pattern", "combine", "hide"],
   step: ["edit", "pattern", "off", "del"],
-} as { part: string[]; step: string[] };
+};
 
 /** The workspaces beside the design's name: the ones Ivaldi has open their tool in the old screen. */
 export const SPACES: { name: string; tool?: string; line?: string }[] = [

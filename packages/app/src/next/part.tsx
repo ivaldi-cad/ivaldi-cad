@@ -41,7 +41,7 @@ export function About({ c, s, busy }: { c: Ctx; s?: Screen; busy: string | undef
         {part ? rows(partFacts(part)) : <>
           {rows(solidFacts(solid!))}
           <Material c={c} solid={solid!} />
-          {rows([["Weight", solidWeight(solid!).replace("Not known: weight not known", "Not known")], ["Made", solid!.made], ["Checks", busy && !c.notChecked.has(it.name) ? `${busy[0]!.toUpperCase()}${busy.slice(1)}.${solid!.bought ? "" : " Not in the shop files yet."}` : solidChecked(solid!, c.notChecked)]])}</>}
+          {rows([["Weight", solidWeight(solid!).replace("Not known: weight not known", "Not known")], ["Made", solid!.made], ["Checks", busy ? `${busy[0]!.toUpperCase()}${busy.slice(1)}.${solid!.bought ? "" : " Not in the shop files yet."}` : solidChecked(solid!, c.notChecked)]])}</>}
         {fails.length > 0 && rows([["Fails", fails.join("; ")]])}
         <dt>On the cut list</dt><dd>{line ?? "On no line"}{line && s && <button onClick={go}>Show in the cut list</button>}</dd>
       </dl>
