@@ -7,7 +7,7 @@ export type Look = keyof typeof LOOKS;
 /** The tabs of the window on the right. */
 export const TABS = { cut: "Cut list", rules: "Shop rules", checks: "Checks", sizes: "Sizes", parts: "Parts" } as const;
 /** The pages of that window that stand alone, without the tabs. */
-export const PAGES = { files: "Open and save", shop: "Shop files", pictures: "Approval pictures", changed: "What changed" } as const;
+export const PAGES = { files: "Open and save", shop: "Shop files", pictures: "Approval pictures", changed: "What changed", flat: "Flat pattern" } as const;
 /** What that window can show: a tab, or a page of its own. */
 export type Page = keyof typeof TABS | keyof typeof PAGES;
 export const ROWS = ["Sketch", "Solid", "Sheet metal", "Surface", "Mesh", "Plastic", "Assembly", "Inspect"] as const;

@@ -49,12 +49,8 @@ test("a tool that has not moved yet opens the old screen at that tool, and one t
     assert.doesNotMatch(await find(p, id), /old screen/, `${id} works here`);
     assert.match((await p.locator(".nx .word").textContent())!, says, id);
   }
-  for (const [id, says] of [["unfold", /nothing to unfold/]] as const) {
-    assert.equal(await press(id), false, `${id} stays here`);
-    assert.match((await p.locator(".nx .word").textContent())!, says, id);
-  }
-  // These work here, and say what they need before they open anything (step S4, B3).
-  for (const [id, says] of [["shopfiles", /^Save .* shop files are made from a saved version/], ["renders", /^Save .* renders are made from a saved version/], ["changed", /^There is no version before this one, and nothing has changed yet/]] as const) {
+  // These work here, and say what they need before they open anything (step S4, B3 and B6).
+  for (const [id, says] of [["shopfiles", /^Save .* shop files are made from a saved version/], ["renders", /^Save .* renders are made from a saved version/], ["changed", /^There is no version before this one, and nothing has changed yet/], ["unfold", /nothing to unfold/]] as const) {
     assert.doesNotMatch(await find(p, id), /old screen/, id);
     assert.match((await p.locator(".nx .word").textContent())!, says, id);
   }

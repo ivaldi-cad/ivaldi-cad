@@ -8,7 +8,7 @@ import { pickedStep, type Action } from "./tools-shared.tsx";
 import { asking, pull, showOnly, slice } from "./views.tsx";
 
 /** A page of the window on the right: open it, or close it when it is the one open. */
-const page = (id: NonNullable<Screen["page"]>) => ({ run: (_: Ctx, s: Screen) => s.toggle(id), on: (_: Ctx, s: Screen) => s.page === id });
+export const page = (id: NonNullable<Screen["page"]>) => ({ run: (_: Ctx, s: Screen) => s.toggle(id), on: (_: Ctx, s: Screen) => s.page === id });
 /** The settings open with the keyboard in them, on a button: a list that had it would take the next letter for a choice. */
 const sizes = (c: Ctx, s: Screen) => { if (s.page !== "sizes") c.focusLater(() => document.querySelector(".settings button")); s.toggle("sizes"); };
 /** Made from a saved version. What was asked of the open one can still be read when it has changed since. */

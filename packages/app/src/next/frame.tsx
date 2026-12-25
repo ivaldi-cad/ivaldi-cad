@@ -3,6 +3,7 @@
 import type { VNode } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { Ctx } from "../state.tsx";
+import { KEEPS } from "../timeline-words.ts";
 import { readout, SAY } from "../view-words.ts";
 import type { Viewer } from "../viewer.ts";
 import { about, isNews, useNews } from "./asked.ts";
@@ -11,6 +12,7 @@ import { Cube, type useTurn } from "./cube.tsx";
 import { comeBack, goAway, markerBack, nameOf, settle, stop } from "./draw.tsx";
 import { Files, Rescue } from "./files.tsx";
 import { Find, Help } from "./find.tsx";
+import { Cards, Flat } from "./flat.tsx";
 import { PAGES, TABS, type Page } from "./keep.ts";
 import { layOut } from "./layout.ts";
 import { behind, Checks, Cut, Glance, hasRules, Parts, Rules, Sizes } from "./lists.tsx";
@@ -41,7 +43,7 @@ function Word({ c, s }: { c: Ctx; s: Screen }) {
   const doing = !c.model ? (c.listed && !c.designs.length ? "" : c.listed ? "Building the design and checking it." : "Opening the designs.") : c.building ? "Building the piece." : "";
   // A size that was refused may still stand here when another tool opens: what is wrong with that tool is said behind it.
   const now = toolWords(c), bad = s.word?.bad || (!s.word && (now ? now.bad : !!trouble));
-  return <div class={bad ? "ui word bad" : "ui word"} role="status">{(s.word?.of && now?.bad && `${s.word.text} ${now.text}`) || s.word?.text || now?.text || trouble || next(s) || c.news || readout(c) || doing}</div>;
+  return <div class={bad ? "ui word bad" : "ui word"} role="status">{(s.word?.of && now?.bad && `${s.word.text} ${now.text}`) || s.word?.text || now?.text || trouble || next(s) || c.news || (c.rolled !== undefined && !s.job && `Rolled back to step ${c.rolled}. ${KEEPS}`) || readout(c) || doing}</div>;
 }
 
 function Panel({ c, s, id }: { c: Ctx; s: Screen; id: Page }) {
@@ -49,7 +51,7 @@ function Panel({ c, s, id }: { c: Ctx; s: Screen; id: Page }) {
   return (
     <Pane s={s} id="panel" name={{ ...TABS, ...PAGES }[id]} label="Window" onClose={() => s.set({ page: null })}>
       {!alone && <div class="tabrow" role="group" aria-label="Lists">{(Object.keys(TABS) as (keyof typeof TABS)[]).map((k) => <button aria-pressed={k === id} onClick={() => s.set({ page: k })}>{TABS[k]}</button>)}</div>}
-      <div class="body">{id === "cut" && c.rolled !== undefined && <p class="back">The timeline is rolled back to step {c.rolled}. This counts the piece as it stands there, not the whole design.</p>}{id === "files" ? <Files c={c} s={s} /> : id === "shop" ? <ShopFiles c={c} /> : id === "pictures" ? <Pictures c={c} /> : id === "changed" ? <WhatChanged c={c} /> : id === "cut" ? <Cut c={c} /> : id === "rules" ? <Rules c={c} /> : id === "checks" ? <Checks c={c} /> : id === "sizes" ? <Sizes c={c} s={s} /> : <Parts c={c} s={s} />}</div>
+      <div class="body">{id === "cut" && c.rolled !== undefined && <p class="back">The timeline is rolled back to step {c.rolled}. This counts the piece as it stands there, not the whole design.</p>}{id === "files" ? <Files c={c} s={s} /> : id === "shop" ? <ShopFiles c={c} /> : id === "pictures" ? <Pictures c={c} /> : id === "changed" ? <WhatChanged c={c} /> : id === "flat" ? <Flat c={c} s={s} /> : id === "cut" ? <Cut c={c} /> : id === "rules" ? <Rules c={c} /> : id === "checks" ? <Checks c={c} /> : id === "sizes" ? <Sizes c={c} s={s} /> : <Parts c={c} s={s} />}</div>
     </Pane>
   );
 }
@@ -145,7 +147,7 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
   useLayoutEffect(() => {
     if (version.current === c.savedDrawn) return;
     version.current = c.savedDrawn;
-    s.asked.current++; s.pick({}); s.setMenu(null);
+    s.asked.current++; s.pick({}); s.setMenu(null); if (!c.saving) s.setPop(null);
     if (!c.saving) { c.setAxis(""); c.setFacing(false); }
     if (!c.saving) s.hush((of) => !of || isNews(of));
     // The same design, saved: what was started while it was sent goes on, and so does the face it waits for, which the app lets go of
@@ -226,6 +228,7 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
       {kept.help && <Help c={c} s={s} />}
       {glance && <Pane s={s} id="glance" name="Shop rules" label="Shop rules, short" onClose={() => s.set({ glance: false })}><Glance c={c} s={s} /></Pane>}
       {c.listed && !c.designs.length && !c.error && <section class="ui start" aria-label="Start"><h2>Nothing here yet</h2><p>Start a design, or open one from this computer.</p><div class="btns"><button class="go" onClick={() => pressTool(tool("new"), c, s)}>New design</button><button onClick={() => s.toggle("files")}>Open</button></div></section>}
+      <Cards c={c} s={s} />
       <Word c={c} s={s} />
       {lists.current.line}
       {s.finding && <Find c={c} s={s} />}

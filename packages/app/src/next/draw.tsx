@@ -495,6 +495,7 @@ function openStep(c: Ctx, s: Screen, name: string): void {
   if (d.kind === "plate") { if (isFromSketch(d)) return openStep(c, s, d.sketch); s.pick({}); c.setSelected(null); return c.openPlate(d); }
   if (d.kind === "member") { s.pick({}); c.setSelected(null); return c.openMember(d); }
   if (hasBox(c, d)) return reopen(c, s, d as Pull, d.kind === "hole" ? sketchOf(c, d.sketch) : undefined);
+  if (d.kind === "flange" || d.kind === "bought") { s.pick({ step: d.name }); return s.setPop("step"); } // a small card (flat.tsx)
   s.go("old", oldStep(d.name));
 }
 export const oldStep = (name: string): OldPlace => ({ press: `.timeline button[data-step=${JSON.stringify(name)}]` });
