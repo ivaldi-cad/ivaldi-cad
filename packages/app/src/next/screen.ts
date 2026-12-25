@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
 import type { At } from "@gerarden-cad/core/sketch-tools";
+import type { Solved } from "../sketching.ts";
 import { NOT_KEPT } from "../store.ts";
 import type { FaceHit } from "../viewer.ts";
+import type { Grab } from "./draw.tsx";
 import type { P2 } from "./page.ts";
 import { HOME, readKept, writeKept, type Kept, type Page, type PaneId, type Place } from "./keep.ts";
 import type { Mid, Picks, Shape } from "./shapes.ts";
@@ -45,12 +47,12 @@ export interface How { make: (k: DrawnSketch) => DrawnSketch; needs: string[]; o
  * what the hands were on here; a box of the old screen that only it can draw, which waits for the way back; and, while the
  * Whole job is open, where the timeline's marker was, and the tool taken from the bar that waits for it. And of every
  * sketch that was changed: what it was, how it was changed, its one step of Undo, and what the solver made of it (done), or of
- * the change alone on another sketch (part); the one question out for each sketch, by its name; and the screen that hears the answer.
+ * the change alone on another sketch (part); the one question out for each sketch, by its name; and the screen that hears the answer. pull: a point in the hand, and of a sketch that was changed by one, where the point was pulled, on which sketch, and the solver's last word on it.
  */
-export interface Live { owed: WeakMap<DrawnSketch, How & { was: DrawnSketch; group: object; done?: DrawnSketch; part?: { on: DrawnSketch; made: DrawnSketch } }>; out: Map<string, { k: DrawnSketch; on: DrawnSketch; stop: AbortController }>; s: Screen | null; c: Ctx; steps: Ctx["savedDrawn"]; doing: Doing | null; hand: Hand; aside: Ctx["preview"]; keep: { next?: (c: Ctx, s: Screen) => void } | null; back: { at: number; drawn: Ctx["drawn"] } | null; then: Tool | null }
+export interface Live { owed: WeakMap<DrawnSketch, How & { was: DrawnSketch; group: object; done?: DrawnSketch; part?: { on: DrawnSketch; made: DrawnSketch }; pull?: { point: string; to: P2; on: DrawnSketch; rest: Promise<Solved | string | null>; said: (made: DrawnSketch) => void } }>; pull: Grab | null; out: Map<string, { k: DrawnSketch; on: DrawnSketch; stop: AbortController }>; s: Screen | null; c: Ctx; steps: Ctx["savedDrawn"]; doing: Doing | null; hand: Hand; aside: Ctx["preview"]; keep: { next?: (c: Ctx, s: Screen) => void } | null; back: { at: number; drawn: Ctx["drawn"] } | null; then: Tool | null }
 /** Kept by the app itself, over both screens. Another design has nothing in the hand; the same one, saved, goes on. */
 export function useLive(c: Ctx): Live {
-  const live = useRef<Live>({ owed: new WeakMap(), out: new Map(), s: null, c, steps: c.savedDrawn, doing: null, hand: EMPTY, aside: null, keep: null, back: null, then: null }).current;
+  const live = useRef<Live>({ owed: new WeakMap(), out: new Map(), pull: null, s: null, c, steps: c.savedDrawn, doing: null, hand: EMPTY, aside: null, keep: null, back: null, then: null }).current;
   live.c = c;
   if (live.steps !== c.savedDrawn) {
     live.steps = c.savedDrawn;

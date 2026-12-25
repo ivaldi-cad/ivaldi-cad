@@ -2,13 +2,15 @@
 // two points, and the points for a hand on the keys. The locks have a file of their own, next.locks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { Page } from "playwright";
 import { SCHEMA, sketchTools as T } from "@gerarden-cad/core";
+import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { done, errors, find, frames, LOOKS, near, open, person, size, tidy, use, word } from "./next.page.ts";
-import { save } from "./next.plate.ts";
+import { begin, save } from "./next.plate.ts";
 import { focused, inSight, LONG, stepOf } from "./next.member.ts";
 import { contrast } from "./next.contrast.ts";
 import { click, at, edit, finish, opened, page, pick, place, PLATE, points, pulled, RECT, rest, SIZED, toMarks, watch, type P2 } from "./next.sketched.ts";
-import { holds, keep, says, tabTo, volumes } from "./next.solid.ts";
+import { holds, keep, says, stand, tabTo, volumes } from "./next.solid.ts";
 
 test("an arc and a slot by mouse, three clicks each, the shape on the pointer all the time; closed and pulled up they weigh what they should", async (t) => {
   const p = await opened(t, "Arc and slot", [SIZED]), got = volumes(p);
@@ -227,5 +229,174 @@ for (const look of LOOKS) test(`every stage of an arc and a slot stands clear in
   }
   await click(p, to, [0, 0], [4, 0]);
   await size(p, "Distance").waitFor(); await inSight(p, "two points");
+  assert.deepEqual(errors, []);
+});
+
+/** The boxes that stand in the drawing, by name. */
+const boxes = (p: Page) => p.locator(".floats .sz").evaluateAll((all) => all.map((e) => e.getAttribute("aria-label")));
+test("a number half typed takes no box away and leaves the hand where it is: every box of every shape, letter by letter; an arc typed 1 then 2 has a radius of 12", async (t) => {
+  const p = await opened(t, "Half typed", [SIZED]), wrong: string[] = [];
+  await edit(p, "Mark");
+  const type = async (...pairs: [string, string][]) => { for (const [name, text] of pairs) { await tabTo(p, name); await p.keyboard.type(text); } await p.keyboard.press("Enter"); await frames(p); };
+  const stages: [string, [string, string][][]][] = [
+    ["line", [[["Start X", "0"], ["Start Y", "0"]]]], ["rect", [[["Start X", "0"], ["Start Y", "0"]]]], ["circle", [[["Centre X", "0"], ["Centre Y", "0"]]]],
+    ["arc", [[["Start X", "0"], ["Start Y", "0"]], [["Along X", "3"], ["Along Y", "1"]]]], ["slot", [[["Centre X", "0"], ["Centre Y", "0"]], [["Length", "4"], ["Angle", "0"]]]],
+  ];
+  for (const [tool, steps] of stages) {
+    await use(p, tool);
+    for (let done = 0; done <= steps.length; done++) {
+      if (done) await type(...steps[done - 1]!); else await p.locator(".floats .pair").waitFor();
+      const all = await boxes(p);
+      for (const name of all) for (const text of ["12", "-3", "0", "6", "1/2", "abc"]) {
+        await tabTo(p, name!); await p.keyboard.press("Control+a");
+        for (const letter of text) {
+          await p.keyboard.type(letter); await frames(p);
+          const now = await boxes(p), at = await focused(p);
+          if (JSON.stringify(now) !== JSON.stringify(all) || at !== name) wrong.push(`${tool} ${done}, ${name} "${text}": ${now} with the hand in ${at}`);
+        }
+      }
+      await p.keyboard.press("Escape"); await frames(p);
+      for (const before of steps.slice(0, done)) await type(...before);
+    }
+    await p.keyboard.press("Escape"); await p.keyboard.press("Escape"); await frames(p);
+  }
+  assert.deepEqual(wrong.slice(0, 5), []);
+  await use(p, "arc");
+  await type(["Start X", "0"], ["Start Y", "0"]); await type(["Along X", "3"], ["Along Y", "1"]);
+  await type(["End X", "6"], ["End Y", "0"], ["Radius", "1"]);
+  await says(p, /^Radius: that does not reach .* It takes 3 or more/);
+  assert.equal(await points(p), 4, "and nothing was made");
+  await size(p, "Radius").fill(""); await type(["Radius", "12"]); await rest(p);
+  await finish(p); await done(p, 2);
+  const k = stepOf(await save(p), "Mark"), [c, s, e] = k.items.a1.arc.map((id: string) => k.points[id]);
+  near(Math.hypot(s[0] - c[0], s[1] - c[1]), 12, 1e-6, "the radius");
+  assert.ok([s, e].some((q: P2) => Math.hypot(q[0] - 6, q[1]) < 1e-6), `it ends at 6, 0: ${JSON.stringify([s, e])}`);
+  assert.deepEqual(errors, []);
+});
+
+/** Waits until the timeline says this of a step. */
+const reads = (p: Page, name: string, what: RegExp) => p.waitForFunction(([n, w]) => new RegExp(w!).test(document.querySelector(`.rule [data-step="${n}"]`)!.textContent!), [name, what.source]);
+test("Part of E48: a size typed while a pull is still on its way comes after it: both are kept, each its own step of Undo", async (t) => {
+  const p = await opened(t, "Pull, then type", [RECT]);
+  await edit(p, "Loose"); await rest(p);
+  const to = await page(p);
+  let slow = true;
+  await p.route("**/api/solve", async (r) => { const a = await r.fetch(); if (slow) await new Promise((f) => setTimeout(f, 900)); await r.fulfill({ response: a }).catch(() => {}); });
+  await pulled(p, to([6, 4]), to([9, 5]), 1); await p.mouse.up();
+  await size(p, "Width").fill("8"); await p.keyboard.press("Enter");
+  await rest(p); slow = false;
+  assert.deepEqual([await place(p, "p1"), (await place(p, "p3")).map((n) => Math.round(n * 1e4) / 1e4)], [[0, 0], [8, 5]]);
+  await finish(p); await done(p, 2); await reads(p, "Loose", /8 x 5/);
+  await use(p, "undo"); await reads(p, "Loose", /9 x 5/); await rest(p);
+  await use(p, "undo"); await reads(p, "Loose", /6 x 4/);
+  assert.equal(await p.locator('.bar [data-tool="undo"]').isDisabled(), true, "two steps, no more");
+  await use(p, "redo"); await reads(p, "Loose", /9 x 5/); await use(p, "redo"); await reads(p, "Loose", /8 x 5/);
+  assert.deepEqual(errors, []);
+});
+
+test("Part of E48: two pulls and Finish before the first answer: both pulls are kept, each its own step of Undo", async (t) => {
+  const p = await opened(t, "Pull twice", [RECT]);
+  await edit(p, "Loose"); await rest(p);
+  const to = await page(p);
+  await p.route("**/api/solve", async (r) => { const a = await r.fetch(); await new Promise((f) => setTimeout(f, 700)); await r.fulfill({ response: a }).catch(() => {}); });
+  await pulled(p, to([6, 4]), to([9, 5]), 1); await p.mouse.up();
+  await pulled(p, to([0, 5]), to([0, 7]), 1); await p.mouse.up(); // the other corner of the top, where it shows already
+  await finish(p); await rest(p); await reads(p, "Loose", /9 x 7/);
+  await use(p, "undo"); await reads(p, "Loose", /9 x 5/); await rest(p); await use(p, "undo"); await reads(p, "Loose", /6 x 4/);
+  await use(p, "redo"); await use(p, "redo"); await rest(p); await reads(p, "Loose", /9 x 7/);
+  assert.deepEqual(errors, []);
+});
+
+test("Escape while a point is pulled lets go of it, and the sketch is as it was before the pull", async (t) => {
+  const p = await opened(t, "Let go", [RECT]);
+  await edit(p, "Loose"); await rest(p);
+  const to = await page(p);
+  for (const slow of [0, 500]) {
+    await p.unrouteAll(); await p.route("**/api/solve", async (r) => { const a = await r.fetch(); await new Promise((f) => setTimeout(f, slow)); await r.fulfill({ response: a }).catch(() => {}); });
+    await pulled(p, to([6, 4]), to([8, 5]));
+    if (!slow) await p.waitForFunction(() => document.querySelector<SVGElement>('[data-point="p3"]')?.dataset.x === "8");
+    await p.keyboard.press("Escape"); await frames(p);
+    await p.mouse.move(...to([9, 6]), { steps: 3 }); await rest(p);
+    assert.deepEqual(await place(p, "p3"), [6, 4], "it does not follow any more");
+    await p.mouse.up(); await rest(p);
+    assert.deepEqual(await place(p, "p3"), [6, 4], "nor when the button is let go of");
+    assert.ok(await p.locator(".tools.drawing").count(), "the sketch is still open");
+  }
+  await finish(p); await done(p, 2);
+  assert.equal(await p.locator('.bar [data-tool="undo"]').isDisabled(), true, "and there is nothing to undo");
+  assert.deepEqual(errors, []);
+});
+
+test("what was said of a size that could not be read goes when that size is right: a slot on a face, a rectangle and a point", async (t) => {
+  const p = await opened(t, "Said and put right", [...stand("Block"), RECT]), quiet = async (what: string) => assert.doesNotMatch((await word(p)) ?? "", /abc/, what);
+  await find(p, "slot");
+  await p.getByRole("button", { name: "Top of Block" }).press("Enter");
+  await p.locator(".floats .pair").waitFor();
+  const type = async (...pairs: [string, string][]) => { for (const [name, text] of pairs) { await tabTo(p, name); await p.keyboard.press("Control+a"); await p.keyboard.type(text); } await p.keyboard.press("Enter"); await frames(p); };
+  await type(["Centre X", "abc"], ["Centre Y", "2"]); await says(p, /abc/); await type(["Centre X", "2"]); await quiet("the start");
+  await type(["Length", "abc"]); await says(p, /^Length: "abc"/); await type(["Length", "3"], ["Angle", "0"]); await quiet("the length");
+  await type(["Width", "abc"]); await says(p, /^Width: "abc"/); await type(["Width", "1"]); await rest(p); await quiet("the width");
+  await use(p, "rect"); await type(["Start X", "1"], ["Start Y", "0.25"]);
+  await type(["Width", "abc"], ["Height", "1/2"]); await says(p, /^Width: "abc"/); await type(["Width", "1/2"]); await rest(p); await quiet("the rectangle");
+  await finish(p); await quiet("after Finish");
+  await edit(p, "Loose"); await toMarks(p); await pick(p, /^Point p3/);
+  await type(["Point X", "abc"]); await says(p, /abc/); await type(["Point X", "7"]); await rest(p); await quiet("the point");
+  assert.deepEqual(errors, []);
+});
+
+/** Every point of the open sketch that something else stands on, so that a press there would not reach it. */
+const covered = (p: Page) => p.locator(".over .node").evaluateAll((all) => all.flatMap((e) => { const r = e.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return top && !top.closest(".nx .ui, .nx .floats, .nx .cube") ? [] : [`${(e as SVGElement).dataset.point} under ${top?.closest("[data-tag], .pair, .ui")?.textContent || top?.getAttribute("aria-label") || top?.className}`]; }));
+const FEW: DrawnSketch[] = [
+  RECT, SIZED, T.line(T.newSketch("Line", "top", [0, 0, 0]), [0, 0], [6, 4]).sketch, T.circle(T.newSketch("Round", "top", [0, 0, 0]), [0, 0], [2, 0]).sketch,
+  T.slot(T.arcThrough(T.newSketch("Arc and slot", "top", [0, 0, 0]), [0, 0], [2, 2], [4, 0]).sketch, [0, 4], [4, 5], 1).sketch,
+  [0, 1, 2, 3, 4, 5].reduce((s, i) => T.rectangle(s, [i % 3 * 3, i % 2 * 3], [i % 3 * 3 + 2, i % 2 * 3 + 2]).sketch, T.newSketch("Six", "top", [0, 0, 0])),
+];
+for (const viewport of [{ width: 1366, height: 768 }, { width: 1600, height: 900 }]) test(`no box stands on a point that can be pressed, with nothing, a point, a line or two points picked, and with a tool in the hand (${viewport.width} x ${viewport.height})`, async (t) => {
+  const p = await opened(t, "On top", FEW, { viewport }), wrong: string[] = [];
+  for (const k of FEW) {
+    await edit(p, k.name); await rest(p);
+    const look = async (when: string) => { await frames(p); for (const on of await covered(p)) wrong.push(`${k.name}, ${when}: ${on}`); }, all = Object.keys(k.points);
+    await look("opened");
+    for (const id of all) { await p.mouse.click(...await at(p, id)); await look(`${id} picked`); await p.keyboard.press("Escape"); await frames(p); }
+    for (const id of all.slice(1, 4)) { await p.mouse.click(...await at(p, all[0]!)); await p.mouse.click(...await at(p, id)); await look(`${all[0]} and ${id}`); await p.keyboard.press("Escape"); await frames(p); }
+    for (const [id, i] of Object.entries(k.items)) { await toMarks(p); await pick(p, new RegExp(`^(Line|Arc|Circle) ${id}\\b`)); await look(`${id} picked${"line" in i ? "" : ", round"}`); }
+    for (const tool of ["line", "slot"]) { await use(p, tool); await look(`${tool} in the hand`); }
+    await p.keyboard.press("Escape"); await finish(p); await frames(p);
+  }
+  assert.deepEqual(wrong, []);
+  assert.deepEqual(errors, []);
+});
+
+test("a slot that was deleted comes back whole with Undo and goes again with Redo; the middle of an arc can be pulled", async (t) => {
+  const slot = T.slot(T.newSketch("Slot", "top", [0, 0, 0]), [0, 0], [4, 0], 1).sketch, arc = T.arcThrough(T.newSketch("Arc", "top", [0, 0, 0]), [0, 0], [2, 2], [4, 0]).sketch;
+  const both = { ...SIZED }, p = await opened(t, "Back and forth", [slot, arc, both]);
+  await edit(p, "Mark"); const to = await page(p);
+  await use(p, "slot"); await click(p, to, [0, 4], [4, 4], [4, 5]); await rest(p); await p.keyboard.press("Escape"); await frames(p);
+  await finish(p); await done(p, 4);
+  const made = stepOf(await save(p), "Mark");
+  await edit(p, "Mark"); await toMarks(p); await pick(p, /^Line l5/); await p.keyboard.press("Escape"); await p.keyboard.press("Delete"); await rest(p);
+  assert.equal(await points(p), 4, "it took its points along");
+  await finish(p); await done(p, 4);
+  await use(p, "undo"); await frames(p); await edit(p, "Mark"); await rest(p); assert.equal(await points(p), Object.keys(made.points).length); await finish(p);
+  await use(p, "redo"); await frames(p); await edit(p, "Mark"); await rest(p); assert.equal(await points(p), 4); await finish(p);
+  await use(p, "undo"); await frames(p); await rest(p);
+  assert.deepEqual(await p.locator(".doc small").count(), 0, "the same design as was saved");
+  await edit(p, "Arc"); await rest(p);
+  const mid = arc.items.a1 as { arc: string[] }, m = mid.arc[0]!, was = await at(p, m);
+  await pulled(p, was, [was[0], was[1] + 60]); await p.mouse.up(); await rest(p);
+  const [c, s, e] = await Promise.all(mid.arc.map((id) => place(p, id))) as [P2, P2, P2];
+  assert.ok(c[1] < arc.points[m]![1] - 0.1, `the middle went down: ${c}`);
+  near(Math.hypot(s[0] - c[0], s[1] - c[1]), Math.hypot(e[0] - c[0], e[1] - c[1]), 1e-4, "both ends as far from it");
+  assert.deepEqual(errors, []);
+});
+
+test("a named size in a box of a sketch is refused in words that say what it takes", async (t) => {
+  const p = watch(await open(await person())); t.after(() => p.context().close());
+  await begin(p, "By name", [PLATE, SIZED], { sizes: [{ name: "reach", value: 4 }] });
+  await edit(p, "Mark"); const to = await page(p);
+  await use(p, "slot"); await click(p, to, [0, 0]);
+  await size(p, "Length").fill("reach"); await p.keyboard.press("Enter");
+  await says(p, /^Length: "reach" is not a size here\. A sketch takes no named sizes yet\. Write 4, 4\.5, 4-1\/2, 3\/8 or 11 ga\.$/);
+  assert.equal(await points(p), 4);
   assert.deepEqual(errors, []);
 });

@@ -119,6 +119,16 @@ export function withPlace(s: DrawnSketch, group: string[], to: P2): DrawnSketch 
   return fixed ? { ...s, points } : addLock({ ...s, points }, { fixed: id }).sketch;
 }
 
+/** A point sent to a place, and with it what is level or plumb with it, up to a fixed point: how a pull looks until the solver has answered. */
+export function withPoint(s: DrawnSketch, id: string, to: P2): DrawnSketch {
+  const locks = Object.values(s.locks ?? {}), points = { ...s.points, [id]: [...to] as P2 };
+  for (const [axis, kind] of [[1, "horizontal"], [0, "vertical"]] as const) {
+    const lines = locks.flatMap((k) => { const i = s.items[String(k[kind])]; return i && "line" in i ? [i.line] : []; }), go = [id];
+    for (const at of go) for (const p of lines.filter((l) => l.includes(at)).flat()) if (!go.includes(p) && !locks.some((k) => k.fixed === p)) { go.push(p); points[p] = points[p]!.with(axis, to[axis]) as P2; }
+  }
+  return { ...s, points };
+}
+
 /** The sketch without a group: its lines, their points and every lock on them. */
 export function without(s: DrawnSketch, group: string[]): DrawnSketch {
   const gone = new Set([...group, ...group.flatMap((k) => ends(s, k))]), keep = <T>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([k]) => !gone.has(k)));
@@ -130,6 +140,19 @@ export function without(s: DrawnSketch, group: string[]): DrawnSketch {
 export interface Outline { pts: P2[]; closed: boolean; items: string[] }
 /** One line, arc or circle as the places it passes. */
 export const track = (s: DrawnSketch, id: string): P2[] => outlines({ ...s, items: { [id]: { ...s.items[id]!, construction: false } } })[0]!.pts;
+/** An arc by its middle and radius, the angle it starts at and how far it goes round, in radians. */
+function bow(s: DrawnSketch, arc: string[]) {
+  const [c, a, b] = arc.map((k) => s.points[k]!) as [P2, P2, P2], from = Math.atan2(a[1] - c[1], a[0] - c[0]), sweep = Math.atan2(b[1] - c[1], b[0] - c[0]) - from;
+  return { c, r: far(a, c), from, sweep: sweep <= 0 ? sweep + 2 * Math.PI : sweep };
+}
+/** The places a line, an arc or a circle reaches furthest: its ends, and where it is level or plumb on its way round. */
+function reach(s: DrawnSketch, id: string): P2[] {
+  const i = s.items[id]!, all = (c: P2, r: number): P2[] => [[c[0] + r, c[1]], [c[0], c[1] + r], [c[0] - r, c[1]], [c[0], c[1] - r]];
+  if ("circle" in i) return all(s.points[i.circle]!, i.d / 2);
+  if ("line" in i) return i.line.map((p) => s.points[p]!);
+  const { c, r, from, sweep } = bow(s, i.arc), round = 2 * Math.PI;
+  return [...i.arc.slice(1).map((p) => s.points[p]!), ...all(c, r).filter((_, n) => (((n * Math.PI / 2 - from) % round) + round) % round < sweep)]; // CAD: a quarter turn each
+}
 /** Every line of a sketch run together, guide lines left out (or only those). */
 export function outlines(s: DrawnSketch, guides = false): Outline[] {
   const p = s.points, left = new Set(Object.keys(s.items).filter((k) => !!s.items[k]!.construction === guides)), out: Outline[] = [];
@@ -139,10 +162,7 @@ export function outlines(s: DrawnSketch, guides = false): Outline[] {
     const i = s.items[id]!;
     if ("line" in i) return i.line.includes(from) ? { to: i.line[i.line[0] === from ? 1 : 0]!, pts: [p[i.line[0]]!, p[i.line[1]]!] } : null;
     if (!("arc" in i) || !i.arc.slice(1).includes(from)) return null;
-    const [c, a, b] = i.arc.map((k) => p[k]!) as [P2, P2, P2], t = Math.atan2(a[1] - c[1], a[0] - c[0]);
-    let sweep = Math.atan2(b[1] - c[1], b[0] - c[0]) - t;
-    if (sweep <= 0) sweep += 2 * Math.PI;
-    const pts = turn(c, far(a, c), t, sweep, BEND);
+    const { c, r, from: t, sweep } = bow(s, i.arc), pts = turn(c, r, t, sweep, BEND);
     return i.arc[1] === from ? { to: i.arc[2], pts } : { to: i.arc[1], pts: pts.reverse() };
   };
   for (const id of [...left]) {
@@ -202,6 +222,6 @@ export function sketchWords(s: DrawnSketch): string {
   if (!one) return all.length ? `${all.length} shapes` : "empty";
   const first = s.items[one.items[0]!]!;
   if ("circle" in first) return `${showSize(first.d)} across`;
-  const [w, h] = [0, 1].map((n) => { const v = one.pts.map((q) => q[n]!); return showSize(tidy(Math.max(...v) - Math.min(...v))); });
+  const [w, h] = [0, 1].map((n) => { const v = one.items.flatMap((id) => reach(s, id)).map((q) => q[n]!); return showSize(tidy(Math.max(...v) - Math.min(...v))); });
   return `${w} x ${h}`;
 }
