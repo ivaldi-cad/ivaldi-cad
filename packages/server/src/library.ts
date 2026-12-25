@@ -1,13 +1,13 @@
 // The design library (step L1): the folders a person keeps designs in, and one list of every design in them. Node only.
-// The files are the truth and are only ever read here. Two files are kept, in <data>/library/: folders.json, the
+// The files are the truth. A save adds a new version. Two files are kept, in <data>/library/: folders.json, the
 // person's own list, and cache.json, what was last read out of each design, which can be thrown away. Nothing here
 // goes to another computer. A weight or a check result is never kept here (PLAN.md, Milestone L).
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import { checkKept, Refusal, SCHEMA } from "@gerarden-cad/core";
-import { dataDir, hashOf, oneAtATime } from "./journal.ts";
+import { buildDesign, checkKept, Refusal, safeName, SCHEMA, type Design } from "@gerarden-cad/core";
+import { dataDir, hashOf, jobName, oneAtATime, preflightVersionRecords, record, recordDesign, recording, versions, type Who } from "./journal.ts";
 
 const WINDOWS = process.platform === "win32";
 /** Larger than any design by far (they are thousands of bytes), and small enough to read without a wait. */
@@ -75,11 +75,27 @@ export function folders(dir = dataDir()): Folder[] {
 }
 
 /** Writes a file whole beside its place, then puts it there, so a stop halfway leaves the old one. */
-function writeWhole(file: string, text: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const beside = `${file}.${randomUUID()}.tmp`;
+function writeWhole(file: string, text: string, mine?: () => boolean): void {
+  const folder = path.dirname(file);
+  if (!mine) fs.mkdirSync(folder, { recursive: true });
+  const beside = path.join(folder, `${randomUUID()}.tmp`);
   try {
     fs.writeFileSync(beside, text, { flag: "wx", flush: true });
+    if (mine) {
+      // A new design is never renamed over another file, even if a sync arrives at the last instant.
+      if (!mine()) throw new Refusal("Another save went ahead. Nothing was written. Try again.");
+      try {
+        try { fs.linkSync(beside, file); } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === "EEXIST") throw e;
+          fs.copyFileSync(beside, file, fs.constants.COPYFILE_EXCL);
+        }
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new Refusal("Another file arrived as you saved. Nothing was overwritten. Check the list and try again.");
+        throw e;
+      }
+      if (fs.readFileSync(file, "utf8") !== text) throw new Error(`"${file}" was written but the copy differs. Check both copies before using it.`);
+      return;
+    }
     // Windows says no for a moment while a virus scanner reads the old one. CAD: 50 tries 20 ms apart, about 1 s
     for (let left = 50; ; left--) { // CAD: see above
       try { fs.renameSync(beside, file); break; } catch (e) {
@@ -370,18 +386,36 @@ async function scanFolder(folder: Folder, have: Map<string, Listed>, dir: string
 
 /** Match the original in this directory by name and design identity. Keep the flat file list in the cache. */
 function withCopies(rows: Listed[]): Listed[] {
-  const names = byName(rows), grouped = new Map<Listed, Listed[]>(), copies = new Set<Listed>();
+  const names = byName(rows), grouped = new Map<Listed, Listed[]>(), parent = new Map<Listed, Listed>();
+  const marked = new Map<string, Listed>();
   for (const row of rows) {
-    const stem = row.name.replace(/ (?:\(\d+\)|\(.+ conflicted copy [^)]+\))$|-[a-z0-9][a-z0-9-]*$/i, "");
-    if (!stem || stem === row.name) continue;
-    const original = names.get(path.posix.join(path.posix.dirname(row.file), stem + ".json"));
-    if (!original || original.customer !== row.customer || original.job !== row.job ||
-        original.item !== row.item || original.version !== row.version || !original.sha256 || !row.sha256) continue;
-    if (!grouped.has(original)) grouped.set(original, []);
-    grouped.get(original)!.push(row);
-    copies.add(row);
+    if (!row.sha256) continue;
+    const dir = path.posix.dirname(row.file);
+    let original: Listed | undefined;
+    // Two disconnected saves may have the same version with different content marks.
+    if (row.name.endsWith(" " + mark(row.sha256))) {
+      const key = JSON.stringify([dir, row.customer, row.job, row.item, row.version]);
+      original = marked.get(key);
+      if (!original) marked.set(key, row);
+    } else {
+      const plain = row.name.replace(/ (?:\(\d+\)|\(.+ conflicted copy [^)]+\))$/i, "");
+      if (plain !== row.name) original = names.get(path.posix.join(dir, plain + ".json"));
+      // A PC name and the design itself can each have hyphens. Prefer the longest matching design name.
+      else for (let i = row.name.lastIndexOf("-"); i > 0 && !original; i = row.name.lastIndexOf("-", i - 1)) {
+        if (/^[a-z0-9-]+$/i.test(row.name.slice(i + 1))) original = names.get(path.posix.join(dir, row.name.slice(0, i) + ".json"));
+      }
+    }
+    if (!original?.sha256 || original.customer !== row.customer || original.job !== row.job ||
+        original.item !== row.item || original.version !== row.version) continue;
+    parent.set(row, original);
   }
-  return rows.filter(r => !copies.has(r)).map(r => grouped.has(r) ? { ...r, copies: grouped.get(r) } : r);
+  for (const [copy, first] of parent) {
+    let original = first;
+    while (parent.has(original)) original = parent.get(original)!;
+    if (!grouped.has(original)) grouped.set(original, []);
+    grouped.get(original)!.push(copy);
+  }
+  return rows.filter(r => !parent.has(r)).map(r => grouped.has(r) ? { ...r, copies: grouped.get(r) } : r);
 }
 
 const byFile = (a: Listed, b: Listed) => (a.file < b.file ? -1 : 1);
@@ -440,6 +474,11 @@ export function find(designs: Listed[], o: { search?: string; sort?: Sort; rever
   }).sort((a, b) => Number(!a[by]) - Number(!b[by]) || way * inOrder.compare(a[by], b[by]) || inOrder.compare(a.file, b.file) || inOrder.compare(a.folder, b.folder));
 }
 
+function checkAvailable(row: Listed) {
+  if (row.syncing) throw new Refusal(`"${row.file}" is still coming. Wait for it to finish and try again.`);
+  if (row.cannotOpen) throw new Refusal(row.cannotOpen);
+}
+
 /** Open only a current, local file from a folder that is still on. A cached or client-supplied path is never enough. */
 async function currentFiles(row: Listed, dir: string) {
   const list = await scan({ dir });
@@ -448,22 +487,91 @@ async function currentFiles(row: Listed, dir: string) {
   const files = list.designs.filter(d => d.folder === row.folder).flatMap(d => [d, ...d.copies ?? []]);
   const here = files.find(d => d.file === row.file);
   if (!here) throw new Refusal("This design has moved. Choose it again in the list.");
-  if (here.cannotOpen) throw new Refusal(here.cannotOpen);
+  checkAvailable(here);
   return { here, files };
 }
 
 async function readLocal(row: Listed) {
   const file = path.join(row.folder, row.file);
-  const design = checkKept(JSON.parse(await fs.promises.readFile(file, "utf8")));
+  let design: Design;
+  try { design = checkKept(JSON.parse(await fs.promises.readFile(file, "utf8"))); }
+  catch (e) {
+    if (e instanceof SyntaxError) throw new Refusal(`"${row.file}" is still coming. Wait for it to finish and try again.`);
+    throw e;
+  }
   if (hashOf(design) !== row.sha256) throw new Refusal("The design changed while it was being opened. Choose it again in the list.");
   return design;
 }
 
 export async function openLibraryDesign(row: Listed, dir = dataDir()) {
-  if (row.cannotOpen) throw new Refusal(row.cannotOpen);
+  checkAvailable(row);
   const { here, files } = await currentFiles(row, dir);
+  if (row.sha256 !== here.sha256) throw new Refusal("That copy has changed. Choose it again in the list.");
   const design = await readLocal(here);
-  return { row: here, design, seen: files.map(d => d.sha256) };
+  const seen = files.filter(d => samePiece(d, design)).map(d => d.sha256);
+  return { row: here, design, seen };
+}
+
+function samePiece(d: Pick<Design, "customer" | "job" | "item">, old: Design) {
+  return d.customer.toLowerCase() === old.customer.toLowerCase() && d.job.toLowerCase() === old.job.toLowerCase() && d.item === old.item;
+}
+
+const mark = (hash: string) => hash.slice(0, 16); // CAD: same readable mark length as a job record
+type Opened = Awaited<ReturnType<typeof openLibraryDesign>>;
+interface Copy { file: string; design: Design; by: string; at: string }
+
+/** The original is never touched. Save each edit separately, including when both computers picked the same version offline. */
+export async function saveLibraryDesign(opened: Opened, edited: Design, who: Who, dir = dataDir()) {
+  const { nextVersion } = await import("@gerarden-cad/cli");
+  const old = checkKept(opened.design), draft = checkKept(edited), job = jobName(old);
+  if (!samePiece(draft, old) || draft.version !== old.version) throw new Refusal("Change the design you opened. The new version is named when it is saved.");
+  if (hashOf(old) === hashOf(draft)) throw new Refusal("Nothing changed. No new version was saved.");
+  buildDesign(draft);
+  const { here, files } = await currentFiles(opened.row, dir);
+  if (!samePiece(here, old)) throw new Refusal("Another design has taken this file's place. Choose the design again in the list.");
+  const siblings = files.filter(d => samePiece(d, old) && d.sha256);
+  const arrived = siblings.filter(d => !opened.seen.includes(d.sha256));
+  const incoming = await Promise.all(arrived.map(readLocal));
+  const place = path.dirname(path.join(here.folder, here.file));
+  return oneAtATime(job, mine => {
+    const past = versions(job, old.item, dir);
+    const choices: Copy[] = incoming.map((design, i) => {
+      const row = arrived[i]!, saved = past.find(e => (e.data as { sha256?: string })?.sha256 === row.sha256);
+      // A library save carries who and when across computers even with the job record on the other PC.
+      const source = row.name.includes(mark(row.sha256!)) ? design.source : undefined;
+      return { file: row.file, design, by: saved?.by ?? source?.savedBy ?? "Unknown writer", at: saved?.at ?? source?.savedAt ?? row.changed };
+    });
+    const taken = new Set([...siblings, ...past].map(d => d.version));
+    let version = nextVersion(old.version);
+    while (taken.has(version)) {
+      const next = nextVersion(version);
+      if (next === version) throw new Refusal("The version number is too large to count up. Nothing was written.");
+      version = next;
+    }
+    const at = new Date().toISOString(), by = who.by.trim();
+    const design = checkKept({ ...draft, version, source: { ...draft.source, savedBy: by, savedAt: at } });
+    const name = safeName(`${old.item} ${version}`) + " " + mark(hashOf(design)) + ".json";
+    const full = path.join(place, name);
+    const source = { by, why: `The version before ${version}, recorded when it was changed` };
+    const check = preflightVersionRecords(old, design, who, source, dir);
+    writeWhole(full, JSON.stringify(design, null, 2) + "\n", mine);
+    const saved = { file: path.posix.join(path.posix.dirname(here.file), name), design, by, at };
+    choices.push(saved);
+    let backup;
+    try {
+      backup = recording(() => {
+        if (!past.some(e => e.version === old.version)) recordDesign(old, source, dir);
+        recordDesign(design, who, dir, old);
+        record(check, dir);
+      }).backup;
+    } catch (e) {
+      throw new Error(`Saved ${name}, but the job record could not be completed. ${(e as Error).message}`, { cause: e });
+    }
+    const words = choices.map(c => `${c.by} saved ${c.design.item} ${c.design.version} at ${c.at}.`);
+    if (choices.length > 1) words.push("Another copy arrived while you worked. All copies are kept. Choose which one to continue.");
+    if (!backup.ok) words.push(backup.message);
+    return { saved, choices, message: words.join(" "), backup };
+  }, dir);
 }
 
 // ---- kept up to date

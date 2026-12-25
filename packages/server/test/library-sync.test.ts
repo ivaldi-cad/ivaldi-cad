@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { SCHEMA, type Design } from "@gerarden-cad/core";
 import * as library from "../src/library.ts";
-import { hashOf } from "../src/journal.ts";
+import { hashOf, history, journalFile, record, recording, verify } from "../src/journal.ts";
 
 const shelf: Design = { schema: SCHEMA, customer: "QA", job: "Room", item: "Shelf", version: "v1", qty: 1,
   template: "table.leg@1", params: { kind: "coffee", L: 48 }, overrides: [] };
@@ -37,7 +37,7 @@ test("E38: a short, empty or still changing file waits for the rest and becomes 
     assert.equal(row.syncing, true, row.name);
     assert.match(row.cannotOpen!, /still coming/i);
     assert.equal(row.sha256, undefined);
-    await assert.rejects(library.openLibraryDesign(row, dir), /still coming/i);
+    await assert.rejects(library.openLibraryDesign(row, dir), (e: Error) => /still coming/i.test(e.message) && !/damaged/i.test(e.message));
   }
   put("Empty.json");
   put("Short.json");
@@ -85,6 +85,10 @@ test("E23: three sync names are copies beside their design, including in a searc
     assert.deepEqual(group.copies?.map(d => d.file), names);
     assert.equal(new Set(group.copies?.map(d => d.sha256)).size, 3);
   }
+  const nested = put("Table (1) (1).json", { ...shelf, qty: 8 });
+  const again = (await library.scan({ dir })).designs.find(d => d.file === "Table.json")!;
+  assert.equal(again.copies?.length, 4, "the second sync did not hide a copy of a copy");
+  fs.unlinkSync(nested);
   fs.unlinkSync(first);
   const left = (await library.scan({ dir })).designs;
   assert.deepEqual(left.flatMap(d => [d.file, ...d.copies?.map(c => c.file) ?? []]).sort(), [...names, "Table-OTHER.json"].sort());
@@ -122,4 +126,92 @@ test("E18: a missing folder retains the last list across scans and a slow folder
     assert.equal(now.folders[1]?.lastKnown?.[0]?.file, "Earlier.json");
   } finally { clearTimeout(timer); watch?.close(); paused.mock.restore(); }
   assert.ok((await library.scan({ dir })).folders[1]?.there);
+});
+
+test("E22, E30: two computers save from v1, both designs are kept and the person can choose either", async t => {
+  const a = shop(t), b = shop(t);
+  const [one, two] = await Promise.all([a, b].map(async pc => {
+    pc.put("Start.json");
+    return library.openLibraryDesign((await library.scan({ dir: pc.dir })).designs[0]!, pc.dir);
+  }));
+  const saved = await library.saveLibraryDesign(one!, { ...shelf, params: { ...shelf.params, L: 50 } }, { by: "Red", why: "Longer" }, a.dir);
+  assert.equal(saved.choices.length, 1);
+  const incoming = b.put(saved.saved.file, saved.saved.design), before = fs.readFileSync(incoming);
+  const both = await library.saveLibraryDesign(two!, { ...shelf, params: { ...shelf.params, L: 52 } }, { by: "Blue", why: "Wider" }, b.dir);
+  assert.equal(both.choices.length, 2);
+  assert.deepEqual(both.choices.map(c => c.design.params.L).sort(), [50, 52]);
+  assert.match(both.message, /choose/i);
+  for (const [by, version] of [["Red", "v2"], ["Blue", "v3"]] as const) {
+    const chosen = both.choices.find(c => c.by === by)!;
+    assert.equal(chosen.design.version, version);
+    assert.equal(chosen.at, new Date(chosen.at).toISOString());
+    for (const word of [by, version, chosen.at]) assert.ok(both.message.includes(word), both.message);
+    const row = (await library.scan({ dir: b.dir })).designs.find(d => d.file === chosen.file)!;
+    assert.deepEqual((await library.openLibraryDesign(row, b.dir)).design, chosen.design);
+  }
+  assert.deepEqual(fs.readFileSync(incoming), before);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(b.folder, "Start.json"), "utf8")), shelf);
+  assert.ok(verify("QA Room", b.dir).ok);
+});
+
+test("E22: simultaneous disconnected saves have separate files even if sync keeps only one file per name", async t => {
+  const a = shop(t), b = shop(t);
+  const edits = await Promise.all([a, b].map(async (pc, i) => {
+    pc.put("Start.json");
+    const opened = await library.openLibraryDesign((await library.scan({ dir: pc.dir })).designs[0]!, pc.dir);
+    return (await library.saveLibraryDesign(opened, { ...shelf, qty: i + 2 }, { by: "Writer " + i, why: "More" }, pc.dir)).saved;
+  }));
+  assert.notEqual(edits[0]!.file.toLowerCase(), edits[1]!.file.toLowerCase());
+  b.put(edits[0]!.file, edits[0]!.design);
+  const list = (await library.scan({ dir: b.dir })).designs;
+  assert.equal(list.length, 2);
+  const pair = list.find(d => d.version === "v2")!;
+  assert.equal(pair.copies?.length, 1);
+  assert.deepEqual([pair.sha256, pair.copies![0]!.sha256].sort(), edits.map(e => hashOf(e.design)).sort());
+});
+
+test("E18, E22: simultaneous journal appends survive a sync conflict copy and the next automatic backup", t => {
+  const a = shop(t), b = shop(t);
+  const backup = path.join(a.root, "backup"), job = "QA Room";
+  const line = (by: string) => ({ job, kind: "correction" as const, item: "Shelf", version: "v1", by, why: "Test", data: {} });
+  record(line("Start"), a.dir, false);
+  fs.cpSync(path.join(a.dir, "journal"), path.join(b.dir, "journal"), { recursive: true });
+  record(line("Red"), a.dir, false);
+  record(line("Blue"), b.dir, false);
+  const at = path.join(a.dir, "journal"), incoming = path.join(at, "QA Room (1).jsonl");
+  fs.copyFileSync(journalFile(job, b.dir), incoming, fs.constants.COPYFILE_EXCL);
+  assert.deepEqual(history(job, a.dir).map(e => e.by).sort(), ["Blue", "Red", "Start"]);
+  const next = recording(() => record(line("Later"), a.dir, backup));
+  assert.ok(next.backup.ok, next.backup.message);
+  const restored = path.join(a.root, "restored");
+  fs.cpSync(backup, path.join(restored, "journal"), { recursive: true });
+  assert.deepEqual(history(job, restored).map(e => e.by).sort(), ["Blue", "Later", "Red", "Start"]);
+  assert.ok(verify(job, restored).ok);
+});
+
+test("E22: a changed source at the same path is offered by author and a late arrival is never overwritten", async t => {
+  const { dir, put } = shop(t);
+  put("Same.json");
+  const row = (await library.scan({ dir })).designs[0]!;
+  const opened = await library.openLibraryDesign(row, dir);
+  const changed = { ...shelf, version: "v2", qty: 8 };
+  put("Same.json", changed);
+  const { recordDesign } = await import("../src/journal.ts");
+  recordDesign(changed, { by: "Green", why: "More" }, dir);
+  await assert.rejects(library.openLibraryDesign(row, dir), /changed/i);
+  const who = { by: "Blue", why: "Another" };
+  const answer = await library.saveLibraryDesign(opened, { ...shelf, qty: 3 }, who, dir);
+  assert.equal(answer.choices.find(c => c.by === "Green")?.design.qty, 8);
+  const target = (await library.scan({ dir })).designs.find(d => d.file === answer.saved.file)!;
+  const again = await library.openLibraryDesign(target, dir);
+  let claimed = "";
+  const link = fs.linkSync;
+  t.mock.method(fs, "linkSync", (from: string, to: string) => {
+    claimed = to;
+    fs.writeFileSync(to, "Another save", { flag: "wx" });
+    link(from, to);
+  });
+  await assert.rejects(library.saveLibraryDesign(again, { ...again.design, qty: 4 }, who, dir), /another file|already exists/i);
+  assert.equal(fs.readFileSync(claimed, "utf8"), "Another save");
+  assert.equal(history("QA Room", dir).some(e => e.version === "v4"), false);
 });
