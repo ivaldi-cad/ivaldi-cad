@@ -454,7 +454,7 @@ for (const colorScheme of LOOKS) test(`Extrude, Fillet, Chamfer, Shell and Combi
     await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" });
     await step(p, "Block").click(); await p.locator(".pickbar .main", { hasText: String(high) }).waitFor(); await whole(p, "picked");
     await step(p, "Block").dblclick(); await size(p, "Thick").waitFor(); await ready(p);
-    assert.equal(await size(p, "Thick").inputValue(), String(high)); await says(p, new RegExp(`${high} thick`)); await whole(p, `extrude ${deep}`);
+    assert.equal(await size(p, "Thick").inputValue(), deep); await says(p, new RegExp(`${high} thick`)); await whole(p, `extrude ${deep}`);
     await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" });
     assert.ok(!await unsaved(p), "looked at only");
     await use(p, "shell"); await press(p, "Let it go");

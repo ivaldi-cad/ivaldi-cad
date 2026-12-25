@@ -135,19 +135,104 @@ test("material of a solid by the screen's list: changed, and brass is said to be
   await no(dir, ["extrude", file, "change", "Block", "material=cheese"], /"Block": material= is "steel", .* or "brass", not "cheese"/);
 }));
 
-test("how far an extrude is pushed takes a named size and follows it; the other boxes say that a name does not work yet", () => inTemp(async (dir) => {
-  const { file } = await build(await blank(), [["size", "add", "thick", "value=1"], OUTLINE]);
-  const made = await ok(["extrude", file, "add", "Block", "sketch=Outline", "distance=thick*2"]);
-  one(made.solids, "Block", 48);
-  await no(dir, ["fillet", made.file, "add", "Round", "into=Block", "edges=Z", "r=thick"], /"Round".*r=.*named size.*does not work here yet/);
-  assert.match((await ok(["size", made.file, "change", "thick", "value=2"])).text, /parts/);
+// Step 2.8h. Each box on a part of its own, sized by the one name: the step the screen keeps, the volume worked out by hand, a
+// size it cannot be, and why.
+for (const [tool, box, typed, step, volume, wrong, why] of [
+  ["extrude", "distance", [OUTLINE], { kind: "extrude", sketch: "Outline", way: "toward" }, (s: number) => 24 * s, 2000, /pushed more than 1000 in/],
+  ["revolve", "angle", [HALF], { kind: "revolve", sketch: "Half", axis: "y" }, (s: number) => Math.PI * (9 - 1) * 3 * s / 360, 720, /at most 360/],
+  ["hole", "depth", [OUTLINE, BLOCK, BOLT], { kind: "hole", sketch: "Bolt", into: "Block" }, (s: number) => 24 - Math.PI / 4 * s, 0, /more than 0 and at most 1000 in/],
+  ["fillet", "r", [OUTLINE, BLOCK], { kind: "fillet", into: "Block", edges: { straightAxis: "Z" } }, (s: number) => 24 - (4 - Math.PI) * s ** 2, 2, /smaller than half the shortest/],
+  ["chamfer", "d", [OUTLINE, BLOCK], { kind: "chamfer", into: "Block", edges: { straightAxis: "Z" } }, (s: number) => 24 - 2 * s ** 2, -1, /more than 0 and at most 1000 in/],
+  ["shell", "thickness", [OUTLINE, BLOCK], { kind: "shell", into: "Block", open: { axis: "Z", side: "max" } }, (s: number) => 24 - (6 - 2 * s) * (4 - 2 * s) * (1 - s), 1, /thickness must/],
+] as [string, string, string[][], Record<string, unknown>, (s: number) => number, number, RegExp][]) {
+  const by = tool === "revolve" ? 360 : 2; // a share of a full turn
+  test(`${tool} ${box}= takes a named size, follows it, holds on to it, and is refused by its own name when the size makes it impossible`, () => inTemp(async (dir) => {
+    const { edges, open, kind: _, ...fields } = step, words = Object.entries({ ...fields, ...(edges ? { edges: "Z" } : {}), ...(open ? { open: "top" } : {}) }).map(([k, v]) => `${k}=${v}`);
+    const name = "Sized", made = await build(await blank(), [["size", "add", "s", "value=1/4"], ...typed, [tool, "add", name, ...words, `${box}=s * ${by}`]]);
+    assert.deepEqual(made.design.drawn!.at(-1), { ...step, name, [box]: `s * ${by}` });
+    const solid = (solids: Solid[], s: number) => { assert.equal(solids.length, 1); assert.ok(Math.abs(solids[0]!.volume! - volume(s)) < 1e-6, `${solids[0]!.volume}, not ${volume(s)}`); };
+    solid(made.solids, 0.25 * by);
+    const file = (await ok(["size", made.file, "change", "s", "value=3/8"])).file;
+    solid((await ok([tool, file, "change", name, `${box}=s*${by}`, "--version", "v50"])).solids, 0.375 * by); // the size command gives the weight alone
+    await no(dir, ["size", file, "remove", "s"], new RegExp(`s is used by ${name} ${box}; change those first`));
+    await no(dir, ["size", file, "change", "s", `value=${wrong / by}`], new RegExp(`"${name}"[^]*${why.source}`));
+    await no(dir, [tool, file, "change", name, `${box}=nothing`], new RegExp(`${name} ${box}: "nothing" is not a named size`));
+    const renamed = await ok(["size", file, "change", "s", "name=wide"]);
+    assert.equal((renamed.design.drawn!.at(-1) as unknown as Record<string, unknown>)[box], `wide * ${by}`);
+  }));
+}
+
+test("every size of a step that is left empty says so, how a size is typed and its range", () => inTemp(async (dir) => {
+  const { file } = await build(await blank(), [OUTLINE, BLOCK, BOLT]), bolt = ["hole", file, "add", "New", "sketch=Bolt", "into=Block"], edge = ["add", "New", "into=Block", "edges=Z"];
+  for (const [argv, box] of [
+    [["extrude", file, "add", "New", "sketch=Outline", "distance="], "distance="], [[...bolt, "depth="], "depth= \\(or through\\)"], [[...bolt, "counterbore=,1/4"], "counterbore= across"],
+    [[...bolt, "counterbore=1,"], "counterbore= deep"], [[...bolt, "countersink="], "countersink= across"], [["fillet", file, ...edge, "r="], "r="], [["chamfer", file, ...edge, "d="], "d="],
+    [["shell", file, "add", "New", "into=Block", "open=top", "thickness="], "thickness="],
+  ] as const) await no(dir, [...argv], new RegExp(`${box} is empty\\. Type a size in inches, such as 12, 12-1/2 or 12\\.5, or the name of a named size\\. ${box} is more than 0 and at most 1000 inches\\.`));
 }));
+
+test("a size cannot be renamed to the word for a hole that goes all the way: a depth of that name would turn into it", () => inTemp(async (dir) => {
+  const { file } = await build(await blank(), [["size", "add", "deep", "value=1/2"], OUTLINE, BLOCK, BOLT, [...DRILL, "depth=deep"]]);
+  await no(dir, ["size", file, "change", "deep", "name=through"], /"through" is the word for a hole that goes all the way/);
+}));
+
+test("a hole takes a counterbore or a countersink, follows a named size with it, changes to the other and loses it: volume and weight by hand, and what cannot be is refused by name", () => inTemp(async (dir) => {
+  const HALF = ["sketch", "add", "Bolt", "plane=top", "at=0,0,1", "--circle", "3,2,1/2"], { file } = await build(await blank(), [["size", "add", "head", "value=1"], OUTLINE, BLOCK, HALF]);
+  const top = (d: Design) => { const { counterbore, countersink } = d.drawn!.at(-1) as unknown as Record<string, unknown>; return { ...(counterbore ? { counterbore } : {}), ...(countersink ? { countersink } : {}) }; };
+  /** The block, its hole and what the wider top takes beside it: a ring 1/4 deep, or a cone that ends as wide as the hole. */
+  const rest = 24 - Math.PI / 16, ring = Math.PI / 4 * (1 - 0.25) / 4, cone = (D: number, angle: number) => { const h = (D - 0.5) / 2 / Math.tan(angle * Math.PI / 360); return Math.PI * h / 12 * (D * D + D / 2 + 0.25) - Math.PI / 16 * h; };
+  const exact = (solids: Solid[], volume: number) => { one(solids, "Block", volume); assert.ok(Math.abs(solids[0]!.volume! - volume) < 1e-6, `${solids[0]!.volume}, by hand ${volume}`); };
+  const bored = await ok(["hole", file, "add", "Bolt hole", "sketch=Bolt", "into=Block", "counterbore=1,1/4", "--version", "v20"]);
+  assert.deepEqual(top(bored.design), { counterbore: { d: 1, depth: 0.25 } });
+  exact(bored.solids, rest - ring);
+  const sunk = await ok(["hole", file, "add", "Bolt hole", "sketch=Bolt", "into=Block", "countersink=1", "--version", "v30"]);
+  assert.deepEqual(top(sunk.design), { countersink: { d: 1, angle: 82 } }, "82 degrees is written down when it is not typed");
+  exact(sunk.solids, rest - cone(1, 82));
+  const other = await ok(["hole", bored.file, "change", "Bolt hole", "counterbore=none", "countersink=head,90"]);
+  assert.deepEqual(top(other.design), { countersink: { d: "head", angle: 90 } });
+  exact(other.solids, rest - cone(1, 90));
+  const { file: wider } = await ok(["size", other.file, "change", "head", "value=5/4"]);
+  await no(dir, ["size", wider, "remove", "head"], /head is used by Bolt hole countersink d/);
+  await no(dir, ["size", wider, "change", "head", "value=1/4"], /"Bolt hole"[^]*Make the countersink wider than the hole/);
+  exact((await ok(["hole", wider, "change", "Bolt hole", "countersink=head"])).solids, rest - cone(1.25, 82));
+  const plain = await ok(["hole", wider, "change", "Bolt hole", "countersink=none", "--version", "v40"]);
+  assert.deepEqual(plain.design.drawn!.at(-1), { kind: "hole", name: "Bolt hole", depth: "through", sketch: "Bolt", into: "Block" }, "the plain hole as it always was");
+  exact(plain.solids, rest);
+  for (const [typed, words] of [
+    ["counterbore=3/8,1/4", /"Bolt hole".*the counterbore is 0\.375 across and the hole 0\.5/], ["counterbore=1,1", /"Bolt hole".*as deep as the part or deeper/], ["countersink=4", /"Bolt hole".*as deep as the part or deeper/],
+    ["countersink=1,8.2", /"Bolt hole".*countersink= angle must be at least 60 and at most 120 degrees, not "8\.2"/], ["countersink=1,180", /angle must be at least 60 and at most 120 degrees/], ["countersink=1,head", /"Bolt hole".*angle must be from 60 to 120 degrees/],
+    ["counterbore=1", /counterbore= is how far across and how deep/], ["countersink=1,82,1", /countersink= is how far across, and its angle/],
+  ] as const) await no(dir, ["hole", plain.file, "change", "Bolt hole", typed], words);
+  await no(dir, ["hole", bored.file, "change", "Bolt hole", "countersink=1"], /"Bolt hole".*a counterbore or a countersink, not both/);
+}));
+
+test("a wider top that no longer starts on its face is refused when a size changes, and ivaldi check says so of a file that has one", async () => {
+  const HALF = (...at: string[]) => ["sketch", "add", "Bolt", "plane=top", "at=0,0,1", ...at.flatMap((c) => ["--circle", c])], block = [["size", "add", "thick", "value=1"], OUTLINE, [...BLOCK.slice(0, -1), "distance=thick", "way=toward"]];
+  for (const top of ["counterbore=1,1/4", "countersink=1,90"]) {
+    const add = ["add", "Bolt hole", "sketch=Bolt", "into=Block", top];
+    await inTemp(async (dir) => {
+      const { file, design } = await build(await blank(), [...block, HALF("3,2,1/2"), ["hole", ...add]]);
+      for (const [thick, off] of [[0.875, "0\\.125"], [1.005, "0\\.005"]] as const) {
+        const words = new RegExp(`it is ${off} off it\\. Put "Bolt" on the top of Block, at Z ${thick}\\.`);
+        await no(dir, ["size", file, "change", "thick", `value=${thick}`], words);
+        const old = path.join(dir, "old.json");
+        fs.writeFileSync(old, JSON.stringify({ ...design, item: "old", sizes: [{ name: "thick", value: thick }] }));
+        const said = await run(["check", old]);
+        assert.notEqual(said.exit, 0, said.text);
+        assert.match(said.text, words);
+        fs.rmSync(old);
+      }
+    });
+    for (const [at, words] of [[["3/8,2,1/2"], /circle o1, at 0\.375, 2 in the sketch, does not lie whole/], [["2,2,1/2", "2.75,2,1/2"], /centres are 0\.75 apart/]] as const) await inTemp(async (dir) => {
+      await no(dir, ["hole", (await build(await blank(), [...block, HALF(...at)])).file, ...add], words);
+    });
+  }
+});
 
 test("what cannot be done is refused by the step's name and the place, and nothing is written", () => inTemp(async (dir) => {
   const { file } = await build(await blank(), [OUTLINE, BLOCK, BOLT, DRILL]);
   for (const [argv, words] of [
-    [["hole", "add", "Side", "sketch=Bolt", "into=Block", "bore=2"], /bore= does not work yet: a hole has no counterbore or countersink/],
-    [["hole", "add", "Side", "sketch=Bolt", "into=Block", "sink=2"], /sink= does not work yet/],
+    [["hole", "add", "Side", "sketch=Bolt", "into=Block", "bore=2"], /"Side": a hole takes sketch=, into=, depth=, counterbore=, countersink=, not bore=/],
     [["hole", "add", "Side", "sketch=Bolt", "into=Nothing"], /"Side".*"Nothing"/],
     [["hole", "add", "Side", "into=Block"], /"Side": give sketch=/],
     [["fillet", "add", "Round", "into=Block", "edges=Z", "r=1/4"], /"Round".*box/i], // the hole is in it already
@@ -197,7 +282,7 @@ test("a material is refused where a step has none of its own: intersect, join an
 test("a material is not a setting of a sketch or of a tool that makes no part, with change as with add", () => inTemp(async (dir) => {
   const { file } = await build(await blank(), [OUTLINE, BLOCK, BOLT, DRILL]);
   for (const material of ["aluminum", "cheese"]) {
-    await no(dir, ["hole", file, "change", "Bolt hole", `material=${material}`], /"Bolt hole": a hole takes sketch=, into=, depth=, and name= to rename it, not material=/);
+    await no(dir, ["hole", file, "change", "Bolt hole", `material=${material}`], /"Bolt hole": a hole takes sketch=, into=, depth=, counterbore=, countersink=, and name= to rename it, not material=/);
     await no(dir, ["sketch", file, "change", "Outline", `material=${material}`], /"Outline": a sketch takes .* not material=/);
   }
   let versions = 20;
