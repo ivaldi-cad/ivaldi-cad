@@ -45,6 +45,7 @@
  "packages/app/test/next.never-lost.browser.test.ts": 170,
  "packages/app/test/next.mouse.browser.test.ts": 48,
  "packages/app/test/next.panels.browser.test.ts": 36,
+ "packages/app/test/next.part.browser.test.ts": 72,
  "packages/app/test/next.holes.browser.test.ts": 166,
  "packages/app/test/next.member.browser.test.ts": 175,
  "packages/app/test/next.plate.browser.test.ts": 85,

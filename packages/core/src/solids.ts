@@ -6,10 +6,10 @@
 import type { DrawnBought } from "./bought.ts";
 import { v } from "./constants.ts";
 import type { DrawnStep } from "./drawn.ts";
-import type { Box, Part } from "./part.ts";
+import { WEIGHT_COVERS, type Box, type Part } from "./part.ts";
 import { Refusal } from "./refusal.ts";
 import { activeRules, live } from "./rules/active.ts";
-import { fraction } from "./units.ts";
+import { fractionWithDecimal } from "./units.ts";
 
 /**
  * The solids a drawn list may have, as a build takes it (a step that is off, or rolled back, is off there): each new extrude
@@ -98,7 +98,7 @@ export interface SolidCheck { meets: SolidMeet[];
 
 /** A solid in the parts list. weightLb is null when it is not known, and why says so: a weight is never guessed. */
 export interface SolidPart { id: string; name: string; assembly: string; material: string; volume: number | null; box: Box | null; sizeText: string; weightLb: number | null; why?: string;
-  /** How it is made, or "not known": never a guess (cutlist.ts howMade). */
+  /** How it is made: "laser, 11 ga" where the shop run cuts it (shop solids.ts flatOf), else by its steps (cutlist.ts howMade), or "not known": never a guess. */
   made: string;
   /** A step of it was refused or waits, so it is not what was drawn: named, but not counted, sized or weighed. */
   unbuilt?: true;
@@ -121,7 +121,8 @@ export function boughtWeight(step: Pick<DrawnBought, "weight" | "material">, m?:
 }
 
 export const solidId = (name: string) => `solid:${name}`;
-const sizeOf = (box: Box | null) => (box ? [0, 2, 4].map((i) => fraction(box[i + 1]! - box[i]!)).join(" x ") : ""); // CAD: a box is x0 x1 y0 y1 z0 z1
+/** With the exact decimal beside a size that is no sixteenth, as the exported list has it (shop solids.ts solidSizes). */
+const sizeOf = (box: Box | null) => (box ? [0, 2, 4].map((i) => fractionWithDecimal(box[i + 1]! - box[i]!)).join(" x ") : ""); // CAD: a box is x0 x1 y0 y1 z0 z1
 /** bought: the step of a bought part, whose weight may be typed. */
 export function solidPart(name: string, material: string, m?: SolidMeasure, bought?: DrawnBought): SolidPart {
   if (bought) {
@@ -194,6 +195,13 @@ export function weightText(weightLb: number, solids: readonly SolidPart[] = [], 
   };
   const lb = `${weightLb.toFixed(solids.length ? 2 : 1)} lb`, missing = left("solid", false) + left("bought part", true);
   return !missing ? lb : `${weightLb > 0 ? `${lb} for the parts that are weighed` : "weight not known"}${missing}`;
+}
+/** How a solid is made, for a person to read. */
+export const madeText = (made: string): string => (made === "not known" ? "not decided yet" : made);
+/** What a total covers: "steel and wood only", and the solids by whatever they are made of when there are any, and the bought parts whose file is here. */
+export function weightCovers(solids: readonly SolidPart[] = []): string {
+  const more = [...(solids.some((s) => !s.bought) ? ["solids"] : []), ...(solids.some((s) => s.bought) ? ["parts from a supplier's file"] : [])];
+  return more.length ? `${["steel", "wood", ...more.slice(0, -1)].join(", ")} and ${more.at(-1)} only` : WEIGHT_COVERS;
 }
 /** The same as a line of its own: "Weight: 7.35 lb", or "Weight not known, 1 solid not weighed ...". */
 export const weightLine = (weightLb: number, solids?: readonly SolidPart[]): string => `Weight: ${weightText(weightLb, solids)}`.replace(/^Weight: weight/, "Weight");

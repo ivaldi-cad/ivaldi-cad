@@ -19,6 +19,9 @@ const into = (id: NonNullable<Screen["page"]>) => ({ ...page(id), run: (c: Ctx, 
 } });
 const onStep = (c: Ctx, s: Screen) => (pickedStep(c, s) ? c.saving ? needs.saving : undefined : c.selected ? needs.template : needs.step);
 
+/** The parts list, with the card of the picked part open in it and the keyboard on its line. */
+export const showPart = (c: Ctx, s: Screen) => { c.focusLater(() => document.querySelector<HTMLElement>('[data-pane="panel"] .line.on .show')); if (s.page !== "parts") s.toggle("parts"); };
+
 function historyTool(way: "undo" | "redo") {
   return {
     held: (c: Ctx, s: Screen) => s.doing || s.live.aside ? needs.finish : c.historyHeld(way),
@@ -42,6 +45,7 @@ export const actions: Action[] = [
   { id: "checks", icon: "checks", group: "Shop", ...page("checks") },
   { id: "sizes", icon: "sizes", group: "Shop", ...page("sizes"), run: sizes },
   { id: "parts", icon: "parts", group: "Shop", ...page("parts") },
+  { id: "about", icon: "help", group: "Shop", run: showPart, held: (c) => (c.selected ? undefined : needs.part) },
   { id: "shopfiles", icon: "cutlist", group: "Shop", ...into("shop"), held: (c, s) => saved(c, s, "shop", c.shopWhy) },
   { id: "renders", icon: "appearance", group: "Shop", ...into("pictures"), held: (c, s) => saved(c, s, "pictures", pictureWhy(c.shopWhy)) },
 
