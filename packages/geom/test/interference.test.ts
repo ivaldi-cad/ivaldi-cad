@@ -4,8 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { bedPlatform, buildDesign, type Part } from "@gerarden-cad/core";
-import { analyse, boxPoly, contact, overlap, planesOf, OVERLAP_IN3, PENETRATION_IN, TOUCH_IN, type Piece } from "../src/index.ts";
+import { bedPlatform, buildDesign, worldBox, type Part } from "@gerarden-cad/core";
+import { analyse, boxPoly, clip, contact, forgetPairs, isSolid, overlap, pieces, planesOf, volume, width, OVERLAP_IN3, PENETRATION_IN, TOUCH_IN, type Piece } from "../src/index.ts";
 
 const GOLDENS = path.resolve(import.meta.dirname, "../../../fixtures/beds");
 const picket = (f: string) => () => buildDesign(JSON.parse(fs.readFileSync(path.join(GOLDENS, f), "utf8"))).parts;
@@ -86,4 +86,36 @@ test("not caught: a 0.001 shift that only touches, within the 0.002 touch band, 
   const r = analyse(moved(BEDS[2]![1](), "side-rail.L", [0, 0, 0.001]).parts);
   assert.equal(r.clashes.length, 0);
   assert.equal(r.islands.length, 1);
+});
+
+test("the pieces left out as far apart change nothing (step 2.11): every pair of parts meets as when each of its pieces is cut by every plane", () => {
+  const cut = (a: Piece, b: Piece, by: number) => b.planes.reduce((p, { n, d }) => (p.faces.length ? clip(p, { n, d: d + by }) : p), a.poly);
+  let touchThenBears = 0;
+  // A slat on the flat leg of an angle, its edge against the upright one, which is that angle's first piece: they meet, and only then bear.
+  const onAngle = () => {
+    const bed = BEDS[2]![1](), angle = bed.find((p) => p.shape === "linear" && p.stock === "angle 1x1x1/8"), slat = bed.find((p) => p.role === "slat.1");
+    assert.ok(angle?.shape === "linear" && slat?.shape === "board");
+    return [{ ...angle, length: 6, place: { o: [0, 0, 0], x: [1, 0, 0], y: [0, 0, 1] } }, { ...slat, length: 4, place: { o: [1, -0.125 - (worldBox(slat)[3] - worldBox(slat)[2]), 0.125], x: [1, 0, 0], y: [0, 1, 0] } }] as Part[];
+  };
+  for (const [name, parts] of [...BEDS, ["a slat in an angle", onAngle] as const]) for (const by of [[0, 0, 0], [0.001, 0, 0.0015], [0, 0.0025, 0], [0.3, 0.2, -0.1]] as const) {
+    const ps = moved(parts(), "slat.1", [...by]).parts.filter(isSolid), all = ps.map(pieces), joints: object[] = [], clashes: string[] = [];
+    for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+      let touch = false, bears = false, vol = 0, depth = 0;
+      for (const a of all[i]!) for (const b of all[j]!) {
+        const o = cut(a, b, 0), slab = cut(a, b, TOUCH_IN);
+        if (o.faces.length >= 4 && volume(o) > 0) { vol += volume(o); depth = Math.max(depth, Math.min(...[...a.planes, ...b.planes].map((p) => width(o, p.n)))); }
+        if (slab.faces.length < 4) continue;
+        const level = width(slab, [0, 0, 1]) <= 2 * TOUCH_IN + 1e-9 && width(slab, [1, 0, 0]) > 2 * TOUCH_IN && width(slab, [0, 1, 0]) > 2 * TOUCH_IN;
+        if (level && touch && !bears) touchThenBears++;
+        touch = true; bears ||= level;
+      }
+      if (touch) joints.push({ a: ps[i]!.id, b: ps[j]!.id, bears });
+      if (vol > OVERLAP_IN3 || depth > PENETRATION_IN) clashes.push(`${ps[i]!.id} ${ps[j]!.id} ${vol.toFixed(9)} ${depth.toFixed(9)}`);
+    }
+    forgetPairs();
+    const r = analyse(ps);
+    assert.deepEqual(r.joints, joints, `${name} ${by.join()}`);
+    assert.deepEqual(r.clashes.map((c) => `${c.a} ${c.b} ${c.volume.toFixed(9)} ${c.depth.toFixed(9)}`), clashes, `${name} ${by.join()}`);
+  }
+  assert.ok(touchThenBears, "some parts meet side by side first and bear after");
 });

@@ -14,7 +14,7 @@
 import { cross, toWorld, worldBox, type Box, type ItemBody, type ItemPart, type Part } from "@gerarden-cad/core/part";
 import type { SolidPart } from "@gerarden-cad/core/solids";
 import { stock } from "@gerarden-cad/core/stock";
-import { boxPoly, clipAll, planesOf, volume, width, type Plane } from "./convex.ts";
+import { boxPoly, clipAll, planesOf, volume, width } from "./convex.ts";
 import { isSolid, pieces, type Piece, type Solid } from "./shape.ts";
 
 export const OVERLAP_IN3 = 0.001;
@@ -35,16 +35,24 @@ export function overlap(a: Piece, b: Piece): Overlap {
   return { volume: vol, depth };
 }
 
-const grow = (planes: Plane[], by: number): Plane[] => planes.map((p) => ({ n: p.n, d: p.d + by }));
-
 export type Contact = "none" | "touch" | "bears";
 
 /** How two pieces meet: not at all, touching (within `gap`), or bearing level, one on the other. */
 export function contact(a: Piece, b: Piece, gap = TOUCH_IN): Contact {
-  const slab = clipAll(a.poly, grow(b.planes, gap));
+  const slab = clipAll(a.poly, b.planes, gap);
   if (slab.faces.length < 4) return "none";
   const level = width(slab, [0, 0, 1]) <= 2 * gap + 1e-9 && width(slab, [1, 0, 0]) > 2 * gap && width(slab, [0, 1, 0]) > 2 * gap;
   return level ? "bears" : "touch";
+}
+
+/** Whether contact() could say "bears": not where b's own upright faces leave a strip of a too narrow, as two upright sheets side by side do. */
+function mayBear(a: Piece, b: Piece, gap = TOUCH_IN): boolean {
+  const box = pieceBox(a);
+  return [0, 1].every((i) => {
+    let lo = box[2 * i]!, hi = box[2 * i + 1]!;
+    for (const { n, d } of b.planes) if (Math.abs(n[1 - i]!) < 1e-9 && Math.abs(n[2]) < 1e-9) { if (n[i]! > 0) hi = Math.min(hi, d + gap); else lo = Math.max(lo, -d - gap); } // CAD: square to an axis, bar rounding
+    return hi - lo > 2 * gap - 1e-6; // CAD: a hair to the safe side: a pair in doubt is worked out
+  });
 }
 
 interface Item { part: Solid; box: number[]; pieces: Piece[] }
@@ -160,6 +168,8 @@ function workOut(A: Item, B: Item): PairResult {
     const o = overlap(pa, pb);
     r.volume += o.volume;
     r.depth = Math.max(r.depth, o.depth);
+    // They meet as soon as one pair of pieces does; after that only a pair that may bear can add to it (step 2.11).
+    if (r.touch && (r.bears || !mayBear(pa, pb))) continue;
     const k = contact(pa, pb);
     if (k !== "none") r.touch = true;
     if (k === "bears") r.bears = true;

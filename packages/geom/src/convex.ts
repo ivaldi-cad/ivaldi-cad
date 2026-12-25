@@ -79,9 +79,23 @@ export function clip(poly: Poly, pl: Plane): Poly {
   return { faces };
 }
 
-export function clipAll(poly: Poly, planes: Plane[]): Poly {
+const corners = new WeakMap<Poly, Vec3[]>();
+
+/** The part of a polyhedron inside all of the planes, each moved out by so much. */
+export function clipAll(poly: Poly, planes: Plane[], out = 0): Poly {
+  // What is left only gets smaller, so a plane every corner is outside of leaves nothing and one they are all inside of cuts
+  // nothing, whatever the others cut. Most pairs of a curved table's thousands of prisms end here (step 2.11).
+  let all = corners.get(poly);
+  if (!all) corners.set(poly, all = vertices(poly));
+  const cuts: Plane[] = [];
+  for (const { n, d } of planes) {
+    let least = Infinity, most = -Infinity;
+    for (const q of all) { const by = n[0] * q[0] + n[1] * q[1] + n[2] * q[2] - (d + out); if (by < least) least = by; if (by > most) most = by; }
+    if (least >= 0) return { faces: [] };
+    if (most > 0) cuts.push({ n, d: d + out });
+  }
   let p = poly;
-  for (const pl of planes) { p = clip(p, pl); if (p.faces.length === 0) break; }
+  for (const pl of cuts) { p = clip(p, pl); if (p.faces.length === 0) break; }
   return p;
 }
 
