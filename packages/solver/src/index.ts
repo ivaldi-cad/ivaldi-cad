@@ -4,7 +4,7 @@
 import { init_planegcs_module, GcsWrapper, SolveStatus, type SketchPrimitive } from "@salusoft89/planegcs";
 import { checkSketch, isFromSketch, LOCK_KINDS, lockWords, Refusal, sketchesOf, type DrawnSketch, type DrawnStep, type LockKind, type SketchLock } from "@gerarden-cad/core";
 import { isObject } from "@gerarden-cad/core/drawn-common";
-import { whatMoves } from "./loose.ts";
+import { pieces, whatMoves } from "./loose.ts";
 
 export interface SolveOptions {
   /** A point being dragged and where the pointer has it: pulled there as far as the locks allow. */
@@ -139,6 +139,31 @@ const lockOf = (cid: string): string => cid.split(":")[0]!;
 const uniq = (xs: string[]): string[] => [...new Set(xs)];
 
 interface Run { status: "solved" | "fight" | "failed"; wrapper: GcsWrapper; fights: string[]; redundant: string[] }
+/** The pieces that stood right in this solve and in the one before it: in a drag nearly every piece is asked what it was asked a frame ago. */
+let right = new Set<string>(), before = right;
+/** A lock with a plain slope beside every piece: the engine calls a lock empty by the steepest one it is given, and alone a flat one is the steepest. */
+const YARDSTICK: Prim[] = [{ id: "yard", type: "point", x: 0, y: 0, fixed: false }, { id: "yard:1", type: "coordinate_x", p_id: "yard", x: 0 }];
+/**
+ * Does every piece hold its locks where it stands, with none to spare? Then so does the sketch, and nothing moves: the engine checks all it is given
+ * against all of it, so 200 locks at once take it far longer than one by one. It can say no more than that: which corner gives way, and which lock
+ * is one too many, it picks by all it is given.
+ */
+async function standsRight(parts: DrawnSketch[]): Promise<boolean> {
+  [before, right] = [right, new Set()];
+  for (const part of parts) {
+    const prims = [...primitivesOf(part), ...YARDSTICK], question = JSON.stringify(prims);
+    if (!before.has(question)) {
+      const { status, wrapper } = await run(prims);
+      try {
+        if (status !== "solved" || wrapper.has_gcs_redundant_constraints() || wrapper.has_gcs_partially_redundant_constraints()) return false;
+        const now = applied(part, wrapper);
+        if (JSON.stringify([now.points, now.items]) !== JSON.stringify([part.points, part.items])) return false;
+      } finally { wrapper.destroy_gcs_module(); }
+    }
+    right.add(question);
+  }
+  return true;
+}
 
 /** planegcs writes progress lines to the console from inside the WASM; they are not ours, so the solver call is made with the console quiet. */
 function quietly<T>(f: () => T): T {
@@ -223,17 +248,24 @@ function fightWords(s: DrawnSketch, ids: string[]): string {
 /** Solves a sketch: holds every lock, moving the points as little as it can; says what is loose, and which locks fight. */
 export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): Promise<SolveResult> {
   const s = JSON.parse(JSON.stringify(given)) as DrawnSketch;
-  const base = primitivesOf(s);
+  let base = primitivesOf(s);
   const unmoved = (status: "fight" | "failed", message: string, fights: string[] = []): SolveResult => ({ sketch: given, status, dof: null, loose: [], fights, redundant: [], message });
 
   // Without a drag: one solve says whether the locks can hold at all.
-  const first = await run(base);
-  let out: DrawnSketch, { redundant } = first, still: ReturnType<typeof whatMoves> | undefined;
-  try {
-    if (first.status === "fight") return unmoved("fight", fightWords(s, first.fights), first.fights);
-    if (first.status === "failed") return unmoved("failed", "The solver found no shape that holds every lock. Take the last lock off.");
-    out = applied(s, first.wrapper);
-  } finally { first.wrapper.destroy_gcs_module(); }
+  let out = JSON.parse(JSON.stringify(s)) as DrawnSketch, redundant: string[] = [], still: ReturnType<typeof whatMoves> | undefined;
+  const { parts, mine } = opts.drag ? pieces(s, opts.drag.point) : { parts: [], mine: undefined };
+  if (mine && parts.length > 1 && await standsRight(parts)) {
+    // The pull needs only the locks tied to the point. It still needs every point: which one gives way hangs on how many there are.
+    base = base.filter((p) => ["point", "line", "circle", "arc"].includes(p.type) || lockOf(p.id) in mine.locks! || lockOf(p.id) in mine.items);
+  } else {
+    const first = await run(base);
+    try {
+      if (first.status === "fight") return unmoved("fight", fightWords(s, first.fights), first.fights);
+      if (first.status === "failed") return unmoved("failed", "The solver found no shape that holds every lock. Take the last lock off.");
+      out = applied(s, first.wrapper);
+      redundant = first.redundant;
+    } finally { first.wrapper.destroy_gcs_module(); }
+  }
 
   if (opts.drag) {
     const { point, to } = opts.drag;
