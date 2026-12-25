@@ -4,7 +4,8 @@
 param(
     [string]$Installer = "out/desktop/ivaldi-cad-windows-x64-setup.exe",
     [string]$ExpectedSid,
-    [string]$Blocked
+    [string]$Blocked,
+    [string]$Culture
 )
 
 $ErrorActionPreference = "Stop"
@@ -21,11 +22,14 @@ if ($ExpectedSid) {
     $registered = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\IvaldiCAD-Internal_is1"
     foreach ($path in $app,$data,$shortcut,$registered) { Assert-True (-not (Test-Path -LiteralPath $path)) "The new profile already has $path" }
 
-    function Invoke-App([string]$Phase) {
+    # Dates and numbers as in another country, with a comma for the decimal sign (E45).
+    Set-Culture $Culture
+
+    function Invoke-App([string]$Phase, [string]$Node = (Join-Path (Get-Version $app) "runtime\node.exe")) {
         # The shortcut's own target. Asking the shell for it proves the Start menu entry points at the installed app.
         $launcher = Join-Path $app "packages\desktop\Ivaldi CAD.cmd"
         Assert-True ((New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath -eq $launcher) "The Start menu entry points elsewhere"
-        & (Join-Path (Get-Version $app) "runtime\node.exe") (Join-Path $PSScriptRoot "smoke-installer.mjs") $launcher $Phase $Blocked
+        & $Node (Join-Path $PSScriptRoot "smoke-installer.mjs") $launcher $Phase $Blocked $Culture 2
         Assert-True ($LASTEXITCODE -eq 0) "The installed app failed its '$Phase' check"
     }
 
@@ -34,6 +38,14 @@ if ($ExpectedSid) {
         Assert-True (Test-Path -LiteralPath (Join-Path (Get-Version $app) $notice)) "The installed app has no $notice"
     }
     "Installed in $(Get-Version $app)"
+    # The first start on this profile, on a computer of two processors (E45). A copy of Node does the timing: the installed
+    # one has then never run, and starts as cold as everything else.
+    $copy = Join-Path $PSScriptRoot "node.exe"
+    Copy-Item -LiteralPath (Join-Path (Get-Version $app) "runtime\node.exe") -Destination $copy
+    $me = [Diagnostics.Process]::GetCurrentProcess()
+    $every = $me.ProcessorAffinity
+    $me.ProcessorAffinity = 3
+    try { Invoke-App "open" $copy } finally { $me.ProcessorAffinity = $every }
     Invoke-App "save"
     $before = Get-Saved $data
     Assert-True ($before -match "Sample bed v1\.json") "No saved design in $data"
@@ -61,8 +73,8 @@ Assert-True ($hash -ceq ((Get-Content -LiteralPath "$source.sha256") -split " ")
 "Commit $(git rev-parse HEAD), installer SHA-256 $hash, $((Get-Item -LiteralPath $source).Length) bytes"
 
 $Blocked = Get-BlockedAddress
-$files = $source, (Join-Path $PSScriptRoot "smoke-installer.mjs")
+$files = $source, (Join-Path $PSScriptRoot "smoke-installer.mjs"), (Join-Path $PSScriptRoot "smoke-watch.ps1")
 $tag = [guid]::NewGuid().ToString("N").Substring(0, 5)
-Test-NewUser "Ivaldi_$tag" $PSCommandPath $files $Blocked
+Test-NewUser "Ivaldi_$tag" $PSCommandPath $files $Blocked -More "-Culture de-DE"
 # Written as character codes: Windows PowerShell reads this file without its accents otherwise. "Zoe Muller", accented.
-Test-NewUser "Zo$([char]0xEB) M$([char]0xFC)ller $tag" $PSCommandPath $files $Blocked
+Test-NewUser "Zo$([char]0xEB) M$([char]0xFC)ller $tag" $PSCommandPath $files $Blocked -More "-Culture ja-JP"

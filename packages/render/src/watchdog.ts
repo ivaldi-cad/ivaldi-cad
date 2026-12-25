@@ -41,7 +41,8 @@ if (import.meta.filename === path.resolve(process.argv[1] ?? "")) {
   };
   child.on("error", (e) => { console.log(`IVALDI WATCHDOG CANNOT START ${e.message}`); process.exit(5); });
   child.on("exit", (code, signal) => { if (!ending) process.exit(code ?? (signal ? 1 : 0)); });
-  setTimeout(() => end(`TIME UP ${secondsArg}`, 4), seconds * 1000).unref();
+  // After one more look at what has happened: a program that ended while this one stood still is not out of time.
+  setTimeout(() => setImmediate(() => end(`TIME UP ${secondsArg}`, 4)), seconds * 1000).unref();
   // The caller's pipe: its end means the caller has gone or has given up.
   process.stdin.on("end", () => end("STOPPED the caller has gone", 3));
   process.stdin.on("close", () => end("STOPPED the caller has gone", 3));
