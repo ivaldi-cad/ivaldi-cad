@@ -65,6 +65,21 @@ function waits({ c, owed }: Live, name: string): DrawnSketch[] {
   for (let k = sketchOf(c, name), o; k && k !== line[0] && (o = owed.get(k)) && !o.done; k = o.was) line.unshift(k);
   return line;
 }
+/** The sketch a change was made on, as the solver left it. */
+const base = ({ owed }: Live, { was }: { was: DrawnSketch }) => owed.get(was)?.done ?? was;
+/**
+ * The change to ask about next, and the sketch it is asked on: the oldest one that has no answer yet, or the newest. A size typed
+ * again in the same box since is passed over: nobody asks about it until Undo comes back to it, so it holds nothing up.
+ */
+function due(live: Live, name: string) {
+  const line = waits(live, name), all = line.map((k) => live.owed.get(k)!);
+  let on = all[0] && base(live, all[0]);
+  for (const [i, o] of all.entries()) {
+    if (o.typed && all.some((x, j) => j > i && x.typed === o.typed)) continue;
+    if (i === all.length - 1 || o.part?.on !== on) return { k: line[i]!, on: on!, i, all };
+    on = o.part!.made;
+  }
+}
 /**
  * A sketch changed by hand or by a typed size. It shows at once and waits for the solver (settle). What was said of that size
  * goes now, not when the answer comes: that may be after a refusal nobody has read yet (step S12).
@@ -82,47 +97,61 @@ export function change(c: Ctx, s: Screen, was: DrawnSketch, how: How): DrawnSket
 /**
  * Asks the solver for every sketch that waits, the oldest change of each first, each time the design, the tool in hand or a save
  * has changed (frame.tsx). A question about anything else by now is dropped: it was undone, its sketch is gone, or another design
- * or version is open (E48). A save under way has its own answer from the server.
+ * or version is open (E48). When its size was only typed again, the request is left to end by itself. shortcut: that keeps one of the
+ * browser's six lines to the server until then, drop it too when the solver gets slow. A save under way has its own answer. shown: false on the old screen, which asks about the sketch that is open there by itself.
  */
-export function settle(s: Screen): void {
+export function settle(s: Screen, shown = true): void {
   const { live } = s, { c, doing, owed, out } = live;
   live.s = s;
   if (c.saving) return;
-  for (const [name, { k, stop }] of out) if (waits(live, name)[0] !== k) { out.delete(name); stop.abort(); }
+  for (const [name, { k, on, stop }] of out) {
+    const now = due(live, name);
+    if (now?.k === k && now.on === on) continue;
+    out.delete(name);
+    if (!waits(live, name).includes(k)) stop.abort();
+  }
   for (const k of c.sketches) {
     const { name } = k;
     // Just opened, or another one now, by "Undo changes": what is loose in it has not been asked yet.
-    if (doing?.kind === "sketch" && doing.name === name && s.good.current !== k && !waits(live, name).length) owed.set(k, { of: name, what: name, needs: [], make: () => k, was: k, group: {} });
-    const [first] = waits(live, name), stop = new AbortController();
-    if (first && !out.has(name)) out.set(name, { k: first, stop, done: answer(live, first, stop) });
+    if (shown && doing?.kind === "sketch" && doing.name === name && s.good.current !== k && !waits(live, name).length) owed.set(k, { of: name, what: name, needs: [], make: () => k, was: k, group: {} });
+    const now = due(live, name), stop = new AbortController();
+    if (now && !out.has(name)) { out.set(name, { ...now, stop }); void answer(live, now, stop); }
   }
 }
 /**
- * The solver moves what has to move, and what was changed since is done again on top: a size that fights the others falls out
- * alone, and each good one is one Undo. Then the next one is asked.
+ * The solver moves what has to move. An answer about a change with newer ones on top is only kept, for the question about the next
+ * (part): the history stays as it was typed, one Undo for each, and the newest change alone takes its answer over. A size that
+ * fights the others falls out alone, with those it took the place of, and what was changed since is done again without it.
  */
-async function answer(live: Live, k: DrawnSketch, stop: AbortController): Promise<void> {
-  const { name } = k, { owed, out } = live, a = await solve(k, undefined, stop);
+async function answer(live: Live, { k, on, i }: NonNullable<ReturnType<typeof due>>, stop: AbortController): Promise<void> {
+  const { name } = k, { owed, out } = live, o = owed.get(k)!;
+  let asked = k;
+  if (i) try { asked = o.make(on); } catch (e) { if (!(e instanceof Refusal)) throw e; } // as it stands, then
+  const a = await solve(asked, undefined, stop);
   if (out.get(name)?.stop !== stop) return; // dropped
   out.delete(name);
-  const [first, ...later] = waits(live, name), { c } = live, s = live.s!, o = owed.get(k)!;
-  if (first === k && !c.saving) {
-    const fits = typeof a !== "string" && a.status === "solved" ? a : null;
-    let at = o.done = !fits ? owed.get(o.was)?.done ?? o.was : same(fits.sketch, k) ? k : fits.sketch;
-    if (at !== k) {
-      const again = later.map((x) => owed.get(x)!);
-      for (const n of again.toReversed()) swap(c, name, n.was, n.group); // off the history, newest first
-      swap(c, name, at, o.group);
-      for (const n of again) tryTo(s, () => {
+  const now = due(live, name), { c } = live, s = live.s!;
+  if (now?.k === k && now.on === on && !c.saving) {
+    const { all } = now, fits = typeof a !== "string" && a.status === "solved" ? a : null;
+    if (fits && i < all.length - 1) o.part = { on, made: fits.sketch };
+    else if (fits) {
+      swap(c, name, o.done = same(fits.sketch, k) ? k : fits.sketch, o.group);
+      if (live.doing?.kind === "sketch" && live.doing.name === name) s.good.current = o.done;
+      s.setDoing((d) => (d?.kind === "sketch" && d.name === name ? { ...d, dof: fits.dof, loose: fits.loose } : d));
+    } else {
+      const gone = all.filter((x, j) => x === o || (j < i && o.typed && x.typed === o.typed)), later = all.slice(all.indexOf(gone[0]!));
+      let at = on;
+      for (const n of later.toReversed()) swap(c, name, at = base(live, n), n.group); // off the history, newest first
+      o.done = at;
+      for (const n of later) if (!gone.includes(n)) tryTo(s, () => {
         const now = n.needs.every((id) => at.items[id] ?? at.points[id]) ? n.make(at) : at;
         if (same(now, at)) return;
         owed.set(now, { ...n, was: at });
         swap(c, name, at = now, n.group);
       });
+      if (live.doing?.kind === "sketch" && live.doing.name === name) s.good.current = on;
+      s.say(`${o.what}${o.was === k ? ":" : typeof a === "string" ? " was taken back." : " does not fit the others, so it was taken back."} ${typeof a === "string" ? a : a.message}`, true, o.of);
     }
-    if (live.doing?.kind === "sketch" && live.doing.name === name) s.good.current = o.done;
-    if (fits) s.setDoing((d) => (d?.kind === "sketch" && d.name === name ? { ...d, dof: fits.dof, loose: fits.loose } : d));
-    else s.say(`${o.what}${o.was === k ? ":" : typeof a === "string" ? " was taken back." : " does not fit the others, so it was taken back."} ${typeof a === "string" ? a : a.message}`, true, o.of);
   }
   await null; // the page is drawn again by then, so live.c is the design as it is now
   settle(live.s!);
@@ -137,7 +166,7 @@ export async function fixSizes(c: Ctx, s: Screen): Promise<void> {
   if (s.doing?.kind !== "sketch") return;
   const { name } = s.doing, turn = ++s.asked.current;
   s.hush((of) => !!of && of !== name);
-  for (let q; (q = s.live.out.get(name)); ) await q.done; // the sizes just typed come first
+  while (s.live.out.has(name)) await new Promise((r) => setTimeout(r, 50)); // CAD: milliseconds; the sizes just typed come first
   const k = sketchOf(s.live.c, name);
   // Null when the answer came too late: this was asked again, or k is not what the design holds any more (E48).
   const ask = async (q: DrawnSketch) => { const a = await solve(q); return turn === s.asked.current && sketchOf(s.live.c, name) === k ? a : null; };

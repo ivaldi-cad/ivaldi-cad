@@ -4,6 +4,7 @@
 // Step S3: the new screen (next/) is drawn beside the old one, on the same state and the same 3D view. The view stays in one
 // place in the tree, so changing screens loads nothing again; the old parts stay behind the new ones once they have opened.
 import { render } from "preact";
+import { useLayoutEffect } from "preact/hooks";
 import { PartMenu } from "./menu.tsx";
 import { useApp } from "./state.tsx";
 import { TopBar } from "./panels/topbar.tsx";
@@ -14,6 +15,7 @@ import { Side } from "./panels/side.tsx";
 import { Timeline } from "./panels/timeline.tsx";
 import { SolidDialog } from "./solids/solids.tsx";
 import { useTurn } from "./next/cube.tsx";
+import { settle } from "./next/draw.tsx";
 import { Next } from "./next/frame.tsx";
 import { useLive, waiting } from "./next/screen.ts";
 import { OpenTools } from "./next/history.ts";
@@ -24,6 +26,8 @@ function App() {
   const c = useApp();
   const { menu, menuPart, menuItems, setMenu } = c;
   const { next, old, go, lost } = useSwitch(c), turn = useTurn(c.viewer), live = useLive(c);
+  // Undo on the old screen can land on a size nobody has asked the solver about yet (step S12a).
+  useLayoutEffect(() => { if (!next && live.s) settle(live.s, false); }, [c.sketches, c.saving]);
   return (
     <OpenTools.Provider value={c.setOpenTools}>
     <div class={next ? "app next" : "app"}>

@@ -35,16 +35,16 @@ export function useMedia(query: string): boolean {
 /** A shape half drawn: where it began, what is typed, and where the pointer was. */
 export interface Hand { from: At | null; text: Record<string, string>; tip: { at: At; p: P2 } | null }
 export const EMPTY: Hand = { from: null, text: {}, tip: null };
-/** A change of a sketch: how it is made on one, what it needs to be there, and the size it is about, by its key and in words. */
-export interface How { make: (k: DrawnSketch) => DrawnSketch; needs: string[]; of: string; what: string }
+/** A change of a sketch: how it is made on one, what it needs to be there, the size it is about, by its key and in words, and the boxes it was typed in: the next one from the same boxes takes its place. */
+export interface How { make: (k: DrawnSketch) => DrawnSketch; needs: string[]; of: string; what: string; typed?: string }
 /**
  * What outlives this screen while the old one is open: the newest state of the app, for an answer or a click that comes later;
  * what the hands were on here; a box of the old screen that only it can draw, which waits for the way back; and, while the
  * Whole job is open, where the timeline's marker was, and the tool taken from the bar that waits for it. And of every
- * sketch that was changed: what it was, how it was changed, its one step of Undo, and what the solver made of it (done); the
- * one question out for each sketch, by its name; and the screen that hears the answer.
+ * sketch that was changed: what it was, how it was changed, its one step of Undo, and what the solver made of it (done), or of
+ * the change alone on another sketch (part); the one question out for each sketch, by its name; and the screen that hears the answer.
  */
-export interface Live { owed: WeakMap<DrawnSketch, How & { was: DrawnSketch; group: object; done?: DrawnSketch }>; out: Map<string, { k: DrawnSketch; stop: AbortController; done: Promise<void> }>; s: Screen | null; c: Ctx; steps: Ctx["savedDrawn"]; doing: Doing | null; hand: Hand; aside: Ctx["preview"]; back: { at: number; drawn: Ctx["drawn"] } | null; then: Tool | null }
+export interface Live { owed: WeakMap<DrawnSketch, How & { was: DrawnSketch; group: object; done?: DrawnSketch; part?: { on: DrawnSketch; made: DrawnSketch } }>; out: Map<string, { k: DrawnSketch; on: DrawnSketch; stop: AbortController }>; s: Screen | null; c: Ctx; steps: Ctx["savedDrawn"]; doing: Doing | null; hand: Hand; aside: Ctx["preview"]; back: { at: number; drawn: Ctx["drawn"] } | null; then: Tool | null }
 /** Kept by the app itself, over both screens. Another design has nothing in the hand; the same one, saved, goes on. */
 export function useLive(c: Ctx): Live {
   const live = useRef<Live>({ owed: new WeakMap(), out: new Map(), s: null, c, steps: c.savedDrawn, doing: null, hand: EMPTY, aside: null, back: null, then: null }).current;
