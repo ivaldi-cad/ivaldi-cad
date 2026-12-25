@@ -8,6 +8,7 @@ import { buildAround, canMove, checkKept, deleteSize, fractionWithDecimal, typed
 import { editDistance } from "@gerarden-cad/core/drawn-common";
 import { stepWords } from "@gerarden-cad/core/words/steps";
 import { lookOver } from "@gerarden-cad/server/src/solids.ts";
+import { flangeStep, withFlats } from "./flange-commands.ts";
 import { COMMANDS } from "./guide.ts";
 import { readDesign, saveVersion, solvedDrawing, type Answer } from "./index.ts";
 import { describeTemplate } from "./templates.ts";
@@ -17,7 +18,7 @@ type Who = { by: string; why: string };
 type Fields = Record<string, unknown>;
 
 const VERBS: Record<string, string[]> = {
-  plate: ["add", "change", "remove"], member: ["add", "change", "remove", "frame"], step: ["list", "earlier", "later", "off", "on", "remove"],
+  plate: ["add", "change", "remove"], member: ["add", "change", "remove", "frame"], flange: ["add", "change", "remove"], step: ["list", "earlier", "later", "off", "on", "remove"],
   size: ["list", "add", "change", "remove"],
 };
 const SIZE_HINT = "Type a size in inches, such as 12, 12-1/2 or 12.5, or the name of a named size."; // CAD: the ways a size is typed, not a shop size
@@ -103,8 +104,11 @@ function rows(flag: string, typed: string[]): Fields[] {
   });
 }
 
-/** Puts what was typed into a plate or a member, and takes out the keys the form on screen leaves out. */
+/** Puts what was typed into a plate, a member or a flange, and takes out the keys the form on screen leaves out. */
 function edit(file: string, step: Fields, words: [string, string][], many: Record<string, string[]>, adding: boolean): void {
+  if (step.kind === "flange") {
+    try { return flangeStep(step, words, adding); } catch (e) { throw e instanceof Refusal ? refused(e.message.includes(`"${String(step.name)}"`) ? e.message : `"${String(step.name)}": ${e.message}`) : e; }
+  }
   const name = String(step.name);
   for (const [key, text] of words) {
     const list = Object.entries(ROWS).find(([, r]) => r.key === key || (key === "corners" && r.key === "shape"));
@@ -178,9 +182,9 @@ export function mustBuild(old: Design, next: DrawnStep[], made: Set<string>, ren
   for (const i of walk({ ...old, drawn: tried }).infos) {
     if (i.state === "built" || i.state === "off") continue;
     const mine = made.has(i.name);
-    // Waiting is never what was typed: a plate or member typed here is made from nothing.
-    if (mine ? i.state === "waits" : before.get(i.name) !== "built") continue;
-    throw refused(mine ? i.why! : `With this change "${i.name}" would no longer build: ${i.why}.`);
+    // A plate or member typed here is made from nothing, and a solid step that waits is the modeller's to refuse; a flange waits on its plate alone.
+    if (mine ? i.state === "waits" && i.kind !== "flange" : before.get(i.name) !== "built") continue;
+    throw refused(mine ? (i.why!.includes(`"${i.name}"`) ? i.why! : `"${i.name}": ${i.why}`) : `With this change "${i.name}" would no longer build: ${i.why!.replace(/\.$/, "")}.`);
   }
 }
 
@@ -270,7 +274,7 @@ export function without(list: readonly DrawnStep[], found: DrawnStep, file: stri
   return list.filter((s) => s !== found);
 }
 
-/** ivaldi plate, ivaldi member, ivaldi step and ivaldi size: <design.json> <what to do> <name> ... */
+/** ivaldi plate, ivaldi member, ivaldi flange, ivaldi step and ivaldi size: <design.json> <what to do> <name> ... */
 export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer> {
   const [file, action, name, ...more] = a.pos;
   const verbs = VERBS[a.command]!;
@@ -291,7 +295,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   const w = who();
   const old = kept(file);
   const list = old.drawn ?? [];
-  const words = settings(more, a.command === "size" ? "value=24" : undefined); // CAD: an example line
+  const words = settings(more, { size: "value=24", flange: "height=2" }[a.command]); // CAD: an example line
   const out = a.opt["--out"], version = a.opt["--version"]?.trim();
   const where = { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) };
   if (a.command === "size") {
@@ -307,14 +311,15 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   }
 
   let next: DrawnStep[];
-  const made = new Set<string>();
+  const made = new Set<string>(), plates: string[] = [];
   let renamed: { from: string; to: string } | undefined;
   if (action === "add") {
-    const step: Fields = a.command === "plate" ? { kind: "plate", name, plane: "front", r: 0, holes: [], slots: [] } : { kind: "member", name };
+    const step: Fields = a.command === "plate" ? { kind: "plate", name, plane: "front", r: 0, holes: [], slots: [] } : a.command === "flange" ? { kind: "flange", name, angle: 90, way: "up" } : { kind: "member", name }; // CAD: a square bend
     edit(file, step, words, a.many, true);
-    needs(a.command, step);
+    if (a.command !== "flange") needs(a.command, step); // a flange says its own
     next = [...list, step as unknown as DrawnStep];
     made.add(name);
+    if (step.kind === "flange") plates.push(String(step.plate));
   } else if (action === "frame") {
     const tubes = frame(name, words);
     next = [...list, ...tubes];
@@ -324,6 +329,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
     if (a.command !== "step" && found.kind !== a.command) {
       throw new Refusal(`"${found.name}" is ${found.kind === "extrude" ? "an" : "a"} ${found.kind}, not a ${a.command}: ${useInstead(found, file)}`);
     }
+    if (found.kind === "flange") plates.push(found.plate);
     if (action === "change") {
       if (!typedMore) throw new Refusal(`Say what to change, as name=value.\n${usage}`);
       const step: Fields = { ...found };
@@ -331,6 +337,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
       const changed = step as unknown as DrawnStep;
       next = list.with(i, changed);
       made.add(changed.name);
+      if (changed.kind === "flange") plates.push(changed.plate);
       if (changed.name !== found.name) {
         renamed = { from: found.name, to: changed.name };
         next = follow(next, found.name, changed.name);
@@ -358,7 +365,8 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
     try { await stillBuilds(old, (await lookOver({ ...old, drawn: next })).notBuilt); } catch (e) { throw e instanceof Refusal ? refused(e.message) : e; }
   }
 
-  return saveVersion(old, {}, w, where, next);
+  const answer = await saveVersion(old, {}, w, where, next);
+  return a.command === "flange" ? withFlats(answer, old, plates, renamed?.to ?? name) : answer;
 }
 
 /** Every drawn step in order, with its state and, for --json, what it holds. */

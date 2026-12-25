@@ -31,24 +31,25 @@ const pushed = (box: string, text: string) => {
   return length(box, text);
 };
 const place = (box: string, text: string) => number(box, text, -FARTHEST, FARTHEST);
-const oneOf = <V>(box: string, text: string, all: Readonly<Record<string, V>>): V => {
+export const oneOf = <V>(box: string, text: string, all: Readonly<Record<string, V>>): V => {
   const key = Object.keys(all).find((k) => k.toLowerCase() === text.trim().toLowerCase());
   if (key === undefined) throw new Refusal(`${box} is ${either(Object.keys(all))}, not "${text}".`);
   return all[key]!;
 };
-const same = <K extends string>(...all: K[]) => Object.fromEntries(all.map((k) => [k, k])) as Record<K, K>;
+export const same = <K extends string>(...all: K[]) => Object.fromEntries(all.map((k) => [k, k])) as Record<K, K>;
 
 const PLANES = same("top", "front", "side"), WAYS = same("away", "toward", "both"), OPS = same("new", "join", "cut", "intersect"), COMBINES = same("join", "cut", "intersect");
 const OPEN = {
   top: { axis: "Z", side: "max" }, bottom: { axis: "Z", side: "min" }, front: { axis: "Y", side: "min" },
   back: { axis: "Y", side: "max" }, left: { axis: "X", side: "min" }, right: { axis: "X", side: "max" },
 };
-const text = (box: string, typed: string) => { if (!typed.trim()) throw new Refusal(`${box} is empty: give the name of a step.`); return typed; };
+export const text = (box: string, typed: string) => { if (!typed.trim()) throw new Refusal(`${box} is empty: give the name of a step.`); return typed; };
 const material = (box: string, typed: string) => oneOf(box, typed, same(...SOLID_MATERIALS.keys()));
 const MADE = { op: (b: string, t: string) => oneOf(b, t, OPS), into: text, material };
 
-/** What each command takes besides name=: how each setting is read, which ones a new step needs, and an example of each of those. */
-const TAKES: Record<string, { reads: Record<string, (box: string, typed: string) => unknown>; need: Record<string, string> }> = {
+/** What a command takes besides name=: how each setting is read, which ones a new step needs, and an example of each of those. */
+export interface Takes { reads: Record<string, (box: string, typed: string) => unknown>; need: Record<string, string> }
+const TAKES: Record<string, Takes> = {
   sketch: { reads: { plane: (b, t) => oneOf(b, t, PLANES), at: point }, need: { plane: "plane=top" } },
   extrude: { reads: { sketch: text, distance: pushed, way: (b, t) => oneOf(b, t, WAYS), ...MADE }, need: { sketch: 'sketch="Outline"', distance: "distance=1" } }, // CAD: an example
   revolve: { reads: { sketch: text, axis: (b, t) => oneOf(b, t, same("x", "y")), angle: (b, t) => number(b, t, 0, 360, "degrees"), ...MADE }, need: { sketch: 'sketch="Outline"', axis: "axis=y" } }, // CAD: once round, in degrees
@@ -115,8 +116,8 @@ async function draw(s: DrawnSketch, many: Record<string, string[]>): Promise<Dra
 }
 
 /** What was typed, put in the step. */
-function put(kind: string, step: Fields, words: [string, string][], adding: boolean): void {
-  const { reads, need } = TAKES[kind]!, name = String(step.name);
+export function put(kind: string, step: Fields, words: [string, string][], adding: boolean, takes = TAKES[kind]!): void {
+  const { reads, need } = takes, name = String(step.name);
   for (const [key, typed] of words) {
     if (key === "name" && !adding) {
       if (!typed.trim() || SETTING.test(typed) || typed.startsWith("--")) throw new Refusal(`"${typed}" cannot be a name: it is empty, or reads as a setting or an option. Type another name.`);
