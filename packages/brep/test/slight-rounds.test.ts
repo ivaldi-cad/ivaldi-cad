@@ -97,6 +97,7 @@ test("a square tube rounded inside and out gains what it loses, and is not told 
   }
 });
 
+type Made = ReturnType<typeof replay>["steps"][number];
 const pin = (x: number, y: number, d: number): Feature => ({ op: "hole", plane: at(x, 0.5, y), x: 0, y: 0, d, depth: "through" });
 /** The middles of the round edges this wide, each once. */
 const middles = (body: Shape3D, d: number) => [...new Set(body.edges.filter((e) => e.geomType === "CIRCLE" && Math.abs(e.length - Math.PI * d) < 1e-6).map((e) => { const [x, y] = e.pointAt(0).toTuple(), [u, v] = e.pointAt(0.5).toTuple(); return `${((x + u) / 2).toFixed(5)}, ${((y + v) / 2).toFixed(5)}`; }))].sort();
@@ -136,8 +137,8 @@ test("every raw shape the modeller hands over is let go, when the round is made 
   try {
     for (const [op, size, status] of [["fillet", 0.1, "ok"], ["chamfer", 0.1, "ok"], ["fillet", 0.6, "broken"]] as const) {
       raw.length = 0;
-      const { steps: [, step] } = replay([bar(legs(0.009)), dressed(op, size, long)]);
-      assert.equal(step!.status, status, step!.message);
+      const made: Made = replay([bar(legs(0.009)), dressed(op, size, long)]).steps[1]!;
+      assert.equal(made.status, status, made.message);
       const left = raw.filter(({ shape }) => !shape.isDeleted());
       assert.ok(raw.length > 8, `${op} ${size}: only ${raw.length} seen`);
       assert.equal(left.length, 0, `${op} ${size}: ${left.length} of ${raw.length} are still held, from ${[...new Set(left.map((l) => l.from.trim()))].join("; ")}`);
@@ -164,10 +165,10 @@ test("a round the modeller cannot carry over a slight corner is refused, and the
 
 test("a size too big for the bar is not laid at the door of the corner", () => {
   for (const turn of [0.009, 0.0101, 0.02, 0.05]) for (const op of ["fillet", "chamfer"] as const) {
-    const { steps: [, big] } = replay([bar(legs(turn)), dressed(op, 0.6, long)]), straight = replay([bar(legs(0)), dressed(op, 0.6, long)]).steps[1]!;
+    const big: Made = replay([bar(legs(turn)), dressed(op, 0.6, long)]).steps[1]!, straight: Made = replay([bar(legs(0)), dressed(op, 0.6, long)]).steps[1]!;
     assert.equal(straight.status, "broken", "a straight bar cannot take it either");
-    assert.equal(big!.status, "broken");
-    assert.match(big!.message!, /does not fit on every edge picked\. The largest that fits, to 1\/16 in, is 7\/16 in\.$/, `${turn}, ${op}`);
+    assert.equal(big.status, "broken");
+    assert.match(big.message!, /does not fit on every edge picked\. The largest that fits, to 1\/16 in, is 7\/16 in\.$/, `${turn}, ${op}`);
   }
 });
 
