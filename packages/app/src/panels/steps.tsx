@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { useHistoryHold } from "../next/history.ts";
 import { sizeBox, type Boxes } from "../boxes.tsx";
 import { fraction } from "@gerarden-cad/core/units";
 
@@ -10,6 +11,7 @@ const STEP_STATE: Record<string, string> = { ok: "built", broken: "broken", skip
 /** A part's steps along the timeline: each in words with its state; a click on a step rolls the part back to it. */
 export function StepsPanel({ s, onRollBack, onSection, onClose }: { s: { part: string; steps: StepOut[]; upTo?: number; error?: string; measure?: SolidMeasure | null; section?: { area: number } | null }; onRollBack: (i: number) => void; onSection: (at: number) => void; onClose: () => void }) {
   const [height, setHeight] = useState<Boxes>({ typed: {}, bad: {} });
+  useHistoryHold(!!height.bad.section);
   const [shown, setShown] = useState<number | string>("");
   return (
     <section class="changes steps" aria-label={`Steps of ${s.part}`}>

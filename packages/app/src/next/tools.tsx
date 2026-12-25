@@ -44,6 +44,13 @@ const solid = (c: Ctx) => (steps(c).some((d) => (d.kind === "extrude" || d.kind 
 const two = (c: Ctx) => (c.modelled.combineChoices.length > 1 ? undefined : "This needs two solids. This design has fewer.");
 const folded = (c: Ctx) => (steps(c).some((d) => d.kind === "flange") ? undefined : "No part of this design is folded, so there is nothing to unfold.");
 
+function historyTool(way: "undo" | "redo") {
+  return {
+    held: (c: Ctx, s: Screen) => s.doing || s.live.aside ? "Finish or cancel the open tool first." : c.historyHeld(way),
+    run: (c: Ctx, s: Screen) => { s.asked.current++; s.good.current = null; s.pick({}); s.say(c.travel(way)); },
+  };
+}
+
 export const TOOLS: Tool[] = [
   { id: "plane", name: "New sketch", short: "Sketch", icon: "plane", group: "Sketch", line: "Starts a drawing on a plane or a flat face.", run: (c, s) => drawWith(c, s, null), on: (_, s) => s.doing?.kind === "plane" && !s.doing.shape },
   { id: "line", name: "Line", key: "L", icon: "line", group: "Sketch", line: "Draws straight lines, one after the other.", ...draws("line") },
@@ -115,8 +122,8 @@ export const TOOLS: Tool[] = [
   { id: "files", name: "Open and save", key: "Ctrl+S", icon: "library", group: "Design", line: "Opens a design, or a design file from this computer.", ...page("files") },
   { id: "library", name: "Library", icon: "library", group: "Design", line: "Lists every design this computer has.", ...page("files") },
   { id: "changed", name: "What changed", icon: "oldscreen", group: "Design", line: "Compares this version with the one before.", ...button(".step.compare"), held: (c) => (c.canCompare ? undefined : "There is no version before this one, and nothing has changed yet.") },
-  { id: "undo", name: "Undo", key: "Ctrl+Z", icon: "undo", group: "Design", line: "Takes back the last change." },
-  { id: "redo", name: "Redo", key: "Ctrl+Y", icon: "redo", group: "Design", line: "Puts back what Undo took." },
+  { id: "undo", name: "Undo", key: "Ctrl+Z", icon: "undo", group: "Design", line: "Takes back the last change.", ...historyTool("undo") },
+  { id: "redo", name: "Redo", key: "Ctrl+Y Ctrl+Shift+Z", icon: "redo", group: "Design", line: "Puts back what Undo took.", ...historyTool("redo") },
   { id: "job", name: "Whole job", icon: "whole", group: "Design", line: "Shows the model, the checks, the drawings, the laser files and the cut list side by side.", run: (c, s) => { finish(c, s); s.setJob(!s.job); }, on: (_, s) => s.job },
   { id: "typed", name: "Type a command", key: "/", icon: "find", group: "Design", line: "Does a tool and its sizes from one typed line." },
   { id: "ai", name: "Ask AI", icon: "ai", group: "Design", line: "A place kept for asking an AI." },
@@ -182,7 +189,7 @@ export function pressTool(t: Tool, c: Ctx, s: Screen): void {
 /** The key pressed, as the list writes it. */
 export function keyOf(e: KeyboardEvent): string {
   const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
-  return `${e.ctrlKey || e.metaKey ? "Ctrl+" : ""}${e.shiftKey && e.key.length > 1 ? "Shift+" : ""}${k}`;
+  return `${e.ctrlKey || e.metaKey ? "Ctrl+" : ""}${e.shiftKey && (e.key.length > 1 || ((e.ctrlKey || e.metaKey) && k === "Z")) ? "Shift+" : ""}${k}`;
 }
 
 /** The best names first: one that starts with what was typed, then a word that does, then the rest. */
