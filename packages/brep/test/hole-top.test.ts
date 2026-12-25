@@ -63,7 +63,7 @@ test("on every plane the top is on the side the sketch is seen from, and each ci
 });
 
 test("a top that cannot be is refused in words, and the part stays as it was", () => {
-  const over = circles("top", [0, 0, 0], half), inside = circles("top", [0, 0, 0.5], half), air = circles("top", [0, 0, 1], half, [30, 2, 0.5]);
+  const inside = circles("top", [0, 0, 0.5], half), air = circles("top", [0, 0, 1], half, [30, 2, 0.5]);
   for (const [top, words, sketch] of [
     [{ counterbore: { d: 0.375, depth: 0.25 } }, /the counterbore is 0\.375 across and the hole 0\.5\. Make the counterbore wider than the hole/],
     [{ counterbore: { d: 0.5, depth: 0.25 } }, /wider than the hole/],
@@ -72,15 +72,52 @@ test("a top that cannot be is refused in words, and the part stays as it was", (
     [{ counterbore: { d: 1, depth: 1.5 } }, /the counterbore goes as deep as the part or deeper/],
     [{ countersink: { d: 3 } }, /the countersink goes as deep as the part or deeper/],
     [{ depth: 0.25, countersink: { d: 1 } }, /the countersink goes 0\.2876 deep and the hole 0\.25, so nothing is left/],
-    [{ counterbore: { d: 1, depth: 0.25 } }, /the counterbore starts at the sketch, which is inside the part/, inside],
-    [{ countersink: { d: 1 } }, /the countersink starts at the sketch, which is inside the part/, over],
+    [{ counterbore: { d: 1, depth: 0.25 } }, /starts at the sketch "Bolt", which does not lie on the face the screw goes in at: it is 0\.5 off it\. Put "Bolt" on the (top|bottom) of Block, at Z (1|0)\./, inside],
     [{ counterbore: { d: 1, depth: 0.25 } }, /circle o2 does not cut the target part/, air],
-    [{ counterbore: { d: 1, depth: 0.25 } }, /the counterbore takes nothing out: it starts at the sketch/, circles("top", [0, 0, 2], half)],
+    [{ counterbore: { d: 1, depth: 0.25 } }, /it is 1 off it\. Put "Bolt" on the top of Block, at Z 1\./, circles("top", [0, 0, 2], half)],
+    // Over an edge, and into the seat beside it: which centre, and how far.
+    ...[{ counterbore: { d: 1, depth: 0.25 } }, { countersink: { d: 1 } }].flatMap((top) => [
+      [top, /of circle o1, at 0\.375, 2 in the sketch, does not lie whole on one flat face: it is 1 across, so it needs 0\.5 of flat face .* Move that centre/, circles("top", [0, 0, 1], [0.375, 2, 0.5])],
+      [top, /of circle o1, at 0\.499, 2 in the sketch, does not lie whole/, circles("top", [0, 0, 1], [0.499, 2, 0.5])],
+      [top, /circles o1 and o2 run into each other: their centres are 0\.75 apart and each counter\w+ is 1 across\. Put the centres more than 1 apart/, circles("top", [0, 0, 1], [2, 2, 0.5], [2.75, 2, 0.5])],
+      [{ ...top, copies: { row: { n: 2, step: [0.75, 0, 0] } } }, /circles o1 copy 1 and o1 copy 2 run into each other/],
+      [{ ...top, copies: { row: { n: 2, step: [2.625, 0, 0] } } }, /circle o1 copy 2, at 5\.625, 2 .* Change the spacing or the count of the row/],
+      [{ ...top, mirror: { axis: "x", at: 3.375 } }, /circles o1 and o1 mirrored run into each other/],
+    ]),
   ] as [Top, RegExp, ReturnType<typeof circles>?][]) {
     const part = drilled(top, sketch), last = part.steps.at(-1)!;
     assert.equal(last.status, "broken", JSON.stringify(top));
     assert.match(last.message!, words);
     near(volumeOf(part.body!), 24, "untouched");
+  }
+});
+
+test("a part that was made thinner or thicker leaves its sketch off the face: the top is refused, and says where the sketch goes", () => {
+  for (const top of [{ counterbore: { d: 1, depth: 0.25 } }, { countersink: { d: 1 } }]) {
+    for (const [thick, off] of [[0.875, "0.125"], [1.005, "0.005"], [0.9995, "0.0005"], [1.125, "0.125"]] as const) {
+      const part = built([block[0], { ...block[1], distance: thick }, circles("top", [0, 0, 1], half), hole(top)]), last = part.steps.at(-1)!;
+      assert.equal(last.status, "broken", `${thick}`);
+      assert.ok(last.message!.includes(`it is ${off} off it. Put "Bolt" on the top of Block, at Z ${thick}.`), last.message);
+      near(volumeOf(part.body!), 24 * thick, "untouched");
+    }
+    // A sketch is kept to 4 decimals, so on a third it lies a hair off its face: the seat is still measured from the face.
+    const third = built([block[0], { ...block[1], distance: 4 / 3 }, circles("top", [0, 0, 1.3333], half), hole(top)]);
+    assert.equal(third.steps.at(-1)!.status, "ok", third.steps.at(-1)!.message);
+    near(volumeOf(third.body!), 32 - pin(0.5, 4 / 3) - ("counterbore" in top ? ring(1, 0.5, 0.25) : cone(1, 0.5, 82)), "a third");
+  }
+});
+
+test("a through hole takes its top from the bottom, the back and the left side too, on the face its sketch lies on", () => {
+  for (const [plane, at, way, k, flat] of [["top", [0, 0, 0], "toward", 2, 0], ["front", [0, 1, 0], "toward", 1, 1], ["side", [0, 0, 0], "toward", 0, 0]] as [SketchPlane, [number, number, number], string, number, number][]) {
+    const solid = [rect(plane, at, 6, 4), { kind: "extrude", name: "Block", sketch: "Outline", distance: 1, way }];
+    for (const [top, takes, type] of [[{ counterbore: { d: 1, depth: 0.25 } }, ring(1, 0.5, 0.25), "CYLINDRE"], [{ countersink: { d: 1 } }, cone(1, 0.5, 82), "CONE"]] as [Top, number, string][]) {
+      const part = built([...solid, circles(plane, at, [1, 1.5, 0.5], [4, 3, 0.5]), hole(top)]), last = part.steps.at(-1)!;
+      assert.equal(last.status, "ok", `${plane}: ${last.message}`);
+      near(volumeOf(part.body!), 24 - 2 * (pin(0.5, 1) + takes), plane);
+      const mouths = part.body!.faces.filter((f) => f.geomType === type).map((f) => f.boundingBox.bounds).filter(([lo, hi]) => hi[(k + 1) % 3]! - lo[(k + 1) % 3]! > 0.9); // CAD: the wide ones
+      assert.equal(mouths.length, 2);
+      for (const [lo, hi] of mouths) assert.ok(Math.min(Math.abs(lo[k]! - flat), Math.abs(hi[k]! - flat)) < 1e-3, `${plane}: from ${lo[k]} to ${hi[k]}`);
+    }
   }
 });
 

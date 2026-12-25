@@ -197,6 +197,29 @@ test("a hole takes a counterbore or a countersink, follows a named size with it,
   await no(dir, ["hole", bored.file, "change", "Bolt hole", "countersink=1"], /"Bolt hole".*a counterbore or a countersink, not both/);
 }));
 
+test("a wider top that no longer starts on its face is refused when a size changes, and ivaldi check says so of a file that has one", async () => {
+  const HALF = (...at: string[]) => ["sketch", "add", "Bolt", "plane=top", "at=0,0,1", ...at.flatMap((c) => ["--circle", c])], block = [["size", "add", "thick", "value=1"], OUTLINE, [...BLOCK.slice(0, -1), "distance=thick", "way=toward"]];
+  for (const top of ["counterbore=1,1/4", "countersink=1,90"]) {
+    const add = ["add", "Bolt hole", "sketch=Bolt", "into=Block", top];
+    await inTemp(async (dir) => {
+      const { file, design } = await build(await blank(), [...block, HALF("3,2,1/2"), ["hole", ...add]]);
+      for (const [thick, off] of [[0.875, "0\\.125"], [1.005, "0\\.005"]] as const) {
+        const words = new RegExp(`it is ${off} off it\\. Put "Bolt" on the top of Block, at Z ${thick}\\.`);
+        await no(dir, ["size", file, "change", "thick", `value=${thick}`], words);
+        const old = path.join(dir, "old.json");
+        fs.writeFileSync(old, JSON.stringify({ ...design, item: "old", sizes: [{ name: "thick", value: thick }] }));
+        const said = await run(["check", old]);
+        assert.notEqual(said.exit, 0, said.text);
+        assert.match(said.text, words);
+        fs.rmSync(old);
+      }
+    });
+    for (const [at, words] of [[["3/8,2,1/2"], /circle o1, at 0\.375, 2 in the sketch, does not lie whole/], [["2,2,1/2", "2.75,2,1/2"], /centres are 0\.75 apart/]] as const) await inTemp(async (dir) => {
+      await no(dir, ["hole", (await build(await blank(), [...block, HALF(...at)])).file, ...add], words);
+    });
+  }
+});
+
 test("what cannot be done is refused by the step's name and the place, and nothing is written", () => inTemp(async (dir) => {
   const { file } = await build(await blank(), [OUTLINE, BLOCK, BOLT, DRILL]);
   for (const [argv, words] of [
