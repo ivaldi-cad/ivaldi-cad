@@ -15,6 +15,7 @@ import { chromium, type Browser, type BrowserContext, type Page, type Request } 
 import { SCHEMA, checkDesign, sketchTools as T, worldBox, type Design } from "@gerarden-cad/core";
 import type { SolidsAnswer } from "../../server/src/solids.ts";
 import { draftScope, type Checkpoint } from "../src/rescue.ts";
+import { recordOf } from "./job-record.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-solids-"));
 process.env.IVALDI_DATA = data;
@@ -1634,19 +1635,19 @@ test("Part of E56: a hole off its part is marked broken on the timeline, and put
 
       const savedBytes = fs.readFileSync(path.join(data, file("v3")));
       assert.deepEqual(JSON.parse(savedBytes.toString()), answer.design);
-      const logBytes = fs.readFileSync(saved);
-      assert.deepEqual(logBytes.subarray(0, Buffer.byteLength(prefix)), Buffer.from(prefix));
-      const added = logBytes.toString().slice(prefix.length).trimEnd().split("\n");
+      // The history from before stays as it is: snapshot() below. This computer's entries go in its own file.
+      const own = recordOf(data, historyBase.job), logBytes = fs.readFileSync(path.join(data, own));
+      const added = logBytes.toString().trimEnd().split("\n");
       assert.equal(added.length, 2);
       const [revision, checked] = added.map((line) => JSON.parse(line));
       assert.deepEqual([revision.kind, revision.job, revision.item, revision.version, revision.by, revision.why, revision.prev],
-        ["design", historyBase.job, item, "v3", by, why, digest(v2Line)]);
+        ["design", historyBase.job, item, "v3", by, why, digest("")]);
       assert.deepEqual(revision.data.from, { version: "v2", sha256: hash(v2) });
       assert.deepEqual(revision.data.design, answer.design);
       assert.equal(revision.data.sha256, hash(answer.design));
       assert.deepEqual([checked.kind, checked.job, checked.item, checked.version, checked.prev, checked.data.sha256],
         ["check", historyBase.job, item, "v3", digest(added[0]!), revision.data.sha256]);
-      expected = new Map(before).set(file("v3"), savedBytes).set(log, logBytes);
+      expected = new Map(before).set(file("v3"), savedBytes).set(own, logBytes);
       assert.deepEqual(snapshot(), expected);
       assert.deepEqual(writes, ["/api/save"]);
       phase(`saved v3 from v2 ${revision.data.from.sha256}; successor ${revision.data.sha256}`);

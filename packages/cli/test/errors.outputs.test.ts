@@ -11,6 +11,7 @@ import PDFDocument from "pdfkit";
 import { buildDesign, cutList, SCHEMA, type Design } from "@gerarden-cad/core";
 import { drawCutSheet, PAGE_H, PAGE_W } from "@gerarden-cad/drawings";
 import { cutListCSV } from "@gerarden-cad/shop";
+import { journalFile } from "@gerarden-cad/server/src/journal.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../.."), BIN = path.join(ROOT, "packages/cli/src/ivaldi.ts");
 const design = (item: string, drawn: unknown[], sizes?: unknown[]) => ({ schema: SCHEMA, customer: "Shop Stock", job: "Outputs", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn, ...(sizes ? { sizes } : {}) }) as unknown as Design;
@@ -37,7 +38,7 @@ fs.writeFileSync = (f, data, ...rest) => {
   throw Object.assign(new Error("ENOSPC: no space left on device, write '" + f + "'"), { code: "ENOSPC" });
 };`);
   const make = (env: NodeJS.ProcessEnv) => ivaldi(["shop", file, "--drawn", "Test", "--out", out], { IVALDI_DATA: dir, ...env });
-  const outputs = () => (fs.readFileSync(path.join(dir, "journal", "Shop Stock Outputs.jsonl"), "utf8").match(/"kind":"output"/g) ?? []).length;
+  const outputs = () => (fs.readFileSync(journalFile("Shop Stock Outputs", dir), "utf8").match(/"kind":"output"/g) ?? []).length;
   for (const FAULT of ["^Top .*\\.dxf$", "\\.step$", "Approval.*\\.pdf$"]) {
     const bad = make({ FAULT, NODE_OPTIONS: `--import=${pathToFileURL(fault).href}` });
     assert.ok(bad.code, `${FAULT}: the command ends with an error`);

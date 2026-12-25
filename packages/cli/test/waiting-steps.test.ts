@@ -18,6 +18,7 @@ process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { run } = await import("../src/index.ts");
 const { start } = await import("@gerarden-cad/server/src/server.ts");
+const { journalFile } = await import("@gerarden-cad/server/src/journal.ts");
 let server: http.Server, port = 0;
 before(async () => { server = await start(0); port = (server.address() as AddressInfo).port; });
 const closed = path.join(data, "closed"); // a folder that takes no files, while one test uses it
@@ -89,7 +90,7 @@ test("a refused output name writes nothing at all: an old version nobody recorde
   fs.mkdirSync(closed);
   for (const at of [folder, outside, closed]) fs.writeFileSync(path.join(at, "Bed v2.json"), JSON.stringify({ ...one.json.design as Design, version: "v2", qty: 2 }));
   fs.chmodSync(closed, 0o555);
-  const journal = path.join(data, "journal", "Shop Stock Refused names.jsonl"), record = fs.readFileSync(journal), all = [bytes(data), bytes(outside)];
+  const journal = journalFile("Shop Stock Refused names", data), record = fs.readFileSync(journal), all = [bytes(data), bytes(outside)];
   const set = ["set", file, "foot_h=26", ...WHO], override = ["override", file, "add", "slat.2", "--move", "0,1,0", ...WHO], plate = ["plate", file, "add", "Pad", "stock=sheet 11ga", "at=0,0,100", "w=4", "h=4", ...WHO];
   for (const command of [set, override, plate]) {
     for (const [out, words, more, exit = 2] of [
@@ -122,7 +123,7 @@ test("a refused output name writes nothing at all: an old version nobody recorde
     assert.equal(r.exit, exit, r.text);
     assert.match(r.text, words);
     assert.match(r.text, / Nothing of this save was written or recorded\. v2 was there already and in no record, and it is in the job record now\.$/);
-    assert.deepEqual(fs.readFileSync(path.join(data, "journal", `Shop Stock ${item}.jsonl`), "utf8").trim().split("\n").map((l) => { const e = JSON.parse(l) as { kind: string; version: string }; return `${e.kind} ${e.version}`; }), ["design v1", "check v1", "design v2"]);
+    assert.deepEqual(fs.readFileSync(journalFile(`Shop Stock ${item}`, data), "utf8").trim().split("\n").map((l) => { const e = JSON.parse(l) as { kind: string; version: string }; return `${e.kind} ${e.version}`; }), ["design v1", "check v1", "design v2"]);
     assert.deepEqual(fs.readdirSync(path.dirname(from)), ["Bed v1.json", "Bed v2.json", ...(item === "Raced" ? ["Next.json"] : [])]);
   }
   // A name that is taken as it should be: v2 goes in the record before v3 is made, as it did (E22).

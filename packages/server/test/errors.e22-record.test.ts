@@ -12,6 +12,7 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-e22-"));
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { start } = await import("../src/server.ts");
+const { journalFile } = await import("../src/journal.ts");
 let server: http.Server, base = "";
 before(async () => { server = await start(0); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`; });
 after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true }); });
@@ -37,7 +38,7 @@ test("E22: when the job record cannot be written after the design is, saving aga
   assert.deepEqual(files("Record"), ["Record v1.json", "Record v2.json"]);
 });
 
-const kept = () => fs.readFileSync(path.join(data, "journal", "Shop Stock Saving.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { kind: string; item: string; version: string });
+const kept = () => fs.readFileSync(journalFile("Shop Stock Saving", data), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { kind: string; item: string; version: string });
 const keptOf = (item: string) => kept().filter((e) => e.item === item).map((e) => `${e.kind} ${e.version}`);
 
 test("E22: it says the file was written and the record was not, and saving again finishes the record", async (t) => {
@@ -68,7 +69,7 @@ test("E22: a version that was written but not recorded goes in the record before
   assert.match(bad.o.refusal!, /^Late v2 was written, but the job record was not/);
   fs.writeFileSync(path.join(folder, "Late v7.json"), "{half a des"); // cannot be opened: left alone
   assert.equal((await save({ from: v1, drawn: [plate(24)], why: "wider" })).o.version, "v3");
-  const lines = () => fs.readFileSync(path.join(data, "journal", "Shop Stock Saving.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((e) => e.item === "Late");
+  const lines = () => fs.readFileSync(journalFile("Shop Stock Saving", data), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((e) => e.item === "Late");
   assert.deepEqual(keptOf("Late"), ["design v1", "check v1", "design v2", "design v3", "check v3"]);
   const found = lines().find((e) => e.kind === "design" && e.version === "v2");
   assert.match(found.why, /found written but not recorded/);

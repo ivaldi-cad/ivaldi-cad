@@ -109,9 +109,9 @@ test("Part of E16: a named size two plates, a hole and a member use, by command,
     }
     const last = read(file);
     assert.deepEqual([last.version, last.sizes, last.drawn!.map((s) => (s as { w?: unknown }).w)], ["v7", [{ name: "span", value: 24 }], ["span", "span - 4", undefined]], way);
-    // Time and who are the only things that may differ, the seal each line of the record puts on the line before it, which has both, and where each folder is.
+    // Time and who are the only things that may differ, the seal each line of the record puts on the line before it, which has both, where each folder is, and the mark of the folder in the name of its record.
     const plain = (s: string) => s.replaceAll(JSON.stringify(dir).slice(1, -1), "DATA").replace(/"at":"[^"]*"/g, '"at":""').replace(/"by":"[^"]*"/g, '"by":""').replace(/"prev":"[^"]*"/g, '"prev":""');
-    made[way] = { files: Object.fromEntries(Object.entries(everything(dir)).map(([f, s]) => [f, plain(s)])), built };
+    made[way] = { files: Object.fromEntries(Object.entries(everything(dir)).map(([f, s]) => [f.replace(/~[0-9a-f]{16}(?=\.jsonl$)/, ""), plain(s)])), built };
   }
   assert.equal(Object.keys(made.screen!.files).filter((f) => f.startsWith("designs")).length, 1 + EDITS.length, "v1 and a version for each edit");
   for (const way of ["command", "connector"]) assert.deepEqual(made[way], made.screen, `${way} against the screen`);

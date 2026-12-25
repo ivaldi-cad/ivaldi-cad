@@ -5,6 +5,7 @@
 // a flat), so the smooth-edge set OCCT also offers is left out.
 import { GCWithScope, ProjectionCamera, cast, getOC, makeCompound, type Edge, type Shape3D } from "replicad";
 import type PDFDocument from "pdfkit";
+import { Refusal } from "@gerarden-cad/core";
 import { PAGE_H } from "./sheet.ts";
 
 type Doc = InstanceType<typeof PDFDocument>;
@@ -36,6 +37,9 @@ function camera(dir: ViewDir): ProjectionCamera {
   const [a, b, c] = [x![0], y![0], z![0]], [d, e, f] = [x![1], y![1], z![1]];
   return new ProjectionCamera([0, 0, 0], [b * f - c * e, c * d - a * f, a * e - b * d], [a, b, c]);
 }
+
+/** What is said when a sheet has no room for its views and their sizes, however small they are drawn. */
+export const noScale = (what: string) => new Refusal(`${what} not fit a drawing sheet at any standard scale, even 1:${SCALES.at(-1)}.`);
 
 export interface Box2 { u0: number; v0: number; u1: number; v1: number }
 

@@ -1,11 +1,11 @@
 // Step 2.18, row E06: the 3D view, GLB or STL has a hole or turned over triangles where the solid is sound. The row's plate
 // (10 x 6 x 1/4 in, four 1 in corner radii, a 1 in hole in the middle: 14.5891 cu in), a 1 in round bar 10 in long, and the two
-// joined. Drawn plates go to the view, GLB and STL; modelled solids only to the view (GLB and STL leave them out today).
+// joined. Drawn plates and modelled solids go to the view, the GLB and the STL (step 2.8d).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDesign, SCHEMA, type Design } from "@gerarden-cad/core";
+import { buildDesign, SCHEMA, solidsWith, walk, type Design } from "@gerarden-cad/core";
 import { mesh } from "@gerarden-cad/geom";
-import { exportsOf } from "@gerarden-cad/shop";
+import { exportsOf, shopSolids } from "@gerarden-cad/shop";
 import { solidsOf } from "../src/solids.ts";
 
 type Tri = [number[], number[], number[]];
@@ -59,7 +59,7 @@ const outline = {
 const bar = { kind: "sketch", name: "Round", plane: "top", at: [0, 0, 0], points: { p1: [2, 3] }, items: { o1: { circle: "p1", d: 1 } } };
 const extrude = (name: string, sketch: string, distance: number) => ({ kind: "extrude", name, sketch, distance });
 
-test("Part of E06: the drawn plate with round corners and a hole is closed, faces out and holds 14.5891 cu in within 0.5 percent in the view, the GLB and the STL", async () => {
+test("E06: the drawn plate with round corners and a hole is closed, faces out and holds 14.5891 cu in within 0.5 percent in the view, the GLB and the STL", async () => {
   const d = design([{ kind: "plate", name: "Plate", stock: "plate 1/4", plane: "top", at: [0, 0, 0.25], w: 10, h: 6, r: 1, holes: [{ x: 5, y: 3, d: 1 }] }]);
   const view = mesh(buildDesign(d).parts[0] as Parameters<typeof mesh>[0]);
   within("view", closedVolume("view", indexed(view.positions, view.indices)), PLATE);
@@ -68,7 +68,7 @@ test("Part of E06: the drawn plate with round corners and a hole is closed, face
   within("STL", closedVolume("STL", stlTris(out.stl)), PLATE);
 });
 
-test("Part of E06: a modelled 1 in round bar, the same plate modelled, and the two joined are closed, face out and hold their volume within 0.5 percent in the view (GLB and STL leave modelled solids out)", async () => {
+test("E06: a modelled 1 in round bar, the same plate modelled, and the two joined are closed, face out and hold their volume within 0.5 percent in the view, the GLB and the STL, and a face with no triangles stops the file by name", async () => {
   const solids = async (drawn: unknown[]) => (await solidsOf({ design: design(drawn) })).solids;
   for (const [what, drawn, want] of [
     ["bar", [bar, extrude("Bar", "Round", 10)], BAR],
@@ -76,9 +76,18 @@ test("Part of E06: a modelled 1 in round bar, the same plate modelled, and the t
     // The bar stands through the plate at (2, 3): what they share, 1/4 in of the bar, is counted once.
     ["joined", [outline, extrude("Plate", "Outline", 0.25), bar, extrude("Bar", "Round", 10), { kind: "combine", name: "Join", into: "Plate", tool: "Bar", op: "join" }], PLATE + BAR - Math.PI * 0.25 * 0.25],
   ] as const) {
-    const all = await solids(drawn as unknown as unknown[]);
+    const d = design(drawn as unknown as unknown[]), all = await solids(drawn as unknown as unknown[]);
     assert.equal(all.length, 1, `${what}: one solid`);
     assert.equal(all[0]!.unbuilt, undefined, `${what}: ${all[0]!.unbuilt}`);
     within(what, closedVolume(what, indexed(all[0]!.mesh.positions, all[0]!.mesh.indices)), want);
+    await solidsOf({ design: d });
+    const [solid] = shopSolids(walk(d).drawn, solidsWith(buildDesign(d).parts)), out = await exportsOf(d, [solid!]);
+    within(`${what}, GLB`, closedVolume(`${what}, GLB`, glbTris(out.glb)), want);
+    within(`${what}, STL`, closedVolume(`${what}, STL`, stlTris(out.stl)), want);
+    // The same solid with one face left without triangles, as the kernel's open faults leave it.
+    const shape = solid!.shapes[0]!, mesh = shape.mesh.bind(shape);
+    shape.mesh = (o) => { const m = mesh(o); return { ...m, faceGroups: m.faceGroups.map((g, i) => (i ? g : { ...g, count: 0 })) }; };
+    const name = solid!.line.name;
+    await assert.rejects(exportsOf(d, [solid!]), new RegExp(`"${name}" has a face that came out with no triangles`));
   }
 });

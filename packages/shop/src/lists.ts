@@ -3,16 +3,17 @@
 // it today), the steel list for Kyle and Tone and the buy list for Brandon (R80).
 // All made from the part list through core's cutList, nothing else.
 import { csvCell } from "./csvcell.ts";
+import { modelledOf, solidSizes, type ShopSolid } from "./solids.ts";
 import {
   CUT_ORDER, cutList, fraction, fractionWithDecimal, nearestStep, planSticks, sawnLength as sawn, STOCK, stickLength, toSixteenths, v,
   type CutList, type Design, type Part, type SteelLine,
-  stockWeight,
+  stockWeight, weightText,
 } from "@gerarden-cad/core";
 
 // The stick plan lives in core, so the price buys the sticks this list pulls (QA M11).
 export { planSticks };
 
-export interface Piece { design: Design; parts: Part[]; qty?: number; /** Name in the saw list's [..] tags, e.g. "Queens". */ tag?: string }
+export interface Piece { design: Design; parts: Part[]; qty?: number; /** Name in the saw list's [..] tags, e.g. "Queens". */ tag?: string; /** Its modelled solids and bought parts, for a design that has any (step 2.8d). */ solids?: readonly ShopSolid[] }
 
 export interface SawRow { qty: number; length: number; lengthText: string; cut: string; where: string; tags: string }
 /** stick: the stock length each cut comes from (0: one blank per cut, its length not given, so no drop). */
@@ -91,8 +92,17 @@ export function sawListCSV(s: SawList): string {
   return csv(rows);
 }
 
+/**
+ * What a piece with a solid or a bought part weighs, for its cut list and its title block: in full as the cutlist command
+ * says it, and short for the title block's cell. What nobody can weigh is never 0.
+ */
+export function solidWeight(c: CutList): { full: string; short: string } {
+  const none = (c.solids ?? []).filter((s) => s.weightLb === null).length, full = weightText(c.weightLb, c.solids);
+  return { full, short: !none ? full : c.weightLb > 0 ? `${full.split(" for the parts")[0]}, ${none} not weighed` : "weight not known" };
+}
+
 /** One piece's cut list (R64 order) as a CSV with a section column. */
-export function cutListCSV(c: CutList): string {
+export function cutListCSV(c: CutList, solids: readonly ShopSolid[] = []): string {
   const rows: (string | number)[][] = [["Section", "Qty", "Member or part", "Size or length", "Cut", "Where it goes"]];
   for (const l of c.steel) rows.push(["Steel", l.qty, l.member, l.lengthText, l.cut, l.where]);
   for (const l of c.straps) rows.push(["Straps", l.qty, l.member, l.lengthText, l.cut, l.where]);
@@ -101,11 +111,16 @@ export function cutListCSV(c: CutList): string {
   for (const l of c.wood) rows.push(["Wood", l.qty, l.part, l.sizeText, "", l.where]);
   for (const l of c.drawerBoxes) rows.push(["Drawer boxes", l.qty, l.size, "", "", `${l.where} (ordered by ${l.orderedBy})`]);
   for (const l of c.hardware) rows.push(["Hardware", l.qty, l.item, "", "", `${l.where} (ordered by ${l.orderedBy})`]);
-  rows.push([], ["Weight (lb)", Math.round(stockWeight(c) * 10) / 10]);
+  const laser = new Map(solids.map((s) => [s.line.name, s.flat?.label])), all = c.solids ?? [], made = all.filter((s) => !s.bought);
+  for (const s of made) rows.push(["Modelled", 1, `${s.name}, ${s.material}`, solidSizes(s).join(" x "), laser.get(s.name) ? `laser, ${laser.get(s.name)}` : s.made === "not known" ? "" : s.made, s.weightLb === null ? `not weighed: ${s.why}` : `${s.weightLb.toFixed(2)} lb`]); // CAD: a design with a solid is weighed to 0.01 lb
+  rows.push([], all.length ? ["Weight", solidWeight(c).full] : ["Weight (lb)", Math.round(stockWeight(c) * 10) / 10]);
   return csv(rows);
 }
 
 // ---- who orders what (R80) --------------------------------------------------
+
+/** A solid's material is typed as anyone likes, so a metal is known by the word: "4140 steel". Anything else is Brandon's. */
+const METAL = /\b(steel|stainless|alumin(i)?um|brass|bronze|copper|iron|titanium)\b/i;
 
 export interface OrderRow { qty: number; what: string; size: string; pieces: string }
 export interface OrderLists { kyleTone: OrderRow[]; brandon: OrderRow[]; electrician: OrderRow[] }
@@ -130,6 +145,11 @@ export function orderLists(pieces: Piece[]): OrderLists {
     for (const l of cl.wood) add(brandon, l.part, l.sizeText, l.qty * n, t);
     for (const l of cl.drawerBoxes) add(l.orderedBy === "Brandon" ? brandon : kyleTone, "Drawer box, maple dovetail", l.size, l.qty * n, t);
     for (const l of cl.hardware) add(l.orderedBy === "Brandon" ? brandon : l.orderedBy === "Electrician" ? electrician : kyleTone, l.item, "", l.qty * n, t);
+    // A solid we make: from a laser sheet, or from stock nobody has picked yet, so its finished size is said (R80: metal is Kyle and Tone's, the rest Brandon's).
+    for (const s of modelledOf(pc.solids)) {
+      if (s.flat) add(kyleTone, `${s.flat.label} laser`, `${fractionWithDecimal(s.flat.profile.long)} x ${fractionWithDecimal(s.flat.profile.short)}`, n, t);
+      else add(METAL.test(s.line.material) ? kyleTone : brandon, `${s.line.material} for ${s.line.name}`, `${solidSizes(s.line).join(" x ")} finished`, n, t);
+    }
   }
   return { kyleTone, brandon, electrician };
 }
