@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { buildDesign, caseGoods, consoleCase, SCHEMA, TEMPLATES, type Design } from "../src/index.ts";
+import { buildDesign, caseGoods, consoleCase, fraction, SCHEMA, TEMPLATES, templateKind, worldBox, type Design } from "../src/index.ts";
 import { Refusal } from "../src/design.ts";
 
 const CLIENT_D = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../../fixtures/consoles/console.case.json"), "utf8")).params;
@@ -68,4 +68,36 @@ test("a drawer console's customer notes: drawers, slides and shelves in the cust
   const own = buildDesign({ ...design(CLIENT_D), drawing: { customer: { confirm: ["Cord hole places."] } } }).customer!;
   assert.deepEqual(own.confirm, ["Cord hole places."]);
   assert.equal(own.spec[0], `Overall 57" W x 20" D x 17-1/4" H.`);
+});
+
+// Step 2.44e. The drawing gives the overall size of all the parts, the height off the floor (view-sizes.test.ts in drawings);
+// the customer reads the same size beside it. A conference table's border is in its lines and not built yet (step 5.4).
+const { designs } = await import("../../server/src/server.ts"), { listenerFolders } = await import("../../server/src/journal.ts");
+const supplied = listenerFolders.run({ data: import.meta.dirname, backup: undefined }, designs).map((d) => d.design as Design).filter((d) => templateKind(d.template) === "case");
+const VANITY = supplied.find((d) => d.params.wall_unit)!.params as Record<string, unknown> & { wall_unit: { bays: object[] } };
+const HUTCH = { W: 45, D: 24, H: 36, back: "closed", bays: [{ w: 35 }], hutch: { d: 8, h: 72, shelves: [50, 60] } };
+const wall = (unit: object) => ({ ...VANITY, wall_unit: { ...VANITY.wall_unit, ...unit } });
+
+test("the customer's lines give the overall size of the whole piece, as the drawing beside them does", () => {
+  assert.ok(supplied.length >= 6, "the supplied cases");
+  const units = [HUTCH, wall({}), wall({ crown: "none" }), wall({ d: 10.3, h: 96.4, mid: 80.7 })].map(design);
+  for (const d of [...supplied, ...units]) {
+    const { parts, customer } = buildDesign(d), bs = parts.flatMap((p) => (p.shape === "item" ? [] : [worldBox(p)]));
+    const from = (k: number) => Math.min(...bs.map((b) => b[k]!)), to = (k: number) => Math.max(...bs.map((b) => b[k]!));
+    const size = `${fraction(to(1) - from(0))}" W x ${fraction(to(3) - from(2))}" D x ${fraction(to(5))}" H`;
+    assert.equal(customer!.spec[0], `Overall ${size}.`, d.item);
+    assert.equal(customer!.confirm[0], `Overall size (${size} shown).`, d.item);
+  }
+});
+
+test("the customer reads that a wall unit or a hutch is there: its size, doors and shelves", () => {
+  const line = (params: Record<string, unknown>) => buildDesign(design(params)).customer!.spec[1];
+  const bay = (w: number, more: object = {}) => ({ w, ...more }), door = { door: { hinge: "L" } };
+  assert.equal(line(VANITY), `Behind the 77" W x 24" D x 36" H case, a wall unit 75" W x 12" D x 104" H with a black walnut crown: 2 mirror doors, 6 steel shelves behind them, 2 black walnut butcher block shelves in the open bay.`);
+  assert.equal(line(wall({ crown: "none", bays: [bay(26, { ...door, shelves: [60] }), bay(11), bay(26)] })), `Behind the 77" W x 24" D x 36" H case, a wall unit 75" W x 12" D x 104" H: 1 mirror door, 1 steel shelf behind it, 2 open bays.`);
+  assert.equal(line(HUTCH), `On the 45" W x 24" D x 36" H case, an open hutch 43" W x 8" D, its top 72" above the floor: 2 solid black walnut shelves.`);
+  assert.equal(line({ ...HUTCH, hutch: { d: 8, h: 72, shelves: [] } }), `On the 45" W x 24" D x 36" H case, an open hutch 43" W x 8" D, its top 72" above the floor.`);
+  // The doors of a wall unit have handles too, over a case that has none.
+  const open = { ...wall({}), bays: [{ w: 67 }], dividers: false };
+  assert.ok(buildDesign(design(open)).customer!.spec.includes("Stainless bar handles."));
 });
