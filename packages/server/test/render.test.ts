@@ -27,8 +27,9 @@ before(async () => {
 });
 after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
-const ask = (o: unknown, headers: Record<string, string> = {}) =>
-  fetch(`${base}/api/render`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(o) });
+/** As the page asks: with the fingerprint the list gives for the file, unless the test says another. */
+const ask = (o: { saved?: string | undefined; print?: string | undefined; view?: string }, headers: Record<string, string> = {}) =>
+  fetch(`${base}/api/render`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ print: designs().find((d) => d.saved === o.saved)?.print, ...o }) });
 
 test("Render makes a saved version's approval pictures in the data folder, and the app can show each one", async () => {
   const coffee = designs().find((d) => /^Coffee table/.test(d.name))!.design;
@@ -43,6 +44,36 @@ test("Render makes a saved version's approval pictures in the data folder, and t
   assert.equal(pic.status, 200);
   assert.equal(pic.headers.get("content-type"), "image/png");
   assert.deepEqual([...new Uint8Array(await pic.arrayBuffer()).slice(1, 4)], [0x50, 0x4e, 0x47]);
+});
+
+test("two jobs with a piece of the same name and version each keep their own pictures, also after the file has changed; a folder from before is nobody's", async () => {
+  const { SCHEMA } = await import("@gerarden-cad/core");
+  const put = (job: string, w: number) => {
+    const file = path.join(data, "designs", "Synthetic", job, "Twin v1.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, template: "blank@1", customer: "Synthetic", job, item: "Twin", version: "v1", qty: 1, params: {}, overrides: [], drawn: [{ kind: "plate", name: "Shelf", stock: "sheet 11ga", plane: "top", at: [0, 0, 0.1196], w, h: 8 }] }));
+    return `designs/Synthetic/${job}/Twin v1.json`;
+  };
+  const make = async (saved: string) => { const o = (await (await ask({ saved, view: "front" })).json()) as { pictures: { file: string }[]; refusal?: string }; assert.ok(o.pictures, o.refusal); return o.pictures[0]!.file; };
+  const see = async (f: string) => { const r = await fetch(`${base}/api/picture?f=${encodeURIComponent(f)}`); return [r.status, await r.text()] as const; };
+  const north = put("North", 24), south = put("South", 24), opened = designs().find((d) => d.saved === north)!.print;
+  const first = await make(north);
+  fs.appendFileSync(path.join(data, first), "of North"); // the stand-in draws every piece alike
+  const others = [await make(south)];
+  put("North", 33);
+  const late = await ask({ saved: north, print: opened, view: "front" });
+  assert.deepEqual([late.status, await late.json()], [400, { ok: false, refusal: "This file has changed since you opened it. Open it again, then make the pictures.", changed: true }]);
+  others.push(await make(north));
+  assert.equal(new Set([first, ...others]).size, 3);
+  assert.match((await see(first))[1], /of North$/, "the link opens the picture that was shown");
+  for (const f of others) assert.doesNotMatch((await see(f))[1], /of North/);
+  // The folders the pictures were kept in before, by the file name alone.
+  const old = "renders/Twin v1/Synthetic - Twin v1 - approval - front.png";
+  fs.mkdirSync(path.dirname(path.join(data, old)), { recursive: true });
+  fs.writeFileSync(path.join(data, old), "whose?");
+  fs.rmSync(path.join(data, first));
+  for (const f of [old, first]) assert.deepEqual(await see(f), [404, "That picture is not there any more. Open its version in Ivaldi and make the pictures again."]);
+  assert.equal(fs.readFileSync(path.join(data, old), "utf8"), "whose?", "left as it is");
 });
 
 test("a picture is served only from the renders folder, and only a .png", async () => {

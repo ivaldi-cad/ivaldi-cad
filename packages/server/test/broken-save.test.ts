@@ -50,12 +50,14 @@ for (const [item, good, broken, name, state] of [
     const file = path.join(data, v2.o.saved);
     assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).drawn, broken);
 
-    const listed = (await (await fetch(`${base}/api/designs`)).json()) as { saved?: string; design: Design }[];
+    const listed = (await (await fetch(`${base}/api/designs`)).json()) as { saved?: string; print?: string; design: Design }[];
+    /** A saved version as a page names it: its file, and the fingerprint the list gave with it. */
+    const named = (saved: string) => ({ saved, print: listed.find((d) => d.saved === saved)?.print });
     const again = listed.find((d) => d.saved === v2.o.saved)?.design;
     assert.ok(again, "the saved version is in the design list");
     assert.equal(stepList(again).find((s) => s.name === name)?.state, state);
 
-    const compared = await post("compare", { a: v1.o.design, b: again });
+    const compared = await post("compare", { a: v1.o.design, b: again, files: [named(v1.o.saved), named(v2.o.saved)] });
     assert.equal(compared.status, 200, compared.o.refusal);
     assert.match(compared.o.text, /Checks: PASS -> FAIL/);
 
@@ -66,7 +68,7 @@ for (const [item, good, broken, name, state] of [
     assert.equal(v4.status, 200, v4.o.refusal);
 
     const before = files();
-    const shop = await post("shop", { saved: v2.o.saved, by: "Test", why: "Cut it" });
+    const shop = await post("shop", { ...named(v2.o.saved), by: "Test", why: "Cut it" });
     assert.equal(shop.status, 400);
     assert.match(shop.o.refusal!, new RegExp(`"${name}"`));
     const out = path.join(data, "out");

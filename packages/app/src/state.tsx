@@ -37,10 +37,11 @@ import type { Plan } from "./explode.ts";
 import { NOT_KEPT, onNotKept, store } from "./store.ts";
 import { RETRY_WARNING, sameTarget, saveTarget, submitSave, type UnconfirmedSave } from "./save.ts";
 import { heardBackup } from "./still-open.ts";
+import { compareVersions, unsavedName } from "./what-changed.ts";
 
-/** saved: the design's place in the data folder, for one the app or ivaldi saved. */
+/** saved: the design's place in the data folder, for one the app or ivaldi saved; print: the fingerprint of what its file held. */
 /** fresh: a design started from scratch and not saved yet; its first save is its v1 (BUG-10, Dave 12 Dec 2026). */
-export interface Entry { name: string; design: unknown; saved?: string; fresh?: boolean }
+export interface Entry { name: string; design: unknown; saved?: string; print?: string; fresh?: boolean }
 export const membersOf = (list: readonly Drawn[]): DrawnMember[] => list.filter((d): d is DrawnMember => d.kind === "member");
 /** How far right (X) these drawn parts reach, each placed as the design places it; one that cannot be made yet adds nothing. */
 export const rightOf = (list: readonly Drawn[]): number =>
@@ -69,8 +70,20 @@ const VERSION_LIMIT = 5; // CAD: most recently opened versions, including the on
 type Direction = "undo" | "redo";
 
 export function useApp() {
-  const [{ designs, listed, pick, error }, setList] = useState({ designs: [] as Entry[], listed: false, pick: 0, error: "" });
-  const setPick = (pick: number) => setList((s) => ({ ...s, pick }));
+  // again: the saved files as they read now, once the server said that one is not as this page has it. The open version stays as it is until it is opened again.
+  const [{ designs, listed, pick, error, again }, setList] = useState({ designs: [] as Entry[], listed: false, pick: 0, error: "", again: undefined as Map<string, Entry> | undefined });
+  const asNow = (again: Map<string, Entry> | undefined, d: Entry) => { const now = again?.get(d.saved ?? ""); return now && now.print !== d.print ? now : d; };
+  const outdated = !!designs[pick] && asNow(again, designs[pick]) !== designs[pick];
+  const setPick = (pick: number) => setList((s) => ({ ...s, pick, designs: s.again ? s.designs.map((d) => asNow(s.again, d)) : s.designs, again: undefined }));
+  /** An answer about saved files, passed on; when one of them has changed, the list is read again. */
+  async function heard<T extends { changed?: true }>(asked: Promise<T>): Promise<T> {
+    const a = await asked;
+    if (!a.changed) return a;
+    const list = await fetch("/api/designs").then((r) => (r.ok ? r.json() : [])).catch(() => []) as Entry[];
+    const again = new Map(list.flatMap((d) => (d.saved && d.print ? [[d.saved, d]] : [])));
+    setList((s) => ({ ...s, again, designs: s.designs.map((d, i) => (i === s.pick ? d : asNow(again, d))) }));
+    return a;
+  }
   // File reads and version checks can finish on either side of the startup response.
   const addDesign = (entry: Entry) => setList((s) => ({ ...s, designs: [...s.designs, entry], pick: s.designs.length }));
   /** What is read out after a part is made, updated or taken out (QA A11Y-02): one status line, said once. */
@@ -807,7 +820,7 @@ export function useApp() {
     const extra = designs.filter((x) => x.name.endsWith("(opened)"));
     const all = [...d, ...extra];
     modelled.acceptSaved((d[savedIndex]!.design as { drawn?: Drawn[] }).drawn ?? []);
-    setList({ designs: all, pick: savedIndex, listed: true, error: "" });
+    setList({ designs: all, pick: savedIndex, listed: true, error: "", again: undefined });
     return a;
   }
 
@@ -830,16 +843,10 @@ export function useApp() {
 
   async function whatChanged() {
     const me = versions.findIndex((v) => v.i === pick);
-    const before = changes ? { name: designs[pick]!.name, design: base } : me > 0 ? { name: designs[versions[me - 1]!.i]!.name, design: designs[versions[me - 1]!.i]!.design } : null;
+    const last = designs[versions[me - 1]?.i ?? -1], before = changes ? { name: designs[pick]!.name, design: base, file: active } : last ? { name: last.name, design: last.design, file: last } : null;
     if (!before || !shownDesign) return;
-    const to = changes ? `${designs[pick]!.name} with ${changes} unsaved change${changes === 1 ? "" : "s"}` : designs[pick]!.name;
-    try {
-      const r = await fetch("/api/compare", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ a: before.design, b: shownDesign, names: [before.name, to] }) });
-      const a = (await r.json()) as { ok: boolean; text?: string; refusal?: string };
-      setChanged({ from: before.name, to, text: a.ok ? a.text ?? "" : `The compare was refused: ${a.refusal}` });
-    } catch {
-      setChanged({ from: before.name, to, text: NO_ANSWER });
-    }
+    const to = changes ? unsavedName(designs[pick]!.name, changes) : designs[pick]!.name;
+    setChanged(await heard(compareVersions(before, { name: to, design: shownDesign, file: active })));
   }
 
   /**
@@ -1111,7 +1118,7 @@ export function useApp() {
     { label: "Show everything", run: () => { setOnly(""); setHidden(new Set()); } },
   ] : [];
 
-  return { travel, historyHeld, setOpenTools, waitingTool, solidAction, checks, notChecked, acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changeStep, changed, changes, commit, cut, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, hiddenCount, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plan, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMaterial, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopSolids, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, solidPicked, solidRows, modelled, openSolid, preview, setPreview, solidBefore: solidBefore.current, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, unchecked, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
+  return { outdated, travel, historyHeld, heard, setOpenTools, waitingTool, solidAction, checks, notChecked, acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changeStep, changed, changes, commit, cut, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, hiddenCount, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plan, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMaterial, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopSolids, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, solidPicked, solidRows, modelled, openSolid, preview, setPreview, solidBefore: solidBefore.current, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, unchecked, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
 }
 
 export type Ctx = ReturnType<typeof useApp>;

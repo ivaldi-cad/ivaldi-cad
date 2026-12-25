@@ -4,18 +4,20 @@ import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { readout } from "../panels/tools.tsx";
 import type { Ctx } from "../state.tsx";
 import type { Viewer } from "../viewer.ts";
+import { about, isNews, useNews } from "./asked.ts";
 import { Bar } from "./bar.tsx";
 import { Cube, type useTurn } from "./cube.tsx";
 import { comeBack, goAway, markerBack, nameOf, settle, stop } from "./draw.tsx";
 import { Files, Rescue } from "./files.tsx";
 import { Find, Help } from "./find.tsx";
-import { TABS, type Page } from "./keep.ts";
+import { PAGES, TABS, type Page } from "./keep.ts";
 import { layOut } from "./layout.ts";
 import { Checks, Cut, Glance, hasRules, Parts, Rules, Sizes } from "./lists.tsx";
 import { BarMenu } from "./menu.tsx";
 import { Over } from "./over.tsx";
 import { FAR, Pane } from "./panes.tsx";
 import { useScreen, type Live, type Screen } from "./screen.ts";
+import { Pictures, ShopFiles, WhatChanged } from "./shop.tsx";
 import type { Go } from "./switch.ts";
 import { Timeline } from "./timeline.tsx";
 import { toolWords } from "./tool.tsx";
@@ -41,10 +43,11 @@ function Word({ c, s }: { c: Ctx; s: Screen }) {
 }
 
 function Panel({ c, s, id }: { c: Ctx; s: Screen; id: Page }) {
+  const alone = id in PAGES;
   return (
-    <Pane s={s} id="panel" name={id === "files" ? "Open and save" : TABS[id]} label="Window" onClose={() => s.set({ page: null })}>
-      {id !== "files" && <div class="tabrow" role="group" aria-label="Lists">{(Object.keys(TABS) as (keyof typeof TABS)[]).map((k) => <button aria-pressed={k === id} onClick={() => s.set({ page: k })}>{TABS[k]}</button>)}</div>}
-      <div class="body">{id === "cut" && c.rolled !== undefined && <p class="back">The timeline is rolled back to step {c.rolled}. This counts the piece as it stands there, not the whole design.</p>}{id === "files" ? <Files c={c} s={s} /> : id === "cut" ? <Cut c={c} /> : id === "rules" ? <Rules c={c} /> : id === "checks" ? <Checks c={c} /> : id === "sizes" ? <Sizes c={c} s={s} /> : <Parts c={c} />}</div>
+    <Pane s={s} id="panel" name={{ ...TABS, ...PAGES }[id]} label="Window" onClose={() => s.set({ page: null })}>
+      {!alone && <div class="tabrow" role="group" aria-label="Lists">{(Object.keys(TABS) as (keyof typeof TABS)[]).map((k) => <button aria-pressed={k === id} onClick={() => s.set({ page: k })}>{TABS[k]}</button>)}</div>}
+      <div class="body">{id === "cut" && c.rolled !== undefined && <p class="back">The timeline is rolled back to step {c.rolled}. This counts the piece as it stands there, not the whole design.</p>}{id === "files" ? <Files c={c} s={s} /> : id === "shop" ? <ShopFiles c={c} /> : id === "pictures" ? <Pictures c={c} /> : id === "changed" ? <WhatChanged c={c} /> : id === "cut" ? <Cut c={c} /> : id === "rules" ? <Rules c={c} /> : id === "checks" ? <Checks c={c} /> : id === "sizes" ? <Sizes c={c} s={s} /> : <Parts c={c} />}</div>
     </Pane>
   );
 }
@@ -80,6 +83,7 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
   const s = useScreen(live, go, lost), root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => settle(s), [c.sketches, c.saving, s.doing]);
   const { kept, held } = s, { viewer } = c;
+  useNews(about(c.designs[c.pick]), s);
   // The short rules panel hangs at the right edge while no other window stands there; moved, it stays where it is.
   const taken = (kept.help && !kept.at.help) || (s.page && !kept.at.panel);
   const glance = !s.job && kept.glance && hasRules(c) && (!!kept.at.glance || (s.roomy && !taken));
@@ -124,7 +128,7 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
     if (version.current === c.savedDrawn) return;
     version.current = c.savedDrawn;
     s.asked.current++; s.pick({}); s.setMenu(null);
-    if (!c.saving) s.hush((of) => !of);
+    if (!c.saving) s.hush((of) => !of || isNews(of));
     s.setDoing((d) => (c.saving && d?.kind === "sketch" ? d : null)); // the same design, saved: its sketch goes on
   }, [c.savedDrawn]);
   // "Undo changes" took away what a tool in hand had changed too, so it goes, and puts nothing back.
