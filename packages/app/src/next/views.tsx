@@ -3,8 +3,10 @@
 // the app's own state, the same the old screen has, and none of it touches the design.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { decimal } from "@gerarden-cad/core/units";
 import type { Ctx } from "../state.tsx";
 import { ACROSS, percent, SAY, tipWords, viewSaid, whole } from "../view-words.ts";
+import { tooFine } from "../solids/rules.ts";
 import type { Axis } from "../viewer.ts";
 import { behind } from "./lists.tsx";
 import { Line, path } from "./marks.tsx";
@@ -15,8 +17,10 @@ import { notSize, readSize, showSize } from "./size.ts";
 const AXES = ACROSS.map(([a]) => a);
 const FINE = 16, BIG = 16; // CAD: the slice moves a sixteenth of an inch at a time, or of a piece under an inch; with Shift that many of them
 const OFF = { x: 14, y: 18, rim: 8 }; // CAD: pixels the name keeps from the pointer and from the edge of the window
+const NOISE = 6e-5; // CAD: inches; an end is shown to four decimals, and typed so it is taken
 const EDGE_ON = 40; // CAD: looked at so straight that the whole piece is shorter than this along the axis, in pixels, the handle goes by up and down
 const FULL = 200; // CAD: pixels up or down that go through the whole piece then
+const SQUARE = 0.99985; // CAD: the cosine of 1 degree, what a sketch takes as square to the room (sketch-face.ts)
 const PERCENT = 0.01; // CAD: the slider that pulls it apart goes by one percent
 
 /** Something else has the hands: a tool, a box or a sketch. */
@@ -27,7 +31,11 @@ const cut = (c: Ctx, s: Screen, axis: Axis) => { s.say(null); c.setFacing(false)
 export function slice(c: Ctx, s: Screen): void {
   if (c.axis || asking(c, s)) { c.setFacing(false); c.setAxis(""); return s.say(null); }
   if (busy(c, s) || c.facing) return cut(c, s, "x");
-  c.faceThen.current = ({ normal }) => cut(c, s, AXES[normal.reduce((best, n, i) => (Math.abs(n) > Math.abs(normal[best]!) ? i : best), 0)]!);
+  c.faceThen.current = ({ normal }) => {
+    const i = normal.reduce((best, n, i) => (Math.abs(n) > Math.abs(normal[best]!) ? i : best), 0);
+    cut(c, s, AXES[i]!);
+    if (Math.abs(normal[i]!) < SQUARE) s.say(SAY.leans(ACROSS[i]![1]));
+  };
   c.setFacing(true);
   s.say(SAY.pickSlice);
 }
@@ -59,6 +67,9 @@ function sliceAt(c: Ctx) {
   return { box, i, lo, hi, span, step, place: lo + c.at * span, go };
 }
 
+/** A place as it is, to the four decimals a size may have; a fraction only when it is one. */
+const exact = (n: number) => { const d = Number(decimal(n)); return d * FINE === Math.round(d * FINE) ? showSize(d) : decimal(n); };
+
 /** One line of the strip. Esc in it takes that one thing off, and the keyboard goes back to the view. */
 function Row({ name, off, held, children }: { name: string; off: () => void; held?: (in_: boolean) => void; children: ComponentChildren }) {
   return <div class="vrow" role="group" aria-label={name} onFocusIn={() => held?.(true)} onFocusOut={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) held?.(false); }}
@@ -67,16 +78,17 @@ function Row({ name, off, held, children }: { name: string; off: () => void; hel
 
 function Place({ c }: { c: Ctx }) {
   const [text, setText] = useState<string | undefined>(), at = sliceAt(c), [bad, setBad] = useState("");
-  useEffect(() => { setText(undefined); setBad(""); }, [c.axis, c.at]);
+  useLayoutEffect(() => { setText(undefined); setBad(""); }, [c.axis, c.at]);
   if (!at) return null;
   const keep = () => {
-    const n = text === undefined ? at.place : readSize(text);
-    if (n === null) return setBad(notSize(text));
-    if (n < at.lo - 1e-6 || n > at.hi + 1e-6) return setBad(SAY.outside(showSize(at.lo), showSize(at.hi))); // CAD: float noise
-    setText(undefined); setBad(""); at.go(n);
+    if (text === undefined) return;
+    const n = readSize(text), fine = tooFine(text);
+    if (fine || n === null) return setBad(fine || notSize(text));
+    if (n < at.lo - NOISE || n > at.hi + NOISE) return setBad(SAY.outside(exact(at.lo), exact(at.hi)));
+    setText(undefined); setBad(""); at.go(Number(decimal(n)));
   };
-  return <><label>at <input class="mono" aria-label="Where it is sliced, in inches" autocomplete="off" spellcheck={false} aria-invalid={!!bad || undefined} value={text ?? showSize(at.place)} onFocus={(e) => e.currentTarget.select()}
-    onInput={(e) => { setText(e.currentTarget.value); setBad(""); }} onBlur={() => { setText(undefined); setBad(""); }}
+  return <><label>at <input class="mono" aria-label="Where it is sliced, in inches" autocomplete="off" spellcheck={false} aria-invalid={!!bad || undefined} value={text ?? exact(at.place)} onFocus={(e) => e.currentTarget.select()}
+    onInput={(e) => { setText(e.currentTarget.value); setBad(""); }} onBlur={keep}
     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); keep(); } else if (e.key === "Escape" && text !== undefined) { e.preventDefault(); e.stopPropagation(); setText(undefined); setBad(""); } }} /> in</label>
     {bad && <span class="warn" role="alert">{bad}</span>}</>;
 }
@@ -88,9 +100,14 @@ function Strip({ c, s }: { c: Ctx; s: Screen }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.marginTop = "";
-    const r = el.getBoundingClientRect(), under = [...el.parentElement!.querySelectorAll(".opts.first, .treeback")].map((e) => e.getBoundingClientRect()).filter((b) => b.left < r.right && r.left < b.right && b.top < r.bottom && r.top < b.bottom);
-    if (under.length) el.style.marginTop = `${Math.max(...under.map((b) => b.bottom)) - r.top + OFF.rim}px`;
+    const put = () => {
+      el.style.marginTop = "";
+      const r = el.getBoundingClientRect(), under = [...el.parentElement!.querySelectorAll(".opts.first, .treeback")].map((e) => e.getBoundingClientRect()).filter((b) => b.left < r.right && r.left < b.right && b.top < r.bottom && r.top < b.bottom);
+      if (under.length) el.style.marginTop = `${Math.max(...under.map((b) => b.bottom)) - r.top + OFF.rim}px`;
+    };
+    put();
+    const again = requestAnimationFrame(put); // a tool's boxes stand there one drawing later than the strip (over.tsx)
+    return () => cancelAnimationFrame(again);
   });
   if (!said.length && !ask && !slider) return null;
   if (short) return <section class="ui views short" aria-label="On in the view" ref={ref}><span>{said.join(". ")}.</span><button onClick={() => allOff(c, s)}>Whole view</button></section>;
@@ -123,7 +140,7 @@ function Handle({ c, s }: { c: Ctx; s: Screen }) {
   const ring = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)], seen = ring.map((p) => pixel(lens, p));
   // It stands on the edge that is highest in the picture, so it is off the piece as far as it can be.
   const [edge] = ring.map((p, n): { p: P3; y: number } => { const q = ring[(n + 1) % ring.length]!, mid = p.map((x, m) => (x + q[m]!) / 2) as P3; return { p: mid, y: pixel(lens, mid)[1] }; }).sort((a, b) => a.y - b.y); // CAD: the middle of an edge
-  const [x, y] = pixel(lens, edge!.p), says = `${showSize(place)} in`;
+  const [x, y] = pixel(lens, edge!.p), says = `${exact(place)} in`;
   const down = (e: PointerEvent) => {
     if (e.button) return;
     const el = e.currentTarget as HTMLElement, r = c.host.current!.getBoundingClientRect(), dir = [0, 0, 0] as P3, end = [...edge!.p] as P3, here = (m: PointerEvent): P2 => [m.clientX - r.left, m.clientY - r.top];

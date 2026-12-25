@@ -3,7 +3,7 @@
 import type { VNode } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { Ctx } from "../state.tsx";
-import { readout } from "../view-words.ts";
+import { readout, SAY } from "../view-words.ts";
 import type { Viewer } from "../viewer.ts";
 import { about, isNews, useNews } from "./asked.ts";
 import { Bar } from "./bar.tsx";
@@ -128,6 +128,18 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
     const d = c.drawn.find((x) => x.name === s.step), part = d && ("into" in d && d.into ? d.into : d.name);
     if (s.face ? s.face.id !== c.selected : s.step && c.selected && nameOf(c, c.selected) !== part) s.pick({});
   }, [c.selected]);
+  // What a slice, one group alone, a hidden part or the explode takes out of sight is let go of: a tool would work on what nobody sees.
+  useLayoutEffect(() => {
+    const v = viewer.current;
+    if (!v) return;
+    v.onSight = () => {
+      const { c, s } = latest.current, part = c.selected && !v.sees(c.selected), place = s.face && !v.sees(s.face.id, s.face.point), point = c.measuring && v.dropPoint();
+      if (point) c.setMeasured(null);
+      if (part || place) { c.setSelected(null); s.pick({}); }
+      if (place || point) s.say(SAY.gone);
+    };
+    return () => { v.onSight = () => {}; };
+  }, [viewer.current]);
   // Another design or version has steps of its own, so nothing in the hand goes on, and no late answer is for it (E48).
   const version = useRef(c.savedDrawn);
   useLayoutEffect(() => {

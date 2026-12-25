@@ -21,6 +21,8 @@ export const SAY = {
   pickSlice: "Click a face to slice along it, or pick X, Y or Z.",
   uncut: "Only the view changes. The weight, the cut list, the checks and the shop files are of the whole piece.",
   glass: "Keeps the rest as glass, instead of hiding it",
+  gone: "The place you picked is out of sight now, so it is let go of. Pick one that shows.",
+  leans: (across: string) => `That face leans. A slice goes straight across X, Y or Z, so the nearest was taken: ${across}.`,
   grab: "Pull it to move the slice, or use the arrow keys",
   outside: (lo: string, hi: string) => `The piece runs from ${lo} to ${hi} here.`,
 };
