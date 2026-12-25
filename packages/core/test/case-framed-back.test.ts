@@ -46,7 +46,8 @@ test("no backer and no backer screws behind a framed back; the notes and the cus
   const b = consoleCase.build(CASE);
   assert.equal(b.parts.some((p) => p.role === "back.backer" || p.role === "backer-screws"), false);
   assert.ok(b.notes.some((n) => /framed back: 3 panels of 16 ga HRPO like the sides/.test(n)), b.notes.join("\n"));
-  assert.ok(b.customer!.spec.some((s) => s === "Steel panel sides; steel panel back, framed like the sides."), b.customer!.spec.join("\n"));
+  const { spec } = consoleCase.customer(CASE);
+  assert.ok(spec.some((s) => s === "Steel panel sides; steel panel back, framed like the sides."), spec.join("\n"));
 });
 
 test("a framed back of wood boards or mesh, as the sides", () => {
