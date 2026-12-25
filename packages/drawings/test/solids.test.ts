@@ -82,7 +82,7 @@ test("a solid the set is not given is still named as left out, and one too big f
   const { design, solids } = await made([...block("Block", [0, 0, 0], 6, 4, 1), ...block("Pad", [0, 10, 0], 2, 2, 1)]);
   await assert.rejects(shopDrawingSet(design, { ...O, modelled: solids.slice(0, 1) }), /has only solids \(Pad\), and its drawing set cannot be made from solids yet/);
   const { solids: big } = await made(block("Mast", [0, 0, 0], 4, 600, 1));
-  assert.throws(() => solidSheet(big), /"Mast" does not fit a drawing sheet at any standard scale, even 1:48/);
+  assert.throws(() => solidSheet(big), /"Mast" does not fit a drawing sheet at any standard scale, even 1:64/);
 });
 
 test("the title block and the cut list say one weight: a bought part counts, and nothing weighed is not known, never 0", async () => {
