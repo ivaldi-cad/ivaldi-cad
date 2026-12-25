@@ -128,6 +128,22 @@ test("a design file is read by the shop's own limits, also to look up its histor
   assert.equal((await run(["history", design])).exit, 2);
 });
 
+test("new, set and override end as check does when something is not covered, and the job record says not covered, never fail", async () => {
+  const make = (word: string) => ["new", "case.console@1", "--param", "W=48", "--param", "D=16", "--param", "H=34", "--param", "back=closed", "--param", "dividers=no", "--param", "finish=raw-permalac", "--param", 'bays=[{"w":18},{"w":18}]', "--customer", "TEST", "--job", word, "--item", "Case", "--by", "Pat", "--why", "x"];
+  const mine = await run(make("OURS"));
+  assert.ok(mine.json.check, mine.text);
+  assert.deepEqual([mine.exit, (mine.json.check as J).result, "notCovered" in (mine.json.check as J)], [0, "pass", false], mine.text);
+  shopOn((s) => { delete s.numbers.SHEET_OFF_FLOOR.value; s.numbers.SHEET_OFF_FLOOR.status = "waiting"; });
+  const made = await run(make("WAITS")), at = made.json.file as string;
+  const next = await run(["set", at, "H=36", "--by", "Pat", "--why", "x"]);
+  const moved = await run(["override", next.json.file as string, "add", "top.gusset.front.2", "--move", "0.0625,0,0", "--by", "Pat", "--why", "x"]);
+  assert.ok(moved.json.check, moved.text);
+  for (const r of [made, next, moved]) assert.deepEqual([r.exit, (r.json.check as J).result], [(await run(["check", r.json.file as string])).exit, "incomplete"], r.text);
+  assert.equal(made.exit, 1);
+  const rows = (await run(["history", at])).text.split("\n").filter((l) => / check /.test(l));
+  assert.equal(rows.length, 3); for (const l of rows) { assert.match(l, /NOT COVERED: R67 Sheet parts/); assert.doesNotMatch(l, /FAIL/); }
+});
+
 test("a number that is waiting stops a piece that is built from it, by its name", async () => {
   shopOn((s) => { delete s.numbers.FACE_RECESS.value; s.numbers.FACE_RECESS.status = "waiting"; });
   const r = await run(["check", design]);

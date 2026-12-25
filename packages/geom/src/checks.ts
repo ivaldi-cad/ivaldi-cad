@@ -1689,6 +1689,9 @@ function frontChecks(solids: Solid[], items: ItemPart[], kitchen?: "base" | "upp
 }
 
 export const failed = (cs: Check[]) => cs.filter((c) => c.state === "FAIL" || c.state === "SKIP");
+/** What failed, and under a shop's own rules what could not be checked, which is no fail: it holds the piece up and says so. */
+export const fails = (cs: Check[]): { bad: Check[]; notCovered?: Check[] } => activeRules() === GERARDEN ? { bad: failed(cs) }
+  : { bad: cs.filter((c) => c.state === "FAIL"), notCovered: cs.filter((c) => c.state === "SKIP") };
 
 /**
  * One checks row for each step that did not build (D6): a broken or waiting step FAILS and says why, a turned-off one is

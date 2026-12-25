@@ -11,7 +11,7 @@ import { spawn, spawnSync } from "node:child_process";
 import {
   activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, checkSketch, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkRange, checkSavedShells, cutList, drawnAsTyped, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, storedName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
-import { failed, isSolid, runChecks, stepChecks, verdict, type Check } from "@gerarden-cad/geom";
+import { fails, isSolid, runChecks, stepChecks, verdict, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
 import {
   backupAll, backupDir, changeText, dataDir, designChanges, hashOf, jobName, listenerFolders, oneAtATime, preflightVersionRecords, readJournal, record, recordChange, recordCheck, recordDesign, recording, stableJSON, versions, type Backup, type Change, type Entry,
@@ -518,20 +518,19 @@ async function checked(design: Design) {
   const b = buildAround(checkKept(design));
   const stuck = await stuckIn(design); // the solid modeller looks first: the checks are plain arithmetic, and read what it found (step 2.8c)
   const checks = [...runChecks(b.parts, intentOf(b.design)), ...stepChecks(b.steps)]; // a turned-off or broken step is named (D6)
-  const bad = failed(checks), left = solidsNotChecked(solidsWith(b.parts));
+  const { bad, notCovered } = fails(checks), left = solidsNotChecked(solidsWith(b.parts));
   // With a solid the checks do not cover, a design that fails nothing is incomplete, never a pass (PLAN.md 2.8a).
-  if (activeRules() === GERARDEN) return { b, checks, bad, left, stuck, result: bad.length ? "fail" as const : left.names.length ? "incomplete" as const : "pass" as const };
-  // Under a shop's own rules a check that cannot be made is not a fail: it holds the piece up and says so.
-  const fails = bad.filter((c) => c.state === "FAIL"), notCovered = bad.filter((c) => c.state === "SKIP");
-  return { b, checks, bad: fails, notCovered, left, stuck, result: fails.length ? "fail" as const : notCovered.length || left.names.length ? "incomplete" as const : "pass" as const };
+  return { b, checks, bad, ...(notCovered ? { notCovered } : {}), left, stuck, result: bad.length ? "fail" as const : notCovered?.length || left.names.length ? "incomplete" as const : "pass" as const };
 }
 type Left = ReturnType<typeof solidsNotChecked>;
 const checkJSON = (c: { result: string; bad: Check[]; notCovered?: Check[]; left: Left }) => ({ result: c.result, failed: c.bad, ...(c.notCovered ? { notCovered: c.notCovered } : {}), ...(c.left.names.length ? { notChecked: c.left.names, whyNotChecked: c.left.why } : {}) });
+/** The checks a shop's own rules could not answer, by name. */
+const notCoveredText = (cs: Check[] = []) => (cs.length ? `NOT COVERED: ${cs.map((c) => `${c.rule} ${c.name}`).join(", ")}` : "");
 const checkSummary = ({ checks, bad, notCovered, left: { names, why } }: { checks: Check[]; bad: Check[]; notCovered?: Check[]; left: Left }) => {
   const left = names.length ? solidsNotCheckedNamed(names, why) : "";
   if (notCovered) {
     const n = (s: string) => checks.filter((c) => verdict(c) === s).length, counts = `(${n("pass")} PASS, ${n("not covered")} NOT COVERED)`;
-    const waits = [...(notCovered.length ? [`NOT COVERED: ${notCovered.map((c) => `${c.rule} ${c.name}`).join(", ")}`] : []), ...(left ? [left] : [])].join("; ");
+    const waits = [notCoveredText(notCovered), left].filter(Boolean).join("; ");
     if (bad.length) return `FAIL: ${bad.map((c) => `${c.rule} ${c.name}`).join(", ")}${waits && `; ${waits}`} ${counts}`;
     return waits ? `NOT ALL CHECKED: ${waits}; the rest has no failures ${counts}` : `PASS: nothing fails ${counts}`;
   }
@@ -624,7 +623,7 @@ async function newDesign(a: Args): Promise<Answer> {
   });
   const lb = totalWeight(c.b.parts);
   return {
-    exit: c.bad.length || !backup.ok ? 1 : 0,
+    exit: c.bad.length || c.notCovered?.length || !backup.ok ? 1 : 0,
     json: { file, design, parts: partCount(c.b.parts), weightLb: lb, weightNote: WEIGHT_NOTE, check: checkJSON(c), job: jobName(design), backup },
     text: [`Wrote ${file}`, `  ${label(design)} (${template}): ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`,
       `  Recorded in the job record for "${jobName(design)}", by ${w.by}: ${w.why}`, `  ${backupText(backup)}`].join("\n"),
@@ -776,7 +775,7 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   const drawnLine = drawnSaid.filter(Boolean);
   if (drawnLine.length) said.push(`drawn: ${drawnLine.join(", ")}`);
   return {
-    exit: c.bad.length || c.stuck.length || !backup.ok ? 1 : 0,
+    exit: c.bad.length || c.notCovered?.length || c.stuck.length || !backup.ok ? 1 : 0,
     json: { file: out, ...(first ? {} : { from: old.version }), version, changes, ...(known ? { already: true } : {}), ...(arcs.length ? { arcs } : {}), design: next, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
     text: [again ? `Already saved as ${out}: nothing changed since, so no second copy was made.` : `Wrote ${out}`, `  ${label(next)}, ${first ? "its first version" : `from ${old.version}`}: ${said.join(", ")}`, ...arcs.map((x) => `  ${x}`),
       `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`, ...notFinished(c.stuck),
@@ -877,7 +876,7 @@ function summary(e: Entry): string {
   switch (e.kind) {
     case "design": return "changes" in d ? listed || "no change" : "first version";
     case "check": {
-      const left = d.notChecked ? solidsNotCheckedNamed(d.notChecked as string[], d.whyNotChecked as Record<string, string> | undefined) : "";
+      const left = [notCoveredText(d.notCovered as Check[] | undefined), d.notChecked ? solidsNotCheckedNamed(d.notChecked as string[], d.whyNotChecked as Record<string, string> | undefined) : ""].filter(Boolean).join("; ");
       return d.result === "fail" ? `FAIL: ${d.refusal ?? (d.failed as Check[]).map((c) => `${c.rule} ${c.name}`).join(", ")}${left && `; ${left}`}`
         : `${String(d.result).toUpperCase()}, ${d.parts} parts${left && `, ${left}`}`;
     }
@@ -1410,7 +1409,7 @@ async function override(a: Args): Promise<Answer> {
   const name = partFor(c.b.parts, edit.part)?.name ?? target?.name ?? edit.part;
   const did = action === "add" ? `added an override on ${edit.part} (${name}): moved ${moveText(edit.move)} (X, Y, Z)` : `removed the override on ${edit.part} (${name})`;
   return {
-    exit: c.bad.length || c.stuck.length || !backup.ok ? 1 : 0,
+    exit: c.bad.length || c.notCovered?.length || c.stuck.length || !backup.ok ? 1 : 0,
     json: { file: out, from: old.version, version, action, override: edit, forced: broken.length > 0, ...(arcs.length ? { arcs } : {}), design: made, parts: partCount(c.b.parts), ...stuckJSON(c.stuck), check: checkJSON(c), job, backup },
     text: [`Wrote ${out}`, `  ${label(made)}, from ${old.version}: ${did}. Why: ${w.why}`, ...arcs.map((x) => `  ${x}`),
       `  ${partCount(c.b.parts)} parts, ${lbText(c.b.parts)}. Checks ${checkSummary(c)}.`, ...notFinished(c.stuck),
