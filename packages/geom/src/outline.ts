@@ -101,7 +101,20 @@ function onSeg(p: P2, a: P2, c: P2): boolean {
  * counter-clockwise outer loop less its clockwise holes. Holes are joined to
  * the outer loop by bridges (Eberly), then ears are clipped.
  */
-export function triangulate(outer: readonly P2[], holes: readonly (readonly P2[])[]): number[] {
+export function triangulate(outer: readonly P2[], holes: readonly (readonly P2[])[]): readonly number[] {
+  // A curved table's outline takes 30 ms, and the same one comes back for each like part, each check and each picture (step 2.11).
+  const key = JSON.stringify([outer, holes]);
+  let tris = cutUp.get(key);
+  if (!tris) {
+    if (cutUp.size >= OUTLINES_KEPT) cutUp.clear();
+    cutUp.set(key, tris = ears(outer, holes));
+  }
+  return tris;
+}
+const OUTLINES_KEPT = 200; // CAD: a few designs' worth of outlines
+const cutUp = new Map<string, readonly number[]>();
+
+function ears(outer: readonly P2[], holes: readonly (readonly P2[])[]): number[] {
   const pts: P2[] = [...outer, ...holes.flat()];
   let ring = outer.map((_, i) => i);
   let base = outer.length;
