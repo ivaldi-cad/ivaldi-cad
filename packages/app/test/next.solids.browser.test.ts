@@ -331,15 +331,12 @@ for (const look of LOOKS) test(`every box of these tools at 1366 x 768 in the ${
   await step(p, "Half").click();
   await use(p, "revolve"); await ready(p); await p.locator('.view[data-outside="0"]').waitFor(); await size(p, "Angle").fill("120"); await ready(p);
   await red(p, "a revolve", ["Angle"]); await clear(p, "a revolve"); await tidy(p, "a revolve"); await contrast(p, "a revolve");
-  if (look === "light") await p.screenshot({ path: "../../out/a4-revolve.png" });
   await p.keyboard.press("Escape");
   await step(p, "Hole 1").dblclick();
   await use(p, "pattern"); await size(p, "Count").fill("4"); await size(p, "Spacing").fill("1-1/2"); await ready(p);
   await red(p, "a row", ["X", "Y", "Size", "Count", "Spacing"]); await clear(p, "a row"); await tidy(p, "a row"); await contrast(p, "a row");
-  if (look === "dark") await p.screenshot({ path: "../../out/a4-row.png" });
   await use(p, "mirror"); await ready(p);
   await red(p, "a mirror", ["X", "Y", "Size"]); await clear(p, "a mirror"); await tidy(p, "a mirror"); await contrast(p, "a mirror");
-  if (look === "light") await p.screenshot({ path: "../../out/a4-mirror.png" });
   await p.keyboard.press("Escape");
   await step(p, "Block").dblclick(); await ready(p);
   await clear(p, "an extrude"); await contrast(p, "an extrude");
