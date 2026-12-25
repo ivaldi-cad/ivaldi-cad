@@ -118,7 +118,17 @@ function rows(flag: string, typed: string[]): Fields[] {
 function edit(file: string, step: Fields, words: [string, string][], many: Record<string, string[]>, adding: boolean): void {
   const name = String(step.name); // as it is called now: name= gives it another
   if (step.kind === "flange") {
-    try { return flangeStep(step, words, adding); } catch (e) { throw e instanceof Refusal ? refused(about(name, e.message)) : e; }
+    try {
+      const fields = words.filter(([key, text]) => {
+        if (key !== "holes" && key !== "slots") return true;
+        if (text !== "none") throw new Refusal(`${key}= only takes none. Give the cuts with --hole or --slot.`);
+        delete step[key];
+        return false;
+      });
+      flangeStep(step, fields, adding);
+      for (const flag of ["--hole", "--slot"]) if (many[flag]) step[ROWS[flag]!.key] = rows(flag, many[flag]);
+      return;
+    } catch (e) { throw e instanceof Refusal ? refused(about(name, e.message)) : e; }
   }
   for (const [key, text] of words) {
     const list = Object.entries(ROWS).find(([, r]) => r.key === key || (key === "corners" && r.key === "shape"));
@@ -361,6 +371,10 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
         next = follow(next, found.name, changed.name);
       }
     } else if (action === "remove") {
+      if (found.kind === "flange" && (found.holes?.length || found.slots?.length)) {
+        const key = found.holes?.length ? "hole" : "slot";
+        throw new Refusal(`"${found.name}" still carries ${key} 1. Clear its cuts first with ${key}s=none.`);
+      }
       next = without(list, found, file);
     } else if (action === "earlier" || action === "later") {
       const to = action === "earlier" ? i - 1 : i + 1;

@@ -29,7 +29,7 @@ test("saved flanges follow their plate, resolve named sizes, and respect suppres
   assert.deepEqual(states(disabled), ["Tray:off", "Lip:waits"]);
   assert.throws(() => buildDesign(disabled), /earlier active plate/);
   assert.throws(() => buildDesign(blank([plate, lip, { ...lip, name: "Other lip" }], d.sizes)), /already has the flange "Lip"/);
-  assert.throws(() => buildDesign(blank([{ ...plate, holes: [{ x: 2, y: 2, d: 0.5 }] }, lip], d.sizes)), /holes, slots or notches/);
+  assert.throws(() => buildDesign(blank([{ ...plate, holes: [{ x: 2, y: 0.3, d: 0.5 }] }, lip], d.sizes)), /hole 1.*bend/);
   assert.throws(() => buildDesign(blank([plate, { ...lip, height: 200 }])), /developed flat.*will not fit/);
   const off = buildDesign(blank([plate, { ...lip, off: true }]));
   assert.ok(off.parts[0]?.shape === "sheet" && !off.parts[0].sheetMetal);

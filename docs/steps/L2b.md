@@ -1,10 +1,11 @@
 # L2b Two designs with one version number in the record
 
-- **State:** to do
+- **State:** done
 - **Parent:** L2
 - **Added:** 2026-12-25
+- **Finished:** 2026-12-25
 - **When done:** A command and the library give the same answer when two designs share a version in the job record.
-- **Proof:** A test puts two designs with the same version in one record. The command and the library both keep both, or both refuse with the same words that name them.
+- **Proof:** A test in `library-commands.test.ts` puts two designs called v2 in one record and a third in a file only. A set, an override and a library save from each one are taken. Each new version names the very design it came from, all three give the same words, no design is recorded twice, and the files stay byte for byte. After the review: both changed to the same sizes, by command and by the page's server, at once too; a stopped save; six kinds of older records, three ways each; and a refusal of the record that writes nothing.
 - **Size:** small
 - **Waits for:** L2, L2a
 - **Lane:** Engine
@@ -12,3 +13,12 @@
 - **Builds:** Worker
 - **Checks:** Tester
 - **From:** found while building L2. The command refuses a change from either one, the library takes it.
+- **Jobs:**
+  - [x] Chosen: both are kept. The record knows a design by its contents (its sha256), and the new version holds that of the design it came from, so neither can be taken for the other. Step L2 already promises that a person can go on with either copy.
+  - [x] `recordSource` in `packages/server/src/library.ts` decides it, for set and every command that saves through it, for override and for the library.
+  - [x] The answer names each design of that version by who recorded it, when, and its mark, and says which one the new version comes from. By command it is also `sameVersion` in the JSON.
+  - [x] A new version is still never given a number that another design has.
+  - [x] After the review: a save counts as the same one pressed again only when the record says it came from this very design, or says nothing and nothing speaks against it. Else it is a new version with its own name, reason and source.
+  - [x] After the review: a record of an older Ivaldi with no mark or no design no longer stops a save half way. The answer says that the design was not kept.
+  - [x] After the review: override asks what the record would refuse before it writes, as set does.
+  - [x] After the review: a command does not give a number that a library save in the same folder has.

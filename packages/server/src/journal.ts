@@ -988,7 +988,7 @@ export function designRecord(design: Design, who: Who, sha256: string, from?: De
   if (from) {
     data.from = { version: from.version, sha256: hashOf(from) };
     data.changes = designChanges(from, design);
-  } else if (last) data.changes = designChanges(last.design, design);
+  } else if (last?.design) data.changes = designChanges(last.design, design); // an older record may not have kept it
   return { kind: "design", job: jobName(design), item: design.item, version: design.version, by: who.by, why: who.why, data };
 }
 
@@ -1000,7 +1000,7 @@ export function preflightVersionRecords(old: Design, next: Design, who: Who, sou
   };
   const oldHash = hashOf(old);
   const recorded = versions(jobName(old), old.item, dir).map((entry) => entry.data as { sha256: string; design: Design });
-  if (!recorded.some((data) => data.sha256 === oldHash)) {
+  if (!recorded.some((data) => data?.sha256 === oldHash)) {
     validate(designRecord(old, sourceWho, oldHash, undefined, recorded.at(-1)));
   }
   validate(designRecord(next, who, hashOf(next), old));

@@ -135,7 +135,11 @@ function mapDrawn(steps: readonly DrawnStep[], f: Visit, offToo = false): DrawnS
       list("shape", ["x", "y", "r"]);
     }
     else if (o.kind === "extrude") one(o, "distance", nm);
-    else if (o.kind === "flange" && (offToo || o.off !== true)) for (const k of ["height", "angle", "from", "to"]) one(o, k, nm);
+    else if (o.kind === "flange" && (offToo || o.off !== true)) {
+      for (const k of ["height", "angle", "from", "to"]) one(o, k, nm);
+      list("holes", ["x", "y", "d"]);
+      list("slots", ["x", "y", "w", "h", "r"]);
+    }
     return o as unknown as DrawnStep;
   });
 }

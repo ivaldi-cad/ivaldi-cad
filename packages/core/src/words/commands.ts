@@ -156,10 +156,11 @@ export const commandEntries = {
   },
   flange: {
     tool: toolWords.flange,
-    usage: 'ivaldi flange <design.json> add|change|remove <name> [plate="..."] [edge=bottom|right|top|left] [height=size] [angle=degrees] [way=up|down] [from=size] [to=size] --by "Name" --why "..." [--version v3] [--out file.json]',
+    usage: 'ivaldi flange <design.json> add|change|remove <name> [plate="..."] [edge=bottom|right|top|left] [height=size] [angle=degrees] [way=up|down] [from=size] [to=size] [--hole x,y,size]... [--slot x,y,long,wide[,r]]... --by "Name" --why "..." [--version v3] [--out file.json]',
     details: [
-      "add needs plate= (a plain rectangular steel plate drawn earlier, with square corners and no holes, slots or notches), edge= and height=. An edge holds one flange.",
+      "add needs plate= (a rectangular steel plate drawn earlier, with square corners and any notches on free edges), edge= and height=. An edge holds one flange.",
       "edge= is as you look at the plate on its plane, with its lower left corner at at=. up bends toward you as you look at that plane (up on top, to the front on front, to the right on side) and down away from you.",
+      "On a flange --hole and --slot use x along the edge from its original start (the direction of from=), y up the outside leg from the virtual sharp. Slot length runs along the edge. Each list replaces that kind of cut. Before removing the flange, clear its cuts. Use holes=none or slots=none on the command line. In the connector send an empty list for holes or slots.",
       "height= is the outside size of the leg, from the plate's face on the outside of the bend to the leg's end. The plate's own w= and h= are its outside size with the edges bent square.",
       "angle= is degrees from flat: 90 is square (unless given), less is short of it, more leans back over the plate, from 1 to 135.", // CAD: degrees
       "from= and to= stop the flange short of the start and the end of its edge, going round the plate the way a clock does not: left to right along the bottom, up the right, right to left along the top, down the left. Left out or 0, it runs to the corner.",

@@ -205,7 +205,7 @@ export const TOOLS: ToolDef[] = [
     height: length("the leg's outside height: inches as a number or a text, or a formula with named sizes, kept as typed"), angle: length("degrees from flat, 90 when left out"),
     way: { enum: ["up", "down"], description: "up, toward you as you look at the plate's plane, when left out" },
     from: length("how far it stops short of the start of its edge, going round the plate the way a clock does not"), to: length("how far it stops short of the end of its edge"), name: NAMES.name,
-  }),
+  }, { holes: rowsOf(HOLE, 0, "x along the original edge as for from, y up the outside leg, d across. [] clears holes"), slots: rowsOf(SLOT, 1, "same centre as a hole, w along the edge, h up the lip, optional corner radius r. [] clears slots") }, i => [...cuts(i, "holes", "--hole", HOLE), ...cuts(i, "slots", "--slot", SLOT)]),
   {
     name: "ivaldi_step", command: "step", internal: false,
     inputSchema: obj({
