@@ -7,7 +7,7 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { changedFiles, decide, gate as gateOf, importsOf, isDocument, isFeltOnWindows, lostJobs, meaning, mergeRunOf, needsWindows, repoName, testFiles, touched } from "../tools/changed.mjs";
+import { READERS, changedFiles, decide, gate as gateOf, importsOf, isDocument, isFeltOnWindows, isHeavy, lostJobs, meaning, mergeRunOf, needsWindows, repoName, testFiles, touched } from "../tools/changed.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replaceAll("\r\n", "\n");
@@ -106,12 +106,26 @@ test("no heavy test, and no program or tool it uses, reads a document on the saf
   const reads = (f) => [...read(f).replace(/^\s*(\/\/|\*).*$/gm, "").matchAll(/(["'`])((?:(?!\1).)+)\1/g)].map((m) => m[2]).filter((s) => s === "docs" || isDocument(s));
   const tools = heavy.flatMap((f) => [...read(f).matchAll(/tools\/[\w-]+\.(?:mjs|ts)/g)].map((m) => m[0])).filter((f) => fs.existsSync(path.join(ROOT, f)));
   const programs = execFileSync("git", ["ls-files", "packages/*.ts", "packages/*.tsx", "packages/*.mjs"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((f) => f && !/\/test\//.test(f));
-  assert.deepEqual([...new Set([...heavy, ...tools, ...programs])].flatMap((f) => reads(f).map((d) => `${f} reads ${d}`)), []);
+  const wrong = (files) => files.flatMap((f) => reads(f).map((d) => `${f} reads ${d}${/\.test\./.test(f) && !isHeavy(f, {}) ? ", and is heavy only by its weight: add it to READERS in tools/changed.mjs" : ""}`));
+  assert.deepEqual(wrong([...new Set([...heavy, ...tools, ...programs])]), []);
+  // A refresh of the weights can lift another one over 10 s (step GP3f): the answer names it and says what to do.
+  assert.equal(wrong(["packages/mcp/test/mcp.test.ts"])[0].replace(/reads \S+,/, "reads it,"), "packages/mcp/test/mcp.test.ts reads it, and is heavy only by its weight: add it to READERS in tools/changed.mjs");
   // The tests that read documents today, found by reading every test (24 Dec 2026): the detector sees them and they are light.
   for (const f of ["tests/brand-files.test.ts", "tests/preflight.test.mjs", "tests/product-name.test.mjs", "tests/roadmap.test.mjs", "packages/cli/test/phase6.test.ts", "packages/mcp/test/mcp.test.ts"]) {
     assert.ok(light.includes(f), `${f} is light`);
     assert.ok(reads(f).length, `the detector sees ${f}`);
   }
+});
+
+test("the document readers that are light whatever they weigh read a document, and open no browser and build no app", () => {
+  for (const f of READERS) {
+    assert.equal(isHeavy(f, { [f]: 900 }), false, `${f} is light at any weight`);
+    assert.match(read(f), /docs\/|\b[A-Z]+\.md\b/, `${f} reads a document, or it has no place on the list`);
+    // The file with the test helpers it imports. One that gets there through a program fails in the light job, which has no browser.
+    const texts = [f, ...importsOf(f, read(f)).filter((i) => /^(packages\/\w+\/test|tests)\//.test(i))].map(read).join("\n");
+    assert.doesNotMatch(texts, /playwright|chromium|renderCover|build\.mjs|npm run build/i, `${f} opens a browser or builds the app: it is heavy`);
+  }
+  assert.equal(isHeavy("packages/mcp/test/mcp.test.ts", { "packages/mcp/test/mcp.test.ts": 10 }), true, "any other file of 10 s is heavy");
 });
 
 // Two test files, a in job 1 and b in job 2.
@@ -470,12 +484,12 @@ test("the workflow: the one check always runs and waits for every test job; a lo
   assert.ok(job("quick").includes("if grep -E '^﹣' run.log | grep -v 'design agent folder'; then echo \"A skip that is not the design agent folder\"; exit 1; fi\n"), "any other skip is red");
   assert.match(yml.split(/^jobs:/m)[0], /permissions:\n  contents: read\nconcurrency/, "only the pick and lost jobs may read runs");
   assert.match(job("pick"), /permissions:\n      contents: read\n      actions: read\n/);
-  // The workflow's own expressions, as in the test of the groups below: one job for a part, six for any other answer, none too.
+  // The workflow's own expressions, as in the test of the groups below: one job for a part, eight for any other answer, none too.
   const says = (text, run) => new Function("needs", "matrix", "fromJSON", `return ${text}`)({ pick: { outputs: { run } } }, { shard: 1 }, JSON.parse);
   const [matrix, by] = [/shard: \$\{\{ (.*) \}\}\n/, /IVALDI_SHARD: \$\{\{ matrix\.shard \}\}\/\$\{\{ (.*) \}\}\n/].map((r) => job("test").match(r)[1]);
   assert.deepEqual([says(matrix, "part"), says(by, "part")], [[1], 1]);
   const shards = says(matrix, "all");
-  for (const run of ["all", undefined, ""]) assert.deepEqual([says(matrix, run), says(by, run)], [[1, 2, 3, 4, 5, 6], 6], "the jobs and the number they divide by agree");
+  for (const run of ["all", undefined, ""]) assert.deepEqual([says(matrix, run), says(by, run)], [[1, 2, 3, 4, 5, 6, 7, 8], 8], "the jobs and the number they divide by agree");
   assert.ok(job("test").includes("IVALDI_ONLY: ${{ needs.pick.outputs.part }}\n"));
   assert.ok(job("test").includes('IVALDI_QUIET_CONCURRENCY: "3"\n'), "the quiet files go three at once");
   for (const [i, n] of shards.entries()) assert.ok(job("test").includes(`      ran${n}: \${{ steps.ran.outputs.ran${i + 1} }}\n`), `job ${n} can say what it ran`);

@@ -191,7 +191,9 @@ const HEAVY = new Set([
   "packages/drawings/test/cover.test.ts", "packages/server/test/server.test.ts",
   "tests/desktop-launch.test.mjs", "tests/fonts.test.mjs", "tests/render-signoff.test.mjs",
 ]);
-export const isHeavy = (file, weights) => /\.browser\.test\.ts$|^packages\/render\//.test(file) || HEAVY.has(file) || (weights[file] ?? UNKNOWN_WEIGHT) >= 10;
+// Light whatever they weigh: a change to documents only runs just the light tests, and these read a document (step GP3f). None may open a browser or build the app.
+export const READERS = new Set(["packages/cli/test/phase6.test.ts"]);
+export const isHeavy = (file, weights) => /\.browser\.test\.ts$|^packages\/render\//.test(file) || HEAVY.has(file) || (!READERS.has(file) && (weights[file] ?? UNKNOWN_WEIGHT) >= 10);
 
 /** Every tracked test file, light and heavy. */
 export function testFiles() {
