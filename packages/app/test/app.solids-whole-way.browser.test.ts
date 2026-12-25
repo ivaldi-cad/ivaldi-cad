@@ -12,6 +12,7 @@ import type http from "node:http";
 import { chromium, type Browser, type Page } from "playwright";
 import { SCHEMA, sketchTools as T } from "@gerarden-cad/core";
 import { readStep } from "../../brep/test/step-file.ts";
+import { arcsOf, looseEnds } from "../../shop/test/dxf-read.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-whole-way-"));
 process.env.IVALDI_DATA = data;
@@ -43,6 +44,7 @@ async function open(): Promise<Page> {
   await p.waitForSelector(".badge");
   return p;
 }
+interface Glb { nodes: { name: string; mesh?: number }[]; meshes: { primitives: { attributes: { POSITION: number }; indices: number }[] }[]; accessors: { count: number; min?: number[]; max?: number[] }[] }
 const near = (a: number, b: number, by: number, what: string) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a}, by hand ${b}`);
 const meta = (p: Page, starts: string) => p.waitForFunction((t) => document.querySelector(".meta")?.textContent?.startsWith(t), starts);
 const badge = (p: Page, text: string) => p.locator(".badge", { hasText: new RegExp(`^${text}$`) }).waitFor();
@@ -55,9 +57,10 @@ async function lock(p: Page, sketch: string, kind: string, on: string, value = "
   await card(p, sketch).getByRole("button", { name: "Add lock" }).click();
 }
 const unlock = (p: Page, sketch: string, words: string) => card(p, sketch).getByRole("listitem").filter({ hasText: words }).getByRole("button", { name: /Remove lock/ }).click();
-/** Drags a sketch by its first corner, `by` inches across. Its bottom edge is `wide` inches long, which gives the scale. */
+/** Drags a sketch that has its sizes and no fixed point by its first corner, `by` inches across. Its bottom edge is `wide` inches long, which gives the scale. */
 async function drag(p: Page, sketch: string, wide: number, by: number) {
   await tab(p, /^Sketch/);
+  await card(p, sketch).getByRole("status").filter({ hasText: "can still move" }).waitFor(); // the solver has answered for the lock taken off
   const point = (id: string) => card(p, sketch).locator(`[data-point="${id}"]`);
   const middle = async (id: string) => { const b = (await point(id).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
   await point("p1").scrollIntoViewIfNeeded();
@@ -65,7 +68,7 @@ async function drag(p: Page, sketch: string, wide: number, by: number) {
   await p.mouse.move(x, y);
   await p.mouse.down();
   await p.mouse.move(x + (by * (end - x)) / wide, y); // one move: the drawing is fitted again under the pointer after each (step 2.8j)
-  await card(p, sketch).locator(`[data-point="p1"][data-x="${was + by}"]`).waitFor();
+  await p.waitForFunction(([name, x]) => Math.abs(Number(document.querySelector(`[data-source-sketch="${name}"] [data-point="p1"]`)?.getAttribute("data-x")) - x) <= 0.01, [sketch, was + by] as const);
   await p.mouse.up();
 }
 /** The Checks tab's one failing row, as the page shows it. */
@@ -155,18 +158,41 @@ test("a 4 x 4 plate and a 6 x 4 sketch pushed out 1 in, from nothing to the shop
   const products = readStep(read(/\.step$/)).products.sort((a, b) => a.name.localeCompare(b.name));
   assert.deepEqual(products.map((s) => [s.name, s.unit.name]), [["Drawn / Plate 1 4 x 4", "INCH"], ["Modelled / Extrude 1", "INCH"]]);
   for (const [k, want] of [[6, 10, 0, GA11, 0, 4], [0, 6, 0, 1, 0, 4]].entries()) want.forEach((x, i) => near(products[k]!.box[i]!, x, 1e-6, `${products[k]!.name}, box ${i}`));
-  const glb = fs.readFileSync(at(/\.glb$/)).toString("latin1");
-  for (const name of ["Drawn / Plate 1 4 x 4", "Modelled / Extrude 1"]) assert.ok(glb.includes(`"${name}"`), name);
-  const stl = fs.readFileSync(at(/\.stl$/)), to = [-1e9, -1e9, -1e9];
-  for (let t = 0; t < stl.readUInt32LE(80); t++) for (let n = 0; n < 9; n++) to[n % 3] = Math.max(to[n % 3]!, stl.readFloatLE(84 + 50 * t + 12 + 4 * n) / 25.4);
-  [10, 1, 4].forEach((x, i) => near(to[i]!, x, 1e-4, "how far the STL reaches"));
-  at(/^Laser\/Plate 1 4 x 4 - 11ga - QTY 1\.dxf$/); // the plate is cut; the block is not on the laser, as the page said
+  const bytes = fs.readFileSync(at(/\.glb$/)), glb = JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12))) as Glb;
+  const sizes = glb.nodes.filter((n) => n.mesh !== undefined).map((n) => {
+    const { attributes, indices } = glb.meshes[n.mesh!]!.primitives[0]!, box = glb.accessors[attributes.POSITION]!;
+    assert.ok(glb.accessors[indices]!.count >= 36, `${n.name} has the 12 triangles of a box, or more`);
+    return [n.name, ...box.max!.map((x, i) => ((x - box.min![i]!) / 0.0254).toFixed(4))]; // metres, Y up
+  });
+  assert.deepEqual(sizes.sort(), [["Drawn / Plate 1 4 x 4", "4.0000", "4.0000", "0.1196"], ["Modelled / Extrude 1", "6.0000", "4.0000", "1.0000"]]);
+  const stl = fs.readFileSync(at(/\.stl$/)), from = [1e9, 1e9, 1e9], to = [-1e9, -1e9, -1e9];
+  for (let t = 0; t < stl.readUInt32LE(80); t++) for (let n = 0; n < 9; n++) { const x = stl.readFloatLE(84 + 50 * t + 12 + 4 * n) / 25.4; from[n % 3] = Math.min(from[n % 3]!, x); to[n % 3] = Math.max(to[n % 3]!, x); }
+  [0, 0, 0, 10, 1, 4].forEach((x, i) => near([...from, ...to][i]!, x, 1e-4, "where the STL starts and ends"));
+  // The laser cuts the plate and nothing else: a closed 4 x 4 outline with its four 1/4 in round corners.
+  const dxf = read(/^Laser\/Plate 1 4 x 4 - 11ga - QTY 1\.dxf$/);
+  const edges = [...dxf.matchAll(/\bLINE\r?\n\s*8\r?\n.*\r?\n\s*10\r?\n(.+)\r?\n\s*20\r?\n(.+)\r?\n\s*30\r?\n.+\r?\n\s*11\r?\n(.+)\r?\n\s*21\r?\n(.+)/g)].map((m) => m.slice(1).map(Number));
+  assert.equal(edges.length, 4, "the outline's straight sides");
+  for (const k of [0, 1]) near(Math.max(...edges.flatMap((e) => [e[k]!, e[k + 2]!])) - Math.min(...edges.flatMap((e) => [e[k]!, e[k + 2]!])), 4, 1e-6, `the outline ${k ? "up" : "across"}`);
+  assert.deepEqual(arcsOf(dxf).map((x) => x.r), [0.25, 0.25, 0.25, 0.25]);
+  assert.deepEqual(looseEnds(dxf), [], "the outline is closed");
+  // Who gets what: the laser cuts the plate, the saw cuts the block from a 1 x 4, and Kyle and Tone order the steel for both, each once.
+  const rows = (csv: RegExp) => read(csv).trim().split(/\r?\n/);
+  const [head, ...nest] = rows(/^Laser\/ProNest_Part_List\.csv$/).map((line) => line.split(","));
+  const cell = (column: string) => nest.map((row) => row[head!.indexOf(column)]);
+  assert.deepEqual(["Part Name", "File", "Quantity", "Thickness (in)", "Width (in)", "Length (in)"].map(cell), [["Plate 1"], ["Plate 1 4 x 4 - 11ga - QTY 1.dxf"], ["1"], ["0.1196"], ["4.000"], ["4.000"]]);
+  const saw = rows(/Saw Cut List\.csv$/);
+  assert.deepEqual(saw.slice(1, saw.indexOf("")), ['"Steel, 1 x 4",1,6,6,90/90,Extrude 1,Whole Way 1']);
+  assert.ok(saw.includes("Total pieces,1"));
+  assert.deepEqual(rows(/Steel list \(Kyle and Tone\)\.csv$/).slice(1).sort(), ["1,11 ga laser,4 x 4,Whole Way", "1,steel for Extrude 1,6 x 1 x 4 finished,Whole Way"]);
+  assert.equal(rows(/Buy list \(Brandon\)\.csv$/).length, 1, "only the headings: no wood and nothing bought");
   assert.equal(files.filter((f) => f.endsWith(".dxf")).length, 1);
   const pdf = spawnSync("python3", [path.join(import.meta.dirname, "../../../tools/pdf_runs.py"), at(/Shop Drawing \(QTY 1\)\.pdf$/)], { encoding: "utf8" });
   assert.equal(pdf.status, 0, pdf.stderr);
   const words = (JSON.parse(pdf.stdout) as { runs: { text: string }[] }[]).map((s) => s.runs.map((r) => r.text).join(" "));
   for (const sheet of words) assert.ok(sheet.includes(lb(BLOCK_LB + PLATE_LB)), `the whole weight on every sheet: ${sheet}`);
   assert.ok(words.some((sheet) => sheet.includes(`Extrude 1 6 x 1 x 4 steel ${lb(BLOCK_LB)} machined from a block`)), "the block in the drawing set's list");
+  assert.ok(words.some((sheet) => sheet.includes("LASER, PER PIECE Qty Material Size Use 1 11 ga 4 \u00d7 4 Plate 1")), "the plate in the drawing set's list");
+  assert.ok(words.some((sheet) => /1:1 .*4 4 R 1\/4 TYP Plate 1 4 x 4 NOTES Plate 1 4 x 4: 11ga, raw\. QTY 1 PER PIECE/.test(sheet)), "the plate's own sheet");
   assert.ok(words.some((sheet) => sheet.includes("FRONT RIGHT TOP") && sheet.includes(`Extrude 1: steel, 6 W x 1 D x 4 H overall, ${lb(BLOCK_LB)}`)), "the block's own sheet");
   await p.close();
 });
@@ -183,51 +209,81 @@ const cut = [{ kind: "fillet", name: "Rounds", into: "Block", edges: { straightA
 const upload = (p: Page, item: string, drawn: unknown[]) => p.locator("input[type=file]").setInputFiles({ name: `${item}.json`, mimeType: "application/json",
   buffer: Buffer.from(JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn })) });
 
-test("E21: the first sketch of a block made longer on the screen leaves its rounds, its hole and the plate on top right, saved and reopened too; moved from under them, the hole that lost its block and the plate that lost its face are named", { timeout: 120000 }, async () => {
+/** The Cap's own place, from its step's boxes: its corner at 0, 0 and at Z 1, the block's top face, its thickness up from there. */
+async function onTop(p: Page) {
+  await p.locator('.timeline [data-step="Cap"]').click();
+  for (const [axis, at] of [["X", "0"], ["Y", "0"], ["Z", "1"]] as const) assert.equal(await p.getByLabel(`Corner ${axis}`).inputValue(), at, `the plate's ${axis}`);
+  assert.ok(await p.getByLabel("Thickness toward you").isChecked());
+  await p.locator("aside").getByRole("button", { name: "Cancel", exact: true }).click();
+}
+async function reopen(p: Page, saved: string) {
+  await p.reload();
+  await p.waitForSelector(".badge");
+  await p.getByLabel("Design", { exact: true }).selectOption({ label: `Shop Stock: ${saved} (saved)` });
+}
+/** Moves the block's sketch, `wide` inches long, and fixes it there, as a save asks. */
+async function move(p: Page, wide: number, by: number) {
+  await tab(p, /^Sketch/);
+  await unlock(p, "S1", "p1 is fixed");
+  await drag(p, "S1", wide, by);
+  await lock(p, "S1", "fixed", "p1");
+}
+
+test("E21: the first sketch of a block made longer on the screen leaves its rounds, its hole and the plate on top right, saved and reopened too; moved from under them, the hole that lost its block and the plate that lost its face are named, saved and reopened too", { timeout: 180000 }, async () => {
   const p = await open();
   // The block less four upright 1/4 in rounds and a 1/2 in hole, and the 2 x 2 plate.
   const solid = (w: number) => w * 4 - 4 * CORNER - Math.PI * 0.25 ** 2, all = (w: number) => lb((solid(w) + 2 * 2 * GA11) * STEEL);
-  let answer: Promise<{ solids: { mesh: { positions: number[] } }[] }> | undefined; // the shape the page was last given to draw
-  p.on("response", (r) => { if (r.url().endsWith("/api/solids") && r.ok()) (answer = r.json()).catch(() => {}); });
-  const right = async (w: number) => {
+  /** Makes one edit, waits for the modeller's answer to the sketch it leaves, `w` wide, and reads that shape and the page. */
+  const right = async (w: number, edit: () => Promise<unknown>) => {
+    const [answer] = await Promise.all([p.waitForResponse((r) => {
+      if (!r.url().endsWith("/api/solids") || !r.ok()) return false;
+      const { p1, p2 } = r.request().postDataJSON().design.drawn[0].points;
+      return p2[0] - p1[0] === w;
+    }), edit()]);
     await meta(p, `2 parts, ${all(w)}, built`);
     await badge(p, "every check passes"); // the plate still lies on the block: nothing floats and nothing overlaps
     await p.locator("[data-modelled]").filter({ hasText: `Block: ${solid(w).toFixed(2)} cu in` }).waitFor();
     for (const s of ["Block", "Rounds", "Hole"]) await p.locator(`.timeline [data-step="${s}"][data-state="built"]`).waitFor();
-    const at = (await answer!).solids[0]!.mesh.positions, points = Array.from({ length: at.length / 3 }, (_, i) => [at[3 * i]!, at[3 * i + 1]!] as const);
+    await onTop(p);
+    const at = (await answer.json()).solids[0].mesh.positions as number[], points = Array.from({ length: at.length / 3 }, (_, i) => [at[3 * i]!, at[3 * i + 1]!] as const);
     const inside = points.filter(([x, y]) => x > 0.3 && x < w - 0.3 && y > 0.3 && y < 3.7);
     assert.ok(inside.length > 8);
     for (const [x, y] of inside) near(Math.hypot(x - 1, y - 1), 0.25, 1e-4, "the hole's wall, from 1 in off two edges");
     // A 1/4 in round comes no nearer the square corner than 0.25 x (root 2 - 1).
     for (const [x, y] of [[0, 0], [w, 0], [0, 4], [w, 4]] as const) near(Math.min(...points.map((q) => Math.hypot(q[0] - x, q[1] - y))), 0.25 * (Math.SQRT2 - 1), 0.02, `the round at ${x}, ${y}`);
   };
-  await upload(p, "Early Edit", [...block, ...cut, cap]);
-  await right(6);
-  await tab(p, /^Sketch/);
-  await unlock(p, "S1", "l1 is 6");
-  await lock(p, "S1", "size", "l1", "8");
-  await right(8);
+  await right(6, () => upload(p, "Early Edit", [...block, ...cut, cap]));
+  await right(8, async () => {
+    await tab(p, /^Sketch/);
+    await unlock(p, "S1", "l1 is 6");
+    await lock(p, "S1", "size", "l1", "8");
+  });
   await save(p, "v2");
-  await p.reload();
-  await p.waitForSelector(".badge");
-  await p.getByLabel("Design", { exact: true }).selectOption({ label: "Shop Stock: Early Edit v2 (saved)" });
-  await right(8);
+  await right(8, () => reopen(p, "Early Edit v2"));
 
-  await tab(p, /^Sketch/);
-  await unlock(p, "S1", "p1 is fixed");
-  await drag(p, "S1", 8, 2); // the hole is at X 1, and the block now starts at 2
-  await p.locator('.timeline [data-step="Hole"][data-state="broken"]').waitFor();
-  assert.match((await p.locator('.timeline [data-step="Hole"]').getAttribute("title"))!, /circle o1 does not cut the target part/);
-  await p.locator("[data-modelled]").filter({ hasText: "not weighed: Hole does not build" }).waitFor();
-  await p.locator(".badge", { hasText: "1 solid not checked yet" }).waitFor();
+  // Moved 2 in, the block starts at X 2 and the hole is at 1.
+  const lost = async () => {
+    await p.locator('.timeline [data-step="Hole"][data-state="broken"]').waitFor();
+    assert.match((await p.locator('.timeline [data-step="Hole"]').getAttribute("title"))!, /circle o1 does not cut the target part/);
+    await p.locator("[data-modelled]").filter({ hasText: "not weighed: Hole does not build" }).waitFor();
+    await p.locator(".badge", { hasText: "1 solid not checked yet" }).waitFor();
+    await onTop(p);
+  };
+  await move(p, 8, 2);
+  await lost();
+  await save(p, "v3");
+  await reopen(p, "Early Edit v3");
+  await lost();
   await p.close();
 
-  const q = await open(); // with nothing refused, the checks look at the plate too
+  // With nothing refused, the checks look at the plate too. It reaches X 2, and the block moved 3 in starts at 3.
+  const q = await open(), floats = async () => { assert.match(await failing(q), /Nothing floats[\s\S]*2 connected groups[\s\S]*Cap/); await onTop(q); };
   await upload(q, "Early Move", [...block, cap]);
   await badge(q, "every check passes");
-  await tab(q, /^Sketch/);
-  await unlock(q, "S1", "p1 is fixed");
-  await drag(q, "S1", 6, 3); // the plate reaches X 2, and the block now starts at 3
-  assert.match(await failing(q), /Nothing floats[\s\S]*2 connected groups[\s\S]*Cap/);
+  await move(q, 6, 3);
+  await floats();
+  await save(q, "v2");
+  await reopen(q, "Early Move v2");
+  await floats();
   await q.close();
 });
