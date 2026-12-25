@@ -75,15 +75,19 @@ function put(c: Ctx, s: Screen, k: DrawnSketch, good = k, group?: object): void 
  * fights the others is taken back and said. Only the newest ask is listened to.
  */
 export async function change(c: Ctx, s: Screen, was: DrawnSketch, now: DrawnSketch): Promise<void> {
-  const good = goodFor(s, was);
   if (JSON.stringify(now) === JSON.stringify(was)) now = was;
+  const owed = now === was ? s.live.owed.get(now) : undefined, good = owed?.good ?? goodFor(s, was);
+  // What was said before goes now, not when the answer comes: that may be after a refusal nobody has read yet (step S12). A sketch that is just back has nothing old to wipe.
+  if (s.good.current) s.say(null);
   // The empty sketch and its first shape are one change. A solver correction belongs to the same gesture.
-  const group = Object.keys(was.items).length ? {} : was;
+  const group = owed?.group ?? (Object.keys(was.items).length ? {} : was);
+  if (now !== was) s.live.owed.set(now, { good, group });
   put(c, s, now, good, group);
   const a = await ask(s, now);
   if (!a) return;
-  if (typeof a === "string" || a.status !== "solved") { put(c, s, good, good, group); s.say(typeof a === "string" ? a : refusal(a), true); return; }
-  s.say(null);
+  c = s.live.c; // Undo and Redo on the old screen made it another one, which alone may write
+  s.live.owed.delete(now);
+  if (typeof a === "string" || a.status !== "solved") { put(c, s, good, good, group); s.say(typeof a === "string" ? a : refusal(a), true, true); return; }
   const solved = JSON.stringify(a.sketch) === JSON.stringify(now) ? now : a.sketch;
   put(c, s, solved, solved, group);
   s.setDoing((d) => (d?.kind === "sketch" && d.name === was.name ? { ...d, dof: a.dof, loose: a.loose } : d));
@@ -97,9 +101,10 @@ export function tryTo(s: Screen, make: () => void): void {
 export async function fixSizes(c: Ctx, s: Screen): Promise<void> {
   const k = s.doing?.kind === "sketch" ? sketchOf(c, s.doing.name) : undefined;
   if (!k) return;
+  s.say(null);
   const first = await ask(s, k);
   if (!first) return;
-  if (typeof first === "string" || first.status !== "solved") { put(c, s, goodFor(s, k)); return s.say(typeof first === "string" ? first : refusal(first), true); }
+  if (typeof first === "string" || first.status !== "solved") { put(c, s, goodFor(s, k)); return s.say(typeof first === "string" ? first : refusal(first), true, true); }
   let now = first.sketch, dof = first.dof ?? 0, n = 0;
   for (const lock of looseLocks(now)) {
     if (!dof) break;
@@ -109,7 +114,7 @@ export async function fixSizes(c: Ctx, s: Screen): Promise<void> {
   }
   put(c, s, now);
   s.setDoing((d) => (d?.kind === "sketch" && d.name === k.name ? { ...d, dof, loose: [] } : d));
-  s.say(!n ? "Every size is set already." : dof ? `${n} fixed. ${dof} can still move.` : "Every size is set, as it stands.");
+  s.say(!n ? "Every size is set already." : dof ? `${n} fixed. ${dof} can still move.` : "Every size is set, as it stands.", false, true);
 }
 
 const BLANK: [P2, P2] = [[-3, -2], [9, 6]]; // CAD: the part of an empty page that is looked at, in inches
