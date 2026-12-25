@@ -190,8 +190,11 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
   const circles = Object.values(s.items).flatMap((i) => ("circle" in i ? [{ c: s.points[i.circle]!, r: i.d / 2 }] : []));
   const xs = [...pts.map((p) => p[0]), ...circles.flatMap(({ c, r }) => [c[0] - r, c[0] + r])], ys = [...pts.map((p) => p[1]), ...circles.flatMap(({ c, r }) => [c[1] - r, c[1] + r])];
   const pad = tool ? PAD_DRAW : 0.6;
-  const x0 = xs.length ? Math.min(...xs) - pad : -pad, x1 = xs.length ? Math.max(...xs) + pad : START_WIDTH + pad;
-  const y0 = ys.length ? Math.min(...ys) - pad : -pad, y1 = ys.length ? Math.max(...ys) + pad : START_HEIGHT + pad;
+  // The drawing is fitted to the sketch, but not while a point is dragged: the inches under the pointer stay what they were.
+  const frame = useRef<[number, number, number, number]>([0, 0, 0, 0]);
+  if (!dragging) frame.current = [xs.length ? Math.min(...xs) - pad : -pad, xs.length ? Math.max(...xs) + pad : START_WIDTH + pad,
+    ys.length ? Math.min(...ys) - pad : -pad, ys.length ? Math.max(...ys) + pad : START_HEIGHT + pad];
+  const [x0, x1, y0, y1] = frame.current;
   const w = x1 - x0, h = y1 - y0, X = (x: number) => x - x0, Y = (y: number) => y1 - y;
   const loose = new Set(said?.loose ?? []);
 
@@ -360,7 +363,7 @@ function SketchCard({ s, saved, onPut, onTakeOut, escapeHeld, viewportHost, esca
       <div class="sketch-card-head"><b>{s.name}</b><span class="plane">on the {s.plane}</span><button aria-pressed={tool === "line"} onClick={() => { setTool(tool === "line" ? "" : "line"); setStart(null); setSizing(false); }}>Line</button><button aria-pressed={tool === "rectangle"} onClick={() => { setTool(tool === "rectangle" ? "" : "rectangle"); setStart(null); setSizing(false); }}>Rectangle</button><button aria-pressed={tool === "circle"} onClick={() => { setTool(tool === "circle" ? "" : "circle"); setStart(null); setSizing(false); }}>Circle</button><button aria-pressed={tool === "arc"} onClick={() => { setTool(tool === "arc" ? "" : "arc"); setStart(null); setMid(null); setSizing(false); }}>Arc</button><button aria-pressed={tool === "slot"} onClick={() => { setTool(tool === "slot" ? "" : "slot"); setStart(null); setMid(null); setSizing(false); }}>Slot</button><button aria-pressed={sizing} onClick={() => { setSizing(!sizing); setPicked([]); setSizeVal(undefined); setTool(""); setStart(null); }}>Size</button><button onClick={onTakeOut}>Take out</button></div>
       {oldArcs.map((o) => <p key={o.arc} class="note" role="status" data-old-arc={o.arc}>{o.words} An older version of Ivaldi drew arcs at half the size typed. Saving keeps the typed radius, {o.typed}. If that was typed double to make up for it, change the size first.</p>)}
       <svg ref={svg} class="sketch-view sketcher-view" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${s.name}: ${Object.keys(s.points).length} points, ${Object.keys(s.items).length} lines, arcs and circles`}
-        style={{ width: "100%", maxHeight: "260px", touchAction: "none" }}
+        style={{ width: "100%", maxHeight: "260px", touchAction: "none", overflow: dragging ? "visible" : undefined }}
         onPointerMove={(e) => { hover.current = at(e); }}
         onClick={(e) => { if (tool && !(e.target as Element).closest("[data-point]")) { const [x, y] = at(e); draw([Math.round(x * SNAP) / SNAP, Math.round(y * SNAP) / SNAP]); } }}>
         {Object.entries(s.items).map(([id, i]) => {
