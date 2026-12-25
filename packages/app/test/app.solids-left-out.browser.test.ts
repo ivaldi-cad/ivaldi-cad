@@ -111,8 +111,8 @@ test("a saved Join of two solids that do not touch: its part is not checked and 
   fs.writeFileSync(path.join(data, "designs/Blocks Apart.json"), JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Blocks Apart", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn }));
   const p = await open();
   await p.getByLabel("Design", { exact: true }).selectOption({ label: "Shop Stock: Blocks Apart v1 (saved)" });
-  await badge(p, "1 solid not checked yet");
-  assert.doesNotMatch((await p.locator(".badge").getAttribute("class"))!, /good/);
+  await badge(p, "1 check failing, 1 solid not checked yet"); // the Join that does not build is counted too (step S14)
+  assert.match((await p.locator(".badge").getAttribute("class"))!, /bad/);
   assert.match((await p.locator(".badge").getAttribute("title"))!, /^Block: Join does not build: /);
   await p.getByRole("tab", { name: /^Checks/ }).click();
   await p.locator("aside").getByText(/1 solid is not in the checks yet: Block: Join does not build: /).waitFor();

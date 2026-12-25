@@ -34,6 +34,7 @@
  "packages/app/test/next.errors.browser.test.ts": 58,
  "packages/app/test/next.frame.browser.test.ts": 48,
  "packages/app/test/next.job.browser.test.ts": 98,
+ "packages/app/test/next.rules.browser.test.ts": 40,
  "packages/app/test/next.keys.browser.test.ts": 9,
  "packages/app/test/next.late.browser.test.ts": 30,
  "packages/app/test/next.trips.browser.test.ts": 69,
