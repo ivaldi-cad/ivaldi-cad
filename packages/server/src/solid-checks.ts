@@ -140,19 +140,40 @@ function kept<T>(from: Map<string, T>, key: string, make: () => T): T {
 
 /** A folded plate where it stands. The kernel's own frame change, from the plate's flat frame to its place. */
 function folded(p: SheetPart): Shape3D {
-  const { o, x, y } = p.place, flat = brep.foldedSolid(p.sheetMetal!.geom);
+  const { o, x, y } = p.place, flat = brep.foldedSolid(p.sheetMetal!.geom, true);
   return cast(new Transformation().coordSystemChange({ origin: [...o], xDir: [...x], zDir: [...cross(x, y)] }, "reference").transform(flat.wrapped)) as Shape3D;
 }
 const boxShape = ([x0, x1, y0, y1, z0, z1]: Box): Shape3D =>
   brep.runFeatures([{ op: "extrude", plane: { origin: [0, 0, z0], x: [1, 0, 0], normal: [0, 0, 1] }, region: { outer: { rect: [x0, y0, x1, y1] } }, depth: z1 - z0, mode: "new" }]);
+
+const ROUND = new Set(["bolt", "bolt head", "nut", "pin", "magnet"]); // the names of the round bodies of a bought item (part.ts ItemBody)
+
+/**
+ * A round body as the round bar its box holds: along the one side that is not like the other two, as wide as those. A head
+ * or a nut is taken as round as its box is wide, which holds a washer that wide and the corners of a hex head on it.
+ * Undefined when no two sides are alike, or all three are: then the box is kept, which is never smaller than the part.
+ */
+function roundBar(box: Box): (() => Shape3D) | undefined {
+  const long = [0, 1, 2].map((i) => box[2 * i + 1]! - box[2 * i]!), like = (i: number, j: number) => Math.abs(long[i]! - long[j]!) < 1e-6; // CAD: inches, float noise on a box's sides
+  const axes = [0, 1, 2].filter((i) => like((i + 1) % 3, (i + 2) % 3)), [axis] = axes; // CAD: three axes
+  if (axes.length !== 1 || axis === undefined) return undefined; // CAD: one side unlike the two that are alike
+  const u = (axis + 1) % 3, w = (axis + 2) % 3, unit = (i: number) => [0, 1, 2].map((k) => +(k === i)) as [number, number, number]; // CAD: three axes
+  const origin: [number, number, number] = [0, 0, 0]; // CAD: the world's origin, moved to the bar's low end
+  origin[axis] = box[2 * axis]!; // CAD: a box is x0 x1 y0 y1 z0 z1
+  return () => brep.runFeatures([{ op: "extrude", plane: { origin, x: unit(u), normal: unit(axis) }, region: { outer: { circle: { x: (box[2 * u]! + box[2 * u + 1]!) / 2, y: (box[2 * w]! + box[2 * w + 1]!) / 2, r: (long[u]!) / 2 } } }, depth: long[axis]!, mode: "new" }]); // CAD: the middle of the two alike sides, half their width
+}
 
 /** Another part as the check meets it: where it may be, and its bodies, made only when something is near. key: the same key is the same shape. faces: how many a body of a bought part has. */
 interface Other { id: string; name: string; board: boolean; box: readonly number[]; bodies: { key: string; make: () => Shape3D }[]; faces?: number }
 function others(parts: readonly Part[]): Other[] {
   return parts.flatMap((p): Other[] => {
     const { id, name } = p;
-    // shortcut: a bought item is the box or boxes the checks know it by, a bolt as well; upgrade when a solid has a hole for one (step 2.36).
-    if (p.shape === "item") return (p.bodies ?? []).map(({ box }) => ({ id, name, board: false, box, bodies: [{ key: `box ${box.join()}`, make: () => boxShape(box) }] }));
+    // shortcut: a bought item is the box or boxes the checks know it by, but for its round bodies (steps 2.36 and 2.49); give a
+    // hinge or a handle its own shape when a solid is made to take one.
+    if (p.shape === "item") return (p.bodies ?? []).map(({ what, box }) => {
+      const round = ROUND.has(what) ? roundBar(box) : undefined;
+      return { id, name, board: false, box, bodies: [{ key: `${round ? "round" : "box"} ${box.join()}`, make: round ?? (() => boxShape(box)) }] };
+    });
     const { id: _i, name: _n, where: _w, role: _r, assembly: _a, finish: _f, color: _c, ...shape } = p, key = JSON.stringify(shape);
     const bent = p.shape === "sheet" && p.sheetMetal ? p : undefined;
     return [{ id, name, board: p.shape === "board", box: worldBox(p), bodies: [{ key, make: () => (bent ? folded(bent) : brep.solid(p)) }] }];
@@ -200,7 +221,7 @@ export function checkSolids(solids: readonly Modelled[], parts: readonly Part[])
           try {
             const shape = other === undefined ? kept(shapes, body.key, body.make) : body.make(), met = meeting(s.shape, shape);
             return met && { ...met, bears: b.board && met.gap <= TOUCH_IN && bearsOn(shape, s.shape, met.gap) };
-          } catch { return null; } // a shape the modeller cannot make, like a flange that runs part of an edge
+          } catch { return null; } // a shape the modeller cannot make
         });
         if (!m) { unsure(s.name, b.name); if (other !== undefined) unsure(other, s.name); continue; }
         if (m.gap > TOUCH_IN) continue;
