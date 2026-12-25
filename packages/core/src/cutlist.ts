@@ -7,7 +7,7 @@
 // from the part list and nothing else.
 import { cutCode, weight, type Part, type LinearPart, type SheetPart, type BoardPart, type PanelPart, type ItemPart } from "./part.ts";
 import { stock, type ItemStock, type Stock } from "./stock.ts";
-import { decimal, fractionWithDecimal, fraction, toSixteenths } from "./units.ts";
+import { decimal, fractionWithDecimal, fraction, nearestStep, settled, toSixteenths } from "./units.ts";
 import { v } from "./constants.ts";
 import type { FlatPattern } from "./flat.ts";
 import type { DrawnStep } from "./drawn.ts";
@@ -162,13 +162,23 @@ function steelLines(linear: LinearPart[]): SteelLine[] {
 }
 
 /** To 1e-5 in: far under any size the shop draws (1/64 is 0.0156) and far over float noise. */
-const r5 = (x: number) => String(Math.round(x * 1e5) / 1e5);
+const r5 = (x: number) => String(nearestStep(x, 1e5) / 1e5);
 
 /** A sheet part's holes and slots, to 1e-5 in: the same size with them in other places is another part, laser or mesh. */
 function cutouts(p: SheetPart): string {
   const holes = p.holes.map((o) => [o.x, o.y, o.d].map(r5).join(",")).sort().join(";");
   return `${holes}|${(p.slots ?? []).map((o) => [o.x, o.y, o.w, o.h, o.r].map(r5).join(",")).sort().join(";")}`;
 }
+
+/** A drawer box's width, depth and height off its own bodies. The order and the drawers note both read them here. */
+export function boxSize(p: ItemPart): [w: number, d: number, h: number] {
+  const b = p.bodies ?? [];
+  if (!b.length) throw new Error(`${p.name}: a drawer box with no bodies has no size to order`);
+  const ext = (i: 0 | 2 | 4) => settled(Math.max(...b.map((q) => q.box[i + 1]!)) - Math.min(...b.map((q) => q.box[i])));
+  return [ext(0), ext(2), ext(4)]; // CAD: a box is x0, x1, y0, y1, z0, z1
+}
+/** A size of a drawer box as Brandon orders it, to two decimals (R53, R64). */
+export const orderedSize = (inches: number): number => nearestStep(inches, 100) / 100; // CAD: two decimals
 
 function rest(parts: Part[]): Pick<CutList, "laser" | "mesh" | "wood" | "drawerBoxes" | "hardware"> {
   const handCut = (p: SheetPart) => { const s = stock(p.stock); return s.kind === "sheet" && s.handCut === true; };
@@ -216,12 +226,8 @@ function rest(parts: Part[]): Pick<CutList, "laser" | "mesh" | "wood" | "drawerB
 
   // Drawer boxes (R53, R64): W x D x H off the box's own bodies, to two decimals, one line per size.
   const boxes = new Map<string, BoxLine>();
-  const two = (x: number) => String(Number(x.toFixed(2)));
   for (const p of parts.filter((x): x is ItemPart => x.shape === "item" && x.stock === "drawer box")) {
-    const b = p.bodies ?? [];
-    if (!b.length) throw new Error(`${p.name}: a drawer box with no bodies has no size to order`);
-    const ext = (i: number) => Math.max(...b.map((q) => q.box[i + 1]!)) - Math.min(...b.map((q) => q.box[i]!));
-    const size = `${two(ext(0))}w x ${two(ext(2))}d x ${two(ext(4))}h`;
+    const [w, d, h] = boxSize(p).map(orderedSize), size = `${w}w x ${d}d x ${h}h`;
     const line = boxes.get(`${size}|${p.where}`);
     if (line) { line.qty += p.qty; line.ids.push(p.id); }
     else boxes.set(`${size}|${p.where}`, { ids: [p.id], qty: p.qty, size, line: "", orderedBy: p.orderedBy, where: p.where });
@@ -252,7 +258,7 @@ export interface BentItem { id: string; stock: string; flat: FlatPattern; where:
 export interface BentLine extends LaserLine { bends: number }
 
 // Same cut and same folds: the outline and each bend line to 1e-5 in, with the outline's own id left out.
-const shapeKey = (f: FlatPattern) => JSON.stringify([f.outline.outer, f.outline.holes, f.bends.map((b) => [b.edge, b.a, b.b, b.angle, b.way])], (_k, x) => typeof x === "number" ? Math.round(x * 1e5) / 1e5 : x); // CAD: 1e5 rounds float noise away, as r5 above
+const shapeKey = (f: FlatPattern) => JSON.stringify([f.outline.outer, f.outline.holes, f.bends.map((b) => [b.edge, b.a, b.b, b.angle, b.way])], (_k, x) => typeof x === "number" ? r5(x) : x);
 
 export function bentList(items: BentItem[]): { lines: BentLine[]; weightLb: number } {
   const lines = new Map<string, BentLine>();

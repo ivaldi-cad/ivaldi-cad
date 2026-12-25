@@ -4,7 +4,7 @@
 // All made from the part list through core's cutList, nothing else.
 import { csvCell } from "./csvcell.ts";
 import {
-  CUT_ORDER, cutList, fraction, fractionWithDecimal, planSticks, sawnLength as sawn, STOCK, stickLength, toSixteenths, v,
+  CUT_ORDER, cutList, fraction, fractionWithDecimal, nearestStep, planSticks, sawnLength as sawn, STOCK, stickLength, toSixteenths, v,
   type CutList, type Design, type Part, type SteelLine,
   stockWeight,
 } from "@gerarden-cad/core";
@@ -40,7 +40,7 @@ export function sawList(pieces: Piece[]): SawList {
       for (const l of lines) {
         let m = members.get(l.member);
         if (!m) members.set(l.member, m = { member: l.member, kind, order: order++, rows: new Map() });
-        const length = drawn.has(l.ids[0]!) ? +l.length.toFixed(5) : sawn(l.length); // CAD: far under what a saw can cut
+        const length = drawn.has(l.ids[0]!) ? nearestStep(l.length, 1e5) / 1e5 : sawn(l.length); // CAD: far under what a saw can cut
         const key = `${l.cut}|${length}`;
         const n = l.qty * qtyOf(pc);
         let r = m.rows.get(key);

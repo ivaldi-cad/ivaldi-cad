@@ -218,3 +218,12 @@ test("solids replay returns exact drawn source names for each target and status"
   assert.equal(refused.status, 400);
   assert.match((await refused.json()).refusal, /Round Foot.*more than 0/);
 });
+
+test("the answer's rows name a step only the modeller refuses, and the step that waits on it (step S14)", async () => {
+  const block = (name: string, x: number) => [T.rectangle(T.newSketch(`${name} outline`, "top", [x, 0, 0]), [0, 0], [4, 3]).sketch, { kind: "extrude", name, sketch: `${name} outline`, distance: 1 }];
+  const spot = T.circle(T.newSketch("Spot", "top", [0, 0, 1]), [1, 1], [1.25, 1]).sketch;
+  const drawn = [...block("First", 0), ...block("Second", 4.125), { kind: "combine", name: "Bad join", into: "First", tool: "Second", op: "join" }, spot, { kind: "hole", name: "After join", sketch: "Spot", into: "First", depth: "through" }];
+  const o = (await (await ask({ design: design(drawn) })).json()) as { checks: { rule: string; name: string; state: string; measured: string }[]; solids: { steps: { sourceName: string; message?: string }[] }[] };
+  const said = (name: string) => o.solids.flatMap((s) => s.steps).find((s) => s.sourceName === name)!.message;
+  assert.deepEqual(o.checks.filter((c) => c.rule === "STEP").map((c) => [c.name, c.state, c.measured]), ["Bad join", "After join"].map((n) => [`Step "${n}"`, "FAIL", said(n)]), "in the words the timeline gives each");
+});

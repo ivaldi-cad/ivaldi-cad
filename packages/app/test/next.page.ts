@@ -60,8 +60,8 @@ export const block = (name: string, w: number, d: number, h: number) => [
   { kind: "extrude", name, sketch: `${name} outline`, distance: h },
 ];
 /** Opens a design file made of these steps, in the new screen. */
-export async function openFile(p: Page, item: string, drawn: object[]): Promise<void> {
-  const body = { schema: SCHEMA, customer: "Shop Stock", job: item, item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn };
+export async function openFile(p: Page, item: string, drawn: object[], more: object = {}): Promise<void> {
+  const body = { schema: SCHEMA, customer: "Shop Stock", job: item, item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn, ...more };
   if (!await pane(p, "panel").locator("input[type=file]").count()) await p.locator(".doc").click();
   await p.locator(".nx input[type=file]").setInputFiles({ name: `${item}.json`, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(body)) });
   await p.locator(".doc b", { hasText: item }).waitFor();

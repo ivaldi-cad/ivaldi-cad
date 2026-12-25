@@ -9,9 +9,9 @@
 // The cut list follows. Every size is read off the parts' exact solids; nothing here decides construction. The tapped
 // holes are not cut in the solids, so no view shows them: the notes place them, worked out from the parts.
 // Seen from the right end (+X): side R is nearer, and side rail L shows the side its ledger is on.
-import { cutList, fractionWithDecimal, Refusal, toWorld, type Design, type ItemPart, type LinearPart, type Part, type SheetPart } from "@gerarden-cad/core";
+import { cutList, dimensionSize, fractionWithDecimal, Refusal, toWorld, type Design, type ItemPart, type LinearPart, type Part, type SheetPart } from "@gerarden-cad/core";
 import type { Built } from "@gerarden-cad/brep";
-import { DIM, dimensionSize, numberSpan, sides } from "./dims.ts";
+import { DIM, numberSpan, sides } from "./dims.ts";
 import { VIEW_AREA, bedNotes, one, seen, type Seen, type ViewSheet } from "./beds.ts";
 import { pick, reach, toDim, type Rel } from "./cases.ts";
 import { plateSheet } from "./plates.ts";

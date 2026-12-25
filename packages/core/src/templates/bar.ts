@@ -35,7 +35,7 @@
 import { Refusal, type Build, type CustomerNotes, type Override } from "../design.ts";
 import { v } from "../constants.ts";
 import { asSize } from "../rules/words.ts";
-import { decimal, fraction } from "../units.ts";
+import { decimal, dimensionSize, fraction } from "../units.ts";
 import { OUTLINES, checkOutline, type Outline, type P2, type Seg } from "../outlines.ts";
 import { stock } from "../stock.ts";
 import { worldBox, type Box, type LinearPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
@@ -450,15 +450,15 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
   const notes = c.notes.map((n) => {
     if (!n.startsWith(lead)) return n;
     const end = n.indexOf(`; ${bays.length + 1} stiles`);
-    return `${lead}${bays.map((b, i) => `${fraction(b.w as number)} ${words[i]}`).join(", ")}${n.slice(end)}`;
+    return `${lead}${bays.map((b, i) => `${dimensionSize(b.w as number)} ${words[i]}`).join(", ")}${n.slice(end)}`;
   });
   appliances.forEach((a, i) => {
     if (!a) return;
-    const what = a.given ? `${a.kind}${a.model ? ` ${a.model}` : ""} (${fraction(a.w)} W x ${fraction(a.h)} H)` : a.kind;
+    const what = a.given ? `${a.kind}${a.model ? ` ${a.model}` : ""} (${dimensionSize(a.w)} W x ${dimensionSize(a.h)} H)` : a.kind;
     const clear = a.enclosure ? c.frame.fh - v("ENCLOSURE_HEADER") : a.onFloor ? c.frame.fh : barOpening(c.frame, params);
     const ow = (bays[i]!.w as number) - (a.enclosure ? 2 * v("ENCLOSURE_INSET") : 0);
-    notes.push(`Bay ${i + 1}, ${what}: HOLD ${fraction(ow)} in OPENING${a.enclosure ? " inside the surround" : ""}, ${fraction(clear)}" clear from the floor to the ${a.enclosure ? "header (on the room floor, in its enclosure)" : a.onFloor ? "top's underside (on the room floor)" : "top rail"}`
-      + `${a.given ? "" : ` (the hold: ${fraction(a.w)} W x ${fraction(a.h)} H, bars.md)`}.`);
+    notes.push(`Bay ${i + 1}, ${what}: HOLD ${dimensionSize(ow)} in OPENING${a.enclosure ? " inside the surround" : ""}, ${dimensionSize(clear)}" clear from the floor to the ${a.enclosure ? "header (on the room floor, in its enclosure)" : a.onFloor ? "top's underside (on the room floor)" : "top rail"}`
+      + `${a.given ? "" : ` (the hold: ${dimensionSize(a.w)} W x ${dimensionSize(a.h)} H, bars.md)`}.`);
   });
   if (appliances.some((a) => a && !a.enclosure)) notes.push("No header, false front or filler above an appliance: the gap above it stays open and vents (bars.md). Check the appliance's front vent clears the bottom rail.");
   if (appliances.some((a) => a?.enclosure)) notes.push("An enclosed appliance vents through the 16 slots of its back panel: check its maker's clearances against the enclosure.");

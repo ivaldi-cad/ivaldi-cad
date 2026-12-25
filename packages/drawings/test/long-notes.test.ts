@@ -9,7 +9,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type { AddressInfo } from "node:net";
 import { buildDesign, SCHEMA, v, type Design } from "@gerarden-cad/core";
-import { barNotes, CUT_COLUMNS, cutSheetTables, FRAME, NOTES_BOX, setName, shopDrawingSet, TITLE_BLOCK } from "@gerarden-cad/drawings";
+import { barNotes, CUT_COLUMNS, cutSheetTables, FRAME, NOTES_BOX, NOTES_TEXT, setName, shopDrawingSet, TITLE_BLOCK } from "@gerarden-cad/drawings";
+import { PaperDocument } from "@gerarden-cad/shop";
 
 import { CLIENT_A } from "../../core/test/client-a-cabinets.ts";
 import { CLIENT_B_BASE, CLIENT_B_ISLAND } from "../../core/test/client-b-kitchen.ts";
@@ -23,6 +24,9 @@ const SUPPLIED = designs().map((d) => d.design as Design);
 const CONSOLE = SUPPLIED.find((d) => d.params.W === 77)!;
 const COVER = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaGgAAAMEAYFL09IQAAAAAElFTkSuQmCC", "base64");
 const BY = { drawn: "Test", date: "12/25/2026", cover: COVER };
+
+/** Measures a line of notes as the sheet draws it. */
+const PAPER = new PaperDocument({ autoFirstPage: false, date: BY.date }).font("Helvetica").fontSize(NOTES_TEXT.body);
 
 interface Run { text: string; x: number; y: number }
 /** The runs of each sheet, read back by a separate library, from the top down. */
@@ -47,7 +51,7 @@ function whole(name: string, design: Design, pages: Run[][], per: string): void 
     return p.filter((r) => r.x >= NOTES_BOX.x0 && r.x < TITLE_BLOCK.x0 && (alone || r.y < NOTES_BOX.y1));
   });
   said.forEach((p, i) => {
-    assert.ok(p.every((r) => r.y > NOTES_BOX.y0), `${name}: sheet ${i + 2}: the notes stay inside the frame`);
+    assert.ok(p.every((r) => r.y > NOTES_BOX.y0 && r.x + PAPER.widthOfString(r.text) <= NOTES_BOX.x1), `${name}: sheet ${i + 2}: the notes stay inside their block`);
     assert.equal(p.some((r) => r.text === MORE), !!said[i + 1]?.some((r) => FROM.test(r.text)), `${name}: sheet ${i + 2} says whether its notes go on`);
   });
   const text = words(said.flat().filter((r) => r.text !== "NOTES" && r.text !== MORE && !FROM.test(r.text)));
@@ -94,6 +98,12 @@ test("the supplied 77 x 24 x 36 console gets its whole shop set from the command
     whole("by the server", CONSOLE, byServer, "CONSOLE");
     assert.deepEqual(byServer.map(words), byCommand.map(words));
   } finally { server.close(); }
+});
+
+test("the longest note with exact sizes in it (step 2.48) is on the sheet whole, inside its block", async () => {
+  const longest = buildDesign(CONSOLE).notes.reduce((a, b) => b.length > a.length ? b : a);
+  assert.match(longest, /51-1\/16 \[51\.06\], 64-1\/16 \[64\.06\], 77-1\/16 \[77\.06\]/);
+  whole("the console", CONSOLE, read(await shopDrawingSet(CONSOLE, BY)), "CONSOLE");
 });
 
 // Each template with every option it takes together, as large as a sheet holds: a case with its hutch holes and drawer row,
