@@ -133,7 +133,7 @@ function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
     <svg class="over pull" aria-hidden="true"><path class="stem-case" d={path([a, top])} /><path class="stem" d={path([a, top])} /><circle cx={a[0]} cy={a[1]} r={HEAD - 2} />
       <path class="head" d={path([end(STEM + HEAD), [top[0] - u[1] * HEAD, top[1] + u[0] * HEAD], [top[0] + u[1] * HEAD, top[1] - u[0] * HEAD]], true)} /><path class="hold" d={path([a, end(STEM + HEAD)])} onPointerDown={pull} /></svg>
     <div class="floats" role="group" aria-label="Extrude">
-      <At p={size} tag={op === "cut" ? "Deep" : "Thick"}><Size label={op === "cut" ? "Deep" : "Thick"} value={showThick(step.distance)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(notSize(text), true) : keep())} /></At>
+      <At p={size} tag={op === "cut" ? "Deep" : "Thick"} off={[a, end(STEM / 2), top]}><Size label={op === "cut" ? "Deep" : "Thick"} value={showThick(step.distance)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(notSize(text), true) : keep())} /></At>
       <Card p={size}>
         <Makes op={op} rest={rest} into={step.into} pick={pickOp} part={(into) => { wait(); c.setPreview({ ...step, into }); }} />
         <button class="tog" aria-pressed={step.way === "both"} title="Half of it goes to each side of the sketch" onClick={both}>{SIDES.find(([v]) => v === "both")![1]}</button>
@@ -173,7 +173,7 @@ function TurnBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
       <Line class="dimline" d={path(Array.from({ length: STEPS + 1 }, (_, i) => px(angle * i / STEPS)))} /><Line class="guide" d={`${path([hub, px(0)])}${path([hub, end])}`} />
       <circle class="turngrip" cx={end[0]} cy={end[1]} r={GRIP} onPointerDown={pull} /></svg>
     <div class="floats" role="group" aria-label="Revolve">
-      <At p={box} tag="Angle"><Size label="Angle" value={decimal(angle)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(badAngle(text), true) : keep())} /></At>
+      <At p={box} tag="Angle" off={[end]}><Size label="Angle" value={decimal(angle)} text={text} first bad={bad} onText={type} onKeep={() => (bad ? s.say(badAngle(text), true) : keep())} /></At>
       <Card p={box}>
         <span class="switch" role="group" aria-label="Axis">{AXES.map(([v, l]) => <button aria-pressed={step.axis === v} onClick={() => pickAxis(v)}>{l}</button>)}</span>
         <Makes op={op} rest={rest} into={step.into} pick={pickOp} part={(into) => put({ ...step, into })} />
@@ -232,7 +232,7 @@ function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
       {line && <g class="axis on" onPointerDown={pull(0)}><Line class="axisline" d={path(line.map(px))} /><path class="hit" d={path(line.map(px))} /></g>}
       {copies.map((pts, i) => <g class={row?.diagonal ? "still" : ""} data-copy={i + 1} onPointerDown={pull(i + 1)}><Line class={made.wrong ? "copy bad" : "copy"} d={path(pts, true)} /></g>)}</svg>
     <div class="floats" role="group" aria-label="Hole">
-      {h && ([["x", "X", X.box, at[0]], ["y", "Y", Y.box, at[1]], ["d", "Size", D.box, d]] as const).map(([f, label, p, value], i) => <At p={p} tag={label}><Size label={label} value={value} text={text[f]} first={!i} bad={wrong(f)} onText={type(f)} onKeep={done} /></At>)}
+      {h && ([["x", "X", X.box, at[0]], ["y", "Y", Y.box, at[1]], ["d", "Size", D.box, d]] as const).map(([f, label, p, value], i) => <At p={p} tag={label} off={[]}><Size label={label} value={value} text={text[f]} first={!i} bad={wrong(f)} onText={type(f)} onKeep={done} /></At>)}
       <Card p={D.box}>
         <label>Deep <Size label="Deep" value={step.depth} text={text.deep} first={!h} bad={wrong("deep")} onText={type("deep")} onKeep={done} /></label>
         <button class="tog" aria-pressed={step.depth === "through"} onClick={() => { setText(({ deep: _, ...t }) => t); put({ ...step, depth: "through" }); }}>All the way</button>

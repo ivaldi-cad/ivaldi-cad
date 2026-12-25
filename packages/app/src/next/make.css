@@ -39,3 +39,5 @@
 .app.next:has(.over.aiming) .word { pointer-events: none; }
 /* Every tool that works here is wider than one that comes later: the row still fits at 1366, also with the longest marks. */
 @media (max-width: 1499px) { .app.next .bar .tools .tool { min-width: 50px; padding: 0 3px; } }
+/* A size box is in the window by half its own width, as what is typed in it makes it wider. */
+@media (min-width: 701px) and (min-height: 501px) { .app.next .floats:not(.free) .spot:not(.pair, .opts) { --in: max(52px, var(--half, 0px) + 8px); left: clamp(var(--in), var(--x), 100% - var(--in)); } }

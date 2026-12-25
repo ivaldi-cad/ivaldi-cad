@@ -8,7 +8,7 @@ import { sketchTools as T } from "@gerarden-cad/core";
 import { readSize } from "../src/next/size.ts";
 import { box, done, drag, errors, find, frames, LOOKS, near, open, person, plate, size, tidy, use, word } from "./next.page.ts";
 import { begin, save } from "./next.plate.ts";
-import { focused, step, stepOf } from "./next.member.ts";
+import { focused, inSight, LONG, step, stepOf } from "./next.member.ts";
 import { contrast } from "./next.contrast.ts";
 
 after(() => assert.deepEqual(errors, []));
@@ -319,19 +319,26 @@ test("a number that is red when the other screen opens is not lost without a wor
   await p.keyboard.press("Escape");
 });
 
+/** With a long text that is refused in its boxes, one and then all, everything can still be reached; then they are as they were. */
+async function red(p: Page, when: string, labels: string[]): Promise<void> {
+  const was = await Promise.all(labels.map((l) => size(p, l).inputValue()));
+  for (const l of labels) { await size(p, l).fill(LONG); await frames(p); if (l === labels[0] || l === labels.at(-1)) await inSight(p, `${when}, ${l} red`); }
+  for (const [i, l] of labels.entries()) await size(p, l).fill(was[i]!);
+  await ready(p);
+}
 for (const look of LOOKS) test(`every box of these tools at 1366 x 768 in the ${look} look: nothing covers a size box, runs out of the window or is hard to read, also with the part near the right edge`, async (t) => {
   const p = await opened(t, `Looks ${look}`, [...BLOCK, half("Half", 9), spot("Spot", [1, 1]), HOLE], { bypassCSP: true, colorScheme: look });
   await step(p, "Half").click();
   await use(p, "revolve"); await ready(p); await p.locator('.view[data-outside="0"]').waitFor(); await size(p, "Angle").fill("120"); await ready(p);
-  await clear(p, "a revolve"); await tidy(p, "a revolve"); await contrast(p, "a revolve");
+  await red(p, "a revolve", ["Angle"]); await clear(p, "a revolve"); await tidy(p, "a revolve"); await contrast(p, "a revolve");
   if (look === "light") await p.screenshot({ path: "../../out/a4-revolve.png" });
   await p.keyboard.press("Escape");
   await step(p, "Hole 1").dblclick();
   await use(p, "pattern"); await size(p, "Count").fill("4"); await size(p, "Spacing").fill("1-1/2"); await ready(p);
-  await clear(p, "a row"); await tidy(p, "a row"); await contrast(p, "a row");
+  await red(p, "a row", ["X", "Y", "Size", "Count", "Spacing"]); await clear(p, "a row"); await tidy(p, "a row"); await contrast(p, "a row");
   if (look === "dark") await p.screenshot({ path: "../../out/a4-row.png" });
   await use(p, "mirror"); await ready(p);
-  await clear(p, "a mirror"); await tidy(p, "a mirror"); await contrast(p, "a mirror");
+  await red(p, "a mirror", ["X", "Y", "Size"]); await clear(p, "a mirror"); await tidy(p, "a mirror"); await contrast(p, "a mirror");
   if (look === "light") await p.screenshot({ path: "../../out/a4-mirror.png" });
   await p.keyboard.press("Escape");
   await step(p, "Block").dblclick(); await ready(p);
@@ -340,7 +347,7 @@ for (const look of LOOKS) test(`every box of these tools at 1366 x 768 in the ${
   const view = await box(p, ".view");
   for (const far of [380, 220]) {
     await p.mouse.move(view.x + 700, view.y + 300); await p.mouse.down({ button: "middle" }); await p.mouse.move(view.x + 700 + far, view.y + 300, { steps: 4 }); await p.mouse.up({ button: "middle" });
-    await clear(p, `an extrude ${far} further to the right`);
+    await red(p, `an extrude ${far} further to the right`, ["Thick"]); await clear(p, `an extrude ${far} further to the right`);
   }
   assert.ok((await size(p, "Thick").boundingBox())!.x > 1000, "it is near the edge");
 });

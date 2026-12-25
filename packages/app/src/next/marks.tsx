@@ -15,7 +15,7 @@ export const path = (pts: P2[], shut = false) => `M${pts.map(pt).join("L")}${shu
 export const Line = ({ d, class: name }: { d: string; class: string }) => <><path class={`case ${name.replaceAll(" ", "-")}-case`} d={d} /><path class={name} d={d} /></>;
 /**
  * Something that sits at a place in the picture; the style sheets keep it inside the clear part of the window, by half its own width
- * (--half). tag: its box's name, shown where the window is too small for it to stand at its place. off: marks it moves up or down from.
+ * (--half). tag: its box's name, shown where the window is too small for it to stand at its place. off: marks it moves up or down from, and with them the boxes that stand before it.
  */
 export function At({ p, class: name, tag, off, children }: { p: P2; class?: string; tag?: string; off?: P2[]; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -23,9 +23,11 @@ export function At({ p, class: name, tag, off, children }: { p: P2; class?: stri
     const el = ref.current!, w = el.offsetWidth / 2, h = el.offsetHeight / 2 + FREE;
     el.style.setProperty("--half", `${w}px`);
     if (!off) return;
-    const stands = getComputedStyle(el), near = off.filter((m) => Math.abs(m[0] - parseFloat(stands.left)) < w + FREE), put = (y: number) => el.style.setProperty("--y", `${y}px`);
+    const stands = getComputedStyle(el), x = parseFloat(stands.left), before = [...el.parentElement!.querySelectorAll<HTMLElement>(":scope > .spot[data-tag]")];
+    const boxes = before.slice(0, before.indexOf(el)).map((e) => { const its = getComputedStyle(e); return { x: parseFloat(its.left), y: parseFloat(its.top), w: e.offsetWidth / 2, h: e.offsetHeight / 2 - FREE / 2 }; });
+    const near = [...off.map(([x, y]) => ({ x, y, w: 0, h: 0 })), ...boxes].filter((m) => Math.abs(m.x - x) < w + m.w + FREE), put = (y: number) => el.style.setProperty("--y", `${y}px`);
     // Tried where it would stand: near the window's side the style sheet moves it back.
-    const free = [p[1], ...near.flatMap((m) => [m[1] - h - 1, m[1] + h + 1])].sort((a, b) => Math.abs(a - p[1]) - Math.abs(b - p[1])).some((y) => { put(y); return near.every((m) => Math.abs(m[1] - parseFloat(stands.top)) > h); });
+    const free = [p[1], ...near.flatMap((m) => [m.y - m.h - h - 1, m.y + m.h + h + 1])].sort((a, b) => Math.abs(a - p[1]) - Math.abs(b - p[1])).some((y) => { put(y); return near.every((m) => Math.abs(m.y - parseFloat(stands.top)) > h + m.h); });
     if (!free) put(p[1]);
   }); // its own width changes with what is typed in it
   return <div ref={ref} class={`spot ${name ?? ""}`} data-tag={tag} style={`--x:${p[0].toFixed(1)}px;--y:${p[1].toFixed(1)}px`}>{children}</div>;
