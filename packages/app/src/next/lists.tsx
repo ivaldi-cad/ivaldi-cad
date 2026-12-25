@@ -21,7 +21,13 @@ function ruleCodes(): Set<string | undefined> {
   const code = (id: string) => activeRules().rule(id)?.code, everyDesign = [code("parts.overlap"), code("parts.float")];
   return new Set(CHECK_IDS.map(code).filter((x) => x && !everyDesign.includes(x)));
 }
-const allRows = (c: Ctx) => failingFirst(c.solids.length ? c.checks : []);
+/** The checks, and every step that did not build: the modeller's even where its other rows are not taken (state.tsx), and also with no part built. */
+function allRows(c: Ctx): Check[] {
+  const stuck = (r: Check) => r.rule === "STEP" && failed(r);
+  const missed = c.modelled.committed?.checks?.filter((r) => stuck(r) && !c.checks.some((x) => x.name === r.name)) ?? [];
+  const rows = [...c.checks, ...missed];
+  return failingFirst(c.solids.length ? rows : rows.filter(stuck));
+}
 const rowsOf = (c: Ctx, rules: boolean) => { const theirs = ruleCodes(); return allRows(c).filter((r) => theirs.has(r.rule) === rules); };
 /** What the count on the bar and the short panel speak for: the shop rules, and whatever else fails. */
 const spokenFor = (c: Ctx) => { const theirs = ruleCodes(); return allRows(c).filter((r) => theirs.has(r.rule) || failed(r)); };
