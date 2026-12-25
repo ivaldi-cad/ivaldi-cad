@@ -93,14 +93,14 @@ export function Timeline({ c }: { c: Ctx }) {
             <button class="step" disabled={stepHeld} onClick={() => c.changeStep(picked, "off")}><Icon name="move" />{picked.off ? "Turn on" : "Turn off"}</button></li>}
           {versions.length > 0 && <li class="versions"><ol aria-label="Versions">
             {versions.map((v) => <li><button class={v.i === pick ? "step version on" : "step version"} aria-current={v.i === pick ? "step" : undefined}
-              title={`Open ${designs[v.i]!.name}`} onClick={() => { if (v.i !== pick && mayLeave()) setPick(v.i); }}><Icon name="version" />{v.version}</button></li>)}
+              title={`Open ${designs[v.i]!.name}`} onClick={() => { if ((v.i !== pick || c.outdated) && mayLeave()) setPick(v.i); }}><Icon name="version" />{v.version}</button></li>)}
           </ol></li>}
           {changes > 0 && <li class="step draft" title={Object.entries(draft).map(([k, v]) => `${k} ${JSON.stringify(v)}`).join("; ")}><Icon name="draft" />{changes} unsaved change{changes === 1 ? "" : "s"}</li>}
           <li><button class="step compare" disabled={!canCompare} onClick={() => { setShopping(false); setRendering(false); void whatChanged(); }}
             title={canCompare ? "What changed from the version before, and what it did" : "There is no version before this one and nothing changed yet"}>What changed</button></li>
         </ol>
-        {rendering && shopFrom && <RenderPanel saved={shopFrom} name={designs[pick]!.name} onClose={() => setRendering(false)} />}
-        {shopping && shopFrom && <ShopPanel saved={shopFrom} job={c.base} name={designs[pick]!.name} solids={c.shopSolids} onClose={() => setShopping(false)} />}
+        {rendering && shopFrom && <RenderPanel key={designs[pick]!.print} file={designs[pick]!} heard={c.heard} name={designs[pick]!.name} onClose={() => setRendering(false)} />}
+        {shopping && shopFrom && <ShopPanel key={designs[pick]!.print} file={designs[pick]!} heard={c.heard} job={c.base} name={designs[pick]!.name} solids={c.shopSolids} onClose={() => setShopping(false)} />}
         {steps && <StepsPanel s={steps} onRollBack={(i) => void askSteps(steps.part, { features: steps.features, upTo: i })} onSection={(at) => void askSteps(steps.part, { features: steps.features, ...(steps.upTo !== undefined ? { upTo: steps.upTo } : {}), section: { plane: "XY", at } })} onClose={() => setSteps(null)} />}
         {changed && <section class="changes" aria-label="What changed">
           <header><span>From {changed.from} to {changed.to}</span><button onClick={() => setChanged(null)}>Close</button></header>
