@@ -1,6 +1,8 @@
 // What the window on the right lists (step S3): the cut list, the shop rules, the checks, the sizes and the parts, all read
 // from the real design. The short rules panel at the top right and the count on the bar read the same rows.
 import type { VNode } from "preact";
+import { activeRules } from "@gerarden-cad/core/rules/active";
+import { CHECK_IDS } from "@gerarden-cad/core/rules/schema";
 import { fraction } from "@gerarden-cad/core/units";
 import { solidsNotInText, weightText, withWhy } from "@gerarden-cad/core/solids";
 import type { Check } from "@gerarden-cad/geom";
@@ -13,15 +15,21 @@ import type { Screen } from "./screen.ts";
 export const behind = (c: Ctx) => (!!c.model && (!!c.workerErr || c.building || c.modelled.pending || (!c.currentSteps && !c.refused))) || undefined;
 /** A list read from the built piece, marked while it is behind. */
 const counted = <P extends { c: Ctx }>(List: (p: P) => VNode) => (p: P) => <div class="counted" aria-busy={behind(p.c)}><List {...p} /></div>;
-/** A rule of the shop's own set is named by its code (R83, CG2, LT1); the other rows are checks every design gets. */
-const isRule = (r: Check) => /^(R|CG|LT)\d/.test(r.rule);
 const failed = (r: Check) => r.state === "FAIL" || r.state === "SKIP";
-const rowsOf = (c: Ctx, rules: boolean) => failingFirst((c.solids.length ? c.checks : []).filter((r) => isRule(r) === rules));
+/** The codes of the shop rules: what the rules in use list, less what they call the two checks every design gets for its parts. */
+function ruleCodes(): Set<string | undefined> {
+  const code = (id: string) => activeRules().rule(id)?.code, everyDesign = [code("parts.overlap"), code("parts.float")];
+  return new Set(CHECK_IDS.map(code).filter((x) => x && !everyDesign.includes(x)));
+}
+const allRows = (c: Ctx) => failingFirst(c.solids.length ? c.checks : []);
+const rowsOf = (c: Ctx, rules: boolean) => { const theirs = ruleCodes(); return allRows(c).filter((r) => theirs.has(r.rule) === rules); };
+/** What the count on the bar and the short panel speak for: the shop rules, and whatever else fails. */
+const spokenFor = (c: Ctx) => { const theirs = ruleCodes(); return allRows(c).filter((r) => theirs.has(r.rule) || failed(r)); };
 const STATES: Record<Check["state"], [string, string]> = { PASS: ["pass", "\u2713 Pass"], FAIL: ["fail", "\u2717 Fail"], SKIP: ["fail", "\u2717 Not checked"], "N/A": ["none", "\u25CB Does not apply"] };
 
-/** The shop rules in a word for the bar: how many fail, or how many pass. */
+/** The checks in a word for the bar: how many fail, or how many shop rules pass. */
 export function ruleTally(c: Ctx): { state: string; text: string } | null {
-  const rows = rowsOf(c, true), bad = rows.filter(failed).length;
+  const rows = spokenFor(c), bad = rows.filter(failed).length;
   const pass = rows.filter((r) => r.state === "PASS").length;
   return bad ? { state: "fail", text: `\u2717 ${bad} fail` } : pass ? { state: "pass", text: `\u2713 ${pass}` } : null;
 }
@@ -55,10 +63,10 @@ function CheckList({ c }: { c: Ctx }) {
 }
 /** The short rules panel beside the part: how it stands, and the first few that fail. */
 export function Glance({ c, s }: { c: Ctx; s: Screen }) {
-  const rows = rowsOf(c, true), few = rows.filter(failed).slice(0, 2);
+  const rows = spokenFor(c), few = rows.filter(failed).slice(0, 2);
   return <div class="body counted" aria-busy={behind(c)}>{tallyLine(rows)}{few.length > 0 && <Rows c={c} rules only={few} />}<button onClick={() => s.toggle("rules")}>See every rule</button></div>;
 }
-export const hasRules = (c: Ctx) => rowsOf(c, true).length > 0;
+export const hasRules = (c: Ctx) => spokenFor(c).length > 0;
 
 export const Cut = counted(CutTable);
 function CutTable({ c }: { c: Ctx }) {
