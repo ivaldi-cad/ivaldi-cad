@@ -7,7 +7,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { timeline } from "./timeline.ts";
 import { solidsOf } from "./solids.ts";
-import { inLine } from "./modeller.ts";
+import { asker, Closed, inLine, shut } from "./modeller.ts";
 import { SCHEMA, checkSketch, type DrawnSketch, bar, bedPlatform, checkKept, consoleCase, Refusal, safeName, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
 import { dataDir, hashOf, history, jobName, listenerFolders, readJournal, type Entry, type StorageFolders } from "./journal.ts";
 
@@ -455,11 +455,13 @@ async function solidsReq(req: http.IncomingMessage, res: http.ServerResponse): P
     if (!fromThisApp(req, res, "The solids")) return;
     let o: Parameters<typeof solidsOf>[0];
     try { o = JSON.parse(await body(req, 2 << 20)) as typeof o; } catch (e) { throw e instanceof Refusal ? e : new Refusal("That was not a design (it is not JSON)."); } // CAD: HTTP status and request size
-    if (inLine().waiting > 20) { refuseBusy(res, "The solids are already being built on this computer: wait for them to finish, then try again."); return; } // CAD: the most questions that wait their turn
+    if (inLine().waiting >= 20) { refuseBusy(res, "The solids are already being built on this computer: wait for them to finish, then try again."); return; } // CAD: the most questions that wait their turn
     json(res, 200, { ok: true, ...(await solidsOf(o ?? {}, gone.signal)) }); // CAD: HTTP status and request size
   } catch (e) {
     if (gone.signal.aborted) return; // the page hung up: there is nobody to answer
-    if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message }); // CAD: HTTP status and request size
+    // Closing is not the page's mistake, and the closed server is not left waiting for this connection to idle out.
+    if (e instanceof Closed) { res.setHeader("connection", "close"); json(res, 503, { ok: false, refusal: e.message }); } // CAD: HTTP status
+    else if (e instanceof Refusal) json(res, 400, { ok: false, refusal: e.message }); // CAD: HTTP status and request size
     else { console.error(`Ivaldi CAD server: the solids failed: ${(e as Error)?.message ?? String(e)}`); json(res, 500, { ok: false, refusal: "The solids could not be built on this computer. Try again; if it keeps happening, tell Dave." }); } // CAD: HTTP status and request size
   }
 }
@@ -568,11 +570,15 @@ async function render(req: http.IncomingMessage, res: http.ServerResponse): Prom
 
 export function start(port = 5178, folders?: StorageFolders,
   desktopGate?: (req: http.IncomingMessage, res: http.ServerResponse) => boolean): Promise<http.Server> {
-  const s = http.createServer((req, res) => {
+  const closing = new AbortController();
+  const s = http.createServer((req, res) => asker.run(closing.signal, () => {
     if (desktopGate?.(req, res)) return;
     if (folders) listenerFolders.run(folders, handler, req, res);
     else handler(req, res);
-  });
+  }));
+  // close() by itself waits for every request under way, a long solid check among them: its questions fail first (step 2.37).
+  const close = s.close.bind(s);
+  s.close = (done) => { shut(closing); return close(done); };
   // A fault on the server or on one connection is reported, never a crash.
   s.on("clientError", (err, socket) => { if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); else socket.destroy(err); });
   return new Promise((ok, no) => {

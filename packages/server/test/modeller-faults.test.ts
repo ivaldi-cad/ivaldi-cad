@@ -13,7 +13,7 @@ process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { start } = await import("../src/server.ts");
 const { onlyIfBuilt, solidsOf } = await import("../src/solids.ts");
-const { MODELLER } = await import("../src/modeller.ts");
+const { inLine, MODELLER } = await import("../src/modeller.ts");
 MODELLER.thread = new URL("./modeller-faulty.ts", import.meta.url);
 let server: http.Server;
 before(async () => { server = await start(0); }); // a program that listens is what has the modeller beside it
@@ -24,6 +24,15 @@ Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", valu
 const design = { schema: SCHEMA, customer: "Shop Stock", job: "Modeller", item: "Block", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [sketch, { kind: "extrude", name: "Block", sketch: "S", distance: 2, way: "toward" }] } as unknown as Design;
 const notChecked = () => solidsNotChecked(solidsWith(buildAround(design).parts)).why;
 const threads = () => fs.readFileSync(path.join(data, "threads"), "utf8").trim().split("\n");
+
+// First, while there is no thread yet.
+test("a thread that cannot be made fails the question that met it, and the next one starts a fresh thread", { timeout: 60_000 }, async () => {
+  const real = MODELLER.thread;
+  MODELLER.thread = new URL("https://not-a-thread.invalid/"); // the Worker constructor throws
+  try { await assert.rejects(solidsOf({ design }), { code: "ERR_INVALID_URL_SCHEME" }); } finally { MODELLER.thread = real; }
+  assert.equal((await solidsOf({ design })).solids.length, 1);
+  assert.deepEqual(inLine(), { going: 0, waiting: 0, threads: 1 });
+});
 
 for (const [how, what, said, seconds] of [
   ["killed", "is killed in the middle", "it stopped before it answered", 120],

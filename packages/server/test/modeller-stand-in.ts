@@ -1,14 +1,23 @@
-// A stand-in for the modeller's thread that answers like it, with the version of the design saying how: v1 takes half a
-// second to answer and finds 1 cu in, "held" is answered only once nobody waits for it, any other at once and finds 2.
+// A stand-in for the modeller's thread that answers like it, with the version of the design saying how. "held" is answered
+// only once nobody waits for it. "late" and "late-fail" are held until the test writes the "go" file in the data folder: then
+// "late" finds 1 cu in and "late-fail" fails. v1 takes half a second and finds 1. Any other answers at once and finds 2.
 import { parentPort } from "node:worker_threads";
+import fs from "node:fs";
+import path from "node:path";
 import type { Sent } from "../src/modeller.ts";
 
-parentPort!.on("message", ({ ask, drop }: Sent) => {
-  if ((ask as { design: { version: string } }).design.version === "held") {
-    const look = setInterval(() => { if (Atomics.load(drop, 0)) { clearInterval(look); parentPort!.postMessage({ refusal: "nobody waits" }); } }, 5);
+const found = (volume: number) => ({ answer: { answer: { solids: [] }, measures: [{ name: "Block", volume, box: [0, 1, 0, 1, 0, 1] }] } });
+
+parentPort!.on("message", ({ ask, data, drop }: Sent) => {
+  const { version } = (ask as { design: { version: string } }).design;
+  if (version === "held" || version.startsWith("late")) {
+    const look = setInterval(() => {
+      const go = version !== "held" && fs.existsSync(path.join(data, "go"));
+      if (!go && !Atomics.load(drop, 0)) return;
+      clearInterval(look);
+      parentPort!.postMessage(!go ? { refusal: "nobody waits" } : version === "late" ? found(1) : { failed: "made up failure" });
+    }, 5);
     return;
   }
-  const slow = (ask as { design: { version: string } }).design.version === "v1";
-  const answer = { answer: { solids: [] }, measures: [{ name: "Block", volume: slow ? 1 : 2, box: [0, 1, 0, 1, 0, 1] }] };
-  setTimeout(() => parentPort!.postMessage({ answer }), slow ? 500 : 0);
+  setTimeout(() => parentPort!.postMessage(found(version === "v1" ? 1 : 2)), version === "v1" ? 500 : 0);
 });

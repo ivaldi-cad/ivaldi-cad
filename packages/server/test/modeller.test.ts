@@ -21,8 +21,10 @@ process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { start } = await import("../src/server.ts");
 const { modelled, onlyIfBuilt, solidsOf } = await import("../src/solids.ts");
-const { Dropped, inLine } = await import("../src/modeller.ts");
+const { Dropped, inLine, MODELLER } = await import("../src/modeller.ts");
 const { fingerprint, keep } = await import("../src/kept.ts");
+const NEVER = 1e6; // CAD: seconds
+MODELLER.patience = NEVER; // one thread: the line these tests watch is the whole line (the second is in modeller-order.test.ts)
 let server: http.Server;
 before(async () => { server = await start(0); });
 after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true }); });
@@ -69,7 +71,7 @@ test("a page that hangs up takes only its own question: another page and the che
     { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ design: d }), ...(signal ? { signal } : {}) });
   const until = async (so: () => boolean) => { for (let i = 0; !so(); i++) { assert.ok(i < 1000, `still ${JSON.stringify(inLine())}`); await sleep(5); } };
   const page = new AbortController(), left = assert.rejects(ask(page.signal), { name: "AbortError" });
-  await until(() => inLine().going);
+  await until(() => !!inLine().going);
   const other = ask(), shop = onlyIfBuilt(d);
   await until(() => inLine().waiting === 2);
   page.abort();
@@ -132,13 +134,14 @@ test("the thread reads a bought part's kept copy from the data folder of the pro
   } finally { desk.close(); fs.rmSync(theirs, { recursive: true, force: true }); }
 });
 
+// A 1/2 in square core down the middle of a 1 in square tube touches nothing. With a 0.3 in wall the same core is in the steel.
+const theirs = structuredClone(gerarden) as { id: string; numbers: Record<string, { value: number }> };
+theirs.id = "test-shop";
+theirs.numbers.WALL_16GA!.value = 0.3;
+const sleeved = design([{ kind: "member", name: "Sleeve", stock: "tube 1x1 16ga", from: [0, 0, 0], to: [0, 0, 24] }, ...box("Core", [-0.25, -0.25, 0], 0.5, 0.5, 12)]);
+const overlap = async () => (await solidsOf({ design: sleeved })).checks!.find((c) => c.name === "No two parts overlap")!.state;
+
 test("a shop rule that a solid's check reads is changed, and the next answer follows it", async () => {
-  // A 1/2 in square core down the middle of a 1 in square tube touches nothing. With a 0.3 in wall the same core is in the steel.
-  const theirs = structuredClone(gerarden) as { id: string; numbers: Record<string, { value: number }> };
-  theirs.id = "test-shop";
-  theirs.numbers.WALL_16GA!.value = 0.3;
-  const sleeved = design([{ kind: "member", name: "Sleeve", stock: "tube 1x1 16ga", from: [0, 0, 0], to: [0, 0, 24] }, ...box("Core", [-0.25, -0.25, 0], 0.5, 0.5, 12)]);
-  const overlap = async () => (await solidsOf({ design: sleeved })).checks!.find((c) => c.name === "No two parts overlap")!.state;
   assert.equal(await overlap(), "PASS");
   try {
     useRules(loadRuleSet(theirs));
@@ -148,6 +151,19 @@ test("a shop rule that a solid's check reads is changed, and the next answer fol
     assert.equal(await asked, "FAIL", "asked under their rules, so answered by them, though others were on by then");
   } finally { useRules(GERARDEN); }
   assert.equal(await overlap(), "PASS");
+});
+
+test("a second real thread answers as the first does, under the shop rules its question was asked under", async () => {
+  MODELLER.patience = 0;
+  try {
+    const long = solidsOf({ design: besideABed(20, 10) }); // blocks no other test has made
+    let asked: Promise<string>;
+    useRules(loadRuleSet(theirs));
+    try { asked = overlap(); } finally { useRules(GERARDEN); }
+    assert.equal(await asked, "FAIL");
+    assert.equal(inLine().threads, 2);
+    assert.equal((await long).solids.length, 20);
+  } finally { MODELLER.patience = NEVER; }
 });
 
 /** How many programs a program has started. */
@@ -187,4 +203,30 @@ test("the modeller's thread goes with the server: it ends by itself once closed,
   } finally { killed.child.kill(); }
   await killed.ended;
   assert.throws(() => process.kill(killed.child.pid!, 0), "no program is left");
+});
+
+test("closing the server ends both threads at once, stuck as they are, and each question is told why", { timeout: 120_000 }, async () => {
+  const asked = path.join(data, "asked-stuck.json"), fault = path.join(data, "fault");
+  fs.writeFileSync(asked, JSON.stringify({ design: besideABed(1) }));
+  fs.writeFileSync(fault, "hangs"); // modeller-faulty.ts: a step that never ends
+  const at = (file: string) => JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, file)).href);
+  const code = `
+    const fs = await import("node:fs");
+    const { start } = await import(${at("../src/server.ts")});
+    const { inLine, MODELLER } = await import(${at("../src/modeller.ts")});
+    MODELLER.thread = new URL(${at("./modeller-faulty.ts")});
+    MODELLER.patience = 0.1;
+    const server = await start(0);
+    const ask = () => fetch("http://127.0.0.1:" + server.address().port + "/api/solids", { method: "POST", headers: { "content-type": "application/json" }, body: fs.readFileSync(${JSON.stringify(asked)}) });
+    const answers = [ask(), ask()];
+    for (let i = 0; i < 250 && inLine().going !== 2; i++) await new Promise((done) => setTimeout(done, 20));
+    console.log(inLine().going);
+    server.close();
+    for (const r of await Promise.all(answers)) console.log(r.status);`;
+  const child = spawn(process.execPath, ["--input-type=module", "-e", code], { env: process.env, windowsHide: true, stdio: ["ignore", "pipe", "inherit"] });
+  let said = "";
+  child.stdout.on("data", (c) => { said += c; });
+  const stop = setTimeout(() => child.kill(), 60_000); // CAD: ms, half the time one question may take: a server that waits for it ends only here
+  try { assert.deepEqual(await once(child, "exit"), [0, null]); } finally { clearTimeout(stop); child.kill(); fs.rmSync(fault); }
+  assert.deepEqual(said.trim().split(/\r?\n/), ["2", "503", "503"]);
 });

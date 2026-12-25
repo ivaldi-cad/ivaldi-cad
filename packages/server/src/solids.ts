@@ -2,12 +2,12 @@
 // and gets back each modelled part as a mesh with its volume and weight. Nothing is read from or written to disk.
 // Step 2.8c: and with every check of the design, the solids in them, so the page shows the rows the commands give.
 // Step 2.4a: and the bought parts, each from the kept copy of its supplier's file.
-// Step 2.37: in the server this runs on a thread beside the program (modeller.ts), so nobody waits behind a long check.
+// Step 2.37: in the server this runs on threads beside the program (modeller.ts), so nobody waits behind a long check.
 import { activeBought, activeSolids, buildAround, checkKept, howMade, intentOf, materialOf, Refusal, rememberSolids, resolveSizes, rollBack, solidPart, solidsMeasured, solidsNotChecked, solidsWith, toWorld, v, waitsWords, walk, type Box, type Design, type DrawnStep, type SolidMeasure, type StepInfo } from "@gerarden-cad/core";
 import type { Shape3D } from "replicad";
 import type { Modelled } from "./solid-checks.ts";
 import { activeRules } from "@gerarden-cad/core/rules/active";
-import { askBeside, Dropped, MODELLER } from "./modeller.ts";
+import { asker, askBeside, Dropped, MODELLER } from "./modeller.ts";
 import { meshBox, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 
 interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string; waitsOn?: string }[] }
@@ -86,28 +86,53 @@ export type Ask = { design?: unknown; marker?: unknown };
 /** What one look gives: the answer, and what to remember of the design it was asked about (left out when there is nothing). */
 export interface Looked { answer: SolidsAnswer; measures?: SolidMeasure[] }
 
-// The program that answers the page is the one that is listening. In any other (a command, the connector) nobody waits behind
-// the modeller, and a thread would only make it start slower.
-const beside = () => process.getActiveResourcesInfo().includes("TCPServerWrap") && !MODELLER.here();
+// The program that answers the page is the one that is listening, or still on a request that came in while it was. In any other
+// (a command, the connector) nobody waits behind the modeller, and a thread would only make it start slower.
+const beside = () => (asker.getStore() !== undefined || process.getActiveResourcesInfo().includes("TCPServerWrap")) && !MODELLER.here();
+
+// The second thread can end two looks in the other order (step 2.37). What a look found is remembered when it ends, and then
+// what each look asked after it had found is remembered over it again: the memory reads as if they had ended as asked.
+let asked = 0;
+const under = new Set<number>(); // the numbers of the looks not ended, oldest first
+// shortcut: each look that ends while an older one is under way is held until that one ends, MODELLER.seconds at most; keep
+// only the newest of each design if that ever weighs.
+let later: { n: number; keep(): void }[] = []; // in the order asked
+function turn(): (keep?: () => void) => void {
+  const n = ++asked;
+  under.add(n);
+  return (keep) => {
+    under.delete(n);
+    if (keep) {
+      const at = later.findIndex((l) => l.n > n);
+      later.splice(at < 0 ? later.length : at, 0, { n, keep });
+      for (const l of later) if (l.n >= n) l.keep();
+    }
+    const [oldest = Infinity] = under;
+    later = later.filter((l) => l.n > oldest); // the others have no older look left that could write over them
+  };
+}
 
 /**
  * Modelled solids and supported folded sheet parts, built to the marker if one is given. A failure takes away what an earlier
  * look at the same steps found. gone: the one who asks has stopped waiting, so the question is dropped, and forgets nothing.
  */
 export async function solidsOf(o: Ask, gone?: AbortSignal): Promise<SolidsAnswer> {
+  const ended = turn();
+  let keep: (() => void) | undefined;
+  const remember = (measures?: SolidMeasure[]) => { const { parts } = buildAround(upTo(o).design); keep = () => rememberSolids(parts, measures); };
   try {
     if (!beside()) return (await modelled(o)).answer;
-    // The thread takes one question at a time, in the order asked, and each answer is remembered here as it arrives: of two
-    // looks at the same design, the one that looked last is the one remembered.
+    // The threads take the questions in the order asked. Each answer is remembered here as it arrives: of two looks at the same
+    // design, the one that was asked last is the one remembered.
     const { key } = activeRules(); // the set the question goes with
     const { answer, measures } = await askBeside<Looked>({ design: o.design, marker: o.marker }, gone);
     // Other shop rules can go on while a question is under way: what the old ones found is not remembered.
-    if (measures && activeRules().key === key) rememberSolids(buildAround(upTo(o).design).parts, measures);
+    if (measures && activeRules().key === key) remember(measures);
     return answer;
   } catch (e) {
-    if (!(e instanceof Dropped)) try { rememberSolids(buildAround(upTo(o).design).parts); } catch { /* it does not build, so nothing was kept of it */ }
+    if (!(e instanceof Dropped)) try { remember(); } catch { /* it does not build, so nothing was kept of it */ }
     throw e;
-  }
+  } finally { ended(keep); }
 }
 
 /** One mesh of the bodies of a part. */
