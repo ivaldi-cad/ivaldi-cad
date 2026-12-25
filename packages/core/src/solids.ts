@@ -158,10 +158,10 @@ export const keepSolids = (parts: readonly Part[], drawn: readonly DrawnStep[]):
 const measured = new Map<string, readonly SolidMeasure[]>();
 const KEEP = 32; // CAD: how many designs' measures are kept, so a server that runs for weeks does not grow
 /** Every step that builds, its sketch and sizes with it, and the parts beside them: they decide the shapes. A solid's material is left out: it changes the weight, not the measure. */
-const shapeKey = (parts: readonly Part[]) => JSON.stringify([activeRules().key, (beside.get(parts) ?? []).filter((s) => !s.off).map((s) => ({ ...s, material: undefined })), parts]);
-/** list: what the kernel found, or nothing when it failed: then what an earlier look found does not stand either. */
-export function rememberSolids(parts: readonly Part[], list?: readonly SolidMeasure[]): void {
-  const key = shapeKey(parts);
+const shapeKey = (parts: readonly Part[], rules = activeRules().key) => JSON.stringify([rules, (beside.get(parts) ?? []).filter((s) => !s.off).map((s) => ({ ...s, material: undefined })), parts]);
+/** list: what the kernel found, or nothing when it failed: then what an earlier look found does not stand either. rules: the key of the set it looked under, when another may be on by now. */
+export function rememberSolids(parts: readonly Part[], list?: readonly SolidMeasure[], rules?: string): void {
+  const key = shapeKey(parts, rules);
   measured.delete(key);
   if (list) measured.set(key, list);
   if (measured.size > KEEP) measured.delete(measured.keys().next().value!);

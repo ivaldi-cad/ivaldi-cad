@@ -1,5 +1,6 @@
 // Step AI3: a command holds the shop's rules from its start to its end. Another set put on while it waits (a person approves
 // a rule, another request comes in) never reaches it, and what it starts gets the same set or refuses. Through the real run().
+// The shop files draw a picture of the piece in the test browser, so this file does not run beside the quiet ones.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
