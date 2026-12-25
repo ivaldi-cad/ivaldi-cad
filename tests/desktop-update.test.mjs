@@ -7,9 +7,10 @@ import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { door, listing, marker, REAL, TEST, TEST_STYLE, testPage } from "../packages/desktop/copies.mjs";
-import { judge, LARGEST, start as doubleClick, watch } from "../packages/desktop/smoke-app.mjs";
+import { judge, LARGEST, start as doubleClick, understand, watch } from "../packages/desktop/smoke-app.mjs";
 import { buildDesign } from "@gerarden-cad/core";
 import { designs } from "../packages/server/src/server.ts";
 
@@ -208,16 +209,80 @@ test("the timed start opens the largest design that comes with Ivaldi CAD", () =
 });
 
 test("a start is slow only by its own time: what it did, slept or waited for, and not the time other programs had the processors", () => {
-  const looks = (...seen) => seen.map(([work, inLine], i) => ({ at: (i + 1) * 1000, processors: 2, work, inLine, who: ["other"] }));
+  const looks = (...seen) => seen.map(([work, inLine, others = 2], i) => ({ at: (i + 1) * 1000, processors: 2, work, inLine, others, who: ["other"] }));
   const own = (seen, ended = seen.length * 1000) => judge(0, ended, looks(...seen), 3).own;
   assert.equal(own([[1, 0], [0, 0], [2, 9], [2, 0]]), 4, "at work, asleep, and with so much to do that it fills both processors itself");
   assert.equal(own([[1, 1], [1, 7]]), 1, "it could use both processors, and others had one of them");
   assert.equal(own([[0, 1], [0, 3], [1, 0], [0, 1]]), 1, "ready to work, and no processor for any of them");
+  assert.equal(own([[1, 1, 0], [0, 1, 0], [1, 7, 0]]), 3, "in line, and nobody else had a processor");
+  assert.equal(own([[0, 2, 1], [0, 1, 1]]), 1.5, "others had one of the two: that is half of what two can use, and nothing of what one can");
   assert.equal(own([[0, 1]], 9000), 8, "nobody looked for 8 s");
-  assert.equal(judge(0, 9000, [{ at: 9000, processors: 2, work: 0, inLine: 1, who: [] }], 3).own, 8, "one look speaks for a second at most");
+  assert.equal(judge(0, 9000, [{ at: 9000, processors: 2, work: 0, inLine: 1, others: 2, who: [] }], 3).own, 8, "one look speaks for a second at most");
   assert.equal(judge(0, 4000, looks([1, 0], [1, 0], [1, 0], [1, 0]), 3).ok, false);
   assert.equal(judge(0, 4000, looks([1, 0], [0, 1], [1, 0], [1, 0]), 3).ok, true);
   assert.match(judge(0, 4000, looks([1, 0], [0, 1], [1, 0], [1, 0]), 3).words, /^4\.0 s, of which Ivaldi itself 3\.0 s and in line behind other programs 1\.0 s\. Limit 3 s\. Others at work in 4 looks: other 4x\.$/);
+});
+
+test("a program is Ivaldi's by who started it, and what cannot be told is Ivaldi's own time", () => {
+  // Looks at two processors, a quarter of a second apart, that had nothing free. Each program: number, start, parent, ms of work so far, at work, in line, processors, name.
+  const seen = (...looks) => understand(looks.map((all, i) => JSON.stringify({ at: 1000 + 250 * i, idle: [7, 7], all })), 10, 11)
+    .map(({ processors, work, inLine, others }) => [processors, work, inLine, others]);
+  const root = [10, 5, 1, 0, 0, 0, "3", "node"], watcher = [11, 6, 10, 0, 0, 0, "4", "powershell"], base = [root, watcher];
+  const load = (at, ms, may = "3", parent = 1) => [20, at, parent, ms, 2, 0, may, "load"], ivaldi = (...more) => [30, 100, 10, 0, 0, 1, "3", "ivaldi", ...more];
+  assert.deepEqual(seen([...base, load(2, 0)], [...base, load(2, 500), ivaldi()])[1], [2, 0, 1, 2], "in line, and another program had both");
+  assert.deepEqual(seen([...base, load(2, 0, "0")], [...base, load(2, 500, "0"), ivaldi()])[1], [2, 0, 1, 2], "also one that lets nobody in");
+  assert.deepEqual(seen([...base, load(2, 0, "4")], [...base, load(2, 500, "4"), ivaldi()])[1], [2, 0, 1, 0], "but not one on another processor");
+  assert.deepEqual(seen([...base, load(2, 0)], [...base, load(2, 0), ivaldi()])[1], [2, 0, 1, 0], "nor one that did no work");
+  assert.deepEqual(seen(base, [...base, ivaldi()])[1], [2, 0, 1, 0], "nobody else there");
+  assert.deepEqual(seen([...base, load(2, 0)], [...base, load(2, 500), ivaldi().with(6, "1")])[1], [1, 0, 1, 1], "it may use one processor only");
+  assert.deepEqual(seen([...base, load(2, 0)], [...base, load(2, 500), ivaldi().with(6, "0")])[1], [0, 0, 0, 0], "it does not say which it may use");
+  // The one that started it is there in one look, and gone in the next, with a child it started in between.
+  const cmd = [25, 90, 10, 0, 0, 0, "3", "cmd"], child = [30, 100, 25, 0, 0, 1, "3", "ivaldi"], theirs = [25, 3, 1, 0, 0, 0, "3", "explorer"];
+  assert.deepEqual(seen([...base, load(2, 0)], [...base, load(2, 0), cmd], [...base, load(2, 500), child], [...base, load(2, 1000), child])
+    .slice(2), [[2, 0, 1, 0], [2, 0, 1, 2]], "of one of Ivaldi's that has ended: what that one still did is not known");
+  assert.deepEqual(seen([...base, load(100, 500, "3", 25)]).at(-1), [0, 0, 0, 0]);
+  assert.deepEqual(seen(base, [...base, load(100, 500, "3", 25), ivaldi()]).at(-1), [2, 2, 1, 0], "started by nobody knows who: its work is Ivaldi's");
+  assert.deepEqual(seen([...base, load(2, 0)], [...base, load(2, 500), ivaldi(), [21, 100, 25, 250, 1, 0, "3", "?"]]).at(-1), [2, 1, 1, 1], "so nobody else had what it had");
+  assert.deepEqual(seen([...base, load(2, 0)], [...base, load(2, 500), ivaldi(), [21, 100, 25, 250, 1, 0, "4", "?"]]).at(-1), [2, 0, 1, 2], "unless it cannot have been there");
+  assert.deepEqual(seen([...base, theirs], [...base, load(100, 500, "3", 25), ivaldi()]).at(-1), [2, 2, 1, 0], "by a number that may have changed hands");
+  assert.deepEqual(seen([...base, theirs], [...base, theirs, load(100, 500, "3", 25), ivaldi()]).at(-1), [2, 0, 1, 2], "by another program that is still there");
+  assert.deepEqual(seen([...base, theirs], [...base, theirs, load(100, 500, "3", 25)], [...base, load(100, 1000, "3", 25), ivaldi()]).at(-1), [2, 0, 1, 2], "and it stays that one's");
+  // The number of a program of somebody else's, now one of Ivaldi's.
+  assert.deepEqual(seen([...base, load(2, 0)], [...base, [20, 100, 10, 0, 0, 1, "3", "ivaldi"]]).at(-1), [2, 0, 1, 0], "a number that Windows gave out again");
+  // 64 processors, all of them.
+  const all = "f".repeat(16), many = [0, 1].map((i) => JSON.stringify({ at: 1000 + 250 * i, idle: Array(64).fill(7), all: [...base, [20, 2, 1, i * 250, 1, 0, "0", "load"], ivaldi().with(6, all)] }));
+  assert.deepEqual(understand(many, 10, 11).map(({ processors, others }) => [processors, others]), [[64, 0], [64, 1]]);
+});
+
+test("the watcher keeps apart from what it watches, and before the others", async (t) => {
+  if (process.platform !== "win32") return;
+  const file = path.join(folder(t), "apart.mjs"), mask = "[long][Diagnostics.Process]::GetProcessById";
+  put(file, `import os from "node:os"; import { execFileSync } from "node:child_process"; import { watch } from ${JSON.stringify(pathToFileURL(path.join(desktop, "smoke-app.mjs")).href)};
+    const stop = await watch(), may = (id) => execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "${mask}(" + id + ").ProcessorAffinity"], { windowsHide: true }).toString().trim();
+    console.log(JSON.stringify({ first: os.getPriority(stop.id) === os.constants.priority.PRIORITY_HIGH, its: may(stop.id), own: may(process.pid), looks: (await stop()).length }));`);
+  const may = BigInt((await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `${mask}(${process.pid}).ProcessorAffinity`], { windowsHide: true })).stdout.trim());
+  const { stdout } = await run(process.env.ComSpec, ["/d", "/s", "/c", `"start "" /b /wait /affinity ${(may & -may).toString(16)} "${process.execPath}" "${file}""`], { windowsVerbatimArguments: true, windowsHide: true });
+  const { first, its, own, looks } = JSON.parse(stdout);
+  assert.ok(first && looks > 0, stdout);
+  assert.equal(BigInt(own), may & -may);
+  assert.ok(BigInt(its) !== 0n && (BigInt(its) & BigInt(own)) === 0n, stdout);
+});
+
+test("a watcher that stops by itself, says something else or sees the clock go back is red with its own words", async (t) => {
+  if (process.platform !== "win32") return;
+  const file = path.join(folder(t), "watcher.ps1"), look = (at) => `'{"at":${at},"idle":[5],"all":[[4,1,0,9,0,0,"0","System"]]}'`;
+  const said = async (...lines) => {
+    put(file, lines.join("\r\n"));
+    const stop = await watch(false, file);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return stop();
+  };
+  const on = "Start-Sleep -Seconds 60";
+  assert.equal((await said(look(1000), look(1250), on)).length, 2);
+  await assert.rejects(said(look(1000), "[Console]::Error.WriteLine('It is broken'); exit 3"), /ended by itself \(3\)[^]*It is broken/);
+  await assert.rejects(said(look(1000), "'one 2 3'", on), /is no look[^]*one 2 3/);
+  await assert.rejects(said(look(1000), look("12.5"), on), /is no look[^]*12\.5/);
+  await assert.rejects(said(look(1000), look(900), on), /clock[^]*1000[^]*900/);
 });
 
 test("the timed start is red for a launcher that is slow, also on a busy machine, and not for the busy machine", async (t) => {
@@ -226,26 +291,41 @@ test("the timed start is red for a launcher that is slow, also on a busy machine
   t.mock.method(console, "log", () => {});
   // One processor for all of it, the first of those this test may use. The other programs are started by a cmd that ends, so they are nobody's; they stop with the file.
   const may = BigInt((await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "[long][Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity"], { windowsHide: true })).stdout.trim());
-  const one = `/affinity ${(may & -may).toString(16)}`;
-  put(launcher, `@start "" /b /wait ${one} "${process.execPath}" app.mjs\r\n`);
+  const first = may & -may, rest = may - first, one = `/affinity ${first.toString(16)}`, two = `/affinity ${(first + (rest & -rest)).toString(16)}`;
+  const launchOn = (processors) => put(launcher, `@start "" /b /wait ${processors} "${process.execPath}" app.mjs\r\n`);
+  launchOn(one);
   put(load, `import fs from "node:fs"; const end = Date.now() + 60000; while (Date.now() < end && fs.existsSync(${JSON.stringify(busy)})) for (let i = 0; i < 1e7; i++);`);
-  const other = async () => {
+  const other = async (many, processors) => {
     put(busy, "");
-    for (let i = 0; i < 6; i++) await once(spawn(process.env.ComSpec, ["/d", "/s", "/c", `"start "" /b ${one} "${process.execPath}" "${load}""`], { windowsVerbatimArguments: true, windowsHide: true, stdio: "ignore" }), "exit");
+    for (let i = 0; i < many; i++) await once(spawn(process.env.ComSpec, ["/d", "/s", "/c", `"start "" /b ${processors} "${process.execPath}" "${load}""`], { windowsVerbatimArguments: true, windowsHide: true, stdio: "ignore" }), "exit");
   };
   t.after(() => fs.rmSync(busy, { force: true }));
   const timed = async (script) => {
     put(app, `${script}; console.log("Ivaldi CAD is running at http://127.0.0.1:5999"); setInterval(() => {}, 1000);`);
     const stop = await watch(false), began = Date.now(), running = doubleClick(launcher, undefined, 60000);
-    try { await running.said; return judge(began, Date.now(), await stop(), 4); } finally { await stop(); await running.stop(); }
+    try { await running.said; return judge(began, Date.now(), await stop(), 4); } finally { await stop().catch(() => {}); await running.stop(); }
   };
-  const sleeps = "await new Promise((resolve) => setTimeout(resolve, 5000))", works = "while (process.cpuUsage().user < 1e6) for (let i = 0; i < 1e6; i++)";
+  const sleeps = "await new Promise((resolve) => setTimeout(resolve, 7000))", works = "while (process.cpuUsage().user < 1e6) for (let i = 0; i < 1e6; i++)";
+  // So many threads at work, until together they have done so many seconds of work.
+  const threads = (many, seconds) => `const { Worker } = await import("node:worker_threads"); await Promise.all(Array.from({ length: ${many} }, () => new Promise((resolve) => new Worker(
+    "while (process.cpuUsage().user < ${seconds}e6) for (let i = 0; i < 1e6; i++);", { eval: true }).on("exit", resolve))))`;
   const slow = await timed(sleeps);
   assert.equal(slow.ok, false, slow.words);
-  await other();
+  // More to do than its one processor can: nobody else had it, however many processors the computer has.
+  const full = await timed(threads(2, 5));
+  assert.equal(full.ok, false, full.words);
+  await other(6, one);
   const held = await timed(works);
   assert.ok(held.took > 4 && held.ok, `The machine was busy, not the launcher: ${held.words}`);
   const both = await timed(sleeps);
   assert.equal(both.ok, false, both.words);
-  t.diagnostic(`slow: ${slow.words} | busy machine: ${held.words} | both: ${both.words}`);
+  // On two processors, the others on one of them: a launcher with one thing to do had the second one for itself.
+  launchOn(two);
+  const free = await timed(threads(1, 4.5));
+  assert.equal(free.ok, false, free.words);
+  // And with others on both, it stands in line for both.
+  await other(10, two);
+  const pressed = await timed(threads(2, 1.2));
+  assert.ok(pressed.took > 4 && pressed.ok, `The machine was busy, not the launcher: ${pressed.words}`);
+  t.diagnostic(Object.entries({ slow, full, held, both, free, pressed }).map(([name, { words }]) => `${name}: ${words}`).join(" | "));
 });

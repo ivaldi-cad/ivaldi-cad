@@ -1,5 +1,5 @@
 // Run by smoke-clean-profile.ps1 with the installed app's own Node, as the new Windows user:
-//   node.exe smoke-installer.mjs <launcher> open|save|find <address the firewall must block>
+//   node.exe smoke-installer.mjs <launcher> open|save|find <address the firewall must block> <regional settings> <processors>
 // "open" is the first start there ever was: from the double-click to the largest design on screen in 30 s (step 4.17c).
 // "save" clicks a design through to Save, closes the app, starts it again and finds the design. "find" only finds it.
 import assert from "node:assert/strict";
@@ -8,7 +8,7 @@ import path from "node:path";
 import { chromium } from "playwright";
 import { EDGE, judge, LARGEST, nodeIsBlocked, start, watch } from "./smoke-app.mjs";
 
-const [launcher, phase, blocked] = process.argv.slice(2);
+const [launcher, phase, blocked, culture, processors] = process.argv.slice(2);
 assert.ok(["open", "save", "find"].includes(phase));
 const app = path.resolve(path.dirname(launcher), "../..");
 const data = path.join(process.env.LOCALAPPDATA, "Ivaldi CAD", "data");
@@ -28,10 +28,12 @@ if (phase === "open") {
     await page.locator(".meta", { hasText: new RegExp(`^${LARGEST.parts} parts`) }).waitFor();
     await page.locator(".badge.good").waitFor();
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const { ok, words } = judge(began, Date.now(), await stop());
-    console.log(`COLD START, regional settings ${Intl.DateTimeFormat().resolvedOptions().locale}: from the double-click to "${LARGEST.name}" on screen took ${words}`);
+    const ended = Date.now(), looks = await stop(), { ok, words } = judge(began, ended, looks);
+    const locale = Intl.DateTimeFormat().resolvedOptions().locale, had = Math.max(...looks.map((look) => look.processors));
+    console.log(`COLD START, regional settings ${locale}, ${had} processors: from the double-click to "${LARGEST.name}" on screen took ${words}`);
+    assert.deepEqual([locale, String(had)], [culture, processors], "it did not start with the regional settings and the processors it was to be tried with");
     assert.ok(ok, "Ivaldi itself took longer than 30 s to open");
-  } finally { await stop(); await browser?.close(); await running.stop(); }
+  } finally { await stop().catch(() => {}); await browser?.close(); await running.stop(); }
   process.exit();
 }
 

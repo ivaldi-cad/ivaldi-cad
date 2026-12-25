@@ -29,7 +29,7 @@ if ($ExpectedSid) {
         # The shortcut's own target. Asking the shell for it proves the Start menu entry points at the installed app.
         $launcher = Join-Path $app "packages\desktop\Ivaldi CAD.cmd"
         Assert-True ((New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath -eq $launcher) "The Start menu entry points elsewhere"
-        & $Node (Join-Path $PSScriptRoot "smoke-installer.mjs") $launcher $Phase $Blocked
+        & $Node (Join-Path $PSScriptRoot "smoke-installer.mjs") $launcher $Phase $Blocked $Culture 2
         Assert-True ($LASTEXITCODE -eq 0) "The installed app failed its '$Phase' check"
     }
 
