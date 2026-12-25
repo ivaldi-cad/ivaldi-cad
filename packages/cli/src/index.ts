@@ -9,7 +9,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, checkSketch, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkSavedShells, cutList, drawnAsTyped, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, storedName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
+  activeBought, activeSolids, arcsNotAsTyped, buildAround, buildDesign, checkSketch, countSolids, nothingToMake, solidsNotChecked, solidsNotCheckedNamed, solidsNotCheckedText, solidsWeight, solidsWith, withWhy, weightLine, weightText, withMaterial, walk, checkDesign, checkKept, checkRange, checkSavedShells, cutList, drawnAsTyped, fraction, fractionWithDecimal, intentOf, isWeighed, PrecisionRefusal, Refusal, storedName, SCHEMA, sketchesOf, sketchMoved, formulaNames, LIST_HINT, typedInches, typedList, typedSize, weight, WEIGHT_COVERS, WEIGHT_NOTE, worldBox, type CutList, type Design, type DrawnSketch, type DrawnStep, type Override, type NamedSize, type Part,
 } from "@gerarden-cad/core";
 import { failed, isSolid, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
 import { readShopRecordingFailure, readShopRun, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText } from "@gerarden-cad/shop";
@@ -690,6 +690,7 @@ export async function saveVersion(old: Design, given: Record<string, unknown>, w
   if (changes.length === 0) throw new Refusal(`Nothing changes: ${same.join(", ")}.`);
   const { drawn: _old, sizes: _sizes, ...rest } = old;
   const draft: Design = { ...rest, params, ...(nextDrawn?.length ? { drawn: nextDrawn } : {}), ...(nextSizes?.length ? { sizes: nextSizes } : {}) };
+  checkRange(old, draft);
   if (draft.drawn?.some(s => s.kind === "shell" && !s.off)) checkSavedShells(walk(checkKept(draft)).drawn);
   const c = await checked(draft); // a change the template refuses writes nothing
   const first = where.first === true, job = jobName(old);

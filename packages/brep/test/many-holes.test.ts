@@ -20,15 +20,17 @@ const oneByOne = (circles: Circle[], depth: number | "through" = "through"): Fea
 /** Ten by ten, one inch apart. */
 const hundred: Circle[] = Array.from({ length: 100 }, (_, i): Circle => [1.5 + (i % 10), 1.5 + Math.floor(i / 10)]);
 
-/** Builds a list and counts the kernel cuts it took. */
+/** Builds a list and counts the kernel cuts it took, and how often the kernel was asked how far apart two shapes are. */
 function counted(list: Feature[]) {
-  const oc = getOC(), Cut = oc.BRepAlgoAPI_Cut;
-  let cuts = 0;
+  const oc = getOC(), { BRepAlgoAPI_Cut: Cut, BRepExtrema_DistShapeShape: Gap } = oc;
+  let cuts = 0, gaps = 0;
   oc.BRepAlgoAPI_Cut = new Proxy(Cut, { construct: (target, args) => (cuts++, Reflect.construct(target, args)) });
+  oc.BRepExtrema_DistShapeShape = new Proxy(Gap, { construct: (target, args) => (gaps++, Reflect.construct(target, args)) });
   try {
-    return { built: replay(list), cuts };
+    return { built: replay(list), cuts, gaps };
   } finally {
     oc.BRepAlgoAPI_Cut = Cut;
+    oc.BRepExtrema_DistShapeShape = Gap;
   }
 }
 
@@ -145,4 +147,104 @@ test("the hole that removes the whole part is named", () => {
   refused([plate, drill([[2, 2], [6, 6, 30]])], takesAll("o2"));
   // Neither circle takes the whole plate alone; the second finishes it.
   refused([plate, drill([[0, 6, 26], [12, 6, 26]])], takesAll("o2"));
+});
+
+// Step 2.46f: copies of a hole (a row, a circle, a mirror) are cut in one go too, as drawn circles are.
+type Hole = Extract<Feature, { op: "hole" }>;
+const copied = (x: number, y: number, copies: Hole["copies"], more: Partial<Hole> = {}): Hole => ({ op: "hole", plane: TOP, x, y, d: 0.5, depth: "through", copies, ...more });
+const row = (n: number, step: [number, number, number]): Hole["copies"] => ({ row: { n, step } });
+const ring = (n: number): Hole["copies"] => ({ circle: { n, origin: [6, 6, 0], axis: [0, 0, 1] } });
+const round = (n: number, r: number, d?: number): Circle[] => Array.from({ length: n }, (_, i): Circle => [6 + r * Math.cos(2 * Math.PI * i / n), 6 + r * Math.sin(2 * Math.PI * i / n), d]);
+
+test("100 copies in a row or a circle cut in one go, about as fast as 100 drawn circles, and leave the same volume", () => {
+  const bar: Feature = { ...plate, region: { outer: { rect: [0, 0, 102, 4] } } } as Feature;
+  const disc: Feature = { ...plate, region: { outer: { circle: { x: 6, y: 6, r: 22 } } } } as Feature;
+  const line = Array.from({ length: 100 }, (_, i): Circle => [1.5 + i, 2]);
+  const quickest = (list: Feature[]) => {
+    const tries = [0, 1, 2].map(() => { const from = performance.now(), made = counted(list); return { ...made, ms: performance.now() - from }; });
+    return tries.reduce((a, b) => (b.ms < a.ms ? b : a)); // the least disturbed of three
+  };
+  for (const [name, base, step, circles] of [["row", bar, copied(1.5, 2, row(100, [1, 0, 0])), line], ["circle", disc, copied(26, 6, ring(100)), round(100, 20)]] as const) {
+    const copies = quickest([base, step]), drawn = quickest([base, drill([...circles])]);
+    for (const { built } of [copies, drawn]) assert.deepEqual(built.steps.map((s) => s.message ?? s.status), ["ok", "ok"], name);
+    assert.equal(copies.cuts, 1, `${name}: kernel cuts`);
+    const [a, b] = [copies, drawn].map(({ built }) => volumeOf(built.body!)) as [number, number], by = (name === "row" ? 408 : Math.PI * 22 ** 2) - 100 * Math.PI / 16;
+    for (const v of [a, b]) assert.ok(Math.abs(v - by) <= 1e-6 * by, `${name}: ${v}, by hand ${by}`);
+    // One after another they took 8 times as long. A ratio on one machine, so a slow one passes too.
+    assert.ok(copies.ms <= 2.5 * drawn.ms, `${name}: ${copies.ms.toFixed(0)} ms by copies, ${drawn.ms.toFixed(0)} ms by circles`);
+  }
+});
+
+test("a circle of copies, a row with a counterbore, and a mirrored row land where they are drawn", () => {
+  sameAsOneByOne([plate, copied(10, 6, ring(12))], [plate, ...oneByOne(round(12, 4))], 144 - 12 * Math.PI / 16, round(12, 4), 1);
+  const bore = { d: 1, depth: 0.25 }, each = Math.PI / 4 * (0.25 * 0.75 + 0.25); // 1/2 across for the lower 3/4, 1 across for the top 1/4
+  const spots: Circle[] = [[2, 2], [4, 2], [6, 2], [8, 2]];
+  const separate = spots.map(([x, y]): Feature => ({ op: "hole", plane: TOP, x, y, d: 0.5, depth: "through", bore }));
+  sameAsOneByOne([plate, copied(2, 2, row(4, [2, 0, 0]), { bore })], [plate, ...separate], 144 - 4 * each, [...spots, ...spots.map(([x, y]): Circle => [x, y, 1])]);
+  const mirror: Hole["mirror"] = { origin: [0, 6, 0], normal: [0, 1, 0] };
+  const eight: Circle[] = [...spots, ...spots.map(([x]): Circle => [x, 10])];
+  sameAsOneByOne([plate, copied(2, 2, row(4, [2, 0, 0]), { mirror })], [plate, ...oneByOne(eight)], 144 - 8 * Math.PI / 16, eight, 1);
+});
+
+test("copies that touch or overlap give the part they give one after another", () => {
+  const at = (step: number, n: number): Circle[] => Array.from({ length: n }, (_, i): Circle => [3 + i * step, 6, 1]);
+  const lens = Math.PI / 6 - Math.sqrt(3) / 8; // as above: 1 across, 1/2 apart
+  sameAsOneByOne([plate, copied(3, 6, row(4, [1, 0, 0]), { d: 1 })], [plate, ...oneByOne(at(1, 4))], 144 - Math.PI, at(1, 4), 4);
+  sameAsOneByOne([plate, copied(3, 6, row(2, [0.5, 0, 0]), { d: 1 })], [plate, ...oneByOne(at(0.5, 2))], 144 - Math.PI / 2 + lens, at(0.5, 2), 2);
+  // A mirror near its line: the two at the line overlap, the rest are clear. One cut for those, one for each of the two.
+  const mirror: Hole["mirror"] = { origin: [6, 0, 0], normal: [1, 0, 0] };
+  const six: Circle[] = [[5.75, 6, 1], [3.75, 6, 1], [1.75, 6, 1], [6.25, 6, 1], [8.25, 6, 1], [10.25, 6, 1]];
+  sameAsOneByOne([plate, copied(5.75, 6, row(3, [-2, 0, 0]), { d: 1, mirror })], [plate, ...oneByOne(six)], 144 - 6 * Math.PI / 4 + lens, six, 3);
+});
+
+test("a copy that misses the part, or has nothing left to take out, is refused by name as it was", () => {
+  const nothing = "Step 2 (hole): the hole does not overlap the part it cuts, so nothing would be taken out. Move one until they overlap.";
+  refused([plate, copied(2, 6, row(6, [2.5, 0, 0]))], nothing); // the last is off the plate
+  refused([plate, copied(2, 6, row(3, [0, 0, 2]), { depth: 0.5 })], nothing); // above it
+  const again = "Step 2 (hole): no sound shared piece was found between the hole and the part. If they should overlap, move or resize one of them a little, or make them in another order.";
+  refused([plate, copied(6, 6, ring(3))], again); // turned about its own middle: the same hole three times
+  refused([plate, ...oneByOne([[4, 2]]), copied(2, 2, row(3, [2, 0, 0]))], again.replace("2", "3")); // one drilled by an earlier step
+});
+
+test("copies that together cut the part in two, or take all of it, are refused as they were", () => {
+  const strip: Feature = { ...plate, region: { outer: { rect: [0, 0, 12, 1] } } } as Feature;
+  assert.match(replay([strip, copied(4, 0.5, row(2, [4, 0, 0]), { d: 1.5 })]).steps[1]!.message!, /^Step 2 \(hole\): the hole leaves 3 separate pieces, and a part must be one piece\./);
+  assert.equal(replay([strip, copied(2, 0.5, row(2, [8, 0, 0]), { d: 13 })]).steps[1]!.message, "Step 2 (hole): the hole leaves nothing: the hole covers the whole part. Move it, or make it smaller.");
+});
+
+test("copies of any cut go in one: twelve slots turned round the middle", () => {
+  const slots = { op: "extrude", plane: TOP, region: { outer: { rect: [8, 5.75, 11, 6.25] } }, depth: -1, mode: "cut", copies: ring(12) } as Feature;
+  const { built, cuts } = counted([plate, slots]);
+  assert.deepEqual([built.steps[1]!.message ?? built.steps[1]!.status, cuts], ["ok", 1]);
+  assert.ok(Math.abs(volumeOf(built.body!) - (144 - 12 * 3 * 0.5)) < 1e-6);
+});
+
+test("holes on a tilted plane are told apart by their axes, and other cuts by one question a pair", () => {
+  // At 45 degrees the box of one hole meets those of its neighbours. Asking the kernel made this 6 to 11 times slower.
+  const TILT: PlaneSpec = { origin: [0, 0, 2], x: [1, 0, 0], normal: [0, -0.7071067811865476, 0.7071067811865476] };
+  const up: [number, number, number] = [0, 0.7071067811865476, 0.7071067811865476];
+  const block: Feature = { op: "extrude", plane: TILT, region: { outer: { rect: [0, 0, 12, 40] } }, depth: -2, mode: "new" };
+  const spots = Array.from({ length: 25 }, (_, i): Circle => [6, 2 + i]), row: Hole["copies"] = { row: { n: 25, step: up } };
+  const bore = { d: 0.8, depth: 0.25 }, one = Math.PI / 16 * 2;
+  const slot = { op: "extrude", plane: TILT, region: { outer: { rect: [4, 1, 8, 1.5] } }, depth: -3, mode: "cut", copies: row } as Feature;
+  for (const [name, step, each, most] of [
+    ["drawn", { ...drill(spots), plane: TILT }, one, 0], ["a row", { ...copied(6, 2, row), plane: TILT }, one, 0],
+    ["a row with a counterbore", { ...copied(6, 2, row, { bore }), plane: TILT }, one + Math.PI / 4 * (0.8 ** 2 - 0.5 ** 2) * 0.25, 0],
+    ["a row of slots", slot, 4 * 0.5 * 2, 25 * 24 / 2],
+  ] as [string, Feature, number, number][]) {
+    const { built, cuts, gaps } = counted([block, step]);
+    assert.deepEqual([built.steps[1]!.message ?? built.steps[1]!.status, cuts], ["ok", 1], name);
+    assert.ok(gaps <= most, `${name}: the kernel was asked ${gaps} times how far apart two are`);
+    const by = 960 - 25 * each, v = volumeOf(built.body!);
+    assert.ok(Math.abs(v - by) <= 1e-6 * by, `${name}: ${v}, by hand ${by}`);
+  }
+});
+
+test("round copies that do not run one way are cut as they are one after another", () => {
+  // Two holes in from the sides of a bar, turned about its length: square to one another, and clear.
+  const bar: Feature = { ...plate, region: { outer: { rect: [0, 0, 12, 12] } }, depth: 12 } as Feature;
+  const side: PlaneSpec = { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, -1, 0] };
+  const { built, cuts } = counted([bar, { op: "hole", plane: side, x: 6, y: 6, d: 1, depth: 2, copies: { circle: { n: 4, origin: [6, 6, 6], axis: [1, 0, 0] } } }]);
+  assert.deepEqual([built.steps[1]!.message ?? built.steps[1]!.status, cuts], ["ok", 1]);
+  assert.ok(Math.abs(volumeOf(built.body!) - (1728 - 4 * Math.PI / 4 * 2)) < 1e-5);
 });
