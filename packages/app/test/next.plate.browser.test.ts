@@ -404,6 +404,32 @@ test("the panel stands beside the parts list, takes its place when that is close
   assert.ok((await box(p, '[data-pane="plate"]')).x < 20);
 });
 
+test("a plate opens again from its step and from its menu, one made from a sketch opens that sketch, and the face button stops what it started", async (t) => {
+  const p = await open(await person());
+  t.after(() => p.context().close());
+  const [outline] = block("Base", 6, 4, 1);
+  await begin(p, "Again", [plate("Floor", [0, 0, 0.1196], 24, 12), outline!, { kind: "plate", name: "Base", stock: "sheet 11ga", sketch: "Base outline" }]);
+  await step(p, "Floor").dblclick();
+  await panel(p).getByRole("heading", { name: "Editing Floor" }).waitFor();
+  const face = panel(p).getByRole("button", { name: "Pick a face" });
+  await face.click();
+  assert.equal(await face.getAttribute("aria-pressed"), "true");
+  assert.ok(await p.locator(".over .face").count() > 0, "another part's faces, not its own");
+  assert.equal(await p.locator('.over .face[aria-label$="of Floor"]').count(), 0);
+  await face.click();
+  assert.equal(await face.getAttribute("aria-pressed"), "false");
+  await button(p, "Cancel").click();
+  await panel(p).waitFor({ state: "detached" });
+  assert.equal(await p.evaluate(() => (document.activeElement as HTMLElement).dataset.step), "Floor", "the keyboard is back where it was");
+  await step(p, "Floor").click({ button: "right" });
+  await p.getByRole("menuitem", { name: /^Edit/ }).click();
+  await panel(p).getByRole("heading", { name: "Editing Floor" }).waitFor();
+  await button(p, "Cancel").click();
+  await step(p, "Base").dblclick();
+  await p.locator(".tools.drawing").waitFor();
+  assert.equal(await panel(p).count(), 0);
+});
+
 test("a plate waits for the design just picked, and says so", async (t) => {
   const p = await open(await person());
   t.after(() => p.context().close());
