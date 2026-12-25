@@ -9,7 +9,7 @@
 //     of the title block on that sheet.
 // Ours is real text where Fusion placed pictures of text.
 import type PDFDocument from "pdfkit";
-import { buildDesign, dimensionSize, FINISH_WORDS, fractionWithDecimal, nothingToMake, Refusal, safeName, stock, templateKind, woodWords, worldBox, type CustomerNotes, type Design, type Part } from "@gerarden-cad/core";
+import { buildDesign, dimensionSize, FINISH_WORDS, fraction, fractionWithDecimal, parseInches, Refusal, safeName, stock, templateKind, woodWords, worldBox, type CustomerNotes, type Design, type Part } from "@gerarden-cad/core";
 import { boxOf, initKernel, solids, type Built } from "@gerarden-cad/brep";
 import { exportName, modelledOf, PaperDocument, type ShopSolid } from "@gerarden-cad/shop";
 import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
@@ -17,8 +17,8 @@ import { drawViewSheet, VIEW_AREA } from "./beds.ts";
 import { overSheets, wrapText, type NoteLine } from "./notes.ts";
 import { coverImage, drawCover } from "./cover.ts";
 import { renderCover } from "./render.ts";
-import { SCRATCH_TEMPLATE, setLayout, solidsLeft, viewSheets, type SetOptions } from "./shopset.ts";
-import { builtSolids, isSolidRole, outside } from "./whole.ts";
+import { needSomething, SCRATCH_TEMPLATE, setLayout, solidsLeft, viewSheets, type SetOptions } from "./shopset.ts";
+import { builtSolids, isSolidRole } from "./whole.ts";
 
 type Doc = InstanceType<typeof PDFDocument>;
 
@@ -208,23 +208,43 @@ function solidWords(modelled: readonly ShopSolid[]): { made: string[]; confirm: 
   };
 }
 
+/** The plates a hanging case hangs on, behind its back: not in the depth the customer reads (core case-goods). */
+const HANGERS = /^hang\./;
+const reach = (spans: readonly (readonly [number, number])[]) => [Math.min(...spans.map(([lo]) => lo)), Math.max(...spans.map(([, hi]) => hi))] as const;
+
+/**
+ * The size of a template's piece with its solids along X, Y and Z, in words. own: the template's own line with its size. What it
+ * states is more than is built where a part waits (a conference table's border), and stands in the template's corner, at 0, so
+ * the outside is of both together. A way the solids do not make longer reads as the template has it.
+ */
+function sizeWith(own: string, names: string, built: readonly Built[]): { size: string; bigger: boolean } {
+  const ways = [...names].map((name, k) => {
+    const spans = (bs: readonly Built[]) => bs.map((b) => { const x = boxOf(b.shape); return [name === "H" && !isSolidRole(b.part.role) ? 0 : x[2 * k]!, x[2 * k + 1]!] as const; }); // CAD: a box is x0 x1 y0 y1 z0 z1; the piece stands on the floor
+    const rest = built.filter((b) => !isSolidRole(b.part.role)), alone = reach(spans(rest)), said = own.match(new RegExp(`([\\d/-]+)" ${name}\\b`))?.[1];
+    const stated = said === undefined || said === fraction(alone[1] - alone[0]) ? [] : [[0, parseInches(said)] as const];
+    const long = ([lo, hi]: readonly [number, number]) => hi - lo, piece = reach([alone, ...stated]), all = long(reach([piece, ...spans(built)]));
+    if (dimensionSize(all) !== dimensionSize(long(piece))) return { bigger: true, words: `${fractionWithDecimal(all)}" ${name}` };
+    const same = long(reach([...spans(rest.filter((b) => !HANGERS.test(b.part.role))), ...stated]));
+    return { bigger: false, words: `${said !== undefined && said === fraction(same) ? said : fractionWithDecimal(same)}" ${name}` };
+  });
+  return { size: ways.map((w) => w.words).join(" x "), bigger: ways.some((w) => w.bigger) };
+}
+
 /**
  * A template's customer notes with its solids: they are named, and where they make the piece bigger the size the customer
  * signs is the whole one. Lists a person typed for this design are drawn as typed, as on any set.
  */
 export function withSolids(design: Design, notes: CustomerNotes, modelled: readonly ShopSolid[], built: readonly Built[]): CustomerNotes {
   if (!modelled.length) return notes;
-  const all = outside(built, true), alone = outside(built.filter((b) => !isSolidRole(b.part.role)), true), { made, confirm } = solidWords(modelled);
-  const bigger = all.some((x, i) => dimensionSize(x) !== dimensionSize(alone[i]!)), kind = templateKind(design.template), names = kind === "bed" ? "WLH" : kind === "table" ? "LWH" : "WDH";
-  const size = all.map((x, i) => `${fractionWithDecimal(x)}" ${names[i]}`).join(" x "), own = design.drawing?.customer;
-  const added = `Added to it: ${listed(made)}.`;
+  const typed = design.drawing?.customer, { made, confirm } = solidWords(modelled), kind = templateKind(design.template), added = `Added to it: ${listed(made)}.`;
+  // A size a person typed is not the template's.
+  const own = (typed?.spec ? buildDesign({ ...design, drawing: undefined }).customer! : notes).spec[0]!;
+  const { size, bigger } = sizeWith(own, kind === "bed" ? "WLH" : kind === "table" ? "LWH" : "WDH", built);
   // The template's own first line has the size of the piece without them, which stays true as that.
-  const spec = bigger ? [`Overall ${size}, with the added parts.`, ...notes.spec.map((l) => l.replace(/^Overall /, "Without the added parts: "))] : notes.spec;
-  const asked = `Overall size (${size} shown, with the added parts).`;
-  return {
-    spec: own?.spec ?? [...spec.slice(0, 1), added, ...spec.slice(1)],
-    confirm: own?.confirm ?? [...(bigger ? [asked, ...notes.confirm.filter((l) => !l.startsWith("Overall size ("))] : notes.confirm), ...confirm],
-  };
+  const [first, ...more] = notes.spec, spec = bigger ? [`Overall ${size}, with the added parts.`, added, first!.replace(/^Overall /, "Without the added parts: "), ...more] : [first!, added, ...more];
+  // The size that was asked about, a table's too, is not the one that is signed.
+  const asked = bigger ? [`Overall size (${size} shown, with the added parts).`, ...notes.confirm.filter((l) => !/^(Overall|Table) size \(/.test(l))] : notes.confirm;
+  return { spec: typed?.spec ?? spec, confirm: typed?.confirm ?? [...asked, ...confirm] };
 }
 
 /**
@@ -271,7 +291,7 @@ export async function approvalSet(design: Design, o: SetOptions): Promise<Uint8A
   await initKernel();
   const b = buildDesign(design);
   const modelled = o.modelled ?? [], left = solidsLeft(b.design, o);
-  if (scratch && b.parts.length === 0 && !modelled.length) throw nothingToMake(design.item, left, "approval set");
+  needSomething(b.design, b.parts, o, "approval set");
   // Every part's exact solid is made, as for the shop set, so a part that cannot be made stops the set here.
   const built = [...solids(b.parts), ...builtSolids(modelled)];
   const customer = scratch ? scratchNotes(design, b.parts, modelled) : b.customer && withSolids(design, b.customer, modelled, built);

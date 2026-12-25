@@ -120,6 +120,14 @@ export const solidsLeft = (design: Design, o: Pick<SetOptions, "solids" | "model
   const shown = new Set((o.modelled ?? []).map((s) => s.line.name));
   return (o.solids ?? [...activeSolids(design.drawn), ...activeBought(design.drawn).map((b) => b.name)]).filter((n) => !shown.has(n));
 };
+/** Stops either set of a design drawn from scratch that has nothing to draw, or a solid of its own that is missing, by name. */
+export function needSomething(design: Design, parts: readonly Part[], o: Pick<SetOptions, "solids" | "modelled">, what: string): void {
+  if (design.template !== SCRATCH_TEMPLATE || parts.length) return;
+  const left = solidsLeft(design, o), made = new Set(activeSolids(design.drawn));
+  if (o.modelled?.length && !left.some((n) => made.has(n))) return;
+  if (left.length && !left.some((n) => made.has(n))) throw new Refusal(`${design.item} has only bought parts (${left.join(", ")}), and no shape of them to draw, so its ${what} cannot be made.`);
+  throw nothingToMake(design.item, left, what);
+}
 /** Whether a design gets a shop drawing set: a template set, or the short set of a design drawn from scratch. */
 export const hasShopSet = (template: string) => setLayout(template) !== undefined || template === SCRATCH_TEMPLATE;
 
@@ -131,7 +139,7 @@ export function viewSheets(design: Design, parts: Part[], notes: string[], built
   if (design.template === SCRATCH_TEMPLATE) {
     // One solid alone is the whole piece already on its own sheet.
     if (built.length < 2 || !built.some((b) => isSolidRole(b.part.role))) return { sheets: [], notes: [[], []], per: "PIECE" };
-    const [w, d, h] = outside(built, false).map(fractionWithDecimal);
+    const [w, d, h] = outside(built).map(fractionWithDecimal);
     return { sheets: [wholeSheet(built)], notes: [[`${design.item}: ${w} W x ${d} D x ${h} H overall. BUILD QTY ${design.qty}.`]], per: "PIECE" };
   }
   const layout = setLayout(design.template);
@@ -147,8 +155,8 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   if (fromSketch) throw new Refusal(`"${fromSketch.name}" is made from "${fromSketch.sketch}", and the shop drawing set cannot draw a plate made from a sketch yet; draw it with the plate form for now. The cut list and laser files take it as it is.`);
   await initKernel();
   const b = buildDesign(design);
-  const groups = solidGroups(o.modelled ?? []), left = solidsLeft(b.design, o), made = new Set(activeSolids(b.design.drawn));
-  if (scratch && b.parts.length === 0 && (!groups.length || left.some((n) => made.has(n)))) throw nothingToMake(design.item, left, "drawing set");
+  const groups = solidGroups(o.modelled ?? []), left = solidsLeft(b.design, o);
+  needSomething(b.design, b.parts, o, "drawing set");
   // Every part's exact solid is made, as for a template set, so a part that cannot be made stops the set here.
   const built = [...solids(b.parts), ...builtSolids(o.modelled)];
   const { sheets, notes, per } = viewSheets(design, b.parts, b.notes, built, "Shop drawing sets");

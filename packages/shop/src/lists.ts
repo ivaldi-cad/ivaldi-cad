@@ -18,8 +18,8 @@ export interface Piece { design: Design; parts: Part[]; qty?: number; /** Name i
 export interface SawRow { qty: number; length: number; lengthText: string; cut: string; where: string; tags: string }
 /** stick: the stock length each cut comes from (0: one blank per cut, its length not given, so no drop). solid: a modelled one, at its finished size. */
 export interface SawMember { member: string; pcs: number; rows: SawRow[]; stick: number; stickLabel: string; sticks: number[][]; solid?: true }
-/** notHere: the solids we make that are neither sawn as listed nor cut on the laser, with why (step 2.8f). */
-export interface SawList { members: SawMember[]; total: number; notHere: { name: string; why: string }[] }
+/** notHere: the solids we make that are neither sawn as listed nor cut on the laser, with why (step 2.8f). piece: which of several it is in. */
+export interface SawList { members: SawMember[]; total: number; notHere: { name: string; why: string; piece?: string }[] }
 
 const qtyOf = (p: Piece) => p.qty ?? p.design.qty;
 const tagOf = (p: Piece) => p.tag ?? p.design.item;
@@ -83,7 +83,7 @@ export function sawList(pieces: Piece[]): SawList {
     for (const s of modelledOf(pc.solids)) {
       if (s.flat) continue; // the laser cuts it
       const from = sawnFrom(pc.design, s), { id, name } = s.line;
-      if (typeof from === "string") { notHere.push({ name, why: from }); continue; }
+      if (typeof from === "string") { notHere.push({ name, why: from, ...(pieces.length > 1 ? { piece: tagOf(pc) } : {}) }); continue; }
       drawn.add(id);
       add([{ ...from, ids: [id], qty: 1, lengthText: "", cut: "90/90", where: name }], 3); // CAD: both ends square, and the kind above
     }
@@ -108,7 +108,7 @@ export function sawList(pieces: Piece[]): SawList {
 /** What the printed list says of its solids: none when it has none. */
 export const sawSolidWords = (s: SawList): string[] => [
   ...(s.members.some((m) => m.solid) ? ["Modelled parts are listed at their finished size: pick the stock, and leave what the work on it needs."] : []),
-  ...s.notHere.map(({ name, why }) => `Not on this list: ${name}, as ${why}.`),
+  ...s.notHere.map(({ name, why, piece }) => `Not on this list: ${name}${piece ? ` [${piece}]` : ""}, as ${why}.`),
 ];
 
 /** "3 @ 80-5/8, 1 @ 44  drop 1-5/8", as the shop's stick plan reads. */

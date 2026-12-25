@@ -154,8 +154,14 @@ export function sawListPDF(s: SawList, h: SawHead): Promise<Uint8Array> {
   doc.fillColor(INK).font("Helvetica").fontSize(9).text("All lengths in inches. ", L, y, { continued: true, width: R - L })
     .font("Helvetica-Bold").text("45/45 lengths are long point to long point.", { continued: true })
     .font("Helvetica").text(" 16 ga tube unless noted. Check off each line as it is cut. Laser parts, wood and mesh are not on this sheet" + (solid.length ? ", but for modelled parts." : "."));
-  for (const t of solid) { if (doc.y + 24 > BOTTOM) newPage(); doc.font("Helvetica-Bold").text(t, L, Math.max(doc.y, y), { width: R - L }); y = doc.y; } // CAD: two lines high, points
-  y = doc.y + 4;
+  y = doc.y;
+  for (const t of solid) {
+    const font = () => doc.fillColor(INK).font("Helvetica-Bold").fontSize(9); // a new page's header leaves its own
+    fit(font().heightOfString(t, { width: R - L }));
+    font().text(t, L, y, { width: R - L });
+    y = doc.y;
+  }
+  y += 4;
 
   const cw = [0.35, 0.5, 0.9, 0.65, 4.9].map((x) => x * IN);
   for (const m of s.members) {

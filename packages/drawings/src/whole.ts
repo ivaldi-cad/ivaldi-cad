@@ -18,10 +18,10 @@ export const builtSolids = (solids: readonly ShopSolid[] = []): Built[] => solid
 /** The floor of a template's piece, or the underside of a solid that goes under it. */
 export const floorOf = (built: readonly Built[]) => Math.min(0, ...built.filter(added).map((b) => boxOf(b.shape)[4])); // CAD: a box is x0 x1 y0 y1 z0 z1
 
-/** The outside size of a piece with its solids, X, Y and Z. A template's stands on the floor, on bought feet or casters if need be. */
-export function outside(built: readonly Built[], onFloor: boolean): [number, number, number] {
+/** The outside size of what is built, X, Y and Z. */
+export function outside(built: readonly Built[]): [number, number, number] {
   const bs = built.map((b) => boxOf(b.shape)), low = (i: number) => Math.min(...bs.map((b) => b[i]!)), high = (i: number) => Math.max(...bs.map((b) => b[i]!));
-  return [high(1) - low(0), high(3) - low(2), high(5) - (onFloor ? floorOf(built) : low(4))]; // CAD: a box is x0 x1 y0 y1 z0 z1
+  return [high(1) - low(0), high(3) - low(2), high(5) - low(4)]; // CAD: a box is x0 x1 y0 y1 z0 z1
 }
 
 const union = (bs: readonly Box2[]): Box2 => ({ u0: Math.min(...bs.map((b) => b.u0)), v0: Math.min(...bs.map((b) => b.v0)), u1: Math.max(...bs.map((b) => b.u1)), v1: Math.max(...bs.map((b) => b.v1)) });

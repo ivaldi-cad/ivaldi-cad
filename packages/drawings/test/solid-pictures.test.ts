@@ -9,7 +9,7 @@ import path from "node:path";
 import { buildDesign, SCHEMA, sketchTools as T, solidsWith, walk, type Design } from "@gerarden-cad/core";
 import { initKernel, solids as partSolids } from "@gerarden-cad/brep";
 import { shopSolids, type Shape, type ShopSolid } from "@gerarden-cad/shop";
-import { approvalSet, coverShot, NOT_FOR_CUSTOMERS, shopDrawingSet } from "@gerarden-cad/drawings";
+import { approvalSet, coverShot, NOT_FOR_CUSTOMERS, shopDrawingSet, withSolids } from "@gerarden-cad/drawings";
 import { block as bodyOf } from "../../brep/test/outside-files.ts";
 import { solidsOf } from "../../server/src/solids.ts";
 import { viewSheets } from "../src/shopset.ts";
@@ -29,6 +29,8 @@ const PLATE = { kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top",
 const CASTER = { kind: "bought", name: "Caster", file: { name: "caster.step", sha256: "a".repeat(64) }, weight: 2 };
 const foot = (drawn: unknown[], more: object = {}) => ({ schema: SCHEMA, customer: "Shop Stock", job: "Solids", item: "Foot", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn, ...more }) as unknown as Design;
 const king = () => JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/king.design.json"), "utf8")) as Design;
+
+const consoleOf = () => foot([], { template: "case.console@1", params: JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params });
 
 /** A design as the shop files tool has it. shapes: what the supplier's files hold. */
 async function made(design: Design, shapes: [string, Shape[]][] = []) {
@@ -90,11 +92,11 @@ test("a bed with a block that stands out past its end: the whole length and the 
   forCustomer(signed);
 });
 
-test("a platform bed with a block past its end has the whole length on both its views, beside its own sizes", async () => {
+test("a platform bed with a block past its end has the whole length once on its sheet, beside its own sizes", async () => {
   // The bed is 62-1/2 x 85 x 44; the block starts 1 in off its foot end and is 14 deep.
   const bed = (drawn: unknown[]) => foot(drawn, { template: "bed.platform@1", params: { size: "queen", finish: "raw-permalac" } });
   const was = (await made(bed([]))).sheets.map(sizes), now = (await made(bed(block("Step", [20, 86, 0], 20, 8, 14)))).sheets.map(sizes);
-  assert.deepEqual(now[0]!.filter((x) => x.endsWith(" 100")), ["h 100", "v 100"]);
+  assert.deepEqual(now[0]!.filter((x) => x.endsWith(" 100")), ["h 100"]);
   for (const [i, own] of was.entries()) for (const x of own) assert.ok(now[i]!.includes(x), x);
 });
 
@@ -142,4 +144,74 @@ test("a thin solid's own sheet has every size clear of the others and of its lin
   const s = solidSheet(solids as ShopSolid[]);
   assert.deepEqual(clearNumbers(s, VIEW_AREA), s, "nothing on it has to move");
   assert.deepEqual(sizes(s), ["h 40", "v 0.0625", "v 0.25"]);
+});
+
+// The review of pull request 234: eight faults, each made here first (the saw list's two are in packages/shop/test).
+const table = (drawn: unknown[], more: object = {}) => foot(drawn, { template: "table.conference@1", params: { size: "10ft", finish: "black-matte" }, ...more });
+const lines = async (design: Design) => {
+  const { solids } = await made(design), b = buildDesign(design);
+  return { was: b.customer!, now: withSolids(design, b.customer!, solids, [...partSolids(b.parts), ...builtSolids(solids)]) };
+};
+
+test("the customer's size of a conference table with an added block counts the border that is not built yet, and is the only size asked about", async () => {
+  // The top is 120 x 42 with its border, 31 high.
+  for (const [at, w, size] of [[[120, 5, 31], 10, '130" L x 42" W x 35" H'], [[50, 15, 31], 6, '120" L x 42" W x 35" H']] as const) {
+    const { now } = await lines(table(block("Block", [...at], w, 4, 4, { way: "away" })));
+    assert.deepEqual(now.spec.slice(0, 3), [`Overall ${size}, with the added parts.`, "Added to it: 1 steel part.", 'Without the added parts: 120" L x 42" W x 31" H.']);
+    assert.equal(now.confirm[0], `Overall size (${size} shown, with the added parts).`);
+    assert.deepEqual(now.confirm.filter((l) => /size/.test(l)), [now.confirm[0]]);
+  }
+  // Under the top nothing grows, and the table's own lines stay. A size typed by hand does not become the table's.
+  const { was, now } = await lines(table(block("Block", [50, 15, 10], 4, 4, 4, { way: "away" })));
+  assert.deepEqual([now.spec[0], now.confirm[0]], [was.spec[0], was.confirm[0]]);
+  const typed = await lines(table(block("Block", [120, 5, 31], 10, 4, 4, { way: "away" }), { drawing: { customer: { spec: ['Overall 5" L x 5" W x 5" H.'] } } }));
+  assert.deepEqual([typed.now.spec, typed.now.confirm[0]], [['Overall 5" L x 5" W x 5" H.'], 'Overall size (130" L x 42" W x 35" H shown, with the added parts).']);
+});
+
+test("a whole width and a whole length that are the same are both on the sheet", async () => {
+  // A queen platform bed, 62-1/2 x 85, on a slab of 90 x 90.
+  const { sheets } = await made(foot(block("Slab", [0, 0, 0], 90, 2, 90, { way: "away" }), { template: "bed.platform@1", params: { size: "queen", finish: "raw-permalac" } }));
+  const s = sheets[0]!, wide = s.views[1]!.place, whole90 = s.dims.filter((d) => Math.abs(d.value - 90) < 1e-6);
+  assert.deepEqual(whole90.map((d) => d.axis).sort(), ["h", "h"], "the length from the side and the width from above, each once");
+  assert.ok(whole90.some((d) => d.axis === "h" && Math.abs(Math.abs(d.b[0] - d.a[0]) - 90 * wide.s) < 1e-6), "the width, over the view from above");
+  // A console as deep as it is wide: its depth from the side, its width from the back.
+  const deep = (await made({ ...consoleOf(), drawn: block("Slab", [0, 0, 0], 60, 2, 60, { way: "away" }) } as Design)).sheets[1]!;
+  assert.equal(deep.dims.filter((d) => d.axis === "h" && Math.abs(d.value - 60) < 1e-6).length, 2);
+});
+
+test("a console with a block far behind it is drawn at a smaller scale, not refused", async () => {
+  const { design, solids, sheets } = await made({ ...consoleOf(), drawn: block("Block", [20, 80, 0], 4, 4, 4, { way: "away" }) } as Design);
+  assert.ok(Number(sheets[1]!.scale.slice(2)) > Number(sheets[0]!.scale.slice(2)), sheets[1]!.scale);
+  assert.ok(sizes(sheets[1]!).includes("h 84"));
+  assert.ok((await shopDrawingSet(design, { ...O, modelled: solids })).length > 0);
+  // Too deep for any scale, it is still refused.
+  await assert.rejects(made({ ...consoleOf(), drawn: block("Block", [20, 900, 0], 4, 4, 4, { way: "away" }) } as Design), /not fit a drawing sheet at any standard scale, even 1:48/);
+});
+
+test("only the size line of the customer's notes becomes the one without the added parts", async () => {
+  const design = { ...king(), drawn: block("Step", [30, 85, 0], 20, 8, 14, { way: "away" }) } as Design, { solids } = await made(design), b = buildDesign(design);
+  const now = withSolids(design, { ...b.customer!, spec: [...b.customer!.spec, "Overall finish matches the dining table."] }, solids, [...partSolids(b.parts), ...builtSolids(solids)]);
+  assert.equal(now.spec.at(-1), "Overall finish matches the dining table.");
+  assert.match(now.spec[2]!, /^Without the added parts: 80" W x 85" L/);
+});
+
+test("a hanging case's depth reads the same with a block that does not change it, and counts one that does", async () => {
+  const bays = [17, 17, 17, 17].map((w, i) => ({ w, door: { hinge: i % 2 ? "R" : "L", boxes: [{ fill: "glass", h: 30 }] } }));
+  const hung = (drawn: unknown[]) => foot(drawn, { template: "case.console@1", params: { W: 84, D: 12, H: 36, hang: true, side_panels: "wood", back: "closed", dividers: false, bays } });
+  const depth = (l: string) => l.match(/x ([^x]*" D)/)![1];
+  const beside = await lines(hung(block("Wing", [84, 0, 0], 6, 8, 4, { way: "away" }))), own = depth(beside.was.spec[0]!);
+  assert.match(beside.now.spec[0]!, /^Overall 90" W x .* x 36" H, with the added parts\.$/);
+  assert.deepEqual([beside.now.spec[0]!, beside.now.spec[2]!, beside.now.confirm[0]!].map(depth), [own, own, own]);
+  // In front of it, 4 deep: the plates it hangs on count, as on the drawing.
+  assert.equal(depth((await lines(hung(block("Step", [10, -4, 0], 6, 8, 4, { way: "away" })))).now.spec[0]!), '16-1/8 [16.1196]" D');
+});
+
+test("a design of bought parts alone gets both sets, or neither with the part named", async () => {
+  const shape = (x: number) => [bodyOf(x, 0, 0, 1, 2, 3) as unknown as Shape];
+  for (const shapes of [shape(0), [...shape(0), ...shape(5)]]) {
+    const { design, solids } = await made(foot([CASTER]), [["Caster", shapes]]);
+    assert.match(pages(await shopDrawingSet(design, { ...O, modelled: solids })).join(" "), /HARDWARE, PER PIECE .*Caster/);
+    assert.match(pages(await approvalSet(design, { ...O, modelled: solids })).join(" "), /Made of 1 piece of hardware\./);
+  }
+  for (const [set, what] of [[shopDrawingSet, "drawing set"], [approvalSet, "approval set"]] as const) await assert.rejects(set(foot([CASTER]), O), new RegExp(`^Refusal: Foot has only bought parts \\(Caster\\), and no shape of them to draw, so its ${what} cannot be made\\.`));
 });

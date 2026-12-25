@@ -292,7 +292,12 @@ export function caseSideBackSheet(c: CaseShapes, parts: Part[], front: ViewSheet
   const W = VIEW_AREA.x1 - VIEW_AREA.x0, H = VIEW_AREA.y1 - VIEW_AREA.y0;
   const s = ptPerInch(n);
   const m = SCALES.filter((k) => k >= n).find((k) => (side.box.u1 - side.box.u0) * s + (back.box.u1 - back.box.u0) * ptPerInch(k) <= 0.9 * W && (back.box.v1 - back.box.v0) * ptPerInch(k) <= 0.75 * H);
-  if (m === undefined) throw noScale("The side and back views do");
+  const smaller = () => {
+    const next = SCALES.find((k) => k > n);
+    if (!next) throw noScale("The side and back views do");
+    return caseSideBackSheet(c, parts, front, next);
+  };
+  if (m === undefined) return smaller();
   const t = ptPerInch(m);
 
   const ps = seen(c, "right"), pb = seen(c, "back");
@@ -348,8 +353,5 @@ export function caseSideBackSheet(c: CaseShapes, parts: Part[], front: ViewSheet
     dims: [...sideRels.map((r) => toDim(PS, r)), ...backRels.map((r) => toDim(PB, r))],
     leaders, scale: `1:${n}`,
   }, VIEW_AREA);
-  if (sheet) return { ...sheet, backScale: `1:${m}` };
-  const next = SCALES.find((k) => k > n);
-  if (!next) throw noScale("The side and back views do");
-  return caseSideBackSheet(c, parts, front, next);
+  return sheet ? { ...sheet, backScale: `1:${m}` } : smaller();
 }

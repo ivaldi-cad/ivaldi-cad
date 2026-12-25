@@ -61,12 +61,15 @@ const viewLines = (s: ViewSheet) => s.views.flatMap(({ lines, place }) => lines.
 
 /**
  * The whole piece's sizes its views have to give (whole.ts), each once on a sheet: over the view and left of it, past what is there.
+ * One size seen from two sides is the same way along the piece, not along the paper: a width may be as much as a length.
  */
 function wholeSizes(s: ViewSheet): Dim[] {
-  const out: Dim[] = [];
-  for (const { lines: { box, overall = [] }, place } of s.views) for (const o of overall) {
+  const out: Dim[] = [], given: { along: "x" | "y" | "z"; value: number }[] = [];
+  for (const { lines: { dir, box, overall = [] }, place } of s.views) for (const o of overall) {
     const h = o.axis === "h", value = h ? o.b[0] - o.a[0] : o.b[1] - o.a[1];
-    if (out.some((d) => d.axis === o.axis && Math.abs(d.value - value) < 1e-6)) continue; // CAD: one size seen from two sides
+    const along = h ? (dir === "left" || dir === "right" ? "y" : "x") : dir === "top" ? "y" : "z";
+    if (given.some((g) => g.along === along && Math.abs(g.value - value) < 1e-6)) continue; // CAD: the same size, inches
+    given.push({ along, value });
     out.push({ a: at(place, ...o.a), b: at(place, ...o.b), axis: o.axis, at: h ? at(place, 0, box.v1)[1] + DIM.off : at(place, box.u0, 0)[0] - DIM.off, value });
   }
   return out;
