@@ -218,7 +218,7 @@ test("Shop puts each solid in the files that can hold it, names those that canno
   assert.doesNotMatch(plain.cutList.toString(), /Modelled|Block/);
   assert.deepEqual(mixed.laserList, plain.laserList);
   // 2.8a: the solid left out is named in the run's notes, and the folder itself says so in a plain text file.
-  const said = "Plate and Block v1: 1 solid is not in the views of the whole piece, the saw list, the cover picture or the customer's approval set yet: Block.";
+  const said = "Plate and Block v1: 1 solid is not in the laser files yet: Block. Block: it is 1.5 in thick, and no sheet on the laser list is.";
   assert.ok(mixed.notes.includes(said), JSON.stringify(mixed.notes));
   assert.match(mixed.left!, new RegExp(said));
   assert.ok(!plain.notes.some((note) => /solid/.test(note)), JSON.stringify(plain.notes));
@@ -228,9 +228,9 @@ test("Shop puts each solid in the files that can hold it, names those that canno
   const second = (at: number[]) => [{ ...profile, name: "Second profile", at }, { kind: "extrude", name: "Pad", sketch: "Second profile", distance: 1.5, way: "toward" },
     { kind: "combine", name: "Join", into: "Block", tool: "Pad", op: "join" }];
   const joined = await run("Joined Blocks", [plate, ...accessory.slice(0, 2), ...second([13, 0, 0])]);
-  assert.match(joined.left!, /1 solid is not in the views of the whole piece, the saw list, the cover picture or the customer's approval set yet: Block\./);
+  assert.match(joined.left!, /1 solid is not in the saw list yet: Block\. Block: the design does not say what it is cut from/);
   const apart = await run("Blocks Apart", [plate, ...accessory.slice(0, 2), ...second([0, 6, 0]).slice(0, 2)]);
-  assert.match(apart.left!, /2 solids are not in the views of the whole piece, the saw list, the cover picture or the customer's approval set yet: Block, Pad\./);
+  assert.match(apart.left!, /not in the laser files yet: Block\. [^]*not in the laser files yet: Pad\. /);
 
   // A Combine of the two that stand apart does not build, so nothing is made (step 2.28).
   const failed = await fetch(`${base}/api/save`, {
@@ -243,7 +243,7 @@ test("Shop puts each solid in the files that can hold it, names those that canno
   assert.match((await no.json() as { refusal: string }).refusal, /^Join Apart v1 is not finished: 1 step is not built\. Nothing was written\.\n {4}"Join" does not build: .*Pad does not touch the part along a face/);
   assert.deepEqual(fs.readdirSync(path.join(data, "shop")), kept);
 
-  // A design with only a solid has every file but the two that cannot show one, and the run says which (step 2.8d).
+  // A design with only a solid has every file but the laser's, and the run says so (steps 2.8d and 2.8f).
   const save = await fetch(`${base}/api/save`, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ from: { ...from, item: "Block Alone" }, drawn: accessory, first: true, params: {}, by: "Test", why: "Shop scope" }),
@@ -256,8 +256,8 @@ test("Shop puts each solid in the files that can hold it, names those that canno
   const step = made.files.find((f) => /\.step$/.test(f))!;
   assert.deepEqual(readStep(fs.readFileSync(path.join(data, made.dir, step), "utf8")).products.map((p) => p.name), ["Modelled / Block"]);
   assert.ok(made.files.some((f) => /Shop Drawing.*\.pdf$/.test(f)));
-  assert.ok(!made.files.some((f) => /Customer Approval\.pdf$/.test(f)));
-  assert.ok(made.notes.some((n) => /^No approval set for Block Alone: it has only modelled solids \(Block\)/.test(n)), JSON.stringify(made.notes));
+  assert.ok(made.files.some((f) => /Customer Approval\.pdf$/.test(f)));
+  assert.ok(!made.notes.some((n) => /^No approval set/.test(n)), JSON.stringify(made.notes));
 });
 
 test("Shop makes a saved version's shop files in the data folder, with who and why in the job record", async () => {

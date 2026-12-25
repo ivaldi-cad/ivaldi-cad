@@ -8,7 +8,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { bar, consoleCase, cutList, worldBox, type Part } from "../src/index.ts";
+import { bar, buildDesign, consoleCase, cutList, SCHEMA, worldBox, type Part } from "../src/index.ts";
+import { CLIENT_B_BASE } from "./client-b-kitchen.ts";
+import { CLIENT_C } from "./client-c-bar.ts";
 import { Refusal } from "../src/design.ts";
 // A part's box; a bought item has none, so it fails here by its role.
 const boxOf = (p: Part) => { assert.ok(p.shape !== "item", `${p.role} is a bought item, with no box`); return worldBox(p); };
@@ -54,11 +56,11 @@ test("the print says what each appliance bay holds, and that the gap above vents
 test("a client's appliance is held at its own size, named on the print", () => {
   // At 41 the opening is 34-1/2: her XO fridge (34-1/4) and Summit freezer (34) fit; the house 35 hold would not.
   const door41 = { ...MESH_DOOR, boxes: [{ fill: "mesh", h: 33 }] };
-  const b = bar.build({ ...HOUSE, H: 41, bays: [{ w: 25, appliance: { kind: "fridge", model: "XO XOU24BCGSX", w: 24, h: 34.25 } }, { w: 25, door: door41 }, { w: 25, appliance: { kind: "freezer", model: "Summit SCFF532D", w: 23.625, h: 34 } }] });
+  const p = { ...HOUSE, H: 41, bays: [{ w: 25, appliance: { kind: "fridge", model: "XO XOU24BCGSX", w: 24, h: 34.25 } }, { w: 25, door: door41 }, { w: 25, appliance: { kind: "freezer", model: "Summit SCFF532D", w: 23.625, h: 34 } }] }, b = bar.build(p), asks = bar.customer(p).confirm;
   const n = b.notes.join("\n");
   assert.match(n, /Bay 1, fridge XO XOU24BCGSX \(24 W x 34-1\/4 H\): HOLD 25 in OPENING, 34-1\/2" clear from the floor to the top rail\./);
   assert.match(n, /Bay 3, freezer Summit SCFF532D \(23-5\/8 W x 34 H\): HOLD 25 in OPENING, 34-1\/2" clear/);
-  assert.ok(b.customer!.confirm.includes(`Your fridge: XO XOU24BCGSX (24" W x 34-1/4" H; a 25" W opening held).`), b.customer!.confirm.join("\n"));
+  assert.ok(asks.includes(`Your fridge: XO XOU24BCGSX (24" W x 34-1/4" H; a 25" W opening held).`), asks.join("\n"));
   refuses({ ...HOUSE, H: 41 }, /^Bay 1 holds a fridge 35" tall \(the house hold/);
 });
 
@@ -97,7 +99,7 @@ test("the cut list carries no appliance: the customer's fridge and freezer are l
 });
 
 test("the customer's approval notes name the holds and ask for the appliances' make and model", () => {
-  const c = bar.build(HOUSE).customer!;
+  const c = bar.customer(HOUSE);
   assert.ok(c.spec.includes(`Fridge bay and freezer bay, each holding a 25" W x 35" H opening for your under-counter appliance; nothing above it, so it vents.`), c.spec.join("\n"));
   assert.ok(c.confirm.includes(`Your fridge's make and model (a 25" W x 35" H opening held).`), c.confirm.join("\n"));
   assert.ok(c.confirm.includes(`Your freezer's make and model (a 25" W x 35" H opening held).`), c.confirm.join("\n"));
@@ -108,7 +110,7 @@ test("the customer's approval notes name the holds and ask for the appliances' m
 // panel's top and bottom edges. bars.md (Client C v3, Dave 2026-11-11): "16 ga HRPO sides with straps". Her v8: 23-3/8 x 30-7/8 in a
 // 24 x 31-1/2 frame, the sheet 1/8 in behind the angle's face, the straps (23-5/8) right behind the sheet; the laser file a plain rectangle.
 test("HRPO side panels: one 16 ga laser sheet at angle OD - 5/8, behind the flange, on two straps flush with its edges", () => {
-  const b = bar.build({ ...HOUSE, D: 30, side_panels: "hrpo" });
+  const p = { ...HOUSE, D: 30, side_panels: "hrpo" }, b = bar.build(p), { spec } = bar.customer(p);
   for (const s of ["L", "R"]) {
     const sheets = b.parts.filter((p) => p.role.startsWith(`sidepanel.${s}.`) && p.shape === "sheet");
     assert.equal(sheets.length, 1, s);
@@ -138,7 +140,7 @@ test("HRPO side panels: one 16 ga laser sheet at angle OD - 5/8, behind the flan
   const cl = cutList(b.parts);
   assert.ok(cl.laser.some((l) => l.qty === 2 && l.material === "16 ga" && l.sizeText === "23-3/8 x 34-7/8"), JSON.stringify(cl.laser));
   assert.match(b.notes.join("\n"), /Sides: 16 ga HRPO panels in one angle frame 24 x 35-1\/2, 1" in from the legs\./);
-  assert.ok(b.customer!.spec.some((x) => /^Steel panel sides; steel back panel/.test(x)), b.customer!.spec.join("\n"));
+  assert.ok(spec.some((x) => /^Steel panel sides; steel back panel/.test(x)), spec.join("\n"));
 });
 
 test("a console takes HRPO sides too (R43 is every case good's); a low case is refused as for wood, for the straps", () => {
@@ -148,4 +150,78 @@ test("a console takes HRPO sides too (R43 is every case good's); a low case is r
   assert.deepEqual(c.parts.filter((p) => /^sidepanel\.[LR]\.hrpo$/.test(p.role)).map((p) => p.name), ["16ga HRPO Panel - Side L 13.375x10.125", "16ga HRPO Panel - Side R 13.375x10.125"]);
   // Client D's side frames are 14 x 10-3/4 (OD - 5/8 each way). Too low a case: two 1-1/2 straps + 5/8 need 3-5/8 between the side rails.
   assert.throws(() => consoleCase.build({ ...CLIENT_D, H: 9, side_panels: "hrpo" }), /^Refusal: The sides are too low for an HRPO panel/);
+});
+
+// Step 2.44g: the opening the customer reads is the one the shop holds, measured between the parts.
+const lines = (params: Record<string, unknown>, ...moves: [string, [number, number, number]][]) => {
+  const c = buildDesign({ schema: SCHEMA, customer: "Client C", job: "Bar", item: "Bar", version: "v1", qty: 1, template: bar.ID, params, overrides: moves.map(([part, move]) => ({ part, move, why: "test" })) }).customer!;
+  return [...c.spec, ...c.confirm].filter((l) => /opening|^Bays/.test(l));
+};
+
+test("an end bay on the room floor opens to the leg, and the customer reads that opening: Client C's 24-1/2, not 22-1/2", () => {
+  assert.deepEqual(lines(CLIENT_C), [
+    `Fridge bay holding a 24-1/2" W opening for your XO XOU24BCGSX (24" W x 34-1/4" H); nothing above it, so it vents. Freezer bay holding a 24-1/2" W opening for your Summit (23-5/8" W x 34" H); nothing above it, so it vents.`,
+    `Bays left to right (24-1/2" fridge, 25" door, 24-1/2" freezer shown).`,
+    `Your fridge: XO XOU24BCGSX (24" W x 34-1/4" H; a 24-1/2" W opening held).`,
+    `Your freezer: Summit (23-5/8" W x 34" H; a 24-1/2" W opening held).`,
+  ]);
+  // In an enclosure the opening is inside its surround, as the shop's note has it; the bay stays between its stiles.
+  assert.ok(bar.build(CLIENT_B_BASE).notes.some((n) => /HOLD 18-1\/4 in OPENING inside the surround/.test(n)));
+  assert.deepEqual(lines(CLIENT_B_BASE), [
+    `Fridge bay holding an 18-1/4" W opening for your fridge (15-3/4" W x 33-1/2" H); nothing above it, so it vents.`,
+    `Bays left to right (18-1/2" fridge, 27-1/2" door, 34" 3 drawers, 48" pair of doors shown).`,
+    `Your fridge: the size given (15-3/4" W x 33-1/2" H; an 18-1/4" W opening held).`,
+  ]);
+});
+
+test("an appliance's opening follows the parts beside and above it when they are moved by hand", () => {
+  const stile = ["face.stile.2", "back.stile.2", "divider.1", "depth.rail.2.top", "depth.rail.2.bottom"].map((part): [string, [number, number, number]] => [part, [-1, 0, 0]]);
+  assert.deepEqual(lines(CLIENT_C, ...stile).slice(1, 3), [
+    `Bays left to right (23-1/2" fridge, 26" door, 24-1/2" freezer shown).`,
+    `Your fridge: XO XOU24BCGSX (24" W x 34-1/4" H; a 23-1/2" W opening held).`,
+  ]);
+  // The house hold: 25 x 35 in an opening 35-1/2 high, held until the rail comes lower than 35.
+  const held = (...moves: [string, [number, number, number]][]) => lines(HOUSE, ...moves).find((l) => l.startsWith("Your fridge"));
+  assert.equal(held(), `Your fridge's make and model (a 25" W x 35" H opening held).`);
+  assert.equal(held(["face.rail.top", [0, 0, -0.5]]), `Your fridge's make and model (a 25" W x 35" H opening held).`);
+  assert.equal(held(["face.rail.top", [0, 0, -2]]), `Your fridge's make and model (a 25" W x 33-1/2" H opening held).`);
+  assert.equal(held(["face.stile.2", [1, 0, 0]]), `Your fridge's make and model (a 25" W x 35" H opening held).`, "the back stile and the divider still hold it to 25");
+  assert.match(lines(HOUSE, ["face.rail.top", [0, 0, -2]])[0]!, /^Fridge bay and freezer bay, each holding a 25" W x 33-1\/2" H opening /);
+  // In an enclosure a liner moved into the opening narrows it as the surround does.
+  for (const part of ["appliance.1.liner.L", "appliance.1.surround.L"]) assert.match(lines(CLIENT_B_BASE, [part, [1, 0, 0]])[2]!, /; a 17-1\/4" W opening held/, part);
+});
+
+test("an opening lower than the appliance is told with its height, whatever comes into it from above or below (step 2.44g)", () => {
+  const your = (params: Record<string, unknown>, ...moves: [string, [number, number, number]][]) => lines(params, ...moves).find((l) => l.startsWith("Your fridge"));
+  // A given appliance: only when the opening is lower than it is high.
+  assert.equal(your(CLIENT_C, ["top.slab", [0, 0, -0.25]]), `Your fridge: XO XOU24BCGSX (24" W x 34-1/4" H; a 24-1/2" W opening held).`);
+  assert.equal(your(CLIENT_C, ["top.slab", [0, 0, -5]]), `Your fridge: XO XOU24BCGSX (24" W x 34-1/4" H; a 24-1/2" W x 29-1/2" H opening held).`);
+  assert.match(lines(CLIENT_C, ["top.slab", [0, 0, -5]])[0]!, /^Fridge bay holding a 24-1\/2" W x 29-1\/2" H opening for your XO XOU24BCGSX \(24" W x 34-1\/4" H\); /);
+  assert.equal(your(CLIENT_B_BASE, ["appliance.1.header", [0, 0, -5]]), `Your fridge: the size given (15-3/4" W x 33-1/2" H; an 18-1/4" W x 29" H opening held).`);
+  // The house hold: what is above and what is below by what they are, however far they moved.
+  const house = (high: string, ...moves: [string, [number, number, number]][]) => assert.equal(your(HOUSE, ...moves), `Your fridge's make and model (a 25" W x ${high} H opening held).`, JSON.stringify(moves));
+  house(`10-1/2"`, ["face.rail.top", [0, 0, -25]]);
+  house(`19-1/2"`, ["floor.1", [0, 0, 16]]);
+  house(`30-1/2"`, ["face.rail.top", [15, 0, -5]]); // over half of the bay only
+  house(`30-1/2"`, ["back.rail.top", [0, 0, -5]]);
+  house(`30-1/2"`, ["back.rail.bottom", [0, 0, 5]]);
+  // The rail under the floor: no opening is left, and no number is true.
+  assert.equal(your(HOUSE, ["face.rail.top", [0, 0, -36]]), "Your fridge's make and model (an opening held as drawn).");
+  assert.match(lines(HOUSE, ["face.rail.top", [0, 0, -36]])[0]!, /^Fridge bay and freezer bay, each holding an opening as drawn for your under-counter appliance; /);
+});
+
+test("a bay and the opening held in it are read at their narrowest, front to back, and never say different things (step 2.44g)", () => {
+  const read = (params: Record<string, unknown>, ...moves: [string, [number, number, number]][]) => { const [, bays, your] = lines(params, ...moves); return [/\((\S+) (?:fridge|door)/.exec(bays!)![1], /; an? (\S+) W opening held/.exec(your!)![1]]; };
+  // Everything at either side of an end bay on the room floor: its back frame's end stile stands behind what it holds, as built.
+  assert.deepEqual(read(CLIENT_C), [`24-1/2"`, `24-1/2"`]);
+  for (const [part, x] of [["frame.leg.BL", 4], ["side.rail.L.top", 4], ["back.stile.2", -4], ["depth.rail.2.top", -4], ["divider.1", -4]] as const)
+    assert.deepEqual(read(CLIENT_C, [part, [x, 0, 0]]), part === "divider.1" ? [`21-1/2"`, `21-1/2"`] : [`20-1/2"`, `20-1/2"`], part);
+  // An enclosure's liners and surround narrow it by a little, and what comes in past them narrows both lines.
+  assert.deepEqual(read(CLIENT_B_BASE, ["divider.1", [-3, 0, 0]]), [`16-1/2"`, `16-3/8"`]);
+  assert.deepEqual(read(CLIENT_B_BASE, ["back.stile.2", [-3, 0, 0]]), [`15-1/2"`, `15-3/8"`]);
+  // A middle bay on the room floor.
+  const middle = { ...HOUSE, bays: [{ w: 25, door: MESH_DOOR }, { w: 25, appliance: { kind: "fridge", model: "XO", w: 24, h: 34.25, on_floor: true } }, { w: 25, door: MESH_DOOR }] };
+  assert.deepEqual(lines(middle, ["depth.rail.2.top", [3, 0, 0]]).slice(1), [`Bays left to right (25" door, 22" fridge, 25" door shown).`, `Your fridge: XO (24" W x 34-1/4" H; a 22" W opening held).`]);
+  // One side past the other: no width is true.
+  assert.deepEqual(lines(CLIENT_C, ["frame.leg.FL", [50, 0, 0]]).slice(1, 3), [`Bays left to right (fridge as drawn, 25" door, 24-1/2" freezer shown).`, `Your fridge: XO XOU24BCGSX (24" W x 34-1/4" H; an opening held as drawn).`]);
 });

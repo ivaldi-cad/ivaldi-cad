@@ -35,13 +35,13 @@
 import { Refusal, type Build, type CustomerNotes, type Override } from "../design.ts";
 import { v } from "../constants.ts";
 import { asSize } from "../rules/words.ts";
-import { decimal, dimensionSize, fraction } from "../units.ts";
+import { decimal, dimensionSize, EPS, fraction } from "../units.ts";
 import { OUTLINES, checkOutline, type Outline, type P2, type Seg } from "../outlines.ts";
 import { stock } from "../stock.ts";
 import { worldBox, type Box, type LinearPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
-import { AX, boxFrame, neg } from "./geom.ts";
+import { an, AX, boxesOf, boxFrame, neg, said } from "./geom.ts";
 import { boxFootprint, build as buildCase, CASE_PARAMS, DEFAULTS, PARAMS as CARCASS_PARAMS, depthBetween, frameOf, gussetCentres, gussetFootprint, gussetsPerRail, make, readCarcass, shifted, type Footprint, type Carcass, type Frame, type Own } from "./case-goods.ts";
-import { customer as caseCustomer } from "./console.ts";
+import { customer as caseCustomer, openings } from "./console.ts";
 import { readCase, shelfHeights } from "./case-goods.ts";
 
 export const ID = "case.bar@1";
@@ -443,7 +443,7 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
     for (const a of appliances) if (a?.enclosure) choices.push(`the ${a.kind} in its enclosure (Client B base v8 r2, Dave 2026-12-10): 16 ga HRPO liners, a 1x1x1/8 angle surround, a 1/8 x 1/2 header and a vented 16 ga HRPO back`);
   }
   if (choices.length) c.notes.push(`The client's choices, each leaving a house rule (Dave, 2026-12-10: settings, off unless a job asks): ${choices.join("; ")}.`);
-  if (!appliances.some(Boolean)) return { parts: c.parts, notes: c.notes, customer: customer(params) };
+  if (!appliances.some(Boolean)) return { parts: c.parts, notes: c.notes };
   const bays = (params.bays as Record<string, unknown>[]);
   const words = bays.map((b, i) => appliances[i]?.kind ?? (b.door ? "door" : isObj(b.drawers) && Array.isArray(b.drawers.faces) ? `${b.drawers.faces.length} drawer${b.drawers.faces.length === 1 ? "" : "s"}` : "open"));
   const lead = "Bays left to right: ";
@@ -462,29 +462,39 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
   });
   if (appliances.some((a) => a && !a.enclosure)) notes.push("No header, false front or filler above an appliance: the gap above it stays open and vents (bars.md). Check the appliance's front vent clears the bottom rail.");
   if (appliances.some((a) => a?.enclosure)) notes.push("An enclosed appliance vents through the 16 slots of its back panel: check its maker's clearances against the enclosure.");
-  return { parts: c.parts, notes, customer: customer(params) };
+  return { parts: c.parts, notes };
 }
 
 /** The approval set's notes: the case's, with each appliance bay named and its hold given, and the make and model asked (bars.md "Ask per job"). */
-export function customer(params: Record<string, unknown>): CustomerNotes {
+export function customer(params: Record<string, unknown>, parts: readonly Part[] = build(params).parts): CustomerNotes {
   const { caseParams, appliances } = readBar(params);
-  const base = caseCustomer(caseParams, appliances.map((a) => a?.kind));
+  const base = caseCustomer(caseParams, parts, appliances.map((a) => a?.kind));
   const held = appliances.map((a, i) => ({ a, i })).filter((x): x is { a: Appliance; i: number } => !!x.a);
   if (!held.length) return base;
-  const bays = caseParams.bays as Record<string, unknown>[];
+  const bays = openings(readCase(caseParams), parts, true);
   const inch = (x: number) => `${fraction(x)}"`;
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-  const hold = (a: Appliance, i: number) => a.given ? `a ${inch(bays[i]!.w as number)} W opening for your ${a.model ?? a.kind} (${inch(a.w)} W x ${inch(a.h)} H)` : `a ${inch(bays[i]!.w as number)} W x ${inch(a.h)} H opening`;
+  // The opening held, between the parts as they stand. Its height is told where the house holds it, or where it is lower than the
+  // appliance: under all that comes over the bay and above all that comes under it, on the case's floor the back rails too.
+  const opening = (a: Appliance, i: number, held = "") => {
+    const { x0, x1 } = bays[i]!, rail = a.onFloor ? "face\\.rail" : "(face|back)\\.rail";
+    const across = (roles: string) => boxesOf(parts, new RegExp(`^(${roles})(\\.|$)`)).filter((b) => b[0] < x1 - EPS && b[1] > x0 + EPS);
+    const over = across(`${rail}\\.top|top\\.slab|appliance\\.${i + 1}\\.header`).map((b) => b[4]), under = across(`${rail}\\.bottom|floor`).map((b) => b[5]); // CAD: a box's ends, by index
+    const clear = Math.min(...over) - Math.max(0, ...under), w = said([x1 - x0]), h = said([Math.min(a.h, clear)]);
+    return [w, h].includes("as drawn") ? `an opening${held} as drawn` : an(`${w} W${a.given && clear > a.h - EPS ? "" : ` x ${h} H`} opening${held}`);
+  };
+  const hold = (a: Appliance, i: number) => `${opening(a, i)}${a.given ? ` for your ${a.model ?? a.kind} (${inch(a.w)} W x ${inch(a.h)} H)` : ""}`;
   const same = held.every(({ a, i }) => !a.given && hold(a, i) === hold(held[0]!.a, held[0]!.i));
   const spec = [...base.spec];
   const line = same
     ? `${held.map(({ a }) => `${a.kind} bay`).join(held.length === 2 ? " and " : ", ").replace(/^./, (s) => s.toUpperCase())}, ${held.length === 1 ? "holding" : "each holding"} ${hold(held[0]!.a, held[0]!.i)} for your under-counter ${held.length === 1 ? held[0]!.a.kind : "appliance"}; nothing above it, so it vents.`
     : held.map(({ a, i }) => `${cap(a.kind)} bay holding ${hold(a, i)}; nothing above it, so it vents.`).join(" ");
-  spec.splice(2, 0, line);
+  const unit = caseParams.wall_unit || caseParams.hutch ? 1 : 0; // its line stands between the size and the top
+  spec.splice(2 + unit, 0, line);
   const confirm = [...base.confirm];
   const asks = held.map(({ a, i }) => a.given
-    ? `Your ${a.kind}: ${a.model ?? "the size given"} (${inch(a.w)} W x ${inch(a.h)} H; a ${inch(bays[i]!.w as number)} W opening held).`
-    : `Your ${a.kind}'s make and model (a ${inch(bays[i]!.w as number)} W x ${inch(a.h)} H opening held).`);
+    ? `Your ${a.kind}: ${a.model ?? "the size given"} (${inch(a.w)} W x ${inch(a.h)} H; ${opening(a, i, " held")}).`
+    : `Your ${a.kind}'s make and model (${opening(a, i, " held")}).`);
   confirm.splice(Math.max(confirm.length - 1, 0), 0, ...asks);
   return { spec, confirm };
 }

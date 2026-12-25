@@ -20,7 +20,6 @@ const { keep, fingerprint, keptAt } = await import("../../server/src/kept.ts");
 before(() => initKernel());
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-const LEFT = "the views of the whole piece, the saw list, the cover picture or the customer's approval set";
 const WHO = ["--by", "Test", "--why", "Solid files"];
 const rect = (name: string, at: [number, number, number], w: number, h: number) => {
   const s = structuredClone(T.rectangle(T.newSketch(name, "top", at), [0, 0], [w, h]).sketch);
@@ -84,7 +83,10 @@ test("from nothing: a 4 x 4 plate in 11 ga and a 6 x 4 rectangle pushed out 1 in
   // One inch steel is on no sheet the laser has, so it says so and never guesses; the plate is still cut.
   assert.equal(s.names.filter((n) => /\.dxf$/.test(n)).length, 1);
   const left = s.read(/^Solids left out\.txt$/);
-  assert.match(left, new RegExp(`Foot v3: 1 solid is not in ${LEFT} yet: Block\\.`));
+  assert.doesNotMatch(left, /views|saw list|picture|approval/); // step 2.8f
+  assert.match(s.read(/Saw Cut List\.csv$/), /"Steel, 1 x 4".*Block/);
+  const signed = words(s.at(/Customer Approval\.pdf$/));
+  for (const w of [/Made of 1 steel plate and 1 steel part\./, /Overall 10\\" W x 4\\" D x 1\\" H\./]) assert.match(signed, w);
   assert.match(left, /Foot v3: 1 solid is not in the laser files yet: Block\. Block: .*1 in/);
   for (const line of left.trim().split("\r\n").slice(0, -1)) assert.ok(s.text.includes(line), line);
 });
@@ -121,13 +123,19 @@ test("a bought part stands in the 3D files and on the list as bought, with no sh
   fs.rmSync(keptAt(caster.file.sha256, "step"));
   const gone = await shop(file);
   assert.equal(gone.exit, 0, gone.text);
-  assert.match(gone.read(/^Solids left out\.txt$/), /1 solid is not in the STEP, GLB and STL yet: Caster\. Caster: .*is not on this computer/);
+  assert.match(gone.read(/^Solids left out\.txt$/), /1 solid is not in the STEP, GLB, STL, drawings and pictures yet: Caster\. Caster: .*is not on this computer/);
   assert.deepEqual(readStep(gone.read(/\.step$/)).products.map((p) => p.name), ["Drawn / Plate 4 x 4"]);
+  assert.match(words(gone.at(/Shop Drawing.*\.pdf$/i)), /1 solid is not in this drawing set yet: Caster\./);
+  assert.match(words(gone.at(/Customer Approval\.pdf$/)), /1 part of this design is not shown here yet\./);
 });
 
-test("a solid added to a template's piece is named as not in its views, in the run and in the folder", { timeout: 240000 }, async () => {
+test("a solid added to a template's piece is in its views and on the saw list, and what still leaves it out is named with why, in the run and in the folder", { timeout: 240000 }, async () => {
   const file = path.join(root, "Bed v1.json");
   fs.writeFileSync(file, JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Files", item: "Bed", version: "v1", qty: 1, template: "table.leg@1", params: { kind: "coffee" }, overrides: [], drawn: box("Block", [3, 1, 5], 3, 2, 1) }));
   const s = await shop(file);
-  for (const said of [s.text, s.names.length ? s.read(/^Solids left out\.txt$/) : ""]) assert.match(said, /1 solid is not in the views of the whole piece, the saw list/, s.text);
+  for (const said of [s.text, s.read(/^Solids left out\.txt$/)]) {
+    assert.match(said, /Bed v1: 1 solid is not in the laser files yet: Block\. Block: it is 1 in thick, and no sheet on the laser list is\./);
+    assert.doesNotMatch(said, /not in the (views|saw list)/);
+  }
+  assert.match(s.read(/Saw Cut List\.csv$/), /"Steel, 1 x 2".*Block/);
 });

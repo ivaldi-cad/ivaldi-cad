@@ -7,7 +7,7 @@
 // (AC1009), $INSUNITS 1 (inches), entities only. Kyle nests those files today.
 // Parts are laid out the way the Fusion exports are: centred on the origin,
 // long side along X.
-import { deg, MIN_WEB, norm, SHARPEST_POINT, sweep, thinnestWeb, type Entity, type FlatPattern, type Loop, type Mark, type P2, type Profile, type Seg, type SheetPart, type Web } from "@gerarden-cad/core";
+import { decimal, deg, MIN_WEB, norm, SHARPEST_POINT, sweep, thinnestWeb, type Entity, type FlatPattern, type Loop, type Mark, type P2, type Profile, type Seg, type SheetPart, type Web } from "@gerarden-cad/core";
 
 export type { P2, Entity, Loop, Profile, Mark, Web };
 export { thinnestWeb, MIN_WEB, SHARPEST_POINT };
@@ -120,7 +120,7 @@ export function flatProfile(f: FlatPattern, note: string): Profile {
   const pr = profile({ w: f.w, h: f.h, r: 0, holes: [], notches: [], outline: f.outline });
   const g = pr.plate!;
   const map = (p: P2): P2 => { const x = p[0] - g.w / 2, y = p[1] - g.h / 2; return g.turned ? [-y, x] : [x, y]; };
-  return { ...pr, note, marks: f.bends.map((b) => ({ a: map(b.a), b: map(b.b), label: `${b.way.toUpperCase()} ${+b.angle.toFixed(1)}` })) };
+  return { ...pr, note, marks: f.bends.map((b) => ({ a: map(b.a), b: map(b.b), label: `${b.way.toUpperCase()} ${decimal(b.angle)}` })) };
 }
 
 /**

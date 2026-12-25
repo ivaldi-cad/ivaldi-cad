@@ -3,15 +3,13 @@
 // takes d squared / 2, each times its length. Steel is 0.2836 lb a cubic inch. Every file is read back, never asked of its writer.
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildDesign, cutList, SCHEMA, sketchTools as T, solidsWith, walk, type Design } from "@gerarden-cad/core";
 import { initKernel, stepIn } from "@gerarden-cad/brep";
 import { solidsOf } from "../../server/src/solids.ts";
 import { readStep } from "../../brep/test/step-file.ts";
-import { cutListCSV, exportsOf, laserPack, modelledOf, orderLists, shopSolids, type ShopSolid } from "../src/index.ts";
+import { cutListCSV, exportsOf, laserPack, modelledOf, orderLists, sawList, sawListCSV, sawListHTML, shopSolids, type ShopSolid } from "../src/index.ts";
 import { looseEnds } from "./dxf-read.ts";
 
 const PI = Math.PI, INCH = 0.0254;
@@ -211,7 +209,42 @@ test("a solid that is not the one that was measured and checked stops the files,
   assert.equal(modelledOf(m.solids).length, 1);
 });
 
-test("the words for what cannot show a solid are the same on the screen as in the files", async () => {
-  const { NOT_SHOWN } = await import("../src/run.ts");
-  assert.ok(fs.readFileSync(path.resolve(import.meta.dirname, "../../app/src/shop.tsx"), "utf8").includes(JSON.stringify(NOT_SHOWN)));
+/** A design's saw list: each solid's member and lengths, and what is not on it. */
+async function sawn(drawn: unknown[], qty = 1) {
+  const m = await made({ ...design(drawn), qty } as Design), list = sawList([{ ...m, qty }]);
+  return { list, rows: list.members.filter((x) => x.solid).map((x) => [x.member, x.rows.map((r) => [r.qty, r.lengthText, r.where])]), not: list.notHere };
+}
+
+test("the saw list has a solid cut from bar or wood at its finished size, picks no stock, and leaves the laser's and the bought ones out", async () => {
+  const caster = { kind: "bought", name: "Caster", file: { name: "caster.step", sha256: "a".repeat(64) }, weight: 2 };
+  const pin = [rect("P", "front", [20, 0, 0], 0.5, 5), { kind: "revolve", name: "Pin", sketch: "P", axis: "y" }]; // 1 across, 5 long
+  const { list, rows, not } = await sawn([PLATE, ...box("Block", [0, 0, 0], 6, 4, 1), ...hole("Block", [0, 0, 0], [3, 2], 0.5), ...pin, ...box("Rail", [0, 10, 0], 18, 0.75, 2, { material: "white oak" }), ...box("Gusset", [0, 20, 0], 6, 4, 0.25)], 3);
+  assert.deepEqual(rows, [["Steel, 1 x 4", [[3, "6", "Block"]]], ["Steel round, 1 across", [[3, "5", "Pin"]]], ["White oak, 3/4 x 2", [[3, "18", "Rail"]]]]);
+  assert.deepEqual(not, []); // the plate and the 1/4 gusset are the laser's
+  const csv = sawListCSV(list);
+  assert.match(csv, /"Steel, 1 x 4","finished size, stock not picked"/);
+  assert.match(csv, /Modelled parts are listed at their finished size: pick the stock, and leave what the work on it needs\./);
+  assert.match(sawListHTML(list, { title: "Foot", subtitle: "", date: "12/25/2026", saw: "" }), /White oak, 3\/4 x 2/);
+  // The steel to buy has them already, as the solids they are: never twice.
+  const m = await made(design([PLATE, ...pin]));
+  assert.deepEqual(orderLists([m]).kyleTone.map((r) => r.what), ["11 ga laser", "steel for Pin"]);
+  const bought = sawList([{ design: design([PLATE, caster]), parts: m.parts, solids: [] }]);
+  assert.deepEqual([bought.members, bought.notHere], [[], []]);
+});
+
+test("a solid whose stock the design does not tell is named on the saw list with why, and nothing is guessed", async (t) => {
+  const L = { kind: "sketch", name: "S", plane: "top", at: [0, 0, 0], points: { p1: [0, 0], p2: [6, 0], p3: [6, 1], p4: [1, 1], p5: [1, 4], p6: [0, 4] }, items: { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, l3: { line: ["p3", "p4"] }, l4: { line: ["p4", "p5"] }, l5: { line: ["p5", "p6"] }, l6: { line: ["p6", "p1"] } } };
+  const tilted = { kind: "sketch", name: "S", plane: "top", at: [0, 0, 0], points: { p1: [0, 0], p2: [4, 3], p3: [2.5, 5], p4: [-1.5, 2] }, items: { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, l3: { line: ["p3", "p4"] }, l4: { line: ["p4", "p1"] } } };
+  const up = { kind: "extrude", name: "Block", sketch: "S", distance: 2, way: "toward" }, unsure = "the design does not say what it is cut from: it is not a square cornered block with cuts in it, nor turned all the way round one line";
+  for (const [what, drawn, why] of [
+    ["an L", [L, up], unsure],
+    ["two joined", [...box("Block", [0, 0, 0], 6, 4, 1), ...box("Pad", [0, 0, 1], 2, 4, 1), { kind: "combine", name: "J", into: "Block", tool: "Pad", op: "join" }], unsure],
+    ["turned half round", [rect("S", "front", [0, 0, 0], 2, 3), { kind: "revolve", name: "Block", sketch: "S", axis: "y", angle: 180 }], unsure],
+    ["at an angle", [tilted, up], "it stands at an angle to the piece, so its own size is not worked out"],
+    ["of something we do not know", box("Block", [0, 0, 0], 6, 4, 1, { material: "ebony oak" }), "it is ebony oak, and the design does not say what that is cut from"],
+  ] as const) await t.test(what, async () => {
+    const { list, rows, not } = await sawn(drawn as unknown as unknown[]);
+    assert.deepEqual([rows, not], [[], [{ name: "Block", why }]]);
+    assert.ok(sawListCSV(list).includes(`Not on this list: Block, as ${why}.`));
+  });
 });

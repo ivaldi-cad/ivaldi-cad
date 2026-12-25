@@ -16,7 +16,7 @@ import { solidGroups, solidSheet } from "../src/solids.ts";
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 /** A one point grey PNG for a cover: the cover test draws the real picture. */
 const DOT = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
-const O = { drawn: "Claude", date: "12/25/2026" };
+const O = { drawn: "Claude", date: "12/25/2026", cover: DOT };
 type Vec = [number, number, number];
 const block = (name: string, at: Vec, w: number, h: number, deep: number, more: object = {}) => {
   const s = structuredClone(T.rectangle(T.newSketch(`${name} sketch`, "front", at), [0, 0], [w, h]).sketch);
@@ -65,16 +65,17 @@ test("equal solids share a sheet with how many; one of another material, size or
   assert.deepEqual(solidGroups(solids).map((g) => g.map((s) => s.line.name)), [["A", "B", "F"], ["C"], ["D"], ["E"]]);
 });
 
-test("a design of solids alone gets a set with no cover: the list, then a sheet for each, with sizes, material, weight and how many", async () => {
+test("a design of solids alone gets a set: the cover, the whole piece, the list, then a sheet for each, with sizes, material, weight and how many", async () => {
   const { design, solids } = await made([...block("Block", [0, 0, 0], 6, 4, 1), ...block("Twin", [0, 10, 0], 6, 4, 1), ...block("Shim", [0, 20, 0], 6, 4, 0.1196)], 3);
-  const text = pages(await shopDrawingSet(design, { ...O, modelled: solids }));
-  assert.equal(text.length, 3);
+  const all = pages(await shopDrawingSet(design, { ...O, modelled: solids })), text = all.slice(2);
+  assert.equal(all.length, 5);
+  assert.match(all[1]!, /Foot: 6 W x 20-1\/8 \[20\.1196\] D x 4 H overall\. BUILD QTY 3\./);
   // 24 cu in is 6.81 lb; 6 x 4 x 0.1196 is 2.8704 cu in, 0.81 lb. In all 14.43.
-  assert.match(text[0]!, /MODELLED PARTS, PER PIECE .*2 Block, Twin 6 x 1 x 4 steel 6\.81 lb machined from a block 2 .*1 Shim 6 x 1\/8 \[0\.1196\] x 4 steel 0\.81 lb laser, 11 ga 3$/);
+  assert.match(text[0]!, /MODELLED PARTS, PER PIECE .*2 Block, Twin 6 x 1 x 4 steel 6\.81 lb machined from a block 4 .*1 Shim 6 x 1\/8 \[0\.1196\] x 4 steel 0\.81 lb laser, 11 ga 5$/);
   assert.match(text[1]!, /Block, Twin: steel, 6 W x 1 D x 4 H overall, 6\.81 lb each\. QTY 2 PER PIECE, BUILD 6\./);
   assert.match(text[1]!, /Not in the laser files: it is 1 in thick, and no sheet on the laser list is\./);
   assert.match(text[2]!, /Shim: .* QTY 1 PER PIECE, BUILD 3\..*Cut on the laser from 11 ga/);
-  text.forEach((t, i) => { assert.match(t, /14\.43 lb/); assert.ok(t.includes(`${i + 1}/3`)); assert.doesNotMatch(t, /not in this drawing set/); });
+  all.forEach((t, i) => { if (i) assert.match(t, /14\.43 lb/); assert.ok(t.includes(`${i + 1}/5`)); assert.doesNotMatch(t, /not in this drawing set/); });
 });
 
 test("a solid the set is not given is still named as left out, and one too big for any scale is refused by name", async () => {
@@ -98,7 +99,7 @@ test("the title block and the cut list say one weight: a bought part counts, and
     await solidsOf({ design: d }).catch(() => undefined);
     const { parts } = buildDesign(d), lines = solidsWith(parts), solids = shopSolids(walk(d).drawn, lines), cut = cutList(parts);
     assert.ok(cutListCSV(cut, solids).endsWith(`\r\nWeight,${row.includes(",") ? `"${row}"` : row}\r\n`), `${what}: ${cutListCSV(cut, solids)}`);
-    pages(await shopDrawingSet(d, { ...O, modelled: solids, ...(parts.length ? { cover: DOT } : {}) })).forEach((t, i) => assert.ok(t.includes(` ${cell} ${i + 1}/`), `${what}: ${t}`));
+    pages(await shopDrawingSet(d, { ...O, modelled: solids })).forEach((t, i) => assert.ok(t.includes(` ${cell} ${i + 1}/`), `${what}: ${t}`));
   }
 });
 
@@ -106,7 +107,7 @@ test("a bought part beside solids alone is on the set's hardware sheet", async (
   const caster = { kind: "bought", name: "Caster", file: { name: "caster.step", sha256: "a".repeat(64) }, weight: 2 };
   const { design, solids } = await made([...block("Block", [0, 0, 0], 6, 4, 1), caster]);
   const text = pages(await shopDrawingSet(design, { ...O, modelled: solids }));
-  assert.equal(text.length, 3, "the hardware, the list of solids and the block");
-  assert.match(text[0]!, /HARDWARE, PER PIECE .*Caster/);
-  assert.match(text[1]!, /1 Block .* 3$/);
+  assert.equal(text.length, 4, "the cover, the hardware, the list of solids and the block");
+  assert.match(text[1]!, /HARDWARE, PER PIECE .*Caster/);
+  assert.match(text[2]!, /1 Block .* 4$/);
 });
