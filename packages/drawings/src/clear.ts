@@ -1,6 +1,7 @@
 // No number on a view sheet stands on a line or on another number (step 2.44d, row E61 of the error list). A sheet where none
 // does is drawn as it was laid out. Else each number that stands on something takes the nearest place where it is clear: past
-// the end of its own line, or with its line further from the view.
+// the end of its own line, or with its line further from the view. Where no place is left the sheet says so, and its maker
+// draws it at the next smaller scale or refuses it.
 import { DIM, LEADER, dimInk, leaderMarks, ruler, type Dim, type Leader, type Line, type Rect } from "./dims.ts";
 import type { Label, ViewSheet } from "./beds.ts";
 import { at } from "./views.ts";
@@ -58,14 +59,11 @@ const viewLines = (s: ViewSheet) => s.views.flatMap(({ lines, place }) => lines.
   return { pieces, box: around(pieces) };
 }));
 
-/**
- * The sheet with every number clear.
- * shortcut: where no order of placing finds room for them all the sheet stays as it was laid out; draw it at the next smaller
- * scale when a real piece needs that. None of the pieces in view-sizes.test.ts does.
- */
-export function clearNumbers(s: ViewSheet, { x0, y0, x1, y1 }: { x0: number; y0: number; x1: number; y1: number }): ViewSheet {
+/** The sheet with every number clear and in the drawing area, or undefined when they do not all find room at this scale. */
+export function clearNumbers(s: ViewSheet, { x0, y0, x1, y1 }: { x0: number; y0: number; x1: number; y1: number }): ViewSheet | undefined {
   const area: Rect = [x0, y0, x1, y1];
   const drawn = viewLines(s), frames = s.views.map(({ lines: { box: b }, place }): Rect => [...at(place, b.u0, b.v0), ...at(place, b.u1, b.v1)]);
+  if (!frames.every((f) => inside(f, area))) return undefined;
   const names = (s.labels ?? []).map(labelBox);
   /** Whether a number stands on a line of a view or a name, or nearer to one than this. */
   const onView = (ink: Ink, room: number) => ink.boxes.some((b) => { const g = grow(b, room); return names.some((n) => meet(g, n)) || drawn.some((v) => meet(g, grow(v.box, STEP)) && v.pieces.some((l) => crosses(l, g))); });
@@ -76,16 +74,24 @@ export function clearNumbers(s: ViewSheet, { x0, y0, x1, y1 }: { x0: number; y0:
 
   const items = [...s.dims.map((d) => ({ d, l: undefined, ink: sizeInk(d) })), ...(s.leaders ?? []).map((l) => ({ d: undefined, l, ink: calloutInk(l) }))];
   type Item = (typeof items)[number];
-  const bad = items.filter((x) => x.ink.boxes.some((b) => !inside(b, area)) || onOwn(x.ink, ON) || onView(x.ink, ON) || items.some((o) => o !== x && onOther(x.ink, o.ink, ON)));
+  const onSheet = (ink: Ink) => [...ink.boxes, around(ink.lines)].every((b) => inside(b, area));
+  const bad = items.filter((x) => !onSheet(x.ink) || onOwn(x.ink, ON) || onView(x.ink, ON) || items.some((o) => o !== x && onOther(x.ink, o.ink, ON)));
   if (!bad.length) return s;
 
+  /** The side of its view a size stands on, 0 in it: the view's edges there, and a name for all the sizes on that side. */
+  const home = (d: Dim) => {
+    const k = d.axis === "h" ? 1 : 0, f = Math.max(0, frames.findIndex((q) => meet(grow([...d.a, ...d.a], 1), q)));
+    const lo = frames[f]![k]!, hi = frames[f]![k + 2]!, out = d.at < lo ? -1 : d.at > hi ? 1 : 0;
+    return { k, lo, hi, out, side: `${f} ${k} ${out}` };
+  };
+  /** The sizes whose number goes past the end of its line and no other way, and past which end. */
+  const fan = new Map<Dim, 1 | -1>();
   /** The places for a size, the usual one first. */
   function* places(d: Dim): Generator<Dim> {
-    const k = d.axis === "h" ? 1 : 0, f = frames.find((q) => meet(grow([...d.a, ...d.a], 1), q)) ?? frames[0]!;
-    const lo = f[k]!, hi = f[k + 2]!, out = d.at < lo ? -1 : d.at > hi ? 1 : 0;
-    const ends = (x: number) => ([d.clear, 1, -1] as const).map((clear): Dim => ({ ...d, at: x, clear }));
+    const { k, lo, hi, out } = home(d), way = fan.get(d);
+    const ends = (x: number) => (way ? [{ clear: way, past: true as const }] : ([d.clear, 1, -1] as const).map((clear) => ({ clear }))).map((c): Dim => ({ ...d, at: x, ...c }));
     // A line outside the view goes from its edge outwards; one inside it from its usual place to either side.
-    const far = Math.max(area[2] - area[0], area[3] - area[1]); // CAD: corners of a box, by index
+    const far = out < 0 ? lo - area[k]! : out > 0 ? area[k + 2]! - hi : area[k + 2]! - area[k]!; // CAD: corners of a box, by index
     for (let step = 0; step < far; step += STEP) {
       if (out) yield* ends((out < 0 ? lo : hi) + out * (DIM.off + step));
       else { yield* ends(d.at + step); yield* ends(d.at - step); }
@@ -97,12 +103,14 @@ export function clearNumbers(s: ViewSheet, { x0, y0, x1, y1 }: { x0: number; y0:
     const steps = near.flatMap((x) => near.map((y) => [x, y] as const)).sort((p, q) => Math.hypot(...p) - Math.hypot(...q));
     for (const [x, y] of steps) yield { ...l, to: [l.to[0] + x, l.to[1] + y] };
   }
-  const long = (x: Item) => (x.d ? Math.abs(x.d.axis === "h" ? x.d.b[0] - x.d.a[0] : x.d.b[1] - x.d.a[1]) : Infinity);
+  /** Where a size begins and ends along its own line. */
+  const span = (d: Dim) => { const k = d.axis === "h" ? 0 : 1; return [Math.min(d.a[k], d.b[k]), Math.max(d.a[k], d.b[k])] as const; };
+  const long = (x: Item) => (x.d ? span(x.d)[1] - span(x.d)[0] : Infinity);
   /** The sheet with these numbers moved in this order, the rest as they are; or the first that finds no place. */
   function settle(order: Item[]): { at: Map<Item, Item> } | { stuck: Item } {
     const placed = items.filter((x) => !order.includes(x)), at = new Map(placed.map((x) => [x, x]));
     for (const x of order) {
-      const fits = (ink: Ink, outside: boolean) => [...ink.boxes, around(ink.lines)].every((b) => inside(b, area)) && !onOwn(ink, OWN)
+      const fits = (ink: Ink, outside: boolean) => onSheet(ink) && !onOwn(ink, OWN)
         && !placed.some((o) => onOther(ink, o.ink, ROOM) || onOther(o.ink, ink, ROOM) || over(ink, o.ink))
         && !(outside && frames.some((f) => meet(around(ink.along), f))) && !onView(ink, ROOM);
       let next: Item | undefined;
@@ -114,13 +122,27 @@ export function clearNumbers(s: ViewSheet, { x0, y0, x1, y1 }: { x0: number; y0:
     return { at };
   }
   // The shortest first, so it stands nearest the view, as drawings have it. One that finds no place goes before the others.
-  let order = [...bad].sort((p, q) => long(p) - long(q)), all = false;
-  for (let tries = 0; tries < 3 * items.length; tries++) { // CAD: tries, not a size
-    const r = settle(order);
-    if ("at" in r) { const now = items.map((x) => r.at.get(x)!); return { ...s, dims: now.flatMap((x) => x.d ?? []), ...(s.leaders ? { leaders: now.flatMap((x) => x.l ?? []) } : {}) }; }
-    if (r.stuck !== order[0]) order = [r.stuck, ...order.filter((x) => x !== r.stuck)];
-    else if (!all) { all = true; order = [...items].sort((p, q) => long(p) - long(q)); }
-    else break;
+  const shortest = (xs: Item[]) => [...xs].sort((p, q) => long(p) - long(q));
+  let order = shortest(bad), first: Item[] = [], all = false;
+  for (;;) {
+    let stuck: Item | undefined;
+    for (let tries = 0; tries < 3 * items.length; tries++) { // CAD: tries, not a size
+      const r = settle([...first, ...order]);
+      if ("at" in r) { const now = items.map((x) => r.at.get(x)!); return { ...s, dims: now.flatMap((x) => x.d ?? []), ...(s.leaders ? { leaders: now.flatMap((x) => x.l ?? []) } : {}) }; }
+      stuck = r.stuck;
+      if (first.includes(stuck)) return undefined;
+      if (stuck !== order[0]) order = [stuck, ...order.filter((x) => x !== r.stuck)];
+      else if (!all) { all = true; order = shortest(items.filter((x) => !first.includes(x))); }
+      else break;
+    }
+    // Still no place for one: all the sizes on its side of the view stand as a fan, those that reach furthest out next to the
+    // view, each number past its line's outer end. No line of a size further from the view then passes a number nearer to it.
+    if (!stuck?.d) return undefined;
+    const { side } = home(stuck.d), group = items.flatMap((x) => (x.d && home(x.d).side === side ? [{ x, d: x.d, ends: span(x.d) }] : []));
+    const middle = (Math.min(...group.map((g) => g.ends[0])) + Math.max(...group.map((g) => g.ends[1]))) / 2; // CAD: a midpoint
+    const reach = ({ ends: [a, b] }: (typeof group)[number]) => Math.max(b - middle, middle - a);
+    for (const { d, ends: [a, b] } of group) fan.set(d, b - middle >= middle - a ? 1 : -1);
+    first = [...first, ...group.sort((p, q) => reach(q) - reach(p)).map((g) => g.x)];
+    order = order.filter((x) => !first.includes(x));
   }
-  return s;
 }

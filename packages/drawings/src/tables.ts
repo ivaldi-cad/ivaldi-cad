@@ -21,10 +21,10 @@ const one = (ps: Seen[], role: string): Box2 => {
 const FLOOR = 0;
 
 /** Sheet 2: the whole table from the front. */
-export function tableFrontSheet(built: Built[]): ViewSheet {
+export function tableFrontSheet(built: Built[], past = 0): ViewSheet {
   const dir: ViewDir = "front";
   const lines = project(built.map((b) => b.shape), dir);
-  const n = pickScale([lines.box]);
+  const n = pickScale([lines.box], past);
   const [P] = layout([lines.box], n);
   const pt = (u: number, v: number) => at(P!, u, v);
   const ps = seen(built, dir);
@@ -39,14 +39,14 @@ export function tableFrontSheet(built: Built[]): ViewSheet {
     { a: pt(arch.u1, FLOOR), b: pt(arch.u1, arch.v0), axis: "v", at: pt(top.u1, 0)[0] + DIM.off, value: arch.v0 - FLOOR },
     { a: pt(in1.u1, FLOOR), b: pt(in2.u0, FLOOR), axis: "h", at: pt(0, FLOOR)[1] - DIM.off, value: in2.u0 - in1.u1 },
   ];
-  return clearNumbers({ views: [{ lines, place: P! }], dims, scale: `1:${n}` }, VIEW_AREA);
+  return clearNumbers({ views: [{ lines, place: P! }], dims, scale: `1:${n}` }, VIEW_AREA) ?? tableFrontSheet(built, n);
 }
 
 /** Sheet 3: the table from the end, and the base from above with the top off. */
-export function tableEndSheet(built: Built[]): ViewSheet {
+export function tableEndSheet(built: Built[], past = 0): ViewSheet {
   const base = built.filter((b) => !b.part.role.startsWith("top."));
   const end = project(built.map((b) => b.shape), "right"), plan = project(base.map((b) => b.shape), "top");
-  const n = pickScale([end.box, plan.box]);
+  const n = pickScale([end.box, plan.box], past);
   const [E, T] = layout([end.box, plan.box], n);
   const pe = (u: number, v: number) => at(E!, u, v), pp = (u: number, v: number) => at(T!, u, v);
   const es = seen(built, "right"), ts = seen(base, "top");
@@ -67,7 +67,7 @@ export function tableEndSheet(built: Built[]): ViewSheet {
     { a: pp(u, g1[0]), b: pp(u, g1[1]), axis: "v", at: pp(u, 0)[0], value: g1[1] - g1[0] },
     { a: pp(u, g2[0]), b: pp(u, g2[1]), axis: "v", at: pp(u, 0)[0], value: g2[1] - g2[0] },
   ];
-  return clearNumbers({ views: [{ lines: end, place: E! }, { lines: plan, place: T! }], dims, scale: `1:${n}` }, VIEW_AREA);
+  return clearNumbers({ views: [{ lines: end, place: E! }, { lines: plan, place: T! }], dims, scale: `1:${n}` }, VIEW_AREA) ?? tableEndSheet(built, n);
 }
 
 /** The notes: the table, its overall size and how many to build, then the template's notes. */

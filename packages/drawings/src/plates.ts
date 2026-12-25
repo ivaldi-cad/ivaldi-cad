@@ -5,9 +5,9 @@
 // diameter). Up to three plates a sheet. No size or name stands on another, on a line or on the plate, or off the drawing
 // area (row E61): a sheet that comes out clean is left as it is, else its plates are drawn with room for them, and what
 // still has no place is said in the notes.
-import { drawnName, drawnOutline, FINISH_WORDS, fractionWithDecimal, Refusal, segPoints, STOCK, type DrawnPlate } from "@gerarden-cad/core";
+import { dimensionSize, drawnName, drawnOutline, FINISH_WORDS, fractionWithDecimal, Refusal, segPoints, STOCK, type DrawnPlate } from "@gerarden-cad/core";
 import { crosses, labelBox } from "./clear.ts";
-import { DIM, dimMarks, dimText, leaderMarks, printed, sides, ruler, type Dim, type Leader, type Line, type Rect } from "./dims.ts";
+import { DIM, dimMarks, dimText, leaderMarks, sides, ruler, type Dim, type Leader, type Line, type Rect } from "./dims.ts";
 import { VIEW_AREA, type Label, type ViewSheet } from "./beds.ts";
 import { at, ptPerInch, SCALES, type Box2, type Placed, type ViewLines } from "./views.ts";
 
@@ -51,7 +51,7 @@ const isRound = (w: number, h: number, r: number) => Math.abs(w - h) < 1e-6 && r
 const times = (n: number) => (n > 1 ? `${n} x ` : "");
 
 /** Each position once, itself and not rounded, so its exact size prints as the cut list has it. */
-const once = (xs: number[]) => [...new Map(xs.map((x) => [printed(x), x])).values()].filter((x) => x > 1e-6).sort((a, b) => a - b); // CAD: rounding
+const once = (xs: number[]) => [...new Map(xs.map((x) => [dimensionSize(x), x])).values()].filter((x) => x > 1e-6).sort((a, b) => a - b); // CAD: rounding
 
 /**
  * The positions a plate's sheet sizes, from its lower left corner: each hole, slot, notch centre and corner of a free
@@ -63,7 +63,7 @@ function positions(d: DrawnPlate): { across: number[]; up: number[] } {
   const ns = d.notches ?? [], corners = d.shape ?? [];
   const across = [...cuts.map((c) => c[0]), ...ns.filter((n) => n.edge === "bottom" || n.edge === "top").map((n) => n.at), ...corners.map((p) => p.x)];
   const up = [...cuts.map((c) => c[1]), ...ns.filter((n) => n.edge === "left" || n.edge === "right").map((n) => n.at), ...corners.map((p) => p.y)];
-  return { across: once(across).filter((u) => printed(u) !== printed(d.w)), up: once(up).filter((v) => printed(v) !== printed(d.h)) };
+  return { across: once(across).filter((u) => dimensionSize(u) !== dimensionSize(d.w)), up: once(up).filter((v) => dimensionSize(v) !== dimensionSize(d.h)) };
 }
 
 /**

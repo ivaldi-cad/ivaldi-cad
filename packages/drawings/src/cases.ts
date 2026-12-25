@@ -8,7 +8,8 @@
 //            width, an open bay's opening, a drawer face's width; equal bays
 //            once, the right-hand one); on the right the bottom rail's height
 //            off the floor and, for each different door or drawer bay, its
-//            box or face heights and the door's height; over a hutch or a
+//            box or face heights and the door's height, once where two bays
+//            have them between the same levels; over a hutch or a
 //            wall unit its posts' width, a wall unit's bays and, where it is
 //            the widest, the overall width, with the top's width under the
 //            view; on the left its mid rail, its posts' and the overall height;
@@ -21,13 +22,13 @@
 // Never a dimension to a shelf (R78: the Client A hutch's wrong "44"): shelf
 // heights are in the notes. Hinges, handles and the drawer boxes are bought
 // items; they are drawn as the boxes of their bodies.
-import { fractionWithDecimal, toWorld, type ItemPart, type Part, type SheetPart } from "@gerarden-cad/core";
+import { dimensionSize, fractionWithDecimal, toWorld, type ItemPart, type Part, type SheetPart } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
 import { makeBox, type Shape3D } from "replicad";
 import { clearNumbers } from "./clear.ts";
-import { DIM, numberSpan, printed, sides, type Dim, type Leader } from "./dims.ts";
+import { DIM, numberSpan, sides, type Dim, type Leader } from "./dims.ts";
 import { VIEW_AREA, type ViewSheet } from "./beds.ts";
-import { SCALES, at, boxInView, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
+import { SCALES, at, boxInView, noScale, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
 
 const OFF = DIM.off;
 /** Room a dimension's text takes beside its line, for spacing the views apart. */
@@ -67,14 +68,14 @@ const postsOf = (ps: Seen[]): Box2 | undefined => {
   const posts = ps.filter((q) => /^(hutch|wall)\.post\./.test(q.role));
   return posts.length ? union(posts) : undefined;
 };
-/** Whether these two run from and to the same places, as far as a size is printed. */
-const alike = (a: Box2, b: Box2) => printed(a.u0) === printed(b.u0) && printed(a.u1) === printed(b.u1);
+/** Whether the whole piece is no wider on paper than this part of it. */
+const alike = (all: Box2, b: Box2) => dimensionSize(all.u1 - all.u0) === dimensionSize(b.u1 - b.u0);
 
 /** The largest standard scale at which the front takes at most 85% of the sheet's width and 75% of the height above the title block (Client D's: 1:5). */
 export function caseScale(front: Box2): number {
   const W = VIEW_AREA.x1 - VIEW_AREA.x0, H = VIEW_AREA.y1 - VIEW_AREA.y0;
   const n = SCALES.find((k) => (front.u1 - front.u0) * ptPerInch(k) <= 0.85 * W && (front.v1 - front.v0) * ptPerInch(k) <= 0.75 * H);
-  if (n === undefined) throw new Error("the front view does not fit the sheet at any standard scale");
+  if (n === undefined) throw noScale("The front does");
   return n;
 }
 
@@ -109,7 +110,7 @@ function bays(ps: Seen[]): Bay[] {
 }
 
 /** What makes two bays draw the same: equal bays are dimensioned once. */
-const sameKey = (b: Bay) => [b.kind, printed(b.width.u1 - b.width.u0), ...b.heights.map((h) => printed(h.v1 - h.v0)), b.total ? printed(b.total.v1 - b.total.v0) : 0].join("|");
+const sameKey = (b: Bay) => [b.kind, dimensionSize(b.width.u1 - b.width.u0), ...b.heights.map((h) => dimensionSize(h.v1 - h.v0)), b.total ? dimensionSize(b.total.v1 - b.total.v0) : ""].join("|");
 
 /** Dimensions, in view inches before placing: [u or v of a, of b] along the axis, the line's offset rule, and the value. */
 export type Rel = { axis: "h" | "v"; a: [number, number]; b: [number, number]; at: (P: Placed) => number; clear?: Dim["clear"] };
@@ -140,9 +141,12 @@ function frontSheet(lines: ViewLines, rels: Rel[]): ViewSheet {
     const y = (VIEW_AREA.y0 + VIEW_AREA.y1) / 2 - (h + above - below) / 2 - s * b.v0; // CAD: midpoints
     return { n, P: { ...P0, y }, fits: h + above + below <= H && w + 2 * Math.max(l, r) <= W };
   };
-  // At the next scale where the sizes round the view take more room than the sheet has.
-  const tries = SCALES.filter((k) => k >= usual).map(at1), { n, P } = tries.find((t) => t.fits) ?? tries.at(-1)!;
-  return clearNumbers({ views: [{ lines, place: P }], dims: rels.map((r) => toDim(P, r)), scale: `1:${n}` }, VIEW_AREA);
+  // At the next scale where the sizes round the view take more room than the sheet has, first those with room for them as laid out.
+  for (const { n, P } of SCALES.filter((k) => k >= usual).map(at1).sort((p, q) => Number(q.fits) - Number(p.fits))) {
+    const sheet = clearNumbers({ views: [{ lines, place: P }], dims: rels.map((r) => toDim(P, r)), scale: `1:${n}` }, VIEW_AREA);
+    if (sheet) return sheet;
+  }
+  throw noScale("The front does");
 }
 
 /** Sheet 2: the front. */
@@ -165,7 +169,7 @@ export function caseFrontSheet(c: CaseShapes): ViewSheet {
   // As on the side, give the height under the rail only when it stands off the floor.
   if (rail.v0 - floor > 1e-6) rels.push({ axis: "v", a: [legs.u1, floor], b: [legs.u1, rail.v0], at: (P) => at(P, legs.u1, 0)[0] + 2 * OFF }); // CAD: contact tolerance
   // Each different bay once, the right-hand one of equal bays: its width one row under the frame width, its heights in columns on the right.
-  const done = new Set<string>();
+  const done = new Set<string>(), given = new Set<string>();
   let col = 0, pitch = 2 * OFF; // from one column to the next: more where a number has its exact size after it
   const upright = (h: Box2, n: number): Rel => {
     const [l, r] = sides(h.v1 - h.v0);
@@ -180,7 +184,10 @@ export function caseFrontSheet(c: CaseShapes): ViewSheet {
     const u0 = b.kind === "open" ? b.u0 : w.u0, u1 = b.kind === "open" ? b.u1 : w.u1;
     const fromV = b.kind === "open" ? pick(ps, (r) => r === "face.rail.bottom", "bottom face rail").v1 : wv;
     rels.push({ axis: "h", a: [u0, fromV], b: [u1, fromV], at: under(posts ? 1 : 2) });
-    if (!b.heights.length) continue;
+    // Heights between the same levels as another bay's are given once, there.
+    const levels = [...b.heights, ...(b.total ? [b.total] : [])].map((h) => `${dimensionSize(h.v0)} to ${dimensionSize(h.v1)}`).join("|");
+    if (!b.heights.length || given.has(levels)) continue;
+    given.add(levels);
     const c0 = col++;
     rels.push(...b.heights.map((h) => upright(h, c0)));
     if (b.total) rels.push(upright(b.total, col++));
@@ -199,14 +206,14 @@ function upperSizes(ps: Seen[], posts: Box2, all: Box2, top: Box2, left: (row: n
   const across = (u0: number, u1: number, row: number): Rel => ({ axis: "h", a: [u0, all.v1], b: [u1, all.v1], at: (P) => at(P, 0, all.v1)[1] + row * OFF });
   const up = (v: number): Rel => ({ axis: "v", a: [posts.u0, FLOOR], b: [posts.u0, v], at: left(++out) });
   const stiles = ps.filter((q) => /^wall\.(stile\.[LR]|divider\.\d+)$/.test(q.role)).map((q) => q.box).sort((a, b) => a.u0 - b.u0);
-  const bays = new Map(stiles.slice(1).map((q, i) => [printed(q.u0 - stiles[i]!.u1), [stiles[i]!.u1, q.u0] as const]));
+  const bays = new Map(stiles.slice(1).map((q, i) => [dimensionSize(q.u0 - stiles[i]!.u1), [stiles[i]!.u1, q.u0] as const]));
   if (stiles.length) over++;
   const mid = ps.find((q) => q.role === "wall.rail.mid.front");
   return [
     ...[...bays.values()].map(([u0, u1]) => across(u0, u1, over)),
     across(posts.u0, posts.u1, ++over),
     ...(alike(all, posts) || alike(all, top) ? [] : [across(all.u0, all.u1, ++over)]),
-    ...(mid ? [up(mid.box.v0)] : []), up(posts.v1), ...(printed(all.v1) === printed(posts.v1) ? [] : [up(all.v1)]),
+    ...(mid ? [up(mid.box.v0)] : []), up(posts.v1), ...(dimensionSize(all.v1) === dimensionSize(posts.v1) ? [] : [up(all.v1)]),
   ];
 }
 
@@ -279,14 +286,13 @@ export function caseNotes(item: string, qty: number, built: Built[], notes: stri
  * Sheet 3: the right side at the front's scale, standing on the front sheet's floor line (Client D's is within 6 pt of his
  * sheet 2's), and the back at the largest scale that fits beside it, its middle level with the side's (as his).
  */
-export function caseSideBackSheet(c: CaseShapes, parts: Part[], front: ViewSheet): ViewSheet & { backScale: string } {
-  const n = Number(front.scale.slice(2));
+export function caseSideBackSheet(c: CaseShapes, parts: Part[], front: ViewSheet, n = Number(front.scale.slice(2))): ViewSheet & { backScale: string } {
   const fv = front.views[0]!;
   const side = project(allShapes(c), "right"), back = project(allShapes(c), "back");
   const W = VIEW_AREA.x1 - VIEW_AREA.x0, H = VIEW_AREA.y1 - VIEW_AREA.y0;
   const s = ptPerInch(n);
   const m = SCALES.filter((k) => k >= n).find((k) => (side.box.u1 - side.box.u0) * s + (back.box.u1 - back.box.u0) * ptPerInch(k) <= 0.9 * W && (back.box.v1 - back.box.v0) * ptPerInch(k) <= 0.75 * H);
-  if (m === undefined) throw new Error("the side and back views do not fit the sheet at any standard scale");
+  if (m === undefined) throw noScale("The side and back views do");
   const t = ptPerInch(m);
 
   const ps = seen(c, "right"), pb = seen(c, "back");
@@ -295,7 +301,7 @@ export function caseSideBackSheet(c: CaseShapes, parts: Part[], front: ViewSheet
   const srail = pick(ps, (r) => /^side\.rail\.R\.bottom$/.test(r), "right side bottom rail");
   const floor = FLOOR, all = whole(c, "right"), posts = postsOf(ps);
   // A wall unit stands behind the case: the small heights go in front of it. A hutch stands over the top, whose depth goes under.
-  const behind = posts !== undefined && printed(posts.u0) >= printed(top.u1), over = posts !== undefined && !behind;
+  const behind = ps.some((q) => q.role.startsWith("wall.post.")), over = posts !== undefined && !behind;
   const beside = (b: Box2, v0: number, v1: number): Rel => ({ axis: "v", a: [behind ? b.u0 : b.u1, v0], b: [behind ? b.u0 : b.u1, v1], at: (P) => (behind ? at(P, b.u0, 0)[0] - OFF : at(P, b.u1, 0)[0] + OFF) });
   const under = (b: Box2, v: number, row: number): Rel => ({ axis: "h", a: [b.u0, v], b: [b.u1, v], at: (P) => at(P, 0, floor)[1] - row * OFF });
   const sideRels: Rel[] = [
@@ -342,5 +348,8 @@ export function caseSideBackSheet(c: CaseShapes, parts: Part[], front: ViewSheet
     dims: [...sideRels.map((r) => toDim(PS, r)), ...backRels.map((r) => toDim(PB, r))],
     leaders, scale: `1:${n}`,
   }, VIEW_AREA);
-  return { ...sheet, backScale: `1:${m}` };
+  if (sheet) return { ...sheet, backScale: `1:${m}` };
+  const next = SCALES.find((k) => k > n);
+  if (!next) throw noScale("The side and back views do");
+  return caseSideBackSheet(c, parts, front, next);
 }

@@ -9,14 +9,16 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import PDFDocument from "pdfkit";
-import { buildDesign, SCHEMA, v, worldBox, type Design, type Part } from "@gerarden-cad/core";
+import { buildDesign, dimensionSize, SCHEMA, v, worldBox, type Design, type DrawnPlate, type Part } from "@gerarden-cad/core";
 import { initKernel, solids } from "@gerarden-cad/brep";
 import { designs } from "../../server/src/server.ts";
 import { listenerFolders } from "../../server/src/journal.ts";
 import { CLIENT_A } from "../../core/test/client-a-cabinets.ts";
 import { CLIENT_B_BASE, CLIENT_B_ISLAND, CLIENT_B_UPPER } from "../../core/test/client-b-kitchen.ts";
 import { VIEW_AREA, drawViewSheet, type ViewSheet } from "../src/beds.ts";
+import { clearNumbers } from "../src/clear.ts";
 import { DIM } from "../src/dims.ts";
+import { plateSheet } from "../src/plates.ts";
 import { approvalSet, shopDrawingSet, SET_TEMPLATES, viewSheets } from "../src/index.ts";
 import { toView, type ViewDir } from "../src/views.ts";
 
@@ -53,6 +55,8 @@ const made = [
   piece("wall unit of odd sizes", CONSOLE, { ...vanity, wall_unit: { d: 10.3, h: 96.4, mid: 80.7, bays: [{ w: 21, door: { hinge: "L" } }, { w: 14 }, { w: 28, door: { hinge: "R" } }] } }),
   piece("smallest wall unit", CONSOLE, { W: 24, D: 10, H: 20, back: "open", bays: [{ w: 14 }], wall_unit: { d: 5, h: 30, mid: 26, bays: [{ w: 14 }], crown: "none" } }),
   piece("largest wall unit", CONSOLE, { W: 294, D: 40, H: 60, back: "open", bays: [{ w: 284 }], wall_unit: { d: 40, h: 270, mid: 200, bays: bays(10, 26.6) } }),
+  piece("wall unit of five narrow bays", CONSOLE, { W: 55.5, D: 24, H: 36, back: "open", bays: [{ w: 45.5 }], wall_unit: { d: 12, h: 104, mid: 90, bays: [7.1, 7.3, 7.5, 7.7, 7.9].map((w) => ({ w })) } }),
+  piece("case of ten different doors with a wall unit", CONSOLE, { W: 294, D: 30, H: 60, back: "open", dividers: false, bays: bays(10, 0, (i) => ({ w: 24.35 + 0.5 * i, door: { hinge: i % 2 ? "R" : "L" } })), wall_unit: { d: 12, h: 104, mid: 90, bays: [{ w: 284 }] } }),
   piece("smallest bar", BAR, { W: 32, D: 10, H: 24, back: "open", bays: [{ w: 22, appliance: { kind: "fridge", w: 18, h: 16 } }] }),
   piece("largest bar", BAR, { W: 294, D: 60, H: 278, back: "open", dividers: true, side_panels: "mesh", bays: bays(8, 33.75) }),
   piece("bar with every kind of bay", BAR, CLIENT_B_BASE),
@@ -146,6 +150,30 @@ for (const [i, d] of [...supplied, ...made].entries()) {
     });
   });
 }
+
+test("a view that runs off the drawing area is never taken for a clear sheet", () => {
+  const box = { u0: 0, v0: 0, u1: 10, v1: 10 }, sheet = (x: number) => ({ views: [{ lines: { dir: "front" as const, paths: [], box }, place: { x, y: VIEW_AREA.y0, s: 1 } }], dims: [], scale: "1:48" });
+  assert.equal(clearNumbers(sheet(VIEW_AREA.x1 - 9), VIEW_AREA), undefined);
+  assert.deepEqual(clearNumbers(sheet(VIEW_AREA.x1 - 10), VIEW_AREA), sheet(VIEW_AREA.x1 - 10));
+});
+
+test("a piece whose sizes find no clear place at any scale is refused in plain words, never drawn wrong", () => {
+  const w = Array.from({ length: 18 }, (_, i) => 6.1 + 0.1 * i), W = w.reduce((a, b) => a + b, 0) + 17 * 2; // CAD: 18 bays, no two alike
+  const { design, parts, notes } = buildDesign(piece("eighteen bays", CONSOLE, { W: W + 10, D: 24, H: 36, back: "open", bays: [{ w: W }], wall_unit: { d: 12, h: 104, mid: 90, bays: w.map((x) => ({ w: x })) } }));
+  const built = solids(parts);
+  assert.throws(() => viewSheets(design, parts, notes, built, "Shop drawing sets"), { name: "Refusal", message: "The front does not fit a drawing sheet at any standard scale, even 1:48." });
+  for (const b of built) b.shape.delete();
+});
+
+// 12.0000496 prints as 12 and 12.000051 as 12 [12.0001]: they are 0.0000014 apart, and two sizes on paper.
+test("two sizes that print differently each stand on the sheet: the bays of a case, the holes of a plate", () => {
+  const near = [12.0000496, 12.000051], texts = ["12", "12 [12.0001]"];
+  const { design, parts, notes } = buildDesign(piece("near twins", CONSOLE, { W: 49, D: 24, H: 36, back: "open", dividers: false, bays: [...near, 10.9998994].map((w) => ({ w })) }));
+  const built = solids(parts), front = viewSheets(design, parts, notes, built, "Shop drawing sets").sheets[0]!;
+  for (const b of built) b.shape.delete();
+  const plate = plateSheet([{ name: "Plate", w: 20, h: 10, holes: near.map((x, i) => ({ x, y: 3 + 4 * i, d: 1 })) } as unknown as DrawnPlate]);
+  for (const s of [front, plate]) assert.deepEqual(s.dims.map((d) => dimensionSize(d.value)).filter((t) => t.startsWith("12")).sort(), texts);
+});
 
 test("the shop set and the approval set of the console with a wall unit print its sizes", async () => {
   const d = supplied.find((x) => x.params.wall_unit)!, png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaGgAAAMEAYFL09IQAAAAAElFTkSuQmCC", "base64");

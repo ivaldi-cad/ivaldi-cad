@@ -5,7 +5,7 @@
 // line, fractions stacked to the nearest 1/16, a size that is no sixteenth with its exact size after it in brackets, as
 // the cut list has it. A dimension too short for its arrows and text puts the arrows outside, pointing in.
 import type PDFDocument from "pdfkit";
-import { dimensionSize, nearestStep } from "@gerarden-cad/core";
+import { dimensionSize } from "@gerarden-cad/core";
 import { PaperDocument } from "@gerarden-cad/shop";
 import { PAGE_H } from "./sheet.ts";
 
@@ -33,9 +33,6 @@ export function dimText(inches: number): { whole: string; num?: string; den?: st
   return { ...(num ? { whole, num, den: den! } : { whole: size }), ...(exact ? { exact } : {}) };
 }
 
-/** A size to the last place it is printed to: sizes that are the same there are one size on a sheet. */
-export const printed = (inches: number): number => nearestStep(inches, 1e4); // CAD: four decimal places on paper
-
 /** A dimension between two points on the sheet (PDF points, y up). */
 export interface Dim {
   a: Pt;
@@ -51,6 +48,8 @@ export interface Dim {
    * size in brackets is too wide to share its gap, so it always keeps clear, at the right or top when none is given.
    */
   clear?: 1 | -1;
+  /** The number stands past the line's end, where clear says, however long the line is. */
+  past?: true;
   /** Its exact size does not fit in the line: the fraction stands alone, and the notes of the same sheet give the exact size. */
   bare?: true;
 }
@@ -81,12 +80,12 @@ function side(d: Dim) {
 }
 
 /** How far from the middle of its gap a number of this cover stands: 0, or past the arrows when the gap cannot hold it. */
-const stands = (gap: number, covers: number, clear: Dim["clear"]) =>
-  (clear && gap < covers + DIM.padX ? clear * (gap / 2 + 2 * DIM.arrow + DIM.padX + covers / 2) : 0);
+const stands = (gap: number, covers: number, clear: Dim["clear"], past?: true) =>
+  (clear && (past || gap < covers + DIM.padX) ? clear * (gap / 2 + 2 * DIM.arrow + DIM.padX + covers / 2) : 0);
 
 /** The bottom and top of an upright size's number on the sheet. */
 export function numberSpan(d: Dim): [number, number] {
-  const h = tall(d.value), y = (d.a[1] + d.b[1]) / 2 + stands(Math.abs(d.b[1] - d.a[1]), h, side(d));
+  const h = tall(d.value), y = (d.a[1] + d.b[1]) / 2 + stands(Math.abs(d.b[1] - d.a[1]), h, side(d), d.past);
   return [y - h / 2, y + h / 2];
 }
 
@@ -190,15 +189,17 @@ function strokes(doc: Doc, d: Dim): { arrows: [Pt, number, number][]; pieces: Li
   const room = h ? t.w + 2 * DIM.padX : t.h + 2 * DIM.padY;
   const P = (along: number): Pt => (h ? [along, d.at] : [d.at, along]);
   const [ux, uy] = h ? [1, 0] : [0, 1];
-  if (hi - lo >= room + 2 * DIM.arrow) return { arrows: [[P(lo), -ux, -uy], [P(hi), ux, uy]], pieces: [[P(lo + DIM.arrow), P(mid - room / 2)], [P(mid + room / 2), P(hi - DIM.arrow)]] };
+  const tail = 2 * DIM.arrow;
+  if (d.past && hi - lo > tail) return { arrows: [[P(lo), -ux, -uy], [P(hi), ux, uy]], pieces: [[P(lo + DIM.arrow), P(hi - DIM.arrow)], d.clear === -1 ? [P(lo), P(lo - tail)] : [P(hi), P(hi + tail)]] };
+  if (hi - lo >= room + tail) return { arrows: [[P(lo), -ux, -uy], [P(hi), ux, uy]], pieces: [[P(lo + DIM.arrow), P(mid - room / 2)], [P(mid + room / 2), P(hi - DIM.arrow)]] };
   // Too short: arrows outside pointing in, with a tail as long as an arrow.
-  return { arrows: [[P(lo), ux, uy], [P(hi), -ux, -uy]], pieces: [[P(lo - DIM.arrow), P(lo - 2 * DIM.arrow)], [P(hi + DIM.arrow), P(hi + 2 * DIM.arrow)]] };
+  return { arrows: [[P(lo), ux, uy], [P(hi), -ux, -uy]], pieces: [[P(lo - DIM.arrow), P(lo - tail)], [P(hi + DIM.arrow), P(hi + tail)]] };
 }
 
 /** Where a size's number stands: its left end and its middle level. */
 function place(d: Dim, t: { w: number; nw: number; h: number }): [number, number] {
   const h = d.axis === "h", k = h ? 0 : 1;
-  const mid = (d.a[k]! + d.b[k]!) / 2 + stands(Math.abs(d.b[k]! - d.a[k]!), h ? t.w : t.h, side(d));
+  const mid = (d.a[k]! + d.b[k]!) / 2 + stands(Math.abs(d.b[k]! - d.a[k]!), h ? t.w : t.h, side(d), d.past);
   return h ? [mid - t.w / 2, d.at] : [d.at - t.nw / 2, mid];
 }
 
