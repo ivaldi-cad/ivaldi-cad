@@ -267,4 +267,5 @@ test("a 6 x 4 rectangle opened from a DXF on the ground and pushed 1 in stands o
   assert.equal(step(cut.design, "Cut").way, "away");
   one(cut.solids, "Block", 24 * 0.75);
   assert.doesNotMatch((await run(["help", "extrude"])).text, /the other way round/);
+  assert.match((await run(["help", "extrude"])).text, /from a DXF before December 25 2026 keeps its old way/); // old designs keep their shape, see old file 29
 }));
