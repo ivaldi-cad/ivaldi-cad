@@ -1,7 +1,7 @@
 // What a GitHub run has to test, from the files it changes (steps GP3a and GP3, 24 Dec 2026).
 //   node tools/changed.mjs        decides: writes run=all, docs, quick or passed for test.yml and windows-desktop.yml
 //   node tools/changed.mjs light  lists the light test files, which docs and quick run
-//   node tools/changed.mjs ran    a test job that ended well: writes down the test files it ran (IVALDI_SHARD)
+//   node tools/changed.mjs ran    a test job that ended well: hands on the test files node finished in it (IVALDI_FINISHED)
 //   node tools/changed.mjs lost   after a red test job: writes the jobs to do once more, or fails when one was not a lost machine
 //   node tools/changed.mjs gate   the last job of test.yml: fails unless every job that had to run ran and passed
 // Anything it cannot work out runs everything.
@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { UNKNOWN_WEIGHT, machineLost, ranOnce, shardFiles } from "./test-run.mjs";
+import { UNKNOWN_WEIGHT, machineLost, ranOnce } from "./test-run.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -47,6 +47,9 @@ export function lostJobs(jobs, look) {
   const lost = bad.filter((j) => machineLost({ conclusion: j.conclusion, ...look(j) }));
   return { shards: lost.map((j) => Number(j.name.match(/\d+/)[0])), wrong: bad.filter((j) => !lost.includes(j)).map((j) => j.name) };
 }
+
+/** A test file as git names it, from the name node gives it: whole, and with backslashes on Windows. */
+export const repoName = (file, root = ROOT, at = path) => at.relative(root, at.resolve(root, file)).replaceAll(at.sep, "/");
 
 /**
  * Why the one required check is red, or "" when it is green. `needs` is GitHub's own record of the jobs before it. The
@@ -103,18 +106,23 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const every = () => Object.values(testFiles()).flat();
   if (process.argv[2] === "light") console.log(testFiles().light.join("\n"));
   else if (process.argv[2] === "ran") {
-    const [index, count] = process.env.IVALDI_SHARD.split("/").map(Number);
-    const files = shardFiles(every(), index, count, JSON.parse(fs.readFileSync(path.join(ROOT, "tools/test-weights.json"), "utf8")));
-    console.log(`job ${index} of ${count} ran these ${files.length} test files in full:\n${files.join("\n")}`);
+    const index = process.env.IVALDI_SHARD.split("/")[0];
+    const files = fs.readFileSync(process.env.IVALDI_FINISHED, "utf8").split("\n").filter(Boolean).map((f) => repoName(f)).sort();
+    console.log(`test job ${index} ran these ${files.length} test files to the end:\n${files.join("\n")}`);
     say(`ran${index}`, JSON.stringify(files));
   } else if (process.argv[2] === "lost") {
     const { jobs } = JSON.parse(github(`actions/runs/${process.env.GITHUB_RUN_ID}/attempts/${process.env.GITHUB_RUN_ATTEMPT}/jobs?per_page=100`));
-    const { shards, wrong } = lostJobs(jobs, ({ id }) => {
-      let log = "";
-      // A machine that is gone leaves no log: GitHub answers 404. Any other trouble ends this job, and the check, red.
-      try { log = github(`actions/jobs/${id}/logs`); } catch (e) { if (!/HTTP 404/.test(e.stderr)) throw e; }
-      return { log, notes: JSON.parse(github(`check-runs/${id}/annotations`)).map((n) => n.message) };
-    });
+    const seen = new Map();
+    for (const { id, name, conclusion } of jobs) if (conclusion === "failure" && /^test \(/.test(name)) {
+      // Not with gh: it refuses to print a log with colour codes in it. GitHub sends the reader on to another host, and
+      // fetch leaves the token behind there (the Fetch standard; a test holds it).
+      const r = await fetch(`${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}/actions/jobs/${id}/logs`,
+        { headers: { authorization: `Bearer ${process.env.GH_TOKEN}` }, signal: AbortSignal.timeout(60_000) });
+      // A machine that is gone leaves no log: 404. Any other trouble ends this job, and the check, red.
+      if (!r.ok && r.status !== 404) throw new Error(`the log of ${name} could not be read: ${r.status}`);
+      seen.set(id, { log: r.ok ? await r.text() : "", notes: JSON.parse(github(`check-runs/${id}/annotations`)).map((n) => n.message) });
+    }
+    const { shards, wrong } = lostJobs(jobs, ({ id }) => seen.get(id) ?? { log: "", notes: [] });
     const names = shards.map((n) => `test (${n})`).join(", ");
     const words = [names && `GitHub shut down the machine of ${names} before its tests ended. That is not a failed test.`,
       wrong.length ? `Nothing is done again: ${wrong.join(", ")} ended badly on its own.` : names ? `${names} is done once more in this run.` : "No test job ended badly."].filter(Boolean).join(" ");
