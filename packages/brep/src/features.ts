@@ -309,9 +309,13 @@ function dressAround(body: Shape3D, op: "fillet" | "chamfer", size: number, { ch
   const blocks = mitres.flatMap((m) => blocksAt(m, size, past));
   const left = withTools("Cut", body, blocks.map((b) => b.solid), false).solids, volumeOf = (list: readonly Shape3D[]) => list.reduce((sum, s) => sum + measureVolume(s), 0);
   const carried = (from: readonly Shape3D[]) => blocks.flatMap((b) => from.flatMap(b.filled));
-  // The part must be the same all along each block, or what is carried on would not be the part.
-  const taken = carried(left);
-  if (Math.abs(volumeIn(body) - volumeOf(left) - volumeOf(taken)) > 1e-9 * volumeIn(body)) throw new Error("the part changes too near the corner"); // CAD: relative, more than a measured volume is out by
+  // What is carried on must fill the very space that was taken out, block by block. By volume alone a hole could be filled and another copied in.
+  const taken = blocks.flatMap((b) => {
+    const was = withTools("Common", body, [b.solid], false).solids, now = left.flatMap(b.filled), whole = volumeOf(was);
+    const both = volumeOf(was.flatMap((w) => now.flatMap((n) => withTools("Common", w, [n], false).solids)));
+    if (Math.max(Math.abs(volumeOf(now) - whole), Math.abs(both - whole)) > NO_CUT_IN3) throw new Error("the part changes too near the corner");
+    return now;
+  });
   const seams = partings([...left, ...taken]).flatMap((f) => f.edges), on = (e: Edge) => [0, 0.5, 1].map((t) => makeVertex(e.pointAt(t).toTuple())); // CAD: the two ends and the middle
   const picked = (piece: Shape3D) => piece.edges.filter((e) => !seams.some((s) => s.isSame(e)) && chain.some((whole) => on(e).every((v) => measureDistanceBetween(v, whole) < CLEAR)));
   const long = (list: readonly Edge[]) => list.reduce((sum, e) => sum + e.length, 0);

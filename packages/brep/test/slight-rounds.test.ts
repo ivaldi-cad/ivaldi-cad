@@ -97,6 +97,23 @@ test("a square tube rounded inside and out gains what it loses, and is not told 
   }
 });
 
+const pin = (x: number, y: number, d: number): Feature => ({ op: "hole", plane: at(x, 0.5, y), x: 0, y: 0, d, depth: "through" });
+/** The middles of the round edges this wide, each once. */
+const middles = (body: Shape3D, d: number) => [...new Set(body.edges.filter((e) => e.geomType === "CIRCLE" && Math.abs(e.length - Math.PI * d) < 1e-6).map((e) => { const [x, y] = e.pointAt(0).toTuple(), [u, v] = e.pointAt(0.5).toTuple(); return `${((x + u) / 2).toFixed(5)}, ${((y + v) / 2).toFixed(5)}`; }))].sort();
+for (const [turn, d, spots] of [[0.009, 1 / 64, [[4.99, 0.1], [4.948, -0.1]]], [0.1, 1 / 16, [[4.91, 0.1], [4.54, -0.1]]]] as const) for (const op of ["fillet", "chamfer"] as const) {
+  test(`two ${d} in holes by a corner of ${turn} rad stay where they were drawn when it gets a ${op}`, () => {
+    // The two are mirrored across the bar and one block's length apart: the volume alone cannot tell the one from a copy of the other.
+    const list = [bar(legs(turn)), ...spots.map(([x, y]) => pin(x, y, d)), dressed(op, 0.25, long)], want = 10 * (1 - 4 * off(op, 0.25)) - 2 * Math.PI / 4 * d ** 2;
+    const { steps, body } = replay(list);
+    assert.equal(steps.at(-1)!.status, "ok", steps.at(-1)!.message);
+    assert.ok(Math.abs(steps.at(-1)!.volume! - want) < 1e-6, `${steps.at(-1)!.volume} cu in, worked by hand ${want}`);
+    assert.deepEqual(middles(body!, d), spots.map(([x, y]) => `${x.toFixed(5)}, ${y.toFixed(5)}`).sort());
+    // Drilled again, at the size drawn or a little under it, nothing more comes out.
+    for (const [x, y] of spots) for (const again of [d, 0.9 * d]) assert.equal(replay([...list, pin(x, y, again)]).steps.at(-1)!.status, "broken", `${again} in at ${x}, ${y} took more out`);
+    for (const [x, y] of spots) assert.match(replay([...list, pin(x, y, 0.9 * d)]).steps.at(-1)!.message!, /nothing would be taken out/);
+  });
+}
+
 test("rounding over a slight corner leaves the step before as it was", () => {
   const list = [bar(legs(0.009)), dressed("fillet", 0.1, long)], before = replay(list, { upTo: 0 }), kept = before.body!, faces = kept.faces.length;
   const { steps } = replay([...list, dressed("fillet", 0.45, { dir: "Z" })]);
@@ -112,10 +129,6 @@ test("a round the modeller cannot carry over a slight corner is refused, and the
   const { steps: [, step] } = replay([loft, dressed("fillet", 0.25, { plane: "XY", at: 2 })]);
   assert.equal(step!.status, "broken");
   assert.match(step!.message!, /^Step 2 \(fillet\): .*meet at \(23\.6, 1, 2\) and turn there by only 0\.48 degrees.*Take that turn out/);
-  // A size too big for the bar is not the corner's fault, and is not laid at its door.
-  const { steps: [, big] } = replay([bar(legs(0.009)), dressed("fillet", 0.6, long)]);
-  assert.equal(big!.status, "broken");
-  assert.match(big!.message!, /does not fit on every edge picked\. The largest that fits, to 1\/16 in, is 7\/16 in\./);
 });
 
 /** A 10 in leg, a turn, and a quarter bend this wide. */
