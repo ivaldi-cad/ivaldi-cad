@@ -454,6 +454,7 @@ test("a hole or a page that is asked for while a save is on its way still waits 
     await save(p); await saving.waitFor();
     await tool();
     land(); await saving.waitFor({ state: "detached" }); await frames(p);
+    await p.locator('[data-pane="tree"] ul[aria-busy="true"]').waitFor({ state: "detached" }); await built(p); // the saved version is built anew, and until then there is no face to click
   };
   await step(p, "Block").dblclick(); await size(p, "Thick").fill("1"); await keep(p, 2);
   const m = await middle(p);
