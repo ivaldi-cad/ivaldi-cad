@@ -16,7 +16,7 @@ interface SaveRequest {
 }
 
 export type SaveAnswer =
-  | { ok: true; saved: string; version: string; from?: string; intervening?: string; arcs?: string[]; already?: true }
+  | { ok: true; saved: string; version: string; from?: string; intervening?: string; arcs?: string[]; already?: true; backupMissed?: string }
   | { ok: false; refusal: string }
   | null;
 
@@ -84,6 +84,7 @@ export async function submitSave(body: SaveRequest): Promise<SaveAnswer> {
         ...(text(reply.intervening) ? { intervening: reply.intervening } : {}),
         ...(Array.isArray(reply.arcs) ? { arcs: reply.arcs.filter(text) } : {}),
         ...(reply.already === true ? { already: true as const } : {}),
+        ...(reply.backup?.ok === false && text(reply.backup.message) ? { backupMissed: reply.backup.message } : {}),
       };
     }
     // A removal can reach disk before a later journal error, so a server fault is unconfirmed, unless it says that is what happened.

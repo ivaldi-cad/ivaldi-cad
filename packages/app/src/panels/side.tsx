@@ -24,7 +24,7 @@ function saveText(name: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(href), 60_000); // CAD: a minute for the browser to take the file
 }
 
-function SaveUnconfirmed({ attempt }: { attempt: UnconfirmedSave }) {
+export function SaveUnconfirmed({ attempt }: { attempt: UnconfirmedSave }) {
   const [inspection, setInspection] = useState<{ attempt: UnconfirmedSave; result: "loading" | "error" | CatalogueVersion[] }>();
   const panel = useRef<HTMLElement>(null);
   const result = inspection?.attempt === attempt ? inspection.result : undefined;
@@ -73,6 +73,24 @@ function SaveUnconfirmed({ attempt }: { attempt: UnconfirmedSave }) {
   </section>;
 }
 
+/** Damaged work, by the name of its design, on both screens: it stays until the person saves it to a file or lets it go. */
+export function DamagedWork({ c: { changes, rescue } }: { c: Ctx }) {
+  const [, looked] = useState(0);
+  const damaged = damagedKept();
+  const letGo = (d: Damaged) => void dropDamaged(d).catch(() => {}).then(() => looked((n) => n + 1)); // what could not be let go stays on screen
+  return <>
+    {damaged.map((d) => (
+      <p key={d.copy} class="error" role="alert">Unsaved changes from before were damaged and cannot be opened. What is left of them ({damagedOf(d)}) is kept in this browser.{" "}
+        <button onClick={() => { saveText("Ivaldi damaged changes.txt", d.text); letGo(d); }}>Save it to a file</button>{" "}
+        <button onClick={() => letGo(d)}>Discard</button></p>
+    ))}
+    {rescue?.kind === "damaged" && changes === 0 && !damaged.some((d) => d.text === rescue.text) && (
+      <p class="error" role="alert">Unsaved changes from before were damaged and cannot be opened. What is left of them is kept in this browser.{" "}
+        <button onClick={() => saveText("Ivaldi damaged changes.txt", rescue.text)}>Save it to a file</button></p>
+    )}
+  </>;
+}
+
 export function Side({ c }: { c: Ctx }) {
   const { backTo, base, buildError, changes, commit, cutLine, draft, drawButton, drawHeld, drawnChanged, error, faceThen, facing, firstSave, focusLater, form, frameEd, frameMade, hover, info, isNewEd, loadTemplates, mayDrop, memberEd, memberOthers, members, membersChanged, model, openMember, openPlate, part, plateEd, plates, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setDraft, setDrawnDraft, setFacing, setForm, setFrameEd, setMeasuring, setMemberEd, setPlateEd, setSelected, setSizesDraft, setStarting, setTab, shownDesign, sizesChanged, sketches, sketchesChanged, startFor, startScratch, starting, tab, tabs, takeOut, templatesErr, upFrame, upMember, upPlate, workerErr } = c;
   // The named size table unmounts on a tab change, but every tab saves the same design.
@@ -82,9 +100,6 @@ export function Side({ c }: { c: Ctx }) {
   const badName = Object.keys(badSizes)[0];
   useHistoryHold(!!badName);
   const refused = badName ? `Fix or clear ${badName} in Sizes before saving.` : c.refused;
-  const [, looked] = useState(0);
-  const damaged = damagedKept();
-  const letGo = (d: Damaged) => void dropDamaged(d).catch(() => {}).then(() => looked((n) => n + 1)); // what could not be let go stays on screen
   const pickFace = (then: ((f: PickedOn) => void) | null) => {
     faceThen.current = then;
     setFacing(!!then);
@@ -110,15 +125,7 @@ export function Side({ c }: { c: Ctx }) {
               <button onClick={restoreRescue}>Restore</button>{" "}
               <button onClick={discardRescue}>Discard</button></p>
           )}
-          {damaged.map((d) => (
-            <p key={d.copy} class="error" role="alert">Unsaved changes from before were damaged and cannot be opened. What is left of them ({damagedOf(d)}) is kept in this browser.{" "}
-              <button onClick={() => { saveText("Ivaldi damaged changes.txt", d.text); letGo(d); }}>Save it to a file</button>{" "}
-              <button onClick={() => letGo(d)}>Discard</button></p>
-          ))}
-          {rescue?.kind === "damaged" && changes === 0 && !damaged.some((d) => d.text === rescue.text) && (
-            <p class="error" role="alert">Unsaved changes from before were damaged and cannot be opened. What is left of them is kept in this browser.{" "}
-              <button onClick={() => saveText("Ivaldi damaged changes.txt", rescue.text)}>Save it to a file</button></p>
-          )}
+          <DamagedWork c={c} />
           {durableDraft && <p role="status" data-draft-checkpoint={durableDraft}>Draft checkpoint saved in this browser.</p>}
           {draftUnavailable && <p role="status">Durable draft protection is unavailable in this browser.</p>}
           {draftUnavailable && !draftKept && <p class="error" role="alert">This browser cannot keep unsaved work right now. Save is the way to keep it.</p>}

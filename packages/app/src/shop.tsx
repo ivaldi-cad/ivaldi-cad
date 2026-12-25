@@ -5,7 +5,10 @@ import { useState } from "preact/hooks";
 import { solidsNotInText } from "@gerarden-cad/core/solids";
 import { ask } from "./words.ts";
 
-interface Made { ok: boolean; dir?: string; files?: string[]; notes?: string[]; backup?: { ok: boolean; message: string }; refusal?: string; recordingFailedIn?: string }
+export interface Made { ok: boolean; dir?: string; files?: string[]; notes?: string[]; backup?: { ok: boolean; message: string }; refusal?: string; recordingFailedIn?: string }
+
+/** The files are there and their job record is not certain, on both screens. */
+export const NotRecorded = ({ dir }: { dir: string }) => <>Shop files were written to <b>{dir}</b>. The job history entry could not be confirmed. Retrying creates a new run.</>;
 
 export function ShopPanel({ saved, name, solids, onClose }: { saved: string; name: string; solids: string[]; onClose: () => void }) {
   const [by, setBy] = useState(() => { try { return localStorage.getItem("ivaldi.by") ?? ""; } catch { return ""; } });
@@ -34,7 +37,7 @@ export function ShopPanel({ saved, name, solids, onClose }: { saved: string; nam
             <pre>{(made.files ?? []).join("\n")}</pre>
           </div>
         : <p class="refusal" role="alert">{made.recordingFailedIn
-          ? <>Shop files were written to <b>{made.recordingFailedIn}</b>. The job history entry could not be confirmed. Retrying creates a new run.</>
+          ? <NotRecorded dir={made.recordingFailedIn} />
           : <>Not made: {made.refusal}</>}</p>)}
     </section>
   );
