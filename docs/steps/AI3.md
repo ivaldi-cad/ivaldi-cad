@@ -17,3 +17,4 @@
   - [x] Every check as pass, fail or not covered, with the reason and the parts
   - [x] Draft, approve and history of a rule; the connector has no approve
   - [ ] The app's server, the page and the connector build by the shop's rules too (step AI3b)
+  - [ ] A shop's own bend table (step AI3c)
