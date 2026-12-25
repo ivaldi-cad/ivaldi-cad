@@ -208,6 +208,7 @@
  "packages/server/test/shop.test.ts": 42,
  "packages/server/test/sized-save.test.ts": 1,
  "packages/server/test/solve.test.ts": 1,
+ "packages/server/test/stored-names.test.ts": 12,
  "packages/server/test/timeline.test.ts": 1,
  "packages/shop/test/blank-scratch.test.ts": 1,
  "packages/shop/test/drawn-laser.test.ts": 1,

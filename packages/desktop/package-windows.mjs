@@ -21,8 +21,7 @@ try {
   // Export committed sources and public fixtures, excluding the working tree and local data.
   run("git", ["archive", "--format=zip", `--output=${source}`, "HEAD", "--",
     "package.json", "package-lock.json", "THIRD_PARTY.md", "packages", ":(exclude)packages/*/test/*", "fixtures/beds", "fixtures/consoles",
-    "tools/shop-files.ts", "tools/rename-settled.ts",
-    "tools/fonts/Barlow-Regular.ttf", "tools/fonts/Barlow-SemiBold.ttf", "tools/fonts/Barlow-OFL.txt"]);
+    "tools/shop-files.ts", "tools/rename-settled.ts", "tools/fonts"]);
   run("tar.exe", ["-xf", source, "-C", stage]);
   const { packages } = JSON.parse(fs.readFileSync(path.join(stage, "package-lock.json"), "utf8"));
   const modules = Object.entries(packages).filter(([name, entry]) => name.includes("node_modules/") && !entry.link);
