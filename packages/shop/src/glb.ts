@@ -1,20 +1,44 @@
 // GLB (binary glTF 2.0) of a design, for the web (HANDOFF 4.5f). The meshes are
 // the same ones the 3D view draws, straight from the part model; one node per
-// part named "assembly / name", one material per house look. glTF is metres
+// part named "assembly / name" (alike parts numbered as the cut list counts them, "Slat 74-3/4 (2 of 13)"), one material per house look. glTF is metres
 // with Y up and +Z toward the viewer, so inches become metres and the model's
 // Z-up frame turns: (x, y, z) -> (x, z, -y), the front (y = 0) facing +Z.
 // No normals are written: glTF viewers then shade flat, which is right for
 // flat-faced steel and wood.
 import { isSolid, look, LOOKS, mesh, type Look } from "@gerarden-cad/geom";
-import { requireFoldedGeometry, type Part } from "@gerarden-cad/core";
+import { cutList, requireFoldedGeometry, type Part } from "@gerarden-cad/core";
 
 export const INCH = 0.0254;
 
 const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
+/**
+ * Each part's name in the file: "assembly / name", and where several are alike, one line of the cut list, which one it is,
+ * in the design's order. Parts of one name that are not alike, each a line of its own there, are told apart as "kind 1", "kind 2".
+ */
+function nodeNames(parts: Part[], all: Part[]): string[] {
+  const names = parts.map((p) => `${p.assembly} / ${p.name}`), taken = new Set(names);
+  const line = new Map(Object.values(cutList(all)).flatMap((ls) => (Array.isArray(ls) ? (ls as { ids?: string[] }[]).flatMap((l) => (l.ids ?? []).map((id) => [id, l] as const)) : [])));
+  const kinds = new Map<string, Map<unknown, string[]>>();
+  parts.forEach((p, i) => {
+    const of = kinds.get(names[i]!) ?? new Map<unknown, string[]>(), l = line.get(p.id);
+    kinds.set(names[i]!, of.set(l, [...(of.get(l) ?? []), p.id]));
+  });
+  return names.map((n, i) => {
+    const p = parts[i]!, of = kinds.get(n)!, l = line.get(p.id), ids = of.get(l)!;
+    const said = [of.size > 1 ? `kind ${[...of.keys()].indexOf(l) + 1}` : "", ids.length > 1 ? `${ids.indexOf(p.id) + 1} of ${ids.length}` : ""].filter(Boolean).join(", ");
+    if (!said) return n;
+    let own = `${n} (${said})`;
+    while (taken.has(own)) own += "*"; // a part typed with that very name keeps it
+    taken.add(own);
+    return own;
+  });
+}
+
 export function glb(parts: Part[], name: string): Uint8Array {
   requireFoldedGeometry(parts);
   const solids = parts.filter(isSolid);
+  const names = nodeNames(solids, parts);
   const looks = [...new Set(solids.map(look))] as Look[];
   const chunks: Uint8Array[] = [];
   let byteLength = 0;
@@ -26,7 +50,7 @@ export function glb(parts: Part[], name: string): Uint8Array {
     chunks.push(bytes); byteLength += bytes.length;
     return bufferViews.length - 1;
   };
-  for (const p of solids) {
+  for (const [i, p] of solids.entries()) {
     const m = mesh(p);
     // Each mesh is stored from its own corner and placed by the node, so float32
     // keeps a 16 ga wall exact to a micron anywhere in a 7 ft bed.
@@ -48,7 +72,7 @@ export function glb(parts: Part[], name: string): Uint8Array {
     accessors.push({ bufferView: pv, componentType: 5126, count: pos.length / 3, type: "VEC3", min, max });
     accessors.push({ bufferView: iv, componentType: 5125, count: idx.length, type: "SCALAR" });
     meshes.push({ name: p.name, primitives: [{ attributes: { POSITION: accessors.length - 2 }, indices: accessors.length - 1, material: looks.indexOf(look(p)), mode: 4 }] });
-    nodes.push({ name: `${p.assembly} / ${p.name}`, mesh: meshes.length - 1, translation: at, extras: { id: p.id, role: p.role, stock: p.stock } });
+    nodes.push({ name: names[i]!, mesh: meshes.length - 1, translation: at, extras: { id: p.id, role: p.role, stock: p.stock } });
   }
   const materials = looks.map((l) => {
     const { color, metalness, roughness } = LOOKS[l];

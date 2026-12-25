@@ -1,4 +1,4 @@
-import { safeName } from "@gerarden-cad/core/design";
+import { storedName } from "@gerarden-cad/core/design";
 import { canonicalDesign } from "./rescue.ts";
 
 /** The customer, job and item selected for this Save. */
@@ -44,8 +44,8 @@ async function confirmsRemoval(request: SaveRequest, raw: string, keys: string[]
       version === from.version || design?.version !== version ||
       design.customer !== target.customer || design.job !== target.job || design.item !== target.item ||
       !design.params || typeof design.params !== "object" || Array.isArray(design.params) || !Array.isArray(changes)) return false;
-  const file = `designs/${safeName(target.customer)}/${safeName(target.job)}/${safeName(`${target.item} ${version}`)}.json`;
-  if (saved !== file) return false;
+  // The page does not know whether the server's disk is a Windows one, which holds longer names: either path is this design's.
+  if (![false, true].some((windows) => saved === `designs/${storedName(target.customer, "", windows)}/${storedName(target.job, "", windows)}/${storedName(`${target.item} ${version}`, ".json", windows)}`)) return false;
   const expected = { ...from.params, ...request.params };
   for (const key of keys) {
     delete expected[key];

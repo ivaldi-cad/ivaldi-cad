@@ -92,10 +92,10 @@ export function intentOf(d: Pick<Design, "template" | "params">): Intent {
   const expects: string[] = [];
   if (templateKind(d.template) === "case") {
     const p = d.params as { back?: unknown; bays?: unknown };
-    // A closed back is a 16 ga backer (R57); a floor goes under every bay that does not hold drawers (R42).
+    // A closed back is a 16 ga backer (R57). Drawers and appliances standing on the room floor have no floor panel (R42).
     if (p.back === "closed") expects.push("back.backer");
-    const bays = Array.isArray(p.bays) ? (p.bays as { drawers?: unknown }[]) : [];
-    if (bays.some((b) => b?.drawers === undefined)) expects.push("floor");
+    const bays = Array.isArray(p.bays) ? (p.bays as { drawers?: unknown; appliance?: { on_floor?: unknown } }[]) : [];
+    if (bays.some((b) => b?.drawers === undefined && b?.appliance?.on_floor !== true)) expects.push("floor");
   }
   const choices: string[] = [];
   if (templateKind(d.template) === "case") {

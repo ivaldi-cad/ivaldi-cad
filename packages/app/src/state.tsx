@@ -58,6 +58,10 @@ function follow(from: Model, to: Model): (id: string) => string | null {
 }
 export type Tab = "params" | "sketch" | "members" | "part" | "parts" | "cut" | "checks";
 
+const HISTORY_LIMIT = 100; // CAD: changes kept for the open version
+const VERSION_LIMIT = 5; // CAD: most recently opened versions, including the one on screen
+type Direction = "undo" | "redo";
+
 export function useApp() {
   const [{ designs, listed, pick, error }, setList] = useState({ designs: [] as Entry[], listed: false, pick: 0, error: "" });
   const setPick = (pick: number) => setList((s) => ({ ...s, pick }));
@@ -116,7 +120,15 @@ export function useApp() {
     setTemplatesErr(false);
     fetch("/api/templates").then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(setTemplates).catch(() => setTemplatesErr(true));
   };
+  const [saving, setSaving] = useState(false);
   const active = designs[pick];
+  const base = active?.design as (Partial<SaveFor> & { version?: string; template?: string; params?: Record<string, unknown>; drawn?: Drawn[]; sizes?: NamedSize[] }) | undefined;
+  const savedDrawn = useMemo(() => base?.drawn ?? [], [base]);
+  const saveSourceKey = useMemo(() => {
+    if (!active || active.fresh || active.name.endsWith("(opened)")) return active;
+    const kind = active.saved === undefined ? "starter" : "saved";
+    return `${kind}:${JSON.stringify(active.saved ?? active.name)}:${canonicalDesign(active.design)}`;
+  }, [active]);
   const empty = useMemo(() => ({ entry: active, scope: Symbol(), draft: {} as Draft, drawn: null as Drawn[] | null, sizes: null as NamedSize[] | null, restored: undefined as Checkpoint | undefined, imported: false }), [active]);
   const [edited, setEdited] = useState(empty);
   // A render after selection already sees the new design's empty draft, even before effects run.
@@ -124,28 +136,92 @@ export function useApp() {
   const { draft, drawn: drawnDraft, sizes: sizesDraft } = edits;
   const latestEdits = useRef(edits);
   latestEdits.current = edits;
-  const updateEdits = (update: (work: typeof edits) => typeof edits) => {
-    const current = latestEdits.current;
-    if (current.scope !== empty.scope) return;
-    const next = update(current);
+  // Snapshots share immutable design steps, never meshes, checks or viewer state. A new version owns a new pair
+  // of stacks. A single gesture can write several fields (rename), or write again when the solver answers.
+  type Work = typeof edits;
+  type Stop = { work: Work; marker: number | null; label: string; group: object };
+  const sameWork = (a: Work, b: Work) =>
+    (a.drawn === b.drawn || JSON.stringify(a.drawn ?? savedDrawn) === JSON.stringify(b.drawn ?? savedDrawn))
+    && (a.sizes === b.sizes || JSON.stringify(a.sizes ?? base?.sizes ?? []) === JSON.stringify(b.sizes ?? base?.sizes ?? []))
+    // An explicit clear and an absent setting differ even though JSON alone drops undefined.
+    && (a.draft === b.draft || encodeWork({ draft: a.draft, drawn: null }) === encodeWork({ draft: b.draft, drawn: null }));
+  // The catalogue can return new objects for the same file. Use its version and exact base, as for save.
+  // Files opened locally belong to their own entry. Going back never silently reapplies unsaved work.
+  type History = { work: Work; undo: Stop[]; redo: Stop[] };
+  const recent = useRef(new Map<string | Entry, History>());
+  const history = useMemo(() => {
+    const previous = saveSourceKey && !saving ? recent.current.get(saveSourceKey) : undefined;
+    const match = previous && sameWork(previous.work, empty);
+    return { work: edits, undo: match ? previous.undo : [], redo: match ? previous.redo : [],
+      generation: 0, displaced: [] as Stop[], pending: match ? undefined : previous };
+  }, [empty]);
+  useLayoutEffect(() => {
+    if (!saveSourceKey) return;
+    const cache = recent.current;
+    cache.delete(saveSourceKey);
+    if (cache.size >= VERSION_LIMIT) cache.delete(cache.keys().next().value!);
+    return () => {
+      const { work, undo, redo } = history;
+      cache.set(saveSourceKey, { work, undo, redo });
+    };
+  }, [history]);
+  const generationAtRender = history.generation, action = {};
+  const publish = (next: Work) => {
+    history.work = next;
+    history.pending = undefined;
     latestEdits.current = next;
     setEdited(next);
   };
-  const setDraft = (next: Draft) => updateEdits((w) => ({ ...w, draft: next, imported: false }));
-  const setDrawnDraft = (next: Drawn[] | null | ((cur: Drawn[] | null) => Drawn[] | null)) =>
-    updateEdits((w) => ({ ...w, imported: false, drawn: typeof next === "function" ? next(w.drawn) : next }));
-  const setSizesDraft = (next: NamedSize[] | null) => updateEdits((w) => ({ ...w, sizes: next, imported: false }));
+  const resetEdits = (next: Work) => {
+    history.undo.length = history.redo.length = history.displaced.length = 0;
+    history.generation++;
+    publish(next);
+  };
+  const updateEdits = (update: (work: Work) => Work, label: string, group = action) => {
+    const current = latestEdits.current;
+    if (current.scope !== empty.scope || generationAtRender !== history.generation) return;
+    const next = update(current);
+    if (sameWork(current, next)) {
+      // The save may already have cleared the submitted checkpoint. A retyped size still needs a new one.
+      if (saving && next.sizes !== current.sizes) publish(next);
+      return;
+    }
+    const last = history.undo.at(-1);
+    if (last?.group !== group) {
+      history.undo.push({ work: current, marker, label, group });
+      if (history.undo.length > HISTORY_LIMIT) history.undo.shift();
+      history.displaced = history.redo;
+      history.redo = [];
+    } else if (sameWork(last.work, next)) {
+      // A cancelled hole or a refused sketch leaves both directions as they were.
+      history.undo.pop();
+      history.redo = history.displaced;
+      history.displaced = [];
+      restore(last);
+      return;
+    } else if (next.sizes !== current.sizes || (preview && group === solidAction.current)) last.label = label;
+    publish(next);
+  };
+  const setDraft = (next: Draft) => {
+    const name = [...Object.keys(next), ...Object.keys(draft)].find((k) => Object.hasOwn(next, k) !== Object.hasOwn(draft, k) || next[k] !== draft[k]);
+    updateEdits((w) => ({ ...w, draft: next, imported: false }), "changing " + (settings.find((p) => p.name === name)?.label ?? name ?? "settings"));
+  };
+  const setDrawnDraft = (next: Drawn[] | null | ((cur: Drawn[] | null) => Drawn[] | null), label?: string, group = action) => {
+    const before = latestEdits.current.drawn, after = typeof next === "function" ? next(before) : next;
+    const a = before ?? savedDrawn, b = after ?? savedDrawn, i = a.findIndex((d, i) => d !== b[i]);
+    const what = b.length < a.length ? "deleting " + a[i]?.name : b.length > a.length ? "adding " + b[i < 0 ? a.length : i]?.name : "editing " + b[i]?.name;
+    updateEdits((w) => ({ ...w, imported: false, drawn: after }), label ?? what, group);
+  };
+  const setSizesDraft = (next: NamedSize[] | null) => {
+    const a = sizesDraft ?? base?.sizes ?? [], b = next ?? [], i = a.findIndex((s, i) => s.name !== b[i]?.name);
+    const label = a.length === b.length && i >= 0 ? `renaming ${a[i]!.name} to ${b[i]!.name}` : "changing named sizes";
+    updateEdits((w) => ({ ...w, sizes: next, imported: false }), label);
+  };
   // The plate, member and frame being drawn, with what was typed for each (QA BUG-04): kept here, so a tab change, a pick
   // in the 3D view, a menu jump or a timeline step never drops one; anything that would is asked first.
   const [plateEd, setPlateEd] = useState<PlateEd | null>(null);
   const [memberEd, setMemberEd] = useState<Ed<DrawnMember> | null>(null);
   const [frameEd, setFrameEd] = useState<Ed<RectFrame> | null>(null);
-  const [saving, setSaving] = useState(false);
-  const saveSourceKey = useMemo(() => {
-    if (!active || active.fresh || active.name.endsWith("(opened)")) return active;
-    const kind = active.saved === undefined ? "starter" : "saved";
-    return `${kind}:${JSON.stringify(active.saved ?? active.name)}:${canonicalDesign(active.design)}`;
-  }, [active]);
   const [unconfirmedSaves, setUnconfirmedSaves] = useState(() => new Map<string | Entry, UnconfirmedSave>());
   const unconfirmedSave = saveSourceKey === undefined ? undefined : unconfirmedSaves.get(saveSourceKey);
   const [openErr, setOpenedFile] = useState("");
@@ -214,7 +290,6 @@ export function useApp() {
   }, [active]);
 
   // The design as changed: built at once; a change the template refuses keeps the last good piece on screen.
-  const base = active?.design as (Partial<SaveFor> & { version?: string; template?: string; params?: Record<string, unknown>; drawn?: Drawn[]; sizes?: NamedSize[] }) | undefined;
   // Only optional settings actually present in this base can represent a recovered clear.
   const info = templates.find((t) => t.id === base?.template);
   const clearable = useMemo(() => {
@@ -320,12 +395,17 @@ export function useApp() {
     restoredEdits.current = restored;
     if (restored.restored) setReceipt({ checkpoint: restored.restored, strict });
     setCleanupError((error) => error?.entry === active ? undefined : error);
-    updateEdits(() => restored);
+    const previous = history.pending;
+    resetEdits(restored);
+    if (previous && !restored.imported && sameWork(previous.work, restored)) {
+      history.undo = previous.undo;
+      history.redo = previous.redo;
+    }
   }
   function discardRescue() {
     if (rescue?.kind !== "verified" || latestEdits.current !== edits) return;
     // A new empty identity invalidates the offer and any late read for it.
-    updateEdits(() => ({ ...empty }));
+    resetEdits({ ...empty });
     clearRescue(rescue.checkpoint, "The browser could not confirm that the draft was discarded.");
   }
   // The template's settings, each with the words on its box: a refusal names a setting as its box does (UX-04, final review).
@@ -339,7 +419,6 @@ export function useApp() {
   const [form, setForm] = useState<SaveForm>(() => ({ by: store("ivaldi.by") ?? "", why: "", whom: { customer: "", job: "", item: "" } }));
   useEffect(() => { setForm((f) => ({ ...f, whom: { ...f.whom, item: saveFor?.item ?? "" } })); }, [saveFor?.item]);
   // The sketch draws plates and the Members panel members, each counted as a change of its own, as before.
-  const savedDrawn = useMemo(() => base?.drawn ?? [], [base]);
   const drawn = drawnDraft ?? savedDrawn;
   const plates = useMemo(() => platesOf(drawn), [drawn]);
   const members = useMemo(() => membersOf(drawn), [drawn]);
@@ -371,11 +450,11 @@ export function useApp() {
   // The timeline's end marker (D6): the piece as it was after this many drawn steps. Screen only: it is never saved, and an
   // edit to the drawn steps or another design puts it back at the end.
   // The marker belongs to the draft and design it was set on, so an edit puts it back at once; an effect that reset it ran up to a second late on a busy PC and wiped a marker picked just after an edit.
-  const [markerAt, setMarkerAt] = useState<{ m: number; draft: unknown; pick: number } | null>(null);
-  const marker = markerAt && markerAt.draft === drawnDraft && markerAt.pick === pick ? markerAt.m : null;
+  const [markerAt, setMarkerAt] = useState<{ m: number; draft: unknown; scope: symbol } | null>(null);
+  const marker = markerAt && markerAt.draft === drawnDraft && markerAt.scope === empty.scope ? markerAt.m : null;
   const setMarker = (m: number | null) => {
     if (preview?.kind === "combine") setPreview(null);
-    setMarkerAt(m === null ? null : { m, draft: drawnDraft, pick });
+    setMarkerAt(m === null ? null : { m, draft: drawnDraft, scope: empty.scope });
   };
   const rolled = marker !== null && marker < drawn.length ? marker : undefined;
   const [preview, setPreview] = useState<ReplayStep | null>(null);
@@ -385,7 +464,9 @@ export function useApp() {
   // A new solid step goes in before this step: the first one after the marker when its dialog opened (by name, so an edit
   // under the open dialog does not shift it); undefined is at the end.
   const solidBefore = useRef<string | undefined>(undefined);
+  const solidAction = useRef(action);
   const openSolid = (step: ReplayStep) => {
+    solidAction.current = action;
     solidBefore.current = rolled === undefined ? undefined : drawn[rolled]!.name;
     boxView.current = isBoxStep(step) ? drawn : null;
     setSolidDialogKey((key) => key + 1);
@@ -393,6 +474,8 @@ export function useApp() {
   };
   const source = useMemo(() => ({}), [shownDesign, pick]);
   const revision = useMemo(() => ({}), [source, rolled]);
+  const liveRevision = useRef(revision);
+  liveRevision.current = revision;
   const modelled = useSolids(shownDesign, rolled, preview, source, drawn, solidBefore.current);
   const acceptSolid = (next: Drawn[]) => {
     // A no-op edit can keep the worker model and the viewport interaction state.
@@ -400,7 +483,7 @@ export function useApp() {
     modelled.acceptPreview(unchanged ? drawn : next);
     if (!unchanged) {
       if (preview && isBoxStep(preview)) boxView.current = next;
-      setDrawnDraft(next);
+      setDrawnDraft(next, preview ? (drawn.some((d) => d.name === preview.name) ? "editing " : "adding ") + preview.name : undefined, preview ? solidAction.current : action);
     }
   };
   const [workerErr, setWorkerErr] = useState("");
@@ -422,7 +505,7 @@ export function useApp() {
     if (!w) return;
     setBuilding(true);
     const answer = (e: MessageEvent<{ seq: number; ok: boolean; model?: Model; err?: string }>) => {
-      if (e.data.seq !== n) return;
+      if (e.data.seq !== n || liveRevision.current !== revision) return;
       setBuilding(false);
       // A drawn part's id is its place in the list, which a part taken out (or a template's part count) changes: a part
       // hidden, selected or with its menu open stays so by its name, which is its own (QA review R4).
@@ -537,14 +620,14 @@ export function useApp() {
     next.splice(from, at >= 0 ? 1 : 0, ...items);
     setDrawnDraft(next);
     say(news ?? (items.length === 1 ? `${items[0]!.name} ${at >= 0 ? "updated" : "is now a part"}` : `${items.length} parts made`));
-    if (at >= 0 && items.length === 1) updated.current.set(items[0]!, orig!);
+    if (at >= 0 && items.length === 1) updated.current.set(items[0]!, updated.current.get(orig!) ?? orig!);
     inSight.current = items.map((_, k) => `drawn.${from + k + 1}`);
   }
   const reverseFlange = (flange: DrawnFlange) => {
     const steps: DrawnStep[] = drawn;
     if (drawHeld || saving || !steps.includes(flange)) return;
     const way = flange.way === "up" ? "down" : "up";
-    setDrawnDraft(steps.map((step) => step === flange ? { ...flange, way } : step) as Drawn[]);
+    setDrawnDraft(steps.map((step) => step === flange ? { ...flange, way } : step) as Drawn[], `reversing ${flange.name}`);
     say(`${flange.name} bends ${way}`);
   };
   /** Move a step one place earlier or later, or turn it off or on (D6); a move core refuses is said in its words. */
@@ -555,15 +638,15 @@ export function useApp() {
       // An open editor holds the step as it was: made a part afterwards it would undo this, or become a second copy.
       if ([plateEd, memberEd].some((e) => e?.orig === step)) { say(`Finish or cancel the edit of ${step.name} first`); return; }
       const next = { ...step, off: step.off ? undefined : true } as Drawn;
-      updated.current.set(next, step);
-      setDrawnDraft(drawn.with(i, next));
+      updated.current.set(next, updated.current.get(step) ?? step);
+      setDrawnDraft(drawn.with(i, next), `turning ${step.name} ${step.off ? "on" : "off"}`);
       say(`${step.name} turned ${step.off ? "on" : "off"}`);
       return;
     }
     const to = act === "earlier" ? i - 1 : i + 1;
     if (to < 0 || to >= drawn.length) { say(`${step.name} is already ${act === "earlier" ? "first" : "last"}`); return; }
     try { canMove(drawn, i, act === "earlier" ? to : to + 1); } catch (e) { say((e as Error).message); return; }
-    setDrawnDraft(drawn.toSpliced(i, 1).toSpliced(to, 0, step));
+    setDrawnDraft(drawn.toSpliced(i, 1).toSpliced(to, 0, step), `moving ${step.name} ${act}`);
     say(`${step.name} moved ${act}`);
   };
   const takeOut = (d: Drawn) => { say(`${d.name} taken out`); setDrawnDraft(drawn.filter((x) => x !== d)); focusLater(drawButton(d.kind === "member" ? "member" : "plate")); };
@@ -581,8 +664,33 @@ export function useApp() {
       return o === e.orig ? e : { ...e, orig: o ?? null };
     };
     setPlateEd((e) => back(e)); setMemberEd((e) => back(e));
-    updateEdits(() => ({ ...empty }));
+    updateEdits(() => ({ ...empty }), "Undo changes", {});
+    history.generation++;
     if (checkpoint) clearRescue(checkpoint, "The browser could not confirm that the draft was discarded.", false, edits.restored);
+  };
+  // Use a fresh edit identity even when revisiting a restored checkpoint. Draft storage then writes this
+  // generation in order, or clears just the checkpoint being left when we reached the saved version.
+  function restore(stop: Stop) {
+    const work = sameWork(stop.work, empty) ? { ...empty } : { ...stop.work, scope: empty.scope, entry: active, imported: false };
+    publish(work);
+    setMarkerAt(stop.marker === null ? null : { m: stop.marker, draft: work.drawn, scope: empty.scope });
+    if (!hasWork(work) && checkpoint) clearRescue(checkpoint, "The browser could not confirm draft cleanup.", false, edits.restored);
+    inSight.current = null;
+    setSelected(null); setMenu(null); setSteps(null); setChanged(null);
+  }
+  const [openTools, setOpenTools] = useState(0);
+  const historyHeld = (way: Direction) => saving ? "Wait until saving finishes."
+    : preview || plateEd || memberEd || frameEd || facing || measuring || starting || openTools ? "Finish or cancel the open tool first."
+    : !history[way].length ? `Nothing to ${way}.` : undefined;
+  const travel = (way: Direction) => {
+    const held = historyHeld(way);
+    if (held) return held;
+    const stop = history[way].pop()!;
+    history[way === "undo" ? "redo" : "undo"].push({ ...stop, work: latestEdits.current, marker });
+    history.displaced = [];
+    history.generation++;
+    restore(stop);
+    return `${way === "undo" ? "Undid" : "Redid"} ${stop.label}.`;
   };
   // The parts being drawn, shown in the view as ghosts (QA UX-01), made by the worker; the newest ask is the one kept.
   const ghostList = useMemo(() => [...(plateEd ? [plateEd.item] : []), ...(memberEd ? [memberEd.item] : []), ...frameMade.ms], [plateEd?.item, memberEd?.item, frameMade]);
@@ -656,7 +764,7 @@ export function useApp() {
         sizes: work.sizes ?? base?.sizes ?? [],
       })));
       const newerWork = !sameSubmission() && latestChanges.current > 0 && workContent(latestEdits.current) !== workContent(submitted);
-      if (sameSubmission()) updateEdits(() => ({ ...empty }));
+      if (sameSubmission()) resetEdits({ ...empty });
       setSaving(false);
       setList((s) => ({ ...s, error: `Saved as ${a.version}. The list of designs did not refresh.`
         + (newerWork ? " Newer unsaved changes are still on the source design." : "") }));
@@ -845,11 +953,20 @@ export function useApp() {
   const xTo = playing ? playing.to : apart >= 0.5 ? 0 : 1;
   const xLabel = playing ? "Stop" : xTo ? "Explode" : "Assemble";
 
+  // The new screen handles these first on document. The old one uses the same history from window.
+  const waitingTool = useRef("");
+  const latestTravel = useRef(travel);
+  latestTravel.current = travel;
   // Keys for every tool; never while typing in a box. Escape types nothing, so it stops picking a face or measuring from a
   // box too (D1 review R8: the hint says Escape stops).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !t?.isContentEditable && !t?.matches("input,select,textarea") && /^[zy]$/i.test(e.key)) {
+        e.preventDefault();
+        say(waitingTool.current || latestTravel.current(e.shiftKey || e.key.toLowerCase() === "y" ? "redo" : "undo"));
+        return;
+      }
       if (e.key === "Escape" && !(e.ctrlKey || e.metaKey || e.altKey)) { setMeasuring(false); setFacing(false); }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setFinding(true); return; }
       if (e.ctrlKey || e.metaKey || e.altKey || (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))) return;
@@ -918,7 +1035,7 @@ export function useApp() {
     try {
       const next = withMaterial(drawn as DrawnStep[], there, name, material);
       checkMaterials(next);
-      setDrawnDraft(next as unknown as Drawn[]);
+      setDrawnDraft(next as unknown as Drawn[], `changing the material of ${name}`);
     } catch (e) { say((e as Error).message); return false; }
     say(`${name} is now ${material}`);
     return true;
@@ -965,7 +1082,7 @@ export function useApp() {
     { label: "Show everything", run: () => { setOnly(""); setHidden(new Set()); } },
   ] : [];
 
-  return { checks, notChecked, acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changeStep, changed, changes, commit, cut, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, hiddenCount, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plan, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMaterial, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopSolids, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, solidPicked, solidRows, modelled, openSolid, preview, setPreview, solidBefore: solidBefore.current, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, unchecked, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
+  return { travel, historyHeld, setOpenTools, waitingTool, solidAction, checks, notChecked, acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changeStep, changed, changes, commit, cut, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, hiddenCount, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plan, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMaterial, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopSolids, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, solidPicked, solidRows, modelled, openSolid, preview, setPreview, solidBefore: solidBefore.current, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, unchecked, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
 }
 
 export type Ctx = ReturnType<typeof useApp>;

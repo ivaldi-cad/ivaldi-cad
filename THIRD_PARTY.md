@@ -207,5 +207,5 @@ The house fonts the printed sheets use (the render check sheet, the roadmap), ke
 
 | Font | Version | Licence | Where | Why |
 |---|---|---|---|---|
-| Barlow (Regular, SemiBold, Bold) | 1.408 | SIL OFL 1.1 (`tools/fonts/Barlow-OFL.txt`) | `tools/compare-renders.mjs`, `tools/roadmap-page.html`, `docs/history/roadmap-picture-2026-12-24.html`; Regular and SemiBold in the app, `packages/app/src/next/next.css`, with the licence text beside them in the build | body text of the printed sheets, and the new screen |
+| Barlow (Regular, SemiBold, Bold) | 1.408 | SIL OFL 1.1 (`tools/fonts/Barlow-OFL.txt`) | `tools/compare-renders.mjs`, `tools/roadmap-page.html`, `docs/history/roadmap-picture-2026-12-24.html`, `packages/shop/src/paper.ts`; Regular and SemiBold in the app, `packages/app/src/next/next.css`, with the licence text beside them in the build | body text of the printed sheets, names with Central European accents in the drawing and saw list PDFs, and the new screen |
 | Saira Extra Condensed (Bold, ExtraBold) | 0.072 | SIL OFL 1.1 (`tools/fonts/SairaExtraCondensed-OFL.txt`), reserved font name "Saira" | `tools/compare-renders.mjs`, `tools/roadmap-page.html`, `docs/history/roadmap-picture-2026-12-24.html` | headings of the printed sheets |

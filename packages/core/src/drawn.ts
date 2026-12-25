@@ -11,7 +11,7 @@ import { EPS, FARTHEST, either, isObject, knownKeys, listed, nearOrigin, num, pl
 import { FINISH_WORDS, placement, type EndCut, type Finish, type Grain, type LinearPart, type PanelPart, type Placement, type SheetPart, type Vec3 } from "./part.ts";
 import { checkOutline, pointInPolygon, segPoints, type Outline, type P2, type Seg } from "./outlines.ts";
 import { sectionRects, STOCK, type Stock } from "./stock.ts";
-import { decimal, fraction } from "./units.ts";
+import { decimal, fraction, fractionWithDecimal } from "./units.ts";
 import { checkSketch, SKETCH_KEYS, type DrawnSketch } from "./sketch.ts";
 import { BOUGHT_KEYS, checkBought, type DrawnBought } from "./bought.ts";
 import { profileOf } from "./profile.ts";
@@ -584,7 +584,7 @@ export function drawnName(d: Pick<DrawnPlate, "name" | "w" | "h">): string {
     return Number(w) + a! / b!;
   });
   const has = (x: number) => nums.some((m) => Math.abs(m - x) < 1 / 32);
-  return has(d.w) && has(d.h) ? d.name : `${d.name} ${fraction(d.w)} x ${fraction(d.h)}`;
+  return has(d.w) && has(d.h) ? d.name : `${d.name} ${fractionWithDecimal(d.w)} x ${fractionWithDecimal(d.h)}`;
 }
 
 /**
@@ -1120,7 +1120,7 @@ function memberPart(m: DrawnMember, id: string, role: string): LinearPart {
   const [cy, cz] = lineInProfile(m.stock);
   const o: Vec3 = [0, 1, 2].map((k) => m.from[k]! - f.y[k]! * cy - f.z[k]! * cz) as unknown as Vec3;
   return {
-    id, shape: "linear", role, assembly: m.assembly ?? "Drawn", name: `${m.name} ${fraction(f.length)}${(m.ends ?? []).some((e) => e !== "square") ? " LP" : ""}`, stock: m.stock, process: "saw", where: m.name,
+    id, shape: "linear", role, assembly: m.assembly ?? "Drawn", name: `${m.name} ${fractionWithDecimal(f.length)}${(m.ends ?? []).some((e) => e !== "square") ? " LP" : ""}`, stock: m.stock, process: "saw", where: m.name,
     finish: m.finish ?? "raw", ...(m.color ? { color: m.color } : {}), orderedBy: "Kyle or Tone",
     length: f.length, place: placement(o, f.x, f.y), ends: m.ends ? [END_CUT[m.ends[0]], END_CUT[m.ends[1]]] : [{ angle: 90 }, { angle: 90 }], features: [],
   };

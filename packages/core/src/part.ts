@@ -114,7 +114,9 @@ export interface PanelPart extends Base { shape: "panel"; w: number; h: number; 
 /**
  * A body of a bought item shown for fit (a hinge's door half, frame half and bushing; a catch magnet),
  * as its world box. Items are not sawn, cut or weighed from these; they place the item for the
- * drawings and the golden comparison. `what` names the body within the item.
+ * drawings and the golden comparison. `what` names the body within the item. "bolt", "bolt head", "nut", "pin" and "magnet"
+ * are round bodies along an axis, which the checks of a solid read as round bars: the box is as wide both ways across the axis
+ * as the corners or the washer, whichever is wider.
  */
 export interface ItemBody { name: string; what: string; box: Box }
 export interface ItemPart extends Base { shape: "item"; qty: number; bodies?: ItemBody[] }

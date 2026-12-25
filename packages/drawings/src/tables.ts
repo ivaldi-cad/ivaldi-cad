@@ -4,7 +4,7 @@
 //   sheet 3: the table from the end, beside the base seen from above with the top off; the top's width,
 //            the pedestal's width and height, the subframe's length and width, and where the stringers sit.
 // The threaded hex feet are bought: they are in the parts list, not drawn; the floor is Z = 0.
-import { fraction } from "@gerarden-cad/core";
+import { fractionWithDecimal } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
 import { DIM, type Dim } from "./dims.ts";
 import { layout, pickScale, type ViewSheet } from "./beds.ts";
@@ -73,7 +73,7 @@ export function tableEndSheet(built: Built[]): ViewSheet {
 export function tableNotes(item: string, qty: number, built: Built[], notes: string[]): string[][] {
   const bs = built.map((b) => boxOf(b.shape));
   const span = (i: number) => Math.max(...bs.map((b) => b[i + 1]!)) - Math.min(...bs.map((b) => b[i]!));
-  const first = `${item}: ${fraction(span(0))} L x ${fraction(span(2))} W x ${fraction(Math.max(...bs.map((b) => b[5])))} H overall. BUILD QTY ${qty}.`;
+  const first = `${item}: ${fractionWithDecimal(span(0))} L x ${fractionWithDecimal(span(2))} W x ${fractionWithDecimal(Math.max(...bs.map((b) => b[5])))} H overall. BUILD QTY ${qty}.`;
   const feet = "Threaded hex feet are bought (parts list), not drawn: the floor is under their 1/4 pads.";
   return [[first, ...notes, feet], [first, feet, "Cut list on sheet 4."]];
 }

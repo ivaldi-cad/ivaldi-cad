@@ -9,9 +9,9 @@
 // The cut list follows. Every size is read off the parts' exact solids; nothing here decides construction. The tapped
 // holes are not cut in the solids, so no view shows them: the notes place them, worked out from the parts.
 // Seen from the right end (+X): side R is nearer, and side rail L shows the side its ledger is on.
-import { cutList, fraction, fractionWithDecimal, Refusal, toWorld, type Design, type ItemPart, type LinearPart, type Part, type SheetPart } from "@gerarden-cad/core";
+import { cutList, fractionWithDecimal, Refusal, toWorld, type Design, type ItemPart, type LinearPart, type Part, type SheetPart } from "@gerarden-cad/core";
 import type { Built } from "@gerarden-cad/brep";
-import { DIM } from "./dims.ts";
+import { DIM, numberSpan, sides } from "./dims.ts";
 import { VIEW_AREA, bedNotes, one, seen, type Seen, type ViewSheet } from "./beds.ts";
 import { pick, reach, toDim, type Rel } from "./cases.ts";
 import { plateSheet } from "./plates.ts";
@@ -98,6 +98,12 @@ function wholeSheet(built: Built[]): ViewSheet {
   const [cl, cr] = both(pt, "headboard.end-cap."), spine = one(pt, "spine").box;
   const [l, r] = both(pt, "side-rail."), hb = pick(pt, starts("headboard."), "headboard"), fb = pick(pt, starts("footboard."), "footboard");
   const slats = slatsOf(built), k = Math.min(2, slats.length - 2);
+  const room = upright([slats[1]!.u1, slats[1]!.v1], [slats[0]!.u1, slats[0]!.v0], right(plan.box, 1), 1);
+  // Past the room's own exact size in brackets where the two numbers stand on one level.
+  const next = upright([slats[k + 1]!.u1, slats[k + 1]!.v1], [slats[k]!.u1, slats[k]!.v1], (P) => {
+    const at = right(plan.box, 2)(P), [a, b] = [toDim(P, room), toDim(P, { ...next, at: () => at })], [lo, hi] = numberSpan(a), [from, to] = numberSpan(b);
+    return lo < to && from < hi ? Math.max(at, a.at + sides(a.value)[1] + sides(b.value)[0] + DIM.gap) : at;
+  }, -1);
   return arrange("The whole bed", [[
     { lines: side, name: "From the side", sizes: [
       across([side.box.u0, FLOOR], [side.box.u1, FLOOR], below(side.box, 2)),
@@ -112,8 +118,7 @@ function wholeSheet(built: Built[]): ViewSheet {
       across([l.box.u1, fb.v0], [r.box.u0, fb.v0], below(plan.box, 2)),
       upright([cl.box.u0, fb.v1], [cl.box.u0, hb.v0], left(plan.box, 1)),
       // The room between two slats, then from one slat's edge to the next one's.
-      upright([slats[1]!.u1, slats[1]!.v1], [slats[0]!.u1, slats[0]!.v0], right(plan.box, 1), 1),
-      upright([slats[k + 1]!.u1, slats[k + 1]!.v1], [slats[k]!.u1, slats[k]!.v1], right(plan.box, 2), -1),
+      room, next,
     ] },
   ]]);
 }
@@ -188,8 +193,8 @@ function flatSheet(built: Built[], plates: SheetPart[]): ViewSheet {
   return { ...s, views, dims: s.dims.map((d) => ({ ...d, clear: 1 })), shop: true };
 }
 
-const listed = (xs: number[]) => xs.map((x) => `${fraction(x)}"`).join(" and ");
-const once = (xs: number[]) => [...new Set(xs.map((x) => +x.toFixed(4)))].sort((a, b) => a - b); // CAD: rounding
+const listed = (xs: number[]) => xs.map((x) => `${fractionWithDecimal(x)}"`).join(" and ");
+const once = (xs: number[]) => [...new Map(xs.map((x) => [x.toFixed(4), x])).values()].sort((a, b) => a - b); // CAD: rounding
 
 /** Where one board's tapped holes are, from the parts: they take the side rails' and the spine's plates. */
 function tappedNote(parts: Part[], b: string): string {
@@ -212,7 +217,7 @@ export function platformBedSheets(design: Design, parts: Part[], notes: string[]
   const first = bedNotes(design.item, design.qty, built, [])[0]!;
   const plates = platesOfBed(parts), laser = cutList(parts).laser, rails = parts.filter((p) => p.role.startsWith("side-rail.")).length;
   const slats = slatsOf(built), gaps = slats.slice(1).map((s, i) => slats[i]!.v0 - s.v1);
-  const even = gaps.every((g) => Math.abs(g - gaps[0]!) < 1 / 32); // CAD: they print the same, sizes being to 1/16
+  const even = gaps.every((g) => Math.abs(g - gaps[0]!) < 1e-4); // CAD: the last place a size is printed to
   const bolts = parts.find((p): p is ItemPart => p.role === "bolts");
   const boards = (["headboard", "footboard"] as const).map((b) => [
     `${b === "headboard" ? "Headboard" : "Footboard"} weldment: ${say(1)}.`, ...of(new RegExp(`^${b}:`, "i")), tappedNote(parts, b),
@@ -221,12 +226,12 @@ export function platformBedSheets(design: Design, parts: Part[], notes: string[]
     sheets: [wholeSheet(built), boardSheet(built, "headboard"), boardSheet(built, "footboard"), railSheet(built), flatSheet(built, plates.map((q) => q.p))],
     notes: [
       [first, ...notes.filter((n) => !/^(Headboard|Footboard):/.test(n)),
-        even ? `Slats evenly spaced: ${fractionWithDecimal(gaps[0]!)} between two, ${fractionWithDecimal(slats[0]!.v1 - slats[1]!.v1)} from one's edge to the next one's.` : `Room between the slats, from the head: ${gaps.map(fraction).join(", ")}.`,
+        even ? `Slats evenly spaced: ${fractionWithDecimal(gaps[0]!)} between two, ${fractionWithDecimal(slats[0]!.v1 - slats[1]!.v1)} from one's edge to the next one's.` : `Room between the slats, from the head: ${gaps.map(fractionWithDecimal).join(", ")}.`,
         `Comes apart for shipping: headboard, footboard, ${rails} side rails, center spine, ${slats.length} loose slats. ${bolts ? `${bolts.qty} x ${bolts.name} join them.` : ""}`],
       ...boards,
       [`Side rail: ${say(rails)}, one left and one right. Center spine: ${say(1)}.`, ...of(/^Side rails/)],
-      [...plates.map(({ p, n }) => `${p.laser} ${fraction(p.w)} x ${fraction(p.h)}: ${laser.find((l) => l.ids.includes(p.id))!.material}, ${p.finish}. QTY ${say(n)}.`),
-        ...once(plates.flatMap(({ p }) => p.notches.map((n) => n.r))).map((r) => `The half round notches, R ${fraction(r)}, are where the tube's edges go.`),
+      [...plates.map(({ p, n }) => `${p.laser} ${fractionWithDecimal(p.w)} x ${fractionWithDecimal(p.h)}: ${laser.find((l) => l.ids.includes(p.id))!.material}, ${p.finish}. QTY ${say(n)}.`),
+        ...once(plates.flatMap(({ p }) => p.notches.map((n) => n.r))).map((r) => `The half round notches, R ${fractionWithDecimal(r)}, are where the tube's edges go.`),
         "Drawn flat, as the laser cuts them. Sizes from the lower left corner."],
     ],
   };

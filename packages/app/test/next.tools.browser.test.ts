@@ -25,7 +25,13 @@ test("no button of the bar is silent: a tool works here, opens the old screen at
     }
   }
   for (const space of await p.locator(".ws button:not([aria-current])").all()) if (/later/.test((await space.textContent())!)) { await space.click(); assert.match((await p.locator(".nx .word").textContent())!, /comes later/); }
-  for (const id of ["undo", "redo", "ai"]) { await use(p, id); assert.match((await p.locator(".nx .word").textContent())!, /comes later/, id); }
+  for (const id of ["undo", "redo"]) {
+    const button = p.locator(`.ends [data-tool="${id}"]`);
+    assert.ok(await button.isDisabled());
+    assert.match((await button.getAttribute("aria-label"))!, new RegExp("Nothing to " + id));
+  }
+  await use(p, "ai");
+  assert.match((await p.locator(".nx .word").textContent())!, /comes later/);
   assert.deepEqual(await p.locator(".ends button").evaluateAll((all) => all.filter((b) => !(b as HTMLElement).innerText.trim()).length), 0, "no button at the top right is a bare icon");
   await who.close();
 });

@@ -60,13 +60,19 @@ function printed(runs: Run[]): Printed[] {
     out.push(put(`${whole?.text ?? ""} ${num.text}/${den.text}`.trim(), [...(whole ? [whole] : []), num, den], den.y + 5.9));
     for (const r of out.at(-1)!.of) left.splice(left.indexOf(r), 1);
   }
-  return [...out, ...left.map((r) => put(r.text, [r], r.y))];
+  // The exact size in brackets stands after its number, on the same line.
+  return [...out, ...left.map((r) => put(r.text, [r], r.y))].map((p) => {
+    const exact = runs.find((r) => /^\[[\d.]+\]$/.test(r.text) && Math.abs(r.y + (CAP * DIM.size) / 2 - p.y) < 0.15 && r.x > p.box.x1 && r.x - p.box.x1 < 8);
+    if (!exact) return p;
+    const of = [...p.of, exact], text = `${p.text} ${exact.text}`;
+    return { ...put(text, of, 0), x: p.x, y: p.y };
+  });
 }
 function put(text: string, of: Run[], base: number): Printed {
   const bs = of.map((r) => boxOfRun(r, false)), box = { text, x0: Math.min(...bs.map((b) => b.x0)), x1: Math.max(...bs.map((b) => b.x1)), y0: Math.min(...bs.map((b) => b.y0)), y1: Math.max(...bs.map((b) => b.y1)) };
   return { text, x: (box.x0 + box.x1) / 2, y: base + (CAP * DIM.size) / 2, of, box };
 }
-const said = (inches: number) => { const t = dimText(inches); return `${t.whole} ${t.num ? `${t.num}/${t.den}` : ""}`.trim(); };
+const said = (inches: number) => { const t = dimText(inches); return `${t.whole} ${t.num ? `${t.num}/${t.den}` : ""}${t.exact ? ` ${t.exact}` : ""}`.trim(); };
 const close = (a: number, b: number, tol = 0.03) => Math.abs(a - b) <= tol;
 
 for (const name of Object.keys(BEDS) as Bed[]) {
