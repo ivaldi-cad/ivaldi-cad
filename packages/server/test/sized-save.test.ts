@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
-import { buildDesign, SCHEMA, sketchTools as T, v, type SketchLock } from "@gerarden-cad/core";
+import { buildDesign, drawnAsTyped, SCHEMA, sketchTools as T, v, type DrawnSketch, type SketchLock } from "@gerarden-cad/core";
 import { solidsOf } from "../src/solids.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-sized-"));
@@ -61,6 +61,66 @@ test("a sketch saved with its arc at half the typed radius is saved again at the
   const [c, a] = (sketch.items.a1 as { arc: string[] }).arc.map((p) => sketch.points[p]!);
   assert.ok(Math.abs(Math.hypot(a![0] - c![0], a![1] - c![1]) - 1) < 1e-6);
   assert.ok(Object.values(sketch.locks!).some((k) => k.size === "a1" && k.value === 1), "the size typed is kept");
+});
+
+test("a sketch nothing is made from yet is saved at the size typed, by Save and by command, and one whose sizes fight is not saved (step S12a)", async () => {
+  // 6 x 4 on its points and 7 typed for it: what the screen holds until the solver answers.
+  const typed = rect(), across = (d: unknown) => { const { p1, p2 } = (d as { points: Record<string, number[]> }).points; return Math.hypot(p2![0]! - p1![0]!, p2![1]! - p1![1]!); };
+  typed.locks!.k9 = { size: "l1", value: 7 };
+  const from = { ...scratch, item: "Loose sketch" };
+  const { status, o } = await save([typed], { from });
+  assert.equal(status, 200, o.refusal);
+  const v1 = path.join(data, o.saved!), on = (file: string) => JSON.parse(fs.readFileSync(file, "utf8")).drawn[0];
+  assert.ok(Math.abs(across(on(v1)) - 7) < 1e-6, "drawn at 7 on the disk");
+  assert.deepEqual(on(v1).locks, typed.locks);
+
+  // A version from before this step, that holds the two apart, is put right by the next command that saves it.
+  const old = path.join(data, "designs", "loose-old-v1.json");
+  fs.writeFileSync(old, JSON.stringify({ ...from, item: "Loose old", drawn: [typed] }));
+  const { run } = await import("@gerarden-cad/cli"), w = ["--by", "Claude test", "--why", "sized check"];
+  const by = await run(["plate", old, "add", "Shelf", "stock=sheet 11ga", "plane=top", "at=0,0,0.1196", "w=2", "h=2", ...w]);
+  assert.equal(by.exit, 0, by.text);
+  assert.ok(Math.abs(across((by.json.design as { drawn: unknown[] }).drawn[0]) - 7) < 1e-6, "and by command");
+
+  const files = () => (fs.readdirSync(data, { recursive: true }) as string[]).sort(), before = files();
+  const fights = { ...typed, locks: { ...typed.locks, k10: { size: "l3", value: 6 } } }; // front 7, back 6, both level and square
+  const no = await save([fights], { from: { ...scratch, item: "Fights" } });
+  assert.equal(no.status, 400);
+  assert.match(no.o.refusal!, /^"Sketch 1" cannot be drawn at its sizes: .*fight.*Nothing was written\.$/);
+  assert.deepEqual(files(), before);
+});
+
+/** p1 to p2 is 2 across and 1 up, l2 stands square on l1's 100 in, p5 is 1 in over l1; an arc of 2 in and a circle of 3. Every point is held, so no lock can move one; a circle gives way, so the right size stands beside a wrong one. */
+const held = (...locks: SketchLock[]) => {
+  const points = { p1: [0, 0], p2: [2, 1], p3: [100, 0], p4: [0, 100], p5: [40, 1], p6: [10, 10], p7: [12, 10], p8: [10, 12], p9: [20, 20] } as unknown as DrawnSketch["points"];
+  const all = [...Object.keys(points).map((fixed) => ({ fixed })), ...locks];
+  return { kind: "sketch", name: "Sketch 1", plane: "top", at: [0, 0, 0], points, items: { l1: { line: ["p1", "p3"] }, l2: { line: ["p1", "p4"] }, a1: { arc: ["p6", "p7", "p8"] }, o1: { circle: "p9", d: 3 } },
+    locks: Object.fromEntries(all.map((k, i) => [`k${i + 1}`, k])) } as DrawnSketch;
+};
+test("every kind of lock with a size is measured as the solver measures it: drawn right it is kept, drawn wrong it is refused in words and nothing is written (step S12a)", async () => {
+  // Each as it is drawn, then a hundredth off, then the other way round where a side counts.
+  const sizes: [SketchLock, number, ...number[]][] = [
+    [{ size: "l1" }, 100, 100.01], [{ size: "a1" }, 2, 2.01], [{ size: "o1" }, 3, 3.01],
+    [{ distance: ["p1", "p2"] }, Math.hypot(2, 1), 2.25], [{ distance: ["p5", "l1"] }, 1, 1.01, 3],
+    [{ across: ["p1", "p2"] }, 2, 2.01, -2], [{ across: ["p2", "p1"] }, -2, -2.01, 2], [{ up: ["p1", "p2"] }, 1, 1.01, -1], [{ up: ["p2", "p1"] }, -1, -1.01, 1],
+    // An angle is the one two lines cross at, whichever way each was drawn. 0.01 degrees is 0.017 in at the end of 100 in.
+    [{ angle: ["l1", "l2"] }, 90, 90.01, 89.97, 60], [{ angle: ["l2", "l1"] }, 90, 89.97],
+  ];
+  // The level line held plumb as well: they fight whatever the size says.
+  const all = held(...sizes.map(([lock, right]) => ({ ...lock, value: right })), { vertical: "l1" });
+  const kept = await save([all], { from: { ...scratch, item: "Every size right" } });
+  assert.equal(kept.status, 200, kept.o.refusal);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data, kept.o.saved!), "utf8")).drawn[0], all, "as it was");
+  const files = () => (fs.readdirSync(data, { recursive: true }) as string[]).sort(), before = files();
+  for (const [lock, right, ...wrong] of sizes) {
+    assert.ok(drawnAsTyped(held({ ...lock, value: right })), JSON.stringify(lock));
+    for (const value of wrong) {
+      const what = JSON.stringify({ ...lock, value }), { status, o } = await save([held({ ...lock, value: right }, { ...lock, value })], { from: { ...scratch, item: "One size wrong" } });
+      assert.equal(status, 400, what);
+      assert.match(o.refusal!, /^"Sketch 1" cannot be drawn at its sizes: .*Nothing was written\.$/, what);
+    }
+  }
+  assert.deepEqual(files(), before);
 });
 
 test("a sketch size that holds a named size is refused in words, naming the lock, and nothing is written", async () => {

@@ -14,7 +14,7 @@ import { solidResult } from "../solids/solids.tsx";
 import type { Ctx } from "../state.tsx";
 import type { FaceHit, View } from "../viewer.ts";
 import { at3, onFlat, type Flat, type P2, type P3 } from "./page.ts";
-import { EMPTY, type Screen } from "./screen.ts";
+import { EMPTY, type How, type Live, type Screen } from "./screen.ts";
 import { hangsWith, looseLocks, outlines, withShape, without, type Shape } from "./shapes.ts";
 import type { OldPlace } from "./switch.ts";
 
@@ -56,41 +56,105 @@ function swap(c: Ctx, name: string, now: DrawnSketch | null, group?: object): vo
 const add = (c: Ctx, step: DrawnStep, group?: object) => c.setDrawnDraft(steps(c).toSpliced(c.rolled ?? c.drawn.length, 0, step) as Drawn[], undefined, group);
 const stepName = (c: Ctx, word: string) => { let n = 1; while (steps(c).some((d) => d.name.toLowerCase() === `${word} ${n}`.toLowerCase())) n++; return `${word} ${n}`; };
 
-/** What the server says of a sketch that cannot be as asked, in one sentence. */
-const refusal = (a: Exclude<Awaited<ReturnType<typeof solve>>, string>) => `That size does not fit the others, so nothing changed. ${a.message}`;
-/**
- * Asks the solver, for the sketch k of the design. Null when the answer came too late: something newer was asked, or k is not
- * what the design holds any more, because it was changed, undone or another design is open (E48).
- */
-async function ask(s: Screen, k: DrawnSketch, question = k): Promise<Awaited<ReturnType<typeof solve>> | null> {
-  const n = ++s.asked.current, a = await solve(question);
-  return n === s.asked.current && sketchOf(s.live.c, k.name) === k ? a : null;
+/** What a refusal is about: a box of a sketch by its key. Of the sketch as a whole it is the name alone. */
+export const sizeKey = (sketch: string, box = "") => `${sketch}\n${box}`;
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** The changes of a sketch that the solver has not answered for, oldest first: each was made on the one before. */
+function waits({ c, owed }: Live, name: string): DrawnSketch[] {
+  const line: DrawnSketch[] = [];
+  for (let k = sketchOf(c, name), o; k && k !== line[0] && (o = owed.get(k)) && !o.done; k = o.was) line.unshift(k);
+  return line;
 }
-/** The sketch to go back to when k is refused: the last one the solver was content with, while k still waits for its answer. */
-const goodFor = (s: Screen, k: DrawnSketch) => (s.good.current?.of === k ? s.good.current.sketch : k);
-/** Puts a sketch in, and holds beside it the one to go back to. */
-function put(c: Ctx, s: Screen, k: DrawnSketch, good = k, group?: object): void { swap(c, k.name, k, group); s.good.current = { of: k, sketch: good }; }
+/** The sketch a change was made on, as the solver left it. */
+const base = ({ owed }: Live, { was }: { was: DrawnSketch }) => owed.get(was)?.done ?? was;
 /**
- * A sketch changed by hand or by a typed size. It shows at once; the solver then moves what has to move, and a size that
- * fights the others is taken back and said. Only the newest ask is listened to.
+ * The change to ask about next, and the sketch it is asked on: the oldest one that has no answer yet, or the newest. A size typed
+ * again in the same box since is passed over: nobody asks about it until Undo comes back to it, so it holds nothing up.
  */
-export async function change(c: Ctx, s: Screen, was: DrawnSketch, now: DrawnSketch): Promise<void> {
-  if (JSON.stringify(now) === JSON.stringify(was)) now = was;
-  const owed = now === was ? s.live.owed.get(now) : undefined, good = owed?.good ?? goodFor(s, was);
-  // What was said before goes now, not when the answer comes: that may be after a refusal nobody has read yet (step S12). A sketch that is just back has nothing old to wipe.
-  if (s.good.current) s.say(null);
+function due(live: Live, name: string) {
+  const line = waits(live, name), all = line.map((k) => live.owed.get(k)!);
+  let on = all[0] && base(live, all[0]);
+  for (const [i, o] of all.entries()) {
+    if (o.typed && all.some((x, j) => j > i && x.typed === o.typed)) continue;
+    if (i === all.length - 1 || o.part?.on !== on) return { k: line[i]!, on: on!, i, all };
+    on = o.part!.made;
+  }
+}
+/**
+ * A sketch changed by hand or by a typed size. It shows at once and waits for the solver (settle). What was said of that size
+ * goes now, not when the answer comes: that may be after a refusal nobody has read yet (step S12).
+ */
+export function change(c: Ctx, s: Screen, was: DrawnSketch, how: How): DrawnSketch {
+  const now = how.make(was);
+  s.hush((of) => !!of && of !== how.of && of !== was.name);
+  if (same(now, was)) return was;
   // The empty sketch and its first shape are one change. A solver correction belongs to the same gesture.
-  const group = owed?.group ?? (Object.keys(was.items).length ? {} : was);
-  if (now !== was) s.live.owed.set(now, { good, group });
-  put(c, s, now, good, group);
-  const a = await ask(s, now);
-  if (!a) return;
-  c = s.live.c; // Undo and Redo on the old screen made it another one, which alone may write
-  s.live.owed.delete(now);
-  if (typeof a === "string" || a.status !== "solved") { put(c, s, good, good, group); s.say(typeof a === "string" ? a : refusal(a), true, true); return; }
-  const solved = JSON.stringify(a.sketch) === JSON.stringify(now) ? now : a.sketch;
-  put(c, s, solved, solved, group);
-  s.setDoing((d) => (d?.kind === "sketch" && d.name === was.name ? { ...d, dof: a.dof, loose: a.loose } : d));
+  const group = Object.keys(was.items).length ? {} : was;
+  s.live.owed.set(now, { ...how, was, group });
+  swap(c, now.name, now, group);
+  return now;
+}
+/**
+ * Asks the solver for every sketch that waits, the oldest change of each first, each time the design, the tool in hand or a save
+ * has changed (frame.tsx). A question about anything else by now is dropped: it was undone, its sketch is gone, or another design
+ * or version is open (E48). When its size was only typed again, the request is left to end by itself. shortcut: that keeps one of the
+ * browser's six lines to the server until then, drop it too when the solver gets slow. A save under way has its own answer. shown: false on the old screen, which asks about the sketch that is open there by itself.
+ */
+export function settle(s: Screen, shown = true): void {
+  const { live } = s, { c, doing, owed, out } = live;
+  live.s = s;
+  if (c.saving) return;
+  for (const [name, { k, on, stop }] of out) {
+    const now = due(live, name);
+    if (now?.k === k && now.on === on) continue;
+    out.delete(name);
+    if (!waits(live, name).includes(k)) stop.abort();
+  }
+  for (const k of c.sketches) {
+    const { name } = k;
+    // Just opened, or another one now, by "Undo changes": what is loose in it has not been asked yet.
+    if (shown && doing?.kind === "sketch" && doing.name === name && s.good.current !== k && !waits(live, name).length) owed.set(k, { of: name, what: name, needs: [], make: () => k, was: k, group: {} });
+    const now = due(live, name), stop = new AbortController();
+    if (now && !out.has(name)) { out.set(name, { ...now, stop }); void answer(live, now, stop); }
+  }
+}
+/**
+ * The solver moves what has to move. An answer about a change with newer ones on top is only kept, for the question about the next
+ * (part): the history stays as it was typed, one Undo for each, and the newest change alone takes its answer over. A size that
+ * fights the others falls out alone, with those it took the place of, and what was changed since is done again without it.
+ */
+async function answer(live: Live, { k, on, i }: NonNullable<ReturnType<typeof due>>, stop: AbortController): Promise<void> {
+  const { name } = k, { owed, out } = live, o = owed.get(k)!;
+  let asked = k;
+  if (i) try { asked = o.make(on); } catch (e) { if (!(e instanceof Refusal)) throw e; } // as it stands, then
+  const a = await solve(asked, undefined, stop);
+  if (out.get(name)?.stop !== stop) return; // dropped
+  out.delete(name);
+  const now = due(live, name), { c } = live, s = live.s!;
+  if (now?.k === k && now.on === on && !c.saving) {
+    const { all } = now, fits = typeof a !== "string" && a.status === "solved" ? a : null;
+    if (fits && i < all.length - 1) o.part = { on, made: fits.sketch };
+    else if (fits) {
+      swap(c, name, o.done = same(fits.sketch, k) ? k : fits.sketch, o.group);
+      if (live.doing?.kind === "sketch" && live.doing.name === name) s.good.current = o.done;
+      s.setDoing((d) => (d?.kind === "sketch" && d.name === name ? { ...d, dof: fits.dof, loose: fits.loose } : d));
+    } else {
+      const gone = all.filter((x, j) => x === o || (j < i && o.typed && x.typed === o.typed)), later = all.slice(all.indexOf(gone[0]!));
+      let at = on;
+      for (const n of later.toReversed()) swap(c, name, at = base(live, n), n.group); // off the history, newest first
+      o.done = at;
+      for (const n of later) if (!gone.includes(n)) tryTo(s, () => {
+        const now = n.needs.every((id) => at.items[id] ?? at.points[id]) ? n.make(at) : at;
+        if (same(now, at)) return;
+        owed.set(now, { ...n, was: at });
+        swap(c, name, at = now, n.group);
+      });
+      if (live.doing?.kind === "sketch" && live.doing.name === name) s.good.current = on;
+      s.say(`${o.what}${o.was === k ? ":" : typeof a === "string" ? " was taken back." : " does not fit the others, so it was taken back."} ${typeof a === "string" ? a : a.message}`, true, o.of);
+    }
+  }
+  await null; // the page is drawn again by then, so live.c is the design as it is now
+  settle(live.s!);
 }
 /** A change that a rule of the sketch itself refuses says so, and changes nothing. */
 export function tryTo(s: Screen, make: () => void): void {
@@ -99,22 +163,26 @@ export function tryTo(s: Screen, make: () => void): void {
 
 /** Every size that is still loose is fixed as it stands. shortcut: one question to the solver for each, ask once for all when a sketch has hundreds. */
 export async function fixSizes(c: Ctx, s: Screen): Promise<void> {
-  const k = s.doing?.kind === "sketch" ? sketchOf(c, s.doing.name) : undefined;
-  if (!k) return;
-  s.say(null);
-  const first = await ask(s, k);
+  if (s.doing?.kind !== "sketch") return;
+  const { name } = s.doing, turn = ++s.asked.current;
+  s.hush((of) => !!of && of !== name);
+  while (s.live.out.has(name)) await new Promise((r) => setTimeout(r, 50)); // CAD: milliseconds; the sizes just typed come first
+  const k = sketchOf(s.live.c, name);
+  // Null when the answer came too late: this was asked again, or k is not what the design holds any more (E48).
+  const ask = async (q: DrawnSketch) => { const a = await solve(q); return turn === s.asked.current && sketchOf(s.live.c, name) === k ? a : null; };
+  const first = k && await ask(k);
   if (!first) return;
-  if (typeof first === "string" || first.status !== "solved") { put(c, s, goodFor(s, k)); return s.say(typeof first === "string" ? first : refusal(first), true, true); }
+  if (typeof first === "string" || first.status !== "solved") return s.say(`${name}: ${typeof first === "string" ? first : first.message}`, true, name);
   let now = first.sketch, dof = first.dof ?? 0, n = 0;
   for (const lock of looseLocks(now)) {
     if (!dof) break;
-    const next = addLock(now, lock).sketch, a = await ask(s, k, next);
+    const a = await ask(addLock(now, lock).sketch);
     if (!a) return;
     if (typeof a !== "string" && a.status === "solved" && (a.dof ?? dof) < dof) { now = a.sketch; dof = a.dof!; n++; }
   }
-  put(c, s, now);
-  s.setDoing((d) => (d?.kind === "sketch" && d.name === k.name ? { ...d, dof, loose: [] } : d));
-  s.say(!n ? "Every size is set already." : dof ? `${n} fixed. ${dof} can still move.` : "Every size is set, as it stands.", false, true);
+  if (!same(now, k)) { s.good.current = now; swap(c, name, now); }
+  s.setDoing((d) => (d?.kind === "sketch" && d.name === name ? { ...d, dof, loose: [] } : d));
+  s.say(!n ? "Every size is set already." : dof ? `${n} fixed. ${dof} can still move.` : "Every size is set, as it stands.", false, name);
 }
 
 const BLANK: [P2, P2] = [[-3, -2], [9, 6]]; // CAD: the part of an empty page that is looked at, in inches
@@ -132,7 +200,7 @@ const NEAR = 1e-3; // CAD: inches a face may stand off a plane and still be on i
 
 export function startSketch(c: Ctx, s: Screen, on: On, shape: Shape | null): void {
   const k = newSketch(nextSketchName(c.drawn.map((d) => d.name)), on.plane, on.at, on.toward);
-  s.asked.current++; s.good.current = { of: k, sketch: k };
+  s.asked.current++; s.good.current = k;
   c.setTab("part"); // the old screen's own sketch panel asks the solver too, and two of them would answer each other
   add(c, k, k);
   open(c, s, k, shape, true);
@@ -142,7 +210,7 @@ function open(c: Ctx, s: Screen, k: DrawnSketch, shape: Shape | null, fresh: boo
   s.live.hand = EMPTY;
   s.set({ row: "Sketch" });
   s.setDoing({ kind: "sketch", name: k.name, shape, dof: fresh ? 0 : null, loose: [], fresh });
-  s.say(null);
+  s.hush((of) => !!of?.startsWith(sizeKey(k.name)));
   lookAt(c, k);
 }
 /** Draw with a tool: in the sketch that is open, else in a new one, where the hand says. */
@@ -177,7 +245,7 @@ export function finish(c: Ctx, s: Screen): string | null {
   if (s.doing?.kind !== "sketch") return null;
   const k = sketchOf(c, s.doing.name), kept = k && Object.keys(k.items).length > 0;
   if (k && !kept) swap(c, k.name, null, k);
-  s.setDoing(null); s.set({ row: "Solid" }); s.say(null);
+  s.setDoing(null); s.set({ row: "Solid" }); s.hush((of) => !!of && of !== k?.name); // a size that was refused is still to be read
   c.viewer.current?.view("iso", c.viewer.current.bounds() || !kept ? undefined : boundsOf(k));
   if (kept) s.pick({ step: k.name });
   return kept ? k.name : null;
@@ -200,7 +268,7 @@ export function startExtrude(c: Ctx, s: Screen): void {
 }
 /** A step's own box beside the part. was: the sketch to go back to when it is let go of, null when the step brought it. */
 function reopen(c: Ctx, s: Screen, step: Pull, was?: DrawnSketch | null): void {
-  s.pick({}); s.say(null);
+  s.pick({}); s.hush((of) => !!of);
   s.setDoing({ kind: "solid", was });
   c.openSolid(step);
 }
@@ -265,11 +333,11 @@ export function edit(c: Ctx, s: Screen, name: string): void {
 export const oldStep = (name: string): OldPlace => ({ press: `.timeline button[data-step=${JSON.stringify(name)}]` });
 /** In a sketch: takes out the picked shape, all that hangs together with it. */
 export function removeShape(c: Ctx, s: Screen): void {
-  const d = s.doing?.kind === "sketch" ? s.doing : null, k = d && sketchOf(c, d.name);
+  const d = s.doing?.kind === "sketch" ? s.doing : null, k = d && sketchOf(c, d.name), item = d?.item;
   if (!d || !k) return;
-  if (!d.item || !k.items[d.item]) return s.say("Click a line of the shape first, then press Delete.");
+  if (!item || !k.items[item]) return s.say("Click a line of the shape first, then press Delete.");
   s.setDoing({ ...d, item: undefined });
-  void change(c, s, k, without(k, hangsWith(k, d.item)));
+  change(c, s, k, { of: sizeKey(k.name, "delete"), what: "Delete", needs: [item], make: (k) => without(k, hangsWith(k, item)) });
 }
 /** Shows the design as it stood after this many steps, or whole again. */
 export function rollTo(c: Ctx, s: Screen, n: number): void {
