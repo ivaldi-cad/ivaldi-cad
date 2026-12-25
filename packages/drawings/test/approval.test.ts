@@ -5,8 +5,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { Refusal, SCHEMA, type Design } from "@gerarden-cad/core";
+import { buildDesign, Refusal, SCHEMA, type Design } from "@gerarden-cad/core";
 import { APPROVAL_BLOCK, CUSTOMER_BOX, NOT_FOR_CUSTOMERS, approvalName, approvalSet } from "@gerarden-cad/drawings";
+import { PaperDocument } from "@gerarden-cad/shop";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const design = (k: string) => JSON.parse(fs.readFileSync(path.join(ROOT, `fixtures/beds/${k}.design.json`), "utf8")) as Design;
@@ -84,6 +85,61 @@ test("a design's own PLEASE CONFIRM list is drawn; one with shop words is refuse
   for (const [who, word, kind] of [["Kyle Milligan", "Kyle", "a name from the shop"], ["C:\\Users\\dave\\My Drive\\x.json", "C:\\Users\\dave\\My", "a file path"], ["Tone 555-123-4567", "Tone", "a name from the shop"]] as const) {
     const re = new RegExp(`^The drawn-by name "${who.replace(/[\\.]/g, (c) => `\\${c}`)}" has "${word.replace(/[\\.]/g, (c) => `\\${c}`)}" in it \\(${kind}\\), which only the shop should see; give a name the customer may read as who drew it, or ask Dave\\.$`);
     await assert.rejects(approvalSet(d, { drawn: who, date: "1/1/2027", cover: png() }), shopWords(re), who);
+  }
+});
+
+/** Amounts, each with its sign, code or word on either side of the number, with or without a space, in any case of letters. */
+const MONEY = ["$1,200", "US$5", "149 US$", "C$ 149", "\u20ac149", "149,95 \u20ac", "\u00a3149", "149\u00a5", "99\u00a2", "USD 149.95", "149.95 USD", "usd149.95", "149.95usd", "Usd: 149", "149.95 (USD)", "USD-149.95",
+  "CAD 149.95", "149.95 CAD", "cad149.95", "149 cad each", "149.95 Cad.", "EUR 1.499,00", "1 499 SEK", "GBP 20", "20 gbp", "AUD 5", "NZD5", "CHF 1'499", "JPY 9000", "MXN 300", "INR 700",
+  "Two hundred dollars.", "a dollar a day", "TWELVE BUCKS", "20 bucks", "a buck", "99 cents", "50 cent", "149 euros", "149.95 euro", "149 Euro each"];
+/** Words of the shop and of its papers that look like money and are none. */
+const NOT_MONEY = ["Shelf 16.34 wide, its top at 64.06.", "2 x 2 x 0.120 legs", "CAD drawing", "2 CAD drawings", "See CAD drawing 4.", "Ivaldi CAD 2 x 4", "Drawn in Ivaldi CAD 2.", "Part 1,499", "Part CAD-204", "Part GRK 1-1/4 T15", "XOU24BCGSX",
+  "Holds 200 pounds.", "100 per cent wool", "Centred on 2 legs", "2 euro hinges", "Euro hinges, 35 mm", "4 cad plated bolts", "Sawbuck legs, 2", "Cadence 2 x 4", "2 USDA stamps"];
+
+test("money never reaches a customer, in whatever currency and on either side of its number; sizes and the shop's own words do", async () => {
+  const d = design("king"), o = { drawn: "x", date: "1/1/2027", cover: png() };
+  const own = (k: "spec" | "confirm", lines: string[]) => ({ ...d, drawing: { ...d.drawing, customer: { [k]: lines } } }) as Design;
+  const printed: string[] = [];
+  for (const [i, line] of MONEY.entries()) await approvalSet(own(i % 2 ? "spec" : "confirm", ["Oak.", `Legs, ${line}`]), o).then(() => printed.push(line), (e) => assert.match(String(e.message), /^A customer note .* \(money\), which only the shop should see; /, line));
+  assert.deepEqual(printed, [], "printed for the customer");
+  for (const bad of [{ project: "Bed, 149.95 USD" }, { drawn: "David, 20 bucks" }, { date: "1/1/2027, EUR 20" }]) await assert.rejects(approvalSet(d, { ...o, ...bad }), shopWords(/\(money\)/), JSON.stringify(bad));
+  await assert.rejects(approvalSet({ ...d, item: "Bed GBP 149" } as Design, o), shopWords(/^The title .*\(money\)/));
+  assert.deepEqual(NOT_MONEY.filter((line) => NOT_FOR_CUSTOMERS.some((re) => re.test(line))), [], "refused, and no money");
+  const text = runs(await approvalSet(own("spec", NOT_MONEY), o), "words.pdf").flatMap((p) => p.runs.map((r) => r.text));
+  for (const line of NOT_MONEY) assert.ok(text.includes(line), line);
+});
+
+test("no line a supplied design gives its customer is refused", async () => {
+  process.env.IVALDI_DATA = fs.mkdtempSync(path.join(os.tmpdir(), "gcad-appr-"));
+  const { designs } = await import("../../server/src/server.ts");
+  const lines = designs().flatMap(({ design: d }) => { const c = buildDesign(d as Design).customer; return c ? [...c.spec, ...c.confirm, (d as Design).item] : []; });
+  assert.ok(lines.length > 80, `${lines.length} lines`);
+  assert.deepEqual(lines.filter((line) => NOT_FOR_CUSTOMERS.some((re) => re.test(line))), []);
+});
+
+test("a confirmation's number never touches its text, however long the list", async () => {
+  const d = design("king"), b = CUSTOMER_BOX, paper = new PaperDocument({ autoFirstPage: false, date: "1/1/2027" }).font("Helvetica").fontSize(8);
+  for (const n of [9, 12, 100, 1000]) {
+    const confirm = Array.from({ length: n }, (_, i) => `Is choice ${i + 1} right, and is it the one that was meant when the two of us spoke?`);
+    const pages = runs(await approvalSet({ ...d, drawing: { ...d.drawing, customer: { confirm } } } as Design, { drawn: "x", date: "1/1/2027", cover: png() }), "many.pdf");
+    const lines = pages.slice(1, -1).flatMap((p) => p.runs.filter((r) => Math.abs(r.size - 8) < 0.01 && r.x > b.x0 + b.split - 1 && r.x < b.x1).map((r) => ({ ...r, end: r.x + paper.widthOfString(r.text), p })));
+    const numbers = lines.filter((r) => /^\d+\.$/.test(r.text)), texts = lines.filter((r) => !/^\d+\.$/.test(r.text));
+    assert.deepEqual(numbers.map((r) => r.text), confirm.map((_, i) => `${i + 1}.`));
+    assert.equal(new Set(texts.map((r) => r.x)).size, 1, `${n}: the texts stand in one column`);
+    // The gap a list of one digit has always had, 5.6 pt, after the widest number.
+    const gap = texts[0]!.x - Math.max(...numbers.map((r) => r.end));
+    assert.ok(Math.abs(gap - 5.57) < 0.11, `${n}: ${gap.toFixed(2)} pt between the number and its text`);
+    assert.ok(texts.every((r) => r.end <= b.x1), `${n}: the text stays in its column`);
+  }
+});
+
+test("an item that fits a sheet of its own goes there whole; the sheet before it says so", async () => {
+  const d = design("king"), long = Array.from({ length: 130 }, (_, i) => `word${i}`).join(" ");
+  for (const k of ["spec", "confirm"] as const) {
+    const pages = runs(await approvalSet({ ...d, drawing: { ...d.drawing, customer: { [k]: [long, "Oak."] } } } as Design, { drawn: "x", date: "1/1/2027", cover: png() }), "long.pdf");
+    const on = pages.map((p) => p.runs.map((r) => r.text).join(" "));
+    assert.ok(on[1]!.includes("More on the next sheet.") && !on[1]!.includes("word"), `${k}: ${on[1]}`);
+    assert.ok(on[2]!.includes(long) && on[2]!.includes("Oak."), `${k}: ${on[2]}`);
   }
 });
 
