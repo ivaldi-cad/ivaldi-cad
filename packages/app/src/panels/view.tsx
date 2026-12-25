@@ -6,6 +6,7 @@ import { Search } from "../search.tsx";
 import { Keys, Splash, ViewCube } from "../panels/chrome.tsx";
 import { store } from "../store.ts";
 import { FlatView } from "./flat.tsx";
+import { bendNames, flatOf } from "../flat-words.ts";
 import { readout, tipWords } from "../view-words.ts";
 import type { Ctx } from "../state.tsx";
 
@@ -15,11 +16,7 @@ export function View({ c }: { c: Ctx }) {
   const [narrowFlat, setNarrowFlat] = useState(true);
   const drawn = c.drawn as DrawnStep[];
   const canCompareFlat = drawn.some((step) => step.kind === "flange");
-  const folded = c.currentSteps ? modelled.folded : undefined;
-  const target = c.selected ?? (folded?.length === 1 ? folded[0]!.mesh.id : undefined);
-  const part = model?.parts.find((item) => item.id === target);
-  const sheet = part?.shape === "sheet" && folded?.some((item) => item.mesh.id === part.id && item.name === part.where)
-    ? part.sheetMetal : undefined;
+  const { folded, target, part, sheet } = flatOf(c);
   return (
     <div class="view-layout">
       {(canCompareFlat || compare) && <div class="flat-tools">
@@ -55,9 +52,7 @@ export function View({ c }: { c: Ctx }) {
         </div>
         {compare && <section class={narrowFlat ? "flat-panel" : "flat-panel narrow-hidden"} aria-label="Developed flat">
           {sheet && part ? <FlatView flat={sheet.flat} name={part.where} note={sheet.bendNote}
-            bends={sheet.flat.bends.map(({ edge }) => drawn.find((step, i) =>
-              step.kind === "flange" && step.plate === part.where && step.edge === edge &&
-              c.currentSteps?.[i]?.state === "built")?.name ?? edge)} />
+            bends={bendNames(sheet.flat, part.where, drawn, c.currentSteps)} />
             : <p role="status">{modelled.pending || building ? "Building comparison…"
               : !target && (folded?.length ?? 0) > 1 ? "Select a folded part to compare."
               : "Folded and flat comparison unavailable for this selection or timeline position."}</p>}
