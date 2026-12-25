@@ -83,6 +83,6 @@ test("a design whose steps are all built goes out as it did, and what happened t
   assert.equal((await run(["record", "approval", fine, ...WHO])).exit, 0);
   const shop = await run(["shop", fine, "--drawn", "Test", "--out", OUT]);
   assert.equal(shop.exit, 0, shop.text);
-  assert.match(shop.text, /Fine v1: 1 solid is not in these shop files yet: Block\./);
+  assert.match(shop.text, /Fine v1: 1 solid is not in the views of the whole piece, the saw list, the cover picture or the customer's approval set yet: Block\./);
   for (const kind of ["design", "correction", "customer-change"]) assert.equal((await run(["record", kind, stuck.file, ...WHO])).exit, 0, kind);
 });

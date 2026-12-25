@@ -88,12 +88,12 @@ test("a saved plate and block: a clash is named with how much they share, a touc
   assert.equal(await p.locator("aside").getByText("not in the checks yet").count(), 0);
   await p.getByRole("button", { name: "Make shop files" }).click();
   const panel = p.getByRole("region", { name: "Shop files" });
-  await panel.getByText("1 solid is not in the shop files yet: Extrude 1.").waitFor();
+  await panel.getByText("1 solid is not in the views of the whole piece, the saw list, the cover picture or the customer's approval set yet: Extrude 1. The laser cuts a solid only when").waitFor();
   await panel.getByLabel("Your name").fill("Claude test");
   await panel.getByLabel("Why").fill("solids left out");
   await panel.getByRole("button", { name: "Make them" }).click();
   const made = panel.getByRole("region", { name: "Shop results" });
-  await made.getByText("Saved Foot v1: 1 solid is not in these shop files yet: Extrude 1.").waitFor({ timeout: 120000 });
+  await made.getByText("Saved Foot v1: 1 solid is not in the views of the whole piece, the saw list, the cover picture or the customer's approval set yet: Extrude 1.").waitFor({ timeout: 120000 });
   assert.match((await made.locator("pre").textContent())!, /Solids left out\.txt/);
   await p.close();
 });
@@ -117,7 +117,7 @@ test("a saved Join of two solids that do not touch: its part is not checked and 
   await p.getByRole("tab", { name: /^Checks/ }).click();
   await p.locator("aside").getByText(/1 solid is not in the checks yet: Block: Join does not build: /).waitFor();
   await p.getByRole("button", { name: "Make shop files" }).click();
-  const both = p.getByRole("region", { name: "Shop files" }).getByText("2 solids are not in the shop files yet: Block, Pad.");
+  const both = p.getByRole("region", { name: "Shop files" }).getByText("2 solids are not in the views of the whole piece, the saw list, the cover picture or the customer's approval set yet: Block, Pad.");
   await both.waitFor();
   await p.getByLabel("Roll back to").selectOption({ label: "step 1: Plate" });
   await badge(p, "every check passes");

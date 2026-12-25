@@ -5,6 +5,9 @@ import { useState } from "preact/hooks";
 import { solidsNotInText } from "@gerarden-cad/core/solids";
 import { ask } from "./words.ts";
 
+/** What cannot show a modelled solid yet: the same words as the run's own notes (packages/shop run.ts). */
+const NOT_SHOWN = "the views of the whole piece, the saw list, the cover picture or the customer's approval set";
+
 interface Made { ok: boolean; dir?: string; files?: string[]; notes?: string[]; backup?: { ok: boolean; message: string }; refusal?: string; recordingFailedIn?: string }
 
 export function ShopPanel({ saved, name, solids, onClose }: { saved: string; name: string; solids: string[]; onClose: () => void }) {
@@ -21,7 +24,7 @@ export function ShopPanel({ saved, name, solids, onClose }: { saved: string; nam
   return (
     <section class="changes shop" aria-label="Shop files">
       <header><span>Shop files for {name}</span><button onClick={onClose}>Close</button></header>
-      {solids.length > 0 && <p>{solidsNotInText(solids, "the shop files")}</p>}
+      {solids.length > 0 && <p>{solidsNotInText(solids, NOT_SHOWN)} The laser cuts a solid only when it is flat, of one thickness, square cut and from a sheet we have. The run says why for any other.</p>}
       <div class="ask">
         <label>Your name <input aria-label="Your name" value={by} placeholder="DRAWN on the drawings" onInput={(e) => setBy((e.target as HTMLInputElement).value)} /></label>
         <label class="why">Why <input aria-label="Why" value={why} placeholder="the reason, in a few words" onInput={(e) => setWhy((e.target as HTMLInputElement).value)} /></label>
