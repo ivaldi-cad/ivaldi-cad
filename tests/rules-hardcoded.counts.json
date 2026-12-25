@@ -100,7 +100,7 @@
 "packages/mcp/src/server.ts":{"numbers":0,"words":0,"units":0},
 "packages/mcp/src/tools.ts":{"numbers":2,"words":2,"units":2},
 "packages/mcp/src/worker.ts":{"numbers":0,"words":0,"units":0},
-"packages/pricing/src/index.ts":{"numbers":8,"words":0,"units":0},
+"packages/pricing/src/index.ts":{"numbers":7,"words":0,"units":0},
 "packages/render/src/blender.ts":{"numbers":18,"words":0,"units":0},
 "packages/render/src/framing.ts":{"numbers":33,"words":0,"units":0},
 "packages/render/src/fusion.ts":{"numbers":3,"words":4,"units":0},
@@ -119,12 +119,12 @@
 "packages/shop/src/glb.ts":{"numbers":43,"words":0,"units":0},
 "packages/shop/src/index.ts":{"numbers":0,"words":0,"units":0},
 "packages/shop/src/laser.ts":{"numbers":11,"words":1,"units":0},
-"packages/shop/src/lists.ts":{"numbers":4,"words":3,"units":0},
+"packages/shop/src/lists.ts":{"numbers":3,"words":3,"units":0},
 "packages/shop/src/piecespec.ts":{"numbers":0,"words":0,"units":0},
 "packages/shop/src/run.ts":{"numbers":0,"words":0,"units":0},
-"packages/shop/src/sawhtml.ts":{"numbers":0,"words":1,"units":4},
-"packages/shop/src/sawpdf.ts":{"numbers":92,"words":1,"units":3},
+"packages/shop/src/sawhtml.ts":{"numbers":0,"words":1,"units":3},
+"packages/shop/src/sawpdf.ts":{"numbers":91,"words":1,"units":2},
 "packages/shop/src/stl.ts":{"numbers":14,"words":0,"units":0},
 "packages/shop/src/zip.ts":{"numbers":39,"words":0,"units":0},
-"packages/solver/src/index.ts":{"numbers":4,"words":0,"units":0}
+"packages/solver/src/index.ts":{"numbers":3,"words":0,"units":0}
 }

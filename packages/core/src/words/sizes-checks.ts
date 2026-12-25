@@ -4,7 +4,7 @@ import { activeRules } from "../rules/active.ts";
 import type { RuleEntry, RuleSet } from "../rules/load.ts";
 import type { PLACE_FORMATS } from "../rules/schema.ts";
 import { asSize } from "../rules/words.ts";
-import { decimal, IN_PER_FT } from "../units.ts";
+import { decimal, feet } from "../units.ts";
 
 export function settingWords(p: { label: string; about: string; kind: string }) {
   if (p.kind !== "inches" && p.kind !== "count") {
@@ -26,7 +26,7 @@ export function checkWords(row: { name: string; measured: string; expected: stri
 type Format = (typeof PLACE_FORMATS)[number];
 const formats: Record<Format, (n: number) => string> = {
   frac: asSize, in: n => `${asSize(n)}"`, dec: decimal, n3: n => n.toFixed(3), // CAD: decimal places in a rule name
-  ft: n => `${decimal(n / IN_PER_FT)} ft`, deg: n => `${decimal(n)} degrees`, n: String,
+  ft: n => `${feet(n)} ft`, deg: n => `${decimal(n)} degrees`, n: String,
 };
 /** A rule's name with the shop's numbers in their places; a number the shop has not given yet says so. */
 export const ruleName = (rule: RuleEntry, set: RuleSet): string => rule.name.replace(/\{([^:{}]+):([^{}]+)\}/g, (_, key: string, format: Format) => set.entry(key).status === "waiting" ? "(waiting)" : formats[format](set.num(key)));

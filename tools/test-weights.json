@@ -263,6 +263,7 @@
  "packages/shop/test/piece-spec.test.ts": 1,
  "packages/shop/test/run.test.ts": 1,
  "packages/shop/test/sawpdf.test.ts": 1,
+ "packages/shop/test/shop-rules.test.ts": 2,
  "packages/shop/test/sketch-laser.test.ts": 1,
  "packages/shop/test/solids.test.ts": 12,
  "packages/shop/test/stl.test.ts": 1,

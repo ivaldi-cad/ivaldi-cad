@@ -21,7 +21,7 @@
 // keyhole plates 16 o.c. with their pads); the carcass rules are N/A on it.
 import { cutCode, toWorld, worldBox, type Box, type ItemBody, type ItemPart, type Part, type PanelPart, type SheetPart, type Vec3 } from "@gerarden-cad/core/part";
 import { stepWords } from "@gerarden-cad/core/words/steps";
-import { decimal, fraction as fmtInches, IN_PER_FT } from "@gerarden-cad/core/units";
+import { decimal, feet, fraction as fmtInches, IN_PER_FT } from "@gerarden-cad/core/units";
 import type { StepInfo } from "@gerarden-cad/core/steps";
 import { SLIDE_BLANKS } from "@gerarden-cad/core/constants";
 import { activeRules } from "@gerarden-cad/core/rules/active";
@@ -211,7 +211,7 @@ function pieceChecks(parts: Part[], piece: Subject, modelled: readonly SolidPart
     if (r > worst) { worst = r; worstName = `${p.name} cut at ${fmtInches(p.length)}`; }
   }
   add({ rule: "R16", name: "No part longer than its stock", state: long.length ? "FAIL" : "PASS",
-    measured: long.length ? long.join("; ") : "all within their stock", expected: `steel within ${fmtInches(v("STICK_LENGTH"))} (${fmtNum(v("STICK_LENGTH") / IN_PER_FT)} ft), channel within its 20 ft stick, straps within their ${fmtInches(v("STRAP_BLANK"))} blank, slide plates within their Blum mount blank (${Object.values(blanks).map(fmtInches).join(", ").replace(/, (?=[^,]*$)/, " or ")})`, parts: long });
+    measured: long.length ? long.join("; ") : "all within their stock", expected: `steel within ${fmtInches(v("STICK_LENGTH"))} (${feet(v("STICK_LENGTH"))} ft), channel within its 20 ft stick, straps within their ${fmtInches(v("STRAP_BLANK"))} blank, slide plates within their Blum mount blank (${Object.values(blanks).map(fmtInches).join(", ").replace(/, (?=[^,]*$)/, " or ")})`, parts: long });
   // Reported, not judged: rounding to 1/16 moves a length at most 1/32, so the
   // number shows how far the cut list is from the model (a question for Dave).
   add({ rule: "R64", name: "Cut list lengths to 1/16 (rounding from the model)", state: worst <= 1 / 32 + 1e-9 ? "PASS" : "FAIL",

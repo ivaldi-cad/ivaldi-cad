@@ -6,7 +6,8 @@
 // typed, so no extra font is needed.
 import path from "node:path";
 import type PDFDocument from "pdfkit";
-import { sawSolidWords, stickText, type SawList } from "./lists.ts";
+import { v } from "@gerarden-cad/core";
+import { sawSolidWords, stickText, stockHeading, type SawList } from "./lists.ts";
 import { PaperDocument } from "./paper.ts";
 import type { SawHead } from "./sawhtml.ts";
 
@@ -180,12 +181,12 @@ export function sawListPDF(s: SawList, h: SawHead): Promise<Uint8Array> {
   // At most 12 sticks to a row, so no row outgrows a page; a member with more runs on in rows marked continued.
   const PER_ROW = 12;
   const body: Cell[][] = s.members.flatMap((m) => Array.from({ length: Math.max(1, Math.ceil(m.sticks.length / PER_ROW)) }, (_, k): Cell[] => [
-    { text: k > 0 ? `${m.member}, continued` : m.stick === 288 ? m.member : `${m.member}\n${m.stickLabel}`, font: "Helvetica", size: 9.5, align: "left" },
+    { text: k > 0 ? `${m.member}, continued` : m.stick === v("STICK_LENGTH") ? m.member : `${m.member}\n${m.stickLabel}`, font: "Helvetica", size: 9.5, align: "left" },
     { text: k > 0 ? "" : String(m.sticks.length), font: "Helvetica", size: 9.5, align: "center" },
     { text: m.sticks.slice(k * PER_ROW, (k + 1) * PER_ROW).map((x, i) => `#${k * PER_ROW + i + 1}: ${stickText(x, m.stick)}`).join("\n"), font: "Helvetica", size: 9, align: "left" },
   ]));
   const t = rows(doc, sw, ["MEMBER", "STICKS", "STICK PLAN (cuts per stick, then drop)"], body);
-  place(t, 8, (cont) => heading(doc, y + 8, "STOCK TO PULL", `24' sticks unless noted, 1/8" kerf, longest cuts first${cont ? ", continued" : ""}`), 20);
+  place(t, 8, (cont) => heading(doc, y + 8, "STOCK TO PULL", `${stockHeading()}${cont ? ", continued" : ""}`), 20);
   if (y + 20 > BOTTOM) newPage();
   doc.fillColor(INK).font("Helvetica-Bold").fontSize(9).text(`Total: ${s.total} pieces.`, L, y + 5, { continued: true })
     .font("Helvetica").text(" Use drops from stock on hand first if they are long enough.");

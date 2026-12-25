@@ -6,9 +6,13 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { GERARDEN, loadRuleSet, SCHEMA, sketchTools as T } from "@gerarden-cad/core";
+import { buildDesign, GERARDEN, intentOf, loadRuleSet, SCHEMA, sketchTools as T } from "@gerarden-cad/core";
 import { useRules } from "@gerarden-cad/core/rules/active";
+import { withRules } from "@gerarden-cad/core/rules/scope";
+import { stickWords } from "@gerarden-cad/core/rules/words";
 import { loadShop, rulesOn, toTell, useBuiltIn } from "@gerarden-cad/core/rules/store";
+import { runChecks } from "@gerarden-cad/geom";
+import { priceDesign } from "@gerarden-cad/pricing";
 import { run as runs, type Result } from "../src/index.ts";
 import gerarden from "../../core/src/rules/gerarden.json" with { type: "json" };
 
@@ -149,6 +153,18 @@ test("a number that is waiting stops a piece that is built from it, by its name"
   const r = await run(["check", design]);
   assert.equal(r.exit, 2); assert.match(r.text, /^Test Shop has not given FACE_RECESS yet \(it is marked waiting\), and this needs it\.\nRules on: Test Shop \(test-shop@1\)\.$/);
   assert.equal(r.json.rules, "test-shop@1");
+});
+
+test("a stick that is no whole number of feet is written one way in a check, a price and a rule's own name", () => {
+  const s: J = structuredClone(gerarden); Object.assign(s, { id: "test-shop", version: 1, name: "Test Shop" });
+  s.machines.saw.STICK_LENGTH.value = 250; s.rules.find((r: J) => r.check === "stock.length").name = "None over {STICK_LENGTH:ft}";
+  const feet = withRules(loadRuleSet(s), () => {
+    const d = JSON.parse(fs.readFileSync(design, "utf8")); delete d.drawn;
+    const b = buildDesign(d), row = runChecks(b.parts, intentOf(b.design)).find((c) => /^None over/.test(c.name))!;
+    return [row.name, /within 250 \(([^)]*)\)/.exec(row.expected)?.[1], stickWords(), ...new Set(JSON.stringify(priceDesign(d, { rates: {} })).match(/[\d.]+' stick/g))];
+  });
+  assert.deepEqual(feet, ["None over 20.833 ft", "20.833 ft", "20.833 ft stick", "20.833' stick", "20' stick"].slice(0, feet.length));
+  assert.ok(feet.length >= 4);
 });
 
 test("the shop files are made by the shop's own rules, and by none when the set changes just as the tool starts", async () => {
