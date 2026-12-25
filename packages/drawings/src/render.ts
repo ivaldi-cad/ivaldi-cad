@@ -5,10 +5,11 @@
 // on any PC and in the tests without a graphics card. Making the picture is
 // kept apart from placing it on the sheet (cover.ts), so sheet tests need no
 // browser.
+import fs from "node:fs";
 import path from "node:path";
-import { buildDesign, templateKind } from "@gerarden-cad/core";
+import { buildDesign, Refusal, safeName, templateKind, type Design } from "@gerarden-cad/core";
 import { boughtMeshes, isSolid, look, mesh } from "@gerarden-cad/geom";
-import { solidLook, solidMesh, type ShopSolid } from "@gerarden-cad/shop";
+import { exportName, solidLook, solidMesh, type ShopSolid } from "@gerarden-cad/shop";
 import type { CoverPart, CoverScene } from "./cover-scene.ts";
 
 type V3 = [number, number, number];
@@ -170,6 +171,30 @@ async function sceneScript(): Promise<string> {
   return r.outputFiles[0]!.text;
 }
 
+/** The set's file name as the shop names them: "<customer> - <item> <version> - Shop Drawing (QTY n).pdf". */
+export const setName = (d: Design) => safeName(exportName(d), ` - Shop Drawing (QTY ${d.qty}).pdf`);
+
+/**
+ * The browser that draws the picture. The installed program carries none, so it takes the Edge that Windows has; everything
+ * else takes Playwright's own, whatever the computer. Only the maker of the installer writes this file, into its payload.
+ */
+async function openBrowser(design: unknown) {
+  const edge = fs.existsSync(path.join(import.meta.dirname, "../../../.ivaldi-installed"));
+  const { chromium } = await import("playwright");
+  try {
+    return await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"], ...(edge && { channel: "msedge" }) });
+  } catch (e) {
+    const message = (e as Error).message.split("\n")[0]!; // the browser's own lines come after it
+    // The disk's own fault, as "ENOSPC: no space left": the shop files have words for it.
+    if (/\bE[A-Z]+: /.test(message)) throw e;
+    const none = /is not found at|executable doesn't exist/i.test(message);
+    const why = edge
+      ? `by Microsoft Edge, and Edge ${none ? "is not on this computer. Install it from Microsoft" : "does not start on this computer. Open Edge once by hand to see what is wrong"}, then make the shop files again`
+      : `by a browser, and Playwright's ${none ? "is not on this computer. Install it" : "does not start on this computer. Install it again"} with: npx playwright install chromium-headless-shell`;
+    throw new Refusal(`"${setName(design as Design)}" could not be made: its cover picture is drawn ${why}. The shop files were stopped there.`, { cause: e });
+  }
+}
+
 /** The cover picture of a design as PNG bytes, its kind's cover size (coverStyle) unless asked otherwise. */
 export async function renderCover(design: unknown, size?: { width: number; height: number }, modelled?: readonly ShopSolid[]): Promise<Buffer> {
   const style = coverStyle(String((design as { template?: unknown }).template ?? ""));
@@ -190,8 +215,7 @@ export async function renderCover(design: unknown, size?: { width: number; heigh
     edge: 2.6 * px.width / COVER_PX.width,
   };
   const script = await sceneScript();
-  const { chromium } = await import("playwright");
-  const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const browser = await openBrowser(design);
   try {
     const page = await browser.newPage({ viewport: { width: px.width, height: px.height }, deviceScaleFactor: 1 });
     const errors: string[] = [];

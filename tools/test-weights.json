@@ -159,6 +159,7 @@
  "packages/drawings/test/cutsheet.test.ts": 1,
  "packages/drawings/test/errors.e17.test.ts": 10,
  "packages/drawings/test/errors.e28.test.ts": 21,
+ "packages/drawings/test/errors.e47-browser.test.ts": 8,
  "packages/drawings/test/layouts.test.ts": 1,
  "packages/drawings/test/long-notes.test.ts": 137,
  "packages/drawings/test/notes.test.ts": 1,
