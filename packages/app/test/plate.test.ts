@@ -110,6 +110,15 @@ test("what goes when a plate is turned to wood or drawn corner by corner is name
   assert.equal(JSON.stringify(withStock(plate({ holes: [], slots: [] }), "walnut 3/4")), JSON.stringify({ ...plate({ holes: [], slots: [] }), stock: "walnut 3/4", r: 0, finish: "stain per job" }), "the file of a plain one is as it was");
 });
 
+test("a side of a plate or a cut-out under nothing is refused in words, and the last good plate stays", () => {
+  const p = plate({ holes: [{ x: 3, y: 3, d: 0.5 }], slots: [{ x: 6, y: 3, w: 2, h: 0.5, r: 0.25 }], notches: [{ edge: "top", at: 9, w: 1, depth: 0.5 }] });
+  assert.equal(plateAlone(p, resolve), "");
+  for (const key of ["w", "h", "hd0", "sw0", "sh0", "nw0", "nd0"]) {
+    const left = typed(open(p), key, "-1");
+    assert.ok(left.bad[key], `${key} takes -1`); assert.deepEqual(left.item, p, key);
+  }
+});
+
 test("steel too thin to cut is refused before the plate is made, by the shop file's own rule and number, and never by the design file's", () => {
   const at = (x: number, more: object = {}) => plate({ holes: [{ x, y: 2, d: 0.375 }], ...more });
   const file = (p: DrawnPlate) => { try { laserPack([buildDesign(design([p]))]); return ""; } catch (e) { return (e as Error).message; } };

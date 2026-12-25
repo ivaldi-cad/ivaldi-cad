@@ -2,9 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cutList, SCHEMA } from "@gerarden-cad/core";
-import { memberFrame, type Drawn, type DrawnMember } from "@gerarden-cad/core/drawn";
+import { fractionWithDecimal } from "@gerarden-cad/core/units";
+import { drawnParts, memberFrame, type Drawn, type DrawnMember } from "@gerarden-cad/core/drawn";
 import { cutListCSV } from "@gerarden-cad/shop";
-import { FRAME, frameTubes, landed, LENGTH, MEMBER, memberProblem, newFrame, newMember, offFace, stepped, travel, typeBox, type MemberEd, type P3 } from "../src/member.ts";
+import { FRAME, frameTubes, landed, LENGTH, MEMBER, memberProblem, newFrame, newMember, offFace, settleBox, stepped, travel, typeBox, type FrameEd, type MemberEd, type P3 } from "../src/member.ts";
 import { buildModel } from "../src/model.ts";
 
 const sizes: Record<string, number> = { Deck: 20 };
@@ -26,6 +27,37 @@ test("a length moves only what lies along the member: a start that is a named si
   const at = typeBox(MEMBER, e, LENGTH, "12", e, resolve).item;
   assert.deepEqual(at.to, [2, 2, "(Deck) + 12"]);
   assert.equal(memberFrame(resolve([at])[0] as DrawnMember).length, 12);
+});
+
+test("a length is cut as it is typed, whichever way the member runs: 4,000 made up ones, read as the cut list reads them", () => {
+  const typed = (m: DrawnMember, text: string) => { const e = ed(m), at = settleBox(MEMBER, typeBox(MEMBER, e, LENGTH, text, e, resolve), LENGTH, e, resolve); assert.deepEqual(at.bad, {}, text); return resolve([at.item])[0] as DrawnMember; };
+  // Its length as the saw list says it and cuts it: 10.09374 in the model would be 10-1/16 there, a sixteenth short of 10-1/8.
+  const cut = (m: DrawnMember) => fractionWithDecimal(cutList(drawnParts([m], 1)).steel[0]!.length);
+  assert.equal(cut(typed(member("Slant", [0, 0, 0], [2, 3, 0]), "10.0938")), "10-1/8 [10.0938]");
+  let seed = 7;
+  const any = (n: number) => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647) * n; }, size4 = (x: number) => Number(x.toFixed(4));
+  const wrong: string[] = [];
+  for (let i = 0; i < 4000; i++) {
+    const from = [any(80), any(80), any(80)].map(size4) as P3, way = [any(2) - 1, any(2) - 1, i % 3 ? any(2) - 1 : 0].map((x) => (any(1) < 0.1 ? x / 1000 : x)), to = from.map((x, k) => size4(x + 20 * way[k]!)) as P3; // CAD: one in three lies flat, and some lean by a hair
+    // Every other one is right beside the half of a sixteenth, where a hair more or less is another cut.
+    const long = i % 2 ? size4(3 + any(180)) : size4((Math.floor(48 + any(2800)) + 0.5) / 16 + (i % 4 ? 0.00005 : -0.00005)), m = member(`M${i}`, from, to);
+    if (memberFrame(m).length < 1) continue;
+    const got = cut(typed(m, String(long)));
+    if (got !== fractionWithDecimal(long)) wrong.push(`${long} is cut ${got}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("a length under nothing is refused in words, and the last good member stays as it was, not turned round", () => {
+  const m = member("Rail", [0, 0, 0], [24, 0, 0]), e = ed(m);
+  for (const text of ["-10", "0", "4 - 6"]) {
+    const live = typeBox(MEMBER, e, LENGTH, text, e, resolve), left = settleBox(MEMBER, live, LENGTH, e, resolve);
+    assert.deepEqual([live.item, left.item], [m, m], text);
+    assert.match(left.bad[LENGTH] ?? "", /^Length: ".*" is no length/);
+  }
+  // A frame's sides are refused too.
+  const item = newFrame(1, 0), f: FrameEd = { item, orig: null, start: item, typed: {}, bad: {} };
+  for (const key of ["fw", "fh"]) { const left = settleBox(FRAME, typeBox(FRAME, f, key, "-10", f, resolve), key, f, resolve); assert.ok(left.bad[key], key); assert.deepEqual(left.item, item); }
 });
 
 test("a click puts an end: on the ground it rests there, a tube that stands starts on it, and one that butts a face runs dead straight", () => {
