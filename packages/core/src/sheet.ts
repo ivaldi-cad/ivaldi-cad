@@ -5,6 +5,7 @@
 import { bendAllowance, bendDeduction, outsideSetback, type BendRow } from "./bend.ts";
 import { flatPattern } from "./flat.ts";
 import { KeptRefusal, Refusal } from "./refusal.ts";
+import { decimal } from "./units.ts";
 import { deg, MIN_WEB, norm, thinnestWeb, type Entity, type Web } from "./web.ts";
 
 export type Edge = "bottom" | "right" | "top" | "left";
@@ -225,7 +226,7 @@ function build(row: BendRow, plate: Plate, flanges: readonly Flange[], tooBig: T
     }
     if (c.hit) {
       const ask = asked(p, q, "to") ?? asked(q, p, "from");
-      throw new Refusal(`The ${e} flange at ${p.flange.angle} degrees and the ${q.flange.edge} flange at ${q.flange.angle} degrees lean back into each other at their corner: ${ask ? `${ask}, or ` : "no stop distance here builds, so "}${flatter(p, q)}.`);
+      throw new Refusal(`The ${e} flange at ${decimal(p.flange.angle)} degrees and the ${q.flange.edge} flange at ${decimal(q.flange.angle)} degrees lean back into each other at their corner: ${ask ? `${ask}, or ` : "no stop distance here builds, so "}${flatter(p, q)}.`);
     }
     (p as { b: number }).b = c.pc.b;
     (q as { a: number }).a = c.qc.a;
@@ -257,7 +258,7 @@ function build(row: BendRow, plate: Plate, flanges: readonly Flange[], tooBig: T
       const least = lastGood(up(leans(g, p) + leans(g, q)), across, 1e4, (v) => builds(wide(v), flanges)); // CAD: four decimals
       if (least !== undefined) ways.push(`make the plate at least ${least} in from its ${e} edge to its ${o} edge`);
     }
-    const lip = (x: Raw) => `${x.flange.edge} flange (${x.flange.height} in at ${x.flange.angle} degrees)`;
+    const lip = (x: Raw) => `${x.flange.edge} flange (${x.flange.height} in at ${decimal(x.flange.angle)} degrees)`;
     throw new Refusal(`The ${lip(p)} and the ${lip(q)} run into each other: ${ways.join(", or ") || `no one change builds the whole plate, so ${sheet(plate, held("angle", 90)) ? "make them lower" : "bring them back to 90 degrees"} first`}.`); // CAD: square flanges, which take more of the sheet
   }
   const web = cuttable(g);

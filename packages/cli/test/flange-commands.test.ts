@@ -43,7 +43,7 @@ async function no(dir: string, argv: string[], words: RegExp) {
   assert.deepEqual(everything(dir), before, `${argv.join(" ")} was refused and still wrote`);
 }
 const near = (got: number | undefined, want: number, what = "") => assert.ok(got !== undefined && Math.abs(got - want) < 1e-6, `${what} ${got}, not ${want}`);
-const blank = async () => (await ok(["new", "blank@1", "--customer", "Shop Stock", "--job", "Flanges", "--item", "Tray"])).file;
+const blank = async (item = "Tray") => (await ok(["new", "blank@1", "--customer", "Shop Stock", "--job", "Flanges", "--item", item])).file;
 const base = (stock = "sheet 11ga", w = 12, h = 6) => ["plate", "add", "Base", `stock=${stock}`, "plane=top", "at=0,0,1", `w=${w}`, `h=${h}`];
 const LIP = ["flange", "add", "Lip", "plate=Base", "edge=bottom", "height=2"];
 /** What the lists and the laser file say of a design with one plate, read from its saved file. */
@@ -186,7 +186,7 @@ test("what a flange cannot take is refused by its name and the box, and nothing 
     [["change", "Lip", "angle=136"], /"Lip": The bottom flange's angle must be 1 to 135 degrees, not 136/],
     [["change", "Lip", "height=-2"], /"Lip"/],
     [["change", "Lip", "height="], /"Lip": height= is empty/],
-    [["change", "Lip", "height=deep"], /"Lip".*deep.*named size/],
+    [["change", "Lip", "height=deep"], /^Lip height: "deep" is not a named size/],
     [["change", "Lip", "from=7", "to=6"], /"Lip": The bottom flange would be shorter than 0/],
     [["change", "Lip", "r=1/8"], /"Lip": r= is not typed: the inside radius and the K factor are the bend table's row for the plate's steel/],
     [["change", "Lip", "radius=1/8"], /"Lip": radius= is not typed/],
@@ -218,4 +218,44 @@ test("saved and opened again the design is the same letter for letter, and gives
   assert.equal(fs.readFileSync(made.file, "utf8"), old, "the version before keeps every byte");
   assert.equal(JSON.stringify(back.design.drawn), JSON.stringify(made.design.drawn));
   assert.deepEqual(back.flats, made.flats);
+}));
+
+test("a switched off lip named in other letters is still said to be off", () => inTemp(async () => {
+  const { file } = await build(await blank(), [base(), ["flange", "add", "BotLip", ...LIP.slice(3)], ["step", "off", "BotLip"]]);
+  assert.match((await ok(["flange", file, "change", "botlip", "height=3"])).text, /"BotLip" is turned off, so it is not in the flat\. Turn it on with ivaldi step \.\.\. on "BotLip"/);
+}));
+
+const saysOnce = async (argv: string[], text: string) => assert.equal((await run([...argv, ...WHO])).text, text);
+test("a refusal says the step's name once, in every command", () => inTemp(async () => {
+  const { file } = await build(await blank(), [base(), LIP, ["sketch", "add", "Outline", "plane=top", "at=20,0,0", "--rect", "0,0,6,4"], ["extrude", "add", "Block", "sketch=Outline", "distance=1"]]);
+  const unknown = '"no_such" is not a named size or a setting. The named sizes are none yet. Type a size in inches, such as 12, 12-1/2 or 12.5, or the name of a named size. Nothing was written.';
+  await saysOnce(["plate", file, "add", "PBad", "stock=sheet 11ga", "at=0,0,0", "w=no_such", "h=6"], `PBad w: ${unknown}`);
+  await saysOnce(["member", file, "add", "MBad", "stock=tube 1x1 16ga", "from=0,0,0", "to=no_such,0,0"], `MBad to: ${unknown}`);
+  await saysOnce(["extrude", file, "add", "BBad", "sketch=Outline", "distance=no_such"], `BBad distance: ${unknown}`);
+  await saysOnce(["extrude", file, "change", "block", "distance=no_such"], `Block distance: ${unknown}`);
+  await saysOnce(["flange", file, "change", "Lip", "angle=no_such"], `Lip angle: ${unknown}`);
+  // A new name typed with a setting that is wrong: the name it has now, and no other.
+  for (const typed of ["Lip", "lip"]) await saysOnce(["flange", file, "change", typed, "name=NewLip", "badkey=1"], '"Lip": a flange takes plate=, edge=, height=, angle=, way=, from=, to=, and name= to rename it, not badkey=. Nothing was written.');
+  await saysOnce(["extrude", file, "change", "block", "name=NewBlock", "distance="], '"block": distance= is empty. Type a size in inches, such as 12, 12-1/2 or 12.5, or the name of a named size. distance= is more than 0 and at most 1000 inches. Nothing was written.');
+  // A name that is only the first letters of the reason is not the name said.
+  assert.match((await run(["flange", file, "add", "T", "plate=Base", "edge=top", "height=0.1", ...WHO])).text, /^"T": The top flange/);
+}));
+
+test("with its plate off: a flange refused ends its sentence, and a hole that would stop the flange is refused as the hole", () => inTemp(async (dir) => {
+  const { file } = await build(await blank(), [base(), LIP, ["step", "off", "Base"]]);
+  await saysOnce(["flange", file, "add", "Top", "plate=Base", "edge=top", "height=2"], '"Top": waits on Base, which is turned off. Nothing was written.');
+  await no(dir, ["plate", file, "change", "Base", "--hole", "6,3,1/2"], /^With this change "Lip" would no longer build: .*holes, slots or notches.*[^.]\. Nothing was written\.$/);
+  assert.equal((await ok(["plate", file, "change", "Base", "w=14"])).design.drawn![0]!.off, true);
+}));
+
+test("the angle on the laser file is the one the flat was worked out for and the answer says", () => inTemp(async (dir) => {
+  for (const [typed, says] of [["45.25", "45.25"], ["22-1/2", "22.5"], ["100/3", "33.3333"], ["90", "90"]] as const) {
+    const made = await build(await blank(`Tray ${says}`), [base().with(5, "at=0,0,0.1196"), [...LIP, `angle=${typed}`]]), shop = await run(["shop", made.file, "--drawn", "Test", "--out", path.join(dir, "shop")]);
+    assert.match(made.text, new RegExp(`up ${says} degrees`));
+    const dxf = (shop.json.files as string[])?.find((f) => f.endsWith(".dxf"));
+    assert.ok(dxf, shop.text);
+    assert.ok(fs.readFileSync(path.join(shop.json.dir as string, dxf), "utf8").includes(`\r\nUP ${says}\r\n`), typed);
+  }
+  const { file } = await build(await blank("Lean"), [base(), [...LIP, "angle=400/3"]]);
+  await no(dir, ["flange", file, "add", "Side", "plate=Base", "edge=right", "height=2", "angle=400/3"], /The bottom flange at 133\.3333 degrees and the right flange at 133\.3333 degrees/);
 }));

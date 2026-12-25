@@ -161,7 +161,7 @@ export const commandEntries = {
       "Drawn steps are plates, members and frames' tubes, sketches, solids, holes, flanges and the rest, in the order they are built. list shows each with whether it builds; --json gives what each one holds.",
       "A step does not move above one it is made from, or below one made from it.",
       "remove is refused while another step is made from it.",
-      "earlier, later and remove are refused when a step that built before would no longer build: the answer names it and why, and nothing is written.",
+      "earlier, later, on and remove are refused when a step that built before would no longer build: the answer names it and why, and nothing is written. on is refused too when the step itself does not build; one that waits on a step still off may be turned on.",
       WHO,
     ],
     examples: ['ivaldi step "Stand v3.json" list', 'ivaldi step "Stand v3.json" off "Rail" --by Dave --why "Try it without the rail"'],

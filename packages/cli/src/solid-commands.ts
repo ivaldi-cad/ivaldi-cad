@@ -7,7 +7,7 @@ import { buildAround, checkKept, decimal, PrecisionRefusal, Refusal, sketchTools
 import { either, FARTHEST, SMALLEST } from "@gerarden-cad/core/drawn-common";
 import { placeShape, type Caught } from "@gerarden-cad/core/sketch-draw";
 import { lookOver } from "@gerarden-cad/server/src/solids.ts";
-import { follow, kept, mustBuild, named, refused, SETTING, settings, size, stillBuilds, useInstead, without, type DrawnArgs } from "./drawn-commands.ts";
+import { about, follow, kept, mustBeSeen, mustBuild, named, refused, SETTING, settings, size, stillBuilds, useInstead, without, type DrawnArgs } from "./drawn-commands.ts";
 import { COMMANDS } from "./guide.ts";
 import { saveVersion, solvedDrawing, type Answer } from "./index.ts";
 
@@ -144,14 +144,13 @@ function wayOf(step: Fields, list: readonly DrawnStep[]): "away" | "toward" {
 
 /** What the solid modeller says before anything is written: each step made here builds, and none that built before stops. */
 async function modellerAgrees(old: Design, next: Design, made: Set<string>): Promise<void> {
-  const say = (name: string, why: string) => (why.includes(`"${name}"`) || why.startsWith(name) ? why : `"${name}": ${why}`).replace(/\.?$/, ".");
   // One that is turned off is tried turned on, as for a plate.
   const tried = { ...next, drawn: next.drawn!.map((s) => (made.has(s.name) && s.off ? { ...s, off: false } as DrawnStep : s)) };
   buildAround(checkKept(tried)); // the parts beside the solids: refused here in core's words
   const { notBuilt, unseen } = await lookOver(tried);
-  if (unseen) throw new Refusal(`The solid modeller did not look at this change, so it is not known whether it builds. ${unseen}`.replace(/\.?$/, "."));
+  mustBeSeen(unseen);
   const mine = notBuilt.find((s) => made.has(s.name));
-  if (mine) throw new Refusal(say(mine.name, mine.why!));
+  if (mine) throw new Refusal(about(mine.name, mine.why!.replace(/\.?$/, ".")));
   await stillBuilds(old, notBuilt);
 }
 
@@ -241,7 +240,7 @@ export async function solidCommand(a: DrawnArgs, who: () => { by: string; why: s
     await modellerAgrees(renamedIn(old, did.renamed), { ...old, drawn: next }, did.made);
   } catch (e) {
     if (!(e instanceof Refusal) || /Nothing was written\.$/.test(e.message)) throw e;
-    throw refused(e.message.includes(`"${name}"`) ? e.message : `"${name}": ${e.message}`); // a box that is no good is said with its step
+    throw refused(about(name, e.message)); // a box that is no good is said with its step
   }
   const before = await measured(old);
   const answer = await saveVersion(old, {}, w, { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) }, next);

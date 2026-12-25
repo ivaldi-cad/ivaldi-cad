@@ -65,3 +65,20 @@ test("a refusal comes back in the command's words with nothing written, and an u
   assert.match(radius.text, /radius/);
   assert.equal(fs.readdirSync(data, { recursive: true }).length, was);
 });
+
+test("ivaldi_step turns on no step that leaves the design unable to be made, a flange or a cut, and lets one wait", { timeout: 120000 }, async () => {
+  const start = await call("new", { template: "blank@1", params: {}, customer: "Shop Stock", job: "Trays", item: "Turned on", ...WHO });
+  let file = start.json.file;
+  const does = async (tool: string, args: Record<string, unknown>) => { const r = await call(tool, { design: file, ...args, ...WHO }); if (r.json?.ok) file = r.json.file; return r; };
+  const lip = { plate: "Base", edge: "bottom" };
+  await does("plate", { action: "add", name: "Base", params: { stock: "sheet 7ga", plane: "top", at: [0, 0, 0.1793], w: 12, h: 6 } });
+  await does("flange", { action: "add", name: "Lip", params: { ...lip, height: 2 } });
+  await does("step", { action: "off", name: "Lip" });
+  assert.equal((await does("flange", { action: "add", name: "Other", params: { ...lip, height: 3 } })).json.ok, true);
+  const files = () => (fs.readdirSync(data, { recursive: true }) as string[]).sort(), was = files();
+  const no = await does("step", { action: "on", name: "Lip" });
+  assert.ok(no.isError);
+  assert.match(no.text, /With this change "Other" would no longer build: the bottom edge already has the flange "Lip"\. Nothing was written\./);
+  assert.deepEqual(files(), was);
+  for (const [action, name] of [["off", "Other"], ["off", "Base"], ["on", "Lip"], ["on", "Base"]]) assert.equal((await does("step", { action, name })).json.ok, true, `${action} ${name}`);
+});

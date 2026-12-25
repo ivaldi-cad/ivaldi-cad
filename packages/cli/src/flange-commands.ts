@@ -40,8 +40,8 @@ function flatOf(d: Design, plate: string) {
   };
 }
 
-/** The answer of a save, with the flat of each plate the flange is or was on, before and after. */
-export function withFlats(answer: Answer, old: Design, plates: string[], name: string): Answer {
+/** The answer of a save, with the flat of each plate the flange is or was on, before and after. name: the flange as it is called now, or none when it was taken out. */
+export function withFlats(answer: Answer, old: Design, plates: string[], name: string | undefined): Answer {
   const next = answer.json.design as Design, flats = (d: Design) => [...new Set(plates)].flatMap((p) => flatOf(d, p) ?? []);
   const before = flats(old), after = flats(next), at = (p: readonly [number, number]) => p.map((n) => decimal(n)).join(", ");
   const says = (f: (typeof after)[number]) => `${f.sizeText}, ${f.weightLb.toFixed(2)} lb`;

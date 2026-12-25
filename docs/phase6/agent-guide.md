@@ -288,7 +288,7 @@ ivaldi step <design.json> list   or   ivaldi step <design.json> earlier|later|of
 - A step does not move above one it is made from, or below one made from it.
 - off keeps a step in the design but builds nothing for it; on puts it back. A step made from one that is off waits, and until it is turned on or taken out the design is not finished: ivaldi check, cutlist, parts and set name each step that is not built, what it waits for and why, as the screen does, and exit 1, and nothing goes out of it (ivaldi shop, price, render and record approval refuse it).
 - remove is refused while another step is made from it.
-- earlier, later and remove are refused when a step that built before would no longer build: the answer names it and why, and nothing is written.
+- earlier, later, on and remove are refused when a step that built before would no longer build: the answer names it and why, and nothing is written. on is refused too when the step itself does not build; one that waits on a step still off may be turned on.
 - It records the new version in the job record with --by (who) and --why (the reason, in a few words); both are required.
 
 Examples:
