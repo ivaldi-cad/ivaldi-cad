@@ -2,6 +2,7 @@
 // the place and what was read, and say what to give. Before, many of these built a wrong shape without a word.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { initKernel, replay, replayStep, runFeatures, type Feature, type PlaneSpec } from "../src/index.ts";
 
 before(() => initKernel());
@@ -144,7 +145,7 @@ test("a step this program does not know, and words it does not read, are refused
   // A missing mode was read as "keep only the overlap".
   const { mode: _, ...noMode } = box as unknown as Record<string, unknown>;
   assert.match(refused(on(box, noMode as unknown as Feature), "no mode"), /the mode is \(nothing\)/);
-  assert.match(refused(changed("row", "copies.row.n", 2.5), "n 2.5"), /the row's n is \(2\.5\)\. Give how many copies: a whole number, 1 or more\./);
+  assert.match(refused(changed("row", "copies.row.n", 2.5), "n 2.5"), /the row's n is \(2\.5\)\. Give how many copies: a whole number, 1 to 100\./);
   assert.match(refused(changed("filletTop", "edges", { plane: "XY", at: 2, dir: "Z" }), "two ways"), /edges has "plane", "at" and "dir"/);
   assert.match(refused(changed("shell", "open", { plane: "XY", at: 2, side: "max" }), "two ways"), /the opening has "plane", "at" and "side"/);
   assert.match(refused(changed("extrude", "region.outer", { rect: [0, 0, 4, 4], circle: circle.circle }), "two shapes"), /the outline has "rect" and "circle"\. Give it one of /);
@@ -181,4 +182,176 @@ test("what may be left out still may", () => {
     if (bad.status !== "ok") assert.match(bad.message!, /separate pieces/);
   }
   assert.equal(replay(changed("extrude", "region.holes", [])).steps[0]!.status, "ok");
+});
+
+// Step 2.46e: a size or a count that cannot be meant. [the step, where, the values no part can have, the words for that place]
+const NEVER: [string, string, number[], RegExp][] = [
+  ["disc", "region.outer.circle.r", [0, -1, 1e-9], /the outline's circle r/], ["extrude", "region.holes.0.circle.r", [0, -0.5], /hole 1's circle r/],
+  ["slot", "region.outer.slot.w", [0, -3], /slot w/], ["slot", "region.outer.slot.h", [0, -2], /slot h/], ["slot", "region.outer.slot.r", [-0.5], /slot r/],
+  ["row", "copies.row.n", [0, -1, 101, 1e9], /the row's n .* 1 to 100/], ["turned", "copies.circle.n", [0, 101], /the circle of copies's n .* 1 to 100/],
+  ["turned", "copies.circle.angle", [0, 361, -720], /the circle of copies's angle/], ["revolve", "angle", [0, 361, 450, -361], /the angle/],
+  ["hole", "d", [0, -1], /the hole's d/], ["hole", "depth", [0, -1], /the depth/], ["hole", "bore.d", [0, -2], /the counterbore's d/], ["hole", "bore.depth", [0, -0.5], /the counterbore's depth/],
+  ["sink", "sink.d", [0, -2], /the countersink's d/], ["sink", "sink.angle", [0, -90, 180, 200, 450], /the countersink's angle/],
+  ["fillet", "r", [0, -1, 1e-12], /the fillet's r/], ["filletGroup", "r", [0, -1, 1e-12], /the fillet's r/], ["chamfer", "d", [0, -1, 1e-12], /the chamfer's d/],
+  ["shell", "thickness", [0, -1, 1e-12], /the thickness/], ["shellBox", "thickness", [0, -1, 1e-12], /the thickness/],
+  ["drillRow", "copies.row.n", [0, -1, 1, 2.5, 33], /the row's n .* a whole number, 2 to 32/], ["slot", "region.outer.slot.r", [1.0001, 5, 1e-8], /slot r .* 0 for square corners, or more, up to half the smaller side \(1\)/],
+  ["drill", "circles.0.d", [0, -0.5], /circle c1's d/], ["drill", "depth", [0, -1], /the depth/],
+];
+for (const [step, where, values, place] of NEVER) {
+  test(`${step}: ${where} of ${values.join(", ")} is refused by name, with what was read`, () => {
+    for (const v of values) {
+      const message = refused(changed(step, where, v), `${where} ${v}`);
+      assert.match(message, place);
+      assert.ok(message.includes(`(${v}). Give `), message);
+    }
+  });
+}
+
+test("a rectangle with no width or height, and a direction or a step of no length, are refused by name", () => {
+  for (const flat of [[0, 0, 0, 4], [0, 4, 4, 4]]) assert.match(refused(changed("extrude", "region.outer.rect", flat), "flat"), /the outline's rectangle is \(.*\)\. Give four numbers.* must not be 0/);
+  for (const [step, where, place] of [["extrude", "plane.x", /the plane's x direction is/], ["extrude", "plane.normal", /the plane's normal is/], ["row", "copies.row.step", /the row's step is/],
+    ["turned", "copies.circle.axis", /the circle of copies's axis is/], ["mirrored", "mirror.normal", /the mirror's normal is/], ["revolve", "axis.dir", /the axis's direction is/]] as const) {
+    const message = refused(changed(step, where, where === "axis.dir" ? [0, 0] : [0, 0, 0]), where);
+    assert.match(message, place);
+    assert.match(message, /\(0, 0(, 0)?\)\. Give (two|three) numbers.* They must not all be 0/);
+  }
+});
+
+test("the odd sizes that do mean something still build", () => {
+  const volume = (list: Feature[]) => { const last = replay(list).steps.at(-1)!; assert.equal(last.status, "ok", last.message); return last.volume!; };
+  const near = (got: number, want: number) => assert.ok(Math.abs(got - want) < 1e-6, `${got}, should be ${want}`);
+  near(volume(changed("polygon", "depth", -2)), 12); // the other way
+  near(volume(changed("extrude", "region", { outer: { rect: [4, 4, 0, 0] } })), 32); // the corners in the other order
+  near(volume(changed("slot", "region.outer.slot.r", 0)), 12); // square corners
+  for (const angle of [360, -360]) near(volume(changed("revolve", "angle", angle)), 9 * Math.PI);
+  near(volume(changed("revolve", "angle", -90)), 9 * Math.PI / 4);
+  near(volume(changed("row", "copies.row.n", 1)), 1);
+});
+
+test("a size of nothing, or one far too big, is answered at once, where it held the modeller for ever", () => {
+  // In a program of its own, stopped after 30 s: while the modeller hangs, no clock in this one runs.
+  for (const list of [changed("extrude", "depth", 0), changed("extrude", "depth", 1e-300), changed("hole", "d", 1e-12), changed("drill", "circles.0.d", 1e-300),
+    changed("sink", "sink.angle", 1e-6), changed("sweep", "path.1.arc.via", [1e6, 1])]) {
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", `import { initKernel, replay } from "../src/index.ts";
+      await initKernel(); console.log(replay(${JSON.stringify(list)}).steps.at(-1).message);`], { cwd: import.meta.dirname, encoding: "utf8", timeout: 30_000 });
+    assert.equal(r.signal, null, `${JSON.stringify(list.at(-1))} was still going after 30 s`);
+    assert.match(r.stdout, /^Step \d \(\w+\): .* \(.*\)\. .*Give .*(0\.0000001 or less counts as 0|at most 1000 in, the farthest anything here may be)\./, r.stderr);
+  }
+});
+
+// The seven faults found in the review of pull request 222.
+test("a piece of a path with a line and an empty arc, or the other way round, is refused", () => {
+  const arc = { via: [7, 1], to: [8, 3] };
+  for (const empty of [null, false, 0, ""]) {
+    for (const piece of [{ line: [5, 0], arc: empty }, { line: empty, arc }]) assert.match(refused(changed("sweep", "path.0", piece), JSON.stringify(piece)), /piece 1 of the path is not one line or one arc: .*(null|false|0|"")/);
+  }
+});
+
+test("a drill circle needs an id", () => {
+  for (const id of [undefined, null, 5, "", ["c1"]]) assert.match(refused(changed("drill", "circles.1.id", id), `id ${id}`), /circle 2's id is \(.*\)\. Give it a name/);
+});
+
+test("a field that is there with nothing in it is refused by name, not taken for a real one", () => {
+  const inside = (list: Feature[], where: string) => where.split(".").reduce((o, k) => (o as Record<string, never>)[k]!, list.at(-1) as unknown) as object;
+  const there = (name: string, where: string, key: string) => changed(name, where, { ...inside(STEPS[name]!, where), [key]: undefined });
+  for (const [name, where, key] of [["disc", "region.outer", "rect"], ["polygon", "region.outer", "circle"], ["turned", "copies", "row"], ["row", "copies", "circle"], ["fillet", "edges", "straightAxis"],
+    ["filletTop", "edges", "dir"], ["shell", "open", "axis"], ["sweep", "path.0", "arc"], ["sweep", "path.1", "line"]] as const) {
+    assert.match(refused(there(name, where, key), `${where} ${key}`), new RegExp(`'s ${key} is \\(nothing\\)\\. Give it a value, or take the field out\\.`));
+  }
+});
+
+test("a drilled hole's copies are a row and nothing else, and the words say so", () => {
+  const circle = { n: 2, origin: [0, 0, 0], axis: [0, 0, 1] };
+  assert.match(refused(changed("drillRow", "copies", { circle }), "circle"), /copies has no "circle"; it takes row\./);
+  for (const copies of [{}, "x"]) assert.match(refused(changed("drillRow", "copies", copies), "copies"), /copies (has|is) .*\. Give a row\.$/);
+  assert.match(refused(changed("row", "copies", {}), "copies"), /copies has nothing\. Give a row or a circle\.$/);
+});
+
+test("a path that is no list, and an arc that is no arc, are said as they were read", () => {
+  for (const [path, read] of [["x", '"x"'], [null, "nothing"], [5, "5"]] as const) assert.ok(refused(changed("sweep", "path", path), "path").endsWith(`the path is (${read}). Give a list of lines and arcs.`));
+  for (const [arc, read] of [["hello", '"hello"'], [[7, 1], "7, 1"], [123, "123"]] as const) assert.ok(refused(changed("sweep", "path.1.arc", arc), "arc").endsWith(`piece 2 of the path's arc is (${read}). Give it with "via" and "to".`));
+});
+
+test("an empty place in a list is refused, not stepped over", () => {
+  assert.match(refused(changed("polygon", "region.outer.polygon", [[0, 0], , [0, 3]]), "polygon"), /corner 2 is \(nothing\)/);
+  assert.match(refused(changed("extrude", "region.holes", new Array(2)), "holes"), /hole 1 is \(nothing\)/);
+  assert.match(refused(changed("extrude", "plane.origin", [0, , 0]), "origin"), /the plane's origin is \(0, nothing, 0\)/);
+});
+
+// The review of pull request 229.
+test("nothing is farther than a design may reach, typed or worked out from what was typed", () => {
+  for (const [step, where, to] of [["extrude", "depth", 1001], ["extrude", "plane.origin", [0, 0, -1001]], ["extrude", "region.outer.rect", [0, 0, 1001, 4]], ["disc", "region.outer.circle.x", 1e9], ["polygon", "region.outer.polygon.1", [1e6, 0]],
+    ["loop", "region.outer.loop.0.b", [2, 1e6]], ["row", "copies.row.step", [1e6, 0, 0]], ["revolve", "axis.origin", [0, 1e6]], ["hole", "d", 1001], ["hole", "x", -1001], ["sweep", "path.0.line", [1e6, 0]], ["fillet", "r", 1001], ["filletTop", "edges.at", 1001]] as const) {
+    assert.match(refused(changed(step, where, to), `${step} ${where}`), /\. Give .*must be at most 1000 in/, where);
+  }
+  assert.match(refused(changed("sink", "sink.angle", 0.01), "a cone 5730 in deep"), /the countersink's angle is \(0\.01\)\. .*wide enough that the cone goes at most 1000 in/);
+  assert.match(refused(changed("sweep", "path.1.arc", { via: [6, 0], to: [8, 0] }), "a flat arc"), /piece 2 of the path, an arc, does not bend: .*Give a line/);
+  assert.equal(replay(changed("extrude", "depth", 1000)).steps[0]!.status, "ok");
+});
+
+test("how long a direction is never counts", () => {
+  const tall: Feature = { ...box, depth: 10 } as Feature, at = (more: Partial<PlaneSpec>, z = 0): PlaneSpec => ({ ...P, origin: [0, 0, z], ...more });
+  const volume = (list: Feature[], want: number, what: string) => { const last = replay(list).steps.at(-1)!; assert.equal(last.status, "ok", last.message); assert.ok(Math.abs(last.volume! - want) < 1e-6, `${what}: ${last.volume}, should be ${want}`); };
+  const turned = (plane: PlaneSpec, dir: [number, number], axis?: PlaneSpec["x"]): Feature[] => [{ op: "revolve", plane, region: { outer: { rect: [2, 0, 3, 3] } }, axis: { origin: [1, 0], dir }, angle: 90, mode: "new", ...(axis && { copies: { circle: { n: 4, origin: [1, 0, 0], axis } } }) }];
+  for (const k of [1e-6, 0.5, 1, 2]) {
+    const flat = at({ x: [k, 0, 0], normal: [0, 0, k] }, 10);
+    volume([tall, { op: "hole", plane: flat, x: 2, y: 2, d: 1, depth: "through" }], 160 - 2.5 * Math.PI, `hole ${k}`); // a 1 in hole through 10 in
+    volume([tall, { op: "drill", plane: flat, depth: "through", circles: [{ id: "c1", x: 2, y: 2, d: 1 }] }], 160 - 2.5 * Math.PI, `drill ${k}`);
+    // A 90 degree sink from 1.5 to 0.5 in is 0.5 in deep: that much of a cone, and the 0.5 in hole through the 1.5 in below it.
+    volume([box, { op: "hole", plane: at({ normal: [0, 0, k] }, 2), x: 2, y: 2, d: 0.5, depth: "through", sink: { d: 1.5, angle: 90 } }], 32 - Math.PI * 0.5 / 3 * (0.75 ** 2 + 0.75 * 0.25 + 0.25 ** 2) - Math.PI * 0.25 ** 2 * 1.5, `sink ${k}`);
+    // A quarter turn of a 1 x 3 in block, from 1 to 2 in off its axis; four of them make the whole ring.
+    volume(turned(at({ x: [k, 0, 0], normal: [0, 0, k] }), [0, 1]), 9 * Math.PI / 4, `revolve plane ${k}`);
+    volume(turned(P, [0, k]), 9 * Math.PI / 4, `revolve axis ${k}`);
+    volume(turned(P, [0, 1], [0, k, 0]), 9 * Math.PI, `circle axis ${k}`);
+    volume(changed("mirrored", "mirror.normal", [k, 0, 0]), 2, `mirror ${k}`);
+  }
+});
+
+test("an x that is not square to its plane's normal is refused by name, and one square to six places is not", () => {
+  const leaning = [1, 0, 0.5];
+  for (const [step, where] of [["extrude", "plane"], ["hole", "plane"], ["drill", "plane"], ["revolve", "plane"], ["sweep", "plane"], ["loft", "sections.1.plane"]] as const) {
+    assert.match(refused(changed(step, `${where}.x`, leaning), step), /plane's x direction is \(1, 0, 0\.5\), which is not square to its normal \(0, 0, 1\)\. Give an x/);
+  }
+  const third = 0.577350, half = 0.707107;
+  assert.equal(replay(changed("extrude", "plane", { origin: [0, 0, 0], normal: [third, third, third], x: [half, -half, 0.000001] })).steps[0]!.status, "ok");
+});
+
+test("an empty field at the top of a step is refused as one inside it is", () => {
+  for (const [step, key] of [["drill", "mirror"], ["drill", "copies"], ["drillMirror", "copies"], ["extrude", "mirror"], ["revolve", "angle"]] as const) {
+    const list = structuredClone(STEPS[step]!);
+    Object.assign(list.at(-1)!, { [key]: undefined });
+    assert.match(refused(list, key), new RegExp(`this step's ${key} is \\(nothing\\)\\. Give it a value, or take the field out\\.$`));
+  }
+});
+
+test("an arc of no radius in a loop is refused, not dropped", () => {
+  const loop = [{ kind: "line", a: [0, 0], b: [2, 0] }, { kind: "arc", a: [2, 0], b: [2, 0], c: [2, 0], ccw: true }, { kind: "line", a: [2, 0], b: [0, 2] }, { kind: "line", a: [0, 2], b: [0, 0] }];
+  assert.match(refused(changed("loop", "region.outer.loop", loop), "arc"), /the outline's piece 2 is an arc of no radius: its a and its c are both \(2, 0\)\. Give /);
+});
+
+test("a gentle arch builds however big its radius, as a sweep and as an outline", () => {
+  const rail = (rise: number, long = 72): Feature => ({ op: "sweep", plane: P, from: [0, 0], path: [{ arc: { via: [long / 2, rise], to: [long, 0] } }], profile: { outer: { rect: [-0.5, -0.5, 0.5, 0.5] } }, mode: "new" });
+  /** The radius of an arch 72 long, and the angle it turns. */
+  const arch = (rise: number) => { const r = (36 ** 2 + rise ** 2) / (2 * rise); return { r, turn: 2 * Math.asin(36 / r) }; };
+  const built = (f: Feature, want: number) => { const s = replay([f]).steps[0]!; assert.equal(s.status, "ok", s.message); assert.ok(Math.abs(s.volume! - want) < 1e-6, `${s.volume}, should be ${want}`); };
+  for (const rise of [0.5, 0.01]) {
+    const { r, turn } = arch(rise);
+    built(rail(rise), r * turn); // a 1 x 1 in bar: as many cubic inches as the arc is long
+    const loop = [{ kind: "line", a: [0, 0], b: [72, 0] }, { kind: "arc", a: [72, 0], b: [0, 0], c: [36, rise - r], ccw: true }] as const;
+    built({ op: "extrude", plane: P, region: { outer: { loop } }, depth: 2, mode: "new" }, r * r * (turn - Math.sin(turn))); // 2 in deep, times half r squared (turn less its sine)
+  }
+  assert.equal(replay([rail(36 ** 2 / 2e8)]).steps[0]!.status, "ok"); // a radius of 100,000,000 in
+});
+
+test("an arc that is a line but for a hair, or goes round the long way, is refused by what is wrong with it, where it hung", () => {
+  const swept = (from: [number, number], via: [number, number], to: [number, number]): Feature[] => [{ op: "sweep", plane: P, from, path: [{ arc: { via, to } }], profile: { outer: { rect: [-0.5, -0.5, 0.5, 0.5] } }, mode: "new" }];
+  const flat = "does not bend: its points lie in one line, or two of them are the same, or as good as\\. Give a line", round = "reaches out to \\(\\d+\\) in\\. Give its points in the order it meets them, or it goes round the long way\\. It must stay at most 1000 in";
+  for (const [list, says] of [[swept([-1000, 0], [0, 0.00003], [1000, 0]), flat], [swept([-990, 0], [990, 0], [-990, 0.000001]), flat], [swept([0, 0], [36, 1e-10], [72, 0]), flat], [swept([-300, 0], [300, 0.001], [299, 0]), round]] as const) {
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", `import { initKernel, replay } from "../src/index.ts";
+      await initKernel(); console.log(replay(${JSON.stringify(list)}).steps[0].message);`], { cwd: import.meta.dirname, encoding: "utf8", timeout: 30_000 });
+    assert.equal(r.signal, null, `${JSON.stringify(list[0])} was still going after 30 s`);
+    assert.match(r.stdout, new RegExp(`^Step 1 \\(sweep\\): piece 1 of the path, an arc, ${says}`), r.stderr);
+  }
+  const far: Feature = { op: "extrude", plane: P, region: { outer: { loop: [{ kind: "line", a: [0, 0], b: [72, 0] }, { kind: "arc", a: [72, 0], b: [0, 0], c: [36, 5000], ccw: true }] } }, depth: 2, mode: "new" };
+  assert.match(refused([far], "far"), /the outline's piece 2, an arc, reaches out to \(10000\) in\. Give /);
 });

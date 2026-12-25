@@ -8,7 +8,7 @@
 // case-goods-common.md, through case-goods.ts; golden: Client D's Mae media
 // console v3 r7 (goldens/consoles/).
 import type { Build, CustomerNotes, Override } from "../design.ts";
-import { FINISH_WORDS } from "../part.ts";
+import { FINISH_WORDS, worldBox, type Part } from "../part.ts";
 import { isButcherBlock, stock, woodWords } from "../stock.ts";
 import { v } from "../constants.ts";
 import { fraction } from "../units.ts";
@@ -20,7 +20,7 @@ export const PARAMS = CASE_PARAMS;
 
 export function build(params: Record<string, unknown>, saved: readonly Override[] = []): Build {
   const c = buildCase(params, saved);
-  return { parts: c.parts, notes: c.notes, customer: customer(params) };
+  return { parts: c.parts, notes: c.notes };
 }
 
 /**
@@ -29,8 +29,10 @@ export function build(params: Record<string, unknown>, saved: readonly Override[
  * and back, the finish; then numbered confirms of what the customer chose. No gauges, cuts, brands or rule codes.
  * `held` names, by bay, what a bay holds that is not a door, drawers or open (the bar's "fridge", case.bar@1); such a bay is
  * not called open, and the template that holds it writes its own lines.
+ * `parts`, the finished piece (build.ts hands them in, moved and drawn ones too), give the overall size, the case's own and its
+ * wall unit's or hutch's, as the drawing gives them.
  */
-export function customer(params: Record<string, unknown>, held: readonly (string | undefined)[] = []): CustomerNotes {
+export function customer(params: Record<string, unknown>, parts: readonly Part[] = build(params).parts, held: readonly (string | undefined)[] = []): CustomerNotes {
   const P = readCase(params);
   const C = readCarcass(P.carcass);
   const inch = (x: number) => `${fraction(x)}"`;
@@ -42,7 +44,26 @@ export function customer(params: Record<string, unknown>, held: readonly (string
   const topT = top.kind === "wood" ? top.t : 1.5;
   const stain = C.top_stain ? `, ${C.top_stain} stain` : "";
   const fill = (f: DoorFill) => (f === "mesh" ? "steel mesh panel" : f === "hrpo" ? "steel panel" : f === "glass" ? "glass panel" : f === "mirror" ? "mirror panel" : `${species} panel`);
-  const size = `${inch(C.W)} W x ${inch(C.D)} D x ${inch(C.H)} H`;
+  const sized = ([w, d, h]: [number, number, number]) => `${inch(w)} W x ${inch(d)} D x ${inch(h)} H`;
+  const U = P.wall_unit, topWood = isButcherBlock(C.top_wood) ? top.label.toLowerCase() : `solid ${top.kind === "wood" ? top.species : "wood"}`;
+  /** Outside to outside of the parts with these roles, the height off the floor. */
+  const outside = (role: RegExp): [number, number, number] => {
+    const bs = parts.flatMap((p) => (p.shape !== "item" && role.test(p.role) ? [worldBox(p)] : []));
+    const lo = (k: number) => Math.min(...bs.map((b) => b[k]!)), hi = (k: number) => Math.max(...bs.map((b) => b[k]!));
+    return [hi(1) - lo(0), hi(3) - lo(2), hi(5)]; // CAD: a box's ends, by index
+  };
+  const size = sized(outside(/./)), caseSize = sized(outside(/^(?!wall\.|hutch\.|drawn\.)/));
+  let unit = "";
+  if (U) {
+    const nD = U.bays.filter((b) => b.door).length, nO = U.bays.length - nD, steel = U.bays.flatMap((b) => b.shelves).length, inTop = U.bays.flatMap((b) => b.wood_shelves).length;
+    const sD = U.bays.filter((b) => b.shelves.length).length, sO = U.bays.filter((b) => b.wood_shelves.length).length; // how many doors and open bays have shelves
+    const holds = [nD ? plural(nD, "mirror door", "mirror doors") : "", steel ? `${plural(steel, "steel shelf", "steel shelves")} behind ${nD === 1 ? "it" : sD < nD ? `${sD} of them` : "them"}` : "",
+      inTop ? `${plural(inTop, `${topWood} shelf`, `${topWood} shelves`)} in ${sO < nO ? `${sO} of ` : ""}the ${nO === 1 ? "open bay" : `${nO} open bays`}` : nO ? plural(nO, "open bay", "open bays") : ""];
+    unit = `Behind the ${caseSize} case, a wall unit ${sized(outside(/^wall\.post\./))}${U.crown === "plain" ? ` with a ${species} crown` : ""}: ${holds.filter(Boolean).join(", ")}.`;
+  } else if (P.hutch) {
+    const [w, d] = outside(/^hutch\.post\./), n = P.hutch.shelves.length;
+    unit = `On the ${caseSize} case, an open hutch ${inch(w)} W x ${inch(d)} D, its top ${inch(outside(/^hutch\./)[2])} above the floor${n ? `: ${plural(n, `${topWood} shelf`, `${topWood} shelves`)}` : ""}.`;
+  }
 
   const doors = P.bays.filter((b) => b.door), drawers = P.bays.filter((b) => b.drawers), open = P.bays.filter((b, i) => !b.door && !b.drawers && !held[i]);
   const nDoors = doors.reduce((n, b) => n + (b.door!.pair ? 2 : 1), 0); // a pair is two doors (R58)
@@ -60,15 +81,15 @@ export function customer(params: Record<string, unknown>, held: readonly (string
   if (nDrawers - nSteelFaces) fronts.push(`${plural(nDrawers - nSteelFaces, "drawer", "drawers")} with vertical ${inch(thick)} ${species} plank faces${nSteelFaces ? "" : rowWords}`);
   if (nSteelFaces) fronts.push(`${plural(nSteelFaces, "drawer", "drawers")} with steel panel faces`);
   // The top: a solid slab of the panel wood, the standard (Dave 2026-12-08), or butcher block by name.
-  const topWords = isButcherBlock(C.top_wood) ? `${top.label.toLowerCase()} top` : `solid ${top.kind === "wood" ? top.species : "wood"} slab top, straight edges eased ${fraction(v("TOP_EDGE_EASE"))}`;
-  const spec = [`Overall ${size}.`, `${inch(topT)} ${topWords}, 1" overhang${stain}.`];
+  const topWords = isButcherBlock(C.top_wood) ? `${topWood} top` : `${topWood} slab top, straight edges eased ${fraction(v("TOP_EDGE_EASE"))}`;
+  const spec = [`Overall ${size}.`, ...(unit ? [unit] : []), `${inch(topT)} ${topWords}, 1" overhang${stain}.`];
   if (fronts.length) fronts.forEach((f, i) => spec.push(`${f}${open.length && i === fronts.length - 1 ? `; ${openWords}` : ""}.`));
   else if (open.length) spec.push(`${cap(openWords)}.`);
   // How it stands: a hutch on its base (Client A 5), or a case that hangs on the wall (Client A's display).
   if (C.standing) spec.push("Stands on its base on four steel legs, pinned at the back and bolted at the front.");
   else if (C.hang) spec.push("Hangs on the wall.");
   else if (C.casters) spec.push("On four locking casters.");
-  const handles = [...doors.map((b) => b.door!.handle), ...drawers.map((b) => b.drawers!.handle)].some((h) => h === "stainless");
+  const handles = [...doors.map((b) => b.door!.handle), ...drawers.map((b) => b.drawers!.handle), ...(U?.bays ?? []).map((b) => b.door?.handle)].some((h) => h === "stainless");
   if (nDrawers) spec.push(`Soft-close full-extension slides${handles ? "; stainless bar handles" : ""}.`);
   else if (handles) spec.push("Stainless bar handles.");
   // One shelf a height in each compartment: bays with no divider between them share it (Dave 2026-12-10, Client A 4).
