@@ -141,3 +141,34 @@ test("drawing.customer is checked in plain words", () => {
   bad({ price: ["x"] }, /not "price"/);
   assert.throws(() => checkDesign(design({ size: "king" }, { drawing: "x" })), /"drawing" must be an object/);
 });
+
+test("every size the customer reads is the finished bed's, also when a part is moved by hand (step 2.44g)", () => {
+  const lines = (...moves: [string, [number, number, number]][]) =>
+    buildDesign(design({ size: "king", finish: "gold-satin" }, { overrides: moves.map(([part, move]) => ({ part, move, why: "test" })) })).customer!;
+  const overall = (c: { spec: string[] }) => c.spec[0], fits = (c: { spec: string[] }) => c.spec[1], pickets = (c: { spec: string[] }) => c.spec[2];
+  assert.equal(overall(lines()), `Overall 80" W x 85" L; headboard 44" tall, footboard 22" tall.`);
+  // The boards' heights, in both places the customer reads them.
+  const taller = lines(["headboard.top-rail", [0, 0, 6]], ["footboard.top-rail", [0, 0, 2.5]]);
+  assert.equal(overall(taller), `Overall 80" W x 85" L; headboard 50" tall, footboard 24-1/2" tall.`);
+  assert.deepEqual(taller.confirm.slice(1, 3), [`Headboard height (50" shown).`, `Footboard height (24-1/2" shown).`]);
+  // The width and the length.
+  assert.match(overall(lines(["headboard.post.L", [-2, 0, 0]]))!, /^Overall 82" W x 85" L; /);
+  assert.match(overall(lines(["footboard.top-rail", [0, 3, 0]]))!, /^Overall 80" W x 88" L; /);
+  // The clear height is that of the lowest thing under the bed; the posts and the plates at them are not under it.
+  for (const part of ["spine", "side-rail.L", "headboard.bottom-rail"]) {
+    const low = lines([part, [0, 0, -2]]);
+    assert.ok(low.spec.includes(`10" clear under the bed.`), `${part}: ${low.spec.join("\n")}`);
+    assert.ok(low.confirm.includes(`Clear height under the bed (10" shown).`), `${part}: ${low.confirm.join("\n")}`);
+  }
+  assert.ok(lines(["spine", [0, 0, 2]]).spec.includes(`12" clear under the bed.`), "the rails are the lowest then");
+  // Pickets no longer evenly spaced: from the narrowest to the widest gap, never the middle.
+  assert.match(pickets(lines())!, /, 3-1\/2" apart\.$/);
+  assert.match(pickets(lines(["headboard.picket.3", [1, 0, 0]]))!, /, 2-1\/2" to 4-1\/2" apart\.$/);
+  // A mattress that no longer goes in is not said to fit.
+  assert.equal(fits(lines()), `Fits a King 76" x 80" mattress.`);
+  assert.equal(fits(lines(["footboard.top-rail", [0, -4, 0]])), `Made for a King 76" x 80" mattress, but only 77" between the headboard and the footboard.`);
+  assert.equal(fits(lines(["side-rail.L", [6, 0, 0]])), `Made for a King 76" x 80" mattress, but only 74" across the side rails.`);
+  // Slats that are not level with the rails are not said to be.
+  assert.ok(lines().spec.includes("15 pine slats rest inside the side rails, level with the rail tops."));
+  assert.ok(lines(["slat.4", [0, 0, 1]]).spec.includes("15 pine slats rest inside the side rails."));
+});

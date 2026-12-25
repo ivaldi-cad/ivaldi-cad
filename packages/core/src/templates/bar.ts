@@ -39,9 +39,9 @@ import { decimal, dimensionSize, fraction } from "../units.ts";
 import { OUTLINES, checkOutline, type Outline, type P2, type Seg } from "../outlines.ts";
 import { stock } from "../stock.ts";
 import { worldBox, type Box, type LinearPart, type Part, type SheetPart, type Vec3 } from "../part.ts";
-import { AX, boxFrame, neg } from "./geom.ts";
+import { AX, boxesOf, boxFrame, neg, said } from "./geom.ts";
 import { boxFootprint, build as buildCase, CASE_PARAMS, DEFAULTS, PARAMS as CARCASS_PARAMS, depthBetween, frameOf, gussetCentres, gussetFootprint, gussetsPerRail, make, readCarcass, shifted, type Footprint, type Carcass, type Frame, type Own } from "./case-goods.ts";
-import { customer as caseCustomer } from "./console.ts";
+import { customer as caseCustomer, openings } from "./console.ts";
 import { readCase, shelfHeights } from "./case-goods.ts";
 
 export const ID = "case.bar@1";
@@ -471,10 +471,21 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
   const base = caseCustomer(caseParams, parts, appliances.map((a) => a?.kind));
   const held = appliances.map((a, i) => ({ a, i })).filter((x): x is { a: Appliance; i: number } => !!x.a);
   if (!held.length) return base;
-  const bays = caseParams.bays as Record<string, unknown>[];
+  const bays = openings(readCase(caseParams), parts);
   const inch = (x: number) => `${fraction(x)}"`;
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-  const hold = (a: Appliance, i: number) => a.given ? `a ${inch(bays[i]!.w as number)} W opening for your ${a.model ?? a.kind} (${inch(a.w)} W x ${inch(a.h)} H)` : `a ${inch(bays[i]!.w as number)} W x ${inch(a.h)} H opening`;
+  // The opening held, between the parts as they stand: the bay's, or inside the liners and surround of an enclosure; the house hold's
+  // height for as long as what is over the bay and what is under it leave it.
+  const wide = (i: number) => {
+    const { x0, x1, widths } = bays[i]!, [l, r] = ["L", "R"].map((s) => boxesOf(parts, new RegExp(`^appliance\\.${i + 1}\\.(liner|surround)\\.${s}$`))) as [Box[], Box[]];
+    return said(l.length ? [Math.max(0, Math.min(x1, ...r.map((b) => b[0])) - Math.max(x0, ...l.map((b) => b[1])))] : widths);
+  };
+  const high = (a: Appliance, i: number) => {
+    const mid = (bays[i]!.x0 + bays[i]!.x1) / 2, ends = boxesOf(parts, /^(face\.rail\.(top|bottom)|floor|top\.slab|appliance\.\d+\.header)\b/).filter((b) => b[0] < mid && b[1] > mid).map((b) => [b[4], b[5]] as const); // CAD: a box's ends, by index
+    const over = ends.filter(([z0]) => z0 > a.h / 2).map(([z0]) => z0), under = ends.filter(([z0]) => z0 <= a.h / 2).map(([, z1]) => z1);
+    return inch(Math.max(0, Math.min(a.h, Math.min(...over) - Math.max(0, ...under))));
+  };
+  const hold = (a: Appliance, i: number) => a.given ? `a ${wide(i)} W opening for your ${a.model ?? a.kind} (${inch(a.w)} W x ${inch(a.h)} H)` : `a ${wide(i)} W x ${high(a, i)} H opening`;
   const same = held.every(({ a, i }) => !a.given && hold(a, i) === hold(held[0]!.a, held[0]!.i));
   const spec = [...base.spec];
   const line = same
@@ -484,8 +495,8 @@ export function customer(params: Record<string, unknown>, parts: readonly Part[]
   spec.splice(2 + unit, 0, line);
   const confirm = [...base.confirm];
   const asks = held.map(({ a, i }) => a.given
-    ? `Your ${a.kind}: ${a.model ?? "the size given"} (${inch(a.w)} W x ${inch(a.h)} H; a ${inch(bays[i]!.w as number)} W opening held).`
-    : `Your ${a.kind}'s make and model (a ${inch(bays[i]!.w as number)} W x ${inch(a.h)} H opening held).`);
+    ? `Your ${a.kind}: ${a.model ?? "the size given"} (${inch(a.w)} W x ${inch(a.h)} H; a ${wide(i)} W opening held).`
+    : `Your ${a.kind}'s make and model (a ${wide(i)} W x ${high(a, i)} H opening held).`);
   confirm.splice(Math.max(confirm.length - 1, 0), 0, ...asks);
   return { spec, confirm };
 }

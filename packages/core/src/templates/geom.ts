@@ -1,6 +1,7 @@
-// Small geometry helpers shared by the bed templates (world coordinates,
+// Small geometry helpers shared by the templates (world coordinates,
 // axis-aligned members).
-import { cross, placement, type Box, type Placement, type Vec3 } from "../part.ts";
+import { cross, placement, worldBox, type Box, type Part, type Placement, type Vec3 } from "../part.ts";
+import { fraction } from "../units.ts";
 
 export const AX: Record<"x" | "y" | "z", Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 export const neg = (a: Vec3): Vec3 => [-a[0], -a[1], -a[2]];
@@ -21,4 +22,24 @@ export function boxFrame(b: Box, xDir: Vec3, yDir: Vec3): Placement {
 export function toLocal(p: Placement, w: Vec3): Vec3 {
   const d = sub(w, p.o);
   return [dot(d, p.x), dot(d, p.y), dot(d, cross(p.x, p.y))];
+}
+
+// ---- how every customer's line measures the finished piece, moved and drawn parts with it (steps 2.44e and 2.44g)
+
+/** The boxes of the parts with these roles; a bought part has none. */
+export const boxesOf = (parts: readonly Part[], role: RegExp): Box[] => parts.flatMap((p) => (p.shape !== "item" && role.test(p.role) ? [worldBox(p)] : []));
+
+/** The box of the one part with this role, if there is one. */
+export const boxOf = (parts: readonly Part[], role: string): Box | undefined => boxesOf(parts.filter((p) => p.role === role), /./)[0];
+
+/** Outside to outside of these boxes: width, depth, and the height off the floor. */
+export function outside(bs: readonly Box[]): [number, number, number] {
+  const lo = (k: number) => Math.min(...bs.map((b) => b[k]!)), hi = (k: number) => Math.max(...bs.map((b) => b[k]!));
+  return [hi(1) - lo(0), hi(3) - lo(2), hi(5)]; // CAD: a box's ends, by index
+}
+
+/** A size as the customer reads it: 18", or 18" to 20" where the parts give more than one. Never the middle of them. */
+export function said(sizes: readonly number[]): string {
+  const [least, most] = [Math.min(...sizes), Math.max(...sizes)].map((x) => `${fraction(x)}"`);
+  return least === most ? least! : `${least} to ${most}`;
 }
