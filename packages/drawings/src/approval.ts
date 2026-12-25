@@ -208,8 +208,6 @@ function solidWords(modelled: readonly ShopSolid[]): { made: string[]; confirm: 
   };
 }
 
-/** The plates a hanging case hangs on, behind its back: not in the depth the customer reads (core case-goods). */
-const HANGERS = /^hang\./;
 const reach = (spans: readonly (readonly [number, number])[]) => [Math.min(...spans.map(([lo]) => lo)), Math.max(...spans.map(([, hi]) => hi))] as const;
 
 /**
@@ -220,12 +218,11 @@ const reach = (spans: readonly (readonly [number, number])[]) => [Math.min(...sp
 function sizeWith(own: string, names: string, built: readonly Built[]): { size: string; bigger: boolean } {
   const ways = [...names].map((name, k) => {
     const spans = (bs: readonly Built[]) => bs.map((b) => { const x = boxOf(b.shape); return [name === "H" && !isSolidRole(b.part.role) ? 0 : x[2 * k]!, x[2 * k + 1]!] as const; }); // CAD: a box is x0 x1 y0 y1 z0 z1; the piece stands on the floor
-    const rest = built.filter((b) => !isSolidRole(b.part.role)), alone = reach(spans(rest)), said = own.match(new RegExp(`([\\d/-]+)" ${name}\\b`))?.[1];
+    const alone = reach(spans(built.filter((b) => !isSolidRole(b.part.role)))), said = own.match(new RegExp(`([\\d/-]+)" ${name}\\b`))?.[1];
     const stated = said === undefined || said === fraction(alone[1] - alone[0]) ? [] : [[0, parseInches(said)] as const];
     const long = ([lo, hi]: readonly [number, number]) => hi - lo, piece = reach([alone, ...stated]), all = long(reach([piece, ...spans(built)]));
     if (dimensionSize(all) !== dimensionSize(long(piece))) return { bigger: true, words: `${fractionWithDecimal(all)}" ${name}` };
-    const same = long(reach([...spans(rest.filter((b) => !HANGERS.test(b.part.role))), ...stated]));
-    return { bigger: false, words: `${said !== undefined && said === fraction(same) ? said : fractionWithDecimal(same)}" ${name}` };
+    return { bigger: false, words: `${said !== undefined && said === fraction(long(piece)) ? said : fractionWithDecimal(long(piece))}" ${name}` };
   });
   return { size: ways.map((w) => w.words).join(" x "), bigger: ways.some((w) => w.bigger) };
 }

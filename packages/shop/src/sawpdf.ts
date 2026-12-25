@@ -156,7 +156,7 @@ export function sawListPDF(s: SawList, h: SawHead): Promise<Uint8Array> {
     .font("Helvetica").text(" 16 ga tube unless noted. Check off each line as it is cut. Laser parts, wood and mesh are not on this sheet" + (solid.length ? ", but for modelled parts." : "."));
   y = doc.y;
   for (const t of solid) {
-    const font = () => doc.fillColor(INK).font("Helvetica-Bold").fontSize(9); // a new page's header leaves its own
+    const font = () => doc.fillColor(INK).font("Helvetica-Bold").fontSize(9); // CAD: text size, points; a new page's header leaves its own
     fit(font().heightOfString(t, { width: R - L }));
     font().text(t, L, y, { width: R - L });
     y = doc.y;

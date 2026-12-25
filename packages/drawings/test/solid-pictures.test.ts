@@ -33,10 +33,14 @@ const king = () => JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/kin
 const consoleOf = () => foot([], { template: "case.console@1", params: JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params });
 
 /** A design as the shop files tool has it. shapes: what the supplier's files hold. */
-async function made(design: Design, shapes: [string, Shape[]][] = []) {
+async function shaped(design: Design, shapes: [string, Shape[]][] = []) {
   await solidsOf({ design }).catch((e: unknown) => { if (!shapes.length) throw e; }); // the supplier's file is not on disk here
   const b = buildDesign(design), solids = shopSolids(walk(design).drawn, solidsWith(b.parts), new Map(shapes));
-  return { design, solids, sheets: viewSheets(design, b.parts, b.notes, [...partSolids(b.parts), ...builtSolids(solids)], "Shop drawing sets").sheets };
+  return { b, design, solids, built: [...partSolids(b.parts), ...builtSolids(solids)] };
+}
+async function made(of: Design, shapes?: [string, Shape[]][]) {
+  const { b, design, solids, built } = await shaped(of, shapes);
+  return { design, solids, sheets: viewSheets(design, b.parts, b.notes, built, "Shop drawing sets").sheets };
 }
 function pages(bytes: Uint8Array): string[] {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gcad-solid-pictures-")), p = path.join(dir, "s.pdf");
@@ -149,8 +153,8 @@ test("a thin solid's own sheet has every size clear of the others and of its lin
 // The review of pull request 234: eight faults, each made here first (the saw list's two are in packages/shop/test).
 const table = (drawn: unknown[], more: object = {}) => foot(drawn, { template: "table.conference@1", params: { size: "10ft", finish: "black-matte" }, ...more });
 const lines = async (design: Design) => {
-  const { solids } = await made(design), b = buildDesign(design);
-  return { was: b.customer!, now: withSolids(design, b.customer!, solids, [...partSolids(b.parts), ...builtSolids(solids)]) };
+  const { b, solids, built } = await shaped(design);
+  return { was: b.customer!, now: withSolids(design, b.customer!, solids, built) };
 };
 
 test("the customer's size of a conference table with an added block counts the border that is not built yet, and is the only size asked about", async () => {
@@ -189,8 +193,8 @@ test("a console with a block far behind it is drawn at a smaller scale, not refu
 });
 
 test("only the size line of the customer's notes becomes the one without the added parts", async () => {
-  const design = { ...king(), drawn: block("Step", [30, 85, 0], 20, 8, 14, { way: "away" }) } as Design, { solids } = await made(design), b = buildDesign(design);
-  const now = withSolids(design, { ...b.customer!, spec: [...b.customer!.spec, "Overall finish matches the dining table."] }, solids, [...partSolids(b.parts), ...builtSolids(solids)]);
+  const design = { ...king(), drawn: block("Step", [30, 85, 0], 20, 8, 14, { way: "away" }) } as Design, { b, solids, built } = await shaped(design);
+  const now = withSolids(design, { ...b.customer!, spec: [...b.customer!.spec, "Overall finish matches the dining table."] }, solids, built);
   assert.equal(now.spec.at(-1), "Overall finish matches the dining table.");
   assert.match(now.spec[2]!, /^Without the added parts: 80" W x 85" L/);
 });
@@ -214,4 +218,17 @@ test("a design of bought parts alone gets both sets, or neither with the part na
     assert.match(pages(await approvalSet(design, { ...O, modelled: solids })).join(" "), /Made of 1 piece of hardware\./);
   }
   for (const [set, what] of [[shopDrawingSet, "drawing set"], [approvalSet, "approval set"]] as const) await assert.rejects(set(foot([CASTER]), O), new RegExp(`^Refusal: Foot has only bought parts \\(Caster\\), and no shape of them to draw, so its ${what} cannot be made\\.`));
+});
+
+test("a case with a wall unit and an added block says one whole size, by the rule of the case without the block", async () => {
+  // The case is 77 wide from 0; its crown stands 1/2 past each end and up to 107-3/4. The block ends at 110: 110-1/2 in all.
+  const { designs } = await import("../../server/src/server.ts"), { listenerFolders } = await import("../../server/src/journal.ts");
+  const params = listenerFolders.run({ data: import.meta.dirname, backup: undefined }, designs).map((d) => d.design as Design).find((d) => d.params.wall_unit)!.params;
+  for (const template of ["case.console@1", "case.cabinet@1"]) {
+    const { was, now } = await lines(foot(block("Block", [100, 0, 0], 10, 4, 4, { way: "away" }), { template, params })), size = '110-1/2" W x 36" D x 107-3/4" H';
+    assert.equal(was.spec[0], 'Overall 78" W x 36" D x 107-3/4" H.');
+    assert.deepEqual(now.spec.slice(0, 3), [`Overall ${size}, with the added parts.`, "Added to it: 1 steel part.", 'Without the added parts: 78" W x 36" D x 107-3/4" H.']);
+    assert.match(now.spec[3]!, /^Behind the 77" W x 24" D x 36" H case, a wall unit /);
+    assert.deepEqual(now.confirm.filter((l) => /^Overall size/.test(l)), [`Overall size (${size} shown, with the added parts).`]);
+  }
 });

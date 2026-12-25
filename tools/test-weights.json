@@ -150,7 +150,7 @@
  "packages/drawings/test/shopset.test.ts": 16,
  "packages/drawings/test/solids.test.ts": 6,
  "packages/drawings/test/solids-once.test.ts": 2,
- "packages/drawings/test/solid-pictures.test.ts": 10,
+ "packages/drawings/test/solid-pictures.test.ts": 25,
  "packages/drawings/test/tables.test.ts": 9,
  "packages/drawings/test/view-sizes.test.ts": 310,
  "packages/drawings/test/views.test.ts": 1,
