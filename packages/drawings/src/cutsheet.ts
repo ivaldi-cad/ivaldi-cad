@@ -7,6 +7,8 @@
 // the right column, above the title block (R64). The frame and title block are drawSheet's: call it first.
 import type PDFDocument from "pdfkit";
 import { cutList, stock, type CutList, type Part } from "@gerarden-cad/core";
+import { ruler } from "./dims.ts";
+import { wrapText } from "./notes.ts";
 import { FRAME, PAGE_H, TITLE_BLOCK } from "./sheet.ts";
 
 type Doc = InstanceType<typeof PDFDocument>;
@@ -25,6 +27,9 @@ const TITLE_DROP = 6.6, HEAD_H = 12.9, ROW_H = 13.23, BASE_UP = 4.0, NEXT_TITLE 
 const INK = "#111111", HEAD_FILL = "#EAEEF7", RULE = "#9C9C9C";
 /** Least space between the end of one column's longest text and the next column. */
 const COL_GAP = 6;
+
+/** A cell squeezed to less than this of its natural width takes more lines instead, this far apart, points (step 2.44c). */
+const LEAST = 0.45, LINE_H = 9; // CAD: text on the sheet
 
 /** The two columns, PDF points. The Fusion picture starts the left tables at
  * x 43.1, 1.5 pt over the frame line; ours start inside the frame. */
@@ -129,19 +134,26 @@ function columnsX(doc: Doc, t: Table, x0: number): number[] {
   return xs;
 }
 
-const tableHeight = (t: Table) => TITLE_DROP + HEAD_H + t.rows.length * ROW_H;
+/** Where a table's columns start, the room each has, every cell in the lines it takes, and how many lines over one stand above each row's bottom. */
+function lay(doc: Doc, t: Table, x0: number, x1: number) {
+  const xs = columnsX(doc, t, x0), room = (i: number) => (i + 1 < xs.length ? xs[i + 1]! - COL_GAP : x1 - 3) - xs[i]!;
+  doc.font("Helvetica").fontSize(CUT_TEXT.body);
+  const cells = t.rows.map((r) => r.map((c, i) => (LEAST * doc.widthOfString(c) > room(i) ? wrapText(doc, c, room(i)) : [c])));
+  let n = 0;
+  const over = cells.map((r) => (n += Math.max(...r.map((c) => c.length)) - 1));
+  return { xs, room, cells, /** How far under the head the bottom of row k is, counted from 1. */ down: (k: number) => k * ROW_H + (over[k - 1] ?? 0) * LINE_H };
+}
 
 /** One titled table with its title baseline at y; returns the table's bottom. */
 function drawTable(doc: Doc, t: Table, x0: number, x1: number, y: number): number {
-  const xs = columnsX(doc, t, x0);
-  const room = (i: number) => (i + 1 < xs.length ? xs[i + 1]! - COL_GAP : x1 - 3) - xs[i]!;
+  const { xs, room, cells, down } = lay(doc, t, x0, x1);
   doc.fillColor(INK).font("Helvetica-Bold").fontSize(CUT_TEXT.title);
   put(doc, t.title, x0, y, x1 - x0);
   const top = y - TITLE_DROP, hb = top - HEAD_H;
-  const bottom = hb - t.rows.length * ROW_H;
+  const bottom = hb - down(t.rows.length);
   // Body rules first, so the dark header box sits on top of them.
   doc.lineWidth(0.4).strokeColor(RULE);
-  for (let k = 1; k <= t.rows.length; k++) doc.moveTo(x0, Y(hb - k * ROW_H)).lineTo(x1, Y(hb - k * ROW_H)).stroke();
+  for (let k = 1; k <= t.rows.length; k++) doc.moveTo(x0, Y(hb - down(k))).lineTo(x1, Y(hb - down(k))).stroke();
   doc.moveTo(x0, Y(hb)).lineTo(x0, Y(bottom)).stroke();
   doc.moveTo(x1, Y(hb)).lineTo(x1, Y(bottom)).stroke();
   doc.rect(x0, Y(top), x1 - x0, HEAD_H).fill(HEAD_FILL);
@@ -149,18 +161,28 @@ function drawTable(doc: Doc, t: Table, x0: number, x1: number, y: number): numbe
   doc.fillColor(INK).font("Helvetica-Bold").fontSize(CUT_TEXT.head);
   t.head.forEach((h, i) => put(doc, h, xs[i]!, hb + BASE_UP, room(i)));
   doc.font("Helvetica").fontSize(CUT_TEXT.body);
-  t.rows.forEach((r, k) => r.forEach((c, i) => put(doc, c, xs[i]!, hb - (k + 1) * ROW_H + BASE_UP, room(i))));
+  cells.forEach((r, k) => r.forEach((c, i) => c.forEach((s, j) => put(doc, s, xs[i]!, hb - down(k) - ROW_H - j * LINE_H + BASE_UP, room(i)))));
   return bottom;
 }
 
-/** A column's tables over as many sheets as they take; a table that runs on keeps its title and its column heads. */
-function flow(tables: Table[], high: number): Table[][] {
+/**
+ * A column's tables over as many sheets as they take; a table that runs on keeps its title and its column heads. A row goes
+ * to the next sheet whole; only one longer than a sheet is split, its names going on in a row that says so and counts nothing.
+ */
+function flow(tables: Table[], { x0, x1, top }: { x0: number; x1: number; top: number }, floor: number): Table[][] {
+  const high = top - floor;
   const pages: Table[][] = [[]];
   let room = high;
   for (let t of tables) for (;;) {
     const page = pages.at(-1)!, gap = page.length ? NEXT_TITLE : 0;
-    if (gap + tableHeight(t) <= room) { page.push(t); room -= gap + tableHeight(t); break; }
-    const n = Math.floor((room - gap - tableHeight({ ...t, rows: [] })) / ROW_H);
+    const { cells, down } = lay(ruler, t, x0, x1), free = room - gap - TITLE_DROP - HEAD_H;
+    if (down(t.rows.length) <= free) { page.push(t); room = free - down(t.rows.length); break; }
+    const n = t.rows.findIndex((_, k) => down(k + 1) > free);
+    if (!n && !page.length) {
+      const m = 1 + Math.floor((free - ROW_H) / LINE_H), part = (from: number, to?: number) => cells[0]!.map((c) => c.slice(from, to).join(" "));
+      t = { ...t, rows: [part(0, m), part(m).map((c) => c && `(continued) ${c}`), ...t.rows.slice(1)] };
+      continue;
+    }
     if (n > 0) {
       page.push({ ...t, rows: t.rows.slice(0, n) });
       t = { ...t, title: t.title.replace(/(, continued)?$/, ", continued"), rows: t.rows.slice(n) };
@@ -174,7 +196,7 @@ function flow(tables: Table[], high: number): Table[][] {
 /** The tables of each sheet the cut list takes: one, unless a column is longer than its sheet. */
 export function cutSheetPages(parts: Part[], o: CutSheetOptions): { left: Table[]; right: Table[] }[] {
   const { left, right } = cutSheetTables(parts, o);
-  const l = flow(left, CUT_COLUMNS.left.top - (FRAME.y0 + 6)), r = flow(right, CUT_COLUMNS.right.top - CUT_COLUMNS.right.floor);
+  const l = flow(left, CUT_COLUMNS.left, FRAME.y0 + 6), r = flow(right, CUT_COLUMNS.right, CUT_COLUMNS.right.floor);
   return Array.from({ length: Math.max(l.length, r.length) }, (_, i) => ({ left: l[i] ?? [], right: r[i] ?? [] }));
 }
 

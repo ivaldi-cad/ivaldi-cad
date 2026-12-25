@@ -147,6 +147,31 @@ const dayOf = (d: Date) => given ?? d.toLocaleDateString("en-US");
 const date = dayOf(new Date(Math.max(...[...saved.values()].map(Number))));
 // The papers carry the whole name; the folder and the files the name a disk takes.
 const title = name ?? `${first.customer} ${first.job}`, job = safeName(title);
+// The drawing sets are made before anything is written, so a piece too big to draw is refused with nothing on the disk (step 2.44c).
+const flatOnly = new Set(pieces.filter((pc) => pc.parts.some((p) => p.shape === "sheet" && p.sheetMetal)));
+const sets = new Map<Piece, { notes: string[]; files: [string, Buffer][] }>();
+for (const pc of pieces) if (!flatOnly.has(pc)) try { sets.set(pc, await setsOf(pc)); } catch (e) { if (e instanceof Refusal) refuse(`${e.message} No shop files were made.`); throw e; }
+
+async function setsOf(pc: Piece): Promise<{ notes: string[]; files: [string, Buffer][] }> {
+  if (!hasShopSet(pc.design.template)) {
+    return { files: [], notes: [`No drawing set for ${pc.design.item}: sets are only laid out for picket and platform beds, consoles, bars, tables and designs drawn from scratch so far.`] };
+  }
+  const d = { ...pc.design, qty: pc.qty ?? pc.design.qty };
+  const cover = await renderCover(d, undefined, pc.solids), set = { drawn: drawn!, date: dayOf(saved.get(pc)!), cover, solids: modelled.get(pc)!, modelled: pc.solids ?? [] };
+  const shop: [string, Buffer] = [setName(d), Buffer.from(await shopDrawingSet(d, set))];
+  // The customer's set needs the words the customer reads (drawing.customer); leg tables have none yet (WORKLIST A9). A
+  // design drawn from scratch has its words made from what is drawn (QA NEW-05, Dave 12 Dec 2026), so it always has one.
+  if (!(d.template === SCRATCH_TEMPLATE || buildDesign(d).customer)) {
+    return { files: [shop], notes: [`No approval set for ${d.item}: it has no customer notes yet; the shop drawing set is made.`] };
+  }
+  // A customer set that cannot be made (shop words in a name a person typed, "Welding Table") is said in plain words and
+  // the shop's own files are kept: they need no customer words (QA R2-02; main kept them when scratch designs had no set).
+  try { return { files: [shop, [approvalName(d), Buffer.from(await approvalSet(d, set))]], notes: [] }; } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    return { files: [shop], notes: [`No approval set for ${d.item}. ${e.message} The shop files are made.`] };
+  }
+}
+
 // The run is made in a folder of its own, then named "<job> - Run <n>" once every file is in it.
 fs.mkdirSync(out, { recursive: true });
 const making = fs.mkdtempSync(path.join(out, `${job} - partial `));
@@ -188,7 +213,6 @@ try {
   put(`${job} - Steel list (Kyle and Tone).csv`, orderCSV(o.kyleTone));
   put(`${job} - Buy list (Brandon).csv`, orderCSV(o.brandon));
   notes.push(...notPrinted(pieces, { job: title, subtitle, saw, "drawn by": drawn }));
-  const flatOnly = new Set(pieces.filter((pc) => pc.parts.some((p) => p.shape === "sheet" && p.sheetMetal)));
   for (const pc of pieces) {
     if (flatOnly.has(pc)) {
       const d = pc.design;
@@ -204,30 +228,9 @@ try {
     put(path.join("Exports", `${e.base}.stl`), Buffer.from(e.stl), pc);
     put(path.join("Exports", `${e.base}.design.json`), e.json, pc);
   }
-  for (const pc of pieces) {
-    if (flatOnly.has(pc)) continue;
-    if (!hasShopSet(pc.design.template)) {
-      notes.push(`No drawing set for ${pc.design.item}: sets are only laid out for picket and platform beds, consoles, bars, tables and designs drawn from scratch so far.`);
-      continue;
-    }
-    const d = { ...pc.design, qty: pc.qty ?? pc.design.qty };
-    const cover = await renderCover(d, undefined, pc.solids), set = { drawn: drawn!, date: dayOf(saved.get(pc)!), cover, solids: modelled.get(pc)!, modelled: pc.solids ?? [] };
-    put(path.join("Drawings", setName(d)), Buffer.from(await shopDrawingSet(d, set)), pc);
-    // The customer's set needs the words the customer reads (drawing.customer); leg tables have none yet (WORKLIST A9). A
-    // design drawn from scratch has its words made from what is drawn (QA NEW-05, Dave 12 Dec 2026), so it always has one.
-    if (!(d.template === SCRATCH_TEMPLATE || buildDesign(d).customer)) {
-      notes.push(`No approval set for ${d.item}: it has no customer notes yet; the shop drawing set is made.`);
-      continue;
-    }
-    // A customer set that cannot be made (shop words in a name a person typed, "Welding Table") is said in plain words and
-    // the shop's own files are kept: they need no customer words (QA R2-02; main kept them when scratch designs had no set).
-    let approval: Uint8Array;
-    try { approval = await approvalSet(d, set); } catch (e) {
-      if (!(e instanceof Refusal)) throw e;
-      notes.push(`No approval set for ${d.item}. ${e.message} The shop files are made.`);
-      continue;
-    }
-    put(path.join("Drawings", approvalName(d)), Buffer.from(approval), pc);
+  for (const [pc, set] of sets) {
+    notes.push(...set.notes);
+    for (const [file, data] of set.files) put(path.join("Drawings", file), data, pc);
   }
   if (leftOut.length) {
     notes.push(...leftOut);

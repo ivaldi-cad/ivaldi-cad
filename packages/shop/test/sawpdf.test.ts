@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { buildDesign, SCHEMA, type Design } from "@gerarden-cad/core";
-import { sawList, sawListPDF, sawSolidWords, type Piece, type ShopSolid } from "@gerarden-cad/shop";
+import { sawList, sawListPDF, sawSolidWords, type Piece, type SawList, type ShopSolid } from "@gerarden-cad/shop";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const SHOP = path.join(ROOT, "goldens/shop/Codey Gerarden - Beds (2 Queen + 1 King) v1 r2 - Saw Cut List.pdf");
@@ -101,4 +101,21 @@ test("what is not on the saw list and runs over the page goes on at the top of t
     assert.ok(Math.max(...body.map(([y]) => y)) > pg.height - TOP - 12, `page ${i + 1} starts at the top`);
   }
   assert.equal(lines, 60);
+});
+
+// Step 2.44c: parts alike share a row with every name on it, which ran past the foot of the page and took the count with it.
+test("a row of names longer than a page goes on in the next one, above the footer; the count, length and box stand once", async () => {
+  for (const n of [40, 150, 900]) {
+    const names = Array.from({ length: n }, (_, i) => `Rack upright ${i + 1} of the back row`).join(", ");
+    const row = (qty: number, length: number, where: string) => ({ qty, length, lengthText: String(length), cut: "90/90", where, tags: "Rack" });
+    const list: SawList = { members: [{ member: "2x2 tube", pcs: n + 7, rows: [row(n, 72, names), row(7, 71, "Last")], stick: 288, stickLabel: "24' sticks", sticks: [[72]] }], total: n + 7, notHere: [] };
+    const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gcad-saw-")), "names.pdf");
+    fs.writeFileSync(p, await sawListPDF(list, { title: "Rack", subtitle: "", date: "12/25/2026", saw: "" }));
+    const pages = runs(p), FOOTER_RULE = 0.58 * 72, FOOTER_TEXT = 0.4 * 72;
+    for (const [i, pg] of pages.entries()) assert.deepEqual(pg.runs.filter(([y]) => y < FOOTER_RULE + 2 && Math.abs(y - FOOTER_TEXT) > 0.5), [], `${n} names, page ${i + 1}: text on or below the footer rule`);
+    const text = pages.flatMap((pg) => pg.runs.map(([, t]) => t));
+    assert.equal(text.join(" ").replace(/\s+/g, " ").replaceAll("(continued) ", "").match(/upright \d+/g)!.length, n, "every name once");
+    for (const once of [String(n), "72", "7", "71"]) assert.equal(text.filter((t) => t.trim() === once).length, 1, `${n} names: ${once} stands once`);
+    assert.equal(pages.length > 1, n > 40);
+  }
 });

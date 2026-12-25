@@ -84,7 +84,7 @@
 "packages/drawings/src/sheet.ts":{"numbers":112,"words":0,"units":0},
 "packages/drawings/src/shopset.ts":{"numbers":0,"words":1,"units":0},
 "packages/drawings/src/tables.ts":{"numbers":1,"words":0,"units":1},
-"packages/drawings/src/views.ts":{"numbers":23,"words":0,"units":0},
+"packages/drawings/src/views.ts":{"numbers":11,"words":0,"units":0},
 "packages/geom/src/bought.ts":{"numbers":29,"words":0,"units":0},
 "packages/geom/src/checks.ts":{"numbers":448,"words":5,"units":111},
 "packages/geom/src/convex.ts":{"numbers":8,"words":0,"units":0},

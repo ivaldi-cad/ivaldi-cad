@@ -29,19 +29,19 @@ const PICKET = "bed.picket@1", PLATFORM = "bed.platform@1", CONSOLE = "case.cons
 const bays = (n: number, w: number, more: (i: number) => object = () => ({})) => Array.from({ length: n }, (_, i) => ({ w, ...more(i) }));
 const black = { finish: "black-matte" }, vanity = supplied.find((d) => d.params.wall_unit)!.params as { wall_unit: object };
 
-// The smallest and the largest a template takes, up to the 278 in a sheet holds at 1:48 (step 2.44c), and its kinds in between.
+// The smallest and the largest a template takes, up to a 24 ft stick, which takes 1:64; the console and the wall unit are at 1:48 (step 2.44c), and its kinds in between.
 const made = [
   piece("smallest picket bed", PICKET, { ...black, size: "queen", rail_z: 1.75, head_h: 5.8125, foot_h: 5.8125 }),
   piece("low king picket bed", PICKET, { ...black, size: "king", rail_z: 1.75, head_h: 5.8125, foot_h: 5.8125 }),
   piece("low cal-king picket bed", PICKET, { ...black, size: "cal-king", rail_z: 1.75, head_h: 5.8125, foot_h: 5.8125 }),
-  piece("largest picket bed", PICKET, { ...black, size: "cal-king", head_h: 278, foot_h: 278, pickets: 40, slats: 26 }),
+  piece("largest picket bed", PICKET, { ...black, size: "cal-king", head_h: 288, foot_h: 288, pickets: 40, slats: 26 }),
   piece("smallest platform bed", PLATFORM, { ...black, size: "queen", head_h: 14.375, foot_h: 24.4375, rail_z: 1.75, head_mid_z: 3.75, slats: 2 }),
-  piece("largest platform bed", PLATFORM, { ...black, size: "cal-king", head_h: 230, foot_h: 230, slats: 26 }),
+  piece("largest platform bed", PLATFORM, { ...black, size: "cal-king", head_h: 288, foot_h: 288, slats: 26 }),
   piece("smallest conference table", CONFERENCE, { ...black, size: "8ft", top_l: 80, top_w: 36, sub_l: 80 }),
   piece("largest conference table", CONFERENCE, { ...black, size: "12ft", top_l: v("CONF_TOP_MAX_L"), top_w: v("CONF_TOP_MAX_W"), sub_l: 140, sub_w: 27 }),
   piece("smallest leg table", LEG, { ...black, kind: "end", L: 21.1875, D: 16.4375, H: 5, legs: "2x2", lower: "none" }),
   piece("longest leg table", LEG, { ...black, kind: "sofa", L: 290, D: 40, H: 60, lower: "steel", top_t: 3 }),
-  piece("tallest leg table", LEG, { ...black, kind: "sofa", L: 48, D: 18, H: 278, lower: "none" }),
+  piece("tallest leg table", LEG, { ...black, kind: "sofa", L: 48, D: 18, H: 289, lower: "none" }),
   piece("leg table with a low spine", LEG, { ...black, kind: "coffee", lower: "stretcher", stretcher_z: 0.5 }),
   piece("smallest console", CONSOLE, { W: 17.1875, D: 8, H: 10.125, back: "closed", bays: [{ w: 7.1875 }] }),
   piece("largest console", CONSOLE, { W: 294, D: 294, H: 278, side_panels: "mesh", back: "closed", bays: [{ w: 284 }] }),
@@ -58,7 +58,7 @@ const made = [
   piece("wall unit of five narrow bays", CONSOLE, { W: 55.5, D: 24, H: 36, back: "open", bays: [{ w: 45.5 }], wall_unit: { d: 12, h: 104, mid: 90, bays: [7.1, 7.3, 7.5, 7.7, 7.9].map((w) => ({ w })) } }),
   piece("case of ten different doors with a wall unit", CONSOLE, { W: 294, D: 30, H: 60, back: "open", dividers: false, bays: bays(10, 0, (i) => ({ w: 24.35 + 0.5 * i, door: { hinge: i % 2 ? "R" : "L" } })), wall_unit: { d: 12, h: 104, mid: 90, bays: [{ w: 284 }] } }),
   piece("smallest bar", BAR, { W: 32, D: 10, H: 24, back: "open", bays: [{ w: 22, appliance: { kind: "fridge", w: 18, h: 16 } }] }),
-  piece("largest bar", BAR, { W: 294, D: 60, H: 278, back: "open", dividers: true, side_panels: "mesh", bays: bays(8, 33.75) }),
+  piece("largest bar", BAR, { W: 294, D: 60, H: 289, back: "open", dividers: true, side_panels: "mesh", bays: bays(8, 33.75) }),
   piece("bar with every kind of bay", BAR, CLIENT_B_BASE),
 ];
 
@@ -158,11 +158,11 @@ test("a view that runs off the drawing area is never taken for a clear sheet", (
 });
 
 test("a piece whose sizes find no clear place at any scale is refused in plain words, never drawn wrong", () => {
-  // Eight bays, no two alike, over a unit so tall that only the smallest scale takes its view: no room for their rows of sizes.
-  const w = [7.1, 7.2, 7.3, 7.4, 7.6, 7.7, 7.8, 7.9], W = 60 + 7 * 2; // CAD: the bays and the stiles between them
-  const { design, parts, notes } = buildDesign(piece("eight bays", CONSOLE, { W: W + 10, D: 24, H: 36, back: "open", bays: [{ w: W }], wall_unit: { d: 12, h: 270, mid: 200, bays: w.map((x) => ({ w: x })) } }));
+  // Nine bays, no two alike, over a unit so tall that only the smallest scale takes its view: no room for their rows of sizes.
+  const w = [7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9], W = 67.5 + 8 * 2; // CAD: the bays and the stiles between them
+  const { design, parts, notes } = buildDesign(piece("nine bays", CONSOLE, { W: W + 10, D: 24, H: 36, back: "open", bays: [{ w: W }], wall_unit: { d: 12, h: 270, mid: 200, bays: w.map((x) => ({ w: x })) } }));
   const built = solids(parts);
-  assert.throws(() => viewSheets(design, parts, notes, built, "Shop drawing sets"), { name: "Refusal", message: "The front does not fit a drawing sheet at any standard scale, even 1:48." });
+  assert.throws(() => viewSheets(design, parts, notes, built, "Shop drawing sets"), { name: "Refusal", message: "nine bays (94-1/2 W x 36 D x 273-3/4 H overall) cannot be drawn. The front does not fit a drawing sheet at any standard scale, even 1:64. Make it smaller, or as more than one piece." });
   for (const b of built) b.shape.delete();
 });
 

@@ -160,6 +160,7 @@
  "packages/drawings/test/solids-once.test.ts": 2,
  "packages/drawings/test/solid-pictures.test.ts": 25,
  "packages/drawings/test/tables.test.ts": 9,
+ "packages/drawings/test/tall-papers.test.ts": 45,
  "packages/drawings/test/view-sizes.test.ts": 310,
  "packages/drawings/test/views.test.ts": 1,
  "packages/geom/test/bar-checks.test.ts": 1,

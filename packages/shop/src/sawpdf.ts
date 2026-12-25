@@ -108,6 +108,22 @@ function rows(doc: Doc, widths: number[], head: string[], body: Cell[][]): Table
   return { draw, height, hh, hs };
 }
 
+/** A text in pieces that each stand on one page: a row of names longer than a page goes on in the next one (step 2.44c). */
+function pieces(doc: Doc, text: string, font: string, size: number, width: number, most: number): string[] {
+  const fits = (s: string) => doc.font(font).fontSize(size).heightOfString(s, { width: width - 2 * PAD }) <= most;
+  const out: string[] = [];
+  while (!fits(text)) {
+    let lo = 1, hi = text.length; // the most letters that fit, by halves
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(text.slice(0, mid))) lo = mid; else hi = mid; }
+    // Between two names if there are any, else between two words.
+    const cut = [text.lastIndexOf(", ", lo - 1) + 1, text.lastIndexOf(" ", lo)].find((at) => at > NEXT.length) ?? lo;
+    out.push(text.slice(0, cut));
+    text = NEXT + text.slice(cut).trimStart();
+  }
+  return [...out, text];
+}
+const NEXT = "(continued) ";
+
 function drawCheck(doc: Doc, cx: number, cy: number): void {
   doc.save().lineWidth(1.2).strokeColor("#ffffff").moveTo(cx - 3.5, cy).lineTo(cx - 1, cy + 3).lineTo(cx + 4, cy - 3.5).stroke().restore();
 }
@@ -143,7 +159,7 @@ export function sawListPDF(s: SawList, h: SawHead): Promise<Uint8Array> {
       y = head(i > 0);
       let j = i, h = t.hh;
       while (j < t.hs.length && y + h + t.hs[j]! <= BOTTOM) h += t.hs[j++]!;
-      if (j === i) j = i + 1; // a row taller than a page: rows are kept short, so this does not happen
+      if (j === i) j = i + 1; // a row taller than a page: pieces() and PER_ROW keep them shorter, so this does not happen
       y = t.draw(y, i, j);
       i = j;
       if (i < t.hs.length) newPage();
@@ -165,13 +181,14 @@ export function sawListPDF(s: SawList, h: SawHead): Promise<Uint8Array> {
 
   const cw = [0.35, 0.5, 0.9, 0.65, 4.9].map((x) => x * IN);
   for (const m of s.members) {
-    const body: Cell[][] = m.rows.map((r) => [
-      { text: "", font: "Helvetica", size: 9, align: "center", check: true },
-      { text: String(r.qty), font: "Helvetica-Bold", size: 11, align: "center" },
-      { text: r.lengthText, font: "Helvetica-Bold", size: 11, align: "center" },
-      { text: r.cut, font: "Helvetica-Bold", size: 11, align: "center" },
-      { text: `${r.where}  [${r.tags}]`, font: "Helvetica", size: 9.5, align: "left" },
-    ]);
+    // The box to check, the count, the length and the cut stand once, beside the first of the names.
+    const body: Cell[][] = m.rows.flatMap((r) => pieces(doc, `${r.where}  [${r.tags}]`, "Helvetica", 9.5, cw[4]!, BOTTOM - TOP - 60).map((where, k): Cell[] => [ // CAD: text size, and room for the heading, points
+      { text: "", font: "Helvetica", size: 9, align: "center", check: k === 0 },
+      { text: k ? "" : String(r.qty), font: "Helvetica-Bold", size: 11, align: "center" },
+      { text: k ? "" : r.lengthText, font: "Helvetica-Bold", size: 11, align: "center" },
+      { text: k ? "" : r.cut, font: "Helvetica-Bold", size: 11, align: "center" },
+      { text: where, font: "Helvetica", size: 9.5, align: "left" },
+    ]));
     const t = rows(doc, cw, ["CHECK", "QTY", "LENGTH", "CUT", "WHERE IT GOES"], body);
     place(t, 6, (cont) => heading(doc, y + 6, m.member.toUpperCase(), cont ? `${m.pcs} pcs, continued` : `${m.pcs} pcs`));
   }

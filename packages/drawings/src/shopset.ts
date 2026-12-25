@@ -20,6 +20,7 @@ import { renderCover } from "./render.ts";
 import { drawSolidList, LISTED, solidGroups, solidNotes, solidSheet, wholeSheet } from "./solids.ts";
 import { builtSolids, isSolidRole, outside } from "./whole.ts";
 import { drawMark } from "./mark.ts";
+import { NoScale } from "./views.ts";
 
 export interface SetOptions {
   /** Who drew it, for DRAWN (the Fusion sets say "David Williams"). */
@@ -136,15 +137,17 @@ export const hasShopSet = (template: string) => setLayout(template) !== undefine
  * cut list. what names the set in the refusal ("Shop drawing sets"). built has the solids after the parts (whole.ts).
  */
 export function viewSheets(design: Design, parts: Part[], notes: string[], built: Built[], what: string): { sheets: ViewSheet[]; notes: string[][]; per: string } {
+  const size = () => { const [w, d, h] = outside(built).map(fractionWithDecimal); return `${w} W x ${d} D x ${h} H overall`; };
+  /** What finds no scale is said with the piece it is and how big it is (step 2.44c). */
+  const named = (e: unknown) => (e instanceof NoScale ? new Refusal(`${design.item} (${size()}) cannot be drawn. ${e.message} Make it smaller, or as more than one piece.`) : e);
   if (design.template === SCRATCH_TEMPLATE) {
     // One solid alone is the whole piece already on its own sheet.
     if (built.length < 2 || !built.some((b) => isSolidRole(b.part.role))) return { sheets: [], notes: [[], []], per: "PIECE" };
-    const [w, d, h] = outside(built).map(fractionWithDecimal);
-    return { sheets: [wholeSheet(built)], notes: [[`${design.item}: ${w} W x ${d} D x ${h} H overall. BUILD QTY ${design.qty}.`]], per: "PIECE" };
+    try { return { sheets: [wholeSheet(built)], notes: [[`${design.item}: ${size()}. BUILD QTY ${design.qty}.`]], per: "PIECE" }; } catch (e) { throw named(e); }
   }
   const layout = setLayout(design.template);
   if (!layout) throw new Error(`${what} are only laid out for beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
-  return { ...layout.views(design, parts, notes, built), per: layout.per };
+  try { return { ...layout.views(design, parts, notes, built), per: layout.per }; } catch (e) { throw named(e); }
 }
 
 export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uint8Array> {
