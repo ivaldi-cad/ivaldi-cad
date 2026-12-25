@@ -20,7 +20,8 @@ test("every tool on the bar and every workspace is in the list, and each says wh
   assert.equal(mark(tool("measure")), "");
   assert.equal(mark(tool("extrude")), "");
   assert.equal(mark(tool("fillet")), "");
-  assert.equal(mark(tool("section")), "old screen");
+  assert.equal(mark(tool("section")), "");
+  assert.equal(mark(tool("arc")), "old screen");
   assert.equal(mark(tool("move")), "later");
 });
 
