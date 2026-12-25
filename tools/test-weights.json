@@ -43,6 +43,7 @@
  "packages/app/test/next.mouse.browser.test.ts": 48,
  "packages/app/test/next.panels.browser.test.ts": 36,
  "packages/app/test/next.holes.browser.test.ts": 160,
+ "packages/app/test/next.member.browser.test.ts": 130,
  "packages/app/test/next.plate.browser.test.ts": 85,
  "packages/app/test/next.settings.browser.test.ts": 75,
  "packages/app/test/next.sizes.browser.test.ts": 45,

@@ -181,7 +181,7 @@ export function settleAll<T, E extends Ed<T>>(b: Boxed<T>, e: E, hand: Before<E>
 
 /** The section of a profile as a box round its line: how far it goes below and above it, across (y) and up (z). An angle's line is its heel. */
 function round(id: string): { y: [number, number]; z: [number, number] } {
-  const s = STOCK.get(id)!, rects = sectionRects(s), w = Math.max(...rects.map((r) => r[1])), h = Math.max(...rects.map((r) => r[3]!));
+  const s = STOCK.get(id)!, rects = sectionRects(s), w = Math.max(...rects.map((r) => r[1])), h = Math.max(...rects.map((r) => r[3]!)); // CAD: where a piece of the section ends, across and up
   return s.kind === "angle" ? { y: [0, w], z: [0, h] } : { y: [-w / 2, w / 2], z: [-h / 2, h / 2] };
 }
 /** The corners of a member's two ends, in order round its line, each cut back as its end is: what is drawn before it is made. */
@@ -197,6 +197,7 @@ export function memberCorners(m: DrawnMember): [P3[], P3[]] {
 /** How far its line is above what it lies on. */
 const restsAt = (m: DrawnMember): number => { const { y, z } = memberFrame(m), r = round(m.stock); return -Math.min(...r.y.flatMap((b) => r.z.map((c) => y[2] * b + z[2] * c))) + 0; }; // CAD: the third of X, Y and Z
 const lies = (m: DrawnMember) => Math.abs(m.from[2] - m.to[2]) < EPS;
+const ALIKE = 0.001; // CAD: inches: nearer than this two ends that were each worked out are in one line, so a straight member is straight
 const OUT = 0.125; // CAD: inches a click on a face starts outside it, so an end butts against that face and no other
 export const offFace = (p: P3, n: readonly number[]): P3 => p.map((x, i) => x + OUT * n[i]!) as P3;
 
@@ -221,7 +222,9 @@ export function landed(e: MemberEd, k: End, land: Land, targets: DrawnMember[], 
     if (land.axis !== undefined) m = { ...m, to: put(m.from, land.axis, free[land.axis]!) };
   }
   if (land.on) m = snap(m, k, land.on);
-  return first?.on ? snap(m, "from", first.on) : m;
+  if (!first?.on) return m;
+  m = snap(m, "from", first.on);
+  return { ...m, to: m.to.map((v, i) => (Math.abs(v - m.from[i]!) < ALIKE ? m.from[i]! : v)) as P3 };
 }
 
 /** What is said of a member and a frame in the new screen. */

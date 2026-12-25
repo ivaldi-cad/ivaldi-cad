@@ -18,6 +18,7 @@ import type { Screen } from "./screen.ts";
 const NEAR = { end: 14, corner: 10, axis: 12 }; // CAD: pixels: nearer than this a click goes to the end of a member, to a corner, or along an axis
 const CLEAR = 48; // CAD: pixels it keeps from the panels and the window's sides, so its sizes fit beside it
 const APART = { x: 90, y: 40 }; // CAD: pixels: nearer than this two size boxes would touch
+const kept = (x: number) => Number(x.toFixed(4)); // CAD: decimals a size is kept to
 const DOT = 6, OVER = 16; // CAD: pixels: the mark on an end, and how far above the pointer its words stand
 const ENDS: [End, string][] = [["from", "From"], ["to", "To"]];
 const DIRS: P3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
@@ -50,6 +51,16 @@ function sharp(c: Ctx, own: string | undefined): Corner[] {
 }
 const LEAN = 0.8; // CAD: the cosine under which two faces lean away from each other: over 37 degrees
 
+/** Where a line along an axis comes to a member that stands across it, just before its steel, whichever of its sides the pointer is on; nothing when it passes by. */
+function runsInto(start: P3, axis: number, target: DrawnMember, way: number): { p: P3; far: number } | undefined {
+  if (Math.abs(memberFrame(target).x[axis]!) > SQUARE) return undefined;
+  const all = memberCorners(target).flat(), [lo, hi] = DIRS.map((_, i) => all.map((q) => q[i]! - start[i]!)).map((v): P2 => [Math.min(...v), Math.max(...v)]).reduce<[number[], number[]]>(([a, b], [x, y]) => [[...a, x], [...b, y]], [[], []]);
+  if (DIRS.some((_, i) => i !== axis && (lo[i]! > 0 || hi[i]! < 0))) return undefined;
+  const far = way > 0 ? lo[axis]! : hi[axis]!;
+  return far * way > 0 ? { far, p: offFace(start.map((x, i) => (i === axis ? x + far : x)) as P3, DIRS[axis]!.map((d) => -d * way)) } : undefined;
+}
+const SQUARE = 1e-6; // CAD: the cosine under which two lines are square to each other
+
 /** What is under the pointer, best first: an end of another member, a corner, a place along an axis from the start, a face, the ground. */
 function under(c: Ctx, lens: Lens, at: P2, targets: DrawnMember[], corners: Corner[], own: string | undefined, start?: P3): Land | null {
   const nearest = <T,>(all: T[], p: (x: T) => P3, most: number) => all.reduce<{ x: T; d: number } | null>((best, x) => { const d = off(pixel(lens, p(x)), at); return d < (best?.d ?? most) ? { x, d } : best; }, null)?.x;
@@ -61,11 +72,13 @@ function under(c: Ctx, lens: Lens, at: P2, targets: DrawnMember[], corners: Corn
   const name = hit ? nameOf(c, hit.id) : "", target = targets.find((t) => t.name === name), on = target && { name, how: "face" as const };
   if (start) {
     const ways = DIRS.map((dir, axis) => {
-      const faces = !!hit && Math.abs(hit.normal[axis]!) > 0.5; // CAD: the axis goes into the face, and is not beside it
+      const near = target && runsInto(start, axis, target, Math.sign(along(lens, start, dir, at))), faces = !near && !!hit && Math.abs(hit.normal[axis]!) > 0.5; // CAD: the axis goes into the face, and is not beside it
+      if (near) return { axis, far: near.far, butts: true, p: near.p };
       const far = faces ? dot(hit.point.map((x, i) => x - start[i]!), hit.normal) / hit.normal[axis]! : snap(along(lens, start, dir, at));
-      return { axis, far, faces, p: start.map((x, i) => x + dir[i]! * far) as P3 };
+      const p = start.map((x, i) => x + dir[i]! * far) as P3;
+      return { axis, far, butts: faces && !!on, p: faces && on ? offFace(p, hit!.normal) : p };
     }).filter((w) => w.far && Number.isFinite(w.far)), way = nearest(ways, (w) => w.p, NEAR.axis);
-    if (way) return { p: way.faces && on ? offFace(way.p, hit!.normal) : way.p, axis: way.axis, says: way.faces && on ? SAY.butts(name) : SAY.along(drawnInches(Math.abs(way.far)), way.axis), ...(way.faces && on ? { on } : {}) };
+    if (way) return { p: way.p, axis: way.axis, says: way.butts ? SAY.butts(name) : SAY.along(drawnInches(Math.abs(way.far)), way.axis), ...(way.butts ? { on } : {}) };
   }
   if (hit) {
     // On a member it goes to the middle of that side when it is near it; along the member it is on a sixteenth.
@@ -98,7 +111,7 @@ function usePointing(c: Ctx, on: boolean, press: (at: P2) => void): P2 | null {
 // ---- what both have in the hand
 
 /** The boxes and the way back of a part being drawn: every change is one step, and what is typed is read as it is typed. */
-function useHand<T extends { name: string }, E extends Ed<T> & { past?: E[]; ahead?: E[]; group?: string | undefined }>(b: Boxed<T>, ed: E, up: Update<E>, resolve: ResolveDrawing) {
+function useHand<T extends { name: string }, E extends Ed<T> & { past?: E[]; ahead?: E[]; group?: string | undefined }>(b: Boxed<T>, ed: E, up: Update<E>, resolve: ResolveDrawing, say: (t: string | null) => void) {
   const hand = useRef<Before<E> | null>(null);
   const act = (f: (e: E) => E, group?: string) => up((e) => changed(f(e), e, group));
   /** would: what the pointer shows as the first key is pressed; the size typed is that one's, and nothing waits for a click after it. */
@@ -123,7 +136,7 @@ function useHand<T extends { name: string }, E extends Ed<T> & { past?: E[]; ahe
     up(() => drop(was, (k) => k === key));
     return true;
   };
-  const go = (way: "past" | "ahead") => { hand.current = null; up((e) => travel<T, E>(e, way)); };
+  const go = (way: "past" | "ahead") => { hand.current = null; say(null); up((e) => travel<T, E>(e, way)); };
   const box = (key: string, onKeep: () => void, more: { first?: boolean; would?: ((e: E) => E) | undefined } = {}) => <Size label={b.name(key)} value={b.text((more.would?.(ed) ?? ed).item, key, resolve)} text={ed.typed[key]} first={more.first} bad={key in ed.bad} onText={type(key, more.would)} onKeep={onKeep} onLeave={leave(key)} />;
   return { act, settle, untype, go, box };
 }
@@ -191,7 +204,7 @@ export function Membering({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | 
   const { item: m, orig, on, aim } = ed, resolve = c.resolveDrawing, isNew = c.isNewEd(ed), own = isNew ? undefined : orig?.name;
   const sized = useMemo(() => sizedStep(m, resolve), [m, resolve]), targets = useMemo(() => targetsOf(c, orig), [c.members, c.drawn, c.rolled, orig]), solid = useMemo(() => targets.flatMap((t) => sizedStep(t, resolve) ?? []), [targets, resolve]);
   const problem = useMemo(() => { const at = orig ? c.drawn.indexOf(orig) : -1; return memberProblem(m, at < 0 ? c.drawn : c.memberOthers, resolve, at < 0 ? undefined : at); }, [m, orig, c.drawn, c.memberOthers, resolve]);
-  const { act, settle, untype, go, box } = useHand<DrawnMember, MemberEd>(MEMBER, ed, c.upMember, resolve), said = refusals(ed);
+  const { act, settle, untype, go, box } = useHand<DrawnMember, MemberEd>(MEMBER, ed, c.upMember, resolve, s.say), said = refusals(ed);
   const put = (x: DrawnMember, group?: string) => act((e) => drop({ ...e, item: x }, (k) => k === "snap"), group);
   const show = (k: End | undefined) => c.upMember((e) => ({ ...e, on: k, aim: undefined }));
   const long = () => c.focusLater(() => find(`.nx [aria-label=${MEMBER.name(LENGTH)}]`));
@@ -209,7 +222,7 @@ export function Membering({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | 
     act((e) => drop({ ...e, item: made!, aim: next ? "to" : undefined, first: next ? land : undefined, fresh: next || undefined }, (k) => keys.includes(k)));
     if (!next) long();
   };
-  const tip = usePointing(c, !!aim && !!lens, press), land = tip && landing(tip), would = land && tried(() => landed(ed, aim!, land, targets, resolve)), ghost = would?.made && sizedStep(would.made, resolve), wrong = !!would && !!(would.bad || MEMBER.wrong(would.made!, resolve));
+  const tip = usePointing(c, !!aim && !!lens, press), land = tip && landing(tip), would = land && tried(() => landed(ed, aim!, land, targets, resolve)), shape = would?.made && sizedStep(would.made, resolve), ghost = shape && memberFrame(shape).length > 0 ? shape : undefined, wrong = !!would && !!(would.bad || MEMBER.wrong(would.made!, resolve));
   const lands = land?.on && solid.find((t) => t.name === land.on!.name);
 
   const close = () => { s.pick({}); c.setMemberEd(null); c.setTab("part"); };
@@ -276,7 +289,7 @@ export function Membering({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | 
       {tip && land && <Lands at={tip} says={land.says} bad={wrong} />}
     </svg>}
     {ruler && <div class="floats free" role="group" aria-label="Member"><At p={ruler.box} tag="Length">{length(true)}</At></div>}
-    {stands && on && !aim && <Card key={on} name={`${on === "from" ? "From" : "To"} end`} part={band(seen)}>{sizes(on, on === "from" ? "From" : "To", true)}</Card>}
+    {stands && on && !aim && <Card key={on} name={`Its ${on} end`} part={band(seen)}>{sizes(on, on === "from" ? "From" : "To", true)}</Card>}
     <Pane s={s} id="plate" name={isNew ? "New member" : `Editing ${orig!.name}`} label="Member" onClose={cancel}>
       <div class="body plating">
         <p class="fine"><span data-length>{lengthSaid(seem, resolve)} long</span></p>
@@ -314,7 +327,7 @@ function Card({ name, part, children }: { name: string; part: P2[]; children: Co
 
 export function Framing({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | null; ed: FrameEd }) {
   const { item: f, aim } = ed, resolve = c.resolveDrawing, { ms, why } = c.frameMade, said = refusals(ed);
-  const { act, settle, untype, go, box } = useHand<RectFrame, FrameEd>(FRAME, ed, c.upFrame, resolve);
+  const { act, settle, untype, go, box } = useHand<RectFrame, FrameEd>(FRAME, ed, c.upFrame, resolve, s.say);
   const put = (x: RectFrame, group?: string) => act((e) => ({ ...e, item: x }), group);
   const solid = useMemo(() => targetsOf(c, null).flatMap((t) => sizedStep(t, resolve) ?? []), [c.members, c.drawn, c.rolled, resolve]), corners = useMemo(() => (aim ? sharp(c, undefined) : []), [!aim, c.model, c.modelled.shown, c.hidden]);
   const width = () => c.focusLater(() => find(`.nx [aria-label="${FRAME.name("fw")}"]`));
@@ -322,11 +335,11 @@ export function Framing({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | nu
   /** The frame a click there would make, and its words; null where there is nothing to click. */
   const there = (at: P2): { f: RectFrame; says: string } | null => {
     if (!lens || !aim) return null;
-    if (aim === "corner") { const land = under(c, lens, at, solid, corners, undefined); return land && { f: { ...f, at: land.p.map((x) => Number(x.toFixed(4))) as P3 }, says: land.says }; } // CAD: decimals a size is kept to
+    if (aim === "corner") { const land = under(c, lens, at, solid, corners, undefined); return land && { f: { ...f, at: land.p.map(kept) as P3 }, says: land.says }; }
     const page = flat(f), near = corners.map(({ p }) => p).reduce<{ p: P3; d: number } | null>((best, p) => { const d = off(pixel(lens, p), at); return d < (best?.d ?? NEAR.corner) ? { p, d } : best; }, null);
     const o = near && near.p.map((x, i) => x - f.at[i]!), [x, y] = o ? [dot(o, page.u), dot(o, page.v)] : onFlat(lens, page, at).map(snap) as P2;
     if (!Number.isFinite(x! + y!)) return null;
-    const [w, h] = [Math.abs(x!), Math.abs(y!)].map((n) => Number(n.toFixed(4))) as P2; // CAD: decimals a size is kept to
+    const [w, h] = [Math.abs(x!), Math.abs(y!)].map(kept) as P2;
     return { f: { ...f, at: at3(page, [Math.min(0, x!), Math.min(0, y!)]), w, h }, says: `${drawnInches(w)} x ${drawnInches(h)}` };
   };
   const press = (at: P2) => {

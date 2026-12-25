@@ -23,10 +23,14 @@
   .cuttag { font: 14px var(--mono); text-anchor: middle; fill: var(--ink); stroke: var(--solid); stroke-width: 4px; paint-order: stroke; }
   .floats.free .cutcard { transform: none; left: 0; top: 0; }
   .floats.free .spot:not(.cutcard) { left: clamp(var(--left) + 60px, var(--x), var(--left) + var(--room) - 60px); }
-  .endmark { fill: var(--solid); stroke: var(--deep); stroke-width: 2.5; pointer-events: all; cursor: pointer; } .endmark:hover, .endmark.on { fill: var(--deep); } .aiming .endmark { pointer-events: none; } .cuttag.no { fill: var(--fail); }
+  .endmark { fill: var(--solid); stroke: var(--deep); stroke-width: 2.5; pointer-events: all; cursor: pointer; } .endmark:hover, .endmark.on { stroke-width: 5; } .aiming .endmark { pointer-events: none; } .cuttag.no { fill: var(--fail); }
   .endcard { width: 236px; } .endcard .place { display: flex; gap: 6px; } .endcard .place label { flex: 1; gap: 4px; min-width: 0; } .endcard .place .sz { width: 100% !important; min-width: 0; font-size: 14px; } .endcard select { width: 100%; }
   .cutline > [data-end] { flex-wrap: wrap; justify-content: flex-start; text-align: left; } .cutline > [data-end] span { white-space: normal; overflow: visible; }
   .cutline > [data-place] { font-size: 14px; color: var(--deep); } .cutline > [data-place][aria-pressed=true] { background: var(--deep); color: var(--solid); border-radius: 7px; }
   .cornermark { font: 600 15px var(--mono); fill: var(--ink); stroke: var(--solid); stroke-width: 4px; paint-order: stroke; }
 }
 @media (max-width: 760px) { .app.next .floats.free .spot { left: auto; } }
+/* What was refused is said over the view: while a place is being clicked it lets the click through to what is under it. */
+.app.next:has(.over.aiming) .word { pointer-events: none; }
+/* Its name on two lines, so the row fits at 1366. shortcut: a short word for it in core words/tools.ts takes this away. */
+.app.next .bar .tool[data-tool=frame] > span { width: 6ch; white-space: normal; line-height: 1.05; }
