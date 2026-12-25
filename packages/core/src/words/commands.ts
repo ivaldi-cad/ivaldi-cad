@@ -6,11 +6,9 @@ export const answerWords = [
   "Plain words by default; add --json to any command for one JSON object on stdout ({ ok, command, ... }).",
   "Exit code 0: done. Exit code 1: done, but a check failed (or a step is not built, a tool failed, or precedents found nothing).",
   "Exit code 2: refused, with the reason in plain words (in JSON: ok false and refusal). Fix what it names and run again.",
-  "A design with a step that is not built (broken, or waiting on another one): check, cutlist, parts and set name each such step and why, and exit 1. shop, price, render and record approval refuse it, name the same steps, and write nothing.",
-  "No command shows money except price, which is INTERNAL and never goes to a customer.",
 ];
 
-interface CommandWords {
+export interface CommandWords {
   tool: Words;
   usage: string;
   details: string[];
@@ -19,7 +17,7 @@ interface CommandWords {
 
 const WHO = 'It records the new version in the job record with --by (who) and --why (the reason, in a few words); both are required.';
 
-const entries: Record<string, CommandWords> = {
+export const commandEntries = {
   help: {
     tool: toolWords.help,
     usage: "ivaldi help [command]",
@@ -130,7 +128,6 @@ const entries: Record<string, CommandWords> = {
     details: [
       "Drawn steps are plates, members and frames' tubes, sketches, solids, holes, flanges and the rest, in the order they are built. list shows each with whether it builds; --json gives what each one holds.",
       "A step does not move above one it is made from, or below one made from it.",
-      "off keeps a step in the design but builds nothing for it; on puts it back. A step made from one that is off waits, and until it is turned on or taken out the design is not finished: ivaldi check, cutlist, parts and set name each step that is not built, what it waits for and why, as the screen does, and exit 1, and nothing goes out of it (ivaldi shop, price, render and record approval refuse it).",
       "remove is refused while another step is made from it.",
       WHO,
     ],
@@ -206,16 +203,6 @@ const entries: Record<string, CommandWords> = {
     ],
     examples: ['ivaldi render "Bed King 80x85 v2.json" --view iso-right'],
   },
-  price: {
-    tool: { name: "Price", line: "INTERNAL: cost, price and margin of a design from the dated rates file.", more: "Never send it to a customer." },
-    usage: "ivaldi price <design.json>[:qty]",
-    details: [
-      "The only command that shows money. It says PLACEHOLDER where a rate is not real yet. Where a rate is missing it says INCOMPLETE, names each one, gives no total, price or margin, and exits 1. A modelled solid, or a part from a supplier's file, has no price yet: it is named and the answer is INCOMPLETE the same way.",
-      "Steel is priced on the whole sticks (and strap blanks) the saw list pulls for one piece, not on the length of the cuts.",
-      "Anything with a price on it that leaves the company goes through the quote gate first.",
-    ],
-    examples: ['ivaldi price "Bed King 80x85 v2.json"'],
-  },
   record: {
     tool: { name: "Job record", line: "Record a design version, a shop correction, a customer change or a customer approval in the job record, with who and why." },
     usage: 'ivaldi record <design|correction|customer-change|approval> <design.json> --by "Name" --why "..." [--set "approval PDF name"]   or   ivaldi record backup',
@@ -223,7 +210,6 @@ const entries: Record<string, CommandWords> = {
       "The design version is recorded first (once); a new version also gets its check result recorded.",
       "An approval is refused while a step of the design is not built. The other kinds are kept all the same, with the check that says it is not whole.",
       "backup copies every job record, and every kept copy of a file opened from outside, to the company Drive (each is also copied as it is made).",
-      "The job record never keeps money.",
     ],
     examples: ['ivaldi record correction "Bed King 80x85 v1 r2.json" --by Brandon --why "Footboard posts 1/8 short"'], // CAD: example command
   },
@@ -242,11 +228,4 @@ const entries: Record<string, CommandWords> = {
     details: ['The job name is the customer and the job together, as "Codey Gerarden Airbnb beds".'], // CAD: example job name
     examples: ['ivaldi history "Codey Gerarden Airbnb beds"'], // CAD: example command
   },
-};
-
-// A command with only a short heading gets its longer help from its own notes.
-export const commandWords = Object.fromEntries(Object.entries(entries).map(([name, { tool, ...help }]) => {
-  const full = !!tool.more;
-  const summary = full ? `${tool.line} ${tool.more}` : tool.line;
-  return [name, { ...help, summary, tool: full ? tool : { ...tool, more: help.details.join("\n") || help.usage } }];
-}));
+} satisfies Record<string, CommandWords>;
