@@ -1,17 +1,18 @@
 // The parts list (step S3): the design's real parts. A part made by hand has a line of its own; the many parts of a
 // template share a line for each assembly, which opens to show them. The eye hides them in the view, never in the weight.
 import { countSolids, weightText } from "@gerarden-cad/core/solids";
-import { partCount } from "../part-facts.ts";
+import { partCount, totalCovers } from "../part-facts.ts";
 import type { Ctx } from "../state.tsx";
 import { Icon } from "./icons.tsx";
 import { behind } from "./lists.tsx";
 import { Pane } from "./panes.tsx";
+import { useInSight } from "./part.tsx";
 import type { Screen } from "./screen.ts";
 
 const byHand = (p: Ctx["solids"][number]) => !("role" in p) || p.role.startsWith("drawn.");
 
 export function Tree({ c, s }: { c: Ctx; s: Screen }) {
-  const { solids, hidden, selected, opened } = c;
+  const { solids, hidden, selected, opened } = c, ref = useInSight<HTMLUListElement>(c), covers = totalCovers(c.model?.parts ?? [], c.cut?.solids);
   const row = (key: string, name: string, ids: string[], press: () => void, open?: boolean) => {
     const shown = ids.some((id) => !hidden.has(id)), on = open === undefined && ids.includes(selected ?? "");
     return (
@@ -28,9 +29,10 @@ export function Tree({ c, s }: { c: Ctx; s: Screen }) {
   const part = (p: Ctx["solids"][number]) => row(p.id, "where" in p && byHand(p) ? p.where : p.name, [p.id], () => { s.pick({}); c.setSelected(p.id); });
   const groups = [...new Set(solids.filter((p) => !byHand(p)).map((p) => p.assembly))];
   return (
-    <Pane s={s} id="tree" name="Parts" onClose={() => s.set({ tree: false })} sum={c.cut && solids.length > 0 && <span class="sum" aria-busy={behind(c)} title={`${weightText(c.cut.weightLb, c.cut.solids)}. A hidden part is still counted and weighed.`}>{(c.cut.solids ?? []).some((p) => p.weightLb === null) ? "not all weighed" : <><span class="mono">{weightText(c.cut.weightLb)}</span> total</>}</span>}>
+    <Pane s={s} id="tree" name="Parts" onClose={() => s.set({ tree: false })} sum={c.cut && solids.length > 0 && <span class="sum" aria-busy={behind(c)} title={`${weightText(c.cut.weightLb, c.cut.solids)}${covers}. A hidden part is still counted and weighed.`}>{(c.cut.solids ?? []).some((p) => p.weightLb === null) ? "not all weighed" : <><span class="mono">{weightText(c.cut.weightLb)}</span> total</>}</span>}>
       {c.model && solids.length > 0 && <p class="fine counted" aria-busy={behind(c)}>{partCount(c.model.parts.length + countSolids(c.solidRows), c.hiddenCount)}</p>}
-      {solids.length ? <ul class="scroll counted" aria-busy={behind(c)}>
+      {covers && !(c.cut?.solids ?? []).some((p) => p.weightLb === null) && <p class="fine counted" aria-busy={behind(c)}>The weight is {covers.slice(2)}</p>}
+      {solids.length ? <ul class="scroll counted" ref={ref} aria-busy={behind(c)}>
         {solids.filter(byHand).map((p) => <li>{part(p)}</li>)}
         {groups.map((a) => {
           const of = solids.filter((p) => !byHand(p) && p.assembly === a), open = opened.has(a);

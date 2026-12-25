@@ -2,7 +2,7 @@
 import type { CutList } from "@gerarden-cad/core/cutlist";
 import type { DrawnStep } from "@gerarden-cad/core/drawn";
 import type { Part } from "@gerarden-cad/core/part";
-import { checkMaterials, SOLID_MATERIALS, withMaterial, type SolidPart } from "@gerarden-cad/core/solids";
+import { checkMaterials, SOLID_MATERIALS, weightCovers, withMaterial, type SolidPart } from "@gerarden-cad/core/solids";
 import { fraction, fractionWithDecimal } from "@gerarden-cad/core/units";
 import { properties } from "./properties.ts";
 
@@ -39,8 +39,16 @@ export function materialRefused(drawn: readonly DrawnStep[], there: readonly str
   try { checkMaterials(withMaterial(drawn, there, name, material)); } catch (e) { return (e as Error).message; }
 }
 export const solidWeight = (s: SolidPart) => (s.weightLb === null ? `Not known: ${s.why}` : `${s.weightLb.toFixed(2)} lb`);
-/** Checked or not, and whether the shop files have it. why: what is known of each solid that is not checked. */
-export const solidChecked = (s: SolidPart, why: ReadonlyMap<string, string>) => `${why.has(s.name) ? `Not checked yet: ${why.get(s.name)!.replace(/\.$/, "")}` : "Checked with the other parts"}.${s.bought ? "" : " Not in the shop files yet."}`;
+/** What a total covers, whenever something in the design has no weight; empty when everything has one. */
+export const totalCovers = (parts: readonly Part[], solids: readonly SolidPart[] = []) => (parts.some((p) => p.shape === "item") || solids.some((s) => s.weightLb === null) ? `, ${weightCovers(solids)}` : "");
+const FEW = 5; // CAD: names said of a line that stands for many parts
+/** "P1, P2, P3, P4, P5 and 195 more": the names of a cut list line, so that the line and its card are in sight together. */
+export function firstFew(where: string): string {
+  const [, all, bent = ""] = /^(.*?)( \(bent\))?$/s.exec(where)!, names = all!.split(", ");
+  return names.length <= 2 * FEW ? where : `${names.slice(0, FEW).join(", ")} and ${names.length - FEW} more${bent}`;
+}
+/** Checked or not. why: what is known of each solid that is not checked. */
+export const solidChecked = (s: SolidPart, why: ReadonlyMap<string, string>) => `${why.has(s.name) ? `Not checked yet: ${why.get(s.name)!.replace(/\.$/, "")}` : "Checked with the other parts"}.`;
 
 const FLANGED_ENVELOPE_NOTE = "R83 reports overall rule-check bounds in rounded inch fractions. For flanged plates, those bounds are the folded shape.";
 /** The note under a check that measures a folded plate as it is folded. */

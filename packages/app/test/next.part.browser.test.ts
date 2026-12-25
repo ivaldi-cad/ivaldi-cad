@@ -4,12 +4,16 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { Page } from "playwright";
-import { sketchTools as T } from "@gerarden-cad/core";
+import { buildDesign, cutList, SCHEMA, sketchTools as T, solidsWith, walk, type Design } from "@gerarden-cad/core";
 import { initKernel } from "@gerarden-cad/brep";
+import { run } from "@gerarden-cad/cli";
+import { cutListCSV, shopSolids } from "@gerarden-cad/shop";
 import { block as shape, stepBytes } from "../../brep/test/outside-files.ts";
 import { fingerprint, keep } from "../../server/src/kept.ts";
+import { solidsOf } from "../../server/src/solids.ts";
 import { contrast } from "./next.contrast.ts";
 import { built, errors, find, frames, LOOKS, open, openDesign, openFile, pane, person, plate, tidy, use } from "./next.page.ts";
 
@@ -80,7 +84,7 @@ for (const look of LOOKS) test(`all about one part: What is it on the right clic
   assert.deepEqual([Rail!.Length, Rail!.Cut, Brace!.Length], ["24", "90/90", "18-5/16 [18.3]"]);
   assert.ok(Top!.Grain && Top!.Finish && Top!.Process && Top!["Ordered by"], JSON.stringify(Top));
   assert.deepEqual([Tray!.Size, Tray!["On the cut list"]], ["12 x 6", "Laser: 16 ga 12 x 7-7/8 [7.8923]"]);
-  assert.deepEqual([Block!.Size, Block!.Volume, Block!.Material, Block!.Weight, Block!.Checks], ["2 x 3 x 1", "6.00 cu in", "steel", "1.70 lb", "Checked with the other parts. Not in the shop files yet."]);
+  assert.deepEqual([Block!.Size, Block!.Volume, Block!.Material, Block!.Weight, Block!.Made, Block!.Checks], ["2 x 3 x 1", "6.00 cu in", "steel", "1.70 lb", "machined from a block", "Checked with the other parts."]);
   assert.match(Knob!.Weight!, /^Not known: no known density for brass$/);
   assert.equal(Knob!.Volume, "4.00 cu in", "the volume is known without a weight");
   assert.match(Caster!.Weight!, /^Not known/);
@@ -155,7 +159,7 @@ for (const look of LOOKS) test(`what a solid is made of: the weight follows, one
   await make("aluminum");
   assert.equal(await about(p).getByRole("alert").textContent(), '"Join" joins "Block", which is aluminum, and "Pad", which is steel. One solid is one material: give both the same, or keep them apart.');
   assert.equal((await facts(p)).Material, "steel", "it stays what it was");
-  assert.match((await facts(p)).Checks!, /^Not checked yet: .*[^.]\. Not in the shop files yet\.$/, "a reason that is a sentence has one full stop");
+  assert.match((await facts(p)).Checks!, /^Not checked yet: .*[^.]\.$/, "a reason that is a sentence has one full stop");
   assert.ok(await inSight(p, ".about [role=alert]"), "in sight");
   await tidy(p, "refused"); await contrast(p, `${look}, refused`, true);
   if (shots) await p.screenshot({ path: path.join(shots, `b4-material-refused-${look}.png`) });
@@ -187,7 +191,7 @@ test("a solid that is not built or not checked yet: the card says so, with no si
   await settled(p); await frames(p);
   assert.match((await facts(p)).Name!, /^Beside|Beside/);
   await what(p, "Block", "light");
-  assert.deepEqual([(await facts(p)).Weight, (await facts(p)).Checks], ["1.70 lb", "Checked with the other parts. Not in the shop files yet."]);
+  assert.deepEqual([(await facts(p)).Weight, (await facts(p)).Checks], ["1.70 lb", "Checked with the other parts."]);
 });
 
 test("the checks say what they expect also when they pass, and that a folded plate is measured as folded; the cut list says what straps and slide plates are cut from", { timeout: 120_000 }, async (t) => {
@@ -236,9 +240,14 @@ test("Part of E55: with 200 plates the parts list and the timeline are where the
   await p.locator('.rule [data-step="P200"]').click(); await p.keyboard.press("Delete");
   await p.locator('.rule [data-step="P200"]').waitFor({ state: "detached" });
   await p.locator('.rule [data-step="P190"]').click();
-  await inTree(p, "P190").scrollIntoViewIfNeeded();
   await frames(p);
-  const was = await at();
+  const seen = () => inTree(p, "P190").evaluate((e) => { const r = e.getBoundingClientRect(), b = e.closest(".scroll")!.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; });
+  assert.ok(await seen(), "the row picked on the timeline comes into sight by itself");
+  let was = await at();
+  await p.locator('.rule [data-step="P189"]').click(); await frames(p);
+  assert.equal((await at())[0], was[0], "a row that is in sight does not move the list");
+  await p.locator('.rule [data-step="P190"]').click(); await frames(p);
+  was = await at();
   assert.ok(was[0]! > 1000 && was[1]! > 1000, `both are scrolled: ${was}`);
   await use(p, "job");
   await p.getByRole("region", { name: "Laser" }).locator("li").first().waitFor();
@@ -250,6 +259,106 @@ test("Part of E55: with 200 plates the parts list and the timeline are where the
   await p.getByRole("button", { name: "Model", exact: true }).click();
   await p.locator(".tools").first().waitFor(); await frames(p);
   assert.deepEqual(await at(), was, "at the same place");
+  assert.ok(await seen(), "with the picked row in sight");
   await built(p);
   assert.equal(await p.locator(".rule [data-step]").count(), 200);
+});
+
+/** Every line of a table of the old screen or a list of the new one that names this, as text. */
+const told = (p: Page, what: string, name: string) => p.locator(what).filter({ hasText: name }).first().innerText().then((t) => t.replace(/\s+/g, " "));
+test("a solid's card, both cut lists, the command and the exported list say how the shop run makes it, and its exact size, in the same words", { timeout: 180_000 }, async (t) => {
+  const p = await start(t);
+  const round = T.circle(T.newSketch("Ring", "top", [0, 30, 0]), [1, 1], [2, 1]).sketch;
+  round.locks = { k1: { fixed: "p1" }, k2: { size: "o1", value: 2 } };
+  const drawn = [...solid("Cover", 0, 0, 8.01, 4, 0.1196), ...solid("Block", 20, 0, 2, 3, 1), round, { kind: "extrude", name: "Puck", sketch: "Ring", distance: 1 }];
+  await openFile(p, "Made how", drawn);
+  await settled(p);
+  // What the run itself writes, from the same steps.
+  const design = { schema: SCHEMA, customer: "Shop Stock", job: "Made how", item: "Made how", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn } as unknown as Design;
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-made-")), "made.json");
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true, force: true }));
+  fs.writeFileSync(file, JSON.stringify(design));
+  await solidsOf({ design });
+  const { parts } = buildDesign(design), csv = cutListCSV(cutList(parts), shopSolids(walk(design).drawn, solidsWith(parts)));
+  assert.match(csv, /"Cover, steel",8 \[8\.01\] x 4 x 1\/8 \[0\.1196\],"laser, 11 ga"/);
+  const how = { Cover: ["8 [8.01] x 4 x 1/8 [0.1196]", "laser, 11 ga"], Block: ["2 x 3 x 1", "machined from a block"], Puck: ["2 x 2 x 1", "not decided yet"] } as const;
+  const cmd = (await run(["cutlist", file])).text;
+  for (const [name, [size, made]] of Object.entries(how)) {
+    await what(p, name, "light");
+    const card = await facts(p);
+    assert.deepEqual([card.Size, card.Made, card["On the cut list"]], [size, made, `Modelled solids: ${name} ${size}`]);
+    assert.doesNotMatch(JSON.stringify(card), /shop files/);
+    await about(p).getByRole("button", { name: "Show in the cut list" }).click(); await frames(p);
+    const line = await told(p, ".cut tr", `${name} `);
+    assert.ok(line.includes(size) && line.includes(`Made: ${made}`), line);
+    const said = cmd.split("\n").find((l) => l.trim().startsWith(`${name} `))!;
+    assert.ok(said.includes(` ${size} `) && said.trimEnd().endsWith(made), said);
+  }
+  assert.doesNotMatch(await panel(p).innerText(), /not in the shop files/i);
+  await use(p, "oldscreen"); await p.getByRole("tab", { name: /^Cut/ }).click();
+  for (const [name, [size, made]] of Object.entries(how)) { const line = await told(p, "aside table.list tbody tr", name); assert.ok(line.includes(size) && line.endsWith(made), line); }
+  assert.doesNotMatch(await p.locator("aside").innerText(), /not in the shop files/i);
+});
+
+test("Part of E48: while a new material is being looked at, the card does not say how the solid is made", { timeout: 120_000 }, async (t) => {
+  const p = await start(t);
+  await openFile(p, "Material", solid("Cover", 0, 0, 8, 4, 0.1196));
+  await settled(p); await what(p, "Cover", "light");
+  assert.equal((await facts(p)).Made, "laser, 11 ga");
+  let go = () => {};
+  const free = new Promise<void>((r) => { go = r; });
+  await p.route("**/api/solids", async (r) => { await free; await r.continue(); });
+  await about(p).getByLabel("Material", { exact: true }).selectOption("aluminum");
+  await p.waitForFunction(() => /Checking/.test(document.querySelector(".about")?.textContent ?? ""));
+  assert.doesNotMatch((await facts(p)).Made!, /laser/);
+  go(); await settled(p); await frames(p);
+  assert.equal((await facts(p)).Made, "machined from a block", "the laser list has only steel");
+});
+
+test("a total that leaves out bought things says it is steel and wood only, over the parts and under the cut list, in the command's words", { timeout: 120_000 }, async (t) => {
+  const p = await start(t);
+  await openDesign(p, "Platform bed, king");
+  await settled(p);
+  const tree = pane(p, "tree"), whole = await tree.boundingBox(), shut = await tree.getByRole("button", { name: "Close Parts" }).boundingBox();
+  await tree.getByText("The weight is steel and wood only", { exact: true }).waitFor();
+  assert.ok(shut!.x + shut!.width <= whole!.x + whole!.width, "and its Close stays in the panel");
+  await use(p, "cutlist");
+  assert.match((await panel(p).locator(".cut tfoot").textContent())!, /^Total weight, steel and wood only[\d.]+ lb$/);
+  await tidy(p, "the bed's weight"); await contrast(p, "the bed's weight", true);
+  if (shots) await p.screenshot({ path: path.join(shots, "b4-bed-weight.png") });
+  await openFile(p, "All weighed", [plate("Shelf")]);
+  await settled(p);
+  assert.equal(await tree.getByText("The weight is").count(), 0, "nothing is left out");
+  await use(p, "cutlist");
+  assert.doesNotMatch((await panel(p).locator(".cut tfoot").textContent())!, /only/);
+  await openFile(p, "One brass", [plate("Shelf"), ...solid("Knob", 20, 0, 2, 2, 1, "brass")]);
+  await settled(p); await use(p, "cutlist");
+  assert.match((await panel(p).locator(".cut tfoot").textContent())!, /^Total weight, steel, wood and solids only.*1 solid not weighed$/);
+});
+
+test("a name of 80 letters in one word, and the reason a join is refused, wrap inside the panel at 1366 x 768", { timeout: 120_000 }, async (t) => {
+  const p = await start(t), long = "W".repeat(80), pad = "M".repeat(60);
+  await openFile(p, "Long", [plate(long, [0, 0, 0.1196]), ...solid("Block", 40, 0, 2, 3, 1), ...solid(pad, 80, 0, 2, 2, 1), { kind: "combine", name: "Join", into: "Block", tool: pad, op: "join" }]);
+  await p.getByRole("button", { name: "Close Open and save" }).click(); await settled(p);
+  const fits = async (when: string) => assert.deepEqual(await panel(p).locator(".body").evaluate((b) => { const r = b.getBoundingClientRect(); return [b.scrollWidth <= b.clientWidth, [...b.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > r.right + 1).map((e) => e.outerHTML.slice(0, 80))]; }), [true, []], when);
+  await inTree(p, long).click(); await use(p, "parts").catch(() => find(p, "parts")); await frames(p);
+  await fits("the long name");
+  await about(p).getByRole("button", { name: "Show in the cut list" }).click(); await frames(p);
+  await fits("its card in the cut list");
+  await what(p, "Block", "light");
+  await fits("the reason the join is refused");
+  await about(p).getByRole("button", { name: "Show in the cut list" }).click(); await frames(p);
+  await fits("the same in the cut list");
+  if (shots) await p.screenshot({ path: path.join(shots, "b4-long-names.png") });
+});
+
+test("Part of E55: the cut list line of 200 plates alike has its stock, size, quantity and card in sight together", { timeout: 120_000 }, async (t) => {
+  const p = await start(t);
+  await openFile(p, "Alike", Array.from({ length: 200 }, (_, i) => plate(`P${i + 1}`, [(i % 20) * 3, 0, Math.floor(i / 20) * 3], 2, 2, "front")));
+  await p.getByRole("button", { name: "Close Open and save" }).click(); await settled(p);
+  await what(p, "P190", "light");
+  await about(p).getByRole("button", { name: "Show in the cut list" }).click(); await frames(p);
+  assert.ok(await inSight(p, ".cut tr.on b"), "the stock"); assert.ok(await inSight(p, ".cut tr.on .r"), "the quantity"); assert.ok(await inSight(p, ".about"), "the card");
+  assert.match((await panel(p).locator(".cut tr.on").textContent())!, /P1, P2, P3, P4, P5 and 195 more/);
+  assert.match((await facts(p)).Name!, /^P190/);
 });

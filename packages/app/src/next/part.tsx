@@ -2,17 +2,17 @@
 // list. It is drawn from what is picked now, so it never speaks for what was picked before (E48).
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DrawnStep } from "@gerarden-cad/core/drawn";
-import type { SolidPart } from "@gerarden-cad/core/solids";
+import { madeText, type SolidPart } from "@gerarden-cad/core/solids";
 import { needs } from "@gerarden-cad/core/words/tools";
 import { HELD } from "../editing.ts";
 import { materialRefused, materialsFor, onCutList, partFacts, solidChecked, solidFacts, solidWeight } from "../part-facts.ts";
 import type { Ctx } from "../state.tsx";
 import type { Screen } from "./screen.ts";
 
-/** Brings the picked line and its card into sight when something else is picked, and when the list opens. */
+/** Brings the picked line and its card into sight when something else is picked, when what is picked is built, and when the list opens. One in sight stays where it is. */
 export function useInSight<E extends HTMLElement>(c: Ctx) {
   const ref = useRef<E>(null);
-  useEffect(() => { for (const what of [".about", ".on"]) ref.current?.querySelector(what)?.scrollIntoView({ block: "nearest" }); }, [c.selected]);
+  useEffect(() => { for (const what of [".about", ".on"]) ref.current?.querySelector(what)?.scrollIntoView({ block: "nearest" }); }, [c.selected, !!(c.part ?? c.solidPicked)]);
   return ref;
 }
 
@@ -41,7 +41,7 @@ export function About({ c, s, busy }: { c: Ctx; s?: Screen; busy: string | undef
         {part ? rows(partFacts(part)) : <>
           {rows(solidFacts(solid!))}
           <Material c={c} solid={solid!} />
-          {rows([["Weight", solidWeight(solid!).replace("Not known: weight not known", "Not known")], ["Made", solid!.made], ["Checks", busy ? `${busy[0]!.toUpperCase()}${busy.slice(1)}.${solid!.bought ? "" : " Not in the shop files yet."}` : solidChecked(solid!, c.notChecked)]])}</>}
+          {rows([["Weight", solidWeight(solid!).replace("Not known: weight not known", "Not known")], ["Made", busy ?? madeText(solid!.made)], ["Checks", busy ? `${busy[0]!.toUpperCase()}${busy.slice(1)}.` : solidChecked(solid!, c.notChecked)]])}</>}
         {fails.length > 0 && rows([["Fails", fails.join("; ")]])}
         <dt>On the cut list</dt><dd>{line ?? "On no line"}{line && s && <button onClick={go}>Show in the cut list</button>}</dd>
       </dl>

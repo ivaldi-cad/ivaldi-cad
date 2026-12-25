@@ -159,6 +159,7 @@ export async function modelled(o: Ask, stop: () => void = () => {}): Promise<Loo
   const brep = await import("@gerarden-cad/brep");
   const { stepWords } = await import("./timeline.ts");
   const { checkSolids } = await import("./solid-checks.ts"); // it loads the kernel, as brep does
+  const { flatOf } = await import("@gerarden-cad/shop");
   const { source, design } = upTo(o);
   const { infos, drawn: list } = walk(design);
   let drawn = list.map((step) => (step.off ? sized(design, step) : step));
@@ -197,7 +198,10 @@ export async function modelled(o: Ask, stop: () => void = () => {}): Promise<Loo
     const missed = steps.find((s, i) => s.status !== "ok" && r.steps[i]!.feature.op !== "combine"), apart = [...steps, ...(consumed ?? []).flatMap((h) => h.steps)].find((s) => s.status !== "ok");
     const said = (s: typeof missed) => s && `${s.sourceName} ${s.status === "skipped" ? "" : "does not build: "}${s.message}`;
     const unbuilt = said(missed);
-    const made = howMade(name, built);
+    // The shop run's own answer, asked of the run's own code: what it cuts on the laser, and else how its lists say it is made.
+    let made = howMade(name, built);
+    if (r.body && m) try { const flat = flatOf(r.body, { name, material, volume: m.volume }); if (typeof flat !== "string") made = `laser, ${flat.label}`; }
+    catch { made = "not known"; } // the run would stop on it, so nothing is decided, and the view still shows it
     // Used up only by a Combine that built. Any other solid with no answer of its own is missing, and reads as not checked.
     const joined = new Set([...r.steps, ...(r.consumed ?? []).flatMap((h) => h.steps)].flatMap((s) => (s.status === "ok" && s.feature.op === "combine" ? [s.feature.tool] : [])));
     const measure: SolidMeasure = { name, unbuilt, volume: m?.volume ?? null, box: m ? [...m.box] as unknown as Box : null, made, used: (r.consumed ?? []).map((h) => h.name).filter((n) => joined.has(n)) };
