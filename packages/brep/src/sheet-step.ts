@@ -1,16 +1,15 @@
 // D9: the STEP files a forming shop gets with the flat DXF: the flat pattern as a plate, and the folded part, in inches.
 // The folded part is the plate (pulled back by each bend's setback) plus each flange cut as its true cross-section: the bend arc
 // at the row's inside radius, then the straight leg, extruded along the edge.
-// shortcut: reliefs (corner arcs, partial-flange slots) are in the flat, not cut into the folded solid of the STEP, and a partial
-// flange is refused there; upgrade when a real part needs its folded relief. The checks fold one (partWay, step 2.36): the plain
-// plate as the 3D view has it, its reliefs cut, and each flange over its own run.
+// For a pierced or notched sheet use the same relieved plate and stopped runs as the solid checks.
+// Keep the existing STEP refusal for a plain partial flange until its export is supported.
 // shortcut: beside a corner relief the bend keeps the leg's run all the way round, where the flat's circle stops it short, so
 // inside that notch the shape is over the part, never under it: the safe side, at worst a clash that is not there. On 3/16
 // plate it is up to 0.05 in over with bends to 90 degrees, and up to 0.6 in with one past that (135 beside a shallow one). Cut
 // the relief into the bend when a part has to sit in that notch.
 import { Plane, draw, type Drawing, type Shape3D } from "replicad";
-import { EDGES, Refusal, edgeLength, edgePoint, foldedSteel, type FlatPattern, type SheetGeom } from "@gerarden-cad/core";
-import { loop, rect } from "./draw2d.ts";
+import { EDGES, Refusal, edgeLength, edgePoint, foldedSteel, type FlatPattern, type SheetGeom, type CutSheet } from "@gerarden-cad/core";
+import { loop, rect, roundRect } from "./draw2d.ts";
 import { stepOfBodies } from "./solid.ts";
 
 const rad = (d: number) => (d * Math.PI) / 180; // CAD: degrees to radians
@@ -35,7 +34,7 @@ function crossSection(g: SheetGeom, i: number, bend?: number): Drawing {
 }
 
 /** The folded part as one solid: base at Z 0 and plate thickness t, flanges rising (up) or dropping (down) at their angle. partWay: for the checks, take a flange that does not run its whole edge. */
-export function foldedSolid(g: SheetGeom, partWay = false): Shape3D {
+export function foldedSolid(g: CutSheet, partWay = false): Shape3D {
   const { w, h } = g.plate, t = g.row.t;
   const cut = { bottom: 0, right: 0, top: 0, left: 0 };
   let whole = true;
@@ -43,12 +42,22 @@ export function foldedSolid(g: SheetGeom, partWay = false): Shape3D {
     if (f.a !== 0 || Math.abs(f.b - edgeLength(g.plate, f.flange.edge)) > 1e-9) whole = false; // CAD: 1e-9 in, float noise on the edge length
     cut[f.flange.edge] = f.setback;
   }
-  if (!whole && !partWay) throw new Refusal("A folded STEP of a flange that does not run the whole edge is not built yet.");
+  if (!whole && !partWay && !g.cuts && !g.notches) throw new Refusal("A folded STEP of a flange that does not run the whole edge is not built yet.");
   const flat = () => {
     const pts = foldedSteel(g).flat.filter((p, i, all) => Math.hypot(p[0] - all.at(i - 1)![0], p[1] - all.at(i - 1)![1]) > 1e-9); // CAD: 1e-9 in, a line of no length
     return loop(pts.map((a, i) => ({ kind: "line" as const, a, b: pts[(i + 1) % pts.length]! })));
   };
   let body = (whole ? rect(cut.left, cut.bottom, w - cut.right, h - cut.top) : flat()).sketchOnPlane("XY").extrude(t) as unknown as Shape3D;
+  // Cut each face separately so a tool cannot punch a second leg leaning over it.
+  for (const c of g.cuts ?? []) if (!c.edge) {
+    body = body.cut(roundRect(c.w, c.h, c.r).translate(c.x, c.y).sketchOnPlane("XY").extrude(t) as unknown as Shape3D);
+  }
+  for (const n of g.notches ?? []) {
+    const x = n.at - n.w / 2, y = n.at + n.w / 2;
+    const notch = n.edge === "bottom" ? rect(x, 0, y, n.depth) : n.edge === "top" ? rect(x, h - n.depth, y, h)
+      : n.edge === "left" ? rect(0, x, n.depth, y) : rect(w - n.depth, x, w, y);
+    body = body.cut(notch.sketchOnPlane("XY").extrude(t) as unknown as Shape3D);
+  }
   g.flanges.forEach((f, i) => {
     const e = f.flange.edge;
     const [ox, oy] = edgePoint(g.plate, e, f.b, 0), [sx, sy] = edgePoint(g.plate, e, f.b + 1, 0), [nx, ny] = edgePoint(g.plate, e, f.b, 1);
@@ -59,8 +68,19 @@ export function foldedSolid(g: SheetGeom, partWay = false): Shape3D {
       const [x, y] = edgePoint(g.plate, e, to, 0);
       return crossSection(g, i, bend).sketchOnPlane(new Plane([x, y, 0], out, [-along[0], -along[1], 0])).extrude(to - from) as unknown as Shape3D;
     };
-    body = body.fuse(run(f.a, f.b));
-    if (!partWay) return;
+    let leg = run(f.a, f.b);
+    for (const c of g.cuts ?? []) if (c.edge === e) {
+      // The inner tangent of an up bend and the outer tangent of a down bend face along
+      // the cutting normal (edge direction crossed with the rising or falling leg).
+      const angle = rad(f.flange.angle), sn = Math.sin(angle), cs = Math.cos(angle), up = f.flange.way === "up";
+      const R = g.row.inside_r, radius = up ? R : R + t, straight = c.y - f.setback;
+      const [x, y] = edgePoint(g.plate, e, c.x, -f.setback + radius * sn + straight * cs);
+      const z = t + R - radius * cs + straight * sn, tilt = up ? sn : -sn;
+      const plane = new Plane([x, y, up ? z : t - z], along, [out[0] * tilt, out[1] * tilt, -cs]);
+      leg = leg.cut(roundRect(c.w, c.h, c.r).sketchOnPlane(plane).extrude(t) as unknown as Shape3D);
+    }
+    body = body.fuse(leg);
+    if (!partWay && whole) return;
     // Beside a corner relief the flat's circle comes back toward the corner as the bend starts, so the steel reaches further
     // there than the leg does: fuse that much of the bend over its widest run, which is where it starts.
     const far = (rad(f.flange.angle) * (f.allowance - f.setback)) / f.allowance; // past this the circle is back at the leg's end

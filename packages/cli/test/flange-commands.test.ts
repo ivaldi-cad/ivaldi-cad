@@ -48,7 +48,7 @@ const base = (stock = "sheet 11ga", w = 12, h = 6) => ["plate", "add", "Base", `
 const LIP = ["flange", "add", "Lip", "plate=Base", "edge=bottom", "height=2"];
 /** What the lists and the laser file say of a design with one plate, read from its saved file. */
 async function shopSays(file: string) {
-  const cut = (await run(["cutlist", file])).json.cutList as { laser: { w: number; h: number; sizeText: string; bends?: number }[]; weightLb: number };
+  const cut = (await run(["cutlist", file])).json.cutList as { laser: { w: number; h: number; sizeText: string; holes: number; bends?: number }[]; weightLb: number };
   assert.equal(cut.laser.length, 1);
   return { ...cut.laser[0]!, weightLb: cut.weightLb };
 }
@@ -154,10 +154,14 @@ test("taken out: the plate is flat again to the byte, and a plate or a value som
   await no(dir, ["flange", lip.file, "remove", "Lid"], /There is no drawn step called "Lid"\. The steps are: Base \(plate\), Lip \(flange\)/);
   await no(dir, ["flange", lip.file, "remove", "Lip", "height=2"], /"remove" takes only the name/);
   await no(dir, ["plate", lip.file, "remove", "Base"], /"Lip" is made from "Base", so "Base" stays/);
-  // A hole beside a lip is not made yet: whichever comes second is refused by name, and neither is dropped.
-  await no(dir, ["plate", lip.file, "change", "Base", "--hole", "2,2,1/2"], /"Lip" would no longer build: "Base 12 x 6": flanges on plates with holes, slots or notches are not supported\. Nothing/);
+
+  const second = await ok(["plate", lip.file, "change", "Base", "--hole", "2,2,1/2", "--version", "second"]);
   const holed = await ok(["plate", plain.file, "change", "Base", "--hole", "2,2,1/2", "--version", "holed"]);
-  await no(dir, ["flange", holed.file, "add", "Lip", "plate=Base", "edge=top", "height=2"], /"Lip": "Base 12 x 6": flanges on plates with holes, slots or notches are not supported/);
+  const first = await ok(["flange", holed.file, ...LIP.slice(1), "--version", "first"]);
+  assert.deepEqual(first.design.drawn, second.design.drawn);
+  const bad = await ok(["plate", plain.file, "change", "Base", "--hole", "2,0.3,1/2", "--version", "near"]);
+  await no(dir, ["flange", bad.file, ...LIP.slice(1)], /hole 1.*bend.*0.5517/);
+  await no(dir, ["plate", lip.file, "change", "Base", "--hole", "2,0.3,1/2"], /hole 1.*bend.*0.5517/);
   await no(dir, ["plate", lip.file, "change", "Base", "h=0.2"], /With this change "Lip" would no longer build: The bottom flange need/);
 }));
 
@@ -244,7 +248,7 @@ test("a refusal says the step's name once, in every command", () => inTemp(async
 test("with its plate off: a flange refused ends its sentence, and a hole that would stop the flange is refused as the hole", () => inTemp(async (dir) => {
   const { file } = await build(await blank(), [base(), LIP, ["step", "off", "Base"]]);
   await saysOnce(["flange", file, "add", "Top", "plate=Base", "edge=top", "height=2"], '"Top": waits on Base, which is turned off. Nothing was written.');
-  await no(dir, ["plate", file, "change", "Base", "--hole", "6,3,1/2"], /^With this change "Lip" would no longer build: .*holes, slots or notches.*[^.]\. Nothing was written\.$/);
+  await no(dir, ["plate", file, "change", "Base", "--hole", "6,0.3,1/2"], /^With this change "Lip" would no longer build: .*hole 1.*bend.*[^.]\. Nothing was written\.$/);
   assert.equal((await ok(["plate", file, "change", "Base", "w=14"])).design.drawn![0]!.off, true);
 }));
 
@@ -258,4 +262,24 @@ test("the angle on the laser file is the one the flat was worked out for and the
   }
   const { file } = await build(await blank("Lean"), [base(), [...LIP, "angle=400/3"]]);
   await no(dir, ["flange", file, "add", "Side", "plate=Base", "edge=right", "height=2", "angle=400/3"], /The bottom flange at 133\.3333 degrees and the right flange at 133\.3333 degrees/);
+}));
+
+test("E21 E33: lip cuts stay on the lip and block its removal or shortening", () => inTemp(async dir => {
+  const p = await build(await blank(), [[...base(), "--hole", "3,2,1/2"], [...LIP, "--hole", "6,1,1/2"]]);
+  const t = 0.1196, h = 6 + adds(t, 90, 2);
+  assert.equal((await shopSays(p.file)).holes, 2);
+  near((await shopSays(p.file)).weightLb, (12 * h - Math.PI / 8) * t * STEEL);
+  for (const command of ["flange", "step"]) await no(dir, [command, p.file, "remove", "Lip"], /Lip.*hole 1/);
+  await no(dir, ["flange", p.file, "change", "Lip", "height=1"], /hole 1.*height/);
+  const cleared = await ok(["flange", p.file, "change", "Lip", "holes=none"]);
+  await ok(["flange", cleared.file, "remove", "Lip"]);
+}));
+
+test("E16: a named position on a stopped lip follows its size and refuses a move into the bend", () => inTemp(async dir => {
+  const made = await build(await blank(), [["size", "add", "rise", "value=1"], base(),
+    [...LIP, "from=1", "--hole", "6,rise,1/2", "--slot", "3,rise,1,1/4,1/8"]]);
+  const changed = await ok(["size", made.file, "change", "rise", "value=1.25"]);
+  assert.deepEqual(made.design.drawn, changed.design.drawn);
+  assert.equal((await shopSays(changed.file)).holes, 1);
+  await no(dir, ["size", changed.file, "change", "rise", "value=0.5"], /hole 1.*bend/);
 }));
