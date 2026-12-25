@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import type http from "node:http";
 import type { AddressInfo } from "node:net";
-import { buildDesign, SCHEMA, sketchTools as T, v, type SketchLock } from "@gerarden-cad/core";
+import { buildDesign, drawnAsTyped, SCHEMA, sketchTools as T, v, type DrawnSketch, type SketchLock } from "@gerarden-cad/core";
 import { solidsOf } from "../src/solids.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-sized-"));
@@ -88,6 +88,14 @@ test("a sketch nothing is made from yet is saved at the size typed, by Save and 
   assert.equal(no.status, 400);
   assert.match(no.o.refusal!, /^"Sketch 1" cannot be drawn at its sizes: .*fight.*Nothing was written\.$/);
   assert.deepEqual(files(), before);
+});
+
+test("a sketch whose locks fight is drawn as typed only when every length and angle typed is the one drawn (step S12a)", () => {
+  const s = rect(), is = (lock: object) => drawnAsTyped({ ...s, items: { ...s.items, a9: { arc: ["p1", "p2", "p4"] }, o9: { circle: "p1", d: 2 } }, locks: { ...s.locks, k99: lock } } as DrawnSketch);
+  for (const [lock, value, wrong] of [
+    [{ size: "l1" }, 6, 7], [{ size: "a9" }, 6, 3], [{ size: "o9" }, 2, 1], [{ distance: ["p1", "p3"] }, Math.hypot(6, 4), 6],
+    [{ across: ["p1", "p3"] }, 6, 4], [{ up: ["p1", "p3"] }, 4, 6], [{ angle: ["l1", "l4"] }, 90, 60], [{ angle: ["l1", "l3"] }, 0, 45],
+  ] as [object, number, number][]) assert.deepEqual([is({ ...lock, value }), is({ ...lock, value: wrong })], [true, false], JSON.stringify(lock));
 });
 
 test("a sketch size that holds a named size is refused in words, naming the lock, and nothing is written", async () => {

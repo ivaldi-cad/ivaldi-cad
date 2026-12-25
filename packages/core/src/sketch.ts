@@ -135,6 +135,20 @@ export function arcsNotAsTyped(sk: DrawnSketch): { arc: string; typed: number; w
   });
 }
 
+/** Is a sketch drawn at every size typed for it? Its locks can fight all the same: one says again what others say, or an angle is counted the other way round. */
+export function drawnAsTyped({ points, items, locks }: DrawnSketch): boolean {
+  const to = (a: string, b: string) => [points[b]![0] - points[a]![0], points[b]![1] - points[a]![1]] as const, long = (a: string, b: string) => Math.hypot(...to(a, b));
+  const turn = (id: string) => { const [x, y] = to(...(items[id] as { line: [string, string] }).line); return Math.atan2(y, x); };
+  return Object.values(locks ?? {}).every(({ value, ...k }) => {
+    if (value === undefined) return true;
+    const it = items[k.size as string], [a, b] = (k.distance ?? k.across ?? k.up ?? k.angle ?? []) as [string, string];
+    // CAD: two lines cross at the same angle whichever way each was drawn, so half a turn and the sign do not count.
+    if (k.angle) return Math.abs(Math.cos(2 * (turn(b) - turn(a))) - Math.cos(value * Math.PI / 90)) < 1e-6; // CAD: 90 is half of a half turn, for twice the angle
+    const drawn = it ? ("circle" in it ? it.d : "arc" in it ? long(it.arc[0], it.arc[1]) : long(...it.line)) : k.distance ? long(a, b) : to(a, b)[k.across ? 0 : 1];
+    return Math.abs(Math.abs(drawn) - Math.abs(value)) < 1e-6; // CAD: a millionth of an inch, below any drawn size
+  });
+}
+
 /** Did a solve move any point, or change any circle, by more than a millionth of an inch? */
 export const sketchMoved = (a: DrawnSketch, b: DrawnSketch): boolean => Object.entries(a.points).some(([id, p]) => Math.abs(p[0] - b.points[id]![0]) > 1e-6 || Math.abs(p[1] - b.points[id]![1]) > 1e-6) || Object.entries(a.items).some(([id, i]) => "circle" in i && Math.abs(i.d - (b.items[id] as { d: number }).d) > 1e-6); // CAD: a millionth of an inch, below any drawn size
 
