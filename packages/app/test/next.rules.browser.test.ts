@@ -133,7 +133,7 @@ test("another design just opened never shows the last one's green: it says check
   });
   await openFile(p, "Overlap", OVERLAP);
   await p.getByRole("button", { name: "Close Open and save" }).click();
-  await unchecked(p, "checking", "just opened");
+  await unchecked(p, "checking 2", "just opened");
   assert.deepEqual(await p.evaluate(() => (window as unknown as { seen: string[] }).seen.filter((c) => c.includes("pass"))), [], "never a green pass for it");
   go();
   await says(p, "\u2717 1 fail");
@@ -153,7 +153,7 @@ test("an edit of the same design keeps its answer for 0.4 s, so a quick build do
     let kept = "";
     const from = performance.now(), look = () => {
       const st = document.querySelector('.bar [data-tool="rules"] .st')!;
-      if (st.textContent === "checking") return done([kept, performance.now() - from]);
+      if (st.textContent!.startsWith("checking")) return done([kept, performance.now() - from]);
       if (performance.now() - from > 15_000) return done([kept, -1]); // it never said it
       if (st.getAttribute("aria-busy")) kept = st.textContent!;
       requestAnimationFrame(look);
@@ -163,7 +163,7 @@ test("an edit of the same design keeps its answer for 0.4 s, so a quick build do
   }));
   assert.equal(kept, was, "the last answer stands meanwhile");
   assert.ok(waited >= 390, `checking came after ${waited} ms`);
-  await unchecked(p, "checking", "after a step is taken out");
+  await unchecked(p, "checking 1", "after a step is taken out");
   go();
   await p.locator('.bar [data-tool="rules"] .st:not([aria-busy])').waitFor();
   await who.close();
@@ -179,6 +179,6 @@ test("once the builder has stopped and no answer will come, it says not checked,
   await p.keyboard.press("Delete");
   await p.waitForFunction(() => document.querySelectorAll(".rule [data-step]").length === 2);
   await crash(p);
-  await unchecked(p, "not checked", "the builder stopped");
+  await unchecked(p, "1 not checked", "the builder stopped");
   await who.close();
 });

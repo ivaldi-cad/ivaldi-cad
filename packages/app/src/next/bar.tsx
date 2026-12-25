@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import type { Ctx } from "../state.tsx";
 import { Icon, Mark } from "./icons.tsx";
 import { ROWS } from "./keep.ts";
-import { useRuleTally, waiting } from "./lists.tsx";
+import { uncheckedNamed, useRuleTally, waiting } from "./lists.tsx";
 import type { Screen } from "./screen.ts";
 import { BAR, mark, pressTool, SPACES, tool, type Tool } from "./tools.tsx";
 
@@ -17,7 +17,7 @@ export const says = (t: Tool, m = mark(t)) => `${t.name}${t.key ? ` (${t.key.spl
 function ToolButton({ id, c, s }: { id: string; c: Ctx; s: Screen }) {
   const t = tool(id), m = mark(t), on = t.on?.(c, s);
   return (
-    <button class={`tool${on ? " on" : ""}${m ? ` ${m === "later" ? "soon" : "old"}` : ""}`} data-tool={id} aria-pressed={t.on && !!on} title={says(t)} onClick={() => pressTool(t, c, s)}>
+    <button class={`tool${on ? " on" : ""}${m ? ` ${m === "later" ? "soon" : "old"}` : ""}`} data-tool={id} aria-pressed={t.on && !!on} title={id === "rules" ? `${says(t)} ${uncheckedNamed(c)}`.trim() : says(t)} onClick={() => pressTool(t, c, s)}>
       {id === "rules" ? <RulesIcon c={c} icon={t.icon} /> : <Icon name={t.icon} />}
       <span>{t.short ?? t.name}</span>{m && <small>{m}</small>}
     </button>
