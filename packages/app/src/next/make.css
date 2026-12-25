@@ -1,0 +1,20 @@
+/* What the making tools of the new screen look like (step S4, lane A). Colours, corners and sizes are the names next.css sets. */
+.app.next {
+  [data-pane=plate] { width: 272px; z-index: 6; }
+  .plating { display: flex; flex-direction: column; gap: 8px; }
+  .plating p { margin: 0; line-height: 1.3; }
+  .plating .prow { display: flex; align-items: center; gap: 6px; } .plating .prow > span:first-child:not(.switch) { flex: 0 0 62px; color: var(--mute); }
+  .plating .prow > :is(input:first-of-type:not(.sz), select) { flex: 1; min-width: 0; width: 0; }
+  .plating select { font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--edge); border-radius: 7px; min-height: 32px; padding: 0 4px; }
+  .plating .switch { margin: 0; } .plating .switch button { border-color: transparent; background: none; min-height: 28px; padding: 0 8px; color: var(--mute); } .plating .switch [aria-pressed=true] { background: var(--tint); color: var(--ontint); font-weight: 600; }
+  .plating .tog { padding: 4px 8px; white-space: nowrap; }
+  .plating .sz { min-height: 30px; padding: 0 4px; max-width: 100%; color: var(--ink); } .plating .sz.err { border-color: var(--fail); color: var(--fail); box-shadow: 0 0 0 2px var(--fail); }
+  .plating details > * + * { margin-top: 8px; } .plating summary { cursor: pointer; padding: 5px 0; color: var(--deep); font-weight: 600; }
+  .plating .corners { display: grid; grid-template-columns: 14px 1fr 1fr 1fr 26px 26px; gap: 4px; align-items: center; } .corners i { font-style: normal; font-size: 13px; color: var(--mute); text-align: center; } .plating .corners .sz { width: 100% !important; font-size: 13px; } .plating .corners button { padding: 0; justify-content: center; min-height: 28px; }
+  .plating .tick { align-items: flex-start; line-height: 1.3; }
+  .plating .place { display: flex; gap: 6px; } .plating .place label { flex: 1; color: var(--mute); } .plating .place .sz { width: 100% !important; font-size: 14px; }
+  .pfoot { flex: none; padding: 8px 14px 0; } .pfoot p { margin: 0 0 6px; line-height: 1.3; max-height: 126px; overflow: auto; overflow-wrap: anywhere; } .pfoot .btns { margin: 0; } .pfoot .go:disabled { background: none; border-color: var(--edge); color: var(--soon); }
+  .floats.free .spot { left: clamp(var(--left) + 60px, var(--x), var(--left) + var(--room) - 60px); }
+  .cornermark { font: 600 15px var(--mono); fill: var(--ink); stroke: var(--solid); stroke-width: 4px; paint-order: stroke; }
+}
+@media (max-width: 760px) { .app.next .floats.free .spot { left: auto; } }

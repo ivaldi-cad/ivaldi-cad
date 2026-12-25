@@ -6,9 +6,9 @@ import { checkDrawn, type Drawn, type DrawnCorner, type DrawnPlate, type SketchP
 import { faceWords, type PickedFace } from "@gerarden-cad/core/sketch-face";
 import type { Finish, Grain } from "@gerarden-cad/core/part";
 import { Refusal } from "@gerarden-cad/core/design";
-import { fraction } from "@gerarden-cad/core/units";
+import { editableInches, fraction } from "@gerarden-cad/core/units";
 import { STOCK } from "@gerarden-cad/core/stock";
-import { drop, sizedStep, type Ed, type ResolveDrawing } from "./editing.ts";
+import { boxWords, drop, howToFix, readBox, sizedStep, type Ed, type ResolveDrawing } from "./editing.ts";
 
 /** The sheets and plates a plate can be cut from, as the stock list names them. */
 export const sheets = () => [...STOCK.values()].filter((s) => s.kind === "sheet").map((s) => ({ id: s.id, label: s.label }));
@@ -170,6 +170,8 @@ export function boxValue(plate: DrawnPlate, key: string): number {
   if (f === "cr") return plate.shape![n]!.r ?? 0;
   return f === "r" ? plate.r ?? 0 : f === "c" ? plate.chamfer! : plate[f as "w" | "h"];
 }
+/** The same as text: typed back as it is shown, it is the same size to the last decimal (QA BUG-08). */
+export function boxText(plate: DrawnPlate, key: string): string { const v: number | string = boxValue(plate, key); return typeof v === "string" ? v : editableInches(v); }
 /** The plate with another size in one box. */
 export function withBox(plate: DrawnPlate, key: string, v: number | string, resolve: ResolveDrawing): DrawnPlate {
   const [, f, i] = /^(\D+)(\d+)?$/.exec(key)!, n = Number(i);
@@ -183,4 +185,57 @@ export function boxName(key: string): string {
   if (f === "at") return `Corner ${"XYZ"[n]}`;
   if (/^c[xyr]$/.test(f!)) return `Corner ${n + 1} ${f === "cr" ? "radius" : f![1]}`;
   return ({ w: "Width", h: "Height", r: "Corner radius", c: "Chamfer" } as Record<string, string>)[f!]!;
+}
+
+/** What is wrong with a plate by itself: whatever stands beside it, and before its name and its grain are said. "" when nothing is. */
+export function plateAlone(plate: DrawnPlate, resolve: ResolveDrawing): string {
+  const said = { ...plate, name: plate.name.trim() || "Plate", ...(isWood(plate.stock) && !plate.grain ? { grain: "lengthwise" as Grain } : {}) };
+  try { checkDrawn(resolve([said])); return ""; } catch (e) { return (e as Error).message; }
+}
+const OWN = /^(at[012]|[whrc]|c[xyr]\d+)$/; // the boxes of the plate itself, not of its cut-outs
+/** The plate with what is typed in one box; throws when that is no size, or names a size that is not there. */
+function readInto(plate: DrawnPlate, key: string, text: string, resolve: ResolveDrawing): DrawnPlate {
+  const next = withBox(plate, key, readBox(key, text, key === "w" || key === "h"), resolve);
+  resolve([next]);
+  return next;
+}
+/** A plate that was wrong already takes any size: that may be how it is put right. */
+const fits = (next: DrawnPlate, was: DrawnPlate, resolve: ResolveDrawing) => !plateAlone(next, resolve) || !!plateAlone(was, resolve);
+/** A box as it is typed in (new screen): a size that can be cut shows at once; anything else waits until the box is left. */
+export function typeBox(e: PlateEd, key: string, text: string, resolve: ResolveDrawing): PlateEd {
+  const typed = { ...e.typed, [key]: text };
+  try {
+    const item = readInto(e.item, key, text, resolve);
+    if (fits(item, e.item, resolve)) return { ...drop(e, (k) => k === key), typed, item };
+  } catch { /* half typed: it is read again when the box is left */ }
+  return { ...e, typed };
+}
+/**
+ * A box that is left. A size that can be cut is taken. One that cannot stays in its box with the words, and the plate goes
+ * back to what it was before it was typed (was). Sizes refused before are tried again with it, as two that need each other
+ * (a corner's x and y) can only be right together.
+ */
+export function settleBox(e: PlateEd, key: string, was: DrawnPlate, resolve: ResolveDrawing): PlateEd {
+  const text = e.typed[key];
+  if (text === undefined || !OWN.test(key)) return e;
+  if (text === boxText(was, key)) return { ...drop(e, (k) => k === key), item: was };
+  const red = Object.keys(e.bad).filter((k) => k !== key && k in e.typed && OWN.test(k)), read = (keys: string[]) => keys.reduce((p, k) => readInto(p, k, e.typed[k]!, resolve), was);
+  if (red.length) try {
+    const all = read([key, ...red]);
+    if (!plateAlone(all, resolve)) return { ...drop(e, (k) => k === key || red.includes(k)), item: all };
+  } catch { /* one of them is no size: this one alone, then */ }
+  let words: string;
+  try {
+    const item = read([key]);
+    if (fits(item, was, resolve)) return { ...drop(e, (k) => k === key), item };
+    words = howToFix(plateAlone(item, resolve));
+  } catch (err) { words = boxWords(boxName(key), text, err); }
+  return { ...e, item: was, bad: { ...e.bad, [key]: words } };
+}
+/** The box in the hand, and the plate as it was before anything was typed in it. */
+export interface Before { key: string; was: DrawnPlate }
+/** Every box that is still typed in, read as if it were left. */
+export function settleAll(e: PlateEd, hand: Before | null, resolve: ResolveDrawing): PlateEd {
+  const first = hand ? settleBox(e, hand.key, hand.was, resolve) : e;
+  return Object.keys(first.typed).filter((k) => !(k in first.bad)).reduce((x, k) => settleBox(x, k, x.item, resolve), first);
 }
