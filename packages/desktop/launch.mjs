@@ -8,6 +8,7 @@ import { buildApp } from "../app/build.mjs";
 import { start } from "../server/src/server.ts";
 import { backupDir, dataDir } from "../server/src/journal.ts";
 import { handleProof, publish, STARTING, verifyListener } from "./reopen.mjs";
+import { startingWords, waitsFor } from "./still-starting.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 // The same .env that npm run app reads (IVALDI_DATA, IVALDI_BACKUP, PORT); a value already in the environment wins.
@@ -74,8 +75,9 @@ export async function launch({ port = Number(process.env.PORT ?? 5178), open = t
   try {
     server = await start(port, { data: dataIdentity?.canonical ?? data, backup: backupIdentity?.canonical ?? backup }, (req, res) => {
       if (!record.ready) {
-        res.writeHead(503, { "Content-Length": 0, Connection: "close", ...STARTING });
-        res.end();
+        // For a person who opens the page too soon: it says so, and looks again by itself.
+        res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", Refresh: "2", Connection: "close", ...STARTING });
+        res.end(startingWords());
         return true;
       }
       const actualPort = record.server.address()?.port;
@@ -101,6 +103,7 @@ export async function launch({ port = Number(process.env.PORT ?? 5178), open = t
       verifyRoots();
       // Only the process that bound the socket may rebuild the app.
       if (rebuild || !fs.existsSync(path.join(ROOT, "packages/app/dist/index.html"))) {
+        waitsFor("the app to be built");
         console.log("Building the app (up to a minute the first time)...");
         await buildApp();
       }
