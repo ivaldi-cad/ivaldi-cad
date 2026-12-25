@@ -73,6 +73,7 @@ const actions: Action[] = [
   { id: "revolve", icon: "revolve", group: "Solid", ...button("[data-revolve]"), held: flat },
   { id: "loft", icon: "loft", group: "Solid" },
   { id: "hole", icon: "hole", group: "Solid", run: startHole, on: (c, s) => s.doing?.kind === "spot" || c.preview?.kind === "hole" },
+  { id: "frame", icon: "member", group: "Solid", old: { tab: "members", press: "[data-draw-frame]" }, held: (c) => c.memberEd ? needs.finish : undefined },
   { id: "member", icon: "member", group: "Solid", ...button("[data-draw-member]") },
   { id: "pull", icon: "pull", group: "Solid" },
   { id: "fillet", icon: "fillet", group: "Solid", ...button("[data-fillet]"), held: solid },

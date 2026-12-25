@@ -41,3 +41,17 @@ test("a command for a screen tool points to the very same entry", () => {
   const shared = { new: "new", help: "help", compare: "changed", plate: "plate", member: "member", cutlist: "cutlist", parts: "parts", check: "checks", shop: "shopfiles", render: "renders" } as const;
   for (const [cmd, id] of Object.entries(shared)) assert.equal(commandWords[cmd]!.tool, toolWords[id], cmd);
 });
+
+test("the short command list covers the choices and explains both unchecked results", () => {
+  const summary = (name: string) => commandWords[name]!.summary;
+  assert.match(summary("member"), /channel or strap.*[Cc]hange.*take .*out.*mitred tube frame.*rectangle/);
+  assert.match(summary("check"), /builds the design and runs every check/i);
+  assert.match(summary("check"), /N\/A means does not apply.*SKIP means not checked/);
+  assert.match(summary("cutlist"), /steel by member and cut/);
+  assert.match(summary("compare"), /cut list lines added, removed or changed/);
+  assert.match(summary("new"), /template.*v1.*on screen/i);
+  for (const name of ["templates", "set"]) {
+    assert.match(summary(name), /settings/);
+    assert.doesNotMatch([summary(name), ...commandWords[name]!.details].join(" "), /parameters?/i);
+  }
+});

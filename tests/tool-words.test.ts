@@ -10,13 +10,17 @@ function compare(screen: typeof TOOLS, words: Record<string, Words>) {
     const w = words[id];
     assert.ok(w, `No words for ${id}`);
     assert.deepEqual({ name, short, key, line, more }, { name: w.name, short: w.short, key: w.key, line: w.line, more: w.more }, `Second text for ${id}`);
-    assert.ok(w.more.length, `No longer help for ${id}`);
+    if (w.more !== undefined) assert.ok(w.more.trim() && w.more !== w.line, `Empty or repeated help for ${id}`);
   }
   for (const id of Object.keys(words)) assert.ok(screen.some(t => t.id === id), `No tool for ${id}`);
 }
 
 test("each screen tool has its own name, key and help, and every entry belongs to a tool", () => {
   compare(TOOLS, toolWords);
+  assert.equal(tool("hide").key, "V");
+  assert.equal(tool("sizes").name, "Named sizes");
+  assert.deepEqual(tool("frame").old, { tab: "members", press: "[data-draw-frame]" });
+  for (const id of ["appearance", "quick", "undo", "redo"]) assert.equal(tool(id).more, undefined);
 });
 
 // An identical copy is a second source too. It would pass the value comparison until one of them changed.

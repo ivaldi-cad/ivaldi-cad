@@ -3,7 +3,7 @@
 import { toolWords, type Words } from "./tools.ts";
 
 interface CommandWords {
-  tool: Words | Omit<Words, "more">;
+  tool: Words;
   usage: string;
   details: string[];
   examples: string[];
@@ -19,11 +19,11 @@ const entries: Record<string, CommandWords> = {
     examples: ["ivaldi help", "ivaldi help set"],
   },
   templates: {
-    tool: { name: "Templates", line: "List the templates and every parameter: kind, default and allowed values." },
+    tool: { name: "Templates", line: "List the templates and their settings. See the kind, default and allowed values for each setting." },
     usage: "ivaldi templates [template]",
     details: [
       "Kinds: inches (24, 24-1/2 or 24.5), count (a whole number), choice (one of the allowed values), list (JSON text, as bays=[{\"w\":12.5},{\"w\":18}]), yes/no (yes or no), yes/no/list (yes, no or a list as JSON, as dividers=[3,4]) and text.", // CAD: examples of how to write a size
-      "A bed needs size and finish; a console needs W, D, H, bays and back. Every other parameter falls back to its default.",
+      "A bed needs size and finish; a console needs W, D, H, bays and back. Every other setting falls back to its default.",
       "Some bed defaults depend on the size (shown per size). What a template does not build yet is listed and refused in plain words.",
     ],
     examples: ["ivaldi templates", "ivaldi templates bed.platform@1 --json"],
@@ -46,7 +46,7 @@ const entries: Record<string, CommandWords> = {
     tool: toolWords.new,
     usage: 'ivaldi new <template> --param name=value ... --customer "..." --job "..." --item "..." --by "Name" --why "..." [--version v1] [--qty 1] [--source "where the sizes came from"] [--out file.json]',
     details: [
-      "Only the parameters given are stored; the template fills in the rest from its defaults.",
+      "Only the settings given are stored; the template fills in the rest from its defaults.",
       "The design is built and checked before anything is written; a design the template refuses is never written.",
       "Without --out the file goes to <data>/designs/<customer>/<job>/<item> <version>.json (data is IVALDI_DATA, else data/ in the repo).",
       "A file that already exists is never written over. --out must be a .json file inside the data folder or the folder the command runs in.",
@@ -56,7 +56,7 @@ const entries: Record<string, CommandWords> = {
     examples: ['ivaldi new bed.picket@1 --param size=king --param finish=gold-satin --customer "Codey Gerarden" --job "Airbnb beds" --item "Bed King 80x85" --by Claude --why "From Codey\'s sketch"'], // CAD: example command
   },
   set: {
-    tool: { name: "Change settings", line: "Change parameters of a design and write the result as the next version, beside the old one." },
+    tool: { name: "Change settings", line: "Change settings of a design and write the result as the next version, beside the old one." },
     usage: 'ivaldi set <design.json> name=value ... [--material "Solid=aluminum"] --by "Name" --why "..." [--version v2] [--out file.json]',
     details: [
       '--material "Block=aluminum" says what a modelled solid is made of (once for each solid; steel when none is given). It weighs by that material; one with no known density shows no weight and says so, and in the data weightLb is null, for it and for the whole, with notWeighed saying which and why.',
@@ -192,6 +192,7 @@ const entries: Record<string, CommandWords> = {
     tool: toolWords.renders,
     usage: "ivaldi render <design.json> [--view iso-left|front|iso-right|back|all] [--width 2400] [--samples N] [--device auto|gpu|cpu] [--out dir]",
     details: [
+      "Use --view to make just one picture.",
       "Takes tools/render.ts's options, also --preset approval|lit|staged, --frame WxDxH, --look walnut=oak, --mattress and --keep. About 20 seconds a picture at a small size, longer at full size.",
       "One Blender at a time on this PC: a render that has to wait says what it is waiting for, as it waits, and each picture's line says how long it waited and when the CPU rendered it because the graphics card could not. Ctrl+C stops it and ends Blender.",
     ],
@@ -236,7 +237,7 @@ const entries: Record<string, CommandWords> = {
 
 // A command with only a short heading gets its longer help from its own notes.
 export const commandWords = Object.fromEntries(Object.entries(entries).map(([name, { tool, ...help }]) => {
-  const full = "more" in tool;
+  const full = !!tool.more;
   const summary = full ? `${tool.line} ${tool.more}` : tool.line;
   return [name, { ...help, summary, tool: full ? tool : { ...tool, more: help.details.join("\n") || help.usage } }];
 }));
