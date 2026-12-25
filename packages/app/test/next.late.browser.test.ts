@@ -129,6 +129,7 @@ test("a late refusal of the shop files is not said over work that came back sinc
   await use(p, "job");
   const make = p.getByRole("button", { name: "Make the shop files" }).first();
   const old = await hold(p, "/api/shop", /^/, { ok: false, refusal: refused });
+  await p.getByLabel("Why", { exact: true }).first().fill("Late");
   await make.click();
   await old.held;
   await p.getByRole("button", { name: "Bring them back" }).click();

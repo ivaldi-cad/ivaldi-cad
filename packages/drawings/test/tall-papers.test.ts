@@ -161,9 +161,9 @@ test("a piece too tall for 1:64 is refused by name and height, the same by comma
   }));
   assert.equal(fs.existsSync(out), false);
 
-  const { start } = await import("../../server/src/server.ts"), server = await start(0);
+  const { designs, start } = await import("../../server/src/server.ts"), server = await start(0);
   try {
-    const a = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/shop`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ saved, by: "Test", why: "tall" }) });
+    const a = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/shop`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ saved, print: designs().find((d) => d.saved === saved)!.print, by: "Test", why: "tall" }) });
     assert.deepEqual([a.status, ((await a.json()) as { refusal: string }).refusal], [400, words]);
     assert.equal(fs.existsSync(path.join(process.env.IVALDI_DATA, "shop")), false);
   } finally { server.close(); }
