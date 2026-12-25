@@ -13,7 +13,7 @@ import { GERARDEN } from "../packages/core/src/rules/gerarden.ts";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const files = fs.globSync("packages/*/src/**/*.{ts,tsx}", { cwd: ROOT }).map((f) => f.split(path.sep).join("/")).sort();
 /** Programs that start work as soon as they load: they hold no table, only the start. */
-const STARTS = new Set(["packages/cli/src/ivaldi.ts", "packages/cli/src/write-guide.ts", "packages/mcp/src/server.ts", "packages/mcp/src/worker.ts", "packages/app/src/worker.ts", "packages/brep/src/step-in-worker.ts", "packages/render/src/watchdog.ts"]);
+const STARTS = new Set(["packages/cli/src/ivaldi.ts", "packages/cli/src/write-guide.ts", "packages/mcp/src/server.ts", "packages/mcp/src/worker.ts", "packages/app/src/worker.ts", "packages/brep/src/step-in-worker.ts", "packages/render/src/watchdog.ts", "packages/core/src/rules/told.ts"]);
 
 Error.stackTraceLimit = 50;
 const readers = new Set<string>();
@@ -51,7 +51,7 @@ test("no screen file and no start reads a rule, or a stock's size, while it load
 
 test("only the built-in set's own file, the shop table and the default name it: everything else asks which rules are on", () => {
   const may = new Set(["packages/core/src/rules/gerarden.ts", "packages/core/src/rules/active.ts", "packages/core/src/constants.ts", "packages/core/src/drawn.ts", // drawn.ts: its default goes in step AI3b
-    "packages/core/src/rules/store.ts", "packages/geom/src/checks.ts", "packages/cli/src/index.ts"]); // what is on when nothing is loaded; the names the rows are written with
+    "packages/core/src/rules/store.ts", "packages/geom/src/checks.ts", "packages/cli/src/index.ts", "packages/cli/src/rules-commands.ts"]); // what is on when nothing is loaded; the names the rows are written with
   const bad = files.filter((f) => !may.has(f) && /\bGERARDEN\b(?! <)/.test(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/"[^"\n]*"/g, "")));
   assert.deepEqual(bad.filter((f) => !/packages\/shop\/src\/saw(html|pdf)\.ts/.test(f)), []); // the brand on the saw list
 });

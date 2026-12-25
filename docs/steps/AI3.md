@@ -1,6 +1,6 @@
 # AI3 Your shop's own rule file, by command
 
-- **State:** to do
+- **State:** in progress
 - **Parent:** AI
 - **Added:** 2026-12-24
 - **When done:** You load your own shop's rules, and every check says pass, fail or not covered, and why.
@@ -13,6 +13,7 @@
 - **Checks:** Tester
 - **From:** Dave, 24 Dec 2026
 - **Jobs:**
-  - [ ] Open and load a rule file by command, and say whose rules are on
-  - [ ] Every check as pass, fail or not covered, with the reason and the parts
-  - [ ] Draft, approve and history of a rule; the connector has no approve
+  - [x] Open and load a rule file by command, and say whose rules are on
+  - [x] Every check as pass, fail or not covered, with the reason and the parts
+  - [x] Draft, approve and history of a rule; the connector has no approve
+  - [ ] The app's server, the page and the connector build by the shop's rules too (step AI3b)
