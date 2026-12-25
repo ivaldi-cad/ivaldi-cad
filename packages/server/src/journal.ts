@@ -98,8 +98,78 @@ export function backupDir(dir: string, platform: string = process.platform): str
  */
 export function backupJob(job: string, dir = dataDir(), backup = backupDir(dir)): Backup {
   if (!backup) return { ok: true, message: NO_BACKUP };
-  return backupHeld(new Map(journalFiles(job, dir).files.map((file) => [file, backup])));
+  return oneWait(() => {
+    let files: string[];
+    try { ({ files } = journalFiles(job, dir)); } catch (err) { return { ok: false, message: (err as Error).message }; } // the entry is in by now, so this is no failed save
+    return backupHeld(new Map(files.map((file) => [file, backup])));
+  });
 }
+
+/** Why a file or a folder could not be read, or written, in words. */
+export function readWords(err: unknown, doing = "read"): string {
+  const { code } = err as NodeJS.ErrnoException;
+  return code === "ENOENT" || code === "ENOTDIR" ? "it is not there"
+    : code === "EACCES" || code === "EPERM" || code === "EROFS" ? `this computer does not let you ${doing} it${doing === "read" ? "" : ", or another program holds it"}`
+    : code === "EBUSY" ? "another program has it open"
+    : code === "ENOSPC" ? "the disk is full"
+    : `it could not be ${doing === "read" ? doing : "written"} (${code ?? "no reason given"})`;
+}
+
+const isHeld = (e: unknown) => ["EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "");
+/** What the save going on now may still wait: how often it asks again for held files, and how long it has stood in line for locks, in ms. */
+let waits: { asks: number; line: number } | undefined;
+/** Everything fn does has one wait for held files together. Once that is used up, each other file is tried once. */
+function oneWait<T>(fn: () => T): T {
+  if (waits) return fn();
+  waits = { asks: 200, line: 0 }; // CAD: 200 tries, about 1 s, or 3 where Windows naps longer
+  try { return fn(); } finally { waits = undefined; }
+}
+/** Whether to try once more, a moment later: Windows gives no file that a sync program or a virus scanner has open. */
+function again(e: unknown): boolean {
+  if (!isHeld(e) || waits!.asks-- <= 0) return false;
+  nap();
+  return true;
+}
+const patient = <T>(fn: () => T): T => oneWait(() => {
+  for (;;) try { return fn(); } catch (e) { if (!again(e)) throw e; }
+});
+/** Reads or takes away a file: undefined when it is not there. Never for writing, where that is a failure. */
+function ifThere<T>(fn: () => T): T | undefined {
+  try { return patient(fn); } catch (e) { if (["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "")) return undefined; throw e; }
+}
+
+/** A failure for the person at the app: what to do first, then the file's name and why. No folder, and none of the system's words. */
+export interface Plain { todo: string; why: string; /** Whether the entry is in could not be seen. */ unsure?: true }
+export function plainOf(err: unknown): Plain | undefined {
+  for (let e = err; e instanceof Error; e = e.cause) if ("plain" in e) return e.plain as Plain;
+  return undefined;
+}
+/** A failure in words, with the system's own after them. Not a Refusal: what was asked for is right. */
+function said(at: string, why: (name: string) => string, err: unknown, more: { unsure?: true; reading?: string } = {}): Error {
+  const { code, message } = err as NodeJS.ErrnoException, { unsure, reading } = more;
+  const todo = unsure ? "Look at the job's history before you save again" : code === "ENOSPC" ? "Make room on the disk, then save again" : "Try again in a moment";
+  const plain: Plain = { todo, why: why(path.basename(at)), ...(unsure ? { unsure } : {}) };
+  return Object.assign(new Error(`${why(at)} ${todo}. (${message})`, { cause: err }), { code, plain, reading });
+}
+function inWords(at: string, doing: "read" | "write to" | "remove", err: unknown, added = doing === "read" ? "" : ", so nothing was added"): unknown {
+  const { code } = err as NodeJS.ErrnoException;
+  if (!code || plainOf(err)) return err;
+  const did = { read: "read", "write to": "written", remove: "removed" }[doing];
+  const held = doing === "read" && (code === "EPERM" || code === "EACCES") ? ", or another program holds it" : ""; // readWords says it of the others
+  return said(at, (name) => `"${name}" could not be ${did}${added}: ${readWords(err, doing)}${held}.`, err, doing === "read" ? { reading: at } : {});
+}
+/** The same for a save that stops before its entry goes in: what could not be read says that too. */
+function notAdded(e: unknown): unknown {
+  const { reading, cause } = e as { reading?: string; cause?: unknown };
+  return reading ? inWords(reading, "read", cause, ", so nothing was added") : e;
+}
+/** One call on a file or a folder: asked again while another program holds it, and in words when it fails all the same. */
+function ask<T>(at: string, doing: "read" | "write to", fn: () => T): T {
+  try { return patient(fn); } catch (e) { throw inWords(at, doing, e); }
+}
+/** The text of a record, or undefined when it is not there. */
+const textOf = (file: string) => ask(file, "read", () => ifThere(() => fs.readFileSync(file, "utf8")));
+const namesIn = (folder: string) => ask(folder, "read", () => ifThere(() => fs.readdirSync(folder))) ?? [];
 
 const NO_BACKUP = "No backup folder for this data folder (IVALDI_BACKUP is off, or IVALDI_DATA points elsewhere), so nothing was copied.";
 
@@ -110,15 +180,16 @@ const NO_BACKUP = "No backup folder for this data folder (IVALDI_BACKUP is off, 
  * Another writer's file goes under a name with this one's mark, as that writer may use the same backup folder.
  */
 function backupFile(file: string, backup: string): Backup {
-  const own = path.basename(file), me = writer(path.dirname(path.dirname(file)));
+  const own = path.basename(file), dir = path.dirname(path.dirname(file)), marks = [writer(), ...(spare ? [spare] : [])].map((w) => markOf(w, dir));
+  const me = marks.find((m) => turnOf(own, m)) ?? marks[0]!;
   const name = WRITTEN.test(own) && !turnOf(own, me) ? own.replace(/\.jsonl$/, ` (${me}).jsonl`) : own;
   const copy = path.join(backup, name);
   let tmp: string | undefined;
   try {
-    if (!fs.existsSync(file)) return { ok: true, message: "Nothing recorded yet." };
-    const local = fs.readFileSync(file);
-    if (fs.existsSync(copy)) {
-      const there = fs.readFileSync(copy);
+    const local = ask(file, "read", () => ifThere(() => fs.readFileSync(file)));
+    if (!local) return { ok: true, message: "Nothing recorded yet." };
+    const there = ifThere(() => fs.readFileSync(copy));
+    if (there) {
       if (there.length > local.length && there.subarray(0, local.length).equals(local) && othersHold(file, local, me)) {
         return { ok: true, message: `The backup at ${copy} already holds all of this PC's copy, and more. It stays as it is.` };
       }
@@ -130,36 +201,43 @@ function backupFile(file: string, backup: string): Backup {
       }
       if (there.length === local.length) return { ok: true, message: `The backup at ${copy} is already up to date.` };
     }
-    fs.mkdirSync(backup, { recursive: true });
-    tmp = path.join(backup, `${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`);
-    fs.writeFileSync(tmp, local, { flag: "wx" });
-    fs.renameSync(tmp, copy);
+    patient(() => fs.mkdirSync(backup, { recursive: true }));
+    const made = tmp = path.join(backup, `${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`);
+    patient(() => fs.writeFileSync(made, local));
+    patient(() => fs.renameSync(made, copy));
     tmp = undefined;
-    if (!fs.readFileSync(copy).equals(local)) {
+    if (!patient(() => fs.readFileSync(copy)).equals(local)) {
       return { ok: false, message: `The backup of ${name} was written to ${copy}, but reading it back does not give the same bytes. Tell Dave.` };
     }
     return { ok: true, message: `Backed up to ${copy} and read back: it matches.` };
   } catch (err) {
-    return { ok: false, message: `Could not reach the backup folder ${backup} (${(err as Error).message}).` };
+    const later = "The next save of this job copies it.";
+    if (plainOf(err)) return { ok: false, message: `${own} was not copied to the backup folder, because of a file on this computer. ${later} ${(err as Error).message}` };
+    const room = (err as NodeJS.ErrnoException).code === "ENOSPC" ? "Make room there. " : "";
+    return { ok: false, message: `Could not reach the backup folder ${backup} to copy ${name}: ${readWords(err, "write to")}. ${room}${later} (${(err as Error).message})` };
   } finally {
-    if (tmp) fs.rmSync(tmp, { force: true });
+    if (tmp) try { fs.rmSync(tmp, { force: true }); } catch { /* held: a spare file, never read, and no reason to say the entry is not kept */ }
   }
 }
 
 /** Backs up every job's journal and every kept file; says how many were copied and which failed. */
 export function backupAll(dir = dataDir(), backup = backupDir(dir)): { copied: number; files: number; failed: string[] } {
-  const folder = path.join(dir, "journal");
   const out = { copied: 0, files: 0, failed: [] as string[] };
   if (!backup) return out;
-  for (const f of fs.existsSync(folder) ? fs.readdirSync(folder).filter((n) => n.endsWith(".jsonl")).sort() : []) {
-    const r = backupFile(path.join(folder, f), backup);
-    if (r.ok) out.copied++; else out.failed.push(r.message);
-  }
-  for (const f of keptIn(dir)) {
-    const r = backUpKept(f, backup);
-    if (r.ok) out.files++; else out.failed.push(r.message);
-  }
-  return out;
+  return oneWait(() => {
+    const folder = path.join(dir, "journal");
+    let names: string[] = [];
+    try { names = namesIn(folder); } catch (err) { out.failed.push((err as Error).message); }
+    for (const f of names.filter((n) => n.endsWith(".jsonl")).sort()) {
+      const r = backupFile(path.join(folder, f), backup);
+      if (r.ok) out.copied++; else out.failed.push(r.message);
+    }
+    for (const f of keptIn(dir)) {
+      const r = backUpKept(f, backup);
+      if (r.ok) out.files++; else out.failed.push(r.message);
+    }
+    return out;
+  });
 }
 
 /** The job name the journal files a design under: customer and job, as the shop files folder is named. */
@@ -178,8 +256,8 @@ function othersHold(file: string, local: Buffer, me: string): boolean {
   const own = path.basename(file), folder = path.dirname(file);
   if (/ \(.*\)\.jsonl$/.test(own) || (/~[0-9a-f]{16}/.test(own) && !turnOf(own, me))) return true; // CAD: the letters in a mark
   const start = own.replace(/(~[0-9a-f]{16}(\.\d+)?)?\.jsonl$/, ""), first = local.toString("utf8").split("\n")[0]!; // CAD: as above
-  return fs.readdirSync(folder).some((n) => n !== own && n.endsWith(".jsonl") &&
-    ((n.startsWith(start + "~") && turnOf(n, me) > turnOf(own, me)) || fs.readFileSync(path.join(folder, n), "utf8").startsWith(first)));
+  return namesIn(folder).some((n) => n !== own && n.endsWith(".jsonl") &&
+    ((n.startsWith(start + "~") && turnOf(n, me) > turnOf(own, me)) || textOf(path.join(folder, n))?.startsWith(first)));
 }
 
 /** The real place of a folder that may not be there: the nearest one above it that is, then the rest. */
@@ -205,51 +283,72 @@ function turnOf(name: string, me: string): number {
   return m?.[1] === me ? Number(m[2] ?? 1) : 0;
 }
 
-/** Who writes. notes: only where the person's own folder takes no file, and then for as long as this program runs. */
-let known: { file: string; id: string; notes?: Map<string, string> } | undefined;
-const passing = (file: string) => ({ file, id: crypto.randomUUID(), notes: new Map<string, string>() });
+/**
+ * Who writes: the number in the person's own folder. notes: only for a passing number, which this program makes for itself and
+ * uses for the entries it cannot add as the real writer, because the number or the note is held or cannot be kept. It has
+ * files of its own that nobody else adds to, so that loses nothing, and the real one goes on as soon as it can be read.
+ */
+interface Writer { file: string; id: string; notes?: Map<string, string> }
+let known: Writer | undefined, spare: Writer | undefined;
+const numberFile = () => path.join(os.homedir(), ".ivaldi", "writer");
+const passing = (file = numberFile()): Writer => spare?.file === file ? spare : (spare = { file, id: crypto.randomUUID(), notes: new Map() });
+/** The real writer, or the passing one while its number cannot be read or made. That is waited for once, then only looked at. */
+function writer(): Writer {
+  const file = numberFile();
+  if (known?.file === file) return known;
+  const id = oneWait(() => {
+    const { asks } = waits!;
+    if (spare?.file === file) waits!.asks = 0;
+    try { return writerId(file); } finally { if (spare?.file === file) waits!.asks = asks; }
+  });
+  return id ? (known = { file, id }) : passing(file);
+}
 /**
  * The mark of who writes in this data folder. It comes from a number kept in the person's own folder, never in the data
  * folder, with the computer's name and the folder's place, so a copy of either folder is another writer.
- * shortcut: a whole disk copied to a computer that keeps the same name is the same writer; ask for a new number if that is ever done.
+ * shortcut: a whole disk copied to a computer that keeps the same name, or put back with its records, is the same writer; ask for a new number if that is ever done.
  */
-function writer(dir: string): string {
-  const file = path.join(os.homedir(), ".ivaldi", "writer");
-  if (known?.file !== file) { const id = writerId(file); known = id ? { file, id } : passing(file); }
-  return sha256(JSON.stringify([known.id, os.hostname(), placeKey(dir)])).slice(0, 16); // CAD: as long as the mark of a job name
-}
+const markOf = (w: Writer, dir: string) => sha256(JSON.stringify([w.id, os.hostname(), placeKey(dir)])).slice(0, 16); // CAD: as long as the mark of a job name
 
 /** The number, made once: of two first starts at the same moment one makes it and the other reads it. */
 function writerId(file: string): string | undefined {
-  const read = () => { try { return /^[0-9a-f-]{36}$/.exec(fs.readFileSync(file, "utf8").trim())?.[0]; } catch { return undefined; } }; // CAD: the letters in a UUID
-  const make = () => fs.writeFileSync(file, crypto.randomUUID() + "\n", { flag: "wx" });
+  const read = () => /^[0-9a-f-]{36}$/.exec(ifThere(() => fs.readFileSync(file, "utf8"))?.trim() ?? "")?.[0]; // CAD: the letters in a UUID
+  const make = () => patient(() => fs.writeFileSync(file, crypto.randomUUID() + "\n", { flag: "wx" }));
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
+    patient(() => fs.mkdirSync(path.dirname(file), { recursive: true }));
     for (let n = 0; n < 50; n++) { // CAD: 50 tries, about a quarter of a second, for another one to finish writing it
       const there = read();
       if (there) return there;
       try { make(); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; nap(); }
     }
-    fs.rmSync(file); // damaged: a new number is a new writer, which loses nothing
+    patient(() => fs.rmSync(file)); // damaged: a new number is a new writer, which loses nothing
     make();
-  } catch { /* It cannot be kept: this program is then a writer of its own, which loses nothing. */ }
-  return read();
+    return read();
+  } catch { return undefined; } // it cannot be read or kept
 }
 
 // The last line this writer wrote for a job, and in which of its files, kept beside its number. A file that no longer holds
 // that line is an older one, put back by a restore or a sync. To add to it would make two different files of one name.
-const noteFile = (me: string, job: string) => path.join(path.dirname(known!.file), "last", sha256(JSON.stringify([me, job.toLowerCase()])));
-function noteOf(me: string, job: string): string | undefined {
-  const file = noteFile(me, job);
-  if (known!.notes) return known!.notes.get(file);
-  try { return fs.readFileSync(file, "utf8"); } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? undefined : ""; }
+const noteFile = (w: Writer, me: string, job: string) => path.join(path.dirname(w.file), "last", sha256(JSON.stringify([me, job.toLowerCase()])));
+/** Undefined when nothing is noted. It throws when the note cannot be read. */
+function noteOf(w: Writer, me: string, job: string): string | undefined {
+  const file = noteFile(w, me, job);
+  return w.notes ? w.notes.get(file) : ifThere(() => fs.readFileSync(file, "utf8"));
 }
-function setNote(me: string, job: string, note: string | undefined): void {
-  const file = noteFile(me, job);
-  if (known!.notes) { if (note === undefined) known!.notes.delete(file); else known!.notes.set(file, note); return; }
-  if (note === undefined) { fs.rmSync(file, { force: true }); return; }
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, note);
+function setNote(w: Writer, me: string, job: string, note: string | undefined): void {
+  const file = noteFile(w, me, job);
+  if (w.notes) { if (note === undefined) w.notes.delete(file); else w.notes.set(file, note); return; }
+  if (note === undefined) { patient(() => fs.rmSync(file, { force: true })); return; }
+  // Written beside its place, then renamed, so a full disk leaves the note as it was and never an empty one.
+  const beside = `${file}.${crypto.randomUUID()}.tmp`;
+  try {
+    patient(() => fs.mkdirSync(path.dirname(file), { recursive: true }));
+    patient(() => fs.writeFileSync(beside, note));
+    patient(() => fs.renameSync(beside, file));
+  } catch (e) {
+    try { fs.rmSync(beside, { force: true }); } catch { /* a spare file, never read */ }
+    throw e;
+  }
 }
 
 function markedName(job: string, mark: string, end: string): string {
@@ -292,13 +391,14 @@ function watchRecords(folder: string, large: boolean) {
 const placeOf = (e: Entry, last: number) => Math.max(last, Date.parse(e.at) || 0, e.after ? Date.parse(e.after) || 0 : 0);
 
 function ownersOf(name: string, file: string): Map<string, number> | undefined {
-  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  const stat = ask(file, "read", () => fs.lstatSync(file, { throwIfNoEntry: false }));
   if (!stat?.isFile()) { owners.delete(name); return undefined; }
   const was = owners.get(name);
   if (was && was.stat.size === stat.size && was.stat.mtimeMs === stat.mtimeMs &&
       was.stat.ctimeMs === stat.ctimeMs && was.stat.ino === stat.ino) return was.jobs;
-  const jobs = new Map<string, number>();
-  for (const { l } of linesOf(fs.readFileSync(file, "utf8"))) {
+  const jobs = new Map<string, number>(), text = textOf(file);
+  if (text === undefined) { owners.delete(name); return undefined; } // gone since
+  for (const { l } of linesOf(text)) {
     try {
       const e = JSON.parse(l), job = e?.job;
       if (typeof job === "string") jobs.set(job.toLowerCase(), placeOf(e, jobs.get(job.toLowerCase()) ?? 0));
@@ -308,10 +408,11 @@ function ownersOf(name: string, file: string): Map<string, number> | undefined {
   return jobs;
 }
 
+interface Records { own: string; files: string[]; by: Writer; me: string; note: string | undefined }
 /** All records naming this job, in filename order, and the one this writer adds to. */
-function journalFiles(job: string, dir: string, reading = false): { own: string; files: string[] } {
+function journalFiles(job: string, dir: string, reading = false, by?: Writer): Records {
   const folder = path.join(dir, "journal"), key = job.toLowerCase();
-  const names = fs.existsSync(folder) ? fs.readdirSync(folder).filter(n => n.endsWith(".jsonl")) : [];
+  const names = namesIn(folder).filter(n => n.endsWith(".jsonl"));
   // Small folders need no watcher. Always list, recheck matches and refresh every stamp before writing.
   watchRecords(folder, names.length >= 100); // CAD: watching pays off at hundreds of files
   const warm = reading && !inside && watch && Date.now() - checked < 1000; // CAD: bound a missed event to one second
@@ -326,18 +427,24 @@ function journalFiles(job: string, dir: string, reading = false): { own: string;
   if (warm && !matches.length) return journalFiles(job, dir);
   if (!warm && watch) checked = Date.now();
   matches.sort();
-  if (reading && matches.length && !cut.length) return { own: "", files: matches }; // a read adds nothing, so it needs no name to add to
-  const me = writer(dir), note = noteOf(me, job), mine = (n: number) => matches.find((f) => turnOf(f, me) === n);
+  if (reading && matches.length && !cut.length) return { own: "", files: matches, by: { file: "", id: "" }, me: "", note: undefined }; // a read adds nothing, so it needs no name to add to
+  by ??= writer();
+  let me = markOf(by, dir), note: string | undefined;
+  // A note that cannot be read may name a line the newest file no longer holds. So this entry goes in the passing writer's file.
+  try { note = noteOf(by, me, job); } catch { by = passing(by.file); me = markOf(by, dir); note = noteOf(by, me, job); }
   const [, noted, hash] = /^(\d+) ([0-9a-f]{64})$/.exec(note ?? "") ?? []; // CAD: the letters in a sha256
-  let turn = Number(noted ?? Math.max(1, ...matches.map((f) => turnOf(f, me))));
-  if (note !== undefined && !(mine(turn) && linesOf(fs.readFileSync(mine(turn)!, "utf8")).findLast(({ l }) => sha256(l) === hash))) turn++;
-  const end = `~${me}${turn > 1 ? `.${turn}` : ""}.jsonl`, own = mine(turn) ?? path.join(folder, newName(job, names, end));
+  let turn = Math.max(1, Number(noted ?? 0), ...matches.map((f) => turnOf(f, me)));
+  const nameOf = (n: number) => path.join(folder, newName(job, names, `~${me}${n > 1 ? `.${n}` : ""}.jsonl`));
+  // Only ever the newest one, and only when it holds the line noted last. That may be a line that was cut short.
+  let own = note === undefined ? matches.find((f) => turnOf(f, me) === turn) ?? nameOf(turn)
+    : [...matches, ...cut.map((n) => path.join(folder, n))].find((f) => turnOf(f, me) === turn && (lines(textOf(f) ?? "").some((l) => sha256(l) === hash)));
+  while (!own) { const next = nameOf(++turn); if (!names.includes(path.basename(next))) own = next; }
   // The name of a cut file says whose it is, also of a copy the sync made, so it is read and reported.
-  const start = fold(path.basename(own).slice(0, -end.length));
+  const start = fold(path.basename(own).replace(WRITTEN, ""));
   for (const name of cut) {
     if (fold(name).startsWith(start) && /^(\.jsonl$|~[0-9a-f]{16}| \(|-)/.test(fold(name).slice(start.length))) matches.push(path.join(folder, name)); // CAD: the letters in a mark
   }
-  return { own, files: matches.length ? matches : [own] };
+  return { own, files: matches.length ? matches : [own], by, me, note };
 }
 
 const fold = (s: string) => s.normalize().toLowerCase();
@@ -400,7 +507,7 @@ let held: Map<string, string | false> | undefined;
  * answer, not a stray warning. fn must not wait (no await): the backups are
  * made as soon as it returns, or throws.
  */
-export function recording<T>(fn: () => T): { value: T; backup: Backup } {
+export const recording = <T>(fn: () => T): { value: T; backup: Backup } => oneWait(() => {
   const outer = held;
   const mine = new Map<string, string | false>();
   held = mine;
@@ -416,7 +523,7 @@ export function recording<T>(fn: () => T): { value: T; backup: Backup } {
   }
   if (outer) return { value, backup: { ok: true, message: "Backed up with the rest of this command." } };
   return { value, backup: made };
-}
+});
 
 function backupHeld(files: Map<string, string | false>): Backup {
   const results = [...files].flatMap(([f, b]) => (b ? [backupFile(f, b)] : []));
@@ -427,7 +534,10 @@ function backupHeld(files: Map<string, string | false>): Backup {
 
 /** The non-blank lines of a journal file's text, each with its line number (from 1). */
 const linesOf = (text: string) => text.split("\n").map((l, n) => ({ l, n: n + 1 })).filter((x) => x.l.trim());
+/** The same without the numbers. Of a file with nothing in it, one empty line, which is what its first entry comes after. */
+const lines = (text: string) => { const all = linesOf(text).map((x) => x.l); return all.length ? all : [""]; };
 
+interface Lock { mine: () => boolean; unlock: () => void }
 /** The job lock this process holds now, if any. The work done under one never waits, so there is never more than one. */
 let inside: { job: string; place: string; mine: () => boolean } | undefined;
 
@@ -436,17 +546,21 @@ let inside: { job: string; place: string; mine: () => boolean } | undefined;
  * records goes in under the same lock (E22). fn must not wait (no await). mine() is false once another program has taken
  * the lock over, and a save then stops before it writes.
  */
-export function oneAtATime<T>(job: string, fn: (mine: () => boolean) => T, dir = dataDir()): T {
+export const oneAtATime = <T>(job: string, fn: (mine: () => boolean) => T, dir = dataDir()): T => oneWait(() => {
   const folder = path.join(dir, "journal");
-  fs.mkdirSync(folder, { recursive: true });
+  ask(folder, "write to", () => fs.mkdirSync(folder, { recursive: true }));
   // One lock for the job, whoever writes and however it is spelled.
-  const lock = lockJournal(path.join(folder, sha256(job.toLowerCase())), job);
+  let lock: Lock;
+  try { lock = lockJournal(path.join(folder, sha256(job.toLowerCase())), job); } catch (e) { throw notAdded(e); }
   const outer = inside;
   try {
     inside = { job: job.toLowerCase(), place: placeKey(dir), mine: lock.mine };
     return fn(lock.mine);
   } finally { inside = outer; lock.unlock(); }
-}
+});
+
+/** Locks of this program that another program held as they were let go, each with its place. Nobody here waits for them, and the next save takes them away. */
+const left = new Map<string, string>();
 
 /**
  * Whether a lock was left behind. It says the computer, the process number and a mark of its own. shortcut: Windows uses
@@ -455,6 +569,7 @@ export function oneAtATime<T>(job: string, fn: (mine: () => boolean) => T, dir =
  * seen here with no change, in ms. That is what counts for a lock with a time still to come, from another clock.
  */
 function leftBehind(lock: string, text: string, stood: number): boolean {
+  if (left.has(text)) return true;
   let age: number;
   try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { return false; } // gone already
   const [host, pid] = text.split("\n");
@@ -468,36 +583,30 @@ function leftBehind(lock: string, text: string, stood: number): boolean {
  * Takes the job's lock file, so a second writer (the app's Save and a command at the same moment) waits instead of
  * reading the same last line (audit 2026-12-14, finding 2).
  */
-function lockJournal(file: string, job: string): { mine: () => boolean; unlock: () => void } {
+function lockJournal(file: string, job: string): Lock {
   const lock = `${file}.lock`, text = `${os.hostname()}\n${process.pid}\n${crypto.randomUUID()}`;
+  for (const [was, at] of left) try { if (fs.readFileSync(at, "utf8") === was) fs.unlinkSync(at); left.delete(was); } catch (e) { if (!isHeld(e)) left.delete(was); }
   // Only a lock that is not there reads as none: one Windows will not open for a moment is asked again, or its owner would leave it behind.
-  const patient = <T>(fn: () => T): T | undefined => {
-    for (let n = 0; ; n++) {
-      try { return fn(); } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-        if (n >= 200) throw e; // CAD: 200 tries, about 1 s
-      }
-      nap();
-    }
-  };
-  const read = (f: string) => patient(() => fs.readFileSync(f, "utf8"));
-  const remove = (f: string) => patient(() => fs.unlinkSync(f));
+  const read = textOf, remove = (f: string) => ifThere(() => fs.unlinkSync(f));
   const mine = () => read(lock) === text;
   const t0 = performance.now(); // never set back, as the computer's clock can be
   let seen = "", since = t0;
   const stamp = () => { try { return fs.statSync(lock).mtimeMs; } catch { return 0; } };
-  let denied: number | undefined;
   for (;;) {
     try {
-      const fd = fs.openSync(lock, "wx");
-      try { fs.writeSync(fd, text); } catch (e) { fs.closeSync(fd); remove(lock); throw e; }
-      fs.closeSync(fd);
-      return { mine, unlock: () => { if (mine()) remove(lock); } };
-    } catch (err) {
       // Windows says "not permitted" for a moment while the last one's lock is going; a folder that takes no files says it on and on.
-      const { code } = err as NodeJS.ErrnoException;
-      denied = code === "EPERM" ? denied ?? Date.now() : undefined;
-      if (code !== "EEXIST" && !(denied !== undefined && Date.now() - denied < 1000)) throw err; // CAD: 1 s of "not permitted" is a real no
+      patient(() => {
+        const fd = fs.openSync(lock, "wx");
+        try { try { fs.writeSync(fd, text); } finally { fs.closeSync(fd); } } catch (e) {
+          try { remove(lock); } catch { left.set(text, lock); }
+          throw e;
+        }
+      });
+      waits!.line += performance.now() - t0;
+      // Held as it is let go: what was done under it is done, so that is no failure.
+      return { mine, unlock: () => { try { if (mine()) remove(lock); } catch { left.set(text, lock); } } };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw inWords(path.dirname(lock), "write to", err);
     }
     const was = read(lock);
     if (seen !== `${was} ${stamp()}`) { seen = `${was} ${stamp()}`; since = performance.now(); }
@@ -505,13 +614,15 @@ function lockJournal(file: string, job: string): { mine: () => boolean; unlock: 
     if (was !== undefined && leftBehind(lock, was, stood)) {
       // Two can see the same dead lock. It is moved aside and read again: a new one, moved by mistake, is put back.
       const aside = `${lock}.${crypto.randomUUID()}`;
-      try {
-        fs.renameSync(lock, aside);
-        if (read(aside) !== was || !leftBehind(aside, was, stood)) fs.copyFileSync(aside, lock, fs.constants.COPYFILE_EXCL);
-      } catch { /* another one moved it first, or has the lock by now */ }
-      remove(aside);
+      let moved = false;
+      try { fs.renameSync(lock, aside); moved = true; } catch (e) { if (isHeld(e) && !again(e)) throw inWords(lock, "remove", e); } // else another one moved it first
+      if (moved) {
+        try { if (read(aside) !== was || !leftBehind(aside, was, stood)) fs.copyFileSync(aside, lock, fs.constants.COPYFILE_EXCL); } catch { /* another one has the lock by now, or the one it was sees that it lost it */ }
+        try { remove(aside); } catch { /* a spare file, never read */ }
+      }
     }
-    if (performance.now() - t0 > 15000) throw new Refusal(`Another save for "${job}" is still running. Nothing was written. Try again in a moment.`); // CAD: 15 s, half of what the app waits for an answer
+    // The wait for the job's lock and the wait for an older Ivaldi's are one.
+    if (performance.now() - t0 + waits!.line > 15000) throw new Refusal(`Another save for "${job}" is still running. Nothing was written. Try again in a moment.`); // CAD: 15 s, half of what the app waits for an answer
     nap();
   }
 }
@@ -549,32 +660,9 @@ export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: s
   if (inside?.job !== e.job.toLowerCase() || inside.place !== placeKey(dir)) {
     return oneAtATime(e.job, () => record(e, dir, backup), dir);
   }
-  if (!inside.mine()) throw new Error(`Another save for "${e.job}" took over the job record while this one was stopped.`);
-  const { own: file, files } = journalFiles(e.job, dir), me = writer(dir), was = noteOf(me, e.job);
-  // An older Ivaldi adds to the first file of the job, under that file's own lock. Always taken after the job's lock.
-  const older = files[0] === file && fs.existsSync(file) ? lockJournal(file, e.job) : undefined;
-  let entry: Entry;
-  try {
-    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "", at = new Date();
-    const last = (list: string[]) => Math.max(0, ...list.map((f) => owners.get(path.basename(f))?.jobs.get(inside!.job) ?? 0));
-    const others = last(files.filter((f) => f !== file)), after = others >= Math.max(at.getTime(), last([file])) ? new Date(others + 1).toISOString() : undefined;
-    const made = recordLine(e, at.toISOString(), sha256(linesOf(before).at(-1)?.l ?? ""), after);
-    entry = made.entry;
-    // The note goes first: stopped between the two, the next entry starts one more file, which loses nothing.
-    let noted = true;
-    try { setNote(me, e.job, `${turnOf(file, me)} ${sha256(made.line)}`); } catch { noted = false; }
-    if (!noted) {
-      known = passing(known!.file); // no note can be kept: a writer of its own from here on
-      return record(e, dir, backup);
-    }
-    // Close a cut line first so the new entry stands on its own.
-    const guard = before && !before.endsWith("\n") ? "\n" : "";
-    owners.delete(path.basename(file));
-    try { fs.appendFileSync(file, guard + made.line + "\n", { encoding: "utf8", flag: "a" }); } catch (err) {
-      try { setNote(me, e.job, was); } catch { /* one more file, as above */ }
-      throw err;
-    }
-  } finally { older?.unlock(); }
+  let added: ReturnType<typeof addEntry>;
+  try { added = addEntry(e, dir, inside.mine); } catch (err) { throw notAdded(err); }
+  const { entry, file, files } = added;
   if (held) {
     for (const part of backup ? new Set([...files, file]) : [file]) {
       if (!held.has(part) || backup) held.set(part, backup || false);
@@ -584,6 +672,44 @@ export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: s
     if (!r.ok) console.warn(`The entry is kept on this PC, but the Drive backup missed: ${r.message} Run "node tools/record.ts backup" once the Drive is back.`);
   }
   return entry;
+}
+
+/**
+ * Puts one entry in this writer's file, once, or throws and says truly what is in it. by: the writer to add it as. After an
+ * add that failed the file is looked at before anything is said or tried again, as the line, or a part of it, may be in.
+ */
+function addEntry(e: Omit<Entry, "at" | "prev">, dir: string, mine: () => boolean, by?: Writer): { entry: Entry; file: string; files: string[] } {
+  const stillOurs = (ours: boolean) => { if (!ours) throw new Error(`Another save for "${e.job}" took over the job record while this one was stopped, so nothing was added. Save again.`); };
+  stillOurs(mine());
+  const { own: file, files, by: who, me, note } = journalFiles(e.job, dir, false, by), turn = turnOf(file, me);
+  // An older Ivaldi adds to the first file of the job, under that file's own lock. Always taken after the job's lock.
+  const older = files[0] === file && fs.existsSync(file) ? lockJournal(file, e.job) : undefined;
+  try {
+    const at = new Date(), last = (list: string[]) => Math.max(0, ...list.map((f) => owners.get(path.basename(f))?.jobs.get(inside!.job) ?? 0));
+    const others = last(files.filter((f) => f !== file)), after = others >= Math.max(at.getTime(), last([file])) ? new Date(others + 1).toISOString() : undefined;
+    let before = textOf(file) ?? "", noted = "", part = false;
+    for (;;) {
+      const { entry, line } = recordLine(e, at.toISOString(), sha256(lines(before).at(-1)!), after);
+      // The note goes first: stopped between the two, the next entry starts one more file, which loses nothing.
+      if (noted !== line) try { setNote(who, me, e.job, `${turn} ${sha256(line)}`); noted = line; } catch { return addEntry(e, dir, mine, passing(who.file)); }
+      // Close a cut line first so the new entry stands on its own.
+      const guard = before && !before.endsWith("\n") ? "\n" : "";
+      stillOurs(mine() && older?.mine() !== false); // right before the add. The note stays: by now it may be the other one's
+      owners.delete(path.basename(file));
+      try { fs.appendFileSync(file, guard + line + "\n", { encoding: "utf8", flag: "a" }); return { entry, file, files }; } catch (err) {
+        let now: string | undefined;
+        try { now = textOf(file); } catch { // the note stays too: right when the line is in, and one more file when it is not
+          throw said(file, (name) => `"${name}" could not be written: ${readWords(err, "write to")}. It could not be read after that, so the entry may or may not be in it.`, err, { unsure: true });
+        }
+        if (now !== undefined && lines(now).includes(line)) return { entry, file, files };
+        const same = (now ?? "").startsWith(before); // else a sync put another one in its place
+        part ||= same && !!now?.slice(before.length).trim();
+        if (same && again(err)) { before = now ?? ""; continue; }
+        try { setNote(who, me, e.job, same && now !== undefined ? `${turn} ${sha256(lines(now).at(-1)!)}` : note); } catch { /* one more file, as above */ }
+        throw part ? said(file, (name) => `"${name}" could not be written whole, so the entry is not kept: ${readWords(err, "write to")}. The part that is in it is skipped.`, err) : inWords(file, "write to", err);
+      }
+    }
+  } finally { older?.unlock(); }
 }
 
 /** Whether a job's journal is as it was written; if not, the first line that is not. */
@@ -628,7 +754,7 @@ export function verify(job: string, dir = dataDir()): Chain {
 }
 
 function checkFile(job: string, file: string) {
-  const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  const text = textOf(file) ?? "";
   const chain = chainOf(job, text);
   if (!chain.ok) chain.message += " File: " + path.basename(file);
   return { text, chain };

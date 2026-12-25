@@ -226,18 +226,24 @@ test("direct rows work on both signs of every principal axis and require exactly
 
 test("direct rows require principal unit normals but allow an in-plane rotated box", () => {
   const { blank, drill } = directRow();
-  for (const normal of [[0, -0.6, 0.8], [0, -2, 0], [0, -1, 1e-12]] as const) {
+  for (const normal of [[0, -0.6, 0.8], [0, -1, 1e-12]] as const) {
     const plane = { ...drill.plane, normal };
     const built = replay<Feature>([{ ...blank, plane }, { ...drill, plane }]);
     assert.equal(built.steps[1]!.status, "broken");
     assert.match(built.steps[1]!.message!, /principal/);
     assert.ok(Math.abs(volumeOf(built.body!) - 16) < 1e-6);
   }
+  // How long the normal is does not count (step 2.46e): this one is the principal -Y.
+  const long = { ...drill.plane, normal: [0, -2, 0] as const };
+  assert.ok(Math.abs(volumeOf(replay<Feature>([{ ...blank, plane: long }, { ...drill, plane: long }]).body!) - (16 - Math.PI / 2)) < 1e-6);
   const tilted = { ...drill.plane, normal: [0, -0.6, 0.8] as const };
   // The old dot product rejected this mathematically in-plane step on floating-point roundoff.
   const rounded = replay<Feature>([{ ...blank, plane: tilted }, { ...drill, plane: tilted, copies: { row: { n: 2, step: [0, 1.2, 0.9] } } }]);
   assert.match(rounded.steps[1]!.message!, /principal/);
-  const ordinary = replay<Feature>([{ ...blank, plane: tilted }, { ...drill, plane: tilted, copies: undefined }]);
+  // A field that is there with nothing in it is refused (step 2.46e); the ordinary hole has no such field.
+  const { copies: _, ...single } = drill;
+  assert.match(replay<Feature>([{ ...blank, plane: tilted }, { ...single, plane: tilted, copies: undefined }]).steps[1]!.message!, /this step's copies is \(nothing\)/);
+  const ordinary = replay<Feature>([{ ...blank, plane: tilted }, { ...single, plane: tilted }]);
   assert.ok(Math.abs(volumeOf(ordinary.body!) - (16 - Math.PI / 4)) < 1e-6);
   const legacy = replay<Feature>([{ ...blank, plane: tilted }, { op: "hole", plane: tilted, x: 1, y: 2, d: 1, depth: "through", copies: drill.copies }]);
   assert.ok(Math.abs(volumeOf(legacy.body!) - (16 - Math.PI / 2)) < 1e-6);
