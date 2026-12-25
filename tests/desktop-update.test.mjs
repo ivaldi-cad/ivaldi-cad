@@ -207,13 +207,14 @@ test("the timed start opens the largest design that comes with Ivaldi CAD", () =
   assert.deepEqual(parts.sort((a, b) => b.parts - a.parts)[0], LARGEST);
 });
 
-test("a start is slow only by its own time: what it did, slept or waited for, and not the time other programs had every processor", () => {
-  const looks = (...seen) => seen.map(([work, inLine], i) => ({ at: (i + 1) * 1000, work, inLine, who: ["other"] }));
+test("a start is slow only by its own time: what it did, slept or waited for, and not the time other programs had the processors", () => {
+  const looks = (...seen) => seen.map(([work, inLine], i) => ({ at: (i + 1) * 1000, processors: 2, work, inLine, who: ["other"] }));
   const own = (seen, ended = seen.length * 1000) => judge(0, ended, looks(...seen), 3).own;
-  assert.equal(own([[1, 0], [0, 0], [1, 2], [2, 0]]), 4, "at work, asleep, and one at work while the next one waits");
+  assert.equal(own([[1, 0], [0, 0], [2, 9], [2, 0]]), 4, "at work, asleep, and with so much to do that it fills both processors itself");
+  assert.equal(own([[1, 1], [1, 7]]), 1, "it could use both processors, and others had one of them");
   assert.equal(own([[0, 1], [0, 3], [1, 0], [0, 1]]), 1, "ready to work, and no processor for any of them");
   assert.equal(own([[0, 1]], 9000), 8, "nobody looked for 8 s");
-  assert.equal(judge(0, 9000, [{ at: 9000, work: 0, inLine: 1, who: [] }], 3).own, 8, "one look speaks for a second at most");
+  assert.equal(judge(0, 9000, [{ at: 9000, processors: 2, work: 0, inLine: 1, who: [] }], 3).own, 8, "one look speaks for a second at most");
   assert.equal(judge(0, 4000, looks([1, 0], [1, 0], [1, 0], [1, 0]), 3).ok, false);
   assert.equal(judge(0, 4000, looks([1, 0], [0, 1], [1, 0], [1, 0]), 3).ok, true);
   assert.match(judge(0, 4000, looks([1, 0], [0, 1], [1, 0], [1, 0]), 3).words, /^4\.0 s, of which Ivaldi itself 3\.0 s and in line behind other programs 1\.0 s\. Limit 3 s\. Others at work in 4 looks: other 4x\.$/);

@@ -14,7 +14,7 @@ export const LARGEST = { name: "Client E: Vanity Wall v2 (vanity and wall unit)"
 
 /**
  * Watches what this program starts, from now until `stop`, which answers with all it saw: the time, how many of their
- * threads were at work and how many stood in line for a processor, and who else was at work (smoke-watch.ps1).
+ * threads were at work and how many stood in line, how many processors there were for them, and who else was at work (smoke-watch.ps1).
  */
 export async function watch(apart = true) {
   const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "smoke-watch.ps1"),
@@ -27,22 +27,24 @@ export async function watch(apart = true) {
   return async () => {
     child.kill();
     await closed;
-    return said.split(/\r?\n/).slice(0, -1).map((line) => { const [at, work, inLine, who] = line.split(" "); return { at: Number(at), work: Number(work), inLine: Number(inLine), who: who ? [...new Set(who.split(","))] : [] }; });
+    return said.split(/\r?\n/).slice(0, -1).map((line) => { const [at, processors, work, inLine] = line.split(" ").map(Number), who = line.split(" ")[4]; return { at, processors, work, inLine, who: who ? [...new Set(who.split(","))] : [] }; });
   };
 }
 
 /**
- * Whether a start was slow, or the machine it ran on was busy. Time is the machine's only while Ivaldi stood ready to work
- * and not one of its programs had a processor, because other programs had them all. All other time is Ivaldi's own, whatever
- * it did: at work, asleep, or waiting for Windows or the disk. `looks` is what `watch` saw; one look speaks for the time
- * since the last one, for a second at most, and time nobody looked at is Ivaldi's too.
+ * Whether a start was slow, or the machine it ran on was busy. Time is the machine's only as far as Ivaldi stood ready to
+ * work and other programs had the processors: all of it when it got none, half when it could use two and got one. All
+ * other time is Ivaldi's own, whatever it did: at work, on every processor too, asleep, or waiting for Windows or the
+ * disk. `looks` is what `watch` saw; one look speaks for the time since the last one, for a second at most, and time
+ * nobody looked at is Ivaldi's too.
  */
 export function judge(began, ended, looks, limit = 30) {
   let last = began, busy = 0;
   const others = new Map();
-  for (const { at, work, inLine, who } of looks) {
+  for (const { at, processors, work, inLine, who } of looks) {
     if (at <= began || at > ended) continue;
-    if (inLine && !work) busy += Math.min(at - last, 1000);
+    const could = Math.min(processors, work + inLine);
+    if (could > work) busy += Math.min(at - last, 1000) * (could - work) / could;
     last = at;
     for (const name of who) others.set(name, (others.get(name) ?? 0) + 1);
   }
