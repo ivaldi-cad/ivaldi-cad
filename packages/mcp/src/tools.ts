@@ -43,7 +43,7 @@ const DESIGN = str("a design file (.json), as a full path");
 // either way (docs/phase6/end-to-end.md). The command line gets them as text.
 const PARAMS: Schema = {
   type: "object", additionalProperties: { oneOf: [{ type: "number" }, { type: "string" }, { type: "boolean" }, { type: "array" }, { type: "object" }] },
-  description: 'parameter name to value, as { "size": "king", "foot_h": "26-1/2" }; lengths in inches as a number or a text; a list as a JSON array, as { "bays": [{ "w": 12.5 }, { "w": 18 }] }; yes or no as true or false',
+  description: 'setting name to value, as { "size": "king", "foot_h": "26-1/2" }; lengths in inches as a number or a text; a list as a JSON array, as { "bays": [{ "w": 12.5 }, { "w": 18 }] }; yes or no as true or false',
 };
 const BY = str("who, by name");
 const WHY = str("the reason, in a few words");

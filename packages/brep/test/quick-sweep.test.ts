@@ -145,10 +145,11 @@ test("a tube put together to the wrong volume is not used, and the inside is cut
 });
 
 test("a tube whose skins do not join is cut out instead", () => {
-  // So slight a corner that the modeller does not mitre it, and the skins do not make one valid solid.
-  const got = work({ op: "sweep", plane: floor, from: [0, 0], path: [{ line: [5, 0] }, { line: [10, 0.0025] }], profile: { outer: block, holes: [circle(0.3)] }, mode: "new" });
-  assert.equal(got.cut, 1);
-  near(got.made[0]!.volume, 7.172567); // (1 - 0.09 pi) sq in along 10.000000625 in
+  // Three legs use the ordinary sweep. At these two slight turns the skins do not make one valid solid.
+  const path = [{ line: [5, 0] }, { line: [10, 0.0025] }, { line: [15, 0.0025] }] satisfies PathStep[];
+  const got = work({ op: "sweep", plane: floor, from: [0, 0], path, profile: { outer: block, holes: [circle(0.3)] }, mode: "new" });
+  assert.deepEqual([got.swept, got.cut], [3, 1]);
+  near(got.made[0]!.volume, (1 - 0.09 * Math.PI) * (10 + Math.hypot(5, 0.0025)));
 });
 
 test("each sweep gets a copy of its own, so freeing one leaves the kept one", () => {

@@ -1,0 +1,26 @@
+# K1a Use the shared words everywhere on the new screen
+
+- **State:** to do
+- **Parent:** K1
+- **Added:** 2026-12-25
+- **When done:** Every place on the new screen reads the one text.
+- **Proof:** Look for every name, line and reason from core in all files of `next/`. Compare what each place actually shows. See the test fail for each of the six changes below.
+- **Size:** medium
+- **Waits for:** K1, S12, S13: finish the screen changes
+- **Lane:** Screen
+- **Files:** `packages/app/src/next/`, `packages/app/src/state.tsx`, `packages/core/src/words/`, tests
+- **Builds:** Worker
+- **Checks:** Tester
+- **From:** The Designer's review of K1 found second copies of the words outside the list of tools.
+- **Jobs:**
+  - [ ] Use `needs.closed` in `draw.tsx`
+  - [ ] Use `needs.solid` in `draw.tsx`
+  - [ ] Use `needs.finish` in `state.tsx`
+  - [ ] Read Open and save, Whole job, Finish sketch and Fold from core in `bar.tsx`
+  - [ ] Read Named sizes in `keep.ts` and use the shared words in `menu.tsx`, `whole.tsx`, `frame.tsx`, `files.tsx`, `find.tsx`, `timeline.tsx`, `tool.tsx`, `pickbar.tsx`, `solids.tsx` and `lists.tsx`
+  - [ ] Rename the function `toolWords` in `tool.tsx`
+  - [ ] Put the words for solid and sketch sizes in core and connect their readers together. Include Width, Height, Length, Angle, Across, Radius and the place of a shape. Use Across for both a sketch circle and a hole.
+  - [ ] Give hole X and Y the same help. "Measured from the lower left corner of the face, or from the zero of its own sketch."
+  - [ ] Catch a renamed Finish sketch and separate hover text for Hole in `bar.tsx`
+  - [ ] Catch a renamed Checks tab in `keep.ts` and another name for Hole in `find.tsx`
+  - [ ] Catch Depth for Deep in the hole box and a check with another name in `lists.tsx`

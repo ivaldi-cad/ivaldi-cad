@@ -224,7 +224,7 @@ export function checkDrawn(list: unknown, rules: RuleSet = GERARDEN): DrawnStep[
       return;
     }
     if (kind === "fillet" || kind === "chamfer") { checkBoxEdges(what, kind, d, list.slice(0, i) as DrawnStep[]); return; }
-    if (kind === "flange") { checkFlange(what, d, list.slice(0, i) as DrawnStep[], rules); return; }
+    if (kind === "flange") { checkFlange(what, d, list.slice(0, i) as DrawnStep[], list.slice(i + 1), rules); return; }
     if (d.kind === "member") { checkMember(what, d); return; }
     knownKeys(what, "a drawn plate", d, PLATE_KEYS, PLATE_SAID);
     // The steps before it are checked; a plate made from a sketch finds its sketch among them.
@@ -617,7 +617,7 @@ export function drawnParts(list: readonly DrawnStep[], firstId: number): (SheetP
 
 const flangeSpec = ({ edge, height, angle, way, from, to }: Flange): Flange => ({ edge, height, angle, way, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) });
 
-function checkFlange(what: string, d: Record<string, unknown>, before: readonly DrawnStep[], rules: RuleSet): void {
+function checkFlange(what: string, d: Record<string, unknown>, before: readonly DrawnStep[], after: readonly unknown[], rules: RuleSet): void {
   knownKeys(what, "a flange", d, FLANGE_KEYS);
   const target = before.find((s) => s.name === d.plate);
   if (target?.kind !== "plate" || target.off || isFromSketch(target)) {
@@ -628,7 +628,9 @@ function checkFlange(what: string, d: Record<string, unknown>, before: readonly 
   const prior = before.filter((s): s is DrawnFlange => s.kind === "flange" && !s.off && s.plate === target.name);
   const sameEdge = prior.find((s) => s.edge === d.edge);
   if (sameEdge) throw new Refusal(`${what}: the ${sameEdge.edge} edge already has the flange "${sameEdge.name}".`);
-  flangePart(formPlatePart(target, target.name, target.name), [...prior, d as unknown as DrawnFlange].map(flangeSpec), publishedBends, rules);
+  // The plate's lips further down the list count for the flat's size, so no change is offered that the whole design refuses.
+  const later = after.filter((s): s is DrawnFlange => isObject(s) && s.kind === "flange" && !s.off && s.plate === target.name);
+  flangePart(formPlatePart(target, target.name, target.name), [...prior, d as unknown as DrawnFlange].map(flangeSpec), publishedBends, rules, later.map(flangeSpec));
 }
 
 function formPlatePart(d: DrawnPlate, id: string, role: string): SheetPart {
