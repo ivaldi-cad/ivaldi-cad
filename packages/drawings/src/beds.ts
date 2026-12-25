@@ -13,9 +13,10 @@
 import type PDFDocument from "pdfkit";
 import { fractionWithDecimal } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
+import { clearNumbers } from "./clear.ts";
 import { fitsAcross, DIM, dimText, drawDim, drawLeader, type Dim, type Leader } from "./dims.ts";
 import { FRAME, PAGE_H, TITLE_BLOCK } from "./sheet.ts";
-import { SCALES, at, boxInView, drawView, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
+import { SCALES, at, boxInView, drawView, noScale, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
 
 type Doc = InstanceType<typeof PDFDocument>;
 
@@ -26,14 +27,14 @@ export const VIEW_AREA = { x0: FRAME.x0, x1: FRAME.x1, y0: TITLE_BLOCK.y1, y1: F
  * The largest standard scale at which the views, side by side, take at most
  * 85% of the sheet's width and the tallest at most 75% of the height above the
  * title block. This gives Fusion's own picks for Codey's beds (king 1:12 and 1:8,
- * queen 1:10 and 1:8).
+ * queen 1:10 and 1:8). A sheet whose sizes find no room at that scale asks for the next one, past it.
  */
-export function pickScale(views: Box2[]): number {
+export function pickScale(views: Box2[], past = 0): number {
   const w = views.reduce((s, b) => s + b.u1 - b.u0, 0);
   const h = Math.max(...views.map((b) => b.v1 - b.v0));
   const W = VIEW_AREA.x1 - VIEW_AREA.x0, H = VIEW_AREA.y1 - VIEW_AREA.y0;
-  const n = SCALES.find((k) => w * ptPerInch(k) <= 0.85 * W && h * ptPerInch(k) <= 0.75 * H);
-  if (n === undefined) throw new Error("the views do not fit the sheet at any standard scale");
+  const n = SCALES.find((k) => k > past && w * ptPerInch(k) <= 0.85 * W && h * ptPerInch(k) <= 0.75 * H);
+  if (n === undefined) throw noScale("The views do");
   return n;
 }
 
@@ -88,10 +89,10 @@ function drawLabels(doc: Doc, labels: Label[]): void {
 const sub = (built: Built[], prefix: string) => built.filter((b) => b.part.role.startsWith(prefix + "."));
 
 /** Sheet 2: headboard and footboard. */
-export function boardsSheet(built: Built[]): ViewSheet {
+export function boardsSheet(built: Built[], past = 0): ViewSheet {
   const boards = [{ key: "headboard", dir: "front" as const }, { key: "footboard", dir: "back" as const }];
   const lines = boards.map((b) => project(built.map((x) => x.shape), b.dir));
-  const n = pickScale(lines.map((l) => l.box));
+  const n = pickScale(lines.map((l) => l.box), past);
   const places = layout(lines.map((l) => l.box), n);
   const dims: Dim[] = [];
   const top = Math.max(...lines.map((l, i) => at(places[i]!, 0, l.box.v1)[1]));
@@ -122,14 +123,14 @@ export function boardsSheet(built: Built[]): ViewSheet {
       dims.push({ a: pt(postL.box.u1, l.v0), b: pt(postL.box.u1, bottom.box.v0), axis: "v", at: pt(postL.box.u1, 0)[0] + DIM.off, value: bottom.box.v0 - l.v0 });
     }
   });
-  return { views: lines.map((l, i) => ({ lines: l, place: places[i]! })), dims, scale: `1:${n}` };
+  return clearNumbers({ views: lines.map((l, i) => ({ lines: l, place: places[i]! })), dims, scale: `1:${n}` }, VIEW_AREA) ?? boardsSheet(built, n);
 }
 
 /** Sheet 3: the whole bed from the side, headboard on the left. */
-export function sideSheet(built: Built[]): ViewSheet {
+export function sideSheet(built: Built[], past = 0): ViewSheet {
   const dir: ViewDir = "right";
   const lines = project(built.map((b) => b.shape), dir);
-  const n = pickScale([lines.box]);
+  const n = pickScale([lines.box], past);
   const [P] = layout([lines.box], n) as [Placed];
   const l = lines.box, pt = (u: number, v: number) => at(P, u, v);
   const ps = seen(built, dir);
@@ -144,7 +145,7 @@ export function sideSheet(built: Built[]): ViewSheet {
     { a: pt(fu1, l.v0), b: pt(fu1, fv), axis: "v", at: pt(fu1, 0)[0] + DIM.off, value: fv - l.v0 },
     { a: pt(fu0, l.v0), b: pt(fu0, rail), axis: "v", at: pt(fu0, 0)[0] - DIM.off, value: rail - l.v0 },
   ];
-  return { views: [{ lines, place: P }], dims, scale: `1:${n}` };
+  return clearNumbers({ views: [{ lines, place: P }], dims, scale: `1:${n}` }, VIEW_AREA) ?? sideSheet(built, n);
 }
 
 /**

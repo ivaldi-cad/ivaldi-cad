@@ -79,7 +79,7 @@
 "packages/drawings/src/legtables.ts":{"numbers":1,"words":0,"units":0},
 "packages/drawings/src/mark.ts":{"numbers":19,"words":0,"units":0},
 "packages/drawings/src/notes.ts":{"numbers":13,"words":0,"units":0},
-"packages/drawings/src/plates.ts":{"numbers":21,"words":0,"units":0},
+"packages/drawings/src/plates.ts":{"numbers":20,"words":0,"units":0},
 "packages/drawings/src/render.ts":{"numbers":43,"words":0,"units":0},
 "packages/drawings/src/sheet.ts":{"numbers":112,"words":0,"units":0},
 "packages/drawings/src/shopset.ts":{"numbers":0,"words":1,"units":0},

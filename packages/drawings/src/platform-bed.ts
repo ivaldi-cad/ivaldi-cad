@@ -9,13 +9,14 @@
 // The cut list follows. Every size is read off the parts' exact solids; nothing here decides construction. The tapped
 // holes are not cut in the solids, so no view shows them: the notes place them, worked out from the parts.
 // Seen from the right end (+X): side R is nearer, and side rail L shows the side its ledger is on.
-import { cutList, dimensionSize, fractionWithDecimal, Refusal, toWorld, type Design, type ItemPart, type LinearPart, type Part, type SheetPart } from "@gerarden-cad/core";
+import { cutList, dimensionSize, fractionWithDecimal, toWorld, type Design, type ItemPart, type LinearPart, type Part, type SheetPart } from "@gerarden-cad/core";
 import type { Built } from "@gerarden-cad/brep";
+import { clearNumbers } from "./clear.ts";
 import { DIM, numberSpan, sides } from "./dims.ts";
 import { VIEW_AREA, bedNotes, one, seen, type Seen, type ViewSheet } from "./beds.ts";
 import { pick, reach, toDim, type Rel } from "./cases.ts";
 import { plateSheet } from "./plates.ts";
-import { SCALES, at, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
+import { SCALES, at, noScale, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
 
 type Pt = [number, number];
 /** One view with the sizes on it. second: it takes the sheet's second scale, which its name then says. */
@@ -79,9 +80,10 @@ function arrange(what: string, rows: View[][]): ViewSheet {
       });
       y -= lines[i]!.d;
     });
-    return { views, dims, labels, scale: `1:${n}` };
+    const sheet = clearNumbers({ views, dims, labels, scale: `1:${n}` }, VIEW_AREA);
+    if (sheet) return sheet;
   }
-  throw new Refusal(`${what} does not fit a drawing sheet at any standard scale, even 1:${SCALES.at(-1)}.`);
+  throw noScale(`${what} does`);
 }
 
 /** The slats seen from above, from the head end. */
@@ -194,7 +196,7 @@ function flatSheet(built: Built[], plates: SheetPart[]): ViewSheet {
 }
 
 const listed = (xs: number[]) => xs.map((x) => `${fractionWithDecimal(x)}"`).join(" and ");
-const once = (xs: number[]) => [...new Map(xs.map((x) => [x.toFixed(4), x])).values()].sort((a, b) => a - b); // CAD: rounding
+const once = (xs: number[]) => [...new Map(xs.map((x) => [fractionWithDecimal(x), x])).values()].sort((a, b) => a - b);
 
 /** Where one board's tapped holes are, from the parts: they take the side rails' and the spine's plates. */
 function tappedNote(parts: Part[], b: string): string {
