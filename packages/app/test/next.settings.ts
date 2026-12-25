@@ -6,7 +6,8 @@ import { save as saveIt } from "./next.plate.ts";
 export const list = (p: Page) => p.locator(".settings");
 /** A box of the window, by its name. */
 export const at = (p: Page, label: string) => list(p).getByLabel(label, { exact: true });
-export const line = (p: Page, id: string) => list(p).locator(`[data-line="${id}"]`);
+/** The line of a setting ("param:L") or of a named size ("size:span"). */
+export const line = (p: Page, id: string) => (id.startsWith("size:") ? list(p).locator("[data-line]", { has: p.getByLabel(`Value of ${id.slice(5)}`, { exact: true }) }) : list(p).locator(`[data-line="${id}"]`));
 export const alerts = async (p: Page) => { await frames(p); return (await list(p).getByRole("alert").allTextContents()).join(" "); };
 export const foot = async (p: Page) => { await frames(p); return (await list(p).locator(".notyet span").allTextContents()).join(" "); };
 export const focused = (p: Page) => p.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? "");
@@ -63,3 +64,10 @@ export async function save(p: Page): Promise<string> {
 export const saved = async (p: Page) => JSON.parse(await save(p)) as { params: Record<string, unknown>; sizes?: { name: string; value: number | string; note?: string }[]; drawn?: Record<string, unknown>[] };
 /** How many designs this browser keeps typed text of. */
 export const kept = (p: Page) => p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ivaldi.typed.")).length);
+/** Open and save, with who and why filled in: what it says, and whether Save can be pressed. */
+export async function saveBar(p: Page): Promise<{ says: string; ready: boolean }> {
+  if (!await p.locator(".savebar").count()) await p.locator(".doc").click();
+  await p.getByLabel("Your name").last().fill("Test"); await p.getByLabel("Why").last().fill("A change");
+  await frames(p);
+  return { says: (await p.locator('[data-pane="panel"] p.warn').allTextContents()).join(" "), ready: await p.getByRole("button", { name: /^Save as/ }).last().isEnabled() };
+}

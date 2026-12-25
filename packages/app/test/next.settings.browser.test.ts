@@ -4,7 +4,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import type { Page, Route } from "playwright";
 import { errors, frames, holdBuilder, letGo, open, person, use } from "./next.page.ts";
-import { alerts, at, focused, foot, heavier, kept, line, list, openLike, save, saved, settled, show, type, weight } from "./next.settings.ts";
+import { alerts, at, focused, foot, heavier, kept, line, list, openLike, save, saveBar, saved, settled, show, type, weight } from "./next.settings.ts";
 
 after(() => assert.deepEqual(errors.filter((e) => !/status of 500/.test(e)), []));
 const COFFEE = /^Coffee table/, BED = /^Platform bed, queen/, CASE = /^Low dresser/;
@@ -184,6 +184,48 @@ test("Save waits while a refused size stands in its box and says which; put righ
   await show(p); await type(p, "Depth", "1/0", ""); await p.keyboard.press("Control+s");
   await p.locator('[data-pane="panel"]').getByText(/Save waits: Depth/).waitFor();
   assert.ok(await go().isDisabled());
+});
+
+test("a size the piece cannot be built with is named where you save as well, also by Ctrl+S straight from its box", async (t) => {
+  const p = await start(t, "Too long", COFFEE);
+  await type(p, "Length", "100000"); await p.keyboard.press("Control+s"); await settled(p);
+  let { says, ready } = await saveBar(p);
+  assert.match(says, /Save waits: Length .*Put it right under Sizes/);
+  assert.equal(ready, false);
+  await show(p); await type(p, "Length", "50"); await settled(p);
+  ({ says, ready } = await saveBar(p));
+  assert.deepEqual([says, ready], ["", true]);
+});
+
+test("the old screen waits too for what the new one holds, on every tab that saves, names one box at a time, and it can be dropped there by the keys", async (t) => {
+  const p = await start(t, "Held in both", COFFEE);
+  await type(p, "Height", "19"); await settled(p);
+  await type(p, "Length", "1/0", "Tab"); await type(p, "Depth", "2/0", "Tab");
+  await use(p, "oldscreen");
+  const side = p.locator("aside"), go = side.getByRole("button", { name: /^Save as/ }), notice = side.locator("p.error", { hasText: "Save waits" }), drop = notice.getByRole("button");
+  for (const tab of ["Sketch", "Members", "Parameters"]) {
+    await p.getByRole("tab", { name: tab }).click();
+    await side.getByLabel("Your name").fill("Test"); await side.getByLabel("Why").last().fill("A lower table");
+    assert.match((await notice.textContent())!, /Save waits: Length holds "1\/0", not taken yet\. Put it right in the new screen under Sizes, or Drop it/, tab);
+    assert.ok(await go.isDisabled(), `${tab}: Save waits`);
+    const seen = (await notice.boundingBox())!, all = (await side.boundingBox())!;
+    assert.ok(seen.y >= all.y && seen.y + seen.height <= 768 && seen.x + seen.width <= all.x + all.width + 1, `${tab}: in sight`); // CAD: the window's height
+  }
+  // By the keys, one box at a time.
+  await p.getByRole("tab", { name: "Parameters" }).focus();
+  for (let i = 0; i < 9 && !/^Drop it/.test(await focused(p)); i++) await p.keyboard.press("Tab");
+  assert.equal(await focused(p), "Drop it: Length");
+  await p.keyboard.press("Enter"); await frames(p);
+  assert.match((await notice.textContent())!, /Depth holds "2\/0"/);
+  assert.ok(await go.isDisabled(), "Depth still holds it");
+  assert.equal(await focused(p), "Drop it: Depth");
+  await p.keyboard.press("Enter"); await frames(p);
+  assert.equal(await notice.count(), 0);
+  assert.equal(await p.evaluate(() => document.activeElement!.getAttribute("role")), "tab", "the keyboard stands on the open tab");
+  assert.ok(await go.isEnabled());
+  const { params } = JSON.parse(await save(p)) as { params: Record<string, unknown> };
+  assert.deepEqual([params.H, "L" in params, "D" in params, await kept(p)], [19, false, false, 0]);
+  assert.equal(await drop.count(), 0);
 });
 
 test("what is typed is not lost by another list, the old screen, Undo, a late answer or opening the page again", async (t) => {

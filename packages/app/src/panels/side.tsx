@@ -7,7 +7,8 @@ import { newSketch } from "@gerarden-cad/core/sketch-tools";
 import { withWhy } from "@gerarden-cad/core/solids";
 import { properties } from "../properties.ts";
 import { SizesTable, type BadSizes } from "../sizes.tsx";
-import { Params } from "../params.tsx";
+import { HeldText, Params } from "../params.tsx";
+import { oldSaveWaits } from "../settings.ts";
 import { Members, newFrame } from "../member.tsx";
 import { Sketch, type PickedOn } from "../sketch.tsx";
 import { editor } from "../boxes.tsx";
@@ -99,7 +100,7 @@ export function Side({ c }: { c: Ctx }) {
   const undoAll = () => { setBadSizes({}); c.undoAll(); };
   const badName = Object.keys(badSizes)[0];
   useHistoryHold(!!badName);
-  const refused = badName ? `Fix or clear ${badName} in Sizes before saving.` : c.refused;
+  const refused = badName ? `Fix or clear ${badName} in Sizes before saving.` : oldSaveWaits(c)?.words || c.refused;
   const pickFace = (then: ((f: PickedOn) => void) | null) => {
     faceThen.current = then;
     setFacing(!!then);
@@ -133,6 +134,7 @@ export function Side({ c }: { c: Ctx }) {
           {c.unconfirmedSave && <SaveUnconfirmed attempt={c.unconfirmedSave} />}
           {(error || buildError || workerErr) && <p class="error" role="alert">{error || workerErr || buildError}</p>}
           {templatesErr && <p class="error" role="alert">The list of templates could not be loaded, so settings are missing. <button onClick={loadTemplates}>Try again</button></p>}
+          <HeldText c={c} />
           {base && tab === "params" && <Params info={info} params={base.params ?? {}}
             draft={draft} setDraft={setDraft} refused={refused} onSave={saveVersion} saving={saving} saveFor={saveFor} first={firstSave} form={form} setForm={setForm}
             others={(drawnChanged ? 1 : 0) + (membersChanged ? 1 : 0) + (sketchesChanged ? 1 : 0) + (sizesChanged ? 1 : 0)} onUndo={undoAll} />}

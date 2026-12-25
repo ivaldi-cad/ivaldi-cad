@@ -7,7 +7,7 @@ import type { Design } from "@gerarden-cad/core/design";
 import type { Drawn } from "@gerarden-cad/core/drawn";
 import { sizeRows } from "@gerarden-cad/core/sizes";
 import { SAVING } from "../editing.ts";
-import { boxId, boxWords, comesTo, emptyBox, exactly, fallback, foldHelp, inUse, keepUnread, noChoice, refusedBox, renamedMeanwhile, renameUnread, SAY, settingNow, settingWords, shownSetting, shownSize, sizeRefusal, templateSizes, typedSetting, typedValue, unread, unreadOf, wasWords, withNewSize, withoutSize, withSetting, withSize, type AllUnread, type ParamInfo } from "../settings.ts";
+import { blamed, boxId, boxWords, changedLast, comesTo, emptyBox, exactly, fallback, foldHelp, holdText, inUse, noChoice, SAY, settingNow, settingWords, shownSetting, shownSize, sizeRefusal, templateSizes, tried, unblame, unread, unreadOf, wasWords, whoAre, withNewSize, withoutSize, withSetting, type ParamInfo } from "../settings.ts";
 import type { Ctx } from "../state.tsx";
 import type { Screen } from "./screen.ts";
 import { pressTool, tool } from "./tools.tsx";
@@ -19,8 +19,8 @@ const boxOf = (id: string) => find(`[data-box=${JSON.stringify(id)}]`);
 /** The line a box is on: a named size has its name, its value and its note on one. */
 const lineOf = (id: string) => id.replace(/^(name|note):/, "size:");
 
-// What this window was showing, for when it is opened again: the list, the line, and the box that was changed last.
-const was: { named: boolean; open: string; last?: string | undefined; blamed?: { text: string; id: string | undefined } | undefined; newest?: string | undefined; of?: unknown } = { named: false, open: "" };
+// What this window was showing, for when it is opened again: the list, the line, and the box that was refused last.
+const was: { named: boolean; open: string; text?: string; newest?: string | undefined; of?: unknown } = { named: false, open: "" };
 
 /** Lines open, close and say more only while no mouse button is down: a line that moved between the press and the release would lose the click. */
 function useAtRest<T>(now: T): { shown: T; press: () => void } {
@@ -74,25 +74,23 @@ function About({ text }: { text: string }) {
 export function Settings({ c, s }: { c: Ctx; s: Screen }) {
   const { base, info } = c, design = c.shownDesign as Design | undefined, params = info?.params ?? [], root = useRef<HTMLDivElement>(null);
   const [, again] = useState(0), show = () => again((n) => n + 1);
-  if (was.of !== base) Object.assign(was, { of: base, last: undefined, blamed: undefined, newest: undefined });
+  if (was.of !== base) Object.assign(was, { of: base, text: undefined, newest: undefined });
   const table = useMemo(() => (design?.params ? sizeRows(design) : { rows: [], error: undefined }), [design]);
   const now = { params: base?.params ?? {}, draft: c.draft };
-  const all = base ? unreadOf(base) : {};
+  const all = unreadOf(c), ids = whoAre(c).map((w) => w.id);
 
   // What the piece refused, by the box it belongs to. While it is being built again the last answer is not about what stands there now.
   const raw = table.error ?? (c.building ? "" : c.refused || c.buildError), trouble = raw && settingWords(raw, params);
-  if (raw && was.blamed?.text !== raw) { was.blamed = { text: raw, id: refusedBox(raw, was.last, params, design, c.draft) }; was.newest = was.blamed.id; }
-  if (!raw && !c.building) was.blamed = undefined;
+  const guilty = raw ? blamed(c, raw) : undefined;
+  if (raw && was.text !== raw) { was.text = raw; was.newest = guilty; }
+  if (!raw && !c.building) { delete was.text; unblame(base); }
   // A box that is being typed in says nothing yet; text that came back with the page has nobody at it.
-  const words = new Map(unread(c).filter(({ id }) => all[id]!.why || document.activeElement !== boxOf(id)).map(({ id }) => [id, all[id]!.why ?? "Not taken yet. Press Enter to take it, or Escape to drop it."]));
-  const blamed = trouble ? was.blamed?.id : undefined;
-  if (blamed && !words.has(blamed)) words.set(blamed, trouble);
+  const words = new Map(unread(c).filter(({ id }) => all[id]!.refused || document.activeElement !== boxOf(id)).map(({ id, text }) => [id, (all[id]!.refused && tried(c, now, id, text).why) || "Not taken yet. Press Enter to take it, or Escape to drop it."]));
+  if (guilty && !words.has(guilty)) words.set(guilty, trouble);
   const bare = !!info && !params.length, named = was.named || bare; // a design drawn from scratch has named sizes only
   const { shown: { open, newest, said, draft }, press } = useAtRest({ open: was.open, newest: was.newest, said: words, draft: c.draft }), rest = { params: now.params, draft };
 
-  const keep = (next: AllUnread) => { if (base) keepUnread(base, next); show(); };
-  const drop = (id: string) => { const next = { ...unreadOf(base) }; delete next[id]; keep(next); };
-  const refuse = (id: string, text: string, why: string) => { was.newest = id; keep({ ...unreadOf(base), [id]: { text, why } }); if (!root.current) s.say(why, true); };
+  const hold = (id: string, held?: Parameters<typeof holdText>[2]) => { holdText(c, id, held); show(); };
   /** A change of the named sizes reaches the settings and the drawn parts that use them, as one change. */
   const put = (next: Design) => {
     if (next === design || !base) return;
@@ -101,29 +99,15 @@ export function Settings({ c, s }: { c: Ctx; s: Screen }) {
     if (next.drawn !== design!.drawn) c.setDrawnDraft((next.drawn ?? []) as Drawn[]);
   };
   const take = (id: string, text: string) => {
-    const name = id.slice(id.indexOf(":") + 1), kind = id.slice(0, id.indexOf(":"));
-    try {
-      if (kind === "param") {
-        const p = params.find((x) => x.name === name)!, next = text === shownSetting(p, settingNow(p, now)) ? undefined : withSetting(p, typedSetting(p, text), now);
-        if (next) c.setDraft(next);
-      } else {
-        const r = table.rows.find((x) => x.name === name)!;
-        if (kind === "name") {
-          const to = text.trim();
-          put(renamedMeanwhile(design!, name, to));
-          was.open = boxId("size", to);
-          drop(id);
-          return keep(renameUnread(unreadOf(base), name, to));
-        }
-        if (kind === "note") { if (text !== (r.note ?? "")) put(withSize(design!, name, { note: text })); }
-        else if (text.trim() && text !== shownSize(r.value)) put(withSize(design!, name, { value: typedValue(text, r.value) }));
-      }
-    } catch (e) { return refuse(id, text, kind === "param" || kind === "size" ? settingWords((e as Error).message, params) : sizeRefusal(e)); }
-    was.last = kind === "note" ? was.last : id;
-    drop(id);
+    const { why, draft, design: next } = tried(c, now, id, text);
+    if (why) { was.newest = id; hold(id, { text, refused: true }); if (!root.current) s.say(why, true); return; }
+    if (draft) c.setDraft(draft);
+    if (next) put(next);
+    if (!id.startsWith("note:")) changedLast(base, id);
+    hold(id);
   };
   const undo = (way: "undo" | "redo") => pressTool(tool(way), c, s);
-  const hand: Hand = { text: (id, text) => keep({ ...unreadOf(base), [id]: { text } }), take, drop, undo };
+  const hand: Hand = { text: (id, text) => hold(id, { text }), take, drop: hold, undo };
 
   // ---- where the keyboard stands
   const go = (id: string) => { was.named = !id.startsWith("param:"); was.open = lineOf(id); show(); c.focusLater(() => boxOf(id)); };
@@ -174,7 +158,7 @@ export function Settings({ c, s }: { c: Ctx; s: Screen }) {
     return line(id, `${changed ? "changed " : ""}${wide ? "wide" : ""}`, <>
       <label for={`set-${id}`} title={p.name}>{p.label}{small && <small class={bad ? "bad" : ""} title={small}>{small}</small>}</label>
       {p.kind === "choice" && p.allowed ? <Choice p={p} now={now} {...common} />
-        : p.kind === "yes/no" ? <input id={`set-${id}`} data-box={id} aria-label={p.label} type="checkbox" disabled={c.saving} checked={v === true} onChange={(e) => { const next = withSetting(p, e.currentTarget.checked ? true : undefined, now); was.last = id; if (next) c.setDraft(next); }} onKeyDown={(e) => keys(e, id, false, { ...hand, take: () => e.currentTarget.click() })} />
+        : p.kind === "yes/no" ? <input id={`set-${id}`} data-box={id} aria-label={p.label} type="checkbox" disabled={c.saving} checked={v === true} onChange={(e) => { const next = withSetting(p, e.currentTarget.checked ? true : undefined, now); changedLast(base, id); if (next) c.setDraft(next); }} onKeyDown={(e) => keys(e, id, false, { ...hand, take: () => e.currentTarget.click() })} />
           : <Box label={p.label} value={shownSetting(p, v)} hint={emptyBox(p, now)} area={wide} {...common} />}</>,
     () => {
       const at = settingNow(p, rest), own = at === undefined && fallback(p, rest) !== undefined, lines = [p.name in draft && `It ${wasWords(p, now.params)}.`, own && `In use: ${inUse(p, rest)}.`].filter(Boolean).join(" ");
@@ -185,30 +169,28 @@ export function Settings({ c, s }: { c: Ctx; s: Screen }) {
     try {
       put(withoutSize(design, name));
       setRefusedLine(null);
-      keep(Object.fromEntries(Object.entries(unreadOf(base)).filter(([id]) => !["size", "name", "note"].some((k) => id === boxId(k as "size", name)))));
-      const next = table.rows[i + 1] ?? table.rows[i - 1];
-      was.open = next ? boxId("size", next.name) : "";
-      c.focusLater(() => (next ? boxOf(boxId("name", next.name)) : null) ?? find("[data-add]"));
-    } catch (e) { setRefusedLine({ id: boxId("size", name), text: settingWords(sizeRefusal(e), params) }); }
+      const next = ids[i + 1] ?? ids[i - 1];
+      was.open = next ? boxId("size", next) : "";
+      c.focusLater(() => (next ? boxOf(boxId("name", next)) : null) ?? find("[data-add]"));
+    } catch (e) { setRefusedLine({ id: boxId("size", ids[i]!), text: settingWords(sizeRefusal(e), params) }); }
   };
   const add = () => {
     try {
-      const next = withNewSize(design), { name } = next.sizes!.at(-1)!;
+      const next = withNewSize(design), key = whoAre({ base, shownDesign: next }).at(-1)!.id;
       put(next);
-      keep(Object.fromEntries(Object.entries(unreadOf(base)).filter(([id]) => !id.endsWith(`:${name}`) || id.startsWith("param:"))));
-      was.open = boxId("size", name);
-      c.focusLater(() => { const el = boxOf(boxId("name", name)) as HTMLInputElement | null; el?.select(); return el; });
+      was.open = boxId("size", key);
+      c.focusLater(() => { const el = boxOf(boxId("name", key)) as HTMLInputElement | null; el?.select(); return el; });
     } catch (e) { s.say(sizeRefusal(e), true); }
   };
   const size = (r: (typeof table.rows)[number], i: number) => {
-    const id = boxId("size", r.name), box = (kind: "name" | "size" | "note", label: string, value: string) => { const at = boxId(kind, r.name); return <Box id={at} label={label} value={value} typed={all[at]?.text} bad={words.has(at)} hand={hand} held={c.saving} />; };
+    const id = boxId("size", ids[i]!), box = (kind: "name" | "size" | "note", label: string, value: string) => { const at = boxId(kind, ids[i]!); return <Box id={at} label={label} value={value} typed={all[at]?.text} bad={words.has(at)} hand={hand} held={c.saving} />; };
     return <div key={i}>{line(id, "size", <>{box("name", `Name of ${r.name}`, r.name)}{box("size", `Value of ${r.name}`, shownSize(r.value))}<span class="comes" title={exactly(r.comes)}>{typeof r.value === "string" && r.comes !== undefined && `= ${comesTo(r.comes)}`}</span></>,
       () => <>{r.comes !== undefined && <p class="fine">Comes to {comesTo(r.comes)}: exactly {exactly(r.comes)}.</p>}
         <label class="note">Note {box("note", `Note on ${r.name}`, r.note ?? "")}</label>
         <p class="fine">{r.usedBy.length ? `Used by ${r.usedBy.length}: ${settingWords(r.usedBy.join(", "), params)}.` : "Nothing uses it yet."}</p>
         <button type="button" aria-label={`Delete ${r.name}`} disabled={c.saving} onClick={() => erase(r.name, i)}>Delete</button></>)}</div>;
   };
-  const its = templateSizes(design), boxes = [...words.keys()], bad = boxes.map((id) => boxWords(id, params));
+  const its = templateSizes(design), boxes = [...words.keys()], bad = boxes.map((id) => boxWords(id, c));
   // A drawn step that a size took the ground from: the piece is built without it, so it is said here too, not only on the timeline.
   const broken = (c.model?.steps ?? []).filter((x) => x.state === "broken" && x.why).map((x) => `${x.name} is broken: ${settingWords(x.why!, params)}`)[0];
   return (
@@ -223,7 +205,7 @@ export function Settings({ c, s }: { c: Ctx; s: Screen }) {
         <button type="button" data-add disabled={c.saving} onClick={add}>{SAY.add}</button>
         {its.length > 0 && <><h3>{SAY.template}</h3><dl class="facts">{its.map(([k, v]) => <><dt>{k}{params.some((p) => p.name === k && p.label !== k) && <small>{params.find((p) => p.name === k)!.label}</small>}</dt><dd>{v}</dd></>)}</dl></>}</>}
       {(boxes.length > 0 || trouble || broken) && <div class="notyet" role="status">
-        <span>{boxes.length ? <>To put right: {bad.slice(0, NAMED).join(", ")}{bad.length > NAMED && ` and ${bad.length - NAMED} more`}.</> : null}{trouble && !blamed && ` ${trouble}`}{c.refused && c.model && " The view shows the last piece that could be built."}{!trouble && broken && ` ${broken}`}</span>
+        <span>{boxes.length ? <>To put right: {bad.slice(0, NAMED).join(", ")}{bad.length > NAMED && ` and ${bad.length - NAMED} more`}.</> : null}{trouble && !guilty && ` ${trouble}`}{c.refused && c.model && " The view shows the last piece that could be built."}{!trouble && broken && ` ${broken}`}</span>
         {boxes.length > 0 && <button onClick={() => go(boxes[0]!)}>Go to it</button>}</div>}
     </div>
   );

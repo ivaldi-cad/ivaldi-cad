@@ -6,7 +6,8 @@ import { useHistoryHold } from "./next/history.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { invalidSize, SAVING } from "./boxes.tsx";
 import type { SaveAnswer, SaveFor } from "./save.ts";
-import { emptyBox, fallback, foldHelp, inUse, noChoice, SAY, settingNow, shownSetting as show, typedSetting, wasWords, withSetting, type Draft, type ParamInfo, type TemplateInfo } from "./settings.ts";
+import type { Ctx } from "./state.tsx";
+import { emptyBox, fallback, foldHelp, inUse, noChoice, oldSaveWaits, SAY, settingNow, shownSetting as show, typedSetting, wasWords, withSetting, type Draft, type ParamInfo, type TemplateInfo } from "./settings.ts";
 export type { SaveAnswer, SaveFor } from "./save.ts";
 export type { Draft, ParamInfo, TemplateInfo } from "./settings.ts";
 
@@ -72,6 +73,18 @@ export function SaveBar({ count, held, onUndo, onSave, saving, saveFor, first, f
         : <p class="refusal" role="alert">Save refused. {answer.refusal}</p>)}
     </>
   );
+}
+
+/** What was typed in the new screen and not taken holds Save here too. Its box shows the design's own size here, so this line is the way out. */
+export function HeldText({ c }: { c: Ctx }) {
+  const held = oldSaveWaits(c);
+  if (!held) return null;
+  const drop = () => {
+    held.drop();
+    c.setForm((f) => ({ ...f })); // every save bar asks again
+    if (!oldSaveWaits(c)) c.focusLater(() => document.querySelector<HTMLElement>('aside [role="tab"][aria-selected="true"]'));
+  };
+  return <p class="error" role="alert">{held.words} Put it right in the new screen under Sizes, or <button disabled={c.saving} aria-label={`Drop it: ${held.first}`} onClick={drop}>Drop it</button></p>;
 }
 
 export function Params({ info, params, draft, setDraft, refused, onSave, saving, others = 0, onUndo = () => setDraft({}), saveFor, first, form, setForm }: {

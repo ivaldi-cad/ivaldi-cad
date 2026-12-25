@@ -3,9 +3,9 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import type { Page } from "playwright";
-import { errors, frames, LOOKS, open, pane, person, tidy, use } from "./next.page.ts";
+import { errors, frames, LOOKS, open, openDesign, pane, person, tidy, use } from "./next.page.ts";
 import { contrast } from "./next.contrast.ts";
-import { addSize, alerts, at, focused, foot, heavier, line, list, openLike, save, saved, settled, show, type, weight } from "./next.settings.ts";
+import { addSize, alerts, at, focused, foot, heavier, line, list, openLike, save, saveBar, saved, settled, show, type, weight } from "./next.settings.ts";
 import { working } from "./working.ts";
 
 after(() => assert.deepEqual(errors, []));
@@ -126,6 +126,58 @@ test("a rename while something typed is still in another box: both are kept, and
   assert.equal(await at(p, "Value of span").inputValue(), "1/0");
 });
 
+for (const bad of ["1/0", "1.23456"]) test(`the refused ${bad} of a renamed size goes with the size through Undo and Redo, and Save waits all the time`, async (t) => {
+  const p = await start(t, `Held ${bad.replace("/", " over ")}`, { sizes: [{ name: "span", value: 40 }, { name: "gap", value: 2 }], params: { kind: "coffee", L: "span + 10" } });
+  const holds = async (name: string, when: string) => {
+    await show(p, true); await at(p, `Value of ${name}`).focus(); await frames(p);
+    assert.equal(await at(p, `Value of ${name}`).inputValue(), bad, when);
+    assert.ok((await line(p, `size:${name}`).getByRole("alert").textContent())!.length > 15, `${when}: said in words`);
+    assert.match(await foot(p), new RegExp(`To put right: ${name}\\.`), when);
+    const { says, ready } = await saveBar(p);
+    assert.match(says, new RegExp(`Save waits: ${name} holds "${bad}"`), when);
+    assert.equal(ready, false, when);
+  };
+  await type(p, "Value of gap", "3"); await settled(p); // a change to save, whatever becomes of the rename
+  await type(p, "Value of span", bad, "Tab"); await type(p, "Name of span", "reach"); await settled(p); await holds("reach", "renamed");
+  await use(p, "undo"); await settled(p); await holds("span", "after Undo");
+  await use(p, "redo"); await settled(p); await holds("reach", "after Redo");
+  // Another size takes the old name: the text is not its.
+  await show(p, true); await addSize(p, "span", "7"); await settled(p); await holds("reach", "with a new span");
+  assert.equal((await show(p, true), await at(p, "Value of span").inputValue()), "7");
+  await use(p, "undo"); await use(p, "undo"); await use(p, "undo"); await use(p, "undo"); await settled(p); await holds("span", "after more Undo");
+});
+
+test("opened again after a rename, the text is with the same size, by its new name", async (t) => {
+  const who = await person(); t.after(() => who.close());
+  let p = await open(who);
+  await openDesign(p, "Coffee"); await show(p, true);
+  await addSize(p, "span", "40"); await settled(p);
+  await type(p, "Value of span", "1/0", "Tab"); await type(p, "Name of span", "reach"); await settled(p);
+  await p.close({ runBeforeUnload: false });
+  p = await open(who);
+  await openDesign(p, "Coffee");
+  await p.getByRole("button", { name: "Bring them back" }).click(); await settled(p);
+  await show(p, true);
+  assert.equal(await at(p, "Value of reach").inputValue(), "1/0");
+  assert.match(await foot(p), /To put right: reach\./);
+});
+
+test("a refused formula follows the name in it, and so do its words, through Undo and Redo", async (t) => {
+  const p = await start(t, "Held formula", { sizes: [{ name: "span", value: 40 }, { name: "gap", value: 2 }], params: { kind: "coffee", L: "span + 10" } });
+  await type(p, "Value of gap", "span + 0.12345", "Tab");
+  const holds = async (name: string, not: string, when: string) => {
+    await at(p, "Value of gap").focus(); await frames(p);
+    assert.equal(await at(p, "Value of gap").inputValue(), `${name} + 0.12345`, when);
+    const said = await alerts(p);
+    assert.ok(said.includes(name) || !said.includes(not), `${when}: ${said}`);
+    assert.ok(said.length > 15 && !said.includes(not), `${when}: ${said}`);
+    assert.equal((await saveBar(p)).ready, false, when); await show(p, true);
+  };
+  await type(p, "Name of span", "reach"); await settled(p); await holds("reach", "span", "renamed");
+  await use(p, "undo"); await settled(p); await holds("span", "reach", "after Undo");
+  await use(p, "redo"); await settled(p); await holds("reach", "span", "after Redo");
+});
+
 test("E16: one size drives a plate's width, the place of its hole and the length of a leg, and one that is not used leaves them alone", async (t) => {
   const drawn = [plate("deck", "W", "W / 4"), { kind: "member", name: "rail", stock: "tube 1x1 16ga", from: [0, 0, 30], to: ["W - 2", 0, 30], finish: "raw" }];
   const p = await start(t, "One size", { sizes: [{ name: "W", value: 24 }, { name: "spare", value: 1 }], drawn });
@@ -209,4 +261,7 @@ for (const look of LOOKS) test(`1366 x 768, ${look}: many refusals, and nothing 
   await at(p, "Value of size_with_a_long_name_3").focus(); await frames(p);
   await tidy(p, `sizes ${look}`); await contrast(p, `sizes ${look}`);
   assert.equal(await pane(p, "tree").count(), 1);
+  // What a formula comes to is as strong as any word, on the open line and on the others.
+  const inks = await list(p).locator(".comes").evaluateAll((all) => all.map((e) => getComputedStyle(e).color === getComputedStyle(document.querySelector(".app.next")!).color));
+  assert.deepEqual(inks, inks.map(() => true)); assert.equal(inks.length, 12);
 });

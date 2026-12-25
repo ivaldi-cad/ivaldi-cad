@@ -98,90 +98,154 @@ export const exactly = (comes: number | undefined): string => (comes === undefin
 /** The template's own sizes, that a formula can use as well. */
 export const templateSizes = (design: Design): [string, string][] => Object.entries(design.params).flatMap(([k, v]) => (typeof v === "number" ? [[k, comesTo(v)] as [string, string]] : []));
 
-export const withSize = (design: Design, name: string, patch: Partial<NamedSize>): Design => ({ ...design, sizes: (design.sizes ?? []).map((s) => (s.name === name ? { ...s, ...patch } : s)) });
+/** Who a named size is, whatever it is called now: Undo and Redo bring back the very same sizes, so each keeps its own. */
+interface Who { id: string; names: string[] }
+const who = new WeakMap<object, Who>();
+const whoIs = (s: NamedSize): Who => { if (!who.has(s)) who.set(s, { id: crypto.randomUUID(), names: [s.name] }); return who.get(s)!; };
+/** The sizes of a changed design are the ones they were, place by place. */
+function same(from: Design, to: Design): Design {
+  to.sizes?.forEach((s, i) => { const w = whoIs(from.sizes![i]!); who.set(s, w); if (w.names.at(-1) !== s.name) w.names = [...w.names.filter((n) => n !== s.name), s.name]; });
+  return to;
+}
+export const withSize = (design: Design, name: string, patch: Partial<NamedSize>): Design => same(design, { ...design, sizes: (design.sizes ?? []).map((s) => (s.name === name ? { ...s, ...patch } : s)) });
 export function withNewSize(design: Design): Design {
   const sizes = design.sizes ?? [];
   let n = sizes.length + 1;
   while (sizes.some((s) => s.name.toLowerCase() === `size${n}`)) n++;
-  return { ...design, sizes: [...sizes, { name: `size${n}`, value: 0 }] };
+  const added = { name: `size${n}`, value: 0 };
+  whoIs(added); // a new one, also when an old one had this name
+  return { ...design, sizes: [...sizes, added] };
 }
-export const renamed = (design: Design, from: string, to: string): Design => (to.trim() === from ? design : renameSize(design, from, to.trim()));
+export const renamed = (design: Design, from: string, to: string): Design => (to.trim() === from ? design : same(design, renameSize(design, from, to.trim())));
 const wordOf = (name: string) => new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`, "gi");
 /** The same while another size is not right yet (the new screen): the core works no name out then, so the formulas wait aside and get the new name after. */
 export function renamedMeanwhile(design: Design, from: string, to: string): Design {
   if (!sizeRows(design).error) return renamed(design, from, to);
   const sizes = design.sizes ?? [], out = renamed({ ...design, sizes: sizes.map((s) => (typeof s.value === "string" ? { ...s, value: 1 } : s)) }, from, to);
-  return { ...out, sizes: out.sizes!.map((s, i) => { const { value } = sizes[i]!; return typeof value === "string" ? { ...s, value: value.replace(wordOf(from), () => to.trim()) } : s; }) };
+  return same(design, { ...out, sizes: out.sizes!.map((s, i) => { const { value } = sizes[i]!; return typeof value === "string" ? { ...s, value: value.replace(wordOf(from), () => to.trim()) } : s; }) });
 }
 export const withoutSize = deleteSize;
 /** What is said when a change of the named sizes is refused. */
 export const sizeRefusal = (e: unknown): string => (e instanceof Refusal ? e.message : `Not changed: ${(e as Error).message}`);
 
-// ---- What was typed and not taken (the new screen). A box is known by what it holds: "param:L", "size:leg", "name:leg", "note:leg".
-/** The text in a box as it was typed; and why it was refused, when it was. */
-export interface Unread { text: string; why?: string }
-export type AllUnread = Record<string, Unread>;
-export const boxId = (kind: "param" | "size" | "name" | "note", name: string) => `${kind}:${name}`;
-const nameIn = (id: string) => id.slice(id.indexOf(":") + 1);
+// ---- What was typed and not taken (the new screen). A box is known by what it holds: "param:L", or "size:", "name:" and "note:" with who the size is.
+/** The text in a box as it was typed, whether it was refused, and which sizes the names in it meant. */
+interface Held { text: string; refused?: boolean; uses?: Record<string, Who>; of?: Who }
+export interface Unread { text: string; refused?: boolean | undefined }
+export const boxId = (kind: "param" | "size" | "name" | "note", key: string) => `${kind}:${key}`;
+const keyIn = (id: string) => id.slice(id.indexOf(":") + 1);
 
 const AT = "ivaldi.typed.";
-const here = new Map<string, AllUnread>(), names = new WeakMap<object, string>();
+const here = new Map<string, Record<string, Held>>(), names = new WeakMap<object, string>();
 const keyOf = (base: object) => { if (!names.has(base)) names.set(base, AT + canonicalDesign(base)); return names.get(base)!; };
 /** What was typed on this design and not taken, also before the page was closed. Another design, or version, has its own. */
-export function unreadOf(base: object | undefined): AllUnread {
-  if (!base) return {};
+function heldOf(base: object): Record<string, Held> {
   const key = keyOf(base);
   if (!here.has(key)) {
+    const seen = new Map<string, Who>(), read = (w: Partial<Who> | undefined) => { if (typeof w?.id !== "string" || !Array.isArray(w.names)) return undefined; if (!seen.has(w.id)) seen.set(w.id, { id: w.id, names: w.names.map(String) }); return seen.get(w.id); };
     let was: unknown;
     try { was = JSON.parse(localStorage.getItem(key) ?? "{}"); } catch { /* nothing kept, or not ours to read */ }
-    here.set(key, Object.fromEntries(Object.entries((was ?? {}) as Record<string, Partial<Unread> | null>).flatMap(([id, u]) =>
-      (typeof u?.text === "string" ? [[id, { text: u.text, ...(typeof u.why === "string" ? { why: u.why } : {}) }]] : []))));
+    here.set(key, Object.fromEntries(Object.entries((was ?? {}) as Record<string, Partial<Held> | null>).flatMap(([id, u]) => {
+      const of = read(u?.of), uses = Object.entries(u?.uses ?? {}).flatMap(([n, w]) => { const it = read(w); return it ? [[n, it] as const] : []; });
+      return typeof u?.text === "string" && (of || id.startsWith("param:")) ? [[id, { text: u.text, refused: u.refused === true, uses: Object.fromEntries(uses), ...(of ? { of } : {}) }]] : [];
+    })));
   }
   return here.get(key)!;
 }
-/** shortcut: two pages open on one design keep the text of the last one that typed; upgrade when people work that way. */
-export function keepUnread(base: object, next: AllUnread): void {
-  const key = keyOf(base);
+
+export interface Open { base?: object | undefined; shownDesign?: unknown; info?: TemplateInfo | undefined }
+const sizesIn = (design: unknown) => (design as Design | undefined)?.sizes ?? [];
+/** Who each named size of the open design is. After the page is opened again a size is known by a name it had. */
+export function whoAre({ base, shownDesign }: Open): Who[] {
+  const sizes = sizesIn(shownDesign), known = base ? Object.values(heldOf(base)).flatMap((h) => [...(h.of ? [h.of] : []), ...Object.values(h.uses ?? {})]) : [];
+  for (const s of sizes) {
+    if (who.has(s)) continue;
+    const free = known.filter((w) => !sizes.some((x) => who.get(x) === w)), it = free.find((w) => w.names.at(-1) === s.name) ?? free.find((w) => w.names.includes(s.name));
+    if (it) who.set(s, it);
+  }
+  return sizes.map(whoIs);
+}
+/** The boxes of the open design that hold something not taken, with the names in them as they are now. One of a named size that is not there now, as after an undo, waits unseen. */
+export function unreadOf(open: Open): Record<string, Unread> {
+  if (!open.base) return {};
+  const sizes = sizesIn(open.shownDesign), are = whoAre(open), nameOf = (w: Who | undefined) => sizes[are.findIndex((x) => x.id === w?.id)]?.name;
+  return Object.fromEntries(Object.entries(heldOf(open.base)).filter(([, h]) => !h.of || nameOf(h.of)).map(([id, h]) =>
+    [id, { refused: h.refused, text: h.text.replace(WORDS, (n) => { const w = h.uses?.[n.toLowerCase()], to = nameOf(w); return to && to.toLowerCase() !== n.toLowerCase() ? to : n; }) }]));
+}
+const WORDS = /[A-Za-z0-9_]+/g;
+/** Keeps what a box holds, or lets it go. shortcut: two pages open on one design keep the text of the last one that typed; upgrade when people work that way. */
+export function holdText(open: Open, id: string, held: Unread | undefined): void {
+  if (!open.base) return;
+  const key = keyOf(open.base), next = { ...heldOf(open.base) }, sizes = sizesIn(open.shownDesign), are = whoAre(open), words = new Set(held?.text.toLowerCase().match(WORDS));
+  delete next[id];
+  const of = id.startsWith("param:") ? undefined : are.find((w) => w.id === keyIn(id)), formula = /^(param|size):/.test(id);
+  if (held) next[id] = { ...held, uses: Object.fromEntries(sizes.flatMap((s, i) => (formula && words.has(s.name.toLowerCase()) ? [[s.name.toLowerCase(), are[i]!]] : []))), ...(of ? { of } : {}) };
   here.set(key, next);
   try { if (Object.keys(next).length) localStorage.setItem(key, JSON.stringify(next)); else localStorage.removeItem(key); } catch { /* it holds until the page closes */ }
 }
-/** A renamed size takes its boxes with it, and what still stands typed in another box follows it as every formula does. */
-export function renameUnread(all: AllUnread, from: string, to: string): AllUnread {
-  const word = wordOf(from);
-  return Object.fromEntries(Object.entries(all).map(([id, u]) => [/^(size|name|note):/.test(id) && nameIn(id) === from ? id.replace(/:.*/, `:${to}`) : id,
-    /^(param|size):/.test(id) ? { ...u, text: u.text.replace(word, () => to) } : u]));
+
+/** What a box would change, or why it cannot. The words are made when they are shown, so they name every size as it is called now. */
+export function tried(open: Open, now: Now, id: string, text: string): { draft?: Draft | undefined; design?: Design; why?: string } {
+  const params = open.info?.params ?? [], design = open.shownDesign as Design, param = id.startsWith("param:");
+  try {
+    if (param) {
+      const p = params.find((x) => x.name === keyIn(id));
+      return p ? { draft: text === shownSetting(p, settingNow(p, now)) ? undefined : withSetting(p, typedSetting(p, text), now) } : {};
+    }
+    const r = sizesIn(design)[whoAre(open).findIndex((w) => w.id === keyIn(id))]!;
+    if (id.startsWith("name:")) return { design: renamedMeanwhile(design, r.name, text) };
+    if (id.startsWith("note:")) return text === (r.note ?? "") ? {} : { design: withSize(design, r.name, { note: text }) };
+    return text.trim() && text !== shownSize(r.value) ? { design: withSize(design, r.name, { value: typedValue(text, r.value) }) } : {};
+  } catch (e) { return { why: param || id.startsWith("size:") ? settingWords((e as Error).message, params) : sizeRefusal(e) }; }
 }
 
-interface Open { base?: object | undefined; shownDesign?: unknown; info?: TemplateInfo | undefined }
-const sizesIn = (design: unknown) => (design as Design | undefined)?.sizes ?? [];
 /** A box in the words of the screen. */
-export const boxWords = (id: string, params: readonly ParamInfo[]): string => {
-  const name = nameIn(id);
-  return id.startsWith("param:") ? params.find((p) => p.name === name)?.label ?? name : id.startsWith("name:") ? `the name of ${name}` : id.startsWith("note:") ? `the note on ${name}` : name;
+export const boxWords = (id: string, open: Open): string => {
+  const key = keyIn(id), name = sizesIn(open.shownDesign)[whoAre(open).findIndex((w) => w.id === key)]?.name ?? key;
+  return id.startsWith("param:") ? open.info?.params.find((p) => p.name === key)?.label ?? key : id.startsWith("name:") ? `the name of ${name}` : id.startsWith("note:") ? `the note on ${name}` : name;
 };
-/** The boxes of the open design that hold something not taken. One of a named size that is not there now, as after an undo, waits unseen. */
-export function unread({ base, shownDesign, info }: Open): { id: string; box: string; text: string }[] {
-  if (!base) return [];
-  return Object.entries(unreadOf(base)).filter(([id]) => id.startsWith("param:") || sizesIn(shownDesign).some((s) => s.name === nameIn(id)))
-    .map(([id, { text }]) => ({ id, box: boxWords(id, info?.params ?? []), text }));
-}
-/** Why Save waits, by the names of the boxes. */
-export const saveWaits = (open: Open): string => {
+/** The boxes that hold something not taken, by their names. */
+export const unread = (open: Open): { id: string; box: string; text: string }[] => Object.entries(unreadOf(open)).map(([id, { text }]) => ({ id, box: boxWords(id, open), text }));
+const heldWords = (all: ReturnType<typeof unread>) => `Save waits: ${all.map((u) => `${u.box} holds "${u.text}"`).join(", ")}, not taken yet.`;
+/** Why Save waits, by the names of the boxes: what they hold, or what the piece cannot be built with. */
+export const saveWaits = (open: Open & { refused?: string; draft: Draft }): string => {
   const all = unread(open);
-  return all.length ? `Save waits: ${all.map((u) => `${u.box} holds "${u.text}"`).join(", ")}, not taken yet. Put ${all.length === 1 ? "it" : "them"} right under Sizes.` : "";
+  if (all.length) return `${heldWords(all)} Put ${all.length === 1 ? "it" : "them"} right under Sizes.`;
+  if (!open.refused) return "";
+  const id = blamed(open, open.refused), words = settingWords(open.refused, open.info?.params ?? []);
+  return `Save waits: ${id ? `${boxWords(id, open)} cannot be built. ` : ""}${words}${id ? " Put it right under Sizes." : ""}`;
 };
+/** The same on the old screen, where such a box shows what the design has: the first one it names can be dropped there. */
+export const oldSaveWaits = (open: Open): { words: string; first: string; drop: () => void } | undefined => {
+  const all = unread(open), first = all[0];
+  return first && { words: heldWords(all.slice(0, 1)), first: first.box, drop: () => holdText(open, first.id, undefined) };
+};
+
+// The box that was changed last, and the refusal that was put to a box: it stays there while the same words stand.
+let blame: { of?: object | undefined; last?: string | undefined; text?: string; id?: string | undefined } = {};
+const blameOf = (base: object | undefined) => (blame.of === base ? blame : (blame = { of: base }));
+export const changedLast = (base: object | undefined, id: string): void => { blameOf(base).last = id; };
+/** The box a refusal of the whole piece belongs to. */
+export function blamed(open: Open & { draft: Draft }, raw: string): string | undefined {
+  const b = blameOf(open.base);
+  if (b.text !== raw) Object.assign(b, { text: raw, id: refusedBox(raw, b.last, open) });
+  return b.id;
+}
+/** The refusal is gone, so the same words later are a new one. */
+export const unblame = (base: object | undefined): void => { delete blameOf(base).text; };
 
 /** A refusal in the names on the boxes, the few that name a setting by its code without quotes too. */
 export const settingWords = (text: string, params: readonly ParamInfo[]): string =>
   plainNames(text.replace(/^(\w+)=/, (all, n: string) => (params.some((p) => p.name === n) ? `${params.find((p) => p.name === n)!.label}: ` : all)).replace(/\bsetting (\w+)/g, (all, n: string) => (params.some((p) => p.name === n) ? `setting "${n}"` : all)), params);
 /** The box a refusal of the whole piece belongs to: the size it names, else the one changed last, else the only setting it names or that was changed. */
-export function refusedBox(text: string, last: string | undefined, params: readonly ParamInfo[], design: unknown, draft: Draft): string | undefined {
-  const sizes = sizesIn(design).map((s) => s.name), loop = [...text.matchAll(/\b(\w+) uses (?=\w)/g)].map((m) => m[1]!).filter((n) => sizes.includes(n)).map((n) => boxId("size", n));
+function refusedBox(text: string, last: string | undefined, open: Open & { draft: Draft }): string | undefined {
+  const params = open.info?.params ?? [], sizes = sizesIn(open.shownDesign), are = whoAre(open), sizeBox = (n: string) => { const i = sizes.findIndex((s) => s.name === n); return i < 0 ? undefined : boxId("size", are[i]!.id); };
+  const loop = [...text.matchAll(/\b(\w+) uses (?=\w)/g)].map((m) => sizeBox(m[1]!)).filter((id) => id !== undefined);
   if (loop.length) return last && loop.includes(last) ? last : loop[0];
   const own = /^(size|setting) "?([^":]+)"?:/.exec(text);
-  if (own) return own[1] === "size" ? boxId("size", own[2]!) : boxId("param", params.find((p) => p.label === own[2] || p.name === own[2])?.name ?? own[2]!);
+  if (own) return own[1] === "size" ? sizeBox(own[2]!) : boxId("param", params.find((p) => p.label === own[2] || p.name === own[2])?.name ?? own[2]!);
   if (last) return last;
-  const named = params.filter((p) => text.includes(`"${p.label}"`) || text.startsWith(`${p.label} `)), changed = Object.keys(draft);
+  const named = params.filter((p) => text.includes(`"${p.label}"`) || text.startsWith(`${p.label} `)), changed = Object.keys(open.draft);
   const one = named.find((p) => changed.includes(p.name))?.name ?? named[0]?.name ?? (changed.length === 1 ? changed[0] : undefined);
   return one && boxId("param", one);
 }
