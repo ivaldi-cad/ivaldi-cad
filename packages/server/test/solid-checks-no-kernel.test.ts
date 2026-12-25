@@ -32,6 +32,16 @@ test("no solid modeller: check and record say INCOMPLETE with the block named, a
   assert.equal((await run(["check", write("Plate", [plate])])).exit, 0);
 });
 
+test("no solid modeller: a solid step is not turned on, because nobody knows whether it builds, and a plate is", async () => {
+  const { sketch } = T.rectangle(T.newSketch("S", "top", [0, 0, 0]), [0, 0], [4, 3]);
+  Object.assign(sketch.locks ??= {}, { k5: { fixed: "p1" }, k6: { size: "l1", value: 4 }, k7: { size: "l2", value: 3 } });
+  const f = write("Off", [{ kind: "plate", name: "Plate", stock: "sheet 11ga", plane: "top", at: [-4, 0, 0.1196], w: 4, h: 4, off: true }, sketch, { kind: "extrude", name: "Block", sketch: "S", distance: 2, way: "toward", off: true }]);
+  const no = await run(["step", f, "on", "Block", "--by", "Test", "--why", "no kernel"]);
+  assert.equal(no.exit, 2, no.text);
+  assert.match(no.text, /The solid modeller did not look at this change, so it is not known whether it builds\. .*no modeller on this computer.* Nothing was written\.$/);
+  assert.equal((await run(["step", f, "on", "Plate", "--by", "Test", "--why", "no kernel"])).json.ok, true);
+});
+
 test("no solid modeller: nothing goes out of a design with a solid, in the modeller's own words, and one with no solid does not ask it", async () => {
   // The shop tool is a program of its own, so it is given the same missing modeller.
   const missing = path.join(data, "missing.mjs");

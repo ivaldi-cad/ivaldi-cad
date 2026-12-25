@@ -4,8 +4,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildDesign } from "@gerarden-cad/core";
-import { sawList, sawListPDF, type Piece } from "@gerarden-cad/shop";
+import { buildDesign, SCHEMA, type Design } from "@gerarden-cad/core";
+import { sawList, sawListPDF, sawSolidWords, type Piece, type ShopSolid } from "@gerarden-cad/shop";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const SHOP = path.join(ROOT, "goldens/shop/Codey Gerarden - Beds (2 Queen + 1 King) v1 r2 - Saw Cut List.pdf");
@@ -74,4 +74,31 @@ test("a member with more rows than a page holds is split row by row, its heading
   // A long row wraps: read the words with every run of white space as one space.
   const all = text.join(" ").replace(/\s+/g, " ");
   for (const r of big.rows) assert.ok(all.includes(`[${r.tags}]`), `row ${r.lengthText} [${r.tags}] drawn`);
+});
+
+test("what is not on the saw list and runs over the page goes on at the top of the next one, and says which piece it is in", async () => {
+  // Two pieces with a solid of the same name, as Extrude 1 often is, then enough of them to run over two pages.
+  const L = { kind: "sketch", name: "S", plane: "top", at: [0, 0, 0], points: { p1: [0, 0], p2: [6, 0], p3: [6, 1], p4: [1, 1], p5: [1, 4], p6: [0, 4] }, items: { l1: { line: ["p1", "p2"] }, l2: { line: ["p2", "p3"] }, l3: { line: ["p3", "p4"] }, l4: { line: ["p4", "p5"] }, l5: { line: ["p5", "p6"] }, l6: { line: ["p6", "p1"] } } };
+  const piece = (item: string): Piece => {
+    const design = { schema: SCHEMA, customer: "Shop Stock", job: "Saw", item, version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: [L, { kind: "extrude", name: "Block", sketch: "S", distance: 2, way: "toward" }] } as unknown as Design;
+    return { design, parts: [], solids: [{ line: { name: "Block", material: "steel", box: [0, 6, 0, 4, 0, 2] } as unknown as ShopSolid["line"], shapes: [], notFlat: "it is not flat" }] };
+  };
+  const why = "the design does not say what it is cut from: it is not a square cornered block with cuts in it, nor turned all the way round one line";
+  const said = (pieces: Piece[]) => sawSolidWords(sawList(pieces));
+  assert.deepEqual(said([piece("Foot"), piece("Arm")]), [`Not on this list: Block [Foot], as ${why}.`, `Not on this list: Block [Arm], as ${why}.`]);
+  assert.deepEqual(said([piece("Foot")]), [`Not on this list: Block, as ${why}.`], "one piece needs no name");
+
+  const list = sawList(Array.from({ length: 60 }, (_, i) => piece(`Piece ${i}`))), p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gcad-saw-")), "over.pdf");
+  fs.writeFileSync(p, await sawListPDF(list, { title: "Over", subtitle: "", date: "12/25/2026", saw: "" }));
+  const pages = runs(p), TOP = 1.55 * 72, FOOTER_RULE = 0.58 * 72, FOOTER_TEXT = 0.4 * 72;
+  assert.equal(pages.length, 3);
+  let lines = 0;
+  for (const [i, pg] of pages.entries()) {
+    const body = pg.runs.filter(([y, t]) => /Not on this list/.test(t) || (y > FOOTER_RULE && y < pg.height - TOP));
+    lines += pg.runs.filter(([, t]) => /Not on this list/.test(t)).length;
+    assert.deepEqual(pg.runs.filter(([y]) => y < FOOTER_RULE && Math.abs(y - FOOTER_TEXT) > 0.5), [], `page ${i + 1}: text below the footer rule`);
+    assert.ok(body.every(([y]) => y > FOOTER_RULE), `page ${i + 1}: a line is on the footer`);
+    assert.ok(Math.max(...body.map(([y]) => y)) > pg.height - TOP - 12, `page ${i + 1} starts at the top`);
+  }
+  assert.equal(lines, 60);
 });

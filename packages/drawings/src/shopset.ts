@@ -3,7 +3,7 @@
 // cut list (a console: 2 the front, 3 the side and the back, as Client D's r7). ASME B landscape with the title block on every sheet. SCALE is
 // filled on the view sheets and WEIGHT on all (DECISIONS 2026-12-08, Q4). Every
 // sheet carries the small Ivaldi CAD by Ergane Group mark (mark.ts); the approval set does not.
-import { activeSolids, buildDesign, cutList, isFromSketch, nothingToMake, platesOf, Refusal, safeName, solidsNotInText, stockWeight, type Design, type Part } from "@gerarden-cad/core";
+import { activeBought, activeSolids, buildDesign, cutList, fractionWithDecimal, isFromSketch, nothingToMake, platesOf, Refusal, safeName, solidsNotInText, stockWeight, type Design, type Part } from "@gerarden-cad/core";
 import { initKernel, solids, type Built } from "@gerarden-cad/brep";
 import { exportName, PaperDocument, solidWeight, type ShopSolid } from "@gerarden-cad/shop";
 import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
@@ -17,7 +17,8 @@ import { tableEndSheet, tableFrontSheet, tableNotes } from "./tables.ts";
 import { legTableEndSheet, legTableFrontSheet, legTableNotes } from "./legtables.ts";
 import { plateGroups, plateNotes, plateSheet } from "./plates.ts";
 import { renderCover } from "./render.ts";
-import { drawSolidList, LISTED, solidGroups, solidNotes, solidSheet } from "./solids.ts";
+import { drawSolidList, LISTED, solidGroups, solidNotes, solidSheet, wholeSheet } from "./solids.ts";
+import { builtSolids, isSolidRole, outside } from "./whole.ts";
 import { drawMark } from "./mark.ts";
 
 export interface SetOptions {
@@ -29,9 +30,9 @@ export interface SetOptions {
   project?: string;
   /** The cover picture, if already made (tests pass one to skip the renderer). */
   cover?: Uint8Array;
-  /** The solids the set does not show, if the caller has worked them out; else those of the drawn list. */
+  /** The names of the solids the set has to show, if the caller has worked them out; else those of the drawn list. One with no shape in modelled is named as left out. */
   solids?: string[];
-  /** The solids the shop set does show, each with its shape: a list of them and a sheet for each (step 2.8d). */
+  /** The solids and bought parts, each with its shape: in the picture and the views (step 2.8f), and on the shop set a sheet for each we make (step 2.8d). */
   modelled?: readonly ShopSolid[];
 }
 
@@ -110,17 +111,37 @@ export const SET_TEMPLATES = Object.keys(LAYOUTS);
 /**
  * A design drawn from scratch (END-RESULT B7) gets a short shop set, built as the template sets are: the cover, the cut
  * list, then its plate sheets, PER PIECE, and a customer approval set as well (QA NEW-05, Dave 12 Dec 2026: "Yes to all
- * 4"; approval.ts). No view sheets of drawn members yet.
+ * 4"; approval.ts). One with a modelled solid beside something else gets a sheet of the whole piece too (step 2.8f); no view
+ * sheet of drawn members alone yet.
  */
 export const SCRATCH_TEMPLATE = "blank@1";
+/** The solids of a design that a set was given no shape of: never left out in silence. */
+export const solidsLeft = (design: Design, o: Pick<SetOptions, "solids" | "modelled">): string[] => {
+  const shown = new Set((o.modelled ?? []).map((s) => s.line.name));
+  return (o.solids ?? [...activeSolids(design.drawn), ...activeBought(design.drawn).map((b) => b.name)]).filter((n) => !shown.has(n));
+};
+/** Stops either set of a design drawn from scratch that has nothing to draw, or a solid of its own that is missing, by name. */
+export function needSomething(design: Design, parts: readonly Part[], o: Pick<SetOptions, "solids" | "modelled">, what: string): void {
+  if (design.template !== SCRATCH_TEMPLATE || parts.length) return;
+  const left = solidsLeft(design, o), made = new Set(activeSolids(design.drawn));
+  if (o.modelled?.length && !left.some((n) => made.has(n))) return;
+  if (left.length && !left.some((n) => made.has(n))) throw new Refusal(`${design.item} has only bought parts (${left.join(", ")}), and no shape of them to draw, so its ${what} cannot be made.`);
+  throw nothingToMake(design.item, left, what);
+}
 /** Whether a design gets a shop drawing set: a template set, or the short set of a design drawn from scratch. */
 export const hasShopSet = (template: string) => setLayout(template) !== undefined || template === SCRATCH_TEMPLATE;
 
 /**
  * The view sheets of a design, sheet 2 on, the notes on each and the word after PER on the
- * cut list. what names the set in the refusal ("Shop drawing sets").
+ * cut list. what names the set in the refusal ("Shop drawing sets"). built has the solids after the parts (whole.ts).
  */
 export function viewSheets(design: Design, parts: Part[], notes: string[], built: Built[], what: string): { sheets: ViewSheet[]; notes: string[][]; per: string } {
+  if (design.template === SCRATCH_TEMPLATE) {
+    // One solid alone is the whole piece already on its own sheet.
+    if (built.length < 2 || !built.some((b) => isSolidRole(b.part.role))) return { sheets: [], notes: [[], []], per: "PIECE" };
+    const [w, d, h] = outside(built).map(fractionWithDecimal);
+    return { sheets: [wholeSheet(built)], notes: [[`${design.item}: ${w} W x ${d} D x ${h} H overall. BUILD QTY ${design.qty}.`]], per: "PIECE" };
+  }
   const layout = setLayout(design.template);
   if (!layout) throw new Error(`${what} are only laid out for beds, consoles, bars and tables so far; ${design.item} uses ${design.template}.`);
   return { ...layout.views(design, parts, notes, built), per: layout.per };
@@ -134,14 +155,13 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   if (fromSketch) throw new Refusal(`"${fromSketch.name}" is made from "${fromSketch.sketch}", and the shop drawing set cannot draw a plate made from a sketch yet; draw it with the plate form for now. The cut list and laser files take it as it is.`);
   await initKernel();
   const b = buildDesign(design);
-  const groups = solidGroups(o.modelled ?? []), shown = new Set(groups.flat().map((s) => s.line.name));
-  const left = (o.solids ?? activeSolids(b.design.drawn)).filter((n) => !shown.has(n));
-  if (scratch && b.parts.length === 0 && (!groups.length || left.length)) throw nothingToMake(design.item, left, "drawing set");
+  const groups = solidGroups(o.modelled ?? []), left = solidsLeft(b.design, o);
+  needSomething(b.design, b.parts, o, "drawing set");
   // Every part's exact solid is made, as for a template set, so a part that cannot be made stops the set here.
-  const built = solids(b.parts);
-  const { sheets, notes, per } = scratch ? { sheets: [], notes: [[], []], per: "PIECE" } : viewSheets(design, b.parts, b.notes, built, "Shop drawing sets");
-  // The cover pictures the plates and members, so a design with none has no cover, and a cut list only when it buys something.
-  const cl = cutList(b.parts), some = b.parts.length > 0, png = o.cover ?? (some ? await renderCover(design) : undefined);
+  const built = [...solids(b.parts), ...builtSolids(o.modelled)];
+  const { sheets, notes, per } = viewSheets(design, b.parts, b.notes, built, "Shop drawing sets");
+  // A design of solids alone has a cut list only when it buys something: its solids are on their own list.
+  const cl = cutList(b.parts), some = b.parts.length > 0, png = o.cover ?? await renderCover(design, undefined, o.modelled);
   // Drawn plates (END-RESULT B5) get sheets of their own after the cut list, so where a note says it is stays true.
   const plates = plateGroups(platesOf(design.drawn));
   const doc = new PaperDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, date: o.date, info: { Title: `${exportName(design)} - Shop Drawing`, Author: o.drawn, Creator: "Ivaldi CAD" } });
@@ -151,10 +171,10 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
     for (const n of all) on.push(notePages(doc, n, sheet + on.flat().length, VIEW_AREA.y1 - VIEW_AREA.y0));
     return on;
   };
-  const viewNotesOn = notesFrom(2, sheets.length ? [...spillNotes(doc, notes[0]!, notes[1]!), ...notes.slice(2)] : []);
+  const viewNotesOn = notesFrom(2, sheets.length ? notes.length > 1 ? [...spillNotes(doc, notes[0]!, notes[1]!), ...notes.slice(2)] : notes : []);
   // The cut list follows the cover and the view sheets: sheet 4 of most template sets, 7 of the platform bed's, 2 of a design
   // from scratch, and as many more as the view sheets' notes take sheets of their own.
-  const cutAt = (png ? 2 : 1) + viewNotesOn.flat().length, cut = { build: design.qty, per }, cuts = some || cl.hardware.length ? cutSheetPages(b.parts, cut) : [];
+  const cutAt = 2 + viewNotesOn.flat().length, cut = { build: design.qty, per }, cuts = some || cl.hardware.length ? cutSheetPages(b.parts, cut) : [];
   for (const l of viewNotesOn.flat(2)) if (l.text === "Cut list on sheet 4.") l.text = `Cut list on sheet ${cutAt}.`;
   const plateNotesOn = notesFrom(cutAt + cuts.length, plates.map((g) => plateNotes(g, design.qty, per)));
   const lists = Math.ceil(groups.length / LISTED), solidsAt = cutAt + cuts.length + plateNotesOn.flat().length + lists;
@@ -171,11 +191,9 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   doc.on("data", (x: Buffer) => parts.push(x));
   const done = new Promise<void>((ok) => doc.on("end", ok));
   let at = 0;
-  if (png) {
-    doc.addPage();
-    drawCover(doc, png, field(++at, ""), coverImage(design.template));
-    drawMark(doc);
-  }
+  doc.addPage();
+  drawCover(doc, png, field(++at, ""), coverImage(design.template));
+  drawMark(doc);
   const next = (scale: string) => { doc.addPage(); drawSheet(doc, field(++at, scale)); drawMark(doc); };
   const drawViews = (s: ViewSheet, pages: NoteLine[][]) => pages.forEach((lines, k) => {
     next(k ? "" : s.scale);

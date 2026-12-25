@@ -17,6 +17,17 @@ export interface CommandWords {
 
 const WHO = 'It records the new version in the job record with --by (who) and --why (the reason, in a few words); both are required.';
 
+// What every command that makes a solid says too.
+const SOLID = [
+  "Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). Only the distance of an extrude takes a named size yet.", // CAD: how a size is typed
+  "The solid modeller tries the change before it is saved. What it cannot build, or a change that stops another step from building, is refused: the answer names the step and why, and nothing is written.",
+  "The answer gives each solid's volume, weight and size, before and after, with the count of parts and the checks.",
+  "change takes only what you give it, and name= renames it. remove is refused while another step is made from it. ivaldi step turns it off, moves it or lists the steps.",
+  WHO,
+];
+const SOLID_MATERIAL = "material= is what a new part is made of, from the list on screen: steel (unless given), aluminum, pine, black walnut, red oak, white oak, sugar maple, stainless steel or brass. Brass has no known weight yet, and the answer says so."; // CAD: the names of core SOLID_MATERIALS
+const BOX_FIRST = "It works on a plain box that nothing has rounded, beveled, cut or drilled yet. For more than one of these on one part, make the box twice, round one and bevel the other, keep what the two share with ivaldi combine op=intersect, and drill it last.";
+
 export const commandEntries = {
   help: {
     tool: toolWords.help,
@@ -122,6 +133,27 @@ export const commandEntries = {
       'ivaldi member "Stand v2.json" frame "Side" stock="tube 1x1 16ga" at=0,0,0 w=18 h=30 --by Dave --why "A side frame"', // CAD: an example line
     ],
   },
+  flange: {
+    tool: toolWords.flange,
+    usage: 'ivaldi flange <design.json> add|change|remove <name> [plate="..."] [edge=bottom|right|top|left] [height=size] [angle=degrees] [way=up|down] [from=size] [to=size] --by "Name" --why "..." [--version v3] [--out file.json]',
+    details: [
+      "add needs plate= (a plain rectangular steel plate drawn earlier, with square corners and no holes, slots or notches), edge= and height=. An edge holds one flange.",
+      "edge= is as you look at the plate on its plane, with its lower left corner at at=. up bends toward you as you look at that plane (up on top, to the front on front, to the right on side) and down away from you.",
+      "height= is the outside size of the leg, from the plate's face on the outside of the bend to the leg's end. The plate's own w= and h= are its outside size with the edges bent square.",
+      "angle= is degrees from flat: 90 is square (unless given), less is short of it, more leans back over the plate, from 1 to 135.", // CAD: degrees
+      "from= and to= stop the flange short of the start and the end of its edge, going round the plate the way a clock does not: left to right along the bottom, up the right, right to left along the top, down the left. Left out or 0, it runs to the corner.",
+      "height=, angle=, from= and to= take inches (degrees for the angle) or a formula with the design's named sizes, which is kept as typed so the flange follows the size.",
+      "The inside radius and the K factor come from the bend table, by the plate's steel and thickness, and cannot be typed. Reliefs are cut one thickness wide, and a round one where two flanges meet at a corner.",
+      "The answer gives the flat the plate is cut from, before and after: its size, its weight, and each fold line with its way and angle from the flat's lower left corner. The cut list and the laser file have the same numbers.",
+      "change takes only what you give it, and name= renames it. remove makes the edge flat again. ivaldi step turns a flange off, moves it or lists the steps.",
+      "A flange that cannot be bent or cut is refused in plain words with the change that would build, when there is one, and nothing is written.",
+      WHO,
+    ],
+    examples: [
+      'ivaldi flange "Tray v2.json" add "Front lip" plate="Base" edge=bottom height=2 --by Dave --why "A lip at the front"', // CAD: an example line
+      'ivaldi flange "Tray v3.json" change "Front lip" angle=75 --by Dave --why "Lean it out"', // CAD: an example line
+    ],
+  },
   step: {
     tool: { name: "Drawn steps", line: "List the drawn steps, move one earlier or later, turn one off or on, or take one out." },
     usage: 'ivaldi step <design.json> list   or   ivaldi step <design.json> earlier|later|off|on|remove <name> --by "Name" --why "..." [--version v3] [--out file.json]',
@@ -129,6 +161,7 @@ export const commandEntries = {
       "Drawn steps are plates, members and frames' tubes, sketches, solids, holes, flanges and the rest, in the order they are built. list shows each with whether it builds; --json gives what each one holds.",
       "A step does not move above one it is made from, or below one made from it.",
       "remove is refused while another step is made from it.",
+      "earlier, later, on and remove are refused when a step that built before would no longer build: the answer names it and why, and nothing is written. on is refused too when the step itself does not build; one that waits on a step still off may be turned on.",
       WHO,
     ],
     examples: ['ivaldi step "Stand v3.json" list', 'ivaldi step "Stand v3.json" off "Rail" --by Dave --why "Try it without the rail"'],
@@ -151,6 +184,93 @@ export const commandEntries = {
       'ivaldi size "Stand v3.json" add deck value=24 --by Dave --why "The top and the rails share it"', // CAD: an example line
       'ivaldi size "Stand v4.json" change deck value=30 --by Dave --why "A wider stand"', // CAD: an example line
     ],
+  },
+  sketch: {
+    tool: { name: "Sketch shapes", line: "Draws rectangles, circles, slots and polygons on a plane, for a solid to be made from.", more: "Each size typed is kept, so nothing in the sketch is loose." },
+    usage: 'ivaldi sketch <design.json> add|change|remove <name> [plane=top|front|side] [at=x,y,z] [--rect x,y,wide,high]... [--circle x,y,size]... [--slot x,y,long,wide]... [--polygon x,y,sides,size]... --by "Name" --why "..." [--version v3] [--out file.json]',
+    details: [
+      "add needs plane= and one shape or more. at= is the sketch's zero point as X,Y,Z (0,0,0 unless given): plane=top at=0,0,30 is a sketch 30 inches up.", // CAD: an example of a place
+      "In the sketch x is across and y is up: X and Y on top, X and Z on front, Y and Z on side. Every shape is placed from the zero point.",
+      "--rect is its lower left corner, how wide and how high. --circle is its middle and size across. --slot is its middle, its whole length and its width, with round ends (a width more than the length stands it up). --polygon is its middle, 3 to 12 sides, and the size across the circle its corners stand on, with one side level at the bottom.",
+      "A shape inside another one is a hole in it. The circles of a sketch are also what ivaldi hole drills.",
+      "Sizes are inches (12, 12-1/2 or 12.5, at most four decimals). A named size does not work inside a sketch yet.", // CAD: how a size is typed
+      "change takes only what you give it, and name= renames it. Shapes given with change are all the sketch's shapes afterwards. Everything made from the sketch follows; one that would no longer build is refused.",
+      "remove is refused while a step is made from the sketch.",
+      WHO,
+    ],
+    examples: [
+      'ivaldi sketch "Foot v1.json" add "Outline" plane=top --rect 0,0,6,4 --circle 3,2,1/2 --by Dave --why "The foot"', // CAD: an example line
+      'ivaldi sketch "Foot v2.json" change "Outline" --rect 0,0,8,4 --circle 4,2,1/2 --by Dave --why "A longer foot"', // CAD: an example line
+    ],
+  },
+  extrude: {
+    tool: toolWords.extrude,
+    usage: 'ivaldi extrude <design.json> add|change|remove <name> [sketch="..."] [distance=size] [way=away|toward|both] [op=new|join|cut|intersect] [into="..."] [material=...] --by "Name" --why "..." [--version v3] [--out file.json]',
+    details: [
+      "add needs sketch= and distance=. op=new (unless given) makes a new part; join adds to the part into= names, cut takes out of it.",
+      "op=intersect, with add only, keeps what the new shape and the part into= names share. It makes two steps: the new shape, and the Combine that crosses them.",
+      "way= is seen from the side the plane is named for: toward you (up on top, to the front on front, to the right on side), away from you, or half each way (both). Left out, a new part, a join or an intersect goes out of what the sketch is drawn on and a cut goes into it, as on screen: toward you and away from you for a sketch made with ivaldi sketch, the other way round for one opened from a DXF, which does not say which side is out.",
+      "change keeps the way it goes, unless it turns a part or a join into a cut or a cut into one of those: then the way is as for a new one, and the answer says so.",
+      "distance= is inches or a formula with the design's named sizes, which is kept as typed so the part follows the size.",
+      SOLID_MATERIAL,
+      ...SOLID,
+    ],
+    examples: [
+      'ivaldi extrude "Foot v2.json" add "Block" sketch="Outline" distance=1 material=aluminum --by Dave --why "The foot"', // CAD: an example line
+      'ivaldi extrude "Foot v4.json" add "Pocket" sketch="Pocket outline" distance=1/4 op=cut into="Block" --by Dave --why "Room for the pad"', // CAD: an example line
+    ],
+  },
+  revolve: {
+    tool: toolWords.revolve,
+    usage: 'ivaldi revolve <design.json> add|change|remove <name> [sketch="..."] [axis=x|y] [angle=degrees] [op=new|join|cut|intersect] [into="..."] [material=...] --by "Name" --why "..." [--version v3] [--out file.json]',
+    details: [
+      "add needs sketch= and axis=: x is the line across through the sketch's zero point, y the line up through it. The outline may touch the line and may not cross it.",
+      "angle= is how far it turns in degrees, more than 0 and at most 360 (all the way round unless given).", // CAD: degrees
+      "op= and into= are as for ivaldi extrude: a new part, or joined to, cut from or crossed with one that is there.",
+      SOLID_MATERIAL,
+      ...SOLID,
+    ],
+    examples: ['ivaldi revolve "Knob v2.json" add "Knob" sketch="Half outline" axis=y --by Dave --why "The knob"'],
+  },
+  hole: {
+    tool: toolWords.hole,
+    usage: 'ivaldi hole <design.json> add|change|remove <name> [sketch="..."] [into="..."] [depth=through|size] --by "Name" --why "..." [--version v3] [--out file.json]',
+    details: [
+      "add needs sketch=, whose circles give the middle and size of each hole, and into=, the part to drill.",
+      "depth= is through (unless given) or inches from the sketch's plane, going away from you as the plane is seen: down on top, to the back on front, to the left on side. So put the sketch on the face to drill, such as at=0,0,1 for a block 1 inch high.", // CAD: an example of a place
+      "A counterbore or a countersink is not a setting yet. A wider hole of its own depth, from a second circle at the same middle, makes a counterbore.",
+      "A row or a mirror of holes made on screen is kept when the hole is changed; neither can be typed yet.",
+      ...SOLID,
+    ],
+    examples: ['ivaldi hole "Foot v4.json" add "Bolt hole" sketch="Bolt" into="Block" --by Dave --why "The bolt"'],
+  },
+  fillet: {
+    tool: toolWords.fillet,
+    usage: 'ivaldi fillet <design.json> add|change|remove <name> [into="..."] [edges=X|Y|Z] [r=size] --by "Name" --why "..." [--version v3] [--out file.json]',
+    details: ["add needs into= (the part), edges= (the four edges that run along X, Y or Z) and r= (the radius).", BOX_FIRST, ...SOLID],
+    examples: ['ivaldi fillet "Foot v3.json" add "Round corners" into="Block" edges=Z r=1/2 --by Dave --why "No sharp corners"'], // CAD: an example line
+  },
+  chamfer: {
+    tool: toolWords.chamfer,
+    usage: 'ivaldi chamfer <design.json> add|change|remove <name> [into="..."] [edges=X|Y|Z] [d=size] --by "Name" --why "..." [--version v3] [--out file.json]',
+    details: ["add needs into= (the part), edges= (the four edges that run along X, Y or Z) and d= (how far along each face the corner is cut off, at 45 degrees).", BOX_FIRST, ...SOLID], // CAD: the angle of a chamfer
+    examples: ['ivaldi chamfer "Foot v3.json" add "Bevel" into="Block" edges=X d=1/8 --by Dave --why "Room for the weld"'], // CAD: an example line
+  },
+  shell: {
+    tool: toolWords.shell,
+    usage: 'ivaldi shell <design.json> add|change|remove <name> [into="..."] [open=top|bottom|front|back|left|right] [thickness=size] --by "Name" --why "..." [--version v3] [--out file.json]',
+    details: ["add needs into= (the part), open= (the face that is left open) and thickness= (the wall). The outside keeps its size.", "It works on a plain box made with Extrude that no other step has changed: hollow it first, then drill it or cut it.", ...SOLID],
+    examples: ['ivaldi shell "Tray v3.json" add "Hollow" into="Block" open=top thickness=1/8 --by Dave --why "A tray"'], // CAD: an example line
+  },
+  combine: {
+    tool: toolWords.combine,
+    usage: 'ivaldi combine <design.json> add|change|remove <name> [op=join|cut|intersect] [into="..."] [tool="..."] --by "Name" --why "..." [--version v3] [--out file.json]',
+    details: [
+      "add needs op=, into= (the part that is kept, under its own name) and tool= (the part that is used up). join makes the two one, cut takes the tool's shape out, intersect keeps only what they share.",
+      "Two parts that are joined must be the same material.",
+      ...SOLID,
+    ],
+    examples: ['ivaldi combine "Foot v5.json" add "One piece" op=join into="Block" tool="Post" --by Dave --why "Welded and ground"'],
   },
   open: {
     tool: { name: "Open a STEP or DXF", line: "Open a supplier's STEP file into a design as a bought part with its real shape, or a DXF as a sketch that can be edited." },
