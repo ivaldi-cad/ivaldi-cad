@@ -48,7 +48,7 @@ test("a shape half drawn waits while the old screen is open, which says so, and 
 
   await size(p, "Height").focus();
   await p.keyboard.press("Enter");
-  await step(p, "Sketch 1").locator(".mono").getByText("6-1/8 x 4-1/16").waitFor({ state: "attached" }).catch(() => {});
+  await p.locator('.floats[data-stage="starts"]').waitFor(); // the rectangle is in, and the tool waits for the next one
   await use(p, "finish");
   assert.equal((await done(p, 3)).at(-1), "Sketch 1 6-1/8 x 4-1/16");
   await old(p);

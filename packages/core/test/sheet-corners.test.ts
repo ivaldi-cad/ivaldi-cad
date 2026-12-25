@@ -1,10 +1,13 @@
-// Three faults at a bent sheet's corners (step 3.1c). The shared-steel check here reads foldedSteel's prisms, not sheet.ts's own test.
+// Three faults at a bent sheet's corners (step 3.1c), and lips on opposite edges that lean into each other (step 3.1d). The shared-steel check here reads foldedSteel's prisms, not sheet.ts's own test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { run } from "../../cli/src/index.ts";
+import { createServer } from "../../mcp/src/index.ts";
 import bends from "../src/bends.json" with { type: "json" };
 import fusion from "../src/bends-fusion.json" with { type: "json" };
 import { bendAllowance, checkKept, flatPattern, foldedSteel, loadBendTable, outsideSetback, Refusal, SCHEMA, sheetGeom, stepList, type BendRow, type Design, type DrawnStep, type Edge, type Flange, type Plate, type SheetGeom } from "../src/index.ts";
@@ -59,7 +62,6 @@ function noSharedSteel(g: SheetGeom, what: string): void {
   const all = foldedSteel(g).prisms;
   const each = EDGES.map((edge) => ({ edge, solids: all.filter((s) => edgeOf(s.along) === edge).map(solid) }));
   for (let i = 0; i < each.length; i++) for (let j = i + 1; j < each.length; j++) {
-    if ((j - i) % 2 === 0) continue; // opposite edges share no corner
     assert.ok(!each[i]!.solids.some((a) => each[j]!.solids.some((b) => overlaps(a, b))), `${what}: the ${each[i]!.edge} and ${each[j]!.edge} flanges share steel`);
   }
 }
@@ -287,5 +289,176 @@ test("an old design with a nib the laser cannot cut still opens and saves, and s
   const steps = stepList(design);
   assert.deepEqual(steps.map((x) => x.state), ["built", "broken"]);
   assert.match(steps[1]!.why!, /under the 0\.0625 in the laser can cut.*set the bottom flange's "to" to 0\./);
+  await savesUnaltered(design);
+});
+
+// Step 3.1d: lips on opposite edges. Worked by hand: past 90 degrees a lip H high at angle A reaches S - R sin A - (H - S) cos A
+// in from its edge (S the setback, R the inside radius), and two alike meet where that is half the plate.
+const NARROW: Plate = { w: 10, h: 1 }, leaning = [lip("bottom", { angle: 135 }), lip("top", { angle: 135 })];
+const reach = (row: BendRow, angle: number, height: number) => {
+  const a = (angle * Math.PI) / 180, s = outsideSetback(row, angle);
+  return s - row.inside_r * Math.sin(a) - (height - s) * Math.cos(a);
+};
+const MEET = /^The (\w+) flange \([\d.]+ in at [\d.]+ degrees\) and the (\w+) flange \([\d.]+ in at [\d.]+ degrees\) run into each other: /;
+
+/** The plate and lips of each change the message offers; `off` steps past the number it names, to show it is the last that works. */
+function offers(plate: Plate, fl: readonly Flange[], message: string, off = 0): { say: string; plate: Plate; fl: Flange[] }[] {
+  const [, a, b] = MEET.exec(message)!;
+  const caps = [...message.matchAll(/make (both flanges|the (\w+) flange) at most ([\d.]+) (in high|degrees)/g)].map(([say, , one, n, unit]) => {
+    const key = unit === "degrees" ? "angle" : "height", most = Number(n) + off * (key === "angle" ? 1 : 1e-4);
+    return { say, plate, fl: fl.map((f) => ((one ? f.edge === one : f.edge === a || f.edge === b) ? { ...f, [key]: Math.min(f[key], most) } : f)) };
+  });
+  const wide = /make the plate at least ([\d.]+) in from its (\w+) edge to its (\w+) edge/.exec(message);
+  if (!wide) return caps;
+  assert.deepEqual([wide[2], wide[3]], [a, b]);
+  return [...caps, { say: wide[0], plate: { ...plate, [a === "bottom" ? "h" : "w"]: Number(wide[1]) - off * 1e-4 }, fl: [...fl] }];
+}
+
+test("2 in lips at 135 degrees on the bottom and top of a 10 x 1 plate are refused, and each change offered is the last that builds", () => {
+  const said = attempt(sixteen, NARROW, leaning) as string;
+  assert.equal(said, "The bottom flange (2 in at 135 degrees) and the top flange (2 in at 135 degrees) run into each other: make both flanges at most 0.6473 in high, or make both flanges at most 102 degrees, or make the plate at least 2.913 in from its bottom edge to its top edge.");
+  assert.ok(reach(sixteen, 135, 0.6473) <= 0.5 && reach(sixteen, 135, 0.6474) > 0.5);
+  assert.ok(reach(sixteen, 102, 2) <= 0.5 && reach(sixteen, 103, 2) > 0.5);
+  assert.ok(2 * reach(sixteen, 135, 2) <= 2.913 && 2 * reach(sixteen, 135, 2) > 2.9129);
+  for (const o of offers(NARROW, leaning, said)) {
+    const g = attempt(sixteen, o.plate, o.fl);
+    assert.equal(typeof g, "object", `${o.say}: ${g as string}`);
+    allRules(g as SheetGeom, o.say);
+  }
+  for (const o of offers(NARROW, leaning, said, 1)) assert.match(attempt(sixteen, o.plate, o.fl) as string, MEET, `one step past "${o.say}"`);
+});
+
+test("where something else is wrong as well, it says no one change builds and what to do first, and the next message is the other fault", () => {
+  const fl = [{ ...leaning[0]!, to: 0.1 }, leaning[1]!], said = attempt(sixteen, NARROW, fl) as string; // 0.1 leaves a nib the laser cannot cut
+  assert.match(said, MEET);
+  assert.match(said, /: no one change builds the whole plate, so bring them back to 90 degrees first\.$/);
+  assert.match(attempt(sixteen, NARROW, fl.map((f) => ({ ...f, angle: 90 }))) as string, /under the 0\.0625 in the laser can cut/);
+});
+
+test("a size between two steps is offered the step beside it when that builds: a whole degree, or the fourth decimal", () => {
+  // By hand: 2-1/16 in lips miss each other at 102 degrees and meet at 103; at 102.4 the least plate is 1.002593, and at 135 the last height is 0.647307.
+  assert.ok(reach(sixteen, 102, 2.0625) <= 0.5 && reach(sixteen, 103, 2.0625) > 0.5 && reach(sixteen, 135, 0.6473) <= 0.5 && reach(sixteen, 135, 0.64732) > 0.5);
+  for (const [h, angle, height, words] of [[1, 102.4, 2.0625, "at most 102 degrees"], [1, 135, 0.64732, "at most 0.6473 in high"], [1.00258, 102.4, 2.0625, "at least 1.0026 in from"]] as const) {
+    const plate = { w: 10, h }, fl = [lip("bottom", { angle, height }), lip("top", { angle, height })], said = attempt(sixteen, plate, fl) as string;
+    assert.match(said, MEET);
+    assert.ok(said.includes(words), `${words}: ${said}`);
+    for (const o of offers(plate, fl, said)) assert.equal(typeof attempt(sixteen, o.plate, o.fl), "object", o.say);
+    for (const o of offers(plate, fl, said, 1)) assert.match(attempt(sixteen, o.plate, o.fl) as string, MEET, `one step past "${o.say}"`);
+  }
+});
+
+test("where a very short lip does not build beside the lip at its end, the height that does is still offered", () => {
+  for (const edge of ["left", "right"] as const) {
+    const fl = [lip(edge, { height: 0.25 }), ...leaning], said = attempt(sixteen, NARROW, fl) as string;
+    assert.match(said, /: make both flanges at most 0\.6473 in high, or make both flanges at most 102 degrees, or make the plate at least 2\.913 in from its bottom edge to its top edge\.$/);
+    for (const o of offers(NARROW, fl, said)) assert.equal(typeof attempt(sixteen, o.plate, o.fl), "object", o.say);
+    for (const o of offers(NARROW, fl, said, 1)) assert.match(attempt(sixteen, o.plate, o.fl) as string, MEET, `one step past "${o.say}"`);
+  }
+});
+
+test("lips whose ends only touch share no steel and are made, as at a corner; a hair more is refused", () => {
+  // The height at which two 135 degree lips meet over the middle of the plate, by hand.
+  const s = outsideSetback(sixteen, 135), touch = s + sixteen.inside_r + (0.5 - s) * Math.SQRT2;
+  assert.ok(Math.abs(reach(sixteen, 135, touch) - 0.5) < 1e-12);
+  const at = (height: number) => attempt(sixteen, NARROW, leaning.map((f) => ({ ...f, height })));
+  assert.equal(typeof at(touch), "object", at(touch) as string);
+  allRules(at(touch) as SheetGeom, "touching");
+  assert.match(at(touch + 1e-5) as string, MEET);
+});
+
+test("left and right lips are held to the same rule as bottom and top", () => {
+  const turned = [lip("left", { angle: 135 }), lip("right", { angle: 135 })];
+  const said = attempt(sixteen, NARROW, leaning) as string, side = attempt(sixteen, { w: 1, h: 10 }, turned) as string;
+  assert.equal(side, said.replaceAll("bottom", "left").replaceAll("top", "right"));
+  for (const o of offers({ w: 1, h: 10 }, turned, side)) assert.equal(typeof attempt(sixteen, o.plate, o.fl), "object", o.say);
+});
+
+test("a lip that leans onto a square one is refused, and only the leaning one is asked to open", () => {
+  const fl = [lip("bottom", { angle: 135 }), lip("top")], said = attempt(sixteen, NARROW, fl) as string;
+  assert.match(said, MEET);
+  assert.match(said, /make the bottom flange at most \d+ degrees/);
+  for (const o of offers(NARROW, fl, said)) assert.equal(typeof attempt(sixteen, o.plate, o.fl), "object", o.say);
+  // Over the top of a short one it goes past, and down on the other side of the plate it never meets it.
+  for (const other of [lip("top", { height: 0.3 }), lip("top", { angle: 135, way: "down" })]) {
+    const g = attempt(sixteen, NARROW, [fl[0]!, other]);
+    assert.equal(typeof g, "object", g as string);
+    allRules(g as SheetGeom, JSON.stringify(other));
+  }
+});
+
+test("lips that run along different parts of the two edges and never meet are made", () => {
+  // Both edges are measured counter-clockwise, so "to" on the bottom and "to" on the top are at opposite ends of the plate.
+  const beside = [lip("bottom", { angle: 135, to: 5.5 }), lip("top", { angle: 135, to: 5.5 })];
+  const g = attempt(sixteen, NARROW, beside);
+  assert.equal(typeof g, "object", g as string);
+  allRules(g as SheetGeom, "side by side");
+  assert.equal(typeof attempt(sixteen, NARROW, beside.map((f) => ({ ...f, to: 5 }))), "object", "end to end they only touch");
+  assert.match(attempt(sixteen, NARROW, beside.map((f) => ({ ...f, to: 4.9 }))) as string, MEET, "0.2 in of them face each other");
+});
+
+test("lips at 90 degrees and below are never refused for running into each other", () => {
+  let made = 0;
+  for (const row of rows) for (const a1 of [1, 30, 45, 60, 89.99, 90]) for (const a2 of [1, 45, 90]) for (const way of ["up", "down"] as const) {
+    const need = outsideSetback(row, a1) + outsideSetback(row, a2);
+    for (const across of [need + 1e-6, need + row.t, 2 * need, 1]) for (const [a, b] of [["bottom", "top"], ["left", "right"]] as const) {
+      const g = attempt(row, a === "bottom" ? { w: 10, h: across } : { w: across, h: 10 }, [lip(a, { angle: a1, height: 6 }), lip(b, { angle: a2, height: 6, way })]);
+      if (typeof g === "string") assert.doesNotMatch(g, MEET); else made++;
+    }
+  }
+  assert.ok(made > 1000, `made ${made}`);
+});
+
+test("opposite lips are refused exactly when their steel meets, by each one bent alone, and every change offered builds", () => {
+  let seed = 20261225; // fixed, so the run repeats
+  const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const pick = <T>(a: readonly T[]): T => a[Math.floor(next() * a.length)]!;
+  let made = 0, refused = 0, changes = 0;
+  for (let n = 0; n < 800; n++) {
+    const row = pick(rows), up = next() < 0.5, across = +(0.7 + 2 * next()).toFixed(4), plate = up ? { w: 10, h: across } : { w: across, h: 10 };
+    const fl = (up ? ["bottom", "top"] as const : ["left", "right"] as const).map((edge) => {
+      const angle = pick([135, 135, 120, 100, 90, 60, 91 + Math.floor(next() * 45)]);
+      return lip(edge, { angle, way: pick(["up", "up", "up", "down"] as const), height: +(outsideSetback(row, angle) + 0.1 + 4 * next()).toFixed(4), from: pick([0, 0, 1, 6]), to: pick([0, 0, 3]) });
+    });
+    const alone = fl.map((f) => attempt(row, plate, [f])), g = attempt(row, plate, fl), what = `case ${n} ${JSON.stringify({ t: row.t, plate, fl })}`;
+    if (alone.some((x) => typeof x === "string")) continue;
+    const [p, q] = alone.map((x) => foldedSteel(x as SheetGeom).prisms.map(solid)) as [ReturnType<typeof solid>[], ReturnType<typeof solid>[]];
+    const share = (by: number) => p.some((x) => q.some((y) => overlaps(x, y, by)));
+    if (typeof g === "object") { assert.ok(!share(2e-3), `${what}: accepted, and the steel meets`); made++; continue; } // CAD: in, twice what a prism may stray from the round
+    if (!MEET.test(g)) continue;
+    assert.ok(share(-2e-3), `${what}: refused, and the steel is clear: ${g}`); refused++;
+    const all = offers(plate, fl, g);
+    assert.ok(all.length >= 2, `${what}: ${g}`);
+    for (const o of all) { const h = attempt(row, o.plate, o.fl); assert.equal(typeof h, "object", `${what}: ${o.say}: ${h as string}`); changes++; }
+  }
+  assert.ok(made > 150 && refused > 100 && changes > 250, `made ${made}, refused ${refused}, changes ${changes}`);
+});
+
+test("the command, the connector and the screen give the same answer, and an old design with two such lips still opens and saves, unaltered", async () => {
+  const drawn: DrawnStep[] = [{ kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0], ...NARROW },
+    ...leaning.map((f, i): DrawnStep => ({ kind: "flange", name: `Lip ${i + 1}`, plate: "Tray", ...f }))];
+  const design: Design = { schema: SCHEMA, customer: "Shop Stock", job: "Corners", item: "Channel", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [], drawn };
+  assert.deepEqual(checkKept(structuredClone(design)), design);
+  const steps = stepList(design), why = attempt(sixteen, NARROW, leaning) as string; // the screen's timeline is drawn from these
+  assert.deepEqual(steps.map((x) => x.state), ["built", "built", "broken"]);
+  assert.ok(steps[2]!.why!.includes(why), steps[2]!.why);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-lips-")), file = path.join(dir, "channel.json");
+  try {
+    fs.writeFileSync(file, JSON.stringify(design));
+    const command = await run(["step", file, "list"]);
+    assert.ok(command.text.includes(why), command.text);
+    const [here, there] = InMemoryTransport.createLinkedPair(), client = new Client({ name: "ivaldi-test", version: "0.0.0" });
+    await createServer({ internal: false }).connect(there);
+    await client.connect(here);
+    const connector = await client.callTool({ name: "ivaldi_step", arguments: { design: file, action: "list" } }) as unknown as { content: { text: string }[] };
+    assert.ok(connector.content[0]!.text.includes(why), connector.content[0]!.text);
+    await client.close();
+    for (const o of offers(NARROW, leaning, why)) {
+      const typed = path.join(dir, "typed.json");
+      fs.writeFileSync(typed, JSON.stringify({ ...design, drawn: [{ ...drawn[0]!, ...o.plate }, ...o.fl.map((f, i) => ({ ...drawn[i + 1]!, ...f }))] }));
+      const answer = await run(["step", typed, "list"]);
+      assert.equal((answer.text.match(/flange +built/g) ?? []).length, 2, `${o.say}: ${answer.text}`);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   await savesUnaltered(design);
 });

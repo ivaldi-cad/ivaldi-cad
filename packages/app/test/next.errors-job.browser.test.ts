@@ -3,7 +3,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import type { Page } from "playwright";
-import { block, built, done, errors, frames, open, openFile, pane, person, plate, size, url, use, word } from "./next.page.ts";
+import { block, built, crash, done, errors, find, frames, holdBuilder, letGo, open, openFile, pane, person, plate, size, url, use, word } from "./next.page.ts";
 import { working } from "./working.ts";
 
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
@@ -253,5 +253,122 @@ test("Part of E62: a part hidden before the design is rolled back past it is sti
   await frames(p);
   assert.equal(await hidden(), "0");
   assert.deepEqual(await states(p), ["A: built", "B: built"]);
+  await who.close();
+});
+
+test("Part of E48: while the piece is being built again, the last one's weight, cut list and counts are marked as being worked out, and nothing jumps", async () => {
+  const who = await person(), p = await open(who);
+  await openFile(p, "Behind", [plate("Tray", [0, 0, 1], 12, 6), { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: 1.5, angle: 90, way: "up" }]);
+  await done(p, 2);
+  const sum = pane(p, "tree").locator(".sum"), was = await sum.textContent();
+  await step(p, "Lip").click();
+  await p.keyboard.press("Delete");
+  await done(p, 1);
+  const less = await sum.textContent(), at = await sum.boundingBox();
+  assert.notEqual(less, was);
+  // The page's own builder is asked late, so the answer for the flange put back is not there yet.
+  await holdBuilder(p);
+  await p.getByRole("button", { name: "Undo changes" }).click();
+  await p.waitForFunction(() => document.querySelectorAll(".rule [data-step]").length === 2);
+  await frames(p);
+  const marked = async (what: string, where: string) => assert.equal(await p.locator(where).first().getAttribute("aria-busy"), "true", what);
+  assert.equal(await sum.textContent(), less, "the last one's weight still stands there");
+  await marked("the total weight", '[data-pane="tree"] .sum');
+  await marked("the parts list's counts", '[data-pane="tree"] ul.scroll');
+  await marked("the rules count on the bar", '.bar [data-tool="rules"] .st');
+  assert.equal(await sum.evaluate((e) => getComputedStyle(e).textDecorationStyle), "dotted", "seen without colour");
+  assert.deepEqual(await sum.boundingBox(), at, "and nothing moved");
+  for (const [tool, tab] of [["cutlist", "Cut list"], ["cutlist", "Parts"], ["cutlist", "Checks"], ["cutlist", "Shop rules"]] as const) {
+    if (tab === "Cut list") await use(p, tool);
+    else await p.locator(".tabrow button").getByText(tab, { exact: true }).click();
+    await marked(tab, '[data-pane="panel"] .counted');
+  }
+  await use(p, "job");
+  for (const tile of ["laser", "cuts", "rules"]) await marked(`the whole job's ${tile} tile`, `.t-${tile} .note`);
+  await marked("the whole job's laser parts", ".t-laser .scroll");
+  await marked("the whole job's cut list", ".t-cuts .counted");
+  await letGo(p);
+  await p.locator('.app.next [aria-busy="true"]').first().waitFor({ state: "detached" });
+  await p.getByRole("button", { name: "Model", exact: true }).click();
+  await done(p, 2);
+  assert.equal(await sum.textContent(), was, "the flange is back, with its weight");
+  assert.equal(await p.locator('.app.next [aria-busy="true"]').count(), 0, "and nothing is marked any more");
+  await who.close();
+});
+
+/** Two 4 x 4 plates 10 in apart, so the piece is 14 wide, and 4 once the outer one is gone. */
+const pair = async (p: Page) => { await openFile(p, "Pair", [plate("A", [0, 0, 0.1196], 4, 4), plate("B", [10, 0, 0.1196], 4, 4)]); await done(p, 2); };
+const takeOut = async (p: Page, name: string) => { await step(p, name).click(); await p.keyboard.press("Delete"); await step(p, name).waitFor({ state: "detached" }); };
+
+test("Part of E48: the underline of an old number waits 0.4 s, so a quick build does not flash, with less motion too", async () => {
+  for (const reducedMotion of ["reduce", "no-preference"] as const) {
+    const who = await person({ reducedMotion }), p = await open(who), sum = pane(p, "tree").locator(".sum");
+    await pair(p);
+    await holdBuilder(p);
+    await takeOut(p, "B");
+    assert.equal(await sum.getAttribute("aria-busy"), "true", `${reducedMotion}: said at once`);
+    const seen = await sum.evaluate((e) => {
+      const all = e.getAnimations(), at = (ms: number) => { for (const a of all) { a.pause(); a.currentTime = ms; } const s = getComputedStyle(e); return s.textDecorationColor === s.color; };
+      return { delays: all.map((a) => a.effect!.getTiming().delay), early: at(399), late: at(400) };
+    });
+    assert.deepEqual(seen, { delays: [400], early: false, late: true }, `${reducedMotion}: seen only when the wait lasts`);
+    await letGo(p);
+    await done(p, 1);
+    assert.equal(await sum.evaluate((e) => getComputedStyle(e).textDecorationLine), "none", `${reducedMotion}: taken off at once`);
+    await who.close();
+  }
+});
+
+test("Part of E48: the overall sizes drawn on the view are marked while they are the last build's", async () => {
+  const who = await person(), p = await open(who), view = p.locator(".view"), widest = p.locator(".view .dim").first();
+  await pair(p);
+  await find(p, "overall");
+  assert.equal(await widest.textContent(), '14"');
+  await holdBuilder(p);
+  await takeOut(p, "B");
+  assert.deepEqual([await widest.textContent(), await view.getAttribute("aria-busy")], ['14"', "true"]);
+  assert.equal(await widest.evaluate((e) => `${getComputedStyle(e).textDecorationLine} ${getComputedStyle(e).textDecorationStyle}`), "underline dotted");
+  await use(p, "oldscreen");
+  await p.locator(".app:not(.next)").waitFor();
+  assert.equal(await view.getAttribute("aria-busy"), null, "the old screen is not left marked");
+  await p.getByRole("button", { name: "Try the new screen" }).click();
+  await p.locator('.view[aria-busy="true"]').waitFor();
+  await letGo(p);
+  await done(p, 1);
+  assert.deepEqual([await widest.textContent(), await view.getAttribute("aria-busy")], ['4"', null]);
+  await who.close();
+});
+
+test("Part of E48: while only the modelled solids are being worked out, the checks and the weight stay marked", async () => {
+  const who = await person(), p = await open(who);
+  await openFile(p, "Solid behind", [...block("Block", 4, 4, 1), plate("Stay", [5, 0, 0.1196], 4, 4), plate("Lone", [10, 0, 0.1196], 4, 4)]);
+  await done(p, 4);
+  await use(p, "cutlist");
+  await p.locator(".tabrow button").getByText("Checks", { exact: true }).click();
+  let go = () => {};
+  const free = new Promise<void>((r) => { go = r; });
+  await p.route("**/api/solids", async (r) => { await free; await r.continue().catch(() => {}); });
+  try {
+    await takeOut(p, "Lone");
+    await pane(p, "tree").getByText("Lone", { exact: true }).waitFor({ state: "detached" }); // the page's own builder has answered
+    await frames(p);
+    assert.equal(await pane(p, "tree").locator(".sum").getAttribute("aria-busy"), "true", "the weight");
+    await pane(p, "panel").locator('.counted[aria-busy="true"] .line', { hasText: "No two parts overlap" }).waitFor({ timeout: 2000 });
+    go();
+    await done(p, 3);
+    assert.equal(await p.locator('.app.next [aria-busy="true"]').count(), 0);
+  } finally { go(); await who.close(); }
+});
+
+test("Part of E48: after the builder has stopped, the weight it last gave stays marked", async () => {
+  const who = await person(), p = await open(who), sum = pane(p, "tree").locator(".sum");
+  await pair(p);
+  const was = await sum.textContent();
+  await holdBuilder(p);
+  await takeOut(p, "B");
+  await crash(p);
+  await p.locator(".nx .word").getByText(/Reload the page/).waitFor();
+  await frames(p);
+  assert.deepEqual([await sum.textContent(), await sum.getAttribute("aria-busy")], [was, "true"]);
   await who.close();
 });
