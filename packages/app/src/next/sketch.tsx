@@ -28,7 +28,7 @@ export function Sketching({ c, s, lens }: { c: Ctx; s: Screen; lens: Lens }) {
   useEffect(() => { if (!k) { s.setDoing(null); if (inHand) s.say(`${doing.name} is not in the design any more, so the half drawn ${inHand} went with it.`); } else if (s.good.current?.of !== k && sketchOf(s.live.c, k.name) === k) void change(c, s, k, k); }, [k]);
   const latest = useRef({ move: (_: P2) => {}, press: (_: P2) => {} });
   // The left button draws; the others still move the view. The view's own picking sleeps, and the box being typed in keeps the keyboard.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const view = c.host.current!, at = (e: PointerEvent): P2 => { const r = view.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     let down: P2 | null = null;
     const press = (e: PointerEvent) => { if (e.button) return; e.stopPropagation(); down = at(e); latest.current.press(down); };

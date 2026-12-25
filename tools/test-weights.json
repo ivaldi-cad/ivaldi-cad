@@ -38,7 +38,7 @@
  "packages/app/test/next.late.browser.test.ts": 30,
  "packages/app/test/next.trips.browser.test.ts": 69,
  "packages/app/test/next.look.browser.test.ts": 198,
- "packages/app/test/next.mouse.browser.test.ts": 25,
+ "packages/app/test/next.mouse.browser.test.ts": 32,
  "packages/app/test/next.panels.browser.test.ts": 36,
  "packages/app/test/next.steps.browser.test.ts": 76,
  "packages/app/test/next.tools.browser.test.ts": 23,
