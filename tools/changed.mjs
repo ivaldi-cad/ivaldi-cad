@@ -23,8 +23,9 @@ export const isDocument = (file) => DOCUMENT.test(file);
 const RUNNER = /^(tools\/(test[^/]*|changed|finished|preflight|ts-cache|goldens-manifest)|packages\/app\/build)\.mjs$/;
 // Two lists that only light tests and the choosing itself read.
 const LISTS = ["tools/test-weights.json", "tests/rules-hardcoded.counts.json"];
-/** Whether the heavy tests a changed file touches can be told from imports and names: code, a document or a list. Any other file (a style sheet, a fixture, a lockfile, a workflow, a script) is not known, and runs everything. */
-export const isKnown = (file) => isDocument(file) || LISTS.includes(file) || (/^(packages|tests|tools)\/.+\.(tsx?|mjs)$/.test(file) && !RUNNER.test(file));
+const SHEET = /^packages\/app\/src\/.+\.css$/;
+/** Whether the heavy tests a changed file touches can be told: code, a document, a list, a style sheet of the app, or a type settings file, which every type check reads before the line. Any other file (a fixture, a lockfile, a workflow, a script) is not known, and runs everything. */
+export const isKnown = (file) => isDocument(file) || LISTS.includes(file) || SHEET.test(file) || /^tsconfig[\w.-]*\.json$/.test(file) || (/^(packages|tests|tools)\/.+\.(tsx?|mjs)$/.test(file) && !RUNNER.test(file));
 
 /**
  * all: every test. part: a ready pull request gets the light tests and the heavy ones it touches; the merge line runs every
@@ -50,16 +51,44 @@ export const importsOf = (file, source) => [...source.matchAll(/\b(?:from|import
 /** Whether a text names a file by its file name: in a path, a command or a note. */
 const names = (text, file) => new RegExp(`(?<![\\w.-])${path.posix.basename(file).replace(/[^\w-]/g, "\\$&")}(?![\\w-])`).test(text);
 
+/** A file and every file it reaches by imports, as far as they are `within`. */
+function reach(file, read, within, seen = new Set()) {
+  if (seen.has(file)) return seen;
+  seen.add(file);
+  for (const f of importsOf(file, read(file))) if (within.test(f)) reach(f, read, within, seen);
+  return seen;
+}
+
+/**
+ * Which heavy tests open the screen a changed style sheet is for. A sheet that main.tsx loads, itself or through a panel, is the new
+ * screen's; one that index.html links is the old screen's (next/switch.ts turns it off on the new one); one that nothing loads counts for both.
+ * shortcut: every sheet in the bundle is taken for the new screen's, as all are today; look again when the old screen goes (its tests then open the new one).
+ */
+function opening(files, read) {
+  const sheets = files.filter((f) => SHEET.test(f));
+  if (!sheets.length) return () => false;
+  const app = "packages/app/src/", bundle = reach(`${app}main.tsx`, read, /^packages\/app\/src\//), page = read(`${app}index.html`);
+  const linked = (f) => page.includes(`href="${f.slice(app.length)}"`), isNew = sheets.some((f) => bundle.has(f) || !linked(f)), isOld = sheets.some((f) => linked(f) || !bundle.has(f));
+  return (test) => {
+    // The test with the helpers it imports: next.page.ts opens the new screen for most.
+    const text = [...reach(test, read, /^(packages\/\w+\/test|tests)\//)].map(read).join("\n");
+    if (!/from "playwright"/.test(text) || !/\/build\.mjs"/.test(text)) return false;
+    const opensNew = text.includes("screen=new");
+    return (isNew && opensNew) || (isOld && (!opensNew || /screen=(old|\$\{)/.test(read(test))));
+  };
+}
+
 /**
  * The heavy test files a change touches: those it changed, then those that import a changed file, then those that name one,
- * the quickest first, as many as fit in `room` seconds by their weights. The rest are `left` to the merge line.
- * shortcut: a direct import or a name is all it looks at, so a file reached through another is left to the merge line, as every heavy test is; follow imports further when the line turns red too often.
+ * then those that open the screen of a changed style sheet, the quickest first, as many as fit in `room` seconds by their weights. The rest are `left` to the merge line.
+ * shortcut: for code a direct import or a name is all it looks at, so a file reached through another is left to the merge line, as every heavy test is; follow imports further when the line turns red too often.
  */
 export function touched(files, heavy, weights, read, room = 600) {
   const cost = (f) => weights[f] ?? UNKNOWN_WEIGHT, run = [], left = [];
   const own = heavy.filter((f) => files.includes(f)), using = heavy.filter((f) => !own.includes(f) && importsOf(f, read(f)).some((i) => files.includes(i)));
   const naming = heavy.filter((f) => !own.includes(f) && !using.includes(f) && files.some((i) => names(read(f), i)));
-  for (const f of [own, using, naming].flatMap((l) => l.sort((a, b) => cost(a) - cost(b)))) {
+  const opens = opening(files, read), showing = heavy.filter((f) => ![own, using, naming].some((l) => l.includes(f)) && opens(f));
+  for (const f of [own, using, naming, showing].flatMap((l) => l.sort((a, b) => cost(a) - cost(b)))) {
     if (cost(f) > room) left.push(f);
     else { room -= cost(f); run.push(f); }
   }
@@ -222,7 +251,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const { light, heavy } = testFiles(), chosen = touched(files, heavy, JSON.parse(fs.readFileSync(path.join(ROOT, "tools/test-weights.json"), "utf8")), (f) => fs.readFileSync(path.join(ROOT, f), "utf8"));
       say("part", JSON.stringify([...light, ...chosen.run]));
       const rest = heavy.filter((f) => !chosen.run.includes(f) && !chosen.left.includes(f)), list = (l) => l.map((f) => `\n  ${f}`).join("") || " none";
-      console.log(`Heavy tests that this change changes, or that import or name a changed file, run now:${list(chosen.run)}\nThe same, but past 10 minutes, so left to the merge line:${list(chosen.left)}\nNot named or imported directly, left to the merge line:${list(rest)}`);
+      console.log(`Heavy tests that this change changes, or that import or name a changed file or open the screen of a changed style sheet, run now:${list(chosen.run)}\nThe same, but past 10 minutes, so left to the merge line:${list(chosen.left)}\nNot named or imported directly, left to the merge line:${list(rest)}`);
     } catch (e) { console.log(`The heavy tests it touches could not be worked out: ${e.message}`); run = "all"; }
     console.log(`${event ?? "by hand"}: run ${run}\n${(files ?? []).map((f) => `${isDocument(f) ? "document" : "code    "} ${f}`).join("\n")}`);
     say("run", run);

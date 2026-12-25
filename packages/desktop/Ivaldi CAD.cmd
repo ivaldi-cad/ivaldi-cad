@@ -17,6 +17,8 @@ if exist ".ivaldi-installed" (
     exit /b 1
   )
 )
+rem Said here, because on a slow computer Node.js itself takes a while before it can say anything.
+echo Ivaldi CAD is starting...
 "%nodeExe%" "%~dp0start.mjs" %*
 set "result=%errorlevel%"
 if not "%result%"=="0" if exist ".ivaldi-installed" echo If an update did this: Start menu, Ivaldi CAD, "Go back to the last version". Your designs are not touched.
