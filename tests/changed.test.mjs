@@ -347,7 +347,7 @@ test("a style sheet touches the heavy tests that open the screen it is for, told
   const { heavy } = testFiles(), opened = (...files) => touched(files, heavy, {}, read, Infinity).run;
   const next = opened("packages/app/src/next/next.css"), make = opened("packages/app/src/next/make.css"), old = opened("packages/app/src/style.css");
   // Every test of the new screen by its name, and those that open it under another name; make.css is reached through the panels.
-  const named = heavy.filter((f) => /\/next\.[\w-]+\.browser\.test\.ts$/.test(f)), both = ["errors.e54-screen", "errors.e58-kept", "errors.e62-rollback", "next.frame", "next.late", "next.look", "next.trips"].map((f) => `packages/app/test/${f}.browser.test.ts`);
+  const named = heavy.filter((f) => /\/(next\.[\w-]+|hole-top|solid-sizes)\.browser\.test\.ts$/.test(f)), both = ["errors.e54-screen", "errors.e58-kept", "errors.e62-rollback", "next.frame", "next.late", "next.look", "next.trips"].map((f) => `packages/app/test/${f}.browser.test.ts`);
   assert.ok(named.length > 15);
   assert.deepEqual([...next].sort(), [...new Set([...named, ...both])].sort());
   assert.deepEqual([...make].sort(), [...next].sort());
