@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
 import { checkKept, Refusal, SCHEMA } from "@gerarden-cad/core";
 import { dataDir, hashOf, oneAtATime } from "./journal.ts";
 
@@ -155,6 +156,10 @@ export interface Listed {
   changed: string;
   /** Why it cannot be opened, in words. */
   cannotOpen?: string;
+  syncing?: true;
+  onlineOnly?: true;
+  /** Sync copies remain individually selectable beside the original. */
+  copies?: Listed[];
   /** Which design it is, as the job record has it (hashOf): a changed design has another one. */
   sha256?: string;
   /** Its name was found and the file has not been read yet. */
@@ -173,6 +178,9 @@ export interface FolderState extends Folder {
   designs?: number;
   /** It is still being read: what is known of it so far is listed, from last time too. */
   looking?: true;
+  slow?: true;
+  /** Previous results for a missing or slow folder, kept separate from verified files. */
+  lastKnown?: Listed[];
   /** What the person should know about it, in words. */
   notes: string[];
 }
@@ -201,7 +209,7 @@ function readCache(dir: string): Map<string, Listed[]> {
   return out;
 }
 /** Raise the number when what a row holds changes. */
-const READER = `${SCHEMA} library 1`;
+const READER = `${SCHEMA} library 2`;
 /** Keeps the cache, or says why not. A file there that is not Ivaldi's own cache is never written over: it may be a design. */
 function saveCache(dir: string, designs: Listed[]): string | undefined {
   const file = cacheFile(dir), text = `${CACHE_MARK}${JSON.stringify({ reader: READER, designs }).slice(1)}`;
@@ -226,11 +234,34 @@ function whyNot(raw: unknown, err: unknown): string {
   return at(schema) > at(SCHEMA) ? "it was saved by a newer Ivaldi CAD" : err.message.replace(/\.$/, "").slice(0, 300); // CAD: 300 letters of a reason
 }
 
+// Node's Stats omits Windows cloud attributes. Ask once per folder, sending paths as data, never as commands.
+type Attributes = (files: string[], stop: AbortSignal) => Promise<number[]>;
+const windowsAttributes: Attributes = (files, signal) => new Promise((resolve, reject) => {
+  const shell = path.join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const script = `[Console]::InputEncoding = [Text.Encoding]::UTF8
+    foreach ($file in (ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd()))) {
+      try { [int][IO.File]::GetAttributes($file) } catch { -1 }
+    }`;
+  const child = execFile(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+    { signal, windowsHide: true }, (err, stdout) => {
+      if (err) { reject(err); return; }
+      const values = stdout.trim().split(/\s+/).map(Number);
+      if (values.length !== files.length || !stdout.trim()) reject(new Error("Incomplete file attributes"));
+      else resolve(values);
+    });
+  child.stdin!.on("error", reject).end(JSON.stringify(files));
+});
+
+const stillComing = (row: Listed, why: string): Listed => ({ ...row, syncing: true, cannotOpen: "Still coming. " + why });
+
 /** One file as the list shows it. Undefined when it went away since its name was found. */
-async function look(found: Listed, known: Listed | undefined, stop: AbortSignal): Promise<Listed | undefined> {
+async function look(found: Listed, known: Listed | undefined, stop: AbortSignal, flags: number): Promise<Listed | undefined> {
   const full = path.join(found.folder, found.file);
   const { reading: _, ...row } = found;
-  let raw: unknown;
+  if (!Number.isInteger(flags) || flags < 0) return { ...row, cannotOpen: "Ivaldi could not check whether this file is online only. It was left unopened." };
+  if (flags & 0x441000) return { ...row, onlineOnly: true, cannotOpen: "Online only. Make this file available on this computer to open it." }; // CAD: Windows offline, recall on open or recall on data access
+  if (found.syncing) return stillComing(row, "Wait for the temporary file beside it to finish.");
+  let raw: unknown, text = "";
   try {
     const at = Date.now(), s = await fs.promises.stat(full);
     if (stop.aborted) return undefined;
@@ -241,13 +272,18 @@ async function look(found: Listed, known: Listed | undefined, stop: AbortSignal)
     Object.assign(row, { size: s.size, mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs, changed: s.mtime.toISOString() });
     // One that could not be opened is always tried again.
     if (known && !known.cannotOpen && !known.again && !known.reading && known.size === s.size && known.mtimeMs === s.mtimeMs && known.ctimeMs === s.ctimeMs) return known;
-    if (s.size === 0) return { ...row, cannotOpen: "the file is empty" };
+    if (s.size === 0) return stillComing(row, "For now the file is empty.");
     if (s.size > LARGEST) return { ...row, cannotOpen: `the file is far too large for a design (${Math.round(s.size / 2 ** 20)} MB)` }; // CAD: bytes in a MB
-    raw = JSON.parse(await fs.promises.readFile(full, "utf8"));
+    text = await fs.promises.readFile(full, "utf8");
+    raw = JSON.parse(text);
     const d = checkKept(raw);
     return { ...row, customer: d.customer, job: d.job, item: d.item, version: d.version, sha256: hashOf(d) };
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    if (e instanceof SyntaxError && (!text.trim() || text.trimStart().startsWith("{") &&
+        (!text.trimEnd().endsWith("}") || /unexpected end|unterminated/i.test(e.message) || e.message.includes("position " + text.length)))) {
+      return stillComing(row, "Wait for the rest. It is too soon to tell whether the file is damaged or cut short.");
+    }
     // What it does say of itself is still shown, so it can be found.
     const says = (k: string) => { const v = (raw as Record<string, unknown> | null | undefined)?.[k]; return typeof v === "string" ? v.slice(0, 200) : ""; }; // CAD: 200 letters of a name
     return { ...row, customer: says("customer"), job: says("job"), item: says("item"), version: says("version"), cannotOpen: whyNot(raw, e) };
@@ -268,7 +304,7 @@ async function onNetwork(root: string): Promise<boolean> {
  * It asks for one thing at a time, so a folder that hangs holds up one of Node's four file threads and not the rest.
  * shortcut: four hanging at once would hold them all; raise UV_THREADPOOL_SIZE at the start if that is ever seen.
  */
-async function scanFolder(folder: Folder, have: Map<string, Listed>, dir: string, stop: AbortSignal, onFound?: (rows: Listed[]) => void): Promise<Scanned> {
+async function scanFolder(folder: Folder, have: Map<string, Listed>, dir: string, stop: AbortSignal, onFound?: (rows: Listed[]) => void, attributes: Attributes | undefined = WINDOWS ? windowsAttributes : undefined): Promise<Scanned> {
   const root = folder.path, notes: string[] = [], before = new Map(have);
   const hand = (rows: Listed[]) => { if (!stop.aborted) onFound?.(rows); };
   const out: Scanned = { state: { ...folder, there: false, designs: 0, notes }, rows: [], dirs: [], ino: 0, network: false };
@@ -277,7 +313,11 @@ async function scanFolder(folder: Folder, have: Map<string, Listed>, dir: string
   try {
     out.ino = (await fs.promises.stat(root)).ino;
     await fs.promises.readdir(root);
-  } catch (e) { notes.push(`This folder cannot be read: ${readWords(e)}.`); return out; }
+  } catch (e) {
+    notes.push(`This folder cannot be read: ${readWords(e)}.`);
+    if (before.size) out.state.lastKnown = [...before.values()];
+    return out;
+  }
   const real = key(await fs.promises.realpath(root).catch(() => root)), kept = key(await fs.promises.realpath(home(dir)).catch(() => home(dir)));
   if (real === kept || within(real, kept)) { notes.push("This is the place Ivaldi keeps its own list in, so nothing in it is listed. Take it out of the list."); return out; }
   out.state.there = true;
@@ -294,6 +334,7 @@ async function scanFolder(folder: Folder, have: Map<string, Listed>, dir: string
     }
     out.dirs.push(at.full);
     const here: Listed[] = [];
+    const temporary = new Set(entries.filter(e => e.isFile() && /\.tmp$/i.test(e.name)).map(e => e.name.slice(0, -".tmp".length).replace(/^\./, "")));
     for (const e of entries) {
       if (e.name.startsWith(".") || e.name === "$RECYCLE.BIN") continue; // a sync program's own copies, and what was thrown away
       const rel = at.rel ? `${at.rel}/${e.name}` : e.name, full = path.join(at.full, e.name);
@@ -303,26 +344,51 @@ async function scanFolder(folder: Folder, have: Map<string, Listed>, dir: string
       else if (e.isFile() && design) here.push({ folder: root, file: rel, name: e.name.slice(0, -".json".length), customer: "", job: "", item: "", version: "", changed: "", reading: true, size: 0, mtimeMs: 0, ctimeMs: 0 });
     }
     if (stop.aborted) return out;
-    for (const f of here) if (!have.has(f.file)) have.set(f.file, f);
+    for (const f of here) {
+      if (temporary.has(f.name) || temporary.has(path.basename(f.file))) f.syncing = true;
+      if (!have.has(f.file)) have.set(f.file, f);
+    }
     if (here.length) { found.push(...here); hand(here); }
   }
   if (links) notes.push(`${links === 1 ? "1 link inside it was" : `${links} links inside it were`} not followed: only what is really in the folder is listed.`);
 
-  for (const f of found) {
-    const row = await look(f, before.get(f.file), stop);
+  let flags: number[] | undefined;
+  if (found.length && attributes) {
+    try { flags = await attributes(found.map(f => path.join(root, f.file)), stop); }
+    catch { flags = []; } // unknown availability must never cause a download
+  }
+  for (const [i, f] of found.entries()) {
+    if (stop.aborted) return out;
+    const row = await look(f, before.get(f.file), stop, flags ? flags[i] ?? -1 : 0);
     if (stop.aborted) return out;
     if (row) { out.rows.push(row); have.set(row.file, row); hand([row]); } else have.delete(f.file);
   }
   out.rows.sort(byFile);
-  out.state.designs = out.rows.length;
+  out.state.designs = withCopies(out.rows).length;
   return out;
+}
+
+/** Match the original in this directory by name and design identity. Keep the flat file list in the cache. */
+function withCopies(rows: Listed[]): Listed[] {
+  const names = byName(rows), grouped = new Map<Listed, Listed[]>(), copies = new Set<Listed>();
+  for (const row of rows) {
+    const stem = row.name.replace(/ (?:\(\d+\)|\(.+ conflicted copy [^)]+\))$|-[a-z0-9][a-z0-9-]*$/i, "");
+    if (!stem || stem === row.name) continue;
+    const original = names.get(path.posix.join(path.posix.dirname(row.file), stem + ".json"));
+    if (!original || original.customer !== row.customer || original.job !== row.job ||
+        original.item !== row.item || original.version !== row.version || !original.sha256 || !row.sha256) continue;
+    if (!grouped.has(original)) grouped.set(original, []);
+    grouped.get(original)!.push(row);
+    copies.add(row);
+  }
+  return rows.filter(r => !copies.has(r)).map(r => grouped.has(r) ? { ...r, copies: grouped.get(r) } : r);
 }
 
 const byFile = (a: Listed, b: Listed) => (a.file < b.file ? -1 : 1);
 const byName = (rows: Listed[]) => new Map(rows.map((r) => [r.file, r]));
 /** A folder that is not finished, with what is known of it so far. */
-const unfinished = (f: Folder, rows: Listed[]): Scanned => ({ rows, dirs: [], ino: 0, network: false,
-  state: { ...f, there: true, looking: true, notes: ["This folder is still being read, so there may be more in it. Look again in a moment."] } });
+const unfinished = (f: Folder, rows: Listed[], slow = false): Scanned => ({ rows, dirs: [], ino: 0, network: false,
+  state: { ...f, there: true, looking: true, ...(slow ? { slow, lastKnown: rows.filter(r => !r.reading) } : {}), notes: ["This folder is still being read, so there may be more in it. Look again in a moment."] } });
 
 interface Place { full: string; rel: string }
 /** The folder, then each one put in more as it is read. A list and not a function calling itself, so no depth is too deep. */
@@ -337,20 +403,24 @@ const off = (f: Folder): FolderState => ({ ...f, there: true, designs: 0, notes:
  * Looks in every folder that is on, all at once, and gives the whole list. A folder not finished after waitMs is left there
  * and says so (looking), with what is known of it; what was read is kept, so the next look gets further.
  */
-export async function scan(o: { dir?: string; waitMs?: number; onFound?: (rows: Listed[]) => void } = {}): Promise<Library> {
+export async function scan(o: { dir?: string; waitMs?: number; attributes?: Attributes; onFound?: (rows: Listed[]) => void } = {}): Promise<Library> {
   const dir = o.dir ?? dataDir(), list = folders(dir), cache = readCache(dir);
   const done = await Promise.all(list.map(async (f) => {
     if (!f.on) return undefined;
     const have = byName(cache.get(f.path) ?? []), stop = new AbortController();
     let late: NodeJS.Timeout | undefined;
     const enough = new Promise<undefined>((r) => { late = setTimeout(() => r(undefined), o.waitMs ?? 3000); }); // CAD: 3 seconds
-    const whole = await Promise.race([scanFolder(f, have, dir, stop.signal, o.onFound), enough]);
+    const whole = await Promise.race([scanFolder(f, have, dir, stop.signal, o.onFound, o.attributes), enough]);
     clearTimeout(late);
     stop.abort();
-    return whole ?? unfinished(f, [...have.values()].sort(byFile));
+    return whole ?? unfinished(f, [...have.values()].sort(byFile), true);
   }));
-  const designs = done.flatMap((d) => d?.rows ?? []), note = saveCache(dir, designs.filter((d) => !d.reading));
-  return { folders: list.map((f, i) => done[i]?.state ?? off(f)), designs, ...(note ? { note } : {}) };
+  const note = remember(dir, done);
+  return { folders: list.map((f, i) => done[i]?.state ?? off(f)), designs: done.flatMap(d => d ? withCopies(d.rows) : []), ...(note ? { note } : {}) };
+}
+
+function remember(dir: string, scans: (Scanned | undefined)[]) {
+  return saveCache(dir, scans.flatMap(s => s?.state.there ? s.rows : s?.state.lastKnown ?? []).filter(d => !d.reading));
 }
 
 export const SORTS = ["name", "customer", "job", "item", "version", "changed", "folder"] as const;
@@ -365,9 +435,35 @@ export function find(designs: Listed[], o: { search?: string; sort?: Sort; rever
   return designs.filter((d) => {
     if (o.folder !== undefined && key(d.folder) !== key(o.folder)) return false;
     if (!words.length) return true;
-    const text = plain([d.customer, d.job, d.item, d.file].join("\n")); // the file ends in the design's name
+    const text = plain([d.customer, d.job, d.item, d.file, ...(d.copies?.map(c => c.file) ?? [])].join("\n")); // the file ends in the design's name
     return words.every((w) => text.includes(w));
   }).sort((a, b) => Number(!a[by]) - Number(!b[by]) || way * inOrder.compare(a[by], b[by]) || inOrder.compare(a.file, b.file) || inOrder.compare(a.folder, b.folder));
+}
+
+/** Open only a current, local file from a folder that is still on. A cached or client-supplied path is never enough. */
+async function currentFiles(row: Listed, dir: string) {
+  const list = await scan({ dir });
+  const state = list.folders.find(f => f.path === row.folder && f.on);
+  if (!state?.there || state.looking) throw new Refusal("This folder is unavailable or still being read. Try again in a moment.");
+  const files = list.designs.filter(d => d.folder === row.folder).flatMap(d => [d, ...d.copies ?? []]);
+  const here = files.find(d => d.file === row.file);
+  if (!here) throw new Refusal("This design has moved. Choose it again in the list.");
+  if (here.cannotOpen) throw new Refusal(here.cannotOpen);
+  return { here, files };
+}
+
+async function readLocal(row: Listed) {
+  const file = path.join(row.folder, row.file);
+  const design = checkKept(JSON.parse(await fs.promises.readFile(file, "utf8")));
+  if (hashOf(design) !== row.sha256) throw new Refusal("The design changed while it was being opened. Choose it again in the list.");
+  return design;
+}
+
+export async function openLibraryDesign(row: Listed, dir = dataDir()) {
+  if (row.cannotOpen) throw new Refusal(row.cannotOpen);
+  const { here, files } = await currentFiles(row, dir);
+  const design = await readLocal(here);
+  return { row: here, design, seen: files.map(d => d.sha256) };
 }
 
 // ---- kept up to date
@@ -379,7 +475,7 @@ interface Held { folder: Folder; now: Scanned; watchers: Map<string, fs.FSWatche
  * something in it changes. A folder that cannot be watched (a network drive) is looked at again every everyMs, and says so.
  * After close() nothing more is read or told. One that can be watched is looked at too, ten times less often, for a change the computer did not tell of.
  */
-export function watchLibrary(o: { onChange: (now: Library) => void; onFound?: (rows: Listed[]) => void; dir?: string; everyMs?: number }): { close: () => void } {
+export function watchLibrary(o: { onChange: (now: Library) => void; onFound?: (rows: Listed[]) => void; dir?: string; everyMs?: number; waitMs?: number; attributes?: Attributes }): { close: () => void } {
   const dir = o.dir ?? dataDir(), every = o.everyMs ?? 30000; // CAD: 30 seconds
   let list = folders(dir), held = new Map<string, Held>(), closed = false, told = "", trouble: string | undefined, note: string | undefined, turn = 0;
 
@@ -389,8 +485,9 @@ export function watchLibrary(o: { onChange: (now: Library) => void; onFound?: (r
       const h = held.get(f.path);
       return h ? { ...h.now.state, ...f, notes: [...h.now.state.notes, ...(h.unwatched && h.now.state.there ? [h.unwatched] : [])] } : off(f);
     });
-    const designs = list.flatMap((f) => held.get(f.path)?.now.rows ?? []);
-    if (!states.some((s) => s.looking)) note = saveCache(dir, designs);
+    const scans = list.map(f => held.get(f.path)?.now);
+    const designs = scans.flatMap(s => s ? withCopies(s.rows) : []);
+    if (!states.some(s => s.looking && !s.slow)) note = remember(dir, scans);
     const now: Library = { folders: states, designs, ...(trouble ? { trouble } : {}), ...(note ? { note } : {}) };
     const text = JSON.stringify(now, (k, v: unknown) => (k === "again" ? undefined : v)); // not a change the person sees
     if (text === told) return;
@@ -440,7 +537,15 @@ export function watchLibrary(o: { onChange: (now: Library) => void; onFound?: (r
   const lookIn = async (h: Held) => {
     if (h.busy || h.stop.signal.aborted) return;
     h.busy = true;
-    try { h.now = await scanFolder(h.folder, byName(h.now.rows), dir, h.stop.signal, o.onFound); } finally { h.busy = false; }
+    const have = byName(h.now.state.lastKnown ?? h.now.rows);
+    // Keep one read in flight. A slow folder reports its last list without queuing more reads behind it.
+    const late = setTimeout(() => {
+      h.now = unfinished(h.folder, [...have.values()].sort(byFile), true);
+      tell();
+    }, o.waitMs ?? 3000); // CAD: 3 seconds
+    late.unref();
+    try { h.now = await scanFolder(h.folder, have, dir, h.stop.signal, o.onFound, o.attributes); }
+    finally { clearTimeout(late); h.busy = false; }
     if (h.stop.signal.aborted) return;
     if (watch(h)) soon(h);
     tell();
