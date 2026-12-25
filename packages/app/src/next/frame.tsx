@@ -24,6 +24,7 @@ import { Timeline } from "./timeline.tsx";
 import { toolWords } from "./tool.tsx";
 import { keyOf, pressTool, tool, TOOLS } from "./tools.tsx";
 import { Tree } from "./tree.tsx";
+import { asking, stepBack, Views } from "./views.tsx";
 import { Whole } from "./whole.tsx";
 
 /** What to do next with the tool in hand. */
@@ -59,6 +60,8 @@ const MOVES = "To turn the view, drag the cube, press the arrow keys, or drag wi
 const BOX_KEYS = ["Home", "Delete", "Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z"];
 const isBox = (el: HTMLElement) => el.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !/^(checkbox|file)$/.test((el as HTMLInputElement).type);
 
+/** Nothing is open, picked or in the hand that Esc lets go of first: then it takes off what is on in the view, one at a time. */
+const free = (c: Ctx, s: Screen) => asking(c, s) || !(s.pop || s.menu || c.menu || s.finding || s.doing || c.preview || c.plateEd || c.measuring || c.facing || c.selected || s.step || s.job || s.word?.bad || document.activeElement?.closest('[data-pane="panel"]'));
 /** Esc lets go of one thing at a time. (Measuring and picking a face are let go of by the app itself.) */
 function letGo(c: Ctx, s: Screen) {
   if (s.pop) s.setPop(null);
@@ -89,12 +92,13 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
   const taken = (kept.help && !kept.at.help) || (s.page && !kept.at.panel);
   const glance = !s.job && kept.glance && hasRules(c) && (!!kept.at.glance || (s.roomy && !taken));
 
-  const covered = useRef<{ viewer: Viewer | null; was: string }>({ viewer: null, was: "" });
+  const covered = useRef<{ viewer: Viewer | null; was: string; job: boolean }>({ viewer: null, was: "", job: false });
   const place = () => layOut(root.current!, kept, held.current, (cover) => {
     const was = JSON.stringify(cover), v = viewer.current;
     if (!v || (covered.current.viewer === v && covered.current.was === was)) return;
-    covered.current = { viewer: v, was };
-    v.setCover(cover);
+    const turned = covered.current.viewer === v && covered.current.job !== s.job;
+    covered.current = { viewer: v, was, job: s.job };
+    v.setCover(cover, turned);
     v.pageMouse(true);
   });
   const latest = useRef({ c, s, place });
@@ -129,6 +133,7 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
     if (version.current === c.savedDrawn) return;
     version.current = c.savedDrawn;
     s.asked.current++; s.pick({}); s.setMenu(null);
+    if (!c.saving) { c.setAxis(""); c.setFacing(false); }
     if (!c.saving) s.hush((of) => !of || isNews(of));
     s.setDoing((d) => (c.saving && d?.kind === "sketch" ? d : null)); // the same design, saved: its sketch goes on
   }, [c.savedDrawn]);
@@ -179,8 +184,9 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const { c, s } = latest.current, box = isBox(e.target as HTMLElement);
-      if (e.key === "Escape") return letGo(c, s);
+      if (e.key === "Escape") { if (!free(c, s) || !stepBack(c, s)) return letGo(c, s); e.stopPropagation(); return s.say(null); }
       e.stopPropagation();
+      if (e.key === " " && c.letters && (e.target as HTMLElement).tagName === "CANVAS") { e.preventDefault(); return s.setFinding(true); }
       const key = keyOf(e), t = e.altKey ? undefined : TOOLS.find((x) => x.key?.split(" ").includes(key));
       if (!t || (key.length === 1 && !c.letters) || (box && (key.length === 1 || BOX_KEYS.includes(key)))) return;
       e.preventDefault();
@@ -195,6 +201,7 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
       <Bar c={c} s={s} />
       {s.job && <Whole c={c} s={s} />}
       <Over c={c} s={s} />
+      <Views c={c} s={s} />
       <Rescue c={c} s={s} />
       {kept.tree ? lists.current.tree : !s.job && <button class="ui treeback" onClick={() => s.set({ tree: true })}>Parts list</button>}
       <Cube viewer={viewer} turn={turn} />

@@ -65,10 +65,10 @@ function over(r: Box, ring: P2[]): boolean {
 
 const GAPS = [30, 48, 70, 100, 140, 190, 250, 320]; // CAD: how far from what is picked the toolbar is tried, in pixels
 const LEAD = 14, ROOM = 6; // CAD: pixels its line keeps from its corner, and pixels left clear round it
-const COST = { up: 60, side: 90, blocked: 1e4, whole: 700, picked: 1e6 } as const; // CAD: what each place costs, so below is taken before above, and over the part only when nowhere else is left
+const COST = { up: 60, side: 90, blocked: 1e6, whole: 700, picked: 1e4 } as const; // CAD: what each place costs, so below is taken before above, and over the part only when nowhere else is left
 /**
  * Where a small toolbar stands beside what is picked: inside the clear part of the view, off the whole piece when there is
- * room, never over what is picked while any other place is left. Also where its line starts and ends. When none of the places
+ * room, over what is picked only when no other place is clear, and over a panel last of all. Also where its line starts and ends. When none of the places
  * near the part is clear, every place that touches a side of something is tried: if any place is clear, one of those is.
  */
 export function beside(size: { w: number; h: number }, picked: P2[], piece: P2[], clear: Box, blocks: Box[]): { x: number; y: number; from: P2; to: P2 } {
@@ -84,7 +84,7 @@ export function beside(size: { w: number; h: number }, picked: P2[], piece: P2[]
     if (!best || cost < best.cost) best = { cost, x, y, from: a, to };
   };
   for (const a of mids) for (const [dx, dy, tax] of [[0, 1, 0], [0, -1, COST.up], [1, 0, COST.side], [-1, 0, COST.side]] as const) for (const gap of GAPS) stand(a, dx, a[0] + dx * (gap + w / 2) - w / 2, a[1] + dy * (gap + h / 2) - h / 2, tax);
-  if (best!.cost >= COST.blocked) {
+  if (best!.cost >= COST.picked) {
     const px = picked.map((p) => p[0]), py = picked.map((p) => p[1]), all = [...blocks, { x: Math.min(...px), y: Math.min(...py), w: Math.max(...px) - Math.min(...px), h: Math.max(...py) - Math.min(...py) }];
     const xs = [clear.x, clear.x + clear.w - w, mid[0] - w / 2, ...all.flatMap((b) => [Math.ceil(b.x + b.w) + ROOM, Math.floor(b.x) - ROOM - w])], ys = [clear.y, clear.y + clear.h - h, mid[1] - h / 2, ...all.flatMap((b) => [Math.ceil(b.y + b.h) + ROOM, Math.floor(b.y) - ROOM - h])];
     for (const a of mids) for (const x of xs) for (const y of ys) stand(a, a[1] < y || a[1] > y + h ? 0 : Math.sign(x + w / 2 - a[0]), x, y, 0);

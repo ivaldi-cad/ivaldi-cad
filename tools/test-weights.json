@@ -53,6 +53,7 @@
  "packages/app/test/next.tools.browser.test.ts": 23,
  "packages/app/test/next.tools.test.ts": 1,
  "packages/app/test/next.undo.browser.test.ts": 107,
+ "packages/app/test/next.views.browser.test.ts": 170,
  "packages/app/test/plate.test.ts": 1,
  "packages/app/test/preview.test.ts": 1,
  "packages/app/test/rescue.test.ts": 5,
