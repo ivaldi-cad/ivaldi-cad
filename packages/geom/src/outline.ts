@@ -166,7 +166,26 @@ function ears(outer: readonly P2[], holes: readonly (readonly P2[])[]): number[]
   // and the corner's two neighbours are the same, it is no ear. The same ears come out in the same order (step 2.11).
   const [prev, next, inWay, copies] = [-1, -1, 0, 0].map((v) => new Int32Array(pts.length).fill(v)) as [Int32Array, Int32Array, Int32Array, Int32Array];
   for (const i of ring) copies[i]!++;
+  const byX = Int32Array.from(pts.keys()).sort((i, j) => pts[i]![0] - pts[j]![0]), [xs, ys] = [0, 1].map((k) => Float64Array.from(byX, (i) => pts[i]![k]!)) as [Float64Array, Float64Array];
   const drop = (i: number) => { copies[ring[i]!]!--; ring.splice(i, 1); };
+  // The first point that keeps a corner from being an ear, or -1. On its own, so that it is made fast after a few corners and stays so.
+  // Only the points beside the corner can be in its way: those within its box, found along X. A hair of room keeps one that is on the line in doubt.
+  const blocker = (a: P2, b: P2, c: P2): number => {
+    const hair = 1e-6; // CAD: a hair of arithmetic
+    const x0 = Math.min(a[0], b[0], c[0]) - hair, x1 = Math.max(a[0], b[0], c[0]) + hair, y0 = Math.min(a[1], b[1], c[1]) - hair, y1 = Math.max(a[1], b[1], c[1]) + hair;
+    let n = 0;
+    for (let end = xs.length; n < end;) { const mid = (n + end) >> 1; if (xs[mid]! < x0) n = mid + 1; else end = mid; }
+    for (; n < xs.length && xs[n]! <= x1; n++) {
+      if (ys[n]! < y0 || ys[n]! > y1 || !copies[byX[n]!]) continue;
+      const q = pts[byX[n]!]!;
+      // A point on the new diagonal a-c blocks the ear too: cutting it would run the ring along a hole's
+      // edge (slots one above another, whose corners share an x: Client B's vented fridge back).
+      if (!inTri(q, a, b, c) && !onSeg(q, a, c)) continue;
+      if ((q[0] === a[0] && q[1] === a[1]) || (q[0] === b[0] && q[1] === b[1]) || (q[0] === c[0] && q[1] === c[1])) continue;
+      return byX[n]!;
+    }
+    return -1;
+  };
   while (ring.length > 3 && guard-- > 0) {
     let cut = false;
     for (let i = 0; i < ring.length && !cut; i++) {
@@ -185,18 +204,9 @@ function ears(outer: readonly P2[], holes: readonly (readonly P2[])[]): number[]
         }
         continue;
       }
-      if (k < 0) continue;
-      let ear = true;
-      for (const j of ring) {
-        const q = pts[j]!;
-        // A point on the new diagonal a-c blocks the ear too: cutting it would run the ring along a hole's
-        // edge (slots one above another, whose corners share an x: Client B's vented fridge back).
-        if (!inTri(q, a, b, c) && !onSeg(q, a, c)) continue;
-        if ((q[0] === a[0] && q[1] === a[1]) || (q[0] === b[0] && q[1] === b[1]) || (q[0] === c[0] && q[1] === c[1])) continue;
-        ear = false; prev[ib] = ia; next[ib] = ic; inWay[ib] = j;
-        break;
-      }
-      if (ear) { tris.push(ia, ib, ic); drop(i); cut = true; }
+      if (k < 0) { prev[ib] = ia; next[ib] = ic; inWay[ib] = ib; continue; } // an inward corner stands in its own way
+      const j = blocker(a, b, c);
+      if (j < 0) { tris.push(ia, ib, ic); drop(i); cut = true; } else { prev[ib] = ia; next[ib] = ic; inWay[ib] = j; }
     }
     if (!cut) throw new Error("outline could not be triangulated (it crosses itself)");
   }

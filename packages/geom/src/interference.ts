@@ -14,7 +14,7 @@
 import { cross, toWorld, worldBox, type Box, type ItemBody, type ItemPart, type Part, type Vec3 } from "@gerarden-cad/core/part";
 import type { SolidPart } from "@gerarden-cad/core/solids";
 import { stock } from "@gerarden-cad/core/stock";
-import { boxPoly, clipAll, planesOf, vertices, volume, width } from "./convex.ts";
+import { boxPoly, clipAll, dot, planesOf, vertices, volume, extent, type Plane } from "./convex.ts";
 import { isSolid, pieces, type Piece, type Solid } from "./shape.ts";
 
 export const OVERLAP_IN3 = 0.001;
@@ -31,7 +31,8 @@ export function overlap(a: Piece, b: Piece, corners?: Vec3[]): Overlap {
   const vol = volume(o);
   if (vol <= 0) return { volume: 0, depth: 0 };
   let depth = Infinity;
-  for (const pl of [...a.planes, ...b.planes]) depth = Math.min(depth, width(o, pl.n));
+  const at = vertices(o);
+  for (const pl of [...a.planes, ...b.planes]) depth = Math.min(depth, extent(at, pl.n));
   return { volume: vol, depth };
 }
 
@@ -41,17 +42,37 @@ export type Contact = "none" | "touch" | "bears";
 export function contact(a: Piece, b: Piece, gap = TOUCH_IN, corners?: Vec3[]): Contact {
   const slab = clipAll(a.poly, b.planes, gap, corners);
   if (slab.faces.length < 4) return "none";
-  const level = width(slab, [0, 0, 1]) <= 2 * gap + 1e-9 && width(slab, [1, 0, 0]) > 2 * gap && width(slab, [0, 1, 0]) > 2 * gap;
-  return level ? "bears" : "touch";
+  const [x0, x1, y0, y1, z0, z1] = boxOf(vertices(slab)) as [number, number, number, number, number, number];
+  return meetsAs(x1 - x0, y1 - y0, z1 - z0, gap);
+}
+const meetsAs = (x: number, y: number, z: number, gap: number): Contact => z <= 2 * gap + 1e-9 && x > 2 * gap && y > 2 * gap ? "bears" : "touch";
+/** contact() for a piece by its box and one by its ends, both of them square boxes, as most steel in a case is: what is left between the ends, without cutting anything. */
+function boxContact(box: readonly number[], ends: readonly number[], gap = TOUCH_IN): Contact {
+  const [x, y, z] = [0, 1, 2].map((i) => Math.min(box[2 * i + 1]!, ends[2 * i + 1]! + gap) - Math.max(box[2 * i]!, ends[2 * i]! - gap)) as [number, number, number]; // CAD: places in a box
+  return Math.min(x, y, z) <= 1e-9 ? "none" : meetsAs(x, y, z, gap); // CAD: what clip() cuts to
+}
+/**
+ * Whether contact() is sure to say "touch", by the corners alone, as at most mitres and tube ends of a case: what the two share
+ * reaches from one corner to another well over the height that counts as level. A corner of a counts when it is well inside b with
+ * the gap round it, and one of b when it is in or on a: a point just inside a is then beside it.
+ */
+function onlyTouches(a: Piece, b: Piece, gap = TOUCH_IN): boolean {
+  let low = Infinity, high = -Infinity;
+  const within = (corners: readonly Vec3[], planes: readonly Plane[], by: number) => {
+    for (const q of corners) if (planes.every(({ n, d }) => dot(n, q) <= d + by)) { low = Math.min(low, q[2]); high = Math.max(high, q[2]); }
+  };
+  within(cornersOf(a), b.planes, gap / 2);
+  if (high - low <= 4 * gap) within(cornersOf(b), a.planes, 1e-8); // CAD: twice what still counts as level; a hair of arithmetic
+  return high - low > 4 * gap; // CAD: twice what still counts as level
 }
 
 /**
  * Where a piece ends along X, Y and Z, by its own faces that are exactly square to them; open where it has none. A face a hair
  * off is not taken: along its length it stands somewhere else, the further out the more.
  */
-function squareEnds(b: Piece): number[] {
+function squareEnds(planes: readonly Plane[]): number[] {
   const e = [-Infinity, Infinity, -Infinity, Infinity, -Infinity, Infinity]; // laid out as a box: x0 x1 y0 y1 z0 z1
-  for (const { n, d } of b.planes) for (let i = 0; i < 3; i++) { // CAD: three axes
+  for (const { n, d } of planes) for (let i = 0; i < 3; i++) { // CAD: three axes
     if (n[(i + 1) % 3] !== 0 || n[(i + 2) % 3] !== 0) continue; // CAD: the other two axes; a turn of 1e-9 still leaves n[i] at 1
     if (n[i] === 1) e[2 * i + 1] = Math.min(e[2 * i + 1]!, d); // CAD: places in a box
     else if (n[i] === -1) e[2 * i] = Math.max(e[2 * i]!, -d); // CAD: places in a box
@@ -64,6 +85,14 @@ const outside = (box: readonly number[], ends: readonly number[], by: number) =>
 /** Whether contact() could say "bears": not where those faces leave a strip too narrow, as two upright sheets side by side do. */
 const mayBear = (box: readonly number[], ends: readonly number[], gap = TOUCH_IN) => [0, 1].every((i) =>
   Math.min(box[2 * i + 1]!, ends[2 * i + 1]! + gap) - Math.max(box[2 * i]!, ends[2 * i]! - gap) > 2 * gap - 1e-6); // CAD: places in a box; a hair to the safe side: a pair in doubt is worked out
+/** Whether a piece stands straight up, each face exactly upright or exactly level: what two such pieces share is then as high as their heights share, all over. */
+const upright = (p: Piece) => p.planes.every(({ n }) => n[2] === 0 || (n[0] === 0 && n[1] === 0));
+/** Whether two upright pieces share more height than counts as level, so that contact() cannot say "bears". */
+const sharesHeight = (box: readonly number[], ends: readonly number[], gap = TOUCH_IN) =>
+  Math.min(box[5]!, ends[5]! + gap) - Math.max(box[4]!, ends[4]! - gap) > 2 * gap + 1e-6; // CAD: places in a box; a hair to the safe side
+
+/** Whether a piece is a box square to X, Y and Z: six faces, each exactly so. */
+const isBox = (p: Piece, ends: readonly number[]) => p.planes.length === 6 && ends.every(Number.isFinite); // CAD: faces of a box
 
 /** pieces: made when first asked for, as a part whose pairs are all known needs none. */
 interface Item { part: Solid; box: number[]; readonly pieces: Piece[] }
@@ -112,15 +141,17 @@ function inOwnHole(body: ItemBody, s: Part): boolean {
   });
 }
 
+const cornersOf = (p: Piece) => p.corners ?? vertices(p.poly);
 /** A piece's world box, worked out once. */
 const boxes = new WeakMap<Piece, number[]>();
 function pieceBox(p: Piece): number[] {
   let b = boxes.get(p);
-  if (!b) {
-    b = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
-    for (const f of p.poly.faces) for (const q of f.pts) for (let i = 0; i < 3; i++) { b[2 * i] = Math.min(b[2 * i]!, q[i]!); b[2 * i + 1] = Math.max(b[2 * i + 1]!, q[i]!); }
-    boxes.set(p, b);
-  }
+  if (!b) boxes.set(p, b = boxOf(cornersOf(p)));
+  return b;
+}
+function boxOf(corners: readonly Vec3[]): number[] {
+  const b = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+  for (const q of corners) for (let i = 0; i < 3; i++) { b[2 * i] = Math.min(b[2 * i]!, q[i]!); b[2 * i + 1] = Math.max(b[2 * i + 1]!, q[i]!); }
   return b;
 }
 
@@ -178,26 +209,32 @@ function workOut(A: Item, B: Item): PairResult {
   const r: PairResult = { volume: 0, depth: 0, touch: false, bears: false };
   // Only the pieces near the other part, and only pairs whose own boxes are near: pieces farther apart than the touch
   // gap neither overlap nor touch, so this gives the same answer as every pair (a laser outline is hundreds of prisms).
-  const by = (ps: Piece[], other: number[]) => ps.map((p) => ({ p, box: pieceBox(p) })).filter((x) => near(x.box, other, TOUCH_IN));
-  const as = by(A.pieces, B.box), bs = by(B.pieces, A.box).map((x) => ({ ...x, ends: squareEnds(x.p) }));
+  const by = (ps: Piece[], other: number[]) => ps.filter((p) => near(pieceBox(p), other, TOUCH_IN));
+  const as = by(A.pieces, B.box), bs = by(B.pieces, A.box).map((p): { p: Piece; box: number[]; ends?: number[]; upright?: boolean } => ({ p, box: pieceBox(p) }));
   // Two parts that only meet share nothing, so once they touch, and bear or cannot, the rest of their pieces add nothing.
-  const all = [0, 1, 2, 3, 4, 5].map((i) => bs.reduce((e, b) => (i % 2 ? Math.max : Math.min)(e, b.ends[i]!), i % 2 ? -Infinity : Infinity)); // CAD: places in a box
-  const apart = outside(A.box, B.box, 0), flat = !mayBear(A.box, all);
-  for (const { p: pa, box } of as) {
-    let corners: Vec3[] | undefined;
-    for (const { p: pb, box: other, ends } of bs) {
-      if (!near(box, other, TOUCH_IN) || outside(box, ends, TOUCH_IN)) continue;
-      if (!apart && !outside(box, other, 0)) {
-        const o = overlap(pa, pb, corners ??= vertices(pa.poly));
+  const apart = outside(A.box, B.box, 0);
+  // So their order is free then. Of an outline's triangles the last are its body and the first its clipped corners, and two sheets
+  // meet on their bodies: from the last on, a curved table's sheets are done after a few pairs and not after thousands.
+  if (apart) { as.reverse(); bs.reverse(); }
+  let flat: boolean | undefined;
+  const cannotBear = () => flat ??= ![...new Set(bs.map((b) => b.p.flats ?? b.p.planes))].some((faces) => mayBear(A.box, squareEnds(faces)));
+  for (const pa of as) {
+    const box = pieceBox(pa);
+    let corners: Vec3[] | undefined, square: boolean | undefined, stands: boolean | undefined;
+    for (const b of bs) {
+      if (!near(box, b.box, TOUCH_IN) || outside(box, b.ends ??= squareEnds(b.p.planes), TOUCH_IN)) continue;
+      if (!apart && !outside(box, b.box, 0)) {
+        const o = overlap(pa, b.p, corners ??= cornersOf(pa));
         r.volume += o.volume;
         r.depth = Math.max(r.depth, o.depth);
       }
       // They meet as soon as one pair of pieces does; after that only a pair that may bear can add to it (step 2.11).
-      if (r.touch && (r.bears || !mayBear(box, ends))) continue;
-      const k = contact(pa, pb, TOUCH_IN, corners ??= vertices(pa.poly));
+      if (r.touch && (r.bears || !mayBear(box, b.ends) || (sharesHeight(box, b.ends) && (stands ??= upright(pa)) && (b.upright ??= upright(b.p))))) continue;
+      square ??= isBox(pa, squareEnds(pa.planes));
+      const k = square && isBox(b.p, b.ends) ? boxContact(box, b.ends) : onlyTouches(pa, b.p) ? "touch" : contact(pa, b.p, TOUCH_IN, corners ??= cornersOf(pa));
       if (k !== "none") r.touch = true;
       if (k === "bears") r.bears = true;
-      if (apart && r.touch && (r.bears || flat)) return r;
+      if (apart && r.touch && (r.bears || cannotBear())) return r;
     }
   }
   return r;

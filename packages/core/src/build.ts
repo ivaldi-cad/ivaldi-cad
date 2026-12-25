@@ -60,12 +60,16 @@ function buildFrom(design: Design): Build & { design: Design } {
     out.parts.push(...drawnParts(design.drawn, out.parts.length + 1));
     keepSolids(out.parts, design.drawn);
   }
-  const lines = LINES[design.template];
-  if (lines) out.customer = oneReading(() => lines(design.params, out.parts));
-  const c = design.drawing?.customer;
-  if (c && (c.spec || c.confirm)) {
-    const base = out.customer ?? { spec: [], confirm: [] };
-    out.customer = { spec: c.spec ?? base.spec, confirm: c.confirm ?? base.confirm };
+  const lines = LINES[design.template], c = design.drawing?.customer;
+  if (lines || c?.spec || c?.confirm) {
+    // Written at their first read, as the shop's notes are (withNotes): only the papers read them, and a check builds a design three times (step 2.12).
+    const made = out.customer;
+    let kept: CustomerNotes | undefined;
+    const written = (): CustomerNotes => {
+      const base = (lines ? oneReading(() => lines(design.params, out.parts)) : made) ?? { spec: [], confirm: [] };
+      return c?.spec || c?.confirm ? { spec: c.spec ?? base.spec, confirm: c.confirm ?? base.confirm } : base;
+    };
+    Object.defineProperty(out, "customer", { get: () => (kept ??= written()), enumerable: true, configurable: true });
   }
   return Object.assign(out, { design }); // not a copy: that would write the notes for every trial build, read or not
 }

@@ -80,7 +80,9 @@ export function clip(poly: Poly, pl: Plane): Poly {
 }
 
 /** The part of a polyhedron inside all of the planes, each moved out by so much. all: its corners, from a caller that asks many times. */
-export function clipAll(poly: Poly, planes: Plane[], out = 0, all = vertices(poly)): Poly {
+export function clipAll(poly: Poly, planes: readonly Plane[], out = 0, all?: readonly Vec3[]): Poly {
+  if (!planes.length) return poly; // a square end is no cut
+  all ??= vertices(poly);
   // What is left only gets smaller, so a plane every corner is outside of leaves nothing and one they are all inside of cuts
   // nothing, whatever the others cut. Most pairs of a curved table's thousands of prisms end here (step 2.11).
   const cuts: Plane[] = [];
@@ -114,16 +116,21 @@ export function vertices(poly: Poly): Vec3[] {
 }
 
 /** Extent of a polyhedron along a unit direction. */
-export function width(poly: Poly, u: Vec3): number {
-  const d = vertices(poly).map((p) => dot(u, p));
+export const width = (poly: Poly, u: Vec3): number => extent(vertices(poly), u);
+/** width() for corners already in hand. */
+export function extent(corners: readonly Vec3[], u: Vec3): number {
+  const d = corners.map((p) => dot(u, p));
   return d.length ? Math.max(...d) - Math.min(...d) : 0;
 }
 
+/** Where a part's own point lies in the world: toWorld written out, in its order and so to the same last bit, as a curved table asks it 50,000 times (step 2.11). */
+export function placer({ o, x, y }: Placement): (q: Vec3) => Vec3 {
+  const z = cross(x, y);
+  return (q) => [o[0] + q[0] * x[0] + q[1] * y[0] + q[2] * z[0], o[1] + q[0] * x[1] + q[1] * y[1] + q[2] * z[1], o[2] + q[0] * x[2] + q[1] * y[2] + q[2] * z[2]];
+}
 /** A local polyhedron placed in the world (rotation and move only). */
 export function place(poly: Poly, p: Placement): Poly {
-  // toWorld written out, in its order and so to the same last bit: a curved table asks it 150,000 times (step 2.11).
-  const { o, x, y } = p, z = cross(x, y);
+  const { x, y } = p, z = cross(x, y), at = placer(p);
   const rot = (n: Vec3): Vec3 => [n[0] * x[0] + n[1] * y[0] + n[2] * z[0], n[0] * x[1] + n[1] * y[1] + n[2] * z[1], n[0] * x[2] + n[1] * y[2] + n[2] * z[2]];
-  const at = (q: Vec3): Vec3 => [o[0] + q[0] * x[0] + q[1] * y[0] + q[2] * z[0], o[1] + q[0] * x[1] + q[1] * y[1] + q[2] * z[1], o[2] + q[0] * x[2] + q[1] * y[2] + q[2] * z[2]];
   return { faces: poly.faces.map((f) => ({ n: rot(f.n), pts: f.pts.map(at) })) };
 }

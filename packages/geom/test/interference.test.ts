@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { bedPlatform, buildDesign, worldBox, type Part } from "@gerarden-cad/core";
+import { bedPlatform, buildDesign, OUTLINES, worldBox, type Part } from "@gerarden-cad/core";
 import { analyse, boxPoly, clip, clipAll, contact, forgetPairs, isSolid, overlap, pieces, planesOf, triangulate, volume, width, OVERLAP_IN3, PENETRATION_IN, TOUCH_IN, type P2, type Piece } from "../src/index.ts";
 
 const GOLDENS = path.resolve(import.meta.dirname, "../../../fixtures/beds");
@@ -137,6 +137,45 @@ test("a board far out on an angle turned by a hair still bears on it, so it does
     if (far && turn && bears) farBears++;
   }
   assert.ok(farBears > 4, "it does bear there");
+});
+
+test("two square parts meet as their pieces, really cut, say: the short way for boxes is the same answer (step 2.12)", () => {
+  const slat = BEDS[2]![1]().find((p) => p.role === "slat.1");
+  assert.ok(slat?.shape === "board");
+  const [, , y0, y1, z0, z1] = worldBox(slat), wide = y1 - y0, thick = z1 - z0, hair = [0, 1e-10, -1e-10, 1e-7, -1e-7, 0.001], seen = new Set<string>();
+  const at = (o: [number, number, number]): Part => ({ ...slat, length: 6, place: { o, x: [1, 0, 0], y: [0, 1, 0] } });
+  // One on the other or beside it, at the ends of the touch gap and of the lap that counts as bearing, give or take a hair.
+  for (const far of [0, 1000]) for (const up of [0, TOUCH_IN, thick, thick + TOUCH_IN]) for (const lap of [0, TOUCH_IN, 1]) for (const a of hair) for (const b of hair) {
+    const ps = [at([far, far, 0]), { ...at([far + 1, far + wide - lap + a, up + b]), id: "other" }];
+    const [p, q] = ps.filter(isSolid).map((x) => pieces(x)[0]!) as [Piece, Piece], k = contact(p, q);
+    forgetPairs();
+    assert.deepEqual(analyse(ps).joints.map((j) => j.bears), k === "none" ? [] : [k === "bears"], `${far} ${up} ${lap} ${a} ${b}`);
+    seen.add(k);
+  }
+  assert.equal(seen.size, 3, "none, touch and bears are all in it");
+});
+
+test("two mitred members at a corner, open or closed by a hair, meet as their pieces, really cut, say (step 2.12)", () => {
+  const angle = BEDS[2]![1]().find((p) => p.shape === "linear" && p.stock === "angle 1x1x1/8"), seen = new Set<string>();
+  assert.ok(angle?.shape === "linear");
+  const cut = { angle: 45, long: "-y" } as const, L = 20, r = Math.SQRT1_2;
+  // Laid flat and standing; the mitre open by g, and one member higher than the other by up.
+  for (const [u, w, h] of [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[1, 0, 0], [0, 0, 1], [0, -1, 0]]] as const) for (const far of [0, 1000])
+    for (const g of [-0.001, 0, 1e-9, 0.0018, 0.0021, 0.004, 0.006]) for (const up of [0, 0.001, 0.125, 1, 1.001, 1.003]) {
+      const at = (k: number, along: number): number => far + (L + g * r) * u[k]! * along + g * r * w[k]! * along + up * h[k]! * along;
+      const ps = [0, 1].map((n) => ({ ...angle, id: `m${n}`, length: L, features: [], ends: [cut, cut], place: { o: [at(0, n), at(1, n), at(2, n)], x: n ? w : u, y: n ? u.map((v) => 0 - v) : w } })) as unknown as Part[];
+      const [a, b] = ps.filter(isSolid).map(pieces) as [Piece[], Piece[]], all = a.flatMap((p) => b.map((q) => contact(p, q))).filter((k) => k !== "none");
+      forgetPairs();
+      assert.deepEqual(analyse(ps).joints.map((j) => j.bears), all.length ? [all.includes("bears")] : [], `${far} ${g} ${up}`);
+      seen.add(all.includes("bears") ? "bears" : all[0] ?? "none");
+    }
+  assert.equal(seen.size, 3, "none, touch and bears are all in it");
+  // A gusset stood on edge against a strap: its triangles lean, so how much height the two share says nothing of whether they are level.
+  const on = [{ ...angle, stock: "strap 1/8x1.5", length: 4, features: [], ends: [{ angle: 90, long: "-y" }, { angle: 45, long: "+z" }], place: { o: [12.002, 9.996, 12.002], x: [0, 1, 0], y: [0, 0, 1] } },
+    { ...angle, id: "gusset", shape: "sheet", stock: "sheet 11ga", w: OUTLINES.gusset.w, h: OUTLINES.gusset.h, r: 0, holes: [], notches: [], outline: OUTLINES.gusset, place: { o: [12, 10, 13.502 + OUTLINES.gusset.w], x: [0, 0, -1], y: [0, 1, 0] } }] as unknown as Part[];
+  const [strap, gusset] = on.filter(isSolid).map(pieces) as [Piece[], Piece[]];
+  assert.ok(strap.some((p) => gusset.some((q) => contact(p, q) === "bears")));
+  assert.deepEqual(analyse(on).joints.map((j) => j.bears), [true]);
 });
 
 test("what is kept of one question cannot be changed by who asked it (step 2.11): an outline's triangles, and a piece's corners", () => {
