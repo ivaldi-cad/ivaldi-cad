@@ -37,11 +37,13 @@ export function stepWords(f: Feature): string {
   }
 }
 
-function checkList(list: unknown): Feature[] {
+/** `checkFeature` is the engine's reader of one step, so a step is refused here in the same words as everywhere. */
+function checkList(list: unknown, checkFeature: (step: unknown, i: number) => void): Feature[] {
   if (!Array.isArray(list)) throw new Refusal("Give a list of steps to build.");
   if (list.length > MOST_STEPS) throw new Refusal(`That list has ${list.length} steps; the most this builds is ${MOST_STEPS}.`);
   list.forEach((f, i) => {
     if (!f || typeof f !== "object" || !OPS.has((f as { op?: unknown }).op as string)) throw new Refusal(`Step ${i + 1} is not a step this program knows.`);
+    checkFeature(f, i);
   });
   return list as Feature[];
 }
@@ -50,7 +52,7 @@ function checkList(list: unknown): Feature[] {
 export async function timeline(o: { design?: unknown; part?: unknown; features?: unknown; upTo?: unknown; section?: unknown }): Promise<TimelineAnswer> {
   const brep = await import("@gerarden-cad/brep");
   let part: string | undefined, list: Feature[];
-  if (o.features !== undefined) list = checkList(o.features);
+  if (o.features !== undefined) list = checkList(o.features, brep.checkFeature);
   else if (o.design && typeof o.part === "string" && o.part) {
     const found = buildDesign(checkDesign(o.design)).parts.filter(isSolid).find((p) => p.name === o.part);
     if (!found) throw new Refusal(`There is no part called ${o.part} in this design.`);
@@ -58,8 +60,9 @@ export async function timeline(o: { design?: unknown; part?: unknown; features?:
     list = brep.openUp(found);
   } else throw new Refusal("Give a design and a part to open up, or a list of steps to build.");
   if (list.length === 0) throw new Refusal("A list of steps needs at least one step.");
-  const upTo = o.upTo === undefined ? undefined : Number(o.upTo);
-  if (upTo !== undefined && (!Number.isInteger(upTo) || upTo < 0 || upTo >= list.length)) throw new Refusal(`There is no step ${Number(o.upTo) + 1} in this list of ${list.length}.`);
+  const upTo = o.upTo;
+  if (upTo !== undefined && typeof upTo !== "number") throw new Refusal(`The roll-back marker, upTo, is ${JSON.stringify(upTo)}. Give the number of the step to stop at, from 0 for the first.`);
+  if (upTo !== undefined && (!Number.isInteger(upTo) || upTo < 0 || upTo >= list.length)) throw new Refusal(`There is no step ${upTo + 1} in this list of ${list.length}.`);
   const cut = o.section as { plane?: unknown; at?: unknown } | undefined;
   if (cut !== undefined && (!cut || !["XY", "XZ", "YZ"].includes(cut.plane as string) || typeof cut.at !== "number" || !Number.isFinite(cut.at))) throw new Refusal("A section needs a plane (XY, XZ or YZ) and a position in inches.");
   await brep.initKernel();
