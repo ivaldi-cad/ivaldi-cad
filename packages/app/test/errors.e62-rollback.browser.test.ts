@@ -63,6 +63,35 @@ for (const screen of ["old", "new"] as const) {
     assert.equal(await eye(p, "C").getAttribute("aria-pressed"), "false", "and its eye is shut");
   });
 
+  test(`Part of E62: "Show everything" shows a part too that a roll back has taken away for now (${screen} screen; no fading, detail view or folds)`, async (t) => {
+    const p = await start(rails);
+    t.after(() => p.context().close());
+    await eye(p, "C").click();
+    assert.deepEqual(await hidden(p), ["C"]);
+    await p.evaluate(() => window.app.setMarker(2));
+    await p.locator('.view[data-shown="2"]').waitFor();
+    await p.locator(screen === "old" ? ".browser .part .name" : '[data-pane="tree"] .pick').first().click({ button: "right" });
+    await p.getByRole("menuitem", { name: "Show everything" }).click();
+    await p.evaluate(() => window.app.setMarker(null));
+    await p.locator('.view[data-shown="3"]').waitFor();
+    assert.deepEqual(await hidden(p), [], "C shows");
+  });
+
+  test(`Part of E62: a new part shows when it has the name of a hidden one that was deleted while it was rolled past (${screen} screen; no fading, detail view or folds)`, async (t) => {
+    const p = await start(rails);
+    t.after(() => p.context().close());
+    await eye(p, "C").click();
+    assert.deepEqual(await hidden(p), ["C"]);
+    await p.evaluate(() => window.app.setMarker(2));
+    await p.locator('.view[data-shown="2"]').waitFor();
+    await put(p, "C");
+    await hidden(p);
+    await put(p, null, rail("C", 12));
+    await p.evaluate(() => window.app.setMarker(null));
+    await p.locator('.view[data-shown="3"]').waitFor();
+    assert.deepEqual(await hidden(p), [], "the new C shows");
+  });
+
   test(`Part of E62: a hidden part is hidden again when Undo, Redo, Undo changes or a step turned on brings it back (${screen} screen; no fading, detail view or folds)`, async (t) => {
     const p = await start(rails);
     t.after(() => p.context().close());

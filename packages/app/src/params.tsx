@@ -6,6 +6,7 @@ import { useHistoryHold } from "./next/history.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { invalidSize, SAVING } from "./boxes.tsx";
 import type { SaveAnswer, SaveFor } from "./save.ts";
+import { store } from "./store.ts";
 import type { Ctx } from "./state.tsx";
 import { emptyBox, fallback, foldHelp, inUse, noChoice, oldSaveWaits, SAY, settingNow, shownSetting as show, typedSetting, wasWords, withSetting, type Draft, type ParamInfo, type TemplateInfo } from "./settings.ts";
 export type { SaveAnswer, SaveFor } from "./save.ts";
@@ -38,7 +39,7 @@ export function SaveBar({ count, held, onUndo, onSave, saving, saveFor, first, f
   useEffect(() => { if (count) setAnswer(null); }, [count]);
   const whole = !saveFor || (!!whom.customer.trim() && !!whom.job.trim() && !!whom.item.trim());
   const save = async () => {
-    try { localStorage.setItem("ivaldi.by", by.trim()); } catch { /* this computer keeps nothing */ }
+    store("ivaldi.by", by.trim());
     const a = await onSave(by.trim(), why.trim(), saveFor ? { customer: whom.customer.trim(), job: whom.job.trim(), item: whom.item.trim() } : undefined);
     setAnswer(a);
     if (a?.ok) setForm((f) => ({ ...f, why: a.already ? f.why : "", whom: { customer: "", job: "", item: "" } }));

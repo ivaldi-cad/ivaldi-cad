@@ -84,6 +84,23 @@ for (const storage of ["full", "turned off"] as const) {
   });
 }
 
+for (const screen of ["old", "new"] as const) {
+  test(`E58: a change of screen that cannot be kept is said once, also with the browser's Back and Forward (from the ${screen} screen)`, async (t) => {
+    const p = await start("full", screen), bar = p.locator(".nx .bar"), other = screen === "old" ? "visible" : "hidden";
+    t.after(() => p.context().close());
+    if (screen === "old") await p.getByRole("button", { name: "Try the new screen" }).click(); else await use(p, "oldscreen");
+    await bar.waitFor({ state: other });
+    await line(p).waitFor({ timeout: 3000 });
+    await p.keyboard.press("Escape"); // on the new screen it stays until it is let go of
+    await line(p).waitFor({ state: "hidden" });
+    for (const way of ["goBack", "goForward", "goBack"] as const) {
+      await p[way]();
+      await bar.waitFor({ state: way === "goForward" ? other : other === "visible" ? "hidden" : "visible" });
+      assert.equal(await said(p), 1, way);
+    }
+  });
+}
+
 test("E58: a saver's name that cannot be kept is said too, and the version is saved", async (t) => {
   const p = await start("full", "old");
   t.after(() => p.context().close());
@@ -95,5 +112,21 @@ test("E58: a saver's name that cannot be kept is said too, and the version is sa
   await Promise.all([p.waitForResponse("**/api/save"), p.getByRole("button", { name: "Save as v1" }).click()]);
   await line(p).waitFor({ timeout: 3000 });
   await p.locator(".saved", { hasText: "Saved v1" }).waitFor();
+  assert.equal(await said(p), 1);
+});
+
+test("E58: a name typed for shop files that cannot be kept is said too, and the files are asked for", async (t) => {
+  const p = await start("turned off", "old");
+  t.after(() => p.context().close());
+  await p.route("**/api/shop", (r) => r.fulfill({ json: { ok: false, refusal: "not in this test" } }));
+  await p.getByLabel("Design").selectOption(await p.getByLabel("Design").locator("option", { hasText: "Table v1 (saved)" }).getAttribute("value"));
+  await p.getByRole("button", { name: "Make shop files" }).click();
+  const panel = p.getByRole("region", { name: "Shop files" });
+  await panel.getByLabel("Your name").fill("Dana");
+  await panel.getByLabel("Why").fill("For the laser");
+  assert.equal(await said(p), 0, "nothing was kept yet");
+  await panel.getByRole("button", { name: "Make them" }).click();
+  await line(p).waitFor({ timeout: 3000 });
+  await panel.getByText("not in this test").waitFor();
   assert.equal(await said(p), 1);
 });

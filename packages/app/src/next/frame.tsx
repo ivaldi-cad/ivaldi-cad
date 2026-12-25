@@ -130,17 +130,6 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
   // "Undo changes" took away what a tool in hand had changed too, so it goes, and puts nothing back.
   const draft = c.drawn !== c.savedDrawn, drafted = useRef(draft);
   useLayoutEffect(() => { if (drafted.current && !draft && c.preview) stop(c, s, true); drafted.current = draft; }, [draft]);
-  // A hidden part that a roll back takes away is hidden again when it comes back; the app itself forgets it by then (E62).
-  const unseen = useRef({ pick: c.pick, was: [] as string[], gone: new Set<string>() });
-  useLayoutEffect(() => {
-    if (unseen.current.pick !== c.pick) unseen.current = { pick: c.pick, was: [], gone: new Set() };
-    const { was, gone } = unseen.current, here = new Map(c.solids.map((p) => [nameOf(c, p.id), p.id]));
-    if (c.rolled !== undefined) for (const n of was) if (!here.has(n)) gone.add(n);
-    const back = [...gone].filter((n) => here.has(n));
-    for (const n of back) gone.delete(n);
-    unseen.current.was = [...here].filter(([, id]) => c.hidden.has(id)).map(([n]) => n);
-    if (back.length) c.setHidden(new Set([...c.hidden, ...back.map((n) => here.get(n)!)]));
-  }, [c.solids, c.hidden, c.pick]);
   // Closing the window is "Not now" to a design being started: the next time it shows the designs again.
   const pageWas = useRef(s.page);
   useLayoutEffect(() => { if (pageWas.current === "files" && c.starting) c.setStarting(null); pageWas.current = s.page; }, [s.page]);
