@@ -3,7 +3,7 @@
 // is at that moment, so an answer that comes late never brings an old list back (E48). The boxes on the screen are in
 // sketch.tsx and tool.tsx. It is a .tsx, as tools.tsx is, because it takes from
 // screen files, which only a browser or the build can load.
-import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnPlate, DrawnRevolve, DrawnStep } from "@gerarden-cad/core/drawn";
+import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnPlate, DrawnRevolve, DrawnShell, DrawnStep } from "@gerarden-cad/core/drawn";
 import { isFromSketch, planeFrame, type SketchPlane } from "@gerarden-cad/core/drawn";
 import { Refusal } from "@gerarden-cad/core/design";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
@@ -15,7 +15,7 @@ import { differs, editor, sizedStep } from "../editing.ts";
 import { newFrame } from "../member.ts";
 import { changed, isWood, noRepeat, patternHeld, putOnFace, SAY, type Cut, type PickedOn } from "../plate.ts";
 import { nextSketchName, solve } from "../sketcher.tsx";
-import { applyPreview, hasCircles, isNewPart, isSolid, placeBefore, profilesOf, rowDirections, rowFields, solidResult, withRow, type SolidStep } from "../solids/rules.ts";
+import { applyPreview, hasCircles, isBoxStep, EDGE_AXES, isNewPart, isSolid, newCombine, newEdges, newShell, NO_SHELL_TARGET, noResult, placeBefore, profilesOf, rowDirections, rowFields, shellTargets, solidLabel, solidResult, withRow, type ReplayStep, type SolidStep } from "../solids/rules.ts";
 import type { Ctx } from "../state.tsx";
 import type { FaceHit, View } from "../viewer.ts";
 import { at3, onFlat, type Flat, type P2, type P3 } from "./page.ts";
@@ -23,7 +23,7 @@ import { EMPTY, type How, type Live, type Screen } from "./screen.ts";
 import { hangsWith, looseLocks, outlines, withShape, without, type Shape } from "./shapes.ts";
 import type { OldPlace } from "./switch.ts";
 
-export type Pull = SolidStep;
+export type Pull = ReplayStep;
 /** Where a sketch goes: its plane, its zero, and whether out is toward whoever looks at that plane. */
 export interface On { plane: SketchPlane; at: P3; toward?: boolean | undefined }
 export const PLANES: { name: string; on: On }[] = [
@@ -238,6 +238,9 @@ export function onFace(c: Ctx, s: Screen, f: FaceHit, shape: Shape | null): void
   tryTo(s, () => { const { plane, at, toward } = sketchOnFace(f, nameOf(c, f.id)); startSketch(c, s, { plane, at, toward }, shape); });
 }
 export const nameOf = (c: Ctx, id: string) => { const p = c.solids.find((x) => x.id === id); return p ? ("where" in p && p.role.startsWith("drawn.") ? p.where : p.name) : id; };
+/** A part that is not seen, by its eye in the list or by "show only": nothing of it is offered to a click, or named. */
+export const unseen = (c: Ctx, id: string) => c.hidden.has(id) || !!c.only && !c.xray && c.solids.find((x) => x.id === id)?.assembly !== c.only;
+export const unseenPart = (c: Ctx, name: string) => { const id = c.solids.find((p) => nameOf(c, p.id) === name)?.id; return !!id && unseen(c, id); };
 /** The next click on a face goes to this tool. */
 export function askFace(c: Ctx, then: (f: FaceHit) => void): void {
   c.setMeasuring(false);
@@ -312,7 +315,7 @@ export function sketchFor(c: Ctx, s: Screen): DrawnSketch | undefined {
   return shut.find((k) => k.name === s.step) ?? shut.filter((k) => !usersOf(c, k.name).length).at(-1);
 }
 /** Opens the box of a new step made from that sketch. */
-function startFrom(c: Ctx, s: Screen, make: (k: DrawnSketch) => Pull): void {
+function startFrom(c: Ctx, s: Screen, make: (k: DrawnSketch) => SolidStep): void {
   const drawn = finish(c, s), k = sketchFor(c, { ...s, step: drawn ?? s.step });
   stop(c, s);
   if (!k) return s.say(c.sketches.length ? "Every closed sketch is used already. Draw another, or pick one in the timeline to use it again." : "This needs a closed sketch first. Start one with New sketch.");
@@ -323,7 +326,7 @@ export const startRevolve = (c: Ctx, s: Screen) => startFrom(c, s, (k) => ({ nam
 /** The steps a solid step stands on: those before it, or before where it will go. */
 const before = (c: Ctx, step: Pull) => { const all = steps(c), at = all.findIndex((d) => d.name === step.name); return all.slice(0, at < 0 ? placeBefore(all, c.solidBefore) : at); };
 /** The sketches a step can be made from: the closed ones, or those with circles for a hole. */
-export const profiles = (c: Ctx, step: Pull) => profilesOf(c.sketches, before(c, step), step.kind === "hole").filter((k) => step.kind === "hole" || k.name === step.sketch || outlines(k).some((o) => o.closed));
+export const profiles = (c: Ctx, step: SolidStep) => profilesOf(c.sketches, before(c, step), step.kind === "hole").filter((k) => step.kind === "hole" || k.name === step.sketch || outlines(k).some((o) => o.closed));
 /** The step made from another sketch. An extrude that went out of its page, or into it, still does. */
 export function onSketch<T extends DrawnExtrude | DrawnRevolve>(c: Ctx, step: T, k: DrawnSketch): T {
   const was = sketchOf(c, step.sketch), turned = step.kind === "extrude" && step.way !== "both" && was && outOf(was) !== outOf(k);
@@ -343,6 +346,53 @@ function hold(c: Ctx, s: Screen, step: Pull, was: DrawnSketch | null | undefined
 }
 
 export const FROM_BELOW = "From this side a hole can only go all the way. Drill it from the other side to stop it part way.";
+export const NOT_PLAIN = needs.box;
+/** The boxes a Fillet, a Chamfer or a Shell can work on: no other step works on them yet. */
+export function plainBoxes(c: Ctx, step: Pull): string[] {
+  const { committed, verifiedPreview, previewParts } = c.modelled, all = steps(c), known = !!committed && c.rolled === undefined;
+  return shellTargets(before(c, step), known ? all : applyPreview(all, step, c.solidBefore), known ? committed.parts : verifiedPreview ? previewParts : undefined).map((d) => d.name);
+}
+/** A box as its steps make it, before anything is rounded or joined to it: from where to where along X, Y and Z. */
+export function boxOf(c: Ctx, name: string): number[] | null {
+  const d = steps(c).find((x) => x.name === name), k = d?.kind === "extrude" ? sketchOf(c, d.sketch) : undefined;
+  if (d?.kind !== "extrude" || !k) return null;
+  const page = flat(k), ways = d.way === "both" ? [-d.distance / 2, d.distance / 2] : [0, d.way === "toward" ? d.distance : -d.distance]; // CAD: half of it goes each way
+  const all = outlines(k).flatMap((o) => o.pts).flatMap((q) => ways.map((far) => at3(page, q).map((x, i) => x + page.n[i]! * far)));
+  return all.length ? [0, 1, 2].flatMap((i) => [Math.min(...all.map((p) => p[i]!)), Math.max(...all.map((p) => p[i]!))]) : null; // CAD: X, Y and Z
+}
+/** The side of a box a clicked face belongs to, an inner face of a hollow one too; null when it leans. */
+export function openSide(c: Ctx, name: string, f: FaceHit): DrawnShell["open"] | null {
+  const i = f.normal.findIndex((x) => Math.abs(x) > SQUARE), box = boxOf(c, name);
+  return i < 0 || !box ? null : { axis: EDGE_AXES[i]!, side: Math.abs(f.point[i]! - box[2 * i]!) < Math.abs(f.point[i]! - box[2 * i + 1]!) ? "min" : "max" };
+}
+const SQUARE = 0.99; // CAD: how nearly a face must look along an axis to be a side of a box
+/** The part that is picked, by its face, in the view or by its step. */
+const pickedPart = (c: Ctx, s: Screen) => (s.face ? nameOf(c, s.face.id) : c.selected ? nameOf(c, c.selected) : undefined);
+/** Round, cut off or hollow a box: the one that is picked, else the last one made. */
+function startBox(c: Ctx, s: Screen, kind: "fillet" | "chamfer" | "shell"): void {
+  const face = s.face, picked = pickedPart(c, s);
+  finish(c, s); stop(c, s);
+  const all = steps(c), parts = c.rolled === undefined ? c.modelled.committed?.parts : undefined;
+  const boxes = shellTargets(all.slice(0, c.rolled ?? all.length), all, parts).map((d) => d.name).filter((name) => !unseenPart(c, name));
+  if (picked && !boxes.includes(picked)) return s.say(`${picked} is not a plain box. ${NOT_PLAIN}`);
+  const into = picked ?? boxes.at(-1);
+  if (!into) return s.say(NOT_PLAIN);
+  c.setMarker(null);
+  if (kind !== "shell") return reopen(c, s, newEdges(kind, stepName(c, solidLabel[kind]), into));
+  const step = newShell(stepName(c, solidLabel.shell), into);
+  reopen(c, s, { ...step, open: (face && openSide(c, into, face)) ?? step.open });
+}
+export const startFillet = (c: Ctx, s: Screen) => startBox(c, s, "fillet");
+export const startChamfer = (c: Ctx, s: Screen) => startBox(c, s, "chamfer");
+export const startShell = (c: Ctx, s: Screen) => startBox(c, s, "shell");
+/** One solid of two: the next clicks say which is kept and which is used up. A part that is picked is the one that is kept. */
+export function startCombine(c: Ctx, s: Screen): void {
+  const picked = pickedPart(c, s), all = c.modelled.combineChoices.filter((name) => !unseenPart(c, name));
+  finish(c, s); stop(c, s);
+  if (all.length < 2) return s.say(needs.two);
+  reopen(c, s, newCombine(stepName(c, solidLabel.combine), picked && all.includes(picked) ? picked : "", ""));
+}
+
 export const HOLE = 0.375; // CAD: the size a new hole starts at, in inches, as on the approved page
 /** Points at a face for a new hole, or drills where a face was just picked. */
 export function startHole(c: Ctx, s: Screen): void {
@@ -458,8 +508,10 @@ export function remove(c: Ctx, s: Screen, name: string): void {
 
 /** What a solid step comes to with everything else as it is: the design's steps with it in, and whether the server built it. */
 export function madeOf(c: Ctx, step: Pull): { next: DrawnStep[]; ok: boolean; wrong: string } {
-  const m = c.modelled, next = applyPreview(steps(c), step, c.solidBefore), got = solidResult(next, m.previewParts, step);
-  const wrong = m.pending ? "" : m.error || (got && got.status !== "ok" ? got.message || got.words : "") || (!got || !m.verifiedPreview ? "The solid modeller has not answered for this one." : "");
+  const m = c.modelled, next = applyPreview(steps(c), step, c.solidBefore);
+  if (step.kind === "combine") return { next, ok: m.combineOK, wrong: m.pending ? "" : m.combineError };
+  const got = solidResult(next, m.previewParts, step), box = isBoxStep(step);
+  const wrong = m.pending ? "" : m.error || (got && got.status !== "ok" ? got.message || got.words : "") || (step.kind === "shell" && !plainBoxes(c, step).includes(step.into) ? NO_SHELL_TARGET : "") || (box && (!got || !m.verifiedPreview) ? noResult(step.kind) : "") || (!got || !m.verifiedPreview ? "The solid modeller has not answered for this one." : "");
   return { next, ok: !wrong && !m.pending && got?.status === "ok", wrong };
 }
 /** The solids a step could go into: the ones made before it. */
@@ -470,8 +522,8 @@ export function touching(c: Ctx, k: DrawnSketch, names: string[]): string | unde
   return names.find((n) => { const b = c.viewer.current?.bounds(c.solidRows.find((r) => r.name === n)!.id); return b && [0, 1, 2].every((i) => Math.min(...p.map((q) => q[i]!)) <= b[2 * i + 1]! + NEAR && Math.max(...p.map((q) => q[i]!)) >= b[2 * i]! - NEAR); }) ?? names.at(-1);
 }
 
-/** Whether this screen has the box for a step: an extrude, a revolve or a hole whose sketch is there. */
-const hasBox = (c: Ctx, step: DrawnStep) => isSolid(step) && !!sketchOf(c, step.sketch) && (step.kind !== "hole" || hasCircles(sketchOf(c, step.sketch)!));
+/** Whether this screen has the box for a step: one that is made from a sketch needs that sketch. */
+const hasBox = (c: Ctx, step: DrawnStep) => isBoxStep(step) || step.kind === "combine" || isSolid(step) && !!sketchOf(c, step.sketch) && (step.kind !== "hole" || hasCircles(sketchOf(c, step.sketch)!));
 /** This screen opens: what waited goes on, and what only the old one can draw waits there. */
 export function comeBack(c: Ctx, s: Screen): void {
   const d = s.doing, k = d?.kind === "sketch" && sketchOf(c, d.name);

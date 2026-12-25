@@ -29,6 +29,7 @@
  "packages/app/test/explode.test.ts": 1,
  "packages/app/test/model.test.ts": 1,
  "packages/app/test/next.back.browser.test.ts": 19,
+ "packages/app/test/next.boxes.browser.test.ts": 150,
  "packages/app/test/next.draw.test.ts": 1,
  "packages/app/test/next.errors-job.browser.test.ts": 45,
  "packages/app/test/next.errors.browser.test.ts": 58,

@@ -728,7 +728,7 @@ export function useApp() {
   const warn = useRef(false);
   warn.current = changes > 0 || !!(plateEd || memberEd || frameEd);
   useEffect(() => {
-    const on = (e: BeforeUnloadEvent) => { if (warn.current) { e.preventDefault(); e.returnValue = ""; } };
+    const on = (e: BeforeUnloadEvent) => { if (warn.current || modelled.unkept()) { e.preventDefault(); e.returnValue = ""; } };
     window.addEventListener("beforeunload", on);
     return () => window.removeEventListener("beforeunload", on);
   }, []);

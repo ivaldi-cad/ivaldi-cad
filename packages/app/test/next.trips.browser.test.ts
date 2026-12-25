@@ -131,8 +131,7 @@ test("a hole half placed waits as well; what the old screen has half made waits 
   await box.waitFor();
   await box.getByLabel("Radius").fill("1/4");
   await tryNew(p);
-  await p.locator(".nx .word").getByText(/Fillet 1 is half made in the old screen.*waits there/).waitFor();
-  assert.equal((await done(p, 4)).length, 4, "and it is not in the design here");
+  assert.equal(await size(p, "Radius").inputValue(), "1/4", "it goes on here, with the size that was typed (step S4, piece A5)");
   await old(p);
   await box.waitFor();
   assert.equal(await box.getByLabel("Radius").inputValue(), "0.25", "its box again, with the size that was typed");

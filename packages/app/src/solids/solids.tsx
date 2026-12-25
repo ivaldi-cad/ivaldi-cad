@@ -26,7 +26,9 @@ type ReplayAnswer = { replay: Replay; parts: Modelled[]; error: string; checks?:
 
 export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: number | undefined, preview: ReplayStep | null, source: object, committedDrawn: Drawn[], newBefore: string | undefined) {
   const drawn = design?.drawn ?? [];
-  const sent = preview ? { ...design, drawn: applyPreview(drawn, preview, newBefore) } : design;
+  // The new screen asks for the two solids of a Combine one click at a time: until then the design is asked for as it stands.
+  const unpicked = preview?.kind === "combine" && (preview.into === "" || preview.tool === ""), tried = unpicked ? null : preview;
+  const sent = tried ? { ...design, drawn: applyPreview(drawn, tried, newBefore) } : design;
   const [invalidHole, setInvalidHole] = useState<DrawnHoleStep | null>(null);
   /** A size of the new screen's box that could not be read there, in words: the box here opens without it. */
   const [left, setLeft] = useState("");
@@ -38,13 +40,18 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const opened = useRef(preview);
   if (!preview) { typed.current = {}; before.current = null; }
   if (opened.current?.name !== preview?.name) opened.current = preview;
-  /** Whether something was typed in the step in hand that leaving the design would lose. */
-  const unkept = () => !!preview && (JSON.stringify(preview) !== JSON.stringify(drawn.find((d) => d.name === preview.name) ?? opened.current) || !!document.querySelector(".floats .sz.err, .solid-dialog .num.bad"));
+  const held = useRef({ preview, drawn });
+  held.current = { preview, drawn };
+  /** Whether something was typed in the step in hand that leaving the design would lose, asked at any later moment. */
+  const [unkept] = useState(() => () => {
+    const { preview, drawn } = held.current;
+    return !!preview && (JSON.stringify(preview) !== JSON.stringify(drawn.find((d) => d.name === preview.name) ?? opened.current) || !!document.querySelector(".floats .sz.err, .solid-dialog .num.bad"));
+  });
   const blocked = !!preview && preview === invalidHole;
   const invalidWall = preview?.kind === "shell" && !(preview.thickness > 0);
-  const request = !blocked && !invalidWall && sent && (preview || drawn.some((step, i) =>
+  const request = !blocked && !invalidWall && sent && (tried || drawn.some((step, i) =>
     isReplayStep(step) || (step.kind === "bought" && !step.off) || (step.kind === "flange" && !step.off && (marker === undefined || i < marker))))
-    ? JSON.stringify({ design: sent, ...(marker !== undefined && !preview ? { marker } : {}) }) : "";
+    ? JSON.stringify({ design: sent, ...(marker !== undefined && !tried ? { marker } : {}) }) : "";
   const [got, setGot] = useState<ReplayAnswer | null>(null);
   const checked = useRef<{ source: object; answer: ReplayAnswer } | null>(null);
   const accepted = useRef<{ drawn: Drawn[]; answer: ReplayAnswer } | null>(null);
@@ -94,7 +101,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const acceptSaved = (next: Drawn[]) => { savedFrom.current = { drawn: next, source }; };
   // An unchanged preview can become the committed answer when its exact bytes
   // still match after closing. The marker only enters the committed payload.
-  if (!preview && got?.replay === replay && replay.source === source) {
+  if (!tried && got?.replay === replay && replay.source === source) {
     checked.current = { source, answer: got };
   }
   useEffect(() => {
@@ -151,7 +158,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const combineOK = !!(holder && holder.mesh.indices?.length && verifiedPreview && current && combine && tool && isReplayStep(tool) && combined?.status === "ok"
     && solidResult(steps, current.parts, tool)?.status === "ok"
     && !current.parts.some((part) => isModelled(part) && part.name === combine.tool));
-  const combineError = combine && !combineOK && current ? current.error || combined?.message || "The new Combine result could not be checked." : "";
+  const combineError = combine && !unpicked && !combineOK && current ? current.error || combined?.message || "The new Combine result could not be checked." : "";
   // Keep the last committed mesh while a preview builds or is refused.
   const refusedShell = preview?.kind === "shell" && (!verifiedPreview ||
     solidResult(sent?.drawn ?? [], current?.parts ?? [], preview)?.status !== "ok");
@@ -314,7 +321,7 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
       setBad(isBoxStep(preview) ? badBoxSize(preview.kind, value) : (turn && badAngle(value)) || tooFine(value) || (hole ? DEPTH : DIST));
     } else {
       setBad("");
-      right(/^(Deep|Thick|Angle)/);
+      right(/^(Deep|Thick|Angle|Radius|Distance|Wall)/);
       setPreview(shell ? { ...preview, thickness: n } : preview.kind === "fillet" ? { ...preview, r: n } : preview.kind === "chamfer" ? { ...preview, d: n }
         : hole ? { ...preview, depth: n } : turn ? { ...preview, angle: n } : { ...preview, distance: n });
     }

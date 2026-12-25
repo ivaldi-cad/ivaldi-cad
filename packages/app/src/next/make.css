@@ -22,6 +22,8 @@
   .opts.spot.card { transform: none; max-width: 390px; } .oks { display: flex; gap: 4px; }
   .axisline { fill: none; stroke: var(--deep); stroke-width: 2; stroke-dasharray: 14 4 3 4; } .axis:not(.on) .axisline { stroke-width: 1.4; } .axis .hit { fill: none; stroke: transparent; stroke-width: 18; pointer-events: stroke; cursor: pointer; } .axis:hover .axisline { stroke-width: 3.4; } .axis.on .axisline { stroke-width: 3; } .holes .axis .hit { cursor: grab; touch-action: none; }
   .turngrip { fill: var(--solid); stroke: var(--deep); stroke-width: 3; pointer-events: all; cursor: grab; touch-action: none; } .turngrip:hover { stroke-width: 5; }
+  .edgeline { fill: none; stroke: var(--deep); stroke-width: 3.2; } .group:not(.on, :hover) :is(.edgeline, .edgeline-case) { opacity: 0; } .group .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+  .combine label { white-space: nowrap; } .opts.spot.card .hint { white-space: normal; line-height: 1.3; }
   .take { pointer-events: all; cursor: pointer; } .take:hover .shape { stroke: var(--deep); fill: #15B0DE55; }
   .holes .copy { fill: transparent; pointer-events: all; cursor: grab; touch-action: none; } .holes .still .copy { cursor: default; }
   .copy { fill: none; stroke: var(--deep); stroke-width: 2; stroke-dasharray: 5 3; } .copy.bad { stroke: var(--fail); }
