@@ -1,14 +1,12 @@
 import type { DrawnStep } from "@gerarden-cad/core/drawn";
-import { needs, toolWords } from "@gerarden-cad/core/words/tools";
+import { needs } from "@gerarden-cad/core/words/tools";
 import type { Ctx } from "../state.tsx";
 import { HELD } from "../editing.ts";
-import { drawWith, edit, finish, fixSizes, repeatPicked, startChamfer, startCombine, startExtrude, startFillet, startFrame, startHole, startMember, startPlate, startRevolve, startShell } from "./draw.tsx";
+import { drawWith, edit, finish, fixSizes, repeatPicked, startChamfer, startCombine, startExtrude, startFillet, startFrame, startHole, startMember, startPlate, startRevolve, startShell, toggleLocks } from "./draw.tsx";
 import type { Screen } from "./screen.ts";
 import type { Shape } from "./shapes.ts";
-import type { OldPlace } from "./switch.ts";
 import { button, pickedStep, type Action } from "./tools-shared.tsx";
 
-const sketcher = (word?: string): { old: OldPlace } => ({ old: { tab: "sketch", word } });
 /** A tool that draws one kind of shape, in the sketch that is open or in a new one. */
 const draws = (shape: Shape) => ({ run: (c: Ctx, s: Screen) => drawWith(c, s, shape), on: (_: Ctx, s: Screen) => (s.doing?.kind === "sketch" || s.doing?.kind === "plane") && s.doing.shape === shape });
 const inSketch = (_: Ctx, s: Screen) => (s.doing?.kind === "sketch" ? undefined : needs.sketch);
@@ -23,11 +21,11 @@ export const actions: Action[] = [
   { id: "line", icon: "line", group: "Sketch", ...draws("line") },
   { id: "rect", icon: "rect", group: "Sketch", ...draws("rect") },
   { id: "circle", icon: "circle", group: "Sketch", ...draws("circle") },
-  { id: "arc", icon: "arc", group: "Sketch", ...sketcher(toolWords.arc.name) },
-  { id: "slot", icon: "slot", group: "Sketch", ...sketcher(toolWords.slot.name) },
+  { id: "arc", icon: "arc", group: "Sketch", ...draws("arc") },
+  { id: "slot", icon: "slot", group: "Sketch", ...draws("slot") },
   { id: "polygon", icon: "polygon", group: "Sketch" },
   { id: "size", icon: "size", group: "Sketch", run: (c, s) => (s.doing?.kind === "sketch" ? s.setDoing({ ...s.doing, shape: null, fresh: false }) : pickedStep(c, s) ? edit(c, s, pickedStep(c, s)!.name) : s.say(needs.size)), on: (_, s) => s.doing?.kind === "sketch" && !s.doing.shape && !s.doing.fresh },
-  { id: "locks", icon: "locks", group: "Sketch", ...sketcher("Add lock") },
+  { id: "locks", icon: "locks", group: "Sketch", run: (_, s) => toggleLocks(s), on: (_, s) => s.doing?.kind === "sketch" && !!s.doing.locks, held: inSketch },
   { id: "lock", icon: "lock", group: "Sketch", run: (c, s) => void fixSizes(c, s), held: inSketch },
   { id: "trim", icon: "trim", group: "Sketch" },
   { id: "offset", icon: "offset", group: "Sketch" },
