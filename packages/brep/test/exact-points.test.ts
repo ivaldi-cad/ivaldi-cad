@@ -285,7 +285,6 @@ test("nothing is farther than a design may reach, typed or worked out from what 
     assert.match(refused(changed(step, where, to), `${step} ${where}`), /\. Give .*must be at most 1000 in/, where);
   }
   assert.match(refused(changed("sink", "sink.angle", 0.01), "a cone 5730 in deep"), /the countersink's angle is \(0\.01\)\. .*wide enough that the cone goes at most 1000 in/);
-  assert.match(refused(changed("sweep", "path.1.arc", { via: [6.5, 0.0005], to: [8, 0] }), "a nearly flat arc"), /piece 2 of the path, an arc, has a radius of \(2250\.\d+\) in\. Give /);
   assert.match(refused(changed("sweep", "path.1.arc", { via: [6, 0], to: [8, 0] }), "a flat arc"), /piece 2 of the path, an arc, does not bend: .*Give a line/);
   assert.equal(replay(changed("extrude", "depth", 1000)).steps[0]!.status, "ok");
 });
@@ -328,4 +327,31 @@ test("an empty field at the top of a step is refused as one inside it is", () =>
 test("an arc of no radius in a loop is refused, not dropped", () => {
   const loop = [{ kind: "line", a: [0, 0], b: [2, 0] }, { kind: "arc", a: [2, 0], b: [2, 0], c: [2, 0], ccw: true }, { kind: "line", a: [2, 0], b: [0, 2] }, { kind: "line", a: [0, 2], b: [0, 0] }];
   assert.match(refused(changed("loop", "region.outer.loop", loop), "arc"), /the outline's piece 2 is an arc of no radius: its a and its c are both \(2, 0\)\. Give /);
+});
+
+test("a gentle arch builds however big its radius, as a sweep and as an outline", () => {
+  const rail = (rise: number, long = 72): Feature => ({ op: "sweep", plane: P, from: [0, 0], path: [{ arc: { via: [long / 2, rise], to: [long, 0] } }], profile: { outer: { rect: [-0.5, -0.5, 0.5, 0.5] } }, mode: "new" });
+  /** The radius of an arch 72 long, and the angle it turns. */
+  const arch = (rise: number) => { const r = (36 ** 2 + rise ** 2) / (2 * rise); return { r, turn: 2 * Math.asin(36 / r) }; };
+  const built = (f: Feature, want: number) => { const s = replay([f]).steps[0]!; assert.equal(s.status, "ok", s.message); assert.ok(Math.abs(s.volume! - want) < 1e-6, `${s.volume}, should be ${want}`); };
+  for (const rise of [0.5, 0.01]) {
+    const { r, turn } = arch(rise);
+    built(rail(rise), r * turn); // a 1 x 1 in bar: as many cubic inches as the arc is long
+    const loop = [{ kind: "line", a: [0, 0], b: [72, 0] }, { kind: "arc", a: [72, 0], b: [0, 0], c: [36, rise - r], ccw: true }] as const;
+    built({ op: "extrude", plane: P, region: { outer: { loop } }, depth: 2, mode: "new" }, r * r * (turn - Math.sin(turn))); // 2 in deep, times half r squared (turn less its sine)
+  }
+  assert.equal(replay([rail(36 ** 2 / 2e8)]).steps[0]!.status, "ok"); // a radius of 100,000,000 in
+});
+
+test("an arc that is a line but for a hair, or goes round the long way, is refused by what is wrong with it, where it hung", () => {
+  const swept = (from: [number, number], via: [number, number], to: [number, number]): Feature[] => [{ op: "sweep", plane: P, from, path: [{ arc: { via, to } }], profile: { outer: { rect: [-0.5, -0.5, 0.5, 0.5] } }, mode: "new" }];
+  const flat = "does not bend: its points lie in one line, or two of them are the same, or as good as\\. Give a line", round = "reaches out to \\(\\d+\\) in\\. Give its points in the order it meets them, or it goes round the long way\\. It must stay at most 1000 in";
+  for (const [list, says] of [[swept([-1000, 0], [0, 0.00003], [1000, 0]), flat], [swept([-990, 0], [990, 0], [-990, 0.000001]), flat], [swept([0, 0], [36, 1e-10], [72, 0]), flat], [swept([-300, 0], [300, 0.001], [299, 0]), round]] as const) {
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", `import { initKernel, replay } from "../src/index.ts";
+      await initKernel(); console.log(replay(${JSON.stringify(list)}).steps[0].message);`], { cwd: import.meta.dirname, encoding: "utf8", timeout: 30_000 });
+    assert.equal(r.signal, null, `${JSON.stringify(list[0])} was still going after 30 s`);
+    assert.match(r.stdout, new RegExp(`^Step 1 \\(sweep\\): piece 1 of the path, an arc, ${says}`), r.stderr);
+  }
+  const far: Feature = { op: "extrude", plane: P, region: { outer: { loop: [{ kind: "line", a: [0, 0], b: [72, 0] }, { kind: "arc", a: [72, 0], b: [0, 0], c: [36, 5000], ccw: true }] } }, depth: 2, mode: "new" };
+  assert.match(refused([far], "far"), /the outline's piece 2, an arc, reaches out to \(10000\) in\. Give /);
 });

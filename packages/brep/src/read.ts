@@ -2,7 +2,7 @@
 // screen, and a step read carelessly builds a wrong shape without a word: a missing number read as 0, a spare one dropped,
 // "4" counted as 4, a misspelt field skipped. So every field of a step is read here before the modeller sees it, and a value
 // it cannot use is refused in words that name the step, the place and what was read, and say what to give.
-import { BOX_CLEARANCE, DRILL_ROW, Refusal } from "@gerarden-cad/core";
+import { BOX_CLEARANCE, DRILL_ROW, Refusal, sweep } from "@gerarden-cad/core";
 import { FARTHEST, either, isObject, knownKeys, listed } from "@gerarden-cad/core/drawn-common";
 import type { Feature, PathStep } from "./features.ts";
 
@@ -115,22 +115,29 @@ function outline(v: unknown, place: string) {
     if (r !== 0 && !(r > BOX_CLEARANCE && r <= half + BOX_CLEARANCE)) no(`${at} r is ${seen(r)}. Give one number, in inches: 0 for square corners, or more, up to half the smaller side (${half}); above 0, ${NONE}.`);
   }
 }
-/** The radius an arc's points give it, which can be far more than any of them. */
-function bend(r: number, what: string) {
-  if (!Number.isFinite(r)) no(`${what} does not bend: its points lie in one line, or two of them are the same. Give a line, or points that bend.`);
-  if (r > FARTHEST) no(`${what} has a radius of (${r}) in. Give points that bend more, or a line. A radius must be ${FAR}.`);
+const FLAT_ARC = 5e-8; // CAD: a share of its length. An arc that rises less than this is a line: on ones twice as flat the modeller can hang
+/** Refuses an arc that leaves the room a design has, as one does whose points send it the long way round. Its radius does not matter: a gentle arch has a big one. */
+function stays(a: Pt, b: Pt, c: Pt, ccw: boolean, what: string) {
+  const r = Math.hypot(a[0] - c[0], a[1] - c[1]), from = Math.atan2(a[1] - c[1], a[0] - c[0]), by = sweep({ kind: "arc", a, b, c, ccw }), whole = 2 * Math.PI;
+  // The four sides of its circle, where the arc gets that far round. Its ends are read as places already.
+  const out = Math.max(0, ...([[1, 0], [0, 1], [-1, 0], [0, -1]] as const).map(([u, w]) => {
+    const turn = (((Math.atan2(w, u) - from) * Math.sign(by)) % whole + whole) % whole;
+    return turn <= Math.abs(by) ? c[0] * u + c[1] * w + r : 0;
+  }));
+  if (out > FARTHEST * (1 + FLAT_ARC)) no(`${what} reaches out to (${Math.round(out)}) in. Give its points in the order it meets them, or it goes round the long way. It must stay ${FAR}.`);
 }
 function segment(v: unknown, place: string) {
   if (!isObject(v)) no(`${place} is ${seen(v)}. Give a line (kind, a, b) or an arc (kind, a, b, c, ccw).`);
   word(v.kind, `${place}'s kind is`, ["line", "arc"]);
   const points = v.kind === "arc" ? ["a", "b", "c"] : ["a", "b"];
   fields(v, place, ["kind", ...points, ...(v.kind === "arc" ? ["ccw"] : [])]);
-  for (const k of points) places(v[k], 2, `${place}'s ${k} is`, UV);
+  // An arc's middle is no place on the part: a gentle arch has it far outside.
+  for (const k of points) (k === "c" ? numbers : places)(v[k], 2, `${place}'s ${k} is`, UV);
   if (v.kind !== "arc") return;
   if (typeof v.ccw !== "boolean") no(`${place}'s ccw is ${seen(v.ccw)}. Give true or false.`);
   const [a, c] = [v.a, v.c] as [Pt, Pt];
   if (!(Math.hypot(a[0] - c[0], a[1] - c[1]) > BOX_CLEARANCE)) no(`${place} is an arc of no radius: its a and its c are both ${seen(c)}. Give its middle as c, away from its ends.`);
-  bend(Math.hypot(a[0] - c[0], a[1] - c[1]), `${place}, an arc,`);
+  stays(a, v.b as unknown as Pt, c, v.ccw, `${place}, an arc,`);
 }
 /** An outline with holes. `of` names the loft section it belongs to, and `what` it is called in the step. */
 function region(v: unknown, what: string, of = "") {
@@ -199,8 +206,11 @@ export const fromStart = (path: readonly PathStep[], from: Pt): PathStep[] => {
     const arc = fields(s.arc, `${piece}'s arc`, ["via", "to"]);
     const via = by(arc.via, `${piece}, an arc, passes through`), to = at = by(arc.to, `${piece}, an arc, ends at`);
     const [p, q] = [via, to].map(([u, w]) => [u - start[0], w - start[1]] as const) as [Pt, Pt];
-    // The circle through three points: the three sides multiplied, over four times the triangle's area. In one line, it has no end.
-    bend(Math.hypot(...p) * Math.hypot(...q) * Math.hypot(q[0] - p[0], q[1] - p[1]) / Math.abs(2 * (p[0] * q[1] - p[1] * q[0])), `${piece}, an arc,`);
+    const twice = p[0] * q[1] - p[1] * q[0], pp = p[0] ** 2 + p[1] ** 2, qq = q[0] ** 2 + q[1] ** 2; // CAD: squares
+    const long = Math.max(Math.sqrt(pp), Math.sqrt(qq), Math.hypot(q[0] - p[0], q[1] - p[1]));
+    if (!(Math.abs(twice) > long * Math.max(FLAT_ARC * long, BOX_CLEARANCE))) no(`${piece}, an arc, does not bend: its points lie in one line, or two of them are the same, or as good as. Give a line, or points that bend.`);
+    const a: Pt = [start[0] + x, start[1] + y];
+    stays(a, [to[0] + x, to[1] + y], [a[0] + (q[1] * pp - p[1] * qq) / (2 * twice), a[1] + (p[0] * qq - q[0] * pp) / (2 * twice)], twice > 0, `${piece}, an arc,`);
     return { arc: { via, to } };
   });
 };
