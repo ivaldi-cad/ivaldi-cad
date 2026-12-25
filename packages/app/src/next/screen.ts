@@ -44,14 +44,14 @@ export interface How { make: (k: DrawnSketch) => DrawnSketch; needs: string[]; o
  * sketch that was changed: what it was, how it was changed, its one step of Undo, and what the solver made of it (done), or of
  * the change alone on another sketch (part); the one question out for each sketch, by its name; and the screen that hears the answer.
  */
-export interface Live { owed: WeakMap<DrawnSketch, How & { was: DrawnSketch; group: object; done?: DrawnSketch; part?: { on: DrawnSketch; made: DrawnSketch } }>; out: Map<string, { k: DrawnSketch; on: DrawnSketch; stop: AbortController }>; s: Screen | null; c: Ctx; steps: Ctx["savedDrawn"]; doing: Doing | null; hand: Hand; aside: Ctx["preview"]; back: { at: number; drawn: Ctx["drawn"] } | null; then: Tool | null }
+export interface Live { owed: WeakMap<DrawnSketch, How & { was: DrawnSketch; group: object; done?: DrawnSketch; part?: { on: DrawnSketch; made: DrawnSketch } }>; out: Map<string, { k: DrawnSketch; on: DrawnSketch; stop: AbortController }>; s: Screen | null; c: Ctx; steps: Ctx["savedDrawn"]; doing: Doing | null; hand: Hand; aside: Ctx["preview"]; keep: { next?: (c: Ctx, s: Screen) => void } | null; back: { at: number; drawn: Ctx["drawn"] } | null; then: Tool | null }
 /** Kept by the app itself, over both screens. Another design has nothing in the hand; the same one, saved, goes on. */
 export function useLive(c: Ctx): Live {
-  const live = useRef<Live>({ owed: new WeakMap(), out: new Map(), s: null, c, steps: c.savedDrawn, doing: null, hand: EMPTY, aside: null, back: null, then: null }).current;
+  const live = useRef<Live>({ owed: new WeakMap(), out: new Map(), s: null, c, steps: c.savedDrawn, doing: null, hand: EMPTY, aside: null, keep: null, back: null, then: null }).current;
   live.c = c;
   if (live.steps !== c.savedDrawn) {
     live.steps = c.savedDrawn;
-    if (!c.saving) Object.assign(live, { doing: null, hand: EMPTY, aside: null });
+    if (!c.saving) Object.assign(live, { doing: null, hand: EMPTY, aside: null, keep: null });
   }
   // On the old screen a suspended sketch still owns the half-drawn shape.
   c.waitingTool.current = waiting(live);
