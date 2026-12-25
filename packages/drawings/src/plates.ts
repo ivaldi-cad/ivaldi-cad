@@ -6,7 +6,8 @@
 // area (row E61): a sheet that comes out clean is left as it is, else its plates are drawn with room for them, and what
 // still has no place is said in the notes.
 import { drawnName, drawnOutline, FINISH_WORDS, fractionWithDecimal, Refusal, segPoints, STOCK, type DrawnPlate } from "@gerarden-cad/core";
-import { DIM, dimMarks, dimText, leaderMarks, sides, ruler, type Dim, type Leader, type Line, type Rect } from "./dims.ts";
+import { crosses, labelBox } from "./clear.ts";
+import { DIM, dimMarks, dimText, leaderMarks, printed, sides, ruler, type Dim, type Leader, type Line, type Rect } from "./dims.ts";
 import { VIEW_AREA, type Label, type ViewSheet } from "./beds.ts";
 import { at, ptPerInch, SCALES, type Box2, type Placed, type ViewLines } from "./views.ts";
 
@@ -50,7 +51,7 @@ const isRound = (w: number, h: number, r: number) => Math.abs(w - h) < 1e-6 && r
 const times = (n: number) => (n > 1 ? `${n} x ` : "");
 
 /** Each position once, itself and not rounded, so its exact size prints as the cut list has it. */
-const once = (xs: number[]) => [...new Map(xs.map((x) => [x.toFixed(4), x])).values()].filter((x) => x > 1e-6).sort((a, b) => a - b); // CAD: rounding
+const once = (xs: number[]) => [...new Map(xs.map((x) => [printed(x), x])).values()].filter((x) => x > 1e-6).sort((a, b) => a - b); // CAD: rounding
 
 /**
  * The positions a plate's sheet sizes, from its lower left corner: each hole, slot, notch centre and corner of a free
@@ -62,7 +63,7 @@ function positions(d: DrawnPlate): { across: number[]; up: number[] } {
   const ns = d.notches ?? [], corners = d.shape ?? [];
   const across = [...cuts.map((c) => c[0]), ...ns.filter((n) => n.edge === "bottom" || n.edge === "top").map((n) => n.at), ...corners.map((p) => p.x)];
   const up = [...cuts.map((c) => c[1]), ...ns.filter((n) => n.edge === "left" || n.edge === "right").map((n) => n.at), ...corners.map((p) => p.y)];
-  return { across: once(across).filter((u) => u.toFixed(4) !== d.w.toFixed(4)), up: once(up).filter((v) => v.toFixed(4) !== d.h.toFixed(4)) }; // CAD: rounding
+  return { across: once(across).filter((u) => printed(u) !== printed(d.w)), up: once(up).filter((v) => printed(v) !== printed(d.h)) };
 }
 
 /**
@@ -112,16 +113,6 @@ function nameLines(name: string): string[] {
 type Marks = { box: Rect; lines: Line[]; own?: Line[] };
 const SLACK = 1; // CAD: points two texts may share, as a number's box reaches a little into its own fraction's
 
-/** Whether a line passes through a box. */
-function crosses([[x0, y0], [x1, y1]]: Line, [l, b, r, t]: Rect): boolean {
-  let lo = 0, hi = 1;
-  for (const [p, d, a, z] of [[x0, x1 - x0, l, r], [y0, y1 - y0, b, t]] as const) {
-    if (Math.abs(d) < 1e-9) { if (p <= a || p >= z) return false; continue; }
-    const u = (a - p) / d, v = (z - p) / d;
-    lo = Math.max(lo, Math.min(u, v)); hi = Math.min(hi, Math.max(u, v));
-  }
-  return lo < hi;
-}
 const overlap = (a: Rect, b: Rect) => a[0] < b[2] - SLACK && b[0] < a[2] - SLACK && a[1] < b[3] - SLACK && b[1] < a[3] - SLACK; // CAD: corners of a box, by index
 
 /** Whether a text stands on a line of its own, off the drawing area, on a plate, on one of these others, or one's line runs through the other. */
@@ -130,12 +121,6 @@ function clashes(m: Marks, others: Marks[], plates: Rect[]): boolean {
   return (m.own ?? []).some((s) => crosses(s, m.box)) || l < a.x0 || r > a.x1 || b < a.y0 || t > a.y1 || m.lines.flat().some(([x, y]) => x < a.x0 || x > a.x1 || y < a.y0 || y > a.y1)
     || plates.some((p) => overlap(m.box, p))
     || others.some((o) => overlap(m.box, o.box) || o.lines.some((s) => crosses(s, m.box)) || m.lines.some((s) => crosses(s, o.box)));
-}
-
-/** A plate's name as drawViewSheet draws it: centred, hanging from its point. */
-function labelMarks(l: Label): Marks {
-  const w = ruler.font("Helvetica-Bold").fontSize(DIM.size).widthOfString(l.text);
-  return { box: [l.at[0] - w / 2, l.at[1] - DIM.size, l.at[0] + w / 2, l.at[1]], lines: [] }; // CAD: a midpoint
 }
 
 /** A sheet of drawn plates; left: what had no place on it, in words, plate by plate; bare: what is drawn without its exact size. */
@@ -291,7 +276,7 @@ function draft(plates: DrawnPlate[], most?: Most, bare?: true): Draft | undefine
     const below = acrossDims.length;
     names[i]!.forEach((text, k) => {
       const x: Label = { at: [pt(d.w / 2, 0)[0], pt(0, 0)[1] - DIM.off * (below + 1) - 6 - (DIM.size + 2) * k], text }; // CAD: line pitch, points
-      labels.push(x); items.push({ plate: i, words: "its name", marks: labelMarks(x), label: x });
+      labels.push(x); items.push({ plate: i, words: "its name", marks: { box: labelBox(x), lines: [] }, label: x });
     });
   });
   // Sizes find their places first, then callouts, then names.

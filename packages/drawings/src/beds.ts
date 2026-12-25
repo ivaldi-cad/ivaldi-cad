@@ -13,6 +13,7 @@
 import type PDFDocument from "pdfkit";
 import { fractionWithDecimal } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
+import { clearNumbers } from "./clear.ts";
 import { fitsAcross, DIM, dimText, drawDim, drawLeader, type Dim, type Leader } from "./dims.ts";
 import { FRAME, PAGE_H, TITLE_BLOCK } from "./sheet.ts";
 import { SCALES, at, boxInView, drawView, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
@@ -122,7 +123,7 @@ export function boardsSheet(built: Built[]): ViewSheet {
       dims.push({ a: pt(postL.box.u1, l.v0), b: pt(postL.box.u1, bottom.box.v0), axis: "v", at: pt(postL.box.u1, 0)[0] + DIM.off, value: bottom.box.v0 - l.v0 });
     }
   });
-  return { views: lines.map((l, i) => ({ lines: l, place: places[i]! })), dims, scale: `1:${n}` };
+  return clearNumbers({ views: lines.map((l, i) => ({ lines: l, place: places[i]! })), dims, scale: `1:${n}` }, VIEW_AREA);
 }
 
 /** Sheet 3: the whole bed from the side, headboard on the left. */
@@ -144,7 +145,7 @@ export function sideSheet(built: Built[]): ViewSheet {
     { a: pt(fu1, l.v0), b: pt(fu1, fv), axis: "v", at: pt(fu1, 0)[0] + DIM.off, value: fv - l.v0 },
     { a: pt(fu0, l.v0), b: pt(fu0, rail), axis: "v", at: pt(fu0, 0)[0] - DIM.off, value: rail - l.v0 },
   ];
-  return { views: [{ lines, place: P }], dims, scale: `1:${n}` };
+  return clearNumbers({ views: [{ lines, place: P }], dims, scale: `1:${n}` }, VIEW_AREA);
 }
 
 /**

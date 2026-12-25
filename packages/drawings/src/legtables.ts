@@ -7,8 +7,9 @@
 // The floor is Z = 0.
 import { EPS, fractionWithDecimal } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
+import { clearNumbers } from "./clear.ts";
 import { DIM, type Dim } from "./dims.ts";
-import { layout, pickScale, type ViewSheet } from "./beds.ts";
+import { layout, pickScale, VIEW_AREA, type ViewSheet } from "./beds.ts";
 import { at, boxInView, project, type Box2, type ViewDir } from "./views.ts";
 
 interface Seen { role: string; box: Box2 }
@@ -52,7 +53,7 @@ export function legTableFrontSheet(all: Built[]): ViewSheet {
   // The sofa table's spine stretcher: how high it stands off the floor (its underside, as its note says it), off the right end.
   const spine = ps.find((q) => q.role === "stretcher.spine");
   if (spine && spine.box.v0 - FLOOR > EPS) dims.push({ a: pt(frame.u1, FLOOR), b: pt(frame.u1, spine.box.v0), axis: "v", at: pt(Math.max(top.u1, frame.u1), 0)[0] + DIM.off, value: spine.box.v0 - FLOOR });
-  return { views: [{ lines, place: P! }], dims, scale: `1:${n}` };
+  return clearNumbers({ views: [{ lines, place: P! }], dims, scale: `1:${n}` }, VIEW_AREA);
 }
 
 /** Sheet 3: the table from the end, and the base from above with the top off. */
@@ -72,7 +73,7 @@ export function legTableEndSheet(all: Built[]): ViewSheet {
     { a: pp(pf.u0, pf.v0), b: pp(pf.u1, pf.v0), axis: "h", at: pp(0, Math.min(...ts.map((q) => q.box.v0)))[1] - DIM.off, value: pf.u1 - pf.u0 },
     { a: pp(pf.u0, pf.v0), b: pp(pf.u0, pf.v1), axis: "v", at: pp(pf.u0, 0)[0] - DIM.off, value: pf.v1 - pf.v0 },
   ];
-  return { views: [{ lines: end, place: E! }, { lines: plan, place: T! }], dims, scale: `1:${n}` };
+  return clearNumbers({ views: [{ lines: end, place: E! }, { lines: plan, place: T! }], dims, scale: `1:${n}` }, VIEW_AREA);
 }
 
 /** The notes: the table, its overall size and how many to build, then the template's notes. */

@@ -6,8 +6,9 @@
 // The threaded hex feet are bought: they are in the parts list, not drawn; the floor is Z = 0.
 import { fractionWithDecimal } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
+import { clearNumbers } from "./clear.ts";
 import { DIM, type Dim } from "./dims.ts";
-import { layout, pickScale, type ViewSheet } from "./beds.ts";
+import { layout, pickScale, VIEW_AREA, type ViewSheet } from "./beds.ts";
 import { at, boxInView, project, type Box2, type ViewDir } from "./views.ts";
 
 interface Seen { role: string; box: Box2 }
@@ -38,7 +39,7 @@ export function tableFrontSheet(built: Built[]): ViewSheet {
     { a: pt(arch.u1, FLOOR), b: pt(arch.u1, arch.v0), axis: "v", at: pt(top.u1, 0)[0] + DIM.off, value: arch.v0 - FLOOR },
     { a: pt(in1.u1, FLOOR), b: pt(in2.u0, FLOOR), axis: "h", at: pt(0, FLOOR)[1] - DIM.off, value: in2.u0 - in1.u1 },
   ];
-  return { views: [{ lines, place: P! }], dims, scale: `1:${n}` };
+  return clearNumbers({ views: [{ lines, place: P! }], dims, scale: `1:${n}` }, VIEW_AREA);
 }
 
 /** Sheet 3: the table from the end, and the base from above with the top off. */
@@ -66,7 +67,7 @@ export function tableEndSheet(built: Built[]): ViewSheet {
     { a: pp(u, g1[0]), b: pp(u, g1[1]), axis: "v", at: pp(u, 0)[0], value: g1[1] - g1[0] },
     { a: pp(u, g2[0]), b: pp(u, g2[1]), axis: "v", at: pp(u, 0)[0], value: g2[1] - g2[0] },
   ];
-  return { views: [{ lines: end, place: E! }, { lines: plan, place: T! }], dims, scale: `1:${n}` };
+  return clearNumbers({ views: [{ lines: end, place: E! }, { lines: plan, place: T! }], dims, scale: `1:${n}` }, VIEW_AREA);
 }
 
 /** The notes: the table, its overall size and how many to build, then the template's notes. */

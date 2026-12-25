@@ -11,7 +11,8 @@
 // Seen from the right end (+X): side R is nearer, and side rail L shows the side its ledger is on.
 import { cutList, dimensionSize, fractionWithDecimal, Refusal, toWorld, type Design, type ItemPart, type LinearPart, type Part, type SheetPart } from "@gerarden-cad/core";
 import type { Built } from "@gerarden-cad/brep";
-import { DIM, numberSpan, sides } from "./dims.ts";
+import { clearNumbers } from "./clear.ts";
+import { DIM, numberSpan, printed, sides } from "./dims.ts";
 import { VIEW_AREA, bedNotes, one, seen, type Seen, type ViewSheet } from "./beds.ts";
 import { pick, reach, toDim, type Rel } from "./cases.ts";
 import { plateSheet } from "./plates.ts";
@@ -79,7 +80,7 @@ function arrange(what: string, rows: View[][]): ViewSheet {
       });
       y -= lines[i]!.d;
     });
-    return { views, dims, labels, scale: `1:${n}` };
+    return clearNumbers({ views, dims, labels, scale: `1:${n}` }, VIEW_AREA);
   }
   throw new Refusal(`${what} does not fit a drawing sheet at any standard scale, even 1:${SCALES.at(-1)}.`);
 }
@@ -194,7 +195,7 @@ function flatSheet(built: Built[], plates: SheetPart[]): ViewSheet {
 }
 
 const listed = (xs: number[]) => xs.map((x) => `${fractionWithDecimal(x)}"`).join(" and ");
-const once = (xs: number[]) => [...new Map(xs.map((x) => [x.toFixed(4), x])).values()].sort((a, b) => a - b); // CAD: rounding
+const once = (xs: number[]) => [...new Map(xs.map((x) => [printed(x), x])).values()].sort((a, b) => a - b);
 
 /** Where one board's tapped holes are, from the parts: they take the side rails' and the spine's plates. */
 function tappedNote(parts: Part[], b: string): string {
