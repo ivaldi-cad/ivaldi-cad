@@ -60,6 +60,9 @@ interface Seat { thread?: Worker | undefined; going?: Question | undefined; long
 /** The first keeps its thread as long as the program runs; the spare's and the one for saves go once neither has had anything to do for a while. */
 const first: Seat = {}, spare: Seat = {}, forSaves: Seat = {}, seats = [first, spare, forSaves];
 const line: Question[] = [];
+/** How many saves in a row went before a question that waits, on the first two threads, and the most that may. */
+let passed = 0;
+const MOST_PASS = 3; // CAD: a count of questions
 
 /** How many questions the modeller is on, how many wait their turn behind them, and how many threads there are. */
 export const inLine = () => ({ going: seats.filter((s) => s.going).length, waiting: line.length, threads: seats.filter((s) => s.thread).length });
@@ -71,11 +74,12 @@ function allow(): void {
   first.patience = setTimeout(() => { first.long = true; next(); }, MODELLER.patience * 1000); // CAD: milliseconds
 }
 
-/** What a seat takes next: a save's question, then the one that has waited longest. One timeline at a time, as the page shows
+/** What a seat takes next: a save's question, then the one that has waited longest, which also goes after every third save. One timeline at a time, as the page shows
  * whichever answer comes last, and that must be the last one asked; one nobody waits for any more is not waited for. */
 function pick(seat: Seat): Question | undefined {
   const building = seats.some(({ going }) => going?.sent.what === "timeline" && !Atomics.load(going.sent.drop, 0));
-  return line.find((q) => q.save) ?? (seat === forSaves ? undefined : line.find((q) => q.sent.what !== "timeline" || !building));
+  const save = line.find((q) => q.save), other = seat === forSaves ? undefined : line.find((q) => !q.save && (q.sent.what !== "timeline" || !building));
+  return passed < MOST_PASS ? save ?? other : other ?? save;
 }
 
 function next(): void {
@@ -99,6 +103,7 @@ function give(seat: Seat, q: Question): void {
     t.ref();
     line.splice(line.indexOf(q), 1);
     seat.going = q;
+    if (seat !== forSaves) passed = q.save && line.some((x) => !x.save) ? passed + 1 : 0;
     if (seat !== first) for (const s of [spare, forSaves]) clearTimeout(s.idle); // they are let go together
     seat.limit = setTimeout(() => lost(seat, t, `it took more than ${MODELLER.seconds} s, so it was stopped`), MODELLER.seconds * 1000); // CAD: milliseconds
     if (seat === first) allow();

@@ -53,8 +53,8 @@ test("an older look that nobody waits for any more ends first, and its late answ
   assert.equal(found(), 2);
 });
 
-test("shop rules that change while a question is under way: what was found under the old ones is not remembered", async () => {
-  rememberSolids(buildAround(design("v1")).parts); // nothing is known of it
+test("shop rules that change while a question is under way: what was found under the old ones is not remembered, nor does an older look stand", async () => {
+  await solidsOf({ design: design("v2") }); // an older look, under the old ones too
   const asked = solidsOf({ design: design("v1") });
   try {
     useRules(loadRuleSet({ ...structuredClone(gerarden), id: "test-shop" }));

@@ -42,7 +42,10 @@ async function look(input: Design): Promise<Look> {
   const made = activeSolids(built.design.drawn);
   if (made.length || activeBought(built.design.drawn).length) {
     try { ({ solids } = await solidsOf({ design: input })); }
-    catch (e) { unseen = e instanceof Refusal ? e.message : `${MODELLER_FAILED}${(e as Error)?.message ?? String(e)}`; } // refused by the kernel's side, or there is no kernel
+    catch (e) { // refused by the kernel's side, there is no kernel, or the server is closing
+      unseen = e instanceof Refusal ? e.message : `${MODELLER_FAILED}${(e as Error)?.message ?? String(e)}`;
+      rememberSolids(built.parts); // whoever asked reads next what is known of it, for its answer and the job record: not what an older look found
+    }
   }
   const said = saidOf(solids), notBuilt = asModelled(built.steps, said).filter((i) => i.state === "waits" || i.state === "broken");
   const lost = made.filter((name) => !said.has(name));
@@ -125,8 +128,8 @@ export async function solidsOf(o: Ask, gone?: AbortSignal): Promise<SolidsAnswer
     // design, the one that was asked last is the one remembered.
     const { key } = activeRules(); // the set the question goes with
     const { answer, measures } = await askBeside<Looked>("solids", { design: o.design, marker: o.marker }, gone);
-    // Other shop rules can go on while a question is under way: what the old ones found is not remembered.
-    if (measures && activeRules().key === key) remember(measures);
+    // Other shop rules can go on while a question is under way: what the old ones found is not remembered, nor does an older look stand.
+    if (measures) remember(activeRules().key === key ? measures : undefined);
     return answer;
   } catch (e) {
     if (!(e instanceof Dropped)) try { remember(); } catch { /* it does not build, so nothing was kept of it */ }
