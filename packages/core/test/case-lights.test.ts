@@ -7,7 +7,7 @@
 // the front ledger, under the shelf, between the end ledgers; a 3/8 strip in its mouth. Shop numbers are literals (HANDOFF 8.3).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { consoleCase, worldBox, type ItemPart, type LinearPart, type Part, type SheetPart } from "../src/index.ts";
+import { buildDesign, consoleCase, SCHEMA, worldBox, type ItemPart, type LinearPart, type Part, type SheetPart } from "../src/index.ts";
 import { Refusal } from "../src/design.ts";
 
 const HUTCH = { W: 92, D: 23, H: 48, standing: true, top_wood: "ebony oak butcher block 1.5", panel_wood: "ebony oak 3/4", side_panels: "wood", back: "closed",
@@ -136,4 +136,20 @@ test("the customer's notes say where the lights are and ask for them (R63: ask p
   assert.equal(consoleCase.customer(HUTCH).confirm.some((c) => /Lights/.test(c)), false);
   assert.ok(b.notes.includes("Lights (R63): 3 runs of 24 V LED strip in a 1/2 x 5/16 aluminum channel (shelf 1, shelf 2, top), 21 ft of strip; a 24 V Class 2 driver at x 84, y 18, z 2-1/2 "
     + "and the switch at x 86, y 6, z 46, hidden in the case; 2 grommeted 1/2 wire holes. Our electrician wires it; his time and the parts go on the quote, and whether the client wants lights is asked per job (R63)."), b.notes.join("\n"));
+});
+
+test("a light under a shelf moved by hand is told at the shelf's own height (step 2.44g)", () => {
+  const lights = { ...LIGHTS, runs: [31.0598], grommets: LIGHTS.grommets.slice(1) };
+  const { spec, confirm } = buildDesign({ schema: SCHEMA, customer: "Client A", job: "Lights", item: "Hutch", version: "v1", qty: 1, template: consoleCase.ID,
+    params: { ...HUTCH, lights }, overrides: [{ part: "shelf.1.2", move: [0, 0, 2], why: "test" }] }).customer!;
+  assert.ok(spec.includes(`LED strip lights under the shelf at 33-1/16", wired by our electrician; the switch hidden in the cabinet.`), spec.join("\n"));
+  assert.ok(confirm.includes(`Lights under the shelf at 33-1/16" (shown), or none?`), confirm.join("\n"));
+  // Two bays: every shelf that is lit, low to high; two at one height are still two; one that left the case has no height.
+  const two = (runs: number[], move: [number, number, number]) => buildDesign({ schema: SCHEMA, customer: "Client A", job: "Lights", item: "Case", version: "v1", qty: 1, template: consoleCase.ID,
+    params: { W: 48, D: 20, H: 36, back: "closed", dividers: true, bays: [{ w: 16, shelves: [14, 24] }, { w: 20, shelves: [14] }], lights: { runs, driver: { x: 24, y: 10, z: 30 }, switch: { x: 24, y: 5, z: 30 } } },
+    overrides: [{ part: "shelf.1.1", move, why: "test" }] }).customer!.confirm.find((l) => l.startsWith("Lights"));
+  assert.equal(two([14], [0, 0, 4]), `Lights under the shelves at 14", 18" (shown), or none?`);
+  assert.equal(two([14, 24], [0, 0, 10]), `Lights under the shelves at 14", 24" (shown), or none?`);
+  assert.equal(two([14], [0, 0, 0]), `Lights under the shelves at 14" (shown), or none?`);
+  assert.equal(two([14], [0, 0, -20]), `Lights under the shelves as drawn, or none?`);
 });

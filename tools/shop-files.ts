@@ -25,7 +25,7 @@ import { renameSettled } from "./rename-settled.ts";
 import { backupJob, journalFile, jobName, recordCheck, recordDesign, recordOutput } from "../packages/server/src/journal.ts";
 import { boughtShapes, readAll } from "../packages/server/src/bought.ts";
 import { onlyIfBuilt } from "../packages/server/src/solids.ts";
-import { cutListCSV, exportName, exportsOf, notPrinted, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, shopSolids, zip, NOT_SHOWN, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Piece, type Shape, type ShopRun, type ShopSolid } from "@gerarden-cad/shop";
+import { cutListCSV, exportName, exportsOf, notPrinted, pieceSpec, laserPack, orderCSV, orderLists, sawList, sawListCSV, sawListHTML, sawListPDF, shopSolids, zip, NO_SOLID, SHOP_RECORDING_FAILED, shopRecordingFailureText, shopRunText, type Piece, type Shape, type ShopRun, type ShopSolid } from "@gerarden-cad/shop";
 
 const refuse = (msg: string): never => { console.error(msg); process.exit(2); };
 const EM = String.fromCharCode(0x2014);
@@ -69,12 +69,12 @@ const specs = args.map((a) => {
 const pieces: Piece[] = [];
 // The day each piece's version was saved in the job record: the date on its papers, so the same design makes the same papers.
 const saved = new Map<Piece, Date>();
-// Each piece's modelled solids, by name, and what some file does not have of a piece's solids, in words (PLAN.md 2.8d).
+// Each piece's modelled solids and any bought part with no shape, by name, and what some file does not have of a piece's solids, in words (PLAN.md 2.8d).
 const modelled = new Map<Piece, string[]>(), leftOut: string[] = [];
 
 /** The shapes of a design's solids, and why a bought part's could not be had. */
-async function shapesOf(design: Design, parts: Part[]): Promise<{ solids: ShopSolid[]; not: string[] }> {
-  const lines = solidsWith(parts), not: string[] = [], shapes = new Map<string, Shape[]>();
+async function shapesOf(design: Design, parts: Part[]): Promise<{ solids: ShopSolid[]; not: { name: string; why: string }[] }> {
+  const lines = solidsWith(parts), not: { name: string; why: string }[] = [], shapes = new Map<string, Shape[]>();
   if (!lines.length) return { solids: [], not };
   const { initKernel } = await import("@gerarden-cad/brep");
   await initKernel();
@@ -87,7 +87,7 @@ async function shapesOf(design: Design, parts: Part[]): Promise<{ solids: ShopSo
       const { shapes: bodies, bad } = boughtShapes(step, files.get(step.name)!);
       if (bad) throw new Refusal(bad);
       shapes.set(step.name, bodies);
-    } catch (e) { if (!(e instanceof Refusal)) throw e; not.push(`${solidsNotInText([step.name], "the STEP, GLB and STL")} ${step.name}: ${e.message.replace(/\.$/, "")}.`); }
+    } catch (e) { if (!(e instanceof Refusal)) throw e; not.push({ name: step.name, why: e.message.replace(/\.$/, "") }); }
   }
   return { solids: shopSolids(drawn, lines, shapes), not };
 }
@@ -132,14 +132,13 @@ if (bad.length) {
 
 // The shapes are made only once every piece has passed, and before anything is written.
 for (const pc of pieces) {
-  const own = (said: string) => leftOut.push(`${pc.design.item} ${pc.design.version}: ${said}`);
+  const own = (where: string, name: string, why: string) => leftOut.push(`${pc.design.item} ${pc.design.version}: ${solidsNotInText([name], where)} ${name}: ${why}.`);
   try {
     const { solids, not } = await shapesOf(pc.design, pc.parts);
     if (solids.length) pc.solids = solids;
-    not.forEach(own);
-    const names = modelled.get(pc)!;
-    if (names.length) own(solidsNotInText(names, NOT_SHOWN));
-    for (const s of solids) if (s.notFlat !== undefined) own(`${solidsNotInText([s.line.name], "the laser files")} ${s.line.name}: ${s.notFlat}.`);
+    for (const { name, why } of not) { own(NO_SOLID.shape, name, why); modelled.get(pc)!.push(name); }
+    for (const s of solids) if (s.notFlat !== undefined) own(NO_SOLID.laser, s.line.name, s.notFlat);
+    for (const { name, why } of sawList([pc]).notHere) own(NO_SOLID.saw, name, why);
   } catch (e) { if (e instanceof Refusal) refuse(e.message); throw e; }
 }
 
@@ -196,7 +195,7 @@ try {
       put(path.join("Exports", safeName(exportName(d), ".design.json")), JSON.stringify(d, null, 2) + "\n", pc);
       notes.push(`This Shop run includes the developed laser DXF for ${d.item} and omits its 3D exports and drawing sets.`);
       const names = (pc.solids ?? []).map((s) => s.line.name);
-      if (names.length) leftOut.push(`${d.item} ${d.version}: ${solidsNotInText(names, "the STEP, GLB, STL or drawings, as a bent plate stops those,")}`);
+      if (names.length) leftOut.push(`${d.item} ${d.version}: ${solidsNotInText(names, NO_SOLID.bent)}`);
       continue;
     }
     const e = await exportsOf(pc.design, pc.solids);
@@ -212,10 +211,8 @@ try {
       continue;
     }
     const d = { ...pc.design, qty: pc.qty ?? pc.design.qty };
-    // The cover pictures the plates and members, so a design of solids alone has none, and no customer's set either.
-    const cover = pc.parts.length ? await renderCover(d) : undefined, names = modelled.get(pc)!;
-    put(path.join("Drawings", setName(d)), Buffer.from(await shopDrawingSet(d, { drawn: drawn!, date: dayOf(saved.get(pc)!), ...(cover ? { cover } : {}), solids: names, modelled: pc.solids ?? [] })), pc);
-    if (!cover) { notes.push(`No approval set for ${d.item}: it has only modelled solids (${names.join(", ")}), and the customer's set cannot show those yet.`); continue; }
+    const cover = await renderCover(d, undefined, pc.solids), set = { drawn: drawn!, date: dayOf(saved.get(pc)!), cover, solids: modelled.get(pc)!, modelled: pc.solids ?? [] };
+    put(path.join("Drawings", setName(d)), Buffer.from(await shopDrawingSet(d, set)), pc);
     // The customer's set needs the words the customer reads (drawing.customer); leg tables have none yet (WORKLIST A9). A
     // design drawn from scratch has its words made from what is drawn (QA NEW-05, Dave 12 Dec 2026), so it always has one.
     if (!(d.template === SCRATCH_TEMPLATE || buildDesign(d).customer)) {
@@ -225,7 +222,7 @@ try {
     // A customer set that cannot be made (shop words in a name a person typed, "Welding Table") is said in plain words and
     // the shop's own files are kept: they need no customer words (QA R2-02; main kept them when scratch designs had no set).
     let approval: Uint8Array;
-    try { approval = await approvalSet(d, { drawn: drawn!, date: dayOf(saved.get(pc)!), cover, solids: names }); } catch (e) {
+    try { approval = await approvalSet(d, set); } catch (e) {
       if (!(e instanceof Refusal)) throw e;
       notes.push(`No approval set for ${d.item}. ${e.message} The shop files are made.`);
       continue;

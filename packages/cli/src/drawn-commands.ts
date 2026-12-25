@@ -8,6 +8,7 @@ import { buildAround, canMove, checkKept, deleteSize, fractionWithDecimal, typed
 import { editDistance } from "@gerarden-cad/core/drawn-common";
 import { stepWords } from "@gerarden-cad/core/words/steps";
 import { lookOver } from "@gerarden-cad/server/src/solids.ts";
+import { flangeStep, withFlats } from "./flange-commands.ts";
 import { COMMANDS } from "./guide.ts";
 import { readDesign, saveVersion, solvedDrawing, type Answer } from "./index.ts";
 import { describeTemplate } from "./templates.ts";
@@ -17,7 +18,7 @@ type Who = { by: string; why: string };
 type Fields = Record<string, unknown>;
 
 const VERBS: Record<string, string[]> = {
-  plate: ["add", "change", "remove"], member: ["add", "change", "remove", "frame"], step: ["list", "earlier", "later", "off", "on", "remove"],
+  plate: ["add", "change", "remove"], member: ["add", "change", "remove", "frame"], flange: ["add", "change", "remove"], step: ["list", "earlier", "later", "off", "on", "remove"],
   size: ["list", "add", "change", "remove"],
 };
 const SIZE_HINT = "Type a size in inches, such as 12, 12-1/2 or 12.5, or the name of a named size."; // CAD: the ways a size is typed, not a shop size
@@ -31,6 +32,16 @@ const HINTS: [RegExp, string][] = [
 ];
 /** A refusal that says what to do, and that nothing was saved. */
 export const refused = (why: string) => new Refusal([why, ...HINTS.filter(([says]) => says.test(why)).map(([, hint]) => hint), "Nothing was written."].join(" "));
+/** Why a step does not build, with its name said once: core says some reasons with the name in quotes, some with it first, some without. */
+export function about(name: string, why: string): string {
+  const said = why.toLowerCase(), it = name.toLowerCase();
+  return said.includes(`"${it}"`) || said.startsWith(it) && !/^\w/.test(why.slice(name.length)) ? why : `"${name}": ${why}`;
+}
+/** A step that built before and would stop, its name said once: core's reason often starts with it, as "Lip": or as Lip height:. */
+function stopped(name: string, why: string): string {
+  const tail = why.slice([`"${name}"`, name].find((n) => why.startsWith(n))?.length ?? 0);
+  return `With this change "${name}" would no longer build: ${(/^( \w+){0,3}: /.test(tail) ? tail.replace(/^:? /, "") : why).replace(/\.?$/, ".")}`;
+}
 /** name=value. Where the name goes it is read as the name left out, so no step is given a name like it. */
 export const SETTING = /^[a-z]+=/;
 
@@ -103,9 +114,12 @@ function rows(flag: string, typed: string[]): Fields[] {
   });
 }
 
-/** Puts what was typed into a plate or a member, and takes out the keys the form on screen leaves out. */
+/** Puts what was typed into a plate, a member or a flange, and takes out the keys the form on screen leaves out. */
 function edit(file: string, step: Fields, words: [string, string][], many: Record<string, string[]>, adding: boolean): void {
-  const name = String(step.name);
+  const name = String(step.name); // as it is called now: name= gives it another
+  if (step.kind === "flange") {
+    try { return flangeStep(step, words, adding); } catch (e) { throw e instanceof Refusal ? refused(about(name, e.message)) : e; }
+  }
   for (const [key, text] of words) {
     const list = Object.entries(ROWS).find(([, r]) => r.key === key || (key === "corners" && r.key === "shape"));
     if (list) {
@@ -170,17 +184,18 @@ function frame(name: string, words: [string, string][]): DrawnStep[] {
 
 /**
  * Nothing typed here may leave a step that does not build: the steps made or changed must build (one turned off is tried
- * turned on), and no step that built before may stop. Refused in core's words, before anything is written.
+ * turned on, and so is what hangs on it), and no step that built before may stop. Refused in core's words, before anything is written.
  */
 export function mustBuild(old: Design, next: DrawnStep[], made: Set<string>, renamed?: { from: string; to: string }): void {
-  const before = new Map(walk(old).infos.map((i) => [renamed && i.name === renamed.from ? renamed.to : i.name, i.state]));
-  const tried = next.map((s) => (made.has(s.name) && s.off ? { ...s, off: false } as DrawnStep : s));
-  for (const i of walk({ ...old, drawn: tried }).infos) {
+  const now = (name: string) => (renamed && name === renamed.from ? renamed.to : name), off = new Set(next.filter((s) => made.has(s.name) && s.off).map((s) => s.name));
+  const on = (list: readonly DrawnStep[]) => list.map((s) => (off.has(now(s.name)) ? { ...s, off: false } as DrawnStep : s));
+  const drawn = old.drawn ?? [], built = new Set([drawn, on(drawn)].flatMap((list) => walk({ ...old, drawn: list }).infos).filter((i) => i.state === "built").map((i) => now(i.name)));
+  for (const i of walk({ ...old, drawn: on(next) }).infos) {
     if (i.state === "built" || i.state === "off") continue;
     const mine = made.has(i.name);
-    // Waiting is never what was typed: a plate or member typed here is made from nothing.
-    if (mine ? i.state === "waits" : before.get(i.name) !== "built") continue;
-    throw refused(mine ? i.why! : `With this change "${i.name}" would no longer build: ${i.why}.`);
+    // A plate or member typed here is made from nothing, and a solid step that waits is the modeller's to refuse; a flange waits on its plate alone.
+    if (mine ? i.state === "waits" && i.kind !== "flange" : !built.has(i.name)) continue;
+    throw refused(mine ? about(i.name, i.why!.replace(/\.?$/, ".")) : stopped(i.name, i.why!));
   }
 }
 
@@ -231,11 +246,18 @@ async function sizesHold(old: Design, next: Design): Promise<void> {
   buildAround(checkKept(next));
   await stillBuilds(old, (await lookOver(next)).notBuilt);
 }
-/** No step that built before may stop. stuck: the steps that do not build now. One that did not build before is let be, so a broken design can be mended step by step. */
-export async function stillBuilds(old: Design, stuck: readonly { name: string; why?: string }[]): Promise<void> {
+/** No step that built before may stop. stuck: the steps that do not build now. One that did not build before is let be, so a broken design can be mended step by step. turnedOn: a step just turned on, which may wait on one still off but may not be broken. */
+export async function stillBuilds(old: Design, stuck: readonly { name: string; state: string; why?: string }[], turnedOn?: string): Promise<void> {
   if (!stuck.length) return;
-  const before = new Set((await lookOver(old)).notBuilt.map((s) => s.name)), broke = stuck.find((s) => !before.has(s.name));
-  if (broke) throw new Refusal(`With this change "${broke.name}" would no longer build: ${broke.why!.replace(/\.$/, "")}.`);
+  const it = stuck.find((s) => s.name === turnedOn);
+  if (it?.state === "broken") throw new Refusal(about(it.name, it.why!.replace(/\.?$/, ".")));
+  const before = new Set((await lookOver(old)).notBuilt.map((s) => s.name)), broke = stuck.find((s) => s !== it && !before.has(s.name));
+  if (broke) throw new Refusal(stopped(broke.name, broke.why!));
+}
+
+/** A solid step is not saved on when the modeller could not look at it: nothing else knows whether it builds. */
+export function mustBeSeen(unseen: string | undefined): void {
+  if (unseen) throw new Refusal(`The solid modeller did not look at this change, so it is not known whether it builds. ${unseen}`.replace(/\.?$/, "."));
 }
 
 /** The step called this. unnamed: what is said when a setting stands where the name goes. */
@@ -270,7 +292,7 @@ export function without(list: readonly DrawnStep[], found: DrawnStep, file: stri
   return list.filter((s) => s !== found);
 }
 
-/** ivaldi plate, ivaldi member, ivaldi step and ivaldi size: <design.json> <what to do> <name> ... */
+/** ivaldi plate, ivaldi member, ivaldi flange, ivaldi step and ivaldi size: <design.json> <what to do> <name> ... */
 export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer> {
   const [file, action, name, ...more] = a.pos;
   const verbs = VERBS[a.command]!;
@@ -291,7 +313,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   const w = who();
   const old = kept(file);
   const list = old.drawn ?? [];
-  const words = settings(more, a.command === "size" ? "value=24" : undefined); // CAD: an example line
+  const words = settings(more, { size: "value=24", flange: "height=2" }[a.command]); // CAD: an example line
   const out = a.opt["--out"], version = a.opt["--version"]?.trim();
   const where = { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) };
   if (a.command === "size") {
@@ -307,14 +329,15 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   }
 
   let next: DrawnStep[];
-  const made = new Set<string>();
-  let renamed: { from: string; to: string } | undefined;
+  const made = new Set<string>(), plates: string[] = [];
+  let renamed: { from: string; to: string } | undefined, turnedOn: DrawnStep | undefined;
   if (action === "add") {
-    const step: Fields = a.command === "plate" ? { kind: "plate", name, plane: "front", r: 0, holes: [], slots: [] } : { kind: "member", name };
+    const step: Fields = a.command === "plate" ? { kind: "plate", name, plane: "front", r: 0, holes: [], slots: [] } : a.command === "flange" ? { kind: "flange", name, angle: 90, way: "up" } : { kind: "member", name }; // CAD: a square bend
     edit(file, step, words, a.many, true);
-    needs(a.command, step);
+    if (a.command !== "flange") needs(a.command, step); // a flange says its own
     next = [...list, step as unknown as DrawnStep];
     made.add(name);
+    if (step.kind === "flange") plates.push(String(step.plate));
   } else if (action === "frame") {
     const tubes = frame(name, words);
     next = [...list, ...tubes];
@@ -324,6 +347,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
     if (a.command !== "step" && found.kind !== a.command) {
       throw new Refusal(`"${found.name}" is ${found.kind === "extrude" ? "an" : "a"} ${found.kind}, not a ${a.command}: ${useInstead(found, file)}`);
     }
+    if (found.kind === "flange") plates.push(found.plate);
     if (action === "change") {
       if (!typedMore) throw new Refusal(`Say what to change, as name=value.\n${usage}`);
       const step: Fields = { ...found };
@@ -331,6 +355,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
       const changed = step as unknown as DrawnStep;
       next = list.with(i, changed);
       made.add(changed.name);
+      if (changed.kind === "flange") plates.push(changed.plate);
       if (changed.name !== found.name) {
         renamed = { from: found.name, to: changed.name };
         next = follow(next, found.name, changed.name);
@@ -345,6 +370,7 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
     } else {
       const off = action === "off";
       if (!!found.off === off) throw new Refusal(`"${found.name}" is already ${off ? stepWords.off : "on"}.`);
+      if (!off) turnedOn = found;
       const { off: _off, ...rest } = found;
       next = list.with(i, (off ? { ...rest, off: true } : rest) as DrawnStep);
     }
@@ -354,11 +380,18 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   // never saved on. Turning a step off is how such a design is put right, so that is saved even while another step fails.
   try { next = ((await solvedDrawing({ ...old, drawn: next })) as DrawnStep[] | undefined) ?? next; }
   catch (e) { if (action !== "off") throw e instanceof Refusal ? refused(e.message) : e; }
-  if (action === "earlier" || action === "later" || action === "remove") {
-    try { await stillBuilds(old, (await lookOver({ ...old, drawn: next })).notBuilt); } catch (e) { throw e instanceof Refusal ? refused(e.message) : e; }
+  if (action !== "off" && !made.size) { // the solid modeller looks too: only it knows a cut that misses, or a part used up under a later step
+    try {
+      const design = { ...old, drawn: next };
+      if (turnedOn) checkKept(design); // the save would refuse it all the same, but not say that nothing was written
+      const { notBuilt, unseen } = await lookOver(design);
+      if (turnedOn && !(turnedOn.kind in VERBS)) mustBeSeen(unseen); // a plate, a member and a flange are core's to judge
+      await stillBuilds(old, notBuilt, turnedOn?.name);
+    } catch (e) { throw e instanceof Refusal ? refused(e.message) : e; }
   }
 
-  return saveVersion(old, {}, w, where, next);
+  const answer = await saveVersion(old, {}, w, where, next);
+  return a.command === "flange" ? withFlats(answer, old, plates, [...made][0]) : answer;
 }
 
 /** Every drawn step in order, with its state and, for --json, what it holds. */

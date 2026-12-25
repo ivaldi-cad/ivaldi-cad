@@ -16,7 +16,8 @@ import { boxOf, type Built } from "@gerarden-cad/brep";
 import { clearNumbers } from "./clear.ts";
 import { fitsAcross, DIM, dimText, drawDim, drawLeader, type Dim, type Leader } from "./dims.ts";
 import { FRAME, PAGE_H, TITLE_BLOCK } from "./sheet.ts";
-import { SCALES, at, boxInView, drawView, noScale, project, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
+import { SCALES, at, boxInView, drawView, noScale, ptPerInch, type Box2, type Placed, type ViewDir, type ViewLines } from "./views.ts";
+import { whole } from "./whole.ts";
 
 type Doc = InstanceType<typeof PDFDocument>;
 
@@ -91,7 +92,7 @@ const sub = (built: Built[], prefix: string) => built.filter((b) => b.part.role.
 /** Sheet 2: headboard and footboard. */
 export function boardsSheet(built: Built[], past = 0): ViewSheet {
   const boards = [{ key: "headboard", dir: "front" as const }, { key: "footboard", dir: "back" as const }];
-  const lines = boards.map((b) => project(built.map((x) => x.shape), b.dir));
+  const lines = boards.map((b) => whole(built, b.dir));
   const n = pickScale(lines.map((l) => l.box), past);
   const places = layout(lines.map((l) => l.box), n);
   const dims: Dim[] = [];
@@ -129,10 +130,10 @@ export function boardsSheet(built: Built[], past = 0): ViewSheet {
 /** Sheet 3: the whole bed from the side, headboard on the left. */
 export function sideSheet(built: Built[], past = 0): ViewSheet {
   const dir: ViewDir = "right";
-  const lines = project(built.map((b) => b.shape), dir);
+  const lines = whole(built, dir);
   const n = pickScale([lines.box], past);
   const [P] = layout([lines.box], n) as [Placed];
-  const l = lines.box, pt = (u: number, v: number) => at(P, u, v);
+  const l = lines.own, pt = (u: number, v: number) => at(P, u, v);
   const ps = seen(built, dir);
   const head = ps.filter((q) => q.role.startsWith("headboard.")), foot = ps.filter((q) => q.role.startsWith("footboard."));
   const hv = Math.max(...head.map((q) => q.box.v1)), fv = Math.max(...foot.map((q) => q.box.v1));
@@ -140,7 +141,7 @@ export function sideSheet(built: Built[], past = 0): ViewSheet {
   const fu0 = Math.min(...foot.map((q) => q.box.u0));
   const rail = Math.min(...ps.filter((q) => q.role.startsWith("side-rail.")).map((q) => q.box.v0));
   const dims: Dim[] = [
-    { a: pt(l.u0, l.v0), b: pt(l.u1, l.v0), axis: "h", at: pt(0, l.v0)[1] - DIM.off, value: l.u1 - l.u0 },
+    { a: pt(l.u0, l.v0), b: pt(l.u1, l.v0), axis: "h", at: pt(0, lines.box.v0)[1] - DIM.off, value: l.u1 - l.u0 },
     { a: pt(hu0, l.v0), b: pt(hu0, hv), axis: "v", at: pt(hu0, 0)[0] - DIM.off, value: hv - l.v0 },
     { a: pt(fu1, l.v0), b: pt(fu1, fv), axis: "v", at: pt(fu1, 0)[0] + DIM.off, value: fv - l.v0 },
     { a: pt(fu0, l.v0), b: pt(fu0, rail), axis: "v", at: pt(fu0, 0)[0] - DIM.off, value: rail - l.v0 },
