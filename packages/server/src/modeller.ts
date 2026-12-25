@@ -3,7 +3,7 @@
 // step is stopped by ending it (brep step-in.ts reads a STEP file the same way).
 import { Worker } from "node:worker_threads";
 import { Refusal } from "@gerarden-cad/core";
-import { listenerFolders, type StorageFolders } from "./journal.ts";
+import { dataDir } from "./journal.ts";
 
 /** thread and here are for the tests: another thread to stand in, and a made up fault that is in this program only. */
 export const MODELLER = {
@@ -18,7 +18,7 @@ export class Dropped extends Refusal {
   constructor() { super("A newer change took the place of this question."); }
 }
 
-export interface Sent { ask: unknown; folders: StorageFolders | undefined; /** Set to 1 when nobody waits any more: the thread stops at the next solid. */ drop: Int32Array }
+export interface Sent { ask: unknown; /** The data folder the asker reads, where the kept copies of files are. */ data: string; /** Set to 1 when nobody waits any more: the thread stops at the next solid. */ drop: Int32Array }
 export type Reply = { answer: unknown } | { refusal: string } | { failed: string };
 interface Question { sent: Sent; done(answer: unknown): void; fail(e: Error): void }
 
@@ -35,11 +35,18 @@ function next(): void {
   t.postMessage(going.sent);
 }
 
+/** The next question starts a fresh thread. */
+function retire(): void {
+  void thread?.terminate();
+  thread = undefined;
+}
+
 function finish(reply: Reply): void {
   const q = going;
   if (!q) return;
   clearTimeout(timer);
   going = undefined;
+  if ("failed" in reply) retire(); // whatever was thrown may have ended the modeller in that thread for good
   if ("answer" in reply) q.done(reply.answer);
   else q.fail("refusal" in reply ? new Refusal(reply.refusal) : new Error(reply.failed));
   next();
@@ -48,13 +55,13 @@ function finish(reply: Reply): void {
 /** The thread is gone or must go: its question has failed, and the next one gets a fresh thread. */
 function lost(t: Worker, why: string): void {
   if (t !== thread) return;
-  thread = undefined;
-  void t.terminate();
+  retire();
   finish({ failed: why });
 }
 
 function start(): Worker {
-  const t = new Worker(MODELLER.thread);
+  // A program given its code on the command line says how to read it (--input-type), and no thread starts with that flag.
+  const t = new Worker(MODELLER.thread, process.execArgv.some((a) => a.startsWith("--input-type")) ? { execArgv: [] } : {});
   t.on("message", (reply: Reply) => { if (t === thread) finish(reply); })
     .on("error", (e: Error) => lost(t, `it stopped: ${e.message}`))
     .on("exit", () => lost(t, "it stopped before it answered"));
@@ -65,7 +72,7 @@ function start(): Worker {
 export function askBeside<T>(ask: unknown, gone?: AbortSignal): Promise<T> {
   if (gone?.aborted) return Promise.reject(new Dropped());
   return new Promise<T>((done, fail) => {
-    const q: Question = { sent: { ask, folders: listenerFolders.getStore(), drop: new Int32Array(new SharedArrayBuffer(4)) }, done: done as (a: unknown) => void, fail }; // CAD: bytes of one flag
+    const q: Question = { sent: { ask, data: dataDir(), drop: new Int32Array(new SharedArrayBuffer(4)) }, done: done as (a: unknown) => void, fail }; // CAD: bytes of one flag
     gone?.addEventListener("abort", () => {
       const at = line.indexOf(q);
       if (at >= 0) line.splice(at, 1);
