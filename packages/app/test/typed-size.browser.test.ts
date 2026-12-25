@@ -55,7 +55,7 @@ before(async () => {
         if (kind === "drawing" || kind === "drag") return <Sketcher {...common} sketches={[sketch]} viewportHost={{current:null}} onPut={(_,s)=>setSketch(s)}/>;
         const seed = {...sketch, items: {o1:{circle:"p1",d:1}}};
         return <SolidDialog preview={preview} c={{ drawn:[seed], sketches:[seed], setPreview,
-          modelled:{pending:true, previewParts:[], setInvalidHole:()=>{}} }}/>;
+          modelled:{pending:true, previewParts:[], setInvalidHole:()=>{}, before:{current:null}, left:"", setLeft:()=>{}} }}/>;
       }
       window.show = kind => render(<Form key={kind} kind={kind}/>, document.body);
     ` } });
