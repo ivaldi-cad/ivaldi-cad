@@ -1734,7 +1734,12 @@ test("A4 a restored typed draft survives a blocked Save and can be saved after r
       await p.getByText("Durable draft protection is unavailable in this browser.", { exact: true }).waitFor();
       assert.equal(await p.locator("[data-draft-checkpoint]").count(), 0);
       const save = await details(p);
+      // The save that was never answered is still not certain after the relaunch, so it asks first.
+      await p.getByRole("region", { name: "Unconfirmed Save" }).waitFor();
+      const asked: string[] = [];
+      p.once("dialog", (d) => { asked.push(d.message()); void d.accept(); });
       const [response] = await Promise.all([p.waitForResponse((r) => r.url() === saveUrl), save.click()]);
+      assert.match(asked.join(), /duplicate version/);
       const answer = await response.json();
       assert.ok(response.ok() && answer.ok, answer.refusal);
       assert.deepEqual(response.request().postDataJSON().drawn, [sketch]);

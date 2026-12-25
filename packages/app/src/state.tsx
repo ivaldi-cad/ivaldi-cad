@@ -750,7 +750,7 @@ export function useApp() {
     const sourceVersion = active?.saved && base?.version && sameTarget(source, target) ? { saved: active.saved, version: base.version } : undefined;
     const again = !!unconfirmedSave && sameTarget(unconfirmedSave.target, target);
     const attempt: UnconfirmedSave = { id: again ? unconfirmedSave.id : crypto.randomUUID(), target, sourceVersion };
-    const keep = (change: Parameters<DraftStorage["attempt"]>[1]) => { if (active) void draftScope(active).then((scope) => storage.attempt(scope, change)).catch(() => {}); };
+    const keep = (change: Parameters<DraftStorage["attempt"]>[1]) => { if (scope) void storage.attempt(scope, change).catch(() => {}); };
     // Kept before it is sent: a page closed while it waits hears no answer either. An older one that is still open stays.
     keep((held) => held ?? attempt);
     const a = await submitSave({

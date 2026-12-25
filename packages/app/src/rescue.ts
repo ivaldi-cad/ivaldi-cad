@@ -172,7 +172,7 @@ function openDrafts(): Promise<IDBDatabase> {
   });
 }
 
-function access(db: IDBDatabase, slot: string, update?: (record: Checkpoint | undefined) => Checkpoint | undefined) {
+function access(db: IDBDatabase, slot: string, update?: (record: Checkpoint | undefined) => Checkpoint | null | undefined) {
   return new Promise<{ record: Checkpoint | undefined; strict: boolean }>((resolve, reject) => {
     let tx: IDBTransaction;
     try { tx = update ? db.transaction("drafts", "readwrite", { durability: "strict" }) : db.transaction("drafts"); }
@@ -190,7 +190,7 @@ function access(db: IDBDatabase, slot: string, update?: (record: Checkpoint | un
       record = read.result as Checkpoint | undefined;
       if (update && strict) {
         const next = update(record);
-        if (next) store.put(next, slot);
+        if (next) store.put(next, slot); else if (next === null) store.delete(slot);
       }
     };
   });
@@ -204,9 +204,8 @@ function mayReplace(slot: string, held: Checkpoint | null, whole: string): boole
 
 /** The attempt a record holds. Half a record still says that a save was not answered, only not which. */
 function heldAttempt(value: unknown): UnconfirmedSave | null {
-  const bytes = (value as Checkpoint | null)?.bytes;
-  if (value === undefined || bytes === null) return null;
-  try { const a = JSON.parse(bytes!) as UnconfirmedSave; if (typeof a.id === "string") return a; } catch { /* damaged */ }
+  if (value === undefined) return null;
+  try { const a = JSON.parse((value as Checkpoint).bytes!) as UnconfirmedSave; if (typeof a.id === "string") return a; } catch { /* damaged */ }
   return { id: "damaged", target: undefined, sourceVersion: undefined };
 }
 
@@ -293,9 +292,9 @@ export class DraftStorage {
     return this.ordered(async () => {
       const slot = "unanswered:" + scope.slot, raw = mirror(slot);
       const inMirror = heldAttempt(raw === null ? undefined : mirrorRecord(raw, slot) ?? raw);
-      const next = (held: UnconfirmedSave | null) => { const to = change(held); return to === held ? undefined : { slot, id: "attempt", bytes: to && JSON.stringify(to) }; };
+      const next = (held: UnconfirmedSave | null) => { const to = change(held); return to === held ? undefined : to && { slot, id: "attempt", bytes: JSON.stringify(to) }; };
       const write = next(inMirror);
-      try { if (write?.bytes) localStorage.setItem(at(slot), JSON.stringify(write)); else if (write) localStorage.removeItem(at(slot)); } catch { /* the database may still keep it */ }
+      try { if (write) localStorage.setItem(at(slot), JSON.stringify(write)); else if (write === null) localStorage.removeItem(at(slot)); } catch { /* the database may still keep it */ }
       if (!scope.saved || typeof indexedDB === "undefined") return change(inMirror);
       const { record } = await access(await this.database(), slot, (r) => next(heldAttempt(r)));
       return change(inMirror ?? heldAttempt(record));
