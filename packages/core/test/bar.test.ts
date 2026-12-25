@@ -225,3 +225,28 @@ test("a bay and the opening held in it are read at their narrowest, front to bac
   // One side past the other: no width is true.
   assert.deepEqual(lines(CLIENT_C, ["frame.leg.FL", [50, 0, 0]]).slice(1, 3), [`Bays left to right (fridge as drawn, 25" door, 24-1/2" freezer shown).`, `Your fridge: XO XOU24BCGSX (24" W x 34-1/4" H; an opening held as drawn).`]);
 });
+
+// Step 2.44h: the shop holds the opening the parts leave, the one the customer signs.
+const shopNotes = (params: Record<string, unknown>, ...moves: [string, [number, number, number]][]) =>
+  buildDesign({ schema: SCHEMA, customer: "Client C", job: "Bar", item: "Bar", version: "v1", qty: 1, template: bar.ID, params, overrides: moves.map(([part, move]) => ({ part, move, why: "test" })) }).notes;
+const find = (notes: string[], start: string) => notes.find((n) => n.startsWith(start))!;
+
+test("the shop's HOLD follows a stile, a rail and a header moved by hand (step 2.44h)", () => {
+  assert.match(find(shopNotes(CLIENT_C), "Bay 1"), /: HOLD 24-1\/2 in OPENING, 34-1\/2" clear from the floor to the top's underside \(on the room floor\)\.$/);
+  const stile = [["face.stile.2", [-1, 0, 0]]] as [string, [number, number, number]][];
+  assert.match(find(shopNotes(CLIENT_C, ...stile), "Bay 1"), /: HOLD 23-1\/2 in OPENING, 34-1\/2" clear /);
+  assert.match(find(shopNotes(CLIENT_C, ...stile), "Bays left"), /^Bays left to right: 23-1\/2 fridge, 25 door, 24-1\/2 freezer; /);
+  assert.match(find(shopNotes(CLIENT_C, ["top.slab", [0, 0, -5]]), "Bay 1"), /: HOLD 24-1\/2 in OPENING, 29-1\/2" clear /);
+  assert.match(find(shopNotes(CLIENT_B_BASE, ["appliance.1.header", [0, 0, -5]], ["appliance.1.liner.L", [1, 0, 0]]), "Bay 1"), /: HOLD 17-1\/4 in OPENING inside the surround, 29" clear from the floor to the header /);
+  assert.match(find(shopNotes(HOUSE, ["face.rail.top", [0, 0, -2]]), "Bay 1"), /: HOLD 25 in OPENING, 33-1\/2" clear from the floor to the top rail /);
+  // One side past the other, or the rail under the floor: no number to hold, and the shop is told where to look.
+  const none = find(shopNotes(CLIENT_C, ["frame.leg.FL", [50, 0, 0]], ["top.slab", [0, 0, -40]]), "Bay 1");
+  assert.match(none, /: HOLD the OPENING as drawn, its clear height as drawn\. As drawn: see the elevations\.$/);
+  // The room floor is where the bar stands, also with a leg let down.
+  assert.match(find(shopNotes(CLIENT_C, ["frame.leg.FR", [0, 0, -4]]), "Bay 1"), /: HOLD 24-1\/2 in OPENING, 38-1\/2" clear /);
+});
+
+test("the stiles are counted front and back: two in front of the wet bar, whose end bays stand on the room floor (step 2.44h)", () => {
+  assert.match(find(shopNotes(CLIENT_C), "Bays left"), / freezer; 2 stiles in front and 4 at the back\. /);
+  assert.match(find(shopNotes(HOUSE), "Bays left"), / freezer; 4 stiles front and back\. /);
+});
