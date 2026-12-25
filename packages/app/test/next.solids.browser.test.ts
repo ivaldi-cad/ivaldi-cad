@@ -44,7 +44,12 @@ const volumes = (p: Page) => { const got: Record<string, number> = {}; p.on("res
 const holds = async (got: Record<string, number>, name: string, want: number, what: string) => { for (let i = 0; i < 100 && !(Math.abs((got[name] ?? 0) - want) < 1e-4); i++) await new Promise((r) => setTimeout(r, 50)); near(got[name] ?? 0, want, 1e-4, what); };
 /** A place on a drawn line, that far along it. */
 const along = (line: Locator, share: number) => line.last().evaluate((e, share) => { const p = e as unknown as SVGPathElement, q = p.getPointAtLength(p.getTotalLength() * share), m = p.getScreenCTM()!; return { x: q.x * m.a + m.e, y: q.y * m.d + m.f }; }, share);
-const centre = async (what: Locator) => { const b = (await what.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+/** The middle of something in the view, once the view stands still: it moves by itself to bring a new part into sight. */
+const centre = async (what: Locator) => {
+  let b = (await what.boundingBox())!;
+  for (let same = 0, i = 0; same < 5 && i < 200; i++) { await frames(what.page()); const now = (await what.boundingBox())!; same = Math.hypot(now.x - b.x, now.y - b.y) < 0.01 ? same + 1 : 0; b = now; }
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+};
 /** The boxes of the tool in hand cover nothing of each other, and none of them is outside the window. */
 const clear = async (p: Page, when: string) => {
   await frames(p);
@@ -58,10 +63,11 @@ test("by mouse: Revolve takes a sketch, another one is clicked in the view, the 
   assert.equal(await p.locator(".rule [data-making]").count(), 1);
   assert.match((await word(p))!, /^A new part, turned 360 degrees about its up axis \(y\)\.$/);
   await holds(got, "Revolve 1", Math.PI * (49 - 25) * 3, "a whole ring from 5 to 7 out");
+  await ready(p); await p.locator('.view[data-outside="0"]').waitFor();
   const other = p.locator('[data-take="Half"]');
   await p.mouse.click(...Object.values(await centre(other)) as [number, number]);
   await holds(got, "Revolve 1", Math.PI * (9 - 1) * 3, "the ring of the sketch that was clicked, from 1 to 3 out");
-  await ready(p);
+  await ready(p); await p.locator('.view[data-outside="0"]').waitFor(); await centre(p.locator('[data-take="Other"]'));
   const axis = await along(p.locator('[data-axis="x"] .hit'), 0.02);
   await p.mouse.click(axis.x, axis.y);
   await says(p, /about its across axis \(x\)/);
