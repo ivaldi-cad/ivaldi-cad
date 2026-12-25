@@ -1,7 +1,7 @@
 // Step 2.46. A centred square has the right volume even if it ends facing the wrong way.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CompoundSketch, type Face } from "replicad";
+import { CompoundSketch, type Face, type Shape3D } from "replicad";
 import { initKernel, replay, type Feature, type Profile } from "../src/index.ts";
 import { sweepWork } from "../src/sweep.ts";
 
@@ -56,6 +56,14 @@ test("a mitre just inside the end leaves too little room, without going past it"
   assert.match(step!.message!, /mitre.*enough room.*longer/i);
 });
 
+function squareEnd(body: Shape3D, x: number, y: number, angle: number) {
+  const cap = body.faces.find(f => f.geomType === "PLANE" && Math.hypot(f.center.x - x, f.center.y - y, f.center.z) < 1e-6);
+  assert.ok(cap, "flat end centred on the path");
+  const n = cap.normalAt();
+  assert.ok(Math.hypot(n.z, n.x * Math.sin(angle) - n.y * Math.cos(angle)) < 1e-6, "end square to its leg");
+  return cap;
+}
+
 /** Two 20 in legs with a round bore down the middle. Check the rims as well as the volume. */
 function bored(start: number, turn: number, width: number, r: number) {
   const a = 20 * Math.cos(start), b = 20 * Math.sin(start), c = Math.cos(start + turn), s = Math.sin(start + turn);
@@ -70,11 +78,7 @@ function bored(start: number, turn: number, width: number, r: number) {
     const volume = 40 * (width ** 2 - Math.PI * r ** 2);
     assert.ok(Math.abs(step!.volume! - volume) < 1e-6 * volume);
     for (const [u, v, angle] of [[0, 0, start], [x, y, start + turn]] as const) {
-      const cap = body!.faces.find(f => f.geomType === "PLANE" && Math.hypot(f.center.x - u, f.center.y - v, f.center.z) < 1e-6);
-      assert.ok(cap, "flat end centred on the path");
-      const n = cap.normalAt();
-      assert.ok(Math.hypot(n.z, n.x * Math.sin(angle) - n.y * Math.cos(angle)) < 1e-6, "end square to its leg");
-      const rims = cap.innerWires();
+      const rims = squareEnd(body!, u, v, angle).innerWires();
       assert.equal(rims.length, 1);
       assert.ok(Math.abs(rims[0]!.length - 2 * Math.PI * r) < 1e-6, "round hole through the end");
     }
@@ -103,3 +107,25 @@ test("when a mitred tube comes back solid the bore is cut out instead", t => {
   assert.equal(legs.mock.callCount(), 2);
   assert.equal(sweepWork.cut - cuts, 1);
 });
+
+for (const turn of [0.0002, 0.0003, 0.0005, 0.0008, 0.001]) {
+  test(`a 0.1 in fillet follows a square bar through a ${turn} rad turn`, () => {
+    const x = 5 + 5 * Math.cos(turn), y = 5 * Math.sin(turn), r = 0.1;
+    const { steps: [sweep, fillet], body } = replay([{
+      op: "sweep", plane: { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, 0, 1] }, from: [0, 0], mode: "new",
+      path: [{ line: [5, 0] }, { line: [x, y] }], profile: { outer: { rect: [-0.5, -0.5, 0.5, 0.5] } },
+    }, { op: "fillet", r, edges: { dir: "X" } }]);
+    try {
+      assert.equal(sweep!.status, "ok", sweep!.message);
+      assert.equal(fillet!.status, "ok", fillet!.message);
+      assert.ok(Math.abs(fillet!.volume! - 10 * (1 - (4 - Math.PI) * r ** 2)) < 1e-6);
+      for (const end of [squareEnd(body!, 0, 0, 0), squareEnd(body!, x, y, turn)]) {
+        const arcs = end.edges.filter(e => e.geomType === "CIRCLE");
+        assert.equal(arcs.length, 4);
+        for (const arc of arcs) assert.ok(Math.abs(arc.length - Math.PI * r / 2) < 1e-6);
+      }
+    } finally {
+      body?.delete();
+    }
+  });
+}

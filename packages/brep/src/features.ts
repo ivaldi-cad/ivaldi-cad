@@ -661,7 +661,11 @@ function sweptAlone(path: PathStep[], f: Extract<Feature, { op: "sweep" }>, spin
       mitre = k => {
         const leg = (pl: Plane) => (k === undefined ? prof.sketchOnPlane(pl) : loops(pl)[k]!).extrudeUntil(joint);
         const first = leg(section([0, 0], a)), last = leg(section([u, v], a + turn));
-        return checked(null, first.fuse(last, { simplify: false }), f);
+        // The fuse's own cleanup merges faces within 0.001 rad, including the turn.
+        // A separate simplify uses the kernel's much tighter tolerance. This removes
+        // seams across flat faces that stop a fillet, while keeping the mitre.
+        const joined = first.fuse(last, { simplify: false });
+        return checked(null, joined.simplify(), f);
       };
     }
   }
@@ -678,7 +682,7 @@ function sweptAlone(path: PathStep[], f: Extract<Feature, { op: "sweep" }>, spin
   if (mitre && !worked) throw new Refusal("the modeller cannot confirm this mitre has enough room on both legs. Make the legs longer or move the outline closer to the path.");
   const tubeVolume = worked && inside.length ? worked.slice(1).reduce((left, v) => left - v, worked[0]!) : null;
   // At a slight mitre, cutting a round bore out of a diagonal bar can fail. Make each leg
-  // with its holes already in it. Tidying the seam can merge the nearly parallel faces.
+  // with its holes already in it.
   if (mitre && tubeVolume !== null) {
     try {
       sweepWork.swept++;
