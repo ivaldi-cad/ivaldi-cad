@@ -101,6 +101,7 @@ test("E22: two computers with one backup folder never write over each other's, a
   sync(a.dir, b.dir);
   add(b, "B later", "v1", backup); // A has not seen this one when it backs up next
   const kept = path.join(backup, path.basename(on(b, () => journalFile(JOB, b.dir)))), before = fs.readFileSync(kept);
+  for (const t = Date.now(); Date.now() === t;); // to the next millisecond: only its time says A's is the later one
   const r = on(a, () => recording(() => add(a, "A later", "v1", backup)));
   assert.ok(r.backup.ok, r.backup.message);
   assert.deepEqual(fs.readFileSync(kept), before, "B's own copy is as B wrote it");
