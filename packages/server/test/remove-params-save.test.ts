@@ -66,7 +66,7 @@ test("explicit removal saves one successor and invalid mixed requests write noth
       unknown: { removeParams: ["Z"] }, absent: { removeParams: ["D"] },
       required: { from: { ...source, template: "case.console@1", params: { W: 60, D: 24, H: 30 } }, params: {}, removeParams: ["H"] },
       overlap: { params: { L: 52, H: 18 } },
-      invalidBuild: { params: { L: -1 } }, wrongSource: { from: { ...source, params: { ...source.params, H: 20 } } },
+      invalidBuild: { params: { L: -1 } },
       invalidSource: { from: { ...source, qty: 0 } }, first: { first: true },
       as: { as: { customer: "Other", job: "Other", item: "Other" } }, checkpoint: { clearedParams: ["H"] },
     })) {
@@ -124,6 +124,47 @@ test("explicit removal saves one successor and invalid mixed requests write noth
     assert.equal(fromUnrecorded.answer.receipt.sourceSha256, hashOf(unrecorded));
     assert.deepEqual(readJournal(job).entries.filter((entry) => entry.item === unrecorded.item)
       .map(({ kind, version }) => [kind, version]), [["design", "v1"], ["design", "v2"], ["check", "v2"]]);
+
+    // Another design that is v1 too is kept beside the first, as by command and in the library (step L2b).
+    const other = { ...source, params: { ...source.params, H: 20 } }, fromOther = await post("/api/save/v2", { ...body, from: other });
+    assert.equal(fromOther.status, 200, fromOther.answer.refusal);
+    assert.match(fromOther.answer.sameVersion, /^The job record has 2 different designs called Coffee v1: /);
+    assert.equal(fromOther.answer.receipt.sourceSha256, hashOf(other));
+    assert.equal(fs.readFileSync(file, "utf8"), original);
+    assert.deepEqual(readJournal(job).entries.filter((e) => e.kind === "design" && e.item === source.item && e.version === "v1").map((e) => (e.data as { sha256: string }).sha256), [hashOf(source), hashOf(other)]);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test("L2b: two designs that are both v1, changed to the same sizes, are two saves by /api/save and /api/save/v2, one after the other and at once", async () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-same-"));
+  process.env.IVALDI_DATA = data;
+  const { start } = await import("../src/server.ts");
+  const { hashOf, history } = await import("../src/journal.ts");
+  const server = await start(0);
+  try {
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    for (const api of ["/api/save", "/api/save/v2"]) for (const atOnce of [false, true]) {
+      const what = `${api}${atOnce ? " at once" : ""}`, item = `Coffee ${api.length} ${atOnce ? "b" : "a"}`;
+      const v1 = (H: number): Design => ({ schema: SCHEMA, customer: "Synthetic", job: "Same", item, version: "v1", qty: 1, template: "table.leg@1", params: { kind: "coffee", L: 48, H }, overrides: [] });
+      const save = async (from: Design, by: string) => {
+        const change = api === "/api/save" ? { params: { H: 22 } } : { params: { L: 52 }, removeParams: ["H"] };
+        const r = await fetch(base + api, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from, by, why: `by ${by}`, ...change }) });
+        return { from, by, status: r.status, answer: await r.json() };
+      };
+      const red = () => save(v1(18), "Alice"), blue = () => save(v1(20), "Bob");
+      const both = atOnce ? await Promise.all([red(), blue()]) : [await red(), await blue()];
+      assert.deepEqual(both.map((x) => x.status), [200, 200], what);
+      assert.deepEqual(both.map((x) => x.answer.version).sort(), ["v2", "v3"], what);
+      for (const { from, by, answer } of both) {
+        const e = history("Synthetic Same").find((e) => e.kind === "design" && e.item === item && e.version === answer.version)!;
+        assert.deepEqual([e.by, e.why, (e.data as { from: { sha256: string } }).from.sha256], [by, `by ${by}`, hashOf(from)], what);
+        if (answer.sameVersion) assert.ok(answer.sameVersion.endsWith(`(${hashOf(from).slice(0, 16)}).`), what);
+      }
+      assert.ok(both.some((x) => x.answer.sameVersion), what);
+    }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     fs.rmSync(data, { recursive: true, force: true });
