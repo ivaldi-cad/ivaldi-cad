@@ -62,14 +62,17 @@ function wrapNotes(doc: Doc, notes: string[]): NoteLine[] {
 
 /**
  * Lines over as many sheets as they take: `room` on their own sheet, then `each` on a sheet of lines alone, with the words
- * that send a reader on (`more`) and back (`from`). A note stays whole on one sheet, unless it is longer than a sheet.
+ * that send a reader on (`more`) and back (`from`). A note that does not fit goes to the next sheet whole; only one longer
+ * than a sheet of its own, beside those words, is split.
  */
 export function overSheets<L extends NoteLine>(lines: L[], room: number, each: number, more: L, from: L): L[][] {
   const pages: L[][] = [];
   for (let left = lines; left.length || !pages.length;) {
     const head = pages.length ? [from] : [], holds = (pages.length ? each : room) - head.length;
     const last = left.findLastIndex((l, i) => l.bullet && i < holds); // the last note that starts here may run past the end
-    const n = left.length <= holds ? left.length : last > 0 ? last : holds - 1;
+    const next = left.findIndex((l, i) => i > 0 && l.bullet), first = next < 0 ? left.length : next; // the lines of the note this sheet starts with
+    const waits = !pages.length && first <= each - (next < 0 ? 1 : 2);
+    const n = left.length <= holds ? left.length : last > 0 ? last : waits ? 0 : holds - 1;
     pages.push([...head, ...left.slice(0, n), ...(n < left.length ? [more] : [])]);
     left = left.slice(n);
   }

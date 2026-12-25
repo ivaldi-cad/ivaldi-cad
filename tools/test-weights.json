@@ -127,7 +127,7 @@
  "packages/core/test/template-kind.test.ts": 1,
  "packages/core/test/units.test.ts": 1,
  "packages/core/test/woods.test.ts": 1,
- "packages/drawings/test/approval.test.ts": 5,
+ "packages/drawings/test/approval.test.ts": 20,
  "packages/drawings/test/cases.test.ts": 3,
  "packages/drawings/test/cover.test.ts": 1,
  "packages/drawings/test/cutsheet.test.ts": 1,

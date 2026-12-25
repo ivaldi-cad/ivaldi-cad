@@ -7,7 +7,7 @@ import path from "node:path";
 import PDFDocument from "pdfkit";
 import { buildDesign } from "@gerarden-cad/core";
 import { initKernel, solids } from "@gerarden-cad/brep";
-import { NOTES_BOX, PAGE_W, PAGE_H, VIEW_AREA, bedNotes, drawNoteLines, notePages, notesRoom, spillNotes } from "@gerarden-cad/drawings";
+import { NOTES_BOX, PAGE_W, PAGE_H, VIEW_AREA, bedNotes, drawNoteLines, notePages, notesRoom, overSheets, spillNotes, type NoteLine } from "@gerarden-cad/drawings";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 await initKernel();
@@ -58,6 +58,26 @@ test("notes too long for the block continue on sheets of their own: each note wh
   const long = notePages(doc, ["word ".repeat(400).trim()], 3, HIGH);
   assert.equal(long.flat().map((l) => l.text).filter((t) => t !== MORE && t !== FROM).join(" ").split(" ").length, 400);
   assert.deepEqual(notePages(doc, [], 3, HIGH), [[]]);
+});
+
+test("a note is split over two sheets only when it is longer than a whole sheet of notes", () => {
+  const more: NoteLine = { text: "more", bullet: true }, from: NoteLine = { text: "from", bullet: true };
+  let seed = 5;
+  const any = (n: number) => (seed = (seed * 16807) % 2147483647) % n;
+  for (let k = 0; k < 3000; k++) {
+    const room = 3 + any(9), each = room + any(30);
+    const sizes = Array.from({ length: 1 + any(6) }, () => 1 + any(each + 6)), lines = sizes.flatMap((n, i) => Array.from({ length: n }, (_, j) => ({ text: `${i}.${j}`, bullet: j === 0 })));
+    const pages = overSheets(lines, room, each, more, from), about = JSON.stringify({ room, each, sizes });
+    assert.deepEqual(pages.flat().filter((l) => l !== more && l !== from), lines, about);
+    pages.forEach((p, i) => {
+      assert.ok(p.length <= (i ? each : room), `${about}: sheet ${i} holds its lines`);
+      assert.equal(p.at(-1) === more, i < pages.length - 1, about);
+      assert.equal(p[0] === from, i > 0, about);
+      assert.ok(i === 0 || p.length > 2 || i === pages.length - 1, `${about}: no empty sheet`);
+    });
+    // Beside "from the sheet before" and, when others follow, "on the next sheet".
+    sizes.forEach((n, i) => { if (n <= each - (i < sizes.length - 1 ? 2 : 1)) assert.equal(pages.filter((p) => p.some((l) => l.text.startsWith(`${i}.`))).length, 1, `${about}: note ${i} is whole`); });
+  }
 });
 
 test("a note both sheets have is not put on the second one again when the first runs over", () => {

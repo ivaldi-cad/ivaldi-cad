@@ -37,7 +37,8 @@ const put = (doc: Doc, s: string, x: number, y: number, o: { align?: "center" } 
 
 /** A line of a column; n: the number its item has in place of a bullet. */
 interface CustomerLine extends NoteLine { n?: number }
-interface CustomerPage { spec: CustomerLine[]; confirm: CustomerLine[] }
+/** indent: how far the text of each column stands from its bullet or number, points. */
+interface CustomerPage { spec: CustomerLine[]; confirm: CustomerLine[]; indent: Record<"spec" | "confirm", number> }
 
 /** Points: from the box's edge to a column, and from line to line. */
 const INSET = 0.05 * IN, PITCH = 0.19 * IN;
@@ -49,10 +50,12 @@ export function customerPages(doc: Doc, c: CustomerNotes): CustomerPage[] {
   if (c.spec.length === 0 || c.confirm.length === 0) throw new Error("An approval set needs both SPECIFICATIONS and PLEASE CONFIRM items.");
   doc.font("Helvetica").fontSize(8);
   const room = (box: { y0: number; y1: number }) => Math.floor((box.y1 - INSET - 0.25 * IN - box.y0) / PITCH);
+  // The gap between a number and its text is the one a list of one digit has.
+  const indent = { spec: 0.17 * IN, confirm: 0.17 * IN + doc.widthOfString(`${c.confirm.length}.`) - doc.widthOfString("1.") };
   const [spec, confirm] = (["spec", "confirm"] as const).map((k) => overSheets<CustomerLine>(
-    c[k].flatMap((item, i) => wrapText(doc, item, COLUMNS[k].w - 0.17 * IN).map((text, j) => ({ text, bullet: j === 0, ...(k === "confirm" ? { n: i + 1 } : {}) }))),
+    c[k].flatMap((item, i) => wrapText(doc, item, COLUMNS[k].w - indent[k]).map((text, j) => ({ text, bullet: j === 0, ...(k === "confirm" ? { n: i + 1 } : {}) }))),
     room(CUSTOMER_BOX), room(VIEW_AREA), { text: "More on the next sheet.", bullet: true }, { text: "Continued from the sheet before.", bullet: true }));
-  return Array.from({ length: Math.max(spec!.length, confirm!.length) }, (_, i) => ({ spec: spec![i] ?? [], confirm: confirm![i] ?? [] }));
+  return Array.from({ length: Math.max(spec!.length, confirm!.length) }, (_, i) => ({ spec: spec![i] ?? [], confirm: confirm![i] ?? [], indent }));
 }
 
 /**
@@ -60,7 +63,7 @@ export function customerPages(doc: Doc, c: CustomerNotes): CustomerPage[] {
  * items in 8 pt, 0.19 in apart, the first 0.25 in below the title, each with a
  * bullet or its number in the column's colour and the text in ink.
  */
-function column(doc: Doc, x: number, title: string, lines: CustomerLine[], color: string, from: number): void {
+function column(doc: Doc, x: number, title: string, lines: CustomerLine[], color: string, from: number, indent: number): void {
   if (!lines.length) return;
   const top = from - INSET;
   doc.font("Helvetica-Bold").fontSize(8.5).fillColor(color);
@@ -74,7 +77,7 @@ function column(doc: Doc, x: number, title: string, lines: CustomerLine[], color
       else doc.circle(x + 2.2, PAGE_H - (y - 0.716 * 8 / 2 - 0.5), 1.2).fill();
       doc.fillColor(INK);
     }
-    put(doc, l.text, x + 0.17 * IN, y - 0.716 * 8);
+    put(doc, l.text, x + indent, y - 0.716 * 8);
     y -= PITCH;
   }
 }
@@ -82,8 +85,8 @@ function column(doc: Doc, x: number, title: string, lines: CustomerLine[], color
 /** One sheet's customer lines, in the notes box or from `top` on a sheet of these lines alone. */
 export function drawCustomerNotes(doc: Doc, p: CustomerPage, top = CUSTOMER_BOX.y1): void {
   doc.save();
-  column(doc, COLUMNS.spec.x, "SPECIFICATIONS", p.spec, INK, top);
-  column(doc, COLUMNS.confirm.x, "PLEASE CONFIRM", p.confirm, FLAG, top);
+  column(doc, COLUMNS.spec.x, "SPECIFICATIONS", p.spec, INK, top, p.indent.spec);
+  column(doc, COLUMNS.confirm.x, "PLEASE CONFIRM", p.confirm, FLAG, top, p.indent.confirm);
   doc.restore();
 }
 
@@ -114,6 +117,18 @@ export function drawApprovalBlock(doc: Doc, notShown = 0): void {
 /** The set's file name as the shop names them: "<customer> - <item> <version> - Customer Approval.pdf". */
 export const approvalName = (d: Design) => safeName(exportName(d), " - Customer Approval.pdf");
 
+const CODES = "USD|EUR|GBP|AUD|NZD|CHF|JPY|CNY|RMB|MXN|INR|SEK|NOK|DKK|PLN|CZK|HUF|HKD|SGD|KRW|BRL|ZAR";
+/**
+ * Money: a word for it, a currency sign, an amount in words, or a currency's code on either side of a number. CAD is ours too:
+ * it is money beside a number, but not in "Ivaldi CAD 2 x 4", "2 CAD drawings" or a part number, CAD-204. A bare number, 1,499,
+ * reads the same as a size or a part number and is let through.
+ */
+const MONEY = [
+  /\p{Sc}|\bcost|\bmargin|\bprice|\brate\b|\bmarkup|\bprofit/iu,
+  /\b(dollars?|bucks|cents|euros)\b|(\p{N}|\b(an?|one))[\s-]*(buck|cent)\b|\p{N}[\s-]*euro\b(?!\s+(hinge|screw|style|cup|slide|handle|hardware|top|pallet))/iu,
+  new RegExp(`(?<![\\p{L}\\p{N}-])(${CODES})[^\\p{L}\\p{N}]{0,3}\\p{N}|\\p{N}[km]?[^\\p{L}\\p{N}]{0,3}(${CODES})(?!\\p{L})`, "iu"),
+  /(?<![\p{L}\p{N}-]|\b(Ivaldi|Gerarden)\s)CAD[\s:=(]*\p{N}|\p{N}[km]?[^\p{L}\p{N}]{0,3}CAD(?!\p{L}|\s+(drawing|file|model|plated))/iu,
+];
 /**
  * Words that never reach a customer (HANDOFF 4.5b; QA 2026-12-09, M5): rule codes, gauges (also written
  * together, "11ga"), cut and joining methods, brands, holds, money, the shop's people, phone numbers,
@@ -124,7 +139,7 @@ const CUSTOMER_FILTER: readonly (readonly [RegExp, string])[] = [
   [/\bR\d{1,3}\b/, "a house rule code"], [/\bga\b|\dga\b|gauge/i, "a gauge"],
   [/\b(45|90)\/(45|90)\b|\bmit(er|re)|long point|\bLP\b/i, "how a corner is cut"], [/\bBlum\b|Permalac/i, "a supplier's brand"],
   [/\blaser|\bweld|\b(MIG|TIG)\b|\bplasma\b/i, "how the shop cuts or joins steel"],
-  [/\bhold\b/i, "a hold"], [/\$|\bcost|\bmargin|\bprice|\brate\b|\bmarkup|\bprofit/i, "money"],
+  [/\bhold\b/i, "a hold"], ...MONEY.map((re) => [re, "money"] as const),
   [/\b(Kyle|Brandon|Tone|Milligan|Jubert)\b/, "a name from the shop"],
   [/\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b/, "a phone number"], [/[\w.+-]+@[\w-]+\.\w/, "an email address"],
   [/\b[A-Za-z]:[\\/]|\\\\\w|\bMy Drive\b|\.(json|dxf|stp|step|f3d|csv|zip)\b/i, "a file path"],
@@ -228,6 +243,7 @@ export async function approvalSet(design: Design, o: SetOptions): Promise<Uint8A
   for (const line of [...customer.spec, ...customer.confirm]) shopOnly("A customer note", line, "change those words in the design, or ask Dave");
   // The title block: the project line and the title (customer, item, version). Drawn is whoever drew it, as on Fusion's sets.
   shopOnly("The project line", o.project ?? "", "change the project line");
+  shopOnly("The date", o.date, "give the date alone");
   shopOnly("The title", exportName(design), "rename the customer or the item, or ask Dave");
   // DRAWN is in the title block a customer reads, and is the PDF's author (QA R2-05): no shop names, paths or phone numbers.
   shopOnly("The drawn-by name", o.drawn, "give a name the customer may read as who drew it, or ask Dave");
