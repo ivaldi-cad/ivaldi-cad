@@ -14,7 +14,7 @@ import { needs } from "@gerarden-cad/core/words/tools";
 import { differs, editor, sizedStep } from "../editing.ts";
 import { newFrame } from "../member.ts";
 import { changed, isWood, noRepeat, patternHeld, putOnFace, SAY, type Cut, type PickedOn } from "../plate.ts";
-import { nextSketchName, solve } from "../sketcher.tsx";
+import { nextSketchName, solve } from "../sketching.ts";
 import { applyPreview, hasCircles, isBoxStep, EDGE_AXES, isNewPart, isSolid, newCombine, newEdges, newShell, NO_SHELL_TARGET, noResult, placeBefore, profilesOf, rowDirections, rowFields, shellTargets, solidLabel, solidResult, withRow, type ReplayStep, type SolidStep } from "../solids/rules.ts";
 import type { Ctx } from "../state.tsx";
 import type { FaceHit, View } from "../viewer.ts";
