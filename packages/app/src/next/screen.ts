@@ -4,6 +4,7 @@ import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
 import type { At } from "@gerarden-cad/core/sketch-tools";
 import type { Made } from "../shop.tsx";
+import { NOT_KEPT } from "../store.ts";
 import type { FaceHit } from "../viewer.ts";
 import type { P2 } from "./page.ts";
 import { HOME, readKept, writeKept, type Kept, type Page, type PaneId, type Place } from "./keep.ts";
@@ -11,7 +12,6 @@ import type { Shape } from "./shapes.ts";
 import type { Go } from "./switch.ts";
 import type { Tool } from "./tools.tsx";
 
-const NOT_KEPT = "This browser did not keep that setting. It holds until you close the page.";
 const SAID_MS = 6000; // CAD: how long a said line stays, in milliseconds
 
 /**

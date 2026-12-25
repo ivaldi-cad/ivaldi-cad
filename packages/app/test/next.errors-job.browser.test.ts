@@ -296,6 +296,30 @@ test("Part of E48: while the piece is being built again, the last one's weight, 
   await who.close();
 });
 
+test("Part of E48: while the piece is being built again, no sketch, plate or flange on the timeline reads as built, or as waiting, from the piece as it was, nor after the builder has stopped (step 2.50)", async () => {
+  const who = await person(), p = await open(who), [outline] = block("Spare", 2, 2, 1);
+  await openFile(p, "Marks", [outline!, plate("Tray", [0, 0, 1], 12, 6), { kind: "flange", name: "Lip", plate: "Tray", edge: "bottom", height: 1.5, angle: 90, way: "up" }]);
+  await done(p, 3);
+  const turn = async (way: string) => { await step(p, "Tray").click({ button: "right" }); await p.getByRole("menuitem", { name: way }).click(); await frames(p); };
+  await holdBuilder(p);
+  await turn("Turn off");
+  assert.deepEqual(await states(p), ["Spare outline: pending", "Tray: off", "Lip: pending"], "nothing reads as built");
+  await letGo(p);
+  await step(p, "Lip").and(p.locator('[data-state="waits"]')).waitFor();
+  assert.deepEqual(await states(p), ["Spare outline: built", "Tray: off", "Lip: waits"]);
+  await holdBuilder(p);
+  await turn("Turn on");
+  assert.deepEqual(await states(p), ["Spare outline: pending", "Tray: pending", "Lip: pending"], "nor as waiting");
+  await letGo(p);
+  await done(p, 3);
+  await holdBuilder(p);
+  await turn("Turn off");
+  await crash(p);
+  await p.locator(".nx .word").getByText(/Reload the page/).waitFor();
+  assert.deepEqual(await states(p), ["Spare outline: unknown", "Tray: off", "Lip: unknown"], "no answer will come");
+  await who.close();
+});
+
 /** Two 4 x 4 plates 10 in apart, so the piece is 14 wide, and 4 once the outer one is gone. */
 const pair = async (p: Page) => { await openFile(p, "Pair", [plate("A", [0, 0, 0.1196], 4, 4), plate("B", [10, 0, 0.1196], 4, 4)]); await done(p, 2); };
 const takeOut = async (p: Page, name: string) => { await step(p, name).click(); await p.keyboard.press("Delete"); await step(p, name).waitFor({ state: "detached" }); };

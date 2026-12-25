@@ -1,7 +1,7 @@
 // Find a tool by name, and Help (step S3). Both are read from the one list of tools.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Ctx } from "../state.tsx";
-import { store } from "../store.ts";
+import { NOT_KEPT, store } from "../store.ts";
 import { Icon } from "./icons.tsx";
 import { Pane } from "./panes.tsx";
 import type { Screen } from "./screen.ts";
@@ -47,7 +47,7 @@ export function Help({ c, s }: { c: Ctx; s: Screen }) {
         <dl class="facts words">{MOUSE.map(([k, w]) => <><dt>{k}</dt><dd>{w}</dd></>)}</dl>
         <h3>The keys</h3>
         <dl class="facts words">{TOOLS.filter((t) => t.key).map((t) => <><dt>{t.key!.split(" ").map((k) => <kbd>{k}</kbd>)}</dt><dd>{t.name}{mark(t) && <small>{mark(t)}</small>}</dd></>)}<dt><kbd>Esc</kbd></dt><dd>Lets go of one thing at a time</dd></dl>
-        <label class="tick"><input type="checkbox" checked={c.letters} onChange={(e) => { const on = e.currentTarget.checked ? "on" : "off"; c.setLetters(on === "on"); if (store("ivaldi.letterKeys", on) !== on) s.say("This browser did not keep that setting. It holds until you close the page.", true); }} /> Single-letter keys</label>
+        <label class="tick"><input type="checkbox" checked={c.letters} onChange={(e) => { const on = e.currentTarget.checked ? "on" : "off"; c.setLetters(on === "on"); if (store("ivaldi.letterKeys", on) !== on) s.say(NOT_KEPT, true); }} /> Single-letter keys</label>
       </div>
     </Pane>
   );
