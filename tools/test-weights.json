@@ -193,6 +193,7 @@
  "packages/geom/test/pair-flange-checks.test.ts": 2,
  "packages/geom/test/shape.test.ts": 2,
  "packages/geom/test/shelf-checks.test.ts": 2,
+ "packages/geom/test/shop-rules-checks.test.ts": 13,
  "packages/geom/test/slot-rows.test.ts": 1,
  "packages/geom/test/stack-checks.test.ts": 1,
  "packages/geom/test/standing-checks.test.ts": 1,
