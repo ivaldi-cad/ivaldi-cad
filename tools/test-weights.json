@@ -279,6 +279,7 @@
  "tests/brep-view-orientation.test.mjs": 1,
  "tests/compare-renders.test.mjs": 11,
  "tests/desktop-launch.test.mjs": 2,
+ "tests/desktop-shop-set.test.mjs": 2,
  "tests/fonts.test.mjs": 1,
  "tests/journal-rules.test.mjs": 1,
  "tests/modelled-part-speed.test.ts": 14,

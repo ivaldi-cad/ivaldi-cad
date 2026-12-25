@@ -2,6 +2,7 @@
 //   node packages/desktop/shop-set.mjs <the folder the job handed over>
 // The designs come from this same commit; only the day they were saved, which the papers carry, is read from that folder.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -34,7 +35,8 @@ export function readPdf(pdf) {
   const text = pdf.toString("latin1"), list = text.slice(Number(text.match(/startxref\s+(\d+)\s+%%EOF\s*$/)?.[1] ?? NaN));
   const [, count, rows, trailer] = list.match(/^xref\n0 (\d+)\n((?:\d{10} \d{5} [nf] \n)+)trailer\n([^]*?)startxref/) ?? [], at = rows?.match(/^\d+/gm).map(Number);
   if (at?.length !== Number(count)) throw new Error("the PDF has no whole list of its objects");
-  const objects = { trailer }, pictures = {}, sheets = [];
+  // The number of a PDF is made from all its bytes, also from how its pictures are packed (packages/shop/src/paper.ts).
+  const objects = { trailer: trailer.replace(/\/ID \[.*?\]/, "") }, pictures = {}, sheets = [];
   for (let n = 1; n < at.length; n++) {
     const body = text.indexOf("\nstream\n", at[n]), over = text.indexOf("\nendobj", at[n]), packed = body >= 0 && body < over;
     if (!text.startsWith(`${n} 0 obj\n`, at[n])) throw new Error(`object ${n} of the PDF is not where its list says`);
@@ -69,13 +71,34 @@ export function apart(a, b) {
   return { average: sum / a.data.length, most, off: off / (a.data.length / 3) };
 }
 
+/**
+ * What a STEP file holds, whatever its entries are numbered: Open CASCADE writes the colours of two solids in either order.
+ * Each entry is its own words and the mark of every entry it points at, so a colour on the wrong part is another entry.
+ */
+function readStep(text) {
+  const [header, data] = text.split("\nDATA;"), entries = new Map(), marks = new Map();
+  // Words in quotes are kept as they are; elsewhere a space or a new line means nothing.
+  for (const [, n, words] of data.matchAll(/#(\d+)\s*=((?:'[^']*'|[^';])*);/g)) entries.set(n, words.replace(/('[^']*')|\s+/g, (_, quoted) => quoted?.replace(/\r?\n/g, "") ?? ""));
+  const mark = (n, from) => {
+    if (!entries.has(n)) throw new Error(`#${from} points at #${n}, which is not there`);
+    if (!marks.has(n)) marks.set(n, createHash("sha256").update(entries.get(n).replace(/('[^']*')|#(\d+)/g, (_, quoted, to) => quoted ?? `#${mark(to, n)}`)).digest("hex").slice(0, 16));
+    return marks.get(n);
+  };
+  return { header: header.replace(/^(FILE_NAME\('[^']*',)'[^']*'/m, "$1"), "what it holds": [...entries].map(([n, words]) => `${words.replace(/('[^']*')|#\d+/g, (_, quoted) => quoted ?? "#")} ${mark(n)}`).sort().join("\n") };
+}
+
 /** What of a file has to be the same: all of it, but for the time a STEP file and a zip say they were made. */
 function same(name, bytes) {
   if (name.endsWith(".zip")) return Object.fromEntries(Object.entries(unzip(bytes)).map(([file, data]) => [file, data.toString("latin1")]));
-  const text = bytes.toString("latin1");
-  return { "": name.endsWith(".step") ? text.replace(/^(FILE_NAME\('[^']*',)'[^']*'/m, "$1") : text };
+  return name.endsWith(".step") ? readStep(bytes.toString("latin1")) : { "": bytes.toString("latin1") };
 }
 const files = (folder) => fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.relative(folder, path.join(f.parentPath, f.name)).replaceAll(path.sep, "/")).sort();
+
+/**
+ * How far the cover picture may be from the one made here, in steps of 255: Edge draws it there, and Playwright's Chromium here.
+ * Measured on one computer: 0.021 on average, and no dot more than 1. A hole or a part that is missing is far more in its own dots.
+ */
+export const COVER = { average: 0.1, most: 8 };
 
 /** Every way in which the shop set in folder `made` is not the one in `here`, in words, and what was looked at. */
 export function compare(made, here) {
@@ -96,16 +119,14 @@ export function compare(made, here) {
         const off = apart(pdf[0].pictures[n], pdf[1].pictures[n]), said = `average ${off.average.toFixed(3)}, most ${off.most} of 255, ${(off.off * 100).toFixed(3)}% of its dots more than 8 off`;
         seen.push(`  its picture: ${said}`);
         // The cover alone is drawn by a browser; every other picture is the same to the dot.
-        const room = file.startsWith("Drawings/") ? COVER : { average: 0, off: 0 };
-        if (off.average > room.average || off.off > room.off) wrong.push(`${file}: its picture is not the same: ${said}`);
+        const room = file.startsWith("Drawings/") ? COVER : { average: 0, most: 0 };
+        if (off.average > room.average || off.most > room.most) wrong.push(`${file}: its picture is not the same: ${said}`);
       }
     } catch (e) { wrong.push(`${file}: does not open: ${e.message}`); }
   }
   if (!a.length) wrong.push("the installed program's set is empty");
   return { wrong, seen };
 }
-// Another browser draws the cover there. To be set from what is measured.
-const COVER = { average: 0, off: 0 };
 
 if (process.argv[1] === import.meta.filename) {
   const ROOT = path.resolve(import.meta.dirname, "../.."), handed = path.resolve(process.argv[2]), work = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-shop-set-"));

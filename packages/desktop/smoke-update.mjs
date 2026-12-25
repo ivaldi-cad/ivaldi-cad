@@ -3,7 +3,7 @@
 // set     saves a design and changes the settings on screen
 // check   every setting is as it was left, and every saved design opens
 // more    the same, then saves a second version and makes its shop files, all on screen
-// shop    opens two designs from a file, a drilled solid and a bent tray, and makes their shop files
+// shop    makes the shop files of two more designs, a drilled solid and a bent tray, put among the saved ones as files
 // broken  nothing starts
 // beside  the real copy and the test copy open at once, each with its own designs and settings
 // Edge keeps one profile between phases, as a person's browser does: the screen keeps its settings there.
@@ -85,15 +85,16 @@ async function everyDesignOpens(page) {
 }
 
 /** Makes the shop files of the saved design on screen. shop-set.mjs compares them with the ones made on Linux. */
-async function shopFiles(page) {
+async function shopFiles(page, { customer, item, version }) {
   const began = Date.now();
   await page.locator("[data-shop]").click();
   const shop = page.getByLabel("Shop files", { exact: true });
+  await shop.locator("header", { hasText: `Shop files for ${customer}: ${item} ${version} (saved)` }).waitFor();
   await shop.getByLabel("Why", { exact: true }).fill("Check the installed app makes them with no network");
   await shop.getByRole("button", { name: "Make them" }).click();
   await shop.locator(".made, .refusal").waitFor({ timeout: 120000 });
   assert.equal(await shop.locator(".refusal").count(), 0, await shop.innerText());
-  console.log(`Made ${(await shop.locator("pre").innerText()).trim().split("\n").length} shop files with no network in ${((Date.now() - began) / 1000).toFixed(1)} s.`);
+  console.log(`${item}: made ${(await shop.locator("pre").innerText()).trim().split("\n").length} shop files with no network in ${((Date.now() - began) / 1000).toFixed(1)} s.`);
   await shop.getByRole("button", { name: "Close" }).click();
 }
 
@@ -145,16 +146,17 @@ try {
       await parameters(page);
       await page.getByLabel("Size", { exact: true }).selectOption("king");
       await save(page, "v2", { Why: "Saved by the newer version" });
-      await shopFiles(page);
+      await shopFiles(page, SUPPLIED.as);
     });
   }
   if (phase === "shop") {
+    const folder = path.join(data, "designs", OWN[0].customer, OWN[0].job);
+    fs.mkdirSync(folder, { recursive: true });
+    for (const design of OWN) fs.writeFileSync(path.join(folder, `${design.item} ${design.version}.json`), JSON.stringify(design));
     await open(launcher, async (page) => {
       for (const design of OWN) {
-        await page.locator("input[type=file]").setInputFiles({ name: `${design.item}.json`, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(design)) });
-        await page.waitForFunction((item) => document.querySelector("header, body").innerText.includes(item), design.item);
-        await save(page, design.version, { Why: "Its shop files are compared" });
-        await shopFiles(page);
+        await page.getByLabel("Design", { exact: true }).selectOption({ label: `${design.customer}: ${design.item} ${design.version} (saved)` });
+        await shopFiles(page, design);
       }
     });
   }
