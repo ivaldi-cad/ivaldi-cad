@@ -10,9 +10,9 @@ type X = Float64Array;
 /**
  * One thing the locks keep: f, on the unknowns it names, the farthest of which is `big`. The lock says `goal`; what is held to
  * here is `was`. No term is above a square, so
- * the difference one inch each way is its exact slope. `of` is the lock or the arc that keeps it.
+ * the difference one inch each way is its exact slope. `of` is the lock or the arc that keeps it; `aid` when it only says how long a line is, for the lock to use.
  */
-interface Kept { of: string; on: number[]; f: (x: X) => number; goal: number; was: number; big: number }
+interface Kept { of: string; on: number[]; f: (x: X) => number; goal: number; was: number; big: number; aid?: boolean }
 
 /** The sketch as unknowns and equations: each point's across and up, each circle's and arc's radius, and what the locks keep. */
 function equations(s: DrawnSketch) {
@@ -49,6 +49,7 @@ function equations(s: DrawnSketch) {
   const offLine = (p: number, id: string, v: number, r?: number) => {
     const [a, b] = line(id), w = unknown(far(a, b)), side = cross(x0, a, b, a, p) < 0 ? -1 : 1;
     apartBy(a, b, w);
+    kept.at(-1)!.aid = true;
     keep([...xy(p, a, b), w, ...(r === undefined ? [] : [r])], (x) => cross(x, a, b, a, p) - side * x[w]! * (r === undefined ? v : x[r]!));
   };
 
@@ -382,6 +383,7 @@ function dice(): () => number {
 interface Moves { moves: Set<number>; dof: number; touch: boolean }
 /** The last sketch asked about: what it is made of, and the answer for each piece by where that stood. In a drag nearly all of them stand still. */
 let last = { made: "", moves: new Map<string, Moves>() };
+const whereOf = (us: number[], x0: X, thin: boolean): string => `${thin} ${us.map((u) => `${u} ${x0[u]}`)}`;
 /**
  * whatMoves for the unknowns of one piece. Its dice are its own, so the other pieces change nothing in the answer. The first `slides` unknowns are of
  * points that slide with the whole sketch, so no lock can hold them.
@@ -442,7 +444,7 @@ export function whatMoves(s: DrawnSketch): { dof: number; loose: string[]; touch
   last = { made, moves: new Map() };
   let dof = 0, touch = false;
   for (const { us, locks } of groups([...x0.keys()], kept)) {
-    const thin = us.some((u) => room[u]! < THIN), where = `${thin} ${us.map((u) => `${u} ${x0[u]}`)}`, piece = known?.get(where) ?? movesOf(us, locks, x0, thin, adrift ? 2 * points.length : 0);
+    const thin = us.some((u) => room[u]! < THIN), where = whereOf(us, x0, thin), piece = known?.get(where) ?? movesOf(us, locks, x0, thin, adrift ? 2 * points.length : 0);
     last.moves.set(where, piece);
     for (const u of piece.moves) moves.add(u);
     dof += piece.dof;
@@ -461,4 +463,75 @@ export function settled(s: DrawnSketch): DrawnSketch | undefined {
   }
   const xy = (id: string): [number, number] => { const u = at.get(id)!; return [x0[u]!, x0[u + 1]!]; };
   return { ...s, points: Object.fromEntries(Object.keys(s.points).map((id) => [id, xy(id)])), items: Object.fromEntries(Object.entries(s.items).map(([id, it]) => [id, "circle" in it ? { ...it, d: 2 * x0[at.get(id)!]! } : it])) };
+}
+
+/** A sketch of up to this many locks is asked lock by lock against all that hangs together; a bigger one lock by lock against its neighbours. */
+const FEW = 24; // CAD: a count, of locks
+/** The last sketch gone through lock by lock: what it is made of, and for each piece where it stood, the locks named and how many more ways it had left than its locks leave. */
+let sought = { made: "", pieces: new Map<string, { stood: string; named: string[]; spare: number }>() };
+/**
+ * The locks that can be taken off, all of them together, with nothing more free to move, by id: asked from the last one back, so of several that would do
+ * the last is named. The sketch given must be solved, and whatMoves asked about it just before. A lock taken off is let go as an unknown of its own: when
+ * that one cannot move, the others keep the lock. So it is named only when that is proved, as whatMoves proves a thing held.
+ * In a drag a piece is not gone through again in every frame: the locks named last are proved anew, and only when one cannot be, or more repeats than did, is it.
+ */
+export function repeats(s: DrawnSketch, dragged = false): string[] {
+  if (sought.made !== last.made) sought = { made: last.made, pieces: new Map() };
+  const { x0, kept, at, room } = equations(s), points = 2 * Object.keys(s.points).length, off = new Set<string>();
+  const locks = s.locks ?? {}, isLock = (of: string) => Object.hasOwn(locks, of), ties = new Map<string, Kept>(), by = new Map<string, Kept[]>();
+  for (const k of kept) if (ties.has(k.of)) { ties.get(k.of)!.on.push(...k.on); by.get(k.of)!.push(k); } else { ties.set(k.of, { ...k, on: [...k.on] }); by.set(k.of, [k]); }
+  const adrift = !Object.values(locks).some((k) => "fixed" in k), round = new Set(Object.entries(s.items).flatMap(([id, it]) => ("circle" in it ? [at.get(id)!] : [])));
+  const said = (id: string) => by.get(id)!.filter((k) => !k.aid), thinAt = (us: number[]) => us.some((u) => room[u]! < THIN);
+  for (const piece of groups([...x0.keys()], [...ties.values()])) {
+    const all = piece.locks.flatMap((t) => by.get(t.of)!), ids = piece.locks.map((t) => t.of).filter(isLock).reverse(), thin = thinAt(piece.us);
+    const where = ids.join(), here = whereOf(piece.us, x0, thin), known = dragged ? sought.pieces.get(where) : undefined;
+    if (known?.stood === here) { for (const id of known.named) off.add(id); continue; }
+    /** Do these of its locks keep `some`, with those and the ones off already let go? */
+    const keep = (some: string[], among: Kept[]): boolean => {
+      const own = among.filter((k) => k.aid || !(off.has(k.of) || some.includes(k.of))).map((k) => ({ ...k })), x = [...x0], gone: number[] = [];
+      for (const k of some.flatMap(said)) { const t = x.push(k.f(x0)) - 1; gone.push(t); own.push({ ...k, on: [...k.on, t], f: (y) => k.f(y) - y[t]!, goal: 0, was: 0 }); }
+      const us = [...new Set(own.flatMap((k) => k.on))];
+      // With no point fixed all of it slides, which changes no lock: so one point of it is held.
+      if (!among.some((k) => isLock(k.of) && "fixed" in locks[k.of]!)) for (const way of [0, 1]) { const u = us.find((v) => v < points && v % 2 === way); if (u !== undefined) own.push({ of: "", on: [u], f: (y) => y[u]!, goal: x0[u]!, was: x0[u]!, big: Math.max(1, Math.abs(x0[u]!)) }); }
+      const stood = Float64Array.from(x);
+      return groups(us, own).every((g) => { if (!g.us.some((u) => gone.includes(u))) return true; const { moves } = movesOf(g.us, g.locks, stood, thin, 0); return !gone.some((t) => moves.has(t)); });
+    };
+    const near = (id: string) => { const on = new Set(ties.get(id)!.on.flatMap((u) => (u < points ? [u, u ^ 1] : [u]))); return all.filter((k) => k.on.some((u) => on.has(u))); };
+    /** What whatMoves says of this piece without these: the ways to move, and what is loose. */
+    const free = (...some: string[]) => {
+      const own = all.filter((k) => !(off.has(k.of) || some.includes(k.of))).map((k) => ({ ...k })), x = x0.slice(), loose: number[] = [];
+      let dof = 0;
+      for (const g of groups(piece.us, own)) {
+        const thin = thinAt(g.us), m = (some.length || off.size ? undefined : last.moves.get(whereOf(g.us, x0, thin))) ?? movesOf(g.us, g.locks, x, thin, adrift ? points : 0);
+        dof += m.dof;
+        for (const u of m.moves) if (round.has(u) || (u < points && !adrift)) loose.push(u);
+      }
+      return { dof, loose: loose.sort((a, b) => a - b).join() };
+    };
+    const now = free();
+    /** Lets these go for good when the others keep them; `surely` only when whatMoves can tell too, which proves less where locks only touch. */
+    const take = (some: string[], among: Kept[], surely = true): boolean => {
+      if (!some.length || !keep(some, among)) return false;
+      if (surely) { const then = free(...some); if (then.dof !== now.dof || then.loose !== now.loose) return false; }
+      for (const id of some) off.add(id);
+      return true;
+    };
+    /** Those that say nothing the ones before them have not said, by their slopes. */
+    const later = () => { const own = all.filter((k) => !off.has(k.of)), fresh = new Set(new Group(piece.us, x0).work(own).map((w) => w.k)); return ids.filter((id) => !off.has(id) && said(id).every((k) => !fresh.has(k))); };
+    // Each lock takes one way to move away. As many more ways left than that, so many repeat, or a few less.
+    let spare = all.length - piece.us.length + now.dof;
+    const few = Object.keys(locks).length <= FEW, waysOver = spare;
+    if (known && spare <= known.spare && known.named.every((id) => take([id], near(id), false) || take([id], all, few))) { known.stood = here; continue; }
+    if (few) for (const id of ids) take([id], all);
+    else {
+      const takeSpare = (some: string[], among: Kept[]): void => { const n = some.flatMap(said).length; if (n <= spare && take(some, among)) spare -= n; };
+      for (const id of ids) if (off.has(id)) spare -= said(id).length;
+      if (spare > 0) takeSpare(later(), all);
+      for (const id of ids) if (spare > 0 && !off.has(id)) takeSpare([id], near(id));
+      // shortcut: of more than FEW locks one that only touches and repeats what farther ones say may go unnamed, ask it of all when a solve has time for that.
+      if (spare > 0) takeSpare(later(), all);
+    }
+    sought.pieces.set(where, { stood: here, named: ids.filter((id) => off.has(id)), spare: waysOver });
+  }
+  return Object.keys(locks).filter((id) => off.has(id));
 }
