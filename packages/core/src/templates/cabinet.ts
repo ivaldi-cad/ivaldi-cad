@@ -7,17 +7,10 @@
 //
 // Sources: gfd-design-agent/furniture-types/cabinets-and-storage.md and case-goods-common.md, through case-goods.ts;
 // goldens: Client A's china cabinet base and hutch, fireplace tower and wall display case (goldens/cabinets/).
-import type { Build, Override } from "../design.ts";
-import { build as buildCase, CASE_PARAMS } from "./case-goods.ts";
-import { customer } from "./console.ts";
+import { CASE_PARAMS } from "./case-goods.ts";
 
 export const ID = "case.cabinet@1";
 /** Every setting a cabinet takes, in the order the case builder reads them. */
 export const PARAMS = CASE_PARAMS;
 
-export function build(params: Record<string, unknown>, saved: readonly Override[] = []): Build {
-  const c = buildCase(params, saved);
-  return { parts: c.parts, notes: c.notes };
-}
-
-export { customer };
+export { build, customer } from "./console.ts";

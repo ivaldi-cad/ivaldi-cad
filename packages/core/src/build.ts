@@ -7,6 +7,7 @@ import { templateKind } from "./kind.ts";
 import { drawnParts } from "./drawn.ts";
 import { keepSolids } from "./solids.ts";
 import { walk, type StepInfo } from "./steps.ts";
+import { oneReading } from "./templates/geom.ts";
 import * as picket from "./templates/bed-picket.ts";
 import * as platform from "./templates/bed-platform.ts";
 import * as consoleCase from "./templates/console.ts";
@@ -47,7 +48,7 @@ export function buildAround(input: unknown): Build & { design: Design; steps: St
   const design = checkDesign(input, true);
   const { infos, drawn } = walk(design);
   const { params } = resolveSizes({ ...design, drawn: [] }).design; // a setting typed as a formula
-  return { ...buildFrom({ ...design, params, ...(design.drawn ? { drawn } : {}) }), steps: infos };
+  return Object.assign(buildFrom({ ...design, params, ...(design.drawn ? { drawn } : {}) }), { steps: infos });
 }
 
 function buildFrom(design: Design): Build & { design: Design } {
@@ -60,13 +61,13 @@ function buildFrom(design: Design): Build & { design: Design } {
     keepSolids(out.parts, design.drawn);
   }
   const lines = LINES[design.template];
-  if (lines) out.customer = lines(design.params, out.parts);
+  if (lines) out.customer = oneReading(() => lines(design.params, out.parts));
   const c = design.drawing?.customer;
   if (c && (c.spec || c.confirm)) {
     const base = out.customer ?? { spec: [], confirm: [] };
     out.customer = { spec: c.spec ?? base.spec, confirm: c.confirm ?? base.confirm };
   }
-  return { ...out, design };
+  return Object.assign(out, { design }); // not a copy: that would write the notes for every trial build, read or not
 }
 
 function applyOverride(parts: Part[], key: string, move: [number, number, number]): void {

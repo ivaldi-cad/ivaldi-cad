@@ -1,7 +1,8 @@
 import type { DrawnStep } from "@gerarden-cad/core/drawn";
 import { needs, toolWords } from "@gerarden-cad/core/words/tools";
 import type { Ctx } from "../state.tsx";
-import { drawWith, edit, finish, fixSizes, startExtrude, startHole } from "./draw.tsx";
+import { HELD } from "../editing.ts";
+import { drawWith, edit, finish, fixSizes, startExtrude, startHole, startPlate } from "./draw.tsx";
 import type { Screen } from "./screen.ts";
 import type { Shape } from "./shapes.ts";
 import type { OldPlace } from "./switch.ts";
@@ -50,7 +51,7 @@ export const actions: Action[] = [
   { id: "mirror", icon: "mirror", group: "Solid" },
   { id: "move", icon: "move", group: "Solid" },
 
-  { id: "plate", icon: "plate", group: "Sheet metal", ...button("[data-draw-plate]") },
+  { id: "plate", icon: "plate", group: "Sheet metal", run: startPlate, on: (c) => !!c.plateEd, held: (c) => (c.drawHeld ? HELD : undefined) },
   { id: "flange", icon: "bend", group: "Sheet metal" },
   { id: "relief", icon: "chamfer", group: "Sheet metal" },
   { id: "unfold", icon: "flat", group: "Sheet metal", ...button(".flat-tools button"), held: folded },
