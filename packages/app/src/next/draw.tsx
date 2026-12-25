@@ -332,10 +332,17 @@ export function onSketch<T extends DrawnExtrude | DrawnRevolve>(c: Ctx, step: T,
 /** A step's own box beside the part. was: the sketch to go back to when it is let go of, null when the step brought it. */
 function reopen(c: Ctx, s: Screen, step: Pull, was?: DrawnSketch | null): void {
   s.pick({}); s.hush((of) => !!of);
-  s.setDoing({ kind: "solid", was });
+  s.setDoing({ kind: "solid" });
   c.openSolid(step);
+  c.modelled.typed.current = {};
+  hold(c, s, step, was);
+}
+function hold(c: Ctx, s: Screen, step: Pull, was: DrawnSketch | null | undefined): void {
+  const group = c.solidAction.current;
+  c.modelled.before.current = step.kind === "hole" && was !== undefined ? { step: step.name, fresh: was === null, back: () => swap(s.live.c, step.sketch, was, group) } : null;
 }
 
+export const FROM_BELOW = "From this side a hole can only go all the way. Drill it from the other side to stop it part way.";
 export const HOLE = 0.375; // CAD: the size a new hole starts at, in inches, as on the approved page
 /** Points at a face for a new hole, or drills where a face was just picked. */
 export function startHole(c: Ctx, s: Screen): void {
@@ -362,7 +369,7 @@ export function drill(c: Ctx, s: Screen, f: FaceHit, d: number, depth: number | 
   tryTo(s, () => {
     const on = sketchOnFace(f, solid.name), page = flat(on), off = f.point.map((n, i) => n - on.at[i]!) as P3, dot = (a: P3) => off[0] * a[0] + off[1] * a[1] + off[2] * a[2];
     const c0: P2 = [snap(dot(page.u)), snap(dot(page.v))], k = withShape(newSketch(nextSketchName(c.drawn.map((x) => x.name)), on.plane, on.at, on.toward), "circle", c0, [c0[0] + d / 2, c0[1]], { w: true });
-    if (depth !== "through" && !on.toward) return s.say("From this side a hole can only go all the way. Drill it from the other side to stop it part way.", true);
+    if (depth !== "through" && !on.toward) return s.say(FROM_BELOW, true);
     add(c, k);
     reopen(c, s, { kind: "hole", name: stepName(c, "Hole"), sketch: k.name, into: solid.name, depth }, null);
     made = true;
@@ -476,7 +483,12 @@ export function comeBack(c: Ctx, s: Screen): void {
     c.modelled.setInvalidHole(null);
     s.say(`A number of the row or the mirror of ${c.preview!.name} could not be read in the old screen, so it was left out. Set it again here.`, true);
   }
-  if (!c.preview || hasBox(c, c.preview as DrawnStep)) return;
+  if (!c.preview) return;
+  if (hasBox(c, c.preview as DrawnStep)) {
+    // Opened in the old screen: what is changed here is let go of with it.
+    if (c.preview.kind === "hole" && !c.modelled.before.current) hold(c, s, c.preview, sketchOf(c, c.preview.sketch));
+    return;
+  }
   s.live.aside = c.preview;
   c.setPreview(null);
   s.say(`${c.preview.name} is half made in the old screen. It waits there.`);
@@ -494,6 +506,7 @@ export function goAway(c: Ctx, s: Screen): void {
   if (s.live.aside && !c.preview) c.openSolid(s.live.aside);
   const red = c.preview && document.querySelector<HTMLInputElement>(".floats .sz.err");
   if (red) c.modelled.setLeft(`${red.getAttribute("aria-label")} "${red.value}" could not be read in the new screen, so ${c.preview!.name} still has the size before it.`);
+  c.modelled.typed.current = {};
   s.live.aside = null;
 }
 
@@ -501,7 +514,8 @@ export function goAway(c: Ctx, s: Screen): void {
 export function stop(c: Ctx, s: Screen, undone = false): void {
   if (c.facing) c.setFacing(false);
   if (c.preview) {
-    if (!undone && s.doing?.kind === "solid" && s.doing.was !== undefined && c.preview.kind === "hole") swap(c, c.preview.sketch, s.doing.was, c.solidAction.current);
+    if (!undone) c.modelled.before.current?.back();
+    c.modelled.before.current = null;
     c.setPreview(null); c.setSelected(null);
   }
   if (s.doing && s.doing.kind !== "sketch") s.setDoing(null);

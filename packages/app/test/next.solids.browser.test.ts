@@ -4,9 +4,9 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import type { Locator, Page } from "playwright";
-import { sketchTools as T } from "@gerarden-cad/core";
+import { SCHEMA, sketchTools as T } from "@gerarden-cad/core";
 import { readSize } from "../src/next/size.ts";
-import { box, done, drag, errors, find, frames, LOOKS, near, open, person, plate, size, tidy, use, word } from "./next.page.ts";
+import { box, built, done, drag, errors, find, frames, LOOKS, near, open, person, plate, size, tidy, use, word } from "./next.page.ts";
 import { begin, save } from "./next.plate.ts";
 import { focused, inSight, LONG, step, stepOf } from "./next.member.ts";
 import { contrast } from "./next.contrast.ts";
@@ -38,6 +38,8 @@ const ready = (p: Page) => p.locator(".floats .ok:not([disabled])").waitFor().th
 const says = (p: Page, what: RegExp) => p.locator(".nx .word").filter({ hasText: what }).waitFor();
 const press = (p: Page, name: string) => p.locator(".floats").getByRole("button", { name, exact: true }).click();
 const choose = (p: Page, label: string, value: string) => p.locator(".floats").getByLabel(label, { exact: true }).selectOption(value);
+/** Goes to a box, button or list by Tab alone. */
+const tabTo = async (p: Page, name: string) => { for (let i = 0; i < 20 && await focused(p) !== name; i++) await p.keyboard.press("Tab"); assert.equal(await focused(p), name); };
 const keep = async (p: Page, n: number) => { await ready(p); await p.keyboard.press("Enter"); return done(p, n); };
 /** The volume of a part as the modeller gives it for the design as it stands, by its name. */
 const volumes = (p: Page) => { const got: Record<string, number> = {}; p.on("response", (r) => { if (r.url().endsWith("/api/solids") && r.ok()) void r.json().then((a: { solids?: { name: string; volume: number }[] }) => { for (const s of a.solids ?? []) got[s.name] = s.volume; }).catch(() => {}); }); return got; };
@@ -102,16 +104,15 @@ test("by keyboard: a pin is spun and joined to a block, opened again, cut out of
     await says(p, /^The angle is how far it turns, in degrees, more than 0 and at most 360\.$/);
   }
   await size(p, "Angle").fill("360");
-  await p.locator(".floats").getByRole("button", { name: "Join" }).press("Enter");
+  await tabTo(p, "Join"); await p.keyboard.press("Enter");
   await says(p, /^Adds to Block, turned 360 degrees/);
   await holds(got, "Block", 64 + Math.PI * 0.25 * 2, "the 2 inches of the pin over the block");
-  await size(p, "Angle").focus();
-  await keep(p, 4);
+  await ready(p); await tabTo(p, "Keep it"); await p.keyboard.press("Enter"); await done(p, 4);
   await step(p, "Revolve 1").focus();
   await p.keyboard.press("Enter");
   await p.keyboard.press("Enter");
   if (!await p.locator(".floats").count()) await step(p, "Revolve 1").dblclick();
-  await p.locator(".floats").getByRole("button", { name: "Cut", exact: true }).press("Enter");
+  await size(p, "Angle").waitFor(); await tabTo(p, "Cut"); await p.keyboard.press("Enter");
   await holds(got, "Block", 64 - Math.PI * 0.25, "the inch of the pin inside the block, taken out");
   await p.keyboard.press("Escape");
   await p.locator(".floats").waitFor({ state: "detached" });
@@ -323,6 +324,177 @@ test("a number that is red when the other screen opens is not lost without a wor
   await press(p, "Row");
   await ready(p);
   await p.keyboard.press("Escape");
+});
+
+/** Drills the underside of a block 8 by 4 by 2, by the keys alone, an inch in from both sides. */
+async function under(p: Page): Promise<void> {
+  await built(p); await p.keyboard.press("h"); await p.locator(".face").first().waitFor({ state: "attached" });
+  await p.keyboard.press("ArrowDown");
+  for (let i = 0; i < 6 && !/^Bottom of Block/i.test(await focused(p)); i++) await p.keyboard.press("ArrowRight");
+  assert.match(await focused(p), /^Bottom of Block/i);
+  await p.keyboard.press("Enter");
+  await size(p, "X").waitFor(); await size(p, "X").fill("1"); await size(p, "Y").fill("1"); await ready(p);
+}
+const kept = (p: Page) => p.getByRole("button", { name: "Keep it" }).isEnabled();
+const holeOf = async (p: Page) => stepOf(await save(p), "Hole 1");
+
+test("a depth that is refused from below never turns into another one: once, in a row and mirrored it waits, red, until all the way is picked or typed", async (t) => {
+  const p = await opened(t, "From below", BLOCK);
+  await under(p);
+  await size(p, "Deep").fill("1/4");
+  for (const how of ["Once", "Row", "Mirror", "Once", "Row"]) {
+    await press(p, how); await frames(p);
+    if (how === "Row") { await size(p, "Spacing").fill("2"); await p.waitForTimeout(700); }
+    assert.equal(await size(p, "Deep").inputValue(), "1/4", how);
+    assert.equal(await size(p, "Deep").getAttribute("aria-invalid"), "true", how);
+    assert.ok(!await kept(p), `${how}: it cannot be kept`);
+    await says(p, /^From this side a hole can only go all the way/);
+    await size(p, "X").press("Enter"); await p.waitForTimeout(300);
+    assert.ok(await p.locator(".floats").count(), `${how}: Enter keeps nothing`);
+  }
+  await press(p, "All the way");
+  await ready(p);
+  assert.ok(!/From this side/.test(await word(p) ?? ""), "the warning went with it");
+  await size(p, "Deep").fill("1/2"); await frames(p); assert.ok(!await kept(p));
+  await size(p, "Deep").fill("through");
+  await keep(p, 4);
+  const { depth, copies } = await holeOf(p);
+  assert.deepEqual([depth, copies.row.n], ["through", 2]);
+});
+
+test("Both ways and back leaves an extrude its way and its size: one that goes down still does, typed, pulled, or opened again", async (t) => {
+  const p = await opened(t, "Down again", [...BLOCK, { ...rect("Pad", "top", [0, 0, 2], [3, 1], 2, 1), toward: true }]);
+  await step(p, "Pad").click();
+  await use(p, "extrude"); await ready(p);
+  await size(p, "Thick").fill("-1/2"); await ready(p);
+  await press(p, "Both ways"); await says(p, /half each way/); await press(p, "Both ways"); await ready(p);
+  assert.equal(await size(p, "Thick").inputValue(), "-1/2");
+  await size(p, "Thick").focus();
+  await keep(p, 4);
+  const down = { name: "Extrude 1", sketch: "Pad", kind: "extrude", distance: 0.5, way: "away" };
+  assert.deepEqual(stepOf(await save(p), "Extrude 1"), down);
+  await step(p, "Extrude 1").dblclick(); await ready(p);
+  await press(p, "Both ways"); await says(p, /half each way/); await press(p, "Both ways"); await ready(p);
+  await size(p, "Thick").press("Enter"); await p.locator(".floats").waitFor({ state: "detached" });
+  assert.ok(!await unsaved(p), "opened again, there and back");
+  await step(p, "Extrude 1").dblclick(); await ready(p);
+  await press(p, "Both ways"); await says(p, /half each way/); await size(p, "Thick").fill("3/4"); await press(p, "Both ways"); await ready(p);
+  await says(p, /3\/4.* thick\.$/);
+  await size(p, "Thick").fill("-3/4"); await press(p, "Cut");
+  assert.equal(await size(p, "Deep").inputValue(), "3/4", "a cut goes in, and its box says no minus");
+  await ready(p); await p.keyboard.press("Escape");
+});
+
+const unsaved = async (p: Page) => await p.locator(".doc small").count() > 0;
+const old = (p: Page) => p.locator(".solid-dialog");
+test("Cancel on the old screen, and Escape on this one, give a hole back as it was before it was opened, whichever screen opened it", async (t) => {
+  const ROW = { ...HOLE, copies: { row: { n: 3, step: [2, 0, 0] } } };
+  const p = await opened(t, "There and back", [...BLOCK, spot("Spot", [1, 1]), ROW]);
+  const change = async () => { await size(p, "X").fill("2"); await size(p, "Size").fill("3/4"); await ready(p); };
+  await step(p, "Hole 1").dblclick(); await change();
+  await use(p, "oldscreen");
+  await old(p).getByRole("button", { name: "Cancel" }).click();
+  await p.goBack(); await p.locator(".rule").waitFor();
+  assert.ok(!await unsaved(p), "Cancel on the old screen leaves nothing to save");
+  await step(p, "Hole 1").dblclick(); await size(p, "X").waitFor();
+  assert.deepEqual([await size(p, "X").inputValue(), await size(p, "Size").inputValue()], ["1", "1/2"]);
+  await change(); await use(p, "oldscreen");
+  await old(p).waitFor(); await old(p).getByLabel("Direction").press("Escape");
+  await old(p).waitFor({ state: "detached" });
+  // Opened there, changed here, let go of here.
+  await p.locator('.timeline button[data-step="Hole 1"]').click(); await old(p).waitFor();
+  await p.goBack(); await size(p, "X").waitFor(); await change();
+  await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" });
+  assert.ok(!await unsaved(p), "nor does Escape here");
+  // Another step is opened there in its place.
+  await step(p, "Hole 1").dblclick(); await size(p, "X").waitFor(); await change(); await use(p, "oldscreen");
+  await old(p).waitFor(); await p.locator('.timeline button[data-step="Block"]').click(); await old(p).getByLabel("Distance").waitFor();
+  await old(p).getByRole("button", { name: "Cancel" }).click();
+  await p.goBack(); await p.locator(".rule").waitFor();
+  assert.ok(!await unsaved(p), "nor does another step");
+  // A hole that brought its own sketch takes it along.
+  await begin(p, "Brought", BLOCK); await under(p); await use(p, "oldscreen");
+  await old(p).getByRole("button", { name: "Cancel" }).click();
+  await p.goBack(); await p.locator(".rule").waitFor();
+  assert.ok(!await unsaved(p), "nor a new hole");
+});
+
+test("by Tab alone, every box, button and list of the card is reached in the order it is seen, and back; a revolve is joined, and a row is turned, that way", async (t) => {
+  const p = await opened(t, "Tabbed", [...BLOCK, half(), spot("Spot", [1, 1]), HOLE]);
+  const round = async (first: string, want: string[]) => {
+    await size(p, first).focus();
+    for (const w of [...want, first]) { await p.keyboard.press("Tab"); assert.equal(await focused(p), w); }
+    for (const w of [...want].reverse()) { await p.keyboard.press("Shift+Tab"); assert.equal(await focused(p), w); }
+  };
+  const to = (name: string) => tabTo(p, name), ends = ["Keep it", "Let it go"];
+  await step(p, "Half").click(); await find(p, "revolve"); await ready(p);
+  await round("Angle", ["Its up axis (y)", "Its across axis (x)", "New part", "Join", "Cut", "Profile", ...ends]);
+  await to("Join"); await p.keyboard.press("Space"); await says(p, /^Adds to Block/); await ready(p);
+  await to("Keep it"); await p.keyboard.press("Enter"); await done(p, 6);
+  await step(p, "Block").dblclick(); await ready(p);
+  await round("Thick", ["New part", "Both ways", ...ends]);
+  await p.keyboard.press("Escape");
+  await step(p, "Hole 1").dblclick(); await use(p, "pattern"); await ready(p);
+  await round("X", ["Y", "Size", "Deep", "All the way", "Once", "Row", "Mirror", "Count", "Spacing", "Direction", ...ends]);
+  const turned = p.waitForResponse((r) => /"step":\[0,/.test(r.request().postData() ?? "")); // the way passed over does not fit, so Keep is grey until this one is built
+  await to("Direction"); await p.keyboard.press("ArrowDown"); await p.keyboard.press("ArrowDown"); assert.equal(await p.locator(".floats").getByLabel("Direction").inputValue(), "+Y"); await turned; await ready(p);
+  await size(p, "X").focus(); await p.keyboard.press("Shift+Tab"); await p.keyboard.press("Shift+Tab");
+  assert.equal(await focused(p), "Keep it"); await p.keyboard.press("Enter"); await done(p, 6);
+  assert.notEqual((await holeOf(p)).copies.row.step[1], 0, "down the sketch now");
+  await p.keyboard.press("h"); await size(p, "Size").waitFor();
+  await round("Size", ["Deep", "All the way", "Let it go"]);
+});
+
+test("a step that is open with something typed in it is asked about before another design, a file, a new design or the whole job takes it away", async (t) => {
+  const p = await opened(t, "Asked first", [...BLOCK, spot("Spot", [1, 1]), HOLE]);
+  const asked: string[] = []; let yes = false;
+  p.on("dialog", (d) => { asked.push(d.message()); void (yes ? d.accept() : d.dismiss()); });
+  const file = { name: "Other.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ schema: SCHEMA, customer: "Shop Stock", job: "Other", item: "Other", version: "v2", qty: 1, template: "blank@1", params: {}, overrides: [], drawn: BLOCK })) };
+  const list = async () => { if (!await p.getByLabel("Find a design").count()) await p.locator(".doc").click(); await p.getByLabel("Find a design").waitFor(); };
+  const same = async (n: number, what: string) => { for (let i = 0; i < 40 && asked.length < n; i++) await p.waitForTimeout(50); assert.equal(asked.length, n, what); assert.match(asked.at(-1)!, /^Leave without saving\? 1 unsaved change will be lost\.$/); assert.equal(await size(p, "Count").inputValue(), "3", what); };
+  await step(p, "Hole 1").dblclick(); await use(p, "pattern"); await size(p, "Count").fill("3"); await size(p, "Spacing").fill("1"); await ready(p);
+  await list(); await p.locator(".nx input[type=file]").setInputFiles(file); await same(1, "a file");
+  await list(); await p.locator(".line:not(.on) .show:enabled").first().click(); await same(2, "another design of the list");
+  // The whole job shows the design without it, and it is there again afterwards, also by Escape.
+  await use(p, "job"); await p.locator(".nx.job").waitFor(); await p.keyboard.press("Escape"); await p.locator(".nx:not(.job)").waitFor();
+  assert.equal(await size(p, "Count").inputValue(), "3", "the whole job and Escape");
+  await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" });
+  assert.equal(await p.locator(".nx.job").count(), 0, "Escape again lets go of the row, on the model");
+  await step(p, "Hole 1").dblclick(); await use(p, "pattern"); await ready(p);
+  await size(p, "Count").fill("99"); await use(p, "job"); await p.locator(".nx.job").waitFor(); await p.getByRole("button", { name: "Model", exact: true }).click();
+  assert.equal(await size(p, "Count").inputValue(), "99", "a red size is there again too"); assert.ok(!await kept(p));
+  await size(p, "Count").fill("3"); await ready(p);
+  yes = true;
+  await list(); await p.locator(".nx input[type=file]").setInputFiles(file);
+  await p.locator(".doc b", { hasText: "Other" }).waitFor();
+  assert.equal(asked.length, 3);
+  // Opened and only looked at: nothing to ask.
+  await step(p, "Block").dblclick(); await ready(p); await list();
+  await p.locator(".line:not(.on) .show:enabled").first().click(); await p.locator(".floats").waitFor({ state: "detached" });
+  assert.equal(asked.length, 3);
+});
+
+test("the old screen's note of a size it could not read goes when that size is right, and not before", async (t) => {
+  const p = await opened(t, "Old note", [...BLOCK, spot("Spot", [1, 1]), HOLE]);
+  await step(p, "Hole 1").dblclick(); await use(p, "pattern"); await size(p, "Count").fill("99");
+  await use(p, "oldscreen");
+  const note = old(p).getByRole("status").filter({ hasText: /Count "99" could not be read/ });
+  await note.waitFor();
+  await old(p).getByLabel("Spacing").fill("1"); await frames(p); assert.equal(await note.count(), 1, "another size does not take it away");
+  await old(p).getByLabel("Count").fill("88"); await frames(p); assert.equal(await note.count(), 1, "nor one that is wrong");
+  await old(p).getByLabel("Count").fill("4"); await note.waitFor({ state: "detached" });
+  await old(p).locator("[data-solid-ok]:not([disabled])").waitFor();
+  await old(p).getByRole("button", { name: "Cancel" }).click();
+});
+
+for (const look of LOOKS) test(`a name without a space, 94 letters long, stays inside the message at 1366 x 768 in the ${look} look`, async (t) => {
+  const name = `Rib${"M".repeat(94)}`, p = await opened(t, `Long name ${look}`, stand(name), { colorScheme: look });
+  await step(p, name).dblclick(); await ready(p); await size(p, "Thick").fill("1/2");
+  await p.keyboard.press("Escape"); await p.locator(".floats").waitFor({ state: "detached" });
+  await step(p, `${name} outline`).click(); await p.keyboard.press("Delete");
+  await says(p, /is made from/);
+  const [w, inside] = await p.locator(".nx .word").evaluate((e) => [e.scrollWidth, e.clientWidth]);
+  assert.ok(w! <= inside! && inside! <= 620, `${w} in ${inside}`);
 });
 
 /** With a long text that is refused in its boxes, one and then all, everything can still be reached; then they are as they were. */

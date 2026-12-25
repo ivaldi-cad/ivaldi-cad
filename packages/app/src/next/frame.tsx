@@ -61,6 +61,7 @@ function letGo(c: Ctx, s: Screen) {
   else if (s.menu) s.setMenu(null);
   else if (c.menu) c.setMenu(null);
   else if (s.finding) s.setFinding(false);
+  else if (s.job && c.preview) s.setJob(false);
   else if (c.preview || s.doing?.kind === "plane" || s.doing?.kind === "spot") stop(c, s);
   else if (s.doing?.kind === "sketch") {
     // The size box gives up the keyboard, so that Delete takes out the picked shape.

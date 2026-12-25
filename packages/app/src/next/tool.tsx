@@ -7,9 +7,9 @@ import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { decimal } from "@gerarden-cad/core/units";
 import { angleOf, AXES, badAngle, badCount, DIAGONAL, MAX_ROW, MIRROR_AXES, mirrorFields, readAmount, rowDirections, rowFields, WAYS as SIDES, withMirror, withRow } from "../solids/rules.ts";
 import type { Ctx } from "../state.tsx";
-import { askSpot, circlesOf, drill, flat, HOLE, into, madeOf, moveHole, oneHole, onSketch, others, outOf, profiles, repeat, sketchOf, snap, spanOn, stop, touching, under, usersOf, type Pull } from "./draw.tsx";
+import { askSpot, circlesOf, drill, flat, FROM_BELOW, HOLE, into, madeOf, moveHole, oneHole, onSketch, others, outOf, profiles, repeat, sketchOf, snap, spanOn, stop, touching, under, usersOf, type Pull } from "./draw.tsx";
 import { Icon } from "./icons.tsx";
-import { At, Line, path, round, ruled, Size } from "./marks.tsx";
+import { At, Line, path, round, ruled, Size, tabRound } from "./marks.tsx";
 import { along, at3, onFlat, pixel, type Flat, type Lens, type P2, type P3 } from "./page.ts";
 import { drag } from "./panes.tsx";
 import type { Doing, Screen } from "./screen.ts";
@@ -51,6 +51,11 @@ function useKeep(c: Ctx, s: Screen, step: Pull) {
   });
   return { want, made, keep: () => setWant(true), wait: () => setWant(false), drop: () => stop(c, s) };
 }
+/** What is typed in the boxes of the tool in hand, by box. */
+function useTyped(c: Ctx) {
+  const { typed } = c.modelled, [text, set] = useState(typed.current);
+  return [text, (now: Record<string, string>) => set(typed.current = now)] as const;
+}
 const OkNo = ({ held, busy, keep, drop }: { held: boolean; busy: boolean; keep: () => void; drop: () => void }) => <span class="oks">
   <button class="go ok" aria-label="Keep it" title="Keep it (Enter)" aria-busy={busy} disabled={held} onClick={keep}><Icon name="finish" /></button><button class="no" aria-label="Let it go" title="Let it go (Esc)" onClick={drop}><Icon name="close" /></button></span>;
 
@@ -72,7 +77,7 @@ function Card({ p, children }: { p: P2; children: ComponentChildren }) {
     side.current = all[0]!.i;
     Object.assign(el.style, { left: `${all[0]!.left}px`, top: `${all[0]!.y0}px` });
   });
-  return <div class="spot opts card" ref={ref}>{children}</div>;
+  return <div class="spot opts card" ref={ref} onKeyDown={tabRound}>{children}</div>;
 }
 /** A new part, or a join or cut, and of which part. */
 const Makes = ({ op, rest, into, pick, part }: { op: "new" | "join" | "cut"; rest: string[]; into: string | undefined; pick: (op: "new" | "join" | "cut") => void; part: (name: string) => void }) => <>
@@ -104,20 +109,27 @@ export function SolidBox({ c, s, lens, step }: { c: Ctx; s: Screen; lens: Lens; 
 }
 
 function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step: DrawnExtrude; k: DrawnSketch }) {
-  const { want, made, keep, wait, drop } = useKeep(c, s, step), [text, setText] = useState<string>();
-  /** The way a plain number goes; a minus sign goes the other way. */
-  const plus = useRef(step.way ?? "away"), op = step.op ?? "new", rest = others(c, step);
+  const { want, made, keep, wait, drop } = useKeep(c, s, step), [{ size: text }, setTyped] = useTyped(c), setText = (size?: string) => setTyped(size === undefined ? {} : { size });
+  const op = step.op ?? "new", rest = others(c, step), usual = (op: string) => (op === "cut" ? into(k) : outOf(k));
+  /** The way a plain number goes; a minus sign goes the other way. back: the way it went before both. */
+  const plus = useRef(step.way === "both" ? usual(op) : step.way ?? "away"), back = useRef(plus.current), wayOf = (minus: boolean) => (minus ? other[plus.current] : plus.current);
   const n = text === undefined ? step.distance : readSize(text), bad = !n;
-  const put = (d: number, more: Partial<DrawnExtrude> = {}) => { wait(); c.setPreview({ ...step, ...more, distance: Math.abs(d), way: d < 0 ? other[plus.current] : plus.current }); };
+  const put = (d: number, more: Partial<DrawnExtrude> = {}) => { wait(); c.setPreview({ ...step, ...more, distance: Math.abs(d), way: step.way === "both" ? "both" : wayOf(d < 0) }); };
   const type = (t: string) => { setText(t); s.say(null); const d = readSize(t); if (d) put(d); else wait(); };
   const pickOp = (to: typeof op) => {
-    if (plus.current !== "both") plus.current = to === "cut" ? into(k) : outOf(k);
-    const { into: was, ...bare } = step, name = was ?? touching(c, k, rest);
+    if (to === op) return;
+    plus.current = back.current = usual(to);
+    const { into: was, ...bare } = step, name = was ?? touching(c, k, rest), way = step.way === "both" ? "both" : plus.current;
     wait();
-    c.setPreview(to === "new" ? { ...bare, op: to, way: plus.current } : { ...bare, op: to, way: plus.current, into: name! });
+    if (n && n < 0) setText(); // it goes the usual way of what it makes now, so its box says no minus
+    c.setPreview(to === "new" ? { ...bare, op: to, way } : { ...bare, op: to, way, into: name! });
   };
-  const remake = (name: string) => { const to = sketchOf(c, name)!, now = onSketch(c, step, to); wait(); if (plus.current !== "both" && now.way !== step.way) plus.current = other[plus.current]; c.setPreview(now); };
-  const both = () => { plus.current = plus.current !== "both" ? "both" : op === "cut" ? into(k) : outOf(k); wait(); c.setPreview({ ...step, way: plus.current }); };
+  const remake = (name: string) => { const to = sketchOf(c, name)!; wait(); if (outOf(to) !== outOf(k)) { plus.current = other[plus.current]; back.current = other[back.current]; } c.setPreview(onSketch(c, step, to)); };
+  const both = () => {
+    wait();
+    if (step.way !== "both") back.current = step.way ?? "away";
+    c.setPreview({ ...step, way: step.way !== "both" ? "both" : text !== undefined && n ? wayOf(n < 0) : back.current });
+  };
   const page = flat(k), places = outlines(k).flatMap((o) => o.pts), mid = [0, 1].map((i) => (Math.min(...places.map((p) => p[i]!)) + Math.max(...places.map((p) => p[i]!))) / 2) as P2;
   const dir = page.n.map((x) => (step.way === "toward" || step.way === "both" ? x : -x)) as P3, from = at3(page, mid), reach = step.way === "both" ? step.distance / 2 : step.distance;
   const tip = from.map((x, i) => x + dir[i]! * reach) as P3, a = pixel(lens, tip), b = pixel(lens, tip.map((x, i) => x + dir[i]!) as P3), l = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -126,7 +138,7 @@ function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
     if (e.button) return;
     e.preventDefault(); e.stopPropagation();
     const r = c.host.current!.getBoundingClientRect(), at = (x: number, y: number): P2 => [x - r.left, y - r.top], was = along(lens, from, dir, at(e.clientX, e.clientY)), sign = step.way === plus.current ? 1 : -1, ends = step.way === "both" ? 2 : 1; // CAD: half of it goes each way
-    drag(e, e.currentTarget as unknown as HTMLElement, (dx, dy) => { const d = snap(step.distance + (along(lens, from, dir, at(e.clientX + dx, e.clientY + dy)) - was) * ends) || LEAST; setText(undefined); put(d * sign); }, () => {});
+    drag(e, e.currentTarget as unknown as HTMLElement, (dx, dy) => { const d = snap(step.distance + (along(lens, from, dir, at(e.clientX + dx, e.clientY + dy)) - was) * ends) || LEAST; setText(); put(d * sign); }, () => {});
   };
   return <>
     <Others c={c} lens={lens} step={step} pick={(to) => remake(to.name)} />
@@ -149,7 +161,7 @@ function PullBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
 const around = (r: number, deg: number): P2 => [r * Math.cos(deg * Math.PI / HALF), r * Math.sin(deg * Math.PI / HALF)];
 
 function TurnBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step: DrawnRevolve; k: DrawnSketch }) {
-  const { want, made, keep, wait, drop } = useKeep(c, s, step), [text, setText] = useState<string>(), op = step.op ?? "new", rest = others(c, step), angle = angleOf(step);
+  const { want, made, keep, wait, drop } = useKeep(c, s, step), [{ size: text }, setTyped] = useTyped(c), setText = (size?: string) => setTyped(size === undefined ? {} : { size }), op = step.op ?? "new", rest = others(c, step), angle = angleOf(step);
   const bad = text !== undefined && readAmount(text, true) === null, put = (now: DrawnRevolve) => { wait(); s.say(null); c.setPreview(now); };
   const type = (t: string) => { setText(t); s.say(null); const angle = readAmount(t, true); if (angle) put({ ...step, angle }); else wait(); };
   const pickOp = (to: typeof op) => { const { into: was, ...bare } = step, name = was ?? touching(c, k, rest); put(to === "new" ? { ...bare, op: to } : { ...bare, op: to, into: name! }); };
@@ -164,7 +176,7 @@ function TurnBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
     e.preventDefault(); e.stopPropagation();
     const b = c.host.current!.getBoundingClientRect(), at = (x: number, y: number) => { const [a, d] = onFlat(lens, turn, [x - b.left, y - b.top]); return Math.atan2(d, a) * HALF / Math.PI; };
     let was = at(e.clientX, e.clientY), sum = angle;
-    drag(e, e.currentTarget as unknown as HTMLElement, (dx, dy) => { const now = at(e.clientX + dx, e.clientY + dy); sum += ((now - was + WHOLE + HALF) % WHOLE) - HALF; was = now; setText(undefined); put({ ...step, angle: Math.max(1, Math.min(WHOLE, Math.round(sum))) }); }, () => {});
+    drag(e, e.currentTarget as unknown as HTMLElement, (dx, dy) => { const now = at(e.clientX + dx, e.clientY + dy); sum += ((now - was + WHOLE + HALF) % WHOLE) - HALF; was = now; setText(); put({ ...step, angle: Math.max(1, Math.min(WHOLE, Math.round(sum))) }); }, () => {});
   };
   return <>
     <Others c={c} lens={lens} step={step} pick={(to) => put(onSketch(c, step, to))} />
@@ -187,27 +199,35 @@ function TurnBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
 
 const COPIES = [["once", "Once"], ["row", "Row"], ["mirror", "Mirror"]] as const;
 function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step: DrawnHoleStep; k: DrawnSketch }) {
-  const { want, made, keep, wait, drop } = useKeep(c, s, step), [text, setText] = useState<Record<string, string>>({}), h = oneHole(c, step), all = circlesOf(k), { at, d } = all[0]!, page = flat(k), px = (p: P2) => pixel(lens, at3(page, p));
+  const { want, made, keep, wait, drop } = useKeep(c, s, step), [text, setText] = useTyped(c), h = oneHole(c, step), all = circlesOf(k), { at, d } = all[0]!, page = flat(k), px = (p: P2) => pixel(lens, at3(page, p));
   const row = step.copies ? rowFields(step) : null, axes = rowDirections[k.plane], fields = mirrorFields(step), mirror = step.mirror, how = row ? "row" : mirror ? "mirror" : "once";
-  // What was typed for a row or a mirror goes with it.
-  useLayoutEffect(() => setText(({ count: _, spacing: __, offset: ___, ...t }) => t), [how]);
+  // Drilled up from below: its sketch looks into the part, so it can only go all the way.
+  const { current: mine } = c.modelled.before, flatOut = !k.toward && mine?.step === step.name && mine.fresh;
   /** The step with what is typed in a box of the row or the mirror; what is wrong with that is said in the old screen's own words. */
   const inRow = (patch: Partial<NonNullable<typeof row>>) => withRow(step, row!, patch, axes, step), inMirror = (patch: Partial<typeof fields>) => withMirror(step, fields, patch);
   const fault = (f: string, t: string): string => {
     if (f === "count" || f === "spacing") return row ? inRow({ [f]: t }).bad : "";
     if (f === "offset") return mirror ? inMirror({ offset: t }).bad : "";
     const n = f === "deep" ? readDeep(t) : readSize(t);
+    if (f === "deep" && typeof n === "number" && flatOut) return FROM_BELOW;
     return n === null || (f === "d" && (n as number) <= 0) ? notSize(t, f === "deep" ? ", or through" : "") : "";
   };
-  const wrong = (f: string) => text[f] !== undefined && !!fault(f, text[f]!), why = Object.keys(text).find(wrong), flatOut = !k.toward && s.doing?.kind === "solid" && s.doing.was === null;
+  const wrong = (f: string) => text[f] !== undefined && !!fault(f, text[f]!), why = Object.keys(text).find(wrong);
+  /** Of what is still typed, the first that is refused is said, so that the reason a hole cannot be kept is always there to read. */
+  const tell = (now: Record<string, string>) => { const f = Object.keys(now).find((f) => fault(f, now[f]!)); s.say(f ? fault(f, now[f]!) : null, !!f); };
+  // What was typed for a row or a mirror goes with it.
+  const had = useRef(how);
+  useLayoutEffect(() => { if (had.current === how) return; had.current = how; const { count: _, spacing: __, offset: ___, ...rest } = text; setText(rest); tell(rest); }, [how]);
   const put = (now: DrawnHoleStep) => { wait(); c.setPreview(now); };
   const type = (f: string) => (t: string) => {
-    setText((now) => ({ ...now, [f]: t })); s.say(null); wait();
-    if (fault(f, t)) return;
+    const { [f]: _, ...rest } = text, bad = fault(f, t);
+    setText({ ...rest, [f]: t }); wait();
+    if (bad === FROM_BELOW) s.say(bad, true); else tell(rest);
+    if (bad) return;
     if (f === "count" || f === "spacing") return put(inRow({ [f]: t }).step);
     if (f === "offset") return put(inMirror({ offset: t }).step);
     const n = f === "deep" ? readDeep(t) : readSize(t);
-    if (f === "deep") { if (n !== "through" && flatOut) return s.say("From this side a hole can only go all the way. Drill it from the other side to stop it part way.", true); c.setPreview({ ...step, depth: n! }); } else moveHole(c, h!, f === "x" ? [n as number, at[1]] : f === "y" ? [at[0], n as number] : at, f === "d" ? n as number : d);
+    if (f === "deep") c.setPreview({ ...step, depth: n! }); else moveHole(c, h!, f === "x" ? [n as number, at[1]] : f === "y" ? [at[0], n as number] : at, f === "d" ? n as number : d);
   };
   const done = () => (why ? s.say(fault(why, text[why]!), true) : keep()), box = (f: string, label: string, value: number | string) => <Size label={label} value={value} text={text[f]} bad={wrong(f)} onText={type(f)} onKeep={done} />;
   const X = ruled(px, [0, 0], [at[0], 0], [0, at[1] < 0 ? 1 : -1]), Y = ruled(px, [0, 0], [0, at[1]], [at[0] < 0 ? 1 : -1, 0]), D = round(px, at, d / 2);
@@ -223,7 +243,8 @@ function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
     const to = (x: number, y: number) => { const p: P2 = [x - b.left, y - b.top]; return (row ? along(lens, at3(page, at), dir, p) : under(lens, k, p)[m]) / share; }, was = to(e.clientX, e.clientY);
     drag(e, e.currentTarget as unknown as HTMLElement, (dx, dy) => {
       const by = to(e.clientX + dx, e.clientY + dy) - was;
-      setText(({ spacing: _, offset: __, ...t }) => t); s.say(null);
+      const { spacing: _, offset: __, ...rest } = text;
+      setText(rest); tell(rest);
       put(row ? inRow({ spacing: String(Math.max(LEAST, snap(long + by))) }).step : inMirror({ offset: String(snap(mirror!.at + by)) }).step);
     }, () => {});
   };
@@ -235,9 +256,9 @@ function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
       {h && ([["x", "X", X.box, at[0]], ["y", "Y", Y.box, at[1]], ["d", "Size", D.box, d]] as const).map(([f, label, p, value], i) => <At p={p} tag={label} off={[]}><Size label={label} value={value} text={text[f]} first={!i} bad={wrong(f)} onText={type(f)} onKeep={done} /></At>)}
       <Card p={D.box}>
         <label>Deep <Size label="Deep" value={step.depth} text={text.deep} first={!h} bad={wrong("deep")} onText={type("deep")} onKeep={done} /></label>
-        <button class="tog" aria-pressed={step.depth === "through"} onClick={() => { setText(({ deep: _, ...t }) => t); put({ ...step, depth: "through" }); }}>All the way</button>
+        <button class="tog" aria-pressed={step.depth === "through"} onClick={() => { const { deep: _, ...rest } = text; setText(rest); tell(rest); put({ ...step, depth: "through" }); }}>All the way</button>
         <Choose label="Part" value={step.into} all={others(c, step)} pick={(into) => put({ ...step, into })} />
-        <span class="switch" role="group" aria-label="How many">{COPIES.map(([v, l]) => <button aria-pressed={how === v} onClick={() => { if (v !== how) { wait(); s.say(null); repeat(c, step, v); } }}>{l}</button>)}</span>
+        <span class="switch" role="group" aria-label="How many">{COPIES.map(([v, l]) => <button aria-pressed={how === v} onClick={() => { if (v !== how) { wait(); repeat(c, step, v); } }}>{l}</button>)}</span>
         {row?.diagonal ? <span class="hint" data-kept>{DIAGONAL} {row.count} holes, {showSize(Number(row.spacing))} apart.</span> : row && <>
           <label>Count {box("count", "Count", row.count)}</label><label>Spacing {box("spacing", "Spacing", Number(row.spacing))}</label>
           <select aria-label="Direction" value={row.direction} onChange={(e) => put(inRow({ direction: e.currentTarget.value }).step)}>{axes.map((a) => <option value={a}>{a}</option>)}</select></>}
@@ -262,6 +283,7 @@ export function HoleSpot({ c, s }: { c: Ctx; s: Screen }) {
   const point = () => s.say(HOW);
   /** Up and Down leave the size boxes for the faces, which the arrow keys then step through (over.tsx). */
   const faces = (e: KeyboardEvent) => {
+    tabRound(e);
     const all = e.key === "ArrowUp" || e.key === "ArrowDown" ? document.querySelectorAll<SVGElement>(".nx .face") : [];
     if (!all.length) return;
     e.preventDefault();

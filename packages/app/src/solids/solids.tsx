@@ -30,6 +30,16 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const [invalidHole, setInvalidHole] = useState<DrawnHoleStep | null>(null);
   /** A size of the new screen's box that could not be read there, in words: the box here opens without it. */
   const [left, setLeft] = useState("");
+  /** What is typed in the new screen's boxes, by box: it is there again after the whole job was looked at. */
+  const typed = useRef<Record<string, string>>({});
+  /** What puts a hole's sketch back as it was before the hole was opened: both screens do when it is let go of. fresh: the hole brought that sketch. */
+  const before = useRef<{ step: string; fresh: boolean; back: () => void } | null>(null);
+  /** The step in hand as it was opened. */
+  const opened = useRef(preview);
+  if (!preview) { typed.current = {}; before.current = null; }
+  if (opened.current?.name !== preview?.name) opened.current = preview;
+  /** Whether something was typed in the step in hand that leaving the design would lose. */
+  const unkept = () => !!preview && (JSON.stringify(preview) !== JSON.stringify(drawn.find((d) => d.name === preview.name) ?? opened.current) || !!document.querySelector(".floats .sz.err, .solid-dialog .num.bad"));
   const blocked = !!preview && preview === invalidHole;
   const invalidWall = preview?.kind === "shell" && !(preview.thickness > 0);
   const request = !blocked && !invalidWall && sent && (preview || drawn.some((step, i) =>
@@ -151,7 +161,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
   const shown = useMemo<Shown[]>(() => displayedParts ? displayedParts.filter((p) => p.mesh.indices.length > 0).map((p) => ({ mesh: p.mesh, look: "raw", assembly: ASSEMBLY })) : [], [displayedParts]);
   const folded = useMemo(() => current?.parts.filter((part) => !isModelled(part) && part.mesh.indices.length > 0), [current]);
   const unverified = !preview && got?.replay === replay && !committed;
-  return { combineChoices, combineOK, combineError, parts: displayedParts ?? [], previewParts: current?.parts ?? [], error: current?.error ?? "", pending: !!request && !current, shown, folded, committed, unverified, verifiedPreview, acceptPreview, acceptSaved, setInvalidHole, blocked, left, setLeft };
+  return { combineChoices, combineOK, combineError, parts: displayedParts ?? [], previewParts: current?.parts ?? [], error: current?.error ?? "", pending: !!request && !current, shown, folded, committed, unverified, verifiedPreview, acceptPreview, acceptSaved, setInvalidHole, blocked, left, setLeft, typed, before, unkept };
 }
 
 export function SolidTool({ c, kind }: { c: Ctx; kind: ReplayStep["kind"] }) {
@@ -264,7 +274,15 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
   const row = hole && fields.enabled;
   const diagonal = row && fields.diagonal;
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { input.current?.focus(); return () => modelled.setLeft(""); }, []);
+  useEffect(() => {
+    // Opened in the place of a hole that the new screen had changed: that one is let go of.
+    const other = modelled.before.current;
+    if (other && other.step !== preview.name) { modelled.before.current = null; other.back(); }
+    input.current?.focus();
+    return () => modelled.setLeft("");
+  }, []);
+  /** What the new screen could not read is put right in this box, so the note of it goes. */
+  const right = (label: RegExp) => { if (label.test(modelled.left)) modelled.setLeft(""); };
   const read = (t: string) => readAmount(t, turn);
   const changeMirror = (patch: Partial<typeof reflection>) => {
     if (!hole || row) return;
@@ -272,6 +290,7 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
     setReflection(draft);
     setBad(bad);
     if (bad) modelled.setInvalidHole(step);
+    else if (patch.offset !== undefined || !draft.enabled) right(/^Offset/);
     setPreview(step);
   };
   const changeRow = (patch: Partial<typeof fields>) => {
@@ -281,6 +300,9 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
     setBad(bad);
     // Key the invalid draft to this dialog alone, never the saved Timeline object.
     if (bad) modelled.setInvalidHole(step);
+    else if (!draft.enabled) right(/^(Count|Spacing)/);
+    else if (patch.count !== undefined) right(/^Count/);
+    else if (patch.spacing !== undefined) right(/^Spacing/);
     setPreview(step);
   };
   const changeUnits = (value: string) => {
@@ -288,12 +310,14 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
     const n = read(value);
     if (hole && value.trim().toLowerCase() === "through") {
       setBad("");
+      right(/^Deep/);
       setPreview({ ...preview, depth: "through" });
     } else if (n === null || ((box || hole) && n > FARTHEST)) {
       if (shell) setPreview({ ...preview, thickness: 0 });
       setBad((turn && badAngle(value)) || tooFine(value) || (box ? `Enter a ${unitsLabel.toLowerCase()} greater than 0 and at most ${FARTHEST} inches.` : hole ? DEPTH : DIST));
     } else {
       setBad("");
+      right(/^(Deep|Thick|Angle)/);
       setPreview(shell ? { ...preview, thickness: n } : preview.kind === "fillet" ? { ...preview, r: n } : preview.kind === "chamfer" ? { ...preview, d: n }
         : hole ? { ...preview, depth: n } : turn ? { ...preview, angle: n } : { ...preview, distance: n });
     }
@@ -307,8 +331,9 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
     setPreview(null);
     c.focusLater(() => at < 0 ? document.querySelector(`[data-${preview.kind}]`) : stepButton(preview.name));
   };
+  const drop = () => { modelled.before.current?.back(); close(); };
   const ok = () => { if (canCommit) { acceptSolid(next as Drawn[]); close(); } };
-  return <section class="solid-dialog" style={row || mirror ? { maxHeight: "calc(100vh - 180px)", overflowY: "auto" } : undefined} role="dialog" aria-label={Kind} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+  return <section class="solid-dialog" style={row || mirror ? { maxHeight: "calc(100vh - 180px)", overflowY: "auto" } : undefined} role="dialog" aria-label={Kind} onKeyDown={(e) => { if (e.key === "Escape") drop(); }}>
       <header>{Kind}</header>
       {box ? <>
         <p id="solid-box-help">{shell ? SHELL_HELP : BOX_HELP}</p>
@@ -365,6 +390,6 @@ function FeatureDialog({ c, preview }: { c: Ctx; preview: Feature }) {
       {(bad || error) && <p class="refusal" role="alert">{bad || error}</p>}
       {modelled.left && <p role="status">{modelled.left}</p>}
       {modelled.pending && <span role="status">Building preview...</span>}
-      <footer><button data-solid-ok disabled={!canCommit} onClick={ok}>OK</button><button data-solid-cancel onClick={close}>Cancel</button></footer>
+      <footer><button data-solid-ok disabled={!canCommit} onClick={ok}>OK</button><button data-solid-cancel onClick={drop}>Cancel</button></footer>
     </section>;
 }

@@ -585,7 +585,8 @@ export function useApp() {
   /** Before the open design is left (another design, a version, a file, a new design): asked when anything would be lost. */
   function mayLeave(): boolean {
     if (saving) return false;
-    return pending === 0 || window.confirm(`Leave without saving? ${pending} unsaved change${pending === 1 ? "" : "s"} will be lost.`);
+    const lost = pending + (modelled.unkept() ? 1 : 0);
+    return lost === 0 || window.confirm(`Leave without saving? ${lost} unsaved change${lost === 1 ? "" : "s"} will be lost.`);
   }
   /** Before a part being drawn is closed or replaced: asked when something was done to it. */
   function mayDrop(e: Ed<{ name: string }> | null, kind: string, isNew: boolean): boolean {

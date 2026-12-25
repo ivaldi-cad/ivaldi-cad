@@ -47,9 +47,17 @@ export function round(px: See, m: P2, r: number) {
   return { box: b, art: <Line class="dimline" d={path([e, b])} /> };
 }
 
+/** Tab goes round the boxes, buttons and lists that are open together, in the order they are seen; those that belong to a panel (free) go on to it. */
+export function tabRound(e: KeyboardEvent): void {
+  const at = e.target as HTMLElement, set = e.key === "Tab" && !e.ctrlKey && !e.altKey && at.closest(".floats:not(.free)");
+  if (!set) return;
+  const all = [...set.querySelectorAll<HTMLElement>(":is(input, button, select):enabled")];
+  e.preventDefault(); e.stopPropagation();
+  all[(all.indexOf(at) + (e.shiftKey ? all.length - 1 : 1)) % all.length]!.focus();
+}
 /**
  * A size box. Until something is typed it follows what the hand does, all of it picked, so the first key takes its place.
- * Enter keeps it; Tab goes round the boxes that are open together, or on to the panel they belong to (free).
+ * Enter keeps it.
  */
 export function Size({ label, value, text, first, bad, onText, onKeep, onLeave }: { label: string; value: number | string; text: string | undefined; first?: boolean | undefined; bad?: boolean | undefined; onText: (t: string) => void; onKeep: () => void; onLeave?: () => void }) {
   const ref = useRef<HTMLInputElement>(null), shown = text ?? (typeof value === "number" ? showSize(value) : value);
@@ -59,11 +67,6 @@ export function Size({ label, value, text, first, bad, onText, onKeep, onLeave }
     onFocus={(e) => e.currentTarget.select()} onInput={(e) => onText(e.currentTarget.value)} onBlur={onLeave}
     onKeyDown={(e) => {
       if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); onKeep(); }
-      if (e.key !== "Tab" || e.ctrlKey || e.altKey) return;
-      const set = e.currentTarget.closest(".floats:not(.free)");
-      if (!set) return;
-      const all = [...set.querySelectorAll<HTMLInputElement>(".sz")], i = all.indexOf(e.currentTarget);
-      e.preventDefault(); e.stopPropagation();
-      all[(i + (e.shiftKey ? all.length - 1 : 1)) % all.length]!.focus();
+      tabRound(e);
     }} />;
 }
