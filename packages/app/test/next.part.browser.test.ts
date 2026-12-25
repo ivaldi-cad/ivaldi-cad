@@ -155,6 +155,7 @@ for (const look of LOOKS) test(`what a solid is made of: the weight follows, one
   await make("aluminum");
   assert.equal(await about(p).getByRole("alert").textContent(), '"Join" joins "Block", which is aluminum, and "Pad", which is steel. One solid is one material: give both the same, or keep them apart.');
   assert.equal((await facts(p)).Material, "steel", "it stays what it was");
+  assert.match((await facts(p)).Checks!, /^Not checked yet: .*[^.]\. Not in the shop files yet\.$/, "a reason that is a sentence has one full stop");
   assert.ok(await inSight(p, ".about [role=alert]"), "in sight");
   await tidy(p, "refused"); await contrast(p, `${look}, refused`, true);
   if (shots) await p.screenshot({ path: path.join(shots, `b4-material-refused-${look}.png`) });

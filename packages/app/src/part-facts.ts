@@ -40,7 +40,7 @@ export function materialRefused(drawn: readonly DrawnStep[], there: readonly str
 }
 export const solidWeight = (s: SolidPart) => (s.weightLb === null ? `Not known: ${s.why}` : `${s.weightLb.toFixed(2)} lb`);
 /** Checked or not, and whether the shop files have it. why: what is known of each solid that is not checked. */
-export const solidChecked = (s: SolidPart, why: ReadonlyMap<string, string>) => `${why.has(s.name) ? `Not checked yet: ${why.get(s.name)}` : "Checked with the other parts"}.${s.bought ? "" : " Not in the shop files yet."}`;
+export const solidChecked = (s: SolidPart, why: ReadonlyMap<string, string>) => `${why.has(s.name) ? `Not checked yet: ${why.get(s.name)!.replace(/\.$/, "")}` : "Checked with the other parts"}.${s.bought ? "" : " Not in the shop files yet."}`;
 
 const FLANGED_ENVELOPE_NOTE = "R83 reports overall rule-check bounds in rounded inch fractions. For flanged plates, those bounds are the folded shape.";
 /** The note under a check that measures a folded plate as it is folded. */
