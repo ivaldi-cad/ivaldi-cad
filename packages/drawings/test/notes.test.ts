@@ -7,11 +7,12 @@ import path from "node:path";
 import PDFDocument from "pdfkit";
 import { buildDesign } from "@gerarden-cad/core";
 import { initKernel, solids } from "@gerarden-cad/brep";
-import { NOTES_BOX, PAGE_W, PAGE_H, bedNotes, drawNotes, layoutNotes } from "@gerarden-cad/drawings";
+import { NOTES_BOX, PAGE_W, PAGE_H, VIEW_AREA, bedNotes, drawNoteLines, notePages, notesRoom, spillNotes } from "@gerarden-cad/drawings";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 await initKernel();
 const b = buildDesign(JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/beds/king.design.json"), "utf8")));
+const HIGH = VIEW_AREA.y1 - VIEW_AREA.y0;
 const notes = bedNotes(b.design.item, b.design.qty, solids(b.parts), b.notes);
 
 test("the king's notes start with the piece, its overall size and the build quantity, then the template's notes", () => {
@@ -24,7 +25,9 @@ test("the notes are real text in Fusion's notes block, every word read back by p
   const parts: Buffer[] = [];
   doc.on("data", (x: Buffer) => parts.push(x));
   const done = new Promise<void>((ok) => doc.on("end", ok));
-  drawNotes(doc, notes);
+  const [lines, ...more] = notePages(doc, notes, 2, HIGH);
+  assert.deepEqual(more, []);
+  drawNoteLines(doc, lines!);
   doc.end();
   await done;
   const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gcad-notes-")), "notes.pdf");
@@ -39,7 +42,26 @@ test("the notes are real text in Fusion's notes block, every word read back by p
   assert.ok(!all.includes(String.fromCharCode(0x2014)));
 });
 
-test("notes too long for the block are refused in plain words", () => {
+test("notes too long for the block continue on sheets of their own: each note whole on one sheet, once and in order, each sheet saying where they go on", () => {
   const doc = new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0 });
-  assert.throws(() => layoutNotes(doc, Array.from({ length: 12 }, (_, i) => `note ${i}`)), /notes block holds 10/);
+  const many = Array.from({ length: 80 }, (_, i) => `Note ${i}${i % 3 ? "" : " and more words".repeat(12)}.`);
+  const pages = notePages(doc, many, 3, HIGH), MORE = "More notes on the next sheet.", FROM = "The notes of sheet 3, continued.";
+  assert.ok(pages.length > 3, `${pages.length} sheets`);
+  pages.forEach((p, i) => {
+    assert.ok(p.length <= notesRoom(i ? HIGH : undefined), `sheet ${i} holds its ${p.length} lines`);
+    assert.equal(p.at(-1)!.text === MORE, i < pages.length - 1);
+    assert.equal(p[0]!.text === FROM, i > 0);
+    assert.ok(p[i ? 1 : 0]!.bullet, "a sheet starts with a note's first line");
+  });
+  assert.equal(pages.flat().map((l) => l.text).filter((t) => t !== MORE && t !== FROM).join(" "), many.join(" "));
+  // One note longer than its block runs over to the next sheet; no notes at all are still one sheet.
+  const long = notePages(doc, ["word ".repeat(400).trim()], 3, HIGH);
+  assert.equal(long.flat().map((l) => l.text).filter((t) => t !== MORE && t !== FROM).join(" ").split(" ").length, 400);
+  assert.deepEqual(notePages(doc, [], 3, HIGH), [[]]);
+});
+
+test("a note both sheets have is not put on the second one again when the first runs over", () => {
+  const doc = new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0 });
+  const own = Array.from({ length: 12 }, (_, i) => `Note ${i}.`);
+  assert.deepEqual(spillNotes(doc, ["First.", ...own, "Feet."], ["First.", "Feet.", "Cut list."]), [["First.", ...own.slice(0, 9)], ["First.", ...own.slice(9), "Feet.", "Cut list."]]);
 });

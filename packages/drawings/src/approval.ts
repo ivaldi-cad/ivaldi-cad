@@ -13,7 +13,8 @@ import { activeSolids, buildDesign, FINISH_WORDS, fractionWithDecimal, nothingTo
 import { initKernel, solids } from "@gerarden-cad/brep";
 import { exportName, PaperDocument } from "@gerarden-cad/shop";
 import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
-import { drawViewSheet } from "./beds.ts";
+import { drawViewSheet, VIEW_AREA } from "./beds.ts";
+import { overSheets, wrapText, type NoteLine } from "./notes.ts";
 import { coverImage, drawCover } from "./cover.ts";
 import { renderCover } from "./render.ts";
 import { SCRATCH_TEMPLATE, setLayout, viewSheets, type SetOptions } from "./shopset.ts";
@@ -34,15 +35,24 @@ const put = (doc: Doc, s: string, x: number, y: number, o: { align?: "center" } 
   doc.text(s, o.align === "center" ? x - w / 2 : x, PAGE_H - y, { baseline: "alphabetic", lineBreak: false });
 };
 
-function wrap(doc: Doc, s: string, width: number): string[] {
-  const out: string[] = [];
-  let line = "";
-  for (const w of s.split(/\s+/).filter(Boolean)) {
-    const next = line ? `${line} ${w}` : w;
-    if (line && doc.widthOfString(next) > width) { out.push(line); line = w; } else line = next;
-  }
-  if (line) out.push(line);
-  return out;
+/** A line of a column; n: the number its item has in place of a bullet. */
+interface CustomerLine extends NoteLine { n?: number }
+interface CustomerPage { spec: CustomerLine[]; confirm: CustomerLine[] }
+
+/** Points: from the box's edge to a column, and from line to line. */
+const INSET = 0.05 * IN, PITCH = 0.19 * IN;
+/** The customer's columns: where each starts and how wide it is, points. */
+const COLUMNS = { spec: { x: CUSTOMER_BOX.x0 + INSET, w: CUSTOMER_BOX.split - INSET - 8 }, confirm: { x: CUSTOMER_BOX.x0 + CUSTOMER_BOX.split, w: CUSTOMER_BOX.x1 - (CUSTOMER_BOX.x0 + CUSTOMER_BOX.split) - 4 } };
+
+/** The customer's lines sheet by sheet: what the notes box holds, then what sheets of these lines alone hold. */
+export function customerPages(doc: Doc, c: CustomerNotes): CustomerPage[] {
+  if (c.spec.length === 0 || c.confirm.length === 0) throw new Error("An approval set needs both SPECIFICATIONS and PLEASE CONFIRM items.");
+  doc.font("Helvetica").fontSize(8);
+  const room = (box: { y0: number; y1: number }) => Math.floor((box.y1 - INSET - 0.25 * IN - box.y0) / PITCH);
+  const [spec, confirm] = (["spec", "confirm"] as const).map((k) => overSheets<CustomerLine>(
+    c[k].flatMap((item, i) => wrapText(doc, item, COLUMNS[k].w - 0.17 * IN).map((text, j) => ({ text, bullet: j === 0, ...(k === "confirm" ? { n: i + 1 } : {}) }))),
+    room(CUSTOMER_BOX), room(VIEW_AREA), { text: "More on the next sheet.", bullet: true }, { text: "Continued from the sheet before.", bullet: true }));
+  return Array.from({ length: Math.max(spec!.length, confirm!.length) }, (_, i) => ({ spec: spec![i] ?? [], confirm: confirm![i] ?? [] }));
 }
 
 /**
@@ -50,31 +60,30 @@ function wrap(doc: Doc, s: string, width: number): string[] {
  * items in 8 pt, 0.19 in apart, the first 0.25 in below the title, each with a
  * bullet or its number in the column's colour and the text in ink.
  */
-function column(doc: Doc, x: number, width: number, title: string, items: string[], color: string, numbered: boolean): void {
-  const top = CUSTOMER_BOX.y1 - 0.05 * IN;
+function column(doc: Doc, x: number, title: string, lines: CustomerLine[], color: string, from: number): void {
+  if (!lines.length) return;
+  const top = from - INSET;
   doc.font("Helvetica-Bold").fontSize(8.5).fillColor(color);
   put(doc, title, x, top - 0.716 * 8.5);
   doc.font("Helvetica").fontSize(8);
   let y = top - 0.25 * IN;
-  const lines = items.map((it) => wrap(doc, it, width - 0.17 * IN));
-  const needed = lines.reduce((n, l) => n + l.length, 0);
-  const room = Math.floor((y - CUSTOMER_BOX.y0) / (0.19 * IN));
-  if (needed > room) throw new Error(`${title} takes ${needed} lines; the notes box holds ${room}. Shorten the items.`);
-  lines.forEach((ls, i) => {
-    doc.fillColor(color);
-    if (numbered) put(doc, `${i + 1}.`, x, y - 0.716 * 8);
-    else doc.circle(x + 2.2, PAGE_H - (y - 0.716 * 8 / 2 - 0.5), 1.2).fill();
-    doc.fillColor(INK);
-    for (const l of ls) { put(doc, l, x + 0.17 * IN, y - 0.716 * 8); y -= 0.19 * IN; }
-  });
+  for (const l of lines) {
+    if (l.bullet) {
+      doc.fillColor(color);
+      if (l.n) put(doc, `${l.n}.`, x, y - 0.716 * 8);
+      else doc.circle(x + 2.2, PAGE_H - (y - 0.716 * 8 / 2 - 0.5), 1.2).fill();
+      doc.fillColor(INK);
+    }
+    put(doc, l.text, x + 0.17 * IN, y - 0.716 * 8);
+    y -= PITCH;
+  }
 }
 
-export function drawCustomerNotes(doc: Doc, c: CustomerNotes): void {
-  if (c.spec.length === 0 || c.confirm.length === 0) throw new Error("An approval set needs both SPECIFICATIONS and PLEASE CONFIRM items.");
+/** One sheet's customer lines, in the notes box or from `top` on a sheet of these lines alone. */
+export function drawCustomerNotes(doc: Doc, p: CustomerPage, top = CUSTOMER_BOX.y1): void {
   doc.save();
-  const b = CUSTOMER_BOX, x = b.x0 + 0.05 * IN, split = b.x0 + b.split;
-  column(doc, x, split - x - 8, "SPECIFICATIONS", c.spec, INK, false);
-  column(doc, split, b.x1 - split - 4, "PLEASE CONFIRM", c.confirm, FLAG, true);
+  column(doc, COLUMNS.spec.x, "SPECIFICATIONS", p.spec, INK, top);
+  column(doc, COLUMNS.confirm.x, "PLEASE CONFIRM", p.confirm, FLAG, top);
   doc.restore();
 }
 
@@ -228,23 +237,30 @@ export async function approvalSet(design: Design, o: SetOptions): Promise<Uint8A
   // sheets carry the shop's callouts, so its set is the cover alone, carrying the notes and the approval block.
   const sheets = scratch ? [] : viewSheets(design, b.parts, b.notes, built, "Approval sets").sheets.filter((s) => !s.shop);
   const png = o.cover ?? await renderCover(design);
+  const doc = new PaperDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, date: o.date, info: { Title: `${exportName(design)} - Customer Approval`, Author: o.drawn, Creator: "Ivaldi CAD" } });
+  const [lines, ...more] = customerPages(doc, customer);
   const field = (sheet: number, scale: string): TitleFields => ({
     project: o.project ?? "Gerarden Fabrication", title: exportName(design), drawn: o.drawn, date: o.date,
     // WEIGHT stays blank for the customer, as on Fusion's approval sets (Dave, 2026-12-08).
-    scale, weight: "", sheet, sheets: 1 + sheets.length,
+    scale, weight: "", sheet, sheets: 1 + sheets.length + more.length,
   });
-  const doc = new PaperDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, date: o.date, info: { Title: `${exportName(design)} - Customer Approval`, Author: o.drawn, Creator: "Ivaldi CAD" } });
   const parts: Buffer[] = [];
   doc.on("data", (x: Buffer) => parts.push(x));
   const done = new Promise<void>((ok) => doc.on("end", ok));
+  let at = 1;
+  const next = (scale: string) => { doc.addPage(); drawSheet(doc, field(++at, scale)); };
+  const notes = () => {
+    drawCustomerNotes(doc, lines!);
+    drawApprovalBlock(doc, left.length);
+    for (const p of more) { next(""); drawCustomerNotes(doc, p, VIEW_AREA.y1); }
+  };
   doc.addPage();
   drawCover(doc, png, field(1, ""), coverImage(design.template));
-  if (!sheets.length) { drawCustomerNotes(doc, customer); drawApprovalBlock(doc, left.length); }
+  if (!sheets.length) notes();
   sheets.forEach((s, i) => {
-    doc.addPage();
-    drawSheet(doc, field(i + 2, s.scale));
+    next(s.scale);
     drawViewSheet(doc, s);
-    if (i === 0) { drawCustomerNotes(doc, customer); drawApprovalBlock(doc, left.length); }
+    if (i === 0) notes();
   });
   doc.end();
   await done;

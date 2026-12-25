@@ -153,27 +153,46 @@ function drawTable(doc: Doc, t: Table, x0: number, x1: number, y: number): numbe
   return bottom;
 }
 
-/**
- * Draws the cut list tables of sheet 4 on the current page. It does not draw
- * the frame or title block: call drawSheet(doc, fields) for those. Throws, in
- * plain words, when a column of tables would run past the frame or into the
- * title block, rather than clip a line the shop needs.
- */
-export function drawCutSheet(doc: Doc, parts: Part[], o: CutSheetOptions): void {
-  const { left, right } = cutSheetTables(parts, o);
-  const cols = [
-    { tables: left, c: CUT_COLUMNS.left, floor: FRAME.y0 + 6, name: "left" },
-    { tables: right, c: CUT_COLUMNS.right, floor: CUT_COLUMNS.right.floor, name: "right" },
-  ];
-  // Check both columns before drawing anything.
-  for (const { tables, c, floor, name } of cols) {
-    const need = tables.reduce((n, t, i) => n + tableHeight(t) + (i ? NEXT_TITLE : 0), 0);
-    if (c.top - need < floor) throw new Error(`The cut list's ${name} column (${tables.map((t) => t.title.split(",")[0]).join(", ")}) is too long for one sheet; it needs a second cut list sheet, which is not made yet.`);
+/** A column's tables over as many sheets as they take; a table that runs on keeps its title and its column heads. */
+function flow(tables: Table[], high: number): Table[][] {
+  const pages: Table[][] = [[]];
+  let room = high;
+  for (let t of tables) for (;;) {
+    const page = pages.at(-1)!, gap = page.length ? NEXT_TITLE : 0;
+    if (gap + tableHeight(t) <= room) { page.push(t); room -= gap + tableHeight(t); break; }
+    const n = Math.floor((room - gap - tableHeight({ ...t, rows: [] })) / ROW_H);
+    if (n > 0) {
+      page.push({ ...t, rows: t.rows.slice(0, n) });
+      t = { ...t, title: t.title.replace(/(, continued)?$/, ", continued"), rows: t.rows.slice(n) };
+    }
+    pages.push([]);
+    room = high;
   }
+  return pages;
+}
+
+/** The tables of each sheet the cut list takes: one, unless a column is longer than its sheet. */
+export function cutSheetPages(parts: Part[], o: CutSheetOptions): { left: Table[]; right: Table[] }[] {
+  const { left, right } = cutSheetTables(parts, o);
+  const l = flow(left, CUT_COLUMNS.left.top - (FRAME.y0 + 6)), r = flow(right, CUT_COLUMNS.right.top - CUT_COLUMNS.right.floor);
+  return Array.from({ length: Math.max(l.length, r.length) }, (_, i) => ({ left: l[i] ?? [], right: r[i] ?? [] }));
+}
+
+/**
+ * Draws the cut list tables of sheet 4 on the current page, or with `sheet` those of the sheets after it (cutSheetPages
+ * counts them); a list that goes on says so. It does not draw the frame or title block: call drawSheet(doc, fields) for those.
+ */
+export function drawCutSheet(doc: Doc, parts: Part[], o: CutSheetOptions, sheet = 0): void {
+  const pages = cutSheetPages(parts, o);
   doc.save().lineCap("butt");
-  for (const { tables, c } of cols) {
+  for (const k of ["left", "right"] as const) {
+    const c = CUT_COLUMNS[k];
     let y = c.top;
-    for (const t of tables) y = drawTable(doc, t, c.x0, c.x1, y) - NEXT_TITLE;
+    for (const t of pages[sheet]![k]) y = drawTable(doc, t, c.x0, c.x1, y) - NEXT_TITLE;
+  }
+  if (sheet + 1 < pages.length) {
+    doc.fillColor(INK).font("Helvetica-Bold").fontSize(CUT_TEXT.title);
+    put(doc, "More of the cut list on the next sheet.", CUT_COLUMNS.right.x0, CUT_COLUMNS.right.top + NEXT_TITLE, Infinity);
   }
   doc.restore();
 }

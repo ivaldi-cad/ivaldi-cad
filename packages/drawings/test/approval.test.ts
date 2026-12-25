@@ -61,7 +61,7 @@ test("the king's approval set: cover and two view sheets, customer notes and the
 const shopWords = (what: RegExp) => (e: unknown) =>
   e instanceof Refusal && /only the shop should see; /.test(e.message) && what.test(e.message) && !/\\b|\/i\b|\(\?|\[/.test(e.message);
 
-test("a design's own PLEASE CONFIRM list is drawn; one with shop words, or too long, is refused", async () => {
+test("a design's own PLEASE CONFIRM list is drawn; one with shop words is refused", async () => {
   const d = design("king");
   const own = { ...d, drawing: { ...d.drawing, customer: { confirm: ["Colour of the slats."] } } } as Design;
   const pages = runs(await approvalSet(own, { drawn: "x", date: "1/1/2027", cover: png() }), "own.pdf");
@@ -85,8 +85,24 @@ test("a design's own PLEASE CONFIRM list is drawn; one with shop words, or too l
     const re = new RegExp(`^The drawn-by name "${who.replace(/[\\.]/g, (c) => `\\${c}`)}" has "${word.replace(/[\\.]/g, (c) => `\\${c}`)}" in it \\(${kind}\\), which only the shop should see; give a name the customer may read as who drew it, or ask Dave\\.$`);
     await assert.rejects(approvalSet(d, { drawn: who, date: "1/1/2027", cover: png() }), shopWords(re), who);
   }
-  const long = { ...d, drawing: { ...d.drawing, customer: { confirm: Array.from({ length: 12 }, (_, i) => `Item ${i}.`) } } } as Design;
-  await assert.rejects(approvalSet(long, { drawn: "x", date: "1/1/2027", cover: png() }), /Shorten the items/);
+});
+
+test("customer lines too many for the notes box continue on the next sheet, each once and in order, the signature still on the first", async () => {
+  const d = design("king"), spec = Array.from({ length: 70 }, (_, i) => `Part ${i} is oak.`), confirm = [...Array.from({ length: 14 }, (_, i) => `Is choice ${i} right?`), "W".repeat(120)];
+  const pages = runs(await approvalSet({ ...d, drawing: { ...d.drawing, customer: { spec, confirm } } } as Design, { drawn: "x", date: "1/1/2027", cover: png() }), "long.pdf");
+  assert.equal(pages.length, 5, "cover, a view with the first lines, two sheets of lines, the other view");
+  pages.forEach((p, i) => assert.ok(p.runs.some((r) => r.text === `${i + 1}/5`), `sheet ${i + 1}`));
+  const b = CUSTOMER_BOX, split = b.x0 + b.split;
+  const lines = pages.slice(1, 4).map((p) => p.runs.filter((r) => Math.abs(r.size - 8) < 0.01 && r.x < b.x1 && r.y > b.y0).sort((q, r) => r.y - q.y || q.x - r.x));
+  const column = (right: boolean) => lines.flat().filter((r) => r.x > split - 1 === right).map((r) => r.text).filter((t) => t !== "More on the next sheet." && t !== "Continued from the sheet before.");
+  assert.deepEqual(column(false), spec);
+  // A word longer than its column runs on in the next line, under the one number.
+  const [w, ...rest] = column(true).slice(29);
+  assert.deepEqual(column(true).slice(0, 29), confirm.flatMap((t, i) => [`${i + 1}.`, t]).slice(0, 29));
+  assert.equal(w + rest.join(""), "W".repeat(120));
+  assert.ok(rest.length > 0);
+  assert.deepEqual(pages.map((p) => p.runs.some((r) => r.text === "FOR CUSTOMER APPROVAL")), [false, true, false, false, false]);
+  assert.deepEqual(pages.map((p) => p.runs.filter((r) => r.text === "More on the next sheet.").length), [0, 2, 1, 0, 0]);
 });
 
 test("approval sets for other templates are refused in plain words", async () => {
