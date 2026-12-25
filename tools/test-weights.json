@@ -225,6 +225,7 @@
  "packages/geom/test/wood-interior-checks.test.ts": 1,
  "packages/mcp/test/typed-size.browser.test.ts": 6,
  "packages/mcp/test/mcp.test.ts": 1,
+ "packages/mcp/test/one-place.test.ts": 3,
  "packages/mcp/test/every-ai.test.ts": 15,
  "packages/mcp/test/ai-words.test.ts": 2,
  "packages/mcp/test/house-decides.test.ts": 2,

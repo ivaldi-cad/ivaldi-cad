@@ -117,7 +117,7 @@ const RECT = ["x", "y", "wide", "high"], CIRCLE = ["x", "y", "size"], LONG = ["x
 /** A sketch's shapes as flags. The four lists together are the whole sketch, so an empty one says nothing. */
 const shapeFlags = (i: Input): string[] => ([["rects", "--rect", RECT], ["circles", "--circle", CIRCLE], ["slots", "--slot", LONG], ["polygons", "--polygon", POLYGON]] as const)
   .flatMap(([key, name, keys]) => ((i[key] as unknown[] | undefined)?.length ? cuts(i, key, name, [...keys]) : []));
-const OUT = str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place");
+const OUT = str("the .json file to write, as a full path in the designs folder (where ivaldi_new puts a design); leave it out for the usual place");
 /** What every drawn-step call starts with and ends with. */
 const drawnArgs = (command: string, i: Input, more: string[] = []): string[] =>
   [command, ...word(i, "design"), ...word(i, "action"), ...word(i, "name"), ...more, ...["by", "why", "version", "out"].flatMap((k) => opt(i, k))];
@@ -159,13 +159,13 @@ export const TOOLS: ToolDef[] = [
     name: "ivaldi_new", command: "new", internal: false,
     inputSchema: obj({
       template: str("as bed.picket@1"), params: PARAMS, customer: str(), job: str(), item: str(), by: BY, why: WHY,
-      version: str("default v1"), qty: { type: "integer", minimum: 1 }, source: str("where the sizes came from"), out: str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place"),
+      version: str("default v1"), qty: { type: "integer", minimum: 1 }, source: str("where the sizes came from"), out: OUT,
     }, ["template", "params", "customer", "job", "item", "by", "why"]),
     argv: (i) => ["new", ...word(i, "template"), ...params(i), ...["customer", "job", "item", "by", "why", "version", "qty", "source", "out"].flatMap((k) => opt(i, k))],
   },
   {
     name: "ivaldi_set", command: "set", internal: false,
-    inputSchema: obj({ design: DESIGN, params: PARAMS, materials: { type: "object", additionalProperties: { type: "string" }, description: "what each modelled solid is made of, as { \"Block\": \"aluminum\" }" }, by: BY, why: WHY, version: str("the new version's name"), out: str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place") },
+    inputSchema: obj({ design: DESIGN, params: PARAMS, materials: { type: "object", additionalProperties: { type: "string" }, description: "what each modelled solid is made of, as { \"Block\": \"aluminum\" }" }, by: BY, why: WHY, version: str("the new version's name"), out: OUT },
       ["design", "by", "why"]),
     argv: (i) => ["set", ...word(i, "design"), ...params(i), ...Object.entries((i.materials as Record<string, string> | undefined) ?? {}).flatMap(([k, v]) => ["--material", `${k}=${v}`]), ...["by", "why", "version", "out"].flatMap((k) => opt(i, k))],
   },
@@ -175,7 +175,7 @@ export const TOOLS: ToolDef[] = [
       design: DESIGN, action: { enum: ["add", "remove", "list"] }, part: str("the part's role (slat.2) or full name; for add and remove"),
       move: { type: "array", items: length(), minItems: 3, maxItems: 3, description: "[x, y, z] in inches, for add" },
       why: WHY, by: BY, force: { type: "boolean", description: "write it even though a check that passed now fails" },
-      version: str("the new version's name"), out: str("the .json file to write, as a full path inside the data folder or the Ivaldi CAD folder; leave it out for the usual place"),
+      version: str("the new version's name"), out: OUT,
     }, ["design", "action"]),
     argv: (i) => ["override", ...word(i, "design"), ...word(i, "action"), ...word(i, "part"),
       ...(i.move === undefined ? [] : ["--move", (i.move as unknown[]).map(String).join(",")]),

@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { run } from "@gerarden-cad/cli";
+import { COMMANDS, run } from "@gerarden-cad/cli";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-every-ai-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -21,16 +21,21 @@ interface Talk { app: string; says: { part: "job" | "odd"; after: number; send: 
 /** What was made, without the names of files and the numbers steps go by. */
 const plain = (x: unknown): Body => JSON.parse(JSON.stringify(x, (k, v) => (["design", "id", "ids"].includes(k) ? undefined : v)));
 
-let made: Promise<Record<string, Body>> | undefined;
+/** What a build step says came of it. The rest of its words are the names and the reason the AI picked itself. */
+const cameOut = (text: string) => text.match(/\d+ parts?, .*$/m)?.[0];
+
+let made: Promise<Record<string, Body> & { steps: { text: string; json: Body }[] }> | undefined;
 /** The same job by command, once. */
 const byCommand = () => made ??= (async () => {
-  Object.assign(process.env, { IVALDI_DATA: path.join(root, "command"), IVALDI_BACKUP: "off" });
+  const data = path.join(root, "command"), steps: { text: string; json: Body }[] = [];
+  Object.assign(process.env, { IVALDI_DATA: data, IVALDI_BACKUP: "off" });
   const who = ["--by", "AI test", "--why", "trying the connector"];
   let file = "";
   const next = async (command: string, ...args: string[]) => {
     const r = await run([command, ...(file ? [file] : []), ...args, ...who]);
     assert.equal(r.exit, 0, r.text);
     file = r.json.file as string;
+    steps.push({ text: r.text, json: r.json });
   };
   await next("new", "blank@1", "--customer", "Shop Stock", "--job", "Connector test", "--item", "Sample");
   await next("size", "add", "Deep", "value=3/4");
@@ -41,7 +46,8 @@ const byCommand = () => made ??= (async () => {
   await next("plate", "add", "Shelf", "stock=sheet 11ga", "plane=top", "at=0,0,1.1196", "w=12", "h=8");
   await next("flange", "add", "Lip", "plate=Shelf", "edge=bottom", "height=2", "angle=90");
   await next("member", "add", "Rail", "stock=tube 1x1 16ga", "from=0,4.5,0.5", "to=24,4.5,0.5");
-  return Object.fromEntries(await Promise.all(["check", "parts", "cutlist"].map(async (c) => [c, plain((await run([c, file])).json)])));
+  const read = Object.fromEntries(await Promise.all(["check", "parts", "cutlist"].map(async (c) => { const r = await run([c, file]); return [c, { text: r.text, json: plain(r.json) }]; })));
+  return { ...read, steps };
 })();
 
 /** Says a talk to the connector as the app did, and gives every answer by its id. */
@@ -74,31 +80,61 @@ test("three apps' talks are kept", () => assert.deepEqual(files, ["antigravity.j
 
 for (const name of files) test(`${name}: the same talk gets the part, weight and cut list the commands make`, { timeout: 120000 }, async () => {
   const talk = JSON.parse(fs.readFileSync(path.join(TALKS, name), "utf8")) as Talk;
-  const answers = await say(talk, path.join(root, name)), of = (method: string) => talk.says.filter((s) => s.send.method === method).map((s) => ({ ...s, got: answers.get(s.send.id!) }));
+  const data = path.join(root, name), answers = await say(talk, data), of = (method: string) => talk.says.filter((s) => s.send.method === method).map((s) => ({ ...s, got: answers.get(s.send.id!) }));
 
   // The start: it asks for a newer way of talking first, is told no in the way it knows, and gets the version it then asks for.
   assert.equal(of("server/discover")[0]!.got.error.code, -32601);
   const [start] = of("initialize");
   assert.equal(start!.got.result.protocolVersion, start!.send.params.protocolVersion);
   assert.ok(start!.got.result.capabilities.tools);
-  const tools = new Set(of("tools/list")[0]!.got.result.tools.map((t: { name: string }) => t.name));
+  const first = start!.got.result.instructions.slice(0, 512);
+  for (const w of [/^Ivaldi CAD makes parts and furniture in inches\. Start with ivaldi_new/, /The house checks decide, not you/, /only a person can put one on\./]) assert.match(first, w);
+  const tools = new Map<string, Body>(of("tools/list")[0]!.got.result.tools.map((t: { name: string }) => [t.name, t]));
 
-  const calls = of("tools/call");
+  const calls = of("tools/call"), { check, parts, cutlist, steps } = await byCommand();
+  let file = "", built = 0;
   for (const { part, send, got } of calls) {
     const tool = send.params.name, r = got.result;
     assert.ok(tools.has(tool), `${tool} is not on the list the app was given`);
     // Words only: no tool gives a picture back. One app reads the words and another the data beside them, so both are whole.
     assert.deepEqual(r.content.map((c: { type: string }) => c.type), ["text"], tool);
-    if (part === "job") assert.ok(!r.isError, `${tool}: ${r.content[0].text}`);
+    // What the app was told of the tool: what it does, the boxes, that it destroys nothing, and how long an answer may be.
+    const t = tools.get(tool), text = r.content[0].text as string, longest = t._meta["anthropic/maxResultSizeChars"];
+    assert.ok(t.description.startsWith(COMMANDS[tool.replace("ivaldi_", "")]!.summary), tool);
+    assert.equal(t.annotations.destructiveHint, false, tool);
+    assert.ok(text.trim() && text.length <= longest && JSON.stringify(r.structuredContent).length <= longest, `${tool}: ${text.length} letters, and it says ${longest} at most`);
+    if (part !== "job") continue;
+    assert.ok(!r.isError, `${tool}: ${text}`);
+    const given = send.params.arguments;
+    for (const k of Object.keys(given)) assert.ok(t.inputSchema.properties[k], `${tool} is not told of ${k}`);
+    if (tool !== "ivaldi_new") assert.equal(given.design.replace("<data>", data), file, `${tool} is given the file the last answer names`);
+    if (["ivaldi_check", "ivaldi_parts", "ivaldi_cutlist"].includes(tool)) continue;
+    const by = steps[built++]!;
+    file = r.structuredContent.file;
+    assert.ok(text.startsWith(`Wrote ${file}\n`) && fs.existsSync(file), `${tool}: ${text}`);
+    assert.ok(text.includes(`by ${given.by}: ${given.why}`) && (!given.name || text.includes(given.name)), `${tool}: ${text}`);
+    assert.ok(cameOut(by.text) && cameOut(text) === cameOut(by.text), `${tool}: ${text}`);
+    assert.equal(r.structuredContent.version, by.json.version, tool);
+    assert.deepEqual([r.structuredContent.ok, r.structuredContent.parts, r.structuredContent.weightLb], [true, by.json.parts, by.json.weightLb], tool);
   }
-  const { check, parts, cutlist } = await byCommand();
+  assert.equal(built, steps.length);
   const job = (tool: string) => calls.find((c) => c.part === "job" && c.send.params.name === tool)!.got.result;
-  assert.deepEqual(plain(job("ivaldi_check").structuredContent), check);
-  assert.deepEqual(plain(job("ivaldi_parts").structuredContent), parts);
-  assert.deepEqual(plain(job("ivaldi_cutlist").structuredContent), cutlist);
+  for (const [tool, by] of [["ivaldi_check", check], ["ivaldi_parts", parts], ["ivaldi_cutlist", cutlist]]) {
+    assert.deepEqual(plain(job(tool).structuredContent), by.json);
+    assert.equal(job(tool).content[0].text, by.text);
+  }
   // By hand: 6 x 4 x 1 less a 1/2 hole 3/4 deep, in steel at 0.2836 lb a cubic inch.
   const block = 24 - Math.PI / 16 * 0.75, [solid] = job("ivaldi_hole").structuredContent.solids;
   assert.ok(Math.abs(solid.volume - block) < 1e-4 && Math.abs(solid.weightLb - block * 0.2836) < 1e-4, JSON.stringify(solid));
+  // Each by its own number, as docs/connect-your-ai.md gives them, so one that gains what another loses is seen.
+  const weights: [string, number][] = [["Shelf", 3.98], ["Rail", 1.53], ["Block", 6.76]], said = job("ivaldi_parts");
+  assert.equal(said.structuredContent.parts.length, weights.length);
+  for (const [part, lb] of weights) {
+    const row = said.structuredContent.parts.find((p: Body) => p.name.startsWith(part));
+    assert.equal(row.weightLb.toFixed(2), String(lb), part);
+    assert.match(said.content[0].text, new RegExp(`${part} .*, ${lb} lb$`, "m"));
+  }
+  assert.match(said.content[0].text, /3 parts, 12\.28 lb /);
   assert.match(job("ivaldi_hole").content[0].text, /Block: 23\.8527 cu in, 6\.76 lb steel/);
   assert.match(job("ivaldi_check").content[0].text, /3 parts, 12\.28 lb .* PASS: every check passes/);
   for (const line of [/1x1 tube +24 +90\/90 +Rail/, /11 ga +12 x 9-13\/16 .*Shelf \(bent\)/, /Block +6 x 4 x 1 +steel +6\.76 lb/]) assert.match(job("ivaldi_cutlist").content[0].text, line);
@@ -111,4 +147,8 @@ for (const name of files) test(`${name}: the same talk gets the part, weight and
     assert.match(r.content[0].text, words);
     assert.equal(r.structuredContent.refusal, r.content[0].text);
   }
+  // Two put the size in the wrong place and are told where it goes; one sent a box nobody knows, and is told the boxes there are.
+  const guess = calls.findLast((c) => c.part === "odd")!.send.params.arguments;
+  if ("value" in guess) assert.match(wrong.content[0].text, /Put value inside params\./);
+  else { assert.match(wrong.content[0].text, /"A" is not an input here\. The inputs: design, action, name, params/); assert.doesNotMatch(wrong.content[0].text, /inside params/); }
 });

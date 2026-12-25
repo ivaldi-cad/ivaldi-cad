@@ -9,7 +9,7 @@
 - **Size:** medium
 - **Waits for:** 2.10, 2.8e
 - **Lane:** Commands
-- **Files:** `packages/mcp/src`, new `docs/connect-your-ai.md`, `packages/mcp/test/every-ai.test.ts`, `packages/mcp/test/ai-words.test.ts`, `packages/mcp/test/house-decides.test.ts`
+- **Files:** `packages/mcp/src`, new `docs/connect-your-ai.md`, `packages/mcp/test/every-ai.test.ts`, `packages/mcp/test/ai-words.test.ts`, `packages/mcp/test/house-decides.test.ts`, `packages/mcp/test/one-place.test.ts`, `packages/cli/src/index.ts` (where a design may be written)
 - **Builds:** Worker
 - **Checks:** Tester
 - **From:** Dave, 24 Dec 2026

@@ -26,7 +26,7 @@ Make a new folder, open a terminal in it, and save the words under "The job" bel
 }
 ```
 
-Each part first tries Ivaldi once and changes no settings. The line after it keeps Ivaldi there for good: that one has no try-out folder, so designs go where Ivaldi always keeps them.
+Each part first tries Ivaldi once and changes no settings. The line after it keeps Ivaldi there for good: that one has no try-out folder, so designs go where Ivaldi always keeps them. Either way your AI writes a design only in the `designs` folder in there, and nowhere else.
 
 ## Claude Code
 
@@ -85,11 +85,22 @@ What it should say: every check passes. Block is 23.8527 cu in and 6.76 lb, Shel
 
 ## Other apps
 
-These can use a connector on your own computer, their makers say (pages read 25 Dec 2026). We have not tried them:
+These can use a connector on your own computer, their makers say (pages read 25 Dec 2026). We have not tried them. An app keeps what you give it, so leave the try-out folder out: no `env` line, or your designs go on landing in the try-out folder. Where it says "the block to keep", paste this:
 
-- **Claude Desktop:** Settings, Developer, Edit Config, and the block above. [Its page](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop)
-- **ChatGPT desktop app:** Settings, MCP servers, Add server, STDIO. It shares its list with Codex. [Its page](https://learn.chatgpt.com/docs/extend/mcp)
-- **Antigravity app:** the block above in `~/.gemini/config/mcp_config.json`. [Its page](https://antigravity.google/docs/mcp)
+```json
+{
+  "mcpServers": {
+    "ivaldi-cad": {
+      "command": "node",
+      "args": ["/path/to/ivaldi/packages/mcp/src/server.ts"]
+    }
+  }
+}
+```
+
+- **Claude Desktop:** Settings, Developer, Edit Config, and the block to keep. [Its page](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop)
+- **ChatGPT desktop app:** Settings, MCP servers, Add server, STDIO: the same command and place, and no environment variables. It shares its list with Codex. [Its page](https://learn.chatgpt.com/docs/extend/mcp)
+- **Antigravity app:** the block to keep in `~/.gemini/config/mcp_config.json`. [Its page](https://antigravity.google/docs/mcp)
 
 These reach only a connector on the internet. **Not yet: this comes with step 8.4.**
 
