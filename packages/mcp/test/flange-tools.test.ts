@@ -82,3 +82,23 @@ test("ivaldi_step turns on no step that leaves the design unable to be made, a f
   assert.deepEqual(files(), was);
   for (const [action, name] of [["off", "Other"], ["off", "Base"], ["on", "Lip"], ["on", "Base"]]) assert.equal((await does("step", { action, name })).json.ok, true, `${action} ${name}`);
 });
+
+test("E20 E33: connector and command save the same cut lip and the laser arcs have the two developed centres", async () => {
+  const start = await call("new", { template: "blank@1", params: {}, customer: "Shop Stock", job: "Trays", item: "Pierced", ...WHO });
+  const plate = await call("plate", { design: start.json.file, action: "add", name: "Base", params: { stock: "sheet 11ga", plane: "top", at: [0, 0, 0.1196], w: 12, h: 6 }, holes: [{ x: 3, y: 2, d: 0.5 }], ...WHO });
+  const add = await call("flange", { design: plate.json.file, action: "add", name: "Lip", params: { height: 2, edge: "bottom", plate: "Base" }, holes: [{ x: 6, y: 1, d: 0.5 }], slots: [{ x: 9, y: 1, w: 1, h: 0.5 }], ...WHO });
+  assert.equal(add.isError, false, add.text);
+  const typed = await run(["flange", plate.json.file, "add", "Lip", "plate=Base", "edge=bottom", "height=2", "--hole", "6,1,1/2", "--slot", "9,1,1,1/2", "--version", "typed", ...ARGS]);
+  assert.equal(JSON.stringify((typed.json.design as Body["design"]).drawn), JSON.stringify(add.json.design.drawn));
+  assert.deepEqual(typed.json.flats, add.json.flats);
+  const shop = await call("shop", { pieces: [{ design: add.json.file }], drawn: "Test", out: path.join(data, "pierced") });
+  assert.equal(shop.isError, false, shop.text);
+  const text = fs.readFileSync(path.join(shop.json.dir, shop.json.files.find(f => f.endsWith(".dxf"))!), "utf8");
+  const arcs = text.split("\r\n0\r\nARC\r\n").slice(1).map(s => s.split("\r\n"));
+  const h = 8 - (4 - 0.7 * Math.PI) * 0.1196;
+  for (const [x, y, count] of [[-3, h / 2 - 4, 4], [0, 1 - h / 2, 4], [2.75, 1 - h / 2, 2], [3.25, 1 - h / 2, 2]] as const) {
+    const group = arcs.filter(a => +a[3]! === x);
+    assert.equal(group.length, count);
+    for (const a of group) { near(+a[5]!, y); near(+a[9]!, 0.25); }
+  }
+});

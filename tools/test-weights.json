@@ -7,6 +7,8 @@
  "packages/app/test/typed-size.browser.test.ts": 5,
  "packages/app/test/app.access.browser.test.ts": 196,
  "packages/app/test/app.browser.test.ts": 167,
+ "packages/app/test/app.bought-part.browser.test.ts": 8,
+ "packages/app/test/tools.test.ts": 1,
  "packages/app/test/app.combine.browser.test.ts": 41,
  "packages/app/test/app.edit.browser.test.ts": 54,
  "packages/app/test/app.keep.browser.test.ts": 265,
@@ -47,6 +49,8 @@
  "packages/app/test/next.member.browser.test.ts": 175,
  "packages/app/test/next.plate.browser.test.ts": 85,
  "packages/app/test/next.settings.browser.test.ts": 75,
+ "packages/app/test/next.shop.browser.test.ts": 88,
+ "packages/app/test/next.shop.test.ts": 1,
  "packages/app/test/next.sizes.browser.test.ts": 45,
  "packages/app/test/next.steps.browser.test.ts": 88,
  "packages/app/test/next.tools.browser.test.ts": 23,
@@ -216,6 +220,7 @@
  "packages/mcp/test/solid-tools.test.ts": 21,
  "packages/mcp/test/flange-tools.test.ts": 9,
  "packages/mcp/test/flange-three-ways.browser.test.ts": 30,
+ "packages/mcp/test/drawn-three-ways.browser.test.ts": 8,
  "packages/mcp/test/solid-three-ways.browser.test.ts": 74,
  "packages/mcp/test/render-turn.test.ts": 3,
  "packages/render/test/case-goods-render.test.ts": 201,
@@ -225,6 +230,7 @@
  "packages/render/test/looks-presets.test.ts": 168,
  "packages/render/test/mattress-live-edge.test.ts": 64,
  "packages/render/test/queue-watchdog.test.ts": 19,
+ "packages/render/test/render-ends.test.ts": 85,
  "packages/render/test/render.test.ts": 25,
  "packages/render/test/shadow-floor.test.ts": 8,
  "packages/render/test/slat-shadow-band.test.ts": 25,
@@ -302,5 +308,6 @@
  "packages/solver/test/errors.e55.test.ts": 3,
  "packages/core/test/errors.e39-hair-gap.test.ts": 1,
  "packages/shop/test/errors.e39.test.ts": 1,
- "packages/app/test/errors.e55-drag.browser.test.ts": 8
+ "packages/app/test/errors.e55-drag.browser.test.ts": 8,
+ "packages/brep/test/faces.test.ts": 2
 }

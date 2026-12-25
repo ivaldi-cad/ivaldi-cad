@@ -255,13 +255,14 @@ test("a save the server refused leaves no word of a save that is not certain", a
   await who.close();
 });
 
-/** Opens a saved plate on the Whole job page, with a name typed for the files. */
+/** Opens a saved plate on the Whole job page, with a name and a reason typed for the files. */
 async function toJob(p: Page, name: string): Promise<{ make: Locator; drawings: Locator }> {
   await openDesign(p, name);
   await p.keyboard.press("Control+s");
   await pane(p, "panel").getByLabel("Your name", { exact: true }).fill("Tester");
   await use(p, "job");
   const drawings = p.getByRole("region", { name: "Drawings", exact: true });
+  await drawings.getByLabel("Why", { exact: true }).fill("For the shop");
   return { make: drawings.getByRole("button", { name: "Make the shop files" }), drawings };
 }
 
@@ -303,7 +304,7 @@ for (const look of LOOKS) test(`a job record that could not be confirmed is said
   await p.route("**/api/shop", async (r) => { await free; await r.fulfill({ status: 500, json: { ok: false, recordingFailedIn: "shop/Synthetic Never lost - Run 7" } }); });
   const { make, drawings } = await toJob(p, name);
   await press(p, make, look);
-  await drawings.getByRole("button", { name: "Making the files" }).waitFor();
+  await drawings.getByRole("button", { name: "Making them" }).waitFor();
   await p.getByRole("button", { name: "Model", exact: true }).click();
   await Promise.all([p.waitForResponse("**/api/shop"), go()]);
   await frames(p);
