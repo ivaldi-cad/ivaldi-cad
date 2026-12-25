@@ -39,7 +39,8 @@ function camera(dir: ViewDir): ProjectionCamera {
 }
 
 /** What is said when a sheet has no room for its views and their sizes, however small they are drawn. */
-export const noScale = (what: string) => new Refusal(`${what} not fit a drawing sheet at any standard scale, even 1:${SCALES.at(-1)}.`);
+export class NoScale extends Refusal {}
+export const noScale = (what: string) => new NoScale(`${what} not fit a drawing sheet at any standard scale, even 1:${SCALES.at(-1)}.`);
 
 export interface Box2 { u0: number; v0: number; u1: number; v1: number }
 
@@ -112,6 +113,9 @@ export function drawView(doc: Doc, view: ViewLines, p: Placed): void {
   doc.restore();
 }
 
-/** Standard drawing scales, largest first: points per inch for 1:n. */
-export const SCALES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 48]; // 1:5: Client D's console (r7)
+/**
+ * Standard drawing scales, largest first: points per inch for 1:n. 1:64 (3/16 in to the foot) takes every template at its
+ * tallest, a 24 ft stick (step 2.44c), and is the last: any smaller, the two sides of a 2 in tube run into one line.
+ */
+export const SCALES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64]; // CAD: standard scales, not shop sizes; 1:5 is Client D's console (r7)
 export const ptPerInch = (n: number) => 72 / n;

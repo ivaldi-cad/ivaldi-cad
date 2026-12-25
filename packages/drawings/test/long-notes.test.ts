@@ -69,7 +69,12 @@ function whole(name: string, design: Design, pages: Run[][], per: string): void 
   for (const [tables, c, floor] of [[left, CUT_COLUMNS.left, FRAME.y0], [right, CUT_COLUMNS.right, TITLE_BLOCK.y1]] as const) {
     const rows = cuts.flatMap((i) => {
       const lines = new Map<number, string[]>();
-      for (const r of pages[i]!) if (r.x >= c.x0 && r.x < c.x1 && r.y > floor && r.y <= c.top) lines.set(r.y, [...(lines.get(r.y) ?? []), r.text]);
+      let row = 0;
+      for (const r of pages[i]!) if (r.x >= c.x0 && r.x < c.x1 && r.y > floor && r.y <= c.top) {
+        // A line with nothing in the first column goes on with the row over it (step 2.44c).
+        if (r.x < c.x0 + 10) row = r.y;
+        lines.set(row, [...(lines.get(row) ?? []), r.text]);
+      }
       return [...lines.values()].map((t) => t.join(" "));
     }).filter((t) => !tables.some((q) => t === q.head.join(" ") || t.startsWith(q.title)));
     assert.deepEqual(rows, tables.flatMap((t) => t.rows.map((r) => r.filter(Boolean).join(" "))), `${name}: every row of the cut list once`);
