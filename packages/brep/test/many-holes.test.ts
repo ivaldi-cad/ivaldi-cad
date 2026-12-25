@@ -20,15 +20,17 @@ const oneByOne = (circles: Circle[], depth: number | "through" = "through"): Fea
 /** Ten by ten, one inch apart. */
 const hundred: Circle[] = Array.from({ length: 100 }, (_, i): Circle => [1.5 + (i % 10), 1.5 + Math.floor(i / 10)]);
 
-/** Builds a list and counts the kernel cuts it took. */
+/** Builds a list and counts the kernel cuts it took, and how often the kernel was asked how far apart two shapes are. */
 function counted(list: Feature[]) {
-  const oc = getOC(), Cut = oc.BRepAlgoAPI_Cut;
-  let cuts = 0;
+  const oc = getOC(), { BRepAlgoAPI_Cut: Cut, BRepExtrema_DistShapeShape: Gap } = oc;
+  let cuts = 0, gaps = 0;
   oc.BRepAlgoAPI_Cut = new Proxy(Cut, { construct: (target, args) => (cuts++, Reflect.construct(target, args)) });
+  oc.BRepExtrema_DistShapeShape = new Proxy(Gap, { construct: (target, args) => (gaps++, Reflect.construct(target, args)) });
   try {
-    return { built: replay(list), cuts };
+    return { built: replay(list), cuts, gaps };
   } finally {
     oc.BRepAlgoAPI_Cut = Cut;
+    oc.BRepExtrema_DistShapeShape = Gap;
   }
 }
 
@@ -215,4 +217,34 @@ test("copies of any cut go in one: twelve slots turned round the middle", () => 
   const { built, cuts } = counted([plate, slots]);
   assert.deepEqual([built.steps[1]!.message ?? built.steps[1]!.status, cuts], ["ok", 1]);
   assert.ok(Math.abs(volumeOf(built.body!) - (144 - 12 * 3 * 0.5)) < 1e-6);
+});
+
+test("holes on a tilted plane are told apart by their axes, and other cuts by one question a pair", () => {
+  // At 45 degrees the box of one hole meets those of its neighbours. Asking the kernel made this 6 to 11 times slower.
+  const TILT: PlaneSpec = { origin: [0, 0, 2], x: [1, 0, 0], normal: [0, -0.7071067811865476, 0.7071067811865476] };
+  const up: [number, number, number] = [0, 0.7071067811865476, 0.7071067811865476];
+  const block: Feature = { op: "extrude", plane: TILT, region: { outer: { rect: [0, 0, 12, 40] } }, depth: -2, mode: "new" };
+  const spots = Array.from({ length: 25 }, (_, i): Circle => [6, 2 + i]), row: Hole["copies"] = { row: { n: 25, step: up } };
+  const bore = { d: 0.8, depth: 0.25 }, one = Math.PI / 16 * 2;
+  const slot = { op: "extrude", plane: TILT, region: { outer: { rect: [4, 1, 8, 1.5] } }, depth: -3, mode: "cut", copies: row } as Feature;
+  for (const [name, step, each, most] of [
+    ["drawn", { ...drill(spots), plane: TILT }, one, 0], ["a row", { ...copied(6, 2, row), plane: TILT }, one, 0],
+    ["a row with a counterbore", { ...copied(6, 2, row, { bore }), plane: TILT }, one + Math.PI / 4 * (0.8 ** 2 - 0.5 ** 2) * 0.25, 0],
+    ["a row of slots", slot, 4 * 0.5 * 2, 25 * 24 / 2],
+  ] as [string, Feature, number, number][]) {
+    const { built, cuts, gaps } = counted([block, step]);
+    assert.deepEqual([built.steps[1]!.message ?? built.steps[1]!.status, cuts], ["ok", 1], name);
+    assert.ok(gaps <= most, `${name}: the kernel was asked ${gaps} times how far apart two are`);
+    const by = 960 - 25 * each, v = volumeOf(built.body!);
+    assert.ok(Math.abs(v - by) <= 1e-6 * by, `${name}: ${v}, by hand ${by}`);
+  }
+});
+
+test("round copies that do not run one way are cut as they are one after another", () => {
+  // Two holes in from the sides of a bar, turned about its length: square to one another, and clear.
+  const bar: Feature = { ...plate, region: { outer: { rect: [0, 0, 12, 12] } }, depth: 12 } as Feature;
+  const side: PlaneSpec = { origin: [0, 0, 0], x: [1, 0, 0], normal: [0, -1, 0] };
+  const { built, cuts } = counted([bar, { op: "hole", plane: side, x: 6, y: 6, d: 1, depth: 2, copies: { circle: { n: 4, origin: [6, 6, 6], axis: [1, 0, 0] } } }]);
+  assert.deepEqual([built.steps[1]!.message ?? built.steps[1]!.status, cuts], ["ok", 1]);
+  assert.ok(Math.abs(volumeOf(built.body!) - (1728 - 4 * Math.PI / 4 * 2)) < 1e-5);
 });
