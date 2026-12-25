@@ -15,6 +15,12 @@ export interface StepInfo { name: string; kind: DrawnStep["kind"]; state: StepSt
 const needs = (s: DrawnStep): string | undefined => s.kind === "flange" ? s.plate : (s as { sketch?: string }).sketch;
 const isOff = (s: DrawnStep) => (s as { off?: boolean }).off === true;
 
+const resolved = (design: Design, raw: DrawnStep): DrawnStep => resolveSizes({ ...design, drawn: [raw] }).design.drawn![0]!;
+/** Every lip of the design that is on, its sizes worked out; one whose sizes cannot be has no size to count. */
+const lipsOf = (design: Design): DrawnStep[] => (design.drawn ?? []).filter((s) => s.kind === "flange" && !isOff(s)).flatMap((s) => {
+  try { return [resolved(design, s)]; } catch (e) { if (e instanceof Refusal) return []; throw e; }
+});
+
 /**
  * One line per step of the design's drawn list, in order. Each step builds on its own: a refusal breaks that step only, a
  * step that needs a broken or turned-off step waits on it, and every other step builds. Throws a Refusal only for the
@@ -30,6 +36,13 @@ export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } 
   const done = new Map<string, StepInfo>();
   const built: DrawnStep[] = [];
   const out: DrawnStep[] = [];
+  // What a broken lip says counts every lip of its plate, as the whole design's check does. Whether it is broken does not:
+  // a lip too many for the sheet breaks itself, not the good ones before it.
+  const withLips = (raw: DrawnStep, was: Refusal): Refusal => {
+    if (raw.kind !== "flange") return was;
+    try { checkDrawn([...built, resolved(design, raw)], undefined, lipsOf(design)); } catch (e) { if (e instanceof Refusal) return e; throw e; }
+    return was;
+  };
   const infos = drawn.map((raw) => {
     const info = (state: StepState, extra: Partial<StepInfo> = {}): StepInfo => {
       const i: StepInfo = { name: raw.name, kind: raw.kind, state, ...extra };
@@ -43,14 +56,14 @@ export function walk(design: Design): { infos: StepInfo[]; drawn: DrawnStep[] } 
     const need = [needs(raw), typeof into === "string" ? into : undefined, raw.kind === "combine" ? raw.tool : undefined].find((n) => n !== undefined && done.get(n) && done.get(n)!.state !== "built"), was = need === undefined ? undefined : done.get(need);
     if (was) return info("waits", { waitsOn: need!, why: waitsWords(need!, was.state) });
     try {
-      const step = resolveSizes({ ...design, drawn: [raw] }).design.drawn![0]!;
+      const step = resolved(design, raw);
       checkDrawn([...built, step]);
       built.push(step);
       out[out.length - 1] = step;
       return info("built");
     } catch (e) {
       if (!(e instanceof Refusal)) throw e;
-      return info("broken", { why: e.message });
+      return info("broken", { why: withLips(raw, e).message });
     }
   });
   return { infos, drawn: out };
@@ -79,7 +92,12 @@ export function checkKept(input: unknown): Design {
       alone.push(s === step ? s : { ...s, off: false } as DrawnStep);
     };
     add(step);
-    try { checkDesign({ ...design, drawn: alone }); } catch (e) { if (e instanceof KeptRefusal) return; throw e instanceof Refusal && infos[i]!.state === "waits" ? strict : e; }
+    try { checkDesign({ ...design, drawn: alone }); } catch (e) {
+      if (e instanceof KeptRefusal) return;
+      if (e instanceof Refusal && infos[i]!.state === "waits") throw strict;
+      if (step.kind === "flange") checkDesign({ ...design, drawn: [...alone, ...lipsOf(design)] }); // refused at the same step, its plate's other lips counted
+      throw e;
+    }
   });
   checkDesign({ ...design, drawn: list.map((s, i) => (stuck(i) ? { ...s, off: true } : s)) }); // the names, the kinds and every other step
   return design;

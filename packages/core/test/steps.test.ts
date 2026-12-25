@@ -207,3 +207,66 @@ test("rollBack: the steps from the marker on are off in a copy, the design itsel
   assert.equal(rollBack(d, 3), d, "a marker after the last step changes nothing");
   assert.throws(() => rollBack(d, -1), Refusal);
 });
+
+// Step 3.1f. By hand, 16 ga at 90 degrees: setback 2 x 0.0598 = 0.1196, allowance 1.4 x 0.0598 x pi/2 = 0.1315, so a lip adds
+// its height less 0.1077 (2 x 0.1196 - 0.1315). A lip too low for its bend counts at 0.1197, the least there is: it adds 0.0120.
+const SHEET = (w: number, h = 118) => ({ kind: "plate", name: "Tray", stock: "sheet 16ga", plane: "top", at: [0, 0, 0], w, h });
+const lip = (edge: string, height: number | string, more: object = {}) => ({ kind: "flange", name: `Lip ${edge}`, plate: "Tray", edge, height, angle: 90, way: "up", ...more });
+const LEAN = lip("right", 2, { angle: 135 }), SHORT = lip("bottom", 1, { to: 0.5 });
+const why = (d: Design, name: string) => stepList(d).find((s) => s.name === name)!.why;
+const whole = (d: Design) => { try { checkDesign(d); return undefined; } catch (e) { assert.ok(e instanceof Refusal); return e.message; } };
+const tooBig = (w: string, h: string, name: string) => `"${name}": the developed flat at ${w} x ${h} will not fit the largest sheet the laser takes, 60 x 120 either way round.`;
+const SQUARE = /, or make the right flange 90 degrees\.$/, NOT_SQUARE = /: stop the bottom flange at least 1\.4565 in short at its "to" end, or make one of them lower or the plate bigger\.$/;
+
+test("the timeline offers no change that a lip further down the list makes too big for the laser's sheet (step 3.1f)", () => {
+  // The right lip square: 58 + 1.8923 = 59.8923 wide beside the bottom lip alone, and 0.2673 more with the left one: 60.1596.
+  const left = lip("left", 0.375), d = blank([SHEET(58), LEAN, SHORT, left]);
+  assert.deepEqual(states(d), ["Tray:built", "Lip right:built", "Lip bottom:broken", "Lip left:built"]);
+  assert.match(why(d, "Lip bottom")!, NOT_SQUARE);
+  assert.equal(why(d, "Lip bottom"), whole(d));
+  assert.equal(whole(blank([SHEET(58), { ...LEAN, angle: 90 }, SHORT, left])), tooBig("60.1596", "118.8923", "Tray 58 x 118"));
+  assert.equal(whole(blank([SHEET(58), LEAN, { ...SHORT, to: 1.4565 }, left])), undefined, "the change it does offer builds");
+  assert.match(why(blank([SHEET(58), LEAN, SHORT, lip("left", "low")], [{ name: "low", value: 0.375 }]), "Lip bottom")!, NOT_SQUARE, "its height a named size");
+  assert.match(why(blank([SHEET(58), LEAN, SHORT, lip("left", "nope")]), "Lip bottom")!, SQUARE, "a lip with no height that can be worked out has no size to count");
+});
+
+test("a lip before the step counts too, built or broken (step 3.1f)", () => {
+  assert.match(why(blank([SHEET(58), lip("left", 0.375), LEAN, SHORT]), "Lip bottom")!, NOT_SQUARE);
+  // Too low for its bend, so broken: 58.1 + 1.8923 = 59.9923 without it, 60.0043 with it.
+  const d = blank([SHEET(58.1), lip("left", 0.05), LEAN, SHORT]);
+  assert.deepEqual(states(d), ["Tray:built", "Lip left:broken", "Lip right:built", "Lip bottom:broken"]);
+  assert.match(why(d, "Lip bottom")!, NOT_SQUARE);
+});
+
+test("a lip that is turned off, or on another plate, is not counted (step 3.1f)", () => {
+  const other = { ...SHEET(20, 20), name: "Other", at: [80, 0, 0] };
+  for (const more of [[lip("left", 0.375, { off: true })], [other, lip("left", 0.375, { plate: "Other" })]]) {
+    const d = blank([SHEET(58), LEAN, SHORT, ...more]);
+    assert.match(why(d, "Lip bottom")!, SQUARE);
+    assert.equal(why(d, "Lip bottom"), whole(d));
+    assert.equal(whole(blank([SHEET(58), { ...LEAN, angle: 90 }, SHORT, ...more])), undefined, "that change builds");
+  }
+});
+
+test("a flat too big for the sheet breaks only the lip that makes it so, and is said with every lip counted (step 3.1f)", () => {
+  // 59 + 0.8923 = 59.8923, + 0.3923 = 60.2846 wide; the bottom lip, further down, makes it 118.8923 long.
+  const d = blank([SHEET(59), lip("left", 1), lip("right", 0.5), lip("bottom", 1)]);
+  assert.deepEqual(states(d), ["Tray:built", "Lip left:built", "Lip right:broken", "Lip bottom:built"]);
+  assert.equal(why(d, "Lip right"), tooBig("60.2846", "118.8923", "Tray 59 x 118"));
+  assert.equal(why(d, "Lip right"), whole(d));
+  // A second lip on one edge is still told that, whatever comes after it.
+  assert.match(why(blank([SHEET(59), lip("left", 1), lip("left", 2, { name: "Again" }), lip("right", 0.5)]), "Again")!, /the left edge already has the flange "Lip left"/);
+});
+
+test("a plate with no lips says what it did (step 3.1f)", () => {
+  const words = '"Tray": at 70 x 118 it will not fit the largest sheet the laser takes, 60 x 120 either way round; draw it in pieces that fit.';
+  assert.equal(why(blank([SHEET(70)]), "Tray"), words);
+  assert.equal(why(blank([SHEET(70), { ...SHEET(20, 20), name: "Other" }, lip("left", 1, { plate: "Other" })]), "Tray"), words);
+});
+
+test("a save refused for a lip wrong in itself offers no height that the plate's other lips make too big (step 3.1f)", () => {
+  // The left lip at its least, 59.8 + 0.0120 = 59.8120, fits alone; with the right one, 0.1923 more, it is 60.0043.
+  const refused = (...lips: unknown[]) => { try { checkKept(blank([SHEET(59.8), lip("left", 0.05), ...lips])); return ""; } catch (e) { return (e as Error).message; } };
+  assert.match(refused(), /make it at least 0\.1197 in\.$/);
+  assert.equal(refused(lip("right", 0.3)), tooBig("60.0043", "118", "Tray 59-13/16 [59.8] x 118"));
+});
