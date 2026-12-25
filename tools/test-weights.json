@@ -65,6 +65,7 @@
  "packages/cli/test/render-turn.test.ts": 1,
  "packages/cli/test/shop-async.test.ts": 17,
  "packages/cli/test/shop-run.test.ts": 18,
+ "packages/cli/test/stuck-doors.test.ts": 23,
  "packages/cli/test/sized-plate.test.ts": 1,
  "packages/cli/test/table-leg.test.ts": 7,
  "packages/cli/test/walk-faults.test.ts": 12,
