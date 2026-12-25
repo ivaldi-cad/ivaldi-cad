@@ -93,10 +93,13 @@ function Install-WhileOpen([string[]]$More, [string]$Log) {
 # As from the Start menu, where Windows itself puts the name of the folder in a command.
 function Open-Real {
     $open = Start-Process -FilePath $real.Shortcut -ArgumentList "--no-browser" -WindowStyle Hidden -PassThru
-    for ($i = 0; ; $i++) {
-        try { if ((Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port").StatusCode -eq 200) { break } } catch { Assert-True ($i -lt 60) "The copy to install over did not open" }
+    $took = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        # As in smoke-app.mjs: waited for as long as it runs, 2 minutes at most.
+        try { if ((Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port").StatusCode -eq 200) { break } } catch { Assert-True (-not $open.HasExited -and $took.Elapsed.TotalSeconds -lt 120) "The copy to install over did not open in $([int]$took.Elapsed.TotalSeconds) s (stopped by itself: $($open.HasExited))" }
         Start-Sleep -Milliseconds 500
     }
+    Say "The copy to install over opened in $([int]$took.Elapsed.TotalSeconds) s."
     $open
 }
 function Close-Real($Open) {
@@ -220,21 +223,42 @@ if ($Part -eq "beside") {
     return
 }
 
-# Stopped halfway, as when the power goes: its processes are ended once the first of the big folders is there.
+# Stopped halfway, as when the power goes: its processes are ended once the first of the big folders is there. Setup writes
+# .ivaldi-files first, runtime\node.exe near the end and door.cmd last. As soon as the first is there, this test makes and
+# holds the second, so a fast computer cannot get to the end either: Setup tries a held file for 4 seconds and then gives up.
+# When it got past that all the same, the version from before is put back and the moment set up again, 3 times in all.
 $oldDoor = Get-Content -Raw -LiteralPath $real.Door
-$setup = Start-Process -FilePath (Join-Path $PSScriptRoot "newer.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
-for ($i = 0; $i -lt 3000 -and -not (Test-Path (Join-Path $real.App "v\*\node_modules")); $i++) { Start-Sleep -Milliseconds 20 }
-& taskkill.exe /pid $setup.Id /t /f | Out-Null
-$half = Get-ChildItem -LiteralPath (Join-Path $real.App "v") | Where-Object { $_.FullName -notin $mine }
-Assert-True ($half -and (Test-Path -LiteralPath (Join-Path $half.FullName ".ivaldi-files")) -and -not (Test-Path -LiteralPath (Join-Path $half.FullName "door.cmd"))) "The update was not stopped halfway"
-Say "An update stopped halfway, with $(@(Get-ChildItem -LiteralPath $half.FullName -Recurse -File).Count) of its files there."
+for ($try = 1; ; $try++) {
+    $half = $hand = $null
+    $setup = Start-Process -FilePath (Join-Path $PSScriptRoot "newer.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
+    while (-not $half -and -not $setup.HasExited) { Start-Sleep -Milliseconds 20; $half = (Get-Item (Join-Path $real.App "v\*\.ivaldi-files")).DirectoryName }
+    try {
+        if ($half) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $half "runtime") | Out-Null
+            # Only when Setup has not made it yet, and gone again once it is let go.
+            try { $hand = [IO.FileStream]::new((Join-Path $half "runtime\node.exe"), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose) } catch [IO.IOException] { Say "Setup was past runtime\node.exe already." }
+        }
+        while ($hand -and -not $setup.HasExited -and -not (Test-Path -LiteralPath (Join-Path $half "node_modules"))) { Start-Sleep -Milliseconds 20 }
+        & taskkill.exe /pid $setup.Id /t /f | Out-Null
+        $setup.WaitForExit(10000) | Out-Null
+    } finally { if ($hand) { $hand.Dispose() } }
+    $whole = $half -and (Test-Path -LiteralPath (Join-Path $half "door.cmd"))
+    if ($half -and -not $whole -and (Test-Path -LiteralPath (Join-Path $half ".ivaldi-files"))) { break }
+    Say "Try ${try}: the update was not stopped halfway, Setup $(if ($whole) { 'was done' } else { 'gave up' })."
+    Assert-True ($whole -or (Get-Content -Raw -LiteralPath $real.Door) -ceq $oldDoor) "An update that gave up changed what the shortcut opens"
+    Assert-True ($try -lt 3) "The update was not stopped halfway in 3 tries"
+    Uninstall $real
+    Install "before" "before again" $real.App
+    Assert-Kept "Putting the version from before back"
+}
+Say "An update stopped halfway on try $try, with $(@(Get-ChildItem -LiteralPath $half -Recurse -File).Count) of its files there."
 Assert-True ((Get-Content -Raw -LiteralPath $real.Door) -ceq $oldDoor) "The stopped update changed what the shortcut opens"
 Assert-Kept "The stopped update"
 Invoke-Screen "check"
 
 Install "newer" "update"
 $newer = Get-Version $real.App
-Assert-True ($newer -eq $half.FullName) "The update opens $newer"
+Assert-True ($newer -eq $half) "The update opens $newer"
 Assert-Kept "The update"
 Invoke-Screen "more"
 # A design as a still newer version would save it. Neither version here can open it, and both must say so and leave it.

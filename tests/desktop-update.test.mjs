@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { door, listing, marker, REAL, TEST, TEST_STYLE, testPage } from "../packages/desktop/copies.mjs";
+import { start as doubleClick } from "../packages/desktop/smoke-app.mjs";
 
 const desktop = path.resolve(import.meta.dirname, "../packages/desktop");
 const run = promisify(execFile);
@@ -173,4 +174,22 @@ test("one step back: the shortcut opens the version from before the update, and 
   put(path.join(at, "Old launcher.cmd"), "@echo the old one\r\n");
   await back();
   assert.match(await cmd(shortcut), /^the old one/);
+});
+
+test("the installer tests wait for a slow launcher as long as it runs, and one that never gives an address still fails", async (t) => {
+  if (process.platform !== "win32") return;
+  const root = folder(t), launcher = path.join(root, "packages/desktop/Ivaldi CAD.cmd"), app = path.join(root, "app.mjs"), lines = [];
+  put(launcher, `@"${process.execPath}" app.mjs\r\n`);
+  t.mock.method(console, "log", (line) => lines.push(line));
+  const opened = async (script, limit) => {
+    put(app, script);
+    const running = doubleClick(launcher, undefined, limit);
+    try { return await running.said; } finally { await running.stop(); }
+  };
+  await assert.rejects(opened('console.log("thinking"); setInterval(() => {}, 1000);', 8000), /^Error: The launcher gave no address in 8 s, and still ran: thinking/);
+  assert.match(lines.join("\n"), /No address after 2\.\d s, and the launcher still runs\. cmd\.exe, .*; node\.exe, /);
+  await assert.rejects(opened('console.log("no such part"); process.exit(3);', 60000), /^Error: The launcher stopped \(3\): no such part/);
+  lines.length = 0;
+  assert.deepEqual(await opened('setTimeout(() => console.log("Ivaldi CAD is running at http://127.0.0.1:5999"), 3000); setInterval(() => {}, 1000);', 60000), { url: "http://127.0.0.1:5999", reopened: false });
+  assert.match(lines.join("\n"), /^An address after [3-9]\.\d s: /);
 });
