@@ -216,9 +216,6 @@ export function kept(file: string): Design {
   return checkKept(raw);
 }
 
-/** The design with every step on: a switched off flange is not worked out, and still holds the sizes it names (E16). */
-const allOn = (d: Design): Design => ({ ...d, drawn: (d.drawn ?? []).map((s) => ({ ...s, off: false })) });
-
 /** A new name for a size is no setting of the template, also not one left at its default: that setting could never be typed again. */
 function notASetting(d: Design, name: string): void {
   if (describeTemplate(d.template).params.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new Refusal(`"${name}" is a setting of the template already, so it cannot be a named size too.`);
@@ -243,7 +240,7 @@ function resized(old: Design, action: string, typed: string, words: [string, str
     throw new Refusal(`There is no named size "${typed}". ${sizes.length ? `The named sizes, nearest first: ${sizes.toSorted((a, b) => far(a) - far(b)).map((s) => s.name).join(", ")}.` : "There are none in this design yet."}`);
   }
   if (action === "change" && !words.length) throw new Refusal("Say what to change, as name=value, such as value=24."); // CAD: an example line
-  if (action === "remove") return { ...old, sizes: deleteSize(allOn(old), found.name).sizes! };
+  if (action === "remove") return deleteSize(old, found.name);
   const { name = found.name, ...rest } = given;
   const changed = { ...old, sizes: sizes.map((s) => (s === found ? { ...s, ...rest } : s)) };
   if (name === found.name) return changed;
@@ -422,12 +419,12 @@ function listSteps(d: Design): Answer {
 
 /** Every named size in order: what was typed, what it comes to and what uses it. */
 function listSizes(d: Design): Answer {
-  const { rows, error } = sizeRows(allOn(d));
+  const { rows, error, off = [] } = sizeRows(d), wrong = error ?? off[0];
   const wide = Math.max(0, ...rows.map((s) => s.name.length));
   const lines = rows.map((s) => {
     const comes = typeof s.value === "number" ? s.value : s.comes; // one that cannot be worked out says only what was typed
     return [`  ${s.name.padEnd(wide)} `, ...(typeof s.value === "string" ? [s.value] : []), ...(comes === undefined ? [] : [`${typeof s.value === "string" ? "= " : ""}${fractionWithDecimal(comes)}`]),
       ...(error ? [] : [s.usedBy.length ? ` used by ${s.usedBy.join(", ")}` : " not used"]), ...(s.note ? [`(${s.note})`] : [])].join(" ");
   });
-  return { json: { sizes: rows, ...(error ? { error } : {}) }, text: [...lines, ...(error ? [error] : [])].join("\n") || "There are no named sizes in this design." };
+  return { json: { sizes: rows, ...(wrong ? { error: wrong } : {}) }, text: [...lines, ...(wrong ? [wrong] : [])].join("\n") || "There are no named sizes in this design." };
 }

@@ -260,7 +260,7 @@ test("the list says each named size, what it comes to and what uses it, the same
   assert.deepEqual(asked.structuredContent.sizes, typed.json.sizes);
   assert.deepEqual(everything(dir), was, "listing writes nothing");
   assert.match((await run(["size", written(dir, "None", [{ ...PANEL, w: 24, holes: [] }], []), "list"])).text, /no named sizes/);
-  // A switched off flange that names a size that is gone: the list says so, and does not call the others not used.
+  // A switched off flange that names a size that is gone: the list says so, and still says what the others come to and what uses them.
   const lost = await run(["size", written(dir, "Lost", [PANEL, { kind: "flange", name: "Lip", plate: "Panel", edge: "bottom", height: "lip", angle: 90, way: "up", off: true }], [{ name: "W", value: 24 }, { name: "deck", value: "W / 2" }]), "list"]);
-  assert.equal(lost.text, ["  W     24", "  deck  W / 2", 'Lip height: "lip" is not a named size or a setting. The named sizes are W, deck.'].join("\n"));
+  assert.equal(lost.text, ["  W     24  used by size deck, Panel w, Panel hole 2 x", "  deck  W / 2 = 12  not used", 'Lip height: "lip" is not a named size or a setting. The named sizes are W, deck.'].join("\n"));
 });

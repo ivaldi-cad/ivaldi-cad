@@ -101,15 +101,14 @@ export interface Resolved {
   values: Record<string, number>;
   /** For each named size, where it is used (a size's own formula reads "size top_w"; a box reads "Plate w"). */
   usedBy: Record<string, string[]>;
+  /** Why a switched off flange could not be switched on: its sizes are counted as used, and one that is no good refuses nothing. */
+  off: string[];
 }
 
 type Visit = (v: unknown, where: string) => unknown;
 
-/**
- * Every size box of the drawn steps, in one place: a later kind adds its fields here. A switched off flange's boxes are
- * not worked out, so they are visited only with `offToo` (a rename reaches them, for when it is switched on again).
- */
-function mapDrawn(steps: readonly DrawnStep[], f: Visit, offToo = false): DrawnStep[] {
+/** Every size box of the drawn steps, also of one that is switched off, in one place: a later kind adds its fields here. */
+function mapDrawn(steps: readonly DrawnStep[], f: Visit): DrawnStep[] {
   return steps.map((s) => {
     const o = { ...(s as unknown as Record<string, unknown>) };
     const nm = String(o.name);
@@ -148,7 +147,7 @@ function mapDrawn(steps: readonly DrawnStep[], f: Visit, offToo = false): DrawnS
     else if (o.kind === "fillet") one(o, "r", nm);
     else if (o.kind === "chamfer") one(o, "d", nm);
     else if (o.kind === "shell") one(o, "thickness", nm);
-    else if (o.kind === "flange" && (offToo || o.off !== true)) {
+    else if (o.kind === "flange") {
       for (const k of ["height", "angle", "from", "to"]) one(o, k, nm);
       list("holes", ["x", "y", "d"]);
       list("slots", ["x", "y", "w", "h", "r"]);
@@ -204,11 +203,18 @@ export function resolveSizes(design: Design): Resolved {
   };
   for (const s of sizes) valueOf(s);
   let changed = false;
-  const numbers = design.drawn && Array.isArray(design.drawn) ? mapDrawn(design.drawn, (v, where) => {
+  const off: string[] = [];
+  const numbers = design.drawn && Array.isArray(design.drawn) ? design.drawn.flatMap((step) => mapDrawn([step], (v, where) => {
     if (typeof v !== "string") return v;
-    changed = true;
-    return work(v, where);
-  }) : undefined;
+    if (step.kind !== "flange" || step.off !== true) { changed = true; return work(v, where); }
+    // A switched off flange keeps what was typed, and holds its sizes for when it is switched on again.
+    for (const n of formulaNames(v)) {
+      const users = usedBy[byName.get(n.toLowerCase())?.name ?? ""];
+      if (users && !users.includes(where)) users.push(where);
+    }
+    try { work(v, where); } catch (e) { if (!(e instanceof Refusal)) throw e; off.push(e.message); }
+    return v;
+  })) : undefined;
   // A template setting typed as a formula: text made only of named sizes, numbers and operators. Any other text (a
   // choice such as "queen") stays as it is. shortcut: a plain number typed as text stays text, the app sends numbers.
   let params = design.params;
@@ -219,7 +225,7 @@ export function resolveSizes(design: Design): Resolved {
     if (params === design.params) params = { ...params };
     params[k] = work(v, `setting ${k}`);
   }
-  return { design: changed || params !== design.params ? { ...design, params, ...(numbers ? { drawn: numbers } : {}) } : design, values, usedBy };
+  return { design: changed || params !== design.params ? { ...design, params, ...(numbers ? { drawn: numbers } : {}) } : design, values, usedBy, off };
 }
 
 /** Rewrites every formula that names `from`, in the sizes, the template's settings and the drawn size boxes. */
@@ -233,7 +239,7 @@ function rewrite(design: Design, from: string, to: string): Design {
     ...design,
     params: Object.fromEntries(Object.entries(design.params).map(([k, v]) => [k, setting(v)])),
     sizes: design.sizes?.map((s) => (s.name.toLowerCase() === from.toLowerCase() ? { ...s, name: to } : { ...s, value: fix(s.value) as string | number })),
-    ...(Array.isArray(design.drawn) ? { drawn: mapDrawn(design.drawn, fix, true) } : {}),
+    ...(Array.isArray(design.drawn) ? { drawn: mapDrawn(design.drawn, fix) } : {}),
   };
 }
 
@@ -257,12 +263,12 @@ export function deleteSize(design: Design, name: string): Design {
   return { ...design, sizes: design.sizes!.filter((s) => s !== found) };
 }
 
-/** What the Sizes table shows: one row per named size. `error` says why there are no values when the list cannot be worked out. */
-export function sizeRows(design: Design): { rows: { name: string; value: number | string; note?: string; comes?: number; usedBy: string[] }[]; error?: string } {
+/** What the Sizes table shows: one row per named size. `error` says why there are no values when the list cannot be worked out, `off` is as in Resolved. */
+export function sizeRows(design: Design): { rows: { name: string; value: number | string; note?: string; comes?: number; usedBy: string[] }[]; error?: string; off?: string[] } {
   const list = design.sizes ?? [];
   try {
     const r = resolveSizes(design);
-    return { rows: list.map((s) => ({ ...s, comes: r.values[s.name]!, usedBy: r.usedBy[s.name]! })) };
+    return { rows: list.map((s) => ({ ...s, comes: r.values[s.name]!, usedBy: r.usedBy[s.name]! })), ...(r.off.length ? { off: r.off } : {}) };
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
     return { rows: list.map((s) => ({ ...s, usedBy: [] })), error: e.message };
