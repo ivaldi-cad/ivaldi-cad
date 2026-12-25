@@ -49,8 +49,7 @@ export const without = (t: Texts, keys: (k: string) => boolean): Texts => Object
 export const drop = <T extends Boxes>(b: T, keys: (k: string) => boolean): T => ({ ...b, typed: without(b.typed, keys), bad: without(b.bad, keys) });
 
 /** What is typed in a size box, in inches; or, where the box takes one, a formula of named sizes. Throws when it is neither. */
-export const readBox = (key: string, t: string, formula: boolean): number | string =>
-  formula ? typedSize(t, key + "=") : inches(t, key === "w" || key === "h" ? key + "=" : "");
+export const readBox = (key: string, t: string, formula: boolean): number | string => (formula ? typedSize : inches)(t, key === "w" || key === "h" ? key + "=" : "");
 /** What is said of text that a size box could not take, by the box's name. */
 export const boxWords = (label: string, t: string, error: unknown): string =>
   error instanceof PrecisionRefusal ? error.message : `${label}: "${t}" is not inches. Write 4, 4.5, 4-1/2 or 3/8; a sum such as 4-1/2 + 1/16 works too.`; // CAD: examples of how a size is written

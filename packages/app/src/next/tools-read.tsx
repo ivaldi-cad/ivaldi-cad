@@ -6,6 +6,8 @@ import { button, pickedStep, type Action } from "./tools-shared.tsx";
 
 /** A page of the window on the right: open it, or close it when it is the one open. */
 const page = (id: NonNullable<Screen["page"]>) => ({ run: (_: Ctx, s: Screen) => s.toggle(id), on: (_: Ctx, s: Screen) => s.page === id });
+/** The settings open with the keyboard in them, on a button: a list that had it would take the next letter for a choice. */
+const sizes = (c: Ctx, s: Screen) => { if (s.page !== "sizes") c.focusLater(() => document.querySelector(".settings button")); s.toggle("sizes"); };
 const saved = (c: Ctx) => (c.shopFrom ? undefined : `${c.shopWhy}.`);
 const onStep = (c: Ctx, s: Screen) => (pickedStep(c, s) ? c.saving ? needs.saving : undefined : c.selected ? needs.template : needs.step);
 
@@ -30,7 +32,7 @@ export const actions: Action[] = [
   { id: "cutlist", icon: "cutlist", group: "Shop", ...page("cut") },
   { id: "rules", icon: "rules", group: "Shop", ...page("rules") },
   { id: "checks", icon: "checks", group: "Shop", ...page("checks") },
-  { id: "sizes", icon: "sizes", group: "Shop", ...page("sizes") },
+  { id: "sizes", icon: "sizes", group: "Shop", ...page("sizes"), run: sizes },
   { id: "parts", icon: "parts", group: "Shop", ...page("parts") },
   { id: "shopfiles", icon: "cutlist", group: "Shop", ...button("[data-shop]"), held: saved },
   { id: "renders", icon: "appearance", group: "Shop", ...button("[data-render]"), held: saved },
