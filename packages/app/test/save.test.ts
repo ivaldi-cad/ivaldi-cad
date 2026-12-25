@@ -62,3 +62,18 @@ test("a Save says when that version was there already, and a removal whose recor
   reply = { ok: false, refusal: "The server could not confirm that the design and job record were saved." };
   assert.equal(await submitSave(removal), null, "any other fault of a removal is still unconfirmed");
 });
+
+test("a removal saved under a long name is acknowledged where the server's disk puts it, a Windows one or not", async (t) => {
+  let saved = "";
+  const hash = (raw: string) => createHash("sha256").update(raw).digest("hex");
+  const says = async (name: string, at: (s: string) => string) => {
+    const from = { customer: name, job: name, item: name.slice(0, -8), version: "v1", params: { H: 19 } };
+    saved = `designs/${at(name)}/${at(name)}/${at(`${from.item} v2.json`)}`;
+    t.mock.method(globalThis, "fetch", async (_: string, request: RequestInit) => Response.json({ ok: true, saved, from: "v1", version: "v2", design: { ...from, version: "v2", params: {} },
+      changes: [{ param: "H", from: 19 }], receipt: { requestSha256: hash(String(request.body)), sourceSha256: hash(canonicalDesign(from)) } }));
+    return submitSave({ from, params: { H: undefined }, by: "QA", why: "Clear it" });
+  };
+  assert.equal((await says("W".repeat(255), (s) => s))?.ok, true, "255 letters, as main stored them");
+  assert.equal((await says("\u68da".repeat(250), (s) => s))?.ok, true, "250 Japanese letters, which a Windows disk holds");
+  assert.equal(await says("W".repeat(255), (s) => s.slice(0, 200)), null, "cut another way is not this design");
+});

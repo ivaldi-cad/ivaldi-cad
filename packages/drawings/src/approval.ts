@@ -8,10 +8,10 @@
 //   - FOR CUSTOMER APPROVAL with signature and date lines in the empty left box
 //     of the title block on that sheet.
 // Ours is real text where Fusion placed pictures of text.
-import PDFDocument from "pdfkit";
-import { activeSolids, buildDesign, FINISH_WORDS, fraction, nothingToMake, Refusal, stock, woodWords, worldBox, type CustomerNotes, type Design, type Part } from "@gerarden-cad/core";
+import type PDFDocument from "pdfkit";
+import { activeSolids, buildDesign, FINISH_WORDS, fractionWithDecimal, nothingToMake, Refusal, safeName, stock, woodWords, worldBox, type CustomerNotes, type Design, type Part } from "@gerarden-cad/core";
 import { initKernel, solids } from "@gerarden-cad/brep";
-import { exportName } from "@gerarden-cad/shop";
+import { exportName, PaperDocument } from "@gerarden-cad/shop";
 import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
 import { drawViewSheet } from "./beds.ts";
 import { coverImage, drawCover } from "./cover.ts";
@@ -103,7 +103,7 @@ export function drawApprovalBlock(doc: Doc, notShown = 0): void {
 }
 
 /** The set's file name as the shop names them: "<customer> - <item> <version> - Customer Approval.pdf". */
-export const approvalName = (d: Design) => `${exportName(d)} - Customer Approval.pdf`;
+export const approvalName = (d: Design) => safeName(exportName(d), " - Customer Approval.pdf");
 
 /**
  * Words that never reach a customer (HANDOFF 4.5b; QA 2026-12-09, M5): rule codes, gauges (also written
@@ -180,7 +180,7 @@ export function scratchNotes(design: Design, parts: Part[]): CustomerNotes {
   const solid = parts.filter((p): p is Exclude<Part, { shape: "item" }> => p.shape !== "item");
   const boxes = solid.map(worldBox);
   const span = (k: number) => Math.max(...boxes.map((b) => b[2 * k + 1]!)) - Math.min(...boxes.map((b) => b[2 * k]!));
-  const size = `${fraction(span(0))}" W x ${fraction(span(1))}" D x ${fraction(span(2))}" H`;
+  const size = `${fractionWithDecimal(span(0))}" W x ${fractionWithDecimal(span(1))}" D x ${fractionWithDecimal(span(2))}" H`;
   const steel = solid.filter((p) => stock(p.stock).kind !== "wood"), wood = solid.filter((p) => stock(p.stock).kind === "wood");
   const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const species = [...new Set(wood.map(woodOf))];
@@ -233,7 +233,7 @@ export async function approvalSet(design: Design, o: SetOptions): Promise<Uint8A
     // WEIGHT stays blank for the customer, as on Fusion's approval sets (Dave, 2026-12-08).
     scale, weight: "", sheet, sheets: 1 + sheets.length,
   });
-  const doc = new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, info: { Title: `${exportName(design)} - Customer Approval`, Author: o.drawn, Creator: "Ivaldi CAD" } });
+  const doc = new PaperDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, date: o.date, info: { Title: `${exportName(design)} - Customer Approval`, Author: o.drawn, Creator: "Ivaldi CAD" } });
   const parts: Buffer[] = [];
   doc.on("data", (x: Buffer) => parts.push(x));
   const done = new Promise<void>((ok) => doc.on("end", ok));

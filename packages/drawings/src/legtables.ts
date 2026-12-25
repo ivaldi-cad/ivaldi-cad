@@ -5,7 +5,7 @@
 //   sheet 3: the table from the end, beside the base seen from above with the top off: the top's width, the frame's
 //            width and height, and the frame's length and width in plan.
 // The floor is Z = 0.
-import { fraction } from "@gerarden-cad/core";
+import { fractionWithDecimal } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
 import { DIM, type Dim } from "./dims.ts";
 import { layout, pickScale, type ViewSheet } from "./beds.ts";
@@ -80,6 +80,6 @@ export function legTableNotes(item: string, qty: number, all: Built[], notes: st
   const bs = solid(all).map((b) => boxOf(b.shape));
   // A box is [x0, x1, y0, y1, z0, z1].
   const span = (k: number) => Math.max(...bs.map((b) => b[2 * k + 1]!)) - Math.min(...bs.map((b) => b[2 * k]!));
-  const first = `${item}: ${fraction(span(0))} L x ${fraction(span(1))} W x ${fraction(Math.max(...bs.map((b) => b[5]!)))} H overall. BUILD QTY ${qty}.`;
+  const first = `${item}: ${fractionWithDecimal(span(0))} L x ${fractionWithDecimal(span(1))} W x ${fractionWithDecimal(Math.max(...bs.map((b) => b[5]!)))} H overall. BUILD QTY ${qty}.`;
   return [[first, ...notes], [first, "Cut list on sheet 4."]];
 }
