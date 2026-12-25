@@ -54,7 +54,17 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
-    steps:
+    env: &shard
+      IVALDI_SHARD: ${{ matrix.shard }}/6
+    # The files each job ran in full, one name a job: with one name for all, only the last job's answer would be kept.
+    outputs: &ran
+      ran1: ${{ steps.ran.outputs.ran1 }}
+      ran2: ${{ steps.ran.outputs.ran2 }}
+      ran3: ${{ steps.ran.outputs.ran3 }}
+      ran4: ${{ steps.ran.outputs.ran4 }}
+      ran5: ${{ steps.ran.outputs.ran5 }}
+      ran6: ${{ steps.ran.outputs.ran6 }}
+    steps: &test-steps
       - uses: actions/checkout@v4
       - &node
         uses: actions/setup-node@v4
@@ -107,7 +117,6 @@ jobs:
         run: bash tools/setup-cloud.sh
       - name: Test suite
         env:
-          IVALDI_SHARD: ${{ matrix.shard }}/6
           # One test file at a time on a runner (14 Dec 2026). Three at once, each drawing the 3D view in software,
           # held the page busy for over 4 s after a click, and a different status-note test failed in each of five
           # runs (the note lives 4 s). shortcut: slower shards, the price of a steady gate; raise it when runners draw on a GPU.
@@ -128,6 +137,44 @@ jobs:
           if grep -E '^﹣' run.log | grep -vq 'design agent folder'; then
             echo "A skip that is not the design agent folder:"; grep -E '^﹣' run.log | grep -v 'design agent folder'; exit 1
           fi
+      - name: The files this job ran in full
+        id: ran
+        run: node tools/changed.mjs ran
+  # GitHub sometimes takes a machine away in the middle of a job (twice on 24 Dec 2026, step GP3b). That is not a failed
+  # test: this job looks at every test job that ended badly, and only when each lost its machine is it done once more.
+  lost:
+    needs: test
+    if: ${{ !cancelled() && needs.test.result == 'failure' }}
+    # To read the log of a job of this run, and GitHub's own note beside it.
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.lost.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: lost
+        name: Was the machine lost, or did a test fail
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/changed.mjs lost
+  # Once: nothing looks at this job again, so a second loss is red.
+  again:
+    name: test (${{ matrix.shard }}) again
+    needs: lost
+    if: ${{ !cancelled() && needs.lost.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.lost.outputs.shards) }}
+    env: *shard
+    outputs: *ran
+    steps: *test-steps
   quick:
     needs: pick
     if: ${{ needs.pick.outputs.run == 'docs' || needs.pick.outputs.run == 'quick' }}
@@ -152,7 +199,7 @@ jobs:
   # It always runs: a skipped job would count as passed. A draft reports another name, so it never looks fully tested.
   every:
     name: ${{ needs.pick.outputs.run == 'quick' && 'light tests of a draft' || 'every test' }}
-    needs: [pick, test, quick]
+    needs: [pick, test, lost, again, quick]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -162,20 +209,3 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: node tools/changed.mjs gate
-  # Main still requires test (1) to test (12): the names no real job reports follow the check above.
-  # shortcut: only until main requires "every test" instead, then delete this job (step GP3b).
-  old-names:
-    name: test (${{ matrix.shard }})
-    needs: [pick, every]
-    if: ${{ !cancelled() && needs.pick.outputs.run != 'quick' && needs.pick.outputs.run != 'passed' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.pick.outputs.run == 'docs' && '[1,2,3,4,5,6,7,8,9,10,11,12]' || '[7,8,9,10,11,12]') }}
-    steps:
-      - name: Same as every test
-        env:
-          EVERY: ${{ needs.every.result }}
-        run: echo "every test ended in $EVERY"; [ "$EVERY" = success ]

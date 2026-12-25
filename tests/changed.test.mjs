@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { changedFiles, decide, gate, isDocument, mergeRunOf, testFiles } from "../tools/changed.mjs";
+import { changedFiles, decide, gate as gateOf, isDocument, lostJobs, mergeRunOf, testFiles } from "../tools/changed.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replaceAll("\r\n", "\n");
@@ -92,7 +92,11 @@ test("no heavy test, and no program or tool it uses, reads a document on the saf
   }
 });
 
-const needs = (run, pick, full, quick) => ({ pick: { result: pick, outputs: run ? { run } : {} }, test: { result: full, outputs: {} }, quick: { result: quick, outputs: {} } });
+// Two test files, a in job 1 and b in job 2.
+const gate = (n) => gateOf(n, ["a", "b"]);
+const ran = (...files) => Object.fromEntries(["ran1", "ran2"].map((k, i) => [k, files[i] ? JSON.stringify(files[i]) : ""]));
+const needs = (run, pick, full, quick, outputs = full === "success" ? ran(["a"], ["b"]) : {}) => ({ pick: { result: pick, outputs: run ? { run } : {} }, test: { result: full, outputs },
+  lost: { result: "skipped", outputs: {} }, again: { result: "skipped", outputs: {} }, quick: { result: quick, outputs: {} } });
 
 test("the one check is green only when every job that had to run ran and passed", () => {
   assert.equal(gate(needs("all", "success", "success", "skipped")), "");
@@ -112,14 +116,94 @@ test("the one check is green only when every job that had to run ran and passed"
   for (const result of ["failure", "success", "skipped"]) assert.match(gate({ ...needs("all", "success", "success", "skipped"), extra: { result, outputs: {} } }), /^extra /, result);
 });
 
+/** Job 2 lost its machine and was done again. */
+const twice = (over = {}) => ({ ...needs("all", "success", "failure", "skipped", ran(["a"])), lost: { result: "success", outputs: { shards: "[2]" } }, again: { result: "success", outputs: ran(null, ["b"]) }, ...over });
+
+test("a test job that lost its machine is made good by one second try that passed, and by nothing else", () => {
+  assert.equal(gate(twice()), "");
+  for (const result of ["failure", "cancelled", "skipped", undefined]) {
+    assert.match(gate(twice({ again: { result, outputs: {} } })), /again ended in/, `the second try: ${result}`);
+    assert.notEqual(gate(twice({ lost: { result, outputs: {} } })), "", `not shown to be a lost machine: ${result}`);
+  }
+  assert.notEqual(gate(twice({ test: { result: "cancelled", outputs: ran(["a"]) } })), "", "a time limit");
+  assert.notEqual(gate(twice({ quick: { result: "success", outputs: {} } })), "");
+});
+
+test("the check counts the files: each ran in full in exactly one job that finished", () => {
+  assert.match(gate(needs("all", "success", "success", "skipped", ran(["a"]))), /^no job finished b$/);
+  assert.match(gate(needs("all", "success", "success", "skipped", {})), /^no job finished a, b$/);
+  assert.match(gate(needs("all", "success", "success", "skipped", ran(["a", "b"], ["b"]))), /^more than one job ran b$/);
+  assert.match(gate(twice({ again: { result: "success", outputs: ran(["a"]) } })), /^no job finished b; more than one job ran a$/, "the wrong job was done again");
+  assert.equal(gate(needs("docs", "success", "skipped", "success")), "", "no test job had to run");
+});
+
+test("only a lost machine is done again, and one other bad end stops every second try", () => {
+  const seen = [], job = (n, conclusion) => ({ id: n, name: `test (${n})`, conclusion });
+  const look = ({ id }) => (seen.push(id), { log: id === 5 ? "2026-12-24T23:59:59.1Z ##[error]The runner has received a shutdown signal. This can\n" : "2026-12-24T23:59:59.1Z RESULT passed 3, failed 1, skipped 0\n", notes: [] });
+  assert.deepEqual(lostJobs([job(1, "success"), job(5, "failure"), { id: 9, name: "every test", conclusion: null }], look), { shards: [5], wrong: [] });
+  assert.deepEqual(seen, [5], "a job that passed is not looked at");
+  assert.deepEqual(lostJobs([job(5, "failure"), job(6, "failure")], look), { shards: [5], wrong: ["test (6)"] });
+  assert.deepEqual(lostJobs([job(5, "cancelled")], look), { shards: [], wrong: ["test (5)"] }, "a time limit");
+  assert.deepEqual(lostJobs([{ ...job(5, "failure"), name: "test (5) again" }], look), { shards: [], wrong: [] }, "a second try has no third");
+});
+
+test("the lost command, as the workflow runs it: it names the job done again, and ends red when a test failed or GitHub cannot be read", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-lost-")), out = path.join(dir, "out"), sum = path.join(dir, "summary");
+  try {
+    /** A gh that answers for one job, test (5), whose log is this, or "gone" (404), or "down" (500). */
+    const run = (log, note = "Process completed with exit code 143.", other = "") => {
+      fs.rmSync(out, { force: true }); fs.rmSync(sum, { force: true });
+      fs.writeFileSync(path.join(dir, "gh"), `#!/bin/bash
+case "$2" in
+  repos/o/r/actions/runs/7/attempts/1/jobs*) echo '{"jobs":[{"id":55,"name":"test (5)","conclusion":"failure"}${other}]}';;
+  repos/o/r/check-runs/55/annotations) echo '[{"message":"${note}"}]';;
+  repos/o/r/actions/jobs/55/logs) ${log === "gone" || log === "down" ? `echo 'gh: HTTP ${log === "gone" ? 404 : 500}' >&2; exit 1` : `echo '2026-12-24T23:59:59.1Z ${log}'`};;
+  *) exit 9;;
+esac
+`, { mode: 0o755 });
+      const r = spawnSync(process.execPath, ["tools/changed.mjs", "lost"], { cwd: ROOT, encoding: "utf8",
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "7", GITHUB_RUN_ATTEMPT: "1", GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: sum } });
+      return { status: r.status, said: r.stdout, out: fs.existsSync(out) ? fs.readFileSync(out, "utf8") : "" };
+    };
+    const gone = "The hosted runner lost communication with the server. Anything in your workflow that terminates the runner process can cause this error.";
+    for (const r of [run("##[error]The runner has received a shutdown signal. This can happen."), run("gone", gone)]) {
+      assert.equal(r.status, 0);
+      assert.equal(r.out, "shards=[5]\n");
+      assert.match(r.said, /GitHub shut down the machine of test \(5\).*test \(5\) is done once more in this run/);
+      assert.equal(fs.readFileSync(sum, "utf8"), r.said, "the run's own page says it too");
+    }
+    // Beside a lost machine, a job that ran out of time: its log and notes are asked for too, and say nothing of a shutdown.
+    const both = run("gone", gone, ',{"id":55,"name":"test (6)","conclusion":"cancelled"}');
+    assert.match(both.said, /Nothing is done again: test \(6\) ended badly on its own/);
+    for (const r of [both, run("RESULT passed 3, failed 1, skipped 0"), run("cut off"), run("gone"), run("down", gone)]) {
+      assert.notEqual(r.status, 0);
+      assert.equal(r.out, "", "nothing is done again");
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the jobs' own lists hold every test file once", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-ran-")), out = path.join(dir, "out");
+  try {
+    for (let i = 1; i <= 6; i++) assert.equal(spawnSync(process.execPath, ["tools/changed.mjs", "ran"], { cwd: ROOT, env: { ...process.env, IVALDI_SHARD: `${i}/6`, GITHUB_OUTPUT: out } }).status, 0);
+    const outputs = Object.fromEntries(fs.readFileSync(out, "utf8").trim().split("\n").map((l) => l.split(/=(.*)/s).slice(0, 2)));
+    assert.deepEqual(Object.keys(outputs), ["ran1", "ran2", "ran3", "ran4", "ran5", "ran6"]);
+    const { light, heavy } = testFiles();
+    assert.equal(gateOf(needs("all", "success", "success", "skipped", outputs), [...light, ...heavy]), "");
+    assert.match(gateOf(needs("all", "success", "success", "skipped", { ...outputs, ran3: "" }), [...light, ...heavy]), /^no job finished /);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("the check itself ends red, not only the function", () => {
   const run = (n) => spawnSync(process.execPath, ["tools/changed.mjs", "gate"], { cwd: ROOT, env: { ...process.env, NEEDS: n }, encoding: "utf8" }).status;
-  assert.equal(run(JSON.stringify(needs("all", "success", "success", "skipped"))), 0);
+  const { light, heavy } = testFiles(), files = ran(light, heavy);
+  assert.equal(run(JSON.stringify(needs("all", "success", "success", "skipped", files))), 0);
+  assert.equal(run(JSON.stringify(needs("all", "success", "success", "skipped", ran(light)))), 1);
   assert.equal(run(JSON.stringify(needs("all", "success", "cancelled", "skipped"))), 1);
   assert.notEqual(run(""), 0);
 });
 
-test("the workflow: the one check always runs and waits for every test job; the twelve old names follow it", () => {
+test("the workflow: the one check always runs and waits for every test job; a lost machine's job is the same job once more", () => {
   const yml = read(".github/workflows/test.yml");
   const job = (name) => yml.split(new RegExp(`^  ${name}:\\n`, "m"))[1].split(/^  [\w-]+:\n/m)[0];
   assert.match(yml, /types: \[opened, synchronize, reopened, ready_for_review\]/);
@@ -130,25 +214,27 @@ test("the workflow: the one check always runs and waits for every test job; the 
   assert.ok(every.includes("if: ${{ always() }}"), "a skipped check would count as passed");
   // A job nobody waits for could fail unseen, so the check needs every other job in the file.
   const jobs = [...yml.split(/^jobs:\n/m)[1].matchAll(/^  ([\w-]+):/gm)].map((m) => m[1]);
-  assert.deepEqual(every.match(/needs: \[(.*)\]/)[1].split(", ").sort(), jobs.filter((j) => j !== "every" && j !== "old-names").sort());
+  assert.deepEqual(every.match(/needs: \[(.*)\]/)[1].split(", ").sort(), jobs.filter((j) => j !== "every").sort());
   assert.match(every, /NEEDS: \$\{\{ toJSON\(needs\) \}\}\n\s+run: node tools\/changed\.mjs gate\n/);
   assert.doesNotMatch(yml, /continue-on-error/, "it would turn a failed job green");
   assert.match(job("quick"), /run: \|\n\s+set -o pipefail\n/, "a failed light test is not lost behind tee");
   assert.ok(job("quick").includes("if grep -E '^﹣' run.log | grep -v 'design agent folder'; then echo \"A skip that is not the design agent folder\"; exit 1; fi\n"), "any other skip is red");
-  assert.match(yml.split(/^jobs:/m)[0], /permissions:\n  contents: read\nconcurrency/, "only the pick job may read other runs");
+  assert.match(yml.split(/^jobs:/m)[0], /permissions:\n  contents: read\nconcurrency/, "only the pick and lost jobs may read runs");
   assert.match(job("pick"), /permissions:\n      contents: read\n      actions: read\n/);
   const shards = JSON.parse(job("test").match(/shard: (\[.*\])/)[1]);
   assert.ok(job("test").includes(`IVALDI_SHARD: \${{ matrix.shard }}/${shards.length}\n`), "the jobs and the number they divide by agree");
-  const old = job("old-names"), [docs, rest] = [...old.matchAll(/'(\[[\d,]+\])'/g)].map((m) => JSON.parse(m[1]));
-  const twelve = Array.from({ length: 12 }, (_, i) => i + 1);
-  assert.deepEqual(docs, twelve);
-  assert.deepEqual([...shards, ...rest], twelve);
-  assert.ok(old.includes("if: ${{ !cancelled() && needs.pick.outputs.run != 'quick' && needs.pick.outputs.run != 'passed' }}"));
-  assert.match(old, /EVERY: \$\{\{ needs\.every\.result \}\}\n\s+run: .*\[ "\$EVERY" = success \]/);
+  for (const [i, n] of shards.entries()) assert.ok(job("test").includes(`      ran${n}: \${{ steps.ran.outputs.ran${i + 1} }}\n`), `job ${n} can say what it ran`);
+  assert.match(job("lost"), /needs: test\n    if: \$\{\{ !cancelled\(\) && needs\.test\.result == 'failure' \}\}\n/);
+  assert.match(job("lost"), /permissions:\n      contents: read\n      actions: read\n      checks: read\n/);
+  // The second try is the same job: same limit, same steps, only for the jobs that were lost.
+  const again = job("again");
+  assert.match(again, /needs: lost\n    if: \$\{\{ !cancelled\(\) && needs\.lost\.result == 'success' \}\}\n/);
+  assert.ok(again.includes("shard: ${{ fromJSON(needs.lost.outputs.shards) }}\n    env: *shard\n    outputs: *ran\n    steps: *test-steps\n"));
+  assert.equal(again.match(/timeout-minutes: \d+/)[0], job("test").match(/timeout-minutes: \d+/)[0]);
 });
 
 test("a test job is green only when its run ended well and at least one test passed", () => {
-  const step = read(".github/workflows/test.yml").split("- name: Test suite\n")[1].split(/^  quick:/m)[0], script = step.split("run: |\n")[1].replace(/^ {10}/gm, "");
+  const step = read(".github/workflows/test.yml").split("- name: Test suite\n")[1].split(/^      - /m)[0], script = step.split("run: |\n")[1].replace(/^ {10}/gm, "");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-step-"));
   try {
     /** The workflow's own script, as GitHub runs it, with an npm that says this and ends so. */
