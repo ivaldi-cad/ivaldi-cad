@@ -6,9 +6,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { caseGoods, toSixteenths, type Design, type Part } from "@gerarden-cad/core";
+import { buildDesign, caseGoods, SCHEMA, toSixteenths, type Design, type Part } from "@gerarden-cad/core";
 import { initKernel, solids } from "@gerarden-cad/brep";
-import { caseFrontSheet, caseShapes, caseSideBackSheet, type Dim, type ViewSheet } from "@gerarden-cad/drawings";
+import { caseFrontSheet, caseShapes, caseSideBackSheet, viewSheets, type Dim, type ViewSheet } from "@gerarden-cad/drawings";
+import { CLIENT_C } from "../../core/test/client-c-bar.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const CLIENT_D = JSON.parse(fs.readFileSync(path.join(ROOT, "fixtures/consoles/console.case.json"), "utf8")).params;
@@ -115,6 +116,52 @@ test("a drawer console: the face width once and each face's height on the right 
   for (const f of ["6 8/16", "9 8/16", "13"]) assert.ok(vs.includes(f), `face ${f}: ${vs.join(", ")}`);
   assert.ok(r.front.dims.some((d) => d.axis === "h" && Math.abs(d.value - 35.5) < 1e-6), "the face width, the opening + 1/2");
   assert.equal(r.side.leaders!.length, 0, "an open back has no backer and no cord hole");
+});
+
+// Step 2.44h: the shop's sheet, its note and the customer's line give one height, also with a part under the floor.
+test("a leg let down under the floor counts in the height on the front and the side, and in the note over them", () => {
+  const plain = { W: 48, D: 20, H: 36, back: "closed", bays: [{ w: 38 }] };
+  for (const [template, params, high, toe] of [["case.console@1", plain, 36, 2], ["case.console@1", { ...plain, hutch: { d: 8, h: 72, shelves: [50] } }, 72, 2], ["case.bar@1", CLIENT_C, 36, 0]] as const) {
+    const heights = (dz: number) => {
+      const b = buildDesign({ schema: SCHEMA, customer: "House", job: "Sizes", item: "Case", version: "v1", qty: 1, template, params, overrides: dz ? [{ part: "frame.leg.FL", move: [0, 0, dz], why: "test" }] : [] } as Design);
+      const built = solids(b.parts), { sheets, notes } = viewSheets(b.design, b.parts, b.notes, built, "Shop drawing sets");
+      for (const s of built) s.shape.delete();
+      return { note: / x ([\d/ -]+) H overall\./.exec(notes[0]![0]!)![1], customer: / x ([\d/-]+)" H\.$/.exec(b.customer!.spec[0]!)![1], sheets: sheets.map((s) => new Set(s.dims.filter((d) => d.axis === "v").map((d) => Math.round(d.value * 1e4) / 1e4))) };
+    };
+    for (const dz of [0, -4]) {
+      const h = heights(dz), all = high - dz, at = `${template} ${high} ${dz}`;
+      assert.deepEqual([h.note, h.customer], [String(all), String(all)], at);
+      const [front, side] = h.sheets as [Set<number>, Set<number>];
+      for (const v of [all, 34.5 - dz]) assert.ok(front.has(v), `${at}: ${v} is not on the front: ${[...front].join(", ")}`);
+      // The side gives its bottom rail's height off the floor, where it stands off it.
+      if (toe - dz) assert.ok(side.has(toe - dz), `${at}: ${toe - dz} is not on the side: ${[...side].join(", ")}`);
+    }
+  }
+});
+
+// The review of step 2.44h: the front measures from the floor to the top of everything and to the top of the legs, and a bed's two
+// boards from the bed's floor, as the shop's note and the customer's line do.
+test("the heights on the front, and on a bed's boards, are the note's and the customer's, whichever part was moved", () => {
+  const inches = (s: string) => { const [, whole, n, d] = /^(\d+)(?:-(\d+)\/(\d+))?$/.exec(s)!; return Number(whole) + (n ? Number(n) / Number(d) : 0); };
+  const plain = { W: 48, D: 20, H: 36, back: "closed", bays: [{ w: 38 }] }, [CASE, BAR, BED] = ["case.console@1", "case.bar@1", "bed.picket@1"];
+  const T: [string, Record<string, unknown>, string, number, number[]][] = [
+    [CASE, plain, "top.slab", -40, [40, 40]], [CASE, plain, "top.slab", 1, [37, 34.5]], [CASE, plain, "face.rail.bottom", 40, [44, 34.5]], [CASE, plain, "frame.leg.BL", 0.5, [36, 35]],
+    [BAR, CLIENT_C, "top.slab", -40, [40, 40]], [BAR, CLIENT_C, "top.slab", 1, [37, 34.5]], [BED, { size: "king", finish: "gold-satin" }, "footboard.post.L", -5, [49, 27]],
+  ];
+  for (const [template, params, part, dz, high] of T) {
+    const at = `${template} ${part} ${dz}`, bed = template === BED;
+    const b = buildDesign({ schema: SCHEMA, customer: "House", job: "Sizes", item: "Piece", version: "v1", qty: 1, template, params, overrides: [{ part, move: [0, 0, dz], why: "test" }] } as Design);
+    const built = solids(b.parts), { sheets } = viewSheets(b.design, b.parts, b.notes, built, "Shop drawing sets");
+    for (const s of built) s.shape.delete();
+    const said = (re: RegExp, l: string) => re.exec(l)!.slice(1).map(inches);
+    assert.deepEqual(bed ? [said(/^\w+: ([\d/-]+) tall/, b.notes[0]!)[0], said(/^\w+: ([\d/-]+) tall/, b.notes[1]!)[0]] : said(/ x ([\d/-]+) H; frame .* x ([\d/-]+); inside/, b.notes[0]!), high, at);
+    assert.deepEqual(said(bed ? /headboard ([\d/-]+)" tall, footboard ([\d/-]+)" tall/ : / x ([\d/-]+)" H\.$/, b.customer!.spec[0]!), bed ? high : high.slice(0, 1), at);
+    for (const sheet of bed ? sheets : sheets.slice(0, 1)) {
+      const up = sheet.dims.filter((d) => d.axis === "v").map((d) => Math.round(d.value * 1e4) / 1e4);
+      for (const v of high) assert.ok(up.includes(v), `${at}: ${v} is not on the sheet: ${up.join(", ")}`);
+      assert.ok(up.every((v) => v > 0), `${at}: a height of nothing: ${up.join(", ")}`);
+    }
+  }
 });
 
 export type { Design, ViewSheet };

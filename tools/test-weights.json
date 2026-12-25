@@ -124,6 +124,7 @@
  "packages/core/test/cutlist.test.ts": 1,
  "packages/core/test/drawn.test.ts": 1,
  "packages/core/test/equal-parts.test.ts": 3,
+ "packages/core/test/moved-away.test.ts": 1,
  "packages/core/test/note-sizes.test.ts": 1,
  "packages/core/test/old-files.test.ts": 1,
  "packages/core/test/outlines-conference.test.ts": 1,

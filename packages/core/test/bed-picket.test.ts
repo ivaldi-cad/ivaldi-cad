@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { buildDesign } from "../src/build.ts";
+import { buildAround, buildDesign } from "../src/build.ts";
 import { Refusal, checkDesign } from "../src/design.ts";
 import { cutList } from "../src/cutlist.ts";
 import { worldBox, type Part } from "../src/part.ts";
@@ -179,8 +179,8 @@ test("every size the customer reads is the finished bed's, also when a part is m
   const none = lines(["footboard.top-rail", [0, -85, 0]]);
   assert.equal(fits(none), `Made for a King 76" x 80" mattress, but the room between the headboard and the footboard is as drawn.`);
   assert.equal(asks(none), `Mattress size (King 76" x 80", but the room between the headboard and the footboard is as drawn).`);
-  // A picket pushed into the post leaves one wide gap beside it; one out of its board leaves no gap to give a number to.
-  assert.match(pickets(lines(["headboard.picket.1", [-5, 0, 0]]))!, /, 3-1\/2" to 8-1\/16" apart\.$/);
+  // A picket pushed into the post or into its neighbour, and one out of its board, leave no gap to give a number to.
+  assert.match(pickets(lines(["headboard.picket.1", [-5, 0, 0]]))!, / on the footboard, as drawn\.$/);
   for (const move of [[0, 30, 0], [0, 0, 40], [-20, 0, 0]] as const) assert.match(pickets(lines(["headboard.picket.3", [...move]]))!, / on the footboard, as drawn\.$/, String(move));
   // Heights are from the floor the bed stands on, also when a post is let down under it, as the drawing beside them has it.
   const down = lines(["headboard.post.L", [0, 0, -5]]);
@@ -192,4 +192,41 @@ test("every size the customer reads is the finished bed's, also when a part is m
   assert.ok(lines().spec.includes("15 pine slats rest inside the side rails, level with the rail tops."));
   assert.ok(lines(["slat.4", [0, 0, 0.5]]).spec.includes("15 pine slats rest inside the side rails."));
   for (const move of [[50, 0, 0], [0, 0, 20], [0, 90, 0]] as const) assert.ok(lines(["slat.4", [...move]]).spec.includes("15 pine slats, as drawn."), String(move));
+});
+
+test("the shop's notes give the finished bed's sizes, also when a part is moved by hand (step 2.44h)", () => {
+  const notes = (...moves: [string, [number, number, number]][]) =>
+    buildDesign(design({ size: "king", finish: "gold-satin" }, { overrides: moves.map(([part, move]) => ({ part, move, why: "test" })) })).notes;
+  const SEE = " As drawn: see the elevations.";
+  const [head, foot, rails, slats] = notes();
+  assert.equal(head, "Headboard: 44 tall, 16 pickets 1x1 x 28, 3-1/2 [3.5294] clear between");
+  assert.equal(notes(["headboard.top-rail", [0, 0, 6]])[0], "Headboard: 50 tall, 16 pickets 1x1 x 28, 3-1/2 [3.5294] clear between");
+  assert.equal(notes(["headboard.top-rail", [0, 0, 6]])[1], foot);
+  assert.equal(notes(["footboard.picket.3", [1, 0, 0]])[1], "Footboard: 22 tall, 16 pickets 1x1 x 6, 2-1/2 [2.5294] to 4-1/2 [4.5294] clear between");
+  assert.equal(notes(["footboard.picket.3", [1, 0, 0]])[0], head);
+  assert.equal(notes(["headboard.picket.3", [0, 30, 0]])[0], `Headboard: 44 tall, 16 pickets 1x1 x 28, spacing as drawn.${SEE}`);
+  // The rails' height, and what is lowest under the bed.
+  assert.match(rails!, / at 12-14" \(12" clear under the bed\)$/);
+  assert.match(notes(["side-rail.L", [0, 0, 2]], ["side-rail.R", [0, 0, 2]])[2]!, / at 14-16" \(12" clear under the bed\)$/);
+  assert.match(notes(["spine", [0, 0, -2]])[2]!, / at 12-14" \(10" clear under the bed\)$/);
+  assert.match(notes(["side-rail.L", [0, 0, 2]])[2]!, / at the heights as drawn \(12" clear under the bed\)\. As drawn: see the elevations\.$/);
+  assert.match(notes(["headboard.bottom-rail", [0, 0, -15]])[2]!, / at 15-17" \(clear height as drawn\)\. As drawn: see the elevations\.$/);
+  // Slats that are not where they were made are not said to be.
+  assert.match(slats!, /, loose on 1x1x1\/8 angle ledgers inside the rails, flush with the rail tops$/);
+  assert.match(notes(["side-rail.L", [0, 0, 0.5]])[3]!, /, loose on 1x1x1\/8 angle ledgers inside the rails$/);
+  assert.match(notes(["slat.4", [0, 0, 0.5]])[3]!, /, placed as drawn\. As drawn: see the elevations\.$/);
+  assert.match(notes(["slat.4", [50, 0, 0]])[3]!, /, placed as drawn\. As drawn: see the elevations\.$/);
+  // A post let down under the floor: every height is off the floor the bed then stands on.
+  const down = notes(["headboard.post.L", [0, 0, -5]]);
+  assert.match(down[0]!, /^Headboard: 49 tall, /);
+  assert.match(down[2]!, / at 17-19" \(17" clear under the bed\)$/);
+});
+
+test("a build writes the shop's notes only for who reads them (step 2.44h)", () => {
+  // A website's answer builds hundreds of beds to find the nearest size that works, and reads no note: measuring them each time made it three times as slow.
+  const d = design({ size: "king", finish: "gold-satin" });
+  for (const b of [buildDesign(d), buildAround(d)]) {
+    assert.equal(typeof Object.getOwnPropertyDescriptor(b, "notes")!.get, "function");
+    assert.match(b.notes[0]!, /^Headboard: \d+ tall/);
+  }
 });
