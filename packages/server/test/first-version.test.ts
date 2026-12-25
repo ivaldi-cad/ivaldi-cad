@@ -96,3 +96,33 @@ test("the versions an item already has: the design list's (a house template's v1
   assert.deepEqual(await has("Nobody", "Nothing", "Coffee table"), []);
   assert.deepEqual(await has("", "", ""), []);
 });
+
+test("E22, E37: the server, command and connector find just this job's versions with only the records on disk", async () => {
+  const { run } = await import("@gerarden-cad/cli");
+  const { callTool } = await import("@gerarden-cad/mcp");
+  const { record: write } = await import("../src/journal.ts");
+  const customer = "Test", item = "Shelf", prefix = "B".repeat(120);
+  for (const [a, b] of [["机", "棚"], [prefix + "1", prefix + "2"], ["Bed 1/2", "Bed 1:2"], ["Room", "room"]] as const) {
+    for (const [job, version] of [[a, "v1"], [b, "v2"]] as const) {
+      write({ kind: "design", job: `${customer} ${job}`, item, version, by: "Test", why: "Check the list", data: {} });
+    }
+    for (const [job, version] of [[a, "v1"], [b, "v2"]] as const) {
+      const full = `${customer} ${job}`;
+      assert.deepEqual(await has(customer, job, item), [version]);
+      const command = await run(["history", full]);
+      assert.deepEqual((command.json.entries as { version: string }[]).map((e) => e.version), [version]);
+      const answer = await callTool("ivaldi_history", { job: full });
+      assert.deepEqual(answer.structuredContent?.entries, command.json.entries);
+    }
+  }
+});
+
+test("E37: two saved jobs that differ in case each list only their own versions", async () => {
+  const folder = path.join(data, "designs", "Test", "Beds");
+  fs.mkdirSync(folder, { recursive: true });
+  for (const [job, version] of [["Beds", "v1"], ["beds", "v2"]]) {
+    fs.writeFileSync(path.join(folder, `${scratch.item} ${version}.json`), JSON.stringify({ ...scratch, customer: "Test", job, version }));
+  }
+  assert.deepEqual(await has("Test", "Beds", scratch.item), ["v1"]);
+  assert.deepEqual(await has("Test", "beds", scratch.item), ["v2"]);
+});

@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { timeline } from "./timeline.ts";
 import { solidsOf } from "./solids.ts";
 import { SCHEMA, checkSketch, type DrawnSketch, bar, bedPlatform, checkKept, consoleCase, Refusal, safeName, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
-import { dataDir, hashOf, history, jobName, journalFile, listenerFolders, readJournal, type Entry, type StorageFolders } from "./journal.ts";
+import { dataDir, hashOf, history, jobName, listenerFolders, readJournal, type Entry, type StorageFolders } from "./journal.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const DIST = path.join(ROOT, "packages/app/dist");
@@ -186,25 +186,32 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 
 /**
  * Every version one customer, job and item already has (QA 12 Dec 2026, BUG-10): in the design list (the house templates
- * and the designs saved in the data folder) and in the job record, case ignored, oldest first. A new design from scratch,
+ * and the designs saved in the data folder) and in the job's own record, oldest first. A new design from scratch,
  * or a house template saved for a customer, starts at v1, so it may not take a customer, job and item that has one.
  */
 export function versionsOf(customer: string, job: string, item: string): string[] {
   if (!customer.trim() || !job.trim() || !item.trim()) return [];
-  const found = new Set<string>();
+  let name = jobName({ customer: customer.trim(), job: job.trim() });
+  const listed = new Map<string, Set<string>>();
   for (const e of designs()) {
     const d = e.design as Partial<Design>;
-    if (same(String(d.customer ?? ""), customer) && same(String(d.job ?? ""), job) && same(String(d.item ?? ""), item) && d.version) found.add(d.version);
+    if (!d.customer || !d.job || !same(d.customer, customer) || !same(d.job, job)) continue;
+    const key = jobName({ customer: d.customer, job: d.job });
+    if (!listed.has(key)) listed.set(key, new Set());
+    if (d.item && same(d.item, item) && d.version) listed.get(key)!.add(d.version);
   }
-  let want = "";
-  try { want = path.basename(journalFile(`${customer.trim()} ${job.trim()}`)).toLowerCase(); } catch { /* no job record can have that name */ }
-  const records = path.join(dataDir(), "journal");
-  if (want && fs.existsSync(records)) {
-    for (const f of fs.readdirSync(records)) {
-      if (f.toLowerCase() !== want) continue;
-      for (const e of history(f.slice(0, -".jsonl".length))) if (e.kind === "design" && same(e.item, item)) found.add(e.version);
+  // The file name need not be the job's name, and an old file may contain more than one job.
+  let entries: Entry[] = [];
+  try {
+    entries = history(name);
+    // Keep the list's case-insensitive search when it names just one job and there is no exact match.
+    if (!entries.length && !listed.has(name) && listed.size === 1) {
+      name = [...listed.keys()][0]!;
+      entries = history(name);
     }
-  }
+  } catch (err) { if (!(err instanceof Refusal)) throw err; } // no job record can have that name
+  const found = listed.get(name) ?? new Set<string>();
+  for (const e of entries) if (e.kind === "design" && same(e.item, item)) found.add(e.version);
   return [...found].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 }
 

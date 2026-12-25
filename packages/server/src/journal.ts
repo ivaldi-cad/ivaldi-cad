@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { buildDesign, checkDesign, checkKept, countSolids, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, solidsNotChecked, solidsWith, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
+import { buildDesign, checkDesign, checkKept, countSolids, FINISH_WORDS, fractionWithDecimal, intentOf, Refusal, safeName, solidsNotChecked, solidsWith, STOCK, type Design, type DrawnStep } from "@gerarden-cad/core";
 import { failed, runChecks } from "@gerarden-cad/geom";
 import { backUpKept, keptIn } from "./kept.ts";
 
@@ -155,12 +155,38 @@ export function backupAll(dir = dataDir(), backup = backupDir(dir)): { copied: n
 /** The job name the journal files a design under: customer and job, as the shop files folder is named. */
 export const jobName = (d: Pick<Design, "customer" | "job">): string => `${d.customer} ${d.job}`;
 
-/** The journal file for a job. The name keeps letters, digits, spaces, dots, dashes and underscores only. */
+/** The same lookup for reads, writes, locks and backups. */
 export function journalFile(job: string, dir = dataDir()): string {
+  return locateJournal(job, dir).file;
+}
+
+/** An old file belongs to every job actually named in it. Keep appending to that one chain, never split or rewrite it. */
+function locateJournal(job: string, dir: string): { file: string; claim?: string } {
+  // Exactly the old spelling, including a dot or space left at the cut.
   let safe = job.replace(/[^A-Za-z0-9 ._-]+/g, "_").replace(/^[ .]+|[ .]+$/g, "").slice(0, 120);
   if (!safe) throw new Refusal(`"${job}" cannot be used as a job name: give it some letters or numbers.`);
   if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(safe)) safe = "_" + safe;
-  return path.join(dir, "journal", `${safe}.jsonl`);
+  const folder = path.join(dir, "journal"), old = `${safe}.jsonl`;
+  const folded = old.toLowerCase();
+  let taken = false;
+  for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : []) {
+    if (name.toLowerCase() !== folded) continue;
+    if (name !== old) taken = true;
+    const file = path.join(folder, name);
+    for (const { l } of linesOf(fs.readFileSync(file, "utf8"))) {
+      let owner: unknown;
+      try { owner = JSON.parse(l)?.job; } catch { continue; } // readJournal reports broken lines, even a cut first line
+      if (owner === job) return { file };
+      if (typeof owner === "string") taken = true;
+    }
+  }
+  // storedName can give two marks the same spelling. A full SHA-512 in hex is longer than any old stem
+  // (even one with a device prefix), with room for the lock and backup suffixes on every disk.
+  const unique = path.join(folder, `${crypto.hash("sha512", JSON.stringify(job))}.jsonl`);
+  if (!taken && safe === job && safeName(job, ".jsonl") === old && !fs.existsSync(unique)) {
+    return { file: path.join(folder, old), claim: path.join(folder, folded + ".new") };
+  }
+  return { file: unique };
 }
 
 /** JSON with every object's keys sorted, so the same design always reads the same. */
@@ -343,20 +369,27 @@ function recordLine(e: Omit<Entry, "at" | "prev">, at: string, prev: string) {
  */
 export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: string | false | undefined = backupDir(dir)): Entry {
   validateRecord(e);
-  const file = journalFile(e.job, dir);
+  const { file, claim } = locateJournal(e.job, dir);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const under = inside?.file === file ? inside : undefined;
   if (under && !under.mine()) throw new Error(`Another save for "${e.job}" took over the job record while this one was stopped.`);
   const unlock = under ? () => {} : lockJournal(file, e.job).unlock;
+  let release: (() => void) | undefined;
   let entry: Entry;
   try {
+    // Two first writes differing only in case can take separate locks here, then meet on a Windows backup.
+    // Claim that spelling once, and check again in case the other writer got there while we waited.
+    if (claim) {
+      release = lockJournal(claim, e.job).unlock;
+      if (journalFile(e.job, dir) !== file) return record(e, dir, backup);
+    }
     const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
     const prepared = recordLine(e, new Date().toISOString(), sha256(linesOf(before).at(-1)?.l ?? ""));
     entry = prepared.entry;
     // A last line cut short (the power went mid-write) is closed first, so the new entry is a line of its own (M2).
     const guard = before && !before.endsWith("\n") ? "\n" : "";
     fs.appendFileSync(file, guard + prepared.line + "\n", { encoding: "utf8", flag: "a" });
-  } finally { unlock(); }
+  } finally { release?.(); unlock(); }
   if (held) {
     if (!held.has(file) || backup) held.set(file, backup || false);
   } else if (backup) {
