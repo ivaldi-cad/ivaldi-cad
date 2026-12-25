@@ -60,7 +60,7 @@ test("E47: the installed program draws with the Edge Windows has, a checkout doe
   fs.mkdirSync(src, { recursive: true });
   fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(root, "node_modules"), "junction");
   for (const f of ["render.ts", "cover-scene.ts"]) fs.copyFileSync(path.join(import.meta.dirname, "../src", f), path.join(src, f));
-  fs.writeFileSync(ask, `import fs from "node:fs"; import { renderCover } from "./packages/drawings/src/render.ts";
+  fs.writeFileSync(ask, `import fs from "node:fs"; import { renderCover } from ${JSON.stringify("./packages/drawings/src/render.ts")};
 await renderCover(JSON.parse(fs.readFileSync(process.argv[2], "utf8"))).catch((e) => console.log(e.name + ": " + e.message));`);
   const lines = async (error: string) => {
     fs.writeFileSync(first, instead(`{ console.log(JSON.stringify(o)); return Promise.reject(new Error(${JSON.stringify(error)})); }`));
