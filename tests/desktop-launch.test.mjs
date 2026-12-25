@@ -1,9 +1,10 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import cp, { execFile, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -36,17 +37,15 @@ if (process.platform === "win32") {
     import cp from "node:child_process";
     import { syncBuiltinESMExports } from "node:module";
     ${testProfile}
-    for (const method of ["spawn", "execFileSync"]) {
-      const original = cp[method];
-      cp[method] = (file, args, ...rest) => {
-        const i = Array.isArray(args) ? args.indexOf("-EncodedCommand") : -1;
-        if (i >= 0) {
-          const script = testProfile(Buffer.from(args[i + 1], "base64").toString("utf16le"));
-          args = args.with(i + 1, Buffer.from(script, "utf16le").toString("base64"));
-        }
-        return original(file, args, ...rest);
-      };
-    }
+    const original = cp.spawn;
+    cp.spawn = (file, args, ...rest) => {
+      const i = Array.isArray(args) ? args.indexOf("-EncodedCommand") : -1;
+      if (i >= 0) {
+        const script = testProfile(Buffer.from(args[i + 1], "base64").toString("utf16le"));
+        args = args.with(i + 1, Buffer.from(script, "utf16le").toString("base64"));
+      }
+      return original(file, args, ...rest);
+    };
     syncBuiltinESMExports();`)}`;
   process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --import=${preload}`.trim();
   await import(preload);
@@ -193,38 +192,31 @@ test("a second double-click while the first is still starting waits for it and s
   const reservation = await open(), port = portOf(reservation);
   await close(reservation.server);
   // The first copy's start is held up for longer than one check of a running copy may take (5 s).
-  const first = spawn(...elsewhere(port, data, "off", `
-    import cp from "node:child_process";
-    import { syncBuiltinESMExports } from "node:module";
-    const original = cp.spawn;
-    let held = false;
-    cp.spawn = (...args) => {
-      const child = original(...args), once = child.once.bind(child);
-      child.once = (event, done) => once(event, (...x) => { if (event === "close" && !held) { held = true; setTimeout(done, 7000, ...x); } else done(...x); });
-      return child;
-    };
-    syncBuiltinESMExports();`));
+  const first = spawn(...elsewhere(port, data, "off", slowCheck(1)));
   t.after(async () => { if (first.exitCode === null) { first.kill(); await once(first, "exit"); } });
   let said = "";
   first.stdout.on("data", chunk => { said += chunk; });
   while (!await fetch(`http://127.0.0.1:${port}`).then(r => r.status === 503, () => false)) await new Promise(r => setTimeout(r, 50));
   assert.equal(said, "", "the first copy is still starting");
+  const early = await fetch(`http://127.0.0.1:${port}`);
+  assert.equal(await early.text(), "Ivaldi CAD is still starting. It is waiting for Windows to say that nobody else can open its folder.");
+  assert.equal(early.headers.get("refresh"), "2", "the page looks again by itself");
   const { stdout } = await promisify(execFile)(...elsewhere(port, data, "off"));
   assert.equal(stdout, `Ivaldi CAD is still starting in another window. Waiting for it...\nreopened http://127.0.0.1:${port}\n`);
   assert.equal(said.trim(), `started http://127.0.0.1:${port}`);
 });
 
-/** Makes the launcher's Windows permission checks numbered `nths`, started with `method`, take 7 s: longer than its first limit. */
-const slowCheck = (method, ...nths) => `
+/** Makes the launcher's questions to Windows numbered `nths` take 7 s each: longer than a running copy gets to answer the first time. */
+const slowCheck = (...nths) => `
   import cp from "node:child_process";
   import { syncBuiltinESMExports } from "node:module";
-  const original = cp.${method};
-  let seen = 0;
-  cp.${method} = (file, args, options) => {
+  const original = cp.spawn;
+  cp.spawn = (file, args, options) => {
     const i = Array.isArray(args) ? args.indexOf("-EncodedCommand") : -1;
-    if (i >= 0 && [${nths}].includes(++seen)) {
-      const script = "Start-Sleep -Seconds 7\\n" + Buffer.from(args[i + 1], "base64").toString("utf16le");
-      args = args.with(i + 1, Buffer.from(script, "utf16le").toString("base64"));
+    if (i >= 0) {
+      const script = Buffer.from(args[i + 1], "base64").toString("utf16le"), loop = "[Console]::In.ReadLine())) {";
+      if (!script.includes(loop)) throw new Error("Windows permission check changed: the test could not find where it is asked");
+      args = args.with(i + 1, Buffer.from(script.replace(loop, loop + "\\nif (@(${nths}) -contains ++$asks) { Start-Sleep -Seconds 7 }"), "utf16le").toString("base64"));
     }
     return original(file, args, options);
   };
@@ -238,25 +230,25 @@ test("a slow check or a busy running copy does not stop a second double-click", 
   const owner = await open(), port = portOf(owner);
   const second = async before => (await promisify(execFile)(...elsewhere(port, data, "off", before))).stdout.trim();
   // The permission check before the running copy is asked to prove itself, then the one after.
-  assert.equal(await second(slowCheck("spawn", 1)), `reopened ${owner.url}`);
-  assert.equal(await second(slowCheck("spawn", 2)), `reopened ${owner.url}`);
-  // Both slow in one double-click: the check before the proof, and (the third started, after its retry) the one after.
-  assert.equal(await second(slowCheck("spawn", 1, 3)), `reopened ${owner.url}`);
+  assert.equal(await second(slowCheck(1)), `reopened ${owner.url}`);
+  assert.equal(await second(slowCheck(2)), `reopened ${owner.url}`);
+  // Both slow in one double-click: the check before the proof, and the one after.
+  assert.equal(await second(slowCheck(1, 2)), `reopened ${owner.url}`);
   // The running copy is too busy to answer for 6 s the first time it is asked.
   owner.server.prependOnceListener("request", () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000));
   assert.equal(await second(), `reopened ${owner.url}`);
   // A slow check, then a busy running copy.
   owner.server.prependOnceListener("request", () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000));
-  assert.equal(await second(slowCheck("spawn", 1)), `reopened ${owner.url}`);
+  assert.equal(await second(slowCheck(1)), `reopened ${owner.url}`);
 });
 
 test("a slow permission check does not stop Ivaldi CAD starting", async t => {
   if (process.platform !== "win32") return;
   const { folder } = fixture(t);
   const data = folder("Data");
-  // The first check before the record is written, then the one after it (the one that holds the server).
-  for (const method of ["spawn", "execFileSync"]) {
-    const child = spawn(...elsewhere(0, data, "off", slowCheck(method, 1)));
+  // The first question, and the last one, after the record is written.
+  for (const nth of [1, 4]) {
+    const child = spawn(...elsewhere(0, data, "off", slowCheck(nth)));
     let said = "", failed = "";
     const ready = new Promise(resolve => child.stdout.on("data", chunk => { said += chunk; if (/^started .*\n/m.test(said)) resolve(); }));
     child.stderr.on("data", chunk => { failed += chunk; });
@@ -389,18 +381,17 @@ test("Windows owner checks refuse silently and live junctions must still match",
           openers++;
           return { on() { return this; }, unref() {} };
         }
-        if (options?.env?.IVALDI_DESKTOP_ACL_LEAF !== undefined) {
-          probes++;
-          const fail = phase === "initial" && probes === 1 || phase === "final" && probes === 2 ||
-            phase === "publish" && method.endsWith("Sync");
-          if (fail) {
+        const child = original(file, args, options, ...rest);
+        if (args.includes("-EncodedCommand")) {
+          const ask = child.stdin.write.bind(child.stdin);
+          child.stdin.write = (line) => {
+            if (++probes !== Number(phase)) return ask(line);
             failures++;
             // Run the actual Get-Item against a nonexistent leaf in the verified directory.
-            const leaf = options.env.IVALDI_DESKTOP_ACL_LEAF + ".stage-" + "f".repeat(64);
-            options = { ...options, env: { ...options.env, IVALDI_DESKTOP_ACL_LEAF: leaf } };
-          }
+            return ask(line.split(" ")[0] + " 1.stage-" + "f".repeat(64) + "\\n");
+          };
         }
-        return original(file, args, options, ...rest);
+        return child;
       };
     }
     cp.execFile[promisify.custom] = (...args) => new Promise((resolve, reject) => {
@@ -416,7 +407,7 @@ test("Windows owner checks refuse silently and live junctions must still match",
     } catch (error) {
       assert.equal(openers, 0);
       assert.equal(failures, Number(!!phase));
-      if (phase === "final") assert.equal(probes, 2);
+      if (phase) assert.equal(probes, Number(phase));
       console.error(error.message);
       process.exitCode = 1;
     }`;
@@ -444,10 +435,63 @@ test("Windows owner checks refuse silently and live junctions must still match",
     fs.symlinkSync(original, alias, "junction");
     assert.equal((await run("")).stdout.trim(), owner.url);
   }
-  await deny("initial");
-  await deny("final");
+  // A copy that is reopened: the question before it proves itself, and the one after.
+  for (const nth of ["1", "2"]) await deny(nth);
   await close(owner.server);
-  await deny("publish", SAID_NO, `The private Ivaldi CAD launcher record could not be verified. Check that did not pass: ${SAID_NO}.`);
+  // A start where the last one left a record: the way to the folder, the folder, the old record, the new one empty, and the new one in place.
+  for (const nth of ["1", "2", "3", "4", "5"]) await deny(nth, SAID_NO, NOT_VERIFIED);
+});
+
+const NOT_VERIFIED = `The private Ivaldi CAD launcher record could not be verified. Check that did not pass: ${SAID_NO}.`;
+
+test("a start asks Windows with one PowerShell, and a folder others can open is refused, also when that changed since the last start or halfway this one", async t => {
+  if (process.platform !== "win32") return;
+  const { folder, open, use } = fixture(t);
+  const data = folder("Data");
+  use(data);
+  let started = 0;
+  const original = cp.spawn;
+  cp.spawn = (file, args, ...rest) => { if (args.includes("-EncodedCommand")) started++; return original(file, args, ...rest); };
+  syncBuiltinESMExports();
+  t.after(() => { cp.spawn = original; syncBuiltinESMExports(); });
+  const cost = async work => { started = 0; const result = await work(); assert.equal(started, 1, "PowerShell was started once"); return result; };
+
+  const first = await cost(() => open()), port = portOf(first);
+  // Reopened, by a second double-click: another process, which says each PowerShell it starts.
+  const second = async () => (await promisify(execFile)(...elsewhere(port, data, "off", `
+    import cp from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    const original = cp.spawn;
+    cp.spawn = (file, args, ...rest) => { if (args.includes("-EncodedCommand")) console.log("PowerShell"); return original(file, args, ...rest); };
+    syncBuiltinESMExports();`))).stdout;
+  assert.equal(await second(), `PowerShell\nreopened ${first.url}\n`);
+  await close(first.server);
+  await close((await cost(() => open(port))).server); // with the record of the last start there
+
+  const own = path.join(process.env.LOCALAPPDATA, "IvaldiCAD-Desktop"), record = path.join(own, String(port));
+  const icacls = (...args) => execFileSync(path.join(process.env.SystemRoot, "System32", "icacls.exe"), args, { windowsHide: true, stdio: "ignore" });
+  const everyone = "*S-1-1-0", share = place => icacls(place, "/grant", `${everyone}:R`), unshare = place => icacls(place, "/remove:g", everyone);
+  t.after(() => { for (const place of [own, record]) if (fs.existsSync(place)) unshare(place); });
+  for (const place of [process.env.LOCALAPPDATA, own, record]) {
+    share(place);
+    await cost(() => assert.rejects(open(port), { message: NOT_VERIFIED }));
+    unshare(place);
+    await close((await open(port)).server);
+  }
+  // Halfway: Windows has said yes to the folder and to the new record, and then the record is opened to everyone.
+  const rename = fs.renameSync;
+  t.after(() => { fs.renameSync = rename; });
+  fs.renameSync = (from, to) => { rename(from, to); if (to === record) share(record); };
+  await cost(() => assert.rejects(open(port), { message: NOT_VERIFIED }));
+  fs.renameSync = rename;
+  unshare(record);
+  await close((await open(port)).server);
+  // The same for a copy that runs, which is not reopened by a record others can read.
+  const running = await open(port);
+  share(record);
+  await assert.rejects(second(), { stderr: refusal(port, SAID_NO) + "\n" });
+  unshare(record);
+  assert.equal(await second(), `PowerShell\nreopened ${running.url}\n`);
 });
 
 function seed(root, job, L) {
@@ -614,9 +658,9 @@ test("the Windows CMD (the ZIP's own when IVALDI_WINDOWS_PACKAGE is set) serves 
   const packaged = process.env.IVALDI_WINDOWS_PACKAGE;
   const cmd = path.join(packaged ?? checkout, "packages", "desktop", "Ivaldi CAD.cmd");
   const env = { ...process.env, IVALDI_BACKUP: "off", IVALDI_DATA: folder("Data") };
-  const doubleClick = port => {
+  const doubleClick = (port, before = "") => {
     const child = spawn(process.env.ComSpec, ["/d", "/s", "/c", `""${cmd}" --no-browser <nul"`], {
-      cwd: os.tmpdir(), env: { ...env, PORT: String(port) }, windowsVerbatimArguments: true, windowsHide: true,
+      cwd: os.tmpdir(), env: { ...env, PORT: String(port), NODE_OPTIONS: `${env.NODE_OPTIONS} --import=data:text/javascript,${encodeURIComponent(before)}` }, windowsVerbatimArguments: true, windowsHide: true,
     });
     const run = { child, output: "", closed: once(child, "close") };
     for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => { run.output += chunk; });
@@ -642,10 +686,23 @@ test("the Windows CMD (the ZIP's own when IVALDI_WINDOWS_PACKAGE is set) serves 
     if (first.child.exitCode === null) await promisify(execFile)("taskkill.exe", ["/pid", String(first.child.pid), "/t", "/f"]);
     await first.closed;
   }
+  // A start that Windows holds up for 7 s: the window is never blank, and says what it waits for until the app is there.
+  const slow = doubleClick(0, slowCheck(1));
+  try {
+    while (!/ is running at /.test(slow.output)) {
+      assert.equal(slow.child.exitCode, null, slow.output);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.match(slow.output, /^Ivaldi CAD is starting\.\.\.\r\n[^]*Ivaldi CAD is still starting\. It is waiting for Windows to say that nobody else can open its folder\. \d+ seconds so far\.\n[^]*Ivaldi CAD is running at /);
+  } finally {
+    if (slow.child.exitCode === null) await promisify(execFile)("taskkill.exe", ["/pid", String(slow.child.pid), "/t", "/f"]);
+    await slow.closed;
+  }
   const other = http.createServer((_req, res) => res.end("Different program")).listen(0, "127.0.0.1");
   servers.add(other);
   await once(other, "listening");
   const busy = doubleClick(other.address().port);
   assert.equal((await busy.closed)[0], 1, busy.output);
   assert.ok(busy.output.includes(refusal(other.address().port)), busy.output);
+  assert.match(busy.output, /could not start: /);
 });

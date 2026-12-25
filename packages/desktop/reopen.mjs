@@ -2,9 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
 import net from "node:net";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { waitsFor } from "./still-starting.mjs";
 
 const route = "/.ivaldi-desktop-reopen-v1";
 const hex = /^[a-f0-9]{64}$/;
@@ -12,8 +13,10 @@ const recordPattern = /^1 ([a-f0-9]{64}) ([a-f0-9]{64})\n$/;
 const recordSize = 132;
 const loopback = "127.0.0.1";
 const budget = 5000;
-// A check that gives no answer in time is a busy PC, not a no: it is asked again, with longer. An answer is never asked twice.
+// A running copy that gives no answer in time is on a busy PC, not a no: it is asked again, with longer. An answer is never asked twice.
 const tries = [budget, 10000, 20000];
+// The same patience in one go for Windows (askingWindows): a slow PowerShell is waited for, not started over.
+const patience = 35000;
 const PERMISSION = "the Windows permission check did not pass";
 const PERMISSION_SLOW = "the Windows permission check gave no answer in time";
 const PROOF = "the program on that port did not prove it is this Ivaldi CAD";
@@ -23,18 +26,20 @@ const notPassed = check => Object.assign(new Error(check), { check });
 async function patiently(ask) {
   for (let i = 0; ; i++) {
     try { return await ask(tries[i]); }
-    catch (e) { if ((e.check !== PERMISSION_SLOW && e.check !== PROOF_SLOW) || i === tries.length - 1) throw e; }
+    catch (e) { if (e.check !== PROOF_SLOW || i === tries.length - 1) throw e; }
   }
 }
 const startLimit = 120000; // a first start builds the app, up to a minute, longer on a slow PC
 /** What a copy answers to everything until it is ready. It proves nothing: it only says that waiting is worth it. */
 export const STARTING = { "Ivaldi-Desktop": "starting" };
 const starting = headers => headers["ivaldi-desktop"] === STARTING["Ivaldi-Desktop"];
-const aclOutputLimit = 2048;
+const yes = "ok\n";
 
 // Paths supplied to this fixed script are checked against the OS-known profile.
 // Inherit existing security and inspect it before putting any key bytes on disk.
+// It answers "ok" to each line it is asked, and every time it looks at everything again. The first "no" ends it.
 const checkAcl = Buffer.from(String.raw`
+while ($null -ne ($asked = [Console]::In.ReadLine())) {
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $local = [Environment]::GetFolderPath('LocalApplicationData')
@@ -44,7 +49,7 @@ if (!$local -or !$profile -or $local -cne $env:LOCALAPPDATA -or
     $local -notmatch '^[A-Za-z]:\\') { exit 1 }
 if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($local)).DriveType -ne 'Fixed') { exit 1 }
 $directory = Join-Path $local 'IvaldiCAD-Desktop'
-$leaf = $env:IVALDI_DESKTOP_ACL_LEAF
+$mode, $leaf = $asked.Split(' ')
 if ($leaf -and $leaf -cnotmatch '^\d{1,5}(\.stage-[a-f0-9]{64})?$') { exit 1 }
 $self = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $trusted = @($self, 'S-1-5-18', 'S-1-5-32-544')
@@ -73,11 +78,12 @@ function Check([string]$p, [bool]$private, [bool]$file) {
 for ($p = $local; $p; $p = [IO.Path]::GetDirectoryName($p)) {
   Check $p ($p -eq $local) $false
 }
-if ($env:IVALDI_DESKTOP_ACL_MODE -ne 'parent') {
+if ($mode -ne 'parent') {
   Check $directory $true $false
 }
 if ($leaf) { Check (Join-Path $directory $leaf) $true $true }
-[Console]::Write('ok')
+[Console]::Write('ok' + [char]10)
+}
 `, "utf16le").toString("base64");
 
 function directory() {
@@ -91,51 +97,42 @@ function contains(parent, child) {
   return !relative || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep));
 }
 
-function aclCommand(leaf, mode, timeout) {
-  const system = process.env.SystemRoot;
-  if (!system || !/^[a-z]:\\/i.test(system)) throw new Error("Invalid Windows system root");
-  const executable = path.join(system, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  return [executable, ["-NoProfile", "-NonInteractive", "-EncodedCommand", checkAcl], {
-    env: { ...process.env, IVALDI_DESKTOP_ACL_LEAF: leaf, IVALDI_DESKTOP_ACL_MODE: mode },
+/**
+ * Asks Windows whether the folder and the record in it are private. Starting PowerShell is the slow part, half a second
+ * and more on a busy PC, so one start of Ivaldi CAD starts it once and asks it everything. No answer is ever used again:
+ * each question is looked up afresh, at the moment it matters. `work` gets the question to ask.
+ */
+async function askingWindows(work) {
+  let running;
+  const begin = () => {
+    const system = process.env.SystemRoot;
+    if (!system || !/^[a-z]:\\/i.test(system)) throw new Error("Invalid Windows system root");
     // PowerShell diagnostics can contain private paths. Capture only its verdict.
-    windowsHide: true, timeout, stdio: ["ignore", "pipe", "ignore"],
-  }];
-}
-
-function verifyAcl(leaf = "", mode = "") {
-  return patiently(async timeout => {
-    const child = spawn(...aclCommand(leaf, mode, timeout));
-    const chunks = [];
-    let bytes = 0;
-    const failed = await new Promise(resolve => {
-      child.stdout.on("data", chunk => {
-        bytes += chunk.length;
-        if (bytes > aclOutputLimit) child.kill();
-        else chunks.push(chunk);
-      });
-      child.once("error", () => resolve(PERMISSION));
-      // Ended by a signal with its output in bounds: the time limit ended it before it answered.
-      child.once("close", (code, signal) => resolve(signal && bytes <= aclOutputLimit ? PERMISSION_SLOW :
-        code === 0 && bytes <= aclOutputLimit && Buffer.concat(chunks, bytes).toString("utf8") === "ok" ? "" : PERMISSION));
+    const child = spawn(path.join(system, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+      ["-NoProfile", "-NonInteractive", "-EncodedCommand", checkAcl], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+    const it = { child, said: "", ended: false, heard: () => {} };
+    const ended = () => { it.ended = true; it.heard(); };
+    child.stdout.setEncoding("latin1").on("data", text => { it.said += text; it.heard(); });
+    child.stdin.on("error", () => { /* It has ended, which "close" says too. */ });
+    child.once("error", ended).once("close", ended);
+    return it;
+  };
+  const verify = async (leaf = "", mode = "") => {
+    waitsFor("Windows to say that nobody else can open its folder");
+    const it = running ??= begin();
+    it.said = "";
+    it.child.stdin.write(`${mode} ${leaf}\n`);
+    const slow = await new Promise(resolve => {
+      const timer = setTimeout(resolve, patience, true);
+      it.heard = () => { if (it.ended || it.said.length >= yes.length) { clearTimeout(timer); resolve(false); } };
+      it.heard();
     });
-    if (failed) throw notPassed(failed);
-  });
-}
-
-/** The same check with nothing else running meanwhile. */
-function verifyAclNow(leaf) {
-  for (let i = 0; ; i++) {
-    const [executable, args, options] = aclCommand(leaf, "", tries[i]);
-    let said;
-    try { said = execFileSync(executable, args, { ...options, maxBuffer: aclOutputLimit, encoding: "utf8" }); }
-    catch (e) {
-      if (e.code !== "ETIMEDOUT") throw notPassed(PERMISSION);
-      if (i === tries.length - 1) throw notPassed(PERMISSION_SLOW);
-      continue;
-    }
-    if (said !== "ok") throw notPassed(PERMISSION);
-    return;
-  }
+    if (it.said === yes) return;
+    running = undefined;
+    it.child.kill();
+    throw notPassed(slow ? PERMISSION_SLOW : PERMISSION);
+  };
+  try { return await work(verify); } finally { running?.child.stdin.end(); }
 }
 
 function readRecord(file) {
@@ -158,7 +155,9 @@ function sameRecord(a, b) {
   return a.generation === b.generation && a.key === b.key;
 }
 
-export async function publish(port, roots, verifyBound) {
+export const publish = (port, roots, verifyBound) => askingWindows(verifyAcl => publishWith(verifyAcl, port, roots, verifyBound));
+
+async function publishWith(verifyAcl, port, roots, verifyBound) {
   const dir = directory();
   for (const root of roots) {
     if (root && (contains(root, dir) || contains(dir, root))) throw new Error("Launcher record overlaps storage");
@@ -190,8 +189,8 @@ export async function publish(port, roots, verifyBound) {
     } finally { fs.closeSync(fd); }
     verifyBound();
     fs.renameSync(stagingFile, file);
-    // Keep dispatch paused between publication and verification of the final leaf.
-    verifyAclNow(leaf);
+    // Until this is answered the caller says "starting" to everything, so nothing is proven with this record yet.
+    await verifyAcl(leaf);
     if (!sameRecord({ generation, key }, readRecord(file))) throw new Error("Launcher record changed");
   } finally {
     try { fs.unlinkSync(stagingFile); } catch (e) { if (e.code !== "ENOENT") throw e; }
@@ -226,6 +225,7 @@ export function handleProof(req, res, record, port, liveRoots) {
 }
 
 function challenge(port, record, roots) {
+  waitsFor("the Ivaldi CAD that is already open to answer");
   return patiently(timeout => new Promise((resolve, reject) => {
     const nonce = randomBytes(32).toString("hex");
     const signal = AbortSignal.timeout(timeout);
@@ -276,23 +276,26 @@ function stillStarting(port) {
 }
 
 /** True when the program on this port proves it is Ivaldi CAD on these folders; "starting" when it never got ready. */
-export async function verifyListener(port, liveRoots) {
+export const verifyListener = (port, liveRoots) => askingWindows(verifyAcl => waitForListener(verifyAcl, port, liveRoots));
+
+async function waitForListener(verifyAcl, port, liveRoots) {
   const deadline = performance.now() + startLimit;
   let told = false;
   while (performance.now() < deadline) {
     let result;
-    try { result = await verifyOnce(port, liveRoots); }
+    try { result = await verifyOnce(verifyAcl, port, liveRoots); }
     // A wrong proof is an answer: the program is not asked anything more.
     catch (e) { if (e.check === PROOF || !await stillStarting(port)) throw e; result = "starting"; }
     if (result !== "starting") return result;
     if (!told) console.log("Ivaldi CAD is still starting in another window. Waiting for it...");
     told = true;
+    waitsFor("the Ivaldi CAD that is starting in another window");
     while (performance.now() < deadline && await stillStarting(port)) await delay(250);
   }
   return "starting";
 }
 
-async function verifyOnce(port, liveRoots) {
+async function verifyOnce(verifyAcl, port, liveRoots) {
   const leaf = String(port);
   const file = path.join(directory(), leaf);
   // The record is written before a copy is ready, so with none here a copy that is not starting is not one to reopen.

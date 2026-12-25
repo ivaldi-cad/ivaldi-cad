@@ -28,7 +28,7 @@ function install(home, copy, id = "11111111") {
   put(path.join(root, "package-lock.json"), '{"packages":{}}');
   put(path.join(root, ".ivaldi-offline"), "");
   put(path.join(root, ".ivaldi-installed"), marker(copy));
-  for (const file of ["start.mjs", "edge.mjs", "copies.mjs"]) put(path.join(root, "packages/desktop", file), fs.readFileSync(path.join(desktop, file)));
+  for (const file of ["start.mjs", "edge.mjs", "copies.mjs", "still-starting.mjs"]) put(path.join(root, "packages/desktop", file), fs.readFileSync(path.join(desktop, file)));
   put(path.join(root, "packages/desktop/launch.mjs"), `export async function main() {
     const { IVALDI_DATA: data, IVALDI_BACKUP: backup, PORT: port, NODE_OPTIONS: options } = process.env;
     console.log(JSON.stringify({ data, backup, port, options, cwd: process.cwd() }));
