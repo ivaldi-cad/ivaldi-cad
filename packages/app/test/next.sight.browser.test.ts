@@ -104,6 +104,24 @@ test("by the keys the faces are the ones that can be seen, lit as far as the sli
   assert.ok(x > 1.03 && x <= 1.06, `the hole stands at ${await p.locator(".rule [data-step]").last().innerText()}`);
 });
 
+test("turning the view does not work the faces out again; what the view shows does", { timeout: 120_000 }, async (t) => {
+  const p = await start(t);
+  await openFile(p, "Turned", [...at("Block", 0)]); await ready(p, 2);
+  await slice(p, "X", "1");
+  await p.locator(".view canvas").focus(); await p.keyboard.press("h"); await frames(p); await frames(p);
+  const worked = async () => Number(await p.locator(".view").getAttribute("data-faces")), drawn = () => p.locator(".nx .face .lit").evaluateAll((all) => all.map((e) => e.getAttribute("d")).join());
+  const was = await worked(), looked = await drawn(), mid = await middle(p);
+  assert.ok(was > 0, "they were worked out"); assert.equal(await p.locator(".nx .face").count(), 5, "less the side that is cut away");
+  await p.mouse.move(mid.x + 200, mid.y + 100); await p.mouse.down({ button: "middle" });
+  for (let i = 1; i <= 10; i++) { await p.mouse.move(mid.x + 200 - 6 * i, mid.y + 100 - 2 * i); await frames(p); }
+  await p.mouse.up({ button: "middle" }); await frames(p);
+  assert.notEqual(await drawn(), looked, "the view turned and they went along");
+  assert.equal(await worked(), was, "not once more in ten moves");
+  await p.locator(".nx .views").getByRole("button", { name: "Whole view" }).click();
+  await p.waitForFunction(() => document.querySelectorAll(".nx .face").length === 6);
+  assert.ok(await worked() > was, "all six again without the slice");
+});
+
 test("Bought shows the bought part alone and Modelled leaves it out, in the tree, the tool and the menu, on both screens", { timeout: 120_000 }, async (t) => {
   await initKernel();
   const bytes = await stepBytes([{ shape: shape(0, 0, 0, 3, 3, 3) }]); keep(bytes, "step");
