@@ -14,7 +14,7 @@ import { checkDesign, SCHEMA, type Design } from "@gerarden-cad/core/design";
 import { canMove } from "@gerarden-cad/core/steps";
 import type { NamedSize } from "@gerarden-cad/core/sizes";
 import { isFromSketch, sketchesOf, type DrawnFlange, type DrawnStep, type PlateFromSketch } from "@gerarden-cad/core/drawn";
-import { activeBought, activeSolids, checkMaterials, materialOf, solidPart, solidsWeight, withMaterial, type SolidPart } from "@gerarden-cad/core/solids";
+import { activeBought, activeSolids, checkMaterials, materialOf, solidId, solidPart, solidsWeight, withMaterial, type SolidPart } from "@gerarden-cad/core/solids";
 import { isBoxStep, isModelled, isReplayStep, useSolids, type ReplayStep } from "./solids/solids.tsx";
 import { checkDrawn, drawnParts, rectFrame, type Drawn, type DrawnMember, type DrawnPlate, platesOf, type RectFrame } from "@gerarden-cad/core/drawn";
 import { fraction } from "@gerarden-cad/core/units";
@@ -33,7 +33,7 @@ import { Keys } from "./panels/chrome.tsx";
 import { Checks, Cut, onCutList } from "./panels/lists.tsx";
 import { NOT_APART } from "./panels/tools.tsx";
 import type { Plan } from "./explode.ts";
-import { store } from "./store.ts";
+import { NOT_KEPT, onNotKept, store } from "./store.ts";
 import { RETRY_WARNING, sameTarget, saveTarget, submitSave, type UnconfirmedSave } from "./save.ts";
 
 /** saved: the design's place in the data folder, for one the app or ivaldi saved. */
@@ -47,14 +47,16 @@ export const rightOf = (list: readonly Drawn[]): number =>
 export const FILL_IN = "Fill in ";
 /** Said when the server gives no answer, or not one the app can read (QA review R8: no code words). */
 const NO_ANSWER = "The app could not get an answer from its server. Try again.";
-/**
- * The ids of the drawn parts of one build as the ids of the same parts, by name, in the next (null: gone); the template's
- * parts keep their ids (QA review R4).
- */
-function follow(from: Model, to: Model): (id: string) => string | null {
-  const drawnOf = (m: Model) => m.parts.filter((p) => p.role.startsWith("drawn."));
-  const name = new Map(drawnOf(from).map((p) => [p.id, p.where])), id = new Map(drawnOf(to).map((p) => [p.where, p.id]));
-  return (x) => (name.has(x) ? id.get(name.get(x)!) ?? null : x);
+/** What each part of a build is, by its id. An id is only a place in the list, which another part can have in the next build. */
+type Who = Map<string, string>;
+/** A template's part is its role; a drawn part and a solid are the step that makes them (steps says which that is). */
+const whoIn = (m: Model, drawn: readonly DrawnStep[], steps: WeakMap<object, string>): Who => new Map([
+  ...drawn.filter((d) => d.kind !== "plate" && d.kind !== "member").map((d) => [solidId(d.name), steps.get(d)!] as const),
+  ...m.parts.map((p) => [p.id, p.role.startsWith("drawn.") ? steps.get(drawn.find((d) => d.name === p.where)!)! : p.role] as const)]);
+/** An id of one build as the same part's id in the next (QA review R4). A part that is gone becomes what it is, and gets its id back from the build that has it again (E62). */
+function follow(from: Who, to: Who): (id: string) => string {
+  const at = new Map([...to].map(([id, who]) => [who, id]));
+  return (x) => { const who = from.get(x) ?? x; return at.get(who) ?? who; };
 }
 export type Tab = "params" | "sketch" | "members" | "part" | "parts" | "cut" | "checks";
 
@@ -77,6 +79,7 @@ export function useApp() {
     // The 4 s start when the words show, not when they are said: set together, a computer busy for 4 s ran both at once.
     newsTimer.current = [setTimeout(() => { setNews(text); newsTimer.current = [setTimeout(() => setNews(""), 4000)]; }, 50)];
   };
+  useLayoutEffect(() => onNotKept(() => say(NOT_KEPT)), []);
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("checks");
   const [only, setOnly] = useState<string>("");
@@ -239,7 +242,7 @@ export function useApp() {
   const [rendering, setRendering] = useState(false);
   // UI step 4: a part's menu, open at a place on the page.
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
-  const lastGood = useRef<{ model: Model; pick: number } | null>(null);
+  const lastGood = useRef<{ model: Model; pick: number; who: Who } | null>(null);
   /** The roles of the parts just made (drawn.N), to bring into sight once the piece is rebuilt. */
   const inSight = useRef<string[] | null>(null);
   const shownPick = useRef(-1);
@@ -420,6 +423,16 @@ export function useApp() {
   useEffect(() => { setForm((f) => ({ ...f, whom: { ...f.whom, item: saveFor?.item ?? "" } })); }, [saveFor?.item]);
   // The sketch draws plates and the Members panel members, each counted as a change of its own, as before.
   const drawn = drawnDraft ?? savedDrawn;
+  // Which part each step is (E62). An edit carries it on under the same name and kind; undo, redo and Undo changes bring back the
+  // very steps there were. Renamed, turned into another kind, or made anew under an old name, a step is another part.
+  const steady = useRef({ who: new WeakMap<object, string>(), list: [] as readonly Drawn[], made: 0 }).current;
+  if (steady.list !== drawn) {
+    for (const d of drawn) if (!steady.who.has(d)) {
+      const was = drawn === savedDrawn ? undefined : steady.list.find((x) => x.name === d.name && x.kind === d.kind);
+      steady.who.set(d, (was && steady.who.get(was)) ?? `${drawn === savedDrawn ? 0 : ++steady.made} ${d.kind} ${d.name}`);
+    }
+    steady.list = drawn;
+  }
   const plates = useMemo(() => platesOf(drawn), [drawn]);
   const members = useMemo(() => membersOf(drawn), [drawn]);
   const savedPlates = useMemo(() => platesOf(savedDrawn), [savedDrawn]);
@@ -445,7 +458,7 @@ export function useApp() {
   // Built off the page, in a worker (speed, UI step 5): the newest design sent is the one kept. The page itself carries
   // none of the build code or the templates (its bundle stays small; tests/speed-limits.test.ts checks); a browser that cannot start the worker is told so in plain words.
   // pick: the design the model was built for, so a part is never placed beside the design open before.
-  const [built, setBuilt] = useState<{ model: Model | null; err: string; pick: number; revision?: object }>({ model: null, err: "", pick: -1 });
+  const [built, setBuilt] = useState<{ model: Model | null; err: string; pick: number; revision?: object; who?: Who }>({ model: null, err: "", pick: -1 });
   const [building, setBuilding] = useState(false);
   // The timeline's end marker (D6): the piece as it was after this many drawn steps. Screen only: it is never saved, and an
   // edit to the drawn steps or another design puts it back at the end.
@@ -507,16 +520,16 @@ export function useApp() {
     const answer = (e: MessageEvent<{ seq: number; ok: boolean; model?: Model; err?: string }>) => {
       if (e.data.seq !== n || liveRevision.current !== revision) return;
       setBuilding(false);
-      // A drawn part's id is its place in the list, which a part taken out (or a template's part count) changes: a part
-      // hidden, selected or with its menu open stays so by its name, which is its own (QA review R4).
-      const was = lastGood.current;
-      if (e.data.ok && was && was.pick === forPick) {
-        const move = follow(was.model, e.data.model!);
-        setHidden((h) => new Set([...h].flatMap((id) => move(id) ?? [])));
-        setSelected((s) => (s ? move(s) : s));
-        setMenu((m) => { const id = m && move(m.id); return m && id ? { ...m, id } : null; });
+      // A part taken out, or a template's part count, gives its id to another: a part hidden, selected or with its menu open
+      // stays so by what it is (QA review R4). One that is gone is let go of, but if it was hidden it still is when it is back.
+      const was = lastGood.current, who = e.data.ok ? whoIn(e.data.model!, drawn, steady.who) : undefined;
+      if (who && was && was.pick === forPick) {
+        const move = follow(was.who, who), here = (id: string) => (was.who.has(id) && !who.has(move(id)) ? null : move(id));
+        setHidden((h) => new Set([...h].map(move)));
+        setSelected((s) => s && here(s));
+        setMenu((m) => { const id = m && here(m.id); return m && id ? { ...m, id } : null; });
       }
-      setBuilt({ model: e.data.ok ? e.data.model! : null, err: e.data.ok ? "" : e.data.err ?? "", pick: forPick, revision });
+      setBuilt({ model: e.data.ok ? e.data.model! : null, err: e.data.ok ? "" : e.data.err ?? "", pick: forPick, revision, who });
     };
     w.addEventListener("message", answer);
     w.postMessage({ seq: n, design: shownDesign, ...(rolled === undefined ? {} : { marker: rolled }) });
@@ -524,7 +537,7 @@ export function useApp() {
   }, [revision]);
   const currentSteps = built.revision === revision ? built.model?.steps : undefined;
   const folded = currentSteps ? modelled.folded : undefined;
-  if (built.model) lastGood.current = { model: built.model, pick: built.pick };
+  if (built.model) lastGood.current = { model: built.model, pick: built.pick, who: built.who! };
   const refused = changes && built.err ? plainNames(built.err, settings) : "";
   const modelPick = built.model ? built.pick : lastGood.current?.pick;
   const model = modelPick === pick ? built.model ?? (refused ? lastGood.current?.model ?? null : null) : null;
@@ -719,6 +732,7 @@ export function useApp() {
   async function saveVersion(by: string, why: string, as?: SaveFor): Promise<SaveAnswer> {
     if (unconfirmedSave && !window.confirm(`${RETRY_WARNING} Save again?`)) return null;
     setSaving(true);
+    store("ivaldi.by", by); // the save bar keeps the name too, but cannot say when it was not kept
     const sent = drawn;
     const submitted = edits;
     const sourceKey = saveSourceKey;
@@ -916,7 +930,7 @@ export function useApp() {
   // takes them in its own effect above, after it is shown.
   useLayoutEffect(() => { viewer.current?.hide(hidden); }, [hidden, model]);
   useEffect(() => { viewer.current?.section(axis || null, at); }, [axis, at, model]);
-  useEffect(() => { viewer.current?.explode(apart); if (apart > 0 && fresh) { setFresh(false); store("ivaldi.explodeUsed", "yes"); } }, [apart, model]);
+  useEffect(() => { viewer.current?.explode(apart); if (apart > 0 && fresh) { setFresh(false); store("ivaldi.explodeUsed", "yes", true); } }, [apart, model]);
   useEffect(() => { viewer.current?.measure(measuring); setMeasured(null); if (measuring) setFacing(false); }, [measuring]);
   // The saved copy of the plate being edited sits where the plate is drawn: a face is picked through it (D1 review R1). Found
   // by its name, as the part menu finds a drawn part (QA review R5).
@@ -927,7 +941,8 @@ export function useApp() {
   useLayoutEffect(() => { viewer.current?.select(selected); }, [selected]);
   useLayoutEffect(() => { viewer.current?.isolate(only || null, xray); }, [only, xray, model]);
   useEffect(() => { viewer.current?.dims(sizes); }, [sizes, model]);
-  useLayoutEffect(() => { document.documentElement.dataset.theme = dark ? "dark" : "light"; store("ivaldi.theme", dark ? "dark" : "light"); }, [dark]);
+  // Kept when it is changed, not when the page opens: nobody set anything then, so nothing can be lost (E58).
+  useLayoutEffect(() => { document.documentElement.dataset.theme = dark ? "dark" : "light"; if (dark !== (store("ivaldi.theme") === "dark")) store("ivaldi.theme", dark ? "dark" : "light"); }, [dark]);
 
   // Click Explode and it plays: apart on its own; clicked again when apart it goes back together; clicked while
   // moving it stops where it is. Touching the slider stops it too, so the two never fight (Gorilla Tables, 7 Dec).

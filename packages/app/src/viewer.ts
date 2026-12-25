@@ -27,6 +27,7 @@ const DOUBLE_CLICK_MS = 500;
 const PICKED = { hex: 0x0ba0cc, of: 0.5 }; // CAD: the approved page's own tint of what is picked, so the steel still shows through
 const LEAST_CLEAR = 1 / 3; // CAD: the share of the view a piece is framed in when windows cover the rest
 const NOTCH = 120; // CAD: one notch of a mouse wheel, as every browser counts it
+const dots = () => Math.min(2, window.devicePixelRatio || 1); // CAD: dots drawn for each pixel of the page, as the screen the window is on has them
 const SLIDE_MS = 300; // CAD: a touch pad's slide sends its next step sooner than this, in milliseconds
 
 /** What the quick view adds to each house look (LOOKS stays the colour, metalness and roughness): powder coat is a pigment in a cured resin skin, so it carries a thin satin coat. */
@@ -192,7 +193,6 @@ export class Viewer {
       return;
     }
     this.ok = true;
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.setClearColor(0x000000, 0);
     el.appendChild(this.renderer.domElement);
     this.camera.up.set(0, 0, 1);
@@ -299,6 +299,8 @@ export class Viewer {
       try {
         // The camera moving or gliding (OrbitControls says so) is a change too.
         if (this.controls.update()) this.dirty = true;
+        // Moved to a screen with other dots, or zoomed: the view can keep its size, and then nothing else tells of it (E54).
+        if (this.renderer.getPixelRatio() !== dots()) { this.resize(); this.dirty = true; }
         if (!this.dirty) return;
         this.dirty = false;
         draw();
@@ -332,6 +334,7 @@ export class Viewer {
   private straight = false;
 
   private resize(): void {
+    this.renderer.setPixelRatio(dots()); // before the way out below, so a view with no size is not asked again at every frame
     const w = this.el.clientWidth, h = this.el.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
