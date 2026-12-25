@@ -33,8 +33,7 @@ export function Tree({ c, s }: { c: Ctx; s: Screen }) {
   const groups = [...new Set(solids.filter((p) => !byHand(p)).map((p) => p.assembly))];
   return (
     <Pane s={s} id="tree" name="Parts" onClose={() => s.set({ tree: false })} sum={c.cut && solids.length > 0 && <span class="sum" aria-busy={behind(c)} title={`${weightText(c.cut.weightLb, c.cut.solids)}${covers}. A hidden part is still counted and weighed.`}>{(c.cut.solids ?? []).some((p) => p.weightLb === null) ? "not all weighed" : <><span class="mono">{weightText(c.cut.weightLb)}</span> total</>}</span>}>
-      {c.model && solids.length > 0 && <p class="fine counted" aria-busy={behind(c)}>{partCount(c.model.parts.length + countSolids(c.solidRows), c.hiddenCount)}</p>}
-      {c.model && solids.length > 0 && <p class="fine counted" aria-busy={behind(c)}>{builtIn(c.model.ms)}</p>}
+      {c.model && solids.length > 0 && <p class="fine counted" aria-busy={behind(c)}><span>{partCount(c.model.parts.length + countSolids(c.solidRows), c.hiddenCount)}</span>, {builtIn(c.model.ms)}</p>}
       {covers && !(c.cut?.solids ?? []).some((p) => p.weightLb === null) && <p class="fine counted" aria-busy={behind(c)}>The weight is {covers.slice(2)}</p>}
       {solids.length ? <ul class="scroll counted" ref={ref} aria-busy={behind(c)}>
         {solids.filter(byHand).map((p) => <li>{part(p)}</li>)}

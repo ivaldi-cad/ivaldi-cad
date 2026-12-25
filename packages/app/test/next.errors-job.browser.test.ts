@@ -202,7 +202,7 @@ test("Part of E56: a hole whose block shrinks away from under it is marked in th
   const wide = async (w: string) => { await step(p, "Block outline").dblclick(); await size(p, "Width").fill(w); await p.keyboard.press("Enter"); await step(p, "Block outline").locator(".mono").getByText(`${w} x 4`).waitFor(); await use(p, "finish"); };
   await use(p, "rules");
   await p.locator(".tabrow button").getByText("Checks").click();
-  const checks = pane(p, "panel"), tree = () => pane(p, "tree").textContent();
+  const checks = pane(p, "panel"), tree = async () => (await pane(p, "tree").textContent())!.replace(/built in \d+ ms/, ""); // how long the build took is another each time
   assert.equal(await checks.locator(".warn").count(), 0);
   const calm = await tree();
   await wide("3");

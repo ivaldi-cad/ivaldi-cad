@@ -301,7 +301,7 @@ export class Viewer {
     });
     // The number of shader programs built so far, on the view for the tests (a switch that builds none is a quick switch); written only when it changes.
     let programs = -1;
-    let turned = "";
+    let turned = "", told = this.onCamera;
     let sight = "";
     const tick = () => { requestAnimationFrame(tick); turn(); };
     const turn = () => {
@@ -311,6 +311,8 @@ export class Viewer {
         if (this.controls.update()) this.dirty = true;
         // Moved to a screen with other dots, or zoomed: the view can keep its size, and then nothing else tells of it (E54).
         if (this.renderer.getPixelRatio() !== dots()) { this.renderer.setPixelRatio(dots()); this.dirty = true; }
+        // The view cube can come to listen after the first picture: it is told at once, or it would not show before the first turn.
+        if (this.onCamera !== told) { told = this.onCamera; turned = ""; this.dirty = true; }
         if (!this.dirty) return;
         this.dirty = false;
         draw();
