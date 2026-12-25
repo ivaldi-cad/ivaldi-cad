@@ -52,16 +52,20 @@ export const isObject = (o: unknown): o is Record<string, unknown> => typeof o =
 // from the origin on any axis, where a plate's few inches would be lost to rounding.
 export const SMALLEST = 1 / 16;
 export const FARTHEST = 1000;
+/** The limit in words, for a size or a place of a solid step (brep read.ts) and the size of a plate. */
+export const FAR = `at most ${FARTHEST} in, the farthest anything here may be`;
 /**
  * Is a figure plain enough to print in a refusal (QA F7)? Past a million inches it would print as an exponent or a string of
  * digits that tells a shop nothing, so the refusal says what is wrong without it.
  */
 export const readable = (x: number) => Math.abs(x) < 1e6;
+/** A figure past the limit, never said as the limit itself: 1000.000001 to its last digit, where four places would say 1000. */
+export const pastFarthest = (x: number): string => (Math.abs(Number(decimal(x))) > FARTHEST ? decimal(x) : String(x));
 /** Refuses a point further than FARTHEST from the origin on any axis. */
 export function nearOrigin(what: string, word: string, p: readonly number[]): void {
   p.forEach((c, k) => {
     const axis = "XYZ"[k]!;
-    if (Math.abs(c) > FARTHEST) throw new Refusal(`${what}: ${word} is ${readable(c) ? `at ${axis} ${decimal(c)}` : `far out on ${axis}`}, more than ${FARTHEST} in from the origin; keep every drawn part within ${FARTHEST} in of it on X, Y and Z.`);
+    if (Math.abs(c) > FARTHEST) throw new Refusal(`${what}: ${word} is ${readable(c) ? `at ${axis} ${pastFarthest(c)}` : `far out on ${axis}`}, more than ${FARTHEST} in from the origin; keep every drawn part within ${FARTHEST} in of it on X, Y and Z.`);
   });
 }
 
