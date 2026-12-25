@@ -260,6 +260,7 @@ function blender(): { program: string; pre: string[] } {
   const c = blenderCommand(exe);
   if (checked !== exe) {
     const r = spawnSync(c.program, [...c.pre, "--factory-startup", "--version"], { encoding: "utf8", timeout: 60000 });
+    if (r.error) throw new Error(`Blender did not say its version: ${r.error.message}`);
     checkBlenderVersion(`${r.stdout ?? ""}${r.stderr ?? ""}`);
     checked = exe;
   }
@@ -268,28 +269,50 @@ function blender(): { program: string; pre: string[] } {
 
 const hex = (c: number) => "#" + c.toString(16).padStart(6, "0");
 
+/** How long after the time limit a watchdog that has not ended its Blender is itself ended, seconds. Twice this fits in the turn's hold time. */
+const WATCHDOG_LATE = 15; // CAD: a waiting time, seconds
+
+/** How long after the watchdog has gone its output may stay open, ms: a program Blender started can hold it for good. */
+const OUTPUT_LEFT = 2000; // CAD: a waiting time, ms
+
 /**
  * Runs Blender under the watchdog (watchdog.ts): it ends Blender when the time
  * limit is up, or when this program ends or gives up (signal), so no Blender is
  * ever left holding the graphics card with nobody waiting for it. Told the
  * Blender's program number as it starts (started), for the queue ticket.
+ * It always ends (step 2.52): soon after the watchdog does, whoever still holds
+ * the output, and soon after the time limit when the watchdog stands still.
  */
 function run(exe: { program: string; pre: string[] }, args: string[], seconds: number, signal?: AbortSignal, started?: (pid: number) => void): Promise<{ code: number | null; log: string }> {
   return new Promise((resolve, reject) => {
     const p = spawn(process.execPath, [WATCHDOG, String(seconds), exe.program, ...exe.pre, ...args], { stdio: ["pipe", "pipe", "pipe"] });
-    let log = "", told = false;
+    let log = "", told = 0;
     p.stdout.on("data", (d) => {
       log += d;
       const pid = told ? undefined : /^IVALDI WATCHDOG STARTED (\d+)\r?$/m.exec(log)?.[1];
-      if (pid) { told = true; started?.(Number(pid)); }
+      if (pid) { told = Number(pid); started?.(Number(pid)); }
     });
     p.stderr.on("data", (d) => (log += d));
     // Closing the watchdog's pipe is how to stop the render.
     const stop = () => p.stdin.end();
     signal?.addEventListener("abort", stop, { once: true });
+    // Given up before there was anything to stop: no "abort" comes any more.
+    if (signal?.aborted) stop();
     p.stdin.on("error", () => { /* the watchdog has gone already */ });
-    p.on("error", reject);
-    p.on("close", (code) => { signal?.removeEventListener("abort", stop); resolve({ code, log }); });
+    const late = setTimeout(() => {
+      log += `\nIVALDI WATCHDOG TIME UP ${seconds}\n`;
+      // Blender first: while its watchdog is there, the number is still Blender's.
+      if (told) try { process.kill(told, "SIGKILL"); } catch { /* it has gone */ }
+      p.kill("SIGKILL");
+    }, (seconds + WATCHDOG_LATE) * 1000); // CAD: seconds to ms
+    const done = () => { clearTimeout(late); signal?.removeEventListener("abort", stop); };
+    p.on("error", (e) => { done(); reject(e); });
+    p.on("exit", () => {
+      done();
+      // Closing our end brings "close". After one more look at the pipes, so words already said are read.
+      setTimeout(() => setImmediate(() => { p.stdout.destroy(); p.stderr.destroy(); }), OUTPUT_LEFT).unref();
+    });
+    p.on("close", (code) => resolve({ code, log }));
   });
 }
 
