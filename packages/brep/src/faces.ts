@@ -72,7 +72,7 @@ const sameSurface = (a: Surface, b: Surface): boolean => {
 };
 
 /** Names for things some of which share one: a shared one is told apart by what is beside it, the first made that no other of them has, else the first pair, else a number. */
-function tellApart(list: { base: string; sure: boolean; beside: string[]; at: Vec3 }[]): Named[] {
+function tellApart(list: { base: string; sure: boolean; beside: string[] }[]): Named[] {
   const groups = new Map<string, number[]>();
   list.forEach((x, i) => groups.set(x.base, [...(groups.get(x.base) ?? []), i]));
   const out: Named[] = list.map((x) => ({ name: x.base }));
@@ -85,7 +85,6 @@ function tellApart(list: { base: string; sure: boolean; beside: string[]; at: Ve
       const two = one === undefined ? beside.flatMap((w, k) => beside.slice(k + 1).map((v) => [w, v])).find((pair) => only(pair, i)) : [one];
       if (unsure || !two) untold.push(i); else out[i] = { name: `${base} beside ${two.join(" and ")}` };
     }
-    untold.sort((i, j) => { const d = add(list[i]!.at, list[j]!.at, -1).find((v) => Math.abs(v) > SAME); return d ?? 0; });
     untold.forEach((i, k) => { out[i] = { name: `${base} #${k + 1}`, loose: true }; });
   }
   return out;
@@ -118,23 +117,23 @@ function named(raw: RawFace[], rawEdges: RawEdge[]): Skin {
   for (const { sides: [i, j], a } of edges) { beside.get(i)!.add(j); beside.get(j)!.add(i); for (const k of [i, j]) if (!edgeAt.has(k)) edgeAt.set(k, a); }
   const inOrder = (list: Iterable<number>) => [...new Set(list)].sort((i, j) => ids.indexOf(i) - ids.indexOf(j));
   const spot = (i: number): Vec3 => { const { surface: s } = first.get(i)!; return edgeAt.get(i) ?? ("centre" in s ? s.centre : [0, 0, 0]); };
-  const told = tellApart(ids.map((i) => { const f = first.get(i)!; return { base: f.label, sure: f.sure, beside: inOrder(beside.get(i)!).map((j) => first.get(j)!.label), at: spot(i) }; }));
+  const told = tellApart(ids.map((i) => { const f = first.get(i)!; return { base: f.label, sure: f.sure, beside: inOrder(beside.get(i)!).map((j) => first.get(j)!.label) }; }));
   const called = new Map(ids.map((i, k) => [i, told[k]!]));
   const faces = ids.map((i): PartFace => { const { surface: s } = first.get(i)!; return { ...called.get(i)!, ...(s.kind === "flat" ? { ...s, at: spot(i) } : s) }; });
 
   /** An edge or a corner is no surer than the faces it is named by. */
   const join = (list: number[]) => ({ base: list.map((i) => called.get(i)!.name).join(" + "), loose: list.some((i) => called.get(i)!.loose) });
-  const named_ = (list: { sides: number[]; beside: number[]; at: Vec3 }[]): Named[] => {
+  const nameAll = (list: { sides: number[]; beside: number[] }[]): Named[] => {
     const bases = list.map((x) => join(x.sides));
-    return tellApart(list.map((x, k) => ({ base: bases[k]!.base, sure: true, beside: x.beside.map((i) => called.get(i)!.name), at: x.at })))
+    return tellApart(list.map((x, k) => ({ base: bases[k]!.base, sure: true, beside: x.beside.map((i) => called.get(i)!.name) })))
       .map((n, k) => (bases[k]!.loose || list[k]!.beside.some((i) => n.name.includes(" beside ") && called.get(i)!.loose) ? { ...n, loose: true } : n));
   };
   const round = (e: (typeof edges)[number]) => e.round && e.from === e.to; // a whole circle ends nowhere
   const meet = new Map<number, { at: Vec3; faces: number[] }>();
   for (const e of edges) if (!round(e)) for (const [p, v] of [[e.from, e.a], [e.to, e.b]] as const) meet.set(p, { at: v, faces: inOrder([...(meet.get(p)?.faces ?? []), ...e.sides]) });
-  const names = named_(edges.map((e) => ({ sides: e.sides, at: e.a, beside: inOrder([e.from, e.to].flatMap((p) => meet.get(p)?.faces ?? [])).filter((i) => !e.sides.includes(i)) })));
+  const names = nameAll(edges.map((e) => ({ sides: e.sides, beside: inOrder([e.from, e.to].flatMap((p) => meet.get(p)?.faces ?? [])).filter((i) => !e.sides.includes(i)) })));
   const list = edges.map(({ a, b, round: r, curve, sides }, k) => ({ curve, e: { ...names[k]!, a, b, ...(r ? { round: r } : {}), faces: sides.map((i) => called.get(i)!.name) as [string, string] } }));
-  const corners = [...meet.values()], cornerNames = named_(corners.map((c) => ({ sides: c.faces, beside: [], at: c.at })));
+  const corners = [...meet.values()], cornerNames = nameAll(corners.map((c) => ({ sides: c.faces, beside: [] })));
   return {
     faces, edges: list.filter((x) => !x.curve).map((x) => x.e), curves: list.filter((x) => x.curve).map((x) => x.e),
     corners: corners.map((c, k) => ({ ...cornerNames[k]!, at: c.at, faces: c.faces.map((i) => called.get(i)!.name) })),
@@ -209,7 +208,7 @@ const loopOf = (p: Profile): Side[] => "rect" in p ? box(...p.rect) : "circle" i
     : loopSides("loop" in p ? p.loop : p.polygon.map((a, i) => line(a, p.polygon[(i + 1) % p.polygon.length]!)));
 const loopsOf = (r: Region): Side[][] => [facing(loopOf(r.outer), false), ...(r.holes ?? []).map((h, i) => facing(loopOf(h).map((s) => ({ ...s, id: `hole ${i + 1} ${s.id}` })), true))];
 
-/** An outline pushed or turned. flat: a place in the outline's own plane, and how far along the push or round the turn it is; lift: a direction there, back in the room. */
+/** An outline pushed or turned. flat: a place in the outline's own plane, and how far along the push it is; lift: a direction there, back in the room. */
 interface Path { flat(p: Vec3): [P2, number]; lift(v: P2, p: Vec3): Vec3; long: number }
 function sidesOf(path: Path, loops: Side[][], word: (s: Side) => string): Bare[] {
   return loops.flat().map((s) => ({
@@ -235,12 +234,15 @@ function pushed(plane: PlaneSpec, long: number): Path {
   return { long, flat: (p) => { const d = add(p, o, -1); return [[dot(d, X), dot(d, Y)], dot(d, N)]; }, lift: (v) => add(by(X, v[0]), Y, v[1]) };
 }
 
-/** Turned about an axis from the way `start` points: the outline's own plane is how far along the axis, then how far out from it. */
-function turning(at: Vec3, axis: Vec3, start: Vec3, long: number): Path {
-  const side = cross(axis, start), out = (p: Vec3) => { const d = add(p, at, -1); return add(d, axis, -dot(d, axis)); };
+/**
+ * Turned about an axis: the outline's own plane is how far along the axis, then how far out from it.
+ * shortcut: it does not say how far round a place is, so two part turns as wide about one axis and apart read as pieces of the first, measure the turn when that is drawn.
+ */
+function turning(at: Vec3, axis: Vec3): Path {
+  const out = (p: Vec3) => { const d = add(p, at, -1); return add(d, axis, -dot(d, axis)); };
   return {
-    long, lift: (v, p) => { const r = out(p); return add(by(axis, v[0]), r, v[1] / (Math.hypot(...r) || 1)); },
-    flat: (p) => { const r = out(p), t = Math.atan2(dot(r, side), dot(r, start)); return [[dot(add(p, at, -1), axis), Math.hypot(...r)], t < -LOOSE ? t + TURN : t]; },
+    long: 0, lift: (v, p) => { const r = out(p); return add(by(axis, v[0]), r, v[1] / (Math.hypot(...r) || 1)); },
+    flat: (p) => [[dot(add(p, at, -1), axis), Math.hypot(...out(p))], 0],
   };
 }
 
@@ -256,10 +258,10 @@ function drilled(h: Hole, word: string): Bare[] {
     ...(h.bore ? [{ id: `${word} shoulder`, seg: line([from, r], [from, w]) }, { id: `${word} counterbore`, seg: line([from, w], [0, w]) }] : []),
     ...(h.sink ? [{ id: `${word} countersink`, seg: line([from, r], [0, w]) }] : []),
   ];
-  return sidesOf(turning(add(add(o, X, h.x), Y, h.y), by(N, -1), X, TURN), [sides], (s) => s.id);
+  return sidesOf(turning(add(add(o, X, h.x), Y, h.y), by(N, -1)), [sides], (s) => s.id);
 }
 
-/** The same surfaces moved: go and back move a place there and back, turn a direction. */
+/** The same surface moved: back takes a place to where it was, turn a direction to where it is. */
 const movedTo = (m: Bare, more: string, back: (p: Vec3) => Vec3, turn: (v: Vec3) => Vec3): Bare =>
   ({ label: m.label + more, off: (p) => m.off(back(p)), out: (p) => turn(m.out(back(p))), on: (p) => m.on(back(p)) });
 function copied(made: Bare[], c: Copies | undefined, mirror: { origin: Vec3; normal: Vec3 } | undefined): Bare[] {
@@ -288,7 +290,7 @@ function madeBy(f: Feature, id: ((p: Vec3) => string) | undefined): Bare[] {
     const out = (p: P2) => (p[1] - A[1]) * D[0] - (p[0] - A[0]) * D[1], way = flat[0]!.reduce((far, { seg }) => { const at = out(middle2(seg)); return Math.abs(at) > Math.abs(far) ? at : far; }, 0) < 0 ? -1 : 1;
     const put = (p: P2): P2 => [(p[0] - A[0]) * D[0] + (p[1] - A[1]) * D[1], way * out(p)];
     const loops = flat.map((loop, i) => facing(loop.map(({ seg: s, id: word }) => ({ id: id ? id(room(middle2(s))) : word, seg: s.kind === "line" ? line(put(s.a), put(s.b)) : { ...s, a: put(s.a), b: put(s.b), c: put(s.c), ccw: s.ccw === (way > 0) } })), i > 0));
-    const axis = add(by(X, D[0]), Y, D[1]), start = by(add(by(X, -D[1]), Y, D[0]), way), at = room(A), t = (f.angle ?? 360) * Math.PI / 180, path = turning(at, axis, start, t); // CAD: degrees
+    const axis = add(by(X, D[0]), Y, D[1]), start = by(add(by(X, -D[1]), Y, D[0]), way), at = room(A), t = (f.angle ?? 360) * Math.PI / 180, path = turning(at, axis); // CAD: degrees
     const ends = TURN - t > 1e-9 ? [cap("start", at, cross(start, axis), path, loops), cap("finish", at, turned(cross(axis, start), axis, t), path, loops)] : []; // CAD: a whole turn, but for rounding
     return copied([...ends, ...sidesOf(path, loops, (s) => s.id)], f.copies, f.mirror);
   }

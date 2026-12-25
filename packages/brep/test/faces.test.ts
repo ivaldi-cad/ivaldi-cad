@@ -138,6 +138,19 @@ test("two steps end level: the face is the first step's, and the second has its 
   flat(taller, "Tab > near", [0, 0, 1], 2);
 });
 
+test("an underside level with another step's top is its own step's: they look opposite ways", () => {
+  // A tab on top of the block that hangs 3 in past its right end: under it is the tab, level with the block's top.
+  const s = skin([...block(), outline("Pad", [[2, 1], [9, 1], [9, 3], [2, 3]], [0, 0, 1]), { kind: "extrude", name: "Tab", sketch: "Pad", distance: 1, way: "toward", op: "join", into: "Block" }]);
+  flat(s, "Tab > far", [0, 0, -1], -1);
+  flat(s, "Block > near", [0, 0, 1], 1);
+});
+
+test("one side drawn as three lines in a row is one face, by the first line's name", () => {
+  const s = skin([outline("Plan", [[0, 0], [2, 0], [4, 0], [6, 0], [6, 4], [0, 4]]), block()[1]!]);
+  assert.deepEqual(names(s.faces), ["Block > far", "Block > l1", "Block > l4", "Block > l5", "Block > l6", "Block > near"]);
+  assert.deepEqual([s.edges.length, s.corners.length], [12, 8]);
+});
+
 test("two faces level but apart are each their own step's, not two pieces of the first", () => {
   // A post at each end of the block: the two tops are at 3 in and never meet.
   const post = (name: string, x: number, tall: number): DrawnStep[] => [outline(`${name} plan`, [[x, 1], [x + 1, 1], [x + 1, 2], [x, 2]]), { kind: "extrude", name, sketch: `${name} plan`, distance: tall, way: "toward", op: "join", into: "Block" }];
@@ -167,6 +180,34 @@ test("a hollowed block, and a part used up by a cut: the faces are the steps' th
   const cut = skin([...block(), outline("Bar plan", [[2, 1], [3, 1], [3, 2], [2, 2]]), { kind: "extrude", name: "Bar", sketch: "Bar plan", distance: 3, way: "toward" }, { kind: "combine", name: "Punch", into: "Block", tool: "Bar", op: "cut" }]);
   assert.equal(cut.faces.length, 10);
   flat(cut, "Bar > l2", [-1, 0, 0], -3); // the bar's right side is the left-looking wall of the opening
+});
+
+test("a bevelled block: each bevel leans half way between the two sides it joins", () => {
+  const s = skin([...block(), { kind: "chamfer", name: "Break", into: "Block", edges: { straightAxis: "Z" }, d: 0.5 }]);
+  assert.equal(s.faces.length, 10);
+  flat(s, "Break > bevel beside Block > l2 and Block > l3", [Math.SQRT1_2, Math.SQRT1_2, 0], 9.5 * Math.SQRT1_2); // through 6, 3.5 and 5.5, 4
+});
+
+test("a part joined on by a Combine keeps the names its own steps gave, and so does what two parts share", () => {
+  const other = (op: "join" | "intersect"): DrawnStep[] => [...block(), outline("Bar plan", [[5, 1], [8, 1], [8, 3], [5, 3]]), { kind: "extrude", name: "Bar", sketch: "Bar plan", distance: 2, way: "toward" }, { kind: "combine", name: "Weld", into: "Block", tool: "Bar", op }];
+  const joined = skin(other("join")), shared = skin(other("intersect"));
+  flat(joined, "Bar > l2", [1, 0, 0], 8);
+  flat(joined, "Block > l3", [0, 1, 0], 4);
+  assert.equal(shared.faces.length, 6); // 5 to 6 by 1 to 3 by 0 to 1
+  flat(shared, "Block > l2", [1, 0, 0], 6);
+  flat(shared, "Bar > l3", [0, 1, 0], 3);
+});
+
+test("turned from the other side of its axis, and pushed copies round a middle: each surface is still its own line's", () => {
+  // 1 to 2 out on the left of the upright axis: l4 is now the outside.
+  const s = skin([{ ...outline("Plan", [[-2, 0], [-1, 0], [-1, 3], [-2, 3]]), plane: "front" }, { kind: "revolve", name: "Ring", sketch: "Plan", axis: "y", angle: 90 }], "Ring");
+  assert.deepEqual(["Ring > l4", "Ring > l2"].map((n) => [round(s, n).r.toFixed(6), round(s, n).hollow]), [["2.000000", false], ["1.000000", true]]);
+  assert.ok(s.faces.every((f) => !f.loose));
+  const plane = { origin: [0, 0, 0] as Vec3, x: [1, 0, 0] as Vec3, normal: [0, 0, 1] as Vec3 };
+  const wheel = facesOf(replay([{ op: "extrude", plane, region: { outer: { circle: { x: 0, y: 0, r: 3 } } }, depth: 1, mode: "new" },
+    { op: "hole", plane: { ...plane, origin: [0, 0, 1] }, x: 2, y: 0, d: 0.5, depth: "through", copies: { circle: { n: 4, origin: [0, 0, 0], axis: [0, 0, 1] } } }]));
+  near(round(wheel, "Step 2 > hole copy 2").centre, [0, 2, 0.5], "a quarter turn on, anticlockwise from above");
+  near(round(wheel, "Step 2 > hole copy 4").centre, [0, -2, 0.5], "three quarters on");
 });
 
 test("a row and a mirror of a hole: each copy has its own name", () => {
