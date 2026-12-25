@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { weightText } from "@gerarden-cad/core/solids";
 import { sheetLoops } from "@gerarden-cad/geom";
 import type { Ctx } from "../state.tsx";
-import { makeFiles } from "../shop.tsx";
+import { makeFiles } from "../shop-files.ts";
 import { StillOpen } from "./files.tsx";
 import { path } from "./marks.tsx";
 import { behind, Checks, Cut, Rules, ruleTally } from "./lists.tsx";

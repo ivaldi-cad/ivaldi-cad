@@ -4,6 +4,7 @@ import { Icon } from "../icons.tsx";
 import { type Axis } from "../viewer.ts";
 import { HELD } from "../boxes.tsx";
 import type { Ctx } from "../state.tsx";
+import { pictureWhy } from "../pictures.ts";
 import { SolidTool } from "../solids/solids.tsx";
 
 /** The toolbar's groups, left to right. A tool names one of these; the group label sits under its tools. */
@@ -67,7 +68,7 @@ export const TOOLS: ToolDef[] = [
       <button class={quick ? "tool on" : "tool"} aria-pressed={quick} onClick={() => look(true)}><Icon name="quick" /><span>Quick view</span></button>
     </span>) },
   { id: "approval-renders", group: "Render", view: ({ shopFrom, shopWhy, setChanged, setShopping, setRendering }) => (
-    <button class="tool" data-render disabled={!shopFrom} title={shopFrom ? "The approval set of four views, rendered in Blender on this computer" : shopWhy.replace("shop files are", "renders are")}
+    <button class="tool" data-render disabled={!shopFrom} title={shopFrom ? "The approval set of four views, rendered in Blender on this computer" : pictureWhy(shopWhy)}
       onClick={() => { setChanged(null); setShopping(false); setRendering(true); }}><Icon name="render" /><span>Approval renders</span></button>) },
 ];
 

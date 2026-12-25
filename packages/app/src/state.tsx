@@ -36,6 +36,7 @@ import type { Plan } from "./explode.ts";
 import { NOT_KEPT, onNotKept, store } from "./store.ts";
 import { RETRY_WARNING, sameTarget, saveTarget, submitSave, type UnconfirmedSave } from "./save.ts";
 import { heardBackup } from "./still-open.ts";
+import { compareVersions, unsavedName } from "./what-changed.ts";
 
 /** saved: the design's place in the data folder, for one the app or ivaldi saved. */
 /** fresh: a design started from scratch and not saved yet; its first save is its v1 (BUG-10, Dave 12 Dec 2026). */
@@ -834,14 +835,8 @@ export function useApp() {
     const me = versions.findIndex((v) => v.i === pick);
     const before = changes ? { name: designs[pick]!.name, design: base } : me > 0 ? { name: designs[versions[me - 1]!.i]!.name, design: designs[versions[me - 1]!.i]!.design } : null;
     if (!before || !shownDesign) return;
-    const to = changes ? `${designs[pick]!.name} with ${changes} unsaved change${changes === 1 ? "" : "s"}` : designs[pick]!.name;
-    try {
-      const r = await fetch("/api/compare", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ a: before.design, b: shownDesign, names: [before.name, to] }) });
-      const a = (await r.json()) as { ok: boolean; text?: string; refusal?: string };
-      setChanged({ from: before.name, to, text: a.ok ? a.text ?? "" : `The compare was refused: ${a.refusal}` });
-    } catch {
-      setChanged({ from: before.name, to, text: NO_ANSWER });
-    }
+    const to = changes ? unsavedName(designs[pick]!.name, changes) : designs[pick]!.name;
+    setChanged(await compareVersions(before, { name: to, design: shownDesign }));
   }
 
   /**
