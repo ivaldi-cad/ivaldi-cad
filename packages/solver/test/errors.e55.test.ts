@@ -86,6 +86,34 @@ test("E55: what is wrong beside the dragged square is still seen: a lock that re
   for (const off of [a![1] - b![1], b![0] - c![0], c![1] - d![1], d![0] - a![0]]) assert.ok(Math.abs(off) < 1e-9, `${JSON.stringify(far(put.sketch))}`);
 });
 
+// The engine calls a lock empty by the steepest lock beside it and by how many there are, so a piece asked alone can say less than the whole sketch.
+test("E55: a drag says the same of locks that repeat as the whole sketch does, frame by frame: beside short lines, a line dragged short, and many locks", async () => {
+  const z = 1 / 64, flat = Math.hypot(1, 1e-12);
+  const beside = (points: DrawnSketch["points"], locks: DrawnSketch["locks"], long: number): DrawnSketch => ({
+    ...T.newSketch("Flat", "top", [0, 0, 0]), points: { ...points, p3: [5, 0], p4: [5 + long, 0], p5: [5, z], p6: [5 + long, z] },
+    items: { l1: { line: ["p1", "p2"] }, l2: { line: ["p3", "p4"] }, l3: { line: ["p5", "p6"] } }, locks: { ...locks, k9: { parallel: ["l2", "l3"] } } });
+  const own = { p1: [1.2, 1.3], p2: [1.22, 1.316] } as DrawnSketch["points"], rise = { p1: [0, 0], p2: [1, 1e-12] } as DrawnSketch["points"];
+  const onItself: DrawnSketch["locks"] = { k1: { on: ["p1", "l1"] } }, sized: DrawnSketch["locks"] = { k1: { size: "l1", value: flat }, k2: { across: ["p1", "p2"], value: 1 } };
+  let many = squares(50); // 200 locks, then a line that rises 1e-12
+  const l = T.line(many, [40, 0], [41, 1e-12]), [a, b] = (l.sketch.items[l.items[0]!] as { line: [string, string] }).line;
+  many = T.addLock(T.addLock(l.sketch, { size: l.items[0]!, value: flat }).sketch, { across: [a, b], value: 1 }).sketch;
+  const cases: [string, DrawnSketch, string, [number, number][], string[]][] = [
+    ["a point on its own line, short lines beside it", beside(own, onItself, z), "p3", [[5.001, 0], [5.002, 0]], ["k1", "k1"]],
+    ["a size that says what across says, short lines beside it", beside(rise, sized, z), "p3", [[5.001, 0], [5.002, 0]], ["k2", "k2"]],
+    ["a line dragged short", beside(own, onItself, 2), "p4", [[6, 0], [5.1, 0], [5 + z, 0], [5 + 2 * z, 0]], ["", "", "k1", "k1"]],
+    ["200 locks beside it", many, "p3", [[2.02, 2.01], [2.04, 2.02]], ["k202", "k202"]],
+  ];
+  for (const [name, start, point, way, want] of cases) {
+    let s = start; const said: string[] = [], whole: string[] = [];
+    for (const to of way) {
+      whole.push((await solveSketch(s)).redundant.join());
+      const r = await solveSketch(s, { drag: { point, to } });
+      said.push(r.redundant.join()); s = r.sketch;
+    }
+    assert.deepEqual([said, whole], [want, want], name);
+  }
+});
+
 // 50 ms means: on the computer where step 2.38 measured 16 ms a frame. Anywhere else it is 3 fixed works. The old way took over 50 of them.
 test("E55: a corner of a sketch with 200 locks drags in under 50 ms a frame", async (t) => {
   const works = await frame(squares(50));
