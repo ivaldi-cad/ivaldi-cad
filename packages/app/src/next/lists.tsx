@@ -1,5 +1,6 @@
 // What the window on the right lists (step S3): the cut list, the shop rules, the checks, the sizes and the parts, all read
 // from the real design. The short rules panel at the top right and the count on the bar read the same rows.
+import type { VNode } from "preact";
 import { fraction } from "@gerarden-cad/core/units";
 import { solidsNotInText, weightText, withWhy } from "@gerarden-cad/core/solids";
 import type { Check } from "@gerarden-cad/geom";
@@ -8,6 +9,10 @@ import type { Ctx } from "../state.tsx";
 import { failingFirst } from "../words.ts";
 import type { Screen } from "./screen.ts";
 
+/** The weights, sizes and counts on the screen are of the piece as last built (E48): a newer one, or a solid of it, is on its way, or the builder has stopped and none will come. Undefined when not. */
+export const behind = (c: Ctx) => (!!c.model && (!!c.workerErr || c.building || c.modelled.pending || (!c.currentSteps && !c.refused))) || undefined;
+/** A list read from the built piece, marked while it is behind. */
+const counted = <P extends { c: Ctx }>(List: (p: P) => VNode) => (p: P) => <div class="counted" aria-busy={behind(p.c)}><List {...p} /></div>;
 /** A rule of the shop's own set is named by its code (R83, CG2, LT1); the other rows are checks every design gets. */
 const isRule = (r: Check) => /^(R|CG|LT)\d/.test(r.rule);
 const failed = (r: Check) => r.state === "FAIL" || r.state === "SKIP";
@@ -37,11 +42,13 @@ function Rows({ c, rules, only }: { c: Ctx; rules: boolean; only?: Check[] }) {
       </li>))}</ul>
   );
 }
-export function Rules({ c, plain }: { c: Ctx; plain?: boolean }) {
+export const Rules = counted(RuleList);
+function RuleList({ c, plain }: { c: Ctx; plain?: boolean }) {
   const rows = rowsOf(c, true);
   return rows.length ? <>{!plain && tallyLine(rows)}<Rows c={c} rules /></> : <p>No shop rule covers this design yet.</p>;
 }
-export function Checks({ c }: { c: Ctx }) {
+export const Checks = counted(CheckList);
+function CheckList({ c }: { c: Ctx }) {
   const rows = rowsOf(c, false);
   return <>{rows.length ? <>{tallyLine(rows)}<Rows c={c} rules={false} /></> : <p>Nothing to check yet.</p>}
     {c.unchecked.length > 0 && <p class="warn">{solidsNotInText(withWhy(c.unchecked, Object.fromEntries(c.notChecked)), "the checks")}</p>}<p class="fine">A pass covers only the line it is on.</p></>;
@@ -49,11 +56,12 @@ export function Checks({ c }: { c: Ctx }) {
 /** The short rules panel beside the part: how it stands, and the first few that fail. */
 export function Glance({ c, s }: { c: Ctx; s: Screen }) {
   const rows = rowsOf(c, true), few = rows.filter(failed).slice(0, 2);
-  return <div class="body">{tallyLine(rows)}{few.length > 0 && <Rows c={c} rules only={few} />}<button onClick={() => s.toggle("rules")}>See every rule</button></div>;
+  return <div class="body counted" aria-busy={behind(c)}>{tallyLine(rows)}{few.length > 0 && <Rows c={c} rules only={few} />}<button onClick={() => s.toggle("rules")}>See every rule</button></div>;
 }
 export const hasRules = (c: Ctx) => rowsOf(c, true).length > 0;
 
-export function Cut({ c }: { c: Ctx }) {
+export const Cut = counted(CutTable);
+function CutTable({ c }: { c: Ctx }) {
   const { cut } = c;
   if (!cut || !c.model) return <p>The cut list comes with the design.</p>;
   interface Line { ids: string[]; qty: number; what: string; size: string; where: string }
@@ -91,7 +99,8 @@ export function Sizes({ c, s }: { c: Ctx; s: Screen }) {
   </>;
 }
 
-export function Parts({ c }: { c: Ctx }) {
+export const Parts = counted(PartList);
+function PartList({ c }: { c: Ctx }) {
   if (!c.model?.parts.length && !c.solidRows.length) return <p>No parts yet.</p>;
   const line = (id: string, name: string, words: string, weight: string) => (
     <li class={id === c.selected ? "line on" : "line"} {...lights(c, [id])}><button class="show" onClick={() => c.setSelected(id)}><b>{name}</b><span>{words}</span></button><span class="st mono">{weight}</span></li>);
