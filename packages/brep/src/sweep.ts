@@ -174,7 +174,7 @@ export function mitred(path: readonly PathStep[], outline: Outline, sweep: (path
     if (!breaks.includes(i)) return undefined;
     const into = runs[i]!, out = runs[(i + 1) % count]!, turn = turns[i]!, corner = { into, out, turn, way: into.end + turn / 2 }; // CAD: half the corner
     // The cut goes a thousandth of the outline clear of it, and more where a run curves away.
-    const wide = reach / 1000 + Math.max(...[into, out].map((run) => (run.bend ? deep(run, turn) ** 2 / run.bend.r : 0)));
+    const wide = reach / 1000 + Math.max(...[into, out].map((run) => (run.bend ? deep(run, turn) ** 2 / run.bend.r : 0))); // CAD: a thousandth, as above; a round leaves its tangent by the square of the way along over its width
     const [{ at: p, along: u }, { at: q, along: v }] = [meet(corner, sides[0]! - wide), meet(corner, sides[1]! + wide)], [dx, dy] = [q[0] - p[0], q[1] - p[1]];
     // As far from a leg as from the middle of a bend is a parabola, which the lines it leaves its two ends along give exactly.
     const f = (dx * v[1] - dy * v[0]) / (u[0] * v[1] - u[1] * v[0]);
