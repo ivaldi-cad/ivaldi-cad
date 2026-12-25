@@ -365,24 +365,49 @@ test("a named size added, renamed, changed or taken out is told as that, and a r
   assert.deepEqual(say([], [S("leg", 2.5)]), ["sizes: leg added at 2-1/2"]);
   assert.deepEqual(say([S("leg", 2)], [S("leg", 2), S("deck", "leg * 2")]), ["sizes: deck added at leg * 2"]);
   assert.deepEqual(say([S("leg", 2), S("deck", "leg * 2")], [S("leg", 2)]), ["sizes: deck taken out (was leg * 2)"]);
-  assert.deepEqual(say([S("leg", 2)], [S("leg", "1 + 1", "Post")]), ["sizes: leg 2 -> 1 + 1", "sizes: leg note not given -> Post"]);
+  assert.deepEqual(say([S("leg", 2)], [S("leg", "1 + 1", "Post")]), ["sizes: leg 2 -> 1 + 1", 'sizes: leg note added: "Post"']);
   assert.deepEqual(say([S("leg", 2)], [S("leg", 2)]), []);
-  // Renamed, and everything that names it with it: one change, not one for each box.
-  assert.deepEqual(say([S("W", 24), S("deck", "w / 2")], [S("span", 24), S("deck", "span / 2")], [plate("W - 4", "deck")], [plate("span - 4", "deck")]), ["sizes: W renamed to span"]);
+  // Renamed, and everything that names it with it: one change, not one for each box. The size after it proves its place.
+  const leg = S("leg", 2), on = (w: string | number) => plate(w, "leg * 2");
+  assert.deepEqual(say([S("W", 24), S("deck", "w / 2"), leg], [S("span", 24), S("deck", "span / 2"), leg], [on("W - 4")], [on("span - 4")]), ["sizes: W renamed to span"]);
   assert.deepEqual(say([S("W", 24)], [S("w", 24)], [plate("W")], [plate("w")]), ["sizes: W renamed to w"], "other letters, the same size");
-  // Renamed and changed in one version, two at once, and one beside others added and taken out.
-  assert.deepEqual(say([S("W", 24), S("leg", 2)], [S("span", 30), S("leg", 2)], [plate("W")], [plate("span")]), ["sizes: W renamed to span", "sizes: span 24 -> 30"]);
-  assert.deepEqual(say([S("W", 24), S("D", 12)], [S("span", 24), S("depth", 12)], [plate("W - D")], [plate("span - depth")]), ["sizes: W renamed to span", "sizes: D renamed to depth"]);
-  assert.deepEqual(say([S("gap", 1), S("leg", 2), S("W", 24), S("rail", 3)], [S("leg", 2), S("span", 24), S("rail", 3), S("new", 5)], [plate("W")], [plate("span")]),
+  assert.deepEqual(say([S("W", 24), S("D", 12), leg], [S("span", 24), S("depth", 12), leg], [on("W - D")], [on("span - depth")]), ["sizes: W renamed to span", "sizes: D renamed to depth"]);
+  assert.deepEqual(say([S("gap", 1), S("rail", 3), S("W", 24), leg], [S("rail", 3), S("span", 24), leg, S("new", 5)], [on("W")], [on("span")]),
     ["sizes: W renamed to span", "sizes: new added at 5", "sizes: gap taken out (was 1)"]);
-  // Nothing uses it, but a new size goes at the end of the list: one in the old one's place is the old one.
-  assert.deepEqual(say([S("gap", 1), S("leg", 2)], [S("space", 1), S("leg", 2)]), ["sizes: gap renamed to space"]);
-  // Not certain: at the end of the list with nothing that uses it, or by another value, it can as well be a new one.
-  assert.deepEqual(say([S("leg", 2), S("gap", 1)], [S("leg", 2), S("lip", 1)]), ["sizes: lip added at 1", "sizes: gap taken out (was 1)"]);
-  assert.deepEqual(say([S("W", 24)], [S("deck", 30)], [plate("W")], [plate("deck")]), ["drawn: Foot Pad width W -> deck", "sizes: deck added at 30", "sizes: W taken out (was 24)"]);
-  // Another design altogether, and one whose plate went over to another size.
-  assert.deepEqual(say([S("a", 1), S("leg", 2)], [S("b", 9), S("leg", 2)]), ["sizes: b added at 9", "sizes: a taken out (was 1)"]);
-  assert.deepEqual(say([S("W", 24), S("leg", 2)], [S("leg", 2), S("deck", 24)], [plate("W")], [plate("deck")]), ["drawn: Foot Pad width W -> deck", "sizes: deck added at 24", "sizes: W taken out (was 24)"]);
+  // A deleted size beside a renamed one whose old name is used again: no size is told as another (the Tester's case).
+  assert.deepEqual(say([S("gap", 4), S("rail", 4)], [S("span", 4), S("rail", 8)], [plate("rail")], [plate("span")]),
+    ["drawn: Foot Pad width rail -> span", "sizes: span added at 4", "sizes: rail 4 -> 8", "sizes: gap taken out (was 4)"]);
+  // Not certain, so gone and new: nothing uses it, nothing sure comes after it, another value, or used where the old one was not.
+  assert.deepEqual(say([S("gap", 1), leg], [S("space", 1), leg], [on(9)]), ["sizes: space added at 1", "sizes: gap taken out (was 1)"]);
+  assert.deepEqual(say([S("W", 24)], [S("deck", 24)], [plate("W")], [plate("deck")]), ["drawn: Foot Pad width W -> deck", "sizes: deck added at 24", "sizes: W taken out (was 24)"]);
+  assert.deepEqual(say([S("W", 24), leg], [S("span", 30), leg], [on("W")], [on("span")]), ["drawn: Foot Pad width W -> span", "sizes: span added at 30", "sizes: W taken out (was 24)"]);
+  assert.deepEqual(say([S("gap", 4), S("rail", 6), leg], [S("span", 4), S("rail", 6), leg], [on("rail")], [on("span")]).at(-1), "sizes: gap taken out (was 4)");
+});
+
+test("two values that read the same are told with every digit, for a size, a part and a setting (step 2.34a)", () => {
+  const say = (path: string, from: unknown, to: unknown) => changeText({ path, from, to });
+  assert.equal(say('sizes["W"].value', 10.00001, 10.00004), "sizes: W 10.00001 -> 10.00004");
+  assert.equal(say('sizes["W"].value', 10.00004, 10), "sizes: W 10.00004 -> 10");
+  assert.equal(say('sizes["W"].value', "10", 10), 'sizes: W "10" -> 10');
+  assert.equal(say('sizes["W"].value', "5 + 5", 10), "sizes: W 5 + 5 -> 10");
+  assert.equal(say('sizes["W"].value', 10.1, 10.125), "sizes: W 10-1/8 [10.1] -> 10-1/8");
+  assert.equal(say('drawn["Pad"].w', 10.00001, 10.00004), "drawn: Pad width 10.00001 -> 10.00004");
+  assert.equal(say('drawn["Pad"].holes[0].d', 0.500001, 0.5), "drawn: Pad hole 1 size 0.500001 -> 0.5");
+  assert.equal(say('drawn["Pad"].at', [0, 0, 10.00001], [0, 0, 10.00004]), "drawn: Pad moved from 0, 0, 10.00001 to 0, 0, 10.00004");
+  assert.equal(say("params.w", "10", 10), 'params.w: "10" -> 10');
+  assert.equal(say("params.w", 10.00001, 10.00004), "params.w: 10.00001 -> 10.00004");
+});
+
+test("a note is told as added, changed or removed, with its text in quotes (step 2.34a)", () => {
+  const say = (from?: string, to?: string) => {
+    const at = (note?: string) => ({ ...scratch([]), sizes: [{ name: "span", value: 4, ...(note === undefined ? {} : { note }) }] }) as Design;
+    return designChanges(at(from), at(to)).map(changeText);
+  };
+  assert.deepEqual(say("not given"), ['sizes: span note removed (was "not given")']);
+  assert.deepEqual(say(undefined, "not given"), ['sizes: span note added: "not given"']);
+  assert.deepEqual(say("Post", "Leg"), ['sizes: span note changed from "Post" to "Leg"']);
+  assert.deepEqual(say("Post", ""), ['sizes: span note removed (was "Post")'], "a box made empty");
+  assert.deepEqual(say(undefined, ""), []);
 });
 
 test("a version that only renames a named size says so in the record, and a record from before still reads, byte for byte (step 2.34a)", () => {
@@ -390,10 +415,10 @@ test("a version that only renames a named size says so in the record, and a reco
   const v1 = { ...scratch([{ ...PAD, w: "W" }]), sizes: [{ name: "W", value: 4 }] } as unknown as Design;
   recordDesign(v1, who, dir);
   // As a version that added a size was written before this step: nothing but the version, and a value in the path of its name.
-  const v2 = { ...v1, version: "v2", sizes: [{ name: "W", value: 5 }, { name: "gap", value: 1 }] } as Design;
+  const v2 = { ...v1, version: "v2", drawn: [{ ...PAD, w: "W", h: "gap * 4" }], sizes: [{ name: "W", value: 5 }, { name: "gap", value: 1 }] } as unknown as Design;
   record({ kind: "design", job: jobName(v1), item: v1.item, version: "v2", ...who, data: { sha256: hashOf(v2), design: v2, changes: [{ path: 'sizes["W"].value', from: 4, to: 5 }, { path: "version", from: "v1", to: "v2" }] } }, dir);
   const file = journalFile(jobName(v1), dir), was = fs.readFileSync(file);
-  const v3 = { ...v2, version: "v3", drawn: [{ ...PAD, w: "span" }], sizes: [{ name: "span", value: 5 }, { name: "gap", value: 1 }] } as unknown as Design;
+  const v3 = { ...v2, version: "v3", drawn: [{ ...PAD, w: "span", h: "gap * 4" }], sizes: [{ name: "span", value: 5 }, { name: "gap", value: 1 }] } as unknown as Design;
   recordDesign(v3, who, dir);
   assert.deepEqual(fs.readFileSync(file).subarray(0, was.length), was);
   assert.deepEqual(history(jobName(v1), dir).slice(1).map((e) => ((e.data as { changes: Change[] }).changes).map(changeText)),

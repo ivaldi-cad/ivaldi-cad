@@ -274,9 +274,11 @@ function boxes(design: Design): [string, unknown][] {
 
 /**
  * The named sizes that were certainly renamed from design a to design b, as [old, new]. A new size goes at the end of the
- * list and a rename keeps its place, so a gone one and a new one belong together only between the same neighbours, and
- * then with two of three signs: a size that stayed comes after them, the value is the same, and all that used the old
- * name uses the new one. With fewer it can as well be another size.
+ * list and a rename keeps its place, so a gone one and a new one belong together only between the same neighbours. Then
+ * the value must be the same, and the boxes that are in both must use the new name exactly where they used the old one,
+ * at least one of them, and a size that kept its name after them must hold in the same two ways: the last ones of a list
+ * can be new. Anything else can as well be another size. What nobody can see: every size made again by hand, moved over
+ * and deleted, until the file is the one a rename gives.
  */
 export function renamedSizes(a: Design, b: Design): [string, string][] {
   const was = a.sizes ?? [], now = b.sizes ?? [], key = (s: NamedSize) => s.name.toLowerCase();
@@ -286,15 +288,18 @@ export function renamedSizes(a: Design, b: Design): [string, string][] {
   if (stayed(was, inB) !== stayed(now, inA)) return letters;
   const between = (list: NamedSize[], other: { has(k: string): boolean }) => list.reduce<NamedSize[][]>((runs, s) => { if (other.has(key(s))) runs.push([]); else runs.at(-1)!.push(s); return runs; }, [[]]);
   const gone = between(was, inB), came = between(now, inA);
-  const pairs = gone.flatMap((run, i) => (run.length === came[i]!.length ? run.map((from, j) => ({ from, to: came[i]![j]!, before: i < gone.length - 1 })) : []));
+  const pairs = gone.flatMap((run, i) => (run.length === came[i]!.length ? run.map((from, j) => ({ from, to: came[i]![j]! })) : []));
   if (!pairs.length) return letters;
   const told = withNames(a, [...letters, ...pairs.map(({ from, to }) => [from.name, to.name] as const)]);
-  const old = boxes(a), next = boxes(told), then = new Map(boxes(b));
-  return [...letters, ...pairs.filter(({ from, to, before }) => {
-    const users = next.filter(([where, v], i) => v !== old[i]![1] && then.has(where) && formulaNames(old[i]![1] as string).some((n) => n.toLowerCase() === key(from)));
-    const same = told.sizes![was.indexOf(from)]!.value === to.value, follow = users.length > 0 && users.every(([where, v]) => then.get(where) === v);
-    return [before, same, follow].filter(Boolean).length >= 2;
-  }).map(({ from, to }): [string, string] => [from.name, to.name])];
+  const names = (v: unknown, k: string) => typeof v === "string" && formulaNames(v).some((n) => n.toLowerCase() === k);
+  const old = boxes(a), then = new Map(boxes(b)), both = boxes(told).flatMap(([where, v], i) => (then.has(where) ? [{ was: old[i]![1], told: v, now: then.get(where) }] : []));
+  /** The value is the same, and what uses the one is what uses the other. */
+  const isOne = (from: NamedSize, to: NamedSize) => {
+    const users = both.filter((x) => names(x.was, key(from)) || names(x.now, key(to)));
+    return told.sizes![was.indexOf(from)]!.value === to.value && users.length > 0 && users.every((x) => x.told === x.now);
+  };
+  const lastSure = was.findLastIndex((s) => inB.has(key(s)) && isOne(s, now.find((x) => key(x) === key(s))!));
+  return [...letters, ...pairs.filter(({ from, to }) => was.indexOf(from) < lastSure && isOne(from, to)).map(({ from, to }): [string, string] => [from.name, to.name])];
 }
 
 /** Deletes a named size nothing uses; refuses one in use, listing what uses it. */

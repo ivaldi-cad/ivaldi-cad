@@ -849,7 +849,7 @@ export function designChanges(before: Design, b: Design): Change[] {
     previousSizes.delete(s.name.toLowerCase());
     if (!previous) { out.push({ path: at(s.name), to: s }); continue; }
     diff(`${at(s.name)}.value`, previous.value, s.value, out);
-    diff(`${at(s.name)}.note`, previous.note, s.note, out);
+    diff(`${at(s.name)}.note`, previous.note || undefined, s.note || undefined, out);
   }
   for (const s of previousSizes.values()) out.push({ path: at(s.name), from: s });
   diff("version", a.version, b.version, out);
@@ -917,9 +917,15 @@ function drawnChanges(a: readonly DrawnStep[], b: readonly DrawnStep[], out: Cha
  * words, by its name, and any other change as its path, "params.w: 76 -> 80".
  */
 export function changeText(c: Change): string {
-  return drawnText(c) ?? sizeText(c) ?? `${c.path}: ${"from" in c ? show(c.from) : "(none)"} -> ${"to" in c ? show(c.to) : "(removed)"}`;
+  const [from, to] = apart(c.from, c.to, show);
+  return drawnText(c) ?? sizeText(c) ?? `${c.path}: ${"from" in c ? from : "(none)"} -> ${"to" in c ? to : "(removed)"}`;
 }
 const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+/** Two values that differ, in words; two that would read the same are given as they are saved, every digit, a text in quotes. */
+export function apart(from: unknown, to: unknown, say: (v: unknown) => string): [string, string] {
+  const a = say(from), b = say(to), saved = (v: unknown) => (Array.isArray(v) ? v.map((x) => JSON.stringify(x)).join(", ") : JSON.stringify(v));
+  return a !== b || from === undefined || to === undefined ? [a, b] : [saved(from), saved(to)];
+}
 
 // A drawn part's change in plain words (QA NEW-03, R-05): "drawn: Foot Pad moved from 0, 0, 1/4 to 6, 0, 1/4", by its
 // name, in the sketch's own words (across and up, length and width, thickness toward you), never a code word.
@@ -944,7 +950,11 @@ function sizeText(c: Change): string | undefined {
   if (!m) return undefined;
   const name = JSON.parse(m[1]!) as string, value = (s: unknown) => inches((s as { value?: unknown }).value);
   if (m[2] === "name") return `sizes: ${name} renamed to ${show(c.to)}`;
-  if (m[2]) return `sizes: ${name} ${m[2] === "note" ? "note " : ""}${inches(c.from)} -> ${inches(c.to)}`;
+  if (m[2] === "note") {
+    const [was, now] = [c.from, c.to].map((v) => JSON.stringify(v));
+    return `sizes: ${name} note ${was === undefined ? `added: ${now}` : now === undefined ? `removed (was ${was})` : `changed from ${was} to ${now}`}`;
+  }
+  if (m[2]) return `sizes: ${name} ${apart(c.from, c.to, inches).join(" -> ")}`;
   return "from" in c ? `sizes: ${name} taken out (was ${value(c.from)})` : `sizes: ${name} added at ${value(c.to)}`;
 }
 
@@ -955,7 +965,7 @@ function drawnText(c: Change): string | undefined {
   const name = JSON.parse(m[1]!) as string, rest = m[2]!;
   if (rest === "") return `drawn: ${name} ${"from" in c ? "taken out" : "added"}`;
   const place = { ".at": "", ".from": "'s start", ".to": "'s end" }[rest];
-  if (place !== undefined) return `drawn: ${name}${place} moved from ${inches(c.from)} to ${inches(c.to)}`;
+  if (place !== undefined) return `drawn: ${name}${place} moved from ${apart(c.from, c.to, inches).join(" to ")}`;
   if (rest === ".ends") return `drawn: ${name}'s ends cut ${endsWords(c.to)} (were ${endsWords(c.from)})`;
   if (rest === ".toward") return `drawn: ${name} thickness toward you: ${c.to === true ? "yes" : "no"} (was ${c.from === true ? "yes" : "no"})`;
   if (rest === ".finish") return `drawn: ${name} finish ${finishWords(c.to)} (was ${finishWords(c.from)})`;
@@ -980,7 +990,7 @@ function drawnText(c: Change): string | undefined {
     if (key !== undefined) { words.push(rest === ".r" ? "corner radius" : (last === "slots" ? SLOT_FIELD[key] : undefined) ?? FIELD[key] ?? key); last = key; }
     else { words[words.length - 1] = `${ONE[last] ?? last} ${Number(i) + 1}`; }
   }
-  return `drawn: ${name} ${words.join(" ")} ${inches(c.from)} -> ${inches(c.to)}`;
+  return `drawn: ${name} ${words.join(" ")} ${apart(c.from, c.to, inches).join(" -> ")}`;
 }
 
 /**
