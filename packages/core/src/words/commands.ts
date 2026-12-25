@@ -146,6 +146,7 @@ const entries: Record<string, CommandWords> = {
       "change takes only what you give it. name= renames it, and every formula that uses it follows.",
       "remove is refused while anything uses it, and the answer names what does.",
       "A value that a part, a solid or the template cannot be built with is refused: the answer names the part and why, and nothing is written.",
+      "When the solid modeller does not start, no solid can be tried, so the change is saved and the answer names every solid that is not checked.",
       WHO,
     ],
     examples: [

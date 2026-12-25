@@ -178,6 +178,18 @@ test("Part of E16, E37 and E40: what cannot be is refused in words by command an
   // A setting of the template is not a named size, and one a size breaks is refused in the template's words.
   const table = written(dir, "Coffee", [], [{ name: "span", value: 48 }], { template: "table.leg@1", params: { L: "span" } });
   await refused(table, ["add", "L", "value=3"], add("L", { value: 3 }), /"L" is a setting of the template already.*Nothing was written/);
+  // Also one the design leaves at its default, in any case of letters, and by a new name for a size it has.
+  const left = written(dir, "Side", [], [], { template: "table.leg@1", params: { L: 48 } });
+  await refused(left, ["add", "D", "value=30"], add("D", { value: 30 }), /^"D" is a setting of the template already, so it cannot be a named size too\. Nothing was written\.$/);
+  await refused(table, ["add", "l", "value=30"], add("l", { value: 30 }), /^"l" is a setting of the template already/);
+  await refused(table, ["change", "span", "name=H"], change("span", { name: "H" }), /^"H" is a setting of the template already/);
+  assert.deepEqual(read(await byCommand([left, "add", "deck", "value=30"])).sizes, [{ name: "deck", value: 30 }]);
+  // A design that holds such a size already, made on the screen, opens, and the size can be changed, renamed out of it or removed.
+  const holds = written(dir, "Held", [], [{ name: "D", value: 30 }], { template: "table.leg@1", params: { L: 48 } });
+  assert.match((await run(["size", holds, "list"])).text, /D +30 +not used/);
+  for (const [words, sizes] of [[["change", "D", "value=31"], [{ name: "D", value: 31 }]], [["change", "D", "name=deck"], [{ name: "deck", value: 30 }]], [["remove", "D"], []]] as const) {
+    assert.deepEqual(read(await byCommand([holds, ...words])).sizes ?? [], sizes, words.join(" "));
+  }
   await refused(table, ["remove", "span"], { action: "remove", name: "span" }, /span is used by setting L; change those first/);
   await refused(table, ["change", "span", "value=1"], change("span", { value: 1 }), /^L is the long side.*only 1" long.*Nothing was written\.$/);
   // A rename reaches the setting.
@@ -203,6 +215,14 @@ test("Part of E40: a value the solid modeller cannot build names the step and wh
   // 6 x 4 x 3 before and 6 x 4 x 3 after: the pad still ends at 3 in, and the block now reaches half way into it.
   assert.ok(Math.abs((thicker.weightLb as number) - (was.weightLb as number)) < 1e-6);
   assert.ok(Math.abs((was.weightLb as number) - 72 * 0.2836) < 1e-3, `${String(was.weightLb)}`);
+  // The look is at the sketches as they will be saved: S is drawn 6 wide with 3 typed, so in the saved design Tool stands clear of Block.
+  const at = (name: string, x: number, y: number, w: number, h: number, typed = w): DrawnSketch => {
+    const sk = T.rectangle(T.newSketch(name, "top", [x, y, 0]), [0, 0], [w, h]).sketch;
+    Object.assign(sk.locks!, { k5: { fixed: "p1" }, k6: { size: "l1", value: typed }, k7: { size: "l2", value: h } });
+    return sk;
+  };
+  const pocket = written(dir, "Pocket", [at("S", 0, 0, 6, 4, 3), block("Block", "S", "T"), at("S2", 4, 2, 2, 2), block("Tool", "S2", 1), { kind: "combine", name: "Pocket", into: "Block", tool: "Tool", op: "cut" }], [{ name: "T", value: 3 }]);
+  await refused(pocket, ["change", "T", "value=2.5"], change("T", { value: 2.5 }), /With this change "Pocket" would no longer build: .*Nothing was written\.$/);
   // A step that did not build before stops no other size, and the right size puts it right.
   const bad = written(dir, "Apart", drawn, [{ name: "T", value: 1 }, { name: "gap", value: 1 }]);
   const right = await byCommand([await byCommand([bad, "change", "gap", "value=2"]), "change", "T", "value=2"]);

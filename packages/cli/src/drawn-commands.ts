@@ -10,6 +10,7 @@ import { stepWords } from "@gerarden-cad/core/words/steps";
 import { lookOver } from "@gerarden-cad/server/src/solids.ts";
 import { COMMANDS } from "./guide.ts";
 import { readDesign, saveVersion, solvedDrawing, type Answer } from "./index.ts";
+import { describeTemplate } from "./templates.ts";
 
 export interface DrawnArgs { command: string; pos: string[]; opt: Record<string, string>; many: Record<string, string[]> }
 type Who = { by: string; why: string };
@@ -192,6 +193,11 @@ function kept(file: string): Design {
 /** The design with every step on: a switched off flange is not worked out, and still holds the sizes it names (E16). */
 const allOn = (d: Design): Design => ({ ...d, drawn: (d.drawn ?? []).map((s) => ({ ...s, off: false })) });
 
+/** A new name for a size is no setting of the template, also not one left at its default: that setting could never be typed again. */
+function notASetting(d: Design, name: string): void {
+  if (describeTemplate(d.template).params.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new Refusal(`"${name}" is a setting of the template already, so it cannot be a named size too.`);
+}
+
 /** The design with one named size added, changed, renamed or taken out. */
 function resized(old: Design, action: string, typed: string, words: [string, string][]): Design {
   const sizes = old.sizes ?? [], given: Partial<NamedSize> = {};
@@ -201,6 +207,7 @@ function resized(old: Design, action: string, typed: string, words: [string, str
     else throw new Refusal(`A named size takes value= and note=, and name= with change, not ${key}=.`);
   }
   if (action === "add") {
+    notASetting(old, typed);
     if (given.value === undefined) throw new Refusal("Give value= for a new size, such as value=24."); // CAD: an example line
     return { ...old, sizes: [...sizes, { name: typed, value: given.value, ...given }] };
   }
@@ -213,7 +220,9 @@ function resized(old: Design, action: string, typed: string, words: [string, str
   if (action === "remove") return { ...old, sizes: deleteSize(allOn(old), found.name).sizes! };
   const { name = found.name, ...rest } = given;
   const changed = { ...old, sizes: sizes.map((s) => (s === found ? { ...s, ...rest } : s)) };
-  return name === found.name ? changed : renameSize(changed, found.name, name);
+  if (name === found.name) return changed;
+  notASetting(old, name);
+  return renameSize(changed, found.name, name);
 }
 
 /** A size reaches steps nobody named here, so the template, the list and the solid modeller all try it before the save: no step that built may stop. */
@@ -250,14 +259,15 @@ export async function drawnCommand(a: DrawnArgs, who: () => Who): Promise<Answer
   const out = a.opt["--out"], version = a.opt["--version"]?.trim();
   const where = { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) };
   if (a.command === "size") {
-    let sized: Design, drawn: DrawnStep[] | undefined;
+    let sized: Design;
     try {
       sized = resized(old, action, name, words);
+      const drawn = (await solvedDrawing(sized)) as DrawnStep[] | undefined; // first, so the look is at the sketches the save writes
+      if (drawn) sized = { ...sized, drawn };
       await sizesHold(old, sized);
-      drawn = ((await solvedDrawing(sized)) as DrawnStep[] | undefined) ?? sized.drawn;
     } catch (e) { throw e instanceof Refusal ? new Refusal(`${e.message} Nothing was written.`) : e; }
     // A rename reaches the template's settings too.
-    return saveVersion(old, Object.fromEntries(Object.entries(sized.params).filter(([k, v]) => old.params[k] !== v)), w, where, drawn, sized.sizes);
+    return saveVersion(old, Object.fromEntries(Object.entries(sized.params).filter(([k, v]) => old.params[k] !== v)), w, where, sized.drawn, sized.sizes);
   }
 
   let next: DrawnStep[];
