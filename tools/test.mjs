@@ -164,14 +164,21 @@ const nodeOptions = [process.env.NODE_OPTIONS, `--import=${pathToFileURL(path.jo
 const BRIEF = process.env.IVALDI_TEST_BRIEF === "1";
 const FULL_LOG = path.join(os.tmpdir(), "ivaldi-test-full.log");
 if (BRIEF) { fs.writeFileSync(FULL_LOG, ""); console.log(`Brief output; the full log is ${FULL_LOG}`); }
+// IVALDI_FINISHED (GitHub's test jobs): a file that gets the name of every test file node finished (tools/finished.mjs).
+// The tests do not get it: a runner that one of them starts would write there too. Each part of the run starts its own list.
+const FINISHED = process.env.IVALDI_FINISHED, partList = path.join(runTmp, "finished.txt");
+if (FINISHED) fs.writeFileSync(FINISHED, "");
+const reporters = ["--test-reporter=spec", "--test-reporter-destination=stdout",
+  ...(FINISHED ? [`--test-reporter=${pathToFileURL(path.join(ROOT, "tools/finished.mjs")).href}`, `--test-reporter-destination=${partList}`] : [])];
 const out = [];
 let status = 0;
 for (const run of runsOf(files, (f) => fs.readFileSync(path.join(ROOT, f), "utf8"))) {
-  const r = await runNode(["--test", "--test-reporter=spec", `--test-timeout=${run.limit}`, `--test-concurrency=${CONCURRENCY}`, ...run.files], {
-    ...process.env, IVALDI_BACKUP: "off", TEMP: runTmp, TMP: runTmp, TMPDIR: runTmp, NODE_OPTIONS: nodeOptions, IVALDI_TS_CACHE: TS_CACHE, NODE_COMPILE_CACHE: JS_CACHE,
+  const r = await runNode(["--test", ...reporters, `--test-timeout=${run.limit}`, `--test-concurrency=${CONCURRENCY}`, ...run.files], {
+    ...process.env, IVALDI_BACKUP: "off", IVALDI_FINISHED: undefined, TEMP: runTmp, TMP: runTmp, TMPDIR: runTmp, NODE_OPTIONS: nodeOptions, IVALDI_TS_CACHE: TS_CACHE, NODE_COMPILE_CACHE: JS_CACHE,
   }, !BRIEF);
   if (BRIEF) { process.stdout.write(brief(r.stdout)); fs.appendFileSync(FULL_LOG, r.stdout); }
   out.push(r.stdout);
+  if (FINISHED) fs.appendFileSync(FINISHED, fs.readFileSync(partList));
   if (r.status !== 0) status = r.status ?? 1;
 }
 
