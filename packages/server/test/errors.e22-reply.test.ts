@@ -12,6 +12,7 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-e22-"));
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { start } = await import("../src/server.ts");
+const { journalFile } = await import("../src/journal.ts");
 let server: http.Server, base = "";
 before(async () => { server = await start(0); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`; });
 after(() => { server.close(); fs.rmSync(data, { recursive: true, force: true }); });
@@ -41,7 +42,7 @@ test("E22: a first save pressed again is the same v1, other work under that name
   const other = await save({ ...o, drawn: [plate(21)] });
   assert.equal(other.status, 400);
   assert.match(other.o.refusal!, /^First already has v1 for this job; open it/);
-  const lines = fs.readFileSync(path.join(data, "journal", "Shop Stock Saving.jsonl"), "utf8").trim().split("\n").filter((l) => l.includes('"item":"First","version":"v1"'));
+  const lines = fs.readFileSync(journalFile("Shop Stock Saving", data), "utf8").trim().split("\n").filter((l) => l.includes('"item":"First","version":"v1"'));
   assert.equal(lines.length, 2, "one design and one check, not two of each");
   await save({ from: first.o.design, drawn: [plate(24)] });
   assert.equal((await save({ from: first.o.design, drawn: [plate(25)] })).o.version, "v3");
@@ -53,7 +54,7 @@ test("E22: the answer says when the version was there already, and the first nam
   const o = { from: first.o.design, drawn: [plate(24)] };
   assert.equal((await save({ ...o, why: "the first reason" })).o.already, undefined);
   assert.equal((await save({ ...o, why: "another reason" })).o.already, true);
-  const whys = fs.readFileSync(path.join(data, "journal", "Shop Stock Saving.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((e) => e.item === "Said" && e.kind === "design" && e.version === "v2").map((e) => e.why);
+  const whys = fs.readFileSync(journalFile("Shop Stock Saving", data), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((e) => e.item === "Said" && e.kind === "design" && e.version === "v2").map((e) => e.why);
   assert.deepEqual(whys, ["the first reason"]);
 });
 

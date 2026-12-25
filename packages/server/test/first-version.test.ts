@@ -15,6 +15,7 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-first-"));
 process.env.IVALDI_DATA = data;
 process.env.IVALDI_BACKUP = "off";
 const { start, designs } = await import("../src/server.ts");
+const { journalFile } = await import("../src/journal.ts");
 
 let server: http.Server;
 let port = 0;
@@ -33,7 +34,7 @@ const has = async (customer: string, job: string, item: string) => {
 };
 /** Every file in the data folder's designs and job record, so a refusal can be shown to write nothing. */
 const files = () => (fs.existsSync(data) ? (fs.readdirSync(data, { recursive: true }) as string[]).filter((f) => /\.(json|jsonl)$/.test(f)).sort() : []);
-const record = (job: string) => fs.readFileSync(path.join(data, "journal", `${job}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { kind: string; item: string; version: string; why: string });
+const record = (job: string) => fs.readFileSync(journalFile(job, data), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { kind: string; item: string; version: string; why: string });
 
 const PLATE = { kind: "plate", name: "Bracket", stock: "sheet 11ga", plane: "front", at: [6, 0, 0], w: 4, h: 4, r: 0.25 };
 const scratch = { schema: SCHEMA, customer: "Scratch Co", job: "Brackets", item: "Wall Bracket", version: "v1", qty: 1, template: "blank@1", params: {}, overrides: [] };
@@ -123,7 +124,7 @@ const table = (job: string, version = "v1", L = 48) => ({
 const who = { by: "Test", why: "Check restored versions" };
 
 test("E22: an old backup beside a newer record leaves both versions taken, even without the designs", async () => {
-  const { recordDesign, journalFile, history, verify } = await import("../src/journal.ts");
+  const { recordDesign, history, verify } = await import("../src/journal.ts");
   const { run } = await import("@gerarden-cad/cli");
   const job = "QA 机", old = path.join(data, "old"), v1 = table("机");
   recordDesign(v1, who, old);
@@ -136,7 +137,7 @@ test("E22: an old backup beside a newer record leaves both versions taken, even 
   fs.writeFileSync(source, JSON.stringify(v1));
   const made = await run(["set", source, "L=52", "--by", who.by, "--why", who.why]);
   assert.equal(made.json.version, "v3", made.text);
-  assert.equal(journalFile(job), first);
+  assert.deepEqual(fs.readFileSync(first), fs.readFileSync(journalFile(job, old)), "the old one stays as it was");
   assert.deepEqual(history(job).filter(e => e.kind === "design").map(e => e.version), ["v1", "v2", "v3"]);
   assert.ok(verify(job).ok);
   recordDesign(table("机", "v2", 54), who, path.join(data, "other"));

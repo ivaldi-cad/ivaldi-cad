@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
+import { journalFile } from "../src/journal.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { SCHEMA } from "@gerarden-cad/core";
 
@@ -35,7 +37,7 @@ try {
 type Said = { version?: string; name?: string; said?: string };
 
 function job() {
-  const data = fs.mkdtempSync(path.join(top, "d-")), folder = path.join(data, "designs", "Shop Stock", "Saving"), record = path.join(data, "journal", "Shop Stock Saving.jsonl");
+  const data = fs.mkdtempSync(path.join(top, "d-")), folder = path.join(data, "designs", "Shop Stock", "Saving"), record = journalFile("Shop Stock Saving", data);
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, "Two v1.json"), JSON.stringify(v1));
   let n = 0;
@@ -52,7 +54,7 @@ function job() {
   };
   const files = () => fs.readdirSync(folder).sort();
   const kept = () => fs.readFileSync(record, "utf8").trim().split("\n").map((l) => JSON.parse(l)).map((e) => `${e.kind} ${e.version}`);
-  return { save, files, kept, lock: `${record}.lock`, record };
+  return { save, files, kept, lock: path.join(data, "journal", createHash("sha256").update("shop stock saving").digest("hex") + ".lock"), record };
 }
 const ago = (f: string, s: number) => { const t = Date.now() / 1000 - s; fs.utimesSync(f, t, t); };
 const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));

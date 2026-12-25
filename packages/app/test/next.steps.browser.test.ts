@@ -102,7 +102,7 @@ test("two sizes that fight each other: the last one is refused in words, and eve
   await step(p, "Block outline").dblclick();
   await size(p, "Width").first().fill("5"); // front and back are both set to 6
   await p.keyboard.press("Enter");
-  await says(p, /does not fit the others, so nothing changed/);
+  await says(p, /^Width 5 does not fit the others, so it was taken back\. These locks fight/);
   assert.equal(await size(p, "Width").first().inputValue(), "6");
   assert.match((await step(p, "Block outline").textContent())!, /6 x 4/);
   assert.equal(await p.locator(".doc small").count(), 0, "nothing to save");
@@ -449,5 +449,305 @@ test("a size undone before the solver has answered stays undone when the answer 
   await says(p, /It cannot be there\./);
   await sketch(A, "6 x 4");
   assert.ok(await undone());
+  await who.close();
+});
+
+/** A sketch 4 deep that nothing is made from, both its sides set to 4, open with its answers held back until "go". */
+async function heldSketch(p: Page, item: string, wide = 6) {
+  const outline = block("Spare", wide, 4, 1)[0] as { locks: object };
+  await start(p, item, [plate("Shelf"), { ...outline, at: [10, 0, 0], locks: { ...outline.locks, k8: { size: "l2", value: 4 }, k9: { size: "l4", value: 4 } } }]);
+  const S = "Spare outline", shut: (() => void)[] = [];
+  let gate: Promise<void> | undefined, holds = 0, answer: object | undefined;
+  await p.route("**/api/solve", async (r) => {
+    const a = answer, wait = gate, got = await r.fetch();
+    if (wait) { holds++; await wait; holds--; }
+    await r.fulfill(a ? { json: a } : { response: got }).catch(() => {});
+  });
+  const go = async () => { gate = undefined; for (const ok of shut.splice(0)) ok(); await p.waitForLoadState("networkidle"); await frames(p); };
+  return { S, go,
+    /** Types these before any answer comes, which is this one for all of them when it is given. */
+    type: async (sizes: [string, string][], say?: object) => {
+      if (!await p.locator(".tools.drawing").count()) await step(p, S).dblclick();
+      await p.locator(".tools [role=status]").getByText(/loose|Sizes set/).waitFor();
+      gate ??= new Promise((ok) => shut.push(ok)); answer = say;
+      for (const [label, n] of sizes) { await size(p, label).first().fill(n); await p.keyboard.press("Enter"); }
+    },
+    answers: (a?: object) => { answer = a; },
+    /** From now on answers come at once; those held back stay held. */
+    free: () => { gate = undefined; answer = undefined; },
+    /** Waits until a question that was asked is really held back. */
+    met: async () => { while (!holds) await p.waitForTimeout(20); },
+    is: async (words: string) => { await step(p, S).locator(".mono").filter({ hasText: words }).waitFor(); },
+  };
+}
+const off = (p: Page, id: string) => p.locator(`[data-tool="${id}"]`).isDisabled();
+
+test("sizes typed quickly are worked out in the order they were typed: an impossible one falls out alone, and each good one is one Undo (step S12a)", async () => {
+  const who = await person(), p = await open(who), { S, go, type, is } = await heldSketch(p, "In order");
+  // Good, impossible, good; then impossible first.
+  for (const [sizes, stops] of [
+    [[["Width", "7"], ["Height", "5"], ["Width", "8"]], ["8 x 4", "7 x 4", "6 x 4"]],
+    [[["Height", "5"], ["Width", "9"]], ["9 x 4", "6 x 4"]],
+  ] as [[string, string][], string[]][]) {
+    await type(sizes);
+    await go();
+    await is(stops[0]!);
+    assert.match((await word(p))!, /^Height 5 does not fit the others, so it was taken back\. These locks fight: [^.]*\. Take one off\.$/);
+    assert.equal(await size(p, "Width").first().inputValue(), stops[0]!.split(" ")[0]);
+    assert.equal(await size(p, "Height").first().inputValue(), "4");
+    await use(p, "finish");
+    for (const stop of stops.slice(1)) { await use(p, "undo"); await is(stop); }
+    assert.ok(await off(p, "undo"), "one Undo for each good size");
+    for (const stop of stops.toReversed().slice(1)) { await use(p, "redo"); await is(stop); }
+    assert.ok(await off(p, "redo"));
+    for (const _ of stops.slice(1)) await use(p, "undo");
+    await is("6 x 4");
+  }
+  assert.equal(await step(p, S).count(), 1);
+  await who.close();
+});
+
+test("a size typed again before the solver has answered takes the place of the one before it at once: refused, it goes back to the last sketch that was right, and Undo lands on the one before, which is asked then, on the old screen too (step S12a)", async () => {
+  const who = await person(), p = await open(who), { go, type, free, met, is } = await heldSketch(p, "Typed again"), asked: string[] = [];
+  const width = (body: string) => String((Object.values(JSON.parse(body).sketch.locks) as { size?: string; value?: number }[]).find((l) => l.size === "l1")?.value ?? "none");
+  p.on("request", (r) => { if (r.url().endsWith("/api/solve")) asked.push(width(r.postData()!)); });
+  await p.route("**/api/solve", (r) => (width(r.request().postData()!) === "99" ? r.fulfill({ json: { ok: false, refusal: "It cannot be there." } }) : r.fallback()));
+  const box = (label: string) => size(p, label).first(), put = async (label: string, n: string) => { await box(label).fill(n); await p.keyboard.press("Enter"); };
+
+  // The answer for 7 is held back, and the next one is refused.
+  await type([["Width", "7"]]);
+  await met(); free();
+  await put("Width", "99");
+  await says(p, /^Width 99 was taken back\. The sketch was refused: It cannot be there\.$/);
+  await is("6 x 4");
+  assert.equal(await box("Width").inputValue(), "6");
+  await use(p, "finish");
+  assert.ok(await off(p, "undo"), "nothing is left of either");
+  assert.equal(await p.locator(".doc small").count(), 0, "nothing is left to save");
+  await go();
+  await is("6 x 4");
+
+  // The next one is good. Undo gives 7, which is asked now and drawn at its size, and Redo is still there.
+  await type([["Width", "7"]]);
+  await met(); free();
+  await put("Width", "9");
+  await is("9 x 4");
+  await go();
+  await is("9 x 4");
+  await use(p, "finish");
+  await use(p, "undo"); await is("7 x 4");
+  await use(p, "redo"); await is("9 x 4");
+  await use(p, "undo"); await is("7 x 4");
+  await use(p, "undo"); await is("6 x 4");
+  assert.ok(await off(p, "undo"));
+
+  // The same on the old screen, which has no screen of ours to ask for it.
+  await type([["Width", "7"], ["Width", "9"]]);
+  await go();
+  await is("9 x 4");
+  await use(p, "finish"); await use(p, "oldscreen");
+  asked.length = 0;
+  await p.keyboard.press("Control+z");
+  await p.waitForLoadState("networkidle");
+  assert.deepEqual(asked, ["7"]);
+  await p.getByRole("button", { name: "Try the new screen" }).click();
+  await is("7 x 4");
+  assert.deepEqual(asked, ["7"], "it is right already");
+  await use(p, "undo"); await is("6 x 4");
+  await who.close();
+});
+
+test("sizes of other boxes between the two keep going in order, each by itself, and a save meanwhile holds the newest (step S12a)", async () => {
+  const who = await person(), p = await open(who), { S, go, type, is } = await heldSketch(p, "Boxes between"), panel = pane(p, "panel"), asked: string[] = [];
+  const width = (body: string) => String((Object.values(JSON.parse(body).sketch.locks) as { size?: string; value?: number }[]).find((l) => l.size === "l1")?.value ?? "none");
+  p.on("request", (r) => { if (r.url().endsWith("/api/solve")) asked.push(width(r.postData()!)); });
+  await p.route("**/api/solve", (r) => (width(r.request().postData()!) === "99" ? r.fulfill({ json: { ok: false, refusal: "It cannot be there." } }) : r.fallback()));
+  /** What the boxes say when the sketch is opened again. A corner that is not held moves with the width, so then it is only not at 12. */
+  const reads = async (...want: string[]) => { await step(p, S).dblclick(); for (const [i, label] of ["Width", "Place X", "Place Y"].entries()) await p.waitForFunction(([l, v]) => (document.querySelector(`.sz[aria-label="${l}"]`) as HTMLInputElement | null)?.value.match(`^(${v})$`), [label, want[i]!]); await use(p, "finish"); };
+
+  // 7 is asked, then typed again: the place is asked without it, and 9 with the place.
+  await type([]); await go(); asked.length = 0;
+  await type([["Width", "7"], ["Place X", "12"], ["Width", "9"]]);
+  await go();
+  await is("9 x 4");
+  assert.deepEqual(asked, ["7", "none", "9"]);
+  await use(p, "finish"); await reads("9", "12", "0");
+  await use(p, "undo"); await is("7 x 4"); await reads("7", "12", "0");
+  await use(p, "undo"); await is("7 x 4"); await reads("7", "-.*", "0");
+  await use(p, "redo"); await use(p, "redo"); await is("9 x 4"); await reads("9", "12", "0");
+  for (const _ of "123") await use(p, "undo");
+  await is("6 x 4");
+  assert.ok(await off(p, "undo"));
+
+  // Refused, it takes the one it took the place of along, and leaves the other box alone.
+  await type([["Width", "7"], ["Place X", "12"], ["Width", "99"]]);
+  await go();
+  await says(p, /^Width 99 was taken back/);
+  await use(p, "finish");
+  await is("6 x 4"); await reads("6", "12", "0");
+  await use(p, "undo"); await reads("6", "0", "0");
+  assert.ok(await off(p, "undo"), "one Undo for the place");
+
+  // Both boxes of the place in one go, because the first was no size, then one of them: the other one stays as typed. Undone before
+  // the answers come, with two that still wait below, Redo is there.
+  await type([["Width", "7"], ["Place X", "there"], ["Place Y", "3"], ["Place X", "12"], ["Place X", "13"]]);
+  await use(p, "finish"); await use(p, "undo");
+  await go();
+  await reads("7", "12", "3");
+  await use(p, "redo"); await reads("7", "13", "3");
+  for (const _ of "123") await use(p, "undo");
+  await reads("6", "0", "0");
+
+  await type([["Width", "7"], ["Width", "8"]]);
+  await use(p, "finish"); await use(p, "files");
+  await panel.getByLabel("Your name").fill("Test"); await panel.getByLabel("Why").fill("Quick");
+  await panel.getByRole("button", { name: /^Save as/ }).click();
+  await p.locator(".doc b", { hasText: "v2" }).waitFor();
+  await panel.getByText("Saved.", { exact: true }).waitFor();
+  await go();
+  await is("8 x 4");
+  assert.equal(await p.locator(".doc small").count(), 0, "nothing is left to save");
+  const file = (fs.readdirSync(process.env.IVALDI_DATA!, { recursive: true }) as string[]).find((f) => /Boxes between v2\.json$/.test(f))!;
+  const { p1, p2 } = JSON.parse(fs.readFileSync(path.join(process.env.IVALDI_DATA!, file), "utf8")).drawn.find((d: { name: string }) => d.name === S).points;
+  near(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]), 8, 1e-6, "on the disk");
+  await who.close();
+});
+
+test("each refusal is a sentence of its own with the name of its size, the last two of them, until that size is typed again (step S12a)", async () => {
+  const who = await person(), p = await open(who), { go, type, answers } = await heldSketch(p, "Refusals"), no = { ok: false, refusal: "It cannot be there." };
+  await type([["Width", "7"], ["Height", "bananas"]], no);
+  assert.match((await word(p))!, /^Height: "bananas" is not a size here\. [^"]*$/);
+  await go();
+  const height = /^Height: "bananas" is not a size here\. Write [^"]*\. /, width = /Width 7 was taken back\. The sketch was refused: It cannot be there\.$/;
+  await says(p, width);
+  assert.match((await word(p))!, height, "the newest stands last");
+  // A third one: the last two stay.
+  await size(p, "Place X").fill("there"); await p.keyboard.press("Enter");
+  await says(p, /^Width 7 was taken back\. The sketch was refused: It cannot be there\. Corner X: "there" is not a size here\. /);
+  answers();
+  await size(p, "Place X").fill("11"); await p.keyboard.press("Enter");
+  await says(p, /^Width 7 was taken back\. The sketch was refused: It cannot be there\.$/);
+  await size(p, "Width").first().fill("6"); await p.keyboard.press("Enter");
+  await p.locator(".nx .word").filter({ hasNotText: "Width 7" }).waitFor();
+  await who.close();
+});
+
+test("Save while the solver still has to answer: the file holds the sketch at its sizes, the screen shows that file, and an impossible size is not saved (step S12a)", async () => {
+  const who = await person(), p = await open(who), { S, go, type, is } = await heldSketch(p, "Quick save"), panel = pane(p, "panel");
+  const saved = () => (fs.readdirSync(process.env.IVALDI_DATA!, { recursive: true }) as string[]).filter((f) => /Quick save v\d+\.json$/.test(f)).sort();
+  const across = () => { const { p1, p2 } = JSON.parse(fs.readFileSync(path.join(process.env.IVALDI_DATA!, saved().at(-1)!), "utf8")).drawn.find((d: { name: string }) => d.name === S).points; return Math.hypot(p2[0] - p1[0], p2[1] - p1[1]); };
+  const save = async () => {
+    if (!await panel.getByLabel("Why").count()) await use(p, "files");
+    await panel.getByLabel("Your name").fill("Test"); await panel.getByLabel("Why").fill("Quick");
+    await panel.getByRole("button", { name: /^Save as/ }).click();
+  };
+  const unsaved = () => p.locator(".doc small").count(), kept = async (n: number) => {
+    await p.locator(".doc b", { hasText: `v${n}` }).waitFor();
+    await panel.getByText("Saved.", { exact: true }).waitFor();
+  };
+  // The answer comes after the save.
+  await type([["Width", "7"]]);
+  await use(p, "finish");
+  await save();
+  await kept(2);
+  near(across(), 7, 1e-6, "on the disk");
+  await is("7 x 4");
+  await go();
+  await is("7 x 4");
+  assert.equal(await unsaved(), 0);
+
+  // The answer comes in the middle of the save.
+  let write!: () => void;
+  const wait = new Promise<void>((r) => { write = r; });
+  await p.route("**/api/save", async (r) => { await wait; await r.continue(); }, { times: 1 });
+  await type([["Width", "8"]]);
+  await use(p, "finish");
+  await save();
+  await go();
+  write();
+  await kept(3);
+  near(across(), 8, 1e-6, "on the disk");
+  await is("8 x 4");
+  assert.equal(await unsaved(), 0, "nothing is left to save");
+  assert.doesNotMatch(await p.locator(".nx").innerText(), /Newer unsaved changes/);
+
+  // An impossible one: the save says so, nothing is written, and the size is taken back when the answer comes.
+  const files = saved();
+  await type([["Height", "5"]]);
+  await use(p, "finish");
+  await save();
+  await panel.getByText(/"Spare outline" cannot be drawn at its sizes: These locks fight.*Nothing was written\./).waitFor();
+  assert.deepEqual(saved(), files);
+  assert.equal(await unsaved(), 1);
+  await go();
+  await says(p, /^Height 5 does not fit the others, so it was taken back\./);
+  await is("8 x 4");
+  assert.equal(await unsaved(), 0);
+  assert.ok(await off(p, "undo"));
+  await who.close();
+});
+
+test("an answer that never comes holds up nothing: not another design with a sketch of the same name, not the next size, and after 20 seconds it is no answer (step S12a)", async () => {
+  const who = await person(), p = await open(who), a = await heldSketch(p, "Never A");
+  p.on("dialog", (d) => void d.accept()); // leave without saving
+  await a.type([["Width", "7"]]);
+  await use(p, "finish");
+  const b = await heldSketch(p, "Never B", 10);
+  await b.type([]);
+  b.free();
+  await size(p, "Width").first().fill("11"); await p.keyboard.press("Enter");
+  await b.is("11 x 4");
+
+  // The size it was about is undone, and another one is typed.
+  await b.type([["Width", "12"]]);
+  await use(p, "finish"); await use(p, "undo");
+  await b.is("11 x 4");
+  b.free();
+  await step(p, b.S).dblclick();
+  await size(p, "Width").first().fill("9"); await p.keyboard.press("Enter");
+  await b.is("9 x 4");
+  await a.go(); await b.go();
+  await b.is("9 x 4");
+  assert.equal(await p.locator(".tools [role=status]").textContent().then((t) => /loose|Sizes set/.test(t!)), true);
+
+  await p.clock.install();
+  await b.type([["Width", "8"], ["Height", "4.5"], ["Width", "13"]]);
+  await p.clock.runFor(10_000); // the page's clock runs on while the sizes are typed, so half of the 20 seconds is left for a slow computer
+  assert.equal(await word(p), "Click a line to see its sizes. Finish sketch goes back to the model.", "it still waits");
+  b.free();
+  await p.clock.runFor(10_500);
+  await says(p, /^Height 4-1\/2 was taken back\. The app could not get an answer from its server\. Try again\.$/); // 8 was typed again, so nobody waits for it
+  await b.is("13 x 4");
+  await who.close();
+});
+
+test("a refusal nobody has read outlives Finish: it goes when that size is typed again, or another sketch or design is opened (step S12a)", async () => {
+  const who = await person(), p = await open(who), { S, go, type, free } = await heldSketch(p, "Unread"), no = { ok: false, refusal: "It cannot be there." };
+  p.on("dialog", (d) => void d.accept());
+  const both = /^Height: "bananas" is not a size here\. .*Width 7 was taken back\. The sketch was refused: It cannot be there\.$/, none = () => p.waitForFunction(() => !/bananas|Width 7/.test(document.querySelector(".nx .word")!.textContent!));
+  const refused = async () => { await type([["Width", "7"], ["Height", "bananas"]], no); await go(); await says(p, both); free(); };
+  await refused();
+  await use(p, "finish");
+  await says(p, both);
+  await step(p, S).dblclick();
+  await size(p, "Height").first().waitFor();
+  await says(p, both);
+  await size(p, "Height").first().fill("4"); await p.keyboard.press("Enter");
+  await says(p, /^Width 7 was taken back\. The sketch was refused: It cannot be there\.$/);
+  await use(p, "finish");
+  await says(p, /^Width 7 was taken back/);
+  await use(p, "plane"); await p.keyboard.press("Enter"); // the first plane is in hand
+  await p.locator(".tools.drawing").waitFor();
+  await none();
+  await use(p, "finish");
+
+  await refused();
+  await p.route("**/api/solids", (r) => r.fulfill({ json: { ok: false, refusal: "It cannot be made." } }));
+  await use(p, "finish");
+  await use(p, "extrude");
+  await says(p, /^Height: "bananas" .*Width 7 was taken back.*It cannot be made\./);
+  await p.keyboard.press("Escape");
+  await openFile(p, "Another", [plate("Shelf")]);
+  await none();
   await who.close();
 });

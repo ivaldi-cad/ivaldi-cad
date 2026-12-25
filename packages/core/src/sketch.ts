@@ -135,6 +135,31 @@ export function arcsNotAsTyped(sk: DrawnSketch): { arc: string; typed: number; w
   });
 }
 
+/**
+ * Is a sketch drawn at every size typed for it, each measured as the solver holds it (lockPrims)? Its locks can fight all the
+ * same: one says again what others say, or an angle is counted the other way round.
+ */
+export function drawnAsTyped({ points, items, locks }: DrawnSketch): boolean {
+  const way = (a: string, b: string): [number, number] => [points[b]![0] - points[a]![0], points[b]![1] - points[a]![1]], long = (a: string, b: string) => Math.hypot(...way(a, b));
+  const line = (id: string) => (items[id] as { line: [string, string] }).line;
+  /** How far off a lock is, in inches. */
+  const off = ({ value: v = 0, ...k }: SketchLock): number => {
+    const [a, b] = (k.distance ?? k.across ?? k.up ?? k.angle ?? []) as [string, string];
+    if (k.across) return way(a, b)[0] - v;
+    if (k.up) return way(a, b)[1] - v;
+    if (k.distance && b in points) return long(a, b) - v;
+    if (k.distance) { const [s, e] = line(b), [x, y] = way(s, e), [p, q] = way(s, a); return Math.abs(x * q - y * p) / Math.hypot(x, y) - v; }
+    if (k.angle) {
+      // Two lines cross at the same angle whichever way each was drawn, so half a turn and the sign do not count. Off by this much at the far end of the longer one.
+      const [m, n] = [way(...line(a)), way(...line(b))], turn = (Math.atan2(n[1], n[0]) - Math.atan2(m[1], m[0])) * 180 / Math.PI; // CAD: degrees
+      return Math.min(...[v, -v].map((x) => Math.abs(turn - x - 180 * Math.round((turn - x) / 180)))) * Math.PI / 180 * Math.max(Math.hypot(...m), Math.hypot(...n)); // CAD: degrees
+    }
+    const it = items[k.size as string]!;
+    return ("circle" in it ? it.d : "arc" in it ? long(it.arc[0], it.arc[1]) : long(...it.line)) - v;
+  };
+  return Object.values(locks ?? {}).every((k) => k.value === undefined || Math.abs(off(k)) <= 0.001); // CAD: a thousandth of an inch, finer than the laser cuts
+}
+
 /** Did a solve move any point, or change any circle, by more than a millionth of an inch? */
 export const sketchMoved = (a: DrawnSketch, b: DrawnSketch): boolean => Object.entries(a.points).some(([id, p]) => Math.abs(p[0] - b.points[id]![0]) > 1e-6 || Math.abs(p[1] - b.points[id]![1]) > 1e-6) || Object.entries(a.items).some(([id, i]) => "circle" in i && Math.abs(i.d - (b.items[id] as { d: number }).d) > 1e-6); // CAD: a millionth of an inch, below any drawn size
 
