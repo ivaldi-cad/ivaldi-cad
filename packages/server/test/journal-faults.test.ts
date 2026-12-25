@@ -41,9 +41,11 @@ for (const [what, a, b] of [
   assert.deepEqual(fs.readdirSync(path.join(dir, "journal")).sort(), [path.basename(first), path.basename(second)].sort());
   for (const [job, expected] of [[a, ["v1", "v2"]], [b, ["v1"]]] as const) {
     const name = path.basename(journalFile(job, dir));
-    if (job === "Test Room" || job === "_CON") assert.equal(name, job + ".jsonl");
-    else if (job.startsWith("棚")) assert.match(name, new RegExp(`^棚+ ${mark(job)}[.]jsonl$`));
-    else assert.equal(name, `${safeName(job)} ${mark(job)}.jsonl`);
+    const start = name.replace(/~[0-9a-f]{16}[.]jsonl$/, ""); // who writes
+    assert.notEqual(start, name);
+    if (job === "Test Room" || job === "_CON") assert.equal(start, job);
+    else if (job.startsWith("棚")) assert.match(start, new RegExp(`^棚+ ${mark(job)}$`));
+    else assert.equal(start, `${safeName(job)} ${mark(job)}`);
     assert.deepEqual(versions(job, base.item, dir).map((e) => e.version), expected);
     assert.ok(lines(dir, job).every((l) => JSON.parse(l).job === job));
     assert.ok(verify(job, dir).ok);
@@ -53,7 +55,7 @@ for (const [what, a, b] of [
 test("E37: a plain name stays byte for byte and a new record and its lock fit on Windows", (t) => {
   const dir = temp();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  assert.equal(path.basename(journalFile("Test Room 12-A", dir)), "Test Room 12-A.jsonl");
+  assert.match(path.basename(journalFile("Test Room 12-A", dir)), /^Test Room 12-A~[0-9a-f]{16}[.]jsonl$/);
   for (const job of ["con .x", "NUl.log", "COM1", "LPT²", "CONIN$", "Room .", "机".repeat(300), "A".repeat(300)]) {
     const name = path.basename(journalFile(job, dir));
     assert.doesNotMatch(name, /^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[\d¹²³]) *(\.|$)|[ .]\.jsonl$/i);
@@ -87,7 +89,7 @@ test("E22: a case variant written while waiting for the first lock is the same j
   });
   record(design("room", "v2"), dir, false);
   assert.equal(journalFile("room", dir), journalFile("Room", dir));
-  assert.deepEqual(lines(dir, "Room").map((l) => JSON.parse(l).job), ["Room", "room"]);
+  assert.deepEqual(history("Room", dir).map((e) => e.job), ["Room", "room"]);
 });
 
 test("E18: restore a backup under another name when a different job owns its old name", (t) => {
@@ -102,7 +104,7 @@ test("E18: restore a backup under another name when a different job owns its old
   fs.copyFileSync(path.join(backup, "QA Caf_.jsonl"), restored, fs.constants.COPYFILE_EXCL);
   assert.deepEqual(history(job, dir).map(e => e.version), ["v1"]);
   record(design(job, "v2"), dir, false);
-  assert.equal(journalFile(job, dir), restored);
+  assert.deepEqual(fs.readFileSync(restored), fs.readFileSync(path.join(backup, "QA Caf_.jsonl")));
   assert.deepEqual(fs.readFileSync(occupied), before);
   const second = oldRecord(dir, "Second", design(job, "v3"), design(job, "v4"));
   assert.ok(verify(job, dir).ok);
@@ -110,7 +112,7 @@ test("E18: restore a backup under another name when a different job owns its old
   assert.equal(verify(job, dir).ok, false);
   assert.match(verify(job, dir).message, /Second.jsonl/);
   assert.ok(backupJob(job, dir, backup).ok);
-  assert.deepEqual(fs.readdirSync(backup).sort(), ["QA Caf_.jsonl", "Restored (1).jsonl", "Second.jsonl"]);
+  assert.deepEqual(fs.readdirSync(backup).sort(), ["QA Caf_.jsonl", "Restored (1).jsonl", "Second.jsonl", path.basename(journalFile(job, dir))].sort());
 });
 
 test("E22: a cut first line in a plain file is still reported when the save is retried", (t) => {
@@ -119,8 +121,9 @@ test("E22: a cut first line in a plain file is still reported when the save is r
   const file = oldRecord(dir, job);
   fs.writeFileSync(file, '{"at":"2026-12');
   record(design(job, "v1"), dir, false);
-  assert.equal(journalFile(job, dir), file);
+  assert.equal(fs.readFileSync(file, "utf8"), '{"at":"2026-12');
   assert.deepEqual(readJournal(job, dir).bad.map((b) => b.line), [1]);
+  assert.deepEqual(versions(job, base.item, dir).map((e) => e.version), ["v1"]);
 });
 
 test("E18: a long job keeps its old file even when a new job is named exactly like the file", (t) => {
@@ -131,53 +134,52 @@ test("E18: a long job keeps its old file even when a new job is named exactly li
   record(design(prefix, "v3"), dir, false);
   assert.deepEqual(fs.readFileSync(file), before);
   record(design(job, "v2"), dir, false);
-  assert.equal(journalFile(job, dir), file);
-  assert.deepEqual(lines(dir, job).map((l) => JSON.parse(l).version), ["v1", "v2"]);
+  assert.deepEqual(fs.readFileSync(file), before);
+  assert.deepEqual(versions(job, base.item, dir).map((e) => e.version), ["v1", "v2"]);
   assert.ok(verify(job, dir).ok);
 });
 
-test("E18, E23: an already mixed record stays intact, accepts both jobs and never takes a third", (t) => {
+test("E18, E23: an already mixed record stays as it was, and each job goes on in a file of its own", (t) => {
   const dir = temp(), a = "Bed 1/2", b = "Bed 1:2";
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = oldRecord(dir, "Bed 1_2", design(a, "v1"), design(b, "v3"));
   const before = fs.readFileSync(file);
   record(design(b, "v4"), dir, false);
   record(design(a, "v2"), dir, false);
-  assert.deepEqual(fs.readFileSync(file).subarray(0, before.length), before);
+  assert.deepEqual(fs.readFileSync(file), before);
   assert.deepEqual(history(a, dir).map((e) => e.version), ["v1", "v2"]);
   assert.deepEqual(history(b, dir).map((e) => e.version), ["v3", "v4"]);
-  assert.equal(journalFile(a, dir), file);
-  assert.equal(journalFile(b, dir), file);
+  assert.notEqual(journalFile(a, dir), journalFile(b, dir));
   assert.ok(verify(b, dir).ok);
-  const after = fs.readFileSync(file);
   record(design("Bed 1_2", "v5"), dir, false);
-  assert.deepEqual(fs.readFileSync(file), after);
-  assert.equal(fs.readdirSync(path.dirname(file)).length, 2);
+  assert.deepEqual(fs.readFileSync(file), before);
+  assert.equal(fs.readdirSync(path.dirname(file)).length, 4);
 });
 
-test("E18, E37: back up both jobs, restore to an empty folder and keep writing each record in place", (t) => {
+test("E18, E37: back up both jobs, restore to an empty folder and go on beside each record", (t) => {
   const dir = temp(), backup = path.join(dir, "copy"), restored = path.join(dir, "restored");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const a = prefix + " East", b = prefix + " West";
   oldRecord(dir, prefix, design(a, "v1"));
-  const occupied = oldRecord(dir, `${b} ${mark(b)}`, design("Other job", "v7"));
+  const who = /~[0-9a-f]{16}(?=[.]jsonl$)/.exec(journalFile(b, dir))![0];
+  const occupied = oldRecord(dir, `${b} ${mark(b)}${who}`, design("Other job", "v7"));
   const before = fs.readFileSync(occupied);
   record(design(b, "v2"), dir, false);
   assert.deepEqual(fs.readFileSync(occupied), before);
-  assert.equal(path.basename(journalFile(b, dir)), `${b} ${mark(b, 32)}.jsonl`);
+  assert.equal(path.basename(journalFile(b, dir)), `${b} ${mark(b, 32)}${who}.jsonl`);
   assert.ok(backupJob(b, dir, backup).ok);
   fs.unlinkSync(occupied); // The shorter spelling is now free. The job must still find its longer mark.
   assert.deepEqual(backupAll(dir, backup), { copied: 2, files: 0, failed: [] });
   fs.cpSync(backup, path.join(restored, "journal"), { recursive: true });
   for (const [job, version] of [[a, "v1"], [b, "v2"]] as const) {
-    assert.deepEqual(fs.readFileSync(journalFile(job, restored)), fs.readFileSync(journalFile(job, dir)));
+    assert.deepEqual(history(job, restored), history(job, dir));
     record(design(job, "v3"), restored, backup);
     assert.deepEqual(history(job, restored).map((e) => e.version), [version, "v3"]);
     assert.ok(verify(job, restored).ok);
     const file = journalFile(job, restored);
     assert.deepEqual(fs.readFileSync(path.join(backup, path.basename(file))), fs.readFileSync(file));
   }
-  assert.equal(fs.readdirSync(path.join(restored, "journal")).length, 2);
+  assert.equal(fs.readdirSync(path.join(restored, "journal")).length, 4);
 });
 
 test("M2: a half-written last line does not lock the record: the next entry is still taken, and history reads every good entry and names the bad line", () => {
@@ -244,13 +246,13 @@ test("M3: a line edited after the fact is reported with its line number", () => 
 
 test("M3: entries written before the chain existed still read, and the chain starts with the first entry that has one", () => {
   const dir = temp();
-  const file = journalFile(base.job, dir);
+  const file = path.join(dir, "journal", base.job + ".jsonl");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const old = [1, 2].map((i) => JSON.stringify({ at: `2026-12-0${i}T00:00:00.000Z`, kind: "correction", job: base.job, item: base.item, version: "v1", by: "Dave", why: `old ${i}`, data: {} }));
   fs.writeFileSync(file, old.join("\n") + "\n");
   record(entry("new"), dir, false);
   assert.deepEqual(history(base.job, dir).map((x) => x.why), ["old 1", "old 2", "new"]);
-  assert.equal(JSON.parse(lines(dir)[2]!).prev, sha(old[1]!));
+  assert.equal(JSON.parse(lines(dir)[0]!).prev, sha(""));
   assert.equal(verify(base.job, dir).ok, true);
 });
 

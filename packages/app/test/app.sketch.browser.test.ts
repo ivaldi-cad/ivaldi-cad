@@ -15,6 +15,7 @@ import { fraction, isFromSketch, parseInches, SCHEMA, sketchTools as T, worldBox
 import { planeFrame } from "@gerarden-cad/core/drawn-common";
 import { toWorld } from "@gerarden-cad/core/part";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
+import { recordOf } from "./job-record.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-app-sketch-"));
 process.env.IVALDI_DATA = data;
@@ -1508,7 +1509,7 @@ test("A4 a typed v1 draft stays separate from saved v2 across profile relaunch",
       assert.deepEqual(fs.readFileSync(file), original);
       baseline = snapshot();
       const addedFiles = [path.relative(data, file), path.normalize(saved.saved),
-        path.normalize("journal/Synthetic Revision recovery.jsonl")];
+        recordOf(data, "Synthetic Revision recovery")];
       const expected = new Set(prior.keys());
       for (const name of addedFiles) {
         assert.ok(!prior.has(name), `expected a new file: ${name}`);
@@ -1741,7 +1742,7 @@ test("A4 a restored typed draft survives a blocked Save and can be saved after r
       await p.locator(".sketch .saved").filter({ hasText: /Saved v2/ }).waitFor();
       await waitForDraftTombstone(p, target.key);
       assert.equal(await stored(p, other.key), other.value);
-      const journal = path.normalize("journal/Synthetic Recovery retry.jsonl");
+      const journal = recordOf(data, "Synthetic Recovery retry");
       assert.deepEqual(inventory(), [...initial, path.normalize(answer.saved), journal].sort());
       const entries = fs.readFileSync(path.join(data, journal), "utf8").trim().split("\n").map((line) => JSON.parse(line));
       assert.deepEqual(entries.map(({ kind, item, version }) => ({ kind, item, version })), [
@@ -1792,9 +1793,8 @@ test("a committed Save with a lost reply keeps its exact retry guard across a ca
     .filter((entry) => entry.isFile())
     .map((entry) => path.join(entry.parentPath, entry.name)).sort()
     .map((file) => [path.relative(data, file), fs.readFileSync(file)] as const);
-  const journal = path.join(data, "journal/Synthetic fixture Save recovery refresh.jsonl");
   const entries = () => {
-    const text = fs.readFileSync(journal, "utf8");
+    const text = fs.readFileSync(path.join(data, recordOf(data, "Synthetic fixture Save recovery refresh")), "utf8");
     assert.ok(text.endsWith("\n"));
     const lines = text.slice(0, -1).split("\n");
     return lines.map((line, index) => {
@@ -2119,8 +2119,7 @@ test("A4 saving restored v1 preserves the same design's independent v2 draft", a
   };
   let old: Awaited<ReturnType<typeof record>>, newer: Awaited<ReturnType<typeof record>>;
   let v2File: string, v2Bytes: Buffer, v2Sketch: DrawnSketch;
-  const journal = path.normalize("journal/Synthetic Sibling recovery.jsonl");
-  let beforeSave: string[], journalBefore: Buffer;
+  let journal: string, beforeSave: string[], journalBefore: Buffer;
   let journalAfter: Buffer, successor: string;
   try {
     await withProfile(async (open) => {
@@ -2133,6 +2132,7 @@ test("A4 saving restored v1 preserves the same design's independent v2 draft", a
       v2Bytes = fs.readFileSync(v2File);
       await setup.close();
       beforeSave = inventory();
+      journal = recordOf(data, "Synthetic Sibling recovery");
       journalBefore = fs.readFileSync(path.join(data, journal));
       const sibling = await open("v2");
       await checkSketch(sibling, v2Sketch);

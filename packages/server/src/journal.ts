@@ -3,9 +3,12 @@
 // customer change and approval, each with who and why, so the golden jobs can
 // later become the exam and the training data for our own model.
 //
-// Kept on this computer only: <data>/journal/<job>.jsonl, where <data> is
-// IVALDI_DATA if set, else data/ in the repo (git ignores it: customer designs
-// never go in the repo). One JSON object per line, append only: a line is
+// Kept in <data>/journal/, where <data> is IVALDI_DATA if set, else data/ in
+// the repo (git ignores it: customer designs never go in the repo). Each
+// writer (this computer, for this data folder) adds to a file of its own,
+// <job>~<writer>.jsonl, so a sync program that keeps one file of each name
+// loses nothing (step L2a). <job>.jsonl, from before that, is only read. A
+// job's history is all its files. One JSON object per line, append only: a line is
 // never rewritten or deleted. Each entry carries the sha256 of the line
 // before it (prev), so a line changed or taken out after the fact is found
 // (verify). Money is never kept here (it lives on the
@@ -48,6 +51,8 @@ export interface Entry {
    * Entries written before 9 Dec 2026 have none; the chain starts at the first that does.
    */
   prev?: string;
+  /** Its place in the job's history, when this computer's clock said an earlier time than an entry already there. */
+  after?: string;
 }
 
 /** Whether a journal was copied to its backup folder, in plain words. */
@@ -92,7 +97,7 @@ export function backupDir(dir: string, platform: string = process.platform): str
  */
 export function backupJob(job: string, dir = dataDir(), backup = backupDir(dir)): Backup {
   if (!backup) return { ok: true, message: NO_BACKUP };
-  return backupHeld(new Map(journalFiles(job, dir).map((file) => [file, backup])));
+  return backupHeld(new Map(journalFiles(job, dir).files.map((file) => [file, backup])));
 }
 
 const NO_BACKUP = "No backup folder for this data folder (IVALDI_BACKUP is off, or IVALDI_DATA points elsewhere), so nothing was copied.";
@@ -101,9 +106,11 @@ const NO_BACKUP = "No backup folder for this data folder (IVALDI_BACKUP is off, 
  * Copies a journal file to the backup folder (QA 2026-12-09, M3): only when
  * the backup's copy is an exact start of this PC's file; written under a new
  * name, renamed into place, then read back and compared byte for byte.
+ * Another writer's file goes under a name with this one's mark, as that writer may use the same backup folder.
  */
 function backupFile(file: string, backup: string): Backup {
-  const name = path.basename(file);
+  const own = path.basename(file), me = writer(path.dirname(path.dirname(file)));
+  const name = WRITTEN.test(own) && !own.endsWith(`~${me}.jsonl`) ? own.replace(/\.jsonl$/, ` (${me}).jsonl`) : own;
   const copy = path.join(backup, name);
   let tmp: string | undefined;
   try {
@@ -111,6 +118,8 @@ function backupFile(file: string, backup: string): Backup {
     const local = fs.readFileSync(file);
     if (fs.existsSync(copy)) {
       const there = fs.readFileSync(copy);
+      // The sync may be behind the backup with another writer's file. That is no loss here.
+      if (COPIED.test(name) && there.subarray(0, local.length).equals(local)) return { ok: true, message: `The backup at ${copy} already holds it.` };
       if (there.length > local.length) {
         return { ok: false, message: `The backup of ${name} is longer than this PC's copy, so it was not overwritten. It may hold entries this PC lost: tell Dave.` };
       }
@@ -154,13 +163,42 @@ export function backupAll(dir = dataDir(), backup = backupDir(dir)): { copied: n
 /** The job name the journal files a design under: customer and job, as the shop files folder is named. */
 export const jobName = (d: Pick<Design, "customer" | "job">): string => `${d.customer} ${d.job}`;
 
-/** The same lookup for reads, writes, locks and backups. */
+/** The file this writer adds a job's entries to. It may not be there yet. */
 export function journalFile(job: string, dir = dataDir()): string {
-  return journalFiles(job, dir)[0]!;
+  return journalFiles(job, dir).own;
 }
 
-function markedName(job: string, mark: string): string {
-  const end = ` ${mark}.jsonl`;
+/** A file one writer adds to, and the backup of another writer's file. */
+const WRITTEN = /~[0-9a-f]{16}\.jsonl$/, COPIED = /~[0-9a-f]{16} \([0-9a-f]{16}\)\.jsonl$/; // CAD: the length of a writer's mark
+
+let known: { file: string; id: string } | undefined;
+/**
+ * The mark of who writes in this data folder. It comes from a number kept in the person's own folder, never in the data
+ * folder, with the computer's name and the folder's place, so a copy of either folder is another writer.
+ * shortcut: a whole disk copied to a computer that keeps the same name is the same writer; ask for a new number if that is ever done.
+ */
+function writer(dir: string): string {
+  const file = path.join(os.homedir(), ".ivaldi", "writer");
+  if (known?.file !== file) known = { file, id: writerId(file) };
+  let real = path.resolve(dir);
+  try { real = fs.realpathSync.native(real); } catch { /* not made yet */ }
+  return sha256(JSON.stringify([known.id, os.hostname(), real])).slice(0, 16); // CAD: as long as the mark of a job name
+}
+
+function writerId(file: string): string {
+  const read = () => { try { return /^[0-9a-f-]{36}$/.exec(fs.readFileSync(file, "utf8").trim())?.[0]; } catch { return undefined; } }; // CAD: the letters in a UUID
+  const there = read(), id = crypto.randomUUID();
+  if (there) return there;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(`${file}.${id}`, id + "\n", { flag: "wx" });
+    fs.renameSync(`${file}.${id}`, file);
+  } catch { /* It cannot be kept: this program is then a writer of its own, which loses nothing. */ }
+  return read() ?? id;
+}
+
+function markedName(job: string, mark: string, end: string): string {
+  end = ` ${mark}${end}`;
   // The temporary backup suffix is shorter than a lock set aside with its UUID.
   let room = 255 - ".new.lock.".length - 36 - 1 - end.length; // CAD: disk bytes less the lock, UUID, device prefix and ending
   let start = "";
@@ -173,7 +211,8 @@ function markedName(job: string, mark: string): string {
 }
 
 // Cache the owners, never the entries. Watch just the active folder. A dropped watch falls back to checking every stamp.
-const owners = new Map<string, { stat: fs.Stats; jobs: Set<string> }>();
+// Each owner has the place in time of its last entry in that file.
+const owners = new Map<string, { stat: fs.Stats; jobs: Map<string, number> }>();
 let current = "", checked = 0, watch: fs.FSWatcher | undefined;
 function watchRecords(folder: string, large: boolean) {
   if (folder !== current) {
@@ -191,51 +230,69 @@ function watchRecords(folder: string, large: boolean) {
   }
 }
 
-function ownersOf(name: string, file: string): Set<string> | undefined {
+/**
+ * An entry's place in the history: its time, but never before the entry it was written after, in its own file or (after) in
+ * another. So a clock that is behind cannot put a new version before the one it came from.
+ */
+const placeOf = (e: Entry, last: number) => Math.max(last, Date.parse(e.at) || 0, e.after ? Date.parse(e.after) || 0 : 0);
+
+function ownersOf(name: string, file: string): Map<string, number> | undefined {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!stat?.isFile()) { owners.delete(name); return undefined; }
   const was = owners.get(name);
   if (was && was.stat.size === stat.size && was.stat.mtimeMs === stat.mtimeMs &&
       was.stat.ctimeMs === stat.ctimeMs && was.stat.ino === stat.ino) return was.jobs;
-  const jobs = new Set<string>();
+  const jobs = new Map<string, number>();
   for (const { l } of linesOf(fs.readFileSync(file, "utf8"))) {
     try {
-      const job = JSON.parse(l)?.job;
-      if (typeof job === "string") jobs.add(job.toLowerCase());
+      const e = JSON.parse(l), job = e?.job;
+      if (typeof job === "string") jobs.set(job.toLowerCase(), placeOf(e, jobs.get(job.toLowerCase()) ?? 0));
     } catch { /* readJournal reports broken lines */ }
   }
   owners.set(name, { stat, jobs });
   return jobs;
 }
 
-/** All records naming this job, in filename order. Only a job with no history needs a new name. */
-function journalFiles(job: string, dir: string, reading = false): string[] {
+/** All records naming this job, in filename order, and the one this writer adds to. */
+function journalFiles(job: string, dir: string, reading = false): { own: string; files: string[] } {
   const folder = path.join(dir, "journal"), key = job.toLowerCase();
   const names = fs.existsSync(folder) ? fs.readdirSync(folder).filter(n => n.endsWith(".jsonl")) : [];
   // Small folders need no watcher. Always list, recheck matches and refresh every stamp before writing.
   watchRecords(folder, names.length >= 100); // CAD: watching pays off at hundreds of files
   const warm = reading && !inside && watch && Date.now() - checked < 1000; // CAD: bound a missed event to one second
-  const matches: string[] = [];
+  const matches: string[] = [], cut: string[] = []; // cut: no line that reads, so it names no job yet
   for (const name of names) {
     const known = warm && owners.get(name);
-    if (known && !known.jobs.has(key)) continue;
-    const file = path.join(folder, name);
-    if (ownersOf(name, file)?.has(key)) matches.push(file);
+    if (known && known.jobs.size && !known.jobs.has(key)) continue;
+    const file = path.join(folder, name), jobs = ownersOf(name, file);
+    if (jobs?.has(key)) matches.push(file);
+    else if (jobs?.size === 0) cut.push(name);
   }
   if (warm && !matches.length) return journalFiles(job, dir);
   if (!warm && watch) checked = Date.now();
-  if (matches.length) return matches.sort();
+  matches.sort();
+  if (reading && matches.length && !cut.length) return { own: "", files: matches }; // a read adds nothing, so it needs no name to add to
+  const end = `~${writer(dir)}.jsonl`, own = matches.find((f) => f.endsWith(end)) ?? path.join(folder, newName(job, names, end));
+  // The name of a cut file says whose it is, so it is read and reported.
+  const start = path.basename(own).slice(0, -end.length);
+  for (const name of cut) {
+    if (name === start + ".jsonl" || (name.startsWith(start + "~") && WRITTEN.test(name))) matches.push(path.join(folder, name));
+  }
+  return { own, files: matches.length ? matches : [own] };
+}
+
+/** The name of a new record: none that another job has. */
+function newName(job: string, names: string[], end: string): string {
   if (!/[^ .]/.test(job)) throw new Refusal(`"${job}" cannot be used as a job name: give it some letters or numbers.`);
   const plain = job.length <= 120 && /^[A-Za-z0-9 ._-]+$/.test(job) && safeName(job) === job;
   const hash = crypto.hash("sha512", JSON.stringify(job));
   const fold = (s: string) => s.normalize().toLowerCase();
   for (const n of [0, 16, 32, 64, 128]) { // CAD: double the number of hex digits through the full hash
     if (!n && !plain) continue;
-    const name = n ? markedName(job, hash.slice(0, n)) : job + ".jsonl";
-    const file = path.join(folder, name);
+    const name = n ? markedName(job, hash.slice(0, n), end) : job + end;
     // A cut first line has no owner yet. Preserve it and report it on retry.
     const folded = fold(name);
-    if (!names.some(other => fold(other) === folded) || owners.get(name)?.jobs.size === 0) return [file];
+    if (!names.some(other => fold(other) === folded) || owners.get(name)?.jobs.size === 0) return name;
   }
   throw new Refusal(`Every record name for "${job}" is already taken by another job. Nothing was written.`);
 }
@@ -323,29 +380,13 @@ let inside: { job: string; file: string; mine: () => boolean } | undefined;
 export function oneAtATime<T>(job: string, fn: (mine: () => boolean) => T, dir = dataDir()): T {
   const folder = path.join(dir, "journal");
   fs.mkdirSync(folder, { recursive: true });
-  let file = journalFile(job, dir);
-  // Before the first line exists, simultaneous spellings of the same job must agree on a single lock.
-  const claim = !fs.existsSync(file) && lockJournal(path.join(folder, sha256(job.toLowerCase()) + ".new"), job);
-  let lock;
-  try {
-    if (claim) {
-      file = journalFile(job, dir);
-      if (!fs.existsSync(file)) {
-        for (const name of fs.readdirSync(folder).filter(n => n.endsWith(".jsonl.lock"))) {
-          try {
-            if (fs.readFileSync(path.join(folder, name), "utf8").endsWith("\n" + sha256(job.toLowerCase()))) {
-              file = path.join(folder, name.slice(0, -".lock".length));
-              break;
-            }
-          } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
-        }
-      }
-    }
-    lock = lockJournal(file, job);
-  } finally { if (claim) claim.unlock(); }
+  // One lock for the job, whoever writes and however it is spelled.
+  const lock = lockJournal(path.join(folder, sha256(job.toLowerCase())), job);
   const outer = inside;
-  inside = { job: job.toLowerCase(), file, mine: lock.mine };
-  try { return fn(lock.mine); } finally { inside = outer; lock.unlock(); }
+  try {
+    inside = { job: job.toLowerCase(), file: journalFile(job, dir), mine: lock.mine };
+    return fn(lock.mine);
+  } finally { inside = outer; lock.unlock(); }
 }
 
 /**
@@ -363,13 +404,11 @@ function leftBehind(lock: string, text: string): boolean {
 }
 
 /**
- * Takes the journal's lock file, so a second writer (the app's Save and a command at the same moment) waits instead of
+ * Takes the job's lock file, so a second writer (the app's Save and a command at the same moment) waits instead of
  * reading the same last line (audit 2026-12-14, finding 2).
  */
 function lockJournal(file: string, job: string): { mine: () => boolean; unlock: () => void } {
-  // A restored copy may already use the full filename allowance.
-  const stem = Buffer.byteLength(path.basename(file)) > 210 ? path.join(path.dirname(file), sha256(file)) : file; // CAD: leave room for the lock and UUID
-  const lock = `${stem}.lock`, text = `${os.hostname()}\n${process.pid}\n${crypto.randomUUID()}\n${sha256(job.toLowerCase())}`;
+  const lock = `${file}.lock`, text = `${os.hostname()}\n${process.pid}\n${crypto.randomUUID()}`;
   // Only a lock that is not there reads as none: one Windows will not open for a moment is asked again, or its owner would leave it behind.
   const patient = <T>(fn: () => T): T | undefined => {
     for (let n = 0; ; n++) {
@@ -424,9 +463,9 @@ function validateRecord(e: Omit<Entry, "at" | "prev">): void {
   if (hit) throw new Refusal(`The journal never keeps money: "${hit}" looks like a cost, rate, margin, price, markup or labour figure. Money is kept on the pricing side only.`);
 }
 
-function recordLine(e: Omit<Entry, "at" | "prev">, at: string, prev: string) {
+function recordLine(e: Omit<Entry, "at" | "prev">, at: string, prev: string, after?: string) {
   const entry: Entry = {
-    at, kind: e.kind, job: e.job, item: e.item, version: e.version, by: e.by.trim(), why: e.why.trim(), data: e.data ?? {}, prev,
+    at, kind: e.kind, job: e.job, item: e.item, version: e.version, by: e.by.trim(), why: e.why.trim(), data: e.data ?? {}, prev, ...(after ? { after } : {}),
   };
   const line = JSON.stringify(entry);
   if (line.includes(EM_DASH)) throw new Refusal(`The journal follows the house rule: no em dash. Use a plain hyphen instead.`);
@@ -448,13 +487,16 @@ export function record(e: Omit<Entry, "at" | "prev">, dir = dataDir(), backup: s
   const file = inside.file;
   if (!inside.mine()) throw new Error(`Another save for "${e.job}" took over the job record while this one was stopped.`);
   const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-  const { entry, line } = recordLine(e, new Date().toISOString(), sha256(linesOf(before).at(-1)?.l ?? ""));
+  const { files } = journalFiles(e.job, dir), at = new Date();
+  const last = (list: string[]) => Math.max(0, ...list.map((f) => owners.get(path.basename(f))?.jobs.get(inside!.job) ?? 0));
+  const others = last(files.filter((f) => f !== file)), after = others >= Math.max(at.getTime(), last([file])) ? new Date(others + 1).toISOString() : undefined;
+  const { entry, line } = recordLine(e, at.toISOString(), sha256(linesOf(before).at(-1)?.l ?? ""), after);
   // Close a cut line first so the new entry stands on its own.
   const guard = before && !before.endsWith("\n") ? "\n" : "";
   owners.delete(path.basename(file));
   fs.appendFileSync(file, guard + line + "\n", { encoding: "utf8", flag: "a" });
   if (held) {
-    for (const part of backup ? journalFiles(e.job, dir) : [file]) {
+    for (const part of backup ? new Set([...files, file]) : [file]) {
       if (!held.has(part) || backup) held.set(part, backup || false);
     }
   } else if (backup) {
@@ -499,10 +541,10 @@ function chainOf(job: string, text: string): Chain {
     : { ok: true, message: `The job record for "${job}" has no chained entries yet (written before 9 Dec 2026, or empty), so it cannot be checked line by line.` };
 }
 
-/** Checks a job's journal line by line: the first line that is not as it was written, with its line number (QA 2026-12-09, M3). */
+/** Checks each file of a job's journal line by line: the first line that is not as it was written, with its line number (QA 2026-12-09, M3). */
 export function verify(job: string, dir = dataDir()): Chain {
-  const checks = journalFiles(job, dir).map(file => checkFile(job, file).chain);
-  return checks.find(check => !check.ok) ?? checks[0]!;
+  const checks = journalFiles(job, dir).files.map(file => checkFile(job, file).chain), broken = checks.filter(check => !check.ok);
+  return broken.length ? { ...broken[0]!, message: broken.map(check => check.message).join(" ") } : checks[0]!;
 }
 
 function checkFile(job: string, file: string) {
@@ -516,17 +558,19 @@ function checkFile(job: string, file: string) {
 export interface BadLine { line: number; message: string }
 
 /**
- * Everything in a job's journal: every entry that reads, in the order
- * written; each line that does not (cut short, or edited by hand), named and
+ * Everything in a job's journal, from all its files: every entry that reads,
+ * once, in an order that is the same on every computer that has the same
+ * files, whatever they are called; each line that does not (cut short, or edited by hand), named and
  * skipped, never thrown; and whether the chain holds (verify).
  */
 export function readJournal(job: string, dir = dataDir()): { entries: Entry[]; bad: BadLine[]; chain: Chain } {
-  const entries: Entry[] = [], bad: BadLine[] = [];
-  const files = journalFiles(job, dir, true), seen = new Set<string>(), designs = new Map<string, string>();
+  const placed: { e: Entry; place: number }[] = [], bad: BadLine[] = [];
+  const files = journalFiles(job, dir, true).files.map((file) => ({ file, ...checkFile(job, file) })), seen = new Set<string>(), designs = new Map<string, string>();
   const warnings = new Set<string>();
   let chain: Chain | undefined;
-  for (const file of files) {
-    const { text, chain: checked } = checkFile(job, file);
+  if (files.length > 1) files.sort((a, b) => a.text < b.text ? -1 : a.text > b.text ? 1 : 0); // by what is in them, for entries of the same moment
+  for (const { file, text, chain: checked } of files) {
+    let last = 0;
     if (!checked.ok) warnings.add(checked.message);
     if (!chain || chain.ok) chain = checked;
     for (const { l, n } of linesOf(text)) {
@@ -536,8 +580,10 @@ export function readJournal(job: string, dir = dataDir()): { entries: Entry[]; b
         bad.push({ line: n, message: `Line ${n} of ${file} does not read (cut short, or edited by hand), so it was skipped. Do not edit the journal by hand; tell Dave.` });
         continue;
       }
-      if (typeof e.job !== "string" || e.job.toLowerCase() !== job.toLowerCase() || seen.has(l)) continue;
-      entries.push(e);
+      if (typeof e.job !== "string" || e.job.toLowerCase() !== job.toLowerCase()) continue;
+      if (files.length > 1) last = placeOf(e, last);
+      if (seen.has(l)) continue;
+      placed.push({ e, place: last });
       if (files.length > 1) seen.add(l); // A sync copy can repeat the whole start of another record.
       if (e.kind === "design" && isObject(e.data)) {
         const key = JSON.stringify([e.item, e.version]);
@@ -548,8 +594,8 @@ export function readJournal(job: string, dir = dataDir()): { entries: Entry[]; b
       }
     }
   }
-  if (files.length > 1) entries.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
-  return { entries, bad, chain: warnings.size ? { ...chain, ok: false, message: [...warnings].join(" ") } : chain! };
+  if (files.length > 1) placed.sort((a, b) => a.place - b.place);
+  return { entries: placed.map((x) => x.e), bad, chain: warnings.size ? { ...chain, ok: false, message: [...warnings].join(" ") } : chain! };
 }
 
 /** Every entry for a job, in the order written. A line that does not read is skipped (readJournal names it). */
