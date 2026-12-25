@@ -196,7 +196,7 @@ function readStep(step: unknown) {
       plane(f.plane, "the plane"); depth();
       list(f.circles, "circles is", 1, "Give at least one circle, with its id, x, y and d.").forEach((v, j) => {
         const c = fields(v, `circle ${j + 1}`, ["id", "x", "y", "d"]);
-        for (const k of ["x", "y", "d"]) number(c[k], `circle ${typeof c.id === "string" ? c.id : j + 1}'s ${k} is`);
+        for (const k of ["x", "y", "d"]) number(c[k], `circle ${typeof c.id === "string" ? c.id : j + 1}'s ${k} is`, k === "d" ? "Give its diameter: one number, in inches." : undefined);
       });
       // A row and a mirror of a drawn hole have rules of their own (core checkDrillRow and checkHoleMirror), which come after.
       if (f.copies !== undefined) copies(f.copies);
