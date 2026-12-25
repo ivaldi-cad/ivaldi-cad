@@ -546,7 +546,7 @@ test("a change Windows can feel starts its jobs on a pull request, and so does a
   const reached = [...code, ...code.filter((f) => /^(packages\/desktop|tests)\/.*\.mjs$/.test(f)).flatMap((f) => importsOf(f, read(f))).filter((f) => files.includes(f))];
   assert.ok(["packages/server/src/journal.ts", "packages/app/build.mjs", "packages/core/src/index.ts"].every((f) => reached.includes(f)));
   assert.deepEqual([...new Set(reached)].filter((f) => !isFeltOnWindows(f)), []);
-  // The Windows jobs build the app: what build.mjs opens by name. And edge.mjs changes which browser render.ts starts.
+  // The Windows jobs build the app: what build.mjs opens by name. And render.ts picks the browser: Edge, in the installed program.
   const opened = [...read("packages/app/build.mjs").matchAll(/"([\w./-]+\.\w+)"/g)].flatMap(([, f]) => [`packages/app/${f}`, `packages/app/src/${f}`, `tools/fonts/${f}`]).filter((f) => files.includes(f));
   assert.ok(["main.tsx", "worker.ts", "index.html", "style.css", "favicon.svg"].every((f) => opened.includes(`packages/app/src/${f}`)), opened.join(", "));
   assert.deepEqual([...opened, "packages/drawings/src/render.ts"].filter((f) => !isFeltOnWindows(f)), []);

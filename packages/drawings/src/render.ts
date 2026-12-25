@@ -5,10 +5,12 @@
 // on any PC and in the tests without a graphics card. Making the picture is
 // kept apart from placing it on the sheet (cover.ts), so sheet tests need no
 // browser.
+import fs from "node:fs";
 import path from "node:path";
-import { buildDesign, templateKind } from "@gerarden-cad/core";
+import { buildDesign, Refusal, safeName, templateKind, type Design } from "@gerarden-cad/core";
 import { boughtMeshes, isSolid, look, mesh } from "@gerarden-cad/geom";
-import { solidLook, solidMesh, type ShopSolid } from "@gerarden-cad/shop";
+import { exportName, solidLook, solidMesh, type ShopSolid } from "@gerarden-cad/shop";
+import type { Browser, Page } from "playwright";
 import type { CoverPart, CoverScene } from "./cover-scene.ts";
 
 type V3 = [number, number, number];
@@ -170,8 +172,55 @@ async function sceneScript(): Promise<string> {
   return r.outputFiles[0]!.text;
 }
 
-/** The cover picture of a design as PNG bytes, its kind's cover size (coverStyle) unless asked otherwise. */
-export async function renderCover(design: unknown, size?: { width: number; height: number }, modelled?: readonly ShopSolid[]): Promise<Buffer> {
+/** The set's file name as the shop names them: "<customer> - <item> <version> - Shop Drawing (QTY n).pdf". */
+export const setName = (d: Design) => safeName(exportName(d), ` - Shop Drawing (QTY ${d.qty}).pdf`);
+
+/** What a disk or a folder did not let be done, by its code: the faults the shop files have words of their own for (tools/shop-files.ts). */
+export const DISK: Record<string, string> = {
+  ENOSPC: "the disk is full", EDQUOT: "the disk is full", EACCES: "this computer does not let it be written there, or another program has it open", EPERM: "this computer does not let it be written there, or another program has it open",
+  EROFS: "the disk can only be read", EBUSY: "another program has it open", ENOTDIR: "a file stands where its folder should be", EEXIST: "a file of that name is there already",
+};
+
+/** How long the browser has for one cover, from its start to the finished picture. The slowest whole shop set seen, a bed on GitHub's Windows machine, took 45 s. */
+const COVER_MINUTES = 3; // CAD: a program's time limit
+
+/**
+ * What `draw` makes in a browser, for `file`. The installed program carries none, so it takes the Edge that Windows has; everything
+ * else takes Playwright's own, whatever the computer. Only the maker of the installer writes .ivaldi-installed, into its payload.
+ */
+async function inBrowser<T>(file: string, viewport: { width: number; height: number }, draw: (page: Page) => Promise<T>): Promise<T> {
+  const edge = fs.existsSync(path.join(import.meta.dirname, "../../../.ivaldi-installed")), limit = COVER_MINUTES * 60000; // CAD: milliseconds
+  const { chromium } = await import("playwright");
+  let browser: Browser | undefined, timer: NodeJS.Timeout | undefined;
+  try {
+    let stop = (_: Error) => {};
+    const stopped = new Promise<never>((_, no) => { stop = no; });
+    stopped.catch(() => {}); // the time may be over while the browser still starts, and then the start says so
+    timer = setTimeout(() => stop(new Error(`Timeout ${limit}ms exceeded.`)), limit);
+    browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"], ...(edge && { channel: "msedge" }), timeout: limit });
+    return await Promise.race([stopped, browser.newPage({ viewport, deviceScaleFactor: 1 }).then((page) => {
+      page.setDefaultTimeout(0); // the one limit is the one above
+      page.on("crash", () => stop(new Error("its page crashed"))); // Playwright waits on for the answer of a page that is gone
+      return draw(page);
+    })]);
+  } catch (e) {
+    // The browser's own lines come after the first, and Playwright's name of the call before it.
+    const reason = (e as Error).message.split("\n")[0]!.replace(/^\w+\.\w+: /, "");
+    if (Object.keys(DISK).some((code) => reason.includes(`${code}: `))) throw e;
+    const again = "then make the shop files again";
+    const why = /^Timeout \d+ms exceeded/.test(reason) ? `did not finish it in ${COVER_MINUTES} minutes. Close what else keeps this computer at work, ${again}`
+      : browser ? `stopped before it was done (${reason}). Make the shop files again`
+      : /is not found at|executable doesn't exist/i.test(reason) ? `is not on this computer. Install it ${edge ? `from Microsoft, ${again}` : "with: npx playwright install chromium-headless-shell"}`
+      : `does not start on this computer (${reason}). ${edge ? `Open Edge once by hand to see what is wrong, ${again}` : "Install it again with: npx playwright install chromium-headless-shell"}`;
+    throw new Refusal(`"${file}" could not be made: its cover picture is drawn by ${edge ? "Microsoft Edge, and Edge" : "a browser, and Playwright's"} ${why}. The shop files were stopped there.`, { cause: e });
+  } finally {
+    clearTimeout(timer);
+    await browser?.close(); // one that does not close either is ended by Playwright after 30 s
+  }
+}
+
+/** The cover picture of a design as PNG bytes, its kind's cover size (coverStyle) unless asked otherwise. `file` is what it is for. */
+export async function renderCover(design: unknown, size?: { width: number; height: number }, modelled?: readonly ShopSolid[], file = setName(design as Design)): Promise<Buffer> {
   const style = coverStyle(String((design as { template?: unknown }).template ?? ""));
   const { parts, box, px, camera } = coverShot(design, size, modelled);
   const scene: CoverScene = {
@@ -190,10 +239,7 @@ export async function renderCover(design: unknown, size?: { width: number; heigh
     edge: 2.6 * px.width / COVER_PX.width,
   };
   const script = await sceneScript();
-  const { chromium } = await import("playwright");
-  const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  try {
-    const page = await browser.newPage({ viewport: { width: px.width, height: px.height }, deviceScaleFactor: 1 });
+  return inBrowser(file, px, async (page) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(String(e)));
     page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
@@ -207,7 +253,5 @@ body{width:${px.width}px;height:${px.height}px;background:linear-gradient(to bot
     await page.evaluate("new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))");
     if (errors.length) throw new Error(`the cover picture failed in the browser: ${errors.join("; ")}`);
     return await page.screenshot({ type: "png" });
-  } finally {
-    await browser.close();
-  }
+  });
 }

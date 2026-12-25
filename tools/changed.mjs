@@ -99,8 +99,8 @@ export function touched(files, heavy, weights, read, room = 600) {
 // of packages, so a break in it can show there first. packages/server starts, saves and locks files there, so it counts.
 // A file not named here runs them.
 const FAR = /^(packages\/(app|brep|cli|core|drawings|geom|mcp|pricing|render|shop|solver)\/(src|test)\/.+\.(tsx?|css)|packages\/server\/test\/.+\.ts|tests\/(?!desktop-)[\w.-]+\.test\.(ts|mjs))$/;
-// What they build from, change or import by its own path: packages/app/build.mjs, package-installer.mjs, edge.mjs, desktop-launch.
-const NEAR = ["packages/app/src/main.tsx", "packages/app/src/worker.ts", "packages/app/src/style.css", "packages/drawings/src/render.ts", "packages/core/src/index.ts"];
+// What they build from, change or import by its own path: packages/app/build.mjs, package-installer.mjs, desktop-launch. render.ts picks the installed program's browser, and png.ts reads its picture for shop-set.mjs.
+const NEAR = ["packages/app/src/main.tsx", "packages/app/src/worker.ts", "packages/app/src/style.css", "packages/drawings/src/render.ts", "packages/render/src/png.ts", "packages/core/src/index.ts"];
 export const isFeltOnWindows = (file) => NEAR.includes(file) || !(isDocument(file) || LISTS.includes(file) || FAR.test(file));
 /** Whether the Windows jobs run: always in the line, on main, by hand and for the label `full`. */
 export const needsWindows = ({ event, full = false, files }) => event !== "pull_request" || full || !files?.length || files.some(isFeltOnWindows);
