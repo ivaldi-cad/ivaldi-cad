@@ -1,34 +1,70 @@
 // What a sketch holds, read the way the screen shows it (step S3): its outlines, its sizes and where it is held. The shapes
 // and locks themselves are the design's own (core sketch-tools.ts); nothing here draws, asks the solver or keeps anything.
-import { addLock, circle, line, rectangle, type At } from "@gerarden-cad/core/sketch-tools";
+import { addLock, arcThrough, circle, line, rectangle, slot, type At } from "@gerarden-cad/core/sketch-tools";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
+import { slotWidth } from "../sketching.ts";
 import type { P2 } from "./page.ts";
 import { showSize } from "./size.ts";
 
-export type Shape = "line" | "rect" | "circle";
+export type Shape = "line" | "rect" | "circle" | "arc" | "slot";
+/** What the line of words says while a shape is in the hand, and while none is. */
+export const NEXT: Record<Shape | "none", string> = {
+  line: "Click where the line starts, then each corner. Or type the place, the length and the angle.", rect: "Click one corner, then the other. Or type the place and the sizes.", circle: "Click the middle, then how far across. Or type them.",
+  arc: "Click where the arc starts, a place along it, then where it ends. Or type the places and the radius.", slot: "Click the middle of one end, then of the other, then how wide it is. Or type them.",
+  none: "Click a line to see its sizes, or two points to size between them. Drag a point to move it. Finish sketch goes back to the model.",
+};
+/** What is picked in a sketch, by its ids. */
+export interface Picks { picked?: string[] }
+/** The second place of an arc or a slot, and how far it was typed to be from the first. */
+export interface Mid { at: At; p: P2; long?: number | undefined }
+/** How long each size was typed to be. */
+interface Typed { w?: number | boolean | undefined; h?: number | boolean | undefined }
+export const LEAST = 1e-6; // CAD: the smallest size that can be drawn, in inches
 const SAME = 1e-6; // CAD: two places this close are one place, in inches
 const ROUND = 48, BEND = 16; // CAD: straight pieces a circle, and an arc, are drawn in
 const FINE = 1e6; // CAD: a measured size is kept to a millionth of an inch
 const far = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const same = (a: P2, b: P2) => far(a, b) < SAME;
-const tidy = (n: number) => Math.round(n * FINE) / FINE + 0;
+export const tidy = (n: number) => Math.round(n * FINE) / FINE + 0;
 export const whereIs = (s: DrawnSketch, a: At): P2 => (typeof a === "string" ? s.points[a]! : a as P2);
 
 /**
  * One more shape, from the place it starts to the place it ends. Its start is held where it was put, a level or plumb line
- * stays so, and each size that was typed is a size lock; one that was not typed stays loose.
+ * stays so, and each size that was typed is a size lock; one that was not typed stays loose. mid: a place along an arc, or the
+ * middle of a slot's other end; a slot ends as far from the line between its middles as half its width.
  */
-export function withShape(s: DrawnSketch, shape: Shape, a: At, b: At, typed: { w?: boolean | undefined; h?: boolean | undefined }): DrawnSketch {
-  const from = whereIs(s, a), to = whereIs(s, b), made = shape === "rect" ? rectangle(s, a, b) : shape === "circle" ? circle(s, a, to) : line(s, a, b);
+export function withShape(s: DrawnSketch, shape: Shape, a: At, b: At, typed: Typed, mid?: Mid | null): DrawnSketch {
+  const from = whereIs(s, a), to = whereIs(s, b), other = mid?.p ?? to;
+  const made = shape === "rect" ? rectangle(s, a, b) : shape === "circle" ? circle(s, a, to) : shape === "arc" ? arcThrough(s, a, other, b) : shape === "slot" ? slot(s, from, other, slotWidth(from, other, to)) : line(s, a, b);
   let now = made.sketch;
   const lock = (k: Parameters<typeof addLock>[1]) => { now = addLock(now, k).sketch; }, [first, second] = made.items;
   const start = made.points.find((id) => same(now.points[id]!, from));
   if (typeof a !== "string" && start) lock({ fixed: start });
-  if (shape === "line" && Math.abs(from[1] - to[1]) < SAME) lock({ horizontal: first! });
-  if (shape === "line" && Math.abs(from[0] - to[0]) < SAME) lock({ vertical: first! });
-  if (typed.w) lock({ size: first!, value: measure(now, first!) });
-  if (typed.h) lock({ size: second!, value: measure(now, second!) });
+  // A slot has middles of its own, so one that was put on a point is held there.
+  if (shape === "slot") [a, mid!.at].forEach((at, i) => { if (typeof at === "string") lock({ coincident: [at, made.points[i]!] }); });
+  const straight = shape === "line" ? to : shape === "slot" ? other : null;
+  if (straight && Math.abs(from[1] - straight[1]) < SAME) lock({ horizontal: first! });
+  if (straight && Math.abs(from[0] - straight[0]) < SAME) lock({ vertical: first! });
+  const size = (id: string, n: Typed["w"], part = 1) => { if (n) lock({ size: id, value: n === true ? measure(now, id) : n * part }); };
+  if (shape === "slot") { size(first!, mid!.long); size(second!, typed.w, 1 / 2); return now; } // CAD: the round end of a slot has half its width for a radius
+  size(first!, typed.w);
+  if (second) size(second, typed.h);
   return now;
+}
+
+/** A place on the arc from a to b with this radius, bent the way the place along it says. Null: an arc that small does not reach. */
+export function bend(a: P2, b: P2, along: P2, r: number): P2 | null {
+  const long = far(a, b), half = long / 2, n: P2 = [(a[1] - b[1]) / long, (b[0] - a[0]) / long], m: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  if (!long || r < half - SAME) return null;
+  const side = (along[0] - m[0]) * n[0] + (along[1] - m[1]) * n[1] < 0 ? -1 : 1, more = far(along, m) > half ? 1 : -1; // further out than a half circle: the long way round
+  const rise = side * (r + more * Math.sqrt(Math.max(r * r - half * half, 0)));
+  return [m[0] + n[0] * rise, m[1] + n[1] * rise];
+}
+
+/** What is picked after one more click. many: each click adds, one on something that is picked lets go of it, and a lock takes three things at most. Else only a second point joins the first. */
+export function picks(was: string[], id: string, many: boolean): string[] {
+  if (many) return was.includes(id) ? was.filter((x) => x !== id) : was.length < 3 ? [...was, id] : [id]; // CAD: a count, the most a lock takes
+  return was.length === 1 && was[0] !== id && was[0]!.startsWith("p") && id.startsWith("p") ? [was[0]!, id] : [id];
 }
 
 /** How long a line is, or how far across a circle is. An arc has a radius. */
@@ -36,13 +72,22 @@ export function measure(s: DrawnSketch, id: string): number {
   const i = s.items[id]!, p = s.points;
   return tidy("circle" in i ? i.d : "arc" in i ? far(p[i.arc[0]]!, p[i.arc[1]]!) : far(p[i.line[0]]!, p[i.line[1]]!));
 }
-const ends = (s: DrawnSketch, id: string): string[] => { const i = s.items[id]!; return "circle" in i ? [i.circle] : "arc" in i ? i.arc : i.line; };
+/** The points a line, an arc or a circle stands on; an arc's and a circle's middle first. */
+export const ends = (s: DrawnSketch, id: string): string[] => { const i = s.items[id]!; return "circle" in i ? [i.circle] : "arc" in i ? i.arc : i.line; };
 export const sizeLock = (s: DrawnSketch, id: string) => Object.entries(s.locks ?? {}).find(([, k]) => k.size === id)?.[0];
 
 /** The size asked for, as a lock: the solver then moves what has to move. */
 export function withSize(s: DrawnSketch, id: string, value: number): DrawnSketch {
   const k = sizeLock(s, id), i = s.items[id]!, items = "circle" in i ? { ...s.items, [id]: { ...i, d: value } } : s.items;
   return k ? { ...s, items, locks: { ...s.locks, [k]: { size: id, value } } } : addLock({ ...s, items }, { size: id, value }).sketch;
+}
+
+/** The lock that says how far apart two points are. */
+export const apartLock = (s: DrawnSketch, [a, b]: string[]) => Object.entries(s.locks ?? {}).find(([, k]) => Array.isArray(k.distance) && k.distance.includes(a!) && k.distance.includes(b!))?.[0];
+/** Two points that far apart. */
+export function withApart(s: DrawnSketch, two: string[], value: number): DrawnSketch {
+  const k = apartLock(s, two);
+  return k ? { ...s, locks: { ...s.locks, [k]: { ...s.locks![k], value } } } : addLock(s, { distance: two, value }).sketch;
 }
 
 /** The lines, arcs and circles that hang together with this one, by the points they share. */
@@ -83,6 +128,8 @@ export function without(s: DrawnSketch, group: string[]): DrawnSketch {
 
 /** One line of the drawing, run together end to end: the places it passes, and whether it comes back to where it began. */
 export interface Outline { pts: P2[]; closed: boolean; items: string[] }
+/** One line, arc or circle as the places it passes. */
+export const track = (s: DrawnSketch, id: string): P2[] => outlines({ ...s, items: { [id]: { ...s.items[id]!, construction: false } } })[0]!.pts;
 /** Every line of a sketch run together, guide lines left out (or only those). */
 export function outlines(s: DrawnSketch, guides = false): Outline[] {
   const p = s.points, left = new Set(Object.keys(s.items).filter((k) => !!s.items[k]!.construction === guides)), out: Outline[] = [];
@@ -115,22 +162,32 @@ export function outlines(s: DrawnSketch, guides = false): Outline[] {
   return out;
 }
 
-/** One size of a group, and where it is measured: a line from a to b, or a circle by its middle and one place on it. */
-export interface Dim { item: string; word: string; value: number; set: boolean; a: P2; b: P2; round: boolean; out: P2 }
+/** One size of a group, and where it is measured: a line from a to b, or a circle or an arc by its middle and one place on it. part: how much of what is shown is the size of the item. */
+export interface Dim { item: string; word: string; value: number; set: boolean; a: P2; b: P2; round: boolean; out: P2; part: number }
 /** The sizes worth showing: each one that is set, and for the rest one of every pair that must be the same anyway. */
 export function dims(s: DrawnSketch, group: string[]): Dim[] {
-  const held = (kind: "horizontal" | "vertical", id: string) => Object.values(s.locks ?? {}).some((k) => k[kind] === id), out: (Dim & { way: string })[] = [];
+  const held = (kind: "horizontal" | "vertical", id: string) => Object.values(s.locks ?? {}).some((k) => k[kind] === id), out: (Dim & { way: string; long?: number })[] = [];
   const places = [...new Set(group.flatMap((k) => ends(s, k)))].map((k) => s.points[k]!), mid = [0, 1].map((n) => places.reduce((t, q) => t + q[n]!, 0) / places.length);
+  /** What a line or an arc touches without a corner: the two sides of a slot touch the same two ends, and its ends the same two sides. */
+  const touches = (id: string) => Object.values(s.locks ?? {}).flatMap(({ tangent: t }) => (Array.isArray(t) && t.includes(id) ? t.filter((x) => x !== id) : [])).sort().join();
+  const slotted = new Map(group.map((id) => [id, touches(id)] as const).filter(([id, t]) => /^\w+,\w+$/.test(t) && group.some((x) => x !== id && x[0] === id[0] && touches(x) === t)));
   for (const id of [...group].sort((x, y) => Number(!!sizeLock(s, y)) - Number(!!sizeLock(s, x)))) {
-    const i = s.items[id]!, set = !!sizeLock(s, id), value = measure(s, id);
-    if ("circle" in i) { const c = s.points[i.circle]!; out.push({ item: id, word: "Across", value, set, a: c, b: [c[0] + i.d / 2, c[1]], round: true, out: [1, 1], way: id }); continue; }
-    if ("arc" in i) { const c = s.points[i.arc[0]]!; out.push({ item: id, word: "Radius", value, set, a: c, b: s.points[i.arc[1]]!, round: true, out: [1, 1], way: id }); continue; }
-    const a = s.points[i.line[0]]!, b = s.points[i.line[1]]!, way = held("horizontal", id) ? "Width" : held("vertical", id) ? "Height" : id;
-    if (!set && out.some((d) => d.way === way && Math.abs(d.value - value) < SAME)) continue;
-    const n: P2 = [(b[1] - a[1]) / (value || 1), (a[0] - b[0]) / (value || 1)], off = ((a[0] + b[0]) / 2 - mid[0]!) * n[0] + ((a[1] + b[1]) / 2 - mid[1]!) * n[1];
-    out.push({ item: id, word: way === id ? "Length" : way, value, set, a, b, round: false, out: off < -SAME ? [-n[0], -n[1]] : n, way });
+    const i = s.items[id]!, lock = sizeLock(s, id), set = !!lock, value = lock ? s.locks![lock]!.value! : measure(s, id), pair = slotted.get(id);
+    if ("circle" in i) { const c = s.points[i.circle]!; out.push({ item: id, word: "Across", value, set, a: c, b: [c[0] + i.d / 2, c[1]], round: true, out: [1, 1], way: id, part: 1 }); continue; }
+    if (pair && !set && out.some((d) => d.way === pair)) continue;
+    if ("arc" in i) {
+      const [c, a, b] = i.arc.map((p) => s.points[p]!) as [P2, P2, P2], turn = track(s, id)[BEND / 2]!;
+      out.push(pair ? { item: id, word: "Width", value: 2 * value, set, a, b, round: false, out: [turn[0] - c[0], turn[1] - c[1]], way: pair, part: 1 / 2 } // CAD: a slot is as wide as its round end is across
+        : { item: id, word: "Radius", value, set, a: c, b: turn, round: true, out: [1, 1], way: id, part: 1 });
+      continue;
+    }
+    const a = s.points[i.line[0]]!, b = s.points[i.line[1]]!, way = pair ?? (held("horizontal", id) ? "Width" : held("vertical", id) ? "Height" : id);
+    const long = measure(s, id); // as it is drawn: a size that was just typed is ahead of the drawing until the solver answers
+    if (!set && out.some((d) => d.way === way && Math.abs((d.long ?? d.value) - long) < SAME)) continue;
+    const n: P2 = [(b[1] - a[1]) / (long || 1), (a[0] - b[0]) / (long || 1)], off = ((a[0] + b[0]) / 2 - mid[0]!) * n[0] + ((a[1] + b[1]) / 2 - mid[1]!) * n[1];
+    out.push({ item: id, word: pair || way === id ? "Length" : way, value, set, a, b, round: false, out: off < -SAME ? [-n[0], -n[1]] : n, way, long, part: 1 });
   }
-  return out.map(({ way: _, ...d }) => d);
+  return out.map(({ way: _, long: _long, ...d }) => d);
 }
 
 /** What still has a size to set, in the order "Fix sizes" sets them: every size as it stands, then where each group is held. */
