@@ -2,10 +2,11 @@
 // "Codey Gerarden - Bed King 80x85 v1 r2 - Shop Drawing": 0.72 pt lines, filled
 // arrows 8.64 long and 2.88 wide, extension lines starting 5.04 off the part and
 // running 5.04 past the dimension line, text 12.07 pt upright in a break of the
-// line, fractions stacked to the nearest 1/16. A dimension too short for its
-// arrows and text puts the arrows outside, pointing in.
+// line, fractions stacked to the nearest 1/16, a size that is no sixteenth with its exact size after it in brackets, as
+// the cut list has it. A dimension too short for its arrows and text puts the arrows outside, pointing in.
 import type PDFDocument from "pdfkit";
-import { toSixteenths } from "@gerarden-cad/core";
+import { fractionWithDecimal } from "@gerarden-cad/core";
+import { PaperDocument } from "@gerarden-cad/shop";
 import { PAGE_H } from "./sheet.ts";
 
 type Doc = InstanceType<typeof PDFDocument>;
@@ -21,16 +22,15 @@ export const DIM = {
 /** A stacked fraction's top number stands this far above the whole number's line, its bottom number this far under it. */
 const STACK = { up: 5.7, down: 5.9 };
 
+/** Between a size and its exact size in brackets, points. */
+const EXACT = 4;
+
 const Y = (y: number) => PAGE_H - y;
 
-/** 3.5294 -> { whole: "3", num: "1", den: "2" }; 80 -> { whole: "80" }. */
-export function dimText(inches: number): { whole: string; num?: string; den?: string } {
-  const s = toSixteenths(inches);
-  const whole = Math.floor(s / 16), n = s % 16;
-  if (n === 0) return { whole: String(whole) };
-  let num = n, den = 16;
-  while (num % 2 === 0) { num /= 2; den /= 2; }
-  return { whole: whole === 0 ? "" : String(whole), num: String(num), den: String(den) };
+/** 3.5294 -> { whole: "3", num: "1", den: "2", exact: "[3.5294]" }; 80 -> { whole: "80" }: fractionWithDecimal in its pieces. */
+export function dimText(inches: number): { whole: string; num?: string; den?: string; exact?: string } {
+  const [size = "", exact] = fractionWithDecimal(inches).split(" "), [, whole = "", num, den] = size.match(/^(?:(\d+)-)?(\d+)\/(\d+)$/) ?? [];
+  return { ...(num ? { whole, num, den: den! } : { whole: size }), ...(exact ? { exact } : {}) };
 }
 
 /** A dimension between two points on the sheet (PDF points, y up). */
@@ -44,10 +44,18 @@ export interface Dim {
   value: number;
   /**
    * The number keeps clear of every line of its own: the break in the line fits a stacked fraction, and where the gap cannot
-   * hold the number it stands past the line's end, 1 the right or top one, -1 the left or bottom.
+   * hold the number it stands past the line's end, 1 the right or top one, -1 the left or bottom. A size with its exact
+   * size in brackets is too wide to share its gap, so it always keeps clear, at the right or top when none is given.
    */
   clear?: 1 | -1;
+  /** Its exact size does not fit in the line: the fraction stands alone, and the notes of the same sheet give the exact size. */
+  bare?: true;
 }
+
+/** A box on the sheet, PDF points: left, bottom, right, top. */
+export type Rect = readonly [number, number, number, number];
+/** A line on the sheet, end to end. */
+export type Line = readonly [Pt, Pt];
 
 function arrow(doc: Doc, tip: Pt, dx: number, dy: number): void {
   // Pointing along (dx, dy), a unit axis direction.
@@ -63,29 +71,72 @@ function seg(doc: Doc, x0: number, y0: number, x1: number, y1: number, w = DIM.l
 const CAP = 0.716 * DIM.size;
 const tall = (inches: number) => (dimText(inches).num ? CAP + STACK.up + STACK.down : CAP);
 
+/** Which end a number keeps clear at. */
+const side = (d: Dim) => d.clear ?? (!d.bare && dimText(d.value).exact ? 1 : undefined);
+
 /** How far from the middle of its gap a number of this cover stands: 0, or past the arrows when the gap cannot hold it. */
 const stands = (gap: number, covers: number, clear: Dim["clear"]) =>
   (clear && gap < covers + DIM.padX ? clear * (gap / 2 + 2 * DIM.arrow + DIM.padX + covers / 2) : 0);
 
 /** The bottom and top of an upright size's number on the sheet. */
 export function numberSpan(d: Dim): [number, number] {
-  const h = tall(d.value), y = (d.a[1] + d.b[1]) / 2 + stands(Math.abs(d.b[1] - d.a[1]), h, d.clear);
+  const h = tall(d.value), y = (d.a[1] + d.b[1]) / 2 + stands(Math.abs(d.b[1] - d.a[1]), h, side(d));
   return [y - h / 2, y + h / 2];
 }
 
-/** Width and height of the dimension text, and a function drawing it centred on (cx, cy). */
-function text(doc: Doc, inches: number): { w: number; h: number; draw: (cx: number, cy: number) => void } {
-  const t = dimText(inches);
+/** A size's extension lines: from each point, square to the dimension line, starting off the part. */
+function extensions(d: Dim): Line[] {
+  const h = d.axis === "h";
+  return [d.a, d.b].flatMap((p): Line[] => {
+    const from = h ? p[1] : p[0], dist = d.at - from, sg = Math.sign(dist);
+    if (Math.abs(dist) <= DIM.gap) return []; // the dimension line runs on the part itself
+    const a = from + sg * DIM.gap, b = d.at + sg * DIM.over;
+    return [h ? [[p[0], a], [p[0], b]] : [[a, p[1]], [b, p[1]]]];
+  });
+}
+
+/** For measuring text; nothing is drawn on it. */
+export const ruler = new PaperDocument({ autoFirstPage: false });
+
+/** How far an upright size's text reaches left and right of its line: the number is centred on it, the exact size after that. */
+export function sides(inches: number, bare?: true): [number, number] {
+  const t = text(ruler, inches, bare);
+  return [t.nw / 2, t.w - t.nw / 2];
+}
+
+/** Whether a size across finds room for its text between its arrows' points. */
+export const fitsAcross = (d: Dim): boolean => text(ruler, d.value).w + 2 * DIM.padX <= Math.abs(d.b[0] - d.a[0]);
+
+/** Where a size's number stands on the sheet, its extension lines (own), and those with its dimension line and tails (lines). */
+export function dimMarks(doc: Doc, d: Dim): { box: Rect; own: Line[]; lines: Line[] } {
+  const h = d.axis === "h", k = h ? 0 : 1, t = text(doc, d.value, d.bare);
+  const mid = (d.a[k]! + d.b[k]!) / 2 + stands(Math.abs(d.b[k]! - d.a[k]!), h ? t.w : t.h, side(d));
+  const [cx, cy] = h ? [mid, d.at] : [d.at, mid];
+  const own = extensions(d), lo = Math.min(d.a[k]!, d.b[k]!) - 2 * DIM.arrow, hi = Math.max(d.a[k]!, d.b[k]!) + 2 * DIM.arrow;
+  const x0 = cx - (h ? t.w : t.nw) / 2;
+  return { box: [x0, cy - t.h / 2, x0 + t.w, cy + t.h / 2], own, lines: [...own, h ? [[lo, d.at], [hi, d.at]] : [[d.at, lo], [d.at, hi]]] };
+}
+
+/** Where a callout's text stands on the sheet, and its leader. */
+export function leaderMarks(doc: Doc, l: Leader): { box: Rect; lines: Line[] } {
+  const x = l.to[0] + LEADER.shoulder + LEADER.gap;
+  return { box: [x, l.to[1] - CAP / 2, x + doc.font("Helvetica").fontSize(DIM.size).widthOfString(l.text), l.to[1] + CAP / 2], lines: [[l.from, l.to]] };
+}
+
+/** Width of the dimension text, of its number alone (nw), its height, and a function drawing it from x0, its middle at cy. */
+function text(doc: Doc, inches: number, bare?: true): { w: number; nw: number; h: number; draw: (x0: number, cy: number) => void } {
+  const { exact, ...t } = dimText(inches);
   doc.font("Helvetica").fontSize(DIM.size);
   const ww = t.whole ? doc.widthOfString(t.whole) : 0;
   const fw = t.num ? Math.max(doc.widthOfString(t.num), doc.widthOfString(t.den!)) : 0;
   const bar = fw * 0.85;
-  const w = ww + bar;
+  const ew = exact && !bare ? doc.widthOfString(exact) : 0, space = ew && EXACT;
+  const nw = ww + bar, w = nw + space + ew;
   return {
-    w,
+    w, nw,
     h: tall(inches),
-    draw: (cx, cy) => {
-      const x0 = cx - w / 2, base = cy - CAP / 2;
+    draw: (x0, cy) => {
+      const base = cy - CAP / 2;
       const put = (s: string, x: number, y: number) => doc.text(s, x, Y(y), { baseline: "alphabetic", lineBreak: false });
       if (t.whole) put(t.whole, x0, base);
       if (t.num) {
@@ -94,6 +145,7 @@ function text(doc: Doc, inches: number): { w: number; h: number; draw: (cx: numb
         put(t.den!, mid - doc.widthOfString(t.den!) / 2, base - STACK.down);
         seg(doc, bx, base + 4.28, bx + bar, base + 4.28);
       }
+      if (ew) put(exact!, x0 + nw + space, base);
     },
   };
 }
@@ -125,19 +177,11 @@ function arrowAlong(doc: Doc, tip: Pt, dx: number, dy: number): void {
 export function drawDim(doc: Doc, d: Dim): void {
   doc.save().strokeColor("#000000").fillColor("#000000").lineCap("butt");
   const h = d.axis === "h";
-  // Extension lines: from each point, square to the dimension line, starting off the part.
-  for (const p of [d.a, d.b]) {
-    const from = h ? p[1] : p[0];
-    const dist = d.at - from;
-    if (Math.abs(dist) <= DIM.gap) continue; // the dimension line runs on the part itself
-    const sg = Math.sign(dist);
-    if (h) seg(doc, p[0], from + sg * DIM.gap, p[0], d.at + sg * DIM.over);
-    else seg(doc, from + sg * DIM.gap, p[1], d.at + sg * DIM.over, p[1]);
-  }
+  for (const [p, q] of extensions(d)) seg(doc, ...p, ...q);
   const lo = Math.min(h ? d.a[0] : d.a[1], h ? d.b[0] : d.b[1]);
   const hi = Math.max(h ? d.a[0] : d.a[1], h ? d.b[0] : d.b[1]);
-  const t = text(doc, d.value);
-  const room = h ? t.w + 2 * DIM.padX : (d.clear ? t.h : CAP) + 2 * DIM.padY;
+  const t = text(doc, d.value, d.bare);
+  const room = h ? t.w + 2 * DIM.padX : t.h + 2 * DIM.padY;
   const mid = (lo + hi) / 2;
   const P = (along: number): Pt => (h ? [along, d.at] : [d.at, along]);
   const line = (a: number, b: number) => { const [x0, y0] = P(a), [x1, y1] = P(b); seg(doc, x0, y0, x1, y1); };
@@ -150,7 +194,7 @@ export function drawDim(doc: Doc, d: Dim): void {
     arrow(doc, P(lo), ux, uy); arrow(doc, P(hi), -ux, -uy);
     line(lo - DIM.arrow, lo - 2 * DIM.arrow); line(hi + DIM.arrow, hi + 2 * DIM.arrow);
   }
-  const [cx, cy] = P(mid + stands(hi - lo, h ? t.w : t.h, d.clear));
-  t.draw(cx, cy);
+  const [cx, cy] = P(mid + stands(hi - lo, h ? t.w : t.h, side(d)));
+  t.draw(cx - (h ? t.w : t.nw) / 2, cy);
   doc.restore();
 }

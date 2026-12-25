@@ -1401,7 +1401,7 @@ test("Shop artifacts follow an ordinary plate width edit across Save and catalog
       ["ProNest parts list", run.parts.slice(1), [`Plate,${laserName(width)},1,Mild steel HRPO,0.0598,1.52,${customer},${job} ${version},,6.000,${width}.000`]],
       ["drawing width", run.drawing.pages[2]?.split("\n").map((s) => s.trim()).includes(String(width)), true],
       ["drawing note", run.drawing.pages[2]?.includes(`Plate ${width} x 6: 16ga, raw. QTY 1 PER PIECE, BUILD 1.`), true],
-      ["approval dimensions", run.approval.pages[0]?.includes(`Overall ${width}" W x 6" D x 1/16" H.`), true],
+      ["approval dimensions", run.approval.pages[0]?.includes(`Overall ${width}" W x 6" D x 1/16 [0.0598]" H.`), true],
       ["drawing revision", run.drawing.title, `${title} - Shop Drawing`],
     ] as const;
   };

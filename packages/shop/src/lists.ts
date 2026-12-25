@@ -4,7 +4,7 @@
 // All made from the part list through core's cutList, nothing else.
 import { csvCell } from "./csvcell.ts";
 import {
-  CUT_ORDER, cutList, fraction, planSticks, sawnLength as sawn, STOCK, stickLength, toSixteenths, v,
+  CUT_ORDER, cutList, fraction, fractionWithDecimal, planSticks, sawnLength as sawn, STOCK, stickLength, toSixteenths, v,
   type CutList, type Design, type Part, type SteelLine,
   stockWeight,
 } from "@gerarden-cad/core";
@@ -34,14 +34,17 @@ export function sawList(pieces: Piece[]): SawList {
   let order = 0;
   for (const pc of pieces) {
     const cl = cutList(pc.parts);
+    // A drawn member keeps its exact length and a row of its own for it, as the cut list has it; a template's is cut to 1/16.
+    const drawn = new Set(pc.parts.filter((p) => p.role.startsWith("drawn.")).map((p) => p.id));
     const add = (lines: SteelLine[], kind: 0 | 1 | 2) => {
       for (const l of lines) {
         let m = members.get(l.member);
         if (!m) members.set(l.member, m = { member: l.member, kind, order: order++, rows: new Map() });
-        const key = `${l.cut}|${toSixteenths(l.length)}`;
+        const length = drawn.has(l.ids[0]!) ? +l.length.toFixed(5) : sawn(l.length); // CAD: far under what a saw can cut
+        const key = `${l.cut}|${length}`;
         const n = l.qty * qtyOf(pc);
         let r = m.rows.get(key);
-        if (!r) m.rows.set(key, r = { qty: 0, length: sawn(l.length), lengthText: fraction(l.length), cut: l.cut, where: l.where, tags: "", counts: new Map() });
+        if (!r) m.rows.set(key, r = { qty: 0, length, lengthText: fractionWithDecimal(length), cut: l.cut, where: l.where, tags: "", counts: new Map() });
         else if (!r.where.split("; ").includes(l.where)) r.where += `; ${l.where}`;
         r.qty += n;
         r.counts.set(tagOf(pc), (r.counts.get(tagOf(pc)) ?? 0) + n);
@@ -70,7 +73,7 @@ export function sawList(pieces: Piece[]): SawList {
 /** "3 @ 80-5/8, 1 @ 44  drop 1-5/8", as the shop's stick plan reads. */
 export function stickText(s: number[], stick: number): string {
   const sizes = [...new Set(s)].sort((a, b) => b - a);
-  const cuts = sizes.map((l) => `${s.filter((x) => x === l).length} @ ${fraction(l)}`).join(", ");
+  const cuts = sizes.map((l) => `${s.filter((x) => x === l).length} @ ${fractionWithDecimal(l)}`).join(", ");
   // stick 0: a blank whose length the docs do not give (a slide plate's), so no drop.
   return stick ? `${cuts}  drop ${fraction(drop(s, stick))}` : cuts;
 }

@@ -17,10 +17,10 @@
 // Never a dimension to a shelf (R78: the Client A hutch's wrong "44"): shelf
 // heights are in the notes. Hinges, handles and the drawer boxes are bought
 // items; they are drawn as the boxes of their bodies.
-import { fraction, toWorld, type ItemPart, type Part, type SheetPart } from "@gerarden-cad/core";
+import { fractionWithDecimal, toWorld, type ItemPart, type Part, type SheetPart } from "@gerarden-cad/core";
 import { boxOf, type Built } from "@gerarden-cad/brep";
 import { makeBox, type Shape3D } from "replicad";
-import { DIM, numberSpan, type Dim, type Leader } from "./dims.ts";
+import { DIM, numberSpan, sides, type Dim, type Leader } from "./dims.ts";
 import { VIEW_AREA, type ViewSheet } from "./beds.ts";
 import { SCALES, at, boxInView, project, ptPerInch, type Box2, type Placed, type ViewDir } from "./views.ts";
 
@@ -52,7 +52,7 @@ export const pick = (ps: Seen[], test: (role: string) => boolean, what: string):
   if (!xs.length) throw new Error(`the drawing found no ${what}`);
   return union(xs);
 };
-const r16 = (x: number) => Math.round(x * 16);
+const same = (x: number) => x.toFixed(4); // CAD: the last place a size is printed to
 
 /** The largest standard scale at which the front takes at most 85% of the sheet's width and 75% of the height above the title block (Client D's: 1:5). */
 export function caseScale(front: Box2): number {
@@ -93,7 +93,7 @@ function bays(ps: Seen[]): Bay[] {
 }
 
 /** What makes two bays draw the same: equal bays are dimensioned once. */
-const sameKey = (b: Bay) => [b.kind, r16(b.width.u1 - b.width.u0), ...b.heights.map((h) => r16(h.v1 - h.v0)), b.total ? r16(b.total.v1 - b.total.v0) : 0].join("|");
+const sameKey = (b: Bay) => [b.kind, same(b.width.u1 - b.width.u0), ...b.heights.map((h) => same(h.v1 - h.v0)), b.total ? same(b.total.v1 - b.total.v0) : 0].join("|");
 
 /** Dimensions, in view inches before placing: [u or v of a, of b] along the axis, the line's offset rule, and the value. */
 export type Rel = { axis: "h" | "v"; a: [number, number]; b: [number, number]; at: (P: Placed) => number; clear?: Dim["clear"] };
@@ -108,7 +108,7 @@ export function reach(P: Placed, box: Box2, rels: Rel[]): [number, number, numbe
   for (const q of rels) {
     const a = q.at(P);
     if (q.axis === "v") {
-      l = Math.max(l, x0 - a + TEXT_ROOM); r = Math.max(r, a - x1 + TEXT_ROOM);
+      l = Math.max(l, x0 - a + TEXT_ROOM); r = Math.max(r, a - x1 + Math.max(TEXT_ROOM, sides(toDim(P, q).value)[1]));
       if (q.clear) { const [lo, hi] = numberSpan(toDim(P, q)); d = Math.max(d, y0 - lo); u = Math.max(u, hi - y1); }
     } else { d = Math.max(d, y0 - a + DIM.size); u = Math.max(u, a - y1 + DIM.size); }
   }
@@ -227,7 +227,7 @@ export function barFrontSheet(c: CaseShapes): ViewSheet {
 export function caseNotes(item: string, qty: number, built: Built[], notes: string[]): string[] {
   const bs = built.map((b) => boxOf(b.shape));
   const span = (i: number) => Math.max(...bs.map((b) => b[i + 1]!)) - Math.min(...bs.map((b) => b[i]!));
-  return [`${item}: ${fraction(span(0))} W x ${fraction(span(2))} D x ${fraction(span(4))} H overall. BUILD QTY ${qty}.`, ...notes];
+  return [`${item}: ${fractionWithDecimal(span(0))} W x ${fractionWithDecimal(span(2))} D x ${fractionWithDecimal(span(4))} H overall. BUILD QTY ${qty}.`, ...notes];
 }
 
 /**
@@ -284,7 +284,7 @@ export function caseSideBackSheet(c: CaseShapes, parts: Part[], front: ViewSheet
     const [u, v] = [-w[0], w[2]];
     const r = cord.d / 2, k = Math.SQRT1_2;
     const from = at(PB, u + r * k, v + r * k);
-    leaders.push({ from, to: [from[0] + 53, from[1] + 68], text: `Ø${fraction(cord.d)}` });
+    leaders.push({ from, to: [from[0] + 53, from[1] + 68], text: `Ø${fractionWithDecimal(cord.d)}` });
   }
   return {
     views: [{ lines: side, place: PS }, { lines: back, place: PB }],
