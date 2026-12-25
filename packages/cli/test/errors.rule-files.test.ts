@@ -1,6 +1,6 @@
 // Step AI3: what goes wrong with settings, files and versions elsewhere, tried on a shop's rule files (docs/errors E22, E23,
 // E37, E38, E40, E50, E58, E59). A made-up shop, never a real one.
-import { test, beforeEach, afterEach } from "node:test";
+import { test, beforeEach, afterEach, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -43,6 +43,10 @@ test("a refusal says which line of the file is wrong", async () => {
     assert.equal(r.exit, 2, r.text); assert.match(r.text, words);
     const said = Number(/That is line (\d+) of /.exec(r.text)?.[1]);
     assert.ok(Math.abs(said - lineOf(text, word)) <= 1, `${r.text}: ${word} is on line ${lineOf(text, word)}`); // a rule's own line is its bracket, one above its first word
+  }
+  for (const [change, line, words] of [[(s: J) => { s.rules.splice(2, 0, "bad"); }, '"bad"', /rules entry 3 must be an object/], [(s: J) => { s.rules.splice(1, 0, 7); }, "\n    7", /rules entry 2 must be an object/], [(s: J) => { s.id = "gerarden"; }, '"id"', /id of the built-in rules/]] as const) {
+    const f = file(shop(change)), text = fs.readFileSync(f, "utf8"), r = await run(["rules", "check", f]);
+    assert.equal(r.exit, 2); assert.match(r.text, words); assert.match(r.text, new RegExp(`That is line ${lineOf(text, line) + (line[0] === "\n" ? 1 : 0)} of `));
   }
   const good = fs.readFileSync(file(shop()), "utf8"), at = lineOf(good, '"TOE"');
   const comma = await run(["rules", "check", file(good.replace(/("TOE": \{[^}]*\}),/, "$1"))]);
@@ -106,20 +110,33 @@ test("E40 a draft of 0, minus 1, nothing, 0.0000001, 100000, 1/0 or abc is refus
   assert.deepEqual(openDrafts(data), []);
 });
 
-test("E22 a change the disk will not take is said in words, the rules that were on stay on, and doing it again works", async (t) => {
+/** A disk that fills part way through the file whose name ends so: some of it is written, then no more. */
+const fullAt = (t: TestContext, end: string) => { const real = fs.writeFileSync; t.mock.method(fs, "writeFileSync", (f: string, text: string, o?: fs.WriteFileOptions) => { if (!String(f).endsWith(end)) return real(f, text, o); real(f, text.slice(0, 40), o); throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }); }); };
+
+test("E22 a disk that fills at any file of an approval or a draft leaves nothing half written, the rules that were on stay on, and doing it again gives the next version", async (t) => {
   on();
+  const said = /could not be written .*no space left.*the rules that were on are still on/;
+  fullAt(t, "1.json");
+  assert.throws(() => addDraft(data, "TOE", 4, WHO), said); t.mock.restoreAll();
+  assert.deepEqual(openDrafts(data), [], "half a draft is not a draft");
   const d = addDraft(data, "TOE", 4, WHO), before = everything();
-  for (const call of ["writeFileSync", "renameSync"] as const) {
-    const real = fs[call];
-    t.mock.method(fs, call, (...a: unknown[]) => { if (String(a[0]).includes("rules.json")) throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }); return (real as (...x: unknown[]) => unknown)(...a); });
-    assert.throws(() => approveDraft(data, d, "Pat", "R32"), /could not be written .*no space left.*the rules that were on are still on/);
-    t.mock.restoreAll();
+  for (const end of ["sets/test-shop@2.json.new", "rules.json.new"]) {
+    fullAt(t, path.normalize(end));
+    assert.throws(() => approveDraft(data, d, "Pat", "R32"), said); t.mock.restoreAll();
     assert.equal(rulesOn(data).num("TOE"), 3); assert.deepEqual(openDrafts(data).map((x) => x.n), [1]);
-    assert.deepEqual(everything().filter(([f]) => before.some(([b]) => b === f)), before);
+    assert.deepEqual(everything().filter(([f]) => f !== path.normalize("rules/sets/test-shop@2.json")), before, end); // a whole set that was never on is written again the next time
   }
-  assert.equal(approveDraft(data, d, "Pat", "R32").to.split("@")[0], "test-shop");
+  assert.equal(approveDraft(data, d, "Pat", "R32").to, "test-shop@2");
+  assert.deepEqual([rulesOn(data).num("TOE"), historyOf(data).filter((e) => e.draft).length], [4, 1]);
+});
+
+test("E22 what a program stopped part way left behind never stops a draft or an approval", async () => {
+  on();
+  const sets = path.join(data, "rules/sets"), d = addDraft(data, "TOE", 4, WHO);
+  for (const name of ["test-shop@2.json.new", "test-shop@9.json", "test-shop@x.json", "notes.txt"]) fs.writeFileSync(path.join(sets, name), "{");
+  assert.equal(addDraft(data, "TOE", 5, WHO).n, 2);
+  assert.equal(approveDraft(data, d, "Pat", "R32").to, "test-shop@2");
   assert.equal(rulesOn(data).num("TOE"), 4);
-  assert.equal(historyOf(data).filter((e) => e.draft).length, 1);
 });
 
 test("E23 a set once on is never written over: a change makes a new one, and the shop's own file is not touched", () => {

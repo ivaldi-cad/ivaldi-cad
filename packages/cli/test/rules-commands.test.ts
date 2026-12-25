@@ -32,7 +32,7 @@ const file = (x: unknown, name = "shop.json") => { const f = path.join(dir, name
 const WHO = { "--by": "Pat", "--why": "our kick is higher" };
 /** One rules command as run() answers it: 0 done, 2 refused in words. Anything else thrown is a fault and fails the test. */
 const ask = async (a: RulesArgs, o: RulesOptions): Promise<{ exit: number; json: J; text: string }> => {
-  try { return { exit: 0, ...(await rulesCommand(a, o)) }; } catch (e) { if (!(e instanceof Refusal)) throw e; return { exit: 2, json: {}, text: e.message }; }
+  try { const r = await rulesCommand(a, o); return { ...r, exit: r.exit ?? 0 }; } catch (e) { if (!(e instanceof Refusal)) throw e; return { exit: 2, json: {}, text: e.message }; }
 };
 /** Someone at a terminal who types this, and what they were shown. */
 let shown = "";
@@ -213,4 +213,40 @@ test("a draft made for one shop is never approved on another, though the number 
   await loadIt(file(shop((s) => { Object.assign(s, { id: "other-shop", name: "Other Shop" }); })), "other-shop");
   await refused(rules("approve 1", { "--by": "Pat" }, types("R32")), /a change of test-shop@1, and other-shop@1 is on now\. Nothing was approved/);
   assert.equal(rulesOn(data).num("TOE"), 3);
+});
+
+test("a draft of the built-in rules goes on their copy made here, never on a file from elsewhere with the same id; the copy taken elsewhere loads there", async () => {
+  await rules("draft TOE=3", WHO); await rules("draft LEG=1.75", WHO);
+  const elsewhere = file(shop((s) => { Object.assign(s, { id: "gerarden-own", name: "Someone else" }); s.numbers.TOE.value = 2; s.machines.saw.STICK_LENGTH.value = 180; }));
+  await loadIt(elsewhere, "gerarden-own");
+  await refused(rules("approve 1", { "--by": "Pat" }, types("R32")), /a change of gerarden@\d+, and gerarden-own@1 is on now\. Nothing was approved/);
+  assert.equal(rulesOn(data).num("TOE"), 2);
+  await rules("built-in", WHO, types("built-in"));
+  assert.equal((await rules("approve 1", { "--by": "Pat" }, types("R32"))).exit, 0);
+  assert.equal((await rules("approve 2", { "--by": "Pat" }, types("R1"))).exit, 0, "two drafts of the built-in rules, one after the other");
+  assert.deepEqual([rulesOn(data).id, rulesOn(data).num("TOE"), rulesOn(data).num("LEG"), rulesOn(data).num("STICK_LENGTH")], ["gerarden-own", 3, 1.75, 288]);
+  const copy = path.join(dir, "copy.json"), other = path.join(dir, "other");
+  fs.copyFileSync(path.join(data, "rules/sets", `gerarden-own@${rulesOn(data).version}.json`), copy);
+  const there = await ask({ pos: ["load", copy], opt: WHO }, { data: other, person: types("gerarden-own") });
+  assert.equal(there.exit, 0, there.text); assert.equal(rulesOn(other).key, rulesOn(data).key);
+});
+
+test("the history says when the set that is on was changed by hand, and going back to the built-in rules writes that it could not be read", async () => {
+  await loadIt(file(shop()));
+  assert.equal((await rules("history")).exit, 0);
+  const set = path.join(data, "rules/sets/test-shop@1.json");
+  fs.writeFileSync(set, fs.readFileSync(set, "utf8").replace('"value": 3,', '"value": 9.9,'));
+  const h = await rules("history");
+  assert.equal(h.exit, 1); assert.match(h.text, /gerarden@\d+ to test-shop@1  by Pat[^]*\nThe rules that are on, test-shop@1, cannot be used, .*is not as it was when it was put on/); assert.match(h.json.cannotUse, /is not as it was/);
+  await rules("built-in", WHO, types("built-in"));
+  const last = (await entries()).at(-1)!;
+  assert.deepEqual([last.from, last.changes], ["rules that could not be read", []]);
+});
+
+test("what goes on is the file the person was shown, its name and date too", async () => {
+  for (const change of [(s: J) => { s.name = "Another Shop"; }, (s: J) => { s.date = "2026-01-02"; }, (s: J) => { s.version = 7; }]) {
+    const f = file(shop());
+    await refused(ask({ pos: ["load", f], opt: WHO }, { data, person: async () => { file(shop(change)); return "test-shop"; } }), /was changed while you were reading what it does\. Nothing was put on/);
+  }
+  assert.equal(rulesOn(data), GERARDEN);
 });

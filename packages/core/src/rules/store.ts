@@ -69,7 +69,7 @@ export function readJson(file: string): { text: string; json: unknown } {
 function linesOf(text: string): Map<string, number> {
   const at = new Map<string, number>(), open: { path: string; n: number }[] = []; // n: the place in a list; -1 in an object
   let line = 1, path = "";
-  for (const [t, name, colon] of text.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[[\]{},\n]/g)) {
+  for (const [t, name, colon] of text.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[[\]{},\n]|[^\s"[\]{},:]+/g)) {
     const top = open.at(-1);
     if (colon) {
       path = top!.path + JSON.parse(name!) as string;
@@ -80,7 +80,8 @@ function linesOf(text: string): Map<string, number> {
       if (top && top.n >= 0) at.set(path = `${top.path}${top.n}`, line);
       open.push({ path: open.length ? `${path}.` : "", n: t === "[" ? 0 : -1 });
     } else if (t === "}" || t === "]") open.pop();
-    else if (t === "," && top!.n >= 0) top!.n++;
+    else if (t === ",") { if (top!.n >= 0) top!.n++; }
+    else if (t !== "\n" && top && top.n >= 0) at.set(`${top.path}${top.n}`, line); // a plain word or number in a list
     line += t.split("\n").length - 1;
   }
   return at;
@@ -94,15 +95,14 @@ function pathIn(said: string, rules: unknown): string {
 
 /** Reads and checks a shop's file. Nothing is put on. A refusal says the line that is wrong. */
 export function readSet(file: string): { set: RuleSet; json: Json } {
-  const { text, json } = readJson(file);
+  const { text, json } = readJson(file), onLine = (said: string, line?: number) => new Refusal(line ? `${said} That is line ${line} of "${file}".` : said);
   let set: RuleSet;
   try { set = loadRuleSet(json); } catch (e) {
     if (!(e instanceof Refusal)) throw e;
-    const line = linesOf(text).get(pathIn(e.message, (json as Partial<Json> | null)?.rules));
-    throw new Refusal(line ? `${e.message} That is line ${line} of "${file}".` : e.message);
+    throw onLine(e.message, linesOf(text).get(pathIn(e.message, (json as Partial<Json> | null)?.rules)));
   }
-  linesOf(text);
-  if (set.id === GERARDEN.id) throw new Refusal(`"${GERARDEN.id}" is the id of the built-in rules. Give your file an id of its own, such as "test-shop".`);
+  const lines = linesOf(text);
+  if (set.id === GERARDEN.id) throw onLine(`"${GERARDEN.id}" is the id of the built-in rules. Give your file an id of its own, such as "test-shop".`, lines.get("id"));
   return { set, json: json as Json };
 }
 
@@ -170,8 +170,7 @@ const changing = <T>(data: string, work: (s: State) => T): T => saving(() => {
 });
 /** A whole file or none, never half of one under its name. */
 function writeWhole(file: string, text: string): void {
-  fs.writeFileSync(`${file}.new`, text, { flush: true });
-  fs.renameSync(`${file}.new`, file);
+  try { fs.writeFileSync(`${file}.new`, text, { flush: true }); fs.renameSync(`${file}.new`, file); } catch (e) { fs.rmSync(`${file}.new`, { force: true }); throw e; }
 }
 function putOn(data: string, s: State, json: Json | null, from: string, entry: Omit<Entry, "at" | "from" | "to">): Entry {
   let on: On | null = null;
@@ -201,18 +200,20 @@ export function loadShop(data: string, file: string, who: Who, shown: string): E
   const { set, json } = readSet(file);
   if (set.key !== shown) throw new Refusal(`"${file}" was changed while you were reading what it does. Nothing was put on. Look at it again.`);
   return changing(data, (s) => {
-    // Loading is also the way out when what was on cannot be read, so that is said in the history instead of stopping here.
-    let before: RuleSet | undefined;
-    try { before = rulesOn(data); } catch (e) { if (!(e instanceof Refusal)) throw e; }
-    return putOn(data, s, json, before ? setName(before) : "rules that could not be read", { ...person(who), changes: before ? differences(before, set) : [] });
+    const before = leaving(data);
+    return putOn(data, s, json, before ? setName(before) : UNREAD, { ...person(who), changes: before ? differences(before, set) : [] });
   });
+}
+const UNREAD = "rules that could not be read";
+/** The set another one is about to replace. This is also the way out when it cannot be read, so the history says that instead of stopping here. */
+function leaving(data: string): RuleSet | undefined {
+  try { return rulesOn(data); } catch (e) { if (!(e instanceof Refusal)) throw e; return undefined; }
 }
 /** Goes back to the built-in rules. Only a command with a person at it calls this. */
 export const useBuiltIn = (data: string, who: Who): Entry => changing(data, (s) => {
   if (!s.on) throw new Refusal("The built-in rules are already on.");
-  let before: RuleSet | undefined;
-  try { before = rulesOn(data); } catch (e) { if (!(e instanceof Refusal)) throw e; }
-  return putOn(data, s, null, s.on.set, { ...person(who), changes: before ? differences(before, GERARDEN) : [] });
+  const before = leaving(data);
+  return putOn(data, s, null, before ? setName(before) : UNREAD, { ...person(who), changes: before ? differences(before, GERARDEN) : [] });
 });
 
 /** The built-in rules once a draft of them is approved: the shop's own copy. */
@@ -223,7 +224,8 @@ export const localTime = (at: string): string => { const d = new Date(at); retur
 function changed(data: string, { set, json }: { set: RuleSet; json: Json }, what: string, to: Value): { set: RuleSet; json: Json } {
   const next = structuredClone(json);
   if (set === GERARDEN) { next.id = OWN; next.name = `${GERARDEN.name}, changed here`; }
-  const used = fs.existsSync(dir(data, "sets")) ? fs.readdirSync(dir(data, "sets")).flatMap((f) => (f.startsWith(`${next.id}@`) ? [Number(f.slice(next.id.length + 1, -".json".length))] : [])) : [];
+  // The versions that have been on. A file left behind by a program that stopped before it said so was never on, and is written again.
+  const used = readState(data).history.flatMap((e) => { const [id, n] = e.to.split("@"); return id === next.id ? [Number(n)] : []; });
   next.version = Math.max(next.id === set.id ? set.version : 0, ...used) + 1;
   next.date = localTime(new Date().toISOString()).slice(0, "2026-12-24".length);
   if (Object.hasOwn(NUMBER_SCHEMA, what)) {
@@ -251,7 +253,7 @@ export function addDraft(data: string, what: string, to: Value, who: Who): Draft
     fs.mkdirSync(folder, { recursive: true });
     for (let n = Math.max(0, ...draftNumbers(data)) + 1; ; n++) {
       const d: Draft = { n, at: new Date().toISOString(), set: setName(now.set), what, from, to, ...words };
-      try { fs.writeFileSync(path.join(folder, `${n}.json`), write(d), { flag: "wx" }); return d; } catch (e) { if (codeOf(e) !== "EEXIST") throw e; }
+      try { fs.writeFileSync(path.join(folder, `${n}.json`), write(d), { flag: "wx" }); return d; } catch (e) { if (codeOf(e) !== "EEXIST") { fs.rmSync(path.join(folder, `${n}.json`), { force: true }); throw e; } }
     }
   });
 }
@@ -274,6 +276,10 @@ export function openDrafts(data: string): (Draft | { n: number; bad: string })[]
   return draftNumbers(data).filter((n) => !done.has(n)).map((n) => { try { return readDraft(data, n); } catch (e) { if (!(e instanceof Refusal)) throw e; return { n, bad: e.message }; } });
 }
 
+const idOf = (name: string) => name.split("@")[0]!;
+/** This set and the ones it was made from here, one approved draft after another. A file loaded from elsewhere was made from none, whatever it calls itself. */
+const madeFrom = (s: State, set: string): string[] => s.history.reduceRight((from, e) => (e.draft && e.to === from.at(-1) ? [...from, e.from] : from), [set]);
+
 /** What a person types to approve a change: the rule's code, or the number's own name where the shop gives it no code. */
 export const codeToType = (set: RuleSet, what: string): string => (Object.hasOwn(NUMBER_SCHEMA, what) ? set.entry(what).rule : set.rule(what)?.code) || what;
 
@@ -283,8 +289,7 @@ export function approveDraft(data: string, shown: Draft, by: string, typed: stri
     if (s.history.some((e) => e.draft?.n === shown.n)) throw new Refusal(`Draft ${shown.n} is already approved.`);
     const now = onNow(data), d = readDraft(data, shown.n);
     if (JSON.stringify(d) !== JSON.stringify(shown)) throw new Refusal(`Draft ${d.n} was changed while you were reading it. Nothing was approved. Look at it again.`);
-    const shop = (name: string) => { const id = name.split("@")[0]!; return id === OWN ? GERARDEN.id : id; };
-    if (shop(d.set) !== shop(setName(now.set))) throw new Refusal(`Draft ${d.n} is a change of ${d.set}, and ${setName(now.set)} is on now. Nothing was approved. Draft it again.`);
+    if (!madeFrom(s, setName(now.set)).some((set) => set === d.set || (idOf(set) === idOf(d.set) && idOf(set) !== OWN))) throw new Refusal(`Draft ${d.n} is a change of ${d.set}, and ${setName(now.set)} is on now. Nothing was approved. Draft it again.`);
     const from = valueOf(now.set, d.what);
     if (from !== d.from) throw new Refusal(`Draft ${d.n} changes ${d.what} from ${d.from}, but it is ${from} now. Nothing was approved. Draft it again.`);
     const code = codeToType(now.set, d.what);

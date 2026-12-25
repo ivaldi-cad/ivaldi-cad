@@ -25,7 +25,7 @@ export interface RuleEntry { readonly check: string; readonly code: string; read
 export interface SourceEntry { readonly source: string; readonly date: string; readonly dated: "sourced" | "entered"; readonly note?: string }
 export interface RuleSet {
   readonly format: typeof RULE_FORMAT; readonly id: string; readonly version: number; readonly date: string; readonly name: string;
-  /** Its id, version and a fingerprint of every value and rule: two sets with the same key give the same answers. What is remembered from a build is kept under it. */
+  /** Its id, version and a fingerprint of its name, date and every value and rule: two sets with the same key give the same answers. What is remembered from a build is kept under it. */
   readonly key: string;
   /** Every number and machine key, in file order (numbers, laser, saw). */
   keys(): readonly string[];
@@ -236,7 +236,7 @@ function read(json: unknown, sources: unknown): RuleSet {
   };
   return Object.freeze({
     format: RULE_FORMAT, id, version, date, name,
-    key: `${id}@${version} ${fingerprint(JSON.stringify([entries, rules]))}`,
+    key: `${id}@${version} ${fingerprint(JSON.stringify([name, date, entries, rules]))}`,
     keys: () => frozenKeys,
     entry,
     num: (key: string) => entry(key).value,

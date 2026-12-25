@@ -18,8 +18,8 @@ export interface RulesOptions { data: string; person?: Person | undefined }
 
 /** Runs one rules command, or refuses in words. */
 export async function rulesCommand(a: RulesArgs, o: RulesOptions): Promise<Answer> {
-  const { json, text } = await verb(a, o);
-  return { json, text: printable(text) };
+  const said = await verb(a, o);
+  return { ...said, text: printable(said.text) };
 }
 /** Files in the data folder may hold anything: nothing but words and new lines reaches the screen. */
 const printable = (s: string) => s.replace(/[^\P{C}\n]/gu, "?");
@@ -92,7 +92,9 @@ async function verb({ pos, opt }: RulesArgs, { data, person }: RulesOptions): Pr
     }
     default: {
       const what = word ? find(rulesOn(data), word) : undefined, entries = historyOf(data, what);
-      return { json: { entries }, text: entries.length ? entries.map(past).join("\n") : `${what ?? "The rules"} ${what ? "has" : "have"} not changed since Ivaldi's data folder was made.` };
+      let cannotUse: string | undefined; // the set that is on, changed by hand or gone: the last line of the history is not true any more
+      try { rulesOn(data); } catch (e) { if (!(e instanceof Refusal)) throw e; cannotUse = e.message; }
+      return { ...(cannotUse ? { exit: 1 as const } : {}), json: { entries, ...(cannotUse ? { cannotUse } : {}) }, text: [entries.length ? entries.map(past).join("\n") : `${what ?? "The rules"} ${what ? "has" : "have"} not changed since Ivaldi's data folder was made.`, ...(cannotUse ? [cannotUse] : [])].join("\n") };
     }
   }
 }
