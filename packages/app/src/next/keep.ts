@@ -41,7 +41,7 @@ export function readKept(): Kept {
   };
 }
 
-/** False when the browser did not keep it, so the screen can say so (E58: a setting is never lost in silence). */
+/** False the first time the browser did not keep a setting, so the screen says so, once (E58, store.ts). */
 export function writeKept(k: Kept): boolean {
   const text = JSON.stringify(k);
   return store("ivaldi.next", text) === text;

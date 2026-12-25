@@ -1,7 +1,7 @@
 // What is drawn over the 3D view (step S3): it follows the camera, so it is all worked out again from the one answer the view
 // gives (page.ts). Only one thing is in the hands at a time; each has a file of its own. With nothing to show the view is not
 // followed at all, so turning a big piece costs nothing here.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import type { Ctx } from "../state.tsx";
 import { flat, nameOf, nearer, onFace, PLANES, planeSpan, startSketch, usersOf } from "./draw.tsx";
@@ -66,7 +66,7 @@ export function Over({ c, s }: { c: Ctx; s: Screen }) {
   const [lens, setLens] = useState<Lens | null>(null), v = c.viewer.current;
   const solid = c.preview?.kind === "extrude" || c.preview?.kind === "hole" ? c.preview : null, sketches = s.doing?.kind === "sketch" || s.job ? [] : bare(c, s);
   const picks = !s.doing && !solid && !s.job && !c.menu && !s.menu && !c.measuring && !!(s.step || c.selected), busy = !s.job && !!(s.doing || solid || sketches.length || picks);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!v?.ok || !busy) return setLens(null);
     v.watch((m) => setLens({ m, w: c.host.current!.clientWidth, h: c.host.current!.clientHeight }));
     return () => v.watch(null);
