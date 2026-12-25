@@ -9,7 +9,7 @@ import { timeline } from "./timeline.ts";
 import { solidsOf } from "./solids.ts";
 import { asker, Closed, inLine, shut } from "./modeller.ts";
 import { SCHEMA, checkSketch, type DrawnSketch, bar, bedPlatform, checkKept, consoleCase, Refusal, safeName, tableConference, tableLeg, type Design } from "@gerarden-cad/core";
-import { dataDir, hashOf, history, jobName, listenerFolders, readJournal, type Entry, type StorageFolders } from "./journal.ts";
+import { dataDir, hashOf, history, jobName, listenerFolders, plainOf, readJournal, type Entry, type StorageFolders } from "./journal.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const DIST = path.join(ROOT, "packages/app/dist");
@@ -241,7 +241,8 @@ export function handler(req: http.IncomingMessage, res: http.ServerResponse): vo
     if (err instanceof URIError) fail(res, 400, "That web address cannot be read (it has a broken % code in it). Check the address and try again.");
     else {
       console.error(`Ivaldi CAD server: a request for ${req.url} failed: ${(err as Error)?.message ?? String(err)}`);
-      fail(res, 500, "Something went wrong answering that request. Try again; if it keeps happening, tell Dave.");
+      const told = plainOf(err);
+      fail(res, 500, told ? `${told.todo}. ${told.why} If it keeps happening, tell Dave.` : "Something went wrong answering that request. Try again; if it keeps happening, tell Dave.");
     }
   }
 }
@@ -386,12 +387,12 @@ async function save(req: http.IncomingMessage, res: http.ServerResponse, removin
     if (e instanceof Refusal && !writeStarted) json(res, 400, { ok: false, refusal: e.message });
     else {
       console.error(`Ivaldi CAD server: a save failed: ${(e as Error)?.message ?? String(e)}`);
-      const written = (e as { notRecorded?: string } | undefined)?.notRecorded; // the design is on the disk, its job record is not
+      const told = plainOf(e), written = (e as { notRecorded?: string } | undefined)?.notRecorded; // the design is on the disk, its job record is not
       json(res, 500, { ok: false, refusal: written
-        ? `${written} was written, but the job record was not. Save again: that finishes the record and makes no second copy. If it keeps happening, tell Dave.`
+        ? `${written} was written, but the job record ${told?.unsure ? "may not be" : "was not"}. ${told && !told.unsure ? told.todo : "Save again"}: that finishes the record and makes no second copy.${told ? ` ${told.why}` : ""} If it keeps happening, tell Dave.`
         : removing
         ? "The server could not confirm that the design and job record were saved."
-        : "The save failed on this computer; nothing was written. Try again; if it keeps happening, tell Dave.", ...(written ? { notRecorded: written } : {}) });
+        : `The save failed on this computer; nothing was written. ${told ? `${told.todo}. ${told.why} If` : "Try again; if"} it keeps happening, tell Dave.`, ...(written ? { notRecorded: written } : {}) });
     }
   }
 }

@@ -4,7 +4,7 @@
 // pull. It prints from any browser; the PDF version waits on PLAN question 2.
 import fs from "node:fs";
 import path from "node:path";
-import { stickText, type SawList } from "./lists.ts";
+import { sawSolidWords, stickText, type SawList } from "./lists.ts";
 
 const LOGO = path.resolve(import.meta.dirname, "../assets/gerarden_logo.png");
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -24,6 +24,7 @@ export function sawListHTML(s: SawList, h: SawHead): string {
     <tbody>${m.rows.map((r) => `<tr><td class="box">&#9744;</td><td class="n">${r.qty}</td><td class="n">${esc(r.lengthText)}</td><td class="n">${r.cut}</td><td>${esc(r.where)} <span class="tag">[${esc(r.tags)}]</span></td></tr>`).join("")}</tbody>
   </table>
 </section>`).join("");
+  const solid = sawSolidWords(s);
   const stock = s.members.map((m) => `<tr><td>${esc(m.member)}<br><small>${esc(m.stickLabel)}</small></td><td class="n">${m.sticks.length}</td><td>${m.sticks.map((x, i) => `#${i + 1}: ${italicDrop(esc(stickText(x, m.stick)))}`).join("<br>")}</td></tr>`).join("");
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${esc(h.title)} - Saw Cut List</title>
@@ -58,7 +59,7 @@ footer b { color: #111; } footer b span { color: #15B0DE; }
 </style></head><body>
 <header><img src="${logo}" alt="Gerarden Fabrication"><div class="t"><div class="k">SAW CUT LIST</div><h1>${esc(h.title)}</h1><div class="sub">${esc(h.subtitle)}</div></div>
 <div class="who"><div>SAW<b>${esc(h.saw ?? "")}</b></div><div>DATE<b>${esc(h.date)}</b></div><div>CUT BY / DONE</div></div></header>
-<p>All lengths in inches. <b>45/45 lengths are long point to long point.</b> 16 ga tube unless noted. Check off each line as it is cut. Laser parts, wood and mesh are not on this sheet.</p>
+<p>All lengths in inches. <b>45/45 lengths are long point to long point.</b> 16 ga tube unless noted. Check off each line as it is cut. Laser parts, wood and mesh are not on this sheet${solid.length ? ", but for modelled parts" : ""}.</p>${solid.map((t) => `\n<p><b>${esc(t)}</b></p>`).join("")}
 ${members}
 <section class="keep">
   <h2><span class="sq">&#9632;</span> STOCK TO PULL <small>24' sticks unless noted, 1/8" kerf, longest cuts first</small></h2>

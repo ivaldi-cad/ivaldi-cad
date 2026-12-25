@@ -21,7 +21,8 @@ const BIG = 1000; // CAD: a cutting plane bigger than any part
 
 /** The cut face of the solid on a plane (XY at a height, XZ at a depth, YZ at a length): its area and box, or null if the plane misses. */
 export function sectionAt(s: Shape3D, plane: keyof typeof AXIS, at: number): { area: number; box: Box } | null {
-  const k = AXIS[plane];
+  const k = AXIS[plane], box = boxOf(s);
+  if (at < box[2 * k]! || at > box[2 * k + 1]!) return null; // beside the part, and maybe farther out than a step may be
   const origin = [0, 0, 0]; origin[k] = at;
   const normal = [0, 0, 0]; normal[k] = 1;
   const x = k === 0 ? [0, 1, 0] : [1, 0, 0];

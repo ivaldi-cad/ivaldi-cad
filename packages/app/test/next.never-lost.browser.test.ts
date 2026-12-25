@@ -267,8 +267,8 @@ async function toJob(p: Page, name: string): Promise<{ make: Locator; drawings: 
 
 for (const look of LOOKS) test(`a backup that was missed is said, after a save and after a shop run, with what to do (${look})`, async () => {
   const { name } = savedPlate(`Missed ${look}`), { who, p } = await start(look);
-  // A file stands where the backup folder should be, so the real copy is really missed.
-  const wall = path.join(data, `no backup ${look}`);
+  // A file stands where the backup folder should be, so the real copy is really missed. Its long name makes the notice longer than the panel has room for.
+  const wall = path.join(data, `no backup ${look}${", a folder with a long name".repeat(5)}`);
   fs.writeFileSync(wall, "");
   process.env.IVALDI_BACKUP = wall;
   const TODO = /could not reach the backup folder .*kept on this computer.*next save or shop run of this job.*tell Dave/i;

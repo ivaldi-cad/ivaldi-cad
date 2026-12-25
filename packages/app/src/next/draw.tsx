@@ -3,14 +3,14 @@
 // is at that moment, so an answer that comes late never brings an old list back (E48). The boxes on the screen are in
 // sketch.tsx and tool.tsx. It is a .tsx, as tools.tsx is, because it takes from
 // screen files, which only a browser or the build can load.
-import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnStep } from "@gerarden-cad/core/drawn";
+import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnPlate, DrawnStep } from "@gerarden-cad/core/drawn";
 import { isFromSketch, planeFrame, type SketchPlane } from "@gerarden-cad/core/drawn";
 import { Refusal } from "@gerarden-cad/core/design";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { sketchOnFace } from "@gerarden-cad/core/sketch-face";
 import { addLock, newSketch } from "@gerarden-cad/core/sketch-tools";
 import { sizedStep } from "../editing.ts";
-import { putOnFace, type PickedOn } from "../plate.ts";
+import { changed, isWood, noRepeat, patternHeld, putOnFace, SAY, type Cut, type PickedOn } from "../plate.ts";
 import { nextSketchName, solve } from "../sketcher.tsx";
 import { solidResult } from "../solids/solids.tsx";
 import type { Ctx } from "../state.tsx";
@@ -251,11 +251,26 @@ export function startPlate(c: Ctx, s: Screen): void {
   c.openPlate(null);
   if (face && !half) putPlate(c, face);
 }
+const ROOM = 0.12; // CAD: the share of a plate left clear on each side of it, for its sizes and the card of what is open
+/** Looks straight at the plate being drawn, and at nothing else. */
+export function lookPlate(c: Ctx, sized: DrawnPlate): void {
+  const page = flat(sized), [x, y] = [sized.w * ROOM, sized.h * ROOM], a = at3(page, [-x, -y]), b = at3(page, [sized.w + x, sized.h + y]);
+  c.viewer.current?.view(({ top: "top", front: "front", side: "right" } as const)[sized.plane], [0, 1, 2].flatMap((i) => [Math.min(a[i]!, b[i]!), Math.max(a[i]!, b[i]!)]) as never); // CAD: X, Y and Z
+}
+/** The next click on the plate being drawn is where this goes. */
+export function aimCut(c: Ctx, s: Screen, kind: Cut): void {
+  const { item, looked } = c.plateEd!, sized = sizedStep(item, c.resolveDrawing), held = patternHeld(c.plateEd!);
+  if (isWood(item.stock)) return s.say(SAY.wood, true);
+  if (held) return s.say(held, true);
+  c.setFacing(false); s.say(null);
+  if (sized && !looked) lookPlate(c, sized);
+  c.upPlate((e) => ({ ...noRepeat(e), aim: kind, on: undefined, group: undefined, looked: true }));
+}
 /** The plate being drawn goes on a face, or says why it cannot and stays where it was. */
 export function putPlate(c: Ctx, f: FaceHit): void {
   const part = c.model?.parts.find((p) => p.id === f.id), on: PickedOn = { ...f, name: part?.name ?? nameOf(c, f.id), part: part && part.shape !== "item" ? part : undefined };
   c.setFacing(false);
-  c.upPlate((e) => { const sized = sizedStep(e.item, c.resolveDrawing); return sized ? putOnFace(e, on, sized) : e; });
+  c.upPlate((e) => { const sized = sizedStep(e.item, c.resolveDrawing), next = sized ? putOnFace(e, on, sized) : e; return next.item === e.item ? next : changed(next, e); });
 }
 
 /** Leaves the sketch. One with nothing in it goes; the view turns back to the corner. */
@@ -294,6 +309,7 @@ function reopen(c: Ctx, s: Screen, step: Pull, was?: DrawnSketch | null): void {
 export const HOLE = 0.375; // CAD: the size a new hole starts at, in inches, as on the approved page
 /** Points at a face for a new hole, or drills where a face was just picked. */
 export function startHole(c: Ctx, s: Screen): void {
+  if (c.plateEd && c.base && !s.doing && !c.preview) return aimCut(c, s, "hole");
   finish(c, s);
   const face = s.face;
   stop(c, s);
@@ -310,7 +326,7 @@ export function askSpot(c: Ctx, s: Screen): void {
 export function drill(c: Ctx, s: Screen, f: FaceHit, d: number, depth: number | "through"): boolean {
   let made = false;
   const solid = c.solidRows.find((p) => p.id === f.id);
-  if (!solid) { s.say(`${nameOf(c, f.id)} is not a solid, so this tool cannot drill it. A plate takes its holes where it is drawn, in the old screen.`, true); return false; }
+  if (!solid) { s.say(`${nameOf(c, f.id)} is not a solid, so this tool cannot drill it. A plate takes its holes where it is drawn: open the plate, then press Hole.`, true); return false; }
   tryTo(s, () => {
     const on = sketchOnFace(f, solid.name), page = flat(on), off = f.point.map((n, i) => n - on.at[i]!) as P3, dot = (a: P3) => off[0] * a[0] + off[1] * a[1] + off[2] * a[2];
     const c0: P2 = [snap(dot(page.u)), snap(dot(page.v))], k = withShape(newSketch(nextSketchName(c.drawn.map((x) => x.name)), on.plane, on.at, on.toward), "circle", c0, [c0[0] + d / 2, c0[1]], { w: true });

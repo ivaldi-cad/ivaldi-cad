@@ -32,8 +32,12 @@ before(async () => {
 });
 after(async () => { await browser?.close(); server?.close(); fs.rmSync(data, { recursive: true, force: true }); });
 
-/** One person's browser: what it keeps is shared by every page opened in it. */
-export const person = (o: BrowserContextOptions = {}) => browser.newContext({ viewport: SIZES[0], colorScheme: "light", reducedMotion: "reduce", ...o });
+/** One person's browser: what it keeps is shared by every page opened in it. Closing it lets go of an answer a test still holds back: on a slow machine that failed the whole file after its last test. */
+export const person = async (o: BrowserContextOptions = {}): Promise<BrowserContext> => {
+  const who = await browser.newContext({ viewport: SIZES[0], colorScheme: "light", reducedMotion: "reduce", ...o }), close = who.close.bind(who);
+  who.close = async (why) => { await Promise.all(who.pages().map((p) => p.unrouteAll({ behavior: "ignoreErrors" }))); await close(why); };
+  return who;
+};
 
 /** Opens the app; the new screen unless told otherwise. */
 export async function open(who: BrowserContext, address = "?screen=new"): Promise<Page> {
