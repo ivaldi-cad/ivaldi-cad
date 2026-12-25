@@ -30,5 +30,5 @@ export const OWN = [
  */
 export const LANGUAGES = ["de-DE", "ja-JP"];
 export const DRAWN = LANGUAGES.map((language) => own(`Plate f\u00FCr ${language}`, [
-  { kind: "plate", name: "Plate", stock: "plate 1/4", plane: "front", at: [0, 0, 0], w: 6, h: 1.5, holes: [{ x: 1.5, y: 0.75, d: 0.375 }] },
+  { kind: "plate", name: "Plate", stock: "plate 1/4", plane: "front", at: [6, 0, 0], w: 6, h: 1.5, r: 0.25, holes: [{ x: 1.5, y: 0.75, d: 0.375 }], slots: [] },
 ], 1));

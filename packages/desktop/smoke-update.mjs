@@ -183,6 +183,7 @@ try {
     const design = DRAWN[LANGUAGES.indexOf(more)], [plate] = design.drawn;
     await open(launcher, async (page) => {
       console.log(`${more}: the page's language is ${await page.evaluate(() => `${navigator.languages}, and it writes ${(1234.5).toLocaleString()} and ${new Date(0).toLocaleDateString()}`)}; Node's is ${Intl.DateTimeFormat().resolvedOptions().locale}.`);
+      assert.equal(Intl.DateTimeFormat().resolvedOptions().locale, more, "the program does not run in this language");
       await page.locator("[data-new-scratch]").click();
       for (const key of ["customer", "job", "item"]) await page.locator(`#new-${key}`).fill(design[key]);
       await page.getByRole("button", { name: "Start drawing" }).click();
