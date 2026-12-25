@@ -23,6 +23,8 @@ export function timesOf(log) {
     const [, group, count] = l.match(/^test job (\d+) ran these (\d+) test files to the end/) ?? [];
     if (!group) continue;
     seen.add(group);
+    // A log cut off inside the last number has no line after it.
+    if (lines[i + 1 + Number(count)] === undefined) return null;
     listed += Number(count);
     for (const row of lines.slice(i + 1, i + 1 + Number(count))) {
       const [, file, seconds] = row.match(/^(\S+\.test\.(?:mjs|ts)) (\d+)$/) ?? [];
@@ -60,6 +62,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (runs.length < RUNS) throw new Error(`only ${runs.length} of ${RUNS} whole green merge runs could be read: tools/test-weights.json is as it was`);
   const old = JSON.parse(fs.readFileSync(FILE, "utf8")), { weights, unseen } = newWeights(runs, old, Object.values(testFiles()).flat());
+  if (!runs.some((r) => Object.keys(weights).some((f) => r.has(f)))) throw new Error("those runs timed no test file of this repo: tools/test-weights.json is as it was");
   fs.writeFileSync(FILE, written(weights));
   console.log(`${Object.keys(weights).length} test files have a weight. No run knew these ${unseen.length}:${unseen.map((f) => `\n  ${f}: ${f in old ? `keeps ${old[f]}` : "has none yet"}`).join("") || " none"}`);
 }

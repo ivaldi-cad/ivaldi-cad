@@ -32,5 +32,13 @@ test("a run that is not whole, or a log with no file times, gives nothing", () =
   assert.equal(timesOf(whole.replace("these 1 test", "these 2 test")), null, "a list cut short");
   assert.equal(timesOf(logOf({ [A]: 3 })), null, "the part before the line is one job, and not a whole run");
   assert.equal(timesOf(logOf({ [A]: 3 }, { [A]: 4 })), null, "a file in two jobs");
+  // Cut off anywhere, even inside the last number, it is not whole.
+  const last = whole.slice(0, whole.indexOf("test (2)\tThe step\t2026-12-25T22:47:43.1832036Z ##")), long = last.replace(/ 4\n$/, " 315\n");
+  assert.deepEqual([...timesOf(long)], [[A, 3], [B, 315]]);
+  for (let n = 1; n < 12; n++) assert.equal(timesOf(long.slice(0, -n)), null, `${n} letters short`);
+  assert.equal(timesOf(logOf({ [A]: 3 }, { [B]: 0.4 })), null, "a time that is no whole number is no answer");
+  assert.equal(timesOf(logOf({}, {})), null, "no files at all");
+  const name = `tests/${"long-".repeat(60)}name.test.mjs`;
+  assert.deepEqual([...timesOf(logOf({ [name]: 4000 }, { [B]: 4 }))], [[name, 4000], [B, 4]], "a very long name, and over an hour");
   for (const none of ["", "no times here\n"]) assert.equal(timesOf(none), null);
 });

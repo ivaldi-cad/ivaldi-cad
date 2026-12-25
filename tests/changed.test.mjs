@@ -7,7 +7,7 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { READERS, changedFiles, decide, gate as gateOf, importsOf, isDocument, isFeltOnWindows, isHeavy, lostJobs, meaning, mergeRunOf, needsWindows, repoName, testFiles, touched } from "../tools/changed.mjs";
+import { READERS, WINDOWS_JOBS, changedFiles, decide, gate as gateOf, importsOf, isDocument, isFeltOnWindows, isHeavy, lostJobs, meaning, mergeRunOf, needsWindows, repoName, testFiles, touched } from "../tools/changed.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replaceAll("\r\n", "\n");
@@ -524,19 +524,79 @@ test("a test job is green only when its run ended well and at least one test pas
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("Windows: every job on a Windows machine is skipped for documents, drafts and a change it cannot feel only", () => {
+test("Windows: every job on a Windows machine is skipped for documents, drafts, a change it cannot feel and what the merge run passed only", () => {
   const yml = read(".github/workflows/windows-desktop.yml");
   assert.match(yml, /types: \[opened, synchronize, reopened, ready_for_review, labeled\]/, "marking a draft ready starts it");
   assert.match(yml, /DRAFT: \$\{\{ github\.event\.pull_request\.draft \}\}\n\s+FULL: \$\{\{ contains\(github\.event\.pull_request\.labels\.\*\.name, 'full'\) \}\}\n\s+run: node tools\/changed\.mjs\n/);
   const jobs = yml.split(/^jobs:\n/m)[1].split(/^(?=  [\w-]+:\n)/m).filter((j) => j.includes("runs-on: windows"));
-  assert.ok(jobs.length >= 3);
+  // Main skips these three by name when the merge run passed them (step GP3f): a job added, renamed or given another name on the page changes WINDOWS_JOBS too.
+  assert.deepEqual(jobs.map((j) => j.match(/^  ([\w-]+):/)[1]), WINDOWS_JOBS);
+  for (const j of jobs) assert.doesNotMatch(j, /^    (name|strategy):/m, "GitHub shows the job under its own name");
+  const pick = yml.split(/^jobs:\n/m)[1].split(/^  package:\n/m)[0];
+  assert.match(yml.split(/^jobs:/m)[0], /permissions:\n  contents: read\nconcurrency/, "only the pick job may read runs");
+  assert.match(pick, /permissions:\n      contents: read\n      actions: read\n/);
+  assert.equal(yml.match(/actions: read/g).length, 1);
+  assert.match(pick, /GH_TOKEN: \$\{\{ github\.token \}\}\n\s+INSTALLER: &installer ivaldi-installer-[0-9a-f]{40}\n/);
+  // The key it looks for is the key the jobs restore and save under.
+  assert.equal(yml.match(/^ +key: (.*)$/gm).filter((k) => k.endsWith("key: *installer")).length, 2);
+  assert.ok(pick.includes(`ivaldi-installer-${yml.match(/BEFORE: (\w+)/)[1]}\n`), "the commit people have");
+  // Which jobs start, by the workflow's own words: main's copy gone starts the build that saves it, and update after it.
+  const starts = (j, windows, run = "all") => new Function("needs", "cancelled", `return ${j.match(/\n    if: \$\{\{ (.*) \}\}\n/)[1]}`)({ pick: { outputs: { run, windows } } }, () => false);
+  for (const [windows, want] of [["yes", [true, true]], [undefined, [true, true]], ["", [true, true]], ["save", [false, true]], ["passed", [false, false]], ["no", [false, false]]]) assert.deepEqual(jobs.slice(0, 2).map((j) => starts(j, windows)), want, String(windows));
+  for (const run of ["docs", "quick"]) assert.deepEqual(jobs.slice(0, 2).map((j) => starts(j, "yes", run)), [false, false], run);
   // It tests what this very run built: by name, with no other run named.
   const update = jobs.find((j) => j.startsWith("  update:")), taken = update.match(/uses: actions\/download-artifact@\S+.*\n        with:\n((?: {10}.*\n)+)/)[1];
   assert.equal(taken, "          name: update-test-installers\n          path: out\n");
   assert.match(jobs.find((j) => j.startsWith("  update-build:")), /upload-artifact@.*\n        with:\n          name: update-test-installers\n/);
   // The update test needs its build, so it is skipped with it.
   assert.match(jobs.find((j) => j.startsWith("  update:")), /^  update:\n    needs: update-build\n    runs-on/);
-  for (const j of jobs.filter((j) => !j.startsWith("  update:"))) assert.ok(j.includes("needs: pick\n    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.windows != 'no' }}\n"), j.split("\n")[0]);
+  for (const j of jobs.filter((j) => !j.startsWith("  update:"))) assert.ok(j.includes("needs: pick\n    if: ${{ !cancelled() && needs.pick.outputs.run != 'docs' && needs.pick.outputs.run != 'quick' && needs.pick.outputs.windows != 'no' && needs.pick.outputs.windows != 'passed'"), j.split("\n")[0]);
+});
+
+test("Windows on main: skipped only when the merge run passed all three jobs on that exact commit, and main still has the installer people have", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-windows-")), out = path.join(dir, "out.txt"), sum = path.join(dir, "sum.txt");
+  const three = ["package", "update-build", "update"].map((name) => ({ name, status: "completed", conclusion: "success" }));
+  const key = "ivaldi-installer-abc", main = { key, ref: "refs/heads/main" };
+  try {
+    /** What pick says when GitHub answers so; an answer that is a text goes out as it is, and null is no answer. */
+    const pick = ({ runs = [{ id: 7, event: "merge_group", head_sha: "abc" }], jobs = three, caches = [main], env = {} } = {}) => {
+      const text = (key, x) => (x === null ? "exit 1" : `cat <<'END'\n${typeof x === "string" ? x : JSON.stringify({ [key]: x })}\nEND`);
+      fs.writeFileSync(path.join(dir, "gh"), `#!/bin/bash
+case "$2" in
+  "repos/o/r/actions/workflows/windows-desktop.yml/runs?event=merge_group&head_sha=abc") ${text("workflow_runs", runs)}
+;;
+  "repos/o/r/actions/runs/7/jobs?per_page=100") ${text("jobs", jobs)}
+;;
+  "repos/o/r/actions/caches?ref=refs/heads/main&key=${key}") ${text("actions_caches", caches)}
+;;
+  *) echo "asked for $2" >&2; exit 1;;
+esac
+`, { mode: 0o755 });
+      for (const f of [out, sum]) fs.rmSync(f, { force: true });
+      const r = spawnSync(process.execPath, ["tools/changed.mjs"], { cwd: ROOT, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GITHUB_EVENT_NAME: "push", GITHUB_SHA: "abc", GITHUB_REPOSITORY: "o/r",
+        GITHUB_SERVER_URL: "https://github.example", GH_TOKEN: "t", INSTALLER: key, DRAFT: "", FULL: "false", GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: sum, ...env } });
+      assert.equal(r.status, 0, r.stderr);
+      return { windows: fs.readFileSync(out, "utf8").match(/^windows=(.*)$/m)[1], sum: fs.existsSync(sum) ? fs.readFileSync(sum, "utf8") : "" };
+    };
+    const skipped = pick();
+    assert.equal(skipped.windows, "passed");
+    assert.match(skipped.sum, /ivaldi-cad-windows-x64-setup and ivaldi-cad-test-windows-x64-setup.*https:\/\/github\.example\/o\/r\/actions\/runs\/7\b/, "the page says which run holds the installers");
+    for (const [i, { name }] of three.entries()) {
+      for (const bad of [{ conclusion: "failure" }, { conclusion: "cancelled" }, { conclusion: "skipped" }, { conclusion: "timed_out" }, { status: "in_progress", conclusion: null }]) assert.equal(pick({ jobs: three.with(i, { name, ...bad }) }).windows, "yes", `${name} ${bad.conclusion}`);
+      assert.equal(pick({ jobs: three.toSpliced(i, 1) }).windows, "yes", `no ${name}`);
+      assert.equal(pick({ jobs: [...three, { name, conclusion: "failure" }] }).windows, "yes", `a second ${name}, red`);
+    }
+    for (const runs of [[], [{ id: 7, event: "merge_group", head_sha: "def" }], [{ id: 7, event: "pull_request", head_sha: "abc" }]]) assert.equal(pick({ runs }).windows, "yes", "no merge run of this commit");
+    // No answer, one cut off, and one that is something else.
+    for (const what of ["runs", "jobs", "caches"]) for (const answer of [null, "", '{"jobs":[{"name":"pack', "{}", "<html>"]) assert.equal(pick({ [what]: answer }).windows, "yes", `${what}: ${answer}`);
+    // GitHub finds a cache by the start of its key.
+    for (const caches of [[], [{ ...main, ref: "refs/heads/gh-readonly-queue/main/pr-1-a" }], [{ ...main, key: `${key}d` }]]) {
+      const r = pick({ caches });
+      assert.equal(r.windows, "save", "main's copy is gone");
+      assert.match(r.sum, /actions\/runs\/7\b/);
+    }
+    for (const env of [{ GITHUB_EVENT_NAME: "workflow_dispatch" }, { GITHUB_EVENT_NAME: "merge_group" }, { FULL: "true" }, { GH_TOKEN: "" }]) assert.equal(pick({ env }).windows, "yes", JSON.stringify(env));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("a change Windows can feel starts its jobs on a pull request, and so does anything not known; the line and main always do", () => {

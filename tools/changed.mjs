@@ -1,5 +1,5 @@
 // What a GitHub run has to test, from the files it changes (steps GP3a, GP3 and GP3c, 24 and 25 Dec 2026).
-//   node tools/changed.mjs        decides: writes run=all, part, docs, quick or passed for test.yml, with the files of a part, and windows=yes or no for windows-desktop.yml
+//   node tools/changed.mjs        decides: writes run=all, part, docs, quick or passed for test.yml, with the files of a part, and windows=yes, no, passed or save for windows-desktop.yml
 //   node tools/changed.mjs light  lists the light test files, which docs and quick run
 //   node tools/changed.mjs ran    a test job that ended well: hands on the test files node finished in it (IVALDI_FINISHED)
 //   node tools/changed.mjs lost   after a red test job: writes the jobs to do once more, or fails when one was not a lost machine
@@ -105,12 +105,24 @@ export const isFeltOnWindows = (file) => NEAR.includes(file) || !(isDocument(fil
 /** Whether the Windows jobs run: always in the line, on main, by hand and for the label `full`. */
 export const needsWindows = ({ event, full = false, files }) => event !== "pull_request" || full || !files?.length || files.some(isFeltOnWindows);
 
-/** The id of the merge run in which every test passed on this exact commit, if there is one. `api` reads a GitHub address of this repo. */
-export function mergeRunOf(sha, api) {
-  const { workflow_runs } = api(`actions/workflows/test.yml/runs?event=merge_group&head_sha=${sha}`);
-  return workflow_runs.find((r) => r.event === "merge_group" && r.head_sha === sha
-    && api(`actions/runs/${r.id}/jobs?per_page=100`).jobs.some((j) => j.name === "every test" && j.conclusion === "success"))?.id;
+/** The id of the merge run in which every test passed on this exact commit, if there is one; or another workflow's, in which these jobs all did. `api` reads a GitHub address of this repo. */
+export function mergeRunOf(sha, api, workflow = "test.yml", names = ["every test"]) {
+  const { workflow_runs } = api(`actions/workflows/${workflow}/runs?event=merge_group&head_sha=${sha}`);
+  return workflow_runs.find((r) => {
+    if (r.event !== "merge_group" || r.head_sha !== sha) return false;
+    const { jobs } = api(`actions/runs/${r.id}/jobs?per_page=100`);
+    return names.every((name) => { const own = jobs.filter((j) => j.name === name); return own.length > 0 && own.every((j) => j.conclusion === "success"); });
+  })?.id;
 }
+
+/** The jobs of windows-desktop.yml that run on Windows. It is not a required check, so a commit can land with one of them red. */
+export const WINDOWS_JOBS = ["package", "update-build", "update"];
+/**
+ * Whether main has its own copy of the installer people have: what a merge run saves only that run can see (step GP3f).
+ * GitHub's list, and not actions/cache with lookup-only: a cache saved on Windows is not found from Linux.
+ * shortcut: a cache is found by its key and its path, and the list tells only the key; change the key when the path changes.
+ */
+const mainHas = (key, api) => api(`actions/caches?ref=refs/heads/main&key=${key}`).actions_caches.some((c) => c.key === key && c.ref === "refs/heads/main");
 
 /**
  * The test jobs to do once more: those GitHub took the machine from (tools/test-run.mjs machineLost). `wrong` names every
@@ -242,9 +254,20 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     let files, merged;
     // The queue and main run everything whatever changed.
     if (!event || event === "pull_request") try { files = changedFiles(event); } catch (e) { console.log(`The changed files could not be worked out: ${e.message}`); }
-    // Only test.yml gives a token: the Windows run on main always runs, and keeps the installer others start from.
-    if (event === "push" && process.env.GH_TOKEN) try {
-      merged = mergeRunOf(process.env.GITHUB_SHA, (at) => JSON.parse(github(at)));
+    const api = (at) => JSON.parse(github(at)), installer = process.env.INSTALLER;
+    let windows = needsWindows({ event, full, files }) ? "yes" : "no";
+    // windows-desktop.yml gives the key of the installer people have, and asks about its own three jobs, not about the tests.
+    if (event === "push" && !full && process.env.GH_TOKEN && installer) try {
+      const id = mergeRunOf(process.env.GITHUB_SHA, api, "windows-desktop.yml", WINDOWS_JOBS);
+      if (!id) console.log("no merge run passed the Windows jobs on this commit");
+      else {
+        const kept = mainHas(installer, api);
+        summary(`The Windows jobs passed on this very commit in the merge line. That run keeps the installers ivaldi-cad-windows-x64-setup and ivaldi-cad-test-windows-x64-setup for 7 days: ${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${id}${kept ? "" : "\nMain's copy of the installer people have is gone, so the update is built and tried again here, which saves it."}`);
+        windows = kept ? "passed" : "save";
+      }
+    } catch (e) { console.log(`The Windows merge run could not be looked up: ${e.message}`); }
+    else if (event === "push" && process.env.GH_TOKEN) try {
+      merged = mergeRunOf(process.env.GITHUB_SHA, api);
       // tools/roadmap.mjs reads this line to find the log with the tests in it.
       console.log(merged ? `every test passed on this commit in merge run ${merged}` : "no merge run passed this commit");
     } catch (e) { console.log(`The merge run could not be looked up: ${e.message}`); }
@@ -257,6 +280,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     } catch (e) { console.log(`The heavy tests it touches could not be worked out: ${e.message}`); run = "all"; }
     console.log(`${event ?? "by hand"}: run ${run}\n${(files ?? []).map((f) => `${isDocument(f) ? "document" : "code    "} ${f}`).join("\n")}`);
     say("run", run);
-    say("windows", needsWindows({ event, full, files }) ? "yes" : "no");
+    say("windows", windows);
   }
 }
