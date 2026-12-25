@@ -166,6 +166,27 @@ export function pieces(s: DrawnSketch, dragged?: string): { parts: DrawnSketch[]
   return { parts, mine };
 }
 
+/**
+ * The points, with each arc whose typed size is not the one it has drawn at that size about its own centre, when every lock holds there and
+ * no line is turned round or gone; else as they are.
+ * The engine moves few numbers: it slid the centre of a free half circle along to let one end nearly stand.
+ */
+export function resized(s: DrawnSketch): DrawnSketch["points"] {
+  const P = s.points, off = Object.values(s.locks ?? {}).flatMap(({ size, value }) => {
+    const it = s.items[size as string], [c, ...ends] = it && "arc" in it ? it.arc : [];
+    return ends.map((id) => ({ size: size as string, value: value!, id, c: P[c!]!, p: P[id]!, r: Math.hypot(P[id]![0] - P[c!]![0], P[id]![1] - P[c!]![1]) }));
+  }).filter(({ value, r }) => Math.abs(value - r) > HAIR);
+  if (!off.length) return P;
+  const { x0, kept, at } = equations(s), out = { ...P };
+  for (const { size, value, id, c, p, r } of off) {
+    x0[at.get(size)!] = value;
+    x0.set(out[id] = [0, 1].map((u) => c[u]! + (p[u]! - c[u]!) * value / r) as [number, number], at.get(id)!);
+  }
+  const way = (at: DrawnSketch["points"], [a, b]: [string, string]) => [0, 1].map((u) => at[b]![u]! - at[a]![u]!);
+  const asDrawn = Object.values(s.items).every((it) => !("line" in it) || way(out, it.line).reduce((sum, v, u) => sum + v * way(P, it.line)[u]!, 0) > HAIR);
+  return asDrawn && kept.every((k) => Math.abs(k.f(x0) - k.goal) <= HAIR * k.big) ? out : P;
+}
+
 /** One lock worked down to the unknown c it settles: r is 1 at c and 0 at every c before it, then how far off it is, then how much of each of `all` is in it. */
 interface Worked { k: Kept; c: number; r: Float64Array }
 const longest = (d: Float64Array) => d.reduce((m, v) => Math.max(m, Math.abs(v)), 0);

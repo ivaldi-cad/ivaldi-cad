@@ -2,9 +2,9 @@
 // LGPL-2.1+, a separate WASM library) is the engine behind it; nothing outside this file knows that, so it can be swapped.
 // A sketch goes in, a solved copy comes out with what is loose and which locks fight. The sketch given is never changed.
 import { init_planegcs_module, GcsWrapper, SolveStatus, type SketchPrimitive } from "@salusoft89/planegcs";
-import { checkSketch, isFromSketch, LOCK_KINDS, lockWords, Refusal, sketchesOf, type DrawnSketch, type DrawnStep, type LockKind, type SketchLock } from "@gerarden-cad/core";
+import { checkSketch, isFromSketch, LOCK_KINDS, lockWords, neverHolds, Refusal, sketchesOf, type DrawnSketch, type DrawnStep, type LockKind, type SketchLock } from "@gerarden-cad/core";
 import { isObject } from "@gerarden-cad/core/drawn-common";
-import { pieces, whatMoves } from "./loose.ts";
+import { pieces, resized, whatMoves } from "./loose.ts";
 
 export interface SolveOptions {
   /** A point being dragged and where the pointer has it: pulled there as far as the locks allow. */
@@ -261,12 +261,15 @@ function applied(s: DrawnSketch, w: GcsWrapper): DrawnSketch {
 }
 
 const SMALLEST = 1e-6;
-/** The items a solve flattened to nothing: a line with both ends together, an arc whose ends sit on its centre, a circle of no size. */
-function collapsed(s: DrawnSketch): string[] {
-  const P = s.points, d = (a: string, b: string) => Math.hypot(P[a]![0] - P[b]![0], P[a]![1] - P[b]![1]);
-  return Object.entries(s.items).filter(([, it]) => "line" in it ? d(it.line[0], it.line[1]) < SMALLEST : "arc" in it ? d(it.arc[0], it.arc[1]) < SMALLEST || d(it.arc[1], it.arc[2]) < SMALLEST : it.d < SMALLEST).map(([id]) => id);
+/** The engine stops a little short of nothing: less than this, and than this share of what it was, is nothing left too. */
+const NEXT_TO_NOTHING = 1e-4; // CAD: inches; of 4,302 made-up sketches it solved, 522 left a line shorter than this and longer than SMALLEST, and 4 one up to 0.002
+/** The items a solve flattened to nothing: a line with both ends together, an arc whose ends sit on its centre, a circle of no size. `was` is the sketch before. */
+function collapsed(s: DrawnSketch, was = s): string[] {
+  const d = ({ points: P }: DrawnSketch, [a, b]: string[]) => Math.hypot(P[a!]![0] - P[b!]![0], P[a!]![1] - P[b!]![1]);
+  const sizes = (of: DrawnSketch, id: string) => { const it = of.items[id]!; return "line" in it ? [d(of, it.line)] : "arc" in it ? [d(of, it.arc), d(of, it.arc.slice(1))] : [it.d]; };
+  return Object.keys(s.items).filter((id) => sizes(s, id).some((now, i) => now < SMALLEST || (now < NEXT_TO_NOTHING && now < NEXT_TO_NOTHING * sizes(was, id)[i]!)));
 }
-/** The locks that name any of these items. */
+/** The locks that name any of these items, or points. */
 function lockIdsOn(s: DrawnSketch, items: string[]): string[] {
   const named = (k: SketchLock) => { const v = k[lockKind(k)]; return (Array.isArray(v) ? v : [v]) as string[]; };
   const hit = Object.entries(s.locks ?? {}).filter(([, k]) => named(k).some((x) => items.includes(x))).map(([id]) => id);
@@ -275,14 +278,18 @@ function lockIdsOn(s: DrawnSketch, items: string[]): string[] {
 
 /** The fewest locks that still flatten these items: each lock that names one is taken off, and kept off if they stay flat without it. */
 async function culprits(s: DrawnSketch, flat: string[]): Promise<string[]> {
-  const candidates = lockIdsOn(s, flat);
+  let candidates = lockIdsOn(s, flat);
+  if (!candidates.length) { // none names the line: then they hold its ends, or what is joined to them
+    const on = (id: string) => Object.values(s.items[id]!).flat() as string[], ends = flat.flatMap(on);
+    candidates = lockIdsOn(s, [...ends, ...Object.keys(s.items).filter((id) => on(id).some((p) => ends.includes(p)))]);
+  }
   const off = new Set<string>();
   for (const id of candidates) {
     off.add(id);
     const trial = JSON.parse(JSON.stringify(s)) as DrawnSketch;
     for (const k of off) delete trial.locks![k];
     const r = await run(trial);
-    const still = r.status === "solved" && collapsed(r.sketch).some((x) => flat.includes(x));
+    const still = r.status === "solved" && collapsed(r.sketch, s).some((x) => flat.includes(x));
     if (!still) off.delete(id);
   }
   const left = candidates.filter((k) => !off.has(k));
@@ -297,11 +304,19 @@ function fightWords(s: DrawnSketch, ids: string[]): string {
   return `These locks fight: ${ids.map((k) => `${k} (${s.locks?.[k] ? lockWords(s.locks[k]!) : "a lock"})`).join(", ")}. Take one off.`;
 }
 
+/** By id, l2 before l10: the engine picks what gives way, and which lock is one too many, by the order it is told in, so that may not hang on a file's. */
+const byName = <T>(o: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1)));
+/** In the order the given one has them. */
+const asListed = <T>(o: Record<string, T>, given: Record<string, T>): Record<string, T> => Object.fromEntries(Object.keys(given).map((id) => [id, o[id]!]));
+
 /** Solves a sketch: holds every lock, moving the points as little as it can; says what is loose, and which locks fight. */
 export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): Promise<SolveResult> {
-  const s = JSON.parse(JSON.stringify(given)) as DrawnSketch;
+  const s = JSON.parse(JSON.stringify({ ...given, points: byName(given.points), items: byName(given.items), locks: given.locks && byName(given.locks) })) as DrawnSketch;
+  s.points = resized(s);
   let base = primitivesOf(s);
   const unmoved = (status: "fight" | "failed", message: string, fights: string[] = []): SolveResult => ({ sketch: given, status, dof: null, loose: [], fights, redundant: [], message });
+
+  for (const [id, k] of Object.entries(s.locks ?? {})) { const why = neverHolds(k, s.items); if (why) return unmoved("fight", `Lock ${id} (${lockWords(k)})${why}. Take it off.`, [id]); }
 
   // Without a drag: one solve says whether the locks can hold at all.
   let out = JSON.parse(JSON.stringify(s)) as DrawnSketch, redundant: string[] = [], still: ReturnType<typeof whatMoves> | undefined;
@@ -310,10 +325,19 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
     // The pull needs only the locks tied to the point. It still needs every point: which one gives way hangs on how many there are.
     base = base.filter((p) => ["point", "line", "circle", "arc"].includes(p.type) || lockOf(p.id) in mine.locks! || lockOf(p.id) in mine.items);
   } else {
-    const first = await run(s, base);
+    let first = await run(s, base);
+    // Where locks only touch, the engine leaves out the last of those that look alike, and says they fight when the rest do not hold that one too.
+    // Told the other way round it leaves out the first: only what holds neither way is refused.
+    if (first.status !== "solved") {
+      const back = primitivesOf({ ...s, locks: Object.fromEntries(Object.entries(s.locks ?? {}).reverse()) }), second = await run(s, back);
+      if (second.status === "solved" && !collapsed(second.sketch, s).length) [first, base] = [second, back];
+    }
     if (first.status === "fight") return unmoved("fight", fightWords(s, first.fights), first.fights);
     if (first.status === "failed") return unmoved("failed", "The solver found no shape that holds every lock. Take the last lock off.");
     ({ sketch: out, redundant } = first);
+    // A line that shrank to a point, or an arc to nothing, "holds" every lock and means nothing: those locks fight.
+    const squashed = collapsed(out, s);
+    if (squashed.length) { const fights = await culprits(s, squashed); return unmoved("fight", fightWords(s, fights), fights); }
   }
 
   if (opts.drag) {
@@ -339,15 +363,14 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
     }
   }
 
-  // A line that shrank to a point, or an arc to nothing, "holds" every lock and means nothing: those locks fight.
-  const squashed = collapsed(out);
+  const squashed = collapsed(out); // the pull can flatten one too
   if (squashed.length) {
     const fights = await culprits(s, squashed);
     return unmoved("fight", fightWords(s, fights), fights);
   }
   const { dof, loose } = still ?? whatMoves(out);
   const message = dof === 0 ? "Fully sized." : `${dof} ${dof === 1 ? "size" : "sizes"} to go: ${loose.join(", ")} can still move.`;
-  return { sketch: out, status: "solved", dof, loose, fights: [], redundant, message: redundant.length ? `${message} ${redundant.join(", ")} repeat${redundant.length === 1 ? "s" : ""} what other locks say.` : message };
+  return { sketch: { ...out, points: asListed(out.points, given.points), items: asListed(out.items, given.items), ...(given.locks && { locks: asListed(out.locks!, given.locks) }) }, status: "solved", dof, loose, fights: [], redundant, message: redundant.length ? `${message} ${redundant.join(", ")} repeat${redundant.length === 1 ? "s" : ""} what other locks say.` : message };
 }
 
 /**
