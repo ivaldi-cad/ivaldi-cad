@@ -4,7 +4,7 @@
 import { init_planegcs_module, GcsWrapper, SolveStatus, type SketchPrimitive } from "@salusoft89/planegcs";
 import { checkSketch, isFromSketch, LOCK_KINDS, lockWords, neverHolds, Refusal, sketchesOf, type DrawnSketch, type DrawnStep, type LockKind, type SketchLock } from "@gerarden-cad/core";
 import { isObject } from "@gerarden-cad/core/drawn-common";
-import { pieces, resized, whatMoves } from "./loose.ts";
+import { pieces, resized, settled, whatMoves } from "./loose.ts";
 
 export interface SolveOptions {
   /** A point being dragged and where the pointer has it: pulled there as far as the locks allow. */
@@ -76,8 +76,8 @@ async function load(): Promise<Engine> {
 /** How close every lock must hold, in inches, and how many steps the solver may take to get there. */
 const CONVERGED = 1e-10;
 const MOST_STEPS = 400;
-/** The second time a question is asked it gets fewer: locks that truly fight use them all up, half a second in a chain of 200. Every answer found in 400 was found in 100. */
-const SECOND_STEPS = 100; // CAD: a count
+/** Asked a second time a big sketch gets fewer: locks that truly fight use them all up, in a chain of 100 a fourteenth of a second and in one of 200 nearly half a one. */
+const BIG = 100, SECOND_STEPS = 100; // CAD: two counts, of locks and of steps
 const ARC_TURN = 2 * Math.PI;
 
 const lockKind = (k: SketchLock): LockKind => (Object.keys(k) as (LockKind | "value")[]).find((x) => x !== "value") as LockKind;
@@ -263,42 +263,53 @@ function applied(s: DrawnSketch, w: GcsWrapper): DrawnSketch {
 }
 
 const SMALLEST = 1e-6;
-/** The engine stops a little short of nothing: less than this, and than this share of what it was, is nothing left too. */
+/** The engine stops a little short of nothing: less than this, and than this share of what it was, may be nothing left too. */
 const NEXT_TO_NOTHING = 1e-4; // CAD: inches; of 4,302 made-up sketches it solved, 522 left a line shorter than this and longer than SMALLEST, and 4 one up to 0.002
-/** The items a solve flattened to nothing: a line with both ends together, an arc whose ends sit on its centre, a circle of no size. `was` is the sketch before. */
-function collapsed(s: DrawnSketch, was = s): string[] {
-  const d = ({ points: P }: DrawnSketch, [a, b]: string[]) => Math.hypot(P[a!]![0] - P[b!]![0], P[a!]![1] - P[b!]![1]);
-  const sizes = (of: DrawnSketch, id: string) => { const it = of.items[id]!; return "line" in it ? [d(of, it.line)] : "arc" in it ? [d(of, it.arc), d(of, it.arc.slice(1))] : [it.d]; };
-  return Object.keys(s.items).filter((id) => sizes(s, id).some((now, i) => now < SMALLEST || (now < NEXT_TO_NOTHING && now < NEXT_TO_NOTHING * sizes(was, id)[i]!)));
+/** How long a line is, how far an arc starts from its centre and from its end, how wide a circle is. */
+function sizes({ points: P, items }: DrawnSketch, id: string): number[] {
+  const it = items[id]!, d = (a: string, b: string) => Math.hypot(P[a]![0] - P[b]![0], P[a]![1] - P[b]![1]);
+  return "line" in it ? [d(...it.line)] : "arc" in it ? [d(it.arc[0], it.arc[1]), d(it.arc[1], it.arc[2])] : [it.d];
 }
+/** The items with a length that is nothing, or next to nothing beside what it `was`. */
+const small = (s: DrawnSketch, was: DrawnSketch): string[] => Object.keys(s.items).filter((id) => sizes(s, id).some((now, i) => now < SMALLEST || now < NEXT_TO_NOTHING * Math.min(1, sizes(was, id)[i]!)));
+/**
+ * The items a solve flattened to nothing: a line with both ends together, an arc whose ends sit on its centre, a circle of no size. `was` is the sketch before.
+ * A line next to nothing may be as short as its locks say. Then it stays so when they are asked to hold nearer; one on its way to nothing goes on.
+ */
+function collapsed(s: DrawnSketch, was: DrawnSketch): string[] {
+  const flat = small(s, was);
+  if (!flat.some((id) => sizes(s, id).every((now) => now >= SMALLEST))) return flat;
+  const nearer = settled(s);
+  return !nearer ? flat : flat.filter((id) => sizes(s, id).some((now, i) => now < SMALLEST || sizes(nearer, id)[i]! < now / 2));
+}
+/** What a lock names. */
+const namedBy = (k: SketchLock): string[] => [k[lockKind(k)] as string | string[]].flat();
 /** The locks that name any of these items, or points. */
-function lockIdsOn(s: DrawnSketch, items: string[]): string[] {
-  const named = (k: SketchLock) => { const v = k[lockKind(k)]; return (Array.isArray(v) ? v : [v]) as string[]; };
-  const hit = Object.entries(s.locks ?? {}).filter(([, k]) => named(k).some((x) => items.includes(x))).map(([id]) => id);
-  return hit;
-}
+const lockIdsOn = (s: DrawnSketch, items: string[]): string[] => Object.entries(s.locks ?? {}).filter(([, k]) => namedBy(k).some((x) => items.includes(x))).map(([id]) => id);
 
-/** The fewest locks that still flatten these items: each lock that names one is taken off, and kept off if they stay flat without it. */
+/**
+ * The fewest locks that still flatten these items: each lock is taken off, and kept off if they stay flat without it. Those that name one are asked first;
+ * if it is flat without them all, those on its ends and on what is joined to them; and if without those too, every lock. A line drawn flat gets those that name it.
+ */
 async function culprits(s: DrawnSketch, flat: string[]): Promise<string[]> {
-  let candidates = lockIdsOn(s, flat);
-  if (!candidates.length) { // none names the line: then they hold its ends, or what is joined to them
-    const on = (id: string) => Object.values(s.items[id]!).flat() as string[], ends = flat.flatMap(on);
-    candidates = lockIdsOn(s, [...ends, ...Object.keys(s.items).filter((id) => on(id).some((p) => ends.includes(p)))]);
+  const on = (id: string) => Object.values(s.items[id]!).flat() as string[], ends = flat.flatMap(on), named = lockIdsOn(s, flat);
+  const joined = Object.keys(s.items).filter((id) => on(id).some((p) => ends.includes(p)));
+  for (const candidates of [named, lockIdsOn(s, [...ends, ...joined]), Object.keys(s.locks ?? {})]) {
+    const off = new Set<string>();
+    for (const id of candidates) {
+      off.add(id);
+      const trial = JSON.parse(JSON.stringify(s)) as DrawnSketch;
+      for (const k of off) delete trial.locks![k];
+      const r = await run(trial);
+      const still = r.status === "solved" && collapsed(r.sketch, s).some((x) => flat.includes(x));
+      if (!still) off.delete(id);
+    }
+    const left = candidates.filter((k) => !off.has(k));
+    // It takes two to fight. Told that a level line is plumb the engine flattens it, whatever else holds: then the others that name that line are to choose from too.
+    if (left.length === 1) return uniq([...left, ...lockIdsOn(s, namedBy(s.locks![left[0]!]!).filter((x) => flat.includes(x)))]).sort(idOrder);
+    if (left.length) return left;
   }
-  const off = new Set<string>();
-  for (const id of candidates) {
-    off.add(id);
-    const trial = JSON.parse(JSON.stringify(s)) as DrawnSketch;
-    for (const k of off) delete trial.locks![k];
-    const r = await run(trial);
-    const still = r.status === "solved" && collapsed(r.sketch, s).some((x) => flat.includes(x));
-    if (!still) off.delete(id);
-  }
-  const left = candidates.filter((k) => !off.has(k));
-  // Name the lock that tipped it and the locks that share its items: those are the ones to choose between.
-  const items = (k: string) => { const v = s.locks![k]![lockKind(s.locks![k]!)]; return (Array.isArray(v) ? v : [v]) as string[]; };
-  const mine = new Set(left.flatMap(items));
-  return left.length ? candidates.filter((k) => left.includes(k) || items(k).some((x) => mine.has(x) && flat.includes(x))) : candidates;
+  return named;
 }
 
 /** The status line for a fight: "These locks fight: k1 (l1 is level), k5 (l1 is plumb). Take one off." */
@@ -314,12 +325,13 @@ function byName<T>(o: Record<string, T>): Record<string, T> {
 }
 /** In the order the given one has them. */
 const asListed = <T>(o: Record<string, T>, given: Record<string, T>): Record<string, T> => (byName(given) === given ? o : Object.fromEntries(Object.keys(given).map((id) => [id, o[id]!])));
-/** The last question that got no answer either way round: while a sketch whose locks fight is dragged, it is asked again every frame. */
-let refused = "";
+/** The last few questions that got no answer either way round: while a sketch whose locks fight is dragged, it is asked again every frame. */
+const refused: string[] = [], FEW = 8; // CAD: a count, of sketches dragged by turns
 
 /** Solves a sketch: holds every lock, moving the points as little as it can; says what is loose, and which locks fight. */
 export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): Promise<SolveResult> {
   const s = JSON.parse(JSON.stringify({ ...given, points: byName(given.points), items: byName(given.items), locks: given.locks && byName(given.locks) })) as DrawnSketch;
+  // A lock that keeps a point fixed keeps it where the sketch given has it: resized() moves no such point.
   s.points = resized(s);
   let base = primitivesOf(s);
   const unmoved = (status: "fight" | "failed", message: string, fights: string[] = []): SolveResult => ({ sketch: given, status, dof: null, loose: [], fights, redundant: [], message });
@@ -336,10 +348,10 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
     let first = await run(s, base);
     // Where locks only touch, the engine leaves out the last of those that look alike, and says they fight when the rest do not hold that one too.
     // Told the other way round it leaves out the first: only what holds neither way is refused.
-    const question = first.status === "solved" ? refused : JSON.stringify(base);
-    if (question !== refused) {
-      const back = primitivesOf({ ...s, locks: Object.fromEntries(Object.entries(s.locks ?? {}).reverse()) }), second = await run(s, back, SECOND_STEPS);
-      if (second.status === "solved" && !collapsed(second.sketch, s).length) [first, base] = [second, back]; else refused = question;
+    const question = first.status === "solved" ? "" : JSON.stringify(base);
+    if (question && !refused.includes(question)) {
+      const back = primitivesOf({ ...s, locks: Object.fromEntries(Object.entries(s.locks ?? {}).reverse()) }), second = await run(s, back, Object.keys(s.locks ?? {}).length > BIG ? SECOND_STEPS : MOST_STEPS);
+      if (second.status === "solved" && !collapsed(second.sketch, s).length) [first, base] = [second, back]; else if (refused.push(question) > FEW) refused.shift();
     }
     if (first.status === "fight") return unmoved("fight", fightWords(s, first.fights), first.fights);
     if (first.status === "failed") return unmoved("failed", "The solver found no shape that holds every lock. Take the last lock off.");
@@ -350,7 +362,7 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
   }
 
   if (opts.drag) {
-    const { point, to } = opts.drag;
+    const { point, to } = opts.drag, unpulled = out;
     const from = s.points[point];
     if (!from) throw new Error(`There is no point ${point} to drag.`);
     // Where locks only touch, planegcs takes a pull for a fight, up to 12 times a frame. So it is not asked what the locks have settled:
@@ -366,17 +378,12 @@ export async function solveSketch(given: DrawnSketch, opts: SolveOptions = {}): 
       const r = await run(s, [...base,
         { id: "drag_x", type: "coordinate_x", p_id: point, x: goal[0]!, temporary: true },
         { id: "drag_y", type: "coordinate_y", p_id: point, y: goal[1]!, temporary: true }]);
-      if (r.status !== "solved") continue;
+      if (r.status !== "solved" || small(r.sketch, unpulled).length) continue; // the pull can flatten a line too, and no lock is to blame for that
       ({ sketch: out, redundant } = r);
       break;
     }
   }
 
-  const squashed = collapsed(out); // the pull can flatten one too
-  if (squashed.length) {
-    const fights = await culprits(s, squashed);
-    return unmoved("fight", fightWords(s, fights), fights);
-  }
   const { dof, loose } = still ?? whatMoves(out);
   const message = dof === 0 ? "Fully sized." : `${dof} ${dof === 1 ? "size" : "sizes"} to go: ${loose.join(", ")} can still move.`;
   return { sketch: { ...out, points: asListed(out.points, given.points), items: asListed(out.items, given.items), ...(given.locks && { locks: asListed(out.locks!, given.locks) }) }, status: "solved", dof, loose, fights: [], redundant, message: redundant.length ? `${message} ${redundant.join(", ")} repeat${redundant.length === 1 ? "s" : ""} what other locks say.` : message };

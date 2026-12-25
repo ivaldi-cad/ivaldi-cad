@@ -63,7 +63,7 @@ test("solve is refused from a web page elsewhere, without JSON, for a bad sketch
   assert.match(((await drag.json()) as Answer).refusal!, /no point p99/);
 });
 
-test("E15: a line mirrored about itself, or square to itself, is refused by name and nothing moves (step 2.16e)", async () => {
+test("E15: a line mirrored about itself is refused by name and nothing moves (step 2.16e); one square to itself is not let in, as before", async () => {
   const s = { ...rect(), points: { p1: [0, 5], p2: [6, 2] }, items: { l1: { line: ["p1", "p2"] } } };
   const mirrored = (await (await ask({ sketch: { ...s, locks: { k1: { symmetric: ["p1", "p2", "l1"] } } } })).json()) as Answer;
   assert.deepEqual([mirrored.status, mirrored.message, mirrored.sketch.points], ["fight", "Lock k1 (p1 and p2 mirror each other about l1) cannot hold: nothing would be left of l1. Take it off.", s.points]);

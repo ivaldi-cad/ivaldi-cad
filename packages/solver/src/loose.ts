@@ -152,12 +152,12 @@ export function pieces(s: DrawnSketch, dragged?: string): { parts: DrawnSketch[]
   let mine: DrawnSketch | undefined;
   for (const { locks } of groups([...x0.keys()], [...ties.values()])) {
     if (!locks.length) continue;
-    const part: DrawnSketch = { ...s, points: {}, items: {}, locks: {} };
+    const part: DrawnSketch = { ...s, points: Object.create(null), items: Object.create(null), locks: Object.create(null) }; // bare, so that an id like __proto__ is one like any other
     parts.push(part);
     const name = (id: string): void => {
       if (!named.has(id)) named.set(id, new Set());
       named.get(id)!.add(part);
-      for (const v of Object.values(s.items[id] ?? s.locks?.[id] ?? {}).flat()) if (typeof v === "string") name(v);
+      for (const v of [s.items, s.locks ?? {}].flatMap((all) => (Object.hasOwn(all, id) ? Object.values(all[id]!).flat() : []))) if (typeof v === "string") name(v);
     };
     for (const { of } of locks) { name(of); if (of === dragged) mine = part; }
   }
@@ -166,24 +166,26 @@ export function pieces(s: DrawnSketch, dragged?: string): { parts: DrawnSketch[]
   return { parts, mine };
 }
 
+/** Of a line that an arc's typed size moves, less than this left the way it was drawn is turned round or as good as gone. */
+const LEFT = 1e-2; // CAD: a share of its length
 /**
- * The points, with each arc whose typed size is not the one it has drawn at that size about its own centre, when every lock holds there and
- * no line is turned round or gone; else as they are.
+ * The points, with each arc whose typed size is not the one it has drawn at that size about its own centre, when no end of it is fixed, every lock holds
+ * there and no line it moves is turned round or gone; else as they are.
  * The engine moves few numbers: it slid the centre of a free half circle along to let one end nearly stand.
  */
 export function resized(s: DrawnSketch): DrawnSketch["points"] {
-  const P = s.points, off = Object.values(s.locks ?? {}).flatMap(({ size, value }) => {
+  const P = s.points, locks = Object.values(s.locks ?? {}), off = locks.flatMap(({ size, value }) => {
     const it = s.items[size as string], [c, ...ends] = it && "arc" in it ? it.arc : [];
     return ends.map((id) => ({ size: size as string, value: value!, id, c: P[c!]!, p: P[id]!, r: Math.hypot(P[id]![0] - P[c!]![0], P[id]![1] - P[c!]![1]) }));
   }).filter(({ value, r }) => Math.abs(value - r) > HAIR);
-  if (!off.length) return P;
+  if (!off.length || locks.some(({ fixed }) => off.some(({ id }) => id === fixed))) return P;
   const { x0, kept, at } = equations(s), out = { ...P };
   for (const { size, value, id, c, p, r } of off) {
     x0[at.get(size)!] = value;
     x0.set(out[id] = [0, 1].map((u) => c[u]! + (p[u]! - c[u]!) * value / r) as [number, number], at.get(id)!);
   }
-  const way = (at: DrawnSketch["points"], [a, b]: [string, string]) => [0, 1].map((u) => at[b]![u]! - at[a]![u]!);
-  const asDrawn = Object.values(s.items).every((it) => !("line" in it) || way(out, it.line).reduce((sum, v, u) => sum + v * way(P, it.line)[u]!, 0) > HAIR);
+  const along = (at: DrawnSketch["points"], [a, b]: [string, string]) => [0, 1].reduce((sum, u) => sum + (at[b]![u]! - at[a]![u]!) * (P[b]![u]! - P[a]![u]!), 0);
+  const asDrawn = Object.values(s.items).every((it) => !("line" in it) || it.line.every((id) => out[id] === P[id]) || along(out, it.line) > LEFT * along(P, it.line));
   return asDrawn && kept.every((k) => Math.abs(k.f(x0) - k.goal) <= HAIR * k.big) ? out : P;
 }
 
@@ -448,4 +450,15 @@ export function whatMoves(s: DrawnSketch): { dof: number; loose: string[]; touch
   }
   const circles = Object.entries(s.items).flatMap(([id, it]) => ("circle" in it && moves.has(at.get(id)!) ? [id] : []));
   return { touch, dof: adrift ? Math.max(dof, 2) : dof, loose: [...points.filter((id) => adrift || moves.has(at.get(id)!) || moves.has(at.get(id)! + 1)), ...circles] };
+}
+
+/** The sketch with every lock kept to the last digit, close by where the engine stopped; undefined when there is no such place. */
+export function settled(s: DrawnSketch): DrawnSketch | undefined {
+  const { x0, kept, at } = equations(s);
+  for (const { us, locks } of groups([...x0.keys()], kept)) {
+    const g = new Group(us, x0), sure = g.work(locks, SURE).map((w) => w.k);
+    if (g.settle(sure, locks.filter((k) => !sure.includes(k)), NEAR) === Infinity) return undefined;
+  }
+  const xy = (id: string): [number, number] => { const u = at.get(id)!; return [x0[u]!, x0[u + 1]!]; };
+  return { ...s, points: Object.fromEntries(Object.keys(s.points).map((id) => [id, xy(id)])), items: Object.fromEntries(Object.entries(s.items).map(([id, it]) => [id, "circle" in it ? { ...it, d: 2 * x0[at.get(id)!]! } : it])) };
 }
