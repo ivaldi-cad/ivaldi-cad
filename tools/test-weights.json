@@ -187,6 +187,7 @@
  "packages/drawings/test/tall-papers.test.ts": 60,
  "packages/drawings/test/view-sizes.test.ts": 310,
  "packages/drawings/test/views.test.ts": 1,
+ "packages/geom/test/about.test.ts": 3,
  "packages/geom/test/bar-checks.test.ts": 1,
  "packages/geom/test/bought-items.test.ts": 1,
  "packages/geom/test/case-checks.test.ts": 7,

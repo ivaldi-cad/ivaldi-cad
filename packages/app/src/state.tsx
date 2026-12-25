@@ -598,7 +598,7 @@ export function useApp() {
   /** Before the open design is left (another design, a version, a file, a new design): asked when anything would be lost. */
   function mayLeave(): boolean {
     if (saving) return false;
-    const lost = pending + (modelled.unkept() ? 1 : 0);
+    const lost = pending + (modelled.unkept() ? 1 : 0) + (halfDrawn.current() ? 1 : 0);
     return lost === 0 || window.confirm(`Leave without saving? ${lost} unsaved change${lost === 1 ? "" : "s"} will be lost.`);
   }
   /** Before a part being drawn is closed or replaced: asked when something was done to it. */
@@ -992,6 +992,8 @@ export function useApp() {
 
   // The new screen handles these first on document. The old one uses the same history from window.
   const waitingTool = useRef("");
+  /** Whether a shape is half drawn on the new screen, asked when the design is left (main.tsx). */
+  const halfDrawn = useRef<() => boolean>(() => false);
   const latestTravel = useRef(travel);
   latestTravel.current = travel;
   // Keys for every tool; never while typing in a box. Escape types nothing, so it stops picking a face or measuring from a
@@ -1119,7 +1121,7 @@ export function useApp() {
     { label: "Show everything", run: () => { setOnly(""); setHidden(new Set()); } },
   ] : [];
 
-  return { outdated, setMeasured, travel, historyHeld, heard, setOpenTools, waitingTool, solidAction, checks, notChecked, acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changeStep, changed, changes, commit, cut, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, hiddenCount, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plan, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMaterial, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopSolids, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, solidPicked, solidRows, modelled, openSolid, preview, setPreview, solidBefore: solidBefore.current, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, unchecked, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
+  return { outdated, setMeasured, travel, historyHeld, heard, setOpenTools, waitingTool, halfDrawn, solidAction, checks, notChecked, acceptSolid, apart, apartRef, askSteps, assemblies, at, axis, backTo, bad, base, buildError, building, canCompare, changeStep, changed, changes, commit, cut, cutLine, currentSteps, dark, design, designs, draft, drawButton, drawHeld, drawn, drawnChanged, error, faceThen, facing, finding, firstSave, focusLater, form, frameEd, frameMade, fresh, hidden, hiddenCount, host, hover, info, isNewEd, keys, letters, listed, loadTemplates, look, mayDrop, mayLeave, measured, measuring, memberEd, memberOthers, members, membersChanged, menu, menuAt, menuItems, menuPart, model, news, only, openErr, openFile, openMember, openPlate, opened, params, part, pick, plan, plateEd, plates, play, playing, quick, refused, rendering, rescue, rescueKey, restoreRescue, discardRescue, durableDraft, draftUnavailable, draftCleanupError: !cleanupError?.entry || cleanupError.entry === active ? cleanupError?.message : undefined, resolveDrawing, reverseFlange, rolled, rowOf, saveFor, saveVersion, savedDrawn, savedMembers, savedPlates, saving, selected, setApart, setAt, setAxis, setChanged, setDark, setDraft, setDrawnDraft, setFacing, setFinding, setForm, setFrameEd, setHidden, setKeys, setLetters, setMarker, setMaterial, setMeasuring, setMemberEd, setMenu, setOnly, setOpened, setPick, setPlateEd, setRendering, setSelected, setShopping, setSizes, setSizesDraft, setStarting, setSteps, setTab, setXray, shopFrom, shopSolids, shopWhy, shopping, shownDesign, sizes, sizesChanged, sketches, sketchesChanged, solidPicked, solidRows, modelled, openSolid, preview, setPreview, solidBefore: solidBefore.current, solidDialogKey, solids, startFor, startScratch, starting, steps, stopPlay, tab, tabs, takeOut, template, templatesErr, tip, tipPart, unchecked, toggle, undoAll, unconfirmedSave, upFrame, upMember, upPlate, versions, viewer, views, whatChanged, workerErr, xLabel, xTo, xray };
 }
 
 export type Ctx = ReturnType<typeof useApp>;

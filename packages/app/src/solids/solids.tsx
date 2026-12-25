@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Drawn, DrawnCombine, DrawnExtrude, DrawnHoleStep, DrawnRevolve, DrawnShell, DrawnStep } from "@gerarden-cad/core/drawn";
 import { FARTHEST } from "@gerarden-cad/core/drawn-common";
-import type { Check } from "@gerarden-cad/geom";
+import type { AboutCheck, Check } from "@gerarden-cad/geom";
 import { Icon } from "../icons.tsx";
 import type { Shown } from "../viewer.ts";
 import type { Ctx } from "../state.tsx";
@@ -23,7 +23,7 @@ const SOLIDS_RETRY_INITIAL_MS = 250; // CAD: first retry delay in milliseconds
 const SOLIDS_RETRY_MAX_MS = 1000; // CAD: maximum delay between retries in milliseconds
 type Replay = { request: string; source: object; restoring: boolean };
 /** checks: the whole design's, the solids in them, as the server worked them out (step 2.8c). */
-type ReplayAnswer = { replay: Replay; parts: Modelled[]; error: string; checks?: Check[] | undefined };
+type ReplayAnswer = { replay: Replay; parts: Modelled[]; error: string; checks?: AboutCheck[] | undefined };
 
 export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: number | undefined, preview: ReplayStep | null, source: object, committedDrawn: Drawn[], newBefore: string | undefined) {
   const drawn = design?.drawn ?? [];
@@ -110,14 +110,14 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
     const controller = new AbortController();
     const { signal } = controller;
     let retries = 0;
-    const finish = (parts: Modelled[], error: string, checks?: Check[]) => {
+    const finish = (parts: Modelled[], error: string, checks?: AboutCheck[]) => {
       if (signal.aborted || active.current !== replay) return;
       setGot({ replay, parts, error, checks });
     };
     const build = async () => {
       try {
         const r = await fetch("/api/solids", { method: "POST", headers: { "content-type": "application/json" }, body: request, signal });
-        const a = (await r.json()) as { ok: boolean; solids?: Modelled[]; checks?: Check[]; refusal?: string };
+        const a = (await r.json()) as { ok: boolean; solids?: Modelled[]; checks?: Check[]; about?: string[][]; refusal?: string };
         if (signal.aborted) return;
         // The server can still be building a superseded request after the browser aborts it.
         if (r.status === SOLIDS_BUSY_STATUS && retries < SOLIDS_RETRY_LIMIT) {
@@ -125,7 +125,7 @@ export function useSolids(design: { drawn?: DrawnStep[] } | undefined, marker: n
           retries++;
           return;
         }
-        if (a.ok) finish(a.solids ?? [], "", a.checks);
+        if (a.ok) finish(a.solids ?? [], "", a.checks?.map((c, i) => ({ ...c, about: a.about?.[i] ?? [] })));
         else finish([], a.refusal ?? "The solids were refused.");
       } catch {
         finish([], "The solids could not be built: the app's server did not answer.");

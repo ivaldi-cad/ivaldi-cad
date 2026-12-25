@@ -17,7 +17,7 @@ import { SolidDialog } from "./solids/solids.tsx";
 import { useTurn } from "./next/cube.tsx";
 import { settle } from "./next/draw.tsx";
 import { Next } from "./next/frame.tsx";
-import { useLive, waiting } from "./next/screen.ts";
+import { halfDrawn, useLive, waiting } from "./next/screen.ts";
 import { OpenTools } from "./next/history.ts";
 import { useSwitch } from "./next/switch.ts";
 import "./next/next.css";
@@ -26,6 +26,7 @@ function App() {
   const c = useApp();
   const { menu, menuPart, menuItems, setMenu } = c;
   const { next, old, go, lost } = useSwitch(c), turn = useTurn(c.viewer), live = useLive(c);
+  c.halfDrawn.current = () => !!halfDrawn(live);
   // Undo on the old screen can land on a size nobody has asked the solver about yet (step S12a).
   useLayoutEffect(() => { if (!next && live.s) settle(live.s, false); }, [c.sketches, c.saving]);
   return (

@@ -16,8 +16,8 @@ import type { Screen } from "./screen.ts";
 export const behind = (c: Ctx) => (!!c.model && (!!c.workerErr || c.building || c.modelled.pending || (!c.currentSteps && !c.refused))) || undefined;
 /** No answer yet for the piece on the screen: it is behind, or its first build is still on the way. */
 export const waiting = (c: Ctx) => (!!c.shownDesign && !c.buildError && (!!c.workerErr || c.building || c.modelled.pending || (!c.currentSteps && !c.refused))) || undefined;
-/** The word for that, in place of a pass: one that stopped building will give no answer. */
-const pending = (c: Ctx) => (waiting(c) ? (c.workerErr ? "not checked" : "checking") : undefined);
+/** The word for that, in place of a pass: one that stopped building will give no answer, and a pass of a file that has changed since is no pass of the file. */
+const pending = (c: Ctx) => (c.outdated ? "file changed" : waiting(c) ? (c.workerErr ? "not checked" : "checking") : undefined);
 /** What stands in place of a pass, in words: how many solids are being checked, or could not be. Checking is not clean. */
 const open = (c: Ctx) => { const word = pending(c), n = c.unchecked.length; return !n ? word : word === "checking" ? `checking ${n}` : `${n} not checked`; };
 /** Which solids those are, and why, for the pointer that rests on the bar. Empty when every one is checked. */

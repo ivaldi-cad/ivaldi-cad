@@ -8,7 +8,7 @@ import type { Shape3D } from "replicad";
 import type { Modelled } from "./solid-checks.ts";
 import { activeRules } from "@gerarden-cad/core/rules/active";
 import { askBeside, beside, Dropped } from "./modeller.ts";
-import { meshBox, runChecks, stepChecks, type Check } from "@gerarden-cad/geom";
+import { checksAbout, meshBox, stepChecks, type AboutCheck, type Check } from "@gerarden-cad/geom";
 
 interface History { name: string; steps: { sourceName: string; words: string; status: string; message?: string; waitsOn?: string }[] }
 export interface SolidOut extends History { consumed?: History[]; mesh: { id: string; positions: number[]; indices: number[] }; volume: number; material: string;
@@ -18,8 +18,8 @@ export interface SolidOut extends History { consumed?: History[]; mesh: { id: st
   unbuilt?: string;
   /** Why the checks do not cover it. Left out when they do. */
   notChecked?: string }
-/** checks: the whole design's, for a design with a modelled solid that builds. */
-export interface SolidsAnswer { solids: SolidOut[]; checks?: Check[] }
+/** checks: the whole design's, for a design with a modelled solid that builds: the very rows the command gives. about: for each row in turn, the ids of the parts it is about. */
+export interface SolidsAnswer { solids: SolidOut[]; checks?: Check[]; about?: string[][] }
 
 const SCREEN_MESH = { tolerance: 0.005, angularTolerance: 0.2 }; // CAD: screen mesh fineness, inches and radians
 
@@ -227,14 +227,14 @@ export async function modelled(o: Ask, stop: () => void = () => {}): Promise<Loo
     const { material, weightLb, why } = solidPart(name, materialOf(step), m, step);
     solids.push({ name, mesh: { id: `solid:${name}`, ...mesh }, volume: m.volume ?? 0, material: step.weight === undefined ? material : "as typed", weightLb, made: "bought", ...(why ? { why } : {}), ...(m.unbuilt ? { unbuilt: m.unbuilt } : {}), box: [...m.box ?? []], steps: [] });
   }
-  let checks: Check[] | undefined, remember: SolidMeasure[] | undefined;
+  let checks: AboutCheck[] | undefined, remember: SolidMeasure[] | undefined;
   if (around && (activeSolids(built).length || bought.length)) {
     const found = checkSolids(ready, around.parts, stop);
     for (const m of measures) { const check = found.get(m.name); if (check && !m.bad) m.check = check; }
     if (design === source) rememberSolids(around.parts, remember = measures); // a rolled back preview may be sized by a step after the marker
     const listed = solidsMeasured(built, measures), { why } = solidsNotChecked(listed);
     for (const s of solids) if (Object.hasOwn(why, s.name)) s.notChecked = why[s.name]!;
-    checks = [...runChecks(around.parts, intentOf(around.design), listed), ...stepChecks(asModelled(around.steps, saidOf(solids)))];
+    checks = [...checksAbout(around.parts, intentOf(around.design), listed), ...stepChecks(asModelled(around.steps, saidOf(solids)))];
   }
   if (drawn.some((step) => step.kind === "flange" && !step.off)) {
     for (const part of around!.parts) {
@@ -256,5 +256,5 @@ export async function modelled(o: Ask, stop: () => void = () => {}): Promise<Loo
       }
     }
   }
-  return { answer: { solids, ...(checks ? { checks } : {}) }, ...(remember ? { measures: remember } : {}) };
+  return { answer: { solids, ...(checks ? { checks: checks.map(({ about, ...c }) => c), about: checks.map((c) => c.about ?? []) } : {}) }, ...(remember ? { measures: remember } : {}) };
 }

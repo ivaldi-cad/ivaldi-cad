@@ -18,6 +18,8 @@ export function flangeFacts({ model, modelled }: { model: { parts: readonly Part
 export const noFile = (committed: { parts: readonly { name: string; unbuilt?: string | undefined }[] } | null | undefined, d: DrawnStep) =>
   d.kind === "bought" && !d.off && committed?.parts.find((p) => p.name === d.name)?.unbuilt;
 export const WAITS_FILE = "waiting for its file";
+/** As the server says it when it refuses to make anything of such a file (server.ts, Changed). */
+export const CHANGED = "This file has changed since you opened it. Open it again";
 export const KEEPS = "Steps after it are out of the view; saving keeps every step.";
 export const REVERSE = "Reverse the bend direction";
 /** The part a move by hand is about, found as core finds it: by its role, or else by its name. */

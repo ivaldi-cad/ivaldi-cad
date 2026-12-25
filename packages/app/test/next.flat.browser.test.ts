@@ -7,7 +7,7 @@ import path from "node:path";
 import type { Page } from "playwright";
 import { SCHEMA } from "@gerarden-cad/core";
 import { contrast } from "./next.contrast.ts";
-import { built, done, errors, find, frames, holdBuilder, letGo, LOOKS, open, openFile, pane, person, plate, size, tidy, url, word } from "./next.page.ts";
+import { block, built, done, errors, find, frames, holdBuilder, letGo, LOOKS, middle, open, openDesign, openFile, pane, person, plate, size, tidy, url, use, word } from "./next.page.ts";
 
 const data = process.env.IVALDI_DATA!, shots = process.env.SHOTS;
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
@@ -272,4 +272,123 @@ test("in a narrow window one switch goes between Folded and Flat, by mouse and b
   await both.getByRole("button", { name: "Flat" }).press("Enter");
   await shows(p, "Tray", 12, 6 + 2 - OFF);
   await picture(p, "b6-narrow-flat");
+});
+
+/** A saved version of a job, as another program could write it. */
+const save = (item: string, version: string, drawn: object[]) => { const f = path.join(data, "designs", "Synthetic", item, `${item} ${version}.json`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ schema: SCHEMA, customer: "Synthetic", job: item, item, version, qty: 1, template: "blank@1", params: {}, overrides: [], drawn })); };
+const front = (w = 16) => [plate("Front", [0, 0, 0.1196], w, 9), { ...lip, name: "Foot", plate: "Front", height: 2 }];
+/** The flat of it, by hand as OFF is: 11 ga is 0.1196 thick. */
+const TALL = 9 + 2 - (2 * (0.1196 + 0.1196) - Math.PI / 2 * (0.1196 + 0.4 * 0.1196));
+
+for (const look of LOOKS) test(`Part of E48: a file changed on the disk: once the app knows, neither the flat page nor the timeline passes the old one off as it, until it is opened again (${look})`, { timeout: 120_000 }, async (t) => {
+  const item = `Written over ${look}`;
+  for (const v of ["v1", "v2"]) save(item, v, front());
+  const p = await start(t, look), rules = p.locator('.bar [data-tool="rules"] .st'), v2 = p.locator(".versions button").nth(1);
+  await openDesign(p, `Synthetic: ${item} v2`);
+  assert.deepEqual(await done(p, 2), ["Front 16 x 9", "Foot up 90\u00b0"]);
+  await flatTool(p, look); await shows(p, "Front", 16, TALL);
+  assert.match((await rules.textContent())!, /^\u2713 \d+$/);
+  save(item, "v2", front(22));
+  await p.keyboard.press("Control+k"); await p.keyboard.type("Shop files"); await p.keyboard.press("Enter");
+  await pane(p, "panel").getByLabel("Your name", { exact: true }).fill("Tester"); await pane(p, "panel").getByLabel("Why", { exact: true }).fill("Of the 16"); await p.keyboard.press("Enter");
+  await pane(p, "panel").getByRole("alert").getByText(/^Not made: This file has changed since you opened it/).waitFor();
+  await flatTool(p, look);
+  await none(p, /^This file has changed since you opened it\. Open it again, then look at its flat pattern\.$/);
+  assert.doesNotMatch((await pane(p, "panel").textContent())!, /16 \u00d7|90\u00b0/);
+  assert.deepEqual(await p.locator(".rule [data-step] .mono").allTextContents(), ["not confirmed", "not confirmed"], "no size and no bend");
+  assert.equal(await step(p, "Foot").getAttribute("title"), "This file has changed since you opened it. Open it again.");
+  assert.equal(await rules.textContent(), "file changed"); assert.equal(await p.locator('.bar [data-tool="rules"] .st.pass').count(), 0, "no green count");
+  assert.equal(await v2.textContent(), "v2file changed");
+  await step(p, "Foot").press("Enter"); await p.keyboard.press("Control+k"); await p.keyboard.type("Edit"); await p.keyboard.press("Enter");
+  assert.match((await card(p).textContent())!, /This file has changed since you opened it\. Open it again\. *Bends Front\./);
+  assert.doesNotMatch((await card(p).textContent())!, /90/);
+  await fine(p, "the file has changed");
+  await picture(p, `b6-changed-${look}`);
+  await p.keyboard.press("Escape"); await frames(p);
+  await press(p, v2, look);
+  await step(p, "Front").getByText("22 x 9").waitFor();
+  await done(p, 2);
+  if (!await flat(p).count()) await flatTool(p, look);
+  await shows(p, "Front", 22, TALL);
+  assert.match((await rules.textContent())!, /^\u2713 \d+$/); assert.equal(await v2.textContent(), "v2");
+});
+
+/** A second rectangle in the sketch of that name, with its first corner clicked and both sizes typed; how it stands, to ask again later. */
+async function half(p: Page, name: string, up = 30): Promise<() => Promise<string[]>> {
+  if (!await p.locator(".bar .finish").count()) await step(p, name).dblclick();
+  await size(p, "Width").waitFor();
+  if (await p.locator('.bar [data-tool="rect"]').getAttribute("aria-pressed") !== "true") await use(p, "rect"); // it stays in hand after a shape
+  const at = await middle(p);
+  await p.mouse.click(at.x + 40, at.y - up);
+  await size(p, "Width").fill("5.25"); await size(p, "Height").fill("2.25");
+  const stands = async () => { await frames(p); return Promise.all(["Start X", "Start Y", "Width", "Height"].map((b) => size(p, b).inputValue())); };
+  assert.deepEqual((await stands()).slice(2), ["5.25", "2.25"]);
+  return stands;
+}
+for (const look of LOOKS) test(`a shape half drawn: whatever on the timeline lets go of it asks first, and Cancel keeps its corner and its sizes (${look})`, { timeout: 180_000 }, async (t) => {
+  const item = `Half ${look}`;
+  for (const v of ["v1", "v2"]) save(item, v, block("Slab", 8, 6, 1));
+  const p = await start(t, look), asked: string[] = [], versions = p.locator(".versions button");
+  let yes = false;
+  p.on("dialog", (d) => { asked.push(d.message()); void (yes ? d.accept() : d.dismiss()); });
+  await openDesign(p, `Synthetic: ${item} v2`); await done(p, 2);
+  let stands = await half(p, "Slab outline"), was = await stands();
+  const LEAVE = "Leave without saving? 1 unsaved change will be lost.", KEEP = "Leave without keeping it? The half drawn shape is not in the design yet; it will be lost.";
+  const cancels = async (what: string, words: string, go: () => Promise<unknown>) => { asked.length = 0; await go(); assert.deepEqual(await stands(), was, `${what}: it is still there`); assert.deepEqual([...new Set(asked)], [words], what); };
+  await cancels("another version", LEAVE, () => press(p, versions.first(), look));
+  assert.equal(asked.length, 1, "one question");
+  await cancels("a step", KEEP, () => press(p, step(p, "Slab"), look));
+  await cancels("its own step", KEEP, () => press(p, step(p, "Slab outline"), look));
+  await cancels("a step to open", KEEP, () => step(p, "Slab").dblclick());
+  await cancels("the menu of a step", KEEP, () => (look === "light" ? step(p, "Slab").click({ button: "right" }) : step(p, "Slab").press("Shift+F10")));
+  await cancels("the marker by key", KEEP, () => p.locator(".marker").press("Home"));
+  await cancels("the marker by hand", KEEP, async () => { const m = (await p.locator(".marker").boundingBox())!, to = (await step(p, "Slab outline").boundingBox())!; await p.mouse.move(m.x + m.width / 2, m.y + m.height / 2); await p.mouse.down(); await p.mouse.move(to.x + to.width - 4, m.y + m.height / 2, { steps: 4 }); await p.mouse.up(); });
+  // Another design from the list of designs is asked about in the same place as another version.
+  await p.locator(".doc").click();
+  await cancels("another design", LEAVE, async () => { await p.getByLabel("Find a design").fill(`${item} v1`); await p.locator(".line .show").first().click(); });
+  await p.getByRole("button", { name: "Close Open and save" }).click();
+  // It goes on from there; and what is not saved opens beside the next one, which asks nothing for it takes nothing away.
+  await size(p, "Height").press("Enter");
+  await p.locator(".unsaved").waitFor();
+  stands = await half(p, "Slab outline", -40); was = await stands(); asked.length = 0;
+  await press(p, p.locator(".unsaved"), look);
+  await pane(p, "panel").getByRole("region", { name: "The changes" }).waitFor();
+  assert.deepEqual([await stands(), asked], [was, []]);
+  yes = true;
+  await press(p, versions.first(), look);
+  await p.waitForFunction(() => document.querySelector('.versions [aria-current="true"]')?.textContent === "v1");
+  assert.deepEqual(asked, ["Leave without saving? 2 unsaved changes will be lost."]);
+  assert.equal(await p.locator(".floats").count(), 0, "yes: it is let go of");
+});
+
+for (const look of LOOKS) test(`a part moved by hand, pressed while a shape is half drawn, asks first too (${look})`, { timeout: 120_000 }, async (t) => {
+  const p = await start(t, look), asked: string[] = [];
+  let yes = false;
+  p.on("dialog", (d) => { asked.push(d.message()); void (yes ? d.accept() : d.dismiss()); });
+  const moved = JSON.parse(fs.readFileSync(new URL("../../core/test/old-files/10-picket-bed-moved-part-and-notes.json", import.meta.url), "utf8"));
+  await openFile(p, `Moved ${look}`, [], { ...moved, job: "Moved", item: `Moved ${look}`, drawn: block("Slab", 8, 6, 1).slice(0, 1) });
+  await p.getByRole("button", { name: "Close Open and save" }).click();
+  const stands = await half(p, "Slab outline"), was = await stands();
+  await press(p, p.locator("[data-moved]"), look);
+  assert.equal(asked.length, 1); assert.match(asked[0]!, /^Leave without keeping it\? The half drawn shape/);
+  assert.deepEqual(await stands(), was); assert.equal(await card(p).count(), 0);
+  yes = true;
+  await press(p, p.locator("[data-moved]"), look);
+  await card(p).waitFor(); assert.equal(asked.length, 2);
+});
+
+test("a flat says which checks its part fails, an overlap too, and not one that is about a part with a longer name", { timeout: 120_000 }, async (t) => {
+  const p = await start(t), cut = { holes: [{ x: 3, y: 6, d: 0.375 }], slots: [{ x: 8, y: 6, w: 1.5, h: 0.5, r: 0 }] };
+  const [one, foot] = front() as [object, object];
+  await openFile(p, "Twice", [{ ...one, ...cut }, foot, { ...one, ...cut, name: "Copy" }]); await done(p, 3);
+  await flatTool(p, "light");
+  await step(p, "Front").click(); await shows(p, "Front", 16, TALL);
+  assert.match((await flat(p).locator(".warn").textContent())!, /^Do not cut it yet\. This part fails: No two parts overlap\.$/);
+  await fine(p, "a flat that fails");
+  await picture(p, "b6-overlap");
+  await find(p, "parts"); await pane(p, "panel").locator(".about").getByText("No two parts overlap").waitFor();
+  // The bent one stands on its own; two others overlap, and the name of one begins with its name.
+  await openFile(p, "Beside", [{ ...one, name: "Leg" }, { ...foot, plate: "Leg" }, { ...one, name: "Leg 2", at: [40, 0, 0.1196] }, { ...one, name: "Top", at: [44, 0, 0.1196] }]); await done(p, 4);
+  await flatTool(p, "light"); await step(p, "Leg").click(); await shows(p, "Leg", 16, TALL);
+  assert.doesNotMatch((await flat(p).textContent())!, /overlap/);
 });

@@ -28,11 +28,13 @@ function Material({ c, solid }: { c: Ctx; solid: SolidPart }) {
     {refused && <p class="warn" role="alert">{refused}</p>}</dd></>;
 }
 
+/** The checks that fail about a part or solid, by its id: what a row says for a person can be more than a name. */
+export const failsOf = (c: Ctx, id: string) => c.checks.filter((r) => r.state === "FAIL" && r.about?.includes(id)).map((r) => r.name);
 /** busy: the word for a check whose answer is not in. s: where the way to the cut list can lead; left out in the cut list itself. */
 export function About({ c, s, busy }: { c: Ctx; s?: Screen; busy: string | undefined }) {
   const { part, solidPicked: solid, cut } = c, it = part ?? solid;
   if (!it || !cut) return null;
-  const line = onCutList(cut, it.id), fails = c.checks.filter((r) => r.state === "FAIL" && r.parts?.includes(it.name)).map((r) => r.name);
+  const line = onCutList(cut, it.id), fails = failsOf(c, it.id);
   const go = () => { c.focusLater(() => document.querySelector<HTMLElement>('[data-pane="panel"] .cut .on .show')); s!.toggle("cut"); };
   const rows = (all: readonly (readonly [string, string | undefined])[]) => all.map(([k, v]) => <><dt>{k}</dt><dd>{v}</dd></>);
   return (
