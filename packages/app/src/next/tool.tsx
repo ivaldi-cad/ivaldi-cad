@@ -17,6 +17,7 @@ import { outlines } from "./shapes.ts";
 import { notSize, readSize, showSize, showThick } from "./size.ts";
 
 const STEM = 72, HEAD = 10, BESIDE = 48, OVER = 28, EDGE = 8, GRIP = 8; // CAD: pixels: how long the arrow is, how wide its head, how far right of its size the choices stand, how far past the arrow the size does, what is left clear round a card, and the grip of a turn
+const SIDE_COUNT = 4; // CAD: a card stands on one of four sides, or in a lower corner
 const PAST = 0.75, WHOLE = 360, HALF = 180, STEPS = 48; // CAD: inches an axis runs past the sketch; degrees of a whole turn and of half a turn; the straight pieces a drawn turn has
 const GAUGE_HINT = "or a gauge, such as 11 ga"; // CAD: an example of how a thickness is written
 const LEAST = 1 / 16; // CAD: the thinnest a dragged arrow leaves, in inches
@@ -66,7 +67,7 @@ function Card({ p, children }: { p: P2; children: ComponentChildren }) {
     const sizes = of(".floats .spot"), rest = [...of(".word, .pane, .cube"), ...of(".over :is(.copy, .turngrip, .head, .take, .hit)")];
     const all = [[p[0] + BESIDE, p[1] - h / 2], [p[0] - BESIDE - w, p[1] - h / 2], [p[0] - w / 2, p[1] + OVER], [p[0] - w / 2, p[1] - OVER - h], [EDGE, low], [o.width, low]].map(([x, y], i) => { // CAD: the 4 sides, then the two lower corners
       const left = hold(EDGE, x!, o.width - EDGE - w), y0 = hold(top, y!, low), r = { left: left + o.left, top: y0 + o.top, right: left + o.left + w, bottom: y0 + o.top + h }, hit = (l: DOMRect[]) => l.filter((b) => meet(r, b)).length;
-      return { i, left, y0, cost: [hit(sizes), hit(rest), i === side.current && i < 4 ? 0 : 1 + i] };
+      return { i, left, y0, cost: [hit(sizes), hit(rest), i === side.current && i < SIDE_COUNT ? 0 : 1 + i] };
     }).sort((a, b) => a.cost[0]! - b.cost[0]! || a.cost[1]! - b.cost[1]! || a.cost.at(-1)! - b.cost.at(-1)!);
     side.current = all[0]!.i;
     Object.assign(el.style, { left: `${all[0]!.left}px`, top: `${all[0]!.y0}px` });
