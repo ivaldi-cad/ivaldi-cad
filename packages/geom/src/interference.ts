@@ -11,10 +11,10 @@
 //     are in the overlap check too (QA 2026-12-09, M17), each item as one
 //     thing; they are not in the connection graph. A bolt body in a sheet's own
 //     hole, the one it threads into, is not a clash with that sheet (inOwnHole).
-import { cross, toWorld, worldBox, type Box, type ItemBody, type ItemPart, type Part } from "@gerarden-cad/core/part";
+import { cross, toWorld, worldBox, type Box, type ItemBody, type ItemPart, type Part, type Vec3 } from "@gerarden-cad/core/part";
 import type { SolidPart } from "@gerarden-cad/core/solids";
 import { stock } from "@gerarden-cad/core/stock";
-import { boxPoly, clipAll, planesOf, volume, width, type Plane } from "./convex.ts";
+import { boxPoly, clipAll, planesOf, vertices, volume, width } from "./convex.ts";
 import { isSolid, pieces, type Piece, type Solid } from "./shape.ts";
 
 export const OVERLAP_IN3 = 0.001;
@@ -25,8 +25,8 @@ export interface Overlap { volume: number; depth: number }
 export interface Clash extends Overlap { a: string; b: string }
 
 /** Shared volume of two convex pieces and how far one goes into the other. */
-export function overlap(a: Piece, b: Piece): Overlap {
-  const o = clipAll(a.poly, b.planes);
+export function overlap(a: Piece, b: Piece, corners?: Vec3[]): Overlap {
+  const o = clipAll(a.poly, b.planes, 0, corners);
   if (o.faces.length < 4) return { volume: 0, depth: 0 };
   const vol = volume(o);
   if (vol <= 0) return { volume: 0, depth: 0 };
@@ -35,24 +35,46 @@ export function overlap(a: Piece, b: Piece): Overlap {
   return { volume: vol, depth };
 }
 
-const grow = (planes: Plane[], by: number): Plane[] => planes.map((p) => ({ n: p.n, d: p.d + by }));
-
 export type Contact = "none" | "touch" | "bears";
 
 /** How two pieces meet: not at all, touching (within `gap`), or bearing level, one on the other. */
-export function contact(a: Piece, b: Piece, gap = TOUCH_IN): Contact {
-  const slab = clipAll(a.poly, grow(b.planes, gap));
+export function contact(a: Piece, b: Piece, gap = TOUCH_IN, corners?: Vec3[]): Contact {
+  const slab = clipAll(a.poly, b.planes, gap, corners);
   if (slab.faces.length < 4) return "none";
   const level = width(slab, [0, 0, 1]) <= 2 * gap + 1e-9 && width(slab, [1, 0, 0]) > 2 * gap && width(slab, [0, 1, 0]) > 2 * gap;
   return level ? "bears" : "touch";
 }
 
-interface Item { part: Solid; box: number[]; pieces: Piece[] }
+/**
+ * Where a piece ends along X, Y and Z, by its own faces that are exactly square to them; open where it has none. A face a hair
+ * off is not taken: along its length it stands somewhere else, the further out the more.
+ */
+function squareEnds(b: Piece): number[] {
+  const e = [-Infinity, Infinity, -Infinity, Infinity, -Infinity, Infinity]; // laid out as a box: x0 x1 y0 y1 z0 z1
+  for (const { n, d } of b.planes) for (let i = 0; i < 3; i++) { // CAD: three axes
+    if (n[(i + 1) % 3] !== 0 || n[(i + 2) % 3] !== 0) continue; // CAD: the other two axes; a turn of 1e-9 still leaves n[i] at 1
+    if (n[i] === 1) e[2 * i + 1] = Math.min(e[2 * i + 1]!, d); // CAD: places in a box
+    else if (n[i] === -1) e[2 * i] = Math.max(e[2 * i]!, -d); // CAD: places in a box
+  }
+  return e;
+}
+/** Whether a box is outside those ends, or outside another box, on one side at least, each moved out by so much: the two then share nothing. */
+const outside = (box: readonly number[], ends: readonly number[], by: number) =>
+  box[1]! <= ends[0]! - by || box[0]! >= ends[1]! + by || box[3]! <= ends[2]! - by || box[2]! >= ends[3]! + by || box[5]! <= ends[4]! - by || box[4]! >= ends[5]! + by; // CAD: places in a box
+/** Whether contact() could say "bears": not where those faces leave a strip too narrow, as two upright sheets side by side do. */
+const mayBear = (box: readonly number[], ends: readonly number[], gap = TOUCH_IN) => [0, 1].every((i) =>
+  Math.min(box[2 * i + 1]!, ends[2 * i + 1]! + gap) - Math.max(box[2 * i]!, ends[2 * i]! - gap) > 2 * gap - 1e-6); // CAD: places in a box; a hair to the safe side: a pair in doubt is worked out
+
+/** pieces: made when first asked for, as a part whose pairs are all known needs none. */
+interface Item { part: Solid; box: number[]; readonly pieces: Piece[] }
 /** A bought item that has a body (glass, a drawer box, a hinge, a handle, a catch magnet): its bodies as boxes, one piece each. */
 interface Bought { part: ItemPart; box: number[]; pieces: Piece[] }
 
 function prepare(parts: Part[]): Item[] {
-  return parts.filter(isSolid).map((part) => ({ part, box: [...worldBox(part)], pieces: pieces(part) }));
+  return parts.filter(isSolid).map((part) => {
+    let made: Piece[] | undefined;
+    return { part, box: [...worldBox(part)], get pieces() { return made ??= pieces(part); } };
+  });
 }
 
 /** A world box as one convex piece. */
@@ -126,9 +148,10 @@ export interface Report {
 
 /**
  * Pairs already worked out (speed, UI step 5, 12 Dec 2026). The app rebuilds the piece at every change of a setting, and
- * most parts come out the same. A pair's overlap and touch depend only on the two parts' convex pieces (every corner of
- * every face) and their boxes, so a pair is kept by exactly those, each part's named by a number: a part whose shape or
- * place differs in any corner is worked out again, and one that only changed its finish or name is not. Forgotten all at
+ * most parts come out the same. A pair's overlap and touch depend only on the two parts' convex pieces, and those only on
+ * what each part says of itself and its stock's sizes. So a pair is kept by exactly that, each part's named by a number: a
+ * part that differs in anything but its labels is worked out again, and one that only changed its finish or name is not.
+ * A field not known here counts as shape, so a new one can cost time and never a wrong answer. Forgotten all at
  * once when it grows past PAIRS_KEPT pairs or KEYS_KEPT characters of shapes, so it holds a few designs' worth at most.
  */
 interface PairResult { volume: number; depth: number; touch: boolean; bears: boolean }
@@ -142,8 +165,9 @@ let used = { workedOut: 0, reused: 0 };
 export function forgetPairs(): void { known.clear(); pairs.clear(); keyChars = 0; }
 /** How many pairs of parts the last check worked out and how many it reused. */
 export function pairsUsed(): { workedOut: number; reused: number } { return { ...used }; }
-function partKey(x: Item): number {
-  const words = JSON.stringify([x.box, x.pieces.map((p) => p.poly.faces)]);
+const LABELS = { id: 0, name: 0, role: 0, assembly: 0, finish: 0, color: 0, process: 0, orderedBy: 0, where: 0, laser: 0 }; // what a part is called and who makes it
+function partKey({ part }: Item): number {
+  const words = JSON.stringify([{ ...part, ...LABELS }, stock(part.stock)]);
   let k = known.get(words);
   if (k === undefined) { k = known.size; known.set(words, k); keyChars += words.length; }
   return k;
@@ -154,15 +178,27 @@ function workOut(A: Item, B: Item): PairResult {
   const r: PairResult = { volume: 0, depth: 0, touch: false, bears: false };
   // Only the pieces near the other part, and only pairs whose own boxes are near: pieces farther apart than the touch
   // gap neither overlap nor touch, so this gives the same answer as every pair (a laser outline is hundreds of prisms).
-  const as = A.pieces.filter((p) => near(pieceBox(p), B.box, TOUCH_IN)), bs = B.pieces.filter((p) => near(pieceBox(p), A.box, TOUCH_IN));
-  for (const pa of as) for (const pb of bs) {
-    if (!near(pieceBox(pa), pieceBox(pb), TOUCH_IN)) continue;
-    const o = overlap(pa, pb);
-    r.volume += o.volume;
-    r.depth = Math.max(r.depth, o.depth);
-    const k = contact(pa, pb);
-    if (k !== "none") r.touch = true;
-    if (k === "bears") r.bears = true;
+  const by = (ps: Piece[], other: number[]) => ps.map((p) => ({ p, box: pieceBox(p) })).filter((x) => near(x.box, other, TOUCH_IN));
+  const as = by(A.pieces, B.box), bs = by(B.pieces, A.box).map((x) => ({ ...x, ends: squareEnds(x.p) }));
+  // Two parts that only meet share nothing, so once they touch, and bear or cannot, the rest of their pieces add nothing.
+  const all = [0, 1, 2, 3, 4, 5].map((i) => bs.reduce((e, b) => (i % 2 ? Math.max : Math.min)(e, b.ends[i]!), i % 2 ? -Infinity : Infinity)); // CAD: places in a box
+  const apart = outside(A.box, B.box, 0), flat = !mayBear(A.box, all);
+  for (const { p: pa, box } of as) {
+    let corners: Vec3[] | undefined;
+    for (const { p: pb, box: other, ends } of bs) {
+      if (!near(box, other, TOUCH_IN) || outside(box, ends, TOUCH_IN)) continue;
+      if (!apart && !outside(box, other, 0)) {
+        const o = overlap(pa, pb, corners ??= vertices(pa.poly));
+        r.volume += o.volume;
+        r.depth = Math.max(r.depth, o.depth);
+      }
+      // They meet as soon as one pair of pieces does; after that only a pair that may bear can add to it (step 2.11).
+      if (r.touch && (r.bears || !mayBear(box, ends))) continue;
+      const k = contact(pa, pb, TOUCH_IN, corners ??= vertices(pa.poly));
+      if (k !== "none") r.touch = true;
+      if (k === "bears") r.bears = true;
+      if (apart && r.touch && (r.bears || flat)) return r;
+    }
   }
   return r;
 }

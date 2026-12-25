@@ -101,7 +101,20 @@ function onSeg(p: P2, a: P2, c: P2): boolean {
  * counter-clockwise outer loop less its clockwise holes. Holes are joined to
  * the outer loop by bridges (Eberly), then ears are clipped.
  */
-export function triangulate(outer: readonly P2[], holes: readonly (readonly P2[])[]): number[] {
+export function triangulate(outer: readonly P2[], holes: readonly (readonly P2[])[]): readonly number[] {
+  // A curved table's outline takes 30 ms, and the same one comes back for each like part, each check and each picture (step 2.11).
+  const key = JSON.stringify([outer, holes]);
+  let tris = cutUp.get(key);
+  if (!tris) {
+    if (cutUp.size >= OUTLINES_KEPT) cutUp.clear();
+    cutUp.set(key, tris = Object.freeze(ears(outer, holes))); // every asker gets the same one
+  }
+  return tris;
+}
+const OUTLINES_KEPT = 200; // CAD: a few designs' worth of outlines
+const cutUp = new Map<string, readonly number[]>();
+
+function ears(outer: readonly P2[], holes: readonly (readonly P2[])[]): number[] {
   const pts: P2[] = [...outer, ...holes.flat()];
   let ring = outer.map((_, i) => i);
   let base = outer.length;
@@ -149,10 +162,16 @@ export function triangulate(outer: readonly P2[], holes: readonly (readonly P2[]
   }
   const tris: number[] = [];
   let guard = ring.length * ring.length + 10;
+  // The search starts again after each ear, so a corner keeps the point that last stood in its way: while that is still in the ring,
+  // and the corner's two neighbours are the same, it is no ear. The same ears come out in the same order (step 2.11).
+  const [prev, next, inWay, copies] = [-1, -1, 0, 0].map((v) => new Int32Array(pts.length).fill(v)) as [Int32Array, Int32Array, Int32Array, Int32Array];
+  for (const i of ring) copies[i]!++;
+  const drop = (i: number) => { copies[ring[i]!]!--; ring.splice(i, 1); };
   while (ring.length > 3 && guard-- > 0) {
     let cut = false;
     for (let i = 0; i < ring.length && !cut; i++) {
       const ia = ring[(i + ring.length - 1) % ring.length]!, ib = ring[i]!, ic = ring[(i + 1) % ring.length]!;
+      if (prev[ib] === ia && next[ib] === ic && copies[inWay[ib]!]) continue;
       const a = pts[ia]!, b = pts[ib]!, c = pts[ic]!;
       const k = crs(a, b, c);
       if (Math.abs(k) < 1e-12) {
@@ -162,7 +181,7 @@ export function triangulate(outer: readonly P2[], holes: readonly (readonly P2[]
         if ((a[0] - b[0]) * (c[0] - b[0]) + (a[1] - b[1]) * (c[1] - b[1]) <= 0) {
           const same = (p: P2, q: P2) => p[0] === q[0] && p[1] === q[1];
           if (!same(a, b) && !same(b, c)) tris.push(ia, ib, ic);
-          ring.splice(i, 1); cut = true;
+          drop(i); cut = true;
         }
         continue;
       }
@@ -170,12 +189,14 @@ export function triangulate(outer: readonly P2[], holes: readonly (readonly P2[]
       let ear = true;
       for (const j of ring) {
         const q = pts[j]!;
-        if ((q[0] === a[0] && q[1] === a[1]) || (q[0] === b[0] && q[1] === b[1]) || (q[0] === c[0] && q[1] === c[1])) continue;
         // A point on the new diagonal a-c blocks the ear too: cutting it would run the ring along a hole's
         // edge (slots one above another, whose corners share an x: Client B's vented fridge back).
-        if (inTri(q, a, b, c) || onSeg(q, a, c)) { ear = false; break; }
+        if (!inTri(q, a, b, c) && !onSeg(q, a, c)) continue;
+        if ((q[0] === a[0] && q[1] === a[1]) || (q[0] === b[0] && q[1] === b[1]) || (q[0] === c[0] && q[1] === c[1])) continue;
+        ear = false; prev[ib] = ia; next[ib] = ic; inWay[ib] = j;
+        break;
       }
-      if (ear) { tris.push(ia, ib, ic); ring.splice(i, 1); cut = true; }
+      if (ear) { tris.push(ia, ib, ic); drop(i); cut = true; }
     }
     if (!cut) throw new Error("outline could not be triangulated (it crosses itself)");
   }

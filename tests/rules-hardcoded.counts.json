@@ -94,7 +94,7 @@
 "packages/geom/src/look.ts":{"numbers":14,"words":0,"units":0},
 "packages/geom/src/outline.ts":{"numbers":18,"words":0,"units":0},
 "packages/geom/src/shape.ts":{"numbers":21,"words":0,"units":0},
-"packages/geom/src/travel.ts":{"numbers":4,"words":0,"units":0},
+"packages/geom/src/travel.ts":{"numbers":3,"words":0,"units":0},
 "packages/mcp/src/index.ts":{"numbers":3,"words":0,"units":0},
 "packages/mcp/src/server.ts":{"numbers":0,"words":0,"units":0},
 "packages/mcp/src/tools.ts":{"numbers":2,"words":2,"units":2},
