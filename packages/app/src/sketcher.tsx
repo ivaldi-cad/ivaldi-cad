@@ -28,12 +28,15 @@ export const nextSketchName = (names: readonly string[]) => { let n = 1; while (
 /** A new sketch: a 6 by 4 inch rectangle on the front, nothing locked yet. */
 export const startSketch = (name: string): DrawnSketch => rectangle(newSketch(name, "front", [0, 0, 0]), [0, 0], [START_WIDTH, START_HEIGHT]).sketch;
 
-export async function solve(sketch: DrawnSketch, drag?: { point: string; to: [number, number] }): Promise<Solved | string> {
+const NO_ANSWER_MS = 20_000; // CAD: how long a question may take, in milliseconds; the slowest sketch that could be made takes 400 (step S12a)
+/** One question to the solver. stop: drops it. */
+export async function solve(sketch: DrawnSketch, drag?: { point: string; to: [number, number] }, stop = new AbortController()): Promise<Solved | string> {
+  const late = setTimeout(() => stop.abort(), NO_ANSWER_MS);
   try {
-    const r = await fetch("/api/solve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sketch, ...(drag ? { drag } : {}) }) });
+    const r = await fetch("/api/solve", { method: "POST", signal: stop.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ sketch, ...(drag ? { drag } : {}) }) });
     const a = (await r.json()) as { ok: boolean; refusal?: string } & Solved;
     return a.ok ? a : `The sketch was refused: ${a.refusal}`;
-  } catch { return NO_SOLVER; }
+  } catch { return NO_SOLVER; } finally { clearTimeout(late); }
 }
 
 /** The design's sketches, each drawn to scale with its points to drag and the solver's words under it. */

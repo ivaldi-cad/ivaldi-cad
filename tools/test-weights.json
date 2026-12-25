@@ -41,7 +41,7 @@
  "packages/app/test/next.look.browser.test.ts": 198,
  "packages/app/test/next.mouse.browser.test.ts": 32,
  "packages/app/test/next.panels.browser.test.ts": 36,
- "packages/app/test/next.steps.browser.test.ts": 76,
+ "packages/app/test/next.steps.browser.test.ts": 88,
  "packages/app/test/next.tools.browser.test.ts": 23,
  "packages/app/test/next.tools.test.ts": 1,
  "packages/app/test/next.undo.browser.test.ts": 107,

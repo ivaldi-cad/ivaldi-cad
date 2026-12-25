@@ -2,7 +2,7 @@
 // undo or another choice changes nothing any more, and the same size typed again is no new question.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import type { Page } from "playwright";
+import type { Page, Request } from "playwright";
 import { block, built, done, errors, frames, middle, open, openDesign, openFile, pane, person, size, use, word } from "./next.page.ts";
 
 after(() => assert.deepEqual(errors, [], "nothing went wrong in any page"));
@@ -16,18 +16,18 @@ const loose = (p: Page) => p.locator(".tools .st");
 const type = async (p: Page, box: string, text: string) => { await size(p, box).fill(text); await p.keyboard.press("Enter"); };
 const undo = (p: Page) => pane(p, "panel").getByRole("button", { name: "Undo changes" }).click(); // Open and save stays open from the file
 
-/** Holds back the next answer that `match` is about; `late` lets it come, and waits until the page has had it. */
+/** Holds back the next answer that `match` is about; `late` lets it come, and waits until the page has had it, or has dropped the question before that. */
 async function hold(p: Page, where: string, match = /^/, answer?: object) {
-  let go = () => {}, met = () => {}, once = true;
+  let go = () => {}, met = () => {}, asked: Request | undefined;
   const held = new Promise<void>((r, no) => { met = r; setTimeout(() => no(new Error(`${where} was not asked`)), 10_000).unref(); }), free = new Promise<void>((r) => { go = r; setTimeout(r, 30_000).unref(); }); // a test that stops half way lets it go too
   await p.route((u) => u.pathname === where, async (r) => {
-    if (!once || !match.test(r.request().postData() ?? "")) return r.fallback();
-    once = false;
+    if (asked || !match.test(r.request().postData() ?? "")) return r.fallback();
+    asked = r.request();
     const a = answer ? { status: 400, json: answer } : { response: await r.fetch() };
     met(); await free;
     await r.fulfill(a).catch(() => {});
   });
-  return { held, late: async () => { const came = p.waitForEvent("requestfinished", (r) => new URL(r.url()).pathname === where && match.test(r.postData() ?? "")); go(); await came; await p.waitForTimeout(300); await frames(p); } };
+  return { held, late: async () => { go(); await (await asked!.response())?.finished(); await p.waitForTimeout(300); await frames(p); } };
 }
 
 test("a late answer to Fix sizes changes nothing once another size was typed", async () => {

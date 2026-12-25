@@ -6,7 +6,7 @@ import type { Ctx } from "../state.tsx";
 import type { Viewer } from "../viewer.ts";
 import { Bar } from "./bar.tsx";
 import { Cube, type useTurn } from "./cube.tsx";
-import { change, comeBack, goAway, markerBack, nameOf, stop } from "./draw.tsx";
+import { comeBack, goAway, markerBack, nameOf, settle, stop } from "./draw.tsx";
 import { Files, Rescue } from "./files.tsx";
 import { Find, Help } from "./find.tsx";
 import { TABS, type Page } from "./keep.ts";
@@ -35,8 +35,9 @@ function Word({ c, s }: { c: Ctx; s: Screen }) {
   const no3d = c.viewer.current && !c.viewer.current.ok ? "This browser cannot draw 3D (WebGL is off)." : "";
   const trouble = c.workerErr || c.error || c.openErr || c.buildError || no3d || (!c.preview && c.modelled.error) || (c.refused && `Not possible: ${c.refused}`);
   const doing = !c.model ? (c.listed && !c.designs.length ? "" : c.listed ? "Building the design and checking it." : "Opening the designs.") : c.building ? "Building the piece." : "";
+  // A size that was refused may still stand here when another tool opens: what is wrong with that tool is said behind it.
   const now = toolWords(c), bad = s.word?.bad || (!s.word && (now ? now.bad : !!trouble));
-  return <div class={bad ? "ui word bad" : "ui word"} role="status">{s.word?.text || now?.text || trouble || next(s) || c.news || readout(c) || doing}</div>;
+  return <div class={bad ? "ui word bad" : "ui word"} role="status">{(s.word?.of && now?.bad && `${s.word.text} ${now.text}`) || s.word?.text || now?.text || trouble || next(s) || c.news || readout(c) || doing}</div>;
 }
 
 function Panel({ c, s, id }: { c: Ctx; s: Screen; id: Page }) {
@@ -77,8 +78,7 @@ function letGo(c: Ctx, s: Screen) {
 
 export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; lost: boolean; turn: ReturnType<typeof useTurn> }) {
   const s = useScreen(live, go, lost), root = useRef<HTMLDivElement>(null);
-  // Undo took a size back before the solver had answered, or another sketch was opened: once the design holds it again and no tool is open, it is asked again (step S12).
-  useLayoutEffect(() => { const k = s.doing ? undefined : c.sketches.find((k) => live.owed.has(k) && s.good.current?.of !== k); if (k) void change(c, s, k, k); }, [c.sketches, s.doing]);
+  useLayoutEffect(() => settle(s), [c.sketches, c.saving, s.doing]);
   const { kept, held } = s, { viewer } = c;
   // The short rules panel hangs at the right edge while no other window stands there; moved, it stays where it is.
   const taken = (kept.help && !kept.at.help) || (s.page && !kept.at.panel);
@@ -123,6 +123,7 @@ export function Next({ c, live, go, lost, turn }: { c: Ctx; live: Live; go: Go; 
     if (version.current === c.savedDrawn) return;
     version.current = c.savedDrawn;
     s.asked.current++; s.pick({}); s.setMenu(null);
+    if (!c.saving) s.hush((of) => !of);
     s.setDoing((d) => (c.saving && d?.kind === "sketch" ? d : null)); // the same design, saved: its sketch goes on
   }, [c.savedDrawn]);
   // "Undo changes" took away what a tool in hand had changed too, so it goes, and puts nothing back.
