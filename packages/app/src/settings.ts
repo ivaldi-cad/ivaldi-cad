@@ -101,7 +101,7 @@ export const templateSizes = (design: Design): [string, string][] => Object.entr
 /** Who a named size is, whatever it is called now: Undo and Redo bring back the very same sizes, so each keeps its own. */
 interface Who { id: string; names: string[] }
 const who = new WeakMap<object, Who>();
-const whoIs = (s: NamedSize): Who => { if (!who.has(s)) who.set(s, { id: crypto.randomUUID(), names: [s.name] }); return who.get(s)!; };
+const whoIs = (s: NamedSize): Who => { if (!who.has(s)) who.set(s, { id: Math.random().toString(36).slice(2), names: [s.name] }); return who.get(s)!; }; // CAD: letters and digits of a random name; a page that is not https has no randomUUID
 /** The sizes of a changed design are the ones they were, place by place. */
 function same(from: Design, to: Design): Design {
   to.sizes?.forEach((s, i) => { const w = whoIs(from.sizes![i]!); who.set(s, w); if (w.names.at(-1) !== s.name) w.names = [...w.names.filter((n) => n !== s.name), s.name]; });
