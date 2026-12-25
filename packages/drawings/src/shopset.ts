@@ -9,8 +9,8 @@ import { exportName, PaperDocument } from "@gerarden-cad/shop";
 import { PAGE_H, PAGE_W, drawSheet, type TitleFields } from "./sheet.ts";
 import { bedNotes, boardsSheet, drawViewSheet, sideSheet, VIEW_AREA, type ViewSheet } from "./beds.ts";
 import { caseFrontSheet, barFrontSheet, caseNotes, caseShapes, caseSideBackSheet } from "./cases.ts";
-import { drawNoteLines, drawNotes, notePages, spillNotes } from "./notes.ts";
-import { CUT_COLUMNS, drawCutSheet } from "./cutsheet.ts";
+import { drawNoteLines, notePages, spillNotes, type NoteLine } from "./notes.ts";
+import { CUT_COLUMNS, cutSheetPages, drawCutSheet } from "./cutsheet.ts";
 import { coverImage, drawCover } from "./cover.ts";
 import { platformBedSheets } from "./platform-bed.ts";
 import { tableEndSheet, tableFrontSheet, tableNotes } from "./tables.ts";
@@ -137,51 +137,49 @@ export async function shopDrawingSet(design: Design, o: SetOptions): Promise<Uin
   const built = solids(b.parts);
   const { sheets, notes, per } = scratch ? { sheets: [], notes: [[], []], per: "PIECE" } : viewSheets(design, b.parts, b.notes, built, "Shop drawing sets");
   const png = o.cover ?? await renderCover(design);
-  // Drawn plates (END-RESULT B5) get sheets of their own after the cut list, so a note's "Cut list on sheet 4" stays true.
+  // Drawn plates (END-RESULT B5) get sheets of their own after the cut list, so where a note says it is stays true.
   const plates = plateGroups(platesOf(design.drawn));
-  // The cut list follows the cover and the view sheets: sheet 4 of most template sets, 7 of the platform bed's, 2 of a design from scratch.
-  const cutAt = 2 + sheets.length;
   const doc = new PaperDocument({ size: [PAGE_W, PAGE_H], margin: 0, autoFirstPage: false, date: o.date, info: { Title: `${exportName(design)} - Shop Drawing`, Author: o.drawn, Creator: "Ivaldi CAD" } });
-  // Each plate sheet's notes, and the sheets of notes alone that follow it when they are more than its block holds.
-  const plateNotesOn: ReturnType<typeof notePages>[] = [];
-  for (const g of plates) plateNotesOn.push(notePages(doc, plateNotes(g, design.qty, per), cutAt + 1 + plateNotesOn.flat().length, VIEW_AREA.y1 - VIEW_AREA.y0));
+  // Each sheet's notes, and the sheets of notes alone that follow it when they are more than its block holds.
+  const notesFrom = (sheet: number, all: string[][]) => {
+    const on: NoteLine[][][] = [];
+    for (const n of all) on.push(notePages(doc, n, sheet + on.flat().length, VIEW_AREA.y1 - VIEW_AREA.y0));
+    return on;
+  };
+  const viewNotesOn = notesFrom(2, sheets.length ? [...spillNotes(doc, notes[0]!, notes[1]!), ...notes.slice(2)] : []);
+  // The cut list follows the cover and the view sheets: sheet 4 of most template sets, 7 of the platform bed's, 2 of a design
+  // from scratch, and as many more as the view sheets' notes take sheets of their own.
+  const cutAt = 2 + viewNotesOn.flat().length, cut = { build: design.qty, per }, cuts = cutSheetPages(b.parts, cut);
+  for (const l of viewNotesOn.flat(2)) if (l.text === "Cut list on sheet 4.") l.text = `Cut list on sheet ${cutAt}.`;
+  const plateNotesOn = notesFrom(cutAt + cuts.length, plates.map((g) => plateNotes(g, design.qty, per)));
+  const count = cutAt + cuts.length - 1 + plateNotesOn.flat().length;
   const field = (sheet: number, scale: string): TitleFields => ({
     project: o.project ?? "Gerarden Fabrication", title: exportName(design), drawn: o.drawn, date: o.date,
     // What the weight covers, in the cell (Dave, 9 Dec 2026): bought parts have no sourced weight (core WEIGHT_NOTE).
-    scale, weight: `${stockWeight(cutList(b.parts)).toFixed(1)} lb steel+wood`, sheet, sheets: cutAt + plateNotesOn.flat().length,
+    scale, weight: `${stockWeight(cutList(b.parts)).toFixed(1)} lb steel+wood`, sheet, sheets: count,
   });
 
   const parts: Buffer[] = [];
   doc.on("data", (x: Buffer) => parts.push(x));
   const done = new Promise<void>((ok) => doc.on("end", ok));
-  const said = sheets.length ? [...spillNotes(doc, notes[0]!, notes[1]!), ...notes.slice(2)] : [];
   doc.addPage();
   drawCover(doc, png, field(1, ""), coverImage(design.template));
   drawMark(doc);
-  sheets.forEach((s, i) => {
-    doc.addPage();
-    drawSheet(doc, field(i + 2, s.scale));
-    drawMark(doc);
-    drawViewSheet(doc, s);
-    drawNotes(doc, said[i]!);
+  let at = 1;
+  const next = (scale: string) => { doc.addPage(); drawSheet(doc, field(++at, scale)); drawMark(doc); };
+  const drawViews = (s: ViewSheet, pages: NoteLine[][]) => pages.forEach((lines, k) => {
+    next(k ? "" : s.scale);
+    if (!k) drawViewSheet(doc, s);
+    drawNoteLines(doc, lines, k ? VIEW_AREA.y1 : undefined);
   });
-  doc.addPage();
-  drawSheet(doc, field(cutAt, ""));
-  drawMark(doc);
-  drawCutSheet(doc, b.parts, { build: design.qty, per });
-  // Above the tables, inside the frame; the count comes first, so a list of names too long for two lines still says how many.
-  if (left.length) doc.font("Helvetica-Bold").fontSize(10).fillColor("#C00000").text(solidsNotInText(left, "this drawing set"), CUT_COLUMNS.left.x0, PAGE_H - 758, { width: CUT_COLUMNS.right.x1 - CUT_COLUMNS.left.x0, height: 24, ellipsis: true }); // CAD: text size and place on the sheet, points
-  let at = cutAt;
-  plates.forEach((group, i) => {
-    const s = plateSheet(group);
-    plateNotesOn[i]!.forEach((lines, k) => {
-      doc.addPage();
-      drawSheet(doc, field(++at, k ? "" : s.scale));
-      drawMark(doc);
-      if (!k) drawViewSheet(doc, s);
-      drawNoteLines(doc, lines, k ? VIEW_AREA.y1 : undefined);
-    });
+  sheets.forEach((s, i) => drawViews(s, viewNotesOn[i]!));
+  cuts.forEach((_, k) => {
+    next("");
+    drawCutSheet(doc, b.parts, cut, k);
+    // Above the tables, inside the frame; the count comes first, so a list of names too long for two lines still says how many.
+    if (!k && left.length) doc.font("Helvetica-Bold").fontSize(10).fillColor("#C00000").text(solidsNotInText(left, "this drawing set"), CUT_COLUMNS.left.x0, PAGE_H - 758, { width: CUT_COLUMNS.right.x1 - CUT_COLUMNS.left.x0, height: 24, ellipsis: true }); // CAD: text size and place on the sheet, points
   });
+  plates.forEach((group, i) => drawViews(plateSheet(group), plateNotesOn[i]!));
   doc.end();
   await done;
   return new Uint8Array(Buffer.concat(parts));
