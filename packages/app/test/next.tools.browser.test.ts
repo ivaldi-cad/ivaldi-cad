@@ -45,7 +45,7 @@ test("a tool that has not moved yet opens the old screen at that tool, and one t
     return !(await p.locator(".app.next").count());
   };
   await openFile(p, "Plates only", [plate("Floor")]);
-  for (const [id, says] of [["revolve", /closed sketch first/], ["fillet", /solid first/], ["chamfer", /solid first/], ["shell", /solid first/], ["combine", /two solids/], ["unfold", /nothing to unfold/], ["shopfiles", /sav/i], ["renders", /sav/i]] as const) {
+  for (const [id, says] of [["fillet", /solid first/], ["chamfer", /solid first/], ["shell", /solid first/], ["combine", /two solids/], ["unfold", /nothing to unfold/], ["shopfiles", /sav/i], ["renders", /sav/i]] as const) {
     assert.equal(await press(id), false, `${id} stays here`);
     assert.match((await p.locator(".nx .word").textContent())!, says, id);
   }
@@ -62,6 +62,6 @@ test("a tool that has not moved yet opens the old screen at that tool, and one t
     await p.locator(".nx .bar").waitFor();
     await frames(p);
   }
-  for (const id of ["revolve", "fillet", "chamfer", "shell", "section"]) assert.ok(opened.includes(id), `${id} opened the old screen`);
+  for (const id of ["fillet", "chamfer", "shell", "section"]) assert.ok(opened.includes(id), `${id} opened the old screen`);
   await who.close();
 });

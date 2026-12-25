@@ -37,3 +37,5 @@
 @media (max-width: 760px) { .app.next .floats.free .spot { left: auto; } }
 /* What was refused is said over the view: while a place is being clicked it lets the click through to what is under it. */
 .app.next:has(.over.aiming) .word { pointer-events: none; }
+/* Every tool that works here is wider than one that comes later: the row still fits at 1366, also with the longest marks. */
+@media (max-width: 1499px) { .app.next .bar .tools .tool { min-width: 50px; padding: 0 3px; } }

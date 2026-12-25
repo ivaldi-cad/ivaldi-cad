@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Drawn, DrawnExtrude, DrawnHoleStep, DrawnRevolve } from "@gerarden-cad/core/drawn";
 import type { DrawnSketch } from "@gerarden-cad/core/sketch";
 import { decimal } from "@gerarden-cad/core/units";
-import { angleOf, AXES, badAngle, DIAGONAL, MIRROR_AXES, mirrorFields, readAmount, rowDirections, rowFields, WAYS as SIDES, withMirror, withRow } from "../solids/rules.ts";
+import { angleOf, AXES, badAngle, badCount, DIAGONAL, MAX_ROW, MIRROR_AXES, mirrorFields, readAmount, rowDirections, rowFields, WAYS as SIDES, withMirror, withRow } from "../solids/rules.ts";
 import type { Ctx } from "../state.tsx";
 import { askSpot, circlesOf, drill, flat, HOLE, into, madeOf, moveHole, oneHole, onSketch, others, outOf, profiles, repeat, sketchOf, snap, spanOn, stop, touching, under, usersOf, type Pull } from "./draw.tsx";
 import { Icon } from "./icons.tsx";
@@ -91,9 +91,13 @@ export function SolidBox({ c, s, lens, step }: { c: Ctx; s: Screen; lens: Lens; 
     if (!id) return;
     c.setSelected(id);
     // A part that was not there yet is brought into sight, once the view has it.
-    if (target === step.name && !c.drawn.some((d) => d.name === target)) requestAnimationFrame(() => c.viewer.current?.keepInSight([id]));
+    if (target !== step.name || c.drawn.some((d) => d.name === target)) return;
+    let next = 0;
+    const look = () => { const v = c.viewer.current; if (v?.bounds(id)) v.keepInSight([id]); else next = requestAnimationFrame(look); };
+    look();
+    return () => cancelAnimationFrame(next);
   }, [id]);
-  if (!k) return null;
+  if (!k || (step.kind === "hole" && !circlesOf(k).length)) return null; // comeBack sends it to the old screen (draw.tsx)
   const all = { c, s, lens, k };
   return step.kind === "hole" ? <HoleBox {...all} step={step} /> : step.kind === "revolve" ? <TurnBox {...all} step={step} /> : <PullBox c={c} s={s} lens={lens} step={step} k={k} />;
 }
@@ -207,8 +211,8 @@ function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
   const done = () => (why ? s.say(fault(why, text[why]!), true) : keep()), box = (f: string, label: string, value: number | string) => <Size label={label} value={value} text={text[f]} bad={wrong(f)} onText={type(f)} onKeep={done} />;
   const X = ruled(px, [0, 0], [at[0], 0], [0, at[1] < 0 ? 1 : -1]), Y = ruled(px, [0, 0], [0, at[1]], [at[0] < 0 ? 1 : -1, 0]), D = round(px, at, d / 2);
   // The copies as they will be cut: each is the first one moved, or turned over about the line.
-  const way = (step.copies?.row.step ?? [0, 0, 0]) as P3, rings = outlines(k).filter((o) => o.items.some((id) => "circle" in k.items[id]!)).map((o) => o.pts), over = (p: P2): P2 => (mirror?.axis === "x" ? [2 * mirror.at - p[0], p[1]] : [p[0], 2 * mirror!.at - p[1]]); // CAD: as far past the line as it is before it
-  const copies = row ? Array.from({ length: Number(row.count) - 1 }, (_, i) => rings[0]!.map((p) => pixel(lens, at3(page, p).map((x, j) => x + way[j]! * (i + 1)) as P3))) : mirror ? [rings[0]!.map((p) => px(over(p)))] : [];
+  const way = (step.copies?.row?.step ?? [0, 0, 0]) as P3, rings = outlines(k).filter((o) => o.items.some((id) => "circle" in k.items[id]!)).map((o) => o.pts), over = (p: P2): P2 => (mirror?.axis === "x" ? [2 * mirror.at - p[0], p[1]] : [p[0], 2 * mirror!.at - p[1]]); // CAD: as far past the line as it is before it
+  const copies = row ? Array.from({ length: row.diagonal || !badCount(row.count) ? Math.min(Number(row.count), MAX_ROW) - 1 : 0 }, (_, i) => rings[0]!.map((p) => pixel(lens, at3(page, p).map((x, j) => x + way[j]! * (i + 1)) as P3))) : mirror ? [rings[0]!.map((p) => px(over(p)))] : [];
   const span = mirror && spanOn(c, k, step.into), line = span && (mirror.axis === "x" ? [[mirror.at, span[1][0] - PAST], [mirror.at, span[1][1] + PAST]] : [[span[0][0] - PAST, mirror.at], [span[0][1] + PAST, mirror.at]]) as P2[];
   /** Pulls the copies apart, or the line they are turned about: i is the copy in the hand, 0 the line. */
   const pull = (i: number) => (e: PointerEvent) => {
@@ -237,7 +241,7 @@ function HoleBox({ c, s, lens, step, k }: { c: Ctx; s: Screen; lens: Lens; step:
           <label>Count {box("count", "Count", row.count)}</label><label>Spacing {box("spacing", "Spacing", Number(row.spacing))}</label>
           <select aria-label="Direction" value={row.direction} onChange={(e) => put(inRow({ direction: e.currentTarget.value }).step)}>{axes.map((a) => <option value={a}>{a}</option>)}</select></>}
         {mirror && <><select aria-label="Sketch axis" value={mirror.axis} onChange={(e) => put(inMirror({ axis: e.currentTarget.value as "x" | "y" }).step)}>{MIRROR_AXES.map(([v, l]) => <option value={v}>{l}</option>)}</select>
-          <label>Offset {box("offset", "Offset", mirror.at)}</label></>}
+          <label>Offset {box("offset", "Offset", mirror.at ?? "")}</label></>}
         <OkNo held={!!why || !!made.wrong} busy={want} keep={done} drop={drop} />
       </Card>
     </div>

@@ -47,6 +47,7 @@
  "packages/app/test/next.plate.browser.test.ts": 85,
  "packages/app/test/next.settings.browser.test.ts": 75,
  "packages/app/test/next.sizes.browser.test.ts": 45,
+ "packages/app/test/next.solids.browser.test.ts": 95,
  "packages/app/test/next.steps.browser.test.ts": 88,
  "packages/app/test/next.tools.browser.test.ts": 23,
  "packages/app/test/next.tools.test.ts": 1,

@@ -139,7 +139,7 @@ test("an extrude goes half each way, by the button and by the arrow, and is made
   assert.deepEqual(stepOf(await save(p), "Extrude 1"), { name: "Extrude 1", sketch: "Block outline", kind: "extrude", distance: 3, way: "both" });
 });
 
-test("every circle of a sketch is drilled at once; a row is made with Pattern, counted, turned and pulled apart; what falls off the part is said before it is kept", async (t) => {
+test("Part of E25: every circle of a sketch is drilled at once; a row is made with Pattern, counted, turned and pulled apart; what falls off the part is said before it is kept", async (t) => {
   const p = await opened(t, "Rows", [...stand("Spare", 10), ...BLOCK, spot("Three", [11, 3], [13, 3], [15, 3]), spot("Spot", [1, 1])]), got = volumes(p);
   await use(p, "pattern");
   await says(p, /^Pick a hole in the timeline first\..* step 2\.3a\.$/);
@@ -165,6 +165,7 @@ test("every circle of a sketch is drilled at once; a row is made with Pattern, c
   await size(p, "Spacing").fill("1");
   await holds(got, "Block", 64 - 4 * BORE, "a row of four");
   await ready(p);
+  assert.equal(await p.locator(".copy.bad").count(), 0, "no copy is red any more");
   const last = p.locator('[data-copy="3"]'), first = await centre(p.locator('[data-copy="1"]')), from = await centre(last);
   await drag(p, from, (from.x - first.x) / 2, (from.y - first.y) / 2);
   const apart = readSize(await size(p, "Spacing").inputValue())!;
@@ -242,11 +243,11 @@ test("the same steps made on both screens are the same design file but for name 
     const p = await opened(t, isNew ? "Same new" : "Same old", drawn), got = volumes(p);
     if (isNew) {
       const from = async (sketch: string, tool: string) => { await step(p, sketch).click(); await use(p, tool); await ready(p); };
-      await from("Half", "revolve"); await size(p, "Angle").fill("180"); await keep(p, 13);
-      await from("Up", "extrude"); await press(p, "Both ways"); await size(p, "Thick").fill("3"); await keep(p, 14);
-      await from("Two", "hole"); await keep(p, 15);
-      await from("Spot", "hole"); await press(p, "Row"); await size(p, "Count").fill("4"); await size(p, "Spacing").fill("1"); await keep(p, 16);
-      await from("Seed", "hole"); await press(p, "Mirror"); await size(p, "Offset").fill("24-1/4"); await keep(p, 17);
+      await from("Half", "revolve"); await size(p, "Angle").fill("180"); await keep(p, 12);
+      await from("Up", "extrude"); await press(p, "Both ways"); await size(p, "Thick").fill("3"); await keep(p, 13);
+      await from("Two", "hole"); await keep(p, 14);
+      await from("Spot", "hole"); await press(p, "Row"); await size(p, "Count").fill("4"); await size(p, "Spacing").fill("1"); await keep(p, 15);
+      await from("Seed", "hole"); await press(p, "Mirror"); await size(p, "Offset").fill("24-1/4"); await keep(p, 16);
     } else {
       await use(p, "oldscreen");
       await p.locator("[data-revolve]").waitFor();
@@ -270,6 +271,7 @@ test("the same steps made on both screens are the same design file but for name 
     await holds(got, "Third", 64 - 2 * BORE, "a mirrored pair");
     await holds(got, "Revolve 1", Math.PI * (42 ** 2 - 40 ** 2) * 3 / 2, "half a ring");
     await holds(got, "Extrude 1", 3, "half each way");
+    if (!isNew) await p.getByRole("tab", { name: /^Sketch/ }).click();
     files.push(await save(p));
   }
   const bare = (f: string) => { const { drawn } = JSON.parse(f); return JSON.stringify(drawn); };
@@ -320,7 +322,7 @@ test("a number that is red when the other screen opens is not lost without a wor
 for (const look of LOOKS) test(`every box of these tools at 1366 x 768 in the ${look} look: nothing covers a size box, runs out of the window or is hard to read, also with the part near the right edge`, async (t) => {
   const p = await opened(t, `Looks ${look}`, [...BLOCK, half("Half", 9), spot("Spot", [1, 1]), HOLE], { bypassCSP: true, colorScheme: look });
   await step(p, "Half").click();
-  await use(p, "revolve"); await ready(p); await size(p, "Angle").fill("120"); await ready(p);
+  await use(p, "revolve"); await ready(p); await p.locator('.view[data-outside="0"]').waitFor(); await size(p, "Angle").fill("120"); await ready(p);
   await clear(p, "a revolve"); await tidy(p, "a revolve"); await contrast(p, "a revolve");
   if (look === "light") await p.screenshot({ path: "../../out/a4-revolve.png" });
   await p.keyboard.press("Escape");
