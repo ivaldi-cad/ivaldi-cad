@@ -92,8 +92,8 @@ export function workshop() {
       if (closed) throw closing();
       if (what === "shop-files" && shop) throw new Said(BUSY, "Shop files are already being made on this computer: wait for them to finish, then try again.");
       if (line.length >= LIMITS.waiting) throw new Said(BUSY, "Too much is being asked at once: wait a moment, then try again.");
+      const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-endpoint-"))); // before the turn is taken: with a full disk it cannot be made
       if (what === "shop-files") shop = true;
-      const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-endpoint-")));
       try {
         return await new Promise((done, fail) => {
           const q: Question = { sent: { what, bytes, folder, files: path.join(dataDir(), "files") }, done, fail };

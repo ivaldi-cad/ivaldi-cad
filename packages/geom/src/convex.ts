@@ -2,7 +2,7 @@
 // piece (a tube is four wall slabs, an angle two, each cut by its end planes).
 // Clipping one by the planes of another gives their exact overlap, which is
 // what the interference check measures (HANDOFF 4.3).
-import { cross, toWorld, type Placement, type Vec3 } from "@gerarden-cad/core/part";
+import { cross, type Placement, type Vec3 } from "@gerarden-cad/core/part";
 
 /** Half-space n.p <= d, n unit length, pointing out of the solid. */
 export interface Plane { n: Vec3; d: number }
@@ -54,16 +54,16 @@ function around(pts: Vec3[], n: Vec3): Vec3[] {
 
 /** The part of a polyhedron inside a half-space. */
 export function clip(poly: Poly, pl: Plane): Poly {
-  const all = poly.faces.flatMap((f) => f.pts);
-  if (!all.some((p) => dot(pl.n, p) - pl.d > EPS)) return poly;
-  if (!all.some((p) => dot(pl.n, p) - pl.d < -EPS)) return { faces: [] };
+  let over = false, under = false;
+  for (const f of poly.faces) for (const p of f.pts) { const by = dot(pl.n, p) - pl.d; if (by > EPS) over = true; else if (by < -EPS) under = true; }
+  if (!over) return poly;
+  if (!under) return { faces: [] };
   const faces: Face[] = [];
   const cut: Vec3[] = [];
   for (const f of poly.faces) {
     const out: Vec3[] = [];
-    for (let i = 0; i < f.pts.length; i++) {
-      const a = f.pts[i]!, b = f.pts[(i + 1) % f.pts.length]!;
-      const da = dot(pl.n, a) - pl.d, db = dot(pl.n, b) - pl.d;
+    for (let i = 0, a = f.pts[0]!, da = dot(pl.n, a) - pl.d, b, db; i < f.pts.length; i++, a = b, da = db) {
+      b = f.pts[(i + 1) % f.pts.length]!; db = dot(pl.n, b) - pl.d;
       if (da <= EPS) out.push(a);
       if (Math.abs(da) <= EPS) cut.push(a);
       if ((da < -EPS && db > EPS) || (da > EPS && db < -EPS)) {
@@ -79,14 +79,10 @@ export function clip(poly: Poly, pl: Plane): Poly {
   return { faces };
 }
 
-const corners = new WeakMap<Poly, Vec3[]>();
-
-/** The part of a polyhedron inside all of the planes, each moved out by so much. */
-export function clipAll(poly: Poly, planes: Plane[], out = 0): Poly {
+/** The part of a polyhedron inside all of the planes, each moved out by so much. all: its corners, from a caller that asks many times. */
+export function clipAll(poly: Poly, planes: Plane[], out = 0, all = vertices(poly)): Poly {
   // What is left only gets smaller, so a plane every corner is outside of leaves nothing and one they are all inside of cuts
   // nothing, whatever the others cut. Most pairs of a curved table's thousands of prisms end here (step 2.11).
-  let all = corners.get(poly);
-  if (!all) corners.set(poly, all = vertices(poly));
   const cuts: Plane[] = [];
   for (const { n, d } of planes) {
     let least = Infinity, most = -Infinity;
@@ -125,7 +121,9 @@ export function width(poly: Poly, u: Vec3): number {
 
 /** A local polyhedron placed in the world (rotation and move only). */
 export function place(poly: Poly, p: Placement): Poly {
-  const z = cross(p.x, p.y);
-  const rot = (n: Vec3): Vec3 => [0, 1, 2].map((i) => n[0] * p.x[i]! + n[1] * p.y[i]! + n[2] * z[i]!) as unknown as Vec3;
-  return { faces: poly.faces.map((f) => ({ n: rot(f.n), pts: f.pts.map((q) => toWorld(p, q)) })) };
+  // toWorld written out, in its order and so to the same last bit: a curved table asks it 150,000 times (step 2.11).
+  const { o, x, y } = p, z = cross(x, y);
+  const rot = (n: Vec3): Vec3 => [n[0] * x[0] + n[1] * y[0] + n[2] * z[0], n[0] * x[1] + n[1] * y[1] + n[2] * z[1], n[0] * x[2] + n[1] * y[2] + n[2] * z[2]];
+  const at = (q: Vec3): Vec3 => [o[0] + q[0] * x[0] + q[1] * y[0] + q[2] * z[0], o[1] + q[0] * x[1] + q[1] * y[1] + q[2] * z[1], o[2] + q[0] * x[2] + q[1] * y[2] + q[2] * z[2]];
+  return { faces: poly.faces.map((f) => ({ n: rot(f.n), pts: f.pts.map(at) })) };
 }

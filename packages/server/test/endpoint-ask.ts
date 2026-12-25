@@ -1,6 +1,7 @@
 // What the tests of the local endpoint (step 2.12) share: a server with our key, a question to it, and designs to send.
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -17,6 +18,13 @@ export const send = (port: number, p: string, body: string | undefined, headers:
     let text = "";
     r.setEncoding("utf8").on("data", (c: string) => { text += c; }).on("end", () => ok({ status: r.statusCode!, text, json: text ? JSON.parse(text) : undefined }));
   }).on("error", no).end(body);
+});
+
+/** What comes back for exactly these bytes, the line left open after them: for what no program of ours would send. ms: when the first of it came. */
+export const raw = (port: number, head: string[], body = "", wait = 20_000) => new Promise<{ status: number; text: string; ms: number }>((ok, no) => {
+  const t0 = performance.now(), c = net.connect(port, "127.0.0.1", () => { c.write(`${head.join("\r\n")}\r\n\r\n`); if (body) c.write(body); });
+  c.setTimeout(wait, () => { c.destroy(); no(new Error("no answer")); }).on("error", no)
+    .once("data", (b: Buffer) => { ok({ status: Number(/^HTTP\/1\.1 (\d+)/.exec(b.toString())?.[1]), text: b.toString(), ms: performance.now() - t0 }); c.destroy(); });
 });
 
 /** A server for one test file, and a question to it. */

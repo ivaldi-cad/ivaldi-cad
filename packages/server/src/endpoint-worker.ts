@@ -121,8 +121,9 @@ const TAKES = { design: ["design"], commands: ["design", "commands"], "shop-file
 
 async function answer({ what, bytes, folder, files }: Sent): Promise<Uint8Array> {
   const data = path.join(folder, "data"), noun = WHAT[what].noun;
-  // The folder is nobody's business, and a kept copy is said to be where it is.
-  const clean = (s: string) => s.replaceAll(path.join(data, "files"), files).replaceAll(data + path.sep, "").replaceAll(folder + path.sep, "");
+  // No path of this computer is anybody's business, and where a kept copy goes is said in words.
+  const clean = (s: string) => s.replaceAll(path.join(data, "files"), "the files folder of the library").replaceAll(data + path.sep, "").replaceAll(folder + path.sep, "");
+  process.env.IVALDI_WRITER_DIR = folder; // this thread's own copy, and the shop tool's: who writes the record thrown away with it
   try {
     const o = parsed(bytes, noun, MOST.deep);
     if (!isObject(o) || Object.keys(o).some((k) => !TAKES[what].includes(k))) throw new Said(BAD, `Send only ${TAKES[what].join(", ")}.`);

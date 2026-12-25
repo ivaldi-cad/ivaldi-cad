@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { bedPlatform, buildDesign, worldBox, type Part } from "@gerarden-cad/core";
-import { analyse, boxPoly, clip, contact, forgetPairs, isSolid, overlap, pieces, planesOf, volume, width, OVERLAP_IN3, PENETRATION_IN, TOUCH_IN, type Piece } from "../src/index.ts";
+import { analyse, boxPoly, clip, clipAll, contact, forgetPairs, isSolid, overlap, pieces, planesOf, triangulate, volume, width, OVERLAP_IN3, PENETRATION_IN, TOUCH_IN, type P2, type Piece } from "../src/index.ts";
 
 const GOLDENS = path.resolve(import.meta.dirname, "../../../fixtures/beds");
 const picket = (f: string) => () => buildDesign(JSON.parse(fs.readFileSync(path.join(GOLDENS, f), "utf8"))).parts;
@@ -118,4 +118,33 @@ test("the pieces left out as far apart change nothing (step 2.11): every pair of
     assert.deepEqual(r.clashes.map((c) => `${c.a} ${c.b} ${c.volume.toFixed(9)} ${c.depth.toFixed(9)}`), clashes, `${name} ${by.join()}`);
   }
   assert.ok(touchThenBears, "some parts meet side by side first and bear after");
+});
+
+test("a board far out on an angle turned by a hair still bears on it, so it does not read as floating", () => {
+  const bed = BEDS[2]![1](), angle = bed.find((p) => p.shape === "linear" && p.stock === "angle 1x1x1/8"), slat = bed.find((p) => p.role === "slat.1");
+  assert.ok(angle?.shape === "linear" && slat?.shape === "board");
+  const wide = worldBox(slat)[3] - worldBox(slat)[2];
+  let farBears = 0;
+  // The slat lies beside the upright leg, that angle's first piece, and laps the end of the flat one by a hair over the 0.004 that counts as bearing.
+  for (const far of [0, 900, 9000]) for (const turn of [0, -8e-10, 8e-10, 1e-7]) for (const over of [0.004003, 0.0041]) {
+    const ps = [{ ...slat, length: 2, place: { o: [far + 0.125, over - 0.002 - wide, 0.125], x: [1, 0, 0], y: [0, 1, 0] } },
+      { ...angle, length: 6, ends: [{ angle: 90 }, { angle: 90 }], place: { o: [far, 0, 0], x: [turn, 1, 0], y: [0, 0, 1] } }] as Part[];
+    const all = ps.filter(isSolid).map(pieces), bears = all[0]!.some((a) => all[1]!.some((b) => contact(a, b) === "bears"));
+    forgetPairs();
+    const r = analyse(ps);
+    assert.equal(r.joints.some((j) => j.bears), bears, `${far} ${turn} ${over}`);
+    assert.equal(r.islands.length, bears ? 1 : 2);
+    if (far && turn && bears) farBears++;
+  }
+  assert.ok(farBears > 4, "it does bear there");
+});
+
+test("what is kept of one question cannot be changed by who asked it (step 2.11): an outline's triangles, and a piece's corners", () => {
+  const square: P2[] = [[0, 0], [4, 0], [4, 4], [0, 4]], tris = triangulate(square, []), first = [...tris];
+  assert.throws(() => { (tris as number[]).length = 0; }, TypeError);
+  assert.deepEqual(triangulate(square, []), first);
+  const poly = boxPoly([10, 14, 0, 4, 0, 4]), { planes } = piece([0, 4, 0, 4, 0, 4]);
+  assert.equal(clipAll(poly, planes).faces.length, 0);
+  poly.faces = boxPoly([2, 6, 0, 4, 0, 4]).faces;
+  assert.equal(volume(clipAll(poly, planes)), 32, "2 x 4 x 4 of it is inside now");
 });

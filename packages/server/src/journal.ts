@@ -290,7 +290,8 @@ function turnOf(name: string, me: string): number {
  */
 interface Writer { file: string; id: string; notes?: Map<string, string> }
 let known: Writer | undefined, spare: Writer | undefined;
-const numberFile = () => path.join(os.homedir(), ".ivaldi", "writer");
+/** IVALDI_WRITER_DIR: for a data folder that is thrown away (endpoint-worker.ts), so nothing of it stays in the person's own. */
+const numberFile = () => path.join(process.env.IVALDI_WRITER_DIR || path.join(os.homedir(), ".ivaldi"), "writer");
 const passing = (file = numberFile()): Writer => spare?.file === file ? spare : (spare = { file, id: crypto.randomUUID(), notes: new Map() });
 /** The real writer, or the passing one while its number cannot be read or made. That is waited for once, then only looked at. */
 function writer(): Writer {

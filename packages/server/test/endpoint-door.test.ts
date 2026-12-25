@@ -8,7 +8,9 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { noShop } from "./leak.ts";
-import { design, KEY, left, ownTmp, PICKET, send, serve } from "./endpoint-ask.ts";
+import { initKernel } from "@gerarden-cad/brep";
+import { block, stepBytes } from "../../brep/test/outside-files.ts";
+import { design, KEY, left, ownTmp, PICKET, raw, send, serve } from "./endpoint-ask.ts";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-door-test-"))), data = path.join(root, "data");
 process.env.IVALDI_DATA = data;
@@ -29,6 +31,7 @@ parentPort.on("message", ({ bytes }) => {
   if (item === "long") for (;;) Atomics.wait(wait, 0, 0, 1000);
   if (item === "busy") for (;;);
   if (item === "break") throw new Error("broken at /home/someone/secret.ts");
+  if (item === "fault") return parentPort.postMessage({ failed: "broken at /home/someone/secret.ts" });
   if (item === "leave") process.exit(0);
   if (item === "memory") { const all = []; for (;;) all.push(new Array(1e5).fill(Math.random())); }
   parentPort.postMessage({ out: Buffer.from(JSON.stringify({ ok: true, item, ...(item === "who" ? { threadId } : {}) })) });
@@ -86,6 +89,60 @@ test("a web page open on this computer gets nothing, even one that has our key: 
   finally { shut.server.close(); }
 });
 
+/** A question as text on the line, with these headers besides its length. */
+const head = (p: string, body: string, headers: string[]) => [`POST ${p} HTTP/1.1`, ...headers, `Content-Length: ${Buffer.byteLength(body)}`];
+const BED = JSON.stringify({ bed: "picket", settings: { size: "king", finish: "black" } });
+
+test("a request that names two hosts, or gives two keys, is refused: Node keeps the first of two and says nothing", async () => {
+  const json = "Content-Type: application/json", key = `Authorization: Bearer ${KEY}`, here = `Host: 127.0.0.1:${s.port}`, away = "Host: evil.example";
+  for (const [p, body] of [...OURS.map((p) => [p, bodyFor(p)] as const), ["/api/bed", BED] as const, ["/api/bed/shop", BED] as const]) {
+    for (const two of [[here, away], [away, here], [here, here]]) assert.equal((await raw(s.port, head(p, body, [...two, json, key]), body)).status, 403, `${p} ${two.join(", ")}`);
+    if (p !== "/api/bed") for (const two of [[key, "Authorization: Bearer x"], ["Authorization: Bearer x", key], [key, key]]) assert.equal((await raw(s.port, head(p, body, [here, json, ...two]), body)).status, 401, `${p} ${two.join(", ")}`);
+  }
+  assert.equal((await raw(s.port, head("/api/design", bodyFor("/api/design"), [here, json, key]), bodyFor("/api/design"))).status, 200, "one of each is answered");
+});
+
+test("a browser says where a request comes from, also when it names no origin: refused at our programs' addresses, and at the customer's when it is another site", async () => {
+  const browser = (site: string, mode = "cors", dest = "empty") => ({ "sec-fetch-site": site, "sec-fetch-mode": mode, "sec-fetch-dest": dest });
+  for (const site of ["cross-site", "same-site", "same-origin", "none"]) {
+    for (const p of OURS) for (const h of [browser(site), browser(site, "navigate", "document"), { "sec-fetch-site": site }]) assert.equal((await send(s.port, p, bodyFor(p), h)).status, 403, `${p} ${site}`);
+    const want = site === "cross-site" ? 403 : 200;
+    assert.equal((await send(s.port, "/api/bed", BED, { authorization: "", ...browser(site) })).status, want, `/api/bed ${site}`);
+    assert.equal((await send(s.port, "/api/beds", undefined, { authorization: "", ...browser(site) }, "GET")).status, want, `/api/beds ${site}`);
+  }
+  for (const p of OURS) assert.equal((await send(s.port, p, bodyFor(p), { "sec-fetch-dest": "empty" })).status, 403);
+  // Node's own fetch says "sec-fetch-mode: cors" and no more, which no browser does, and it is how a program of ours may ask.
+  const own = await fetch(`http://127.0.0.1:${s.port}/api/design`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${KEY}` }, body: bodyFor("/api/design") });
+  assert.equal(own.status, 200, (await own.text()).slice(0, 200));
+});
+
+test("only application/json is read, in any letter case, with a charset or without", async () => {
+  for (const [p, body] of [["/api/design", bodyFor("/api/design")], ["/api/bed", BED]] as const) {
+    for (const type of ["application/json", "APPLICATION/JSON", "Application/Json; Charset=UTF-8", 'application/json;charset="utf-8"', "application/json ; charset=utf-8"]) assert.equal((await send(s.port, p, body, { "content-type": type })).status, 200, `${p} ${type}`);
+    for (const type of ["application/json-evil", "application/json/anything", "application/json+x", "application/jsonp", "application/json;", "application/json; boundary=x", "application/json; charset=utf-8; x=1", "application/json, text/plain", "text/json", "x application/json", ""]) assert.equal((await send(s.port, p, body, { "content-type": type })).status, 415, `${p} ${type}`);
+  }
+});
+
+test("over 2 MB is refused at once, by the length it states too, and closing the server ends one that has stalled", async () => {
+  const x = await serve({ readMs: 60_000 }), h = (p: string, more: string) => [`POST ${p} HTTP/1.1`, "Host: 127.0.0.1", "Content-Type: application/json", `Authorization: Bearer ${KEY}`, more];
+  try {
+    const big = "x".repeat((2 << 20) + 1);
+    for (const p of OURS) for (const [what, more, body] of [["only its length", "Content-Length: 900000000", ""], ["in pieces, and more to come", "Transfer-Encoding: chunked", `${big.length.toString(16)}\r\n${big}\r\n`]] as const) {
+      const r = await raw(x.port, h(p, more), body);
+      assert.equal(r.status, 413, `${p} ${what}`);
+      assert.match(r.text, /That is too big to be a/);
+      assert.ok(r.ms < 5000, `${what}: ${r.ms.toFixed(0)} ms`);
+    }
+  } finally {
+    const stalled = net.connect(x.port, "127.0.0.1"), gone = new Promise((ok) => stalled.on("error", () => {}).on("close", ok));
+    await new Promise<void>((ok) => stalled.on("connect", () => stalled.write(`${h("/api/design", "Content-Length: 1000").join("\r\n")}\r\n\r\n{`, () => ok())));
+    await pause(200);
+    const t0 = performance.now();
+    await Promise.all([new Promise((ok) => x.server.close(ok)), gone]);
+    assert.ok(performance.now() - t0 < 5000, "it did not wait for the rest");
+  }
+});
+
 test("what a customer's page may ask is as it was: no address of theirs takes a design or an instruction, and no answer says what is the shop's", async () => {
   const settings = { size: "king", finish: "black" };
   const theirs = (p: string, body: object | undefined, method = "POST") => send(s.port, p, body && JSON.stringify(body), { authorization: "", origin: "http://localhost:3000" }, method);
@@ -129,11 +186,12 @@ test("E38, E40: too much, too deep, twice or no number at all is refused in word
   const BY = ["--by", "Test", "--why", "Too much"], plate = (w: string) => ["plate", "add", "Top", "stock=sheet 11ga", "plane=top", "at=0,0,0.1196", `w=${w}`, "h=1", ...BY];
   for (const [commands, status, why] of [
     [Array(101).fill(["step", "list"]), 400, /1 to 100/], [[], 400, /1 to 100/], ["set", 400, /1 to 100/], [[["set", 26]], 400, /1 to 100/], [undefined, 400, /1 to 100/], [[["set", "x".repeat(2001)]], 400, /2001 letters/],
-    // A size in a command's words is a number only once the command has read it: refused by the command, or by the same limit.
-    ...["99999", "1e999", "Infinity", "NaN", "abc", "-1", "0", ""].map((w) => [[plate(w)], undefined, /./] as const),
-  ] as [unknown, number | undefined, RegExp][]) {
+    // A size in a command's words is a number only once the command has read it: refused by the command, or, where the command takes it, by the same limit.
+    ...["99999", "1e999", "Infinity", "NaN", "abc", "-1", "0", ""].map((w) => [[plate(w)], 422, /./] as const),
+    [[["size", "add", "Big", "value=99999", ...BY]], 400, /^The design\.\S+ is 99999: a number may be 10000 at most/],
+  ] as [unknown, number, RegExp][]) {
     const r = await s.ask("commands", { design: design("Blank", {}), commands });
-    assert.ok(status ? r.status === status : r.status === 400 || r.status === 422, `${JSON.stringify(commands)?.slice(0, 120)}: ${r.status} ${r.text.slice(0, 200)}`);
+    assert.ok(r.status === status, `${JSON.stringify(commands)?.slice(0, 120)}: ${r.status} ${r.text.slice(0, 200)}`);
     assert.match(r.json.refusal, why);
     assert.ok(!("design" in r.json));
   }
@@ -142,9 +200,11 @@ test("E38, E40: too much, too deep, twice or no number at all is refused in word
 });
 
 test("E37: no name in a request leads out of its folder: nothing is read there, and the library and the job record are not touched", async () => {
-  const was = tree(data), beside = tree(root);
-  const secret = path.join(root, "secret.step");
-  fs.writeFileSync(secret, "a secret of this computer");
+  // A real part, so that whoever opened it would show it. It lies where each name below leads, from the library and from a question's own folder.
+  const secret = path.join(root, "secret.step"), beside = tree(root);
+  await initKernel();
+  fs.writeFileSync(secret, await stepBytes([{ shape: block(0, 0, 0, 2, 3, 4) }]));
+  const was = tree(data);
   for (const name of ["../../../out", "/tmp/out", "..\\..\\out", "C:\\out", "a\u0000b", "CON", "x ".repeat(60), "Tisch für Zoë & <Söhne> \"1\"", "机", "--out", "."]) {
     const d = { ...design("Name", { drawn: [{ kind: "plate", name, stock: "sheet 11ga", plane: "top", at: [0, 0, 0.1196], w: 4, h: 4 }] }), customer: name, job: name, item: name, version: "v1" };
     for (const [what, more] of [["design", {}], ["commands", { commands: [["size", "add", "Width", "value=18", "--by", name, "--why", name]] }]] as const) {
@@ -155,14 +215,22 @@ test("E37: no name in a request leads out of its folder: nothing is read there, 
     const v = await s.ask("commands", { commands: [["new", "blank@1", "--customer", name, "--job", name, "--item", name, "--version", name, "--by", "Test", "--why", "Odd"]] });
     assert.ok([200, 422].includes(v.status), `new ${JSON.stringify(name)}: ${v.status} ${v.text.slice(0, 200)}`);
   }
-  for (const file of [{ name: "secret.step", sha256: "../../secret" }, { name: secret, sha256: "a".repeat(64) }, { name: "../secret.step", sha256: "a".repeat(64) }]) {
-    const r = await s.ask("design", { design: design("Bought", { drawn: [{ kind: "bought", name: "Part", file, at: [0, 0, 0], weight: 1 }] }) });
-    assert.ok([200, 422].includes(r.status), r.text.slice(0, 200));
-    assert.ok(!r.text.includes("a secret of this computer"));
+  const bought = (file: object) => design("Bought", { drawn: [{ kind: "bought", name: "Part", file, at: [0, 0, 0], weight: 1 }] });
+  for (const sha256 of ["../../secret", "../../../../secret", secret.replace(/\.step$/, ""), "A".repeat(64), "a".repeat(63)]) {
+    const r = await s.ask("design", { design: bought({ name: "secret.step", sha256 }) });
+    assert.deepEqual([r.status, /64 letters, 0 to 9 and a to f/.test(r.json.refusal)], [422, true], `${sha256}: ${r.text.slice(0, 300)}`);
   }
-  for (const words of [["bought", "change", "Part", `file=${secret}`], ["set", secret], ["plate", "add", secret], ["step", "list", secret], ["sketch", "add", "S", `file=${secret}`]]) {
+  for (const name of [secret, "../secret.step"]) {
+    const r = await s.ask("design", { design: bought({ name, sha256: "b".repeat(64) }) });
+    assert.equal(r.status, 422, r.text.slice(0, 300));
+    assert.match(r.json.refusal, /^"name" has a "\/", which would make it a folder path/);
+  }
+  for (const [words, why] of [
+    [["open", secret, "name=Part"], /^"open" is not taken here/], [["bought", "change", "Part", `file=${secret}`], /./], [["set", secret], /./], [["plate", "add", secret], /./], [["sketch", "add", "S", `file=${secret}`], /./],
+  ] as const) {
     const r = await s.ask("commands", { design: PICKET, commands: [[...words, "--by", "Test", "--why", "Odd"]] });
-    assert.ok(!r.text.includes("a secret of this computer"), words.join(" "));
+    assert.equal(r.status, 422, `${words.join(" ")}: ${r.text.slice(0, 300)}`);
+    assert.match(r.json.refusal, why);
   }
   fs.rmSync(secret);
   assert.deepEqual(tree(data), was);
@@ -232,13 +300,26 @@ test("only so many wait, one set of shop files is made at a time, and one whose 
 
 test("one that breaks, stops or eats all its memory is answered in words, with nothing of the program's own, and the next one works", async () => {
   await withStandIn({ megabytes: 64 }, async (x) => {
-    for (const [what, status, words] of [["break", 500, /^Something went wrong working out that design\. Try again\.$/], ["leave", 500, /^Something went wrong/], ["memory", 413, /^That takes more memory to work out than one question may have/]] as const) {
+    for (const [what, status, words] of [["fault", 500, /^Something went wrong working out that design\. Try again\.$/], ["break", 500, /^Something went wrong working out that design\. Try again\.$/], ["leave", 500, /^Something went wrong/], ["memory", 413, /^That takes more memory to work out than one question may have/]] as const) {
+      const thread = async () => (await x.ask("design", item("who"))).json.threadId as number, was = await thread();
       const r = await x.ask("design", item(what));
       assert.equal(r.status, status, what);
       assert.match(r.json.refusal, words);
       assert.doesNotMatch(r.text, /secret|\.ts|at \//);
-      assert.deepEqual((await x.ask("design", item("next"))).json, { ok: true, item: "next" });
+      assert.notEqual(await thread(), was, `${what}: what broke may have ended the modeller in that thread, so the next is on a new one`);
     }
+  });
+});
+
+test("when a question's folder cannot be made, that is said, and the turn of the shop files is given back", async () => {
+  await withStandIn({}, async (x) => {
+    const was = process.env.TMPDIR!, all = ["TMPDIR", "TEMP", "TMP"];
+    for (const k of all) process.env[k] = path.join(root, "not there");
+    let r;
+    try { r = await x.ask("shop-files", item("quick")); } finally { for (const k of all) process.env[k] = was; }
+    assert.equal(r.status, 500);
+    assert.doesNotMatch(r.text, /not there/);
+    assert.equal((await x.ask("shop-files", item("quick"))).status, 200, "not 429");
   });
 });
 

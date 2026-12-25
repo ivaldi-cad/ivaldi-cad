@@ -102,9 +102,13 @@ test("the page bundle carries core once: no build template is in app.js (the wor
 // Step 2.11: how long a person or an AI waits for one command, from starting it to its answer: 2 s for a template and 4 s for a
 // part with solids. A clock would fail on a slow machine and miss a slip on a fast one, so both are said in fixed works, timed
 // beside each command (packages/solver/test/fixed-work.ts): one took 16 ms where the limits were set.
-// Measured 25 Dec 2026 on our 8 core server while others used it, limits 125 and 250 works: check on a bed 0.8 s (22 to 33 works),
-// on the consoles, bar and dressers 1.1 to 1.6 s (28 to 53), on the 10 ft conference table 1.9 s (60; 4.8 s and 179 before its
-// clash check was made quicker); the part with solids 2.3 to 2.6 s (58 to 93). Two GitHub logs of that day had "ivaldi templates"
+// Each measures a whole program: Node starting, reading Ivaldi's code (and the modeller's, for solids), the command, its answer.
+// Measured 25 Dec 2026 on our 8 core server while others used it, and how much slower a command must get to fail:
+//   2 s, 125 works: any command on a bed or a table 0.7 to 0.9 s, 18 to 33 works: about 4 times. The vanity wall, consoles, bar,
+//     dressers and the 10 ft conference table 0.9 to 1.2 s, 34 to 43 works: about 3 times (that table took 4.8 s, 179 works, before step 2.11).
+//   4 s, 250 works: the part with solids 2.1 to 2.6 s, 58 to 93 works: about 3 times.
+// So these catch a command that gets 3 to 4 times slower, not one that gets twice as slow. How long a design itself takes, without
+// a program to start, is held closer in packages/server/test/endpoint.test.ts. Two GitHub logs of that day had "ivaldi templates"
 // at 0.20 s and 0.83 s: its machines are 4 times apart, so no clock would do. The lines this prints there are what to tighten to.
 const WORK_MS = 16, TEMPLATE_S = 2, SOLIDS_S = 4;
 const WHO = ["--by", "Test", "--why", "Timed"];

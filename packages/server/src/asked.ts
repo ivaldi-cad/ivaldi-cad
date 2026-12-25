@@ -15,15 +15,15 @@ export const same = (a: string, b: string) => timingSafeEqual(createHash("sha256
 
 /** The whole of a request that says it is JSON, up to so many bytes. */
 export async function bytesOf(req: http.IncomingMessage, readMs: number, noun: string, most: number): Promise<Buffer> {
-  if (!/^application\/json\b/.test(req.headers["content-type"] ?? "")) throw new Said(NOT_JSON, `Send the ${noun} as JSON.`);
-  const got: Buffer[] = [];
+  if (!/^application\/json\s*(;\s*charset=("?)[\w-]+\2\s*)?$/i.test(req.headers["content-type"] ?? "")) throw new Said(NOT_JSON, `Send the ${noun} as JSON.`);
+  const got: Buffer[] = [], big = () => new Said(TOO_BIG, `That is too big to be a ${noun}.`);
+  if (Number(req.headers["content-length"]) > most) throw big();
   let n = 0, late: NodeJS.Timeout | undefined;
   await new Promise<void>((ok, no) => {
-    late = setTimeout(() => (n > most ? ok() : no(new Said(TOO_SLOW, "That took too long to arrive."))), readMs);
-    req.on("data", (c: Buffer) => { n += c.length; if (n <= most) got.push(c); }); // the rest is read and dropped, so the answer arrives
+    late = setTimeout(() => no(new Said(TOO_SLOW, "That took too long to arrive.")), readMs);
+    req.on("data", (c: Buffer) => { n += c.length; if (n <= most) got.push(c); else no(big()); }); // the rest is read and dropped, so the answer arrives
     req.on("end", ok).on("error", no);
   }).finally(() => clearTimeout(late));
-  if (n > most) throw new Said(TOO_BIG, `That is too big to be a ${noun}.`);
   return Buffer.concat(got);
 }
 

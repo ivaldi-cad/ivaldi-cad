@@ -16,6 +16,9 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ivaldi-endpo
 process.env.IVALDI_DATA = path.join(root, "data");
 process.env.IVALDI_BACKUP = "off";
 ownTmp(root);
+// The person's own folder, where the job record keeps who writes. Here an empty one, so what a question leaves in it shows.
+const home = path.join(root, "home"), REAL = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+fs.mkdirSync(home);
 const { run } = await import("@gerarden-cad/cli");
 const { designs } = await import("../src/server.ts");
 const { fingerprint, keep } = await import("../src/kept.ts");
@@ -49,11 +52,14 @@ test("a whole design: the checks, the weight and the cut list are what ivaldi ch
     const file = written(d), r = await s.ask("design", { design: d });
     assert.equal(r.status, 200, `${what}: ${r.json.refusal}`);
     const [check, cutlist] = [await run(["check", file]), await run(["cutlist", file])];
-    assert.deepEqual(r.json.check, plain(check.json), what);
-    assert.deepEqual(r.json.cutlist, plain(cutlist.json), what);
+    // The one place where the words differ: no folder of this computer is named in an answer.
+    const files = path.join(root, "data", "files"), said = (x: unknown) => JSON.parse(JSON.stringify(x), (_, v) => (typeof v === "string" ? v.replaceAll(files, "the files folder of the library") : v));
+    assert.deepEqual(r.json.check, said(check.json), what);
+    assert.deepEqual(r.json.cutlist, said(cutlist.json), what);
+    assert.ok(!r.text.includes(root), `${what}: no path of this computer`);
     if (r.json.model === null) { assert.match(what, /not finished/); assert.match(r.json.no_model, /Bolt/); continue; }
     const { overall } = (await run(["parts", file])).json as { overall: { x: number; y: number; z: number } | null };
-    if (what === "bought part whose copy is gone") { assert.match(JSON.stringify(r.json.check), /kept copy of .*caster\.step/); assert.ok(r.text.includes(path.join(root, "data", "files")), "the folder the copy goes in, as the command says it"); continue; }
+    if (what === "bought part whose copy is gone") { assert.match(JSON.stringify(r.json.check), /kept copy of .*caster\.step/); assert.match(JSON.stringify(r.json.check), /into the files folder of the library from the computer/); continue; }
     const g = glbBounds(Buffer.from(r.json.model, "base64"));
     [overall!.x, overall!.y, overall!.z].forEach((v, k) => assert.ok(Math.abs(g.max[k]! - g.min[k]! - v) < 1e-3, `${what}: the model is ${g.max[k]! - g.min[k]!} on axis ${k}, the parts ${v}`));
   }
@@ -63,6 +69,18 @@ test("a whole design: the checks, the weight and the cut list are what ivaldi ch
   assert.ok(Math.abs(solid.check.weightLb - (steel + 16 * 0.1196) * 0.2836) < 1e-3, `${solid.check.weightLb} lb`);
   assert.deepEqual((readGlbJson(Buffer.from(solid.model, "base64")) as any).nodes.map((x: any) => x.name), ["Drawn / Plate 4 x 4", "Modelled / Block", "Foot v1"]);
   assert.deepEqual(left(), [], "no folder is left behind");
+});
+
+test("nothing of a question stays under the person's own folder, where the job record keeps who writes", async () => {
+  for (const k of ["HOME", "USERPROFILE"]) process.env[k] = home;
+  const own = await serve();
+  try {
+    assert.equal((await own.ask("commands", { design: PICKET, commands: [["set", "foot_h=26", ...WHO]] })).status, 200);
+    // The tool writes its record before it looks at the checks, so one that fails needs no browser.
+    const high = design("High", { drawn: [{ kind: "plate", name: "Top", stock: "sheet 11ga", plane: "top", at: [0, 0, 30], w: 18, h: 12 }] });
+    assert.equal((await own.ask("shop-files", { design: high, drawn: "Test" })).status, 422);
+    assert.deepEqual(fs.readdirSync(home, { recursive: true }), []);
+  } finally { own.server.close(); for (const [k, v] of Object.entries(REAL)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
 });
 
 /** The commands one after another, on files: each on the file the one before it wrote, as the endpoint runs them. */
@@ -159,21 +177,27 @@ test("a design the commands refuse is refused in the same words, for every quest
 });
 
 // 0.25 s, said in fixed works (packages/solver/test/fixed-work.ts), which took 16 ms where the limit was set: a slow machine slows both.
+// A thread keeps what it worked out of a design (which parts meet, an outline's triangles), so only the first answer says how long a
+// design takes. Each round is a new server, warmed on two beds that are not in the list, and asks every design in it once.
 const WORKS = 250 / 16;
-test(`a template answers in under 0.25 s on a warm endpoint: ${WORKS} times a fixed piece of work timed beside it`, { timeout: 120000 }, async (t) => {
-  const slow: string[] = [];
-  for (const d of designs()) {
-    const each: number[] = [], ms: number[] = [];
-    for (let i = 0; i < 6; i++) {
-      const w0 = performance.now(); fixedWork(); const w = performance.now() - w0, t0 = performance.now();
-      const r = await s.ask("design", { design: d.design });
-      const took = performance.now() - t0;
-      assert.equal(r.status, 200);
-      if (i) { each.push(took / w); ms.push(took); }
-    }
-    const line = `${d.name}: ${middle(ms).toFixed(0)} ms, ${middle(each).toFixed(1)} fixed works`;
-    t.diagnostic(line);
-    if (middle(each) >= WORKS) slow.push(line);
+test(`a template never asked before answers in under 0.25 s on a warm thread: ${WORKS} times a fixed piece of work timed beside it`, { timeout: 180000 }, async (t) => {
+  const took = new Map<string, { ms: number[]; works: number[] }>();
+  const work = () => { const t0 = performance.now(); fixedWork(); return performance.now() - t0; };
+  const lines = () => [...took].map(([name, x]) => ({ works: middle(x.works), line: `${name}: ${middle(x.ms).toFixed(0)} ms, ${middle(x.works).toFixed(1)} fixed works` }));
+  const slow = () => lines().filter((x) => x.works >= WORKS).map((x) => x.line);
+  // The middle of three rounds counts, or of five when three leave one over, so a slow moment does not fail the run.
+  for (let round = 0; round < 3 || (round < 5 && slow().length); round++) {
+    const own = await serve();
+    try {
+      for (const d of [PICKET, PLATFORM, SOLID, PICKET]) assert.equal((await own.ask("design", { design: d })).status, 200);
+      for (const d of designs()) {
+        const w = middle([work(), work(), work()]), t0 = performance.now(), r = await own.ask("design", { design: d.design }), ms = performance.now() - t0;
+        assert.equal(r.status, 200);
+        const x = took.get(d.name) ?? { ms: [], works: [] };
+        x.ms.push(ms); x.works.push(ms / w); took.set(d.name, x);
+      }
+    } finally { own.server.close(); }
   }
-  assert.deepEqual(slow, []);
+  for (const { line } of lines()) t.diagnostic(line);
+  assert.deepEqual(slow(), []);
 });

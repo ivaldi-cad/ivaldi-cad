@@ -260,10 +260,12 @@ export function start(port: number, o: { key?: string | undefined; check?: Check
   const routeOf = (req: http.IncomingMessage) => routes.get((req.url ?? "").split("?")[0]!);
 
   const answer = async (req: http.IncomingMessage, gone: AbortSignal): Promise<object | Uint8Array> => {
-    const { host = "", origin } = req.headers;
-    if (!LOCAL.test(host) || (origin !== undefined && !(origin.startsWith("http://") && LOCAL.test(origin.slice("http://".length))))) throw new Said(NOT_LOCAL, "This answers only programs on this computer.");
+    // Of two hosts, or two keys, Node keeps the first and says nothing, so they are counted.
+    const { origin, "sec-fetch-site": site, "sec-fetch-dest": dest } = req.headers, hosts = req.headersDistinct.host ?? [];
+    if (hosts.length !== 1 || !LOCAL.test(hosts[0]!) || site === "cross-site" || (origin !== undefined && !(origin.startsWith("http://") && LOCAL.test(origin.slice("http://".length))))) throw new Said(NOT_LOCAL, "This answers only programs on this computer.");
     const route = routeOf(req);
-    if (route?.programs && origin !== undefined) throw new Said(NOT_LOCAL, "This answers only programs on this computer, not a web page."); // a browser names the page's origin on every POST
+    // A browser names the page's origin on every POST, and says where it stands and what the answer is for. "sec-fetch-mode" by itself is Node's own fetch.
+    if (route?.programs && (origin ?? site ?? dest) !== undefined) throw new Said(NOT_LOCAL, "This answers only programs on this computer, not a web page.");
     if (!route) throw new Said(NOT_FOUND, "There is nothing at that address.");
     if (req.method !== route.want) throw new Said(WRONG_WAY, `Ask that address with ${route.want}.`);
     return route.say(req, gone);
@@ -294,9 +296,9 @@ export function start(port: number, o: { key?: string | undefined; check?: Check
     const out = JSON.stringify({ ok: false, refusal: long ? "That request's headers are too long." : "That is not a request we can read." });
     socket.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(out)}\r\nConnection: close\r\n\r\n${out}`);
   });
-  // close() by itself waits for every question under way, a long one among them: ours fail first.
+  // close() by itself waits for every question under way, a long one among them: ours fail first. A second later, when they have been told, so does what is still arriving.
   const close = s.close.bind(s);
-  s.close = (done) => { shop.close(); return close(done); };
+  s.close = (done) => { shop.close(); setTimeout(() => s.closeAllConnections(), 1000).unref(); return close(done); }; // CAD: milliseconds
   // One piece of each kind and size before the first customer, so that customer does not wait for the engine to warm up.
   for (const k of kinds) for (const by of byValues(k)) { const made = passes(k, asItComes(k, by), check); if (made) bedPreview(made.parts, k.seen, k.noun); }
   return new Promise((ok, no) => {
