@@ -18,6 +18,7 @@ import type { Screen } from "./screen.ts";
 const APART = { x: 90, y: 40 }; // CAD: pixels: nearer than this the two size boxes would touch, as when the plate is seen on its edge
 const CLEAR = 64; // CAD: pixels a plate keeps from the panels and the window's sides, so its sizes fit beside it
 const MARK = 14; // CAD: pixels a corner's number stands off the corner
+const FEWEST = 3; // CAD: the corners a plate cannot go under
 const find = (what: string) => document.querySelector<HTMLElement>(what);
 const PANEL = ".nx [data-pane=plate]";
 const Row = ({ name, children }: { name: string; children: ComponentChildren }) => <div class="prow"><span>{name}</span>{children}</div>;
@@ -129,7 +130,7 @@ export function Plating({ c, s, lens, ed }: { c: Ctx; s: Screen; lens: Lens | nu
             <p class="fine"><span data-size>{drawnInches(sized?.w ?? plate.w)} x {drawnInches(sized?.h ?? plate.h)}</span>, {SAY.reach}. Corners go {SAY.corners}.</p>
             <div class="corners" role="group" aria-label="Corners"><i /><i>x</i><i>y</i><i>radius</i><i /><i />{corners.map((_, i) => <><b>{i + 1}</b>{["cx", "cy", "cr"].map((f) => box(f + i))}
               <button aria-label={`Add a corner after ${i + 1}`} title={SAY.after} disabled={!sized} onClick={() => { if (sized?.shape) put(cornerAfter(plate, i, sized, resolve), CORNER_KEYS); }}>+</button>
-              <button aria-label={`Take out corner ${i + 1}`} title={corners.length <= 3 ? SAY.three : undefined} disabled={corners.length <= 3} onClick={() => put(withCorners(plate, corners.toSpliced(i, 1), resolve), CORNER_KEYS)}>x</button></>)}</div></>}
+              <button aria-label={`Take out corner ${i + 1}`} title={corners.length <= FEWEST ? SAY.three : undefined} disabled={corners.length <= FEWEST} onClick={() => put(withCorners(plate, corners.toSpliced(i, 1), resolve), CORNER_KEYS)}>x</button></>)}</div></>}
           <label class="tick"><input type="checkbox" aria-label="Thickness toward you" checked={plate.toward === true} onChange={(e) => put(withToward(plate, e.currentTarget.checked))} /><span>Thickness {SAY.toward}</span></label>
           <p class="fine">{SAY.corner}</p>
           <div class="place">{["X", "Y", "Z"].map((a, k) => <label>{a} {box(`at${k}`)}</label>)}</div>
