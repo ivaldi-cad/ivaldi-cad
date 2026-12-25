@@ -96,7 +96,7 @@ const files = (folder) => fs.readdirSync(folder, { recursive: true, withFileType
 
 /**
  * How far the cover picture may be from the one made here, in steps of 255: Edge draws it there, and Playwright's Chromium here.
- * Measured on one computer: 0.021 on average, and no dot more than 1. A hole or a part that is missing is far more in its own dots.
+ * Measured on GitHub's machines (run 51845115564) and on one computer: 0.021 on average, and no dot more than 1. A hole or a part that is missing is far more in its own dots.
  */
 export const COVER = { average: 0.1, most: 8 };
 
