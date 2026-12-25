@@ -88,11 +88,12 @@ test("a name of 400 letters with no space in it runs on in the next line", async
 });
 
 test("the right column's rows do the same, above the title block", async () => {
-  const p = buildDesign(piece("picket bed", "bed.picket@1", { ...black, size: "king" })).parts.find((x) => x.shape === "board")!;
-  const parts = Array.from({ length: 300 }, (_, i) => ({ ...p, id: `b${i}`, role: `drawn.b${i}`, where: `Slat number ${i + 1} from the head` }));
-  const pages = await read(parts, o), slats = pages.flatMap((runs) => runs.filter((r) => /Slat|number|from the/.test(r.text)));
-  assert.ok(pages.length > 1 && slats.length > 20);
-  for (const r of slats) assert.ok(r.y > TITLE_BLOCK.y1 && r.x + plain.widthOfString(r.text) <= CUT_COLUMNS.right.x1, `"${r.text}" at ${r.x}, ${r.y}`);
+  const p = buildDesign(piece("console", "case.console@1", { W: 48, D: 24, H: 36, back: "open", bays: [{ w: 38 }] })).parts.find((x) => x.shape === "panel")!;
+  const parts = Array.from({ length: 300 }, (_, i) => ({ ...p, id: `b${i}`, role: `drawn.b${i}`, where: `Shelf number ${i + 1} from the head` }));
+  assert.equal(cutSheetTables(parts, o).right[0]!.rows.length, 1, "one row for them all");
+  const pages = await read(parts, o), names = pages.flatMap((runs) => runs.filter((r) => /Shelf|number|from|head/.test(r.text)));
+  assert.ok(pages.length > 1 && names.length > 20);
+  for (const r of names) assert.ok(r.y > TITLE_BLOCK.y1 && r.x + plain.widthOfString(r.text) <= CUT_COLUMNS.right.x1, `"${r.text}" at ${r.x}, ${r.y}`);
 });
 
 // ---- what is past 1:64 all the same
