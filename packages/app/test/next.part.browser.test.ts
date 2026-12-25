@@ -36,7 +36,7 @@ async function kinds(): Promise<object[]> {
     { kind: "member", name: "Rail", stock: "tube 1x1 16ga", from: [0, 12, 0.5], to: [24, 12, 0.5] },
     { kind: "member", name: "Brace", stock: "angle 1x1x1/8", from: [0, 16, 0.5], to: [18.3, 16, 0.5] },
     { kind: "plate", name: "Top", stock: "walnut 3/4", plane: "top", at: [0, 30, 0.75], w: 20, h: 10, grain: "lengthwise" },
-    ...folded, ...solid("Block", 30, 14, 2, 3, 1), ...solid("Knob", 30, 24, 2, 2, 1, "brass"),
+    ...folded, ...solid("Block", 60, 0, 2, 3, 1), ...solid("Knob", 60, 10, 2, 2, 1, "brass"),
     { kind: "bought", name: "Caster", file: { name: "caster.step", sha256: fingerprint(bytes) } },
   ];
 }
