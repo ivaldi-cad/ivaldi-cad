@@ -22,6 +22,13 @@ function number(box: string, text: string, least: number, most: number, unit = "
   return n;
 }
 const length = (box: string, text: string) => number(box, text, 0, FARTHEST);
+/** How far an extrude is pushed: a number in its range, or a formula with named sizes, which core works out. */
+const pushed = (box: string, text: string) => {
+  try { if (typeof size(box, text) === "string") return text.trim(); } catch (e) {
+    throw e instanceof Refusal ? new Refusal(`${e.message} ${box} is more than 0 and at most ${FARTHEST} inches.`) : e;
+  }
+  return length(box, text);
+};
 const place = (box: string, text: string) => number(box, text, -FARTHEST, FARTHEST);
 const oneOf = <V>(box: string, text: string, all: Readonly<Record<string, V>>): V => {
   const key = Object.keys(all).find((k) => k.toLowerCase() === text.trim().toLowerCase());
@@ -42,7 +49,7 @@ const MADE = { op: (b: string, t: string) => oneOf(b, t, OPS), into: text, mater
 /** What each command takes besides name=: how each setting is read, which ones a new step needs, and an example of each of those. */
 const TAKES: Record<string, { reads: Record<string, (box: string, typed: string) => unknown>; need: Record<string, string> }> = {
   sketch: { reads: { plane: (b, t) => oneOf(b, t, PLANES), at: point }, need: { plane: "plane=top" } },
-  extrude: { reads: { sketch: text, distance: size, way: (b, t) => oneOf(b, t, WAYS), ...MADE }, need: { sketch: 'sketch="Outline"', distance: "distance=1" } }, // CAD: an example
+  extrude: { reads: { sketch: text, distance: pushed, way: (b, t) => oneOf(b, t, WAYS), ...MADE }, need: { sketch: 'sketch="Outline"', distance: "distance=1" } }, // CAD: an example
   revolve: { reads: { sketch: text, axis: (b, t) => oneOf(b, t, same("x", "y")), angle: (b, t) => number(b, t, 0, 360, "degrees"), ...MADE }, need: { sketch: 'sketch="Outline"', axis: "axis=y" } }, // CAD: once round, in degrees
   hole: { reads: { sketch: text, into: text, depth: (b, t) => (/^through$/i.test(t.trim()) ? "through" : length(`${b} (or through)`, t)) }, need: { sketch: 'sketch="Bolt"', into: 'into="Block"' } },
   fillet: { reads: { into: text, edges, r: length }, need: { into: 'into="Block"', edges: "edges=Z", r: "r=1/4" } }, // CAD: an example
@@ -211,7 +218,10 @@ export async function solidCommand(a: DrawnArgs, who: () => { by: string; why: s
     mustBuild(old, did.next, did.made, did.renamed);
     next = ((await solvedDrawing({ ...old, drawn: did.next })) as DrawnStep[] | undefined) ?? did.next;
     await modellerAgrees(did.renamed ? { ...old, drawn: follow(old.drawn!, did.renamed.from, did.renamed.to).map((s) => (s.name === did.renamed!.from ? { ...s, name: did.renamed!.to } : s)) } : old, { ...old, drawn: next }, did.made);
-  } catch (e) { throw e instanceof Refusal && !/Nothing was written\.$/.test(e.message) ? refused(e.message) : e; }
+  } catch (e) {
+    if (!(e instanceof Refusal) || /Nothing was written\.$/.test(e.message)) throw e;
+    throw refused(e.message.includes(`"${name}"`) ? e.message : `"${name}": ${e.message}`); // a box that is no good is said with its step
+  }
   const before = await measured(old);
   const answer = await saveVersion(old, {}, w, { folder: path.dirname(path.resolve(out ?? file)), ...(out ? { out } : {}), ...(version ? { version } : {}) }, next);
   const after = await measured(answer.json.design as Design), lines = answer.text.split("\n");
