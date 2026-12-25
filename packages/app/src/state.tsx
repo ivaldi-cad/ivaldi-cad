@@ -35,6 +35,7 @@ import { NOT_APART } from "./panels/tools.tsx";
 import type { Plan } from "./explode.ts";
 import { NOT_KEPT, onNotKept, store } from "./store.ts";
 import { RETRY_WARNING, sameTarget, saveTarget, submitSave, type UnconfirmedSave } from "./save.ts";
+import { heardBackup } from "./still-open.ts";
 
 /** saved: the design's place in the data folder, for one the app or ivaldi saved. */
 /** fresh: a design started from scratch and not saved yet; its first save is its v1 (BUG-10, Dave 12 Dec 2026). */
@@ -313,6 +314,11 @@ export function useApp() {
   const rescue = loaded?.initial === edits && loaded.clearable === clearable ? loaded.offer : null;
   const liveOffer = useRef({ scope, rescue });
   liveOffer.current = { scope, rescue };
+  // A save nobody answered comes back with the version it started from, whether or not a draft does.
+  useLayoutEffect(() => {
+    if (!scope || saveSourceKey === undefined) return;
+    void storage.attempt(scope).then((held) => { if (held) setUnconfirmedSaves((attempts) => attempts.has(saveSourceKey) ? attempts : new Map(attempts).set(saveSourceKey, held)); }, () => {});
+  }, [scope]);
   const restoredEdits = useRef<typeof edits | undefined>(undefined);
   const writer = useMemo(() => Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"), [empty]); // CAD: four words form a 128-bit draft writer ID
   const generation = useRef(0);
@@ -742,17 +748,24 @@ export function useApp() {
     const source = saveTarget(base);
     const target = as ?? source;
     const sourceVersion = active?.saved && base?.version && sameTarget(source, target) ? { saved: active.saved, version: base.version } : undefined;
-
+    const again = !!unconfirmedSave && sameTarget(unconfirmedSave.target, target);
+    const attempt: UnconfirmedSave = { id: again ? unconfirmedSave.id : crypto.randomUUID(), target, sourceVersion };
+    const keep = (change: Parameters<DraftStorage["attempt"]>[1]) => { if (scope) void storage.attempt(scope, change).catch(() => {}); };
+    // Kept before it is sent: a page closed while it waits hears no answer either. An older one that is still open stays.
+    keep((held) => held ?? attempt);
     const a = await submitSave({
       from: base, params: draft, ...(drawnChanged || membersChanged || sketchesChanged ? { drawn: sent } : {}), ...(sizesChanged ? { sizes: sizesDraft } : {}), by, why, ...(firstSave ? { first: true } : {}), ...(as ? { as } : {}),
     });
     if (!a) {
       if (sourceKey !== undefined) {
-        setUnconfirmedSaves((attempts) => new Map(attempts).set(sourceKey, { target, sourceVersion }));
+        setUnconfirmedSaves((attempts) => new Map(attempts).set(sourceKey, attempt));
       }
       setSaving(false);
       return null;
     }
+    // Answered. A refused second try settles nothing about the first one.
+    if (a.ok || !again) keep((held) => (held?.id === attempt.id ? null : held));
+    if (a.ok) heardBackup(target, a.backup);
     // A refusal names a setting, or who it is for, as its box does (UX-04, final review).
     if (!a.ok) { setSaving(false); return { ...a, refusal: plainNames(a.refusal, [...settings, ...WHO]) }; }
     if (sourceKey !== undefined && unconfirmedSave && sameTarget(unconfirmedSave.target, target)) {

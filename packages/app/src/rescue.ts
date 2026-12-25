@@ -1,5 +1,6 @@
 // Autosave: unsaved changes are kept in this browser's own storage.
 // shortcut: only the settings, drawn parts and named sizes are kept, not a part still open in its editor; one slot per design version.
+import type { UnconfirmedSave } from "./save.ts";
 export type Work = { draft: Record<string, unknown>; drawn: unknown[] | null; sizes?: unknown[] | null };
 const at = (key: string) => `ivaldi.rescue.${key}`;
 
@@ -28,7 +29,7 @@ function setAside(s: Storage, key: string, text: string): boolean {
   } catch { return false; } // storage full or off: the damaged text stays where it is
 }
 
-/** Damaged text that was set aside: it stays until the person saves it to a file or discards it. */
+/** Damaged text that was set aside: it stays until the person discards it. */
 export type Damaged = { copy: string; text: string };
 /** The design a set aside text was for, by the name in its slot. */
 export function damagedOf({ copy }: Damaged): string {
@@ -171,7 +172,7 @@ function openDrafts(): Promise<IDBDatabase> {
   });
 }
 
-function access(db: IDBDatabase, slot: string, update?: (record: Checkpoint | undefined) => Checkpoint | undefined) {
+function access(db: IDBDatabase, slot: string, update?: (record: Checkpoint | undefined) => Checkpoint | null | undefined) {
   return new Promise<{ record: Checkpoint | undefined; strict: boolean }>((resolve, reject) => {
     let tx: IDBTransaction;
     try { tx = update ? db.transaction("drafts", "readwrite", { durability: "strict" }) : db.transaction("drafts"); }
@@ -189,7 +190,7 @@ function access(db: IDBDatabase, slot: string, update?: (record: Checkpoint | un
       record = read.result as Checkpoint | undefined;
       if (update && strict) {
         const next = update(record);
-        if (next) store.put(next, slot);
+        if (next) store.put(next, slot); else if (next === null) store.delete(slot);
       }
     };
   });
@@ -199,6 +200,13 @@ function access(db: IDBDatabase, slot: string, update?: (record: Checkpoint | un
 function mayReplace(slot: string, held: Checkpoint | null, whole: string): boolean {
   const damaged = !held ? whole : held.bytes !== null && unreadable(held.bytes) ? held.bytes : undefined;
   return damaged === undefined || setAside(localStorage, slot, damaged);
+}
+
+/** The attempt a record holds. Half a record still says that a save was not answered, only not which. */
+function heldAttempt(value: unknown): UnconfirmedSave | null {
+  if (value === undefined) return null;
+  try { const a = JSON.parse((value as Checkpoint).bytes!) as UnconfirmedSave; if (typeof a.id === "string") return a; } catch { /* damaged */ }
+  return { id: "damaged", target: undefined, sourceVersion: undefined };
 }
 
 /** False when the newest work could not be kept in this browser at all: the screen then says that Save is the way to keep it. */
@@ -273,6 +281,23 @@ export class DraftStorage {
         // A browser without strict writes reads the mirror. After a failed write the older draft may be read instead, so that is not called kept.
         if (!incompatible) { const kept = writeMirror(); if (!strictHere) draftKept = kept; }
       }
+    });
+  }
+
+  /**
+   * The save nobody answered from this base, kept beside its draft in the same two places, and what it is after change. What either
+   * place still holds counts, so a write that failed never takes the warning away.
+   */
+  attempt(scope: DraftScope, change: (held: UnconfirmedSave | null) => UnconfirmedSave | null = (held) => held): Promise<UnconfirmedSave | null> {
+    return this.ordered(async () => {
+      const slot = "unanswered:" + scope.slot, raw = mirror(slot);
+      const inMirror = heldAttempt(raw === null ? undefined : mirrorRecord(raw, slot) ?? raw);
+      const next = (held: UnconfirmedSave | null) => { const to = change(held); return to === held ? undefined : to && { slot, id: "attempt", bytes: JSON.stringify(to) }; };
+      const write = next(inMirror);
+      try { if (write) localStorage.setItem(at(slot), JSON.stringify(write)); else if (write === null) localStorage.removeItem(at(slot)); } catch { /* the database may still keep it */ }
+      if (!scope.saved || typeof indexedDB === "undefined") return change(inMirror);
+      const { record } = await access(await this.database(), slot, (r) => next(heldAttempt(r)));
+      return change(inMirror ?? heldAttempt(record));
     });
   }
 
